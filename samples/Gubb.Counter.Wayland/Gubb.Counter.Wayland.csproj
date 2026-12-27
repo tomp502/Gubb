@@ -2,7 +2,7 @@
   <PropertyGroup>
     <GubbPackageVersion Condition="'$(GubbPackageVersion)' == '' and !Exists('$(MSBuildThisFileDirectory)..\Shared\Counter\CounterForm.cs')">0.8.2</GubbPackageVersion>
     <OutputType>Exe</OutputType>
-    <GubbNativePlatform>Wayland</GubbNativePlatform>
+    <GubbNativePlatform>Linux</GubbNativePlatform>
     <TargetFramework>net10.0</TargetFramework>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
@@ -19,8 +19,8 @@
     <GubbForm Include="Forms/CounterForm.html" OutputFile="CounterForm.gubb" ResourceName="Gubb.Counter.CounterForm.gubb" ControlsClass="Gubb.Counter.CounterControls" Condition="'$(GubbPackageVersion)' != ''" />
     <GubbForm Include="Forms/CounterForm.xaml" OutputFile="CounterForm.Xaml.gubb" ResourceName="Gubb.Counter.CounterForm.Xaml.gubb" Condition="'$(GubbPackageVersion)' != '' and Exists('Forms/CounterForm.xaml')" />
     <GubbForm Include="Forms/CounterForm.Mixed.xaml" OutputFile="CounterForm.Mixed.gubb" ResourceName="Gubb.Counter.CounterForm.Mixed.gubb" Condition="'$(GubbPackageVersion)' != '' and Exists('Forms/CounterForm.Mixed.xaml')" />
-    <ProjectReference Include="../../src/Gubb.Hosting.Desktop.Wayland/Gubb.Hosting.Desktop.Wayland.csproj" Condition="'$(GubbPackageVersion)' == ''" />
-    <PackageReference Include="Gubb.Wayland" Version="[$(GubbPackageVersion)]" Condition="'$(GubbPackageVersion)' != ''" />
+    <ProjectReference Include="../../src/Gubb.Hosting.Desktop.Linux/Gubb.Hosting.Desktop.Linux.csproj" Condition="'$(GubbPackageVersion)' == ''" />
+    <PackageReference Include="Gubb.Linux" Version="[$(GubbPackageVersion)]" Condition="'$(GubbPackageVersion)' != ''" />
   </ItemGroup>
   <PropertyGroup Condition="'$(GubbPackageVersion)' == ''">
     <_GubbStarterFormAuthoringRoot>$([MSBuild]::NormalizePath('$(MSBuildProjectDirectory)', '../Shared'))</_GubbStarterFormAuthoringRoot>

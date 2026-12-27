@@ -5,6 +5,7 @@ using System.Runtime.CompilerServices;
 [assembly: InternalsVisibleTo("Gubb.Rendering.Gpu")]
 [assembly: InternalsVisibleTo("Gubb.Hosting.Vulkan")]
 [assembly: InternalsVisibleTo("Gubb.Hosting.Wayland")]
+[assembly: InternalsVisibleTo("Gubb.Hosting.X11")]
 [assembly: InternalsVisibleTo("Gubb.Proofs.Win32")]
 [assembly: InternalsVisibleTo("Gubb.Proofs.Wayland")]
 [assembly: InternalsVisibleTo("Gubb.PlatformHarness")]

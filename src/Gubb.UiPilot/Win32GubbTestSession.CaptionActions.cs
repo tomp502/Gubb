@@ -303,15 +303,9 @@ internal sealed partial class Win32GubbTestSession
             }
         }
 
-        Update(attempt, step => step with { Phase = "observe committed grouped safe-title point" });
+        Update(attempt, step => step with { Phase = "observe committed caption title point" });
         var firstMinimise = await Read(GubbTestCaptionButton.Minimise).ConfigureAwait(false);
-        var firstMaximise = await Read(GubbTestCaptionButton.Maximise).ConfigureAwait(false);
-        var firstClose = await Read(GubbTestCaptionButton.Close).ConfigureAwait(false);
-        if (!SameDataGridWindow(firstMinimise.Window, firstMaximise.Window) ||
-            !SameDataGridWindow(firstMinimise.Window, firstClose.Window) ||
-            firstMinimise.State.Maximised || firstMaximise.State.Maximised || firstClose.State.Maximised ||
-            !SameCaptionLayout(firstMinimise.State, firstMaximise.State) ||
-            !SameCaptionLayout(firstMinimise.State, firstClose.State))
+        if (firstMinimise.State.Maximised)
             throw new InvalidOperationException("Caption movement requires one unmaximised committed caption layout.");
 
         nint windowHandle = checked((nint)targetHandle);
@@ -320,35 +314,8 @@ internal sealed partial class Win32GubbTestSession
             nativeInitial.ClientHeight != firstMinimise.Window.PixelHeight ||
             nativeInitial.Dpi / 96d != firstMinimise.Window.Scale)
             throw new InvalidOperationException("The committed grouped caption geometry differs from the exact HWND client extent or DPI.");
-        Win32TestDesktop.CaptionBoundaryTarget[] targets = firstMinimise.State.CaptionLayout == CaptionLayout.Grouped
-            ? Win32TestDesktop.GetGroupedCaptionBoundaryTargets(firstMinimise.Window, processId,
-                firstMinimise.State, firstMaximise.State, firstClose.State).ToArray()
-            : [];
-        Win32TestDesktop.CaptionBoundaryTarget title = firstMinimise.State.CaptionLayout == CaptionLayout.Grouped
-            ? targets.Single(point => point.Point.Name == "safe-title-left-of-buttons" && point.Point.ExpectedHitCode == 2)
-            : Win32TestDesktop.GetCaptionTitleTarget(firstMinimise.Window, processId, firstMinimise.State);
-
-        Update(attempt, step => step with { Phase = "recheck safe-title point and exact HWND before native input" });
-        var currentMinimise = await Read(GubbTestCaptionButton.Minimise).ConfigureAwait(false);
-        var currentMaximise = await Read(GubbTestCaptionButton.Maximise).ConfigureAwait(false);
-        var currentClose = await Read(GubbTestCaptionButton.Close).ConfigureAwait(false);
-        Win32TestDesktop.CaptionBoundaryTarget[] currentTargets = currentMinimise.State.CaptionLayout == CaptionLayout.Grouped
-            ? Win32TestDesktop.GetGroupedCaptionBoundaryTargets(currentMinimise.Window, processId,
-                currentMinimise.State, currentMaximise.State, currentClose.State).ToArray()
-            : [];
-        Win32TestDesktop.CaptionBoundaryTarget currentTitle = currentMinimise.State.CaptionLayout == CaptionLayout.Grouped
-            ? currentTargets.Single(point => point.Point.Name == "safe-title-left-of-buttons" && point.Point.ExpectedHitCode == 2)
-            : Win32TestDesktop.GetCaptionTitleTarget(currentMinimise.Window, processId, currentMinimise.State);
-        if (!SameDataGridWindow(firstMinimise.Window, currentMinimise.Window) ||
-            !SameDataGridWindow(firstMinimise.Window, currentMaximise.Window) ||
-            !SameDataGridWindow(firstMinimise.Window, currentClose.Window) ||
-            !SameCaptionLayout(currentMinimise.State, firstMinimise.State) ||
-            !SameCaptionLayout(currentMaximise.State, firstMaximise.State) ||
-            !SameCaptionLayout(currentClose.State, firstClose.State) || !currentTargets.SequenceEqual(targets) ||
-            currentTitle != title ||
-            Win32TestDesktop.ReadWindowGeometry(windowHandle, processId) != nativeInitial ||
-            TargetWindow(null, attempt) != windowHandle)
-            throw new InvalidOperationException("The committed safe-title point or exact HWND geometry changed before movement.");
+        Win32TestDesktop.CaptionBoundaryTarget title = Win32TestDesktop.GetCaptionTitleTarget(
+            firstMinimise.Window, processId, firstMinimise.State);
 
         int targetLeft = requestedDestination?.Left ?? checked(nativeInitial.Left + 24);
         int targetTop = requestedDestination?.Top ?? checked(nativeInitial.Top + 16);
@@ -360,127 +327,60 @@ internal sealed partial class Win32GubbTestSession
             checked(title.Screen.Y + moveY));
         nint targetMonitor = Win32TestDesktop.VerifyCaptionMoveWorkArea(windowHandle, processId,
             nativeInitial, title.Screen, destination, moveX, moveY);
+
         Update(attempt, step => step with { Phase = "verify exact safe-title hit and position pointer" });
         lock (InputGate)
         {
-            token.ThrowIfCancellationRequested();
+            VerifyCanSendInput(token);
             if (TargetWindow(null, attempt) != windowHandle || Win32TestDesktop.ReadWindowGeometry(windowHandle, processId) != nativeInitial ||
                 !Win32TestDesktop.IsWindowOnMonitor(windowHandle, processId, targetMonitor))
                 throw new InvalidOperationException("The exact main HWND changed before caption movement.");
             Win32TestDesktop.MovePointer(windowHandle, processId, title.Screen);
-            Win32TestDesktop.VerifyCaptionRegionHit(windowHandle, processId, title.Screen, title.Point.ExpectedHitCode);
         }
 
-        bool downInserted = false;
-        bool moveLoopObserved = false;
-        Win32TestDesktop.PixelPoint releasePoint = title.Screen;
-        Exception? moveFailure = null;
-        try
-        {
-            Update(attempt, step => step with { Phase = "begin exact native caption MoveSize loop" });
-            lock (InputGate)
+        await RunNativeSizingDragAsync(windowHandle, title.Screen, destination,
+            verifyBeforeDown: () =>
             {
-                token.ThrowIfCancellationRequested();
-                if (TargetWindow(null, attempt) != windowHandle || Win32TestDesktop.ReadWindowGeometry(windowHandle, processId) != nativeInitial ||
+                if (Win32TestDesktop.ReadWindowGeometry(windowHandle, processId) != nativeInitial ||
                     !Win32TestDesktop.IsWindowOnMonitor(windowHandle, processId, targetMonitor))
                     throw new InvalidOperationException("The exact main HWND changed before caption down input.");
                 _ = Win32TestDesktop.VerifyCaptionMoveWorkArea(windowHandle, processId,
                     nativeInitial, title.Screen, destination, moveX, moveY);
-                Win32TestDesktop.VerifyCaptionRegionHit(windowHandle, processId, title.Screen, title.Point.ExpectedHitCode);
-                Win32TestDesktop.SendLeftButtonDown(windowHandle, processId, title.Screen, (sent, inserted) =>
-                {
-                    RecordInsertion(attempt, sent, inserted);
-                    downInserted |= inserted > 0;
-                });
-            }
-
-            Update(attempt, step => step with { Phase = "wait for native MoveSize ownership" });
-            long started = System.Diagnostics.Stopwatch.GetTimestamp();
-            while (true)
+                Win32TestDesktop.VerifyCaptionRegionHit(windowHandle, processId,
+                    title.Screen, title.Point.ExpectedHitCode);
+            },
+            verifyBeforeMove: () =>
             {
-                token.ThrowIfCancellationRequested();
-                try
-                {
-                    Win32TestDesktop.RequireNativeSizingLoop(windowHandle, processId);
-                    moveLoopObserved = true;
-                    break;
-                }
-                catch (InvalidOperationException) when (System.Diagnostics.Stopwatch.GetElapsedTime(started) < TimeSpan.FromSeconds(1))
-                {
-                    await Task.Delay(10, token).ConfigureAwait(false);
-                }
-            }
-
-            Update(attempt, step => step with { Phase = "move pointer only while exact HWND owns MoveSize" });
-            lock (InputGate)
-            {
-                VerifyCanSendInput(token);
-                if (TargetWindow(null, attempt) != windowHandle || Win32TestDesktop.ReadWindowGeometry(windowHandle, processId) != nativeInitial ||
+                if (Win32TestDesktop.ReadWindowGeometry(windowHandle, processId) != nativeInitial ||
                     !Win32TestDesktop.IsWindowOnMonitor(windowHandle, processId, targetMonitor) ||
                     Win32TestDesktop.VerifyCaptionMoveWorkArea(windowHandle, processId,
                         nativeInitial, title.Screen, destination, moveX, moveY) != targetMonitor)
                     throw new InvalidOperationException("The foreground window or monitor changed before caption pointer movement.");
-                if (scope?.OwnerHandle is long ownerHandle)
-                    Win32TestDesktop.VerifyForeground(windowHandle, processId, checked((nint)ownerHandle));
-                else
-                    Win32TestDesktop.VerifyForeground(windowHandle, processId);
-                Win32TestDesktop.MoveNativeSizingPointer(windowHandle, processId, destination,
-                    () => releasePoint = destination);
-            }
-
-            started = System.Diagnostics.Stopwatch.GetTimestamp();
-            Win32TestDesktop.WindowGeometry moved;
-            while (true)
+            },
+            verifyMovement: async () =>
             {
-                token.ThrowIfCancellationRequested();
-                moved = Win32TestDesktop.ReadWindowGeometry(windowHandle, processId);
-                if (moved.ClientWidth != nativeInitial.ClientWidth || moved.ClientHeight != nativeInitial.ClientHeight ||
-                    moved.Dpi != nativeInitial.Dpi || moved.Right - moved.Left != nativeInitial.Right - nativeInitial.Left ||
-                    moved.Bottom - moved.Top != nativeInitial.Bottom - nativeInitial.Top)
-                    throw new InvalidOperationException("Caption movement changed the exact window dimensions or DPI.");
-                if (moved.Left != nativeInitial.Left || moved.Top != nativeInitial.Top) break;
-                if (System.Diagnostics.Stopwatch.GetElapsedTime(started) >= TimeSpan.FromSeconds(2))
-                    throw new TimeoutException("The bounded safe-title drag did not move the exact HWND origin.");
-                await Task.Delay(10, token).ConfigureAwait(false);
-            }
-            if (moved.Left != nativeInitial.Left + moveX || moved.Top != nativeInitial.Top + moveY)
-                throw new InvalidOperationException("The safe-title drag did not move the HWND by the fixed admitted offset.");
-            Win32TestDesktop.RequireNativeSizingLoop(windowHandle, processId);
-        }
-        catch (Exception error) { moveFailure = error; }
-        finally
-        {
-            if (downInserted)
-            {
-                try
+                long started = Stopwatch.GetTimestamp();
+                while (true)
                 {
-                    Update(attempt, step => step with { Phase = "release owned caption-move button" });
-                    lock (InputGate)
-                    {
-                        if (TargetWindow(null, attempt) != windowHandle)
-                            throw new InvalidOperationException("The exact selected HWND changed before caption release.");
-                        Win32TestDesktop.NativeSizingState state = Win32TestDesktop.ReadNativeSizingState(windowHandle, processId);
-                        if (state.MoveSizeWindow == 0 && !state.MoveSizeActive && state.Capture == 0)
-                        {
-                            Win32TestDesktop.WindowGeometry current = Win32TestDesktop.ReadWindowGeometry(windowHandle, processId);
-                            releasePoint = new Win32TestDesktop.PixelPoint(
-                                checked(title.Screen.X + current.Left - nativeInitial.Left),
-                                checked(title.Screen.Y + current.Top - nativeInitial.Top));
-                            Win32TestDesktop.MoveOwnedPointerForRelease(windowHandle, processId, releasePoint);
-                        }
-                        Win32TestDesktop.ReleaseNativeSizingLeftButton(windowHandle, processId, releasePoint,
-                            (sent, inserted) => RecordInsertion(attempt, sent, inserted));
-                    }
-                    await WaitForNativeResizeReleaseAsync(windowHandle, moveLoopObserved, attempt).ConfigureAwait(false);
+                    token.ThrowIfCancellationRequested();
+                    Win32TestDesktop.WindowGeometry moved =
+                        Win32TestDesktop.ReadWindowGeometry(windowHandle, processId);
+                    if (moved.ClientWidth != nativeInitial.ClientWidth ||
+                        moved.ClientHeight != nativeInitial.ClientHeight || moved.Dpi != nativeInitial.Dpi ||
+                        moved.Right - moved.Left != nativeInitial.Right - nativeInitial.Left ||
+                        moved.Bottom - moved.Top != nativeInitial.Bottom - nativeInitial.Top)
+                        throw new InvalidOperationException("Caption movement changed the exact window dimensions or DPI.");
+                    if (moved.Left != nativeInitial.Left || moved.Top != nativeInitial.Top) break;
+                    if (Stopwatch.GetElapsedTime(started) >= TimeSpan.FromSeconds(2))
+                        throw new TimeoutException("The bounded safe-title drag did not move the exact HWND origin.");
+                    await Task.Delay(10, token).ConfigureAwait(false);
                 }
-                catch (Exception cleanupError)
-                {
-                    moveFailure = moveFailure is null ? cleanupError : new AggregateException(moveFailure, cleanupError);
-                }
-            }
-        }
-        if (moveFailure is not null) System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(moveFailure).Throw();
 
+                Win32TestDesktop.WindowGeometry final =
+                    Win32TestDesktop.ReadWindowGeometry(windowHandle, processId);
+                if (final.Left != nativeInitial.Left + moveX || final.Top != nativeInitial.Top + moveY)
+                    throw new InvalidOperationException("The safe-title drag did not move the HWND by the fixed admitted offset.");
+            }, attempt, token, allowCaptionCaptureStart: true).ConfigureAwait(false);
         Update(attempt, step => step with { Phase = "verify native MoveSize and capture retired" });
         Win32TestDesktop.VerifyNoNativeCapture();
         Win32TestDesktop.WindowGeometry nativeFinal = Win32TestDesktop.ReadWindowGeometry(windowHandle, processId);

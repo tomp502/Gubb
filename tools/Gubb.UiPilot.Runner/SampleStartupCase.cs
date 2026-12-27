@@ -35,6 +35,20 @@ internal static class SampleStartupCase
                     step.Phase != "complete" || step.AttemptedInputEvents != 0 || step.InsertedInputEvents != 0))
                 throw ReceiptFailure("The standalone Wayland sample did not prove two observation-only Vulkan geometry reads and normal close.", receipt);
         }
+        else if (expectedHost == "X11")
+        {
+            if (window.Handle != 0 || window.Renderer is not ("Software" or "OpenGL" or "Vulkan") ||
+                geometry.Renderer != window.Renderer || !double.IsFinite(window.Scale) || window.Scale <= 0 ||
+                !double.IsFinite(window.ContentWidth) || !double.IsFinite(window.ContentHeight) ||
+                window.ContentWidth <= 0 || window.ContentHeight <= 0 || window.PixelWidth <= 0 ||
+                window.PixelHeight <= 0 || string.IsNullOrWhiteSpace(geometry.Frame) ||
+                receipt.X11Window is not { WindowId: > 0, KeyboardFocused: true,
+                    DisplayWidth: > 0, DisplayHeight: > 0 } x11 ||
+                x11.WindowWidth != window.PixelWidth || x11.WindowHeight != window.PixelHeight ||
+                receipt.Steps.Count != 2 || receipt.Steps.Any(step => step.Action != "read main window geometry" ||
+                    step.Phase != "complete" || step.AttemptedInputEvents != 0 || step.InsertedInputEvents != 0))
+                throw ReceiptFailure("The standalone X11 sample did not prove two observation-only geometry reads, an authenticated XID and normal close.", receipt);
+        }
         else
         {
             throw new ArgumentOutOfRangeException(nameof(expectedHost));
@@ -58,7 +72,10 @@ internal static class SampleStartupCase
             (second.Renderer != first.Renderer || second.Frame != first.Frame);
         bool waylandRendererChanged = expectedHost == "Wayland" &&
             (first.Renderer != "Vulkan" || second.Renderer != "Vulkan");
-        if (identityChanged || win32LabelsChanged || waylandRendererChanged)
+        bool x11RendererChanged = expectedHost == "X11" &&
+            (first.Handle != 0 || first.Renderer is not ("Software" or "OpenGL" or "Vulkan") ||
+                second.Renderer != first.Renderer);
+        if (identityChanged || win32LabelsChanged || waylandRendererChanged || x11RendererChanged)
             throw new InvalidOperationException("The standalone sample's window identity or committed geometry changed between consecutive reads.");
 
         return first;

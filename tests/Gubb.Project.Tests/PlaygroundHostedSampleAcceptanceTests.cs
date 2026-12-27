@@ -212,7 +212,7 @@ public sealed class PlaygroundHostedSampleAcceptanceTests
             window = context.OpenWindow(UiContent.Automatic(root), new UiWindowOptions(
                 $"{sampleType} private part acceptance {backend}", width, height, Frame: UiFrameMode.GubbDrawn));
             AttachSample(sample, window, attachments);
-            window.Paint();
+            window.PaintWithOutcome();
             Assert.That(capture.Generation, Is.EqualTo(1));
 
             TestingObservation ready = ObservePart(window, partId);
@@ -240,7 +240,7 @@ public sealed class PlaygroundHostedSampleAcceptanceTests
             Assert.That(readyHit.Element.HitY, Is.Not.Null);
 
             owner.IsEnabled = false;
-            window.Paint();
+            window.PaintWithOutcome();
             Assert.That(capture.Generation, Is.EqualTo(2));
             TestingObservation disabled = ObservePart(window, partId);
             Assert.That(disabled.Status, Is.EqualTo("ok"), disabled.Detail);
@@ -253,7 +253,7 @@ public sealed class PlaygroundHostedSampleAcceptanceTests
             AssertPickerValue(timePicker, colourPicker, valueBefore);
 
             owner.IsEnabled = true;
-            window.Paint();
+            window.PaintWithOutcome();
             Assert.That(capture.Generation, Is.EqualTo(3));
             TestingObservation reenabled = ObservePart(window, partId);
             Assert.That(reenabled.Status, Is.EqualTo("ok"), reenabled.Detail);
@@ -268,7 +268,7 @@ public sealed class PlaygroundHostedSampleAcceptanceTests
             Assert.That(root.RemoveChild(owner), Is.True);
             if (timePicker is not null)
             {
-                window.Paint();
+                window.PaintWithOutcome();
                 TestingObservation missing = ObservePart(window, partId);
                 Assert.That(missing.Status, Is.EqualTo("missing"), missing.Detail);
             }
@@ -291,7 +291,7 @@ public sealed class PlaygroundHostedSampleAcceptanceTests
                 Slider replacementPart = replacementColourPicker.TestingRedChannel;
                 replacementPart.Id = partId;
                 root.AddChild(replacementColourPicker);
-                window.Paint();
+                window.PaintWithOutcome();
                 TestingObservation replaced = window.ObserveForTesting("w",
                     new TestingRequest(partId)
                     {
@@ -385,7 +385,7 @@ public sealed class PlaygroundHostedSampleAcceptanceTests
                 sample.GetType().GetMethod("Attach", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(sample, [window]);
             else AttachSample(sample, window, attachments);
 
-            window.Paint();
+            window.PaintWithOutcome();
             Assert.That(capture.Generation, Is.EqualTo(1), $"{backend} {sampleType} did not publish an automatic first frame.");
             SplitContainer split = UiNode.EnumerateAllElements(root).OfType<SplitContainer>().Single();
             AssertCommittedSplitPanes(root, split, backend, sampleType);
@@ -395,7 +395,7 @@ public sealed class PlaygroundHostedSampleAcceptanceTests
             else
                 ExerciseRetainedTabTransfer(root, sample, split, window, emptyRightGroup, backend);
 
-            window.Paint();
+            window.PaintWithOutcome();
             Assert.That(root.TryGetLayoutBounds(split, out LayoutBox finalSplit), Is.True);
             Assert.That(finalSplit.BorderBox.Width, Is.GreaterThan(0));
             Assert.That(finalSplit.BorderBox.Height, Is.GreaterThan(0));
@@ -418,6 +418,127 @@ public sealed class PlaygroundHostedSampleAcceptanceTests
     }
 
     [Test]
+    public void Split_divider_testing_uses_the_visible_translated_sliver_and_refuses_scaled_dragging()
+    {
+        using var root = new UiRoot();
+        var split = new SplitContainer
+        {
+            PreferredFirstSize = 100,
+            FirstPaneMinimum = 50.6,
+            SecondPaneMinimum = 80,
+            DividerThickness = 8
+        };
+        split.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(300));
+        split.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(100));
+        split.LocalStyle.Set(StyleProperties.Transform,
+            new TransformList(TransformOperation.Translate(
+                TransformLength.Pixels(-50), TransformLength.Pixels(0))));
+        root.AddChild(split);
+
+        var capture = new CapturedFrameReceipt();
+        using var context = new UiContext(new HostedTestNativeContext(55, 100, UiNativeTargetKind.Win32),
+            new UiRendering(new HostedTestRenderFactory(capture)), new UiContextOptions(UiExitMode.Explicit));
+        UiWindow? window = null;
+        try
+        {
+            window = context.OpenWindow(UiContent.Automatic(root),
+                new UiWindowOptions("Split divider test", 55, 100, Frame: UiFrameMode.GubbDrawn));
+            window.PaintWithOutcome();
+            ControlCoordinator coordinator = window.Coordinator ??
+                throw new AssertionException("The hosted divider fixture has no coordinator.");
+
+            Assert.That(GubbTestHost.TryGetTestingSplitObservation(split, coordinator,
+                out SplitContainer.TestingObservation observation), Is.True);
+            TestingSplitContainerState splitState = GubbTestHost.CreateTestingSplitContainerState(split, observation);
+            Assert.That(coordinator.TryGetDisplayPlacement(split, out LogicalBounds generalBounds,
+                out _, completedLayoutOnly: true), Is.True);
+            Assert.That(splitState.Bounds, Is.EqualTo(new TestingBounds(generalBounds.X, generalBounds.Y,
+                generalBounds.Width, generalBounds.Height)));
+            Assert.That(splitState.DividerBounds.Left, Is.EqualTo(50));
+            Assert.That(splitState.DividerClipBounds.Width, Is.EqualTo(5));
+            Assert.That(splitState.FirstSize, Is.EqualTo(100));
+
+            long identity = TestingElementReader.TestingIdentity(split);
+            double startX = splitState.DividerClipBounds.Left + 2;
+            double startY = splitState.DividerClipBounds.Top + splitState.DividerClipBounds.Height / 2;
+            TestingSplitDividerTarget target = CreateTarget(splitState, 80, startX, startY, startX - 20, startY);
+            TestingSplitDividerAdmission admitted = Admit(target, observation, splitState, coordinator, window);
+            Assert.That(admitted.Admitted, Is.True, admitted.Detail);
+            Assert.That((admitted.StartX, admitted.EndX, admitted.TargetFirstSize), Is.EqualTo((startX, startX - 20, 80d)));
+
+            TestingSplitDividerTarget roundedMinimum = CreateTarget(splitState, 50.6,
+                startX, startY, 2.4, startY);
+            TestingSplitDividerAdmission minimumAdmission = Admit(roundedMinimum, observation, splitState,
+                coordinator, window);
+            Assert.That(minimumAdmission.Admitted, Is.True, minimumAdmission.Detail);
+            Assert.That(minimumAdmission.TargetFirstSize, Is.EqualTo(50.6));
+
+            TestingSplitDividerTarget wrongMinimum = CreateTarget(splitState, 50.8,
+                startX, startY, 2.4, startY);
+            TestingSplitDividerAdmission wrongMinimumRefusal = Admit(wrongMinimum, observation, splitState,
+                coordinator, window);
+            Assert.That(wrongMinimumRefusal.Admitted, Is.False,
+                "The rounded endpoint cannot report a pane size above its clamped minimum.");
+
+            double hiddenStartX = splitState.DividerClipBounds.Left + splitState.DividerClipBounds.Width + 1;
+            TestingSplitDividerTarget clippedStart = CreateTarget(splitState, 80,
+                hiddenStartX, startY, hiddenStartX - 20, startY);
+            TestingSplitDividerAdmission refused = Admit(clippedStart, observation, splitState, coordinator, window);
+            Assert.That(refused.Admitted, Is.False, "A point beyond the visible divider clip cannot start a drag.");
+
+            TestingSplitDividerTarget aboveMaximum = CreateTarget(splitState, 213, startX, startY, startX + 113, startY);
+            TestingSplitDividerAdmission maxRefusal = Admit(aboveMaximum, observation, splitState, coordinator, window);
+            Assert.That(maxRefusal.Admitted, Is.False);
+            Assert.That(maxRefusal.Detail, Does.Contain("stage=preconditions"));
+
+            split.LocalStyle.Set(StyleProperties.Transform, new TransformList(TransformOperation.Scale(2)));
+            window.PaintWithOutcome();
+            Assert.That(GubbTestHost.TryGetTestingSplitObservation(split, coordinator,
+                out SplitContainer.TestingObservation scaledObservation), Is.True);
+            TestingSplitContainerState scaledState = GubbTestHost.CreateTestingSplitContainerState(split, scaledObservation);
+            Assert.That(scaledState.Bounds.Width, Is.EqualTo(600));
+            TestingSplitDividerTarget scaledTarget = CreateTarget(scaledState, 80,
+                scaledState.DividerClipBounds.Left + 4,
+                scaledState.DividerClipBounds.Top + scaledState.DividerClipBounds.Height / 2,
+                scaledState.DividerClipBounds.Left - 16,
+                scaledState.DividerClipBounds.Top + scaledState.DividerClipBounds.Height / 2);
+            TestingSplitDividerAdmission scaledRefusal = Admit(scaledTarget, scaledObservation, scaledState,
+                coordinator, window);
+            Assert.That(scaledRefusal.Admitted, Is.False);
+            Assert.That(scaledRefusal.Status, Is.EqualTo("unsupported"));
+
+            TestingSplitDividerTarget CreateTarget(TestingSplitContainerState state, double targetSize,
+                double fromX, double fromY, double toX, double toY) =>
+                new(identity, split.AttachmentVersion, "left-right", state.FirstSize, targetSize)
+                {
+                    DividerIdentity = state.DividerIdentity,
+                    DividerAttachment = state.DividerAttachment,
+                    FirstPaneIdentity = state.FirstPaneIdentity,
+                    FirstPaneAttachment = state.FirstPaneAttachment,
+                    SecondPaneIdentity = state.SecondPaneIdentity,
+                    SecondPaneAttachment = state.SecondPaneAttachment,
+                    ExpectedStartX = fromX,
+                    ExpectedStartY = fromY,
+                    ExpectedEndX = toX,
+                    ExpectedEndY = toY
+                };
+
+            TestingSplitDividerAdmission Admit(TestingSplitDividerTarget request,
+                SplitContainer.TestingObservation currentObservation, TestingSplitContainerState state,
+                ControlCoordinator currentCoordinator, UiWindow currentWindow) =>
+                GubbTestHost.GetTestingSplitDividerAction(currentWindow, request, split, identity,
+                    split.AttachmentVersion, enabled: true, visible: true, inputBlocked: false,
+                    currentCoordinator, new UiNativeInputFacts(true, true, true, false, false),
+                    surfaceVisible: true, currentObservation, state);
+        }
+        finally
+        {
+            if (window is { State: UiWindowState.Open }) window.RequestClose();
+            window?.Dispose();
+        }
+    }
+
+    [Test]
     public void Hosted_combo_suggestions_continue_typing_and_commit_original_item_indices()
     {
         using var root = new UiRoot();
@@ -437,7 +558,7 @@ public sealed class PlaygroundHostedSampleAcceptanceTests
         {
             window = context.OpenWindow(UiContent.Automatic(root),
                 new UiWindowOptions("ComboBox suggestions", 500, 240, Frame: UiFrameMode.GubbDrawn));
-            window.Paint();
+            window.PaintWithOutcome();
             window.HandleInput(coordinator =>
             {
                 coordinator.SetKeyboardFocus(true);
@@ -616,7 +737,7 @@ public sealed class PlaygroundHostedSampleAcceptanceTests
         {
             window = context.OpenWindow(UiContent.Automatic(root),
                 new UiWindowOptions("ComboBox filtered accessibility selection", 500, 240, Frame: UiFrameMode.GubbDrawn));
-            window.Paint();
+            window.PaintWithOutcome();
             window.HandleInput(coordinator =>
             {
                 coordinator.SetKeyboardFocus(true);
@@ -676,7 +797,7 @@ public sealed class PlaygroundHostedSampleAcceptanceTests
         {
             window = context.OpenWindow(UiContent.Automatic(root),
                 new UiWindowOptions("ComboBox suggestions undo", 500, 240, Frame: UiFrameMode.GubbDrawn));
-            window.Paint();
+            window.PaintWithOutcome();
             bool focusedEditor = false;
             window.HandleInput(coordinator =>
             {
@@ -845,7 +966,7 @@ public sealed class PlaygroundHostedSampleAcceptanceTests
         ApplyAndAssertFileBrowserIcons(browser, list, folderBefore, textBefore, markdownBefore);
         var oldText = browser.CurrentRows.Single(row => row.Entry.Name == "sample 01.txt");
         Assert.That(list.TryGetAccessibilityRow(oldText.Row, out Button oldTextButton), Is.True);
-        window.Paint();
+        window.PaintWithOutcome();
         ButtonDrawing oldCapturedDrawing = (ButtonDrawing)(capture.ControlFor(oldTextButton).Drawing ??
             throw new InvalidOperationException("The retained browser row has no captured drawing."));
         Assert.That(oldCapturedDrawing.LeadingArtwork?.Image, Is.SameAs(textBefore));
@@ -881,7 +1002,7 @@ public sealed class PlaygroundHostedSampleAcceptanceTests
 
         ApplyAndAssertFileBrowserIcons(browser, list, folderAfter, textAfter, markdownAfter);
         Assert.That(list.TryGetAccessibilityRow(currentText.Row, out currentTextButton), Is.True);
-        window.Paint();
+        window.PaintWithOutcome();
         ButtonDrawing currentCapturedDrawing = (ButtonDrawing)(capture.ControlFor(currentTextButton).Drawing ??
             throw new InvalidOperationException("The refreshed browser row has no captured drawing."));
         Assert.That(currentCapturedDrawing.LeadingArtwork?.Image, Is.SameAs(textAfter));
@@ -1030,7 +1151,7 @@ public sealed class PlaygroundHostedSampleAcceptanceTests
         Assert.That(editor.Text, Is.EqualTo("alpha BETA gamma"));
         Assert.That(editor.SelectionStart, Is.EqualTo(6));
         Assert.That(editor.SelectionLength, Is.EqualTo(4));
-        window.Paint();
+        window.PaintWithOutcome();
         Assert.That(root.TryGetLayoutBounds(right.GetPage(right.PageCount - 1), out LayoutBox movedBounds), Is.True);
         Assert.That(movedBounds.BorderBox.Width, Is.GreaterThan(0));
         Assert.That(movedBounds.BorderBox.Height, Is.GreaterThan(0));
@@ -1095,8 +1216,8 @@ public sealed class PlaygroundHostedSampleAcceptanceTests
             first.GetType().GetMethod("AttachPosts", BindingFlags.Instance | BindingFlags.NonPublic)!
                 .Invoke(first, [new Func<Action, bool>(action => firstWindow.Posts.TryPost(action))]);
 
-            firstWindow.Paint();
-            secondWindow.Paint();
+            firstWindow.PaintWithOutcome();
+            secondWindow.PaintWithOutcome();
             Assert.That(capture.Generation, Is.EqualTo(2), "Both actual hosted windows must publish an initial frame.");
             Assert.That(capture.VisibleText, Does.Contain("B:"), "The second window must show its own sample identity.");
             object firstTextBox = Get(first, "TextBox");
@@ -1162,7 +1283,7 @@ public sealed class PlaygroundHostedSampleAcceptanceTests
                 Assert.That(new FileInfo(Path.Combine(isolatedOutput!, outputName)).Length, Is.GreaterThan(0),
                     $"{backend} {route.Mode} must write its sample output inside the private test directory.");
 
-            window.Paint();
+            window.PaintWithOutcome();
             Assert.That(capture.Generation, Is.EqualTo(1), $"{backend} {route.Mode} did not publish its first hosted frame.");
             Assert.That(capture.ControlCount, Is.GreaterThan(0), $"{backend} {route.Mode} painted no controls.");
             Assert.That(capture.VisibleText, Is.Not.Empty, $"{backend} {route.Mode} has no deterministic visible startup content witness.");
@@ -1172,7 +1293,7 @@ public sealed class PlaygroundHostedSampleAcceptanceTests
             {
                 TabView tabs = UiNode.EnumerateAllElements(root).OfType<TabView>().Single();
                 tabs.SelectedIndex = captureSelectedIndex;
-                window.Paint();
+                window.PaintWithOutcome();
                 Assert.That(tabs.SelectedIndex, Is.EqualTo(captureSelectedIndex));
                 Assert.That(capture.Generation, Is.EqualTo(2));
                 Assert.That(capture.VisibleText, Does.Contain(route.ExpectedSelectedTabContent));
@@ -1203,7 +1324,7 @@ public sealed class PlaygroundHostedSampleAcceptanceTests
                 StyleSheet[] previousThemeSheets = root.ThemeStyleSheets.ToArray();
                 string previousText = capture.VisibleText;
                 ((Button)control).DispatchClick();
-                window.Paint();
+                window.PaintWithOutcome();
                 Assert.That(capture.Generation, Is.EqualTo(2), $"{backend} {route.Mode} did not publish after its demonstration action.");
                 if (route.ActionChangesTheme)
                     Assert.That(!root.StyleSheets.SequenceEqual(previousAuthorSheets, ReferenceEqualityComparer.Instance) ||
@@ -1247,7 +1368,7 @@ public sealed class PlaygroundHostedSampleAcceptanceTests
                 {
                     Button followup = (Button)FindActionControl(root, sample, followupField);
                     followup.DispatchClick();
-                    window.Paint();
+                    window.PaintWithOutcome();
                     Assert.That(capture.Generation, Is.EqualTo(3));
                     Assert.That(capture.VisibleText, Does.Contain(route.ExpectedFollowupText));
                     if (route.ExpectedFollowupFontSize is { } expectedFontSize)
@@ -1387,7 +1508,7 @@ public sealed class PlaygroundHostedSampleAcceptanceTests
                 $"Combined themes acceptance {backend}", width, height, Frame: UiFrameMode.GubbDrawn));
             AttachSample(sample, window, attachments);
             window.SetFrameThemeStyleSheets([SuppliedThemes.GubbDark]);
-            window.Paint();
+            window.PaintWithOutcome();
             Assert.That(capture.Generation, Is.EqualTo(1));
             Assert.That(tabs.PageCount, Is.EqualTo(2));
             UiElement contentSlot = UiNode.EnumerateAllElements(root).Single(element => element.Id == "combined-content-slot");
@@ -1443,7 +1564,7 @@ public sealed class PlaygroundHostedSampleAcceptanceTests
                 {
                     string key = controlKeys[controlIndex];
                     tree.SelectedNode = controlNodes[controlIndex];
-                    window.Paint();
+                    window.PaintWithOutcome();
                     Assert.That(tree.SelectedNode, Is.SameAs(controlNodes[controlIndex]),
                         $"{backend} {themeOrder[themeIndex]} did not select the actual TreeNode for '{key}'.");
                     Assert.That(previewTitle.Text, Is.EqualTo(controlNodes[controlIndex].Text),
@@ -1600,7 +1721,7 @@ public sealed class PlaygroundHostedSampleAcceptanceTests
                         Assert.That(demoScroll.VerticalScrollBar.IsEnabled, Is.True);
 
                         scrollToggle.DispatchClick();
-                        window.Paint();
+                        window.PaintWithOutcome();
                         Assert.That(scrollToggle.Caption, Is.EqualTo("Enable scrolling"));
                         Assert.That(demoScroll.Viewport.IsEnabled, Is.False);
                         Assert.That(demoScroll.VerticalScrollBar.IsEnabled, Is.False);
@@ -1608,7 +1729,7 @@ public sealed class PlaygroundHostedSampleAcceptanceTests
                             Is.EqualTo("ScrollPanel scrolling disabled by the application."));
 
                         scrollToggle.DispatchClick();
-                        window.Paint();
+                        window.PaintWithOutcome();
                         Assert.That(scrollToggle.Caption, Is.EqualTo("Disable scrolling"));
                         Assert.That(demoScroll.Viewport.IsEnabled, Is.True);
                         Assert.That(demoScroll.VerticalScrollBar.IsEnabled, Is.True);
@@ -1625,7 +1746,7 @@ public sealed class PlaygroundHostedSampleAcceptanceTests
                         for (int tabIndex = 0; tabIndex < 2; tabIndex++)
                         {
                             tabs.Headers[tabIndex].DispatchClick();
-                            window.Paint();
+                            window.PaintWithOutcome();
                             UiElement tabPage = tabs.GetPage(tabIndex);
                             Assert.That(tabs.SelectedIndex, Is.EqualTo(tabIndex));
                             Assert.That(tabs.CommittedSelectedPage, Is.SameAs(tabPage),
@@ -1637,7 +1758,7 @@ public sealed class PlaygroundHostedSampleAcceptanceTests
                             Assert.That(firstTabSlider.Value, Is.EqualTo(retainedSliderValue));
                         }
                         tabs.Headers[0].DispatchClick();
-                        window.Paint();
+                        window.PaintWithOutcome();
                         Assert.That(tabs.CommittedSelectedPage, Is.SameAs(tabs.GetPage(0)));
                     }
                 }
@@ -1648,14 +1769,14 @@ public sealed class PlaygroundHostedSampleAcceptanceTests
                 {
                     int nextPosition = Array.IndexOf(themeIndices, themeIndex) + 1;
                     themeSelect.SelectedIndex = themeIndices[nextPosition];
-                    window.Paint();
+                    window.PaintWithOutcome();
                     Assert.That(Read(sample, "CurrentThemeName"), Is.EqualTo(themeOrder[themeIndices[nextPosition]]),
                         $"{backend} theme selection did not apply its actual dropdown option.");
                 }
             }
 
             themeSelect.SelectedIndex = 1;
-            window.Paint();
+            window.PaintWithOutcome();
             Assert.That(Read(sample, "CurrentThemeName"), Is.EqualTo("Gubb Dark"));
             Assert.That(root.ThemeStyleSheets.Single(), Is.SameAs(initialTheme));
             Assert.That(root.StyleSheets, Is.EqualTo(shellStyleSheets));
@@ -1664,7 +1785,7 @@ public sealed class PlaygroundHostedSampleAcceptanceTests
             Assert.That(tabs.SelectedIndex, Is.Zero);
             Assert.That(tabs.CommittedSelectedPage, Is.SameAs(tabs.GetPage(0)));
             tree.SelectedNode = controlNodes[0];
-            window.Paint();
+            window.PaintWithOutcome();
             AssertGalleryControlPage(root, capture, controlKeys, controlPages, "button", $"{backend} restored");
             Button restoredButton = UiNode.EnumerateAllElements(controlPages[0])
                 .OfType<Button>().Single(button => button.Id == "gallery-button");
@@ -1720,9 +1841,9 @@ public sealed class PlaygroundHostedSampleAcceptanceTests
                 $"Combined themes control input acceptance {backend}", 1200, 800, Frame: UiFrameMode.GubbDrawn));
             AttachSample(sample, window, attachments);
             window.SetFrameThemeStyleSheets([SuppliedThemes.GubbDark]);
-            window.Paint();
+            window.PaintWithOutcome();
             window.HandleInput(coordinator => coordinator.SetKeyboardFocus(true));
-            window.Paint();
+            window.PaintWithOutcome();
 
             ControlCoordinator Coordinator() => window.Coordinator
                 ?? throw new AssertionException($"{backend} combined Gallery has no control coordinator.");
@@ -1763,7 +1884,7 @@ public sealed class PlaygroundHostedSampleAcceptanceTests
                 MovePointer(x, y);
                 Assert.That(Press(x, y), Is.True, $"{backend} the press on {target.Id} was refused.");
                 Release(x, y);
-                window.Paint();
+                window.PaintWithOutcome();
             }
 
             bool Key(EditorKey key)
@@ -1796,7 +1917,7 @@ public sealed class PlaygroundHostedSampleAcceptanceTests
             {
                 navigator.SelectedNode = navigator.FindNode(key)
                     ?? throw new AssertionException($"{backend} Gallery has no page node '{key}'.");
-                window.Paint();
+                window.PaintWithOutcome();
             }
 
             // Hover changes the captured star images without changing the value. Only release commits.
@@ -1874,11 +1995,11 @@ public sealed class PlaygroundHostedSampleAcceptanceTests
                 Assert.That(RatingStripBackground(), Is.EqualTo(new RgbaColor(46, 48, 52, 255)),
                     $"{backend} the Rating strip uses its solid Dark colour.");
                 themeSelect.SelectedIndex = 0;
-                window.Paint();
+                window.PaintWithOutcome();
                 Assert.That(RatingStripBackground(), Is.EqualTo(new RgbaColor(255, 255, 255, 255)),
                     $"{backend} the Rating strip switches to opaque white in Light.");
                 themeSelect.SelectedIndex = 1;
-                window.Paint();
+                window.PaintWithOutcome();
                 Assert.That(RatingStripBackground(), Is.EqualTo(new RgbaColor(46, 48, 52, 255)),
                     $"{backend} the Rating strip returns to its solid Dark colour.");
                 TextEditorDrawing restingRatingSourceDrawing = (TextEditorDrawing)(capture.ControlFor(setupEditor).Drawing
@@ -1941,7 +2062,7 @@ public sealed class PlaygroundHostedSampleAcceptanceTests
                 {
                     window.GetOpenNativeWindow<HostedTestNativeWindow>().SetHeight(newHeight);
                     window.OnGeometryChanged();
-                    window.Paint();
+                    window.PaintWithOutcome();
                 }
 
                 void AssertButtonSetupGap(UiElement buttonLive, double windowHeight)
@@ -1975,7 +2096,7 @@ public sealed class PlaygroundHostedSampleAcceptanceTests
                 (double ratingX, double ratingY) fifthStar = RatingStarPoint(4);
                 _ = AdmittedPoint(rating, fifthStar.ratingX, fifthStar.ratingY);
                 MovePointer(fifthStar.ratingX, fifthStar.ratingY);
-                window.Paint();
+                window.PaintWithOutcome();
                 CustomDrawImage[] previewImages = RatingImages();
                 Assert.That(previewImages.All(image => ReferenceEquals(image.Image.Source, committedImages[0].Image.Source)), Is.True,
                     $"{backend} hovering the fifth star must preview five filled stars.");
@@ -1984,7 +2105,7 @@ public sealed class PlaygroundHostedSampleAcceptanceTests
                 Assert.That(ratingChanges, Is.Empty);
 
                 MovePointer(-10, -10);
-                window.Paint();
+                window.PaintWithOutcome();
                 Assert.That(RatingImages().Select(image => image.Image.Source),
                     Is.EqualTo(committedImages.Select(image => image.Image.Source)),
                     $"{backend} leaving the Rating must restore the committed star drawing.");
@@ -1997,7 +2118,7 @@ public sealed class PlaygroundHostedSampleAcceptanceTests
                 Assert.That(rating.Value, Is.EqualTo(3), $"{backend} pressing must not commit the preview.");
                 Assert.That(ratingChanges, Is.Empty, $"{backend} pressing must not publish a rating change.");
                 Release(fifthStar.ratingX, fifthStar.ratingY);
-                window.Paint();
+                window.PaintWithOutcome();
                 Assert.That(rating.Value, Is.EqualTo(5));
                 Assert.That(ratingReadout.Text, Is.EqualTo("5 of 5"));
                 Assert.That(ratingChanges, Is.EqualTo(new[] { 5 }),
@@ -2005,7 +2126,7 @@ public sealed class PlaygroundHostedSampleAcceptanceTests
                 Assert.That(Coordinator().HasNoInputOwner, Is.True);
                 Assert.That(Coordinator().IsFocusedControlForOwner(rating), Is.True);
                 Assert.That(Key(EditorKey.Left), Is.True, $"{backend} the focused Rating must handle Left.");
-                window.Paint();
+                window.PaintWithOutcome();
                 Assert.That((rating.Value, ratingReadout.Text), Is.EqualTo((4, "4 of 5")));
                 Assert.That(ratingChanges, Is.EqualTo(new[] { 5, 4 }));
                 CustomDrawImage[] keyboardImages = RatingImages();
@@ -2144,7 +2265,7 @@ public sealed class PlaygroundHostedSampleAcceptanceTests
                 LogicalBounds combinedFieldBounds = Bounds(combinedField);
                 ClickAt(combinedField, combinedFieldBounds.X + 8, combinedFieldBounds.Y + 8);
                 window.HandleInput(coordinator => coordinator.InputText("Draft"));
-                window.Paint();
+                window.PaintWithOutcome();
                 Assert.That(combinedField.Text, Does.Contain("Draft"),
                     $"{backend} the visible TextBox accepts input before changing source tabs.");
                 Label cssSourceLabel = UiNode.EnumerateAllElements(root).OfType<Label>()
@@ -2174,7 +2295,7 @@ public sealed class PlaygroundHostedSampleAcceptanceTests
 
                 rating.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(80));
                 rating.LocalStyle.Set(LayoutProperties.MinWidth, LayoutLength.Pixels(0));
-                window.Paint();
+                window.PaintWithOutcome();
                 Assert.That(Bounds(ratingStrip).Width, Is.LessThan(stripBounds.Width),
                     $"{backend} the Rating strip shrinks around its narrower Rating.");
                 CustomDrawImage[] narrowImages = RatingImages();
@@ -2186,9 +2307,9 @@ public sealed class PlaygroundHostedSampleAcceptanceTests
                 _ = AdmittedPoint(rating, fourth.X, fourth.Y);
                 _ = AdmittedPoint(rating, fifth.X, fifth.Y);
                 rating.Value = 3;
-                window.Paint();
+                window.PaintWithOutcome();
                 MovePointer(fourth.X, fourth.Y);
-                window.Paint();
+                window.PaintWithOutcome();
                 CustomDrawImage[] narrowPreview = RatingImages();
                 Assert.That(narrowPreview.Take(4).All(image =>
                     ReferenceEquals(image.Image.Source, narrowImages[0].Image.Source)), Is.True);
@@ -2196,12 +2317,12 @@ public sealed class PlaygroundHostedSampleAcceptanceTests
                 Assert.That((rating.Value, ratingReadout.Text), Is.EqualTo((3, "3 of 5")));
                 Assert.That(Press(fourth.X, fourth.Y), Is.True);
                 Release(fifth.X, fifth.Y);
-                window.Paint();
+                window.PaintWithOutcome();
                 Assert.That((rating.Value, ratingReadout.Text), Is.EqualTo((5, "5 of 5")));
                 Assert.That(ratingChanges, Is.EqualTo(new[] { 5, 4, 3, 5 }));
 
                 rating.Maximum = int.MaxValue;
-                window.Paint();
+                window.PaintWithOutcome();
                 Assert.That(RatingImages(), Has.Length.LessThanOrEqualTo(80));
             }
             if (controlCase == "RatingRelease")
@@ -2243,7 +2364,7 @@ public sealed class PlaygroundHostedSampleAcceptanceTests
                 Assert.That(Coordinator().HasInputOwner, Is.True);
                 // PointerReleased receives the new hit directly; no PointerMoved is sent between these calls.
                 Release(finish.X, finish.Y);
-                window.Paint();
+                window.PaintWithOutcome();
                 Assert.That((rating.Value, ratingReadout.Text, activated), Is.EqualTo((5, "5 of 5", 1)));
                 Assert.That(values, Is.EqualTo(new[] { 5 }),
                     $"{backend} release over the fifth star must commit and activate once.");
@@ -2258,7 +2379,7 @@ public sealed class PlaygroundHostedSampleAcceptanceTests
                 MovePointer(outsideStart.X, outsideStart.Y);
                 Assert.That(Press(outsideStart.X, outsideStart.Y), Is.True);
                 Release(-10, -10);
-                window.Paint();
+                window.PaintWithOutcome();
                 Assert.That((rating.Value, ratingReadout.Text, activated), Is.EqualTo((5, "5 of 5", 1)));
                 Assert.That(values, Is.EqualTo(new[] { 5 }),
                     $"{backend} releasing outside the Rating must not commit or activate.");
@@ -2267,7 +2388,7 @@ public sealed class PlaygroundHostedSampleAcceptanceTests
                 Assert.That(Press(outsideStart.X, outsideStart.Y), Is.True);
                 Assert.That(rating.IsPressed, Is.True);
                 window.HandleInput(coordinator => coordinator.CancelInputAndClearHover());
-                window.Paint();
+                window.PaintWithOutcome();
                 Assert.That((rating.Value, ratingReadout.Text, activated), Is.EqualTo((5, "5 of 5", 1)));
                 Assert.That(values, Is.EqualTo(new[] { 5 }),
                     $"{backend} cancelling an active Rating press must not commit or activate.");
@@ -2295,7 +2416,7 @@ public sealed class PlaygroundHostedSampleAcceptanceTests
                 Assert.That(grid.GetFocusCellEditor(2, 1), Is.Not.Null,
                     $"{backend} a double-click must create the State cell editor.");
                 window.HandleInput(coordinator => coordinator.InputText("!"));
-                window.Paint();
+                window.PaintWithOutcome();
                 string? firstDraft = grid.TestingDraftText;
                 Assert.That(firstDraft, Is.Not.Null,
                     $"{backend} text input must create a DataGrid draft.");
@@ -2309,7 +2430,7 @@ public sealed class PlaygroundHostedSampleAcceptanceTests
                 MovePointer(emptySpaceX, emptySpaceY);
                 _ = Press(emptySpaceX, emptySpaceY);
                 Release(emptySpaceX, emptySpaceY);
-                window.Paint();
+                window.PaintWithOutcome();
 
                 Assert.That(grid.HasPendingEdit, Is.True,
                     $"{backend} an empty-space click must leave the unresolved draft pending.");
@@ -2335,7 +2456,7 @@ public sealed class PlaygroundHostedSampleAcceptanceTests
                 Assert.That(grid.GetFocusCellEditor(2, 1), Is.Not.Null,
                     $"{backend} the State cell must be editable again after cancellation.");
                 window.HandleInput(coordinator => coordinator.InputText("?"));
-                window.Paint();
+                window.PaintWithOutcome();
                 string? secondDraft = grid.TestingDraftText;
                 Assert.That(secondDraft, Is.Not.Null);
                 Assert.That(secondDraft, Is.Not.EqualTo("Review"));
@@ -2377,7 +2498,7 @@ public sealed class PlaygroundHostedSampleAcceptanceTests
                     Assert.That(Press(start.X, start.Y), Is.True, $"{backend} the RangeSlider press was refused.");
                     MovePointer(finish.X, finish.Y);
                     Release(finish.X, finish.Y);
-                    window.Paint();
+                    window.PaintWithOutcome();
                 }
 
                 DragRange(20, 80);
@@ -2402,11 +2523,11 @@ public sealed class PlaygroundHostedSampleAcceptanceTests
                 Assert.That(rangeFocused, Is.True, $"{backend} the RangeSlider must accept keyboard focus.");
                 Assert.That(Key(EditorKey.Up), Is.True, $"{backend} Up must select the upper endpoint.");
                 Assert.That(Key(EditorKey.Right), Is.True, $"{backend} Right must adjust the selected upper endpoint.");
-                window.Paint();
+                window.PaintWithOutcome();
                 Assert.That((range.LowerValue, range.UpperValue, rangeReadout.Text), Is.EqualTo((60, 81, "60–81")));
                 Assert.That(Key(EditorKey.Down), Is.True, $"{backend} Down must select the lower endpoint.");
                 Assert.That(Key(EditorKey.Right), Is.True, $"{backend} Right must adjust the selected lower endpoint.");
-                window.Paint();
+                window.PaintWithOutcome();
                 Assert.That((range.LowerValue, range.UpperValue, rangeReadout.Text), Is.EqualTo((61, 81, "61–81")));
                 Assert.That(rangeChanges, Is.EqualTo(new[] { (80, 80), (60, 80), (60, 81), (61, 81) }),
                     $"{backend} each changed range must publish one pair; endpoint selection alone publishes none.");
@@ -2432,14 +2553,14 @@ public sealed class PlaygroundHostedSampleAcceptanceTests
                     $"{backend} the first selection notification must update the keyboard steps.");
                 MovePointer(release.X, release.Y);
                 Release(release.X, release.Y);
-                window.Paint();
+                window.PaintWithOutcome();
                 range.SelectionChanged -= updateSteps;
                 Assert.That((range.LowerValue, range.UpperValue), Is.EqualTo((40, 81)),
                     $"{backend} changing only keyboard steps during a drag must preserve the grabbed lower end through release.");
                 Assert.That(Coordinator().HasNoInputOwner, Is.True);
                 Assert.That(Key(EditorKey.Right), Is.True);
                 Assert.That(Key(EditorKey.PageUp), Is.True);
-                window.Paint();
+                window.PaintWithOutcome();
                 Assert.That((range.LowerValue, range.UpperValue), Is.EqualTo((54, 81)),
                     $"{backend} the next arrow and Page keys must use the updated increments.");
             }
@@ -2463,7 +2584,7 @@ public sealed class PlaygroundHostedSampleAcceptanceTests
                 splitMenu = (IDisposable)(sample.GetType().GetMethod("RegisterSplitButtonMenu",
                     BindingFlags.Instance | BindingFlags.NonPublic)?.Invoke(sample, [window])
                     ?? throw new AssertionException($"{backend} the Gallery did not register its SplitButton menu provider."));
-                window.Paint();
+                window.PaintWithOutcome();
                 Assert.That(splitReadout.Text, Is.EqualTo("No command run"));
                 LogicalBounds splitSurfaceBounds = Bounds(split.Parent!);
                 LogicalBounds splitBounds = Bounds(split);
@@ -2494,7 +2615,7 @@ public sealed class PlaygroundHostedSampleAcceptanceTests
 
                 (double X, double Y) ArrowPoint()
                 {
-                    window.Paint();
+                    window.PaintWithOutcome();
                     LogicalBounds arrowBounds = Bounds(split.ArrowButton);
                     return AdmittedPoint(split.ArrowButton, arrowBounds.X + arrowBounds.Width / 2,
                         arrowBounds.Y + arrowBounds.Height / 2);
@@ -2591,7 +2712,7 @@ public sealed class PlaygroundHostedSampleAcceptanceTests
                 Assert.That(Coordinator().IsFocusedControlForOwner(day), Is.True,
                     $"{backend} clicking the associated Label focuses its radio.");
                 Assert.That(Key(EditorKey.Right), Is.True, $"{backend} Right must advance the focused radio group.");
-                window.Paint();
+                window.PaintWithOutcome();
                 Assert.That((day.IsChecked, week.IsChecked, month.IsChecked, periodReadout.Text),
                     Is.EqualTo((false, true, false, "Period: Week")));
                 Assert.That(periodChanges, Is.EqualTo(new[] { ((string?)"gallery-segment-week", (string?)"gallery-segment-day"),
@@ -2614,7 +2735,7 @@ public sealed class PlaygroundHostedSampleAcceptanceTests
                 MovePointer(disabledX, disabledY);
                 _ = Press(disabledX, disabledY);
                 Release(disabledX, disabledY);
-                window.Paint();
+                window.PaintWithOutcome();
                 Assert.That(disabled.Group.SelectedButton, Is.Null,
                     $"{backend} clicking a disabled choice's padded Label must not select its radio.");
                 Assert.That((month.IsChecked, periodReadout.Text), Is.EqualTo((true, "Period: Month")));
@@ -2654,7 +2775,7 @@ public sealed class PlaygroundHostedSampleAcceptanceTests
                 $"Combined themes wheel acceptance {backend}", 1200, 480, Frame: UiFrameMode.GubbDrawn));
             AttachSample(sample, window, attachments);
             window.SetFrameThemeStyleSheets([SuppliedThemes.GubbDark]);
-            window.Paint();
+            window.PaintWithOutcome();
 
             ScrollPanel galleryScroll = UiNode.EnumerateAllElements(root).OfType<ScrollPanel>()
                 .Single(panel => panel.Id == "combined-scroll-panel");
@@ -2688,19 +2809,19 @@ public sealed class PlaygroundHostedSampleAcceptanceTests
                 Assert.That(hitBounds.Contains(point.X, point.Y) && hitClip.Contains(point.X, point.Y), Is.True,
                     $"{backend} the selected {description} hit is outside its committed clip.");
                 window.HandleInput(coordinator => coordinator.PointerWheel(point.X, point.Y, 0, -1));
-                window.Paint();
+                window.PaintWithOutcome();
                 Assert.That(galleryScroll.Viewport.Offset, Is.GreaterThan(before),
                     $"{backend} a wheel over visible {description} did not scroll the overflowing Gallery viewport.");
             }
 
             tree.SelectedNode = tree.FindNode("text-box");
-            window.Paint();
+            window.PaintWithOutcome();
             TextBox combinedField = UiNode.EnumerateAllElements(root).OfType<TextBox>().Single(element => element.Id == "combined-field");
             WheelAt(combinedField, "combined-field");
 
             galleryScroll.Viewport.ScrollTo(0);
             tree.SelectedNode = tree.FindNode("text-editor");
-            window.Paint();
+            window.PaintWithOutcome();
             TextEditor mainEditor = UiNode.EnumerateAllElements(root).OfType<TextEditor>().Single(element => element.Id == "main_editor");
             Assert.That(root.TryGetLayoutBounds(mainEditor, out LayoutBox editorBox), Is.True);
             Assert.That(mainEditor.AccessibilityGeometry, Is.Not.Null);
@@ -2741,14 +2862,14 @@ public sealed class PlaygroundHostedSampleAcceptanceTests
             window = context.OpenWindow(UiContent.Automatic(root), new UiWindowOptions(
                 "Combined themes placeholder reset acceptance", 1200, 800, Frame: UiFrameMode.GubbDrawn));
             AttachSample(sample, window, attachments);
-            window.Paint();
+            window.PaintWithOutcome();
             Assert.That(search.Placeholder, Is.EqualTo("Find a control"));
 
             StyleSheet placeholderItalic = CompileGallerySheet(
                 "#gallery-control-search { -gubb-text-box-placeholder-italic: true; }");
             root.SetStyleSheets([.. retainedGallerySheets, placeholderItalic]);
             search.Text = "button";
-            window.Paint();
+            window.PaintWithOutcome();
             Assert.That(capture.ControlFor(search).Drawing, Is.TypeOf<TextBoxDrawing>());
             TextBoxDrawing entered = (TextBoxDrawing)capture.ControlFor(search).Drawing!;
             Assert.That(entered.Text, Is.EqualTo("button"));
@@ -2758,7 +2879,7 @@ public sealed class PlaygroundHostedSampleAcceptanceTests
             StyleSheet placeholderInitial = CompileGallerySheet(
                 "#gallery-control-search { -gubb-text-box-placeholder-italic: initial; }");
             root.SetStyleSheets([.. retainedGallerySheets, placeholderInitial]);
-            window.Paint();
+            window.PaintWithOutcome();
             Assert.That(UiNode.EnumerateAllElements(root).OfType<TextBox>()
                 .Single(element => element.Id == "gallery-control-search"), Is.SameAs(search));
             Assert.That(search.Text, Is.EqualTo("button"));
@@ -2768,7 +2889,7 @@ public sealed class PlaygroundHostedSampleAcceptanceTests
                 Is.EqualTo(("button", "Find a control", false)));
 
             search.Text = string.Empty;
-            window.Paint();
+            window.PaintWithOutcome();
             TextBoxDrawing placeholder = (TextBoxDrawing)capture.ControlFor(search).Drawing!;
             Assert.That((placeholder.Text, placeholder.Placeholder, placeholder.PlaceholderItalic),
                 Is.EqualTo((string.Empty, "Find a control", false)));
@@ -2814,7 +2935,7 @@ public sealed class PlaygroundHostedSampleAcceptanceTests
             Assert.That(frameStyles, Has.Count.EqualTo(1));
             Assert.That(frameStyles[0], Is.SameAs(SuppliedThemes.GubbDark));
             owner.SetFrameThemeStyleSheets(frameStyles);
-            owner.Paint();
+            owner.PaintWithOutcome();
             Assert.That(Read(sample, "CurrentThemeName"), Is.EqualTo("Gubb Dark"));
 
             owner.Closing += (_, _) =>
@@ -2875,7 +2996,7 @@ public sealed class PlaygroundHostedSampleAcceptanceTests
             }
 
             OpenDialog();
-            child!.Paint();
+            child!.PaintWithOutcome();
             UiRoot acceptedRoot = dialogRoot!;
             object acceptedDialog = dialog!;
             TextBox acceptedText = UiNode.EnumerateAllElements(acceptedRoot).OfType<TextBox>()
@@ -2889,8 +3010,8 @@ public sealed class PlaygroundHostedSampleAcceptanceTests
             DropDownList themeSelect = UiNode.EnumerateAllElements(ownerRoot).OfType<DropDownList>()
                 .Single(element => element.Id == "gallery-theme-select");
             themeSelect.SelectedIndex = 0;
-            owner.Paint();
-            child.Paint();
+            owner.PaintWithOutcome();
+            child.PaintWithOutcome();
             Assert.That(ownerRoot.ThemeStyleSheets, Is.EqualTo(new[] { SuppliedThemes.GubbLight }));
             Assert.That(Read(sample, "CurrentThemeName"), Is.EqualTo("Gubb Light"));
             Assert.That(((IReadOnlyList<StyleSheet>)Read(sample, "FrameThemeStyleSheets")).Single(), Is.SameAs(SuppliedThemes.GubbLight));
@@ -2908,7 +3029,7 @@ public sealed class PlaygroundHostedSampleAcceptanceTests
                 Is.EqualTo($"Dialog accepted: {acceptedValue}"));
 
             OpenDialog();
-            child!.Paint();
+            child!.PaintWithOutcome();
             UiRoot cancelledRoot = dialogRoot!;
             object cancelledDialog = dialog!;
             AssertDialogTheme(cancelledRoot, SuppliedThemes.GubbLight, lightBackground);
@@ -2925,7 +3046,7 @@ public sealed class PlaygroundHostedSampleAcceptanceTests
                 Is.EqualTo("Dialog ended: Cancelled"));
 
             OpenDialog();
-            child!.Paint();
+            child!.PaintWithOutcome();
             UiRoot ownerCloseRoot = dialogRoot!;
             object ownerCloseDialog = dialog!;
             owner.RequestClose();
@@ -3012,7 +3133,7 @@ public sealed class PlaygroundHostedSampleAcceptanceTests
             window = context.OpenWindow(UiContent.Automatic(root), new UiWindowOptions(
                 $"Tabs themes header colour acceptance {backend}", width, height, Frame: UiFrameMode.GubbDrawn));
             AttachSample(sample, window, attachments);
-            window.Paint();
+            window.PaintWithOutcome();
             Assert.That(capture.Generation, Is.EqualTo(1));
             Assert.That(tabs.SelectedIndex, Is.Zero);
             Assert.That(tabs.CommittedSelectedPage, Is.SameAs(originalSelectedPage));
@@ -3022,7 +3143,7 @@ public sealed class PlaygroundHostedSampleAcceptanceTests
             RgbaColor? originalBackground = initialBackground.Value;
 
             setOverride.DispatchClick();
-            window.Paint();
+            window.PaintWithOutcome();
             Assert.That(capture.Generation, Is.EqualTo(2));
             Assert.That(secondHeader.TryGetEffectiveStyle(StyleProperties.Color, out EffectiveStyle<RgbaColor> overriddenForeground), Is.True);
             Assert.That(overriddenForeground.Value, Is.EqualTo(new RgbaColor(24, 57, 65, 255)));
@@ -3030,7 +3151,7 @@ public sealed class PlaygroundHostedSampleAcceptanceTests
             Assert.That(overriddenBackground.Value, Is.EqualTo(new RgbaColor(243, 201, 105, byte.MaxValue)));
 
             clearOverride.DispatchClick();
-            window.Paint();
+            window.PaintWithOutcome();
             Assert.That(capture.Generation, Is.EqualTo(3));
             Assert.That(secondHeader.TryGetEffectiveStyle(StyleProperties.Color, out EffectiveStyle<RgbaColor> restoredForeground), Is.True);
             Assert.That(restoredForeground.Value, Is.EqualTo(originalForeground));
@@ -3094,7 +3215,7 @@ public sealed class PlaygroundHostedSampleAcceptanceTests
             window = context.OpenWindow(UiContent.Automatic(root), new UiWindowOptions(
                 $"Tabs themes close acceptance {backend}", width, height, Frame: UiFrameMode.GubbDrawn));
             AttachSample(sample, window, attachments);
-            window.Paint();
+            window.PaintWithOutcome();
             Assert.That(capture.Generation, Is.EqualTo(1));
             Assert.That(tabs.PageCount, Is.EqualTo(8));
             Assert.That(tabs.Headers.Select(header => header.Caption), Is.EqualTo(expectedTitles));

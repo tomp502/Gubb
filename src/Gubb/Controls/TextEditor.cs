@@ -116,7 +116,7 @@ public class TextEditor : Control
     private EventHandler<TextSelectionChangedEventArgs>? _selectionChanged;
     private EventHandler<TextEditorOperationFailedEventArgs>? _operationFailed;
     private sealed record WordClickPress(long Identity, long Attachment, PointerClickInfo ClickInfo,
-        double X, double Y, double LastX, double LastY, bool IsSecondClick);
+        double LastWindowX, double LastWindowY, bool IsSecondClick);
     private long _selectionGestureSequence, _selectionGestureIdentity, _selectionGestureGeneration, _selectionGestureAttachment;
     private sealed record PointerGesture(long Identity, long Attachment, InputPressRootStamp RootStamp,
         long ControlInputRevision, int ReleaseAnchor, int ReleaseCaret,
@@ -1652,7 +1652,7 @@ public class TextEditor : Control
         VerifyOwnerThread();
         PointerDown(x, y, bounds, extend);
         _wordClickPress = clickInfo is { } pressClick
-            ? new(identity, AttachmentVersion, pressClick, x, y, x, y, wordClickSecondClick)
+            ? new(identity, AttachmentVersion, pressClick, pressClick.WindowX, pressClick.WindowY, wordClickSecondClick)
             : null;
     }
 
@@ -1769,14 +1769,14 @@ public class TextEditor : Control
     }
 
     internal override bool UpdatePointerGesture(long identity, InputPressRootStamp currentRootStamp,
-        double x, double y, LogicalBounds bounds, Func<bool> continuationCurrent)
+        double x, double y, double windowX, double windowY, LogicalBounds bounds, Func<bool> continuationCurrent)
     {
         VerifyOwnerThread();
         if (_pointerGesture is not { } gesture || gesture.Identity != identity || gesture.RootStamp != currentRootStamp ||
             !IsCurrentPointerGesture(gesture)) return false;
         int previousAnchor = _anchor, previousCaret = _caret;
         bool changed = PointerMove(x, y, bounds);
-        UpdateWordClickPress(identity, x, y, previousAnchor != _anchor || previousCaret != _caret);
+        UpdateWordClickPress(identity, windowX, windowY, previousAnchor != _anchor || previousCaret != _caret);
         _pointerGesture = gesture with { ControlInputRevision = _inputRevision };
         PublishSelectionChanged(CaptureSelectionChanged(previousAnchor, previousCaret));
         if (!continuationCurrent())
@@ -1788,14 +1788,14 @@ public class TextEditor : Control
     }
 
     internal override bool PreparePointerGestureRelease(long identity, InputPressRootStamp currentRootStamp,
-        double x, double y, LogicalBounds bounds)
+        double x, double y, double windowX, double windowY, LogicalBounds bounds)
     {
         VerifyOwnerThread();
         if (_pointerGesture is not { } gesture || gesture.Identity != identity || gesture.RootStamp != currentRootStamp ||
             !IsCurrentPointerGesture(gesture)) return false;
         int previousAnchor = _anchor, previousCaret = _caret;
         PointerMove(x, y, bounds);
-        UpdateWordClickPress(identity, x, y, previousAnchor != _anchor || previousCaret != _caret);
+        UpdateWordClickPress(identity, windowX, windowY, previousAnchor != _anchor || previousCaret != _caret);
         gesture = gesture with
         {
             ControlInputRevision = _inputRevision,
@@ -1834,14 +1834,13 @@ public class TextEditor : Control
     private bool IsCurrentPointerGesture(PointerGesture gesture) => !IsDisposed && IsAttached &&
         AttachmentVersion == gesture.Attachment;
 
-    internal bool UpdateWordClickPress(long identity, double x, double y, bool selectionChanged)
+    internal bool UpdateWordClickPress(long identity, double windowX, double windowY, bool selectionChanged)
     {
         VerifyOwnerThread();
         if (_wordClickPress is not { } press || press.Identity != identity) return false;
-        bool moved = x != press.LastX || y != press.LastY;
-        bool recognised = Math.Abs(x - press.X) <= press.ClickInfo.RadiusX &&
-            Math.Abs(y - press.Y) <= press.ClickInfo.RadiusY && !(moved && selectionChanged);
-        _wordClickPress = recognised ? press with { LastX = x, LastY = y } : null;
+        bool moved = windowX != press.LastWindowX || windowY != press.LastWindowY;
+        bool recognised = press.ClickInfo.IsWithinWindowTolerance(windowX, windowY) && !(moved && selectionChanged);
+        _wordClickPress = recognised ? press with { LastWindowX = windowX, LastWindowY = windowY } : null;
         return recognised;
     }
 
@@ -1852,9 +1851,7 @@ public class TextEditor : Control
         if (_wordClickPress is not { } press || press.Identity != identity) return null;
         _wordClickPress = null;
         if (currentWordBounds is not { } bounds || IsDisposed || !IsAttached ||
-            AttachmentVersion != press.Attachment ||
-            Math.Abs(x - press.X) > press.ClickInfo.RadiusX || Math.Abs(y - press.Y) > press.ClickInfo.RadiusY ||
-            !completionCurrent()) return null;
+            AttachmentVersion != press.Attachment || !completionCurrent()) return null;
         if (press.IsSecondClick)
         {
             if (TryGetWordRangeAtPointer(x, y, bounds, out int wordStart, out int wordLength))
@@ -1862,7 +1859,7 @@ public class TextEditor : Control
                     notificationOldAnchor: oldAnchor, notificationOldCaret: oldCaret);
             return null;
         }
-        if (completionCurrent()) _wordClickCandidate = new(press.Attachment, press.ClickInfo, press.X, press.Y);
+        if (completionCurrent()) _wordClickCandidate = new(press.Attachment, press.ClickInfo);
         return null;
     }
 

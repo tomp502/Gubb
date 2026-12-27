@@ -25,7 +25,8 @@ void EmitReceipt(GubbTestReceipt receipt)
 
 if (args.Length == 0 || args is ["--help"] or ["-h"])
 {
-    Console.WriteLine("Runs a named desktop test case on Win32 or local Linux Wayland.");
+    Console.WriteLine("Runs a named desktop test case on Win32 or a local Linux X11 or Wayland session.");
+    Console.WriteLine("X11 cases include window-input, menu-focus and text-editor-keyboard. See docs/desktop-testing.md for the Playground arguments.");
     WriteUsage(Console.Out);
     return 0;
 }
@@ -97,6 +98,9 @@ var cases = new Dictionary<string, Func<GubbTestApp, CancellationToken, Task>>(S
     ["jobs-desk-quantity"] = JobsDeskQuantityCase.RunAsync,
     ["textarea"] = TextAreaCase.RunAsync,
     ["textarea-key"] = TextAreaCase.RunKeyAsync,
+    ["text-editor-keyboard"] = TextAreaCase.RunX11KeyboardAsync,
+    ["window-input"] = ButtonSemanticsCase.RunWindowInputAsync,
+    ["menu-focus"] = ContextMenuOverflowCase.RunFocusAsync,
     ["text-editor-themes"] = TextEditorThemesFindCase.RunAsync,
     ["text-editor-middle-scroll"] = TextEditorMiddleScrollCase.RunAsync,
     ["text-editor-caret-clip"] = (app, token) => TextEditorCaretClipCase.RunAsync(app, token),
@@ -164,7 +168,9 @@ if (caseName == "counter-inspect" && !OperatingSystem.IsLinux())
 if (caseName == "held-key-controls" && !OperatingSystem.IsLinux())
     return UsageError("The held-key-controls case is available only on the native Linux Wayland route.");
 if (caseName == "button-posted-work" && !OperatingSystem.IsLinux())
-    return UsageError("The button-posted-work proof is available only on the local Linux Wayland route.");
+    return UsageError("The button-posted-work proof requires a local Linux desktop.");
+if ((caseName is "window-input" or "menu-focus" or "text-editor-keyboard") && !OperatingSystem.IsLinux())
+    return UsageError($"The {caseName} case requires a local X11 desktop.");
 bool placeInPrimaryLeftThird = runnerArguments.Contains("--left-third", StringComparer.Ordinal);
 if (placeInPrimaryLeftThird)
 {
@@ -257,8 +263,9 @@ else if (OperatingSystem.IsLinux() && !sharedDesignerCase)
         return UsageError("On Linux use: <case> --app <absolute-linux-apphost> [-- <child-arguments...>].");
     if (caseName is not (
         "counter" or "counter-inspect" or "calculator" or "button-semantics" or "button-posted-work" or
+        "window-input" or "menu-focus" or
         "progress-bar-form" or "clipboard-form" or "sample-startup" or "catalogue-startup" or "combined-gallery" or "popup-controls" or "held-key-controls" or "popup-grid-tab" or "xp-win7-controls" or
-        "picker-fields" or "status-bar-band" or "textarea" or "textarea-key" or "gallery-themes" or "button-space" or
+        "picker-fields" or "status-bar-band" or "textarea" or "textarea-key" or "text-editor-keyboard" or "gallery-themes" or "button-space" or
         "tabs-themes" or "text-editor-themes" or "text-editor-middle-scroll" or "shipping-billing-keyboard" or "clipboard-shortcuts" or
         "retained-tab-command" or "retained-tab-drag" or "text-editor-caret-clip" or "data-grid-editing" or "data-grid-double-click" or "data-grid-empty-exit" or
         "data-grid-locks" or "data-grid-state" or "data-grid-virtualised-editing" or "data-grid-wheel" or
@@ -300,6 +307,12 @@ else if (OperatingSystem.IsLinux() && !sharedDesignerCase)
         return UsageError("The textarea-key case requires the opted-in --textarea fixture.");
     if (caseName == "textarea" && childArguments is not ["--textarea"])
         return UsageError("The textarea case requires the opted-in --textarea fixture.");
+    if (caseName == "text-editor-keyboard" && childArguments is not ["--textarea"])
+        return UsageError("The text-editor-keyboard case requires the opted-in --textarea fixture.");
+    if (caseName == "window-input" && childArguments is not ["--button-semantics", "--window-proof"])
+        return UsageError("The window-input case requires -- --button-semantics --window-proof.");
+    if (caseName == "menu-focus" && childArguments is not ["--context-menu-form", "--short-initial"])
+        return UsageError("The menu-focus case requires -- --context-menu-form --short-initial.");
     if (caseName == "slider-values" && childArguments is not ["--slider-form"])
         return UsageError("The slider-values case requires the opted-in --slider-form sample.");
     if ((caseName is "data-grid-editing" or "data-grid-double-click" or "data-grid-empty-exit" or "data-grid-locks") &&
@@ -390,7 +403,51 @@ else if (OperatingSystem.IsLinux() && !sharedDesignerCase)
             return UsageError($"'{childArguments[0]}' is not a supported Wayland catalogue startup mode.");
     }
     var options = new GubbTestOptions { Arguments = childArguments };
-    if (caseName == "combo-box-popup")
+    if (caseName is "text-editor-keyboard" or "window-input" or "menu-focus")
+    {
+        if (GetLinuxDesktopHost() != "X11")
+            return UsageError($"The {caseName} case requires a native X11 desktop session.");
+        sharedTestCaseRun = true;
+        run = async token =>
+        {
+            GubbTestReceipt receipt = await GubbTest.RunAsync(runnerArguments[2], testCase!, options, token);
+            if (receipt.Outcome != "passed" || receipt.Window is not
+                { Host: "X11", Handle: 0 } || receipt.X11Window is not { WindowId: > 0, KeyboardFocused: true } ||
+                receipt.ChildExitCode != 0 || receipt.ForcedTermination || !receipt.CloseRequested ||
+                receipt.CleanupErrors.Count != 0)
+            {
+                var error = new InvalidDataException($"The {caseName} case did not finish with the authenticated X11 window closed normally.");
+                GubbTest.AttachReceipt(error, receipt);
+                throw error;
+            }
+            return receipt;
+        };
+    }
+    else if (caseName == "calculator" && GetLinuxDesktopHost() == "X11")
+    {
+        if (!TryGetX11CalculatorRenderer(childArguments, out string renderer))
+            return UsageError("The Calculator X11 run requires --renderer software|opengl|vulkan --frame gubb, with an optional --ui html|xaml|csharp.");
+        string expectedRenderer = renderer switch { "software" => "Software", "opengl" => "OpenGL", _ => "Vulkan" };
+        sharedTestCaseRun = true;
+        run = async token =>
+        {
+            GubbTestReceipt receipt = await GubbTest.RunAsync(runnerArguments[2], testCase!, options, token);
+            if (receipt.Outcome != "passed" || receipt.Window is not
+                { Host: "X11", Handle: 0, Frame: "Gubb-drawn" } window || window.Renderer != expectedRenderer ||
+                receipt.X11Window is not
+                { WindowId: > 0, KeyboardFocused: true, DisplayWidth: > 0, DisplayHeight: > 0 } x11 ||
+                x11.WindowWidth != window.PixelWidth || x11.WindowHeight != window.PixelHeight ||
+                receipt.ChildExitCode != 0 || receipt.ForcedTermination || !receipt.CloseRequested ||
+                receipt.CleanupErrors.Count != 0)
+            {
+                var error = new InvalidDataException($"The Calculator did not complete its X11 {expectedRenderer}/Gubb-drawn 12 + 7 and 12 × 7 journey and normal close (host={receipt.Window?.Host ?? "none"}, XID={receipt.X11Window?.WindowId.ToString() ?? "none"}, renderer={receipt.Window?.Renderer ?? "none"}, frame={receipt.Window?.Frame ?? "none"}, focused={receipt.X11Window?.KeyboardFocused.ToString() ?? "unknown"}, display={receipt.X11Window?.DisplayWidth.ToString() ?? "none"}x{receipt.X11Window?.DisplayHeight.ToString() ?? "none"}, exit={receipt.ChildExitCode?.ToString() ?? "none"}, close={receipt.CloseRequested}).");
+                GubbTest.AttachReceipt(error, receipt);
+                throw error;
+            }
+            return receipt;
+        };
+    }
+    else if (caseName == "combo-box-popup")
         run = token => ComboBoxPopupCase.RunAsync(runnerArguments[2], token, heldKey);
     else if (caseName == "context-menu-overflow")
         run = token => ContextMenuOverflowCase.RunAsync(runnerArguments[2], childArguments, null, token);
@@ -407,7 +464,8 @@ else if (OperatingSystem.IsLinux() && !sharedDesignerCase)
         };
     }
     else if (caseName is "sample-startup" or "catalogue-startup")
-        run = token => SampleStartupCase.RunAsync(runnerArguments[2], childArguments, "Wayland", token);
+        run = token => SampleStartupCase.RunAsync(runnerArguments[2], childArguments,
+            GetLinuxDesktopHost(), token);
     else if (caseName == "data-grid-state")
         run = token => DataGridStateCase.RunAsync(runnerArguments[2], token);
     else if (caseName == "data-grid-virtualised-editing")
@@ -1189,7 +1247,7 @@ else if (runnerArguments is [_, "--app", var executable])
 }
 else
 {
-    return UsageError("Specify a Win32 or local Linux Wayland target using one of these command forms.");
+    return UsageError("Specify a Win32 or local Linux X11 or Wayland target using one of these command forms.");
 }
 
 if (performanceOptions is not null)
@@ -1340,14 +1398,15 @@ static async Task RunCalculatorAsync(GubbTestApp app, CancellationToken token)
 
     GubbTestWindowGeometry startingGeometry = await window.ReadGeometryAsync(token);
     string rendererName = startingGeometry.Renderer;
-    if (startingGeometry.Host == "Wayland" && rendererName is ("Software" or "OpenGL") &&
-        startingGeometry.Frame.StartsWith("Gubb-drawn", StringComparison.Ordinal))
+    bool supportsCaptionToggle = startingGeometry.Host == "X11" ||
+        startingGeometry.Host == "Wayland" && rendererName is ("Software" or "OpenGL");
+    if (supportsCaptionToggle && startingGeometry.Frame.StartsWith("Gubb-drawn", StringComparison.Ordinal))
     {
         GubbTestCaptionButtonActionReceipt maximised = await window.ToggleCaptionMaximiseAsync(token);
         GubbTestWindowGeometry maximisedGeometry = await window.ReadGeometryAsync(token);
         if (maximised.MaximisedAfter != true || maximisedGeometry.ContentWidth <= startingGeometry.ContentWidth ||
             maximisedGeometry.ContentHeight <= startingGeometry.ContentHeight)
-            throw new InvalidOperationException($"{rendererName} Calculator maximise did not produce a larger Wayland content viewport.");
+            throw new InvalidOperationException($"{rendererName} Calculator maximise did not produce a larger {startingGeometry.Host} content viewport.");
         await display.ExpectTextAsync("84", token);
 
         GubbTestCaptionButtonActionReceipt restored = await window.ToggleCaptionMaximiseAsync(token);
@@ -1356,8 +1415,22 @@ static async Task RunCalculatorAsync(GubbTestApp app, CancellationToken token)
         if (restored.MaximisedBefore != true || restored.MaximisedAfter != false ||
             Math.Abs(restoredGeometry.ContentWidth - startingGeometry.ContentWidth) > pixelTolerance ||
             Math.Abs(restoredGeometry.ContentHeight - startingGeometry.ContentHeight) > pixelTolerance)
-            throw new InvalidOperationException($"{rendererName} Calculator restore did not return to its original Wayland content viewport.");
+            throw new InvalidOperationException($"{rendererName} Calculator restore did not return to its original {startingGeometry.Host} content viewport.");
         await display.ExpectTextAsync("84", token);
+
+        if (startingGeometry is { Host: "X11", Renderer: "Software" })
+        {
+            GubbTestWindowGeometry minimum = await window.ResizeRightEdgeAsync(300, token);
+            if (minimum.ContentWidth != 320 || minimum.ContentHeight != startingGeometry.ContentHeight)
+                throw new InvalidOperationException($"Calculator did not enforce its 320-pixel minimum content width. Observed {minimum.ContentWidth}.");
+            await display.ExpectTextAsync("84", token);
+
+            GubbTestWindowGeometry widened = await window.ResizeRightEdgeAsync(startingGeometry.ContentWidth, token);
+            if (Math.Abs(widened.ContentWidth - startingGeometry.ContentWidth) > pixelTolerance)
+                throw new InvalidOperationException("The second X11 edge drag did not return Calculator to its original width.");
+            await window.ById("digit1").ClickAsync(token);
+            await display.ExpectTextAsync("1", token);
+        }
     }
 }
 
@@ -1420,6 +1493,42 @@ static bool IsCalculatorUiRoute(string[] arguments)
     }
     return renderer is not null && frame is not null;
 }
+
+static bool TryGetX11CalculatorRenderer(string[] arguments, out string renderer)
+{
+    renderer = string.Empty;
+    string? selectedRenderer = null;
+    string? frame = null;
+    string? ui = null;
+    for (int index = 0; index < arguments.Length; index += 2)
+    {
+        if (index + 1 >= arguments.Length) return false;
+        string value = arguments[index + 1];
+        switch (arguments[index])
+        {
+            case "--renderer" when selectedRenderer is null && value is ("software" or "opengl" or "vulkan"):
+                selectedRenderer = value;
+                break;
+            case "--frame" when frame is null && value == "gubb":
+                frame = value;
+                break;
+            case "--ui" when ui is null && value is ("html" or "xaml" or "csharp"):
+                ui = value;
+                break;
+            default:
+                return false;
+        }
+    }
+
+    if (selectedRenderer is null || frame is null) return false;
+    renderer = selectedRenderer;
+    return true;
+}
+
+static string GetLinuxDesktopHost() =>
+    string.Equals(Environment.GetEnvironmentVariable("XDG_SESSION_TYPE"), "x11", StringComparison.OrdinalIgnoreCase)
+        ? "X11"
+        : "Wayland";
 
 static bool IsWaylandCalculatorUiRoute(string executable, string[] arguments, bool allowEmpty)
 {

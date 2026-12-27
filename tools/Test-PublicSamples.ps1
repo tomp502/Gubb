@@ -17,7 +17,7 @@ $repoRoot = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 $sampleCommit = (& git -C $repoRoot rev-parse HEAD).Trim()
 if ($LASTEXITCODE -ne 0 -or $sampleCommit -cnotmatch '^[0-9a-f]{40}$') { throw 'Could not identify the checked sample source commit.' }
 $inventory = Get-Content -LiteralPath (Join-Path $PSScriptRoot 'public-samples.json') -Raw | ConvertFrom-Json
-$hostToken = if ($HostPlatform -ceq 'windows') { 'Win32' } else { 'Wayland' }
+$hostToken = if ($HostPlatform -ceq 'windows') { 'Win32' } else { 'Linux' }
 $runtimeId = if ($HostPlatform -ceq 'windows') { 'win-x64' } else { 'linux-x64' }
 $sdkVersion = [string]$inventory.sdkVersion
 
@@ -68,7 +68,7 @@ function Write-SdkPackageConfig([string] $feedPath, [string] $configPath) {
         $packageSource = $xml.CreateElement('packageSource')
         $packageSource.SetAttribute('key', $sourceKey)
         $mapping.AppendChild($packageSource) | Out-Null
-        $patterns = if ($sourceKey -ceq 'sdk') { @('Gubb.Windows', 'Gubb.Wayland', 'Gubb.Build', 'Gubb.UiPilot') } else { @('*') }
+        $patterns = if ($sourceKey -ceq 'sdk') { @('Gubb.Windows', 'Gubb.Linux', 'Gubb.Build', 'Gubb.UiPilot') } else { @('*') }
         foreach ($pattern in $patterns) {
             $package = $xml.CreateElement('package')
             $package.SetAttribute('pattern', $pattern)
@@ -205,7 +205,13 @@ foreach ($project in $inventory.projects) {
     $arguments = @('publish', (Join-Path $repoRoot ([string]$project.path)), '--configuration', 'Release', '--runtime', $runtimeId, '--self-contained', 'false', '--output', $outputPath)
     if ($project.kind -ceq 'source') { $arguments += '-p:GubbPackageVersion=' }
     $platformProperty = Read-OptionalProperty $project 'platformProperty'
-    if ($platformProperty) { $arguments += "-p:$platformProperty=$hostToken" }
+    if ($platformProperty) {
+        $platformToken = if ($HostPlatform -ceq 'windows') { 'Win32' } else {
+            $linuxPlatformValue = Read-OptionalProperty $project 'linuxPlatformValue'
+            if ($linuxPlatformValue) { [string]$linuxPlatformValue } else { $hostToken }
+        }
+        $arguments += "-p:$platformProperty=$platformToken"
+    }
     $versionProperty = Read-OptionalProperty $project 'versionProperty'
     if ($project.kind -ceq 'package' -and $versionProperty) { $arguments += "-p:$versionProperty=$sdkVersion" }
     $savedPackageEnvironment = @{

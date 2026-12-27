@@ -295,7 +295,7 @@ public sealed class SubtreeLayoutCoverageTests
     }
 
     [Test]
-    public void Settled_fitting_labels_background_first_set_and_replacement_use_local_prepare()
+    public void Repeated_fitting_label_edits_with_background_and_sibling_replacement_use_local_prepare()
     {
         var local = CreateFixture();
         var oracle = CreateFixture();
@@ -312,6 +312,7 @@ public sealed class SubtreeLayoutCoverageTests
 
         long fullBefore = localCoordinator.FullBlockCalculationCount;
         long preparesBefore = localCoordinator.LocalLabelPrepareCount;
+        local.Label.Text = "label temp";
         local.Label.Text = "label A";
         local.Label.LocalStyle.Set(StyleProperties.BackgroundColor, (RgbaColor?)firstBackground);
         local.Sibling.LocalStyle.Set(StyleProperties.BackgroundColor, (RgbaColor?)replacementBackground);
@@ -666,16 +667,27 @@ public sealed class SubtreeLayoutCoverageTests
     public void Hidden_page_label_text_is_used_when_the_page_is_shown()
     {
         var fixture = CreatePageFixture(pageVisible: false, labelText: "short");
+        var boundLabel = new Label { Text = "bound short" };
+        boundLabel.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        boundLabel.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(60));
+        fixture.Page.AddChild(boundLabel);
+        var model = new LabelTextSource("bound short");
+        using var binding = UiBinding.BindOneWay(boundLabel, model, nameof(model.Value), source => source.Value,
+            (target, value) => target.Text = value);
         using var coordinator = new ControlCoordinator(fixture.Root, static () => { }, PrepareText,
             measureText: MeasureFixtureText);
-        var viewport = new LogicalBounds(0, 0, 200, 120);
+        var viewport = new LogicalBounds(0, 0, 200, 160);
         coordinator.Update(viewport);
         long fullBlockCalculationCount = coordinator.FullBlockCalculationCount;
         LayoutBox siblingBefore = Layout(fixture.Root, fixture.Sibling);
         LayoutBox hitBefore = Layout(fixture.Root, fixture.HitTarget);
 
+        fixture.Label.Text = "first hidden direct value";
         fixture.Label.Text = "wrap this label across lines";
-        Assert.That(fixture.Label.Text, Is.EqualTo("wrap this label across lines"));
+        model.Value = "first hidden bound value";
+        model.Value = "wrap bound label across lines";
+        Assert.That(coordinator.GetCompletedBlockLayout(), Is.Null,
+            "The dirty-layout gate remains strict until the pending paint update completes.");
         coordinator.Update(viewport);
 
         Assert.That(coordinator.FullBlockCalculationCount, Is.EqualTo(fullBlockCalculationCount));
@@ -683,10 +695,26 @@ public sealed class SubtreeLayoutCoverageTests
         Assert.That(Layout(fixture.Root, fixture.HitTarget), Is.EqualTo(hitBefore));
         Assert.That(fixture.Root.TryGetLayoutBounds(fixture.Label, out _), Is.False);
 
+        fixture.Page.LocalStyle.Set(StyleProperties.Opacity, 0d);
         fixture.Page.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
         coordinator.Update(viewport);
+        Assert.That(coordinator.FullBlockCalculationCount, Is.EqualTo(fullBlockCalculationCount + 1),
+            "Changing display participation still performs an ordinary layout.");
+
+        fixture.Page.LocalStyle.Set(StyleProperties.Opacity, 1d);
+        coordinator.Update(viewport);
+        LayoutBox siblingAfterReveal = Layout(fixture.Root, fixture.Sibling);
+        fixture.TransparentLabel.Text = "transparent label becomes taller";
+        coordinator.Update(viewport);
+        Assert.That(Layout(fixture.Root, fixture.Sibling).BorderBox.Y, Is.GreaterThan(siblingAfterReveal.BorderBox.Y),
+            "A transparent label still contributes its larger text height to the following sibling.");
 
         var expected = CreatePageFixture(pageVisible: true, labelText: "wrap this label across lines");
+        expected.TransparentLabel.Text = "transparent label becomes taller";
+        var expectedBoundLabel = new Label { Text = "wrap bound label across lines" };
+        expectedBoundLabel.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        expectedBoundLabel.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(60));
+        expected.Page.AddChild(expectedBoundLabel);
         using var expectedCoordinator = new ControlCoordinator(expected.Root, static () => { }, PrepareText,
             measureText: MeasureFixtureText);
         expectedCoordinator.Update(viewport);
@@ -694,13 +722,25 @@ public sealed class SubtreeLayoutCoverageTests
         ControlFrame expectedFrame = expectedCoordinator.Capture();
 
         Assert.That(Layout(fixture.Root, fixture.Label), Is.EqualTo(Layout(expected.Root, expected.Label)));
+        Assert.That(Layout(fixture.Root, boundLabel), Is.EqualTo(Layout(expected.Root, expectedBoundLabel)));
+        Assert.That(Layout(fixture.Root, fixture.TransparentLabel), Is.EqualTo(Layout(expected.Root, expected.TransparentLabel)));
         Assert.That(Layout(fixture.Root, fixture.Sibling), Is.EqualTo(Layout(expected.Root, expected.Sibling)));
         Assert.That(Layout(fixture.Root, fixture.HitTarget), Is.EqualTo(Layout(expected.Root, expected.HitTarget)));
+        Assert.That(fixture.Label.Text, Is.EqualTo("wrap this label across lines"));
+        Assert.That(boundLabel.Text, Is.EqualTo("wrap bound label across lines"));
         PreparedTextLayout actualText = PreparedLabel(actualFrame, fixture.Label).Layout;
         PreparedTextLayout expectedText = PreparedLabel(expectedFrame, expected.Label).Layout;
         Assert.That(actualText.Lines.Count, Is.EqualTo(2), "The longer hidden text must reflow when the page is shown.");
+        Assert.That(actualText.Lines.SelectMany(line => line.Glyphs.Select(glyph => glyph.Index)),
+            Is.EqualTo(expectedText.Lines.SelectMany(line => line.Glyphs.Select(glyph => glyph.Index))));
         Assert.That(actualText.Lines.Select(line => line.Baseline),
             Is.EqualTo(expectedText.Lines.Select(line => line.Baseline)));
+        PreparedTextLayout actualBoundText = PreparedLabel(actualFrame, boundLabel).Layout;
+        PreparedTextLayout expectedBoundText = PreparedLabel(expectedFrame, expectedBoundLabel).Layout;
+        Assert.That(actualBoundText.Lines.SelectMany(line => line.Glyphs.Select(glyph => glyph.Index)),
+            Is.EqualTo(expectedBoundText.Lines.SelectMany(line => line.Glyphs.Select(glyph => glyph.Index))));
+        Assert.That(actualBoundText.Lines.Select(line => line.Baseline),
+            Is.EqualTo(expectedBoundText.Lines.Select(line => line.Baseline)));
         Assert.That(Layout(fixture.Root, fixture.Sibling).BorderBox.Y, Is.GreaterThan(siblingBefore.BorderBox.Y));
 
         Assert.That(coordinator.TryGetDisplayPlacement(fixture.HitTarget, out LogicalBounds hitBounds, out _), Is.True);
@@ -1448,7 +1488,7 @@ public sealed class SubtreeLayoutCoverageTests
         return (root, label);
     }
 
-    private static (UiRoot Root, UiElement Page, Label Label, Label Sibling, Button HitTarget) CreatePageFixture(
+    private static (UiRoot Root, UiElement Page, Label Label, Label TransparentLabel, Label Sibling, Button HitTarget) CreatePageFixture(
         bool pageVisible, string labelText)
     {
         var root = new UiRoot();
@@ -1458,6 +1498,10 @@ public sealed class SubtreeLayoutCoverageTests
         label.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
         label.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(60));
         page.AddChild(label);
+        var transparentLabel = new Label { Text = "small" };
+        transparentLabel.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        transparentLabel.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(60));
+        transparentLabel.LocalStyle.Set(StyleProperties.Opacity, 0d);
         var sibling = new Label { Text = "sibling" };
         sibling.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
         sibling.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(60));
@@ -1467,9 +1511,10 @@ public sealed class SubtreeLayoutCoverageTests
         hitTarget.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(60));
         hitTarget.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(24));
         root.AddChild(page);
+        root.AddChild(transparentLabel);
         root.AddChild(sibling);
         root.AddChild(hitTarget);
-        return (root, page, label, sibling, hitTarget);
+        return (root, page, label, transparentLabel, sibling, hitTarget);
     }
 
     private static Button CreateHoverButton(string caption)

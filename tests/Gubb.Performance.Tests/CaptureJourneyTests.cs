@@ -48,11 +48,11 @@ public sealed class CaptureJourneyTests
     }
 
     [Test]
-    public async Task SavedReportSeparatesJourneyDurationAndLabelsLegacyTimestampEstimate()
+    public async Task SavedReportShowsCurrentJourneyFrameAndInitialGeometry()
     {
         string inputPath = Path.Combine(Path.GetTempPath(), $"gubb-performance-saved-{Guid.NewGuid():N}.json");
         string outputPath = Path.Combine(Path.GetTempPath(), $"gubb-performance-report-{Guid.NewGuid():N}");
-        const string capture = """{"SchemaVersion":1,"Complete":true,"ActualDurationSeconds":8.5,"Settings":{"CaptureMode":"journey"},"Metrics":[],"Journey":{"Case":"counter","StartedAtUtc":"2025-01-01T00:00:00Z","EndedAtUtc":"2025-01-01T00:00:02.5Z","Window":{},"FrameCapture":null}}""";
+        const string capture = """{"SchemaVersion":1,"Complete":true,"ActualDurationSeconds":8.5,"Settings":{"CaptureMode":"journey"},"Metrics":[],"Journey":{"Case":"counter","DurationSeconds":1.25,"StartedAtUtc":"2025-01-01T00:00:00Z","EndedAtUtc":"2025-01-01T00:00:02.5Z","Window":{"host":"Win32","renderer":"GDI","scale":1,"contentWidth":320,"contentHeight":200,"pixelWidth":640,"pixelHeight":400},"FrameCapture":{"owner":"Application","status":"incomplete","reason":"capture stopped early","summary":{"Elapsed":"00:00:00.125"}}}}""";
 
         try
         {
@@ -67,12 +67,19 @@ public sealed class CaptureJourneyTests
             JsonElement captureDuration = metrics.EnumerateArray().Single(metric =>
                 metric.GetProperty("name").GetString() == "capture-duration");
 
-            Assert.That(journeyDuration.GetProperty("value").GetDouble(), Is.EqualTo(2.5));
-            Assert.That(journeyDuration.GetProperty("aggregation").GetString(), Is.EqualTo("wall-clock timestamp estimate"));
+            Assert.That(journeyDuration.GetProperty("value").GetDouble(), Is.EqualTo(1.25));
+            Assert.That(journeyDuration.GetProperty("aggregation").GetString(), Is.EqualTo("monotonic elapsed"));
+            Assert.That(journeyDuration.GetProperty("status").GetString(), Is.EqualTo("available"));
             Assert.That(captureDuration.GetProperty("value").GetDouble(), Is.EqualTo(8.5));
             string html = await File.ReadAllTextAsync(Path.Combine(outputPath, "index.html"));
-            Assert.That(html, Does.Contain("EventPipe capture duration"));
-            Assert.That(html, Does.Contain("wall-clock timestamp estimate"));
+            Assert.That(html, Does.Contain("initial logical window:"));
+            Assert.That(html, Does.Contain("initial logical window: 320"));
+            Assert.That(html, Does.Contain("× 200"));
+            Assert.That(html, Does.Contain("initial pixel window: 640 px × 400 px"));
+            Assert.That(html, Does.Contain("EventPipe capture duration: 8.5 s"));
+            Assert.That(html, Does.Contain("UiPilot journey duration: 1.25 s"));
+            Assert.That(html, Does.Contain("Frame capture owner: Application; status: incomplete; elapsed: 00:00:00.125; incomplete reason: capture stopped early"));
+            Assert.That(html, Does.Not.Contain("wall-clock timestamp estimate"));
         }
         finally
         {
@@ -101,6 +108,33 @@ public sealed class CaptureJourneyTests
 
             Assert.That(journeyDuration.GetProperty("value").GetDouble(), Is.EqualTo(1.25));
             Assert.That(journeyDuration.GetProperty("aggregation").GetString(), Is.EqualTo("monotonic elapsed"));
+        }
+        finally
+        {
+            File.Delete(inputPath);
+            if (Directory.Exists(outputPath))
+                Directory.Delete(outputPath, recursive: true);
+        }
+    }
+
+    [Test]
+    public async Task SavedReportLeavesMissingJourneyDurationUnavailableDespiteTimestamps()
+    {
+        string inputPath = Path.Combine(Path.GetTempPath(), $"gubb-performance-missing-duration-{Guid.NewGuid():N}.json");
+        string outputPath = Path.Combine(Path.GetTempPath(), $"gubb-performance-missing-duration-report-{Guid.NewGuid():N}");
+        const string capture = """{"SchemaVersion":1,"Complete":true,"ActualDurationSeconds":8.5,"Settings":{"CaptureMode":"journey"},"Metrics":[],"Journey":{"Case":"counter","StartedAtUtc":"2025-01-01T00:00:00Z","EndedAtUtc":"2025-01-01T00:00:02.5Z","Window":{},"FrameCapture":null}}""";
+
+        try
+        {
+            await File.WriteAllTextAsync(inputPath, capture);
+            int exitCode = await PerformanceResults.RunCommandAsync("report", [inputPath, "--output", outputPath]);
+
+            Assert.That(exitCode, Is.Zero);
+            using JsonDocument summary = JsonDocument.Parse(await File.ReadAllTextAsync(Path.Combine(outputPath, "summary.json")));
+            JsonElement journeyDuration = summary.RootElement.GetProperty("runs")[0].GetProperty("metrics")
+                .EnumerateArray().Single(metric => metric.GetProperty("name").GetString() == "journey-duration");
+            Assert.That(journeyDuration.GetProperty("value").ValueKind, Is.EqualTo(JsonValueKind.Null));
+            Assert.That(journeyDuration.GetProperty("status").GetString(), Is.EqualTo("unavailable"));
         }
         finally
         {

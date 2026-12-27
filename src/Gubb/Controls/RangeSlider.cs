@@ -224,8 +224,8 @@ public class RangeSlider : Control
         var gesture = new PointerGesture(identity, AttachmentVersion, _inputRevision, rootStamp, end, grab, thumb, chooseOnMove);
         _pointerGesture = gesture;
         if (lowerHit || upperHit) return true;
-        int value = ResolvePointerValue(gesture, x, bounds, out _);
-        return ApplyPointerValue(gesture, value, continuationCurrent, out _);
+        int value = ResolvePointerValue(gesture, x, bounds);
+        return ApplyPointerValue(gesture, value, continuationCurrent);
     }
 
     internal LogicalBounds GetPointerThumbBounds(LogicalBounds bounds, bool lower, double thumbSize) =>
@@ -253,15 +253,17 @@ public class RangeSlider : Control
     internal override long GetPointerGestureIdentity(long pressIdentity, long interactionGeneration) => interactionGeneration;
 
     internal override bool UpdatePointerGesture(long identity, InputPressRootStamp currentRootStamp,
-        double x, double y, LogicalBounds bounds, Func<bool> continuationCurrent)
+        double x, double y, double windowX, double windowY, LogicalBounds bounds, Func<bool> continuationCurrent)
     {
         VerifyOwnerThread();
         PointerGesture? gesture = _pointerGesture;
         if (!double.IsFinite(x) || !double.IsFinite(y) || gesture is null || gesture.Identity != identity ||
             gesture.Stamp != currentRootStamp || !IsCurrent(gesture)) return false;
-        int pointValue = ResolvePointerValue(gesture, x, bounds, out bool activeEndChanged);
-        bool accepted = ApplyPointerValue(gesture, pointValue, continuationCurrent, out bool valueChanged);
-        return accepted && (activeEndChanged || valueChanged);
+        int pointValue = ResolvePointerValue(gesture, x, bounds);
+        if (!IsCurrent(gesture) || !continuationCurrent()) return false;
+        SetActiveValue(gesture.ActiveEnd, pointValue, gesture);
+        // Paint notifications from endpoint and value changes request their own redraw.
+        return false;
     }
 
     internal override bool TryAdvancePointerGestureRevisions(long identity, InputPressRootStamp previousRootStamp,
@@ -277,12 +279,12 @@ public class RangeSlider : Control
     }
 
     internal override bool PreparePointerGestureRelease(long identity, InputPressRootStamp currentRootStamp,
-        double x, double y, LogicalBounds bounds)
+        double x, double y, double windowX, double windowY, LogicalBounds bounds)
     {
         VerifyOwnerThread();
         PointerGesture? g = _pointerGesture;
         if (!double.IsFinite(x) || !double.IsFinite(y) || g is null || g.Identity != identity || g.Stamp != currentRootStamp || !IsCurrent(g)) return false;
-        int value = ResolvePointerValue(g, x, bounds, out _);
+        int value = ResolvePointerValue(g, x, bounds);
         _pendingRelease = new(identity, g.Attachment, g.Revision, g.ActiveEnd, value);
         _pointerGesture = null;
         return true;
@@ -306,13 +308,12 @@ public class RangeSlider : Control
         if (_pendingRelease?.Identity == identity) _pendingRelease = null;
     }
 
-    private int ResolvePointerValue(PointerGesture gesture, double x, LogicalBounds bounds, out bool activeEndChanged)
+    private int ResolvePointerValue(PointerGesture gesture, double x, LogicalBounds bounds)
     {
         int value = SliderTrackGeometry.ValueFromPoint(x - gesture.GrabOffset + gesture.ThumbSize / 2,
             bounds, gesture.ThumbSize, _minimum, _maximum,
             gesture.ActiveEnd == End.Lower ? _lowerValue : _upperValue);
-        activeEndChanged = gesture.ChooseEndOnMove && value != _lowerValue;
-        if (activeEndChanged)
+        if (gesture.ChooseEndOnMove && value != _lowerValue)
         {
             gesture.ActiveEnd = value < _lowerValue ? End.Lower : End.Upper;
             gesture.ChooseEndOnMove = false;
@@ -322,11 +323,10 @@ public class RangeSlider : Control
         return value;
     }
 
-    private bool ApplyPointerValue(PointerGesture gesture, int value, Func<bool> continuationCurrent, out bool changed)
+    private bool ApplyPointerValue(PointerGesture gesture, int value, Func<bool> continuationCurrent)
     {
-        changed = false;
         if (!IsCurrent(gesture) || !continuationCurrent()) return false;
-        changed = SetActiveValue(gesture.ActiveEnd, value, gesture);
+        SetActiveValue(gesture.ActiveEnd, value, gesture);
         return ReferenceEquals(_pointerGesture, gesture) && IsCurrent(gesture) && continuationCurrent();
     }
 

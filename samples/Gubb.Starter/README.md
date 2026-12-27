@@ -7,8 +7,8 @@ the build. This folder works as a standalone project or a local template.
 
 Install the .NET 10 SDK. Add the matching Gubb SDK's `packages` directory
 as a NuGet source and keep NuGet.org enabled for dependencies. From this
-folder, run `dotnet run` on Windows or `dotnet run -c WaylandDebug` in a
-Linux Wayland session with Vulkan. The package compiles the form during
+folder, run `dotnet run` on Windows or `dotnet run -c LinuxDebug` in a
+Linux desktop session with Vulkan. The package compiles the form during
 the build. No separate tool restore is needed.
 
 Click **Increment** twice. [Form.html](Form.html) starts at 0, but
@@ -24,7 +24,7 @@ from `id="increment"`. Keep the ID when changing the caption.
 ## Start your own project
 
 In the original folder containing `.template.config`, install the template
-once. Choose an empty output directory. For Linux, add `--platform Wayland`
+once. Choose an empty output directory. For Linux, add `--platform Linux`
 to the second command. Windows is the default.
 
 ```sh

@@ -9656,6 +9656,9 @@ internal static partial class Program
             "border-bottom-right-radius" or "border-bottom-left-radius" or "outline-offset" or
             "-gubb-scrollbar-thumb-width" or "-gubb-scrollbar-thumb-radius" => Number((double)declaration.Value.Value!) + "px",
             "line-height" or "letter-spacing" => (string)declaration.Value.Value!,
+            "opacity" => Number((double)declaration.Value.Value!),
+            "transform" => (string)declaration.Value.Value!,
+            "filter" or "backdrop-filter" => (string)declaration.Value.Value!,
             "transition" => (string)declaration.Value.Value!,
             "-gubb-background-animation" => throw new InvalidDataException("Finite CSS animations preserve authored source and cannot be written from compiled styles."),
             "box-shadow" => BoxShadow.Parse((string)declaration.Value.Value!)?.ToString() ?? "none",

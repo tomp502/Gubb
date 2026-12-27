@@ -102,6 +102,7 @@ internal static class LabelDrawingGeometry
 internal sealed record PreparedInlineDrawing(PreparedInlineTextLayout Layout, IReadOnlyList<RgbaColor> Palette,
     IReadOnlyList<RgbaColor?> Backgrounds, IReadOnlyList<bool> VisibleOwners) : ControlDrawing
 {
+    // ControlCoordinator owns fresh snapshots and keeps them unchanged for delayed renderer replay.
     internal override void Draw(IControlDrawingContext context, double width, double height)
     {
         for (int owner = 1; owner < Backgrounds.Count; owner++)
@@ -1278,36 +1279,63 @@ internal sealed class ControlFrame : ICapturedDrawingFrame
     internal bool HasActiveTransitions { get; }
     internal bool RequestsNextFrame { get; }
 
+    internal bool CanReuseForPreview()
+    {
+        foreach (CapturedControl control in _controls)
+            if (control.Origin is { } origin && !IsStockPreviewOrigin(origin)) return false;
+
+        foreach (CapturedControl control in _drawOrder)
+        {
+            if (control.Origin is { } origin && !IsStockPreviewOrigin(origin)) return false;
+            if (control.Drawing is { } drawing && !IsImmutablePreviewDrawing(drawing)) return false;
+        }
+
+        return true;
+    }
+
+    private static bool IsStockPreviewOrigin(UiNode origin)
+    {
+        Type type = origin.GetType();
+        return type == typeof(Label) || type == typeof(Rectangle) || type == typeof(Button) ||
+            type == typeof(ListBox.DecoratedRowButton) || type == typeof(ToggleButton) ||
+            type == typeof(LinkLabel) || type == typeof(DropDownList) || type == typeof(CheckBox) ||
+            type == typeof(RadioButton) || type == typeof(Slider) || type == typeof(RangeSlider) ||
+            type == typeof(TextBox) || type == typeof(TextEditor) || type == typeof(ProgressBar) ||
+            type == typeof(Image) || type == typeof(TreeView);
+    }
+
+    private static bool IsImmutablePreviewDrawing(ControlDrawing drawing) => drawing switch
+    {
+        LabelDrawing label => label.Icon is null || IsImmutableCapturedIcon(label.Icon.Value),
+        PreparedLabelDrawing label => label.Icon is null || IsImmutableCapturedIcon(label.Icon.Value),
+        PreparedInlineDrawing inline =>
+            inline.Palette is System.Collections.ObjectModel.ReadOnlyCollection<RgbaColor> &&
+            inline.Backgrounds is System.Collections.ObjectModel.ReadOnlyCollection<RgbaColor?> &&
+            inline.VisibleOwners is System.Collections.ObjectModel.ReadOnlyCollection<bool>,
+        RectangleDrawing => true,
+        RoundedOutlineDrawing => true,
+        ContourOutlineDrawing => true,
+        TreeViewBranchGuidesDrawing guides => guides.Cores is LogicalBounds[] && guides.Halos is LogicalBounds[],
+        ImageDrawing image => image.Source is null || IsImmutableCapturedIcon(image.Source.Value),
+        ButtonDrawing button => (button.Icon is null || IsImmutableCapturedIcon(button.Icon.Value)) &&
+            (button.LeadingArtwork is not { } leadingArtwork ||
+                (leadingArtwork.Image is null || leadingArtwork.Image is DecodedRasterImage) &&
+                (leadingArtwork.FallbackImage is null || IsImmutableCapturedIcon(leadingArtwork.FallbackImage.Value))) &&
+            (button.ButtonArtworkImage is null || IsImmutableCapturedIcon(button.ButtonArtworkImage.Value)) &&
+            (button.ChoiceArtwork?.MarkImage is null || IsImmutableCapturedIcon(button.ChoiceArtwork.Value.MarkImage.Value)),
+        ToggleButtonDrawing or LinkLabelDrawing or DropDownListDrawing or CheckBoxDrawing or RadioButtonDrawing or
+            SliderDrawing or RangeSliderDrawing or ProgressBarDrawing or TextBoxDrawing or TextEditorDrawing => true,
+        _ => false
+    };
+
+    private static bool IsImmutableCapturedIcon(CapturedIcon icon) => icon.Source is RasterImage or SvgImage;
+
     internal static ControlFrame CombineOwned(ControlFrame first, ControlFrame second)
     {
         ArgumentNullException.ThrowIfNull(first);
         ArgumentNullException.ThrowIfNull(second);
         return new ControlFrame(first._controls.Concat(second._controls).ToArray(),
             first._drawOrder.Concat(second._drawOrder).ToArray());
-    }
-
-    internal IEnumerable<CapturedControl> ForDrawing(LogicalBounds viewport)
-    {
-        foreach (var control in _drawOrder)
-        {
-            DisplayTransform transform = control.Transform ?? DisplayTransform.Identity;
-            LogicalBounds hostClip = transform.Map(control.Clip);
-            LogicalBounds hostInk = transform.Map(BoxShadowPainter.InkBounds(control.Bounds, control.Decoration));
-            if (control.OpacityGroups is { } groups)
-            {
-                foreach (CapturedOpacityGroup group in groups)
-                {
-                    if (group.HasBackdropSampling)
-                        hostInk = hostInk.Width <= 0 || hostInk.Height <= 0
-                            ? group.Panel.Bounds : UnionBounds(hostInk, group.Panel.Bounds);
-                    hostInk = ExpandWithinViewport(hostInk, group.FilterX * 3,
-                        group.FilterY * 3, viewport);
-                }
-            }
-            if (control.ForceDrawWhenOffscreen || hostClip.Intersects(viewport) && hostInk.Intersects(viewport))
-                yield return control;
-        }
-
     }
 
     private static LogicalBounds UnionBounds(LogicalBounds first, LogicalBounds second)

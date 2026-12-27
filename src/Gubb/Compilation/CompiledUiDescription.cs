@@ -547,6 +547,112 @@ public sealed class CompiledUiRegistry
             (Kind, Property, ValueType, DecodeValue, SetInline, MakeDeclaration) = (kind, property, valueType, decodeValue, setInline, makeDeclaration);
     }
 
+    internal static (CompiledValueKind Kind, Type ValueType)? GetDeferredLonghandValueType(string key) => key switch
+    {
+        "-gubb-slider-track-color" or "-gubb-slider-focus-outline-color" or
+        "-gubb-checkbox-focus-fallback-color" or "-gubb-radiobutton-focus-fallback-color" or
+        "-gubb-toggle-checked-dark-mark-ink" or "-gubb-toggle-checked-light-mark-ink" or
+        "-gubb-text-editor-frame-color" or "-gubb-text-editor-focus-frame-color" or
+        "-gubb-text-editor-selection-background-color" or "-gubb-splitter-grip-ink" or
+        "-gubb-bar-chart-axis-ink" => (CompiledValueKind.RgbColor, typeof(RgbColor)),
+        "-gubb-text-box-frame-color" or "-gubb-text-box-focus-frame-color" => (CompiledValueKind.RgbColor, typeof(RgbColor)),
+        "-gubb-control-focus-mark-color" or "-gubb-progress-fill-color" or
+        "-gubb-text-editor-far-edge-color" or "-gubb-text-editor-caret-color" or
+        "-gubb-text-editor-placeholder-color" or "-gubb-text-editor-selection-color" or
+        "-gubb-bar-chart-label-ink" or "-gubb-bar-chart-series-ink" => (CompiledValueKind.NullableRgbColor, typeof(RgbColor?)),
+        "-gubb-text-editor-highlight-comment-color" or "-gubb-text-editor-highlight-string-color" or
+        "-gubb-text-editor-highlight-keyword-color" or "-gubb-text-editor-highlight-number-color" or
+        "-gubb-text-editor-highlight-tag-color" or "-gubb-text-editor-highlight-entity-color" or
+        "-gubb-text-editor-highlight-property-color" or "-gubb-text-editor-highlight-length-color" or
+        "-gubb-text-editor-highlight-punctuation-color" or "-gubb-text-editor-highlight-attribute-color" or
+        "-gubb-text-editor-highlight-value-color" =>
+            (CompiledValueKind.NullableRgbColor, typeof(TextEditorHighlightRoleColour)),
+        "-gubb-file-chooser-row-far-edge-color" => (CompiledValueKind.NullableRgbColor, typeof(RgbColor?)),
+        "-gubb-tree-view-branch-line-color" or "-gubb-tree-view-branch-halo-color" => (CompiledValueKind.NullableRgbColor, typeof(RgbColor?)),
+        "-gubb-choice-face-color" or "-gubb-choice-edge-color" or "-gubb-choice-far-edge-color" or
+        "-gubb-choice-mark-color" or "-gubb-menu-check-color" => (CompiledValueKind.NullableRgbColor, typeof(RgbColor?)),
+        "color" => (CompiledValueKind.NullableRgbaColor, typeof(RgbaColor)),
+        "background-color" => (CompiledValueKind.NullableRgbaColor, typeof(RgbaColor?)),
+        "border-left-color" or "border-right-color" or "border-top-color" or "border-bottom-color" =>
+            (CompiledValueKind.NullableRgbaColor, typeof(RgbaColor?)),
+        "gap" or "row-gap" or "column-gap" or "padding-left" or "padding-right" or "padding-top" or "padding-bottom" or
+        "margin-left" or "margin-right" or "margin-top" or "margin-bottom" or
+        "flex-grow" or "flex-shrink" or "border-radius" or "border-top-left-radius" or "border-top-right-radius" or
+        "border-bottom-right-radius" or "border-bottom-left-radius" or "font-size" or "outline-offset" or
+        "-gubb-toggle-checked-mark-height" or "-gubb-link-label-idle-underline-thickness" or
+        "-gubb-link-label-pressed-underline-thickness" or "-gubb-icon-slot-width" or "-gubb-icon-slot-height" or
+        "-gubb-toggle-pressed-mark-factor" or "-gubb-rating-star-size" or "-gubb-rating-star-gap" or "opacity" =>
+            (CompiledValueKind.Number, typeof(double)),
+        "-gubb-choice-marker-size" or "-gubb-choice-marker-inset" or "-gubb-choice-marker-edge" or
+        "-gubb-checkbox-mark-extent" or "-gubb-checkbox-marker-radius" or "-gubb-checkbox-focus-edge" or
+        "-gubb-radiobutton-mark-extent" or "-gubb-radiobutton-focus-inset" or "-gubb-radiobutton-focus-edge" or
+        "-gubb-toggle-pressed-strip-thickness" or "-gubb-toggle-focus-inset" or "-gubb-toggle-focus-edge" or
+        "-gubb-link-focus-inset" or "-gubb-link-focus-edge" or "-gubb-dropdown-arrow-width" or
+        "-gubb-dropdown-text-leading-inset" or "-gubb-dropdown-text-trailing-reserve" or
+        "-gubb-slider-thumb-size" or "-gubb-slider-track-thickness" or "-gubb-slider-focus-edge" =>
+            (CompiledValueKind.Number, typeof(double)),
+        "-gubb-text-editor-frame-width-px" or "-gubb-text-editor-caret-width-px" or
+        "-gubb-text-box-frame-width-px" or "-gubb-text-box-text-inset-px" => (CompiledValueKind.Number, typeof(double)),
+        "-gubb-tree-view-branch-line-width" or "-gubb-tree-view-branch-halo-extra-width" or
+        "-gubb-listview-cell-inset-left" or "-gubb-listview-cell-inset-right" or
+        "-gubb-listview-cell-inset-top" or "-gubb-listview-cell-inset-bottom" or
+        "-gubb-listbox-row-icon-leading" or "-gubb-listbox-row-icon-size" or "-gubb-listbox-row-text-offset" or
+        "-gubb-scrollbar-min-thumb-length-px" or "-gubb-text-editor-scrollbar-gutter-width-px" or
+        "-gubb-text-editor-scrollbar-separator-width-px" or "-gubb-splitter-grip-mark-length" or
+        "-gubb-splitter-grip-mark-thickness" or "-gubb-splitter-grip-mark-gap" or
+        "-gubb-bar-chart-axis-thickness-px" or "-gubb-bar-chart-value-band-px" or
+        "-gubb-bar-chart-label-band-px" or "-gubb-bar-chart-band-gap-px" or "-gubb-bar-chart-bar-inset-px" =>
+            (CompiledValueKind.Number, typeof(double)),
+        "-gubb-splitter-grip-visible" => (CompiledValueKind.Boolean, typeof(bool)),
+        "font-weight" => (CompiledValueKind.String, typeof(FontWeight)),
+        "transform" => (CompiledValueKind.String, typeof(TransformList)),
+        "filter" or "backdrop-filter" => (CompiledValueKind.String, typeof(double?)),
+        "line-height" => (CompiledValueKind.String, typeof(LineHeight)),
+        "letter-spacing" => (CompiledValueKind.String, typeof(double?)),
+        "font-family" => (CompiledValueKind.String, typeof(string)),
+        "text-align" => (CompiledValueKind.String, typeof(TextAlignment)),
+        "overflow-wrap" => (CompiledValueKind.String, typeof(OverflowWrapMode)),
+        "object-fit" => (CompiledValueKind.String, typeof(ImageFit)),
+        "white-space" => (CompiledValueKind.String, typeof(WhiteSpaceMode)),
+        "text-overflow" => (CompiledValueKind.String, typeof(TextOverflowMode)),
+        "visibility" => (CompiledValueKind.String, typeof(VisibilityMode)),
+        "aspect-ratio" => (CompiledValueKind.String, typeof(double?)),
+        "appearance" => (CompiledValueKind.String, typeof(ControlAppearance)),
+        "box-shadow" => (CompiledValueKind.String, typeof(BoxShadow?)),
+        "outline" => (CompiledValueKind.String, typeof(OutlineStyle?)),
+        "position" => (CompiledValueKind.String, typeof(PositionMode)),
+        "order" => (CompiledValueKind.String, typeof(int)),
+        "z-index" => (CompiledValueKind.String, typeof(int?)),
+        "top" or "right" or "bottom" or "left" => (CompiledValueKind.String, typeof(LayoutInset)),
+        "display" => (CompiledValueKind.String, typeof(LayoutDisplay)),
+        "container-type" => (CompiledValueKind.String, typeof(LayoutContainerType)),
+        "table-layout" => (CompiledValueKind.String, typeof(TableLayoutMode)),
+        "border-collapse" => (CompiledValueKind.String, typeof(TableBorderCollapse)),
+        "border-spacing" => (CompiledValueKind.String, typeof(TableBorderSpacing)),
+        "vertical-align" => (CompiledValueKind.String, typeof(TableVerticalAlign)),
+        "grid-template-columns" => (CompiledValueKind.String, typeof(GridTrackList)),
+        "grid-column-start" or "grid-column-end" => (CompiledValueKind.String, typeof(GridPlacement)),
+        "justify-items" => (CompiledValueKind.String, typeof(GridJustifyItems)),
+        "justify-self" => (CompiledValueKind.String, typeof(GridJustifySelf)),
+        "list-style-type" => (CompiledValueKind.String, typeof(ListStyleType)),
+        "overflow-y" or "overflow-x" => (CompiledValueKind.String, typeof(OverflowMode)),
+        "box-sizing" => (CompiledValueKind.String, typeof(LayoutBoxSizing)),
+        "align-items" => (CompiledValueKind.String, typeof(FlexAlignItems)),
+        "align-self" => (CompiledValueKind.String, typeof(FlexAlignSelf)),
+        "flex-direction" => (CompiledValueKind.String, typeof(FlexDirection)),
+        "flex-wrap" => (CompiledValueKind.String, typeof(FlexWrap)),
+        "justify-content" => (CompiledValueKind.String, typeof(FlexJustifyContent)),
+        "align-content" => (CompiledValueKind.String, typeof(FlexAlignContent)),
+        "border-left-style" or "border-right-style" or "border-top-style" or "border-bottom-style" =>
+            (CompiledValueKind.String, typeof(LayoutBorderStyle)),
+        "width" or "height" or "min-width" or "min-height" or "max-width" or "max-height" or "flex-basis" or
+        "-gubb-data-grid-row-height" or "-gubb-data-grid-header-height" or "-gubb-data-grid-scrollbar-thickness" or
+        "-gubb-data-grid-baseline-rows-viewport-height" or "-gubb-data-grid-validation-band-height" or
+        "border-left-width" or "border-right-width" or "border-top-width" or "border-bottom-width" =>
+            (CompiledValueKind.LayoutLength, typeof(LayoutLength)),
+        _ => null
+    };
+
     internal Dictionary<string, KindDefinition> Kinds { get; } = new(StringComparer.Ordinal);
     internal Dictionary<(string Kind, string Key), PropertyDefinition> Properties { get; } = new();
     internal Dictionary<(string Kind, string Key), EventDefinition> Events { get; } = new();

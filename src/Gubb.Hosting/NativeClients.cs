@@ -53,7 +53,7 @@ internal interface IUiNativeWindowClient
     void ValidateNativeTarget(UiNativeTargetKind kind);
     void Initialise(IUiNativeWindow native);
     void Show();
-    bool Paint(UiNativePaintTarget? target = null);
+    UiPaintOutcome Paint(UiNativePaintTarget? target = null);
     void OnGeometryChanged();
     void OnNativeDrawableChanged(bool drawable) { }
     void OnCloseRequest();
@@ -129,7 +129,7 @@ internal sealed class UiWindowNativeClient(UiWindow window) : IUiNativeWindowCli
         _onInitialised?.Invoke(window);
     }
     public void Show() => window.Show();
-    public bool Paint(UiNativePaintTarget? target = null) => window.Paint(target);
+    public UiPaintOutcome Paint(UiNativePaintTarget? target = null) => window.PaintWithOutcome(target);
     public void OnGeometryChanged() => window.OnGeometryChanged();
     public void OnNativeDrawableChanged(bool drawable) => window.OnNativeDrawableChanged(drawable);
     public void OnCloseRequest() => window.OnCloseRequest();

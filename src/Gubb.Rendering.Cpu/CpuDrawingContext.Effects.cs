@@ -89,6 +89,14 @@ internal sealed partial class CpuDrawingContext
         LogicalBounds projected = transform.Map(sourceInk).Intersect(hostClip).Intersect(logicalViewport);
         if (projected.Width <= 0 || projected.Height <= 0) return;
         LogicalBounds destination = ToPixels(projected).Intersect(_viewportClip);
+
+        if (TryGetIntegralPixelTranslation(transform, out double translatedOffsetX, out double translatedOffsetY))
+        {
+            if (!TryGetPixelRectangle(destination, out PixelRectangle directOutput, enforceEffectLimit: false)) return;
+            DrawIntegralPixelTranslation(directOutput, translatedOffsetX, translatedOffsetY, replay);
+            return;
+        }
+
         if (!TryGetPixelRectangle(destination, out PixelRectangle output)) return;
 
         LogicalBounds visibleSourceInk = transform.InverseMap(projected).Intersect(sourceInk);
@@ -116,6 +124,55 @@ internal sealed partial class CpuDrawingContext
             }
         }
         Composite(transformed, output, 1);
+    }
+
+    private bool TryGetIntegralPixelTranslation(DisplayTransform transform, out double offsetX, out double offsetY)
+    {
+        offsetX = _offsetX;
+        offsetY = _offsetY;
+        if (transform.ScaleX != 1 || transform.ScaleY != 1) return false;
+
+        double pixelX = transform.TranslateX * _scale;
+        double pixelY = transform.TranslateY * _scale;
+        if (!double.IsFinite(pixelX) || !double.IsFinite(pixelY) ||
+            Math.Abs(pixelX) > int.MaxValue || Math.Abs(pixelY) > int.MaxValue ||
+            pixelX != Math.Round(pixelX) || pixelY != Math.Round(pixelY))
+            return false;
+
+        offsetX += transform.TranslateX;
+        offsetY += transform.TranslateY;
+        return double.IsFinite(offsetX) && double.IsFinite(offsetY);
+    }
+
+    private void DrawIntegralPixelTranslation(PixelRectangle output, double offsetX, double offsetY,
+        Action<IControlDrawingContext> replay)
+    {
+        double previousOffsetX = _offsetX;
+        double previousOffsetY = _offsetY;
+        LogicalBounds previousViewportClip = _viewportClip;
+        LogicalBounds previousOrigin = _origin;
+        LogicalBounds previousClip = _clip;
+        bool previousInsideControl = _insideControl;
+
+        try
+        {
+            _offsetX = offsetX;
+            _offsetY = offsetY;
+            _viewportClip = new LogicalBounds(output.X, output.Y, output.Width, output.Height);
+            _origin = default;
+            _clip = default;
+            _insideControl = false;
+            replay(this);
+        }
+        finally
+        {
+            _offsetX = previousOffsetX;
+            _offsetY = previousOffsetY;
+            _viewportClip = previousViewportClip;
+            _origin = previousOrigin;
+            _clip = previousClip;
+            _insideControl = previousInsideControl;
+        }
     }
 
     private void ReplayIntoLayer(byte[] layer, PixelRectangle rectangle, Action replay)
@@ -327,7 +384,8 @@ internal sealed partial class CpuDrawingContext
             Math.Max(0, DrawingPixelEdge.Round(pixels.Bottom, 1) - DrawingPixelEdge.Round(pixels.Y, 1)));
     }
 
-    private static bool TryGetPixelRectangle(LogicalBounds bounds, out PixelRectangle rectangle)
+    private static bool TryGetPixelRectangle(LogicalBounds bounds, out PixelRectangle rectangle,
+        bool enforceEffectLimit = true)
     {
         int left = DrawingPixelEdge.Round(bounds.X, 1);
         int top = DrawingPixelEdge.Round(bounds.Y, 1);
@@ -341,7 +399,7 @@ internal sealed partial class CpuDrawingContext
             return false;
         }
         if (width > int.MaxValue || height > int.MaxValue ||
-            width * height > MaximumEffectPixels)
+            enforceEffectLimit && width * height > MaximumEffectPixels)
             throw new InvalidOperationException("The visible CPU drawing effect exceeds the bounded surface size.");
         rectangle = new(left, top, (int)width, (int)height);
         return true;

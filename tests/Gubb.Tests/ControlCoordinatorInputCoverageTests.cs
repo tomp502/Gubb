@@ -309,6 +309,129 @@ public sealed class ControlCoordinatorFocusAndSliderCoverageTests
     }
 
     [Test]
+    public void RangeSlider_pointer_change_publishes_one_redraw_and_keeps_clamped_drag_capturable()
+    {
+        var root = new UiRoot();
+        var range = CreateRangeSlider(2, 5);
+        root.AddChild(range);
+        int redrawRequests = 0;
+        using var coordinator = new ControlCoordinator(root, () => redrawRequests++);
+        coordinator.Update(new LogicalBounds(0, 0, 140, 40));
+
+        LogicalBounds controlBounds = Bounds(coordinator, range);
+        LogicalBounds lowerThumb = range.GetPointerThumbBounds(controlBounds, lower: true, range.EffectiveThumbSize);
+        double pressX = lowerThumb.X + lowerThumb.Width / 2, pressY = lowerThumb.Y + lowerThumb.Height / 2;
+        var changes = new List<(int Lower, int Upper)>();
+        range.SelectionChanged += (_, args) => changes.Add((args.LowerValue, args.UpperValue));
+
+        Assert.That(coordinator.PointerPressed(pressX, pressY), Is.True);
+        int redrawsBeforeMove = redrawRequests;
+        coordinator.PointerMoved(pressX + 12, pressY);
+
+        Assert.That(range.LowerValue, Is.EqualTo(3));
+        Assert.That(changes, Is.EqualTo(new[] { (3, 5) }));
+        Assert.That(redrawRequests, Is.EqualTo(redrawsBeforeMove + 1),
+            "The value notification requests the redraw without a second root refresh.");
+
+        coordinator.PointerMoved(pressX + 120, pressY);
+        Assert.That(range.LowerValue, Is.EqualTo(5), "The dragged lower end clamps at the upper end.");
+        Assert.That(coordinator.HasInputOwner, Is.True);
+        coordinator.PointerMoved(pressX + 12, pressY);
+        Assert.That(range.LowerValue, Is.EqualTo(3), "Reversing after the clamp continues the same drag.");
+        coordinator.PointerReleased(pressX + 12, pressY);
+        Assert.That(coordinator.HasInputOwner, Is.False);
+        Assert.That(changes, Is.EqualTo(new[] { (3, 5), (5, 5), (3, 5) }));
+    }
+
+    [Test]
+    public void RangeSlider_coincident_thumbs_choose_an_end_and_callback_disabling_cancels_capture()
+    {
+        var root = new UiRoot();
+        var range = CreateRangeSlider(5, 5);
+        root.AddChild(range);
+        using var coordinator = CreateCoordinator(root, 140, 40);
+        LogicalBounds controlBounds = Bounds(coordinator, range);
+        LogicalBounds thumb = range.GetPointerThumbBounds(controlBounds, lower: true, range.EffectiveThumbSize);
+        double pressX = thumb.X + thumb.Width / 2, pressY = thumb.Y + thumb.Height / 2;
+        Assert.That(coordinator.PointerPressed(pressX, pressY), Is.True);
+        coordinator.PointerMoved(pressX + 12, pressY);
+        Assert.That((range.LowerValue, range.UpperValue), Is.EqualTo((5, 6)),
+            "Moving right from coincident thumbs selects the upper end.");
+        coordinator.PointerReleased(pressX + 12, pressY);
+
+        range.LowerValue = 2;
+        range.UpperValue = 5;
+        coordinator.Update(new LogicalBounds(0, 0, 140, 40));
+        LogicalBounds currentBounds = Bounds(coordinator, range);
+        LogicalBounds lowerThumb = range.GetPointerThumbBounds(currentBounds, lower: true, range.EffectiveThumbSize);
+        double currentX = lowerThumb.X + lowerThumb.Width / 2, currentY = lowerThumb.Y + lowerThumb.Height / 2;
+        range.SelectionChanged += DisableAfterFirstChange;
+
+        Assert.That(coordinator.PointerPressed(currentX, currentY), Is.True);
+        coordinator.PointerMoved(currentX + 12, currentY);
+        Assert.That(range.IsEnabled, Is.False);
+        Assert.That(coordinator.HasInputOwner, Is.False);
+        Assert.That((range.LowerValue, range.UpperValue), Is.EqualTo((3, 5)));
+
+        void DisableAfterFirstChange(object? sender, RangeSliderSelectionChangedEventArgs args) => range.IsEnabled = false;
+    }
+
+    [Test]
+    public void RangeSlider_translated_drag_maps_each_end_and_releases_after_relayout()
+    {
+        var root = new UiRoot();
+        var range = CreateRangeSlider(2, 8);
+        range.LocalStyle.Set(StyleProperties.Transform, new TransformList(
+            TransformOperation.Translate(TransformLength.Pixels(40), TransformLength.Pixels(0))));
+        root.AddChild(range);
+        using var coordinator = CreateCoordinator(root, 220, 40);
+
+        LogicalBounds initialBounds = Bounds(coordinator, range);
+        LogicalBounds lowerThumb = range.GetPointerThumbBounds(initialBounds, lower: true, range.EffectiveThumbSize);
+        double lowerX = lowerThumb.X + lowerThumb.Width / 2, lowerY = lowerThumb.Y + lowerThumb.Height / 2;
+        Assert.That(coordinator.PointerPressed(lowerX, lowerY), Is.True);
+        coordinator.PointerMoved(lowerX + 12, lowerY);
+        Assert.That(range.LowerValue, Is.EqualTo(3));
+
+        range.LocalStyle.Set(StyleProperties.Transform, new TransformList(
+            TransformOperation.Translate(TransformLength.Pixels(60), TransformLength.Pixels(0))));
+        coordinator.Update(new LogicalBounds(0, 0, 220, 40));
+        LogicalBounds movedBounds = Bounds(coordinator, range);
+        LogicalBounds movedLowerThumb = range.GetPointerThumbBounds(movedBounds, lower: true, range.EffectiveThumbSize);
+        coordinator.PointerReleased(movedLowerThumb.X + movedLowerThumb.Width / 2,
+            movedLowerThumb.Y + movedLowerThumb.Height / 2);
+        Assert.That(range.LowerValue, Is.EqualTo(3));
+        Assert.That(coordinator.HasInputOwner, Is.False);
+
+        LogicalBounds upperThumb = range.GetPointerThumbBounds(movedBounds, lower: false, range.EffectiveThumbSize);
+        double upperX = upperThumb.X + upperThumb.Width / 2, upperY = upperThumb.Y + upperThumb.Height / 2;
+        Assert.That(coordinator.PointerPressed(upperX, upperY), Is.True);
+        coordinator.PointerMoved(upperX + 12, upperY);
+        Assert.That(range.UpperValue, Is.EqualTo(9));
+        coordinator.PointerReleased(upperX + 12, upperY);
+        Assert.That(range.UpperValue, Is.EqualTo(9));
+        Assert.That(coordinator.HasInputOwner, Is.False);
+    }
+
+    private static RangeSlider CreateRangeSlider(int lower, int upper)
+    {
+        var range = new RangeSlider();
+        range.SetRange(0, 10);
+        range.LowerValue = lower;
+        range.UpperValue = upper;
+        range.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        range.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(120));
+        range.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(24));
+        return range;
+    }
+
+    private static LogicalBounds Bounds(ControlCoordinator coordinator, UiElement element)
+    {
+        Assert.That(coordinator.TryGetDisplayPlacement(element, out LogicalBounds bounds, out _), Is.True);
+        return bounds;
+    }
+
+    [Test]
     public void SliderNavigationOverrideReceivesRightRepeatWithoutStockMovement()
     {
         var root = new UiRoot();
@@ -820,6 +943,77 @@ public sealed class SplitContainerInputCoverageTests
 
         Assert.That(split.PreferredFirstSize, Is.EqualTo(110).Within(0.001),
             "A 20 host-pixel drag through scale(2) must move the first pane by 10 logical pixels.");
+    }
+
+    [Test]
+    public void TranslatedSplitterUsesProjectedClipForHitAndKeepsResizeInSourceUnits()
+    {
+        var root = new UiRoot();
+        var split = Split();
+        root.AddChild(split);
+        using var coordinator = CreateCoordinator(root, 55, 100);
+        SplitterControl divider = Divider(split);
+        coordinator.SetKeyboardFocus(true);
+        Assert.That(coordinator.PointerPressed(104, 50), Is.False,
+            "The hidden source divider cannot take input before it is translated into view.");
+
+        split.LocalStyle.Set(StyleProperties.Transform,
+            new TransformList(TransformOperation.TranslateX(TransformLength.Pixels(-50))));
+        coordinator.Update(new LogicalBounds(0, 0, 55, 100));
+        Assert.That(coordinator.TryGetDisplayPlacement(divider, out LogicalBounds visible, out LogicalBounds clip), Is.True);
+        Assert.That(visible.X, Is.EqualTo(50));
+        Assert.That(visible.Intersect(clip).Width, Is.EqualTo(5));
+        Assert.That(coordinator.PointerPressed(visible.X + 6, 50), Is.False,
+            "The unprojected part of the divider cannot receive input beyond its visible clip.");
+        double pressX = visible.X + 2;
+        double pressY = visible.Y + visible.Height / 2;
+        Assert.That(coordinator.PointerPressed(pressX, pressY), Is.True,
+            "The displayed clipped divider can be grabbed at its reported point.");
+        coordinator.PointerMoved(pressX + 20, pressY);
+        coordinator.PointerReleased(pressX + 20, pressY);
+
+        Assert.That(split.PreferredFirstSize, Is.EqualTo(120),
+            "The displayed 20px drag is mapped once to the 20 logical source units under translation.");
+        Assert.That(coordinator.HasMouseInteraction, Is.False);
+    }
+
+    [Test]
+    public void SplitterFocusCallbackMovingDividerRejectsTheOldPressPoint()
+    {
+        var root = new UiRoot();
+        var split = Split();
+        split.LocalStyle.Set(StyleProperties.Transform,
+            new TransformList(TransformOperation.TranslateX(TransformLength.Pixels(-50))));
+        var other = new Button("Other") { IsTabStop = true };
+        other.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(60));
+        other.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(24));
+        split.FirstPane.AddChild(other);
+        root.AddChild(split);
+        SplitterControl divider = Divider(split);
+        bool movedAfterFocus = false;
+        ControlCoordinator? activeCoordinator = null;
+        using var coordinator = new ControlCoordinator(root, () => { }, classifiedChanged: (node, kind) =>
+        {
+            if (movedAfterFocus || !ReferenceEquals(node, divider) || kind != UiChangeKind.State ||
+                !ReferenceEquals(activeCoordinator?.CaptureKeyboardFocus().Control, divider)) return;
+            movedAfterFocus = true;
+            split.LocalStyle.Set(StyleProperties.Transform,
+                new TransformList(TransformOperation.TranslateX(TransformLength.Pixels(100))));
+        });
+        activeCoordinator = coordinator;
+        coordinator.Update(new LogicalBounds(0, 0, 300, 100));
+        coordinator.SetKeyboardFocus(true);
+        Assert.That(coordinator.SetKeyboardTarget(other), Is.True);
+        Assert.That(coordinator.TryGetDisplayPlacement(divider, out LogicalBounds beforeFocus, out LogicalBounds beforeClip), Is.True);
+        Assert.That(beforeFocus.Intersect(beforeClip).Width, Is.EqualTo(8));
+
+        Assert.That(coordinator.PointerPressed(beforeFocus.X + 4, beforeFocus.Y + 50), Is.True);
+
+        Assert.That(movedAfterFocus, Is.True);
+        Assert.That(coordinator.HasInputOwner, Is.False,
+            "A focus callback that moves the divider cannot admit a press against its old projected placement.");
+        Assert.That(divider.IsActive, Is.False);
+        Assert.That(split.PreferredFirstSize, Is.EqualTo(100));
     }
 
     [Test]

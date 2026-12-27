@@ -12,7 +12,8 @@ internal static class ClipboardFormCase
         ExpectEditor(await editor.ReadTextStateAsync(token), Seed, "initial seed");
 
         await window.ById("clipboard-copy").ClickAsync(token);
-        string copyStatus = OperatingSystem.IsLinux()
+        bool wayland = window.WindowInfo?.Host == "Wayland";
+        string copyStatus = wayland
             ? "Copy: Submitted - text/plain;charset=utf-8"
             : "Copy: Submitted";
         await window.ById("clipboard-status").ExpectTextAsync(copyStatus, token);
@@ -21,7 +22,7 @@ internal static class ClipboardFormCase
         ExpectEditor(await editor.ReadTextStateAsync(token), string.Empty, "empty action");
 
         await window.ById("clipboard-paste").ClickAsync(token);
-        string pasteStatus = OperatingSystem.IsLinux()
+        string pasteStatus = wayland
             ? "Paste: Success - text/plain;charset=utf-8"
             : "Paste: Success";
         await window.ById("clipboard-status").ExpectTextAsync(pasteStatus, token);

@@ -77,11 +77,25 @@ internal static class WindowScreenshotCase
             !receipt.CloseRequested || receipt.UserCloseRequested || receipt.ForcedTermination || receipt.CleanupErrors.Count != 0 ||
             receipt.ChildProcessId is not > 0 || window is null ||
             window.Host == "Win32" && window.Handle == 0 ||
-            window.Host == "Wayland" && window.Handle != 0 ||
-            window.Host is not ("Win32" or "Wayland") ||
+            (window.Host is "Wayland" or "X11") && window.Handle != 0 ||
+            window.Host is not ("Win32" or "Wayland" or "X11") ||
+            window.PixelWidth != screenshot.Width || window.PixelHeight != screenshot.Height ||
+            window.Host == "X11" && !HasMatchingX11Window(receipt, screenshot) ||
+            window.Host != "X11" && receipt.X11Window is not null ||
             screenshot.Width <= 0 || screenshot.Height <= 0 || screenshot.Pixels is null ||
             receipt.Steps.Any(step => step.AttemptedInputEvents != 0 || step.InsertedInputEvents != 0))
             throw new InvalidDataException("The screenshot run did not finish with the authenticated window, zero input and clean normal close.");
+    }
+
+    private static bool HasMatchingX11Window(GubbTestReceipt receipt, GubbTestScreenshot screenshot)
+    {
+        GubbTestX11WindowInfo? x11 = receipt.X11Window;
+        return x11 is { WindowId: > 0 } &&
+            x11.WindowWidth == screenshot.Width && x11.WindowHeight == screenshot.Height &&
+            x11.DisplayWidth > 0 && x11.DisplayHeight > 0 &&
+            x11.WindowRootX >= 0 && x11.WindowRootY >= 0 &&
+            (long)x11.WindowRootX + x11.WindowWidth <= x11.DisplayWidth &&
+            (long)x11.WindowRootY + x11.WindowHeight <= x11.DisplayHeight;
     }
 
     private static byte[] EncodePng(GubbTestScreenshot screenshot)

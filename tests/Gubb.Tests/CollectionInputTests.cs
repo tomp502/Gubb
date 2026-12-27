@@ -1048,6 +1048,64 @@ public sealed class CollectionInputTests
         Assert.That(view.SelectedItem, Is.SameAs(beta));
     }
 
+    [TestCase(2d, 20d, 0d)]
+    [TestCase(-2d, -20d, 0d)]
+    [TestCase(1d, 10d, 60d)]
+    public void TransformedListViewHeaderUsesDisplayedPointerAndLogicalColumnWidths(double scale,
+        double displayedDrag, double translation)
+    {
+        var root = new UiRoot();
+        root.SetThemeStyleSheets([]);
+        var view = new ListView([new ListViewColumn("Name", 120), new ListViewColumn("Value", 100)]);
+        view.AddItem(new ListViewItem(["alpha", "one"]));
+        view.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        view.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(220));
+        view.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(56));
+        view.LocalStyle.Set(LayoutProperties.MarginLeft, 130d);
+        view.LocalStyle.Set(StyleProperties.Transform, new TransformList(TransformOperation.Scale(scale),
+            TransformOperation.Translate(TransformLength.Pixels(translation), TransformLength.Pixels(0))));
+        root.AddChild(view);
+        using var coordinator = new ControlCoordinator(root, () => { }, measureText: MeasureText);
+        coordinator.Update(new LogicalBounds(0, 0, 400, 200));
+        coordinator.SetKeyboardFocus(true);
+
+        Assert.That(coordinator.TryGetDisplayPlacement(view.Header, out LogicalBounds header, out LogicalBounds clip), Is.True);
+        DisplayTransform transform = coordinator.GetDisplayTransform(view.Header);
+        Assert.That(view.TryGetTestingResizeSnapshot(coordinator, out var snapshot, out _), Is.True);
+        Assert.That(snapshot.Transform, Is.EqualTo(transform));
+        double firstColumnPoint = transform.Map(snapshot.DrawingBounds.X + snapshot.DrawingBounds.Width * 0.25,
+            snapshot.DrawingBounds.Y + snapshot.DrawingBounds.Height / 2).X;
+        double headerY = header.Y + header.Height / 2;
+        Assert.That(clip.Contains(firstColumnPoint, headerY), Is.True);
+        int clickedColumn = -1;
+        view.ColumnClicked += (_, args) => clickedColumn = args.ColumnIndex;
+
+        Assert.That(coordinator.PointerPressed(firstColumnPoint, headerY), Is.True);
+        coordinator.PointerReleased(firstColumnPoint, headerY);
+
+        Assert.That(clickedColumn, Is.Zero, "A displayed point in the first logical column selects that header.");
+        Assert.That(coordinator.TryGetDisplayPlacement(view.Header, out header, out _), Is.True);
+        double dividerX = transform.Map(snapshot.DrawingBounds.X + 120,
+            snapshot.DrawingBounds.Y + snapshot.DrawingBounds.Height / 2).X;
+        Assert.That(transform.Map(snapshot.DrawingBounds.X + 120, snapshot.DrawingBounds.Y).X, Is.EqualTo(dividerX));
+        Assert.That(view.IsTestingResizeDivider(coordinator, 0, dividerX, headerY, snapshot), Is.True,
+            $"The first logical column divider should map to displayed x={dividerX}; bounds={snapshot.DrawingBounds}.");
+        Assert.That(coordinator.PointerPressed(dividerX, headerY), Is.True,
+            "The displayed column edge remains the resize target under positive and reflected scale.");
+        Assert.That(view.TryGetTestingResizeCapture(coordinator, null, out _, out _, out _, out _, out _, out _), Is.True);
+        coordinator.PointerMoved(dividerX + displayedDrag, headerY);
+        Assert.That(view.TryGetTestingResizeCapture(coordinator, null, out _, out _, out _, out _, out _,
+            out ListViewColumnWidths resizedWidths), Is.True);
+        double expectedWidth = 120 + displayedDrag / scale;
+        Assert.That(resizedWidths.Widths[0], Is.EqualTo(expectedWidth),
+            "The move should publish the logical width before release.");
+        coordinator.PointerReleased(dividerX + displayedDrag, headerY);
+
+        Assert.That(view.ColumnWidths.Widths[0], Is.EqualTo(expectedWidth),
+            "The displayed drag changes the logical width by its inverse-scaled amount.");
+        Assert.That(coordinator.HasMouseInteraction, Is.False);
+    }
+
     [Test]
     public void ListViewCheckCallbackCanChangeSelectionBeforeFreshSpaceAction()
     {

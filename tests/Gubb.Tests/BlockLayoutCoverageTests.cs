@@ -153,6 +153,272 @@ public sealed class BlockLayoutCoverageTests
         Assert.That(Box(result, constrainedHeight).BorderBox, Is.EqualTo(new LogicalBounds(0, 280, 160, 90)));
     }
 
+    [TestCase(false)]
+    [TestCase(true)]
+    public void Max_content_block_counts_independent_aspect_width_before_following_content(bool mixedFlow)
+    {
+        InlineTextPreparer prepareInline = static (_, _, fontSize, width, _, _, _, _) =>
+            new PreparedInlineTextLayout(
+                new PreparedTextLayout(fontSize, width, fontSize,
+                    [new PreparedTextLine(fontSize * 0.8, Array.Empty<PreparedGlyph>(), fontSize)]),
+                new Dictionary<int, IReadOnlyList<LogicalBounds>>());
+        var root = new UiRoot();
+        UiElement wrapper = Block();
+        wrapper.LocalStyle.Set(LayoutProperties.Width, LayoutLength.MaxContent);
+        if (mixedFlow) wrapper.AddChild(new UiText("caption"));
+
+        UiElement preview = Block(height: 60);
+        preview.LocalStyle.Set(LayoutProperties.AspectRatio, 2d);
+        wrapper.AddChild(preview);
+        var following = new Button("next");
+        following.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(40));
+        following.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(20));
+        wrapper.AddChild(following);
+        root.AddChild(wrapper);
+        int clicks = 0;
+        following.Click += (_, _) => clicks++;
+        int expectedClicks = 0;
+
+        AssertLayout(60, 120);
+
+        preview.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(80));
+        AssertLayout(80, 160);
+
+        void AssertLayout(double height, double expectedWidth)
+        {
+            new StyleResolver().Update(root);
+            BlockLayoutResult result = BlockLayout.Calculate(root,
+                new LogicalBounds(0, 0, 500, 200), null, prepareInline, MeasureWords);
+            Assert.That(Box(result, wrapper).BorderBox.Width, Is.EqualTo(expectedWidth));
+            Assert.That(Box(result, preview).BorderBox.Width, Is.EqualTo(expectedWidth));
+            Assert.That(Box(result, preview).BorderBox.Height, Is.EqualTo(height));
+            Assert.That(Box(result, following).BorderBox.Y, Is.GreaterThanOrEqualTo(height));
+
+            using var coordinator = new ControlCoordinator(root, static () => { },
+                prepareInline: prepareInline, measureText: MeasureWords);
+            coordinator.Update(new LogicalBounds(0, 0, 500, 200));
+            Assert.That(root.TryGetLayoutBounds(following, out LayoutBox followingBox), Is.True);
+            double hitX = followingBox.BorderBox.X + 5;
+            double hitY = followingBox.BorderBox.Y + 5;
+            Assert.That(coordinator.PointerPressed(hitX, hitY), Is.True);
+            coordinator.PointerReleased(hitX, hitY);
+            expectedClicks++;
+            Assert.That(clicks, Is.EqualTo(expectedClicks));
+        }
+    }
+
+    [Test]
+    public void Max_content_column_places_auto_width_ratio_child_and_preserves_edges()
+    {
+        var root = new UiRoot();
+        UiElement column = Flex(500, 200);
+        column.LocalStyle.Set(LayoutProperties.Width, LayoutLength.MaxContent);
+        column.LocalStyle.Set(LayoutProperties.Direction, FlexDirection.Column);
+        column.LocalStyle.Set(LayoutProperties.Wrap, FlexWrap.NoWrap);
+        column.LocalStyle.Set(LayoutProperties.AlignItems, FlexAlignItems.FlexStart);
+        var preview = new Button(string.Empty);
+        preview.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        preview.LocalStyle.Set(LayoutProperties.PaddingLeft, 0d);
+        preview.LocalStyle.Set(LayoutProperties.PaddingRight, 0d);
+        preview.LocalStyle.Set(LayoutProperties.PaddingTop, 0d);
+        preview.LocalStyle.Set(LayoutProperties.PaddingBottom, 0d);
+        preview.LocalStyle.Set(LayoutProperties.BorderLeftStyle, LayoutBorderStyle.None);
+        preview.LocalStyle.Set(LayoutProperties.BorderRightStyle, LayoutBorderStyle.None);
+        preview.LocalStyle.Set(LayoutProperties.BorderTopStyle, LayoutBorderStyle.None);
+        preview.LocalStyle.Set(LayoutProperties.BorderBottomStyle, LayoutBorderStyle.None);
+        preview.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(60));
+        preview.LocalStyle.Set(LayoutProperties.AspectRatio, 2d);
+        var following = Block(40, 20);
+        column.AddChild(preview);
+        column.AddChild(following);
+        root.AddChild(column);
+        int clicks = 0;
+        preview.Click += (_, _) => clicks++;
+
+        BlockLayoutResult result = Layout(root, 500, MeasureWords);
+
+        Assert.That(Box(result, column).BorderBox.Width, Is.EqualTo(120));
+        Assert.That(Box(result, preview).BorderBox.Width, Is.EqualTo(120));
+        Assert.That(Box(result, preview).BorderBox.Height, Is.EqualTo(60));
+        Assert.That(Box(result, following).BorderBox.Y, Is.EqualTo(60));
+
+        using (var coordinator = new ControlCoordinator(root, static () => { }, measureText: MeasureWords))
+        {
+            coordinator.Update(new LogicalBounds(0, 0, 500, 200));
+            Assert.That(coordinator.PointerPressed(60, 30), Is.True);
+            coordinator.PointerReleased(60, 30);
+            Assert.That(clicks, Is.EqualTo(1));
+        }
+
+        preview.LocalStyle.Set(LayoutProperties.BoxSizing, LayoutBoxSizing.BorderBox);
+        preview.LocalStyle.Set(LayoutProperties.PaddingLeft, 5d);
+        preview.LocalStyle.Set(LayoutProperties.PaddingRight, 5d);
+        preview.LocalStyle.Set(LayoutProperties.PaddingTop, 5d);
+        preview.LocalStyle.Set(LayoutProperties.PaddingBottom, 5d);
+        preview.LocalStyle.Set(LayoutProperties.BorderLeftStyle, LayoutBorderStyle.Solid);
+        preview.LocalStyle.Set(LayoutProperties.BorderRightStyle, LayoutBorderStyle.Solid);
+        preview.LocalStyle.Set(LayoutProperties.BorderTopStyle, LayoutBorderStyle.Solid);
+        preview.LocalStyle.Set(LayoutProperties.BorderBottomStyle, LayoutBorderStyle.Solid);
+        preview.LocalStyle.Set(LayoutProperties.BorderLeftWidth, LayoutLength.Pixels(2));
+        preview.LocalStyle.Set(LayoutProperties.BorderRightWidth, LayoutLength.Pixels(2));
+        preview.LocalStyle.Set(LayoutProperties.BorderTopWidth, LayoutLength.Pixels(2));
+        preview.LocalStyle.Set(LayoutProperties.BorderBottomWidth, LayoutLength.Pixels(2));
+        preview.LocalStyle.Set(LayoutProperties.MaxWidth, LayoutLength.Pixels(100));
+        preview.LocalStyle.SetSpacing(LayoutProperties.MarginLeft, LayoutLength.Pixels(5));
+        preview.LocalStyle.SetSpacing(LayoutProperties.MarginRight, LayoutLength.Pixels(7));
+
+        BlockLayoutResult constrained = Layout(root, 500, MeasureWords);
+
+        Assert.That(Box(constrained, column).BorderBox.Width, Is.EqualTo(112));
+        Assert.That(Box(constrained, preview).ContentBox.Width, Is.EqualTo(86));
+        Assert.That(Box(constrained, preview).BorderBox.Width, Is.EqualTo(100));
+        Assert.That(Box(constrained, preview).BorderBox.Height, Is.EqualTo(60));
+        Assert.That(Box(constrained, preview).MarginBox.Width, Is.EqualTo(112));
+
+        column.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(80));
+        preview.LocalStyle.Set(LayoutProperties.MaxWidth, LayoutLength.None);
+
+        BlockLayoutResult allocated = Layout(root, 500, MeasureWords);
+
+        Assert.That(Box(allocated, column).BorderBox.Width, Is.EqualTo(80));
+        Assert.That(Box(allocated, preview).BorderBox.Width, Is.EqualTo(120));
+        Assert.That(Box(allocated, preview).BorderBox.Height, Is.EqualTo(60));
+        Assert.That(Box(allocated, preview).MarginBox.Width, Is.EqualTo(132));
+    }
+
+    [Test]
+    public void Max_content_paths_share_constrained_border_box_contribution_and_count_margins_once()
+    {
+        InlineTextPreparer prepareInline = static (_, _, fontSize, width, _, _, _, _) =>
+            new PreparedInlineTextLayout(
+                new PreparedTextLayout(fontSize, width, fontSize,
+                    [new PreparedTextLine(fontSize * 0.8, Array.Empty<PreparedGlyph>(), fontSize)]),
+                new Dictionary<int, IReadOnlyList<LogicalBounds>>());
+        var root = new UiRoot();
+        var ordinary = CreateParent(column: false, mixed: false);
+        var mixed = CreateParent(column: false, mixed: true);
+        var column = CreateParent(column: true, mixed: false);
+        root.AddChild(ordinary.Parent);
+        root.AddChild(mixed.Parent);
+        root.AddChild(column.Parent);
+
+        new StyleResolver().Update(root);
+        BlockLayoutResult result = BlockLayout.Calculate(root,
+            new LogicalBounds(0, 0, 500, 200), null, prepareInline, MeasureWords);
+
+        foreach ((UiElement parent, UiElement child) in new[] { ordinary, mixed, column })
+        {
+            Assert.That(Box(result, child).ContentBox.Width, Is.EqualTo(100));
+            Assert.That(Box(result, child).BorderBox.Width, Is.EqualTo(120));
+            Assert.That(Box(result, child).MarginBox.Width, Is.EqualTo(132));
+            Assert.That(Box(result, parent).BorderBox.Width, Is.EqualTo(132));
+        }
+
+        static (UiElement Parent, UiElement Child) CreateParent(bool column, bool mixed)
+        {
+            UiElement parent = column ? Flex(0) : Block();
+            parent.LocalStyle.Set(LayoutProperties.Width, LayoutLength.MaxContent);
+            parent.LocalStyle.Set(StyleProperties.FontSize, 16d);
+            if (column)
+            {
+                parent.LocalStyle.Set(LayoutProperties.Direction, FlexDirection.Column);
+                parent.LocalStyle.Set(LayoutProperties.AlignItems, FlexAlignItems.FlexStart);
+            }
+            if (mixed) parent.AddChild(new UiText("caption"));
+
+            UiElement child = Block();
+            child.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Calc(pixels: 84, em: 1));
+            child.LocalStyle.Set(LayoutProperties.BoxSizing, LayoutBoxSizing.BorderBox);
+            child.LocalStyle.Set(LayoutProperties.PaddingLeft, 10d);
+            child.LocalStyle.Set(LayoutProperties.PaddingRight, 10d);
+            child.LocalStyle.Set(LayoutProperties.MinWidth, LayoutLength.Pixels(120));
+            child.LocalStyle.Set(LayoutProperties.MaxWidth, LayoutLength.Pixels(100));
+            child.LocalStyle.SetSpacing(LayoutProperties.MarginLeft, LayoutLength.Pixels(5));
+            child.LocalStyle.SetSpacing(LayoutProperties.MarginRight, LayoutLength.Pixels(7));
+            parent.AddChild(child);
+            return (parent, child);
+        }
+    }
+
+    [Test]
+    public void Max_content_column_excludes_hidden_and_absolute_children_and_reflows_em_widths()
+    {
+        var root = new UiRoot();
+        UiElement column = Flex(0);
+        column.LocalStyle.Set(LayoutProperties.Width, LayoutLength.MaxContent);
+        column.LocalStyle.Set(LayoutProperties.Direction, FlexDirection.Column);
+        column.LocalStyle.Set(StyleProperties.FontSize, 20d);
+        UiElement sized = Block(height: 30);
+        sized.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Em(3));
+        sized.LocalStyle.SetSpacing(LayoutProperties.MarginLeft, LayoutLength.Pixels(5));
+        sized.LocalStyle.SetSpacing(LayoutProperties.MarginRight, LayoutLength.Pixels(7));
+        UiElement stretched = Block(height: 10);
+        UiElement hidden = Block(width: 300, height: 5);
+        hidden.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.None);
+        UiElement positioned = Block(width: 400, height: 5);
+        positioned.LocalStyle.Set(LayoutProperties.Position, PositionMode.Absolute);
+        positioned.LocalStyle.Set(LayoutProperties.Left, LayoutInset.Pixels(0));
+        positioned.LocalStyle.Set(LayoutProperties.Top, LayoutInset.Pixels(0));
+        column.AddChild(sized);
+        column.AddChild(stretched);
+        column.AddChild(hidden);
+        column.AddChild(positioned);
+        var following = Block(width: 20, height: 5);
+        root.AddChild(column);
+        root.AddChild(following);
+
+        AssertLayout(expectedWidth: 72);
+
+        column.LocalStyle.Set(StyleProperties.FontSize, 24d);
+        AssertLayout(expectedWidth: 84);
+
+        void AssertLayout(double expectedWidth)
+        {
+            BlockLayoutResult result = Layout(root, 500);
+            Assert.That(Box(result, column).BorderBox.Width, Is.EqualTo(expectedWidth));
+            Assert.That(Box(result, sized).BorderBox.Width, Is.EqualTo(expectedWidth - 12));
+            Assert.That(Box(result, sized).MarginBox.Width, Is.EqualTo(expectedWidth));
+            Assert.That(Box(result, stretched).BorderBox.Width, Is.EqualTo(expectedWidth));
+            Assert.That(Box(result, following).BorderBox.Y, Is.EqualTo(40));
+            Assert.That(result.TryGetBounds(hidden, out _), Is.False);
+            Assert.That(Box(result, positioned).BorderBox.Width, Is.EqualTo(400));
+        }
+    }
+
+    [Test]
+    public void Intrinsic_width_accepts_independent_calculated_flex_dimensions_and_rejects_percentages()
+    {
+        var root = new UiRoot();
+        UiElement wrapper = Block();
+        wrapper.LocalStyle.Set(LayoutProperties.Width, LayoutLength.MaxContent);
+        wrapper.LocalStyle.Set(StyleProperties.FontSize, 16d);
+        UiElement row = Flex(0, 20);
+        row.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Calc(pixels: 84, em: 1));
+        row.LocalStyle.Set(LayoutProperties.MinWidth, LayoutLength.Calc(pixels: 74, em: 1));
+        row.LocalStyle.Set(LayoutProperties.MaxWidth, LayoutLength.Calc(pixels: 104, em: 1));
+        row.LocalStyle.Set(LayoutProperties.Direction, FlexDirection.Row);
+        row.AddChild(Block(30, 20));
+        row.AddChild(Block(50, 20));
+        wrapper.AddChild(row);
+        root.AddChild(wrapper);
+
+        BlockLayoutResult first = Layout(root, 500);
+        Assert.That(Box(first, wrapper).BorderBox.Width, Is.EqualTo(100));
+        Assert.That(Box(first, row).BorderBox.Width, Is.EqualTo(100));
+
+        wrapper.LocalStyle.Set(StyleProperties.FontSize, 20d);
+        BlockLayoutResult resized = Layout(root, 500);
+        Assert.That(Box(resized, wrapper).BorderBox.Width, Is.EqualTo(104));
+        Assert.That(Box(resized, row).BorderBox.Width, Is.EqualTo(104));
+
+        row.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Calc(pixels: 84, em: 1, percentage: 10));
+        Assert.Throws<FlexRowLayoutException>(() => Layout(root, 500));
+
+        row.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Calc(pixels: 84, em: 1));
+        row.LocalStyle.Set(LayoutProperties.MaxWidth, LayoutLength.Calc(pixels: 104, em: 1, percentage: 10));
+        Assert.Throws<FlexRowLayoutException>(() => Layout(root, 500));
+    }
+
     [Test]
     public void Flex_auto_basis_uses_child_height_and_aspect_ratio()
     {
@@ -248,6 +514,54 @@ public sealed class BlockLayoutCoverageTests
 
         Assert.That(Box(result, preview).BorderBox.Height, Is.EqualTo(180));
         Assert.That(Box(result, column).BorderBox.Height, Is.EqualTo(180));
+    }
+
+    [TestCase(false)]
+    [TestCase(true)]
+    public void Margin_boxes_report_nonnegative_extents_without_changing_neighbour_flow(bool horizontal)
+    {
+        var root = new UiRoot();
+        UiElement parent = Flex(100, 100);
+        parent.LocalStyle.Set(LayoutProperties.Direction,
+            horizontal ? FlexDirection.Row : FlexDirection.Column);
+        parent.LocalStyle.Set(LayoutProperties.Gap, 2d);
+        UiElement crossed = Block(1, 1);
+        crossed.LocalStyle.SetSpacing(horizontal ? LayoutProperties.MarginLeft : LayoutProperties.MarginTop,
+            LayoutLength.Spacing(LayoutLengthKind.Pixels, -2));
+        var following = new Button("next");
+        following.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(20));
+        following.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(10));
+        following.LocalStyle.SetSpacing(LayoutProperties.PaddingLeft, LayoutLength.Pixels(0));
+        following.LocalStyle.SetSpacing(LayoutProperties.PaddingRight, LayoutLength.Pixels(0));
+        following.LocalStyle.SetSpacing(LayoutProperties.PaddingTop, LayoutLength.Pixels(0));
+        following.LocalStyle.SetSpacing(LayoutProperties.PaddingBottom, LayoutLength.Pixels(0));
+        parent.AddChild(crossed);
+        parent.AddChild(following);
+        root.AddChild(parent);
+
+        BlockLayoutResult result = Layout(root, 100, MeasureWords);
+        LayoutBox crossedBox = Box(result, crossed);
+        LayoutBox followingBox = Box(result, following);
+
+        Assert.That(crossedBox.MarginBox.Width, Is.EqualTo(horizontal ? 0 : 1));
+        Assert.That(crossedBox.MarginBox.Height, Is.EqualTo(horizontal ? 1 : 0));
+        Assert.That(crossedBox.MarginBox.X, Is.EqualTo(crossedBox.BorderBox.X + (horizontal ? 2 : 0)));
+        Assert.That(crossedBox.MarginBox.Y, Is.EqualTo(crossedBox.BorderBox.Y + (horizontal ? 0 : 2)));
+        Assert.That(crossedBox.BorderBox.Width, Is.EqualTo(1));
+        Assert.That(crossedBox.BorderBox.Height, Is.EqualTo(1));
+        Assert.That(horizontal ? followingBox.BorderBox.X : followingBox.BorderBox.Y,
+            Is.EqualTo(horizontal ? crossedBox.BorderBox.X + 3 : crossedBox.BorderBox.Y + 3));
+        Assert.That(followingBox.BorderBox.Width, Is.EqualTo(20));
+        Assert.That(followingBox.BorderBox.Height, Is.EqualTo(10));
+        int clicks = 0;
+        following.Click += (_, _) => clicks++;
+        using var coordinator = new ControlCoordinator(root, () => { }, measureText: MeasureWords);
+        coordinator.Update(new LogicalBounds(0, 0, 100, 100));
+        double hitX = followingBox.BorderBox.X + 5;
+        double hitY = followingBox.BorderBox.Y + 5;
+        Assert.That(coordinator.PointerPressed(hitX, hitY), Is.True);
+        coordinator.PointerReleased(hitX, hitY);
+        Assert.That(clicks, Is.EqualTo(1));
     }
 
     [Test]

@@ -18,16 +18,16 @@
       "exclude": [ "**/bin/**", "**/obj/**", ".template.config/**/*", "template-assets/**/*", "Gubb.Starter.Build.targets", "**/*.filelist", "**/*.user", "**/*.lock.json" ]
     },
     {
-      "source": "./template-assets/Wayland",
+      "source": "./template-assets/Linux",
       "target": "./",
-      "condition": "platform == \"Wayland\""
+      "condition": "platform == \"Linux\""
     }
   ],
   "symbols": {
     "platform": {
       "type": "parameter",
       "datatype": "choice",
-      "description": "Choose the native host for this project.",
+      "description": "Choose the application target for this project.",
       "defaultValue": "Win32",
       "choices": [
         {
@@ -36,9 +36,9 @@
           "value": "Win32"
         },
         {
-          "choice": "Wayland",
-          "description": "Build for Linux Wayland with the Gubb.Wayland package.",
-          "value": "Wayland"
+          "choice": "Linux",
+          "description": "Build for Linux desktop with the Gubb.Linux package.",
+          "value": "Linux"
         }
       ]
     }

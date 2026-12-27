@@ -127,6 +127,44 @@ internal static class TextAreaCase
         RequireCollapsedText(state, "7", "The focused TextArea did not retain physical Digit7 input with a collapsed caret at the end.");
     }
 
+    internal static async Task RunX11KeyboardAsync(GubbTestApp app, CancellationToken token)
+    {
+        GubbTestWindow window = app.MainWindow;
+        GubbTestElement notes = window.ById("notes");
+        await FocusEmptyNotesAsync(window.ById("notes-caption"), notes, token);
+
+        await notes.TypeTextAsync(NotesText, token);
+        RequireCollapsedText(await notes.ReadTextStateAsync(token), NotesText,
+            "X11 text input did not retain the typed TextEditor contents and end caret.");
+
+        await window.PressAsync(GubbTestKey.Home, token);
+        await window.PressChordAsync(GubbTestChord.ShiftEnd, token);
+        GubbTestTextState selected = await notes.ReadTextStateAsync(token);
+        if (selected.Text != NotesText || selected.CaretIndex != NotesText.Length ||
+            selected.SelectionStart != 0 || selected.SelectionLength != NotesText.Length)
+            throw new InvalidOperationException("X11 Shift+End did not select the complete TextEditor line.");
+
+        await window.PressAsync(GubbTestKey.End, token);
+        await window.PressChordAsync(GubbTestChord.ControlA, token);
+        await notes.TypeTextAsync("7", token);
+        RequireCollapsedText(await notes.ReadTextStateAsync(token), "7",
+            "X11 typing did not replace the selected TextEditor contents with one character.");
+
+        await window.PressChordAsync(GubbTestChord.ControlZ, token);
+        GubbTestTextState undone = await notes.ReadTextStateAsync(token);
+        if (undone.Text != NotesText || undone.SelectionStart != 0 || undone.SelectionLength != NotesText.Length)
+            throw new InvalidOperationException("X11 Control+Z did not restore the selected TextEditor contents and selection.");
+
+        await window.PressChordAsync(GubbTestChord.ControlY, token);
+        RequireCollapsedText(await notes.ReadTextStateAsync(token), "7",
+            "X11 Control+Y did not restore the one-character TextEditor replacement.");
+
+        const string remainingText = " + 9 = 16!";
+        await notes.TypeTextAsync(remainingText, token);
+        RequireCollapsedText(await notes.ReadTextStateAsync(token), "7" + remainingText,
+            "X11 layout-based typing did not retain the complete TextEditor text and end caret.");
+    }
+
     private static async Task FocusEmptyNotesAsync(GubbTestElement caption, GubbTestElement notes,
         CancellationToken token)
     {

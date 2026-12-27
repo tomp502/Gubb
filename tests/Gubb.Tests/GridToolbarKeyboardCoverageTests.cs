@@ -952,6 +952,112 @@ public sealed class GridToolbarKeyboardCoverageTests
     }
 
     [Test]
+    public void DataGrid_pointer_movement_cancels_the_pending_same_cell_click()
+    {
+        var (_, grid, coordinator) = CreateGrid(["Value"], ["before"]);
+        using (coordinator)
+        {
+            coordinator.SetKeyboardFocus(true);
+            coordinator.Update(new LogicalBounds(0, 0, 600, 180));
+            Control display = grid.GetFocusCellTarget(0, 0)!;
+            Assert.That(coordinator.TryGetDisplayPlacement(display, out LogicalBounds bounds, out _), Is.True);
+            double x = bounds.X + bounds.Width / 2, y = bounds.Y + bounds.Height / 2;
+
+            Assert.That(coordinator.PointerPressed(x, y), Is.True);
+            coordinator.PointerReleased(x, y);
+            Assert.That(grid.HasPendingEdit, Is.False);
+
+            coordinator.PointerMoved(x + 9, y);
+            coordinator.PointerMoved(x, y);
+            Assert.That(coordinator.PointerPressed(x, y), Is.True);
+            coordinator.PointerReleased(x, y);
+            Assert.That(grid.HasPendingEdit, Is.False,
+                "Returning to the cell after crossing its movement threshold starts a new click sequence.");
+
+            Assert.That(coordinator.PointerPressed(x, y), Is.True);
+            coordinator.PointerReleased(x, y);
+            Assert.That(grid.HasPendingEdit, Is.True,
+                "A fresh same-cell double click still opens the editor.");
+        }
+    }
+
+    [Test]
+    public void DataGrid_focus_change_cancels_the_pending_same_cell_click()
+    {
+        var (_, grid, coordinator) = CreateGrid(["Value"], ["before"]);
+        using (coordinator)
+        {
+            coordinator.SetKeyboardFocus(true);
+            coordinator.Update(new LogicalBounds(0, 0, 600, 180));
+            Control display = grid.GetFocusCellTarget(0, 0)!;
+            Assert.That(coordinator.TryGetDisplayPlacement(display, out LogicalBounds cellBounds, out _), Is.True);
+            double cellX = cellBounds.X + cellBounds.Width / 2, cellY = cellBounds.Y + cellBounds.Height / 2;
+
+            Assert.That(coordinator.PointerPressed(cellX, cellY), Is.True);
+            coordinator.PointerReleased(cellX, cellY);
+            Assert.That(grid.HasPendingEdit, Is.False);
+
+            coordinator.SetKeyboardFocus(false);
+            coordinator.SetKeyboardFocus(true);
+            Assert.That(coordinator.PointerPressed(cellX, cellY), Is.True);
+            coordinator.PointerReleased(cellX, cellY);
+            Assert.That(grid.HasPendingEdit, Is.False,
+                "Returning focus to the grid does not reuse a click from before the focus change.");
+
+            Assert.That(coordinator.PointerPressed(cellX, cellY), Is.True);
+            coordinator.PointerReleased(cellX, cellY);
+            Assert.That(grid.HasPendingEdit, Is.True);
+        }
+    }
+
+    [Test]
+    public void DataGrid_movement_over_another_grid_and_held_button_cancels_the_previous_click()
+    {
+        var root = new UiRoot();
+        var first = new DataGrid([new DataGridColumn("Value", 120)], [ (IReadOnlyList<string>)["first"] ]);
+        var second = new DataGrid([new DataGridColumn("Value", 120)], [ (IReadOnlyList<string>)["second"] ]);
+        var button = new Button("held");
+        root.AddChild(first);
+        root.AddChild(second);
+        root.AddChild(button);
+        using var coordinator = new ControlCoordinator(root, static () => { }, prepareText: MeasureText, measureText: MeasureMetrics);
+        coordinator.SetKeyboardFocus(true);
+        coordinator.Update(new LogicalBounds(0, 0, 600, 800));
+
+        Control firstCell = first.GetFocusCellTarget(0, 0)!;
+        Control secondCell = second.GetFocusCellTarget(0, 0)!;
+        Assert.That(coordinator.TryGetDisplayPlacement(firstCell, out LogicalBounds firstBounds, out _), Is.True);
+        Assert.That(coordinator.TryGetDisplayPlacement(secondCell, out LogicalBounds secondBounds, out _), Is.True);
+        Assert.That(coordinator.TryGetDisplayPlacement(button, out LogicalBounds buttonBounds, out _), Is.True);
+        double firstX = firstBounds.X + firstBounds.Width / 2, firstY = firstBounds.Y + firstBounds.Height / 2;
+        double secondX = secondBounds.X + secondBounds.Width / 2, secondY = secondBounds.Y + secondBounds.Height / 2;
+        double buttonX = buttonBounds.X + buttonBounds.Width / 2, buttonY = buttonBounds.Y + buttonBounds.Height / 2;
+
+        Assert.That(coordinator.PointerPressed(firstX, firstY), Is.True);
+        coordinator.PointerReleased(firstX, firstY);
+        Assert.That(first.HasPendingEdit, Is.False);
+
+        Assert.That(coordinator.PointerPressed(secondX, secondY), Is.True);
+        coordinator.PointerReleased(secondX, secondY);
+        Assert.That(second.HasPendingEdit, Is.False);
+
+        Assert.That(coordinator.PointerPressed(buttonX, buttonY), Is.True);
+        coordinator.PointerMoved(firstX, firstY);
+        coordinator.PointerReleased(firstX, firstY);
+        Assert.That(first.HasPendingEdit, Is.False);
+        Assert.That(second.HasPendingEdit, Is.False);
+
+        Assert.That(coordinator.PointerPressed(firstX, firstY), Is.True);
+        coordinator.PointerReleased(firstX, firstY);
+        Assert.That(first.HasPendingEdit, Is.False,
+            "The movement and intervening press leave the next first-grid click as a fresh click.");
+
+        Assert.That(coordinator.PointerPressed(firstX, firstY), Is.True);
+        coordinator.PointerReleased(firstX, firstY);
+        Assert.That(first.HasPendingEdit, Is.True);
+    }
+
+    [Test]
     public void DataGrid_recycled_pressed_cell_releases_host_capture_and_stale_up_cannot_select_replacement()
     {
         var root = new UiRoot();

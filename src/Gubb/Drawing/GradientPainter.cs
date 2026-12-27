@@ -204,7 +204,7 @@ internal static class GradientPainter
 
             if (!hasVisiblePixels) continue;
 
-            var image = new DecodedRasterImage(tileWidth, tileHeight, pixels);
+            var image = DecodedRasterImage.TakeOwnership(tileWidth, tileHeight, pixels);
             cache?.Add(key, image);
             context.DrawImage(image, destination);
         }

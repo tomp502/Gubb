@@ -167,7 +167,8 @@ internal sealed class Win32GameWindowClient : IUiNativeWindowClient, IUiDirectFr
     public void Initialise(IUiNativeWindow native) => Native = native as Win32NativeWindow ??
         throw new InvalidOperationException("Win32GameWindow requires the Win32 native window implementation.");
     public void Show() => Native?.Show();
-    public bool Paint(UiNativePaintTarget? target = null) => true;
+    public UiPaintOutcome Paint(UiNativePaintTarget? target = null) =>
+        IsOpen && !CloseRequested ? UiPaintOutcome.Skipped : UiPaintOutcome.Terminal;
     public void OnGeometryChanged() { }
     public void OnCloseRequest() => CloseRequested = true;
     public void BeginNativeOperation() { }

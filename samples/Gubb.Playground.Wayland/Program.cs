@@ -1020,10 +1020,10 @@ if (args.Contains("--button-semantics", StringComparer.Ordinal))
 {
     bool postedWorkProof = args is ["--button-semantics", "--posted-work-proof"];
     bool inspectionProof = args is ["--button-semantics", "--inspection-proof"];
-    if (args is not ["--button-semantics"] and not ["--button-semantics", "--posted-work-proof"] and
-        not ["--button-semantics", "--inspection-proof"])
+    bool windowProof = args is ["--button-semantics", "--window-proof"];
+    if (args is not ["--button-semantics"] && !postedWorkProof && !inspectionProof && !windowProof)
     {
-        Console.Error.WriteLine("Use --button-semantics [--posted-work-proof|--inspection-proof].");
+        Console.Error.WriteLine("Use --button-semantics [--posted-work-proof|--inspection-proof|--window-proof].");
         return 2;
     }
     try
@@ -1031,11 +1031,26 @@ if (args.Contains("--button-semantics", StringComparer.Ordinal))
         if (postedWorkProof) return WaylandHostedProgram.RunPostedWorkInputProof();
 
         var sample = new ButtonSemanticsFormSample(inspectionProof);
-        Console.WriteLine("Inspect the target, set or clear its semantic name, change its caption, toggle enabled and invoke. Hold Space on the target and press F6 to check held-input refusal.");
+        Console.WriteLine(windowProof
+            ? "F6 requests close. The first close is cancelled. F8 opens a blocking message window."
+            : "Inspect the target, set or clear its semantic name, change its caption, toggle enabled and invoke. Hold Space on the target and press F6 to check held-input refusal.");
         WaylandHostedProgram.RunManual("Gubb Button Semantics", sample.Root, _ => sample.Placements, frame: UiFrameMode.GubbDrawn, opened: window =>
         {
             sample.Attach(window);
             window.Closed += (_, _) => sample.Detach();
+            if (windowProof)
+            {
+                window.CloseRequested += sample.CancelFirstClose;
+                IDisposable close = Gubb.Shortcuts.Hotkeys.Register(window, new(Gubb.Shortcuts.Hotkey.F6), window.RequestClose);
+                IDisposable message = Gubb.Shortcuts.Hotkeys.Register(window, new(Gubb.Shortcuts.Hotkey.F8),
+                    () => window.TryShowMessageDialog("Check focus", "Close this message to return to the button."));
+                window.Closed += (_, _) =>
+                {
+                    close.Dispose();
+                    message.Dispose();
+                };
+                return;
+            }
             IDisposable shortcut = Gubb.Shortcuts.Hotkeys.Register(window, new(Gubb.Shortcuts.Hotkey.F6), () => sample.InvokeTarget());
             window.Closed += (_, _) => shortcut.Dispose();
         });

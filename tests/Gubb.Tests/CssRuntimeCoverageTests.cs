@@ -277,6 +277,34 @@ public sealed class ContainerWidthStyleCoverageTests
     }
 
     [Test]
+    public void Flex_column_container_query_reports_auto_margins_before_non_stretch()
+    {
+        var root = new UiRoot();
+        var column = new UiElement();
+        column.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Flex);
+        column.LocalStyle.Set(LayoutProperties.Direction, FlexDirection.Column);
+        column.LocalStyle.Set(LayoutProperties.AlignItems, FlexAlignItems.FlexStart);
+        UiElement container = MakeContainer("pane");
+        container.LocalStyle.SetSpacing(LayoutProperties.MarginLeft, LayoutLength.Auto);
+        container.LocalStyle.SetSpacing(LayoutProperties.MarginRight, LayoutLength.Auto);
+        container.AddChild(MakeTarget());
+        column.AddChild(container);
+        root.AddChild(column);
+        root.SetStyleSheets([new StyleSheet([
+            StyleRule.ForContainerWidth(".target", Selector.Parse(".target"), [
+                new StyleDeclaration<RgbaColor>(StyleProperties.Color,
+                    StyleValue<RgbaColor>.From(new RgbaColor(20, 40, 60, 255)))
+            ], new ContainerWidthCondition(minWidth: 100))
+        ])]);
+
+        FlexRowLayoutException error = Assert.Throws<FlexRowLayoutException>(
+            () => new StyleResolver().Update(root, 640, 480))!;
+
+        StringAssert.Contains("property 'margin'", error.Message);
+        StringAssert.Contains("horizontal auto margins", error.Message);
+    }
+
+    [Test]
     public void Height_dependent_auto_width_container_query_reports_its_unavailable_height_allocation()
     {
         var heightDependentRoot = new UiRoot();
@@ -1146,6 +1174,105 @@ public sealed class StyleReuseParityCoverageTests
         Assert.That(changed.Value, Is.EqualTo(new RgbaColor(80, 96, 112, 255)));
         Assert.That(changed.Source.Origin, Is.EqualTo(StyleOrigin.Author));
         AssertMatchesFreshResolver(root, target, changed);
+    }
+
+    [Test]
+    public void Typography_values_reuse_default_and_explicit_values_without_reusing_changed_measurement_inputs()
+    {
+        var root = new UiRoot();
+        root.LocalStyle.Set(StyleProperties.LineHeight, LineHeight.Multiplier(1.5));
+        var inherited = new UiElement();
+        inherited.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        inherited.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(80));
+        inherited.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(24));
+        var explicitValues = new UiElement();
+        explicitValues.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        explicitValues.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(80));
+        explicitValues.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(24));
+        explicitValues.LocalStyle.Set(StyleProperties.FontWeight, new FontWeight(625));
+        explicitValues.LocalStyle.Set(StyleProperties.LineHeight, LineHeight.Pixels(18));
+        var neighbour = new UiElement();
+        neighbour.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        neighbour.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(80));
+        neighbour.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(24));
+        root.AddChild(inherited);
+        root.AddChild(explicitValues);
+        root.AddChild(neighbour);
+        var resolver = new StyleResolver();
+
+        resolver.Update(root, 320, 200);
+        Assert.That(inherited.TryGetEffectiveStyle(StyleProperties.FontWeight, out EffectiveStyle<FontWeight> defaultWeight), Is.True);
+        Assert.That(inherited.TryGetEffectiveStyle(StyleProperties.LineHeight, out EffectiveStyle<LineHeight> inheritedLineHeight), Is.True);
+        Assert.That(explicitValues.TryGetEffectiveStyle(StyleProperties.FontWeight, out EffectiveStyle<FontWeight> explicitWeight), Is.True);
+        Assert.That(explicitValues.TryGetEffectiveStyle(StyleProperties.LineHeight, out EffectiveStyle<LineHeight> explicitLineHeight), Is.True);
+        Assert.That(neighbour.TryGetUnanimatedStyleBoxed(StyleProperties.FontWeight, out IEffectiveStyle defaultNeighbourWeight), Is.True);
+        Assert.That(neighbour.TryGetUnanimatedStyleBoxed(StyleProperties.LineHeight, out IEffectiveStyle defaultNeighbourLineHeight), Is.True);
+        Assert.That(inherited.TryGetUnanimatedStyleBoxed(StyleProperties.FontWeight, out IEffectiveStyle defaultWeightBox), Is.True);
+        Assert.That(inherited.TryGetUnanimatedStyleBoxed(StyleProperties.LineHeight, out IEffectiveStyle inheritedLineHeightBox), Is.True);
+        Assert.That(explicitValues.TryGetUnanimatedStyleBoxed(StyleProperties.FontWeight, out IEffectiveStyle explicitWeightBox), Is.True);
+        Assert.That(explicitValues.TryGetUnanimatedStyleBoxed(StyleProperties.LineHeight, out IEffectiveStyle explicitLineHeightBox), Is.True);
+
+        resolver.Update(root, 320, 200);
+
+        Assert.That(inherited.TryGetUnanimatedStyleBoxed(StyleProperties.FontWeight, out IEffectiveStyle repeatedDefaultWeight), Is.True);
+        Assert.That(inherited.TryGetUnanimatedStyleBoxed(StyleProperties.LineHeight, out IEffectiveStyle repeatedInheritedLineHeight), Is.True);
+        Assert.That(explicitValues.TryGetUnanimatedStyleBoxed(StyleProperties.FontWeight, out IEffectiveStyle repeatedExplicitWeight), Is.True);
+        Assert.That(explicitValues.TryGetUnanimatedStyleBoxed(StyleProperties.LineHeight, out IEffectiveStyle repeatedExplicitLineHeight), Is.True);
+        Assert.That(neighbour.TryGetUnanimatedStyleBoxed(StyleProperties.FontWeight, out IEffectiveStyle repeatedNeighbourWeight), Is.True);
+        Assert.That(neighbour.TryGetUnanimatedStyleBoxed(StyleProperties.LineHeight, out IEffectiveStyle repeatedNeighbourLineHeight), Is.True);
+        Assert.That(repeatedDefaultWeight, Is.SameAs(defaultWeightBox));
+        Assert.That(repeatedInheritedLineHeight, Is.SameAs(inheritedLineHeightBox));
+        Assert.That(repeatedExplicitWeight, Is.SameAs(explicitWeightBox));
+        Assert.That(repeatedExplicitLineHeight, Is.SameAs(explicitLineHeightBox));
+        Assert.That(repeatedNeighbourWeight, Is.SameAs(defaultNeighbourWeight));
+        Assert.That(repeatedNeighbourLineHeight, Is.SameAs(defaultNeighbourLineHeight));
+        Assert.That(explicitWeight.Value, Is.EqualTo(new FontWeight(625)));
+        Assert.That(explicitLineHeight.Value, Is.EqualTo(LineHeight.Pixels(18)));
+        Assert.That(defaultWeight.Value, Is.EqualTo(FontWeight.Normal));
+        Assert.That(inheritedLineHeight.Value, Is.EqualTo(LineHeight.Multiplier(1.5)));
+
+        inherited.LocalStyle.Set(StyleProperties.FontSize, 12d);
+        resolver.Update(root, 320, 200);
+        Assert.That(inherited.TryGetEffectiveStyle(StyleProperties.LineHeight, out inheritedLineHeight), Is.True);
+        Assert.That(inheritedLineHeight.Value, Is.EqualTo(LineHeight.Multiplier(1.5)));
+        Assert.That(inheritedLineHeight.Value.Resolve(12), Is.EqualTo(18));
+        Assert.That(neighbour.TryGetUnanimatedStyleBoxed(StyleProperties.LineHeight, out IEffectiveStyle unchangedNeighbourLineHeight), Is.True);
+        Assert.That(unchangedNeighbourLineHeight, Is.SameAs(defaultNeighbourLineHeight));
+    }
+
+    [Test]
+    public void Changed_weight_and_inherited_line_height_reach_label_measurement()
+    {
+        var root = new UiRoot();
+        root.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        root.LocalStyle.Set(StyleProperties.LineHeight, LineHeight.Multiplier(1.5));
+        var label = new Label { Text = "Measured label" };
+        label.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        label.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(160));
+        root.AddChild(label);
+        var prepared = new List<(double FontSize, FontWeight Weight, TextSpacing Spacing)>();
+        var viewport = new LogicalBounds(0, 0, 200, 100);
+        using var coordinator = new ControlCoordinator(root, static () => { },
+            prepareText: (text, _, fontSize, width, weight, spacing) =>
+            {
+                prepared.Add((fontSize, weight, spacing));
+                return new PreparedTextLayout(fontSize, width, fontSize, []);
+            },
+            measureText: (text, _, fontSize, _, weight, _, _, spacing) =>
+            {
+                prepared.Add((fontSize, weight, spacing));
+                return new TextContentMetrics(60, 60, spacing.LineHeight ?? fontSize);
+            },
+            styleViewport: viewport);
+        coordinator.Update(viewport);
+        prepared.Clear();
+
+        label.LocalStyle.Set(StyleProperties.FontSize, 12d);
+        label.LocalStyle.Set(StyleProperties.FontWeight, new FontWeight(650));
+        coordinator.Update(viewport);
+
+        Assert.That(prepared, Is.Not.Empty);
+        Assert.That(prepared, Does.Contain((12d, new FontWeight(650), new TextSpacing(18))));
     }
 
     private static object Deferred(string key, string value, CompiledStyleDeclarationKind kind) =>

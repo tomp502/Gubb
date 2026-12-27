@@ -111,7 +111,7 @@ internal sealed unsafe partial class VulkanRenderer
             {
                 InitializeDevice(properties);
                 if (_roundedFrameRequested && !_supportsTransparentFrameCorners)
-                    Console.WriteLine("Vulkan transparent Gubb frame corners are unavailable; the Wayland window will use square opaque corners.");
+                    Console.WriteLine("Vulkan transparent Gubb frame corners are unavailable; the window will use square opaque corners.");
                 return;
             }
             catch (Exception error)

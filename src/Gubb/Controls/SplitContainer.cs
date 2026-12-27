@@ -53,19 +53,21 @@ public class SplitContainer : UiElement
         return true;
     }
     internal readonly record struct PointerGeometry(LogicalBounds Container, LogicalBounds Divider,
-        LogicalBounds Clip, double UsedFirstSize, double MaximumFirstSize, long ContainerAttachment,
+        LogicalBounds DisplayedDivider, LogicalBounds DrawingBounds, LogicalBounds Clip,
+        double UsedFirstSize, double MaximumFirstSize, long ContainerAttachment,
         long DividerAttachment, long ConfigurationRevision, SplitOrientation Orientation);
     internal readonly record struct TestingLayoutGeometry(LayoutBox Owner, LayoutBox FirstHost, LayoutBox SecondHost,
         LayoutBox Divider, LogicalBounds OwnerClip, LogicalBounds DividerClip);
     internal readonly record struct TestingObservation(LogicalBounds ContainerBounds, LogicalBounds ContainerClip,
         LogicalBounds DividerBounds, LogicalBounds DividerClip, double FirstSize, double SecondSize,
-        PointerGeometry? PointerGeometry, bool CaptureActive, long? OperationIdentity, double? PointerX, double? PointerY);
+        PointerGeometry? PointerGeometry, bool SupportsUnitPointerDelta, bool CaptureActive, long? OperationIdentity,
+        double? PointerX, double? PointerY);
 
     internal sealed record PointerOperationReceipt(SplitContainer Owner, long Identity,
         long ContainerAttachment, long DividerAttachment);
 
     private sealed record PointerOperationAdmission(PointerGeometry Geometry,
-        ControlCoordinator.PointerOwnerGeometry OwnerGeometry, long InputRevision, long FocusRevision,
+        long InputRevision, long FocusRevision,
         long InteractionGeneration, long ContainerAttachment, long DividerAttachment,
         ControlCoordinator.DisableRevisionStamp DisableStamp);
 
@@ -74,19 +76,23 @@ public class SplitContainer : UiElement
         geometry = default;
         if (!TryGetOwnerAndFirstHost(layout, out LayoutBox ownerBox, out LayoutBox firstBox) ||
             !layout.TryGetDisplayBounds(Divider, out LayoutBox dividerBox) ||
-            !layout.TryGetClip(Divider, out LogicalBounds dividerClip)) return false;
+            !layout.TryGetProjectedBounds(Divider, out LayoutBox projectedDivider) ||
+            !layout.TryGetProjectedClip(Divider, out LogicalBounds projectedDividerClip)) return false;
+        LogicalBounds visibleDivider = projectedDivider.BorderBox.Intersect(projectedDividerClip);
+        if (visibleDivider.Width <= 0 || visibleDivider.Height <= 0) return false;
         return TryGetPointerGeometry(ownerBox.ContentBox, firstBox.ContentBox, dividerBox.BorderBox,
-            dividerClip, dividerAttachment, out geometry);
+            projectedDivider.BorderBox, dividerBox.ContentBox, projectedDividerClip, dividerAttachment, out geometry);
     }
 
     internal bool TryGetTestingLayoutGeometry(BlockLayoutResult layout, out TestingLayoutGeometry geometry)
     {
         geometry = default;
-        if (!TryGetOwnerAndFirstHost(layout, out LayoutBox ownerBox, out LayoutBox firstBox) ||
+        if (!layout.TryGetProjectedBounds(this, out LayoutBox ownerBox) ||
+            !layout.TryGetDisplayBounds(FirstHost, out LayoutBox firstBox) ||
             !layout.TryGetDisplayBounds(SecondHost, out LayoutBox secondBox) ||
-            !layout.TryGetDisplayBounds(Divider, out LayoutBox dividerBox) ||
-            !layout.TryGetClip(this, out LogicalBounds ownerClip) ||
-            !layout.TryGetClip(Divider, out LogicalBounds dividerClip)) return false;
+            !layout.TryGetProjectedBounds(Divider, out LayoutBox dividerBox) ||
+            !layout.TryGetProjectedClip(this, out LogicalBounds ownerClip) ||
+            !layout.TryGetProjectedClip(Divider, out LogicalBounds dividerClip)) return false;
         geometry = new(ownerBox, firstBox, secondBox, dividerBox, ownerClip, dividerClip);
         return true;
     }
@@ -99,7 +105,8 @@ public class SplitContainer : UiElement
     }
 
     private bool TryGetPointerGeometry(LogicalBounds container, LogicalBounds firstPane, LogicalBounds divider,
-        LogicalBounds clip, long dividerAttachment, out PointerGeometry geometry)
+        LogicalBounds displayedDivider, LogicalBounds drawingBounds, LogicalBounds clip,
+        long dividerAttachment, out PointerGeometry geometry)
     {
         double available = _orientation == SplitOrientation.LeftRight ? container.Width : container.Height;
         double used = _orientation == SplitOrientation.LeftRight ? firstPane.Width : firstPane.Height;
@@ -107,10 +114,10 @@ public class SplitContainer : UiElement
         double maximum = available - thickness - _secondPaneMinimum;
         double minimum = _firstPaneMinimum;
         if (!double.IsFinite(available) || !double.IsFinite(used) || !double.IsFinite(maximum) || maximum < minimum ||
-            Math.Min(divider.Right, clip.Right) <= Math.Max(divider.X, clip.X) ||
-            Math.Min(divider.Bottom, clip.Bottom) <= Math.Max(divider.Y, clip.Y))
+            !double.IsFinite(clip.X) || !double.IsFinite(clip.Y) ||
+            !double.IsFinite(clip.Width) || !double.IsFinite(clip.Height) || clip.Width <= 0 || clip.Height <= 0)
         { geometry = default; return false; }
-        geometry = new PointerGeometry(container, divider, clip, used, maximum,
+        geometry = new PointerGeometry(container, divider, displayedDivider, drawingBounds, clip, used, maximum,
             AttachmentVersion, dividerAttachment, _configurationRevision, _orientation);
         return divider.Width > 0 && divider.Height > 0;
     }
@@ -166,10 +173,6 @@ public class SplitContainer : UiElement
         ControlCoordinator.MenuInputState originalInput = root.CaptureMenuInputState();
         ControlCoordinator.DisableRevisionStamp disableStamp = root.CaptureDisableRevisionStampForOwner(Divider);
 
-        if (!root.TryCapturePointerOwnerGeometry(Divider, null, out ControlCoordinator.PointerOwnerGeometry originalGeometry) ||
-            originalGeometry.Bounds != bounds || originalGeometry.DrawingBounds != drawingBounds || originalGeometry.Clip != clip)
-            return null;
-
         bool OriginalFactsCurrent() => !IsDisposed && AttachmentVersion == containerAttachment &&
             ReferenceEquals(Parent, parent) && ParentLinkRevision == parentLinkRevision &&
             !Divider.IsDisposed && ReferenceEquals(Divider.Parent, this) && Divider.AttachmentVersion == dividerAttachment &&
@@ -181,14 +184,14 @@ public class SplitContainer : UiElement
 
         root.EnsureCurrentForOwner();
         if (!OriginalFactsCurrent() ||
-            !root.TryCapturePointerOwnerGeometry(Divider, null, out ControlCoordinator.PointerOwnerGeometry currentGeometry) ||
-            currentGeometry.Bounds != bounds || currentGeometry.DrawingBounds != drawingBounds || currentGeometry.Clip != clip ||
             !root.TryGetPointerOperationLayout(this, Divider, null, out BlockLayoutResult layout) ||
-            !TryGetPointerGeometry(layout, dividerAttachment, out PointerGeometry geometry) || !OriginalFactsCurrent())
+            !TryGetPointerGeometry(layout, dividerAttachment, out PointerGeometry geometry) ||
+            geometry.DisplayedDivider != bounds || geometry.DrawingBounds != drawingBounds || geometry.Clip != clip ||
+            !OriginalFactsCurrent())
             return null;
 
-        return new PointerOperationAdmission(geometry, currentGeometry, originalInput.InputRevision,
-            originalInput.FocusRevision, originalInput.InteractionGeneration, containerAttachment, dividerAttachment,
+        return new PointerOperationAdmission(geometry, originalInput.InputRevision, originalInput.FocusRevision,
+            originalInput.InteractionGeneration, containerAttachment, dividerAttachment,
             disableStamp);
     }
 
@@ -215,13 +218,9 @@ public class SplitContainer : UiElement
     {
         token = null;
         if (!root.TryGetSourcePointerForOwner(this, x, y, out double sourceX, out double sourceY)) return false;
-        if (admission is not PointerOperationAdmission captured || !ReferenceEquals(target, Divider) ||
-            !IsAdmissionCurrentAfterFocus(captured, root) ||
-            !root.TryGetPointerOperationLayout(this, Divider, null, out BlockLayoutResult layout) ||
-            !TryGetPointerGeometry(layout, Divider.AttachmentVersion, out PointerGeometry geometry) ||
-            geometry != captured.Geometry) return true;
+        if (admission is not PointerOperationAdmission captured || !ReferenceEquals(target, Divider)) return true;
         var receipt = CreatePointerOperationReceipt();
-        if (!BeginPointerOperation(receipt, sourceX, sourceY, geometry)) return true;
+        if (!BeginPointerOperation(receipt, sourceX, sourceY, captured.Geometry)) return true;
         token = receipt;
         return true;
     }
@@ -484,8 +483,11 @@ public class SplitContainer : UiElement
         }
         if (!double.IsFinite(firstSize) || !double.IsFinite(secondSize) || firstSize < 0 || secondSize < 0 ||
             dividerClip.Width <= 0 || dividerClip.Height <= 0) return false;
+        DisplayTransform transform = layout.GetDisplayTransform(this);
+        bool supportsUnitPointerDelta = transform.IsInvertible &&
+            (_orientation == SplitOrientation.LeftRight ? transform.ScaleX == 1 : transform.ScaleY == 1);
         observation = new(container, containerClip, divider, dividerClip, firstSize, secondSize, pointerGeometry,
-            active, identity, observedX, observedY);
+            supportsUnitPointerDelta, active, identity, observedX, observedY);
         return true;
     }
 
@@ -637,12 +639,6 @@ public class SplitContainer : UiElement
         return true;
     }
 
-    internal double PreferredAtPointerForTesting(PointerGeometry geometry, double x, double y, double grabOffset)
-    {
-        var operation = new PointerOperation(new(this, 0, geometry.ContainerAttachment, geometry.DividerAttachment), geometry, grabOffset);
-        return TryGetPreferredAtPointer(operation, geometry, x, y, out double value) ? value : double.NaN;
-    }
-
     private bool ApplyPreferredFromInput(double value, PointerGeometry geometry, PointerOperation? operation)
     {
         if (!double.IsFinite(value) || geometry.MaximumFirstSize < _firstPaneMinimum) return false;
@@ -683,9 +679,24 @@ public class SplitContainer : UiElement
         double coordinate = horizontal ? x : y;
         double origin = horizontal ? geometry.Container.X : geometry.Container.Y;
         double desired = coordinate - operation.GrabOffset - origin;
-        if (!double.IsFinite(desired) || geometry.MaximumFirstSize < _firstPaneMinimum)
-        { preferred = 0; return false; }
-        preferred = Math.Clamp(desired, _firstPaneMinimum, geometry.MaximumFirstSize);
+        return TryClampPreferred(desired, geometry.MaximumFirstSize, out preferred);
+    }
+
+    internal bool TryGetPreferredForPointerDelta(PointerGeometry geometry, double delta, out double preferred)
+    {
+        double desired = geometry.UsedFirstSize + delta;
+        return TryClampPreferred(desired, geometry.MaximumFirstSize, out preferred);
+    }
+
+    private bool TryClampPreferred(double desired, double maximum, out double preferred)
+    {
+        if (!double.IsFinite(desired) || maximum < _firstPaneMinimum)
+        {
+            preferred = 0;
+            return false;
+        }
+
+        preferred = Math.Clamp(desired, _firstPaneMinimum, maximum);
         return true;
     }
 

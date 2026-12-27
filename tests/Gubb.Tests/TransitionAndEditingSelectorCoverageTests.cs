@@ -289,6 +289,53 @@ public sealed class TransitionPresentationCoverageTests
     }
 
     [Test]
+    public void InheritedRadiusAndBackgroundUseTheParentTransitionSample()
+    {
+        var root = new UiRoot();
+        root.SetThemeStyleSheets([]);
+        var parent = new UiElement { Tag = "div" };
+        parent.AddClass("parent");
+        parent.AddClass("from");
+        var child = new UiElement { Tag = "div" };
+        child.AddClass("child");
+        parent.AddChild(child);
+        root.AddChild(parent);
+        root.SetStyleSheets([new StyleSheet([
+            Rule(".from", StyleProperties.BorderRadius, 0d),
+            Rule(".from", StyleProperties.BackgroundColor, (RgbaColor?)new RgbaColor(0, 0, 255, 255)),
+            Rule(".to", StyleProperties.BorderRadius, 20d),
+            Rule(".to", StyleProperties.BackgroundColor, (RgbaColor?)new RgbaColor(255, 0, 0, 255)),
+            Rule(".parent", StyleProperties.Transition, new TransitionList(
+                new TransitionEntry(TransitionProperty.BorderRadius, 1, TransitionEasing.Linear),
+                new TransitionEntry(TransitionProperty.BackgroundColor, 1, TransitionEasing.Linear))),
+            new StyleRule(".child",
+                new StyleDeclaration<double>(StyleProperties.BorderTopLeftRadius, StyleValue<double>.Inherit),
+                new StyleDeclaration<RgbaColor?>(StyleProperties.BackgroundColor, StyleValue<RgbaColor?>.Inherit))
+        ])]);
+        var resolver = new StyleResolver();
+        resolver.Update(root);
+        var transitions = new RootPresentationTransitions(root);
+        transitions.Commit(transitions.CaptureBefore(At(0)), At(0));
+
+        RootPresentationTransitions.BeforeSnapshot before = transitions.CaptureBefore(At(0));
+        parent.SetClasses(["parent", "to"]);
+        resolver.Update(root);
+        transitions.Commit(before, At(0));
+        transitions.Advance(At(0.5));
+
+        Assert.That(parent.TryGetEffectiveStyle(StyleProperties.BorderTopLeftRadius, out var parentRadius), Is.True);
+        Assert.That(parentRadius.Value, Is.EqualTo(10).Within(1e-9));
+        Assert.That(child.TryGetEffectiveStyle(StyleProperties.BorderTopLeftRadius, out var childRadius), Is.True);
+        Assert.That(childRadius.Value, Is.EqualTo(parentRadius.Value).Within(1e-9));
+        Assert.That(childRadius.Source.Origin, Is.EqualTo(StyleOrigin.Inherited));
+        Assert.That(parent.TryGetEffectiveStyle(StyleProperties.BackgroundColor, out var parentBackground), Is.True);
+        Assert.That(parentBackground.Value, Is.EqualTo(new RgbaColor(128, 0, 128, 255)));
+        Assert.That(child.TryGetEffectiveStyle(StyleProperties.BackgroundColor, out var childBackground), Is.True);
+        Assert.That(childBackground.Value, Is.EqualTo(parentBackground.Value));
+        Assert.That(childBackground.Source.Origin, Is.EqualTo(StyleOrigin.Inherited));
+    }
+
+    [Test]
     public void BackgroundTransitionInterpolatesTransparentToOpaqueInPremultipliedSrgb()
     {
         var (root, element, resolver) = BackgroundFixture();
@@ -540,6 +587,64 @@ public sealed class TransitionPresentationCoverageTests
         Assert.That(element.HasActiveBorderColorTransition, Is.False);
         Assert.That(element.HasActiveBoxShadowTransition, Is.False);
         Assert.That(element.HasActiveOpacityTransition, Is.False);
+    }
+
+    [Test]
+    public void RootStopsRequestingFramesWhenEachStyleTransitionReachesItsOwnDeadline()
+    {
+        var root = new UiRoot();
+        root.SetThemeStyleSheets([]);
+        var element = new UiElement { Tag = "div" };
+        element.AddClass("from");
+        root.AddChild(element);
+        BoxShadow shadow = new(10, 6, 8, 2, new RgbaColor(200, 40, 20, 255));
+        TransformList transform = TransformList.ParseCss("translateX(10px)");
+        root.SetStyleSheets([new StyleSheet([
+            Rule(".from", StyleProperties.Color, new RgbaColor(0, 0, 255, 255)),
+            Rule(".from", LayoutProperties.BorderTopColor, (RgbaColor?)new RgbaColor(0, 0, 255, 255)),
+            Rule(".from", StyleProperties.Opacity, 0.2),
+            Rule(".from", StyleProperties.BoxShadow, (BoxShadow?)null),
+            Rule(".from", StyleProperties.Transform, TransformList.None),
+            Rule(".to", StyleProperties.Color, new RgbaColor(255, 0, 0, 255)),
+            Rule(".to", LayoutProperties.BorderTopColor, (RgbaColor?)new RgbaColor(255, 0, 0, 255)),
+            Rule(".to", StyleProperties.Opacity, 0.8),
+            Rule(".to", StyleProperties.BoxShadow, (BoxShadow?)shadow),
+            Rule(".to", StyleProperties.Transform, transform),
+            Rule("div", StyleProperties.Transition, new TransitionList(
+                new TransitionEntry(TransitionProperty.BorderColor, 0.25, TransitionEasing.Linear),
+                new TransitionEntry(TransitionProperty.BoxShadow, 0.5, TransitionEasing.Linear),
+                new TransitionEntry(TransitionProperty.Opacity, 0.75, TransitionEasing.Linear),
+                new TransitionEntry(TransitionProperty.Transform, 1, TransitionEasing.Linear)))
+        ])]);
+        var resolver = new StyleResolver();
+        resolver.Update(root);
+        var transitions = new RootPresentationTransitions(root);
+        transitions.Commit(transitions.CaptureBefore(At(0)), At(0));
+
+        RootPresentationTransitions.BeforeSnapshot before = transitions.CaptureBefore(At(0));
+        element.SetClasses(["to"]);
+        resolver.Update(root);
+        transitions.Commit(before, At(0));
+        Assert.That(transitions.HasActiveTransitions, Is.True);
+
+        transitions.Advance(At(0.25));
+        Assert.That(element.HasActiveBorderColorTransition, Is.False);
+        Assert.That(element.HasActiveBoxShadowTransition, Is.True);
+        Assert.That(element.HasActiveOpacityTransition, Is.True);
+        Assert.That(element.HasActiveTransformTransition, Is.True);
+        Assert.That(transitions.HasActiveTransitions, Is.True);
+
+        transitions.Advance(At(0.5));
+        Assert.That(element.HasActiveBoxShadowTransition, Is.False);
+        Assert.That(transitions.HasActiveTransitions, Is.True);
+
+        transitions.Advance(At(0.75));
+        Assert.That(element.HasActiveOpacityTransition, Is.False);
+        Assert.That(transitions.HasActiveTransitions, Is.True);
+
+        transitions.Advance(At(1));
+        Assert.That(element.HasActiveTransformTransition, Is.False);
+        Assert.That(transitions.HasActiveTransitions, Is.False);
     }
 
     [Test]

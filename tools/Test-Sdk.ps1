@@ -11,9 +11,9 @@ Set-StrictMode -Version Latest
 
 if (-not $IsWindows -and -not $IsLinux) { throw 'Test-Sdk.ps1 supports only Windows x64 and Linux x64.' }
 
-$platform = if ($IsWindows) { 'Win32' } else { 'Wayland' }
+$platform = if ($IsWindows) { 'Win32' } else { 'Linux' }
 $runtimeId = if ($IsWindows) { 'win-x64' } else { 'linux-x64' }
-$runtimePackage = if ($IsWindows) { 'Gubb.Windows' } else { 'Gubb.Wayland' }
+$runtimePackage = if ($IsWindows) { 'Gubb.Windows' } else { 'Gubb.Linux' }
 
 if ($Version -and $Version -cnotmatch '^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$') {
     throw 'Version must be stable x.y.z.'
@@ -111,7 +111,7 @@ try {
     }
 
     . (Join-Path $PSScriptRoot 'Make-NewNuGet.Verify.ps1')
-    $packageIds = @('Gubb.Windows', 'Gubb.Wayland', 'Gubb.Build', 'Gubb.UiPilot')
+    $packageIds = @('Gubb.Windows', 'Gubb.Linux', 'Gubb.Build', 'Gubb.UiPilot')
     $packageHashes = @{}
 
     $firstArchive = @(Get-ChildItem -LiteralPath $feedPath -Filter 'Gubb.Windows.*.nupkg' -File)
@@ -177,8 +177,8 @@ try {
         if ($LASTEXITCODE -ne 0) { throw 'Starter template install failed.' }
 
         $templateArguments = @('new', 'gubb-starter', '--name', 'GubbSdkConsumer', '--output', $generatedPath)
-        if ($platform -eq 'Wayland') {
-            $templateArguments += @('--platform', 'Wayland')
+        if ($platform -eq 'Linux') {
+            $templateArguments += @('--platform', 'Linux')
         }
 
         & dotnet @templateArguments
@@ -200,21 +200,21 @@ try {
         throw "Generated starter selected $($selection.Properties.GubbStarterPlatform); expected $platform."
     }
 
-    $expectedFramework = if ($platform -eq 'Wayland') { 'net10.0' } else { 'net10.0-windows' }
+    $expectedFramework = if ($platform -eq 'Linux') { 'net10.0' } else { 'net10.0-windows' }
     if ($selection.Properties.TargetFramework -cne $expectedFramework) {
         throw "Generated starter selected $($selection.Properties.TargetFramework); expected $expectedFramework."
     }
 
     $platformPropsPath = Join-Path $generatedPath 'Platform.props'
-    if ($platform -eq 'Wayland') {
+    if ($platform -eq 'Linux') {
         if (-not (Test-Path -LiteralPath $platformPropsPath -PathType Leaf)) {
-            throw 'Wayland starter generation did not create Platform.props.'
+            throw 'Linux starter generation did not create Platform.props.'
         }
 
         [xml]$platformProps = Get-Content -LiteralPath $platformPropsPath -Raw
         $selectedPlatform = $platformProps.SelectSingleNode("//*[local-name()='GubbStarterPlatform']")
-        if ($null -eq $selectedPlatform -or $selectedPlatform.InnerText -cne 'Wayland') {
-            throw 'Generated Wayland Platform.props does not select Wayland.'
+        if ($null -eq $selectedPlatform -or $selectedPlatform.InnerText -cne 'Linux') {
+            throw 'Generated Linux Platform.props does not select Linux.'
         }
     }
     elseif (Test-Path -LiteralPath $platformPropsPath -PathType Leaf) {
@@ -222,7 +222,7 @@ try {
     }
 
     $project = [xml](Get-Content -LiteralPath $projectPath -Raw)
-    foreach ($id in @('Gubb.Windows', 'Gubb.Wayland')) {
+    foreach ($id in @('Gubb.Windows', 'Gubb.Linux')) {
         $references = @($project.SelectNodes("//*[local-name()='PackageReference' and @Include='$id']"))
         if ($references.Count -ne 1 -or $references[0].GetAttribute('Version') -cne "[$Version]") {
             throw "Generated starter does not pin $id exactly to $Version."
@@ -285,13 +285,13 @@ try {
         throw "Resolved $platform runtime bytes differ from the SDK ZIP."
     }
 
-    $nativeAssetPackages = if ($platform -eq 'Wayland') {
+    $nativeAssetPackages = if ($platform -eq 'Linux') {
         @('FreeTypeSharp', 'HarfBuzzSharp.NativeAssets.Linux')
     }
     else {
         @('FreeTypeSharp', 'HarfBuzzSharp.NativeAssets.Win32')
     }
-    $expectedNativeFiles = if ($platform -eq 'Wayland') {
+    $expectedNativeFiles = if ($platform -eq 'Linux') {
         @('libfreetype.so', 'libHarfBuzzSharp.so')
     }
     else {
@@ -366,14 +366,36 @@ try {
         return
     }
 
-    $waylandSocket = $null
-    if (-not $IsWindows -and -not [string]::IsNullOrWhiteSpace($env:WAYLAND_DISPLAY)) {
-        $waylandSocket = $env:WAYLAND_DISPLAY
-        if (-not [IO.Path]::IsPathRooted($waylandSocket) -and -not [string]::IsNullOrWhiteSpace($env:XDG_RUNTIME_DIR)) {
-            $waylandSocket = Join-Path $env:XDG_RUNTIME_DIR $waylandSocket
+    $waylandEndpointAvailable = $false
+    if (-not $IsWindows) {
+        if (-not [string]::IsNullOrWhiteSpace($env:WAYLAND_SOCKET)) {
+            $waylandEndpointAvailable = $true
+        }
+        elseif (-not [string]::IsNullOrWhiteSpace($env:WAYLAND_DISPLAY)) {
+            $waylandSocket = $env:WAYLAND_DISPLAY
+            if (-not [IO.Path]::IsPathRooted($waylandSocket) -and -not [string]::IsNullOrWhiteSpace($env:XDG_RUNTIME_DIR)) {
+                $waylandSocket = Join-Path $env:XDG_RUNTIME_DIR $waylandSocket
+            }
+            $waylandEndpointAvailable = Test-Path -LiteralPath $waylandSocket -PathType Leaf
+        }
+        elseif (-not [string]::IsNullOrWhiteSpace($env:XDG_RUNTIME_DIR)) {
+            $defaultWaylandSocket = Join-Path $env:XDG_RUNTIME_DIR 'wayland-0'
+            $waylandEndpointAvailable = Test-Path -LiteralPath $defaultWaylandSocket -PathType Leaf
         }
     }
-    $displayAvailable = [Environment]::UserInteractive -and ($IsWindows -or ($waylandSocket -and (Test-Path -LiteralPath $waylandSocket -PathType Leaf)))
+
+    $x11DisplayAvailable = -not [string]::IsNullOrWhiteSpace($env:DISPLAY)
+    $sessionType = $env:XDG_SESSION_TYPE
+    $linuxDisplayAvailable = if ($sessionType -ieq 'x11') {
+        $x11DisplayAvailable
+    }
+    elseif ($sessionType -ieq 'wayland') {
+        $waylandEndpointAvailable
+    }
+    else {
+        $waylandEndpointAvailable -or $x11DisplayAvailable
+    }
+    $displayAvailable = [Environment]::UserInteractive -and ($IsWindows -or $linuxDisplayAvailable)
     if (-not $displayAvailable) {
         Write-Output "Skipped native starter launch: no desktop display is available for $platform."
     }

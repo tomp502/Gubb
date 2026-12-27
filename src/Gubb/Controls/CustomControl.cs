@@ -624,7 +624,7 @@ public abstract class CustomControl : Control
     }
 
     internal override bool UpdatePointerGesture(long identity, InputPressRootStamp currentRootStamp,
-        double x, double y, LogicalBounds bounds, Func<bool> continuationCurrent)
+        double x, double y, double windowX, double windowY, LogicalBounds bounds, Func<bool> continuationCurrent)
     {
         VerifyOwnerThread();
         if (_pointerDragIdentity != identity || !IsPointerGestureCurrent(identity, currentRootStamp)) return false;
@@ -634,7 +634,7 @@ public abstract class CustomControl : Control
     }
 
     internal override bool PreparePointerGestureRelease(long identity, InputPressRootStamp currentRootStamp,
-        double x, double y, LogicalBounds bounds)
+        double x, double y, double windowX, double windowY, LogicalBounds bounds)
     {
         VerifyOwnerThread();
         if (!IsPointerGestureCurrent(identity, currentRootStamp) || !double.IsFinite(x) || !double.IsFinite(y)) return false;

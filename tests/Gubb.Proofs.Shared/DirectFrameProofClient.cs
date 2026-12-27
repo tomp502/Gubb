@@ -43,13 +43,17 @@ internal sealed class DirectFrameProofClient(IUiRenderFactory factory, UiFrameMo
         _ = value.ReadGeometry();
     }
     public void Show() => native!.Show();
-    public bool Paint(UiNativePaintTarget? target = null)
+    public UiPaintOutcome Paint(UiNativePaintTarget? target = null)
     {
-        if (!IsOpen || session is null) return false;
+        if (!IsOpen || session is null) return UiPaintOutcome.Terminal;
         UiGeometrySnapshot? geometry = native!.ReadGeometry();
-        if (geometry is null || geometry.PixelWidth == 0 || geometry.PixelHeight == 0 || geometry.Public.ContentBounds.Width <= 0 || geometry.Public.ContentBounds.Height <= 0) return false;
+        if (!IsOpen) return UiPaintOutcome.Terminal;
+        if (geometry is null || geometry.PixelWidth == 0 || geometry.PixelHeight == 0 ||
+            geometry.Public.ContentBounds.Width <= 0 || geometry.Public.ContentBounds.Height <= 0)
+            return UiPaintOutcome.Skipped;
         bool drawn = session.Draw(this, geometry, target);
-        return drawn;
+        if (!IsOpen) return UiPaintOutcome.Terminal;
+        return drawn ? UiPaintOutcome.Submitted : UiPaintOutcome.Retry;
     }
     public void Draw(IControlDrawingContext drawing, LogicalBounds viewport)
     {

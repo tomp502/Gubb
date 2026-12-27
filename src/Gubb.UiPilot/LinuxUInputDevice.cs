@@ -230,16 +230,18 @@ internal sealed class LinuxUInputDevice : IDisposable
         if (errors.Count != 0) throw new AggregateException("Linux uinput could not release every key in the input sequence.", errors);
     }
 
-    internal void PressCloseShortcut(Action<int, int>? recordInsertion = null)
+    internal void PressCloseShortcut(Action<int, int>? recordInsertion = null, uint altCode = 56, uint f4Code = 62)
     {
+        _ = checked((int)altCode);
+        _ = checked((int)f4Code);
         if (_heldKeys.Count != 0) throw new InvalidOperationException("A Linux virtual key is already held.");
-        _heldKeys.Add(56);
-        _heldKeys.Add(62);
-        WriteInputEvent(EvKey, 56, 1, recordInsertion);
-        WriteInputEvent(EvKey, 62, 1, recordInsertion);
+        _heldKeys.Add(altCode);
+        _heldKeys.Add(f4Code);
+        WriteInputEvent(EvKey, checked((int)altCode), 1, recordInsertion);
+        WriteInputEvent(EvKey, checked((int)f4Code), 1, recordInsertion);
         WriteInputEvent(EvSyn, 0, 0, null);
-        WriteInputEvent(EvKey, 62, 0, recordInsertion);
-        WriteInputEvent(EvKey, 56, 0, recordInsertion);
+        WriteInputEvent(EvKey, checked((int)f4Code), 0, recordInsertion);
+        WriteInputEvent(EvKey, checked((int)altCode), 0, recordInsertion);
         WriteInputEvent(EvSyn, 0, 0, null);
         _heldKeys.Clear();
     }

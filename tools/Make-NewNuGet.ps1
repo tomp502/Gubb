@@ -5,6 +5,8 @@ Builds and verifies a local Gubb SDK package set and optional SDK ZIP.
 .DESCRIPTION
 Requires PowerShell 7.4 or later on Windows, the .NET 10 SDK selected by
 global.json, Git, and Vulkan SDK glslc. NuGet.org is used for dependencies.
+Building Gubb.Hosting.Win32 from source also requires the Windows SDK Desktop
+C++ x64 tools, including fxc.exe; packaged consumers use the embedded shaders.
 The builder packages local main by default. Use -SourceCommit to select an
 exact commit instead.
 
@@ -247,7 +249,7 @@ try {
     $env:MSBUILDDISABLENODEREUSE = '1'
     try {
         Invoke-DotNetPack -Project (Join-Path $worktreePath 'tools/Gubb.Packaging.Windows/Gubb.Packaging.Windows.csproj') -LogFile (Join-Path $logPath 'pack-windows.log') -AdditionalArguments @()
-        Invoke-DotNetPack -Project (Join-Path $worktreePath 'tools/Gubb.Packaging.Wayland/Gubb.Packaging.Wayland.csproj') -LogFile (Join-Path $logPath 'pack-wayland.log') -AdditionalArguments @('-r', 'linux-x64')
+        Invoke-DotNetPack -Project (Join-Path $worktreePath 'tools/Gubb.Packaging.Linux/Gubb.Packaging.Linux.csproj') -LogFile (Join-Path $logPath 'pack-linux.log') -AdditionalArguments @('-r', 'linux-x64')
         Invoke-DotNetPack -Project (Join-Path $worktreePath 'tools/Gubb.Build/Gubb.Build.csproj') -LogFile (Join-Path $logPath 'pack-build.log') -AdditionalArguments @()
         Invoke-DotNetPack -Project (Join-Path $worktreePath 'tools/Gubb.Packaging.UiPilot.Windows/Gubb.Packaging.UiPilot.Windows.csproj') -LogFile (Join-Path $logPath 'pack-uipilot.log') -AdditionalArguments @()
 

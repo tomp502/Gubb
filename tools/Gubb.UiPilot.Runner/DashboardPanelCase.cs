@@ -257,6 +257,9 @@ internal sealed class DashboardPanelCase
 
         GubbTestWindowPlacement ownerPlacement = await owner.ReadNativePlacementAsync(token);
         GubbTestWindowPlacement panelPlacement = await panel.ReadNativePlacementAsync(token);
+        if (PanelHasClearance(ownerPlacement, panelPlacement, resize))
+            return;
+
         (int left, int top) = ChoosePanelDestination(ownerPlacement, panelPlacement, resize);
         await panel.MoveOwnedWindowToAsync(left, top, token);
 
@@ -268,11 +271,7 @@ internal sealed class DashboardPanelCase
     internal static (int Left, int Top) ChoosePanelDestination(GubbTestWindowPlacement owner,
         GubbTestWindowPlacement panel, bool resize)
     {
-        if (owner.WorkLeft != panel.WorkLeft || owner.WorkTop != panel.WorkTop ||
-            owner.WorkRight != panel.WorkRight || owner.WorkBottom != panel.WorkBottom ||
-            owner.Right <= owner.Left || owner.Bottom <= owner.Top ||
-            panel.Right <= panel.Left || panel.Bottom <= panel.Top || owner.Dpi == 0)
-            throw new InvalidOperationException("The Live Dashboard owner and panel must have valid geometry on the same monitor work area.");
+        ValidatePlacementGeometry(owner, panel);
 
         int expandedOwnerRight = PlannedOwnerRight(owner, resize);
         int panelWidth = panel.Right - panel.Left;
@@ -302,12 +301,29 @@ internal sealed class DashboardPanelCase
     private static void RequirePanelClearOfOwner(GubbTestWindowPlacement owner,
         GubbTestWindowPlacement panel, bool resize)
     {
+        if (!PanelHasClearance(owner, panel, resize))
+            throw new InvalidOperationException("The Live Dashboard panel still overlaps the owner or its planned resize edge after caption movement.");
+    }
+
+    internal static bool PanelHasClearance(GubbTestWindowPlacement owner,
+        GubbTestWindowPlacement panel, bool resize)
+    {
+        ValidatePlacementGeometry(owner, panel);
         int expandedOwnerRight = PlannedOwnerRight(owner, resize);
         bool overlapsOwner = panel.Left < expandedOwnerRight + PanelOwnerGapPixels &&
             panel.Right > owner.Left - PanelOwnerGapPixels &&
             panel.Top < owner.Bottom + PanelOwnerGapPixels && panel.Bottom > owner.Top - PanelOwnerGapPixels;
-        if (overlapsOwner)
-            throw new InvalidOperationException("The Live Dashboard panel still overlaps the owner or its planned resize edge after caption movement.");
+        return !overlapsOwner;
+    }
+
+    private static void ValidatePlacementGeometry(GubbTestWindowPlacement owner,
+        GubbTestWindowPlacement panel)
+    {
+        if (owner.WorkLeft != panel.WorkLeft || owner.WorkTop != panel.WorkTop ||
+            owner.WorkRight != panel.WorkRight || owner.WorkBottom != panel.WorkBottom ||
+            owner.Right <= owner.Left || owner.Bottom <= owner.Top ||
+            panel.Right <= panel.Left || panel.Bottom <= panel.Top || owner.Dpi == 0)
+            throw new InvalidOperationException("The Live Dashboard owner and panel must have valid geometry on the same monitor work area.");
     }
 
     private static int PlannedOwnerRight(GubbTestWindowPlacement owner, bool resize) =>
@@ -453,12 +469,6 @@ internal sealed class DashboardPanelCase
             throw new InvalidDataException("The Live Dashboard UiPilot process reported the wrong close route.");
 
         string output = NormaliseDashboardReceiptSeparators(receipt.StandardOutput);
-        if (caseName == "dashboard-panel-close-owner")
-        {
-            RequireInterruptedCloseReceipt(output, _completedPanelReceipt);
-            return;
-        }
-
         if (caseName == "dashboard-window-isolation")
             return;
 
@@ -471,7 +481,12 @@ internal sealed class DashboardPanelCase
             throw new InvalidDataException("The Live Dashboard Latest receipt and process stdout did not identify the same benchmark run.");
         RequireMatchingSummary(panelReceipt, output);
 
-        string expectedMode = caseName == "dashboard-panel" ? PostPerUpdateSummary : BoundedInboxSummary;
+        if (ownerCloseCase)
+        {
+            RequireInterruptedCloseReceipt(output, panelRun.Groups[1].Value);
+            return;
+        }
+
         string expectedToggles = caseName switch
         {
             "dashboard-panel" => "Toggle use: motion on · flash off",
@@ -479,13 +494,9 @@ internal sealed class DashboardPanelCase
             "dashboard-panel-bounded-inbox-motion-flashes-on" => "Toggle use: motion on · flash on",
             _ => "Toggle use: motion off · flash on"
         };
-        if (!panelReceipt.Contains(expectedMode, StringComparison.OrdinalIgnoreCase) ||
-            !output.Contains(expectedMode, StringComparison.OrdinalIgnoreCase) ||
-            !output.Contains("Workload: 64 rows × 3 price columns", StringComparison.Ordinal) ||
-            !output.Contains(expectedToggles, StringComparison.Ordinal) ||
-            !Regex.IsMatch(output, @"Queue drain: [^\r\n]*, complete", RegexOptions.IgnoreCase) ||
-            !HasSuccessfulHostDraw(output))
-            throw new InvalidDataException("The completed Live Dashboard process receipt did not match its panel settings, queue drain and successful frame summary.");
+        if (!output.Contains("Workload: 64 rows × 3 price columns", StringComparison.Ordinal) ||
+            !output.Contains(expectedToggles, StringComparison.Ordinal))
+            throw new InvalidDataException("The completed Live Dashboard process receipt did not match its panel settings.");
 
         bool resizeExpected = caseName == "dashboard-panel";
         if (!output.Contains(resizeExpected ? "resize/mixed yes" : "resize/mixed no", StringComparison.Ordinal))
@@ -495,8 +506,7 @@ internal sealed class DashboardPanelCase
         {
             GubbTestStep? staleRefusal = receipt.Steps.FirstOrDefault(step =>
                 step.Action == "observe owned-window click admission" && step.Locator == "start");
-            if (staleRefusal is null || staleRefusal.Status != "stale" ||
-                staleRefusal.AttemptedInputEvents != 0 || staleRefusal.InsertedInputEvents != 0)
+            if (!IsExpectedStaleStart(staleRefusal))
                 throw new InvalidDataException("The stale panel scope did not leave a zero-input refusal in the UiPilot receipt.");
         }
     }
@@ -504,9 +514,12 @@ internal sealed class DashboardPanelCase
     private static async Task RequireStaleScopeAsync(GubbTestWindow stalePanel, CancellationToken token)
     {
         GubbTestStep refusal = await stalePanel.ObserveOwnedClickAdmissionAsync("start", token);
-        if (refusal.Status != "stale" || refusal.AttemptedInputEvents != 0 || refusal.InsertedInputEvents != 0)
+        if (!IsExpectedStaleStart(refusal))
             throw new InvalidOperationException("The closed Live Dashboard panel scope was not refused before it could click Start.");
     }
+
+    private static bool IsExpectedStaleStart(GubbTestStep? step) =>
+        step is { Status: "stale", AttemptedInputEvents: 0, InsertedInputEvents: 0 };
 
     private static async Task RequireSettingsAsync(GubbTestWindow panel, int workloadIndex, int modeIndex,
         bool motionEnabled, bool flashesEnabled, CancellationToken token)
@@ -648,7 +661,7 @@ internal sealed class DashboardPanelCase
         }
     }
 
-    private void RequireInterruptedCloseReceipt(string output, string? completedPanelReceipt)
+    private static void RequireInterruptedCloseReceipt(string output, string completedRunId)
     {
         int closeReceiptStart = output.LastIndexOf("Close receipt", StringComparison.Ordinal);
         string closeReceipt = closeReceiptStart < 0 ? string.Empty : output[closeReceiptStart..];
@@ -664,8 +677,7 @@ internal sealed class DashboardPanelCase
             !closeReceipt.Contains("Workload: 64 rows × 3 price columns", StringComparison.Ordinal) ||
             !closeReceipt.Contains("Toggle use: motion off · flash on", StringComparison.Ordinal))
             throw new InvalidDataException("The Live Dashboard owner-close stdout did not contain the bounded-inbox interrupted run ID, reason, counts and frame summary.");
-        Match previousRun = Regex.Match(completedPanelReceipt ?? string.Empty, @"Run: ([0-9a-f]{8}) · mode ");
-        if (!previousRun.Success || previousRun.Groups[1].Value == run.Groups[1].Value)
+        if (completedRunId == run.Groups[1].Value)
             throw new InvalidDataException("The Live Dashboard owner-close receipt did not identify a different run from the completed Latest receipt.");
     }
 

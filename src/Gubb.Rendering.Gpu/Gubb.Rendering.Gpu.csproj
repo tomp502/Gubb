@@ -8,7 +8,6 @@
     <ProjectReference Include="..\Gubb\Gubb.csproj" />
     <ProjectReference Include="..\Gubb.Hosting\Gubb.Hosting.csproj" />
     <ProjectReference Include="..\Gubb.Contracts\Gubb.Contracts.csproj" />
-    <ProjectReference Include="..\Gubb.Assets\Gubb.Assets.csproj" />
     <ProjectReference Include="..\Gubb.Rendering.Text\Gubb.Rendering.Text.csproj" />
   </ItemGroup>
 </Project>

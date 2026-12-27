@@ -744,7 +744,8 @@ public sealed class GdiControlTextRegressionTests
         var line = new TextEditorLineGeometry(0, 2, 2, prepared.Lines[0].Baseline, glyph.XAdvance,
             [0, 1, 2], [0, glyph.XAdvance / 2, glyph.XAdvance], [glyph]);
         var geometry = new TextEditorGeometry(prepared.FontSize, prepared.LineHeight, prepared.CellWidth, [line]);
-        double splitLogicalX = 8 + line.Positions[1];
+        double splitLogicalX = 40.5;
+        double boundsX = splitLogicalX - line.Positions[1];
 
         uint[] ordinary = RenderSelection(0, 0);
         uint[] selected = RenderSelection(0, text.Length);
@@ -760,7 +761,7 @@ public sealed class GdiControlTextRegressionTests
 
         uint[] expected = ordinary.ToArray();
         for (int y = 0; y < surface.Height; y++)
-        for (int x = (int)Math.Ceiling(splitLogicalX); x < surface.Width; x++)
+        for (int x = DrawingPixelEdge.Round(splitLogicalX, 1); x < surface.Width; x++)
         {
             int index = y * surface.Width + x;
             expected[index] = selected[index];
@@ -778,9 +779,56 @@ public sealed class GdiControlTextRegressionTests
                 new NativeMethods.Rect { Right = surface.Width, Bottom = surface.Height }, families, renderer, provider);
             using (context.BeginControl(new LogicalBounds(0, 0, surface.Width, surface.Height)))
                 context.DrawTextEditor(geometry, text, anchor, caret, 0, 0, ordinaryInk,
-                    new RgbColor(16, 32, 48), new LogicalBounds(8, 8, 72, 36), hasFocus: false,
+                    new RgbColor(16, 32, 48), new LogicalBounds(boundsX, 8, 72, 36), hasFocus: false,
                     highlightingSnapshot: null, caretVisualLine: -1, selectedForeground: selectedInk,
                     caretColour: caretInk, caretWidth: 1);
+            return surface.ReadPixels();
+        }
+    }
+
+    [Test]
+    [Platform("Win")]
+    public void GdiTextEditorSelectsTheTrailingPixelAfterAZeroAdvanceCellInBothDirections()
+    {
+        const string text = "W!";
+        const uint background = 0x00102030;
+        var selectedBackground = new RgbColor(20, 120, 220);
+        using var surface = new GdiTextProofSurface("Arial", 16, FontWeight.Normal, 96, 16, 18);
+        using var renderer = new GdiRenderSession(0);
+        var families = new GdiFontFamilyResolver();
+        var provider = new GdiTextShapingProvider(surface.DeviceContext, families);
+        using var preparation = new TextPreparation(provider);
+        PreparedGlyph shapedGlyph = preparation.PrepareEditor("W", 16, 8, wrap: false,
+            fontFamily: "Arial").Lines.Single().Glyphs.Single();
+
+        var line = new TextEditorLineGeometry(0, 2, 2, 14, 8,
+            [0, 1, 2], [0, 8, 8],
+            [
+                shapedGlyph with { XAdvance = 8 },
+                shapedGlyph with { Index = '!', XAdvance = 0, SourceCluster = 1, HasGlyph = false }
+            ]);
+        var geometry = new TextEditorGeometry(16, 18, 8, [line]);
+
+        uint[] forward = Render(0, 2);
+        uint[] reversed = Render(2, 0);
+
+        Assert.That(forward[17 * surface.Width + 8], Is.EqualTo(ToPixel(selectedBackground)),
+            "the selected zero-advance cell retains its ninth background pixel below glyph ink");
+        Assert.That(reversed, Is.EqualTo(forward),
+            "reversing the same selection keeps the trailing cell background unchanged");
+
+        uint[] Render(int anchor, int caret)
+        {
+            surface.FillPixels(0, 0, surface.Width, surface.Height, background);
+            using var context = new GdiDrawingContext(surface.DeviceContext, 96,
+                new NativeMethods.Rect { Right = surface.Width, Bottom = surface.Height },
+                families, renderer, textProvider: provider);
+            using (context.BeginControl(new LogicalBounds(0, 0, surface.Width, surface.Height)))
+                context.DrawTextEditor(geometry, text, anchor, caret, 0, 0,
+                    new RgbaColor(245, 245, 245, 255), selectedBackground,
+                    new LogicalBounds(0, 0, surface.Width, surface.Height), hasFocus: false,
+                    highlightingSnapshot: null, caretVisualLine: -1, selectedForeground: null,
+                    caretColour: new RgbaColor(240, 30, 180, 255), caretWidth: 1);
             return surface.ReadPixels();
         }
     }

@@ -1,6 +1,7 @@
 using System.Numerics;
 using System.Runtime.InteropServices;
 using Gubb.Assets;
+using Gubb.Contracts.Hosting;
 using DisplayTransform = Gubb.Controls.DisplayTransform;
 using LogicalBounds = Gubb.Controls.LogicalBounds;
 using Gubb.Drawing;
@@ -781,10 +782,15 @@ internal sealed unsafe partial class VulkanPaintResources
 
         void CollectPreparedGlyphs(PreparedTextLayout layout, float scale)
         {
-            foreach (PreparedTextLine line in layout.Lines)
-                foreach (PreparedGlyph glyph in line.Glyphs)
+            for (int lineIndex = 0; lineIndex < layout.Lines.Count; lineIndex++)
+            {
+                ReadOnlySpan<PreparedGlyph> glyphs = layout.Lines[lineIndex].GlyphSpan;
+                foreach (PreparedGlyph glyph in glyphs)
+                {
                     if (glyph.HasGlyph)
                         AddPreparedKey(new GlyphKey(glyph.FaceId, glyph.Index, PhysicalSize(glyph.LogicalFontSize, scale)));
+                }
+            }
         }
     }
 
@@ -1065,11 +1071,13 @@ internal sealed unsafe partial class VulkanPaintResources
         int written = 0;
         bool overflow = false;
         float scale = text.Scale;
-        foreach (PreparedTextLine line in text.Layout.Lines)
+        for (int lineIndex = 0; lineIndex < text.Layout.Lines.Count; lineIndex++)
         {
+            PreparedTextLine line = text.Layout.Lines[lineIndex];
+            ReadOnlySpan<PreparedGlyph> glyphs = line.GlyphSpan;
             double x = text.Bounds.X + PreparedLineAlignmentOffset(text, line);
             double baseline = text.Bounds.Y + line.Baseline * scale;
-            foreach (PreparedGlyph shaped in line.Glyphs)
+            foreach (PreparedGlyph shaped in glyphs)
             {
                 if (!shaped.HasGlyph)
                 {
@@ -1150,11 +1158,13 @@ internal sealed unsafe partial class VulkanPaintResources
     {
         float scale = text.Scale;
         var colour = ToTint(text.Colour);
-        foreach (PreparedTextLine line in text.Layout.Lines)
+        for (int lineIndex = 0; lineIndex < text.Layout.Lines.Count; lineIndex++)
         {
+            PreparedTextLine line = text.Layout.Lines[lineIndex];
+            ReadOnlySpan<PreparedGlyph> glyphs = line.GlyphSpan;
             double x = text.Bounds.X + PreparedLineAlignmentOffset(text, line);
             double baseline = text.Bounds.Y + line.Baseline * scale;
-            foreach (PreparedGlyph shaped in line.Glyphs)
+            foreach (PreparedGlyph shaped in glyphs)
             {
                 if (!shaped.HasGlyph)
                 {
@@ -1184,11 +1194,13 @@ internal sealed unsafe partial class VulkanPaintResources
     private void DrawPreparedInlineText(VulkanPreparedInlineText text)
     {
         float scale = text.Scale;
-        foreach (PreparedTextLine line in text.Layout.Lines)
+        for (int lineIndex = 0; lineIndex < text.Layout.Lines.Count; lineIndex++)
         {
+            PreparedTextLine line = text.Layout.Lines[lineIndex];
+            ReadOnlySpan<PreparedGlyph> glyphs = line.GlyphSpan;
             double x = text.Bounds.X;
             double baseline = text.Bounds.Y + line.Baseline * scale;
-            foreach (PreparedGlyph shaped in line.Glyphs)
+            foreach (PreparedGlyph shaped in glyphs)
             {
                 if ((uint)shaped.OwnerSlot >= (uint)text.Palette.Count) throw new InvalidOperationException("Prepared text refers to an invalid colour owner slot.");
                 if ((uint)shaped.OwnerSlot >= (uint)text.VisibleOwners.Count) throw new InvalidOperationException("Prepared text refers to an invalid visibility owner slot.");
@@ -1225,7 +1237,7 @@ internal sealed unsafe partial class VulkanPaintResources
     private static double PreparedLineAlignmentOffset(VulkanPreparedText text, PreparedTextLine line) =>
         text.Alignment == TextAlignment.Left
             ? 0
-            : AlignmentOffset(text.Alignment, text.Bounds.Width, line.Glyphs.Sum(glyph => glyph.XAdvance) * text.Scale);
+            : AlignmentOffset(text.Alignment, text.Bounds.Width, line.LogicalAdvance() * text.Scale);
 
     private static double AlignmentOffset(TextAlignment alignment, double width, double textWidth) => alignment switch
     {
@@ -1255,14 +1267,17 @@ internal sealed unsafe partial class VulkanPaintResources
         ShapedText run = shapedRun.Shape;
         PreparedTextLine? spacedLine = shapedRun.SpacedLine;
         float totalAdvance = 0;
-        if (spacedLine is not null)
-            totalAdvance = (float)spacedLine.Glyphs.Sum(glyph => glyph.XAdvance);
-        else if (showCaret || (!editable && alignment != TextAlignment.Left))
-            foreach (var glyph in run.Glyphs) totalAdvance += glyph.XAdvance;
+        if (showCaret || (!editable && alignment != TextAlignment.Left))
+        {
+            if (spacedLine is not null)
+                totalAdvance = (float)spacedLine.LogicalAdvance();
+            else
+                foreach (var glyph in run.Glyphs) totalAdvance += glyph.XAdvance;
+        }
         float alignmentOffset = editable ? 0 : (float)AlignmentOffset(alignment, area.Width, totalAdvance);
         float originX = editable ? Math.Max(area.X, clip.X) : area.X + alignmentOffset;
         float visibleWidth = Math.Max(0, Math.Min(area.X + area.Width, clip.X + clip.Width) - originX);
-        float caretPixels = caretWidth <= 0 ? 0 : Math.Min(AlignedCaretPixels(caretWidth), visibleWidth);
+        float caretPixels = Math.Min(DrawingPixelEdge.PositiveWidth(caretWidth, 1), visibleWidth);
         float offset = showCaret ? Math.Max(0, totalAdvance - Math.Max(0, visibleWidth - caretPixels)) : 0;
         float baseline;
         if (spacedLine is not null)
@@ -1294,7 +1309,7 @@ internal sealed unsafe partial class VulkanPaintResources
             }
             else
             {
-                foreach (PreparedGlyph shaped in spacedLine.Glyphs)
+                foreach (PreparedGlyph shaped in spacedLine.GlyphSpan)
                     DrawGlyph(shaped.FaceId, shaped.Index, (float)shaped.XOffset, (float)shaped.YOffset,
                         (float)shaped.XAdvance, (float)shaped.YAdvance);
             }
@@ -1439,7 +1454,7 @@ internal sealed unsafe partial class VulkanPaintResources
                 DrawQuad(bandBounds, tint, bandUv, true);
             }
         }
-        float caretWidth = editor.CaretWidth <= 0 ? 0 : Math.Min(AlignedCaretPixels(editor.CaretWidth), editor.Bounds.Width);
+        float caretWidth = Math.Min(DrawingPixelEdge.PositiveWidth(editor.CaretWidth, 1), editor.Bounds.Width);
         Gubb.Styling.RgbaColor caretInk = editor.CaretColour ?? editor.Colour;
         if (editor.ShowCaret && caretInk.A != 0 && caretWidth > 0 &&
             editor.Geometry.TryLocate(editor.Caret, out int caretLine, out double caretX, out _, out _, editor.CaretVisualLine))
@@ -1472,9 +1487,6 @@ internal sealed unsafe partial class VulkanPaintResources
         bandUv = new Vector4(originalUv.X + uOffset, originalUv.Y, uWidth, originalUv.W);
         return true;
     }
-
-    private static float AlignedCaretPixels(float requestedWidth) => requestedWidth <= 0
-        ? 0 : MathF.Max(1, MathF.Round(requestedWidth, MidpointRounding.AwayFromZero));
 
     internal static (int First, int End) VisibleEditorRows(VulkanTextEditor editor)
     {

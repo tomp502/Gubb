@@ -63,23 +63,25 @@ internal sealed class GdiRenderFactory : IUiRenderFactory
 
     public IUiRenderSession Create(UiNativeTarget target, IUiContentBinding binding)
     {
-        Validate(target.Kind, UiFrameMode.Native);
-        if (target.Window == 0)
-            throw new ArgumentException("GDI rendering requires a valid Win32 window target.", nameof(target));
-
-        return new GdiRenderSession(target.Window);
+        return CreateSession(target);
     }
 
     public IUiDirectRenderSession CreateDirect(UiNativeTarget target)
     {
+        return CreateSession(target);
+    }
+
+    private GdiRenderSession CreateSession(UiNativeTarget target)
+    {
         Validate(target.Kind, UiFrameMode.Native);
         if (target.Window == 0)
             throw new ArgumentException("GDI rendering requires a valid Win32 window target.", nameof(target));
+
         return new GdiRenderSession(target.Window);
     }
 }
 
-internal sealed class GdiRenderSession : IUiRenderSession, IUiDirectRenderSession, IVulkanCanvasSession
+internal sealed class GdiRenderSession : IUiRenderSession, IUiDirectRenderSession
 {
     private readonly nint _window;
     private readonly GdiFontFamilyResolver _fontFamilies;
@@ -184,9 +186,6 @@ internal sealed class GdiRenderSession : IUiRenderSession, IUiDirectRenderSessio
 
     public bool Draw(IUiDirectDrawing content, UiGeometrySnapshot geometry, UiNativePaintTarget? paintTarget)
         => DrawCore(null, null, content, geometry, paintTarget);
-
-    // GDI has no renderer worker to suspend; its binding gates frame delivery while the window is hidden.
-    public void SuspendCanvas() { }
 
     private TextContentMetrics MeasurePlainText(string text, string? fontFamily, double fontSize, bool wrap,
         FontWeight weight, object? fontFamilyRequestIdentity, bool includeBaseline, TextSpacing spacing = default)

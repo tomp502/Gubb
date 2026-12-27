@@ -38,7 +38,7 @@ internal sealed partial class LinuxGubbTestSession(Stream pipe, uint processId, 
     private (int X, int Y)? _lastPointer;
     private bool _closeShortcutAttempted;
     private bool _pipeSynchronized = true;
-    internal bool PipeSynchronized => _pipeSynchronized;
+    internal override bool PipeSynchronized => _pipeSynchronized;
 
     internal override async Task WaitForReadyAsync(CancellationToken token)
     {
@@ -1450,7 +1450,7 @@ internal sealed partial class LinuxGubbTestSession(Stream pipe, uint processId, 
         Update(attempt, step => step with { Phase = "GNOME compositor owned-child close request", Status = "child-close-requested" });
     }
 
-    internal async Task RequestCleanupCloseAsync(CancellationToken token)
+    internal override async Task RequestCleanupCloseAsync(CancellationToken token)
     {
         if (_closeShortcutAttempted)
             throw new InvalidOperationException("The compositor close shortcut was already attempted; it will not be replayed.");
@@ -1961,6 +1961,7 @@ internal sealed partial class LinuxGubbTestSession(Stream pipe, uint processId, 
                 continue;
             }
 
+            attempt.OwnedWindowHandoffScope = scope;
             GubbTestWaylandEvent[] retained = cumulativeEvents?.ToArray() ?? evidence.Events.ToArray();
             Update(attempt, step => step with
             {

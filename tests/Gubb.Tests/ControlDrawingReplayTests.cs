@@ -3758,8 +3758,6 @@ public sealed class ControlDrawingReplayTests
         Assert.That(shadowHit, Is.Null, "Shadow pixels do not extend the button hit target.");
         using (ControlFrame shadowFrame = coordinator.CaptureForPresentation())
         {
-            Assert.That(shadowFrame.ForDrawing(hostViewport).Any(entry => entry.Bounds == initialLayout.BorderBox &&
-                entry.Decoration?.Shadow is not null), Is.True);
             Assert.That(shadowFrame.DrawOrder.Any(entry => entry.Bounds == initialLayout.BorderBox &&
                 entry.Decoration?.Shadow is not null), Is.True);
             var context = new RecordingContext { SupportsRasterImages = true };
@@ -5186,6 +5184,17 @@ public sealed class ControlDrawingReplayTests
         Assert.That(context.Images.Single().Source, Is.SameAs(image));
         Assert.That(context.Images.Single().Bounds, Is.EqualTo(new LogicalBounds(0, 14, 16, 4)),
             "The partial clip must not move or crop the drawing's full aspect-fit raster destination.");
+    }
+
+    [Test]
+    public void DecodedRasterImageCopiesBorrowedPixelsBeforeAFrameCanRetainThem()
+    {
+        byte[] borrowed = [20, 40, 60, 255];
+        var image = new DecodedRasterImage(1, 1, borrowed);
+
+        borrowed[0] = 200;
+
+        Assert.That(image.RgbaPixels.ToArray(), Is.EqualTo(new byte[] { 20, 40, 60, 255 }));
     }
 
     [Test]

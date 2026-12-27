@@ -3,6 +3,24 @@ using Gubb.UiPilot.Protocol;
 
 internal static class ContextMenuOverflowCase
 {
+    internal static async Task RunFocusAsync(GubbTestApp app, CancellationToken token)
+    {
+        GubbTestWindow window = app.MainWindow;
+        GubbTestElement target = window.ById("menu-target");
+        await target.ClickAsync(token);
+        await target.ExpectFocusedAsync(token);
+
+        GubbTestElement file = window.ById("file");
+        GubbTestMenuSnapshot opened = await file.OpenMenuAsync(token);
+        if (!opened.Rows.Any(row => row.Level == 0 && row.Label == "Update status"))
+            throw new InvalidOperationException("File did not show the expected root action.");
+
+        await file.DismissMenuAsync(token);
+        if (await window.ReadMenuAsync(token) is not null)
+            throw new InvalidOperationException("Escape left a menu open.");
+        await target.ExpectFocusedAsync(token);
+    }
+
     private const int MaximumWheelActions = 64;
     private const int MaximumWheelActionsWithoutNewRows = 8;
 

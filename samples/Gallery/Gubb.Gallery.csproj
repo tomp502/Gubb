@@ -1,19 +1,19 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <OutputType>Exe</OutputType>
-    <Configurations>Debug;Release;WaylandDebug</Configurations>
-    <GubbGalleryPlatform Condition="'$(GubbGalleryPlatform)' == '' and '$(Configuration)' == 'WaylandDebug'">Wayland</GubbGalleryPlatform>
-    <GubbGalleryPlatform Condition="'$(GubbGalleryPlatform)' == '' and '$(Configuration)' != 'WaylandDebug' and '$(OS)' == 'Windows_NT'">Win32</GubbGalleryPlatform>
-    <GubbGalleryPlatform Condition="'$(GubbGalleryPlatform)' == '' and '$(Configuration)' != 'WaylandDebug' and '$(OS)' == 'Unix'">Wayland</GubbGalleryPlatform>
+    <Configurations>Debug;Release;LinuxDebug</Configurations>
+    <GubbGalleryPlatform Condition="'$(GubbGalleryPlatform)' == '' and '$(Configuration)' == 'LinuxDebug'">Linux</GubbGalleryPlatform>
+    <GubbGalleryPlatform Condition="'$(GubbGalleryPlatform)' == '' and '$(Configuration)' != 'LinuxDebug' and '$(OS)' == 'Windows_NT'">Win32</GubbGalleryPlatform>
+    <GubbGalleryPlatform Condition="'$(GubbGalleryPlatform)' == '' and '$(Configuration)' != 'LinuxDebug' and '$(OS)' == 'Unix'">Linux</GubbGalleryPlatform>
     <TargetFramework Condition="'$(GubbGalleryPlatform)' == 'Win32'">net10.0-windows</TargetFramework>
-    <TargetFramework Condition="'$(GubbGalleryPlatform)' == 'Wayland'">net10.0</TargetFramework>
+    <TargetFramework Condition="'$(GubbGalleryPlatform)' == 'Linux'">net10.0</TargetFramework>
     <GubbPackageVersion Condition="'$(GubbPackageVersion)' == ''">0.8.2</GubbPackageVersion>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <ManagePackageVersionsCentrally>false</ManagePackageVersionsCentrally>
   </PropertyGroup>
 
-  <PropertyGroup Condition="'$(Configuration)' == 'WaylandDebug'">
+  <PropertyGroup Condition="'$(Configuration)' == 'LinuxDebug'">
     <DebugSymbols>true</DebugSymbols>
     <DebugType>portable</DebugType>
     <Optimize>false</Optimize>
@@ -26,7 +26,7 @@
 
   <ItemGroup>
     <PackageReference Include="Gubb.Windows" Version="[$(GubbPackageVersion)]" Condition="'$(GubbGalleryPlatform)' == 'Win32'" />
-    <PackageReference Include="Gubb.Wayland" Version="[$(GubbPackageVersion)]" Condition="'$(GubbGalleryPlatform)' == 'Wayland'" />
+    <PackageReference Include="Gubb.Linux" Version="[$(GubbPackageVersion)]" Condition="'$(GubbGalleryPlatform)' == 'Linux'" />
     <Compile Include="../Shared/CombinedThemesFormSample.cs" Link="CombinedThemesFormSample.cs" />
     <Compile Include="../Shared/ContextMenuFormSample.cs" Link="ContextMenuFormSample.cs" />
     <Compile Include="../Shared/OwnedDialogResult.cs" Link="OwnedDialogResult.cs" />

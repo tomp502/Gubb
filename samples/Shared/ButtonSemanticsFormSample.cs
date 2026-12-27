@@ -86,6 +86,14 @@ internal sealed class ButtonSemanticsFormSample
     internal void Attach(UiWindow window) => _window = window;
     internal void Detach() => _window = null;
 
+    internal void CancelFirstClose(object? sender, System.ComponentModel.CancelEventArgs args)
+    {
+        if (_window is null) return;
+        _window.CloseRequested -= CancelFirstClose;
+        args.Cancel = true;
+        _description.Text = "Close cancelled";
+    }
+
     internal bool InvokeTarget()
     {
         bool accepted = _window?.TryInvoke(_target) == true;

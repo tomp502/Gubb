@@ -23,6 +23,132 @@ namespace Gubb.Project.Tests;
 [TestFixture]
 public sealed class DesignerManagedConformanceTests
 {
+    private static void AssertResolvedCssEffects(UiElement element, double expectedOpacity)
+    {
+        Assert.That(element.TryGetEffectiveStyle(StyleProperties.Opacity, out EffectiveStyle<double> opacity), Is.True);
+        Assert.That(opacity.Value, Is.EqualTo(expectedOpacity));
+        Assert.That(element.TryGetEffectiveStyle(StyleProperties.Transform, out EffectiveStyle<TransformList> transform), Is.True);
+        Assert.That(transform.Value.Resolve(100, 40), Is.EqualTo((1d, 1d, 12d, 0d)));
+        Assert.That(element.TryGetEffectiveStyle(StyleProperties.FilterBlur, out EffectiveStyle<double?> filter), Is.True);
+        Assert.That(filter.Value, Is.EqualTo(3));
+        Assert.That(element.TryGetEffectiveStyle(StyleProperties.BackdropFilterBlur, out EffectiveStyle<double?> backdrop), Is.True);
+        Assert.That(backdrop.Value, Is.EqualTo(4));
+    }
+
+    [Test]
+    public void Compiled_css_variables_load_opacity_transform_and_blur_effects()
+    {
+        const string source = """
+            <style>
+              #parent { --fade: .5; --move: translateX(6px); --blur: blur(3px); --backdrop: blur(4px); }
+              #target { --move: translateX(12px); opacity: var(--fade); transform: var(--move); filter: var(--blur); backdrop-filter: var(--backdrop); }
+              #literal { opacity: .5; transform: translateX(12px); filter: blur(3px); backdrop-filter: blur(4px); }
+            </style>
+            <div id="parent"><div id="target"></div><div id="literal"></div></div>
+            """;
+        CompiledUiDescription compiled = HtmlUiCompiler.Compile(source, "effects.html");
+        using var encoded = new MemoryStream();
+        CompiledUiCodec.Write(encoded, compiled);
+        encoded.Position = 0;
+        CompiledUiDescription decoded = CompiledUiCodec.Read(encoded);
+        using PreparedUi prepared = CompiledUiLoader.Prepare(decoded);
+        using var root = new UiRoot();
+        root.SetStyleSheets([prepared.StyleSheet]);
+        root.AddChild(prepared.Instance);
+        new StyleResolver().Update(root);
+
+        AssertResolvedCssEffects(prepared.Instance.Find<UiElement>("target")!, 0.5);
+        AssertResolvedCssEffects(prepared.Instance.Find<UiElement>("literal")!, 0.5);
+
+        CompiledStyleValue invalid = new("opacity", StyleKeyword.Value, CompiledValue.From(0.5),
+            DeclarationKind: CompiledStyleDeclarationKind.DeferredLonghand);
+        CompiledUiDescription invalidDescription = new(compiled.Nodes,
+            [.. compiled.Rules, new CompiledStyleRule(compiled.Rules[0].Selector, [invalid])], compiled.RootNodeIndex);
+        Assert.Throws<InvalidDataException>(() => CompiledUiCodec.Write(Stream.Null, invalidDescription));
+
+    }
+
+    [Test]
+    public void Designer_applies_an_unrelated_inline_edit_and_saves_all_css_effects()
+    {
+        System.Globalization.CultureInfo previousCulture = System.Globalization.CultureInfo.CurrentCulture;
+        System.Globalization.CultureInfo.CurrentCulture = System.Globalization.CultureInfo.GetCultureInfo("fr-FR");
+        try
+        {
+            using var directory = new TemporaryDirectory();
+            string path = Path.Combine(directory.Path, "effects.html");
+            const string source = "<div id=\"form\"><div id=\"target\" style=\"opacity: .625; transform: translateX(12px); filter: blur(3px); backdrop-filter: blur(4px); width: 20px\"></div></div>";
+            CompiledUiDescription original = HtmlUiCompiler.Compile(source, path);
+            int targetIndex = IndexOf(original, "target");
+
+            string edited = DesignerSourceEdits.SetInlineStyleProperty(source, original, targetIndex, "width", "25px");
+            CompiledUiDescription applied = HtmlUiCompiler.Compile(edited, path);
+            string inlineStyle = Program.HtmlSourceWriter.FormatDeclarations(applied.Nodes[targetIndex].InlineStyle);
+            Assert.That(inlineStyle, Does.Contain("opacity: 0.625"));
+            Assert.That(inlineStyle, Does.Contain("transform: translateX(12px)"));
+            Assert.That(inlineStyle, Does.Contain("filter: blur(3px)"));
+            Assert.That(inlineStyle, Does.Contain("backdrop-filter: blur(4px)"));
+
+            string saved = Program.HtmlSourceWriter.Write(applied, targetIndex, inlineStyle);
+            using (DesignerSourceFile.StagedFile staged = DesignerSourceFile.Stage(path, saved, hasBom: false, 1_000_000))
+                staged.Replace();
+            DesignerSourceFile.Snapshot reopenedSource = DesignerSourceFile.Capture(path, 1_000_000);
+            CompiledUiDescription reopened = HtmlUiCompiler.Compile(reopenedSource.Source!, path);
+            CompiledStyleValue width = reopened.Nodes[targetIndex].InlineStyle.Single(value => value.Key == "width");
+            Assert.That(width.Value.Value, Is.EqualTo(LayoutLength.Pixels(25)));
+
+            using PreparedUi prepared = CompiledUiLoader.Prepare(reopened);
+            using var root = new UiRoot();
+            root.SetStyleSheets([prepared.StyleSheet]);
+            root.AddChild(prepared.Instance);
+            new StyleResolver().Update(root);
+            AssertResolvedCssEffects(prepared.Instance.Find<UiElement>("target")!, 0.625);
+        }
+        finally
+        {
+            System.Globalization.CultureInfo.CurrentCulture = previousCulture;
+        }
+
+    }
+
+    [Test]
+    public void Designer_keeps_css_variable_effects_when_saving_an_unrelated_edit()
+    {
+        using var directory = new TemporaryDirectory();
+        string path = Path.Combine(directory.Path, "effects.html");
+        const string source = """
+            <style>
+              #parent { --fade: .625; --move: translateX(12px); --blur: blur(3px); --backdrop: blur(4px); }
+              #target { opacity: var(--fade); transform: var(--move); filter: var(--blur); backdrop-filter: var(--backdrop); }
+            </style>
+            <div id="parent"><div id="target" style="width: 20px"></div></div>
+            """;
+        CompiledUiDescription original = HtmlUiCompiler.Compile(source, path);
+        int targetIndex = IndexOf(original, "target");
+        string edited = DesignerSourceEdits.SetInlineStyleProperty(source, original, targetIndex, "width", "25px");
+        CompiledUiDescription applied = HtmlUiCompiler.Compile(edited, path);
+        string saved = Program.HtmlSourceWriter.Write(applied);
+
+        Assert.That(saved, Does.Contain("opacity: var(--fade)"));
+        Assert.That(saved, Does.Contain("transform: var(--move)"));
+        Assert.That(saved, Does.Contain("filter: var(--blur)"));
+        Assert.That(saved, Does.Contain("backdrop-filter: var(--backdrop)"));
+        using (DesignerSourceFile.StagedFile staged = DesignerSourceFile.Stage(path, saved, hasBom: false, 1_000_000))
+            staged.Replace();
+        DesignerSourceFile.Snapshot reopenedSource = DesignerSourceFile.Capture(path, 1_000_000);
+        CompiledUiDescription reopened = HtmlUiCompiler.Compile(reopenedSource.Source!, path);
+        Assert.That(reopened.Nodes[targetIndex].InlineStyle.Single(value => value.Key == "width").Value.Value,
+            Is.EqualTo(LayoutLength.Pixels(25)));
+
+        using PreparedUi prepared = CompiledUiLoader.Prepare(reopened);
+        using var root = new UiRoot();
+        root.SetStyleSheets([prepared.StyleSheet]);
+        root.AddChild(prepared.Instance);
+        new StyleResolver().Update(root);
+        UiElement target = prepared.Instance.Find<UiElement>("target")!;
+        AssertResolvedCssEffects(target, 0.625);
+    }
+
     [Test]
     public void Designer_colour_parser_preserves_short_and_long_alpha_forms()
     {
@@ -755,6 +881,59 @@ public sealed class DesignerManagedConformanceTests
             Assert.That(targetBox.BorderBox.Width, Is.EqualTo(expectedWidth).Within(0.001));
             Assert.That(targetBox.BorderBox.Height, Is.EqualTo(expectedHeight).Within(0.001));
             Assert.That(followingBox.BorderBox.Y, Is.EqualTo(targetBox.BorderBox.Bottom).Within(0.001));
+        }
+    }
+
+    [Test]
+    public void Compiled_calculated_flex_widths_are_definite_for_max_content_parents()
+    {
+        const string source = """
+            <style>
+              #form { width: max-content; font-size: 16px; }
+              #row {
+                display: flex;
+                width: calc(84px + 1em);
+                min-width: calc(74px + 1em);
+                max-width: calc(104px + 1em);
+                height: 20px;
+              }
+              .item { height: 20px; flex-shrink: 0; }
+              #first { width: 30px; }
+              #second { width: 50px; }
+              @media (min-width: 600px) { #form { font-size: 20px; } }
+            </style>
+            <div id="form">
+              <div id="row">
+                <div id="first" class="item"></div>
+                <div id="second" class="item"></div>
+              </div>
+            </div>
+            """;
+        CompiledUiDescription compiled = HtmlUiCompiler.Compile(source, "calculated-flex-width.html");
+        using var encoded = new MemoryStream();
+        CompiledUiCodec.Write(encoded, compiled);
+        encoded.Position = 0;
+        string saved = Program.HtmlSourceWriter.Write(CompiledUiCodec.Read(encoded));
+        CompiledUiDescription reopened = HtmlUiCompiler.Compile(saved, "calculated-flex-width.html");
+
+        using PreparedUi prepared = CompiledUiLoader.Prepare(reopened);
+        using var root = new UiRoot();
+        root.SetStyleSheets([prepared.StyleSheet]);
+        root.AddChild(prepared.Instance);
+        using var coordinator = new ControlCoordinator(root, static () => { });
+
+        AssertRowWidth(500, 100);
+        AssertRowWidth(700, 104);
+
+        void AssertRowWidth(double viewportWidth, double expectedWidth)
+        {
+            coordinator.Update(new LogicalBounds(0, 0, viewportWidth, 100));
+            UiElement form = prepared.Instance.Find<UiElement>("form")!;
+            UiElement row = prepared.Instance.Find<UiElement>("row")!;
+            Assert.That(root.TryGetLayoutBounds(form, out LayoutBox formBox), Is.True);
+            Assert.That(root.TryGetLayoutBounds(row, out LayoutBox rowBox), Is.True);
+            Assert.That(formBox.BorderBox.Width, Is.EqualTo(expectedWidth).Within(0.001));
+            Assert.That(rowBox.BorderBox.Width, Is.EqualTo(expectedWidth).Within(0.001));
         }
     }
 

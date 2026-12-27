@@ -46,9 +46,11 @@
     <ProjectReference Include="..\..\samples\ProjectWorkbench\Gubb.ProjectWorkbench.csproj" Condition="'$(TargetFramework)' == 'net10.0-windows'" />
   </ItemGroup>
   <ItemGroup Condition="'$(TargetFramework)' == 'net10.0'">
+    <ProjectReference Include="..\..\src\Gubb.Hosting.Desktop.Linux\Gubb.Hosting.Desktop.Linux.csproj" />
     <ProjectReference Include="..\..\samples\Gubb.CustomControls\Gubb.CustomControls.csproj" SetTargetFramework="TargetFramework=$(TargetFramework)" />
     <Compile Remove="**\*.cs" />
     <Compile Include="WaylandAppIdValidationTests.cs" />
+    <Compile Include="LinuxDesktopSelectionTests.cs" />
     <Compile Include="WaylandGameWindowClientContractTests.cs" />
     <Compile Include="WindowPostQueueContractTests.cs" />
     <Compile Include="HostedVulkanReservationContractTests.cs" />
@@ -64,6 +66,7 @@
     <Compile Include="ShippingBillingBindingAcceptanceTests.FormHost.cs" />
   </ItemGroup>
   <ItemGroup>
+    <Compile Remove="LinuxDesktopSelectionTests.cs" Condition="'$(TargetFramework)' == 'net10.0-windows'" />
     <PackageReference Include="Microsoft.NET.Test.Sdk" PrivateAssets="all" />
     <PackageReference Include="NUnit" PrivateAssets="all" />
     <PackageReference Include="NUnit3TestAdapter" PrivateAssets="all" />

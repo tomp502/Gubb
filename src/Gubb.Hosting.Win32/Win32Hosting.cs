@@ -1013,18 +1013,7 @@ internal sealed class Win32NativeWindow : IUiNativeWindow, IUiNativeClipboard, I
         get
         {
             if (_hwnd == 0) return "pending";
-            string effective = UsesDrawnFrame ? "Gubb-drawn" : UsesFramelessFrame ? "frameless" : "native";
-            UiFrameMode requestedFrame = _window.OrdinaryWindow?.RequestedFrame ?? _window.CreationOptions.Frame;
-            string requested = requestedFrame switch
-            {
-                UiFrameMode.GubbDrawn => "Gubb-drawn",
-                UiFrameMode.Frameless => "frameless",
-                _ => "native"
-            };
-            string frameStatus = requestedFrame == _window.CreationOptions.Frame
-                ? effective
-                : $"{requested} -> {effective}";
-            return frameStatus;
+            return UsesDrawnFrame ? "Gubb-drawn" : UsesFramelessFrame ? "frameless" : "native";
         }
     }
     public string DiagnosticResizeStatus => OutlineResizeEligible ? "outline" : "live";
@@ -3404,7 +3393,7 @@ internal sealed class Win32NativeWindow : IUiNativeWindow, IUiNativeClipboard, I
             _paintActive = false;
             throw Win32NativeContext.LastError("BeginPaint failed for a hosted window.");
         }
-        bool painted = true;
+        UiPaintOutcome outcome = UiPaintOutcome.Skipped;
         bool drawable = false;
         Exception? paintFailure = null;
         try
@@ -3419,7 +3408,7 @@ internal sealed class Win32NativeWindow : IUiNativeWindow, IUiNativeClipboard, I
                 _paintPending = true;
             }
             if (!_context.IsRetained && drawable)
-                painted = _window.Paint(new UiNativePaintTarget(dc));
+                outcome = _window.Paint(new UiNativePaintTarget(dc));
         }
         catch (Exception error) { paintFailure = error; }
         finally
@@ -3436,13 +3425,13 @@ internal sealed class Win32NativeWindow : IUiNativeWindow, IUiNativeClipboard, I
             finally { _paintActive = false; }
         }
         if (paintFailure is not null) System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(paintFailure).Throw();
-        if (!painted) SchedulePaintRetry(hwnd);
+        if (outcome == UiPaintOutcome.Retry) SchedulePaintRetry(hwnd);
         else if (_paintRetryPending)
         {
             NativeMethods.KillTimer(hwnd, RetryTimer);
             _paintRetryPending = false;
         }
-        if (drawable && painted && _paintPending && hwnd == _hwnd && _window.IsOpen && !_disposed &&
+        if (drawable && outcome != UiPaintOutcome.Retry && _paintPending && hwnd == _hwnd && _window.IsOpen && !_disposed &&
             IsDrawable(hwnd) && !NativeMethods.InvalidateRect(hwnd, 0, false))
             throw Win32NativeContext.LastError("InvalidateRect failed while replaying a deferred hosted paint.");
     }

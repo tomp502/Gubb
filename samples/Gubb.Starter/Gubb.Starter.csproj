@@ -1,23 +1,23 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <OutputType>Exe</OutputType>
-    <Configurations>Debug;Release;WaylandDebug</Configurations>
-    <GubbStarterPlatform Condition="'$(GubbStarterPlatform)' == '' and '$(Configuration)' == 'WaylandDebug'">Wayland</GubbStarterPlatform>
-    <GubbStarterPlatform Condition="'$(GubbStarterPlatform)' == '' and '$(Configuration)' != 'WaylandDebug'">Win32</GubbStarterPlatform>
+    <Configurations>Debug;Release;LinuxDebug</Configurations>
+    <GubbStarterPlatform Condition="'$(GubbStarterPlatform)' == '' and '$(Configuration)' == 'LinuxDebug'">Linux</GubbStarterPlatform>
+    <GubbStarterPlatform Condition="'$(GubbStarterPlatform)' == '' and '$(Configuration)' != 'LinuxDebug'">Win32</GubbStarterPlatform>
   </PropertyGroup>
 
   <Import Project="Platform.props" Condition="Exists('Platform.props')" />
 
   <PropertyGroup>
     <TargetFramework Condition="'$(GubbStarterPlatform)' == 'Win32'">net10.0-windows</TargetFramework>
-    <TargetFramework Condition="'$(GubbStarterPlatform)' == 'Wayland'">net10.0</TargetFramework>
+    <TargetFramework Condition="'$(GubbStarterPlatform)' == 'Linux'">net10.0</TargetFramework>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <ManagePackageVersionsCentrally>false</ManagePackageVersionsCentrally>
     <DisableFastUpToDateCheck>true</DisableFastUpToDateCheck>
   </PropertyGroup>
 
-  <PropertyGroup Condition="'$(Configuration)' == 'WaylandDebug'">
+  <PropertyGroup Condition="'$(Configuration)' == 'LinuxDebug'">
     <DebugSymbols>true</DebugSymbols>
     <DebugType>portable</DebugType>
     <Optimize>false</Optimize>
@@ -30,7 +30,7 @@
 
   <ItemGroup>
     <PackageReference Include="Gubb.Windows" Version="[0.8.2]" Condition="'$(GubbStarterPlatform)' == 'Win32'" />
-    <PackageReference Include="Gubb.Wayland" Version="[0.8.2]" Condition="'$(GubbStarterPlatform)' == 'Wayland'" />
+    <PackageReference Include="Gubb.Linux" Version="[0.8.2]" Condition="'$(GubbStarterPlatform)' == 'Linux'" />
   </ItemGroup>
 
   <ItemGroup>

@@ -3,6 +3,7 @@ using System.Linq;
 using System.Threading;
 using System.Windows.Input;
 using Gubb.Controls;
+using Gubb.Contracts.Hosting;
 using Gubb.Drawing;
 using Gubb.Layout;
 using Gubb.Styling;
@@ -14,6 +15,17 @@ namespace Gubb.Tests;
 [TestFixture]
 public sealed class ControlTests
 {
+    [TestCase(0, 1, 0)]
+    [TestCase(0.2, 1, 1)]
+    [TestCase(1, 1.25, 1)]
+    [TestCase(1, 1.5, 2)]
+    [TestCase(2.5, 1, 3)]
+    [TestCase(1, 0, 0)]
+    public void PositiveCaretWidthUsesOneSharedPhysicalPixelRule(double width, double scale, int expected)
+    {
+        Assert.That(DrawingPixelEdge.PositiveWidth(width, scale), Is.EqualTo(expected));
+    }
+
     [Test]
     public void ButtonCommandRunsAfterClickAndUsesItsCurrentParameter()
     {
@@ -186,7 +198,7 @@ public sealed class ControlTests
     }
 
     [Test]
-    public void DrawingSelectionKeepsOrderCullsOffscreenAndEmptyBoundsAndAllowsForcedAttempts()
+    public void DrawClippedKeepsOrderCullsOffscreenAndEmptyBoundsAndAllowsForcedAttempts()
     {
         var partial = new Label { Text = "partial", Foreground = new RgbaColor(255, 255, 255, 255) };
         var edge = new Gubb.Controls.Rectangle();
@@ -203,13 +215,15 @@ public sealed class ControlTests
         forcedEmpty.ForceDrawWhenOffscreen = true;
         forcedOffscreen.ForceDrawWhenOffscreen = true;
 
-        var selected = coordinator.Capture().ForDrawing(new LogicalBounds(0, 0, 10, 10)).ToArray();
-        Assert.That(selected, Has.Length.EqualTo(3));
-        var selectedLabels = selected.Select(entry => entry.Drawing).OfType<LabelDrawing>().ToArray();
-        Assert.That(selectedLabels.Select(drawing => drawing.Text), Is.EqualTo(new[] { "partial", "empty" }));
-        Assert.That(selectedLabels.All(drawing => drawing.Foreground == new RgbaColor(255, 255, 255, 255)), Is.True);
-        Assert.That(RequireDrawing<ButtonDrawing>(selected[2].Drawing).Caption, Is.EqualTo("forced"));
-        Assert.That(selected.Select(entry => entry.ForceDrawWhenOffscreen), Is.EqualTo(new[] { false, true, true }));
+        using ControlFrame frame = coordinator.Capture();
+        var context = new RecordingDrawingContext();
+        int replayed = frame.DrawClipped(context, new LogicalBounds(0, 0, 10, 10), 0, 0,
+            new LogicalBounds(0, 0, 10, 10));
+
+        Assert.That(replayed, Is.EqualTo(3));
+        Assert.That(context.Texts.Select(item => item.Text), Is.EqualTo(new[] { "partial", "empty", "forced" }));
+        Assert.That(frame.Controls.Select(entry => entry.ForceDrawWhenOffscreen),
+            Is.EqualTo(new[] { false, false, true, true }));
     }
 
     [Test]
@@ -1248,6 +1262,7 @@ public sealed class ControlTests
             string? FontFamily, FontWeight FontWeight, RgbaColor CaretColour, double CaretWidth, TextSpacing Spacing)> EditableLines { get; } = [];
         internal List<(PreparedTextLayout Layout, RgbaColor Foreground, LogicalBounds Bounds, TextAlignment Alignment)> PreparedTexts { get; } = [];
         public IDisposable BeginControl(LogicalBounds bounds) => EmptyDisposable.Instance;
+        public IDisposable BeginControl(LogicalBounds bounds, LogicalBounds clip) => EmptyDisposable.Instance;
         public void FillRectangle(LogicalBounds bounds, RgbColor colour) => Fills.Add(bounds);
         public void DrawText(string text, string? fontFamily, double fontSize, RgbaColor foreground, LogicalBounds bounds,
             object? fontFamilyRequestIdentity = null, TextAlignment alignment = TextAlignment.Left, FontWeight fontWeight = default,

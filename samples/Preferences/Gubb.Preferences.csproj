@@ -1,12 +1,12 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <OutputType>Exe</OutputType>
-    <Configurations>Debug;Release;WaylandDebug</Configurations>
-    <GubbPreferencesPlatform Condition="'$(GubbPreferencesPlatform)' == '' and '$(Configuration)' == 'WaylandDebug'">Wayland</GubbPreferencesPlatform>
-    <GubbPreferencesPlatform Condition="'$(GubbPreferencesPlatform)' == '' and '$(Configuration)' != 'WaylandDebug' and '$(OS)' == 'Windows_NT'">Win32</GubbPreferencesPlatform>
-    <GubbPreferencesPlatform Condition="'$(GubbPreferencesPlatform)' == '' and '$(Configuration)' != 'WaylandDebug' and '$(OS)' == 'Unix'">Wayland</GubbPreferencesPlatform>
+    <Configurations>Debug;Release;LinuxDebug</Configurations>
+    <GubbPreferencesPlatform Condition="'$(GubbPreferencesPlatform)' == '' and '$(Configuration)' == 'LinuxDebug'">Linux</GubbPreferencesPlatform>
+    <GubbPreferencesPlatform Condition="'$(GubbPreferencesPlatform)' == '' and '$(Configuration)' != 'LinuxDebug' and '$(OS)' == 'Windows_NT'">Win32</GubbPreferencesPlatform>
+    <GubbPreferencesPlatform Condition="'$(GubbPreferencesPlatform)' == '' and '$(Configuration)' != 'LinuxDebug' and '$(OS)' == 'Unix'">Linux</GubbPreferencesPlatform>
     <TargetFramework Condition="'$(GubbPreferencesPlatform)' == 'Win32'">net10.0-windows</TargetFramework>
-    <TargetFramework Condition="'$(GubbPreferencesPlatform)' == 'Wayland'">net10.0</TargetFramework>
+    <TargetFramework Condition="'$(GubbPreferencesPlatform)' == 'Linux'">net10.0</TargetFramework>
     <GubbPackageVersion Condition="'$(GubbPackageVersion)' == ''">0.8.2</GubbPackageVersion>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
@@ -14,7 +14,7 @@
     <DisableFastUpToDateCheck>true</DisableFastUpToDateCheck>
   </PropertyGroup>
 
-  <PropertyGroup Condition="'$(Configuration)' == 'WaylandDebug'">
+  <PropertyGroup Condition="'$(Configuration)' == 'LinuxDebug'">
     <DebugSymbols>true</DebugSymbols>
     <DebugType>portable</DebugType>
     <Optimize>false</Optimize>
@@ -27,7 +27,7 @@
 
   <ItemGroup>
     <PackageReference Include="Gubb.Windows" Version="[$(GubbPackageVersion)]" Condition="'$(GubbPreferencesPlatform)' == 'Win32'" />
-    <PackageReference Include="Gubb.Wayland" Version="[$(GubbPackageVersion)]" Condition="'$(GubbPreferencesPlatform)' == 'Wayland'" />
+    <PackageReference Include="Gubb.Linux" Version="[$(GubbPackageVersion)]" Condition="'$(GubbPreferencesPlatform)' == 'Linux'" />
     <GubbForm Include="Forms/Main/Form.html" OutputFile="MainForm.gubb" ResourceName="Gubb.Preferences.Main.gubb"
               ControlsClass="Gubb.Preferences.MainControls" />
     <GubbForm Include="Forms/Preferences/Form.html" OutputFile="PreferencesForm.gubb" ResourceName="Gubb.Preferences.Dialog.gubb"

@@ -71,6 +71,8 @@ internal sealed class VulkanRenderFactory : IUiRenderFactory
 
     public IUiRenderSession Create(UiNativeTarget target, IUiContentBinding binding)
     {
+        if (binding is FixedHostedVulkanBinding && target.Kind == UiNativeTargetKind.X11)
+            throw new NotSupportedException("Hosted Vulkan controls are not supported on X11.");
         if (binding is IUiCanvasContentBinding && target.Kind is not (UiNativeTargetKind.Win32 or UiNativeTargetKind.Wayland))
             throw new NotSupportedException("Vulkan canvas controls require a Win32 or Wayland native target.");
         return new VulkanRenderSession(target, binding);
@@ -78,6 +80,8 @@ internal sealed class VulkanRenderFactory : IUiRenderFactory
     public IUiDirectRenderSession CreateDirect(UiNativeTarget target)
     {
         Validate(target.Kind, UiFrameMode.Native);
+        if (target.Kind == UiNativeTargetKind.X11)
+            throw new NotSupportedException("Direct Vulkan rendering is not supported on X11.");
         if (target.Window == 0) throw new ArgumentException("Vulkan rendering requires a valid native window target.", nameof(target));
         return new VulkanRenderSession(target, EmptyUiContentBinding.Instance);
     }
@@ -111,7 +115,7 @@ internal sealed class VulkanPreviewRenderSession : IUiPreviewRenderSession
 
 }
 
-internal sealed unsafe class VulkanRenderSession : IUiRenderSession, IUiDirectRenderSession, IUiFrameMetricsSource, IVulkanCanvasSession
+internal sealed unsafe class VulkanRenderSession : IUiRenderSession, IUiDirectRenderSession, IUiFrameMetricsSource
 {
     private readonly PortableTextPreparation _text = new();
     private readonly VulkanRenderer _renderer;
@@ -142,6 +146,7 @@ internal sealed unsafe class VulkanRenderSession : IUiRenderSession, IUiDirectRe
             {
                 UiNativeTargetKind.Win32 => KhrWin32Surface.ExtensionName,
                 UiNativeTargetKind.Wayland => KhrWaylandSurface.ExtensionName,
+                UiNativeTargetKind.X11 => KhrXcbSurface.ExtensionName,
                 _ => throw new ArgumentOutOfRangeException(nameof(target), target.Kind, "Unsupported native Vulkan target.")
             };
             Func<Vk, Instance, SurfaceKHR> createSurface = target.Kind switch
@@ -170,6 +175,25 @@ internal sealed unsafe class VulkanRenderSession : IUiRenderSession, IUiDirectRe
                     return surface;
                 }
             },
+            UiNativeTargetKind.X11 => (vk, instance) =>
+            {
+                if (!vk.TryGetInstanceExtension(instance, out KhrXcbSurface extension))
+                    throw new InvalidOperationException("VK_KHR_xcb_surface was not loaded.");
+                using (extension)
+                {
+                    if (target.Connection == 0 || target.Window == 0 || (nuint)target.Window > uint.MaxValue)
+                        throw new ArgumentException("Vulkan X11 rendering requires a valid XCB connection and XID.", nameof(target));
+                    var info = new XcbSurfaceCreateInfoKHR
+                    {
+                        SType = StructureType.XcbSurfaceCreateInfoKhr,
+                        Connection = (nint*)target.Connection,
+                        Window = checked((nint)(uint)target.Window)
+                    };
+                    Result result = extension.CreateXcbSurface(instance, in info, null, out SurfaceKHR surface);
+                    if (result != Result.Success) throw new InvalidOperationException($"vkCreateXcbSurfaceKHR failed: {result}.");
+                    return surface;
+                }
+            },
                 _ => throw new ArgumentOutOfRangeException(nameof(target), target.Kind, "Unsupported native Vulkan target.")
             };
 
@@ -183,6 +207,8 @@ internal sealed unsafe class VulkanRenderSession : IUiRenderSession, IUiDirectRe
                 (binding as FixedHostedVulkanBinding)?.Registration,
                 canvasRegistration: (binding as FixedVulkanCanvasBinding)?.Registration,
                 roundedFrameRequested: target.RoundedFrameRequested);
+            if (binding is FixedVulkanCanvasBinding canvasBinding)
+                canvasBinding.SetSuspend(_renderer.SuspendCanvas);
         }
         catch (VulkanRetainedFailureException creationError)
         {
@@ -218,8 +244,6 @@ internal sealed unsafe class VulkanRenderSession : IUiRenderSession, IUiDirectRe
     public bool Draw(IUiDirectDrawing content, UiGeometrySnapshot geometry, UiNativePaintTarget? paintTarget)
         => DrawCore(null, null, content, geometry);
 
-    public void SuspendCanvas() => _renderer.SuspendCanvas();
-
     public Task<TestingSurfacePixels> CaptureSurfacePixelsAsync(CancellationToken token) =>
         _renderer.CaptureSurfacePixelsAsync(token);
 
@@ -230,34 +254,19 @@ internal sealed unsafe class VulkanRenderSession : IUiRenderSession, IUiDirectRe
         if ((frame is null) == (direct is null) || (direct is not null && overlay is not null)) throw new ArgumentException("Exactly one drawing source is required.");
         WindowGeometry observed = geometry.Public;
         var viewport = geometry.DrawingContentBounds;
-        bool needsSurfaceOperations = geometry.Frame is not null || overlay is UiDiagnosticsOverlayFrame;
+        bool needsSurfaceOperations = geometry.Frame is not null;
         using VulkanDrawingContext? surface = needsSurfaceOperations
             ? new VulkanDrawingContext(observed.Scale, 0, 0, geometry.SurfaceBounds)
             : null;
-        if (surface is not null && geometry.Frame is { } chrome)
-            UiFrameDrawing.DrawFrame(surface, geometry, chrome, deferBorder: true);
+        using var content = surface?.CreateSibling(geometry.ContentOffsetX, geometry.ContentOffsetY, viewport) ??
+            new VulkanDrawingContext(observed.Scale, geometry.ContentOffsetX, geometry.ContentOffsetY, viewport);
+        using VulkanDrawingContext? footer = overlay is UiDiagnosticsOverlayFrame
+            ? (surface ?? content).CreateSibling(geometry.ContentOffsetX, geometry.ContentOffsetY,
+                geometry.FullContentBounds)
+            : null;
+        UiFrameDrawing.DrawImmediateFrame(surface, content, footer, frame, overlay, direct, geometry);
 
-        using var content = new VulkanDrawingContext(observed.Scale,
-            geometry.ContentOffsetX, geometry.ContentOffsetY, viewport);
-        UiFrameDrawing.DrawContentAndOverlay(content, frame, overlay, direct, viewport);
-
-        IReadOnlyList<VulkanDrawOperation> operations = content.Operations;
-        if (surface is not null)
-        {
-            surface.Append(content);
-
-            if (overlay is UiDiagnosticsOverlayFrame diagnosticsFooter)
-            {
-                using var footer = new VulkanDrawingContext(observed.Scale,
-                    geometry.ContentOffsetX, geometry.ContentOffsetY, geometry.FullContentBounds);
-                diagnosticsFooter.DrawFooter(footer, geometry.DiagnosticsContentBounds, geometry.FullContentBounds);
-                surface.Append(footer);
-            }
-
-            if (geometry.Frame is { } finalFrame)
-                UiFrameDrawing.DrawFinalFrameBorder(surface, geometry, finalFrame);
-            operations = surface.Operations;
-        }
+        IReadOnlyList<VulkanDrawOperation> operations = surface?.Operations ?? content.Operations;
 
         _renderer.CollectFrameMetrics = CollectFrameMetrics;
         bool drawn = _renderer.TryDraw(geometry.PixelWidth, geometry.PixelHeight, operations,

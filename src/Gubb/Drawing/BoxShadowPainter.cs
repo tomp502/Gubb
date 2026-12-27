@@ -128,7 +128,7 @@ internal static class BoxShadowPainter
                 }
             }
             if (!hasInk) continue;
-            var image = new DecodedRasterImage(width, height, pixels);
+            var image = DecodedRasterImage.TakeOwnership(width, height, pixels);
             cache?.Add(key, image);
             context.DrawImage(image, destination);
         }

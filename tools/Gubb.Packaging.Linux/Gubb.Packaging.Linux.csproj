@@ -1,6 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
-    <PackageId>Gubb.Wayland</PackageId>
+    <PackageId>Gubb.Linux</PackageId>
     <TargetFramework>net10.0</TargetFramework>
     <RuntimeIdentifier>linux-x64</RuntimeIdentifier>
     <GubbIncludeFormsBuildCompiler>true</GubbIncludeFormsBuildCompiler>
@@ -10,8 +10,8 @@
     <PackageRequireLicenseAcceptance>false</PackageRequireLicenseAcceptance>
     <PackageLicenseExpression>GPL-3.0-only</PackageLicenseExpression>
     <Authors>Gubb</Authors>
-    <Description>Gubb framework assemblies for Linux Wayland.</Description>
-    <PackageTags>Gubb;Linux;Wayland;desktop;UI;GUI;framework;Vulkan</PackageTags>
+    <Description>Gubb framework assemblies for Linux desktop applications.</Description>
+    <PackageTags>Gubb;Linux;Wayland;X11;desktop;UI;GUI;framework;Vulkan</PackageTags>
   </PropertyGroup>
 
   <ItemGroup>
@@ -27,8 +27,10 @@
     <ProjectReference Include="../../src/Gubb.Rendering.Cpu/Gubb.Rendering.Cpu.csproj" ReferenceOutputAssembly="false" PrivateAssets="all" />
     <ProjectReference Include="../../src/Gubb.Rendering.Gpu/Gubb.Rendering.Gpu.csproj" ReferenceOutputAssembly="false" PrivateAssets="all" />
     <ProjectReference Include="../../src/Gubb.Platform.Wayland/Gubb.Platform.Wayland.csproj" ReferenceOutputAssembly="false" PrivateAssets="all" />
+    <ProjectReference Include="../../src/Gubb.Platform.X11/Gubb.Platform.X11.csproj" ReferenceOutputAssembly="false" PrivateAssets="all" />
     <ProjectReference Include="../../src/Gubb.Hosting.Wayland/Gubb.Hosting.Wayland.csproj" ReferenceOutputAssembly="false" PrivateAssets="all" />
-    <ProjectReference Include="../../src/Gubb.Hosting.Desktop.Wayland/Gubb.Hosting.Desktop.Wayland.csproj" ReferenceOutputAssembly="false" PrivateAssets="all" />
+    <ProjectReference Include="../../src/Gubb.Hosting.X11/Gubb.Hosting.X11.csproj" ReferenceOutputAssembly="false" PrivateAssets="all" />
+    <ProjectReference Include="../../src/Gubb.Hosting.Desktop.Linux/Gubb.Hosting.Desktop.Linux.csproj" ReferenceOutputAssembly="false" PrivateAssets="all" />
     <ProjectReference Include="../../src/Gubb.Settings/Gubb.Settings.csproj" ReferenceOutputAssembly="false" PrivateAssets="all" />
     <ProjectReference Include="../Gubb.Build/Gubb.Build.csproj" ReferenceOutputAssembly="false" PrivateAssets="all" GlobalPropertiesToRemove="RuntimeIdentifier;RuntimeIdentifiers" />
     <ProjectReference Include="../Gubb.Notifications.Generator/Gubb.Notifications.Generator.csproj" ReferenceOutputAssembly="false" PrivateAssets="all" GlobalPropertiesToRemove="RuntimeIdentifier;RuntimeIdentifiers" />
@@ -41,7 +43,7 @@
     <PackageReference Include="Silk.NET.Vulkan.Extensions.KHR" />
 
     <None Include="PACKAGE.md" Pack="true" PackagePath="README.md" />
-    <None Include="Gubb.Wayland.targets" Pack="true" PackagePath="build/Gubb.Wayland.targets" />
+    <None Include="Gubb.Linux.targets" Pack="true" PackagePath="build/Gubb.Linux.targets" />
   </ItemGroup>
 
   <Import Project="../Gubb.Packaging.Runtime.targets" />

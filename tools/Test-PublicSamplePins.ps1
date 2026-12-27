@@ -31,7 +31,7 @@ function Read-DefaultProperty([string] $projectPath, [string] $propertyName) {
 
 foreach ($starterPath in @('samples/Gubb.Starter', 'samples/Gubb.Starter.TwoForm')) {
     $projectPath = Join-Path $RepositoryRoot (Join-Path $starterPath ((Split-Path $starterPath -Leaf) + '.csproj'))
-    foreach ($packageId in @('Gubb.Windows', 'Gubb.Wayland')) {
+    foreach ($packageId in @('Gubb.Windows', 'Gubb.Linux')) {
         if ((Read-PackagePin $projectPath $packageId) -cne $SdkVersion) {
             throw "public-samples.json does not match the $packageId pin in $projectPath."
         }

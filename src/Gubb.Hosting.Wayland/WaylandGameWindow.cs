@@ -236,7 +236,8 @@ internal sealed class WaylandGameWindowClient : IUiNativeWindowClient, IUiDirect
     public void Initialise(IUiNativeWindow native) => Native = native as WaylandNativeWindow ??
         throw new InvalidOperationException("WaylandGameWindow requires the Wayland native window implementation.");
     public void Show() { }
-    public bool Paint(UiNativePaintTarget? target = null) => false;
+    public UiPaintOutcome Paint(UiNativePaintTarget? target = null) =>
+        IsOpen && !CloseRequested ? UiPaintOutcome.Skipped : UiPaintOutcome.Terminal;
     public void OnGeometryChanged() { }
     public void OnCloseRequest() => CloseRequested = true;
     public void BeginNativeOperation() { }

@@ -1,17 +1,17 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
-    <Configurations>Debug;Release;WaylandDebug</Configurations>
+    <Configurations>Debug;Release;LinuxDebug</Configurations>
     <GubbUsePackages Condition="'$(GubbUsePackages)' == ''">false</GubbUsePackages>
     <GubbCalculatorPlatform Condition="'$(GubbCalculatorPlatform)' == '' and '$(RuntimeIdentifier)' == 'win-x64'">Win32</GubbCalculatorPlatform>
-    <GubbCalculatorPlatform Condition="'$(GubbCalculatorPlatform)' == '' and '$(RuntimeIdentifier)' == 'linux-x64'">Wayland</GubbCalculatorPlatform>
-    <GubbCalculatorPlatform Condition="'$(GubbCalculatorPlatform)' == '' and '$(Configuration)' == 'WaylandDebug'">Wayland</GubbCalculatorPlatform>
+    <GubbCalculatorPlatform Condition="'$(GubbCalculatorPlatform)' == '' and '$(RuntimeIdentifier)' == 'linux-x64'">Linux</GubbCalculatorPlatform>
+    <GubbCalculatorPlatform Condition="'$(GubbCalculatorPlatform)' == '' and '$(Configuration)' == 'LinuxDebug'">Linux</GubbCalculatorPlatform>
     <GubbCalculatorPlatform Condition="'$(GubbCalculatorPlatform)' == '' and '$(OS)' == 'Windows_NT'">Win32</GubbCalculatorPlatform>
-    <GubbCalculatorPlatform Condition="'$(GubbCalculatorPlatform)' == ''">Wayland</GubbCalculatorPlatform>
-    <RuntimeIdentifier Condition="'$(Configuration)' == 'WaylandDebug' and '$(GubbCalculatorPlatform)' == 'Wayland' and '$(RuntimeIdentifier)' == ''">linux-x64</RuntimeIdentifier>
+    <GubbCalculatorPlatform Condition="'$(GubbCalculatorPlatform)' == ''">Linux</GubbCalculatorPlatform>
+    <RuntimeIdentifier Condition="'$(Configuration)' == 'LinuxDebug' and '$(GubbCalculatorPlatform)' == 'Linux' and '$(RuntimeIdentifier)' == ''">linux-x64</RuntimeIdentifier>
     <TargetFramework Condition="'$(GubbCalculatorPlatform)' == 'Win32'">net10.0-windows</TargetFramework>
-    <TargetFramework Condition="'$(GubbCalculatorPlatform)' == 'Wayland'">net10.0</TargetFramework>
+    <TargetFramework Condition="'$(GubbCalculatorPlatform)' == 'Linux'">net10.0</TargetFramework>
     <OutputType Condition="'$(GubbCalculatorPlatform)' == 'Win32'">WinExe</OutputType>
-    <OutputType Condition="'$(GubbCalculatorPlatform)' == 'Wayland'">Exe</OutputType>
+    <OutputType Condition="'$(GubbCalculatorPlatform)' == 'Linux'">Exe</OutputType>
     <ApplicationManifest Condition="'$(GubbCalculatorPlatform)' == 'Win32' and Exists('../Calculator/app.manifest')">../Calculator/app.manifest</ApplicationManifest>
     <ApplicationManifest Condition="'$(GubbCalculatorPlatform)' == 'Win32' and !Exists('../Calculator/app.manifest') and Exists('app.manifest')">app.manifest</ApplicationManifest>
     <RootNamespace>Gubb.Calculator.Xaml</RootNamespace>
@@ -42,15 +42,15 @@
   </ItemGroup>
   <ItemGroup Condition="'$(GubbUsePackages)' != 'true'">
     <ProjectReference Include="../../src/Gubb.Hosting.Desktop.Win32/Gubb.Hosting.Desktop.Win32.csproj" Condition="'$(GubbCalculatorPlatform)' == 'Win32'" />
-    <ProjectReference Include="../../src/Gubb.Hosting.Desktop.Wayland/Gubb.Hosting.Desktop.Wayland.csproj" Condition="'$(GubbCalculatorPlatform)' == 'Wayland'" />
+    <ProjectReference Include="../../src/Gubb.Hosting.Desktop.Linux/Gubb.Hosting.Desktop.Linux.csproj" Condition="'$(GubbCalculatorPlatform)' == 'Linux'" />
   </ItemGroup>
   <ItemGroup Condition="'$(GubbUsePackages)' == 'true'">
     <PackageReference Include="Gubb.Windows" Version="[$(GubbPackageVersion)]" Condition="'$(GubbCalculatorPlatform)' == 'Win32'" />
-    <PackageReference Include="Gubb.Wayland" Version="[$(GubbPackageVersion)]" Condition="'$(GubbCalculatorPlatform)' == 'Wayland'" />
+    <PackageReference Include="Gubb.Linux" Version="[$(GubbPackageVersion)]" Condition="'$(GubbCalculatorPlatform)' == 'Linux'" />
   </ItemGroup>
   <Target Name="RequireMatchedGubbPackageVersion" BeforeTargets="Restore;PrepareForBuild"
           Condition="'$(GubbUsePackages)' == 'true' and '$(GubbPackageVersion)' == ''">
-    <Error Text="Set GubbPackageVersion explicitly to the matched Gubb.Windows or Gubb.Wayland package version." />
+    <Error Text="Set GubbPackageVersion explicitly to the matched Gubb.Windows or Gubb.Linux package version." />
   </Target>
   <Import Project="../Shared/Gubb.SourceForms.targets" Condition="'$(GubbUsePackages)' != 'true'" />
 </Project>

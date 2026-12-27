@@ -1,4 +1,5 @@
 using Gubb.Controls;
+using Gubb.Hosting;
 using Gubb.Hosting.Vulkan;
 using NUnit.Framework;
 
@@ -29,6 +30,63 @@ public sealed class HostedVulkanReservationContractTests
         var control = CreateControl();
         control.Dispose();
         Assert.Throws<ObjectDisposedException>(() => control.Reserve());
+    }
+
+    [Test]
+    public void DrawableLossSuspendsCanvasAndDropsStaleOrSealedWakes()
+    {
+        var control = new VulkanCanvasControl(_ => { }, _ => { }, _ => { });
+        FixedVulkanCanvasBinding binding = control.Reserve();
+        int wakeCount = 0;
+        int invalidationCount = 0;
+        int suspensionCount = 0;
+        var queue = new WindowPostQueue(() => { wakeCount++; return true; });
+        binding.Connect(new UiPostHandle(queue), () => invalidationCount++);
+        binding.SetSuspend(() => suspensionCount++);
+        binding.Attach();
+        binding.SetDrawable(true);
+
+        try
+        {
+            Assert.That(binding.IsActive, Is.True);
+            binding.Registration.ImageReady?.Invoke();
+            Assert.That(wakeCount, Is.EqualTo(1));
+            Assert.That(queue.HasPending, Is.True);
+
+            binding.SetDrawable(false);
+            binding.SetDrawable(false);
+            Assert.That(binding.IsDrawable, Is.False);
+            Assert.That(suspensionCount, Is.EqualTo(1), "drawable loss invokes the callback installed by the render session");
+            queue.AcknowledgeWake(() => queue.RunBatch(callback => callback()));
+            Assert.That(invalidationCount, Is.Zero, "an image-ready wake from before drawable loss is discarded");
+
+            binding.SetDrawable(true);
+            Assert.That(binding.IsActive, Is.True);
+            binding.Registration.ImageReady?.Invoke();
+            Assert.That(wakeCount, Is.EqualTo(2), "the resumed canvas accepts new renderer work");
+            queue.AcknowledgeWake(() => queue.RunBatch(callback => callback()));
+            Assert.That(invalidationCount, Is.EqualTo(1));
+
+            binding.Suspend();
+            Assert.That(binding.IsActive, Is.False);
+            Assert.That(suspensionCount, Is.EqualTo(2), "detaching the canvas suspends its current renderer");
+            binding.Registration.ImageReady?.Invoke();
+            Assert.That(wakeCount, Is.EqualTo(2), "detached canvas work cannot queue an invalidation");
+
+            binding.Attach();
+            Assert.That(binding.IsActive, Is.True);
+            binding.Registration.ImageReady?.Invoke();
+            Assert.That(queue.HasPending, Is.True);
+            binding.SealWake();
+            queue.AcknowledgeWake(() => queue.RunBatch(callback => callback()));
+            binding.SetDrawable(false);
+            Assert.That(invalidationCount, Is.EqualTo(1), "a queued wake cannot invalidate after the window closes");
+            Assert.That(suspensionCount, Is.EqualTo(2), "a sealed binding does not call its retired renderer");
+        }
+        finally
+        {
+            binding.ReleaseReservation();
+        }
     }
 
     [Test]

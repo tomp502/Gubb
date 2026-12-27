@@ -15,9 +15,14 @@ namespace Gubb.Rendering.Cpu;
 internal sealed class CpuRenderFactory : IUiRenderFactory
 {
     private readonly Func<UiNativeTarget, ICpuPresenter> _createPresenter;
+    private readonly UiNativeTargetKind? _nativeTargetKind;
 
-    internal CpuRenderFactory(Func<UiNativeTarget, ICpuPresenter> createPresenter) =>
+    internal CpuRenderFactory(Func<UiNativeTarget, ICpuPresenter> createPresenter,
+        UiNativeTargetKind? nativeTargetKind = null)
+    {
         _createPresenter = createPresenter ?? throw new ArgumentNullException(nameof(createPresenter));
+        _nativeTargetKind = nativeTargetKind;
+    }
 
     public string DiagnosticsName => "Software";
     public bool SupportsRasterImages => true;
@@ -40,6 +45,8 @@ internal sealed class CpuRenderFactory : IUiRenderFactory
     {
         if (!Enum.IsDefined(kind)) throw new ArgumentOutOfRangeException(nameof(kind), kind, "Unsupported native target.");
         if (!Enum.IsDefined(frame)) throw new ArgumentOutOfRangeException(nameof(frame), frame, "Unknown window frame mode.");
+        if (_nativeTargetKind is { } expectedTargetKind && kind != expectedTargetKind)
+            throw new NotSupportedException($"This software renderer requires a {expectedTargetKind} native target.");
     }
 
     public IUiContentBinding PrepareContent(UiRoot root)
@@ -49,12 +56,15 @@ internal sealed class CpuRenderFactory : IUiRenderFactory
 
     public IUiRenderSession Create(UiNativeTarget target, IUiContentBinding binding)
     {
-        Validate(target.Kind, UiFrameMode.Native);
-        if (target.Window == 0) throw new ArgumentException("Software rendering requires a valid native window target.", nameof(target));
-        return new CpuRenderSession(_createPresenter(target));
+        return CreateSession(target);
     }
 
     public IUiDirectRenderSession CreateDirect(UiNativeTarget target)
+    {
+        return CreateSession(target);
+    }
+
+    private CpuRenderSession CreateSession(UiNativeTarget target)
     {
         Validate(target.Kind, UiFrameMode.Native);
         if (target.Window == 0) throw new ArgumentException("Software rendering requires a valid native window target.", nameof(target));
@@ -170,13 +180,17 @@ internal sealed class CpuRenderSession : IUiRenderSession, IUiDirectRenderSessio
             if (!_presenter.TryAcquire(width, height, paintTarget, out Memory<byte> pixels)) return false;
             MemoryMarshal.Cast<byte, uint>(pixels.Span).Fill(0xff000000);
 
-            var drawing = new CpuDrawingContext(pixels, width, height, checked(width * 4), _text.TextProvider, scale,
-                parentClip: new LogicalBounds(0, 0, width, height));
+            bool needsSurfaceDrawing = geometry.Frame is not null ||
+                _presenter.SupportsTransparentFrameCorners && geometry.FrameCornerContour is not null;
+            CpuDrawingContext? drawing = needsSurfaceDrawing
+                ? new CpuDrawingContext(pixels, width, height, checked(width * 4), _text.TextProvider, scale,
+                    parentClip: new LogicalBounds(0, 0, width, height))
+                : null;
             var contentClip = DrawingPixelEdge.ToPixelBounds(geometry.DrawingContentBounds, geometry.ContentOffsetX,
                 geometry.ContentOffsetY, scale);
             var content = new CpuDrawingContext(pixels, width, height, checked(width * 4), _text.TextProvider, scale,
                 geometry.ContentOffsetX, geometry.ContentOffsetY, contentClip);
-            content.ShareGlyphCacheWith(drawing);
+            if (drawing is not null) content.ShareGlyphCacheWith(drawing);
             CpuDrawingContext? footer = overlay is UiDiagnosticsOverlayFrame
                 ? new CpuDrawingContext(pixels, width, height, checked(width * 4), _text.TextProvider, scale,
                     geometry.ContentOffsetX, geometry.ContentOffsetY,
@@ -185,7 +199,8 @@ internal sealed class CpuRenderSession : IUiRenderSession, IUiDirectRenderSessio
                 : null;
             if (footer is not null) content.ShareGlyphCacheWith(footer);
             UiFrameDrawing.DrawImmediateFrame(drawing, content, footer, frame, overlay, direct, geometry);
-            if (_presenter.SupportsTransparentFrameCorners && geometry.FrameCornerContour is { } contour)
+            if (drawing is not null && _presenter.SupportsTransparentFrameCorners &&
+                geometry.FrameCornerContour is { } contour)
                 drawing.ApplySurfaceContour(contour);
 
             TestingSurfacePixels? capturedPixels = null;

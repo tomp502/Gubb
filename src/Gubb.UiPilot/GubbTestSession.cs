@@ -46,6 +46,10 @@ internal abstract partial class GubbTestSession(TimeSpan actionTimeout, Cancella
     private sealed record ClientDialogBinding(string Token, GubbTestDialogRole Role, string Title, string WindowId, nint Handle);
 
     internal GubbTestWindowInfo? WindowInfo { get; private set; }
+    internal virtual bool PipeSynchronized => true;
+    internal virtual GubbTestX11WindowInfo? X11WindowInfo => null;
+    internal virtual Task RequestCleanupCloseAsync(CancellationToken token) =>
+        Task.FromException(new NotSupportedException("Linux cleanup close is not implemented by this test driver."));
 
     internal Task<GubbTestElementObservation> ObserveElementForCaseAsync(string id, CancellationToken token,
         TestingOwnedWindowScope? scope = null) =>
@@ -78,6 +82,9 @@ internal abstract partial class GubbTestSession(TimeSpan actionTimeout, Cancella
         return StartValueActionAsync(new GubbTestStep("open and select owned window", clean(childRootId)), async (attempt, deadline) =>
         {
             await ClickAsync(openerId, null, null, null, attempt, deadline).ConfigureAwait(false);
+            if (attempt.OwnedWindowHandoffScope is { } handoffScope)
+                return new GubbTestWindow(this, ownedWindowScope: handoffScope);
+
             while (true)
             {
                 TestingObservation observation = await ObserveAsync(new TestingRequest
@@ -628,7 +635,7 @@ internal abstract partial class GubbTestSession(TimeSpan actionTimeout, Cancella
 
     protected virtual Task<GubbTestScreenshot> CaptureScreenshotCoreAsync(GubbTestWindowGeometry expectedGeometry,
         ActionAttempt attempt, CancellationToken token) =>
-        throw new NotSupportedException("Main-window screenshots are currently available only on Win32.");
+        throw new NotSupportedException("Main-window screenshots are not available for this window host.");
 
     protected virtual Task<GubbTestCaptionButtonReceipt> ReadCaptionButtonHitCoreAsync(
         GubbTestCaptionButton button, ActionAttempt attempt, CancellationToken token) =>
@@ -2437,9 +2444,8 @@ internal abstract partial class GubbTestSession(TimeSpan actionTimeout, Cancella
                 state.Identity is not { } identity || state.Attachment is not { } attachment ||
                 state.Enabled != true || state.Visible != true || state.SplitContainer is not { } split)
                 throw new InvalidOperationException($"Element '{clean(id)}' is not the present, enabled SplitContainer fixture; no pointer input was sent.");
-            double maximum = split.Orientation == "left-right"
-                ? split.Bounds.Width - split.DividerThickness - split.MinimumSecondSize
-                : split.Bounds.Height - split.DividerThickness - split.MinimumSecondSize;
+            double combinedPaneSize = split.FirstSize + split.SecondSize;
+            double maximum = combinedPaneSize - split.MinimumSecondSize;
             if (targetFirstSize < split.MinimumFirstSize || targetFirstSize > maximum ||
                 Math.Abs(targetFirstSize - split.FirstSize) < 1e-6)
                 throw new InvalidOperationException("The SplitContainer divider target is outside its committed pane range or is a no-op; no pointer input was sent.");
@@ -2861,7 +2867,7 @@ internal abstract partial class GubbTestSession(TimeSpan actionTimeout, Cancella
             TestingObservation before = await ReadMenuObservationAsync(attempt, deadline).ConfigureAwait(false);
             TestingMenuSnapshot menu = before.Menu ?? throw new InvalidOperationException("There is no open menu to dismiss.");
             if ((headerId is not null && !string.Equals(menu.HeaderId, headerId, StringComparison.Ordinal)) ||
-                (expectedMenu is not null && !SameMenuIdentity(menu, expectedMenu)))
+                (expectedMenu is not null && !MatchesMenuIdentity(menu, expectedMenu)))
                 throw new InvalidOperationException("The open menu belongs to a different header.");
             if (menu.HasOpenSubmenu)
                 throw new InvalidOperationException("The menu has an open submenu; one Escape would close only that submenu.");
@@ -2871,7 +2877,7 @@ internal abstract partial class GubbTestSession(TimeSpan actionTimeout, Cancella
                 throw new InvalidOperationException("The menu owner is not the focused native target; Escape was not sent.");
 
             TestingObservation confirmed = await ReadMenuObservationAsync(attempt, deadline).ConfigureAwait(false);
-            if (!SameMenuIdentity(confirmed.Menu, menu) || confirmed.Menu is not { EscapeAdmission: true } ||
+            if (!MatchesMenuIdentity(confirmed.Menu, menu) || confirmed.Menu is not { EscapeAdmission: true } ||
                 confirmed.Window is not { KeyboardFocused: true })
                 throw new InvalidOperationException("The verified menu or native keyboard focus changed before Escape.");
             await PressMenuEscapeAsync(menu, dialogToken, attempt, deadline).ConfigureAwait(false);
@@ -2880,7 +2886,7 @@ internal abstract partial class GubbTestSession(TimeSpan actionTimeout, Cancella
             while (true)
             {
                 TestingObservation latest = await ReadMenuObservationAsync(attempt, deadline).ConfigureAwait(false);
-                if (latest.Menu is { } current && !SameMenuIdentity(current, menu))
+                if (latest.Menu is { } current && !MatchesMenuIdentity(current, menu))
                     throw new InvalidOperationException("A different menu replaced the verified popup during dismissal.");
                 if (latest.Menu is null && latest.Window is { InputBlocked: false, KeyboardFocused: true }) return;
                 await Task.Delay(ObservationInterval, deadline).ConfigureAwait(false);
@@ -3221,7 +3227,7 @@ internal abstract partial class GubbTestSession(TimeSpan actionTimeout, Cancella
                         : null
             }).ToArray())) { ObservedMenu = actionable ? menu : null };
 
-    private static bool SameMenuIdentity(TestingMenuSnapshot? current, TestingMenuSnapshot expected) => current is not null &&
+    protected static bool MatchesMenuIdentity(TestingMenuSnapshot? current, TestingMenuSnapshot expected) => current is not null &&
         current.HeaderId == expected.HeaderId && current.SessionVersion == expected.SessionVersion &&
         current.OperationSerial == expected.OperationSerial && current.HeaderRegistrationId == expected.HeaderRegistrationId &&
         current.HeaderAttachment == expected.HeaderAttachment;
@@ -3229,7 +3235,7 @@ internal abstract partial class GubbTestSession(TimeSpan actionTimeout, Cancella
     protected static bool HasHeaderlessMenuAction(TestingMenuSnapshot? current, TestingMenuSnapshot expected,
         string exactLabel, bool requireSelected)
     {
-        if (!SameMenuIdentity(current, expected) || current is not
+        if (!MatchesMenuIdentity(current, expected) || current is not
             { HeaderId: null, HasOpenSubmenu: false, EscapeAdmission: true } ||
             current.ChildGeneration != expected.ChildGeneration || current.ChildOpenerIndex != expected.ChildOpenerIndex)
             return false;
@@ -3985,6 +3991,7 @@ internal abstract partial class GubbTestSession(TimeSpan actionTimeout, Cancella
         internal string? RequestedRegionKey { get; } = requestedRegionKey;
         internal TestingOwnedWindowScope? OwnedWindowScope { get; } = ownedWindowScope;
         internal string? OwnedWindowHandoffRootId { get; } = ownedWindowHandoffRootId;
+        internal TestingOwnedWindowScope? OwnedWindowHandoffScope { get; set; }
         internal bool OwnedWindowOwnerTarget { get; } = ownedWindowOwnerTarget;
 
         internal void PinAnchoredPopupRoot(long rootIdentity)

@@ -41,7 +41,7 @@ public static partial class GubbTest
         SafeFileHandle? childHandle = null;
         NamedPipeServerStream? pipe = null;
         LinuxUInputDevice? input = null;
-        LinuxGubbTestSession? session = null;
+        GubbTestSession? session = null;
         Task? exit = null;
         Task? scriptTask = null;
         Task? drains = null;
@@ -57,11 +57,16 @@ public static partial class GubbTest
         {
             if (!File.Exists(path)) throw new FileNotFoundException("Gubb application executable was not found.", path);
             if (GetEffectiveUserId() == 0)
-                throw new InvalidOperationException("Local Linux UiPilot must run as the ordinary Wayland desktop user, not root.");
-            if (Environment.GetEnvironmentVariable("XDG_SESSION_TYPE") != "wayland" ||
-                string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("WAYLAND_DISPLAY")) ||
+                throw new InvalidOperationException("Local Linux UiPilot must run as the logged-in desktop user.");
+            string? sessionType = Environment.GetEnvironmentVariable("XDG_SESSION_TYPE");
+            bool x11Session = string.Equals(sessionType, "x11", StringComparison.OrdinalIgnoreCase);
+            bool waylandSession = string.Equals(sessionType, "wayland", StringComparison.OrdinalIgnoreCase);
+            if (!x11Session && !waylandSession)
+                throw new InvalidOperationException("Local Linux UiPilot requires an ordinary logged-in X11 or Wayland desktop session.");
+            if ((x11Session && string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("DISPLAY"))) ||
+                (waylandSession && string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("WAYLAND_DISPLAY"))) ||
                 string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("XDG_RUNTIME_DIR")))
-                throw new InvalidOperationException("Local Linux UiPilot requires an ordinary logged-in Wayland desktop session.");
+                throw new InvalidOperationException("Local Linux UiPilot requires the active X11 or Wayland display and XDG runtime directory.");
             LinuxRelayNative.ProbeProcessHandle();
             phase = "Linux desktop lease";
             desktopLease = await AcquireLinuxDesktopLeaseAsync(ready.Token).ConfigureAwait(false);
@@ -99,9 +104,12 @@ public static partial class GubbTest
             Task authenticate = AuthenticateLinuxAsync(pipe, processId.Value, sessionId, secret, ready.Token);
             await UntilExitAsync(authenticate, exit, child, phase, ready.Token).ConfigureAwait(false);
 
-            phase = "focused Linux Wayland window readiness";
-            session = new LinuxGubbTestSession(pipe, checked((uint)processId.Value), marker, options.ActionTimeout,
-                runLifetime.Token, Clean, input);
+            phase = x11Session ? "focused Linux X11 window readiness" : "focused Linux Wayland window readiness";
+            session = x11Session
+                ? new X11GubbTestSession(pipe, checked((uint)processId.Value), marker, options.ActionTimeout,
+                    runLifetime.Token, Clean, input)
+                : new LinuxGubbTestSession(pipe, checked((uint)processId.Value), marker, options.ActionTimeout,
+                    runLifetime.Token, Clean, input);
             await UntilExitAsync(session.WaitForReadyAsync(ready.Token), exit, child, phase, ready.Token).ConfigureAwait(false);
             phase = "script";
             cancellationToken.ThrowIfCancellationRequested();
@@ -214,7 +222,10 @@ public static partial class GubbTest
             failure is null ? null : Clean(failure.Message), path, directory, processId is int pid ? checked((uint)pid) : null,
             exitCode, session?.WindowInfo, session?.Steps() ?? [], closeRequested, forcedTermination,
             cleanupErrors.AsReadOnly(), stdout.Snapshot(Clean), stderr.Snapshot(Clean))
-        { UserCloseRequested = session?.UserCloseRequested == true };
+        {
+            UserCloseRequested = session?.UserCloseRequested == true,
+            X11Window = session?.X11WindowInfo
+        };
         if (failure is not null)
         {
             failure.Data[ReceiptKey] = receipt;
@@ -227,7 +238,7 @@ public static partial class GubbTest
     {
         token.ThrowIfCancellationRequested();
         string runtime = Environment.GetEnvironmentVariable("XDG_RUNTIME_DIR") ??
-            throw new InvalidOperationException("XDG_RUNTIME_DIR is unavailable; UiPilot requires an ordinary logged-in Wayland desktop session.");
+            throw new InvalidOperationException("XDG_RUNTIME_DIR is unavailable; UiPilot requires an ordinary logged-in X11 or Wayland desktop session.");
         string path = Path.Combine(runtime, "gubb-uipilot.lock");
         try { return Task.FromResult(new FileStream(path, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None)); }
         catch (IOException error) { throw new InvalidOperationException("Another local Linux UiPilot run owns the desktop input lease.", error); }

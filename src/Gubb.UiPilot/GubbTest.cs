@@ -782,11 +782,12 @@ public sealed class GubbTestWindow
         return _session.ActivateCaptionCloseAsync(cancellationToken);
     }
 
-    /// <summary>Drags the right edge of the Gubb-drawn main window on Windows or Wayland.</summary>
+    /// <summary>Drags the right edge of the Gubb-drawn main window on Windows, X11 or Wayland.</summary>
     /// <param name="targetContentWidth">Requested content width in logical pixels. It must differ from the current width by more than one physical pixel.</param>
     /// <param name="cancellationToken">Cancels the bounded native resize.</param>
     /// <returns>The committed client geometry after the right-edge sizing operation.</returns>
-    /// <remarks>Both drivers verify the window and its right edge before dragging in steps of up to 160 logical pixels.
+    /// <remarks>The drivers verify the window and its right edge before dragging. On X11 use a single drag of
+    /// up to 160 pixels at scale 1. The window manager can constrain the resulting width to the window minimum.
     /// Use a restored window. On Wayland the main surface must have keyboard focus, the pointer must enter the surface
     /// and the compositor must handle and release the resize gesture.</remarks>
     /// <exception cref="ArgumentOutOfRangeException">The width is non-finite, non-positive or within one physical pixel of the current width.</exception>
@@ -2365,11 +2366,15 @@ public sealed record GubbTestReceipt(string Outcome, string Phase, string? Error
     /// <summary>Whether the application requested its own close during the script.</summary>
     public bool UserCloseRequested { get; init; }
 
+    [JsonInclude]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    internal GubbTestX11WindowInfo? X11Window { get; init; }
+
 }
 
 /// <summary>Authenticated identity and initial projected client facts for the main window.</summary>
 /// <param name="Id">Window identity used by the testing protocol.</param>
-/// <param name="Handle">The Win32 HWND, or zero for a Wayland window.</param>
+/// <param name="Handle">The Win32 HWND, or zero for an X11 or Wayland window.</param>
 /// <param name="Host">Host name reported by the application.</param>
 /// <param name="Renderer">Renderer reported by the application.</param>
 /// <param name="Frame">Frame mode reported by the application.</param>
@@ -2389,7 +2394,7 @@ public sealed record GubbTestWindowInfo(string Id, long Handle, string Host, str
 
 /// <summary>Current committed client geometry paired with the exact native window identity.</summary>
 /// <param name="Id">Window identity reported by the authenticated host.</param>
-/// <param name="Handle">The exact Win32 HWND, or zero for a Wayland surface, verified with <paramref name="ProcessId"/>.</param>
+/// <param name="Handle">The exact Win32 HWND, or zero for an X11 or Wayland window, verified with <paramref name="ProcessId"/>.</param>
 /// <param name="ProcessId">Process that owns the window.</param>
 /// <param name="Host">Current host name.</param>
 /// <param name="Renderer">Current renderer name.</param>
@@ -2529,4 +2534,8 @@ public sealed record GubbTestStep(string Action, string? Locator)
     /// <summary>Wayland events collected for an input observation.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public GubbTestWaylandInput? WaylandInput { get; init; }
+    /// <summary>X11 events collected for an input observation.</summary>
+    [JsonInclude]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    internal GubbTestX11Input? X11Input { get; init; }
 }

@@ -3,14 +3,13 @@
 This SDK contains four matched local NuGet packages and one HTML/CSS starter:
 
 - `Gubb.Windows` for Windows x64 applications.
-- `Gubb.Wayland` for Linux x64 applications using Wayland.
+- `Gubb.Linux` for Linux x64 desktop applications using X11 or Wayland.
 - `Gubb.Build` for optional explicit HTML compilation.
 - `Gubb.UiPilot` for applications that use the Windows test driver.
 
 The packages share the same source revision. The SDK does not include the .NET
 runtime, Vulkan driver or third-party NuGet dependencies. Restore those
-dependencies from NuGet.org. Development requires the .NET 10 SDK. Linux
-Wayland applications also require the system Wayland and Vulkan libraries,
+dependencies from NuGet.org. Development requires the .NET 10 SDK. Linux desktop applications also require the selected X11 or Wayland system libraries and Vulkan support,
 including `libwayland-cursor` and `libxkbcommon`; a working graphics driver is
 needed for Vulkan rendering.
 
@@ -37,14 +36,14 @@ dotnet new install C:\path\to\Gubb-SDK-0.8.2\starter
 dotnet new gubb-starter --name HelloGubb --output C:\work\HelloGubb
 ```
 
-The default project targets Windows. To create a Linux Wayland project, select
+The default project targets Windows. To create a Linux desktop project, select
 the template platform:
 
 ```powershell
-dotnet new gubb-starter --name HelloWayland --platform Wayland --output C:\work\HelloWayland
+dotnet new gubb-starter --name HelloLinux --platform Linux --output C:\work\HelloLinux
 ```
 
-The project references exactly `Gubb.Windows` or `Gubb.Wayland` at version
+The project references exactly `Gubb.Windows` or `Gubb.Linux` at version
 `0.8.2`. The included local tool manifest also pins `Gubb.Build` to `0.8.2`.
 Changing either pin requires a matching package source.
 
@@ -61,16 +60,16 @@ dotnet build -c Release
 dotnet publish -c Release -r win-x64 --self-contained false -o .\publish\win-x64
 ```
 
-For a Wayland project, select the Wayland target and Linux runtime identifier:
+For a Linux project, select the Linux target and Linux runtime identifier:
 
 ```powershell
-dotnet restore -p:GubbStarterPlatform=Wayland -r linux-x64
-dotnet build -c Release -p:GubbStarterPlatform=Wayland -r linux-x64 --no-restore
-dotnet publish -c Release -p:GubbStarterPlatform=Wayland -r linux-x64 --no-restore --self-contained false -o .\publish\linux-x64
+dotnet restore -p:GubbStarterPlatform=Linux -r linux-x64
+dotnet build -c Release -p:GubbStarterPlatform=Linux -r linux-x64 --no-restore
+dotnet publish -c Release -p:GubbStarterPlatform=Linux -r linux-x64 --no-restore --self-contained false -o .\publish\linux-x64
 ```
 
 Cross-publishing on Windows creates Linux output; it does not run or validate
-the application on Linux. Run a Wayland build on a suitable Linux system to
+the application on Linux. Run the application on a suitable Linux desktop system to
 check its native libraries, compositor and graphics driver.
 
 To verify a downloaded SDK ZIP on the current Windows x64 or Linux x64

@@ -5,6 +5,7 @@ using Gubb.Controls;
 using Gubb.Drawing;
 using Gubb.Hosting;
 using Gubb.Platform.Wayland;
+using Gubb.Platform.Linux;
 using Gubb.Rendering.Cpu;
 using Gubb.Rendering.Gpu;
 using Gubb.UiPilot.Protocol;
@@ -27,7 +28,7 @@ public static class WaylandHosting
     internal const string DefaultAppId = "org.gubb";
 
     internal static UiRendering CreateSoftwareRendering() =>
-        new(new CpuRenderFactory(static target => new WaylandCpuPresenter(target)));
+        new(new CpuRenderFactory(static target => new WaylandCpuPresenter(target), UiNativeTargetKind.Wayland));
 
     internal static UiRendering CreateOpenGLRendering() =>
         new(new GpuRenderFactory("OpenGL", UiNativeTargetKind.Wayland,
@@ -91,7 +92,7 @@ internal sealed partial class WaylandNativeContext : IUiNativeContext
     private readonly WaylandListenerTable listeners = new();
     private readonly Dictionary<uint, OutputState> outputs = [];
     private readonly WaylandKeymap keymap = new();
-    private readonly WaylandPostWake wake = new();
+    private readonly LinuxPostWake wake = new();
     private WaylandSystemAppearance? desktopBus;
     private bool desktopBusAttempted;
     private nint display, registry, compositor, subcompositor, wm, decorationManager, seat, pointer, pointerListener, keyboard, keyboardListener, shm;
@@ -1570,17 +1571,7 @@ internal sealed unsafe partial class WaylandNativeWindow : IUiNativeWindow, IUiN
         UiPaintOutcome outcome;
         try
         {
-            if (window.OrdinaryWindow is { } ordinary)
-            {
-                outcome = ordinary.PaintWithOutcome();
-            }
-            else
-            {
-                bool drawn = window.Paint();
-                outcome = drawn ? UiPaintOutcome.Submitted
-                    : context.IsRetained || destroyed || !window.IsOpen ? UiPaintOutcome.Terminal
-                    : UiPaintOutcome.Retry;
-            }
+            outcome = window.Paint();
         }
         catch (Exception error)
         {

@@ -19,7 +19,6 @@ internal sealed class FixedGdiPaintCanvasBinding(GdiPaintCanvasControl control,
     private readonly object _gate = new();
     private bool _released, _sealed, _attached, _drawable;
     private UiPostHandle? _posts;
-    private Action? _suspend;
     private PendingFrame? _pending;
     private int _wakePending;
     private long _generation;
@@ -56,15 +55,8 @@ internal sealed class FixedGdiPaintCanvasBinding(GdiPaintCanvasControl control,
         }
     }
 
-    public void SetSuspend(Action suspend)
-    {
-        ArgumentNullException.ThrowIfNull(suspend);
-        lock (_gate) if (!_sealed) _suspend = suspend;
-    }
-
     public void SetDrawable(bool drawable)
     {
-        Action? suspend = null;
         long generation;
         lock (_gate)
         {
@@ -74,13 +66,11 @@ internal sealed class FixedGdiPaintCanvasBinding(GdiPaintCanvasControl control,
             if (!drawable)
             {
                 _pending = null;
-                suspend = _suspend;
                 _generation = checked(_generation + 1);
                 _lastDeliveredRevision = -1;
             }
             generation = _generation;
         }
-        suspend?.Invoke();
         control.NotifyCanvasDrawableChanged(drawable, generation);
     }
 
@@ -93,7 +83,6 @@ internal sealed class FixedGdiPaintCanvasBinding(GdiPaintCanvasControl control,
         {
             _sealed = true;
             _pending = null;
-            _suspend = null;
             _posts = null;
             Interlocked.Exchange(ref _wakePending, 0);
         }
@@ -101,7 +90,6 @@ internal sealed class FixedGdiPaintCanvasBinding(GdiPaintCanvasControl control,
 
     public void Suspend()
     {
-        Action? suspend;
         long generation;
         bool wasActive;
         lock (_gate)
@@ -110,7 +98,6 @@ internal sealed class FixedGdiPaintCanvasBinding(GdiPaintCanvasControl control,
             _attached = false;
             _drawable = false;
             _pending = null;
-            suspend = _sealed ? null : _suspend;
             if (wasActive)
             {
                 _generation = checked(_generation + 1);
@@ -118,7 +105,6 @@ internal sealed class FixedGdiPaintCanvasBinding(GdiPaintCanvasControl control,
             }
             generation = _generation;
         }
-        suspend?.Invoke();
         if (wasActive) control.NotifyCanvasDrawableChanged(false, generation);
     }
 

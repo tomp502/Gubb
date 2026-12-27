@@ -1,18 +1,18 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
-    <Configurations>Debug;Release;WaylandDebug;PackageDebug;WaylandPackageDebug</Configurations>
-    <GubbSearchFieldPlatform Condition="'$(Configuration)' == 'WaylandDebug' or '$(Configuration)' == 'WaylandPackageDebug'">Wayland</GubbSearchFieldPlatform>
-    <RuntimeIdentifier Condition="('$(Configuration)' == 'WaylandDebug' or '$(Configuration)' == 'WaylandPackageDebug') and '$(GubbSearchFieldPlatform)' == 'Wayland' and '$(RuntimeIdentifier)' == ''">linux-x64</RuntimeIdentifier>
+    <Configurations>Debug;Release;LinuxDebug;PackageDebug;LinuxPackageDebug</Configurations>
+    <GubbSearchFieldPlatform Condition="'$(Configuration)' == 'LinuxDebug' or '$(Configuration)' == 'LinuxPackageDebug'">Linux</GubbSearchFieldPlatform>
+    <RuntimeIdentifier Condition="('$(Configuration)' == 'LinuxDebug' or '$(Configuration)' == 'LinuxPackageDebug') and '$(GubbSearchFieldPlatform)' == 'Linux' and '$(RuntimeIdentifier)' == ''">linux-x64</RuntimeIdentifier>
     <GubbSearchFieldPlatform Condition="'$(GubbSearchFieldPlatform)' == '' and '$(OS)' == 'Windows_NT'">Win32</GubbSearchFieldPlatform>
-    <GubbSearchFieldPlatform Condition="'$(GubbSearchFieldPlatform)' == ''">Wayland</GubbSearchFieldPlatform>
+    <GubbSearchFieldPlatform Condition="'$(GubbSearchFieldPlatform)' == ''">Linux</GubbSearchFieldPlatform>
     <TargetFramework Condition="'$(GubbSearchFieldPlatform)' == 'Win32'">net10.0-windows</TargetFramework>
-    <TargetFramework Condition="'$(GubbSearchFieldPlatform)' == 'Wayland'">net10.0</TargetFramework>
+    <TargetFramework Condition="'$(GubbSearchFieldPlatform)' == 'Linux'">net10.0</TargetFramework>
     <RootNamespace>Gubb.SearchField</RootNamespace>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <ManagePackageVersionsCentrally>false</ManagePackageVersionsCentrally>
   </PropertyGroup>
-  <PropertyGroup Condition="'$(Configuration)' == 'PackageDebug' or '$(Configuration)' == 'WaylandDebug' or '$(Configuration)' == 'WaylandPackageDebug'">
+  <PropertyGroup Condition="'$(Configuration)' == 'PackageDebug' or '$(Configuration)' == 'LinuxDebug' or '$(Configuration)' == 'LinuxPackageDebug'">
     <DebugSymbols>true</DebugSymbols>
     <DebugType>portable</DebugType>
     <Optimize>false</Optimize>
@@ -23,9 +23,9 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../../src/Gubb.Hosting.Desktop.Win32/Gubb.Hosting.Desktop.Win32.csproj" Condition="'$(GubbSearchFieldPlatform)' == 'Win32' and '$(GubbPackageVersion)' == ''" />
-    <ProjectReference Include="../../src/Gubb.Hosting.Desktop.Wayland/Gubb.Hosting.Desktop.Wayland.csproj" Condition="'$(GubbSearchFieldPlatform)' == 'Wayland' and '$(GubbPackageVersion)' == ''" />
+    <ProjectReference Include="../../src/Gubb.Hosting.Desktop.Linux/Gubb.Hosting.Desktop.Linux.csproj" Condition="'$(GubbSearchFieldPlatform)' == 'Linux' and '$(GubbPackageVersion)' == ''" />
     <PackageReference Include="Gubb.Windows" Version="[$(GubbPackageVersion)]" Condition="'$(GubbSearchFieldPlatform)' == 'Win32' and '$(GubbPackageVersion)' != ''" />
-    <PackageReference Include="Gubb.Wayland" Version="[$(GubbPackageVersion)]" Condition="'$(GubbSearchFieldPlatform)' == 'Wayland' and '$(GubbPackageVersion)' != ''" />
+    <PackageReference Include="Gubb.Linux" Version="[$(GubbPackageVersion)]" Condition="'$(GubbSearchFieldPlatform)' == 'Linux' and '$(GubbPackageVersion)' != ''" />
     <GubbStarterForm Include="SearchField.html" OutputFile="SearchField.gubb" ResourceName="Gubb.SearchField.SearchField.gubb"
                      ControlsClass="Gubb.SearchField.SearchFieldControls" Condition="'$(GubbPackageVersion)' == ''" />
     <GubbForm Include="SearchField.html" OutputFile="SearchField.gubb" ResourceName="Gubb.SearchField.SearchField.gubb"
@@ -34,7 +34,7 @@
   <Import Project="../Shared/Gubb.SourceForms.targets" Condition="'$(GubbPackageVersion)' == ''" />
 
   <Target Name="RequireMatchedGubbPackageVersion" BeforeTargets="Restore;PrepareForBuild"
-          Condition="('$(Configuration)' == 'PackageDebug' or '$(Configuration)' == 'WaylandPackageDebug') and '$(GubbPackageVersion)' == ''">
-    <Error Text="Set GubbPackageVersion to the exact matched Gubb.Windows or Gubb.Wayland and Gubb.Build package version before restoring or building this package configuration. Configure its feed through NuGet or GUBB_PACKAGE_FEED." />
+          Condition="('$(Configuration)' == 'PackageDebug' or '$(Configuration)' == 'LinuxPackageDebug') and '$(GubbPackageVersion)' == ''">
+    <Error Text="Set GubbPackageVersion to the exact matched Gubb.Windows or Gubb.Linux and Gubb.Build package version before restoring or building this package configuration. Configure its feed through NuGet or GUBB_PACKAGE_FEED." />
   </Target>
 </Project>

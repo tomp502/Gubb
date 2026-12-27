@@ -41,6 +41,26 @@ public sealed class CaptionBoundaryTargetTests
         AssertSides(points[5], points[6], width - border, scale);
     }
 
+    [Test]
+    public void Caption_move_uses_one_committed_safe_title_point()
+    {
+        const double scale = 1.25;
+        TestingWin32CaptionButtonState minimise = State(1, 8, scale, 144, 260, 1, 32,
+            48, 0, 26, 19);
+
+        Win32TestDesktop.CaptionBoundaryPoint grouped = Win32TestDesktop.DeriveCaptionTitlePoint(
+            minimise, 180, 325);
+        Win32TestDesktop.CaptionBoundaryPoint ordinary = Win32TestDesktop.DeriveCaptionTitlePoint(
+            minimise with { CaptionLayout = CaptionLayout.Ordinary }, 180, 325);
+
+        Assert.That(grouped.Name, Is.EqualTo("safe-title-left-of-buttons"));
+        Assert.That(grouped.ClientX, Is.EqualTo(FramePixelEdge.Round(minimise.Left, scale) - 1));
+        Assert.That(ordinary.Name, Is.EqualTo("ordinary-title-centre"));
+        Assert.That(ordinary.ClientX, Is.EqualTo(90));
+        Assert.That(grouped.ExpectedHitCode, Is.EqualTo(2));
+        Assert.That(ordinary.ExpectedHitCode, Is.EqualTo(2));
+    }
+
     [TestCase(1.25d)]
     [TestCase(1.75d)]
     public void Grouped_caption_hits_share_nearest_physical_slot_edges(double scale)
@@ -119,6 +139,48 @@ public sealed class CaptionBoundaryTargetTests
             new Win32TestDesktop.NativeSizingState(target, true, (nint)0x5678)), Is.False);
         Assert.That(Win32TestDesktop.OwnsNativeSizingLoop(0,
             new Win32TestDesktop.NativeSizingState(0, true, 0)), Is.False);
+    }
+
+    [Test]
+    public void Native_pointer_move_allows_capture_only_start_for_caption_drags()
+    {
+        nint target = (nint)0x1234;
+        var captureOnly = new Win32TestDesktop.NativeSizingState(0, false, target);
+
+        Assert.That(Win32TestDesktop.CanMoveNativeSizingPointer(target, captureOnly,
+            allowCaptionCaptureStart: true), Is.True);
+        Assert.That(Win32TestDesktop.CanMoveNativeSizingPointer(target, captureOnly,
+            allowCaptionCaptureStart: false), Is.False);
+        Assert.That(Win32TestDesktop.CanMoveNativeSizingPointer(0, captureOnly,
+            allowCaptionCaptureStart: true), Is.False);
+        Assert.That(Win32TestDesktop.CanMoveNativeSizingPointer(target,
+            new Win32TestDesktop.NativeSizingState(0, false, (nint)0x5678),
+            allowCaptionCaptureStart: true), Is.False);
+        Assert.That(Win32TestDesktop.CanMoveNativeSizingPointer(target,
+            new Win32TestDesktop.NativeSizingState(target, true, target),
+            allowCaptionCaptureStart: false), Is.True);
+    }
+
+    [Test]
+    public void Native_sizing_release_uses_target_capture_or_exact_hit()
+    {
+        nint target = (nint)0x1234;
+        Assert.That(Win32TestDesktop.CanRouteNativeSizingRelease(target,
+            new Win32TestDesktop.NativeSizingState(0, false, target), expectedPointHitsTarget: false), Is.True);
+        Assert.That(Win32TestDesktop.CanRouteNativeSizingRelease(target,
+            new Win32TestDesktop.NativeSizingState(target, true, target), expectedPointHitsTarget: false), Is.True);
+        Assert.That(Win32TestDesktop.CanRouteNativeSizingRelease(target,
+            new Win32TestDesktop.NativeSizingState(0, false, 0), expectedPointHitsTarget: true), Is.True);
+        Assert.That(Win32TestDesktop.CanRouteNativeSizingRelease(target,
+            new Win32TestDesktop.NativeSizingState(0, false, 0), expectedPointHitsTarget: false), Is.False);
+        Assert.That(Win32TestDesktop.CanRouteNativeSizingRelease(target,
+            new Win32TestDesktop.NativeSizingState(0, false, (nint)0x5678), expectedPointHitsTarget: true), Is.False);
+        Assert.That(Win32TestDesktop.CanRouteNativeSizingRelease(target,
+            new Win32TestDesktop.NativeSizingState((nint)0x5678, true, target), expectedPointHitsTarget: false), Is.False);
+        Assert.That(Win32TestDesktop.CanRouteNativeSizingRelease(target,
+            new Win32TestDesktop.NativeSizingState(0, true, target), expectedPointHitsTarget: false), Is.False);
+        Assert.That(Win32TestDesktop.CanRouteNativeSizingRelease(0,
+            new Win32TestDesktop.NativeSizingState(0, false, 0), expectedPointHitsTarget: true), Is.False);
     }
 
     private static TestingWin32CaptionButtonState State(int button, int hit, double scale,

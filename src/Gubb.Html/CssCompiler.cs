@@ -1907,12 +1907,8 @@ internal sealed class CssCompiler
                 return char.IsSurrogate(first) || first == '\0' ? 0xFFFD : first;
             }
 
-            static bool IsVariableCapableLonghand(string key) => key is not ("border-radius" or "background-image" or "-gubb-choice-mark-image" or "-gubb-listbox-file-image" or "-gubb-listbox-folder-image" or "-gubb-caption-artwork-image" or "-gubb-button-artwork-image" or "-gubb-rating-filled-image" or "-gubb-rating-empty-image" or "-gubb-compiled-range-face" or
-                "-gubb-slider-track-top-edge-color" or "-gubb-slider-track-bottom-edge-color" or "-gubb-range-thumb-image" or
-                "-gubb-text-editor-scrollbar-face" or "-gubb-text-editor-scrollbar-thumb-image" or "-gubb-progress-fill-image" or "-gubb-scrollbar-thumb-width" or
-                "-gubb-scrollbar-thumb-radius" or "-gubb-scrollbar-thumb-color" or "-gubb-scrollbar-track-color" or
-                "-gubb-caption-close-artwork" or "-gubb-caption-frame-artwork" or "-gubb-tree-view-branch-line-color" or
-                "-gubb-tree-view-branch-line-width" or "-gubb-tree-view-branch-halo-color" or "-gubb-caption-layout") && IsSupportedStyleKey(key);
+            static bool IsVariableCapableLonghand(string key) => key != "border-radius" && IsSupportedStyleKey(key) &&
+                CompiledUiRegistry.GetDeferredLonghandValueType(key) is not null;
 
             static bool IsVariableCapableShorthand(string key) => key is "background" or "padding" or "margin" or "border-width" or
                 "border-style" or "border-color" or "border" or "border-top" or "border-right" or "border-bottom" or

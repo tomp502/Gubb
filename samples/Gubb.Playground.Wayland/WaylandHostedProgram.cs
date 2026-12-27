@@ -269,8 +269,8 @@ internal static class WaylandHostedProgram
         Exception? failure = null;
         try
         {
-            UiRendering rendering = GubbApplication.CreateRendering(renderer ?? Renderer.Vulkan);
-            context = WaylandHosting.CreateContext(rendering, contextOptions ?? new UiContextOptions());
+            context = GubbApplication.CreateContext(renderer ?? Renderer.Vulkan,
+                contextOptions ?? new UiContextOptions());
             UiWindow window = context.OpenWindow(content,
                 new UiWindowOptions(title, width, height, Frame: frame)
                 {

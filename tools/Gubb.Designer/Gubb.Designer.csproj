@@ -1,7 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
-    <Configurations>Debug;Release;WaylandDebug</Configurations>
-    <RuntimeIdentifier Condition="'$(Configuration)' == 'WaylandDebug' and '$(RuntimeIdentifier)' == ''">linux-x64</RuntimeIdentifier>
+    <Configurations>Debug;Release;LinuxDebug</Configurations>
+    <RuntimeIdentifier Condition="'$(Configuration)' == 'LinuxDebug' and '$(RuntimeIdentifier)' == ''">linux-x64</RuntimeIdentifier>
     <TargetFramework></TargetFramework>
     <TargetFramework Condition="'$(RuntimeIdentifier)' == 'win-x64'">net10.0-windows</TargetFramework>
     <TargetFramework Condition="'$(RuntimeIdentifier)' == 'linux-x64'">net10.0</TargetFramework>

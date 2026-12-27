@@ -124,6 +124,134 @@ public sealed partial class CpuEditorRasterTests
     }
 
     [Test]
+    public void CpuTransformDrawsWholePixelTranslationDirectlyAndRestoresTheParentContext()
+    {
+        using var provider = new HarfBuzzFreeTypeTextProvider();
+        const int width = 10;
+        const int height = 8;
+        byte[] pixels = new byte[width * height * 4];
+        var context = new CpuDrawingContext(pixels, width, height, width * 4, provider);
+        var sourceInk = new LogicalBounds(1, 1, 5, 3);
+        var hostClip = new LogicalBounds(4, 2, 3, 3);
+
+        context.DrawTransformed(sourceInk, new DisplayTransform(1, 1, 3, 2), hostClip, replay =>
+        {
+            using (replay.BeginControl(sourceInk))
+                replay.FillRectangle(new LogicalBounds(0, 0, sourceInk.Width, sourceInk.Height),
+                    new RgbaColor(220, 30, 60, 255));
+        });
+
+        for (int y = 0; y < height; y++)
+        for (int x = 0; x < width; x++)
+        {
+            byte expectedAlpha = x is >= 4 and < 7 && y is >= 3 and < 5 ? byte.MaxValue : (byte)0;
+            Assert.That(pixels[(y * width + x) * 4 + 3], Is.EqualTo(expectedAlpha),
+                $"translated ink is clipped to the projected host rectangle at ({x}, {y})");
+        }
+
+        using (context.BeginControl(new LogicalBounds(0, 0, 1, 1)))
+            context.FillRectangle(new LogicalBounds(0, 0, 1, 1), new RgbaColor(20, 80, 160, 255));
+
+        Assert.That(pixels[3], Is.EqualTo(byte.MaxValue), "the parent pixel mapping is restored after replay");
+        Assert.That(pixels[4 * 4 + 3], Is.Zero, "translation and clipping do not leak into later drawing");
+    }
+
+    [Test]
+    public void CpuIntegralTranslationUsesTheParentDeviceOffset()
+    {
+        using var provider = new HarfBuzzFreeTypeTextProvider();
+        const int width = 12;
+        const int height = 8;
+        const double scale = 1.5;
+        byte[] pixels = new byte[width * height * 4];
+        var context = new CpuDrawingContext(pixels, width, height, width * 4, provider,
+            scale, offsetX: 0.25, offsetY: 0.5);
+        var sourceInk = new LogicalBounds(1, 1, 2, 2);
+        var clip = new LogicalBounds(1.5, 1.5, 2, 2);
+
+        context.DrawTransformed(sourceInk, new DisplayTransform(1, 1, 2d / 3, 2d / 3), clip, replay =>
+        {
+            using (replay.BeginControl(sourceInk))
+                replay.FillRectangle(new LogicalBounds(0, 0, sourceInk.Width, sourceInk.Height),
+                    new RgbaColor(40, 180, 90, 255));
+        });
+
+        Assert.That(Pixel(pixels, width, 3, 3)[3], Is.EqualTo(byte.MaxValue),
+            "one device pixel of movement includes the parent's fractional device offset");
+        Assert.That(Pixel(pixels, width, 2, 3)[3], Is.Zero,
+            "the transformed content does not paint before its rounded destination edge");
+
+        Assert.Throws<InvalidOperationException>(() => context.DrawTransformed(sourceInk,
+            new DisplayTransform(1, 1, 2d / 3, 2d / 3), clip,
+            static _ => throw new InvalidOperationException("replay failed")));
+        using (context.BeginControl(new LogicalBounds(0, 0, 1, 1)))
+            context.FillRectangle(new LogicalBounds(0, 0, 1, 1), new RgbaColor(10, 20, 30, 255));
+        Assert.That(Pixel(pixels, width, 0, 1)[3], Is.EqualTo(byte.MaxValue),
+            "the parent device offset and clip are restored after an exception");
+    }
+
+    [Test]
+    public void CpuIntegralTranslationKeepsFilteredGroupOpacityAndBackdropOnTheTranslatedDestination()
+    {
+        using var provider = new HarfBuzzFreeTypeTextProvider();
+        const int width = 20;
+        const int height = 10;
+        byte[] pixels = new byte[width * height * 4];
+        var context = new CpuDrawingContext(pixels, width, height, width * 4, provider);
+        var viewport = new LogicalBounds(0, 0, width, height);
+        using (context.BeginControl(viewport))
+        {
+            context.FillRectangle(new LogicalBounds(0, 0, 10, height), new RgbaColor(220, 220, 220, 255));
+            context.FillRectangle(new LogicalBounds(10, 0, 10, height), new RgbaColor(30, 30, 30, 255));
+        }
+
+        var panel = new LogicalBounds(4, 2, 8, 4);
+        var group = new BlurGroup(panel, viewport, RoundedBoxContour.FromUniformRadius(panel, 0),
+            1, 0, 1, 0, 0.5);
+        context.DrawTransformed(panel, new DisplayTransform(1, 1, 2, 0), viewport, replay =>
+            replay.DrawBlurGroup(group, child =>
+            {
+                using (child.BeginControl(panel))
+                    child.FillRectangle(new LogicalBounds(1, 1, 2, 2), new RgbaColor(180, 20, 30, 255));
+            }));
+
+        Assert.That(Pixel(pixels, width, 8, 3)[2], Is.InRange(31, 219),
+            "the translated group blends its filtered foreground and backdrop once");
+        Assert.That(Pixel(pixels, width, 6, 3)[2], Is.LessThan(220),
+            "filtered foreground support remains visible beside the translated source");
+        Assert.That(Pixel(pixels, width, 15, 3)[2], Is.EqualTo(30),
+            "the translated clip leaves pixels beyond the panel unchanged");
+    }
+
+    [Test]
+    public void CpuIntegralTranslationWithASmallViewportAvoidsSurfaceSizedCopies()
+    {
+        using var provider = new HarfBuzzFreeTypeTextProvider();
+        const int width = 256;
+        const int height = 128;
+        var context = new CpuDrawingContext(new byte[width * height * 4], width, height, width * 4, provider);
+        var sourceInk = new LogicalBounds(-10_000, -10_000, 20_000, 20_000);
+        var viewport = new LogicalBounds(0, 0, width, height);
+        var transform = new DisplayTransform(1, 1, 1, 0);
+
+        void Draw() => context.DrawTransformed(sourceInk, transform, viewport, replay =>
+        {
+            using (replay.BeginControl(sourceInk))
+                replay.FillRectangle(new LogicalBounds(0, 0, sourceInk.Width, sourceInk.Height),
+                    new RgbaColor(40, 80, 120, 255));
+        });
+
+        Draw();
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        Draw();
+        long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+
+        TestContext.WriteLine($"Integral translation allocated {allocated:N0} bytes for a {width}×{height} viewport.");
+        Assert.That(allocated, Is.LessThan(32 * 1024),
+            "the direct move does not allocate the two viewport-sized pixel layers used for sampling");
+    }
+
+    [Test]
     public void CpuTransformKeepsTheSourcePixelAtAOnePixelVisibleClippedEdge()
     {
         using var provider = new HarfBuzzFreeTypeTextProvider();

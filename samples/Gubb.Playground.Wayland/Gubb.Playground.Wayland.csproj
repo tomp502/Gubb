@@ -30,7 +30,7 @@
     <ProjectReference Include="..\..\src\Gubb\Gubb.csproj" />
     <ProjectReference Include="..\..\src\Gubb.Html\Gubb.Html.csproj" />
     <ProjectReference Include="..\..\src\Gubb.Hosting.Wayland\Gubb.Hosting.Wayland.csproj" />
-    <ProjectReference Include="..\..\src\Gubb.Hosting.Desktop.Wayland\Gubb.Hosting.Desktop.Wayland.csproj" />
+    <ProjectReference Include="..\..\src\Gubb.Hosting.Desktop.Linux\Gubb.Hosting.Desktop.Linux.csproj" />
     <ProjectReference Include="..\..\src\Gubb.Hosting.Vulkan\Gubb.Hosting.Vulkan.csproj" />
     <ProjectReference Include="..\..\src\Gubb.Hosting\Gubb.Hosting.csproj" />
     <ProjectReference Include="..\..\src\Gubb.Rendering.Vulkan\Gubb.Rendering.Vulkan.csproj" />

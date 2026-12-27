@@ -7,7 +7,7 @@ Status form. The difference is which window, if any, you pass as its owner.
 
 Use the .NET 10 SDK and add the matching Gubb SDK's `packages` directory
 as a NuGet source alongside NuGet.org. Run `dotnet run` in this folder
-on Windows or `dotnet run -c WaylandDebug` in a Linux Wayland session
+on Windows or `dotnet run -c LinuxDebug` in a Linux desktop session
 with Vulkan. You can also copy this folder on its own, keeping `Forms`
 intact.
 

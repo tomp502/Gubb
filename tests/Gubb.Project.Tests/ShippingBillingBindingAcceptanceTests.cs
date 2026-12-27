@@ -297,7 +297,7 @@ public sealed partial class ShippingBillingBindingAcceptanceTests
             var instance = FormInstance(window);
             Button defaultButton = instance.Find<Button>("default-action")!;
             TextBox draft = instance.Find<TextBox>("draft")!;
-            window.Paint();
+            window.PaintWithOutcome();
 
             Assert.That(window.TryHandleDefaultButtonEnter(repeat: false, characterFollows: false), Is.True,
                 "An unhandled Enter falls back to the registered default button.");
@@ -359,7 +359,7 @@ public sealed partial class ShippingBillingBindingAcceptanceTests
                 "An opened UiForm must retain its own test role through the owner-modal reservation.");
             var instance = FormInstance(childWindow!);
             Button cancelButton = instance.Find<Button>("cancel-action")!;
-            childWindow!.Paint();
+            childWindow!.PaintWithOutcome();
 
             Assert.That(childWindow!.TryHandleCancelButtonEscape(repeat: false), Is.True);
             Assert.That(childWindow.ConsumeFormActionKeyRelease(MenuKeyInput.Escape), Is.True);
@@ -398,7 +398,7 @@ public sealed partial class ShippingBillingBindingAcceptanceTests
         RunActualForm((UiForm)ownerForm, owner =>
         {
             Button openChildButton = FormInstance(owner).Find<Button>("default-action")!;
-            owner.Paint();
+            owner.PaintWithOutcome();
             int openedChildren = 0;
             UiWindow? childWindow = null;
 
@@ -5600,6 +5600,40 @@ public sealed partial class ShippingBillingBindingAcceptanceTests
 
             Assert.That(window.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
             UiRoot root = window.Content.Root;
+            TestingObservation windowInspection = window.ObserveForTesting("shipping-billing",
+                LiveInspectionRequest(new TestingLiveInspectionRequest(TestingProtocol.LiveInspectionWindowScopeName)),
+                CancellationToken.None);
+            Assert.That(windowInspection.Status, Is.EqualTo("ok"));
+            TestingLiveInspectionPage inspectionPage = windowInspection.LiveInspection!;
+            TestingLiveInspectionElement shippingScopeRow = inspectionPage.Elements.Single(element => element.Id == "shipping");
+            TestingLiveInspectionElement billingScopeRow = inspectionPage.Elements.Single(element => element.Id == "billing");
+            TestingLiveInspectionElement[] postcodeRows = inspectionPage.Elements
+                .Where(element => element.Id == "postcode").ToArray();
+            Assert.That(postcodeRows, Has.Length.EqualTo(2));
+            Assert.That(postcodeRows.Select(element => element.NearestInstanceIdentity),
+                Is.EquivalentTo(new[] { shippingScopeRow.Identity, billingScopeRow.Identity }));
+            Assert.That(postcodeRows.All(element => element.CaptionStatus == "omitted" && element.Caption is null),
+                Is.True);
+
+            TestingLiveInspectionElement summaryRow = inspectionPage.Elements.Single(element => element.Id == "summary");
+            TestingObservation summarySubtree = window.ObserveForTesting("shipping-billing",
+                LiveInspectionRequest(new TestingLiveInspectionRequest(TestingProtocol.LiveInspectionSubtreeScopeName,
+                    TargetId: "summary")), CancellationToken.None);
+            Assert.That(summarySubtree.Status, Is.EqualTo("ok"));
+            TestingLiveInspectionElement subtreeSummaryRow = summarySubtree.LiveInspection!.Elements.Single();
+            Assert.That(subtreeSummaryRow.Identity, Is.EqualTo(summaryRow.Identity));
+            Assert.That(subtreeSummaryRow.Caption, Is.EqualTo(summary.Text));
+            Assert.That(subtreeSummaryRow.LogicalBounds, Is.EqualTo(summaryRow.LogicalBounds));
+            Assert.That(subtreeSummaryRow.ClippedBounds, Is.EqualTo(summaryRow.ClippedBounds));
+
+            TestingObservation knownSummary = window.ObserveForTesting("shipping-billing",
+                new TestingRequest("summary") { ControlStateProtocol = TestingProtocol.ControlStateProtocolName },
+                CancellationToken.None);
+            Assert.That(knownSummary.Status, Is.EqualTo("ok"));
+            Assert.That(knownSummary.ControlState!.Caption, Is.EqualTo(summaryRow.Caption));
+            Assert.That(knownSummary.ControlState.Bounds, Is.EqualTo(summaryRow.LogicalBounds));
+            Assert.That(knownSummary.ControlState.ClipBounds, Is.EqualTo(summaryRow.ClippedBounds));
+
             Assert.That(root.TryGetLayoutBounds(shipping, out var shippingBounds), Is.True);
             Assert.That(root.TryGetLayoutBounds(billing, out var billingBounds), Is.True);
             Assert.That(root.TryGetLayoutBounds(shippingLabel, out var shippingLabelBounds), Is.True);
@@ -5627,6 +5661,12 @@ public sealed partial class ShippingBillingBindingAcceptanceTests
             Assert.That(manualValue.Text, Is.EqualTo("AB1 2CD"));
             AssertSummary(summary, "SW1A 2AA", "EH1 1YZ");
             Assert.That(summary.Text, Does.Not.Contain("AB1 2CD"));
+
+            static TestingRequest LiveInspectionRequest(TestingLiveInspectionRequest live) => new()
+            {
+                LiveInspectionProtocol = TestingProtocol.LiveInspectionProtocolName,
+                LiveInspection = live
+            };
         });
     }
 

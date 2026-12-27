@@ -2,6 +2,32 @@ using Gubb.UiPilot;
 
 internal static class ButtonSemanticsCase
 {
+    internal static async Task RunWindowInputAsync(GubbTestApp app, CancellationToken token)
+    {
+        GubbTestWindow window = app.MainWindow;
+        GubbTestElement target = window.ById("button-semantics-target");
+        GubbTestElement count = window.ById("button-semantics-click-count");
+        GubbTestWindowGeometry initial = await window.ReadGeometryAsync(token);
+
+        await target.ClickAsync(token);
+        await count.ExpectTextAsync("Clicks: 1", token);
+        await window.PressAsync(GubbTestKey.Tab, token);
+        await window.ById("button-semantics-inspect").ExpectFocusedAsync(token);
+        await window.PressChordAsync(GubbTestChord.ShiftTab, token);
+        await target.ExpectFocusedAsync(token);
+
+        // The fixture asks the window to close. Normal UiPilot cleanup sends Alt+F4 after the veto.
+        await window.PressAsync(GubbTestKey.F6, token);
+        await window.ById("button-semantics-description").ExpectTextAsync("Close cancelled", token);
+        GubbTestWindowGeometry current = await window.ReadGeometryAsync(token);
+        if (current.Id != initial.Id || current.ProcessId != initial.ProcessId)
+            throw new InvalidOperationException("Cancelling close replaced the original window.");
+
+        await target.ExpectFocusedAsync(token);
+        await window.PressAsync(GubbTestKey.Space, token);
+        await count.ExpectTextAsync("Clicks: 2", token);
+    }
+
     internal static async Task RunSpaceAsync(GubbTestApp app, CancellationToken token)
     {
         GubbTestWindow window = app.MainWindow;

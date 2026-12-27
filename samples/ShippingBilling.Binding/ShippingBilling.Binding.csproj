@@ -1,13 +1,13 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
-    <Configurations>Debug;Release;WaylandDebug</Configurations>
-    <GubbBindingPlatform Condition="'$(Configuration)' == 'WaylandDebug'">Wayland</GubbBindingPlatform>
-    <RuntimeIdentifier Condition="'$(Configuration)' == 'WaylandDebug' and '$(GubbBindingPlatform)' == 'Wayland' and '$(RuntimeIdentifier)' == ''">linux-x64</RuntimeIdentifier>
+    <Configurations>Debug;Release;LinuxDebug</Configurations>
+    <GubbBindingPlatform Condition="'$(Configuration)' == 'LinuxDebug'">Linux</GubbBindingPlatform>
+    <RuntimeIdentifier Condition="'$(Configuration)' == 'LinuxDebug' and '$(GubbBindingPlatform)' == 'Linux' and '$(RuntimeIdentifier)' == ''">linux-x64</RuntimeIdentifier>
     <OutputType>Exe</OutputType>
     <GubbBindingPlatform Condition="'$(GubbBindingPlatform)' == '' and '$(OS)' == 'Windows_NT'">Win32</GubbBindingPlatform>
-    <GubbBindingPlatform Condition="'$(GubbBindingPlatform)' == ''">Wayland</GubbBindingPlatform>
+    <GubbBindingPlatform Condition="'$(GubbBindingPlatform)' == ''">Linux</GubbBindingPlatform>
     <TargetFramework Condition="'$(GubbBindingPlatform)' == 'Win32'">net10.0-windows</TargetFramework>
-    <TargetFramework Condition="'$(GubbBindingPlatform)' == 'Wayland'">net10.0</TargetFramework>
+    <TargetFramework Condition="'$(GubbBindingPlatform)' == 'Linux'">net10.0</TargetFramework>
     <GubbUsePackages Condition="'$(GubbUsePackages)' == ''">false</GubbUsePackages>
     <GubbGenerateBindings>true</GubbGenerateBindings>
     <GubbAddressFormEntry>Form.html</GubbAddressFormEntry>
@@ -19,7 +19,7 @@
     <GubbPackageVersion Condition="'$(GubbPackageVersion)' == ''">0.8.2</GubbPackageVersion>
   </PropertyGroup>
 
-  <PropertyGroup Condition="'$(Configuration)' == 'WaylandDebug'">
+  <PropertyGroup Condition="'$(Configuration)' == 'LinuxDebug'">
     <DebugSymbols>true</DebugSymbols>
     <DebugType>portable</DebugType>
     <Optimize>false</Optimize>
@@ -32,8 +32,8 @@
   <ItemGroup Condition="'$(GubbUsePackages)' == 'true' and '$(GubbBindingPlatform)' == 'Win32'">
     <PackageReference Include="Gubb.Windows" Version="[$(GubbPackageVersion)]" Condition="'$(GubbBindingPlatform)' == 'Win32'" />
   </ItemGroup>
-  <ItemGroup Condition="'$(GubbUsePackages)' == 'true' and '$(GubbBindingPlatform)' == 'Wayland'">
-    <PackageReference Include="Gubb.Wayland" Version="[$(GubbPackageVersion)]" Condition="'$(GubbBindingPlatform)' == 'Wayland'" />
+  <ItemGroup Condition="'$(GubbUsePackages)' == 'true' and '$(GubbBindingPlatform)' == 'Linux'">
+    <PackageReference Include="Gubb.Linux" Version="[$(GubbPackageVersion)]" Condition="'$(GubbBindingPlatform)' == 'Linux'" />
   </ItemGroup>
   <ItemGroup Condition="'$(GubbUsePackages)' == 'true'">
     <GubbForm Include="$(GubbAddressFormEntry)" OutputFile="Form.gubb"
@@ -44,8 +44,8 @@
   <ItemGroup Condition="'$(GubbUsePackages)' != 'true' and '$(GubbBindingPlatform)' == 'Win32'">
     <ProjectReference Include="../../src/Gubb.Hosting.Desktop.Win32/Gubb.Hosting.Desktop.Win32.csproj" />
   </ItemGroup>
-  <ItemGroup Condition="'$(GubbUsePackages)' != 'true' and '$(GubbBindingPlatform)' == 'Wayland'">
-    <ProjectReference Include="../../src/Gubb.Hosting.Desktop.Wayland/Gubb.Hosting.Desktop.Wayland.csproj" />
+  <ItemGroup Condition="'$(GubbUsePackages)' != 'true' and '$(GubbBindingPlatform)' == 'Linux'">
+    <ProjectReference Include="../../src/Gubb.Hosting.Desktop.Linux/Gubb.Hosting.Desktop.Linux.csproj" />
   </ItemGroup>
   <ItemGroup Condition="'$(GubbUsePackages)' != 'true'">
     <ProjectReference Include="../../tools/Gubb.Notifications.Generator/Gubb.Notifications.Generator.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" PrivateAssets="all" GlobalPropertiesToRemove="RuntimeIdentifier;RuntimeIdentifiers" Condition="'$(GubbGenerateBindings)' == 'true'" />

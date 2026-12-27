@@ -1,4 +1,5 @@
 using Gubb.Drawing;
+using Gubb.Contracts.Hosting;
 using Gubb.Layout;
 using Gubb.Styling;
 using Gubb.Ui;
@@ -89,7 +90,7 @@ public class TextBox : Control
     private EventHandler<TextBoxOperationFailedEventArgs>? _operationFailed;
     private EventHandler<TextBoxSubmittedEventArgs>? _submitted;
     private sealed record WordClickPress(long Identity, long Attachment, PointerClickInfo ClickInfo,
-        double X, double Y, double LastX, double LastY, bool IsSecondClick);
+        double LastWindowX, double LastWindowY, bool IsSecondClick);
     private sealed record PointerGesture(long Identity, long Attachment, InputPressRootStamp RootStamp, long ControlInputRevision,
         int ReleaseAnchor, int ReleaseCaret,
         int ReleasePreviousAnchor, int ReleasePreviousCaret,
@@ -795,7 +796,7 @@ public class TextBox : Control
             CaptureSelectionChanged(beforeAnchor, beforeCaret), partOwner, partReceipt);
         _pointerGesture = gesture;
         _wordClickPress = clickInfo is { } pressClick && !_isPassword
-            ? new(identity, AttachmentVersion, pressClick, x, y, x, y, wordClickSecondClick)
+            ? new(identity, AttachmentVersion, pressClick, pressClick.WindowX, pressClick.WindowY, wordClickSecondClick)
             : null;
         if (continuationCurrent() && IsCurrentPointerGesture(gesture)) return true;
         if (ReferenceEquals(_pointerGesture, gesture)) _pointerGesture = null;
@@ -815,14 +816,14 @@ public class TextBox : Control
     }
 
     internal override bool UpdatePointerGesture(long identity, InputPressRootStamp currentRootStamp,
-        double x, double y, LogicalBounds bounds, Func<bool> continuationCurrent)
+        double x, double y, double windowX, double windowY, LogicalBounds bounds, Func<bool> continuationCurrent)
     {
         VerifyOwnerThread();
         if (_pointerGesture is not { } gesture ||
             gesture.Identity != identity || gesture.RootStamp != currentRootStamp || !IsCurrentPointerGesture(gesture)) return false;
         int previousAnchor = _anchor, previousCaret = _caret;
         bool changed = PointerMove(x, bounds);
-        UpdateWordClickPress(identity, x, y, previousAnchor != _anchor || previousCaret != _caret);
+        UpdateWordClickPress(identity, windowX, windowY, previousAnchor != _anchor || previousCaret != _caret);
         _pointerGesture = gesture with { ControlInputRevision = _inputRevision };
         TextSelectionChangedEventArgs? selectionChange = CaptureSelectionChanged(previousAnchor, previousCaret);
         PublishSelectionChanged(selectionChange);
@@ -836,14 +837,14 @@ public class TextBox : Control
     }
 
     internal override bool PreparePointerGestureRelease(long identity, InputPressRootStamp currentRootStamp,
-        double x, double y, LogicalBounds bounds)
+        double x, double y, double windowX, double windowY, LogicalBounds bounds)
     {
         VerifyOwnerThread();
         if (_pointerGesture is not { } gesture || gesture.Identity != identity || gesture.RootStamp != currentRootStamp ||
             !IsCurrentPointerGesture(gesture)) return false;
         int previousAnchor = _anchor, previousCaret = _caret;
         PointerMove(x, bounds);
-        UpdateWordClickPress(identity, x, y, previousAnchor != _anchor || previousCaret != _caret);
+        UpdateWordClickPress(identity, windowX, windowY, previousAnchor != _anchor || previousCaret != _caret);
         gesture = gesture with
         {
             ControlInputRevision = _inputRevision,
@@ -858,13 +859,12 @@ public class TextBox : Control
         return true;
     }
 
-    private void UpdateWordClickPress(long identity, double x, double y, bool selectionChanged)
+    private void UpdateWordClickPress(long identity, double windowX, double windowY, bool selectionChanged)
     {
         if (_wordClickPress is not { } press || press.Identity != identity) return;
-        bool moved = x != press.LastX || y != press.LastY;
-        bool recognised = Math.Abs(x - press.X) <= press.ClickInfo.RadiusX &&
-            Math.Abs(y - press.Y) <= press.ClickInfo.RadiusY && !(moved && selectionChanged);
-        _wordClickPress = recognised ? press with { LastX = x, LastY = y } : null;
+        bool moved = windowX != press.LastWindowX || windowY != press.LastWindowY;
+        bool recognised = press.ClickInfo.IsWithinWindowTolerance(windowX, windowY) && !(moved && selectionChanged);
+        _wordClickPress = recognised ? press with { LastWindowX = windowX, LastWindowY = windowY } : null;
     }
 
     internal bool CompleteTextPointerGesture(long identity, Func<bool> continuationCurrent,
@@ -889,8 +889,7 @@ public class TextBox : Control
             WordClickPress? press = _wordClickPress?.Identity == identity ? _wordClickPress : null;
             if (_wordClickPress?.Identity == identity) _wordClickPress = null;
             bool recognised = currentWordBounds is not null && press is not null &&
-                press.Attachment == AttachmentVersion &&
-                Math.Abs(releaseX - press.X) <= press.ClickInfo.RadiusX && Math.Abs(releaseY - press.Y) <= press.ClickInfo.RadiusY;
+                press.Attachment == AttachmentVersion;
             if (recognised && press is { IsSecondClick: true } &&
                 TryGetWordRangeAtPointer(releaseX, releaseY, currentWordBounds!.Value, out int wordStart, out int wordLength))
             {
@@ -898,7 +897,7 @@ public class TextBox : Control
                     notificationOldAnchor: gesture.ReleasePreviousAnchor, notificationOldCaret: gesture.ReleasePreviousCaret);
             }
             else if (recognised && press is { IsSecondClick: false } && continuationCurrent())
-                _wordClickCandidate = new(press.Attachment, press.ClickInfo, press.X, press.Y);
+                _wordClickCandidate = new(press.Attachment, press.ClickInfo);
             completed = true;
         }
         finally { ClearPrivatePartCapture(gesture); }
@@ -1663,7 +1662,8 @@ internal sealed record TextBoxDrawing(string Text, string Placeholder, bool HasF
             return false;
         LogicalBounds content = GetTextContentBounds(width, height);
         double textOffset = GetTextOriginOffset(content.Width);
-        double caretWidth = Math.Min(AlignedCaretWidth(CaretWidth, deviceScale), content.Width);
+        double caretWidth = Math.Min(DrawingPixelEdge.PositiveWidth(CaretWidth, deviceScale) / deviceScale,
+            content.Width);
         double localX = Math.Clamp(caretX - (ScrollX - textOffset), 0, Math.Max(0, content.Width - caretWidth));
         ink = new LogicalBounds(content.X + localX, content.Y, caretWidth, Math.Min(geometry.VisualLineHeight, content.Height));
         return ink.Width > 0 && ink.Height > 0;
@@ -1709,19 +1709,6 @@ internal sealed record TextBoxDrawing(string Text, string Placeholder, bool HasF
         CaretWidth == other.CaretWidth && PlaceholderColor == other.PlaceholderColor &&
         SelectionForegroundColor == other.SelectionForegroundColor && RoundedContentClip == other.RoundedContentClip &&
         PlaceholderItalic == other.PlaceholderItalic && Spacing == other.Spacing;
-
-    internal static double AlignedCaretWidth(double width, double deviceScale)
-    {
-        int pixels = AlignedCaretPixels(width, deviceScale);
-        return pixels == 0 ? 0 : pixels / deviceScale;
-    }
-
-    internal static int AlignedCaretPixels(double width, double deviceScale)
-    {
-        if (!double.IsFinite(width) || width <= 0 || !double.IsFinite(deviceScale) || deviceScale <= 0) return 0;
-        double pixels = Math.Round(width * deviceScale, MidpointRounding.AwayFromZero);
-        return (int)Math.Clamp(pixels, 1, int.MaxValue);
-    }
 
     internal override void Draw(IControlDrawingContext context, double width, double height)
     {

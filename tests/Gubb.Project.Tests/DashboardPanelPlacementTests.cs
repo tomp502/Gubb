@@ -12,6 +12,30 @@ public sealed class DashboardPanelPlacementTests
         .GetType("DashboardPanelCase", throwOnError: true)!
         .GetMethod("ChoosePanelDestination", BindingFlags.Static | BindingFlags.NonPublic)!
         .CreateDelegate<Func<GubbTestWindowPlacement, GubbTestWindowPlacement, bool, (int Left, int Top)>>();
+    private static readonly Func<GubbTestWindowPlacement, GubbTestWindowPlacement, bool, bool> HasClearance =
+        Assembly.Load("Gubb.UiPilot.Runner").GetType("DashboardPanelCase", throwOnError: true)!
+            .GetMethod("PanelHasClearance", BindingFlags.Static | BindingFlags.NonPublic)!
+            .CreateDelegate<Func<GubbTestWindowPlacement, GubbTestWindowPlacement, bool, bool>>();
+
+    [Test]
+    public void Already_clear_panel_needs_no_caption_move_even_when_resize_is_planned()
+    {
+        GubbTestWindowPlacement owner = Placement(100, 100, 600, 500, 0, 0, 1000, 800, 120);
+        GubbTestWindowPlacement panel = Placement(762, 100, 962, 350, 0, 0, 1000, 800, 120);
+
+        Assert.That(HasClearance(owner, panel, true), Is.True);
+        Assert.That(HasClearance(owner, panel, false), Is.True);
+    }
+
+    [Test]
+    public void Panel_that_clears_current_owner_but_not_its_planned_resize_still_needs_moving()
+    {
+        GubbTestWindowPlacement owner = Placement(100, 100, 600, 500, 0, 0, 1000, 800, 120);
+        GubbTestWindowPlacement panel = Placement(702, 100, 902, 350, 0, 0, 1000, 800, 120);
+
+        Assert.That(HasClearance(owner, panel, false), Is.True);
+        Assert.That(HasClearance(owner, panel, true), Is.False);
+    }
 
     [Test]
     public void Destination_reserves_the_requested_owner_resize_on_the_right()

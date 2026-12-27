@@ -1,4 +1,5 @@
 using Gubb.Controls;
+using Gubb.Contracts.Hosting;
 using Gubb.Drawing;
 using Gubb.Layout;
 using Gubb.Styling;
@@ -28,11 +29,7 @@ internal sealed partial class GdiDrawingContext
             double alignmentOffset = 0;
             if (alignment != TextAlignment.Left)
             {
-                double lineWidth = 0;
-                ReadOnlySpan<PreparedGlyph> glyphs = line.GlyphSpan;
-                for (int glyphIndex = 0; glyphIndex < glyphs.Length; glyphIndex++)
-                    lineWidth += glyphs[glyphIndex].XAdvance;
-                alignmentOffset = AlignmentOffset(alignment, bounds.Width, lineWidth);
+                alignmentOffset = AlignmentOffset(alignment, bounds.Width, line.LogicalAdvance());
             }
             double x = _origin.X + bounds.X + alignmentOffset;
             double baseline = _origin.Y + bounds.Y + line.Baseline;
@@ -103,7 +100,7 @@ internal sealed partial class GdiDrawingContext
         if (spacing == default)
             advance = GdiTextPainter.MeasureOnDeviceContext(deviceContext, text, fontFamily, fontSize,
                 fontWeight, _dpi, familyResolver, null, includeBaseline: false).MaxContentWidth;
-        int caretPixels = Math.Min(AlignedCaretPixels(caretWidth, _dpi), pixels.Right - pixels.Left);
+        int caretPixels = Math.Min(DrawingPixelEdge.PositiveWidth(caretWidth, _dpi / 96d), pixels.Right - pixels.Left);
         if (caretPixels <= 0) return;
         double caretLogicalWidth = caretPixels * 96d / _dpi;
         double caretLogicalX = Math.Clamp(advance, 0, Math.Max(0, bounds.Width - caretLogicalWidth));
@@ -214,7 +211,9 @@ internal sealed partial class GdiDrawingContext
 
         if (hasFocus && caretWidth > 0 && geometry.TryLocate(caret, out int caretLine, out double caretX, out _, out _, caretVisualLine))
         {
-            double alignedWidth = Math.Min(AlignedCaretPixels(caretWidth, _dpi) * 96d / _dpi, Math.Max(0, bounds.Width));
+            double alignedWidth = Math.Min(
+                DrawingPixelEdge.PositiveWidth(caretWidth, _dpi / 96d) * 96d / _dpi,
+                Math.Max(0, bounds.Width));
             double localX = Math.Clamp(caretX - scrollX, 0, Math.Max(0, bounds.Width - alignedWidth));
             double localY = caretLine * geometry.LineHeight - scrollY;
             FillRectangle(new LogicalBounds(bounds.X + localX, bounds.Y + localY, alignedWidth, geometry.VisualLineHeight), caretColour);
@@ -274,9 +273,6 @@ internal sealed partial class GdiDrawingContext
         }
     }
 
-    private static int AlignedCaretPixels(double logicalWidth, uint dpi)
-        => TextBoxDrawing.AlignedCaretPixels(logicalWidth, dpi / 96d);
-
     private void DrawSelection(TextEditorGeometry geometry, int selectionStart, int selectionEnd,
         double scrollX, double scrollY, LogicalBounds bounds, RgbColor colour)
     {
@@ -302,13 +298,18 @@ internal sealed partial class GdiDrawingContext
             if (absoluteY + geometry.VisualLineHeight <= _textClipBounds.Y || absoluteY >= _textClipBounds.Bottom) continue;
             if (firstBoundary < endBoundary)
             {
-                double runLeft = line.Positions[firstBoundary] - scrollX;
-                double runRight = line.Positions[endBoundary] - scrollX;
-                double runWidth = Math.Max(96d / _dpi, runRight - runLeft);
-                double absoluteLeft = _origin.X + bounds.X + runLeft;
-                if (absoluteLeft + runWidth > _textClipBounds.X && absoluteLeft < _textClipBounds.Right)
-                    FillRectangle(new LogicalBounds(bounds.X + runLeft, bounds.Y + y,
-                        runWidth, geometry.VisualLineHeight), colour);
+                double scale = _dpi / 96d;
+                for (int boundary = firstBoundary; boundary < endBoundary;)
+                {
+                    (double runLeft, double runRight) = line.GetSelectionRun(ref boundary, endBoundary, scale);
+                    runLeft -= scrollX;
+                    runRight -= scrollX;
+                    double absoluteLeft = _origin.X + bounds.X + runLeft;
+                    double runWidth = runRight - runLeft;
+                    if (absoluteLeft + runWidth > _textClipBounds.X && absoluteLeft < _textClipBounds.Right)
+                        FillRectangle(new LogicalBounds(bounds.X + runLeft, bounds.Y + y,
+                            runWidth, geometry.VisualLineHeight), colour);
+                }
             }
             double breakLeft = _origin.X + bounds.X + line.Width - scrollX;
             double breakRight = breakLeft + geometry.CellWidth;

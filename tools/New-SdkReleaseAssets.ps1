@@ -249,7 +249,7 @@ function Assert-SdkDistributionContents {
             Assert-SdkNoticeDirectoryMatches -Archive $archive -EntryPrefix $noticeRoot -SourceFiles @(Get-ChildItem -LiteralPath $sourceDirectory -File -Force)
         }
 
-        foreach ($id in @('Gubb.Windows', 'Gubb.Wayland', 'Gubb.Build', 'Gubb.UiPilot')) {
+        foreach ($id in @('Gubb.Windows', 'Gubb.Linux', 'Gubb.Build', 'Gubb.UiPilot')) {
             $packagePath = "packages/$id.$PackageVersion.nupkg"
             $archivePackageHash = Get-SdkArchiveEntrySha256 -Archive $archive -EntryPath $packagePath
             if (-not $PackageHashes.ContainsKey($id) -or $archivePackageHash -ine $PackageHashes[$id]) {
@@ -262,7 +262,7 @@ function Assert-SdkDistributionContents {
             Assert-SdkArchiveFileMatches -Archive $packageFile.Archive -EntryPath 'THIRD-PARTY-NOTICES.txt' -SourcePath (Join-Path $SourcePath 'THIRD-PARTY-NOTICES.txt')
         }
 
-        foreach ($id in @('Gubb.Windows', 'Gubb.Wayland')) {
+        foreach ($id in @('Gubb.Windows', 'Gubb.Linux')) {
             $runtimePackage = $packages[$id].Archive
             Assert-SdkNoticeDirectoryMatches -Archive $runtimePackage -EntryPrefix 'THIRD-PARTY-NOTICES' -SourceFiles $sourceNotices
             Assert-SdkNoticeDirectoryMatches -Archive $runtimePackage -EntryPrefix 'contentFiles/any/any/THIRD-PARTY-NOTICES' -SourceFiles $sourceNotices
@@ -308,7 +308,7 @@ if ($actualZipHash -cne $proof.SdkArchive.Sha256.ToUpperInvariant()) {
     throw 'SDK archive hash differs from its proof receipt.'
 }
 
-$expectedIds = @('Gubb.Windows', 'Gubb.Wayland', 'Gubb.Build', 'Gubb.UiPilot')
+$expectedIds = @('Gubb.Windows', 'Gubb.Linux', 'Gubb.Build', 'Gubb.UiPilot')
 $packages = @($proof.Packages)
 if ($packages.Count -ne $expectedIds.Count) {
     throw "Proof contains $($packages.Count) packages; expected $($expectedIds.Count)."

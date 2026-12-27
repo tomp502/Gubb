@@ -28,6 +28,8 @@
     <PropertyGroup>
       <_Compiler>%(_Fxc.Identity)</_Compiler>
     </PropertyGroup>
+    <Error Condition="'@(_Fxc)' == ''"
+           Text="Gubb.Hosting.Win32 source builds require the Windows SDK x64 fxc.exe. Install the Windows SDK Desktop C++ x64 tools component." />
     <MakeDir Directories="$(Direct3D11ShaderDirectory)" />
     <Exec Command="&quot;$(_Compiler)&quot; /nologo /E VS /T vs_5_0 /Fo &quot;$(Direct3D11ShaderDirectory)\Direct3D11VS.cso&quot; &quot;$(MSBuildProjectDirectory)\Direct3D11Surface.hlsl&quot;" />
     <Exec Command="&quot;$(_Compiler)&quot; /nologo /E PS /T ps_5_0 /Fo &quot;$(Direct3D11ShaderDirectory)\Direct3D11PS.cso&quot; &quot;$(MSBuildProjectDirectory)\Direct3D11Surface.hlsl&quot;" />

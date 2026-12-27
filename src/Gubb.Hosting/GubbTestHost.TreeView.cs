@@ -23,8 +23,8 @@ public static partial class GubbTestHost
             return TreeActionResult(pathFailure == "ambiguous" ? "ambiguous" : "stale",
                 pathFailure ?? "The exact TreeView leaf row no longer resolves.");
 
-        long treeIdentity = GubbTestHost.TestingIdentity(tree);
-        long captionIdentity = GubbTestHost.TestingIdentity(caption);
+        long treeIdentity = TestingElementReader.TestingIdentity(tree);
+        long captionIdentity = TestingElementReader.TestingIdentity(caption);
         bool initial = target.TreeIdentity == 0 && target.TreeAttachment == 0 && target.Revision == 0 &&
             target.CaptionIdentity == 0 && target.CaptionAttachment == 0 &&
             target.ExpectedGeometry is null && target.X is null && target.Y is null;

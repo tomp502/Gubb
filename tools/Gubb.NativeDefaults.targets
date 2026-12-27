@@ -1,7 +1,7 @@
 <Project>
   <!-- The SDK imports this file after project properties and before target framework inference. -->
   <PropertyGroup Condition="'$(RuntimeIdentifier)' == '' and '$(RuntimeIdentifiers)' == '' and '$(PackAsTool)' != 'true' and '$(GubbBuildTool)' != 'true'">
-    <_GubbDefaultRuntimeIdentifier Condition="'$(GubbNativePlatform)' == 'Wayland' or '$(GubbPlatform)' == 'Wayland' or '$(GubbStarterPlatform)' == 'Wayland' or '$(GubbQuotePlatform)' == 'Wayland' or '$(GubbSearchFieldPlatform)' == 'Wayland' or '$(GubbBindingPlatform)' == 'Wayland' or '$(GubbBackgroundPlatform)' == 'Wayland'">linux-x64</_GubbDefaultRuntimeIdentifier>
+    <_GubbDefaultRuntimeIdentifier Condition="'$(GubbNativePlatform)' == 'Wayland' or '$(GubbNativePlatform)' == 'Linux' or '$(GubbPlatform)' == 'Wayland' or '$(GubbPlatform)' == 'Linux' or '$(GubbStarterPlatform)' == 'Linux' or '$(GubbQuotePlatform)' == 'Linux' or '$(GubbSearchFieldPlatform)' == 'Linux' or '$(GubbBindingPlatform)' == 'Linux' or '$(GubbBackgroundPlatform)' == 'Linux'">linux-x64</_GubbDefaultRuntimeIdentifier>
     <_GubbDefaultRuntimeIdentifier Condition="'$(_GubbDefaultRuntimeIdentifier)' == '' and '$(OS)' == 'Windows_NT'">win-x64</_GubbDefaultRuntimeIdentifier>
   </PropertyGroup>
   <PropertyGroup Condition="'$(_GubbDefaultRuntimeIdentifier)' != '' and '$(PlatformTarget)' != 'x86' and '$(PlatformTarget)' != 'arm' and '$(PlatformTarget)' != 'arm64' and ('$(OutputType)' == 'Exe' or '$(OutputType)' == 'WinExe' or '$(IsTestProject)' == 'true')">

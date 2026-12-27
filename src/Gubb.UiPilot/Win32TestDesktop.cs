@@ -621,17 +621,28 @@ internal static partial class Win32TestDesktop
             client.Right != observation.PixelWidth || client.Bottom != observation.PixelHeight ||
             Math.Abs(caption.SurfaceWidth * caption.Scale - observation.PixelWidth) > 0.001 ||
             Math.Abs(caption.SurfaceHeight * caption.Scale - observation.PixelHeight) > 0.001)
-            throw new InvalidOperationException("The ordinary caption layout no longer matches the exact HWND client extent and DPI.");
+            throw new InvalidOperationException("The committed caption layout no longer matches the exact HWND client extent and DPI.");
 
-        int clientX = client.Right / 2;
-        int clientY = FramePixelEdge.Round(caption.Top + caption.Height / 2, caption.Scale);
-        if (clientX < 0 || clientX >= client.Right || clientY < 0 || clientY >= client.Bottom)
-            throw new InvalidOperationException("The ordinary caption title point lies outside the exact client extent.");
-        PixelPoint clientPoint = new(clientX, clientY);
+        CaptionBoundaryPoint point = DeriveCaptionTitlePoint(caption, client.Right, client.Bottom);
+        PixelPoint clientPoint = new(point.ClientX, point.ClientY);
         PixelPoint screenPoint = clientPoint;
         if (!ClientToScreen(window, ref screenPoint)) throw LastError("Cannot map the ordinary caption title point to screen pixels");
-        return new CaptionBoundaryTarget(new CaptionBoundaryPoint("ordinary-title-centre", clientX, clientY, HitCaption),
-            screenPoint, nativeDpi, client.Right, client.Bottom);
+        return new CaptionBoundaryTarget(point, screenPoint, nativeDpi, client.Right, client.Bottom);
+    }
+
+    internal static CaptionBoundaryPoint DeriveCaptionTitlePoint(TestingWin32CaptionButtonState caption,
+        int clientWidth, int clientHeight)
+    {
+        bool grouped = caption.CaptionLayout == CaptionLayout.Grouped;
+        int clientX = grouped
+            ? Before(caption.Left, caption.Scale)
+            : clientWidth / 2;
+        int clientY = FramePixelEdge.Round(caption.Top + caption.Height / 2, caption.Scale);
+        if (clientX < 0 || clientX >= clientWidth || clientY < 0 || clientY >= clientHeight)
+            throw new InvalidOperationException("The committed caption title point lies outside the exact client extent.");
+
+        return new CaptionBoundaryPoint(grouped ? "safe-title-left-of-buttons" : "ordinary-title-centre",
+            clientX, clientY, HitCaption);
     }
 
     internal static CaptionButtonTarget GetXpMaximiseInteriorTarget(TestingWindow observation,
@@ -737,7 +748,6 @@ internal static partial class Win32TestDesktop
             minimise.Left <= minimise.Border || close.Left + close.Width >= minimise.SurfaceWidth - minimise.Border)
             throw new InvalidOperationException("The committed grouped caption buttons do not form the expected adjacent slots.");
 
-        static int Before(double logical, double scale) => checked(FramePixelEdge.Round(logical, scale) - 1);
         static int AtOrAfter(double logical, double scale) => FramePixelEdge.Round(logical, scale);
         static int Centre(double logical, double scale) => FramePixelEdge.Round(logical, scale);
         double buttonY = minimise.Top + minimise.Height / 2;
@@ -763,6 +773,9 @@ internal static partial class Win32TestDesktop
             throw new InvalidOperationException("A derived grouped caption boundary lies outside the exact client extent.");
         return points;
     }
+
+    private static int Before(double logical, double scale) =>
+        checked(FramePixelEdge.Round(logical, scale) - 1);
 
     private static bool SameGroupedCaptionGeometry(TestingWin32CaptionButtonState first,
         TestingWin32CaptionButtonState second) => first.LayoutRevision == second.LayoutRevision &&
@@ -919,20 +932,35 @@ internal static partial class Win32TestDesktop
     internal static void RequireNativeSizingLoop(nint window, uint processId)
     {
         NativeSizingState state = ReadNativeSizingState(window, processId);
-        if (state.MoveSizeWindow != window || !state.MoveSizeActive)
-            throw new InvalidOperationException("Win32 has not bound its native sizing loop to the exact child window.");
-    }
-
-    internal static void RequireNativeCaptionMoveLoop(nint window, uint processId)
-    {
-        NativeSizingState state = ReadNativeSizingState(window, processId);
         if (!OwnsNativeSizingLoop(window, state))
-            throw new InvalidOperationException("Win32 has not bound its native move loop and capture to the exact child window.");
+            throw new InvalidOperationException($"Win32 has not bound its native sizing loop to the exact child window (MoveSize={state.MoveSizeWindow}, active={state.MoveSizeActive}, capture={state.Capture}).");
     }
 
     internal static bool OwnsNativeSizingLoop(nint window, NativeSizingState state) =>
         window != 0 && state.MoveSizeWindow == window && state.MoveSizeActive &&
         (state.Capture == 0 || state.Capture == window);
+
+    internal static bool CanMoveNativeSizingPointer(nint window, NativeSizingState state,
+        bool allowCaptionCaptureStart) => OwnsNativeSizingLoop(window, state) ||
+            allowCaptionCaptureStart && window != 0 && state.MoveSizeWindow == 0 &&
+            !state.MoveSizeActive && state.Capture == window;
+
+    internal static bool CanRouteNativeSizingRelease(nint window, NativeSizingState state,
+        bool expectedPointHitsTarget) => window != 0 &&
+            !(state.MoveSizeWindow == 0 && state.MoveSizeActive) &&
+            (state.MoveSizeWindow == 0 || state.MoveSizeWindow == window) &&
+            (state.Capture == window || state.Capture == 0 && expectedPointHitsTarget);
+
+    internal static void VerifyNativeSizingDestination(PixelPoint destination)
+    {
+        using var dpi = new PhysicalCoordinates();
+        if (MonitorFromPoint(destination, MonitorDefaultToNull) == 0)
+            throw new InvalidOperationException($"The native drag destination {destination} is not on a monitor.");
+        if (!GetClipCursor(out Rect clip)) throw LastError("Cannot read the current cursor clipping rectangle");
+        if (destination.X < clip.Left || destination.X >= clip.Right ||
+            destination.Y < clip.Top || destination.Y >= clip.Bottom)
+            throw new InvalidOperationException($"The native drag destination {destination} is outside the current cursor clipping rectangle {clip}.");
+    }
 
     internal static NativeSizingState ReadNativeSizingState(nint window, uint processId)
     {
@@ -942,24 +970,31 @@ internal static partial class Win32TestDesktop
         return new NativeSizingState(information.MoveSize, (information.Flags & 0x02) != 0, information.Capture);
     }
 
-    internal static void MoveNativeSizingPointer(nint window, uint processId, PixelPoint point)
-    {
-        using var dpi = new PhysicalCoordinates();
-        RequireNativeSizingLoop(window, processId);
-        if (!SetCursorPos(point.X, point.Y)) throw LastError("Cannot move the exact native sizing pointer");
-        if (!GetCursorPos(out PixelPoint cursor) || cursor != point)
-            throw new InvalidOperationException($"The native sizing pointer stopped at {cursor}, expected physical screen point {point}.");
-        RequireNativeSizingLoop(window, processId);
-    }
-
-    internal static void MoveNativeSizingPointer(nint window, uint processId, PixelPoint point, Action afterMove)
+    internal static void MoveNativeSizingPointer(PixelPoint point, Action afterMove)
     {
         ArgumentNullException.ThrowIfNull(afterMove);
         using var dpi = new PhysicalCoordinates();
-        RequireNativeCaptionMoveLoop(window, processId);
         if (!SetCursorPos(point.X, point.Y)) throw LastError("Cannot move the exact native sizing pointer");
         afterMove();
-        RequireNativeCaptionMoveLoop(window, processId);
+        if (!GetCursorPos(out PixelPoint cursor) || cursor != point)
+            throw new InvalidOperationException($"The native sizing pointer stopped at {cursor}, expected physical screen point {point}.");
+    }
+
+    internal static bool VerifyNativeSizingPointerMove(nint window, uint processId,
+        PixelPoint expectedPoint, nint ownerWindow, bool allowCaptionCaptureStart)
+    {
+        using var dpi = new PhysicalCoordinates();
+        VerifyForeground(window, processId, ownerWindow);
+        NativeSizingState state = ReadNativeSizingState(window, processId);
+        if (!CanMoveNativeSizingPointer(window, state, allowCaptionCaptureStart))
+            throw new InvalidOperationException($"The exact HWND cannot move its native sizing pointer (MoveSize={state.MoveSizeWindow}, active={state.MoveSizeActive}, capture={state.Capture}).");
+        if (GetAsyncKeyState(LeftButton) >= 0 || !GetCursorPos(out PixelPoint cursor) || cursor != expectedPoint ||
+            WindowFromPoint(expectedPoint) != window)
+            throw new InvalidOperationException("The exact foreground HWND no longer owns the held native sizing pointer at its expected point.");
+        foreach (int code in HeldInputChecks.Skip(1))
+            if (GetAsyncKeyState(code) < 0)
+                throw new InvalidOperationException($"Another input (virtual key 0x{code:X2}) is held during native sizing pointer movement.");
+        return OwnsNativeSizingLoop(window, state);
     }
 
     internal static nint VerifyCaptionMoveWorkArea(nint window, uint processId,
@@ -989,28 +1024,19 @@ internal static partial class Win32TestDesktop
     }
 
     internal static void ReleaseNativeSizingLeftButton(nint window, uint processId, PixelPoint point,
-        Action<int, int> recordInsertion)
+        Action<int, int> recordInsertion, nint ownerWindow = 0)
     {
         using var dpi = new PhysicalCoordinates();
-        VerifyForeground(window, processId);
+        VerifyForeground(window, processId, ownerWindow);
         NativeSizingState state = ReadNativeSizingState(window, processId);
-        if (state.MoveSizeWindow == window && state.MoveSizeActive)
-            RequireNativeCaptionMoveLoop(window, processId);
-        else if (state.MoveSizeWindow == 0 && !state.MoveSizeActive && state.Capture == 0)
-        {
-            ReleaseOwnedLeftButton(window, processId, point, recordInsertion);
-            return;
-        }
-        else
-            throw new InvalidOperationException("The native caption move is owned by a different or unrecognised Win32 state.");
-        if (state.Capture != 0 && state.Capture != window)
-            throw new InvalidOperationException("A different HWND owns capture during the native caption move.");
-        if (GetAsyncKeyState(LeftButton) >= 0 || !GetCursorPos(out PixelPoint cursor) || cursor != point ||
-            WindowFromPoint(point) != window)
-            throw new InvalidOperationException("The exact foreground HWND no longer owns the held caption-move pointer.");
+        bool cursorAtExpectedPoint = GetCursorPos(out PixelPoint cursor) && cursor == point;
+        bool expectedPointHitsTarget = WindowFromPoint(point) == window;
+        if (!CanRouteNativeSizingRelease(window, state, expectedPointHitsTarget) ||
+            GetAsyncKeyState(LeftButton) >= 0 || !cursorAtExpectedPoint)
+            throw new InvalidOperationException($"The held native drag cannot be safely released (MoveSize={state.MoveSizeWindow}, active={state.MoveSizeActive}, capture={state.Capture}, foreground={GetForegroundWindow()}, cursor={cursor}, expected={point}, hit={WindowFromPoint(point)}).");
         foreach (int code in HeldInputChecks.Skip(1))
             if (GetAsyncKeyState(code) < 0)
-                throw new InvalidOperationException($"Another input (virtual key 0x{code:X2}) is held during the native caption move.");
+                throw new InvalidOperationException($"Another input (virtual key 0x{code:X2}) is held during the native drag release.");
         SendLeftButtonUp(recordInsertion);
     }
 
@@ -1594,6 +1620,10 @@ internal static partial class Win32TestDesktop
     [DllImport("user32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool GetCursorPos(out PixelPoint point);
+
+    [DllImport("user32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool GetClipCursor(out Rect rect);
 
     [DllImport("user32.dll")]
     private static extern nint MonitorFromWindow(nint window, int flags);

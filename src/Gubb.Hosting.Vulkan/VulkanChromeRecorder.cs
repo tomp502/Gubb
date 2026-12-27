@@ -102,7 +102,7 @@ public sealed class VulkanChromeRecorder : IDisposable
             using var drawing = new VulkanDrawingContext(frame.Scale, 0, 0, geometry.SurfaceBounds, clip);
             UiFrameDrawing.DrawFrame(drawing, geometry, chrome, clipTitleToCaption: true);
             _paintResources.Prepare(drawing.Operations);
-            var token = new Frame(actualExtent, drawing.Operations.ToArray());
+            var token = new Frame(actualExtent, drawing.Operations);
             _outstanding = token;
             return token;
         }

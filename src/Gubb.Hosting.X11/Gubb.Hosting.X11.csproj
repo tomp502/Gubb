@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\Gubb.Hosting\Gubb.Hosting.csproj" />
+    <ProjectReference Include="..\Gubb.Contracts\Gubb.Contracts.csproj" />
+    <ProjectReference Include="..\Gubb.Platform.X11\Gubb.Platform.X11.csproj" />
+    <ProjectReference Include="..\Gubb.Rendering.Cpu\Gubb.Rendering.Cpu.csproj" />
+    <ProjectReference Include="..\Gubb.Rendering.Gpu\Gubb.Rendering.Gpu.csproj" />
+  </ItemGroup>
+</Project>

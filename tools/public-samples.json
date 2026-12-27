@@ -19,7 +19,7 @@
     { "path": "samples/JobsDesk/Gubb.JobsDesk.csproj", "kind": "source", "hosts": ["windows", "linux"], "platformProperty": "GubbJobsDeskPlatform", "forms": true },
     { "path": "samples/LiveDashboard/Gubb.LiveDashboard.csproj", "kind": "source", "hosts": ["windows", "linux"], "forms": true },
     { "path": "samples/XAMpLes/JobsDesk/Gubb.JobsDesk.Xaml.csproj", "kind": "source", "hosts": ["windows", "linux"], "platformProperty": "GubbJobsDeskPlatform", "forms": true },
-    { "path": "samples/XAMpLes/LiveDashboard/Gubb.LiveDashboard.Xaml.csproj", "kind": "source", "hosts": ["windows", "linux"], "platformProperty": "GubbPlatform", "forms": true },
+    { "path": "samples/XAMpLes/LiveDashboard/Gubb.LiveDashboard.Xaml.csproj", "kind": "source", "hosts": ["windows", "linux"], "platformProperty": "GubbPlatform", "linuxPlatformValue": "Wayland", "forms": true },
     { "path": "samples/LogExplorer/Gubb.LogExplorer.csproj", "kind": "package", "hosts": ["windows", "linux"], "platformProperty": "GubbLogPlatform", "versionProperty": "GubbPackageVersion", "forms": true },
     { "path": "samples/Paint/Gubb.Paint.csproj", "kind": "source", "hosts": ["windows", "linux"], "forms": true },
     { "path": "samples/PictureChooser.Qt/Gubb.PictureChooser.Qt.csproj", "kind": "source", "hosts": ["windows", "linux"], "forms": true },

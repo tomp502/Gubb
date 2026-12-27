@@ -1,5 +1,4 @@
 using System.IO.Pipes;
-using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text.Json;
@@ -20,18 +19,8 @@ internal readonly record struct TestingFileRowLookup(string Status, Button? Cont
 /// <summary>Connects an opted-in window to a local test runner for read-only observation.</summary>
 public static partial class GubbTestHost
 {
-    private sealed class ElementIdentity(long value) { internal long Value { get; } = value; }
     internal readonly record struct TestingHit(double X, double Y, long ContentRevision);
-    private static readonly ConditionalWeakTable<UiElement, ElementIdentity> ElementIdentities = new();
-    private static long _nextElementIdentity;
-    private const int MaximumObservedElements = 16_384;
     private static ReadOnlySpan<double> TestingHitFractions => [0.5, 0.125, 0.875];
-
-    internal static long TestingIdentity(UiElement element) => ElementIdentities.GetValue(element,
-        _ => new ElementIdentity(Interlocked.Increment(ref _nextElementIdentity))).Value;
-
-    private static bool HasTestingIdentity(UiElement element, long identity) =>
-        ElementIdentities.TryGetValue(element, out ElementIdentity? existing) && existing.Value == identity;
 
     internal static void EnableToolTipTesting(IDisposable connection, Control target) =>
         RequireConnection(connection).EnableToolTipTesting(target);
@@ -50,52 +39,13 @@ public static partial class GubbTestHost
     private static Connection RequireConnection(IDisposable connection) => connection as Connection ??
         throw new InvalidOperationException("The tool-tip proof requires the active Gubb test-host connection.");
 
-    internal static string? GetTestingScope(UiElement element)
-    {
-        var scopes = new Stack<string>();
-        for (UiElement? current = element; current is not null; current = current.Parent)
-            if (current is UiInstance scope) scopes.Push(scope.Id ?? "(unnamed instance)");
-        return scopes.Count == 0 ? null : string.Join("/", scopes);
-    }
-
-    internal static string DescribeTestingScope(UiElement element) => GetTestingScope(element) ?? "the window root";
-
-    internal static (string Status, string? Text) GetLiveCaption(UiElement element, bool visible)
-    {
-        if (!visible) return ("hidden", null);
-
-        for (UiNode? current = element; current is UiElement ancestor; current = current.Parent)
-            if (ancestor is TextBox or TextEditor or ComboBox)
-                return ("omitted", null);
-
-        string? caption;
-        int maximumLength;
-        if (element is Label label)
-        {
-            caption = label.Text;
-            maximumLength = TestingProtocol.MaximumTextStateLength;
-        }
-        else if (element is Button button)
-        {
-            if (button.SuppressCaptionDrawing) return ("suppressed", null);
-            caption = Button.DisplayCaption(button.Caption);
-            maximumLength = TestingProtocol.MaximumControlValueTextLength;
-        }
-        else
-        {
-            return ("omitted", null);
-        }
-
-        if (caption.Length > maximumLength) return ("over-limit", null);
-        return caption.Length == 0 ? ("empty", string.Empty) : ("exact", caption);
-    }
-
     internal static TestingObservation ObserveLiveInspection(TestingWindow window,
         UiRoot windowRoot, ControlCoordinator coordinator, LogicalBounds viewport,
-        TestingLiveInspectionRequest request, CancellationToken token, TestingWaylandObservation? wayland)
+        TestingLiveInspectionRequest request, CancellationToken token, TestingWaylandObservation? wayland,
+        TestingX11Observation? x11)
     {
         TestingObservation Reply(string status, string? detail = null, TestingLiveInspectionPage? page = null) =>
-            LiveInspectionReply(status, window, detail, page) with { Wayland = wayland };
+            LiveInspectionReply(status, window, detail, page) with { Wayland = wayland, X11 = x11 };
 
         UiElement? root = windowRoot;
         string pageScope = TestingProtocol.LiveInspectionWindowScopeName;
@@ -104,12 +54,12 @@ public static partial class GubbTestHost
             pageScope = TestingProtocol.LiveInspectionSubtreeScopeName;
             if (request.TargetId is { } targetId)
             {
-                string? targetFailure = FindTestingTarget(windowRoot, null, targetId, token,
+                string? targetFailure = TestingElementReader.FindTestingTarget(windowRoot, null, targetId, token,
                     out root, out string? targetDetail);
                 if (targetFailure is not null)
                     return Reply(targetFailure, targetDetail);
             }
-            else if (!TryFindLiveInspectionRoot(windowRoot, request.RootIdentity!.Value,
+            else if (!TestingElementReader.TryFindLiveInspectionRoot(windowRoot, request.RootIdentity!.Value,
                 request.RootAttachment!.Value, token, out root, out bool exceededLimit))
             {
                 if (exceededLimit)
@@ -120,7 +70,7 @@ public static partial class GubbTestHost
             }
         }
         else if (request.RootIdentity is long expectedRootIdentity &&
-            (TestingIdentity(windowRoot) != expectedRootIdentity || windowRoot.AttachmentVersion != request.RootAttachment))
+            (TestingElementReader.TestingIdentity(windowRoot) != expectedRootIdentity || windowRoot.AttachmentVersion != request.RootAttachment))
         {
             return Reply("stale",
                 "The live inspection window root changed before the next page.");
@@ -129,334 +79,20 @@ public static partial class GubbTestHost
         if (root is null || root.IsDisposed || root.IsDetaching || root.OwnerThreadId is null)
             return Reply("stale", "The live inspection root is no longer attached.");
 
-        long rootIdentity = TestingIdentity(root);
+        long rootIdentity = TestingElementReader.TestingIdentity(root);
         long rootAttachment = root.AttachmentVersion;
-        bool startAfterContinuation = request.ContinuationIdentity is null;
-        int visited = 0;
-        var rows = new List<TestingLiveInspectionElement>();
-        int serializedRowsLength = 0;
         var envelopePage = new TestingLiveInspectionPage(pageScope, rootIdentity, rootAttachment,
             Array.Empty<TestingLiveInspectionElement>(), HasMore: true, long.MaxValue, long.MaxValue);
         int envelopeLength = JsonSerializer.SerializeToUtf8Bytes(Reply("ok", page: envelopePage)).Length;
-        foreach (var candidate in EnumerateLiveInspectionElements(root, token))
-        {
-            if (++visited > MaximumObservedElements)
-                return Reply("overflow", "The live inspection subtree exceeds the element limit.");
+        TestingLiveInspectionPage? page = TestingElementReader.ReadLiveInspectionPage(root, pageScope,
+            rootIdentity, rootAttachment, coordinator, viewport, request, token,
+            TestingProtocol.MaximumPayload - envelopeLength, out string? status, out string? detail);
+        if (status != "ok") return Reply(status, detail);
 
-            UiElement element = candidate.Element;
-            long identity = TestingIdentity(element);
-            if (!startAfterContinuation)
-            {
-                if (identity == request.ContinuationIdentity &&
-                    element.AttachmentVersion == request.ContinuationAttachment)
-                    startAfterContinuation = true;
-                continue;
-            }
-
-            (string Status, string? Text) caption = GetLiveCaption(element, candidate.Visible);
-            TestingBounds? logicalBounds = null;
-            TestingBounds? clippedBounds = null;
-            if (candidate.Visible && coordinator.TryGetObservationPlacement(element,
-                out LogicalBounds placed, out LogicalBounds ancestorClip))
-            {
-                LogicalBounds clipped = placed.Intersect(ancestorClip).Intersect(viewport);
-                logicalBounds = ToTestingBounds(placed);
-                clippedBounds = ToTestingBounds(clipped);
-            }
-
-            UiElement? parent = element.Parent;
-            UiInstance? nearestInstance = FindNearestInstance(element);
-            UiElement? associatedTarget = element is Label label
-                ? GetCurrentAssociatedTarget(root, label.Target)
-                : null;
-            var row = new TestingLiveInspectionElement(identity, element.AttachmentVersion,
-                parent is null ? null : TestingIdentity(parent),
-                nearestInstance is null ? null : TestingIdentity(nearestInstance), element.Id,
-                element.TestingControlKind, ControlEnabledState.IsEnabled(element), candidate.Visible,
-                IsTestingElementFocused(element, coordinator), caption.Status, caption.Text,
-                logicalBounds, clippedBounds)
-            {
-                AssociatedTargetIdentity = associatedTarget is null ? null : TestingIdentity(associatedTarget),
-                AssociatedTargetAttachment = associatedTarget?.AttachmentVersion
-            };
-            rows.Add(row);
-
-            int rowLength = JsonSerializer.SerializeToUtf8Bytes(row).Length;
-            int separatorLength = rows.Count == 1 ? 0 : 1;
-            int candidateRowsLength = serializedRowsLength + separatorLength + rowLength;
-            if (envelopeLength + candidateRowsLength <= TestingProtocol.MaximumPayload)
-            {
-                serializedRowsLength = candidateRowsLength;
-                continue;
-            }
-
-            rows.RemoveAt(rows.Count - 1);
-            if (rows.Count == 0)
-                return Reply("overflow",
-                    "One live inspection record cannot fit in the protocol message limit.");
-
-            TestingLiveInspectionElement last = rows[^1];
-            var partialPage = new TestingLiveInspectionPage(pageScope, rootIdentity, rootAttachment,
-                rows, HasMore: true, last.Identity, last.Attachment);
-            TestingObservation partial = Reply("ok", page: partialPage);
-            if (JsonSerializer.SerializeToUtf8Bytes(partial).Length > TestingProtocol.MaximumPayload)
-                return Reply("overflow", "The live inspection page envelope cannot fit in the protocol message limit.");
-            return partial;
-        }
-
-        if (!startAfterContinuation)
-            return Reply("stale",
-                "The live inspection continuation element is no longer in this subtree.");
-
-        var page = new TestingLiveInspectionPage(pageScope, rootIdentity, rootAttachment,
-            rows, HasMore: false);
-        return Reply("ok", page: page);
-    }
-
-    private static TestingBounds ToTestingBounds(LogicalBounds bounds) =>
-        new(bounds.X, bounds.Y, bounds.Width, bounds.Height);
-
-    internal static long? FindNearestInstanceIdentity(UiElement element) => FindNearestInstance(element) is { } instance
-        ? TestingIdentity(instance) : null;
-
-    internal static TestingExactTargetReference CreateExactTargetReference(string windowId, UiRoot root,
-        UiElement element) => new(windowId, TestingProtocol.LiveInspectionWindowScopeName,
-        TestingIdentity(root), root.AttachmentVersion, TestingIdentity(element), element.AttachmentVersion,
-        element.Parent is { } parent ? TestingIdentity(parent) : null, FindNearestInstanceIdentity(element));
-
-    private static UiInstance? FindNearestInstance(UiElement element)
-    {
-        for (UiElement? current = element; current is not null; current = current.Parent)
-            if (current is UiInstance instance) return instance;
-        return null;
-    }
-
-    private static UiElement? GetCurrentAssociatedTarget(UiElement root, UiElement? target)
-    {
-        if (target is null || target.IsDisposed || target.IsDetaching || target.OwnerThreadId is null ||
-            !IsStoredVisibleForInspection(target))
-            return null;
-
-        for (UiElement? current = target; current is not null; current = current.Parent)
-            if (ReferenceEquals(current, root)) return target;
-
-        return null;
-    }
-
-    internal static string? ResolveExactTarget(UiRoot windowRoot, TestingWindow window,
-        TestingExactTargetReference exact, CancellationToken token, out UiElement? target, out string? detail) =>
-        ResolveExactTarget(windowRoot, window.Id, exact, token, out target, out detail);
-
-    internal static string? ResolveExactTarget(UiRoot windowRoot, string windowId,
-        TestingExactTargetReference exact, CancellationToken token, out UiElement? target, out string? detail)
-    {
-        target = null;
-        detail = null;
-        if (exact.WindowId != windowId)
-        {
-            detail = "The exact target belongs to a different window.";
-            return "stale";
-        }
-
-        UiElement? scopeRoot = exact.Scope == TestingProtocol.LiveInspectionWindowScopeName
-            ? windowRoot : null;
-        if (scopeRoot is not null &&
-            (TestingIdentity(scopeRoot) != exact.RootIdentity || scopeRoot.AttachmentVersion != exact.RootAttachment))
-        {
-            detail = "The inspected window root has changed.";
-            return "stale";
-        }
-
-        UiElement? markerElement = null;
-        int visited = 0;
-        foreach ((UiElement element, bool visible) in EnumerateLiveInspectionElements(windowRoot, token))
-        {
-            if (++visited > MaximumObservedElements)
-            {
-                detail = "The exact target search exceeds the element limit.";
-                return "overflow";
-            }
-
-            if (scopeRoot is null && HasTestingIdentity(element, exact.RootIdentity) &&
-                element.AttachmentVersion == exact.RootAttachment)
-                scopeRoot = element;
-            if (scopeRoot is null || !IsWithinInspectionScope(element, scopeRoot)) continue;
-
-            if (HasTestingIdentity(element, exact.Identity) && element.AttachmentVersion == exact.Attachment)
-                target = element;
-            if (exact.Marker is { } marker && HasTestingIdentity(element, marker.Identity) &&
-                element.AttachmentVersion == marker.Attachment)
-                markerElement = element;
-            if (target is not null && (exact.Marker is null || markerElement is not null)) break;
-        }
-
-        if (scopeRoot is null || target is null)
-        {
-            detail = "The exact inspected target is no longer present in its recorded scope.";
-            return "stale";
-        }
-
-        long? parentIdentity = target.Parent is { } parent ? TestingIdentity(parent) : null;
-        long? nearestInstanceIdentity = FindNearestInstance(target) is { } instance
-            ? TestingIdentity(instance) : null;
-        if (parentIdentity != exact.ParentIdentity || nearestInstanceIdentity != exact.NearestInstanceIdentity)
-        {
-            detail = "The exact inspected target has moved to a different parent or instance.";
-            return "stale";
-        }
-
-        if (exact.Marker is { } requestedMarker)
-        {
-            if (markerElement is not Label label || !IsStoredVisibleForInspection(label) ||
-                GetLiveCaption(label, visible: true) is not ("exact", { } caption) ||
-                !string.Equals(caption, requestedMarker.Caption, StringComparison.Ordinal))
-            {
-                detail = "The identifying label has changed, become hidden or left the inspected scope.";
-                return "stale";
-            }
-
-            bool relationMatches = requestedMarker.Relation switch
-            {
-                TestingProtocol.ExactTargetSameRowRelation => ReferenceEquals(label.Parent, target.Parent),
-                TestingProtocol.ExactTargetFollowingTextBoxRelation => IsFollowingTextBoxBeforeNextLabel(label, target),
-                TestingProtocol.ExactTargetLabelTargetRelation => ReferenceEquals(label.Target, target),
-                _ => false
-            };
-            if (!relationMatches)
-            {
-                detail = "The identifying label no longer has the recorded relationship to the target.";
-                return "stale";
-            }
-        }
-
-        return null;
-    }
-
-    private static bool IsWithinInspectionScope(UiElement element, UiElement scopeRoot)
-    {
-        for (UiElement? current = element; current is not null; current = current.Parent)
-            if (ReferenceEquals(current, scopeRoot)) return true;
-        return false;
-    }
-
-    private static bool IsFollowingTextBoxBeforeNextLabel(Label label, UiElement target)
-    {
-        if (target is not TextBox || label.Parent is not UiElement parent || !ReferenceEquals(parent, target.Parent))
-            return false;
-
-        bool labelSeen = false;
-        TextBox? followingTextBox = null;
-        foreach (UiNode child in parent.InternalChildren)
-        {
-            if (ReferenceEquals(child, label))
-            {
-                labelSeen = true;
-                continue;
-            }
-            if (!labelSeen) continue;
-            if (child is Label) break;
-            if (child is TextBox textBox)
-            {
-                if (followingTextBox is not null) return false;
-                followingTextBox = textBox;
-            }
-        }
-
-        return ReferenceEquals(followingTextBox, target);
-    }
-
-    private static bool TryFindLiveInspectionRoot(UiRoot windowRoot, long identity, long attachment,
-        CancellationToken token, out UiElement? root, out bool exceededLimit)
-    {
-        int visited = 0;
-        foreach ((UiElement candidate, _) in EnumerateLiveInspectionElements(windowRoot, token))
-        {
-            if (++visited > MaximumObservedElements)
-            {
-                root = null;
-                exceededLimit = true;
-                return false;
-            }
-
-            if (candidate.IsDisposed || candidate.IsDetaching || !HasTestingIdentity(candidate, identity) ||
-                candidate.AttachmentVersion != attachment)
-                continue;
-            root = candidate;
-            exceededLimit = false;
-            return true;
-        }
-
-        root = null;
-        exceededLimit = false;
-        return false;
-    }
-
-    private static IEnumerable<(UiElement Element, bool Visible)> EnumerateLiveInspectionElements(
-        UiElement root, CancellationToken token)
-    {
-        token.ThrowIfCancellationRequested();
-        if (root.IsDisposed || root.IsDetaching) yield break;
-
-        bool rootDisplayParticipates = IsInDisplayedBranch(root);
-        var pending = new Stack<UiElement>();
-        pending.Push(root);
-        while (pending.TryPop(out UiElement? element))
-        {
-            token.ThrowIfCancellationRequested();
-            if (element.IsDisposed || element.IsDetaching) continue;
-
-            bool displayParticipates = ReferenceEquals(element, root)
-                ? rootDisplayParticipates
-                : element.StoredDisplay != LayoutDisplay.None;
-            bool visible = displayParticipates && element.StoredVisibility == VisibilityMode.Visible;
-            yield return (element, visible);
-            if (!displayParticipates) continue;
-
-            IReadOnlyList<UiNode> children = element.InternalChildren;
-            for (int index = children.Count - 1; index >= 0; index--)
-                if (children[index] is UiElement child)
-                    pending.Push(child);
-        }
-    }
-
-    private static bool IsStoredVisibleForInspection(UiElement element) =>
-        element.StoredVisibility == VisibilityMode.Visible && IsInDisplayedBranch(element);
-
-    private static bool IsInDisplayedBranch(UiElement element)
-    {
-        for (UiNode? current = element; current is UiElement ancestor; current = current.Parent)
-            if (ancestor.StoredDisplay == LayoutDisplay.None) return false;
-        return true;
-    }
-
-    internal static string? FindTestingTarget(UiElement root, UiElement? resolvedDialogControl, string id,
-        CancellationToken token, out UiElement? found, out string? detail)
-    {
-        found = resolvedDialogControl;
-        detail = null;
-        if (resolvedDialogControl is not null)
-            return null;
-
-        int count = 0;
-        foreach (UiElement candidate in UiNode.EnumerateAllElements(root))
-        {
-            if (++count > MaximumObservedElements)
-            {
-                detail = "The live tree exceeds the observation limit.";
-                return "error";
-            }
-            token.ThrowIfCancellationRequested();
-            if (candidate.IsDisposed || candidate.IsDetaching || !string.Equals(candidate.Id, id, StringComparison.Ordinal))
-                continue;
-            if (found is not null)
-            {
-                detail = $"The ID occurs in both {DescribeTestingScope(found)} and {DescribeTestingScope(candidate)}.";
-                return "ambiguous";
-            }
-            found = candidate;
-        }
-        if (found is null) return "missing";
-        return null;
+        TestingObservation response = Reply("ok", page: page);
+        return JsonSerializer.SerializeToUtf8Bytes(response).Length <= TestingProtocol.MaximumPayload
+            ? response
+            : Reply("overflow", "The live inspection page envelope cannot fit in the protocol message limit.");
     }
 
     internal static bool IsVisibleForTesting(UiElement element)
@@ -535,11 +171,6 @@ public static partial class GubbTestHost
         ToggleButton toggleButton => new TestingControlValue("ToggleButton", IsChecked: toggleButton.IsChecked),
         _ => null
     };
-
-    internal static bool IsTestingElementFocused(UiElement element, ControlCoordinator coordinator) =>
-        element is SplitButton split
-            ? split.OwnsInputPart(split.PrimaryButton) && coordinator.IsFocusedControlForOwner(split.PrimaryButton)
-            : element.IsFocused;
 
     internal static TestingTextState CreateTestingTextState(TextBox textBox) => textBox.IsPassword
         ? new TestingTextState("TextBox", IsMasked: true, TextOmitted: true)
@@ -758,7 +389,8 @@ public static partial class GubbTestHost
                 TextStateProtocol = request.TextStateProtocol,
                 TextEditorScrollProtocol = request.TextEditorScrollProtocol,
                 AfterInputSequence = request.AfterInputSequence,
-                WaylandKeyboardProtocol = request.WaylandKeyboardProtocol
+                WaylandKeyboardProtocol = request.WaylandKeyboardProtocol,
+                X11KeyboardProtocol = request.X11KeyboardProtocol
             };
             if (request != allowedPopupRequest)
                 return new TestingObservation("invalid", Detail: "Anchored popup observation accepts only element, hit, control-state, text-state, editor-scroll and input-receipt fields.");
@@ -768,7 +400,8 @@ public static partial class GubbTestHost
                 {
                     AnchoredPopupRootIdentity = null,
                     AfterInputSequence = null,
-                    WaylandKeyboardProtocol = null
+                    WaylandKeyboardProtocol = null,
+                    X11KeyboardProtocol = null
                 }) != new TestingRequest())
                 return new TestingObservation("invalid", Detail: "A popup receipt-only continuation accepts only its pinned root identity, input sequence and optional Wayland keyboard request.");
         }
@@ -778,6 +411,12 @@ public static partial class GubbTestHost
             if (request.WaylandKeyboardProtocol != TestingProtocol.WaylandKeyboardProtocolName)
                 return new TestingObservation("unsupported", Detail: "The requested Wayland keyboard protocol is unsupported.");
             request = request with { WaylandKeyboardProtocol = null };
+        }
+        if (request.X11KeyboardProtocol is not null)
+        {
+            if (request.X11KeyboardProtocol != TestingProtocol.X11KeyboardProtocolName)
+                return new TestingObservation("unsupported", Detail: "The requested X11 keyboard protocol is unsupported.");
+            request = request with { X11KeyboardProtocol = null };
         }
         if (request.Id is "" || (request.X.HasValue != request.Y.HasValue) ||
             request.X is double x && (request.Id is null || !double.IsFinite(x) || !double.IsFinite(request.Y!.Value)))
@@ -1168,34 +807,30 @@ public static partial class GubbTestHost
 
     internal static TestingObservation ObserveControlInspection(TestingWindow window, UiRoot root,
         ControlCoordinator coordinator, LogicalBounds viewport, UiElement target, TestingRequest request,
-        int ownerThreadId, TestingWaylandObservation? wayland)
+        int ownerThreadId, CancellationToken token, TestingWaylandObservation? wayland, TestingX11Observation? x11)
     {
         TestingExactTargetReference currentReference = request.ExactTarget ??
-            CreateExactTargetReference(window.Id, root, target);
+            TestingElementReader.CreateExactTargetReference(window.Id, root, target);
         bool enabled = ControlEnabledState.IsEnabled(target);
-        bool visible = IsStoredVisibleForInspection(target);
+        bool visible = TestingElementReader.IsStoredVisibleForInspection(target);
         TestingBounds? clippedBounds = null;
-        if (visible && coordinator.TryGetObservationPlacement(target, out LogicalBounds placed,
-            out LogicalBounds ancestorClip))
-            clippedBounds = ToTestingBounds(placed.Intersect(ancestorClip).Intersect(viewport));
+        if (TestingElementReader.TryGetObservationPlacement(target, coordinator, viewport,
+            out _, out _, out LogicalBounds clipped))
+            clippedBounds = TestingElementReader.ToTestingBounds(clipped);
 
-        var element = new TestingElement(request.Id, target.TestingControlKind, GetTestingScope(target),
-            enabled, visible, IsTestingElementFocused(target, coordinator), null, false,
+        var element = new TestingElement(request.Id, target.TestingControlKind, TestingElementReader.GetTestingScope(target),
+            enabled, visible, TestingElementReader.IsTestingElementFocused(target, coordinator), null, false,
             null, null, clippedBounds?.Left, clippedBounds?.Top, clippedBounds?.Width, clippedBounds?.Height);
-
-        bool IsInsideTextEditor(UiElement candidate)
-        {
-            for (UiElement? current = candidate; current is not null; current = current.Parent)
-                if (current is TextBox or TextEditor or ComboBox)
-                    return true;
-            return false;
-        }
 
         string? requestedRegionKey = request.ControlInspectionRegionKey;
         TestingObservation Reply(string status, TestingControlInspection? inspection = null, string? detail = null) =>
-            ControlInspectionReply(status, window, element, currentReference, inspection, detail, requestedRegionKey) with { Wayland = wayland };
+            ControlInspectionReply(status, window, element, currentReference, inspection, detail, requestedRegionKey) with
+            { Wayland = wayland, X11 = x11 };
 
-        if (IsInsideTextEditor(target))
+        TestingElementReader.ControlInspectionRead read =
+            TestingElementReader.CaptureControlInspection(root, target, currentReference, request.Id,
+                ownerThreadId, coordinator, token);
+        if (read.IsInsideTextEditor)
         {
             if (requestedRegionKey is not null)
                 return Reply("unsupported", detail: "Inspection regions are unavailable inside a text editor.");
@@ -1203,52 +838,12 @@ public static partial class GubbTestHost
                 "Inspection values are unavailable inside a text editor."));
         }
 
-        long identity = TestingIdentity(target);
-        long attachment = target.AttachmentVersion;
-        long rootIdentity = TestingIdentity(root);
-        long rootAttachment = root.AttachmentVersion;
-        ControlInspectionSnapshot snapshot;
-        string? failureDetail = null;
-        bool duplicateRegionName = false;
-        try
-        {
-            LogicalBounds? localContentBounds = null;
-            if (target is Control targetControl && coordinator.TryGetObservationPlacement(target,
-                out _, out _))
-            {
-                LogicalBounds placedContent = coordinator.GetContentBounds(targetControl);
-                localContentBounds = new LogicalBounds(0, 0, placedContent.Width, placedContent.Height);
-            }
-
-            snapshot = target is Control control
-                ? control.CaptureInspection(localContentBounds)
-                : new ControlInspectionSnapshot(Array.Empty<ControlInspectionValue>(), Array.Empty<ControlInspectionRegion>());
-        }
-        catch (ControlInspectionDeclarationException error)
-        {
-            snapshot = new ControlInspectionSnapshot(Array.Empty<ControlInspectionValue>(), Array.Empty<ControlInspectionRegion>());
-            failureDetail = error.Message;
-            duplicateRegionName = error.DuplicateRegionName;
-        }
-        catch (Exception)
-        {
-            snapshot = new ControlInspectionSnapshot(Array.Empty<ControlInspectionValue>(), Array.Empty<ControlInspectionRegion>());
-            failureDetail = "The selected control's inspection contribution failed.";
-        }
-
-        if (target.IsDisposed || target.IsDetaching || target.AttachmentVersion != attachment ||
-            TestingIdentity(target) != identity || target.OwnerThreadId != ownerThreadId ||
-            TestingIdentity(root) != rootIdentity || root.AttachmentVersion != rootAttachment ||
-            !coordinator.HasCompletedObservationLayout ||
-            !IsWithinRoot(target, root) || request.Id is not null &&
-            !string.Equals(request.Id, target.Id, StringComparison.Ordinal))
+        if (read.IsStale)
             return Reply("stale", detail: "The selected control changed or detached during its inspection.");
 
-        long? currentParentIdentity = target.Parent is { } currentParent ? TestingIdentity(currentParent) : null;
-        long? currentNearestInstanceIdentity = FindNearestInstanceIdentity(target);
-        if (request.ExactTarget is not null && (currentParentIdentity != request.ExactTarget.ParentIdentity ||
-            currentNearestInstanceIdentity != request.ExactTarget.NearestInstanceIdentity))
-            return Reply("stale", detail: "The selected control moved during its inspection.");
+        ControlInspectionSnapshot snapshot = read.Snapshot;
+        string? failureDetail = read.FailureDetail;
+        bool duplicateRegionName = read.DuplicateRegionName;
 
         if (requestedRegionKey is not null && duplicateRegionName)
             return Reply("ambiguous", detail: "The selected control declared this inspection region more than once.");
@@ -1274,12 +869,6 @@ public static partial class GubbTestHost
         return Reply("ok", new TestingControlInspection("failed", Array.Empty<TestingControlInspectionValue>(),
             "The selected control's inspection values exceed the protocol message limit."));
 
-        static bool IsWithinRoot(UiElement element, UiRoot root)
-        {
-            for (UiNode? current = element; current is not null; current = current.Parent)
-                if (ReferenceEquals(current, root)) return true;
-            return false;
-        }
     }
 
     private static TestingObservation ObserveControlInspectionRegion(TestingWindow window, UiRoot root,
@@ -1302,11 +891,11 @@ public static partial class GubbTestHost
         if (!coordinator.HasCompletedObservationLayout)
             return Reply("unavailable", "The selected control has no current committed placement.");
 
-        if (!TryGetInspectionRegionGeometry(control, region, coordinator, viewport,
+        if (!TestingElementReader.TryGetInspectionRegionGeometry(control, region, coordinator, viewport,
             out LogicalBounds visibleRegion))
             return Reply("unavailable", "The selected control has no current committed region placement.");
         LogicalBounds localRegion = region.Bounds;
-        if (!ControlEnabledState.IsEnabled(control) || !IsStoredVisibleForInspection(target) ||
+        if (!ControlEnabledState.IsEnabled(control) || !TestingElementReader.IsStoredVisibleForInspection(target) ||
             window.InputBlocked || !coordinator.TryGetDisplayPlacement(control, out _, out LogicalBounds hitClip,
                 completedLayoutOnly: true))
             return Reply("unavailable", "The selected inspection region is not currently available for input.");
@@ -1323,10 +912,10 @@ public static partial class GubbTestHost
             return Reply("unavailable", "The requested point is not inside the current inspection region hit target.");
 
         if (control.IsDisposed || control.IsDetaching || control.AttachmentVersion != exact.Attachment ||
-            TestingIdentity(control) != exact.Identity || control.OwnerThreadId != ownerThreadId ||
+            TestingElementReader.TestingIdentity(control) != exact.Identity || control.OwnerThreadId != ownerThreadId ||
             !coordinator.HasCompletedObservationLayout || !IsWithinRoot(control, root) ||
-            (control.Parent is { } currentParent ? TestingIdentity(currentParent) : null) != exact.ParentIdentity ||
-            FindNearestInstanceIdentity(control) != exact.NearestInstanceIdentity ||
+            (control.Parent is { } currentParent ? TestingElementReader.TestingIdentity(currentParent) : null) != exact.ParentIdentity ||
+            TestingElementReader.FindNearestInstanceIdentity(control) != exact.NearestInstanceIdentity ||
             !coordinator.TryGetDisplayPlacement(control, out _, out LogicalBounds currentClip, completedLayoutOnly: true) ||
             !currentClip.Contains(admitted.X, admitted.Y) ||
             !coordinator.IsCurrentActualHit(control, admitted.X, admitted.Y, admitted.ContentRevision))
@@ -1336,8 +925,8 @@ public static partial class GubbTestHost
         {
             Regions =
             [
-                new TestingControlInspectionRegion(region.Name, ToTestingBounds(localRegion),
-                    ToTestingBounds(visibleRegion))
+                new TestingControlInspectionRegion(region.Name, TestingElementReader.ToTestingBounds(localRegion),
+                    TestingElementReader.ToTestingBounds(visibleRegion))
             ]
         };
         TestingElement hitElement = element with { HitX = admitted.X, HitY = admitted.Y };
@@ -1360,31 +949,15 @@ public static partial class GubbTestHost
     {
         if (target is not Control control)
             return snapshot.Regions.Select(region => new TestingControlInspectionRegion(region.Name,
-                ToTestingBounds(region.Bounds), null)).ToArray();
+                TestingElementReader.ToTestingBounds(region.Bounds), null)).ToArray();
 
         return snapshot.Regions.Select(region =>
         {
-            bool hasPlacement = TryGetInspectionRegionGeometry(control, region, coordinator, viewport,
+            bool hasPlacement = TestingElementReader.TryGetInspectionRegionGeometry(control, region, coordinator, viewport,
                 out LogicalBounds clipped);
-            return new TestingControlInspectionRegion(region.Name, ToTestingBounds(region.Bounds),
-                hasPlacement ? ToTestingBounds(clipped) : null);
+            return new TestingControlInspectionRegion(region.Name, TestingElementReader.ToTestingBounds(region.Bounds),
+                hasPlacement ? TestingElementReader.ToTestingBounds(clipped) : null);
         }).ToArray();
-    }
-
-    private static bool TryGetInspectionRegionGeometry(Control control, ControlInspectionRegion region,
-        ControlCoordinator coordinator, LogicalBounds viewport, out LogicalBounds clippedRegion)
-    {
-        clippedRegion = default;
-        if (!coordinator.TryGetObservationPlacement(control, out _, out LogicalBounds ancestorClip))
-            return false;
-
-        LogicalBounds sourceContent = coordinator.GetContentBounds(control);
-        if (!coordinator.TryGetProjectedContentBounds(control, out LogicalBounds displayedContent)) return false;
-        LogicalBounds sourceRegion = new(sourceContent.X + region.Bounds.X, sourceContent.Y + region.Bounds.Y,
-            region.Bounds.Width, region.Bounds.Height);
-        LogicalBounds displayedRegion = coordinator.GetDisplayTransform(control).Map(sourceRegion);
-        clippedRegion = displayedRegion.Intersect(displayedContent).Intersect(ancestorClip).Intersect(viewport);
-        return true;
     }
 
     private static TestingObservation? ValidateComboBoxEditorRequest(TestingRequest request)
@@ -1463,6 +1036,9 @@ public static partial class GubbTestHost
         if (request.WaylandKeyboardProtocol is not null &&
             request.WaylandKeyboardProtocol != TestingProtocol.WaylandKeyboardProtocolName)
             return ExactTargetReply("unsupported", detail: "The exact target request uses an unsupported Wayland keyboard protocol.", exactTarget: exact);
+        if (request.X11KeyboardProtocol is not null &&
+            request.X11KeyboardProtocol != TestingProtocol.X11KeyboardProtocolName)
+            return ExactTargetReply("unsupported", detail: "The exact target request uses an unsupported X11 keyboard protocol.", exactTarget: exact);
         if (request.AfterInputSequence is < 0 || request.TextStateProtocol is not null &&
             (request.X.HasValue || request.TextEditorScrollProtocol is not null) ||
             request.ControlStateProtocol is not null &&
@@ -1490,7 +1066,8 @@ public static partial class GubbTestHost
             ControlStateProtocol = request.ControlStateProtocol,
             TextEditorScrollProtocol = request.TextEditorScrollProtocol,
             AfterInputSequence = request.AfterInputSequence,
-            WaylandKeyboardProtocol = request.WaylandKeyboardProtocol
+            WaylandKeyboardProtocol = request.WaylandKeyboardProtocol,
+            X11KeyboardProtocol = request.X11KeyboardProtocol
         };
         if (withoutExactTarget != permitted)
             return ExactTargetReply("invalid", detail: "Exact targets support only ordinary element, coordinate, text-state and control-state requests.", exactTarget: exact);
@@ -1610,7 +1187,7 @@ public static partial class GubbTestHost
         private Control? _toolTipTarget;
         private TestingToolTipAppearance? _toolTipAppearance;
         private string? _toolTipDiagnostic;
-        private string? _waylandMarker;
+        private string? _linuxSurfaceMarker;
         private UiFrameCapture? _performanceCapture;
         private volatile PerformanceCaptureOwner _performanceCaptureOwner;
 
@@ -1621,13 +1198,18 @@ public static partial class GubbTestHost
             Application
         }
 
-        internal void Start(string pipeName, TestingHello hello, IUiTestingWaylandWindow? native, string? marker)
+        internal void Start(string pipeName, TestingHello hello, IUiTestingWaylandWindow? wayland,
+            IUiTestingX11Window? x11, string? marker)
         {
             CancellationToken token = _lifetime.Token;
             try
             {
-                _waylandMarker = marker;
-                if (marker is not null) native!.StartTestingObservation(marker, token);
+                _linuxSurfaceMarker = wayland is not null || x11 is not null ? marker : null;
+                if (marker is not null)
+                {
+                    if (wayland is not null) wayland.StartTestingObservation(marker, token);
+                    else x11!.StartTestingObservation(marker, token);
+                }
                 _ = Task.Run(() => RunAsync(pipeName, hello, token));
             }
             catch
@@ -1851,9 +1433,9 @@ public static partial class GubbTestHost
             const string protocol = TestingProtocol.SurfaceScreenshotProtocolName;
             if (request.SurfaceScreenshotProtocol != protocol ||
                 (request with { SurfaceScreenshotProtocol = null }) != new TestingRequest())
-                return (new TestingObservation("invalid", Detail: "Wayland surface screenshot requests accept no other fields."), null);
-            if (_waylandMarker is null)
-                return (new TestingObservation("unsupported", Detail: "Surface pixel capture is available only for an authenticated Wayland window."), null);
+                return (new TestingObservation("invalid", Detail: "Linux surface screenshot requests accept no other fields."), null);
+            if (_linuxSurfaceMarker is null)
+                return (new TestingObservation("unsupported", Detail: "Surface pixel capture is available only for an authenticated Linux window."), null);
 
             var reply = new TaskCompletionSource<(TestingObservation, TestingSurfacePixels?)>(
                 TaskCreationOptions.RunContinuationsAsynchronously);
@@ -1863,17 +1445,24 @@ public static partial class GubbTestHost
                 try
                 {
                     TestingObservation before = window.ObserveForTesting(_windowId, new TestingRequest(), token);
-                    if (before.Status != "ok" || before.Window is not { Host: "Wayland", Handle: 0 } observedWindow ||
-                        before.Wayland is not { SurfaceId: > 0 } wayland || wayland.Marker != _waylandMarker ||
-                        wayland.RequestedTitle != _waylandMarker || wayland.TitleRevision != 0)
+                    bool authenticatedWayland = _linuxSurfaceMarker is { } expectedWaylandMarker &&
+                        before.Window is { Host: "Wayland", Handle: 0 } &&
+                        before.Wayland is { SurfaceId: > 0 } wayland && wayland.Marker == expectedWaylandMarker &&
+                        wayland.RequestedTitle == expectedWaylandMarker && wayland.TitleRevision == 0;
+                    bool authenticatedX11 = _linuxSurfaceMarker is { } expectedX11Marker &&
+                        before.Window is { Host: "X11", Handle: 0 } &&
+                        before.X11 is { WindowId: > 0 } x11 && x11.Marker == expectedX11Marker &&
+                        x11.RequestedTitle == expectedX11Marker && x11.TitleRevision == 0;
+                    if (before.Status != "ok" || before.Window is not { } observedWindow ||
+                        (!authenticatedWayland && !authenticatedX11))
                     {
                         reply.TrySetResult((before.Status == "ok"
-                            ? before with { Status = "stale", Detail = "The authenticated Wayland surface changed before pixel capture." }
+                            ? before with { Status = "stale", Detail = "The authenticated Linux window changed before pixel capture." }
                             : before, null));
                         return;
                     }
 
-                    Task<TestingSurfacePixels> capture = window.CaptureWaylandSurfacePixelsForTestingAsync(token);
+                    Task<TestingSurfacePixels> capture = window.CaptureLinuxSurfacePixelsForTestingAsync(token);
                     _ = CompleteCaptureAsync(capture, before with { Window = observedWindow }, reply, token);
                 }
                 catch (Exception error)
@@ -1907,6 +1496,11 @@ public static partial class GubbTestHost
             catch (OperationCanceledException) when (token.IsCancellationRequested)
             {
                 reply.TrySetCanceled(token);
+            }
+            catch (NotSupportedException error)
+            {
+                reply.TrySetResult((new TestingObservation("unsupported",
+                    Detail: $"The active renderer does not support surface pixel readback ({error.GetType().Name})."), null));
             }
             catch (Exception error)
             {
@@ -2098,7 +1692,7 @@ public static partial class GubbTestHost
                 if (ownerSurfaceId is not null && childSurfaceId is not null && ownerSurfaceId == childSurfaceId)
                     return new TestingObservation("unsupported", Detail: "The owned Wayland window did not expose a distinct authenticated surface.");
 
-                var scope = new TestingOwnedWindowScope(rootId, TestingIdentity(selectedRootElement), selectedRootElement.AttachmentVersion,
+                var scope = new TestingOwnedWindowScope(rootId, TestingElementReader.TestingIdentity(selectedRootElement), selectedRootElement.AttachmentVersion,
                     childWindowId, childWindow.Host == "Win32" ? childWindow.Handle : null, childSurfaceId,
                     owner.Host == "Win32" ? owner.Handle : null, ownerSurfaceId);
                 return childObservation with { OwnedWindow = scope };
@@ -2120,7 +1714,7 @@ public static partial class GubbTestHost
                 return new TestingObservation(currentSelection, Detail: currentDetail);
             UiWindow selectedChildWindow = selectedChild ?? throw new InvalidDataException("Owned-window scope lookup omitted its unique child.");
             UiElement verifiedRoot = currentRoot ?? throw new InvalidDataException("Owned-window scope lookup omitted its exact root.");
-            if (TestingIdentity(verifiedRoot) != request.RootIdentity || verifiedRoot.AttachmentVersion != request.RootAttachment)
+            if (TestingElementReader.TestingIdentity(verifiedRoot) != request.RootIdentity || verifiedRoot.AttachmentVersion != request.RootAttachment)
                 return new TestingObservation("stale", Detail: "The selected owned window root has been replaced.");
 
             TestingObservation ownerNow = window.ObserveForTesting(_windowId, new TestingRequest(), token);
@@ -2190,7 +1784,7 @@ public static partial class GubbTestHost
             {
                 if (candidate.State != UiWindowState.Open || !ReferenceEquals(candidate.Owner, window) ||
                     candidate.IsOwnerModalChild) continue;
-                string? failure = FindTestingTarget(candidate.Content.Root, null, rootId, token,
+                string? failure = TestingElementReader.FindTestingTarget(candidate.Content.Root, null, rootId, token,
                     out UiElement? root, out string? candidateDetail);
                 if (failure == "missing") continue;
                 if (failure is not null)
@@ -2324,7 +1918,7 @@ public static partial class GubbTestHost
                     Detail: "Only the currently attached, explicitly registered tool-tip fixture target can be observed.")
                 { ToolTipProtocol = protocol };
 
-            long identity = TestingIdentity(optedTarget);
+            long identity = TestingElementReader.TestingIdentity(optedTarget);
             long attachment = optedTarget.AttachmentVersion;
             long geometryRevision = baseline.Window.Revision;
             if (pin is { } expected && (expected.ElementIdentity != identity || expected.Attachment != attachment ||
@@ -2483,7 +2077,8 @@ public static partial class GubbTestHost
                 prior.Role == role.ToString() && prior.Title == request.DialogTitle ? prior.WindowId : Guid.NewGuid().ToString("N");
             TestingObservation observation = child.ObserveForTesting(childWindowId, new TestingRequest
             {
-                WaylandKeyboardProtocol = request.WaylandKeyboardProtocol
+                WaylandKeyboardProtocol = request.WaylandKeyboardProtocol,
+                X11KeyboardProtocol = request.X11KeyboardProtocol
             }, token);
             if (observation.Status == "closed") return DialogReply("not-ready");
             if (observation.Status != "ok")
@@ -3143,7 +2738,7 @@ public static partial class GubbTestHost
                     PointerY = activePicker is not null ? popupPointer?.Y : request.Y.HasValue ? window.PointerY : null
                 };
             }
-            var dateElement = new TestingElement(request.Id!, found.TestingControlKind, GubbTestHost.GetTestingScope(found),
+            var dateElement = new TestingElement(request.Id!, found.TestingControlKind, TestingElementReader.GetTestingScope(found),
                 ControlEnabledState.IsEnabled(found), GubbTestHost.IsVisibleForTesting(found), found.IsFocused,
                 null, false, null, null, null, null, null, null);
             return new TestingObservation("ok", window, dateElement)
@@ -3166,20 +2761,20 @@ public static partial class GubbTestHost
                 LogicalBounds? clippedBounds = null;
                 bool stateEnabled = ControlEnabledState.IsEnabled(found);
                 bool stateVisible = GubbTestHost.IsVisibleForTesting(found);
-                (string captionStatus, string? caption) = GubbTestHost.GetLiveCaption(found, stateVisible);
+                (string captionStatus, string? caption) = TestingElementReader.GetLiveCaption(found, stateVisible);
                 bool pointerCandidateEligible = false;
-                if (coordinator.TryGetObservationPlacement(found, out LogicalBounds placed, out LogicalBounds stateClip))
+                if (TestingElementReader.TryGetObservationPlacement(found, coordinator, viewport,
+                    out LogicalBounds placed, out _, out LogicalBounds visibleBounds))
                 {
                     stateBounds = placed;
-                    LogicalBounds visibleBounds = placed.Intersect(stateClip).Intersect(viewport);
                     clippedBounds = visibleBounds;
                     if (found is Control stateControl && stateEnabled && stateVisible && !inputBlocked &&
                         visibleBounds.Width > 0 && visibleBounds.Height > 0)
                         pointerCandidateEligible = GubbTestHost.FindTestHit(coordinator, stateControl, visibleBounds, request) is not null;
                 }
                 static TestingBounds ToBounds(LogicalBounds value) => new(value.X, value.Y, value.Width, value.Height);
-                long identity = GubbTestHost.TestingIdentity(found);
-                bool stateFocused = GubbTestHost.IsTestingElementFocused(found, coordinator);
+                long identity = TestingElementReader.TestingIdentity(found);
+                bool stateFocused = TestingElementReader.IsTestingElementFocused(found, coordinator);
                 SplitContainer.TestingObservation? splitObservation = found is SplitContainer observedSplitContainer &&
                     GubbTestHost.TryGetTestingSplitObservation(observedSplitContainer, coordinator, out SplitContainer.TestingObservation currentSplitObservation)
                         ? currentSplitObservation : null;
@@ -3210,7 +2805,7 @@ public static partial class GubbTestHost
                             stateEnabled, stateVisible, inputBlocked, coordinator, facts, surfaceVisible, splitObservation, splitState)
                         : null
                 };
-                var stateElement = new TestingElement(request.Id, found.TestingControlKind, GubbTestHost.GetTestingScope(found),
+                var stateElement = new TestingElement(request.Id, found.TestingControlKind, TestingElementReader.GetTestingScope(found),
                     stateEnabled, stateVisible, stateFocused, null, false, null, null,
                     clippedBounds?.X, clippedBounds?.Y, clippedBounds?.Width, clippedBounds?.Height);
                 return new TestingObservation("ok", window, stateElement)
@@ -3355,7 +2950,7 @@ public static partial class GubbTestHost
                     ActiveScrollGestureDragging = gestureId == 0 ? null : gestureDragging,
                     ScrollContinuationAdmitted = scrollContinuationAdmitted,
                     SelectionContinuationAdmitted = selectionContinuationAdmitted,
-                    ElementIdentity = TestingIdentity(editor),
+                    ElementIdentity = TestingElementReader.TestingIdentity(editor),
                     SelectionGestureGeneration = coordinator.TryGetTextEditorSelectionGesture(editor, out long selectionGestureGeneration)
                         ? selectionGestureGeneration : null
                 },

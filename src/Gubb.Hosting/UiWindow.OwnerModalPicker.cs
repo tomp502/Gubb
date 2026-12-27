@@ -110,8 +110,7 @@ public sealed partial class UiWindow
     {
         VerifyOpen();
         UiNativeTargetKind kind = _native?.Target.Kind ?? throw new InvalidOperationException("The window is not open.");
-        UiFrameMode effectiveFrame = _rendering.Factory.ResolveFrame(kind, requestedFrame);
-        _rendering.Factory.ValidateOrdinaryFrame(kind, effectiveFrame);
+        _rendering.Factory.ValidateOrdinaryFrame(kind, requestedFrame);
     }
 
     internal bool TryGetOwnerModalTestingChild(out UiWindow child, out OwnerModalTestingRole role, out long revision)

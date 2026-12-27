@@ -1,4 +1,4 @@
-$script:GubbSdkPackageIds = @('Gubb.Windows', 'Gubb.Wayland', 'Gubb.Build', 'Gubb.UiPilot')
+$script:GubbSdkPackageIds = @('Gubb.Windows', 'Gubb.Linux', 'Gubb.Build', 'Gubb.UiPilot')
 $script:GubbSdkDevelopmentVersionPattern = '^0\.1\.0-dev\.(?<series>0|[1-9][0-9]*)\.(?<revision>0|[1-9][0-9]*)$'
 
 function Get-GubbStarterPlatformReferences {
@@ -7,11 +7,11 @@ function Get-GubbStarterPlatformReferences {
 
     $references = @($Project.SelectNodes("//*[local-name()='PackageReference']"))
     $platformReferences = @{}
-    foreach ($id in @('Gubb.Windows', 'Gubb.Wayland')) {
+    foreach ($id in @('Gubb.Windows', 'Gubb.Linux')) {
         $selectedReferences = @($references | Where-Object { $_.GetAttribute('Include') -ceq $id })
         if ($selectedReferences.Count -ne 1) { throw "Starter must contain exactly one conditional $id package reference; found $($selectedReferences.Count)." }
         $reference = $selectedReferences[0]
-        $expectedPlatform = if ($id -ceq 'Gubb.Windows') { 'Win32' } else { 'Wayland' }
+        $expectedPlatform = if ($id -ceq 'Gubb.Windows') { 'Win32' } else { 'Linux' }
         $conditionPattern = '^\s*([''""])\$\(GubbStarterPlatform\)\1\s*==\s*([''""])' +
             [regex]::Escape($expectedPlatform) + '\2\s*$'
         if ($reference.GetAttribute('Condition') -cnotmatch $conditionPattern) {
@@ -31,7 +31,7 @@ function Test-GubbStarterProjectPin {
     )
 
     $platformReferences = Get-GubbStarterPlatformReferences -Project $Project
-    foreach ($id in @('Gubb.Windows', 'Gubb.Wayland')) {
+    foreach ($id in @('Gubb.Windows', 'Gubb.Linux')) {
         $reference = $platformReferences[$id]
         if ($reference.GetAttribute('Version') -cne "[$Version]") {
             throw "Starter project does not pin $id to [$Version]."
@@ -82,7 +82,7 @@ function New-GubbPreparedStarter {
     $projectPath = Join-Path $destinationRoot 'Gubb.Starter.csproj'
     [xml]$project = Get-Content -LiteralPath $projectPath -Raw
     $platformReferences = Get-GubbStarterPlatformReferences -Project $project
-    foreach ($id in @('Gubb.Windows', 'Gubb.Wayland')) {
+    foreach ($id in @('Gubb.Windows', 'Gubb.Linux')) {
         $reference = $platformReferences[$id]
         $reference.SetAttribute('Version', "[$Version]")
     }
@@ -285,21 +285,21 @@ function Test-GubbSdkCandidate {
             New-GubbPreparedStarter -SourceRoot $source -Destination $defaultStarter -Version $Version
         }
         [xml]$preparedProject = Get-Content -LiteralPath (Join-Path $preparedStarterRoot 'Gubb.Starter.csproj') -Raw
-        foreach ($id in @('Gubb.Windows', 'Gubb.Wayland')) {
+        foreach ($id in @('Gubb.Windows', 'Gubb.Linux')) {
             $platformReferences = @($preparedProject.SelectNodes("//*[local-name()='PackageReference' and @Include='$id']"))
             if ($platformReferences.Count -ne 1 -or $platformReferences[0].GetAttribute('Version') -cne "[$Version]") { throw "Prepared starter must pin exactly one $id reference to $Version." }
-            $expectedPlatform = if ($id -ceq 'Gubb.Windows') { 'Win32' } else { 'Wayland' }
+            $expectedPlatform = if ($id -ceq 'Gubb.Windows') { 'Win32' } else { 'Linux' }
             if ($platformReferences[0].GetAttribute('Condition') -notmatch [regex]::Escape($expectedPlatform)) { throw "$id prepared starter reference has the wrong platform condition." }
         }
         $preparedManifest = Get-Content -LiteralPath (Join-Path $preparedStarterRoot '.config/dotnet-tools.json') -Raw | ConvertFrom-Json
         if ($null -eq $preparedManifest.tools.'Gubb.Build' -or $preparedManifest.tools.'Gubb.Build'.version -cne $Version) { throw "Prepared starter must pin Gubb.Build to $Version." }
 
-        foreach ($platform in @('Win32', 'Wayland')) {
+        foreach ($platform in @('Win32', 'Linux')) {
             $root = Join-Path $verification "consumer-$platform"
             New-Item -ItemType Directory -Path $root -Force | Out-Null
             Copy-Item -LiteralPath $preparedStarterRoot -Destination (Join-Path $root 'Gubb.Starter') -Recurse -Force
             $projectPath = Join-Path $root 'Gubb.Starter/Gubb.Starter.csproj'
-            $expectedRuntime = if ($platform -eq 'Win32') { 'Gubb.Windows' } else { 'Gubb.Wayland' }
+            $expectedRuntime = if ($platform -eq 'Win32') { 'Gubb.Windows' } else { 'Gubb.Linux' }
             $manifestPath = Join-Path $root 'Gubb.Starter/.config/dotnet-tools.json'
             Copy-Item -LiteralPath $config -Destination (Join-Path $root 'NuGet.Config')
 
@@ -324,7 +324,7 @@ function Test-GubbSdkCandidate {
             $assetsPath = Join-Path $projectDirectory 'obj/project.assets.json'
             $assets = Get-Content -LiteralPath $assetsPath -Raw | ConvertFrom-Json
             if (@($assets.libraries.PSObject.Properties | Where-Object { $_.Name -like 'Gubb.UiPilot/*' }).Count -ne 0) { throw "$platform starter unexpectedly resolves Gubb.UiPilot." }
-            $runtimeId = if ($platform -eq 'Win32') { 'Gubb.Windows' } else { 'Gubb.Wayland' }
+            $runtimeId = if ($platform -eq 'Win32') { 'Gubb.Windows' } else { 'Gubb.Linux' }
             $resolved = [System.Collections.Generic.List[object]]::new()
             $runtimeRecord = Get-GubbRestoredPackage -Assets $assets -Id $runtimeId -Version $Version -PackageCache $env:NUGET_PACKAGES
             $toolRecord = Get-GubbCachedPackage -Id 'Gubb.Build' -Version $Version -PackageCache $env:NUGET_PACKAGES
@@ -351,12 +351,12 @@ function Test-GubbSdkCandidate {
             })
         }
 
-        foreach ($platform in @('Win32', 'Wayland')) {
+        foreach ($platform in @('Win32', 'Linux')) {
             $formRoot = Join-Path $verification "consumer-GubbForm-$platform"
             New-Item -ItemType Directory -Path $formRoot -Force | Out-Null
             Copy-Item -LiteralPath (Join-Path $source 'global.json') -Destination $formRoot
             Copy-Item -LiteralPath $config -Destination (Join-Path $formRoot 'NuGet.Config')
-            $runtimeId = if ($platform -eq 'Win32') { 'Gubb.Windows' } else { 'Gubb.Wayland' }
+            $runtimeId = if ($platform -eq 'Win32') { 'Gubb.Windows' } else { 'Gubb.Linux' }
             $tfm = if ($platform -eq 'Win32') { 'net10.0-windows' } else { 'net10.0' }
             $rid = if ($platform -eq 'Win32') { 'win-x64' } else { 'linux-x64' }
             $formProject = @'
@@ -474,7 +474,7 @@ function Test-GubbSdkCandidate {
         if (-not (Test-Path -LiteralPath $driverAssembly -PathType Leaf)) { throw 'Testing package API consumer assembly was not compiled.' }
         $driver = [pscustomobject]@{ Project = (Join-Path $driverRoot 'TestingConsumer.csproj'); Assets = $driverAssetsPath; Assembly = $driverAssembly; PackageAssembly = $driverPackageAssembly[0].FullName; RuntimeIdentifier = 'win-x64'; ResolvedPackages = @($driverResolved); AppLaunched = $false; Logs = @('testing-restore.log', 'testing-build.log') }
 
-        foreach ($id in @('Gubb.Windows', 'Gubb.Wayland', 'Gubb.UiPilot')) {
+        foreach ($id in @('Gubb.Windows', 'Gubb.Linux', 'Gubb.UiPilot')) {
             $entries = @($packageById[$id].Entries)
             $libraryAssemblies = @($entries | Where-Object { $_ -match '^lib/[^/]+/Gubb(?:\.[^/]+)?\.dll$' })
             if ($id -ne 'Gubb.UiPilot' -and $libraryAssemblies.Count -eq 0) { throw "$id archive has no direct framework assemblies under lib/<tfm>." }
@@ -483,7 +483,7 @@ function Test-GubbSdkCandidate {
                 if (@($entries | Where-Object { $_ -ceq $xmlEntry }).Count -ne 1) { throw "$id archive must contain exactly one direct XML documentation file for $assemblyEntry." }
             }
         }
-        foreach ($id in @('Gubb.Windows', 'Gubb.Wayland')) {
+        foreach ($id in @('Gubb.Windows', 'Gubb.Linux')) {
             $entries = @($packageById[$id].Entries)
             foreach ($requiredEntry in @('build/Gubb.Packaging.Forms.targets', 'build/Gubb.Starter.Build.targets', 'tools/Gubb.Build/Gubb.Build.dll', 'tools/Gubb.Build/Gubb.Build.deps.json', 'tools/Gubb.Build/Gubb.Build.runtimeconfig.json', 'tools/Gubb.Notifications.Generator/Gubb.Notifications.Generator.dll')) {
                 if ($requiredEntry -notin $entries) { throw "$id archive is missing required build-time payload '$requiredEntry'." }

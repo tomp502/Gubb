@@ -519,7 +519,7 @@ public sealed class UiPreview : Control, IControlPointerGestureTarget
             VerifyCaptureIdentity(coordinator, capturedRoot, capturedRootAttachment, capturedViewport);
             bool frameCurrent = coordinator.IsPreviewFrameCurrent(frame);
             VerifyCaptureIdentity(coordinator, capturedRoot, capturedRootAttachment, capturedViewport);
-            if (frameCurrent && CanReuseForPreview(frame))
+            if (frameCurrent && frame.CanReuseForPreview())
             {
                 var owner = new CachedPreviewFrame(coordinator, capturedRoot, capturedRootAttachment,
                     capturedViewport, frame);
@@ -624,64 +624,6 @@ public sealed class UiPreview : Control, IControlPointerGestureTarget
 
     private T EffectivePreviewValue<T>(StyleProperty<T> property, StyleDeclaration<T> fallback) =>
         TryGetEffectiveStyle(property, out EffectiveStyle<T> effective) ? effective.Value : fallback.Value.Value;
-
-    private static bool CanReuseForPreview(ControlFrame frame)
-    {
-        foreach (CapturedControl control in frame.Controls)
-            if (control.Origin is { } origin && !IsStockPreviewOrigin(origin)) return false;
-        foreach (CapturedControl control in frame.DrawOrder)
-        {
-            if (control.Origin is { } origin && !IsStockPreviewOrigin(origin)) return false;
-            if (control.Drawing is { } drawing && !IsImmutablePreviewDrawing(drawing)) return false;
-        }
-        return true;
-    }
-
-    private static bool IsStockPreviewOrigin(UiNode origin)
-    {
-        Type type = origin.GetType();
-        return type == typeof(Label) || type == typeof(Rectangle) || type == typeof(Button) ||
-            type == typeof(ListBox.DecoratedRowButton) ||
-            type == typeof(ToggleButton) || type == typeof(LinkLabel) || type == typeof(DropDownList) ||
-            type == typeof(CheckBox) || type == typeof(RadioButton) || type == typeof(Slider) || type == typeof(RangeSlider) ||
-            type == typeof(TextBox) || type == typeof(TextEditor) || type == typeof(ProgressBar) ||
-            type == typeof(Image) || type == typeof(TreeView);
-    }
-
-    private static bool IsImmutablePreviewDrawing(ControlDrawing drawing) => drawing switch
-    {
-        LabelDrawing label => label.Icon is null || IsImmutableCapturedIcon(label.Icon.Value),
-        PreparedLabelDrawing label => label.Layout is not null && (label.Icon is null || IsImmutableCapturedIcon(label.Icon.Value)),
-        PreparedInlineDrawing inline => inline.Layout is not null &&
-            inline.Palette is System.Collections.ObjectModel.ReadOnlyCollection<RgbaColor> &&
-            inline.Backgrounds is System.Collections.ObjectModel.ReadOnlyCollection<RgbaColor?> &&
-            inline.VisibleOwners is System.Collections.ObjectModel.ReadOnlyCollection<bool>,
-        RectangleDrawing => true,
-        RoundedOutlineDrawing => true,
-        ContourOutlineDrawing => true,
-        TreeViewBranchGuidesDrawing guides => guides.Cores is LogicalBounds[] && guides.Halos is LogicalBounds[],
-        ImageDrawing image => image.Source is null || IsImmutableCapturedIcon(image.Source.Value),
-        ButtonDrawing button => (button.Icon is null || IsImmutableCapturedIcon(button.Icon.Value)) &&
-            (button.LeadingArtwork is not { } leadingArtwork ||
-                (leadingArtwork.Image is null || leadingArtwork.Image is DecodedRasterImage) &&
-                (leadingArtwork.FallbackImage is null || IsImmutableCapturedIcon(leadingArtwork.FallbackImage.Value))) &&
-            (button.ButtonArtworkImage is null || IsImmutableCapturedIcon(button.ButtonArtworkImage.Value)) &&
-            (button.ChoiceArtwork?.MarkImage is null || IsImmutableCapturedIcon(button.ChoiceArtwork.Value.MarkImage.Value)),
-        ToggleButtonDrawing => true,
-        LinkLabelDrawing => true,
-        DropDownListDrawing => true,
-        CheckBoxDrawing => true,
-        RadioButtonDrawing => true,
-        SliderDrawing or RangeSliderDrawing => true,
-        ProgressBarDrawing => true,
-        TextBoxDrawing textBox => textBox.Geometry is null || textBox.Geometry is TextEditorGeometry,
-        TextEditorDrawing editor => editor.Geometry is not null &&
-            (editor.PlaceholderGeometry is null || editor.PlaceholderGeometry is TextEditorGeometry) &&
-            (editor.HighlightingSnapshot is null || editor.HighlightingSnapshot is TextEditorHighlightingSnapshot),
-        _ => false
-    };
-
-    private static bool IsImmutableCapturedIcon(CapturedIcon icon) => icon.Source is RasterImage or SvgImage;
 
     private void InvalidateCachedFrame()
     {
@@ -2233,7 +2175,6 @@ public sealed partial class UiWindow : IDisposable
     private double? _minimumContentHeight;
     private bool _windowMinimumChangePending;
     private bool _applyingWindowMinimumChange;
-    private readonly UiFrameMode _requestedFrame;
     private readonly List<UiWindow> _ownedWindows = [];
     private UiPostHandle? _posts;
     private bool _rootRegistered;
@@ -2247,7 +2188,7 @@ public sealed partial class UiWindow : IDisposable
     internal UiWindow(UiContext context, UiRendering rendering, UiContent content, UiWindowOptions options, IUiContentBinding binding)
     { _context = context; _rendering = rendering; _content = content; _creationOptions = options;
       _minimumContentWidth = options.MinimumContentWidth; _minimumContentHeight = options.MinimumContentHeight;
-      _requestedFrame = options.Frame; _title = options.Title; _binding = binding;
+      _title = options.Title; _binding = binding;
       _lastNotifiedThemeAppearance = EffectiveThemeAppearance(content.Root.ThemeStyleSheets);
       _dragDrop = new UiDragDrop(content.Root, _ownerThread, () => _native?.ReleaseContentPointerCapture(), error =>
       { if (_native is not null) _native.CaptureCallbackError(error); else _context.CaptureFailure(error); },
@@ -2308,7 +2249,6 @@ public sealed partial class UiWindow : IDisposable
     internal UiWindow? Owner => _creationOptions.Owner;
     internal IReadOnlyList<UiWindow> OwnedWindows => _ownedWindows;
     internal UiWindowOptions CreationOptions => _creationOptions;
-    internal UiFrameMode RequestedFrame => _requestedFrame;
     internal UiNativeTargetKind NativeTargetKind => _native?.Target.Kind ??
         throw new InvalidOperationException("The window has no live native target.");
     private string? TimingDiagnosticsText => _timingReadHandle?.DiagnosticsText;
@@ -2329,9 +2269,7 @@ public sealed partial class UiWindow : IDisposable
     internal bool NativeIsOpen => _state == UiWindowState.Open;
     internal void ValidateNativeTarget(UiNativeTargetKind kind)
     {
-        UiFrameMode effectiveFrame = _rendering.Factory.ResolveFrame(kind, _requestedFrame);
-        _creationOptions = _creationOptions with { Frame = effectiveFrame };
-        _rendering.Factory.ValidateOrdinaryFrame(kind, effectiveFrame);
+        _rendering.Factory.ValidateOrdinaryFrame(kind, _creationOptions.Frame);
         if (!PreviewRootRegistry.TryGet(_content.Root, out var registration) || !ReferenceEquals(registration.Window, this) ||
             !ReferenceEquals(registration.Binding, _binding))
             throw new InvalidOperationException("The UI root is not reserved for this window.");
@@ -2647,8 +2585,6 @@ public sealed partial class UiWindow : IDisposable
         if (_binding is IUiCanvasContentBinding canvasBinding)
             canvasBinding.Connect(_posts, () => _native?.Invalidate());
         _renderSession = _rendering.Factory.Create(native.Target, _binding);
-        if (_binding is IUiCanvasContentBinding sessionCanvasBinding && _renderSession is IVulkanCanvasSession canvasSession)
-            sessionCanvasBinding.SetSuspend(canvasSession.SuspendCanvas);
         _coordinator = CreateHostedCoordinator(Content.Root, Changed, _renderSession, Content.Arrange,
             styleViewport: null, includeWindowCallbacks: true);
         _coordinator.BindDragDrop(_dragDrop);
@@ -2697,8 +2633,6 @@ public sealed partial class UiWindow : IDisposable
         _native!.Show();
         TryAuthoredAutofocus();
     }
-    internal bool Paint(UiNativePaintTarget? paintTarget = null) => PaintWithOutcome(paintTarget) != UiPaintOutcome.Retry;
-
     internal UiPaintOutcome PaintWithOutcome(UiNativePaintTarget? paintTarget = null)
     {
         DeferredStatePaint? deferred = null;
@@ -3714,7 +3648,6 @@ internal interface IUiRenderFactory
 {
     string DiagnosticsName => "unknown";
     bool SupportsRasterImages => false;
-    UiFrameMode ResolveFrame(UiNativeTargetKind kind, UiFrameMode requested) => requested;
     void Validate(UiNativeTargetKind kind, UiFrameMode frame);
     void ValidateOrdinaryFrame(UiNativeTargetKind kind, UiFrameMode frame) => Validate(kind, frame);
     void ValidatePreview(UiNativeTargetKind kind);
@@ -3755,13 +3688,11 @@ internal sealed class EmptyUiContentBinding : IUiContentBinding
 internal interface IUiCanvasContentBinding
 {
     void Connect(UiPostHandle posts, Action invalidate);
-    void SetSuspend(Action suspend);
     void SetDrawable(bool drawable);
     bool IsDrawable { get; }
     void SealWake();
     void Suspend();
 }
-internal interface IVulkanCanvasSession { void SuspendCanvas(); }
 internal interface IUiRetainedFailure { Exception Failure { get; } }
 internal sealed class UiRetainedFailureException(Exception failure) : Exception(
     "Vulkan initialisation retained dependent resources because completion could not be established.", failure), IUiRetainedFailure

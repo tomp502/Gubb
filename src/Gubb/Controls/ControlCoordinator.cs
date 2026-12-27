@@ -7,7 +7,12 @@ using System.Diagnostics;
 
 namespace Gubb.Controls;
 
-internal readonly record struct PointerClickInfo(uint Timestamp, uint TimeLimitMilliseconds, double RadiusX, double RadiusY);
+internal readonly record struct PointerClickInfo(uint Timestamp, uint TimeLimitMilliseconds, double RadiusX, double RadiusY,
+    double WindowX = 0, double WindowY = 0)
+{
+    internal bool IsWithinWindowTolerance(double windowX, double windowY) =>
+        Math.Abs(windowX - WindowX) <= RadiusX && Math.Abs(windowY - WindowY) <= RadiusY;
+}
 
 internal sealed class ControlCoordinator : IDisposable
 {
@@ -264,6 +269,9 @@ internal sealed class ControlCoordinator : IDisposable
     private bool _stateChanged;
     private bool _pointerInside;
     private double _pointerX, _pointerY;
+    private WeakReference<UiElement>? _resolvedPointerPositionTarget;
+    private long _resolvedPointerPositionAttachment;
+    private CustomControlPointerPosition? _lastResolvedPointerPosition;
     private bool _disposed;
     private bool _completingPointerClick;
     private bool _semanticInvocation;
@@ -1750,16 +1758,6 @@ internal sealed class ControlCoordinator : IDisposable
 
     private static DisplayTransform GetDisplayTransform(BlockLayoutResult layout, UiElement element) =>
         layout.GetDisplayTransform(element);
-
-    internal bool TryGetProjectedContentBounds(Control control, out LogicalBounds contentBounds)
-    {
-        VerifyOwnerThread();
-        contentBounds = default;
-        if (_disposed || control.IsDisposed || !IsInRoot(control) || !HasPlacement(control)) return false;
-        LogicalBounds sourceContent = GetContentBounds(control);
-        contentBounds = GetDisplayTransform(control).Map(sourceContent);
-        return IsFiniteBounds(contentBounds);
-    }
 
     private static bool TryGetProjectedGeometry(BlockLayoutResult layout, UiElement element,
         out LayoutBox bounds, out LogicalBounds clip)
@@ -3442,7 +3440,27 @@ internal sealed class ControlCoordinator : IDisposable
     {
         VerifyOwnerThread();
         if (_disposed) return;
-        if (_presentationTransitions.Advance(timestamp)) _root.NotifyChanged(UiChangeKind.Layout);
+        bool transformSettled = _presentationTransitions.Advance(timestamp, out bool transformChanged);
+        if (transformSettled) _root.NotifyChanged(UiChangeKind.Layout);
+        if (!transformChanged) return;
+        if (!_pointerInside || _completedBlockLayout is not { } layout) return;
+
+        double pointerX = _pointerX;
+        double pointerY = _pointerY;
+        bool hoverChanged = RecomputeHover(out UiElement? target, out _, layout);
+        if (_disposed || !_pointerInside) return;
+        if (_pointerX != pointerX || _pointerY != pointerY || _stateChanged) return;
+        if (target is null || !target.IsHovered || !IsCurrentHoverElement(target)) return;
+        if (!layout.TryGetDisplayBounds(target, out LayoutBox bounds) ||
+            !TryGetResolvedPointerPosition(target, pointerX, pointerY, bounds.ContentBox, layout,
+                out CustomControlPointerPosition position)) return;
+
+        bool hasCurrentObservation = TryGetResolvedPointerObservation(target,
+            out CustomControlPointerPosition previousPosition);
+        if (!hoverChanged && hasCurrentObservation &&
+            previousPosition.X == position.X && previousPosition.Y == position.Y) return;
+
+        ObserveResolvedPointerPosition(target, position, pointerX, pointerY);
     }
 
     internal void CancelTransitions()
@@ -3752,22 +3770,27 @@ internal sealed class ControlCoordinator : IDisposable
             _viewport = viewport;
             _layout = layout;
 
-            RefreshTree();
+            RefreshTreeIfNeeded();
             if (!ReconcileDetachedState()) { _modelDirty = true; _blockInvalidation |= UiChangeKind.Unknown; return; }
             RefreshActivePath();
 
             bool resolveStyles = modelChanged || _stateChanged || viewportChanged;
             _stateChanged = false;
-            bool styleLayoutChanged = resolveStyles && ResolveStyles();
+            long? styleChangeVersion = null;
+            bool styleLayoutChanged = false;
+            if (resolveStyles)
+            {
+                styleChangeVersion = _blockChangeVersion;
+                styleLayoutChanged = ResolveStyles();
+            }
 
-            var membership = new RootControlMembership();
             if (layout is not null && (modelChanged || styleLayoutChanged || viewportChanged || callbackChanged))
             {
-                if (!ApplyLayout(viewport, layout, ref membership)) { _modelDirty = true; _blockInvalidation |= UiChangeKind.Unknown; return; }
+                if (!ApplyLayout(viewport, layout, styleChangeVersion)) { _modelDirty = true; _blockInvalidation |= UiChangeKind.Unknown; return; }
             }
             else if (modelChanged || viewportChanged)
             {
-                var current = membership.GetMembers(_controls);
+                IReadOnlySet<UiElement> current = CurrentTreeMembers();
                 _manualPlacements.RemoveAll(placement => !current.Contains(placement.Control));
                 var placed = new HashSet<Control>(_manualPlacements.Select(x => x.Control), ReferenceEqualityComparer.Instance);
                 if (_controls.Any(control => !placed.Contains(control)))
@@ -3778,17 +3801,19 @@ internal sealed class ControlCoordinator : IDisposable
             if (RecomputeHover(out _, out _))
             {
                 _stateChanged = false;
+                long hoverStyleChangeVersion = _blockChangeVersion;
                 bool hoverLayoutChanged = ResolveStyles();
                 if (hoverLayoutChanged && layout is not null)
                 {
-                    if (!ApplyLayout(viewport, layout, ref membership)) { _modelDirty = true; _blockInvalidation |= UiChangeKind.Unknown; return; }
+                    if (!ApplyLayout(viewport, layout, hoverStyleChangeVersion)) { _modelDirty = true; _blockInvalidation |= UiChangeKind.Unknown; return; }
+                    RefreshVisibilityCandidate();
                     RecomputeHover(out _, out _);
                 }
                 RefreshVisibilityCandidate();
             }
 
             if (!ReconcileMouseButtonPressed()) return;
-            EnsurePlacementsBelongToTree(_placements, membership.GetMembers(_controls));
+            EnsurePlacementsBelongToTree(_placements, CurrentTreeMembers());
             if (!ReconcileDetachedState(afterLayout: true)) { _modelDirty = true; _blockInvalidation |= UiChangeKind.Unknown; return; }
             if (_modelRevision == revision) _modelDirty = _stateChanged;
             if (_modelRevision == revision && _blockChangeVersion == changeVersion && !_stateChanged)
@@ -4170,12 +4195,13 @@ internal sealed class ControlCoordinator : IDisposable
                     !shift && !control && !alt && !super);
                 if (!ReferenceEquals(HitTest(x, y), pointerTarget)) ownerClickInfo = null;
             }
-            bool wordClickSecondClick = previousWordClick is { } previousClick && clickInfo is { } currentClick &&
-                ownerClickInfo is not null && ReferenceEquals(previousWordClickOwner, pointerTarget) &&
+            if (ownerClickInfo is { } preparedClickInfo)
+                ownerClickInfo = preparedClickInfo with { WindowX = x, WindowY = y };
+            bool wordClickSecondClick = previousWordClick is { } previousClick &&
+                ownerClickInfo is { } currentClick && ReferenceEquals(previousWordClickOwner, pointerTarget) &&
                 previousClick.Attachment == pointerTarget.AttachmentVersion &&
                 unchecked(currentClick.Timestamp - previousClick.ClickInfo.Timestamp) <= previousClick.ClickInfo.TimeLimitMilliseconds &&
-                Math.Abs(sourceX - previousClick.X) <= previousClick.ClickInfo.RadiusX &&
-                Math.Abs(sourceY - previousClick.Y) <= previousClick.ClickInfo.RadiusY;
+                previousClick.ClickInfo.IsWithinWindowTolerance(currentClick.WindowX, currentClick.WindowY);
             SetInputOwner(InputOwner.Mouse);
             long identity = pointerTarget.GetPointerGestureIdentity(pressSequence, _interactionGeneration);
             _activeControl = pointerTarget;
@@ -4253,8 +4279,6 @@ internal sealed class ControlCoordinator : IDisposable
             _inputOwner == InputOwner.Mouse && _activeInputPressIdentity == pressIdentity &&
             ReferenceEquals(_activeControl, ownedPressButton))
             if (ownedPressButton.UpdateOwnedButtonPress(this, pressIdentity, x, y)) return;
-        if (_elements.OfType<DataGrid>().Any(grid => grid.IsGridClickCandidateMoved(x, y)))
-            ClearGridClickCandidate();
         if (_hostedPointerTarget is { } hostedPointer)
         {
             long gesture = _hostedPointerGeneration;
@@ -4389,18 +4413,18 @@ internal sealed class ControlCoordinator : IDisposable
         bool MenuBarPressCurrent() => menuHeader is null || menuPress is { } currentMenuPress &&
             ReferenceEquals(_activeButton, menuHeader) && menuHeader.IsCurrentMenuBarPress(currentMenuPress, menuState) &&
             _menuBarRegistrationId == currentMenuPress.RegistrationId && IsMenuBarHeaderControl(menuHeader);
-        bool PointerMoveCaptureCurrent() => !_disposed && MenuBarPressCurrent() && (disableStampBeforeEnsure is null
-            ? _inputOwner == ownerBeforeEnsure && ReferenceEquals(_activeControl, activeControlBeforeEnsure) &&
-                ReferenceEquals(_activePointerGestureCapture, pointerGestureCaptureBeforeMove) &&
-                _inputRevision == pointerMoveInputRevision && _keyboardFocusRevision == focusRevisionBeforeEnsure &&
-                _interactionGeneration == interactionBeforeEnsure &&
-                (pointerGestureOperation is null || pointerGestureOperation.IsPointerGeometryPreparationCurrent(pointerInteractionRevisionBeforeEnsure))
-            : disableStampBeforeEnsure is { IsCurrent: true } && Nullable.Equals(_activeDisableRevisionStamp, disableStampBeforeEnsure) &&
-                _inputOwner == ownerBeforeEnsure && ReferenceEquals(_activeControl, activeControlBeforeEnsure) &&
-                ReferenceEquals(_activePointerGestureCapture, pointerGestureCaptureBeforeMove) &&
-                _inputRevision == pointerMoveInputRevision && _keyboardFocusRevision == focusRevisionBeforeEnsure &&
-                _interactionGeneration == interactionBeforeEnsure &&
-                (pointerGestureOperation is null || pointerGestureOperation.IsPointerGeometryPreparationCurrent(pointerInteractionRevisionBeforeEnsure)));
+        bool PointerMoveCaptureCurrent()
+        {
+            if (_disposed || !MenuBarPressCurrent()) return false;
+            if (disableStampBeforeEnsure is { } disableStamp &&
+                (!disableStamp.IsCurrent || !Nullable.Equals(_activeDisableRevisionStamp, disableStamp))) return false;
+            if (_inputOwner != ownerBeforeEnsure || !ReferenceEquals(_activeControl, activeControlBeforeEnsure) ||
+                !ReferenceEquals(_activePointerGestureCapture, pointerGestureCaptureBeforeMove) ||
+                _inputRevision != pointerMoveInputRevision || _keyboardFocusRevision != focusRevisionBeforeEnsure ||
+                _interactionGeneration != interactionBeforeEnsure) return false;
+            return pointerGestureOperation is null ||
+                pointerGestureOperation.IsPointerGeometryPreparationCurrent(pointerInteractionRevisionBeforeEnsure);
+        }
         SetPointer(x, y);
         if (menuHeader is not null)
         {
@@ -4501,7 +4525,7 @@ internal sealed class ControlCoordinator : IDisposable
             {
                 moved = pointerGestureCaptureAdvanced && !gestureOwner.IsDisposed &&
                     gestureOwner.MovePointerInteraction(pointerGestureIdentity,
-                    () => new(_inputRevision, _keyboardFocusRevision), sourceX, sourceY, bounds,
+                    () => new(_inputRevision, _keyboardFocusRevision), sourceX, sourceY, x, y, bounds,
                     () => gestureOwner.PreparePointerGeometry(bounds, _prepareTextBox, _prepareEditor, () => !_disposed),
                     PreparationCurrent, GestureCurrent, GlobalLayoutStable, _changed);
             }
@@ -4807,7 +4831,7 @@ internal sealed class ControlCoordinator : IDisposable
         {
             preparedPointerGestureRelease = releaseOwner.PreparePointerGestureRelease(releasedPointerGestureIdentity,
                 new(inputRevisionBeforeCleanup, focusRevisionBeforeCleanup),
-                pointerReleaseX, pointerReleaseY, releasedPointerGestureBounds);
+                pointerReleaseX, pointerReleaseY, x, y, releasedPointerGestureBounds);
         }
         _activeButton = null;
         if (pointerGestureCaptureBeforeRelease is { } releasedPointerGestureCapture &&
@@ -6333,8 +6357,8 @@ internal sealed class ControlCoordinator : IDisposable
             owner.IsDisposed || target.IsDisposed ||
             owner.OwnerThreadId != _ownerThreadId || target.OwnerThreadId != _ownerThreadId ||
             !target.IsAttached || owner.HasDetachingNodeInSubtree() || target.HasDetachingNodeInSubtree() ||
-            !IsInRoot(owner) || !IsInRoot(target) || !_elements.Contains(owner, ReferenceEqualityComparer.Instance) ||
-            !_controls.Contains(target, ReferenceEqualityComparer.Instance) ||
+            !IsInRoot(owner) || !IsInRoot(target) || !ContainsCurrentElement(owner) ||
+            !ContainsCurrentControl(target) ||
             _completedBlockLayout is not { } completed) return false;
         layout = completed;
         return true;
@@ -6357,8 +6381,8 @@ internal sealed class ControlCoordinator : IDisposable
             owner.IsDisposed || target.IsDisposed || owner.OwnerThreadId != _ownerThreadId ||
             target.OwnerThreadId != _ownerThreadId || !target.IsAttached ||
             owner.HasDetachingNodeInSubtree() || target.HasDetachingNodeInSubtree() || !IsInRoot(owner) ||
-            !IsInRoot(target) || !_elements.Contains(owner, ReferenceEqualityComparer.Instance) ||
-            !_controls.Contains(target, ReferenceEqualityComparer.Instance) || !HasPlacement(target) ||
+            !IsInRoot(target) || !ContainsCurrentElement(owner) ||
+            !ContainsCurrentControl(target) || !HasPlacement(target) ||
             !IsVisible(owner) || !IsPointerOperationTargetVisibleInCandidate(target) ||
             TabView.TryGetHiddenPageOwner(this, owner, out _) || TabView.TryGetHiddenPageOwner(this, target, out _)) return false;
         layout = candidate;
@@ -6374,10 +6398,7 @@ internal sealed class ControlCoordinator : IDisposable
         if (_usesBlockLayout)
         {
             BlockLayoutResult? layout = candidate ?? _completedBlockLayout;
-            if (layout is null || !TryGetProjectedGeometry(layout, target, out LayoutBox box,
-                    out LogicalBounds clip)) return false;
-            if (!layout.TryGetDisplayBounds(target, out LayoutBox sourceBox)) return false;
-            geometry = new(box.BorderBox, sourceBox.ContentBox, clip);
+            if (layout is null || !TryGetBlockPointerOwnerGeometry(layout, target, out geometry)) return false;
         }
         else
         {
@@ -6411,10 +6432,11 @@ internal sealed class ControlCoordinator : IDisposable
         if (_usesBlockLayout)
         {
             BlockLayoutResult? layout = candidate ?? _completedBlockLayout;
-            if (layout is null || !TryGetProjectedGeometry(layout, target, out LayoutBox projectedBox,
-                    out clip) || !layout.TryGetDisplayBounds(target, out LayoutBox sourceBox)) return false;
-            bounds = projectedBox.BorderBox;
-            drawingBounds = sourceBox.ContentBox;
+            if (layout is null || !TryGetBlockPointerOwnerGeometry(layout, target, out PointerOwnerGeometry projected))
+                return false;
+            bounds = projected.Bounds;
+            drawingBounds = projected.DrawingBounds;
+            clip = projected.Clip;
         }
         else
         {
@@ -6427,6 +6449,16 @@ internal sealed class ControlCoordinator : IDisposable
         if (_hasHostViewport) clip = IntersectBounds(clip, _viewport);
         geometry = new(bounds, drawingBounds, clip);
         return !_disposed && !target.IsDisposed;
+    }
+
+    private static bool TryGetBlockPointerOwnerGeometry(BlockLayoutResult layout, Control target,
+        out PointerOwnerGeometry geometry)
+    {
+        geometry = default;
+        if (!TryGetProjectedGeometry(layout, target, out LayoutBox projectedBox, out LogicalBounds clip) ||
+            !layout.TryGetDisplayBounds(target, out LayoutBox sourceBox)) return false;
+        geometry = new(projectedBox.BorderBox, sourceBox.ContentBox, clip);
+        return true;
     }
 
     internal bool IsTestingObservationOwnerEligible(UiElement owner)
@@ -7478,8 +7510,13 @@ internal sealed class ControlCoordinator : IDisposable
 
     private bool IsSettledHiddenPlainLabelTextReplacement(UiNode origin)
     {
-        if (_processingClassifiedChange || _pendingStyleStateElements is { Count: > 0 } ||
-            GetCompletedBlockLayout() is null)
+        if (_disposed || _processingClassifiedChange || _updating || _stateMutation || _stateChanged)
+            return false;
+
+        if (_pendingStyleStateElements is { Count: > 0 }) return false;
+        if (!_usesBlockLayout || !_hasViewport || _completedBlockLayout is null) return false;
+        if (_blockInvalidation != UiChangeKind.None && _blockInvalidation != UiChangeKind.Paint) return false;
+        if (_modelDirty != (_blockInvalidation != UiChangeKind.None))
             return false;
 
         if (GetRootMembershipIndex() is not { } membership ||
@@ -7853,9 +7890,7 @@ internal sealed class ControlCoordinator : IDisposable
 
         void RefreshMembershipIfNeeded()
         {
-            if (GetRootMembershipIndex() is not null) return;
-            RefreshTree();
-            detachedStateReconciled = false;
+            if (RefreshTreeIfNeeded()) detachedStateReconciled = false;
         }
 
         bool IsLayoutPreparationOwnerCurrent(UiElement owner, long attachment) =>
@@ -8571,7 +8606,6 @@ internal sealed class ControlCoordinator : IDisposable
 
         if (previousLayout is null) return;
         if (_completedBlockLayout is not { } publishedLayout) return;
-        if (ReferenceEquals(previousLayout, publishedLayout)) return;
         if (!ReferenceEquals(publishedLayout, candidateBeingPublished)) return;
         if (_disposed || _root.AttachmentVersion != initiatingRootAttachment) return;
         if (!_pointerInside || _stateChanged) return;
@@ -8590,10 +8624,16 @@ internal sealed class ControlCoordinator : IDisposable
         if (!previousLayout.TryGetDisplayBounds(target, out LayoutBox previousTargetBounds)) return;
         if (!publishedLayout.TryGetDisplayBounds(target, out LayoutBox publishedTargetBounds)) return;
 
-        bool contentOriginChanged = previousTargetBounds.ContentBox.X != publishedTargetBounds.ContentBox.X ||
+        if (!TryGetResolvedPointerPosition(target, _pointerX, _pointerY, publishedTargetBounds.ContentBox,
+                publishedLayout, out CustomControlPointerPosition publishedPosition)) return;
+
+        bool sourceContentChanged = previousTargetBounds.ContentBox.X != publishedTargetBounds.ContentBox.X ||
             previousTargetBounds.ContentBox.Y != publishedTargetBounds.ContentBox.Y;
-        if (contentOriginChanged)
-            ObserveResolvedPointerPosition(target, _pointerX, _pointerY, publishedTargetBounds.ContentBox, publishedLayout);
+        bool hasPreviousPosition = TryGetResolvedPointerObservation(target,
+            out CustomControlPointerPosition previousPosition);
+        if (sourceContentChanged || !hasPreviousPosition ||
+            previousPosition.X != publishedPosition.X || previousPosition.Y != publishedPosition.Y)
+            ObserveResolvedPointerPosition(target, publishedPosition, _pointerX, _pointerY);
     }
 
     private BlockLayoutResult CalculateBlockLayout(LogicalBounds viewport,
@@ -8622,6 +8662,8 @@ internal sealed class ControlCoordinator : IDisposable
         long started = Stopwatch.GetTimestamp();
         bool success = false;
         bool countAsFallback = true;
+        ContentMeasurementContext measurementContext = new(_prepareText, _measureText,
+            _measureInlineMaxContent, _measureInlineIntrinsic, _prepareTextBox, _prepareInline, _prepareEditor);
         try
         {
             long changeVersion = _pendingLocalLabelChangeVersion;
@@ -8633,45 +8675,17 @@ internal sealed class ControlCoordinator : IDisposable
                 if (!IsLocalLabelPreparationCurrent(change, revision, changeVersion) || label.HasIcon)
                     return false;
 
-                if (!previous.TryGetBounds(label, out LayoutBox oldBox) ||
-                    oldBox.BorderBox.Width <= 0 || oldBox.BorderBox.Height <= 0 ||
-                    oldBox.ContentBox.Width <= 0 || oldBox.ContentBox.Height <= 0 ||
-                    !previous.TryGetPreparedText(label, out PreparedTextLayout oldText) || oldText.Lines.Count == 0)
-                    return false;
-
-                bool staticBlockPath = HasLocalLabelStaticBlockPath(label);
-                bool autoWidthFlexLabelPath = !staticBlockPath && HasLocalLabelAutoWidthFlexPath(label);
-                if (!staticBlockPath && !autoWidthFlexLabelPath) return false;
-                if (autoWidthFlexLabelPath && oldText.Lines.Count != 1) return false;
-
-                countAsFallback = false;
-                if (autoWidthFlexLabelPath)
+                void EnsureCurrent()
                 {
-                    if (_measureText is null) return false;
-                    ContentMeasurementContext measurementContext = new(_prepareText, _measureText,
-                        _measureInlineMaxContent, _measureInlineIntrinsic, _prepareTextBox, _prepareInline,
-                        _prepareEditor, IsIntrinsicWidthRequest: true);
-                    ContentMeasurement widths = label.MeasureContent(measurementContext, 0);
                     if (!IsLocalLabelPreparationCurrent(change, revision, changeVersion))
                         throw new InvalidOperationException("The UI tree changed during layout preparation; the completed layout was retained and must be retried.");
-                    countAsFallback = true;
-                    if (widths.MinContentWidth != oldBox.ContentBox.Width ||
-                        widths.MaxContentWidth != oldBox.ContentBox.Width)
-                        return false;
                 }
 
                 countAsFallback = false;
-                PreparedTextLayout? prepared = label.PrepareLayoutContent(
-                    new ContentMeasurementContext(_prepareText, _measureText, _measureInlineMaxContent, _measureInlineIntrinsic,
-                        _prepareTextBox, _prepareInline, _prepareEditor),
-                    oldBox.ContentBox.Width);
-                if (!IsLocalLabelPreparationCurrent(change, revision, changeVersion))
-                    throw new InvalidOperationException("The UI tree changed during layout preparation; the completed layout was retained and must be retried.");
+                bool canReuseLayout = BlockLayout.TryPrepareLocalLabelText(_root, label, previous,
+                    measurementContext, EnsureCurrent, out PreparedTextLayout? prepared);
                 countAsFallback = true;
-                if (prepared is null || !IsContainedLabelText(prepared, oldBox.ContentBox) ||
-                    prepared.Lines.Count == 0 || prepared.Lines[0].Baseline != oldText.Lines[0].Baseline ||
-                    autoWidthFlexLabelPath && (prepared.Lines.Count != 1 || prepared.Height != oldText.Height))
-                    return false;
+                if (!canReuseLayout || prepared is null) return false;
 
                 replacements.Add(label, prepared);
             }
@@ -8688,88 +8702,6 @@ internal sealed class ControlCoordinator : IDisposable
             if (!success && countAsFallback) _localLabelFallbackCount++;
         }
 
-    }
-
-    private bool HasLocalLabelStaticBlockPath(Label label)
-    {
-        if (!HasPositivePixelDimension(label, LayoutProperties.Width) || !HasPositivePixelDimension(label, LayoutProperties.Height) ||
-            !HasAutoConstraint(label, LayoutProperties.MinWidth) ||
-            !HasAutoConstraint(label, LayoutProperties.MinHeight) ||
-            !HasNoMaximum(label, LayoutProperties.MaxWidth) || !HasNoMaximum(label, LayoutProperties.MaxHeight))
-            return false;
-
-        for (UiElement? current = label; current is not null; current = current.Parent)
-        {
-            bool hostRoot = current is UiRoot;
-            if (!hostRoot &&
-                ((!ReferenceEquals(current, label) && current.GetType() != typeof(UiElement)) ||
-                 !EffectiveEquals(current, LayoutProperties.Display, LayoutDisplay.Block) ||
-                 !HasUnconstrainedDimension(current, LayoutProperties.Width) ||
-                 !HasUnconstrainedDimension(current, LayoutProperties.Height) ||
-                 !HasAutoConstraint(current, LayoutProperties.MinWidth) ||
-                 !HasAutoConstraint(current, LayoutProperties.MinHeight) ||
-                 !HasNoMaximum(current, LayoutProperties.MaxWidth) ||
-                 !HasNoMaximum(current, LayoutProperties.MaxHeight)) ||
-                !EffectiveEquals(current, LayoutProperties.Position, PositionMode.Static) ||
-                !EffectiveEquals(current, LayoutProperties.OverflowX, OverflowMode.Visible) ||
-                !EffectiveEquals(current, LayoutProperties.OverflowY, OverflowMode.Visible))
-                return false;
-            if (hostRoot) return true;
-        }
-        return false;
-    }
-
-    private bool HasLocalLabelAutoWidthFlexPath(Label label)
-    {
-        if (_measureText is null || label.HasCustomContentMeasurement || label.HasIcon ||
-            label.InternalChildren.Count != 1 || label.InternalChildren[0] is not UiText ||
-            !EffectiveEquals(label, LayoutProperties.Display, LayoutDisplay.Block) ||
-            !HasPositivePixelDimension(label, LayoutProperties.Height) ||
-            !HasAutoConstraint(label, LayoutProperties.Width) ||
-            !HasAutoConstraint(label, LayoutProperties.FlexBasis) ||
-            !EffectiveEquals(label, LayoutProperties.FlexGrow, 0d) ||
-            !HasAutoConstraint(label, LayoutProperties.MinWidth) || !HasNoMaximum(label, LayoutProperties.MaxWidth) ||
-            !HasAutoConstraint(label, LayoutProperties.MinHeight) || !HasNoMaximum(label, LayoutProperties.MaxHeight) ||
-            !EffectiveEquals(label, StyleProperties.WhiteSpace, WhiteSpaceMode.Normal) ||
-            !EffectiveEquals(label, StyleProperties.OverflowWrap, OverflowWrapMode.Normal) ||
-            !EffectiveEquals(label, LayoutProperties.Position, PositionMode.Static))
-            return false;
-
-        if (label.Parent is not UiElement cell ||
-            cell.InternalChildren.Count != 1 || !ReferenceEquals(cell.InternalChildren[0], label) ||
-            cell.HasCustomContentMeasurement ||
-            !EffectiveEquals(cell, LayoutProperties.Display, LayoutDisplay.Flex) ||
-            !EffectiveEquals(cell, LayoutProperties.Direction, FlexDirection.Row) ||
-            !EffectiveEquals(cell, LayoutProperties.Wrap, FlexWrap.NoWrap) ||
-            !EffectiveEquals(cell, LayoutProperties.JustifyContent, FlexJustifyContent.FlexEnd) ||
-            !HasPositivePixelDimension(cell, LayoutProperties.Width) ||
-            !HasPositivePixelDimension(cell, LayoutProperties.Height) ||
-            !cell.TryGetEffectiveStyle(LayoutProperties.MinWidth, out EffectiveStyle<LayoutLength> minimumWidth) ||
-            minimumWidth.Value.Kind != LayoutLengthKind.Pixels || minimumWidth.Value.Value != 0 ||
-            minimumWidth.Source.Origin == StyleOrigin.Initial ||
-            !EffectiveEquals(cell, LayoutProperties.Position, PositionMode.Static))
-            return false;
-
-        for (UiElement? current = label; current is not null; current = current.Parent)
-        {
-            if (current.HasCustomContentMeasurement ||
-                !EffectiveEquals(current, LayoutProperties.Position, PositionMode.Static)) return false;
-            bool hostRoot = ReferenceEquals(current, _root);
-            if (!hostRoot)
-            {
-                LayoutDisplay display = GetEffectiveOrInitial(current, LayoutProperties.Display);
-                if (display is LayoutDisplay.Inline or LayoutDisplay.ListItem) return false;
-            }
-            if (current is ScrollViewport)
-            {
-                if (!EffectiveEquals(current, LayoutProperties.OverflowX, OverflowMode.Visible) ||
-                    !EffectiveEquals(current, LayoutProperties.OverflowY, OverflowMode.Auto)) return false;
-            }
-            else if (!EffectiveEquals(current, LayoutProperties.OverflowX, OverflowMode.Visible) ||
-                !EffectiveEquals(current, LayoutProperties.OverflowY, OverflowMode.Visible)) return false;
-            if (hostRoot) return true;
-        }
-        return false;
     }
 
     private bool IsLocalLabelPreparationCurrent(PendingLocalLabelChange change, long revision, long changeVersion)
@@ -8804,8 +8736,7 @@ internal sealed class ControlCoordinator : IDisposable
             box.BorderBox.Width <= 0 || box.BorderBox.Height <= 0 || box.ContentBox.Width <= 0 || box.ContentBox.Height <= 0 ||
             !layout.TryGetPreparedText(label, out PreparedTextLayout preparedText) || preparedText.Lines.Count == 0)
             return false;
-        return (HasLocalLabelStaticBlockPath(label) || HasLocalLabelAutoWidthFlexPath(label)) &&
-            IsLocalLabelAncestorPathCurrent(label);
+        return IsLocalLabelAncestorPathCurrent(label);
     }
 
     private bool IsLocalLabelAncestorPathCurrent(Label label)
@@ -8819,46 +8750,6 @@ internal sealed class ControlCoordinator : IDisposable
             current = current.Parent;
         }
         return false;
-    }
-
-    private static bool HasPositivePixelDimension(UiElement element, StyleProperty<LayoutLength> property)
-    {
-        LayoutLength value = GetEffectiveOrInitial(element, property);
-        return value.Kind == LayoutLengthKind.Pixels && value.Value > 0;
-    }
-
-    private static bool HasAutoConstraint(UiElement element, StyleProperty<LayoutLength> property) =>
-        GetEffectiveOrInitial(element, property).IsAuto;
-
-    private static bool HasNoMaximum(UiElement element, StyleProperty<LayoutLength> property) =>
-        GetEffectiveOrInitial(element, property).Kind == LayoutLengthKind.None;
-
-    private static bool HasUnconstrainedDimension(UiElement element, StyleProperty<LayoutLength> property) =>
-        GetEffectiveOrInitial(element, property).Kind is LayoutLengthKind.Auto or LayoutLengthKind.Pixels or LayoutLengthKind.Percentage or
-            LayoutLengthKind.Em or LayoutLengthKind.Rem;
-
-    private static bool EffectiveEquals<T>(UiElement element, StyleProperty<T> property, T expected) =>
-        EqualityComparer<T>.Default.Equals(GetEffectiveOrInitial(element, property), expected);
-
-    private static T GetEffectiveOrInitial<T>(UiElement element, StyleProperty<T> property) =>
-        element.TryGetEffectiveStyle(property, out EffectiveStyle<T> value) ? value.Value : property.InitialValue;
-
-    private static bool IsContainedLabelText(PreparedTextLayout text, LogicalBounds content)
-    {
-        if (!double.IsFinite(text.Height) || text.Height > content.Height || text.Width > content.Width) return false;
-        foreach (PreparedTextLine line in text.Lines)
-        {
-            if (!double.IsFinite(line.Baseline) || line.Baseline < 0 || line.Baseline > content.Height)
-                return false;
-            double x = 0;
-            foreach (PreparedGlyph glyph in line.Glyphs)
-            {
-                double right = x + glyph.XOffset + glyph.XAdvance;
-                if (!double.IsFinite(right) || right > content.Width) return false;
-                x += glyph.XAdvance;
-            }
-        }
-        return true;
     }
 
     private void ReplacePlacements(BlockLayoutResult candidate)
@@ -8904,6 +8795,13 @@ internal sealed class ControlCoordinator : IDisposable
         }
     }
 
+    private bool RefreshTreeIfNeeded()
+    {
+        if (GetRootMembershipIndex() is not null) return false;
+        RefreshTree();
+        return true;
+    }
+
     private RootMembershipIndex? GetRootMembershipIndex()
     {
         if (_rootMembershipIndex is { } current && current.RootAttachment == _root.AttachmentVersion &&
@@ -8920,30 +8818,32 @@ internal sealed class ControlCoordinator : IDisposable
     private bool ContainsCurrentControl(Control control) =>
         GetRootMembershipIndex()?.Members.Contains(control) ?? _controls.Contains(control, ReferenceEqualityComparer.Instance);
 
-    private bool ApplyLayout(LogicalBounds viewport, Func<LogicalBounds, IReadOnlyList<ControlPlacement>> layout, ref RootControlMembership membership)
+    private bool ApplyLayout(LogicalBounds viewport, Func<LogicalBounds, IReadOnlyList<ControlPlacement>> layout,
+        long? styleChangeVersion)
     {
         using var trace = UiBenchmarkTrace.Begin(_traceIdentity, "layout.apply");
         IReadOnlyList<ControlPlacement> computed = layout(viewport)
             ?? throw new InvalidOperationException("Control layout returned null.");
         ControlPlacement[] candidate = computed.ToArray();
         ThrowIfDisposed();
-        RefreshTree();
+        RefreshTreeIfNeeded();
         if (!ReconcileDetachedState()) return false;
         ThrowIfDisposed();
-        if (_modelDirty || _stateChanged)
+        bool stylePassStillCurrent = styleChangeVersion is long resolvedVersion &&
+            _blockChangeVersion == resolvedVersion;
+        if ((_modelDirty || _stateChanged) && !stylePassStillCurrent)
         {
             _stateChanged = false;
             ResolveStyles();
             ThrowIfDisposed();
-            RefreshTree();
+            RefreshTreeIfNeeded();
         }
         ValidatePlacements(candidate);
-        EnsurePlacementsBelongToTree(candidate, membership.GetMembers(_controls));
+        EnsurePlacementsBelongToTree(candidate, CurrentTreeMembers());
         if (candidate.Length != _controls.Length)
             throw new ArgumentException("Layout must return one placement for every Control in the UI root.", nameof(layout));
         _manualPlacements.Clear();
         _manualPlacements.AddRange(candidate);
-        RefreshVisibilityCandidate();
         return true;
     }
 
@@ -9828,6 +9728,9 @@ internal sealed class ControlCoordinator : IDisposable
         if (!hoverChanged && !activeChanged && !focusedChanged) return;
 
         if (hoverChanged) _hoverRevision++;
+        if (hoverChanged && hovered == false && TryGetResolvedPointerObservation(element, out _))
+            _lastResolvedPointerPosition = null;
+
         bool previousStateMutation = _stateMutation;
         _stateMutation = true;
         try { element.SetInteractionState(hovered, active, focused); }
@@ -9872,9 +9775,52 @@ internal sealed class ControlCoordinator : IDisposable
     private void ObserveResolvedPointerPosition(UiElement target, double x, double y,
         LogicalBounds contentBounds, BlockLayoutResult? layout = null)
     {
-        if (!TryGetSourcePointer(target, x, y, out double sourceX, out double sourceY, layout)) return;
-        target.ObserveResolvedPointerPosition(new(sourceX - contentBounds.X, sourceY - contentBounds.Y,
-            contentBounds.Width, contentBounds.Height));
+        if (!TryGetResolvedPointerPosition(target, x, y, contentBounds, layout,
+                out CustomControlPointerPosition position)) return;
+        ObserveResolvedPointerPosition(target, position, x, y);
+    }
+
+    private void ObserveResolvedPointerPosition(UiElement target, CustomControlPointerPosition position,
+        double pointerX, double pointerY)
+    {
+        long attachment = target.AttachmentVersion;
+        target.ObserveResolvedPointerPosition(position);
+        if (_disposed || target.IsDisposed || target.IsDetaching || target.AttachmentVersion != attachment) return;
+        if (_pointerX != pointerX || _pointerY != pointerY) return;
+
+        if (_resolvedPointerPositionTarget is not { } reference ||
+            !reference.TryGetTarget(out UiElement? observedTarget) || !ReferenceEquals(observedTarget, target))
+            _resolvedPointerPositionTarget = new(target);
+        _resolvedPointerPositionAttachment = attachment;
+        _lastResolvedPointerPosition = position;
+    }
+
+    private bool TryGetResolvedPointerObservation(UiElement target, out CustomControlPointerPosition position)
+    {
+        position = default;
+        if (_resolvedPointerPositionTarget is not { } reference) return false;
+        if (!reference.TryGetTarget(out UiElement? observedTarget)) return false;
+        if (!ReferenceEquals(observedTarget, target)) return false;
+        if (_resolvedPointerPositionAttachment != target.AttachmentVersion) return false;
+        if (_lastResolvedPointerPosition is not { } lastPosition) return false;
+
+        position = lastPosition;
+        return true;
+    }
+
+    private bool TryGetResolvedPointerPosition(UiElement target, double x, double y,
+        LogicalBounds contentBounds, BlockLayoutResult? layout, out CustomControlPointerPosition position)
+    {
+        position = default;
+        if (!TryGetSourcePointer(target, x, y, out double sourceX, out double sourceY, layout)) return false;
+
+        double localX = sourceX - contentBounds.X;
+        double localY = sourceY - contentBounds.Y;
+        if (!double.IsFinite(localX) || !double.IsFinite(localY) ||
+            !double.IsFinite(contentBounds.Width) || !double.IsFinite(contentBounds.Height)) return false;
+
+        position = new(localX, localY, contentBounds.Width, contentBounds.Height);
+        return true;
     }
 
     private bool ClearHoverChanged()
@@ -10686,22 +10632,6 @@ internal sealed class ControlCoordinator : IDisposable
             if (orderedControls is not null) orderedControls[i] = control;
         }
         return seen;
-    }
-
-    private struct RootControlMembership
-    {
-        private Control[]? _snapshot;
-        private HashSet<UiElement>? _members;
-
-        public HashSet<UiElement> GetMembers(Control[] controls)
-        {
-            if (_members is null || !ReferenceEquals(_snapshot, controls))
-            {
-                _members = new HashSet<UiElement>(controls, ReferenceEqualityComparer.Instance);
-                _snapshot = controls;
-            }
-            return _members;
-        }
     }
 
     private static void EnsurePlacementsBelongToTree(IEnumerable<ControlPlacement> placements, IReadOnlySet<UiElement> members)

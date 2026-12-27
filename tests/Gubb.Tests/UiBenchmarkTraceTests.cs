@@ -1,6 +1,12 @@
 using System.Collections.Concurrent;
 using System.Diagnostics.Tracing;
+using System.Reflection;
+using Gubb.Controls;
 using Gubb.Diagnostics;
+using Gubb.Drawing;
+using Gubb.Layout;
+using Gubb.Styling;
+using Gubb.Ui;
 using NUnit.Framework;
 
 namespace Gubb.Tests;
@@ -9,6 +15,99 @@ namespace Gubb.Tests;
 [NonParallelizable]
 public sealed class UiBenchmarkTraceTests
 {
+    [Test]
+    public void Manual_layout_reuses_membership_and_refreshes_text_and_visibility_after_arrange()
+    {
+        using var listener = new BenchmarkTraceListener();
+        var root = new UiRoot();
+        root.SetStyleSheets([new StyleSheet([
+            new StyleRule(".hidden", new StyleDeclaration<VisibilityMode>(StyleProperties.Visibility,
+                StyleValue<VisibilityMode>.From(VisibilityMode.Hidden)))])]);
+        var label = new Label { Text = "first" };
+        var lower = new Button("lower");
+        var upper = new Button("upper");
+        root.AddChild(label);
+        root.AddChild(lower);
+        root.AddChild(upper);
+        bool hideUpperOnArrange = false;
+        int arrangeCalls = 0;
+        IReadOnlyList<ControlPlacement> Arrange(LogicalBounds arrangedViewport)
+        {
+            arrangeCalls++;
+            if (hideUpperOnArrange)
+            {
+                hideUpperOnArrange = false;
+                upper.AddClass("hidden");
+            }
+            return
+            [
+                new(label, new LogicalBounds(0, 0, arrangedViewport.Width - 20, 20)),
+                new(lower, new LogicalBounds(20, 40, 60, 24)),
+                new(upper, new LogicalBounds(20, 40, 60, 24))
+            ];
+        }
+
+        using var coordinator = new ControlCoordinator(root, Arrange, static () => { });
+        const int traceIdentity = 4401;
+        coordinator.SetBenchmarkTraceIdentity(traceIdentity);
+        var viewport = new LogicalBounds(0, 0, 120, 80);
+        coordinator.Update(viewport, Arrange);
+        UiElement[] elements = CoordinatorArray<UiElement>(coordinator, "_elements");
+        Control[] controls = CoordinatorArray<Control>(coordinator, "_controls");
+
+        long visibilityBeforeResize = coordinator.VisibilityCandidateRefreshCount;
+        int arrangeCallsBeforeResize = arrangeCalls;
+        viewport = new LogicalBounds(0, 0, 140, 80);
+        coordinator.Update(viewport, Arrange);
+
+        Assert.That(arrangeCalls, Is.EqualTo(arrangeCallsBeforeResize + 1));
+        Assert.That(coordinator.VisibilityCandidateRefreshCount, Is.EqualTo(visibilityBeforeResize + 1));
+        Assert.That(coordinator.TryGetDisplayPlacement(label, out LogicalBounds resizedLabel, out _), Is.True);
+        Assert.That(resizedLabel.Width, Is.EqualTo(120));
+        Assert.That(CoordinatorArray<UiElement>(coordinator, "_elements"), Is.SameAs(elements));
+        Assert.That(CoordinatorArray<Control>(coordinator, "_controls"), Is.SameAs(controls));
+
+        long visibilityBeforeText = coordinator.VisibilityCandidateRefreshCount;
+        int stylePassesBeforeText = StylePassCount(listener, traceIdentity);
+        int arrangeCallsBeforeText = arrangeCalls;
+        label.Text = "updated";
+        coordinator.Update(viewport, Arrange);
+
+        Assert.That(arrangeCalls, Is.EqualTo(arrangeCallsBeforeText + 1));
+        Assert.That(coordinator.VisibilityCandidateRefreshCount, Is.EqualTo(visibilityBeforeText + 1));
+        Assert.That(StylePassCount(listener, traceIdentity), Is.EqualTo(stylePassesBeforeText + 1));
+        Assert.That(CoordinatorArray<UiElement>(coordinator, "_elements"), Is.SameAs(elements));
+        Assert.That(CoordinatorArray<Control>(coordinator, "_controls"), Is.SameAs(controls));
+        using (ControlFrame frame = coordinator.Capture())
+        {
+            LabelDrawing drawing = (LabelDrawing)frame.DrawOrder.Single(item => ReferenceEquals(item.Origin, label)).Drawing!;
+            Assert.That(drawing.Text, Is.EqualTo("updated"));
+        }
+
+        int lowerClicks = 0, upperClicks = 0;
+        lower.Click += (_, _) => lowerClicks++;
+        upper.Click += (_, _) => upperClicks++;
+        coordinator.PointerMoved(30, 52);
+        Assert.That(upper.IsHovered, Is.True);
+        hideUpperOnArrange = true;
+        label.Text = "update to arrange";
+        int stylePassesBeforeCallback = StylePassCount(listener, traceIdentity);
+        coordinator.Update(viewport, Arrange);
+
+        Assert.That(upper.IsHovered, Is.False);
+        Assert.That(lower.IsHovered, Is.True,
+            "Visibility from the successful arrangement is used before hover resolves the same pointer.");
+        Assert.That(StylePassCount(listener, traceIdentity), Is.GreaterThan(stylePassesBeforeCallback + 1),
+            "A class changed by the arrangement callback needs a second style resolution.");
+        Assert.That(CoordinatorArray<UiElement>(coordinator, "_elements"), Is.SameAs(elements));
+        Assert.That(CoordinatorArray<Control>(coordinator, "_controls"), Is.SameAs(controls));
+
+        Assert.That(coordinator.PointerPressed(30, 52), Is.True);
+        coordinator.PointerReleased(30, 52);
+        Assert.That(lowerClicks, Is.EqualTo(1));
+        Assert.That(upperClicks, Is.Zero);
+    }
+
     [Test]
     public void StylePassTotalsReportBoundedStagesAndRestoreNestedAmbientIdentity()
     {
@@ -71,6 +170,16 @@ public sealed class UiBenchmarkTraceTests
                 Is.EqualTo(item.TotalTicks));
         });
     }
+
+    private static T[] CoordinatorArray<T>(ControlCoordinator coordinator, string fieldName)
+    {
+        FieldInfo? field = typeof(ControlCoordinator).GetField(fieldName, BindingFlags.Instance | BindingFlags.NonPublic);
+        Assert.That(field, Is.Not.Null);
+        return (T[])field!.GetValue(coordinator)!;
+    }
+
+    private static int StylePassCount(BenchmarkTraceListener listener, int identity) => listener.PhaseEvents.Count(item =>
+        item.Window == identity && item.Phase == "style.resolve");
 
     private readonly record struct BenchmarkStyleEvent(int Window, long TotalTicks, long DiscoveryTicks,
         long MatchingTicks, long ResolvePublishTicks, long SnapshotProofTicks, int Completed, int Depth);

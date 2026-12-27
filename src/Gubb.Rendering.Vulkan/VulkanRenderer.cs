@@ -104,7 +104,7 @@ internal sealed unsafe partial class VulkanRenderer : IDisposable
         ObjectDisposedException.ThrowIf(_disposed, this);
         token.ThrowIfCancellationRequested();
         if (!_supportsSurfaceReadback)
-            throw new NotSupportedException("The current Wayland swapchain does not support transfer-source readback.");
+            throw new NotSupportedException("The current Vulkan swapchain does not support transfer-source readback.");
         if (_surfaceCapture is not null)
             throw new InvalidOperationException("A Vulkan surface screenshot is already pending.");
 
@@ -460,7 +460,7 @@ internal sealed unsafe partial class VulkanRenderer : IDisposable
             if (previouslySupportedTransparentCorners != _supportsTransparentFrameCorners)
             {
                 if (!_supportsTransparentFrameCorners)
-                    Console.WriteLine("Vulkan transparent Gubb frame corners became unavailable; the Wayland window will use square opaque corners.");
+                    Console.WriteLine("Vulkan transparent Gubb frame corners became unavailable; the window will use square opaque corners.");
                 return false;
             }
         }
@@ -531,7 +531,7 @@ internal sealed unsafe partial class VulkanRenderer : IDisposable
             try
             {
                 if (!_supportsSurfaceReadback)
-                    throw new NotSupportedException("The current Wayland swapchain does not support transfer-source readback.");
+                    throw new NotSupportedException("The current Vulkan swapchain does not support transfer-source readback.");
                 if (_colourFormat is not (Format.B8G8R8A8Unorm or Format.B8G8R8A8Srgb or
                     Format.R8G8B8A8Unorm or Format.R8G8B8A8Srgb))
                     throw new NotSupportedException($"The Vulkan surface format {_colourFormat} cannot be returned as 8-bit RGBA pixels.");
@@ -850,7 +850,7 @@ internal sealed unsafe partial class VulkanRenderer : IDisposable
     {
         if (_surfaceCapture is { } surfaceCapture)
             CompleteSurfaceCapture(surfaceCapture, null,
-                new ObjectDisposedException(nameof(VulkanRenderer), "The Wayland surface closed before its screenshot frame completed."));
+                new ObjectDisposedException(nameof(VulkanRenderer), "The native surface closed before its screenshot frame completed."));
         _canvasWorker?.SealAdmission(_deviceLost ? VulkanCanvasReleaseReason.DeviceLost : VulkanCanvasReleaseReason.Retired);
         if (_retainParents) return _retainedError;
         if (_completionUnknown) return new InvalidOperationException("Vulkan completion is unknown; device resources remain retained.");

@@ -77,7 +77,7 @@ internal sealed class VulkanDrawingContext : IControlDrawingContext, IDisposable
     private double _transformOffsetX, _transformOffsetY;
     private PixelBounds _viewport;
     private LogicalBounds _logicalViewport;
-    private readonly List<VulkanDrawOperation> _operations = [];
+    private readonly List<VulkanDrawOperation> _operations;
     private readonly IReadOnlyList<VulkanDrawOperation> _readOnlyOperations;
     private LogicalBounds _origin;
     private VulkanRoundedClip? _roundedClip;
@@ -87,6 +87,12 @@ internal sealed class VulkanDrawingContext : IControlDrawingContext, IDisposable
     private bool _insideControl, _disposed;
 
     internal VulkanDrawingContext(double scale, double offsetX, double offsetY, LogicalBounds viewport, PixelBounds? parentClip = null)
+        : this(scale, offsetX, offsetY, viewport, parentClip, [])
+    {
+    }
+
+    private VulkanDrawingContext(double scale, double offsetX, double offsetY, LogicalBounds viewport,
+        PixelBounds? parentClip, List<VulkanDrawOperation> operations)
     {
         if (!double.IsFinite(scale) || scale <= 0) throw new ArgumentOutOfRangeException(nameof(scale));
         if (!double.IsFinite(offsetX) || !double.IsFinite(offsetY)) throw new ArgumentOutOfRangeException(nameof(offsetX));
@@ -95,10 +101,18 @@ internal sealed class VulkanDrawingContext : IControlDrawingContext, IDisposable
         _transformOffsetY = offsetY;
         _logicalViewport = viewport;
         _viewport = parentClip is { } clip ? PixelBounds.Intersect(ToPixels(viewport), clip) : ToPixels(viewport);
+        _operations = operations;
         _readOnlyOperations = _operations.AsReadOnly();
     }
 
     internal IReadOnlyList<VulkanDrawOperation> Operations => _readOnlyOperations;
+
+    internal VulkanDrawingContext CreateSibling(double offsetX, double offsetY, LogicalBounds viewport,
+        PixelBounds? parentClip = null)
+    {
+        VerifyAccess();
+        return new VulkanDrawingContext(_publicScale, offsetX, offsetY, viewport, parentClip, _operations);
+    }
     public bool SupportsRasterImages => true;
     public double? PixelScale => _publicScale;
 
@@ -244,8 +258,8 @@ internal sealed class VulkanDrawingContext : IControlDrawingContext, IDisposable
         PixelBounds area = ToLocalPixels(bounds);
         PixelBounds clip = PixelBounds.Intersect(_clip, area);
         if (layout.Lines.Count != 0 && !clip.IsEmpty)
-            Record(new VulkanPreparedInlineText(area, clip, layout, _scale, Array.AsReadOnly(palette.ToArray()),
-                Array.AsReadOnly(visibleOwners.ToArray())) { RoundedClipReference = _roundedClip });
+            Record(new VulkanPreparedInlineText(area, clip, layout, _scale, palette, visibleOwners)
+                { RoundedClipReference = _roundedClip });
     }
 
     public void DrawEditableTextLine(string text, double fontSize, RgbaColor foreground, LogicalBounds bounds,
@@ -460,9 +474,10 @@ internal sealed class VulkanDrawingContext : IControlDrawingContext, IDisposable
         LogicalBounds clippedHost = hostClip.Intersect(_logicalViewport);
         LogicalBounds sourceClip = transform.InverseMap(clippedHost);
         PixelBounds clipPixels = ToPixelsOutwards(sourceClip);
+        PixelBounds sourceHostPixels = PixelBounds.Intersect(ToPixels(clippedHost), _viewport);
         PixelBounds projectedHostClip = PixelTransform.IsIdentity
-            ? ToPixels(clippedHost)
-            : VulkanPaintResources.MapPixelBounds(ToPixels(clippedHost), PixelTransform);
+            ? sourceHostPixels
+            : VulkanPaintResources.MapPixelBounds(sourceHostPixels, PixelTransform);
         if (_projectedClip is { } parentProjectedClip)
             projectedHostClip = PixelBounds.Intersect(projectedHostClip, parentProjectedClip);
         using var nested = new VulkanDrawingContext(_publicScale, _offsetX + _origin.X, _offsetY + _origin.Y,

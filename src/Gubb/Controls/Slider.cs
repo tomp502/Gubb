@@ -235,7 +235,8 @@ public class Slider : Control
     internal override long GetPointerGestureIdentity(long pressIdentity, long interactionGeneration) => interactionGeneration;
 
     internal override bool MovePointerInteraction(long identity, Func<InputPressRootStamp> captureRootStamp,
-        double x, double y, LogicalBounds bounds, Action prepareGeometry, Func<bool> preparationCurrent,
+        double x, double y, double windowX, double windowY, LogicalBounds bounds,
+        Action prepareGeometry, Func<bool> preparationCurrent,
         Func<InputPressRootStamp, bool> gestureCurrent, Func<bool> globalLayoutStable, Action refreshRoot)
     {
         VerifyOwnerThread();
@@ -243,7 +244,8 @@ public class Slider : Control
         prepareGeometry();
         if (!IsPointerGeometryPreparationCurrent(inputRevision) || !preparationCurrent()) return false;
         InputPressRootStamp rootStamp = captureRootStamp();
-        bool accepted = UpdatePointerGesture(identity, rootStamp, x, y, bounds, () => gestureCurrent(rootStamp));
+        bool accepted = UpdatePointerGesture(identity, rootStamp, x, y, windowX, windowY, bounds,
+            () => gestureCurrent(rootStamp));
         if (!accepted || !IsPointerGestureCurrent(identity, rootStamp) || !gestureCurrent(rootStamp)) return false;
         return true;
     }
@@ -276,7 +278,7 @@ public class Slider : Control
     }
 
     internal override bool UpdatePointerGesture(long identity, InputPressRootStamp currentRootStamp,
-        double x, double y, LogicalBounds bounds, Func<bool> continuationCurrent)
+        double x, double y, double windowX, double windowY, LogicalBounds bounds, Func<bool> continuationCurrent)
     {
         VerifyOwnerThread();
         PointerGesture? gesture = _pointerGesture;
@@ -286,7 +288,7 @@ public class Slider : Control
     }
 
     internal override bool PreparePointerGestureRelease(long identity, InputPressRootStamp currentRootStamp,
-        double x, double y, LogicalBounds bounds)
+        double x, double y, double windowX, double windowY, LogicalBounds bounds)
     {
         VerifyOwnerThread();
         PointerGesture? gesture = _pointerGesture;

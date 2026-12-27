@@ -32,7 +32,7 @@ internal sealed class FixedVulkanCanvasBinding(VulkanCanvasControl control, Acti
             Registration.ImageReady = SignalImageReady;
         }
     }
-    public void SetSuspend(Action suspend) { lock (_wakeGate) if (!_sealed) _suspend = suspend; }
+    internal void SetSuspend(Action suspend) { lock (_wakeGate) if (!_sealed) _suspend = suspend; }
     public void SealWake()
     {
         lock (_wakeGate)
@@ -54,7 +54,12 @@ internal sealed class FixedVulkanCanvasBinding(VulkanCanvasControl control, Acti
     public void SetDrawable(bool drawable)
     {
         Action? suspend = null;
-        lock (_wakeGate) { _drawable = drawable; if (!drawable && !_sealed) suspend = _suspend; }
+        lock (_wakeGate)
+        {
+            if (_drawable == drawable) return;
+            _drawable = drawable;
+            if (!drawable && !_sealed) suspend = _suspend;
+        }
         suspend?.Invoke();
     }
     public bool IsDrawable { get { lock (_wakeGate) return _drawable; } }

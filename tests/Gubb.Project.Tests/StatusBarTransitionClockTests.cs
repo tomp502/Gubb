@@ -112,7 +112,7 @@ public sealed class StatusBarTransitionClockTests
         picker.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(240));
         picker.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(240));
         fixture.Root.AddChild(picker);
-        fixture.Window.Paint();
+        fixture.Window.PaintWithOutcome();
 
         ControlCoordinator controls = fixture.Window.Coordinator!;
         controls.SetKeyboardFocus(true);
@@ -190,7 +190,7 @@ public sealed class StatusBarTransitionClockTests
         secondScope.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
         secondScope.AddChild(new Label { Id = "duplicate", Text = "Second copy" });
         fixture.MainTarget.AddChild(secondScope);
-        fixture.Window.Paint();
+        fixture.Window.PaintWithOutcome();
 
         TestingRequest request = LiveInspectionRequest(new TestingLiveInspectionRequest(
             TestingProtocol.LiveInspectionWindowScopeName));
@@ -278,6 +278,11 @@ public sealed class StatusBarTransitionClockTests
         visibleButton.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
         visibleButton.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(120));
         visibleButton.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(24));
+        var hiddenInspectable = new InspectableButton { Id = "hidden-inspectable" };
+        hiddenInspectable.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        hiddenInspectable.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(100));
+        hiddenInspectable.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(40));
+        hiddenInspectable.LocalStyle.Set(StyleProperties.Visibility, VisibilityMode.Hidden);
         hiddenParent.AddChild(inheritedHidden);
         for (int index = 0; index < 40; index++)
         {
@@ -287,13 +292,14 @@ public sealed class StatusBarTransitionClockTests
         }
         hiddenParent.AddChild(visibleButton);
         fixture.MainTarget.AddChild(hiddenParent);
+        fixture.MainTarget.AddChild(hiddenInspectable);
         var displayNone = new UiElement { Id = "display-none" };
         displayNone.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.None);
         var displayNoneChild = new Button("Do not find") { Id = "display-none-child" };
         displayNoneChild.LocalStyle.Set(StyleProperties.Visibility, VisibilityMode.Visible);
         displayNone.AddChild(displayNoneChild);
         fixture.MainTarget.AddChild(displayNone);
-        fixture.Window.Paint();
+        fixture.Window.PaintWithOutcome();
 
         int pageCount = 0;
         TestingLiveInspectionPage windowPage = ReadAllPages(TestingProtocol.LiveInspectionWindowScopeName);
@@ -305,9 +311,46 @@ public sealed class StatusBarTransitionClockTests
         Assert.That(hiddenRow.Visible, Is.False);
         Assert.That(hiddenRow.CaptionStatus, Is.EqualTo("hidden"));
         Assert.That(hiddenRow.Caption, Is.Null);
+        Assert.That(hiddenRow.LogicalBounds, Is.Not.Null);
+        Assert.That(hiddenRow.ClippedBounds, Is.Not.Null);
         Assert.That(buttonRow.Visible, Is.True);
         Assert.That(buttonRow.Caption, Is.EqualTo("Open status notes"));
         Assert.That(buttonRow.LogicalBounds, Is.Not.Null);
+        TestingLiveInspectionElement hiddenActionRow = windowPage.Elements.Single(element => element.Id == "hidden-inspectable");
+        Assert.That(hiddenActionRow.Visible, Is.False);
+        Assert.That(hiddenActionRow.LogicalBounds, Is.Not.Null);
+
+        TestingObservation hiddenState = fixture.Window.ObserveForTesting("test-window",
+            new TestingRequest("hidden-inspectable")
+            {
+                ControlStateProtocol = TestingProtocol.ControlStateProtocolName
+            }, CancellationToken.None);
+        Assert.That(hiddenState.ControlState!.Visible, Is.False);
+        Assert.That(hiddenState.ControlState.CaptionStatus, Is.EqualTo("hidden"));
+        Assert.That(hiddenState.ControlState.Caption, Is.Null);
+        Assert.That(hiddenState.ControlState.Bounds, Is.EqualTo(hiddenActionRow.LogicalBounds));
+        Assert.That(hiddenState.ControlState.ClipBounds, Is.EqualTo(hiddenActionRow.ClippedBounds));
+        Assert.That(hiddenState.ControlState.PointerCandidateEligible, Is.False);
+
+        TestingObservation hiddenDetails = fixture.Window.ObserveForTesting("test-window",
+            new TestingRequest("hidden-inspectable")
+            {
+                ControlInspectionProtocol = TestingProtocol.ControlInspectionProtocolName
+            }, CancellationToken.None);
+        Assert.That(hiddenDetails.Element!.Visible, Is.False);
+        Assert.That(hiddenDetails.Element.Left, Is.Not.Null);
+        TestingControlInspectionRegion hiddenRegion = hiddenDetails.ControlInspection!.Regions.Single();
+        Assert.That(hiddenRegion.ClippedBounds, Is.Not.Null);
+        TestingObservation hiddenHit = fixture.Window.ObserveForTesting("test-window",
+            new TestingRequest(null, hiddenRegion.ClippedBounds!.Left + 1, hiddenRegion.ClippedBounds.Top + 1)
+            {
+                ExactTargetProtocol = TestingProtocol.ExactTargetProtocolName,
+                ExactTarget = hiddenDetails.ExactTarget,
+                ControlInspectionProtocol = TestingProtocol.ControlInspectionProtocolName,
+                ControlInspectionRegionKey = "value-hit"
+            }, CancellationToken.None);
+        Assert.That(hiddenHit.Status, Is.EqualTo("unavailable"));
+        Assert.That(hiddenHit.Element?.HitX, Is.Null);
 
         TestingLiveInspectionPage subtreePage = ReadAllPages(TestingProtocol.LiveInspectionSubtreeScopeName,
             parentRow.Identity, parentRow.Attachment);
@@ -317,8 +360,8 @@ public sealed class StatusBarTransitionClockTests
         Assert.That(subtreeButton, Is.EqualTo(buttonRow));
         Assert.That(subtreePage.Elements.Any(element => element.Id == "inherited-hidden"), Is.True);
 
-        TestingExactTargetReference exact = GubbTestHost.CreateExactTargetReference("test-window", fixture.Root, visibleButton);
-        Assert.That(GubbTestHost.ResolveExactTarget(fixture.Root, "test-window", exact, CancellationToken.None,
+        TestingExactTargetReference exact = TestingElementReader.CreateExactTargetReference("test-window", fixture.Root, visibleButton);
+        Assert.That(TestingElementReader.ResolveExactTarget(fixture.Root, "test-window", exact, CancellationToken.None,
             out UiElement? exactTarget, out string? exactDetail), Is.Null, exactDetail);
         Assert.That(exactTarget, Is.SameAs(visibleButton));
         TestingObservation direct = fixture.Window.ObserveForTesting("test-window", new TestingRequest("open-status-notes")
@@ -335,16 +378,26 @@ public sealed class StatusBarTransitionClockTests
         Assert.That(hiddenScoped.Status, Is.EqualTo("ok"));
         Assert.That(hiddenScoped.LiveInspection!.Elements.Select(element => element.Id), Is.EqualTo(new[] { "display-none-child" }));
         Assert.That(hiddenScoped.LiveInspection.Elements[0].Visible, Is.False);
-        var displayNonePin = GubbTestHost.CreateExactTargetReference("test-window", fixture.Root, displayNoneChild);
-        Assert.That(GubbTestHost.ResolveExactTarget(fixture.Root, "test-window", displayNonePin,
+        Assert.That(hiddenScoped.LiveInspection.Elements[0].LogicalBounds, Is.Null);
+        Assert.That(hiddenScoped.LiveInspection.Elements[0].ClippedBounds, Is.Null);
+        TestingObservation displayNoneState = fixture.Window.ObserveForTesting("test-window",
+            new TestingRequest("display-none-child")
+            {
+                ControlStateProtocol = TestingProtocol.ControlStateProtocolName
+            }, CancellationToken.None);
+        Assert.That(displayNoneState.ControlState!.Visible, Is.False);
+        Assert.That(displayNoneState.ControlState.Bounds, Is.Null);
+        Assert.That(displayNoneState.ControlState.ClipBounds, Is.Null);
+        var displayNonePin = TestingElementReader.CreateExactTargetReference("test-window", fixture.Root, displayNoneChild);
+        Assert.That(TestingElementReader.ResolveExactTarget(fixture.Root, "test-window", displayNonePin,
             CancellationToken.None, out _, out _), Is.EqualTo("stale"));
 
         hiddenParent.RemoveChild(visibleButton);
         var replacement = new Button("Open status notes") { Id = "open-status-notes" };
         replacement.LocalStyle.Set(StyleProperties.Visibility, VisibilityMode.Visible);
         hiddenParent.AddChild(replacement);
-        fixture.Window.Paint();
-        Assert.That(GubbTestHost.ResolveExactTarget(fixture.Root, "test-window", exact,
+        fixture.Window.PaintWithOutcome();
+        Assert.That(TestingElementReader.ResolveExactTarget(fixture.Root, "test-window", exact,
             CancellationToken.None, out _, out _), Is.EqualTo("stale"));
 
         TestingLiveInspectionPage ReadAllPages(string scope, long? rootIdentity = null, long? rootAttachment = null)
@@ -386,7 +439,7 @@ public sealed class StatusBarTransitionClockTests
         probe.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(24));
         probe.LocalStyle.Set(LayoutProperties.MarginLeft, 260d);
         fixture.MainTarget.AddChild(probe);
-        fixture.Window.Paint();
+        fixture.Window.PaintWithOutcome();
 
         TestingObservation ordinary = fixture.Window.ObserveForTesting("test-window",
             new TestingRequest("inspectable"), CancellationToken.None);
@@ -422,7 +475,7 @@ public sealed class StatusBarTransitionClockTests
         probe.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(100));
         probe.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(24));
         fixture.MainTarget.AddChild(probe);
-        fixture.Window.Paint();
+        fixture.Window.PaintWithOutcome();
 
         TestingObservation invalid = fixture.Window.ObserveForTesting("test-window",
             new TestingRequest("inspectable")
@@ -458,7 +511,7 @@ public sealed class StatusBarTransitionClockTests
         probe.LocalStyle.Set(LayoutProperties.PaddingRight, 0d);
         fixture.MainTarget.AddChild(probe);
         fixture.Window.HandleInput(coordinator => coordinator.SetKeyboardFocus(true));
-        fixture.Window.Paint();
+        fixture.Window.PaintWithOutcome();
 
         TestingObservation ordinary = fixture.Window.ObserveForTesting("test-window",
             new TestingRequest("inspectable")
@@ -487,7 +540,7 @@ public sealed class StatusBarTransitionClockTests
         Assert.That(leadingEdge.Element?.HitX, Is.Null);
 
         probe.IsEnabled = false;
-        fixture.Window.Paint();
+        fixture.Window.PaintWithOutcome();
         TestingObservation disabled = fixture.Window.ObserveForTesting("test-window",
             RegionRequest(pin, "value-hit", 317.5, 20), CancellationToken.None);
         Assert.That(disabled.Status, Is.EqualTo("unavailable"));
@@ -518,7 +571,7 @@ public sealed class StatusBarTransitionClockTests
             TransformOperation.Scale(2, 1)));
         fixture.MainTarget.AddChild(probe);
         fixture.Window.HandleInput(coordinator => coordinator.SetKeyboardFocus(true));
-        fixture.Window.Paint();
+        fixture.Window.PaintWithOutcome();
 
         TestingObservation observation = fixture.Window.ObserveForTesting("test-window",
             new TestingRequest("transformed-inspectable")
@@ -558,7 +611,7 @@ public sealed class StatusBarTransitionClockTests
         probe.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(100));
         probe.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(40));
         fixture.MainTarget.AddChild(probe);
-        fixture.Window.Paint();
+        fixture.Window.PaintWithOutcome();
 
         TestingObservation observed = fixture.Window.ObserveForTesting("test-window",
             new TestingRequest("inspectable")
@@ -610,7 +663,7 @@ public sealed class StatusBarTransitionClockTests
         scope.AddChild(rating);
         fixture.MainTarget.AddChild(scope);
         fixture.Window.HandleInput(coordinator => coordinator.SetKeyboardFocus(true));
-        fixture.Window.Paint();
+        fixture.Window.PaintWithOutcome();
 
         TestingObservation tree = fixture.Window.ObserveForTesting("test-window", new TestingRequest
         {
@@ -637,7 +690,7 @@ public sealed class StatusBarTransitionClockTests
         WindowGeometry resized = new(new LogicalBounds(0, 0, 200, 240), 1.25);
         fixture.Native.SetGeometry(resized);
         fixture.Window.OnGeometryChanged();
-        fixture.Window.Paint();
+        fixture.Window.PaintWithOutcome();
 
         TestingRequest fourthStar = new(null, 150, 16)
         {
@@ -682,7 +735,7 @@ public sealed class StatusBarTransitionClockTests
             TransformOperation.Scale(2, 1)));
         fixture.MainTarget.AddChild(rating);
         fixture.Window.HandleInput(coordinator => coordinator.SetKeyboardFocus(true));
-        fixture.Window.Paint();
+        fixture.Window.PaintWithOutcome();
 
         fixture.Window.HandleInput(coordinator =>
         {
@@ -696,15 +749,30 @@ public sealed class StatusBarTransitionClockTests
     [Test]
     public void Live_inspection_pages_by_escaped_utf8_and_rejects_a_removed_continuation()
     {
-        using var fixture = new ManagedWindowFixture(syntheticMeasurement: true);
+        var native = new FakeX11InspectionNativeWindow();
+        using var fixture = new ManagedWindowFixture(syntheticMeasurement: true, nativeWindow: native);
         var labels = new List<Label>();
-        for (int index = 0; index < 14; index++)
+        var firstLabel = new Label
         {
-            var label = new Label { Id = $"large-{index}", Text = new string('\\', 4096) };
+            Id = "large-first",
+            Text = new string('\\', TestingProtocol.MaximumTextStateLength)
+        };
+        fixture.MainTarget.AddChild(firstLabel);
+        labels.Add(firstLabel);
+        for (int index = 0; index < 200; index++)
+        {
+            var label = new Label { Id = $"short-{index}", Text = new string('\\', 24) };
             fixture.MainTarget.AddChild(label);
             labels.Add(label);
         }
-        fixture.Window.Paint();
+        var lastLabel = new Label
+        {
+            Id = "large-last",
+            Text = new string('\\', TestingProtocol.MaximumTextStateLength)
+        };
+        fixture.MainTarget.AddChild(lastLabel);
+        labels.Add(lastLabel);
+        fixture.Window.PaintWithOutcome();
 
         TestingObservation first = fixture.Window.ObserveForTesting("test-window", new TestingRequest
         {
@@ -712,10 +780,16 @@ public sealed class StatusBarTransitionClockTests
             LiveInspection = new TestingLiveInspectionRequest(TestingProtocol.LiveInspectionWindowScopeName)
         }, CancellationToken.None);
         Assert.That(first.Status, Is.EqualTo("ok"));
+        Assert.That(first.X11, Is.Not.Null);
+        Assert.That(native.ObservationCount, Is.EqualTo(1));
+        int expectedObservationCount = 1;
         TestingLiveInspectionPage firstPage = first.LiveInspection!;
         Assert.That(firstPage.HasMore, Is.True);
         Assert.That(firstPage.Elements, Is.Not.Empty);
         Assert.That(JsonSerializer.SerializeToUtf8Bytes(first).Length, Is.LessThanOrEqualTo(TestingProtocol.MaximumPayload));
+        TestingLiveInspectionElement shortRow = firstPage.Elements.First(element => element.Id == "short-0");
+        Assert.That(JsonSerializer.SerializeToUtf8Bytes(first.X11).Length,
+            Is.GreaterThan(JsonSerializer.SerializeToUtf8Bytes(shortRow).Length));
         TestingLiveInspectionPage page = firstPage;
         while (page.HasMore)
         {
@@ -728,14 +802,16 @@ public sealed class StatusBarTransitionClockTests
             }, CancellationToken.None);
             Assert.That(next.Status, Is.EqualTo("ok"));
             Assert.That(JsonSerializer.SerializeToUtf8Bytes(next).Length, Is.LessThanOrEqualTo(TestingProtocol.MaximumPayload));
+            expectedObservationCount++;
+            Assert.That(native.ObservationCount, Is.EqualTo(expectedObservationCount));
             page = next.LiveInspection!;
         }
 
         TestingLiveInspectionElement continuation = firstPage.Elements[^1];
-        Label removed = labels.Single(label => GubbTestHost.TestingIdentity(label) == continuation.Identity);
+        Label removed = labels.Single(label => TestingElementReader.TestingIdentity(label) == continuation.Identity);
         Assert.That(ReferenceEquals(removed.Parent, fixture.MainTarget), Is.True);
         fixture.MainTarget.RemoveChild(removed);
-        fixture.Window.Paint();
+        fixture.Window.PaintWithOutcome();
 
         TestingObservation stale = fixture.Window.ObserveForTesting("test-window", new TestingRequest
         {
@@ -746,6 +822,57 @@ public sealed class StatusBarTransitionClockTests
         }, CancellationToken.None);
         Assert.That(stale.Status, Is.EqualTo("stale"));
         Assert.That(stale.LiveInspectionProtocol, Is.EqualTo(TestingProtocol.LiveInspectionProtocolName));
+        Assert.That(stale.X11, Is.Not.Null);
+        expectedObservationCount++;
+        Assert.That(native.ObservationCount, Is.EqualTo(expectedObservationCount));
+    }
+
+    [Test]
+    public void Control_inspection_sizes_details_with_the_current_x11_observation()
+    {
+        var native = new FakeX11InspectionNativeWindow { RequestedTitle = new string('t', 10_200) };
+        using var fixture = new ManagedWindowFixture(syntheticMeasurement: true, nativeWindow: native);
+        var probe = new ManyValueInspectableButton(246) { Id = "large-inspection" };
+        probe.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        probe.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(120));
+        probe.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(32));
+        fixture.MainTarget.AddChild(probe);
+        fixture.Window.PaintWithOutcome();
+
+        TestingObservation nearLimit = fixture.Window.ObserveForTesting("test-window",
+            new TestingRequest("large-inspection")
+            {
+                ControlInspectionProtocol = TestingProtocol.ControlInspectionProtocolName
+            }, CancellationToken.None);
+        int nearLimitLength = JsonSerializer.SerializeToUtf8Bytes(nearLimit).Length;
+        Assert.That(nearLimit.Status, Is.EqualTo("ok"));
+        Assert.That(nearLimit.ControlInspection!.Status, Is.EqualTo("ok"));
+        Assert.That(nearLimit.ControlInspection.Values, Has.Count.EqualTo(246));
+        Assert.That(nearLimitLength, Is.LessThanOrEqualTo(TestingProtocol.MaximumPayload));
+        Assert.That(nearLimitLength, Is.GreaterThan(TestingProtocol.MaximumPayload - 2_000));
+        Assert.That(native.ObservationCount, Is.EqualTo(1));
+
+        native.RequestedTitle = new string('t', 12_500);
+        TestingObservation oversized = fixture.Window.ObserveForTesting("test-window",
+            new TestingRequest("large-inspection")
+            {
+                ControlInspectionProtocol = TestingProtocol.ControlInspectionProtocolName
+            }, CancellationToken.None);
+        Assert.That(native.ObservationCount, Is.EqualTo(2));
+        Assert.That(oversized.ControlInspection!.Status, Is.EqualTo("failed"));
+        Assert.That(oversized.ControlInspection.Detail,
+            Is.EqualTo("The selected control's inspection values exceed the protocol message limit."));
+        Assert.That(JsonSerializer.SerializeToUtf8Bytes(oversized).Length,
+            Is.LessThanOrEqualTo(TestingProtocol.MaximumPayload));
+
+        TestingObservation unboundedDetails = oversized with
+        {
+            ControlInspection = nearLimit.ControlInspection!
+        };
+        Assert.That(JsonSerializer.SerializeToUtf8Bytes(unboundedDetails with { X11 = null }).Length,
+            Is.LessThanOrEqualTo(TestingProtocol.MaximumPayload));
+        Assert.That(JsonSerializer.SerializeToUtf8Bytes(unboundedDetails).Length,
+            Is.GreaterThan(TestingProtocol.MaximumPayload));
     }
 
     [Test]
@@ -772,15 +899,15 @@ public sealed class StatusBarTransitionClockTests
         firstOwner.AddChild(row);
         fixture.MainTarget.AddChild(firstOwner);
         fixture.MainTarget.AddChild(secondOwner);
-        fixture.Window.Paint();
+        fixture.Window.PaintWithOutcome();
 
         TestingLiveInspectionPage page = fixture.Window.ObserveForTesting("test-window", LiveInspectionRequest(
             new TestingLiveInspectionRequest(TestingProtocol.LiveInspectionWindowScopeName)), CancellationToken.None)
             .LiveInspection!;
         TestingLiveInspectionElement target = page.Elements.Single(element =>
-            element.Identity == GubbTestHost.TestingIdentity(secondRemove));
+            element.Identity == TestingElementReader.TestingIdentity(secondRemove));
         TestingLiveInspectionElement marker = page.Elements.Single(element =>
-            element.Identity == GubbTestHost.TestingIdentity(lunch));
+            element.Identity == TestingElementReader.TestingIdentity(lunch));
         TestingExactTargetReference reference = Exact(target, marker, TestingProtocol.ExactTargetSameRowRelation);
 
         TestingObservation selected = fixture.Window.ObserveForTesting("test-window", ExactRequest(reference), CancellationToken.None);
@@ -796,7 +923,7 @@ public sealed class StatusBarTransitionClockTests
         Assert.That(wrongId.Status, Is.EqualTo("stale"));
 
         TestingLiveInspectionElement disabledTarget = page.Elements.Single(element =>
-            element.Identity == GubbTestHost.TestingIdentity(firstRemove));
+            element.Identity == TestingElementReader.TestingIdentity(firstRemove));
         TestingExactTargetReference disabledReference = Exact(disabledTarget, marker, TestingProtocol.ExactTargetSameRowRelation);
         TestingObservation disabled = fixture.Window.ObserveForTesting("test-window", ExactRequest(disabledReference) with
         {
@@ -807,7 +934,7 @@ public sealed class StatusBarTransitionClockTests
         Assert.That(disabled.ControlState.PointerCandidateEligible, Is.False);
 
         TestingLiveInspectionElement clippedTarget = page.Elements.Single(element =>
-            element.Identity == GubbTestHost.TestingIdentity(clippedRemove));
+            element.Identity == TestingElementReader.TestingIdentity(clippedRemove));
         TestingObservation clipped = fixture.Window.ObserveForTesting("test-window",
             ExactRequest(Exact(clippedTarget, marker, TestingProtocol.ExactTargetSameRowRelation)) with
             {
@@ -819,7 +946,7 @@ public sealed class StatusBarTransitionClockTests
         Assert.That(clipped.ControlState.PointerCandidateEligible, Is.False);
 
         lunch.Text = "lunch updated";
-        fixture.Window.Paint();
+        fixture.Window.PaintWithOutcome();
         TestingObservation changedCaption = fixture.Window.ObserveForTesting("test-window", ExactRequest(reference), CancellationToken.None);
         Assert.That(changedCaption.Status, Is.EqualTo("stale"));
         Assert.That(changedCaption.ExactTarget, Is.EqualTo(reference));
@@ -827,14 +954,14 @@ public sealed class StatusBarTransitionClockTests
         lunch.Text = "lunch";
         row.RemoveChild(secondRemove);
         row.AddChild(new Button("Remove"));
-        fixture.Window.Paint();
+        fixture.Window.PaintWithOutcome();
         TestingObservation replacedTarget = fixture.Window.ObserveForTesting("test-window", ExactRequest(reference), CancellationToken.None);
         Assert.That(replacedTarget.Status, Is.EqualTo("stale"));
         Assert.That(replacedTarget.ExactTarget, Is.EqualTo(reference));
 
         firstOwner.RemoveChild(row);
         secondOwner.AddChild(row);
-        fixture.Window.Paint();
+        fixture.Window.PaintWithOutcome();
         TestingObservation changedOwner = fixture.Window.ObserveForTesting("test-window", ExactRequest(reference), CancellationToken.None);
         Assert.That(changedOwner.Status, Is.EqualTo("stale"));
         Assert.That(changedOwner.ExactTarget, Is.EqualTo(reference));
@@ -885,7 +1012,7 @@ public sealed class StatusBarTransitionClockTests
         secondAddress.AddChild(associatedLabel);
         fixture.MainTarget.AddChild(firstAddress);
         fixture.MainTarget.AddChild(secondAddress);
-        fixture.Window.Paint();
+        fixture.Window.PaintWithOutcome();
 
         TestingLiveInspectionPage page = fixture.Window.ObserveForTesting("test-window", LiveInspectionRequest(),
             CancellationToken.None).LiveInspection!;
@@ -906,13 +1033,13 @@ public sealed class StatusBarTransitionClockTests
         firstAddress.RemoveChild(nextAddressLabel);
         firstAddress.AddChild(extraTown);
         firstAddress.AddChild(nextAddressLabel);
-        fixture.Window.Paint();
+        fixture.Window.PaintWithOutcome();
         TestingObservation ambiguousFollowingTextBox = fixture.Window.ObserveForTesting("test-window",
             ExactRequest(townReference) with { TextStateProtocol = TestingProtocol.TextStateProtocolName },
             CancellationToken.None);
         Assert.That(ambiguousFollowingTextBox.Status, Is.EqualTo("stale"));
         firstAddress.RemoveChild(extraTown);
-        fixture.Window.Paint();
+        fixture.Window.PaintWithOutcome();
 
         TestingLiveInspectionElement secondTownLabelNode = Element(page, secondTownLabel);
         TestingLiveInspectionElement secondTownNode = Element(page, secondTown);
@@ -948,7 +1075,7 @@ public sealed class StatusBarTransitionClockTests
         };
 
         static TestingLiveInspectionElement Element(TestingLiveInspectionPage page, UiElement element) =>
-            page.Elements.Single(item => item.Identity == GubbTestHost.TestingIdentity(element));
+            page.Elements.Single(item => item.Identity == TestingElementReader.TestingIdentity(element));
 
         TestingExactTargetReference Exact(TestingLiveInspectionElement target, TestingLiveInspectionElement marker,
             string relation) => new("test-window", page.Scope, page.RootIdentity, page.RootAttachment,
@@ -965,7 +1092,7 @@ public sealed class StatusBarTransitionClockTests
         anchor.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(120));
         anchor.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(32));
         fixture.Root.AddChild(anchor);
-        fixture.Window.Paint();
+        fixture.Window.PaintWithOutcome();
         ControlCoordinator controls = fixture.Window.Coordinator!;
         controls.SetKeyboardFocus(true);
 
@@ -1071,7 +1198,7 @@ public sealed class StatusBarTransitionClockTests
         more.LocalStyle.Set(LayoutProperties.MarginLeft, 0d);
         more.LocalStyle.Set(LayoutProperties.MarginRight, 0d);
         fixture.Root.AddChild(toolbar);
-        fixture.Window.Paint();
+        fixture.Window.PaintWithOutcome();
 
         int exportClicks = 0;
         int unavailableClicks = 0;
@@ -1116,7 +1243,7 @@ public sealed class StatusBarTransitionClockTests
         }
 
         OpenOverflowMenu();
-        fixture.Window.Paint();
+        fixture.Window.PaintWithOutcome();
         ContextMenuSession overflowMenu = ReadActiveContentMenu(fixture.Window);
         Assert.That(overflowMenu.Target, Is.SameAs(more));
         Assert.That(overflowMenu.TryGetTestingSnapshot(out PopupMenuTestingSnapshot? snapshot), Is.True);
@@ -1171,7 +1298,7 @@ public sealed class StatusBarTransitionClockTests
         neighbour.LocalStyle.Set(LayoutProperties.MarginLeft, 180d);
         fixture.Root.AddChild(anchor);
         fixture.Root.AddChild(neighbour);
-        fixture.Window.Paint();
+        fixture.Window.PaintWithOutcome();
         fixture.Window.HandleInput(coordinator => coordinator.SetKeyboardFocus(true));
 
         int neighbourClicks = 0;
@@ -1314,7 +1441,7 @@ public sealed class StatusBarTransitionClockTests
         anchor.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(120));
         anchor.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(32));
         fixture.Root.AddChild(anchor);
-        fixture.Window.Paint();
+        fixture.Window.PaintWithOutcome();
         fixture.Window.HandleInput(coordinator => coordinator.SetKeyboardFocus(true));
 
         AnchoredPopup? handle = null;
@@ -1384,7 +1511,7 @@ public sealed class StatusBarTransitionClockTests
         using var fixture = new ManagedWindowFixture(syntheticMeasurement: true,
             prepareTextBox: (text, _, fontSize, _, _, _) => PrepareSingleLineTextGeometry(text, fontSize));
         var anchor = CreatePopupAnchor(fixture);
-        fixture.Window.Paint();
+        fixture.Window.PaintWithOutcome();
         fixture.Window.HandleInput(coordinator => coordinator.SetKeyboardFocus(true));
 
         var editor = new TextBox { Text = "hello" };
@@ -1437,7 +1564,7 @@ public sealed class StatusBarTransitionClockTests
     {
         using var fixture = new ManagedWindowFixture(syntheticMeasurement: true);
         var anchor = CreatePopupAnchor(fixture);
-        fixture.Window.Paint();
+        fixture.Window.PaintWithOutcome();
         fixture.Window.HandleInput(coordinator => coordinator.SetKeyboardFocus(true));
 
         var slider = new Slider { SmallChange = 2, LargeChange = 15, Value = 40 };
@@ -1485,7 +1612,7 @@ public sealed class StatusBarTransitionClockTests
         using var fixture = new ManagedWindowFixture(syntheticMeasurement: true,
             prepareEditor: PrepareMultilineTextGeometry);
         var anchor = CreatePopupAnchor(fixture);
-        fixture.Window.Paint();
+        fixture.Window.PaintWithOutcome();
         fixture.Window.HandleInput(coordinator => coordinator.SetKeyboardFocus(true));
         Assert.That(fixture.Window.TryFocus(anchor), Is.True);
 
@@ -1532,20 +1659,20 @@ public sealed class StatusBarTransitionClockTests
         double panelY = viewportBounds.Y + viewportBounds.Height / 2;
 
         panel.Viewport.ScrollTo(66, 66);
-        fixture.Window.Paint();
+        fixture.Window.PaintWithOutcome();
         Assert.That(panel.Viewport.ScrollOffsetX, Is.GreaterThan(65),
             "The panel's content extends more than 65 logical pixels horizontally.");
         Assert.That(panel.Viewport.ScrollOffsetY, Is.GreaterThan(65),
             "The panel's content extends more than 65 logical pixels vertically.");
         panel.Viewport.ScrollTo(0, 0);
-        fixture.Window.Paint();
+        fixture.Window.PaintWithOutcome();
 
         Assert.That(fixture.Window.RoutePopupWheel(panelX, panelY, 0, 0, shift: false,
             nativeDelta: new PopupWheelDelta(-1, -1, PointerWheelDeltaUnit.Detents)), Is.True);
-        fixture.Window.Paint();
+        fixture.Window.PaintWithOutcome();
         Assert.That((panel.Viewport.ScrollOffsetX, panel.Viewport.ScrollOffsetY), Is.EqualTo((48d, 48d)));
         Assert.That(fixture.Window.RoutePopupWheel(panelX, panelY, 13, 17, shift: false), Is.True);
-        fixture.Window.Paint();
+        fixture.Window.PaintWithOutcome();
         Assert.That((panel.Viewport.ScrollOffsetX, panel.Viewport.ScrollOffsetY), Is.EqualTo((61d, 65d)));
     }
 
@@ -1558,7 +1685,7 @@ public sealed class StatusBarTransitionClockTests
         anchor.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(120));
         anchor.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(32));
         fixture.Root.AddChild(anchor);
-        fixture.Window.Paint();
+        fixture.Window.PaintWithOutcome();
         fixture.Window.HandleInput(coordinator => coordinator.SetKeyboardFocus(true));
 
         AnchoredPopup? handle = null;
@@ -1605,7 +1732,7 @@ public sealed class StatusBarTransitionClockTests
         anchor.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(120));
         anchor.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(32));
         fixture.Root.AddChild(anchor);
-        fixture.Window.Paint();
+        fixture.Window.PaintWithOutcome();
         fixture.Window.HandleInput(coordinator => coordinator.SetKeyboardFocus(true));
 
         AnchoredPopup? handle = null;
@@ -1648,7 +1775,7 @@ public sealed class StatusBarTransitionClockTests
         anchor.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(120));
         anchor.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(32));
         fixture.Root.AddChild(anchor);
-        fixture.Window.Paint();
+        fixture.Window.PaintWithOutcome();
         fixture.Window.HandleInput(coordinator => coordinator.SetKeyboardFocus(true));
 
         AnchoredPopup? handle = null;
@@ -1698,7 +1825,7 @@ public sealed class StatusBarTransitionClockTests
         var foreignParent = new UiElement();
         var foreignContent = new UiElement();
         foreignParent.AddChild(foreignContent);
-        fixture.Window.Paint();
+        fixture.Window.PaintWithOutcome();
         fixture.Window.HandleInput(coordinator => coordinator.SetKeyboardFocus(true));
 
         Assert.That(fixture.Window.TryOpenPopup(anchor, 120, 72, _ => foreignContent), Is.True);
@@ -1718,7 +1845,7 @@ public sealed class StatusBarTransitionClockTests
         anchor.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(120));
         anchor.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(32));
         fixture.Root.AddChild(anchor);
-        fixture.Window.Paint();
+        fixture.Window.PaintWithOutcome();
         fixture.Window.HandleInput(coordinator => coordinator.SetKeyboardFocus(true));
         Assert.That(fixture.Window.TryFocus(anchor), Is.True);
         var returned = new UiElement();
@@ -1756,7 +1883,7 @@ public sealed class StatusBarTransitionClockTests
         editor.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(30));
         editor.LocalStyle.Set(StyleProperties.FontSize, 14d);
         fixture.Root.AddChild(editor);
-        fixture.Window.Paint();
+        fixture.Window.PaintWithOutcome();
         Assert.That(preparedGeometryFamilies, Does.Contain("JetBrains Mono"),
             "The framework default keeps the existing monospace editor appearance.");
         editor.Select(2, 4);
@@ -1783,7 +1910,7 @@ public sealed class StatusBarTransitionClockTests
         Assert.That(acceptedError, Is.Null);
         Assert.That(editor.LocalStyle.TryGet(StyleProperties.FontFamily, out string? localFamily), Is.True);
         Assert.That(localFamily, Is.EqualTo("\"Fixture Serif\""));
-        fixture.Window.Paint();
+        fixture.Window.PaintWithOutcome();
         Assert.That(preparedGeometryFamilies[^1], Is.EqualTo("\"Fixture Serif\""),
             "The successful local request reaches the renderer geometry preparer as one quoted family.");
         Assert.That(editor.Text, Is.EqualTo("unchanged text"));
@@ -1794,7 +1921,7 @@ public sealed class StatusBarTransitionClockTests
             "Changing a font family does not require editor focus.");
 
         editor.LocalStyle.Clear(StyleProperties.FontFamily);
-        fixture.Window.Paint();
+        fixture.Window.PaintWithOutcome();
         Assert.That(preparedGeometryFamilies[^1], Is.EqualTo("JetBrains Mono"),
             "Clearing the local request returns to the CSS-backed framework default.");
         Assert.That(editor.Text, Is.EqualTo("unchanged text"));
@@ -1809,10 +1936,10 @@ public sealed class StatusBarTransitionClockTests
         var bar = new StatusBar([new StatusBarPanel("Ready")]);
         SetFromTransitionState(bar);
         fixture.Window.SetStatusBar(bar);
-        fixture.Window.Paint();
+        fixture.Window.PaintWithOutcome();
 
         SetToTransitionState(bar);
-        fixture.Window.Paint();
+        fixture.Window.PaintWithOutcome();
 
         Assert.That(fixture.Window.Coordinator!.HasActiveTransitions, Is.False);
         Assert.That(fixture.Native.LastContinuousRendering, Is.True,
@@ -1820,27 +1947,27 @@ public sealed class StatusBarTransitionClockTests
 
         bar.RemoveClass("clock-transition");
         bar.AddClass("clock-no-transition");
-        fixture.Window.Paint();
+        fixture.Window.PaintWithOutcome();
         Assert.That(fixture.Native.LastContinuousRendering, Is.False,
             "Removing the transition must retire the status-band paint demand.");
 
         bar.RemoveClass("clock-to");
         bar.AddClass("clock-from");
         bar.AddClass("clock-no-transition");
-        fixture.Window.Paint();
+        fixture.Window.PaintWithOutcome();
         bar.RemoveClass("clock-no-transition");
         bar.AddClass("clock-transition");
         SetToTransitionState(bar);
-        fixture.Window.Paint();
+        fixture.Window.PaintWithOutcome();
         Assert.That(fixture.Native.LastContinuousRendering, Is.True);
 
         fixture.Window.SetStatusBar(new StatusBar([new StatusBarPanel("Replacement")]));
-        fixture.Window.Paint();
+        fixture.Window.PaintWithOutcome();
         Assert.That(fixture.Native.LastContinuousRendering, Is.False,
             "Replacing the band must retire the previous coordinator's transition demand.");
 
         fixture.Window.SetStatusBar(null);
-        fixture.Window.Paint();
+        fixture.Window.PaintWithOutcome();
         Assert.That(fixture.Native.LastContinuousRendering, Is.False);
     }
 
@@ -1853,7 +1980,7 @@ public sealed class StatusBarTransitionClockTests
         bar.AddClass("clock-band-animation");
         fixture.Window.SetStatusBar(bar);
 
-        fixture.Window.Paint();
+        fixture.Window.PaintWithOutcome();
 
         Assert.That(fixture.Native.LastContinuousRendering, Is.True,
             "The current status-band keyframe keeps the host paint demand active.");
@@ -1863,7 +1990,7 @@ public sealed class StatusBarTransitionClockTests
             Is.EqualTo(ClockMidpoint));
         Assert.That(CaptureStatusBarBackground(fixture.Window, bar, start + Stopwatch.Frequency), Is.EqualTo(ClockTo));
         Assert.That(bar.HasActiveBackgroundColorTransition, Is.False);
-        fixture.Window.Paint();
+        fixture.Window.PaintWithOutcome();
         Assert.That(fixture.Native.LastContinuousRendering, Is.False,
             "The expired status-band keyframe no longer requests continuous frames.");
 
@@ -1884,7 +2011,7 @@ public sealed class StatusBarTransitionClockTests
         target.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(28));
         fixture.MainTarget.AddChild(target);
         using IDisposable registration = fixture.Window.RegisterToolTip(target, "Clock tooltip");
-        fixture.Window.Paint();
+        fixture.Window.PaintWithOutcome();
         Assert.That(fixture.Window.Coordinator!.TryGetDisplayBounds(target, out LogicalBounds bounds), Is.True);
 
         fixture.Window.ObserveToolTipPointerMove(bounds.X + bounds.Width / 2, bounds.Y + bounds.Height / 2);
@@ -1896,7 +2023,7 @@ public sealed class StatusBarTransitionClockTests
         Assert.That(initial.Colour, Is.EqualTo(ClockFrom));
         Assert.That(initial.Active, Is.True);
 
-        fixture.Window.Paint();
+        fixture.Window.PaintWithOutcome();
         Assert.That(fixture.Native.LastContinuousRendering, Is.True,
             "The drawable tooltip keyframe contributes to the host paint demand.");
 
@@ -1910,7 +2037,7 @@ public sealed class StatusBarTransitionClockTests
         Assert.That(endpoint.Colour, Is.EqualTo(ClockTo));
         Assert.That(endpoint.Active, Is.False);
 
-        fixture.Window.Paint();
+        fixture.Window.PaintWithOutcome();
         Assert.That(fixture.Native.LastContinuousRendering, Is.False,
             "The expired tooltip keyframe no longer requests continuous frames.");
     }
@@ -1926,7 +2053,7 @@ public sealed class StatusBarTransitionClockTests
         target.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(28));
         fixture.MainTarget.AddChild(target);
         using IDisposable registration = fixture.Window.RegisterToolTip(target, "Cold tooltip");
-        fixture.Window.Paint();
+        fixture.Window.PaintWithOutcome();
         Assert.That(fixture.Window.Coordinator!.TryGetDisplayBounds(target, out LogicalBounds bounds), Is.True);
 
         fixture.Window.ObserveToolTipPointerMove(bounds.X + bounds.Width / 2, bounds.Y + bounds.Height / 2);
@@ -1955,11 +2082,11 @@ public sealed class StatusBarTransitionClockTests
         combo.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(160));
         combo.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(30));
         fixture.Root.AddChild(combo);
-        fixture.Window.Paint();
+        fixture.Window.PaintWithOutcome();
         fixture.Window.HandleInput(coordinator => coordinator.SetKeyboardFocus(true));
         Assert.That(fixture.Window.TrySetAccessibilityDropDownExpanded(combo, expanded: true), Is.True,
             "Opening through the existing window route creates the real ComboBox popup session.");
-        fixture.Window.Paint();
+        fixture.Window.PaintWithOutcome();
 
         TestingObservation initial = fixture.Window.ObserveForTesting("test-window", new TestingRequest("choice")
         {
@@ -2001,7 +2128,7 @@ public sealed class StatusBarTransitionClockTests
         second.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(30));
         fixture.Root.AddChild(first);
         fixture.Root.AddChild(second);
-        fixture.Window.Paint();
+        fixture.Window.PaintWithOutcome();
 
         TestingObservation ownerLookup = fixture.Window.ObserveForTesting("test-window", new TestingRequest
         {
@@ -2014,8 +2141,8 @@ public sealed class StatusBarTransitionClockTests
         Assert.That(ownerLookup.Element?.Kind, Is.EqualTo("TextBox"));
         Assert.That(ownerLookup.Element?.Id, Is.Null, "The editor pin does not invent a public editor ID.");
         TestingExactTargetReference reference = ownerLookup.ExactTarget!;
-        Assert.That(reference.ComboBoxOwner?.Identity, Is.EqualTo(GubbTestHost.TestingIdentity(first)));
-        Assert.That(reference.Identity, Is.EqualTo(GubbTestHost.TestingIdentity(first.Editor)));
+        Assert.That(reference.ComboBoxOwner?.Identity, Is.EqualTo(TestingElementReader.TestingIdentity(first)));
+        Assert.That(reference.Identity, Is.EqualTo(TestingElementReader.TestingIdentity(first.Editor)));
 
         TestingObservation current = fixture.Window.ObserveForTesting("test-window", new TestingRequest
         {
@@ -2035,7 +2162,7 @@ public sealed class StatusBarTransitionClockTests
         fixture.Window.HandleInput(coordinator => coordinator.InputText("Al"));
         Assert.That(fixture.Window.IsAccessibilityDropDownExpanded(first), Is.True,
             "The real editor input route opens suggestions for this ComboBox.");
-        fixture.Window.Paint();
+        fixture.Window.PaintWithOutcome();
         TestingObservation continued = fixture.Window.ObserveForTesting("test-window", new TestingRequest
         {
             ComboBoxEditorProtocol = TestingProtocol.ComboBoxEditorProtocolName,
@@ -2061,7 +2188,7 @@ public sealed class StatusBarTransitionClockTests
             "Typed ControlState observations retain the editor-specific admission alongside the window blocker.");
 
         first.Editor.IsReadOnly = true;
-        fixture.Window.Paint();
+        fixture.Window.PaintWithOutcome();
         TestingObservation readOnly = fixture.Window.ObserveForTesting("test-window", new TestingRequest
         {
             ComboBoxEditorProtocol = TestingProtocol.ComboBoxEditorProtocolName,
@@ -2073,11 +2200,11 @@ public sealed class StatusBarTransitionClockTests
             "A read-only editor is not admitted for typing even when the owner pin is current.");
 
         first.Editor.IsReadOnly = false;
-        fixture.Window.Paint();
+        fixture.Window.PaintWithOutcome();
         if (fixture.Window.IsAccessibilityDropDownExpanded(first))
             fixture.Window.RoutePopupKey(PopupKey.Escape, repeat: false, UiKeyModifiers.None);
         Assert.That(fixture.Window.TrySetAccessibilityDropDownExpanded(second, expanded: true), Is.True);
-        fixture.Window.Paint();
+        fixture.Window.PaintWithOutcome();
         TestingObservation foreignPopup = fixture.Window.ObserveForTesting("test-window", new TestingRequest
         {
             ComboBoxEditorProtocol = TestingProtocol.ComboBoxEditorProtocolName,
@@ -2092,7 +2219,7 @@ public sealed class StatusBarTransitionClockTests
         replacement.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(160));
         replacement.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(30));
         fixture.Root.AddChild(replacement);
-        fixture.Window.Paint();
+        fixture.Window.PaintWithOutcome();
         TestingObservation replaced = fixture.Window.ObserveForTesting("test-window", new TestingRequest
         {
             ComboBoxEditorProtocol = TestingProtocol.ComboBoxEditorProtocolName,
@@ -2118,7 +2245,7 @@ public sealed class StatusBarTransitionClockTests
         view.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(viewWidth));
         view.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(100));
         fixture.Root.AddChild(view);
-        fixture.Window.Paint();
+        fixture.Window.PaintWithOutcome();
 
         ControlCoordinator coordinator = fixture.Window.Coordinator!;
         Assert.That(coordinator.TryGetDisplayBounds(view.Header, out LogicalBounds header), Is.True);
@@ -2133,16 +2260,16 @@ public sealed class StatusBarTransitionClockTests
             out _, out _, out _), Is.True);
 
         fixture.Window.HandleInput(windowCoordinator => windowCoordinator.PointerMoved(firstEndX, startY));
-        fixture.Window.Paint();
+        fixture.Window.PaintWithOutcome();
         fixture.Window.HandleInput(windowCoordinator => windowCoordinator.PointerReleased(firstEndX, startY));
-        fixture.Window.Paint();
+        fixture.Window.PaintWithOutcome();
         Assert.That(view.ColumnWidths.Widths, Is.EqualTo(new[] { 150d, 100d }));
 
         var originalReleaseRequest = new TestingRequest("resizable-list")
         {
             ControlStateProtocol = TestingProtocol.ControlStateProtocolName,
             ListViewResizeTarget = new TestingListViewResizeTarget(
-                GubbTestHost.TestingIdentity(view), view.AttachmentVersion, 0, "Name", 120, 100, 150)
+                TestingElementReader.TestingIdentity(view), view.AttachmentVersion, 0, "Name", 120, 100, 150)
             {
                 ExpectRelease = true,
                 ExpectedOperationIdentity = firstOperation
@@ -2157,7 +2284,7 @@ public sealed class StatusBarTransitionClockTests
         Assert.That(firstRelease.ControlState?.ListViewResizeAction?.CurrentWidth, Is.EqualTo(150));
         Assert.That(firstRelease.ControlState?.ListViewResizeAction?.CurrentNeighbourWidth, Is.EqualTo(100));
 
-        fixture.Window.Paint();
+        fixture.Window.PaintWithOutcome();
         Assert.That(coordinator.TryGetDisplayBounds(view.Header, out header), Is.True);
         double secondStartX = header.X + view.ColumnWidths.Widths[0];
         double widthsBeforeSecondGesture = view.ColumnWidths.Widths[0];
@@ -2169,7 +2296,7 @@ public sealed class StatusBarTransitionClockTests
             out _, out _, out _), Is.True);
         Assert.That(laterOperation, Is.GreaterThan(firstOperation));
         fixture.Window.HandleInput(windowCoordinator => windowCoordinator.PointerReleased(secondStartX, startY));
-        fixture.Window.Paint();
+        fixture.Window.PaintWithOutcome();
         Assert.That(view.ColumnWidths.Widths, Is.EqualTo(new[] { widthsBeforeSecondGesture, 100d }),
             "The second press and release leaves both column widths unchanged.");
 
@@ -2181,6 +2308,100 @@ public sealed class StatusBarTransitionClockTests
         Assert.That(repeatedRelease.ControlState?.ListViewResizeAction?.Admitted, Is.False);
         Assert.That(repeatedRelease.ControlState?.ListViewResizeAction?.CurrentWidth, Is.EqualTo(150));
         Assert.That(repeatedRelease.ControlState?.ListViewResizeAction?.CurrentNeighbourWidth, Is.EqualTo(100));
+    }
+
+    [Test]
+    public void UiPilot_list_view_resize_projects_translated_divider_and_refuses_scaled_drag()
+    {
+        using var fixture = new ManagedWindowFixture(syntheticMeasurement: true);
+        var view = new ListView([new ListViewColumn("Name", 120), new ListViewColumn("Value", 100)])
+        {
+            Id = "resizable-list"
+        };
+        view.AddItem(new ListViewItem(["alpha", "one"]));
+        view.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        view.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(220));
+        view.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(100));
+        view.LocalStyle.Set(StyleProperties.Transform, new TransformList(
+            TransformOperation.Translate(TransformLength.Pixels(-91.2), TransformLength.Pixels(0))));
+        fixture.Root.AddChild(view);
+        fixture.Window.PaintWithOutcome();
+
+        ControlCoordinator coordinator = fixture.Window.Coordinator!;
+        Assert.That(coordinator.TryGetDisplayBounds(view.Header, out LogicalBounds header), Is.True);
+        double startX = 28.8;
+        double startY = header.Y + header.Height / 2;
+        TestingListViewResizeTarget target = new(TestingElementReader.TestingIdentity(view), view.AttachmentVersion,
+            0, "Name", 120, 100, 150)
+        {
+            ExpectedStartX = startX,
+            ExpectedStartY = startY,
+            ExpectedEndX = startX + 30,
+            ExpectedEndY = startY
+        };
+        TestingObservation admitted = fixture.Window.ObserveForTesting("test-window", new TestingRequest("resizable-list")
+        {
+            ControlStateProtocol = TestingProtocol.ControlStateProtocolName,
+            ListViewResizeTarget = target
+        }, CancellationToken.None);
+        TestingListViewResizeAdmission action = admitted.ControlState!.ListViewResizeAction!;
+        Assert.That(action.Admitted, Is.True);
+        Assert.That(action.StartX, Is.EqualTo(startX));
+
+        Assert.That(coordinator.PointerPressed(action.StartX!.Value, action.StartY!.Value), Is.True);
+        fixture.Native.NativeInputBlocked = true;
+        Assert.That(view.TryGetTestingResizeCapture(coordinator, null, out long operation,
+            out double capturedPointerX, out double capturedStartX, out _, out _, out _), Is.True);
+        Assert.That(capturedPointerX, Is.EqualTo(startX));
+        Assert.That(capturedStartX, Is.EqualTo(startX),
+            "The capture keeps the actual fractional window point used for admission.");
+        TestingListViewResizeTarget continueTarget = target with
+        {
+            ContinueCapture = true,
+            ExpectedOperationIdentity = operation
+        };
+        TestingObservation captureState = fixture.Window.ObserveForTesting("test-window", new TestingRequest("resizable-list")
+        {
+            ControlStateProtocol = TestingProtocol.ControlStateProtocolName,
+            ListViewResizeTarget = continueTarget
+        }, CancellationToken.None);
+        Assert.That(captureState.ControlState!.ListViewResizeAction!.Status, Is.EqualTo("captured"),
+            captureState.ControlState.ListViewResizeAction.Detail);
+        coordinator.PointerMoved(action.EndX!.Value, action.EndY!.Value);
+        fixture.Window.PaintWithOutcome();
+        Assert.That(view.ColumnWidths.Widths[0], Is.EqualTo(150));
+        TestingObservation movedState = fixture.Window.ObserveForTesting("test-window", new TestingRequest("resizable-list")
+        {
+            ControlStateProtocol = TestingProtocol.ControlStateProtocolName,
+            ListViewResizeTarget = continueTarget with { ExpectTargetWidth = true }
+        }, CancellationToken.None);
+        Assert.That(movedState.Status, Is.EqualTo("ok"), movedState.Detail);
+        Assert.That(movedState.ControlState!.ListViewResizeAction!.Status, Is.EqualTo("captured"));
+        coordinator.PointerReleased(action.EndX.Value, action.EndY.Value);
+        fixture.Native.NativeInputBlocked = false;
+
+        view.LocalStyle.Set(StyleProperties.Transform, new TransformList(TransformOperation.Scale(2)));
+        fixture.Window.PaintWithOutcome();
+        Assert.That(coordinator.TryGetDisplayBounds(view.Header, out header), Is.True);
+        double scaledX = header.X + view.ColumnWidths.Widths[0] * 2;
+        double scaledY = header.Y + header.Height / 2;
+        TestingListViewResizeTarget scaledTarget = new(TestingElementReader.TestingIdentity(view), view.AttachmentVersion,
+            0, "Name", 150, 100, 180)
+        {
+            ExpectedStartX = scaledX,
+            ExpectedStartY = scaledY,
+            ExpectedEndX = scaledX + 30,
+            ExpectedEndY = scaledY
+        };
+        TestingObservation refused = fixture.Window.ObserveForTesting("test-window", new TestingRequest("resizable-list")
+        {
+            ControlStateProtocol = TestingProtocol.ControlStateProtocolName,
+            ListViewResizeTarget = scaledTarget
+        }, CancellationToken.None);
+        Assert.That(refused.ControlState!.ListViewResizeAction!.Status, Is.EqualTo("unsupported"));
+        Assert.That(refused.ControlState.ListViewResizeAction.Admitted, Is.False);
+        Assert.That(coordinator.HasMouseInteraction, Is.False,
+            "The test route refuses scale before any pointer interaction starts.");
     }
 
     [Test]
@@ -2197,7 +2418,7 @@ public sealed class StatusBarTransitionClockTests
         view.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(280));
         view.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(100));
         fixture.Root.AddChild(view);
-        fixture.Window.Paint();
+        fixture.Window.PaintWithOutcome();
 
         ControlCoordinator coordinator = fixture.Window.Coordinator!;
         Assert.That(coordinator.TryGetDisplayBounds(view.Header, out LogicalBounds header), Is.True);
@@ -2207,25 +2428,25 @@ public sealed class StatusBarTransitionClockTests
         Assert.That(view.TryGetTestingResizeCapture(coordinator, null, out _, out _, out _, out _, out _, out _), Is.True);
 
         fixture.Window.HandleInput(current => current.PointerMoved(dividerX + 20, pointerY));
-        fixture.Window.Paint();
+        fixture.Window.PaintWithOutcome();
         Assert.That(view.ColumnWidths.Widths, Is.EqualTo(new[] { 140d, 100d }));
 
         view.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(200));
-        fixture.Window.Paint();
+        fixture.Window.PaintWithOutcome();
         Assert.That(view.ColumnWidths.Widths, Is.EqualTo(new[] { 120d, 100d }),
             "Clipping the header while the divider is held cancels the resize and restores its starting widths.");
         Assert.That(view.TryGetTestingResizeCapture(coordinator, null, out _, out _, out _, out _, out _, out _), Is.False);
         Assert.That(view.SelectedItem, Is.SameAs(view.Items[0]));
 
         fixture.Window.HandleInput(current => current.PointerReleased(dividerX + 20, pointerY));
-        fixture.Window.Paint();
+        fixture.Window.PaintWithOutcome();
         Assert.That(coordinator.TryGetDisplayBounds(view.Header, out header), Is.True);
         double freshDividerX = header.X + view.ColumnWidths.Widths[0];
         fixture.Window.HandleInput(current => Assert.That(current.PointerPressed(freshDividerX, pointerY), Is.True));
         Assert.That(view.TryGetTestingResizeCapture(coordinator, null, out _, out _, out _, out _, out _, out _), Is.True);
         fixture.Window.HandleInput(current => current.PointerMoved(freshDividerX + 10, pointerY));
         fixture.Window.HandleInput(current => current.PointerReleased(freshDividerX + 10, pointerY));
-        fixture.Window.Paint();
+        fixture.Window.PaintWithOutcome();
         Assert.That(view.ColumnWidths.Widths, Is.EqualTo(new[] { 130d, 100d }));
         Assert.That(view.SelectedItem, Is.SameAs(view.Items[0]));
     }
@@ -2287,7 +2508,7 @@ public sealed class StatusBarTransitionClockTests
         fixture.Root.AddChild(spacer);
         fixture.Root.AddChild(list);
         fixture.Root.AddChild(details);
-        fixture.Window.Paint();
+        fixture.Window.PaintWithOutcome();
 
         TestingObservation empty = fixture.Window.ObserveForTesting("test-window", new TestingRequest("contacts")
         {
@@ -2299,12 +2520,12 @@ public sealed class StatusBarTransitionClockTests
 
         source.Add(("Alex Morgan", "first@example.test"));
         source.Add(("Alex Morgan", "second@example.test"));
-        fixture.Window.Paint();
+        fixture.Window.PaintWithOutcome();
         ListItem first = list.Items[0];
         ListItem second = list.Items[1];
         second.IsChecked = true;
         list.SelectedItem = second;
-        fixture.Window.Paint();
+        fixture.Window.PaintWithOutcome();
 
         TestingObservation row = fixture.Window.ObserveForTesting("test-window", new TestingRequest("contacts")
         {
@@ -2317,7 +2538,7 @@ public sealed class StatusBarTransitionClockTests
         Assert.That(row.ListBox.Row.Selected, Is.True);
         Assert.That(row.ListBox.Row.Checked, Is.True);
         Assert.That(row.ListBox.Row.Visible, Is.True);
-        Assert.That(row.ListBox.Row.Identity, Is.Not.EqualTo(GubbTestHost.TestingIdentity(list.Row(first)!)));
+        Assert.That(row.ListBox.Row.Identity, Is.Not.EqualTo(TestingElementReader.TestingIdentity(list.Row(first)!)));
         Assert.That(row.ListBox.Admitted, Is.True);
         Assert.That(row.Element?.HitX, Is.Not.Null);
         Assert.That(row.Element?.HitY, Is.Not.Null);
@@ -2372,7 +2593,7 @@ public sealed class StatusBarTransitionClockTests
         Assert.That(plainRow.ListBox?.Admitted, Is.False);
 
         list.IsEnabled = false;
-        fixture.Window.Paint();
+        fixture.Window.PaintWithOutcome();
         TestingObservation disabled = fixture.Window.ObserveForTesting("test-window", new TestingRequest("contacts")
         {
             ListBoxProtocol = TestingProtocol.ListBoxProtocolName,
@@ -2384,7 +2605,7 @@ public sealed class StatusBarTransitionClockTests
         Assert.That(disabled.ListBox?.Row?.HitX, Is.Null);
         Assert.That(disabled.ListBox?.Admitted, Is.False);
         list.IsEnabled = true;
-        fixture.Window.Paint();
+        fixture.Window.PaintWithOutcome();
 
         TestingObservation scoped = fixture.Window.ObserveForTesting("test-window", new TestingRequest("selected-contact")
         {
@@ -2397,7 +2618,7 @@ public sealed class StatusBarTransitionClockTests
 
         long movedIdentity = row.ListBox.Row.Identity;
         source.Move(1, 0);
-        fixture.Window.Paint();
+        fixture.Window.PaintWithOutcome();
         TestingObservation moved = fixture.Window.ObserveForTesting("test-window", new TestingRequest("contacts")
         {
             ListBoxProtocol = TestingProtocol.ListBoxProtocolName,
@@ -2408,7 +2629,7 @@ public sealed class StatusBarTransitionClockTests
             "A collection move retains the same row identity at its new occurrence index.");
 
         source.RemoveAt(0);
-        fixture.Window.Paint();
+        fixture.Window.PaintWithOutcome();
         TestingObservation stale = fixture.Window.ObserveForTesting("test-window", new TestingRequest("contacts")
         {
             ListBoxProtocol = TestingProtocol.ListBoxProtocolName,
@@ -2434,7 +2655,7 @@ public sealed class StatusBarTransitionClockTests
         ordinary.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(32));
         var anchor = CreatePopupAnchor(fixture);
         fixture.Root.AddChild(ordinary);
-        fixture.Window.Paint();
+        fixture.Window.PaintWithOutcome();
         fixture.Window.HandleInput(coordinator => coordinator.SetKeyboardFocus(true));
 
         TextBox OpenPopup()
@@ -2736,7 +2957,7 @@ public sealed class StatusBarTransitionClockTests
             fixture.Window, expectedColour: null, expectedOuterWidth: 320);
 
         fixture.MainTarget.RemoveChild(target);
-        fixture.Window.Paint();
+        fixture.Window.PaintWithOutcome();
         Assert.That(CaptureVisibleToolTip(fixture.Window), Is.False,
             "Detaching the registered target must retire its tooltip on the ordinary owner paint.");
     }
@@ -2752,7 +2973,7 @@ public sealed class StatusBarTransitionClockTests
         target.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(28));
         fixture.MainTarget.AddChild(target);
         IDisposable original = fixture.Window.RegisterToolTip(target, "Original tooltip");
-        fixture.Window.Paint();
+        fixture.Window.PaintWithOutcome();
         Assert.That(fixture.Window.Coordinator!.TryGetDisplayBounds(target, out LogicalBounds bounds), Is.True);
         fixture.Window.ObserveToolTipPointerMove(bounds.X + bounds.Width / 2, bounds.Y + bounds.Height / 2);
         CompletePendingToolTipDelay(fixture.Window);
@@ -2799,7 +3020,7 @@ public sealed class StatusBarTransitionClockTests
         });
 
         Assert.That(calls, Is.Zero, "Registration does not read application text.");
-        fixture.Window.Paint();
+        fixture.Window.PaintWithOutcome();
         Assert.That(calls, Is.Zero, "Ordinary paint does not read application text.");
         Assert.That(fixture.Window.Coordinator!.TryGetDisplayBounds(target, out LogicalBounds bounds), Is.True);
         fixture.Window.ObserveToolTipPointerMove(bounds.X + bounds.Width / 2, bounds.Y + bounds.Height / 2);
@@ -2816,7 +3037,7 @@ public sealed class StatusBarTransitionClockTests
         object expiry = CurrentToolTipExpiry(fixture.Window);
 
         fixture.Root.SetThemeStyleSheets([ToolTipAuthorSheet(180, 12, 10, new RgbaColor(23, 51, 79, 255))]);
-        fixture.Window.Paint();
+        fixture.Window.PaintWithOutcome();
         Assert.That(calls, Is.EqualTo(1), "Theme and style recapture reuses the displayed string.");
         Assert.That(CurrentToolTipExpiry(fixture.Window), Is.SameAs(expiry));
 
@@ -3031,7 +3252,7 @@ public sealed class StatusBarTransitionClockTests
         editor.LocalStyle.Set(StyleProperties.TextEditorFrameWidth, 5);
         fixture.Root.AddChild(editor);
 
-        fixture.Window.Paint();
+        fixture.Window.PaintWithOutcome();
 
         var projection = new Win32AccessibilityProjection(fixture.Window, new Win32AccessibilityOptions
         {
@@ -3066,7 +3287,7 @@ public sealed class StatusBarTransitionClockTests
             TransformOperation.Scale(1.5, 1)));
         fixture.Root.AddChild(editor);
 
-        fixture.Window.Paint();
+        fixture.Window.PaintWithOutcome();
 
         ControlCoordinator coordinator = fixture.Window.Coordinator!;
         Assert.That(fixture.Root.TryGetLayoutBounds(editor, out LayoutBox sourceBox), Is.True);
@@ -3121,9 +3342,9 @@ public sealed class StatusBarTransitionClockTests
         content.AddChild(trailingSpacer);
         viewport.AddChild(content);
         fixture.Root.AddChild(viewport);
-        fixture.Window.Paint();
+        fixture.Window.PaintWithOutcome();
         viewport.ScrollTo(0, 54);
-        fixture.Window.Paint();
+        fixture.Window.PaintWithOutcome();
 
         var projection = new Win32AccessibilityProjection(fixture.Window, new Win32AccessibilityOptions
         {
@@ -3182,7 +3403,7 @@ public sealed class StatusBarTransitionClockTests
         viewport.AddChild(content);
         fixture.Root.AddChild(overlay);
         fixture.Root.AddChild(viewport);
-        fixture.Window.Paint();
+        fixture.Window.PaintWithOutcome();
 
         var projection = new Win32AccessibilityProjection(fixture.Window, new Win32AccessibilityOptions
         {
@@ -3261,7 +3482,7 @@ public sealed class StatusBarTransitionClockTests
         second.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(32));
         fixture.Root.AddChild(first);
         fixture.Root.AddChild(second);
-        fixture.Window.Paint();
+        fixture.Window.PaintWithOutcome();
 
         var projection = new Win32AccessibilityProjection(fixture.Window, new Win32AccessibilityOptions
         {
@@ -3299,7 +3520,7 @@ public sealed class StatusBarTransitionClockTests
         fixture.Root.AddChild(top);
         fixture.Root.AddChild(spacer);
         fixture.Root.AddChild(bottom);
-        fixture.Window.Paint();
+        fixture.Window.PaintWithOutcome();
         var projection = new Win32AccessibilityProjection(fixture.Window, new Win32AccessibilityOptions
         {
             Names = new Dictionary<UiElement, string>
@@ -3313,7 +3534,7 @@ public sealed class StatusBarTransitionClockTests
         fixture.Window.HandleInput(coordinator => coordinator.SetKeyboardFocus(true));
 
         Assert.That(fixture.Window.TrySetAccessibilityDropDownExpanded(top, expanded: true), Is.True);
-        fixture.Window.Paint();
+        fixture.Window.PaintWithOutcome();
         Win32AccessibleSnapshot belowSnapshot = projection.Capture();
         Win32AccessibleNode topOwner = belowSnapshot.Nodes.Values.Single(node => node.Name == "Top choices");
         Win32AccessibleNode belowChoice = belowSnapshot.Nodes.Values.Single(node => node.Name == "Top B");
@@ -3325,7 +3546,7 @@ public sealed class StatusBarTransitionClockTests
         double belowPointY = belowChoice.Bounds.Y + 4;
 
         Assert.That(fixture.Window.TrySetAccessibilityDropDownExpanded(top, expanded: false), Is.True);
-        fixture.Window.Paint();
+        fixture.Window.PaintWithOutcome();
         Assert.That(projection.Capture().Nodes.Values.Any(node => node.Name == "Top B"), Is.False,
             "Closing the dropdown removes its retired popup option from the next projection.");
         Win32AccessibleSnapshot dismissedBelowSnapshot = projection.Capture();
@@ -3334,7 +3555,7 @@ public sealed class StatusBarTransitionClockTests
             Is.EqualTo(underlyingNode.Id), "The underlying button receives the same point after popup dismissal.");
 
         Assert.That(fixture.Window.TrySetAccessibilityDropDownExpanded(bottom, expanded: true), Is.True);
-        fixture.Window.Paint();
+        fixture.Window.PaintWithOutcome();
         Win32AccessibleSnapshot aboveSnapshot = projection.Capture();
         Win32AccessibleNode bottomOwner = aboveSnapshot.Nodes.Values.Single(node => node.Name == "Bottom choices");
         Win32AccessibleNode aboveChoice = aboveSnapshot.Nodes.Values.Single(node => node.Name == "Bottom B");
@@ -3345,7 +3566,7 @@ public sealed class StatusBarTransitionClockTests
         double abovePointX = aboveChoice.Bounds.X + 4;
         double abovePointY = aboveChoice.Bounds.Y + 4;
         Assert.That(fixture.Window.TrySetAccessibilityDropDownExpanded(bottom, expanded: false), Is.True);
-        fixture.Window.Paint();
+        fixture.Window.PaintWithOutcome();
         Win32AccessibleSnapshot dismissedAboveSnapshot = projection.Capture();
         Assert.That(session.Root.HitTest(dismissedAboveSnapshot, dismissedAboveSnapshot.Nodes[1], abovePointX, abovePointY)?.Id,
             Is.EqualTo(underlyingNode.Id), "The underlying button receives the same point after the upper popup closes.");
@@ -3367,7 +3588,7 @@ public sealed class StatusBarTransitionClockTests
         TextBox billing = AddAccessibilityTextBox(fixture, "billing@example.test");
         TextBox shipping = AddAccessibilityTextBox(fixture, "shipping@example.test", isReadOnly: true);
         TextBox password = AddAccessibilityTextBox(fixture, "secret-value", isPassword: true);
-        fixture.Window.Paint();
+        fixture.Window.PaintWithOutcome();
 
         var projection = CreateTextBoxProjection(fixture.Window,
             (billing, "Billing email"), (shipping, "Shipping email"), (password, "Account password"));
@@ -3398,7 +3619,7 @@ public sealed class StatusBarTransitionClockTests
         Assert.That(billing.Text, Is.EqualTo("billing+changed@example.test"));
         Assert.That(shipping.Text, Is.EqualTo("shipping@example.test"));
         Assert.That(password.Text, Is.EqualTo("secret-value"));
-        fixture.Window.Paint();
+        fixture.Window.PaintWithOutcome();
         Win32AccessibleNode updatedBilling = ProjectedTextBox(projection.Capture(), "Billing email");
         Assert.That(updatedBilling.Id, Is.EqualTo(billingNode.Id), "Changing one value keeps that attached field's identity.");
         Assert.That(updatedBilling.Text!.Value, Is.EqualTo("billing+changed@example.test"));
@@ -3410,13 +3631,13 @@ public sealed class StatusBarTransitionClockTests
         using var fixture = new ManagedWindowFixture(syntheticMeasurement: true);
         fixture.MainTarget.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(80));
         TextBox field = AddAccessibilityTextBox(fixture, "before@example.test");
-        fixture.Window.Paint();
+        fixture.Window.PaintWithOutcome();
         var projection = CreateTextBoxProjection(fixture.Window, (field, "Contact email"));
         Win32AccessibleNode original = ProjectedTextBox(projection.Capture(), "Contact email");
         int retiredId = original.Id;
 
         fixture.MainTarget.RemoveChild(field);
-        fixture.Window.Paint();
+        fixture.Window.PaintWithOutcome();
         Win32AccessibleSnapshot detached = projection.Capture();
         Assert.That(detached.Nodes.ContainsKey(retiredId), Is.False);
         Assert.That(projection.TryAct(retiredId, Win32AccessibleAction.SetValue, detached.DocumentGeneration,
@@ -3424,7 +3645,7 @@ public sealed class StatusBarTransitionClockTests
         Assert.That(field.Text, Is.EqualTo("before@example.test"));
 
         fixture.MainTarget.AddChild(field);
-        fixture.Window.Paint();
+        fixture.Window.PaintWithOutcome();
         Win32AccessibleSnapshot reattached = projection.Capture();
         Win32AccessibleNode current = ProjectedTextBox(reattached, "Contact email");
         Assert.That(current.Id, Is.Not.EqualTo(retiredId));
@@ -3432,7 +3653,7 @@ public sealed class StatusBarTransitionClockTests
         Assert.That(projection.TryAct(current.Id, Win32AccessibleAction.SetValue, reattached.DocumentGeneration,
             textRevision: current.Text.Revision, value: "current@example.test"), Is.True);
         Assert.That(field.Text, Is.EqualTo("current@example.test"));
-        fixture.Window.Paint();
+        fixture.Window.PaintWithOutcome();
         Assert.That(ProjectedTextBox(projection.Capture(), "Contact email").Id, Is.EqualTo(current.Id));
     }
 
@@ -3465,10 +3686,10 @@ public sealed class StatusBarTransitionClockTests
         bar.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.None);
         SetFromTransitionState(bar);
         fixture.Window.SetStatusBar(bar);
-        fixture.Window.Paint();
+        fixture.Window.PaintWithOutcome();
         SetToTransitionState(bar);
 
-        fixture.Window.Paint();
+        fixture.Window.PaintWithOutcome();
 
         Assert.That(fixture.Native.LastContinuousRendering, Is.False);
     }
@@ -3493,20 +3714,20 @@ public sealed class StatusBarTransitionClockTests
         SetFromTransitionState(visibleSibling);
         fixture.MainTarget.AddChild(parent);
         fixture.MainTarget.AddChild(visibleSibling);
-        fixture.Window.Paint();
+        fixture.Window.PaintWithOutcome();
         Assert.That(fixture.Root.TryGetLayoutBounds(hiddenChild, out _), Is.True);
         Assert.That(fixture.Root.TryGetLayoutBounds(visibleSibling, out _), Is.True);
 
         SetToTransitionState(hiddenChild);
         SetToTransitionState(visibleSibling);
-        fixture.Window.Paint();
+        fixture.Window.PaintWithOutcome();
         Assert.That(hiddenChild.HasActiveBackgroundColorTransition, Is.True);
         Assert.That(visibleSibling.HasActiveBackgroundColorTransition, Is.True);
         Assert.That(fixture.Window.Coordinator!.HasActiveTransitions, Is.True);
         long siblingStart = ReadBackgroundAnimationStart(visibleSibling);
 
         parent.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.None);
-        fixture.Window.Paint();
+        fixture.Window.PaintWithOutcome();
         Assert.That(fixture.Root.TryGetLayoutBounds(hiddenChild, out _), Is.False);
         Assert.That(hiddenChild.HasActiveBackgroundColorTransition, Is.False,
             "Omitting a subtree from the committed layout retires its old presentation transition.");
@@ -3515,7 +3736,7 @@ public sealed class StatusBarTransitionClockTests
         Assert.That(fixture.Window.Coordinator!.HasActiveTransitions, Is.True);
 
         parent.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
-        fixture.Window.Paint();
+        fixture.Window.PaintWithOutcome();
         Assert.That(fixture.Root.TryGetLayoutBounds(hiddenChild, out _), Is.True);
         Assert.That(hiddenChild.HasActiveBackgroundColorTransition, Is.False,
             "Revealing the branch publishes its current target without reviving the retired transition.");
@@ -3528,7 +3749,7 @@ public sealed class StatusBarTransitionClockTests
         Assert.That(visibleSibling.HasActiveBackgroundColorTransition, Is.False,
             "The visible sibling stops at the existing finite transition deadline.");
         Assert.That(fixture.Window.Coordinator!.HasActiveTransitions, Is.False);
-        fixture.Window.Paint();
+        fixture.Window.PaintWithOutcome();
         Assert.That(fixture.Native.LastContinuousRendering, Is.False);
     }
 
@@ -3541,11 +3762,11 @@ public sealed class StatusBarTransitionClockTests
         var bar = new StatusBar([new StatusBarPanel("Ready")]);
         SetFromTransitionState(bar);
         fixture.Window.SetStatusBar(bar);
-        fixture.Window.Paint();
+        fixture.Window.PaintWithOutcome();
 
         SetToTransitionState(fixture.MainTarget);
         SetToTransitionState(bar);
-        fixture.Window.Paint();
+        fixture.Window.PaintWithOutcome();
 
         Assert.That(fixture.Window.Coordinator!.HasActiveTransitions, Is.True);
         Assert.That(fixture.Native.LastContinuousRendering, Is.True);
@@ -3605,7 +3826,7 @@ public sealed class StatusBarTransitionClockTests
 
         var bar = new StatusBar([new StatusBarPanel("Ready")]);
         fixture.Window.SetStatusBar(bar);
-        fixture.Window.Paint();
+        fixture.Window.PaintWithOutcome();
         Assert.That(bar.TryGetEffectiveStyle(StyleProperties.BackgroundColor,
             out EffectiveStyle<RgbaColor?> initialBarBackground), Is.True);
         Assert.That(initialBarBackground.Value, Is.EqualTo(new RgbaColor(220, 230, 240, 255)));
@@ -3626,7 +3847,7 @@ public sealed class StatusBarTransitionClockTests
 
         Assert.That(fixture.Root.ThemeStyleSheets[0], Is.SameAs(dark));
         Assert.That(appearanceChanges, Is.EqualTo(1));
-        fixture.Window.Paint();
+        fixture.Window.PaintWithOutcome();
         Assert.That(bar.TryGetEffectiveStyle(StyleProperties.BackgroundColor,
             out EffectiveStyle<RgbaColor?> darkBarBackground), Is.True);
         Assert.That(darkBarBackground.Value, Is.EqualTo(new RgbaColor(20, 30, 40, 255)),
@@ -3646,7 +3867,7 @@ public sealed class StatusBarTransitionClockTests
         using var secondWindow = fixture.OpenRegisteredWindow(secondRoot, "second inherited");
         var secondBar = new StatusBar([new StatusBarPanel("Ready")]);
         secondWindow.SetStatusBar(secondBar);
-        secondWindow.Paint();
+        secondWindow.PaintWithOutcome();
         Assert.That(secondBar.TryGetEffectiveStyle(StyleProperties.BackgroundColor,
             out EffectiveStyle<RgbaColor?> initialBarBackground), Is.True);
         Assert.That(initialBarBackground.Value, Is.EqualTo(new RgbaColor(220, 230, 240, 255)));
@@ -3672,7 +3893,7 @@ public sealed class StatusBarTransitionClockTests
         AssertTheme(fixture.Root, dark);
         AssertTheme(secondRoot, dark);
         AssertTheme(pinnedRoot, pinned);
-        secondWindow.Paint();
+        secondWindow.PaintWithOutcome();
         Assert.That(secondBar.TryGetEffectiveStyle(StyleProperties.BackgroundColor,
             out EffectiveStyle<RgbaColor?> darkBarBackground), Is.True);
         Assert.That(darkBarBackground.Value, Is.EqualTo(new RgbaColor(20, 30, 40, 255)),
@@ -3689,12 +3910,12 @@ public sealed class StatusBarTransitionClockTests
         StyleSheet replacement = StatusBarTheme(ThemeAppearance.Light, new RgbaColor(70, 90, 110, 255));
 
         fixture.Context.SetFixedThemeStyleSheets([first]);
-        fixture.Window.Paint();
+        fixture.Window.PaintWithOutcome();
         Assert.That(bar.TryGetEffectiveStyle(StyleProperties.BackgroundColor, out EffectiveStyle<RgbaColor?> firstBackground), Is.True);
         Assert.That(firstBackground.Value, Is.EqualTo(new RgbaColor(20, 40, 60, 255)));
 
         fixture.Context.SetFixedThemeStyleSheets([replacement]);
-        fixture.Window.Paint();
+        fixture.Window.PaintWithOutcome();
 
         Assert.That(bar.TryGetEffectiveStyle(StyleProperties.BackgroundColor, out EffectiveStyle<RgbaColor?> nextBackground), Is.True);
         Assert.That(nextBackground.Value, Is.EqualTo(new RgbaColor(70, 90, 110, 255)),
@@ -3768,6 +3989,7 @@ public sealed class StatusBarTransitionClockTests
     public void Geometry_changed_during_drawing_capture_skips_stale_frame_then_submits_current_geometry()
     {
         using var fixture = new ManagedWindowFixture();
+        var client = new UiWindowNativeClient(fixture.Window);
         WindowGeometry updatedGeometry = new(new LogicalBounds(0, 0, 321, 240), 1);
         var control = new GeometryChangingControl(() =>
         {
@@ -3778,14 +4000,18 @@ public sealed class StatusBarTransitionClockTests
         control.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(20));
         fixture.Root.AddChild(control);
 
-        Assert.That(fixture.Window.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Skipped));
+        Assert.That(client.Paint(), Is.EqualTo(UiPaintOutcome.Skipped));
         Assert.That(control.CaptureCount, Is.EqualTo(1), "The change must happen during drawing capture.");
         Assert.That(fixture.Window.Geometry, Is.EqualTo(updatedGeometry),
             "The window must hold the new geometry after the callback returns.");
         Assert.That(fixture.DrawCount, Is.Zero, "A frame captured against stale geometry must not reach the renderer.");
 
-        Assert.That(fixture.Window.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
+        Assert.That(client.Paint(), Is.EqualTo(UiPaintOutcome.Submitted));
         Assert.That(fixture.DrawCount, Is.EqualTo(1), "The next paint should submit exactly once.");
+
+        fixture.Window.Dispose();
+        Assert.That(client.Paint(), Is.EqualTo(UiPaintOutcome.Terminal),
+            "The native client reports the window's real closed state instead of requesting more paints.");
     }
 
     [TestCase(true)]
@@ -3794,9 +4020,10 @@ public sealed class StatusBarTransitionClockTests
     {
         var native = new FakeNativeWindow(targetHasConnection: true, noStatusBar: true);
         using var fixture = new ManagedWindowFixture(nativeWindow: native, replacesWholeSurface: true);
+        var client = new UiWindowNativeClient(fixture.Window);
         (UiElement viewport, Button first, Button second) = AddScrollableButtonRows(fixture);
 
-        Assert.That(fixture.Window.PaintWithOutcome(new UiNativePaintTarget(1)), Is.EqualTo(UiPaintOutcome.Submitted));
+        Assert.That(client.Paint(new UiNativePaintTarget(1)), Is.EqualTo(UiPaintOutcome.Submitted));
         ControlCoordinator coordinator = fixture.Window.Coordinator!;
         Assert.That(coordinator.TryGetDisplayBounds(first, out LogicalBounds firstBounds), Is.True);
         double pointerX = firstBounds.X + firstBounds.Width / 2;
@@ -3811,7 +4038,7 @@ public sealed class StatusBarTransitionClockTests
         fixture.NextDrawResult = drawSucceeds;
 
         UiPaintOutcome expectedOutcome = drawSucceeds ? UiPaintOutcome.Submitted : UiPaintOutcome.Retry;
-        Assert.That(fixture.Window.PaintWithOutcome(new UiNativePaintTarget(1)), Is.EqualTo(expectedOutcome));
+        Assert.That(client.Paint(new UiNativePaintTarget(1)), Is.EqualTo(expectedOutcome));
 
         Assert.That(first.IsHovered, Is.False);
         Assert.That(second.IsHovered, Is.True,
@@ -7296,9 +7523,9 @@ public sealed class StatusBarTransitionClockTests
 
         ControlCoordinator coordinator = fixture.Window.Coordinator!;
         coordinator.SetKeyboardFocus(true);
-        fixture.Window.Paint();
+        fixture.Window.PaintWithOutcome();
         Assert.That(grid.SelectCell(0, 0), Is.True);
-        fixture.Window.Paint();
+        fixture.Window.PaintWithOutcome();
         Control target = grid.GetFocusCellTarget(0, 0)!;
         Assert.That(coordinator.SetKeyboardTarget(target), Is.True);
         Assert.That(coordinator.HasTextFocus, Is.False);
@@ -7344,7 +7571,7 @@ public sealed class StatusBarTransitionClockTests
     private static Label ShowToolTip(ManagedWindowFixture fixture, Control target)
     {
         fixture.Window.ObserveToolTipPointerLeave();
-        fixture.Window.Paint();
+        fixture.Window.PaintWithOutcome();
         Assert.That(fixture.Window.Coordinator!.TryGetDisplayBounds(target, out LogicalBounds bounds), Is.True);
         fixture.Window.ObserveToolTipPointerMove(bounds.X + bounds.Width / 2, bounds.Y + bounds.Height / 2);
         CompletePendingToolTipDelay(fixture.Window);
@@ -7716,6 +7943,7 @@ public sealed class StatusBarTransitionClockTests
         internal Exception? NextTitleFailure { get; set; }
         internal Action<string>? AfterTitleWrite { get; set; }
         internal bool LastContinuousRendering { get; private set; }
+        internal bool NativeInputBlocked { get; set; }
         internal Exception? NextInvalidateFailure { get; set; }
         public WindowPostQueue Posts { get; init; } = new(() => true);
         public UiNativeTarget Target { get; }
@@ -7762,6 +7990,28 @@ public sealed class StatusBarTransitionClockTests
         public void SetContinuousRendering(bool enabled) => LastContinuousRendering = enabled;
         public void Destroy() { }
         public void CaptureCallbackError(Exception error) => throw error;
+        UiNativeInputFacts IUiNativeWindow.ReadInputFacts() => new(true, true, true,
+            NativeGestureActive: false, NativeInputBlocked: NativeInputBlocked);
+    }
+
+    private sealed class FakeX11InspectionNativeWindow : FakeNativeWindow, IUiTestingX11Window
+    {
+        internal int ObservationCount { get; private set; }
+        internal string RequestedTitle { get; set; } = "status band";
+
+        public void StartTestingObservation(string marker, CancellationToken token) { }
+
+        public TestingX11Observation? ObserveTestingX11(long? afterInputSequence, bool includeKeyboard)
+        {
+            ObservationCount++;
+            return new TestingX11Observation("0123456789abcdef0123456789abcdef", RequestedTitle, 1, 1,
+                new TestingX11Geometry(0, 0, 320, 240, 1920, 1080), true, false, 0, null)
+            {
+                FrameChrome = new TestingX11FrameChrome(false, 0, 0, 1, 320, 240, 1, 24,
+                    null, null, 0,
+                    [new(1, 272, 0, 24, 24), new(2, 296, 0, 24, 24), new(3, 248, 0, 24, 24)], 0)
+            };
+        }
     }
 
     private sealed class CaptureTrackingNativeWindow : FakeNativeWindow, IUiNativeWindow
@@ -7922,6 +8172,19 @@ public sealed class StatusBarTransitionClockTests
         }
 
         internal bool DuplicateRegionDeclaration { get; set; }
+    }
+
+    private sealed class ManyValueInspectableButton(int valueCount) : Button("Inspect")
+    {
+        protected override void DescribeInspection(ControlInspection inspection)
+        {
+            base.DescribeInspection(inspection);
+            for (int index = 0; index < valueCount; index++)
+                inspection.Add(CreateValueName(index), index);
+        }
+
+        private static string CreateValueName(int index) =>
+            $"{index:D3}{new string('v', ControlInspectionLimits.MaximumNameLength - 3)}";
     }
 
     private sealed class RegionRating : CustomControl

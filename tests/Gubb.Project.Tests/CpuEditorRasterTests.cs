@@ -1,5 +1,6 @@
 using Gubb.Assets;
 using Gubb.Controls;
+using Gubb.Contracts.Hosting;
 using Gubb.Drawing;
 using Gubb.Hosting;
 using Gubb.Rendering.Cpu;
@@ -120,15 +121,16 @@ public sealed partial class CpuEditorRasterTests
         Assert.That(line.Glyphs, Has.Count.EqualTo(1), "the fixture shapes fi as one glyph");
         Assert.That(line.Boundaries, Is.EqualTo(new[] { 0, 1, 2 }));
         Assert.That(line.Positions[0], Is.LessThan(line.Positions[1]).And.LessThan(line.Positions[2]));
+        Assert.That(line.Positions[1], Is.GreaterThan(7), "the chosen cut stays inside the scrolled glyph");
 
-        var bounds = new LogicalBounds(8, 4, 110, 36);
         const double scale = 1.5;
-        const double scrollX = 2;
+        double scrollX = line.Positions[1] - 7;
+        var bounds = new LogicalBounds(0, 4, 110, 36);
         var ordinaryInk = new RgbaColor(30, 50, 70, byte.MaxValue);
         var selectedInk = new RgbColor(245, 248, 252);
         byte[] forwardPixels = DrawSelection(anchor: 0, caret: 1);
         byte[] reversePixels = DrawSelection(anchor: 1, caret: 0);
-        int splitPixel = (int)Math.Round((bounds.X - scrollX + line.Positions[1]) * scale);
+        int splitPixel = DrawingPixelEdge.Round(bounds.X - scrollX + line.Positions[1], scale);
         int clusterLeftPixel = (int)Math.Floor((bounds.X - scrollX + line.Positions[0]) * scale);
         int clusterRightPixel = (int)Math.Ceiling((bounds.X - scrollX + line.Positions[2]) * scale);
         int top = (int)Math.Floor(bounds.Y * scale);
@@ -151,6 +153,13 @@ public sealed partial class CpuEditorRasterTests
         Assert.That(ordinaryInkOnLeft, Is.Zero, "the selected half has no ordinary foreground ink");
         Assert.That(ordinaryInkOnRight, Is.GreaterThan(0), "the unselected half keeps ordinary foreground ink");
         Assert.That(selectedInkOnRight, Is.Zero, "the unselected half has no selected foreground ink");
+        Assert.That(splitPixel, Is.EqualTo(11), "the joined-glyph cut at physical x=10.5 rounds away from zero");
+        Assert.That(CountPixelsInHorizontalRange(forwardPixels, 180, top, bottom, splitPixel - 1, splitPixel,
+            (b, g, r, a) => a == 255 && b == selectedInk.B && g == selectedInk.G && r == selectedInk.R),
+            Is.GreaterThan(0), "ink immediately before the cut uses the selected colour");
+        Assert.That(CountPixelsInHorizontalRange(forwardPixels, 180, top, bottom, splitPixel, splitPixel + 1,
+            (b, g, r, a) => a == 255 && b == ordinaryInk.B && g == ordinaryInk.G && r == ordinaryInk.R),
+            Is.GreaterThan(0), "ink at the rounded cut keeps the ordinary colour");
         Assert.That(reversePixels, Is.EqualTo(forwardPixels), "reversing anchor and caret preserves the same partial glyph ink");
 
         byte[] DrawSelection(int anchor, int caret)
@@ -341,6 +350,35 @@ public sealed partial class CpuEditorRasterTests
         Assert.That(session.Retire().State, Is.EqualTo(UiRetirementState.Retired));
         Assert.That(session.Retire().State, Is.EqualTo(UiRetirementState.Retired));
         Assert.That(presenter.DisposeCount, Is.EqualTo(1));
+    }
+
+    [Test]
+    public void DirectDrawingKeepsTheGubbFrameWithAnOpaquePresenter()
+    {
+        const int width = 400;
+        const int height = 100;
+        const double titleHeight = 20;
+        var frame = new UiFrameSnapshot(UiNativeTargetKind.Win32, string.Empty, true, false,
+            0, 0, 1, titleHeight);
+        var geometry = new UiGeometrySnapshot(new WindowGeometry(new LogicalBounds(0, 0, width, height - titleHeight), 1),
+            width, height, ContentOffsetY: titleHeight, Frame: frame);
+        var contentBounds = new LogicalBounds(0, 0, width, height - titleHeight);
+        var colour = new RgbColor(20, 80, 160);
+
+        var capturedPresenter = new TestCpuPresenter();
+        using (var capturedSession = new CpuRenderSession(capturedPresenter))
+            Assert.That(capturedSession.Draw(new PartialColourFrame(contentBounds, colour), null, geometry, null), Is.True);
+
+        var directPresenter = new TestCpuPresenter();
+        using (var directSession = new CpuRenderSession(directPresenter))
+            Assert.That(directSession.Draw(new SolidDirectDrawing(colour), geometry, null), Is.True);
+
+        Assert.That(Pixel(directPresenter.Pixels, width, 150, 10),
+            Is.EqualTo(Pixel(capturedPresenter.Pixels, width, 150, 10)),
+            "direct content keeps the same caption pixels as captured content, away from the border and buttons");
+        Assert.That(Pixel(directPresenter.Pixels, width, 150, 40),
+            Is.EqualTo(Pixel(capturedPresenter.Pixels, width, 150, 40)),
+            "direct content inside the window frame matches the captured-content route");
     }
 
     [Test]
@@ -756,6 +794,15 @@ public sealed partial class CpuEditorRasterTests
     {
         public void Draw(IControlDrawingContext drawing, LogicalBounds viewport) =>
             throw new InvalidOperationException("Direct drawing failed.");
+    }
+
+    private sealed class SolidDirectDrawing(RgbColor colour) : IUiDirectDrawing
+    {
+        public void Draw(IControlDrawingContext drawing, LogicalBounds viewport)
+        {
+            using var control = drawing.BeginControl(viewport, viewport);
+            drawing.FillRectangle(viewport, colour);
+        }
     }
 
     private static void AssertCaretPixel(byte[] pixels, int width, VulkanTextEditor editor)

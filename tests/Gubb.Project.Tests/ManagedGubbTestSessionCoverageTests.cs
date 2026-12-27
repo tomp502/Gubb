@@ -12,6 +12,26 @@ namespace Gubb.Project.Tests;
 [TestFixture]
 internal sealed class ManagedGubbTestSessionCoverageTests
 {
+    private const string CompletedDashboardSummary = """
+Run: a1b2c3d4 · mode one post per update
+Workload: 64 rows × 3 price columns · requested aggregate 24/s · 30s · seed 1 · 24 extra burst arrivals
+Feed: normal completion · generated 200 (24.0/s over 8.3s)
+Feed counts: scheduled 200 · generated 200 · accepted 200 · applied 200
+Feed stops: update-post rejects 0 · inbox-wake rejects 0 · cap stops 0
+Queue drain: 4.21 ms, complete
+Schedule slip: p95 (retained prefix)/max 0.00/0.00 ms · 1 kept, 0 omitted
+Admission cap: 0.00 ms
+Cap depth: 0.00 ms
+Oldest admitted age: 0.00 ms
+Peak logical outstanding: 1/64
+Latency: median/p95/max 0.00/0.00/0.00 ms · 1 kept, 0 omitted
+Toggle use: motion on · flash off
+Geometry: starting content 960×600 logical px at 1.00× · resize/mixed yes
+Frames: frames 30.00s, 100 successful host draws (3.3/s), 0 host draw retries, 0 thrown, 0 stopped in flight
+Paint→draw: p95/max 0.00/0.00 ms
+Build: test
+""";
+
     [Test]
     public async Task Performance_capture_actions_use_only_the_main_window_capture_protocol()
     {
@@ -93,6 +113,51 @@ internal sealed class ManagedGubbTestSessionCoverageTests
             scope.RootId, scope.RootIdentity, scope.RootAttachment, scope.WindowId, scope.Handle,
             scope.SurfaceId, scope.OwnerHandle, scope.OwnerSurfaceId)));
         Assert.That(session.Steps().Single().InsertedInputEvents, Is.Zero);
+        session.VerifyScriptComplete();
+    }
+
+    [Test]
+    public async Task Owned_window_open_reuses_the_scope_verified_during_Wayland_focus_handoff()
+    {
+        var scope = new TestingOwnedWindowScope("panel-root", 71, 3, "child-window", null, 42, null, 41);
+        var childWindow = Window("child-window", 0, "Panel") with { Host = "Wayland" };
+        var session = new ScriptedSession(new TestingObservation("ok", childWindow,
+            new TestingElement("start", "Button", "Start", true, true, false, null, false,
+                10, 10, 0, 0, 20, 20))
+        {
+            OwnedWindow = scope
+        })
+        {
+            AcceptOwnedWindowOpenerClicks = true,
+            HandoffScopeToReturn = scope
+        };
+
+        GubbTestWindow child = await session.OpenOwnedWindowAsync("open-panel", "panel-root", NoCancellation);
+        _ = await child.ById("start").ObserveForCaseAsync(NoCancellation);
+
+        Assert.That(session.Requests.Single().OwnedWindow, Is.EqualTo(new TestingOwnedWindowRequest("scope",
+            scope.RootId, scope.RootIdentity, scope.RootAttachment, scope.WindowId, scope.Handle,
+            scope.SurfaceId, scope.OwnerHandle, scope.OwnerSurfaceId)));
+        session.VerifyScriptComplete();
+    }
+
+    [Test]
+    public async Task Owned_window_open_uses_normal_selection_when_opener_did_not_observe_handoff()
+    {
+        var scope = new TestingOwnedWindowScope("panel-root", 71, 3, "child-window", null, 42, null, 41);
+        var session = new ScriptedSession(new TestingObservation("ok",
+            Window("child-window", 0, "Panel") with { Host = "Wayland" })
+        {
+            OwnedWindow = scope
+        })
+        {
+            AcceptOwnedWindowOpenerClicks = true
+        };
+
+        _ = await session.OpenOwnedWindowAsync("open-panel", "panel-root", NoCancellation);
+
+        Assert.That(session.Requests.Single().OwnedWindow,
+            Is.EqualTo(new TestingOwnedWindowRequest("select", "panel-root")));
         session.VerifyScriptComplete();
     }
 
@@ -366,25 +431,7 @@ internal sealed class ManagedGubbTestSessionCoverageTests
         MethodInfo verify = caseType.GetMethod("VerifyReceipt", BindingFlags.Instance | BindingFlags.NonPublic)!;
         MethodInfo readWorkloadFacts = caseType.GetMethod("ReadWorkloadFacts", BindingFlags.Static | BindingFlags.NonPublic)!;
 
-        const string summary = """
-Run: a1b2c3d4 · mode one post per update
-Workload: 64 rows × 3 price columns · requested aggregate 24/s · 30s · seed 1 · 24 extra burst arrivals
-Feed: normal completion · generated 200 (24.0/s over 8.3s)
-Feed counts: scheduled 200 · generated 200 · accepted 200 · applied 200
-Feed stops: update-post rejects 0 · inbox-wake rejects 0 · cap stops 0
-Queue drain: 4.21 ms, complete
-Schedule slip: p95 (retained prefix)/max 0.00/0.00 ms · 1 kept, 0 omitted
-Admission cap: 0.00 ms
-Cap depth: 0.00 ms
-Oldest admitted age: 0.00 ms
-Peak logical outstanding: 1/64
-Latency: median/p95/max 0.00/0.00/0.00 ms · 1 kept, 0 omitted
-Toggle use: motion on · flash off
-Geometry: starting content 960×600 logical px at 1.00× · resize/mixed yes
-Frames: frames 30.00s, 100 successful host draws (3.3/s), 0 host draw retries, 0 thrown, 0 stopped in flight
-Paint→draw: p95/max 0.00/0.00 ms
-Build: test
-""";
+        const string summary = CompletedDashboardSummary;
         latestReceipt.SetValue(dashboardCase, summary);
         var workloadFacts = (IReadOnlyDictionary<string, string>)readWorkloadFacts.Invoke(null, [summary])!;
         Assert.That(workloadFacts["mode"], Is.EqualTo("one post per update"));
@@ -412,6 +459,16 @@ Build: test
             }]);
 
         Assert.DoesNotThrow(() => verify.Invoke(dashboardCase, ["dashboard-panel", receipt]));
+        Assert.Throws<TargetInvocationException>(() => verify.Invoke(dashboardCase,
+            ["dashboard-panel", receipt with
+            {
+                Steps = [receipt.Steps.Single() with { AttemptedInputEvents = 2 }]
+            }]));
+        Assert.Throws<TargetInvocationException>(() => verify.Invoke(dashboardCase,
+            ["dashboard-panel", receipt with
+            {
+                Steps = [receipt.Steps.Single() with { Status = "ok" }]
+            }]));
         Assert.DoesNotThrow(() => verify.Invoke(dashboardCase,
             ["dashboard-panel", receipt with { StandardOutput = CorruptDashboardSeparators(summary) }]));
         Assert.Throws<TargetInvocationException>(() => verify.Invoke(dashboardCase,
@@ -454,6 +511,46 @@ Build: test
                 motionAndFlashesSummary.Replace("Toggle use: motion on · flash on", "Toggle use: motion off · flash on", StringComparison.Ordinal), [])]));
     }
 
+    [TestCase("complete", 100, true)]
+    [TestCase("incomplete", 100, false)]
+    [TestCase("complete", 0, false)]
+    public async Task Dashboard_live_completion_wait_requires_a_drained_queue_and_successful_draws(
+        string queueOutcome, int drawCount, bool expectedSuccess)
+    {
+        string summary = CompletedDashboardSummary
+            .Replace("Queue drain: 4.21 ms, complete", $"Queue drain: 4.21 ms, {queueOutcome}", StringComparison.Ordinal)
+            .Replace("100 successful host draws", $"{drawCount} successful host draws", StringComparison.Ordinal);
+        var session = new ScriptedSession(
+            new TestingObservation("ok", Window("owner", 1, "Owner"),
+                new TestingElement("status", "Label", null, true, true, false, "normal completion", true,
+                    null, null, 0, 0, 180, 20)),
+            new TestingObservation("ok", Window("owner", 1, "Owner"),
+                new TestingElement("receipt", "TextEditor", null, true, true, false, summary, true,
+                    null, null, 0, 0, 500, 300))
+            {
+                TextStateProtocol = TestingProtocol.TextStateProtocolName,
+                TextState = new TestingTextState("TextEditor", false, false)
+                {
+                    Text = summary,
+                    TextLength = summary.Length,
+                    CaretIndex = 0,
+                    SelectionStart = 0,
+                    SelectionLength = 0
+                }
+            });
+        MethodInfo wait = Assembly.Load("Gubb.UiPilot.Runner")
+            .GetType("DashboardPanelCase", throwOnError: true)!
+            .GetMethod("WaitForCompletedReceiptAsync", BindingFlags.Static | BindingFlags.NonPublic)!;
+        var pending = (Task<string>)wait.Invoke(null,
+            [new GubbTestWindow(session), "one post per update", NoCancellation])!;
+
+        if (expectedSuccess)
+            Assert.That(await pending, Is.EqualTo(summary));
+        else
+            await Assert.ThrowsAsync<InvalidDataException>(async () => await pending);
+        Assert.That(session.Requests.Select(request => request.Id), Is.EqualTo(new[] { "status", "receipt" }));
+    }
+
     [Test]
     public void Dashboard_owner_close_receipt_identifies_its_interrupted_run_and_keeps_independent_counts()
     {
@@ -462,15 +559,8 @@ Build: test
         object dashboardCase = Activator.CreateInstance(caseType, nonPublic: true)!;
         FieldInfo latestReceipt = caseType.GetField("_completedPanelReceipt", BindingFlags.Instance | BindingFlags.NonPublic)!;
         MethodInfo verify = caseType.GetMethod("VerifyReceipt", BindingFlags.Instance | BindingFlags.NonPublic)!;
-        latestReceipt.SetValue(dashboardCase, "Run: a1b2c3d4 · mode one post per update");
-        const string stdout = """
-Run: a1b2c3d4 · mode one post per update
-Workload: 64 rows × 3 price columns · requested aggregate 24/s · 30s · seed 1 · 24 extra burst arrivals
-Feed: normal completion · generated 200 (24.0/s over 8.3s)
-Feed counts: scheduled 200 · generated 200 · accepted 200 · applied 200
-Toggle use: motion on · flash off
-Frames: frames 30.00s, 100 successful host draws (3.3/s), 0 host draw retries, 0 thrown, 0 stopped in flight
-Build: test
+        latestReceipt.SetValue(dashboardCase, CompletedDashboardSummary);
+        const string stdout = CompletedDashboardSummary + """
 Close receipt · accepted/applied 72/68
 Run: e5f6a7b8 · mode bounded FIFO inbox
 Workload: 64 rows × 3 price columns · requested aggregate 24/s · 30s · seed 1 · 24 extra burst arrivals
@@ -482,6 +572,14 @@ Frames: frames 3.30s, 14 successful host draws (4.2/s), 0 host draw retries, 0 t
 
         Assert.DoesNotThrow(() => verify.Invoke(dashboardCase,
             ["dashboard-panel-close-owner", DashboardReceipt(CorruptDashboardSeparators(stdout), [],
+                closeRequested: false, userCloseRequested: true)]));
+        Assert.Throws<TargetInvocationException>(() => verify.Invoke(dashboardCase,
+            ["dashboard-panel-close-owner", DashboardReceipt(
+                stdout.Replace(CompletedDashboardSummary, string.Empty, StringComparison.Ordinal), [],
+                closeRequested: false, userCloseRequested: true)]));
+        Assert.Throws<TargetInvocationException>(() => verify.Invoke(dashboardCase,
+            ["dashboard-panel-close-owner", DashboardReceipt(
+                stdout.Replace("Queue drain: 4.21 ms, complete", "Queue drain: 4.21 ms, incomplete", StringComparison.Ordinal), [],
                 closeRequested: false, userCloseRequested: true)]));
         Assert.Throws<TargetInvocationException>(() => verify.Invoke(dashboardCase,
             ["dashboard-panel-close-owner", DashboardReceipt(stdout, [])]));
@@ -2664,6 +2762,8 @@ Frames: frames 3.30s, 14 successful host draws (4.2/s), 0 host draw retries, 0 t
         internal List<(string? Id, string? DialogToken, string? DialogPart, string? DialogLabel)> ClickCalls { get; } = [];
         internal bool CaptureClicks { get; set; }
         internal bool ResolveClickRequests { get; set; }
+        internal bool AcceptOwnedWindowOpenerClicks { get; set; }
+        internal TestingOwnedWindowScope? HandoffScopeToReturn { get; set; }
         internal List<string> RetiredTokens { get; } = [];
         internal List<TestingOwnedWindowScope> CloseRequests { get; } = [];
         internal (string Id, long Handle)? ExpectedWindowIdentity { get; init; }
@@ -2721,6 +2821,18 @@ Frames: frames 3.30s, 14 successful host draws (4.2/s), 0 host draw retries, 0 t
             long? expectedMenuRegistrationId = null, long? expectedMenuAttachment = null,
             GubbTestDataGridCellLocator? dataGridCell = null)
         {
+            if (attempt.OwnedWindowHandoffRootId is { } handoffRoot && AcceptOwnedWindowOpenerClicks)
+            {
+                if (HandoffScopeToReturn is { } handoffScope)
+                {
+                    if (handoffScope.RootId != handoffRoot)
+                        throw new InvalidOperationException("The fixture handoff scope had the wrong root.");
+                    attempt.OwnedWindowHandoffScope = handoffScope;
+                }
+
+                ClickCalls.Add((id, dialogToken, dialogPart, dialogLabel));
+                return Task.CompletedTask;
+            }
             if (CaptureClicks)
             {
                 ClickCalls.Add((id, dialogToken, dialogPart, dialogLabel));

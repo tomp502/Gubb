@@ -30,6 +30,7 @@ internal static class TestingProtocol
     internal const string ListBoxProtocolName = "gubb-listbox-rows-v1";
     internal const string DataGridProtocolName = "gubb-data-grid-v1";
     internal const string WaylandKeyboardProtocolName = "gubb-wayland-keyboard-v1";
+    internal const string X11KeyboardProtocolName = "gubb-x11-keyboard-v1";
     internal const int MaximumDataGridColumns = 128;
     internal const int MaximumDataGridCells = 16;
     internal const int MaximumDataGridTextLength = 4096;
@@ -148,6 +149,9 @@ internal sealed record TestingRequest(string? Id = null, double? X = null, doubl
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? WaylandKeyboardProtocol { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? X11KeyboardProtocol { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public TestingTextEditorScrollContinuation? TextEditorScrollContinuation { get; init; }
 
@@ -354,6 +358,9 @@ internal sealed record TestingObservation(string Status, TestingWindow? Window =
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public TestingWaylandObservation? Wayland { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public TestingX11Observation? X11 { get; init; }
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public TestingSurfaceScreenshot? SurfaceScreenshot { get; init; }

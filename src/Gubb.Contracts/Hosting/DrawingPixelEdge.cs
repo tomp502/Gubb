@@ -16,6 +16,14 @@ internal static class DrawingPixelEdge
         return (int)Math.Round(physicalEdge, MidpointRounding.AwayFromZero);
     }
 
+    internal static int PositiveWidth(double logicalWidth, double scale)
+    {
+        if (!double.IsFinite(logicalWidth) || logicalWidth <= 0 || !double.IsFinite(scale) || scale <= 0)
+            return 0;
+
+        return Math.Max(1, Round(logicalWidth, scale));
+    }
+
     internal static double Align(double logicalEdge, double offset, double scale) =>
         Round(offset + logicalEdge, scale) / scale - offset;
 

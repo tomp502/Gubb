@@ -184,7 +184,7 @@ public sealed class SampleComponentAcceptanceTests
 
         ShippingBillingBindingAcceptanceTests.RunActualForm(form, window =>
         {
-            window.Paint();
+            window.PaintWithOutcome();
             UiRoot content = window.Content.Root;
             UiInstance root = content.Children.OfType<UiInstance>().Single();
             UiElement panel = root.Children.OfType<UiElement>().Single(element => element.Tag == "section");
@@ -682,6 +682,175 @@ public sealed class SampleComponentAcceptanceTests
             Assert.That(window.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
             rating.Score = 3;
 
+            int transformMoveChanges = 0;
+            EventHandler transformMoveChanged = (_, _) => transformMoveChanges++;
+            rating.ScoreChanged += transformMoveChanged;
+            double starStep = stationaryBeforeStars[2].Bounds.X - stationaryBeforeStars[1].Bounds.X;
+            var targetTransform = new TransformList(
+                TransformOperation.TranslateX(TransformLength.Pixels(starStep * 2)));
+            var transitionSheet = new StyleSheet([
+                new StyleRule(".rating-transition-base",
+                    new StyleDeclaration<TransitionList>(StyleProperties.Transition,
+                        StyleValue<TransitionList>.From(new TransitionList(
+                            new TransitionEntry(TransitionProperty.Transform, 1, TransitionEasing.Linear)))),
+                    new StyleDeclaration<TransformList>(StyleProperties.Transform,
+                        StyleValue<TransformList>.From(TransformList.None))),
+                new StyleRule(".rating-transition-target",
+                    new StyleDeclaration<TransformList>(StyleProperties.Transform,
+                        StyleValue<TransformList>.From(targetTransform))),
+                new StyleRule(".rating-transition-instant",
+                    new StyleDeclaration<TransitionList>(StyleProperties.Transition,
+                        StyleValue<TransitionList>.From(TransitionList.None)),
+                    new StyleDeclaration<TransformList>(StyleProperties.Transform,
+                        StyleValue<TransformList>.From(new TransformList(
+                            TransformOperation.TranslateX(TransformLength.Pixels(starStep))))))
+            ]);
+            root.SetThemeStyleSheets([.. root.ThemeStyleSheets, transitionSheet]);
+            rating.AddClass("rating-transition-base");
+            Assert.That(window.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
+            rating.AddClass("rating-transition-target");
+            Assert.That(window.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
+
+            long transformStart = TransformStartTimestamp(rating);
+            window.Coordinator!.AdvanceTransitions(transformStart + System.Diagnostics.Stopwatch.Frequency / 2);
+            Assert.That(rating.HasActiveTransformTransition, Is.True);
+            Assert.That(rating.TryGetEffectiveStyle(StyleProperties.Transform,
+                out EffectiveStyle<TransformList> intermediateTransform), Is.True);
+            Assert.That(intermediateTransform.Value.Single().X, Is.EqualTo(starStep).Within(0.001));
+            Assert.That(intermediateTransform.Value.Single().Y, Is.Zero);
+            int intermediatePreview = StarImages(rating).Count(star =>
+                star.Image.Foreground == new RgbaColor(183, 121, 31, 255));
+            Assert.That(intermediatePreview, Is.EqualTo(2),
+                "An intermediate transform frame updates the preview under the stationary pointer.");
+            Assert.That(rating.Score, Is.EqualTo(3));
+            Assert.That(transformMoveChanges, Is.Zero);
+
+            window.Coordinator.AdvanceTransitions(transformStart + System.Diagnostics.Stopwatch.Frequency * 2);
+            Assert.That(rating.HasActiveTransformTransition, Is.False);
+            Assert.That(rating.TryGetEffectiveStyle(StyleProperties.Transform,
+                out EffectiveStyle<TransformList> settledTransform), Is.True);
+            Assert.That(settledTransform.Value.Single().X, Is.EqualTo(starStep * 2).Within(0.001));
+            Assert.That(settledTransform.Value.Single().Y, Is.Zero);
+            int finalPreview = StarImages(rating).Count(star =>
+                star.Image.Foreground == new RgbaColor(183, 121, 31, 255));
+            Assert.That(finalPreview, Is.EqualTo(1),
+                "The settled transform frame updates the preview again without committing the score.");
+            Assert.That(rating.Score, Is.EqualTo(3));
+            Assert.That(transformMoveChanges, Is.Zero);
+
+            window.HandleInput(coordinator => coordinator.PointerPressed(stationaryMoveX, stationaryMoveY));
+            window.HandleInput(coordinator => coordinator.PointerReleased(stationaryMoveX, stationaryMoveY));
+            Assert.That(rating.Score, Is.EqualTo(finalPreview));
+            Assert.That(transformMoveChanges, Is.EqualTo(1), "The unchanged host point commits the settled preview once.");
+
+            rating.RemoveClass("rating-transition-target");
+            Assert.That(window.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
+            long removalStart = TransformStartTimestamp(rating);
+            window.Coordinator.AdvanceTransitions(removalStart + System.Diagnostics.Stopwatch.Frequency * 2);
+            Assert.That(rating.HasActiveTransformTransition, Is.False);
+            Assert.That(rating.TryGetEffectiveStyle(StyleProperties.Transform, out EffectiveStyle<TransformList> resetTransform), Is.True);
+            Assert.That(resetTransform.Value, Is.EqualTo(TransformList.None));
+            Assert.That(StarImages(rating).Count(star => star.Image.Foreground == new RgbaColor(183, 121, 31, 255)),
+                Is.EqualTo(3), "Clearing the transform restores the preview under the unchanged pointer.");
+            Assert.That(rating.Score, Is.EqualTo(finalPreview), "Clearing the transform does not change the committed score.");
+            rating.ScoreChanged -= transformMoveChanged;
+
+            window.HandleInput(coordinator => coordinator.PointerLeft());
+            rating.Score = 3;
+            window.HandleInput(coordinator => coordinator.PointerMoved(stationaryMoveX, stationaryMoveY));
+            Assert.That(StarImages(rating).Count(star => star.Image.Foreground == new RgbaColor(183, 121, 31, 255)),
+                Is.EqualTo(3), "A first hover starts on the third star.");
+            rating.AddClass("rating-transition-instant");
+            Assert.That(window.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
+            Assert.That(rating.HasActiveTransformTransition, Is.False);
+            Assert.That(StarImages(rating).Count(star => star.Image.Foreground == new RgbaColor(183, 121, 31, 255)),
+                Is.EqualTo(2), "The immediate CSS move refreshes the first hover without changing the score.");
+            Assert.That(rating.Score, Is.EqualTo(3));
+            rating.RemoveClass("rating-transition-instant");
+            rating.RemoveClass("rating-transition-base");
+            Assert.That(window.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
+
+            window.HandleInput(coordinator => coordinator.PointerLeft());
+            rating.Score = 3;
+            Assert.That(root.TryGetLayoutBounds(rating, out LayoutBox firstHoverLayout), Is.True);
+            CustomDrawImage[] firstHoverStars = StarImages(rating);
+            CustomDrawImage targetStar = firstHoverStars[3];
+            double targetStarCentreX = targetStar.Bounds.X + targetStar.Bounds.Width / 2;
+            double targetStarCentreY = targetStar.Bounds.Y + targetStar.Bounds.Height / 2;
+            Label firstHoverLabel = (Label)Find("rating-label");
+            Assert.That(root.TryGetLayoutBounds(firstHoverLabel, out LayoutBox firstHoverLabelLayout), Is.True);
+            double labelCentreY = firstHoverLabelLayout.BorderBox.Y + firstHoverLabelLayout.BorderBox.Height / 2;
+            double sourceStarCentreY = firstHoverLayout.ContentBox.Y + targetStarCentreY;
+            double firstHoverTranslation = labelCentreY - sourceStarCentreY;
+            Assert.That(firstHoverTranslation, Is.LessThan(0), "The linked label is above the Rating.");
+            double firstHoverX = firstHoverLayout.ContentBox.X + targetStarCentreX;
+            double firstHoverY = labelCentreY;
+            Assert.That(window.Coordinator.TryGetPointerHit(firstHoverX, firstHoverY, out Control? initialHoverHit), Is.True);
+            Assert.That(initialHoverHit, Is.Not.SameAs(rating), "The stationary point starts outside the Rating.");
+            Assert.That(rating.IsHovered, Is.False);
+
+            var firstHoverSheet = new StyleSheet([
+                new StyleRule(".rating-first-hover",
+                    new StyleDeclaration<TransitionList>(StyleProperties.Transition,
+                        StyleValue<TransitionList>.From(TransitionList.None)),
+                    new StyleDeclaration<TransformList>(StyleProperties.Transform,
+                        StyleValue<TransformList>.From(new TransformList(
+                            TransformOperation.TranslateY(TransformLength.Pixels(firstHoverTranslation)))))
+                )
+            ]);
+            root.SetThemeStyleSheets([.. root.ThemeStyleSheets, firstHoverSheet]);
+            int firstHoverChanges = 0;
+            EventHandler firstHoverChanged = (_, _) => firstHoverChanges++;
+            rating.ScoreChanged += firstHoverChanged;
+            window.HandleInput(coordinator => coordinator.PointerMoved(firstHoverX, firstHoverY));
+            Assert.That(StarImages(rating).Count(star => star.Image.Foreground == new RgbaColor(183, 121, 31, 255)),
+                Is.EqualTo(3), "The pointer outside the Rating does not create a preview.");
+            rating.AddClass("rating-first-hover");
+            Assert.That(window.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
+            Assert.That(window.Coordinator.TryGetDisplayPlacement(rating,
+                out LogicalBounds firstHoverDisplay, out _), Is.True);
+            Assert.That(firstHoverDisplay.Y - firstHoverLayout.BorderBox.Y,
+                Is.EqualTo(firstHoverTranslation).Within(0.01));
+            Assert.That((firstHoverDisplay.Width, firstHoverDisplay.Height),
+                Is.EqualTo((firstHoverLayout.BorderBox.Width, firstHoverLayout.BorderBox.Height)));
+            Assert.That(window.Coordinator.TryGetPointerHit(firstHoverX, firstHoverY, out Control? firstHoverHit), Is.True);
+            Assert.That(firstHoverHit, Is.SameAs(rating), "The CSS move brings the Rating under the unchanged point.");
+            Assert.That(rating.IsHovered, Is.True, "The moved Rating receives hover without another pointer input.");
+            Assert.That(firstHoverY, Is.EqualTo(firstHoverDisplay.Y +
+                firstHoverLayout.ContentBox.Y - firstHoverLayout.BorderBox.Y + targetStarCentreY).Within(0.01),
+                "The stationary point lands at the centre of the fourth displayed star.");
+            Assert.That(StarImages(rating).Count(star => star.Image.Foreground == new RgbaColor(183, 121, 31, 255)),
+                Is.EqualTo(4), "The fourth star previews before another pointer input.");
+            Assert.That((rating.Score, (int)modelScore.GetValue(model)!, firstHoverChanges), Is.EqualTo((3, 3, 0)));
+
+            rating.RemoveClass("rating-first-hover");
+            Assert.That(window.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
+            Assert.That(rating.IsHovered, Is.False, "Moving the Rating away retires its hover state.");
+            Assert.That(StarImages(rating).Count(star => star.Image.Foreground == new RgbaColor(183, 121, 31, 255)),
+                Is.EqualTo(3), "Moving the Rating away clears the preview under the unchanged point.");
+            Assert.That((rating.Score, (int)modelScore.GetValue(model)!, firstHoverChanges), Is.EqualTo((3, 3, 0)));
+            rating.LocalStyle.Set(LayoutProperties.Position, PositionMode.Relative);
+            rating.LocalStyle.Set(LayoutProperties.Top, LayoutInset.Pixels(firstHoverTranslation));
+            Assert.That(window.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
+            Assert.That(window.Coordinator.TryGetPointerHit(firstHoverX, firstHoverY, out Control? layoutHoverHit), Is.True);
+            Assert.That(layoutHoverHit, Is.SameAs(rating), "A regular layout move brings the Rating back under the point.");
+            Assert.That(rating.IsHovered, Is.True, "The Rating re-enters hover without another pointer input.");
+            Assert.That(StarImages(rating).Count(star => star.Image.Foreground == new RgbaColor(183, 121, 31, 255)),
+                Is.EqualTo(4), "Moving the Rating back restores the preview.");
+            Assert.That((rating.Score, (int)modelScore.GetValue(model)!, firstHoverChanges), Is.EqualTo((3, 3, 0)));
+
+            bool firstHoverPressAdmitted = false;
+            window.HandleInput(coordinator => firstHoverPressAdmitted = coordinator.PointerPressed(firstHoverX, firstHoverY));
+            window.HandleInput(coordinator => coordinator.PointerReleased(firstHoverX, firstHoverY));
+            Assert.That(firstHoverPressAdmitted, Is.True);
+            Assert.That((rating.Score, (int)modelScore.GetValue(model)!, firstHoverChanges), Is.EqualTo((4, 4, 1)),
+                "The unchanged point commits the previewed star and notifies the binding once.");
+            rating.ScoreChanged -= firstHoverChanged;
+            rating.LocalStyle.Clear(LayoutProperties.Position);
+            rating.LocalStyle.Clear(LayoutProperties.Top);
+            Assert.That(window.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
+            rating.Score = 3;
+
             int scoreNotifications = 0;
             int activations = 0;
             EventHandler scoreChanged = (_, _) => scoreNotifications++;
@@ -1057,6 +1226,17 @@ public sealed class SampleComponentAcceptanceTests
     private sealed class SupersededButton : Button
     {
         public SupersededButton() : base(string.Empty) { }
+    }
+
+    private static long TransformStartTimestamp(UiElement element)
+    {
+        Assert.That(element.HasActiveTransformTransition, Is.True);
+        object state = typeof(UiElement).GetField("_additionalTransitionState", InstanceMembers)?.GetValue(element)
+            ?? throw new InvalidOperationException("The transform transition state is unavailable.");
+        object transition = state.GetType().GetProperty("TransformTransition", InstanceMembers)?.GetValue(state)
+            ?? throw new InvalidOperationException("The transform transition is unavailable.");
+        return (long)(transition.GetType().GetProperty("StartTimestamp", InstanceMembers)?.GetValue(transition)
+            ?? throw new InvalidOperationException("The transform transition start timestamp is unavailable."));
     }
 
     private sealed class RatingBindingModel : INotifyPropertyChanged

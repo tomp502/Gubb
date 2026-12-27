@@ -35,7 +35,7 @@ internal static class PerformanceJourney
             {
                 await window.BeginPerformanceCaptureAsync(captureToken);
                 Exception? workloadError = null;
-                JsonElement? frameCapture = null;
+                JsonElement frameCapture;
                 try
                 {
                     await workload(captureToken);
@@ -50,20 +50,15 @@ internal static class PerformanceJourney
                     using var endCapture = new CancellationTokenSource(TimeSpan.FromSeconds(2));
                     frameCapture = await window.EndPerformanceCaptureAsync(endCapture.Token);
                 }
-                catch (Exception exception)
+                catch when (workloadError is not null)
                 {
-                    if (workloadError is null)
-                        workloadError = exception;
+                    ExceptionDispatchInfo.Capture(workloadError).Throw();
+                    throw;
                 }
 
                 if (workloadError is not null)
                     ExceptionDispatchInfo.Capture(workloadError).Throw();
-                return frameCapture ?? JsonSerializer.SerializeToElement(new
-                {
-                    status = "incomplete",
-                    owner = "UiPilot.Runner",
-                    reason = "The frame capture did not return a result."
-                });
+                return frameCapture;
             }, token, readWorkloadFacts);
 
         Console.Error.WriteLine($"Performance evidence: {outcome.OutputPath}");

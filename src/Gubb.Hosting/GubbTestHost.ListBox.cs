@@ -22,7 +22,7 @@ public static partial class GubbTestHost
             return new TestingObservation("ok", window, element)
             {
                 ListBoxProtocol = TestingProtocol.ListBoxProtocolName,
-                ListBox = new TestingListBoxState(TestingIdentity(list), list.AttachmentVersion,
+                ListBox = new TestingListBoxState(TestingElementReader.TestingIdentity(list), list.AttachmentVersion,
                     items.Count, Array.AsReadOnly(selectedIndexes)),
                 Wayland = wayland
             };
@@ -31,7 +31,7 @@ public static partial class GubbTestHost
         ListItem item = items[target.Index];
         if (!list.TryGetCurrentRow(item, out Button row))
             return ListBoxResult("stale", "The requested ListBox row is no longer attached.");
-        long rowIdentity = TestingIdentity(row);
+        long rowIdentity = TestingElementReader.TestingIdentity(row);
         if (target.RowIdentity != 0 && target.RowIdentity != rowIdentity)
             return ListBoxResult("stale", "The ListBox occurrence was replaced.");
 
@@ -84,7 +84,7 @@ public static partial class GubbTestHost
             coordinator.IsFocusedControlForOwner(row), visible,
             label is null ? item.Text : label.Text,
             left, top, width, height, hitX, hitY);
-        var state = new TestingListBoxState(TestingIdentity(list), list.AttachmentVersion,
+        var state = new TestingListBoxState(TestingElementReader.TestingIdentity(list), list.AttachmentVersion,
             items.Count, Array.AsReadOnly(selectedIndexes), observedRow, admitted,
             admitted ? null : "The exact card Label does not have an admitted visible native hit.");
         return new TestingObservation("ok", window, element with
@@ -129,8 +129,8 @@ public static partial class GubbTestHost
         return new TestingObservation("ok", window, element)
         {
             ListBoxProtocol = TestingProtocol.ListBoxProtocolName,
-            ScopedLabel = new TestingScopedLabelState(TestingIdentity(label!), visible.Width > 0 && visible.Height > 0,
-                IsTestingElementFocused(label!, coordinator), label!.Text,
+            ScopedLabel = new TestingScopedLabelState(TestingElementReader.TestingIdentity(label!), visible.Width > 0 && visible.Height > 0,
+                TestingElementReader.IsTestingElementFocused(label!, coordinator), label!.Text,
                 visible.X, visible.Y, visible.Width, visible.Height),
             Wayland = wayland
         };

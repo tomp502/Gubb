@@ -315,8 +315,14 @@ public partial class DataGrid : UiElement
     {
         if (token is not GridPointerPress press || !ReferenceEquals(press.Grid, this) ||
             !IsOwnedPointerOperationCurrent(token, root, requireCurrentGeometry: false)) return false;
-        if (MarkGridPointerMoved(press, x, y)) root.ClearGridClickCandidate();
-        return IsOwnedPointerOperationCurrent(token, root, requireCurrentGeometry: false);
+        MarkGridPointerMoved(press, x, y);
+        return true;
+    }
+
+    internal override void ObserveInputPointerMove(double x, double y)
+    {
+        if (_gridClickCandidate is { } candidate && IsGridClickCandidateMoved(candidate.Candidate, x, y))
+            ClearGridClickCandidate();
     }
 
     internal override bool TryReserveOwnedPointerRelease(object token, double x, double y,
@@ -2169,12 +2175,11 @@ public partial class DataGrid : UiElement
             IsExpectedCellClickTarget(target, press.RowIdentity, press.Column, press.RowGeneration, press.Attachment);
     }
 
-    internal bool MarkGridPointerMoved(GridPointerPress press, double x, double y)
+    private void MarkGridPointerMoved(GridPointerPress press, double x, double y)
     {
-        if (!ReferenceEquals(_activePointerPress, press)) return false;
-        if (Math.Abs(x - press.X) <= 8 && Math.Abs(y - press.Y) <= 8) return false;
+        if (!ReferenceEquals(_activePointerPress, press)) return;
+        if (Math.Abs(x - press.X) <= 8 && Math.Abs(y - press.Y) <= 8) return;
         press.Dragged = true;
-        return true;
     }
 
     internal bool IsGridPointerReleaseClick(GridPointerPress press, double x, double y) =>
@@ -2210,12 +2215,10 @@ public partial class DataGrid : UiElement
             (!afterLayout || root.IsPointerOperationTargetVisibleInCandidate(press.Target));
     }
 
-    internal bool IsGridClickCandidateMoved(GridClickCandidate candidate, double x, double y) =>
+    private static bool IsGridClickCandidateMoved(GridClickCandidate candidate, double x, double y) =>
         Math.Abs(x - candidate.X) > 8 || Math.Abs(y - candidate.Y) > 8;
 
     internal bool HasGridClickCandidate => _gridClickCandidate is not null;
-    internal bool IsGridClickCandidateMoved(double x, double y) => _gridClickCandidate is { } candidate &&
-        IsGridClickCandidateMoved(candidate.Candidate, x, y);
     internal void ClearGridClickCandidate()
     {
         _gridClickCandidate = null;

@@ -1,12 +1,12 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
-    <Configurations>Debug;Release;WaylandDebug</Configurations>
-    <GubbShippingPlatform Condition="$(Configuration) == 'WaylandDebug'">Wayland</GubbShippingPlatform>
-    <RuntimeIdentifier Condition="$(Configuration) == 'WaylandDebug' and '$(RuntimeIdentifier)' == ''">linux-x64</RuntimeIdentifier>
+    <Configurations>Debug;Release;LinuxDebug</Configurations>
+    <GubbShippingPlatform Condition="$(Configuration) == 'LinuxDebug'">Linux</GubbShippingPlatform>
+    <RuntimeIdentifier Condition="$(Configuration) == 'LinuxDebug' and '$(RuntimeIdentifier)' == ''">linux-x64</RuntimeIdentifier>
     <GubbShippingPlatform Condition="'$(GubbShippingPlatform)' == '' and '$(OS)' == 'Windows_NT'">Win32</GubbShippingPlatform>
-    <GubbShippingPlatform Condition="'$(GubbShippingPlatform)' == ''">Wayland</GubbShippingPlatform>
+    <GubbShippingPlatform Condition="'$(GubbShippingPlatform)' == ''">Linux</GubbShippingPlatform>
     <TargetFramework Condition="$(GubbShippingPlatform) == 'Win32'">net10.0-windows</TargetFramework>
-    <TargetFramework Condition="$(GubbShippingPlatform) == 'Wayland'">net10.0</TargetFramework>
+    <TargetFramework Condition="$(GubbShippingPlatform) == 'Linux'">net10.0</TargetFramework>
     <OutputType Condition="'$(TargetFramework)' == 'net10.0-windows'">WinExe</OutputType>
     <OutputType Condition="'$(TargetFramework)' == 'net10.0'">Exe</OutputType>
     <ManagePackageVersionsCentrally>false</ManagePackageVersionsCentrally>
@@ -30,10 +30,10 @@
                      StyleSheet="Form.css" Condition="'$(GubbPackageVersion)' == ''" />
     <Compile Include="../ShippingBilling.Binding/ShippingBillingModels.cs" Link="ShippingBillingModels.cs" Condition="'$(GubbPackageVersion)' == ''" />
     <ProjectReference Include="../../src/Gubb.Hosting.Desktop.Win32/Gubb.Hosting.Desktop.Win32.csproj" Condition="'$(GubbShippingPlatform)' == 'Win32' and '$(GubbPackageVersion)' == ''" />
-    <ProjectReference Include="../../src/Gubb.Hosting.Desktop.Wayland/Gubb.Hosting.Desktop.Wayland.csproj" Condition="'$(GubbShippingPlatform)' == 'Wayland' and '$(GubbPackageVersion)' == ''" />
+    <ProjectReference Include="../../src/Gubb.Hosting.Desktop.Linux/Gubb.Hosting.Desktop.Linux.csproj" Condition="'$(GubbShippingPlatform)' == 'Linux' and '$(GubbPackageVersion)' == ''" />
     <ProjectReference Include="../../tools/Gubb.Qt.Compiler/Gubb.Qt.Compiler.csproj" ReferenceOutputAssembly="false" Private="false" Condition="'$(GubbPackageVersion)' == ''" GlobalPropertiesToRemove="RuntimeIdentifier;RuntimeIdentifiers;GubbShippingPlatform;GubbPackageVersion" />
     <PackageReference Include="Gubb.Windows" Version="[$(GubbPackageVersion)]" Condition="'$(GubbShippingPlatform)' == 'Win32' and '$(GubbPackageVersion)' != ''" />
-    <PackageReference Include="Gubb.Wayland" Version="[$(GubbPackageVersion)]" Condition="'$(GubbShippingPlatform)' == 'Wayland' and '$(GubbPackageVersion)' != ''" />
+    <PackageReference Include="Gubb.Linux" Version="[$(GubbPackageVersion)]" Condition="'$(GubbShippingPlatform)' == 'Linux' and '$(GubbPackageVersion)' != ''" />
     <PackageReference Include="Gubb.Qt.Compiler" Version="[$(GubbPackageVersion)]" PrivateAssets="all" Condition="'$(GubbPackageVersion)' != ''" />
   </ItemGroup>
   <Import Project="../Shared/Gubb.SourceForms.targets" Condition="'$(GubbPackageVersion)' == ''" />

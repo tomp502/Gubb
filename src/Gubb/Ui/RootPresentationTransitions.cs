@@ -90,7 +90,7 @@ internal sealed class RootPresentationTransitions
             bool hasOpacity = element.HasActiveOpacityTransition || element.HasPresentedStyleBaseline;
             bool hasTransform = element.HasActiveTransformTransition || element.HasPresentedStyleBaseline;
             if (!hasRadius && !hasBackground && !hasBorderColour && !hasBoxShadow && !hasOpacity && !hasTransform) continue;
-            TransitionCandidatePair sampled = SampleCommittedTransitions(element, timestamp, candidates);
+            TransitionCandidatePair sampled = SampleCommittedTransitions(element, timestamp, candidates, captureOnly: true);
             CornerValues<double?> radii = default;
             for (int index = 0; index < StyleProperties.BorderRadiusCorners.Count; index++)
             {
@@ -130,6 +130,12 @@ internal sealed class RootPresentationTransitions
     {
         ArgumentNullException.ThrowIfNull(beforeSnapshot);
         var candidates = new Dictionary<UiElement, TransitionCandidatePair>(ReferenceEqualityComparer.Instance);
+        Dictionary<UiElement, TransitionCandidatePair>? inheritedSamples = null;
+        TransitionCandidatePair SampleInherited(UiElement parent)
+        {
+            inheritedSamples ??= new Dictionary<UiElement, TransitionCandidatePair>(ReferenceEqualityComparer.Instance);
+            return SampleCommittedTransitions(parent, timestamp, inheritedSamples, captureOnly: true);
+        }
         void Visit(UiNode node)
         {
             if (node is UiElement omitted && omitted.StoredDisplay == LayoutDisplay.None) return;
@@ -150,8 +156,7 @@ internal sealed class RootPresentationTransitions
                         currentRadiusTarget.Source.InheritedFrom is UiElement radiusParent)
                         inheritedRadius = candidates.TryGetValue(radiusParent, out TransitionCandidatePair radiusParentCandidate)
                             ? radiusParentCandidate.BorderRadii[index].Presentation?.Value
-                            : SampleCommittedTransitions(radiusParent, timestamp,
-                                new Dictionary<UiElement, TransitionCandidatePair>(ReferenceEqualityComparer.Instance)).BorderRadii[index].Presentation?.Value;
+                            : SampleInherited(radiusParent).BorderRadii[index].Presentation?.Value;
                     radiusCandidates[index] = hasRadiusTarget
                         ? element.BuildBorderRadiusUpdate(corner, currentRadiusTarget, beforeRadius, timestamp,
                             rendered: true, inheritedPresentation: inheritedRadius)
@@ -165,8 +170,7 @@ internal sealed class RootPresentationTransitions
                     currentBackgroundTarget.Source.InheritedFrom is UiElement backgroundParent)
                     inheritedBackground = candidates.TryGetValue(backgroundParent, out TransitionCandidatePair backgroundParentCandidate)
                         ? backgroundParentCandidate.BackgroundColor.Presentation
-                        : SampleCommittedTransitions(backgroundParent, timestamp,
-                            new Dictionary<UiElement, TransitionCandidatePair>(ReferenceEqualityComparer.Instance)).BackgroundColor.Presentation;
+                        : SampleInherited(backgroundParent).BackgroundColor.Presentation;
                 candidates[element] = new TransitionCandidatePair(radiusCandidates,
                     element.BuildBackgroundColorUpdate(beforeBackground, timestamp, rendered: true, inheritedPresentation: inheritedBackground),
                     BuildBorderColourCandidates(element, before.BorderColours, before.HasBorderColours, timestamp, frame: false),
@@ -199,9 +203,7 @@ internal sealed class RootPresentationTransitions
             pair.Key.CommitBoxShadow(pair.Value.BoxShadow);
             pair.Key.CommitOpacity(pair.Value.Opacity);
             pair.Key.CommitTransform(pair.Value.Transform);
-            hasActiveTransitions |= pair.Key.HasActiveBorderRadiusTransition || pair.Key.HasActiveBackgroundColorTransition ||
-                pair.Key.HasActiveBorderColorTransition || pair.Key.HasActiveBoxShadowTransition || pair.Key.HasActiveOpacityTransition ||
-                pair.Key.HasActiveTransformTransition;
+            hasActiveTransitions |= pair.Key.HasActiveStyleTransitions;
             pair.Key.MarkPresentedStyleBaseline();
         }
         foreach (UiElement element in beforeSnapshot.Values.Keys)
@@ -210,8 +212,11 @@ internal sealed class RootPresentationTransitions
         _root.ClearPresentationInputsUnsettled();
     }
 
-    internal bool Advance(long timestamp)
+    internal bool Advance(long timestamp) => Advance(timestamp, out _);
+
+    internal bool Advance(long timestamp, out bool transformChanged)
     {
+        transformChanged = false;
         if (!_hasActiveTransitions) return false;
         var sampled = new Dictionary<UiElement, TransitionCandidatePair>(ReferenceEqualityComparer.Instance);
         foreach (UiElement element in UiNode.EnumerateAllElements(_root))
@@ -228,11 +233,10 @@ internal sealed class RootPresentationTransitions
             CommitBorderColours(pair.Key, pair.Value.BorderColours);
             pair.Key.CommitBoxShadow(pair.Value.BoxShadow);
             pair.Key.CommitOpacity(pair.Value.Opacity);
-            pair.Key.CommitTransform(pair.Value.Transform);
+            bool frameTransformChanged = pair.Key.CommitTransform(pair.Value.Transform);
+            transformChanged |= transformWasActive && frameTransformChanged;
             transformSettled |= transformWasActive && !pair.Key.HasActiveTransformTransition;
-            hasActiveTransitions |= pair.Key.HasActiveBorderRadiusTransition || pair.Key.HasActiveBackgroundColorTransition ||
-                pair.Key.HasActiveBorderColorTransition || pair.Key.HasActiveBoxShadowTransition || pair.Key.HasActiveOpacityTransition ||
-                pair.Key.HasActiveTransformTransition;
+            hasActiveTransitions |= pair.Key.HasActiveStyleTransitions;
         }
         _hasActiveTransitions = hasActiveTransitions;
         return transformSettled;
@@ -246,7 +250,7 @@ internal sealed class RootPresentationTransitions
     }
 
     private static TransitionCandidatePair SampleCommittedTransitions(UiElement element, long timestamp,
-        Dictionary<UiElement, TransitionCandidatePair> candidates)
+        Dictionary<UiElement, TransitionCandidatePair> candidates, bool captureOnly = false)
     {
         if (candidates.TryGetValue(element, out var cached)) return cached;
         CornerValues<UiElement.RadiusPresentationCandidate> radiusCandidates = default;
@@ -255,16 +259,19 @@ internal sealed class RootPresentationTransitions
             StyleProperty<double> corner = StyleProperties.BorderRadiusCorners[index];
             UiElement? radiusParent = element.GetCommittedBorderRadiusSource(corner).InheritedFrom;
             double? inheritedRadius = radiusParent is null ? null :
-                SampleCommittedTransitions(radiusParent, timestamp, candidates).BorderRadii[index].Presentation?.Value;
+                SampleCommittedTransitions(radiusParent, timestamp, candidates, captureOnly)
+                    .BorderRadii[index].Presentation?.Value;
             radiusCandidates[index] = element.BuildBorderRadiusFrame(corner, timestamp, inheritedRadius);
         }
         UiElement? backgroundParent = element.CommittedBackgroundColorSource.InheritedFrom;
         EffectiveStyle<RgbaColor?>? inheritedBackground = backgroundParent is null ? null :
-            SampleCommittedTransitions(backgroundParent, timestamp, candidates).BackgroundColor.Presentation;
-        var candidate = new TransitionCandidatePair(radiusCandidates,
-            element.BuildBackgroundColorFrame(timestamp, inheritedBackground),
-            BuildBorderColourCandidates(element, default, default, timestamp, frame: true),
-            element.BuildBoxShadowFrame(timestamp), element.BuildOpacityFrame(timestamp), element.BuildTransformFrame(timestamp));
+            SampleCommittedTransitions(backgroundParent, timestamp, candidates, captureOnly).BackgroundColor.Presentation;
+        var background = element.BuildBackgroundColorFrame(timestamp, inheritedBackground);
+        var candidate = captureOnly
+            ? new TransitionCandidatePair(radiusCandidates, background, default, default, default, default)
+            : new TransitionCandidatePair(radiusCandidates, background,
+                BuildBorderColourCandidates(element, default, default, timestamp, frame: true),
+                element.BuildBoxShadowFrame(timestamp), element.BuildOpacityFrame(timestamp), element.BuildTransformFrame(timestamp));
         candidates[element] = candidate;
         return candidate;
     }

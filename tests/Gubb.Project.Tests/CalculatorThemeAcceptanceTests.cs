@@ -401,7 +401,7 @@ public sealed class CalculatorThemeAcceptanceTests
     private static void PaintFresh(UiWindow window, CaptureState captures)
     {
         long previous = captures.Generation;
-        window.Paint();
+        window.PaintWithOutcome();
         Assert.That(captures.Generation, Is.GreaterThan(previous), "The host must publish a fresh captured drawing frame before colour assertions.");
     }
 

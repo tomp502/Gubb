@@ -185,8 +185,10 @@ internal sealed partial class GdiDrawingContext
         int height = destination.Bottom - destination.Top;
         CheckBlurSurfaceSize(destination);
         byte[] original = CapturePixels(destination, width, height);
-        byte[] result = (byte[])original.Clone();
-        if (group.BackdropX > 0 || group.BackdropY > 0)
+        bool preservesBackdrop = group.BackdropX > 0 || group.BackdropY > 0;
+        bool blendsGroupOpacity = group.Opacity < 1;
+        byte[] result = preservesBackdrop || blendsGroupOpacity ? (byte[])original.Clone() : original;
+        if (preservesBackdrop)
             ApplyBackdropBlur(result, original, group, destination, width, height);
 
         byte[] foreground;
@@ -205,7 +207,7 @@ internal sealed partial class GdiDrawingContext
         else foreground = RenderFilteredForeground(group, replay, destination, width, height);
 
         CompositeForeground(result, foreground);
-        ApplyGroupOpacity(result, original, group.Opacity);
+        if (blendsGroupOpacity) ApplyGroupOpacity(result, original, group.Opacity);
         WriteGroupResult(destination, width, height, result);
     }
 

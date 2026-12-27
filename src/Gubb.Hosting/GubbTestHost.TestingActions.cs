@@ -163,11 +163,11 @@ public static partial class GubbTestHost
     {
         static TestingBounds ToBounds(LogicalBounds value) => new(value.X, value.Y, value.Width, value.Height);
         return new TestingSplitContainerState(split.Orientation == SplitOrientation.LeftRight ? "left-right" : "top-bottom",
-            GubbTestHost.TestingIdentity(split.Divider),
+            TestingElementReader.TestingIdentity(split.Divider),
             split.Divider.AttachmentVersion,
-            GubbTestHost.TestingIdentity(split.FirstPane),
+            TestingElementReader.TestingIdentity(split.FirstPane),
             split.FirstPane.AttachmentVersion,
-            GubbTestHost.TestingIdentity(split.SecondPane),
+            TestingElementReader.TestingIdentity(split.SecondPane),
             split.SecondPane.AttachmentVersion,
             ToBounds(observation.ContainerBounds), ToBounds(observation.ContainerClip),
             ToBounds(observation.DividerBounds), ToBounds(observation.DividerClip),
@@ -265,17 +265,20 @@ public static partial class GubbTestHost
             Math.Abs(target.TargetFirstSize - geometry.UsedFirstSize) < 1e-6)
             return Refused("blocked", "stage=preconditions");
 
-        LogicalBounds b = geometry.Divider;
-        LogicalBounds visibleContainer = geometry.Container.Intersect(containerClip);
+        bool horizontal = split.Orientation == SplitOrientation.LeftRight;
+        if (!observation.SupportsUnitPointerDelta)
+            return Refused("unsupported", "UiPilot split divider input requires an unscaled movement axis.");
+
+        LogicalBounds b = geometry.DisplayedDivider;
+        LogicalBounds visibleContainer = observation.ContainerBounds.Intersect(containerClip);
         LogicalBounds visibleDivider = b.Intersect(dividerClip);
         double left = visibleDivider.X, top = visibleDivider.Y;
         double right = visibleDivider.Right, bottom = visibleDivider.Bottom;
         double startX = target.ExpectedStartX ?? left + (right - left) / 2;
         double startY = target.ExpectedStartY ?? top + (bottom - top) / 2;
-        bool horizontal = split.Orientation == SplitOrientation.LeftRight;
-        double grabOffset = horizontal ? startX - b.X : startY - b.Y;
-        double endX = target.ExpectedEndX ?? (horizontal ? geometry.Container.X + target.TargetFirstSize + grabOffset : startX);
-        double endY = target.ExpectedEndY ?? (horizontal ? startY : geometry.Container.Y + target.TargetFirstSize + grabOffset);
+        double expectedDelta = target.TargetFirstSize - firstSize;
+        double endX = target.ExpectedEndX ?? startX + (horizontal ? expectedDelta : 0);
+        double endY = target.ExpectedEndY ?? startY + (horizontal ? 0 : expectedDelta);
         string stage = "coordinates";
         TestingSplitDividerAdmission RefusedPoint()
         {
@@ -285,6 +288,11 @@ public static partial class GubbTestHost
         }
         if (!double.IsFinite(startX) || !double.IsFinite(startY) ||
             !double.IsFinite(endX) || !double.IsFinite(endY)) return RefusedPoint();
+        stage = "delta";
+        double actualDelta = horizontal ? endX - startX : endY - startY;
+        if (!split.TryGetPreferredForPointerDelta(geometry, actualDelta, out double projectedFirstSize) ||
+            !double.IsFinite(target.TargetFirstSize) || Math.Abs(projectedFirstSize - target.TargetFirstSize) > 1e-6)
+            return RefusedPoint();
         stage = "visible-clip";
         if (visibleDivider.Width <= 0 || visibleDivider.Height <= 0) return RefusedPoint();
         stage = "start-hit";
@@ -295,10 +303,6 @@ public static partial class GubbTestHost
         stage = "destination-clip";
         if (endX < visibleContainer.X || endX >= visibleContainer.Right ||
             endY < visibleContainer.Y || endY >= visibleContainer.Bottom) return RefusedPoint();
-        stage = "target";
-        double actualTarget = split.PreferredAtPointerForTesting(geometry, endX, endY, grabOffset);
-        if (!double.IsFinite(actualTarget) || Math.Abs(actualTarget - target.TargetFirstSize) > 1e-6)
-            return RefusedPoint();
         return new TestingSplitDividerAdmission("ok", true, identity, attachment, target.Orientation,
             firstSize, target.TargetFirstSize,
             new(b.X, b.Y, b.Width, b.Height),
@@ -429,6 +433,12 @@ public static partial class GubbTestHost
                 target.StartWidth, target.NeighbourWidth, target.TargetWidth, null, null,
                 Detail: "stage=header-geometry");
 
+        DisplayTransform transform = snapshot.Transform;
+        if (transform.ScaleX != 1)
+            return new("unsupported", false, identity, attachment, target.ColumnIndex, target.ColumnCaption,
+                target.StartWidth, target.NeighbourWidth, target.TargetWidth, null, null,
+                Detail: "UiPilot column resizing requires an unscaled horizontal divider.");
+
         LogicalBounds headerBounds = snapshot.HeaderBounds;
         LogicalBounds drawingBounds = snapshot.DrawingBounds;
         LogicalBounds completedClip = snapshot.Clip;
@@ -445,7 +455,7 @@ public static partial class GubbTestHost
             left = Math.Max(left, hostViewport.X); top = Math.Max(top, hostViewport.Y);
             right = Math.Min(right, hostViewport.Right); bottom = Math.Min(bottom, hostViewport.Bottom);
         }
-        double divider = drawingBounds.X + target.StartWidth;
+        double divider = transform.Map(drawingBounds.X + target.StartWidth, drawingBounds.Y).X;
         double startX = target.ExpectedStartX ?? divider;
         double startY = target.ExpectedStartY ?? top + (bottom - top) / 2;
         double endX = target.ExpectedEndX ?? startX + target.TargetWidth - target.StartWidth;

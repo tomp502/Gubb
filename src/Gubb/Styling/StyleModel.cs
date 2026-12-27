@@ -1424,7 +1424,7 @@ public sealed class LocalStyle
         ArgumentNullException.ThrowIfNull(property);
         if (ReferenceEquals(property, StyleProperties.BorderRadius))
         {
-            bool anyRemoved = ClearValue(property, notify: false);
+            bool anyRemoved = false;
             foreach (StyleProperty<double> corner in StyleProperties.BorderRadiusCorners)
                 anyRemoved |= ClearValue(corner, notify: false);
             if (anyRemoved) _changed?.Invoke();

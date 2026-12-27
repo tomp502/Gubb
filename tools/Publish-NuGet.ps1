@@ -16,7 +16,7 @@ if ($Version -cnotmatch '\A(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]
 }
 
 $assetRoot = [IO.Path]::GetFullPath($AssetDirectory)
-$packageIds = @('Gubb.Windows', 'Gubb.Wayland', 'Gubb.Build', 'Gubb.UiPilot')
+$packageIds = @('Gubb.Windows', 'Gubb.Linux', 'Gubb.Build', 'Gubb.UiPilot')
 $expectedProjectUrl = 'https://github.com/tomp502/Gubb'
 $manifestPath = Join-Path $assetRoot 'manifest.json'
 $sumsPath = Join-Path $assetRoot 'SHA256SUMS.txt'
@@ -183,7 +183,7 @@ if ($Action -eq 'Push') {
     New-Item -ItemType Directory -Path $uploadRoot | Out-Null
     try {
         $manifest = Read-And-VerifyAssets -PackageDirectory $uploadRoot
-        foreach ($id in @('Gubb.Windows', 'Gubb.Wayland', 'Gubb.Build', 'Gubb.UiPilot')) {
+        foreach ($id in @('Gubb.Windows', 'Gubb.Linux', 'Gubb.Build', 'Gubb.UiPilot')) {
             $packageName = "$id.$Version.nupkg"
             $packagePath = Join-Path $uploadRoot $packageName
             # Do not skip duplicates or retry: after a partial upload, rerunning stops at the first occupied version.
@@ -227,7 +227,7 @@ if ($Action -eq 'VerifyFeed') {
   <packageSources><clear /><add key="SelectedFeed" value="$FeedUrl" /><add key="nuget.org" value="https://api.nuget.org/v3/index.json" /></packageSources>
   <packageSourceMapping>
     <packageSource key="SelectedFeed">
-      <package pattern="Gubb.Windows" /><package pattern="Gubb.Wayland" /><package pattern="Gubb.Build" /><package pattern="Gubb.UiPilot" />
+      <package pattern="Gubb.Windows" /><package pattern="Gubb.Linux" /><package pattern="Gubb.Build" /><package pattern="Gubb.UiPilot" />
     </packageSource>
     <packageSource key="nuget.org"><package pattern="*" /></packageSource>
   </packageSourceMapping>
@@ -245,7 +245,7 @@ if ($Action -eq 'VerifyFeed') {
             $restoreSucceeded = $true
             foreach ($restore in @(
                 [pscustomobject]@{ Name = 'Windows-and-UiPilot'; TargetFramework = 'net10.0-windows7.0'; Ids = @('Gubb.Windows', 'Gubb.UiPilot') },
-                [pscustomobject]@{ Name = 'Wayland'; TargetFramework = 'net10.0'; Ids = @('Gubb.Wayland') }
+                [pscustomobject]@{ Name = 'Linux'; TargetFramework = 'net10.0'; Ids = @('Gubb.Linux') }
             )) {
                 $restoreDirectory = Join-Path $projectDirectory $restore.Name
                 New-Item -ItemType Directory -Path $restoreDirectory -Force | Out-Null
@@ -270,9 +270,9 @@ if ($Action -eq 'VerifyFeed') {
             $restored = Get-GubbRestoredPackage -Assets $assets -Id $id -Version $Version -PackageCache $packageCache
             Assert-PackageContentMatches -ExpectedPath (Join-Path $sourceFeed "$id.$Version.nupkg") -ActualPath $restored.CacheArchive -Id $id
         }
-        $waylandAssets = Get-Content -LiteralPath (Join-Path $projectDirectory 'Wayland/obj/project.assets.json') -Raw | ConvertFrom-Json
-        $wayland = Get-GubbRestoredPackage -Assets $waylandAssets -Id 'Gubb.Wayland' -Version $Version -PackageCache $packageCache
-        Assert-PackageContentMatches -ExpectedPath (Join-Path $sourceFeed "Gubb.Wayland.$Version.nupkg") -ActualPath $wayland.CacheArchive -Id 'Gubb.Wayland'
+        $linuxAssets = Get-Content -LiteralPath (Join-Path $projectDirectory 'Linux/obj/project.assets.json') -Raw | ConvertFrom-Json
+        $linux = Get-GubbRestoredPackage -Assets $linuxAssets -Id 'Gubb.Linux' -Version $Version -PackageCache $packageCache
+        Assert-PackageContentMatches -ExpectedPath (Join-Path $sourceFeed "Gubb.Linux.$Version.nupkg") -ActualPath $linux.CacheArchive -Id 'Gubb.Linux'
 
         $toolCache = Join-Path $toolPath ".store/gubb.build/$Version"
         $toolPackage = Get-GubbCachedPackage -Id 'Gubb.Build' -Version $Version -PackageCache $toolCache

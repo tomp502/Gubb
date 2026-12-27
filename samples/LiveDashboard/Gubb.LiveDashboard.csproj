@@ -28,7 +28,7 @@
     <PackageReference Include="Gubb.Windows" Version="[$(GubbPackageVersion)]" />
   </ItemGroup>
   <ItemGroup Condition="'$(GubbUsePackages)' == 'true' and '$(TargetFramework)' == 'net10.0'">
-    <PackageReference Include="Gubb.Wayland" Version="[$(GubbPackageVersion)]" />
+    <PackageReference Include="Gubb.Linux" Version="[$(GubbPackageVersion)]" />
   </ItemGroup>
   <ItemGroup Condition="'$(GubbUsePackages)' == 'true'">
     <GubbForm Include="dashboard.html" OutputFile="dashboard.gubb" ResourceName="Gubb.LiveDashboard.dashboard.gubb" ControlsClass="Gubb.LiveDashboard.DashboardControls" />
@@ -52,7 +52,7 @@
   </ItemGroup>
   <Target Name="RequireMatchedGubbPackageVersion" BeforeTargets="Restore"
           Condition="'$(GubbUsePackages)' == 'true' and '$(GubbPackageVersion)' == ''">
-    <Error Text="Set GubbPackageVersion explicitly to the matched Gubb.Windows or Gubb.Wayland package version." />
+    <Error Text="Set GubbPackageVersion explicitly to the matched Gubb.Windows or Gubb.Linux package version." />
   </Target>
   <Import Project="../Shared/Gubb.SourceForms.targets" Condition="'$(GubbUsePackages)' != 'true'" />
 </Project>

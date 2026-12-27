@@ -29,6 +29,14 @@ internal sealed class PreparedTextLine
     internal double LineHeight { get; }
     internal IReadOnlyList<PreparedGlyph> Glyphs { get; }
     internal ReadOnlySpan<PreparedGlyph> GlyphSpan => _glyphs;
+
+    internal double LogicalAdvance()
+    {
+        double advance = 0;
+        foreach (PreparedGlyph glyph in _glyphs)
+            advance += glyph.XAdvance;
+        return advance;
+    }
 }
 
 internal sealed class PreparedTextLayout

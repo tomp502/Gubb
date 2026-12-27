@@ -4,6 +4,7 @@ using System.Runtime.CompilerServices;
 [assembly: InternalsVisibleTo("Gubb.Hosting.Vulkan")]
 [assembly: InternalsVisibleTo("Gubb.Hosting.Win32")]
 [assembly: InternalsVisibleTo("Gubb.Hosting.Wayland")]
+[assembly: InternalsVisibleTo("Gubb.Hosting.X11")]
 [assembly: InternalsVisibleTo("Gubb.Rendering.Vulkan")]
 [assembly: InternalsVisibleTo("Gubb.Rendering.Text")]
 [assembly: InternalsVisibleTo("Gubb.Rendering.Cpu")]

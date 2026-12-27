@@ -794,6 +794,34 @@ public sealed class VulkanDrawingContextContractTests
     }
 
     [Test]
+    public void SiblingDrawingContextsKeepOneOrderedDestinationAfterTheirScopesClose()
+    {
+        using var surface = new VulkanDrawingContext(1, 0, 0, new LogicalBounds(0, 0, 100, 80));
+        VulkanDrawingContext content = surface.CreateSibling(0, 20, new LogicalBounds(0, 0, 100, 40));
+        VulkanDrawingContext footer = surface.CreateSibling(0, 20, new LogicalBounds(0, 40, 100, 20));
+
+        using (content)
+        using (footer)
+        {
+            using (surface.BeginControl(new LogicalBounds(0, 0, 100, 10)))
+                surface.FillRectangle(new LogicalBounds(0, 0, 100, 10), new RgbColor(1, 2, 3));
+            using (content.BeginControl(new LogicalBounds(0, 0, 100, 10)))
+                content.FillRectangle(new LogicalBounds(0, 0, 100, 10), new RgbColor(4, 5, 6));
+            using (footer.BeginControl(new LogicalBounds(0, 40, 100, 10)))
+                footer.FillRectangle(new LogicalBounds(0, 0, 100, 10), new RgbColor(7, 8, 9));
+            using (surface.BeginControl(new LogicalBounds(0, 70, 100, 10)))
+                surface.FillRectangle(new LogicalBounds(0, 0, 100, 10), new RgbColor(10, 11, 12));
+        }
+
+        VulkanFill[] fills = surface.Operations.OfType<VulkanFill>().ToArray();
+        Assert.That((fills[0].R, fills[0].G, fills[0].B), Is.EqualTo((1 / 255f, 2 / 255f, 3 / 255f)));
+        Assert.That((fills[1].R, fills[1].G, fills[1].B), Is.EqualTo((4 / 255f, 5 / 255f, 6 / 255f)));
+        Assert.That((fills[2].R, fills[2].G, fills[2].B), Is.EqualTo((7 / 255f, 8 / 255f, 9 / 255f)));
+        Assert.That((fills[3].R, fills[3].G, fills[3].B), Is.EqualTo((10 / 255f, 11 / 255f, 12 / 255f)));
+        Assert.That(fills.Select(fill => fill.Bounds.Y), Is.EqualTo(new[] { 0, 20, 60, 70 }));
+    }
+
+    [Test]
     public void PreviewFrameTransformUsesPreviewOriginAndKeepsHostClip()
     {
         using var context = new VulkanDrawingContext(1, 0, 0, new LogicalBounds(0, 0, 500, 150));
@@ -820,6 +848,42 @@ public sealed class VulkanDrawingContextContractTests
         Assert.That(VulkanPaintResources.MapPixelBounds(fill.Bounds, fill.DisplayTransform),
             Is.EqualTo(new PixelBounds(300, 30, 60, 60)));
         Assert.That(VulkanPaintResources.GetProjectedClip(fill), Is.EqualTo(new PixelBounds(300, 30, 50, 60)));
+    }
+
+    [Test]
+    public void TransformedPreviewCannotDrawPastItsExposedParentPixels()
+    {
+        using var context = new VulkanDrawingContext(1, 0, 0, new LogicalBounds(0, 0, 100, 40));
+        using (context.BeginControl(new LogicalBounds(0, 0, 40, 40)))
+        {
+            context.DrawPreviewFrame(new PreviewFrame((drawing, viewport) =>
+            {
+                drawing.DrawTransformed(new LogicalBounds(0, 0, 100, 40),
+                    new DisplayTransform(1, 1, 30, 0), viewport, transformed =>
+                    {
+                        using (transformed.BeginControl(new LogicalBounds(0, 0, 100, 40)))
+                        {
+                            transformed.FillRectangle(new LogicalBounds(30, 0, 20, 20), RgbColor.White);
+                            transformed.FillRectangle(new LogicalBounds(0, 20, 20, 20), RgbColor.White);
+                        }
+                    });
+            }), 100, 40);
+        }
+
+        VulkanFill[] fills = context.Operations.OfType<VulkanFill>().ToArray();
+        Assert.That(fills, Has.Length.EqualTo(2));
+        Assert.That(fills.Select(fill => VulkanPaintResources.MapPixelBounds(fill.Bounds, fill.DisplayTransform)),
+            Is.EqualTo(new[]
+            {
+                new PixelBounds(60, 0, 20, 20), new PixelBounds(30, 20, 20, 20)
+            }));
+        PixelBounds[] visibleBounds = fills.Select(fill => PixelBounds.Intersect(
+            VulkanPaintResources.MapPixelBounds(fill.Bounds, fill.DisplayTransform),
+            VulkanPaintResources.GetProjectedClip(fill))).ToArray();
+        Assert.That(visibleBounds[0].IsEmpty, Is.True,
+            "The translated child at x=60 has no destination pixels inside the 40px parent clip.");
+        Assert.That(visibleBounds[1], Is.EqualTo(new PixelBounds(30, 20, 10, 20)),
+            "The crossing child retains only the visible ten-pixel strip.");
     }
 
     [Test]
@@ -1419,13 +1483,22 @@ public sealed class VulkanDrawingContextContractTests
         VulkanPreparedInlineText Replay(ControlFrame frame)
         {
             using var context = new VulkanDrawingContext(1, 0, 0, viewport);
-            frame.Draw(context, viewport);
+            context.DrawTransformed(viewport, new DisplayTransform(1, 1, 5, 3), viewport,
+                nested => frame.Draw(nested, viewport));
             return context.Operations.OfType<VulkanPreparedInlineText>().Single();
         }
 
         VulkanPreparedInlineText oldReplay = Replay(hiddenFrame);
         VulkanPreparedInlineText newReplay = Replay(visibleFrame);
+        PreparedInlineDrawing hiddenCapture = hiddenFrame.DrawOrder.Select(entry => entry.Drawing)
+            .OfType<PreparedInlineDrawing>().Single();
+        PreparedInlineDrawing visibleCapture = visibleFrame.DrawOrder.Select(entry => entry.Drawing)
+            .OfType<PreparedInlineDrawing>().Single();
 
+        Assert.That(oldReplay.Palette, Is.SameAs(hiddenCapture.Palette));
+        Assert.That(oldReplay.VisibleOwners, Is.SameAs(hiddenCapture.VisibleOwners));
+        Assert.That(newReplay.Palette, Is.SameAs(visibleCapture.Palette));
+        Assert.That(newReplay.VisibleOwners, Is.SameAs(visibleCapture.VisibleOwners));
         Assert.That(oldReplay.VisibleOwners, Is.EqualTo(new[] { true, false, true }));
         Assert.That(newReplay.VisibleOwners, Is.EqualTo(new[] { true, true, true }));
         Assert.That(oldReplay.Palette[1], Is.EqualTo(firstMiddleColour));

@@ -1357,6 +1357,106 @@ public sealed class TextEditorScrollInputCoverageTests
         Assert.That(coordinator.HasMouseInteraction, Is.False);
     }
 
+    [Test]
+    public void TextBoxAndTextEditorWordClicksUseWindowToleranceUnderDisplayScale()
+    {
+        (double Scale, double LocalDistance, bool SelectsWord)[] cases =
+        [
+            (1, 12, false),
+            (2, 6, false),
+            (2, 4, true),
+            (0.5, 12, true)
+        ];
+
+        foreach ((double scale, double localDistance, bool selectsWord) in cases)
+        {
+            Assert.That(TextBoxSelectsWordAfterDoubleClick(scale, localDistance), Is.EqualTo(selectsWord),
+                $"TextBox scale {scale} and local distance {localDistance}.");
+            Assert.That(TextEditorSelectsWordAfterDoubleClick(scale, localDistance), Is.EqualTo(selectsWord),
+                $"TextEditor scale {scale} and local distance {localDistance}.");
+        }
+
+        Assert.That(TextBoxSelectsWordAfterDoubleClick(2, 0, localMoveY: 4.5), Is.False);
+        Assert.That(TextEditorSelectsWordAfterDoubleClick(2, 0, localMoveY: 4.5), Is.False);
+    }
+
+    private static bool TextBoxSelectsWordAfterDoubleClick(double scale, double localDistance,
+        double? localMoveY = null)
+    {
+        var textBox = new TextBox { Text = "alpha beta" };
+        textBox.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        textBox.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(120));
+        textBox.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(32));
+        textBox.LocalStyle.Set(StyleProperties.Transform, new TransformList(
+            TransformOperation.Translate(TransformLength.Pixels(120), TransformLength.Pixels(80)),
+            TransformOperation.Scale(scale)));
+        using var root = new UiRoot();
+        root.AddChild(textBox);
+        using var coordinator = new ControlCoordinator(root, static () => { }, prepareTextBox: PrepareTextBox);
+        coordinator.Update(new LogicalBounds(0, 0, 400, 200));
+        coordinator.SetKeyboardFocus(true);
+        Assert.That(coordinator.SetKeyboardTarget(textBox), Is.True);
+
+        LogicalBounds content = coordinator.GetContentBounds(textBox);
+        DisplayTransform transform = coordinator.GetDisplayTransform(textBox);
+        (double firstX, double y) = transform.Map(content.X + 20, content.Y + content.Height / 2);
+        if (localMoveY is { } moveY)
+        {
+            (double movedX, double movedY) = transform.Map(content.X + 20, content.Y + content.Height / 2 + moveY);
+            Assert.That(coordinator.PointerPressed(firstX, y, clickInfo: new PointerClickInfo(100, 500, 8, 8)), Is.True);
+            coordinator.PointerMoved(movedX, movedY);
+            coordinator.PointerReleased(movedX, movedY);
+            Assert.That(coordinator.PointerPressed(firstX, y, clickInfo: new PointerClickInfo(200, 500, 8, 8)), Is.True);
+            coordinator.PointerReleased(firstX, y);
+            return textBox.SelectionLength == 5;
+        }
+        (double secondX, double secondY) = transform.Map(content.X + 20 + localDistance,
+            content.Y + content.Height / 2);
+        Assert.That(coordinator.PointerPressed(firstX, y, clickInfo: new PointerClickInfo(100, 500, 8, 8)), Is.True);
+        coordinator.PointerReleased(firstX, y);
+        Assert.That(coordinator.PointerPressed(secondX, secondY, clickInfo: new PointerClickInfo(200, 500, 8, 8)), Is.True,
+            $"Scale {scale}, local distance {localDistance}, points ({firstX}, {y}) and ({secondX}, {secondY}).");
+        coordinator.PointerReleased(secondX, secondY);
+        return textBox.SelectionLength == 5;
+    }
+
+    private static bool TextEditorSelectsWordAfterDoubleClick(double scale, double localDistance,
+        double? localMoveY = null)
+    {
+        var (editor, coordinator) = CreateEditor("alpha beta", seedPointerClick: false, blockLayout: true);
+        using (coordinator)
+        {
+        editor.LocalStyle.Set(StyleProperties.Transform, new TransformList(
+                TransformOperation.Translate(TransformLength.Pixels(120), TransformLength.Pixels(80)),
+                TransformOperation.Scale(scale)));
+            coordinator.Update(new LogicalBounds(0, 0, 400, 200));
+            coordinator.SetKeyboardFocus(true);
+            Assert.That(coordinator.SetKeyboardTarget(editor), Is.True);
+
+            LogicalBounds content = coordinator.GetContentBounds(editor);
+            LogicalBounds text = editor.GetTextBounds(content);
+            DisplayTransform transform = coordinator.GetDisplayTransform(editor);
+            (double firstX, double y) = transform.Map(text.X + 24, text.Y + 5);
+            if (localMoveY is { } moveY)
+            {
+                (double movedX, double movedY) = transform.Map(text.X + 24, text.Y + 5 + moveY);
+                Assert.That(coordinator.PointerPressed(firstX, y, clickInfo: new PointerClickInfo(100, 500, 8, 8)), Is.True);
+                coordinator.PointerMoved(movedX, movedY);
+                coordinator.PointerReleased(movedX, movedY);
+                Assert.That(coordinator.PointerPressed(firstX, y, clickInfo: new PointerClickInfo(200, 500, 8, 8)), Is.True);
+                coordinator.PointerReleased(firstX, y);
+                return editor.SelectionLength == 5;
+            }
+            (double secondX, double secondY) = transform.Map(text.X + 24 + localDistance, text.Y + 5);
+            Assert.That(coordinator.PointerPressed(firstX, y, clickInfo: new PointerClickInfo(100, 500, 8, 8)), Is.True,
+                $"TextEditor scale {scale}, first point ({firstX}, {y}), text bounds {text}.");
+            coordinator.PointerReleased(firstX, y);
+            Assert.That(coordinator.PointerPressed(secondX, secondY, clickInfo: new PointerClickInfo(200, 500, 8, 8)), Is.True);
+            coordinator.PointerReleased(secondX, secondY);
+            return editor.SelectionLength == 5;
+        }
+    }
+
     private static UiElement Block(double? width = null, double? height = null)
     {
         var element = new UiElement();

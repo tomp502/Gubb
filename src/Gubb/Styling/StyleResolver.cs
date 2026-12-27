@@ -1176,6 +1176,7 @@ public sealed class StyleResolver
         return type == typeof(RgbColor) || type == typeof(RgbaColor) || type == typeof(TransformList) ||
             type == typeof(LayoutLength) || type == typeof(LayoutInset) || type == typeof(GridPlacement) ||
             type == typeof(TableBorderSpacing) || type == typeof(TransitionList) ||
+            type == typeof(FontWeight) || type == typeof(LineHeight) ||
             type == typeof(BoxShadow) || type == typeof(OutlineStyle) ||
             type == typeof(CssGradient) || type == typeof(GridTrackList) ||
             type == typeof(BackgroundColorKeyframeAnimation);

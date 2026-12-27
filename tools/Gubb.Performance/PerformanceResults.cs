@@ -150,19 +150,9 @@ internal static partial class PerformanceResults
         double? duration = Number(capture, "ActualDurationSeconds");
         metrics.Add(new SavedMetric("capture-duration", duration, "s", 1, "capture elapsed", duration is null ? "unavailable" : "available"));
         double? journeyDuration = Number(journey, "DurationSeconds");
-        string? journeyDurationSource = journeyDuration is null ? null : "monotonic elapsed";
-        if (journeyDuration is null && journey.ValueKind == JsonValueKind.Object &&
-            DateTimeOffset.TryParse(String(journey, "StartedAtUtc"), System.Globalization.CultureInfo.InvariantCulture,
-                System.Globalization.DateTimeStyles.RoundtripKind, out DateTimeOffset journeyStartedAtUtc) &&
-            DateTimeOffset.TryParse(String(journey, "EndedAtUtc"), System.Globalization.CultureInfo.InvariantCulture,
-                System.Globalization.DateTimeStyles.RoundtripKind, out DateTimeOffset journeyEndedAtUtc))
-        {
-            journeyDuration = (journeyEndedAtUtc - journeyStartedAtUtc).TotalSeconds;
-            journeyDurationSource = "wall-clock timestamp estimate";
-        }
         if (journey.ValueKind == JsonValueKind.Object)
             metrics.Add(new SavedMetric("journey-duration", journeyDuration, "s", journeyDuration is null ? 0 : 1,
-                journeyDurationSource, journeyDuration is null ? "unavailable" : "available"));
+                "monotonic elapsed", journeyDuration is null ? "unavailable" : "available"));
         SavedEnvironment environment = ReadEnvironment(capture);
         return new SavedRun(phase ?? "saved", repetition,
             status ?? (Bool(capture, "Complete") == true ? "complete" : "incomplete"),
@@ -177,8 +167,7 @@ internal static partial class PerformanceResults
             Number(window, "pixelWidth"), Number(window, "pixelHeight"),
             WorkloadFacts: WorkloadFacts(journey), MeasurementBoundaries: hasMeasurementBoundaries, ReceiptFailed: receiptFailed) with
         {
-            JourneyDurationSeconds = journeyDuration,
-            JourneyDurationSource = journeyDurationSource
+            JourneyDurationSeconds = journeyDuration
         };
     }
 
@@ -610,12 +599,22 @@ internal static partial class PerformanceResults
             {
                 html.Append("<h2>").Append(HtmlEncoder.Default.Encode(run.Phase)).Append(" ").Append(run.Repetition?.ToString() ?? "").Append(" — ").Append(HtmlEncoder.Default.Encode(run.Status)).Append("</h2>");
                 if (run.Failure is not null) html.Append("<p>").Append(HtmlEncoder.Default.Encode(run.Failure)).Append("</p>");
-                html.Append("<p>Host: ").Append(HtmlEncoder.Default.Encode(run.Host ?? "unavailable")).Append("; renderer: ").Append(HtmlEncoder.Default.Encode(run.Renderer ?? "unavailable")).Append("; scale: ").Append(Show(run.Scale, "")).Append("; logical window: ").Append(Show(run.Width, "")).Append(" × ").Append(Show(run.Height, "")).Append("; pixel window: ").Append(Show(run.PixelWidth, "px")).Append(" × ").Append(Show(run.PixelHeight, "px")).Append("; EventPipe capture duration: ").Append(Show(run.DurationSeconds, "s"));
+                html.Append("<p>Host: ").Append(HtmlEncoder.Default.Encode(run.Host ?? "unavailable")).Append("; renderer: ").Append(HtmlEncoder.Default.Encode(run.Renderer ?? "unavailable")).Append("; scale: ").Append(Show(run.Scale, "")).Append("; initial logical window: ").Append(Show(run.Width, "")).Append(" × ").Append(Show(run.Height, "")).Append("; initial pixel window: ").Append(Show(run.PixelWidth, "px")).Append(" × ").Append(Show(run.PixelHeight, "px")).Append("; EventPipe capture duration: ").Append(Show(run.DurationSeconds, "s"));
                 if (run.CaptureMode == "journey")
-                    html.Append("; UiPilot journey duration: ").Append(Show(run.JourneyDurationSeconds, "s")).Append(" (").Append(HtmlEncoder.Default.Encode(run.JourneyDurationSource ?? "unavailable")).Append(")");
+                    html.Append("; UiPilot journey duration: ").Append(Show(run.JourneyDurationSeconds, "s"));
                 else if (run.CaptureMode == "duration")
                     html.Append("; UiPilot journey duration: unavailable (attached-process capture)");
                 html.Append("</p>");
+                if (run.Frame is { } frame)
+                {
+                    JsonElement frameSummary = Get(frame, "summary");
+                    html.Append("<p>Frame capture owner: ").Append(HtmlEncoder.Default.Encode(String(frame, "owner") ?? "unavailable"))
+                        .Append("; status: ").Append(HtmlEncoder.Default.Encode(String(frame, "status") ?? "unavailable"))
+                        .Append("; elapsed: ").Append(HtmlEncoder.Default.Encode(String(frameSummary, "Elapsed") ?? "unavailable"));
+                    if (String(frame, "reason") is { } reason)
+                        html.Append("; incomplete reason: ").Append(HtmlEncoder.Default.Encode(reason));
+                    html.Append("</p>");
+                }
                 html.Append("<p>Gubb work: ").Append(HtmlEncoder.Default.Encode(run.GubbWorkStatus ?? "unavailable")).Append("; phase events: ").Append(ShowCount(run.PhaseEvents)).Append("; style passes: ").Append(ShowCount(run.StylePassEvents)).Append("; target process: ").Append(HtmlEncoder.Default.Encode(run.TargetProcessName ?? "unavailable")).Append("; requested duration: ").Append(Show(run.RequestedDurationSeconds, "s")).Append("</p>");
                 if (run.AppHash is not null || run.Binaries is { Length: > 0 })
                 {
@@ -717,7 +716,7 @@ internal static partial class PerformanceResults
         double? PhaseEvents = null, double? StylePassEvents = null, string? TargetProcessName = null,
         double? RequestedDurationSeconds = null, SavedBinary[]? Binaries = null, string? FrameOwner = null,
         string? CaptureMode = null, double? PixelWidth = null, double? PixelHeight = null,
-        double? JourneyDurationSeconds = null, string? JourneyDurationSource = null,
+        double? JourneyDurationSeconds = null,
         Dictionary<string, string>? WorkloadFacts = null, bool MeasurementBoundaries = false,
         bool ReceiptFailed = false);
     private sealed record SavedBinary(string Name, string? Sha256);

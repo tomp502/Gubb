@@ -558,6 +558,51 @@ public sealed class GpuDrawingContextTests
     }
 
     [Test]
+    public void TextSpacingKeepsRightAlignmentAndAdvancesVisibleCaretAtPhysicalScale()
+    {
+        using var preparation = new PortableTextPreparation();
+        const double scale = 1.5;
+        var bounds = new LogicalBounds(0, 0, 100, 36);
+        var surface = new RecordingSurface();
+        var context = CreateContext(surface, preparation.TextProvider, scale, bounds);
+        var ink = new RgbaColor(255, 255, 255, 255);
+        var spacing = new TextSpacing(LetterSpacing: 2);
+
+        using (context.BeginControl(bounds))
+            context.DrawText("AA", "Noto Sans", 16, ink, bounds, alignment: TextAlignment.Right);
+        float[] unspacedGlyphs = surface.Draws.Where(draw => draw.Glyph is not null)
+            .Select(draw => draw.Parameters.Bounds.X).ToArray();
+
+        surface.Draws.Clear();
+        using (context.BeginControl(bounds))
+            context.DrawText("AA", "Noto Sans", 16, ink, bounds,
+                alignment: TextAlignment.Right, spacing: spacing);
+        float[] spacedGlyphs = surface.Draws.Where(draw => draw.Glyph is not null)
+            .Select(draw => draw.Parameters.Bounds.X).ToArray();
+
+        Assert.That(spacedGlyphs, Has.Length.EqualTo(2));
+        Assert.That(spacedGlyphs[0], Is.LessThan(unspacedGlyphs[0]),
+            "right alignment moves the first glyph left to make room for physical letter spacing");
+        Assert.That(spacedGlyphs[1], Is.EqualTo(unspacedGlyphs[1]),
+            "the last glyph stays right aligned after adding spacing");
+
+        surface.Draws.Clear();
+        using (context.BeginControl(bounds))
+            context.DrawEditableTextLine("AA", 16, ink, bounds, true, "Noto Sans", default,
+                ink, 1, spacing);
+        float caretX = surface.Draws.Single(draw => draw.Glyph is null).Parameters.Bounds.X;
+
+        surface.Draws.Clear();
+        using (context.BeginControl(bounds))
+            context.DrawEditableTextLine("AA", 16, ink, bounds, true, "Noto Sans", default,
+                ink, 1);
+        float unspacedCaretX = surface.Draws.Single(draw => draw.Glyph is null).Parameters.Bounds.X;
+
+        Assert.That(caretX - unspacedCaretX, Is.EqualTo(3),
+            "the visible caret advances by two logical spacing pixels at scale 1.5");
+    }
+
+    [Test]
     public void HighlightedEditorGlyphKeepsItsAlphaThroughSharedInkSelection()
     {
         using var preparation = new PortableTextPreparation();

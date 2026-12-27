@@ -454,69 +454,31 @@ internal sealed partial class Win32GubbTestSession(Stream pipe, uint processId, 
         Update(attempt, step => step with { Phase = "move to and verify exact right-edge resize hit" });
         lock (InputGate)
         {
-            token.ThrowIfCancellationRequested();
+            VerifyCanSendInput(token);
             if (TargetWindow(null, attempt) != targetWindow) throw new InvalidOperationException("The main HWND changed before resize input.");
             Win32TestDesktop.MovePointer(targetWindow, processId, resizePoint);
-            Win32TestDesktop.VerifyRightResizeHit(targetWindow, processId, resizePoint);
         }
-        bool downInserted = false;
-        bool sizingLoopObserved = false;
-        Exception? resizeFailure = null;
-        try
-        {
-            Update(attempt, step => step with { Phase = "begin exact native right-edge sizing" });
-            lock (InputGate)
+        await RunNativeSizingDragAsync(targetWindow, resizePoint, targetPoint,
+            verifyBeforeDown: () =>
             {
-                token.ThrowIfCancellationRequested();
-                if (TargetWindow(null, attempt) != targetWindow) throw new InvalidOperationException("The main HWND changed before resize down input.");
                 Win32TestDesktop.VerifyRightResizeHit(targetWindow, processId, resizePoint);
-                Win32TestDesktop.SendLeftButtonDown(targetWindow, processId, resizePoint,
-                    (attempted, inserted) => { RecordInsertion(attempt, attempted, inserted); downInserted |= inserted > 0; });
-            }
-            Update(attempt, step => step with { Phase = "move only inside the exact native sizing loop" });
-            long started = Stopwatch.GetTimestamp();
-            while (true)
+            },
+            verifyBeforeMove: null,
+            verifyMovement: async () =>
             {
-                token.ThrowIfCancellationRequested();
-                try { Win32TestDesktop.RequireNativeSizingLoop(targetWindow, processId); break; }
-                catch (InvalidOperationException) when (Stopwatch.GetElapsedTime(started) < TimeSpan.FromSeconds(1))
-                { await Task.Delay(10, token).ConfigureAwait(false); }
-            }
-            sizingLoopObserved = true;
-            lock (InputGate)
-            {
-                token.ThrowIfCancellationRequested();
-                Win32TestDesktop.MoveNativeSizingPointer(targetWindow, processId, targetPoint);
-            }
-            started = Stopwatch.GetTimestamp();
-            while (true)
-            {
-                token.ThrowIfCancellationRequested();
-                Win32TestDesktop.WindowGeometry duringResize = Win32TestDesktop.ReadWindowGeometry(targetWindow, processId);
-                if ((pixelDelta > 0 && duringResize.ClientWidth > nativeInitial.ClientWidth) ||
-                    (pixelDelta < 0 && duringResize.ClientWidth < nativeInitial.ClientWidth)) break;
-                if (Stopwatch.GetElapsedTime(started) >= TimeSpan.FromSeconds(2))
-                    throw new TimeoutException("The bounded native right-edge drag did not move the client width in the requested direction.");
-                await Task.Delay(10, token).ConfigureAwait(false);
-            }
-            Win32TestDesktop.RequireNativeSizingLoop(targetWindow, processId);
-        }
-        catch (Exception error) { resizeFailure = error; }
-        finally
-        {
-            if (downInserted)
-            {
-                try { Update(attempt, step => step with { Phase = "release resize input owned by this action" }); }
-                catch (Exception cleanupError) { resizeFailure = resizeFailure is null ? cleanupError : new AggregateException(resizeFailure, cleanupError); }
-                try
+                long started = Stopwatch.GetTimestamp();
+                while (true)
                 {
-                    lock (InputGate) Win32TestDesktop.SendLeftButtonUp((attempted, inserted) => RecordInsertion(attempt, attempted, inserted));
-                    await WaitForNativeResizeReleaseAsync(targetWindow, sizingLoopObserved);
+                    token.ThrowIfCancellationRequested();
+                    Win32TestDesktop.WindowGeometry duringResize =
+                        Win32TestDesktop.ReadWindowGeometry(targetWindow, processId);
+                    if ((pixelDelta > 0 && duringResize.ClientWidth > nativeInitial.ClientWidth) ||
+                        (pixelDelta < 0 && duringResize.ClientWidth < nativeInitial.ClientWidth)) break;
+                    if (Stopwatch.GetElapsedTime(started) >= TimeSpan.FromSeconds(2))
+                        throw new TimeoutException("The bounded native right-edge drag did not move the client width in the requested direction.");
+                    await Task.Delay(10, token).ConfigureAwait(false);
                 }
-                catch (Exception cleanupError) { resizeFailure = resizeFailure is null ? cleanupError : new AggregateException(resizeFailure, cleanupError); }
-            }
-        }
-        if (resizeFailure is not null) ExceptionDispatchInfo.Capture(resizeFailure).Throw();
+            }, attempt, token, allowCaptionCaptureStart: false).ConfigureAwait(false);
         Update(attempt, step => step with { Phase = "verify resize ended and native capture retired" });
         Win32TestDesktop.VerifyNoNativeCapture();
         long projectionStarted = Stopwatch.GetTimestamp();

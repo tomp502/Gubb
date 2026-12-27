@@ -16,6 +16,12 @@ internal interface IUiTestingWaylandWindow
     TestingWaylandInputBatch? ReadRecentTestingInputReceipts();
 }
 
+internal interface IUiTestingX11Window
+{
+    void StartTestingObservation(string marker, CancellationToken token);
+    TestingX11Observation? ObserveTestingX11(long? afterInputSequence, bool includeKeyboard);
+}
+
 internal interface IUiTestingKeyboardFactsWindow
 {
     TestingKeyboardFacts ReadTestingKeyboardFacts();
@@ -53,31 +59,38 @@ public sealed partial class UiWindow
     {
         VerifyOpen();
         var wayland = _native as IUiTestingWaylandWindow;
-        string? marker = wayland is null ? null : Environment.GetEnvironmentVariable(TestingProtocol.WindowMarkerEnvironment);
+        var x11 = _native as IUiTestingX11Window;
+        string? marker = wayland is null && x11 is null
+            ? null
+            : Environment.GetEnvironmentVariable(TestingProtocol.WindowMarkerEnvironment);
         if (marker is not null && (marker.Length != 32 ||
             marker.Any(character => character is not (>= '0' and <= '9' or >= 'a' and <= 'f')) ||
             marker == hello.Session || marker == hello.Secret))
-            throw new ArgumentException("The Wayland test window marker must be 32 lowercase hexadecimal characters distinct from the session and secret.");
+            throw new ArgumentException("The Linux test window marker must be 32 lowercase hexadecimal characters distinct from the session and secret.");
 
         if (Interlocked.Exchange(ref _testingHostRegistered, 1) != 0)
             throw new InvalidOperationException("The application has already registered a Gubb test window.");
 
         var connection = new GubbTestHost.Connection(this, Posts);
-        connection.Start(pipeName, hello, wayland, marker);
+        connection.Start(pipeName, hello, wayland, x11, marker);
         return _testingHost = connection;
     }
 
     internal string TestingWindowTitle => _title;
     internal UiNativeTarget? TestingNativeTarget => _native?.Target;
     internal uint? TestingWaylandSurfaceId => (_native as IUiTestingWaylandWindow)?.TestingSurfaceId;
+    private TestingX11Observation? ReadCurrentTestingX11(TestingRequest request) =>
+        (_native as IUiTestingX11Window)?.ObserveTestingX11(request.AfterInputSequence,
+            request.X11KeyboardProtocol == TestingProtocol.X11KeyboardProtocolName);
 
-    internal Task<TestingSurfacePixels> CaptureWaylandSurfacePixelsForTestingAsync(CancellationToken token)
+    internal Task<TestingSurfacePixels> CaptureLinuxSurfacePixelsForTestingAsync(CancellationToken token)
     {
         VerifyOwnerThread();
         if (_state != UiWindowState.Open || _testingHost is null ||
-            _native is not IUiTestingWaylandWindow { TestingSurfaceId: > 0 } ||
-            _native.Target.Kind != UiNativeTargetKind.Wayland || _renderSession is null)
-            throw new InvalidOperationException("Surface pixel capture requires the open authenticated Wayland main window.");
+            _native is not (IUiTestingX11Window or IUiTestingWaylandWindow) ||
+            _native.Target.Kind is not (UiNativeTargetKind.X11 or UiNativeTargetKind.Wayland) ||
+            _renderSession is null)
+            throw new InvalidOperationException("Surface pixel capture requires an open authenticated Linux main window.");
 
         Task<TestingSurfacePixels> capture = _renderSession.CaptureSurfacePixelsAsync(token);
         _native.Invalidate();
@@ -165,6 +178,13 @@ public sealed partial class UiWindow
                 resolvedPromptActionId, allowTestingPromptAction, null)
             : ObserveAnchoredPopupForTesting(windowId, request, token);
 
+        if (_native is IUiTestingX11Window &&
+            observation.X11 is null)
+            observation = observation with
+            {
+                X11 = ReadCurrentTestingX11(request)
+            };
+
         if (request.LiveInspectionProtocol == TestingProtocol.LiveInspectionProtocolName &&
             observation.LiveInspectionProtocol is null)
             return observation with { LiveInspectionProtocol = TestingProtocol.LiveInspectionProtocolName };
@@ -212,7 +232,7 @@ public sealed partial class UiWindow
         }
 
         UiRoot root = controls.Root;
-        long rootIdentity = GubbTestHost.TestingIdentity(root);
+        long rootIdentity = TestingElementReader.TestingIdentity(root);
         if (request.AnchoredPopupRootIdentity is long requestedIdentity && requestedIdentity > 0 &&
             requestedIdentity != rootIdentity)
         {
@@ -244,7 +264,7 @@ public sealed partial class UiWindow
 
         if (!ReferenceEquals(_coordinator, mainCoordinator) || !ReferenceEquals(_popupSession, popup) ||
             !popup.IsOpen || !ReferenceEquals(popup.Controls, controls) ||
-            !ReferenceEquals(controls.Root, root) || GubbTestHost.TestingIdentity(root) != rootIdentity)
+            !ReferenceEquals(controls.Root, root) || TestingElementReader.TestingIdentity(root) != rootIdentity)
             return new TestingObservation("stale", Detail: "The anchored popup changed while it was being observed.")
             { AnchoredPopupRootIdentity = rootIdentity };
 
@@ -317,10 +337,13 @@ public sealed partial class UiWindow
         TestingWaylandObservation? wayland = (_native as IUiTestingWaylandWindow)?
             .ObserveTestingWayland(request.AfterInputSequence,
                 request.WaylandKeyboardProtocol == TestingProtocol.WaylandKeyboardProtocolName);
+        bool hasX11TestingWindow = _native is IUiTestingX11Window;
         if (request.WaylandKeyboardProtocol is not null && wayland is null)
             return new TestingObservation("unsupported", Detail: "Wayland keyboard observation requires an active authenticated Wayland testing session.");
-        if (request.AfterInputSequence.HasValue && wayland is null)
-            return new TestingObservation("invalid", Detail: "The window did not opt into Wayland input receipts.");
+        if (request.X11KeyboardProtocol is not null && !hasX11TestingWindow)
+            return new TestingObservation("unsupported", Detail: "X11 keyboard observation requires an active authenticated X11 testing session.");
+        if (request.AfterInputSequence.HasValue && wayland is null && !hasX11TestingWindow)
+            return new TestingObservation("invalid", Detail: "The window did not opt into native input receipts.");
         ControlCoordinator? mainCoordinator = _coordinator;
         ControlCoordinator? coordinator = popupScope is null ? mainCoordinator : popupScope.Controls;
         if (_native is not { } native || _geometry is not { } geometry || mainCoordinator is null ||
@@ -412,8 +435,9 @@ public sealed partial class UiWindow
                 return GubbTestHost.LiveInspectionReply("invalid", window,
                     "Live inspection supports the ordinary content window only.");
 
+            TestingX11Observation? x11 = ReadCurrentTestingX11(request);
             return GubbTestHost.ObserveLiveInspection(window, _content.Root, coordinator,
-                windowViewport, liveInspection, token, wayland);
+                windowViewport, liveInspection, token, wayland, x11);
         }
         UiRoot targetRoot = popupScope is null ? _content.Root : popupScope.Controls!.Root;
         UiElement? exactTarget = null;
@@ -423,7 +447,7 @@ public sealed partial class UiWindow
                 return GubbTestHost.ExactTargetReply("invalid", window,
                     "Exact targets are available on the ordinary content window only.", exactReference);
 
-            string? exactFailure = GubbTestHost.ResolveExactTarget(targetRoot, window, exactReference, token,
+            string? exactFailure = TestingElementReader.ResolveExactTarget(targetRoot, window.Id, exactReference, token,
                 out exactTarget, out string? exactDetail);
             if (exactFailure is not null)
                 return GubbTestHost.ExactTargetReply(exactFailure, window, exactDetail, exactReference) with
@@ -441,7 +465,7 @@ public sealed partial class UiWindow
                 return GubbTestHost.ComboBoxEditorReply("invalid", window,
                     "ComboBox editor discovery is available on the ordinary content window only.");
 
-            string? ownerFailure = GubbTestHost.FindTestingTarget(targetRoot, null, comboOwnerId, token,
+            string? ownerFailure = TestingElementReader.FindTestingTarget(targetRoot, null, comboOwnerId, token,
                 out UiElement? ownerElement, out string? ownerDetail);
             if (ownerFailure is not null || ownerElement is not ComboBox)
                 return GubbTestHost.ComboBoxEditorReply(ownerFailure ?? "missing", window,
@@ -455,14 +479,14 @@ public sealed partial class UiWindow
 
             TextBox ownerEditor = ownerCombo.Editor;
             TestingExactTargetReference editorReference = new(windowId,
-                TestingProtocol.LiveInspectionWindowScopeName, GubbTestHost.TestingIdentity(targetRoot),
-                targetRoot.AttachmentVersion, GubbTestHost.TestingIdentity(ownerEditor), ownerEditor.AttachmentVersion,
-                GubbTestHost.TestingIdentity(ownerCombo), GubbTestHost.FindNearestInstanceIdentity(ownerEditor),
-                ComboBoxOwner: new TestingComboBoxOwnerReference(GubbTestHost.TestingIdentity(ownerCombo), ownerCombo.AttachmentVersion));
+                TestingProtocol.LiveInspectionWindowScopeName, TestingElementReader.TestingIdentity(targetRoot),
+                targetRoot.AttachmentVersion, TestingElementReader.TestingIdentity(ownerEditor), ownerEditor.AttachmentVersion,
+                TestingElementReader.TestingIdentity(ownerCombo), TestingElementReader.FindNearestInstanceIdentity(ownerEditor),
+                ComboBoxOwner: new TestingComboBoxOwnerReference(TestingElementReader.TestingIdentity(ownerCombo), ownerCombo.AttachmentVersion));
             bool keyboardAdmitted = IsComboBoxEditorKeyboardAdmitted(ownerCombo, ownerEditor, coordinator, facts, surfaceVisible);
             var editorElement = new TestingElement(ownerEditor.Id, ownerEditor.TestingControlKind,
-                GubbTestHost.GetTestingScope(ownerEditor), ControlEnabledState.IsEnabled(ownerEditor),
-                GubbTestHost.IsVisibleForTesting(ownerEditor), GubbTestHost.IsTestingElementFocused(ownerEditor, coordinator),
+                TestingElementReader.GetTestingScope(ownerEditor), ControlEnabledState.IsEnabled(ownerEditor),
+                GubbTestHost.IsVisibleForTesting(ownerEditor), TestingElementReader.IsTestingElementFocused(ownerEditor, coordinator),
                 null, false, null, null, null, null, null, null);
             return GubbTestHost.ComboBoxEditorReply("ok", window, exactTarget: editorReference,
                 keyboardAdmitted: keyboardAdmitted, ownerId: comboOwnerId, element: editorElement) with { Wayland = wayland };
@@ -489,7 +513,7 @@ public sealed partial class UiWindow
         string? targetDetail = null;
         string? targetFailure = exactTarget is not null
             ? null
-            : GubbTestHost.FindTestingTarget(targetRoot, resolvedDialogControl,
+            : TestingElementReader.FindTestingTarget(targetRoot, resolvedDialogControl,
                 request.Id!, token, out found, out targetDetail);
         if (targetFailure == "error") return new TestingObservation("error", window, Detail: targetDetail)
         {
@@ -542,8 +566,11 @@ public sealed partial class UiWindow
                 return GubbTestHost.ControlInspectionReply("invalid", window, exactTarget: request.ExactTarget,
                     detail: "Control inspection is available on the ordinary content window only.") with { Wayland = wayland };
 
+            TestingX11Observation? inspectionX11 = request.ControlInspectionRegionKey is null
+                ? ReadCurrentTestingX11(request)
+                : null;
             return GubbTestHost.ObserveControlInspection(window, targetRoot, coordinator, viewport,
-                found, request, Environment.CurrentManagedThreadId, wayland);
+                found, request, Environment.CurrentManagedThreadId, token, wayland, inspectionX11);
         }
 
         bool? comboEditorKeyboardAdmitted = null;
@@ -552,7 +579,7 @@ public sealed partial class UiWindow
         {
             if (exactTarget is not TextBox pinnedEditor || pinnedEditor.Parent is not ComboBox pinnedOwner ||
                 !ReferenceEquals(pinnedOwner.Editor, pinnedEditor) || !pinnedOwner.OwnsInputPart(pinnedEditor) ||
-                GubbTestHost.TestingIdentity(pinnedOwner) != comboOwner.Identity ||
+                TestingElementReader.TestingIdentity(pinnedOwner) != comboOwner.Identity ||
                 pinnedOwner.AttachmentVersion != comboOwner.Attachment)
                 return GubbTestHost.ComboBoxEditorReply("stale", window,
                     "The observed TextBox is no longer the same ComboBox's owned editor.", request.ExactTarget) with
@@ -628,7 +655,7 @@ public sealed partial class UiWindow
         }
 
         var observedElement = new TestingElement(request.Id, found.TestingControlKind,
-            GubbTestHost.GetTestingScope(found), enabled, visible, GubbTestHost.IsTestingElementFocused(found, coordinator), text,
+            TestingElementReader.GetTestingScope(found), enabled, visible, TestingElementReader.IsTestingElementFocused(found, coordinator), text,
             !requestingTypedState && found is Label, hitX, hitY,
             clipped?.X, clipped?.Y, clipped?.Width, clipped?.Height)
         {
@@ -681,7 +708,7 @@ public sealed partial class UiWindow
         ControlCoordinator coordinator, UiNativeInputFacts facts, bool surfaceVisible)
     {
         if (!combo.OwnsInputPart(editor) || !combo.IsEnabled || editor.IsReadOnly || editor.IsPassword ||
-            !GubbTestHost.IsTestingElementFocused(editor, coordinator) ||
+            !TestingElementReader.IsTestingElementFocused(editor, coordinator) ||
             _dropDownSession is not { IsOpen: true } session || !ReferenceEquals(session.Owner, combo) ||
             !CanContinueSuggestionsEditorInput)
             return false;
@@ -757,7 +784,7 @@ public sealed partial class UiWindow
             !coordinator.TryGetTextEditorSelectionGesture(editor, target.GestureGeneration, out _) || !facts.HostAlive || !facts.Active ||
             !facts.KeyboardFocused || !facts.NativeInputBlocked ||
             (_native?.Target.Kind is not (UiNativeTargetKind.Win32 or UiNativeTargetKind.Wayland)) ||
-            !GubbTestHost.MatchesEditorSelectionTarget(target, GubbTestHost.TestingIdentity(editor),
+            !GubbTestHost.MatchesEditorSelectionTarget(target, TestingElementReader.TestingIdentity(editor),
                 editor.AttachmentVersion, coordinator.ContentRevision, _interactionGeometryRevision))
             return false;
         return true;
@@ -770,7 +797,7 @@ public sealed partial class UiWindow
         if (focus.Focus is not TextEditor editor || editor.IsDisposed || editor.IsDetaching || !editor.IsAttached ||
             !string.Equals(editor.Id, id, StringComparison.Ordinal) || focus.FocusAttachment != editor.AttachmentVersion)
             return null;
-        return new TestingTextEditorInputFocusState(GubbTestHost.TestingIdentity(editor), editor.AttachmentVersion,
+        return new TestingTextEditorInputFocusState(TestingElementReader.TestingIdentity(editor), editor.AttachmentVersion,
             focus.FocusRevision, focus.KeyboardFocused, editor.IsReadOnly);
     }
 
@@ -778,7 +805,7 @@ public sealed partial class UiWindow
         ControlCoordinator coordinator)
     {
         ControlCoordinator.MenuInputState focus = coordinator.CaptureMenuInputState();
-        long identity = GubbTestHost.TestingIdentity(editor);
+        long identity = TestingElementReader.TestingIdentity(editor);
         long attachment = editor.AttachmentVersion;
         return new TestingTextEditorInputFocusState(identity, attachment, focus.FocusRevision,
             focus.KeyboardFocused && ReferenceEquals(focus.Focus, editor) && focus.FocusAttachment == attachment,
