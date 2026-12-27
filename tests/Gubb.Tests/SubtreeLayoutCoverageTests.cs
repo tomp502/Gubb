@@ -1478,7 +1478,7 @@ public sealed class SubtreeLayoutCoverageTests
     }
 
     [Test]
-    public void Settled_growing_label_with_textbox_content_and_paint_avoids_deferred_snapshot_materialisation()
+    public void Settled_label_text_and_paint_updates_allocate_less_than_forced_layout()
     {
         const int updates = 12;
         var viewport = new LogicalBounds(0, 0, 220, 180);
@@ -1543,7 +1543,7 @@ public sealed class SubtreeLayoutCoverageTests
         TestContext.Progress.WriteLine(
             $"Settled label + TextBox + paint allocations over {updates} full-layout updates: ordinary={ordinaryBytes} B; forced={forcedBytes} B.");
         Assert.That(ordinaryBytes, Is.LessThan(forcedBytes * 0.9),
-            "Ordinary full layout should avoid allocating and publishing a transition snapshot when hover and style state stay settled.");
+            "Settled ordinary updates should allocate less than forced full layout when hover and style state stay settled.");
     }
 
     [Test]

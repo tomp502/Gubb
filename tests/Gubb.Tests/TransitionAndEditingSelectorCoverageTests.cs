@@ -1,5 +1,4 @@
 using System.Diagnostics;
-using System.Runtime.CompilerServices;
 using Gubb.Controls;
 using Gubb.Drawing;
 using Gubb.Layout;
@@ -12,37 +11,6 @@ namespace Gubb.Tests;
 [TestFixture]
 public sealed class TransitionPresentationCoverageTests
 {
-    [Test]
-    public void CaptureBeforeDoesNotAllocateCandidatePairsForOrdinaryElements()
-    {
-        const int elementCount = 256;
-        var root = new UiRoot();
-        root.SetThemeStyleSheets([]);
-        root.SetStyleSheets([new StyleSheet([Rule(".node", StyleProperties.BorderRadius, 8d)])]);
-        var elements = new UiElement[elementCount];
-        for (int index = 0; index < elements.Length; index++)
-        {
-            elements[index] = new UiElement { Tag = "div" };
-            elements[index].AddClass("node");
-            root.AddChild(elements[index]);
-        }
-
-        new StyleResolver().Update(root);
-        var transitions = new RootPresentationTransitions(root);
-        transitions.Commit(transitions.CaptureBefore(At(0)), At(0));
-        _ = transitions.CaptureBefore(At(0));
-
-        long allocatedBefore = GC.GetAllocatedBytesForCurrentThread();
-        RootPresentationTransitions.BeforeSnapshot snapshot = transitions.CaptureBefore(At(0));
-        long allocatedBytes = GC.GetAllocatedBytesForCurrentThread() - allocatedBefore;
-
-        Assert.That(snapshot.Values.Count, Is.EqualTo(elementCount + 1), "The root also has a committed radius target.");
-        Assert.That(snapshot.Values[elements[^1]].BorderRadii[0], Is.EqualTo(8));
-        long snapshotAllowance = 6L * (elementCount + 1) * Unsafe.SizeOf<RootPresentationTransitions.TransitionBeforeValues>();
-        Assert.That(allocatedBytes, Is.LessThan(snapshotAllowance),
-            $"CaptureBefore allocated {allocatedBytes:N0} bytes for {elementCount} established elements; the before snapshot should not also build a full candidate-pair table.");
-    }
-
     [Test]
     public void CommitDoesNotOverAllocateCandidateStorageForOrdinaryElements()
     {
@@ -66,14 +34,12 @@ public sealed class TransitionPresentationCoverageTests
         var resolver = new StyleResolver();
         resolver.Update(root);
         var transitions = new RootPresentationTransitions(root);
-        transitions.Commit(transitions.CaptureBefore(At(0)), At(0));
-
-        RootPresentationTransitions.BeforeSnapshot before = transitions.CaptureBefore(At(0));
+        transitions.Commit(At(0));
         foreach (UiElement element in elements) element.SetClasses(["to"]);
         resolver.Update(root);
 
         long allocatedBefore = GC.GetAllocatedBytesForCurrentThread();
-        transitions.Commit(before, At(0));
+        transitions.Commit(At(0));
         long allocatedBytes = GC.GetAllocatedBytesForCurrentThread() - allocatedBefore;
 
         Assert.That(elements[^1].TryGetEffectiveStyle(StyleProperties.BorderRadius, out EffectiveStyle<double> published), Is.True);
@@ -81,10 +47,9 @@ public sealed class TransitionPresentationCoverageTests
         Assert.That(published.Source.Origin, Is.EqualTo(StyleOrigin.Transition));
         Assert.That(transitions.HasActiveTransitions, Is.True);
 
-        // A dictionary entry is about 1,480 bytes. Growing through a cumulative 781 slots for 257 participants costs about 1.16 MB;
-        // capacity near 293 slots costs about 0.44 MB. Leave headroom while rejecting the avoidable growth path.
-        Assert.That(allocatedBytes, Is.LessThan(800_000),
-            $"Commit allocated {allocatedBytes:N0} bytes for {elementCount} ordinary elements; candidate storage should not grow through the oversized capacity step.");
+        // 257 participants should fit one candidate-table growth; leave headroom while rejecting cumulative capacity growth.
+        Assert.That(allocatedBytes, Is.LessThan(350_000),
+            $"Commit allocated {allocatedBytes:N0} bytes for {elementCount} ordinary elements; candidate storage should fit one capacity step.");
     }
 
     [Test]
@@ -245,11 +210,11 @@ public sealed class TransitionPresentationCoverageTests
         var resolver = new StyleResolver();
         resolver.Update(root);
         var transitions = new RootPresentationTransitions(root);
-        transitions.Commit(transitions.CaptureBefore(At(0)), At(0));
+        transitions.Commit(At(0));
+
         element.SetClasses(["to"]);
         resolver.Update(root);
-        var beforeChange = transitions.CaptureBefore(At(0));
-        transitions.Commit(beforeChange, At(0));
+        transitions.Commit(At(0));
 
         transitions.Advance(At(0.5));
 
@@ -460,12 +425,11 @@ public sealed class TransitionPresentationCoverageTests
         var resolver = new StyleResolver();
         resolver.Update(root);
         var transitions = new RootPresentationTransitions(root);
-        transitions.Commit(transitions.CaptureBefore(At(0)), At(0));
+        transitions.Commit(At(0));
 
-        RootPresentationTransitions.BeforeSnapshot before = transitions.CaptureBefore(At(0));
         parent.SetClasses(["parent", "to"]);
         resolver.Update(root);
-        transitions.Commit(before, At(0));
+        transitions.Commit(At(0));
 
         Assert.That(parent.TryGetEffectiveStyle(StyleProperties.BorderTopLeftRadius, out var immediateParentRadius), Is.True);
         Assert.That(immediateParentRadius.Value, Is.EqualTo(0));
@@ -488,6 +452,65 @@ public sealed class TransitionPresentationCoverageTests
         Assert.That(child.TryGetEffectiveStyle(StyleProperties.BackgroundColor, out var childBackground), Is.True);
         Assert.That(childBackground.Value, Is.EqualTo(parentBackground.Value));
         Assert.That(childBackground.Source.Origin, Is.EqualTo(StyleOrigin.Inherited));
+    }
+
+    [Test]
+    public void ManualLayoutLocalParentChangesStartChildTransitionsFromPriorPresentation()
+    {
+        var root = new UiRoot();
+        root.SetThemeStyleSheets([]);
+        var parent = new UiElement { Tag = "div" };
+        parent.AddClass("parent");
+        var child = new UiElement { Tag = "div" };
+        child.AddClass("child");
+        parent.AddChild(child);
+        root.AddChild(parent);
+        var childTransition = new TransitionList(
+            new TransitionEntry(TransitionProperty.BorderRadius, 1, TransitionEasing.Linear),
+            new TransitionEntry(TransitionProperty.BackgroundColor, 1, TransitionEasing.Linear));
+        root.SetStyleSheets([new StyleSheet([
+            new StyleRule(".child",
+                new StyleDeclaration<double>(StyleProperties.BorderTopLeftRadius, StyleValue<double>.Inherit),
+                new StyleDeclaration<RgbaColor?>(StyleProperties.BackgroundColor, StyleValue<RgbaColor?>.Inherit),
+                new StyleDeclaration<TransitionList>(StyleProperties.Transition,
+                    StyleValue<TransitionList>.From(childTransition)))])]);
+
+        int layoutCalls = 0;
+        Func<LogicalBounds, IReadOnlyList<ControlPlacement>> layout = _ =>
+        {
+            bool changeParentStyles = ++layoutCalls > 1;
+            parent.LocalStyle.Set(StyleProperties.BorderTopLeftRadius, changeParentStyles ? 16d : 8d);
+            parent.LocalStyle.Set(StyleProperties.BackgroundColor,
+                (RgbaColor?)(changeParentStyles ? new RgbaColor(255, 0, 0, 255) : new RgbaColor(0, 0, 255, 255)));
+            return [];
+        };
+
+        using var coordinator = new ControlCoordinator(root, layout, static () => { });
+        coordinator.Update(new LogicalBounds(0, 0, 100, 100), layout);
+
+        Assert.That(parent.TryGetEffectiveStyle(StyleProperties.BorderTopLeftRadius, out EffectiveStyle<double> initialParentRadius), Is.True);
+        Assert.That(initialParentRadius.Value, Is.EqualTo(8));
+        Assert.That(parent.TryGetEffectiveStyle(StyleProperties.BackgroundColor, out EffectiveStyle<RgbaColor?> initialParentBackground), Is.True);
+        Assert.That(initialParentBackground.Value, Is.EqualTo(new RgbaColor(0, 0, 255, 255)));
+        Assert.That(child.TryGetEffectiveStyle(StyleProperties.BorderTopLeftRadius, out EffectiveStyle<double> initialChildRadius), Is.True);
+        Assert.That(initialChildRadius.Value, Is.EqualTo(8));
+        Assert.That(child.TryGetEffectiveStyle(StyleProperties.BackgroundColor, out EffectiveStyle<RgbaColor?> initialChildBackground), Is.True);
+        Assert.That(initialChildBackground.Value, Is.EqualTo(new RgbaColor(0, 0, 255, 255)));
+
+        coordinator.Update(new LogicalBounds(0, 0, 120, 100), layout);
+
+        Assert.That(parent.TryGetEffectiveStyle(StyleProperties.BorderTopLeftRadius, out EffectiveStyle<double> parentRadius), Is.True);
+        Assert.That(parentRadius.Value, Is.EqualTo(16));
+        Assert.That(parentRadius.Source.Origin, Is.EqualTo(StyleOrigin.Local));
+        Assert.That(parent.TryGetEffectiveStyle(StyleProperties.BackgroundColor, out EffectiveStyle<RgbaColor?> parentBackground), Is.True);
+        Assert.That(parentBackground.Value, Is.EqualTo(new RgbaColor(255, 0, 0, 255)));
+        Assert.That(parentBackground.Source.Origin, Is.EqualTo(StyleOrigin.Local));
+        Assert.That(child.TryGetEffectiveStyle(StyleProperties.BorderTopLeftRadius, out EffectiveStyle<double> childRadius), Is.True);
+        Assert.That(childRadius.Value, Is.EqualTo(8));
+        Assert.That(childRadius.Source.Origin, Is.EqualTo(StyleOrigin.Transition));
+        Assert.That(child.TryGetEffectiveStyle(StyleProperties.BackgroundColor, out EffectiveStyle<RgbaColor?> childBackground), Is.True);
+        Assert.That(childBackground.Value, Is.EqualTo(new RgbaColor(0, 0, 255, 255)));
+        Assert.That(childBackground.Source.Origin, Is.EqualTo(StyleOrigin.Transition));
     }
 
     [Test]
@@ -515,17 +538,15 @@ public sealed class TransitionPresentationCoverageTests
         var resolver = new StyleResolver();
         resolver.Update(root);
         var transitions = new RootPresentationTransitions(root);
-        transitions.Commit(transitions.CaptureBefore(At(0)), At(0));
+        transitions.Commit(At(0));
 
-        RootPresentationTransitions.BeforeSnapshot before = transitions.CaptureBefore(At(0));
         parent.SetClasses(["parent", "to"]);
         resolver.Update(root);
-        transitions.Commit(before, At(0));
+        transitions.Commit(At(0));
 
-        before = transitions.CaptureBefore(At(1.2));
         parent.SetClasses(["parent", "again"]);
         resolver.Update(root);
-        transitions.Commit(before, At(1.2));
+        transitions.Commit(At(1.2));
 
         Assert.That(child.TryGetEffectiveStyle(StyleProperties.BorderTopLeftRadius, out EffectiveStyle<double> topLeft), Is.True);
         Assert.That(topLeft.Value, Is.EqualTo(60).Within(1e-6));
@@ -612,31 +633,29 @@ public sealed class TransitionPresentationCoverageTests
         var resolver = new StyleResolver();
         resolver.Update(root);
         var transitions = new RootPresentationTransitions(root);
-        transitions.Commit(transitions.CaptureBefore(At(0)), At(0));
+        transitions.Commit(At(0));
         Assert.That(element.TryGetEffectiveStyle(LayoutProperties.BorderTopColor, out var initial), Is.True);
         Assert.That(initial.Value, Is.Null);
 
-        var beforeChange = transitions.CaptureBefore(At(0));
         element.SetClasses(["to"]);
         resolver.Update(root);
-        transitions.Commit(beforeChange, At(0));
+        transitions.Commit(At(0));
         transitions.Advance(At(0.4));
         Assert.That(element.TryGetEffectiveStyle(LayoutProperties.BorderTopColor, out var middle), Is.True);
         Assert.That(middle.Value, Is.EqualTo(new RgbaColor(102, 0, 153, 255)));
         Assert.That(middle.Source.Origin, Is.EqualTo(StyleOrigin.Transition));
-
-        var beforeUnrelated = transitions.CaptureBefore(At(0.5));
         element.AddClass("unrelated");
         resolver.Update(root);
-        transitions.Commit(beforeUnrelated, At(0.5));
+        transitions.Commit(At(0.5));
+
         transitions.Advance(At(0.6));
         Assert.That(element.TryGetEffectiveStyle(LayoutProperties.BorderTopColor, out var continued), Is.True);
         Assert.That(continued.Value, Is.EqualTo(new RgbaColor(153, 0, 102, 255)));
 
-        var beforeReverse = transitions.CaptureBefore(At(0.6));
         element.SetClasses(["from"]);
         resolver.Update(root);
-        transitions.Commit(beforeReverse, At(0.6));
+        transitions.Commit(At(0.6));
+
         transitions.Advance(At(0.8));
         Assert.That(element.TryGetEffectiveStyle(LayoutProperties.BorderTopColor, out var reversed), Is.True);
         Assert.That(reversed.Value, Is.EqualTo(new RgbaColor(102, 0, 153, 255)));
@@ -658,15 +677,15 @@ public sealed class TransitionPresentationCoverageTests
         var resolver = new StyleResolver();
         resolver.Update(root);
         var transitions = new RootPresentationTransitions(root);
-        transitions.Commit(transitions.CaptureBefore(At(0)), At(0));
+        transitions.Commit(At(0));
         Assert.That(element.TryGetEffectiveStyle(StyleProperties.Opacity, out var initial), Is.True);
         Assert.That(initial.Value, Is.EqualTo(1));
         Assert.That(initial.Source.Origin, Is.EqualTo(StyleOrigin.Initial));
 
-        var beforeChange = transitions.CaptureBefore(At(0));
         element.SetClasses(["to"]);
         resolver.Update(root);
-        transitions.Commit(beforeChange, At(0));
+        transitions.Commit(At(0));
+
         transitions.Advance(At(0.5));
         Assert.That(element.TryGetEffectiveStyle(StyleProperties.Opacity, out var middle), Is.True);
         Assert.That(middle.Value, Is.EqualTo(0.75).Within(1e-9));
@@ -677,6 +696,24 @@ public sealed class TransitionPresentationCoverageTests
         Assert.That(end.Value, Is.EqualTo(0.5));
         Assert.That(end.Source.Origin, Is.EqualTo(StyleOrigin.Author));
         Assert.That(element.HasActiveOpacityTransition, Is.False);
+
+        element.SetClasses(["from"]);
+        resolver.Update(root);
+        transitions.Commit(At(1));
+        transitions.Advance(At(2));
+
+        Assert.That(element.TryGetEffectiveStyle(StyleProperties.Opacity, out var restoredDefault), Is.True);
+        Assert.That(restoredDefault.Value, Is.EqualTo(1));
+        Assert.That(restoredDefault.Source.Origin, Is.EqualTo(StyleOrigin.Initial));
+
+        element.SetClasses(["to"]);
+        resolver.Update(root);
+        transitions.Commit(At(2));
+
+        Assert.That(element.TryGetEffectiveStyle(StyleProperties.Opacity, out var restarted), Is.True);
+        Assert.That(restarted.Value, Is.EqualTo(1));
+        Assert.That(restarted.Source.Origin, Is.EqualTo(StyleOrigin.Transition));
+        Assert.That(element.HasActiveOpacityTransition, Is.True);
     }
 
     [Test]
@@ -699,14 +736,14 @@ public sealed class TransitionPresentationCoverageTests
         var resolver = new StyleResolver();
         resolver.Update(root);
         var transitions = new RootPresentationTransitions(root);
-        transitions.Commit(transitions.CaptureBefore(At(0)), At(0));
+        transitions.Commit(At(0));
         Assert.That(element.TryGetEffectiveStyle(StyleProperties.BoxShadow, out var initial), Is.True);
         Assert.That(initial.Value, Is.Null);
 
-        var beforeChange = transitions.CaptureBefore(At(0));
         element.SetClasses(["to"]);
         resolver.Update(root);
-        transitions.Commit(beforeChange, At(0));
+        transitions.Commit(At(0));
+
         transitions.Advance(At(0.5));
         Assert.That(element.TryGetEffectiveStyle(StyleProperties.BoxShadow, out var middle), Is.True);
         Assert.That(middle.Value, Is.Not.Null);
@@ -714,19 +751,19 @@ public sealed class TransitionPresentationCoverageTests
         Assert.That(middle.Value.Value.Blur, Is.EqualTo(6).Within(1e-9));
         Assert.That(middle.Source.Origin, Is.EqualTo(StyleOrigin.Transition));
 
-        var beforeInset = transitions.CaptureBefore(At(0.6));
         element.SetClasses(["inset"]);
         resolver.Update(root);
-        transitions.Commit(beforeInset, At(0.6));
+        transitions.Commit(At(0.6));
+
         Assert.That(element.TryGetEffectiveStyle(StyleProperties.BoxShadow, out var discrete), Is.True);
         Assert.That(discrete.Value, Is.EqualTo(insetShadow));
         Assert.That(discrete.Source.Origin, Is.EqualTo(StyleOrigin.Author));
         Assert.That(element.HasActiveBoxShadowTransition, Is.False);
 
-        var beforeNone = transitions.CaptureBefore(At(0.7));
         element.SetClasses(["none"]);
         resolver.Update(root);
-        transitions.Commit(beforeNone, At(0.7));
+        transitions.Commit(At(0.7));
+
         transitions.Advance(At(0.9));
         Assert.That(element.TryGetEffectiveStyle(StyleProperties.BoxShadow, out var insetFade), Is.True);
         Assert.That(insetFade.Value, Is.Not.Null);
@@ -760,12 +797,12 @@ public sealed class TransitionPresentationCoverageTests
         var resolver = new StyleResolver();
         resolver.Update(root);
         var transitions = new RootPresentationTransitions(root);
-        transitions.Commit(transitions.CaptureBefore(At(0)), At(0));
+        transitions.Commit(At(0));
 
-        var beforeChange = transitions.CaptureBefore(At(0));
         element.SetClasses(["to"]);
         resolver.Update(root);
-        transitions.Commit(beforeChange, At(0));
+        transitions.Commit(At(0));
+
         transitions.Advance(At(0.5));
 
         Assert.That(element.TryGetEffectiveStyle(LayoutProperties.BorderTopColor, out var border), Is.True);
@@ -777,8 +814,6 @@ public sealed class TransitionPresentationCoverageTests
         Assert.That(element.HasActiveBorderColorTransition, Is.True);
         Assert.That(element.HasActiveBoxShadowTransition, Is.True);
         Assert.That(element.HasActiveOpacityTransition, Is.True);
-
-        var beforeRemoval = transitions.CaptureBefore(At(0.6));
         root.SetStyleSheets([new StyleSheet([
             Rule(".to", StyleProperties.Color, new RgbaColor(255, 0, 0, 255)),
             Rule(".to", LayoutProperties.BorderTopColor, (RgbaColor?)new RgbaColor(255, 0, 0, 255)),
@@ -786,7 +821,7 @@ public sealed class TransitionPresentationCoverageTests
             Rule(".to", StyleProperties.BoxShadow, (BoxShadow?)shadow)
         ])]);
         resolver.Update(root);
-        transitions.Commit(beforeRemoval, At(0.6));
+        transitions.Commit(At(0.6));
         Assert.That(element.HasActiveBorderColorTransition, Is.False);
         Assert.That(element.HasActiveBoxShadowTransition, Is.False);
         Assert.That(element.HasActiveOpacityTransition, Is.False);
@@ -822,12 +857,11 @@ public sealed class TransitionPresentationCoverageTests
         var resolver = new StyleResolver();
         resolver.Update(root);
         var transitions = new RootPresentationTransitions(root);
-        transitions.Commit(transitions.CaptureBefore(At(0)), At(0));
+        transitions.Commit(At(0));
 
-        RootPresentationTransitions.BeforeSnapshot before = transitions.CaptureBefore(At(0));
         element.SetClasses(["to"]);
         resolver.Update(root);
-        transitions.Commit(before, At(0));
+        transitions.Commit(At(0));
         Assert.That(transitions.HasActiveTransitions, Is.True);
 
         transitions.Advance(At(0.25));
@@ -867,12 +901,11 @@ public sealed class TransitionPresentationCoverageTests
         var resolver = new StyleResolver();
         resolver.Update(root);
         var transitions = new RootPresentationTransitions(root);
-        transitions.Commit(transitions.CaptureBefore(At(0)), At(0));
+        transitions.Commit(At(0));
 
-        var beforeChange = transitions.CaptureBefore(At(0));
         element.SetClasses(["to"]);
         resolver.Update(root);
-        transitions.Commit(beforeChange, At(0));
+        transitions.Commit(At(0));
         Assert.That(element.HasActiveOpacityTransition, Is.True);
 
         element.OnOwnerDetaching();
@@ -880,7 +913,7 @@ public sealed class TransitionPresentationCoverageTests
     }
 
     [Test]
-    public void NewTransitionAndTargetsUseThePriorRenderedBorderAndImplicitOpacityValues()
+    public void NewTransitionAndTargetsUsePriorRenderedBorderAndForegroundValues()
     {
         var root = new UiRoot();
         root.SetThemeStyleSheets([]);
@@ -888,8 +921,9 @@ public sealed class TransitionPresentationCoverageTests
         element.AddClass("base");
         root.AddChild(element);
         root.SetStyleSheets([new StyleSheet([
-            Rule(".base", StyleProperties.Color, new RgbaColor(255, 0, 0, 255)),
+            Rule(".base", StyleProperties.Color, new RgbaColor(0, 255, 0, 255)),
             Rule(".base", LayoutProperties.BorderTopColor, (RgbaColor?)new RgbaColor(255, 0, 0, 255)),
+            Rule(".hover", StyleProperties.Color, new RgbaColor(0, 0, 255, 255)),
             Rule(".hover", LayoutProperties.BorderTopColor, (RgbaColor?)new RgbaColor(0, 0, 255, 255)),
             Rule(".hover", StyleProperties.Opacity, 0.5),
             Rule(".hover", StyleProperties.Transition, new TransitionList(
@@ -899,17 +933,20 @@ public sealed class TransitionPresentationCoverageTests
         var resolver = new StyleResolver();
         resolver.Update(root);
         var transitions = new RootPresentationTransitions(root);
-        transitions.Commit(transitions.CaptureBefore(At(0)), At(0));
+        transitions.Commit(At(0));
 
-        var beforeHover = transitions.CaptureBefore(At(0));
         element.SetClasses(["hover"]);
         resolver.Update(root);
-        transitions.Commit(beforeHover, At(0));
+        transitions.Commit(At(0));
+
         transitions.Advance(At(0.5));
 
         Assert.That(element.TryGetEffectiveStyle(LayoutProperties.BorderTopColor, out var border), Is.True);
         Assert.That(border.Value, Is.EqualTo(new RgbaColor(128, 0, 128, 255)));
         Assert.That(border.Source.Origin, Is.EqualTo(StyleOrigin.Transition));
+        Assert.That(element.TryGetEffectiveStyle(LayoutProperties.BorderRightColor, out var rightBorder), Is.True);
+        Assert.That(rightBorder.Value, Is.EqualTo(new RgbaColor(0, 128, 128, 255)));
+        Assert.That(rightBorder.Source.Origin, Is.EqualTo(StyleOrigin.Transition));
         Assert.That(element.TryGetEffectiveStyle(StyleProperties.Opacity, out var opacity), Is.True);
         Assert.That(opacity.Value, Is.EqualTo(0.75).Within(1e-9));
         Assert.That(opacity.Source.Origin, Is.EqualTo(StyleOrigin.Transition));
@@ -942,12 +979,11 @@ public sealed class TransitionPresentationCoverageTests
         var resolver = new StyleResolver();
         resolver.Update(root);
         var transitions = new RootPresentationTransitions(root);
-        transitions.Commit(transitions.CaptureBefore(At(0)), At(0));
+        transitions.Commit(At(0));
 
-        var beforeVisible = transitions.CaptureBefore(At(0.2));
         element.SetClasses(["visible"]);
         resolver.Update(root);
-        transitions.Commit(beforeVisible, At(0.2));
+        transitions.Commit(At(0.2));
 
         Assert.That(element.TryGetEffectiveStyle(StyleProperties.Opacity, out var opacity), Is.True);
         Assert.That(opacity.Value, Is.EqualTo(1));
@@ -982,26 +1018,22 @@ public sealed class TransitionPresentationCoverageTests
             var resolver = new StyleResolver();
             resolver.Update(root);
             var transitions = new RootPresentationTransitions(root);
-            transitions.Commit(transitions.CaptureBefore(At(0)), At(0));
-
-            var beforeTarget = transitions.CaptureBefore(At(0));
+            transitions.Commit(At(0));
             child.SetClasses(["child", "to"]);
             resolver.Update(root);
-            transitions.Commit(beforeTarget, At(0));
+            transitions.Commit(At(0));
             transitions.Advance(At(0.25));
             Assert.That(child.HasActiveBorderRadiusTransition, Is.True);
 
-            var beforeHide = transitions.CaptureBefore(At(0.25));
             parent.SetClasses(["hidden"]);
             resolver.Update(root);
-            transitions.Commit(beforeHide, At(0.25));
+            transitions.Commit(At(0.25));
             Assert.That(child.HasActiveBorderRadiusTransition, Is.False);
-
-            var beforeReveal = transitions.CaptureBefore(At(0.5));
             child.SetClasses(["child", "again"]);
+
             parent.SetClasses(["shown"]);
             resolver.Update(root);
-            transitions.Commit(beforeReveal, At(0.5));
+            transitions.Commit(At(0.5));
 
             Assert.That(child.TryGetEffectiveStyle(StyleProperties.BorderTopLeftRadius, out var immediate), Is.True);
             Assert.That(immediate.Value, Is.EqualTo(200));
@@ -1033,13 +1065,14 @@ public sealed class TransitionPresentationCoverageTests
         var resolver = new StyleResolver();
         resolver.Update(root);
         var transitions = new RootPresentationTransitions(root);
-        transitions.Commit(transitions.CaptureBefore(At(0)), At(0));
+        transitions.Commit(At(0));
 
         Assert.That(element.HasActiveTransformTransition, Is.False);
-        var beforeChange = transitions.CaptureBefore(At(0));
+
         element.SetClasses(["to"]);
         resolver.Update(root);
-        transitions.Commit(beforeChange, At(0));
+        transitions.Commit(At(0));
+
         transitions.Advance(At(0.5));
 
         Assert.That(element.TryGetEffectiveStyle(StyleProperties.Transform, out var transform), Is.True);
@@ -1075,21 +1108,20 @@ public sealed class TransitionPresentationCoverageTests
         var resolver = new StyleResolver();
         resolver.Update(root);
         var transitions = new RootPresentationTransitions(root);
-        transitions.Commit(transitions.CaptureBefore(At(0)), At(0));
+        transitions.Commit(At(0));
         Assert.That(element.HasActiveTransformTransition, Is.False);
 
-        var beforePercent = transitions.CaptureBefore(At(0));
         element.SetClasses(["percent"]);
         resolver.Update(root);
-        transitions.Commit(beforePercent, At(0));
+        transitions.Commit(At(0));
+
         transitions.Advance(At(0.5));
         Assert.That(element.TryGetEffectiveStyle(StyleProperties.Transform, out var retargeted), Is.True);
         Assert.That(retargeted.Value.Resolve(200, 100).TranslateX, Is.EqualTo(60d).Within(1e-9));
 
-        var beforeReverse = transitions.CaptureBefore(At(0.5));
         element.SetClasses(["pixels"]);
         resolver.Update(root);
-        transitions.Commit(beforeReverse, At(0.5));
+        transitions.Commit(At(0.5));
         Assert.That(element.TryGetEffectiveStyle(StyleProperties.Transform, out var immediate), Is.True);
         Assert.That(immediate.Value.Resolve(200, 100).TranslateX, Is.EqualTo(60d).Within(1e-9));
         transitions.Advance(At(0.75));
@@ -1112,28 +1144,24 @@ public sealed class TransitionPresentationCoverageTests
         var resolver = new StyleResolver();
         resolver.Update(root);
         var transitions = new RootPresentationTransitions(root);
-        transitions.Commit(transitions.CaptureBefore(At(0)), At(0));
+        transitions.Commit(At(0));
 
-        var beforeChange = transitions.CaptureBefore(At(0));
         element.SetClasses(["to"]);
         resolver.Update(root);
-        transitions.Commit(beforeChange, At(0));
+        transitions.Commit(At(0));
         Assert.That(element.HasActiveTransformTransition, Is.True);
-
-        var beforeOverride = transitions.CaptureBefore(At(0.25));
         var local = new TransformList(TransformOperation.ScaleX(3));
         element.LocalStyle.Set(StyleProperties.Transform, local);
         resolver.Update(root);
-        transitions.Commit(beforeOverride, At(0.25));
+        transitions.Commit(At(0.25));
         Assert.That(element.HasActiveTransformTransition, Is.False);
         Assert.That(element.TryGetEffectiveStyle(StyleProperties.Transform, out var overridden), Is.True);
         Assert.That(overridden.Value, Is.EqualTo(local));
         Assert.That(overridden.Source.Origin, Is.EqualTo(StyleOrigin.Local));
 
         element.LocalStyle.Clear(StyleProperties.Transform);
-        var beforeRestart = transitions.CaptureBefore(At(0.25));
         resolver.Update(root);
-        transitions.Commit(beforeRestart, At(0.25));
+        transitions.Commit(At(0.25));
         Assert.That(element.HasActiveTransformTransition, Is.True);
         element.OnOwnerDetaching();
         Assert.That(element.HasActiveTransformTransition, Is.False);
@@ -1160,23 +1188,21 @@ public sealed class TransitionPresentationCoverageTests
         var resolver = new StyleResolver();
         resolver.Update(root);
         var transitions = new RootPresentationTransitions(root);
-        transitions.Commit(transitions.CaptureBefore(At(0)), At(0));
+        transitions.Commit(At(0));
 
-        var beforeB = transitions.CaptureBefore(At(0));
         element.SetClasses(["b"]);
         resolver.Update(root);
-        transitions.Commit(beforeB, At(0));
+        transitions.Commit(At(0));
         transitions.Advance(At(0.4));
 
-        var beforeC = transitions.CaptureBefore(At(0.4));
         element.SetClasses(["c"]);
         resolver.Update(root);
-        transitions.Commit(beforeC, At(0.4));
+        transitions.Commit(At(0.4));
 
-        var beforeBackToB = transitions.CaptureBefore(At(0.6));
         element.SetClasses(["b"]);
         resolver.Update(root);
-        transitions.Commit(beforeBackToB, At(0.6));
+        transitions.Commit(At(0.6));
+
         transitions.Advance(At(0.8));
 
         Assert.That(element.TryGetEffectiveStyle(LayoutProperties.BorderTopColor, out var sample), Is.True);

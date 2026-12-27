@@ -1314,7 +1314,7 @@ public class UiElement : UiNode
         TransformList ReverseTarget, double ReversingFactor, long StartTimestamp, double DurationSeconds,
         TransitionEasing Easing);
 
-    private sealed class AdditionalTransitionState
+    internal sealed class AdditionalTransitionState
     {
         internal CornerValues<EffectiveStyle<RgbaColor?>?> BorderColorPresentations;
         internal CornerValues<BorderColorTransitionRecord> BorderColorTransitions;
@@ -1571,14 +1571,13 @@ public class UiElement : UiNode
     }
 
     internal BorderColorPresentationCandidate BuildBorderColorUpdate(StyleProperty<RgbaColor?> property,
-        long timestamp, bool rendered)
+        long timestamp)
     {
         int index = GetBorderColorIndex(property);
         if (!TryGetBorderColorTarget(property, out EffectiveStyle<RgbaColor?> rawTarget)) return default;
 
         RgbaColor? target = rawTarget.Value;
         StyleSource source = rawTarget.Source;
-        if (!rendered) return default;
 
         if (LocalStyle.TryGet(property, out RgbaColor? localValue))
         {
@@ -1939,6 +1938,48 @@ public class UiElement : UiNode
         return changed;
     }
 
+    internal AdditionalTransitionState? BuildAdditionalTransitionUpdate(long timestamp)
+    {
+        AdditionalTransitionState? state = null;
+        for (int index = 0; index < BorderColorProperties.Length; index++)
+        {
+            StyleProperty<RgbaColor?> property = BorderColorProperties[index];
+            BorderColorPresentationCandidate borderColour = BuildBorderColorUpdate(property, timestamp);
+            if (!borderColour.Transition.Active) continue;
+            state ??= new AdditionalTransitionState();
+            state.BorderColorTransitions[index] = borderColour.Transition;
+            state.BorderColorPresentations[index] = borderColour.Presentation;
+        }
+
+        BoxShadowPresentationCandidate boxShadow = BuildBoxShadowUpdate(timestamp);
+        if (boxShadow.Transition.Active)
+        {
+            state ??= new AdditionalTransitionState();
+            state.BoxShadowTransition = boxShadow.Transition;
+            state.BoxShadowPresentation = boxShadow.Presentation;
+        }
+
+        OpacityPresentationCandidate opacity = BuildOpacityUpdate(timestamp);
+        if (opacity.Transition.Active)
+        {
+            state ??= new AdditionalTransitionState();
+            state.OpacityTransition = opacity.Transition;
+            state.OpacityPresentation = opacity.Presentation;
+        }
+
+        TransformPresentationCandidate transform = BuildTransformUpdate(timestamp);
+        if (transform.Transition.Active)
+        {
+            state ??= new AdditionalTransitionState();
+            state.TransformTransition = transform.Transition;
+            state.TransformPresentation = transform.Presentation;
+        }
+        return state;
+    }
+
+    internal void CommitAdditionalTransitionUpdate(AdditionalTransitionState? state) =>
+        _additionalTransitionState = state;
+
     internal bool TryGetBackgroundColorTarget(out EffectiveStyle<RgbaColor?> value)
     {
         if (_effective.TryGetValue(StyleProperties.BackgroundColor, out var boxed))
@@ -2117,14 +2158,17 @@ public class UiElement : UiNode
         bool hasNewValue, object? newValue)
     {
         int radiusIndex = GetBorderRadiusCornerIndex(property);
-        if (radiusIndex >= 0 && _hasCommittedRadiusTargets[radiusIndex] ||
-            ReferenceEquals(property, StyleProperties.BackgroundColor) && _hasCommittedBackgroundTarget ||
-            GetBorderColorIndex(property) >= 0 && HasActiveBorderColorTransition ||
-            (ReferenceEquals(property, StyleProperties.BoxShadow) || ReferenceEquals(property, StyleProperties.Opacity) ||
-                ReferenceEquals(property, StyleProperties.Transform)) &&
-            HasActiveAdditionalTransitions)
-            UiNode.FindOwnerRoot(this)?.ProtectDeferredPresentationSampleBeforeChange();
+        bool hasCommittedRadius = radiusIndex >= 0 && _hasCommittedRadiusTargets[radiusIndex];
+        bool hasCommittedBackground = ReferenceEquals(property, StyleProperties.BackgroundColor) &&
+            _hasCommittedBackgroundTarget;
         OnOwnedLocalStyleValueChanged(property, hadOldValue, oldValue, hasNewValue, newValue);
+
+        if (hasNewValue && (hasCommittedRadius || hasCommittedBackground) &&
+            UiNode.FindOwnerRoot(this)?.IsPreparingPresentation == true)
+        {
+            // Local values already win reads, but children need the old parent clock until publication.
+            return;
+        }
 
         if (hasNewValue && newValue is double localCornerRadius && radiusIndex >= 0)
         {
@@ -2346,8 +2390,6 @@ public class UiElement : UiNode
     internal void OnOwnerDetaching()
     {
         Exception? failure = null;
-        if (HasCommittedBorderRadius || _hasCommittedBackgroundTarget || HasActiveAdditionalTransitions)
-            UiNode.FindOwnerRoot(this)?.ProtectDeferredPresentationSampleBeforeChange();
         ClearStyleTransitionState();
         _hasPresentedStyleBaseline = false;
         try { SetInteractionState(hovered: false, active: false, focused: false); }
@@ -2770,8 +2812,8 @@ public class UiElement : UiNode
 /// <remarks>A root has no parent. A host attaches it as the top-level element for layout and input.</remarks>
 public sealed class UiRoot : UiElement
 {
-    private RootPresentationTransitions? _deferredPresentationOwner;
     private bool _presentationInputsUnsettled;
+    internal bool IsPreparingPresentation { get; set; }
     private StyleSheet[] _styleSheets = [];
     private StyleSheet[] _themeStyleSheets = [SuppliedThemes.GubbLight];
     private long _themeStyleSheetWriteVersion;
@@ -2789,24 +2831,6 @@ public sealed class UiRoot : UiElement
     internal bool ResolveAllStyles { get; set; }
     internal bool HasParticipatingStyles { get; set; }
     internal bool PresentationInputsUnsettled => _presentationInputsUnsettled;
-    internal void BeginDeferredPresentationSample(RootPresentationTransitions owner)
-    {
-        VerifyOwnerThread();
-        if (_deferredPresentationOwner is not null && !ReferenceEquals(_deferredPresentationOwner, owner))
-            throw new InvalidOperationException("A presentation sample is already deferred for this root.");
-        _deferredPresentationOwner = owner;
-    }
-    internal void EndDeferredPresentationSample(RootPresentationTransitions owner)
-    {
-        if (ReferenceEquals(_deferredPresentationOwner, owner)) _deferredPresentationOwner = null;
-    }
-    internal void ProtectDeferredPresentationSampleBeforeChange()
-    {
-        RootPresentationTransitions? owner = _deferredPresentationOwner;
-        if (owner is null) return;
-        VerifyOwnerThread();
-        owner.ProtectDeferredSampleBeforeChange();
-    }
     internal void ClearPresentationInputsUnsettled()
     {
         VerifyOwnerThread();
@@ -2815,7 +2839,6 @@ public sealed class UiRoot : UiElement
     internal void MarkPresentationInputsUnsettled()
     {
         VerifyOwnerThread();
-        _deferredPresentationOwner?.ProtectDeferredSampleBeforeChange();
         _presentationInputsUnsettled = true;
     }
     /// <summary>Gets a read-only snapshot of application style sheets assigned to this root.</summary>
