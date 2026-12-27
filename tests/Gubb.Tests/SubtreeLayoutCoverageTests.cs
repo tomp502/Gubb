@@ -2240,7 +2240,7 @@ public sealed class SubtreeLayoutCoverageTests
 
     private sealed class HoverDisablingElement(UiElement target) : UiElement
     {
-        protected override void OnHoverChanged(bool hovered) => target.IsEnabled = !hovered;
+        protected internal override void OnHoverChanged(bool hovered) => target.IsEnabled = !hovered;
     }
 
     private sealed class DisabledChildComposite : UiElement
