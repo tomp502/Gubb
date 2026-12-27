@@ -830,7 +830,11 @@ internal abstract partial class GubbTestSession(TimeSpan actionTimeout, Cancella
         if (!Enum.IsDefined(axis)) throw new ArgumentOutOfRangeException(nameof(axis));
         if (amount is < -8 or > 8 || amount == 0)
             throw new ArgumentOutOfRangeException(nameof(amount), "Wheel input must be between -8 and -1 or 1 and 8.");
-        return StartValueActionAsync(new GubbTestStep("wheel", clean(id)),
+        return StartValueActionAsync(new GubbTestStep("wheel", clean(id))
+        {
+            WheelAxis = axis.ToString(),
+            WheelDetents = amount
+        },
             (attempt, deadline) => WheelElementCoreAsync(id, axis, amount, attempt, deadline), token,
             anchoredPopupRootIdentity);
     }
@@ -1755,7 +1759,11 @@ internal abstract partial class GubbTestSession(TimeSpan actionTimeout, Cancella
         if (axis is not (GubbTestDataGridWheelAxis.Vertical or GubbTestDataGridWheelAxis.Horizontal))
             throw new ArgumentOutOfRangeException(nameof(axis));
         if (detents is < -8 or > 8 || detents == 0) throw new ArgumentOutOfRangeException(nameof(detents), "Wheel detents must be between -8 and -1 or 1 and 8.");
-        return StartActionAsync(new GubbTestStep($"{axis.ToString().ToLowerInvariant()} wheel DataGrid cell", clean(id)),
+        return StartActionAsync(new GubbTestStep($"{axis.ToString().ToLowerInvariant()} wheel DataGrid cell", clean(id))
+        {
+            WheelAxis = axis.ToString(),
+            WheelDetents = detents
+        },
             (attempt, deadline) => WheelDataGridCellCoreAsync(id, cell, axis, detents, attempt, deadline), token);
     }
 
@@ -1767,7 +1775,11 @@ internal abstract partial class GubbTestSession(TimeSpan actionTimeout, Cancella
         ArgumentException.ThrowIfNullOrEmpty(exactLabel);
         if (detents is < -8 or > 8 || detents == 0)
             throw new ArgumentOutOfRangeException(nameof(detents), "Wheel detents must be between -8 and -1 or 1 and 8.");
-        return StartActionAsync(new GubbTestStep("file picker wheel", clean(id)),
+        return StartActionAsync(new GubbTestStep("file picker wheel", clean(id))
+        {
+            WheelAxis = GubbTestWheelAxis.Vertical.ToString(),
+            WheelDetents = detents
+        },
             (attempt, deadline) => WheelFilePickerRowCoreAsync(id, dialogToken, exactLabel, detents, attempt, deadline), token);
     }
 
@@ -2821,7 +2833,11 @@ internal abstract partial class GubbTestSession(TimeSpan actionTimeout, Cancella
             throw new ArgumentOutOfRangeException(nameof(detents), "Wheel detents must be between -8 and -1 or 1 and 8.");
         if (expectedMenu.HeaderId is null || expectedMenu.ObservedMenu is null || anchor.ActionTarget is null)
             throw new InvalidOperationException("Menu wheel input requires an actionable snapshot from a registered menu-bar popup.");
-        return StartActionAsync(new GubbTestStep("wheel registered menu pane", clean(expectedMenu.HeaderId)),
+        return StartActionAsync(new GubbTestStep("wheel registered menu pane", clean(expectedMenu.HeaderId))
+        {
+            WheelAxis = GubbTestWheelAxis.Vertical.ToString(),
+            WheelDetents = detents
+        },
             (attempt, deadline) => WheelMenuCoreAsync(expectedMenu.ObservedMenu, anchor, detents, attempt, deadline), token);
     }
 

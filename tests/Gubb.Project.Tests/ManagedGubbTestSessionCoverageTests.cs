@@ -26,6 +26,7 @@ Oldest admitted age: 0.00 ms
 Peak logical outstanding: 1/64
 Latency: median/p95/max 0.00/0.00/0.00 ms · 1 kept, 0 omitted
 Toggle use: motion on · flash off
+Diagnostics: benchmark trace on · window timing off · timing monitor off
 Geometry: starting content 960×600 logical px at 1.00× · resize/mixed yes
 Frames: frames 30.00s, 100 successful host draws (3.3/s), 0 host draw retries, 0 thrown, 0 stopped in flight
 Paint→draw: p95/max 0.00/0.00 ms
@@ -308,6 +309,26 @@ Build: test
     }
 
     [Test]
+    public async Task Wheel_receipt_records_axis_and_signed_detents()
+    {
+        var session = new ScriptedSession();
+
+        await new GubbTestWindow(session).ById("wheel-target")
+            .WheelAsync(GubbTestWheelAxis.Horizontal, -3, NoCancellation);
+
+        GubbTestStep step = session.Steps().Single();
+        Assert.That(step.WheelAxis, Is.EqualTo("Horizontal"));
+        Assert.That(step.WheelDetents, Is.EqualTo(-3));
+        System.Text.Json.JsonElement receiptStep = System.Text.Json.JsonSerializer.SerializeToElement(step);
+        Assert.That(receiptStep.GetProperty("WheelAxis").GetString(), Is.EqualTo("Horizontal"));
+        Assert.That(receiptStep.GetProperty("WheelDetents").GetInt32(), Is.EqualTo(-3));
+
+        System.Text.Json.JsonElement ordinaryStep = System.Text.Json.JsonSerializer.SerializeToElement(new GubbTestStep("click", "target"));
+        Assert.That(ordinaryStep.TryGetProperty("WheelAxis", out _), Is.False);
+        Assert.That(ordinaryStep.TryGetProperty("WheelDetents", out _), Is.False);
+    }
+
+    [Test]
     public void Slider_maximum_check_requires_the_delivered_arrow_before_the_next_reset()
     {
         Assembly runner = Assembly.Load("Gubb.UiPilot.Runner");
@@ -430,10 +451,12 @@ Build: test
         FieldInfo latestReceipt = caseType.GetField("_completedPanelReceipt", BindingFlags.Instance | BindingFlags.NonPublic)!;
         MethodInfo verify = caseType.GetMethod("VerifyReceipt", BindingFlags.Instance | BindingFlags.NonPublic)!;
         MethodInfo readWorkloadFacts = caseType.GetMethod("ReadWorkloadFacts", BindingFlags.Static | BindingFlags.NonPublic)!;
+        const string typingFixture = "updates retained";
 
         const string summary = CompletedDashboardSummary;
         latestReceipt.SetValue(dashboardCase, summary);
-        var workloadFacts = (IReadOnlyDictionary<string, string>)readWorkloadFacts.Invoke(null, [summary])!;
+        var workloadFacts = (IReadOnlyDictionary<string, string>)readWorkloadFacts.Invoke(null,
+            [summary, typingFixture])!;
         Assert.That(workloadFacts["mode"], Is.EqualTo("one post per update"));
         Assert.That(workloadFacts["rows"], Is.EqualTo("64"));
         Assert.That(workloadFacts["priceColumns"], Is.EqualTo("3"));
@@ -442,10 +465,24 @@ Build: test
         Assert.That(workloadFacts["applied"], Is.EqualTo("200"));
         Assert.That(workloadFacts["queueDrainOutcome"], Is.EqualTo("complete"));
         Assert.That(workloadFacts["resizeMixed"], Is.EqualTo("yes"));
+        Assert.That(workloadFacts["typingFixture"], Is.EqualTo(typingFixture));
+        Assert.That(workloadFacts["benchmarkTrace"], Is.EqualTo("on"));
+        Assert.That(workloadFacts["windowTiming"], Is.EqualTo("off"));
+        Assert.That(workloadFacts["timingMonitor"], Is.EqualTo("off"));
+        var oldReceiptFacts = (IReadOnlyDictionary<string, string>)readWorkloadFacts.Invoke(null,
+            [summary.Replace("\r\n", "\n", StringComparison.Ordinal)
+                .Replace("Diagnostics: benchmark trace on · window timing off · timing monitor off\n", "", StringComparison.Ordinal),
+                typingFixture])!;
+        Assert.That(oldReceiptFacts["benchmarkTrace"], Is.EqualTo("unavailable"));
+        var changedTypingFacts = (IReadOnlyDictionary<string, string>)readWorkloadFacts.Invoke(null,
+            [summary, "different same-length text"])!;
+        Assert.That(changedTypingFacts["typingFixture"], Is.Not.EqualTo(workloadFacts["typingFixture"]));
         Assert.That(workloadFacts.Values, Does.Not.Contain("4.21 ms, complete"));
-        Assert.DoesNotThrow(() => readWorkloadFacts.Invoke(null, [summary.Replace("\n", "\r\n", StringComparison.Ordinal)]));
+        Assert.DoesNotThrow(() => readWorkloadFacts.Invoke(null,
+            [summary.Replace("\n", "\r\n", StringComparison.Ordinal), typingFixture]));
         TargetInvocationException malformedWorkload = Assert.Throws<TargetInvocationException>(() =>
-            readWorkloadFacts.Invoke(null, [summary.Replace("scheduled 200", "scheduled many", StringComparison.Ordinal)]))!;
+            readWorkloadFacts.Invoke(null,
+                [summary.Replace("scheduled 200", "scheduled many", StringComparison.Ordinal), typingFixture]))!;
         Assert.That(malformedWorkload.InnerException, Is.TypeOf<InvalidDataException>());
         Assert.That(malformedWorkload.InnerException!.Message, Does.Contain("invalid feed counts line"));
         GubbTestReceipt receipt = DashboardReceipt(summary,
@@ -2860,6 +2897,12 @@ Frames: frames 3.30s, 14 successful host draws (4.2/s), 0 host draw retries, 0 t
         }
         protected override Task WheelDataGridCellCoreAsync(string id, GubbTestDataGridCellLocator cell,
             GubbTestDataGridWheelAxis axis, int detents, ActionAttempt attempt, CancellationToken token) => throw Unsupported();
+        protected override Task<double> WheelElementCoreAsync(string id, GubbTestWheelAxis axis, int amount,
+            ActionAttempt attempt, CancellationToken token)
+        {
+            RecordInsertion(attempt, 1, 1);
+            return Task.FromResult(0d);
+        }
         protected override Task DoubleClickDataGridCellCoreAsync(string id, GubbTestDataGridCellLocator cell,
             ActionAttempt attempt, CancellationToken token) => throw Unsupported();
         protected override Task TypeLatinKeysDataGridCoreAsync(string id, GubbTestDataGridCellLocator cell,

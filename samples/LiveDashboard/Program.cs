@@ -62,6 +62,7 @@ internal static class Program
         int exitCode = 0;
         bool contextDisposed = true;
         bool scriptedBenchmarkEnabled = string.Equals(Environment.GetEnvironmentVariable("GUBB_BENCHMARK_SCRIPTED"), "1", StringComparison.Ordinal);
+        bool benchmarkTraceEnabled = string.Equals(Environment.GetEnvironmentVariable("GUBB_BENCHMARK_TRACE"), "1", StringComparison.Ordinal);
         bool showTimingMonitorControls = string.Equals(Environment.GetEnvironmentVariable("GUBB_TIMING_MONITOR"), "1", StringComparison.Ordinal);
         bool showTimingDiagnostics = showTimingMonitorControls || string.Equals(Environment.GetEnvironmentVariable("GUBB_WINDOW_TIMING"), "1", StringComparison.Ordinal);
 
@@ -160,7 +161,8 @@ internal static class Program
                 view.SetRows(PriceSimulation.CreateRows(rowCount));
                 mainStatus = $"Running {rowCount} × 3 cells at {(scenario == DashboardCase.Burst ? $"{requestedRate}/s + burst" : $"{requestedRate}/s")} for 30 seconds";
                 runStatus = mainStatus;
-                var next = new RunSession(scenario, updateMode, motionEnabled, flashesEnabled, scriptedBenchmarkEnabled, view, posts, priceFlashes,
+                var next = new RunSession(scenario, updateMode, motionEnabled, flashesEnabled, scriptedBenchmarkEnabled,
+                    benchmarkTraceEnabled, showTimingDiagnostics, showTimingMonitorControls, view, posts, priceFlashes,
                     window, rendererName, (status, receipt) =>
                 {
                     runStatus = status;
@@ -319,7 +321,7 @@ internal static class Program
 #endif
 
     private sealed class RunSession(DashboardCase scenario, BenchmarkUpdateMode mode, bool motionEnabled, bool flashesEnabled,
-        bool scriptedBenchmarkEnabled,
+        bool scriptedBenchmarkEnabled, bool benchmarkTraceEnabled, bool windowTimingEnabled, bool timingMonitorEnabled,
         DashboardView view, UiPostHandle posts, PriceFlashes flashes, UiWindow window, string renderer,
         Action<string, string> completed)
     {
@@ -386,7 +388,7 @@ internal static class Program
 
         internal void Start()
         {
-            if (string.Equals(Environment.GetEnvironmentVariable("GUBB_BENCHMARK_TRACE"), "1", StringComparison.Ordinal))
+            if (benchmarkTraceEnabled)
                 _workTrace = new BenchmarkWorkTrace(window);
             _frameCapture = window.BeginFrameCapture();
             window.GeometryChanged += OnGeometryChanged;
@@ -877,7 +879,7 @@ internal static class Program
                     $"Inbox drain: {Volatile.Read(ref _inboxDrainSlices)} slices · {Volatile.Read(ref _inboxDrainedItems)} dequeued · {Volatile.Read(ref _inboxAbandoned)} abandoned"));
                 lines.Add(string.Create(CultureInfo.InvariantCulture, $"Inbox peak queued depth: {Volatile.Read(ref _peakInboxDepth)}/{MaxOutstandingUpdates}"));
                 lines.Add(string.Create(CultureInfo.InvariantCulture,
-                    $"Inbox slice CPU: total/max {inboxWorkTotalMs:F2}/{inboxWorkMaximumMs:F2} ms"));
+                    $"Inbox slice elapsed: total/max {inboxWorkTotalMs:F2}/{inboxWorkMaximumMs:F2} ms"));
                 if (Volatile.Read(ref _inboxWakeError) is { } wakeError)
                     lines.Add($"Inbox wake exception: {wakeError.GetType().Name}: {wakeError.Message}");
             }
@@ -890,6 +892,7 @@ internal static class Program
             {
                 string.Create(CultureInfo.InvariantCulture, $"Latency: median/p95/max {median:F2}/{p95:F2}/{max:F2} ms · {samples.Length} kept, {latencyOmitted} omitted"),
                 $"Toggle use: motion {motionUse} · flash {flashUse}",
+                $"Diagnostics: benchmark trace {(benchmarkTraceEnabled ? "on" : "off")} · window timing {(windowTimingEnabled ? "on" : "off")} · timing monitor {(timingMonitorEnabled ? "on" : "off")}",
                 string.Create(CultureInfo.InvariantCulture, $"Geometry: starting content {startingGeometry} · resize/mixed {(_resizeObserved ? "yes" : "no")}"),
                 $"Frames: {frames}",
                 $"Build: {buildId}",

@@ -2525,6 +2525,14 @@ public sealed record GubbTestStep(string Action, string? Locator)
     public int AttemptedInputEvents { get; init; }
     /// <summary>Number of native events inserted successfully.</summary>
     public int InsertedInputEvents { get; init; }
+    /// <summary>Wheel axis requested by this action, when applicable.</summary>
+    [JsonInclude]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    internal string? WheelAxis { get; init; }
+    /// <summary>Signed wheel detents requested by this action, when applicable.</summary>
+    [JsonInclude]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    internal int? WheelDetents { get; init; }
     /// <summary>Window handle the action expected to remain current.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public long? ExpectedWindowHandle { get; init; }

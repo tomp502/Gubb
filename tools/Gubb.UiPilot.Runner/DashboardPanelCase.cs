@@ -234,7 +234,8 @@ internal sealed class DashboardPanelCase
             await PerformanceJourney.RunAsync(owner, caseName,
                 performanceOptions, ObserveRunAsync, token,
                 () => ReadWorkloadFacts(_completedPanelReceipt
-                    ?? throw new InvalidDataException("The completed Live Dashboard panel receipt was unavailable.")));
+                    ?? throw new InvalidDataException("The completed Live Dashboard panel receipt was unavailable."),
+                    expectedInput));
         }
 
         await owner.ById("status").ExpectTextAsync("Ready · quiet feed active", token);
@@ -414,7 +415,7 @@ internal sealed class DashboardPanelCase
         return elapsed >= duration ? TimeSpan.Zero : duration - elapsed;
     }
 
-    private static IReadOnlyDictionary<string, string> ReadWorkloadFacts(string receipt)
+    private static IReadOnlyDictionary<string, string> ReadWorkloadFacts(string receipt, string typingFixture)
     {
         static Match RequiredMatch(string text, string prefix, string pattern, string field)
         {
@@ -438,6 +439,9 @@ internal sealed class DashboardPanelCase
             "feed stops");
         Match toggles = RequiredMatch(receipt, "Toggle use:",
             @"^Toggle use: motion (?<motion>on|off) · flash (?<flashes>on|off)$", "toggle");
+        Match diagnostics = Regex.Match(receipt.Replace("\r\n", "\n", StringComparison.Ordinal),
+            "^Diagnostics: benchmark trace (?<trace>on|off) · window timing (?<window>on|off) · timing monitor (?<monitor>on|off)$",
+            RegexOptions.CultureInvariant | RegexOptions.Multiline);
         Match geometry = RequiredMatch(receipt, "Geometry:",
             @"^Geometry: .* · resize/mixed (?<resize>yes|no)$", "geometry");
 
@@ -460,7 +464,11 @@ internal sealed class DashboardPanelCase
             ["inboxWakeRejects"] = stops.Groups["wakeRejects"].Value,
             ["capStops"] = stops.Groups["capStops"].Value,
             ["queueDrainOutcome"] = "complete",
-            ["resizeMixed"] = geometry.Groups["resize"].Value
+            ["resizeMixed"] = geometry.Groups["resize"].Value,
+            ["typingFixture"] = typingFixture,
+            ["benchmarkTrace"] = diagnostics.Success ? diagnostics.Groups["trace"].Value : "unavailable",
+            ["windowTiming"] = diagnostics.Success ? diagnostics.Groups["window"].Value : "unavailable",
+            ["timingMonitor"] = diagnostics.Success ? diagnostics.Groups["monitor"].Value : "unavailable"
         };
     }
 
@@ -493,7 +501,6 @@ internal sealed class DashboardPanelCase
         if (!panelRun.Success || !outputRun.Success || panelRun.Groups[1].Value != outputRun.Groups[1].Value)
             throw new InvalidDataException("The Live Dashboard Latest receipt and process stdout did not identify the same benchmark run.");
         RequireMatchingSummary(panelReceipt, output);
-
         if (ownerCloseCase)
         {
             RequireInterruptedCloseReceipt(output, panelRun.Groups[1].Value);
@@ -714,15 +721,22 @@ internal sealed class DashboardPanelCase
                 throw new InvalidDataException($"The Live Dashboard panel and process stdout receipts differed at {prefix}");
         }
 
+        if (!string.Equals(FindOptionalLine(panelReceipt, "Diagnostics:"), FindOptionalLine(output, "Diagnostics:"), StringComparison.Ordinal))
+            throw new InvalidDataException("The Live Dashboard panel and process stdout receipts differed at Diagnostics.");
+
         if (!string.Equals(FindFrameSummary(panelReceipt), FindFrameSummary(output), StringComparison.Ordinal))
             throw new InvalidDataException("The Live Dashboard panel and process stdout frame summaries differed.");
     }
 
-    private static string FindLine(string receipt, string prefix) =>
+    private static string FindOptionalLine(string receipt, string prefix) =>
         receipt.Replace("\r\n", "\n", StringComparison.Ordinal)
             .Split('\n')
-            .FirstOrDefault(line => line.StartsWith(prefix, StringComparison.Ordinal))
-            ?? throw new InvalidDataException($"A Live Dashboard receipt was missing its {prefix} line.");
+            .FirstOrDefault(line => line.StartsWith(prefix, StringComparison.Ordinal)) ?? string.Empty;
+
+    private static string FindLine(string receipt, string prefix) =>
+        FindOptionalLine(receipt, prefix) is { Length: > 0 } line
+            ? line
+            : throw new InvalidDataException($"A Live Dashboard receipt was missing its {prefix} line.");
 
     private static string NormaliseDashboardReceiptSeparators(string receipt)
     {
