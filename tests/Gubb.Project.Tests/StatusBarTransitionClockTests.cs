@@ -46,6 +46,21 @@ public sealed class StatusBarTransitionClockTests
     }
 
     [Test]
+    public void Zero_draw_capture_reports_unsupported_renderer_metrics_as_unavailable()
+    {
+        using var fixture = new ManagedWindowFixture(openThroughContext: true);
+
+        UiFrameCaptureSummary summary = fixture.Window.BeginFrameCapture().Stop();
+
+        Assert.That(summary.SuccessfulHostDraws, Is.Zero);
+        Assert.That(summary.RendererMetricsAvailable, Is.False);
+        Assert.That(summary.RendererMetricsDraws, Is.Zero);
+        Assert.That(summary.RendererRecordingTimeTotal, Is.Null);
+        Assert.That(summary.DrawCommandsTotal, Is.Zero);
+        Assert.That(summary.PreparedGlyphQuadsTotal, Is.Zero);
+    }
+
+    [Test]
     public void Testing_capture_borrows_an_active_application_capture_without_stopping_it()
     {
         using var fixture = new ManagedWindowFixture(openThroughContext: true);

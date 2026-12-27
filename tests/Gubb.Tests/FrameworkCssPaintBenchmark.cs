@@ -60,10 +60,11 @@ internal static class FrameworkCssPaintBenchmark
                     imageCount = context!.Images.Count;
                     ValidateImageCount(context, expectedShadow || expectedGradient, name);
                 },
-                () => $"controls=1;images={imageCount};consecutiveReusedImages={reusedImageCount};shadow={expectedShadow};gradient={expectedGradient}");
+                () => $"controls=1;images={imageCount};shadow={expectedShadow};gradient={expectedGradient}");
 
             string description = $"Draw one 128 by 36 framework Button through a captured frame using {ThemeName(theme)}. " +
-                "The recording context uses pixel scale 1 and supports raster images; each measured draw gets a fresh context outside timing.";
+                "The recording context uses pixel scale 1 and supports raster images. Each measured draw gets a fresh context outside timing. " +
+                $"Consecutive draws reused {reusedImageCount} raster images.";
             return new FrameworkWorkloadOperation(name, description, batches);
         }
     }
