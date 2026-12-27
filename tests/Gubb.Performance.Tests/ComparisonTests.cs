@@ -544,6 +544,51 @@ public sealed class ComparisonTests
         finally { Directory.Delete(root, recursive: true); }
     }
 
+    [Test]
+    public async Task Allocation_comparison_keeps_different_uniform_durations_separate_from_frame_allocation()
+    {
+        string root = NewDirectory();
+        try
+        {
+            string before = Path.Combine(root, "before.json");
+            string after = Path.Combine(root, "after.json");
+            string output = Path.Combine(root, "comparison");
+            JsonObject beforeResult = JsonNode.Parse(BenchmarkResult(1))!.AsObject();
+            JsonObject afterResult = JsonNode.Parse(BenchmarkResult(1))!.AsObject();
+            SetAllocationRates(beforeResult, [120], [29]);
+            SetAllocationRates(afterResult, [170], [30]);
+            JsonArray beforeRuns = beforeResult["runs"]!.AsArray();
+            JsonArray afterRuns = afterResult["runs"]!.AsArray();
+            SetProcessAllocatedBytes(beforeRuns[1]!.AsObject(), 0);
+            SetProcessAllocatedBytes(afterRuns[1]!.AsObject(), 50);
+            await File.WriteAllTextAsync(before, beforeResult.ToJsonString());
+            await File.WriteAllTextAsync(after, afterResult.ToJsonString());
+
+            int exitCode = await PerformanceResults.RunCommandAsync("compare", [before, after, "--output", output]);
+
+            Assert.That(exitCode, Is.Zero);
+            using JsonDocument summary = JsonDocument.Parse(await File.ReadAllTextAsync(Path.Combine(output, "summary.json")));
+            JsonElement repeat = summary.RootElement.GetProperty("groups").EnumerateArray()
+                .Single(group => group.GetProperty("name").GetString() == "repeat");
+            JsonElement allocation = repeat.GetProperty("deltas").EnumerateArray()
+                .Single(metric => metric.GetProperty("name").GetString() == "alloc-rate");
+            Assert.That(allocation.GetProperty("before").GetDouble(), Is.EqualTo(120));
+            Assert.That(allocation.GetProperty("after").GetDouble(), Is.EqualTo(170));
+            Assert.That(allocation.GetProperty("beforeSamples").GetDouble(), Is.EqualTo(2));
+            Assert.That(allocation.GetProperty("afterSamples").GetDouble(), Is.EqualTo(2));
+            Assert.That(allocation.GetProperty("beforeCoverage").GetString(), Is.EqualTo("29 s per run"));
+            Assert.That(allocation.GetProperty("afterCoverage").GetString(), Is.EqualTo("30 s per run"));
+            Assert.That(allocation.GetProperty("afterMinusBefore").ValueKind, Is.EqualTo(JsonValueKind.Null));
+
+            JsonElement frameAllocation = repeat.GetProperty("deltas").EnumerateArray()
+                .Single(metric => metric.GetProperty("name").GetString() == "frame-process-allocated-bytes");
+            Assert.That(frameAllocation.GetProperty("before").GetDouble(), Is.Zero);
+            Assert.That(frameAllocation.GetProperty("after").GetDouble(), Is.EqualTo(50));
+            Assert.That(frameAllocation.GetProperty("afterMinusBefore").GetDouble(), Is.EqualTo(50));
+        }
+        finally { Directory.Delete(root, recursive: true); }
+    }
+
     [TestCase(false)]
     [TestCase(true)]
     public async Task Journey_frame_owner_mismatch_in_any_repeat_suppresses_deltas(bool changeAfterSide)
