@@ -11,10 +11,35 @@ internal static class PickerFieldsCase
     private static async Task RunTimeAsync(GubbTestWindow window, CancellationToken token)
     {
         GubbTestElement minute = window.ById("time-picker-minute-increment");
+        GubbTestElement minuteField = window.ById("time-picker-minute-field");
+        GubbTestElement secondField = window.ById("time-picker-second-field");
+        GubbTestElement action = window.ById("time-picker-proof-action");
         GubbTestElement timeReadout = window.ById("time-picker-proof-readout");
         await timeReadout.ExpectTextAsync("Selected: 09:30:00", token);
         await minute.ClickAsync(token);
         await timeReadout.ExpectTextAsync("Selected: 09:31:00; previous: 09:30:00", token);
+
+        await action.ClickAsync(token);
+        await timeReadout.ExpectTextAsync("Selected: 17:05:42; application assigned all fields.", token);
+        await action.ClickAsync(token);
+        await timeReadout.ExpectTextAsync("Selected: 17:05:00; previous: 17:05:42", token);
+
+        bool minuteEditorFocused = false;
+        for (int attempt = 0; attempt < 6 && !minuteEditorFocused; attempt++)
+        {
+            await window.PressAsync(GubbTestKey.Tab, token);
+            minuteEditorFocused = (await minuteField.ReadNumericUpDownStateAsync(token)).EditorFocused;
+        }
+        if (!minuteEditorFocused)
+            throw new InvalidOperationException("Tab traversal did not focus the TimePicker minutes editor.");
+
+        await window.PressAsync(GubbTestKey.Tab, token);
+        await action.ExpectFocusedAsync(token);
+        await action.ClickAsync(token);
+        await timeReadout.ExpectTextAsync("Selected: 17:05:00; previous: 17:05:42", token);
+        GubbTestNumericUpDownState restoredSeconds = await secondField.ReadNumericUpDownStateAsync(token);
+        if (!restoredSeconds.Enabled || restoredSeconds.Value != 0)
+            throw new InvalidOperationException($"Restoring seconds precision should retain the zero seconds value: {restoredSeconds}.");
     }
 
     private static async Task RunColourAsync(GubbTestWindow window, CancellationToken token)

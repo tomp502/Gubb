@@ -38,7 +38,7 @@ internal static class CollectionsAcceptanceCase
             await TypedTextBoxObservation.RequireAsync(editor, "Oak", token);
             await window.PressAsync(GubbTestKey.Enter, token);
             await window.ById("tree-readout").ExpectTextAsync("Tree renamed: Child A → Oak", token);
-            await window.ById("tree-child-a").ExpectTextAsync("Oak", token);
+            await RequireTreeCaptionAsync(window, "Oak", token);
 
             await window.ById("tree-child-a").ExpectFocusedAsync(token);
             await window.PressAsync(GubbTestKey.F2, token);
@@ -49,7 +49,8 @@ internal static class CollectionsAcceptanceCase
             await TypedTextBoxObservation.RequireAsync(editor, "Discarded draft", token);
             await window.PressAsync(GubbTestKey.Escape, token);
             await window.ById("tree-readout").ExpectTextAsync("Tree renamed: Child A → Oak", token);
-            await window.ById("tree-child-a").ExpectTextAsync("Oak", token);
+            await RequireTreeCaptionAsync(window, "Oak", token);
+            await window.ById("tree-child-a").ExpectFocusedAsync(token);
         });
 
         await StepAsync("StatusBar changed/equal/clear/reuse", async () =>
@@ -169,6 +170,14 @@ internal static class CollectionsAcceptanceCase
                 throw new InvalidOperationException($"The TreeView edit TextBox should begin with '{expectedText}'; observed '{state.Text}'.");
 
             return editor;
+        }
+
+        static async Task RequireTreeCaptionAsync(GubbTestWindow window, string expected, CancellationToken token)
+        {
+            GubbTestInspectionElement caption = (await window.InspectAsync("tree-child-a", token))
+                .Single(element => element.Id == "tree-child-a");
+            if (!caption.Visible || caption.CaptionStatus != GubbTestCaptionStatus.Exact || caption.Caption != expected)
+                throw new InvalidOperationException($"Expected visible TreeView caption '{expected}', observed {caption}.");
         }
 
         static void RequireWheelMovedDown(GubbTestElementObservation before, GubbTestElementObservation after)

@@ -9,6 +9,7 @@ internal sealed class TimePickerFormSample
     private readonly TimePicker _picker = new(new TimeOnly(9, 30, 0));
     private readonly Label _readout = new() { Text = "Selected: 09:30:00" };
     private readonly Button _assign = new("Set 17:05:42") { IsTabStop = true };
+    private bool _testProofAssigned;
     internal UiRoot Root { get; } = new();
 
     internal TimePickerFormSample(bool testProof = false)
@@ -19,6 +20,9 @@ internal sealed class TimePickerFormSample
             _readout.Id = "time-picker-proof-readout";
             _picker.Id = "time-picker-proof";
             _picker.TestingMinuteIncrementButton.Id = "time-picker-minute-increment";
+            _picker.TestingMinuteField.Id = "time-picker-minute-field";
+            _picker.Children.OfType<UiElement>().Last().Children.OfType<NumericUpDown>().Single().Id = "time-picker-second-field";
+            _assign.Id = "time-picker-proof-action";
         }
         var heading = new Label { Text = "TimePicker: hours, minutes and seconds" };
         var instructions = new Label { Text = "Edit a field or use its arrows. Fields do not carry into one another. The button assigns all three fields." };
@@ -34,8 +38,29 @@ internal sealed class TimePickerFormSample
         };
         _assign.Click += (_, _) =>
         {
+            if (testProof && _testProofAssigned)
+            {
+                if (_picker.Precision == TimePickerPrecision.Seconds)
+                {
+                    _picker.Precision = TimePickerPrecision.Minutes;
+                    _assign.Caption = "Use seconds";
+                }
+                else
+                {
+                    _picker.Precision = TimePickerPrecision.Seconds;
+                    _testProofAssigned = false;
+                    _assign.Caption = "Set 17:05:42";
+                }
+                return;
+            }
+
             _picker.SelectedTime = new TimeOnly(17, 5, 42);
             _readout.Text = $"Selected: {_picker.SelectedTime:HH:mm:ss}; application assigned all fields.";
+            if (testProof)
+            {
+                _testProofAssigned = true;
+                _assign.Caption = "Use minutes";
+            }
         };
 
         Root.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
