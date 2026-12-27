@@ -1232,7 +1232,7 @@ public sealed class StatusBarTransitionClockTests
         fixture.Window.ThrowIfCallbackFailed();
         Assert.That(fixture.Window.IsMenuInputBlocked, Is.True);
         Assert.That(ReadActiveContentMenu(fixture.Window).Target, Is.SameAs(more));
-        Assert.That(fixture.Window.RoutePopupKey(PopupKey.Escape, repeat: false, UiKeyModifiers.None), Is.True);
+        Assert.That(fixture.Window.RouteMenuKey(MenuKeyInput.Escape, repeat: false), Is.True);
         fixture.Window.CompleteMenuBarInput();
         Assert.That(fixture.Window.IsMenuInputBlocked, Is.False);
         Assert.That(coordinator.CaptureKeyboardFocus().Control, Is.SameAs(more),
