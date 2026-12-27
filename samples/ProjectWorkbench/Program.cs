@@ -57,6 +57,7 @@ internal static class Program
         try
         {
             settings = WorkbenchSettings.Load(isolated: testFixtureRoot is not null);
+            PrivateRunSnapshot? runSnapshot = ReadPrivateRunSnapshot();
             WorkbenchPreferences preferences = settings.Preferences;
             SampleProject? project = null;
             string? fixtureFailure = null;
@@ -72,18 +73,23 @@ internal static class Program
                     fixtureFailure = $"Could not provision sample fixture: {error.Message} Resolve local data directory access, then restart Project Workbench.";
                 }
             }
-            view = new ProjectWorkbenchView(project, fixtureFailure, preferences, testFixtureRoot, nativeFolderPicker);
+            view = new ProjectWorkbenchView(project, fixtureFailure, preferences, testFixtureRoot, nativeFolderPicker, runSnapshot);
 #if WINDOWS
             context = Win32Hosting.CreateContext(VulkanHosting.CreateRendering(), new UiContextOptions());
 #else
             context = WaylandHosting.CreateContext(VulkanHosting.CreateRendering(), new UiContextOptions());
 #endif
-            window = context.OpenWindow(UiContent.Automatic(view.Root),
-                new UiWindowOptions("Project Workbench", 1000, 680, Frame: UiFrameMode.GubbDrawn)
-                {
-                    MinimumContentWidth = 520,
-                    MinimumContentHeight = 320
-                });
+            UiWindowOptions windowOptions = runSnapshot is null
+                ? new UiWindowOptions("Project Workbench", 1000, 680, Frame: UiFrameMode.GubbDrawn)
+                : new UiWindowOptions(runSnapshot.Title, runSnapshot.Width, runSnapshot.Height, Frame: runSnapshot.FrameMode);
+            windowOptions = windowOptions with
+            {
+                MinimumContentWidth = 520,
+                MinimumContentHeight = 320
+            };
+            window = context.OpenWindow(UiContent.Automatic(view.Root), windowOptions);
+            if (runSnapshot?.BuildFrameThemeSheets() is { } frameSheets)
+                window.SetFrameThemeStyleSheets(frameSheets);
             using IDisposable? testing = GubbTestHost.ConnectIfRequested(window);
             view.AttachWindow(window);
 #if WINDOWS
@@ -117,6 +123,16 @@ internal static class Program
             }
         }
         return exitCode;
+    }
+
+    private static PrivateRunSnapshot? ReadPrivateRunSnapshot()
+    {
+        Assembly assembly = Assembly.GetExecutingAssembly();
+        using Stream? snapshot = assembly.GetManifestResourceStream("Gubb.ProjectWorkbench.private-run.json");
+        if (snapshot is null) return null;
+        if (assembly.GetManifestResourceInfo("Gubb.ProjectWorkbench.workbench.gubb") is not null)
+            throw new InvalidDataException("The published Project Workbench contains both a private Run snapshot and a standalone form.");
+        return PrivateRunSnapshot.Read(snapshot);
     }
 }
 
@@ -162,15 +178,23 @@ internal sealed class ProjectWorkbenchView : IDisposable
     private string _lastSampleFile;
 
     internal ProjectWorkbenchView(SampleProject? project, string? fixtureFailure, WorkbenchPreferences preferences,
-        string? testFixtureRoot = null, bool nativeFolderPicker = false)
+        string? testFixtureRoot = null, bool nativeFolderPicker = false, PrivateRunSnapshot? runSnapshot = null)
     {
         _sampleProject = project;
         _testFixtureRoot = testFixtureRoot;
         _nativeFolderPicker = nativeFolderPicker;
         _lastSampleFile = preferences.SampleFile;
-        using Stream stream = Assembly.GetExecutingAssembly().GetManifestResourceStream("Gubb.ProjectWorkbench.workbench.gubb")
-            ?? throw new InvalidOperationException("The embedded compiled Project Workbench UI resource is missing.");
-        CompiledUiDescription description = CompiledUiCodec.Read(stream);
+        CompiledUiDescription description;
+        if (runSnapshot is null)
+        {
+            using Stream stream = Assembly.GetExecutingAssembly().GetManifestResourceStream("Gubb.ProjectWorkbench.workbench.gubb")
+                ?? throw new InvalidOperationException("The embedded compiled Project Workbench UI resource is missing.");
+            description = CompiledUiCodec.Read(stream);
+        }
+        else
+        {
+            description = PrivateRunSnapshot.ReadCompiledDescription(runSnapshot.CompiledUi);
+        }
         _prepared = CompiledUiLoader.PrepareForRoot(_root, description, new Dictionary<string, EventHandler>(StringComparer.Ordinal)
         {
             ["open-folder"] = (_, _) => OpenFolder(),
@@ -184,7 +208,7 @@ internal sealed class ProjectWorkbenchView : IDisposable
         });
         try
         {
-            _root.SetThemeStyleSheets([SuppliedThemes.GubbLight]);
+            _root.SetThemeStyleSheets(runSnapshot?.BuildAppThemeSheets() ?? [SuppliedThemes.GubbLight]);
             _root.SetStyleSheets([_prepared.StyleSheet]);
             _root.AddChild(_prepared.Instance);
             UiInstance ui = _prepared.Instance;

@@ -63,6 +63,7 @@ public class Button : Control
     private object? _menuBarToolBarAdmission;
     private bool _frameworkThemeFace = true;
     private bool _frameworkDefaultActionCue;
+    private bool _suppressLabelEditText;
     internal string? AuthoredMenuJson { get; set; }
     private EventHandler? _click;
     private ICommand? _command;
@@ -462,6 +463,7 @@ public class Button : Control
     internal bool IsOrdinaryFormActionCandidate => IsCollectionPartActivatable && IsNotTabViewHeader &&
         (CollectionOwner is not { } owner || !owner.OwnsInputPart(this) || owner.IsOwnedButtonFormDefaultCandidate(this));
     internal bool IsMenuBarHeaderCandidate => IsNotTabViewHeader &&
+        Parent is not ToolBar { IsOverflowEnabled: true } &&
         (CollectionOwner is not { } owner || !owner.OwnsInputPart(this) || owner.IsOwnedButtonMenuBarHeaderCandidate(this));
     private bool IsNotTabViewHeader => !TabView.TryGetOwnedHeaderIndex(this, out _, out _);
 
@@ -982,6 +984,18 @@ public class Button : Control
         }
     }
 
+    internal bool SuppressLabelEditText
+    {
+        get { VerifyOwnerThread(); return _suppressLabelEditText; }
+        set
+        {
+            VerifyOwnerThread();
+            if (_suppressLabelEditText == value) return;
+            _suppressLabelEditText = value;
+            NotifyChanged(UiChangeKind.Paint);
+        }
+    }
+
     internal string SemanticName
     {
         get { VerifyOwnerThread(); return _semanticNameOverride ?? Caption; }
@@ -1108,7 +1122,8 @@ public class Button : Control
         double fontSize = TryGetEffectiveStyle(StyleProperties.FontSize, out EffectiveStyle<double> font) ? font.Value : FrameworkFontSizeDeclaration.Value.Value;
         RgbaColor? background = TryGetEffectiveStyle(StyleProperties.BackgroundColor, out EffectiveStyle<RgbaColor?> effectiveBackground)
             ? effectiveBackground.Value : GetUnresolvedFrameworkBackground();
-        string caption = SuppressCaptionDrawing ? string.Empty : DisplayCaption(GetPlainTextContent());
+        string fullCaption = DisplayCaption(GetPlainTextContent());
+        string caption = SuppressCaptionDrawing ? string.Empty : fullCaption;
         ButtonLeadingArtwork? leadingArtwork = GetLeadingArtwork(foreground);
         CapturedIcon? icon = _icon is not null && !IsTreeDisclosure && leadingArtwork is null ? _icon.Capture(foreground) : null;
         bool reserveIconSlot = _reserveIconSlot || icon is not null;
@@ -1116,7 +1131,7 @@ public class Button : Control
         double iconSlotHeight = EffectiveIconSlotHeight;
         TextAlignment alignment = TryGetEffectiveStyle(StyleProperties.TextAlign, out var effectiveAlignment)
             ? effectiveAlignment.Value : TextAlignment.Left;
-        double? captionAdvance = !reserveIconSlot || alignment == TextAlignment.Left ? null : MeasureFirstLine(context.MeasureText, caption,
+        double? captionAdvance = !reserveIconSlot || alignment == TextAlignment.Left ? null : MeasureFirstLine(context.MeasureText, fullCaption,
             EffectiveFontFamily, fontSize, EffectiveFontWeight, includeBaseline: false,
             "Button icon drawing requires a text measurement provider.").Advance;
         CapturedIcon? buttonArtworkImage = null;
@@ -1133,7 +1148,29 @@ public class Button : Control
                     markImageUsesForeground: false) : null,
             iconSlotWidth, iconSlotHeight,
             leadingArtwork, buttonArtworkImage, usesButtonArtwork,
-            UseButtonArtworkSlot ? (iconSlotWidth, iconSlotHeight) : null);
+            UseButtonArtworkSlot ? (iconSlotWidth, iconSlotHeight) : null, _suppressLabelEditText);
+    }
+
+    internal double LabelEditTextOffset(double contentWidth, TextContentMeasurer? measureText)
+    {
+        VerifyOwnerThread();
+        string caption = DisplayCaption(GetPlainTextContent());
+        double fontSize = TryGetEffectiveStyle(StyleProperties.FontSize, out EffectiveStyle<double> font)
+            ? font.Value : FrameworkFontSizeDeclaration.Value.Value;
+        TextAlignment alignment = TryGetEffectiveStyle(StyleProperties.TextAlign, out EffectiveStyle<TextAlignment> effectiveAlignment)
+            ? effectiveAlignment.Value : TextAlignment.Left;
+        bool reserveIconSlot = _reserveIconSlot || _icon is not null;
+        double? captionAdvance = !reserveIconSlot || alignment == TextAlignment.Left ? null :
+            MeasureFirstLine(measureText, caption, EffectiveFontFamily, fontSize, EffectiveFontWeight, includeBaseline: false,
+                "Button icon drawing requires a text measurement provider.").Advance;
+        ButtonLeadingArtwork? leadingArtwork = GetLeadingArtwork(
+            TryGetEffectiveStyle(StyleProperties.Color, out EffectiveStyle<RgbColor> color)
+                ? color.Value : FrameworkStyleDefaults.Foreground);
+        var drawing = new ButtonDrawing(string.Empty, default, fontSize, null, Alignment: alignment,
+            CheckState: CheckState, CaptionAdvance: captionAdvance, IconSlotReserved: reserveIconSlot,
+            IconSlotWidth: EffectiveIconSlotWidth, IconSlotHeight: EffectiveIconSlotHeight,
+            LeadingArtwork: leadingArtwork);
+        return drawing.GetCaptionTextOffset(contentWidth);
     }
 
     internal virtual ButtonLeadingArtwork? GetLeadingArtwork(RgbColor? foreground) => null;

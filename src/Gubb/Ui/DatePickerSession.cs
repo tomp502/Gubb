@@ -247,7 +247,12 @@ internal sealed class DatePickerSession : IPopupSession
             OverlayHostFacts facts = context.ReadHostFacts();
             if (!facts.KeyboardFocused || facts.NativeGestureActive || !facts.MainCoordinatorCurrent || facts.NativeInputBlocked)
                 return new(PopupRoute.Consumed);
-            if (key == PopupKey.Escape && !repeat) return new(PopupRoute.Cancel);
+            if (key == PopupKey.Escape && !repeat)
+            {
+                if (!shift && !control && !alt && !super && _calendar is { } calendar && calendar.TryGoBack())
+                    return new(PopupRoute.Consumed);
+                return new(PopupRoute.Cancel);
+            }
             if (key == PopupKey.Tab && !repeat) return new(PopupRoute.CancelContinueTab);
             if (repeat || shift || control || alt || super) return new(PopupRoute.Consumed);
             if (key == PopupKey.Space)

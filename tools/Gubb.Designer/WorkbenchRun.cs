@@ -29,6 +29,27 @@ internal static class WorkbenchRun
         ArgumentException.ThrowIfNullOrWhiteSpace(projectPath);
         ArgumentNullException.ThrowIfNull(description);
 
+        return await PublishAsync(projectPath, PrivateRunSnapshot.EncodeCompiledDescription(description),
+            "workbench.gubb", cancellationToken).ConfigureAwait(false);
+    }
+
+    internal static Task<WorkbenchPublishResult> PublishAsync(
+        string projectPath,
+        PrivateRunSnapshot snapshot,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(projectPath);
+        ArgumentNullException.ThrowIfNull(snapshot);
+        return PublishAsync(projectPath, snapshot.Encode(), "workbench.run.json", cancellationToken);
+    }
+
+    private static async Task<WorkbenchPublishResult> PublishAsync(
+        string projectPath,
+        byte[] resourceBytes,
+        string resourceFileName,
+        CancellationToken cancellationToken)
+    {
+
         string project = Path.GetFullPath(projectPath);
         if (!string.Equals(Path.GetFileName(project), "Gubb.ProjectWorkbench.csproj", StringComparison.OrdinalIgnoreCase))
             throw new ArgumentException("The project must be Gubb.ProjectWorkbench.csproj.", nameof(projectPath));
@@ -40,7 +61,7 @@ internal static class WorkbenchRun
         string artifactsDirectory = Path.Combine(root, "artifacts");
         string outputDirectory = Path.Combine(root, "publish");
         string logPath = Path.Combine(root, "publish.log");
-        string resourcePath = Path.Combine(resourceDirectory, "workbench.gubb");
+        string resourcePath = Path.Combine(resourceDirectory, resourceFileName);
         string runtimeIdentifier = OperatingSystem.IsWindows() ? "win-x64" : "linux-x64";
         string executableName = OperatingSystem.IsWindows() ? "Gubb.ProjectWorkbench.exe" : "Gubb.ProjectWorkbench";
         string executablePath = Path.Combine(outputDirectory, executableName);
@@ -49,8 +70,7 @@ internal static class WorkbenchRun
 
         try
         {
-            using (FileStream resource = new(resourcePath, FileMode.CreateNew, FileAccess.Write, FileShare.Read))
-                CompiledUiCodec.Write(resource, description);
+            await File.WriteAllBytesAsync(resourcePath, resourceBytes, cancellationToken).ConfigureAwait(false);
         }
         catch (Exception error)
         {

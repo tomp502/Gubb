@@ -96,6 +96,8 @@ public sealed class CollectionInputTests
             return (content.X + side / 2, content.Y + content.Height / 2);
         }
 
+        internal void Update() => Coordinator.Update(Viewport);
+
         public void Dispose()
         {
             Coordinator.Dispose();
@@ -662,6 +664,287 @@ public sealed class CollectionInputTests
         Assert.That(fixture.Coordinator.HandleFocusedKey(EditorKey.Up, repeat: false, shift: false, control: false,
             alt: false, super: false, shortcut: false), Is.True);
         Assert.That(fixture.Tree.SelectedNode, Is.SameAs(branch));
+    }
+
+    [Test]
+    public void ListViewApplicationSelectionStartsKeyboardNavigationAtItsFirstRow()
+    {
+        using var root = new UiRoot();
+        var view = new ListView([new ListViewColumn("Name", 120)]);
+        ListViewItem[] items = Enumerable.Range(0, 3)
+            .Select(index => new ListViewItem([$"row {index}"]))
+            .ToArray();
+        foreach (ListViewItem item in items) view.AddItem(item);
+        view.SelectionMode = ListViewSelectionMode.Extended;
+        var search = new TextBox();
+        root.AddChild(view);
+        root.AddChild(search);
+        ControlPlacement[] placements =
+        [
+            new(view.Header, new(0, 0, 160, 28)),
+            .. items.Select((item, index) => new ControlPlacement(view.Row(item)!, new(0, 28 + index * 28, 160, 28))),
+            new(view.HorizontalScrollBar, new(0, 286, 160, 14)),
+            new(search, new(180, 0, 160, 28))
+        ];
+        using ControlCoordinator coordinator = new(placements, null, () => { }, root: root);
+        coordinator.Update(Viewport, _ => placements);
+
+        Assert.That(coordinator.SetKeyboardTarget(view.Row(items[0])!), Is.True);
+        coordinator.SetKeyboardFocus(true);
+        view.SetSelectedItems([items[2], items[1]]);
+        coordinator.Update(Viewport, _ => placements);
+
+        Assert.That(coordinator.CaptureKeyboardFocus().Control, Is.SameAs(view.Row(items[1])));
+        Assert.That(coordinator.HandleFocusedKey(EditorKey.Down, repeat: false, shift: false, control: false,
+            alt: false, super: false, shortcut: false), Is.True);
+        Assert.That(view.SelectedItem, Is.SameAs(items[2]));
+
+        Assert.That(coordinator.SetKeyboardTarget(view.Row(items[0])!), Is.True);
+        coordinator.SetKeyboardFocus(true);
+        view.SelectedItem = items[1];
+        coordinator.Update(Viewport, _ => placements);
+        Assert.That(coordinator.CaptureKeyboardFocus().Control, Is.SameAs(view.Row(items[1])));
+
+        Assert.That(coordinator.SetKeyboardTarget(view.Row(items[0])!), Is.True);
+        coordinator.SetKeyboardFocus(true);
+        view.SetSelectedItems([items[2], items[1]]);
+        coordinator.Update(Viewport, _ => placements);
+        Assert.That(coordinator.HandleFocusedKey(EditorKey.Down, repeat: false, shift: true, control: false,
+            alt: false, super: false, shortcut: false), Is.True);
+        Assert.That(view.SelectedItems, Is.EqualTo(new[] { items[1], items[2] }));
+
+        int selectionChanges = 0;
+        view.SelectionChanged += (_, _) => selectionChanges++;
+        Assert.That(coordinator.SetKeyboardTarget(view.Row(items[1])!), Is.True);
+        coordinator.SetKeyboardFocus(true);
+        Assert.That(coordinator.HandleFocusedKey(EditorKey.Down, repeat: false, shift: false, control: true,
+            alt: false, super: false, shortcut: false), Is.True);
+        Control focusedAfterControlNavigation = coordinator.CaptureKeyboardFocus().Control!;
+        int changesAfterControlNavigation = selectionChanges;
+        view.SetSelectedItems([items[1], items[2]]);
+        coordinator.Update(Viewport, _ => placements);
+        Assert.That(coordinator.CaptureKeyboardFocus().Control, Is.SameAs(focusedAfterControlNavigation));
+        Assert.That(selectionChanges, Is.EqualTo(changesAfterControlNavigation));
+
+        search.Text = "keep typing here";
+        view.SelectionChanged += (_, _) =>
+        {
+            Assert.That(coordinator.SetKeyboardTarget(search), Is.True);
+            coordinator.SetKeyboardFocus(true);
+        };
+        view.SetSelectedItems([items[0], items[1]]);
+        coordinator.Update(Viewport, _ => placements);
+        Assert.That(coordinator.CaptureKeyboardFocus().Control, Is.SameAs(search));
+        Assert.That(coordinator.HandleFocusedKey(EditorKey.Right, repeat: false, shift: false, control: false,
+            alt: false, super: false, shortcut: false), Is.True);
+        search.ReplaceSelection("!");
+        Assert.That(search.Text, Is.EqualTo("keep typing here!"));
+    }
+
+    [Test]
+    public void TreeViewLabelEditRaisesProposalWithoutChangingNodeAndKeepsRepeatedDraft()
+    {
+        var node = new TreeNode("Original", "node");
+        using var fixture = new TreeHarness(node);
+        fixture.Tree.LabelEdit = true;
+        fixture.Tree.SelectedNode = node;
+        fixture.Focus(node);
+        Assert.That(fixture.Coordinator.HandleFocusedKey(EditorKey.F2, repeat: false, shift: false,
+            control: false, alt: false, super: false, shortcut: false), Is.True);
+
+        TextBox editor = fixture.Tree.ActiveLabelEditor!;
+        Assert.That(fixture.Coordinator.CaptureKeyboardFocus().Control, Is.SameAs(editor));
+        fixture.Coordinator.Update(new LogicalBounds(0, 0, 520, 300));
+        Assert.That(fixture.Coordinator.GetContentBounds(editor).Width,
+            Is.EqualTo(fixture.Coordinator.GetContentBounds(fixture.Tree.Caption(node)!).Width));
+        Assert.That(editor.SelectionStart, Is.Zero);
+        Assert.That(editor.SelectionLength, Is.EqualTo("Original".Length));
+        editor.ReplaceSelection("Renamed");
+        Assert.That(fixture.Tree.BeginLabelEdit(node), Is.True);
+        Assert.That(fixture.Tree.ActiveLabelEditor, Is.SameAs(editor));
+        Assert.That(fixture.Coordinator.CaptureKeyboardFocus().Control, Is.SameAs(editor));
+        Assert.That(editor.Text, Is.EqualTo("Renamed"));
+
+        var proposals = new List<TreeViewLabelEditRequestedEventArgs>();
+        fixture.Tree.LabelEditRequested += (_, args) => proposals.Add(args);
+        Assert.That(fixture.Coordinator.HandleFocusedKey(EditorKey.Enter, repeat: false, shift: false,
+            control: false, alt: false, super: false, shortcut: false), Is.True);
+
+        Assert.That(proposals, Has.Count.EqualTo(1));
+        Assert.That(proposals[0].Node, Is.SameAs(node));
+        Assert.That(proposals[0].OriginalText, Is.EqualTo("Original"));
+        Assert.That(proposals[0].ProposedText, Is.EqualTo("Renamed"));
+        Assert.That(node.Text, Is.EqualTo("Original"));
+        Assert.That(fixture.Tree.ActiveLabelEditor, Is.Null);
+        Assert.That(fixture.Coordinator.CaptureKeyboardFocus().Control, Is.SameAs(fixture.Tree.Caption(node)));
+    }
+
+    [Test]
+    public void TreeViewLabelEditSubmitCallbackCanChooseAnotherSelectionAndFocus()
+    {
+        var node = new TreeNode("Original", "node");
+        using var fixture = new TreeHarness(node);
+        var other = new TreeNode("Other", "other");
+        fixture.Tree.AddNode(other);
+        fixture.Update();
+        fixture.Tree.LabelEdit = true;
+        fixture.Tree.SelectedNode = node;
+        fixture.Focus(node);
+        Assert.That(fixture.Coordinator.HandleFocusedKey(EditorKey.F2, repeat: false, shift: false,
+            control: false, alt: false, super: false, shortcut: false), Is.True);
+        Assert.That(fixture.Coordinator.CaptureKeyboardFocus().Control, Is.SameAs(fixture.Tree.ActiveLabelEditor));
+        fixture.Tree.LabelEditRequested += (_, _) => fixture.Tree.SelectedNode = other;
+
+        Assert.That(fixture.Coordinator.HandleFocusedKey(EditorKey.Enter, repeat: false, shift: false,
+            control: false, alt: false, super: false, shortcut: false), Is.True);
+
+        Assert.That(fixture.Tree.SelectedNode, Is.SameAs(other));
+        Assert.That(fixture.Coordinator.CaptureKeyboardFocus().Control, Is.SameAs(fixture.Tree.Caption(other)));
+    }
+
+    [Test]
+    public void TreeViewLabelEditCancelsWhenNodeTextChangesOutsideTheEditor()
+    {
+        var node = new TreeNode("Original", "node");
+        using var fixture = new TreeHarness(node);
+        fixture.Tree.LabelEdit = true;
+        fixture.Tree.SelectedNode = node;
+        fixture.Focus(node);
+        Assert.That(fixture.Coordinator.HandleFocusedKey(EditorKey.F2, repeat: false, shift: false,
+            control: false, alt: false, super: false, shortcut: false), Is.True);
+        TextBox editor = fixture.Tree.ActiveLabelEditor!;
+        editor.ReplaceSelection("Unsaved draft");
+
+        node.Text = "Changed elsewhere";
+
+        Assert.That(fixture.Tree.ActiveLabelEditor, Is.Null);
+        Assert.That(fixture.Tree.Caption(node)!.Caption, Is.EqualTo("Changed elsewhere"));
+        Assert.That(editor.IsDisposed, Is.True);
+    }
+
+    [Test]
+    public void TreeViewBeginLabelEditFromRenameButtonFocusesTextAndLeavesCheckMarkerClickable()
+    {
+        var node = new TreeNode("Original", "node");
+        using var fixture = new TreeHarness(node);
+        var rename = new Button("Rename");
+        rename.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        fixture.Root.AddChild(rename);
+        fixture.Tree.CheckBoxes = true;
+        fixture.Tree.LabelEdit = true;
+        fixture.Update();
+        fixture.Coordinator.SetKeyboardFocus(true);
+        Assert.That(fixture.Coordinator.SetKeyboardTarget(rename), Is.True);
+
+        Assert.That(fixture.Tree.BeginLabelEdit(node), Is.True);
+
+        TextBox editor = fixture.Tree.ActiveLabelEditor!;
+        Assert.That(fixture.Coordinator.CaptureKeyboardFocus().Control, Is.SameAs(editor));
+        Assert.That(fixture.Tree.Caption(node)!.IsTabStop, Is.False);
+        Assert.That(editor.IsTabStop, Is.True);
+        Assert.That(fixture.Coordinator.TryGetDisplayPlacement(editor, out LogicalBounds editorBounds,
+            out _, requireEnabled: false), Is.True);
+        Assert.That(editorBounds.Contains(fixture.MarkerPoint(node).X, fixture.MarkerPoint(node).Y), Is.False);
+
+        editor.ReplaceSelection("Renamed");
+        bool proposed = false;
+        fixture.Tree.LabelEditRequested += (_, e) =>
+        {
+            proposed = true;
+            Assert.That(e.ProposedText, Is.EqualTo("Renamed"));
+        };
+        Assert.That(fixture.Coordinator.HandleFocusedKey(EditorKey.Enter, repeat: false, shift: false,
+            control: false, alt: false, super: false, shortcut: false), Is.True);
+        Assert.That(proposed, Is.True);
+    }
+
+    [Test]
+    public void TreeViewBeginLabelEditPreservesReentrantEditorAndDraft()
+    {
+        var node = new TreeNode("Original", "node");
+        using var fixture = new TreeHarness(node);
+        var other = new TreeNode("Other", "other");
+        fixture.Tree.AddNode(other);
+        var rename = new Button("Rename");
+        rename.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        fixture.Root.AddChild(rename);
+        fixture.Tree.LabelEdit = true;
+        fixture.Update();
+        fixture.Coordinator.SetKeyboardFocus(true);
+        Assert.That(fixture.Coordinator.SetKeyboardTarget(rename), Is.True);
+
+        bool started = false;
+        fixture.Tree.SelectionChanged += (_, e) =>
+        {
+            if (started || !ReferenceEquals(e.NewNode, node)) return;
+            started = true;
+            Assert.That(fixture.Tree.BeginLabelEdit(node), Is.True);
+        };
+
+        Assert.That(fixture.Tree.BeginLabelEdit(node), Is.True);
+
+        TextBox editor = fixture.Tree.ActiveLabelEditor!;
+        Assert.That(started, Is.True);
+        Assert.That(fixture.Coordinator.CaptureKeyboardFocus().Control, Is.SameAs(editor));
+        editor.ReplaceSelection("Draft");
+        Assert.That(fixture.Tree.BeginLabelEdit(node), Is.True);
+        Assert.That(fixture.Tree.ActiveLabelEditor, Is.SameAs(editor));
+        Assert.That(editor.Text, Is.EqualTo("Draft"));
+        Assert.That(fixture.Coordinator.CaptureKeyboardFocus().Control, Is.SameAs(editor));
+    }
+
+    [Test]
+    public void TreeViewLabelEditTabCancelsDraftAndKeepsNextControlFocused()
+    {
+        var node = new TreeNode("Original", "node");
+        using var fixture = new TreeHarness(node);
+        var destination = new Button { Caption = "Next" };
+        destination.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        fixture.Root.AddChild(destination);
+        fixture.Update();
+        fixture.Tree.LabelEdit = true;
+        fixture.Tree.SelectedNode = node;
+        fixture.Focus(node);
+        Assert.That(fixture.Coordinator.HandleFocusedKey(EditorKey.F2, repeat: false, shift: false,
+            control: false, alt: false, super: false, shortcut: false), Is.True);
+        TextBox editor = fixture.Tree.ActiveLabelEditor!;
+        Assert.That(fixture.Coordinator.CaptureKeyboardFocus().Control, Is.SameAs(editor));
+        Assert.That(editor.ResolveFocusedInputOwner(), Is.SameAs(fixture.Tree));
+        editor.ReplaceSelection("Draft");
+
+        Assert.That(fixture.Coordinator.KeyboardNavigationKeyPressed(EditorKey.Tab, isRepeat: false, shift: false,
+            control: false, alt: false, super: false), Is.True);
+
+        Assert.That(fixture.Coordinator.CaptureKeyboardFocus().Control, Is.SameAs(destination));
+        Assert.That(fixture.Tree.ActiveLabelEditor, Is.Null);
+        Assert.That(editor.IsDisposed, Is.True);
+        Assert.That(node.Text, Is.EqualTo("Original"));
+    }
+
+    [Test]
+    public void TreeViewLabelEditEscapeCancelsDraftWithoutSubmitting()
+    {
+        var node = new TreeNode("Original", "node");
+        using var fixture = new TreeHarness(node);
+        fixture.Tree.LabelEdit = true;
+        fixture.Tree.SelectedNode = node;
+        fixture.Focus(node);
+        Assert.That(fixture.Coordinator.HandleFocusedKey(EditorKey.F2, repeat: false, shift: false,
+            control: false, alt: false, super: false, shortcut: false), Is.True);
+        TextBox editor = fixture.Tree.ActiveLabelEditor!;
+        Assert.That(fixture.Coordinator.CaptureKeyboardFocus().Control, Is.SameAs(editor));
+        editor.ReplaceSelection("Draft");
+        int proposals = 0;
+        fixture.Tree.LabelEditRequested += (_, _) => proposals++;
+
+        Assert.That(fixture.Coordinator.HandleFocusedKey(EditorKey.Escape, repeat: false, shift: false,
+            control: false, alt: false, super: false, shortcut: false), Is.True);
+
+        Assert.That(fixture.Tree.ActiveLabelEditor, Is.Null);
+        Assert.That(editor.IsDisposed, Is.True);
+        Assert.That(node.Text, Is.EqualTo("Original"));
+        Assert.That(proposals, Is.Zero);
+        Assert.That(fixture.Coordinator.CaptureKeyboardFocus().Control, Is.SameAs(fixture.Tree.Caption(node)));
     }
 
     [Test]

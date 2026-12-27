@@ -552,8 +552,10 @@ internal static class FrameworkStyleDefaults
     internal static readonly StyleDeclaration<LayoutDisplay> TimePickerDisplay = Read("time-picker-display", LayoutProperties.Display);
     internal static readonly StyleDeclaration<FlexDirection> TimePickerDirection = Read("time-picker-direction", LayoutProperties.Direction);
     internal static readonly StyleDeclaration<LayoutLength> TimePickerWidth = Read("time-picker-width", LayoutProperties.Width);
+    internal static readonly StyleDeclaration<LayoutLength> TimePickerMinutesWidth = Read("time-picker-minutes-width", LayoutProperties.Width);
     internal static readonly StyleDeclaration<LayoutLength> TimePickerHeight = Read("time-picker-height", LayoutProperties.Height);
     internal static readonly StyleDeclaration<LayoutLength> TimePickerMinWidth = Read("time-picker-min-width", LayoutProperties.MinWidth);
+    internal static readonly StyleDeclaration<LayoutLength> TimePickerMinutesMinWidth = Read("time-picker-minutes-min-width", LayoutProperties.MinWidth);
     internal static readonly StyleDeclaration<LayoutLength> TimePickerMinHeight = Read("time-picker-min-height", LayoutProperties.MinHeight);
     internal static readonly StyleDeclaration<LayoutDisplay> TimePickerColumnDisplay = Read("time-picker-column-display", LayoutProperties.Display);
     internal static readonly StyleDeclaration<FlexDirection> TimePickerColumnDirection = Read("time-picker-column-direction", LayoutProperties.Direction);

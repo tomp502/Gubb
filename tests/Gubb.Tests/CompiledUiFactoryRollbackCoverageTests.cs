@@ -978,11 +978,13 @@ public sealed class CompiledUiFactoryRollbackCoverageTests
                     construction.GetData<CompiledControlConstructionData.TimePicker>();
                 Assert.That(data.SelectedTime, Is.EqualTo(authoredTime));
                 Assert.That(data.Masked, Is.EqualTo(requestedMasked));
+                Assert.That(data.Precision, Is.EqualTo(TimePickerPrecision.Seconds));
                 Assert.That(construction.Kind, Is.EqualTo("timepicker"));
                 Assert.That(construction.Id, Is.EqualTo("factory-picker"));
-                TimeOnly factoryInitialTime = returnedMasked ? data.SelectedTime : TimeOnly.MinValue;
-                return returnedPicker = new TrackingTimePicker(factoryInitialTime,
-                    returnedMasked ? PickerInputMode.Masked : PickerInputMode.Standard);
+                if (returnedMasked != requestedMasked)
+                    return returnedPicker = new TrackingTimePicker(data.SelectedTime,
+                        returnedMasked ? PickerInputMode.Masked : PickerInputMode.Standard);
+                return returnedPicker = new TrackingTimePicker(construction);
             });
         if (addScrollPanel)
             registry.UseControlFactory<TrackingScrollPanel>("scrollpanel", construction =>
@@ -1010,7 +1012,7 @@ public sealed class CompiledUiFactoryRollbackCoverageTests
         {
             InvalidOperationException error = Assert.Throws<InvalidOperationException>(
                 () => CompiledUiLoader.Prepare(description, registry: registry))!;
-            Assert.That(error.Message, Is.EqualTo("The reserved 'timepicker' kind must preserve its requested picker mode."));
+            Assert.That(error.Message, Is.EqualTo("The reserved 'timepicker' kind must preserve its requested picker mode and precision."));
             Assert.That(returnedPicker, Is.Not.Null);
             Assert.That(returnedPicker!.IsDisposed, Is.True);
             Assert.That(returnedPicker.DisposeCount, Is.EqualTo(1));
@@ -1226,6 +1228,11 @@ public sealed class CompiledUiFactoryRollbackCoverageTests
         internal int DisposeCount { get; private set; }
 
         internal TrackingTimePicker(TimeOnly time, PickerInputMode mode) : base(time, mode)
+        {
+            _disposeRegistration = RegisterBeforeDisposeCallback(() => DisposeCount++);
+        }
+
+        internal TrackingTimePicker(CompiledControlConstruction construction) : base(construction)
         {
             _disposeRegistration = RegisterBeforeDisposeCallback(() => DisposeCount++);
         }

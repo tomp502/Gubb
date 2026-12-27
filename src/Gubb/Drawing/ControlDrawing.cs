@@ -281,8 +281,28 @@ internal sealed record ButtonDrawing(string Caption, RgbColor Foreground, double
     ChoiceArtworkState? ChoiceArtwork = null, double IconSlotWidth = 20, double IconSlotHeight = 16,
     ButtonLeadingArtwork? LeadingArtwork = null,
     CapturedIcon? ButtonArtworkImage = null, bool UsesButtonArtwork = false,
-    (double Width, double Height)? ButtonArtworkExtent = null) : ControlDrawing
+    (double Width, double Height)? ButtonArtworkExtent = null,
+    bool SuppressCaptionText = false) : ControlDrawing
 {
+    internal double GetCaptionTextOffset(double width)
+    {
+        double offset = CheckState.HasValue ? CheckMarkerGeometry.SlotWidth(width) : 0;
+        if (LeadingArtwork is { } leadingArtwork) return offset + leadingArtwork.TextOffset;
+        if (!IconSlotReserved) return offset;
+
+        double advance = CaptionAdvance ?? (Alignment == TextAlignment.Left ? 0 :
+            throw new InvalidOperationException("Button icon drawing requires a measured caption advance."));
+        double availableWidth = Math.Max(0, width - offset);
+        double groupOffset = Alignment switch
+        {
+            TextAlignment.Center => (availableWidth - IconSlotWidth - advance) / 2,
+            TextAlignment.Right => availableWidth - IconSlotWidth - advance,
+            _ => 0
+        };
+        if (CheckState.HasValue) groupOffset = Math.Max(0, groupOffset);
+        return offset + groupOffset + IconSlotWidth;
+    }
+
     internal override void Draw(IControlDrawingContext context, double width, double height)
     {
         if (BackgroundColor is { } background) context.FillRectangle(new LogicalBounds(0, 0, width, height), background);
@@ -311,18 +331,7 @@ internal sealed record ButtonDrawing(string Caption, RgbColor Foreground, double
         {
             double iconSize = IconSlotHeight;
             double iconGap = Math.Max(0, IconSlotWidth - iconSize);
-            double captionAdvance = CaptionAdvance ?? (Alignment is TextAlignment.Left ? 0 :
-                throw new InvalidOperationException("Button icon drawing requires a measured caption advance."));
-            double groupWidth = IconSlotWidth + captionAdvance;
-            double contentWidth = Math.Max(0, width - offset);
-            double groupOffset = Alignment switch
-            {
-                TextAlignment.Center => (contentWidth - groupWidth) / 2,
-                TextAlignment.Right => contentWidth - groupWidth,
-                _ => 0
-            };
-            if (CheckState.HasValue) groupOffset = Math.Max(0, groupOffset);
-            double iconX = offset + groupOffset;
+            double iconX = GetCaptionTextOffset(width) - IconSlotWidth;
             double iconY = (height - iconSize) / 2;
             LabelDrawingGeometry.DrawIcon(context, Icon, iconX, iconY, iconSize);
             double captionX = iconX + iconSize + iconGap;
@@ -338,6 +347,7 @@ internal sealed record ButtonDrawing(string Caption, RgbColor Foreground, double
     internal void DrawCaption(IControlDrawingContext context, LogicalBounds bounds, TextAlignment alignment,
         bool verticalCenter)
     {
+        if (SuppressCaptionText && !UsesButtonArtwork) return;
         if (UsesButtonArtwork)
         {
             if (ButtonArtworkImage is { } artwork && context.SupportsRasterImages)

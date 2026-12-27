@@ -157,7 +157,7 @@ internal static class CompiledControlConstructionData
     internal sealed record ComboBox(string[] Items, string Text, bool SuggestionsEnabled);
     internal sealed record ScrollPanel(double? ViewportHeight, bool HorizontalScrollBar);
     internal sealed record DatePicker(DateOnly SelectedDate, bool Masked);
-    internal sealed record TimePicker(TimeOnly SelectedTime, bool Masked);
+    internal sealed record TimePicker(TimeOnly SelectedTime, bool Masked, TimePickerPrecision Precision);
     internal sealed record ScrollBar(ScrollViewport Viewport, ScrollBarOrientation Orientation);
 }
 
@@ -1000,6 +1000,9 @@ public sealed class CompiledUiRegistry
         registry.RegisterFormButtonMarker("cancel-button", CompiledFormButtonRole.Cancel);
         registry.RegisterKind("togglebutton", static () => new ToggleButton(string.Empty));
         registry.RegisterKind("toolbar", static () => new ToolBar());
+        registry.RegisterProperty("toolbar", "overflow-enabled", CompiledValueKind.Boolean,
+            static (element, value) => ((ToolBar)element).IsOverflowEnabled = (bool)value.Value!,
+            static value => value.Kind == CompiledValueKind.Boolean && value.Value is bool);
         registry.RegisterKind("linklabel", static () => new LinkLabel());
         registry.RegisterProperty("linklabel", "text", CompiledValueKind.String,
             static (element, value) => ((LinkLabel)element).Text = (string)value.Value!,
@@ -1020,6 +1023,10 @@ public sealed class CompiledUiRegistry
         registry.RegisterProperty("timepicker", "picker-mode", CompiledValueKind.String,
             static (_, _) => { },
             static value => value.Kind == CompiledValueKind.String && value.Value is "masked");
+        registry.RegisterProperty("timepicker", "time-precision", CompiledValueKind.String,
+            static (element, value) => ((TimePicker)element).Precision = (string)value.Value! == "minutes"
+                ? TimePickerPrecision.Minutes : TimePickerPrecision.Seconds,
+            static value => value.Kind == CompiledValueKind.String && value.Value is "minutes" or "seconds");
         registry.RegisterKind("colourpicker", static () => new ColourPicker(new RgbColor(0, 0, 0)));
         registry.RegisterProperty("colourpicker", "selected-colour", CompiledValueKind.RgbColor,
             static (element, value) => ((ColourPicker)element).SelectedColour = (RgbColor)value.Value!,
@@ -1087,6 +1094,15 @@ public sealed class CompiledUiRegistry
                 _ => throw new InvalidDataException("A compiled SplitContainer orientation is invalid.")
             },
             static value => value.Kind == CompiledValueKind.String && value.Value is string orientation && orientation is "left-right" or "top-bottom");
+        registry.RegisterProperty("splitcontainer", "collapsed-pane", CompiledValueKind.String,
+            static (element, value) => ((SplitContainer)element).CollapsedPane = (string)value.Value! switch
+            {
+                "none" => SplitPaneCollapse.None,
+                "first" => SplitPaneCollapse.First,
+                "second" => SplitPaneCollapse.Second,
+                _ => throw new InvalidDataException("A compiled SplitContainer collapsed pane is invalid.")
+            },
+            static value => value.Kind == CompiledValueKind.String && value.Value is string pane && pane is "none" or "first" or "second");
         foreach (string propertyName in new[] { "preferred-first-size", "first-pane-minimum", "second-pane-minimum", "divider-thickness" })
             registry.RegisterProperty("splitcontainer", propertyName, CompiledValueKind.Number,
                 (element, value) =>

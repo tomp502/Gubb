@@ -613,7 +613,7 @@ public sealed class HtmlParserConformanceTests
         const string source = """
             <View xmlns="urn:gubb" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
               <PropertyGrid x:Name="properties"><Model><![CDATA[{"items":[{"key":"name","name":"Name","value":"Ada","isReadOnly":true}]}]]></Model></PropertyGrid>
-              <DataGrid x:Name="data"><Model><![CDATA[{"columns":[{"header":"Name","width":120}],"rows":[["Ada"]]}]]></Model></DataGrid>
+              <DataGrid x:Name="data"><Model><![CDATA[{"columns":[{"header":"Name","width":120},{"header":"Enabled","width":80,"editor":"checkbox"},{"header":"Status","width":120,"editor":"fixed-choice","choices":["Ready","Draft"]}],"rows":[["Ada","true","Ready"]]}]]></Model></DataGrid>
               <RichTextView x:Name="rich"><Model><![CDATA[{"runs":[{"text":"Hello","foreground":null,"fontSize":null}]}]]></Model></RichTextView>
               <StatusBar x:Name="status"><Model><![CDATA[{"panels":[{"text":"Ready","width":140}]}]]></Model></StatusBar>
               <BarChart x:Name="chart"><Model><![CDATA[{"maximum":100,"bars":[{"label":"A","value":35}]}]]></Model></BarChart>
@@ -624,7 +624,10 @@ public sealed class HtmlParserConformanceTests
         CompiledUiDescription compiled = RoundTrip(XamlUiCompiler.Compile(source, "models.xaml"));
         using PreparedUi prepared = CompiledUiLoader.Prepare(compiled);
         Assert.That(prepared.Instance.Find<PropertyGrid>("properties")!.Items.Single().Value, Is.EqualTo("Ada"));
-        Assert.That(prepared.Instance.Find<DataGrid>("data")!.GetCellText(0, 0), Is.EqualTo("Ada"));
+        DataGrid dataGrid = prepared.Instance.Find<DataGrid>("data")!;
+        Assert.That(dataGrid.GetCellText(0, 0), Is.EqualTo("Ada"));
+        Assert.That(dataGrid.GetCellText(0, 1), Is.EqualTo("true"));
+        Assert.That(dataGrid.GetCellText(0, 2), Is.EqualTo("Ready"));
         Assert.That(prepared.Instance.Find<RichTextView>("rich")!.Runs.Single().Text, Is.EqualTo("Hello"));
         Assert.That(prepared.Instance.Find<StatusBar>("status")!.Panels.Single().Text, Is.EqualTo("Ready"));
         Assert.That(prepared.Instance.Find<BarChart>("chart")!.Bars.Single().Value, Is.EqualTo(35));

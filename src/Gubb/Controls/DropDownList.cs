@@ -79,6 +79,7 @@ public class DropDownList : Control
 
     internal override UiElement? ResolveInputFocusTarget() => this;
     internal override UiElement? ResolveLogicalFocusOwner() => this;
+    internal override UiElement? ResolveFocusedInputOwner() => _focusedInputOwner;
     internal override bool? EnabledSelectorState => IsEnabledForSelector;
     internal override FrameworkStateDefaults GetFrameworkStateDefaults() =>
         base.GetFrameworkStateDefaults() is { First: not null } inputFallback
@@ -94,6 +95,7 @@ public class DropDownList : Control
     private long _interactionRegistration;
     private EventHandler<DropDownListSelectionChangedEventArgs>? _selectionChanged;
     internal event EventHandler<DropDownListSelectionChangedEventArgs>? OwnerSelectionChanged;
+    private readonly UiElement? _focusedInputOwner;
     private bool _pendingCompiledLoad;
     private bool _compiledOptionsSet;
     private CompiledOption[]? _compiledOptions;
@@ -146,6 +148,10 @@ public class DropDownList : Control
         SetEffectiveStyleUntyped(StyleProperties.Color, new EffectiveStyle<RgbColor>(FrameworkStyleDefaults.Foreground, new StyleSource(StyleOrigin.Framework)));
         SetEffectiveStyleUntyped(StyleProperties.FontSize, new EffectiveStyle<double>(FrameworkFontSizeDeclaration.Value.Value, new StyleSource(StyleOrigin.Framework)));
     }
+
+    internal DropDownList(IEnumerable<DropDownOption> options, int selectedIndex, UiElement focusedInputOwner)
+        : this(options, selectedIndex, pendingCompiledLoad: false) =>
+        _focusedInputOwner = focusedInputOwner ?? throw new ArgumentNullException(nameof(focusedInputOwner));
 
     /// <summary>Initialises a derived list for the compiled loader to populate with its option data.</summary>
     /// <param name="construction">Compiled construction context supplied by the UI loader.</param>

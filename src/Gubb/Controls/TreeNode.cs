@@ -276,3 +276,15 @@ public sealed class TreeViewExpansionChangedEventArgs(TreeNode node, bool isExpa
     /// <summary>Gets whether the node is now expanded.</summary>
     public bool IsExpanded { get; } = isExpanded;
 }
+
+/// <summary>Provides a proposed caption for a TreeView node.</summary>
+/// <remarks>Handling this event does not change the node. Assign <see cref="TreeNode.Text"/> after the application accepts the proposal.</remarks>
+public sealed class TreeViewLabelEditRequestedEventArgs(TreeNode node, string originalText, string proposedText) : EventArgs
+{
+    /// <summary>Gets the node whose caption was edited.</summary>
+    public TreeNode Node { get; } = node;
+    /// <summary>Gets the caption when editing began.</summary>
+    public string OriginalText { get; } = originalText;
+    /// <summary>Gets the text submitted by the user.</summary>
+    public string ProposedText { get; } = proposedText;
+}

@@ -372,7 +372,10 @@ public partial class ListView : UiElement
 
     /// <summary>Gets a read-only snapshot of the rows in display order.</summary>
     public IReadOnlyList<ListViewItem> Items { get { VerifyOwnerThread(); return Array.AsReadOnly(_items.ToArray()); } }
-    /// <summary>Gets or sets the first selected row. Setting this property replaces any extended selection.</summary>
+    /// <summary>
+    /// Gets or sets the first selected row. Setting it replaces any extended selection.
+    /// With row focus, navigation continues from that row.
+    /// </summary>
     /// <exception cref="ArgumentException">A non-null row is not owned by this view.</exception>
     public ListViewItem? SelectedItem
     {
@@ -381,8 +384,9 @@ public partial class ListView : UiElement
         {
             VerifyOwnerThread(); value?.VerifyOwner();
             if (value is not null && !Owns(value)) throw new ArgumentException("The selected item must belong to this view.", nameof(value));
-            bool requestFocus = value is not null && HasViewFocus();
-            CommitPreparedSelection(value is null ? [] : [value], CaptureFocusGuard(), requestFocus,
+            ListViewFocusGuard focusGuard = CaptureFocusGuard();
+            bool requestFocus = value is not null && HasFocusedItemRow(focusGuard);
+            CommitPreparedSelection(value is null ? [] : [value], focusGuard, requestFocus,
                 value, value, setAnchor: true, preserveAnchorWhenEqual: true);
         }
     }
@@ -407,7 +411,10 @@ public partial class ListView : UiElement
     }
     /// <summary>Gets a read-only snapshot of all selected rows in display order.</summary>
     public IReadOnlyList<ListViewItem> SelectedItems { get { VerifyOwnerThread(); return Array.AsReadOnly((ListViewItem[])_selectedItems.Clone()); } }
-    /// <summary>Replaces the selection with unique rows owned by this view.</summary>
+    /// <summary>
+    /// Replaces the selection with unique rows owned by this view. With row focus, navigation
+    /// continues from the first selected row.
+    /// </summary>
     /// <param name="items">The rows to select; the resulting order follows the list, not enumeration order.</param>
     /// <exception cref="ArgumentNullException"><paramref name="items"/> is <see langword="null"/>.</exception>
     /// <exception cref="ArgumentException">An item is null, not owned by this view, duplicated, or exceeds the single-selection limit.</exception>
@@ -428,8 +435,11 @@ public partial class ListView : UiElement
         }
         if (mode == ListViewSelectionMode.Single && supplied.Length > 1) throw new ArgumentException("Single selection permits at most one item.", nameof(items));
         ListViewItem[] ordered = OrderSelection(supplied, seen, nameof(items));
-        CommitPreparedSelection(ordered, CaptureFocusGuard(), false,
-            anchorAfterChange: ordered.FirstOrDefault(), setAnchor: true, preserveAnchorWhenEqual: true);
+        ListViewFocusGuard focusGuard = CaptureFocusGuard();
+        ListViewItem? first = ordered.FirstOrDefault();
+        bool requestFocus = first is not null && HasFocusedItemRow(focusGuard);
+        CommitPreparedSelection(ordered, focusGuard, requestFocus, requestFocus ? first : null,
+            anchorAfterChange: first, setAnchor: true, preserveAnchorWhenEqual: true);
     }
     /// <summary>Gets or sets whether the list participates in keyboard tab navigation.</summary>
     public bool IsTabStop { get { VerifyOwnerThread(); return _isTabStop; } set { VerifyOwnerThread(); if (_isTabStop != value) { _isTabStop = value; ++_tabCandidateRevision; UpdateTabCandidate(); } } }
@@ -1380,6 +1390,8 @@ public partial class ListView : UiElement
         return new(0, 0, 0, HasViewFocus() && fallbackOrigin is not null, AttachmentVersion, _lifecycleGeneration, _eligibilityGeneration,
             fallbackOrigin, fallbackOrigin?.AttachmentVersion ?? 0, fallbackOrigin?.EligibilityGeneration ?? 0, null, 0, _focusIntentGeneration);
     }
+    private static bool HasFocusedItemRow(ListViewFocusGuard focusGuard) =>
+        focusGuard.RequiresViewFocus && focusGuard.OriginRow?.Item is not null;
     private long StageFocusIntent(ListViewItem? item, FocusIntentKind kind, ListViewFocusGuard guard, ListViewRow? retiredRow,
         SelectionFocusAuthority? selectionAuthority = null)
     {

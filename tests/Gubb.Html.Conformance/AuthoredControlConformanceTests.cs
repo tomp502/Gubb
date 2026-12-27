@@ -1,4 +1,5 @@
 using Gubb.Compilation;
+using Gubb.Controls;
 using Gubb.Html;
 using NUnit.Framework;
 
@@ -7,6 +8,27 @@ namespace Gubb.Html.Conformance;
 [TestFixture]
 public sealed class AuthoredControlConformanceTests
 {
+    [Test]
+    public void TimePicker_minutes_precision_is_compiled_and_validated_with_its_time()
+    {
+        const string source = "<div id=\"form\"><div id=\"minutes\" data-gubb-timepicker=\"true\" data-gubb-selected-time=\"09:30:00\" data-gubb-time-precision=\"minutes\"></div></div>";
+        CompiledUiDescription description = HtmlUiCompiler.Compile(source);
+        using var stream = new MemoryStream();
+        CompiledUiCodec.Write(stream, description);
+        stream.Position = 0;
+        CompiledUiDescription decoded = CompiledUiCodec.Read(stream);
+        using PreparedUi prepared = CompiledUiLoader.Prepare(decoded);
+
+        TimePicker picker = prepared.Instance.Find<TimePicker>("minutes")!;
+        Assert.That(picker.Precision, Is.EqualTo(TimePickerPrecision.Minutes));
+        Assert.That(picker.SelectedTime, Is.EqualTo(new TimeOnly(9, 30)));
+
+        const string invalid = "<div id=\"form\"><div id=\"minutes\" data-gubb-timepicker=\"true\" data-gubb-time-precision=\"minutes\" data-gubb-selected-time=\"09:30:01\"></div></div>";
+        Assert.That(() => HtmlUiCompiler.Compile(invalid), Throws.TypeOf<HtmlCompilationException>());
+        const string badPrecision = "<div id=\"form\"><div id=\"minutes\" data-gubb-timepicker=\"true\" data-gubb-time-precision=\"hour\" data-gubb-selected-time=\"09:30:00\"></div></div>";
+        Assert.That(() => HtmlUiCompiler.Compile(badPrecision), Throws.TypeOf<HtmlCompilationException>());
+    }
+
     [Test]
     public void FileBrowser_compiles_only_as_an_empty_marked_div()
     {

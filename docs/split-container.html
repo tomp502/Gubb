@@ -153,8 +153,15 @@ double preferred = split.PreferredFirstSize;
 split.PreferredFirstSizeChanged += (_, e) =&gt; preferred = e.NewValue;
 workspace.AddChild(split);</code></pre>
 <p>Save <code>preferred</code> with your application settings and restore it to <code>PreferredFirstSize</code> next time. The actual first pane can be narrower while the window is small. Saving its measured width would lose the user’s preference.</p>
+<h2>Hide a pane without discarding it</h2>
+<p>Set <code>CollapsedPane</code> to <code>First</code> or <code>Second</code> to give the other pane all available space. The hidden pane and its controls stay attached, so edits and bindings remain ready when you set the property back to <code>None</code>. Orientation, preferred size and both minima can change while a pane is hidden; those current values apply when both panes return. The divider is removed from layout and Tab navigation while collapsed, and an in-progress drag is cancelled.</p>
+<pre><code class="language-csharp">split.CollapsedPane = SplitPaneCollapse.First;
+// The existing second pane now fills the split.
+split.PreferredFirstSize = 260;
+split.Orientation = SplitOrientation.TopBottom;
+split.CollapsedPane = SplitPaneCollapse.None;</code></pre>
+<p>HTML can set the initial state with <code>data-gubb-collapsed-pane="first"</code> or <code>"second"</code>. Omit it, or use <code>"none"</code>, to start with both panes visible. The authored markup still contains both panes.</p>
 <figure><a class="screenshot-link" href="assets/screenshots/11-workbench-overview.png"><img src="assets/screenshots/11-workbench-overview.png" alt="Project Workbench with the file pane widened and the editor still visible"></a><figcaption>Project Workbench with the file pane widened and the editor still visible</figcaption></figure>
-
 <h2>Related reading</h2>
 <p>See the <a href="https://github.com/tomp502/Gubb/blob/main/samples/ProjectWorkbench/workbench.html">Workbench panes</a> and <a href="layout.html">resizable layout</a>. See the <a href="api/Gubb.Controls.SplitContainer.html">SplitContainer API</a> for member details.</p>
     <section aria-labelledby="gallery-source-heading"><h2 id="gallery-source-heading">In the Gallery</h2><p>The SplitContainer separates two resizable panes.</p><details><summary>View Gallery HTML and C# example</summary><pre><code class="language-html" data-example="split-container.html">&lt;div id=&quot;gallery-split&quot; data-gubb-splitcontainer=&quot;true&quot; data-gubb-orientation=&quot;left-right&quot; class=&quot;combined-split&quot;&gt;

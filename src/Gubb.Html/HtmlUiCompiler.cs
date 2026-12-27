@@ -1537,6 +1537,7 @@ public static class HtmlUiCompiler
             var expanderAttribute = e.Attributes.GetValueOrDefault("data-gubb-expander");
             bool isExpander = isDetails || expanderAttribute is not null;
             bool isToolBar = HasExplicitKind("toolbar", out var toolBarAttribute);
+            bool? toolBarOverflowEnabled = ParseBooleanAttribute(e, "data-gubb-overflow");
             bool isLinkLabel = HasExplicitKind("linklabel", out var linkLabelAttribute);
             bool isSplitButton = HasExplicitKind("splitbutton", out var splitButtonAttribute);
             bool isComboBox = HasExplicitKind("combobox", out var comboBoxAttribute);
@@ -1603,6 +1604,7 @@ public static class HtmlUiCompiler
             }
             bool isScrollPanel = HasExplicitKind("scrollpanel", out var scrollPanelAttribute);
             string? selectedTime = null;
+            string? timePrecision = null;
             RgbColor? selectedColour = null;
             DateOnly? selectedDate = null;
             string? calendarModel = null;
@@ -1648,9 +1650,17 @@ public static class HtmlUiCompiler
                 {
                     if (!e.Attributes.TryGetValue("data-gubb-selected-time", out var selectedTimeAttribute))
                         Fail(marker.Offset, "A TimePicker requires data-gubb-selected-time.");
-                    if (!CompiledUiCodec.TryParseCanonicalTime(selectedTimeAttribute!.Value, out _))
+                    if (!CompiledUiCodec.TryParseCanonicalTime(selectedTimeAttribute!.Value, out TimeOnly parsedTime))
                         Fail(selectedTimeAttribute!.Offset, "data-gubb-selected-time must use exact 24-hour HH:mm:ss form.");
                     selectedTime = selectedTimeAttribute!.Value;
+                    if (e.Attributes.TryGetValue("data-gubb-time-precision", out Attribute? precisionAttribute))
+                    {
+                        if (precisionAttribute.Value is not ("minutes" or "seconds"))
+                            Fail(precisionAttribute.Offset, "data-gubb-time-precision must be exactly \"minutes\" or \"seconds\".");
+                        timePrecision = precisionAttribute.Value;
+                        if (timePrecision == "minutes" && parsedTime.Second != 0)
+                            Fail(selectedTimeAttribute!.Offset, "A TimePicker with minutes precision requires zero seconds in data-gubb-selected-time.");
+                    }
                 }
                 else
                 {
@@ -1892,7 +1902,7 @@ public static class HtmlUiCompiler
             if (isTabView && (string.IsNullOrWhiteSpace(GetNullable(e, "id"))))
                 Fail(e.Attributes.GetValueOrDefault("id")?.Offset ?? e.Offset, "A TabView requires a non-blank id.");
             string kind = explicitKind?.Kind ?? (isFieldsetGroupBox ? "groupbox" : isDetails ? "expander" : tag switch { "img" => "image", "div" or "section" or "article" or "main" or "header" or "footer" or "nav" or "aside" or "blockquote" or "ul" or "ol" or "li" or "p" or "pre" or "code" or "span" or "br" or "hr" or "kbd" or "samp" or "dl" or "dt" or "dd" or "figure" or "figcaption" or "table" or "colgroup" or "col" or "thead" or "tbody" or "tfoot" or "tr" or "td" or "th" => "element", "label" or "h1" or "h2" or "h3" or "h4" or "h5" or "h6" => "label", "input" => rangeInput ? "slider" : buttonInput ? "button" : checkboxInput ? "checkbox" : radioInput ? "radiobutton" : "textbox", "textarea" => "textarea", "button" => "button", "progress" => "progress", "select" => "select", _ => throw Error(e.Offset, $"Unsupported element <{tag}>.") });
-            var allowed = isSplitButton ? new[] { "id", "class", "style", "data-gubb-splitbutton", "onclick", "data-gubb-on-click", "disabled", "tabindex", "autofocus" } : isComponent ? new[] { "id", "class", "style", "data-gubb-component" } : isFileBrowser ? new[] { "id", "class", "style", "data-gubb-filebrowser" } : (isPropertyGrid || isDataGrid || isRichTextView || isStatusBar) ? new[] { "id", "class", "style", isPropertyGrid ? "data-gubb-propertygrid" : isDataGrid ? "data-gubb-datagrid" : isRichTextView ? "data-gubb-richtextview" : "data-gubb-statusbar", (isPropertyGrid ? "data-gubb-propertygrid" : isDataGrid ? "data-gubb-datagrid" : isRichTextView ? "data-gubb-richtextview" : "data-gubb-statusbar") + "-model" } : isDomainUpDown ? new[] { "id", "class", "style", "data-gubb-domainupdown", "data-gubb-domainupdown-model" } : isBarChart ? new[] { "id", "class", "style", "data-gubb-barchart", "data-gubb-barchart-model" } : isColourField ? new[] { "id", "class", "style", "data-gubb-colourfield", "data-gubb-text" } : isScrollPanel ? new[] { "id", "class", "style", "data-gubb-scrollpanel", "data-gubb-viewport-height" } : isListView ? new[] { "id", "class", "style", "data-gubb-listview", "data-gubb-listview-model", "data-gubb-is-enabled", "data-gubb-is-tab-stop" } : isLinkLabel ? new[] { "id", "class", "style", "data-gubb-linklabel", "onclick", "data-gubb-on-click" } : isComboBox ? new[] { "id", "class", "style", "data-gubb-combobox", "data-gubb-text", "data-gubb-suggestions", "data-gubb-on-value-changed" } : isToolBar ? new[] { "id", "class", "style", "data-gubb-toolbar" } : tag switch { "input" when rangeInput => new[] { "id", "class", "type", "value", "min", "max", "step", "style", "disabled", "tabindex" }, "input" when buttonInput => new[] { "id", "class", "type", "value", "onclick", "data-gubb-on-click", "style", "disabled", "tabindex", "data-gubb-default", "data-gubb-cancel" }, "input" when checkboxInput => new[] { "id", "class", "type", "checked", "style", "disabled", "tabindex" }, "input" when radioInput => new[] { "id", "class", "type", "data-gubb-group", "checked", "style", "disabled", "tabindex" }, "input" => new[] { "id", "class", "type", "value", "placeholder", "maxlength", "size", "data-gubb-on-text-changed", "style", "disabled", "readonly", "tabindex" }, "textarea" => new[] { "id", "class", "wrap", "placeholder", "maxlength", "style", "disabled", "readonly", "tabindex" }, "button" => new[] { "id", "class", "type", "onclick", "data-gubb-on-click", "style", "disabled", "tabindex", "data-gubb-default", "data-gubb-cancel" }, "progress" => new[] { "id", "class", "value", "max", "style", "data-gubb-is-enabled" }, "select" => new[] { "id", "class", "style", "disabled", "tabindex", "data-gubb-on-selection-changed" }, "div" when isSplitContainer => new[] { "id", "class", "style", "data-gubb-splitcontainer", "data-gubb-orientation", "data-gubb-preferred-first-size", "data-gubb-first-pane-minimum", "data-gubb-second-pane-minimum", "data-gubb-divider-thickness" }, "ul" when isListBox => new[] { "id", "class", "style", "data-gubb-listbox", "data-gubb-selected-index", "data-gubb-is-enabled", "data-gubb-is-tab-stop" }, "div" when isTreeView => new[] { "id", "class", "style", "data-gubb-treeview", "data-gubb-selected-node", "data-gubb-is-enabled", "data-gubb-is-tab-stop" }, "div" when isNumericUpDown => new[] { "id", "class", "style", "data-gubb-numericupdown", "data-gubb-value", "data-gubb-minimum", "data-gubb-maximum", "data-gubb-increment", "data-gubb-is-enabled", "data-gubb-is-tab-stop", "data-gubb-on-value-changed" }, "div" when isTabView => new[] { "id", "class", "style", "data-gubb-tabview", "data-gubb-selected-index", "data-gubb-show-close-buttons", "data-gubb-allow-reordering" }, "div" when isExpander => new[] { "id", "class", "style", "data-gubb-expander", "data-gubb-caption", "data-gubb-is-expanded" }, "fieldset" when isFieldsetGroupBox => new[] { "id", "class", "style" }, "div" when isGroupBox => new[] { "id", "class", "style", "data-gubb-groupbox", "data-gubb-caption" }, "div" when tabViewPage => new[] { "id", "class", "style", "data-gubb-instance", "data-gubb-tab-title" }, "div" => new[] { "id", "class", "style", "data-gubb-instance" }, "label" => new[] { "id", "class", "style", "for", "data-gubb-is-enabled" }, "td" or "th" => new[] { "id", "class", "style", "colspan", "rowspan" }, "colgroup" or "col" => new[] { "id", "class", "style", "span" }, _ => new[] { "id", "class", "style" } };
+            var allowed = isSplitButton ? new[] { "id", "class", "style", "data-gubb-splitbutton", "onclick", "data-gubb-on-click", "disabled", "tabindex", "autofocus" } : isComponent ? new[] { "id", "class", "style", "data-gubb-component" } : isFileBrowser ? new[] { "id", "class", "style", "data-gubb-filebrowser" } : (isPropertyGrid || isDataGrid || isRichTextView || isStatusBar) ? new[] { "id", "class", "style", isPropertyGrid ? "data-gubb-propertygrid" : isDataGrid ? "data-gubb-datagrid" : isRichTextView ? "data-gubb-richtextview" : "data-gubb-statusbar", (isPropertyGrid ? "data-gubb-propertygrid" : isDataGrid ? "data-gubb-datagrid" : isRichTextView ? "data-gubb-richtextview" : "data-gubb-statusbar") + "-model" } : isDomainUpDown ? new[] { "id", "class", "style", "data-gubb-domainupdown", "data-gubb-domainupdown-model" } : isBarChart ? new[] { "id", "class", "style", "data-gubb-barchart", "data-gubb-barchart-model" } : isColourField ? new[] { "id", "class", "style", "data-gubb-colourfield", "data-gubb-text" } : isScrollPanel ? new[] { "id", "class", "style", "data-gubb-scrollpanel", "data-gubb-viewport-height" } : isListView ? new[] { "id", "class", "style", "data-gubb-listview", "data-gubb-listview-model", "data-gubb-is-enabled", "data-gubb-is-tab-stop" } : isLinkLabel ? new[] { "id", "class", "style", "data-gubb-linklabel", "onclick", "data-gubb-on-click" } : isComboBox ? new[] { "id", "class", "style", "data-gubb-combobox", "data-gubb-text", "data-gubb-suggestions", "data-gubb-on-value-changed" } : isToolBar ? new[] { "id", "class", "style", "data-gubb-toolbar", "data-gubb-overflow" } : tag switch { "input" when rangeInput => new[] { "id", "class", "type", "value", "min", "max", "step", "style", "disabled", "tabindex" }, "input" when buttonInput => new[] { "id", "class", "type", "value", "onclick", "data-gubb-on-click", "style", "disabled", "tabindex", "data-gubb-default", "data-gubb-cancel" }, "input" when checkboxInput => new[] { "id", "class", "type", "checked", "style", "disabled", "tabindex" }, "input" when radioInput => new[] { "id", "class", "type", "data-gubb-group", "checked", "style", "disabled", "tabindex" }, "input" => new[] { "id", "class", "type", "value", "placeholder", "maxlength", "size", "data-gubb-on-text-changed", "style", "disabled", "readonly", "tabindex" }, "textarea" => new[] { "id", "class", "wrap", "placeholder", "maxlength", "style", "disabled", "readonly", "tabindex" }, "button" => new[] { "id", "class", "type", "onclick", "data-gubb-on-click", "style", "disabled", "tabindex", "data-gubb-default", "data-gubb-cancel" }, "progress" => new[] { "id", "class", "value", "max", "style", "data-gubb-is-enabled" }, "select" => new[] { "id", "class", "style", "disabled", "tabindex", "data-gubb-on-selection-changed" }, "div" when isSplitContainer => new[] { "id", "class", "style", "data-gubb-splitcontainer", "data-gubb-orientation", "data-gubb-collapsed-pane", "data-gubb-preferred-first-size", "data-gubb-first-pane-minimum", "data-gubb-second-pane-minimum", "data-gubb-divider-thickness" }, "ul" when isListBox => new[] { "id", "class", "style", "data-gubb-listbox", "data-gubb-selected-index", "data-gubb-is-enabled", "data-gubb-is-tab-stop" }, "div" when isTreeView => new[] { "id", "class", "style", "data-gubb-treeview", "data-gubb-selected-node", "data-gubb-is-enabled", "data-gubb-is-tab-stop" }, "div" when isNumericUpDown => new[] { "id", "class", "style", "data-gubb-numericupdown", "data-gubb-value", "data-gubb-minimum", "data-gubb-maximum", "data-gubb-increment", "data-gubb-is-enabled", "data-gubb-is-tab-stop", "data-gubb-on-value-changed" }, "div" when isTabView => new[] { "id", "class", "style", "data-gubb-tabview", "data-gubb-selected-index", "data-gubb-show-close-buttons", "data-gubb-allow-reordering" }, "div" when isExpander => new[] { "id", "class", "style", "data-gubb-expander", "data-gubb-caption", "data-gubb-is-expanded" }, "fieldset" when isFieldsetGroupBox => new[] { "id", "class", "style" }, "div" when isGroupBox => new[] { "id", "class", "style", "data-gubb-groupbox", "data-gubb-caption" }, "div" when tabViewPage => new[] { "id", "class", "style", "data-gubb-instance", "data-gubb-tab-title" }, "div" => new[] { "id", "class", "style", "data-gubb-instance" }, "label" => new[] { "id", "class", "style", "for", "data-gubb-is-enabled" }, "td" or "th" => new[] { "id", "class", "style", "colspan", "rowspan" }, "colgroup" or "col" => new[] { "id", "class", "style", "span" }, _ => new[] { "id", "class", "style" } };
             if (isDataGrid) allowed = allowed.Concat(["data-gubb-row-key"]).ToArray();
             if (tag == "select") allowed = allowed.Concat(["data-gubb-option-text", "data-gubb-option-value", "data-gubb-option-selector"]).ToArray();
             if (isScrollPanel) allowed = [.. allowed, "data-gubb-horizontal-scroll-bar"];
@@ -1923,7 +1933,7 @@ public static class HtmlUiCompiler
             if (isToggleButton) allowed = ["id", "class", "style", "data-gubb-togglebutton", "data-gubb-is-checked", "disabled", "tabindex"];
             if (isTimePicker)
             {
-                allowed = ["id", "class", "style", "data-gubb-timepicker", "data-gubb-selected-time", "data-gubb-picker-mode"];
+                allowed = ["id", "class", "style", "data-gubb-timepicker", "data-gubb-selected-time", "data-gubb-picker-mode", "data-gubb-time-precision"];
             }
             if (isColourPicker)
             {
@@ -2038,6 +2048,7 @@ public static class HtmlUiCompiler
                     Fail(e.Offset, "NumericUpDown bounds must be ordered, value must be in range, and increment must be positive.");
             }
             string? splitOrientation = null;
+            string? splitCollapsedPane = null;
             double? splitPreferredFirstSize = null, splitFirstMinimum = null, splitSecondMinimum = null, splitDividerThickness = null;
             if (isSplitContainer)
             {
@@ -2051,6 +2062,12 @@ public static class HtmlUiCompiler
                 splitFirstMinimum = ParseSplitNumber(e, "data-gubb-first-pane-minimum", positive: false);
                 splitSecondMinimum = ParseSplitNumber(e, "data-gubb-second-pane-minimum", positive: false);
                 splitDividerThickness = ParseSplitNumber(e, "data-gubb-divider-thickness", positive: true);
+                if (e.Attributes.TryGetValue("data-gubb-collapsed-pane", out var collapsedPaneAttribute))
+                {
+                    splitCollapsedPane = collapsedPaneAttribute.Value;
+                    if (splitCollapsedPane is not ("none" or "first" or "second"))
+                        Fail(collapsedPaneAttribute.Offset, "data-gubb-collapsed-pane must be exactly \"none\", \"first\", or \"second\".");
+                }
                 var directText = e.Content.OfType<TextPart>().Where(text => !IsHtmlWhitespaceOnly(text.Value)).ToArray();
                 if (directText.Length != 0) Fail(directText[0].Offset, "A SplitContainer accepts only two direct div panes and ASCII formatting whitespace.");
                 var panes = e.Content.OfType<Element>().ToArray();
@@ -2346,6 +2363,8 @@ public static class HtmlUiCompiler
                 properties.Add(new("viewport-id", CompiledValue.From(scrollBarTarget!)));
                 properties.Add(new("orientation", CompiledValue.From(scrollBarOrientation!)));
             }
+            if (isToolBar && toolBarOverflowEnabled is bool overflowEnabled)
+                properties.Add(new("overflow-enabled", CompiledValue.From(overflowEnabled)));
             if (isFieldsetGroupBox && e.Legend is not null)
                 properties.Add(new("caption", CompiledValue.From(fieldsetCaption!)));
             else if (isGroupBox && e.Attributes.TryGetValue("data-gubb-caption", out var captionAttribute))
@@ -2370,6 +2389,7 @@ public static class HtmlUiCompiler
                 if (splitFirstMinimum is double firstMinimum) properties.Add(new("first-pane-minimum", CompiledValue.From(firstMinimum)));
                 if (splitSecondMinimum is double secondMinimum) properties.Add(new("second-pane-minimum", CompiledValue.From(secondMinimum)));
                 if (splitDividerThickness is double dividerThickness) properties.Add(new("divider-thickness", CompiledValue.From(dividerThickness)));
+                if (splitCollapsedPane is not null) properties.Add(new("collapsed-pane", CompiledValue.From(splitCollapsedPane)));
             }
             TreeViewModel? treeViewModel = isTreeView ? ParseTreeViewModel(e) : null;
             ListBoxModel? listBoxModel = isListBox ? ParseListBoxModel(e) : null;
@@ -2485,6 +2505,7 @@ public static class HtmlUiCompiler
                     Fail(colourFieldTextAttribute.Offset, "data-gubb-text must be well-formed single-line text without control characters or Unicode line separators.");
                 properties.Add(new("text", CompiledValue.From(colourFieldTextAttribute.Value)));
             }
+            if (timePrecision is not null) properties.Add(new("time-precision", CompiledValue.From(timePrecision)));
             if (selectedTime is not null) properties.Add(new("selected-time", CompiledValue.From(selectedTime)));
             if (pickerModeAttribute is not null) properties.Add(new("picker-mode", CompiledValue.From(pickerModeAttribute.Value)));
             if (selectedColour is RgbColor colourPickerValue)

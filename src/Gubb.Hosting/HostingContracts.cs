@@ -2661,6 +2661,7 @@ public sealed partial class UiWindow : IDisposable
         if (_content.MessageDialog is not null && _context.IsOpening && _geometry is not null &&
             ApplyGeometry(native.ReadGeometry(), out _) && _geometry is { } refreshedGeometry)
             UpdateCoordinator(refreshedGeometry.Public.ContentBounds);
+        SynchroniseToolBarOverflowRegistrations(Content.Root);
         if (_state != UiWindowState.Open)
             throw new InvalidOperationException("The window closed while it was being initialised.");
     }
@@ -2782,9 +2783,15 @@ public sealed partial class UiWindow : IDisposable
                 return AbortedPaintOutcome();
         }
         AdvanceMiddleClickTextAutoScroll(Stopwatch.GetTimestamp());
+        if (_dragDrop.AdvanceEdgeScroll(transitionTimestamp) && _geometry is { } edgeScrollGeometry)
+        {
+            UpdateCoordinator(edgeScrollGeometry.Public.ContentBounds);
+            if (_state != UiWindowState.Open || _context.IsRetained)
+                return AbortedPaintOutcome();
+        }
+        long dragSession = _dragDrop.SessionId;
         UiGeometrySnapshot renderGeometry = _geometry ?? freshGeometry;
         ControlCoordinator presentationCoordinator = _coordinator!;
-        long dragSession = _dragDrop.SessionId;
         using ICapturedDrawingFrame frame = CaptureWindowContentFrame(renderGeometry, transitionTimestamp,
             out bool requestsNextFrame, out long capturedVisualSerial);
         if (_state != UiWindowState.Open || _context.IsRetained || !ReferenceEquals(renderGeometry, _geometry))
@@ -3193,9 +3200,11 @@ public sealed partial class UiWindow : IDisposable
             ? preparation.Update(Content.Root, coordinator, bounds, Content.Arrange)
             : null;
         if (coordinator is not null && preparation is null) coordinator.Update(bounds, Content.Arrange);
+        if (coordinator is not null) RetireDetachedFileDropTargets(coordinator);
         if (minimum is { } size) UpdateWindowMinimumContentSize(size.Width, size.Height);
         ApplyPendingWindowMinimumContentSize();
         RefreshFormDefaultCue();
+        RetireObsoleteToolBarOverflowMenu();
     }
 
     private void UpdateWindowMinimumContentSize(double width, double height)
@@ -3434,6 +3443,8 @@ public sealed partial class UiWindow : IDisposable
     {
         ControlCoordinator? coordinator = _coordinator;
         UiGeometrySnapshot? geometry = _geometry;
+        if (kind.HasFlag(UiChangeKind.Structure)) SynchroniseToolBarOverflowRegistrations(origin);
+        RetireObsoleteToolBarOverflowMenu();
         bool deferPaint = kind == UiChangeKind.State && _collectingStatePaintDeferral &&
             coordinator is not null && geometry is not null && CanDeferStatePaintSurface(geometry);
         if (deferPaint)
@@ -3526,6 +3537,7 @@ public sealed partial class UiWindow : IDisposable
             demand.ContinuousRendering && _coordinator?.IsDrawablePlacement(control) == true;
         bool enabled = _state == UiWindowState.Open && (_coordinator?.HasActiveTransitions == true || hostedControlDemand ||
             _contentNextFrameDemand ||
+            _dragDrop.HasEdgeScrollDemand ||
             HasDrawableStatusBarTransitionDemand() || HasMiddleClickTextAutoScrollDemand() || HasDrawableToolTipTransitionDemand());
         _native?.SetContinuousRendering(enabled);
     }

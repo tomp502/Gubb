@@ -3,9 +3,12 @@ using System.Reflection;
 using System.Runtime.Loader;
 using System.Text;
 using Gubb.Compilation;
+using Gubb.Contracts.Hosting;
 using Gubb.Designer;
+using Gubb.Hosting;
 using Gubb.Html;
 using NUnit.Framework;
+using PrivateRunSnapshot = Gubb.Designer.PrivateRunSnapshot;
 
 namespace Gubb.Project.Tests;
 
@@ -92,6 +95,90 @@ public sealed class PublishedApplicationAssetAcceptanceTests
             Assert.That(File.ReadAllBytes(trackedResource), Is.EqualTo(trackedDefault),
                 "Candidate publishing must not modify the tracked default resource.");
         }
+    }
+
+    [Test]
+    [Explicit("Publishes ProjectWorkbench with the applied Designer Run snapshot and checks its private resource.")]
+    public async Task ExplicitConfiguredWorkbenchPublishEmbedsOnlyThePrivateRunSnapshot()
+    {
+        Assert.That(OperatingSystem.IsWindows(), Is.True,
+            "ProjectWorkbench publishes the Win32 Release configuration.");
+
+        string root = FindRepositoryRoot();
+        string project = Path.Combine(root, "samples", "ProjectWorkbench", "Gubb.ProjectWorkbench.csproj");
+        using var temporary = new TemporaryDirectory();
+        string appCssPath = Path.Combine(temporary.Path, "app.css");
+        string frameCssPath = Path.Combine(temporary.Path, "frame.css");
+        CompiledUiDescription form = HtmlUiCompiler.Compile("<div id=\"root\">Candidate</div>",
+            Path.Combine(temporary.Path, "candidate.html"), includeSourceMap: true);
+        CompiledUiDescription appCss = HtmlUiCompiler.Compile("<style>div { color: #123456; }</style><div></div>",
+            appCssPath, includeSourceMap: false);
+        CompiledUiDescription frameCss = HtmlUiCompiler.Compile("<style>div { padding: 3px; }</style><div></div>",
+            frameCssPath, includeSourceMap: false);
+        var expected = new PrivateRunSnapshot(1, PrivateRunSnapshot.EncodeCompiledDescription(form),
+            "Candidate Workbench", "Gubb Dark", UiFrameMode.Frameless, 760, 520,
+            PrivateRunSnapshot.EncodeCompiledDescription(appCss), PrivateRunSnapshot.EncodeCompiledDescription(frameCss));
+        byte[] expectedBytes = expected.Encode();
+        WorkbenchPublishResult? publish = null;
+
+        try
+        {
+            publish = await WorkbenchRun.PublishAsync(project, expected);
+            Assert.That(publish.Succeeded, Is.True,
+                $"Configured Workbench publish failed at {publish.FailedStep}: {publish.Error}. Log: {publish.LogPath}");
+
+            string publishedAssembly = Path.Combine(publish.OutputDirectory, "Gubb.ProjectWorkbench.dll");
+            var context = new AssemblyLoadContext("published-workbench-private-run-" + Guid.NewGuid(), isCollectible: true);
+            try
+            {
+                using var assemblyBytes = new MemoryStream(File.ReadAllBytes(publishedAssembly));
+                Assembly assembly = context.LoadFromStream(assemblyBytes);
+                Assert.That(assembly.GetManifestResourceNames(), Is.EquivalentTo(["Gubb.ProjectWorkbench.private-run.json"]));
+                using Stream resource = assembly.GetManifestResourceStream("Gubb.ProjectWorkbench.private-run.json")
+                    ?? throw new AssertionException("Missing the configured private Run resource.");
+                using var contents = new MemoryStream();
+                resource.CopyTo(contents);
+                Assert.That(contents.ToArray(), Is.EqualTo(expectedBytes));
+                Assert.That(PrivateRunSnapshot.Read(contents.ToArray()).Encode(), Is.EqualTo(expectedBytes));
+            }
+            finally { context.Unload(); }
+        }
+        finally
+        {
+            if (publish is not null)
+            {
+                string outputDirectory = Path.GetFullPath(publish.OutputDirectory);
+                string? publishRoot = Directory.GetParent(outputDirectory)?.FullName;
+                string tempRoot = Path.TrimEndingDirectorySeparator(Path.GetFullPath(Path.GetTempPath()));
+                bool isExpectedOutput = string.Equals(Path.GetFileName(outputDirectory), "publish", StringComparison.Ordinal) &&
+                    publishRoot is not null && Path.GetFileName(publishRoot).StartsWith("Gubb.ProjectWorkbench-", StringComparison.Ordinal) &&
+                    string.Equals(Path.TrimEndingDirectorySeparator(Path.GetDirectoryName(publishRoot) ?? string.Empty), tempRoot,
+                        OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal);
+                if (isExpectedOutput && Directory.Exists(publishRoot!)) Directory.Delete(publishRoot!, recursive: true);
+            }
+        }
+    }
+
+    [Test]
+    public void PrivateRunSnapshotKeepsAbsentAndExplicitCssOverridesDistinct()
+    {
+        CompiledUiDescription form = HtmlUiCompiler.Compile("<div></div>", "form.html", includeSourceMap: false);
+        CompiledUiDescription explicitEmptyCss = HtmlUiCompiler.Compile("<div></div>", "empty-override.html", includeSourceMap: false);
+        var noOverrides = PrivateRunSnapshot.Create(form, "Workbench", "Gubb Light", UiFrameMode.GubbDrawn,
+            800, 600, null, null);
+        var appOnly = PrivateRunSnapshot.Create(form, "Workbench", "Gubb Light", UiFrameMode.GubbDrawn,
+            800, 600, explicitEmptyCss, null);
+        var sharedSource = PrivateRunSnapshot.Create(form, "Workbench", "Gubb Light", UiFrameMode.GubbDrawn,
+            800, 600, explicitEmptyCss, explicitEmptyCss);
+
+        Assert.That(noOverrides.BuildAppThemeSheets(), Has.Length.EqualTo(1));
+        Assert.That(noOverrides.BuildFrameThemeSheets(), Is.Null);
+        Assert.That(appOnly.BuildAppThemeSheets(), Has.Length.EqualTo(2));
+        Assert.That(appOnly.BuildFrameThemeSheets(), Is.Null);
+        Assert.That(sharedSource.BuildAppThemeSheets(), Has.Length.EqualTo(2));
+        Assert.That(sharedSource.BuildFrameThemeSheets(), Has.Length.EqualTo(2));
+        Assert.That(sharedSource.AppThemeCss, Is.SameAs(sharedSource.FrameCss));
+        Assert.That(PrivateRunSnapshot.Read(sharedSource.Encode()).Encode(), Is.EqualTo(sharedSource.Encode()));
     }
 
     [Test]

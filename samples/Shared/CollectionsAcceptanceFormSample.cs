@@ -22,17 +22,23 @@ internal sealed class CollectionsAcceptanceFormSample : IDisposable
         Root.LocalStyle.Set(LayoutProperties.PaddingLeft, 8d);
 
         var treeReadout = Readout("tree-readout", "Tree: ready");
-        var tree = new TreeView { Id = "acceptance-tree" };
+        var tree = new TreeView { Id = "acceptance-tree", LabelEdit = true };
         tree.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(96));
         tree.LocalStyle.Set(LayoutProperties.MinHeight, LayoutLength.Pixels(96));
         tree.LocalStyle.Set(LayoutProperties.FlexBasis, LayoutLength.Pixels(96));
         tree.ViewportStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(96));
-        var branch = new TreeNode("Branch", "branch");
+        var branch = new TreeNode("Branch", "branch") { IsExpanded = true };
         TreeNode childA = new("Child A", "child-a");
         branch.AddNode(childA);
         tree.AddNode(branch);
         tree.Caption(childA)!.Id = "tree-child-a";
         tree.SelectionChanged += (_, e) => treeReadout.Text = e.NewNode is null ? "Tree: no selection" : $"Tree selected: {e.NewNode.Text}";
+        tree.LabelEditRequested += (_, e) =>
+        {
+            if (string.IsNullOrWhiteSpace(e.ProposedText)) return;
+            e.Node.Text = e.ProposedText;
+            treeReadout.Text = $"Tree renamed: {e.OriginalText} → {e.ProposedText}";
+        };
         var appendTree = new Button("Append tree child") { Id = "append-tree-child" };
         appendTree.Click += (_, _) =>
         {

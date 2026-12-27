@@ -22,4 +22,23 @@ public sealed class ToolBarChildDiagnosticConformanceTests
         Assert.That(error.Message, Is.EqualTo(
             $"toolbar.html(1,{unsupported.IndexOf("<button id=\"toggle\"", StringComparison.Ordinal) + 1}): A ToolBar accepts only ordinary direct Button elements and ASCII formatting whitespace."));
     }
+
+    [Test]
+    public void ToolBar_overflow_attribute_compiles_as_an_optional_boolean_property()
+    {
+        const string enabledSource = "<div><div id=\"tools\" data-gubb-toolbar=\"true\" data-gubb-overflow=\"true\"><button id=\"save\">Save</button></div></div>";
+        CompiledPropertyValue enabled = HtmlUiCompiler.Compile(enabledSource, "toolbar.html")
+            .Nodes.Single(node => node.Kind == "toolbar").Properties.Single();
+        Assert.That(enabled.Key, Is.EqualTo("overflow-enabled"));
+        Assert.That(enabled.Value.Kind, Is.EqualTo(CompiledValueKind.Boolean));
+        Assert.That(enabled.Value.Value, Is.EqualTo(true));
+
+        const string disabledSource = "<div><div id=\"tools\" data-gubb-toolbar=\"true\" data-gubb-overflow=\"false\"><button id=\"save\">Save</button></div></div>";
+        CompiledPropertyValue disabled = HtmlUiCompiler.Compile(disabledSource, "toolbar.html")
+            .Nodes.Single(node => node.Kind == "toolbar").Properties.Single();
+        Assert.That(disabled.Value.Value, Is.EqualTo(false));
+
+        const string invalidSource = "<div><div id=\"tools\" data-gubb-toolbar=\"true\" data-gubb-overflow=\"yes\"><button id=\"save\">Save</button></div></div>";
+        Assert.Throws<HtmlCompilationException>(() => HtmlUiCompiler.Compile(invalidSource, "toolbar.html"));
+    }
 }

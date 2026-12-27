@@ -12,6 +12,211 @@ namespace Gubb.Tests;
 public sealed class GridToolbarKeyboardCoverageTests
 {
     [Test]
+    public void DataGrid_boolean_and_fixed_choice_columns_edit_one_validated_string_draft()
+    {
+        string[] choices = ["New", "Sent"];
+        var grid = new DataGrid(
+            [new DataGridColumn("Name", 120), DataGridColumn.CheckBox("Enabled", 80),
+                DataGridColumn.FixedChoice("Status", 120, choices)],
+            [["Ada", "false", "New"]]);
+        choices[0] = "Changed after construction";
+        var root = new UiRoot();
+        root.AddChild(grid);
+        using var coordinator = new ControlCoordinator(root, static () => { },
+            prepareText: MeasureText, measureText: MeasureMetrics);
+        coordinator.SetKeyboardFocus(true);
+        coordinator.Update(new LogicalBounds(0, 0, 400, 180));
+
+        int validations = 0;
+        int changes = 0;
+        bool rejectSent = true;
+        grid.CellValidating += (_, args) =>
+        {
+            validations++;
+            if (rejectSent && args.DraftText == "Sent") args.Reject("Choose a different status.");
+        };
+        grid.CellChanged += (_, _) => changes++;
+
+        Assert.That(grid.SelectCell(0, 1), Is.True);
+        Assert.That(grid.GetCellText(0, 1), Is.EqualTo("false"));
+        Assert.That(grid.SelectCell(0, 1, beginEdit: true), Is.True);
+        Assert.That(grid.TestingMountedCellEditorCount, Is.EqualTo(1));
+        CheckBox checkboxEditor = (CheckBox)grid.GetFocusCellTarget(0, 1)!;
+        Focus(coordinator, checkboxEditor);
+        coordinator.SpacePressed(isRepeat: false);
+        Assert.That(checkboxEditor.IsPressed, Is.True);
+        coordinator.SpaceReleased();
+        Assert.That(checkboxEditor.IsPressed, Is.False);
+        Assert.That(grid.GetCellText(0, 1), Is.EqualTo("false"));
+        Assert.That(grid.TestingDraftText, Is.EqualTo("true"));
+        Assert.That(validations, Is.Zero);
+        Assert.That(changes, Is.Zero);
+        Assert.That(grid.TryCommitEdit(), Is.True);
+        Assert.That(grid.GetCellText(0, 1), Is.EqualTo("true"));
+        Assert.That(grid.TestingMountedCellEditorCount, Is.Zero);
+        Assert.That(changes, Is.EqualTo(1));
+
+        Assert.That(grid.SelectCell(0, 2, beginEdit: true), Is.True);
+        Assert.That(grid.TestingMountedCellEditorCount, Is.EqualTo(1));
+        Assert.That(coordinator.TryRequestFocus(grid, static () => true), Is.True);
+        var dropDown = (DropDownList)grid.GetFocusCellTarget(0, 2)!;
+        Assert.That(dropDown.Options.Select(option => option.Text), Is.EqualTo(new[] { "New", "Sent" }));
+        dropDown.SelectedIndex = 1;
+        Assert.That(grid.GetCellText(0, 2), Is.EqualTo("New"));
+        Assert.That(grid.TestingDraftText, Is.EqualTo("Sent"));
+        Assert.That(validations, Is.EqualTo(1));
+        Assert.That(changes, Is.EqualTo(1));
+        Assert.That(grid.TryCommitEdit(), Is.False);
+        Assert.That(grid.HasPendingEdit, Is.True);
+        Assert.That(grid.GetCellText(0, 2), Is.EqualTo("New"));
+        Assert.Throws<ArgumentException>(() => grid.SetRows([["Grace", "true", "Unknown"]]));
+        Assert.Throws<ArgumentException>(() => grid.AddRow(["Grace", "yes", "Sent"]));
+        Assert.Throws<ArgumentException>(() => grid.SetCellText(0, 2, "Unknown"));
+        Assert.Throws<ArgumentException>(() => grid.TrySetKeyedRows(
+            [new DataGridKeyedRow("row-1", ["Grace", "true", "Unknown"])]));
+        Assert.That(grid.HasPendingEdit, Is.True);
+        Assert.That(grid.TestingDraftText, Is.EqualTo("Sent"));
+        Assert.That(grid.GetCellText(0, 2), Is.EqualTo("New"));
+        Assert.That(grid.RowCount, Is.EqualTo(1));
+
+        rejectSent = false;
+        dropDown.SelectedIndex = 0;
+        Assert.That(grid.TestingDraftText, Is.EqualTo("New"));
+        Assert.That(grid.TryCommitEdit(), Is.True);
+        Assert.That(grid.GetCellText(0, 2), Is.EqualTo("New"));
+        Assert.That(grid.TestingMountedCellEditorCount, Is.Zero);
+        Assert.That(validations, Is.EqualTo(3));
+        Assert.That(changes, Is.EqualTo(1));
+
+        Assert.Throws<ArgumentException>(() => grid.SetCellText(0, 1, "yes"));
+        Assert.Throws<ArgumentException>(() => grid.SetCellText(0, 2, "Unknown"));
+        Assert.That(grid.GetCellText(0, 1), Is.EqualTo("true"));
+        Assert.That(grid.GetCellText(0, 2), Is.EqualTo("New"));
+    }
+
+    [Test]
+    public void DataGrid_idle_boolean_cell_uses_checkbox_drawing_and_checked_theme_state()
+    {
+        RgbColor checkedMark = new(19, 137, 211);
+        var root = new UiRoot();
+        root.SetStyleSheets([new StyleSheet([new StyleRule("input.gubb-choice:checked:enabled",
+            new StyleDeclaration<RgbColor>(StyleProperties.Color,
+                StyleValue<RgbColor>.From(checkedMark)))])]);
+        var grid = new DataGrid([DataGridColumn.CheckBox("Enabled", 100)], [["false"]]);
+        root.AddChild(grid);
+        using var coordinator = new ControlCoordinator(root, static () => { },
+            prepareText: MeasureText, measureText: MeasureMetrics);
+        coordinator.Update(new LogicalBounds(0, 0, 240, 160));
+
+        Control display = grid.GetFocusCellTarget(0, 0)!;
+        Assert.That(display.HasClass("gubb-choice"), Is.True);
+        var uncheckedDrawing = (CheckBoxDrawing)display.CaptureDrawing();
+        Assert.That(uncheckedDrawing.IsChecked, Is.False);
+
+        grid.SetCellText(0, 0, "true");
+        coordinator.Update(new LogicalBounds(0, 0, 240, 160));
+        Assert.That(display.CheckedSelectorState, Is.True);
+        Assert.That(display.TryGetEffectiveStyle(StyleProperties.Color,
+            out EffectiveStyle<RgbColor> colourStyle), Is.True);
+        Assert.That(colourStyle.Value, Is.EqualTo(checkedMark));
+        var checkedDrawing = (CheckBoxDrawing)display.CaptureDrawing();
+        Assert.That(checkedDrawing.IsChecked, Is.True);
+        Assert.That(checkedDrawing.Foreground, Is.EqualTo(checkedMark));
+    }
+
+    [Test]
+    public void DataGrid_keyed_reveal_scrolls_both_viewports_without_changing_focus_or_selection()
+    {
+        var root = new UiRoot();
+        var grid = new DataGrid(
+            [new DataGridColumn("First", 120), new DataGridColumn("Second", 120)],
+            []);
+        grid.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(200));
+        grid.SetAllocatedHeight(120);
+
+        DataGridKeyedRow[] rows = Enumerable.Range(0, 30)
+            .Select(index => new DataGridKeyedRow(
+                $"row-{index}",
+                [$"first-{index}", $"second-{index}"]))
+            .ToArray();
+        Assert.That(grid.TrySetKeyedRows(rows), Is.True);
+
+        root.AddChild(grid);
+        using var coordinator = new ControlCoordinator(
+            root, static () => { }, prepareText: MeasureText, measureText: MeasureMetrics);
+        coordinator.SetKeyboardFocus(true);
+        coordinator.Update(new LogicalBounds(0, 0, 260, 180));
+
+        Control firstCell = grid.GetFocusCellTarget(0, 0)!;
+        Focus(coordinator, firstCell);
+        Assert.That(grid.TrySelectCell("row-0", 0), Is.True);
+
+        Assert.That(grid.TryRevealCell("row-25", 1), Is.True);
+        coordinator.Update(new LogicalBounds(0, 0, 260, 180));
+        coordinator.Update(new LogicalBounds(0, 0, 260, 180));
+        coordinator.Update(new LogicalBounds(0, 0, 260, 180));
+
+        Assert.That(grid.TestingVerticalOffset, Is.GreaterThan(0));
+        Assert.That(grid.TestingHorizontalOffset, Is.GreaterThan(0));
+        Assert.That(grid.TryGetTestingCell(25, 1, out Control? revealedCell, out _), Is.True);
+        Assert.That(revealedCell, Is.Not.Null);
+        Assert.That(grid.TryGetTestingHeader(1, out Label? header), Is.True);
+        Assert.That(coordinator.TryGetDisplayPlacement(revealedCell!, out LogicalBounds cellBounds, out _, requireEnabled: false), Is.True);
+        Assert.That(coordinator.TryGetDisplayPlacement(header!, out LogicalBounds headerBounds, out _, requireEnabled: false), Is.True);
+        Assert.That(cellBounds.X, Is.EqualTo(headerBounds.X).Within(1));
+        Assert.That(cellBounds.Right, Is.LessThanOrEqualTo(200));
+        Assert.That(grid.SelectedCell, Is.EqualTo((0, 0)));
+        Assert.That(coordinator.CaptureKeyboardFocus().Control, Is.SameAs(firstCell));
+        Assert.That(grid.TestingRealisedRowCount, Is.LessThan(30));
+
+        coordinator.Update(new LogicalBounds(0, 0, 260, 180));
+
+        Assert.That(coordinator.CaptureKeyboardFocus().Control, Is.SameAs(firstCell));
+        Assert.That(grid.SelectedCell, Is.EqualTo((0, 0)));
+    }
+
+    [Test]
+    public void DataGrid_keyed_reveal_retains_identity_and_failed_requests_do_not_replace_it()
+    {
+        var root = new UiRoot();
+        var grid = new DataGrid([new DataGridColumn("Value", 120)], []);
+        grid.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(200));
+        grid.SetAllocatedHeight(120);
+
+        DataGridKeyedRow[] rows = Enumerable.Range(0, 30)
+            .Select(index => new DataGridKeyedRow($"row-{index}", [$"value-{index}"]))
+            .ToArray();
+        Assert.That(grid.TrySetKeyedRows(rows), Is.True);
+
+        Assert.That(grid.TryRevealCell("row-20", 0), Is.True);
+        Assert.That(grid.TryRevealCell("missing", 0), Is.False);
+
+        root.AddChild(grid);
+        using var coordinator = new ControlCoordinator(
+            root, static () => { }, prepareText: MeasureText, measureText: MeasureMetrics);
+        coordinator.SetKeyboardFocus(true);
+        coordinator.Update(new LogicalBounds(0, 0, 260, 180));
+        coordinator.Update(new LogicalBounds(0, 0, 260, 180));
+
+        Assert.That(grid.TestingVerticalOffset, Is.GreaterThan(0));
+        Assert.That(grid.TryGetTestingCell(20, 0, out Control? revealedCell, out _), Is.True);
+        Assert.That(revealedCell, Is.Not.Null);
+        Assert.That(coordinator.TryGetDisplayPlacement(revealedCell!, out _, out _, requireEnabled: false), Is.True);
+
+        Assert.That(grid.TryRevealCell("row-20", 0), Is.True);
+        DataGridKeyedRow[] reordered = [rows[20], .. rows.Where((_, index) => index != 20)];
+        Assert.That(grid.TrySetKeyedRows(reordered), Is.True);
+
+        coordinator.Update(new LogicalBounds(0, 0, 260, 180));
+        coordinator.Update(new LogicalBounds(0, 0, 260, 180));
+
+        Assert.That(grid.TryGetTestingCell(0, 0, out Control? movedCell, out _), Is.True);
+        Assert.That(movedCell, Is.Not.Null);
+        Assert.That(coordinator.TryGetDisplayPlacement(movedCell!, out _, out _, requireEnabled: false), Is.True);
+        Assert.That(grid.TestingVerticalOffset, Is.Zero);
+    }
+
+    [Test]
     public void DataGrid_explicit_focus_rejects_empty_grid_without_publishing_selection()
     {
         var root = new UiRoot();
@@ -420,6 +625,156 @@ public sealed class GridToolbarKeyboardCoverageTests
             Assert.That(grid.GetFocusCellTarget(1, 1)!.HasClass("datagrid-cell-selected"), Is.True);
             Assert.That(coordinator.TestingFocusedControl, Is.Null);
         }
+    }
+
+    [Test]
+    public void DataGrid_explicit_focus_reveals_a_distant_selection_after_recycling_the_old_cell()
+    {
+        var root = new UiRoot();
+        var grid = new DataGrid([new DataGridColumn("Value", 120)], []);
+        grid.SetAllocatedHeight(120);
+        grid.TrySetKeyedRows(Enumerable.Range(0, 30)
+            .Select(index => new DataGridKeyedRow($"row-{index}", [$"value-{index}"])));
+        root.AddChild(grid);
+        using var coordinator = new ControlCoordinator(root, static () => { }, prepareText: MeasureText, measureText: MeasureMetrics);
+        var viewport = new LogicalBounds(0, 0, 600, 180);
+        coordinator.SetKeyboardFocus(true);
+        coordinator.Update(viewport);
+
+        Control oldDisplay = grid.GetFocusCellTarget(0, 0)!;
+        Focus(coordinator, oldDisplay);
+        var changes = new List<DataGridSelectionChangedEventArgs>();
+        grid.SelectionChanged += (_, args) => changes.Add(args);
+        Assert.That(grid.TrySelectCell("row-25", 0), Is.True);
+
+        Assert.That(grid.TestingVerticalOffset, Is.Zero);
+        Assert.That(grid.GetFocusCellTarget(25, 0), Is.Null);
+        Assert.That(changes, Has.Count.EqualTo(1));
+        Assert.That(coordinator.TestingFocusedControl, Is.SameAs(oldDisplay));
+
+        Assert.That(coordinator.TryRequestFocus(grid, static () => true), Is.True);
+
+        Control selectedDisplay = grid.GetFocusCellTarget(25, 0)!;
+        Assert.That(coordinator.TestingFocusedControl, Is.SameAs(selectedDisplay));
+        Assert.That(selectedDisplay.IsDisposed, Is.False);
+        Assert.That(oldDisplay.IsDisposed, Is.True);
+        Assert.That(grid.TestingVerticalOffset, Is.GreaterThan(0));
+        Assert.That(grid.TestingVerticalOffset, Is.GreaterThanOrEqualTo(25 * 32));
+        Assert.That(grid.IsLogicalFocusTargetOffscreen(), Is.False);
+        Assert.That(changes, Has.Count.EqualTo(1));
+        Assert.That(grid.HasPendingEdit, Is.False);
+    }
+
+    [Test]
+    public void DataGrid_first_arrow_after_application_selection_moves_from_the_selected_cell()
+    {
+        var root = new UiRoot();
+        var grid = new DataGrid([new DataGridColumn("Value", 120)], []);
+        grid.TrySetKeyedRows(Enumerable.Range(0, 5)
+            .Select(index => new DataGridKeyedRow($"row-{index}", [$"value-{index}"])));
+        root.AddChild(grid);
+        using var coordinator = new ControlCoordinator(root, static () => { }, prepareText: MeasureText, measureText: MeasureMetrics);
+        var viewport = new LogicalBounds(0, 0, 600, 180);
+        coordinator.SetKeyboardFocus(true);
+        coordinator.Update(viewport);
+        Control originalDisplay = grid.GetFocusCellTarget(0, 0)!;
+        Focus(coordinator, originalDisplay);
+        int selectionChanges = 0;
+        grid.SelectionChanged += (_, _) => selectionChanges++;
+
+        Assert.That(grid.TrySelectCell("row-2", 0), Is.True);
+        Assert.That(coordinator.TestingFocusedControl, Is.SameAs(originalDisplay));
+        Assert.That(grid.TestingVerticalOffset, Is.Zero);
+        Assert.That(selectionChanges, Is.EqualTo(1));
+
+        Assert.That(coordinator.HandleFocusedKey(EditorKey.Down, repeat: false, shift: false, control: false,
+            alt: false, super: false, shortcut: false), Is.True);
+
+        Assert.That(grid.SelectedCell, Is.EqualTo((3, 0)));
+        Assert.That(selectionChanges, Is.EqualTo(2));
+        Assert.That(coordinator.TestingFocusedControl, Is.SameAs(grid.GetFocusCellTarget(3, 0)));
+        Assert.That(grid.GetFocusCellTarget(0, 0), Is.SameAs(originalDisplay));
+
+        Control previousFocus = coordinator.TestingFocusedControl!;
+        Assert.That(grid.TrySelectCell("row-4", 0), Is.True);
+        Assert.That(coordinator.HandleFocusedKey(EditorKey.Down, repeat: false, shift: false, control: false,
+            alt: false, super: false, shortcut: false), Is.True);
+        Assert.That(grid.SelectedCell, Is.EqualTo((4, 0)));
+        Assert.That(selectionChanges, Is.EqualTo(3));
+        Assert.That(coordinator.TestingFocusedControl, Is.SameAs(previousFocus));
+    }
+
+    [Test]
+    [TestCase(2, true)]
+    [TestCase(2, false)]
+    [TestCase(25, true)]
+    [TestCase(25, false)]
+    public void DataGrid_first_edit_key_after_application_selection_edits_the_selected_row(int selectedRow, bool useEnter)
+    {
+        var root = new UiRoot();
+        var grid = new DataGrid([new DataGridColumn("Value", 120)], []);
+        grid.SetAllocatedHeight(120);
+        grid.TrySetKeyedRows(Enumerable.Range(0, 30)
+            .Select(index => new DataGridKeyedRow($"row-{index}", [$"value-{index}"])));
+        root.AddChild(grid);
+        using var coordinator = new ControlCoordinator(root, static () => { }, prepareText: MeasureText, measureText: MeasureMetrics);
+        var viewport = new LogicalBounds(0, 0, 600, 180);
+        coordinator.SetKeyboardFocus(true);
+        coordinator.Update(viewport);
+        Control originalDisplay = grid.GetFocusCellTarget(0, 0)!;
+        Focus(coordinator, originalDisplay);
+
+        Assert.That(grid.TrySelectCell($"row-{selectedRow}", 0), Is.True);
+        if (selectedRow == 25) Assert.That(grid.GetFocusCellTarget(selectedRow, 0), Is.Null);
+        else Assert.That(grid.GetFocusCellTarget(selectedRow, 0), Is.Not.Null);
+        Assert.That(coordinator.TestingFocusedControl, Is.SameAs(originalDisplay));
+        Assert.That(grid.TestingVerticalOffset, Is.Zero);
+
+        EditorKey key = useEnter ? EditorKey.Enter : EditorKey.F2;
+        Assert.That(coordinator.HandleFocusedKey(key, repeat: false, shift: false, control: false,
+            alt: false, super: false, shortcut: false), Is.True);
+        coordinator.Update(viewport);
+
+        TextBox editor = grid.GetFocusCellEditor(selectedRow, 0)!;
+        Assert.That(grid.SelectedCell, Is.EqualTo((selectedRow, 0)));
+        Assert.That(coordinator.TestingFocusedControl, Is.SameAs(editor));
+        Assert.That(grid.GetFocusCellEditor(selectedRow, 0), Is.SameAs(editor));
+        Assert.That(grid.IsLogicalFocusTargetOffscreen(), Is.False);
+        Assert.That(grid.HasPendingEdit, Is.True);
+        Assert.That(grid.GetCellText(0, 0), Is.EqualTo("value-0"));
+
+        coordinator.InputText("edited");
+        Assert.That(editor.Text, Is.EqualTo($"value-{selectedRow}edited"));
+        Assert.That(grid.GetCellText(0, 0), Is.EqualTo("value-0"));
+    }
+
+    [TestCase(true)]
+    [TestCase(false)]
+    public void DataGrid_edit_key_on_application_selected_read_only_cell_does_not_scroll_or_steal_focus(bool useEnter)
+    {
+        var root = new UiRoot();
+        var grid = new DataGrid([new DataGridColumn("Value", 120)], []);
+        grid.SetAllocatedHeight(120);
+        grid.TrySetKeyedRows(Enumerable.Range(0, 30)
+            .Select(index => new DataGridKeyedRow($"row-{index}", [$"value-{index}"])));
+        grid.SetCellReadOnly(25, 0, true);
+        root.AddChild(grid);
+        using var coordinator = new ControlCoordinator(root, static () => { }, prepareText: MeasureText, measureText: MeasureMetrics);
+        var viewport = new LogicalBounds(0, 0, 600, 180);
+        coordinator.SetKeyboardFocus(true);
+        coordinator.Update(viewport);
+        Control source = grid.GetFocusCellTarget(0, 0)!;
+        Focus(coordinator, source);
+        Assert.That(grid.TrySelectCell("row-25", 0), Is.True);
+        Assert.That(grid.TestingVerticalOffset, Is.Zero);
+
+        EditorKey key = useEnter ? EditorKey.Enter : EditorKey.F2;
+        Assert.That(coordinator.HandleFocusedKey(key, repeat: false, shift: false, control: false,
+            alt: false, super: false, shortcut: false), Is.False);
+
+        Assert.That(grid.TestingVerticalOffset, Is.Zero);
+        Assert.That(coordinator.TestingFocusedControl, Is.SameAs(source));
+        Assert.That(grid.HasPendingEdit, Is.False);
     }
 
     [Test]
@@ -1578,6 +1933,60 @@ public sealed class GridToolbarKeyboardCoverageTests
         }
     }
 
+    [TestCase(true, false)]
+    [TestCase(true, true)]
+    [TestCase(false, false)]
+    [TestCase(false, true)]
+    public void DataGrid_non_text_draft_focus_survives_first_placement_for_a_distant_selection(bool checkBoxColumn,
+        bool useEnter)
+    {
+        DataGridColumn column = checkBoxColumn
+            ? DataGridColumn.CheckBox("Enabled", 100)
+            : DataGridColumn.FixedChoice("Status", 120, ["New", "Sent"]);
+        EditorKey key = useEnter ? EditorKey.Enter : EditorKey.F2;
+        string initialValue = checkBoxColumn ? "false" : "New";
+        var grid = new DataGrid([column], []);
+        grid.SetAllocatedHeight(120);
+        grid.TrySetKeyedRows(Enumerable.Range(0, 30)
+            .Select(index => new DataGridKeyedRow($"row-{index}", [initialValue])));
+        var root = new UiRoot();
+        root.AddChild(grid);
+        using var coordinator = new ControlCoordinator(root, static () => { },
+            prepareText: MeasureText, measureText: MeasureMetrics);
+        LogicalBounds viewport = new(0, 0, 320, 180);
+        coordinator.SetKeyboardFocus(true);
+        coordinator.Update(viewport);
+        Control originalCell = grid.GetFocusCellTarget(0, 0)!;
+        Focus(coordinator, originalCell);
+        Assert.That(grid.TrySelectCell("row-25", 0), Is.True);
+        Assert.That(grid.GetFocusCellTarget(25, 0), Is.Null, "The selected row is outside the realised viewport.");
+
+        Assert.That(coordinator.HandleFocusedKey(key, repeat: false, shift: false, control: false,
+            alt: false, super: false, shortcut: false), Is.True);
+        Assert.That(grid.HasPendingEdit, Is.True);
+        Control editor = grid.GetFocusCellTarget(25, 0)!;
+        Assert.That(coordinator.TestingFocusedControl, Is.SameAs(editor), "The owner focuses the draft editor before layout.");
+
+        coordinator.Update(viewport);
+
+        Assert.That(coordinator.TestingFocusedControl, Is.SameAs(editor));
+        Assert.That(coordinator.TryGetDisplayPlacement(editor, out _, out _), Is.True);
+        if (editor is CheckBox checkbox)
+        {
+            coordinator.SpacePressed(isRepeat: false);
+            Assert.That(checkbox.IsPressed, Is.True);
+            coordinator.SpaceReleased();
+            Assert.That(checkbox.IsPressed, Is.False);
+            Assert.That(grid.TestingDraftText, Is.EqualTo("true"));
+        }
+        else
+        {
+            var dropDown = (DropDownList)editor;
+            dropDown.SelectedIndex = 1;
+            Assert.That(grid.TestingDraftText, Is.EqualTo("Sent"));
+        }
+    }
+
     [Test]
     public void DataGrid_enter_focuses_the_new_editor_after_committed_placement()
     {
@@ -2021,6 +2430,137 @@ public sealed class GridToolbarKeyboardCoverageTests
             coordinator.SpacePressed(isRepeat: false);
             coordinator.SpaceReleased();
             Assert.That(clicks, Is.EqualTo(new[] { 1, 0, 2 }));
+        }
+    }
+
+    [Test]
+    public void Toolbar_overflow_keeps_original_buttons_and_moves_focus_with_the_committed_prefix()
+    {
+        var (_, toolbar, buttons, coordinator) = CreateToolbar("One", "Two", "Three");
+        using (coordinator)
+        {
+            toolbar.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Flex);
+            toolbar.LocalStyle.Set(LayoutProperties.Direction, FlexDirection.Row);
+            toolbar.LocalStyle.Set(LayoutProperties.Wrap, FlexWrap.NoWrap);
+            toolbar.LocalStyle.Set(LayoutProperties.ColumnGap, 0d);
+            toolbar.LocalStyle.Set(LayoutProperties.PaddingLeft, 0d);
+            toolbar.LocalStyle.Set(LayoutProperties.PaddingRight, 0d);
+            toolbar.LocalStyle.Set(LayoutProperties.BorderLeftWidth, LayoutLength.Pixels(0));
+            toolbar.LocalStyle.Set(LayoutProperties.BorderRightWidth, LayoutLength.Pixels(0));
+            toolbar.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(40));
+            toolbar.IsOverflowEnabled = true;
+            Button more = toolbar.OverflowButton!;
+            more.LocalStyle.Set(LayoutProperties.BoxSizing, LayoutBoxSizing.BorderBox);
+            more.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(50));
+            more.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(32));
+            more.LocalStyle.Set(LayoutProperties.MarginLeft, 0d);
+            more.LocalStyle.Set(LayoutProperties.MarginRight, 0d);
+            foreach (Button button in buttons)
+            {
+                button.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(70));
+                button.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(32));
+                button.LocalStyle.Set(LayoutProperties.BoxSizing, LayoutBoxSizing.BorderBox);
+                button.LocalStyle.Set(LayoutProperties.MarginLeft, 0d);
+                button.LocalStyle.Set(LayoutProperties.MarginRight, 0d);
+                button.LocalStyle.Set(LayoutProperties.FlexShrink, 0);
+            }
+
+            void Arrange(double width)
+            {
+                toolbar.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(width));
+                coordinator.Update(new LogicalBounds(0, 0, 320, 80));
+            }
+
+            Arrange(210);
+            foreach (Button button in buttons)
+                Assert.That(coordinator.TryGetDisplayPlacement(button, out _, out _), Is.True);
+            Assert.That(coordinator.TryGetDisplayPlacement(more, out _, out _), Is.False);
+
+            coordinator.SetKeyboardFocus(true);
+            Focus(coordinator, buttons[1]);
+            Arrange(209);
+            Assert.That(coordinator.TryGetDisplayPlacement(buttons[0], out _, out _), Is.True);
+            Assert.That(coordinator.TryGetDisplayPlacement(buttons[1], out _, out _), Is.True);
+            Assert.That(coordinator.TryGetDisplayPlacement(buttons[2], out _, out _), Is.False);
+            Assert.That(coordinator.TryGetDisplayPlacement(more, out _, out _), Is.True);
+
+            Arrange(50);
+            Assert.That(buttons.All(button => !coordinator.TryGetDisplayPlacement(button, out _, out _)), Is.True);
+            Assert.That(coordinator.TryGetDisplayPlacement(more, out _, out _), Is.True);
+            Assert.That(coordinator.TestingFocusedControl, Is.SameAs(more));
+            Assert.That(buttons.All(button => ReferenceEquals(button.Parent, toolbar)), Is.True);
+
+            Arrange(25);
+            Assert.That(coordinator.TryGetDisplayPlacement(more, out LogicalBounds moreBounds, out LogicalBounds moreClip), Is.True);
+            LogicalBounds visibleMoreBounds = moreBounds.Intersect(moreClip);
+            Assert.That(visibleMoreBounds.Width, Is.EqualTo(25));
+            Assert.That(visibleMoreBounds.Height, Is.GreaterThan(0));
+            Assert.That(coordinator.TestingFocusedControl, Is.SameAs(more));
+            Assert.That(more.Parent, Is.SameAs(toolbar));
+            Assert.That(buttons.All(button => button.Parent == toolbar), Is.True);
+
+            Arrange(210);
+            Assert.That(coordinator.TryGetDisplayPlacement(more, out _, out _), Is.False);
+            Assert.That(coordinator.TestingFocusedControl, Is.SameAs(buttons[1]));
+            Assert.That(buttons.All(button => ReferenceEquals(button.Parent, toolbar)), Is.True);
+
+            buttons[1].LocalStyle.Set(StyleProperties.Visibility, VisibilityMode.Hidden);
+            Arrange(140);
+            Assert.That(coordinator.HasPlacementForOwner(more), Is.False);
+
+            Arrange(120);
+            Assert.That(coordinator.HasPlacementForOwner(buttons[0]), Is.True);
+            Assert.That(coordinator.HasPlacementForOwner(buttons[2]), Is.False);
+            Assert.That(toolbar.GetOverflowButtons(coordinator.HasPlacementForOwner),
+                Is.EqualTo(new[] { buttons[2] }));
+        }
+    }
+
+    [TestCase(LayoutDisplay.Flex)]
+    [TestCase(LayoutDisplay.Block)]
+    public void Toolbar_overflow_rejects_an_incompatible_layout(LayoutDisplay display)
+    {
+        var (_, toolbar, _, coordinator) = CreateToolbar("Save");
+        using (coordinator)
+        {
+            toolbar.LocalStyle.Set(LayoutProperties.Display, display);
+            toolbar.LocalStyle.Set(LayoutProperties.Direction, FlexDirection.Column);
+            toolbar.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(160));
+            toolbar.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(80));
+            toolbar.IsOverflowEnabled = true;
+
+            FlexRowLayoutException error = Assert.Throws<FlexRowLayoutException>(() =>
+                coordinator.Update(new LogicalBounds(0, 0, 160, 80)))!;
+            Assert.That(error.Message, Does.Contain("horizontal, non-wrapping row"));
+        }
+    }
+
+    [Test]
+    public void Toolbar_overflow_and_menu_bar_header_are_mutually_exclusive()
+    {
+        var (_, headerFirstToolbar, headerFirstButtons, headerFirstCoordinator) = CreateToolbar("Save");
+        using (headerFirstCoordinator)
+        {
+            Assert.That(headerFirstCoordinator.SetMenuBarHeader(headerFirstButtons[0], registrationId: 1), Is.True);
+            Assert.That(headerFirstButtons[0].IsMenuBarHeaderRole, Is.True);
+
+            Assert.That(() => headerFirstToolbar.IsOverflowEnabled = true,
+                Throws.TypeOf<InvalidOperationException>());
+            Assert.That(headerFirstToolbar.IsOverflowEnabled, Is.False);
+            Assert.That(headerFirstToolbar.OverflowButton, Is.Null);
+            Assert.That(headerFirstButtons[0].IsMenuBarHeaderRole, Is.True);
+        }
+
+        var (_, overflowFirstToolbar, overflowFirstButtons, overflowFirstCoordinator) = CreateToolbar("Save");
+        using (overflowFirstCoordinator)
+        {
+            overflowFirstToolbar.IsOverflowEnabled = true;
+            Button moreButton = overflowFirstToolbar.OverflowButton!;
+
+            Assert.That(overflowFirstCoordinator.SetMenuBarHeader(overflowFirstButtons[0], registrationId: 1), Is.False);
+            Assert.That(overflowFirstToolbar.IsOverflowEnabled, Is.True);
+            Assert.That(overflowFirstToolbar.OverflowButton, Is.SameAs(moreButton));
+            Assert.That(overflowFirstButtons[0].IsMenuBarHeaderRole, Is.False);
         }
     }
 

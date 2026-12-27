@@ -161,7 +161,15 @@
 folders.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(300));
 parent.AddChild(folders);</code></pre>
 <p>To return to a saved folder, look up its key with <code>FindNode</code>, expand its parents, set <code>SelectedNode</code> and call <code>RevealSelectedNode()</code> to scroll it into view.</p>
-
+<h2>Offer node renaming</h2>
+<p>Set <code>LabelEdit</code> to allow F2 or <code>BeginLabelEdit(node)</code> to open an editor over the selected caption. Enter raises a proposal; the application validates it and assigns <code>TreeNode.Text</code>. Escape or leaving the editor discards the draft.</p>
+<pre><code class="language-csharp">folders.LabelEdit = true;
+folders.LabelEditRequested += (_, e) =&gt;
+{
+    if (!string.IsNullOrWhiteSpace(e.ProposedText))
+        e.Node.Text = e.ProposedText;
+};</code></pre>
+<p>See the <a href="https://github.com/tomp502/Gubb/blob/main/docs/tree-view-label-editing.md">TreeView label-editing guide</a> for the full example and cancellation behaviour.</p>
 <p>See the <a href="https://github.com/tomp502/Gubb/blob/main/samples/Shared/TreeView/tree-view.html">tree-view.html</a> and <a href="https://github.com/tomp502/Gubb/blob/main/samples/Shared/TreeViewFormSample.cs">TreeViewFormSample.cs</a> examples and the <a href="api/Gubb.Controls.TreeView.html">TreeView API</a>.</p>
     <section aria-labelledby="gallery-source-heading"><h2 id="gallery-source-heading">In the Gallery</h2><p>The TreeView shows a selected node in a small hierarchy.</p><details><summary>View Gallery HTML and C# example</summary><pre><code class="language-html" data-example="tree-view.html">&lt;div id=&quot;gallery-tree&quot; data-gubb-treeview=&quot;true&quot; data-gubb-is-tab-stop=&quot;true&quot; class=&quot;combined-gallery-tree&quot;&gt;
   &lt;div data-gubb-tree-node=&quot;platforms&quot; data-gubb-text=&quot;Hosts and renderers&quot; data-gubb-expanded=&quot;true&quot;&gt;

@@ -721,7 +721,7 @@ public static partial class UiBinding
             for (int column = 0; column < values.Length; column++)
             {
                 string text = _columns[column].FormatItem(item);
-                TextBox.ValidateSingleLineText(text);
+                _target.ValidateBoundCellValue(column, text);
                 values[column] = text;
                 if (!_active || !IsOwnerCurrent) return [];
             }

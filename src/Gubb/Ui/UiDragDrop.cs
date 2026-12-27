@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using Gubb.Layout;
 using Gubb.Controls;
 using Gubb.Drawing;
@@ -79,9 +80,9 @@ public sealed class UiDragDrop
         DrainPending();
         ValidateElement(handle);
         if (representation is { } placement) ValidateRepresentation(placement);
-        if (_registrations.Any(item => item.Live && item.Element == handle && item.Source))
+        if (_registrations.Any(item => item.Live && item.Element == handle && item.Kind == RegistrationKind.Source))
             throw new InvalidOperationException("The element already has a drag source registration.");
-        return Add(new Registration(this, handle, true, createPayload, completed, null, null, null, representation, clicked));
+        return Add(new Registration(this, handle, RegistrationKind.Source, createPayload, completed, null, null, null, representation, clicked));
     }
 
     /// <summary>Registers a live element in the outer root as a drop target.</summary>
@@ -105,9 +106,32 @@ public sealed class UiDragDrop
         VerifyUsable();
         DrainPending();
         ValidateElement(element);
-        if (_registrations.Any(item => item.Live && item.Element == element && !item.Source))
+        if (_registrations.Any(item => item.Live && item.Element == element && item.Kind == RegistrationKind.Target))
             throw new InvalidOperationException("The element already has a drop target registration.");
-        return Add(new Registration(this, element, false, null, null, canDrop, tryDrop, feedback, null, null));
+        return Add(new Registration(this, element, RegistrationKind.Target, null, null, canDrop, tryDrop, feedback, null, null));
+    }
+
+    /// <summary>Allows a started in-window drag to scroll a panel when held at its visible vertical edge.</summary>
+    /// <remarks>
+    /// After a 150 ms dwell, the nearest registered panel scrolls vertically at 60 to 360 logical pixels per second.
+    /// It uses the existing paint clock and does not change horizontal offsets.
+    /// </remarks>
+    /// <param name="panel">A live scroll panel in the window's outer content root.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="panel"/> is null.</exception>
+    /// <exception cref="InvalidOperationException">The panel is outside the live root, the call is on the wrong thread, or the panel already has an edge-scroll registration.</exception>
+    public IDisposable RegisterEdgeScroll(ScrollPanel panel)
+    {
+        ArgumentNullException.ThrowIfNull(panel);
+        VerifyUsable();
+        DrainPending();
+        ValidateElement(panel);
+        if (_registrations.Any(item => item.Live && item.Element == panel && item.Kind == RegistrationKind.EdgeScroll))
+            throw new InvalidOperationException("The panel already has an edge-scroll registration.");
+        var registration = new Registration(this, panel, RegistrationKind.EdgeScroll,
+            null, null, null, null, null, null, null);
+        Add(registration);
+        if (_session is { Started: true } session) UpdateEdgeScroll(session, Stopwatch.GetTimestamp(), out _);
+        return registration;
     }
 
     private static void ValidateRepresentation(ControlPlacement placement)
@@ -148,6 +172,8 @@ public sealed class UiDragDrop
     }
 
     internal bool HasInteraction => _session is not null;
+    internal bool HasEdgeScrollDemand => _session is { Started: true } session &&
+        session.EdgeDirection != 0 && session.EdgeScrollRegistration is { Live: true };
     internal bool HasInputOperation => _session is not null || _terminatingSession is not null;
     internal bool IsDispatchingTerminal => _dispatchingTerminal;
     internal long SessionId => _session?.Id ?? _terminatingSession?.Id ?? 0;
@@ -218,6 +244,7 @@ public sealed class UiDragDrop
             }
             else if (_visual is not null) NotifyVisualChanged();
             ReconcileTarget(session, x, y, over: true);
+            if (ReferenceEquals(_session, session)) UpdateEdgeScroll(session, Stopwatch.GetTimestamp(), out _);
         }
         catch (Exception error) { Terminate(session, DragCompletionKind.Faulted, DragCompletionReason.CallbackFault, error); }
     }
@@ -294,6 +321,7 @@ public sealed class UiDragDrop
     {
         if (!ReferenceEquals(_session, session) || session.Terminal) return;
         session.Terminal = true;
+        ClearEdgeScroll(session);
         _session = null;
         _terminatingSession = session;
         _dispatchingTerminal = true;
@@ -467,6 +495,7 @@ public sealed class UiDragDrop
         if (session?.Started == true)
         {
             session.X = double.NaN; session.Y = double.NaN;
+            ClearEdgeScroll(session);
             try { ReconcileTarget(session, double.NaN, double.NaN, over: false); }
             catch (Exception error) { Terminate(session, DragCompletionKind.Faulted, DragCompletionReason.CallbackFault, error); }
         }
@@ -499,21 +528,31 @@ public sealed class UiDragDrop
 
     internal void DrainPending(bool reconcileGeometry = true)
     {
-        if (!_treeChangedPending || _dispatchingTerminal || _callbackDepth != 0 || _draining) return;
+        bool edgeScrollFeedbackPending = _session?.EdgeScrollFeedbackPending == true;
+        bool needsDrain = _treeChangedPending || edgeScrollFeedbackPending;
+        if (!needsDrain || _dispatchingTerminal || _callbackDepth != 0 || _draining) return;
         _draining = true;
         try
         {
-        _treeChangedPending = false;
-        foreach (Registration registration in _registrations.ToArray())
-            if (registration.Live && (registration.Element.IsDisposed || registration.Element.IsDetaching ||
-                registration.Element.OwnerThreadId != _ownerThreadId || registration.Element.AttachmentVersion != registration.AttachmentVersion ||
-                !IsWithinRoot(registration.Element)))
-                Retire(registration);
-        if (_session is { } session)
-        {
-            if (!ValidateSession(session)) RequestTermination(session, DragCompletionKind.Cancelled, DragCompletionReason.Invalidated);
-            else if (reconcileGeometry && session.Started) ReconcileTarget(session, session.X, session.Y, over: false);
-        }
+            _treeChangedPending = false;
+            foreach (Registration registration in _registrations.ToArray())
+                if (registration.Live && (registration.Element.IsDisposed || registration.Element.IsDetaching ||
+                    registration.Element.OwnerThreadId != _ownerThreadId || registration.Element.AttachmentVersion != registration.AttachmentVersion ||
+                    !IsWithinRoot(registration.Element)))
+                    Retire(registration);
+
+            if (_session is { } session)
+            {
+                if (!ValidateSession(session))
+                    RequestTermination(session, DragCompletionKind.Cancelled, DragCompletionReason.Invalidated);
+                else if (reconcileGeometry && session.Started)
+                {
+                    bool over = session.EdgeScrollFeedbackPending;
+                    session.EdgeScrollFeedbackPending = false;
+                    ReconcileTarget(session, session.X, session.Y, over);
+                    if (ReferenceEquals(_session, session)) UpdateEdgeScroll(session, Stopwatch.GetTimestamp(), out _);
+                }
+            }
         }
         catch (Exception error)
         {
@@ -527,6 +566,163 @@ public sealed class UiDragDrop
         }
         finally { _draining = false; }
     }
+
+    internal bool AdvanceEdgeScroll(long now)
+    {
+        Session? session = _session;
+        if (session is null || !session.Started || !UpdateEdgeScroll(session, now, out EdgeScrollGeometry geometry)) return false;
+        if (now - session.EdgeEnteredAt < Stopwatch.Frequency * 150 / 1000) return false;
+        if (session.EdgeLastStepAt == 0)
+        {
+            session.EdgeLastStepAt = now;
+            return false;
+        }
+
+        double elapsedSeconds = Math.Min(0.05, (now - session.EdgeLastStepAt) / (double)Stopwatch.Frequency);
+        if (elapsedSeconds <= 0) return false;
+        session.EdgeLastStepAt = now;
+        double speed = 60 + 300 * geometry.EdgeDepth;
+        double requestedDistance = geometry.Direction * speed * elapsedSeconds;
+        if (requestedDistance == 0) return false;
+
+        double priorOffset = geometry.Viewport.ScrollOffsetForLayout;
+        session.EdgeScrollFeedbackPending = true;
+        geometry.Viewport.ScrollBy(requestedDistance);
+        bool moved = geometry.Viewport.ScrollOffsetForLayout != priorOffset;
+        if (!ReferenceEquals(_session, session)) return moved;
+        if (session.EdgeScrollRegistration is not { } registration || !IsRegistrationCurrent(registration))
+        {
+            ClearEdgeScroll(session);
+            if (!moved) session.EdgeScrollFeedbackPending = false;
+            return moved;
+        }
+        if (!moved)
+        {
+            ClearEdgeScroll(session);
+            session.EdgeScrollFeedbackPending = false;
+        }
+        return moved;
+    }
+
+    private bool UpdateEdgeScroll(Session session, long now, out EdgeScrollGeometry geometry)
+    {
+        geometry = default;
+        if (!ReferenceEquals(_session, session) || !session.Started)
+        {
+            ClearEdgeScroll(session);
+            return false;
+        }
+
+        if (_coordinator is not { } coordinator || !double.IsFinite(session.X) || !double.IsFinite(session.Y))
+        {
+            ClearEdgeScroll(session);
+            return false;
+        }
+
+        if (!coordinator.TryResolveDragElement(session.X, session.Y, out UiElement? hit, out _, out _))
+        {
+            ClearEdgeScroll(session);
+            return false;
+        }
+
+        if (!ReferenceEquals(_session, session) || !coordinator.HasCompletedDragLayout)
+        {
+            ClearEdgeScroll(session);
+            return false;
+        }
+
+        for (UiElement? current = hit; current is not null; current = current.Parent)
+        {
+            Registration? registration = _registrations.LastOrDefault(item => item.Live && item.IsEdgeScroll &&
+                ReferenceEquals(item.Element, current));
+            if (registration is null) continue;
+            if (registration.Element is not ScrollPanel panel || !IsRegistrationCurrent(registration))
+            {
+                ClearEdgeScroll(session);
+                return false;
+            }
+
+            if (!coordinator.TryGetCompletedInputScrollState(panel.Viewport, out bool isViewport, out LayoutBox box,
+                out LogicalBounds clip, out var state))
+            {
+                ClearEdgeScroll(session);
+                return false;
+            }
+            if (!isViewport || state.ModeY != OverflowMode.Auto)
+            {
+                ClearEdgeScroll(session);
+                return false;
+            }
+            if (!IsWithinAncestry(hit, panel.Viewport) || !panel.Viewport.IsScrollInputEnabled(coordinator))
+            {
+                ClearEdgeScroll(session);
+                return false;
+            }
+
+            LogicalBounds visible = box.ContentBox.Intersect(clip).Intersect(coordinator.HostViewportForOwner);
+            if (visible.Width <= 0 || visible.Height <= 0 || !visible.Contains(session.X, session.Y))
+            {
+                ClearEdgeScroll(session);
+                return false;
+            }
+
+            double band = Math.Min(24, visible.Height / 4);
+            if (band <= 0)
+            {
+                ClearEdgeScroll(session);
+                return false;
+            }
+            double fromTop = session.Y - visible.Y;
+            double fromBottom = visible.Bottom - session.Y;
+            bool inTopBand = fromTop < band && fromTop <= fromBottom;
+            bool inBottomBand = fromBottom < band;
+            int direction = inTopBand ? -1 : inBottomBand ? 1 : 0;
+            if (direction == 0)
+            {
+                ClearEdgeScroll(session);
+                return false;
+            }
+
+            double maximumOffset = Math.Max(0, state.ExtentY - state.Height);
+            bool canMove = direction < 0 ? state.OffsetY > 0 : state.OffsetY < maximumOffset;
+            if (!canMove)
+            {
+                ClearEdgeScroll(session);
+                return false;
+            }
+
+            if (!ReferenceEquals(session.EdgeScrollRegistration, registration) || session.EdgeDirection != direction)
+            {
+                session.EdgeScrollRegistration = registration;
+                session.EdgeDirection = direction;
+                session.EdgeEnteredAt = now;
+                session.EdgeLastStepAt = 0;
+            }
+            double edgeDistance = direction < 0 ? fromTop : fromBottom;
+            geometry = new EdgeScrollGeometry(panel.Viewport, direction, Math.Clamp(1 - edgeDistance / band, 0, 1));
+            return true;
+        }
+
+        ClearEdgeScroll(session);
+        return false;
+    }
+
+    private static void ClearEdgeScroll(Session session)
+    {
+        session.EdgeScrollRegistration = null;
+        session.EdgeDirection = 0;
+        session.EdgeEnteredAt = 0;
+        session.EdgeLastStepAt = 0;
+    }
+
+    private static bool IsWithinAncestry(UiElement? element, UiElement ancestor)
+    {
+        for (UiNode? current = element; current is not null; current = current.Parent)
+            if (ReferenceEquals(current, ancestor)) return true;
+        return false;
+    }
+
+    private readonly record struct EdgeScrollGeometry(ScrollViewport Viewport, int Direction, double EdgeDepth);
 
     private bool IsWithinRoot(UiElement element)
     {
@@ -626,7 +822,7 @@ public sealed class UiDragDrop
             for (int i = _registrations.Count - 1; i >= 0; i--)
             {
                 Registration registration = _registrations[i];
-                if (registration.Source != source || !ReferenceEquals(registration.Element, current) ||
+                if ((source ? !registration.IsSource : !registration.IsTarget) || !ReferenceEquals(registration.Element, current) ||
                     !IsRegistrationCurrent(registration)) continue;
                 if (_coordinator!.IsDragRegistrationEligible(current, out _) && IsRegistrationCurrent(registration) &&
                     _coordinator.TryGetDragElementGeometry(current, x, y, out bounds) && IsRegistrationCurrent(registration)) return registration;
@@ -700,6 +896,7 @@ public sealed class UiDragDrop
         }
         if (!ReferenceEquals(_session, session) || session.Terminal) return;
         session.Terminal = true;
+        ClearEdgeScroll(session);
         _session = null;
         _terminatingSession = session;
         session.Committing = true;
@@ -764,6 +961,7 @@ public sealed class UiDragDrop
                 session.Target = null;
                 session.FeedbackTarget = null;
             }
+            if (ReferenceEquals(session.EdgeScrollRegistration, registration)) ClearEdgeScroll(session);
         }
         if (_terminatingSession is { } terminating)
         {
@@ -817,17 +1015,27 @@ public sealed class UiDragDrop
         internal object? Payload;
         internal Registration? Target;
         internal Registration? FeedbackTarget;
+        internal Registration? EdgeScrollRegistration;
+        internal int EdgeDirection;
+        internal long EdgeEnteredAt;
+        internal long EdgeLastStepAt;
+        internal bool EdgeScrollFeedbackPending;
         internal (DragCompletionKind Kind, DragCompletionReason Reason)? PendingTermination;
     }
 
-    private sealed class Registration(UiDragDrop owner, UiElement element, bool source,
+    internal enum RegistrationKind { Source, Target, EdgeScroll }
+
+    private sealed class Registration(UiDragDrop owner, UiElement element, RegistrationKind kind,
         Func<object?>? payloadFactory, Action<DragCompletion>? completed, Func<DragContext, bool>? canDrop,
         Func<DragContext, bool>? tryDrop, Action<DragFeedback>? feedback, ControlPlacement? representation,
         Action? clicked) : IDisposable
     {
         internal readonly UiElement Element = element;
         internal readonly long AttachmentVersion = element.AttachmentVersion;
-        internal readonly bool Source = source;
+        internal RegistrationKind Kind { get; } = kind;
+        internal bool IsSource => Kind == RegistrationKind.Source;
+        internal bool IsTarget => Kind == RegistrationKind.Target;
+        internal bool IsEdgeScroll => Kind == RegistrationKind.EdgeScroll;
         internal readonly Func<object?>? PayloadFactory = payloadFactory;
         internal readonly Action<DragCompletion>? Completed = completed;
         internal readonly Func<DragContext, bool>? CanDrop = canDrop;

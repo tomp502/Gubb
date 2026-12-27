@@ -67,11 +67,13 @@ public partial class Calendar : UiElement
     private readonly Button _previous = new("Prev");
     private readonly Button _next = new("Next");
     private readonly Button _monthLabel = new();
+    private readonly Button _back = new("Back");
     private readonly Button[] _days = new Button[42];
     private readonly Label[] _weekdays = new Label[7];
     private readonly UiElement[] _weeks = new UiElement[6];
     private readonly UiElement _header = Row();
     private readonly UiElement _weekdayRow = Row();
+    private readonly UiElement _backRow = Row();
     private readonly DateOnly?[] _mappedDates = new DateOnly?[42];
     private DateOnly _displayMonth;
     private ViewLevel _viewLevel;
@@ -172,8 +174,16 @@ public partial class Calendar : UiElement
         _candidate = _displayMonth;
         _header.AddClass("calendar-layout-row");
         _weekdayRow.AddClass("calendar-layout-row");
+        _backRow.AddClass("calendar-layout-row");
         _weekdayRow.AddClass("calendar-weekday-row");
         _header.AddChild(_previous); _header.AddChild(_monthLabel); _header.AddChild(_next);
+        _back.AddClass("calendar-back");
+        _back.AddClass("calendar-layout-cell");
+        _back.SetFrameworkThemeFace(false);
+        _back.IsTabStop = true;
+        _back.CollectionOwner = this;
+        _back.OwnerClick += BackClick;
+        _backRow.AddChild(_back);
         _monthLabel.AddClass("calendar-month");
         _monthLabel.SetFrameworkThemeFace(false);
         _monthLabel.OwnerClick += HeaderClick;
@@ -185,6 +195,7 @@ public partial class Calendar : UiElement
         string[] names = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
         for (int i = 0; i < 7; i++) { _weekdays[i] = new Label { Text = names[i] }; _weekdayRow.AddChild(_weekdays[i]); }
         AddChild(_weekdayRow);
+        AddChild(_backRow);
         for (int row = 0; row < 6; row++)
         {
             var week = _weeks[row] = Row();
@@ -348,11 +359,21 @@ public partial class Calendar : UiElement
         else if (_viewLevel == ViewLevel.Months) ChangeFocusedView(ViewLevel.Years, _candidate);
     }
 
-    private void ChangeFocusedView(ViewLevel level, DateOnly candidate)
+    private void BackClick(object? sender, EventArgs e) => TryGoBack();
+
+    internal bool TryGoBack()
+    {
+        if (_viewLevel == ViewLevel.Days) return false;
+        ViewLevel target = _viewLevel == ViewLevel.Years ? ViewLevel.Months : ViewLevel.Days;
+        ChangeFocusedView(target, CandidateForPeriod(_candidate), captureNavigationFocus: true);
+        return true;
+    }
+
+    private void ChangeFocusedView(ViewLevel level, DateOnly candidate, bool captureNavigationFocus = false)
     {
         VerifyUsable();
         if (_viewLevel == level && _candidate == candidate) return;
-        FocusSnapshot? focused = CaptureFocusedDate();
+        FocusSnapshot? focused = CaptureFocusedDate(captureNavigationFocus);
         _viewLevel = level;
         _candidate = Clamp(candidate);
         if (level is ViewLevel.Days or ViewLevel.Months) _displayMonth = FirstOfMonth(_candidate);
@@ -446,7 +467,7 @@ public partial class Calendar : UiElement
     }
 
     internal bool OwnsPart(Control control) => ReferenceEquals(control, _previous) || ReferenceEquals(control, _next) ||
-        ReferenceEquals(control, _monthLabel) || _days.Contains(control, ReferenceEqualityComparer.Instance);
+        ReferenceEquals(control, _monthLabel) || ReferenceEquals(control, _back) || _days.Contains(control, ReferenceEqualityComparer.Instance);
     internal override UiElement? ResolvePublicHitOwner(Control hit) =>
         ReferenceEquals(hit.Parent, this) && OwnsPart(hit) ? this : null;
     internal static Calendar? FindOwner(UiNode node)
@@ -550,7 +571,11 @@ public partial class Calendar : UiElement
     internal override bool HandleFocusedKey(ControlCoordinator root, Control focusedPart, EditorKey key, bool repeat,
         bool shift, bool control, bool alt, bool super, bool shortcut)
     {
+        if (key == EditorKey.Escape)
+            return !repeat && AcceptsKeyboardCommandModifiers(shift, control || super, alt) && TryGoBack();
         if (focusedPart is not Button button || !OwnsInputPart(button)) return false;
+        if (ReferenceEquals(button, _back) && key == EditorKey.Enter)
+            return !repeat && AcceptsKeyboardCommandModifiers(shift, control || super, alt) && TryGoBack();
         if (key is EditorKey.Left or EditorKey.Right or EditorKey.Up or EditorKey.Down or EditorKey.Home or EditorKey.End)
             return IsGridCell(button) && NavigateFocusedDate(root, key, shift, control || super, alt);
         if (key == EditorKey.Enter)
@@ -604,6 +629,7 @@ public partial class Calendar : UiElement
     internal override bool IsOwnedButtonEnabled(Button button) => IsInputPartAvailable(button);
     internal bool IsMonthLabel(UiElement element) => ReferenceEquals(element, _monthLabel);
     internal bool OwnsLayoutPart(UiElement element) => ReferenceEquals(element, _header) || ReferenceEquals(element, _weekdayRow) ||
+        ReferenceEquals(element, _backRow) ||
         ReferenceEquals(element, _weeks[0]) || ReferenceEquals(element, _weeks[1]) || ReferenceEquals(element, _weeks[2]) ||
         ReferenceEquals(element, _weeks[3]) || ReferenceEquals(element, _weeks[4]) || ReferenceEquals(element, _weeks[5]) ||
         ReferenceEquals(element, _monthLabel) || ReferenceEquals(element, _weekdays[0]) || ReferenceEquals(element, _weekdays[1]) ||
@@ -628,9 +654,11 @@ public partial class Calendar : UiElement
 
     private bool PartsHaveDefaultInputState()
     {
-        if (!_previous.IsTabStop || !_next.IsTabStop || !_monthLabel.IsTabStop || _previous.IsPressed || _next.IsPressed || _monthLabel.IsPressed ||
-            _previous.IsHovered || _next.IsHovered || _monthLabel.IsHovered || _previous.IsFocused || _next.IsFocused || _monthLabel.IsFocused ||
-            _previous.IsActive || _next.IsActive || _monthLabel.IsActive) return false;
+        if (!_previous.IsTabStop || !_next.IsTabStop || !_monthLabel.IsTabStop || _back.IsTabStop || _back.IsEnabled ||
+            _previous.IsPressed || _next.IsPressed || _monthLabel.IsPressed || _back.IsPressed ||
+            _previous.IsHovered || _next.IsHovered || _monthLabel.IsHovered || _back.IsHovered ||
+            _previous.IsFocused || _next.IsFocused || _monthLabel.IsFocused || _back.IsFocused ||
+            _previous.IsActive || _next.IsActive || _monthLabel.IsActive || _back.IsActive) return false;
         foreach (Button day in _days)
             if (day.IsPressed || day.IsHovered || day.IsFocused || day.IsActive) return false;
         return true;
@@ -640,10 +668,11 @@ public partial class Calendar : UiElement
     {
         if (!HasCalendarRowStyle(_header) || !_header.Classes.Contains("calendar-layout-row", StringComparer.Ordinal) ||
             !HasCalendarRowStyle(_weekdayRow) || !_weekdayRow.Classes.Contains("calendar-layout-row", StringComparer.Ordinal) ||
-            !_weekdayRow.Classes.Contains("calendar-weekday-row", StringComparer.Ordinal)) return false;
+            !_weekdayRow.Classes.Contains("calendar-weekday-row", StringComparer.Ordinal) ||
+            !HasCalendarRowStyle(_backRow) || !_backRow.Classes.Contains("calendar-layout-row", StringComparer.Ordinal)) return false;
         for (int index = 0; index < _weeks.Length; index++)
             if (!HasCalendarRowStyle(_weeks[index]) || !_weeks[index].Classes.Contains("calendar-layout-row", StringComparer.Ordinal)) return false;
-        if (!HasCalendarCellStyle(_previous) || !HasCalendarCellStyle(_next) || !HasCalendarCellStyle(_monthLabel) ||
+        if (!HasCalendarCellStyle(_previous) || !HasCalendarCellStyle(_next) || !HasCalendarCellStyle(_monthLabel) || !HasCalendarCellStyle(_back) ||
             !_monthLabel.Classes.Contains("calendar-month", StringComparer.Ordinal)) return false;
         foreach (Label weekday in _weekdays) if (!HasCalendarCellStyle(weekday)) return false;
         foreach (Button day in _days)
@@ -692,12 +721,12 @@ public partial class Calendar : UiElement
     internal void RetireButtonSnapshot(ButtonSnapshot snapshot)
     { if (Nullable.Equals(_activeButtonSnapshot, snapshot)) _activeButtonSnapshot = null; }
     internal bool IsSelectedDay(Button button) => button.HasClass("calendar-day-selected") && TryGetPartDate(button, out DateOnly date) && SelectedDate == date;
-    private FocusSnapshot? CaptureFocusedDate()
+    private FocusSnapshot? CaptureFocusedDate(bool includeNavigationParts = false)
     {
         ControlCoordinator? root = _inputCoordinator;
         if (root is null || !root.TryCaptureCalendarFocus(this, out Button button, out long keyboardFocusRevision,
             out long inputRevision) || !IsOwnerEligible || !OwnsPart(button) ||
-            ReferenceEquals(button, _previous) || ReferenceEquals(button, _next)) return null;
+            !includeNavigationParts && (ReferenceEquals(button, _previous) || ReferenceEquals(button, _next) || ReferenceEquals(button, _back))) return null;
         bool continuing = TryGetPendingFocusForButton(button, out FocusIntent intent, out bool stale);
         if (stale) return null;
         if (!continuing && (!root.IsCurrentCalendarKeyboardTarget(this, button, button.AttachmentVersion) || !IsPartAvailable(button))) return null;
@@ -739,7 +768,8 @@ public partial class Calendar : UiElement
     internal void SetFocusedPart(Control? part)
     {
         if (part is null) { _logicalFocusedDate = null; return; }
-        if (ReferenceEquals(part, _previous) || ReferenceEquals(part, _next)) { _logicalFocusedDate = null; return; }
+        if (ReferenceEquals(part, _previous) || ReferenceEquals(part, _next) || ReferenceEquals(part, _back))
+        { _logicalFocusedDate = null; return; }
         if (TryGetCellValue(part, out DateOnly date) && IsPartAvailable(part)) OnDayFocused(date);
     }
     internal override void NotifyPartFocusChanged(Control part, bool focused)
@@ -772,6 +802,7 @@ public partial class Calendar : UiElement
     internal DateOnly CandidateDate => _candidate;
     internal bool IsPartAvailable(Control control)
     {
+        if (ReferenceEquals(control, _back)) return _viewLevel != ViewLevel.Days;
         if (ReferenceEquals(control, _previous)) return CanBrowse(-1);
         if (ReferenceEquals(control, _next)) return CanBrowse(1);
         if (ReferenceEquals(control, _monthLabel)) return _viewLevel != ViewLevel.Years;
@@ -870,7 +901,8 @@ public partial class Calendar : UiElement
         if (!_previous.IsDisposed) _previous.OwnerClick -= PreviousClick;
         if (!_next.IsDisposed) _next.OwnerClick -= NextClick;
         if (!_monthLabel.IsDisposed) _monthLabel.OwnerClick -= HeaderClick;
-        _previous.CollectionOwner = _next.CollectionOwner = _monthLabel.CollectionOwner = null;
+        if (!_back.IsDisposed) _back.OwnerClick -= BackClick;
+        _previous.CollectionOwner = _next.CollectionOwner = _monthLabel.CollectionOwner = _back.CollectionOwner = null;
         foreach (var day in _days)
         {
             if (!day.IsDisposed) day.OwnerClick -= DayClick;
@@ -969,7 +1001,8 @@ public partial class Calendar : UiElement
     }
     private bool TryGetCellValue(Control control, out DateOnly value)
     {
-        if (ReferenceEquals(control, _monthLabel) || ReferenceEquals(control, _previous) || ReferenceEquals(control, _next))
+        if (ReferenceEquals(control, _monthLabel) || ReferenceEquals(control, _previous) || ReferenceEquals(control, _next) ||
+            ReferenceEquals(control, _back))
         { value = _candidate; return true; }
         int index = Array.FindIndex(_days, day => ReferenceEquals(day, control));
         DateOnly? mapped = index >= 0 ? CellValueForIndex(index) : null;
@@ -1008,8 +1041,12 @@ public partial class Calendar : UiElement
         _previous.IsEnabled = IsEnabled && CanBrowse(-1); _next.IsEnabled = IsEnabled && CanBrowse(1);
         SetEqualFlexCell(_previous); SetEqualFlexCell(_next);
         SetEqualFlexCell(_monthLabel);
+        SetEqualFlexCell(_back);
         bool showingDays = _viewLevel == ViewLevel.Days;
         SetDisplayed(_weekdayRow, showingDays);
+        SetDisplayed(_backRow, !showingDays);
+        _back.IsTabStop = !showingDays;
+        _back.IsEnabled = IsEnabled && !showingDays;
         for (int row = 0; row < _weeks.Length; row++) SetDisplayed(_weeks[row], showingDays || row < 4);
         foreach (var weekday in _weekdays) SetEqualFlexCell(weekday);
         if (_viewLevel != ViewLevel.Days)
@@ -1094,7 +1131,9 @@ public partial class Calendar : UiElement
     {
         get
         {
-            if (InternalChildren.Count != 8 || !ReferenceEquals(InternalChildren[0], _header) || !ReferenceEquals(InternalChildren[1], _weekdayRow) ||
+            if (InternalChildren.Count != 9 || !ReferenceEquals(InternalChildren[0], _header) || !ReferenceEquals(InternalChildren[1], _weekdayRow) ||
+                !ReferenceEquals(InternalChildren[2], _backRow) || _backRow.IsDisposed || _backRow.InternalChildren.Count != 1 ||
+                !ReferenceEquals(_backRow.InternalChildren[0], _back) || _back.IsDisposed || _back.CollectionOwner != this ||
                 _header.IsDisposed || _weekdayRow.IsDisposed || _header.InternalChildren.Count != 3 || _weekdayRow.InternalChildren.Count != 7 ||
                 !ReferenceEquals(_header.InternalChildren[0], _previous) || !ReferenceEquals(_header.InternalChildren[1], _monthLabel) ||
                 !ReferenceEquals(_header.InternalChildren[2], _next) || _previous.CollectionOwner != this || _next.CollectionOwner != this ||
@@ -1102,7 +1141,7 @@ public partial class Calendar : UiElement
             for (int i = 0; i < 7; i++) if (!ReferenceEquals(_weekdayRow.InternalChildren[i], _weekdays[i]) || _weekdays[i].IsDisposed) return false;
             for (int row = 0; row < 6; row++)
             {
-                if (!ReferenceEquals(InternalChildren[row + 2], _weeks[row]) || _weeks[row].IsDisposed || _weeks[row].InternalChildren.Count != 7) return false;
+                if (!ReferenceEquals(InternalChildren[row + 3], _weeks[row]) || _weeks[row].IsDisposed || _weeks[row].InternalChildren.Count != 7) return false;
                 for (int column = 0; column < 7; column++)
                 {
                     int index = row * 7 + column;

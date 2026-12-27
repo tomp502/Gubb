@@ -1,5 +1,6 @@
 using Gubb.Styling;
 using Gubb.Ui;
+using Gubb.Layout;
 
 namespace Gubb.Controls;
 
@@ -53,6 +54,8 @@ public class ToolBar : UiElement
     private long _enabledGeneration;
     private long _nextInteractionIdentity;
     private InteractionCapture? _activeInteractionCapture;
+    private Button? _overflowButton;
+    private bool _isOverflowEnabled;
     private readonly record struct TabTraversalSelection(InteractionCapture Capture, long ButtonDisableRevision);
 
     /// <summary>Creates a toolbar that groups its direct buttons for keyboard navigation.</summary>
@@ -60,6 +63,106 @@ public class ToolBar : UiElement
     {
         Tag = "div";
         AddClass(ThemeClassName);
+    }
+
+    /// <summary>Gets or sets whether commands that do not fit are offered from a More menu.</summary>
+    /// <remarks>The default is false. Overflow is supported for a horizontal, non-wrapping row of direct Buttons.</remarks>
+    public bool IsOverflowEnabled
+    {
+        get { VerifyOwnerThread(); return _isOverflowEnabled; }
+        set
+        {
+            VerifyOwnerThread();
+            if (_isOverflowEnabled == value) return;
+
+            if (value)
+            {
+                if (GetAuthoredButtons().Any(button => button.IsMenuBarHeaderRole))
+                    throw new InvalidOperationException("ToolBar overflow cannot contain menu-bar headers.");
+
+                var more = new Button("More");
+                _overflowButton = more;
+                _isOverflowEnabled = true;
+                AddChild(more);
+                return;
+            }
+
+            Button? previous = _overflowButton;
+            _isOverflowEnabled = false;
+            _overflowButton = null;
+            if (previous is null) return;
+            if (ReferenceEquals(previous.Parent, this)) RemoveChild(previous);
+            previous.Dispose();
+        }
+    }
+
+    internal override LogicalBounds ClipOwnedLayoutChildren(
+        LogicalBounds contentBounds, LogicalBounds inheritedClip)
+    {
+        LogicalBounds clip = base.ClipOwnedLayoutChildren(contentBounds, inheritedClip);
+        if (!_isOverflowEnabled)
+            return clip;
+
+        return clip.Intersect(contentBounds);
+    }
+
+    internal Button? OverflowButton => _overflowButton;
+
+    internal bool IsOverflowButton(Button button) => ReferenceEquals(button, _overflowButton);
+
+    internal Button[] GetAuthoredButtons() => InternalChildren.OfType<Button>()
+        .Where(button => !ReferenceEquals(button, _overflowButton)).ToArray();
+
+    private Button[] GetNavigationButtons()
+    {
+        Button[] authored = GetAuthoredButtons();
+        if (_isOverflowEnabled && _overflowButton is { } more) return [.. authored, more];
+        return authored;
+    }
+
+    internal Button[] GetOverflowButtons(Func<Button, bool> isPlaced)
+    {
+        if (!_isOverflowEnabled || _overflowButton is not { } more || !isPlaced(more)) return [];
+
+        return GetAuthoredButtons()
+            .Where(button => button.StoredDisplay != LayoutDisplay.None &&
+                button.StoredVisibility == VisibilityMode.Visible &&
+                !isPlaced(button))
+            .ToArray();
+    }
+
+    internal Button[]? SelectOverflowButtons(IReadOnlyList<(Button Button, double OuterWidth)> measuredItems,
+        double availableWidth, double gap)
+    {
+        var commands = measuredItems
+            .Where(item => !IsOverflowButton(item.Button) &&
+                item.Button.StoredDisplay != LayoutDisplay.None &&
+                item.Button.StoredVisibility == VisibilityMode.Visible)
+            .ToArray();
+        if (commands.Length == 0) return [];
+
+        double allCommandsWidth = commands.Sum(item => item.OuterWidth) + gap * Math.Max(0, commands.Length - 1);
+        if (allCommandsWidth <= availableWidth) return commands.Select(item => item.Button).ToArray();
+
+        Button? more = _overflowButton;
+        if (more is null) return null;
+        (Button Button, double OuterWidth)? measuredMore = measuredItems
+            .Where(item => ReferenceEquals(item.Button, more)).Select(item => ((Button, double)?)item).SingleOrDefault();
+        if (measuredMore is not { } moreItem) return null;
+
+        var fitting = new List<Button>();
+        double usedWidth = 0;
+        foreach ((Button command, double outerWidth) in commands)
+        {
+            double prefixGap = fitting.Count == 0 ? 0 : gap;
+            double withMore = usedWidth + prefixGap + outerWidth + gap + moreItem.OuterWidth;
+            if (withMore > availableWidth) break;
+
+            usedWidth += prefixGap + outerWidth;
+            fitting.Add(command);
+        }
+        fitting.Add(more);
+        return [.. fitting];
     }
 
     internal InteractionCapture? CaptureInteraction(ControlCoordinator root, Button button)
@@ -331,6 +434,7 @@ public class ToolBar : UiElement
 
     internal void RememberFocus(Button button)
     {
+        if (IsOverflowButton(button)) return;
         _rememberedButton = button;
         _rememberedButtonAttachment = button.AttachmentVersion;
         _rememberedOwnerAttachment = AttachmentVersion;
@@ -339,6 +443,40 @@ public class ToolBar : UiElement
     internal override void NotifyFocusTargetCommitted(Control? target)
     {
         if (target is Button button && OwnsDirectButton(button)) RememberFocus(button);
+    }
+
+    internal override bool OwnsFocusReconciliationSource(Control source) =>
+        source is Button button && OwnsDirectButton(button) || base.OwnsFocusReconciliationSource(source);
+
+    internal override FocusReconciliationResult ReconcileOrdinaryFocusIntent(ControlCoordinator root,
+        Control source, long sourceAttachment, ControlCoordinator.MenuInputState passAuthority,
+        bool afterLayout, bool inputCancellationCompleted)
+    {
+        if (!afterLayout) return FocusReconciliationResult.Continue;
+        if (!root.IsCurrentUiElementForOwner(this, AttachmentVersion) ||
+            !ReferenceEquals(root.FocusedControlForOwner, source) || root.FocusedAttachmentVersion != sourceAttachment ||
+            !root.IsMenuInputStateCurrent(passAuthority)) return FocusReconciliationResult.Superseded;
+        if (source is not Button focusedButton || !OwnsDirectButton(focusedButton) ||
+            root.HasPlacementForOwner(focusedButton)) return FocusReconciliationResult.Continue;
+
+        Button[] eligible = GetEligibleButtons(element => root.IsCurrentUiElementForOwner(element),
+            root.IsEnabledForOwner, root.HasPlacementForOwner);
+        Button? target = IsOverflowButton(focusedButton)
+            ? GetRememberedButton(eligible) ?? eligible.FirstOrDefault(button => !IsOverflowButton(button))
+            : _isOverflowEnabled && focusedButton.StoredDisplay != LayoutDisplay.None
+                ? eligible.FirstOrDefault(IsOverflowButton)
+                : null;
+        if (target is null) return FocusReconciliationResult.Continue;
+
+        bool SourceCurrent() => !IsDisposed && OwnsDirectButton(focusedButton) &&
+            focusedButton.AttachmentVersion == sourceAttachment && ReferenceEquals(root.FocusedControlForOwner, source) &&
+            root.FocusedAttachmentVersion == sourceAttachment && root.IsMenuInputStateCurrent(passAuthority);
+        bool TargetCurrent() => GetEligibleButtons(element => root.IsCurrentUiElementForOwner(element),
+            root.IsEnabledForOwner, root.HasPlacementForOwner).Contains(target, ReferenceEqualityComparer.Instance);
+        bool transferred = root.TrySetFocusedControlFromOwner(target, SourceCurrent, TargetCurrent,
+            ControlCoordinator.NumericFocusDisposition.Preserve);
+        return transferred ? FocusReconciliationResult.Continue :
+            SourceCurrent() ? FocusReconciliationResult.PreserveExactFocus : FocusReconciliationResult.Superseded;
     }
 
     internal Button? GetRememberedButton(IReadOnlyList<Button> eligible) =>
@@ -464,7 +602,7 @@ public class ToolBar : UiElement
         Func<Button, bool> isPlaced)
     {
         if (IsDisposed || !IsEnabled || !isCurrent(this)) return [];
-        return InternalChildren.OfType<Button>().Where(button => IsEligibleButton(button, isCurrent, isEnabled, isPlaced)).ToArray();
+        return GetNavigationButtons().Where(button => IsEligibleButton(button, isCurrent, isEnabled, isPlaced)).ToArray();
     }
 
     internal bool IsEligibleButton(Button button, Func<UiElement, bool> isCurrent, Func<Button, bool> isEnabled,
@@ -568,6 +706,8 @@ public class ToolBar : UiElement
     internal override void ReleaseOwnedResources()
     {
         _activeInteractionCapture = null;
+        _overflowButton = null;
+        _isOverflowEnabled = false;
         base.ReleaseOwnedResources();
     }
 

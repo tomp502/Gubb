@@ -6,11 +6,57 @@ using System.Diagnostics;
 
 namespace Gubb.Controls;
 
-/// <summary>Defines a column header and its initial width for a <see cref="DataGrid"/>.</summary>
+/// <summary>Defines a DataGrid column, its fixed width and its editor kind.</summary>
 /// <param name="Header">The single-line header text.</param>
 /// <param name="Width">The positive finite width in logical pixels.</param>
-/// <remarks>The grid validates the header and width, then copies the definitions; widths cannot be changed through this record.</remarks>
-public sealed record DataGridColumn(string Header, double Width);
+/// <remarks>The ordinary constructor creates a text column. Use <see cref="CheckBox(string, double)"/> or
+/// <see cref="FixedChoice(string, double, IEnumerable{string})"/> for the other built-in editor kinds. The grid copies
+/// these definitions; widths cannot be changed through this record.</remarks>
+public sealed record DataGridColumn(string Header, double Width)
+{
+    internal DataGridColumnEditorKind EditorKind { get; init; }
+    internal IReadOnlyList<string> Choices { get; init; } = Array.Empty<string>();
+
+    internal bool AcceptsValue(string value) => EditorKind switch
+    {
+        DataGridColumnEditorKind.Text => true,
+        DataGridColumnEditorKind.CheckBox => value is "true" or "false",
+        DataGridColumnEditorKind.FixedChoice => Choices.Contains(value, StringComparer.Ordinal),
+        _ => false
+    };
+
+    /// <summary>Creates a column edited with a two-state checkbox.</summary>
+    /// <param name="header">The single-line column header.</param>
+    /// <param name="width">The positive finite width in logical pixels.</param>
+    public static DataGridColumn CheckBox(string header, double width) =>
+        new(header, width) { EditorKind = DataGridColumnEditorKind.CheckBox };
+
+    /// <summary>Creates a column edited with a drop-down list of fixed string choices.</summary>
+    /// <param name="header">The single-line column header.</param>
+    /// <param name="width">The positive finite width in logical pixels.</param>
+    /// <param name="choices">Non-empty, unique, single-line captions. Each caption is also its cell value.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="choices"/> is <see langword="null"/>.</exception>
+    /// <exception cref="ArgumentException">The list is empty or contains an empty, duplicate or invalid caption.</exception>
+    public static DataGridColumn FixedChoice(string header, double width, IEnumerable<string> choices)
+    {
+        ArgumentNullException.ThrowIfNull(choices);
+        string[] copy = choices.ToArray();
+        if (copy.Length == 0)
+            throw new ArgumentException("Fixed-choice columns require at least one caption.", nameof(choices));
+        if (copy.Any(string.IsNullOrEmpty))
+            throw new ArgumentException("Fixed-choice captions must be non-empty.", nameof(choices));
+        if (copy.Distinct(StringComparer.Ordinal).Count() != copy.Length)
+            throw new ArgumentException("Fixed-choice columns require non-empty, unique captions.", nameof(choices));
+        foreach (string choice in copy) _ = new DropDownOption(choice, choice);
+        return new DataGridColumn(header, width)
+        {
+            EditorKind = DataGridColumnEditorKind.FixedChoice,
+            Choices = Array.AsReadOnly(copy)
+        };
+    }
+}
+
+internal enum DataGridColumnEditorKind { Text, CheckBox, FixedChoice }
 
 /// <summary>Describes one cell text change.</summary>
 /// <remarks>The row and column are zero-based indices at the time the change is committed.</remarks>
@@ -95,8 +141,11 @@ public sealed class DataGridSelectionChangedEventArgs((int Row, int Column)? cel
     public string? RowKey { get; } = rowKey;
 }
 
-/// <summary>Displays fixed-width columns of single-line text with one selected cell and at most one edit draft.</summary>
-/// <remarks>After attachment, use the grid's public members on its owning UI thread. Input columns and rows are copied; cell values are read through <see cref="GetCellText(int, int)"/>. Realised row controls are managed by the grid rather than exposed as model objects.</remarks>
+/// <summary>Displays fixed-width columns with one selected cell and at most one edit draft.</summary>
+/// <remarks>After attachment, use the grid's public members on its owning UI thread. Input columns and rows are copied;
+/// cell values are read through <see cref="GetCellText(int, int)"/>. Realised row controls are managed by the grid rather
+/// than exposed as model objects. Text columns accept single-line strings, checkbox columns accept exactly
+/// <c>true</c> or <c>false</c>, and fixed-choice columns accept one exact ordinal caption from their copied choice list.</remarks>
 public partial class DataGrid : UiElement
 {
     internal override string TestingControlKind => "DataGrid";
@@ -121,6 +170,28 @@ public partial class DataGrid : UiElement
             contribution.Add(FrameworkStyleDefaults.DataGridScrollBarThickness);
             contribution.Add(FrameworkStyleDefaults.DataGridBaselineRowsViewportHeight);
             contribution.Add(FrameworkStyleDefaults.DataGridValidationBandHeight);
+        }
+        if (element is CellDisplay display && _columns[display.Column].EditorKind == DataGridColumnEditorKind.CheckBox)
+        {
+            contribution.Discover(StyleProperties.ChoiceFaceColor);
+            contribution.Discover(StyleProperties.ChoiceEdgeColor);
+            contribution.Discover(StyleProperties.ChoiceFarEdgeColor);
+            contribution.Discover(StyleProperties.ChoiceMarkColor);
+            contribution.Discover(StyleProperties.ChoiceMarkImage);
+            contribution.Discover(StyleProperties.MenuCheckColor);
+            contribution.Discover(StyleProperties.ChoiceMarkerSize);
+            contribution.Discover(StyleProperties.ChoiceMarkerInset);
+            contribution.Discover(StyleProperties.ChoiceMarkerEdge);
+            contribution.Discover(StyleProperties.CheckBoxMarkExtent);
+            contribution.Discover(StyleProperties.CheckBoxFocusEdge);
+            contribution.Discover(StyleProperties.CheckBoxFocusFallbackColor);
+            contribution.Add(FrameworkStyleDefaults.CheckBoxCheckedMarkImage);
+            contribution.Add(FrameworkStyleDefaults.ChoiceMarkerSize);
+            contribution.Add(FrameworkStyleDefaults.ChoiceMarkerInset);
+            contribution.Add(FrameworkStyleDefaults.ChoiceMarkerEdge);
+            contribution.Add(FrameworkStyleDefaults.CheckBoxMarkExtent);
+            contribution.Add(FrameworkStyleDefaults.CheckBoxFocusEdge);
+            contribution.Add(FrameworkStyleDefaults.CheckBoxFocusFallbackColor);
         }
         return stateAnswered;
     }
@@ -281,7 +352,7 @@ public partial class DataGrid : UiElement
     private readonly record struct RealisedRowRange(int Count, long RowGeneration, double Extent,
         int VisibleFirst, int First, int End, long TabRowIdentity,
         int TabColumn, RowState? PinnedRow);
-    private sealed record DraftFocusHandoff(TextBox Source, long FocusAttachment, long DetachedAttachment, long RowIdentity,
+    private sealed record DraftFocusHandoff(Control Source, long FocusAttachment, long DetachedAttachment, long RowIdentity,
         int Column, long RowGeneration, long EditGeneration, CellDisplay Target, long TargetAttachment,
         string SubmittedText, string CommittedText)
     {
@@ -289,7 +360,7 @@ public partial class DataGrid : UiElement
     }
     private sealed record PendingDraftFocusPublication(object Receipt, long FocusRevision, long InputRevision,
         long InteractionGeneration);
-    private sealed record PendingDraftFocusReceipt(CellDisplay Source, TextBox Target, RowState Row, int Column,
+    private sealed record PendingDraftFocusReceipt(CellDisplay Source, Control Target, RowState Row, int Column,
         long RowIdentity, long LockGeneration, long GridAttachment, long GridDisableRevision,
         long DetachedSourceAttachment, long TargetAttachment);
     private sealed record FocusRevealAdmission(long Attachment, long RowGeneration, long EditGeneration,
@@ -385,6 +456,8 @@ public partial class DataGrid : UiElement
         private readonly RowState _row = row;
         private readonly int _column = column;
         internal override bool? EnabledSelectorState => IsEnabledForSelector;
+        internal override bool CheckedSelectorState => _owner._columns[_column].EditorKind == DataGridColumnEditorKind.CheckBox &&
+            Text == "true";
         internal override bool IsCompositeFocusTarget => _owner.IsGridCellControl(this);
         internal override bool IsTabTraversalCandidate => _owner.IsGridCellControl(this);
         internal override UiElement? ResolveFocusedInputOwner() => _owner;
@@ -394,7 +467,13 @@ public partial class DataGrid : UiElement
         internal string Text
         {
             get => GetPlainTextContent();
-            set => SetPlainTextContent(value);
+            set
+            {
+                bool checkedStateChanged = _owner._columns[_column].EditorKind == DataGridColumnEditorKind.CheckBox &&
+                    (Text == "true") != (value == "true");
+                SetPlainTextContent(value);
+                if (checkedStateChanged) NotifyChanged(UiChangeKind.State);
+            }
         }
         internal override ControlDrawing CaptureDrawing(ControlDrawingCaptureContext context = default)
         {
@@ -403,6 +482,25 @@ public partial class DataGrid : UiElement
                 ? effective.Value : FrameworkStyleDefaults.Foreground;
             RgbaColor? background = context.SeparateBlockDecoration ? null :
                 TryGetEffectiveStyle(StyleProperties.BackgroundColor, out EffectiveStyle<RgbaColor?> fill) ? fill.Value : null;
+            DataGridColumn definition = _owner._columns[_column];
+            if (definition.EditorKind == DataGridColumnEditorKind.CheckBox)
+            {
+                RgbColor focusOutline = TryGetEffectiveStyle(StyleProperties.CheckBoxFocusFallbackColor, out EffectiveStyle<RgbColor> fallback)
+                    ? fallback.Value : FrameworkStyleDefaults.CheckBoxFocusFallbackColorValue;
+                return new CheckBoxDrawing(Text == "true", false, context.HasFocus, foreground, focusOutline,
+                    background, DrawingStyleCapture.CaptureChoiceArtwork(this, explicitChoiceGeometry: true),
+                    TryGetEffectiveStyle(StyleProperties.ChoiceMarkerSize, out EffectiveStyle<double> markerSize)
+                        ? markerSize.Value : FrameworkStyleDefaults.ChoiceMarkerSizeValue,
+                    TryGetEffectiveStyle(StyleProperties.ChoiceMarkerInset, out EffectiveStyle<double> markerInset)
+                        ? markerInset.Value : FrameworkStyleDefaults.ChoiceMarkerInsetValue,
+                    TryGetEffectiveStyle(StyleProperties.ChoiceMarkerEdge, out EffectiveStyle<double> markerEdge)
+                        ? markerEdge.Value : FrameworkStyleDefaults.ChoiceMarkerEdgeValue,
+                    TryGetEffectiveStyle(StyleProperties.CheckBoxMarkExtent, out EffectiveStyle<double> markExtent)
+                        ? markExtent.Value : FrameworkStyleDefaults.CheckBoxMarkExtentValue,
+                    TryGetEffectiveStyle(StyleProperties.CheckBoxFocusEdge, out EffectiveStyle<double> focusEdge)
+                        ? focusEdge.Value : FrameworkStyleDefaults.CheckBoxFocusEdgeValue,
+                    false, false);
+            }
             TextAlignment alignment = TryGetEffectiveStyle(StyleProperties.TextAlign, out EffectiveStyle<TextAlignment> align)
                 ? align.Value : TextAlignment.Left;
             if (context.PreparedText is { } prepared) return new PreparedLabelDrawing(prepared, foreground, background, alignment);
@@ -423,6 +521,12 @@ public partial class DataGrid : UiElement
         internal override ContentMeasurement MeasureContent(ContentMeasurementContext context, double availableWidth)
         {
             VerifyOwnerThread();
+            if (_owner._columns[_column].EditorKind == DataGridColumnEditorKind.CheckBox)
+            {
+                double markerSize = TryGetEffectiveStyle(StyleProperties.ChoiceMarkerSize, out EffectiveStyle<double> marker)
+                    ? marker.Value : FrameworkStyleDefaults.ChoiceMarkerSizeValue;
+                return new ContentMeasurement(markerSize, markerSize, markerSize);
+            }
             string text = Text;
             double fontSize = TryGetEffectiveStyle(StyleProperties.FontSize, out EffectiveStyle<double> size)
                 ? size.Value : FrameworkStyleDefaults.ControlFontSize.Value.Value;
@@ -447,6 +551,7 @@ public partial class DataGrid : UiElement
         internal override PreparedTextLayout? PrepareLayoutContent(ContentMeasurementContext context, double availableWidth)
         {
             VerifyOwnerThread();
+            if (_owner._columns[_column].EditorKind == DataGridColumnEditorKind.CheckBox) return null;
             if (context.PrepareText is null && context.PrepareTextBox is null) return null;
             double fontSize = TryGetEffectiveStyle(StyleProperties.FontSize, out EffectiveStyle<double> size)
                 ? size.Value : FrameworkStyleDefaults.ControlFontSize.Value.Value;
@@ -487,7 +592,7 @@ public partial class DataGrid : UiElement
         internal object? BoundItem;
         internal UiElement? Element;
         internal CellDisplay[] Displays = [];
-        internal TextBox? DraftEditor;
+        internal Control? DraftEditor;
         internal int DraftColumn = -1;
     }
 
@@ -513,6 +618,8 @@ public partial class DataGrid : UiElement
     private int _lastRealisedModelCount = -1;
     private long _lastRealisedRowGeneration = -1;
     private RowState? _lastPinnedRealisedRow;
+    private sealed record PendingCellReveal(RowState Row, int Column);
+    private PendingCellReveal? _pendingCellReveal;
     private List<RowState> _rows;
     private Dictionary<string, RowState> _rowsByKey = new(StringComparer.Ordinal);
     private bool _keyedRowsActive;
@@ -593,7 +700,7 @@ public partial class DataGrid : UiElement
         InitialiseLayoutParts();
         _columns = CopyColumns(columns, out double contentWidth);
         _contentWidth = contentWidth;
-        _rows = CopyRows(rows, _columns.Count);
+        _rows = CopyRows(rows, _columns);
         _rowsContainer = BuildRows();
         RefreshTabStops();
         _validationLabel = new Label { IsTabStop = false, Text = string.Empty };
@@ -719,7 +826,10 @@ public partial class DataGrid : UiElement
 
     internal void VerifyCompiledModel(DataGridCompiledModel model)
     {
-        if (_columns.Count != model.Columns.Length || _columns.Where((x, i) => x != model.Columns[i]).Any() ||
+        if (_columns.Count != model.Columns.Length || _columns.Where((column, index) =>
+                column.Header != model.Columns[index].Header || column.Width != model.Columns[index].Width ||
+                column.EditorKind != model.Columns[index].EditorKind ||
+                !column.Choices.SequenceEqual(model.Columns[index].Choices, StringComparer.Ordinal)).Any() ||
             _rows.Count != model.Rows.Length || _rows.Where((row, i) => !row.Values.SequenceEqual(model.Rows[i], StringComparer.Ordinal)).Any())
             throw new InvalidDataException("The DataGrid factory must supply the complete compiled tuple.");
     }
@@ -804,6 +914,145 @@ public partial class DataGrid : UiElement
         return true;
     }
 
+    /// <summary>Requests that a keyed cell be brought into this grid's viewports without changing selection or focus.</summary>
+    /// <returns>False if keyed mode is inactive or the key is absent; true if accepted. Presentation waits for a usable layout.</returns>
+    public bool TryRevealCell(string rowKey, int column)
+    {
+        VerifyOwnerThread();
+        ArgumentNullException.ThrowIfNull(rowKey);
+
+        if (rowKey.Length == 0)
+            throw new ArgumentException("A DataGrid row key cannot be empty.", nameof(rowKey));
+
+        if ((uint)column >= (uint)_columns.Count)
+            throw new ArgumentOutOfRangeException(nameof(column));
+
+        if (!_keyedRowsActive || !_rowsByKey.TryGetValue(rowKey, out RowState? row))
+            return false;
+
+        _pendingCellReveal = new(row, column);
+        NotifyChanged(UiChangeKind.Layout);
+        return true;
+    }
+
+    internal override bool ParticipatesInPendingInputProcessing => true;
+
+    internal override void RevealPendingInputTarget(ControlCoordinator root)
+    {
+        PendingCellReveal? request = _pendingCellReveal;
+        if (request is null || IsDisposed || !_keyedRowsActive)
+            return;
+
+        int rowIndex = IndexOf(request.Row);
+        if (rowIndex < 0)
+        {
+            if (ReferenceEquals(_pendingCellReveal, request))
+                _pendingCellReveal = null;
+
+            return;
+        }
+
+        if (!root.CanProcessInputReveal ||
+            !root.IsInputRevealOwnerEligible(this) ||
+            !root.HasHostViewportForOwner ||
+            (uint)request.Column >= (uint)_columns.Count)
+        {
+            return;
+        }
+
+        if (!root.TryGetCompletedInputScrollState(
+                _rowsViewport, out bool rowsAreViewport, out LayoutBox rowsBox,
+                out LogicalBounds rowsClip, out var rowsState) ||
+            !rowsAreViewport)
+        {
+            return;
+        }
+
+        if (!root.TryGetCompletedInputScrollState(
+                _horizontalViewport, out bool horizontalIsViewport, out LayoutBox horizontalBox,
+                out LogicalBounds horizontalClip, out var horizontalState) ||
+            !horizontalIsViewport)
+        {
+            return;
+        }
+
+        if (rowsState.Height <= 0 || rowsState.Width <= 0 ||
+            horizontalState.Height <= 0 || horizontalState.Width <= 0)
+        {
+            return;
+        }
+
+        LogicalBounds hostViewport = root.HostViewportForOwner;
+        LogicalBounds visibleRows = rowsBox.ContentBox.Intersect(rowsClip).Intersect(hostViewport);
+        LogicalBounds visibleColumns = horizontalBox.ContentBox.Intersect(horizontalClip).Intersect(hostViewport);
+
+        if (visibleRows.Width <= 0 || visibleRows.Height <= 0 ||
+            visibleColumns.Width <= 0 || visibleColumns.Height <= 0)
+        {
+            return;
+        }
+
+        double rowTop = rowIndex * LayoutMetrics.RowHeight;
+        double rowBottom = rowTop + LayoutMetrics.RowHeight;
+        double nextRowOffset = RevealOffset(
+            rowTop, rowBottom, rowsState.OffsetY, rowsState.Height, rowsState.ExtentY);
+
+        double columnLeft = 0;
+        for (int column = 0; column < request.Column; column++)
+            columnLeft += _columns[column].Width;
+
+        double columnRight = columnLeft + _columns[request.Column].Width;
+        double nextColumnOffset = RevealOffset(
+            columnLeft, columnRight, horizontalState.OffsetX,
+            horizontalState.Width, horizontalState.ExtentX);
+
+        if (nextRowOffset != rowsState.OffsetY)
+        {
+            _rowsViewport.ScrollTo(nextRowOffset);
+            return;
+        }
+
+        if (nextColumnOffset != horizontalState.OffsetX)
+        {
+            _horizontalViewport.ScrollTo(nextColumnOffset, horizontalState.OffsetY);
+            return;
+        }
+
+        if (ReferenceEquals(_pendingCellReveal, request))
+            _pendingCellReveal = null;
+    }
+
+    private static double RevealOffset(
+        double itemStart, double itemEnd, double currentOffset, double viewportLength, double contentLength)
+    {
+        double maximumOffset = Math.Max(0, contentLength - viewportLength);
+        double viewportEnd = currentOffset + viewportLength;
+
+        if (itemStart >= currentOffset && itemEnd <= viewportEnd)
+            return currentOffset;
+
+        double nextOffset;
+        if (itemEnd - itemStart > viewportLength)
+        {
+            if (currentOffset < itemStart)
+                nextOffset = itemStart;
+            else if (currentOffset >= itemEnd)
+                nextOffset = itemEnd - viewportLength;
+            else
+                nextOffset = currentOffset;
+        }
+        else if (itemStart < currentOffset)
+        {
+            nextOffset = itemStart;
+        }
+        else
+        {
+            nextOffset = itemEnd - viewportLength;
+        }
+
+        return Math.Clamp(nextOffset, 0, maximumOffset);
+    }
+
     /// <summary>Clears selection without moving focus or scrolling the grid.</summary>
     /// <returns>False when a pending edit prevents clearing selection.</returns>
     public bool TryClearSelection()
@@ -860,14 +1109,14 @@ public partial class DataGrid : UiElement
     /// <param name="text">A valid single-line cell value.</param>
     /// <exception cref="ArgumentNullException"><paramref name="text"/> is <see langword="null"/>.</exception>
     /// <exception cref="ArgumentOutOfRangeException">Either index is outside its current range.</exception>
-    /// <exception cref="ArgumentException"><paramref name="text"/> is not valid single-line text.</exception>
+    /// <exception cref="ArgumentException"><paramref name="text"/> is not valid single-line text or is not accepted by the column's editor kind.</exception>
     /// <exception cref="InvalidOperationException">A row items binding owns the grid's rows.</exception>
     public void SetCellText(int row, int column, string text)
     {
         VerifyOwnerThread();
         ThrowIfRowsAreBound(nameof(SetCellText));
         ValidateCellIndex(row, column);
-        TextBox.ValidateSingleLineText(text);
+        ValidateCellValue(_columns[column], text, nameof(text));
         RowState state = _rows[row];
         string old = state.Values[column];
         if (string.Equals(old, text, StringComparison.Ordinal)) return;
@@ -883,14 +1132,14 @@ public partial class DataGrid : UiElement
     /// <param name="rows">Rows containing exactly one valid single-line value per column.</param>
     /// <exception cref="ArgumentNullException"><paramref name="rows"/> is <see langword="null"/>.</exception>
     /// <exception cref="ArgumentNullException">A cell value is <see langword="null"/>.</exception>
-    /// <exception cref="ArgumentException">A row is null, has the wrong number of cells, or contains invalid single-line text.</exception>
+    /// <exception cref="ArgumentException">A row is null, has the wrong number of cells, or contains a value not accepted by its column.</exception>
     /// <exception cref="InvalidOperationException">A row items binding owns the grid's rows.</exception>
     public void SetRows(IEnumerable<IReadOnlyList<string>> rows)
     {
         VerifyOwnerThread();
         ThrowIfRowsAreBound(nameof(SetRows));
         SelectionSnapshot previousSelection = CaptureSelection();
-        List<RowState> replacement = CopyRows(rows, _columns.Count);
+        List<RowState> replacement = CopyRows(rows, _columns);
         _pendingDraftFocusReceipt = null;
         _draftFocusHandoff = null;
         RemoveRowsSpacer(_leadingRowsSpacer);
@@ -901,6 +1150,7 @@ public partial class DataGrid : UiElement
         _rows = replacement;
         _rowsByKey = new Dictionary<string, RowState>(StringComparer.Ordinal);
         _keyedRowsActive = false;
+        _pendingCellReveal = null;
         _realisedRows.Clear();
         _rowStatesByElement.Clear();
         _selected = _draftCell = null;
@@ -920,7 +1170,7 @@ public partial class DataGrid : UiElement
     /// <param name="values">Exactly one valid single-line value per column.</param>
     /// <exception cref="ArgumentNullException"><paramref name="values"/> is <see langword="null"/>.</exception>
     /// <exception cref="ArgumentNullException">A cell value is <see langword="null"/>.</exception>
-    /// <exception cref="ArgumentException">The row has the wrong number of cells or contains invalid text.</exception>
+    /// <exception cref="ArgumentException">The row has the wrong number of cells or contains a value not accepted by its column.</exception>
     /// <exception cref="InvalidOperationException">A row items binding owns the grid's rows, or the grid is in keyed mode.</exception>
     public void AddRow(IReadOnlyList<string> values)
     {
@@ -928,7 +1178,7 @@ public partial class DataGrid : UiElement
         ThrowIfRowsAreBound(nameof(AddRow));
         if (_keyedRowsActive)
             throw new InvalidOperationException("Use AddRow(key, values) when the DataGrid is keyed.");
-        List<RowState> addition = CopyRows([values], _columns.Count);
+        List<RowState> addition = CopyRows([values], _columns);
         if (_keyedRowsActive)
             throw new InvalidOperationException("Use AddRow(key, values) when the DataGrid is keyed.");
         RowState state = addition[0]; state.Index = _rows.Count;
@@ -944,8 +1194,8 @@ public partial class DataGrid : UiElement
     /// <param name="values">Exactly one valid single-line value per column.</param>
     /// <exception cref="ArgumentNullException"><paramref name="key"/> or <paramref name="values"/> is <see langword="null"/>.</exception>
     /// <exception cref="ArgumentNullException">A cell value is <see langword="null"/>.</exception>
-    /// <exception cref="ArgumentException">The key is empty or already exists, or the row values are invalid.</exception>
-    /// <exception cref="InvalidOperationException">A row items binding owns the grid's rows, or the grid is non-empty and unkeyed. Apply a keyed snapshot before adding keyed rows.</exception>
+    /// <exception cref="ArgumentException">The key is empty or already exists, or a row value is not accepted by its column.</exception>
+    /// <exception cref="InvalidOperationException">A row items binding owns the grid's rows, or the grid is non-empty and unkeyed; apply a keyed snapshot before adding keyed rows.</exception>
     public void AddRow(string key, IReadOnlyList<string> values)
     {
         VerifyOwnerThread();
@@ -960,7 +1210,7 @@ public partial class DataGrid : UiElement
         long editGeneration = _editGeneration;
         long attachment = AttachmentVersion;
         UiElement rowsContainer = _rowsContainer;
-        List<RowState> addition = CopyRows([values], _columns.Count);
+        List<RowState> addition = CopyRows([values], _columns);
         if (IsDisposed || _keyedMutationRevision != mutationRevision || _editGeneration != editGeneration ||
             AttachmentVersion != attachment || !ReferenceEquals(_rowsContainer, rowsContainer))
             throw new InvalidOperationException("The DataGrid changed while keyed row values were being read.");
@@ -984,7 +1234,7 @@ public partial class DataGrid : UiElement
     /// <returns><see langword="false"/> when the snapshot conflicts with a pending edit or the source becomes stale during enumeration; otherwise <see langword="true"/>.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="snapshot"/> is <see langword="null"/>.</exception>
     /// <exception cref="ArgumentNullException">A cell value is <see langword="null"/>.</exception>
-    /// <exception cref="ArgumentException">The snapshot contains null rows, duplicate keys, the wrong cell count, or invalid cell text.</exception>
+    /// <exception cref="ArgumentException">The snapshot contains null rows, duplicate keys, the wrong cell count, or a value not accepted by its column.</exception>
     /// <exception cref="InvalidOperationException">A row items binding owns the grid's rows.</exception>
     public bool TrySetKeyedRows(IEnumerable<DataGridKeyedRow> snapshot)
     {
@@ -1005,7 +1255,7 @@ public partial class DataGrid : UiElement
             if (!seenKeys.Add(row.Key)) throw new ArgumentException("A keyed snapshot cannot contain duplicate row keys.", nameof(snapshot));
             if (row.Values.Count != _columns.Count)
                 throw new ArgumentException("Each keyed row must contain one cell per column.", nameof(snapshot));
-            for (int column = 0; column < row.Values.Count; column++) TextBox.ValidateSingleLineText(row.Values[column]);
+            for (int column = 0; column < row.Values.Count; column++) ValidateCellValue(_columns[column], row.Values[column], nameof(snapshot));
             incoming.Add(row);
         }
 
@@ -1068,7 +1318,10 @@ public partial class DataGrid : UiElement
         _rows = nextRows;
         _rowsByKey = nextByKey;
         _keyedRowsActive = keyed;
-        _selected = selectedRow is not null && nextRows.Contains(selectedRow) ? (selectedRow, selectedColumn) : null;
+        if (_pendingCellReveal is { } reveal && IndexOf(reveal.Row) < 0)
+            _pendingCellReveal = null;
+        _selected = selectedRow is not null && nextRows.Contains(selectedRow)
+            ? (selectedRow, selectedColumn) : null;
 
         long publishedRevision = _keyedMutationRevision;
         List<Exception>? errors = null;
@@ -1123,6 +1376,8 @@ public partial class DataGrid : UiElement
         if (_draftCell is { } d && ReferenceEquals(d.Row, removed)) CancelEditCore();
         if (_draftFocusHandoff is { } handoff && handoff.RowIdentity == removed.Identity) _draftFocusHandoff = null;
         _rows.RemoveAt(row);
+        if (_pendingCellReveal is { } reveal && ReferenceEquals(reveal.Row, removed))
+            _pendingCellReveal = null;
         if (_keyedRowsActive && removed.Key is { } key) _rowsByKey.Remove(key);
         if (removed.Element is { } removedElement)
         {
@@ -1305,17 +1560,17 @@ public partial class DataGrid : UiElement
     internal string? PendingDraftText => _draftText;
     internal TextBox? GetFocusCellEditor(int row, int column) =>
         (uint)row < (uint)_rows.Count && (uint)column < (uint)_columns.Count &&
-        IsDraftCell(_rows[row], column) ? _rows[row].DraftEditor : null;
+        IsDraftCell(_rows[row], column) ? _rows[row].DraftEditor as TextBox : null;
     internal Control? GetFocusCellTarget(int row, int column) =>
         (uint)row < (uint)_rows.Count && (uint)column < (uint)_columns.Count ? CurrentCellControl(_rows[row], column) : null;
-    internal bool PrepareSelectedCellForFocus()
+    internal bool PrepareSelectedCellForFocus(Control? pinnedControl = null)
     {
         if (_rows.Count == 0) return false;
         (RowState Row, int Column) selected = _selected ?? (_rows[0], 0);
         if (IsRowVisible(selected.Row.Index, allowBeforeLayout: true))
             return CurrentCellControl(selected.Row, selected.Column) is not null;
         _rowsViewport.ScrollTo(selected.Row.Index * LayoutMetrics.RowHeight);
-        UpdateRealisedRows(allowBeforeLayout: true);
+        UpdateRealisedRows(allowBeforeLayout: true, pinnedControl: pinnedControl);
         return CurrentCellControl(selected.Row, selected.Column) is not null &&
             IsRowVisible(selected.Row.Index, allowBeforeLayout: true);
     }
@@ -1326,27 +1581,22 @@ public partial class DataGrid : UiElement
         return !IsRowVisible(row);
     }
 
-    internal bool TryPrepareLogicalFocusReveal(ControlCoordinator root, Func<bool> hostAuthority,
-        Func<bool> continueFocusRequest)
+    internal bool TryPrepareLogicalFocusReveal(ControlCoordinator root, Func<bool> hostAuthority)
     {
         (int Row, int Column)? selectedCell = SelectedCell;
         int row = selectedCell?.Row ?? 0, column = selectedCell?.Column ?? 0;
         var admission = new FocusRevealAdmission(AttachmentVersion, _rowGeneration, _editGeneration,
             selectedCell, GetCellRowIdentity(row), row, column);
-        ControlCoordinator.DataGridFocusRevealRootState rootState =
-            ControlCoordinator.DataGridFocusRevealRootState.Capture(root, this);
         bool IsCurrent() => !IsDisposed && AttachmentVersion == admission.Attachment &&
             _rowGeneration == admission.RowGeneration && _editGeneration == admission.EditGeneration &&
-            SelectedCell == admission.SelectedCell && GetCellRowIdentity(admission.Row) == admission.RowIdentity &&
-            rootState.IsCurrent(root, this);
+            SelectedCell == admission.SelectedCell && GetCellRowIdentity(admission.Row) == admission.RowIdentity;
 
         if (!IsCurrent() || !hostAuthority() || !IsCurrent() || !PrepareSelectedCellForFocus()) return false;
         if (!root.EnsureCurrentForInput()) return false;
-        return IsCurrent() && hostAuthority() && IsCurrent() && GetFocusCellTarget(admission.Row, admission.Column) is not null &&
-            continueFocusRequest();
+        return IsCurrent() && hostAuthority() && IsCurrent() && GetFocusCellTarget(admission.Row, admission.Column) is not null;
     }
     internal override bool TryPrepareCompositeFocusRequest(ControlCoordinator root, Func<bool> hostAuthority,
-        Func<bool> continueFocusRequest, out bool requestCompleted)
+        out bool requestCompleted)
     {
         bool CompleteFocus()
         {
@@ -1358,7 +1608,7 @@ public partial class DataGrid : UiElement
         }
 
         requestCompleted = IsLogicalFocusTargetOffscreen()
-            ? TryPrepareLogicalFocusReveal(root, hostAuthority, CompleteFocus)
+            ? TryPrepareLogicalFocusReveal(root, hostAuthority) && CompleteFocus()
             : CompleteFocus();
         return true;
     }
@@ -1513,7 +1763,7 @@ public partial class DataGrid : UiElement
         return RaiseSelectionChangedIfNeeded(previousSelection);
     }
 
-    internal bool TryCapturePendingDraftFocus(Control source, TextBox target, long sourceEditGeneration,
+    internal bool TryCapturePendingDraftFocus(Control source, Control target, long sourceEditGeneration,
         out object receipt)
     {
         receipt = null!;
@@ -2426,7 +2676,8 @@ public partial class DataGrid : UiElement
             case EditorKey.Down: row++; break;
             default: return false;
         }
-        if ((uint)row >= (uint)_rows.Count || (uint)column >= (uint)_columns.Count) return true;
+        if ((uint)row >= (uint)_rows.Count || (uint)column >= (uint)_columns.Count)
+        { finishInput = false; return true; }
         if (!SelectCell(row, column, pinnedControl: pinnedControl,
                 continueAfterSelectionChanged: continuationCurrent)) { finishInput = false; return true; }
         return true;
@@ -2440,7 +2691,7 @@ public partial class DataGrid : UiElement
             !OwnsEditor(source, out int sourceRow, out int sourceColumn)) return true;
 
         bool selectedEditor = IsSelectedEditor(source);
-        bool idleGrid = _selected is null && _draftCell is null;
+        bool idleGrid = _draftCell is null;
         if (!selectedEditor && !idleGrid) return true;
         if (!selectedEditor && (key == EditorKey.Escape || _rows.Count == 0)) return false;
         if (!root.TryBeginOwnedInput(admission, out ControlCoordinator.DisableRevisionStamp gridDisableStamp,
@@ -2458,8 +2709,20 @@ public partial class DataGrid : UiElement
                 editGeneration, lockGeneration, expectedDraftText));
 
         if (repeat && IgnoreRepeatedGridKey(key)) return true;
+        Control? draftHandoffDisplay = null;
+        if (!selectedEditor && _selected is { } selected && _draftCell is null &&
+            key is EditorKey.Enter or EditorKey.F2)
+        {
+            if (IsCellReadOnly(selected.Row, selected.Column)) return false;
+            if (!PrepareSelectedCellForFocus(source) || !ContinuationCurrent() ||
+                !ReferenceEquals(_selected?.Row, selected.Row) || _selected?.Column != selected.Column ||
+                _draftCell is not null || IsCellReadOnly(selected.Row, selected.Column)) return true;
+            draftHandoffDisplay = CurrentCellControl(selected.Row, selected.Column);
+            if (draftHandoffDisplay is null) return true;
+        }
+
         bool handled = HandleGridKey(key, shift, ContinuationCurrent, out bool finishInput,
-            idleGrid ? source : null);
+            !selectedEditor ? source : null);
         if (!handled || IsDisposed) return handled;
         if (!finishInput) return true;
         if (!rootIsCurrent() || !gridDisableStamp.IsCurrent || !root.IsEnabled(this)) return true;
@@ -2496,8 +2759,8 @@ public partial class DataGrid : UiElement
                 if (!root.TrySetFocusedControlFromOwner(target, rootIsCurrent,
                         () => IsSelectedOwnedEditor(target) && root.IsDataGridHandoffTargetEligible(this, target),
                         ControlCoordinator.NumericFocusDisposition.Preserve)) return true;
-                if (startsCellDraft && target is TextBox draftEditor && HasPendingEdit &&
-                    TryCapturePendingDraftFocus(source, draftEditor, editGeneration, out object receipt))
+                if (startsCellDraft && HasPendingEdit &&
+                    TryCapturePendingDraftFocus(draftHandoffDisplay ?? source, target, editGeneration, out object receipt))
                     HoldPendingDraftFocusPublication(receipt, root);
                 root.RevealFocusedControl(target, target.AttachmentVersion);
             }
@@ -2630,7 +2893,7 @@ public partial class DataGrid : UiElement
         ArgumentNullException.ThrowIfNull(targetEditor);
         if (!OwnsEditor(targetEditor, out int row, out int column)) return false;
         RowState targetRow = _rows[row];
-        TextBox? sourceEditor = _draftCell is { } activeDraft ? activeDraft.Row.DraftEditor : null;
+        Control? sourceEditor = _draftCell is { } activeDraft ? activeDraft.Row.DraftEditor : null;
         long sourceFocusAttachment = sourceEditor?.AttachmentVersion ?? 0;
         long sourceRowGeneration = _rowGeneration;
         long sourceEditGeneration = _editGeneration;
@@ -2756,15 +3019,42 @@ public partial class DataGrid : UiElement
         int index = rowElement.FindChildIndexByReferenceChecked(display);
         if (index < 0) return;
         rowElement.RemoveChild(display);
-        var editor = new TextBox(this) { Text = text, IsTabStop = true, IsReadOnly = false, Tag = "input" };
+        Control editor = CreateDraftEditor(_columns[column], text);
         SetCellStyle(editor, _columns[column].Width, LayoutMetrics.RowHeight);
-        editor.OwnerTextChanged += (_, _) => OnEditorChanged(row, column, editor);
+        switch (editor)
+        {
+            case TextBox textBox:
+                textBox.OwnerTextChanged += (_, _) => OnEditorChanged(row, column, textBox);
+                break;
+            case CheckBox checkBox:
+                checkBox.OwnerCheckedChanged += (_, args) => SetDraftValue(row, column, checkBox, args.IsChecked ? "true" : "false");
+                break;
+            case DropDownList dropDown:
+                dropDown.OwnerSelectionChanged += (_, args) =>
+                {
+                    if (args.NewValue is { } value) SetDraftValue(row, column, dropDown, value);
+                };
+                break;
+        }
         row.DraftEditor = editor;
         row.DraftColumn = column;
         rowElement.InsertChild(index, editor);
         SetCellStateClass(editor, "datagrid-cell-selected", IsSelectedCell(row, column));
         SetCellStateClass(editor, "datagrid-cell-draft", true);
     }
+
+    private Control CreateDraftEditor(DataGridColumn column, string value) => column.EditorKind switch
+    {
+        DataGridColumnEditorKind.Text => new TextBox(this)
+            { Text = value, IsTabStop = true, IsReadOnly = false, Tag = "input" },
+        DataGridColumnEditorKind.CheckBox => new CheckBox(this)
+            { IsChecked = value == "true", IsTabStop = true, Tag = "input" },
+        DataGridColumnEditorKind.FixedChoice => new DropDownList(
+            column.Choices.Select(static choice => new DropDownOption(choice, choice)),
+            Array.IndexOf(column.Choices.ToArray(), value), this)
+            { IsTabStop = true, Tag = "input" },
+        _ => throw new InvalidOperationException("The DataGrid column editor kind is not supported.")
+    };
 
     private void ReplaceDraftWithDisplay(RowState row, int column) =>
         ReplaceDraftWithDisplay(row, column, out _);
@@ -2773,7 +3063,7 @@ public partial class DataGrid : UiElement
         string? submittedText = null, string? committedText = null)
     {
         focusHandoff = null;
-        TextBox? editor = row.DraftEditor;
+        Control? editor = row.DraftEditor;
         if (editor is null || row.DraftColumn != column) return;
         long focusAttachment = editor.AttachmentVersion;
         if (row.Element is not { } rowElement || (uint)column >= (uint)row.Displays.Length) return;
@@ -2836,6 +3126,7 @@ public partial class DataGrid : UiElement
         {
             int column = c;
             var display = new CellDisplay(this, row, c) { IsTabStop = false, Tag = "input" };
+            if (_columns[c].EditorKind == DataGridColumnEditorKind.CheckBox) display.AddClass("gubb-choice");
             display.Text = row.Values[c];
             SetCellStyle(display, _columns[c].Width, LayoutMetrics.RowHeight);
             row.Displays[c] = display; element.AddChild(display);
@@ -2867,6 +3158,16 @@ public partial class DataGrid : UiElement
             }
 
             Control? pinnedControl = _preparedLayoutMetrics.HasValue ? focusedControl : null;
+            if (focusedControl is CellDisplay { IsDisposed: false } focusedDisplay &&
+                focusedDisplay.AttachmentVersion == focusedAttachment &&
+                OwnsEditor(focusedDisplay, out int focusedRow, out _) &&
+                (uint)focusedRow < (uint)_rows.Count &&
+                (_pendingCellReveal is not null ||
+                    ReferenceEquals(_lastPinnedRealisedRow, _rows[focusedRow])))
+            {
+                pinnedControl = focusedDisplay;
+            }
+
             RealisedRowRange range = CalculateRealisedRowRange(_rowsViewport.ScrollOffsetForLayout, pinnedControl);
             bool sameTopology = IsPublishedRealisedTopologyCurrent(range);
             bool sameTabFacts = IsPublishedRealisedTabStateCurrent(range);
@@ -3347,15 +3648,19 @@ public partial class DataGrid : UiElement
     }
     private void OnEditorChanged(RowState row, int column, TextBox editor)
     {
-        if (IndexOf(row) < 0 || !ReferenceEquals(row.DraftEditor, editor) || row.Element is not { } rowElement ||
-            !ReferenceEquals(editor.Parent, rowElement) || !ReferenceEquals(rowElement.Parent, _rowsContainer)) return;
-        if (_draftCell is { } draft && ReferenceEquals(draft.Row, row) && draft.Column == column)
-        {
-            _draftText = editor.Text;
-            _editGeneration++;
-            SetValidationMessage(string.Empty);
-            return;
-        }
+        SetDraftValue(row, column, editor, editor.Text);
+    }
+
+    private void SetDraftValue(RowState row, int column, Control editor, string value)
+    {
+        if (IndexOf(row) < 0) return;
+        if (!ReferenceEquals(row.DraftEditor, editor) || row.Element is not { } rowElement) return;
+        if (!ReferenceEquals(editor.Parent, rowElement) || !ReferenceEquals(rowElement.Parent, _rowsContainer)) return;
+        if (_draftCell is not { } draft || !ReferenceEquals(draft.Row, row) || draft.Column != column) return;
+        if (string.Equals(_draftText, value, StringComparison.Ordinal)) return;
+        _draftText = value;
+        _editGeneration++;
+        SetValidationMessage(string.Empty);
     }
     private UiElement CreateRow(double height)
     {
@@ -3378,6 +3683,7 @@ public partial class DataGrid : UiElement
     }
     internal override void ReleaseOwnedResources()
     {
+        _pendingCellReveal = null;
         DisconnectBoundItems();
         ControlCoordinator? inputCoordinator = _inputCoordinator;
         long inputCoordinatorAttachment = _inputCoordinatorAttachment;
@@ -3392,6 +3698,7 @@ public partial class DataGrid : UiElement
     }
     internal override void OnDetaching()
     {
+        _pendingCellReveal = null;
         DisconnectBoundItems();
         ControlCoordinator? inputCoordinator = _inputCoordinator;
         long inputCoordinatorAttachment = _inputCoordinatorAttachment;
@@ -3420,30 +3727,56 @@ public partial class DataGrid : UiElement
         foreach (DataGridColumn column in copy)
         {
             TextBox.ValidateSingleLineText(column.Header);
+            ValidateColumn(column);
             if (!double.IsFinite(column.Width) || column.Width <= 0 || !double.IsFinite(totalWidth + column.Width))
                 throw new ArgumentException("Column widths and their sum must be positive and finite.", nameof(columns));
             totalWidth += column.Width;
         }
         return Array.AsReadOnly(copy);
     }
-    private List<RowState> CopyRows(IEnumerable<IReadOnlyList<string>> rows, int columnCount)
+    private List<RowState> CopyRows(IEnumerable<IReadOnlyList<string>> rows, IReadOnlyList<DataGridColumn> columns)
     {
         ArgumentNullException.ThrowIfNull(rows);
         var copy = new List<RowState>();
         foreach (IReadOnlyList<string> row in rows)
         {
-            if (row is null || row.Count != columnCount)
+            if (row is null || row.Count != columns.Count)
                 throw new ArgumentException("Each row must contain one cell per column.", nameof(rows));
-            var cells = new string[columnCount];
-            for (int column = 0; column < columnCount; column++)
+            var cells = new string[columns.Count];
+            for (int column = 0; column < columns.Count; column++)
             {
                 string text = row[column];
-                TextBox.ValidateSingleLineText(text);
+                ValidateCellValue(columns[column], text, nameof(rows));
                 cells[column] = text;
             }
             if (_nextRowIdentity == long.MaxValue) throw new InvalidOperationException("DataGrid row identity space is exhausted.");
             copy.Add(new RowState(cells, ++_nextRowIdentity) { Index = copy.Count });
         }
         return copy;
+    }
+
+    private static void ValidateColumn(DataGridColumn column)
+    {
+        switch (column.EditorKind)
+        {
+            case DataGridColumnEditorKind.Text when column.Choices.Count == 0:
+            case DataGridColumnEditorKind.CheckBox when column.Choices.Count == 0:
+                return;
+            case DataGridColumnEditorKind.FixedChoice when column.Choices.Count > 0:
+                return;
+            default:
+                throw new ArgumentException("A DataGrid column has invalid editor metadata.", nameof(column));
+        }
+    }
+
+    internal void ValidateBoundCellValue(int column, string value) =>
+        ValidateCellValue(_columns[column], value, "value");
+
+    private static void ValidateCellValue(DataGridColumn column, string value, string parameterName)
+    {
+        ArgumentNullException.ThrowIfNull(value, parameterName);
+        TextBox.ValidateSingleLineText(value);
+        if (!column.AcceptsValue(value))
+            throw new ArgumentException($"The value is not valid for the '{column.Header}' DataGrid column.", parameterName);
     }
 }

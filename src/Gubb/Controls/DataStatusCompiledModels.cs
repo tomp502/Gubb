@@ -91,22 +91,25 @@ internal sealed record DataGridCompiledModel(DataGridColumn[] Columns, string[][
         double totalWidth = 0;
         foreach (JsonElement column in columnArray.EnumerateArray())
         {
-            bool hasBinding = allowBoundAuthoring &&
-                column.ValueKind == JsonValueKind.Object &&
+            bool hasBinding = allowBoundAuthoring && column.ValueKind == JsonValueKind.Object &&
                 column.TryGetProperty("binding", out _);
-            if (hasBinding)
-                CompiledModelJson.RequireKeys(column, "header", "width", "binding");
-            else
-                CompiledModelJson.RequireKeys(column, "header", "width");
-            string header = CompiledModelJson.ReadString(column, "header");
-            double width = CompiledModelJson.ReadFiniteNumber(column.GetProperty("width"));
             string? binding = hasBinding ? CompiledModelJson.ReadString(column, "binding") : null;
-            try { TextBox.ValidateSingleLineText(header); }
+            string editor = column.ValueKind == JsonValueKind.Object && column.TryGetProperty("editor", out _)
+                ? CompiledModelJson.ReadString(column, "editor") : "text";
+            DataGridColumn parsedColumn = editor switch
+            {
+                "text" => ParseTextColumn(column, hasBinding),
+                "checkbox" => ParseCheckBoxColumn(column, hasBinding),
+                "fixed-choice" => ParseFixedChoiceColumn(column, hasBinding),
+                _ => throw CompiledModelJson.InvalidModel()
+            };
+            try { TextBox.ValidateSingleLineText(parsedColumn.Header); }
             catch (ArgumentException error) { throw new InvalidDataException("Invalid DataGrid header.", error); }
+            double width = parsedColumn.Width;
             if (width <= 0 || !double.IsFinite(totalWidth + width))
                 throw CompiledModelJson.InvalidModel();
             totalWidth += width;
-            columns.Add(new DataGridColumn(header, width));
+            columns.Add(parsedColumn);
             columnBindings?.Add(binding);
         }
         if (columns.Count == 0)
@@ -130,6 +133,8 @@ internal sealed record DataGridCompiledModel(DataGridColumn[] Columns, string[][
                 string text = cell.GetString()!;
                 try { TextBox.ValidateSingleLineText(text); }
                 catch (ArgumentException error) { throw new InvalidDataException("Invalid DataGrid cell.", error); }
+                DataGridColumn definition = columns[columnIndex];
+                if (!definition.AcceptsValue(text)) throw CompiledModelJson.InvalidModel();
                 cells[columnIndex++] = text;
             }
             rows.Add(cells);
@@ -147,9 +152,55 @@ internal sealed record DataGridCompiledModel(DataGridColumn[] Columns, string[][
 
     internal string ToCanonicalJson() => CompiledModelJson.SerializeCanonical(new
     {
-        columns = Columns.Select(column => new { header = column.Header, width = column.Width }),
+        columns = Columns.Select(column => column.EditorKind switch
+        {
+            DataGridColumnEditorKind.Text => (object)new { header = column.Header, width = column.Width },
+            DataGridColumnEditorKind.CheckBox => new { header = column.Header, width = column.Width, editor = "checkbox" },
+            DataGridColumnEditorKind.FixedChoice => new { header = column.Header, width = column.Width,
+                editor = "fixed-choice", choices = column.Choices },
+            _ => throw new InvalidDataException("Unsupported DataGrid editor kind.")
+        }),
         rows = Rows
     });
+
+    private static DataGridColumn ParseTextColumn(JsonElement column, bool hasBinding)
+    {
+        if (hasBinding)
+            CompiledModelJson.RequireKeys(column, "header", "width", "binding");
+        else
+            CompiledModelJson.RequireKeys(column, "header", "width");
+        return new DataGridColumn(CompiledModelJson.ReadString(column, "header"),
+            CompiledModelJson.ReadFiniteNumber(column.GetProperty("width")));
+    }
+
+    private static DataGridColumn ParseCheckBoxColumn(JsonElement column, bool hasBinding)
+    {
+        if (hasBinding)
+            CompiledModelJson.RequireKeys(column, "header", "width", "editor", "binding");
+        else
+            CompiledModelJson.RequireKeys(column, "header", "width", "editor");
+        return DataGridColumn.CheckBox(CompiledModelJson.ReadString(column, "header"),
+            CompiledModelJson.ReadFiniteNumber(column.GetProperty("width")));
+    }
+
+    private static DataGridColumn ParseFixedChoiceColumn(JsonElement column, bool hasBinding)
+    {
+        if (hasBinding)
+            CompiledModelJson.RequireKeys(column, "header", "width", "editor", "choices", "binding");
+        else
+            CompiledModelJson.RequireKeys(column, "header", "width", "editor", "choices");
+        JsonElement choicesElement = column.GetProperty("choices");
+        if (choicesElement.ValueKind != JsonValueKind.Array)
+            throw CompiledModelJson.InvalidModel();
+        string[] choices = choicesElement.EnumerateArray().Select(choice =>
+            choice.ValueKind == JsonValueKind.String ? choice.GetString()! : throw CompiledModelJson.InvalidModel()).ToArray();
+        try
+        {
+            return DataGridColumn.FixedChoice(CompiledModelJson.ReadString(column, "header"),
+                CompiledModelJson.ReadFiniteNumber(column.GetProperty("width")), choices);
+        }
+        catch (ArgumentException error) { throw new InvalidDataException("Invalid DataGrid fixed-choice column.", error); }
+    }
 
     internal void Verify(DataGrid grid) => grid.VerifyCompiledModel(this);
 }

@@ -4,6 +4,7 @@ using Gubb.Styling;
 using Gubb.TextLayout;
 using Gubb.Ui;
 using NUnit.Framework;
+using System.Diagnostics;
 
 namespace Gubb.Tests;
 
@@ -103,6 +104,91 @@ public sealed class UiDragDropTests
         Assert.That(deliveries, Is.EqualTo(0));
         Assert.That(fixture.Completions.Single().Kind, Is.EqualTo(DragCompletionKind.Rejected));
         Assert.That(fixture.Completions.Single().Reason, Is.EqualTo(DragCompletionReason.Rejected));
+    }
+
+    [Test]
+    public void Edge_scroll_waits_then_moves_stationary_drag_without_changing_horizontal_offset()
+    {
+        var root = new UiRoot();
+        var source = new UiElement { Tag = "div" };
+        var panel = new ScrollPanel(60, horizontalScrollBar: true);
+        source.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(80));
+        source.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(28));
+        panel.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(120));
+        root.AddChild(source);
+        root.AddChild(panel);
+        for (int index = 0; index < 6; index++)
+        {
+            var row = new UiElement { Tag = "div" };
+            row.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(220));
+            row.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(36));
+            panel.Content.AddChild(row);
+        }
+
+        using var coordinator = new ControlCoordinator(root, static () => { });
+        coordinator.Update(new LogicalBounds(0, 0, 300, 180));
+        Assert.That(coordinator.TryGetCompletedInputPlacement(source, out LogicalBounds sourceBounds,
+            out _, out _), Is.True);
+        Assert.That(coordinator.TryGetCompletedInputScrollState(panel.Viewport, out bool isViewport,
+            out LayoutBox viewportBox, out _, out var scrollState), Is.True);
+        Assert.That(isViewport, Is.True);
+        Assert.That(scrollState.ExtentY, Is.GreaterThan(scrollState.Height));
+        Assert.That(scrollState.ExtentX, Is.GreaterThan(scrollState.Width));
+
+        panel.Viewport.ScrollBy(20, 0);
+        coordinator.Update(new LogicalBounds(0, 0, 300, 180));
+        double startingHorizontalOffset = panel.Viewport.ScrollOffsetX;
+        double pointerX = viewportBox.ContentBox.X + viewportBox.ContentBox.Width / 2;
+        double pointerY = viewportBox.ContentBox.Bottom - 2;
+        var dragDrop = new UiDragDrop(root, Environment.CurrentManagedThreadId,
+            static () => { }, static _ => { }, static () => { });
+        coordinator.BindDragDrop(dragDrop);
+        var feedback = new List<DragFeedbackKind>();
+        using IDisposable sourceRegistration = dragDrop.RegisterSource(source, static () => new object());
+        using IDisposable edgeRegistration = dragDrop.RegisterEdgeScroll(panel);
+        using IDisposable targetRegistration = dragDrop.RegisterTarget(panel, static _ => true, static _ => true,
+            item => feedback.Add(item.Kind));
+
+        double sourceX = sourceBounds.X + sourceBounds.Width / 2;
+        double sourceY = sourceBounds.Y + sourceBounds.Height / 2;
+        Assert.That(dragDrop.PointerPressed(sourceX, sourceY), Is.True);
+        dragDrop.PointerMoved(pointerX, pointerY);
+        Assert.That(dragDrop.HasEdgeScrollDemand, Is.True);
+        panel.Viewport.IsEnabled = false;
+        Assert.That(dragDrop.AdvanceEdgeScroll(Stopwatch.GetTimestamp() + Stopwatch.Frequency), Is.False);
+        Assert.That(dragDrop.HasEdgeScrollDemand, Is.False,
+            "A disabled viewport does not keep requesting edge-scroll frames.");
+        Assert.That(panel.Viewport.Offset, Is.Zero, "A disabled viewport does not scroll under the stationary pointer.");
+        panel.Viewport.IsEnabled = true;
+        coordinator.Update(new LogicalBounds(0, 0, 300, 180));
+        dragDrop.PointerMoved(pointerX, pointerY);
+        Assert.That(dragDrop.HasEdgeScrollDemand, Is.True,
+            "Re-enabling the viewport restores edge-scroll demand for the same pointer position.");
+        int initialOverCount = feedback.Count(item => item == DragFeedbackKind.Over);
+        long dwellStart = Stopwatch.GetTimestamp();
+
+        Assert.That(dragDrop.AdvanceEdgeScroll(dwellStart + Stopwatch.Frequency * 100 / 1000), Is.False);
+        Assert.That(dragDrop.HasEdgeScrollDemand, Is.True, "The pointer remains in the registered panel edge band before dwell completes.");
+        Assert.That(panel.Viewport.Offset, Is.Zero, "The panel does not scroll before the 150 ms dwell.");
+        Assert.That(dragDrop.AdvanceEdgeScroll(dwellStart + Stopwatch.Frequency * 160 / 1000), Is.False);
+        Assert.That(dragDrop.HasEdgeScrollDemand, Is.True, "Completing the dwell keeps frame demand for the first movement step.");
+        Assert.That(dragDrop.AdvanceEdgeScroll(dwellStart + Stopwatch.Frequency * 220 / 1000), Is.True);
+        coordinator.Update(new LogicalBounds(0, 0, 300, 180));
+        double firstVerticalOffset = panel.Viewport.Offset;
+        Assert.That(firstVerticalOffset, Is.GreaterThan(0), "A stationary pointer scrolls after the dwell.");
+        Assert.That(panel.Viewport.ScrollOffsetX, Is.EqualTo(startingHorizontalOffset),
+            "Edge scrolling changes only the vertical offset.");
+
+        Assert.That(dragDrop.AdvanceEdgeScroll(dwellStart + Stopwatch.Frequency * 270 / 1000), Is.True);
+        coordinator.Update(new LogicalBounds(0, 0, 300, 180));
+        Assert.That(panel.Viewport.Offset, Is.GreaterThan(firstVerticalOffset),
+            "The same stationary pointer continues scrolling on later paint ticks.");
+        Assert.That(feedback.Count(item => item == DragFeedbackKind.Over) - initialOverCount, Is.EqualTo(2),
+            "Each completed scroll layout publishes one Over for the panel still under the pointer.");
+        Assert.That(panel.Viewport.ScrollOffsetX, Is.EqualTo(startingHorizontalOffset));
+        dragDrop.Cancel();
+        Assert.That(dragDrop.HasEdgeScrollDemand, Is.False);
+        dragDrop.Close();
     }
 
     [Test]

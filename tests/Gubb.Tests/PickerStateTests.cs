@@ -654,6 +654,44 @@ public sealed class PickerStateTests
     }
 
     [Test]
+    public void TimePickerMinutesPrecisionHidesSecondsAndKeepsValueRulesInBothPresentations()
+    {
+        var standard = new TimePicker(new TimeOnly(9, 30, 45));
+        var changes = new List<TimePickerSelectionChangedEventArgs>();
+        standard.SelectionChanged += (_, change) => changes.Add(change);
+
+        UiElement secondsColumn = standard.Children.OfType<UiElement>().Last();
+        NumericUpDown seconds = secondsColumn.Children.OfType<NumericUpDown>().Single();
+        standard.Precision = TimePickerPrecision.Minutes;
+        Assert.That(standard.SelectedTime, Is.EqualTo(new TimeOnly(9, 30)));
+        Assert.That(seconds.IsEnabled, Is.False);
+        Assert.That(secondsColumn.LocalStyle.TryGet(LayoutProperties.Display, out LayoutDisplay display) &&
+            display == LayoutDisplay.None, Is.True);
+        Assert.That(changes.Select(change => (change.OldTime, change.NewTime)),
+            Is.EqualTo(new[] { (new TimeOnly(9, 30, 45), new TimeOnly(9, 30)) }));
+
+        Assert.That(() => standard.SelectedTime = new TimeOnly(9, 30, 1), Throws.TypeOf<ArgumentOutOfRangeException>());
+        Assert.That(standard.SelectedTime, Is.EqualTo(new TimeOnly(9, 30)));
+        standard.Precision = TimePickerPrecision.Seconds;
+        Assert.That(standard.SelectedTime, Is.EqualTo(new TimeOnly(9, 30)));
+        Assert.That(seconds.IsEnabled, Is.True);
+        Assert.That(secondsColumn.LocalStyle.TryGet(LayoutProperties.Display, out _), Is.False);
+        Assert.That(changes, Has.Count.EqualTo(1));
+
+        var masked = new TimePicker(new TimeOnly(13, 14, 16), PickerInputMode.Masked);
+        TextBox editor = masked.Children.OfType<TextBox>().Single();
+        var maskedChanges = new List<TimePickerSelectionChangedEventArgs>();
+        masked.SelectionChanged += (_, change) => maskedChanges.Add(change);
+        masked.Precision = TimePickerPrecision.Minutes;
+        Assert.That(editor.Text, Is.EqualTo("13:14"));
+        Assert.That(masked.SelectedTime, Is.EqualTo(new TimeOnly(13, 14)));
+        Assert.That(() => editor.Text = "13:14:16", Throws.TypeOf<ArgumentException>());
+        masked.Precision = TimePickerPrecision.Seconds;
+        Assert.That(editor.Text, Is.EqualTo("13:14:00"));
+        Assert.That(maskedChanges, Has.Count.EqualTo(1));
+    }
+
+    [Test]
     public void MaskedTimePickerCommitsValidInputAndEscapeRestoresAnInvalidDraft()
     {
         using var root = new UiRoot();

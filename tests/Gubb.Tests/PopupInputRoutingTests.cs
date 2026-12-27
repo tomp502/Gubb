@@ -237,6 +237,68 @@ public sealed class PopupInputRoutingTests
     }
 
     [Test]
+    public void DataGrid_choice_popup_Escape_closes_popup_then_cancels_draft_and_Tab_commits_once()
+    {
+        var root = new UiRoot();
+        var grid = new DataGrid(
+            [DataGridColumn.FixedChoice("Status", 120, ["New", "Sent"]), new DataGridColumn("Notes", 120)],
+            [["New", "memo"]]);
+        root.AddChild(grid);
+        using var coordinator = new ControlCoordinator(root, static () => { }, measureText: MeasureText);
+        coordinator.Update(Content);
+        coordinator.SetKeyboardFocus(true);
+
+        Assert.That(grid.SelectCell(0, 0, beginEdit: true), Is.True);
+        DropDownList editor = (DropDownList)grid.GetFocusCellTarget(0, 0)!;
+        Assert.That(coordinator.TryRequestFocus(editor, static () => true), Is.True);
+        (PopupOpenRequest escapeRequest, DropDownListSession escapeSession) = OpenChoicePopup(editor, coordinator);
+
+        PopupRouteResult closePopup = escapeSession.RouteKey(ChoiceContext(coordinator), PopupKey.Escape,
+            repeat: false, shift: false, control: false, alt: false, super: false);
+        Assert.That(closePopup.Route, Is.EqualTo(PopupRoute.Cancel));
+        Assert.That(escapeSession.Dismiss(ChoiceContext(coordinator), restoreFocus: true), Is.True);
+        escapeSession.Dispose();
+        escapeRequest.Dispose();
+        Assert.That(grid.HasPendingEdit, Is.True);
+        Assert.That(grid.TestingMountedCellEditorCount, Is.EqualTo(1));
+        Assert.That(coordinator.HandleFocusedKey(EditorKey.Escape, repeat: false, shift: false,
+            control: false, alt: false, super: false, shortcut: false), Is.True);
+        Assert.That(grid.HasPendingEdit, Is.False);
+        Assert.That(grid.GetCellText(0, 0), Is.EqualTo("New"));
+
+        Assert.That(grid.SelectCell(0, 0, beginEdit: true), Is.True);
+        editor = (DropDownList)grid.GetFocusCellTarget(0, 0)!;
+        Assert.That(coordinator.TryRequestFocus(editor, static () => true), Is.True);
+        (PopupOpenRequest tabRequest, DropDownListSession tabSession) = OpenChoicePopup(editor, coordinator);
+        Assert.That(tabSession.RouteKey(ChoiceContext(coordinator), PopupKey.Tab, repeat: false,
+            shift: false, control: false, alt: false, super: false).Route, Is.EqualTo(PopupRoute.CancelContinueTab));
+        Assert.That(tabSession.Dismiss(ChoiceContext(coordinator), restoreFocus: true), Is.True);
+        tabSession.Dispose();
+        tabRequest.Dispose();
+        Assert.That(coordinator.HandleFocusedKey(EditorKey.Tab, repeat: false, shift: false,
+            control: false, alt: false, super: false, shortcut: false), Is.True);
+        Assert.That(grid.HasPendingEdit, Is.False);
+        Assert.That(grid.SelectedCell, Is.EqualTo((0, 1)));
+        Assert.That(grid.TestingMountedCellEditorCount, Is.Zero);
+    }
+
+    private static (PopupOpenRequest Request, DropDownListSession Session) OpenChoicePopup(
+        DropDownList owner, ControlCoordinator coordinator)
+    {
+        Assert.That(coordinator.TryGetPopupOwnerPlacement(owner, out LogicalBounds bounds, out LogicalBounds clip), Is.True);
+        var request = new PopupOpenRequest(owner, owner, coordinator, PopupInvocation.Keyboard,
+            bounds, clip, coordinator.KeyboardFocusRevision);
+        var session = new DropDownListSession(request, null, MeasureText, static () => { });
+        Assert.That(session.TryOpen(ChoiceContext(coordinator)), Is.EqualTo(PopupOpenResult.Opened));
+        Assert.That(session.Observe(ChoiceContext(coordinator)), Is.True);
+        return (request, session);
+    }
+
+    private static PopupOperationContext ChoiceContext(ControlCoordinator coordinator) => new(coordinator, Content, 1,
+        static () => new OverlayHostFacts(true, true, true, false, false, true, 1),
+        () => coordinator.Update(Content), static () => { }, static () => { }, static () => { });
+
+    [Test]
     public void PublicPopupCellChangedCanCloseThePopupDuringGridTabCommit()
     {
         var grid = new DataGrid([new DataGridColumn("First", 120), new DataGridColumn("Second", 120)],

@@ -961,6 +961,129 @@ public sealed class StatusBarTransitionClockTests
     }
 
     [Test]
+    public void Toolbar_overflow_pointer_open_invokes_the_original_and_keeps_toolbar_context_registration()
+    {
+        using var fixture = new ManagedWindowFixture(syntheticMeasurement: true);
+        var toolbar = new ToolBar();
+        toolbar.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Flex);
+        toolbar.LocalStyle.Set(LayoutProperties.Direction, FlexDirection.Row);
+        toolbar.LocalStyle.Set(LayoutProperties.Wrap, FlexWrap.NoWrap);
+        toolbar.LocalStyle.Set(LayoutProperties.ColumnGap, 0d);
+        toolbar.LocalStyle.Set(LayoutProperties.PaddingLeft, 0d);
+        toolbar.LocalStyle.Set(LayoutProperties.PaddingRight, 0d);
+        toolbar.LocalStyle.Set(LayoutProperties.BorderLeftWidth, LayoutLength.Pixels(0));
+        toolbar.LocalStyle.Set(LayoutProperties.BorderRightWidth, LayoutLength.Pixels(0));
+        toolbar.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(140));
+        toolbar.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(40));
+        var save = new Button("Save");
+        var export = new Button("");
+        export.SetSemanticNameOverride("Export");
+        var disabled = new Button("Unavailable") { IsEnabled = false };
+        var hidden = new Button("Hidden");
+        hidden.LocalStyle.Set(StyleProperties.Visibility, VisibilityMode.Hidden);
+        foreach (Button button in new[] { save, export, disabled, hidden })
+        {
+            button.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(60));
+            button.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(32));
+            button.LocalStyle.Set(LayoutProperties.BoxSizing, LayoutBoxSizing.BorderBox);
+            button.LocalStyle.Set(LayoutProperties.MarginLeft, 0d);
+            button.LocalStyle.Set(LayoutProperties.MarginRight, 0d);
+            button.LocalStyle.Set(LayoutProperties.FlexShrink, 0);
+            toolbar.AddChild(button);
+        }
+        toolbar.IsOverflowEnabled = true;
+        Button more = toolbar.OverflowButton!;
+        more.LocalStyle.Set(LayoutProperties.BoxSizing, LayoutBoxSizing.BorderBox);
+        more.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(50));
+        more.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(32));
+        more.LocalStyle.Set(LayoutProperties.MarginLeft, 0d);
+        more.LocalStyle.Set(LayoutProperties.MarginRight, 0d);
+        fixture.Root.AddChild(toolbar);
+        fixture.Window.Paint();
+
+        int exportClicks = 0;
+        int unavailableClicks = 0;
+        int toolbarMenuRequests = 0;
+        int moreClicks = 0;
+        more.Click += (_, _) => moreClicks++;
+        export.Click += (_, _) => exportClicks++;
+        disabled.Click += (_, _) => unavailableClicks++;
+        using IDisposable appContextMenu = fixture.Window.RegisterContextMenu(toolbar, () =>
+        {
+            toolbarMenuRequests++;
+            return [new UiMenuAction("ToolBar settings", true, static () => { })];
+        });
+        ControlCoordinator coordinator = fixture.Window.Coordinator!;
+        coordinator.SetKeyboardFocus(true);
+        var overflowRegistrations = (System.Collections.IDictionary)typeof(UiWindow)
+            .GetField("_toolBarOverflowRegistrations", BindingFlags.Instance | BindingFlags.NonPublic)!
+            .GetValue(fixture.Window)!;
+        Assert.That(overflowRegistrations.Contains(toolbar), Is.True);
+        object overflowRegistration = overflowRegistrations[toolbar]!;
+        object menuRegistration = overflowRegistration.GetType()
+            .GetProperty("Registration", BindingFlags.Instance | BindingFlags.NonPublic)!
+            .GetValue(overflowRegistration)!;
+        Assert.That((bool)menuRegistration.GetType().GetMethod("IsCurrent", BindingFlags.Instance | BindingFlags.NonPublic)!
+            .Invoke(menuRegistration, [fixture.Window])!, Is.True);
+
+        void OpenOverflowMenu()
+        {
+            Assert.That(coordinator.TryGetDisplayBounds(more, out LogicalBounds bounds), Is.True);
+            double x = bounds.X + bounds.Width / 2;
+            double y = bounds.Y + bounds.Height / 2;
+            fixture.Window.HandleInput(current =>
+            {
+                current.PointerMoved(x, y);
+                Assert.That(current.PointerPressed(x, y), Is.True);
+                current.PointerReleased(x, y);
+            });
+            fixture.Window.CompleteMenuBarInput();
+            fixture.Window.ThrowIfCallbackFailed();
+            Assert.That(moreClicks, Is.GreaterThan(0));
+            Assert.That(fixture.Window.IsMenuInputBlocked, Is.True);
+        }
+
+        OpenOverflowMenu();
+        fixture.Window.Paint();
+        ContextMenuSession overflowMenu = ReadActiveContentMenu(fixture.Window);
+        Assert.That(overflowMenu.Target, Is.SameAs(more));
+        Assert.That(overflowMenu.TryGetTestingSnapshot(out PopupMenuTestingSnapshot? snapshot), Is.True);
+        Assert.That(snapshot!.Rows.Select(row => (row.Label, row.Enabled)), Is.EqualTo(new[]
+        {
+            ("Export", true), ("Unavailable", false)
+        }));
+        Assert.That(export.Parent, Is.SameAs(toolbar));
+        Assert.That(disabled.Parent, Is.SameAs(toolbar));
+        Assert.That(hidden.Parent, Is.SameAs(toolbar));
+
+        PopupMenuTestingRow row = snapshot.Rows.Single(item => item.Label == "Export");
+        LogicalBounds visible = row.Bounds.Intersect(row.Clip).Intersect(row.PaneBounds);
+        double hitX = visible.X + visible.Width / 2;
+        double hitY = visible.Y + visible.Height / 2;
+        var left = new MenuPointerButton(MenuPointerButtonKind.Left);
+        Assert.That(fixture.Window.RouteMenuPointer(UiMenuPointerEvent.Press, left, hitX, hitY), Is.True);
+        Assert.That(exportClicks, Is.Zero);
+        Assert.That(fixture.Window.RouteMenuPointer(UiMenuPointerEvent.Release, left, hitX, hitY), Is.True);
+        Assert.That(exportClicks, Is.EqualTo(1));
+        Assert.That(unavailableClicks, Is.Zero);
+        Assert.That(fixture.Window.IsMenuInputBlocked, Is.False);
+
+        OpenOverflowMenu();
+        Assert.That(ReadActiveContentMenu(fixture.Window).Target, Is.SameAs(more));
+        export.Caption = "Export data";
+        fixture.Window.ThrowIfCallbackFailed();
+        Assert.That(fixture.Window.IsMenuInputBlocked, Is.False,
+            "Changing an original overflow command must retire the menu snapshot before it can invoke stale text.");
+
+        Assert.That(coordinator.TryGetDisplayBounds(more, out LogicalBounds moreBounds), Is.True);
+        Assert.That(fixture.Window.TryOpenContextMenu(false,
+            moreBounds.X + moreBounds.Width / 2, moreBounds.Y + moreBounds.Height / 2), Is.True);
+        Assert.That(toolbarMenuRequests, Is.EqualTo(1),
+            "The More button's private menu registration must not replace the application's ToolBar context menu.");
+        Assert.That(ReadActiveContentMenu(fixture.Window).Target, Is.SameAs(toolbar));
+    }
+
+    [Test]
     public void Custom_popup_outside_press_consumes_its_release_without_clicking_through_or_stranding_capture()
     {
         var native = new CaptureTrackingNativeWindow();

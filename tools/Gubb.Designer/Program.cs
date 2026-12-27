@@ -42,8 +42,6 @@ internal static partial class Program
     private sealed record StartupOptions(string? SourcePath, string? DocumentIdentity, IReadOnlyList<CssInput> CssInputs,
         bool PreserveSource = false, string? WorkbenchProjectPath = null, string? ProjectRoot = null,
         bool OpenKnownPartialSource = false);
-    private sealed record PrivateRunSnapshot(int Version, byte[] CompiledUi, string Title, string ThemeName,
-        UiFrameMode FrameMode, double Width, double Height, byte[]? AppThemeCss, byte[]? FrameCss);
     private sealed class RunHandlerContext
     {
         internal UiRoot Root { get; set; } = null!;
@@ -238,18 +236,10 @@ internal static partial class Program
         string presentationPath = RunPresentationSnapshotPath(snapshotId);
         try
         {
-            var info = new FileInfo(presentationPath);
-            if (info.Length is <= 0 or > 50 * 1024 * 1024)
-                throw new InvalidDataException("The private Designer Run snapshot is outside its size limit.");
-            PrivateRunSnapshot snapshot = JsonSerializer.Deserialize<PrivateRunSnapshot>(File.ReadAllBytes(presentationPath))
-                ?? throw new InvalidDataException("The private Designer Run snapshot is empty.");
-            if (snapshot.Version != 1 || snapshot.Title is null || snapshot.ThemeName is null ||
-                snapshot.FrameMode is not (UiFrameMode.Native or UiFrameMode.GubbDrawn or UiFrameMode.Frameless) ||
-                !double.IsFinite(snapshot.Width) || snapshot.Width <= 0 ||
-                !double.IsFinite(snapshot.Height) || snapshot.Height <= 0)
-                throw new InvalidDataException("The private Designer Run snapshot contains invalid window settings.");
-            if (snapshot.CompiledUi is null) throw new InvalidDataException("The private Designer Run snapshot has no compiled form.");
-            return RunCompiled(ReadCompiledDescription(snapshot.CompiledUi), snapshot);
+            PrivateRunSnapshot snapshot;
+            using (FileStream input = File.OpenRead(presentationPath))
+                snapshot = PrivateRunSnapshot.Read(input);
+            return RunCompiled(PrivateRunSnapshot.ReadCompiledDescription(snapshot.CompiledUi), snapshot);
         }
         finally
         {
@@ -427,12 +417,8 @@ internal static partial class Program
             .Select(binding => binding.HandlerKey).Distinct(StringComparer.Ordinal)
             .ToDictionary(key => key, key => RunHandlerFactories[key](handlerContext), StringComparer.Ordinal);
         using var document = ApplicationDocument.CreateForRun(description, handlers);
-        StyleSheet[] appThemeSheets = presentation is null
-            ? []
-            : BuildRunThemeSheets(presentation.ThemeName, presentation.AppThemeCss);
-        StyleSheet[]? frameThemeSheets = presentation?.FrameCss is { } frameCssDescription
-            ? BuildFrameThemeSheets(presentation.ThemeName, frameCssDescription)
-            : null;
+        StyleSheet[] appThemeSheets = presentation?.BuildAppThemeSheets() ?? [];
+        StyleSheet[]? frameThemeSheets = presentation?.BuildFrameThemeSheets();
         if (presentation is not null) document.Root.SetThemeStyleSheets(appThemeSheets);
         handlerContext.Root = document.Root;
         handlerContext.Instance = document.Instance;
@@ -466,15 +452,6 @@ internal static partial class Program
 #endif
     }
 
-    private static StyleSheet[] BuildRunThemeSheets(string themeName, byte[]? appThemeCss)
-    {
-        StyleSheet theme = ResolveSuppliedTheme(themeName);
-        return appThemeCss is null ? [theme] : [theme, CompiledUiLoader.LoadStyleSheet(ReadCompiledDescription(appThemeCss))];
-    }
-
-    private static StyleSheet[] BuildFrameThemeSheets(string themeName, byte[] frameCss) =>
-        [ResolveSuppliedTheme(themeName), CompiledUiLoader.LoadStyleSheet(ReadCompiledDescription(frameCss))];
-
     private static StyleSheet ResolveSuppliedTheme(string themeName) => themeName switch
     {
         "Gubb Light" => SuppliedThemes.GubbLight,
@@ -483,12 +460,6 @@ internal static partial class Program
         "Windows 7" => SuppliedThemes.Windows7,
         _ => throw new InvalidDataException($"Unknown supplied theme '{themeName}' in the private Run snapshot.")
     };
-
-    private static CompiledUiDescription ReadCompiledDescription(byte[] bytes)
-    {
-        using var input = new MemoryStream(bytes, writable: false);
-        return CompiledUiCodec.Read(input);
-    }
 
     private static CompiledUiDescription ReadCompiledDescription(string path)
     {
@@ -5272,8 +5243,6 @@ internal static partial class Program
             if (_sourcePath is null || !PathEquals(_sourcePath, _workbenchSourcePath) ||
                 !PathEquals(_path.Text.Trim(), _workbenchSourcePath))
             { SetStatus("Workbench Run is limited to the original bound workbench.html path."); return false; }
-            if (!IsWorkbenchPresentation(_appliedFrameSettings))
-            { SetStatus("ProjectWorkbench Run does not yet accept Designer frame, title, theme or custom CSS settings; the preview settings were not used for this publish."); return false; }
             try
             {
                 if (ReadRequestedFrameSettings() != _appliedFrameSettings)
@@ -5298,6 +5267,11 @@ internal static partial class Program
             { SetStatus("ProjectWorkbench is still running."); return; }
             if (!TryPrepareWorkbenchRun(out CompiledUiDescription description)) return;
 
+            PrivateRunSnapshot snapshot;
+            try { snapshot = CreateRunSnapshot(description); }
+            catch (Exception error) when (error is ArgumentException or InvalidDataException or InvalidOperationException or IOException)
+            { SetStatus($"Could not prepare ProjectWorkbench Run: {error.Message}"); return; }
+
             UiPostHandle posts = _posts ?? throw new InvalidOperationException("The Designer window is not ready to report Workbench Run status.");
             var cancellation = new CancellationTokenSource();
             long generation = unchecked(++_workbenchRunGeneration);
@@ -5307,26 +5281,29 @@ internal static partial class Program
             _workbenchPublishInProgress = true;
             _runButton.IsEnabled = false;
             SetStatus("Publishing ProjectWorkbench with the current applied form...");
-            _ = PublishWorkbenchAsync(posts, generation, cancellation, cancellationToken, projectPath, description);
+            string sourcePath = _workbenchSourcePath!;
+            _ = PublishWorkbenchAsync(posts, generation, cancellation, cancellationToken, projectPath, sourcePath, snapshot);
         }
 
         private async Task PublishWorkbenchAsync(UiPostHandle posts, long generation, CancellationTokenSource cancellation,
-            CancellationToken cancellationToken, string projectPath, CompiledUiDescription description)
+            CancellationToken cancellationToken, string projectPath, string sourcePath, PrivateRunSnapshot snapshot)
         {
             WorkbenchPublishResult? result = null;
             Exception? failure = null;
             try
             {
-                result = await Task.Run(() => WorkbenchRun.PublishAsync(projectPath, description, cancellationToken))
+                result = await Task.Run(() => WorkbenchRun.PublishAsync(projectPath, snapshot, cancellationToken))
                     .ConfigureAwait(false);
             }
             catch (Exception error) { failure = error; }
 
-            if (!posts.TryPost(() => CompleteWorkbenchPublish(generation, cancellation, result, failure)))
+            if (!posts.TryPost(() => CompleteWorkbenchPublish(generation, cancellation, cancellationToken,
+                    projectPath, sourcePath, snapshot, result, failure)))
                 return;
         }
 
         private void CompleteWorkbenchPublish(long generation, CancellationTokenSource cancellation,
+            CancellationToken cancellationToken, string projectPath, string sourcePath, PrivateRunSnapshot snapshot,
             WorkbenchPublishResult? result, Exception? failure)
         {
             if (!ReferenceEquals(_workbenchPublishCancellation, cancellation))
@@ -5337,6 +5314,11 @@ internal static partial class Program
             RefreshWorkbenchRunAvailability();
 
             if (_disposed || generation != _workbenchRunGeneration) return;
+            if (failure is null && result?.Succeeded == true)
+            {
+                if (!IsCurrentWorkbenchRun(cancellationToken, projectPath, sourcePath, snapshot))
+                { SetStatus("ProjectWorkbench Run was not started because the applied form or window settings changed during publish. Apply and run again."); return; }
+            }
             if (failure is not null)
             { SetStatus($"Workbench publish failed: {failure.Message}"); return; }
             if (result is null || !result.Succeeded)
@@ -5403,14 +5385,9 @@ internal static partial class Program
                 snapshotPath = RunPresentationSnapshotPath(runId);
                 CreateRunPresentationDirectory(runId);
                 ownsSnapshot = true;
-                var snapshot = new PrivateRunSnapshot(1, EncodeCompiledDescription(_description), _appliedFrameSettings.Title,
-                    _appliedFrameSettings.ThemeName, _appliedFrameSettings.Mode,
-                    Math.Max(1, _frameClientRequest.Width), Math.Max(1, _frameClientRequest.Height),
-                    _appliedAppThemeCss is null ? null : EncodeCompiledDescription(_appliedAppThemeCss),
-                    _appliedFrameCss is null ? null : EncodeCompiledDescription(_appliedFrameCss));
-                byte[] snapshotBytes = JsonSerializer.SerializeToUtf8Bytes(snapshot);
-                if (snapshotBytes.Length > 50 * 1024 * 1024)
-                    throw new InvalidDataException("The private Designer Run snapshot exceeds its 50 MiB limit.");
+            PrivateRunSnapshot snapshot = CreateRunSnapshot(_description,
+                    Math.Max(1, _frameClientRequest.Width), Math.Max(1, _frameClientRequest.Height));
+                byte[] snapshotBytes = snapshot.Encode();
                 using (var output = new FileStream(snapshotPath, FileMode.CreateNew, FileAccess.Write, FileShare.None))
                 {
                     output.Write(snapshotBytes);
@@ -5454,16 +5431,47 @@ internal static partial class Program
             }
         }
 
-        private static byte[] EncodeCompiledDescription(CompiledUiDescription description)
-        {
-            using var output = new MemoryStream();
-            CompiledUiCodec.Write(output, description);
-            return output.ToArray();
-        }
+        private PrivateRunSnapshot CreateRunSnapshot(CompiledUiDescription description) =>
+            CreateRunSnapshot(description, 1000, 680);
 
-        private static bool IsWorkbenchPresentation(DesignerFrameSettings settings) =>
-            settings.Mode == UiFrameMode.GubbDrawn && settings.Title == "Project Workbench" &&
-            settings.ThemeName == "Gubb Light" && settings.AppThemeCssPath is null && settings.FrameCssPath is null;
+        private PrivateRunSnapshot CreateRunSnapshot(CompiledUiDescription description, double width, double height) =>
+            PrivateRunSnapshot.Create(description, _appliedFrameSettings.Title, _appliedFrameSettings.ThemeName,
+                _appliedFrameSettings.Mode, width, height, _appliedAppThemeCss, _appliedFrameCss);
+
+        private bool IsCurrentWorkbenchRun(CancellationToken cancellationToken, string projectPath,
+            string sourcePath, PrivateRunSnapshot snapshot)
+        {
+            if (cancellationToken.IsCancellationRequested) return false;
+            if (HasUnappliedSource) return false;
+            if (_description is null) return false;
+            if (_workbenchProjectPath is null || _workbenchSourcePath is null || _sourcePath is null) return false;
+
+            if (!PathEquals(_workbenchProjectPath, projectPath) || !PathEquals(_workbenchSourcePath, sourcePath) ||
+                !PathEquals(_sourcePath, sourcePath) || !TryPathEquals(_path.Text.Trim(), sourcePath))
+                return false;
+
+            try
+            {
+                if (ReadRequestedFrameSettings() != _appliedFrameSettings) return false;
+            }
+            catch (Exception error) when (error is ArgumentException or FormatException or InvalidDataException or
+                                           InvalidOperationException or IOException or UnauthorizedAccessException)
+            {
+                return false;
+            }
+
+            try
+            {
+                byte[] currentSnapshot = CreateRunSnapshot(_description).Encode();
+                byte[] publishedSnapshot = snapshot.Encode();
+                return currentSnapshot.AsSpan().SequenceEqual(publishedSnapshot);
+            }
+            catch (Exception error) when (error is ArgumentException or InvalidDataException or
+                                           InvalidOperationException or IOException or UnauthorizedAccessException)
+            {
+                return false;
+            }
+        }
 
         private async Task ObserveRunProcessAsync(Process child, UiPostHandle posts, string snapshotPath)
         {
@@ -7424,7 +7432,7 @@ internal static partial class Program
         private sealed record ComboBoxModel(string[] Items, string Text, bool SuggestionsEnabled, string? ValueChangedHandlerKey);
         private sealed record TreeViewNode(string Key, string Text, bool Expanded, TreeViewNode[] Children);
         private sealed record TreeViewModel(TreeViewNode[] Nodes, string? Selected);
-        private sealed record SplitContainerMetadata(string? Orientation, double? PreferredFirstSize,
+        private sealed record SplitContainerMetadata(string? Orientation, string? CollapsedPane, double? PreferredFirstSize,
             double? FirstPaneMinimum, double? SecondPaneMinimum, double? DividerThickness);
         private sealed record ListBoxModel(string[] Items, int? SelectedIndex);
         private sealed record ListViewColumn(string Caption, double Width);
@@ -7978,6 +7986,7 @@ internal static partial class Program
                 {
                     Attribute("data-gubb-splitcontainer", "true");
                     if (splitContainerMetadata.Orientation is string orientation) Attribute("data-gubb-orientation", orientation);
+                    if (splitContainerMetadata.CollapsedPane is string collapsedPane) Attribute("data-gubb-collapsed-pane", collapsedPane);
                     if (splitContainerMetadata.PreferredFirstSize is double preferredFirstSize) Attribute("data-gubb-preferred-first-size", Number(preferredFirstSize));
                     if (splitContainerMetadata.FirstPaneMinimum is double firstPaneMinimum) Attribute("data-gubb-first-pane-minimum", Number(firstPaneMinimum));
                     if (splitContainerMetadata.SecondPaneMinimum is double secondPaneMinimum) Attribute("data-gubb-second-pane-minimum", Number(secondPaneMinimum));
@@ -8321,9 +8330,11 @@ internal static partial class Program
             {
                 if (index == description.RootNodeIndex || !string.Equals(node.Tag, "div", StringComparison.Ordinal) ||
                     string.IsNullOrWhiteSpace(node.Id) || node.IsInstanceBoundary || pageTitle is not null ||
-                    node.Properties.Count != 0 || node.Events.Count != 0 || node.Content.Count > 256 ||
+                    node.Properties.Count > 1 || node.Properties.Any(property => property.Key != "overflow-enabled" ||
+                        property.Value is not { Kind: CompiledValueKind.Boolean, Value: bool }) ||
+                    node.Events.Count != 0 || node.Content.Count > 256 ||
                     node.Content.Any(item => item is not CompiledContent.Node))
-                    throw new InvalidDataException("A ToolBar requires a nested div with a non-blank id, no instance boundary, properties, events, or TabView page role, and at most 256 Button children.");
+                    throw new InvalidDataException("A ToolBar requires a nested div with a non-blank id, no instance boundary, events, or TabView page role, at most one Boolean overflow-enabled property, and at most 256 Button children.");
 
                 var children = node.Content.Cast<CompiledContent.Node>().ToArray();
                 if (children.Select(child => child.Index).Distinct().Count() != children.Length ||
@@ -8342,6 +8353,8 @@ internal static partial class Program
                 }
                 else if (node.InlineStyle.Count != 0) Attribute("style", string.Join("; ", node.InlineStyle.Select(Declaration)));
                 Attribute("data-gubb-toolbar", "true");
+                if (node.Properties.SingleOrDefault(property => property.Key == "overflow-enabled") is { } overflow)
+                    Attribute("data-gubb-overflow", ((bool)overflow.Value.Value!).ToString().ToLowerInvariant());
                 output.Append('>');
                 foreach (var child in children) WriteNode(child.Index, depth + 1, inlineContext: true);
                 output.Append("</div>");
@@ -9058,11 +9071,10 @@ internal static partial class Program
 
             void WriteTimePicker(CompiledNodeDefinition node, int index, int depth, bool inlineContext)
             {
-                bool masked = node.Properties.Any(property => property.Key == "picker-mode");
                 if (!IsValidAuthoredPickerShape(node, index) ||
-                    !CompiledUiCodec.HasOnlySelectedValueAndOptionalMask(node, "selected-time", out string selectedTime) ||
-                    !CompiledUiCodec.TryParseCanonicalTime(selectedTime, out _))
-                    throw new InvalidDataException("A TimePicker requires a nested div, a non-blank id, one canonical selected-time string, and at most a masked picker mode, with no authored content, events or instance boundary.");
+                    !CompiledUiCodec.TryReadTimePicker(node, out TimeOnly selectedTime, out bool masked,
+                        out TimePickerPrecision precision, out bool precisionAuthored))
+                    throw new InvalidDataException("A TimePicker requires a nested div, a non-blank id, a canonical selected-time string, and optional masked mode and seconds/minutes precision, with no authored content, events or instance boundary.");
 
                 string indent = new(' ', depth * 2);
                 if (!inlineContext) output.Append(indent);
@@ -9071,8 +9083,9 @@ internal static partial class Program
                 if (node.Classes.Count != 0) Attribute("class", string.Join(" ", node.Classes));
                 WritePickerStyle(node, index);
                 Attribute("data-gubb-timepicker", "true");
-                Attribute("data-gubb-selected-time", selectedTime);
+                Attribute("data-gubb-selected-time", selectedTime.ToString("HH:mm:ss", CultureInfo.InvariantCulture));
                 if (masked) Attribute("data-gubb-picker-mode", "masked");
+                if (precisionAuthored) Attribute("data-gubb-time-precision", precision == TimePickerPrecision.Minutes ? "minutes" : "seconds");
                 output.Append("></div>");
             }
 
@@ -9495,12 +9508,13 @@ internal static partial class Program
             Write(description, subtreeRootIndex: rootIndex);
         private static SplitContainerMetadata ParseSplitContainerMetadata(CompiledNodeDefinition node)
         {
-            string[] allowed = ["orientation", "preferred-first-size", "first-pane-minimum", "second-pane-minimum", "divider-thickness"];
+            string[] allowed = ["orientation", "collapsed-pane", "preferred-first-size", "first-pane-minimum", "second-pane-minimum", "divider-thickness"];
             if (node.Properties.Any(value => value is null || !allowed.Contains(value.Key, StringComparer.Ordinal)) ||
                 node.Properties.Select(value => value.Key).Distinct(StringComparer.Ordinal).Count() != node.Properties.Count)
                 throw new InvalidDataException("SplitContainer metadata contains an unknown or duplicate property.");
 
             string? orientation = null;
+            string? collapsedPane = null;
             var orientationProperties = node.Properties.Where(value => value.Key == "orientation").ToArray();
             if (orientationProperties.Length == 1)
             {
@@ -9510,7 +9524,17 @@ internal static partial class Program
                 orientation = value;
             }
 
+            var collapsedProperties = node.Properties.Where(value => value.Key == "collapsed-pane").ToArray();
+            if (collapsedProperties.Length == 1)
+            {
+                var property = collapsedProperties[0].Value;
+                if (property is not { Kind: CompiledValueKind.String, Value: string value } || value is not ("none" or "first" or "second"))
+                    throw new InvalidDataException("SplitContainer collapsed pane must be 'none', 'first' or 'second'.");
+                collapsedPane = value;
+            }
+
             return new(orientation,
+                collapsedPane,
                 Number("preferred-first-size", positive: false),
                 Number("first-pane-minimum", positive: false),
                 Number("second-pane-minimum", positive: false),

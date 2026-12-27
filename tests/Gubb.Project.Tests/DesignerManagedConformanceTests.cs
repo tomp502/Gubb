@@ -1884,6 +1884,8 @@ public sealed class DesignerManagedConformanceTests
               <div id="date-masked" data-gubb-datepicker="true" data-gubb-picker-mode="masked" data-gubb-selected-date="2026-11-24"></div>
               <div id="time-standard" data-gubb-timepicker="true" data-gubb-selected-time="13:14:15"></div>
               <div id="time-masked" data-gubb-timepicker="true" data-gubb-picker-mode="masked" data-gubb-selected-time="13:14:16"></div>
+              <div id="time-minutes" data-gubb-timepicker="true" data-gubb-time-precision="minutes" data-gubb-selected-time="13:14:00"></div>
+              <div id="time-seconds" data-gubb-timepicker="true" data-gubb-time-precision="seconds" data-gubb-selected-time="13:14:17"></div>
             </div>
             """;
         var (_, saved, reopened) = DesignerModelRoundTrip(source);
@@ -1892,12 +1894,16 @@ public sealed class DesignerManagedConformanceTests
         Assert.That(saved, Does.Contain("data-gubb-selected-date=\"2026-11-24\" data-gubb-picker-mode=\"masked\""));
         Assert.That(saved, Does.Contain("data-gubb-selected-time=\"13:14:15\""));
         Assert.That(saved, Does.Contain("data-gubb-selected-time=\"13:14:16\" data-gubb-picker-mode=\"masked\""));
+        Assert.That(saved, Does.Contain("data-gubb-selected-time=\"13:14:00\" data-gubb-time-precision=\"minutes\""));
+        Assert.That(saved, Does.Contain("data-gubb-selected-time=\"13:14:17\" data-gubb-time-precision=\"seconds\""));
 
         using PreparedUi prepared = CompiledUiLoader.Prepare(reopened);
         DatePicker standardDate = prepared.Instance.Find<DatePicker>("date-standard")!;
         DatePicker maskedDate = prepared.Instance.Find<DatePicker>("date-masked")!;
         TimePicker standardTime = prepared.Instance.Find<TimePicker>("time-standard")!;
         TimePicker maskedTime = prepared.Instance.Find<TimePicker>("time-masked")!;
+        TimePicker minuteTime = prepared.Instance.Find<TimePicker>("time-minutes")!;
+        TimePicker explicitSecondsTime = prepared.Instance.Find<TimePicker>("time-seconds")!;
         Assert.That(standardDate.IsMasked, Is.False);
         Assert.That(standardDate.SelectedDate, Is.EqualTo(new DateOnly(2026, 11, 23)));
         Assert.That(maskedDate.IsMasked, Is.True);
@@ -1906,6 +1912,10 @@ public sealed class DesignerManagedConformanceTests
         Assert.That(standardTime.SelectedTime, Is.EqualTo(new TimeOnly(13, 14, 15)));
         Assert.That(maskedTime.IsMasked, Is.True);
         Assert.That(maskedTime.SelectedTime, Is.EqualTo(new TimeOnly(13, 14, 16)));
+        Assert.That(minuteTime.Precision, Is.EqualTo(TimePickerPrecision.Minutes));
+        Assert.That(minuteTime.SelectedTime, Is.EqualTo(new TimeOnly(13, 14)));
+        Assert.That(explicitSecondsTime.Precision, Is.EqualTo(TimePickerPrecision.Seconds));
+        Assert.That(explicitSecondsTime.SelectedTime, Is.EqualTo(new TimeOnly(13, 14, 17)));
     }
 
     [Test]
@@ -1997,6 +2007,28 @@ public sealed class DesignerManagedConformanceTests
         Assert.That(splitPrepared.InitialFocusTarget,
             Is.SameAs(splitPrepared.Instance.Find<SplitButton>("save")!.PrimaryButton));
 
+        const string splitContainerSource = """
+            <div id="form">
+              <div id="split" data-gubb-splitcontainer="true" data-gubb-collapsed-pane="second">
+                <div id="first-pane"></div>
+                <div id="second-pane"></div>
+              </div>
+            </div>
+            """;
+        CompiledUiDescription initialSplitContainer = HtmlUiCompiler.Compile(splitContainerSource, "designer-split-container.html");
+        string savedSplitContainer = Program.HtmlSourceWriter.Write(initialSplitContainer);
+        CompiledUiDescription reopenedSplitContainer = HtmlUiCompiler.Compile(savedSplitContainer, "designer-split-container.html");
+        Assert.That(savedSplitContainer, Does.Contain("data-gubb-collapsed-pane=\"second\""));
+        Assert.That(reopenedSplitContainer.Nodes.Single(node => node.Id == "split").Properties
+            .Single(property => property.Key == "collapsed-pane").Value.Value, Is.EqualTo("second"));
+        CompiledUiDescription omittedSplitContainer = HtmlUiCompiler.Compile(
+            "<div id=\"form\"><div id=\"split\" data-gubb-splitcontainer=\"true\"><div></div><div></div></div></div>",
+            "designer-split-container.html");
+        string savedOmittedSplitContainer = Program.HtmlSourceWriter.Write(omittedSplitContainer);
+        CompiledUiDescription reopenedOmittedSplitContainer = HtmlUiCompiler.Compile(savedOmittedSplitContainer, "designer-split-container.html");
+        Assert.That(reopenedOmittedSplitContainer.Nodes.Single(node => node.Id == "split").Properties
+            .Any(property => property.Key == "collapsed-pane"), Is.False);
+
         const string focusSource = "<div id=\"form\"><input id=\"first\"><input id=\"second\" autofocus></div>";
         CompiledUiDescription initialFocus = HtmlUiCompiler.Compile(focusSource, "designer-focus.html");
         string savedFocus = Program.HtmlSourceWriter.Write(initialFocus);
@@ -2079,6 +2111,23 @@ public sealed class DesignerManagedConformanceTests
     }
 
     [Test]
+    public void DataGrid_designer_preserves_checkbox_and_fixed_choice_column_definitions()
+    {
+        const string json = "{\"columns\":[{\"header\":\"Enabled\",\"width\":72,\"editor\":\"checkbox\"},{\"header\":\"Status\",\"width\":120,\"editor\":\"fixed-choice\",\"choices\":[\"New\",\"Sent\"]}],\"rows\":[[\"true\",\"Sent\"]]}";
+        string source = DataGridSource(json);
+        (CompiledUiDescription initial, string saved, CompiledUiDescription reopened) =
+            DesignerModelRoundTrip(source);
+        string expected = DataGridCompiledModel.Parse(json).ToCanonicalJson();
+
+        Assert.That(DataGridModel(initial), Is.EqualTo(expected));
+        Assert.That(DataGridModel(reopened), Is.EqualTo(expected));
+        using JsonDocument canonical = JsonDocument.Parse(expected);
+        Assert.That(canonical.RootElement.GetProperty("columns")[0].GetProperty("editor").GetString(), Is.EqualTo("checkbox"));
+        Assert.That(canonical.RootElement.GetProperty("columns")[1].GetProperty("choices").EnumerateArray()
+            .Select(choice => choice.GetString()), Is.EqualTo(new[] { "New", "Sent" }));
+    }
+
+    [Test]
     public void DataGrid_designer_rejects_invalid_models_without_replacing_destination()
     {
         const string valid = "{\"columns\":[{\"header\":\"A\",\"width\":40}],\"rows\":[[\"ok\"]]}";
@@ -2092,6 +2141,11 @@ public sealed class DesignerManagedConformanceTests
             "{\"columns\":[{\"header\":\"A\",\"width\":40}],\"rows\":[[\"one\",\"extra\"]]}",
             "{\"columns\":[{\"header\":\"A\\nB\",\"width\":40}],\"rows\":[]}",
             "{\"columns\":[{\"header\":\"A\",\"width\":40}],\"rows\":[[7]]}",
+            "{\"columns\":[{\"header\":\"Enabled\",\"width\":40,\"editor\":\"checkbox\"}],\"rows\":[[\"yes\"]]}",
+            "{\"columns\":[{\"header\":\"Enabled\",\"width\":40,\"editor\":\"checkbox\",\"choices\":[\"yes\"]}],\"rows\":[]}",
+            "{\"columns\":[{\"header\":\"Status\",\"width\":40,\"editor\":\"fixed-choice\",\"choices\":[\"New\",\"New\"]}],\"rows\":[]}",
+            "{\"columns\":[{\"header\":\"Status\",\"width\":40,\"editor\":\"fixed-choice\",\"choices\":[\"New\",\"Sent\"]}],\"rows\":[[\"Unknown\"]]}",
+            "{\"columns\":[{\"header\":\"Status\",\"width\":40,\"editor\":\"fixed-choice\"}],\"rows\":[]}",
             "{\"columns\":[{\"header\":\"" + new string('x', 1_048_577) + "\",\"width\":40}],\"rows\":[]}"
         ];
         using var directory = new TemporaryDirectory();

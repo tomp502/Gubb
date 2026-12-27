@@ -59,6 +59,7 @@ public class CheckBox : Control
     private EventHandler<CheckBoxCheckedChangedEventArgs>? _checkedChanged;
     private EventHandler<CheckBoxCheckStateChangedEventArgs>? _checkStateChanged;
     internal event EventHandler<CheckBoxCheckedChangedEventArgs>? OwnerCheckedChanged;
+    private readonly UiElement? _focusedInputOwner;
     private CheckBoxCheckState _checkState;
     private bool _threeState;
     private CheckBoxAppearance _appearance;
@@ -70,6 +71,13 @@ public class CheckBox : Control
         Tag = "input";
         AddClass("gubb-choice");
     }
+
+    internal CheckBox(UiElement focusedInputOwner) : this() =>
+        _focusedInputOwner = focusedInputOwner ?? throw new ArgumentNullException(nameof(focusedInputOwner));
+
+    internal override UiElement? ResolveFocusedInputOwner() => _focusedInputOwner;
+
+    internal override bool OwnsPopupKeyboardTarget(Control focused) => _focusedInputOwner is not null && ReferenceEquals(focused, this);
 
     /// <summary>Gets or sets whether the option is checked.</summary>
     /// <remarks>Indeterminate is reported as <see langword="true"/>, like checked. Use <see cref="CheckState"/> to distinguish them.</remarks>

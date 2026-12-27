@@ -520,6 +520,100 @@ public sealed class ControlCoordinatorFocusAndSliderCoverageTests
 public sealed class SplitContainerInputCoverageTests
 {
     [Test]
+    public void SplitterCollapseKeepsPanesAndPreferenceAndRetiresDividerCapture()
+    {
+        var root = new UiRoot();
+        var split = Split();
+        UiElement firstPane = split.FirstPane;
+        UiElement secondPane = split.SecondPane;
+        firstPane.LocalStyle.Clear(LayoutProperties.Width);
+        firstPane.LocalStyle.Clear(LayoutProperties.Height);
+        secondPane.LocalStyle.Clear(LayoutProperties.Width);
+        secondPane.LocalStyle.Clear(LayoutProperties.Height);
+        foreach (UiElement part in split.Children)
+        {
+            part.LocalStyle.Clear(LayoutProperties.Width);
+            part.LocalStyle.Clear(LayoutProperties.Height);
+        }
+        root.AddChild(split);
+        using var coordinator = CreateCoordinator(root, 300, 100);
+        SplitterControl divider = Divider(split);
+        Assert.That(coordinator.TryGetDisplayPlacement(divider, out LogicalBounds initial, out _), Is.True);
+        Assert.That(coordinator.PointerPressed(initial.X + 4, 50), Is.True);
+        coordinator.PointerMoved(140, 50);
+        double preferred = split.PreferredFirstSize;
+
+        split.CollapsedPane = SplitPaneCollapse.First;
+        coordinator.Update(new LogicalBounds(0, 0, 300, 100));
+        Assert.That(coordinator.HasInputOwner, Is.False);
+        Assert.That(split.IsTabStopForDivider, Is.False);
+        Assert.That(coordinator.TryGetDisplayPlacement(divider, out _, out _), Is.False);
+        coordinator.PointerReleased(260, 50);
+        Assert.That(split.PreferredFirstSize, Is.EqualTo(preferred));
+        Assert.That(split.FirstPane, Is.SameAs(firstPane));
+        Assert.That(split.SecondPane, Is.SameAs(secondPane));
+        Assert.That(root.TryGetLayoutBounds(firstPane, out _), Is.False);
+        Assert.That(root.TryGetLayoutBounds(secondPane, out LayoutBox expandedPane), Is.True);
+        Assert.That(expandedPane.BorderBox, Is.EqualTo(new LogicalBounds(0, 0, 300, 100)));
+
+        int preferenceChanges = 0;
+        split.PreferredFirstSizeChanged += (_, _) => preferenceChanges++;
+        split.PreferredFirstSize = 150;
+        Assert.That(preferenceChanges, Is.EqualTo(1));
+        split.Orientation = SplitOrientation.TopBottom;
+        split.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(260));
+        coordinator.Update(new LogicalBounds(0, 0, 300, 260));
+        Assert.That(root.TryGetLayoutBounds(secondPane, out expandedPane), Is.True);
+        Assert.That(expandedPane.BorderBox, Is.EqualTo(new LogicalBounds(0, 0, 300, 260)));
+
+        split.CollapsedPane = SplitPaneCollapse.Second;
+        coordinator.Update(new LogicalBounds(0, 0, 300, 260));
+        Assert.That(root.TryGetLayoutBounds(firstPane, out LayoutBox collapsedFirst), Is.True);
+        Assert.That(collapsedFirst.BorderBox, Is.EqualTo(new LogicalBounds(0, 0, 300, 260)));
+        Assert.That(root.TryGetLayoutBounds(secondPane, out _), Is.False);
+        split.FirstPaneMinimum = 120;
+        split.SecondPaneMinimum = 120;
+        split.DividerThickness = 12;
+        Assert.That(split.PreferredFirstSize, Is.EqualTo(150));
+
+        split.CollapsedPane = SplitPaneCollapse.None;
+        Assert.That(split.IsTabStopForDivider, Is.True);
+        coordinator.Update(new LogicalBounds(0, 0, 300, 260));
+        Assert.That(coordinator.TryGetDisplayPlacement(divider, out LogicalBounds restoredDivider, out _), Is.True);
+        Assert.That(restoredDivider.Y, Is.EqualTo(128));
+        Assert.That(restoredDivider.Height, Is.EqualTo(12));
+        Assert.That(root.TryGetLayoutBounds(firstPane, out LayoutBox restoredFirst), Is.True);
+        Assert.That(restoredFirst.BorderBox.Height, Is.EqualTo(128));
+        Assert.That(root.TryGetLayoutBounds(secondPane, out LayoutBox restoredSecond), Is.True);
+        Assert.That(restoredSecond.BorderBox.Height, Is.EqualTo(120));
+        split.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(300));
+        coordinator.Update(new LogicalBounds(0, 0, 300, 300));
+        Assert.That(root.TryGetLayoutBounds(firstPane, out restoredFirst), Is.True);
+        Assert.That(restoredFirst.BorderBox.Height, Is.EqualTo(150));
+        Assert.That(root.TryGetLayoutBounds(secondPane, out restoredSecond), Is.True);
+        Assert.That(restoredSecond.BorderBox.Height, Is.EqualTo(138));
+
+        var editor = new TextBox { IsTabStop = true };
+        editor.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        editor.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(160));
+        editor.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(28));
+        editor.Text = "unfinished draft";
+        split.FirstPane.AddChild(editor);
+        coordinator.Update(new LogicalBounds(0, 0, 300, 300));
+        coordinator.SetKeyboardFocus(true);
+        coordinator.SetKeyboardTarget(editor);
+        Assert.That(coordinator.CaptureKeyboardFocus().Control, Is.SameAs(editor));
+        split.CollapsedPane = SplitPaneCollapse.First;
+        coordinator.Update(new LogicalBounds(0, 0, 300, 300));
+        Assert.That(coordinator.CaptureKeyboardFocus().Control, Is.Not.SameAs(editor));
+        split.CollapsedPane = SplitPaneCollapse.None;
+        coordinator.Update(new LogicalBounds(0, 0, 300, 300));
+        Assert.That(coordinator.CaptureKeyboardFocus().Control, Is.Not.SameAs(editor));
+        Assert.That(editor.Parent, Is.SameAs(split.FirstPane));
+        Assert.That(editor.Text, Is.EqualTo("unfinished draft"));
+    }
+
+    [Test]
     public void SplitterPointerDragUpdatesPreferenceWithinPaneMinimums()
     {
         var root = new UiRoot();

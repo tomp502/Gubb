@@ -253,6 +253,7 @@ public partial class TreeView
 
     private bool VisualMatches(TreeNode node, TreeViewCompiledModel.Node model, NodeVisuals visual, bool isTabCandidate)
     {
+        bool editing = _labelEdit is { } edit && ReferenceEquals(edit.Node, node);
         if (visual.Row.IsDisposed || visual.Buttons.IsDisposed || visual.Disclosure.IsDisposed || visual.Caption.IsDisposed || visual.Group.IsDisposed)
             return false;
         UiElement expectedParent = _content;
@@ -266,9 +267,8 @@ public partial class TreeView
             !HasClass(visual.Disclosure, "tree-disclosure") || !HasClass(visual.Caption, "tree-caption") ||
             !HasClass(visual.Group, "tree-group") || !visual.Row.IsEnabled || !visual.Buttons.IsEnabled ||
             !visual.Group.IsEnabled || !visual.Caption.IsEnabled || !visual.Disclosure.IsEnabled ||
-            visual.Caption.IsTabStop != (_isTabStop && isTabCandidate) || visual.Disclosure.IsTabStop ||
-            visual.Row.InternalChildren.Count != 2 ||
-            !ReferenceEquals(visual.Row.InternalChildren[0], visual.Buttons) || !ReferenceEquals(visual.Row.InternalChildren[1], visual.Group) ||
+            visual.Caption.IsTabStop != (_isTabStop && isTabCandidate && !editing) || visual.Disclosure.IsTabStop ||
+            visual.Caption.SuppressLabelEditText != editing || !IsCurrentRowChildren(visual) ||
             visual.Buttons.InternalChildren.Count != 2 || !ReferenceEquals(visual.Buttons.InternalChildren[0], visual.Disclosure) ||
             !ReferenceEquals(visual.Buttons.InternalChildren[1], visual.Caption) ||
             !IsPlainButton(visual.Caption, model.Text) ||

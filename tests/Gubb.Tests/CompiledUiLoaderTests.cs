@@ -9,7 +9,7 @@ namespace Gubb.Tests;
 public sealed class CompiledUiLoaderTests
 {
     [TestCase("propertygrid", "{\"items\":[{\"key\":\"name\",\"name\":\"Name\",\"value\":\"Ada\",\"isReadOnly\":true}]}")]
-    [TestCase("datagrid", "{\"columns\":[{\"header\":\"Name\",\"width\":120}],\"rows\":[[\"Ada\"],[\"Grace\"]]}")]
+    [TestCase("datagrid", "{\"columns\":[{\"header\":\"Name\",\"width\":120},{\"header\":\"Enabled\",\"width\":80,\"editor\":\"checkbox\"},{\"header\":\"Status\",\"width\":120,\"editor\":\"fixed-choice\",\"choices\":[\"Ready\",\"Draft\"]}],\"rows\":[[\"Ada\",\"true\",\"Ready\"],[\"Grace\",\"false\",\"Draft\"]]}")]
     [TestCase("statusbar", "{\"panels\":[{\"text\":\"Ready\",\"width\":null}]}")]
     [TestCase("treeview", "{\"nodes\":[{\"key\":\"root\",\"text\":\"Root\",\"expanded\":true,\"children\":[{\"key\":\"child\",\"text\":\"Child\",\"expanded\":false,\"children\":[]}]}],\"selected\":\"child\"}")]
     [TestCase("listview", "{\"columns\":[{\"caption\":\"Name\",\"width\":120}],\"rows\":[[\"Ada\"]],\"selectedIndex\":null}")]
@@ -25,6 +25,8 @@ public sealed class CompiledUiLoaderTests
             case "datagrid":
                 Assert.That(((DataGrid)loaded).GetCellText(0, 0), Is.EqualTo("Ada"));
                 Assert.That(((DataGrid)loaded).GetCellText(1, 0), Is.EqualTo("Grace"));
+                Assert.That(((DataGrid)loaded).GetCellText(0, 1), Is.EqualTo("true"));
+                Assert.That(((DataGrid)loaded).GetCellText(1, 2), Is.EqualTo("Draft"));
                 break;
             case "statusbar": Assert.That(((StatusBar)loaded).Panels[0].Text, Is.EqualTo("Ready")); break;
             case "treeview": Assert.That(((TreeView)loaded).FindNode("child")!.Parent!.Key, Is.EqualTo("root")); break;
@@ -32,6 +34,35 @@ public sealed class CompiledUiLoaderTests
             case "barchart": Assert.That(((BarChart)loaded).Bars.Select(bar => (bar.Label, bar.Value)), Is.EqualTo(new[] { ("Zero", 0d), ("Full", 10d) })); break;
             case "richtextview": Assert.That(((RichTextView)loaded).Runs[0].Text, Is.EqualTo("Hello")); break;
         }
+    }
+
+    [Test]
+    public void Prepare_compares_compiled_data_grid_choice_metadata_by_value()
+    {
+        const string model = "{\"columns\":[{\"header\":\"Status\",\"width\":120,\"editor\":\"fixed-choice\",\"choices\":[\"Ready\",\"Draft\"]}],\"rows\":[[\"Draft\"]]}";
+        CompiledUiRegistry registry = CompiledUiRegistry.CreateDefault()
+            .UseControlFactory<EquivalentChoiceDataGrid>("datagrid",
+                construction => new EquivalentChoiceDataGrid(construction));
+
+        using PreparedUi prepared = CompiledUiLoader.Prepare(WithModel("datagrid", model), registry: registry);
+
+        DataGrid grid = prepared.Instance.Find<DataGrid>("model")!;
+        Assert.That(grid.GetCellText(0, 0), Is.EqualTo("Draft"));
+        Assert.That(grid.SelectedCell, Is.Null);
+    }
+
+    [Test]
+    public void Prepare_rejects_a_factory_with_different_fixed_choice_values()
+    {
+        const string model = "{\"columns\":[{\"header\":\"Status\",\"width\":120,\"editor\":\"fixed-choice\",\"choices\":[\"New\",\"Draft\"]}],\"rows\":[[\"New\"]]}";
+        CompiledUiRegistry registry = CompiledUiRegistry.CreateDefault()
+            .UseControlFactory<MismatchedChoiceDataGrid>("datagrid",
+                construction => new MismatchedChoiceDataGrid(construction));
+
+        InvalidDataException error = Assert.Throws<InvalidDataException>(
+            () => CompiledUiLoader.Prepare(WithModel("datagrid", model), registry: registry))!;
+
+        Assert.That(error.Message, Is.EqualTo("The DataGrid factory must supply the complete compiled tuple."));
     }
 
     [Test]
@@ -295,6 +326,27 @@ public sealed class CompiledUiLoaderTests
             properties: [new("model", CompiledValue.From(json))])]);
 
     private sealed class DerivedBarChart(CompiledControlConstruction construction) : BarChart(construction) { }
+    private sealed class EquivalentChoiceDataGrid : DataGrid
+    {
+        internal EquivalentChoiceDataGrid(CompiledControlConstruction construction)
+            : base(Columns(construction), Rows(construction)) { }
+
+        private static DataGridColumn[] Columns(CompiledControlConstruction construction)
+        {
+            DataGridCompiledModel model = construction.GetData<DataGridCompiledModel>();
+            return model.Columns.Select(column => column.EditorKind == DataGridColumnEditorKind.FixedChoice
+                ? DataGridColumn.FixedChoice(column.Header, column.Width, column.Choices.ToArray())
+                : column.EditorKind == DataGridColumnEditorKind.CheckBox
+                    ? DataGridColumn.CheckBox(column.Header, column.Width)
+                    : new DataGridColumn(column.Header, column.Width)).ToArray();
+        }
+
+        private static IReadOnlyList<string>[] Rows(CompiledControlConstruction construction) =>
+            construction.GetData<DataGridCompiledModel>().Rows;
+    }
+    private sealed class MismatchedChoiceDataGrid(CompiledControlConstruction construction)
+        : DataGrid([DataGridColumn.FixedChoice("Status", 120, ["New", "Sent"])],
+            construction.GetData<DataGridCompiledModel>().Rows.Select(row => (IReadOnlyList<string>)row)) { }
     private sealed class WrongScaleBarChart : BarChart
     {
         internal WrongScaleBarChart() : base(5) { }

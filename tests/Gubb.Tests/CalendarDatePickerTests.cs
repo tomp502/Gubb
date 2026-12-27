@@ -106,6 +106,52 @@ public sealed class CalendarDatePickerTests
     }
 
     [Test]
+    public void TodayMarkerRemainsVisibleBesideSelectionAndFocusInEverySuppliedTheme()
+    {
+        DateOnly today = DateOnly.FromDateTime(DateTime.Today);
+        using var calendar = new Calendar(today) { SelectedDate = today };
+        var root = new UiRoot();
+        root.AddChild(calendar);
+        var resolver = new StyleResolver();
+        Assert.That(calendar.TryGetVisibleDay(today, out Button? todayButton), Is.True);
+
+        (StyleSheet Theme, RgbColor UnselectedMarker)[] themes =
+        [
+            (SuppliedThemes.GubbDark, new RgbColor(242, 201, 76)),
+            (SuppliedThemes.GubbLight, new RgbColor(154, 98, 0)),
+            (SuppliedThemes.Windows7, new RgbColor(139, 90, 0)),
+            (SuppliedThemes.WindowsXpBlue, new RgbColor(139, 90, 0))
+        ];
+        foreach ((StyleSheet theme, RgbColor unselectedMarker) in themes)
+        {
+            root.SetThemeStyleSheets([theme]);
+            resolver.Update(root);
+            Assert.That(todayButton!.HasClass("calendar-day-today"), Is.True);
+            Assert.That(todayButton.HasClass("calendar-day-selected"), Is.True);
+            Assert.That(todayButton.TryGetEffectiveStyle(LayoutProperties.BorderBottomColor,
+                out EffectiveStyle<RgbColor?> border), Is.True);
+            Assert.That(border.Value, Is.EqualTo(new RgbColor?(new RgbColor(255, 240, 166))));
+
+            todayButton.SetInteractionState(focused: true);
+            resolver.Update(root);
+            Assert.That(todayButton.TryGetEffectiveStyle(LayoutProperties.BorderBottomColor,
+                out border), Is.True);
+            Assert.That(border.Value, Is.EqualTo(new RgbColor?(new RgbColor(255, 240, 166))));
+            Assert.That(todayButton.TryGetEffectiveStyle(StyleProperties.BackgroundColor,
+                out EffectiveStyle<RgbaColor?> background), Is.True);
+            Assert.That(background.Value, Is.Not.Null);
+            todayButton.SetInteractionState(focused: false);
+
+            calendar.SelectedDate = null;
+            resolver.Update(root);
+            Assert.That(todayButton.TryGetEffectiveStyle(LayoutProperties.BorderBottomColor,
+                out border), Is.True);
+            Assert.That(border.Value, Is.EqualTo(new RgbColor?(unselectedMarker)));
+            calendar.SelectedDate = today;
+        }
+    }
+
+    [Test]
     public void BrowsingAwayDoesNotMarkAnAdjacentBlankSelectedDateAndReturningDoesNotRaiseSelectionChanged()
     {
         DateOnly selected = new(2024, 1, 31);
@@ -346,6 +392,88 @@ public sealed class CalendarDatePickerTests
         Assert.That(fixture.BeforeCommitCalls, Is.EqualTo(1));
         Assert.That(changes.Select(change => (change.OldDate, change.NewDate)),
             Is.EqualTo([(new DateOnly(2024, 2, 28), (DateOnly?)new DateOnly(2024, 2, 29))]));
+    }
+
+    [Test]
+    public void DatePickerBackUsesItsAllocatedButtonAndEscapeReturnsOneLevelBeforeClosing()
+    {
+        using var fixture = new DatePickerFixture(new DateOnly(2024, 2, 29));
+        var changes = new List<CalendarSelectionChangedEventArgs>();
+        fixture.Picker.SelectionChanged += (_, args) => changes.Add(args);
+        fixture.Open();
+
+        Calendar calendar = fixture.Session.TestingCalendar!;
+        ControlCoordinator controls = fixture.Session.Controls!;
+        Button heading = (Button)((UiElement)calendar.InternalChildren[0]).InternalChildren[1];
+        Click(controls, heading);
+        fixture.ObserveOverlay();
+        Assert.That(calendar.TryGetCandidateCell(out Button? month), Is.True);
+        Assert.That(month!.Caption, Is.EqualTo("Feb"));
+        Assert.That(fixture.Picker.SelectedDate, Is.EqualTo(new DateOnly(2024, 2, 29)));
+        Assert.That(changes, Is.Empty);
+
+        var backRow = (UiElement)calendar.InternalChildren[2];
+        Button back = backRow.Children.OfType<Button>().Single();
+        Assert.That(controls.TryGetDisplayPlacement(back, out LogicalBounds backBounds,
+            out LogicalBounds backClip, completedLayoutOnly: true), Is.True);
+        LogicalBounds visibleBack = backBounds.Intersect(backClip);
+        double backX = visibleBack.X + visibleBack.Width / 2;
+        double backY = visibleBack.Y + visibleBack.Height / 2;
+        Assert.That(controls.TryGetActualHitPlacement(backX, backY, out Control? actualBack, out _, out _, out _,
+            completedLayoutOnly: true), Is.True);
+        Assert.That(actualBack, Is.SameAs(back));
+        controls.PointerPressed(backX, backY);
+        controls.PointerReleased(backX, backY);
+        fixture.ObserveOverlay();
+        Assert.That(calendar.TryGetCandidateDay(out Button? day), Is.True);
+        Assert.That(day!.Caption, Is.EqualTo("29"));
+        Assert.That(fixture.Session.Controls!.FocusedControl, Is.SameAs(day));
+
+        Click(controls, heading);
+        fixture.ObserveOverlay();
+        controls.SetKeyboardTarget(heading);
+        controls.SetKeyboardFocus(true);
+        PopupRouteResult enterYears = fixture.Session.RouteKey(fixture.Context, PopupKey.Enter,
+            false, false, false, false, false);
+        Assert.That(enterYears.Route, Is.EqualTo(PopupRoute.Consumed));
+        fixture.ObserveOverlay();
+        Assert.That(fixture.Session.TestingCalendar!.TryGetCandidateCell(out Button? year), Is.True);
+        Assert.That(year!.Caption, Is.EqualTo("2024"));
+
+        PopupRouteResult backToMonths = fixture.Session.RouteKey(fixture.Context, PopupKey.Escape,
+            false, false, false, false, false);
+        Assert.That(backToMonths.Route, Is.EqualTo(PopupRoute.Consumed));
+        fixture.ObserveOverlay();
+        Assert.That(fixture.Session.TestingCalendar!.TryGetCandidateCell(out Button? returnedMonth), Is.True);
+        Assert.That(returnedMonth!.Caption, Is.EqualTo("Feb"));
+        PopupRouteResult backToDays = fixture.Session.RouteKey(fixture.Context, PopupKey.Escape,
+            false, false, false, false, false);
+        Assert.That(backToDays.Route, Is.EqualTo(PopupRoute.Consumed));
+        fixture.ObserveOverlay();
+        Assert.That(fixture.Session.TestingCalendar!.TryGetCandidateDay(out Button? returnedDay), Is.True);
+        Assert.That(returnedDay!.Caption, Is.EqualTo("29"));
+        Assert.That(fixture.Picker.SelectedDate, Is.EqualTo(new DateOnly(2024, 2, 29)));
+        Assert.That(changes, Is.Empty);
+
+        PopupRouteResult dismiss = fixture.Session.RouteKey(fixture.Context, PopupKey.Escape,
+            false, false, false, false, false);
+        Assert.That(dismiss.Route, Is.EqualTo(PopupRoute.Cancel));
+        fixture.Session.Dismiss(fixture.Context, restoreFocus: true);
+        Assert.That(fixture.Session.IsOpen, Is.False);
+    }
+
+    private static void Click(ControlCoordinator controls, Button button)
+    {
+        Assert.That(controls.TryGetDisplayPlacement(button, out LogicalBounds bounds,
+            out LogicalBounds clip, completedLayoutOnly: true), Is.True);
+        LogicalBounds visible = bounds.Intersect(clip);
+        double x = visible.X + visible.Width / 2;
+        double y = visible.Y + visible.Height / 2;
+        Assert.That(controls.TryGetActualHitPlacement(x, y, out Control? actual, out _, out _, out _,
+            completedLayoutOnly: true), Is.True);
+        Assert.That(actual, Is.SameAs(button));
+        controls.PointerPressed(x, y);
+        controls.PointerReleased(x, y);
     }
 
     [Test]

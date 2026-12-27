@@ -12,6 +12,9 @@ namespace Gubb.Controls;
 /// <remarks>Access members on the owning UI thread. Nodes are model objects rather than child controls. Inserting a detached subtree gives its nodes this tree's UI-thread ownership; removing a subtree releases it. The internal viewport scrolls when visible rows exceed its allocated space.</remarks>
 public partial class TreeView : UiElement
 {
+    private sealed record LabelEditSession(TreeNode Node, Button Caption, TextBox Editor, string OriginalText);
+    private sealed record LabelEditGeometryRollback(LabelEditSession Edit, double PaddingLeft, LayoutInset Left,
+        LayoutInset Top, LayoutLength Width, LayoutLength Height);
     internal override string TestingControlKind => "TreeView";
     internal override bool AddFrameworkStyleContribution(UiElement element, StyleResolver.FrameworkStyleContribution contribution)
     {
@@ -99,10 +102,250 @@ public partial class TreeView : UiElement
     private long _focusIntentAttachment;
     private long _focusIntentKeyboardRevision;
     private bool _focusIntentRequiresTreeFocus;
+    private bool _labelEditEnabled;
+    private LabelEditSession? _labelEdit;
+    private LabelEditGeometryRollback? _preparedLabelEditGeometry;
+    private EventHandler<TreeViewLabelEditRequestedEventArgs>? _labelEditRequested;
     private ControlCoordinator? _inputCoordinator;
     private long _inputCoordinatorAttachment;
     internal void SetActivationHandler(Action<TreeView, TreeNode?>? callback)
     { VerifyOwnerThread(); _activationRequested = callback; }
+
+    /// <summary>Gets or sets whether a node caption can be edited with F2 or <see cref="BeginLabelEdit"/>.</summary>
+    public bool LabelEdit
+    {
+        get { VerifyOwnerThread(); return _labelEditEnabled; }
+        set
+        {
+            VerifyOwnerThread();
+            if (_labelEditEnabled == value) return;
+            _labelEditEnabled = value;
+            if (!value) CancelLabelEdit();
+        }
+    }
+
+    /// <summary>Raised when a user submits a proposed node caption. The application decides whether to assign it.</summary>
+    public event EventHandler<TreeViewLabelEditRequestedEventArgs>? LabelEditRequested
+    {
+        add { VerifyOwnerThread(); _labelEditRequested += value; }
+        remove { VerifyOwnerThread(); _labelEditRequested -= value; }
+    }
+
+    /// <summary>Starts editing an owned node caption, preserving the draft when the same edit is already active.</summary>
+    public bool BeginLabelEdit(TreeNode node)
+    {
+        ArgumentNullException.ThrowIfNull(node);
+        VerifyModelReady();
+        node.VerifyOwner();
+        ControlCoordinator? root = _inputCoordinator;
+        if (!_labelEditEnabled || !IsEnabled || !Owns(node) ||
+            root is null || !root.IsInputRevealOwnerEligible(this))
+            return false;
+
+        if (_labelEdit is { } current && ReferenceEquals(current.Node, node))
+            return ReferenceEquals(root.FocusedControlForOwner, current.Editor);
+
+        var focusBefore = root.CaptureKeyboardFocus();
+        if (_labelEdit is not null) CancelLabelEdit();
+        if (!Owns(node)) return false;
+        if (!ReferenceEquals(_selectedNode, node)) SelectAndExpand(node);
+
+        if (_labelEdit is { } active)
+            return ReferenceEquals(active.Node, node) &&
+                ReferenceEquals(root.FocusedControlForOwner, active.Editor);
+
+        bool FocusStillBelongsToRequest() =>
+            ReferenceEquals(root.FocusedControlForOwner, focusBefore.Control) ||
+            ReferenceEquals(root.FocusedControlForOwner, Caption(node));
+
+        if (!Owns(node) || !ReferenceEquals(_selectedNode, node) || !_labelEditEnabled || !IsEnabled ||
+            !root.IsInputRevealOwnerEligible(this) || !FocusStillBelongsToRequest()) return false;
+
+        NodeVisuals visual = _visuals[node];
+        var editor = new TextBox(this) { Text = node.RawText };
+        editor.AddClass("tree-label-editor");
+        editor.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        editor.LocalStyle.Set(LayoutProperties.Position, PositionMode.Absolute);
+        editor.LocalStyle.Set(LayoutProperties.PaddingTop, 0d);
+        editor.LocalStyle.Set(LayoutProperties.PaddingRight, 0d);
+        editor.LocalStyle.Set(LayoutProperties.PaddingBottom, 0d);
+        editor.LocalStyle.Set(LayoutProperties.PaddingLeft, 0d);
+        editor.LocalStyle.Set(LayoutProperties.BorderLeftWidth, LayoutLength.Pixels(0));
+        editor.LocalStyle.Set(LayoutProperties.BorderRightWidth, LayoutLength.Pixels(0));
+        editor.LocalStyle.Set(LayoutProperties.BorderTopWidth, LayoutLength.Pixels(0));
+        editor.LocalStyle.Set(LayoutProperties.BorderBottomWidth, LayoutLength.Pixels(0));
+        editor.LocalStyle.Set(StyleProperties.BackgroundColor, null);
+        editor.LocalStyle.Set(LayoutProperties.Left, LayoutInset.Pixels(0));
+        editor.LocalStyle.Set(LayoutProperties.Top, LayoutInset.Pixels(0));
+        editor.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(1));
+        editor.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(1));
+        visual.Row.LocalStyle.Set(LayoutProperties.Position, PositionMode.Relative);
+        visual.Row.InsertChild(1, editor);
+        visual.Caption.SuppressLabelEditText = true;
+        editor.AddClass("tree-caption");
+        if (ReferenceEquals(node, _selectedNode)) editor.AddClass("tree-selected");
+        var edit = new LabelEditSession(node, visual.Caption, editor, node.RawText);
+        _labelEdit = edit;
+        UpdateTabCandidate();
+        editor.Select(0, editor.Text.Length);
+        UpdateLabelEditorPlacement(edit);
+
+        if (!ReferenceEquals(_labelEdit, edit) ||
+            !(FocusStillBelongsToRequest() || ReferenceEquals(root.FocusedControlForOwner, editor)))
+        {
+            if (ReferenceEquals(_labelEdit, edit)) CancelLabelEdit();
+            return false;
+        }
+
+        if (!root.TryRequestFocus(editor, () =>
+                ReferenceEquals(_labelEdit, edit) && _labelEditEnabled && IsEnabled &&
+                Owns(node) && ReferenceEquals(_selectedNode, node) &&
+                !editor.IsDisposed && ReferenceEquals(editor.Parent, visual.Row)))
+        {
+            if (ReferenceEquals(_labelEdit, edit)) CancelLabelEdit();
+            return false;
+        }
+
+        return ReferenceEquals(_labelEdit, edit) && ReferenceEquals(root.FocusedControlForOwner, editor);
+    }
+
+    internal TextBox? ActiveLabelEditor => _labelEdit?.Editor;
+
+    internal void CancelLabelEdit()
+    {
+        LabelEditSession? edit = _labelEdit;
+        if (edit is null) return;
+        _labelEdit = null;
+        if (!edit.Caption.IsDisposed) edit.Caption.SuppressLabelEditText = false;
+        UpdateTabCandidate();
+        if (!edit.Editor.IsDisposed)
+        {
+            if (edit.Editor.Parent is UiElement parent) parent.RemoveChild(edit.Editor);
+            edit.Editor.Dispose();
+        }
+        if (_visuals.TryGetValue(edit.Node, out NodeVisuals? visual))
+            visual.Row.LocalStyle.Clear(LayoutProperties.Position);
+    }
+
+    internal override bool HandleOwnedPartFocusLeaving(Control part, ControlCoordinator.NumericFocusDisposition disposition,
+        Control? nextFocusTarget)
+    {
+        if (_labelEdit is not { } edit || !ReferenceEquals(edit.Editor, part)) return false;
+        if (ReferenceEquals(nextFocusTarget, edit.Editor)) return true;
+        CancelLabelEdit();
+        return true;
+    }
+
+    private void SubmitLabelEdit(ControlCoordinator root, LabelEditSession edit)
+    {
+        string proposedText = edit.Editor.Text;
+        bool editorHadFocus = ReferenceEquals(root.FocusedControlForOwner, edit.Editor);
+        if (!ReferenceEquals(_labelEdit, edit)) return;
+        CancelLabelEdit();
+        root.EnsureCurrentForOwner();
+        if (IsDisposed || !Owns(edit.Node)) return;
+        RestoreCaptionFocusAfterEdit(root, edit, editorHadFocus);
+        _labelEditRequested?.Invoke(this,
+            new TreeViewLabelEditRequestedEventArgs(edit.Node, edit.OriginalText, proposedText));
+    }
+
+    private void RestoreCaptionFocusAfterEdit(ControlCoordinator root, LabelEditSession edit, bool editorHadFocus)
+    {
+        if (editorHadFocus && root.IsKeyboardFocusedForOwner && root.FocusedControlForOwner is null &&
+            ReferenceEquals(_selectedNode, edit.Node) && IsEnabled && IsCurrentFocusCaption(edit.Caption, edit.Node))
+            root.SetKeyboardTarget(edit.Caption);
+    }
+
+    private void UpdateLabelEditorPlacement(LabelEditSession edit)
+    {
+        if (_inputCoordinator is not { } root || edit.Editor.IsDisposed || !Owns(edit.Node) ||
+            !_visuals.TryGetValue(edit.Node, out NodeVisuals? visual)) return;
+        if (!root.TryGetDisplayBounds(visual.Row, out LogicalBounds rowBounds)) return;
+        LogicalBounds captionContent = root.GetContentBounds(visual.Caption);
+        SetLabelEditorGeometry(edit, visual, captionContent, rowBounds.X, rowBounds.Y);
+    }
+
+    private bool SetLabelEditorGeometry(LabelEditSession edit, NodeVisuals visual,
+        LogicalBounds captionContent, double rowX, double rowY)
+    {
+        double textOffset = Math.Clamp(
+            visual.Caption.LabelEditTextOffset(captionContent.Width, _inputCoordinator?.MeasureTextForOwner),
+            0, captionContent.Width);
+        double left = captionContent.X - rowX + textOffset;
+        double width = Math.Max(1, captionContent.Width - textOffset);
+        double top = captionContent.Y - rowY;
+        double paddingLeft = 0;
+        bool changed = IsDifferent(LayoutProperties.PaddingLeft, paddingLeft) ||
+            IsDifferent(LayoutProperties.Left, LayoutInset.Pixels(left)) ||
+            IsDifferent(LayoutProperties.Top, LayoutInset.Pixels(top)) ||
+            IsDifferent(LayoutProperties.Width, LayoutLength.Pixels(width)) ||
+            IsDifferent(LayoutProperties.Height, LayoutLength.Pixels(captionContent.Height));
+        if (!changed) return false;
+
+        SetIfChanged(LayoutProperties.PaddingLeft, paddingLeft);
+        SetIfChanged(LayoutProperties.Left, LayoutInset.Pixels(left));
+        SetIfChanged(LayoutProperties.Top, LayoutInset.Pixels(top));
+        SetIfChanged(LayoutProperties.Width, LayoutLength.Pixels(width));
+        SetIfChanged(LayoutProperties.Height, LayoutLength.Pixels(captionContent.Height));
+        return true;
+
+        bool IsDifferent<T>(StyleProperty<T> property, T value) =>
+            !edit.Editor.LocalStyle.TryGet(property, out T current) || !EqualityComparer<T>.Default.Equals(current, value);
+
+        void SetIfChanged<T>(StyleProperty<T> property, T value)
+        {
+            if (IsDifferent(property, value))
+                edit.Editor.LocalStyle.Set(property, value);
+        }
+    }
+
+    internal override bool ParticipatesInLayoutPreparation => _labelEdit is not null;
+
+    internal override object? PrepareLayoutCandidateAdjustment(BlockLayoutResult? previous, BlockLayoutResult candidate,
+        Control? focusedControl, UiElement? physicalOwner, object? physicalToken)
+    {
+        if (_labelEdit is not { } edit || edit.Editor.IsDisposed ||
+            !_visuals.TryGetValue(edit.Node, out NodeVisuals? visual) ||
+            !candidate.TryGetDisplayBounds(visual.Row, out LayoutBox rowBounds) ||
+            !candidate.TryGetDisplayBounds(visual.Caption, out LayoutBox captionBounds)) return null;
+
+        LabelEditGeometryRollback? rollback = _preparedLabelEditGeometry;
+        if (rollback is not null && !ReferenceEquals(rollback.Edit, edit))
+            return null;
+
+        if (rollback is null)
+        {
+            if (!edit.Editor.LocalStyle.TryGet(LayoutProperties.PaddingLeft, out double paddingLeft) ||
+                !edit.Editor.LocalStyle.TryGet(LayoutProperties.Left, out LayoutInset left) ||
+                !edit.Editor.LocalStyle.TryGet(LayoutProperties.Top, out LayoutInset top) ||
+                !edit.Editor.LocalStyle.TryGet(LayoutProperties.Width, out LayoutLength width) ||
+                !edit.Editor.LocalStyle.TryGet(LayoutProperties.Height, out LayoutLength height))
+                return null;
+
+            rollback = new LabelEditGeometryRollback(edit, paddingLeft, left, top, width, height);
+        }
+
+        if (!SetLabelEditorGeometry(edit, visual, captionBounds.ContentBox,
+                rowBounds.BorderBox.X, rowBounds.BorderBox.Y))
+            return null;
+
+        _preparedLabelEditGeometry = rollback;
+        return rollback;
+    }
+
+    internal override void AcceptPreparedLayout() => _preparedLabelEditGeometry = null;
+
+    internal override void DiscardPreparedLayout()
+    {
+        if (_preparedLabelEditGeometry is not { } rollback) return;
+        _preparedLabelEditGeometry = null;
+        if (!ReferenceEquals(_labelEdit, rollback.Edit) || rollback.Edit.Editor.IsDisposed) return;
+        rollback.Edit.Editor.LocalStyle.Set(LayoutProperties.PaddingLeft, rollback.PaddingLeft);
+        rollback.Edit.Editor.LocalStyle.Set(LayoutProperties.Left, rollback.Left);
+        rollback.Edit.Editor.LocalStyle.Set(LayoutProperties.Top, rollback.Top);
+        rollback.Edit.Editor.LocalStyle.Set(LayoutProperties.Width, rollback.Width);
+        rollback.Edit.Editor.LocalStyle.Set(LayoutProperties.Height, rollback.Height);
+    }
 
     /// <summary>Creates an empty tree with tab navigation enabled and check boxes hidden.</summary>
     public TreeView()
@@ -419,6 +662,7 @@ public partial class TreeView : UiElement
     {
         VerifyModelReady();
         if (_nodes.Count == 0) return;
+        if (_labelEdit is not null) CancelLabelEdit();
         TreeNode? previous = _selectedNode;
         bool focusAffected = HasTreeFocusWithin();
         ++_revision;
@@ -513,8 +757,8 @@ public partial class TreeView : UiElement
             return FocusReconciliationResult.Continue;
         }
 
-        Button? target = node is null ? _emptyCaption : Caption(node);
-        if (target is null || target.IsDisposed || !IsCurrentFocusCaption(target, node))
+        Control? target = FocusIntentTarget(node);
+        if (target is null || target.IsDisposed || !IsCurrentFocusIntentTarget(target, node))
         {
             ClearFocusIntent(generation, attachment);
             return FocusReconciliationResult.Continue;
@@ -542,7 +786,7 @@ public partial class TreeView : UiElement
             _focusIntentPending && _focusIntentGeneration == generation && _focusIntentAttachment == attachment &&
             _focusIntentKeyboardRevision == keyboardRevision && _focusIntentRequiresTreeFocus &&
             ReferenceEquals(_focusIntentNode, node) && IsFocusIntentTargetValid(node) &&
-            target.AttachmentVersion == targetAttachment && !target.IsDisposed && IsCurrentFocusCaption(target, node);
+            target.AttachmentVersion == targetAttachment && !target.IsDisposed && IsCurrentFocusIntentTarget(target, node);
         bool focused = root.TryApplyInputOwnerFocus(target, IntentCurrent);
         if (IntentCurrent() && root.IsInputFocusTarget(target)) ClearFocusIntent(generation, attachment);
         if (!afterLayout && root.IsMenuInputStateCurrent(passAuthority) && source is not null &&
@@ -603,6 +847,32 @@ public partial class TreeView : UiElement
     internal override bool HandleFocusedKey(ControlCoordinator root, Control focusedPart, EditorKey key, bool repeat,
         bool shift, bool control, bool alt, bool super, bool shortcut)
     {
+        if (_labelEdit is { } edit && ReferenceEquals(focusedPart, edit.Editor))
+        {
+            if (key == EditorKey.Enter)
+            {
+                if (!repeat && !shift && !control && !alt && !super && !shortcut)
+                    SubmitLabelEdit(root, edit);
+                return true;
+            }
+            if (key == EditorKey.Escape)
+            {
+                if (!repeat && !shift && !control && !alt && !super && !shortcut)
+                {
+                    bool editorHadFocus = ReferenceEquals(root.FocusedControlForOwner, edit.Editor);
+                    CancelLabelEdit();
+                    root.EnsureCurrentForOwner();
+                    if (!IsDisposed && Owns(edit.Node))
+                        RestoreCaptionFocusAfterEdit(root, edit, editorHadFocus);
+                }
+                return true;
+            }
+            return false;
+        }
+
+        if (focusedPart is Button candidateButton && TryGetOwnedButton(candidateButton, out _, out bool disclosure) && !disclosure &&
+            key == EditorKey.F2 && !repeat && !shift && !control && !alt && !super && !shortcut && _labelEditEnabled &&
+            _selectedNode is { } selected && ReferenceEquals(Caption(selected), candidateButton)) return BeginLabelEdit(selected);
         if (focusedPart is not Button button || !TryGetOwnedButton(button, out _, out _)) return false;
         if (key == EditorKey.Enter)
         {
@@ -678,37 +948,61 @@ public partial class TreeView : UiElement
             !ReferenceEquals(caption.Parent, visual.Buttons) ||
             visual.Buttons.InternalChildren.Count != 2 || !ReferenceEquals(visual.Buttons.InternalChildren[0], visual.Disclosure) ||
             !ReferenceEquals(visual.Buttons.InternalChildren[1], visual.Caption) ||
-            visual.Row.InternalChildren.Count != 2 || !ReferenceEquals(visual.Row.InternalChildren[0], visual.Buttons) ||
-            !ReferenceEquals(visual.Row.InternalChildren[1], visual.Group) || !ReferenceEquals(visual.Buttons.Parent, visual.Row) ||
+            !IsCurrentRowChildren(visual) || !ReferenceEquals(visual.Buttons.Parent, visual.Row) ||
             !ReferenceEquals(visual.Group.Parent, visual.Row)) return false;
         UiElement expectedRowOwner = node.RawParent is { } parent && _visuals.TryGetValue(parent, out NodeVisuals? parentVisual)
             ? parentVisual.Group : _content;
         return expectedRowOwner.OwnerThreadId == OwnerThreadId && ReferenceEquals(visual.Row.Parent, expectedRowOwner);
     }
+
+    internal Control? FocusIntentTarget(TreeNode? node) => node is not null && _labelEdit is { } edit &&
+        ReferenceEquals(edit.Node, node) ? edit.Editor : node is null ? _emptyCaption : Caption(node);
+
+    internal bool IsCurrentFocusIntentTarget(Control target, TreeNode? node)
+    {
+        if (target is TextBox editor && _labelEdit is { } edit && ReferenceEquals(edit.Editor, editor) &&
+            ReferenceEquals(edit.Node, node) && !editor.IsDisposed && _visuals.TryGetValue(edit.Node, out NodeVisuals? visual) &&
+            ReferenceEquals(editor.Parent, visual.Row))
+            return IsCurrentFocusCaption(edit.Caption, node);
+        return target is Button button && IsCurrentFocusCaption(button, node);
+    }
+
+    private bool IsCurrentRowChildren(NodeVisuals visual)
+    {
+        if (_labelEdit is { } edit && ReferenceEquals(edit.Node.RawTreeView, this) &&
+            _visuals.TryGetValue(edit.Node, out NodeVisuals? activeVisual) && ReferenceEquals(activeVisual, visual))
+            return visual.Row.InternalChildren.Count == 3 && ReferenceEquals(visual.Row.InternalChildren[0], visual.Buttons) &&
+                ReferenceEquals(visual.Row.InternalChildren[1], edit.Editor) && ReferenceEquals(visual.Row.InternalChildren[2], visual.Group) &&
+                ReferenceEquals(edit.Editor.Parent, visual.Row);
+
+        return visual.Row.InternalChildren.Count == 2 && ReferenceEquals(visual.Row.InternalChildren[0], visual.Buttons) &&
+            ReferenceEquals(visual.Row.InternalChildren[1], visual.Group);
+    }
     internal override bool TryChooseFocusPart(Control? current, Func<Control, Func<bool>, bool> choose)
     {
-        static bool IsCaption(Control control, TreeNode? node, TreeView tree)
-        {
-            if (control is not Button button) return false;
-            return node is null ? tree.IsCurrentFocusCaption(button, null) :
-                ReferenceEquals(node.RawTreeView, tree) && tree.IsCurrentFocusCaption(button, node);
-        }
+        static bool IsFocusPart(Control control, TreeNode? node, TreeView tree) =>
+            tree.IsCurrentFocusIntentTarget(control, node);
+
+        if (_labelEdit is { } active && ReferenceEquals(current, active.Editor) &&
+            choose(active.Editor, () => IsFocusPart(active.Editor, active.Node, this))) return true;
         if (current is Button currentButton && !currentButton.IsDisposed && currentButton.OwnerThreadId == OwnerThreadId && currentButton.IsAttached &&
             TryGetOwnedButton(currentButton, out TreeView currentOwner, out TreeNode? currentNode, out bool currentDisclosure) &&
-            ReferenceEquals(currentOwner, this) && !currentDisclosure && IsCaption(current, currentNode, this) &&
-            choose(current, () => IsCaption(current, currentNode, this))) return true;
+            ReferenceEquals(currentOwner, this) && !currentDisclosure && IsFocusPart(current, currentNode, this) &&
+            choose(current, () => IsFocusPart(current, currentNode, this))) return true;
         TreeNode? selected = SelectedNode;
         if (selected is not null && IsFocusIntentTargetValid(selected))
         {
+            if (_labelEdit is { } edit && ReferenceEquals(edit.Node, selected) && !edit.Editor.IsDisposed && edit.Editor.IsAttached &&
+                choose(edit.Editor, () => IsFocusPart(edit.Editor, selected, this))) return true;
             Button? caption = Caption(selected);
             if (caption is not null && !caption.IsDisposed && caption.OwnerThreadId == OwnerThreadId && caption.IsAttached &&
-                choose(caption, () => IsCaption(caption, selected, this))) return true;
+                choose(caption, () => IsFocusPart(caption, selected, this))) return true;
         }
         foreach (TreeNode node in VisibleNodes())
         {
             Button? caption = Caption(node);
             if (caption is not null && !caption.IsDisposed && caption.OwnerThreadId == OwnerThreadId && caption.IsAttached &&
-                choose(caption, () => IsCaption(caption, node, this))) return true;
+                choose(caption, () => IsFocusPart(caption, node, this))) return true;
         }
         if (Nodes.Count == 0)
         {
@@ -1126,7 +1420,13 @@ public partial class TreeView : UiElement
     }
     internal override UiElement? ResolveOwnedButtonLogicalFocusTarget(Button button) =>
         TryGetOwnedButton(button, out _, out _) ? this : null;
-    internal override bool OwnsInputPart(Control part) => part is Button button && TryGetOwnedButton(button, out _, out _);
+    internal override bool OwnsInputPart(Control part)
+    {
+        if (part is Button button) return TryGetOwnedButton(button, out _, out _);
+        return part is TextBox editor && _labelEdit is { } edit && ReferenceEquals(edit.Editor, editor) &&
+            !editor.IsDisposed && _visuals.TryGetValue(edit.Node, out NodeVisuals? visual) &&
+            ReferenceEquals(editor.Parent, visual.Row);
+    }
     internal override UiElement? ResolveOwnedButtonInputFocusTarget(Button button) =>
         TryGetOwnedButton(button, out TreeNode? node, out bool disclosure) && disclosure && node is not null
             ? Caption(node)
@@ -1170,6 +1470,7 @@ public partial class TreeView : UiElement
     internal void OnNodeTextChanged(TreeNode node)
     {
         if (!Owns(node)) return;
+        if (_labelEdit is { } edit && ReferenceEquals(edit.Node, node)) CancelLabelEdit();
         ++_revision;
         if (_visuals.TryGetValue(node, out var visual)) visual.Caption.Caption = node.RawText;
     }
@@ -1195,6 +1496,7 @@ public partial class TreeView : UiElement
         VerifyModelReady();
         if (!Owns(node)) throw new InvalidOperationException("The node no longer belongs to this tree.");
         if (node.RawExpanded == expanded) return;
+        if (!expanded && _labelEdit is { } edit && IsDescendantOrSelf(edit.Node, node)) CancelLabelEdit();
         long attachmentVersion = AttachmentVersion;
         TreeNode? focusedBefore = FocusedNode();
         bool focusAffected = !expanded && focusedBefore is not null && IsDescendantOf(focusedBefore, node);
@@ -1249,6 +1551,7 @@ public partial class TreeView : UiElement
         VerifyModelReady();
         if (!Owns(parent)) throw new InvalidOperationException("The parent no longer belongs to this tree.");
         if (parent.MutableNodes.Count == 0) return;
+        if (_labelEdit is { } edit && parent.MutableNodes.Any(child => IsDescendantOrSelf(edit.Node, child))) CancelLabelEdit();
         TreeNode? previous = _selectedNode;
         TreeNode? focused = FocusedNode();
         bool selectedRemoved = previous is not null && parent.MutableNodes.Any(node => IsDescendantOrSelf(previous, node));
@@ -1279,6 +1582,7 @@ public partial class TreeView : UiElement
 
     private void RemoveSubtree(TreeNode node, List<TreeNode> siblings)
     {
+        if (_labelEdit is { } edit && IsDescendantOrSelf(edit.Node, node)) CancelLabelEdit();
         var visible = VisibleNodes();
         int oldIndex = visible.FindIndex(item => ReferenceEquals(item, node));
         TreeNode? oldParent = node.RawParent;
@@ -1402,8 +1706,10 @@ public partial class TreeView : UiElement
         foreach (var pair in _visuals)
         {
             bool candidate = ReferenceEquals(pair.Key, candidateNode);
-            pair.Value.Caption.IsTabStop = _isTabStop && candidate;
+            bool editing = _labelEdit is { } edit && ReferenceEquals(edit.Node, pair.Key);
+            pair.Value.Caption.IsTabStop = _isTabStop && candidate && !editing;
             pair.Value.Disclosure.IsTabStop = false;
+            if (editing) _labelEdit!.Editor.IsTabStop = _isTabStop;
             bool selected = ReferenceEquals(pair.Key, _selectedNode);
             bool marked = pair.Value.Caption.Classes.Contains("tree-selected", StringComparer.Ordinal);
             if (marked != selected) { if (selected) pair.Value.Caption.AddClass("tree-selected"); else pair.Value.Caption.RemoveClass("tree-selected"); }
@@ -1412,6 +1718,7 @@ public partial class TreeView : UiElement
 
     private void SelectAndExpand(TreeNode? next)
     {
+        if (_labelEdit is { } edit && !ReferenceEquals(edit.Node, next)) CancelLabelEdit();
         long attachmentVersion = AttachmentVersion;
         TreeNode? previous = _selectedNode;
         var ancestors = new Stack<TreeNode>();
@@ -1537,8 +1844,15 @@ public partial class TreeView : UiElement
         foreach (TreeNode child in node.MutableNodes) PropagateOwnership(child, owner);
     }
 
+    internal override void OnEnabledChanged(bool previous, bool current)
+    {
+        if (previous && !current) CancelLabelEdit();
+        base.OnEnabledChanged(previous, current);
+    }
+
     internal override void OnDetaching()
     {
+        CancelLabelEdit();
         ResetTypeAhead(); SetRevealRequest(false);
         if (_inputCoordinator is { } root)
             UnbindInputCoordinator(root, _inputCoordinatorAttachment);
@@ -1552,13 +1866,14 @@ public partial class TreeView : UiElement
 
     internal override void ReleaseOwnedResources()
     {
+        CancelLabelEdit();
         ResetTypeAhead();
         SetRevealRequest(false);
         if (_inputCoordinator is { } root)
             UnbindInputCoordinator(root, _inputCoordinatorAttachment);
         else if (_focusIntentPending)
             CancelFocusIntent();
-        _selectionChanged = null; _expansionChanged = null; _nodeCheckedChanged = null;
+        _selectionChanged = null; _expansionChanged = null; _nodeCheckedChanged = null; _labelEditRequested = null;
         _hasLogicalFocus = false; _logicalFocusedNode = null; _logicalFocusedControl = null;
         ClearPointerCapture();
         foreach (TreeNode node in _nodes) PropagateOwnership(node, null);

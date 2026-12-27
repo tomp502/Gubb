@@ -107,20 +107,29 @@ public class TextBox : Control
     internal override bool HandleFocusedKey(ControlCoordinator root, Control focusedPart, EditorKey key, bool repeat,
         bool shift, bool control, bool alt, bool super, bool shortcut)
     {
-        if (!ReferenceEquals(focusedPart, this) || Parent is not UiElement owner || !owner.OwnsInputPart(this)) return false;
-        return owner.HandleFocusedKey(root, this, key, repeat, shift, control, alt, super, shortcut);
+        if (!ReferenceEquals(focusedPart, this)) return false;
+
+        return Parent is UiElement parent &&
+            !ReferenceEquals(parent, _focusedInputOwner) &&
+            parent.OwnsInputPart(this) &&
+            parent.HandleFocusedKey(root, this, key, repeat, shift, control, alt, super, shortcut);
     }
 
     internal override bool HandlePriorityCommandKey(Control focusedPart, EditorKey key, bool repeat,
-        bool shift, bool control, bool alt, bool super) => ReferenceEquals(focusedPart, this) && Parent is UiElement owner &&
-        owner.HandlePriorityCommandKey(this, key, repeat, shift, control, alt, super);
+        bool shift, bool control, bool alt, bool super)
+    {
+        if (!ReferenceEquals(focusedPart, this)) return false;
+
+        UiElement? owner = PrivateInputOwner ?? Parent as UiElement;
+        return owner?.HandlePriorityCommandKey(this, key, repeat, shift, control, alt, super) == true;
+    }
 
     internal override object? CapturePrivateInputState(Control part) => ReferenceEquals(part, this) &&
-        Parent is UiElement owner && owner.OwnsInputPart(this) ? owner.CapturePrivateInputState(this) : null;
+        PrivateInputOwner is { } owner ? owner.CapturePrivateInputState(this) : null;
 
     private TextInputOwnerAdmission? CaptureTextInputOwnerAdmission(bool clipboard)
     {
-        if (Parent is not UiElement owner) return null;
+        if (PrivateInputOwner is not { } owner) return null;
         object? receipt = clipboard ? owner.CapturePrivateTextClipboardState(this) : owner.CapturePrivateTextKeyState(this);
         return receipt is null ? null : new TextInputOwnerAdmission(owner, receipt);
     }
@@ -129,7 +138,7 @@ public class TextBox : Control
     {
         VerifyOwnerThread();
         if (admission is null) return true;
-        return ReferenceEquals(Parent, admission.Owner) && (clipboard
+        return ReferenceEquals(PrivateInputOwner, admission.Owner) && (clipboard
             ? admission.Owner.IsPrivateTextClipboardStateCurrent(this, admission.Receipt)
             : admission.Owner.IsPrivateTextKeyStateCurrent(this, admission.Receipt));
     }
@@ -223,12 +232,14 @@ public class TextBox : Control
         return true;
     }
 
-    internal bool HandleInputFocusDeparture(ControlCoordinator.NumericFocusDisposition disposition, Control? nextFocusTarget) =>
-        Parent is UiElement owner && owner.OwnsInputPart(this) &&
-        owner.HandleOwnedPartFocusLeaving(this, disposition, nextFocusTarget);
+    private UiElement? PrivateInputOwner => _focusedInputOwner is { IsDisposed: false } owner && owner.OwnsInputPart(this)
+        ? owner
+        : Parent is UiElement { IsDisposed: false } parent && parent.OwnsInputPart(this) ? parent : null;
 
-    internal override bool HasPrivateInputFocusDeparture => !IsDisposed && Parent is UiElement { IsDisposed: false } owner &&
-        owner.OwnsInputPart(this);
+    internal bool HandleInputFocusDeparture(ControlCoordinator.NumericFocusDisposition disposition, Control? nextFocusTarget) =>
+        PrivateInputOwner is { } owner && owner.HandleOwnedPartFocusLeaving(this, disposition, nextFocusTarget);
+
+    internal override bool HasPrivateInputFocusDeparture => !IsDisposed && PrivateInputOwner is not null;
     internal override void NotifyOwnedInputFocusLeaving(ControlCoordinator.NumericFocusDisposition disposition,
         Control? nextFocusTarget) => HandleInputFocusDeparture(disposition, nextFocusTarget);
 
@@ -337,13 +348,13 @@ public class TextBox : Control
         }
     }
 
-    internal void SetFixedDigitMask(FixedDigitMask mask, string initialText)
+    internal void SetFixedDigitMask(FixedDigitMask mask, string initialText, bool replaceExisting = false)
     {
         VerifyOwnerThread();
         ArgumentNullException.ThrowIfNull(mask);
         ArgumentNullException.ThrowIfNull(initialText);
-        if (_fixedDigitMask is not null) throw new InvalidOperationException("A fixed digit mask is already installed.");
-        if (initialText.Length != mask.Empty.Length) throw new ArgumentException("The initial text does not match the fixed mask.", nameof(initialText));
+        if (_fixedDigitMask is not null && !replaceExisting) throw new InvalidOperationException("A fixed digit mask is already installed.");
+        if (!mask.IsValidValue(initialText)) throw new ArgumentException("The initial text does not match the fixed mask.", nameof(initialText));
         _fixedDigitMask = mask;
         Text = initialText;
     }
@@ -936,7 +947,7 @@ public class TextBox : Control
 
     private (UiElement? Owner, object? Receipt) CapturePrivatePartReceipt()
     {
-        if (Parent is not UiElement owner || !owner.OwnsInputPart(this)) return (null, null);
+        if (PrivateInputOwner is not { } owner) return (null, null);
         object? receipt = CapturePrivateInputState(this);
         return receipt is null ? (null, null) : (owner, receipt);
     }

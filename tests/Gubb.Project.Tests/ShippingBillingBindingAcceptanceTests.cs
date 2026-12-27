@@ -1114,6 +1114,57 @@ public sealed partial class ShippingBillingBindingAcceptanceTests
     }
 
     [Test]
+    public void File_drop_prefers_registered_content_and_uses_window_fallback_only_on_a_miss()
+    {
+        int targetCalls = 0;
+        int rootCalls = 0;
+        int fallbackCalls = 0;
+        FileDropTestNativeWindow? native = null;
+        RunActualForm((UiForm)CreateOwnerFixture(), (window, runCount) =>
+        {
+            Assert.That(window.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
+            native = window.GetOpenNativeWindow<FileDropTestNativeWindow>();
+            Button target = FormInstance(window).Find<Button>("button")!;
+            target.IsEnabled = false;
+            using IDisposable fallback = window.RegisterFileDrop(_ => fallbackCalls++);
+            IDisposable targetRegistration = window.RegisterFileDrop(target, _ => targetCalls++);
+            target.IsEnabled = true;
+            Assert.That(window.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
+            Assert.That(window.Content.Root.TryGetLayoutBounds(target, out LayoutBox bounds), Is.True);
+            IReadOnlyList<string> paths = Array.AsReadOnly(new[] { "C:\\files\\one.txt", "C:\\files\\two.txt" });
+
+            Assert.That(native.Offer(paths, bounds.BorderBox.X + bounds.BorderBox.Width / 2,
+                bounds.BorderBox.Y + bounds.BorderBox.Height / 2), Is.True);
+            Assert.That((targetCalls, fallbackCalls), Is.EqualTo((1, 0)),
+                "A matching element owns the drop and cannot fall through to the window callback.");
+
+            LogicalBounds content = window.Geometry!.ContentBounds;
+            double missX = double.NaN;
+            double missY = double.NaN;
+            for (double y = content.Y + 1; y < content.Bottom && !double.IsFinite(missX); y += 8)
+            for (double x = content.X + 1; x < content.Right; x += 8)
+                if (window.Coordinator!.TryResolveDragElement(x, y, out UiElement? hit, out _, out _) &&
+                    hit is not null && !ReferenceEquals(hit, target))
+                {
+                    missX = x;
+                    missY = y;
+                    break;
+                }
+            Assert.That(double.IsFinite(missX), Is.True, "The fixture has a content hit outside the registered Button.");
+            Assert.That(native.Offer(paths, missX, missY), Is.True);
+            Assert.That((targetCalls, fallbackCalls), Is.EqualTo((1, 1)),
+                "Only a point with no registered element on its hit path uses the window callback.");
+
+            targetRegistration.Dispose();
+            using IDisposable rootRegistration = window.RegisterFileDrop(window.Content.Root, _ => rootCalls++);
+            Assert.That(native.Offer(paths, missX, missY), Is.True);
+            Assert.That((targetCalls, rootCalls, fallbackCalls), Is.EqualTo((1, 1, 1)),
+                "The root registration receives a content hit outside the more-specific target instead of falling through to the window callback.");
+        }, fileDropNative: true);
+        Assert.That(native, Is.Not.Null);
+    }
+
+    [Test]
     public void Context_menu_unrelated_right_release_preserves_left_press_until_matching_release()
     {
         object form = CreateOwnerFixture();

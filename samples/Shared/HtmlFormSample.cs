@@ -16,12 +16,15 @@ internal sealed class HtmlFormSample : IDisposable
     private readonly Button _dragHandle = new("Drag first field value");
     private readonly UiElement _dragTarget = new();
     private readonly Label _assignedValueLabel = new() { Text = "Assigned value: (nothing yet)" };
-    private readonly Label _fileDropLabel = new() { Text = "Dropped files: (none)" };
+    private readonly Label _fileDropLabel = new() { Text = "Drop a file on the image or elsewhere in the panel." };
     private readonly Image _assignmentDragRepresentation;
     private TextBox? _dragSourceField;
     private IDisposable? _dragSourceRegistration;
     private IDisposable? _dragTargetRegistration;
-    private IDisposable? _fileDropRegistration;
+    private IDisposable? _edgeScrollRegistration;
+    private readonly List<IDisposable> _fileDropRegistrations = [];
+    private ScrollPanel? _viewport;
+    private Image? _fileDropTargetImage;
     private string _assignedValue = "(nothing yet)";
     private readonly bool _fileDropProof;
     private bool _disposed;
@@ -104,11 +107,19 @@ internal sealed class HtmlFormSample : IDisposable
         _fileDropLabel.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
         _dragTarget.AddChild(_assignedValueLabel);
         _dragSection.AddChild(_dragHandle);
-        if (_fileDropProof) _dragSection.AddChild(_fileDropLabel);
+        if (_fileDropProof)
+        {
+            _fileDropTargetImage = new Image { Source = LoadAssignmentIcon(), Id = "file-drop-image" };
+            _fileDropTargetImage.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+            _fileDropTargetImage.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(40));
+            _fileDropTargetImage.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(40));
+            _dragSection.AddChild(_fileDropLabel);
+            _dragSection.AddChild(_fileDropTargetImage);
+        }
         _dragSection.AddChild(_dragTarget);
         _dragSourceField = instance.FindAll<TextBox>("field").FirstOrDefault()
             ?? throw new InvalidDataException("The HTML form does not contain a scoped field for the drag and drop sample.");
-        var viewport = new ScrollPanel(430, horizontalScrollBar: true);
+        var viewport = _viewport = new ScrollPanel(430, horizontalScrollBar: true);
         bool compactViewport = false;
         var resizeViewport = new Button("Use 300px viewport");
         resizeViewport.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
@@ -179,17 +190,23 @@ internal sealed class HtmlFormSample : IDisposable
     {
         ArgumentNullException.ThrowIfNull(dragDrop);
         if (_disposed) throw new ObjectDisposedException(nameof(HtmlFormSample));
-        if (_dragSourceRegistration is not null || _dragTargetRegistration is not null)
+        if (_dragSourceRegistration is not null || _dragTargetRegistration is not null || _edgeScrollRegistration is not null)
             throw new InvalidOperationException("The HTML form drag and drop consumer is already attached to a window.");
         TextBox field = _dragSourceField ?? throw new InvalidOperationException("The HTML form field is unavailable.");
+        ScrollPanel viewport = _viewport ?? throw new InvalidOperationException("The HTML form scroll panel is unavailable.");
         _dragSourceRegistration = dragDrop.RegisterSource(_dragHandle, () => new FieldPayload(this, field, field.Text),
             completed: null, representation: new ControlPlacement(_assignmentDragRepresentation, new LogicalBounds(12, 12, 24, 24)));
         try
         {
             _dragTargetRegistration = dragDrop.RegisterTarget(_dragTarget, CanAcceptField, TryAssignField);
+            _edgeScrollRegistration = dragDrop.RegisterEdgeScroll(viewport);
         }
         catch
         {
+            _edgeScrollRegistration?.Dispose();
+            _edgeScrollRegistration = null;
+            _dragTargetRegistration?.Dispose();
+            _dragTargetRegistration = null;
             _dragSourceRegistration.Dispose();
             _dragSourceRegistration = null;
             throw;
@@ -201,10 +218,28 @@ internal sealed class HtmlFormSample : IDisposable
         ArgumentNullException.ThrowIfNull(window);
         if (_disposed) throw new ObjectDisposedException(nameof(HtmlFormSample));
         if (!_fileDropProof) throw new InvalidOperationException("The HTML form file-drop witness was not enabled.");
-        if (_fileDropRegistration is not null)
+        if (_fileDropRegistrations.Count != 0)
             throw new InvalidOperationException("The HTML form file-drop consumer is already attached to a window.");
-        _fileDropRegistration = window.RegisterFileDrop(paths =>
-            _fileDropLabel.Text = paths.Count == 0 ? "Dropped files: (none)" : $"Dropped files: {string.Join(" | ", paths)}");
+        ScrollPanel viewport = _viewport ?? throw new InvalidOperationException("The HTML form scroll panel is unavailable.");
+        Image image = _fileDropTargetImage ?? throw new InvalidOperationException("The HTML form image drop target is unavailable.");
+        static string DescribePaths(IReadOnlyList<string> paths) => paths.Count == 0
+            ? "(none)" : string.Join(" | ", paths);
+        var registrations = new List<IDisposable>();
+        try
+        {
+            registrations.Add(window.RegisterFileDrop(paths => _fileDropLabel.Text =
+                $"Window fallback: {DescribePaths(paths)}"));
+            registrations.Add(window.RegisterFileDrop(viewport, paths => _fileDropLabel.Text =
+                $"Scroll panel: {DescribePaths(paths)}"));
+            registrations.Add(window.RegisterFileDrop(image, paths => _fileDropLabel.Text =
+                $"Image: {DescribePaths(paths)}"));
+            _fileDropRegistrations.AddRange(registrations);
+        }
+        catch
+        {
+            foreach (IDisposable registration in registrations.AsEnumerable().Reverse()) registration.Dispose();
+            throw;
+        }
     }
 
     private bool CanAcceptField(DragContext context) =>
@@ -238,8 +273,11 @@ internal sealed class HtmlFormSample : IDisposable
         _dragSourceRegistration = null;
         try { _dragTargetRegistration?.Dispose(); } catch (Exception error) { (errors ??= []).Add(error); }
         _dragTargetRegistration = null;
-        try { _fileDropRegistration?.Dispose(); } catch (Exception error) { (errors ??= []).Add(error); }
-        _fileDropRegistration = null;
+        try { _edgeScrollRegistration?.Dispose(); } catch (Exception error) { (errors ??= []).Add(error); }
+        _edgeScrollRegistration = null;
+        foreach (IDisposable registration in _fileDropRegistrations.AsEnumerable().Reverse())
+            try { registration.Dispose(); } catch (Exception error) { (errors ??= []).Add(error); }
+        _fileDropRegistrations.Clear();
         try { _assignmentDragRepresentation.Dispose(); } catch (Exception error) { (errors ??= []).Add(error); }
         try { prepared.Dispose(); } catch (Exception error) { (errors ??= []).Add(error); }
         if (errors is { Count: 1 }) System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(errors[0]).Throw();

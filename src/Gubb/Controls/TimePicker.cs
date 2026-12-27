@@ -5,8 +5,8 @@ using Gubb.Ui;
 
 namespace Gubb.Controls;
 
-/// <summary>A drawn time editor with separate hour, minute and second fields.</summary>
-/// <remarks>Values have whole-second precision. Committing a field value that changes the time raises one selection event; editing uncommitted field text does not. Assigning a different <see cref="SelectedTime"/> updates all fields as one change.</remarks>
+/// <summary>A drawn time editor with separate hour, minute and optional second fields.</summary>
+/// <remarks>Committing a field value that changes the time raises one selection event; editing uncommitted field text does not. Assigning a different <see cref="SelectedTime"/> updates all fields as one change.</remarks>
 public class TimePicker : UiElement
 {
     internal override string TestingControlKind => "TimePicker";
@@ -19,9 +19,11 @@ public class TimePicker : UiElement
             contribution.Add(FrameworkStyleDefaults.TimePickerDirection);
             if (!IsMasked)
             {
-                contribution.Add(FrameworkStyleDefaults.TimePickerWidth);
+                contribution.Add(_precision == TimePickerPrecision.Minutes
+                    ? FrameworkStyleDefaults.TimePickerMinutesWidth : FrameworkStyleDefaults.TimePickerWidth);
                 contribution.Add(FrameworkStyleDefaults.TimePickerHeight);
-                contribution.Add(FrameworkStyleDefaults.TimePickerMinWidth);
+                contribution.Add(_precision == TimePickerPrecision.Minutes
+                    ? FrameworkStyleDefaults.TimePickerMinutesMinWidth : FrameworkStyleDefaults.TimePickerMinWidth);
                 contribution.Add(FrameworkStyleDefaults.TimePickerMinHeight);
             }
         }
@@ -60,9 +62,10 @@ public class TimePicker : UiElement
     private readonly Label[] _labels;
     private readonly NumericUpDown[] _fields;
     private readonly TextBox? _maskedEditor;
-    private readonly FixedDigitMask? _mask;
+    private FixedDigitMask? _mask;
     private EventHandler<TimePickerSelectionChangedEventArgs>? _selectionChanged;
     private TimeOnly _selectedTime;
+    private TimePickerPrecision _precision;
     private long _operation;
     private int _syncDepth;
 
@@ -84,23 +87,26 @@ public class TimePicker : UiElement
         }) { }
 
     internal TimePicker(TimeOnly initialTime, bool masked)
+        : this(initialTime, masked, TimePickerPrecision.Seconds) { }
+
+    internal TimePicker(TimeOnly initialTime, bool masked, TimePickerPrecision precision)
     {
-        ValidateWholeSeconds(initialTime, nameof(initialTime));
+        ValidateTime(initialTime, precision, nameof(initialTime));
         _selectedTime = initialTime;
+        _precision = precision;
         Tag = "time-picker";
         if (masked)
         {
             _columns = [];
             _labels = [];
             _fields = [];
-            _mask = new FixedDigitMask("00:00:00");
+            _mask = CreateMask(precision);
             _maskedEditor = new TextBox();
             _maskedEditor.AddClass("time-picker-editor");
-            _maskedEditor.SetFixedDigitMask(_mask, initialTime.ToString("HH:mm:ss", CultureInfo.InvariantCulture));
+            _maskedEditor.SetFixedDigitMask(_mask, Format(initialTime, precision));
             AddChild(_maskedEditor);
             return;
         }
-
         string[] names = ["Hours", "Minutes", "Seconds"];
         int[] maxima = [23, 59, 59];
         int[] values = [initialTime.Hour, initialTime.Minute, initialTime.Second];
@@ -133,47 +139,68 @@ public class TimePicker : UiElement
             _labels[index] = label;
             field.OwnerValueChanged += OnFieldValueChanged;
         }
+        UpdateSecondsVisibility();
     }
 
     /// <summary>Initialises a derived time picker from typed compiled time and input-mode data.</summary>
     /// <param name="construction">Compiled construction context supplied by the UI loader.</param>
     protected TimePicker(Gubb.Compilation.CompiledControlConstruction construction)
         : this(construction.GetData<Gubb.Compilation.CompiledControlConstructionData.TimePicker>().SelectedTime,
-            construction.GetData<Gubb.Compilation.CompiledControlConstructionData.TimePicker>().Masked) { }
+            construction.GetData<Gubb.Compilation.CompiledControlConstructionData.TimePicker>().Masked,
+            construction.GetData<Gubb.Compilation.CompiledControlConstructionData.TimePicker>().Precision) { }
 
-    /// <summary>Gets or sets the selected time at whole-second precision.</summary>
-    /// <exception cref="ArgumentOutOfRangeException">A value with fractional seconds is assigned.</exception>
+    /// <summary>Gets or sets the selected time. Minutes precision requires zero seconds.</summary>
+    /// <exception cref="ArgumentOutOfRangeException">The value contains fractional seconds or non-zero seconds in minutes precision.</exception>
     public TimeOnly SelectedTime
     {
         get { VerifyUsable(); return _selectedTime; }
         set
         {
             VerifyUsable();
-            ValidateWholeSeconds(value, nameof(value));
+            ValidateTime(value, _precision, nameof(value));
             TimeOnly old = _selectedTime;
             if (old == value) return;
             long operation = unchecked(++_operation);
             _selectedTime = value;
             if (_maskedEditor is not null)
             {
-                _maskedEditor.Text = value.ToString("HH:mm:ss", CultureInfo.InvariantCulture);
+                _maskedEditor.Text = Format(value, _precision);
                 if (Current(operation)) PublishSelection(old, value, operation);
                 return;
             }
-            unchecked { _syncDepth++; }
-            try
+            if (SynchroniseFields(value, operation) && Current(operation)) PublishSelection(old, value, operation);
+        }
+    }
+
+    /// <summary>Gets or sets whether this picker includes seconds.</summary>
+    /// <remarks>Switching to minutes sets seconds to zero. A precision change also clears unfinished input.</remarks>
+    public TimePickerPrecision Precision
+    {
+        get { VerifyUsable(); return _precision; }
+        set
+        {
+            VerifyUsable();
+            if (value is not (TimePickerPrecision.Seconds or TimePickerPrecision.Minutes))
+                throw new ArgumentOutOfRangeException(nameof(value));
+            if (_precision == value) return;
+
+            TimeOnly old = _selectedTime;
+            TimeOnly next = value == TimePickerPrecision.Minutes
+                ? new TimeOnly(old.Hour, old.Minute, 0)
+                : old;
+            long operation = unchecked(++_operation);
+            _precision = value;
+            _selectedTime = next;
+
+            if (_maskedEditor is not null)
             {
-                if (_fields[0].Value == value.Hour) _fields[0].CancelDraft();
-                else _fields[0].Value = value.Hour;
-                if (!Current(operation)) return;
-                if (_fields[1].Value == value.Minute) _fields[1].CancelDraft();
-                else _fields[1].Value = value.Minute;
-                if (!Current(operation)) return;
-                if (_fields[2].Value == value.Second) _fields[2].CancelDraft();
-                else _fields[2].Value = value.Second;
+                _mask = CreateMask(value);
+                _maskedEditor.SetFixedDigitMask(_mask, Format(next, value), replaceExisting: true);
             }
-            finally { _syncDepth--; }
-            if (Current(operation)) PublishSelection(old, value, operation);
+            else if (!SynchroniseFields(next, operation)) return;
+
+            NotifyChanged(UiChangeKind.Layout | UiChangeKind.Style);
+            if (Current(operation) && old != next) PublishSelection(old, next, operation);
         }
     }
 
@@ -241,12 +268,12 @@ public class TimePicker : UiElement
             base.OnEnabledChanged(previous, current);
             return;
         }
-        if (CanSetFieldEnabled(0, current) && _fields[0].IsEnabled != current)
-            _fields[0].IsEnabled = current;
-        if (CanSetFieldEnabled(1, current) && _fields[1].IsEnabled != current)
-            _fields[1].IsEnabled = current;
-        if (CanSetFieldEnabled(2, current) && _fields[2].IsEnabled != current)
-            _fields[2].IsEnabled = current;
+        for (int index = 0; index < _fields.Length; index++)
+        {
+            bool fieldEnabled = current && (index != 2 || _precision == TimePickerPrecision.Seconds);
+            if (CanSetFieldEnabled(index, current) && _fields[index].IsEnabled != fieldEnabled)
+                _fields[index].IsEnabled = fieldEnabled;
+        }
         base.OnEnabledChanged(previous, current);
     }
 
@@ -266,6 +293,7 @@ public class TimePicker : UiElement
         if (field.Value != args.NewValue) return;
         int component = Array.IndexOf(_fields, field);
         if (component < 0) return;
+        if (component == 2 && _precision == TimePickerPrecision.Minutes) return;
         TimeOnly old = _selectedTime;
         TimeOnly next = component switch
         {
@@ -289,6 +317,52 @@ public class TimePicker : UiElement
     }
 
     private bool Current(long operation) => !IsDisposed && operation == _operation && PartsAlive && !HasDetachingNodeInSubtree();
+
+    private bool SynchroniseFields(TimeOnly value, long operation)
+    {
+        unchecked { _syncDepth++; }
+        try
+        {
+            SetFieldValue(0, value.Hour);
+            if (!Current(operation)) return false;
+            SetFieldValue(1, value.Minute);
+            if (!Current(operation)) return false;
+            SetFieldValue(2, value.Second);
+        }
+        finally { _syncDepth--; }
+
+        if (!Current(operation)) return false;
+        UpdateSecondsVisibility();
+        return Current(operation);
+    }
+
+    private void SetFieldValue(int index, int value)
+    {
+        if (_fields[index].Value == value) _fields[index].CancelDraft();
+        else _fields[index].Value = value;
+    }
+
+    private void UpdateSecondsVisibility()
+    {
+        if (_maskedEditor is not null || !PartsAlive) return;
+        bool secondsVisible = _precision == TimePickerPrecision.Seconds;
+        SetDisplayed(_columns[2], secondsVisible);
+        if (!secondsVisible) _fields[2].CancelDraft();
+        bool enabled = IsEnabled && secondsVisible;
+        if (_fields[2].IsEnabled != enabled) _fields[2].IsEnabled = enabled;
+    }
+
+    private static void SetDisplayed(UiElement element, bool displayed)
+    {
+        if (displayed) element.LocalStyle.Clear(LayoutProperties.Display);
+        else element.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.None);
+    }
+
+    private static FixedDigitMask CreateMask(TimePickerPrecision precision) => new(
+        precision == TimePickerPrecision.Minutes ? "00:00" : "00:00:00");
+
+    private static string Format(TimeOnly value, TimePickerPrecision precision) =>
+        value.ToString(precision == TimePickerPrecision.Minutes ? "HH:mm" : "HH:mm:ss", CultureInfo.InvariantCulture);
     internal bool OwnsStylePart(UiElement part) => _maskedEditor is not null
         ? ReferenceEquals(part, _maskedEditor)
         :
@@ -312,8 +386,8 @@ public class TimePicker : UiElement
 
     private bool IsStyleColumn(UiNode? column) => column is UiElement element && element.HasClass("time-picker-column") &&
         ReferenceEquals(element.Parent, this);
-    private bool CanSetFieldEnabled(int index, bool enabled) =>
-        !IsDisposed && IsEnabled == enabled && PartsAlive && !_labels[index].IsDisposed &&
+    private bool CanSetFieldEnabled(int index, bool ownerEnabled) =>
+        !IsDisposed && IsEnabled == ownerEnabled && PartsAlive && !_labels[index].IsDisposed &&
         ReferenceEquals(_labels[index].Parent, _columns[index]) && !_fields[index].IsDisposed &&
         ReferenceEquals(_fields[index].Parent, _columns[index]);
     internal bool PartsAlive => _maskedEditor is not null
@@ -325,13 +399,32 @@ public class TimePicker : UiElement
             _columns[index].InternalChildren.Count == 2 && ReferenceEquals(_columns[index].InternalChildren[0], _labels[index]) &&
             ReferenceEquals(_columns[index].InternalChildren[1], _fields[index]) && _labels[index].Parent == _columns[index]);
 
-    internal bool HasCompiledInitialMaskedState(TimeOnly expected) =>
-        !IsDisposed && !OwnerThreadId.HasValue && IsEnabled && _selectedTime == expected && IsMasked && PartsAlive &&
+    internal bool HasCompiledInitialState(TimeOnly expected, bool masked, TimePickerPrecision precision) =>
+        !IsDisposed && !OwnerThreadId.HasValue && IsEnabled && _selectedTime == expected && IsMasked == masked &&
+        _precision == precision && PartsAlive &&
         Parent is null && Tag == "time-picker" && Id is null && InlineStyle.Declarations.Count == 0 &&
-        _maskedEditor is { } editor && editor.Text == expected.ToString("HH:mm:ss", CultureInfo.InvariantCulture) &&
+        (masked ? HasFreshMaskedEditor(expected, precision) : HasFreshStandardFields(expected, precision));
+
+    private bool HasFreshMaskedEditor(TimeOnly expected, TimePickerPrecision precision) =>
+        _maskedEditor is { } editor && editor.Text == Format(expected, precision) &&
         editor.IsEnabled && editor.IsTabStop && !editor.IsFocused && !editor.IsActive && !editor.IsHovered &&
         editor.Id is null && editor.Classes.Count == 1 && editor.HasClass("time-picker-editor") &&
         editor.InlineStyle.Declarations.Count == 0;
+
+    private bool HasFreshStandardFields(TimeOnly expected, TimePickerPrecision precision)
+    {
+        for (int index = 0; index < _fields.Length; index++)
+        {
+            NumericUpDown field = _fields[index];
+            int expectedValue = index switch { 0 => expected.Hour, 1 => expected.Minute, _ => expected.Second };
+            bool hidden = _columns[index].LocalStyle.TryGet(LayoutProperties.Display, out LayoutDisplay display) &&
+                display == LayoutDisplay.None;
+            if (field.IsDisposed || field.Value != expectedValue ||
+                field.IsEnabled != (index != 2 || precision == TimePickerPrecision.Seconds) ||
+                index == 2 && hidden != (precision == TimePickerPrecision.Minutes)) return false;
+        }
+        return true;
+    }
 
     internal override bool OwnsInputPart(Control part) => !IsDisposed && PartsAlive && ReferenceEquals(part, _maskedEditor) &&
         ReferenceEquals(part.Parent, this);
@@ -340,7 +433,8 @@ public class TimePicker : UiElement
     {
         if (_maskedEditor is null || _mask is null) return false;
         string text = _maskedEditor.Text;
-        if (!_mask.IsComplete(text) || !TimeOnly.TryParseExact(text, "HH:mm:ss", CultureInfo.InvariantCulture,
+        string format = _precision == TimePickerPrecision.Minutes ? "HH:mm" : "HH:mm:ss";
+        if (!_mask.IsComplete(text) || !TimeOnly.TryParseExact(text, format, CultureInfo.InvariantCulture,
                 DateTimeStyles.None, out TimeOnly value)) return false;
         SelectedTime = value;
         return true;
@@ -348,7 +442,7 @@ public class TimePicker : UiElement
 
     private void RestoreMaskedDraft()
     {
-        if (_maskedEditor is not null) _maskedEditor.Text = _selectedTime.ToString("HH:mm:ss", CultureInfo.InvariantCulture);
+        if (_maskedEditor is not null) _maskedEditor.Text = Format(_selectedTime, _precision);
     }
 
     private void VerifyUsable()
@@ -357,10 +451,14 @@ public class TimePicker : UiElement
         if (!PartsAlive) throw new InvalidOperationException("TimePicker-owned parts were modified; this time picker is no longer usable.");
     }
 
-    private static void ValidateWholeSeconds(TimeOnly value, string parameterName)
+    private static void ValidateTime(TimeOnly value, TimePickerPrecision precision, string parameterName)
     {
+        if (precision is not (TimePickerPrecision.Seconds or TimePickerPrecision.Minutes))
+            throw new ArgumentOutOfRangeException(nameof(precision));
         if (value.Ticks % TimeSpan.TicksPerSecond != 0)
             throw new ArgumentOutOfRangeException(parameterName, "TimePicker supports whole seconds only.");
+        if (precision == TimePickerPrecision.Minutes && value.Second != 0)
+            throw new ArgumentOutOfRangeException(parameterName, "Minutes precision requires zero seconds.");
     }
 }
 

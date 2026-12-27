@@ -14,6 +14,19 @@ public enum SplitOrientation
     TopBottom
 }
 
+/// <summary>Specifies which SplitContainer pane is hidden.</summary>
+public enum SplitPaneCollapse
+{
+    /// <summary>Shows both panes.</summary>
+    None,
+
+    /// <summary>Hides the first pane.</summary>
+    First,
+
+    /// <summary>Hides the second pane.</summary>
+    Second
+}
+
 /// <summary>Provides the preferred first-pane size before and after a change.</summary>
 /// <param name="oldValue">The previous preferred size, in logical pixels.</param>
 /// <param name="newValue">The new preferred size, in logical pixels.</param>
@@ -123,6 +136,7 @@ public class SplitContainer : UiElement
     private long _lastReleasedPointerOperationIdentity;
 
     private SplitOrientation _orientation;
+    private SplitPaneCollapse _collapsedPane;
     private double _preferredFirstSize = 240;
     private double _firstPaneMinimum = 80;
     private double _secondPaneMinimum = 80;
@@ -724,6 +738,21 @@ public class SplitContainer : UiElement
         }
     }
 
+    /// <summary>Gets or sets which pane is hidden while retaining its content and current preference.</summary>
+    /// <remarks>The other pane fills the split. Restoring <see cref="SplitPaneCollapse.None"/> uses the current orientation, preferred size, pane minimums and divider thickness.</remarks>
+    public SplitPaneCollapse CollapsedPane
+    {
+        get { VerifyOwnerThread(); return _collapsedPane; }
+        set
+        {
+            VerifyOwnerThread();
+            if (!Enum.IsDefined(value)) throw new ArgumentOutOfRangeException(nameof(value));
+            if (_collapsedPane == value) return;
+            _collapsedPane = value;
+            ChangeConfiguration(ApplyStructure, UiChangeKind.Layout | UiChangeKind.Style);
+        }
+    }
+
     /// <summary>Gets or sets the preferred size of the first pane along the split axis, in logical pixels.</summary>
     /// <remarks>The initial preference is 240 logical pixels. Layout clamps it to available space and pane minimums. A changed value raises <see cref="PreferredFirstSizeChanged"/>.</remarks>
     /// <exception cref="ArgumentOutOfRangeException">The value is negative or not finite.</exception>
@@ -822,8 +851,9 @@ public class SplitContainer : UiElement
     }
 
     internal long ConfigurationRevision { get { VerifyOwnerThread(); return _configurationRevision; } }
-    internal bool CanResize => !IsDisposed && OwnerThreadId.HasValue && _isResizingEnabled && IsEnabled;
-    internal bool IsTabStopForDivider => _isSplitterTabStop;
+    internal bool CanResize => !IsDisposed && OwnerThreadId.HasValue && _isResizingEnabled && IsEnabled &&
+        _collapsedPane == SplitPaneCollapse.None;
+    internal bool IsTabStopForDivider => _isSplitterTabStop && _collapsedPane == SplitPaneCollapse.None;
     internal bool SetPreferredFromInput(double value, long expectedRevision)
     {
         VerifyOwnerThread();
@@ -926,8 +956,14 @@ public class SplitContainer : UiElement
     private void ApplyStructure()
     {
         bool horizontal = _orientation == SplitOrientation.LeftRight;
-        Set(FirstHost.LocalStyle, LayoutProperties.Display, LayoutDisplay.Block);
-        Set(SecondHost.LocalStyle, LayoutProperties.Display, LayoutDisplay.Block);
+        bool firstVisible = _collapsedPane != SplitPaneCollapse.First;
+        bool secondVisible = _collapsedPane != SplitPaneCollapse.Second;
+        Set(FirstHost.LocalStyle, LayoutProperties.Display, firstVisible ? LayoutDisplay.Block : LayoutDisplay.None);
+        Set(SecondHost.LocalStyle, LayoutProperties.Display, secondVisible ? LayoutDisplay.Block : LayoutDisplay.None);
+        if (_collapsedPane == SplitPaneCollapse.None)
+            Divider.LocalStyle.Clear(LayoutProperties.Display);
+        else
+            Set(Divider.LocalStyle, LayoutProperties.Display, LayoutDisplay.None);
         Set(LocalStyle, LayoutProperties.Display, LayoutDisplay.Flex);
         Set(LocalStyle, LayoutProperties.Wrap, FlexWrap.NoWrap);
         Set(LocalStyle, LayoutProperties.Direction, horizontal ? FlexDirection.Row : FlexDirection.Column);
@@ -946,6 +982,18 @@ public class SplitContainer : UiElement
     private void ApplyPreference()
     {
         bool horizontal = _orientation == SplitOrientation.LeftRight;
+        if (_collapsedPane == SplitPaneCollapse.First)
+        {
+            ApplyPanePreference(FirstHost.LocalStyle, horizontal, 0, 0, 0);
+            ApplyPanePreference(SecondHost.LocalStyle, horizontal, 0, 1, 0);
+            return;
+        }
+        if (_collapsedPane == SplitPaneCollapse.Second)
+        {
+            ApplyPanePreference(FirstHost.LocalStyle, horizontal, 0, 1, 0);
+            ApplyPanePreference(SecondHost.LocalStyle, horizontal, 0, 0, 0);
+            return;
+        }
         ApplyPanePreference(FirstHost.LocalStyle, horizontal, _preferredFirstSize, 0, _firstPaneMinimum);
         ApplyPanePreference(SecondHost.LocalStyle, horizontal, 0, 1, _secondPaneMinimum);
     }

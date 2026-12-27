@@ -68,6 +68,7 @@ public sealed class UiAnchoredMenuRegistration : IDisposable
 public sealed partial class UiWindow
 {
     private readonly Dictionary<UiElement, ContentMenuRegistration> _contentMenuRegistrations = new(ReferenceEqualityComparer.Instance);
+    private readonly Dictionary<ToolBar, ToolBarOverflowRegistration> _toolBarOverflowRegistrations = new(ReferenceEqualityComparer.Instance);
     private (ContentMenuRegistration Registration, double X, double Y)? _pendingPointerMenuOpen;
     private long _contentMenuRegistrationId;
     private ContentMenuOpening? _activeContentMenuOpening;
@@ -88,6 +89,18 @@ public sealed partial class UiWindow
     private sealed record ClipboardAvailabilityScope(ControlCoordinator Coordinator, ContextMenuSession Session,
         Control? ReturnFocus, long AttachmentVersion, long OperationSerial, long RegistrationId,
         bool MenuBar, long OpenGeneration, ContentMenuOpening? ContentOpening = null);
+
+    private sealed class ToolBarOverflowRegistration(ToolBar toolbar, Button more)
+    {
+        internal ToolBar Toolbar { get; } = toolbar;
+        internal Button More { get; } = more;
+        internal ContentMenuRegistration? Registration { get; set; }
+        internal EventHandler? Click { get; set; }
+        internal Action<Button, long, bool>? ClickDispatched { get; set; }
+        internal OverflowMenuItem[]? OpenItems { get; set; }
+    }
+
+    private readonly record struct OverflowMenuItem(Button Button, string Caption, bool Enabled);
 
     internal sealed record ContentMenuOpening(ContentMenuRegistration Registration, UiElement Target,
         ContentMenuRegistration.PathStamp[] Path, UiElement Source,
@@ -322,6 +335,158 @@ public sealed partial class UiWindow
     /// <returns>A token that removes the registration when disposed.</returns>
     public IDisposable RegisterContextMenu(UiElement target, Func<IReadOnlyList<UiMenuItem>> actions)
         => RegisterContextMenuCore(target, actions, null);
+
+    private void SynchroniseToolBarOverflowRegistrations(UiNode changedBranch)
+    {
+        if (_state != UiWindowState.Open || _coordinator is null) return;
+
+        List<ToolBarOverflowRegistration>? obsolete = null;
+        foreach (ToolBarOverflowRegistration registration in _toolBarOverflowRegistrations.Values)
+        {
+            if (IsCurrentToolBarOverflowRegistration(registration)) continue;
+            (obsolete ??= []).Add(registration);
+        }
+
+        if (obsolete is not null)
+            foreach (ToolBarOverflowRegistration registration in obsolete)
+                RetireToolBarOverflowRegistration(registration);
+
+        if (changedBranch is not UiElement changedElement) return;
+        foreach (ToolBar toolbar in UiNode.EnumerateAllElements(changedElement).OfType<ToolBar>())
+        {
+            if (!toolbar.IsOverflowEnabled || toolbar.OverflowButton is not { IsAttached: true }) continue;
+            if (_toolBarOverflowRegistrations.ContainsKey(toolbar)) continue;
+            RegisterToolBarOverflow(toolbar);
+        }
+    }
+
+    private bool IsCurrentToolBarOverflowRegistration(ToolBarOverflowRegistration registration)
+    {
+        ToolBar toolbar = registration.Toolbar;
+        if (toolbar.OwnerThreadId is null) return false;
+        if (!toolbar.IsOverflowEnabled) return false;
+        if (!ReferenceEquals(toolbar.OverflowButton, registration.More)) return false;
+        if (!registration.More.IsAttached) return false;
+
+        for (UiNode? current = toolbar; current is not null; current = current.Parent)
+            if (ReferenceEquals(current, Content.Root)) return true;
+
+        return false;
+    }
+
+    private void RegisterToolBarOverflow(ToolBar toolbar)
+    {
+        if (toolbar.OverflowButton is not { } more || !more.IsAttached || _coordinator is null) return;
+        if (more.ClickDispatched is not null)
+            throw new InvalidOperationException("The ToolBar More button already has a click-dispatch owner.");
+
+        var overflow = new ToolBarOverflowRegistration(toolbar, more);
+        EventHandler click = (_, _) =>
+        {
+            if (_coordinator is not { IsCompletingPointerClick: false } || overflow.Registration is not { } registration) return;
+            TryOpenAnchoredMenuFromKeyboard(registration);
+        };
+        Action<Button, long, bool> clickDispatched = (button, dispatchIdentity, completed) =>
+        {
+            if (!completed || !ReferenceEquals(button, more) || _coordinator is not { IsCompletingPointerClick: true } coordinator ||
+                overflow.Registration is not { } registration || !registration.IsCurrent(this) ||
+                coordinator.ObservedPointer is not { } pointer ||
+                !coordinator.TryGetActualElementHitPlacement(pointer.X, pointer.Y, out UiElement? hit, out _, out _, out _) ||
+                !ReferenceEquals(hit, more)) return;
+
+            _pendingPointerMenuOpen = (registration, pointer.X, pointer.Y);
+        };
+        overflow.Click = click;
+        overflow.ClickDispatched = clickDispatched;
+        more.Click += click;
+        more.ClickDispatched = clickDispatched;
+        try
+        {
+            overflow.Registration = RegisterContextMenuCore(more, () => SnapshotToolBarOverflowItems(overflow),
+                () => ForgetToolBarOverflowRegistration(overflow), explicitOpenOnly: true, primary: more, trigger: more);
+            _toolBarOverflowRegistrations.Add(toolbar, overflow);
+        }
+        catch
+        {
+            more.Click -= click;
+            if (ReferenceEquals(more.ClickDispatched, clickDispatched)) more.ClickDispatched = null;
+            throw;
+        }
+    }
+
+    private IReadOnlyList<UiMenuItem> SnapshotToolBarOverflowItems(ToolBarOverflowRegistration registration)
+    {
+        ControlCoordinator? coordinator = _coordinator;
+        if (coordinator is null || registration.Registration is not { } menuRegistration ||
+            !menuRegistration.IsCurrent(this)) return [];
+        OverflowMenuItem[] items = CurrentToolBarOverflowItems(registration, coordinator);
+        registration.OpenItems = items;
+        return items.Select(item => (UiMenuItem)new UiMenuAction(item.Caption, item.Enabled,
+            () => InvokeToolBarOverflowItem(registration, item))).ToArray();
+    }
+
+    private static OverflowMenuItem[] CurrentToolBarOverflowItems(ToolBarOverflowRegistration registration,
+        ControlCoordinator coordinator) => registration.Toolbar.GetOverflowButtons(coordinator.HasPlacementForOwner)
+        .Select(button => new OverflowMenuItem(
+            button,
+            string.IsNullOrWhiteSpace(button.Caption) ? button.SemanticName : button.Caption,
+            coordinator.IsEnabledForOwner(button)))
+        .ToArray();
+
+    private void InvokeToolBarOverflowItem(ToolBarOverflowRegistration registration, OverflowMenuItem expected)
+    {
+        ControlCoordinator? coordinator = _coordinator;
+        ContentMenuRegistration? menuRegistration = registration.Registration;
+        Button button = expected.Button;
+
+        if (_state != UiWindowState.Open || coordinator is null || menuRegistration is null ||
+            !menuRegistration.IsCurrent(this) || button.IsDisposed ||
+            !ReferenceEquals(button.Parent, registration.Toolbar))
+            return;
+
+        OverflowMenuItem? current = CurrentToolBarOverflowItems(registration, coordinator)
+            .Where(item => ReferenceEquals(item.Button, button))
+            .Select(item => (OverflowMenuItem?)item)
+            .SingleOrDefault();
+
+        if (current is not { } item || item != expected ||
+            button.StoredDisplay == LayoutDisplay.None ||
+            button.StoredVisibility != VisibilityMode.Visible ||
+            !coordinator.IsEnabledForOwner(button))
+            return;
+
+        button.DispatchClick();
+    }
+
+    private void RetireObsoleteToolBarOverflowMenu()
+    {
+        ContentMenuOpening? opening = _activeContentMenuOpening;
+        if (opening is null || _menuSession?.IsModal != true) return;
+        ToolBarOverflowRegistration? registration = _toolBarOverflowRegistrations.Values
+            .FirstOrDefault(candidate => ReferenceEquals(candidate.Registration, opening.Registration));
+        if (registration?.OpenItems is not { } oldItems || _coordinator is not { } coordinator) return;
+
+        OverflowMenuItem[] currentItems = CurrentToolBarOverflowItems(registration, coordinator);
+        if (oldItems.SequenceEqual(currentItems)) return;
+        DismissMenu(restoreFocus: true);
+    }
+
+    private void RetireToolBarOverflowRegistration(ToolBarOverflowRegistration registration)
+    {
+        registration.Registration?.Dispose();
+        ForgetToolBarOverflowRegistration(registration);
+    }
+
+    private void ForgetToolBarOverflowRegistration(ToolBarOverflowRegistration registration)
+    {
+        if (_toolBarOverflowRegistrations.TryGetValue(registration.Toolbar, out ToolBarOverflowRegistration? current) &&
+            ReferenceEquals(current, registration)) _toolBarOverflowRegistrations.Remove(registration.Toolbar);
+        if (ReferenceEquals(registration.More.ClickDispatched, registration.ClickDispatched))
+            registration.More.ClickDispatched = null;
+        if (registration.Click is { } click && !registration.More.IsDisposed) registration.More.Click -= click;
+        registration.Registration = null;
+        registration.OpenItems = null;
+    }
 
     /// <summary>Registers the menu supplied by a split button.</summary>
     /// <param name="button">A live split button in this window's content tree.</param>
@@ -990,10 +1155,13 @@ public sealed partial class UiWindow
             bool dismissed = DismissMenu(restoreFocus: true);
             if (dismissed && ReferenceEquals(session.LastDismissedState.Focus, session.Target) &&
                 _state == UiWindowState.Open && ActiveMenuSession?.IsModal != true && _coordinator is { } coordinator &&
-                coordinator.IsMenuInputStateCurrent(session.LastDismissedState) &&
-                session.Target is Button tabTarget && coordinator.IsMenuBarHeaderEligible(tabTarget))
-                coordinator.FocusNextFromMenu(session.LastDismissedState, (modifiers & UiKeyModifiers.Shift) != 0,
-                    session.LastDismissedState.OperationSerial, out _);
+                coordinator.IsMenuInputStateCurrent(session.LastDismissedState) && session.Target is Button tabTarget)
+            {
+                bool toolbarMore = tabTarget.Parent is ToolBar toolbar && toolbar.IsOverflowButton(tabTarget);
+                if (toolbarMore || coordinator.IsMenuBarHeaderEligible(tabTarget))
+                    coordinator.FocusNextFromMenu(session.LastDismissedState, (modifiers & UiKeyModifiers.Shift) != 0,
+                        session.LastDismissedState.OperationSerial, out _);
+            }
             return true;
         }
         else if (route.Route == MenuRoute.Invoke)
@@ -2283,6 +2451,8 @@ public sealed partial class UiWindow
         defaultAction?.Invalidate();
         cancelAction?.Invalidate();
         ClearFormActionKeyDebts();
+        foreach (ToolBarOverflowRegistration registration in _toolBarOverflowRegistrations.Values.ToArray())
+            ForgetToolBarOverflowRegistration(registration);
         foreach (ContentMenuRegistration registration in _contentMenuRegistrations.Values)
             registration.Invalidate();
         _contentMenuRegistrations.Clear();
@@ -2345,6 +2515,8 @@ public sealed partial class UiWindow
         private bool IsCurrentParts()
         {
             if (Primary is null || Trigger is null) return true;
+            if (ReferenceEquals(Target, Primary) && ReferenceEquals(Primary, Trigger))
+                return !Target.IsDisposed && Target.Parent is not null && Target.IsInputEligible;
             return !Primary.IsDisposed && !Trigger.IsDisposed && Primary.IsAttached && Trigger.IsAttached &&
                 Target.IsInputEligible && Primary.IsInputEligible && Trigger.IsInputEligible &&
                 IsDescendantOf(Primary, Target) && IsDescendantOf(Trigger, Target) &&

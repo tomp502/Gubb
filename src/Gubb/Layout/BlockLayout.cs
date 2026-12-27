@@ -1848,6 +1848,12 @@ public static class BlockLayout
         {
             ChargeLayoutWork();
             var display = element.StoredDisplay;
+            if (element is ToolBar { IsOverflowEnabled: true } &&
+                display is not (LayoutDisplay.None or LayoutDisplay.Flex))
+            {
+                throw Error(element, "data-gubb-overflow", "ToolBar overflow requires a horizontal, non-wrapping row.");
+            }
+
             bool activeListItem = display == LayoutDisplay.ListItem && _listOrdinals.ContainsKey(element);
             if (display == LayoutDisplay.Inline && !boundary)
             {
@@ -4001,6 +4007,22 @@ public static class BlockLayout
             bool row = direction is FlexDirection.Row or FlexDirection.RowReverse;
             bool reverse = direction is FlexDirection.RowReverse or FlexDirection.ColumnReverse;
             bool wrap = Get(element, LayoutProperties.Wrap) == FlexWrap.Wrap;
+            ToolBar? overflowToolbar = element is ToolBar toolbar && toolbar.IsOverflowEnabled ? toolbar : null;
+            if (overflowToolbar is not null && (direction != FlexDirection.Row || wrap))
+                throw Error(element, "data-gubb-overflow", "ToolBar overflow requires a horizontal, non-wrapping row.");
+            if (overflowToolbar is not null && overflowToolbar.InternalChildren.Any(child => child is not Button))
+                throw Error(element, "data-gubb-overflow", "ToolBar overflow requires direct Button children.");
+            if (overflowToolbar is not null)
+            {
+                foreach (UiElement child in overflowToolbar.InternalChildren)
+                {
+                    if (Get(child, LayoutProperties.Display) == LayoutDisplay.None) continue;
+                    if (Get(child, LayoutProperties.Position) != PositionMode.Static ||
+                        Get(child, LayoutProperties.Order) != 0)
+                        throw Error(child, "data-gubb-overflow",
+                            "ToolBar overflow requires visible Buttons in source order and normal flow.");
+                }
+            }
             bool definiteColumnAllocation = direction == FlexDirection.Column && fixedHeight.HasValue && !wrap;
             var wrappedRowMinimum = Get(element, LayoutProperties.MinHeight);
             if (wrap && (!fixedHeight.HasValue && !row || row && !fixedHeight.HasValue &&
@@ -4026,7 +4048,10 @@ public static class BlockLayout
                 requiresSort = order < previousOrder;
                 previousOrder = order;
             }
-            IEnumerable<UiElement> orderedChildren = requiresSort ? children.OrderBy(static child => Get(child, LayoutProperties.Order)) : children;
+            IEnumerable<UiElement> orderedChildren = overflowToolbar is not null
+                ? children.Where(child => !overflowToolbar.IsOverflowButton((Button)child)).Concat(
+                    children.Where(child => overflowToolbar.IsOverflowButton((Button)child)))
+                : requiresSort ? children.OrderBy(static child => Get(child, LayoutProperties.Order)) : children;
             double mainGap = Get(element, row ? LayoutProperties.ColumnGap : LayoutProperties.RowGap);
             var items = new List<FlexItem>(children.Count);
             foreach (var child in orderedChildren)
@@ -4191,6 +4216,17 @@ public static class BlockLayout
                 double crossGap = Get(element, row ? LayoutProperties.RowGap : LayoutProperties.ColumnGap);
                 return FlexWrapped(container, items, mainGap, crossGap, row, reverse, fixedHeight, heightOwner,
                     naturalHeightOnly, childHeightBasis);
+            }
+            if (overflowToolbar is not null)
+            {
+                var measuredItems = items.Select(item => ((Button)item.Element,
+                    Finite(item.Hypothetical + item.Edge.Horizontal + item.Margin.Horizontal))).ToArray();
+                Button[]? selectedButtons = overflowToolbar.SelectOverflowButtons(measuredItems, main, mainGap);
+                if (selectedButtons is null)
+                    throw Error(overflowToolbar, "data-gubb-overflow", "ToolBar overflow needs its More button to participate in layout.");
+
+                var selected = new HashSet<Button>(selectedButtons, ReferenceEqualityComparer.Instance);
+                items = items.Where(item => selected.Contains((Button)item.Element)).ToList();
             }
             double gapTotal = Finite(mainGap * Math.Max(0, items.Count - 1));
             double naturalContentHeight = 0;

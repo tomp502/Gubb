@@ -15,6 +15,8 @@
     <TargetFramework Condition="'$(GubbPlatform)' == 'Win32'">net10.0-windows</TargetFramework>
     <TargetFramework Condition="'$(GubbPlatform)' == 'Wayland'">net10.0</TargetFramework>
     <RootNamespace>Gubb.ProjectWorkbench</RootNamespace>
+    <DefineConstants>$(DefineConstants);PROJECTWORKBENCH</DefineConstants>
+    <GubbWorkbenchFormResourceFileName Condition="'$(GubbWorkbenchFormResource)' != ''">$([System.IO.Path]::GetFileName('$(GubbWorkbenchFormResource)'))</GubbWorkbenchFormResourceFileName>
   </PropertyGroup>
   <PropertyGroup Condition="'$(GUBB_PACKAGE_FEED)' != ''">
     <RestoreAdditionalProjectSources>$(RestoreAdditionalProjectSources);$(GUBB_PACKAGE_FEED)</RestoreAdditionalProjectSources>
@@ -30,7 +32,8 @@
     <DefineConstants>$(DefineConstants);GUBB_WORKBENCH_FORM_RESOURCE</DefineConstants>
   </PropertyGroup>
   <ItemGroup>
-    <EmbeddedResource Include="$(GubbWorkbenchFormResource)" LogicalName="Gubb.ProjectWorkbench.workbench.gubb" Condition="'$(GubbWorkbenchFormResource)' != ''" />
+    <EmbeddedResource Include="$(GubbWorkbenchFormResource)" LogicalName="Gubb.ProjectWorkbench.workbench.gubb" Condition="'$(GubbWorkbenchFormResource)' != '' and '$(GubbWorkbenchFormResourceFileName)' != 'workbench.run.json'" />
+    <EmbeddedResource Include="$(GubbWorkbenchFormResource)" LogicalName="Gubb.ProjectWorkbench.private-run.json" WithCulture="false" Condition="'$(GubbWorkbenchFormResource)' != '' and '$(GubbWorkbenchFormResourceFileName)' == 'workbench.run.json'" />
     <ProjectReference Include="../../src/Gubb/Gubb.csproj" Condition="'$(GubbUsePackages)' != 'true'" />
     <ProjectReference Include="../../src/Gubb.Hosting/Gubb.Hosting.csproj" Condition="'$(GubbUsePackages)' != 'true'" />
     <ProjectReference Include="../../src/Gubb.Hosting.Vulkan/Gubb.Hosting.Vulkan.csproj" Condition="'$(GubbUsePackages)' != 'true'" />

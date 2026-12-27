@@ -286,7 +286,7 @@ public class UiElement : UiNode
     { ownerCurrent = static () => true; prepareTarget = static candidate => candidate; return false; }
     internal virtual bool IsLogicalFocusOwnerEnabled(bool isCurrentRootMember) => false;
     internal virtual bool TryPrepareCompositeFocusRequest(ControlCoordinator root, Func<bool> hostAuthority,
-        Func<bool> continueFocusRequest, out bool requestCompleted)
+        out bool requestCompleted)
     { requestCompleted = false; return false; }
     internal virtual bool AreInputPartsEnabled => IsEnabled;
     internal virtual bool TryGetOwnedPartInputEnabled(Control part, ControlCoordinator root, out bool enabled)

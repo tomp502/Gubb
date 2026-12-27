@@ -9,6 +9,15 @@ public enum PickerInputMode
     Masked
 }
 
+/// <summary>Selects whether a TimePicker displays whole seconds or only hours and minutes.</summary>
+public enum TimePickerPrecision
+{
+    /// <summary>Displays and accepts hours, minutes and whole seconds.</summary>
+    Seconds,
+    /// <summary>Displays and accepts hours and minutes, with seconds fixed to zero.</summary>
+    Minutes
+}
+
 internal sealed class FixedDigitMask
 {
     private readonly string _format;

@@ -1063,11 +1063,13 @@ public static class CompiledUiCodec
 
     private static void ValidateToolBarNode(CompiledUiDescription description, int index, CompiledNodeDefinition node)
     {
+        bool validOverflowProperty = node.Properties.Count == 0 || node.Properties.Count == 1 &&
+            node.Properties[0] is { Key: "overflow-enabled", Value.Kind: CompiledValueKind.Boolean, Value.Value: bool };
         if (index == description.RootNodeIndex || node.IsInstanceBoundary ||
             !string.Equals(node.Tag, "div", StringComparison.Ordinal) || string.IsNullOrWhiteSpace(node.Id) ||
-            node.Properties.Count != 0 || node.Events.Count != 0 || node.Content.Count > 256 ||
+            !validOverflowProperty || node.Events.Count != 0 || node.Content.Count > 256 ||
             node.Content.Any(item => item is not CompiledContent.Node))
-            throw new InvalidDataException("A compiled ToolBar requires a nested div with a non-blank id, no properties or events, and at most 256 direct Button children.");
+            throw new InvalidDataException("A compiled ToolBar requires a nested div with a non-blank id, an optional Boolean overflow-enabled property, no events, and at most 256 direct Button children.");
 
         foreach (CompiledContent.Node child in node.Content.Cast<CompiledContent.Node>())
         {
@@ -1203,6 +1205,11 @@ public static class CompiledUiCodec
                     if (property.Value is not { Kind: CompiledValueKind.String, Value: string orientation } || orientation is not ("left-right" or "top-bottom"))
                         throw new InvalidDataException("A compiled SplitContainer orientation must be left-right or top-bottom.");
                     break;
+                case "collapsed-pane":
+                    if (property.Value is not { Kind: CompiledValueKind.String, Value: string collapsedPane } ||
+                        collapsedPane is not ("none" or "first" or "second"))
+                        throw new InvalidDataException("A compiled SplitContainer collapsed pane must be none, first or second.");
+                    break;
                 case "preferred-first-size":
                 case "first-pane-minimum":
                 case "second-pane-minimum":
@@ -1267,9 +1274,48 @@ public static class CompiledUiCodec
     {
         if (isRootOrDirectTabViewPage || node.IsInstanceBoundary ||
             node.Tag != "div" || string.IsNullOrWhiteSpace(node.Id) || node.Content.Count != 0 || node.Events.Count != 0 ||
-            !HasOnlySelectedValueAndOptionalMask(node, "selected-time", out string time) ||
-            !TryParseCanonicalTime(time, out _))
-            throw new InvalidDataException("A compiled TimePicker requires a nested div with a non-blank id, one canonical selected-time String, and at most data-gubb-picker-mode=masked, with no content, events, instance boundary, or direct TabView page placement.");
+            !TryReadTimePicker(node, out _, out _, out _, out _))
+            throw new InvalidDataException("A compiled TimePicker requires a nested div with a non-blank id, a canonical selected-time String, and optional masked mode and seconds/minutes precision, with no content, events, instance boundary, or direct TabView page placement.");
+    }
+
+    internal static bool TryReadTimePicker(CompiledNodeDefinition node, out TimeOnly selectedTime,
+        out bool masked, out TimePickerPrecision precision, out bool precisionAuthored)
+    {
+        selectedTime = default;
+        masked = false;
+        precision = TimePickerPrecision.Seconds;
+        precisionAuthored = false;
+        if (node.Properties.Count is < 1 or > 3 ||
+            node.Properties.Select(property => property.Key).Distinct(StringComparer.Ordinal).Count() != node.Properties.Count)
+            return false;
+
+        CompiledPropertyValue? selectedProperty = node.Properties.FirstOrDefault(property => property.Key == "selected-time");
+        if (selectedProperty is not { Value: { Kind: CompiledValueKind.String, Value: string time } } ||
+            !TryParseCanonicalTime(time, out selectedTime)) return false;
+
+        foreach (CompiledPropertyValue property in node.Properties)
+        {
+            if (property.Key == "selected-time") continue;
+            if (property is { Key: "picker-mode", Value: { Kind: CompiledValueKind.String, Value: "masked" } })
+            {
+                masked = true;
+                continue;
+            }
+            if (property is { Key: "time-precision", Value: { Kind: CompiledValueKind.String, Value: "minutes" } })
+            {
+                precisionAuthored = true;
+                precision = TimePickerPrecision.Minutes;
+                continue;
+            }
+            if (property is { Key: "time-precision", Value: { Kind: CompiledValueKind.String, Value: "seconds" } })
+            {
+                precisionAuthored = true;
+                continue;
+            }
+            return false;
+        }
+
+        return precision != TimePickerPrecision.Minutes || selectedTime.Second == 0;
     }
 
     private static void ValidateColourPickerNode(CompiledNodeDefinition node, bool isRootOrDirectTabViewPage)

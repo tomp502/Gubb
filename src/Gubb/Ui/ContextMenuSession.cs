@@ -666,7 +666,7 @@ internal sealed class ContextMenuSession : IDisposable
             }
             if (context.PlacementAnchor is { } placementAnchor)
             {
-                if (placementAnchor.IsDisposed || !IsDescendantOf(placementAnchor, _target) ||
+                if (placementAnchor.IsDisposed || !IsSelfOrDescendantOf(placementAnchor, _target) ||
                     !context.MainCoordinator.TryGetDisplayPlacement(placementAnchor,
                         out LogicalBounds anchorBounds, out LogicalBounds anchorClip, completedLayoutOnly: true))
                     return MenuOpenResult.InvalidTarget;
@@ -684,7 +684,7 @@ internal sealed class ContextMenuSession : IDisposable
             bool PlacementAnchorCurrent()
             {
                 if (context.PlacementAnchor is not { } anchor) return true;
-                return !anchor.IsDisposed && IsDescendantOf(anchor, _target) &&
+                return !anchor.IsDisposed && IsSelfOrDescendantOf(anchor, _target) &&
                     context.MainCoordinator.TryGetDisplayPlacement(anchor, out LogicalBounds currentBounds,
                         out LogicalBounds currentClip, completedLayoutOnly: true) &&
                     currentBounds == capturedAnchorBounds && currentClip == capturedAnchorClip;
@@ -764,10 +764,11 @@ internal sealed class ContextMenuSession : IDisposable
         }
     }
 
-    private static bool IsDescendantOf(UiElement element, UiElement ancestor)
+    private static bool IsSelfOrDescendantOf(UiElement element, UiElement ancestor)
     {
-        for (UiNode? current = element.Parent; current is not null; current = current.Parent)
+        for (UiNode? current = element; current is not null; current = current.Parent)
             if (ReferenceEquals(current, ancestor)) return true;
+
         return false;
     }
 
@@ -1411,7 +1412,10 @@ internal sealed class ContextMenuSession : IDisposable
             return new(MenuRoute.Consumed);
         }
         if (key == MenuKeyInput.Escape && !repeat) return new(MenuRoute.Dismissed);
-        if (key == MenuKeyInput.Tab && !repeat && _menuBarHeader)
+        bool toolbarMore = _target is Button button &&
+            button.Parent is ToolBar toolbar && toolbar.IsOverflowButton(button);
+
+        if (key == MenuKeyInput.Tab && !repeat && (_menuBarHeader || toolbarMore))
             return new(MenuRoute.DismissedContinueNative);
         if (facts.NativeInputBlocked) return new(MenuRoute.Consumed);
         ControlCoordinator? controls = _childControls ?? _controls;

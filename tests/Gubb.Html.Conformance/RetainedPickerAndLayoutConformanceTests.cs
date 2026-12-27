@@ -503,7 +503,7 @@ public sealed class RetainedPickerAndLayoutConformanceTests
     {
         const string html = """
             <div>
-              <div id="outer" data-gubb-splitcontainer="true" data-gubb-orientation="left-right"
+              <div id="outer" data-gubb-splitcontainer="true" data-gubb-orientation="left-right" data-gubb-collapsed-pane="first"
                    data-gubb-preferred-first-size="320" data-gubb-first-pane-minimum="120"
                    data-gubb-second-pane-minimum="180" data-gubb-divider-thickness="9">
                 <div id="first-pane">
@@ -530,6 +530,7 @@ public sealed class RetainedPickerAndLayoutConformanceTests
         Assert.That(outer.Content.OfType<CompiledContent.Node>().Select(child => compiled.Nodes[child.Index].Id),
             Is.EqualTo(new[] { "first-pane", "second-pane" }));
         Assert.That(StringProperty(outer, "orientation"), Is.EqualTo("left-right"));
+        Assert.That(StringProperty(outer, "collapsed-pane"), Is.EqualTo("first"));
         Assert.That(NumberProperty(outer, "preferred-first-size"), Is.EqualTo(320));
         Assert.That(NumberProperty(outer, "first-pane-minimum"), Is.EqualTo(120));
         Assert.That(NumberProperty(outer, "second-pane-minimum"), Is.EqualTo(180));
@@ -552,6 +553,10 @@ public sealed class RetainedPickerAndLayoutConformanceTests
         ScrollViewport verticalViewport = prepared.Instance.Find<ScrollViewport>("vertical-viewport")!;
         ScrollViewport horizontalViewport = prepared.Instance.Find<ScrollViewport>("horizontal-viewport")!;
         Assert.That(loadedOuter.Orientation, Is.EqualTo(SplitOrientation.LeftRight));
+        Assert.That(loadedOuter.CollapsedPane, Is.EqualTo(SplitPaneCollapse.First));
+        Assert.That(prepared.Instance.Find<UiElement>("first-pane")!.Parent, Is.SameAs(loadedOuter.FirstPane));
+        Assert.That(prepared.Instance.Find<UiElement>("second-pane")!.Parent, Is.SameAs(loadedOuter.SecondPane));
+        Assert.That(loadedInner.CollapsedPane, Is.EqualTo(SplitPaneCollapse.None));
         Assert.That(loadedOuter.PreferredFirstSize, Is.EqualTo(320));
         Assert.That(loadedInner, Is.Not.Null);
         Assert.That(loadedInner.Orientation, Is.EqualTo(SplitOrientation.TopBottom));
@@ -562,6 +567,7 @@ public sealed class RetainedPickerAndLayoutConformanceTests
     }
 
     [TestCase("<div><div id=\"split\" data-gubb-splitcontainer=\"true\" data-gubb-orientation=\"diagonal\"><div></div><div></div></div></div>", "data-gubb-orientation must be exactly \"left-right\" or \"top-bottom\"")]
+    [TestCase("<div><div id=\"split\" data-gubb-splitcontainer=\"true\" data-gubb-collapsed-pane=\"other\"><div></div><div></div></div></div>", "data-gubb-collapsed-pane must be exactly")]
     [TestCase("<div><div id=\"split\" data-gubb-splitcontainer=\"true\"><div></div></div></div>", "A SplitContainer requires exactly two direct ordinary div panes")]
     [TestCase("<div><div id=\"bar\" data-gubb-scrollbar=\"true\" data-gubb-viewport=\"missing\" data-gubb-orientation=\"vertical\"></div></div>", "must name a ScrollViewport in the same instance scope")]
     public void InvalidSplitOrScrollBarLinkReportsItsSpecificDiagnostic(string html, string diagnostic)

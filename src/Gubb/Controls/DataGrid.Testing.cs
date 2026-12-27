@@ -68,7 +68,7 @@ public partial class DataGrid
         get
         {
             VerifyOwnerThread();
-            return _realisedRows.Sum(row => row.Element?.InternalChildren.Count(child => child is TextBox) ?? 0);
+            return _realisedRows.Count(row => row.DraftEditor is { } editor && ReferenceEquals(editor.Parent, row.Element));
         }
     }
     internal int TestingCellDisplayCount
@@ -146,7 +146,7 @@ public partial class DataGrid
     {
         VerifyOwnerThread();
         ValidateCellIndex(row, column);
-        return _rows[row].ReadOnly[column];
+        return IsCellReadOnly(_rows[row], column);
     }
 
     internal bool TryFindUniqueTestingCell(string keyHeader, string exactValue, string destinationHeader,

@@ -269,6 +269,26 @@ public sealed class CompiledAuthoringContractTests
     }
 
     [Test]
+    public void Toolbar_overflow_round_trip_keeps_the_opt_in_and_authored_button()
+    {
+        var description = new CompiledUiDescription([
+            new("element", content: [CompiledContent.Child(1)]),
+            new("toolbar", id: "tools", tag: "div",
+                properties: [new("overflow-enabled", CompiledValue.From(true))],
+                content: [CompiledContent.Child(2)]),
+            new("button", id: "save", tag: "button", content: [CompiledContent.TextRun("Save")])]);
+        using PreparedUi prepared = CompiledUiLoader.Prepare(RoundTrip(description));
+
+        ToolBar toolbar = prepared.Instance.Find<ToolBar>("tools")!;
+        Button save = prepared.Instance.Find<Button>("save")!;
+        Assert.That(toolbar.IsOverflowEnabled, Is.True);
+        Assert.That(toolbar.OverflowButton, Is.Not.Null);
+        Assert.That(toolbar.OverflowButton!.Parent, Is.SameAs(toolbar));
+        Assert.That(toolbar.GetAuthoredButtons(), Is.EqualTo(new[] { save }));
+        Assert.That(save.Parent, Is.SameAs(toolbar));
+    }
+
+    [Test]
     public void Toolbar_rejects_label_child_at_the_specific_child_boundary()
     {
         var description = new CompiledUiDescription([
@@ -277,6 +297,29 @@ public sealed class CompiledAuthoringContractTests
             new("label", tag: "label", content: [CompiledContent.TextRun("Not a button")])]);
         InvalidDataException error = Assert.Throws<InvalidDataException>(() => RoundTrip(description))!;
         Assert.That(error.Message, Is.EqualTo("A compiled ToolBar can contain only ordinary Button node references."));
+    }
+
+    [Test]
+    public void Toolbar_loader_rejects_an_extra_child_added_by_a_later_factory()
+    {
+        ToolBar? toolbar = null;
+        CompiledUiRegistry registry = CompiledUiRegistry.CreateDefault()
+            .UseControlFactory<ToolBar>("toolbar", _ => toolbar = new ToolBar())
+            .UseControlFactory<Label>("label", _ =>
+            {
+                toolbar!.AddChild(new Label());
+                return new Label();
+            });
+        var description = new CompiledUiDescription([
+            new("element", content: [CompiledContent.Child(1), CompiledContent.Child(3)]),
+            new("toolbar", id: "tools", tag: "div", content: [CompiledContent.Child(2)]),
+            new("button", id: "save", tag: "button", content: [CompiledContent.TextRun("Save")]),
+            new("label", id: "later", tag: "label", content: [CompiledContent.TextRun("Later")])]);
+
+        InvalidDataException error = Assert.Throws<InvalidDataException>(() =>
+            CompiledUiLoader.Prepare(RoundTrip(description), registry: registry))!;
+
+        Assert.That(error.Message, Is.EqualTo("The loaded ToolBar or its direct Button children changed during preparation."));
     }
 
     [Test]

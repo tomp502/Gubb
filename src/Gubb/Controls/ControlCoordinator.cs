@@ -160,6 +160,7 @@ internal sealed class ControlCoordinator : IDisposable
     private readonly TextEditorGeometryPreparer? _prepareEditor;
     private readonly TextBoxGeometryPreparer? _prepareTextBox;
     private readonly TextContentMeasurer? _measureText;
+    internal TextContentMeasurer? MeasureTextForOwner => _measureText;
     private readonly InlineTextMaxContentMeasurer? _measureInlineMaxContent;
     private readonly InlineTextIntrinsicMeasurer? _measureInlineIntrinsic;
     private BlockLayoutResult? _completedBlockLayout;
@@ -242,17 +243,6 @@ internal sealed class ControlCoordinator : IDisposable
         Control Focused, long FocusedAttachment, long RootAttachment, long InputRevision, long FocusRevision,
         long InteractionGeneration, DisableRevisionStamp DisableStamp);
     private readonly record struct FocusPathStamp(UiElement Element, UiNode? Parent, long AttachmentVersion, long DisableRevision);
-    internal sealed class DataGridFocusRevealRootState
-    {
-        private readonly MenuInputState _menu;
-        private readonly FocusPathStamp[] _path;
-        private DataGridFocusRevealRootState(MenuInputState menu, FocusPathStamp[] path) => (_menu, _path) = (menu, path);
-        internal static DataGridFocusRevealRootState Capture(ControlCoordinator root, DataGrid grid) =>
-            new(root.CaptureMenuInputState(), root.CaptureFocusPath(grid));
-        internal bool IsCurrent(ControlCoordinator root, DataGrid grid) => !_menu.KeyboardFocused || root._disposed || root._updating
-            ? false
-            : root.IsMenuInputStateCurrent(_menu) && root.IsFocusPathCurrent(_path) && root.IsCompositeOwnerEligible(grid);
-    }
     private sealed record CompositeFocusPart(Control Target, Func<bool> IsCurrent, FocusPathStamp[] Path);
     internal readonly record struct OwnedInputAdmission(UiElement Owner, Control Source,
         DisableRevisionStamp OwnerDisableStamp, DisableRevisionStamp SourceDisableStamp,
@@ -547,6 +537,9 @@ internal sealed class ControlCoordinator : IDisposable
 
     internal bool IsDragElementInRoot(UiElement element) => !_disposed && !element.IsDisposed &&
         !element.IsDetaching && element.OwnerThreadId == _ownerThreadId && IsInRoot(element);
+
+    internal bool HasCompletedDragLayout => !_disposed && !_updating && !_modelDirty && !_stateChanged &&
+        (!_usesBlockLayout || _completedBlockLayout is not null);
 
     internal bool IsDragRegistrationEligible(UiElement element, out LogicalBounds bounds)
     {
@@ -1028,32 +1021,37 @@ internal sealed class ControlCoordinator : IDisposable
         ArgumentNullException.ThrowIfNull(hostAuthority);
         if (_disposed || _updating || requested.IsDisposed || requested.OwnerThreadId != _ownerThreadId || !IsInRoot(requested)) return false;
         long requestSerial = BeginExplicitFocusRequest();
-        return TryRequestFocus(requested, hostAuthority, allowGridReveal: true, requestSerial: requestSerial);
-    }
-
-    private bool TryRequestFocus(UiElement requested, Func<bool> hostAuthority, bool allowGridReveal, long requestSerial)
-    {
-        if (!IsExplicitFocusRequestCurrent(requestSerial) || _updating || requested.IsDisposed ||
-            requested.OwnerThreadId != _ownerThreadId || !IsInRoot(requested)) return false;
-        bool RequestHostCurrent() => IsExplicitFocusRequestCurrent(requestSerial) && hostAuthority() &&
-            IsExplicitFocusRequestCurrent(requestSerial);
         if (requested is Control control)
-            return TryRequestFocusCore(control, RequestHostCurrent, null, null, requestSerial);
+        {
+            bool DirectHostCurrent() => IsExplicitFocusRequestCurrent(requestSerial) && hostAuthority() &&
+                IsExplicitFocusRequestCurrent(requestSerial);
+            return TryRequestFocusCore(control, DirectHostCurrent, null, null, requestSerial);
+        }
 
         try { EnsureCurrent(); }
         catch (ObjectDisposedException) when (_disposed) { return false; }
         if (!IsExplicitFocusRequestCurrent(requestSerial) || _updating || requested.IsDisposed ||
             requested.OwnerThreadId != _ownerThreadId || !IsInRoot(requested) || !_keyboardFocused) return false;
 
-        if (allowGridReveal && requested.TryPrepareCompositeFocusRequest(this, RequestHostCurrent,
-                () => TryRequestFocus(requested, RequestHostCurrent, allowGridReveal: false, requestSerial: requestSerial), out bool requestCompleted))
-            return requestCompleted && IsExplicitFocusRequestCurrent(requestSerial);
+        FocusPathStamp[] requestedPath = CaptureFocusPath(requested);
+        bool RequestedPathCurrent() => IsFocusPathCurrent(requestedPath);
+        bool RequestHostCurrent() => IsExplicitFocusRequestCurrent(requestSerial) && RequestedPathCurrent() &&
+            !_disposed && !_updating && _keyboardFocused && IsInRoot(requested) &&
+            ContainsCurrentElement(requested) && !TabView.TryGetHiddenPageOwner(this, requested, out _) &&
+            IsCompositeOwnerEligible(requested) && hostAuthority() && IsExplicitFocusRequestCurrent(requestSerial) &&
+            RequestedPathCurrent();
+        if (requested.TryPrepareCompositeFocusRequest(this, RequestHostCurrent, out bool requestCompleted))
+            return requestCompleted && IsExplicitFocusRequestCurrent(requestSerial) && RequestedPathCurrent();
 
-        if (!IsExplicitFocusRequestCurrent(requestSerial)) return false;
+        return TryRequestCompositeFocus(requested, RequestHostCurrent, requestSerial, requestedPath);
+    }
+
+    private bool TryRequestCompositeFocus(UiElement requested, Func<bool> RequestHostCurrent, long requestSerial,
+        FocusPathStamp[] ownerPath)
+    {
         long ownerAttachment = requested.AttachmentVersion;
         long ownerStructure = requested.ChildStructureRevision;
         long ownerDisable = requested.DisableRevision, ownerDragEligibility = requested.DragEligibilityRevision;
-        FocusPathStamp[] ownerPath = CaptureFocusPath(requested);
         long modelRevision = requested.FocusModelRevision;
         long lifecycleRevision = requested.FocusLifecycleRevision;
         if (!requested.IsFocusModelCurrent(modelRevision, lifecycleRevision)) return false;
@@ -9259,7 +9257,9 @@ internal sealed class ControlCoordinator : IDisposable
             { control = null; focusLogicalOwner = null; }
         }
         Control? previousEditor = _focusedControl;
-        UiElement? previousEditorOwner = previousEditor is { IsDisposed: false } ? previousEditor.Parent as UiElement : null;
+        UiElement? previousEditorOwner = previousEditor is { IsDisposed: false }
+            ? previousEditor.ResolveFocusedInputOwner() ?? previousEditor.Parent as UiElement
+            : null;
         if (previousEditor is { IsDisposed: false } && previousEditor.HasPrivateInputFocusDeparture &&
             previousEditorOwner is { IsDisposed: false } departingOwner &&
             departingOwner.OwnsInputPart(previousEditor))
@@ -9281,7 +9281,8 @@ internal sealed class ControlCoordinator : IDisposable
             // private-part cleanup; do not inspect its guarded parent or call its owner again.
             if (!previousEditor.IsDisposed && (departingOwner.IsDisposed ||
                 departingOwner.AttachmentVersion != ownerAttachment ||
-                !ReferenceEquals(previousEditor.Parent, departingOwner) || !departingOwner.OwnsInputPart(previousEditor))) return false;
+                !ReferenceEquals(previousEditor.ResolveFocusedInputOwner() ?? previousEditor.Parent, departingOwner) ||
+                !departingOwner.OwnsInputPart(previousEditor))) return false;
         }
         if (explicitFocusRequestSerial is { } requestSerial)
         {
@@ -10253,7 +10254,7 @@ internal sealed class ControlCoordinator : IDisposable
     }
 
     private bool IsLogicalFocusOwnerEnabled(UiElement owner) =>
-        owner.IsLogicalFocusOwnerEnabled(owner.OwnerThreadId == _ownerThreadId && IsInRoot(owner) && ContainsCurrentElement(owner));
+        owner.IsLogicalFocusOwnerEnabled(IsInRoot(owner));
 
     internal bool IsEnabled(DataGrid grid) => !grid.IsDisposed && grid.IsEnabled && IsInRoot(grid) &&
         ContainsCurrentElement(grid);

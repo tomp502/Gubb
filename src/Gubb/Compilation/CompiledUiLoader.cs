@@ -1350,13 +1350,12 @@ public static class CompiledUiLoader
             }
             else if (definition.Kind == "timepicker")
             {
-                string timeText = (string)definition.Properties.Single(property => property.Key == "selected-time").Value.Value!;
-                if (!CompiledUiCodec.TryParseCanonicalTime(timeText, out TimeOnly initialTime))
+                if (!CompiledUiCodec.TryReadTimePicker(definition, out TimeOnly initialTime, out bool masked,
+                    out TimePickerPrecision precision, out _))
                     throw new InvalidDataException("The compiled TimePicker selected time is invalid.");
-                bool masked = definition.Properties.Any(property => property.Key == "picker-mode");
-                var construction = new CompiledControlConstructionData.TimePicker(initialTime, Masked: masked);
-                UiElement returned = masked && kind.BuiltInTimePicker && kind.DerivedFactory is null
-                    ? new TimePicker(initialTime, masked: true)
+                var construction = new CompiledControlConstructionData.TimePicker(initialTime, Masked: masked, Precision: precision);
+                UiElement returned = kind.BuiltInTimePicker && kind.DerivedFactory is null
+                    ? new TimePicker(initialTime, masked, precision)
                     : kind.Create(new CompiledControlConstruction(kindKey, definition.Id, construction)) ?? throw new InvalidOperationException("Kind 'timepicker' returned null.");
                 if (returned is not TimePicker)
                 {
@@ -1374,15 +1373,15 @@ public static class CompiledUiLoader
                     TryDisposeRejectedFactoryReturn(picker);
                     throw new InvalidOperationException("The reserved 'timepicker' kind must return a fresh TimePicker with original parts.");
                 }
-                if (picker.IsMasked != masked)
+                if (picker.IsMasked != masked || picker.Precision != precision)
                 {
                     TryDisposeRejectedFactoryReturn(picker);
-                    throw new InvalidOperationException("The reserved 'timepicker' kind must preserve its requested picker mode.");
+                    throw new InvalidOperationException("The reserved 'timepicker' kind must preserve its requested picker mode and precision.");
                 }
-                if (masked && !picker.HasCompiledInitialMaskedState(initialTime))
+                if (!picker.HasCompiledInitialState(initialTime, masked, precision))
                 {
                     TryDisposeRejectedFactoryReturn(picker);
-                    throw new InvalidOperationException("The reserved 'timepicker' kind must create a fresh masked TimePicker with its authored constructor time.");
+                    throw new InvalidOperationException("The reserved 'timepicker' kind must create a fresh TimePicker with its authored constructor time, mode and precision.");
                 }
                 candidate = picker;
             }
@@ -1828,9 +1827,14 @@ public static class CompiledUiLoader
     private static bool ToolBarMatchesCompiled(ToolBar toolbar, CompiledNodeDefinition definition,
         IReadOnlyList<Button> expectedButtons, IReadOnlyList<object> expectedInline, UiElement? expectedParent)
     {
-        var actualChildren = toolbar.InternalChildren;
+        UiNode[] actualChildren = toolbar.InternalChildren
+            .Where(child => !ReferenceEquals(child, toolbar.OverflowButton))
+            .ToArray();
+        bool expectedOverflowEnabled = definition.Properties.FirstOrDefault(property => property.Key == "overflow-enabled") is { } overflow &&
+            (bool)overflow.Value.Value!;
         return !toolbar.IsDisposed && toolbar.OwnerThreadId is null && ReferenceEquals(toolbar.Parent, expectedParent) &&
             toolbar.Tag == "div" && toolbar.Id == definition.Id &&
+            toolbar.IsOverflowEnabled == expectedOverflowEnabled &&
             HasCompiledClasses(toolbar, definition) &&
             toolbar.HasDefaultInteractionStateForCompiledLoading() &&
             toolbar.InlineStyle.Declarations.Count == expectedInline.Count &&
@@ -1839,7 +1843,7 @@ public static class CompiledUiLoader
                 .Where(declaration => declaration.Kind == AuthoredCssDeclarationKind.DeferredShorthand)
                 .All(declaration => declaration.ShorthandTargets is { } targets &&
                     targets.All(target => toolbar.InlineStyle.IsAuthoredTargetActive(declaration, target.Property))) &&
-            actualChildren.Count == expectedButtons.Count &&
+            actualChildren.Length == expectedButtons.Count &&
             expectedButtons.Select((button, childPosition) => ReferenceEquals(actualChildren[childPosition], button) && ReferenceEquals(button.Parent, toolbar))
                 .All(static result => result);
     }

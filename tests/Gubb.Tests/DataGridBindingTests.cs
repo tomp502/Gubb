@@ -29,6 +29,19 @@ public sealed class DataGridBindingTests
         nameof(ThrowingPriceRow.Price), static row => row.Price, static (row, value) => row.SetPrice(value));
 
     [Test]
+    public void Bound_fixed_choice_rejects_invalid_formatted_model_updates()
+    {
+        var row = new RowModel("one", 1);
+        var grid = new DataGrid([DataGridColumn.FixedChoice("Name", 180, ["one", "two"])], []);
+        using DataGridBinding<RowModel> binding = UiBinding.BindItems(grid, [row],
+            [DataGridColumnBinding<RowModel>.ReadOnly(NameProperty, static value => value)]);
+
+        Assert.That(grid.GetCellText(0, 0), Is.EqualTo("one"));
+        Assert.Throws<ArgumentException>(() => row.Name = "outside choices");
+        Assert.That(grid.GetCellText(0, 0), Is.EqualTo("one"));
+    }
+
+    [Test]
     public void Typed_rows_update_calculated_cells_and_follow_collection_moves_and_replacements()
     {
         var first = new RowModel("one", 3);
