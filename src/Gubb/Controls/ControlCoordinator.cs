@@ -7820,7 +7820,8 @@ internal sealed class ControlCoordinator : IDisposable
         bool localLabelContentInvalidation = IsLocalLabelContentInvalidation(deferredStartInvalidation) &&
             HasCurrentPendingLocalLabelChanges();
         bool mayDeferTransitionCaptureForInvalidation =
-            (deferredStartInvalidation & ~(UiChangeKind.Paint | UiChangeKind.Caret)) == UiChangeKind.None ||
+            (deferredStartInvalidation &
+                ~(UiChangeKind.Paint | UiChangeKind.Caret | UiChangeKind.Content)) == UiChangeKind.None ||
             deferredStartInvalidation == UiChangeKind.Layout || localLabelContentInvalidation;
         bool deferTransitionCapture = _usesBlockLayout && !forceLayout && !needsInitialHostedStylePass &&
             _hasViewport && _hasHostViewport && _viewport == viewport && _completedBlockLayout is not null &&

@@ -1128,6 +1128,105 @@ public sealed class SubtreeLayoutCoverageTests
             Assert.That(secondClicks, Is.EqualTo(1));
         }
     }
+
+    [Test]
+    public void Focused_textbox_edit_capture_allocation_does_not_scale_with_inert_siblings()
+    {
+        const int smallSiblingCount = 16;
+        const int largeSiblingCount = 512;
+        var viewport = new LogicalBounds(0, 0, 240, 20000);
+
+        long Measure(int siblingCount)
+        {
+            using var root = new UiRoot();
+            root.SetStyleSheets([new StyleSheet([
+                new StyleRule("button", new StyleDeclaration<TransitionList>(StyleProperties.Transition,
+                    StyleValue<TransitionList>.From(new TransitionList(
+                        new TransitionEntry(TransitionProperty.Opacity, 1, TransitionEasing.Linear)))))])]);
+            var editor = new TextBox { Text = "warm" };
+            editor.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+            editor.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(120));
+            editor.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(24));
+            root.AddChild(editor);
+
+            for (int index = 0; index < siblingCount; index++)
+                root.AddChild(CreateHoverButton($"sibling-{index}"));
+
+            using var coordinator = new ControlCoordinator(root, static () => { }, PrepareText);
+            coordinator.Update(viewport);
+            coordinator.SetKeyboardFocus(true);
+            Assert.That(coordinator.SetKeyboardTarget(editor), Is.True);
+            coordinator.Update(viewport);
+
+            coordinator.InputText("x");
+            Assert.That(coordinator.CaptureKeyboardFocus().Control, Is.SameAs(editor));
+
+            const int edits = 12;
+            bool focusStayed = true;
+            long before = GC.GetAllocatedBytesForCurrentThread();
+            for (int index = 0; index < edits; index++)
+            {
+                coordinator.InputText("x");
+                var focus = coordinator.CaptureKeyboardFocus();
+                focusStayed &= ReferenceEquals(focus.Control, editor);
+            }
+
+            long allocatedBytes = GC.GetAllocatedBytesForCurrentThread() - before;
+            Assert.That(focusStayed, Is.True);
+            Assert.That(editor.Text, Is.EqualTo("warm" + new string('x', edits + 1)));
+            return allocatedBytes;
+        }
+
+        long smallBytes = Measure(smallSiblingCount);
+        long largeBytes = Measure(largeSiblingCount);
+        Assert.That(largeBytes, Is.LessThan(smallBytes * 2),
+            "Settled text edits should not allocate in proportion to unrelated root siblings.");
+    }
+
+    [Test]
+    public void Placeholder_change_during_active_transition_updates_style_and_keeps_transition_running()
+    {
+        using var root = new UiRoot();
+        var editor = new TextBox { Placeholder = "Name" };
+        editor.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        editor.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(24));
+        root.AddChild(editor);
+        root.SetStyleSheets([new StyleSheet([
+            new StyleRule("input", new StyleDeclaration<LayoutLength>(LayoutProperties.Width,
+                StyleValue<LayoutLength>.From(LayoutLength.Pixels(100)))),
+            new StyleRule("input", new StyleDeclaration<double>(StyleProperties.Opacity,
+                StyleValue<double>.From(0.5))),
+            new StyleRule("input:placeholder-shown", new StyleDeclaration<LayoutLength>(LayoutProperties.Width,
+                StyleValue<LayoutLength>.From(LayoutLength.Pixels(60)))),
+            new StyleRule("input:placeholder-shown", new StyleDeclaration<double>(StyleProperties.Opacity,
+                StyleValue<double>.From(1))),
+            new StyleRule("input", new StyleDeclaration<TransitionList>(StyleProperties.Transition,
+                StyleValue<TransitionList>.From(new TransitionList(
+                    new TransitionEntry(TransitionProperty.Opacity, 1, TransitionEasing.Linear)))))])]);
+
+        using var coordinator = new ControlCoordinator(root, static () => { }, PrepareText);
+        var viewport = new LogicalBounds(0, 0, 240, 100);
+        coordinator.Update(viewport);
+        coordinator.SetKeyboardFocus(true);
+        Assert.That(coordinator.SetKeyboardTarget(editor), Is.True);
+        Assert.That(Layout(root, editor).BorderBox.Width, Is.EqualTo(60));
+
+        coordinator.InputText("A");
+        var firstEditFocus = coordinator.CaptureKeyboardFocus();
+        Assert.That(firstEditFocus.Control, Is.SameAs(editor));
+        Assert.That(editor.Text, Is.EqualTo("A"));
+        Assert.That(Layout(root, editor).BorderBox.Width, Is.EqualTo(100));
+        Assert.That(editor.HasActiveOpacityTransition, Is.True);
+
+        coordinator.InputText("B");
+        var focus = coordinator.CaptureKeyboardFocus();
+
+        Assert.That(focus.Control, Is.SameAs(editor));
+        Assert.That(editor.Text, Is.EqualTo("AB"));
+        Assert.That(Layout(root, editor).BorderBox.Width, Is.EqualTo(100));
+        Assert.That(editor.HasActiveOpacityTransition, Is.True);
+    }
+
     [Test]
     public void Hover_layout_change_after_local_label_update_replaces_placements_and_visibility()
     {
