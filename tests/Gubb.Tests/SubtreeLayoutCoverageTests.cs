@@ -1864,6 +1864,71 @@ public sealed class SubtreeLayoutCoverageTests
     }
 
     [Test]
+    public void Hover_callback_disabling_composite_refreshes_child_disabled_style()
+    {
+        using var root = new UiRoot();
+        var first = new Button("first");
+        var disabledComposite = new DisabledChildComposite { Id = "disabled-composite" };
+        var disabledButton = new Button("disabled child");
+        var hoverTrigger = new HoverDisablingElement(disabledComposite);
+        foreach (UiElement element in new UiElement[] { first, disabledComposite, hoverTrigger, disabledButton })
+        {
+            element.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+            element.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(80));
+            element.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(24));
+        }
+
+        disabledComposite.AddChild(disabledButton);
+        root.AddChild(first);
+        root.AddChild(hoverTrigger);
+        root.AddChild(disabledComposite);
+        root.SetStyleSheets([new StyleSheet([
+            new StyleRule("#disabled-composite", new StyleDeclaration<RgbaColor>(StyleProperties.Color,
+                StyleValue<RgbaColor>.From(new RgbaColor(11, 22, 33, 255)))),
+            new StyleRule("button", new StyleDeclaration<RgbaColor>(StyleProperties.Color,
+                StyleValue<RgbaColor>.From(new RgbaColor(44, 55, 66, 255)))),
+            new StyleRule("button:disabled", new StyleDeclaration<RgbaColor>(StyleProperties.Color,
+                StyleValue<RgbaColor>.From(new RgbaColor(77, 88, 99, 255))))])]);
+
+        using var coordinator = new ControlCoordinator(root, static () => { }, PrepareText);
+        var viewport = new LogicalBounds(0, 0, 160, 140);
+        coordinator.Update(viewport);
+        coordinator.Update(viewport);
+        Assert.That(disabledComposite.TryGetEffectiveStyle(StyleProperties.Color,
+            out EffectiveStyle<RgbaColor> compositeColourBefore), Is.True);
+
+        LogicalBounds firstBounds = Layout(root, first).BorderBox;
+        LogicalBounds triggerBounds = Layout(root, hoverTrigger).BorderBox;
+        coordinator.PointerMoved(firstBounds.X + 4, firstBounds.Y + 4);
+        coordinator.Update(viewport);
+        Assert.That(disabledButton.TryGetEffectiveStyle(StyleProperties.Color,
+            out EffectiveStyle<RgbaColor> enabledColour), Is.True);
+        Assert.That(enabledColour.Value, Is.EqualTo(new RgbaColor(44, 55, 66, 255)));
+
+        coordinator.PointerMoved(triggerBounds.X + 4, triggerBounds.Y + 4);
+        coordinator.Update(viewport);
+        Assert.That(disabledComposite.IsEnabled, Is.False);
+        Assert.That(disabledComposite.TryGetEffectiveStyle(StyleProperties.Color,
+            out EffectiveStyle<RgbaColor> disabledCompositeColour), Is.True);
+        Assert.That(disabledCompositeColour, Is.EqualTo(compositeColourBefore));
+        Assert.That(disabledButton.TryGetEffectiveStyle(StyleProperties.Color,
+            out EffectiveStyle<RgbaColor> disabledColour), Is.True);
+        Assert.That(disabledColour.Value, Is.EqualTo(new RgbaColor(77, 88, 99, 255)));
+        Assert.That(disabledColour.Source.Selector, Is.EqualTo("button:disabled"));
+
+        coordinator.PointerMoved(-1, -1);
+        coordinator.Update(viewport);
+        Assert.That(disabledComposite.IsEnabled, Is.True);
+        Assert.That(disabledComposite.TryGetEffectiveStyle(StyleProperties.Color,
+            out EffectiveStyle<RgbaColor> restoredCompositeColour), Is.True);
+        Assert.That(restoredCompositeColour, Is.EqualTo(compositeColourBefore));
+        Assert.That(disabledButton.TryGetEffectiveStyle(StyleProperties.Color,
+            out EffectiveStyle<RgbaColor> restoredColour), Is.True);
+        Assert.That(restoredColour.Value, Is.EqualTo(new RgbaColor(44, 55, 66, 255)));
+        Assert.That(restoredColour.Source.Selector, Is.EqualTo("button"));
+    }
+
+    [Test]
     public void Hover_state_callback_replacing_target_publishes_and_routes_only_to_replacement()
     {
         var fixture = CreateFixture();
@@ -2171,6 +2236,16 @@ public sealed class SubtreeLayoutCoverageTests
             FrameworkContributionCount++;
             return base.AddFrameworkStyleContribution(element, contribution);
         }
+    }
+
+    private sealed class HoverDisablingElement(UiElement target) : UiElement
+    {
+        protected override void OnHoverChanged(bool hovered) => target.IsEnabled = !hovered;
+    }
+
+    private sealed class DisabledChildComposite : UiElement
+    {
+        internal DisabledChildComposite() => DisablesChildrenWhenDisabled = true;
     }
 
     private static LayoutBox Layout(UiRoot root, UiElement element)

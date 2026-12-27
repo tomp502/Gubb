@@ -7390,13 +7390,15 @@ internal sealed class ControlCoordinator : IDisposable
         if (kind == UiChangeKind.LabelContent && IsSettledHiddenPlainLabelTextReplacement(origin))
             kind = UiChangeKind.Paint;
 
+        bool interactionStateChange = kind == UiChangeKind.InteractionState;
         bool interactionClassChange = kind == (UiChangeKind.State | UiChangeKind.Style);
         if (_pendingStyleStateElements is { } pendingStateElements && _stateMutation &&
-            kind == UiChangeKind.State && origin is UiElement stateElement)
+            interactionStateChange && origin is UiElement stateElement)
             pendingStateElements.Add(stateElement);
         else if (kind != UiChangeKind.Paint)
             _pendingStyleStateElements = null;
-        if (interactionClassChange) kind = UiChangeKind.State;
+        // Callback state changes must take the full style path even while interaction state is being published.
+        if (interactionStateChange || interactionClassChange) kind = UiChangeKind.State;
         if ((kind & (UiChangeKind.Structure | UiChangeKind.Unknown)) != 0) _rootMembershipIndex = null;
         bool rootAllowsPendingReuse = _activeLayoutPreparationOwner is null &&
             origin is ScrollViewport && kind == UiChangeKind.Layout &&

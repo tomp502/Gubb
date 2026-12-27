@@ -1055,7 +1055,7 @@ public class UiElement : UiNode
         if (hoverChanged) { _hovered = hovered!.Value; changed = true; }
         if (active is bool a && _active != a) { _active = a; changed = true; }
         if (focused is bool f && _focused != f) { _focused = f; changed = true; }
-        if (changed) NotifyChanged(UiChangeKind.State);
+        if (changed) NotifyChanged(UiChangeKind.InteractionState);
         if (hoverChanged) OnHoverChanged(_hovered);
     }
 
