@@ -1177,6 +1177,64 @@ public sealed partial class ShippingBillingBindingAcceptanceTests
     }
 
     [Test]
+    public void File_drop_uses_the_deepest_target_and_does_not_fall_back_when_it_retires_and_throws()
+    {
+        int deepestCalls = 0;
+        int parentCalls = 0;
+        int fallbackCalls = 0;
+        IReadOnlyList<string>? parentPaths = null;
+        RunActualForm((UiForm)CreateOwnerFixture(), (window, _) =>
+        {
+            var parent = new ScrollPanel(80);
+            parent.LocalStyle.Set(LayoutProperties.Position, PositionMode.Absolute);
+            parent.LocalStyle.Set(LayoutProperties.Left, LayoutInset.Pixels(140));
+            parent.LocalStyle.Set(LayoutProperties.Top, LayoutInset.Pixels(20));
+            parent.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(160));
+            parent.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(100));
+
+            var deepest = new Button("Drop here");
+            deepest.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+            deepest.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(120));
+            deepest.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(40));
+            parent.Content.AddChild(deepest);
+            window.Content.Root.AddChild(parent);
+            Assert.That(window.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
+
+            FileDropTestNativeWindow native = window.GetOpenNativeWindow<FileDropTestNativeWindow>();
+            using IDisposable fallback = window.RegisterFileDrop(_ => fallbackCalls++);
+            using IDisposable parentRegistration = window.RegisterFileDrop(parent, paths =>
+            {
+                parentCalls++;
+                parentPaths = paths;
+            });
+            IDisposable? deepestRegistration = null;
+            deepestRegistration = window.RegisterFileDrop(deepest, _ =>
+            {
+                deepestCalls++;
+                deepestRegistration!.Dispose();
+                throw new InvalidOperationException("The chosen target stopped during delivery.");
+            });
+
+            Assert.That(window.Content.Root.TryGetLayoutBounds(deepest, out LayoutBox bounds), Is.True);
+            IReadOnlyList<string> paths = Array.AsReadOnly(new[]
+                { "C:\\files\\second.txt", "C:\\files\\first.txt", "C:\\files\\second.txt" });
+            double x = bounds.BorderBox.X + bounds.BorderBox.Width / 2;
+            double y = bounds.BorderBox.Y + bounds.BorderBox.Height / 2;
+
+            Assert.Throws<InvalidOperationException>(() => native.Offer(paths, x, y));
+            Assert.That((deepestCalls, parentCalls, fallbackCalls), Is.EqualTo((1, 0, 0)),
+                "The deepest target owns one delivery; removing it and throwing cannot invoke its parent or the window fallback.");
+
+            Assert.That(native.Offer(paths, x, y), Is.True);
+            Assert.That((deepestCalls, parentCalls, fallbackCalls), Is.EqualTo((1, 1, 0)),
+                "A later drop selects the still-registered parent after the deeper token is retired.");
+            Assert.That(parentPaths, Is.Not.Null);
+            Assert.That(parentPaths!.ToArray(), Is.EqualTo(paths),
+                "The path order and duplicate entries reach the selected parent unchanged.");
+        }, fileDropNative: true);
+    }
+
+    [Test]
     public void Context_menu_unrelated_right_release_preserves_left_press_until_matching_release()
     {
         object form = CreateOwnerFixture();

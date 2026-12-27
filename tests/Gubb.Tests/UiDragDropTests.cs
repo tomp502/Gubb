@@ -196,6 +196,159 @@ public sealed class UiDragDropTests
     }
 
     [Test]
+    public void Drag_at_the_inner_panel_limit_does_not_scroll_its_outer_panel()
+    {
+        var root = new UiRoot();
+        var source = new Button("source");
+        source.LocalStyle.Set(LayoutProperties.Position, PositionMode.Absolute);
+        source.LocalStyle.Set(LayoutProperties.Left, LayoutInset.Pixels(10));
+        source.LocalStyle.Set(LayoutProperties.Top, LayoutInset.Pixels(10));
+        source.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(40));
+        source.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(40));
+
+        var outer = new ScrollPanel(60);
+        outer.LocalStyle.Set(LayoutProperties.Position, PositionMode.Absolute);
+        outer.LocalStyle.Set(LayoutProperties.Left, LayoutInset.Pixels(80));
+        outer.LocalStyle.Set(LayoutProperties.Top, LayoutInset.Pixels(10));
+        outer.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(160));
+        outer.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(60));
+
+        var inner = new ScrollPanel(60);
+        inner.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(140));
+        inner.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(60));
+        for (int index = 0; index < 6; index++)
+        {
+            var row = new UiElement { Tag = "div" };
+            row.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(120));
+            row.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(32));
+            inner.Content.AddChild(row);
+        }
+        outer.Content.AddChild(inner);
+        for (int index = 0; index < 4; index++)
+        {
+            var row = new UiElement { Tag = "div" };
+            row.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(140));
+            row.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(32));
+            outer.Content.AddChild(row);
+        }
+        root.AddChild(source);
+        root.AddChild(outer);
+
+        using var coordinator = new ControlCoordinator(root, static () => { });
+        coordinator.Update(new LogicalBounds(0, 0, 300, 180));
+        Assert.That(coordinator.TryGetCompletedInputScrollState(inner.Viewport, out _, out _, out _,
+            out var initialInnerState), Is.True);
+        Assert.That(initialInnerState.ExtentY, Is.GreaterThan(initialInnerState.Height));
+        inner.Viewport.ScrollTo(initialInnerState.ExtentY - initialInnerState.Height);
+        coordinator.Update(new LogicalBounds(0, 0, 300, 180));
+
+        Assert.That(coordinator.TryGetCompletedInputScrollState(inner.Viewport, out _, out LayoutBox innerBox,
+            out _, out var innerState), Is.True);
+        Assert.That(coordinator.TryGetCompletedInputScrollState(outer.Viewport, out _, out LayoutBox outerBox,
+            out _, out var outerState), Is.True);
+        Assert.That(innerState.OffsetY, Is.EqualTo(innerState.ExtentY - innerState.Height));
+        Assert.That(outerState.ExtentY, Is.GreaterThan(outerState.Height));
+
+        var dragDrop = new UiDragDrop(root, Environment.CurrentManagedThreadId,
+            static () => { }, static _ => { }, static () => { });
+        coordinator.BindDragDrop(dragDrop);
+        using IDisposable sourceRegistration = dragDrop.RegisterSource(source, static () => "payload");
+        using IDisposable outerEdge = dragDrop.RegisterEdgeScroll(outer);
+        using IDisposable innerEdge = dragDrop.RegisterEdgeScroll(inner);
+        double pointerX = innerBox.ContentBox.X + innerBox.ContentBox.Width / 2;
+        double pointerY = innerBox.ContentBox.Bottom - 2;
+        Assert.That(outerBox.ContentBox.Contains(pointerX, pointerY), Is.True,
+            "The pointer is also at the outer viewport's bottom edge, where it could otherwise scroll.");
+        Assert.That(dragDrop.PointerPressed(30, 30), Is.True);
+        dragDrop.PointerMoved(pointerX, pointerY);
+
+        Assert.That(dragDrop.HasInteraction, Is.True);
+        Assert.That(dragDrop.HasEdgeScrollDemand, Is.False,
+            "The nearest registered inner panel is at its limit, so edge scrolling stops instead of falling back to its parent.");
+        Assert.That(inner.Viewport.Offset, Is.EqualTo(innerState.OffsetY));
+        Assert.That(outer.Viewport.Offset, Is.EqualTo(outerState.OffsetY));
+        Assert.That(dragDrop.AdvanceEdgeScroll(Stopwatch.GetTimestamp() + Stopwatch.Frequency), Is.False);
+        Assert.That(outer.Viewport.Offset, Is.EqualTo(outerState.OffsetY));
+        dragDrop.Cancel();
+        dragDrop.Close();
+    }
+
+    [Test]
+    public void Disabling_edge_scroll_during_a_drag_stops_motion_but_keeps_drop_delivery()
+    {
+        var root = new UiRoot();
+        var source = new Button("source");
+        source.LocalStyle.Set(LayoutProperties.Position, PositionMode.Absolute);
+        source.LocalStyle.Set(LayoutProperties.Left, LayoutInset.Pixels(10));
+        source.LocalStyle.Set(LayoutProperties.Top, LayoutInset.Pixels(10));
+        source.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(40));
+        source.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(40));
+
+        var panel = new ScrollPanel(80);
+        panel.LocalStyle.Set(LayoutProperties.Position, PositionMode.Absolute);
+        panel.LocalStyle.Set(LayoutProperties.Left, LayoutInset.Pixels(90));
+        panel.LocalStyle.Set(LayoutProperties.Top, LayoutInset.Pixels(10));
+        panel.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(160));
+        panel.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(80));
+        for (int index = 0; index < 6; index++)
+        {
+            var row = new UiElement { Tag = "div" };
+            row.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(140));
+            row.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(32));
+            panel.Content.AddChild(row);
+        }
+        root.AddChild(source);
+        root.AddChild(panel);
+
+        using var coordinator = new ControlCoordinator(root, static () => { });
+        coordinator.Update(new LogicalBounds(0, 0, 300, 180));
+        Assert.That(coordinator.TryGetCompletedInputScrollState(panel.Viewport, out _, out LayoutBox viewportBox,
+            out _, out var scrollState), Is.True);
+        Assert.That(scrollState.ExtentY, Is.GreaterThan(scrollState.Height));
+
+        var completions = new List<DragCompletion>();
+        int deliveries = 0;
+        int payloadCreations = 0;
+        int captureReleases = 0;
+        var dragDrop = new UiDragDrop(root, Environment.CurrentManagedThreadId,
+            () => captureReleases++, static _ => { }, static () => { });
+        coordinator.BindDragDrop(dragDrop);
+        using IDisposable sourceRegistration = dragDrop.RegisterSource(source, () =>
+        {
+            payloadCreations++;
+            return "payload";
+        }, completions.Add);
+        using IDisposable targetRegistration = dragDrop.RegisterTarget(panel, static _ => true, _ =>
+        {
+            deliveries++;
+            return true;
+        });
+        IDisposable edgeRegistration = dragDrop.RegisterEdgeScroll(panel);
+        double pointerX = viewportBox.ContentBox.X + viewportBox.ContentBox.Width / 2;
+        double pointerY = viewportBox.ContentBox.Bottom - 2;
+
+        Assert.That(dragDrop.PointerPressed(30, 30), Is.True);
+        dragDrop.PointerMoved(pointerX, pointerY);
+        Assert.That(dragDrop.HasEdgeScrollDemand, Is.True);
+        Assert.That(payloadCreations, Is.EqualTo(1), "The edge-scroll registration is retired during an active payload drag.");
+        edgeRegistration.Dispose();
+        Assert.That(dragDrop.HasEdgeScrollDemand, Is.False);
+        Assert.That(dragDrop.AdvanceEdgeScroll(Stopwatch.GetTimestamp() + Stopwatch.Frequency), Is.False);
+        Assert.That(panel.Viewport.Offset, Is.EqualTo(scrollState.OffsetY));
+
+        dragDrop.PointerReleased(pointerX, pointerY);
+
+        Assert.That(deliveries, Is.EqualTo(1));
+        Assert.That(completions, Is.EqualTo([
+            new DragCompletion(DragCompletionKind.Dropped, DragCompletionReason.None)]));
+        Assert.That(captureReleases, Is.EqualTo(1));
+        Assert.That(dragDrop.HasInputOperation, Is.False);
+        Assert.That(dragDrop.HasEdgeScrollDemand, Is.False);
+        Assert.That(dragDrop.CaptureVisual(new LogicalBounds(0, 0, 300, 180)), Is.Null);
+        dragDrop.Close();
+    }
+
+    [Test]
     public void Block_layout_drag_delivers_to_topmost_overlapping_control()
     {
         static Button Positioned(string caption, double left, int zIndex)
