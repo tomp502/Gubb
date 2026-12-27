@@ -89,8 +89,8 @@ public sealed class DashboardPanelPlacementTests
     public void Burst_wait_counts_interactions_towards_its_scheduled_window()
     {
         Assert.That(RemainingBurstWindow(TimeSpan.FromSeconds(22)), Is.EqualTo(TimeSpan.FromSeconds(8)));
-        Assert.That(RemainingBurstWindow(TimeSpan.FromSeconds(30)), Is.Zero);
-        Assert.That(RemainingBurstWindow(TimeSpan.FromSeconds(34)), Is.Zero);
+        Assert.That(RemainingBurstWindow(TimeSpan.FromSeconds(30)), Is.EqualTo(TimeSpan.Zero));
+        Assert.That(RemainingBurstWindow(TimeSpan.FromSeconds(34)), Is.EqualTo(TimeSpan.Zero));
     }
 
     private static GubbTestWindowPlacement Placement(int left, int top, int right, int bottom,
