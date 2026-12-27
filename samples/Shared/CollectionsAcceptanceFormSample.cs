@@ -27,6 +27,7 @@ internal sealed class CollectionsAcceptanceFormSample : IDisposable
         tree.LocalStyle.Set(LayoutProperties.MinHeight, LayoutLength.Pixels(96));
         tree.LocalStyle.Set(LayoutProperties.FlexBasis, LayoutLength.Pixels(340));
         tree.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(340));
+        tree.LocalStyle.Set(LayoutProperties.MinWidth, LayoutLength.Pixels(340));
         tree.LocalStyle.Set(LayoutProperties.FlexShrink, 0d);
         tree.ViewportStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(96));
         var branch = new TreeNode("Branch", "branch") { IsExpanded = true };
@@ -66,7 +67,9 @@ internal sealed class CollectionsAcceptanceFormSample : IDisposable
         { Id = "acceptance-grid" };
         dataGrid.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
         dataGrid.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(360));
+        dataGrid.LocalStyle.Set(LayoutProperties.MinWidth, LayoutLength.Pixels(360));
         dataGrid.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(88));
+        dataGrid.LocalStyle.Set(LayoutProperties.MinHeight, LayoutLength.Pixels(88));
         dataGrid.LocalStyle.Set(LayoutProperties.FlexBasis, LayoutLength.Pixels(360));
         dataGrid.LocalStyle.Set(LayoutProperties.FlexShrink, 0d);
         gridRow.AddChild(tree);
