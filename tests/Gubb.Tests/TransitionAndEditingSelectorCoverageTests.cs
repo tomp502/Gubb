@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Runtime.CompilerServices;
 using Gubb.Controls;
 using Gubb.Drawing;
 using Gubb.Layout;
@@ -11,6 +12,37 @@ namespace Gubb.Tests;
 [TestFixture]
 public sealed class TransitionPresentationCoverageTests
 {
+    [Test]
+    public void CaptureBeforeDoesNotAllocateCandidatePairsForOrdinaryElements()
+    {
+        const int elementCount = 256;
+        var root = new UiRoot();
+        root.SetThemeStyleSheets([]);
+        root.SetStyleSheets([new StyleSheet([Rule(".node", StyleProperties.BorderRadius, 8d)])]);
+        var elements = new UiElement[elementCount];
+        for (int index = 0; index < elements.Length; index++)
+        {
+            elements[index] = new UiElement { Tag = "div" };
+            elements[index].AddClass("node");
+            root.AddChild(elements[index]);
+        }
+
+        new StyleResolver().Update(root);
+        var transitions = new RootPresentationTransitions(root);
+        transitions.Commit(transitions.CaptureBefore(At(0)), At(0));
+        _ = transitions.CaptureBefore(At(0));
+
+        long allocatedBefore = GC.GetAllocatedBytesForCurrentThread();
+        RootPresentationTransitions.BeforeSnapshot snapshot = transitions.CaptureBefore(At(0));
+        long allocatedBytes = GC.GetAllocatedBytesForCurrentThread() - allocatedBefore;
+
+        Assert.That(snapshot.Values.Count, Is.EqualTo(elementCount + 1), "The root also has a committed radius target.");
+        Assert.That(snapshot.Values[elements[^1]].BorderRadii[0], Is.EqualTo(8));
+        long snapshotAllowance = 6L * (elementCount + 1) * Unsafe.SizeOf<RootPresentationTransitions.TransitionBeforeValues>();
+        Assert.That(allocatedBytes, Is.LessThan(snapshotAllowance),
+            $"CaptureBefore allocated {allocatedBytes:N0} bytes for {elementCount} established elements; the before snapshot should not also build a full candidate-pair table.");
+    }
+
     [Test]
     public void SettledManualPlacementSkipsLayoutUntilStyleOrVisibilityChanges()
     {

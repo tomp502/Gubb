@@ -300,6 +300,70 @@ public sealed class BuiltInHighlightingPaletteTests
     }
 
     [Test]
+    public void OrdinaryStyledTreeDoesNotStoreTextEditorHighlightRoleColours()
+    {
+        using var root = new UiRoot();
+        var element = new UiElement();
+        var text = new UiText("ordinary text");
+        element.LocalStyle.Set(StyleProperties.Color, new RgbaColor(30, 60, 90, 255));
+        element.AddChild(text);
+        root.AddChild(element);
+
+        Assert.That(new StyleResolver().Update(root), Is.True);
+
+        Assert.That(element.EffectivePropertyKeys.OfType<StyleProperty<TextEditorHighlightRoleColour>>(), Is.Empty);
+        Assert.That(text.EffectivePropertyKeys.OfType<StyleProperty<TextEditorHighlightRoleColour>>(), Is.Empty);
+
+        Assert.That(element.TryGetEffectiveStyle(StyleProperties.TextEditorHighlightKeywordColor,
+            out EffectiveStyle<TextEditorHighlightRoleColour> elementDefault), Is.True);
+        Assert.That(elementDefault.Value, Is.EqualTo(TextEditorHighlightRoleColour.PaletteDefault));
+        Assert.That(elementDefault.Source.Origin, Is.EqualTo(StyleOrigin.Inherited));
+        Assert.That(elementDefault.Source.InheritedFrom, Is.SameAs(root));
+        Assert.That(text.TryGetEffectiveStyle(StyleProperties.TextEditorHighlightKeywordColor,
+            out EffectiveStyle<TextEditorHighlightRoleColour> textDefault), Is.True);
+        Assert.That(textDefault.Value, Is.EqualTo(TextEditorHighlightRoleColour.PaletteDefault));
+        Assert.That(textDefault.Source.Origin, Is.EqualTo(StyleOrigin.Inherited));
+        Assert.That(textDefault.Source.InheritedFrom, Is.SameAs(element));
+    }
+
+    [Test]
+    public void FollowThemeEditorUsesInheritedRoleColoursAndRestoresTheThemePalette()
+    {
+        using var root = new UiRoot();
+        root.SetThemeStyleSheets([SuppliedThemes.GubbLight]);
+        var parent = new UiElement { Id = "highlight-parent" };
+        root.AddChild(parent);
+        root.SetStyleSheets([new StyleSheet([new StyleRule("#highlight-parent",
+            new StyleDeclaration<RgbaColor>(StyleProperties.Color,
+                StyleValue<RgbaColor>.From(new RgbaColor(30, 60, 90, 255))),
+            new StyleDeclaration<TextEditorHighlightRoleColour>(StyleProperties.TextEditorHighlightKeywordColor,
+                StyleValue<TextEditorHighlightRoleColour>.From(
+                    TextEditorHighlightRoleColour.Fixed(new RgbColor(200, 20, 30)))),
+            new StyleDeclaration<TextEditorHighlightRoleColour>(StyleProperties.TextEditorHighlightStringColor,
+                StyleValue<TextEditorHighlightRoleColour>.From(TextEditorHighlightRoleColour.CurrentColor)))])]);
+        var resolver = new StyleResolver();
+        Assert.That(resolver.Update(root), Is.True);
+
+        var editor = new TextEditor { Text = "public \"hello\"" };
+        editor.Highlighting = TextEditorHighlighting.FollowTheme(TextEditorLanguage.CSharp);
+        editor.LocalStyle.Set(StyleProperties.Color, new RgbaColor(40, 100, 160, 255));
+        parent.AddChild(editor);
+        Assert.That(resolver.Update(root), Is.True);
+        TextEditorDrawing drawing = (TextEditorDrawing)editor.CaptureDrawing(new ControlDrawingCaptureContext(HasFocus: true));
+        Assert.That(drawing.HighlightingSnapshot, Is.Not.Null);
+        Assert.That(Hex(drawing.HighlightingSnapshot!.GetForeground(1, default)), Is.EqualTo("#c8141e"));
+        Assert.That(Hex(drawing.HighlightingSnapshot.GetForeground(8, default)), Is.EqualTo("#2864a0"));
+
+        root.SetStyleSheets([]);
+        root.SetThemeStyleSheets([SuppliedThemes.GubbDark]);
+        resolver.Update(root);
+        drawing = (TextEditorDrawing)editor.CaptureDrawing(new ControlDrawingCaptureContext(HasFocus: true));
+        Assert.That(drawing.HighlightingSnapshot, Is.Not.Null);
+        Assert.That(Hex(drawing.HighlightingSnapshot!.GetForeground(1, default)), Is.EqualTo("#69b9ff"));
+        Assert.That(Hex(drawing.HighlightingSnapshot.GetForeground(8, default)), Is.EqualTo("#ff9c64"));
+    }
+
+    [Test]
     public void BuiltInHighlightingKeepsTranslucentCssForegroundWhenDrawingTheEditor()
     {
         var root = new UiRoot();

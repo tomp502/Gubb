@@ -122,6 +122,57 @@ public sealed class ControlDrawingReplayTests
             "Replay allocation should stay fixed when a larger batch adds ordinary entries outside damage.");
     }
 
+    [Test]
+    public void DisposedPresentationFramesReuseTheirDrawOrderStorage()
+    {
+        const int visibleEntryCount = 256;
+        const int captureCount = 8;
+        var root = new UiRoot();
+        root.SetThemeStyleSheets([]);
+        for (int index = 0; index < visibleEntryCount; index++)
+        {
+            var control = new PresentationAllocationControl();
+            SetBlock(control, 2);
+            root.AddChild(control);
+        }
+
+        using var coordinator = new ControlCoordinator(root, static () => { });
+        coordinator.Update(new LogicalBounds(0, 0, 200, visibleEntryCount * 2));
+        using (ControlFrame warmup = coordinator.CaptureForPresentation())
+            Assert.That(warmup.DrawOrder.Count, Is.EqualTo(visibleEntryCount));
+
+        long disposedFrameBytes = MeasureCaptures(disposeFrames: true);
+        long retainedFrameBytes = MeasureCaptures(disposeFrames: false);
+        long expectedListStorage = (long)captureCount * visibleEntryCount *
+            System.Runtime.CompilerServices.Unsafe.SizeOf<CapturedControl>();
+
+        Assert.That(retainedFrameBytes - disposedFrameBytes, Is.GreaterThan(expectedListStorage / 2),
+            "Disposing each frame should let the next presentation capture reuse its cleared draw-order list.");
+
+        long MeasureCaptures(bool disposeFrames)
+        {
+            var retained = disposeFrames ? null : new List<ControlFrame>(captureCount);
+            long before = GC.GetAllocatedBytesForCurrentThread();
+            for (int index = 0; index < captureCount; index++)
+            {
+                ControlFrame frame = coordinator.CaptureForPresentation();
+                if (disposeFrames) frame.Dispose();
+                else retained!.Add(frame);
+            }
+
+            long bytes = GC.GetAllocatedBytesForCurrentThread() - before;
+            if (retained is not null)
+                foreach (ControlFrame frame in retained) frame.Dispose();
+            return bytes;
+        }
+
+        static void SetBlock(Control control, double height)
+        {
+            control.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+            control.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(height));
+        }
+    }
+
     private static long MeasureReplayBytes(ControlFrame frame, IControlDrawingContext context, LogicalBounds viewport,
         LogicalBounds damage)
     {
@@ -5176,6 +5227,13 @@ public sealed class ControlDrawingReplayTests
         internal ResourceDrawing? LastDrawing { get; private set; }
         internal override ControlDrawing CaptureDrawing(ControlDrawingCaptureContext context = default) =>
             LastDrawing = new ResourceDrawing(colour);
+    }
+
+    private sealed class PresentationAllocationControl : Control
+    {
+        private static readonly RectangleDrawing Drawing = new(ForegroundInk);
+
+        internal override ControlDrawing CaptureDrawing(ControlDrawingCaptureContext context = default) => Drawing;
     }
 
     private sealed record ResourceDrawing(RgbColor Colour) : ControlDrawing, IDisposable

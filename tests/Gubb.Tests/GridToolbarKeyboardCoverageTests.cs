@@ -12,6 +12,41 @@ namespace Gubb.Tests;
 public sealed class GridToolbarKeyboardCoverageTests
 {
     [Test]
+    public void DataGrid_cell_text_replacement_captures_fresh_prepared_glyphs()
+    {
+        var (root, grid, coordinator) = CreateGrid(["Value"], ["before"]);
+        var (oracleRoot, oracleGrid, oracleCoordinator) = CreateGrid(["Value"], ["before"]);
+        using (coordinator)
+        using (oracleCoordinator)
+        {
+            var viewport = new LogicalBounds(0, 0, 600, 180);
+            coordinator.Update(viewport);
+            oracleCoordinator.Update(viewport);
+            Control actualCellElement = grid.GetFocusCellTarget(0, 0)!;
+            Control expectedCellElement = oracleGrid.GetFocusCellTarget(0, 0)!;
+            grid.SetCellText(0, 0, "after!");
+            oracleGrid.SetCellText(0, 0, "after!");
+            coordinator.Update(viewport);
+            oracleCoordinator.Update(viewport);
+
+            ControlFrame actual = coordinator.Capture();
+            oracleRoot.UpdateLayout();
+            ControlFrame expected = oracleCoordinator.Capture();
+            CapturedControl actualCell = actual.Controls.Single(control =>
+                control.Drawing is PreparedLabelDrawing && ReferenceEquals(control.Origin, actualCellElement));
+            CapturedControl expectedCell = expected.Controls.Single(control =>
+                control.Drawing is PreparedLabelDrawing && ReferenceEquals(control.Origin, expectedCellElement));
+
+            Assert.That(((PreparedLabelDrawing)actualCell.Drawing!).Layout.Lines.SelectMany(line => line.Glyphs)
+                .Select(glyph => glyph.Index),
+                Is.EqualTo(((PreparedLabelDrawing)expectedCell.Drawing!).Layout.Lines
+                    .SelectMany(line => line.Glyphs).Select(glyph => glyph.Index)));
+            Assert.That(((PreparedLabelDrawing)actualCell.Drawing!).Layout.Lines.SelectMany(line => line.Glyphs)
+                .Select(glyph => glyph.Index), Is.EqualTo("after!".Select(character => (uint)character)));
+        }
+    }
+
+    [Test]
     public void DataGrid_boolean_and_fixed_choice_columns_edit_one_validated_string_draft()
     {
         string[] choices = ["New", "Sent"];

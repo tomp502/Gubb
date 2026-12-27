@@ -1227,6 +1227,213 @@ public sealed class SubtreeLayoutCoverageTests
         Assert.That(editor.HasActiveOpacityTransition, Is.True);
     }
 
+    [TestCase(false)]
+    [TestCase(true)]
+    public void Textbox_focus_capture_preserves_pending_label_work_without_resolving_unaffected_framework_styles(
+        bool changeBackgroundFirst)
+    {
+        using var root = new UiRoot();
+        var editor = new TextBox { Text = "warm" };
+        editor.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        editor.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(120));
+        editor.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(24));
+        var label = new StyleResolutionTrackingLabel { Text = "before" };
+        label.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        label.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(120));
+        root.AddChild(editor);
+        root.AddChild(label);
+        root.SetStyleSheets([new StyleSheet([
+            new StyleRule("input", new StyleDeclaration<double>(StyleProperties.FontSize,
+                StyleValue<double>.From(14)))])]);
+
+        using var coordinator = new ControlCoordinator(root, static () => { }, PrepareText,
+            measureText: MeasureFixtureText);
+        var viewport = new LogicalBounds(0, 0, 200, 120);
+        coordinator.Update(viewport);
+        coordinator.SetKeyboardFocus(true);
+        Assert.That(coordinator.SetKeyboardTarget(editor), Is.True);
+        coordinator.Update(viewport);
+
+        coordinator.InputText("x");
+        long frameworkContributionsBeforeCapture = label.FrameworkContributionCount;
+        var background = new RgbaColor(41, 82, 123, 255);
+        if (changeBackgroundFirst)
+        {
+            label.LocalStyle.Set(StyleProperties.BackgroundColor, (RgbaColor?)background);
+            label.Text = "pending text";
+        }
+        else
+        {
+            label.Text = "pending text";
+            label.LocalStyle.Set(StyleProperties.BackgroundColor, (RgbaColor?)background);
+        }
+
+        var focus = coordinator.CaptureKeyboardFocus();
+        ControlFrame frame = coordinator.Capture();
+
+        Assert.That(focus.Control, Is.SameAs(editor));
+        Assert.That(editor.Text, Is.EqualTo("warmx"));
+        Assert.That(editor.Caret, Is.EqualTo(editor.Text.Length));
+        Assert.That(editor.Anchor, Is.EqualTo(editor.Caret));
+        Assert.That(PreparedLabel(frame, label).Layout.Lines, Has.Count.EqualTo(2));
+        Assert.That(label.TryGetEffectiveStyle(StyleProperties.BackgroundColor,
+            out EffectiveStyle<RgbaColor?> effectiveBackground), Is.True);
+        Assert.That(effectiveBackground.Value, Is.EqualTo(background));
+        Assert.That(effectiveBackground.Source.Origin, Is.EqualTo(StyleOrigin.Local));
+        Assert.That(label.FrameworkContributionCount, Is.EqualTo(frameworkContributionsBeforeCapture));
+    }
+
+    [TestCase(false)]
+    [TestCase(true)]
+    public void Textbox_content_and_fitting_labels_keep_local_layout_in_either_order(bool editBeforeLabels)
+    {
+        using var root = new UiRoot();
+        var editor = new TextBox { Text = "warm" };
+        editor.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        editor.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(120));
+        editor.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(24));
+        var first = new Label { Text = "first" };
+        var second = new Label { Text = "second" };
+        foreach (var label in new[] { first, second })
+        {
+            label.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+            label.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(120));
+            label.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(24));
+        }
+
+        root.AddChild(editor);
+        root.AddChild(first);
+        root.AddChild(second);
+        using var coordinator = new ControlCoordinator(root, static () => { }, PrepareText,
+            measureText: MeasureFixtureText);
+        var viewport = new LogicalBounds(0, 0, 200, 120);
+        coordinator.Update(viewport);
+        coordinator.SetKeyboardFocus(true);
+        Assert.That(coordinator.SetKeyboardTarget(editor), Is.True);
+        coordinator.Update(viewport);
+        long fullBefore = coordinator.FullBlockCalculationCount;
+
+        if (editBeforeLabels)
+        {
+            coordinator.InputText("x");
+            first.Text = "first!";
+            second.Text = "second!";
+        }
+        else
+        {
+            first.Text = "first!";
+            second.Text = "second!";
+            editor.Text = "warmx";
+        }
+
+        var background = new RgbaColor(41, 82, 123, 255);
+        first.LocalStyle.Set(StyleProperties.BackgroundColor, (RgbaColor?)background);
+        var focus = coordinator.CaptureKeyboardFocus();
+        ControlFrame frame = coordinator.Capture();
+
+        Assert.That(focus.Control, Is.SameAs(editor));
+        Assert.That(editor.Text, Is.EqualTo("warmx"));
+        Assert.That(editor.Caret, Is.EqualTo(editor.Text.Length));
+        Assert.That(editor.Anchor, Is.EqualTo(editor.Caret));
+        Assert.That(coordinator.LocalLabelPrepareCount, Is.EqualTo(2));
+        Assert.That(coordinator.FullBlockCalculationCount, Is.EqualTo(fullBefore));
+        Assert.That(PreparedLabel(frame, first).Layout.Lines.SelectMany(line => line.Glyphs)
+            .Select(glyph => glyph.Index), Is.EqualTo("first!".Select(character => (uint)character)));
+        Assert.That(PreparedLabel(frame, second).Layout.Lines.SelectMany(line => line.Glyphs)
+            .Select(glyph => glyph.Index), Is.EqualTo("second!".Select(character => (uint)character)));
+        AssertBackground(first, background);
+    }
+
+    [TestCase(false)]
+    [TestCase(true)]
+    public void Toggle_caption_and_fitting_label_changes_match_forced_layout(bool captionFirst)
+    {
+        var root = new UiRoot();
+        var label = new Label { Text = "before" };
+        label.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        label.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(80));
+        label.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(24));
+        var row = new UiElement();
+        row.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Flex);
+        row.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(200));
+        row.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(24));
+        row.LocalStyle.Set(LayoutProperties.AlignItems, FlexAlignItems.FlexStart);
+        var toggle = new ToggleButton("small") { IsTabStop = false };
+        toggle.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        toggle.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(24));
+        row.AddChild(toggle);
+        root.AddChild(label);
+        root.AddChild(row);
+        using var coordinator = new ControlCoordinator(root, static () => { }, PrepareText,
+            measureText: MeasureFixtureText);
+        var viewport = new LogicalBounds(0, 0, 200, 120);
+        coordinator.Update(viewport);
+        double initialToggleWidth = Layout(root, toggle).BorderBox.Width;
+        toggle.Caption = "a much wider toggle caption";
+        coordinator.Update(viewport);
+        Assert.That(Layout(root, toggle).BorderBox.Width, Is.GreaterThan(initialToggleWidth));
+        toggle.Caption = "small";
+        coordinator.Update(viewport);
+        long fullBefore = coordinator.FullBlockCalculationCount;
+        double toggleWidthBefore = Layout(root, toggle).BorderBox.Width;
+
+        if (captionFirst)
+        {
+            toggle.Caption = "another long toggle caption";
+            label.Text = "label!";
+        }
+        else
+        {
+            label.Text = "label!";
+            toggle.Caption = "another long toggle caption";
+        }
+        coordinator.Update(viewport);
+
+        LogicalBounds toggleBounds = Layout(root, toggle).BorderBox;
+        LogicalBounds labelBounds = Layout(root, label).BorderBox;
+        uint[] glyphs = PreparedLabel(coordinator.Capture(), label).Layout.Lines
+            .SelectMany(line => line.Glyphs).Select(glyph => glyph.Index).ToArray();
+        Assert.That(coordinator.FullBlockCalculationCount, Is.EqualTo(fullBefore + 1));
+        Assert.That(toggleBounds.Width, Is.GreaterThan(toggleWidthBefore));
+        root.UpdateLayout();
+        coordinator.Update(viewport);
+        Assert.That(Layout(root, toggle).BorderBox, Is.EqualTo(toggleBounds));
+        Assert.That(Layout(root, label).BorderBox, Is.EqualTo(labelBounds));
+        Assert.That(PreparedLabel(coordinator.Capture(), label).Layout.Lines
+            .SelectMany(line => line.Glyphs).Select(glyph => glyph.Index), Is.EqualTo(glyphs));
+    }
+
+    [Test]
+    public void Overflowing_label_after_textbox_edit_uses_full_layout()
+    {
+        using var root = new UiRoot();
+        var editor = new TextBox { Text = "warm" };
+        editor.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        editor.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(120));
+        editor.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(24));
+        var label = new Label { Text = "short" };
+        label.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        label.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(40));
+        label.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(24));
+        root.AddChild(editor);
+        root.AddChild(label);
+        using var coordinator = new ControlCoordinator(root, static () => { }, PrepareText,
+            measureText: MeasureFixtureText);
+        var viewport = new LogicalBounds(0, 0, 200, 120);
+        coordinator.Update(viewport);
+        coordinator.SetKeyboardFocus(true);
+        Assert.That(coordinator.SetKeyboardTarget(editor), Is.True);
+        coordinator.Update(viewport);
+        long fullBefore = coordinator.FullBlockCalculationCount;
+        coordinator.InputText("x");
+        label.Text = "overflowing text";
+        coordinator.Update(viewport);
+
+        Assert.That(coordinator.FullBlockCalculationCount, Is.EqualTo(fullBefore + 1));
+        Assert.That(coordinator.LocalLabelFallbackCount, Is.EqualTo(1));
+        Assert.That(PreparedLabel(coordinator.Capture(), label).Layout.Lines, Has.Count.EqualTo(4));
+    }
+
     [Test]
     public void Hover_layout_change_after_local_label_update_replaces_placements_and_visibility()
     {
@@ -1257,6 +1464,124 @@ public sealed class SubtreeLayoutCoverageTests
         Assert.That(afterHover, Is.Not.EqualTo(beforeHover));
         Assert.That(coordinator.PlacementReplacementCount, Is.GreaterThan(replacementsBeforeHover));
         Assert.That(coordinator.VisibilityCandidateRefreshCount, Is.GreaterThan(visibilityRefreshesBeforeHover));
+    }
+
+    [Test]
+    public void Settled_growing_label_with_textbox_content_and_paint_avoids_deferred_snapshot_materialisation()
+    {
+        const int updates = 12;
+        var viewport = new LogicalBounds(0, 0, 220, 180);
+
+        long Measure(bool forceLayout)
+        {
+            using var root = new UiRoot();
+            var button = new Button("stationary");
+            button.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+            button.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(80));
+            button.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(24));
+            var label = new Label { Text = "short" };
+            label.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+            label.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(60));
+            var editor = new TextBox { Text = "existing" };
+            editor.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+            editor.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(120));
+            editor.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(24));
+            root.AddChild(button);
+            root.AddChild(label);
+            root.AddChild(editor);
+            root.SetStyleSheets([new StyleSheet([
+                new StyleRule("button", new StyleDeclaration<RgbaColor?>(StyleProperties.BackgroundColor,
+                    StyleValue<RgbaColor?>.From(new RgbaColor(12, 34, 56, 255)))),
+                new StyleRule("button", new StyleDeclaration<TransitionList>(StyleProperties.Transition,
+                    StyleValue<TransitionList>.From(new TransitionList(
+                        new TransitionEntry(TransitionProperty.BackgroundColor, 1, TransitionEasing.Linear)))))])]);
+
+            using var coordinator = new ControlCoordinator(root, static () => { }, PrepareText,
+                measureText: MeasureFixtureText);
+            coordinator.Update(viewport);
+            LogicalBounds buttonBounds = Layout(root, button).BorderBox;
+            coordinator.PointerMoved(buttonBounds.X + 4, buttonBounds.Y + 4);
+            coordinator.Update(viewport);
+            Assert.That(button.IsHovered, Is.True);
+
+            long fullLayoutsBefore = coordinator.FullBlockCalculationCount;
+            long allocatedBefore = GC.GetAllocatedBytesForCurrentThread();
+            for (int index = 0; index < updates; index++)
+            {
+                label.Text = index % 2 == 0 ? "wrap this growing label across lines" : "short";
+                editor.Text = $"value-{index}";
+                label.LocalStyle.Set(StyleProperties.BackgroundColor, index % 2 == 0
+                    ? new RgbaColor(20, 30, 40, 255)
+                    : new RgbaColor(50, 60, 70, 255));
+
+                if (forceLayout) root.UpdateLayout();
+                else coordinator.Update(viewport);
+            }
+            long allocatedBytes = GC.GetAllocatedBytesForCurrentThread() - allocatedBefore;
+
+            Assert.That(coordinator.FullBlockCalculationCount, Is.EqualTo(fullLayoutsBefore + updates));
+            Assert.That(button.IsHovered, Is.True, "The label reflow must leave the stationary hover target unchanged.");
+            return allocatedBytes;
+        }
+
+        _ = Measure(forceLayout: false);
+        _ = Measure(forceLayout: true);
+        long ordinaryBytes = Measure(forceLayout: false);
+        long forcedBytes = Measure(forceLayout: true);
+
+        TestContext.Progress.WriteLine(
+            $"Settled label + TextBox + paint allocations over {updates} full-layout updates: ordinary={ordinaryBytes} B; forced={forcedBytes} B.");
+        Assert.That(ordinaryBytes, Is.LessThan(forcedBytes * 0.9),
+            "Ordinary full layout should avoid allocating and publishing a transition snapshot when hover and style state stay settled.");
+    }
+
+    [Test]
+    public void Growing_label_reflow_starts_button_hover_transition_from_old_colour_under_stationary_pointer()
+    {
+        using var root = new UiRoot();
+        var label = new Label { Text = "short" };
+        label.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        label.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(60));
+        var button = new Button("moves under pointer") { Id = "moving-hover-target" };
+        button.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        button.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(100));
+        button.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(24));
+        root.AddChild(label);
+        root.AddChild(button);
+        var normal = new RgbaColor(10, 20, 30, 255);
+        var hovered = new RgbaColor(90, 100, 110, 255);
+        root.SetStyleSheets([new StyleSheet([
+            new StyleRule("#moving-hover-target", new StyleDeclaration<RgbaColor?>(StyleProperties.BackgroundColor,
+                StyleValue<RgbaColor?>.From(normal))),
+            new StyleRule("#moving-hover-target:hover", new StyleDeclaration<RgbaColor?>(StyleProperties.BackgroundColor,
+                StyleValue<RgbaColor?>.From(hovered))),
+            new StyleRule("#moving-hover-target", new StyleDeclaration<TransitionList>(StyleProperties.Transition,
+                StyleValue<TransitionList>.From(new TransitionList(
+                    new TransitionEntry(TransitionProperty.BackgroundColor, 1, TransitionEasing.Linear)))))])]);
+
+        using var coordinator = new ControlCoordinator(root, static () => { }, PrepareText,
+            measureText: MeasureFixtureText);
+        var viewport = new LogicalBounds(0, 0, 200, 120);
+        coordinator.Update(viewport);
+        Assert.That(button.TryGetEffectiveStyle(StyleProperties.BackgroundColor,
+            out EffectiveStyle<RgbaColor?> before), Is.True);
+        Assert.That(before.Value, Is.EqualTo(normal));
+        Assert.That(button.IsHovered, Is.False);
+        coordinator.PointerMoved(12, 42);
+        coordinator.Update(viewport);
+        Assert.That(button.IsHovered, Is.False);
+        long fullLayoutsBeforeGrowth = coordinator.FullBlockCalculationCount;
+
+        label.Text = "wrap this label across lines";
+        coordinator.Update(viewport);
+
+        Assert.That(coordinator.FullBlockCalculationCount, Is.GreaterThan(fullLayoutsBeforeGrowth));
+        Assert.That(button.IsHovered, Is.True);
+        Assert.That(button.HasActiveBackgroundColorTransition, Is.True);
+        Assert.That(button.TryGetEffectiveStyle(StyleProperties.BackgroundColor,
+            out EffectiveStyle<RgbaColor?> after), Is.True);
+        Assert.That(after.Source.Origin, Is.EqualTo(StyleOrigin.Transition));
+        Assert.That(after.Value, Is.EqualTo(normal));
     }
 
     [Test]
@@ -1672,6 +1997,18 @@ public sealed class SubtreeLayoutCoverageTests
                 _value = value;
                 PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Value)));
             }
+        }
+    }
+
+    private sealed class StyleResolutionTrackingLabel : Label
+    {
+        internal int FrameworkContributionCount { get; private set; }
+
+        internal override bool AddFrameworkStyleContribution(UiElement element,
+            StyleResolver.FrameworkStyleContribution contribution)
+        {
+            FrameworkContributionCount++;
+            return base.AddFrameworkStyleContribution(element, contribution);
         }
     }
 

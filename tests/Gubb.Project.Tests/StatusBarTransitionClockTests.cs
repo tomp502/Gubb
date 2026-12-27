@@ -183,6 +183,39 @@ public sealed class StatusBarTransitionClockTests
         byte[] olderHostJson = JsonSerializer.SerializeToUtf8Bytes(new TestingObservation("not-ready"));
         using JsonDocument olderHost = JsonDocument.Parse(olderHostJson);
         Assert.That(olderHost.RootElement.TryGetProperty(nameof(TestingObservation.LayoutWaitAllowed), out _), Is.False);
+
+        fixture.Window.PaintWithOutcome();
+        var field = new TextBox { Id = "typing-target", Text = "ready" };
+        fixture.Root.AddChild(field);
+        fixture.Window.PaintWithOutcome();
+
+        TestingObservation discovered = fixture.Window.ObserveForTesting("test-window",
+            new TestingRequest("typing-target"), CancellationToken.None);
+        Assert.That(discovered.Status, Is.EqualTo("ok"));
+        Assert.That(discovered.Element?.Id, Is.EqualTo("typing-target"));
+        Assert.That(discovered.Element?.Kind, Is.EqualTo("TextBox"));
+
+        fixture.Root.AddChild(new Button("layout changed after discovery"));
+        TestingObservation waitingForState = fixture.Window.ObserveForTesting("test-window",
+            new TestingRequest("typing-target")
+            {
+                ControlStateProtocol = TestingProtocol.ControlStateProtocolName
+            }, CancellationToken.None);
+        Assert.That(waitingForState.Status, Is.EqualTo("not-ready"));
+        Assert.That(waitingForState.LayoutWaitAllowed, Is.True);
+        Assert.That(waitingForState.ControlStateProtocol, Is.EqualTo(TestingProtocol.ControlStateProtocolName));
+
+        fixture.Window.PaintWithOutcome();
+        TestingObservation confirmedState = fixture.Window.ObserveForTesting("test-window",
+            new TestingRequest("typing-target")
+            {
+                ControlStateProtocol = TestingProtocol.ControlStateProtocolName
+            }, CancellationToken.None);
+        Assert.That(confirmedState.Status, Is.EqualTo("ok"));
+        Assert.That(confirmedState.ControlStateProtocol, Is.EqualTo(TestingProtocol.ControlStateProtocolName));
+        Assert.That(confirmedState.Element?.Id, Is.EqualTo("typing-target"));
+        Assert.That(confirmedState.ControlState?.Identity, Is.GreaterThan(0));
+        Assert.That(confirmedState.ControlState?.Attachment, Is.GreaterThan(0));
     }
 
     [Test]
