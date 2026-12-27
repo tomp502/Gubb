@@ -293,7 +293,7 @@ public class Expander : UiElement
             if (!TryGetEffectiveStyle(StyleProperties.ButtonArtworkImage, out EffectiveStyle<CssArtworkImage?> artworkStyle) ||
                 artworkStyle.Value is not { } artwork)
                 return null;
-            RgbColor foreground = TryGetEffectiveStyle(StyleProperties.Color, out EffectiveStyle<RgbColor> colourStyle)
+            RgbaColor foreground = TryGetEffectiveStyle(StyleProperties.Color, out EffectiveStyle<RgbaColor> colourStyle)
                 ? colourStyle.Value : FrameworkStyleDefaults.Foreground;
             return new ImageDrawing(artwork.Capture(foreground));
         }

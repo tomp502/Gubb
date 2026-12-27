@@ -67,6 +67,7 @@ public class ScrollBar : Control
     internal override bool CompleteOwnedPointerOperationBegin(object admission, object token, double x, double y,
         ControlCoordinator.PhysicalPointerCaptureState physicalCapture, ControlCoordinator root)
     {
+        if (!root.TryGetSourcePointerForOwner(this, x, y, out double sourceX, out double sourceY)) return false;
         if (admission is not PointerAdmission captured || token is not PointerOperation operation ||
             !ReferenceEquals(_pointerOperation, operation) || !ReferenceEquals(operation.Admission, captured) ||
             !root.IsCurrentPhysicalPointerCapture(this, token, this, physicalCapture)) return false;
@@ -75,7 +76,7 @@ public class ScrollBar : Control
             operation.Capture.DisableStamp is { IsCurrent: true } && operation.Capture.OwnerDisableStamp.IsCurrent &&
             root.TryGetScrollBarGeometry(this, out PointerGeometry current) && current == operation.Geometry;
         if (!root.SetActivePathGuarded(this, CaptureCurrent)) return false;
-        bool began = BeginPointerGestureAfterActivePath(operation, x, y, CaptureCurrent);
+        bool began = BeginPointerGestureAfterActivePath(operation, sourceX, sourceY, CaptureCurrent);
         if (!began || !IsCurrentOperation(operation, root, requireCurrentGeometry: true)) return false;
         if (ConsumePointerGestureRefresh(operation.Identity)) root.NotifyInputOwnerChanged();
         return IsCurrentOperation(operation, root, requireCurrentGeometry: true);
@@ -107,6 +108,7 @@ public class ScrollBar : Control
     internal override bool MoveOwnedPointerOperation(object token, double x, double y, ControlCoordinator root)
     {
         if (token is not PointerOperation operation || !ReferenceEquals(_pointerOperation, operation)) return false;
+        if (!root.TryGetSourcePointerForOwner(this, x, y, out double sourceX, out double sourceY)) return false;
         root.EnsureCurrentForOwner();
         if (!IsCurrentOperation(operation, root, requireCurrentGeometry: true) ||
             !root.TryAdvancePhysicalPointerCaptureInputRevision(this, token, this, operation.Capture,
@@ -119,7 +121,7 @@ public class ScrollBar : Control
         root.SetPointer(x, y);
         if (!root.SetHoverAtGuarded(x, y, Current) ||
             !root.EnsureCurrentForInput() || !Current()) return false;
-        if (!UpdateCapturedPointerGesture(operation.Identity, next, x, y, Current)) return false;
+        if (!UpdateCapturedPointerGesture(operation.Identity, next, sourceX, sourceY, Current)) return false;
         if (ConsumePointerGestureRefresh(operation.Identity)) root.NotifyInputOwnerChanged();
         return Current();
     }
@@ -144,6 +146,11 @@ public class ScrollBar : Control
         if (token is not PointerOperation operation || !ReferenceEquals(reservation, operation) ||
             !ReferenceEquals(_pointerOperation, operation) || operation.Gesture is not { } gesture ||
             !IsCurrentOperation(operation, root, requireCurrentGeometry: true)) return true;
+        if (!root.TryGetSourcePointerForOwner(this, x, y, out double sourceX, out double sourceY))
+        {
+            CancelOwnedPointerOperation(token, root, reconciliation: true);
+            return true;
+        }
         if (!root.TryAdvancePhysicalPointerCaptureInputRevision(this, token, this, operation.Capture,
             out ControlCoordinator.PhysicalPointerCaptureState nextCapture)) return true;
         InputPressRootStamp previous = operation.RootStamp;
@@ -162,7 +169,7 @@ public class ScrollBar : Control
             CancelOwnedPointerOperation(token, root, reconciliation: true);
             return true;
         }
-        if (!PrepareCapturedPointerGestureRelease(operation.Identity, next, x, y, operation.Geometry) ||
+        if (!PrepareCapturedPointerGestureRelease(operation.Identity, next, sourceX, sourceY, operation.Geometry) ||
             !ReferenceEquals(_pendingPointerRelease, gesture))
         {
             CancelOwnedPointerOperation(token, root, reconciliation: true);
@@ -739,7 +746,7 @@ public class ScrollBar : Control
     {
         VerifyOwnerThread(); ValidateViewport();
         RgbaColor? track = TryGetEffectiveStyle(StyleProperties.BackgroundColor, out EffectiveStyle<RgbaColor?> background) ? background.Value : null;
-        RgbColor thumb = TryGetEffectiveStyle(StyleProperties.Color, out EffectiveStyle<RgbColor> colour) ? colour.Value : FrameworkStyleDefaults.Foreground;
+        RgbaColor thumb = TryGetEffectiveStyle(StyleProperties.Color, out EffectiveStyle<RgbaColor> colour) ? colour.Value : FrameworkStyleDefaults.Foreground;
         var paint = new ScrollBarPaintStyle(
             TryGetEffectiveStyle(StyleProperties.ScrollBarThumbWidth, out EffectiveStyle<double?> width) ? width.Value : null,
             TryGetEffectiveStyle(StyleProperties.ScrollBarThumbRadius, out EffectiveStyle<double?> radius) ? radius.Value : null,
@@ -807,7 +814,7 @@ public class ScrollBar : Control
         double.IsFinite(extent) && double.IsFinite(viewportLength) && viewportLength > 0 && extent > viewportLength;
 }
 
-internal sealed record ScrollBarDrawing(RgbaColor? TrackColour, RgbColor ThumbColour, double Extent,
+internal sealed record ScrollBarDrawing(RgbaColor? TrackColour, RgbaColor ThumbColour, double Extent,
     double ViewportLength, double Offset, ScrollBarOrientation Orientation,
     CapturedBoxDecoration? CompiledFace = null, ScrollBarPaintStyle? PaintStyle = null,
     double? MinimumThumbLength = null) : ControlDrawing
@@ -838,12 +845,13 @@ internal sealed record ScrollBarDrawing(RgbaColor? TrackColour, RgbColor ThumbCo
     }
 
     internal static void DrawThumb(IControlDrawingContext context, LogicalBounds track, LogicalBounds thumb,
-        ScrollBarOrientation orientation, ScrollBarPaintStyle? paintStyle, RgbColor fallbackColour,
+        ScrollBarOrientation orientation, ScrollBarPaintStyle? paintStyle, RgbaColor fallbackColour,
         CapturedBoxDecoration? compiledFace)
     {
         thumb = PaintBounds(track, thumb, orientation, paintStyle?.ThumbWidth);
         if (thumb.Width <= 0 || thumb.Height <= 0) return;
-        RgbColor colour = paintStyle?.ThumbColour ?? fallbackColour;
+        RgbaColor colour = paintStyle?.ThumbColour is { } authoredThumbColour
+            ? ControlDrawing.ToOpaque(authoredThumbColour) : fallbackColour;
         double? radius = paintStyle?.ThumbRadius;
         if (compiledFace is { } face)
         {
@@ -852,15 +860,14 @@ internal sealed record ScrollBarDrawing(RgbaColor? TrackColour, RgbColor ThumbCo
             else if (radius is > 0)
             {
                 if (face.BackgroundImage is null && face.Background is null)
-                    face = face with { Background = new RgbaColor(colour.R, colour.G, colour.B, byte.MaxValue) };
+                    face = face with { Background = colour };
             }
             else if (face.BackgroundImage is null) context.FillRectangle(thumb, colour);
-            if (radius is double explicitRadius) face = face with { Radius = ClampRadius(explicitRadius, thumb) };
+            if (radius is double explicitRadius) face = face with { Radii = new BorderRadii(ClampRadius(explicitRadius, thumb)) };
             ControlFrame.DrawDecoration(context, thumb, face);
         }
         else if (radius is double roundedRadius && roundedRadius > 0)
-            context.DrawRoundedBox(thumb, ClampRadius(roundedRadius, thumb),
-                new RgbaColor(colour.R, colour.G, colour.B, byte.MaxValue), 0, null, null);
+            context.DrawRoundedBox(thumb, ClampRadius(roundedRadius, thumb), colour, 0, null, null);
         else context.FillRectangle(thumb, colour);
     }
 

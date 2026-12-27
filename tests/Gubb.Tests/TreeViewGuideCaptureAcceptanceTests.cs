@@ -232,10 +232,10 @@ public sealed class TreeViewGuideCaptureAcceptanceTests
         tree.LocalStyle.Set(StyleProperties.TreeViewBranchLineWidth, 1d);
         foreach (TreeNode node in nodes) tree.AddNode(node);
         root.AddChild(tree);
-        InlineTextPreparer prepareInline = (runs, family, size, width, alignment, whiteSpace, weight) =>
+        InlineTextPreparer prepareInline = (runs, family, size, width, alignment, whiteSpace, weight, _) =>
             new PreparedInlineTextLayout(new PreparedTextLayout(size, width, 0, Array.Empty<PreparedTextLine>()),
                 new Dictionary<int, IReadOnlyList<LogicalBounds>>());
-        TextContentMeasurer measure = (text, family, size, wrap, weight, identity, _) => new TextContentMetrics(text.Length * 7, 7, 14);
+        TextContentMeasurer measure = (text, family, size, wrap, weight, identity, _, _) => new TextContentMetrics(text.Length * 7, 7, 14);
         var coordinator = new ControlCoordinator(root, static () => { }, prepareInline: prepareInline, measureText: measure);
         coordinator.Update(new LogicalBounds(0, 0, 180, height));
         return new(root, coordinator, tree);
@@ -268,16 +268,16 @@ public sealed class TreeViewGuideCaptureAcceptanceTests
         public void FillRectangle(LogicalBounds bounds, RgbColor colour) => Fills.Add((bounds, colour));
         public void DrawImage(DecodedRasterImage source, LogicalBounds bounds) => Images.Add((source, bounds));
         public void DrawRoundedBox(LogicalBounds bounds, double radius, RgbaColor? background, double borderWidth, RgbColor? borderColour, RgbColor? bottomBorderColour) { }
-        public void DrawText(string text, string? fontFamily, double fontSize, RgbColor foreground, LogicalBounds bounds,
-            object? fontFamilyRequestIdentity = null, TextAlignment alignment = TextAlignment.Left, FontWeight fontWeight = FontWeight.Normal,
-            bool verticalCenter = false) { }
-        public void DrawPreparedText(PreparedTextLayout layout, RgbColor foreground, LogicalBounds bounds, TextAlignment alignment = TextAlignment.Left) { }
-        public void DrawEditableTextLine(string text, double fontSize, RgbColor foreground, LogicalBounds bounds, bool showCaret,
-            string? fontFamily, FontWeight fontWeight, RgbColor caretColour, double caretWidth) => throw new NotSupportedException();
+        public void DrawText(string text, string? fontFamily, double fontSize, RgbaColor foreground, LogicalBounds bounds,
+            object? fontFamilyRequestIdentity = null, TextAlignment alignment = TextAlignment.Left, FontWeight fontWeight = default,
+            bool verticalCenter = false, TextSpacing spacing = default) { }
+        public void DrawPreparedText(PreparedTextLayout layout, RgbaColor foreground, LogicalBounds bounds, TextAlignment alignment = TextAlignment.Left) { }
+        public void DrawEditableTextLine(string text, double fontSize, RgbaColor foreground, LogicalBounds bounds, bool showCaret,
+            string? fontFamily, FontWeight fontWeight, RgbaColor caretColour, double caretWidth, TextSpacing spacing = default) => throw new NotSupportedException();
         public void DrawTextEditor(TextEditorGeometry geometry, string text, int anchor, int caret, double scrollX, double scrollY,
-            RgbColor foreground, RgbColor selectionBackground, LogicalBounds bounds, bool hasFocus,
+            RgbaColor foreground, RgbColor selectionBackground, LogicalBounds bounds, bool hasFocus,
             TextEditorHighlightingSnapshot? highlightingSnapshot, int caretVisualLine, RgbColor? selectedForeground,
-            RgbColor caretColour, double caretWidth) => throw new NotSupportedException();
+            RgbaColor caretColour, double caretWidth) => throw new NotSupportedException();
 
         private sealed class Scope : IDisposable
         {

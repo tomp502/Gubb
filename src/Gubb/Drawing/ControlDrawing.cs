@@ -1,5 +1,6 @@
 using Gubb.Controls;
 using Gubb.Assets;
+using Gubb.Contracts.Hosting;
 using Gubb.Layout;
 using Gubb.Styling;
 using Gubb.Themes;
@@ -11,23 +12,48 @@ internal abstract record ControlDrawing
 {
     internal virtual bool RequestsNextFrame => false;
     internal abstract void Draw(IControlDrawingContext context, double width, double height);
+
+    internal static RgbaColor ToOpaque(RgbColor colour) =>
+        new(colour.R, colour.G, colour.B, byte.MaxValue);
+
+    internal static void DrawRoundedBox(IControlDrawingContext context, LogicalBounds bounds, double radius,
+        RgbaColor? background, double borderWidth, RgbaColor? borderColour, RgbaColor? bottomBorderColour)
+    {
+        RgbaColor? bottom = bottomBorderColour ?? borderColour;
+        bool opaqueBorder = (borderColour is null or { A: byte.MaxValue }) &&
+            (bottom is null or { A: byte.MaxValue });
+        if (borderWidth <= 0 || opaqueBorder && bottom == borderColour)
+        {
+            context.DrawRoundedBox(bounds, radius, background, borderWidth,
+                borderColour is { A: byte.MaxValue } border ? new RgbColor(border.R, border.G, border.B) : null,
+                bottom is { A: byte.MaxValue } bottomValue ? new RgbColor(bottomValue.R, bottomValue.G, bottomValue.B) : null);
+            return;
+        }
+
+        if (background is { } face)
+            context.DrawRoundedBox(bounds, radius, face, 0, null, null);
+        var main = new CapturedBorderEdge(borderWidth, borderColour);
+        var lower = new CapturedBorderEdge(borderWidth, bottom);
+        var decoration = new CapturedBoxDecoration(null, main, main, main, lower, radius);
+        RoundedBoxPainter.DrawDecoration(context, bounds, decoration, context.PixelScale);
+    }
 }
 
-internal sealed record LabelDrawing(string Text, string? FontFamily, double FontSize, RgbColor Foreground,
+internal sealed record LabelDrawing(string Text, string? FontFamily, double FontSize, RgbaColor Foreground,
     RgbaColor? BackgroundColor = null, object? FontFamilyRequestIdentity = null,
-    TextAlignment Alignment = TextAlignment.Left, FontWeight Weight = FontWeight.Normal,
-    CapturedIcon? Icon = null, double TextOffset = 0, double IconSlotHeight = 16) : ControlDrawing
+    TextAlignment Alignment = TextAlignment.Left, FontWeight Weight = default,
+    CapturedIcon? Icon = null, double TextOffset = 0, double IconSlotHeight = 16, TextSpacing Spacing = default) : ControlDrawing
 {
     // Request identity tracks backend resolution, not the drawing's visual value.
     public bool Equals(LabelDrawing? other) => other is not null && Text == other.Text && FontFamily == other.FontFamily &&
-        FontSize.Equals(other.FontSize) && Foreground == other.Foreground && BackgroundColor == other.BackgroundColor && Alignment == other.Alignment && Weight == other.Weight &&
+        FontSize.Equals(other.FontSize) && Foreground == other.Foreground && BackgroundColor == other.BackgroundColor && Alignment == other.Alignment && Weight == other.Weight && Spacing == other.Spacing &&
         Equals(Icon, other.Icon) && TextOffset.Equals(other.TextOffset) && IconSlotHeight.Equals(other.IconSlotHeight);
 
     public override int GetHashCode()
     {
         var hash = new HashCode();
         hash.Add(Text); hash.Add(FontFamily); hash.Add(FontSize); hash.Add(Foreground);
-        hash.Add(BackgroundColor); hash.Add(Alignment); hash.Add(Weight); hash.Add(Icon); hash.Add(TextOffset); hash.Add(IconSlotHeight);
+        hash.Add(BackgroundColor); hash.Add(Alignment); hash.Add(Weight); hash.Add(Spacing); hash.Add(Icon); hash.Add(TextOffset); hash.Add(IconSlotHeight);
         return hash.ToHashCode();
     }
 
@@ -36,11 +62,11 @@ internal sealed record LabelDrawing(string Text, string? FontFamily, double Font
         if (BackgroundColor is { } background) context.FillRectangle(new LogicalBounds(0, 0, width, height), background);
         LabelDrawingGeometry.DrawIcon(context, Icon, 0, (height - IconSlotHeight) / 2, IconSlotHeight);
         context.DrawText(Text, FontFamily, FontSize, Foreground, new LogicalBounds(TextOffset, 0, Math.Max(0, width - TextOffset), height),
-            FontFamilyRequestIdentity, Alignment, Weight);
+            FontFamilyRequestIdentity, Alignment, Weight, spacing: Spacing);
     }
 }
 
-internal sealed record PreparedLabelDrawing(PreparedTextLayout Layout, RgbColor Foreground, RgbaColor? BackgroundColor = null,
+internal sealed record PreparedLabelDrawing(PreparedTextLayout Layout, RgbaColor Foreground, RgbaColor? BackgroundColor = null,
     TextAlignment Alignment = TextAlignment.Left, CapturedIcon? Icon = null, double TextOffset = 0, double IconSlotHeight = 16) : ControlDrawing
 {
     internal override void Draw(IControlDrawingContext context, double width, double height)
@@ -73,7 +99,7 @@ internal static class LabelDrawingGeometry
     }
 }
 
-internal sealed record PreparedInlineDrawing(PreparedInlineTextLayout Layout, IReadOnlyList<RgbColor> Palette,
+internal sealed record PreparedInlineDrawing(PreparedInlineTextLayout Layout, IReadOnlyList<RgbaColor> Palette,
     IReadOnlyList<RgbaColor?> Backgrounds, IReadOnlyList<bool> VisibleOwners) : ControlDrawing
 {
     internal override void Draw(IControlDrawingContext context, double width, double height)
@@ -88,7 +114,7 @@ internal sealed record PreparedInlineDrawing(PreparedInlineTextLayout Layout, IR
     }
 }
 
-internal sealed record RectangleDrawing(RgbColor Colour) : ControlDrawing
+internal sealed record RectangleDrawing(RgbaColor Colour) : ControlDrawing
 {
     internal override void Draw(IControlDrawingContext context, double width, double height) =>
         context.FillRectangle(new LogicalBounds(0, 0, width, height), Colour);
@@ -129,23 +155,8 @@ internal sealed record CustomControlDrawing(IReadOnlyList<CustomDrawingCommand> 
     private static void DrawRoundedBox(IControlDrawingContext context, CustomRoundedBox rounded,
         LogicalBounds bounds)
     {
-        RgbColor? bottomColour = rounded.BottomBorderColour ?? rounded.BorderColour;
-        if (rounded.BorderWidth <= 0 || bottomColour == rounded.BorderColour)
-        {
-            context.DrawRoundedBox(bounds, rounded.Radius, rounded.Background, rounded.BorderWidth,
-                rounded.BorderColour, bottomColour);
-            return;
-        }
-
-        // The backend rounded-box operation cannot represent different edge colours.
-        // Keep the lower edge's colour and curve consistent on both renderers.
-        if (rounded.Background is not null)
-            context.DrawRoundedBox(bounds, rounded.Radius, rounded.Background, 0, null, null);
-        var mainEdge = new CapturedBorderEdge(rounded.BorderWidth, rounded.BorderColour);
-        var bottomEdge = new CapturedBorderEdge(rounded.BorderWidth, bottomColour);
-        var decoration = new CapturedBoxDecoration(null, mainEdge, mainEdge, mainEdge, bottomEdge,
-            rounded.Radius);
-        RoundedBoxPainter.DrawDecoration(context, bounds, decoration, context.PixelScale);
+        ControlDrawing.DrawRoundedBox(context, bounds, rounded.Radius, rounded.Background,
+            rounded.BorderWidth, rounded.BorderColour, rounded.BottomBorderColour);
     }
 }
 
@@ -176,44 +187,75 @@ internal sealed record SequentialControlDrawing(IReadOnlyList<ControlDrawing> Dr
 internal sealed record RoundedOutlineDrawing(double CentreX, double CentreY,
     double OuterHalfWidth, double OuterHalfHeight, double OuterRadius,
     double InnerHalfWidth, double InnerHalfHeight, double InnerRadius, double StrokeWidth,
-    bool OuterContainsBounds, RgbColor Colour) : ControlDrawing
+    bool OuterContainsBounds, RgbaColor Colour) : ControlDrawing
 {
     internal override void Draw(IControlDrawingContext context, double width, double height)
     {
         var bounds = new LogicalBounds(0, 0, width, height);
-        if (context is IRoundedOutlineDrawingContext rounded)
+        if (Colour.A == byte.MaxValue && context is IRoundedOutlineDrawingContext rounded)
         {
             rounded.DrawRoundedOutline(bounds, CentreX, CentreY, OuterHalfWidth, OuterHalfHeight, OuterRadius,
-                InnerHalfWidth, InnerHalfHeight, InnerRadius, OuterContainsBounds, Colour);
+                InnerHalfWidth, InnerHalfHeight, InnerRadius, OuterContainsBounds,
+                new RgbColor(Colour.R, Colour.G, Colour.B));
             return;
         }
-        if (!OuterContainsBounds)
+        if (OuterContainsBounds)
         {
-            if (!TryRoundedBounds(CentreX, CentreY, OuterHalfWidth, OuterHalfHeight, out var outer)) return;
-            context.DrawRoundedBox(outer, OuterRadius, null, StrokeWidth, Colour, Colour);
-            return;
-        }
-        if (InnerHalfWidth <= 0 || InnerHalfHeight <= 0)
-        {
-            context.FillRectangle(bounds, Colour);
-            return;
-        }
-        if (CentreX + InnerHalfWidth <= 0 || CentreY + InnerHalfHeight <= 0 ||
-            CentreX - InnerHalfWidth >= width || CentreY - InnerHalfHeight >= height)
-        {
-            context.FillRectangle(bounds, Colour);
+            if (InnerHalfWidth <= 0 || InnerHalfHeight <= 0 ||
+                CentreX + InnerHalfWidth <= 0 || CentreY + InnerHalfHeight <= 0 ||
+                CentreX - InnerHalfWidth >= width || CentreY - InnerHalfHeight >= height)
+            {
+                context.FillRectangle(bounds, Colour);
+                return;
+            }
+
+            double requiredStroke = Math.Max(Math.Abs(CentreX), Math.Abs(width - CentreX)) +
+                Math.Max(Math.Abs(CentreY), Math.Abs(height - CentreY)) + 1;
+            double normalizedHalfWidth = InnerHalfWidth + requiredStroke;
+            double normalizedHalfHeight = InnerHalfHeight + requiredStroke;
+            double normalizedRadius = InnerRadius + requiredStroke;
+            if (!double.IsFinite(requiredStroke) || !double.IsFinite(normalizedHalfWidth) ||
+                !double.IsFinite(normalizedHalfHeight) || !double.IsFinite(normalizedRadius)) return;
+
+            if (Colour.A != byte.MaxValue)
+            {
+                if (!TryRoundedBounds(CentreX, CentreY, InnerHalfWidth, InnerHalfHeight, out var innerBounds)) return;
+                RoundedBoxContour inner = RoundedBoxContour.FromUniformRadius(innerBounds, InnerRadius);
+                RoundedBoxContour outer = TryRoundedBounds(CentreX, CentreY, normalizedHalfWidth,
+                    normalizedHalfHeight, out var normalizedBounds)
+                    ? RoundedBoxContour.FromUniformRadius(normalizedBounds, normalizedRadius)
+                    : RoundedBoxContour.FromUniformRadius(bounds, 0);
+                RoundedBoxPainter.DrawOutline(context, outer, inner, bounds, Colour, context.PixelScale);
+                return;
+            }
+
+            if (!TryRoundedBounds(CentreX, CentreY, normalizedHalfWidth, normalizedHalfHeight, out var normalized)) return;
+            context.DrawRoundedBox(normalized, normalizedRadius, null, requiredStroke,
+                new RgbColor(Colour.R, Colour.G, Colour.B), new RgbColor(Colour.R, Colour.G, Colour.B));
             return;
         }
 
-        double requiredStroke = Math.Max(Math.Abs(CentreX), Math.Abs(width - CentreX)) +
-            Math.Max(Math.Abs(CentreY), Math.Abs(height - CentreY)) + 1;
-        double normalizedHalfWidth = InnerHalfWidth + requiredStroke;
-        double normalizedHalfHeight = InnerHalfHeight + requiredStroke;
-        double normalizedRadius = InnerRadius + requiredStroke;
-        if (!double.IsFinite(requiredStroke) || !double.IsFinite(normalizedHalfWidth) ||
-            !double.IsFinite(normalizedHalfHeight) || !double.IsFinite(normalizedRadius) ||
-            !TryRoundedBounds(CentreX, CentreY, normalizedHalfWidth, normalizedHalfHeight, out var normalized)) return;
-        context.DrawRoundedBox(normalized, normalizedRadius, null, requiredStroke, Colour, Colour);
+        if (Colour.A == byte.MaxValue)
+        {
+            if (!TryRoundedBounds(CentreX, CentreY, OuterHalfWidth, OuterHalfHeight, out var outerBounds)) return;
+            context.DrawRoundedBox(outerBounds, OuterRadius, null, StrokeWidth,
+                new RgbColor(Colour.R, Colour.G, Colour.B), new RgbColor(Colour.R, Colour.G, Colour.B));
+            return;
+        }
+
+        if (Colour.A != byte.MaxValue)
+        {
+            RoundedBoxContour inner = default;
+            if (!TryRoundedBounds(CentreX, CentreY, OuterHalfWidth, OuterHalfHeight, out var outerBounds)) return;
+            RoundedBoxContour outer = RoundedBoxContour.FromUniformRadius(outerBounds, OuterRadius);
+            if (InnerHalfWidth > 0 && InnerHalfHeight > 0)
+            {
+                if (!TryRoundedBounds(CentreX, CentreY, InnerHalfWidth, InnerHalfHeight, out var innerBounds)) return;
+                inner = RoundedBoxContour.FromUniformRadius(innerBounds, InnerRadius);
+            }
+            RoundedBoxPainter.DrawOutline(context, outer, inner, bounds, Colour, context.PixelScale);
+            return;
+        }
 
         static bool TryRoundedBounds(double x, double y, double halfWidth, double halfHeight, out LogicalBounds result)
         {
@@ -235,6 +277,14 @@ internal sealed record RoundedOutlineDrawing(double CentreX, double CentreY,
             catch (ArgumentOutOfRangeException) { result = default; return false; }
         }
     }
+}
+
+internal sealed record ContourOutlineDrawing(RoundedBoxContour Outer, RoundedBoxContour Inner,
+    RgbaColor Colour) : ControlDrawing
+{
+    internal override void Draw(IControlDrawingContext context, double width, double height) =>
+        RoundedBoxPainter.DrawOutline(context, Outer, Inner,
+            new LogicalBounds(0, 0, width, height), Colour, context.PixelScale);
 }
 
 internal sealed record TreeViewBranchGuidesDrawing(IReadOnlyList<LogicalBounds> Cores,
@@ -274,14 +324,14 @@ internal sealed record ImageDrawing(CapturedIcon? Source, ImageFit Fit = ImageFi
 internal readonly record struct ButtonLeadingArtwork(DecodedRasterImage? Image, CapturedIcon? FallbackImage,
     double IconLeading, double IconSize, double TextOffset);
 
-internal sealed record ButtonDrawing(string Caption, RgbColor Foreground, double FontSize, RgbaColor? BackgroundColor,
+internal sealed record ButtonDrawing(string Caption, RgbaColor Foreground, double FontSize, RgbaColor? BackgroundColor,
     string? FontFamily = null, TextAlignment Alignment = TextAlignment.Left, bool? CheckState = null,
-    FontWeight Weight = FontWeight.Normal,
+    FontWeight Weight = default,
     CapturedIcon? Icon = null, double? CaptionAdvance = null, bool IconSlotReserved = false,
     ChoiceArtworkState? ChoiceArtwork = null, double IconSlotWidth = 20, double IconSlotHeight = 16,
     ButtonLeadingArtwork? LeadingArtwork = null,
     CapturedIcon? ButtonArtworkImage = null, bool UsesButtonArtwork = false,
-    (double Width, double Height)? ButtonArtworkExtent = null,
+    (double Width, double Height)? ButtonArtworkExtent = null, TextSpacing Spacing = default,
     bool SuppressCaptionText = false) : ControlDrawing
 {
     internal double GetCaptionTextOffset(double width)
@@ -312,7 +362,7 @@ internal sealed record ButtonDrawing(string Caption, RgbColor Foreground, double
         if (CheckState is { } checkedValue)
         {
             var marker = new CheckBoxDrawing(checkedValue, false, false, Foreground,
-                new RgbColor(80, 160, 220), null, ChoiceArtwork);
+                new RgbaColor(80, 160, 220, byte.MaxValue), null, ChoiceArtwork);
             marker.DrawAt(context, markerBounds);
         }
         double rowTextOffset = 0;
@@ -372,19 +422,19 @@ internal sealed record ButtonDrawing(string Caption, RgbColor Foreground, double
             return;
         }
         context.DrawText(Caption, FontFamily, FontSize, Foreground, bounds,
-            alignment: alignment, fontWeight: Weight, verticalCenter: verticalCenter);
+            alignment: alignment, fontWeight: Weight, verticalCenter: verticalCenter, spacing: Spacing);
     }
 
 }
 
-internal sealed record ToggleButtonDrawing(string Caption, RgbColor Foreground, double FontSize, RgbaColor? BackgroundColor,
+internal sealed record ToggleButtonDrawing(string Caption, RgbaColor Foreground, double FontSize, RgbaColor? BackgroundColor,
     string? FontFamily, TextAlignment Alignment, bool IsChecked, bool IsPressed, bool HasFocus, FontWeight Weight,
-    RgbColor PressedMarkColor, RgbColor FocusMarkColor, RgbColor CheckedDarkMarkInk, RgbColor CheckedLightMarkInk, double CheckedMarkHeight,
-    double PressedStripThickness = 2, double FocusInset = 1, double FocusEdge = 1) : ControlDrawing
+    RgbaColor PressedMarkColor, RgbaColor FocusMarkColor, RgbColor CheckedDarkMarkInk, RgbColor CheckedLightMarkInk, double CheckedMarkHeight,
+    double PressedStripThickness = 2, double FocusInset = 1, double FocusEdge = 1, TextSpacing Spacing = default) : ControlDrawing
 {
-    internal ToggleButtonDrawing(string caption, RgbColor foreground, double fontSize, RgbaColor? backgroundColor,
+    internal ToggleButtonDrawing(string caption, RgbaColor foreground, double fontSize, RgbaColor? backgroundColor,
         string? fontFamily, TextAlignment alignment, bool IsChecked, bool IsPressed, bool HasFocus,
-        FontWeight Weight = FontWeight.Normal, RgbColor PressedMarkColor = default, RgbColor FocusMarkColor = default)
+        FontWeight Weight = default, RgbaColor PressedMarkColor = default, RgbaColor FocusMarkColor = default)
         : this(caption, foreground, fontSize, backgroundColor, fontFamily, alignment, IsChecked, IsPressed, HasFocus, Weight,
             PressedMarkColor, FocusMarkColor, FrameworkStyleDefaults.ToggleCheckedDarkMarkInkValue,
             FrameworkStyleDefaults.ToggleCheckedLightMarkInkValue, FrameworkStyleDefaults.ToggleCheckedMarkHeightPixels) { }
@@ -405,7 +455,7 @@ internal sealed record ToggleButtonDrawing(string Caption, RgbColor Foreground, 
             context.FillRectangle(new LogicalBounds(0, Math.Max(0, height - PressedStripThickness), width, Math.Min(PressedStripThickness, height)), PressedMarkColor);
         }
         if (Caption.Length != 0) context.DrawText(Caption, FontFamily, FontSize, Foreground, bounds,
-            alignment: Alignment, fontWeight: Weight, verticalCenter: true);
+            alignment: Alignment, fontWeight: Weight, verticalCenter: true, spacing: Spacing);
         if (HasFocus && width > FocusInset * 2 && height > FocusInset * 2 && FocusEdge > 0)
         {
             context.FillRectangle(new LogicalBounds(FocusInset, FocusInset, width - FocusInset * 2, FocusEdge), FocusMarkColor);
@@ -419,16 +469,16 @@ internal sealed record ToggleButtonDrawing(string Caption, RgbColor Foreground, 
     }
 }
 
-internal sealed record LinkLabelDrawing(string Text, RgbColor Foreground, double FontSize, RgbaColor? BackgroundColor,
+internal sealed record LinkLabelDrawing(string Text, RgbaColor Foreground, double FontSize, RgbaColor? BackgroundColor,
     string? FontFamily, bool IsPressed, bool HasFocus, TextAlignment Alignment, FontWeight Weight,
-    double IdleUnderlineThickness, double PressedUnderlineThickness, RgbColor FocusMarkColor,
-    double FocusInset = 1, double FocusEdge = 1) : ControlDrawing
+    double IdleUnderlineThickness, double PressedUnderlineThickness, RgbaColor FocusMarkColor,
+    double FocusInset = 1, double FocusEdge = 1, TextSpacing Spacing = default) : ControlDrawing
 {
     internal override void Draw(IControlDrawingContext context, double width, double height)
     {
         var bounds = new LogicalBounds(0, 0, width, height);
         if (BackgroundColor is { } background) context.FillRectangle(bounds, background);
-        context.DrawText(Text, FontFamily, FontSize, Foreground, bounds, alignment: Alignment, fontWeight: Weight);
+        context.DrawText(Text, FontFamily, FontSize, Foreground, bounds, alignment: Alignment, fontWeight: Weight, spacing: Spacing);
         if (width > 0 && height > 0)
         {
             double edge = IsPressed ? PressedUnderlineThickness : IdleUnderlineThickness;
@@ -447,10 +497,10 @@ internal sealed record LinkLabelDrawing(string Text, RgbColor Foreground, double
     }
 }
 
-internal sealed record DropDownListDrawing(string Caption, string? FontFamily, double FontSize, RgbColor Foreground,
-    RgbaColor? BackgroundColor, bool IsPressed, FontWeight Weight = FontWeight.Normal,
+internal sealed record DropDownListDrawing(string Caption, string? FontFamily, double FontSize, RgbaColor Foreground,
+    RgbaColor? BackgroundColor, bool IsPressed, FontWeight Weight = default,
     CapturedBoxDecoration? DirectBorder = null, double ArrowWidth = 28, double TextLeadingInset = 6,
-    double TextTrailingReserve = 2) : ControlDrawing
+    double TextTrailingReserve = 2, TextSpacing Spacing = default) : ControlDrawing
 {
     internal override void Draw(IControlDrawingContext context, double width, double height)
     {
@@ -461,7 +511,7 @@ internal sealed record DropDownListDrawing(string Caption, string? FontFamily, d
         var textBounds = new LogicalBounds(TextLeadingInset, 1,
             Math.Max(0, width - arrowWidth - TextLeadingInset - TextTrailingReserve), Math.Max(0, height - 2));
         if (Caption.Length != 0) context.DrawText(Caption, FontFamily, FontSize, Foreground, textBounds,
-            fontWeight: Weight, verticalCenter: true);
+            fontWeight: Weight, verticalCenter: true, spacing: Spacing);
         double centreX = width - arrowWidth / 2;
         double centreY = height / 2;
         double direction = IsPressed ? -1 : 1;
@@ -473,8 +523,8 @@ internal sealed record DropDownListDrawing(string Caption, string? FontFamily, d
     }
 }
 
-internal sealed record CheckBoxDrawing(bool IsChecked, bool IsPressed, bool HasFocus, RgbColor Foreground,
-    RgbColor FocusOutlineColor, RgbaColor? BackgroundColor, ChoiceArtworkState? ChoiceArtwork = null,
+internal sealed record CheckBoxDrawing(bool IsChecked, bool IsPressed, bool HasFocus, RgbaColor Foreground,
+    RgbaColor FocusOutlineColor, RgbaColor? BackgroundColor, ChoiceArtworkState? ChoiceArtwork = null,
     double MarkerSize = 20, double MarkerInset = 2, double MarkerEdge = 1, double MarkExtent = 12,
     double FocusEdge = 1, bool IsIndeterminate = false, bool IsSwitch = false) : ControlDrawing
 {
@@ -495,13 +545,26 @@ internal sealed record CheckBoxDrawing(bool IsChecked, bool IsPressed, bool HasF
         if (ChoiceArtwork is { CanDrawChoiceFace: true } art && art.Edge is { } choiceEdge &&
             (art.Face.HasValue || art.Mark.HasValue || art.MenuMark.HasValue))
         {
-            if (art.PaintOwnerBackground && art.ExplicitBackground && BackgroundColor is { } authoredBackground)
-                context.FillRectangle(box, authoredBackground);
-            if (!art.ExplicitBackground && art.Face is { } face) context.FillRectangle(box, face);
-            ChoiceMarkGeometry.DrawCheckBoxFrame(context, box, choiceEdge, art.FarEdge ?? choiceEdge, MarkerEdge);
+            RgbaColor? fill = art.ExplicitBackground && art.PaintOwnerBackground ? BackgroundColor : null;
+            if (!art.ExplicitBackground && art.Face is { } face)
+                fill = ToOpaque(face);
+            RgbColor farEdge = art.FarEdge ?? choiceEdge;
+            if (art.MarkerRadius > 0)
+            {
+                var near = new CapturedBorderEdge(MarkerEdge, ToOpaque(choiceEdge));
+                var far = new CapturedBorderEdge(MarkerEdge, ToOpaque(farEdge));
+                var decoration = new CapturedBoxDecoration(fill, near, far, near, far, art.MarkerRadius);
+                RoundedBoxPainter.DrawDecoration(context, box, decoration, context.PixelScale);
+            }
+            else
+            {
+                if (fill is { } faceFill) context.FillRectangle(box, faceFill);
+                ChoiceMarkGeometry.DrawCheckBoxFrame(context, box, choiceEdge, farEdge, MarkerEdge);
+            }
             if (IsChecked && !IsIndeterminate && ChoiceArtwork is not { HasMarkImage: true })
             {
-                RgbColor mark = art.ExplicitForeground ? Foreground : art.MenuMark ?? art.Mark ?? Foreground;
+                RgbaColor mark = art.ExplicitForeground ? Foreground :
+                    art.MenuMark is { } menuMark ? ToOpaque(menuMark) : art.Mark is { } authoredMark ? ToOpaque(authoredMark) : Foreground;
                 double unit = Math.Min(box.Width, box.Height) / 12;
                 if (unit > 0) ChoiceMarkGeometry.DrawTick(context, box, unit, mark);
             }
@@ -548,8 +611,8 @@ internal sealed record CheckBoxDrawing(bool IsChecked, bool IsPressed, bool HasF
             double markSize = Math.Min(MarkExtent * 0.8, Math.Max(0, Math.Min(box.Width, box.Height) - 4));
             if (markSize > 0)
             {
-                RgbColor mark = ChoiceArtwork is { CanDrawChoiceFace: true, Mark: { } colour } mixedArtwork && !mixedArtwork.ExplicitForeground
-                    ? colour : Foreground;
+                RgbaColor mark = ChoiceArtwork is { CanDrawChoiceFace: true, Mark: { } colour } mixedArtwork && !mixedArtwork.ExplicitForeground
+                    ? ToOpaque(colour) : Foreground;
                 context.FillRectangle(new LogicalBounds(box.X + (box.Width - markSize) / 2,
                     box.Y + (box.Height - markSize) / 2, markSize, markSize), mark);
             }
@@ -580,34 +643,34 @@ internal sealed record CheckBoxDrawing(bool IsChecked, bool IsPressed, bool HasF
         var track = new LogicalBounds(x, y, width, height);
         ChoiceArtworkState? art = ChoiceArtwork;
         bool canDrawThemeFace = art is { CanDrawChoiceFace: true };
-        RgbColor edge = canDrawThemeFace ? art?.Edge ?? Foreground : Foreground;
+        RgbaColor edge = canDrawThemeFace && art?.Edge is { } authoredEdge ? ToOpaque(authoredEdge) : Foreground;
         RgbaColor? background = art?.ExplicitBackground == true ? BackgroundColor : null;
         RgbColor? trackColour = canDrawThemeFace && art?.ExplicitBackground != true
             ? !IsIndeterminate && IsChecked ? art?.Mark ?? art?.Face : art?.Face
             : null;
         if (trackColour is { } trackFill)
             background = new RgbaColor(trackFill.R, trackFill.G, trackFill.B, byte.MaxValue);
-        RgbColor thumbColour = canDrawThemeFace && art is { ExplicitForeground: false }
-            ? art?.FarEdge ?? art?.Face ?? Foreground
+        RgbaColor thumbColour = canDrawThemeFace && art is { ExplicitForeground: false }
+            ? art?.FarEdge is { } authoredFarEdge ? ToOpaque(authoredFarEdge) :
+                art?.Face is { } authoredFace ? ToOpaque(authoredFace) : Foreground
             : Foreground;
         double edgeWidth = MarkerEdge * scale;
-        context.DrawRoundedBox(track, height / 2,
-            background, edgeWidth, edge, edge);
+        DrawRoundedBox(context, track, height / 2, background, edgeWidth, edge, edge);
         double thumbX = IsIndeterminate
             ? x + (width - thumb) / 2
             : IsChecked ? x + width - inset - thumb : x + inset;
         var thumbBounds = new LogicalBounds(thumbX, y + inset, thumb, thumb);
         bool focusThumb = HasFocus && FocusEdge > 0;
-        context.DrawRoundedBox(thumbBounds, thumb / 2,
-            new RgbaColor(thumbColour.R, thumbColour.G, thumbColour.B, byte.MaxValue),
+        DrawRoundedBox(context, thumbBounds, thumb / 2,
+            thumbColour,
             focusThumb ? FocusEdge * scale : edgeWidth,
             focusThumb ? FocusOutlineColor : edge, focusThumb ? FocusOutlineColor : edge);
         if (IsIndeterminate)
         {
             double luminance = thumbColour.R * 0.2126 + thumbColour.G * 0.7152 + thumbColour.B * 0.0722;
-            RgbColor dashColour = luminance >= 128
-                ? new RgbColor(0, 0, 0)
-                : new RgbColor(byte.MaxValue, byte.MaxValue, byte.MaxValue);
+            RgbaColor dashColour = luminance >= 128
+                ? new RgbaColor(0, 0, 0, byte.MaxValue)
+                : new RgbaColor(byte.MaxValue, byte.MaxValue, byte.MaxValue, byte.MaxValue);
             double dashWidth = 6 * scale;
             double dashHeight = 2 * scale;
             context.DrawRoundedBox(new LogicalBounds(thumbBounds.X + (thumb - dashWidth) / 2,
@@ -618,7 +681,7 @@ internal sealed record CheckBoxDrawing(bool IsChecked, bool IsPressed, bool HasF
     }
 }
 
-internal sealed record RadioButtonDrawing(bool IsChecked, bool IsPressed, bool HasFocus, RgbColor Foreground,
+internal sealed record RadioButtonDrawing(bool IsChecked, bool IsPressed, bool HasFocus, RgbaColor Foreground,
     RgbaColor? BackgroundColor, ChoiceArtworkState? ChoiceArtwork = null,
     double MarkerSize = 20, double MarkerInset = 2, double MarkerEdge = 1, double MarkExtent = 10,
     double FocusInset = 0.5, double FocusEdge = 1, RgbColor? FocusFallback = null) : ControlDrawing
@@ -630,15 +693,17 @@ internal sealed record RadioButtonDrawing(bool IsChecked, bool IsPressed, bool H
         double inset = Math.Min(MarkerInset, side / 4);
         var marker = new LogicalBounds(inset, inset, Math.Max(0, side - inset * 2), Math.Max(0, side - inset * 2));
         if (marker.Width <= 0 || marker.Height <= 0) return;
-        RgbColor edge = IsPressed ? new RgbColor((byte)(Foreground.R / 2), (byte)(Foreground.G / 2), (byte)(Foreground.B / 2)) : Foreground;
+        RgbaColor edge = IsPressed
+            ? new RgbaColor((byte)(Foreground.R / 2), (byte)(Foreground.G / 2), (byte)(Foreground.B / 2), Foreground.A)
+            : Foreground;
         if (ChoiceArtwork is { CanDrawChoiceFace: true } art && art.Edge is { } choiceEdge && art.Face is { } choiceFace)
         {
             context.DrawRoundedBox(marker, Math.Min(marker.Width, marker.Height) / 2,
                 art.ExplicitBackground ? BackgroundColor : new RgbaColor(choiceFace.R, choiceFace.G, choiceFace.B, 255),
                 MarkerEdge, choiceEdge, choiceEdge);
-            edge = choiceEdge;
+            edge = ToOpaque(choiceEdge);
         }
-        else context.DrawRoundedBox(marker, Math.Min(marker.Width, marker.Height) / 2, BackgroundColor, MarkerEdge, edge, edge);
+        else DrawRoundedBox(context, marker, Math.Min(marker.Width, marker.Height) / 2, BackgroundColor, MarkerEdge, edge, edge);
         if (IsChecked && ChoiceArtwork is { HasMarkImage: true } imageArtwork)
         {
             if (imageArtwork.MarkImage is { } image)
@@ -658,8 +723,8 @@ internal sealed record RadioButtonDrawing(bool IsChecked, bool IsPressed, bool H
             double dot = Math.Min(MarkExtent, Math.Min(marker.Width, marker.Height) - 6);
             if (dot > 0)
             {
-                RgbColor check = ChoiceArtwork is { CanDrawChoiceFace: true, Mark: { } mark } checkedArtwork
-                    ? checkedArtwork.ExplicitForeground ? Foreground : mark : edge;
+                RgbaColor check = ChoiceArtwork is { CanDrawChoiceFace: true, Mark: { } mark } checkedArtwork
+                    ? checkedArtwork.ExplicitForeground ? Foreground : ToOpaque(mark) : edge;
                 ChoiceMarkGeometry.DrawRadioDot(context, side, dot, check);
             }
         }
@@ -675,8 +740,6 @@ internal sealed record RadioButtonDrawing(bool IsChecked, bool IsPressed, bool H
 
 internal static class ChoiceMarkGeometry
 {
-    private static readonly (int X, int Y)[] Tick = [(1, 5), (2, 6), (3, 7), (4, 8), (5, 7), (6, 6), (7, 5), (8, 4), (9, 3), (10, 2)];
-
     internal static void DrawCheckBoxFrame(IControlDrawingContext context, LogicalBounds bounds, RgbColor edge, RgbColor lower, double edgeWidth = 1)
     {
         double unit = Math.Min(edgeWidth, Math.Min(bounds.Width, bounds.Height));
@@ -687,22 +750,33 @@ internal static class ChoiceMarkGeometry
         context.FillRectangle(new LogicalBounds(bounds.Right - unit, bounds.Y, unit, bounds.Height), lower);
     }
 
-    internal static void DrawTick(IControlDrawingContext context, LogicalBounds bounds, double unit, RgbColor colour)
+    internal static void DrawTick(IControlDrawingContext context, LogicalBounds bounds, double unit, RgbaColor colour)
     {
-        foreach (var (x, y) in Tick)
-            context.FillRectangle(new LogicalBounds(bounds.X + x * unit, bounds.Y + y * unit,
-                2 * unit, 2 * unit), colour);
+        ReadOnlySpan<(int Row, int Left, int Right)> spans =
+        [
+            (2, 10, 12),
+            (3, 9, 12),
+            (4, 8, 11),
+            (5, 1, 3), (5, 7, 10),
+            (6, 1, 4), (6, 6, 9),
+            (7, 2, 8),
+            (8, 3, 7),
+            (9, 4, 6)
+        ];
+        foreach ((int row, int left, int right) in spans)
+            context.FillRectangle(new LogicalBounds(bounds.X + left * unit, bounds.Y + row * unit,
+                (right - left) * unit, unit), colour);
     }
 
-    internal static void DrawRadioDot(IControlDrawingContext context, double side, double dot, RgbColor colour)
+    internal static void DrawRadioDot(IControlDrawingContext context, double side, double dot, RgbaColor colour)
     {
         double x = (side - dot) / 2, y = (side - dot) / 2;
         context.DrawRoundedBox(new LogicalBounds(x, y, dot, dot), dot / 2,
-            new RgbaColor(colour.R, colour.G, colour.B, byte.MaxValue), 0, null, null);
+            colour, 0, null, null);
     }
 }
 
-internal sealed record SliderDrawing(int Value, int Minimum, int Maximum, RgbColor Foreground, RgbColor TrackColor,
+internal sealed record SliderDrawing(int Value, int Minimum, int Maximum, RgbaColor Foreground, RgbColor TrackColor,
     CapturedBoxDecoration? CompiledFace = null,
     RgbColor? TrackTopEdgeColor = null, RgbColor? TrackBottomEdgeColor = null,
     double ThumbSize = 16, double TrackThickness = 4) : ControlDrawing
@@ -731,7 +805,7 @@ internal sealed record SliderDrawing(int Value, int Minimum, int Maximum, RgbCol
         if (track.Height > 1 && bottomEdge is { } bottom) context.FillRectangle(new LogicalBounds(track.X, track.Bottom - 1, track.Width, 1), bottom);
     }
 
-    internal static void DrawThumb(IControlDrawingContext context, LogicalBounds thumb, RgbColor foreground,
+    internal static void DrawThumb(IControlDrawingContext context, LogicalBounds thumb, RgbaColor foreground,
         CapturedBoxDecoration? face)
     {
         if (face is { } decoration)
@@ -780,7 +854,7 @@ internal static class SliderTrackGeometry
 }
 
 internal sealed record RangeSliderDrawing(int LowerValue, int UpperValue, int Minimum, int Maximum,
-    int ActiveEnd, RgbColor Foreground, RgbColor TrackColor, RgbColor FocusColour,
+    int ActiveEnd, RgbaColor Foreground, RgbColor TrackColor, RgbColor FocusColour,
     CapturedBoxDecoration? CompiledFace, RgbColor? TrackTopEdgeColor, RgbColor? TrackBottomEdgeColor,
     double ThumbSize, double TrackThickness, bool HasFocus) : ControlDrawing
 {
@@ -792,7 +866,8 @@ internal sealed record RangeSliderDrawing(int LowerValue, int UpperValue, int Mi
         double lower = SliderTrackGeometry.ThumbCentre(LowerValue, Minimum, Maximum, width, ThumbSize);
         double upper = SliderTrackGeometry.ThumbCentre(UpperValue, Minimum, Maximum, width, ThumbSize);
         double thumbY = Math.Max(0, (height - Math.Min(ThumbSize, height)) / 2);
-        RgbColor activeMark = FocusColour == Foreground ? TrackColor : FocusColour;
+        RgbColor activeMark = Foreground.A == byte.MaxValue && Foreground.R == TrackColor.R &&
+            Foreground.G == TrackColor.G && Foreground.B == TrackColor.B ? TrackColor : FocusColour;
         var selection = new LogicalBounds(Math.Min(lower, upper), Math.Max(0, (height - TrackThickness) / 2),
             Math.Max(0, upper - lower), Math.Min(TrackThickness, height));
         context.FillRectangle(selection, Foreground);
@@ -823,16 +898,16 @@ internal sealed record RangeSliderDrawing(int LowerValue, int UpperValue, int Mi
     }
 }
 
-internal sealed record TextEditorDrawing(string Text, int Anchor, int Caret, bool HasFocus, RgbColor Foreground,
+internal sealed record TextEditorDrawing(string Text, int Anchor, int Caret, bool HasFocus, RgbaColor Foreground,
     RgbaColor? BackgroundColor, RgbColor FrameColor, RgbColor SelectionBackgroundColor, double ScrollX, double ScrollY,
     TextEditorGeometry Geometry, string Placeholder, TextEditorGeometry? PlaceholderGeometry,
     TextEditorHighlightingSnapshot? HighlightingSnapshot = null, int CaretVisualLine = -1,
     bool ShowVerticalScrollBar = false, bool ShowHorizontalScrollBar = false,
-    RgbColor? ScrollBarThumbColour = null, CapturedBoxDecoration? CompiledScrollBarFace = null,
+    RgbaColor? ScrollBarThumbColour = null, CapturedBoxDecoration? CompiledScrollBarFace = null,
     RgbColor? FarEdgeColor = null, ScrollBarPaintStyle? ScrollBarPaint = null,
     RoundedBoxContour? RoundedFrameContour = null,
     TextEditorScrollBarMetrics? ScrollBarMetrics = null,
-    RgbColor? CaretColor = null, double CaretWidth = 0, RgbColor? PlaceholderForeground = null,
+    RgbaColor? CaretColor = null, double CaretWidth = 0, RgbaColor? PlaceholderForeground = null,
     RgbColor? SelectionForegroundColor = null, double FrameWidth = 0,
     RoundedBoxContour? RoundedContentClip = null) : ControlDrawing
 {
@@ -963,8 +1038,8 @@ internal sealed record TextEditorDrawing(string Text, int Anchor, int Caret, boo
         TextEditorScrollBarMetrics metrics = ScrollBarMetrics ?? TextEditorScrollBarMetrics.CompiledDefaults;
         double edge = Math.Min(FrameWidth, Math.Min(width, height));
         if (edge > 0 && RoundedFrameContour is { } roundedFrame)
-            RoundedBoxPainter.DrawEditorFrame(context, roundedFrame, edge, FrameColor, FrameColor,
-                FarEdgeColor ?? FrameColor, FarEdgeColor ?? FrameColor);
+            RoundedBoxPainter.DrawEditorFrame(context, roundedFrame, edge, ToOpaque(FrameColor), ToOpaque(FrameColor),
+                ToOpaque(FarEdgeColor ?? FrameColor), ToOpaque(FarEdgeColor ?? FrameColor));
         else if (edge > 0 && FarEdgeColor is { } farEdgeColor)
         {
             context.FillRectangle(new LogicalBounds(0, 0, width, edge), border);
@@ -1023,8 +1098,8 @@ internal sealed record TextEditorDrawing(string Text, int Anchor, int Caret, boo
             : new(track.X, track.Y, track.Width, Math.Min(metrics.SeparatorWidth, track.Height));
         if (separator.Width > 0 && separator.Height > 0) context.FillRectangle(separator, FrameColor);
         if (thumb.Width <= 0 || thumb.Height <= 0) return;
-        ScrollBarDrawing.DrawThumb(context, track, thumb, orientation, ScrollBarPaint,
-            ScrollBarThumbColour ?? FrameworkStyleDefaults.Foreground, CompiledScrollBarFace);
+        RgbaColor thumbColour = ScrollBarThumbColour ?? FrameworkStyleDefaults.Foreground;
+        ScrollBarDrawing.DrawThumb(context, track, thumb, orientation, ScrollBarPaint, thumbColour, CompiledScrollBarFace);
     }
 }
 
@@ -1115,20 +1190,45 @@ internal sealed record PreviewDrawing(ControlFrame Frame, LogicalBounds Viewport
     }
 }
 
-internal readonly record struct CapturedBorderEdge(double Width, RgbColor? Colour);
+internal readonly record struct CapturedBorderEdge(double Width, RgbaColor? Colour);
 internal sealed record CapturedBoxDecoration(RgbaColor? Background, CapturedBorderEdge Left, CapturedBorderEdge Right,
-    CapturedBorderEdge Top, CapturedBorderEdge Bottom, double Radius = 0, InsetBoxShadow? Shadow = null,
-    CssVerticalGradient? BackgroundImage = null,
+    CapturedBorderEdge Top, CapturedBorderEdge Bottom, BorderRadii Radii, BoxShadow? Shadow = null,
+    CssGradient? BackgroundImage = null,
     GradientPainter.RoundedCorners RoundedCorners = GradientPainter.RoundedCorners.All,
-    LogicalBounds? TopBorderOpening = null, bool AlignRoundedContourToPixels = false);
+    LogicalBounds? TopBorderOpening = null, bool AlignRoundedContourToPixels = false)
+{
+    internal CapturedBoxDecoration(RgbaColor? Background, CapturedBorderEdge Left, CapturedBorderEdge Right,
+        CapturedBorderEdge Top, CapturedBorderEdge Bottom, double Radius = 0, BoxShadow? Shadow = null,
+        CssGradient? BackgroundImage = null,
+        GradientPainter.RoundedCorners RoundedCorners = GradientPainter.RoundedCorners.All,
+        LogicalBounds? TopBorderOpening = null, bool AlignRoundedContourToPixels = false)
+        : this(Background, Left, Right, Top, Bottom, new BorderRadii(Radius), Shadow, BackgroundImage,
+            RoundedCorners, TopBorderOpening, AlignRoundedContourToPixels)
+    {
+    }
+
+    internal double Radius => Radii.IsUniform ? Radii.TopLeft : 0;
+    internal bool HasRoundedCorners => Radii.IsRounded;
+}
 internal readonly record struct CapturedFocusOutline(LogicalBounds Bounds, OutlineStyle Outline,
-    double Offset, double Radius, RgbColor? FarEdgeColour = null);
+    double Offset, BorderRadii Radii, RgbaColor? FarEdgeColour = null);
 internal sealed record CapturedRoundedClip(RoundedBoxContour Value);
 internal readonly record struct CapturedControl(ControlDrawing? Drawing, LogicalBounds Bounds, LogicalBounds ContentBounds,
     CapturedBoxDecoration? Decoration, bool ForceDrawWhenOffscreen, LogicalBounds Clip, UiNode? Origin = null,
-    CapturedRoundedClip? RoundedClipReference = null)
+    CapturedRoundedClip? RoundedClipReference = null, IReadOnlyList<CapturedOpacityGroup>? OpacityGroups = null,
+    DisplayTransform? Transform = null)
 {
     internal RoundedBoxContour? RoundedClip => RoundedClipReference?.Value;
+}
+
+internal readonly record struct CapturedOpacityGroup(UiElement Owner, double Opacity,
+    double FilterX = 0, double FilterY = 0, double BackdropX = 0, double BackdropY = 0,
+    RoundedBoxContour Panel = default, LogicalBounds? Clip = null)
+{
+    internal bool HasFilterSampling => FilterX > 0 || FilterY > 0;
+    internal bool HasBackdropSampling => BackdropX > 0 || BackdropY > 0;
+    internal bool HasBlurSampling => HasFilterSampling || HasBackdropSampling;
+    internal bool RequiresIsolation => Opacity < 1 || HasBlurSampling;
 }
 
 internal readonly record struct CaretDamageCandidate(ControlCoordinator Owner, TextBox Control, long AttachmentVersion,
@@ -1189,8 +1289,44 @@ internal sealed class ControlFrame : ICapturedDrawingFrame
     internal IEnumerable<CapturedControl> ForDrawing(LogicalBounds viewport)
     {
         foreach (var control in _drawOrder)
-            if (control.ForceDrawWhenOffscreen || control.Clip.Intersects(viewport) && control.Bounds.Intersects(viewport))
+        {
+            DisplayTransform transform = control.Transform ?? DisplayTransform.Identity;
+            LogicalBounds hostClip = transform.Map(control.Clip);
+            LogicalBounds hostInk = transform.Map(BoxShadowPainter.InkBounds(control.Bounds, control.Decoration));
+            if (control.OpacityGroups is { } groups)
+            {
+                foreach (CapturedOpacityGroup group in groups)
+                {
+                    if (group.HasBackdropSampling)
+                        hostInk = hostInk.Width <= 0 || hostInk.Height <= 0
+                            ? group.Panel.Bounds : UnionBounds(hostInk, group.Panel.Bounds);
+                    hostInk = ExpandWithinViewport(hostInk, group.FilterX * 3,
+                        group.FilterY * 3, viewport);
+                }
+            }
+            if (control.ForceDrawWhenOffscreen || hostClip.Intersects(viewport) && hostInk.Intersects(viewport))
                 yield return control;
+        }
+
+    }
+
+    private static LogicalBounds UnionBounds(LogicalBounds first, LogicalBounds second)
+    {
+        double left = Math.Min(first.X, second.X);
+        double top = Math.Min(first.Y, second.Y);
+        double right = Math.Max(first.Right, second.Right);
+        double bottom = Math.Max(first.Bottom, second.Bottom);
+        return new(left, top, right - left, bottom - top);
+    }
+
+    private static LogicalBounds ExpandWithinViewport(LogicalBounds bounds, double x, double y,
+        LogicalBounds visible)
+    {
+        double left = Math.Max(visible.X, bounds.X - x);
+        double top = Math.Max(visible.Y, bounds.Y - y);
+        double right = Math.Min(visible.Right, bounds.Right + x);
+        double bottom = Math.Min(visible.Bottom, bounds.Bottom + y);
+        return new(left, top, Math.Max(0, right - left), Math.Max(0, bottom - top));
     }
 
     internal void Draw(IControlDrawingContext context, LogicalBounds viewport)
@@ -1205,8 +1341,199 @@ internal sealed class ControlFrame : ICapturedDrawingFrame
     {
         ArgumentNullException.ThrowIfNull(context);
         int replayCount = 0;
-        foreach (CapturedControl original in _drawOrder)
+        LogicalBounds rootViewport = clipBounds is { } damage ? viewport.Intersect(damage) : viewport;
+        ReplayRange(0, _drawOrder.Count, 0, context, rootViewport);
+        return replayCount;
+
+        void ReplayRange(int start, int end, int groupDepth, IControlDrawingContext drawingContext,
+            LogicalBounds paintViewport)
         {
+            int index = start;
+            while (index < end)
+            {
+                CapturedControl original = _drawOrder[index];
+                IReadOnlyList<CapturedOpacityGroup> groups = original.OpacityGroups ?? Array.Empty<CapturedOpacityGroup>();
+                CapturedOpacityGroup? group = groups.Count > groupDepth
+                    ? groups[groupDepth]
+                    : null;
+                if (group is { } opacityGroup)
+                {
+                    int groupEnd = index + 1;
+                    LogicalBounds bounds = default;
+                    bool hasBounds = AddOpacityInkBounds(original, groupDepth, paintViewport, ref bounds);
+                    bool forceDrawWhenClipped = original.ForceDrawWhenOffscreen;
+                    while (groupEnd < end && HasGroup(_drawOrder[groupEnd], groupDepth, opacityGroup.Owner))
+                    {
+                        CapturedControl member = _drawOrder[groupEnd];
+                        hasBounds |= AddOpacityInkBounds(member, groupDepth, paintViewport, ref bounds);
+                        forceDrawWhenClipped |= member.ForceDrawWhenOffscreen;
+                        groupEnd++;
+                    }
+                    if (!hasBounds && forceDrawWhenClipped)
+                    {
+                        for (int memberIndex = index; memberIndex < groupEnd; memberIndex++)
+                            ReplayControl(_drawOrder[memberIndex], drawingContext, paintViewport);
+                        index = groupEnd;
+                        continue;
+                    }
+                    bool hasBackdropDescendant = HasBackdropGroup(index, groupEnd, groupDepth);
+                    bool needsBlurGroup = opacityGroup.HasBlurSampling ||
+                        opacityGroup.Opacity < 1 && hasBackdropDescendant;
+                    if (opacityGroup.Opacity <= 0)
+                    {
+                        index = groupEnd;
+                        continue;
+                    }
+                    if (needsBlurGroup && hasBounds &&
+                        bounds.Width > 0 && bounds.Height > 0)
+                    {
+                        int replayStart = index;
+                        int replayEnd = groupEnd;
+                        LogicalBounds groupClip = opacityGroup.Clip is { } capturedClip
+                            ? ShiftBounds(capturedClip) : paintViewport;
+                        groupClip = groupClip.Intersect(paintViewport);
+                        if (groupClip.Width <= 0 || groupClip.Height <= 0)
+                        {
+                            index = groupEnd;
+                            continue;
+                        }
+                        bounds = bounds.Intersect(groupClip);
+                        if (bounds.Width <= 0 || bounds.Height <= 0)
+                        {
+                            index = groupEnd;
+                            continue;
+                        }
+                        RoundedBoxContour panel = opacityGroup.Panel;
+                        if (offsetX != 0 || offsetY != 0)
+                            panel = panel.Translate(offsetX, offsetY);
+                        LogicalBounds sourceBounds = bounds;
+                        if (opacityGroup.HasFilterSampling)
+                        {
+                            LogicalBounds filterSource = LogicalBoundsMath.ExpandFinite(bounds, opacityGroup.FilterX * 3,
+                                opacityGroup.FilterY * 3);
+                            if (opacityGroup.Clip is { } actualClip)
+                                filterSource = filterSource.Intersect(ShiftBounds(actualClip));
+                            LogicalBounds actualInk = default;
+                            for (int memberIndex = index; memberIndex < groupEnd; memberIndex++)
+                                AddOpacityInkBounds(_drawOrder[memberIndex], groupDepth + 1,
+                                    filterSource, ref actualInk);
+                            if (actualInk.Width > 0 && actualInk.Height > 0)
+                                filterSource = filterSource.Intersect(actualInk);
+                            else
+                                filterSource = default;
+                            sourceBounds = filterSource.Width > 0 && filterSource.Height > 0
+                                ? UnionBounds(bounds, filterSource)
+                                : bounds;
+                        }
+                        if (opacityGroup.HasFilterSampling && opacityGroup.HasBackdropSampling)
+                        {
+                            var backdropGroup = new BlurGroup(bounds, groupClip, panel,
+                                0, 0, opacityGroup.BackdropX, opacityGroup.BackdropY,
+                                opacityGroup.Opacity, hasBackdropDescendant,
+                                BackdropClip: viewport);
+                            var foregroundGroup = new BlurGroup(bounds, groupClip, panel,
+                                opacityGroup.FilterX, opacityGroup.FilterY, 0, 0, 1,
+                                SourceBounds: sourceBounds);
+                            drawingContext.DrawBlurGroup(backdropGroup, backdropContext =>
+                                backdropContext.DrawBlurGroup(foregroundGroup, replayContext =>
+                                    ReplayRange(replayStart, replayEnd, groupDepth + 1, replayContext,
+                                        sourceBounds)));
+                        }
+                        else
+                        {
+                            var blurGroup = new BlurGroup(bounds, groupClip, panel,
+                                opacityGroup.FilterX, opacityGroup.FilterY,
+                                opacityGroup.BackdropX, opacityGroup.BackdropY,
+                                opacityGroup.Opacity, hasBackdropDescendant,
+                                opacityGroup.HasFilterSampling ? sourceBounds : null,
+                                opacityGroup.HasBackdropSampling ? viewport : null);
+                            drawingContext.DrawBlurGroup(blurGroup,
+                                replayContext => ReplayRange(replayStart, replayEnd, groupDepth + 1, replayContext,
+                                    opacityGroup.HasFilterSampling ? sourceBounds : bounds));
+                        }
+                    }
+                    else if (opacityGroup.Opacity > 0 && opacityGroup.Opacity < 1 && hasBounds &&
+                        bounds.Width > 0 && bounds.Height > 0)
+                    {
+                        int replayStart = index;
+                        int replayEnd = groupEnd;
+                        drawingContext.DrawOpacityGroup(bounds, opacityGroup.Opacity,
+                            () => ReplayRange(replayStart, replayEnd, groupDepth + 1, drawingContext, paintViewport));
+                    }
+                    else
+                    {
+                        ReplayRange(index, groupEnd, groupDepth + 1, drawingContext, paintViewport);
+                    }
+                    index = groupEnd;
+                    continue;
+                }
+
+                ReplayControl(original, drawingContext, paintViewport);
+                index++;
+            }
+        }
+
+        bool HasGroup(CapturedControl control, int depth, UiElement owner)
+        {
+            IReadOnlyList<CapturedOpacityGroup> groups = control.OpacityGroups ?? Array.Empty<CapturedOpacityGroup>();
+            return groups.Count > depth && ReferenceEquals(groups[depth].Owner, owner);
+        }
+
+        bool HasBackdropGroup(int start, int end, int currentDepth)
+        {
+            for (int memberIndex = start; memberIndex < end; memberIndex++)
+            {
+                IReadOnlyList<CapturedOpacityGroup> groups = _drawOrder[memberIndex].OpacityGroups ??
+                    Array.Empty<CapturedOpacityGroup>();
+                for (int depth = currentDepth + 1; depth < groups.Count; depth++)
+                    if (groups[depth].HasBackdropSampling)
+                        return true;
+            }
+
+            return false;
+        }
+
+        bool AddOpacityInkBounds(CapturedControl original, int groupDepth, LogicalBounds paintViewport,
+            ref LogicalBounds bounds)
+        {
+            CapturedControl control = ShiftAndClip(original);
+            DisplayTransform transform = control.Transform ?? DisplayTransform.Identity;
+            LogicalBounds sourceInk = BoxShadowPainter.InkBounds(control.Bounds, control.Decoration)
+                .Intersect(control.Clip);
+            LogicalBounds ink = transform.Map(sourceInk);
+            IReadOnlyList<CapturedOpacityGroup> groups = original.OpacityGroups ?? Array.Empty<CapturedOpacityGroup>();
+            for (int depth = groupDepth; depth < groups.Count; depth++)
+            {
+                if (groups[depth].BackdropX <= 0 && groups[depth].BackdropY <= 0) continue;
+                LogicalBounds panel = ShiftBounds(groups[depth].Panel.Bounds);
+                if (panel.Width > 0 && panel.Height > 0)
+                    ink = ink.Width <= 0 || ink.Height <= 0 ? panel : UnionBounds(ink, panel);
+            }
+            for (int depth = groups.Count - 1; depth >= groupDepth; depth--)
+                ink = ExpandWithinViewport(ink, groups[depth].FilterX * 3,
+                    groups[depth].FilterY * 3, paintViewport);
+            ink = ink.Intersect(paintViewport);
+            if (ink.Width <= 0 || ink.Height <= 0) return false;
+            bounds = bounds.Width <= 0 || bounds.Height <= 0 ? ink : UnionBounds(bounds, ink);
+            return true;
+        }
+
+        LogicalBounds ShiftBounds(LogicalBounds bounds) => new(bounds.X + offsetX, bounds.Y + offsetY,
+            bounds.Width, bounds.Height);
+
+        CapturedControl ShiftAndClip(CapturedControl original)
+        {
+            if (original.Transform is { } transform)
+            {
+                if (offsetX != 0 || offsetY != 0)
+                    transform = transform with
+                    {
+                        TranslateX = transform.TranslateX + offsetX,
+                        TranslateY = transform.TranslateY + offsetY
+                    };
+                return original with { Transform = transform };
+            }
+
             CapturedControl control = original;
             if (offsetX != 0 || offsetY != 0)
                 control = control with
@@ -1214,20 +1541,68 @@ internal sealed class ControlFrame : ICapturedDrawingFrame
                     Bounds = new(control.Bounds.X + offsetX, control.Bounds.Y + offsetY, control.Bounds.Width, control.Bounds.Height),
                     Clip = new(control.Clip.X + offsetX, control.Clip.Y + offsetY, control.Clip.Width, control.Clip.Height)
                 };
-            if (clipBounds is { } clip) control = control with { Clip = control.Clip.Intersect(clip) };
-            if (!control.ForceDrawWhenOffscreen && !control.Bounds.Intersect(control.Clip).Intersects(viewport)) continue;
-            if (control.Decoration is null && control.Drawing is null) continue;
-            replayCount++;
+            return control;
+        }
+
+        void ReplayControl(CapturedControl original, IControlDrawingContext drawingContext,
+            LogicalBounds paintViewport)
+        {
+            CapturedControl control = ShiftAndClip(original);
+            bool filterInputVisible = HasVisibleFilterSupport(original);
+            if (control.Transform is { } transform)
+            {
+                if (!transform.IsInvertible) return;
+                LogicalBounds hostClip = transform.Map(control.Clip);
+                hostClip = hostClip.Intersect(paintViewport);
+                LogicalBounds sourceInk = BoxShadowPainter.InkBounds(control.Bounds, control.Decoration);
+                LogicalBounds hostInk = transform.Map(sourceInk);
+                if (!control.ForceDrawWhenOffscreen && !hostInk.Intersect(hostClip).Intersects(paintViewport) &&
+                    !filterInputVisible) return;
+                if (control.Decoration is null && control.Drawing is null) return;
+
+                replayCount++;
+                drawingContext.DrawTransformed(sourceInk, transform, hostClip, transformedContext =>
+                {
+                    LogicalBounds sourceClip = transform.InverseMap(hostClip);
+                    sourceClip = ExpandToPixelCoverage(transformedContext, sourceClip);
+                    LogicalBounds sourceViewport = ExpandToPixelCoverage(transformedContext,
+                        transform.InverseMap(paintViewport));
+                    ReplayDirect(control with { Clip = sourceClip, Transform = null }, sourceViewport,
+                        transformedContext, counted: true, keepFilterInput: filterInputVisible);
+                });
+                return;
+            }
+
+            if (clipBounds is not null)
+                control = control with { Clip = control.Clip.Intersect(paintViewport) };
+            ReplayDirect(control, paintViewport, drawingContext, counted: false,
+                keepFilterInput: filterInputVisible);
+        }
+
+        void ReplayDirect(CapturedControl control, LogicalBounds drawViewport,
+            IControlDrawingContext drawingContext, bool counted, bool keepFilterInput = false)
+        {
+            LogicalBounds inkBounds = BoxShadowPainter.InkBounds(control.Bounds, control.Decoration);
+            if (!control.ForceDrawWhenOffscreen && !keepFilterInput &&
+                !inkBounds.Intersect(control.Clip).Intersects(drawViewport)) return;
+            if (control.Decoration is null && control.Drawing is null) return;
+            if (!counted) replayCount++;
             if (control.Decoration is { } decoration)
             {
-                LogicalBounds decorationBounds = decoration.AlignRoundedContourToPixels && decoration.Radius > 0
-                    ? context.AlignToPixels(control.Bounds)
+                LogicalBounds decorationBounds = decoration.AlignRoundedContourToPixels && decoration.HasRoundedCorners
+                    ? drawingContext.AlignToPixels(control.Bounds)
                     : control.Bounds;
                 if (decorationBounds.Width > 0 && decorationBounds.Height > 0)
                 {
-                    using (BeginScope(context, decorationBounds, control.Clip))
-                        DrawDecoration(context, new LogicalBounds(0, 0, decorationBounds.Width, decorationBounds.Height),
+                    if (decoration.Shadow is { Inset: false })
+                        DrawShadow(drawingContext, decorationBounds, decoration, control.Clip, drawViewport);
+                    using (BeginScope(drawingContext, decorationBounds, control.Clip))
+                        DrawDecoration(drawingContext, new LogicalBounds(0, 0, decorationBounds.Width, decorationBounds.Height),
                             decoration);
+                    if (decoration.Shadow is { Inset: true } shadow &&
+                        !(shadow.OffsetX == 0 && shadow.OffsetY == 0 && shadow.Blur == 0 &&
+                            shadow.Colour.A == byte.MaxValue && shadow.Spread >= 0))
+                        DrawShadow(drawingContext, decorationBounds, decoration, control.Clip, drawViewport);
                 }
             }
             if (control.Drawing is { } drawing)
@@ -1235,11 +1610,41 @@ internal sealed class ControlFrame : ICapturedDrawingFrame
                 var contentBounds = new LogicalBounds(control.Bounds.X + control.ContentBounds.X,
                     control.Bounds.Y + control.ContentBounds.Y, control.ContentBounds.Width, control.ContentBounds.Height);
                 RoundedBoxContour? roundedClip = control.RoundedClip?.Translate(-control.ContentBounds.X, -control.ContentBounds.Y);
-                using (BeginScope(context, contentBounds, control.Clip, roundedClip))
-                    drawing.Draw(context, contentBounds.Width, contentBounds.Height);
+                using (BeginScope(drawingContext, contentBounds, control.Clip, roundedClip))
+                    drawing.Draw(drawingContext, contentBounds.Width, contentBounds.Height);
             }
         }
-        return replayCount;
+
+        static LogicalBounds ExpandToPixelCoverage(IControlDrawingContext context, LogicalBounds bounds)
+        {
+            if (context.PixelScale is not { } scale || !double.IsFinite(scale) || scale <= 0 ||
+                bounds.Width <= 0 || bounds.Height <= 0)
+                return bounds;
+
+            LogicalBounds pixelOrigin = context.AlignToPixels(new LogicalBounds(0, 0, 0, 0));
+            LogicalBounds pixels = DrawingPixelEdge.ToPixelBoundsOutwards(bounds,
+                -pixelOrigin.X, -pixelOrigin.Y, scale);
+            return new LogicalBounds(pixelOrigin.X + pixels.X / scale, pixelOrigin.Y + pixels.Y / scale,
+                pixels.Width / scale, pixels.Height / scale);
+        }
+
+        bool HasVisibleFilterSupport(CapturedControl original)
+        {
+            IReadOnlyList<CapturedOpacityGroup> groups = original.OpacityGroups ?? Array.Empty<CapturedOpacityGroup>();
+            bool hasFilter = false;
+            for (int depth = 0; depth < groups.Count; depth++)
+                hasFilter |= groups[depth].HasFilterSampling;
+            if (!hasFilter) return false;
+
+            CapturedControl control = ShiftAndClip(original);
+            DisplayTransform transform = control.Transform ?? DisplayTransform.Identity;
+            LogicalBounds ink = transform.Map(BoxShadowPainter.InkBounds(control.Bounds, control.Decoration)
+                .Intersect(control.Clip));
+            for (int depth = groups.Count - 1; depth >= 0; depth--)
+                ink = ExpandWithinViewport(ink, groups[depth].FilterX * 3,
+                    groups[depth].FilterY * 3, rootViewport);
+            return ink.Intersects(rootViewport);
+        }
     }
 
     void ICapturedDrawingFrame.Draw(IControlDrawingContext context, LogicalBounds viewport) => Draw(context, viewport);
@@ -1273,42 +1678,62 @@ internal sealed class ControlFrame : ICapturedDrawingFrame
         return effective == bounds ? context.BeginControl(bounds) : context.BeginControl(bounds, effective);
     }
 
+    private static void DrawShadow(IControlDrawingContext context, LogicalBounds bounds,
+        CapturedBoxDecoration decoration, LogicalBounds controlClip, LogicalBounds viewport)
+    {
+        LogicalBounds clip = controlClip.Intersect(viewport);
+        LogicalBounds shadowScope = BoxShadowPainter.InkBounds(bounds, decoration).Intersect(clip);
+        if (shadowScope.Width <= 0 || shadowScope.Height <= 0) return;
+        using (BeginScope(context, shadowScope, clip))
+            BoxShadowPainter.Draw(context, bounds, decoration, clip, shadowScope.X, shadowScope.Y);
+    }
+
     internal static void DrawDecoration(IControlDrawingContext context, LogicalBounds bounds,
         CapturedBoxDecoration decoration)
     {
         double width = bounds.Width, height = bounds.Height;
         if (width <= 0 || height <= 0) return;
-        if (decoration.TopBorderOpening is not null || decoration.Radius > 0 &&
+        if (decoration.TopBorderOpening is not null || decoration.HasRoundedCorners &&
             (decoration.RoundedCorners != GradientPainter.RoundedCorners.All ||
+             HasTranslucentBorder(decoration) ||
             (decoration.Left != decoration.Right || decoration.Left != decoration.Top ||
-             decoration.Left != decoration.Bottom || decoration.Shadow is { Spread: > 0 })))
+             decoration.Left != decoration.Bottom || decoration.Shadow is { Inset: true, Spread: > 0,
+                 OffsetX: 0, OffsetY: 0, Blur: 0, Colour.A: byte.MaxValue })))
         {
-            double? pixelScale = decoration.AlignRoundedContourToPixels && decoration.TopBorderOpening is null
+            double? pixelScale = decoration.TopBorderOpening is null &&
+                (decoration.AlignRoundedContourToPixels || !decoration.Radii.IsUniform)
                 ? context.PixelScale : null;
             RoundedBoxPainter.DrawDecoration(context, bounds, decoration, pixelScale);
             return;
         }
-        if (decoration.Radius > 0)
+        if (decoration.HasRoundedCorners)
         {
-            context.DrawRoundedBox(bounds, decoration.Radius,
-                decoration.BackgroundImage is null ? decoration.Background : null,
-                decoration.Left.Width, decoration.Left.Colour, decoration.Bottom.Colour);
+            if (!decoration.Radii.IsUniform || decoration.RoundedCorners != GradientPainter.RoundedCorners.All)
+            {
+                RoundedBoxPainter.DrawDecoration(context, bounds, decoration, context.PixelScale);
+                return;
+            }
+
+            double radius = decoration.Radii.TopLeft;
+            context.DrawRoundedBox(bounds, radius,
+                decoration.Background,
+                decoration.Left.Width, ToOpaque(decoration.Left.Colour), ToOpaque(decoration.Bottom.Colour));
             if (decoration.BackgroundImage is not null)
-                GradientPainter.DrawVertical(context, decoration.BackgroundImage,
+                GradientPainter.Draw(context, decoration.BackgroundImage,
                     bounds.X + decoration.Left.Width, bounds.Y + decoration.Top.Width,
                     Math.Max(0, width - decoration.Left.Width - decoration.Right.Width),
                     Math.Max(0, height - decoration.Top.Width - decoration.Bottom.Width),
-                    decoration.Radius - Math.Max(Math.Max(decoration.Left.Width, decoration.Right.Width),
+                    radius - Math.Max(Math.Max(decoration.Left.Width, decoration.Right.Width),
                         Math.Max(decoration.Top.Width, decoration.Bottom.Width)));
             return;
         }
+        if (decoration.Background is { } squareBackground)
+            context.FillRectangle(bounds, squareBackground);
         if (decoration.BackgroundImage is not null)
-            GradientPainter.DrawVertical(context, decoration.BackgroundImage,
+            GradientPainter.Draw(context, decoration.BackgroundImage,
                 bounds.X + decoration.Left.Width, bounds.Y + decoration.Top.Width,
                 Math.Max(0, width - decoration.Left.Width - decoration.Right.Width),
                 Math.Max(0, height - decoration.Top.Width - decoration.Bottom.Width), 0);
-        else if (decoration.Background is { } background)
-            context.FillRectangle(bounds, background);
 
         double top = Math.Min(height, decoration.Top.Width);
         double bottom = Math.Min(Math.Max(0, height - top), decoration.Bottom.Width);
@@ -1326,21 +1751,30 @@ internal sealed class ControlFrame : ICapturedDrawingFrame
 
         // An inset shadow starts at the padding edge and paints above the background, below content.
         double innerWidth = Math.Max(0, width - left - right);
-        if (decoration.Shadow is not { Spread: > 0 } shadow || innerWidth == 0 || middleHeight == 0) return;
+        if (decoration.Shadow is not { Inset: true, OffsetX: 0, OffsetY: 0, Blur: 0, Spread: > 0,
+            Colour.A: byte.MaxValue } shadow || innerWidth == 0 || middleHeight == 0) return;
         double shadowTop = Math.Min(middleHeight, shadow.Spread);
         double shadowBottom = Math.Min(middleHeight - shadowTop, shadow.Spread);
         double shadowLeft = Math.Min(innerWidth, shadow.Spread);
         double shadowRight = Math.Min(innerWidth - shadowLeft, shadow.Spread);
-        context.FillRectangle(new LogicalBounds(bounds.X + left, bounds.Y + top, innerWidth, shadowTop), shadow.Colour);
+        RgbColor shadowColour = new(shadow.Colour.R, shadow.Colour.G, shadow.Colour.B);
+        context.FillRectangle(new LogicalBounds(bounds.X + left, bounds.Y + top, innerWidth, shadowTop), shadowColour);
         if (shadowBottom > 0)
-            context.FillRectangle(new LogicalBounds(bounds.X + left, bounds.Bottom - bottom - shadowBottom, innerWidth, shadowBottom), shadow.Colour);
+            context.FillRectangle(new LogicalBounds(bounds.X + left, bounds.Bottom - bottom - shadowBottom, innerWidth, shadowBottom), shadowColour);
         double shadowMiddleHeight = middleHeight - shadowTop - shadowBottom;
         if (shadowMiddleHeight > 0)
         {
-            context.FillRectangle(new LogicalBounds(bounds.X + left, bounds.Y + top + shadowTop, shadowLeft, shadowMiddleHeight), shadow.Colour);
+            context.FillRectangle(new LogicalBounds(bounds.X + left, bounds.Y + top + shadowTop, shadowLeft, shadowMiddleHeight), shadowColour);
             if (shadowRight > 0)
-                context.FillRectangle(new LogicalBounds(bounds.Right - right - shadowRight, bounds.Y + top + shadowTop, shadowRight, shadowMiddleHeight), shadow.Colour);
+                context.FillRectangle(new LogicalBounds(bounds.Right - right - shadowRight, bounds.Y + top + shadowTop, shadowRight, shadowMiddleHeight), shadowColour);
         }
     }
+
+    private static bool HasTranslucentBorder(CapturedBoxDecoration decoration) =>
+        decoration.Left.Colour is { A: < byte.MaxValue } || decoration.Right.Colour is { A: < byte.MaxValue } ||
+        decoration.Top.Colour is { A: < byte.MaxValue } || decoration.Bottom.Colour is { A: < byte.MaxValue };
+
+    private static RgbColor? ToOpaque(RgbaColor? colour) => colour is { A: byte.MaxValue } opaque
+        ? new RgbColor(opaque.R, opaque.G, opaque.B) : null;
 
 }

@@ -1669,13 +1669,15 @@ internal sealed class ListViewRow : Control
         VerifyOwnerThread(); TextContentMeasurer measure = context.MeasureText ?? throw new NotSupportedException("ListView intrinsic sizing requires a text measurement provider.");
         ListViewColumnWidths widths = _owner.ColumnWidths;
         double font = TryGetEffectiveStyle(StyleProperties.FontSize, out EffectiveStyle<double> size) ? size.Value : FrameworkFontSizeDeclaration.Value.Value;
+        TextSpacing spacing = GetEffectiveTextSpacing(font);
         string? family = TryGetEffectiveStyle(StyleProperties.FontFamily, out EffectiveStyle<string?> effectiveFamily) ? effectiveFamily.Value : null;
         FontWeight weight = TryGetEffectiveStyle(StyleProperties.FontWeight, out EffectiveStyle<FontWeight> effectiveWeight) ? effectiveWeight.Value : FontWeight.Normal;
         double lineHeight = 0;
         for (int i = 0; i < _columns.Count; i++)
         {
             string text = _header ? _columns[i].Caption : _item is null ? (i == 0 ? _placeholder : string.Empty) : i < _cells.Count ? _cells[i] : string.Empty;
-            lineHeight = Math.Max(lineHeight, measure(text.Length == 0 ? "0" : text, family, font, wrap: false, weight).LineHeight);
+            lineHeight = Math.Max(lineHeight, measure(text.Length == 0 ? "0" : text, family, font, wrap: false, weight,
+                spacing: spacing).LineHeight);
         }
         ListViewCellInsets insets = CaptureCellInsets();
         return new ContentMeasurement(0, widths.Total, lineHeight + insets.Top + insets.Bottom);
@@ -1683,17 +1685,18 @@ internal sealed class ListViewRow : Control
     internal override ControlDrawing CaptureDrawing(ControlDrawingCaptureContext context = default)
     {
         VerifyOwnerThread();
-        RgbColor defaultForeground = !ControlEnabledState.IsEnabled(this) ? FrameworkStyleDefaults.TreeDisabledForeground.Value.Value :
+        RgbaColor defaultForeground = !ControlEnabledState.IsEnabled(this) ? FrameworkStyleDefaults.TreeDisabledForeground.Value.Value :
             _header ? FrameworkStyleDefaults.TabHeaderForeground.Value.Value : _selected || _pressed
                 ? FrameworkStyleDefaults.TreeSelectedForeground.Value.Value : FrameworkStyleDefaults.TreeCaptionForeground.Value.Value;
         RgbaColor? defaultBackground = !ControlEnabledState.IsEnabled(this) ? FrameworkStyleDefaults.TreeDisabledBackground.Value.Value :
             _header ? FrameworkStyleDefaults.TabHeaderBackground.Value.Value : _selected || _pressed
                 ? FrameworkStyleDefaults.TreeSelectedBackground.Value.Value : FrameworkStyleDefaults.TreeCaptionBackground.Value.Value;
-        RgbColor foreground = TryGetEffectiveStyle(StyleProperties.Color, out EffectiveStyle<RgbColor> color) ? color.Value : defaultForeground;
+        RgbaColor foreground = TryGetEffectiveStyle(StyleProperties.Color, out EffectiveStyle<RgbaColor> color) ? color.Value : defaultForeground;
         RgbaColor? background = TryGetEffectiveStyle(StyleProperties.BackgroundColor, out EffectiveStyle<RgbaColor?> bg) ? bg.Value : defaultBackground;
         double font = TryGetEffectiveStyle(StyleProperties.FontSize, out EffectiveStyle<double> size) ? size.Value : FrameworkFontSizeDeclaration.Value.Value;
-        RgbColor focus = FrameworkStyleDefaults.FocusMarkColorFor(this);
-        RgbColor checkFocus = FrameworkStyleDefaults.FocusMarkColorFor(this, FrameworkStyleDefaults.ListViewCheckFocusInkValue);
+        TextSpacing spacing = GetEffectiveTextSpacing(font);
+        RgbaColor focus = FrameworkStyleDefaults.FocusMarkColorFor(this);
+        RgbaColor checkFocus = FrameworkStyleDefaults.FocusMarkColorFor(this, FrameworkStyleDefaults.ListViewCheckFocusInkValue);
         ListViewCellInsets insets = CaptureCellInsets();
         ListViewColumnWidths widths = _owner.ColumnWidths;
         return new ListViewRowDrawing(_columns, widths.Widths, _cells, !_header && _item is not null && _owner.CheckBoxes ? _item.RawIsChecked : null, _selected, IsFocused, foreground,
@@ -1701,7 +1704,7 @@ internal sealed class ListViewRow : Control
             TryGetEffectiveStyle(StyleProperties.FontFamily, out EffectiveStyle<string?> family) ? family.Value : null,
             TryGetEffectiveStyle(StyleProperties.FontWeight, out EffectiveStyle<FontWeight> weight) ? weight.Value : FontWeight.Normal,
             _owner.CheckBoxes ? DrawingStyleCapture.CaptureChoiceArtwork(this, explicitChoiceGeometry: false) : null,
-            checkFocus, insets);
+            checkFocus, insets, spacing);
     }
     internal ListViewCellInsets CaptureCellInsets() => new(
         EffectiveInset(StyleProperties.ListViewCellInsetLeft, FrameworkStyleDefaults.ListViewCellInsets.Left),
@@ -1717,8 +1720,9 @@ internal sealed class ListViewRow : Control
 }
 
 internal sealed record ListViewRowDrawing(IReadOnlyList<ListViewColumn> Columns, IReadOnlyList<double> Widths, IReadOnlyList<string> Cells, bool? CheckState, bool Selected,
-    bool Focused, RgbColor Foreground, RgbaColor? Background, double FontSize, RgbColor FocusColour, string? FontFamily, FontWeight Weight = FontWeight.Normal,
-    ChoiceArtworkState? ChoiceArtwork = null, RgbColor CheckFocusColour = default, ListViewCellInsets CellInsets = default) : ControlDrawing
+    bool Focused, RgbaColor Foreground, RgbaColor? Background, double FontSize, RgbaColor FocusColour, string? FontFamily, FontWeight Weight = default,
+    ChoiceArtworkState? ChoiceArtwork = null, RgbaColor CheckFocusColour = default, ListViewCellInsets CellInsets = default,
+    TextSpacing Spacing = default) : ControlDrawing
 {
     internal override void Draw(IControlDrawingContext context, double width, double height)
     {
@@ -1741,7 +1745,8 @@ internal sealed record ListViewRowDrawing(IReadOnlyList<ListViewColumn> Columns,
             string value = i < Cells.Count ? Cells[i] : string.Empty;
             if (value.Length != 0 && cellWidth > left + right)
                 context.DrawText(value, FontFamily, FontSize, Foreground, new LogicalBounds(x + left, CellInsets.Top,
-                    Math.Max(0, cellWidth - left - right), Math.Max(0, height - CellInsets.Top - CellInsets.Bottom)), fontWeight: Weight);
+                    Math.Max(0, cellWidth - left - right), Math.Max(0, height - CellInsets.Top - CellInsets.Bottom)),
+                    fontWeight: Weight, spacing: Spacing);
             x += Widths[i];
         }
         if (Selected) context.FillRectangle(new LogicalBounds(0, Math.Max(0, height - 1), width, Math.Min(1, height)), FocusColour);

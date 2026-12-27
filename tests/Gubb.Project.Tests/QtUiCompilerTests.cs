@@ -202,7 +202,7 @@ public sealed class QtUiCompilerTests
         root.AddChild(form.Instance);
         root.SetStyleSheets([form.StyleSheet]);
         using var coordinator = new ControlCoordinator(root, static () => { },
-            measureText: static (_, _, size, _, _, _, _) => new(40, 40, size * 1.2));
+            measureText: static (_, _, size, _, _, _, _, _) => new(40, 40, size * 1.2));
         coordinator.Update(new LogicalBounds(0, 0, 300, 80));
         Button left = form.Instance.Find<Button>("left")!;
         Button right = form.Instance.Find<Button>("right")!;
@@ -230,7 +230,7 @@ public sealed class QtUiCompilerTests
         root.AddChild(form.Instance);
         root.SetStyleSheets([form.StyleSheet]);
         using var coordinator = new ControlCoordinator(root, static () => { },
-            measureText: static (_, _, size, _, _, _, _) => new(40, 40, size * 1.2));
+            measureText: static (_, _, size, _, _, _, _, _) => new(40, 40, size * 1.2));
         coordinator.Update(new LogicalBounds(0, 0, 300, 120));
 
         TextBox quantity = form.Instance.Find<TextBox>("quantity")!;
@@ -586,7 +586,7 @@ public sealed class QtUiCompilerTests
         root.AddChild(prepared.Instance);
         root.SetStyleSheets([prepared.StyleSheet]);
         using var coordinator = new ControlCoordinator(root, static () => { },
-            measureText: static (_, _, size, _, _, _, _) => new(40, 40, size * 1.2));
+            measureText: static (_, _, size, _, _, _, _, _) => new(40, 40, size * 1.2));
         coordinator.Update(new LogicalBounds(0, 0, 300, 120));
 
         Gubb.Controls.ListBox list = prepared.Instance.Find<Gubb.Controls.ListBox>("choices")!;
@@ -684,7 +684,7 @@ public sealed class QtUiCompilerTests
             root.AddChild(prepared.Instance);
             root.SetStyleSheets([prepared.StyleSheet]);
             using var coordinator = new ControlCoordinator(root, static () => { },
-                measureText: static (_, _, size, _, _, _, _) => new(40, 40, size * 1.2));
+                measureText: static (_, _, size, _, _, _, _, _) => new(40, 40, size * 1.2));
             coordinator.Update(new LogicalBounds(0, 0, 400, 160));
 
             IReadOnlyList<TextBox> postcodes = prepared.Instance.FindAll<TextBox>("postcode");

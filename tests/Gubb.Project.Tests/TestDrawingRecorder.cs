@@ -18,18 +18,19 @@ internal sealed class TestDrawingRecorder : IControlDrawingContext
     public void DrawImage(DecodedRasterImage source, LogicalBounds bounds) { }
     public void DrawRoundedBox(LogicalBounds bounds, double radius, RgbaColor? background, double borderWidth,
         RgbColor? borderColour, RgbColor? bottomBorderColour) { }
-    public void DrawText(string text, string? fontFamily, double fontSize, RgbColor foreground, LogicalBounds bounds,
+    public void DrawText(string text, string? fontFamily, double fontSize, RgbaColor foreground, LogicalBounds bounds,
         object? fontFamilyRequestIdentity = null, TextAlignment alignment = TextAlignment.Left,
-        FontWeight fontWeight = FontWeight.Normal, bool verticalCenter = false) => Texts.Add((text, bounds));
-    public void DrawPreparedText(PreparedTextLayout layout, RgbColor foreground, LogicalBounds bounds,
+        FontWeight fontWeight = default, bool verticalCenter = false, TextSpacing spacing = default) => Texts.Add((text, bounds));
+    public void DrawPreparedText(PreparedTextLayout layout, RgbaColor foreground, LogicalBounds bounds,
         TextAlignment alignment = TextAlignment.Left) => throw new NotSupportedException();
-    public void DrawEditableTextLine(string text, double fontSize, RgbColor foreground, LogicalBounds bounds,
-        bool showCaret, string? fontFamily, FontWeight fontWeight, RgbColor caretColour, double caretWidth) =>
+    public void DrawEditableTextLine(string text, double fontSize, RgbaColor foreground, LogicalBounds bounds,
+        bool showCaret, string? fontFamily, FontWeight fontWeight, RgbaColor caretColour, double caretWidth,
+        TextSpacing spacing = default) =>
         Texts.Add((text, bounds));
     public void DrawTextEditor(TextEditorGeometry geometry, string text, int anchor, int caret, double scrollX,
-        double scrollY, RgbColor foreground, RgbColor selectionBackground, LogicalBounds bounds, bool hasFocus,
+        double scrollY, RgbaColor foreground, RgbColor selectionBackground, LogicalBounds bounds, bool hasFocus,
         TextEditorHighlightingSnapshot? highlightingSnapshot, int caretVisualLine, RgbColor? selectedForeground,
-        RgbColor caretColour, double caretWidth) => Texts.Add((text, bounds));
+        RgbaColor caretColour, double caretWidth) => Texts.Add((text, bounds));
 
     private sealed class Scope : IDisposable
     {

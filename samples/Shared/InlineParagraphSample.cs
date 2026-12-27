@@ -67,8 +67,8 @@ internal sealed class InlineParagraphSample : IDisposable
         EventHandler recolour = (_, _) =>
         {
             _warm = !_warm;
-            _span.InlineStyle.Set(StyleProperties.Color, StyleValue<RgbColor>.From(_warm
-                ? new RgbColor(255, 191, 64) : new RgbColor(100, 205, 255)));
+            _span.InlineStyle.Set(StyleProperties.Color, StyleValue<RgbaColor>.From(_warm
+                ? new RgbaColor(255, 191, 64, 255) : new RgbaColor(100, 205, 255, 255)));
         };
         EventHandler reportClick = (_, _) =>
         {
@@ -125,7 +125,7 @@ internal sealed class InlineParagraphSample : IDisposable
         {
             Rule("*", common),
             Rule(".sample", FontSize(18)),
-            Rule(".span", DisplayInline(), Color(new RgbColor(100, 205, 255))),
+            Rule(".span", DisplayInline(), Color(new RgbaColor(100, 205, 255, 255))),
             Rule(".button", Height(LayoutLength.Pixels(38)), FontSize(14)),
             Rule(".status", Height(LayoutLength.Pixels(40)), FontSize(12))
         };
@@ -139,5 +139,5 @@ internal sealed class InlineParagraphSample : IDisposable
     private static CompiledStyleValue Width(LayoutLength value) => new("width", StyleKeyword.Value, CompiledValue.From(value));
     private static CompiledStyleValue Height(LayoutLength value) => new("height", StyleKeyword.Value, CompiledValue.From(value));
     private static CompiledStyleValue FontSize(double value) => new("font-size", StyleKeyword.Value, CompiledValue.From(value));
-    private static CompiledStyleValue Color(RgbColor value) => new("color", StyleKeyword.Value, CompiledValue.From(value));
+    private static CompiledStyleValue Color(RgbaColor value) => new("color", StyleKeyword.Value, CompiledValue.From(value));
 }

@@ -79,7 +79,7 @@ public sealed class FrameChromeManagedConformanceTests
         LogicalBounds[] slots = Enumerable.Range(1, 3)
             .Select(button => UiFrameChromeLayout.ButtonBounds(button, width, border, titleHeight, CaptionLayout.Ordinary))
             .ToArray();
-        RgbColor[] glyphs = [palette.Minimise.Glyph, palette.Maximise.Glyph, palette.Close.Glyph];
+        RgbaColor[] glyphs = [palette.Minimise.Glyph, palette.Maximise.Glyph, palette.Close.Glyph];
         VulkanRoundedBox[] faces = drawing.Operations.OfType<VulkanRoundedBox>().ToArray();
         Assert.That(faces, Has.Length.EqualTo(3), "Each XP caption slot should have a separate rounded face.");
         for (int i = 0; i < slots.Length; i++)
@@ -216,7 +216,7 @@ public sealed class FrameChromeManagedConformanceTests
 
         VulkanRoundedBox[] faces = drawing.Operations.OfType<VulkanRoundedBox>().ToArray();
         Assert.That(faces, Has.Length.EqualTo(3));
-        RgbColor[] glyphs = [palette.Minimise.Glyph, palette.Maximise.Glyph, palette.Close.Glyph];
+        RgbaColor[] glyphs = [palette.Minimise.Glyph, palette.Maximise.Glyph, palette.Close.Glyph];
         for (int button = 1; button <= 3; button++)
         {
             LogicalBounds slot = UiFrameChromeLayout.ButtonBounds(button, width, border, titleHeight,
@@ -329,8 +329,8 @@ public sealed class FrameChromeManagedConformanceTests
         const double width = 500, height = 300, border = 6, titleHeight = 32;
         StyleSheet compiled = SuppliedThemes.WindowsXpBlue;
         StyleSheet copy = new(compiled.Rules, ThemeAppearance.Light);
-        var gradientTop = new RgbColor(19, 47, 83);
-        var gradientBottom = new RgbColor(181, 149, 117);
+        var gradientTop = new RgbaColor(19, 47, 83, 255);
+        var gradientBottom = new RgbaColor(181, 149, 117, 255);
         var rim = new RgbColor(37, 73, 109);
         var solid = new RgbaColor(131, 89, 47, 255);
         StyleSheet authored = CompileStyleSheet("""
@@ -379,7 +379,7 @@ public sealed class FrameChromeManagedConformanceTests
     {
         const double width = 500, height = 300, border = 6, titleHeight = 32;
         StyleSheet copy = new(SuppliedThemes.WindowsXpBlue.Rules, ThemeAppearance.Light);
-        RgbColor top = new(19, 47, 83), bottom = new(181, 149, 117), rim = new(37, 73, 109);
+        RgbaColor top = new(19, 47, 83, 255), bottom = new(181, 149, 117, 255), rim = new(37, 73, 109, 255);
         RgbaColor solid = new(131, 89, 47, 255);
         StyleSheet authored = CompileStyleSheet("""
             .gubb-frame { background-color: #83592f; border-top-color: #25496d; }
@@ -533,7 +533,7 @@ public sealed class FrameChromeManagedConformanceTests
         VulkanFill titleBandPaint = drawing.Operations.OfType<VulkanFill>().Single(fill =>
             fill.Bounds == new PixelBounds((int)titleBandBounds.X, (int)titleBandBounds.Y,
                 (int)titleBandBounds.Width, (int)titleBandBounds.Height));
-        Assert.That(Matches(titleBandPaint, new RgbColor(titleBandFill.R, titleBandFill.G, titleBandFill.B)), Is.True,
+        Assert.That(Matches(titleBandPaint, new RgbaColor(titleBandFill.R, titleBandFill.G, titleBandFill.B, titleBandFill.A)), Is.True,
             "The title band must paint the authored literal colour in its resolved band bounds.");
         VulkanText title = drawing.Operations.OfType<VulkanText>().Single(operation => operation.Text == "frame");
         Assert.That(title.FontFamily, Is.EqualTo("Fixture Serif"));
@@ -785,10 +785,10 @@ public sealed class FrameChromeManagedConformanceTests
     [Test]
     public void Managed_frame_theme_sampler_captures_explicit_side_colours_and_widths()
     {
-        var top = new RgbColor(11, 21, 31);
-        var right = new RgbColor(41, 51, 61);
-        var bottom = new RgbColor(71, 81, 91);
-        var left = new RgbColor(101, 111, 121);
+        var top = new RgbaColor(11, 21, 31, 255);
+        var right = new RgbaColor(41, 51, 61, 255);
+        var bottom = new RgbaColor(71, 81, 91, 255);
+        var left = new RgbaColor(101, 111, 121, 255);
         var sheet = new StyleSheet([
             new StyleRule(".gubb-frame",
                 new StyleDeclaration<LayoutLength>(LayoutProperties.BorderTopWidth, StyleValue<LayoutLength>.From(LayoutLength.Pixels(1))),
@@ -799,10 +799,10 @@ public sealed class FrameChromeManagedConformanceTests
                 new StyleDeclaration<LayoutBorderStyle>(LayoutProperties.BorderRightStyle, StyleValue<LayoutBorderStyle>.From(LayoutBorderStyle.Solid)),
                 new StyleDeclaration<LayoutBorderStyle>(LayoutProperties.BorderBottomStyle, StyleValue<LayoutBorderStyle>.From(LayoutBorderStyle.Solid)),
                 new StyleDeclaration<LayoutBorderStyle>(LayoutProperties.BorderLeftStyle, StyleValue<LayoutBorderStyle>.From(LayoutBorderStyle.Solid)),
-                new StyleDeclaration<RgbColor?>(LayoutProperties.BorderTopColor, StyleValue<RgbColor?>.From(top)),
-                new StyleDeclaration<RgbColor?>(LayoutProperties.BorderRightColor, StyleValue<RgbColor?>.From(right)),
-                new StyleDeclaration<RgbColor?>(LayoutProperties.BorderBottomColor, StyleValue<RgbColor?>.From(bottom)),
-                new StyleDeclaration<RgbColor?>(LayoutProperties.BorderLeftColor, StyleValue<RgbColor?>.From(left)))
+                new StyleDeclaration<RgbaColor?>(LayoutProperties.BorderTopColor, StyleValue<RgbaColor?>.From(top)),
+                new StyleDeclaration<RgbaColor?>(LayoutProperties.BorderRightColor, StyleValue<RgbaColor?>.From(right)),
+                new StyleDeclaration<RgbaColor?>(LayoutProperties.BorderBottomColor, StyleValue<RgbaColor?>.From(bottom)),
+                new StyleDeclaration<RgbaColor?>(LayoutProperties.BorderLeftColor, StyleValue<RgbaColor?>.From(left)))
         ]);
 
         using var sampler = new FrameThemeSampler();
@@ -817,8 +817,8 @@ public sealed class FrameChromeManagedConformanceTests
     [Test]
     public void Themed_frame_edges_meet_at_scaled_outer_bounds_without_client_damage()
     {
-        RgbColor top = new(11, 21, 31), right = new(41, 51, 61);
-        RgbColor bottom = new(71, 81, 91), left = new(101, 111, 121);
+        RgbaColor top = new(11, 21, 31, 0), right = new(41, 51, 61, 96);
+        RgbaColor bottom = new(71, 81, 91, 96), left = new(101, 111, 121, 96);
         FrameThemeBorder edges = new(new(top, 1), new(right, 1), new(bottom, 1), new(left, 1));
         FrameThemePalette palette = FramePalette(edges);
         UiGeometrySnapshot geometry = FrameGeometry(20, 20, 1.5, 4, 8, palette, maximised: false);
@@ -826,6 +826,9 @@ public sealed class FrameChromeManagedConformanceTests
 
         UiFrameDrawing.DrawFrame(drawing, geometry, geometry.Frame!);
 
+        VulkanFill[] borderFills = drawing.Operations.OfType<VulkanFill>()
+            .Where(fill => Matches(fill, top) || Matches(fill, right) || Matches(fill, bottom) || Matches(fill, left)).ToArray();
+        Assert.That(borderFills, Has.Length.EqualTo(4), "Each authored edge is recorded once, including a present transparent edge.");
         AssertFrameEdge(drawing, top, new PixelBounds(0, 0, 30, 2));
         AssertFrameEdge(drawing, left, new PixelBounds(0, 2, 2, 27));
         AssertFrameEdge(drawing, right, new PixelBounds(29, 2, 1, 27));
@@ -833,13 +836,59 @@ public sealed class FrameChromeManagedConformanceTests
         AssertNoFrameEdgeIntersectsClient(drawing, [top, right, bottom, left], new PixelBounds(6, 12, 18, 12));
     }
 
+    [Test]
+    public void Translucent_ordinary_button_edges_submit_one_clipped_top_left_corner()
+    {
+        const double width = 360, height = 200, border = 6, titleHeight = 32;
+        StyleSheet sheet = CompileStyleSheet("""
+            .gubb-frame { -gubb-caption-layout: ordinary; }
+            .gubb-frame-button {
+              color: #f0f5f9; background-color: #526f89;
+              border-width: 2px; border-radius: 0px;
+              border-top-style: solid; border-left-style: solid;
+              border-right-style: none; border-bottom-style: none;
+              border-top-color: #e0102090; border-left-color: #20b05080;
+            }
+            """);
+        using var sampler = new FrameThemeSampler();
+        FrameThemePalette palette = sampler.Sample([sheet], UiNativeTargetKind.Win32, active: true,
+            hovered: 0, pressed: 0, contentWidth: width, contentHeight: height);
+        RgbaColor[] edges = [new(224, 16, 32, 144), new(32, 176, 80, 128)];
+        Assert.That(palette.CaptionLayout, Is.EqualTo(CaptionLayout.Ordinary));
+        Assert.That(palette.Minimise.Border?.Top?.Color, Is.EqualTo(edges[0]));
+        Assert.That(palette.Minimise.Border?.Left?.Color, Is.EqualTo(edges[1]));
+        Assert.That(palette.Minimise.Border?.Right, Is.Null);
+        Assert.That(palette.Minimise.Border?.Bottom, Is.Null);
+
+        UiGeometrySnapshot geometry = FrameGeometry(width, height, 1, border, titleHeight, palette, maximised: false);
+        using var drawing = new VulkanDrawingContext(1, 0, 0, new LogicalBounds(0, 0, width, height));
+        UiFrameDrawing.DrawFrame(drawing, geometry, geometry.Frame!);
+
+        LogicalBounds slot = UiFrameChromeLayout.ButtonBounds(1, width, border, titleHeight, CaptionLayout.Ordinary);
+        LogicalBounds face = new(slot.X, border, 32, titleHeight - border);
+        int cornerX = (int)face.X;
+        int cornerY = (int)face.Y;
+        VulkanFill[] cornerPaint = drawing.Operations.OfType<VulkanFill>().Where(fill =>
+            edges.Any(edge => Matches(fill, edge)) &&
+            fill.Bounds.X <= cornerX && fill.Bounds.X + fill.Bounds.Width > cornerX &&
+            fill.Bounds.Y <= cornerY && fill.Bounds.Y + fill.Bounds.Height > cornerY).ToArray();
+
+        Assert.That(cornerPaint, Has.Length.EqualTo(1), "The adjacent top and left edges submit their shared corner once.");
+        Assert.That(cornerPaint[0].Bounds.X, Is.GreaterThanOrEqualTo(face.X));
+        Assert.That(cornerPaint[0].Bounds.Y, Is.GreaterThanOrEqualTo(face.Y));
+        Assert.That(cornerPaint[0].Bounds.X + cornerPaint[0].Bounds.Width, Is.LessThanOrEqualTo(face.Right));
+        Assert.That(cornerPaint[0].Bounds.Y + cornerPaint[0].Bounds.Height, Is.LessThanOrEqualTo(face.Bottom));
+        Assert.That(cornerPaint[0].Clip, Is.EqualTo(new PixelBounds((float)face.X, (float)face.Y,
+            (float)face.Width, (float)face.Height)));
+    }
+
     [TestCase(3, 10, 1.5, false)]
     [TestCase(20, 20, 1.5, true)]
     public void Narrow_and_maximised_frames_clip_custom_edges_to_available_chrome(
         double width, double height, double scale, bool maximised)
     {
-        RgbColor top = new(11, 21, 31), right = new(41, 51, 61);
-        RgbColor bottom = new(71, 81, 91), left = new(101, 111, 121);
+        RgbaColor top = new(11, 21, 31, 255), right = new(41, 51, 61, 255);
+        RgbaColor bottom = new(71, 81, 91, 255), left = new(101, 111, 121, 255);
         FrameThemeBorder edges = new(new(top, 4), new(right, 4), new(bottom, 4), new(left, 4));
         FrameThemePalette palette = FramePalette(edges);
         uint pixelWidth = (uint)Math.Round(width * scale, MidpointRounding.AwayFromZero);
@@ -875,9 +924,10 @@ public sealed class FrameChromeManagedConformanceTests
     }
 
     private static FrameThemePalette FramePalette(FrameThemeBorder edges) => new(
-        new RgbaColor(0, 84, 227, 255), RgbColor.White,
-        new FrameThemeButtonPalette(RgbColor.White, null), new FrameThemeButtonPalette(RgbColor.White, null),
-        new FrameThemeButtonPalette(RgbColor.White, null), FrameThemeTreatment.WindowsXpBlue, edges);
+        new RgbaColor(0, 84, 227, 255), new RgbaColor(255, 255, 255, 255),
+        new FrameThemeButtonPalette(new RgbaColor(255, 255, 255, 255), null),
+        new FrameThemeButtonPalette(new RgbaColor(255, 255, 255, 255), null),
+        new FrameThemeButtonPalette(new RgbaColor(255, 255, 255, 255), null), FrameThemeTreatment.WindowsXpBlue, edges);
 
     private static UiGeometrySnapshot FrameGeometry(double width, double height, double scale, double border,
         double titleHeight, FrameThemePalette palette, bool maximised,
@@ -890,11 +940,11 @@ public sealed class FrameChromeManagedConformanceTests
             CaptionLayout: palette.CaptionLayout));
     }
 
-    private static void AssertFrameEdge(VulkanDrawingContext drawing, RgbColor colour, PixelBounds bounds) =>
+    private static void AssertFrameEdge(VulkanDrawingContext drawing, RgbaColor colour, PixelBounds bounds) =>
         Assert.That(drawing.Operations.OfType<VulkanFill>().Any(fill => Matches(fill, colour) && fill.Bounds == bounds), Is.True,
             $"Expected {colour} edge at {bounds}.");
 
-    private static void AssertNoFrameEdgeIntersectsClient(VulkanDrawingContext drawing, RgbColor[] colours,
+    private static void AssertNoFrameEdgeIntersectsClient(VulkanDrawingContext drawing, RgbaColor[] colours,
         PixelBounds client)
     {
         bool intersects(PixelBounds a, PixelBounds b) => a.X < b.X + b.Width && a.X + a.Width > b.X &&
@@ -903,8 +953,8 @@ public sealed class FrameChromeManagedConformanceTests
             .Any(fill => intersects(fill.Bounds, client)), Is.False);
     }
 
-    private static bool Matches(VulkanFill fill, RgbColor colour) =>
-        fill.R == colour.R / 255f && fill.G == colour.G / 255f && fill.B == colour.B / 255f;
+    private static bool Matches(VulkanFill fill, RgbaColor colour) =>
+        fill.R == colour.R / 255f && fill.G == colour.G / 255f && fill.B == colour.B / 255f && fill.A == colour.A / 255f;
 
     private static VulkanImageDraw[] ImagesWithin(VulkanDrawingContext drawing, LogicalBounds bounds, double scale = 1) =>
         drawing.Operations.OfType<VulkanImageDraw>().Where(image =>
@@ -912,7 +962,7 @@ public sealed class FrameChromeManagedConformanceTests
             image.Bounds.X + image.Bounds.Width <= bounds.Right * scale + 1 &&
             image.Bounds.Y + image.Bounds.Height <= bounds.Bottom * scale + 1).ToArray();
 
-    private static void AssertArtwork(VulkanImageDraw actual, CapturedIcon expected, RgbColor tint)
+    private static void AssertArtwork(VulkanImageDraw actual, CapturedIcon expected, RgbaColor tint)
     {
         byte[] pixels = actual.Source.RgbaPixels.ToArray();
         int width = Math.Max(1, (int)Math.Ceiling(actual.Bounds.Width));

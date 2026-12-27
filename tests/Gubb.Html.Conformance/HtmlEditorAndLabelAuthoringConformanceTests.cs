@@ -100,7 +100,7 @@ public sealed class HtmlEditorAndLabelAuthoringConformanceTests
         Assert.That(labels[0].Target?.Id, Is.EqualTo("editor"));
         Assert.That(labels[0].Classes, Does.Contain("caption"));
         Assert.That(labels[0].TryGetEffectiveStyle(StyleProperties.Color, out var anonymousColour), Is.True);
-        Assert.That(anonymousColour.Value, Is.EqualTo(new RgbColor(0x12, 0x34, 0x56)));
+        Assert.That(anonymousColour.Value, Is.EqualTo(new RgbaColor(0x12, 0x34, 0x56, 255)));
         Assert.That(labels[1].TryGetEffectiveStyle(StyleProperties.FontSize, out var headingSize), Is.True);
         Assert.That(headingSize.Value, Is.EqualTo(24));
         Assert.That(labels[2].Id, Is.EqualTo("status"));

@@ -56,7 +56,14 @@ public sealed class StyleResolver
             }
         }
 
-        internal void Discover(IStyleProperty property) => _properties?.Add(property);
+        internal void Discover(IStyleProperty property)
+        {
+            if (ReferenceEquals(property, StyleProperties.BorderRadius))
+                foreach (StyleProperty<double> corner in StyleProperties.BorderRadiusCorners)
+                    _properties?.Add(corner);
+            else
+                _properties?.Add(property);
+        }
 
         internal void AddState(FrameworkStateDefaults defaults)
         {
@@ -103,7 +110,8 @@ public sealed class StyleResolver
             properties.Add(LayoutProperties.BorderLeftColor);
             properties.Add(LayoutProperties.OverflowX);
             properties.Add(LayoutProperties.OverflowY);
-            properties.Add(StyleProperties.BorderRadius);
+            foreach (StyleProperty<double> corner in StyleProperties.BorderRadiusCorners)
+                properties.Add(corner);
         }
     }
     private sealed record StyleReuseSnapshot(UiRoot Root, int? RootOwnerThreadId, long RootAttachment,
@@ -878,8 +886,19 @@ public sealed class StyleResolver
     private static bool HasAuthoredDeclarations(IEnumerable<StyleSheet> sheets) =>
         sheets.SelectMany(sheet => sheet.Rules).Any(rule => rule.Declarations.Any(declaration => declaration is AuthoredCssDeclaration));
 
+    private static void AddResolutionProperty(HashSet<IStyleProperty> properties, IStyleProperty property)
+    {
+        if (ReferenceEquals(property, StyleProperties.BorderRadius))
+        {
+            foreach (StyleProperty<double> corner in StyleProperties.BorderRadiusCorners)
+                properties.Add(corner);
+            return;
+        }
+        properties.Add(property);
+    }
+
     private static HashSet<IStyleProperty> CreateResolutionPropertySet() => new(ReferenceEqualityComparer.Instance)
-    { StyleProperties.Color, StyleProperties.SliderTrackColor, StyleProperties.SliderFocusOutlineColor, StyleProperties.ChoiceFaceColor, StyleProperties.ChoiceEdgeColor, StyleProperties.ChoiceFarEdgeColor, StyleProperties.ChoiceMarkColor, StyleProperties.CaptionArtworkImage, StyleProperties.ButtonArtworkImage, StyleProperties.RatingFilledImage, StyleProperties.RatingEmptyImage, StyleProperties.RatingStarSize, StyleProperties.RatingStarGap, StyleProperties.MenuCheckColor, StyleProperties.TextEditorFrameColor, StyleProperties.TextEditorFocusFrameColor, StyleProperties.TextEditorFrameWidth, StyleProperties.TextEditorCaretColor, StyleProperties.TextEditorCaretWidth, StyleProperties.TextEditorPlaceholderColor, StyleProperties.TextEditorSelectionColor, StyleProperties.TextEditorHighlightCommentColor, StyleProperties.TextEditorHighlightStringColor, StyleProperties.TextEditorHighlightKeywordColor, StyleProperties.TextEditorHighlightNumberColor, StyleProperties.TextEditorHighlightTagColor, StyleProperties.TextEditorHighlightEntityColor, StyleProperties.TextEditorHighlightPropertyColor, StyleProperties.TextEditorHighlightLengthColor, StyleProperties.TextEditorHighlightPunctuationColor, StyleProperties.TextEditorHighlightAttributeColor, StyleProperties.TextEditorHighlightValueColor, StyleProperties.TextBoxFrameColor, StyleProperties.TextBoxFocusFrameColor, StyleProperties.TextBoxFrameWidth, StyleProperties.TextBoxTextInset, StyleProperties.TextEditorFarEdgeColor, StyleProperties.FileChooserRowFarEdgeColor, StyleProperties.TextEditorSelectionBackgroundColor, StyleProperties.FontSize, StyleProperties.FontWeight, StyleProperties.FontFamily, StyleProperties.TextAlign, StyleProperties.OverflowWrap, StyleProperties.WhiteSpace, StyleProperties.TextOverflow, StyleProperties.Visibility, StyleProperties.Appearance, StyleProperties.BackgroundColor, StyleProperties.BorderRadius, StyleProperties.Transition, StyleProperties.BackgroundAnimation, StyleProperties.BoxShadow, StyleProperties.Outline, StyleProperties.OutlineOffset, LayoutProperties.Display, LayoutProperties.ContainerType, LayoutProperties.BoxSizing, LayoutProperties.GridTemplateColumns, LayoutProperties.GridColumnStart, LayoutProperties.GridColumnEnd, LayoutProperties.JustifyItems, LayoutProperties.JustifySelf, LayoutProperties.Order, LayoutProperties.Position, LayoutProperties.ZIndex, LayoutProperties.Top, LayoutProperties.Bottom, LayoutProperties.Left, LayoutProperties.Right, LayoutProperties.ListStyleType, LayoutProperties.PaddingLeft, LayoutProperties.PaddingRight, LayoutProperties.PaddingTop, LayoutProperties.PaddingBottom, LayoutProperties.TableLayout, LayoutProperties.BorderCollapse, LayoutProperties.BorderSpacing, LayoutProperties.VerticalAlign, LayoutProperties.OverflowY, LayoutProperties.OverflowX };
+    { StyleProperties.Color, StyleProperties.SliderTrackColor, StyleProperties.SliderFocusOutlineColor, StyleProperties.ChoiceFaceColor, StyleProperties.ChoiceEdgeColor, StyleProperties.ChoiceFarEdgeColor, StyleProperties.ChoiceMarkColor, StyleProperties.CaptionArtworkImage, StyleProperties.ButtonArtworkImage, StyleProperties.RatingFilledImage, StyleProperties.RatingEmptyImage, StyleProperties.RatingStarSize, StyleProperties.RatingStarGap, StyleProperties.MenuCheckColor, StyleProperties.TextEditorFrameColor, StyleProperties.TextEditorFocusFrameColor, StyleProperties.TextEditorFrameWidth, StyleProperties.TextEditorCaretColor, StyleProperties.TextEditorCaretWidth, StyleProperties.TextEditorPlaceholderColor, StyleProperties.TextEditorSelectionColor, StyleProperties.TextEditorHighlightCommentColor, StyleProperties.TextEditorHighlightStringColor, StyleProperties.TextEditorHighlightKeywordColor, StyleProperties.TextEditorHighlightNumberColor, StyleProperties.TextEditorHighlightTagColor, StyleProperties.TextEditorHighlightEntityColor, StyleProperties.TextEditorHighlightPropertyColor, StyleProperties.TextEditorHighlightLengthColor, StyleProperties.TextEditorHighlightPunctuationColor, StyleProperties.TextEditorHighlightAttributeColor, StyleProperties.TextEditorHighlightValueColor, StyleProperties.TextBoxFrameColor, StyleProperties.TextBoxFocusFrameColor, StyleProperties.TextBoxFrameWidth, StyleProperties.TextBoxTextInset, StyleProperties.TextEditorFarEdgeColor, StyleProperties.FileChooserRowFarEdgeColor, StyleProperties.TextEditorSelectionBackgroundColor, StyleProperties.FontSize, StyleProperties.FontWeight, StyleProperties.LineHeight, StyleProperties.LetterSpacing, StyleProperties.FontFamily, StyleProperties.TextAlign, StyleProperties.OverflowWrap, StyleProperties.WhiteSpace, StyleProperties.TextOverflow, StyleProperties.Visibility, StyleProperties.Appearance, StyleProperties.Opacity, StyleProperties.Transform, StyleProperties.FilterBlur, StyleProperties.BackdropFilterBlur, StyleProperties.BackgroundColor, StyleProperties.BorderTopLeftRadius, StyleProperties.BorderTopRightRadius, StyleProperties.BorderBottomRightRadius, StyleProperties.BorderBottomLeftRadius, StyleProperties.Transition, StyleProperties.BackgroundAnimation, StyleProperties.BoxShadow, StyleProperties.Outline, StyleProperties.OutlineOffset, LayoutProperties.Display, LayoutProperties.ContainerType, LayoutProperties.BoxSizing, LayoutProperties.GridTemplateColumns, LayoutProperties.GridColumnStart, LayoutProperties.GridColumnEnd, LayoutProperties.JustifyItems, LayoutProperties.JustifySelf, LayoutProperties.Order, LayoutProperties.Position, LayoutProperties.ZIndex, LayoutProperties.Top, LayoutProperties.Bottom, LayoutProperties.Left, LayoutProperties.Right, LayoutProperties.ListStyleType, LayoutProperties.PaddingLeft, LayoutProperties.PaddingRight, LayoutProperties.PaddingTop, LayoutProperties.PaddingBottom, LayoutProperties.TableLayout, LayoutProperties.BorderCollapse, LayoutProperties.BorderSpacing, LayoutProperties.VerticalAlign, LayoutProperties.OverflowY, LayoutProperties.OverflowX };
 
     private static (IStyleProperty Property, StyleEffect? FixedEffect)[] GetResolutionProperties(
         HashSet<IStyleProperty> properties) => properties.Select(property =>
@@ -896,9 +915,9 @@ public sealed class StyleResolver
         if (node is UiElement element)
         {
             foreach (IStyleProperty property in element.EffectivePropertyKeys)
-                if (!element.IsCssVariableProperty(property)) properties.Add(property);
+                if (!element.IsCssVariableProperty(property)) AddResolutionProperty(properties, property);
             foreach (IStyleDeclaration declaration in element.InlineStyle.TypedDeclarations)
-                if (!element.IsCssVariableProperty(declaration.PropertyUntyped)) properties.Add(declaration.PropertyUntyped);
+                if (!element.IsCssVariableProperty(declaration.PropertyUntyped)) AddResolutionProperty(properties, declaration.PropertyUntyped);
             foreach (AuthoredCssDeclaration declaration in element.InlineStyle.AuthoredCssDeclarations)
             {
                 hasInlineAuthoredDeclarations = true;
@@ -908,7 +927,7 @@ public sealed class StyleResolver
                     foreach (var shorthandTarget in targets) properties.Add(shorthandTarget.Property);
             }
             foreach (var pair in element.LocalStyle.Entries)
-                if (!element.IsCssVariableProperty(pair.Key)) properties.Add(pair.Key);
+                if (!element.IsCssVariableProperty(pair.Key)) AddResolutionProperty(properties, pair.Key);
         }
         else if (node is UiText text)
             foreach (IStyleProperty property in text.EffectivePropertyKeys) properties.Add(property);
@@ -1154,11 +1173,11 @@ public sealed class StyleResolver
         if (value is null) return true;
         Type type = value.GetType();
         if (type.IsPrimitive || type.IsEnum || type == typeof(string)) return true;
-        return type == typeof(RgbColor) || type == typeof(RgbaColor) ||
+        return type == typeof(RgbColor) || type == typeof(RgbaColor) || type == typeof(TransformList) ||
             type == typeof(LayoutLength) || type == typeof(LayoutInset) || type == typeof(GridPlacement) ||
-            type == typeof(TableBorderSpacing) || type == typeof(BorderRadiusTransition) ||
-            type == typeof(InsetBoxShadow) || type == typeof(OutlineStyle) ||
-            type == typeof(CssVerticalGradient) || type == typeof(GridTrackList) ||
+            type == typeof(TableBorderSpacing) || type == typeof(TransitionList) ||
+            type == typeof(BoxShadow) || type == typeof(OutlineStyle) ||
+            type == typeof(CssGradient) || type == typeof(GridTrackList) ||
             type == typeof(BackgroundColorKeyframeAnimation);
     }
 
@@ -1227,12 +1246,16 @@ public sealed class StyleResolver
     /// <param name="property">The registered property.</param>
     /// <returns>The current effective value, including the property's initial value when no override applies.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="element"/> or <paramref name="property"/> is null.</exception>
-    /// <exception cref="InvalidOperationException">The property is not available on the resolved element, styles have not been computed, or access is from a non-owner thread.</exception>
+    /// <exception cref="InvalidOperationException">The property is not available on the resolved element, the corner radii differ for a scalar radius read, styles have not been computed, or access is from a non-owner thread.</exception>
     public T GetEffective<T>(UiElement element, StyleProperty<T> property)
     {
         ArgumentNullException.ThrowIfNull(element); ArgumentNullException.ThrowIfNull(property);
         if (!element.TryGetEffectiveStyle(property, out var effective))
+        {
+            if (ReferenceEquals(property, StyleProperties.BorderRadius) && HasResolvedBorderRadius(element))
+                throw new InvalidOperationException("The four effective corner radii differ; read the individual corner properties instead.");
             throw new InvalidOperationException("Effective styles are available after the root's first completed style update.");
+        }
         return effective.Value;
     }
 
@@ -1394,7 +1417,7 @@ public sealed class StyleResolver
                 ruleOrder++;
                 // Inactive rules still contribute the effective property keys.
                 foreach (var declaration in rule.Declarations)
-                    if (declaration is IStyleDeclaration typed) properties.Add(typed.PropertyUntyped);
+                    if (declaration is IStyleDeclaration typed) AddResolutionProperty(properties, typed.PropertyUntyped);
                     else if (declaration is AuthoredCssDeclaration { Kind: AuthoredCssDeclarationKind.DeferredLonghand } authored &&
                         authored.TargetProperty is { } property) properties.Add(property);
                     else if (declaration is AuthoredCssDeclaration { Kind: AuthoredCssDeclarationKind.DeferredShorthand, ShorthandTargets: { } targets })
@@ -1666,8 +1689,7 @@ public sealed class StyleResolver
             return pixels;
         }
 
-        static RgbColor ParseRgbColour(string text) => CssSelectedValueParser.Parse("color", text).Value is RgbColor colour
-            ? colour : throw new FormatException("The custom property is not an opaque CSS colour.");
+        static RgbColor ParseRgbColour(string text) => CssSelectedValueParser.ParseOpaqueColour(text);
 
         static bool IsSupportedCssVariableLength(LayoutLength length) => !length.HasPercentageTerm &&
             length.Kind is LayoutLengthKind.Pixels or LayoutLengthKind.Em or LayoutLengthKind.Rem or LayoutLengthKind.Calculated;
@@ -1839,6 +1861,7 @@ public sealed class StyleResolver
         return effective switch
         {
             EffectiveStyle<RgbaColor?> background => background with { AuthoredColourReset = true },
+            EffectiveStyle<RgbaColor> colour => colour with { AuthoredColourReset = true },
             EffectiveStyle<RgbColor?> nullableColour => nullableColour with { AuthoredColourReset = true },
             EffectiveStyle<RgbColor> colour => colour with { AuthoredColourReset = true },
             _ => effective
@@ -2196,9 +2219,18 @@ public sealed class StyleResolver
     }
 
     private static bool TryGetUnderlying(UiElement element, IStyleProperty property, out IEffectiveStyle value) =>
-        ReferenceEquals(property, StyleProperties.BorderRadius) || ReferenceEquals(property, StyleProperties.BackgroundColor)
+        ReferenceEquals(property, StyleProperties.BorderRadius) ||
+        StyleProperties.GetBorderRadiusCornerIndex(property) >= 0 ||
+        ReferenceEquals(property, StyleProperties.BackgroundColor)
             ? element.TryGetUnanimatedStyleBoxed(property, out value)
             : element.TryGetEffectiveStyleBoxed(property, out value);
+
+    private static bool HasResolvedBorderRadius(UiElement element)
+    {
+        foreach (StyleProperty<double> corner in StyleProperties.BorderRadiusCorners)
+            if (element.TryGetEffectiveStyle(corner, out _)) return true;
+        return false;
+    }
 
     private static void AddFrameworkDefaults(UiElement element, Dictionary<IStyleProperty, Candidate> winners,
         bool includeElementStateDefaults)
@@ -2339,6 +2371,12 @@ public sealed class StyleResolver
 
     private static void AddWinner(Dictionary<IStyleProperty, Candidate> winners, IStyleProperty property, Candidate candidate)
     {
+        if (ReferenceEquals(property, StyleProperties.BorderRadius))
+        {
+            foreach (StyleProperty<double> corner in StyleProperties.BorderRadiusCorners)
+                AddWinner(winners, corner, candidate);
+            return;
+        }
         if (!winners.TryGetValue(property, out var winner) || Compare(candidate, winner) > 0)
             winners[property] = candidate;
     }

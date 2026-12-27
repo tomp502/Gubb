@@ -82,6 +82,736 @@ public sealed class ControlDrawingReplayTests
 
     private static readonly RgbColor Ink = new(12, 34, 56);
     private static readonly RgbColor Track = new(70, 80, 90);
+    private static readonly RgbaColor ForegroundInk = new(12, 34, 56, 255);
+
+    [Test]
+    public void OpacityReplayGroupsNestedDescendantsOnceAndKeepsEndpointsDirect()
+    {
+        var outer = new UiElement();
+        var inner = new UiElement();
+        var outerGroup = new CapturedOpacityGroup(outer, 0.5);
+        var innerGroup = new CapturedOpacityGroup(inner, 0.25);
+        LogicalBounds viewport = new(0, 0, 20, 12);
+        var frame = new ControlFrame([
+            new CapturedControl(new RectangleDrawing(ForegroundInk), new LogicalBounds(1, 2, 4, 4),
+                new LogicalBounds(0, 0, 4, 4), null, false, viewport, OpacityGroups: [outerGroup]),
+            new CapturedControl(new RectangleDrawing(ForegroundInk), new LogicalBounds(4, 2, 3, 4),
+                new LogicalBounds(0, 0, 3, 4), null, false, viewport, OpacityGroups: [outerGroup, innerGroup]),
+            new CapturedControl(new RectangleDrawing(ForegroundInk), new LogicalBounds(7, 2, 2, 4),
+                new LogicalBounds(0, 0, 2, 4), null, false, viewport, OpacityGroups: [outerGroup])
+        ]);
+        var context = new RecordingContext();
+
+        frame.Draw(context, viewport);
+
+        Assert.That(context.OpacityGroups, Is.EqualTo(new[]
+        {
+            (new LogicalBounds(1, 2, 8, 4), 0.5),
+            (new LogicalBounds(4, 2, 3, 4), 0.25)
+        }));
+        Assert.That(context.Fills, Has.Count.EqualTo(3));
+
+        var zeroFrame = new ControlFrame([new CapturedControl(new RectangleDrawing(ForegroundInk),
+            new LogicalBounds(1, 2, 4, 4), new LogicalBounds(0, 0, 4, 4), null, false, viewport,
+            OpacityGroups: [new CapturedOpacityGroup(outer, 0)])]);
+        var zeroContext = new RecordingContext();
+        zeroFrame.Draw(zeroContext, viewport);
+        Assert.That(zeroContext.Fills, Is.Empty);
+        Assert.That(zeroContext.OpacityGroups, Is.Empty);
+
+        var directFrame = new ControlFrame([new CapturedControl(new RectangleDrawing(ForegroundInk),
+            new LogicalBounds(1, 2, 4, 4), new LogicalBounds(0, 0, 4, 4), null, false, viewport)]);
+        var directContext = new RecordingContext();
+        directFrame.Draw(directContext, viewport);
+        Assert.That(directContext.Fills, Has.Count.EqualTo(1));
+        Assert.That(directContext.OpacityGroups, Is.Empty);
+        Assert.That(directContext.Transforms, Is.Empty);
+    }
+
+    [Test]
+    public void BlurReplayKeepsFilterSupportAndIsolatesOpacityAncestorsWithBackdropDescendants()
+    {
+        var outer = new UiElement();
+        var panel = new UiElement();
+        LogicalBounds viewport = new(0, 0, 20, 12);
+        RoundedBoxContour panelContour = RoundedBoxContour.FromUniformRadius(
+            new LogicalBounds(4, 2, 5, 5), 2);
+        var frame = new ControlFrame([new CapturedControl(new RectangleDrawing(ForegroundInk),
+            new LogicalBounds(-4, 2, 2, 4), new LogicalBounds(0, 0, 2, 4), null, false,
+            new LogicalBounds(-20, -20, 60, 60),
+            OpacityGroups:
+            [
+                new CapturedOpacityGroup(outer, 0.5),
+                new CapturedOpacityGroup(panel, 1, FilterX: 2, BackdropX: 2, Panel: panelContour, Clip: viewport)
+            ])]);
+        var context = new RecordingContext();
+
+        frame.Draw(context, viewport);
+
+        Assert.That(context.BlurGroups.Select(group => group.Opacity), Is.EqualTo(new[] { 0.5, 1, 1 }));
+        Assert.That(context.BlurGroups[1].Panel, Is.EqualTo(panelContour));
+        Assert.That(context.BlurGroups[1].BackdropX, Is.EqualTo(2));
+        Assert.That(context.BlurGroups[1].FilterX, Is.Zero,
+            "Backdrop sampling and foreground filtering use separate groups so their source areas can differ.");
+        Assert.That(context.BlurGroups[2].FilterX, Is.EqualTo(2));
+        Assert.That(context.BlurGroups[2].SourceBounds, Is.Not.Null);
+        Assert.That(context.Fills, Has.Count.EqualTo(1),
+            "A source outside the viewport must still replay when its filter support reaches visible pixels.");
+
+        var zeroFilter = new ControlFrame([new CapturedControl(new RectangleDrawing(ForegroundInk),
+            new LogicalBounds(1, 2, 2, 4), new LogicalBounds(0, 0, 2, 4), null, false, viewport,
+            OpacityGroups: [new CapturedOpacityGroup(panel, 1, FilterX: 0, Clip: viewport)])]);
+        var zeroContext = new RecordingContext();
+        zeroFilter.Draw(zeroContext, viewport);
+        Assert.That(zeroContext.BlurGroups, Is.Empty);
+        Assert.That(zeroContext.Fills, Has.Count.EqualTo(1),
+            "An explicitly zero filter keeps the control's pixels and does not request sampling.");
+    }
+
+    [Test]
+    public void ForegroundFilterCapturesControlContentBeyondTheHostEdge()
+    {
+        using var root = new UiRoot();
+        root.SetThemeStyleSheets([]);
+        var panel = new UiElement();
+        panel.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        panel.LocalStyle.Set(LayoutProperties.Position, PositionMode.Relative);
+        panel.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(30));
+        panel.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(20));
+        panel.LocalStyle.Set(StyleProperties.FilterBlur, 4d);
+        var child = new Button("edge");
+        child.LocalStyle.Set(LayoutProperties.Position, PositionMode.Absolute);
+        child.LocalStyle.Set(LayoutProperties.Left, LayoutInset.Pixels(28));
+        child.LocalStyle.Set(LayoutProperties.Top, LayoutInset.Pixels(2));
+        child.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(10));
+        child.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(12));
+        panel.AddChild(child);
+        root.AddChild(panel);
+
+        using var coordinator = new ControlCoordinator(root, static () => { },
+            prepareInline: MeasureInline, measureText: MeasureText);
+        LogicalBounds viewport = new(0, 0, 30, 20);
+        coordinator.Update(viewport);
+        using ControlFrame frame = coordinator.Capture();
+        var context = new RecordingContext();
+        frame.Draw(context, viewport);
+
+        Assert.That(context.BlurGroups, Has.Count.EqualTo(1));
+        Assert.That(frame.DrawOrder.Any(entry => ReferenceEquals(entry.Origin, child) &&
+            entry.Bounds.Right > viewport.Right), Is.True,
+            "The filter capture must retain child pixels outside the host viewport when the filter can bring them back into view.");
+        BlurGroup group = context.BlurGroups.Single();
+        Assert.That(group.Bounds.Right, Is.EqualTo(viewport.Right));
+        Assert.That(group.SourceBounds, Is.Not.Null);
+        Assert.That(group.SourceBounds!.Value.Right, Is.EqualTo(42));
+    }
+
+    [Test]
+    public void TransparentBackdropPanelUsesProjectedAreaWithoutChangingHitsOrZeroAndRemovedPixels()
+    {
+        using var root = new UiRoot();
+        root.SetThemeStyleSheets([]);
+        var container = new UiElement();
+        container.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        container.LocalStyle.Set(LayoutProperties.Position, PositionMode.Relative);
+        container.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(120));
+        container.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(60));
+        var button = new Button("Text behind panel");
+        button.LocalStyle.Set(LayoutProperties.Position, PositionMode.Absolute);
+        button.LocalStyle.Set(LayoutProperties.Left, LayoutInset.Pixels(0));
+        button.LocalStyle.Set(LayoutProperties.Top, LayoutInset.Pixels(0));
+        button.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(120));
+        button.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(60));
+        var panel = new UiElement();
+        panel.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        panel.LocalStyle.Set(LayoutProperties.Position, PositionMode.Absolute);
+        panel.LocalStyle.Set(LayoutProperties.Left, LayoutInset.Pixels(18));
+        panel.LocalStyle.Set(LayoutProperties.Top, LayoutInset.Pixels(9));
+        panel.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(78));
+        panel.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(32));
+        panel.LocalStyle.Set(StyleProperties.BorderTopLeftRadius, 7d);
+        panel.LocalStyle.Set(StyleProperties.BorderTopRightRadius, 3d);
+        panel.LocalStyle.Set(StyleProperties.BorderBottomRightRadius, 5d);
+        panel.LocalStyle.Set(StyleProperties.BorderBottomLeftRadius, 2d);
+        panel.LocalStyle.Set(StyleProperties.BackdropFilterBlur, 3d);
+        container.AddChild(button);
+        container.AddChild(panel);
+        root.AddChild(container);
+        using var coordinator = new ControlCoordinator(root, static () => { },
+            prepareInline: MeasureInline, measureText: MeasureText);
+        LogicalBounds viewport = new(0, 0, 120, 60);
+        coordinator.Update(viewport);
+        Assert.That(root.TryGetLayoutBounds(panel, out LayoutBox initialPanelBox), Is.True);
+        Assert.That(coordinator.TryGetPointerHit(25, 20, out Control? initialHit), Is.True);
+        Assert.That(initialHit, Is.SameAs(button));
+
+        (BlurGroup Group, RecordingContext Context) DrawCurrent()
+        {
+            using ControlFrame frame = coordinator.Capture();
+            var context = new RecordingContext();
+            frame.Draw(context, viewport);
+            Assert.That(context.BlurGroups, Has.Count.EqualTo(1));
+            return (context.BlurGroups[0], context);
+        }
+
+        (BlurGroup blurGroup, RecordingContext backdropContext) = DrawCurrent();
+        Assert.That(blurGroup.Panel.Bounds, Is.EqualTo(initialPanelBox.BorderBox));
+        Assert.That(blurGroup.Panel.TopLeft.Horizontal, Is.EqualTo(7));
+        Assert.That(blurGroup.Panel.TopRight.Horizontal, Is.EqualTo(3));
+        Assert.That(blurGroup.Panel.BottomRight.Horizontal, Is.EqualTo(5));
+        Assert.That(blurGroup.Panel.BottomLeft.Horizontal, Is.EqualTo(2));
+        Assert.That(blurGroup.BackdropX, Is.EqualTo(3));
+        Assert.That(coordinator.TryGetPointerHit(25, 20, out Control? backdropHit), Is.True);
+        Assert.That(backdropHit, Is.SameAs(initialHit));
+
+        panel.LocalStyle.Set(StyleProperties.BackdropFilterBlur, 0d);
+        coordinator.Update(viewport);
+        Assert.That(root.TryGetLayoutBounds(panel, out LayoutBox zeroPanelBox), Is.True);
+        Assert.That(zeroPanelBox, Is.EqualTo(initialPanelBox));
+        using (ControlFrame zeroFrame = coordinator.Capture())
+        {
+            var zeroContext = new RecordingContext();
+            zeroFrame.Draw(zeroContext, viewport);
+            Assert.That(zeroContext.BlurGroups, Is.Empty);
+            Assert.That(zeroContext.Fills, Is.EqualTo(backdropContext.Fills));
+            Assert.That(zeroContext.Texts, Is.EqualTo(backdropContext.Texts));
+        }
+        Assert.That(coordinator.TryGetPointerHit(25, 20, out Control? zeroHit), Is.True);
+        Assert.That(zeroHit, Is.SameAs(initialHit));
+
+        panel.LocalStyle.Set(StyleProperties.BackdropFilterBlur, null);
+        coordinator.Update(viewport);
+        Assert.That(root.TryGetLayoutBounds(panel, out LayoutBox clearedPanelBox), Is.True);
+        Assert.That(clearedPanelBox, Is.EqualTo(initialPanelBox));
+        using ControlFrame clearedFrame = coordinator.Capture();
+        var clearedContext = new RecordingContext();
+        clearedFrame.Draw(clearedContext, viewport);
+        Assert.That(clearedContext.BlurGroups, Is.Empty);
+        Assert.That(clearedContext.Fills, Is.EqualTo(backdropContext.Fills));
+        Assert.That(clearedContext.Texts, Is.EqualTo(backdropContext.Texts));
+        Assert.That(coordinator.TryGetPointerHit(25, 20, out Control? clearedHit), Is.True);
+        Assert.That(clearedHit, Is.SameAs(initialHit));
+
+        foreach ((double ScaleX, double ScaleY, double TopLeft, double TopRight,
+            double BottomRight, double BottomLeft) reflection in new[]
+        {
+            (-1d, 1d, 3d, 7d, 2d, 5d),
+            (-1d, -1d, 5d, 2d, 7d, 3d)
+        })
+        {
+            panel.LocalStyle.Set(StyleProperties.Transform, new TransformList(
+                TransformOperation.Scale(reflection.ScaleX, reflection.ScaleY)));
+            panel.LocalStyle.Set(StyleProperties.BackdropFilterBlur, 3d);
+            coordinator.Update(viewport);
+            using ControlFrame reflectedFrame = coordinator.Capture();
+            var reflectedContext = new RecordingContext();
+            reflectedFrame.Draw(reflectedContext, viewport);
+            RoundedBoxContour reflectedPanel = reflectedContext.BlurGroups.Single().Panel;
+            Assert.That(reflectedPanel.TopLeft.Horizontal, Is.EqualTo(reflection.TopLeft));
+            Assert.That(reflectedPanel.TopRight.Horizontal, Is.EqualTo(reflection.TopRight));
+            Assert.That(reflectedPanel.BottomRight.Horizontal, Is.EqualTo(reflection.BottomRight));
+            Assert.That(reflectedPanel.BottomLeft.Horizontal, Is.EqualTo(reflection.BottomLeft));
+        }
+
+        panel.LocalStyle.Set(StyleProperties.Transform, new TransformList(TransformOperation.Scale(2, 1)));
+        panel.LocalStyle.Set(StyleProperties.FilterBlur, double.MaxValue);
+        coordinator.Update(viewport);
+        using ControlFrame largeBlurFrame = coordinator.Capture();
+        var largeBlurContext = new RecordingContext();
+        largeBlurFrame.Draw(largeBlurContext, viewport);
+        Assert.That(largeBlurContext.BlurGroups, Has.Count.EqualTo(2));
+        Assert.That(largeBlurContext.BlurGroups[0].BackdropX, Is.EqualTo(6));
+        Assert.That(largeBlurContext.BlurGroups[0].BackdropY, Is.EqualTo(3));
+        Assert.That(largeBlurContext.BlurGroups[0].FilterX, Is.Zero);
+        Assert.That(largeBlurContext.BlurGroups[1].FilterX, Is.EqualTo(double.MaxValue / 3));
+        Assert.That(largeBlurContext.BlurGroups[1].BackdropX, Is.Zero);
+        Assert.That(double.IsFinite(largeBlurContext.BlurGroups[1].Bounds.Right), Is.True);
+    }
+
+    [Test]
+    public void ScrolledBackdropPanelUsesDisplayedBoundsAndAncestorViewportClip()
+    {
+        using var root = new UiRoot();
+        root.SetThemeStyleSheets([]);
+        var viewportElement = new UiElement();
+        viewportElement.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        viewportElement.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Auto);
+        viewportElement.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(70));
+        viewportElement.LocalStyle.Set(LayoutProperties.OverflowY, OverflowMode.Auto);
+        var content = new UiElement();
+        content.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        content.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Auto);
+        content.LocalStyle.Set(LayoutProperties.Position, PositionMode.Relative);
+        var beforePanel = new UiElement();
+        beforePanel.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        beforePanel.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(80));
+        var panel = new UiElement();
+        panel.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        panel.LocalStyle.Set(LayoutProperties.Position, PositionMode.Absolute);
+        panel.LocalStyle.Set(LayoutProperties.Left, LayoutInset.Pixels(10));
+        panel.LocalStyle.Set(LayoutProperties.Top, LayoutInset.Pixels(80));
+        panel.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(70));
+        panel.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(30));
+        panel.LocalStyle.Set(StyleProperties.BackdropFilterBlur, 4d);
+        var afterPanel = new UiElement();
+        afterPanel.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        afterPanel.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(100));
+        content.AddChild(beforePanel);
+        content.AddChild(panel);
+        content.AddChild(afterPanel);
+        viewportElement.AddChild(content);
+        root.AddChild(viewportElement);
+
+        using var coordinator = new ControlCoordinator(root, static () => { });
+        LogicalBounds viewport = new(0, 0, 100, 70);
+        coordinator.Update(viewport);
+        using ControlFrame initialFrame = coordinator.Capture();
+        LogicalBounds initialPanel = initialFrame.DrawOrder
+            .SelectMany(entry => entry.OpacityGroups ?? Array.Empty<CapturedOpacityGroup>())
+            .Single(group => ReferenceEquals(group.Owner, panel)).Panel.Bounds;
+        Assert.That(initialPanel.Y, Is.EqualTo(80));
+
+        viewportElement.ScrollTo(0, 30);
+        coordinator.Update(viewport);
+        using ControlFrame scrolledFrame = coordinator.Capture();
+        var scrolledContext = new RecordingContext();
+        scrolledFrame.Draw(scrolledContext, viewport);
+        BlurGroup scrolledGroup = scrolledContext.BlurGroups.Single();
+
+        Assert.That(scrolledGroup.Panel.Bounds.Y, Is.EqualTo(initialPanel.Y - 30));
+        Assert.That(scrolledGroup.Clip.Bottom, Is.EqualTo(70));
+        Assert.That(scrolledGroup.Bounds.Bottom, Is.EqualTo(70));
+        Assert.That(scrolledGroup.Bounds.Height, Is.EqualTo(20));
+    }
+
+    [Test]
+    public void OpacityGroupWithOnlyForcedClippedInkReplaysWithoutAllocatingAGroupSurface()
+    {
+        var owner = new UiElement();
+        var viewport = new LogicalBounds(0, 0, 10, 10);
+        var frame = new ControlFrame([
+            new CapturedControl(new RectangleDrawing(ForegroundInk), new LogicalBounds(20, 20, 4, 4),
+                new LogicalBounds(20, 20, 4, 4), null, true, new LogicalBounds(20, 20, 4, 4),
+                OpacityGroups: [new CapturedOpacityGroup(owner, 0.5)])
+        ]);
+        var context = new RecordingContext();
+
+        frame.Draw(context, viewport);
+
+        Assert.That(context.OpacityGroups, Is.Empty,
+            "Fully clipped forced work has no visible pixels and must not allocate a viewport-sized group surface.");
+        Assert.That(context.BeginControlCalls, Has.Count.EqualTo(1),
+            "ForceDrawWhenOffscreen still replays the clipped control work.");
+    }
+
+    [Test]
+    public void TransformedCaptureKeepsSourceGeometryAndReplaysVisibleClippedInkInHostSpace()
+    {
+        using var root = new UiRoot();
+        root.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        var parent = new UiElement();
+        parent.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        parent.LocalStyle.Set(LayoutProperties.Position, PositionMode.Absolute);
+        parent.LocalStyle.Set(LayoutProperties.Left, LayoutInset.Pixels(20));
+        parent.LocalStyle.Set(LayoutProperties.Top, LayoutInset.Pixels(10));
+        parent.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(30));
+        parent.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(24));
+        parent.LocalStyle.Set(LayoutProperties.OverflowX, OverflowMode.Clip);
+        parent.LocalStyle.Set(LayoutProperties.OverflowY, OverflowMode.Clip);
+        parent.LocalStyle.Set(StyleProperties.Opacity, 0.5);
+
+        var button = new Button("Move in");
+        button.LocalStyle.Set(LayoutProperties.Position, PositionMode.Absolute);
+        button.LocalStyle.Set(LayoutProperties.Left, LayoutInset.Pixels(35));
+        button.LocalStyle.Set(LayoutProperties.Top, LayoutInset.Pixels(4));
+        button.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(20));
+        button.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(12));
+        button.LocalStyle.Set(StyleProperties.Transform,
+            new TransformList(TransformOperation.TranslateX(TransformLength.Pixels(-25))));
+        button.LocalStyle.Set(StyleProperties.BoxShadow,
+            new BoxShadow(4, 0, 3, 1, new RgbaColor(0, 0, 0, 128)));
+        button.LocalStyle.Set(StyleProperties.Outline,
+            new OutlineStyle(2, new RgbaColor(220, 40, 120, 255)));
+        button.LocalStyle.Set(StyleProperties.OutlineOffset, 2d);
+        parent.AddChild(button);
+        root.AddChild(parent);
+
+        using var coordinator = new ControlCoordinator(root, static () => { });
+        LogicalBounds viewport = new(0, 0, 100, 60);
+        coordinator.Update(viewport);
+        using ControlFrame frame = coordinator.Capture();
+
+        CapturedControl control = frame.Controls.Single(entry => ReferenceEquals(entry.Origin, button));
+        Assert.That(control.Bounds.X, Is.GreaterThan(50), "Capture retains the button's untransformed position.");
+        Assert.That(control.Transform, Is.Not.Null);
+        Assert.That(control.Transform!.Value.Map(control.Bounds).X, Is.LessThan(control.Bounds.X));
+        Assert.That(frame.DrawOrder.Where(entry => ReferenceEquals(entry.Origin, button))
+            .All(entry => entry.Transform == control.Transform), Is.True);
+
+        var context = new RecordingContext();
+        frame.Draw(context, viewport);
+
+        Assert.That(context.Transforms, Is.Not.Empty,
+            "The source button starts outside the parent clip but its translated face enters the viewport.");
+        Assert.That(context.Transforms.All(entry => entry.HostClip.X >= 20 && entry.HostClip.Right <= 50), Is.True,
+            "Each entry keeps its own clip, bounded by the transformed parent's overflow clip.");
+        Assert.That(context.Scopes.Any(scope => scope.Bounds.Width == control.Bounds.Width &&
+            scope.Bounds.Height == control.Bounds.Height), Is.True,
+            "Replay invokes captured drawing with the original logical dimensions.");
+        Assert.That(context.OpacityGroups, Has.Count.EqualTo(1));
+        LogicalBounds[] visibleInk = context.Transforms.Select(item =>
+                item.Transform.Map(item.SourceInk).Intersect(item.HostClip).Intersect(viewport))
+            .Where(bounds => bounds.Width > 0 && bounds.Height > 0).ToArray();
+        LogicalBounds expectedOpacityBounds = new(visibleInk.Min(bounds => bounds.X),
+            visibleInk.Min(bounds => bounds.Y), visibleInk.Max(bounds => bounds.Right) - visibleInk.Min(bounds => bounds.X),
+            visibleInk.Max(bounds => bounds.Bottom) - visibleInk.Min(bounds => bounds.Y));
+        Assert.That(context.OpacityGroups[0].Bounds, Is.EqualTo(expectedOpacityBounds),
+            "Opacity groups use the projected shadow and outline ink, clipped in host space.");
+        Assert.That(context.Transforms.Select(item => item.HostClip).Distinct().Count(), Is.GreaterThan(1),
+            "The face, shadow decoration and outline retain their individual clips.");
+
+        var singular = new ControlFrame([
+            new CapturedControl(new RectangleDrawing(ForegroundInk), new LogicalBounds(3, 4, 10, 8),
+                new LogicalBounds(0, 0, 10, 8), null, false, viewport,
+                Transform: new DisplayTransform(0, 1, 0, 0))
+        ]);
+        var singularContext = new RecordingContext();
+        singular.Draw(singularContext, viewport);
+        Assert.That(singularContext.Transforms, Is.Empty, "A zero scale has no inverse and must not replay ink.");
+    }
+
+    [Test]
+    public void Alpha_gradients_keep_the_unpremultiplied_hue_and_opaque_midpoint()
+    {
+        var fade = new CssGradient(
+        [
+            new(0, new RgbaColor(255, 0, 0, 0)),
+            new(1, new RgbaColor(0, 0, 255, 255))
+        ]);
+        var fadeContext = new RecordingContext();
+
+        GradientPainter.Draw(fadeContext, fade, 0, 0, 10, 1, 0);
+
+        Assert.That(fadeContext.RgbaFills.Single().Colour, Is.EqualTo(new RgbaColor(0, 0, 255, 128)),
+            "Premultiplied interpolation must not darken the visible hue as a transparent stop fades in.");
+
+        var opaque = new CssGradient(
+        [
+            new(0, new RgbaColor(1, 1, 1, 255)),
+            new(1, new RgbaColor(32, 64, 96, 255))
+        ]);
+        var opaqueContext = new RecordingContext();
+
+        GradientPainter.Draw(opaqueContext, opaque, 0, 0, 10, 1, 0);
+
+        Assert.That(opaqueContext.RgbaFills.Single().Colour, Is.EqualTo(new RgbaColor(17, 33, 49, 255)),
+            "Opaque channels retain the existing byte-space midpoint rounding.");
+    }
+
+    [Test]
+    public void Non_vertical_gradients_use_device_pixels_geometry_and_the_full_clip_anchor()
+    {
+        static RgbaColor Pixel(DecodedRasterImage image, int x, int y)
+        {
+            int index = (y * image.Width + x) * 4;
+            ReadOnlySpan<byte> pixels = image.RgbaPixels;
+            return new RgbaColor(pixels[index], pixels[index + 1], pixels[index + 2], pixels[index + 3]);
+        }
+
+        var blackToWhite = new[]
+        {
+            new CssGradientStop(0, new RgbaColor(0, 0, 0, 255)),
+            new CssGradientStop(1, new RgbaColor(255, 255, 255, 255))
+        };
+        var keywordContext = new RecordingContext(pixelScale: 1) { SupportsRasterImages = true };
+        var angleContext = new RecordingContext(pixelScale: 1) { SupportsRasterImages = true };
+        GradientPainter.Draw(keywordContext, new CssGradient(CssGradientKind.ToTopRight, blackToWhite),
+            0, 0, 20, 6, 0);
+        GradientPainter.Draw(angleContext, CssGradient.Linear(45, blackToWhite), 0, 0, 20, 6, 0);
+
+        DecodedRasterImage keyword = keywordContext.Images.Single().Source;
+        DecodedRasterImage angle = angleContext.Images.Single().Source;
+        Assert.That(Pixel(keyword, 0, 0).R, Is.Not.EqualTo(Pixel(angle, 0, 0).R),
+            "A non-square corner keyword uses its diagonal vector, which differs from a 45 degree angle.");
+
+        var circleContext = new RecordingContext(pixelScale: 1) { SupportsRasterImages = true };
+        var ellipseContext = new RecordingContext(pixelScale: 1) { SupportsRasterImages = true };
+        GradientPainter.Draw(circleContext, new CssGradient(CssGradientKind.Circle, .25, .75, blackToWhite),
+            0, 0, 20, 6, 0);
+        GradientPainter.Draw(ellipseContext, new CssGradient(CssGradientKind.Ellipse, .25, .75, blackToWhite),
+            0, 0, 20, 6, 0);
+        Assert.That(Pixel(circleContext.Images.Single().Source, 19, 0).R,
+            Is.Not.EqualTo(Pixel(ellipseContext.Images.Single().Source, 19, 0).R),
+            "An off-centre circle and ellipse use their distinct farthest-corner radii.");
+
+        var alphaStops = new[]
+        {
+            new CssGradientStop(0, new RgbaColor(255, 0, 0, 0)),
+            new CssGradientStop(1, new RgbaColor(0, 0, 255, 255))
+        };
+        var alphaContext = new RecordingContext(pixelScale: 1) { SupportsRasterImages = true };
+        GradientPainter.Draw(alphaContext, CssGradient.Linear(90, alphaStops), 0, 0, 9, 1, 0);
+        Assert.That(Pixel(alphaContext.Images.Single().Source, 4, 0), Is.EqualTo(new RgbaColor(0, 0, 255, 128)),
+            "A transparent coloured stop keeps its visible hue during premultiplied interpolation.");
+
+        var wholeContext = new RecordingContext(pixelScale: 1) { SupportsRasterImages = true };
+        var clippedContext = new RecordingContext(pixelScale: 1) { SupportsRasterImages = true };
+        CssGradient clippedGradient = CssGradient.Linear(90, blackToWhite);
+        GradientPainter.Draw(wholeContext, clippedGradient, 0, 0, 12, 4, 0);
+        GradientPainter.Draw(clippedContext, clippedGradient, 0, 0, 12, 4, 0,
+            clip: new LogicalBounds(3, 1, 6, 2));
+
+        DecodedRasterImage whole = wholeContext.Images.Single().Source;
+        DecodedRasterImage clipped = clippedContext.Images.Single().Source;
+        Assert.That((clipped.Width, clipped.Height), Is.EqualTo((6, 2)));
+        Assert.That(Pixel(clipped, 0, 0), Is.EqualTo(Pixel(whole, 3, 1)),
+            "Clipping changes the emitted tile bounds, not the gradient anchor or sampled colour.");
+        Assert.That(Pixel(clipped, 5, 1), Is.EqualTo(Pixel(whole, 8, 2)));
+    }
+
+    [Test]
+    public void Small_gradient_rasters_reuse_only_matching_visible_tiles()
+    {
+        CssGradient gradient = CssGradient.Linear(90,
+        [
+            new(0, new RgbaColor(20, 40, 60, 255)),
+            new(1, new RgbaColor(200, 220, 240, 255))
+        ]);
+        var first = new RecordingContext(pixelScale: 1) { SupportsRasterImages = true };
+        var repeated = new RecordingContext(pixelScale: 1) { SupportsRasterImages = true };
+        GradientPainter.Draw(first, gradient, 10, 20, 12, 8, 0);
+        GradientPainter.Draw(repeated, gradient, 10, 20, 12, 8, 0);
+
+        Assert.That(repeated.Images.Single().Source, Is.SameAs(first.Images.Single().Source));
+
+        var clipped = new RecordingContext(pixelScale: 1) { SupportsRasterImages = true };
+        GradientPainter.Draw(clipped, gradient, 10, 20, 12, 8, 0,
+            clip: new LogicalBounds(12, 21, 6, 5));
+        Assert.That(clipped.Images.Single().Source, Is.Not.SameAs(first.Images.Single().Source));
+        Assert.That(clipped.Images.Single().Bounds, Is.EqualTo(new LogicalBounds(12, 21, 6, 5)));
+
+        var scaled = new RecordingContext(pixelScale: 2) { SupportsRasterImages = true };
+        GradientPainter.Draw(scaled, gradient, 10, 20, 12, 8, 0);
+        Assert.That(scaled.Images.Single().Source, Is.Not.SameAs(first.Images.Single().Source));
+
+        var changedStyle = new RecordingContext(pixelScale: 1) { SupportsRasterImages = true };
+        GradientPainter.Draw(changedStyle, CssGradient.Linear(90,
+        [
+            new(0, new RgbaColor(20, 40, 60, 255)),
+            new(1, new RgbaColor(200, 20, 40, 255))
+        ]), 10, 20, 12, 8, 0);
+        Assert.That(changedStyle.Images.Single().Source, Is.Not.SameAs(first.Images.Single().Source));
+    }
+
+    [Test]
+    public void Small_shadow_rasters_reuse_matching_contours_and_use_the_current_destination_origin()
+    {
+        var shadow = new BoxShadow(2, 1, 2, 1, new RgbaColor(20, 40, 60, 180));
+        var decoration = new CapturedBoxDecoration(null, default, default, default, default, 2, shadow);
+        var first = new RecordingContext(pixelScale: 1) { SupportsRasterImages = true };
+        var repeated = new RecordingContext(pixelScale: 1) { SupportsRasterImages = true };
+        var bounds = new LogicalBounds(10, 20, 12, 8);
+        BoxShadowPainter.Draw(first, bounds, decoration, new LogicalBounds(0, 0, 100, 100));
+        BoxShadowPainter.Draw(repeated, bounds, decoration, new LogicalBounds(0, 0, 100, 100),
+            outputOriginX: 3, outputOriginY: 4);
+
+        Assert.That(repeated.Images.Single().Source, Is.SameAs(first.Images.Single().Source));
+        Assert.That(repeated.Images.Single().Bounds,
+            Is.EqualTo(new LogicalBounds(first.Images.Single().Bounds.X - 3, first.Images.Single().Bounds.Y - 4,
+                first.Images.Single().Bounds.Width, first.Images.Single().Bounds.Height)));
+
+        var clipped = new RecordingContext(pixelScale: 1) { SupportsRasterImages = true };
+        BoxShadowPainter.Draw(clipped, bounds, decoration, new LogicalBounds(23, 21, 5, 5));
+        Assert.That(clipped.Images.Single().Source, Is.Not.SameAs(first.Images.Single().Source));
+
+        var scaled = new RecordingContext(pixelScale: 2) { SupportsRasterImages = true };
+        BoxShadowPainter.Draw(scaled, bounds, decoration, new LogicalBounds(0, 0, 100, 100));
+        Assert.That(scaled.Images.Single().Source, Is.Not.SameAs(first.Images.Single().Source));
+
+        var changedStyle = new RecordingContext(pixelScale: 1) { SupportsRasterImages = true };
+        var changedShadow = new BoxShadow(2, 1, 2, 1, new RgbaColor(200, 20, 40, 180));
+        BoxShadowPainter.Draw(changedStyle, bounds,
+            new CapturedBoxDecoration(null, default, default, default, default, 2, changedShadow),
+            new LogicalBounds(0, 0, 100, 100));
+        Assert.That(changedStyle.Images.Single().Source, Is.Not.SameAs(first.Images.Single().Source));
+    }
+
+    [Test]
+    public void Moving_same_sized_clips_replays_shadow_and_gradient_pixels_from_their_world_positions()
+    {
+        static void AssertMatchesCrop(DecodedRasterImage full, LogicalBounds fullBounds,
+            DecodedRasterImage clipped, LogicalBounds clippedBounds)
+        {
+            Assert.That(clipped.Width, Is.EqualTo((int)clippedBounds.Width));
+            Assert.That(clipped.Height, Is.EqualTo((int)clippedBounds.Height));
+
+            for (int y = 0; y < clipped.Height; y++)
+            for (int x = 0; x < clipped.Width; x++)
+            {
+                int fullX = (int)(clippedBounds.X - fullBounds.X) + x;
+                int fullY = (int)(clippedBounds.Y - fullBounds.Y) + y;
+                int fullIndex = (fullY * full.Width + fullX) * 4;
+                int clippedIndex = (y * clipped.Width + x) * 4;
+                Assert.That(clipped.RgbaPixels.Slice(clippedIndex, 4).ToArray(),
+                    Is.EqualTo(full.RgbaPixels.Slice(fullIndex, 4).ToArray()),
+                    $"Pixel at ({clippedBounds.X + x}, {clippedBounds.Y + y}) differs from the uncropped paint.");
+            }
+        }
+
+        var shadow = new BoxShadow(-2, 1, 2, 1, new RgbaColor(20, 40, 60, 180));
+        var decoration = new CapturedBoxDecoration(null, default, default, default, default,
+            Radius: 2, Shadow: shadow);
+        LogicalBounds face = new(20, 20, 14, 10);
+        LogicalBounds shadowViewport = new(0, 0, 60, 50);
+        var fullShadowContext = new RecordingContext(pixelScale: 1) { SupportsRasterImages = true };
+        BoxShadowPainter.Draw(fullShadowContext, face, decoration, shadowViewport);
+        (DecodedRasterImage FullShadow, LogicalBounds FullShadowBounds) = fullShadowContext.Images.Single();
+
+        foreach (LogicalBounds clip in new[]
+        {
+            new LogicalBounds(15, 17, 6, 5),
+            new LogicalBounds(30, 30, 6, 5)
+        })
+        {
+            var clippedShadowContext = new RecordingContext(pixelScale: 1) { SupportsRasterImages = true };
+            BoxShadowPainter.Draw(clippedShadowContext, face, decoration, clip);
+            (DecodedRasterImage clippedShadow, LogicalBounds clippedShadowBounds) =
+                clippedShadowContext.Images.Single();
+            Assert.That(clippedShadowBounds, Is.EqualTo(clip));
+            AssertMatchesCrop(FullShadow, FullShadowBounds, clippedShadow, clippedShadowBounds);
+        }
+
+        CssGradient gradient = CssGradient.Linear(45,
+        [
+            new(0, new RgbaColor(20, 40, 60, 255)),
+            new(1, new RgbaColor(200, 220, 240, 255))
+        ]);
+        LogicalBounds gradientBounds = new(10, 10, 20, 8);
+        var fullGradientContext = new RecordingContext(pixelScale: 1) { SupportsRasterImages = true };
+        GradientPainter.Draw(fullGradientContext, gradient, gradientBounds.X, gradientBounds.Y,
+            gradientBounds.Width, gradientBounds.Height, 0);
+        (DecodedRasterImage FullGradient, LogicalBounds FullGradientBounds) = fullGradientContext.Images.Single();
+
+        foreach (LogicalBounds clip in new[]
+        {
+            new LogicalBounds(10, 10, 6, 4),
+            new LogicalBounds(15, 12, 6, 4)
+        })
+        {
+            var clippedGradientContext = new RecordingContext(pixelScale: 1) { SupportsRasterImages = true };
+            GradientPainter.Draw(clippedGradientContext, gradient, gradientBounds.X, gradientBounds.Y,
+                gradientBounds.Width, gradientBounds.Height, 0, clip: clip);
+            (DecodedRasterImage clippedGradient, LogicalBounds clippedGradientBounds) =
+                clippedGradientContext.Images.Single();
+            Assert.That(clippedGradientBounds, Is.EqualTo(clip));
+            AssertMatchesCrop(FullGradient, FullGradientBounds, clippedGradient, clippedGradientBounds);
+        }
+    }
+
+    [Test]
+    public void GubbDarkModernButtonHoverChangesPaintAndRestoresOnPointerExit()
+    {
+        using var root = new UiRoot();
+        root.SetThemeStyleSheets([SuppliedThemes.GubbDarkModern]);
+        var button = new Button("Paint");
+        LogicalBounds buttonBounds = new(24, 20, 128, 36);
+        button.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        button.LocalStyle.Set(LayoutProperties.Position, PositionMode.Absolute);
+        button.LocalStyle.Set(LayoutProperties.Left, LayoutInset.Pixels(buttonBounds.X));
+        button.LocalStyle.Set(LayoutProperties.Top, LayoutInset.Pixels(buttonBounds.Y));
+        button.LocalStyle.Set(LayoutProperties.BoxSizing, LayoutBoxSizing.BorderBox);
+        button.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(buttonBounds.Width));
+        button.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(buttonBounds.Height));
+        root.AddChild(button);
+        using var coordinator = new ControlCoordinator(root, static () => { });
+        LogicalBounds viewport = new(0, 0, 176, 76);
+
+        (CapturedBoxDecoration Decoration, RecordingContext Context) CaptureAndDraw()
+        {
+            coordinator.Update(viewport);
+            using ControlFrame frame = coordinator.Capture();
+            CapturedBoxDecoration decoration = frame.DrawOrder.Single(entry =>
+                entry.Bounds == buttonBounds && entry.Decoration is not null).Decoration!;
+            var context = new RecordingContext(pixelScale: 1) { SupportsRasterImages = true };
+            frame.Draw(context, viewport);
+            return (decoration, context);
+        }
+
+        (CapturedBoxDecoration normal, RecordingContext normalPaint) = CaptureAndDraw();
+        coordinator.PointerMoved(buttonBounds.X + buttonBounds.Width / 2,
+            buttonBounds.Y + buttonBounds.Height / 2);
+        (CapturedBoxDecoration hot, RecordingContext hotPaint) = CaptureAndDraw();
+        coordinator.PointerMoved(viewport.Right + 20, viewport.Bottom + 20);
+        (CapturedBoxDecoration restored, RecordingContext restoredPaint) = CaptureAndDraw();
+
+        Assert.That(normal.BackgroundImage, Is.Not.Null);
+        Assert.That(hot.BackgroundImage, Is.EqualTo(normal.BackgroundImage));
+        Assert.That(hot.Shadow, Is.EqualTo(normal.Shadow));
+        Assert.That(restored, Is.EqualTo(normal));
+        Assert.That(hot.Background, Is.Not.EqualTo(normal.Background),
+            "The theme's hover rule changes the captured face colour behind its gradient.");
+        Assert.That(hotPaint.RgbaFills, Is.Not.Empty);
+        Assert.That(hotPaint.RgbaFills, Is.Not.EqualTo(normalPaint.RgbaFills),
+            "Replay paints the changed face colour under the same gradient.");
+        Assert.That(restoredPaint.RgbaFills, Is.EqualTo(normalPaint.RgbaFills));
+        Assert.That(normalPaint.Images, Is.Not.Empty);
+        Assert.That(hotPaint.Images, Is.Not.Empty);
+        Assert.That(restoredPaint.Images.Select(image => image.Bounds),
+            Is.EqualTo(normalPaint.Images.Select(image => image.Bounds)));
+        Assert.That(restoredPaint.Images.Select(image => image.Source.RgbaPixels.ToArray()),
+            Is.EqualTo(normalPaint.Images.Select(image => image.Source.RgbaPixels.ToArray())));
+    }
+
+    [Test]
+    public void Non_vertical_gradient_raster_obeys_asymmetric_corner_contours()
+    {
+        var context = new RecordingContext(pixelScale: 1) { SupportsRasterImages = true };
+        CssGradient gradient = CssGradient.Linear(90,
+        [
+            new(0, new RgbaColor(20, 40, 60, 255)),
+            new(1, new RgbaColor(200, 220, 240, 255))
+        ]);
+        RoundedBoxContour contour = RoundedBoxContour.FromRadii(new LogicalBounds(0, 0, 8, 8),
+            new BorderRadii(5, 1, 3, 0));
+
+        GradientPainter.Draw(context, gradient, contour);
+
+        DecodedRasterImage image = context.Images.Single().Source;
+        Assert.That(image.RgbaPixels[3], Is.EqualTo(0), "The top-left pixel lies outside its larger corner radius.");
+        Assert.That(image.RgbaPixels[(7 * image.Width) * 4 + 3], Is.Not.EqualTo(0),
+            "The square bottom-left corner remains part of the contour.");
+        Assert.That(image.RgbaPixels[7 * 4 + 3], Is.Not.EqualTo(0),
+            "The smaller top-right radius leaves the far top pixel inside the contour.");
+    }
+
+    [TestCase(0)]
+    [TestCase(4)]
+    public void Gradient_paint_keeps_the_face_underpaint_for_square_and_uniform_rounded_boxes(double radius)
+    {
+        var underpaint = new RgbaColor(20, 30, 40, 255);
+        var gradient = new CssGradient(
+        [
+            new(0, new RgbaColor(255, 0, 0, 0)),
+            new(1, new RgbaColor(0, 0, 255, 255))
+        ]);
+        var decoration = new CapturedBoxDecoration(underpaint, default, default, default, default,
+            radius, BackgroundImage: gradient);
+        var context = new RecordingContext();
+
+        ControlFrame.DrawDecoration(context, new LogicalBounds(0, 0, 12, 8), decoration);
+
+        if (radius == 0)
+            Assert.That(context.RgbaFills[0].Colour, Is.EqualTo(underpaint));
+        else
+            Assert.That(context.Rounded.Single().Background, Is.EqualTo(underpaint));
+        string[] expectedOperations = radius == 0 ? ["Fill", "Fill"] : ["Rounded", "Fill"];
+        Assert.That(context.Operations.Take(2).Select(operation => operation.Kind),
+            Is.EqualTo(expectedOperations),
+            "The opaque underpaint is issued before the translucent gradient bands.");
+        int firstGradientFill = radius == 0 ? 1 : 0;
+        Assert.That(context.RgbaFills.Skip(firstGradientFill).Any(fill => fill.Colour.A is > 0 and < 255 && fill.Colour.B == 255),
+            Is.True, "The gradient is painted over its face without losing its translucent blue hue.");
+    }
 
     [Test]
     public void ImageFitKeepsContainCoverAndFillDestinationsCentred()
@@ -330,12 +1060,12 @@ public sealed class ControlDrawingReplayTests
     public void CheckBoxDrawingKeepsMarkerWithinSmallBoundsAndAddsTickWhenChecked()
     {
         var uncheckedContext = new RecordingContext();
-        new CheckBoxDrawing(false, false, false, Ink, RgbColor.White, null).Draw(uncheckedContext, 12, 10);
+        new CheckBoxDrawing(false, false, false, ForegroundInk, new RgbaColor(255, 255, 255, 255), null).Draw(uncheckedContext, 12, 10);
         Assert.That(uncheckedContext.Fills, Has.Count.EqualTo(4));
         Assert.That(uncheckedContext.Fills.All(fill => fill.Bounds.X >= 0 && fill.Bounds.Y >= 0 && fill.Bounds.Right <= 10 && fill.Bounds.Bottom <= 10), Is.True);
 
         var checkedContext = new RecordingContext();
-        new CheckBoxDrawing(true, false, false, Ink, RgbColor.White, null).Draw(checkedContext, 24, 24);
+        new CheckBoxDrawing(true, false, false, ForegroundInk, new RgbaColor(255, 255, 255, 255), null).Draw(checkedContext, 24, 24);
         Assert.That(checkedContext.Fills.Count, Is.GreaterThan(4));
         Assert.That(checkedContext.Fills.All(fill => fill.Bounds.X >= 0 && fill.Bounds.Y >= 0 && fill.Bounds.Right <= 20 && fill.Bounds.Bottom <= 20), Is.True);
     }
@@ -344,13 +1074,59 @@ public sealed class ControlDrawingReplayTests
     public void RadioDrawingUsesInsetCircleAndCheckedDot()
     {
         var context = new RecordingContext();
-        new RadioButtonDrawing(true, false, false, Ink, null).Draw(context, 30, 26);
+        new RadioButtonDrawing(true, false, false, ForegroundInk, null).Draw(context, 30, 26);
 
         Assert.That(context.Rounded, Has.Count.EqualTo(2));
         Assert.That(context.Rounded[0].Bounds, Is.EqualTo(new LogicalBounds(2, 2, 16, 16)));
         Assert.That(context.Rounded[0].Radius, Is.EqualTo(8));
         Assert.That(context.Rounded[1].Bounds.Width, Is.EqualTo(10));
         Assert.That(context.Rounded[1].Bounds.Height, Is.EqualTo(10));
+    }
+
+    [Test]
+    public void TranslucentCurrentColorReachesChoiceProgressAndToggleDrawing()
+    {
+        var root = new UiRoot();
+        var checkBox = new CheckBox { CheckState = CheckBoxCheckState.Checked };
+        using var radioGroup = new RadioButtonGroup(root);
+        var radio = new RadioButton(radioGroup);
+        var progress = new ProgressBar { Value = 50 };
+        var toggle = new ToggleButton("Mode") { IsChecked = true };
+        Control[] controls = [checkBox, radio, progress, toggle];
+        foreach (Control control in controls)
+        {
+            control.AddClass("translucent-ink");
+            control.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+            control.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(100));
+            control.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(24));
+            root.AddChild(control);
+        }
+        var ink = new RgbaColor(24, 48, 72, 128);
+        root.SetStyleSheets([new StyleSheet([new StyleRule(".translucent-ink",
+            new StyleDeclaration<RgbaColor>(StyleProperties.Color, StyleValue<RgbaColor>.From(ink)))])]);
+
+        using var coordinator = new ControlCoordinator(root, static () => { }, measureText: MeasureText);
+        LogicalBounds viewport = new(0, 0, 120, 120);
+        coordinator.Update(viewport);
+        using ControlFrame frame = coordinator.Capture();
+        var checkDrawing = (CheckBoxDrawing)frame.DrawOrder.Single(entry => ReferenceEquals(entry.Origin, checkBox)).Drawing!;
+        var radioDrawing = (RadioButtonDrawing)frame.DrawOrder.Single(entry => ReferenceEquals(entry.Origin, radio)).Drawing!;
+        var progressDrawing = (ProgressBarDrawing)frame.DrawOrder.Single(entry => ReferenceEquals(entry.Origin, progress)).Drawing!;
+        var toggleDrawing = (ToggleButtonDrawing)frame.DrawOrder.Single(entry => ReferenceEquals(entry.Origin, toggle)).Drawing!;
+        Assert.That(checkDrawing.Foreground, Is.EqualTo(ink));
+        Assert.That(radioDrawing.Foreground, Is.EqualTo(ink));
+        Assert.That(progressDrawing.FillColour, Is.EqualTo(ink));
+        Assert.That(toggleDrawing.Foreground, Is.EqualTo(ink));
+
+        var context = new RecordingContext { SupportsRasterImages = true };
+        frame.Draw(context, viewport);
+        Assert.That(context.TextForegrounds, Does.Contain(ink),
+            "The toggle sends its currentColor alpha through the drawing context.");
+        Assert.That(context.RgbaFills.Any(fill => fill.Colour == ink), Is.True,
+            "The progress fill keeps currentColor alpha in the drawing context.");
+        Assert.That(context.Images.SelectMany(image => image.Source.RgbaPixels.ToArray().Chunk(4))
+            .Any(pixel => pixel[3] == 128), Is.True,
+            "The checked choice artwork multiplies its mask by currentColor alpha once.");
     }
 
     [Test]
@@ -388,7 +1164,8 @@ public sealed class ControlDrawingReplayTests
         using ControlFrame zeroFrame = CaptureAt(0);
         ProgressBarDrawing zero = (ProgressBarDrawing)zeroFrame.DrawOrder.Single(entry =>
             ReferenceEquals(entry.Origin, progress)).Drawing!;
-        Assert.That(zero.FillColour, Is.EqualTo(authoredFill));
+        RgbaColor authoredFillRgba = new(authoredFill.R, authoredFill.G, authoredFill.B, 255);
+        Assert.That(zero.FillColour, Is.EqualTo(authoredFillRgba));
         Assert.That(zero.FillGradient, Is.Null,
             "An authored fill colour replaces the supplied gradient with a flat colour.");
         var zeroReplay = new RecordingContext();
@@ -404,7 +1181,7 @@ public sealed class ControlDrawingReplayTests
         using ControlFrame middleFrame = CaptureAt(50);
         ProgressBarDrawing middle = (ProgressBarDrawing)middleFrame.DrawOrder.Single(entry =>
             ReferenceEquals(entry.Origin, progress)).Drawing!;
-        Assert.That(middle.FillColour, Is.EqualTo(authoredFill));
+        Assert.That(middle.FillColour, Is.EqualTo(authoredFillRgba));
         Assert.That(middle.FillGradient, Is.Null);
         var middleReplay = new RecordingContext();
         middle.Draw(middleReplay, 120, 16);
@@ -416,7 +1193,7 @@ public sealed class ControlDrawingReplayTests
         using ControlFrame maximumFrame = CaptureAt(100);
         ProgressBarDrawing maximum = (ProgressBarDrawing)maximumFrame.DrawOrder.Single(entry =>
             ReferenceEquals(entry.Origin, progress)).Drawing!;
-        Assert.That(maximum.FillColour, Is.EqualTo(authoredFill));
+        Assert.That(maximum.FillColour, Is.EqualTo(authoredFillRgba));
         Assert.That(maximum.FillGradient, Is.Null);
         var maximumReplay = new RecordingContext();
         maximum.Draw(maximumReplay, 120, 16);
@@ -432,7 +1209,7 @@ public sealed class ControlDrawingReplayTests
             ReferenceEquals(entry.Origin, progress)).Drawing!;
         Assert.That(reset.FillGradient, Is.EqualTo(stock.FillGradient));
         Assert.That(reset.FillGradient, Is.Not.Null);
-        Assert.That(middle.FillColour, Is.EqualTo(authoredFill),
+        Assert.That(middle.FillColour, Is.EqualTo(authoredFillRgba),
             "An earlier drawing snapshot keeps its authored solid fill after styles reset.");
         var retainedReplay = new RecordingContext();
         middle.Draw(retainedReplay, 120, 16);
@@ -600,8 +1377,8 @@ public sealed class ControlDrawingReplayTests
 
         (string Name, IStyleDeclaration Declaration)[] resets =
         {
-            ("color inherit", new StyleDeclaration<RgbColor>(StyleProperties.Color, StyleValue<RgbColor>.Inherit)),
-            ("color unset", new StyleDeclaration<RgbColor>(StyleProperties.Color, StyleValue<RgbColor>.Unset)),
+            ("color inherit", new StyleDeclaration<RgbaColor>(StyleProperties.Color, StyleValue<RgbaColor>.Inherit)),
+            ("color unset", new StyleDeclaration<RgbaColor>(StyleProperties.Color, StyleValue<RgbaColor>.Unset)),
             ("fill inherit", new StyleDeclaration<RgbColor?>(StyleProperties.ProgressFillColor, StyleValue<RgbColor?>.Inherit)),
             ("fill unset", new StyleDeclaration<RgbColor?>(StyleProperties.ProgressFillColor, StyleValue<RgbColor?>.Unset))
         };
@@ -613,19 +1390,19 @@ public sealed class ControlDrawingReplayTests
             ProgressBarDrawing drawing = (ProgressBarDrawing)frame.DrawOrder.Single(entry =>
                 ReferenceEquals(entry.Origin, progress)).Drawing!;
             Assert.That(drawing.FillGradient, Is.Null, name);
-            RgbColor expected = progress.TryGetEffectiveStyle(StyleProperties.ProgressFillColor,
+            RgbaColor expected = progress.TryGetEffectiveStyle(StyleProperties.ProgressFillColor,
                 out EffectiveStyle<RgbColor?> fill) && fill.Value is { } selected
-                ? selected
-                : progress.TryGetEffectiveStyle(StyleProperties.Color, out EffectiveStyle<RgbColor> colour)
+                ? new RgbaColor(selected.R, selected.G, selected.B, 255)
+                : progress.TryGetEffectiveStyle(StyleProperties.Color, out EffectiveStyle<RgbaColor> colour)
                     ? colour.Value : FrameworkStyleDefaults.ProgressBarUnresolvedFillColorValue;
             Assert.That(drawing.FillColour, Is.EqualTo(expected), name);
         }
 
-        var authoredImage = new CssVerticalGradient([new(0, new RgbColor(1, 2, 3)), new(1, new RgbColor(4, 5, 6))]);
+        var authoredImage = new CssGradient([new(0, new RgbaColor(1, 2, 3, 255)), new(1, new RgbaColor(4, 5, 6, 255))]);
         root.SetStyleSheets([new StyleSheet([new StyleRule("#progress",
-            new StyleDeclaration<RgbColor>(StyleProperties.Color, StyleValue<RgbColor>.Inherit),
-            new StyleDeclaration<CssVerticalGradient?>(StyleProperties.ProgressFillImage,
-                StyleValue<CssVerticalGradient?>.From(authoredImage)))])]);
+            new StyleDeclaration<RgbaColor>(StyleProperties.Color, StyleValue<RgbaColor>.Inherit),
+            new StyleDeclaration<CssGradient?>(StyleProperties.ProgressFillImage,
+                StyleValue<CssGradient?>.From(authoredImage)))])]);
         coordinator.Update(viewport);
         using ControlFrame authoredImageFrame = coordinator.Capture();
         ProgressBarDrawing authoredImageDrawing = (ProgressBarDrawing)authoredImageFrame.DrawOrder.Single(entry =>
@@ -662,12 +1439,12 @@ public sealed class ControlDrawingReplayTests
         Assert.That(frameworkOutline.Source.Origin, Is.EqualTo(StyleOrigin.Framework));
         Assert.That(frameworkOutline.Value is { Width: > 0 }, Is.True);
 
-        (SliderDrawing Drawing, RgbColor[] OutlineColours, LogicalBounds[] OutlineBounds) Capture()
+        (SliderDrawing Drawing, RgbaColor[] OutlineColours, LogicalBounds[] OutlineBounds) Capture()
         {
             using ControlFrame frame = coordinator.Capture();
             SliderDrawing drawing = (SliderDrawing)frame.DrawOrder.Single(entry => ReferenceEquals(entry.Origin, slider)).Drawing!;
             CapturedControl[] outlines = frame.DrawOrder.Where(entry => entry.Drawing is RoundedOutlineDrawing or RectangleDrawing).ToArray();
-            RgbColor[] colours = outlines.Select(entry => entry.Drawing switch
+            RgbaColor[] colours = outlines.Select(entry => entry.Drawing switch
             {
                 RoundedOutlineDrawing rounded => rounded.Colour,
                 RectangleDrawing rectangle => rectangle.Colour,
@@ -677,18 +1454,18 @@ public sealed class ControlDrawingReplayTests
         }
 
         var stock = Capture();
-        Assert.That(stock.OutlineColours, Does.Contain(new RgbColor(36, 94, 219)));
+        Assert.That(stock.OutlineColours, Does.Contain(new RgbaColor(36, 94, 219, 255)));
 
         var authoredFocusColour = new RgbColor(12, 34, 56);
         slider.LocalStyle.Set(StyleProperties.SliderFocusOutlineColor, authoredFocusColour);
         coordinator.Update(viewport);
         var authoredFocus = Capture();
-        Assert.That(authoredFocus.OutlineColours, Does.Contain(authoredFocusColour));
+        Assert.That(authoredFocus.OutlineColours, Does.Contain(new RgbaColor(authoredFocusColour.R, authoredFocusColour.G, authoredFocusColour.B, 255)));
         Assert.That(authoredFocus.OutlineBounds, Is.EqualTo(stock.OutlineBounds));
         Assert.That(authoredFocus.Drawing, Is.EqualTo(stock.Drawing),
             "Changing the focus outline colour does not change the Slider's value, track, thumb image or geometry.");
 
-        var explicitOutlineColour = new RgbColor(90, 80, 70);
+        var explicitOutlineColour = new RgbaColor(90, 80, 70, 255);
         slider.LocalStyle.Set(StyleProperties.Outline, new OutlineStyle(2, explicitOutlineColour));
         coordinator.Update(viewport);
         var explicitOutline = Capture();
@@ -719,8 +1496,8 @@ public sealed class ControlDrawingReplayTests
 
         using ControlFrame stockFrame = coordinator.Capture();
         Assert.That(button.TryGetEffectiveStyle(StyleProperties.BackgroundImage,
-            out EffectiveStyle<CssVerticalGradient?> stockImage), Is.True);
-        CssVerticalGradient stockGradient = stockImage.Value!;
+            out EffectiveStyle<CssGradient?> stockImage), Is.True);
+        CssGradient stockGradient = stockImage.Value!;
         Assert.That(stockGradient, Is.Not.Null);
         Assert.That(stockFrame.DrawOrder.Any(entry => Equals(entry.Decoration?.BackgroundImage, stockGradient)), Is.True,
             "The stock XP Button gradient is captured as a separate face decoration.");
@@ -773,13 +1550,13 @@ public sealed class ControlDrawingReplayTests
         root.AddChild(scrollBar);
         root.AddChild(editor);
         var resolver = new StyleResolver();
-        var authored = new CssVerticalGradient([new(0, new RgbColor(18, 52, 86)), new(1, new RgbColor(101, 67, 33))]);
+        var authored = new CssGradient([new(0, new RgbaColor(18, 52, 86, 255)), new(1, new RgbaColor(101, 67, 33, 255))]);
 
-        StyleSheet ThumbSheet(StyleValue<CssVerticalGradient?> value) => new(
+        StyleSheet ThumbSheet(StyleValue<CssGradient?> value) => new(
         [
-            new StyleRule("#slider", new StyleDeclaration<CssVerticalGradient?>(StyleProperties.RangeThumbImage, value)),
-            new StyleRule("#scrollbar", new StyleDeclaration<CssVerticalGradient?>(StyleProperties.RangeThumbImage, value)),
-            new StyleRule("#editor", new StyleDeclaration<CssVerticalGradient?>(StyleProperties.TextEditorScrollBarThumbImage, value))
+            new StyleRule("#slider", new StyleDeclaration<CssGradient?>(StyleProperties.RangeThumbImage, value)),
+            new StyleRule("#scrollbar", new StyleDeclaration<CssGradient?>(StyleProperties.RangeThumbImage, value)),
+            new StyleRule("#editor", new StyleDeclaration<CssGradient?>(StyleProperties.TextEditorScrollBarThumbImage, value))
         ]);
 
         (CapturedBoxDecoration? Slider, CapturedBoxDecoration? ScrollBar, CapturedBoxDecoration? Editor) Capture()
@@ -791,18 +1568,18 @@ public sealed class ControlDrawingReplayTests
         var noThumbs = (Slider: (CapturedBoxDecoration?)null,
             ScrollBar: (CapturedBoxDecoration?)null, Editor: (CapturedBoxDecoration?)null);
 
-        root.SetStyleSheets([ThumbSheet(StyleValue<CssVerticalGradient?>.From(authored))]);
+        root.SetStyleSheets([ThumbSheet(StyleValue<CssGradient?>.From(authored))]);
         resolver.Update(root);
         var authoredDrawings = Capture();
         Assert.That(authoredDrawings.Slider?.BackgroundImage, Is.EqualTo(authored));
         Assert.That(authoredDrawings.ScrollBar?.BackgroundImage, Is.EqualTo(authored));
         Assert.That(authoredDrawings.Editor?.BackgroundImage, Is.EqualTo(authored));
 
-        root.SetStyleSheets([ThumbSheet(StyleValue<CssVerticalGradient?>.From(null))]);
+        root.SetStyleSheets([ThumbSheet(StyleValue<CssGradient?>.From(null))]);
         resolver.Update(root);
         Assert.That(Capture(), Is.EqualTo(noThumbs), "An authored none value removes each thumb image.");
 
-        root.SetStyleSheets([ThumbSheet(StyleValue<CssVerticalGradient?>.Initial)]);
+        root.SetStyleSheets([ThumbSheet(StyleValue<CssGradient?>.Initial)]);
         resolver.Update(root);
         Assert.That(Capture(), Is.EqualTo(noThumbs), "An initial reset leaves no theme or authored image to draw.");
 
@@ -855,10 +1632,10 @@ public sealed class ControlDrawingReplayTests
                 "The theme's :active selector changes the mixed switch feedback while it is pressed.");
 
             var authoredBackground = new RgbaColor(22, 44, 66, 255);
-            var authoredForeground = new RgbColor(123, 45, 67);
+            var authoredForeground = new RgbaColor(123, 45, 67, 255);
             root.SetStyleSheets([new StyleSheet([new StyleRule("#switch",
                 new StyleDeclaration<RgbaColor?>(StyleProperties.BackgroundColor, StyleValue<RgbaColor?>.From(authoredBackground)),
-                new StyleDeclaration<RgbColor>(StyleProperties.Color, StyleValue<RgbColor>.From(authoredForeground)))])]);
+                new StyleDeclaration<RgbaColor>(StyleProperties.Color, StyleValue<RgbaColor>.From(authoredForeground)))])]);
             coordinator.Update(viewport);
             CheckBoxDrawing overridden = Capture();
             Assert.That((overridden.IsIndeterminate, overridden.IsPressed, overridden.IsSwitch), Is.EqualTo((true, true, true)));
@@ -1005,14 +1782,15 @@ public sealed class ControlDrawingReplayTests
         root.AddChild(checkBox);
 
         RgbColor white = RgbColor.White;
-        RgbColor black = new(0, 0, 0);
+        RgbaColor black = new(0, 0, 0, 255);
+        RgbColor blackOpaque = new(0, 0, 0);
         RgbColor activeFace = new(187, 221, 245);
         StyleSheet colours = new(
         [
             new StyleRule("#held-square",
-                new StyleDeclaration<RgbColor>(StyleProperties.Color, StyleValue<RgbColor>.From(black)),
+                new StyleDeclaration<RgbaColor>(StyleProperties.Color, StyleValue<RgbaColor>.From(black)),
                 new StyleDeclaration<RgbColor?>(StyleProperties.ChoiceFaceColor, StyleValue<RgbColor?>.From(white)),
-                new StyleDeclaration<RgbColor?>(StyleProperties.ChoiceEdgeColor, StyleValue<RgbColor?>.From(black))),
+                new StyleDeclaration<RgbColor?>(StyleProperties.ChoiceEdgeColor, StyleValue<RgbColor?>.From(blackOpaque))),
             new StyleRule("#held-square:active:enabled",
                 new StyleDeclaration<RgbColor?>(StyleProperties.ChoiceFaceColor, StyleValue<RgbColor?>.From(activeFace)))
         ]);
@@ -1040,7 +1818,7 @@ public sealed class ControlDrawingReplayTests
                 Is.EqualTo((true, true, black)));
             Assert.That(heldFace, Is.EqualTo(markerFace));
             Assert.That(heldPaint.Fills, Does.Contain((markerFace, activeFace)));
-            Assert.That(heldPaint.Fills.Any(fill => fill.Colour == black &&
+            Assert.That(heldPaint.Fills.Any(fill => fill.Colour == blackOpaque &&
                 fill.Bounds.Width >= markerFace.Width - 0.01 && fill.Bounds.Height >= markerFace.Height - 0.01), Is.False,
                 "The pressed state must not paint a black interior over the authored active face.");
             Assert.That(heldPaint.Images, Has.Count.EqualTo(idlePaint.Images.Count),
@@ -1065,7 +1843,7 @@ public sealed class ControlDrawingReplayTests
             double markSize = Math.Min(heldMixed.MarkExtent * 0.8, Math.Min(mixedFace.Width, mixedFace.Height) - 4);
             var dash = new LogicalBounds(mixedFace.X + (mixedFace.Width - markSize) / 2,
                 mixedFace.Y + (mixedFace.Height - markSize) / 2, markSize, markSize);
-            Assert.That(heldMixedPaint.Fills, Does.Contain((dash, black)),
+            Assert.That(heldMixedPaint.RgbaFills, Does.Contain((dash, black)),
                 "The mixed mark remains black and inside the contrasting held face.");
         }
         finally
@@ -1121,7 +1899,7 @@ public sealed class ControlDrawingReplayTests
         var viewport = new LogicalBounds(0, 0, 360, 240);
 
         PreparedTextLayout PrepareCaption(string text, string? _, double size, double width,
-            FontWeight __ = FontWeight.Normal, bool wrap = true)
+            FontWeight __ = default, bool wrap = true, TextSpacing spacing = default)
         {
             const double glyphAdvance = 7;
             double lineHeight = size * 1.2;
@@ -1156,7 +1934,7 @@ public sealed class ControlDrawingReplayTests
         }
 
         PreparedInlineTextLayout PrepareInline(IReadOnlyList<InlineTextRun> runs, string? family, double size,
-            double width, TextAlignment alignment, WhiteSpaceMode whiteSpace, FontWeight weight = FontWeight.Normal)
+            double width, TextAlignment alignment, WhiteSpaceMode whiteSpace, FontWeight weight = default, TextSpacing spacing = default)
         {
             string text = string.Concat(runs.Where(run => run.Kind == InlineRunKind.Text).Select(run => run.Text));
             PreparedTextLayout layout = PrepareCaption(text, family, size, width, weight,
@@ -1165,7 +1943,7 @@ public sealed class ControlDrawingReplayTests
         }
 
         using var coordinator = new ControlCoordinator(root, static () => { },
-            (text, family, size, width, weight) => PrepareCaption(text, family, size, width, weight, wrap: true),
+            (text, family, size, width, weight, spacing) => PrepareCaption(text, family, size, width, weight, wrap: true, spacing: spacing),
             PrepareInline, measureText: MeasureText);
 
         (PreparedTextLayout Layout, LayoutBox Bounds) CaptureCaption()
@@ -1221,7 +1999,7 @@ public sealed class ControlDrawingReplayTests
         var context = new RecordingContext();
         LogicalBounds bounds = new(0, 0, 80, 24);
         new ControlFrame([
-            new CapturedControl(new ToggleButtonDrawing("Mode", Ink, 12, null, null, TextAlignment.Left,
+            new CapturedControl(new ToggleButtonDrawing("Mode", ForegroundInk, 12, null, null, TextAlignment.Left,
                 IsChecked: true, IsPressed: false, HasFocus: false) { CheckedMarkHeight = 3 }, bounds, bounds, null, false, bounds)
         ]).Draw(context, bounds);
 
@@ -1238,7 +2016,7 @@ public sealed class ControlDrawingReplayTests
     public void SliderPlacesThumbAtTheRequestedEndpoint(int value, double expectedX)
     {
         var context = new RecordingContext();
-        new SliderDrawing(value, 0, 100, Ink, Track).Draw(context, 100, 24);
+        new SliderDrawing(value, 0, 100, ForegroundInk, Track).Draw(context, 100, 24);
 
         Assert.That(context.Fills.Single(fill => fill.Colour == Track).Bounds, Is.EqualTo(new LogicalBounds(8, 10, 84, 4)));
         Assert.That(context.Fills.Single(fill => fill.Colour == Ink).Bounds, Is.EqualTo(new LogicalBounds(expectedX, 4, 16, 16)));
@@ -1259,7 +2037,7 @@ public sealed class ControlDrawingReplayTests
             root.AddChild(control);
 
         root.SetStyleSheets([new StyleSheet([
-            new StyleRule(".typed-slider", new StyleDeclaration<RgbColor>(StyleProperties.Color, StyleValue<RgbColor>.Initial)),
+            new StyleRule(".typed-slider", new StyleDeclaration<RgbaColor>(StyleProperties.Color, StyleValue<RgbaColor>.Initial)),
             new StyleRule(".variable-slider", Deferred("color", "var(--missing, initial)")),
             new StyleRule(".typed-checkbox", new StyleDeclaration<RgbColor?>(StyleProperties.ChoiceMarkColor, StyleValue<RgbColor?>.Initial)),
             new StyleRule(".variable-checkbox", Deferred("-gubb-choice-mark-color", "var(--missing, initial)"))
@@ -1302,7 +2080,7 @@ public sealed class ControlDrawingReplayTests
             xpThumbBounds.Width - xpSliderFace.Left.Width - xpSliderFace.Right.Width,
             xpThumbBounds.Height - xpSliderFace.Top.Width - xpSliderFace.Bottom.Width);
         var expectedXpBands = ExpectedGradientBands(xpSliderFace.BackgroundImage!, xpGradientBounds);
-        var actualXpBands = stockSliderInk.Fills.Where(fill => fill.Bounds.X >= xpGradientBounds.X &&
+        var actualXpBands = stockSliderInk.RgbaFills.Where(fill => fill.Bounds.X >= xpGradientBounds.X &&
             fill.Bounds.Y >= xpGradientBounds.Y && fill.Bounds.Right <= xpGradientBounds.Right &&
             fill.Bounds.Bottom <= xpGradientBounds.Bottom).ToArray();
         Assert.That(actualXpBands, Has.Length.EqualTo(expectedXpBands.Count),
@@ -1338,43 +2116,64 @@ public sealed class ControlDrawingReplayTests
             "The ordinary XP checkbox keeps its bundled checked-mark image.");
         var stockMark = stockCheckInk.Images.Single();
         Assert.That(stockMark.Bounds, Is.EqualTo(new LogicalBounds(2, 2, 16, 16)));
-        Assert.That(stockMark.Source.Width, Is.EqualTo(12));
-        Assert.That(stockMark.Source.Height, Is.EqualTo(12));
+        Assert.That(stockMark.Source.Width, Is.EqualTo(16));
+        Assert.That(stockMark.Source.Height, Is.EqualTo(16));
+        Assert.That(stockCheckDrawing.ChoiceArtwork!.Value.MarkImage!.Value.Source, Is.TypeOf<SvgImage>(),
+            "The stock checkbox mark is the scale-aware SVG artwork.");
         byte[] stockPixels = stockMark.Source.RgbaPixels.ToArray();
-        AssertTickPixels(stockPixels, new RgbColor(28, 75, 143), "stock XP mark");
-        Assert.That(stockPixels, Is.EqualTo(ResolveRaster(stockCheckDrawing.ChoiceArtwork!.Value.MarkImage).RgbaPixels.ToArray()),
-            "The stock draw carries the complete bundled PNG after its current theme tint.");
+        AssertTintedTickPixels(stockPixels, new RgbaColor(28, 75, 143, 255), "stock XP mark", 16);
+        Assert.That(stockPixels, Is.EqualTo(ResolveRaster(stockCheckDrawing.ChoiceArtwork!.Value.MarkImage, 16, 16).RgbaPixels.ToArray()),
+            "The stock draw carries the SVG after applying its current theme tint.");
+
+        DecodedRasterImage highDpiMark = ResolveRaster(stockCheckDrawing.ChoiceArtwork!.Value.MarkImage, 24, 24);
+        Assert.That(highDpiMark.Width, Is.EqualTo(24), "The captured SVG can be resolved at 150% of its 16-pixel slot.");
+        Assert.That(highDpiMark.Height, Is.EqualTo(24));
+        AssertTintedTickPixels(highDpiMark.RgbaPixels.ToArray(), new RgbaColor(28, 75, 143, 255), "150% XP mark", 24);
 
         var typedMark = typedCheckInk.Images.Single();
         var variableMark = variableCheckInk.Images.Single();
         Assert.That(typedMark.Bounds, Is.EqualTo(new LogicalBounds(2, 2, 16, 16)));
         Assert.That(variableMark.Bounds, Is.EqualTo(new LogicalBounds(2, 2, 16, 16)));
-        Assert.That(typedMark.Source.Width, Is.EqualTo(12));
-        Assert.That(typedMark.Source.Height, Is.EqualTo(12));
-        Assert.That(variableMark.Source.Width, Is.EqualTo(12));
-        Assert.That(variableMark.Source.Height, Is.EqualTo(12));
+        Assert.That(typedMark.Source.Width, Is.EqualTo(16));
+        Assert.That(typedMark.Source.Height, Is.EqualTo(16));
+        Assert.That(variableMark.Source.Width, Is.EqualTo(16));
+        Assert.That(variableMark.Source.Height, Is.EqualTo(16));
         byte[] typedPixels = typedMark.Source.RgbaPixels.ToArray();
         byte[] variablePixels = variableMark.Source.RgbaPixels.ToArray();
-        AssertTickPixels(typedPixels, typedCheckDrawing.Foreground, "typed initial reset mark");
-        AssertTickPixels(variablePixels, variableCheckDrawing.Foreground, "deferred initial reset mark");
+        AssertTintedTickPixels(typedPixels, typedCheckDrawing.Foreground, "typed initial reset mark", 16);
+        AssertTintedTickPixels(variablePixels, variableCheckDrawing.Foreground, "deferred initial reset mark", 16);
         Assert.That(typedPixels, Is.EqualTo(variablePixels),
             "Typed and deferred initial resets paint the same complete mark image.");
 
-        static void AssertTickPixels(byte[] pixels, RgbColor expectedTint, string description)
+        static void AssertTintedTickPixels(byte[] pixels, RgbaColor expectedTint, string description, int size)
         {
-            Assert.That(pixels, Has.Length.EqualTo(12 * 12 * 4), $"The {description} retains the 12x12 RGBA source.");
-            byte[] alpha = Enumerable.Range(0, 12 * 12).Select(index => pixels[index * 4 + 3]).ToArray();
+            Assert.That(pixels, Has.Length.EqualTo(size * size * 4), $"The {description} resolves to a {size}x{size} RGBA image.");
+            byte[] alpha = Enumerable.Range(0, size * size).Select(index => pixels[index * 4 + 3]).ToArray();
             Assert.That(alpha.Any(value => value != 0), Is.True, $"The {description} has visible alpha.");
-            string[] rows = Enumerable.Range(0, 12).Select(y => new string(Enumerable.Range(0, 12)
-                .Select(x => alpha[y * 12 + x] == 0 ? '.' : '#').ToArray())).ToArray();
-            Assert.That(rows, Is.EqualTo(new[]
-            {
-                "............", "............", "..........##", ".........###", "........###.", ".##....###..",
-                ".###..###...", "..######....", "...####.....", "....##......", "............", "............"
-            }), $"The {description} preserves the bundled stepped alpha mask.");
-            Assert.That(Enumerable.Range(0, 12 * 12).Where(index => alpha[index] != 0).All(index =>
+            Assert.That(alpha.Any(value => value == 255), Is.True, $"The {description} has opaque tick ink.");
+            Assert.That(alpha.Any(value => value is > 0 and < 255), Is.True,
+                $"The {description} keeps antialiased edge coverage from SVG rasterisation.");
+            AssertTickPoint(3, 7, "short tick arm");
+            AssertTickPoint(7, 10, "tick joint");
+            AssertTickPoint(10, 5, "rising long tick arm");
+            Assert.That(Enumerable.Range(0, size * size).Where(index => alpha[index] != 0).All(index =>
                 pixels[index * 4] == expectedTint.R && pixels[index * 4 + 1] == expectedTint.G &&
                 pixels[index * 4 + 2] == expectedTint.B), Is.True, $"The {description} uses its captured tint.");
+            int[] visibleX = Enumerable.Range(0, size * size).Where(index => alpha[index] != 0)
+                .Select(index => index % size).ToArray();
+            int[] visibleY = Enumerable.Range(0, size * size).Where(index => alpha[index] != 0)
+                .Select(index => index / size).ToArray();
+            Assert.That(visibleX.Min(), Is.GreaterThanOrEqualTo(1), $"The {description} keeps a left margin.");
+            Assert.That(visibleX.Max(), Is.LessThanOrEqualTo(size - 2), $"The {description} keeps a right margin.");
+            Assert.That(visibleY.Min(), Is.GreaterThanOrEqualTo(1), $"The {description} keeps a top margin.");
+            Assert.That(visibleY.Max(), Is.LessThanOrEqualTo(size - 2), $"The {description} keeps a bottom margin.");
+
+            void AssertTickPoint(int xAt16Pixels, int yAt16Pixels, string part)
+            {
+                int x = (int)Math.Round(xAt16Pixels * size / 16d, MidpointRounding.AwayFromZero);
+                int y = (int)Math.Round(yAt16Pixels * size / 16d, MidpointRounding.AwayFromZero);
+                Assert.That(alpha[y * size + x], Is.GreaterThan(0), $"The {description} has the {part}.");
+            }
         }
 
         CapturedControl FindCaptured(UiElement control) => frame.Controls.Single(item => ReferenceEquals(item.Origin, control));
@@ -1415,7 +2214,7 @@ public sealed class ControlDrawingReplayTests
     [Test]
     public void XpRadioAndListViewChoiceArtworkKeepsItsThemeAndVectorShapeAcrossThemeCopies()
     {
-        RgbColor accent = new(12, 34, 56);
+        RgbaColor accent = new(12, 34, 56, 255);
         foreach (StyleSheet theme in new[]
         {
             SuppliedThemes.WindowsXpBlue,
@@ -1470,24 +2269,45 @@ public sealed class ControlDrawingReplayTests
             var rowDrawing = (ListViewRowDrawing)row.CaptureDrawing();
             Assert.That(rowDrawing.ChoiceArtwork, Is.Not.Null);
             Assert.That(rowDrawing.ChoiceArtwork?.MarkImage, Is.Null,
-                "The selected checked row retains its vector mark rather than the checkbox PNG.");
+                "The selected checked row retains its own vector mark rather than the stock checkbox image.");
             Assert.That(rowDrawing.CheckState, Is.True);
             var rowContext = new RecordingContext();
             rowDrawing.Draw(rowContext, 100, 30);
-            var tick = rowContext.Fills.Where(fill => fill.Colour == accent).ToArray();
-            Assert.That(tick, Has.Length.EqualTo(10));
+            var tick = rowContext.Fills.Where(fill => fill.Colour == new RgbColor(accent.R, accent.G, accent.B)).ToArray();
 
             const double markUnit = 4d / 3d;
-            (int X, int Y)[] expectedShape = [(0, 3), (1, 4), (2, 5), (3, 6), (4, 5),
+            (int X, int Y)[] originalSquareOrigins = [(0, 3), (1, 4), (2, 5), (3, 6), (4, 5),
                 (5, 4), (6, 3), (7, 2), (8, 1), (9, 0)];
-            Assert.That(tick.Select(fill => (X: (int)Math.Round((fill.Bounds.X - tick.Min(hit => hit.Bounds.X)) / markUnit),
-                Y: (int)Math.Round((fill.Bounds.Y - tick.Min(hit => hit.Bounds.Y)) / markUnit))), Is.EqualTo(expectedShape),
+            var expectedCells = originalSquareOrigins
+                .SelectMany(origin => Enumerable.Range(origin.X, 2)
+                    .SelectMany(x => Enumerable.Range(origin.Y, 2).Select(y => (X: x, Y: y))))
+                .ToHashSet();
+            double minimumX = tick.Min(fill => fill.Bounds.X);
+            double minimumY = tick.Min(fill => fill.Bounds.Y);
+            var actualCells = new List<(int X, int Y)>();
+            foreach (var fill in tick)
+            {
+                double leftCells = (fill.Bounds.X - minimumX) / markUnit;
+                double topCells = (fill.Bounds.Y - minimumY) / markUnit;
+                double widthCells = fill.Bounds.Width / markUnit;
+                double heightCells = fill.Bounds.Height / markUnit;
+                int left = (int)Math.Round(leftCells);
+                int top = (int)Math.Round(topCells);
+                int width = (int)Math.Round(widthCells);
+                int height = (int)Math.Round(heightCells);
+                Assert.That(leftCells, Is.EqualTo(left).Within(0.0001));
+                Assert.That(topCells, Is.EqualTo(top).Within(0.0001));
+                Assert.That(widthCells, Is.EqualTo(width).Within(0.0001));
+                Assert.That(heightCells, Is.EqualTo(height).Within(0.0001));
+                actualCells.AddRange(Enumerable.Range(left, width)
+                    .SelectMany(x => Enumerable.Range(top, height).Select(y => (X: x, Y: y))));
+            }
+            Assert.That(actualCells, Is.EquivalentTo(expectedCells),
                 "The complete vector mark keeps its stepped shape independently of the row's authored cell origin.");
             LogicalBounds knownIndicator = new(4, 4, 20, 20);
             Assert.That(tick.All(fill => fill.Bounds.X >= knownIndicator.X + 2 && fill.Bounds.Y >= knownIndicator.Y + 2 &&
                 fill.Bounds.Right <= knownIndicator.Right - 2 && fill.Bounds.Bottom <= knownIndicator.Bottom - 2), Is.True,
                 "Every vector step remains inside the independently authored marker slot and inset face.");
-            Assert.That(tick.All(fill => fill.Bounds.Width == 2 * markUnit && fill.Bounds.Height == 2 * markUnit), Is.True);
         }
     }
 
@@ -1553,7 +2373,7 @@ public sealed class ControlDrawingReplayTests
         Assert.That(authoredCheck.MarkerEdge, Is.EqualTo(1.5));
         Assert.That(authoredCheck.MarkExtent, Is.EqualTo(8));
         Assert.That(authoredCheck.FocusEdge, Is.EqualTo(2));
-        Assert.That(authoredCheck.FocusOutlineColor, Is.EqualTo(checkFocus));
+        Assert.That(authoredCheck.FocusOutlineColor, Is.EqualTo(new RgbaColor(checkFocus.R, checkFocus.G, checkFocus.B, 255)));
         Assert.That(authoredCheck.ChoiceArtwork?.Face, Is.EqualTo(face));
         Assert.That(authoredCheck.ChoiceArtwork?.Edge, Is.EqualTo(edge));
         Assert.That(authoredCheck.ChoiceArtwork?.Mark, Is.EqualTo(mark));
@@ -1748,7 +2568,7 @@ public sealed class ControlDrawingReplayTests
         var root = new UiRoot();
         StyleSheet theme = windows7 ? SuppliedThemes.Windows7 : SuppliedThemes.WindowsXpBlue;
         root.SetThemeStyleSheets([copyTheme ? new StyleSheet(theme.Rules, theme.ThemeAppearance) : theme]);
-        RgbColor themeOutline = windows7 ? new RgbColor(255, 191, 77) : new RgbColor(229, 151, 0);
+        RgbaColor themeOutline = windows7 ? new RgbaColor(255, 191, 77, 255) : new RgbaColor(229, 151, 0, 255);
         var list = new ListBox();
         list.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
         list.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(160));
@@ -1800,16 +2620,16 @@ public sealed class ControlDrawingReplayTests
             return bounds;
         }
 
-        void AssertSquareOutline(ControlFrame frame, LogicalBounds rowBounds, RgbColor colour, RgbColor? farEdge)
+        void AssertSquareOutline(ControlFrame frame, LogicalBounds rowBounds, RgbaColor colour, RgbColor? farEdge)
         {
             var context = Replay(frame, viewport);
-            AssertStrip(context, new LogicalBounds(rowBounds.X + 1, rowBounds.Y + 1, rowBounds.Width - 2, 1), colour);
-            AssertStrip(context, new LogicalBounds(rowBounds.X + 1, rowBounds.Bottom - 2, rowBounds.Width - 2, 1), farEdge ?? colour);
-            AssertStrip(context, new LogicalBounds(rowBounds.X + 1, rowBounds.Y + 2, 1, rowBounds.Height - 4), colour);
-            AssertStrip(context, new LogicalBounds(rowBounds.Right - 2, rowBounds.Y + 2, 1, rowBounds.Height - 4), colour);
+            AssertStrip(context, new LogicalBounds(rowBounds.X + 1, rowBounds.Y + 1, rowBounds.Width - 2, 1), new RgbColor(colour.R, colour.G, colour.B));
+            AssertStrip(context, new LogicalBounds(rowBounds.X + 1, rowBounds.Bottom - 2, rowBounds.Width - 2, 1), farEdge ?? new RgbColor(colour.R, colour.G, colour.B));
+            AssertStrip(context, new LogicalBounds(rowBounds.X + 1, rowBounds.Y + 2, 1, rowBounds.Height - 4), new RgbColor(colour.R, colour.G, colour.B));
+            AssertStrip(context, new LogicalBounds(rowBounds.Right - 2, rowBounds.Y + 2, 1, rowBounds.Height - 4), new RgbColor(colour.R, colour.G, colour.B));
         }
 
-        void AssertRoundedOutline(ControlFrame frame, LogicalBounds rowBounds, RgbColor colour)
+        void AssertRoundedOutline(ControlFrame frame, LogicalBounds rowBounds, RgbaColor colour)
         {
             CapturedControl[] outlines = frame.DrawOrder.Where(entry => entry.Drawing is RoundedOutlineDrawing).ToArray();
             Assert.That(outlines, Has.Length.EqualTo(1), "The focused file row must own the frame's only rounded focus outline.");
@@ -1836,7 +2656,7 @@ public sealed class ControlDrawingReplayTests
             Assert.That(operation.Radius, Is.EqualTo(3));
             Assert.That(operation.Background, Is.Null);
             Assert.That(operation.BorderWidth, Is.EqualTo(2));
-            Assert.That(operation.BorderColour, Is.EqualTo(colour));
+            Assert.That(operation.BorderColour, Is.EqualTo(new RgbColor(colour.R, colour.G, colour.B)));
         }
 
         using ControlFrame stockFrame = CaptureCurrentFrame();
@@ -1854,7 +2674,8 @@ public sealed class ControlDrawingReplayTests
             var siblingInk = Replay(plainSiblingFrame, viewport);
             Assert.That(siblingInk.Rounded, Is.Empty, "A focused non-file sibling must not receive the file-chooser rounded outline.");
             var fileTop = new LogicalBounds(plainBounds.X + 1, plainBounds.Y + 1, plainBounds.Width - 2, 1);
-            Assert.That(siblingInk.ScopedFills.Any(fill => fill.ScopeBounds == fileTop && fill.Colour == themeOutline), Is.False,
+            Assert.That(siblingInk.ScopedFills.Any(fill => fill.ScopeBounds == fileTop &&
+                fill.Colour == new RgbColor(themeOutline.R, themeOutline.G, themeOutline.B)), Is.False,
                 "A focused non-file sibling must not receive the inset file-chooser outline.");
             Assert.That(windows7 || !siblingInk.ScopedFills.Any(fill => fill.Colour == new RgbColor(28, 76, 160)),
                 "A focused non-file sibling must not receive the file-chooser square outline or XP far edge.");
@@ -1863,7 +2684,7 @@ public sealed class ControlDrawingReplayTests
         coordinator.Update(viewport);
         Assert.That(row.IsFocused, Is.True);
 
-        RgbColor authoredPrimary = new(18, 52, 86);
+        RgbaColor authoredPrimary = new(18, 52, 86, 255);
         RgbColor authoredFar = new(101, 67, 33);
         StyleSheet Authored(bool includeFarEdge, double borderRadius = 0)
         {
@@ -1887,10 +2708,10 @@ public sealed class ControlDrawingReplayTests
         var authoredTop = new LogicalBounds(authoredBounds.X + 1, authoredBounds.Y + 1, authoredBounds.Width - 2, 2);
         var authoredBottom = new LogicalBounds(authoredBounds.X + 1, authoredBounds.Bottom - 3, authoredBounds.Width - 2, 2);
         var authoredInk = Replay(authoredFrame, viewport);
-        AssertStrip(authoredInk, authoredTop, authoredPrimary);
-        AssertStrip(authoredInk, authoredBottom, authoredPrimary);
-        AssertStrip(authoredInk, new LogicalBounds(authoredBounds.X + 1, authoredBounds.Y + 3, 2, authoredBounds.Height - 6), authoredPrimary);
-        AssertStrip(authoredInk, new LogicalBounds(authoredBounds.Right - 3, authoredBounds.Y + 3, 2, authoredBounds.Height - 6), authoredPrimary);
+        AssertStrip(authoredInk, authoredTop, new RgbColor(authoredPrimary.R, authoredPrimary.G, authoredPrimary.B));
+        AssertStrip(authoredInk, authoredBottom, new RgbColor(authoredPrimary.R, authoredPrimary.G, authoredPrimary.B));
+        AssertStrip(authoredInk, new LogicalBounds(authoredBounds.X + 1, authoredBounds.Y + 3, 2, authoredBounds.Height - 6), new RgbColor(authoredPrimary.R, authoredPrimary.G, authoredPrimary.B));
+        AssertStrip(authoredInk, new LogicalBounds(authoredBounds.Right - 3, authoredBounds.Y + 3, 2, authoredBounds.Height - 6), new RgbColor(authoredPrimary.R, authoredPrimary.G, authoredPrimary.B));
         Assert.That(authoredInk.ScopedFills.Any(fill => fill.ScopeBounds == authoredBottom && fill.Bounds ==
             new LogicalBounds(0, 0, authoredBottom.Width, authoredBottom.Height) && fill.Colour == new RgbColor(28, 76, 160)),
             Is.False, "An authored primary outline suppresses the theme far edge unless that far edge is authored too.");
@@ -1902,12 +2723,12 @@ public sealed class ControlDrawingReplayTests
         var explicitTop = new LogicalBounds(explicitFarBounds.X + 1, explicitFarBounds.Y + 1, explicitFarBounds.Width - 2, 2);
         var explicitBottom = new LogicalBounds(explicitFarBounds.X + 1, explicitFarBounds.Bottom - 3, explicitFarBounds.Width - 2, 2);
         var explicitFarInk = Replay(explicitFarFrame, viewport);
-        AssertStrip(explicitFarInk, explicitTop, authoredPrimary);
+        AssertStrip(explicitFarInk, explicitTop, new RgbColor(authoredPrimary.R, authoredPrimary.G, authoredPrimary.B));
         AssertStrip(explicitFarInk, explicitBottom, authoredFar);
         AssertStrip(explicitFarInk, new LogicalBounds(explicitFarBounds.X + 1, explicitFarBounds.Y + 3,
-            2, explicitFarBounds.Height - 6), authoredPrimary);
+            2, explicitFarBounds.Height - 6), new RgbColor(authoredPrimary.R, authoredPrimary.G, authoredPrimary.B));
         AssertStrip(explicitFarInk, new LogicalBounds(explicitFarBounds.Right - 3, explicitFarBounds.Y + 3,
-            2, explicitFarBounds.Height - 6), authoredPrimary);
+            2, explicitFarBounds.Height - 6), new RgbColor(authoredPrimary.R, authoredPrimary.G, authoredPrimary.B));
 
         root.SetStyleSheets([Authored(includeFarEdge: true, borderRadius: 4)]);
         using ControlFrame roundedAuthoredFrame = CaptureCurrentFrame();
@@ -1928,7 +2749,7 @@ public sealed class ControlDrawingReplayTests
             Assert.That(disabledFrame.DrawOrder.Any(entry => entry.Drawing is RoundedOutlineDrawing), Is.False,
                 "A disabled file row must not retain its rounded focus outline.");
             Assert.That(disabledFrame.DrawOrder.Any(entry => entry.Drawing is RectangleDrawing drawing &&
-                (drawing.Colour == themeOutline || !windows7 && drawing.Colour == new RgbColor(28, 76, 160))), Is.False,
+                (drawing.Colour == themeOutline || !windows7 && drawing.Colour == new RgbaColor(28, 76, 160, 255))), Is.False,
                 "A disabled file row must not retain its square focus outline or XP far edge.");
         }
 
@@ -2022,12 +2843,12 @@ public sealed class ControlDrawingReplayTests
         var longLine = new TextEditorLineGeometry(0, 8, 8, 14, 320, [0, 8], [0, 320], []);
         var tallGeometry = new TextEditorGeometry(14, 18, 8,
             Enumerable.Repeat(longLine, 10).ToArray());
-        var editorDrawing = new TextEditorDrawing("overflow", 0, 0, false, Ink, null, Ink, Track, 0, 0,
+        var editorDrawing = new TextEditorDrawing("overflow", 0, 0, false, ForegroundInk, null, Ink, Track, 0, 0,
             tallGeometry, string.Empty, null, ShowVerticalScrollBar: true, ShowHorizontalScrollBar: true,
             CompiledScrollBarFace: editorFace, FrameWidth: frameWidth.Value, CaretWidth: caretWidth.Value);
         var frame = new ControlFrame([
-            Captured(new SliderDrawing(50, 0, 100, Ink, Track, sliderFace), 100, 24),
-            Captured(new ScrollBarDrawing(null, Ink, 240, 80, 40, ScrollBarOrientation.Vertical, scrollBarFace), 12, 80),
+            Captured(new SliderDrawing(50, 0, 100, ForegroundInk, Track, sliderFace), 100, 24),
+            Captured(new ScrollBarDrawing(null, ForegroundInk, 240, 80, 40, ScrollBarOrientation.Vertical, scrollBarFace), 12, 80),
             Captured(editorDrawing, 96, 64)
         ]);
         var context = new RecordingContext(rejectNestedScopes: true, allowTextEditor: true);
@@ -2054,7 +2875,7 @@ public sealed class ControlDrawingReplayTests
         Assert.That(context.Scopes.All(scope => scope.Clip == scope.Bounds), Is.True,
             "The un-clipped control scopes retain their original bounds.");
 
-        var clippedSlider = Captured(new SliderDrawing(50, 0, 100, Ink, Track, sliderFace), 100, 24) with
+        var clippedSlider = Captured(new SliderDrawing(50, 0, 100, ForegroundInk, Track, sliderFace), 100, 24) with
         {
             Bounds = new LogicalBounds(10, 20, 100, 24),
             Clip = new LogicalBounds(55, 25, 4, 8)
@@ -2078,13 +2899,13 @@ public sealed class ControlDrawingReplayTests
             "The recorder sees raw local thumb geometry within its original control bounds; the drawing backend applies the forwarded clip.");
 
         var fallback = new RecordingContext(rejectNestedScopes: true);
-        new ControlFrame([Captured(new SliderDrawing(50, 0, 100, Ink, Track), 100, 24)])
+        new ControlFrame([Captured(new SliderDrawing(50, 0, 100, ForegroundInk, Track), 100, 24)])
             .Draw(fallback, new LogicalBounds(0, 0, 100, 24));
         Assert.That(fallback.Fills.Any(fill => fill.Colour == Ink && fill.Bounds == new LogicalBounds(42, 4, 16, 16)), Is.True,
             "A slider without a compiled face keeps its solid thumb fallback.");
 
         var empty = new RecordingContext(rejectNestedScopes: true);
-        new ControlFrame([Captured(new SliderDrawing(50, 0, 100, Ink, Track, sliderFace), 0, 0)])
+        new ControlFrame([Captured(new SliderDrawing(50, 0, 100, ForegroundInk, Track, sliderFace), 0, 0)])
             .Draw(empty, new LogicalBounds(0, 0, 1, 1));
         Assert.That(empty.Fills, Is.Empty, "An empty part must not add a duplicate or extra fill.");
     }
@@ -2146,8 +2967,8 @@ public sealed class ControlDrawingReplayTests
         root.AddChild(editor);
         Assert.That(new StyleResolver().Update(root), Is.True);
         LogicalBounds bounds = new(0, 0, 96, 40);
-        editor.PrepareGeometry(bounds, static (text, fontSize, _, _, weight, _, fontFamily) =>
-            PrepareSelectionTextBox(text, fontFamily, fontSize, isPassword: false, weight));
+        editor.PrepareGeometry(bounds, static (text, fontSize, _, _, weight, _, fontFamily, spacing) =>
+            PrepareSelectionTextBox(text, fontFamily, fontSize, isPassword: false, weight, spacing));
 
         var sharedCapture = new ControlDrawingCaptureContext(SeparateBlockDecoration: true);
         TextEditorDrawing shared = (TextEditorDrawing)editor.CaptureDrawing(sharedCapture);
@@ -2198,18 +3019,18 @@ public sealed class ControlDrawingReplayTests
         var lightPaint = lightContext.TextEditorCalls.Single();
         Assert.That(lightPaint.Geometry.TryLocate(lightPaint.Caret, out _, out _, out _, out _), Is.True,
             "The normal TextBox geometry preparer resolves the selected caret position before drawing.");
-        Assert.That(lightDrawing.Foreground, Is.EqualTo(new RgbColor(32, 41, 56)));
+        Assert.That(lightDrawing.Foreground, Is.EqualTo(new RgbaColor(32, 41, 56, 255)));
         Assert.That(lightDrawing.SelectionBackgroundColor, Is.EqualTo(new RgbColor(215, 232, 255)));
         Assert.That(lightDrawing.SelectionForegroundColor, Is.EqualTo(new RgbColor(32, 41, 56)));
         Assert.That((lightPaint.Text, lightPaint.Anchor, lightPaint.Caret), Is.EqualTo(("select me", 0, 6)));
         Assert.That((lightPaint.Foreground, lightPaint.SelectionBackground, lightPaint.SelectedForeground),
-            Is.EqualTo((new RgbColor(32, 41, 56), new RgbColor(215, 232, 255), (RgbColor?)new RgbColor(32, 41, 56))));
+            Is.EqualTo((new RgbaColor(32, 41, 56, 255), new RgbColor(215, 232, 255), (RgbColor?)new RgbColor(32, 41, 56))));
 
-        RgbColor authoredText = new(26, 48, 70);
+        RgbaColor authoredText = new(26, 48, 70, 255);
         RgbColor authoredSelectionInk = new(250, 251, 252);
         RgbColor authoredSelectionBackground = new(39, 92, 158);
         root.SetStyleSheets([new StyleSheet([new StyleRule(".selection-paint",
-            new StyleDeclaration<RgbColor>(StyleProperties.Color, StyleValue<RgbColor>.From(authoredText)),
+            new StyleDeclaration<RgbaColor>(StyleProperties.Color, StyleValue<RgbaColor>.From(authoredText)),
             new StyleDeclaration<RgbColor?>(StyleProperties.TextEditorSelectionColor,
                 StyleValue<RgbColor?>.From(authoredSelectionInk)),
             new StyleDeclaration<RgbColor>(StyleProperties.TextEditorSelectionBackgroundColor,
@@ -2254,11 +3075,11 @@ public sealed class ControlDrawingReplayTests
         var darkContext = new RecordingContext(allowTextEditor: true);
         darkFrame.Draw(darkContext, viewport);
         var darkPaint = darkContext.TextEditorCalls.Single();
-        Assert.That(darkDrawing.Foreground, Is.EqualTo(new RgbColor(241, 243, 244)));
+        Assert.That(darkDrawing.Foreground, Is.EqualTo(new RgbaColor(241, 243, 244, 255)));
         Assert.That(darkDrawing.SelectionBackgroundColor, Is.EqualTo(new RgbColor(55, 100, 165)));
         Assert.That(darkDrawing.SelectionForegroundColor, Is.Null);
         Assert.That((darkPaint.Foreground, darkPaint.SelectionBackground, darkPaint.SelectedForeground),
-            Is.EqualTo((new RgbColor(241, 243, 244), new RgbColor(55, 100, 165), (RgbColor?)null)));
+            Is.EqualTo((new RgbaColor(241, 243, 244, 255), new RgbColor(55, 100, 165), (RgbColor?)null)));
         Assert.That((darkPaint.Anchor, darkPaint.Caret), Is.EqualTo((0, 6)));
     }
 
@@ -2266,7 +3087,7 @@ public sealed class ControlDrawingReplayTests
     public void ScrollBarDrawingOmitsThumbWhenItsContentFitsTheViewport()
     {
         var context = new RecordingContext();
-        new ScrollBarDrawing(null, Ink, Extent: 100, ViewportLength: 100, Offset: 0,
+        new ScrollBarDrawing(null, ForegroundInk, Extent: 100, ViewportLength: 100, Offset: 0,
             Orientation: ScrollBarOrientation.Vertical).Draw(context, 12, 80);
 
         Assert.That(context.Fills, Is.Empty);
@@ -2274,7 +3095,7 @@ public sealed class ControlDrawingReplayTests
         Assert.That(context.Rounded, Is.Empty);
 
         var overflowing = new RecordingContext();
-        new ScrollBarDrawing(null, Ink, Extent: 120, ViewportLength: 100, Offset: 0,
+        new ScrollBarDrawing(null, ForegroundInk, Extent: 120, ViewportLength: 100, Offset: 0,
             Orientation: ScrollBarOrientation.Vertical).Draw(overflowing, 12, 80);
         Assert.That(overflowing.Fills.Count + overflowing.RgbaFills.Count + overflowing.Rounded.Count, Is.GreaterThan(0),
             "A positive scroll range retains a visible thumb.");
@@ -2315,19 +3136,19 @@ public sealed class ControlDrawingReplayTests
         Assert.That(actualColour.Source.Origin, Is.EqualTo(StyleOrigin.Theme));
     }
 
-    private static CapturedBoxDecoration CompiledFace(UiElement element, StyleProperty<CssVerticalGradient?> property)
+    private static CapturedBoxDecoration CompiledFace(UiElement element, StyleProperty<CssGradient?> property)
     {
-        Assert.That(element.TryGetEffectiveStyle(property, out EffectiveStyle<CssVerticalGradient?> effective), Is.True);
+        Assert.That(element.TryGetEffectiveStyle(property, out EffectiveStyle<CssGradient?> effective), Is.True);
         Assert.That(effective.Value, Is.Not.Null);
         return new CapturedBoxDecoration(null, new(0, null), new(0, null), new(0, null), new(0, null),
             BackgroundImage: effective.Value);
     }
 
     private static void AssertGradientPaintInScope(RecordingContext context, int scopeIndex,
-        CssVerticalGradient gradient, LogicalBounds partBounds)
+        CssGradient gradient, LogicalBounds partBounds)
     {
         var expected = ExpectedGradientBands(gradient, partBounds);
-        var actual = context.ScopedFills.Where(fill => fill.ScopeIndex == scopeIndex &&
+        var actual = context.ScopedRgbaFills.Where(fill => fill.ScopeIndex == scopeIndex &&
                 fill.Bounds.X >= partBounds.X && fill.Bounds.Y >= partBounds.Y &&
                 fill.Bounds.Right <= partBounds.Right && fill.Bounds.Bottom <= partBounds.Bottom)
             .ToArray();
@@ -2351,26 +3172,26 @@ public sealed class ControlDrawingReplayTests
     [Test]
     public void GradientPainterKeepsFractionalBandEdgesAndRepeatedStopSampling()
     {
-        var gradient = new CssVerticalGradient([
-            new(0, new RgbColor(0, 0, 0)),
-            new(0.17, new RgbColor(80, 0, 0)),
-            new(0.17, new RgbColor(140, 0, 0)),
-            new(0.63, new RgbColor(180, 0, 0)),
-            new(1, new RgbColor(255, 0, 0))
+        var gradient = new CssGradient([
+            new(0, new RgbaColor(0, 0, 0, 255)),
+            new(0.17, new RgbaColor(80, 0, 0, 255)),
+            new(0.17, new RgbaColor(140, 0, 0, 255)),
+            new(0.63, new RgbaColor(180, 0, 0, 255)),
+            new(1, new RgbaColor(255, 0, 0, 255))
         ]);
         var bounds = new LogicalBounds(3, 7, 14, 3.4);
         var context = new RecordingContext();
 
-        GradientPainter.DrawVertical(context, gradient, bounds.X, bounds.Y, bounds.Width, bounds.Height, 0,
+        GradientPainter.Draw(context, gradient, bounds.X, bounds.Y, bounds.Width, bounds.Height, 0,
             roundedCorners: GradientPainter.RoundedCorners.None);
 
         var expected = ExpectedGradientBands(gradient, bounds);
-        Assert.That(context.Fills.Count, Is.EqualTo(expected.Count));
+        Assert.That(context.RgbaFills.Count, Is.EqualTo(expected.Count));
         for (int index = 0; index < expected.Count; index++)
         {
-            Assert.That(context.Fills[index].Bounds.Y, Is.EqualTo(expected[index].Top).Within(0.0001));
-            Assert.That(context.Fills[index].Bounds.Bottom, Is.EqualTo(expected[index].Bottom).Within(0.0001));
-            Assert.That(context.Fills[index].Colour, Is.EqualTo(expected[index].Colour),
+            Assert.That(context.RgbaFills[index].Bounds.Y, Is.EqualTo(expected[index].Top).Within(0.0001));
+            Assert.That(context.RgbaFills[index].Bounds.Bottom, Is.EqualTo(expected[index].Bottom).Within(0.0001));
+            Assert.That(context.RgbaFills[index].Colour, Is.EqualTo(expected[index].Colour),
                 $"Band {index} must sample the repeated stop sequence at its centre.");
         }
     }
@@ -2378,62 +3199,62 @@ public sealed class ControlDrawingReplayTests
     [Test]
     public void GradientPainterClipsBandsAndAppliesOnlySelectedCorners()
     {
-        var gradient = new CssVerticalGradient([
-            new(0, new RgbColor(0, 0, 0)),
-            new(1, new RgbColor(240, 240, 240))
+        var gradient = new CssGradient([
+            new(0, new RgbaColor(0, 0, 0, 255)),
+            new(1, new RgbaColor(240, 240, 240, 255))
         ]);
         var clip = new LogicalBounds(11, 20.25, 11, 11.5);
         var context = new RecordingContext();
 
-        GradientPainter.DrawVertical(context, gradient, 10, 20, 12, 12, 4,
+        GradientPainter.Draw(context, gradient, 10, 20, 12, 12, 4,
             roundedCorners: GradientPainter.RoundedCorners.TopLeft | GradientPainter.RoundedCorners.BottomRight,
             clip: clip);
 
-        Assert.That(context.Fills, Is.Not.Empty);
-        Assert.That(context.Fills.All(fill => fill.Bounds.X >= clip.X && fill.Bounds.Y >= clip.Y &&
+        Assert.That(context.RgbaFills, Is.Not.Empty);
+        Assert.That(context.RgbaFills.All(fill => fill.Bounds.X >= clip.X && fill.Bounds.Y >= clip.Y &&
             fill.Bounds.Right <= clip.Right && fill.Bounds.Bottom <= clip.Bottom), Is.True);
-        Assert.That(context.Fills[0].Bounds.X, Is.GreaterThan(clip.X),
+        Assert.That(context.RgbaFills[0].Bounds.X, Is.GreaterThan(clip.X),
             "The selected top-left corner leaves its left inset visible.");
-        Assert.That(context.Fills[0].Bounds.Right, Is.EqualTo(clip.Right).Within(0.0001),
+        Assert.That(context.RgbaFills[0].Bounds.Right, Is.EqualTo(clip.Right).Within(0.0001),
             "The unselected top-right corner keeps the full right span.");
-        Assert.That(context.Fills[0].Colour, Is.EqualTo(ReferenceSample(gradient.Stops, 0.5 / 12)),
+        Assert.That(context.RgbaFills[0].Colour, Is.EqualTo(ReferenceSample(gradient.Stops, 0.5 / 12)),
             "The clipped first band samples its original, unclipped centre.");
-        Assert.That(context.Fills[^1].Bounds.Right, Is.LessThan(clip.Right),
+        Assert.That(context.RgbaFills[^1].Bounds.Right, Is.LessThan(clip.Right),
             "The selected bottom-right corner leaves its right inset in the last band.");
-        Assert.That(context.Fills[^1].Bounds.X, Is.EqualTo(clip.X).Within(0.0001),
+        Assert.That(context.RgbaFills[^1].Bounds.X, Is.EqualTo(clip.X).Within(0.0001),
             "The unselected bottom-left corner keeps the full left span.");
-        Assert.That(context.Fills[^1].Colour, Is.EqualTo(ReferenceSample(gradient.Stops, 11.5 / 12)),
+        Assert.That(context.RgbaFills[^1].Colour, Is.EqualTo(ReferenceSample(gradient.Stops, 11.5 / 12)),
             "The clipped last band samples its original, unclipped centre.");
     }
 
     [Test]
     public void GradientPainterContourAndCornerPathsAgreeForEquivalentRoundedBounds()
     {
-        var gradient = new CssVerticalGradient([
-            new(0, new RgbColor(0, 30, 60)),
-            new(0.41, new RgbColor(90, 120, 150)),
-            new(1, new RgbColor(180, 210, 240))
+        var gradient = new CssGradient([
+            new(0, new RgbaColor(0, 30, 60, 255)),
+            new(0.41, new RgbaColor(90, 120, 150, 255)),
+            new(1, new RgbaColor(180, 210, 240, 255))
         ]);
         var bounds = new LogicalBounds(5, 9, 16, 11);
         var contour = RoundedBoxContour.FromUniformRadius(bounds, 3);
         var cornerContext = new RecordingContext();
         var contourContext = new RecordingContext();
 
-        GradientPainter.DrawVertical(cornerContext, gradient, bounds.X, bounds.Y, bounds.Width, bounds.Height, 3);
-        GradientPainter.DrawVertical(contourContext, gradient, contour);
+        GradientPainter.Draw(cornerContext, gradient, bounds.X, bounds.Y, bounds.Width, bounds.Height, 3);
+        GradientPainter.Draw(contourContext, gradient, contour);
 
-        Assert.That(contourContext.Fills.Count, Is.EqualTo(cornerContext.Fills.Count));
-        for (int index = 0; index < cornerContext.Fills.Count; index++)
+        Assert.That(contourContext.RgbaFills.Count, Is.EqualTo(cornerContext.RgbaFills.Count));
+        for (int index = 0; index < cornerContext.RgbaFills.Count; index++)
         {
-            Assert.That(contourContext.Fills[index].Bounds.X, Is.EqualTo(cornerContext.Fills[index].Bounds.X).Within(0.0001));
-            Assert.That(contourContext.Fills[index].Bounds.Width, Is.EqualTo(cornerContext.Fills[index].Bounds.Width).Within(0.0001));
-            Assert.That(contourContext.Fills[index].Bounds.Y, Is.EqualTo(cornerContext.Fills[index].Bounds.Y).Within(0.0001));
-            Assert.That(contourContext.Fills[index].Colour, Is.EqualTo(cornerContext.Fills[index].Colour));
+            Assert.That(contourContext.RgbaFills[index].Bounds.X, Is.EqualTo(cornerContext.RgbaFills[index].Bounds.X).Within(0.0001));
+            Assert.That(contourContext.RgbaFills[index].Bounds.Width, Is.EqualTo(cornerContext.RgbaFills[index].Bounds.Width).Within(0.0001));
+            Assert.That(contourContext.RgbaFills[index].Bounds.Y, Is.EqualTo(cornerContext.RgbaFills[index].Bounds.Y).Within(0.0001));
+            Assert.That(contourContext.RgbaFills[index].Colour, Is.EqualTo(cornerContext.RgbaFills[index].Colour));
         }
     }
 
-    private static List<(double Top, double Bottom, RgbColor Colour)> ExpectedGradientBands(
-        CssVerticalGradient gradient, LogicalBounds partBounds)
+    private static List<(double Top, double Bottom, RgbaColor Colour)> ExpectedGradientBands(
+        CssGradient gradient, LogicalBounds partBounds)
     {
         int uniformSlices = (int)Math.Ceiling(partBounds.Height);
         var localBoundaries = new SortedSet<double>();
@@ -2443,7 +3264,7 @@ public sealed class ControlDrawingReplayTests
             localBoundaries.Add(partBounds.Height * stop.Offset);
 
         double[] orderedBoundaries = localBoundaries.ToArray();
-        var expected = new List<(double Top, double Bottom, RgbColor Colour)>();
+        var expected = new List<(double Top, double Bottom, RgbaColor Colour)>();
         for (int index = 0; index + 1 < orderedBoundaries.Length; index++)
         {
             double localTop = orderedBoundaries[index];
@@ -2456,7 +3277,7 @@ public sealed class ControlDrawingReplayTests
         return expected;
     }
 
-    private static RgbColor ReferenceSample(IReadOnlyList<CssGradientStop> stops, double position)
+    private static RgbaColor ReferenceSample(IReadOnlyList<CssGradientStop> stops, double position)
     {
         if (position <= stops[0].Offset) return stops[0].Colour;
         if (position >= stops[^1].Offset) return stops[^1].Colour;
@@ -2464,9 +3285,9 @@ public sealed class ControlDrawingReplayTests
         CssGradientStop lower = stops.Last(stop => stop.Offset <= position);
         CssGradientStop upper = stops.First(stop => stop.Offset >= position);
         double fraction = (position - lower.Offset) / (upper.Offset - lower.Offset);
-        return new RgbColor(BlendChannel(lower.Colour.R, upper.Colour.R, fraction),
+        return new RgbaColor(BlendChannel(lower.Colour.R, upper.Colour.R, fraction),
             BlendChannel(lower.Colour.G, upper.Colour.G, fraction),
-            BlendChannel(lower.Colour.B, upper.Colour.B, fraction));
+            BlendChannel(lower.Colour.B, upper.Colour.B, fraction), 255);
     }
 
     private static byte BlendChannel(byte first, byte second, double amount) =>
@@ -2518,8 +3339,8 @@ public sealed class ControlDrawingReplayTests
         var context = new RecordingContext();
         LogicalBounds bounds = new(0, 0, 100, 28);
         new ControlFrame([
-            new CapturedControl(new ButtonDrawing("Open", Ink, 12, null, Alignment: TextAlignment.Right,
-                Icon: RasterImage.FromDecoded(new DecodedRasterImage(1, 1, [1, 2, 3, 255])).Capture(Ink), CaptionAdvance: 24, IconSlotReserved: true),
+            new CapturedControl(new ButtonDrawing("Open", ForegroundInk, 12, null, Alignment: TextAlignment.Right,
+                Icon: RasterImage.FromDecoded(new DecodedRasterImage(1, 1, [1, 2, 3, 255])).Capture(ForegroundInk), CaptionAdvance: 24, IconSlotReserved: true),
                 bounds, bounds, null, false, bounds)
         ]).Draw(context, bounds);
 
@@ -2535,7 +3356,7 @@ public sealed class ControlDrawingReplayTests
     {
         var context = new RecordingContext { SupportsRasterImages = true };
         var image = new DecodedRasterImage(4, 1, [1, 2, 3, 255, 1, 2, 3, 255, 1, 2, 3, 255, 1, 2, 3, 255]);
-        new LabelDrawing("Title", null, 12, Ink, Icon: RasterImage.FromDecoded(image).Capture(Ink), TextOffset: 20).Draw(context, 100, 32);
+        new LabelDrawing("Title", null, 12, ForegroundInk, Icon: RasterImage.FromDecoded(image).Capture(ForegroundInk), TextOffset: 20).Draw(context, 100, 32);
 
         Assert.That(context.Images.Single().Source, Is.SameAs(image));
         Assert.That(context.Images.Single().Bounds, Is.EqualTo(new LogicalBounds(0, 14, 16, 4)));
@@ -2548,11 +3369,12 @@ public sealed class ControlDrawingReplayTests
     {
         var context = new RecordingContext();
         LogicalBounds bounds = new(0, 0, 40, 20);
-        var gradient = new CssVerticalGradient([
-            new(0, RgbColor.White), new(.5, new RgbColor(244, 244, 244)), new(1, new RgbColor(230, 232, 234))]);
+        var gradient = new CssGradient([
+            new(0, new RgbaColor(255, 255, 255, 255)), new(.5, new RgbaColor(244, 244, 244, 255)),
+            new(1, new RgbaColor(230, 232, 234, 255))]);
         var decoration = new CapturedBoxDecoration(null, new(0, null), new(0, null), new(0, null), new(0, null),
             BackgroundImage: gradient);
-        var control = new CapturedControl(new ButtonDrawing("Run", Ink, 12, null), bounds, bounds,
+        var control = new CapturedControl(new ButtonDrawing("Run", ForegroundInk, 12, null), bounds, bounds,
             decoration, false, bounds);
         new ControlFrame([control]).Draw(context, bounds);
 
@@ -2592,9 +3414,9 @@ public sealed class ControlDrawingReplayTests
         var background = new RgbaColor(9, 19, 29, 255);
         var context = new RecordingContext();
         LogicalBounds bounds = new(0, 0, 40, 20);
-        var border = new CapturedBorderEdge(1, new RgbColor(100, 110, 120));
+        var border = new CapturedBorderEdge(1, new RgbaColor(100, 110, 120, 255));
         var decoration = new CapturedBoxDecoration(background, border, border, border, border);
-        var control = new CapturedControl(new ButtonDrawing("Plain", Ink, 12, null), bounds, bounds,
+        var control = new CapturedControl(new ButtonDrawing("Plain", ForegroundInk, 12, null), bounds, bounds,
             decoration, false, bounds);
         new ControlFrame([control]).Draw(context, bounds);
 
@@ -2617,8 +3439,8 @@ public sealed class ControlDrawingReplayTests
         element.LocalStyle.Set(StyleProperties.BackgroundColor, new RgbaColor(18, 28, 38, 255));
         element.LocalStyle.Set(StyleProperties.BorderRadius, 12d);
 
-        RgbColor left = new(210, 35, 45), top = new(35, 190, 55);
-        RgbColor right = new(40, 75, 220), bottom = new(220, 175, 30);
+        RgbaColor left = new(210, 35, 45, 255), top = new(35, 190, 55, 255);
+        RgbaColor right = new(40, 75, 220, 255), bottom = new(220, 175, 30, 255);
         SetBorder(element, LayoutProperties.BorderLeftWidth, LayoutProperties.BorderLeftStyle,
             LayoutProperties.BorderLeftColor, 4, left);
         SetBorder(element, LayoutProperties.BorderTopWidth, LayoutProperties.BorderTopStyle,
@@ -2650,16 +3472,16 @@ public sealed class ControlDrawingReplayTests
         Assert.That(context.Fills, Is.Not.Empty);
         Assert.That(context.Fills.All(fill => fill.Bounds.X >= 0 && fill.Bounds.Y >= 0 &&
             fill.Bounds.Right <= bounds.Width && fill.Bounds.Bottom <= bounds.Height), Is.True);
-        AssertLastFillAt(context, 32.5, 3.5, top);
-        AssertLastFillAt(context, 2.5, 24.5, left);
-        AssertLastFillAt(context, 60.5, 24.5, right);
-        AssertLastFillAt(context, 32.5, 42.5, bottom);
+        AssertLastFillAt(context, 32.5, 3.5, new RgbColor(top.R, top.G, top.B));
+        AssertLastFillAt(context, 2.5, 24.5, new RgbColor(left.R, left.G, left.B));
+        AssertLastFillAt(context, 60.5, 24.5, new RgbColor(right.R, right.G, right.B));
+        AssertLastFillAt(context, 32.5, 42.5, new RgbColor(bottom.R, bottom.G, bottom.B));
         AssertLastFillAt(context, 32.5, 24.5, new RgbColor(18, 28, 38));
         AssertNoFillAt(context, 0.5, 0.5);
-        Assert.That(context.Fills.Count(fill => fill.Colour == left), Is.GreaterThan(0));
-        Assert.That(context.Fills.Count(fill => fill.Colour == top), Is.GreaterThan(0));
-        Assert.That(context.Fills.Count(fill => fill.Colour == right), Is.GreaterThan(0));
-        Assert.That(context.Fills.Count(fill => fill.Colour == bottom), Is.GreaterThan(0));
+        Assert.That(context.Fills.Count(fill => fill.Colour == new RgbColor(left.R, left.G, left.B)), Is.GreaterThan(0));
+        Assert.That(context.Fills.Count(fill => fill.Colour == new RgbColor(top.R, top.G, top.B)), Is.GreaterThan(0));
+        Assert.That(context.Fills.Count(fill => fill.Colour == new RgbColor(right.R, right.G, right.B)), Is.GreaterThan(0));
+        Assert.That(context.Fills.Count(fill => fill.Colour == new RgbColor(bottom.R, bottom.G, bottom.B)), Is.GreaterThan(0));
     }
 
     [Test]
@@ -2673,10 +3495,11 @@ public sealed class ControlDrawingReplayTests
         element.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(72));
         element.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(56));
         RgbaColor background = new(18, 28, 38, 255);
-        RgbColor border = new(95, 105, 115), shadow = new(185, 45, 145);
+        RgbaColor border = new(95, 105, 115, 255); RgbColor shadow = new(185, 45, 145);
         element.LocalStyle.Set(StyleProperties.BackgroundColor, background);
         element.LocalStyle.Set(StyleProperties.BorderRadius, 16d);
-        element.LocalStyle.Set(StyleProperties.BoxShadow, new InsetBoxShadow(6, shadow));
+        var hardInsetShadow = new BoxShadow(0, 0, 0, 6, new RgbaColor(shadow.R, shadow.G, shadow.B, 255), inset: true);
+        element.LocalStyle.Set(StyleProperties.BoxShadow, hardInsetShadow);
         SetBorder(element, LayoutProperties.BorderLeftWidth, LayoutProperties.BorderLeftStyle,
             LayoutProperties.BorderLeftColor, 4, border);
         SetBorder(element, LayoutProperties.BorderTopWidth, LayoutProperties.BorderTopStyle,
@@ -2698,7 +3521,7 @@ public sealed class ControlDrawingReplayTests
         CapturedBoxDecoration decoration = captured.Decoration!;
         Assert.That(decoration.Background, Is.EqualTo(background));
         Assert.That(decoration.Radius, Is.EqualTo(16));
-        Assert.That(decoration.Shadow, Is.EqualTo(new InsetBoxShadow(6, shadow)));
+        Assert.That(decoration.Shadow, Is.EqualTo(hardInsetShadow));
         Assert.That(decoration.Left, Is.EqualTo(new CapturedBorderEdge(4, border)));
         Assert.That(decoration.Top, Is.EqualTo(new CapturedBorderEdge(4, border)));
         Assert.That(decoration.Right, Is.EqualTo(new CapturedBorderEdge(4, border)));
@@ -2713,8 +3536,273 @@ public sealed class ControlDrawingReplayTests
         AssertLastFillAt(context, 7.5, 28.5, shadow);
         AssertLastFillAt(context, 36.5, 28.5, new RgbColor(background.R, background.G, background.B));
         AssertNoFillAt(context, 0.5, 0.5);
-        Assert.That(context.Fills.Count(fill => fill.Colour == border), Is.GreaterThan(0));
+        Assert.That(context.Fills.Count(fill => fill.Colour == new RgbColor(border.R, border.G, border.B)), Is.GreaterThan(0));
         Assert.That(context.Fills.Count(fill => fill.Colour == shadow), Is.GreaterThan(0));
+    }
+
+    [Test]
+    public void MixedCornerControlAndOutlineReplayInsideTheirAncestorClip()
+    {
+        using var root = new UiRoot();
+        root.SetThemeStyleSheets([]);
+        var viewport = new UiElement { Tag = "div" };
+        viewport.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        viewport.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(40));
+        viewport.LocalStyle.Set(LayoutProperties.OverflowX, OverflowMode.Auto);
+        viewport.LocalStyle.Set(LayoutProperties.OverflowY, OverflowMode.Auto);
+        var content = new UiElement { Tag = "div" };
+        content.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        content.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(100));
+        content.LocalStyle.Set(LayoutProperties.Position, PositionMode.Relative);
+
+        var button = new Button("Clip");
+        button.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        button.LocalStyle.Set(LayoutProperties.BoxSizing, LayoutBoxSizing.BorderBox);
+        button.LocalStyle.Set(LayoutProperties.Position, PositionMode.Absolute);
+        button.LocalStyle.Set(LayoutProperties.Left, LayoutInset.Pixels(24));
+        button.LocalStyle.Set(LayoutProperties.Top, LayoutInset.Pixels(5));
+        button.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(52));
+        button.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(52));
+        button.LocalStyle.Set(StyleProperties.BorderTopLeftRadius, 14d);
+        button.LocalStyle.Set(StyleProperties.BorderTopRightRadius, 4d);
+        button.LocalStyle.Set(StyleProperties.BorderBottomRightRadius, 0d);
+        button.LocalStyle.Set(StyleProperties.BorderBottomLeftRadius, 2d);
+        button.LocalStyle.Set(StyleProperties.BackgroundColor, new RgbaColor(24, 34, 44, 255));
+        button.LocalStyle.Set(StyleProperties.BoxShadow,
+            new BoxShadow(0, 3, 4, 0, new RgbaColor(0, 0, 0, 128)));
+        button.LocalStyle.Set(StyleProperties.Outline, new OutlineStyle(3, new RgbaColor(220, 40, 120, 255)));
+        button.LocalStyle.Set(StyleProperties.OutlineOffset, 3d);
+        content.AddChild(button);
+        viewport.AddChild(content);
+        root.AddChild(viewport);
+
+        using var coordinator = new ControlCoordinator(root, static () => { });
+        LogicalBounds hostViewport = new(0, 0, 50, 40);
+        coordinator.Update(hostViewport);
+        using ControlFrame frame = coordinator.Capture();
+
+        CapturedControl control = frame.Controls.Single(entry => ReferenceEquals(entry.Origin, button));
+        LogicalBounds contentClip = control.Bounds.Intersect(hostViewport);
+        Assert.That(control.Clip, Is.EqualTo(contentClip));
+        CapturedBoxDecoration decoration = frame.DrawOrder.Select(entry => entry.Decoration).Single(decoration =>
+            decoration is { Shadow: not null } && decoration.Background == new RgbaColor(24, 34, 44, 255))!;
+        Assert.That(decoration.Radii, Is.EqualTo(new BorderRadii(14, 4, 0, 2)));
+        CapturedControl outlineEntry = frame.DrawOrder.Single(entry => entry.Drawing is ContourOutlineDrawing);
+        ContourOutlineDrawing outline = (ContourOutlineDrawing)outlineEntry.Drawing!;
+        Assert.That(outlineEntry.Clip, Is.EqualTo(hostViewport));
+        Assert.That(outlineEntry.Bounds.Intersect(hostViewport), Is.EqualTo(outlineEntry.Bounds));
+        Assert.That(outline.Inner.TopLeft, Is.EqualTo(new RoundedCornerRadii(17, 17)));
+        Assert.That(outline.Inner.TopRight, Is.EqualTo(new RoundedCornerRadii(7, 7)));
+        Assert.That(outline.Inner.BottomRight, Is.EqualTo(default(RoundedCornerRadii)));
+        Assert.That(outline.Inner.BottomLeft, Is.EqualTo(new RoundedCornerRadii(5, 5)));
+        Assert.That(outline.Outer.TopLeft, Is.EqualTo(new RoundedCornerRadii(20, 20)));
+        Assert.That(outline.Outer.TopRight, Is.EqualTo(new RoundedCornerRadii(10, 10)));
+        Assert.That(outline.Outer.BottomRight, Is.EqualTo(default(RoundedCornerRadii)));
+        Assert.That(outline.Outer.BottomLeft, Is.EqualTo(new RoundedCornerRadii(8, 8)));
+        var context = new RecordingContext(pixelScale: 1) { SupportsRasterImages = true };
+
+        frame.Draw(context, hostViewport);
+
+        Assert.That(context.Images, Is.Not.Empty);
+        Assert.That(context.Scopes.Any(scope => scope.Bounds == control.Bounds && scope.Clip == contentClip), Is.True);
+        Assert.That(context.Scopes.Any(scope => scope.Bounds == outlineEntry.Bounds &&
+            scope.Clip == outlineEntry.Bounds), Is.True);
+        Assert.That(outline.Outer.TopLeft, Is.Not.EqualTo(outline.Outer.TopRight));
+
+        button.LocalStyle.Set(StyleProperties.OutlineOffset, -5d);
+        coordinator.Update(hostViewport);
+        using ControlFrame insetFrame = coordinator.Capture();
+        ContourOutlineDrawing insetOutline = insetFrame.DrawOrder.Select(entry => entry.Drawing)
+            .OfType<ContourOutlineDrawing>().Single();
+        Assert.That(insetOutline.Inner.TopLeft, Is.EqualTo(new RoundedCornerRadii(9, 9)));
+        Assert.That(insetOutline.Inner.TopRight, Is.EqualTo(default(RoundedCornerRadii)));
+        Assert.That(insetOutline.Inner.BottomRight, Is.EqualTo(default(RoundedCornerRadii)));
+        Assert.That(insetOutline.Inner.BottomLeft, Is.EqualTo(default(RoundedCornerRadii)));
+        Assert.That(insetOutline.Outer.TopLeft, Is.EqualTo(new RoundedCornerRadii(12, 12)));
+        Assert.That(insetOutline.Outer.TopRight, Is.EqualTo(new RoundedCornerRadii(2, 2)));
+        Assert.That(insetOutline.Outer.BottomRight, Is.EqualTo(default(RoundedCornerRadii)));
+        Assert.That(insetOutline.Outer.BottomLeft, Is.EqualTo(default(RoundedCornerRadii)));
+    }
+
+    [Test]
+    public void RoundedCornerMaskUsesTheNormalisedUniformSourceRadius()
+    {
+        RoundedBoxContour contour = RoundedBoxPainter.CreateOuterContour(
+            new LogicalBounds(0, 0, 100, 20), new BorderRadii(999),
+            GradientPainter.RoundedCorners.TopLeft | GradientPainter.RoundedCorners.TopRight);
+
+        Assert.That(contour.TopLeft, Is.EqualTo(new RoundedCornerRadii(10, 10)));
+        Assert.That(contour.TopRight, Is.EqualTo(new RoundedCornerRadii(10, 10)));
+        Assert.That(contour.BottomRight, Is.EqualTo(default(RoundedCornerRadii)));
+        Assert.That(contour.BottomLeft, Is.EqualTo(default(RoundedCornerRadii)));
+    }
+
+    [Test]
+    public void OuterSoftShadowUsesWorldGeometryWithoutPaintingInsideTheFace()
+    {
+        LogicalBounds bounds = new(20, 30, 40, 30);
+        var decoration = new CapturedBoxDecoration(null, new(0, null), new(0, null), new(0, null), new(0, null),
+            Radii: new BorderRadii(7, 3, 5, 1), Shadow: new BoxShadow(0, 6, 8, 0, new RgbaColor(0, 0, 0, 128)));
+        using var frame = new ControlFrame([
+            new CapturedControl(null, bounds, default, decoration, false, new LogicalBounds(0, 0, 100, 100))
+        ]);
+        var context = new RecordingContext { SupportsRasterImages = true };
+
+        frame.Draw(context, new LogicalBounds(0, 0, 100, 100));
+
+        Assert.That(context.Images, Is.Not.Empty);
+        LogicalBounds shadowScope = context.Scopes[0].Bounds;
+        Assert.That(context.Scopes[1].Bounds, Is.EqualTo(bounds));
+        Assert.That(context.Images.All(image => image.Bounds.X >= 0 && image.Bounds.Y >= 0 &&
+            image.Bounds.Right <= shadowScope.Width && image.Bounds.Bottom <= shadowScope.Height), Is.True);
+        Assert.That(context.Images.SelectMany(image => image.Source.RgbaPixels.ToArray().Chunk(4))
+            .Any(pixel => pixel[3] is > 0 and < 128), Is.True);
+        AssertRasterAlphaAt(context.Images, shadowScope, bounds.X + bounds.Width / 2,
+            bounds.Y + bounds.Height / 2, 0);
+    }
+
+    [Test]
+    public void OuterSpreadKeepsASharpSmallCornerCloseToTheCssShadowShape()
+    {
+        LogicalBounds bounds = new(0, 0, 20, 20);
+        var decoration = new CapturedBoxDecoration(null, new(0, null), new(0, null), new(0, null), new(0, null),
+            Radius: 1, Shadow: new BoxShadow(0, 0, 0, 10, new RgbaColor(20, 30, 40, 255)));
+        LogicalBounds viewport = new(-12, -12, 44, 44);
+        using var frame = new ControlFrame([
+            new CapturedControl(null, bounds, default, decoration, false, viewport)
+        ]);
+        var context = new RecordingContext { SupportsRasterImages = true };
+
+        frame.Draw(context, viewport);
+
+        Assert.That(context.Images, Is.Not.Empty);
+        LogicalBounds shadowScope = context.Scopes[0].Bounds;
+        byte alpha = RasterAlphaAt(context.Images, shadowScope, -8.5, -8.5);
+        Assert.That(alpha, Is.GreaterThan(0));
+    }
+
+    [Test]
+    public void SoftInsetShadowPaintsOverOpaqueBackground()
+    {
+        LogicalBounds bounds = new(0, 0, 40, 30);
+        var decoration = new CapturedBoxDecoration(new RgbaColor(24, 36, 48, 255),
+            new(2, new RgbaColor(60, 70, 80, 255)), new(2, new RgbaColor(60, 70, 80, 255)),
+            new(2, new RgbaColor(60, 70, 80, 255)), new(2, new RgbaColor(60, 70, 80, 255)), Radius: 6,
+            Shadow: new BoxShadow(0, 3, 6, 0, new RgbaColor(0, 0, 0, 100), inset: true));
+        using var frame = new ControlFrame([
+            new CapturedControl(null, bounds, default, decoration, false, bounds)
+        ]);
+        var context = new RecordingContext { SupportsRasterImages = true };
+
+        frame.Draw(context, bounds);
+
+        Assert.That(context.Images, Is.Not.Empty);
+        int backgroundIndex = context.Operations.FindIndex(operation => operation.Kind == "Rounded");
+        int shadowIndex = context.Operations.FindIndex(operation => operation.Kind == "Image");
+        Assert.That(backgroundIndex, Is.GreaterThanOrEqualTo(0));
+        Assert.That(shadowIndex, Is.GreaterThan(backgroundIndex));
+        Assert.That(context.Rounded.Single().Background, Is.EqualTo(new RgbaColor(24, 36, 48, 255)));
+        Assert.That(context.Images.SelectMany(image => image.Source.RgbaPixels.ToArray().Chunk(4))
+            .Any(pixel => pixel[3] is > 0 and < 100), Is.True);
+    }
+
+    [Test]
+    public void ShadowRemainsVisibleWhenAButtonFaceIsOutsideItsScrollClipWithoutChangingGeometry()
+    {
+        using var root = new UiRoot();
+        root.SetThemeStyleSheets([]);
+        var viewport = new UiElement();
+        viewport.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        viewport.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(40));
+        viewport.LocalStyle.Set(LayoutProperties.OverflowX, OverflowMode.Auto);
+        viewport.LocalStyle.Set(LayoutProperties.OverflowY, OverflowMode.Auto);
+        var content = new UiElement();
+        content.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        content.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(100));
+        content.LocalStyle.Set(LayoutProperties.Position, PositionMode.Relative);
+        var button = new Button("offscreen face");
+        button.LocalStyle.Set(LayoutProperties.Position, PositionMode.Absolute);
+        button.LocalStyle.Set(LayoutProperties.Left, LayoutInset.Pixels(55));
+        button.LocalStyle.Set(LayoutProperties.Top, LayoutInset.Pixels(5));
+        button.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(20));
+        button.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(20));
+        content.AddChild(button);
+        viewport.AddChild(content);
+        root.AddChild(viewport);
+        LogicalBounds hostViewport = new(0, 0, 50, 40);
+        using var coordinator = new ControlCoordinator(root, static () => { });
+        coordinator.Update(hostViewport);
+        Assert.That(root.TryGetLayoutBounds(button, out LayoutBox initialLayout), Is.True);
+        Assert.That(coordinator.TryGetObservationPlacement(button, out LogicalBounds initialPlacement,
+            out LogicalBounds initialClip), Is.True);
+        Assert.That(coordinator.TryGetDisplayPlacement(button, out _, out _), Is.False);
+        Assert.That(viewport.ScrollOffsetX, Is.Zero);
+        BlockLayoutResult initialBlockLayout = coordinator.GetCompletedBlockLayout()!;
+        Assert.That(initialBlockLayout.TryGetScrollState(viewport, out var initialScrollState), Is.True);
+
+        button.LocalStyle.Set(StyleProperties.BoxShadow,
+            new BoxShadow(-20, 0, 8, 0, new RgbaColor(45, 135, 255, 180)));
+        coordinator.Update(hostViewport);
+        Assert.That(root.TryGetLayoutBounds(button, out LayoutBox shadowLayout), Is.True);
+        Assert.That(shadowLayout, Is.EqualTo(initialLayout));
+        Assert.That(coordinator.TryGetObservationPlacement(button, out LogicalBounds shadowPlacement,
+            out LogicalBounds shadowClip), Is.True);
+        Assert.That(coordinator.TryGetDisplayPlacement(button, out _, out _), Is.False);
+        Assert.That(shadowPlacement, Is.EqualTo(initialPlacement));
+        Assert.That(shadowClip, Is.EqualTo(initialClip));
+        Assert.That(viewport.ScrollOffsetX, Is.Zero);
+        BlockLayoutResult shadowBlockLayout = coordinator.GetCompletedBlockLayout()!;
+        Assert.That(shadowBlockLayout.TryGetScrollState(viewport, out var shadowScrollState), Is.True);
+        Assert.That(shadowScrollState, Is.EqualTo(initialScrollState));
+        Assert.That(coordinator.TryGetPointerHit(40, 10, out Control? shadowHit), Is.True);
+        Assert.That(shadowHit, Is.Null, "Shadow pixels do not extend the button hit target.");
+        using (ControlFrame shadowFrame = coordinator.CaptureForPresentation())
+        {
+            Assert.That(shadowFrame.ForDrawing(hostViewport).Any(entry => entry.Bounds == initialLayout.BorderBox &&
+                entry.Decoration?.Shadow is not null), Is.True);
+            Assert.That(shadowFrame.DrawOrder.Any(entry => entry.Bounds == initialLayout.BorderBox &&
+                entry.Decoration?.Shadow is not null), Is.True);
+            var context = new RecordingContext { SupportsRasterImages = true };
+            shadowFrame.Draw(context, hostViewport);
+            Assert.That(context.Images, Is.Not.Empty);
+        }
+
+        button.LocalStyle.Set(StyleProperties.BoxShadow, null);
+        coordinator.Update(hostViewport);
+        Assert.That(root.TryGetLayoutBounds(button, out LayoutBox clearedLayout), Is.True);
+        Assert.That(clearedLayout, Is.EqualTo(initialLayout));
+        Assert.That(coordinator.TryGetObservationPlacement(button, out LogicalBounds clearedPlacement,
+            out LogicalBounds clearedClip), Is.True);
+        Assert.That(coordinator.TryGetDisplayPlacement(button, out _, out _), Is.False);
+        Assert.That(clearedPlacement, Is.EqualTo(initialPlacement));
+        Assert.That(clearedClip, Is.EqualTo(initialClip));
+        Assert.That(viewport.ScrollOffsetX, Is.Zero);
+        BlockLayoutResult clearedBlockLayout = coordinator.GetCompletedBlockLayout()!;
+        Assert.That(clearedBlockLayout.TryGetScrollState(viewport, out var clearedScrollState), Is.True);
+        Assert.That(clearedScrollState, Is.EqualTo(initialScrollState));
+        using ControlFrame clearedFrame = coordinator.CaptureForPresentation();
+        Assert.That(clearedFrame.DrawOrder.Any(entry => entry.Bounds == initialLayout.BorderBox &&
+            entry.Decoration?.Shadow is not null), Is.False);
+    }
+
+    private static void AssertRasterAlphaAt(IEnumerable<(DecodedRasterImage Source, LogicalBounds Bounds)> images,
+        LogicalBounds scope, double x, double y, byte expectedAlpha)
+    {
+        Assert.That(RasterAlphaAt(images, scope, x, y), Is.EqualTo(expectedAlpha));
+    }
+
+    private static byte RasterAlphaAt(IEnumerable<(DecodedRasterImage Source, LogicalBounds Bounds)> images,
+        LogicalBounds scope, double x, double y)
+    {
+        foreach ((DecodedRasterImage source, LogicalBounds imageBounds) in images)
+        {
+            int column = (int)Math.Floor(x - scope.X - imageBounds.X);
+            int row = (int)Math.Floor(y - scope.Y - imageBounds.Y);
+            if ((uint)column >= (uint)source.Width || (uint)row >= (uint)source.Height) continue;
+            return source.RgbaPixels[(row * source.Width + column) * 4 + 3];
+        }
+        Assert.Fail("The shadow tiles did not cover the requested pixel.");
+        return 0;
     }
 
     [Test]
@@ -2737,19 +3825,19 @@ public sealed class ControlDrawingReplayTests
         Button selectedHeader = tabs.TestingHeader(0), selectedClose = tabs.TestingCloseButton(0);
         Button otherHeader = tabs.TestingHeader(1);
 
-        Assert.That(otherHeader.TryGetEffectiveStyle(StyleProperties.BackgroundImage, out EffectiveStyle<CssVerticalGradient?> stockImage), Is.True);
+        Assert.That(otherHeader.TryGetEffectiveStyle(StyleProperties.BackgroundImage, out EffectiveStyle<CssGradient?> stockImage), Is.True);
         Assert.That(stockImage.Value, Is.Not.Null);
         Assert.That(stockImage.Source.Origin, Is.EqualTo(StyleOrigin.Theme));
-        Assert.That(selectedHeader.TryGetEffectiveStyle(LayoutProperties.BorderRightColor, out EffectiveStyle<RgbColor?> titleJoin), Is.True);
-        Assert.That(selectedClose.TryGetEffectiveStyle(LayoutProperties.BorderLeftColor, out EffectiveStyle<RgbColor?> closeJoin), Is.True);
+        Assert.That(selectedHeader.TryGetEffectiveStyle(LayoutProperties.BorderRightColor, out EffectiveStyle<RgbaColor?> titleJoin), Is.True);
+        Assert.That(selectedClose.TryGetEffectiveStyle(LayoutProperties.BorderLeftColor, out EffectiveStyle<RgbaColor?> closeJoin), Is.True);
         Assert.That(titleJoin.Value, Is.EqualTo(closeJoin.Value));
         Assert.That(coordinator.TryGetDisplayPlacement(otherHeader, out LogicalBounds originalBounds, out _), Is.True);
 
-        RgbColor customFace = new(192, 24, 48);
-        var customImage = new CssVerticalGradient([new(0, customFace), new(1, customFace)]);
+        RgbaColor customFace = new(192, 24, 48, 255);
+        var customImage = new CssGradient([new(0, customFace), new(1, customFace)]);
         root.SetStyleSheets([new StyleSheet([new StyleRule(".gubb-tab-header-row > .tab-header",
-            new StyleDeclaration<CssVerticalGradient?>(StyleProperties.BackgroundImage,
-                StyleValue<CssVerticalGradient?>.From(customImage)))])]);
+            new StyleDeclaration<CssGradient?>(StyleProperties.BackgroundImage,
+                StyleValue<CssGradient?>.From(customImage)))])]);
         coordinator.Update(viewport);
         Assert.That(coordinator.TryGetDisplayPlacement(otherHeader, out LogicalBounds customBounds, out _), Is.True);
         Assert.That(customBounds, Is.EqualTo(originalBounds));
@@ -2757,15 +3845,15 @@ public sealed class ControlDrawingReplayTests
         {
             var context = new RecordingContext();
             customFrame.Draw(context, viewport);
-            Assert.That(context.Fills.Any(fill => fill.Colour == customFace), Is.True);
+            Assert.That(context.Fills.Any(fill => fill.Colour == new RgbColor(customFace.R, customFace.G, customFace.B)), Is.True);
             Assert.That(context.InlinePrepared, Is.Not.Empty);
         }
 
         root.SetStyleSheets([new StyleSheet([new StyleRule(".gubb-tab-header-row > .tab-header",
-            new StyleDeclaration<CssVerticalGradient?>(StyleProperties.BackgroundImage,
-                StyleValue<CssVerticalGradient?>.From(null)))])]);
+            new StyleDeclaration<CssGradient?>(StyleProperties.BackgroundImage,
+                StyleValue<CssGradient?>.From(null)))])]);
         coordinator.Update(viewport);
-        Assert.That(otherHeader.TryGetEffectiveStyle(StyleProperties.BackgroundImage, out EffectiveStyle<CssVerticalGradient?> flatImage), Is.True);
+        Assert.That(otherHeader.TryGetEffectiveStyle(StyleProperties.BackgroundImage, out EffectiveStyle<CssGradient?> flatImage), Is.True);
         Assert.That(flatImage.Value, Is.Null);
         Assert.That(flatImage.Source.Origin, Is.EqualTo(StyleOrigin.Author));
         Assert.That(coordinator.TryGetDisplayPlacement(otherHeader, out LogicalBounds flatBounds, out _), Is.True);
@@ -2784,7 +3872,7 @@ public sealed class ControlDrawingReplayTests
             new StyleDeclaration<ControlAppearance>(StyleProperties.Appearance,
                 StyleValue<ControlAppearance>.From(ControlAppearance.None)))])]);
         coordinator.Update(viewport);
-        Assert.That(otherHeader.TryGetEffectiveStyle(StyleProperties.BackgroundImage, out EffectiveStyle<CssVerticalGradient?> appearanceImage), Is.True);
+        Assert.That(otherHeader.TryGetEffectiveStyle(StyleProperties.BackgroundImage, out EffectiveStyle<CssGradient?> appearanceImage), Is.True);
         Assert.That(appearanceImage.Value, Is.EqualTo(stockImage.Value));
         Assert.That(coordinator.TryGetDisplayPlacement(otherHeader, out LogicalBounds appearanceBounds, out _), Is.True);
         Assert.That(appearanceBounds, Is.EqualTo(originalBounds));
@@ -2797,8 +3885,8 @@ public sealed class ControlDrawingReplayTests
 
         root.SetStyleSheets([new StyleSheet([
             new StyleRule(".gubb-tab-header-row > .tab-header",
-                new StyleDeclaration<CssVerticalGradient?>(StyleProperties.BackgroundImage,
-                    StyleValue<CssVerticalGradient?>.From(customImage))),
+                new StyleDeclaration<CssGradient?>(StyleProperties.BackgroundImage,
+                    StyleValue<CssGradient?>.From(customImage))),
             new StyleRule(".gubb-tab-header-row > .tab-header",
                 new StyleDeclaration<ControlAppearance>(StyleProperties.Appearance,
                     StyleValue<ControlAppearance>.From(ControlAppearance.None)))
@@ -2808,8 +3896,39 @@ public sealed class ControlDrawingReplayTests
         {
             var context = new RecordingContext();
             explicitImageFrame.Draw(context, viewport);
-            Assert.That(context.Fills.Any(fill => fill.Colour == customFace), Is.True);
+            Assert.That(context.Fills.Any(fill => fill.Colour == new RgbColor(customFace.R, customFace.G, customFace.B)), Is.True);
         }
+    }
+
+    [Test]
+    public void TabPageJoinChoosesTopCornerMasksFromEachRadiusSource()
+    {
+        var root = new UiRoot();
+        root.SetThemeStyleSheets([SuppliedThemes.GubbLight]);
+        var tabs = new TabView([("First", new UiElement()), ("Selected", new UiElement()), ("Last", new UiElement())]);
+        tabs.SelectedIndex = 1;
+        tabs.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(320));
+        tabs.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(180));
+        UiElement pageWrapper = tabs.InternalChildren.OfType<UiElement>()
+            .Single(element => ReferenceEquals(element.LocalStyle, tabs.GetPageContainerStyle(tabs.SelectedIndex)));
+        pageWrapper.LocalStyle.Set(StyleProperties.BorderTopRightRadius, 8d);
+        root.AddChild(tabs);
+
+        using var coordinator = new ControlCoordinator(root, static () => { }, prepareInline: MeasureInline,
+            measureText: MeasureText);
+        coordinator.Update(new LogicalBounds(0, 0, 320, 180));
+        Assert.That(pageWrapper.TryGetEffectiveStyle(StyleProperties.BorderTopLeftRadius,
+            out EffectiveStyle<double> topLeftRadius), Is.True);
+        Assert.That(topLeftRadius.Source.Origin, Is.EqualTo(StyleOrigin.Framework));
+        Assert.That(pageWrapper.TryGetEffectiveStyle(StyleProperties.BorderTopRightRadius,
+            out EffectiveStyle<double> topRightRadius), Is.True);
+        Assert.That(topRightRadius.Source.Origin, Is.EqualTo(StyleOrigin.Local));
+
+        using ControlFrame frame = coordinator.Capture();
+        CapturedBoxDecoration pageDecoration = frame.DrawOrder.Select(entry => entry.Decoration)
+            .Single(decoration => decoration?.TopBorderOpening is not null)!;
+        Assert.That(pageDecoration.RoundedCorners.HasFlag(GradientPainter.RoundedCorners.TopLeft), Is.False);
+        Assert.That(pageDecoration.RoundedCorners.HasFlag(GradientPainter.RoundedCorners.TopRight), Is.True);
     }
 
     [TestCase(false)]
@@ -2834,25 +3953,25 @@ public sealed class ControlDrawingReplayTests
         Button selectedClose = tabs.TestingCloseButton(0);
         Button inactive = tabs.TestingHeader(1);
         Button inactiveCloseButton = tabs.TestingCloseButton(1);
-        RgbColor selection = new(255, 191, 77);
+        RgbaColor selection = new(255, 191, 77, 255);
         Assert.That(inactive.TryGetEffectiveStyle(LayoutProperties.BorderTopColor,
-            out EffectiveStyle<RgbColor?> inactiveTop), Is.True);
+            out EffectiveStyle<RgbaColor?> inactiveTop), Is.True);
         Assert.That(inactiveTop.Value, Is.Not.EqualTo(selection));
         Assert.That(selected.TryGetEffectiveStyle(LayoutProperties.BorderTopColor,
-            out EffectiveStyle<RgbColor?> selectedTop), Is.True);
+            out EffectiveStyle<RgbaColor?> selectedTop), Is.True);
         Assert.That(selectedTop.Value, Is.EqualTo(selection));
         Assert.That(selectedClose.TryGetEffectiveStyle(LayoutProperties.BorderTopColor,
-            out EffectiveStyle<RgbColor?> closeTop), Is.True);
+            out EffectiveStyle<RgbaColor?> closeTop), Is.True);
         Assert.That(closeTop.Value, Is.EqualTo(selection));
         Assert.That(coordinator.TryGetDisplayPlacement(inactive, out LogicalBounds inactiveBounds, out _), Is.True);
         Assert.That(coordinator.TryGetDisplayPlacement(inactiveCloseButton, out LogicalBounds inactiveCloseBounds, out _), Is.True);
-        RgbColor authoredCloseText = new(12, 34, 56);
+        RgbaColor authoredCloseText = new(12, 34, 56, 255);
         root.SetStyleSheets([new StyleSheet([new StyleRule(
             ".tab-header.tab-close-hover + .tab-close-button",
-            new StyleDeclaration<RgbColor>(StyleProperties.Color, StyleValue<RgbColor>.From(authoredCloseText)))])]);
+            new StyleDeclaration<RgbaColor>(StyleProperties.Color, StyleValue<RgbaColor>.From(authoredCloseText)))])]);
         coordinator.Update(viewport);
         Assert.That(inactiveCloseButton.TryGetEffectiveStyle(StyleProperties.Color,
-            out EffectiveStyle<RgbColor> idleCloseText), Is.True);
+            out EffectiveStyle<RgbaColor> idleCloseText), Is.True);
         Assert.That(idleCloseText.Value, Is.Not.EqualTo(authoredCloseText));
 
         using (ControlFrame frame = coordinator.Capture())
@@ -2872,10 +3991,10 @@ public sealed class ControlDrawingReplayTests
         Assert.That(inactive.IsHovered, Is.True);
         AssertJoinedFace(inactive, inactiveCloseButton, "title hover");
         Assert.That(inactive.TryGetEffectiveStyle(LayoutProperties.BorderTopColor,
-            out EffectiveStyle<RgbColor?> hoveredTitleTop), Is.True);
-        Assert.That(hoveredTitleTop.Value, Is.EqualTo(new RgbColor(97, 156, 232)));
+            out EffectiveStyle<RgbaColor?> hoveredTitleTop), Is.True);
+        Assert.That(hoveredTitleTop.Value, Is.EqualTo(new RgbaColor(97, 156, 232, 255)));
         Assert.That(inactiveCloseButton.TryGetEffectiveStyle(LayoutProperties.BorderTopColor,
-            out EffectiveStyle<RgbColor?> hoveredCloseTop), Is.True);
+            out EffectiveStyle<RgbaColor?> hoveredCloseTop), Is.True);
         Assert.That(hoveredCloseTop.Value, Is.EqualTo(hoveredTitleTop.Value));
 
         Assert.That(coordinator.PointerPressed(inactiveBounds.X + inactiveBounds.Width / 2,
@@ -2894,7 +4013,7 @@ public sealed class ControlDrawingReplayTests
         Assert.That(inactiveCloseButton.IsHovered, Is.True);
         Assert.That(inactive.HasClass("tab-close-hover"), Is.True);
         Assert.That(inactiveCloseButton.TryGetEffectiveStyle(StyleProperties.Color,
-            out EffectiveStyle<RgbColor> reverseCloseText), Is.True);
+            out EffectiveStyle<RgbaColor> reverseCloseText), Is.True);
         Assert.That(reverseCloseText.Value, Is.EqualTo(authoredCloseText),
             "The paired authored selector resolves when only the interaction class changes.");
         inactiveCloseButton.IsEnabled = false;
@@ -2951,7 +4070,7 @@ public sealed class ControlDrawingReplayTests
         Assert.That(inactive.HasClass("tab-close-hover"), Is.False);
         Assert.That(selected.IsHovered, Is.True);
         Assert.That(inactiveCloseButton.TryGetEffectiveStyle(StyleProperties.Color,
-            out EffectiveStyle<RgbColor> returnedCloseText), Is.True);
+            out EffectiveStyle<RgbaColor> returnedCloseText), Is.True);
         Assert.That(returnedCloseText.Value, Is.Not.EqualTo(authoredCloseText),
             "Leaving the close part removes its paired authored selector.");
         AssertSelectedCloseKeepsOrangeRim(coordinator, selectedClose, selection);
@@ -2975,7 +4094,7 @@ public sealed class ControlDrawingReplayTests
         Assert.That(selectedOutline.Source.Origin, Is.EqualTo(StyleOrigin.Theme));
         using (ControlFrame focusedFrame = coordinator.Capture())
         {
-            RgbColor focusColour = dark ? new RgbColor(131, 181, 245) : new RgbColor(29, 78, 216);
+            RgbaColor focusColour = dark ? new(131, 181, 245, 255) : new(29, 78, 216, 255);
             CapturedControl[] titleOutline = focusedFrame.DrawOrder.Where(control =>
                 control.Drawing is RectangleDrawing rectangle && rectangle.Colour == focusColour).ToArray();
             Assert.That(titleOutline, Has.Length.EqualTo(4),
@@ -2984,7 +4103,7 @@ public sealed class ControlDrawingReplayTests
             Assert.That(titleOutline.Max(control => control.Bounds.Right), Is.GreaterThan(selectedCloseBounds.X));
         }
 
-        RgbColor authoredCloseOutlineColour = new(5, 17, 29);
+        RgbaColor authoredCloseOutlineColour = new(5, 17, 29, 255);
         selectedClose.LocalStyle.Set(StyleProperties.Outline,
             new OutlineStyle(2, authoredCloseOutlineColour));
         selectedClose.LocalStyle.Set(StyleProperties.OutlineOffset, -2d);
@@ -3001,7 +4120,7 @@ public sealed class ControlDrawingReplayTests
                 .Select(item => item.index).ToArray();
             int[] joinedInsetIndexes = authoredCloseFrame.DrawOrder.Select((control, index) => (control, index))
                 .Where(item => item.control.Drawing is RectangleDrawing rectangle &&
-                    rectangle.Colour == (dark ? new RgbColor(131, 181, 245) : new RgbColor(29, 78, 216)))
+                    rectangle.Colour == (dark ? new RgbaColor(131, 181, 245, 255) : new RgbaColor(29, 78, 216, 255)))
                 .Select(item => item.index).ToArray();
 
             Assert.That(closeInsetIndexes, Has.Length.EqualTo(1));
@@ -3012,7 +4131,7 @@ public sealed class ControlDrawingReplayTests
                 "The close's authored inset is drawn before the title-owned joined outline.");
         }
 
-        RgbColor authoredTitleOutlineColour = new(23, 41, 59);
+        RgbaColor authoredTitleOutlineColour = new(23, 41, 59, 255);
         selected.LocalStyle.Set(StyleProperties.Outline,
             new OutlineStyle(2, authoredTitleOutlineColour));
         coordinator.Update(viewport);
@@ -3032,7 +4151,7 @@ public sealed class ControlDrawingReplayTests
         {
             CapturedControl[] themeColourInset = authoredTitleOffsetFrame.DrawOrder.Where(control =>
                 control.Drawing is RoundedOutlineDrawing rounded &&
-                rounded.Colour == (dark ? new RgbColor(131, 181, 245) : new RgbColor(29, 78, 216))).ToArray();
+                rounded.Colour == (dark ? new RgbaColor(131, 181, 245, 255) : new RgbaColor(29, 78, 216, 255))).ToArray();
             Assert.That(themeColourInset, Has.Length.EqualTo(1));
             Assert.That(themeColourInset.Max(control => control.Bounds.Right), Is.LessThanOrEqualTo(selectedBounds.Right),
                 "An authored title offset keeps the theme outline on the title instead of joining the close face.");
@@ -3048,7 +4167,7 @@ public sealed class ControlDrawingReplayTests
         Assert.That(selectedClose.IsFocused, Is.True);
         using (ControlFrame closeFocusedFrame = coordinator.Capture())
         {
-            RgbColor focusColour = dark ? new RgbColor(131, 181, 245) : new RgbColor(29, 78, 216);
+            RgbaColor focusColour = dark ? new(131, 181, 245, 255) : new(29, 78, 216, 255);
             CapturedControl[] closeOnlyOutline = closeFocusedFrame.DrawOrder.Where(control =>
                 control.Drawing is RoundedOutlineDrawing rounded && rounded.Colour == focusColour).ToArray();
             Assert.That(closeOnlyOutline, Has.Length.EqualTo(1));
@@ -3063,7 +4182,7 @@ public sealed class ControlDrawingReplayTests
         coordinator.Update(viewport);
         using (ControlFrame hiddenTitleFrame = coordinator.Capture())
         {
-            RgbColor focusColour = dark ? new RgbColor(131, 181, 245) : new RgbColor(29, 78, 216);
+            RgbaColor focusColour = dark ? new(131, 181, 245, 255) : new(29, 78, 216, 255);
             CapturedControl[] remainingFocus = hiddenTitleFrame.DrawOrder.Where(control =>
                 control.Drawing is RectangleDrawing rectangle && rectangle.Colour == focusColour).ToArray();
             Assert.That(remainingFocus.All(control => control.Bounds.Right <= selectedBounds.Right), Is.True,
@@ -3082,10 +4201,10 @@ public sealed class ControlDrawingReplayTests
             out EffectiveStyle<RgbaColor?> hoveredCloseFace), Is.True);
         Assert.That(hoveredCloseFace.Value, Is.EqualTo(new RgbaColor(196, 43, 28, 255)));
         Assert.That(selectedClose.TryGetEffectiveStyle(LayoutProperties.BorderTopColor,
-            out EffectiveStyle<RgbColor?> hoveredSelectedTop), Is.True);
+            out EffectiveStyle<RgbaColor?> hoveredSelectedTop), Is.True);
         Assert.That(hoveredSelectedTop.Value, Is.EqualTo(selection));
         Assert.That(selectedClose.TryGetEffectiveStyle(LayoutProperties.BorderRightColor,
-            out EffectiveStyle<RgbColor?> hoveredSelectedRight), Is.True);
+            out EffectiveStyle<RgbaColor?> hoveredSelectedRight), Is.True);
         Assert.That(hoveredSelectedRight.Value, Is.EqualTo(selection));
 
         coordinator.PointerMoved(selectedBounds.X + selectedBounds.Width / 2,
@@ -3103,22 +4222,22 @@ public sealed class ControlDrawingReplayTests
             ? new RgbaColor(37, 42, 49, 255)
             : new RgbaColor(240, 242, 245, 255)));
         Assert.That(selectedClose.TryGetEffectiveStyle(LayoutProperties.BorderTopColor,
-            out EffectiveStyle<RgbColor?> disabledSelectedTop), Is.True);
+            out EffectiveStyle<RgbaColor?> disabledSelectedTop), Is.True);
         Assert.That(disabledSelectedTop.Value, Is.EqualTo(dark
-            ? new RgbColor(67, 74, 85)
-            : new RgbColor(223, 227, 233)));
+            ? new RgbaColor(67, 74, 85, 255)
+            : new RgbaColor(223, 227, 233, 255)));
         Assert.That(selectedClose.TryGetEffectiveStyle(LayoutProperties.BorderRightColor,
-            out EffectiveStyle<RgbColor?> disabledSelectedRight), Is.True);
+            out EffectiveStyle<RgbaColor?> disabledSelectedRight), Is.True);
         Assert.That(disabledSelectedRight.Value, Is.EqualTo(disabledSelectedTop.Value));
 
         static void AssertSelectedCloseKeepsOrangeRim(ControlCoordinator coordinator,
-            Button selectedClose, RgbColor expected)
+            Button selectedClose, RgbaColor expected)
         {
             Assert.That(selectedClose.TryGetEffectiveStyle(LayoutProperties.BorderTopColor,
-                out EffectiveStyle<RgbColor?> top), Is.True);
+                out EffectiveStyle<RgbaColor?> top), Is.True);
             Assert.That(top.Value, Is.EqualTo(expected));
             Assert.That(selectedClose.TryGetEffectiveStyle(LayoutProperties.BorderRightColor,
-                out EffectiveStyle<RgbColor?> right), Is.True);
+                out EffectiveStyle<RgbaColor?> right), Is.True);
             Assert.That(right.Value, Is.EqualTo(expected));
 
             Assert.That(coordinator.TryGetDisplayPlacement(selectedClose,
@@ -3163,8 +4282,8 @@ public sealed class ControlDrawingReplayTests
                 : new RgbaColor(240, 242, 245, 255)),
                 $"The disabled × keeps its theme face beside a {state} title.");
             Assert.That(close.Top.Colour, Is.EqualTo(dark
-                ? new RgbColor(67, 74, 85)
-                : new RgbColor(223, 227, 233)),
+                ? new RgbaColor(67, 74, 85, 255)
+                : new RgbaColor(223, 227, 233, 255)),
                 $"The disabled × keeps its theme edge beside a {state} title.");
         }
 
@@ -3209,7 +4328,7 @@ public sealed class ControlDrawingReplayTests
         Assert.That(coordinator.TryGetDisplayPlacement(selectedClose, out selectedCloseBounds, out _), Is.True);
         using (ControlFrame reorderedFrame = coordinator.Capture())
         {
-            RgbColor focusColour = dark ? new RgbColor(131, 181, 245) : new RgbColor(29, 78, 216);
+            RgbaColor focusColour = dark ? new(131, 181, 245, 255) : new(29, 78, 216, 255);
             CapturedControl[] reorderedOutline = reorderedFrame.DrawOrder.Where(control =>
                 control.Drawing is RectangleDrawing rectangle && rectangle.Colour == focusColour).ToArray();
             Assert.That(reorderedOutline, Has.Length.EqualTo(4));
@@ -3240,10 +4359,251 @@ public sealed class ControlDrawingReplayTests
                 Assert.That(coordinator.TryGetDisplayPlacement(inactive, out LogicalBounds inactiveWithoutCloseBounds, out _), Is.True);
                 CapturedBoxDecoration darkInactiveWithoutClose = frame.DrawOrder.Single(control =>
                     control.Bounds == inactiveWithoutCloseBounds && control.Decoration is not null).Decoration!;
-                Assert.That(darkInactiveWithoutClose.Right.Colour, Is.EqualTo(new RgbColor(89, 98, 112)));
+                Assert.That(darkInactiveWithoutClose.Right.Colour, Is.EqualTo(new RgbaColor(89, 98, 112, 255)));
                 Assert.That(darkInactiveWithoutClose.Right.Colour, Is.Not.EqualTo(darkInactiveWithoutClose.Background));
             }
         }
+    }
+
+    [Test]
+    public void GubbDarkModernTabJoinsRoundedSelectedCloseAndKeepsTheOutline()
+    {
+        var root = new UiRoot();
+        root.SetThemeStyleSheets([SuppliedThemes.GubbDarkModern]);
+        var tabs = new TabView([("Selected", new UiElement()), ("Other", new UiElement())])
+        {
+            ShowCloseButtons = true
+        };
+        tabs.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(320));
+        tabs.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(180));
+        root.AddChild(tabs);
+        using var coordinator = new ControlCoordinator(root, static () => { }, prepareInline: MeasureInline,
+            measureText: MeasureText);
+        var viewport = new LogicalBounds(0, 0, 320, 180);
+        coordinator.Update(viewport);
+
+        Button selected = tabs.TestingHeader(0);
+        Button selectedClose = tabs.TestingCloseButton(0);
+        Button otherClose = tabs.TestingCloseButton(1);
+        RgbaColor selectionOutline = new(0xf2, 0xbd, 0x67, byte.MaxValue);
+        Assert.That(coordinator.TryGetDisplayPlacement(selected, out LogicalBounds selectedBounds, out _), Is.True);
+        Assert.That(coordinator.TryGetDisplayPlacement(selectedClose, out LogicalBounds closeBounds, out _), Is.True);
+        Assert.That(coordinator.TryGetDisplayPlacement(otherClose, out LogicalBounds otherCloseBounds, out _), Is.True);
+        Assert.That(selectedBounds.X, Is.GreaterThanOrEqualTo(viewport.X));
+        Assert.That(closeBounds.Right, Is.LessThanOrEqualTo(viewport.Right));
+        Assert.That(otherCloseBounds.Right, Is.LessThanOrEqualTo(viewport.Right));
+
+        using (ControlFrame closeVisibleFrame = coordinator.Capture())
+        {
+            CapturedBoxDecoration selectedDecoration = closeVisibleFrame.DrawOrder.Single(control =>
+                control.Bounds == selectedBounds && control.Decoration is not null).Decoration!;
+            CapturedBoxDecoration closeDecoration = closeVisibleFrame.DrawOrder.Single(control =>
+                control.Bounds == closeBounds && control.Decoration is not null).Decoration!;
+            Assert.That(selectedDecoration.RoundedCorners, Is.EqualTo(GradientPainter.RoundedCorners.TopLeft));
+            Assert.That(closeDecoration.RoundedCorners, Is.EqualTo(GradientPainter.RoundedCorners.TopRight));
+            Assert.That(selectedDecoration.Top.Colour, Is.EqualTo(selectionOutline));
+            Assert.That(closeDecoration.Top.Colour, Is.EqualTo(selectionOutline));
+        }
+
+        tabs.ShowCloseButtons = false;
+        coordinator.Update(viewport);
+        Assert.That(coordinator.TryGetDisplayPlacement(selected, out selectedBounds, out _), Is.True);
+        Assert.That(selectedBounds.Right, Is.LessThanOrEqualTo(viewport.Right));
+        Assert.That(coordinator.TryGetDisplayPlacement(selectedClose, out _, out _), Is.False);
+        using ControlFrame closeHiddenFrame = coordinator.Capture();
+        CapturedBoxDecoration unjoinedDecoration = closeHiddenFrame.DrawOrder.Single(control =>
+            control.Bounds == selectedBounds && control.Decoration is not null).Decoration!;
+        Assert.That(unjoinedDecoration.RoundedCorners,
+            Is.EqualTo(GradientPainter.RoundedCorners.TopLeft | GradientPainter.RoundedCorners.TopRight));
+        Assert.That(unjoinedDecoration.Top.Colour, Is.EqualTo(selectionOutline));
+    }
+
+    [Test]
+    public void GubbDarkModernToggleUsesFrameworkInsetWhenChecked()
+    {
+        var root = new UiRoot();
+        root.SetThemeStyleSheets([SuppliedThemes.GubbDarkModern]);
+        var toggle = new ToggleButton("Mode");
+        toggle.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        toggle.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(100));
+        toggle.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(28));
+        root.AddChild(toggle);
+        var viewport = new LogicalBounds(0, 0, 120, 40);
+        using var coordinator = new ControlCoordinator(root, static () => { }, prepareInline: MeasureInline,
+            measureText: MeasureText);
+        coordinator.Update(viewport);
+
+        CapturedBoxDecoration uncheckedDecoration = CaptureDecoration();
+        Assert.That(uncheckedDecoration.BackgroundImage, Is.Not.Null);
+        Assert.That(uncheckedDecoration.Shadow, Is.Not.Null);
+        BoxShadow outerShadow = uncheckedDecoration.Shadow.GetValueOrDefault();
+        Assert.That(outerShadow.Inset, Is.False);
+        Assert.That(outerShadow.Blur, Is.GreaterThan(0));
+
+        toggle.IsChecked = true;
+        coordinator.Update(viewport);
+        CapturedBoxDecoration checkedDecoration = CaptureDecoration();
+        Assert.That(checkedDecoration.BackgroundImage, Is.Null);
+        Assert.That(checkedDecoration.Shadow?.Inset, Is.True);
+
+        var focusedCheckedDrawing = (ToggleButtonDrawing)toggle.CaptureDrawing(
+            new ControlDrawingCaptureContext(HasFocus: true));
+        var focusedCheckedContext = new RecordingContext();
+        focusedCheckedDrawing.Draw(focusedCheckedContext, 100, 28);
+        var focusInk = new RgbColor(155, 202, 255);
+        Assert.That(focusedCheckedContext.Fills,
+            Does.Contain((new LogicalBounds(2, 2, 96, 1), focusInk)));
+        Assert.That(focusedCheckedDrawing.BackgroundColor, Is.Not.Null);
+        RgbaColor checkedFill = focusedCheckedDrawing.BackgroundColor!.Value;
+        Assert.That(new RgbColor(checkedFill.R, checkedFill.G, checkedFill.B), Is.Not.EqualTo(focusInk));
+
+        toggle.IsEnabled = false;
+        coordinator.Update(viewport);
+        CapturedBoxDecoration disabledDecoration = CaptureDecoration();
+        Assert.That(disabledDecoration.BackgroundImage, Is.Null);
+        Assert.That(disabledDecoration.Shadow?.Inset, Is.True);
+
+        CapturedBoxDecoration CaptureDecoration()
+        {
+            Assert.That(coordinator.TryGetDisplayPlacement(toggle, out LogicalBounds bounds, out _, requireEnabled: false), Is.True);
+            using ControlFrame frame = coordinator.Capture();
+            return frame.DrawOrder.Single(control =>
+                control.Bounds == bounds && control.Decoration is not null).Decoration!;
+        }
+    }
+
+    [Test]
+    public void GubbDarkModernChoiceMarkersAndSwitchStayReadableAcrossStates()
+    {
+        var root = new UiRoot();
+        root.SetThemeStyleSheets([SuppliedThemes.GubbDarkModern]);
+        var checkBox = new CheckBox { CheckState = CheckBoxCheckState.Unchecked };
+        using var group = new RadioButtonGroup(root);
+        var radio = new RadioButton(group);
+        var toggleSwitch = new CheckBox
+        {
+            Appearance = CheckBoxAppearance.Switch,
+            CheckState = CheckBoxCheckState.Unchecked
+        };
+        toggleSwitch.ThreeState = true;
+        root.AddChild(checkBox);
+        root.AddChild(radio);
+        root.AddChild(toggleSwitch);
+
+        var resolver = new StyleResolver();
+        resolver.Update(root);
+
+        CheckBoxDrawing uncheckedCheck = (CheckBoxDrawing)checkBox.CaptureDrawing();
+        checkBox.CheckState = CheckBoxCheckState.Checked;
+        resolver.Update(root);
+        CheckBoxDrawing checkedCheck = (CheckBoxDrawing)checkBox.CaptureDrawing();
+        Assert.That(uncheckedCheck.ChoiceArtwork?.Face, Is.Not.EqualTo(checkedCheck.ChoiceArtwork?.Face));
+
+        var uncheckedRadioDrawing = (RadioButtonDrawing)radio.CaptureDrawing();
+        group.SelectedButton = radio;
+        resolver.Update(root);
+        var checkedRadioDrawing = (RadioButtonDrawing)radio.CaptureDrawing();
+        Assert.That(uncheckedRadioDrawing.ChoiceArtwork?.Face, Is.Not.EqualTo(checkedRadioDrawing.ChoiceArtwork?.Face));
+
+        RgbColor checkInk = checkedCheck.ChoiceArtwork!.Value.Mark ??
+            new RgbColor(checkedCheck.Foreground.R, checkedCheck.Foreground.G, checkedCheck.Foreground.B);
+        Assert.That(checkedCheck.ChoiceArtwork.Value.Face, Is.Not.EqualTo(checkInk));
+        RecordingContext checkedCheckContext = AssertVisibleMark(checkedCheck, checkInk,
+            "The checked checkbox tick has visible pixels in its authored mark colour.");
+        RgbColor radioInk = checkedRadioDrawing.ChoiceArtwork!.Value.Mark ??
+            new RgbColor(checkedRadioDrawing.Foreground.R, checkedRadioDrawing.Foreground.G, checkedRadioDrawing.Foreground.B);
+        Assert.That(checkedRadioDrawing.ChoiceArtwork.Value.Face, Is.Not.EqualTo(radioInk));
+        RecordingContext checkedRadioContext = AssertVisibleMark(checkedRadioDrawing, radioInk,
+            "The selected radio dot has visible pixels in its authored mark colour.");
+        Assert.That(checkedRadioContext.Rounded.Any(box => box.Radius == Math.Min(box.Bounds.Width, box.Bounds.Height) / 2),
+            Is.True, "The selected radio marker still paints as a circle.");
+
+        RgbColor markerFace = checkedCheck.ChoiceArtwork.Value.Face!.Value;
+        Assert.That(checkedCheckContext.Fills.Any(fill => fill.Colour == markerFace &&
+            fill.Bounds.Y == 2 && fill.Bounds.X <= 2 && fill.Bounds.Right > 2), Is.False,
+            "The 3px checkbox corner leaves its top-left pixel clear.");
+        Assert.That(checkedCheckContext.Fills.Any(fill => fill.Colour == markerFace &&
+            fill.Bounds.Y == 2 && fill.Bounds.X <= 5 && fill.Bounds.Right > 5), Is.True,
+            "The rounded checkbox keeps a flat top edge through x=5.");
+
+        static (RgbaColor Track, RgbaColor Thumb) SwitchColours(CheckBox checkBox)
+        {
+            var context = new RecordingContext();
+            ((CheckBoxDrawing)checkBox.CaptureDrawing()).Draw(context, 40, 20);
+            RgbaColor[] backgrounds = context.Rounded.Where(box => box.Background.HasValue)
+                .Select(box => box.Background!.Value).Take(2).ToArray();
+            Assert.That(backgrounds, Has.Length.EqualTo(2));
+            return (backgrounds[0], backgrounds[1]);
+        }
+
+        (RgbaColor uncheckedTrack, RgbaColor uncheckedThumb) = SwitchColours(toggleSwitch);
+        toggleSwitch.CheckState = CheckBoxCheckState.Checked;
+        resolver.Update(root);
+        (RgbaColor checkedTrack, RgbaColor checkedThumb) = SwitchColours(toggleSwitch);
+        toggleSwitch.CheckState = CheckBoxCheckState.Indeterminate;
+        resolver.Update(root);
+        (RgbaColor mixedTrack, RgbaColor mixedThumb) = SwitchColours(toggleSwitch);
+        Assert.That(uncheckedTrack, Is.Not.EqualTo(uncheckedThumb));
+        Assert.That(checkedTrack, Is.Not.EqualTo(checkedThumb));
+        Assert.That(mixedTrack, Is.Not.EqualTo(mixedThumb),
+            "The indeterminate switch uses its face for the track while keeping a distinct thumb.");
+
+        toggleSwitch.SetInteractionState(hovered: true);
+        resolver.Update(root);
+        (RgbaColor hoveredMixedTrack, RgbaColor hoveredMixedThumb) = SwitchColours(toggleSwitch);
+        Assert.That(hoveredMixedTrack, Is.Not.EqualTo(hoveredMixedThumb));
+
+        static bool HasInk(DecodedRasterImage image, RgbColor colour)
+        {
+            ReadOnlySpan<byte> pixels = image.RgbaPixels;
+            for (int index = 0; index < pixels.Length; index += 4)
+            {
+                if (pixels[index] == colour.R && pixels[index + 1] == colour.G && pixels[index + 2] == colour.B &&
+                    pixels[index + 3] > 0)
+                    return true;
+            }
+
+            return false;
+        }
+
+        static RecordingContext AssertVisibleMark(ControlDrawing drawing, RgbColor colour, string message)
+        {
+            var context = new RecordingContext { SupportsRasterImages = true };
+            drawing.Draw(context, 24, 24);
+            Assert.That(context.Images, Has.Count.EqualTo(1));
+            Assert.That(context.Images[0].Bounds.Width, Is.GreaterThan(0));
+            Assert.That(HasInk(context.Images[0].Source, colour), Is.True, message);
+            return context;
+        }
+    }
+
+    [Test]
+    public void GubbDarkModernDefaultActionCueAddsBorderWithoutKeyboardOutline()
+    {
+        var root = new UiRoot();
+        root.SetThemeStyleSheets([SuppliedThemes.GubbDarkModern]);
+        var button = new Button("Run");
+        root.AddChild(button);
+        var resolver = new StyleResolver();
+
+        button.SetFrameworkDefaultActionCue(true);
+        resolver.Update(root);
+        Assert.That(button.TryGetEffectiveStyle(LayoutProperties.BorderTopColor,
+            out EffectiveStyle<RgbaColor?> cueBorder), Is.True);
+        Assert.That(cueBorder.Value, Is.EqualTo(new RgbaColor(117, 186, 255, 255)));
+        Assert.That(button.TryGetEffectiveStyle(StyleProperties.Outline,
+            out EffectiveStyle<OutlineStyle?> cueOutline), Is.True);
+        Assert.That(cueOutline.Value, Is.Null);
+
+        button.SetFrameworkDefaultActionCue(false);
+        button.SetInteractionState(focused: true);
+        resolver.Update(root);
+        Assert.That(button.TryGetEffectiveStyle(StyleProperties.Outline,
+            out EffectiveStyle<OutlineStyle?> focusOutline), Is.True);
+        Assert.That(focusOutline.Value, Is.EqualTo(new OutlineStyle(1, new RgbaColor(155, 202, 255, 255))));
+        Assert.That(button.TryGetEffectiveStyle(StyleProperties.OutlineOffset,
+            out EffectiveStyle<double> focusOutlineOffset), Is.True);
+        Assert.That(focusOutlineOffset.Value, Is.EqualTo(-2));
     }
 
     [TestCase(false)]
@@ -3371,8 +4731,8 @@ public sealed class ControlDrawingReplayTests
                 : new RgbaColor(236, 233, 216, 255)),
                 $"The disabled × keeps its theme face beside a {state} title.");
             Assert.That(closeFace.Top.Colour, Is.EqualTo(windows7
-                ? new RgbColor(208, 208, 208)
-                : new RgbColor(172, 168, 153)),
+                ? new RgbaColor(208, 208, 208, 255)
+                : new RgbaColor(172, 168, 153, 255)),
                 $"The disabled × keeps its theme edge beside a {state} title.");
         }
     }
@@ -3405,15 +4765,15 @@ public sealed class ControlDrawingReplayTests
 
         Assert.That(button.TryGetEffectiveStyle(StyleProperties.CompiledButtonFace, out EffectiveStyle<bool> skin), Is.True);
         Assert.That(skin.Value, Is.True);
-        Assert.That(button.TryGetEffectiveStyle(StyleProperties.BackgroundImage, out EffectiveStyle<CssVerticalGradient?> stock), Is.True);
+        Assert.That(button.TryGetEffectiveStyle(StyleProperties.BackgroundImage, out EffectiveStyle<CssGradient?> stock), Is.True);
         Assert.That(stock.Value, Is.Not.Null);
         Assert.That(coordinator.TryGetDisplayPlacement(button, out LogicalBounds originalBounds, out _), Is.True);
 
         var customColour = new RgbColor(192, 24, 48);
-        var customImage = new CssVerticalGradient([new(0, customColour), new(1, customColour)]);
+        var customImage = new CssGradient([new(0, new RgbaColor(customColour.R, customColour.G, customColour.B, 255)), new(1, new RgbaColor(customColour.R, customColour.G, customColour.B, 255))]);
         root.SetStyleSheets([new StyleSheet([new StyleRule("button.gubb-button-face",
-            new StyleDeclaration<CssVerticalGradient?>(StyleProperties.BackgroundImage,
-                StyleValue<CssVerticalGradient?>.From(customImage)))])]);
+            new StyleDeclaration<CssGradient?>(StyleProperties.BackgroundImage,
+                StyleValue<CssGradient?>.From(customImage)))])]);
         coordinator.Update(viewport);
         Assert.That(coordinator.TryGetDisplayPlacement(button, out LogicalBounds customBounds, out _), Is.True);
         Assert.That(customBounds, Is.EqualTo(originalBounds));
@@ -3441,8 +4801,8 @@ public sealed class ControlDrawingReplayTests
         }
 
         root.SetStyleSheets([new StyleSheet([new StyleRule("button.gubb-button-face",
-            new StyleDeclaration<CssVerticalGradient?>(StyleProperties.BackgroundImage,
-                StyleValue<CssVerticalGradient?>.From(null)))])]);
+            new StyleDeclaration<CssGradient?>(StyleProperties.BackgroundImage,
+                StyleValue<CssGradient?>.From(null)))])]);
         coordinator.Update(viewport);
         using (ControlFrame frame = coordinator.Capture())
         {
@@ -3456,8 +4816,8 @@ public sealed class ControlDrawingReplayTests
 
         root.SetStyleSheets([new StyleSheet([
             new StyleRule("button.gubb-button-face",
-                new StyleDeclaration<CssVerticalGradient?>(StyleProperties.BackgroundImage,
-                    StyleValue<CssVerticalGradient?>.From(customImage))),
+                new StyleDeclaration<CssGradient?>(StyleProperties.BackgroundImage,
+                    StyleValue<CssGradient?>.From(customImage))),
             new StyleRule("button.gubb-button-face",
                 new StyleDeclaration<ControlAppearance>(StyleProperties.Appearance,
                     StyleValue<ControlAppearance>.From(ControlAppearance.None)))
@@ -3500,15 +4860,15 @@ public sealed class ControlDrawingReplayTests
         Assert.That(toggle.Classes, Is.Empty, "The compiled face role must not be exposed as an authored class.");
         Assert.That(toggle.TryGetEffectiveStyle(StyleProperties.CompiledButtonFace, out EffectiveStyle<bool> skin), Is.True);
         Assert.That(skin.Value, Is.True);
-        Assert.That(toggle.TryGetEffectiveStyle(StyleProperties.BackgroundImage, out EffectiveStyle<CssVerticalGradient?> image), Is.True);
+        Assert.That(toggle.TryGetEffectiveStyle(StyleProperties.BackgroundImage, out EffectiveStyle<CssGradient?> image), Is.True);
         Assert.That(image.Value, Is.Not.Null);
         Assert.That(coordinator.TryGetDisplayPlacement(toggle, out LogicalBounds bounds, out _), Is.True);
 
         var customColour = new RgbColor(192, 24, 48);
-        var customImage = new CssVerticalGradient([new(0, customColour), new(1, customColour)]);
+        var customImage = new CssGradient([new(0, new RgbaColor(customColour.R, customColour.G, customColour.B, 255)), new(1, new RgbaColor(customColour.R, customColour.G, customColour.B, 255))]);
         root.SetStyleSheets([new StyleSheet([new StyleRule("button.gubb-button-face",
-            new StyleDeclaration<CssVerticalGradient?>(StyleProperties.BackgroundImage,
-                StyleValue<CssVerticalGradient?>.From(customImage)))])]);
+            new StyleDeclaration<CssGradient?>(StyleProperties.BackgroundImage,
+                StyleValue<CssGradient?>.From(customImage)))])]);
         coordinator.Update(viewport);
         Assert.That(coordinator.TryGetDisplayPlacement(toggle, out LogicalBounds customBounds, out _), Is.True);
         Assert.That(customBounds, Is.EqualTo(bounds));
@@ -3559,7 +4919,7 @@ public sealed class ControlDrawingReplayTests
         RgbColor darkMark = new(19, 23, 29);
         RgbColor lightMark = new(211, 197, 23);
         RgbColor toggleFocus = new(71, 130, 210);
-        RgbColor linkInk = new(142, 53, 91);
+        RgbaColor linkInk = new(142, 53, 91, 255);
         RgbColor linkFocus = new(38, 149, 121);
         root.SetStyleSheets([new StyleSheet([
             new StyleRule(".owner-paint-toggle",
@@ -3570,7 +4930,7 @@ public sealed class ControlDrawingReplayTests
                 new StyleDeclaration<double>(StyleProperties.ToggleFocusInset, StyleValue<double>.From(4)),
                 new StyleDeclaration<double>(StyleProperties.ToggleFocusEdge, StyleValue<double>.From(2))),
             new StyleRule(".owner-paint-link",
-                new StyleDeclaration<RgbColor>(StyleProperties.Color, StyleValue<RgbColor>.From(linkInk)),
+                new StyleDeclaration<RgbaColor>(StyleProperties.Color, StyleValue<RgbaColor>.From(linkInk)),
                 new StyleDeclaration<RgbColor?>(StyleProperties.ControlFocusMarkColor, StyleValue<RgbColor?>.From(linkFocus)),
                 new StyleDeclaration<double>(StyleProperties.LinkLabelIdleUnderlineThickness, StyleValue<double>.From(3)),
                 new StyleDeclaration<double>(StyleProperties.LinkFocusInset, StyleValue<double>.From(5)),
@@ -3584,7 +4944,7 @@ public sealed class ControlDrawingReplayTests
         Assert.That(authoredToggle.CheckedDarkMarkInk, Is.EqualTo(darkMark));
         Assert.That(authoredToggle.CheckedLightMarkInk, Is.EqualTo(lightMark));
         Assert.That(authoredToggle.CheckedMarkHeight, Is.EqualTo(3));
-        Assert.That(authoredToggle.FocusMarkColor, Is.EqualTo(toggleFocus));
+        Assert.That(authoredToggle.FocusMarkColor, Is.EqualTo(new RgbaColor(toggleFocus.R, toggleFocus.G, toggleFocus.B, 255)));
         Assert.That(authoredToggle.FocusInset, Is.EqualTo(4));
         Assert.That(authoredToggle.FocusEdge, Is.EqualTo(2));
         AssertAuthor(toggle, StyleProperties.ToggleCheckedDarkMarkInk);
@@ -3607,7 +4967,7 @@ public sealed class ControlDrawingReplayTests
         LinkLabelDrawing authoredLink = Drawing<LinkLabelDrawing>(authoredLinkFrame, link);
         Assert.That(authoredLink.HasFocus, Is.True);
         Assert.That(authoredLink.Foreground, Is.EqualTo(linkInk));
-        Assert.That(authoredLink.FocusMarkColor, Is.EqualTo(linkFocus));
+        Assert.That(authoredLink.FocusMarkColor, Is.EqualTo(new RgbaColor(linkFocus.R, linkFocus.G, linkFocus.B, 255)));
         Assert.That(authoredLink.IdleUnderlineThickness, Is.EqualTo(3));
         Assert.That(authoredLink.FocusInset, Is.EqualTo(5));
         Assert.That(authoredLink.FocusEdge, Is.EqualTo(2));
@@ -3617,7 +4977,7 @@ public sealed class ControlDrawingReplayTests
         authoredLink.Draw(linkContext, 80, 24);
         Assert.That(linkContext.Operations.Take(2).Select(operation => operation.Kind),
             Is.EqualTo(["Text", "Fill"]), "The link caption remains before its underline and focus inset.");
-        Assert.That(linkContext.Fills, Does.Contain((new LogicalBounds(0, 21, 80, 3), linkInk)));
+        Assert.That(linkContext.RgbaFills, Does.Contain((new LogicalBounds(0, 21, 80, 3), linkInk)));
         Assert.That(linkContext.Fills, Does.Contain((new LogicalBounds(5, 5, 70, 2), linkFocus)));
         Assert.That(linkContext.Fills, Does.Contain((new LogicalBounds(5, 17, 70, 2), linkFocus)));
         Assert.That(linkContext.Fills, Does.Contain((new LogicalBounds(5, 7, 2, 10), linkFocus)));
@@ -3686,8 +5046,8 @@ public sealed class ControlDrawingReplayTests
         var red = new RgbColor(200, 0, 0);
         var blue = new RgbColor(0, 0, 200);
         var frame = new ControlFrame([
-            new CapturedControl(new RectangleDrawing(red), new LogicalBounds(0, 0, 12, 12), new LogicalBounds(0, 0, 12, 12), null, false, new LogicalBounds(0, 0, 12, 12)),
-            new CapturedControl(new RectangleDrawing(blue), new LogicalBounds(20, 0, 8, 8), new LogicalBounds(0, 0, 8, 8), null, false, new LogicalBounds(20, 0, 8, 8))
+            new CapturedControl(new RectangleDrawing(new RgbaColor(red.R, red.G, red.B, 255)), new LogicalBounds(0, 0, 12, 12), new LogicalBounds(0, 0, 12, 12), null, false, new LogicalBounds(0, 0, 12, 12)),
+            new CapturedControl(new RectangleDrawing(new RgbaColor(blue.R, blue.G, blue.B, 255)), new LogicalBounds(20, 0, 8, 8), new LogicalBounds(0, 0, 8, 8), null, false, new LogicalBounds(20, 0, 8, 8))
         ]);
         var context = new RecordingContext();
 
@@ -3794,7 +5154,7 @@ public sealed class ControlDrawingReplayTests
         LogicalBounds bounds = new(4, 6, 20, 12);
         var context = new RecordingContext();
         var frame = new ControlFrame([
-            new CapturedControl(new RectangleDrawing(Ink), bounds,
+            new CapturedControl(new RectangleDrawing(ForegroundInk), bounds,
                 new LogicalBounds(0, 0, bounds.Width, bounds.Height), null, false, bounds)
         ]);
 
@@ -3814,7 +5174,7 @@ public sealed class ControlDrawingReplayTests
             [1, 2, 3, 255, 1, 2, 3, 255, 1, 2, 3, 255, 1, 2, 3, 255]);
         var context = new RecordingContext { SupportsRasterImages = true };
         var frame = new ControlFrame([
-            new CapturedControl(new LabelDrawing("Image", null, 12, Ink, Icon: RasterImage.FromDecoded(image).Capture(Ink)), bounds,
+            new CapturedControl(new LabelDrawing("Image", null, 12, ForegroundInk, Icon: RasterImage.FromDecoded(image).Capture(ForegroundInk)), bounds,
                 new LogicalBounds(0, 0, bounds.Width, bounds.Height), null, false, bounds)
         ]);
 
@@ -3856,7 +5216,7 @@ public sealed class ControlDrawingReplayTests
         viewportElement.AddChild(content);
         root.AddChild(viewportElement);
 
-        PreparedTextLayout Prepare(string text, string? family, double size, double width, FontWeight weight = FontWeight.Normal)
+        PreparedTextLayout Prepare(string text, string? family, double size, double width, FontWeight weight = default, TextSpacing spacing = default)
         {
             double advance = size * 0.5;
             PreparedGlyph[] glyphs = text.Select((character, index) =>
@@ -3865,7 +5225,7 @@ public sealed class ControlDrawingReplayTests
             return new PreparedTextLayout(size, width, lineHeight, [new PreparedTextLine(size * 0.8, glyphs, lineHeight)]);
         }
         TextContentMetrics Measure(string text, string? family, double size, bool wrap, FontWeight weight,
-            object? identity, bool includeBaseline = false) => new(text.Length * size * 0.5, text.Length * size * 0.5, size * 1.2);
+            object? identity, bool includeBaseline = false, TextSpacing spacing = default) => new(text.Length * size * 0.5, text.Length * size * 0.5, size * 1.2);
         using var coordinator = new ControlCoordinator(root, static () => { }, prepareText: Prepare, measureText: Measure);
         LogicalBounds viewport = new(0, 0, 140, 40);
         coordinator.Update(viewport);
@@ -3913,7 +5273,7 @@ public sealed class ControlDrawingReplayTests
 
         static Label LabelAt(string text)
         {
-            var label = new Label { Text = text, Foreground = Ink };
+            var label = new Label { Text = text, Foreground = ForegroundInk };
             SetBlock(label, 20);
             return label;
         }
@@ -3989,7 +5349,7 @@ public sealed class ControlDrawingReplayTests
         root.AddChild(viewportElement);
 
         PreparedInlineTextLayout PrepareInline(IReadOnlyList<InlineTextRun> runs, string? family, double size,
-            double width, TextAlignment alignment, WhiteSpaceMode whiteSpace, FontWeight weight)
+            double width, TextAlignment alignment, WhiteSpaceMode whiteSpace, FontWeight weight, TextSpacing spacing = default)
         {
             PreparedGlyph[] glyphs = runs.Where(run => run.Kind == InlineRunKind.Text)
                 .SelectMany(run => run.Text)
@@ -4052,7 +5412,7 @@ public sealed class ControlDrawingReplayTests
         root.AddChild(list);
 
         PreparedTextLayout PrepareText(string text, string? family, double size, double width,
-            FontWeight weight = FontWeight.Normal)
+            FontWeight weight = default, TextSpacing spacing = default)
         {
             PreparedGlyph[] glyphs = text.Select((character, index) =>
                 new PreparedGlyph(character, size * 0.5, 0, 0, 0,
@@ -4094,9 +5454,9 @@ public sealed class ControlDrawingReplayTests
         LogicalBounds viewport = new(0, 0, 60, 10);
         coordinator.Update(viewport);
 
-        var image = new CssVerticalGradient([new(0, Ink), new(1, Ink)]);
+        var image = new CssGradient([new(0, ForegroundInk), new(1, ForegroundInk)]);
         span.SetEffectiveStyleUntyped(StyleProperties.BackgroundImage,
-            new EffectiveStyle<CssVerticalGradient?>(image, new StyleSource(StyleOrigin.Local)));
+            new EffectiveStyle<CssGradient?>(image, new StyleSource(StyleOrigin.Local)));
 
         FlexRowLayoutException error = Assert.Throws<FlexRowLayoutException>(() =>
             coordinator.CaptureForPresentation())!;
@@ -4124,7 +5484,7 @@ public sealed class ControlDrawingReplayTests
         Assert.That(root.TryGetLayoutBounds(paragraph, out LayoutBox previousBounds), Is.True);
 
         span.LocalStyle.Set(StyleProperties.BackgroundImage,
-            new CssVerticalGradient([new(0, Ink), new(1, Ink)]));
+            new CssGradient([new(0, ForegroundInk), new(1, ForegroundInk)]));
 
         FlexRowLayoutException error = Assert.Throws<FlexRowLayoutException>(() => coordinator.Update(viewport))!;
         Assert.That(error.Message, Does.Contain("Inline text-run owners do not support background images"));
@@ -4133,12 +5493,38 @@ public sealed class ControlDrawingReplayTests
     }
 
     [Test]
+    public void InlineSpanOpacityIsRejectedBecauseTextRunsCannotBeGroupComposited()
+    {
+        var root = new UiRoot();
+        root.SetThemeStyleSheets([]);
+        var paragraph = new UiElement();
+        paragraph.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        var span = new UiElement { Tag = "span" };
+        span.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Inline);
+        span.LocalStyle.Set(StyleProperties.Opacity, 0.5);
+        span.AddChild(new UiText("text"));
+        paragraph.AddChild(span);
+        root.AddChild(paragraph);
+        using var coordinator = new ControlCoordinator(root, static () => { },
+            prepareInline: MeasureInline, measureText: MeasureText);
+
+        FlexRowLayoutException error = Assert.Throws<FlexRowLayoutException>(() =>
+            coordinator.Update(new LogicalBounds(0, 0, 80, 30)))!;
+
+        Assert.That(error.Message, Does.Contain("Inline text-run owners do not support opacity"));
+        Assert.That(error.Message, Does.Contain("property 'opacity'"));
+    }
+
+    [Test]
     public void EditorRoundedClipsUseCompletedAsymmetricPaddingAndContentGeometry()
     {
         var root = new UiRoot();
         root.SetThemeStyleSheets([]);
         var editor = new TextBox();
-        editor.LocalStyle.Set(StyleProperties.BorderRadius, 9d);
+        editor.LocalStyle.Set(StyleProperties.BorderTopLeftRadius, 9d);
+        editor.LocalStyle.Set(StyleProperties.BorderTopRightRadius, 10d);
+        editor.LocalStyle.Set(StyleProperties.BorderBottomRightRadius, 8d);
+        editor.LocalStyle.Set(StyleProperties.BorderBottomLeftRadius, 7d);
         root.AddChild(editor);
         Assert.That(new StyleResolver().Update(root), Is.True);
 
@@ -4166,7 +5552,7 @@ public sealed class ControlDrawingReplayTests
             Is.EqualTo(new RoundedCornerRadii(3.5, 1.75)),
             "Asymmetric fractional content insets preserve each rounded corner's remaining radius.");
         Assert.That(capture.ContentContour.Value.TopRight,
-            Is.EqualTo(new RoundedCornerRadii(0.75, 1.75)));
+            Is.EqualTo(new RoundedCornerRadii(1.75, 2.75)));
     }
 
     private sealed class CapturedCustomControl : CustomControl
@@ -4181,7 +5567,7 @@ public sealed class ControlDrawingReplayTests
     [Test]
     public void FrameReplayRejectsBoundsAndClipThatAreSeparatelyVisibleButHaveNoCommonDamage()
     {
-        var label = new Label { Text = "No common damage", Foreground = Ink };
+        var label = new Label { Text = "No common damage", Foreground = ForegroundInk };
         var bounds = new LogicalBounds(0, 0, 10, 10);
         var clip = new LogicalBounds(12, 0, 10, 10);
         var viewport = new LogicalBounds(5, 0, 15, 10);
@@ -4206,7 +5592,7 @@ public sealed class ControlDrawingReplayTests
     [TestCase(2, 11, 6, 6)]
     public void FrameReplayRejectsTouchingOrOneAxisDisjointClips(double clipX, double clipY, double clipWidth, double clipHeight)
     {
-        var label = new Label { Text = "No drawable area", Foreground = Ink };
+        var label = new Label { Text = "No drawable area", Foreground = ForegroundInk };
         var bounds = new LogicalBounds(0, 0, 10, 10);
         var clip = new LogicalBounds(clipX, clipY, clipWidth, clipHeight);
         var viewport = new LogicalBounds(-10, -10, 40, 40);
@@ -4225,7 +5611,7 @@ public sealed class ControlDrawingReplayTests
     [Test]
     public void FrameReplayStillDrawsCapturedControlsWhenForceDrawBypassesEmptyDamage()
     {
-        var label = new Label { Text = "Forced", Foreground = Ink, ForceDrawWhenOffscreen = true };
+        var label = new Label { Text = "Forced", Foreground = ForegroundInk, ForceDrawWhenOffscreen = true };
         var bounds = new LogicalBounds(40, 50, 30, 12);
         using var coordinator = new ControlCoordinator([new ControlPlacement(label, bounds)], null, static () => { });
         using ControlFrame frame = coordinator.Capture();
@@ -4274,10 +5660,12 @@ public sealed class ControlDrawingReplayTests
         LogicalBounds choiceScope = new(choiceCapture.Bounds.X + choiceCapture.ContentBounds.X,
             choiceCapture.Bounds.Y + choiceCapture.ContentBounds.Y, choiceCapture.ContentBounds.Width, choiceCapture.ContentBounds.Height);
         Assert.That(context.ScopedFills.Count(fill => fill.ScopeBounds == chartScope &&
-            fill.Colour == chartDrawing.SeriesColour && fill.Bounds.Width > 0 && fill.Bounds.Height > 0), Is.EqualTo(1),
+            fill.Colour == new RgbColor(chartDrawing.SeriesColour.R, chartDrawing.SeriesColour.G, chartDrawing.SeriesColour.B) &&
+            fill.Bounds.Width > 0 && fill.Bounds.Height > 0), Is.EqualTo(1),
             "The chart content scope must retain the captured bar series as well as its axis and label.");
         var dropdownArrow = context.ScopedFills.Where(fill => fill.ScopeBounds == choiceScope &&
-                fill.Colour == choiceDrawing.Foreground && fill.Bounds.X >= choiceCapture.ContentBounds.Width - 18 &&
+                fill.Colour == new RgbColor(choiceDrawing.Foreground.R, choiceDrawing.Foreground.G, choiceDrawing.Foreground.B) &&
+                fill.Bounds.X >= choiceCapture.ContentBounds.Width - 18 &&
                 fill.Bounds.Y > 0 && fill.Bounds.Height == 1)
             .Select(fill => fill.Bounds).ToArray();
         Assert.That(dropdownArrow, Has.Length.EqualTo(4), "The dropdown content scope must retain all four arrow rows.");
@@ -4293,15 +5681,17 @@ public sealed class ControlDrawingReplayTests
         var legacyChoiceContext = new RecordingContext();
         legacyChoice.Draw(legacyChoiceContext, choiceCapture.ContentBounds.Width, choiceCapture.ContentBounds.Height);
 
-        Assert.That(legacyChartContext.RgbaFills, Is.EqualTo([(
+        Assert.That(legacyChartContext.RgbaFills.Where(fill => fill.Colour.A < byte.MaxValue).ToArray(), Is.EqualTo([(
             new LogicalBounds(0, 0, chartCapture.ContentBounds.Width, chartCapture.ContentBounds.Height), background)]));
-        Assert.That(legacyChoiceContext.RgbaFills, Is.EqualTo([(
+        Assert.That(legacyChoiceContext.RgbaFills.Where(fill => fill.Colour.A < byte.MaxValue).ToArray(), Is.EqualTo([(
             new LogicalBounds(0, 0, choiceCapture.ContentBounds.Width, choiceCapture.ContentBounds.Height), background)]));
         Assert.That(legacyChartContext.Texts.Select(text => text.Text), Does.Contain("Series"));
-        Assert.That(legacyChartContext.Fills.Count(fill => fill.Colour == legacyChart.SeriesColour &&
+        Assert.That(legacyChartContext.Fills.Count(fill => fill.Colour ==
+            new RgbColor(legacyChart.SeriesColour.R, legacyChart.SeriesColour.G, legacyChart.SeriesColour.B) &&
             fill.Bounds.Width > 0 && fill.Bounds.Height > 0), Is.EqualTo(1));
         Assert.That(legacyChoiceContext.Texts.Select(text => text.Text), Does.Contain("Choice"));
-        Assert.That(legacyChoiceContext.Fills.Count(fill => fill.Colour == legacyChoice.Foreground &&
+        Assert.That(legacyChoiceContext.Fills.Count(fill => fill.Colour ==
+            new RgbColor(legacyChoice.Foreground.R, legacyChoice.Foreground.G, legacyChoice.Foreground.B) &&
             fill.Bounds.X >= choiceCapture.ContentBounds.Width - 18 && fill.Bounds.Y > 0 && fill.Bounds.Height == 1),
             Is.EqualTo(4), "The legacy dropdown capture must retain each arrow row as well as its background and caption.");
     }
@@ -4379,8 +5769,8 @@ public sealed class ControlDrawingReplayTests
     public void FrameDecorationPrecedesControlContentWithinSeparateScopes()
     {
         var background = new RgbaColor(10, 20, 30, 255);
-        var edge = new RgbColor(1, 2, 3);
-        var content = new RgbColor(4, 5, 6);
+        var edge = new RgbaColor(1, 2, 3, 255);
+        var content = new RgbaColor(4, 5, 6, 255);
         var decoration = new CapturedBoxDecoration(background, new(1, edge), new(0, null), new(1, edge), new(0, null));
         var frame = new ControlFrame([
             new CapturedControl(new RectangleDrawing(content), new LogicalBounds(4, 5, 20, 10), new LogicalBounds(0, 0, 20, 10), decoration, false, new LogicalBounds(4, 5, 20, 10))
@@ -4392,18 +5782,50 @@ public sealed class ControlDrawingReplayTests
         Assert.That(context.Scopes.Select(scope => scope.Bounds), Is.EqualTo([
             new LogicalBounds(4, 5, 20, 10), new LogicalBounds(4, 5, 20, 10)]));
         Assert.That(context.Fills.Select(fill => fill.Colour), Is.EqualTo([
-            new RgbColor(10, 20, 30), edge, edge, content]));
+            new RgbColor(10, 20, 30), new RgbColor(edge.R, edge.G, edge.B),
+            new RgbColor(edge.R, edge.G, edge.B), new RgbColor(content.R, content.G, content.B)]));
     }
 
     [Test]
     public void RoundedOutlineFallsBackToRoundedBoxesWhenSpecialisedContextIsAbsent()
     {
         var context = new RecordingContext();
-        new RoundedOutlineDrawing(10, 8, 8, 6, 3, 4, 2, 1, 2, false, Ink).Draw(context, 20, 16);
+        new RoundedOutlineDrawing(10, 8, 8, 6, 3, 4, 2, 1, 2, false, ForegroundInk).Draw(context, 20, 16);
 
         Assert.That(context.Rounded.Single().Bounds, Is.EqualTo(new LogicalBounds(2, 2, 16, 12)));
         Assert.That(context.Rounded.Single().BorderWidth, Is.EqualTo(2));
         Assert.That(context.Rounded.Single().BorderColour, Is.EqualTo(Ink));
+    }
+
+    [Test]
+    public void TranslucentRoundedOutlinePaintsACurvedSampleOnce()
+    {
+        var context = new RecordingContext(pixelScale: 1);
+        var colour = new RgbaColor(40, 80, 120, 128);
+        new RoundedOutlineDrawing(10, 8, 8, 6, 3, 4, 2, 1, 2, false, colour).Draw(context, 20, 16);
+
+        Assert.That(context.RgbaFills, Is.Not.Empty);
+        Assert.That(context.RgbaFills.All(fill => fill.Colour.R == colour.R &&
+            fill.Colour.G == colour.G && fill.Colour.B == colour.B && fill.Colour.A <= colour.A), Is.True);
+        var curvedSample = context.RgbaFills.Where(fill =>
+            3.5 >= fill.Bounds.X && 3.5 < fill.Bounds.Right &&
+            2.5 >= fill.Bounds.Y && 2.5 < fill.Bounds.Bottom && fill.Colour.A > 0).ToArray();
+        Assert.That(curvedSample, Has.Length.EqualTo(1),
+            "A translucent curved outline sample is submitted once, so the renderer composites it once.");
+    }
+
+    [Test]
+    public void VeryLargeTranslucentOutlineBoundsStayInsideTheDrawingSurface()
+    {
+        var context = new RecordingContext(pixelScale: 1);
+        var colour = new RgbaColor(40, 80, 120, 128);
+        var drawing = new RoundedOutlineDrawing(10, 8, 1e10, 1e10, 4, 1, 1, 1,
+            2, true, colour);
+
+        Assert.DoesNotThrow(() => drawing.Draw(context, 20, 16));
+        Assert.That(context.RgbaFills, Is.Not.Empty);
+        Assert.That(context.RgbaFills.All(fill => fill.Bounds.X >= 0 && fill.Bounds.Y >= 0 &&
+            fill.Bounds.Right <= 20 && fill.Bounds.Bottom <= 16), Is.True);
     }
 
     [Test]
@@ -4435,7 +5857,7 @@ public sealed class ControlDrawingReplayTests
 
         var authoredChart = new BarChart(10);
         authoredChart.SetBars([new BarChartBar("Authored", 5)]);
-        var authoredColour = new RgbColor(19, 201, 111);
+        var authoredColour = new RgbaColor(19, 201, 111, 255);
         authoredChart.LocalStyle.Set(StyleProperties.Color, authoredColour);
         var root = new UiRoot();
         root.AddChild(authoredChart);
@@ -4443,7 +5865,8 @@ public sealed class ControlDrawingReplayTests
         var authoredContext = new RecordingContext();
         authoredChart.CaptureDrawing().Draw(authoredContext, 300, 200);
 
-        Assert.That(authoredContext.Fills.Count(fill => fill.Colour == authoredColour), Is.EqualTo(1));
+        Assert.That(authoredContext.Fills.Count(fill => fill.Colour ==
+            new RgbColor(authoredColour.R, authoredColour.G, authoredColour.B)), Is.EqualTo(1));
     }
 
     [Test]
@@ -4486,8 +5909,8 @@ public sealed class ControlDrawingReplayTests
         Assert.That(chart.TryGetEffectiveStyle(StyleProperties.BarChartSeriesInk, out EffectiveStyle<RgbColor?> seriesStyle), Is.True);
         Assert.That(seriesStyle.Source.Origin, Is.EqualTo(StyleOrigin.Author));
         Assert.That(authored.AxisColour, Is.EqualTo(axis));
-        Assert.That(authored.Foreground, Is.EqualTo(labels));
-        Assert.That(authored.SeriesColour, Is.EqualTo(series));
+        Assert.That(authored.Foreground, Is.EqualTo(new RgbaColor(labels.R, labels.G, labels.B, 255)));
+        Assert.That(authored.SeriesColour, Is.EqualTo(new RgbaColor(series.R, series.G, series.B, 255)));
         Assert.That(authored.AxisThickness, Is.EqualTo(2));
         Assert.That(authored.ValueBandMaximum, Is.EqualTo(14));
         Assert.That(authored.LabelBandMaximum, Is.EqualTo(16));
@@ -4515,8 +5938,8 @@ public sealed class ControlDrawingReplayTests
         Assert.That(reset.BandGapMaximum, Is.EqualTo(stock.BandGapMaximum));
         Assert.That(reset.BarInsetMaximum, Is.EqualTo(stock.BarInsetMaximum));
         Assert.That(authored.AxisColour, Is.EqualTo(axis));
-        Assert.That(authored.Foreground, Is.EqualTo(labels));
-        Assert.That(authored.SeriesColour, Is.EqualTo(series));
+        Assert.That(authored.Foreground, Is.EqualTo(new RgbaColor(labels.R, labels.G, labels.B, 255)));
+        Assert.That(authored.SeriesColour, Is.EqualTo(new RgbaColor(series.R, series.G, series.B, 255)));
     }
 
     [Test]
@@ -4570,12 +5993,12 @@ public sealed class ControlDrawingReplayTests
         Assert.That(inlineBottom.TrackBottomEdgeColor, Is.EqualTo(new RgbColor(90, 80, 70)));
 
         slider.LocalStyle.Set(StyleProperties.SliderTrackColor, new RgbColor(7, 17, 27));
-        slider.LocalStyle.Set(StyleProperties.Color, new RgbColor(31, 41, 51));
+        slider.LocalStyle.Set(StyleProperties.Color, new RgbaColor(31, 41, 51, 255));
         slider.LocalStyle.Set(StyleProperties.SliderTrackTopEdgeColor, new RgbColor(61, 71, 81));
         resolver.Update(root);
         SliderDrawing localTrack = (SliderDrawing)slider.CaptureDrawing();
         Assert.That(localTrack.TrackColor, Is.EqualTo(new RgbColor(7, 17, 27)));
-        Assert.That(localTrack.Foreground, Is.EqualTo(new RgbColor(31, 41, 51)));
+        Assert.That(localTrack.Foreground, Is.EqualTo(new RgbaColor(31, 41, 51, 255)));
         Assert.That(localTrack.TrackTopEdgeColor, Is.EqualTo(new RgbColor(61, 71, 81)));
         Assert.That(localTrack.TrackBottomEdgeColor, Is.EqualTo(new RgbColor(90, 80, 70)));
         Assert.That(localTrack.CompiledFace?.BackgroundImage, Is.Not.Null,
@@ -4646,7 +6069,7 @@ public sealed class ControlDrawingReplayTests
         Assert.That(arrow.UsesButtonArtwork, Is.True);
         Assert.That(arrow.ButtonArtworkImage, Is.Not.Null);
         Assert.That(arrow.ButtonArtworkExtent, Is.EqualTo((16d, 16d)));
-        combo.Arrow.LocalStyle.Set(StyleProperties.Color, new RgbColor(12, 34, 56));
+        combo.Arrow.LocalStyle.Set(StyleProperties.Color, new RgbaColor(12, 34, 56, 255));
         resolver.Update(root);
         ButtonDrawing tinted = (ButtonDrawing)combo.Arrow.CaptureDrawing();
         Assert.That(tinted.ButtonArtworkImage, Is.Not.Null);
@@ -4917,7 +6340,7 @@ public sealed class ControlDrawingReplayTests
             var line = new TextEditorLineGeometry(0, text.Length, text.Length, 10, 160,
                 boundaries, logicalPositions, []);
             var geometry = new TextEditorGeometry(14, 18, 8, [line]);
-            var drawing = new TextEditorDrawing(text, anchor, caret, true, Ink, null, Ink, Track,
+            var drawing = new TextEditorDrawing(text, anchor, caret, true, ForegroundInk, null, Ink, Track,
                 drawingScrollX, 0, geometry, string.Empty, null, CaretWidth: caretWidth, FrameWidth: 0);
             var context = new RecordingContext(allowTextEditor: true);
 
@@ -4958,36 +6381,36 @@ public sealed class ControlDrawingReplayTests
             byte[] idleGlyphAlpha = idleGlyphPixels.Chunk(4).Select(pixel => pixel[3]).ToArray();
             var idleOpaquePixels = idleGlyphPixels.Chunk(4).Where(pixel => pixel[3] != 0).ToArray();
             Assert.That(idleOpaquePixels, Is.Not.Empty);
-            RgbColor idleTint = selected ? RgbColor.White : Windows7 ? new RgbColor(30, 30, 30) : new RgbColor(0, 0, 0);
-            RgbColor stockRim = Windows7 ? new RgbColor(174, 186, 197) : new RgbColor(172, 168, 153);
-            RgbColor idleCloseLeft = Windows7 ? new RgbColor(253, 253, 253) : new RgbColor(236, 233, 216);
+            RgbaColor idleTint = selected ? new RgbaColor(255, 255, 255, 255) :
+                Windows7 ? new RgbaColor(30, 30, 30, 255) : new RgbaColor(0, 0, 0, 255);
+            RgbaColor stockRim = Windows7 ? new RgbaColor(174, 186, 197, 255) : new RgbaColor(172, 168, 153, 255);
+            RgbaColor idleCloseLeft = Windows7 ? new RgbaColor(253, 253, 253, 255) : new RgbaColor(236, 233, 216, 255);
             Assert.That(idleOpaquePixels.All(pixel => pixel[0] == idleTint.R && pixel[1] == idleTint.G && pixel[2] == idleTint.B), Is.True);
             if (selected)
             {
                 Assert.That(idleDecoration.BackgroundImage, Is.Null);
-                Assert.That(idle.Foreground, Is.EqualTo(RgbColor.White));
-                Assert.That(idleDecoration.Top.Colour, Is.EqualTo(Windows7 ? new RgbColor(174, 186, 197) : new RgbColor(172, 168, 153)));
+                Assert.That(idle.Foreground, Is.EqualTo(new RgbaColor(255, 255, 255, 255)));
+                Assert.That(idleDecoration.Top.Colour, Is.EqualTo(stockRim));
                 Assert.That(idleDecoration.Bottom, Is.EqualTo(new CapturedBorderEdge(0, null)));
                 Assert.That(idleDecoration.Left, Is.EqualTo(new CapturedBorderEdge(0, null)));
-                Assert.That(idleDecoration.Right.Colour, Is.EqualTo(Windows7 ? new RgbColor(174, 186, 197) : new RgbColor(172, 168, 153)));
+                Assert.That(idleDecoration.Right.Colour, Is.EqualTo(stockRim));
             }
             else
             {
-                RgbColor idleRim = Windows7 ? new RgbColor(174, 186, 197) : new RgbColor(172, 168, 153);
                 Assert.That(idle.Foreground, Is.EqualTo(idleTint));
                 Assert.That(idleDecoration.Background, Is.EqualTo((RgbaColor?)(Windows7 ? new RgbaColor(253, 253, 253, 255) : new RgbaColor(236, 233, 216, 255))));
                 Assert.That(idleDecoration.BackgroundImage, Is.Not.Null);
-                Assert.That(idleDecoration.Left.Colour, Is.EqualTo(Windows7 ? new RgbColor(253, 253, 253) : new RgbColor(236, 233, 216)));
-                Assert.That(idleDecoration.Top.Colour, Is.EqualTo(idleRim));
-                Assert.That(idleDecoration.Right.Colour, Is.EqualTo(idleRim));
-                Assert.That(idleDecoration.Bottom.Colour, Is.EqualTo(idleRim));
+                Assert.That(idleDecoration.Left.Colour, Is.EqualTo(idleCloseLeft));
+                Assert.That(idleDecoration.Top.Colour, Is.EqualTo(stockRim));
+                Assert.That(idleDecoration.Right.Colour, Is.EqualTo(stockRim));
+                Assert.That(idleDecoration.Bottom.Colour, Is.EqualTo(stockRim));
             }
 
             close.SetInteractionState(hovered: true);
             resolver.Update(root);
             ButtonDrawing hover = (ButtonDrawing)close.CaptureDrawing();
             CapturedBoxDecoration hoverDecoration = DrawingStyleCapture.CaptureBoxDecoration(close)!;
-            Assert.That(hover.Foreground, Is.EqualTo(RgbColor.White));
+            Assert.That(hover.Foreground, Is.EqualTo(new RgbaColor(255, 255, 255, 255)));
             Assert.That(hoverDecoration.BackgroundImage, Is.Not.Null);
             Assert.That(hoverDecoration.Background, Is.EqualTo((RgbaColor?)(Windows7 ? new RgbaColor(232, 17, 35, 255) : new RgbaColor(200, 66, 58, 255))));
             if (selected)
@@ -4999,7 +6422,7 @@ public sealed class ControlDrawingReplayTests
             }
             else
             {
-                RgbColor pairedHoverRim = Windows7 ? new RgbColor(126, 180, 234) : new RgbColor(255, 189, 105);
+                RgbaColor pairedHoverRim = Windows7 ? new RgbaColor(126, 180, 234, 255) : new RgbaColor(255, 189, 105, 255);
                 Assert.That(hoverDecoration.Top.Colour, Is.EqualTo(pairedHoverRim));
                 Assert.That(hoverDecoration.Left, Is.EqualTo(new CapturedBorderEdge(0, null)));
                 Assert.That(hoverDecoration.Right.Colour, Is.EqualTo(pairedHoverRim));
@@ -5029,12 +6452,12 @@ public sealed class ControlDrawingReplayTests
             close.SetInteractionState(hovered: false, active: false, focused: true);
             resolver.Update(root);
             CapturedBoxDecoration focusedDecoration = DrawingStyleCapture.CaptureBoxDecoration(close)!;
-            RgbColor focusEdge = Windows7 ? new RgbColor(51, 153, 255) : new RgbColor(229, 151, 0);
+            RgbaColor focusEdge = Windows7 ? new RgbaColor(51, 153, 255, 255) : new RgbaColor(229, 151, 0, 255);
             if (selected)
             {
-                Assert.That(focusedDecoration.Top.Colour, Is.EqualTo(Windows7 ? new RgbColor(51, 153, 255) : new RgbColor(229, 151, 0)));
+                Assert.That(focusedDecoration.Top.Colour, Is.EqualTo(focusEdge));
                 Assert.That(focusedDecoration.Left, Is.EqualTo(new CapturedBorderEdge(0, null)));
-                Assert.That(focusedDecoration.Right.Colour, Is.EqualTo(Windows7 ? new RgbColor(51, 153, 255) : new RgbColor(229, 151, 0)));
+                Assert.That(focusedDecoration.Right.Colour, Is.EqualTo(focusEdge));
                 Assert.That(focusedDecoration.Bottom, Is.EqualTo(new CapturedBorderEdge(0, null)));
             }
             else
@@ -5059,32 +6482,31 @@ public sealed class ControlDrawingReplayTests
             byte[] disabledGlyphAlpha = disabledGlyphPixels.Chunk(4).Select(pixel => pixel[3]).ToArray();
             Assert.That(disabledGlyphAlpha, Is.EqualTo(idleGlyphAlpha));
             Assert.That(disabledDecoration.BackgroundImage, Is.Null);
-            Assert.That(disabled.Foreground, Is.EqualTo(Windows7 ? new RgbColor(109, 109, 109) : new RgbColor(128, 128, 128)));
+            Assert.That(disabled.Foreground, Is.EqualTo(Windows7 ? new RgbaColor(109, 109, 109, 255) : new RgbaColor(128, 128, 128, 255)));
             Assert.That(disabledDecoration.Background, Is.EqualTo((RgbaColor?)(Windows7 ? new RgbaColor(240, 240, 240, 255) : new RgbaColor(236, 233, 216, 255))));
-            RgbColor disabledEdge = Windows7 ? new RgbColor(208, 208, 208) : new RgbColor(172, 168, 153);
+            RgbaColor disabledEdge = Windows7 ? new RgbaColor(208, 208, 208, 255) : new RgbaColor(172, 168, 153, 255);
             Assert.That(disabledDecoration.Top.Colour, Is.EqualTo(disabledEdge));
             Assert.That(disabledDecoration.Right.Colour, Is.EqualTo(disabledEdge));
             if (selected)
             {
                 Assert.That(disabledDecoration.Left, Is.EqualTo(new CapturedBorderEdge(0, null)));
                 Assert.That(disabledDecoration.Bottom, Is.EqualTo(new CapturedBorderEdge(0, null)));
-                Assert.That(idle.Foreground, Is.EqualTo(RgbColor.White));
-                Assert.That(idleDecoration.Right.Colour, Is.EqualTo(Windows7 ? new RgbColor(174, 186, 197) : new RgbColor(172, 168, 153)));
+                Assert.That(idle.Foreground, Is.EqualTo(new RgbaColor(255, 255, 255, 255)));
+                Assert.That(idleDecoration.Right.Colour, Is.EqualTo(stockRim));
                 Assert.That(idleDecoration.BackgroundImage, Is.Null);
-                Assert.That(idleDecoration.Top.Colour, Is.EqualTo(Windows7 ? new RgbColor(174, 186, 197) : new RgbColor(172, 168, 153)));
+                Assert.That(idleDecoration.Top.Colour, Is.EqualTo(stockRim));
                 Assert.That(idleDecoration.Bottom, Is.EqualTo(new CapturedBorderEdge(0, null)));
                 Assert.That(idleDecoration.Left, Is.EqualTo(new CapturedBorderEdge(0, null)));
-                Assert.That(idleDecoration.Right.Colour, Is.EqualTo(Windows7 ? new RgbColor(174, 186, 197) : new RgbColor(172, 168, 153)));
+                Assert.That(idleDecoration.Right.Colour, Is.EqualTo(stockRim));
             }
             else
             {
-                RgbColor idleRim = Windows7 ? new RgbColor(174, 186, 197) : new RgbColor(172, 168, 153);
-                Assert.That(idle.Foreground, Is.EqualTo(Windows7 ? new RgbColor(30, 30, 30) : new RgbColor(0, 0, 0)));
+                Assert.That(idle.Foreground, Is.EqualTo(idleTint));
                 Assert.That(idleDecoration.BackgroundImage, Is.Not.Null);
-                Assert.That(idleDecoration.Top.Colour, Is.EqualTo(idleRim));
-                Assert.That(idleDecoration.Left.Colour, Is.EqualTo(Windows7 ? new RgbColor(253, 253, 253) : new RgbColor(236, 233, 216)));
-                Assert.That(idleDecoration.Right.Colour, Is.EqualTo(idleRim));
-                Assert.That(idleDecoration.Bottom.Colour, Is.EqualTo(idleRim));
+                Assert.That(idleDecoration.Top.Colour, Is.EqualTo(stockRim));
+                Assert.That(idleDecoration.Left.Colour, Is.EqualTo(idleCloseLeft));
+                Assert.That(idleDecoration.Right.Colour, Is.EqualTo(stockRim));
+                Assert.That(idleDecoration.Bottom.Colour, Is.EqualTo(stockRim));
                 Assert.That(disabledDecoration.Left.Colour, Is.EqualTo(disabledEdge));
                 Assert.That(disabledDecoration.Bottom.Colour, Is.EqualTo(disabledEdge));
             }
@@ -5177,8 +6599,8 @@ public sealed class ControlDrawingReplayTests
         Assert.That(resetBounds, Is.EqualTo(originalBounds));
     }
     private static void SetBorder(UiElement element, StyleProperty<LayoutLength> widthProperty,
-        StyleProperty<LayoutBorderStyle> styleProperty, StyleProperty<RgbColor?> colourProperty,
-        double width, RgbColor colour)
+        StyleProperty<LayoutBorderStyle> styleProperty, StyleProperty<RgbaColor?> colourProperty,
+        double width, RgbaColor colour)
     {
         element.LocalStyle.Set(widthProperty, LayoutLength.Pixels(width));
         element.LocalStyle.Set(styleProperty, LayoutBorderStyle.Solid);
@@ -5192,6 +6614,9 @@ public sealed class ControlDrawingReplayTests
         Assert.That(fills, Is.Not.Empty, $"Expected a recorded fill at ({x}, {y}).");
         Assert.That(fills[^1].Colour, Is.EqualTo(expected), $"Unexpected final recorded colour at ({x}, {y}).");
     }
+
+    private static void AssertLastFillAt(RecordingContext context, double x, double y, RgbaColor expected) =>
+        AssertLastFillAt(context, x, y, new RgbColor(expected.R, expected.G, expected.B));
 
     private static void AssertNoFillAt(RecordingContext context, double x, double y)
     {
@@ -5210,7 +6635,7 @@ public sealed class ControlDrawingReplayTests
     }
 
     private static TextEditorGeometry PrepareSelectionTextBox(string text, string? fontFamily, double fontSize,
-        bool isPassword, FontWeight weight = FontWeight.Normal)
+        bool isPassword, FontWeight weight = default, TextSpacing spacing = default)
     {
         double advance = fontSize * 0.55, lineHeight = fontSize * 1.2;
         PreparedGlyph[] glyphs = text.Select((character, index) => new PreparedGlyph(character, advance, 0, 0, 0,
@@ -5229,24 +6654,34 @@ public sealed class ControlDrawingReplayTests
         private int _scopeDepth;
         private int _currentScopeIndex;
         private readonly bool _allowPreparedText;
-        internal RecordingContext(bool rejectNestedScopes = false, bool allowTextEditor = false, bool allowPreparedText = false)
+        internal RecordingContext(bool rejectNestedScopes = false, bool allowTextEditor = false,
+            bool allowPreparedText = false, double? pixelScale = null)
         {
             _rejectNestedScopes = rejectNestedScopes;
             _allowTextEditor = allowTextEditor;
             _allowPreparedText = allowPreparedText;
+            PixelScale = pixelScale;
         }
+        public double? PixelScale { get; }
         internal List<(LogicalBounds Bounds, RgbColor Colour)> Fills { get; } = [];
         internal List<(LogicalBounds Bounds, RgbaColor Colour)> RgbaFills { get; } = [];
+        internal List<(LogicalBounds Bounds, LogicalBounds ScopeBounds, RgbaColor Colour, int ScopeIndex)> ScopedRgbaFills { get; } =
+            [];
         internal List<(LogicalBounds Bounds, LogicalBounds ScopeBounds, RgbColor Colour, int ScopeIndex)> ScopedFills { get; } = [];
         internal List<(string Text, LogicalBounds Bounds, TextAlignment Alignment, bool VerticalCenter)> Texts { get; } = [];
+        internal List<RgbaColor> TextForegrounds { get; } = [];
         internal List<(DecodedRasterImage Source, LogicalBounds Bounds)> Images { get; } = [];
         internal List<(LogicalBounds Bounds, double Radius, RgbaColor? Background, double BorderWidth, RgbColor? BorderColour)> Rounded { get; } = [];
         internal List<(LogicalBounds Bounds, LogicalBounds Clip)> Scopes { get; } = [];
+        internal List<(LogicalBounds Bounds, double Opacity)> OpacityGroups { get; } = [];
+        internal List<BlurGroup> BlurGroups { get; } = [];
+        internal List<(LogicalBounds SourceInk, DisplayTransform Transform, LogicalBounds HostClip)> Transforms { get; } = [];
         internal List<(LogicalBounds Bounds, bool HasExplicitClip)> BeginControlCalls { get; } = [];
         internal List<(string Kind, string? Text)> Operations { get; } = [];
-        internal List<(TextEditorGeometry Geometry, string Text, int Anchor, int Caret, RgbColor Foreground, RgbColor SelectionBackground,
-            RgbColor? SelectedForeground, RgbColor CaretColour, double CaretWidth)> TextEditorCalls { get; } = [];
-        internal List<(PreparedTextLayout Layout, IReadOnlyList<RgbColor> Palette, IReadOnlyList<bool> VisibleOwners, LogicalBounds Bounds)> InlinePrepared { get; } = [];
+        internal List<(TextEditorGeometry Geometry, string Text, int Anchor, int Caret, RgbaColor Foreground, RgbColor SelectionBackground,
+            RgbColor? SelectedForeground, RgbaColor CaretColour, double CaretWidth,
+            TextEditorHighlightingSnapshot? HighlightingSnapshot)> TextEditorCalls { get; } = [];
+        internal List<(PreparedTextLayout Layout, IReadOnlyList<RgbaColor> Palette, IReadOnlyList<bool> VisibleOwners, LogicalBounds Bounds)> InlinePrepared { get; } = [];
         public bool SupportsRasterImages { get; init; }
 
         public IDisposable BeginControl(LogicalBounds bounds)
@@ -5262,6 +6697,22 @@ public sealed class ControlDrawingReplayTests
             Scopes.Add((bounds, clip));
             BeginControlCalls.Add((bounds, true));
             return new Scope(this);
+        }
+        public void DrawOpacityGroup(LogicalBounds bounds, double opacity, Action replay)
+        {
+            OpacityGroups.Add((bounds, opacity));
+            replay();
+        }
+        public void DrawBlurGroup(BlurGroup group, Action<IControlDrawingContext> replay)
+        {
+            BlurGroups.Add(group);
+            replay(this);
+        }
+        public void DrawTransformed(LogicalBounds sourceInk, DisplayTransform transform, LogicalBounds hostClip,
+            Action<IControlDrawingContext> replay)
+        {
+            Transforms.Add((sourceInk, transform, hostClip));
+            replay(this);
         }
         private void EnterScope(LogicalBounds bounds)
         {
@@ -5282,41 +6733,53 @@ public sealed class ControlDrawingReplayTests
         public void FillRectangle(LogicalBounds bounds, RgbaColor colour)
         {
             RgbaFills.Add((bounds, colour));
+            if (_scopeDepth > 0) ScopedRgbaFills.Add((bounds, _currentScopeBounds, colour, _currentScopeIndex));
             if (colour.A != 0) FillRectangle(bounds, new RgbColor(colour.R, colour.G, colour.B));
         }
-        public void DrawImage(DecodedRasterImage source, LogicalBounds bounds) => Images.Add((source, bounds));
+        public void DrawImage(DecodedRasterImage source, LogicalBounds bounds)
+        {
+            Operations.Add(("Image", null));
+            Images.Add((source, bounds));
+        }
         public void DrawRoundedBox(LogicalBounds bounds, double radius, RgbaColor? background, double borderWidth,
-            RgbColor? borderColour, RgbColor? bottomBorderColour) => Rounded.Add((bounds, radius, background, borderWidth, borderColour));
-        public void DrawText(string text, string? fontFamily, double fontSize, RgbColor foreground, LogicalBounds bounds,
-            object? fontFamilyRequestIdentity = null, TextAlignment alignment = TextAlignment.Left, FontWeight fontWeight = FontWeight.Normal,
-            bool verticalCenter = false)
+            RgbColor? borderColour, RgbColor? bottomBorderColour)
+        {
+            Operations.Add(("Rounded", null));
+            Rounded.Add((bounds, radius, background, borderWidth, borderColour));
+        }
+        public void DrawText(string text, string? fontFamily, double fontSize, RgbaColor foreground, LogicalBounds bounds,
+            object? fontFamilyRequestIdentity = null, TextAlignment alignment = TextAlignment.Left, FontWeight fontWeight = default,
+            bool verticalCenter = false, TextSpacing spacing = default)
         {
             Operations.Add(("Text", text));
             Texts.Add((text, bounds, alignment, verticalCenter));
+            TextForegrounds.Add(foreground);
         }
-        public void DrawPreparedText(PreparedTextLayout layout, RgbColor foreground, LogicalBounds bounds,
+        public void DrawPreparedText(PreparedTextLayout layout, RgbaColor foreground, LogicalBounds bounds,
             TextAlignment alignment = TextAlignment.Left)
         {
             if (!_allowPreparedText) throw new NotSupportedException("Unexpected prepared text in this replay.");
             string text = string.Concat(layout.Lines.SelectMany(line => line.Glyphs).Select(glyph => (char)glyph.Index));
             Operations.Add(("PreparedText", text));
             Texts.Add((text, bounds, alignment, false));
+            TextForegrounds.Add(foreground);
         }
-        public void DrawInlinePreparedText(PreparedTextLayout layout, IReadOnlyList<RgbColor> palette,
+        public void DrawInlinePreparedText(PreparedTextLayout layout, IReadOnlyList<RgbaColor> palette,
             IReadOnlyList<bool> visibleOwners, LogicalBounds bounds)
         {
             Operations.Add(("InlinePreparedText", null));
             InlinePrepared.Add((layout, palette.ToArray(), visibleOwners.ToArray(), bounds));
         }
-        public void DrawEditableTextLine(string text, double fontSize, RgbColor foreground, LogicalBounds bounds, bool showCaret,
-            string? fontFamily, FontWeight fontWeight, RgbColor caretColour, double caretWidth) => throw new NotSupportedException("Unexpected editable text in this replay.");
+        public void DrawEditableTextLine(string text, double fontSize, RgbaColor foreground, LogicalBounds bounds, bool showCaret,
+            string? fontFamily, FontWeight fontWeight, RgbaColor caretColour, double caretWidth, TextSpacing spacing = default) => throw new NotSupportedException("Unexpected editable text in this replay.");
         public void DrawTextEditor(TextEditorGeometry geometry, string text, int anchor, int caret, double scrollX, double scrollY,
-            RgbColor foreground, RgbColor selectionBackground, LogicalBounds bounds, bool hasFocus,
+            RgbaColor foreground, RgbColor selectionBackground, LogicalBounds bounds, bool hasFocus,
             TextEditorHighlightingSnapshot? highlightingSnapshot, int caretVisualLine, RgbColor? selectedForeground,
-            RgbColor caretColour, double caretWidth)
+            RgbaColor caretColour, double caretWidth)
         {
             if (!_allowTextEditor) throw new NotSupportedException("Unexpected TextEditor drawing in this replay.");
-            TextEditorCalls.Add((geometry, text, anchor, caret, foreground, selectionBackground, selectedForeground, caretColour, caretWidth));
+            TextEditorCalls.Add((geometry, text, anchor, caret, foreground, selectionBackground, selectedForeground,
+                caretColour, caretWidth, highlightingSnapshot));
         }
 
         private sealed class Scope(RecordingContext owner) : IDisposable
@@ -5436,7 +6899,7 @@ public sealed class ControlDrawingReplayTests
         var view = new RichTextView([new RichTextRun("Initial paragraph")]);
         root.AddChild(view);
         bool failCandidate = false;
-        InlineTextPreparer prepareInline = (runs, family, size, width, alignment, whiteSpace, weight) =>
+        InlineTextPreparer prepareInline = (runs, family, size, width, alignment, whiteSpace, weight, _) =>
         {
             if (failCandidate && runs.Any(run => run.Text == "candidate failure"))
                 throw new InvalidOperationException("Candidate inline layout failed.");
@@ -5460,11 +6923,11 @@ public sealed class ControlDrawingReplayTests
         Assert.That(retainedView, Is.EqualTo(previousView));
         Assert.That(retainedViewport, Is.EqualTo(previousViewport));
     }
-    private static readonly TextContentMeasurer MeasureText = (text, _, size, _, _, _, _) =>
+    private static readonly TextContentMeasurer MeasureText = (text, _, size, _, _, _, _, _) =>
         new(text.Length * size * 0.5, text.Length * size * 0.5, size * 1.2);
 
     private static PreparedInlineTextLayout MeasureInline(IReadOnlyList<InlineTextRun> runs, string? fontFamily,
-        double fontSize, double availableWidth, TextAlignment alignment, WhiteSpaceMode whiteSpace, FontWeight weight) =>
+        double fontSize, double availableWidth, TextAlignment alignment, WhiteSpaceMode whiteSpace, FontWeight weight, TextSpacing spacing = default) =>
         new(new PreparedTextLayout(fontSize, availableWidth, 0, Array.Empty<PreparedTextLine>()),
             new Dictionary<int, IReadOnlyList<LogicalBounds>>());
 

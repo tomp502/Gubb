@@ -1012,8 +1012,10 @@ public sealed partial class ShippingBillingBindingAcceptanceTests
         }, prepareTextGeometry: true);
     }
 
-    [Test]
-    public void Middle_click_on_a_private_derived_text_editor_keeps_application_first_refusal()
+    [TestCase(0, 0)]
+    [TestCase(1400, -1300)]
+    public void Middle_click_on_a_private_derived_text_editor_keeps_application_first_refusal(
+        double marginTop, double translateY)
     {
         UiElement? reported = null;
         bool handled = true;
@@ -1022,13 +1024,16 @@ public sealed partial class ShippingBillingBindingAcceptanceTests
             Assert.That(window.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
             var editor = new PrivateDerivedTextEditor { Text = string.Join('\n', Enumerable.Repeat("scrollable line", 40)) };
             SetMenuFixtureSize(editor, 260, 56);
+            editor.LocalStyle.Set(LayoutProperties.MarginTop, marginTop);
+            editor.LocalStyle.Set(StyleProperties.Transform, new TransformList(
+                TransformOperation.Translate(TransformLength.Pixels(0), TransformLength.Pixels(translateY))));
             FormInstance(window).InsertChild(0, editor);
             Assert.That(window.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
             Assert.That(window.Content.Root.TryGetLayoutBounds(editor, out LayoutBox bounds), Is.True);
             window.MiddleClick += (_, args) => { reported = args.Element; args.Handled = handled; };
 
             double x = bounds.BorderBox.X + bounds.BorderBox.Width / 2;
-            double y = bounds.BorderBox.Y + bounds.BorderBox.Height / 2;
+            double y = bounds.BorderBox.Y + bounds.BorderBox.Height / 2 + translateY;
             window.MiddleClickPointerPressed(x, y);
             window.MiddleClickPointerReleased(x, y);
             Assert.That(reported, Is.SameAs(editor), "The internal derived editor itself owns its middle-click event.");
@@ -1113,8 +1118,9 @@ public sealed partial class ShippingBillingBindingAcceptanceTests
         Assert.That(calls, Is.EqualTo(1));
     }
 
-    [Test]
-    public void File_drop_prefers_registered_content_and_uses_window_fallback_only_on_a_miss()
+    [TestCase(false)]
+    [TestCase(true)]
+    public void File_drop_prefers_registered_content_and_uses_window_fallback_only_on_a_miss(bool translateTarget)
     {
         int targetCalls = 0;
         int rootCalls = 0;
@@ -1125,16 +1131,20 @@ public sealed partial class ShippingBillingBindingAcceptanceTests
             Assert.That(window.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
             native = window.GetOpenNativeWindow<FileDropTestNativeWindow>();
             Button target = FormInstance(window).Find<Button>("button")!;
+            if (translateTarget)
+                target.LocalStyle.Set(StyleProperties.Transform, new TransformList(
+                    TransformOperation.Translate(TransformLength.Pixels(0), TransformLength.Pixels(12))));
             target.IsEnabled = false;
             using IDisposable fallback = window.RegisterFileDrop(_ => fallbackCalls++);
             IDisposable targetRegistration = window.RegisterFileDrop(target, _ => targetCalls++);
             target.IsEnabled = true;
             Assert.That(window.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
-            Assert.That(window.Content.Root.TryGetLayoutBounds(target, out LayoutBox bounds), Is.True);
+            Assert.That(window.Content.Root.TryGetLayoutBounds(target, out LayoutBox targetBounds), Is.True);
             IReadOnlyList<string> paths = Array.AsReadOnly(new[] { "C:\\files\\one.txt", "C:\\files\\two.txt" });
 
-            Assert.That(native.Offer(paths, bounds.BorderBox.X + bounds.BorderBox.Width / 2,
-                bounds.BorderBox.Y + bounds.BorderBox.Height / 2), Is.True);
+            double targetX = targetBounds.BorderBox.X + targetBounds.BorderBox.Width / 2;
+            double targetY = targetBounds.BorderBox.Bottom - 2 + (translateTarget ? 12 : 0);
+            Assert.That(native.Offer(paths, targetX, targetY), Is.True);
             Assert.That((targetCalls, fallbackCalls), Is.EqualTo((1, 0)),
                 "A matching element owns the drop and cannot fall through to the window callback.");
 
@@ -1840,17 +1850,17 @@ public sealed partial class ShippingBillingBindingAcceptanceTests
             Assert.That(window.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
             Assert.That(window.ThemeAppearance, Is.EqualTo(ThemeAppearance.Light));
             RgbaColor windows7Selected = new(230, 239, 248, 255);
-            CssVerticalGradient windows7SelectedGradient = new([
-                new(0, new RgbColor(243, 248, 253)),
-                new(1, new RgbColor(230, 239, 248))
+            CssGradient windows7SelectedGradient = new([
+                new(0, new RgbaColor(243, 248, 253, 255)),
+                new(1, new RgbaColor(230, 239, 248, 255))
             ]);
-            AssertContextMenuDrawing(window, bounds, new RgbColor(30, 30, 30), windows7Selected,
+            AssertContextMenuDrawing(window, bounds, new RgbaColor(30, 30, 30, 255), windows7Selected,
                 windows7SelectedGradient, selectedRadius: 3, author: false);
 
-            var authorInk = new RgbColor(38, 71, 94);
+            var authorInk = new RgbaColor(38, 71, 94, 255);
             var authorSheet = new StyleSheet([
-                new StyleRule(".menu-item", new StyleDeclaration<RgbColor>(StyleProperties.Color,
-                    StyleValue<RgbColor>.From(authorInk))),
+                new StyleRule(".menu-item", new StyleDeclaration<RgbaColor>(StyleProperties.Color,
+                    StyleValue<RgbaColor>.From(authorInk))),
                 new StyleRule(".menu-item.menu-submenu", new StyleDeclaration<CssArtworkImage?>(StyleProperties.ButtonArtworkImage,
                     StyleValue<CssArtworkImage?>.From(null)))
             ]);
@@ -1864,13 +1874,13 @@ public sealed partial class ShippingBillingBindingAcceptanceTests
             window.Content.Root.SetThemeStyleSheets([SuppliedThemes.WindowsXpBlue]);
             Assert.That(window.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
             Assert.That(window.ThemeAppearance, Is.EqualTo(ThemeAppearance.Light));
-            AssertContextMenuDrawing(window, bounds, new RgbColor(255, 255, 255), new RgbaColor(49, 106, 197, 255),
+            AssertContextMenuDrawing(window, bounds, new RgbaColor(255, 255, 255, 255), new RgbaColor(49, 106, 197, 255),
                 selectedGradient: null, selectedRadius: 0, author: false);
         });
     }
 
-    private static void AssertContextMenuDrawing(UiWindow window, LayoutBox anchorBounds, RgbColor foreground,
-        RgbaColor selectedBackground, CssVerticalGradient? selectedGradient, double selectedRadius, bool author)
+    private static void AssertContextMenuDrawing(UiWindow window, LayoutBox anchorBounds, RgbaColor foreground,
+        RgbaColor selectedBackground, CssGradient? selectedGradient, double selectedRadius, bool author)
     {
         double openingX = anchorBounds.BorderBox.X + 4;
         double openingY = anchorBounds.BorderBox.Y + 4;
@@ -1907,15 +1917,15 @@ public sealed partial class ShippingBillingBindingAcceptanceTests
             "Escape then dismisses the root menu normally.");
     }
 
-    private static void AssertSelectedMenuRow(Button row, RgbColor foreground, RgbaColor selectedBackground,
-        CssVerticalGradient? selectedGradient, double selectedRadius, bool isSubmenu, bool author)
+    private static void AssertSelectedMenuRow(Button row, RgbaColor foreground, RgbaColor selectedBackground,
+        CssGradient? selectedGradient, double selectedRadius, bool isSubmenu, bool author)
     {
         Assert.That(row.HasClass("menu-item"), Is.True);
         Assert.That(row.HasClass("menu-selected"), Is.True,
             "The first eligible row is selected when each menu pane opens.");
         Assert.That((row.IsHovered, row.IsActive, row.IsPressed), Is.EqualTo((false, false, false)),
             "These assertions observe selected styling without a hover or active pointer state.");
-        Assert.That(row.TryGetEffectiveStyle(StyleProperties.Color, out EffectiveStyle<RgbColor> effectiveForeground), Is.True);
+        Assert.That(row.TryGetEffectiveStyle(StyleProperties.Color, out EffectiveStyle<RgbaColor> effectiveForeground), Is.True);
         Assert.That(effectiveForeground.Value, Is.EqualTo(foreground));
         Assert.That(effectiveForeground.Source.Origin, Is.EqualTo(author ? StyleOrigin.Author : StyleOrigin.Theme));
         Assert.That(row.TryGetEffectiveStyle(StyleProperties.BackgroundColor, out EffectiveStyle<RgbaColor?> effectiveBackground), Is.True);
@@ -3864,13 +3874,13 @@ public sealed partial class ShippingBillingBindingAcceptanceTests
             Assert.That(defaultOperation.IsCompleted, Is.True);
             Assert.That(defaultOperation.Result.Status, Is.EqualTo(UiFilePickerStatus.Cancelled));
 
-            RgbColor authorColour = new(27, 83, 121);
+            RgbaColor authorColour = new(27, 83, 121, 255);
             const double authorFontSize = 19;
             const double authorFilterWidth = 211;
             const double authorActionGap = 17;
             var authorSheet = new StyleSheet([
                 new StyleRule(".gubb-file-picker-status",
-                    new StyleDeclaration<RgbColor>(StyleProperties.Color, StyleValue<RgbColor>.From(authorColour)),
+                    new StyleDeclaration<RgbaColor>(StyleProperties.Color, StyleValue<RgbaColor>.From(authorColour)),
                     new StyleDeclaration<double>(StyleProperties.FontSize, StyleValue<double>.From(authorFontSize))),
                 new StyleRule(".gubb-file-picker-filter",
                     new StyleDeclaration<LayoutLength>(LayoutProperties.Width,
@@ -3899,7 +3909,7 @@ public sealed partial class ShippingBillingBindingAcceptanceTests
                 .Single(dropDown => dropDown.HasClass("gubb-file-picker-filter"));
             UiElement actions = UiNode.EnumerateAllElements(child.Content.Root)
                 .Single(element => element.HasClass("gubb-file-picker-actions"));
-            Assert.That(status.TryGetEffectiveStyle(StyleProperties.Color, out EffectiveStyle<RgbColor> colour), Is.True);
+            Assert.That(status.TryGetEffectiveStyle(StyleProperties.Color, out EffectiveStyle<RgbaColor> colour), Is.True);
             Assert.That((colour.Value, colour.Source.Origin, colour.Source.Selector),
                 Is.EqualTo((authorColour, StyleOrigin.Author, ".gubb-file-picker-status")));
             Assert.That(status.TryGetEffectiveStyle(StyleProperties.FontSize, out EffectiveStyle<double> fontSize), Is.True);
@@ -4092,14 +4102,14 @@ public sealed partial class ShippingBillingBindingAcceptanceTests
         button.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
         instance.AddChild(button);
         var owned = new BorrowedProbe();
-        RgbColor firstColour = new(20, 40, 60);
-        RgbColor lastColour = new(160, 180, 200);
+        RgbaColor firstColour = new(20, 40, 60, 255);
+        RgbaColor lastColour = new(160, 180, 200, 255);
         StyleSheet[] sheets =
         [
-            new([new StyleRule("#save", new StyleDeclaration<RgbColor>(StyleProperties.Color,
-                StyleValue<RgbColor>.From(firstColour)))]),
-            new([new StyleRule("#save", new StyleDeclaration<RgbColor>(StyleProperties.Color,
-                StyleValue<RgbColor>.From(lastColour)))])
+            new([new StyleRule("#save", new StyleDeclaration<RgbaColor>(StyleProperties.Color,
+                StyleValue<RgbaColor>.From(firstColour)))]),
+            new([new StyleRule("#save", new StyleDeclaration<RgbaColor>(StyleProperties.Color,
+                StyleValue<RgbaColor>.From(lastColour)))])
         ];
         var form = new CodeBuiltFixtureForm(() =>
         {
@@ -4112,7 +4122,7 @@ public sealed partial class ShippingBillingBindingAcceptanceTests
         {
             Assert.That(window.Content.Root.Children.OfType<UiInstance>().Single(), Is.SameAs(instance));
             Assert.That(form.LoadedButton, Is.SameAs(button));
-            Assert.That(button.TryGetEffectiveStyle(StyleProperties.Color, out EffectiveStyle<RgbColor> colour), Is.True);
+            Assert.That(button.TryGetEffectiveStyle(StyleProperties.Color, out EffectiveStyle<RgbaColor> colour), Is.True);
             Assert.That(colour.Value, Is.EqualTo(lastColour));
             Assert.That(factoryCalls, Is.EqualTo(1));
             Assert.That(owned.DisposeCount, Is.Zero);
@@ -7314,6 +7324,4 @@ public sealed partial class ShippingBillingBindingAcceptanceTests
         }
         public void Dispose() => DisposeCount++;
     }
-
-
 }

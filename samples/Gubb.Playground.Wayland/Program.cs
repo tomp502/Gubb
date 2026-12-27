@@ -517,6 +517,34 @@ if (args.Contains("--css-transitions-form", StringComparer.Ordinal))
     }
 }
 
+if (args.Contains("--css-blur-form", StringComparer.Ordinal))
+{
+    if (args is not (["--css-blur-form"] or
+        ["--css-blur-form", "--renderer", "software" or "opengl" or "vulkan"]))
+    {
+        Console.Error.WriteLine("Use --css-blur-form [--renderer software|opengl|vulkan] on Wayland.");
+        return 2;
+    }
+    Renderer? renderer = args.Length == 1 ? null : args[2] switch
+    {
+        "software" => Renderer.Software,
+        "opengl" => Renderer.OpenGL,
+        _ => Renderer.Vulkan
+    };
+    try
+    {
+        using var sample = new CssBlurFormSample();
+        Console.WriteLine("CSS blur: compare control blur, backdrop blur and the direct no-blur state.");
+        WaylandHostedProgram.RunAutomatic("Gubb CSS blur", sample.Root, renderer: renderer);
+        return 0;
+    }
+    catch (Exception error)
+    {
+        Console.Error.WriteLine(error);
+        return 1;
+    }
+}
+
 if (args.Contains("--block-form", StringComparer.Ordinal))
 {
     int outlineResizeCount = args.Count(argument => argument == "--outline-resize");

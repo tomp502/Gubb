@@ -4,27 +4,46 @@ using Gubb.Styling;
 namespace Gubb.Drawing;
 
 internal delegate TextEditorGeometry TextEditorGeometryPreparer(string text, double fontSize, double availableWidth, bool wrap,
-    FontWeight weight = FontWeight.Normal, IReadOnlyList<(int Start, int Length)>? boldRuns = null,
-    string? fontFamily = "JetBrains Mono");
-internal delegate TextEditorGeometry TextBoxGeometryPreparer(string text, string? fontFamily, double fontSize, bool isPassword, FontWeight weight = FontWeight.Normal);
+    FontWeight weight = default, IReadOnlyList<(int Start, int Length)>? boldRuns = null,
+    string? fontFamily = "JetBrains Mono", TextSpacing spacing = default);
+internal delegate TextEditorGeometry TextBoxGeometryPreparer(string text, string? fontFamily, double fontSize, bool isPassword,
+    FontWeight weight = default, TextSpacing spacing = default);
 internal sealed class TextEditorGeometry
 {
     internal static TextEditorGeometry Empty { get; } = new(14, 18, 8, []);
-    internal TextEditorGeometry(double fontSize, double lineHeight, double cellWidth, IReadOnlyList<TextEditorLineGeometry> lines)
+    internal TextEditorGeometry(double fontSize, double lineHeight, double cellWidth, IReadOnlyList<TextEditorLineGeometry> lines,
+        double naturalLineHeight = 0)
     {
         FontSize = fontSize;
         LineHeight = lineHeight;
+        NaturalLineHeight = naturalLineHeight == 0 ? lineHeight : naturalLineHeight;
         Lines = Array.AsReadOnly(lines.ToArray());
         ContentWidth = Lines.Count == 0 ? 0 : Lines.Max(line => line.Width);
-        ContentHeight = Lines.Count * lineHeight;
+        ContentHeight = Lines.Count == 0 ? 0 : (Lines.Count - 1) * lineHeight + VisualLineHeight;
         CellWidth = cellWidth;
     }
     internal double FontSize { get; }
     internal double LineHeight { get; }
+    internal double NaturalLineHeight { get; }
+    internal double VisualLineHeight => Math.Max(LineHeight, NaturalLineHeight);
     internal double ContentWidth { get; }
     internal double ContentHeight { get; }
     internal double CellWidth { get; }
     internal IReadOnlyList<TextEditorLineGeometry> Lines { get; }
+    internal (int First, int End) GetVisibleRows(double top, double bottom)
+    {
+        if (!double.IsFinite(top) || !double.IsFinite(bottom) || bottom <= top || Lines.Count == 0)
+            return (0, 0);
+        if (LineHeight == 0)
+            return top < VisualLineHeight && bottom > 0 ? (0, Lines.Count) : (0, 0);
+
+        double firstValue = Math.Floor((top - VisualLineHeight) / LineHeight) + 1;
+        double endValue = Math.Ceiling(bottom / LineHeight);
+        int first = firstValue <= 0 ? 0 : firstValue >= Lines.Count ? Lines.Count : (int)firstValue;
+        int end = endValue <= 0 ? 0 : endValue >= Lines.Count ? Lines.Count : (int)endValue;
+        return first < end ? (first, end) : (0, 0);
+    }
+
     internal (int First, int End) GetLineRange(int start, int end)
     {
         int low = 0, high = Lines.Count;
@@ -45,15 +64,6 @@ internal sealed class TextEditorGeometry
             else high = middle;
         }
         return (first, low);
-    }
-
-    internal (int First, int End) GetVisibleLineRange(double firstVisibleRow, double endVisibleRow)
-    {
-        if (Lines.Count == 0) return (0, 0);
-
-        int first = (int)Math.Clamp(Math.Floor(firstVisibleRow) - 1, 0, Lines.Count);
-        int end = (int)Math.Clamp(Math.Ceiling(endVisibleRow) + 1, 0, Lines.Count);
-        return (first, end);
     }
 
     internal bool TryLocate(int position, out int lineIndex, out double x, out double y, out double lineHeight, int preferredLine = -1)
@@ -80,7 +90,7 @@ internal sealed class TextEditorGeometry
         }
         if (match < 0 && Lines.Count != 0 && position >= Lines[^1].End) match = Lines.Count - 1;
         if (match < 0) { lineIndex = 0; x = y = 0; lineHeight = LineHeight; return false; }
-        lineIndex = match; x = Lines[match].XAt(position); y = match * LineHeight; lineHeight = LineHeight; return true;
+        lineIndex = match; x = Lines[match].XAt(position); y = match * LineHeight; lineHeight = VisualLineHeight; return true;
     }
     internal int HitTest(int lineIndex, double x) => Lines.Count == 0 ? 0 : Lines[Math.Clamp(lineIndex, 0, Lines.Count - 1)].HitTest(x);
 }
@@ -175,13 +185,15 @@ internal sealed class TextEditorLineGeometry
     }
 
     internal void GetEditorGlyphInk(int sourceCluster, int selectionStart, int selectionEnd,
-        RgbColor foreground, RgbColor? selectedForeground, TextEditorHighlightingSnapshot? highlighting,
-        out bool selected, out RgbColor ordinaryInk, out RgbColor selectedInk)
+        RgbaColor foreground, RgbColor? selectedForeground, TextEditorHighlightingSnapshot? highlighting,
+        out bool selected, out RgbaColor ordinaryInk, out RgbaColor selectedInk)
     {
         int sourceIndex = Start + sourceCluster;
         selected = sourceIndex >= selectionStart && sourceIndex < selectionEnd;
         ordinaryInk = highlighting?.GetForeground(sourceIndex, foreground) ?? foreground;
-        selectedInk = selectedForeground ??
+        selectedInk = selectedForeground is { } explicitSelection
+            ? new RgbaColor(explicitSelection.R, explicitSelection.G, explicitSelection.B, byte.MaxValue)
+            :
             (highlighting?.UseEditorForegroundForSelectedSpans == true ? foreground : ordinaryInk);
     }
 

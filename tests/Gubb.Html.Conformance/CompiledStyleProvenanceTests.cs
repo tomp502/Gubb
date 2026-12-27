@@ -164,34 +164,34 @@ public sealed class CompiledStyleProvenanceTests
         resolver.Update(root);
 
         UiElement parent = prepared.Instance.Find<UiElement>("parent")!;
-        AssertReset("direct", new RgbColor(0, 0, 0),
+        AssertReset("direct", new RgbaColor(0, 0, 0, 255),
             new StyleSource(StyleOrigin.Author, "#direct", 1, 0), 0,
             new StyleSource(StyleOrigin.Author, "#direct", 1), [1, 2, 3, 4]);
-        AssertReset("fallback", new RgbColor(0, 0, 0),
+        AssertReset("fallback", new RgbaColor(0, 0, 0, 255),
             new StyleSource(StyleOrigin.Author, "#fallback", 2, 0), 12,
             new StyleSource(StyleOrigin.Inherited, "#fallback", 2, InheritedFrom: parent), [1, 1, 1, 1]);
-        AssertReset("variable", new RgbColor(0, 0, 0),
+        AssertReset("variable", new RgbaColor(0, 0, 0, 255),
             new StyleSource(StyleOrigin.Author, "#variable", 3, 0), 0,
             new StyleSource(StyleOrigin.Author, "#variable", 3), [1, 1, 1, 1]);
-        AssertReset("inherit", new RgbColor(18, 52, 86),
+        AssertReset("inherit", new RgbaColor(18, 52, 86, 255),
             new StyleSource(StyleOrigin.Inherited, "#inherit", 4, 0, parent), 12,
             new StyleSource(StyleOrigin.Inherited, "#inherit", 4, InheritedFrom: parent), [1, 2, 3, 4]);
-        AssertReset("unset", new RgbColor(18, 52, 86),
+        AssertReset("unset", new RgbaColor(18, 52, 86, 255),
             new StyleSource(StyleOrigin.Inherited, "#unset", 5, 0, parent), 0,
             new StyleSource(StyleOrigin.Initial));
-        AssertReset("escaped", new RgbColor(18, 52, 86),
+        AssertReset("escaped", new RgbaColor(18, 52, 86, 255),
             new StyleSource(StyleOrigin.Inherited, "#escaped", 6, 0, parent), 0,
             new StyleSource(StyleOrigin.Initial));
 
         UiElement inline = prepared.Instance.Find<UiElement>("inline")!;
-        AssertColour(inline, new RgbColor(0, 0, 0), new StyleSource(StyleOrigin.Inline, RuleOrder: int.MaxValue, DeclarationOrder: 0));
+        AssertColour(inline, new RgbaColor(0, 0, 0, 255), new StyleSource(StyleOrigin.Inline, RuleOrder: int.MaxValue, DeclarationOrder: 0));
         AssertPadding(inline, 0, new StyleSource(StyleOrigin.Inline, RuleOrder: int.MaxValue), [1, 2, 3, 4]);
-        inline.LocalStyle.Set(StyleProperties.Color, new RgbColor(9, 8, 7));
+        inline.LocalStyle.Set(StyleProperties.Color, new RgbaColor(9, 8, 7, 255));
         resolver.Update(root);
-        AssertColour(inline, new RgbColor(9, 8, 7), new StyleSource(StyleOrigin.Local));
+        AssertColour(inline, new RgbaColor(9, 8, 7, 255), new StyleSource(StyleOrigin.Local));
         Assert.That(inline.LocalStyle.Clear(StyleProperties.Color), Is.True);
         resolver.Update(root);
-        AssertColour(inline, new RgbColor(0, 0, 0), new StyleSource(StyleOrigin.Inline, RuleOrder: int.MaxValue, DeclarationOrder: 0));
+        AssertColour(inline, new RgbaColor(0, 0, 0, 255), new StyleSource(StyleOrigin.Inline, RuleOrder: int.MaxValue, DeclarationOrder: 0));
 
         const string noParentSource = "<style>#no-parent { color: inherit; padding: inherit; }</style><div id=\"no-parent\"></div>";
         CompiledUiDescription noParentCompiled = HtmlUiCompiler.Compile(noParentSource, "no-parent.html");
@@ -201,7 +201,7 @@ public sealed class CompiledStyleProvenanceTests
         using PreparedUi noParentPrepared = CompiledUiLoader.Prepare(CompiledUiCodec.Read(noParentStream));
         using var noParentRoot = new UiRoot { Id = "no-parent" };
         noParentRoot.SetThemeStyleSheets([new StyleSheet([new StyleRule("#no-parent",
-            new StyleDeclaration<RgbColor>(StyleProperties.Color, StyleValue<RgbColor>.From(new RgbColor(9, 8, 7))),
+            new StyleDeclaration<RgbaColor>(StyleProperties.Color, StyleValue<RgbaColor>.From(new RgbaColor(9, 8, 7, 255))),
             new StyleDeclaration<double>(LayoutProperties.PaddingTop, StyleValue<double>.From(12)),
             new StyleDeclaration<double>(LayoutProperties.PaddingRight, StyleValue<double>.From(12)),
             new StyleDeclaration<double>(LayoutProperties.PaddingBottom, StyleValue<double>.From(12)),
@@ -209,10 +209,10 @@ public sealed class CompiledStyleProvenanceTests
         noParentRoot.SetStyleSheets([noParentPrepared.StyleSheet]);
         new StyleResolver().Update(noParentRoot);
         Assert.That(noParentRoot.Parent, Is.Null);
-        AssertColour(noParentRoot, new RgbColor(0, 0, 0), new StyleSource(StyleOrigin.Initial));
+        AssertColour(noParentRoot, new RgbaColor(0, 0, 0, 255), new StyleSource(StyleOrigin.Initial));
         AssertPadding(noParentRoot, 0, new StyleSource(StyleOrigin.Initial));
 
-        void AssertReset(string id, RgbColor colour, StyleSource colourSource, double padding,
+        void AssertReset(string id, RgbaColor colour, StyleSource colourSource, double padding,
             StyleSource paddingSource, int[]? paddingDeclarationOrders = null)
         {
             UiElement element = prepared.Instance.Find<UiElement>(id)!;
@@ -220,9 +220,9 @@ public sealed class CompiledStyleProvenanceTests
             AssertPadding(element, padding, paddingSource, paddingDeclarationOrders);
         }
 
-        static void AssertColour(UiElement element, RgbColor expected, StyleSource expectedSource)
+        static void AssertColour(UiElement element, RgbaColor expected, StyleSource expectedSource)
         {
-            Assert.That(element.TryGetEffectiveStyle(StyleProperties.Color, out EffectiveStyle<RgbColor> effective), Is.True);
+            Assert.That(element.TryGetEffectiveStyle(StyleProperties.Color, out EffectiveStyle<RgbaColor> effective), Is.True);
             Assert.That(effective.Value, Is.EqualTo(expected));
             Assert.That(effective.Source, Is.EqualTo(expectedSource));
         }

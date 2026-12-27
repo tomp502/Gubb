@@ -199,10 +199,11 @@ public class CheckBox : Control
     internal override ControlDrawing CaptureDrawing(ControlDrawingCaptureContext context = default)
     {
         VerifyOwnerThread();
-        RgbColor foreground = TryGetEffectiveStyle(StyleProperties.Color, out EffectiveStyle<RgbColor> colour)
+        RgbaColor foreground = TryGetEffectiveStyle(StyleProperties.Color, out EffectiveStyle<RgbaColor> colour)
             ? colour.Value : FrameworkStyleDefaults.Foreground;
-        RgbColor focusOutline = TryGetEffectiveStyle(StyleProperties.CheckBoxFocusFallbackColor, out EffectiveStyle<RgbColor> fallback)
+        RgbColor opaqueFocusOutline = TryGetEffectiveStyle(StyleProperties.CheckBoxFocusFallbackColor, out EffectiveStyle<RgbColor> fallback)
                 ? fallback.Value : FrameworkStyleDefaults.CheckBoxFocusFallbackColorValue;
+        RgbaColor focusOutline = ControlDrawing.ToOpaque(opaqueFocusOutline);
         RgbaColor? background = TryGetEffectiveStyle(StyleProperties.BackgroundColor, out EffectiveStyle<RgbaColor?> fill)
             ? fill.Value : null;
         return new CheckBoxDrawing(IsChecked, IsInputPressPressed, context.HasFocus, foreground, focusOutline,

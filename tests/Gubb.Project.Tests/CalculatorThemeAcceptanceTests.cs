@@ -372,7 +372,7 @@ public sealed class CalculatorThemeAcceptanceTests
     {
         string text = element switch { Label label => label.Text, Button button => button.Caption, _ => string.Empty };
         Assert.That(text, Is.Not.Empty, $"{description} has no text to check.");
-        RgbColor foreground;
+        RgbaColor foreground;
         RgbColor[] backgrounds;
         string diagnostics;
         if (captures is not null)
@@ -387,14 +387,14 @@ public sealed class CalculatorThemeAcceptanceTests
         }
         else
         {
-            Assert.That(element.TryGetEffectiveStyle(StyleProperties.Color, out EffectiveStyle<RgbColor> resolved), Is.True,
+            Assert.That(element.TryGetEffectiveStyle(StyleProperties.Color, out EffectiveStyle<RgbaColor> resolved), Is.True,
                 $"{description} has no resolved foreground.");
             foreground = resolved.Value;
             backgrounds = CompositeBackground(element);
             diagnostics = BackgroundDiagnostic(element);
         }
         foreach (RgbColor background in backgrounds)
-            Assert.That(Contrast(foreground, background), Is.GreaterThanOrEqualTo(4.5),
+            Assert.That(Contrast(Composite(foreground, background), background), Is.GreaterThanOrEqualTo(4.5),
                 $"{description} foreground {foreground} has insufficient contrast against composited background {background}. Effective chain: {diagnostics}");
     }
 
@@ -428,15 +428,20 @@ public sealed class CalculatorThemeAcceptanceTests
         {
             if (current.TryGetEffectiveStyle(StyleProperties.BackgroundColor, out EffectiveStyle<RgbaColor?> background) && background.Value is { } colour)
                 result = result.Select(background => Composite(colour, background)).ToList();
-            if (current.TryGetEffectiveStyle(StyleProperties.BackgroundImage, out EffectiveStyle<CssVerticalGradient?> gradient) && gradient.Value is { } image)
+            if (current.TryGetEffectiveStyle(StyleProperties.BackgroundImage, out EffectiveStyle<CssGradient?> gradient) && gradient.Value is { } image)
                 result = GradientSamples(image).ToList();
         }
         return result.ToArray();
     }
 
-    private static IEnumerable<RgbColor> GradientSamples(CssVerticalGradient gradient)
+    private static IEnumerable<RgbColor> GradientSamples(CssGradient gradient)
     {
-        foreach (CssGradientStop stop in gradient.Stops) yield return stop.Colour;
+        foreach (CssGradientStop stop in gradient.Stops)
+        {
+            Assert.That(stop.Colour.A, Is.EqualTo(byte.MaxValue),
+                "The Calculator contrast proof samples opaque gradient stops before projecting RGB colours.");
+            yield return new RgbColor(stop.Colour.R, stop.Colour.G, stop.Colour.B);
+        }
         for (int index = 1; index < gradient.Stops.Count; index++)
         {
             CssGradientStop from = gradient.Stops[index - 1], to = gradient.Stops[index];
@@ -452,7 +457,7 @@ public sealed class CalculatorThemeAcceptanceTests
         return string.Join(" -> ", chain.Select(current =>
         {
             string colour = current.TryGetEffectiveStyle(StyleProperties.BackgroundColor, out EffectiveStyle<RgbaColor?> bg) ? $"{bg.Value?.ToString() ?? "transparent"}({bg.Source})" : "unset";
-            string gradient = current.TryGetEffectiveStyle(StyleProperties.BackgroundImage, out EffectiveStyle<CssVerticalGradient?> image) ? $"{image.Value?.ToString() ?? "none"}({image.Source})" : "unset";
+            string gradient = current.TryGetEffectiveStyle(StyleProperties.BackgroundImage, out EffectiveStyle<CssGradient?> image) ? $"{image.Value?.ToString() ?? "none"}({image.Source})" : "unset";
             return $"{current.Tag ?? current.GetType().Name}[{current.Id}]:bg={colour},image={gradient}";
         }));
     }
@@ -632,7 +637,7 @@ public sealed class CalculatorThemeAcceptanceTests
         public InlineTextPreparer? PrepareInline => null;
         public TextEditorGeometryPreparer? PrepareEditor => null;
         public TextBoxGeometryPreparer? PrepareTextBox => null;
-        public TextContentMeasurer? MeasureText => static (text, _, size, _, _, _, _) =>
+        public TextContentMeasurer? MeasureText => static (text, _, size, _, _, _, _, _) =>
         {
             double advance = size * .56;
             double line = size * 1.2;
@@ -654,7 +659,7 @@ public sealed class CalculatorThemeAcceptanceTests
 
     private sealed record CapturedVisual(LogicalBounds Bounds, LogicalBounds ContentBounds, LogicalBounds Clip,
         RoundedBoxContour? RoundedClip, CapturedBoxDecoration? Decoration, ControlDrawing? Drawing,
-        RgbColor? Foreground, RgbaColor? Background, CssVerticalGradient? Gradient);
+        RgbaColor? Foreground, RgbaColor? Background, CssGradient? Gradient);
 
     private sealed class CaptureState
     {
@@ -676,7 +681,7 @@ public sealed class CalculatorThemeAcceptanceTests
                 CapturedBoxDecoration? box = control.Decoration;
                 if (box is null && decorations.TryGetValue(control.Bounds, out CapturedBoxDecoration? priorDecoration))
                     box = priorDecoration;
-                RgbColor? foreground = control.Drawing switch
+                RgbaColor? foreground = control.Drawing switch
                 {
                     LabelDrawing label => label.Foreground,
                     PreparedLabelDrawing label => label.Foreground,
@@ -691,7 +696,7 @@ public sealed class CalculatorThemeAcceptanceTests
                     _ => null
                 };
                 RgbaColor? background = drawingBackground ?? box?.Background;
-                CssVerticalGradient? gradient = box?.BackgroundImage;
+                CssGradient? gradient = box?.BackgroundImage;
                 if (next.TryGetValue(origin, out CapturedVisual? previous))
                 {
                     foreground ??= previous.Foreground;

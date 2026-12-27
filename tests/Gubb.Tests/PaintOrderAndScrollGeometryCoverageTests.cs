@@ -12,6 +12,23 @@ namespace Gubb.Tests;
 public sealed class PositionedPaintAndHitOrderCoverageTests
 {
     [Test]
+    public void DisplayTransformComposesParentAfterChildAndInvertsMirroredBounds()
+    {
+        DisplayTransform child = new(-2, 3, 5, 7);
+        DisplayTransform parent = new(4, -1, -2, 10);
+        DisplayTransform combined = parent.Compose(child);
+        LogicalBounds source = new(1, 2, 3, 4);
+        LogicalBounds displayed = combined.Map(source);
+
+        Assert.That(DisplayTransform.Identity.IsIdentity, Is.True);
+        Assert.That(combined.IsInvertible, Is.True);
+        Assert.That(combined.Map(2, 4), Is.EqualTo((2d, -9d)));
+        Assert.That(displayed, Is.EqualTo(new LogicalBounds(-14, -15, 24, 12)));
+        Assert.That(combined.InverseMap(displayed), Is.EqualTo(source));
+        Assert.That(new DisplayTransform(0, 1, 0, 0).IsInvertible, Is.False);
+    }
+
+    [Test]
     public void ScrolledAnchorKeepsNestedAbsoluteChildTranslationAndClip()
     {
         var root = new UiRoot();
@@ -117,6 +134,394 @@ public sealed class PositionedPaintAndHitOrderCoverageTests
         Assert.That(captions, Is.EqualTo(new[] { "sibling-low", "nested-high" }));
         Assert.That(nestedClicks, Is.EqualTo(1));
         Assert.That(siblingClicks, Is.Zero);
+    }
+
+    [Test]
+    public void StaticOpacityGroupContainsPositionedChildAndRefreshesAtOneWithoutRelayout()
+    {
+        var root = new UiRoot(); root.SetThemeStyleSheets([]);
+        var opacityGroup = Block(80, 50);
+        opacityGroup.LocalStyle.Set(StyleProperties.Opacity, 0.5);
+        Button nestedHigh = PositionedButton("nested-high", 100);
+        opacityGroup.AddChild(nestedHigh);
+        Button external = PositionedButton("external", 2);
+        root.AddChild(opacityGroup);
+        root.AddChild(external);
+        using var coordinator = Coordinator(root, 100, 60);
+        int nestedClicks = 0, externalClicks = 0;
+        nestedHigh.Click += (_, _) => nestedClicks++;
+        external.Click += (_, _) => externalClicks++;
+        coordinator.SetKeyboardFocus(true);
+
+        using (ControlFrame translucent = coordinator.Capture())
+        {
+            string[] captions = translucent.DrawOrder.Select(entry => entry.Drawing).OfType<ButtonDrawing>()
+                .Select(drawing => drawing.Caption).ToArray();
+            Assert.That(captions, Is.EqualTo(new[] { "nested-high", "external" }));
+        }
+        coordinator.PointerPressed(20, 20);
+        coordinator.PointerReleased(20, 20);
+
+        opacityGroup.LocalStyle.Set(StyleProperties.Opacity, 1);
+        using (ControlFrame opaque = coordinator.Capture())
+        {
+            string[] captions = opaque.DrawOrder.Select(entry => entry.Drawing).OfType<ButtonDrawing>()
+                .Select(drawing => drawing.Caption).ToArray();
+            Assert.That(captions, Is.EqualTo(new[] { "external", "nested-high" }));
+        }
+        coordinator.PointerPressed(20, 20);
+        coordinator.PointerReleased(20, 20);
+
+        Assert.That(externalClicks, Is.EqualTo(1));
+        Assert.That(nestedClicks, Is.EqualTo(1));
+    }
+
+    [Test]
+    public void RootOpacityGroupsManualPlacementReplay()
+    {
+        var root = new UiRoot();
+        root.LocalStyle.Set(StyleProperties.Opacity, 0.5);
+        var button = new Button("manual");
+        root.AddChild(button);
+        using var coordinator = new ControlCoordinator(
+            [new ControlPlacement(button, new LogicalBounds(4, 3, 30, 20))], null, static () => { }, root);
+
+        using ControlFrame frame = coordinator.Capture();
+        var context = new ControlDrawingReplayTests.RecordingContext();
+        frame.Draw(context, new LogicalBounds(0, 0, 40, 30));
+
+        Assert.That(context.OpacityGroups, Has.Count.EqualTo(1));
+        Assert.That(context.OpacityGroups[0].Opacity, Is.EqualTo(0.5));
+        Assert.That(context.OpacityGroups[0].Bounds, Is.EqualTo(new LogicalBounds(4, 3, 30, 20)));
+    }
+
+    [Test]
+    public void HoverOpacityCreatesAndRemovesReplayGroupWithoutTransition()
+    {
+        var root = new UiRoot();
+        root.SetThemeStyleSheets([]);
+        root.SetStyleSheets([new StyleSheet([new StyleRule("button:hover",
+            new StyleDeclaration<double>(StyleProperties.Opacity, StyleValue<double>.From(0.5)))])]);
+        root.AddChild(PositionedButton("hover", 0));
+        using var coordinator = Coordinator(root, 100, 60);
+
+        using (ControlFrame initial = coordinator.Capture())
+        {
+            var context = new ControlDrawingReplayTests.RecordingContext();
+            initial.Draw(context, new LogicalBounds(0, 0, 100, 60));
+            Assert.That(context.OpacityGroups, Is.Empty);
+        }
+
+        coordinator.PointerMoved(20, 20);
+        using (ControlFrame hovered = coordinator.Capture())
+        {
+            var context = new ControlDrawingReplayTests.RecordingContext();
+            hovered.Draw(context, new LogicalBounds(0, 0, 100, 60));
+            Assert.That(context.OpacityGroups, Has.Count.EqualTo(1));
+            Assert.That(context.OpacityGroups[0].Opacity, Is.EqualTo(0.5));
+        }
+
+        coordinator.PointerMoved(95, 55);
+        using ControlFrame left = coordinator.Capture();
+        var leftContext = new ControlDrawingReplayTests.RecordingContext();
+        left.Draw(leftContext, new LogicalBounds(0, 0, 100, 60));
+        Assert.That(leftContext.OpacityGroups, Is.Empty);
+    }
+
+    [Test]
+    public void TransformedControlOpacityCreatesAndRemovesReplayGroupWithoutRelayout()
+    {
+        var root = new UiRoot();
+        root.SetThemeStyleSheets([]);
+        Button button = PositionedButton("transformed", 0);
+        button.LocalStyle.Set(StyleProperties.Transform,
+            new TransformList(TransformOperation.Scale(1, 1)));
+        root.AddChild(button);
+        using var coordinator = Coordinator(root, 100, 60);
+
+        button.LocalStyle.Set(StyleProperties.Opacity, 0.5);
+        using (ControlFrame translucent = coordinator.Capture())
+        {
+            var context = new ControlDrawingReplayTests.RecordingContext();
+            translucent.Draw(context, new LogicalBounds(0, 0, 100, 60));
+            Assert.That(context.OpacityGroups, Has.Count.EqualTo(1));
+        }
+
+        button.LocalStyle.Set(StyleProperties.Opacity, 1);
+        using ControlFrame opaque = coordinator.Capture();
+        var opaqueContext = new ControlDrawingReplayTests.RecordingContext();
+        opaque.Draw(opaqueContext, new LogicalBounds(0, 0, 100, 60));
+        Assert.That(opaqueContext.OpacityGroups, Is.Empty);
+    }
+
+    [Test]
+    public void ProjectedBoundsAndClipUseTransformedAncestorGeometry()
+    {
+        var root = new UiRoot();
+        root.SetThemeStyleSheets([]);
+        UiElement parent = Block(80, 50);
+        parent.LocalStyle.Set(StyleProperties.Transform,
+            new TransformList(TransformOperation.Translate(TransformLength.Pixels(5), TransformLength.Pixels(0)),
+                TransformOperation.Scale(2, 1)));
+        UiElement child = Block(20, 10);
+        parent.AddChild(child);
+        root.AddChild(parent);
+
+        BlockLayoutResult layout = Layout(root, 100, 60);
+
+        Assert.That(layout.TryGetBounds(child, out LayoutBox logical), Is.True);
+        Assert.That(layout.TryGetProjectedBounds(child, out LayoutBox projected), Is.True);
+        Assert.That(projected.BorderBox, Is.EqualTo(new LogicalBounds(-35, 0, 40, 10)));
+        Assert.That(logical.BorderBox, Is.Not.EqualTo(projected.BorderBox));
+        Assert.That(layout.TryGetProjectedClip(child, out LogicalBounds clip), Is.True);
+        Assert.That(clip, Is.EqualTo(new LogicalBounds(0, 0, 5, 10)));
+    }
+
+    [Test]
+    public void CaptureKeepsProjectedAncestorClipWhenNestedTransformsCancel()
+    {
+        var root = new UiRoot();
+        root.SetThemeStyleSheets([]);
+        UiElement parent = Block(30, 24);
+        parent.LocalStyle.Set(LayoutProperties.OverflowX, OverflowMode.Clip);
+        parent.LocalStyle.Set(LayoutProperties.OverflowY, OverflowMode.Clip);
+        parent.LocalStyle.Set(StyleProperties.Transform,
+            new TransformList(TransformOperation.TranslateX(TransformLength.Pixels(10))));
+        Button button = PositionedButton("cancelled", 0);
+        button.LocalStyle.Set(StyleProperties.Transform,
+            new TransformList(TransformOperation.TranslateX(TransformLength.Pixels(-10))));
+        parent.AddChild(button);
+        root.AddChild(parent);
+        using var coordinator = Coordinator(root, 100, 60);
+
+        using ControlFrame frame = coordinator.Capture();
+
+        CapturedControl captured = frame.Controls.Single(entry => ReferenceEquals(entry.Origin, button));
+        Assert.That(captured.Transform, Is.Null, "The child's composed transform is identity.");
+        Assert.That(captured.Bounds.X, Is.EqualTo(10));
+        Assert.That(captured.Clip, Is.EqualTo(new LogicalBounds(10, 10, 30, 14)),
+            "The ancestor's translated overflow clip still limits the direct identity draw.");
+    }
+
+    [Test]
+    public void TransformAddedAfterLayoutCreatesStaticStackingContext()
+    {
+        var root = new UiRoot();
+        root.SetThemeStyleSheets([]);
+        UiElement group = Block(80, 50);
+        Button nestedHigh = PositionedButton("nested-high", 100);
+        Button external = PositionedButton("external", 2);
+        group.AddChild(nestedHigh);
+        root.AddChild(group);
+        root.AddChild(external);
+        using var coordinator = Coordinator(root, 100, 60);
+
+        using (ControlFrame initial = coordinator.Capture())
+        {
+            string[] captions = initial.DrawOrder.Select(entry => entry.Drawing).OfType<ButtonDrawing>()
+                .Select(drawing => drawing.Caption).ToArray();
+            Assert.That(captions, Is.EqualTo(new[] { "external", "nested-high" }));
+        }
+
+        group.LocalStyle.Set(StyleProperties.Transform,
+            new TransformList(TransformOperation.Scale(1, 1)));
+        using ControlFrame transformed = coordinator.Capture();
+        string[] transformedCaptions = transformed.DrawOrder.Select(entry => entry.Drawing).OfType<ButtonDrawing>()
+            .Select(drawing => drawing.Caption).ToArray();
+        Assert.That(transformedCaptions, Is.EqualTo(new[] { "nested-high", "external" }));
+    }
+
+    [Test]
+    public void TransformedStaticAncestorContainsAbsoluteChildren()
+    {
+        var root = new UiRoot();
+        UiElement spacer = Block(100, 20);
+        UiElement transformed = Block(80, 40);
+        transformed.LocalStyle.Set(StyleProperties.Transform,
+            new TransformList(TransformOperation.Scale(1, 1)));
+        UiElement absolute = Block(10, 10);
+        absolute.LocalStyle.Set(LayoutProperties.Position, PositionMode.Absolute);
+        absolute.LocalStyle.Set(LayoutProperties.Left, LayoutInset.Pixels(7));
+        absolute.LocalStyle.Set(LayoutProperties.Top, LayoutInset.Pixels(6));
+        transformed.AddChild(absolute);
+        root.AddChild(spacer);
+        root.AddChild(transformed);
+
+        BlockLayoutResult layout = Layout(root, 100, 80);
+
+        Assert.That(layout.TryGetBounds(absolute, out LayoutBox bounds), Is.True);
+        Assert.That(bounds.BorderBox, Is.EqualTo(new LogicalBounds(7, 26, 10, 10)));
+    }
+
+    [Test]
+    public void TransformClassChangesRebuildAbsoluteContainingBlock()
+    {
+        var root = new UiRoot();
+        root.SetThemeStyleSheets([]);
+        root.SetStyleSheets([new StyleSheet([new StyleRule(".transformed",
+            new StyleDeclaration<TransformList>(StyleProperties.Transform,
+                StyleValue<TransformList>.From(new TransformList(TransformOperation.Scale(1, 1)))))])]);
+        UiElement spacer = Block(100, 20);
+        UiElement containingBlock = Block(80, 40);
+        var absolute = new Button("absolute");
+        absolute.LocalStyle.Set(LayoutProperties.Position, PositionMode.Absolute);
+        absolute.LocalStyle.Set(LayoutProperties.Left, LayoutInset.Pixels(7));
+        absolute.LocalStyle.Set(LayoutProperties.Top, LayoutInset.Pixels(6));
+        absolute.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(10));
+        absolute.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(10));
+        containingBlock.AddChild(absolute);
+        root.AddChild(spacer);
+        root.AddChild(containingBlock);
+        using var coordinator = Coordinator(root, 100, 80);
+        LogicalBounds host = new(0, 0, 100, 80);
+
+        Assert.That(coordinator.GetCompletedBlockLayout()!.TryGetBounds(absolute, out LayoutBox initial), Is.True);
+        Assert.That(initial.BorderBox.Y, Is.EqualTo(6));
+
+        containingBlock.AddClass("transformed");
+        coordinator.Update(host);
+        Assert.That(coordinator.GetCompletedBlockLayout()!.TryGetBounds(absolute, out LayoutBox transformed), Is.True);
+        Assert.That(transformed.BorderBox.Y, Is.EqualTo(26));
+
+        containingBlock.RemoveClass("transformed");
+        coordinator.Update(host);
+        Assert.That(coordinator.GetCompletedBlockLayout()!.TryGetBounds(absolute, out LayoutBox restored), Is.True);
+        Assert.That(restored.BorderBox.Y, Is.EqualTo(6));
+    }
+
+    [Test]
+    public void TransformTransitionKeepsLayoutDuringSamplesAndRefreshesAtCompletion()
+    {
+        var root = new UiRoot();
+        root.SetThemeStyleSheets([]);
+        root.SetStyleSheets([new StyleSheet([
+            new StyleRule("div", new StyleDeclaration<TransitionList>(StyleProperties.Transition,
+                StyleValue<TransitionList>.From(new TransitionList(
+                    new TransitionEntry(TransitionProperty.Transform, 1, TransitionEasing.Linear))))),
+            new StyleRule(".transformed", new StyleDeclaration<TransformList>(StyleProperties.Transform,
+                StyleValue<TransformList>.From(new TransformList(TransformOperation.Scale(1, 1)))))
+        ])]);
+        UiElement spacer = Block(100, 20);
+        UiElement containingBlock = Block(80, 40);
+        containingBlock.Tag = "div";
+        var absolute = new Button("absolute");
+        absolute.LocalStyle.Set(LayoutProperties.Position, PositionMode.Absolute);
+        absolute.LocalStyle.Set(LayoutProperties.Left, LayoutInset.Pixels(7));
+        absolute.LocalStyle.Set(LayoutProperties.Top, LayoutInset.Pixels(6));
+        absolute.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(10));
+        absolute.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(10));
+        containingBlock.AddChild(absolute);
+        root.AddChild(spacer);
+        root.AddChild(containingBlock);
+        using var coordinator = Coordinator(root, 100, 80);
+        LogicalBounds host = new(0, 0, 100, 80);
+
+        containingBlock.AddClass("transformed");
+        coordinator.Update(host);
+        BlockLayoutResult entered = coordinator.GetCompletedBlockLayout()!;
+        Assert.That(entered.TryGetBounds(absolute, out LayoutBox transformed), Is.True);
+        Assert.That(transformed.BorderBox.Y, Is.EqualTo(26));
+        Assert.That(containingBlock.HasActiveTransformTransition, Is.True);
+
+        coordinator.AdvanceTransitions(System.Diagnostics.Stopwatch.GetTimestamp() +
+            System.Diagnostics.Stopwatch.Frequency / 2);
+        coordinator.Update(host);
+        Assert.That(coordinator.GetCompletedBlockLayout(), Is.SameAs(entered));
+
+        containingBlock.RemoveClass("transformed");
+        coordinator.Update(host);
+        BlockLayoutResult exiting = coordinator.GetCompletedBlockLayout()!;
+        Assert.That(exiting.TryGetBounds(absolute, out LayoutBox restored), Is.True);
+        Assert.That(restored.BorderBox.Y, Is.EqualTo(26));
+        Assert.That(containingBlock.HasActiveTransformTransition, Is.True);
+
+        coordinator.AdvanceTransitions(System.Diagnostics.Stopwatch.GetTimestamp() +
+            System.Diagnostics.Stopwatch.Frequency * 2);
+        coordinator.Update(host);
+        BlockLayoutResult settled = coordinator.GetCompletedBlockLayout()!;
+        Assert.That(settled, Is.Not.SameAs(exiting));
+        Assert.That(settled.TryGetBounds(absolute, out LayoutBox final), Is.True);
+        Assert.That(final.BorderBox.Y, Is.EqualTo(6));
+        Assert.That(containingBlock.HasActiveTransformTransition, Is.False);
+    }
+
+    [Test]
+    public void TransformToNoneTransitionRefreshesScrollRangeAtCompletion()
+    {
+        var root = new UiRoot();
+        root.SetThemeStyleSheets([]);
+        root.SetStyleSheets([new StyleSheet([
+            new StyleRule("div", new StyleDeclaration<TransitionList>(StyleProperties.Transition,
+                StyleValue<TransitionList>.From(new TransitionList(
+                    new TransitionEntry(TransitionProperty.Transform, 1, TransitionEasing.Linear))))),
+            new StyleRule(".translated", new StyleDeclaration<TransformList>(StyleProperties.Transform,
+                StyleValue<TransformList>.From(new TransformList(
+                    TransformOperation.TranslateX(TransformLength.Pixels(100))))))
+        ])]);
+        UiElement viewport = Block(100, 40);
+        viewport.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Auto);
+        viewport.LocalStyle.Set(LayoutProperties.OverflowX, OverflowMode.Auto);
+        viewport.LocalStyle.Set(LayoutProperties.OverflowY, OverflowMode.Auto);
+        UiElement content = Block(100, null);
+        content.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Auto);
+        UiElement spacer = Block(100, 20);
+        UiElement containingBlock = Block(100, 40);
+        containingBlock.Tag = "div";
+        content.AddChild(spacer);
+        content.AddChild(containingBlock);
+        viewport.AddChild(content);
+        root.AddChild(viewport);
+        using var coordinator = Coordinator(root, 100, 40);
+        LogicalBounds host = new(0, 0, 100, 40);
+
+        containingBlock.AddClass("translated");
+        coordinator.Update(host);
+        BlockLayoutResult entering = coordinator.GetCompletedBlockLayout()!;
+        Assert.That(entering.TryGetScrollState(viewport, out var enteringScroll), Is.True);
+        Assert.That(enteringScroll.ExtentX, Is.EqualTo(200));
+        Assert.That(containingBlock.HasActiveTransformTransition, Is.True);
+
+        containingBlock.RemoveClass("translated");
+        coordinator.Update(host);
+        BlockLayoutResult exiting = coordinator.GetCompletedBlockLayout()!;
+        Assert.That(exiting.TryGetScrollState(viewport, out var exitingScroll), Is.True);
+        Assert.That(exitingScroll.ExtentX, Is.GreaterThan(100));
+        Assert.That(containingBlock.HasActiveTransformTransition, Is.True);
+
+        coordinator.AdvanceTransitions(System.Diagnostics.Stopwatch.GetTimestamp() +
+            System.Diagnostics.Stopwatch.Frequency * 2);
+        coordinator.Update(host);
+        BlockLayoutResult settled = coordinator.GetCompletedBlockLayout()!;
+        Assert.That(settled, Is.Not.SameAs(exiting));
+        Assert.That(settled.TryGetScrollState(viewport, out var settledScroll), Is.True);
+        Assert.That(settledScroll.ExtentX, Is.EqualTo(100));
+        Assert.That(containingBlock.HasActiveTransformTransition, Is.False);
+    }
+
+    [Test]
+    public void TransformedContentExpandsScrollExtentsWithoutChangingLayoutBounds()
+    {
+        var root = new UiRoot();
+        UiElement viewport = Block(100, 40);
+        viewport.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Auto);
+        viewport.LocalStyle.Set(LayoutProperties.OverflowX, OverflowMode.Auto);
+        viewport.LocalStyle.Set(LayoutProperties.OverflowY, OverflowMode.Auto);
+        UiElement content = Block(100, null);
+        UiElement child = Block(20, 10);
+        child.LocalStyle.Set(StyleProperties.Transform,
+            new TransformList(TransformOperation.Translate(TransformLength.Pixels(100), TransformLength.Pixels(60))));
+        content.AddChild(child);
+        viewport.AddChild(content);
+        root.AddChild(viewport);
+
+        BlockLayoutResult layout = Layout(root, 100, 40);
+
+        Assert.That(layout.TryGetScrollState(viewport, out var scroll), Is.True);
+        Assert.That(scroll.ExtentX, Is.EqualTo(120));
+        Assert.That(scroll.ExtentY, Is.EqualTo(70));
+        Assert.That(layout.TryGetBounds(child, out LayoutBox logical), Is.True);
+        Assert.That(logical.BorderBox.X, Is.EqualTo(0));
+        Assert.That(logical.BorderBox.Y, Is.EqualTo(0));
     }
 
     [Test]
@@ -240,7 +645,7 @@ public sealed class PositionedPaintAndHitOrderCoverageTests
 
     private static ControlCoordinator Coordinator(UiRoot root, double width, double height)
     {
-        TextContentMeasurer measure = (text, family, size, wrap, weight, identity, _) => new TextContentMetrics(text.Length * 6, 6, 12);
+        TextContentMeasurer measure = (text, family, size, wrap, weight, identity, _, _) => new TextContentMetrics(text.Length * 6, 6, 12);
         var coordinator = new ControlCoordinator(root, () => { }, measureText: measure);
         coordinator.Update(new LogicalBounds(0, 0, width, height));
         return coordinator;
@@ -306,10 +711,10 @@ public sealed class TreeViewBranchGuideCaptureCoverageTests
         parent.AddNode(new TreeNode("first"));
         parent.AddNode(new TreeNode("second"));
         tree.AddNode(parent); root.AddChild(tree);
-        InlineTextPreparer prepareInline = (runs, family, size, width, alignment, whiteSpace, weight) =>
+        InlineTextPreparer prepareInline = (runs, family, size, width, alignment, whiteSpace, weight, _) =>
             new PreparedInlineTextLayout(new PreparedTextLayout(size, width, 0, Array.Empty<PreparedTextLine>()),
                 new Dictionary<int, IReadOnlyList<LogicalBounds>>());
-        TextContentMeasurer measure = (text, family, size, wrap, weight, identity, _) => new TextContentMetrics(text.Length * 7, 7, 14);
+        TextContentMeasurer measure = (text, family, size, wrap, weight, identity, _, _) => new TextContentMetrics(text.Length * 7, 7, 14);
         using var coordinator = new ControlCoordinator(root, () => { }, prepareInline: prepareInline, measureText: measure);
         coordinator.Update(new LogicalBounds(0, 0, 180, 80));
 
@@ -332,10 +737,10 @@ public sealed class TreeViewBranchGuideCaptureCoverageTests
         tree.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(80));
         var parent = new TreeNode("parent") { IsExpanded = true };
         parent.AddNode(new TreeNode("child")); tree.AddNode(parent); root.AddChild(tree);
-        InlineTextPreparer prepareInline = (runs, family, size, width, alignment, whiteSpace, weight) =>
+        InlineTextPreparer prepareInline = (runs, family, size, width, alignment, whiteSpace, weight, _) =>
             new PreparedInlineTextLayout(new PreparedTextLayout(size, width, 0, Array.Empty<PreparedTextLine>()),
                 new Dictionary<int, IReadOnlyList<LogicalBounds>>());
-        TextContentMeasurer measure = (text, family, size, wrap, weight, identity, _) => new TextContentMetrics(text.Length * 7, 7, 14);
+        TextContentMeasurer measure = (text, family, size, wrap, weight, identity, _, _) => new TextContentMetrics(text.Length * 7, 7, 14);
         using var coordinator = new ControlCoordinator(root, () => { }, prepareInline: prepareInline, measureText: measure);
         coordinator.Update(new LogicalBounds(0, 0, 180, 80));
 

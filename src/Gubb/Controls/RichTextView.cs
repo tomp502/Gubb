@@ -197,7 +197,7 @@ public class RichTextView : UiElement
             var span = new UiElement { Tag = "span" };
             span.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Inline);
             if (run.Foreground is RgbColor foreground)
-                span.LocalStyle.Set(StyleProperties.Color, foreground);
+                span.LocalStyle.Set(StyleProperties.Color, new RgbaColor(foreground.R, foreground.G, foreground.B, byte.MaxValue));
             if (run.FontSize is double fontSize)
                 span.LocalStyle.Set(StyleProperties.FontSize, fontSize);
             span.AddChild(new UiText(run.Text));

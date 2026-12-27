@@ -54,7 +54,6 @@ public sealed partial class UiWindow
                 out TextAutoScrollReceipt receipt, out bool hasScrollRange) || !hasScrollRange) return false;
         var focus = coordinator.CaptureKeyboardFocus();
         if (!state.VisibleViewport.Contains(x, y)) return false;
-
         _middleClickTextAutoScroll = new MiddleClickTextAutoScrollSession(target, target.AttachmentVersion,
             state.ContentBounds, state.VisibleViewport, _geometry!.Public.ContentBounds, _geometry.Public.Scale,
             receipt, focus.Control, focus.AttachmentVersion, focus.FocusRevision,
@@ -75,7 +74,8 @@ public sealed partial class UiWindow
         }
 
         bool wasMoving = state.Motion.CanMove;
-        if (!session.TryMove(x, y, state.ContentBounds, out TextAutoScrollMotion motion))
+        if (!TryGetMiddleClickTextAutoScrollSourceDelta(session, x, y, out double displacementX, out double displacementY) ||
+            !session.TryMove(x, y, displacementX, displacementY, state.ContentBounds, out TextAutoScrollMotion motion))
         {
             CancelMiddleClickTextAutoScroll();
             return;
@@ -142,8 +142,10 @@ public sealed partial class UiWindow
             target.IsDisposed || !target.IsAttached || target.OwnerThreadId != _ownerThread ||
             target.AttachmentVersion != session.AttachmentVersion || _coordinator is not { } coordinator ||
             IsMiddleClickInputBlocked || coordinator.HasInputInteraction || _dragDrop.SessionId != 0 ||
+            !TryGetMiddleClickTextAutoScrollSourceDelta(session, session.PointerX, session.PointerY,
+                out double displacementX, out double displacementY) ||
             !TryReadMiddleClickAutoScrollState(target, session.Receipt,
-                session.PointerX - session.AnchorX, session.PointerY - session.AnchorY, out state) ||
+                displacementX, displacementY, out state) ||
             state.ContentBounds != session.ContentBounds || state.VisibleViewport != session.VisibleViewport ||
             _geometry.Public.ContentBounds != session.RootContentBounds || _geometry.Public.Scale != session.Scale)
             return false;
@@ -162,7 +164,7 @@ public sealed partial class UiWindow
         if (_coordinator is not { } coordinator || _geometry is null ||
             !coordinator.TryGetTextPointerAutoScrollPlacement(target, out LogicalBounds bounds, out LogicalBounds clip) ||
             !target.TryCaptureTextAutoScroll(bounds, out receipt, out LogicalBounds textViewport, out hasScrollRange)) return false;
-        LogicalBounds visibleViewport = IntersectTextAutoScrollBounds(clip, textViewport);
+        LogicalBounds visibleViewport = GetHostTextAutoScrollViewport(target, clip.Intersect(textViewport));
         if (!IsUsableTextAutoScrollBounds(textViewport) || !IsUsableTextAutoScrollBounds(visibleViewport)) return false;
         state = new AutoScrollState(bounds, visibleViewport, default);
         return true;
@@ -175,7 +177,7 @@ public sealed partial class UiWindow
         if (_coordinator is not { } coordinator || _geometry is null ||
             !coordinator.TryGetTextPointerAutoScrollPlacement(target, out LogicalBounds bounds, out LogicalBounds clip) ||
             !target.TryCalculateTextAutoScrollMotion(receipt, bounds, displacementX, displacementY, out TextAutoScrollMotion motion)) return false;
-        LogicalBounds visibleViewport = IntersectTextAutoScrollBounds(clip, motion.TextViewport);
+        LogicalBounds visibleViewport = GetHostTextAutoScrollViewport(target, clip.Intersect(motion.TextViewport));
         if (!IsUsableTextAutoScrollBounds(motion.TextViewport) || !IsUsableTextAutoScrollBounds(visibleViewport)) return false;
         state = new AutoScrollState(bounds, visibleViewport, motion);
         return true;
@@ -195,14 +197,25 @@ public sealed partial class UiWindow
     private bool IsInMiddleClickAutoScrollRootContent(double x, double y) =>
         _geometry?.Public.ContentBounds.Contains(x, y) == true;
 
-    private LogicalBounds IntersectTextAutoScrollBounds(LogicalBounds first, LogicalBounds second)
+    private LogicalBounds GetHostTextAutoScrollViewport(Control target, LogicalBounds sourceViewport)
     {
-        LogicalBounds root = _geometry?.Public.ContentBounds ?? default;
-        double left = Math.Max(Math.Max(first.X, second.X), root.X);
-        double top = Math.Max(Math.Max(first.Y, second.Y), root.Y);
-        double right = Math.Min(Math.Min(first.Right, second.Right), root.Right);
-        double bottom = Math.Min(Math.Min(first.Bottom, second.Bottom), root.Bottom);
-        return right <= left || bottom <= top ? new(left, top, 0, 0) : new(left, top, right - left, bottom - top);
+        if (_coordinator is not { } coordinator || _geometry is null) return default;
+        LogicalBounds hostViewport = coordinator.GetDisplayTransform(target).Map(sourceViewport);
+        return hostViewport.Intersect(_geometry.Public.ContentBounds);
+    }
+
+    private bool TryGetMiddleClickTextAutoScrollSourceDelta(MiddleClickTextAutoScrollSession session,
+        double hostX, double hostY, out double displacementX, out double displacementY)
+    {
+        displacementX = displacementY = 0;
+        if (_coordinator is not { } coordinator ||
+            !coordinator.TryGetSourcePointerForOwner(session.Target, session.AnchorX, session.AnchorY,
+                out double sourceAnchorX, out double sourceAnchorY) ||
+            !coordinator.TryGetSourcePointerForOwner(session.Target, hostX, hostY,
+                out double sourceX, out double sourceY)) return false;
+        displacementX = sourceX - sourceAnchorX;
+        displacementY = sourceY - sourceAnchorY;
+        return true;
     }
 
     private static bool IsUsableTextAutoScrollBounds(LogicalBounds bounds) =>
@@ -232,12 +245,13 @@ public sealed partial class UiWindow
         internal double PointerY { get; private set; } = pointerY;
         private long LastTick { get; set; } = lastTick;
 
-        internal bool TryMove(double x, double y, LogicalBounds contentBounds, out TextAutoScrollMotion motion)
+        internal bool TryMove(double x, double y, double displacementX, double displacementY,
+            LogicalBounds contentBounds, out TextAutoScrollMotion motion)
         {
             PointerX = x;
             PointerY = y;
             return Target.TryCalculateTextAutoScrollMotion(Receipt, contentBounds,
-                x - AnchorX, y - AnchorY, out motion);
+                displacementX, displacementY, out motion);
         }
 
         internal double ElapsedSeconds(long now)

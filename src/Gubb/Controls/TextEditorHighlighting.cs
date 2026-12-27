@@ -19,18 +19,18 @@ public sealed partial class TextEditorHighlighting
     private const int MaximumWork = 250_000;
     private static readonly TimeSpan MatchTimeout = TimeSpan.FromMilliseconds(10);
     private static readonly TimeSpan PassTimeout = TimeSpan.FromMilliseconds(25);
-    private static readonly Lazy<IReadOnlyDictionary<string, StyleValue<RgbColor>>> BuiltInPaletteRoles =
+    private static readonly Lazy<IReadOnlyDictionary<string, StyleValue<RgbaColor>>> BuiltInPaletteRoles =
         new(LoadBuiltInPaletteRoles, LazyThreadSafetyMode.ExecutionAndPublication);
     private readonly Rule[] _rules;
     private readonly TextEditorLanguage? _builtInLanguage;
     private readonly TextEditorHighlightingPalette _builtInPalette;
     private readonly bool _followsTheme;
-    private readonly RgbColor? _htmlCommentColour;
-    private readonly RgbColor? _htmlEntityColour;
-    private readonly RgbColor? _htmlTagColour;
-    private readonly RgbColor? _htmlPunctuationColour;
-    private readonly RgbColor? _htmlAttributeColour;
-    private readonly RgbColor? _htmlValueColour;
+    private readonly RgbaColor? _htmlCommentColour;
+    private readonly RgbaColor? _htmlEntityColour;
+    private readonly RgbaColor? _htmlTagColour;
+    private readonly RgbaColor? _htmlPunctuationColour;
+    private readonly RgbaColor? _htmlAttributeColour;
+    private readonly RgbaColor? _htmlValueColour;
     private readonly TimeSpan _matchTimeout;
     private readonly TimeSpan _passTimeout;
     internal bool UseEditorForegroundForSelectedSpans { get; }
@@ -38,9 +38,9 @@ public sealed partial class TextEditorHighlighting
     private TextEditorHighlighting(Rule[] rules, TextEditorLanguage? builtInLanguage = null,
         TextEditorHighlightingPalette builtInPalette = TextEditorHighlightingPalette.Light, bool followsTheme = false,
         bool useEditorForegroundForSelectedSpans = false,
-        RgbColor? htmlCommentColour = null, RgbColor? htmlEntityColour = null,
-        RgbColor? htmlTagColour = null, RgbColor? htmlPunctuationColour = null,
-        RgbColor? htmlAttributeColour = null, RgbColor? htmlValueColour = null,
+        RgbaColor? htmlCommentColour = null, RgbaColor? htmlEntityColour = null,
+        RgbaColor? htmlTagColour = null, RgbaColor? htmlPunctuationColour = null,
+        RgbaColor? htmlAttributeColour = null, RgbaColor? htmlValueColour = null,
         TimeSpan? matchTimeout = null, TimeSpan? passTimeout = null)
     {
         (_rules, _builtInLanguage, _builtInPalette, _followsTheme, UseEditorForegroundForSelectedSpans,
@@ -107,17 +107,17 @@ public sealed partial class TextEditorHighlighting
     internal bool SupportsCssEditReuse => _builtInLanguage is TextEditorLanguage.Css or TextEditorLanguage.Html;
     internal TextEditorHighlightingPalette BuiltInPalette => _builtInPalette;
 
-    internal IReadOnlyDictionary<string, RgbColor> GetBuiltInRoleColours()
+    internal IReadOnlyDictionary<string, RgbaColor> GetBuiltInRoleColours()
     {
         if (_builtInLanguage is not TextEditorLanguage language)
             throw new InvalidOperationException("Only a built-in highlighting profile has built-in role colours.");
         string languagePrefix = language == TextEditorLanguage.CSharp ? "csharp-" : "html-css-";
         string palettePrefix = _builtInPalette == TextEditorHighlightingPalette.Light ? "light-" : "dark-";
-        var colours = new Dictionary<string, RgbColor>(StringComparer.Ordinal);
+        var colours = new Dictionary<string, RgbaColor>(StringComparer.Ordinal);
         foreach (string role in BuiltInStyleNames(language))
         {
             string compiledRole = languagePrefix + palettePrefix + role;
-            if (!BuiltInPaletteRoles.Value.TryGetValue(compiledRole, out StyleValue<RgbColor> value) || value.Keyword != StyleKeyword.Value)
+            if (!BuiltInPaletteRoles.Value.TryGetValue(compiledRole, out StyleValue<RgbaColor> value) || value.Keyword != StyleKeyword.Value)
                 throw new InvalidDataException($"The compiled built-in highlighting palette is missing the colour role '{compiledRole}'.");
             colours.Add(role, value.Value);
         }
@@ -136,7 +136,7 @@ public sealed partial class TextEditorHighlighting
         !_followsTheme || palette == _builtInPalette ? this : GetBuiltIn(_builtInLanguage!.Value, palette);
 
     internal TextEditorHighlightingSnapshot MaterializeRoleSnapshot(TextEditorHighlightingRoleSnapshot roles,
-        IReadOnlyDictionary<string, RgbColor> colours, bool useEditorForegroundForSelectedSpans,
+        IReadOnlyDictionary<string, RgbaColor> colours, bool useEditorForegroundForSelectedSpans,
         TextEditorHighlightingPassBudget? budget)
     {
         ArgumentNullException.ThrowIfNull(roles);
@@ -161,19 +161,19 @@ public sealed partial class TextEditorHighlighting
         using (JsonDocument styles = ParseDocument(styleJson, "style"))
         {
             JsonElement rules = GetLanguageRules(language.RootElement);
-            Dictionary<string, RgbColor> palette = ParsePalette(styles.RootElement);
+            Dictionary<string, RgbaColor> palette = ParsePalette(styles.RootElement);
             return ParseRules(rules, palette, MatchTimeout);
         }
     }
 
-    private static TextEditorHighlighting ParseLanguage(string languageJson, IReadOnlyDictionary<string, RgbColor> palette,
+    private static TextEditorHighlighting ParseLanguage(string languageJson, IReadOnlyDictionary<string, RgbaColor> palette,
         TimeSpan matchTimeout)
     {
         using JsonDocument language = ParseDocument(languageJson, "language");
         return ParseLanguage(language.RootElement, palette, matchTimeout);
     }
 
-    private static TextEditorHighlighting ParseLanguage(JsonElement root, IReadOnlyDictionary<string, RgbColor> palette,
+    private static TextEditorHighlighting ParseLanguage(JsonElement root, IReadOnlyDictionary<string, RgbaColor> palette,
         TimeSpan matchTimeout)
     {
         JsonElement rules = GetLanguageRules(root);
@@ -192,7 +192,7 @@ public sealed partial class TextEditorHighlighting
         return rulesElement;
     }
 
-    private static TextEditorHighlighting ParseRules(JsonElement rulesElement, IReadOnlyDictionary<string, RgbColor> palette,
+    private static TextEditorHighlighting ParseRules(JsonElement rulesElement, IReadOnlyDictionary<string, RgbaColor> palette,
         TimeSpan matchTimeout)
     {
         var rules = new Rule[rulesElement.GetArrayLength()];
@@ -206,7 +206,7 @@ public sealed partial class TextEditorHighlighting
             if (pattern.Length > MaximumPatternLength)
                 throw DefinitionError(where, $"pattern length must not exceed {MaximumPatternLength} UTF-16 code units");
             string styleName = RequiredString(item, "style", where);
-            if (!palette.TryGetValue(styleName, out RgbColor colour))
+            if (!palette.TryGetValue(styleName, out RgbaColor colour))
                 throw DefinitionError(where, $"style '{styleName}' is not defined in the style palette");
             Regex regex;
             try
@@ -460,11 +460,11 @@ public sealed partial class TextEditorHighlighting
         string rolePrefix = language == TextEditorLanguage.CSharp
             ? "csharp-" + paletteName.ToLowerInvariant() + "-"
             : "html-css-" + paletteName.ToLowerInvariant() + "-";
-        var colours = new Dictionary<string, RgbColor>(StringComparer.Ordinal);
+        var colours = new Dictionary<string, RgbaColor>(StringComparer.Ordinal);
         foreach (string styleName in BuiltInStyleNames(language))
         {
             string role = rolePrefix + styleName;
-            if (!BuiltInPaletteRoles.Value.TryGetValue(role, out StyleValue<RgbColor> value) || value.Keyword != StyleKeyword.Value)
+            if (!BuiltInPaletteRoles.Value.TryGetValue(role, out StyleValue<RgbaColor> value) || value.Keyword != StyleKeyword.Value)
                 throw new InvalidDataException($"The compiled built-in highlighting palette is missing the colour role '{role}'.");
             colours.Add(styleName, value.Value);
         }
@@ -474,7 +474,7 @@ public sealed partial class TextEditorHighlighting
         string selectedRole = "csharp-dark-selected";
         bool useEditorForegroundForSelectedSpans = language == TextEditorLanguage.CSharp &&
             palette == TextEditorHighlightingPalette.Dark &&
-            BuiltInPaletteRoles.Value.TryGetValue(selectedRole, out StyleValue<RgbColor> selectedValue) &&
+            BuiltInPaletteRoles.Value.TryGetValue(selectedRole, out StyleValue<RgbaColor> selectedValue) &&
             selectedValue.Keyword == StyleKeyword.Inherit;
         return new TextEditorHighlighting(parsed._rules, language, palette,
             useEditorForegroundForSelectedSpans: useEditorForegroundForSelectedSpans,
@@ -501,7 +501,7 @@ public sealed partial class TextEditorHighlighting
         return reader.ReadToEnd();
     }
 
-    private static IReadOnlyDictionary<string, StyleValue<RgbColor>> LoadBuiltInPaletteRoles()
+    private static IReadOnlyDictionary<string, StyleValue<RgbaColor>> LoadBuiltInPaletteRoles()
     {
         using Stream stream = typeof(TextEditorHighlighting).Assembly.GetManifestResourceStream(
             "Gubb.Controls.TextEditorHighlighting.BuiltInPalettes.gubb")
@@ -509,16 +509,16 @@ public sealed partial class TextEditorHighlighting
         CompiledUiRegistry registry = CompiledUiRegistry.CreateDefault();
         StyleSheet sheet = CompiledUiLoader.LoadStyleSheet(CompiledUiCodec.Read(stream, registry), registry);
         HashSet<string> expected = BuiltInPaletteRoleNames();
-        var roles = new Dictionary<string, StyleValue<RgbColor>>(StringComparer.Ordinal);
+        var roles = new Dictionary<string, StyleValue<RgbaColor>>(StringComparer.Ordinal);
         foreach (StyleRule rule in sheet.Rules)
         {
             string selector = rule.SelectorText;
             if (selector.Length < 2 || selector[0] != '.' || !expected.Contains(selector[1..]))
                 throw new InvalidDataException($"The compiled built-in highlighting palette contains an unknown selector '{selector}'.");
-            if (rule.Declarations.Count != 1 || rule.Declarations[0] is not StyleDeclaration<RgbColor> declaration ||
+            if (rule.Declarations.Count != 1 || rule.Declarations[0] is not StyleDeclaration<RgbaColor> declaration ||
                 !ReferenceEquals(declaration.Property, StyleProperties.Color) || declaration.Important)
                 throw new InvalidDataException($"The compiled built-in highlighting role '{selector}' must contain one ordinary color declaration.");
-            StyleValue<RgbColor> value = declaration.Value;
+            StyleValue<RgbaColor> value = declaration.Value;
             string role = selector[1..];
             bool selectedTextRole = role == "csharp-dark-selected";
             if (selectedTextRole ? value.Keyword != StyleKeyword.Inherit : value.Keyword != StyleKeyword.Value)
@@ -558,13 +558,13 @@ public sealed partial class TextEditorHighlighting
         _ => throw new ArgumentOutOfRangeException(nameof(language))
     };
 
-    private static Dictionary<string, RgbColor> ParsePalette(JsonElement root)
+    private static Dictionary<string, RgbaColor> ParsePalette(JsonElement root)
     {
         RequireObject(root, "style");
         CheckProperties(root, "style", "styles");
         JsonElement styles = root.GetProperty("styles");
         RequireObject(styles, "style styles");
-        var palette = new Dictionary<string, RgbColor>(StringComparer.Ordinal);
+        var palette = new Dictionary<string, RgbaColor>(StringComparer.Ordinal);
         foreach (JsonProperty property in styles.EnumerateObject())
         {
             if (property.Name.Length == 0) throw DefinitionError("style styles", "style names must not be empty");
@@ -576,7 +576,7 @@ public sealed partial class TextEditorHighlighting
                 !byte.TryParse(colour.AsSpan(3, 2), NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture, out byte green) ||
                 !byte.TryParse(colour.AsSpan(5, 2), NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture, out byte blue))
                 throw DefinitionError($"style '{property.Name}'", "foreground must be a #RRGGBB colour");
-            if (!palette.TryAdd(property.Name, new RgbColor(red, green, blue)))
+            if (!palette.TryAdd(property.Name, new RgbaColor(red, green, blue, byte.MaxValue)))
                 throw DefinitionError("style styles", $"duplicate style name '{property.Name}'");
         }
         return palette;
@@ -615,7 +615,7 @@ public sealed partial class TextEditorHighlighting
 
     private static FormatException DefinitionError(string where, string detail) => new($"Invalid {where} definition: {detail}");
 
-    private sealed record Rule(Regex Regex, RgbColor Colour, string StyleName);
+    private sealed record Rule(Regex Regex, RgbaColor Colour, string StyleName);
 
     private readonly record struct Candidate(bool Ready, bool Success, int Index, int Length);
 }

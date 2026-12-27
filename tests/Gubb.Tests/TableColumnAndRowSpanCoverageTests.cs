@@ -33,7 +33,7 @@ public sealed class TableColumnAndRowSpanCoverageTests
         label.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(20));
         root.AddChild(label);
 
-        PlainTextPreparer prepareText = (text, _, fontSize, width, _) =>
+        PlainTextPreparer prepareText = (text, _, fontSize, width, _, _) =>
             new PreparedTextLayout(fontSize, width, 14,
                 [new PreparedTextLine(10, [new PreparedGlyph(1, 4, 0, 0, 0)], 14)]);
         using var coordinator = new ControlCoordinator(root, static () => { }, prepareText);

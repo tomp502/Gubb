@@ -20,6 +20,194 @@ namespace Gubb.Project.Tests;
 public sealed class GpuDrawingContextTests
 {
     [Test]
+    public void TranslationDrawsDirectlyAndClipsTheOffsetOutput()
+    {
+        using var preparation = new PortableTextPreparation();
+        var surface = new RecordingSurface();
+        var context = CreateContext(surface, preparation.TextProvider, 1,
+            new LogicalBounds(0, 0, 5001, 40));
+        var sourceInk = new LogicalBounds(0, 0, 5000, 40);
+
+        context.DrawTransformed(sourceInk,
+            new DisplayTransform(1, 1, 1, 0), new LogicalBounds(0, 0, 5000, 40), replay =>
+            {
+                using IDisposable scope = replay.BeginControl(sourceInk);
+                replay.FillRectangle(new LogicalBounds(0, 0, 5000, 40), new RgbColor(20, 30, 40));
+            });
+
+        Assert.That(surface.Layers, Is.Empty, "a pure translation draws without allocating a GPU layer");
+        Assert.That(surface.LayerDraws, Is.Empty, "a pure translation does not composite an intermediate layer");
+        RecordedDraw draw = surface.Draws.Single();
+        Assert.That(draw.Parameters.Bounds, Is.EqualTo(new Vector4(1, 0, 5000, 40)),
+            "the submitted geometry carries the display translation");
+        Assert.That(draw.Parameters.Clip, Is.EqualTo(new Vector4(1, 0, 4999, 40)),
+            "the translated geometry is clipped to the requested host bounds");
+    }
+
+    [Test]
+    public void TranslationKeepsCoordinatesInsideAnExistingLayer()
+    {
+        using var preparation = new PortableTextPreparation();
+        var surface = new RecordingSurface();
+        var context = CreateContext(surface, preparation.TextProvider, 1,
+            new LogicalBounds(0, 0, 80, 40));
+        var sourceInk = new LogicalBounds(10, 5, 10, 10);
+
+        context.DrawOpacityGroup(new LogicalBounds(10, 5, 20, 20), 0.5, () =>
+            context.DrawTransformed(sourceInk, new DisplayTransform(1, 1, 2, 3),
+                new LogicalBounds(10, 5, 20, 20), replay =>
+                {
+                    using IDisposable scope = replay.BeginControl(sourceInk);
+                    replay.FillRectangle(new LogicalBounds(0, 0, 10, 10), new RgbColor(20, 30, 40));
+                }));
+
+        RecordedDraw draw = surface.Draws.Single();
+        Assert.That(draw.Parameters.Bounds, Is.EqualTo(new Vector4(2, 3, 10, 10)),
+            "translated geometry is expressed relative to the existing layer origin");
+        Assert.That(draw.Parameters.Clip, Is.EqualTo(new Vector4(2, 3, 10, 10)),
+            "the host clip uses the same target origin as the geometry");
+    }
+
+    [Test]
+    public void OpacityGroupDrawsIntoOneLayerAndCompositesInParentCoordinates()
+    {
+        using var preparation = new PortableTextPreparation();
+        var surface = new RecordingSurface();
+        var context = CreateContext(surface, preparation.TextProvider, 1,
+            new LogicalBounds(0, 0, 80, 40));
+        var bounds = new LogicalBounds(10, 5, 20, 10);
+
+        context.DrawOpacityGroup(bounds, 0.5, () =>
+        {
+            using IDisposable scope = context.BeginControl(bounds);
+            context.FillRectangle(new LogicalBounds(0, 0, 20, 10), new RgbColor(20, 30, 40));
+        });
+
+        RecordedDraw fill = surface.Draws.Single();
+        Assert.That(fill.Parameters.Bounds, Is.EqualTo(new Vector4(0, 0, 20, 10)));
+        Assert.That(fill.Parameters.Viewport, Is.EqualTo(new Vector4(20, 10, 0, 0)));
+        Assert.That(surface.CopyCalls, Is.Empty, "foreground opacity does not snapshot the parent target");
+        LayerDraw composite = surface.LayerDraws.Single();
+        Assert.That(composite.Target, Is.Null, "the group is composited back into the root target");
+        Assert.That(composite.Pass.Bounds, Is.EqualTo(new Vector4(10, 5, 20, 10)));
+        Assert.That(composite.Pass.Effect, Is.EqualTo(new Vector4(0, 0.5f, 0, 0)));
+    }
+
+    [Test]
+    public void BlurGroupUsesAxisPassesAndCopiesParentOnlyForRoundedBackdrop()
+    {
+        using var preparation = new PortableTextPreparation();
+        var surface = new RecordingSurface();
+        var context = CreateContext(surface, preparation.TextProvider, 1,
+            new LogicalBounds(0, 0, 80, 40));
+        var bounds = new LogicalBounds(10, 5, 30, 20);
+        var panel = RoundedBoxContour.FromUniformRadius(new LogicalBounds(15, 8, 18, 12), 3);
+        var group = new BlurGroup(bounds, bounds, panel, 2, 1, 3, 2, 0.75,
+            BackdropClip: new LogicalBounds(20, 5, 10, 20));
+
+        context.DrawBlurGroup(group, replay =>
+        {
+            using IDisposable scope = replay.BeginControl(bounds);
+            replay.FillRectangle(new LogicalBounds(0, 0, 30, 20), new RgbColor(20, 30, 40));
+        });
+
+        Assert.That(surface.CopyCalls, Is.EqualTo(new[] { (10, 5) }),
+            "the parent snapshot starts at the group region's parent-local top-left");
+        Assert.That(surface.LayerDraws.Select(draw => (int)draw.Pass.Effect.X),
+            Is.EqualTo(new[] { 1, 2, 1, 2, 0, 3 }),
+            "foreground and backdrop blur use separate horizontal and vertical passes before the two composites");
+        Assert.That(surface.LayerDraws[2].Pass.MirrorBounds, Is.EqualTo(new Vector4(10, 3, 10, 12)),
+            "the first backdrop axis mirrors at the panel clipped to the original window");
+        Assert.That(surface.LayerDraws[3].Pass.MirrorBounds, Is.EqualTo(new Vector4(10, 3, 10, 12)));
+        Assert.That(surface.LayerDraws[4].Original, Is.Null,
+            "the foreground composite does not copy or clip the parent");
+        Assert.That(surface.LayerDraws[5].Original, Is.Not.Null);
+        Assert.That(surface.LayerDraws[5].Backdrop, Is.Not.Null);
+        Assert.That(surface.LayerDraws[5].Pass.RoundedClip, Is.EqualTo(new Vector4(15, 8, 18, 12)));
+        Assert.That(surface.LayerDraws[5].Pass.MirrorBounds, Is.EqualTo(new Vector4(10, 3, 10, 12)));
+        Assert.That(surface.LayerDraws[5].Pass.Clip, Is.EqualTo(new Vector4(20, 5, 10, 20)),
+            "backdrop replacement stays inside the original window clip");
+    }
+
+    [Test]
+    public void BlurGroupReplaysOffWindowSourceAndScissorsCompositeToVisibleBounds()
+    {
+        using var preparation = new PortableTextPreparation();
+        var surface = new RecordingSurface();
+        var context = CreateContext(surface, preparation.TextProvider, 1,
+            new LogicalBounds(0, 0, 20, 12));
+        var bounds = new LogicalBounds(0, 2, 5, 4);
+        var sourceBounds = new LogicalBounds(-3, 0, 11, 8);
+        var group = new BlurGroup(bounds, new LogicalBounds(0, 0, 20, 12),
+            RoundedBoxContour.FromUniformRadius(bounds, 0), 1, 1, 0, 0, 1,
+            SourceBounds: sourceBounds);
+
+        context.DrawBlurGroup(group, replay =>
+        {
+            using IDisposable scope = replay.BeginControl(sourceBounds);
+            replay.FillRectangle(new LogicalBounds(1, 2, 4, 2), new RgbColor(255, 0, 0));
+        });
+
+        Assert.That(surface.Layers,
+            Is.EqualTo(new[] { (11, 8), (11, 8), (11, 8) }),
+            "source replay and both blur passes retain the off-window input extent");
+        LayerDraw composite = surface.LayerDraws[^1];
+        Assert.That(composite.Pass.Bounds, Is.EqualTo(new Vector4(-3, 0, 11, 8)));
+        Assert.That(composite.Pass.Clip, Is.EqualTo(new Vector4(0, 2, 5, 4)),
+            "the output scissor remains the visible group rectangle");
+    }
+
+    [Test]
+    public void TransformedLayerKeepsSignedBoundsAndCropsToHostClip()
+    {
+        using var preparation = new PortableTextPreparation();
+        var surface = new RecordingSurface();
+        var context = CreateContext(surface, preparation.TextProvider, 1,
+            new LogicalBounds(0, 0, 80, 40));
+        var sourceInk = new LogicalBounds(10, 5, 20, 10);
+        var hostClip = new LogicalBounds(45, 10, 10, 20);
+
+        context.DrawTransformed(sourceInk, new DisplayTransform(-1, 2, 70, 0), hostClip, replay =>
+        {
+            using IDisposable scope = replay.BeginControl(sourceInk);
+            replay.FillRectangle(new LogicalBounds(0, 0, 20, 10), new RgbColor(20, 30, 40));
+        });
+
+        Assert.That(surface.Draws.Single().Parameters.Bounds, Is.EqualTo(new Vector4(-5, 0, 20, 10)),
+            "the source layer keeps the original ink geometry relative to the clipped source origin");
+        LayerDraw output = surface.LayerDraws.Single();
+        Assert.That(output.Pass.Bounds, Is.EqualTo(new Vector4(55, 10, -10, 20)),
+            "negative scale is represented by a signed output extent");
+        Assert.That(output.Pass.Clip, Is.EqualTo(new Vector4(45, 10, 10, 20)),
+            "the output is clipped to the host clip after mapping");
+    }
+
+    [Test]
+    public void TransformedLayerMapsOutwardRoundedSourcePixelsAndKeepsTheOnePixelHostClip()
+    {
+        using var preparation = new PortableTextPreparation();
+        var surface = new RecordingSurface();
+        var context = CreateContext(surface, preparation.TextProvider, 1,
+            new LogicalBounds(0, 0, 20, 4));
+        var sourceInk = new LogicalBounds(0, 0, 10, 1);
+        var hostClip = new LogicalBounds(1, 0, 1, 2);
+
+        context.DrawTransformed(sourceInk, new DisplayTransform(2, 2, 0, 0), hostClip, replay =>
+        {
+            using IDisposable scope = replay.BeginControl(sourceInk);
+            replay.FillRectangle(new LogicalBounds(0, 0, 10, 1), new RgbColor(20, 30, 40));
+        });
+
+        Assert.That(surface.Layers, Is.EqualTo(new[] { (1, 1) }),
+            "the clipped source layer retains its first backing pixel");
+        LayerDraw output = surface.LayerDraws.Single();
+        Assert.That(output.Pass.Bounds, Is.EqualTo(new Vector4(0, 0, 2, 2)),
+            "the output quad maps the actual cropped source pixel edges");
+        Assert.That(output.Pass.Clip, Is.EqualTo(new Vector4(1, 0, 1, 2)),
+            "the host clip remains a separate one-pixel scissor");
+    }
+
+    [Test]
     public void FailedFrameDoesNotPresentAndRetirementRetainsUnconfirmedSurfaceOnce()
     {
         var surfaceFailure = new InvalidOperationException("Queue completion was not confirmed.");
@@ -60,7 +248,7 @@ public sealed class GpuDrawingContextTests
     {
         using var preparation = new PortableTextPreparation();
         var bounds = new LogicalBounds(0, 0, 80, 30);
-        var foreground = new RgbColor(30, 40, 50);
+        var foreground = new RgbaColor(30, 40, 50, byte.MaxValue);
         var selection = new RgbColor(20, 80, 180);
         TextEditorGeometry geometry = preparation.PrepareEditor("abcd", 14, bounds.Width, wrap: false);
         var surface = new RecordingSurface();
@@ -101,8 +289,8 @@ public sealed class GpuDrawingContextTests
         var shared = CreateContext(surface, preparation.TextProvider, 1, controlBounds);
         using (shared.BeginControl(controlBounds, controlBounds, outer))
         using (shared.BeginRoundedClip(inner))
-            shared.DrawTextEditor(geometry, "A", 0, 1, 0, 0, RgbColor.White, selection, contentBounds, false,
-                null, -1, null, RgbColor.White, 1);
+            shared.DrawTextEditor(geometry, "A", 0, 1, 0, 0, new RgbaColor(255, 255, 255, 255), selection, contentBounds, false,
+                null, -1, null, new RgbaColor(255, 255, 255, 255), 1);
 
         RecordedDraw sharedSelection = surface.Draws.Single(draw => draw.Glyph is null && draw.Image is null &&
             draw.Parameters.Colour == new Vector4(selection.R / 255f, selection.G / 255f, selection.B / 255f, 1));
@@ -111,8 +299,8 @@ public sealed class GpuDrawingContextTests
         using var vulkan = new VulkanDrawingContext(1, 0, 0, controlBounds);
         using (vulkan.BeginControl(controlBounds, controlBounds, outer))
         using (vulkan.BeginRoundedClip(inner))
-            vulkan.DrawTextEditor(geometry, "A", 0, 1, 0, 0, RgbColor.White, selection, contentBounds, false,
-                null, -1, null, RgbColor.White, 1);
+            vulkan.DrawTextEditor(geometry, "A", 0, 1, 0, 0, new RgbaColor(255, 255, 255, 255), selection, contentBounds, false,
+                null, -1, null, new RgbaColor(255, 255, 255, 255), 1);
 
         VulkanTextEditor vulkanSelection = vulkan.Operations.OfType<VulkanTextEditor>().Single();
         Assert.That((vulkanSelection.Anchor, vulkanSelection.Caret), Is.EqualTo((0, 1)));
@@ -276,7 +464,7 @@ public sealed class GpuDrawingContextTests
         using var preparation = new PortableTextPreparation();
         HarfBuzzFreeTypeTextProvider provider = preparation.TextProvider;
         var bounds = new LogicalBounds(0, 0, 80, 36);
-        var foreground = new RgbColor(30, 40, 50);
+        var foreground = new RgbaColor(30, 40, 50, byte.MaxValue);
         var selection = new RgbColor(20, 80, 180);
         var hardBreakGeometry = new TextEditorGeometry(14, 18, 8,
         [
@@ -294,7 +482,7 @@ public sealed class GpuDrawingContextTests
         ]);
 
         static Vector4[] DrawFills(TextEditorGeometry geometry, string text, int selectionEnd,
-            LogicalBounds bounds, HarfBuzzFreeTypeTextProvider provider, RgbColor foreground, RgbColor selection)
+            LogicalBounds bounds, HarfBuzzFreeTypeTextProvider provider, RgbaColor foreground, RgbColor selection)
         {
             var surface = new RecordingSurface();
             var context = CreateContext(surface, provider, 1, bounds);
@@ -323,8 +511,8 @@ public sealed class GpuDrawingContextTests
         var line = new TextEditorLineGeometry(0, 2, 2, prepared.Lines[0].Baseline, 4,
             [0, 1, 2], [0, 2, 4], [glyph with { SourceCluster = 0 }]);
         var geometry = new TextEditorGeometry(14, 18, 8, [line]);
-        var foreground = new RgbColor(30, 40, 50);
-        var highlightedInk = new RgbColor(180, 20, 30);
+        var foreground = new RgbaColor(30, 40, 50, byte.MaxValue);
+        var highlightedInk = new RgbaColor(180, 20, 30, byte.MaxValue);
         var selectedInk = new RgbColor(240, 250, 255);
         var selection = new RgbColor(20, 80, 180);
         var highlighting = TextEditorHighlightingSnapshot.FromOwnedSpans(
@@ -338,18 +526,57 @@ public sealed class GpuDrawingContextTests
 
         Vector4[] splitInk = surface.Draws.Where(draw => draw.Glyph is not null)
             .Select(draw => draw.Parameters.Colour).ToArray();
-        Assert.That(splitInk, Is.EqualTo(new[] { Tint(highlightedInk), Tint(selectedInk) }),
+        RgbaColor selectedInkRgba = new(selectedInk.R, selectedInk.G, selectedInk.B, byte.MaxValue);
+        Assert.That(splitInk, Is.EqualTo(new[] { Tint(highlightedInk), Tint(selectedInkRgba) }),
             "a cut inside one glyph cluster changes ink only across the selected part");
 
         surface.Draws.Clear();
         using (context.BeginControl(bounds))
             context.DrawTextEditor(geometry, "W!", 1, 2, 0, 0, foreground, selection, bounds, false,
-                highlighting, -1, highlightedInk, foreground, 1);
+                highlighting, -1, new RgbColor(highlightedInk.R, highlightedInk.G, highlightedInk.B), foreground, 1);
 
         Assert.That(surface.Draws.Count(draw => draw.Glyph is not null), Is.EqualTo(1),
             "a cut does not split a glyph when both sides use the same ink");
 
-        static Vector4 Tint(RgbColor colour) => new(colour.R / 255f, colour.G / 255f, colour.B / 255f, 1);
+        static Vector4 Tint(RgbaColor colour) => new(colour.R / 255f, colour.G / 255f, colour.B / 255f, colour.A / 255f);
+    }
+
+    [Test]
+    public void GpuGlyphCommandsKeepTextAlphaInTheirTint()
+    {
+        using var preparation = new PortableTextPreparation();
+        var surface = new RecordingSurface();
+        var viewport = new LogicalBounds(0, 0, 100, 32);
+        var context = CreateContext(surface, preparation.TextProvider, 1, viewport);
+        using (context.BeginControl(viewport))
+            context.DrawText("A", "Noto Sans", 20, new RgbaColor(200, 100, 50, 96), viewport);
+
+        RecordedDraw[] glyphs = surface.Draws.Where(draw => draw.Glyph is not null).ToArray();
+        Assert.That(glyphs, Is.Not.Empty);
+        Assert.That(glyphs.All(draw => draw.Parameters.Colour == new Vector4(200 / 255f, 100 / 255f, 50 / 255f, 96 / 255f)),
+            Is.True, "the GPU shader receives the authored text alpha for glyph coverage blending");
+    }
+
+    [Test]
+    public void HighlightedEditorGlyphKeepsItsAlphaThroughSharedInkSelection()
+    {
+        using var preparation = new PortableTextPreparation();
+        var bounds = new LogicalBounds(0, 0, 80, 30);
+        TextEditorGeometry geometry = preparation.PrepareEditor("A", 14, bounds.Width, wrap: false);
+        RgbaColor highlightedInk = new(180, 20, 30, 96);
+        var highlighting = TextEditorHighlightingSnapshot.FromOwnedSpans(
+            [new TextEditorHighlightingSnapshot.Span(0, 1, highlightedInk)]);
+        var surface = new RecordingSurface();
+        var context = CreateContext(surface, preparation.TextProvider, 1, bounds);
+
+        using (context.BeginControl(bounds))
+            context.DrawTextEditor(geometry, "A", 0, 0, 0, 0, new RgbaColor(30, 40, 50, 255),
+                new RgbColor(20, 80, 180), bounds, false, highlighting, -1, null,
+                new RgbaColor(30, 40, 50, 255), 1);
+
+        RecordedDraw glyph = surface.Draws.Single(draw => draw.Glyph is not null);
+        Assert.That(glyph.Parameters.Colour, Is.EqualTo(new Vector4(180 / 255f, 20 / 255f, 30 / 255f, 96 / 255f)),
+            "the shared editor ink decision retains highlighting alpha in the GPU glyph command");
     }
 
     [TestCase(1, 0.4, 0, 17)]
@@ -365,7 +592,7 @@ public sealed class GpuDrawingContextTests
             "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1 1'><path d='M0 0H1V1H0Z'/></svg>"));
 
         using (context.BeginControl(new LogicalBounds(origin, origin, 40, 40)))
-            context.DrawImage(icon.Capture(new RgbColor(10, 20, 30)), new LogicalBounds(0, 0, 17, 17));
+            context.DrawImage(icon.Capture(new RgbaColor(10, 20, 30, byte.MaxValue)), new LogicalBounds(0, 0, 17, 17));
 
         RecordedDraw recorded = surface.Draws.Single();
         GpuDrawParameters draw = recorded.Parameters;
@@ -407,7 +634,7 @@ public sealed class GpuDrawingContextTests
         using (context.BeginControl(new LogicalBounds(0, 0, 40, 30), new LogicalBounds(0, 0, 10, 10)))
         {
             context.DrawImage(image, new LogicalBounds(20, 2, 5, 5));
-            context.DrawText("A", null, 14, new RgbColor(255, 255, 255), new LogicalBounds(20, 2, 5, 20));
+            context.DrawText("A", null, 14, new RgbaColor(255, 255, 255, 255), new LogicalBounds(20, 2, 5, 20));
             CapturedIcon icon = new(new ThrowingIconImage(), default);
             context.DrawImage(icon, new LogicalBounds(20, 2, 5, 5));
         }
@@ -492,8 +719,8 @@ public sealed class GpuDrawingContextTests
         using (context.BeginControl(bounds, bounds, clip))
         {
             context.DrawTextEditor(geometry, text, 0, 0, 60, 0,
-                new RgbColor(240, 240, 240), new RgbColor(20, 80, 180), bounds, false,
-                null, 0, null, new RgbColor(240, 240, 240), 1);
+                new RgbaColor(240, 240, 240, 255), new RgbColor(20, 80, 180), bounds, false,
+                null, 0, null, new RgbaColor(240, 240, 240, 255), 1);
         }
 
         Assert.That(surface.Draws, Is.Not.Empty, "horizontal scrolling leaves some glyphs in the editor viewport");
@@ -651,7 +878,7 @@ public sealed class GpuDrawingContextTests
             var context = CreateContext(surface, preparation.TextProvider, scale,
                 new LogicalBounds(0, 0, 220, 150));
             using (context.BeginControl(new LogicalBounds(0, 0, 220, 150)))
-                context.DrawPreparedText(layout, RgbColor.White, bounds, alignment);
+                context.DrawPreparedText(layout, new RgbaColor(255, 255, 255, 255), bounds, alignment);
 
             RecordedDraw[] draws = surface.Draws.ToArray();
             Assert.That(draws, Has.Length.EqualTo(5));
@@ -797,6 +1024,9 @@ public sealed class GpuDrawingContextTests
     private sealed class RecordingSurface : IGpuSurface
     {
         internal List<RecordedDraw> Draws { get; } = [];
+        internal List<LayerDraw> LayerDraws { get; } = [];
+        internal List<(int Width, int Height)> Layers { get; } = [];
+        internal List<(int X, int Y)> CopyCalls { get; } = [];
         internal List<(int Width, int Height)> Resizes { get; } = [];
         internal bool RequiresWindowRetention { get; init; }
         internal Exception? DisposeFailure { get; init; }
@@ -805,6 +1035,7 @@ public sealed class GpuDrawingContextTests
         internal int PresentCount { get; private set; }
         internal int AbortDrawCount { get; private set; }
         internal int DisposeCount { get; private set; }
+        private IGpuLayer? _target;
 
         bool IGpuSurface.RequiresWindowRetention => RequiresWindowRetention;
         public void Resize(int width, int height) => Resizes.Add((width, height));
@@ -817,6 +1048,16 @@ public sealed class GpuDrawingContextTests
         }
         public void Draw(in GpuDrawParameters draw, GlyphBitmap? glyph, DecodedRasterImage? image) =>
             Draws.Add(new RecordedDraw(draw, glyph, image));
+        public IGpuLayer CreateLayer(int width, int height)
+        {
+            var layer = new RecordedLayer(width, height);
+            Layers.Add((width, height));
+            return layer;
+        }
+        public void SetTarget(IGpuLayer? target, bool clear) => _target = target;
+        public void CopyTarget(IGpuLayer destination, int x, int y) => CopyCalls.Add((x, y));
+        public void DrawLayer(in GpuLayerPass pass, IGpuLayer source, IGpuLayer? original = null,
+            IGpuLayer? backdrop = null) => LayerDraws.Add(new LayerDraw(pass, _target, source, original, backdrop));
         public void Dispose()
         {
             DisposeCount++;
@@ -829,7 +1070,7 @@ public sealed class GpuDrawingContextTests
         public void Draw(IControlDrawingContext context, LogicalBounds viewport)
         {
             using IDisposable scope = context.BeginControl(viewport);
-            context.DrawText("AAA", null, 14, new RgbColor(255, 255, 255), viewport);
+            context.DrawText("AAA", null, 14, new RgbaColor(255, 255, 255, 255), viewport);
             throw failure;
         }
         public void Dispose() { }
@@ -840,7 +1081,7 @@ public sealed class GpuDrawingContextTests
         public void Draw(IControlDrawingContext context, LogicalBounds viewport)
         {
             using IDisposable scope = context.BeginControl(viewport);
-            context.DrawText("A", null, 16, new RgbColor(255, 255, 255), viewport);
+            context.DrawText("A", null, 16, new RgbaColor(255, 255, 255, 255), viewport);
         }
 
         public void Dispose() { }
@@ -851,10 +1092,14 @@ public sealed class GpuDrawingContextTests
         internal override double AspectRatio => 1;
 
         internal override DecodedRasterImage Resolve(int pixelWidth, int pixelHeight,
-            RgbColor foreground, bool tintWithCurrentColor) =>
+            RgbaColor foreground, bool tintWithCurrentColor) =>
             throw new AssertionException("A clipped icon must not be resolved.");
     }
 
     private readonly record struct RecordedDraw(GpuDrawParameters Parameters, GlyphBitmap? Glyph,
         DecodedRasterImage? Image);
+
+    private sealed record RecordedLayer(int Width, int Height) : IGpuLayer;
+    private readonly record struct LayerDraw(GpuLayerPass Pass, IGpuLayer? Target, IGpuLayer Source,
+        IGpuLayer? Original, IGpuLayer? Backdrop);
 }

@@ -129,14 +129,14 @@ public sealed class LabelTests
     [Test]
     public void AttachedLabelNotifiesOnlyForChangedTextAndForeground()
     {
-        var label = new Label { Foreground = RgbColor.White };
-        var notifications = new List<(string Text, RgbColor Foreground)>();
+        var label = new Label { Foreground = new RgbaColor(255, 255, 255, 255) };
+        var notifications = new List<(string Text, RgbaColor Foreground)>();
         label.AttachTreeWithChangeDetails((_, _) => notifications.Add((label.Text, label.Foreground)));
         var attachedNotifications = notifications.Count;
 
         label.Text = string.Empty;
         Assert.That(notifications.Count, Is.EqualTo(attachedNotifications));
-        label.Foreground = RgbColor.White;
+        label.Foreground = new RgbaColor(255, 255, 255, 255);
         Assert.That(notifications.Count, Is.EqualTo(attachedNotifications));
 
         label.FontFamily = "Startup";
@@ -154,16 +154,16 @@ public sealed class LabelTests
         var clearedTextNotifications = notifications.Count;
         Assert.That(clearedTextNotifications, Is.GreaterThan(changedTextNotifications));
 
-        label.Foreground = new RgbColor(1, 2, 3);
+        label.Foreground = new RgbaColor(1, 2, 3, 255);
         var changedForegroundNotifications = notifications.Count;
         Assert.That(changedForegroundNotifications, Is.GreaterThan(clearedTextNotifications));
-        label.Foreground = new RgbColor(1, 2, 3);
+        label.Foreground = new RgbaColor(1, 2, 3, 255);
         Assert.That(notifications.Count, Is.EqualTo(changedForegroundNotifications));
-        label.Foreground = RgbColor.White;
+        label.Foreground = new RgbaColor(255, 255, 255, 255);
         Assert.That(notifications.Count, Is.GreaterThan(changedForegroundNotifications));
-        Assert.That(notifications, Does.Contain(("changed", RgbColor.White)));
-        Assert.That(notifications, Does.Contain((string.Empty, new RgbColor(1, 2, 3))));
-        Assert.That(notifications[^1], Is.EqualTo((string.Empty, RgbColor.White)));
+        Assert.That(notifications, Does.Contain(("changed", new RgbaColor(255, 255, 255, 255))));
+        Assert.That(notifications, Does.Contain((string.Empty, new RgbaColor(1, 2, 3, 255))));
+        Assert.That(notifications[^1], Is.EqualTo((string.Empty, new RgbaColor(255, 255, 255, 255))));
 
         label.Detach();
     }
@@ -171,7 +171,7 @@ public sealed class LabelTests
     [Test]
     public void AttachedLabelRejectsEveryCrossThreadPropertyAccessBeforeValidationOrMutation()
     {
-        var label = new Label { Text = "initial", FontFamily = "Initial", FontSize = 14, Foreground = new RgbColor(4, 5, 6) };
+        var label = new Label { Text = "initial", FontFamily = "Initial", FontSize = 14, Foreground = new RgbaColor(4, 5, 6, 255) };
         var notifications = 0;
         label.AttachTreeWithChangeDetails((_, _) => notifications++);
 
@@ -186,8 +186,8 @@ public sealed class LabelTests
             () => label.FontSize = 14,
             () => label.FontSize = double.NaN,
             () => _ = label.Foreground,
-            () => label.Foreground = new RgbColor(4, 5, 6),
-            () => label.Foreground = RgbColor.White
+            () => label.Foreground = new RgbaColor(4, 5, 6, 255),
+            () => label.Foreground = new RgbaColor(255, 255, 255, 255)
         ];
 
         foreach (var access in accesses)
@@ -198,7 +198,7 @@ public sealed class LabelTests
         Assert.That(label.Text, Is.EqualTo("initial"));
         Assert.That(label.FontFamily, Is.EqualTo("Initial"));
         Assert.That(label.FontSize, Is.EqualTo(14));
-        Assert.That(label.Foreground, Is.EqualTo(new RgbColor(4, 5, 6)));
+        Assert.That(label.Foreground, Is.EqualTo(new RgbaColor(4, 5, 6, 255)));
         Assert.That(notifications, Is.Zero);
         label.Detach();
     }
@@ -222,7 +222,7 @@ public sealed class LabelTests
                 label.Text = "worker";
                 label.FontFamily = "Worker";
                 label.FontSize = 18;
-                label.Foreground = new RgbColor(8, 9, 10);
+                label.Foreground = new RgbaColor(8, 9, 10, 255);
             }
             catch (Exception exception)
             {
@@ -236,7 +236,7 @@ public sealed class LabelTests
         Assert.That(label.Text, Is.EqualTo("worker"));
         Assert.That(label.FontFamily, Is.EqualTo("Worker"));
         Assert.That(label.FontSize, Is.EqualTo(18));
-        Assert.That(label.Foreground, Is.EqualTo(new RgbColor(8, 9, 10)));
+        Assert.That(label.Foreground, Is.EqualTo(new RgbaColor(8, 9, 10, 255)));
     }
 
     private static Exception? RunOnWorker(Action action)

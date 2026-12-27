@@ -57,9 +57,8 @@ internal sealed class SplitterControl : Control
     internal override ControlDrawing CaptureDrawing(ControlDrawingCaptureContext context = default)
     {
         VerifyOwnerThread();
-        RgbColor foregroundColour = FrameworkStyleDefaults.Foreground;
-        if (TryGetEffectiveStyle(StyleProperties.Color, out EffectiveStyle<RgbColor> foreground)) foregroundColour = foreground.Value;
-        RgbaColor colour = new(foregroundColour.R, foregroundColour.G, foregroundColour.B, 255);
+        RgbaColor colour = TryGetEffectiveStyle(StyleProperties.Color, out EffectiveStyle<RgbaColor> foreground)
+            ? foreground.Value : FrameworkStyleDefaults.Foreground;
         bool drawBody = !context.SeparateBlockDecoration;
         if (TryGetEffectiveStyle(StyleProperties.BackgroundColor, out EffectiveStyle<RgbaColor?> background) && background.Value is { } rgba)
         {

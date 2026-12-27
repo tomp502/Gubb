@@ -131,12 +131,13 @@ public class ToggleButton : Control
         string caption = Button.DisplayCaption(GetPlainTextContent());
         double fontSize = TryGetEffectiveStyle(StyleProperties.FontSize, out EffectiveStyle<double> font)
             ? font.Value : FrameworkFontSizeDeclaration.Value.Value;
+        TextSpacing spacing = GetEffectiveTextSpacing(fontSize);
         TextContentMeasurer measure = context.MeasureText
             ?? throw new NotSupportedException("ToggleButton intrinsic sizing requires a text measurement provider.");
         TextContentMetrics metrics = measure(caption.Length == 0 ? "0" : caption,
             TryGetEffectiveStyle(StyleProperties.FontFamily, out EffectiveStyle<string?> family) ? family.Value : null,
             fontSize, wrap: false, TryGetEffectiveStyle(StyleProperties.FontWeight, out EffectiveStyle<FontWeight> measuredWeight) ? measuredWeight.Value : FontWeight.Normal,
-            includeBaseline: context.NeedsFirstBaseline && caption.Length != 0);
+            includeBaseline: context.NeedsFirstBaseline && caption.Length != 0, spacing: spacing);
         double width = caption.Length == 0 ? 0 : metrics.MaxContentWidth;
         ContentBaseline? firstBaseline = caption.Length == 0 || metrics.Baseline is not { } textBaseline
             ? null
@@ -154,10 +155,11 @@ public class ToggleButton : Control
     internal override ControlDrawing CaptureDrawing(ControlDrawingCaptureContext context = default)
     {
         VerifyOwnerThread();
-        RgbColor foreground = TryGetEffectiveStyle(StyleProperties.Color, out EffectiveStyle<RgbColor> colour)
+        RgbaColor foreground = TryGetEffectiveStyle(StyleProperties.Color, out EffectiveStyle<RgbaColor> colour)
             ? colour.Value : FrameworkStyleDefaults.Foreground;
         double fontSize = TryGetEffectiveStyle(StyleProperties.FontSize, out EffectiveStyle<double> font)
             ? font.Value : FrameworkFontSizeDeclaration.Value.Value;
+        TextSpacing spacing = GetEffectiveTextSpacing(fontSize);
         RgbaColor? background = TryGetEffectiveStyle(StyleProperties.BackgroundColor, out EffectiveStyle<RgbaColor?> fill)
             ? fill.Value : GetUnresolvedFrameworkBackground();
         string? family = TryGetEffectiveStyle(StyleProperties.FontFamily, out EffectiveStyle<string?> effectiveFamily) ? effectiveFamily.Value : null;
@@ -166,7 +168,8 @@ public class ToggleButton : Control
         double pressedMarkFactor = TryGetEffectiveStyle(StyleProperties.TogglePressedMarkFactor, out EffectiveStyle<double> pressedFactor)
             ? pressedFactor.Value : FrameworkStyleDefaults.TogglePressedMarkFactorValue;
         static byte Shade(byte component, double factor) => (byte)Math.Clamp(Math.Floor(component * factor), 0, 255);
-        RgbColor pressedMark = new(Shade(foreground.R, pressedMarkFactor), Shade(foreground.G, pressedMarkFactor), Shade(foreground.B, pressedMarkFactor));
+        RgbaColor pressedMark = new(Shade(foreground.R, pressedMarkFactor), Shade(foreground.G, pressedMarkFactor),
+            Shade(foreground.B, pressedMarkFactor), foreground.A);
         return new ToggleButtonDrawing(Button.DisplayCaption(Caption), foreground, fontSize, context.SeparateBlockDecoration ? null : background, family, alignment,
             _isChecked, IsInputPressPressed, context.HasFocus,
             TryGetEffectiveStyle(StyleProperties.FontWeight, out EffectiveStyle<FontWeight> drawingWeight) ? drawingWeight.Value : FontWeight.Normal,
@@ -176,7 +179,8 @@ public class ToggleButton : Control
             TryGetEffectiveStyle(StyleProperties.ToggleCheckedMarkHeight, out EffectiveStyle<double> markHeight) ? markHeight.Value : FrameworkStyleDefaults.ToggleCheckedMarkHeightPixels,
             TryGetEffectiveStyle(StyleProperties.TogglePressedStripThickness, out EffectiveStyle<double> strip) ? strip.Value : FrameworkStyleDefaults.TogglePressedStripThicknessValue,
             TryGetEffectiveStyle(StyleProperties.ToggleFocusInset, out EffectiveStyle<double> focusInset) ? focusInset.Value : FrameworkStyleDefaults.ToggleFocusInsetValue,
-            TryGetEffectiveStyle(StyleProperties.ToggleFocusEdge, out EffectiveStyle<double> focusEdge) ? focusEdge.Value : FrameworkStyleDefaults.ToggleFocusEdgeValue);
+            TryGetEffectiveStyle(StyleProperties.ToggleFocusEdge, out EffectiveStyle<double> focusEdge) ? focusEdge.Value : FrameworkStyleDefaults.ToggleFocusEdgeValue,
+            spacing);
     }
 
     internal override void OnDetaching()

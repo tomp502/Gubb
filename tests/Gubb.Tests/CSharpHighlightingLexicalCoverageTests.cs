@@ -7,11 +7,11 @@ namespace Gubb.Tests;
 [TestFixture]
 public sealed class CSharpHighlightingLexicalCoverageTests
 {
-    private static readonly RgbColor Fallback = new(1, 2, 3);
-    private static readonly RgbColor Comment = new(8, 113, 56);
-    private static readonly RgbColor String = new(165, 42, 22);
-    private static readonly RgbColor Keyword = new(0, 81, 184);
-    private static readonly RgbColor Number = new(109, 56, 159);
+    private static readonly RgbaColor Fallback = new(1, 2, 3, 255);
+    private static readonly RgbaColor Comment = new(8, 113, 56, 255);
+    private static readonly RgbaColor String = new(165, 42, 22, 255);
+    private static readonly RgbaColor Keyword = new(0, 81, 184, 255);
+    private static readonly RgbaColor Number = new(109, 56, 159, 255);
 
     [Test]
     public void NumericTokensCoverHexExponentFractionsAndSuffixes()

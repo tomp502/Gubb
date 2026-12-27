@@ -9,6 +9,9 @@ internal sealed unsafe class Direct3D12Device : IDisposable
     private const uint ResourceBarrierTransition = 0;
     private const uint ResourceStatePresent = 0;
     private const uint ResourceStateRenderTarget = 4;
+    private const uint ResourceStateCopySource = 0x800;
+    private const uint ResourceStateCopyDestination = 0x400;
+    private const uint ResourceStatePixelShaderResource = 0x80;
     private readonly int _ownerThread = Environment.CurrentManagedThreadId;
     private readonly nint _window;
     private nint _device, _queue, _swapChain, _allocator, _commands, _descriptorHeap, _fence;
@@ -16,6 +19,7 @@ internal sealed unsafe class Direct3D12Device : IDisposable
     private ulong _fenceValue;
     private uint _descriptorSize;
     private int _width, _height, _backBufferIndex;
+    private Direct3D12Layer? _target;
     private PassState _passState;
     private bool _disposed;
 
@@ -60,6 +64,120 @@ internal sealed unsafe class Direct3D12Device : IDisposable
         }
     }
 
+    internal int Width => _width;
+    internal int Height => _height;
+    internal bool HasLayerTarget => _target is not null;
+
+    internal bool SetTarget(Direct3D12Layer? target, bool clear)
+    {
+        VerifyRecording();
+        if (target is not null)
+            target.VerifyOwner(this);
+        if (ReferenceEquals(_target, target) && !clear)
+            return false;
+
+        nint commands = _commands;
+        if (_target is not null && !ReferenceEquals(_target, target))
+        {
+            Transition(commands, _target.Resource, ResourceStateRenderTarget, ResourceStatePixelShaderResource);
+            _target.State = ResourceStatePixelShaderResource;
+        }
+        if (target is not null && !ReferenceEquals(_target, target))
+        {
+            Transition(commands, target.Resource, target.State, ResourceStateRenderTarget);
+            target.State = ResourceStateRenderTarget;
+        }
+
+        _target = target;
+        CpuDescriptorHandle handle = target is null ? RenderTargetHandle(_backBufferIndex) : target.RenderTarget;
+        ((delegate* unmanaged[Stdcall]<nint, uint, CpuDescriptorHandle*, int, CpuDescriptorHandle*, void>)VTable(commands, 46))(
+            commands, 1, &handle, 0, null);
+        SetViewport(target?.Width ?? _width, target?.Height ?? _height);
+        if (clear)
+        {
+            float* transparent = stackalloc float[4] { 0, 0, 0, 0 };
+            ((delegate* unmanaged[Stdcall]<nint, CpuDescriptorHandle, float*, uint, Rect*, void>)VTable(commands, 48))(
+                commands, handle, transparent, 0, null);
+            if (target is not null)
+                target.Initialised = true;
+        }
+        return true;
+    }
+
+    internal void CopyTarget(Direct3D12Layer destination, int x, int y)
+    {
+        VerifyRecording();
+        destination.VerifyOwner(this);
+        nint commands = _commands;
+        nint source = _target is null ? CurrentBackBuffer : _target.Resource;
+        if (_target is not null && ReferenceEquals(_target, destination))
+            throw new InvalidOperationException("A Direct3D 12 layer cannot copy from itself.");
+
+        uint sourceState = _target is null ? ResourceStateRenderTarget : _target.State;
+        int sourceWidth = _target?.Width ?? _width;
+        int sourceHeight = _target?.Height ?? _height;
+        if (x < 0 || y < 0 || (long)x + destination.Width > sourceWidth || (long)y + destination.Height > sourceHeight)
+            throw new ArgumentOutOfRangeException(nameof(x), "The Direct3D 12 layer copy rectangle must fit inside the current target.");
+        if (_target is not null && sourceState != ResourceStateRenderTarget)
+        {
+            Transition(commands, source, sourceState, ResourceStateRenderTarget);
+            _target.State = ResourceStateRenderTarget;
+        }
+        Transition(commands, source, ResourceStateRenderTarget, ResourceStateCopySource);
+        Transition(commands, destination.Resource, destination.State, ResourceStateCopyDestination);
+
+        TextureCopyLocation destinationLocation = new() { Resource = destination.Resource, Type = 0 };
+        TextureCopyLocation sourceLocation = new() { Resource = source, Type = 0 };
+        Box sourceBox = new() { Left = (uint)x, Top = (uint)y, Right = checked((uint)(x + destination.Width)),
+            Bottom = checked((uint)(y + destination.Height)), Back = 1 };
+        ((delegate* unmanaged[Stdcall]<nint, TextureCopyLocation*, uint, uint, uint, TextureCopyLocation*, Box*, void>)VTable(commands, 16))(
+            commands, &destinationLocation, 0, 0, 0, &sourceLocation, &sourceBox);
+        Transition(commands, destination.Resource, ResourceStateCopyDestination, ResourceStatePixelShaderResource);
+        Transition(commands, source, ResourceStateCopySource, ResourceStateRenderTarget);
+        if (_target is not null)
+            _target.State = ResourceStateRenderTarget;
+        destination.State = ResourceStatePixelShaderResource;
+    }
+
+    internal void DrawLayer(Direct3D12Layer source, Direct3D12Layer? original, Direct3D12Layer? backdrop,
+        in Gubb.Rendering.Gpu.GpuLayerPass pass, nint pipeline, nint rootSignature,
+        nint descriptorHeap, uint descriptorIncrement, uint descriptorIndex)
+    {
+        VerifyRecording();
+        source.VerifyOwner(this);
+        original?.VerifyOwner(this);
+        backdrop?.VerifyOwner(this);
+        if (_target is not null && _target.State != ResourceStateRenderTarget)
+        {
+            Transition(_commands, _target.Resource, _target.State, ResourceStateRenderTarget);
+            _target.State = ResourceStateRenderTarget;
+        }
+        if (_target is not null && (ReferenceEquals(_target, source) || ReferenceEquals(_target, original) ||
+            ReferenceEquals(_target, backdrop)))
+            throw new InvalidOperationException("A Direct3D 12 layer cannot be sampled while it is the active render target.");
+        TransitionLayerForSampling(source);
+        if (original is not null)
+            TransitionLayerForSampling(original);
+        if (backdrop is not null)
+            TransitionLayerForSampling(backdrop);
+
+        ((delegate* unmanaged[Stdcall]<nint, uint, nint*, void>)VTable(_commands, 28))(_commands, 1, &descriptorHeap);
+        ((delegate* unmanaged[Stdcall]<nint, nint, void>)VTable(_commands, 25))(_commands, pipeline);
+        ((delegate* unmanaged[Stdcall]<nint, nint, void>)VTable(_commands, 30))(_commands, rootSignature);
+        Gubb.Rendering.Gpu.GpuLayerPass constants = pass;
+        ((delegate* unmanaged[Stdcall]<nint, uint, uint, void*, uint, void>)VTable(_commands, 36))(
+            _commands, 0, 32, &constants, 0);
+        GpuDescriptorHandle table = default;
+        ((delegate* unmanaged[Stdcall]<nint, GpuDescriptorHandle*, void>)VTable(descriptorHeap, 10))(
+            descriptorHeap, &table);
+        table.Pointer += (ulong)descriptorIndex * descriptorIncrement;
+        ((delegate* unmanaged[Stdcall]<nint, uint, GpuDescriptorHandle, void>)VTable(_commands, 32))(
+            _commands, 1, table);
+        ((delegate* unmanaged[Stdcall]<nint, uint, void>)VTable(_commands, 20))(_commands, 4);
+        ((delegate* unmanaged[Stdcall]<nint, uint, uint, uint, uint, void>)VTable(_commands, 12))(
+            _commands, 6, 1, 0, 0);
+    }
+
     internal void Resize(int width, int height)
     {
         VerifyAccess();
@@ -94,10 +212,8 @@ internal sealed unsafe class Direct3D12Device : IDisposable
             _commands, target, black, 0, null);
         ((delegate* unmanaged[Stdcall]<nint, uint, CpuDescriptorHandle*, int, CpuDescriptorHandle*, void>)VTable(_commands, 46))(
             _commands, 1, &target, 0, null);
-        Viewport viewport = new() { Width = _width, Height = _height, MaxDepth = 1 };
-        ((delegate* unmanaged[Stdcall]<nint, uint, Viewport*, void>)VTable(_commands, 21))(_commands, 1, &viewport);
-        Rect scissor = new() { Right = _width, Bottom = _height };
-        ((delegate* unmanaged[Stdcall]<nint, uint, Rect*, void>)VTable(_commands, 22))(_commands, 1, &scissor);
+        _target = null;
+        SetViewport(_width, _height);
         _passState = PassState.Recording;
         return _commands;
     }
@@ -118,6 +234,17 @@ internal sealed unsafe class Direct3D12Device : IDisposable
         SignalAndWait();
         _passState = PassState.Idle;
         Check(presentResult, "IDXGISwapChain.Present");
+    }
+
+    internal void AbortDraw()
+    {
+        VerifyAccess();
+        if (_passState != PassState.Recording)
+            return;
+        int result = ((delegate* unmanaged[Stdcall]<nint, int>)VTable(_commands, 9))(_commands);
+        _target = null;
+        _passState = PassState.Idle;
+        Check(result, "ID3D12GraphicsCommandList.Close after replay failure");
     }
 
     public void Dispose()
@@ -292,6 +419,47 @@ internal sealed unsafe class Direct3D12Device : IDisposable
             _commands, 1, &barrier);
     }
 
+    private void SetViewport(int width, int height)
+    {
+        Viewport viewport = new() { Width = width, Height = height, MaxDepth = 1 };
+        ((delegate* unmanaged[Stdcall]<nint, uint, Viewport*, void>)VTable(_commands, 21))(_commands, 1, &viewport);
+        Rect scissor = new() { Right = width, Bottom = height };
+        ((delegate* unmanaged[Stdcall]<nint, uint, Rect*, void>)VTable(_commands, 22))(_commands, 1, &scissor);
+    }
+
+    private void TransitionLayerForSampling(Direct3D12Layer layer)
+    {
+        if (layer.State == ResourceStatePixelShaderResource)
+            return;
+        Transition(_commands, layer.Resource, layer.State, ResourceStatePixelShaderResource);
+        layer.State = ResourceStatePixelShaderResource;
+    }
+
+    private nint CurrentBackBuffer => _backBufferIndex == 0 ? _backBuffer0 : _backBuffer1;
+
+    private void VerifyRecording()
+    {
+        VerifyAccess();
+        if (_passState != PassState.Recording)
+            throw new InvalidOperationException("A Direct3D 12 drawing pass is not active.");
+    }
+
+    private static void Transition(nint commands, nint resource, uint before, uint after)
+    {
+        if (before == after)
+            return;
+        ResourceTransition transition = new()
+        {
+            Resource = resource,
+            Subresource = uint.MaxValue,
+            StateBefore = before,
+            StateAfter = after
+        };
+        ResourceBarrierDescription barrier = new() { Type = ResourceBarrierTransition, Flags = 0, Transition = transition };
+        ((delegate* unmanaged[Stdcall]<nint, uint, ResourceBarrierDescription*, void>)VTable(commands, 26))(
+            commands, 1, &barrier);
+    }
+
     private void SignalAndWait()
     {
         ulong value = ++_fenceValue;
@@ -358,11 +526,19 @@ internal sealed unsafe class Direct3D12Device : IDisposable
     }
 
     [StructLayout(LayoutKind.Sequential)] private struct CommandQueueDescription { public int Type, Priority; public uint Flags, NodeMask; }
-    [StructLayout(LayoutKind.Sequential)] private struct DescriptorHeapDescription { public uint Type, NumDescriptors, Flags, NodeMask; }
-    [StructLayout(LayoutKind.Sequential)] private struct CpuDescriptorHandle { public nuint Pointer; }
+    [StructLayout(LayoutKind.Sequential)] internal struct DescriptorHeapDescription { public uint Type, NumDescriptors, Flags, NodeMask; }
+    [StructLayout(LayoutKind.Sequential)] internal struct CpuDescriptorHandle { public nuint Pointer; }
+    [StructLayout(LayoutKind.Sequential)] private struct GpuDescriptorHandle { public ulong Pointer; }
     [StructLayout(LayoutKind.Sequential)] private struct Viewport { public float X, Y, Width, Height, MinDepth, MaxDepth; }
     [StructLayout(LayoutKind.Sequential)] private struct Rect { public int Left, Top, Right, Bottom; }
     [StructLayout(LayoutKind.Sequential)] private struct ResourceTransition { public nint Resource; public uint Subresource, StateBefore, StateAfter; }
+    [StructLayout(LayoutKind.Explicit, Size = 48)] private struct TextureCopyLocation
+    {
+        [FieldOffset(0)] public nint Resource;
+        [FieldOffset(8)] public uint Type;
+        [FieldOffset(16)] public uint SubresourceIndex;
+    }
+    [StructLayout(LayoutKind.Sequential)] private struct Box { public uint Left, Top, Front, Right, Bottom, Back; }
     [StructLayout(LayoutKind.Explicit, Size = 32)] private struct ResourceBarrierDescription
     {
         [FieldOffset(0)] public uint Type;

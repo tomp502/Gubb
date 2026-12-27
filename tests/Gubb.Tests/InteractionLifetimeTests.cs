@@ -132,11 +132,11 @@ public sealed class InteractionLifetimeTests
     }
 
     private static TextContentMetrics MeasureText(string text, string? family, double size, bool wrap,
-        FontWeight weight = FontWeight.Normal, object? identity = null, bool includeBaseline = false) =>
+        FontWeight weight = default, object? identity = null, bool includeBaseline = false, TextSpacing spacing = default) =>
         new(text.Length * size * 0.5, text.Length * size * 0.5, size * 1.25);
 
     private static PreparedInlineTextLayout MeasureInline(IReadOnlyList<InlineTextRun> runs, string? family,
-        double size, double width, TextAlignment alignment, WhiteSpaceMode whiteSpace, FontWeight weight) =>
+        double size, double width, TextAlignment alignment, WhiteSpaceMode whiteSpace, FontWeight weight, TextSpacing spacing = default) =>
         new(new PreparedTextLayout(size, width, 0, Array.Empty<PreparedTextLine>()),
             new Dictionary<int, IReadOnlyList<LogicalBounds>>());
 
@@ -902,12 +902,14 @@ public sealed class InteractionLifetimeTests
         }
         source.SelectedIndex = 1;
         root.SetStyleSheets([new StyleSheet([new StyleRule(".gubb-tab-transfer-cue", [
+            new StyleDeclaration<RgbaColor>(StyleProperties.Color,
+                StyleValue<RgbaColor>.From(new RgbaColor(18, 52, 86, 128))),
             new StyleDeclaration<LayoutLength>(LayoutProperties.BorderBottomWidth,
                 StyleValue<LayoutLength>.From(LayoutLength.Pixels(5))),
             new StyleDeclaration<LayoutBorderStyle>(LayoutProperties.BorderBottomStyle,
                 StyleValue<LayoutBorderStyle>.From(LayoutBorderStyle.Solid)),
-            new StyleDeclaration<RgbColor?>(LayoutProperties.BorderBottomColor,
-                StyleValue<RgbColor?>.From(new RgbColor(18, 52, 86)))
+            new StyleDeclaration<RgbaColor?>(LayoutProperties.BorderBottomColor,
+                StyleValue<RgbaColor?>.From(null))
         ])])]);
         root.AddChild(source);
         root.AddChild(destination);
@@ -952,7 +954,11 @@ public sealed class InteractionLifetimeTests
 
         StartTransferDrag();
         using ControlFrame authoredFrame = coordinator.Capture();
-        CapturedControl authoredCue = InspectCue(authoredFrame, new RgbaColor(18, 52, 86, 255), 5);
+        var authoredContext = new ControlDrawingReplayTests.RecordingContext();
+        authoredFrame.Draw(authoredContext, new LogicalBounds(0, 0, 300, 400));
+        Assert.That(authoredContext.RgbaFills.Any(fill => fill.Colour == new RgbaColor(18, 52, 86, 128)), Is.True,
+            "The transfer cue's currentColor-derived border retains its alpha when drawn.");
+        CapturedControl authoredCue = InspectCue(authoredFrame, new RgbaColor(18, 52, 86, 128), 5);
 
         coordinator.CancelInput();
         root.SetStyleSheets([]);
@@ -962,10 +968,10 @@ public sealed class InteractionLifetimeTests
         InspectCue(stockFrame, new RgbaColor(230, 168, 23, 255), 2);
 
         CapturedControl retainedAuthoredCue = authoredFrame.DrawOrder.Single(item => item.Origin is null && item.Drawing is null &&
-            item.Decoration?.Background == new RgbaColor(18, 52, 86, 255));
+            item.Decoration?.Background == new RgbaColor(18, 52, 86, 128));
         Assert.That(retainedAuthoredCue, Is.EqualTo(authoredCue));
         Assert.That(retainedAuthoredCue.Bounds.Height, Is.EqualTo(5));
-        Assert.That(retainedAuthoredCue.Decoration!.Background, Is.EqualTo(new RgbaColor(18, 52, 86, 255)));
+        Assert.That(retainedAuthoredCue.Decoration!.Background, Is.EqualTo(new RgbaColor(18, 52, 86, 128)));
         coordinator.CancelInput();
     }
 

@@ -458,7 +458,7 @@ public partial class ListView
     {
         visible = default;
         if (!root.TryGetCompletedInputPlacement(row, out LogicalBounds borderBounds, out _, out LogicalBounds clip)) return false;
-        visible = IntersectBounds(borderBounds, clip);
+        visible = root.GetDisplayTransform(row).Map(IntersectBounds(borderBounds, clip));
         if (root.HasHostViewportForOwner) visible = IntersectBounds(visible, root.HostViewportForOwner);
         return true;
     }
@@ -1125,15 +1125,16 @@ public partial class ListView
         return changed;
     }
 
-    internal bool IsCheckMarkerHit(ListViewCheckGeometry geometry, double x, double y,
-        bool hasHostViewport, LogicalBounds hostViewport) =>
+    internal bool IsCheckMarkerHit(ListViewCheckGeometry geometry, double x, double y) =>
         geometry.MarkerBounds.Width > 0 && geometry.MarkerBounds.Height > 0 && geometry.MarkerBounds.Contains(x, y) &&
-        geometry.FirstCellSlot.Contains(x, y) && geometry.Clip.Contains(x, y) &&
-        (!hasHostViewport || hostViewport.Contains(x, y));
+        geometry.FirstCellSlot.Contains(x, y) && geometry.Clip.Contains(x, y);
 
-    internal bool IsCheckMarkerHit(ListViewCheckAdmission admission, double x, double y) =>
-        ReferenceEquals(admission.View, this) && admission.ToggleIntent && IsCurrentCheckAdmission(admission) &&
-        IsCheckMarkerHit(admission.Geometry, x, y, admission.HasHostViewport, admission.HostViewport);
+    internal bool IsCheckMarkerHit(ListViewCheckAdmission admission, double x, double y)
+    {
+        if (!ReferenceEquals(admission.View, this) || !admission.ToggleIntent || !IsCurrentCheckAdmission(admission))
+            return false;
+        return IsCheckMarkerHit(admission.Geometry, x, y);
+    }
 
     internal object? CaptureRowInputPressAdmission(ControlCoordinator root, ListViewRow row, bool pointer,
         double? x, double? y, bool shift, bool control, bool alt, bool super)
@@ -1245,8 +1246,15 @@ public partial class ListView
         {
             if (x is not double pointerX || y is not double pointerY ||
                 !root.PrepareOwnedInputPressRelease(row, identity, pointerX, pointerY)) return true;
+            if (!root.TryGetSourcePointerForOwner(row, pointerX, pointerY,
+                out double sourceX, out double sourceY))
+            {
+                root.CancelInput(reconciliation: true);
+                return true;
+            }
             if (_rowInputCapture is { } current && ReferenceEquals(current.OperationIdentity, capture.OperationIdentity))
-                ReleasePointerRowInput(root, capture.OperationIdentity, pointerX, pointerY, root.ActiveInputDisableStampForOwner);
+                ReleasePointerRowInput(root, capture.OperationIdentity, pointerX, pointerY,
+                    sourceX, sourceY, root.ActiveInputDisableStampForOwner);
             return true;
         }
         if (root.EnsureCurrentForInput() && IsActiveRowInputCurrent(root, row, owner, capture.OperationIdentity))
@@ -1315,11 +1323,13 @@ public partial class ListView
         return continuationCurrent();
     }
 
-    internal bool ReleasePointerRowInput(ControlCoordinator root, object expectedIdentity, double x, double y,
+    internal bool ReleasePointerRowInput(ControlCoordinator root, object expectedIdentity,
+        double hostX, double hostY, double sourceX, double sourceY,
         ControlCoordinator.DisableRevisionStamp? disableStamp)
     {
         if (_rowInputCapture is not { IsSpace: false } capture || !ReferenceEquals(capture.OperationIdentity, expectedIdentity)) return false;
-        ListViewRowInputRetirement? retired = RetireRowInput(root, capture, ControlCoordinator.InputOwner.Mouse, disableStamp, pointerX: x, pointerY: y,
+        ListViewRowInputRetirement? retired = RetireRowInput(root, capture, ControlCoordinator.InputOwner.Mouse, disableStamp,
+            pointerX: hostX, pointerY: hostY,
             requireFocusedRow: false);
         if (retired is not { } release) return true;
         ListViewRowInputCapture receipt = release.Capture;
@@ -1333,9 +1343,9 @@ public partial class ListView
         if (!ActionCurrent()) return true;
         try { if (!root.EnsureCurrentForInput()) return true; }
         catch (ObjectDisposedException) when (root.IsDisposedForOwner) { return true; }
-        if (!ActionCurrent() || root.IsInputLayoutDirtyForOwner || !root.IsPointerTargetHit(receipt.Row, x, y)) return true;
+        if (!ActionCurrent() || root.IsInputLayoutDirtyForOwner || !root.IsPointerTargetHit(receipt.Row, hostX, hostY)) return true;
 
-        ListViewCheckAdmission? checkAdmission = receipt.CheckAdmission is { } admittedCheck && IsCheckMarkerHit(admittedCheck, x, y)
+        ListViewCheckAdmission? checkAdmission = receipt.CheckAdmission is { } admittedCheck && IsCheckMarkerHit(admittedCheck, sourceX, sourceY)
             ? admittedCheck : null;
         if (checkAdmission is not null)
         {
@@ -1597,7 +1607,7 @@ public partial class ListView
         admission = null!;
         if (!CheckBoxes || !Owns(item) || !ReferenceEquals(row.Owner, this) || !ReferenceEquals(row.Item, item))
             return false;
-        bool toggleIntent = !pointer || IsCheckMarkerHit(geometry, x, y, hasHostViewport, hostViewport);
+        bool toggleIntent = !pointer || IsCheckMarkerHit(geometry, x, y);
         admission = new(this, item, row, _revision, _columnWidths, CheckBoxes, item.RawIsChecked, geometry, toggleIntent,
             AttachmentVersion, _lifecycleGeneration, _eligibilityGeneration, row.AttachmentVersion, row.EligibilityGeneration,
             inputRevision, focusRevision, interactionGeneration, hasHostViewport, hostViewport, usesBlockLayout, layoutViewport,

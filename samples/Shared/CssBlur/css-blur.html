@@ -1,0 +1,79 @@
+<style>
+  #css-blur { width: 800px; height: 500px; box-sizing: border-box; padding: 18px; background-color: #101827; color: #f1f5fa; }
+  #blur-title { display: block; width: 764px; height: 26px; color: #f3f8fc; font-size: 22px; font-weight: bold; }
+  #blur-help { display: block; width: 764px; height: 20px; margin-top: 4px; color: #c5d3e0; }
+  #blur-toolbar { display: flex; flex-direction: row; align-items: center; gap: 6px; width: 764px; height: 38px; margin-top: 8px; margin-bottom: 8px; }
+  #control-blur, #backdrop-blur, #blur-off, #move-edge, #resize-panel { display: block; height: 36px; box-sizing: border-box; padding: 8px 4px; appearance: none; border-radius: 7px; color: #f5f8fb; }
+  #control-blur { width: 112px; background-color: #315a83; border: 1px solid #527da7; }
+  #backdrop-blur { width: 128px; background-color: #245f69; border: 1px solid #438b91; }
+  #blur-off { width: 52px; background-color: #38475a; border: 1px solid #5a6a7d; }
+  #move-edge { width: 100px; background-color: #594b72; border: 1px solid #806d9c; }
+  #resize-panel { width: 82px; background-color: #594b72; border: 1px solid #806d9c; }
+  #blur-status { display: block; flex-grow: 1; flex-basis: 0px; min-width: 0px; height: 30px; box-sizing: border-box; padding: 6px 10px; border-radius: 7px; background-color: #1b2a3b; color: #d9e8f5; }
+  #demo-host { position: relative; display: block; width: 764px; height: 344px; border-radius: 12px; background-color: #121e2b; }
+  #blur-art { position: absolute; z-index: 1; top: 12px; left: 642px; display: block; width: 106px; height: 56px; opacity: 0.82; }
+  #blur-art-back, #blur-art-front { position: absolute; display: block; width: 44px; height: 34px; border-radius: 8px; }
+  #blur-art-back { top: 10px; left: 12px; background-color: #ef8a5b; transform: scale(1.12); }
+  #blur-art-front { top: 10px; left: 46px; background-color: #52c2bd; opacity: 0.72; filter: blur(0.8px); transform: scale(-1.12, 1.08); border-top-left-radius: 1px; border-top-right-radius: 12px; border-bottom-right-radius: 12px; border-bottom-left-radius: 12px; }
+  #build-output { width: 764px; height: 344px; }
+  #build-log { display: block; width: 748px; height: 840px; padding: 8px; box-sizing: border-box; }
+  .log-row { display: block; width: 732px; height: 48px; box-sizing: border-box; padding: 12px 16px; }
+  .log-row label { display: block; width: 700px; height: 24px; font-size: 16px; font-weight: 600; }
+  .log-row-blue { background-color: #174b70; color: #e8f6ff; }
+  .log-row-amber { background-color: #895419; color: #fff1d7; }
+  .log-row-teal { background-color: #12635f; color: #e2fffa; }
+  .log-row-plum { background-color: #693467; color: #ffedff; }
+  .log-row-cyan { background-color: #176f8d; color: #e4fbff; }
+  #blur-panel { position: absolute; z-index: 2; top: 52px; left: 138px; display: block; width: 488px; height: 230px; box-sizing: border-box; padding: 18px; border: 1px solid rgba(203, 228, 248, 0.82); border-radius: 18px; background-color: rgba(14, 29, 46, 0.76); color: #f5f9fd; }
+  #blur-panel.control-mode { filter: blur(1.5px); }
+  #blur-panel.backdrop-mode { backdrop-filter: blur(8px); }
+  #blur-panel.edge-position { top: 102px; left: 258px; }
+  #blur-panel.large-panel { top: 44px; left: 112px; width: 540px; height: 250px; }
+  #blur-panel.large-panel.edge-position { top: 94px; left: 218px; }
+  #panel-heading { display: block; width: 450px; height: 28px; color: #ffffff; font-size: 20px; font-weight: bold; }
+  #panel-copy { display: block; width: 450px; height: 52px; margin-top: 8px; color: #e2edf6; }
+  #panel-detail { display: block; width: 450px; height: 42px; margin-top: 8px; color: #bed1e1; }
+  #panel-chip { display: block; width: 112px; height: 28px; margin-top: 10px; box-sizing: border-box; padding: 5px 10px; border-radius: 14px; background-color: rgba(65, 139, 169, 0.8); color: #ffffff; }
+</style>
+<div id="css-blur">
+  <label id="blur-title">CSS blur: control and backdrop</label>
+  <label id="blur-help">Choose what blurs, then move the rounded panel over the coloured build log.</label>
+  <div id="blur-toolbar">
+    <button id="control-blur" type="button" onclick="control-blur">Control blur</button>
+    <button id="backdrop-blur" type="button" onclick="backdrop-blur">Backdrop blur</button>
+    <button id="blur-off" type="button" onclick="blur-off">Off</button>
+    <button id="move-edge" type="button" onclick="move-edge">Move edge</button>
+    <button id="resize-panel" type="button" onclick="resize-panel">Resize</button>
+    <label id="blur-status">Backdrop blur: text sharp.</label>
+  </div>
+  <div id="demo-host">
+    <div id="build-output" data-gubb-scrollpanel="true" data-gubb-viewport-height="344">
+      <div id="build-log">
+        <div class="log-row log-row-blue"><label id="css-blur-scroll-witness">Build output: 4 tasks</label></div>
+        <div class="log-row log-row-amber"><label>2 tasks completed</label></div>
+        <div class="log-row log-row-teal"><label>Waiting for package</label></div>
+        <div class="log-row log-row-plum"><label>Verification pending</label></div>
+        <div class="log-row log-row-cyan"><label>Ready to continue</label></div>
+        <div class="log-row log-row-blue"><label>Compile shared controls</label></div>
+        <div class="log-row log-row-amber"><label>Check generated resources</label></div>
+        <div class="log-row log-row-teal"><label>Run hosted sample checks</label></div>
+        <div class="log-row log-row-plum"><label>Review renderer output</label></div>
+        <div class="log-row log-row-cyan"><label>Build complete</label></div>
+        <div class="log-row log-row-blue"><label>Build output: 4 tasks</label></div>
+        <div class="log-row log-row-amber"><label>2 tasks completed</label></div>
+        <div class="log-row log-row-teal"><label>Waiting for package</label></div>
+        <div class="log-row log-row-plum"><label>Verification pending</label></div>
+        <div class="log-row log-row-cyan"><label>Ready to continue</label></div>
+        <div class="log-row log-row-blue"><label>Compile shared controls</label></div>
+        <div class="log-row log-row-amber"><label>Check generated resources</label></div>
+      </div>
+    </div>
+    <div id="blur-art"><div id="blur-art-back"></div><div id="blur-art-front"></div></div>
+    <div id="blur-panel" class="backdrop-mode">
+      <label id="panel-heading">Rounded translucent panel</label>
+      <label id="panel-copy">Control blur softens this panel. Backdrop blur softens the coloured log behind it.</label>
+      <label id="panel-detail">The log scrolls in every mode. The panel stays in this area.</label>
+      <label id="panel-chip">In-window only</label>
+    </div>
+  </div>
+</div>

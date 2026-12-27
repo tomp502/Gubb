@@ -9,7 +9,7 @@ public sealed class SuppliedThemeLazyInitialisationTests
 {
     private static readonly string[] SuppliedThemeFields =
     [
-        "GubbLightSheet", "GubbDarkSheet", "WindowsXpBlueSheet", "Windows7Sheet"
+        "GubbLightSheet", "GubbDarkSheet", "GubbDarkModernSheet", "WindowsXpBlueSheet", "Windows7Sheet"
     ];
 
     [Test]
@@ -38,6 +38,17 @@ public sealed class SuppliedThemeLazyInitialisationTests
             "A separately constructed sheet must not acquire the supplied singleton identity.");
         foreach (string field in SuppliedThemeFields.Where(field => field != "WindowsXpBlueSheet"))
             Assert.That(first.IsValueCreated(field), Is.False, $"{field} must remain cold after XP classification.");
+
+        object firstModernDark = first.GetTheme("GubbDarkModern");
+        Assert.That(first.GetTheme("GubbDarkModern"), Is.SameAs(firstModernDark));
+        Assert.That(first.GetIdentityName(firstModernDark), Is.EqualTo("Gubb Dark (Modern)"));
+        Assert.That(first.GetThemeAppearance(firstModernDark), Is.EqualTo("Dark"));
+        Assert.That(first.IsValueCreated("GubbDarkSheet"), Is.False,
+            "Selecting Gubb Dark (Modern) must not load Gubb Dark.");
+
+        object firstDark = first.GetTheme("GubbDark");
+        Assert.That(firstModernDark, Is.Not.SameAs(firstDark),
+            "Gubb Dark (Modern) must have its own supplied-theme identity and sheet instance.");
     }
 
     private sealed class LoadedGubbAssembly : IDisposable
@@ -77,6 +88,9 @@ public sealed class SuppliedThemeLazyInitialisationTests
         internal string? GetIdentityName(object sheet) =>
             (string?)_themes.GetMethod("GetIdentityName", BindingFlags.NonPublic | BindingFlags.Static)!
                 .Invoke(null, [sheet]);
+
+        internal string GetThemeAppearance(object sheet) =>
+            _styleSheet.GetProperty("ThemeAppearance", BindingFlags.Public | BindingFlags.Instance)!.GetValue(sheet)!.ToString()!;
 
         internal object CreateStyleSheetCopy(object source)
         {

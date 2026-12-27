@@ -73,17 +73,34 @@ public sealed class CssColourAndDeclarationCoverageTests
         var target = Element("target");
         root.AddChild(target);
         var registry = CompiledUiRegistry.CreateDefault();
-        BorderRadiusTransition parsedTransition = CssSelectedValueParser.ParseBorderRadiusTransition("background-color 0.25s linear");
+        TransitionList parsedTransition = CssSelectedValueParser.ParseTransitionList("background-color 0.25s linear");
         object outline = Deferred(registry, "outline", "2px solid #123456");
         root.SetStyleSheets([new StyleSheet([new StyleRule(".target", outline)])]);
         var resolver = new StyleResolver();
 
         resolver.Update(root);
 
-        Assert.That(parsedTransition.TransitionsBackgroundColor, Is.True);
-        Assert.That(parsedTransition.DurationSeconds, Is.EqualTo(0.25));
-        Assert.That(resolver.GetEffective(target, StyleProperties.Outline), Is.EqualTo(new OutlineStyle(2, new RgbColor(18, 52, 86))));
+        Assert.That(parsedTransition.Single().Property, Is.EqualTo(TransitionProperty.BackgroundColor));
+        Assert.That(parsedTransition.Single().DurationSeconds, Is.EqualTo(0.25));
+        Assert.That(resolver.GetEffective(target, StyleProperties.Outline),
+            Is.EqualTo(new OutlineStyle(2, new RgbaColor(18, 52, 86, 255))));
         Assert.That(root.StyleDiagnostics, Is.Empty);
+    }
+
+    [TestCase("border-radius 1s linear,")]
+    [TestCase(", border-radius 1s linear")]
+    [TestCase("border-radius 1s linear,, background-color 1s ease")]
+    public void Transition_list_rejects_empty_items(string value) =>
+        Assert.Throws<FormatException>(() => CssSelectedValueParser.ParseTransitionList(value));
+
+    [Test]
+    public void Transition_list_parses_millisecond_duration_and_ease_out()
+    {
+        TransitionEntry entry = CssSelectedValueParser.ParseTransitionList("background-color 80ms ease-out").Single();
+
+        Assert.That(entry.Property, Is.EqualTo(TransitionProperty.BackgroundColor));
+        Assert.That(entry.DurationSeconds, Is.EqualTo(0.08));
+        Assert.That(entry.Easing, Is.EqualTo(TransitionEasing.EaseOut));
     }
 
     [Test]
@@ -91,6 +108,109 @@ public sealed class CssColourAndDeclarationCoverageTests
     {
         Assert.Throws<FormatException>(() => CssSelectedValueParser.Parse("outline", "1em solid red"));
         Assert.That(CssSelectedValueParser.Parse("outline", "none").Value, Is.EqualTo("none"));
+    }
+
+    [TestCase("rgba(12, 34, 56, 0)", 0)]
+    [TestCase("rgba(12, 34, 56, 0.5)", 128)]
+    [TestCase("#0c2238", 255)]
+    public void Foreground_parser_preserves_zero_partial_and_opaque_alpha(string authored, byte alpha)
+    {
+        CompiledValue parsed = CssSelectedValueParser.Parse("color", authored);
+
+        Assert.That(parsed.Value, Is.EqualTo(new RgbaColor(12, 34, 56, alpha)));
+    }
+
+    [Test]
+    public void Compiled_foreground_and_border_alpha_survive_codec_and_currentcolor_resolution()
+    {
+        var declarations = new[]
+        {
+            new CompiledStyleValue("--accent", StyleKeyword.Value,
+                CompiledValue.From("rgba(12, 34, 56, 0.5)"),
+                DeclarationKind: CompiledStyleDeclarationKind.CustomProperty),
+            new CompiledStyleValue("color", StyleKeyword.Value,
+                CompiledValue.From("var(--accent)"),
+                DeclarationKind: CompiledStyleDeclarationKind.DeferredLonghand)
+        };
+        var description = new CompiledUiDescription([new CompiledNodeDefinition("element")],
+        [
+            new CompiledStyleRule(Selector.Parse(".parent"), declarations),
+            new CompiledStyleRule(Selector.Parse(".child"),
+            [
+                new CompiledStyleValue("border-top-width", StyleKeyword.Value,
+                    CompiledValue.From("3px"), DeclarationKind: CompiledStyleDeclarationKind.DeferredLonghand),
+                new CompiledStyleValue("border-top-style", StyleKeyword.Value,
+                    CompiledValue.From("solid"), DeclarationKind: CompiledStyleDeclarationKind.DeferredLonghand),
+                new CompiledStyleValue("border-top-color", StyleKeyword.Value,
+                    CompiledValue.From("currentColor"), DeclarationKind: CompiledStyleDeclarationKind.DeferredLonghand),
+                new CompiledStyleValue("border-left-width", StyleKeyword.Value,
+                    CompiledValue.From("2px"), DeclarationKind: CompiledStyleDeclarationKind.DeferredLonghand),
+                new CompiledStyleValue("border-left-style", StyleKeyword.Value,
+                    CompiledValue.From("solid"), DeclarationKind: CompiledStyleDeclarationKind.DeferredLonghand),
+                new CompiledStyleValue("border-left-color", StyleKeyword.Value,
+                    CompiledValue.From("var(--accent)"), DeclarationKind: CompiledStyleDeclarationKind.DeferredLonghand)
+            ]),
+            new CompiledStyleRule(Selector.Parse(".transparent"),
+            [
+                new CompiledStyleValue("border-top-width", StyleKeyword.Value,
+                    CompiledValue.From("3px"), DeclarationKind: CompiledStyleDeclarationKind.DeferredLonghand),
+                new CompiledStyleValue("border-top-style", StyleKeyword.Value,
+                    CompiledValue.From("solid"), DeclarationKind: CompiledStyleDeclarationKind.DeferredLonghand),
+                new CompiledStyleValue("border-top-color", StyleKeyword.Value,
+                    CompiledValue.From("rgba(90, 80, 70, 0)"),
+                    DeclarationKind: CompiledStyleDeclarationKind.DeferredLonghand)
+            ])
+        ]);
+        using var stream = new MemoryStream();
+        CompiledUiCodec.Write(stream, description);
+        stream.Position = 0;
+        CompiledUiDescription decoded = CompiledUiCodec.Read(stream);
+        StyleSheet sheet = CompiledUiLoader.LoadStyleSheet(decoded);
+        var root = new UiRoot();
+        UiElement parent = Element("parent");
+        UiElement child = Element("child");
+        UiElement transparent = Element("transparent");
+        parent.AddChild(child);
+        root.AddChild(parent);
+        root.AddChild(transparent);
+        root.SetStyleSheets([sheet]);
+        new StyleResolver().Update(root);
+
+        Assert.That(child.TryGetEffectiveStyle(StyleProperties.Color, out EffectiveStyle<RgbaColor> inherited), Is.True);
+        Assert.That(inherited.Value, Is.EqualTo(new RgbaColor(12, 34, 56, 128)));
+        Assert.That(DrawingStyleCapture.CaptureBoxDecoration(child)!.Top,
+            Is.EqualTo(new CapturedBorderEdge(3, new RgbaColor(12, 34, 56, 128))));
+        Assert.That(DrawingStyleCapture.CaptureBoxDecoration(child)!.Left,
+            Is.EqualTo(new CapturedBorderEdge(2, new RgbaColor(12, 34, 56, 128))));
+        Assert.That(DrawingStyleCapture.CaptureBoxDecoration(transparent)!.Top,
+            Is.EqualTo(new CapturedBorderEdge(3, new RgbaColor(90, 80, 70, 0))));
+    }
+
+    [Test]
+    public void Box_shadow_compiles_round_trips_and_resolves_through_the_normal_cascade()
+    {
+        const string authored = "0 6px 18px rgba(0, 0, 0, 0.32)";
+        CompiledValue value = CssSelectedValueParser.Parse("box-shadow", authored);
+        var description = new CompiledUiDescription([new CompiledNodeDefinition("element")],
+        [
+            new CompiledStyleRule(Selector.Parse(".shadowed"),
+            [
+                new CompiledStyleValue("box-shadow", StyleKeyword.Value, value,
+                    DeclarationKind: CompiledStyleDeclarationKind.DeferredLonghand)
+            ])
+        ]);
+        using var stream = new MemoryStream();
+        CompiledUiCodec.Write(stream, description);
+        stream.Position = 0;
+        CompiledUiDescription decoded = CompiledUiCodec.Read(stream);
+        StyleSheet sheet = CompiledUiLoader.LoadStyleSheet(decoded);
+        var root = new UiRoot();
+        UiElement target = Element("shadowed");
+        root.AddChild(target);
+        root.SetStyleSheets([sheet]);
+        new StyleResolver().Update(root);
+
+        Assert.That(DrawingStyleCapture.CaptureBoxDecoration(target)!.Shadow, Is.EqualTo(BoxShadow.Parse(authored)));
     }
 
     private static RgbaColor ParseBackground(string value) => (RgbaColor)CssSelectedValueParser.Parse("background-color", value).Value!;
@@ -183,8 +303,8 @@ public sealed class ContainerWidthStyleCoverageTests
     {
         root.SetStyleSheets([new StyleSheet([
             StyleRule.ForContainerWidth(".target", Selector.Parse(".target"), [
-                new StyleDeclaration<RgbColor>(StyleProperties.Color,
-                    StyleValue<RgbColor>.From(new RgbColor(20, 40, 60)))
+                new StyleDeclaration<RgbaColor>(StyleProperties.Color,
+                    StyleValue<RgbaColor>.From(new RgbaColor(20, 40, 60, 255)))
             ], new ContainerWidthCondition(minWidth: 100))
         ])]);
 
@@ -203,8 +323,8 @@ public sealed class ContainerWidthStyleCoverageTests
         root.AddChild(MakeTarget());
         root.SetStyleSheets([new StyleSheet([
             StyleRule.ForContainerWidth(".target", Selector.Parse(".target"), [
-                new StyleDeclaration<RgbColor>(StyleProperties.Color,
-                    StyleValue<RgbColor>.From(new RgbColor(20, 40, 60)))
+                new StyleDeclaration<RgbaColor>(StyleProperties.Color,
+                    StyleValue<RgbaColor>.From(new RgbaColor(20, 40, 60, 255)))
             ], new ContainerWidthCondition(minWidth: 100))
         ])]);
 
@@ -235,23 +355,23 @@ public sealed class ContainerWidthStyleCoverageTests
         root.SetStyleSheets([new StyleSheet([
             Rule(".inner", new StyleDeclaration<LayoutLength>(LayoutProperties.Width,
                 StyleValue<LayoutLength>.From(LayoutLength.Pixels(150)))),
-            Rule(".target", new StyleDeclaration<RgbColor>(StyleProperties.Color,
-                StyleValue<RgbColor>.From(new RgbColor(0, 0, 255)))),
+            Rule(".target", new StyleDeclaration<RgbaColor>(StyleProperties.Color,
+                StyleValue<RgbaColor>.From(new RgbaColor(0, 0, 255, 255)))),
             StyleRule.ForContainerWidth(".inner", Selector.Parse(".inner"), [
                 new StyleDeclaration<LayoutLength>(LayoutProperties.Width,
                     StyleValue<LayoutLength>.From(LayoutLength.Pixels(200)))
             ], new ContainerWidthCondition(minWidth: 300)),
             StyleRule.ForContainerWidth(".target", Selector.Parse(".target"), [
-                new StyleDeclaration<RgbColor>(StyleProperties.Color,
-                    StyleValue<RgbColor>.From(new RgbColor(255, 0, 0)))
+                new StyleDeclaration<RgbaColor>(StyleProperties.Color,
+                    StyleValue<RgbaColor>.From(new RgbaColor(255, 0, 0, 255)))
             ], new ContainerWidthCondition(minWidth: 200))
         ])]);
 
         var resolver = new StyleResolver();
         resolver.Update(root, 600, 200);
-        Assert.That(resolver.GetEffective(narrowTarget, StyleProperties.Color), Is.EqualTo(new RgbColor(0, 0, 255)),
+        Assert.That(resolver.GetEffective(narrowTarget, StyleProperties.Color), Is.EqualTo(new RgbaColor(0, 0, 255, 255)),
             "The 250px outer container must not replace the nearer 150px inner container when its condition fails.");
-        Assert.That(resolver.GetEffective(wideTarget, StyleProperties.Color), Is.EqualTo(new RgbColor(255, 0, 0)),
+        Assert.That(resolver.GetEffective(wideTarget, StyleProperties.Color), Is.EqualTo(new RgbaColor(255, 0, 0, 255)),
             "The outer query changes the inner container to exactly 200px before its target is resolved.");
 
         LogicalBounds viewport = new(0, 0, 600, 200);
@@ -262,19 +382,19 @@ public sealed class ContainerWidthStyleCoverageTests
         Assert.That(hiddenRead.TryGetUnanimatedStyleBoxed(StyleProperties.Color, out _), Is.False,
             "A newly hidden branch clears its previously stored descendant styles.");
         Assert.That(resolver.ResolveHiddenStyle(root, hiddenRead, StyleProperties.Color,
-            new LogicalBounds(0, 0, 600, 200)).ValueUntyped, Is.EqualTo(new RgbColor(255, 0, 0)),
+            new LogicalBounds(0, 0, 600, 200)).ValueUntyped, Is.EqualTo(new RgbaColor(255, 0, 0, 255)),
             "A hidden read uses the completed width of its visible nearest container.");
 
         wideOuter.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(250));
         resolver.UpdateHosted(root, 600, 200, layoutViewportWidth: 600);
         root.PublishSharedLayout(BlockLayout.Calculate(root, viewport), viewport);
         Assert.That(resolver.ResolveHiddenStyle(root, hiddenRead, StyleProperties.Color,
-            new LogicalBounds(0, 0, 600, 200)).ValueUntyped, Is.EqualTo(new RgbColor(0, 0, 255)),
+            new LogicalBounds(0, 0, 600, 200)).ValueUntyped, Is.EqualTo(new RgbaColor(0, 0, 255, 255)),
             "A local width change updates the outer rule and the visible inner container before a hidden read.");
 
         wideTarget.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
         resolver.UpdateHosted(root, 600, 200, layoutViewportWidth: 600);
-        Assert.That(resolver.GetEffective(hiddenRead, StyleProperties.Color), Is.EqualTo(new RgbColor(0, 0, 255)));
+        Assert.That(resolver.GetEffective(hiddenRead, StyleProperties.Color), Is.EqualTo(new RgbaColor(0, 0, 255, 255)));
     }
 
     private static UiElement MakeContainer(string className, double? width = null)
@@ -312,14 +432,14 @@ public sealed class CssCustomPropertyCoverageTests
         var child = Element("child");
         parent.AddChild(child); root.AddChild(parent);
         root.SetStyleSheets([new StyleSheet([
-            Rule(".parent", Custom("--accent", "hwb(240 0% 0%)")),
+            Rule(".parent", Custom("--accent", "hwb(240 0% 0% / 50%)")),
             Rule(".child", Deferred("color", "var(--accent)"))
         ])]);
         var resolver = new StyleResolver();
 
         resolver.Update(root);
 
-        Assert.That(resolver.GetEffective(child, StyleProperties.Color), Is.EqualTo(new RgbColor(0, 0, 255)));
+        Assert.That(resolver.GetEffective(child, StyleProperties.Color), Is.EqualTo(new RgbaColor(0, 0, 255, 128)));
         Assert.That(root.StyleDiagnostics, Is.Empty);
     }
 
@@ -333,7 +453,7 @@ public sealed class CssCustomPropertyCoverageTests
         new StyleResolver().Update(root);
 
         Assert.That(child.TryGetEffectiveStyle(StyleProperties.Color, out var style), Is.True);
-        Assert.That(style.Value, Is.EqualTo(new RgbColor(18, 52, 86)));
+        Assert.That(style.Value, Is.EqualTo(new RgbaColor(18, 52, 86, 255)));
         Assert.That(root.StyleDiagnostics, Is.Empty);
     }
 
@@ -345,15 +465,15 @@ public sealed class CssCustomPropertyCoverageTests
         target.Id = "target";
         root.AddChild(target);
         root.SetStyleSheets([new StyleSheet([
-            Rule(".target", new StyleDeclaration<RgbColor>(StyleProperties.Color,
-                StyleValue<RgbColor>.From(new RgbColor(170, 0, 1)))),
+            Rule(".target", new StyleDeclaration<RgbaColor>(StyleProperties.Color,
+                StyleValue<RgbaColor>.From(new RgbaColor(170, 0, 1, 255)))),
             Rule("#target", InitialCustom("--reset"), Deferred("color", "var(--reset, #123456)"))
         ])]);
 
         new StyleResolver().Update(root);
 
-        Assert.That(target.TryGetEffectiveStyle(StyleProperties.Color, out EffectiveStyle<RgbColor> effective), Is.True);
-        Assert.That(effective.Value, Is.EqualTo(new RgbColor(18, 52, 86)));
+        Assert.That(target.TryGetEffectiveStyle(StyleProperties.Color, out EffectiveStyle<RgbaColor> effective), Is.True);
+        Assert.That(effective.Value, Is.EqualTo(new RgbaColor(18, 52, 86, 255)));
         Assert.That(effective.Source.Origin, Is.EqualTo(StyleOrigin.Author));
         Assert.That(root.StyleDiagnostics, Is.Empty);
     }
@@ -366,20 +486,20 @@ public sealed class CssCustomPropertyCoverageTests
     public void UnsupportedCascadeResetAfterVariableSubstitutionReportsExactDiagnostic(string keyword, string canonicalKeyword)
     {
         var root = new UiRoot();
-        root.LocalStyle.Set(StyleProperties.Color, new RgbColor(18, 52, 86));
+        root.LocalStyle.Set(StyleProperties.Color, new RgbaColor(18, 52, 86, 255));
         var target = Element("target");
         target.Id = "target";
         root.AddChild(target);
         root.SetStyleSheets([new StyleSheet([
-            Rule(".target", new StyleDeclaration<RgbColor>(StyleProperties.Color,
-                StyleValue<RgbColor>.From(new RgbColor(1, 2, 3)))),
+            Rule(".target", new StyleDeclaration<RgbaColor>(StyleProperties.Color,
+                StyleValue<RgbaColor>.From(new RgbaColor(1, 2, 3, 255)))),
             Rule("#target", Custom("--reset", keyword, "rule:1:0"), Deferred("color", "var(--reset)", "rule:1:1"))
         ])]);
 
         new StyleResolver().Update(root);
 
-        Assert.That(target.TryGetEffectiveStyle(StyleProperties.Color, out EffectiveStyle<RgbColor> effective), Is.True);
-        Assert.That(effective.Value, Is.EqualTo(new RgbColor(18, 52, 86)),
+        Assert.That(target.TryGetEffectiveStyle(StyleProperties.Color, out EffectiveStyle<RgbaColor> effective), Is.True);
+        Assert.That(effective.Value, Is.EqualTo(new RgbaColor(18, 52, 86, 255)),
             "An unsupported winning reset must not restore the lower declaration.");
         Assert.That(effective.Source, Is.EqualTo(new StyleSource(StyleOrigin.Inherited, "#target", 1, 1, root)));
         StyleResolutionDiagnostic diagnostic = root.StyleDiagnostics.Single();
@@ -399,17 +519,17 @@ public sealed class CssCustomPropertyCoverageTests
         parent.AddChild(target);
         root.AddChild(parent);
         root.SetStyleSheets([new StyleSheet([
-            Rule(".parent", new StyleDeclaration<RgbColor>(StyleProperties.Color,
-                StyleValue<RgbColor>.From(new RgbColor(18, 52, 86)))),
-            Rule(".target", new StyleDeclaration<RgbColor>(StyleProperties.Color,
-                StyleValue<RgbColor>.From(new RgbColor(170, 0, 1)))),
+            Rule(".parent", new StyleDeclaration<RgbaColor>(StyleProperties.Color,
+                StyleValue<RgbaColor>.From(new RgbaColor(18, 52, 86, 255)))),
+            Rule(".target", new StyleDeclaration<RgbaColor>(StyleProperties.Color,
+                StyleValue<RgbaColor>.From(new RgbaColor(170, 0, 1, 255)))),
             Rule("#target", Custom("--invalid", "14px", "rule:2:0"), Deferred("color", "var(--invalid)", "rule:2:1"))
         ])]);
 
         new StyleResolver().Update(root);
 
-        Assert.That(target.TryGetEffectiveStyle(StyleProperties.Color, out EffectiveStyle<RgbColor> effective), Is.True);
-        Assert.That(effective.Value, Is.EqualTo(new RgbColor(18, 52, 86)));
+        Assert.That(target.TryGetEffectiveStyle(StyleProperties.Color, out EffectiveStyle<RgbaColor> effective), Is.True);
+        Assert.That(effective.Value, Is.EqualTo(new RgbaColor(18, 52, 86, 255)));
         Assert.That(effective.Source.Origin, Is.EqualTo(StyleOrigin.Inherited));
         Assert.That(effective.Source.InheritedFrom, Is.SameAs(parent));
         Assert.That(root.StyleDiagnostics, Has.Count.EqualTo(1));
@@ -430,7 +550,7 @@ public sealed class CssCustomPropertyCoverageTests
         var resolver = new StyleResolver();
         resolver.Update(root);
 
-        Assert.That(resolver.GetEffective(child, StyleProperties.Color), Is.EqualTo(new RgbColor(255, 0, 0)));
+        Assert.That(resolver.GetEffective(child, StyleProperties.Color), Is.EqualTo(new RgbaColor(255, 0, 0, 255)));
     }
 
     [TestCase(32, true)]
@@ -455,8 +575,8 @@ public sealed class CssCustomPropertyCoverageTests
         if (expectedValid)
         {
             Assert.That(root.StyleDiagnostics, Is.Empty);
-            Assert.That(target.TryGetEffectiveStyle(StyleProperties.Color, out EffectiveStyle<RgbColor> style), Is.True);
-            Assert.That(style.Value, Is.EqualTo(new RgbColor(18, 52, 86)));
+            Assert.That(target.TryGetEffectiveStyle(StyleProperties.Color, out EffectiveStyle<RgbaColor> style), Is.True);
+            Assert.That(style.Value, Is.EqualTo(new RgbaColor(18, 52, 86, 255)));
         }
         else
         {
@@ -528,11 +648,11 @@ public sealed class CssCustomPropertyCoverageTests
 
         resolver.Update(root);
 
-        Assert.That(resolver.GetEffective(fromA, StyleProperties.Color), Is.EqualTo(new RgbColor(170, 0, 1)));
-        Assert.That(resolver.GetEffective(fromB, StyleProperties.Color), Is.EqualTo(new RgbColor(170, 0, 2)));
-        Assert.That(resolver.GetEffective(fromC, StyleProperties.Color), Is.EqualTo(new RgbColor(170, 0, 3)));
-        Assert.That(resolver.GetEffective(fromSelf, StyleProperties.Color), Is.EqualTo(new RgbColor(170, 0, 0)));
-        Assert.That(resolver.GetEffective(fromSafe, StyleProperties.Color), Is.EqualTo(new RgbColor(18, 52, 86)));
+        Assert.That(resolver.GetEffective(fromA, StyleProperties.Color), Is.EqualTo(new RgbaColor(170, 0, 1, 255)));
+        Assert.That(resolver.GetEffective(fromB, StyleProperties.Color), Is.EqualTo(new RgbaColor(170, 0, 2, 255)));
+        Assert.That(resolver.GetEffective(fromC, StyleProperties.Color), Is.EqualTo(new RgbaColor(170, 0, 3, 255)));
+        Assert.That(resolver.GetEffective(fromSelf, StyleProperties.Color), Is.EqualTo(new RgbaColor(170, 0, 0, 255)));
+        Assert.That(resolver.GetEffective(fromSafe, StyleProperties.Color), Is.EqualTo(new RgbaColor(18, 52, 86, 255)));
         Assert.That(root.StyleDiagnostics, Is.Empty);
     }
 
@@ -543,14 +663,14 @@ public sealed class CssCustomPropertyCoverageTests
         var parent = Element("parent");
         var child = Element("child"); parent.AddChild(child); root.AddChild(parent);
         root.SetStyleSheets([new StyleSheet([
-            Rule(".parent", new StyleDeclaration<RgbColor>(StyleProperties.Color, StyleValue<RgbColor>.From(new RgbColor(20, 40, 60))), Custom("--bad", "14px")),
+            Rule(".parent", new StyleDeclaration<RgbaColor>(StyleProperties.Color, StyleValue<RgbaColor>.From(new RgbaColor(20, 40, 60, 255))), Custom("--bad", "14px")),
             Rule(".child", Deferred("color", "var(--bad)"))
         ])]);
         var resolver = new StyleResolver();
 
         resolver.Update(root);
 
-        Assert.That(resolver.GetEffective(child, StyleProperties.Color), Is.EqualTo(new RgbColor(20, 40, 60)));
+        Assert.That(resolver.GetEffective(child, StyleProperties.Color), Is.EqualTo(new RgbaColor(20, 40, 60, 255)));
         Assert.That(root.StyleDiagnostics, Has.Count.EqualTo(1));
         Assert.That(root.StyleDiagnostics[0].PropertyName, Is.EqualTo("color"));
     }
@@ -603,7 +723,7 @@ public sealed class CssCustomPropertyCoverageTests
         resolver.Update(root);
 
         Assert.That(child.TryGetEffectiveStyle(StyleProperties.Color, out var effective), Is.True);
-        Assert.That(effective.Value, Is.EqualTo(new RgbColor(0, 0, 255)));
+        Assert.That(effective.Value, Is.EqualTo(new RgbaColor(0, 0, 255, 255)));
         Assert.That(effective.Source.Selector, Is.EqualTo("#chosen"));
         Assert.That(effective.Source.Origin, Is.EqualTo(StyleOrigin.Author));
     }
@@ -787,8 +907,8 @@ public sealed class StyleReuseParityCoverageTests
         using var coordinator = new ControlCoordinator(root, static () => { }, styleViewport: viewport);
         coordinator.Update(viewport);
         Assert.That(root.TryGetLayoutBounds(target, out _), Is.True);
-        Assert.That(target.TryGetEffectiveStyle(StyleProperties.Color, out EffectiveStyle<RgbColor> initial), Is.True);
-        Assert.That(initial.Value, Is.EqualTo(new RgbColor(32, 48, 64)));
+        Assert.That(target.TryGetEffectiveStyle(StyleProperties.Color, out EffectiveStyle<RgbaColor> initial), Is.True);
+        Assert.That(initial.Value, Is.EqualTo(new RgbaColor(32, 48, 64, 255)));
 
         parent.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.None);
         coordinator.Update(viewport);
@@ -804,8 +924,8 @@ public sealed class StyleReuseParityCoverageTests
         root.SetStyleSheets([changed]);
         coordinator.Update(viewport);
 
-        Assert.That(target.TryGetEffectiveStyle(StyleProperties.Color, out EffectiveStyle<RgbColor> hidden), Is.True);
-        Assert.That(hidden.Value, Is.EqualTo(new RgbColor(80, 96, 112)));
+        Assert.That(target.TryGetEffectiveStyle(StyleProperties.Color, out EffectiveStyle<RgbaColor> hidden), Is.True);
+        Assert.That(hidden.Value, Is.EqualTo(new RgbaColor(80, 96, 112, 255)));
         Assert.That(hidden.Source.Origin, Is.EqualTo(StyleOrigin.Author));
         Assert.That(hidden.Source.Selector, Is.EqualTo(".target"));
         Assert.That(root.TryGetLayoutBounds(target, out _), Is.False,
@@ -817,8 +937,8 @@ public sealed class StyleReuseParityCoverageTests
         coordinator.Update(viewport);
         Assert.That(root.TryGetLayoutBounds(target, out LayoutBox revealed), Is.True);
         Assert.That(revealed.BorderBox.Width, Is.EqualTo(40));
-        Assert.That(target.TryGetEffectiveStyle(StyleProperties.Color, out EffectiveStyle<RgbColor> published), Is.True);
-        Assert.That(published.Value, Is.EqualTo(new RgbColor(80, 96, 112)));
+        Assert.That(target.TryGetEffectiveStyle(StyleProperties.Color, out EffectiveStyle<RgbaColor> published), Is.True);
+        Assert.That(published.Value, Is.EqualTo(new RgbaColor(80, 96, 112, 255)));
         Assert.That(published.Source.Origin, Is.EqualTo(StyleOrigin.Author));
         Assert.That(published.Source.Selector, Is.EqualTo(".target"));
     }
@@ -849,14 +969,14 @@ public sealed class StyleReuseParityCoverageTests
         root.AddChild(oldParent);
 
         using var coordinator = new ControlCoordinator(root, static () => { },
-            prepareText: static (_, _, fontSize, width, _) => new PreparedTextLayout(fontSize, width, fontSize, []),
-            prepareInline: static (_, _, fontSize, width, _, _, _) => new PreparedInlineTextLayout(
+            prepareText: static (_, _, fontSize, width, _, _) => new PreparedTextLayout(fontSize, width, fontSize, []),
+            prepareInline: static (_, _, fontSize, width, _, _, _, _) => new PreparedInlineTextLayout(
                 new PreparedTextLayout(fontSize, width, fontSize, []), new Dictionary<int, IReadOnlyList<LogicalBounds>>()),
             styleViewport: viewport);
         coordinator.Update(viewport);
 
-        Assert.That(label.TryGetEffectiveStyle(StyleProperties.Color, out EffectiveStyle<RgbColor> oldStyle), Is.True);
-        Assert.That(oldStyle.Value, Is.EqualTo(new RgbColor(32, 48, 64)));
+        Assert.That(label.TryGetEffectiveStyle(StyleProperties.Color, out EffectiveStyle<RgbaColor> oldStyle), Is.True);
+        Assert.That(oldStyle.Value, Is.EqualTo(new RgbaColor(32, 48, 64, 255)));
         Assert.That(oldStyle.Source, Is.EqualTo(new StyleSource(StyleOrigin.Inherited, InheritedFrom: oldParent)));
         Assert.That(root.TryGetLayoutBounds(label, out LayoutBox oldBounds), Is.True);
         Assert.That(oldBounds.BorderBox.Width, Is.EqualTo(100));
@@ -878,7 +998,7 @@ public sealed class StyleReuseParityCoverageTests
         Assert.That(freshWrapper.EffectivePropertyKeys, Is.Empty,
             "The wrapper has no resolved output before the hidden page's first update.");
         Assert.That(label.TryGetUnanimatedStyleBoxed(StyleProperties.Color, out IEffectiveStyle attachedOldStyle), Is.True);
-        Assert.That(attachedOldStyle.ValueUntyped, Is.EqualTo(new RgbColor(32, 48, 64)),
+        Assert.That(attachedOldStyle.ValueUntyped, Is.EqualTo(new RgbaColor(32, 48, 64, 255)),
             "The reused label still has its red stored colour before the first hidden update.");
         Assert.That(attachedOldStyle.Source, Is.EqualTo(new StyleSource(StyleOrigin.Inherited, InheritedFrom: oldParent)));
 
@@ -888,11 +1008,11 @@ public sealed class StyleReuseParityCoverageTests
             "The new wrapper has no stored style output and must not stop clearing below the hidden page.");
         Assert.That(label.TryGetUnanimatedStyleBoxed(StyleProperties.Color, out _), Is.False,
             "The first hidden update clears the reused label's old stored colour.");
-        Assert.That(label.TryGetEffectiveStyle(StyleProperties.Color, out EffectiveStyle<RgbColor> hidden), Is.True);
-        Assert.That(hidden.Value, Is.EqualTo(new RgbColor(80, 96, 112)));
+        Assert.That(label.TryGetEffectiveStyle(StyleProperties.Color, out EffectiveStyle<RgbaColor> hidden), Is.True);
+        Assert.That(hidden.Value, Is.EqualTo(new RgbaColor(80, 96, 112, 255)));
         Assert.That(hidden.Source, Is.EqualTo(new StyleSource(StyleOrigin.Inherited, InheritedFrom: freshWrapper)));
-        Assert.That(hiddenPage.TryGetEffectiveStyle(StyleProperties.Color, out EffectiveStyle<RgbColor> pageStyle), Is.True);
-        Assert.That(pageStyle.Value, Is.EqualTo(new RgbColor(80, 96, 112)));
+        Assert.That(hiddenPage.TryGetEffectiveStyle(StyleProperties.Color, out EffectiveStyle<RgbaColor> pageStyle), Is.True);
+        Assert.That(pageStyle.Value, Is.EqualTo(new RgbaColor(80, 96, 112, 255)));
         Assert.That(pageStyle.Source.Origin, Is.EqualTo(StyleOrigin.Author));
         Assert.That(pageStyle.Source.Selector, Is.EqualTo(".hidden-page"));
         Assert.That(root.TryGetLayoutBounds(label, out _), Is.False,
@@ -908,11 +1028,11 @@ public sealed class StyleReuseParityCoverageTests
         ])]);
         coordinator.Update(viewport);
 
-        Assert.That(label.TryGetEffectiveStyle(StyleProperties.Color, out EffectiveStyle<RgbColor> changedWhileHidden), Is.True);
-        Assert.That(changedWhileHidden.Value, Is.EqualTo(new RgbColor(112, 128, 144)));
+        Assert.That(label.TryGetEffectiveStyle(StyleProperties.Color, out EffectiveStyle<RgbaColor> changedWhileHidden), Is.True);
+        Assert.That(changedWhileHidden.Value, Is.EqualTo(new RgbaColor(112, 128, 144, 255)));
         Assert.That(changedWhileHidden.Source, Is.EqualTo(new StyleSource(StyleOrigin.Inherited, InheritedFrom: freshWrapper)));
-        Assert.That(hiddenPage.TryGetEffectiveStyle(StyleProperties.Color, out EffectiveStyle<RgbColor> changedPageStyle), Is.True);
-        Assert.That(changedPageStyle.Value, Is.EqualTo(new RgbColor(112, 128, 144)));
+        Assert.That(hiddenPage.TryGetEffectiveStyle(StyleProperties.Color, out EffectiveStyle<RgbaColor> changedPageStyle), Is.True);
+        Assert.That(changedPageStyle.Value, Is.EqualTo(new RgbaColor(112, 128, 144, 255)));
         Assert.That(changedPageStyle.Source.Origin, Is.EqualTo(StyleOrigin.Author));
         Assert.That(changedPageStyle.Source.Selector, Is.EqualTo(".hidden-page"));
         Assert.That(root.TryGetLayoutBounds(label, out _), Is.False);
@@ -924,8 +1044,8 @@ public sealed class StyleReuseParityCoverageTests
         Assert.That(root.TryGetLayoutBounds(label, out LayoutBox revealedBounds), Is.True);
         Assert.That(revealedBounds.BorderBox.Width, Is.EqualTo(100));
         Assert.That(revealedBounds.BorderBox.Height, Is.EqualTo(24));
-        Assert.That(label.TryGetEffectiveStyle(StyleProperties.Color, out EffectiveStyle<RgbColor> revealed), Is.True);
-        Assert.That(revealed.Value, Is.EqualTo(new RgbColor(112, 128, 144)));
+        Assert.That(label.TryGetEffectiveStyle(StyleProperties.Color, out EffectiveStyle<RgbaColor> revealed), Is.True);
+        Assert.That(revealed.Value, Is.EqualTo(new RgbaColor(112, 128, 144, 255)));
         Assert.That(revealed.Source, Is.EqualTo(new StyleSource(StyleOrigin.Inherited, InheritedFrom: freshWrapper)));
     }
 
@@ -951,8 +1071,8 @@ public sealed class StyleReuseParityCoverageTests
         parent.LocalStyle.Set(inherited, "parent");
         var viewport = new LogicalBounds(0, 0, 120, 80);
         using var coordinator = new ControlCoordinator(root, static () => { },
-            prepareText: static (_, _, fontSize, width, _) => new PreparedTextLayout(fontSize, width, fontSize, []),
-            prepareInline: static (_, _, fontSize, width, _, _, _) => new PreparedInlineTextLayout(
+            prepareText: static (_, _, fontSize, width, _, _) => new PreparedTextLayout(fontSize, width, fontSize, []),
+            prepareInline: static (_, _, fontSize, width, _, _, _, _) => new PreparedInlineTextLayout(
                 new PreparedTextLayout(fontSize, width, fontSize, []), new Dictionary<int, IReadOnlyList<LogicalBounds>>()),
             styleViewport: viewport);
         coordinator.Update(viewport);
@@ -976,36 +1096,36 @@ public sealed class StyleReuseParityCoverageTests
         var parent = new UiElement();
         var target = new UiElement();
         target.AddClass("target");
-        parent.LocalStyle.Set(StyleProperties.Color, new RgbColor(20, 40, 60));
+        parent.LocalStyle.Set(StyleProperties.Color, new RgbaColor(20, 40, 60, 255));
         parent.AddChild(target);
         root.AddChild(parent);
         var resolver = new StyleResolver();
 
         resolver.Update(root, 320, 200);
-        Assert.That(target.TryGetEffectiveStyle(StyleProperties.Color, out EffectiveStyle<RgbColor> first), Is.True);
-        Assert.That(first, Is.EqualTo(new EffectiveStyle<RgbColor>(new RgbColor(20, 40, 60),
+        Assert.That(target.TryGetEffectiveStyle(StyleProperties.Color, out EffectiveStyle<RgbaColor> first), Is.True);
+        Assert.That(first, Is.EqualTo(new EffectiveStyle<RgbaColor>(new RgbaColor(20, 40, 60, 255),
             new StyleSource(StyleOrigin.Inherited, InheritedFrom: parent))));
         Assert.That(target.TryGetUnanimatedStyleBoxed(StyleProperties.Color, out var firstBoxed), Is.True);
 
         resolver.Update(root, 320, 200);
-        Assert.That(target.TryGetEffectiveStyle(StyleProperties.Color, out EffectiveStyle<RgbColor> repeated), Is.True);
+        Assert.That(target.TryGetEffectiveStyle(StyleProperties.Color, out EffectiveStyle<RgbaColor> repeated), Is.True);
         Assert.That(repeated, Is.EqualTo(first));
         Assert.That(target.TryGetUnanimatedStyleBoxed(StyleProperties.Color, out var repeatedBoxed), Is.True);
         Assert.That(repeatedBoxed, Is.SameAs(firstBoxed), "An unchanged typed cascade keeps its effective-style snapshot.");
 
-        parent.LocalStyle.Set(StyleProperties.Color, new RgbColor(30, 50, 70));
+        parent.LocalStyle.Set(StyleProperties.Color, new RgbaColor(30, 50, 70, 255));
         resolver.Update(root, 320, 200);
-        Assert.That(target.TryGetEffectiveStyle(StyleProperties.Color, out EffectiveStyle<RgbColor> inherited), Is.True);
-        Assert.That(inherited.Value, Is.EqualTo(new RgbColor(30, 50, 70)));
+        Assert.That(target.TryGetEffectiveStyle(StyleProperties.Color, out EffectiveStyle<RgbaColor> inherited), Is.True);
+        Assert.That(inherited.Value, Is.EqualTo(new RgbaColor(30, 50, 70, 255)));
         Assert.That(inherited.Source, Is.EqualTo(new StyleSource(StyleOrigin.Inherited, InheritedFrom: parent)));
         AssertMatchesFreshResolver(root, target, inherited);
 
         var theme = new StyleSheet([new StyleRule(".target",
-            new StyleDeclaration<RgbColor>(StyleProperties.Color, StyleValue<RgbColor>.From(new RgbColor(1, 2, 3))))]);
+            new StyleDeclaration<RgbaColor>(StyleProperties.Color, StyleValue<RgbaColor>.From(new RgbaColor(1, 2, 3, 255))))]);
         root.SetThemeStyleSheets([theme]);
         resolver.Update(root, 320, 200);
-        Assert.That(target.TryGetEffectiveStyle(StyleProperties.Color, out EffectiveStyle<RgbColor> themed), Is.True);
-        Assert.That(themed.Value, Is.EqualTo(new RgbColor(1, 2, 3)));
+        Assert.That(target.TryGetEffectiveStyle(StyleProperties.Color, out EffectiveStyle<RgbaColor> themed), Is.True);
+        Assert.That(themed.Value, Is.EqualTo(new RgbaColor(1, 2, 3, 255)));
         Assert.That(themed.Source.Origin, Is.EqualTo(StyleOrigin.Theme));
         AssertMatchesFreshResolver(root, target, themed);
 
@@ -1013,8 +1133,8 @@ public sealed class StyleReuseParityCoverageTests
             Deferred("--accent", "#405060", CompiledStyleDeclarationKind.CustomProperty),
             Deferred("color", "var(--accent)", CompiledStyleDeclarationKind.DeferredLonghand))])]);
         resolver.Update(root, 320, 200);
-        Assert.That(target.TryGetEffectiveStyle(StyleProperties.Color, out EffectiveStyle<RgbColor> authored), Is.True);
-        Assert.That(authored.Value, Is.EqualTo(new RgbColor(64, 80, 96)));
+        Assert.That(target.TryGetEffectiveStyle(StyleProperties.Color, out EffectiveStyle<RgbaColor> authored), Is.True);
+        Assert.That(authored.Value, Is.EqualTo(new RgbaColor(64, 80, 96, 255)));
         Assert.That(authored.Source.Origin, Is.EqualTo(StyleOrigin.Author));
         AssertMatchesFreshResolver(root, target, authored);
 
@@ -1022,8 +1142,8 @@ public sealed class StyleReuseParityCoverageTests
             Deferred("--accent", "#506070", CompiledStyleDeclarationKind.CustomProperty),
             Deferred("color", "var(--accent)", CompiledStyleDeclarationKind.DeferredLonghand))])]);
         resolver.Update(root, 320, 200);
-        Assert.That(target.TryGetEffectiveStyle(StyleProperties.Color, out EffectiveStyle<RgbColor> changed), Is.True);
-        Assert.That(changed.Value, Is.EqualTo(new RgbColor(80, 96, 112)));
+        Assert.That(target.TryGetEffectiveStyle(StyleProperties.Color, out EffectiveStyle<RgbaColor> changed), Is.True);
+        Assert.That(changed.Value, Is.EqualTo(new RgbaColor(80, 96, 112, 255)));
         Assert.That(changed.Source.Origin, Is.EqualTo(StyleOrigin.Author));
         AssertMatchesFreshResolver(root, target, changed);
     }
@@ -1032,11 +1152,11 @@ public sealed class StyleReuseParityCoverageTests
         CompiledUiRegistry.CreateDefault().MakeDeclaration(new CompiledStyleValue(key, StyleKeyword.Value,
             CompiledValue.From(value), DeclarationKind: kind));
 
-    private static void AssertMatchesFreshResolver(UiRoot root, UiElement target, EffectiveStyle<RgbColor> actual)
+    private static void AssertMatchesFreshResolver(UiRoot root, UiElement target, EffectiveStyle<RgbaColor> actual)
     {
         var fresh = new StyleResolver();
         fresh.Update(root, 320, 200);
-        Assert.That(target.TryGetEffectiveStyle(StyleProperties.Color, out EffectiveStyle<RgbColor> expected), Is.True);
+        Assert.That(target.TryGetEffectiveStyle(StyleProperties.Color, out EffectiveStyle<RgbaColor> expected), Is.True);
         Assert.That(actual.Value, Is.EqualTo(expected.Value));
         Assert.That(actual.Source, Is.EqualTo(expected.Source));
     }

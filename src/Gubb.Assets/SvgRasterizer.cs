@@ -18,7 +18,7 @@ internal static class SvgRasterizer
     private const double MiterLimit = 4;
 
     internal static DecodedRasterImage Render(SvgViewport viewport, SvgPath[] paths, int width, int height,
-        RgbColor foreground, bool tint)
+        RgbaColor foreground, bool tint)
     {
         Transform transform = CreateTransform(viewport, width, height);
         int pixelCount = checked(width * height);
@@ -39,7 +39,7 @@ internal static class SvgRasterizer
                 var fillEdges = new List<Edge>();
                 foreach (Contour contour in contours)
                     AddContourEdges(contour.Points, close: true, fillEdges);
-                PaintShape(fillEdges, ResolvePaint(fill, foreground), width, height, coverage, layer, touched, budget);
+                PaintShape(fillEdges, ResolvePaint(fill, foreground, tint), width, height, coverage, layer, touched, budget);
             }
 
             if (path.Stroke is { A: > 0 } stroke && path.StrokeWidth > 0)
@@ -53,7 +53,7 @@ internal static class SvgRasterizer
                     var strokeEdges = new List<Edge>();
                     foreach (List<Point> outline in outlines)
                         AddPolygonEdges(outline, strokeEdges);
-                    PaintShape(strokeEdges, ResolvePaint(stroke, foreground), width, height, coverage, layer, touched, budget);
+                    PaintShape(strokeEdges, ResolvePaint(stroke, foreground, tint), width, height, coverage, layer, touched, budget);
                 }
             }
 
@@ -69,7 +69,7 @@ internal static class SvgRasterizer
                 pixels[offset] = foreground.R;
                 pixels[offset + 1] = foreground.G;
                 pixels[offset + 2] = foreground.B;
-                pixels[offset + 3] = ToByte(alpha * 255);
+                pixels[offset + 3] = ToByte(alpha * foreground.A);
                 continue;
             }
 
@@ -618,9 +618,10 @@ internal static class SvgRasterizer
         return (long)count * levels;
     }
 
-    private static RgbaPaint ResolvePaint(SvgPaint paint, RgbColor foreground) =>
+    private static RgbaPaint ResolvePaint(SvgPaint paint, RgbaColor foreground, bool tint) =>
         paint.CurrentColor
-            ? new RgbaPaint(foreground.R, foreground.G, foreground.B, paint.A)
+            ? new RgbaPaint(foreground.R, foreground.G, foreground.B,
+                tint ? byte.MaxValue : (byte)((paint.A * foreground.A + 127) / 255))
             : new RgbaPaint(paint.R, paint.G, paint.B, paint.A);
 
     private static void BlendPaint(float[] destination, int offset, RgbaPaint source, double coverage)

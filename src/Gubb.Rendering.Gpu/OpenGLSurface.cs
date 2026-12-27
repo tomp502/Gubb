@@ -7,7 +7,7 @@ using Gubb.UiPilot.Protocol;
 
 namespace Gubb.Rendering.Gpu;
 
-internal sealed unsafe class OpenGLSurface : IGpuSurface
+internal sealed unsafe partial class OpenGLSurface : IGpuSurface
 {
     private const uint VertexShader = 0x8B31;
     private const uint FragmentShader = 0x8B30;
@@ -17,6 +17,9 @@ internal sealed unsafe class OpenGLSurface : IGpuSurface
     private const uint Version = 0x1F02;
     private const uint Renderer = 0x1F01;
     private const uint Texture2D = 0x0DE1;
+    private const uint Framebuffer = 0x8D40;
+    private const uint ColorAttachment0 = 0x8CE0;
+    private const uint FramebufferComplete = 0x8CD5;
     private const uint Texture0 = 0x84C0;
     private const uint Rgba8 = 0x8058;
     private const uint R8 = 0x8229;
@@ -30,12 +33,14 @@ internal sealed unsafe class OpenGLSurface : IGpuSurface
     private const uint TextureMinFilter = 0x2801;
     private const uint TextureMagFilter = 0x2800;
     private const int Nearest = 0x2600;
+    private const int Linear = 0x2601;
     private const uint TextureWrapS = 0x2802;
     private const uint TextureWrapT = 0x2803;
     private const int ClampToEdge = 0x812F;
     private const uint Blend = 0x0BE2;
     private const uint SrcAlpha = 0x0302;
     private const uint OneMinusSrcAlpha = 0x0303;
+    private const uint One = 1;
     private const uint TriStrip = 0x0005;
 
     private const string VertexSource = """
@@ -86,14 +91,14 @@ internal sealed unsafe class OpenGLSurface : IGpuSurface
             if (size.x <= 0.0 || size.y <= 0.0 || p.x < roundedClipBounds.x || p.y < roundedClipBounds.y ||
                 p.x >= roundedClipBounds.x + size.x || p.y >= roundedClipBounds.y + size.y) return true;
             vec2 tl = clipTop.xy, tr = clipTop.zw, br = clipBottom.xy, bl = clipBottom.zw;
-            if (p.x < roundedClipBounds.x + tl.x && p.y < roundedClipBounds.y + tl.y)
-                return outsideEllipse(p, roundedClipBounds.xy + tl, tl);
-            if (p.x >= roundedClipBounds.x + size.x - tr.x && p.y < roundedClipBounds.y + tr.y)
-                return outsideEllipse(p, vec2(roundedClipBounds.x + size.x - tr.x, roundedClipBounds.y + tr.y), tr);
-            if (p.x >= roundedClipBounds.x + size.x - br.x && p.y >= roundedClipBounds.y + size.y - br.y)
-                return outsideEllipse(p, roundedClipBounds.xy + size - br, br);
-            if (p.x < roundedClipBounds.x + bl.x && p.y >= roundedClipBounds.y + size.y - bl.y)
-                return outsideEllipse(p, vec2(roundedClipBounds.x + bl.x, roundedClipBounds.y + size.y - bl.y), bl);
+            if (p.x < roundedClipBounds.x + tl.x && p.y < roundedClipBounds.y + tl.y &&
+                outsideEllipse(p, roundedClipBounds.xy + tl, tl)) return true;
+            if (p.x >= roundedClipBounds.x + size.x - tr.x && p.y < roundedClipBounds.y + tr.y &&
+                outsideEllipse(p, vec2(roundedClipBounds.x + size.x - tr.x, roundedClipBounds.y + tr.y), tr)) return true;
+            if (p.x >= roundedClipBounds.x + size.x - br.x && p.y >= roundedClipBounds.y + size.y - br.y &&
+                outsideEllipse(p, roundedClipBounds.xy + size - br, br)) return true;
+            if (p.x < roundedClipBounds.x + bl.x && p.y >= roundedClipBounds.y + size.y - bl.y &&
+                outsideEllipse(p, vec2(roundedClipBounds.x + bl.x, roundedClipBounds.y + size.y - bl.y), bl)) return true;
             return false;
         }
         void main() {
@@ -145,6 +150,7 @@ internal sealed unsafe class OpenGLSurface : IGpuSurface
     private readonly int _borderBottomLocation;
     private readonly int _sourceTextureLocation;
     private uint _program;
+    private uint _layerProgram;
     private uint _vertexArray;
     private int _width;
     private int _height;
@@ -169,6 +175,7 @@ internal sealed unsafe class OpenGLSurface : IGpuSurface
             _context.MakeCurrent();
             _gl = new GlApi(_context.GetProcAddress);
             _program = CreateProgram();
+            _layerProgram = CreateLayerProgram();
             _boundsLocation = Location("bounds");
             _viewportLocation = Location("viewport");
             _colourLocation = Location("colour");
@@ -282,6 +289,10 @@ internal sealed unsafe class OpenGLSurface : IGpuSurface
         {
             _glyphTextures.Clear();
             _imageTextures.Clear();
+            ReleaseLayers();
+            _boundLayer = null;
+            _gl.BindFramebuffer(Framebuffer, 0);
+            _gl.Viewport(0, 0, _width, _height);
         }
     }
 
@@ -293,6 +304,11 @@ internal sealed unsafe class OpenGLSurface : IGpuSurface
             CompleteSurfaceCapture(capture, null, replayFailure);
         _glyphTextures.Clear();
         _imageTextures.Clear();
+        ReleaseLayers();
+        _boundLayer = null;
+        _gl.BindFramebuffer(Framebuffer, 0);
+        _gl.Viewport(0, 0, _width, _height);
+        _drawing = false;
     }
 
     public Task<TestingSurfacePixels> CaptureSurfacePixelsAsync(CancellationToken token)
@@ -574,6 +590,7 @@ internal sealed unsafe class OpenGLSurface : IGpuSurface
             _context.MakeCurrent();
             _glyphTextures.Clear();
             _imageTextures.Clear();
+            ReleaseLayers();
             if (_vertexArray != 0)
             {
                 uint vertexArray = _vertexArray;
@@ -581,6 +598,8 @@ internal sealed unsafe class OpenGLSurface : IGpuSurface
             }
             if (_program != 0)
                 _gl.DeleteProgram(_program);
+            if (_layerProgram != 0)
+                _gl.DeleteProgram(_layerProgram);
         }
         finally
         {
@@ -594,6 +613,7 @@ internal sealed unsafe class OpenGLSurface : IGpuSurface
         internal readonly delegate* unmanaged[Cdecl]<float, float, float, float, void> ClearColor;
         internal readonly delegate* unmanaged[Cdecl]<uint, void> Clear;
         internal readonly delegate* unmanaged[Cdecl]<uint, void> Enable;
+        internal readonly delegate* unmanaged[Cdecl]<uint, void> Disable;
         internal readonly delegate* unmanaged[Cdecl]<uint, uint, uint, uint, void> BlendFuncSeparate;
         internal readonly delegate* unmanaged[Cdecl]<uint, void> UseProgram;
         internal readonly delegate* unmanaged[Cdecl]<uint, int, int, void> DrawArrays;
@@ -626,6 +646,12 @@ internal sealed unsafe class OpenGLSurface : IGpuSurface
         internal readonly delegate* unmanaged[Cdecl]<int, uint*, void> GenVertexArrays;
         internal readonly delegate* unmanaged[Cdecl]<int, uint*, void> DeleteVertexArrays;
         internal readonly delegate* unmanaged[Cdecl]<uint, void> BindVertexArray;
+        internal readonly delegate* unmanaged[Cdecl]<int, uint*, void> GenFramebuffers;
+        internal readonly delegate* unmanaged[Cdecl]<int, uint*, void> DeleteFramebuffers;
+        internal readonly delegate* unmanaged[Cdecl]<uint, uint, void> BindFramebuffer;
+        internal readonly delegate* unmanaged[Cdecl]<uint, uint, uint, uint, int, void> FramebufferTexture2D;
+        internal readonly delegate* unmanaged[Cdecl]<uint, uint> CheckFramebufferStatus;
+        internal readonly delegate* unmanaged[Cdecl]<uint, int, int, int, int, int, int, int, void> CopyTexSubImage2D;
 
         internal GlApi(Func<string, nint> getProcAddress)
         {
@@ -633,6 +659,7 @@ internal sealed unsafe class OpenGLSurface : IGpuSurface
             ClearColor = (delegate* unmanaged[Cdecl]<float, float, float, float, void>)Load(getProcAddress, "glClearColor");
             Clear = (delegate* unmanaged[Cdecl]<uint, void>)Load(getProcAddress, "glClear");
             Enable = (delegate* unmanaged[Cdecl]<uint, void>)Load(getProcAddress, "glEnable");
+            Disable = (delegate* unmanaged[Cdecl]<uint, void>)Load(getProcAddress, "glDisable");
             BlendFuncSeparate = (delegate* unmanaged[Cdecl]<uint, uint, uint, uint, void>)Load(getProcAddress, "glBlendFuncSeparate");
             UseProgram = (delegate* unmanaged[Cdecl]<uint, void>)Load(getProcAddress, "glUseProgram");
             DrawArrays = (delegate* unmanaged[Cdecl]<uint, int, int, void>)Load(getProcAddress, "glDrawArrays");
@@ -665,6 +692,12 @@ internal sealed unsafe class OpenGLSurface : IGpuSurface
             GenVertexArrays = (delegate* unmanaged[Cdecl]<int, uint*, void>)Load(getProcAddress, "glGenVertexArrays");
             DeleteVertexArrays = (delegate* unmanaged[Cdecl]<int, uint*, void>)Load(getProcAddress, "glDeleteVertexArrays");
             BindVertexArray = (delegate* unmanaged[Cdecl]<uint, void>)Load(getProcAddress, "glBindVertexArray");
+            GenFramebuffers = (delegate* unmanaged[Cdecl]<int, uint*, void>)Load(getProcAddress, "glGenFramebuffers");
+            DeleteFramebuffers = (delegate* unmanaged[Cdecl]<int, uint*, void>)Load(getProcAddress, "glDeleteFramebuffers");
+            BindFramebuffer = (delegate* unmanaged[Cdecl]<uint, uint, void>)Load(getProcAddress, "glBindFramebuffer");
+            FramebufferTexture2D = (delegate* unmanaged[Cdecl]<uint, uint, uint, uint, int, void>)Load(getProcAddress, "glFramebufferTexture2D");
+            CheckFramebufferStatus = (delegate* unmanaged[Cdecl]<uint, uint>)Load(getProcAddress, "glCheckFramebufferStatus");
+            CopyTexSubImage2D = (delegate* unmanaged[Cdecl]<uint, int, int, int, int, int, int, int, void>)Load(getProcAddress, "glCopyTexSubImage2D");
         }
 
         private static nint Load(Func<string, nint> getProcAddress, string name) =>

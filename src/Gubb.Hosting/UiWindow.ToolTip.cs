@@ -820,10 +820,12 @@ public sealed partial class UiWindow
 
         internal TestingToolTipAppearance? ReadAppearance()
         {
-            if (_disposed || !_label.TryGetEffectiveStyle(StyleProperties.Color, out EffectiveStyle<RgbColor> foreground) ||
+            if (_disposed || !_label.TryGetEffectiveStyle(StyleProperties.Color, out EffectiveStyle<RgbaColor> foreground) ||
                 !_label.TryGetEffectiveStyle(StyleProperties.BackgroundColor, out EffectiveStyle<RgbaColor?> background) ||
                 background.Value is not { } fill) return null;
-            string foregroundText = $"#{foreground.Value.R:X2}{foreground.Value.G:X2}{foreground.Value.B:X2}";
+            string foregroundText = foreground.Value.A == byte.MaxValue
+                ? $"#{foreground.Value.R:X2}{foreground.Value.G:X2}{foreground.Value.B:X2}"
+                : $"#{foreground.Value.R:X2}{foreground.Value.G:X2}{foreground.Value.B:X2}{foreground.Value.A:X2}";
             string backgroundText = fill.A == byte.MaxValue
                 ? $"#{fill.R:X2}{fill.G:X2}{fill.B:X2}"
                 : $"#{fill.R:X2}{fill.G:X2}{fill.B:X2}{fill.A:X2}";

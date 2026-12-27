@@ -1,27 +1,80 @@
 <style>
-  #transition-box { display: block; width: 240px; height: 96px; background-color: #315d92; border-radius: 0px; transition: border-radius 1s linear; }
-  #transition-box:hover { border-radius: 40px; }
-  #transition-hit { display: block; width: 240px; height: 96px; background-color: transparent; color: #ffffff; }
-  #colour-transition-box { display: block; width: 240px; height: 48px; box-sizing: border-box; background-color: transparent; border: 2px solid #cf5f8f; transition: background-color 1s linear; }
-  #colour-transition-box:hover { background-color: #cf5f8f; }
-  #colour-transition-hit { display: block; width: 100%; height: 100%; box-sizing: border-box; padding: 12px; color: #7d2d52; }
-  #colour-transition-box:hover #colour-transition-hit { color: #ffffff; }
-  #inert-action { display: block; width: 240px; height: 48px; box-sizing: border-box; margin-top: 8px; margin-bottom: 8px; appearance: none; color: #ffffff; background-color: #315d92; border: 2px solid #203f67; border-radius: 8px; transition: background-color 1s linear; }
-  #inert-action:focus { background-color: #cf5f8f; }
-  #save-status { display: block; width: 240px; box-sizing: border-box; padding: 10px; background-color: #fff8fb; color: #6c2949; }
+  #css-transitions { width: 800px; height: 500px; box-sizing: border-box; padding: 20px; background-color: #101827; color: #f1f5fa; }
+  #main-panel { display: block; width: 760px; height: 208px; box-sizing: border-box; padding: 16px; border-radius: 12px; background-color: #173858; }
+  #main-heading-row { display: flex; flex-direction: row; align-items: center; width: 728px; height: 28px; margin-bottom: 4px; }
+  #transform-heading { display: block; flex-grow: 1; flex-basis: 0px; height: 26px; margin: 0px; color: #f4f8fc; font-size: 20px; font-weight: bold; }
+  #save-status { display: block; width: 84px; height: 28px; box-sizing: border-box; padding: 5px 10px; border-radius: 8px; background-color: #d9e9f7; color: #254563; }
   #save-status.saved { animation: saved-flash 700ms ease-out; }
-  #instructions, #colour-transition-label, #field-label, #transition-field, #save-action { display: block; }
-  @keyframes saved-flash { from { background-color: #fff8fb; } to { background-color: #cf5f8f; } }
+  @keyframes saved-flash { from { background-color: #d9e9f7; } to { background-color: #ed8eb5; } }
+  #save-instructions { display: block; width: 728px; height: 24px; margin-bottom: 4px; color: #c2d2e1; }
+  #save-panel { width: 728px; height: 96px; }
+  #save-content { display: block; width: 714px; box-sizing: border-box; padding-top: 6px; }
+  #save-row { display: flex; flex-direction: row; align-items: center; width: 714px; height: 48px; }
+  #save-origin { display: block; width: 160px; min-width: 160px; height: 44px; box-sizing: border-box; color: #9fb2c7; }
+  #save-slot-area { position: relative; display: block; width: 160px; height: 0px; }
+  #save-slot { position: absolute; top: 0px; left: 0px; display: block; width: 160px; height: 44px; box-sizing: border-box; padding: 12px; }
+  #save-action { display: block; width: 160px; height: 44px; box-sizing: border-box; appearance: none; color: #ffffff; background-color: #347fc1; border: 2px solid #28679f; border-radius: 8px; transform: translateX(175px); transition: transform 180ms ease, background-color 1s linear; }
+  #save-action:hover { background-color: #d94f8a; }
+  #save-action:active { transform: translateX(175px) scale(0.94); }
+  #save-action:focus { outline: 3px solid #f1a2c2; outline-offset: 2px; }
+  #steady-action { display: block; width: 128px; min-width: 128px; height: 44px; margin-left: 185px; box-sizing: border-box; appearance: none; color: #d2dce7; background-color: #334256; border: 1px solid #4e6279; border-radius: 8px; }
+  #save-caption-line { display: flex; flex-direction: row; align-items: center; gap: 8px; width: 714px; height: 20px; margin-top: 6px; }
+  #save-caption-mark { display: block; width: 4px; height: 14px; flex-shrink: 0; background-color: #ed8eb5; }
+  #save-caption { display: block; flex-grow: 1; flex-basis: 0px; min-width: 0px; height: 20px; color: #c2d2e1; }
+  #save-details { display: block; width: 714px; height: 54px; box-sizing: border-box; margin-top: 36px; padding: 10px; border-radius: 8px; background-color: #203a55; color: #c2d2e1; }
+  #lower-panels { display: flex; flex-direction: row; align-items: flex-start; gap: 16px; width: 760px; height: 236px; margin-top: 16px; }
+  #hover-panel, #keyboard-panel { display: block; width: 372px; height: 236px; box-sizing: border-box; padding: 16px; border-radius: 12px; }
+  #hover-panel { background-color: #1b2b42; }
+  #keyboard-panel { background-color: #193440; }
+  #hover-heading, #keyboard-heading { display: block; width: 340px; height: 24px; margin: 0px 0px 4px; color: #f4f8fc; font-size: 18px; font-weight: bold; }
+  #hover-instructions, #pink-instructions, #focus-instructions { display: block; width: 340px; height: 20px; color: #b9c8d7; }
+  #transition-stage { position: relative; display: block; width: 340px; height: 72px; margin-top: 6px; background-image: linear-gradient(90deg, #d7e4ef 0%, #d7e4ef 50%, #829fb8 50%, #829fb8 100%); border-radius: 8px; }
+  #transition-box { position: absolute; top: 8px; left: 20px; width: 300px; height: 56px; box-sizing: border-box; background-color: #315d92; border: 3px solid #203f67; border-radius: 0px; box-shadow: 0px 2px 4px 0px #172633; opacity: 0.72; transition: border-radius 700ms ease-out, background-color 500ms ease, border-color 900ms ease-out, box-shadow 1s ease, opacity 650ms ease; }
+  #transition-box:hover { background-color: #477db4; border-color: #f4ca73; border-radius: 20px; box-shadow: 0px 8px 12px 2px #172633; opacity: 1; }
+  #transition-hit { display: block; width: 100%; height: 100%; box-sizing: border-box; padding: 16px 10px; background-color: transparent; color: #ffffff; }
+  #pink-instructions { margin-top: 8px; }
+  #colour-transition-box { display: block; width: 340px; height: 40px; box-sizing: border-box; margin-top: 4px; background-color: transparent; border: 2px solid #e782ac; border-radius: 8px; transition: background-color 1s linear; }
+  #colour-transition-box:hover { background-color: #d94f8a; }
+  #colour-transition-hit { display: block; width: 100%; height: 100%; box-sizing: border-box; padding: 8px 12px; color: #f4dce7; }
+  #colour-transition-box:hover #colour-transition-hit { color: #ffffff; }
+  #typing-label { display: block; width: 340px; height: 20px; margin-top: 4px; color: #b9c8d7; }
+  #transition-field { display: block; width: 340px; height: 40px; box-sizing: border-box; padding: 8px 10px; background-color: #101e2c; color: #f1f5fa; border: 1px solid #587082; border-radius: 8px; }
+  #focus-instructions { margin-top: 8px; }
+  #inert-action { display: block; width: 340px; height: 40px; box-sizing: border-box; margin-top: 4px; appearance: none; color: #ffffff; background-color: #347fc1; border: 2px solid #28679f; border-radius: 8px; transition: background-color 1s linear; }
+  #inert-action:focus { background-color: #d94f8a; }
 </style>
-<div id="css-transitions" style="padding: 16px;">
-  <h1 id="title">CSS transitions</h1>
-  <label id="instructions">Hover the blue box to round its corners and the outlined rectangle to fade its background from transparent to pink. Tab to the lower button for a blue-to-pink fade; type in the text field while a box is hovered. Resize the window, then minimise and restore it.</label>
-  <div id="transition-box"><label id="transition-hit">Hover over this fixed 240 × 96 pixel box.</label></div>
-  <label id="colour-transition-label">Transparent-to-pink background fade on hover</label>
-  <div id="colour-transition-box"><label id="colour-transition-hit">Hover over this outlined rectangle</label></div>
-  <label id="field-label" for="transition-field">Text field beside the box</label>
-  <input id="transition-field" type="text" placeholder="Type while the box is hovered">
-  <button id="inert-action">Tab here for a one-second blue-to-pink fade</button>
-  <button id="save-action" type="button" onclick="toggle-save">Play save status</button>
-  <label id="save-status">Ready</label>
+<div id="css-transitions">
+  <div id="main-panel">
+    <div id="main-heading-row">
+      <label id="transform-heading">Translate and scale</label>
+      <label id="save-status">Ready</label>
+    </div>
+    <label id="save-instructions">Hover Play save status to turn it pink. Hold it down to shrink it.</label>
+    <div id="save-panel" data-gubb-scrollpanel="true" data-gubb-viewport-height="96">
+      <div id="save-content">
+        <div id="save-row">
+          <div id="save-origin"><div id="save-slot-area"><label id="save-slot">Original slot</label></div><button id="save-action" type="button" onclick="toggle-save">Play save status</button></div>
+          <button id="steady-action" type="button">Stay put</button>
+        </div>
+        <div id="save-caption-line"><div id="save-caption-mark"></div><label id="save-caption">The button sits 175px to the right of its original slot. Scroll here to test clipping.</label></div>
+        <label id="save-details">Scroll down to reveal this note.</label>
+      </div>
+    </div>
+  </div>
+  <div id="lower-panels">
+    <div id="hover-panel">
+      <label id="hover-heading">Hover effects</label>
+      <label id="hover-instructions">Move the pointer over each box.</label>
+      <div id="transition-stage"><div id="transition-box"><label id="transition-hit">Round the corners and fade in</label></div></div>
+      <label id="pink-instructions">Hover the outlined area to fill it pink.</label>
+      <div id="colour-transition-box"><label id="colour-transition-hit">Pink hover area</label></div>
+    </div>
+    <div id="keyboard-panel">
+      <label id="keyboard-heading">Keyboard focus</label>
+      <label id="focus-instructions">Type here, then tab to Focus me.</label>
+      <label id="typing-label" for="transition-field">Message</label>
+      <input id="transition-field" type="text" placeholder="Your message">
+      <button id="inert-action">Focus me</button>
+    </div>
+  </div>
 </div>

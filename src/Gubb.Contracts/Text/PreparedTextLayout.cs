@@ -3,8 +3,11 @@ using Gubb.Styling;
 
 namespace Gubb.Drawing;
 
-internal delegate PreparedTextLayout PlainTextPreparer(string text, string? fontFamily, double fontSize, double availableWidth, FontWeight weight = FontWeight.Normal);
-internal delegate PreparedInlineTextLayout InlineTextPreparer(IReadOnlyList<InlineTextRun> runs, string? fontFamily, double fontSize, double availableWidth, TextAlignment alignment, WhiteSpaceMode whiteSpace, FontWeight weight = FontWeight.Normal);
+internal delegate PreparedTextLayout PlainTextPreparer(string text, string? fontFamily, double fontSize, double availableWidth,
+    FontWeight weight = default, TextSpacing spacing = default);
+internal delegate PreparedInlineTextLayout InlineTextPreparer(IReadOnlyList<InlineTextRun> runs, string? fontFamily, double fontSize,
+    double availableWidth, TextAlignment alignment, WhiteSpaceMode whiteSpace, FontWeight weight = default,
+    TextSpacing spacing = default);
 
 internal readonly record struct PreparedGlyph(uint Index, double XAdvance, double YAdvance, double XOffset, double YOffset,
     int SourceCluster = 0, int OwnerSlot = 0, int FaceId = 0, double LogicalFontSize = 0, bool HasGlyph = true);
@@ -71,10 +74,14 @@ internal sealed class PreparedInlineTextLayout
 internal enum InlineRunKind { Text, ScopeEnter, ScopeExit, ForcedBreak }
 internal readonly record struct InlineTextRun(string Text, int OwnerSlot, bool ForcedBreak = false,
     InlineRunKind Kind = InlineRunKind.Text, string? FontFamily = null, double FontSize = 0,
-    IReadOnlyList<int>? Ancestors = null, FontWeight Weight = FontWeight.Normal, OverflowWrapMode OverflowWrap = OverflowWrapMode.Normal)
+    IReadOnlyList<int>? Ancestors = null, FontWeight Weight = default, OverflowWrapMode OverflowWrap = OverflowWrapMode.Normal,
+    TextSpacing Spacing = default)
 {
-    internal static InlineTextRun Scope(int ownerSlot, string? family, double size, IReadOnlyList<int> ancestors, bool enter, FontWeight weight = FontWeight.Normal) =>
-        new(string.Empty, ownerSlot, false, enter ? InlineRunKind.ScopeEnter : InlineRunKind.ScopeExit, family, size, ancestors, weight);
-    internal static InlineTextRun Break(int ownerSlot, string? family, double size, IReadOnlyList<int> ancestors, FontWeight weight = FontWeight.Normal) =>
-        new(string.Empty, ownerSlot, true, InlineRunKind.ForcedBreak, family, size, ancestors, weight);
+    internal static InlineTextRun Scope(int ownerSlot, string? family, double size, IReadOnlyList<int> ancestors, bool enter,
+        FontWeight weight = default, TextSpacing spacing = default) =>
+        new(string.Empty, ownerSlot, false, enter ? InlineRunKind.ScopeEnter : InlineRunKind.ScopeExit, family, size, ancestors, weight,
+            Spacing: spacing);
+    internal static InlineTextRun Break(int ownerSlot, string? family, double size, IReadOnlyList<int> ancestors,
+        FontWeight weight = default, TextSpacing spacing = default) =>
+        new(string.Empty, ownerSlot, true, InlineRunKind.ForcedBreak, family, size, ancestors, weight, Spacing: spacing);
 }

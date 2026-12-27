@@ -685,6 +685,12 @@ public sealed class GubbTestWindow
         return _session.CaptureScreenshotAsync(cancellationToken);
     }
 
+    internal Task ActivateMainWindowForScreenshotAsync(CancellationToken cancellationToken = default)
+    {
+        if (_dialogToken is not null || _ownedWindowScope is not null) throw new NotSupportedException("Screenshot activation is available for the ordinary main window only.");
+        return _session.ActivateMainWindowForScreenshotAsync(cancellationToken);
+    }
+
     internal Task<GubbTestCaptionButtonReceipt> ReadCaptionButtonHitAsync(GubbTestCaptionButton button,
         CancellationToken cancellationToken = default)
     {

@@ -33,13 +33,13 @@ public sealed class XpBlueCaptionEdgeStateRegressionTests
         };
         FrameThemeBorder expected = button == 3
             ? pressed
-                ? new(new(new(158, 32, 37), 1), new(new(158, 32, 37), 1), new(new(247, 196, 187), 1), new(new(158, 32, 37), 1))
-                : new(Top: new(new(255, 241, 232), 1), Right: new(new(255, 241, 232), 1),
-                    Bottom: new(new(213, 109, 101), 1), Left: new(new(255, 241, 232), 1))
+                ? new(new(new RgbaColor(158, 32, 37, 255), 1), new(new RgbaColor(158, 32, 37, 255), 1), new(new RgbaColor(247, 196, 187, 255), 1), new(new RgbaColor(158, 32, 37, 255), 1))
+                : new(Top: new(new RgbaColor(255, 241, 232, 255), 1), Right: new(new RgbaColor(255, 241, 232, 255), 1),
+                    Bottom: new(new RgbaColor(213, 109, 101, 255), 1), Left: new(new RgbaColor(255, 241, 232, 255), 1))
             : pressed
-                ? new(new(new(22, 71, 155), 1), new(new(142, 188, 255), 1), new(new(182, 214, 255), 1), new(new(22, 71, 155), 1))
-                : new(Top: new(new(224, 240, 255), 1), Right: new(new(154, 197, 255), 1),
-                    Bottom: new(new(114, 155, 210), 1), Left: new(new(196, 221, 255), 1));
+                ? new(new(new RgbaColor(22, 71, 155, 255), 1), new(new RgbaColor(142, 188, 255, 255), 1), new(new RgbaColor(182, 214, 255, 255), 1), new(new RgbaColor(22, 71, 155, 255), 1))
+                : new(Top: new(new RgbaColor(224, 240, 255, 255), 1), Right: new(new RgbaColor(154, 197, 255, 255), 1),
+                    Bottom: new(new RgbaColor(114, 155, 210, 255), 1), Left: new(new RgbaColor(196, 221, 255, 255), 1));
         Assert.That(buttonPalette.Border, Is.EqualTo(expected));
 
         var bounds = new LogicalBounds(0, 0, width, height);
@@ -66,12 +66,13 @@ public sealed class XpBlueCaptionEdgeStateRegressionTests
         Assert.That(LastEdgeColour(area.X + area.Width - .5f, midY), Is.EqualTo(expected.Right?.Color),
             "Right edge midpoint colour.");
 
-        RgbColor? LastEdgeColour(float x, float y)
+        RgbaColor? LastEdgeColour(float x, float y)
         {
             VulkanFill? fill = drawing.Operations.OfType<VulkanFill>().LastOrDefault(candidate =>
                 candidate.A == 1f && Contains(candidate.Bounds, x, y) && Contains(candidate.Clip, x, y));
-            return fill is null ? null : new RgbColor(
-                (byte)Math.Round(fill.R * 255f), (byte)Math.Round(fill.G * 255f), (byte)Math.Round(fill.B * 255f));
+            return fill is null ? null : new RgbaColor(
+                (byte)Math.Round(fill.R * 255f), (byte)Math.Round(fill.G * 255f),
+                (byte)Math.Round(fill.B * 255f), byte.MaxValue);
         }
 
         static bool Contains(PixelBounds rectangle, float x, float y) =>

@@ -481,7 +481,7 @@ public sealed class DataGridBindingTests
     ];
 
     private static PreparedTextLayout MeasureText(string text, string? fontFamily, double fontSize,
-        double availableWidth, FontWeight weight = FontWeight.Normal)
+        double availableWidth, FontWeight weight = default, TextSpacing spacing = default)
     {
         double advance = fontSize * 0.55;
         var glyphs = text.Select((character, index) => new PreparedGlyph(character, advance, 0, 0, 0,
@@ -492,7 +492,7 @@ public sealed class DataGridBindingTests
     }
 
     private static TextContentMetrics MeasureMetrics(string text, string? fontFamily, double fontSize, bool wrap,
-        FontWeight weight = FontWeight.Normal, object? fontFamilyRequestIdentity = null, bool includeBaseline = false)
+        FontWeight weight = default, object? fontFamilyRequestIdentity = null, bool includeBaseline = false, TextSpacing spacing = default)
     {
         double width = text.Length * fontSize * 0.55;
         return new TextContentMetrics(width, width, fontSize * 1.2);

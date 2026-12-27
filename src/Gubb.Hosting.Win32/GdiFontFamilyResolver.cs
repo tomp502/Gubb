@@ -11,6 +11,7 @@ internal sealed class GdiFontFamilyResolver
     private const int MaximumReportedFallbacks = 32;
     private readonly ConditionalWeakTable<object, Resolution> _resolutions = new();
     private readonly HashSet<string> _reportedFallbacks = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, AvailableFontFaces> _availableFaces = new(StringComparer.OrdinalIgnoreCase);
 
     internal IReadOnlyList<string> EnumerateRepresentableFamilies(nint deviceContext)
     {
@@ -78,20 +79,85 @@ internal sealed class GdiFontFamilyResolver
 
         (string? resolvedFamily, bool success) = ResolveFamily(deviceContext, requestedFamily);
         _resolutions.Add(identity, new Resolution(resolvedFamily));
-        bool allFamiliesFailed = !success;
-        if (allFamiliesFailed)
+        if (!success) ReportFallback(requestedFamily, hasExplicitIdentity);
+        return resolvedFamily;
+    }
+
+    private void ReportFallback(string requestedFamily, bool hasExplicitIdentity)
+    {
+        if (hasExplicitIdentity)
+            Console.Error.WriteLine($"Gubb could not use requested font family '{Describe(requestedFamily)}'; drawing with the system UI font.");
+        else if (_reportedFallbacks.Count < MaximumReportedFallbacks)
         {
-            if (hasExplicitIdentity)
-                Console.Error.WriteLine($"Gubb could not use requested font family '{Describe(requestedFamily)}'; drawing with the system UI font.");
-            else if (_reportedFallbacks.Count < MaximumReportedFallbacks)
+            string description = Describe(requestedFamily);
+            if (RememberFallback(description))
+                Console.Error.WriteLine($"Gubb could not use requested font family '{description}'; drawing with the system UI font.");
+        }
+    }
+
+    internal ResolvedFontFace ResolveFace(nint deviceContext, string? requestedFamily, FontWeight requestedWeight,
+        object? requestIdentity, string defaultFamily)
+    {
+        string? resolvedFamily = Resolve(deviceContext, requestedFamily, requestIdentity);
+        resolvedFamily ??= defaultFamily;
+        return ResolveWeight(deviceContext, resolvedFamily, requestedWeight);
+    }
+
+    internal ResolvedFontFace ResolveWeight(nint deviceContext, string family, FontWeight requestedWeight)
+    {
+        AvailableFontFaces available = GetAvailableFaces(deviceContext, family);
+        FontWeight selectedWeight = requestedWeight.Match(available.Weights);
+        return available.Faces[Array.IndexOf(available.Weights, selectedWeight)];
+    }
+
+    private AvailableFontFaces GetAvailableFaces(nint deviceContext, string family)
+    {
+        if (_availableFaces.TryGetValue(family, out AvailableFontFaces? cached)) return cached;
+
+        var faces = new Dictionary<double, ResolvedFontFace>();
+        var query = new NativeMethods.LogFont { FaceName = family, CharacterSet = 1 };
+        Exception? callbackFailure = null;
+        NativeMethods.EnumFontFamExProc callback = (ref NativeMethods.LogFont actual, nint textMetric, uint fontType, nint parameter) =>
+        {
+            try
             {
-                string description = Describe(requestedFamily);
-                if (RememberFallback(description))
-                    Console.Error.WriteLine($"Gubb could not use requested font family '{description}'; drawing with the system UI font.");
+                if (string.Equals(actual.FaceName.Trim(), family, StringComparison.OrdinalIgnoreCase) &&
+                    actual.Weight is >= 1 and <= 1000)
+                    faces.TryAdd(actual.Weight, new ResolvedFontFace(family, new FontWeight(actual.Weight)));
+                return 1;
             }
+            catch (Exception error)
+            {
+                callbackFailure = error;
+                return 0;
+            }
+        };
+        NativeMethods.EnumFontFamiliesExW(deviceContext, ref query, callback, 0, 0);
+        GC.KeepAlive(callback);
+        if (callbackFailure is not null)
+            throw new InvalidOperationException("Font-weight enumeration failed inside its callback.", callbackFailure);
+
+        if (family.Equals("Segoe UI", StringComparison.OrdinalIgnoreCase))
+        {
+            AddNamedFace(deviceContext, faces, "Segoe UI Light", 300);
+            AddNamedFace(deviceContext, faces, "Segoe UI Semilight", 350);
+            AddNamedFace(deviceContext, faces, "Segoe UI Semibold", 600);
+            AddNamedFace(deviceContext, faces, "Segoe UI Black", 900);
         }
 
-        return resolvedFamily;
+        ResolvedFontFace[] resultFaces = faces.Values.OrderBy(face => face.Weight.Value).ToArray();
+        if (resultFaces.Length == 0)
+            throw new NotSupportedException($"GDI did not report a static weight for the available font family '{family}'.");
+        var result = new AvailableFontFaces(resultFaces, resultFaces.Select(face => face.Weight).ToArray());
+        _availableFaces.Add(family, result);
+        return result;
+    }
+
+    private static void AddNamedFace(nint deviceContext, Dictionary<double, ResolvedFontFace> faces, string family, double weight)
+    {
+        string? actualFamily = FindAvailableFamily(deviceContext, family);
+        if (actualFamily is not null)
+            faces[weight] = new ResolvedFontFace(actualFamily, new FontWeight(weight));
     }
 
     private static (string? Family, bool Success) ResolveFamily(nint deviceContext, string requestedFamily)
@@ -168,6 +234,7 @@ internal sealed class GdiFontFamilyResolver
     }
 
     private sealed record Resolution(string? Family);
+    private sealed record AvailableFontFaces(ResolvedFontFace[] Faces, FontWeight[] Weights);
 
     private static bool IsValidUtf16(string value)
     {
@@ -196,3 +263,5 @@ internal sealed class GdiFontFamilyResolver
         return result.ToString();
     }
 }
+
+internal readonly record struct ResolvedFontFace(string Family, FontWeight Weight);

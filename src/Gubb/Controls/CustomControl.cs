@@ -112,20 +112,27 @@ public sealed class CustomControlPaintInput
 /// <remarks>Lengths retain their <see cref="LayoutLength"/> units. Padding values are logical distances.</remarks>
 public sealed class CustomControlStyleSnapshot
 {
-    internal CustomControlStyleSnapshot(string? fontFamily, double fontSize, FontWeight fontWeight,
-        RgbColor color, RgbaColor? backgroundColor, double borderRadius,
+    internal CustomControlStyleSnapshot(string? fontFamily, double fontSize, FontWeight fontWeight, TextSpacing spacing,
+        RgbaColor color, RgbaColor? backgroundColor, double borderRadius, bool hasUniformBorderRadius,
+        double borderTopLeftRadius, double borderTopRightRadius, double borderBottomRightRadius, double borderBottomLeftRadius,
         LayoutLength width, LayoutLength height, LayoutLength minWidth, LayoutLength maxWidth,
         LayoutLength minHeight, LayoutLength maxHeight, double paddingLeft, double paddingRight,
         double paddingTop, double paddingBottom, LayoutLength borderTopWidth, LayoutLength borderRightWidth,
-        LayoutLength borderBottomWidth, LayoutLength borderLeftWidth, RgbColor? borderTopColor,
-        RgbColor? borderRightColor, RgbColor? borderBottomColor, RgbColor? borderLeftColor)
+        LayoutLength borderBottomWidth, LayoutLength borderLeftWidth, RgbaColor? borderTopColor,
+        RgbaColor? borderRightColor, RgbaColor? borderBottomColor, RgbaColor? borderLeftColor)
     {
         FontFamily = fontFamily;
         FontSize = fontSize;
         FontWeight = fontWeight;
+        Spacing = spacing;
         Color = color;
         BackgroundColor = backgroundColor;
         BorderRadius = borderRadius;
+        HasUniformBorderRadius = hasUniformBorderRadius;
+        BorderTopLeftRadius = borderTopLeftRadius;
+        BorderTopRightRadius = borderTopRightRadius;
+        BorderBottomRightRadius = borderBottomRightRadius;
+        BorderBottomLeftRadius = borderBottomLeftRadius;
         Width = width;
         Height = height;
         MinWidth = minWidth;
@@ -152,12 +159,23 @@ public sealed class CustomControlStyleSnapshot
     public double FontSize { get; }
     /// <summary>Gets the resolved font weight.</summary>
     public FontWeight FontWeight { get; }
+    internal TextSpacing Spacing { get; }
     /// <summary>Gets the resolved text colour.</summary>
-    public RgbColor Color { get; }
+    public RgbaColor Color { get; }
     /// <summary>Gets the optional resolved background colour, including alpha.</summary>
     public RgbaColor? BackgroundColor { get; }
-    /// <summary>Gets the resolved corner radius in logical units.</summary>
+    /// <summary>Gets the uniform resolved corner radius, or zero when the corners differ.</summary>
     public double BorderRadius { get; }
+    /// <summary>Gets whether <see cref="BorderRadius"/> represents all four corners.</summary>
+    public bool HasUniformBorderRadius { get; }
+    /// <summary>Gets the resolved top-left corner radius in logical units.</summary>
+    public double BorderTopLeftRadius { get; }
+    /// <summary>Gets the resolved top-right corner radius in logical units.</summary>
+    public double BorderTopRightRadius { get; }
+    /// <summary>Gets the resolved bottom-right corner radius in logical units.</summary>
+    public double BorderBottomRightRadius { get; }
+    /// <summary>Gets the resolved bottom-left corner radius in logical units.</summary>
+    public double BorderBottomLeftRadius { get; }
     /// <summary>Gets the resolved width constraint.</summary>
     public LayoutLength Width { get; }
     /// <summary>Gets the resolved height constraint.</summary>
@@ -187,13 +205,13 @@ public sealed class CustomControlStyleSnapshot
     /// <summary>Gets the resolved left border width.</summary>
     public LayoutLength BorderLeftWidth { get; }
     /// <summary>Gets the optional resolved top border colour.</summary>
-    public RgbColor? BorderTopColor { get; }
+    public RgbaColor? BorderTopColor { get; }
     /// <summary>Gets the optional resolved right border colour.</summary>
-    public RgbColor? BorderRightColor { get; }
+    public RgbaColor? BorderRightColor { get; }
     /// <summary>Gets the optional resolved bottom border colour.</summary>
-    public RgbColor? BorderBottomColor { get; }
+    public RgbaColor? BorderBottomColor { get; }
     /// <summary>Gets the optional resolved left border colour.</summary>
-    public RgbColor? BorderLeftColor { get; }
+    public RgbaColor? BorderLeftColor { get; }
 }
 
 /// <summary>Records supported drawing commands for a custom control's content.</summary>
@@ -234,10 +252,10 @@ public sealed class CustomDrawingBuilder
     /// <remarks>The image keeps its proportions and is centred within the rectangle. Without tinting, explicit SVG colours and PNG pixels retain their source colours. The captured command keeps this colour for later frame replay.</remarks>
     /// <exception cref="ArgumentNullException"><paramref name="image"/> is <see langword="null"/>.</exception>
     /// <exception cref="InvalidOperationException">The drawing capture has ended, is used from another thread or has no captured style values.</exception>
-    public void DrawImage(IconImage image, LogicalBounds bounds, bool tintWithCurrentColor, RgbColor foreground) =>
+    public void DrawImage(IconImage image, LogicalBounds bounds, bool tintWithCurrentColor, RgbaColor foreground) =>
         DrawImageCore(image, bounds, tintWithCurrentColor, foreground);
 
-    private void DrawImageCore(IconImage image, LogicalBounds bounds, bool tintWithCurrentColor, RgbColor? foreground)
+    private void DrawImageCore(IconImage image, LogicalBounds bounds, bool tintWithCurrentColor, RgbaColor? foreground)
     {
         VerifyOpen();
         ArgumentNullException.ThrowIfNull(image);
@@ -282,7 +300,7 @@ public sealed class CustomDrawingBuilder
     /// <param name="bottomBorderColour">An optional colour used for the bottom border edge.</param>
     /// <exception cref="ArgumentOutOfRangeException">A radius or border width is negative or non-finite.</exception>
     public void DrawRoundedBox(LogicalBounds bounds, double radius, RgbaColor? background, double borderWidth,
-        RgbColor? borderColour, RgbColor? bottomBorderColour)
+        RgbaColor? borderColour, RgbaColor? bottomBorderColour)
     {
         VerifyOpen();
         if (!double.IsFinite(radius) || radius < 0 || !double.IsFinite(borderWidth) || borderWidth < 0)
@@ -318,7 +336,7 @@ public sealed class CustomDrawingBuilder
         CustomControlStyleSnapshot styles = _styles;
         TextBoxGeometryPreparer prepareTextBox = _prepareTextBox;
         TextEditorGeometry geometry = prepareTextBox(text, styles.FontFamily, styles.FontSize,
-            isPassword: false, weight: styles.FontWeight);
+            isPassword: false, weight: styles.FontWeight, spacing: styles.Spacing);
         if (geometry.Lines.Count == 0) return;
         TextEditorLineGeometry line = geometry.Lines[0];
         var layout = new PreparedTextLayout(styles.FontSize, bounds.Width, geometry.LineHeight,
@@ -388,8 +406,8 @@ public sealed class CustomDrawingBuilder
 internal abstract record CustomDrawingCommand;
 internal sealed record CustomFillRectangle(LogicalBounds Bounds, RgbaColor Colour) : CustomDrawingCommand;
 internal sealed record CustomRoundedBox(LogicalBounds Bounds, double Radius, RgbaColor? Background,
-    double BorderWidth, RgbColor? BorderColour, RgbColor? BottomBorderColour) : CustomDrawingCommand;
-internal sealed record CustomDrawText(PreparedTextLayout Layout, RgbColor Foreground, LogicalBounds Bounds,
+    double BorderWidth, RgbaColor? BorderColour, RgbaColor? BottomBorderColour) : CustomDrawingCommand;
+internal sealed record CustomDrawText(PreparedTextLayout Layout, RgbaColor Foreground, LogicalBounds Bounds,
     TextAlignment Alignment) : CustomDrawingCommand;
 internal sealed record CustomDrawImage(CapturedIcon Image, LogicalBounds Bounds) : CustomDrawingCommand;
 internal sealed record CustomBaseContentMarker : CustomDrawingCommand;

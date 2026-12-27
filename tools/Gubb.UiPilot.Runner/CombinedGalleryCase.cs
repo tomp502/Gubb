@@ -32,7 +32,7 @@ internal static class CombinedGalleryCase
     ];
 
     private static readonly string[] PreviewThemes =
-        ["Gubb Light", "Gubb Dark", "Windows XP Blue", "Windows 7"];
+        ["Gubb Light", "Gubb Dark", "Windows XP Blue", "Windows 7", "Gubb Dark (Modern)"];
 
     internal static async Task RunAsync(GubbTestApp app, CancellationToken token)
     {

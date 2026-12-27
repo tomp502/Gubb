@@ -145,7 +145,7 @@ public class DropDownList : Control
         _selectedIndex = selectedIndex;
         _pendingCompiledLoad = pendingCompiledLoad;
         Tag = "select";
-        SetEffectiveStyleUntyped(StyleProperties.Color, new EffectiveStyle<RgbColor>(FrameworkStyleDefaults.Foreground, new StyleSource(StyleOrigin.Framework)));
+        SetEffectiveStyleUntyped(StyleProperties.Color, new EffectiveStyle<RgbaColor>(FrameworkStyleDefaults.Foreground, new StyleSource(StyleOrigin.Framework)));
         SetEffectiveStyleUntyped(StyleProperties.FontSize, new EffectiveStyle<double>(FrameworkFontSizeDeclaration.Value.Value, new StyleSource(StyleOrigin.Framework)));
     }
 
@@ -958,6 +958,7 @@ public class DropDownList : Control
     {
         VerifyOwnerThread();
         double font = EffectiveFontSize;
+        TextSpacing spacing = GetEffectiveTextSpacing(font);
         double reserve = (TryGetEffectiveStyle(StyleProperties.DropDownArrowWidth, out EffectiveStyle<double> arrow)
             ? arrow.Value : FrameworkStyleDefaults.DropDownArrowWidthValue) +
             (TryGetEffectiveStyle(StyleProperties.DropDownTextLeadingInset, out EffectiveStyle<double> leading)
@@ -967,7 +968,8 @@ public class DropDownList : Control
         double min = 0, max = 0, height = Math.Ceiling(font * 1.5 + 12);
         if (_selectedIndex >= 0 && context.MeasureText is { } measure)
         {
-            TextContentMetrics metrics = measure(_options[_selectedIndex].Text, ActiveFontFamily, font, wrap: false, ActiveFontWeight);
+            TextContentMetrics metrics = measure(_options[_selectedIndex].Text, ActiveFontFamily, font, wrap: false, ActiveFontWeight,
+                spacing: spacing);
             min = metrics.MinContentWidth;
             max = metrics.MaxContentWidth;
             height = Math.Max(height, metrics.LineHeight + 12);
@@ -978,9 +980,10 @@ public class DropDownList : Control
     internal override ControlDrawing CaptureDrawing(ControlDrawingCaptureContext context = default)
     {
         VerifyOwnerThread();
-        RgbColor foreground = TryGetEffectiveStyle(StyleProperties.Color, out EffectiveStyle<RgbColor> colour)
+        RgbaColor foreground = TryGetEffectiveStyle(StyleProperties.Color, out EffectiveStyle<RgbaColor> colour)
             ? colour.Value : FrameworkStyleDefaults.Foreground;
         double font = EffectiveFontSize;
+        TextSpacing spacing = GetEffectiveTextSpacing(font);
         string? family = ActiveFontFamily;
         FontWeight weight = ActiveFontWeight;
         RgbaColor? background = TryGetEffectiveStyle(StyleProperties.BackgroundColor, out EffectiveStyle<RgbaColor?> bg)
@@ -990,9 +993,7 @@ public class DropDownList : Control
         if (!context.SeparateBlockDecoration)
         {
             CapturedBoxDecoration? decoration = DrawingStyleCapture.CaptureBoxDecoration(this);
-            double radius = decoration?.Radius ??
-                (TryGetEffectiveStyle(StyleProperties.BorderRadius, out EffectiveStyle<double> effectiveRadius)
-                    ? effectiveRadius.Value : 0);
+            BorderRadii radii = decoration?.Radii ?? DrawingStyleCapture.GetBorderRadii(this);
             bool hasBorderGeometry = HasResolvedBorderGeometry(this);
             if (hasBorderGeometry)
             {
@@ -1009,37 +1010,41 @@ public class DropDownList : Control
                     new(1, EffectiveBorderColour(LayoutProperties.BorderLeftColor, foreground)),
                     new(1, EffectiveBorderColour(LayoutProperties.BorderRightColor, foreground)),
                     new(1, EffectiveBorderColour(LayoutProperties.BorderTopColor, foreground)),
-                    new(1, EffectiveBorderColour(LayoutProperties.BorderBottomColor, foreground)), radius);
+                    new(1, EffectiveBorderColour(LayoutProperties.BorderBottomColor, foreground)), radii);
             }
             if (context.HasFocus && TryGetEffectiveStyle(StyleProperties.Outline, out EffectiveStyle<OutlineStyle?> outline))
             {
                 if (outline.Value is { Width: > 0 } focus)
+                {
+                    RgbaColor focusColour = focus.Colour ?? foreground;
                     directBorder = new CapturedBoxDecoration(null,
-                        new(focus.Width, focus.Colour), new(focus.Width, focus.Colour),
-                        new(focus.Width, focus.Colour), new(focus.Width, focus.Colour), radius);
+                        new(focus.Width, focusColour), new(focus.Width, focusColour),
+                        new(focus.Width, focusColour), new(focus.Width, focusColour), radii);
+                }
                 else if (outline.Value is null && outline.Source.Origin == StyleOrigin.Initial)
                 {
-                    RgbColor focusColour = FrameworkStyleDefaults.FocusMarkColorFor(this);
+                    RgbaColor focusColour = FrameworkStyleDefaults.FocusMarkColorFor(this);
                     directBorder = new CapturedBoxDecoration(null,
-                        new(1, focusColour), new(1, focusColour), new(1, focusColour), new(1, focusColour), radius);
+                        new(1, focusColour), new(1, focusColour), new(1, focusColour), new(1, focusColour), radii);
                 }
             }
             else if (context.HasFocus)
             {
-                RgbColor focusColour = FrameworkStyleDefaults.FocusMarkColorFor(this);
+                RgbaColor focusColour = FrameworkStyleDefaults.FocusMarkColorFor(this);
                 directBorder = new CapturedBoxDecoration(null,
-                    new(1, focusColour), new(1, focusColour), new(1, focusColour), new(1, focusColour), radius);
+                    new(1, focusColour), new(1, focusColour), new(1, focusColour), new(1, focusColour), radii);
             }
         }
         return new DropDownListDrawing(_selectedIndex < 0 ? string.Empty : _options[_selectedIndex].Text,
             family, font, foreground, background, _isPressed, weight, directBorder,
             ArrowWidth: TryGetEffectiveStyle(StyleProperties.DropDownArrowWidth, out EffectiveStyle<double> arrowWidth) ? arrowWidth.Value : FrameworkStyleDefaults.DropDownArrowWidthValue,
             TextLeadingInset: TryGetEffectiveStyle(StyleProperties.DropDownTextLeadingInset, out EffectiveStyle<double> leadingInset) ? leadingInset.Value : FrameworkStyleDefaults.DropDownTextLeadingInsetValue,
-            TextTrailingReserve: TryGetEffectiveStyle(StyleProperties.DropDownTextTrailingReserve, out EffectiveStyle<double> trailingReserve) ? trailingReserve.Value : FrameworkStyleDefaults.DropDownTextTrailingReserveValue);
+            TextTrailingReserve: TryGetEffectiveStyle(StyleProperties.DropDownTextTrailingReserve, out EffectiveStyle<double> trailingReserve) ? trailingReserve.Value : FrameworkStyleDefaults.DropDownTextTrailingReserveValue,
+            Spacing: spacing);
     }
 
-    private RgbColor EffectiveBorderColour(StyleProperty<RgbColor?> property, RgbColor foreground) =>
-        TryGetEffectiveStyle(property, out EffectiveStyle<RgbColor?> colour) ? colour.Value ?? foreground : foreground;
+    private RgbaColor EffectiveBorderColour(StyleProperty<RgbaColor?> property, RgbaColor foreground) =>
+        TryGetEffectiveStyle(property, out EffectiveStyle<RgbaColor?> colour) ? colour.Value ?? foreground : foreground;
 
     private static bool HasResolvedBorderGeometry(UiElement element)
     {

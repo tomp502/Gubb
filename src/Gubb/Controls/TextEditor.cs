@@ -103,7 +103,7 @@ public class TextEditor : Control
     private TextEditorHighlightingSnapshot? _highlightingSnapshot;
     private TextEditorHighlightingRoleSnapshot? _highlightingRoles;
     private TextEditorHighlighting.CssLexicalCache? _highlightingCssCache;
-    private IReadOnlyDictionary<string, RgbColor>? _highlightingRoleColours;
+    private IReadOnlyDictionary<string, RgbaColor>? _highlightingRoleColours;
     private bool _highlightingRoleUsesEditorForeground;
     private string? _highlightingDiagnostic;
     private bool _geometryDirty = true;
@@ -536,7 +536,7 @@ public class TextEditor : Control
         _effectiveHighlighting?.IsBuiltIn == true ? "built-in" : "custom";
     internal TextEditorHighlightingPalette? TestingHighlightingPalette =>
         _effectiveHighlighting?.IsBuiltIn == true ? _effectiveHighlighting.BuiltInPalette : null;
-    internal bool TryGetTestingHighlightingForeground(int utf16Index, out RgbColor foreground)
+    internal bool TryGetTestingHighlightingForeground(int utf16Index, out RgbaColor foreground)
     {
         if (_highlightingSnapshot is { } snapshot && snapshot.TryGetForeground(utf16Index, out foreground)) return true;
         foreground = default;
@@ -652,19 +652,20 @@ public class TextEditor : Control
         LogicalBounds bounds, LogicalBounds drawingBounds, LogicalBounds clip, bool hasHostViewport,
         LogicalBounds hostViewport, ControlCoordinator root)
     {
+        if (!root.TryGetSourcePointerForOwner(this, x, y, out double sourceX, out double sourceY)) return null;
         if (!ReferenceEquals(target, this) || !HasScrollBars ||
             !root.TryPreparePointerOwnerGeometry(this, candidate: null,
                 out ControlCoordinator.PointerOwnerGeometry ownerGeometry) ||
-            !TryGetScrollBarPointerTarget(ownerGeometry.DrawingBounds, x, y, out bool corner,
+            !TryGetScrollBarPointerTarget(ownerGeometry.DrawingBounds, sourceX, sourceY, out bool corner,
                 out ScrollBarOrientation orientation)) return null;
 
         if (corner)
             return CaptureScrollBarPointerAdmission(default, ownerGeometry, root, hasHostViewport,
                 hostViewport, consumeOnly: true);
-        LogicalBounds effectiveClip = hasHostViewport
-            ? IntersectScrollBounds(ownerGeometry.Clip, hostViewport) : ownerGeometry.Clip;
+        if (!TryGetPointerScrollBarClip(ownerGeometry.Clip, hasHostViewport, hostViewport, root,
+                candidate: null, out LogicalBounds effectiveClip)) return null;
         if (!TryGetScrollBarGeometry(orientation, ownerGeometry.DrawingBounds, effectiveClip,
-                out ScrollBarGeometry geometry) || !geometry.HitTrack.Contains(x, y))
+                out ScrollBarGeometry geometry) || !geometry.HitTrack.Contains(sourceX, sourceY))
             return CaptureScrollBarPointerAdmission(default, ownerGeometry, root, hasHostViewport,
                 hostViewport, consumeOnly: true);
         return CaptureScrollBarPointerAdmission(geometry, ownerGeometry, root, hasHostViewport,
@@ -711,16 +712,17 @@ public class TextEditor : Control
         bool hasHostViewport, LogicalBounds hostViewport, ControlCoordinator root, out object? token)
     {
         token = null;
+        if (!root.TryGetSourcePointerForOwner(this, x, y, out double sourceX, out double sourceY)) return false;
         if (admission is not ScrollBarPointerAdmission captured || !ReferenceEquals(target, this) ||
             !IsCurrentScrollBarAdmission(captured, root)) return false;
         if (captured.ConsumeOnly) return true;
         if (NeedsGeometry || AccessibilityGeometry is null ||
             !TryGetPointerScrollBarGeometry(captured.Orientation, captured.OwnerGeometry, captured.HasHostViewport,
-                captured.HostViewport, out ScrollBarGeometry geometry) || geometry != captured.Geometry ||
-            !TryGetScrollBarPointerTarget(geometry.Bounds, x, y, out bool corner, out ScrollBarOrientation orientation) ||
-            corner || orientation != captured.Orientation || !geometry.HitTrack.Contains(x, y)) return false;
+                captured.HostViewport, root, candidate: null, out ScrollBarGeometry geometry) || geometry != captured.Geometry ||
+            !TryGetScrollBarPointerTarget(geometry.Bounds, sourceX, sourceY, out bool corner, out ScrollBarOrientation orientation) ||
+            corner || orientation != captured.Orientation || !geometry.HitTrack.Contains(sourceX, sourceY)) return false;
 
-        if (!BeginScrollBarGesture(geometry, x, y, captured.DisableStamp, captured.FocusedControl,
+        if (!BeginScrollBarGesture(geometry, sourceX, sourceY, captured.DisableStamp, captured.FocusedControl,
                 captured.FocusedAttachment, captured.FocusRevision, captured.KeyboardFocused,
                 captured.InteractionGeneration, captured.HasHostViewport, captured.HostViewport,
                 out long identity, out bool dragging, out double pageOffset)) return false;
@@ -777,6 +779,11 @@ public class TextEditor : Control
     internal override bool MoveOwnedPointerOperation(object token, double x, double y, ControlCoordinator root)
     {
         if (token is not ScrollBarPointerOperation operation || !ReferenceEquals(_scrollBarPointerOperation, operation)) return true;
+        if (!root.TryGetSourcePointerForOwner(this, x, y, out double sourceX, out double sourceY))
+        {
+            CancelOwnedPointerOperation(operation, root, reconciliation: true);
+            return true;
+        }
         root.EnsureCurrentForOwner();
         if (!IsCurrentScrollBarPointerOperation(operation, root, requireGeometry: true) ||
             !root.TryAdvancePhysicalPointerCaptureInputRevision(this, operation, this, operation.PhysicalCapture,
@@ -791,7 +798,7 @@ public class TextEditor : Control
             CancelOwnedPointerOperation(operation, root, reconciliation: true);
             return true;
         }
-        bool changed = UpdateScrollBarGesture(operation.Capture.Identity, x, y);
+        bool changed = UpdateScrollBarGesture(operation.Capture.Identity, sourceX, sourceY);
         if (!IsCurrentScrollBarPointerOperation(operation, root, requireGeometry: true))
         {
             CancelOwnedPointerOperation(operation, root, reconciliation: true);
@@ -817,7 +824,10 @@ public class TextEditor : Control
     {
         if (token is not ScrollBarPointerOperation operation || !ReferenceEquals(reservation, operation) ||
             !ReferenceEquals(_scrollBarPointerOperation, operation)) return true;
-        CompleteScrollBarPointerRelease(operation, x, y, root);
+        if (root.TryGetSourcePointerForOwner(this, x, y, out double sourceX, out double sourceY))
+            CompleteScrollBarPointerRelease(operation, sourceX, sourceY, root);
+        else
+            CancelOwnedPointerOperation(operation, root, reconciliation: true);
         return true;
     }
 
@@ -951,11 +961,21 @@ public class TextEditor : Control
 
     private bool TryGetPointerScrollBarGeometry(ScrollBarOrientation orientation,
         ControlCoordinator.PointerOwnerGeometry ownerGeometry, bool hasHostViewport, LogicalBounds hostViewport,
-        out ScrollBarGeometry geometry)
+        ControlCoordinator root, BlockLayoutResult? candidate, out ScrollBarGeometry geometry)
     {
-        LogicalBounds clip = hasHostViewport
-            ? IntersectScrollBounds(ownerGeometry.Clip, hostViewport) : ownerGeometry.Clip;
-        return TryGetScrollBarGeometry(orientation, ownerGeometry.DrawingBounds, clip, out geometry);
+        geometry = default;
+        return TryGetPointerScrollBarClip(ownerGeometry.Clip, hasHostViewport, hostViewport, root,
+                candidate, out LogicalBounds clip) &&
+            TryGetScrollBarGeometry(orientation, ownerGeometry.DrawingBounds, clip, out geometry);
+    }
+
+    private bool TryGetPointerScrollBarClip(LogicalBounds ownerClip, bool hasHostViewport,
+        LogicalBounds hostViewport, ControlCoordinator root, BlockLayoutResult? candidate,
+        out LogicalBounds sourceClip)
+    {
+        LogicalBounds hostClip = hasHostViewport
+            ? IntersectScrollBounds(ownerClip, hostViewport) : ownerClip;
+        return root.TryGetSourceBoundsForOwner(this, hostClip, out sourceClip, candidate);
     }
 
     private bool TryGetPointerScrollBarGeometry(ScrollBarOrientation orientation, BlockLayoutResult? candidate,
@@ -964,7 +984,8 @@ public class TextEditor : Control
         geometry = default;
         return root.TryGetPointerOwnerContentGeometry(this, candidate,
                 out ControlCoordinator.PointerOwnerGeometry ownerGeometry) &&
-            TryGetPointerScrollBarGeometry(orientation, ownerGeometry, hasHostViewport, hostViewport, out geometry);
+            TryGetPointerScrollBarGeometry(orientation, ownerGeometry, hasHostViewport, hostViewport,
+                root, candidate, out geometry);
     }
 
     private bool IsCurrentScrollBarPointerOperation(ScrollBarPointerOperation operation,
@@ -1232,10 +1253,11 @@ public class TextEditor : Control
         ? value.Value : null;
     internal FontWeight FontWeight => TryGetEffectiveStyle(StyleProperties.FontWeight, out EffectiveStyle<FontWeight> value) ? value.Value : FontWeight.Normal;
     private FontWeight _geometryWeight = FontWeight.Normal, _placeholderGeometryWeight = FontWeight.Normal;
+    private TextSpacing _geometrySpacing, _placeholderGeometrySpacing;
     private string? _geometryFontFamily, _placeholderGeometryFontFamily;
-    internal bool NeedsGeometryFor(double fontSize, double availableWidth, FontWeight weight = FontWeight.Normal) =>
-        NeedsGeometryFor(fontSize, availableWidth, weight, FontFamily);
-    private bool NeedsGeometryFor(double fontSize, double availableWidth, FontWeight weight, string? fontFamily) => _geometryDirty || _geometry is null || _geometry.FontSize != fontSize || _geometryWeight != weight || _geometryFontFamily != fontFamily ||
+    internal bool NeedsGeometryFor(double fontSize, double availableWidth, FontWeight weight = default) =>
+        NeedsGeometryFor(fontSize, availableWidth, weight, FontFamily, GetEffectiveTextSpacing(fontSize));
+    private bool NeedsGeometryFor(double fontSize, double availableWidth, FontWeight weight, string? fontFamily, TextSpacing spacing) => _geometryDirty || _geometry is null || _geometry.FontSize != fontSize || _geometryWeight != weight || _geometryFontFamily != fontFamily || _geometrySpacing != spacing ||
         _geometryAttachmentVersion != AttachmentVersion || (_wordWrap && _geometryWidth != availableWidth);
 
     internal void PrepareGeometry(LogicalBounds bounds, TextEditorGeometryPreparer? prepare)
@@ -1246,18 +1268,37 @@ public class TextEditor : Control
         double availableWidth = TextViewportWidth(bounds);
         FontWeight weight = FontWeight;
         string? fontFamily = FontFamily;
+        TextSpacing spacing = GetEffectiveTextSpacing(fontSize);
+        long attachment = AttachmentVersion;
+        long inputRevision = _inputRevision;
+        string text = Text;
         if (WordWrap && availableWidth <= 0)
         {
             MarkGeometryDirty();
             return;
         }
-        if (NeedsGeometryFor(fontSize, availableWidth, weight, fontFamily))
-            SetGeometry(prepare(Text, fontSize, availableWidth, WordWrap, weight, StyledBoldRunsForLayout, fontFamily),
-                bounds, availableWidth, weight, fontFamily);
+        if (NeedsGeometryFor(fontSize, availableWidth, weight, fontFamily, spacing))
+        {
+            TextEditorGeometry geometry = prepare(text, fontSize, availableWidth, WordWrap, weight,
+                StyledBoldRunsForLayout, fontFamily, spacing);
+            if (IsDisposed || AttachmentVersion != attachment || _inputRevision != inputRevision || _text != text ||
+                FontSize != fontSize || FontWeight != weight || FontFamily != fontFamily ||
+                GetEffectiveTextSpacing(FontSize) != spacing)
+                return;
+            SetGeometry(geometry, bounds, availableWidth, weight, fontFamily, spacing);
+        }
         else UpdateGeometryBounds(bounds);
-        if (NeedsPlaceholderGeometryFor(fontSize, availableWidth, WordWrap, weight, fontFamily))
-            SetPlaceholderGeometry(prepare(Placeholder, fontSize, availableWidth, WordWrap, weight,
-                    fontFamily: fontFamily), fontSize, availableWidth, WordWrap, weight, fontFamily);
+        if (NeedsPlaceholderGeometryFor(fontSize, availableWidth, WordWrap, weight, fontFamily, spacing))
+        {
+            string placeholder = Placeholder;
+            TextEditorGeometry geometry = prepare(placeholder, fontSize, availableWidth, WordWrap, weight,
+                fontFamily: fontFamily, spacing: spacing);
+            if (IsDisposed || AttachmentVersion != attachment || _inputRevision != inputRevision || _text != text ||
+                _placeholder != placeholder || FontSize != fontSize || FontWeight != weight || FontFamily != fontFamily ||
+                GetEffectiveTextSpacing(FontSize) != spacing)
+                return;
+            SetPlaceholderGeometry(geometry, fontSize, availableWidth, WordWrap, weight, fontFamily, spacing);
+        }
     }
 
     /// <summary>Gets the prepared visual rows intersecting the editor's current text viewport.</summary>
@@ -1273,6 +1314,7 @@ public class TextEditor : Control
         LogicalBounds textBounds = GetTextBounds(input.ContentBounds);
         TextEditorGeometry geometry = _geometry ?? TextEditorGeometry.Empty;
         double lineHeight = geometry.LineHeight;
+        double visualLineHeight = geometry.VisualLineHeight;
         double viewportHeight = TextViewportHeight(input.ContentBounds);
         double verticalScroll = _verticalScroll;
         double horizontalScroll = _horizontalScroll;
@@ -1281,12 +1323,10 @@ public class TextEditor : Control
             : geometry.Lines[^1].LogicalLineIndex + 1;
         var visibleRows = new List<TextEditorViewportRow>();
 
-        if (geometry.Lines.Count != 0 && double.IsFinite(lineHeight) && lineHeight > 0 &&
+        if (geometry.Lines.Count != 0 && double.IsFinite(lineHeight) && lineHeight >= 0 &&
             double.IsFinite(viewportHeight) && viewportHeight > 0)
         {
-            int first = Math.Clamp((int)Math.Floor(verticalScroll / lineHeight), 0, geometry.Lines.Count);
-            int end = Math.Clamp((int)Math.Ceiling((verticalScroll + viewportHeight) / lineHeight),
-                first, geometry.Lines.Count);
+            (int first, int end) = geometry.GetVisibleRows(verticalScroll, verticalScroll + viewportHeight);
             for (int index = first; index < end; index++)
             {
                 TextEditorLineGeometry line = geometry.Lines[index];
@@ -1295,7 +1335,7 @@ public class TextEditor : Control
                 bool firstVisualRow = index == 0 ||
                     geometry.Lines[index - 1].LogicalLineIndex != line.LogicalLineIndex;
                 visibleRows.Add(new TextEditorViewportRow(line.LogicalLineIndex, firstVisualRow,
-                    line.Start, line.End, line.BreakEnd, top, top + line.Baseline, lineHeight));
+                    line.Start, line.End, line.BreakEnd, top, top + line.Baseline, visualLineHeight));
             }
         }
 
@@ -1318,11 +1358,12 @@ public class TextEditor : Control
             this, "height");
         double fontSize = TryGetEffectiveStyle(StyleProperties.FontSize, out EffectiveStyle<double> font)
             ? font.Value : StyleProperties.FontSize.InitialValue;
+        TextSpacing spacing = GetEffectiveTextSpacing(fontSize);
         FontWeight weight = TryGetEffectiveStyle(StyleProperties.FontWeight, out EffectiveStyle<FontWeight> effectiveWeight)
             ? effectiveWeight.Value : StyleProperties.FontWeight.InitialValue;
         string? fontFamily = FontFamily;
-        TextEditorGeometry geometry = prepare(string.Empty, fontSize, 0, false, weight, fontFamily: fontFamily);
-        double height = geometry.LineHeight * 2 + FrameWidth * 2;
+        TextEditorGeometry geometry = prepare(string.Empty, fontSize, 0, false, weight, fontFamily: fontFamily, spacing: spacing);
+        double height = geometry.VisualLineHeight + geometry.LineHeight + FrameWidth * 2;
         if (!double.IsFinite(height)) throw new InvalidOperationException("Layout produced a non-finite value.");
         return new ContentMeasurement(0, 0, height);
     }
@@ -1333,7 +1374,7 @@ public class TextEditor : Control
     private ControlDrawing CaptureDrawingCore(ControlDrawingCaptureContext context, bool captureScrollBarArtwork)
     {
         VerifyOwnerThread();
-        RgbColor foreground = TryGetEffectiveStyle(StyleProperties.Color, out EffectiveStyle<RgbColor> color)
+        RgbaColor foreground = TryGetEffectiveStyle(StyleProperties.Color, out EffectiveStyle<RgbaColor> color)
             ? color.Value : FrameworkStyleDefaults.Foreground;
         RgbaColor? background = TryGetEffectiveStyle(StyleProperties.BackgroundColor, out EffectiveStyle<RgbaColor?> bg)
             ? bg.Value : FrameworkStyleDefaults.TextEditorBackground.Value.Value;
@@ -1348,10 +1389,14 @@ public class TextEditor : Control
         RgbColor? farEdge = hasFarEdge && (!(authoredPrimary || authoredBorder) || authoredFarEdge)
             ? farEdgeStyle.Value : null;
         RgbColor selection = Effective(StyleProperties.TextEditorSelectionBackgroundColor);
-        RgbColor? caretColor = TryGetEffectiveStyle(StyleProperties.TextEditorCaretColor, out EffectiveStyle<RgbColor?> effectiveCaret)
-            ? effectiveCaret.Value : FrameworkStyleDefaults.TextEditorCaretColorValue;
-        RgbColor? placeholderColor = TryGetEffectiveStyle(StyleProperties.TextEditorPlaceholderColor, out EffectiveStyle<RgbColor?> effectivePlaceholder)
-            ? effectivePlaceholder.Value : FrameworkStyleDefaults.TextEditorPlaceholderColorValue;
+        RgbaColor? caretColor = TryGetEffectiveStyle(StyleProperties.TextEditorCaretColor, out EffectiveStyle<RgbColor?> effectiveCaret)
+            ? effectiveCaret.Value is { } explicitCaret
+                ? new RgbaColor(explicitCaret.R, explicitCaret.G, explicitCaret.B, byte.MaxValue) : foreground
+            : foreground;
+        RgbaColor? placeholderColor = TryGetEffectiveStyle(StyleProperties.TextEditorPlaceholderColor, out EffectiveStyle<RgbColor?> effectivePlaceholder)
+            ? effectivePlaceholder.Value is { } explicitPlaceholder
+                ? new RgbaColor(explicitPlaceholder.R, explicitPlaceholder.G, explicitPlaceholder.B, byte.MaxValue) : foreground
+            : foreground;
         RgbColor? selectionColor = TryGetEffectiveStyle(StyleProperties.TextEditorSelectionColor, out EffectiveStyle<RgbColor?> effectiveSelection)
             ? effectiveSelection.Value : FrameworkStyleDefaults.TextEditorSelectionColorValue;
         var scrollBarPaint = new ScrollBarPaintStyle(
@@ -1415,32 +1460,33 @@ public class TextEditor : Control
         }
     }
 
-    internal bool NeedsPlaceholderGeometryFor(double fontSize, double availableWidth, bool wrap, FontWeight weight = FontWeight.Normal) =>
-        NeedsPlaceholderGeometryFor(fontSize, availableWidth, wrap, weight, FontFamily);
-    private bool NeedsPlaceholderGeometryFor(double fontSize, double availableWidth, bool wrap, FontWeight weight, string? fontFamily) =>
+    internal bool NeedsPlaceholderGeometryFor(double fontSize, double availableWidth, bool wrap, FontWeight weight = default) =>
+        NeedsPlaceholderGeometryFor(fontSize, availableWidth, wrap, weight, FontFamily, GetEffectiveTextSpacing(fontSize));
+    private bool NeedsPlaceholderGeometryFor(double fontSize, double availableWidth, bool wrap, FontWeight weight, string? fontFamily, TextSpacing spacing) =>
         _text.Length == 0 && _placeholder.Length != 0 && (_placeholderGeometry is null || _placeholderGeometryFontSize != fontSize ||
             _placeholderGeometryAttachmentVersion != AttachmentVersion || _placeholderGeometryWeight != weight || _placeholderGeometryFontFamily != fontFamily ||
-            _placeholderGeometryWordWrap != wrap || wrap && _placeholderGeometryWidth != availableWidth);
+            _placeholderGeometrySpacing != spacing || _placeholderGeometryWordWrap != wrap || wrap && _placeholderGeometryWidth != availableWidth);
 
     internal void SetPlaceholderGeometry(TextEditorGeometry geometry, double fontSize, double availableWidth, bool wrap,
-        FontWeight weight = FontWeight.Normal, string? fontFamily = null)
+        FontWeight weight = default, string? fontFamily = null, TextSpacing spacing = default)
     {
         VerifyOwnerThread();
         _placeholderGeometry = geometry ?? throw new ArgumentNullException(nameof(geometry));
         _placeholderGeometryFontSize = fontSize;
         _placeholderGeometryWeight = weight;
         _placeholderGeometryFontFamily = fontFamily;
+        _placeholderGeometrySpacing = spacing;
         _placeholderGeometryWidth = availableWidth;
         _placeholderGeometryWordWrap = wrap;
         _placeholderGeometryAttachmentVersion = AttachmentVersion;
     }
 
     internal void SetGeometry(TextEditorGeometry geometry, LogicalBounds bounds, double availableWidth,
-        FontWeight weight = FontWeight.Normal, string? fontFamily = null)
+        FontWeight weight = default, string? fontFamily = null, TextSpacing spacing = default)
     {
         VerifyOwnerThread();
         ArgumentNullException.ThrowIfNull(geometry);
-        if (_geometryFontSize != geometry.FontSize || _geometryWeight != weight || _geometryFontFamily != fontFamily ||
+        if (_geometryFontSize != geometry.FontSize || _geometryWeight != weight || _geometryFontFamily != fontFamily || _geometrySpacing != spacing ||
             _geometryAttachmentVersion != AttachmentVersion)
         {
             _ensureCaretVisible = true;
@@ -1449,6 +1495,7 @@ public class TextEditor : Control
         _geometry = geometry;
         _geometryWeight = weight;
         _geometryFontFamily = fontFamily;
+        _geometrySpacing = spacing;
         _geometryWidth = availableWidth;
         _geometryFontSize = geometry.FontSize;
         _geometryAttachmentVersion = AttachmentVersion;
@@ -1464,6 +1511,7 @@ public class TextEditor : Control
         _placeholderGeometry = null;
         _placeholderGeometryFontSize = -1;
         _placeholderGeometryFontFamily = null;
+        _placeholderGeometrySpacing = default;
         _placeholderGeometryWidth = -1;
         _geometryAttachmentVersion = -1;
         _placeholderGeometryAttachmentVersion = -1;
@@ -1553,11 +1601,13 @@ public class TextEditor : Control
         if (_geometry is not { Lines.Count: > 0 } geometry || string.IsNullOrEmpty(_text)) return false;
         double hitX = x - bounds.X - FrameWidth + _horizontalScroll;
         double hitY = y - bounds.Y - FrameWidth + _verticalScroll;
+        if (!double.IsFinite(hitY) || hitY < 0 || hitY >= geometry.ContentHeight) return false;
         if (_showVerticalScrollBar || HorizontalScrollBarGutterEnabled) hitX = Math.Min(hitX, TextViewportWidth(bounds) + _horizontalScroll);
         double viewportHeight = TextViewportHeight(bounds);
         if (HorizontalScrollBarGutterEnabled && viewportHeight > 0)
             hitY = Math.Min(hitY, Math.BitDecrement(_verticalScroll + viewportHeight));
-        int lineIndex = (int)Math.Floor(hitY / Math.Max(1, geometry.LineHeight));
+        int lineIndex = GetHitLineIndex(hitY, geometry);
+        if (lineIndex < 0) return false;
         if ((uint)lineIndex >= (uint)geometry.Lines.Count) return false;
         TextEditorLineGeometry line = geometry.Lines[lineIndex];
         int cell = CellAt(line.Positions, hitX);
@@ -1954,7 +2004,7 @@ public class TextEditor : Control
     internal override CapturedControl? CaptureTextAutoScrollMarker(double anchorX, double anchorY)
     {
         VerifyOwnerThread();
-        RgbColor foreground = TryGetEffectiveStyle(StyleProperties.Color, out EffectiveStyle<RgbColor> colour)
+        RgbaColor foreground = TryGetEffectiveStyle(StyleProperties.Color, out EffectiveStyle<RgbaColor> colour)
             ? colour.Value : StyleProperties.Color.InitialValue;
         RgbColor accent = TryGetEffectiveStyle(StyleProperties.TextEditorSelectionBackgroundColor,
             out EffectiveStyle<RgbColor> selection) ? selection.Value : StyleProperties.TextEditorSelectionBackgroundColor.InitialValue;
@@ -2483,9 +2533,9 @@ public class TextEditor : Control
             return;
 
         TextEditorHighlightingPassBudget? budget = initialBudget ?? _effectiveHighlighting.CreateRoleMaterializationBudget();
-        IReadOnlyDictionary<string, RgbColor> stockColours = _effectiveHighlighting.GetBuiltInRoleColours();
-        var colours = new Dictionary<string, RgbColor>(stockColours, StringComparer.Ordinal);
-        RgbColor editorForeground = TryGetEffectiveStyle(StyleProperties.Color, out EffectiveStyle<RgbColor> effectiveForeground)
+        IReadOnlyDictionary<string, RgbaColor> stockColours = _effectiveHighlighting.GetBuiltInRoleColours();
+        var colours = new Dictionary<string, RgbaColor>(stockColours, StringComparer.Ordinal);
+        RgbaColor editorForeground = TryGetEffectiveStyle(StyleProperties.Color, out EffectiveStyle<RgbaColor> effectiveForeground)
             ? effectiveForeground.Value : FrameworkStyleDefaults.Foreground;
         foreach (string role in stockColours.Keys)
         {
@@ -2499,7 +2549,8 @@ public class TextEditor : Control
                     colours[role] = editorForeground;
                     break;
                 case TextEditorHighlightRoleColourKind.Fixed:
-                    colours[role] = effective.Value.Colour;
+                    RgbColor fixedColour = effective.Value.Colour;
+                    colours[role] = new RgbaColor(fixedColour.R, fixedColour.G, fixedColour.B, byte.MaxValue);
                     break;
                 default:
                     throw new InvalidDataException($"The text editor highlighting role '{role}' has an invalid colour kind.");
@@ -2561,12 +2612,12 @@ public class TextEditor : Control
         _ => throw new InvalidDataException($"Unknown built-in highlighting role '{role}'.")
     };
 
-    private static bool SameRoleColours(IReadOnlyDictionary<string, RgbColor> left,
-        IReadOnlyDictionary<string, RgbColor> right)
+    private static bool SameRoleColours(IReadOnlyDictionary<string, RgbaColor> left,
+        IReadOnlyDictionary<string, RgbaColor> right)
     {
         if (left.Count != right.Count) return false;
-        foreach ((string role, RgbColor colour) in left)
-            if (!right.TryGetValue(role, out RgbColor other) || colour != other) return false;
+        foreach ((string role, RgbaColor colour) in left)
+            if (!right.TryGetValue(role, out RgbaColor other) || colour != other) return false;
         return true;
     }
 
@@ -2942,8 +2993,20 @@ public class TextEditor : Control
     private (int Position, int VisualLine) HitLocation(double x, double y)
     {
         if (_geometry is null || _geometry.Lines.Count == 0) return (0, 0);
-        int line = Math.Clamp((int)Math.Floor(y / Math.Max(1, _geometry.LineHeight)), 0, _geometry.Lines.Count - 1);
+        int line = GetHitLineIndex(y, _geometry);
         return (_geometry.HitTest(line, x), line);
+    }
+
+    private static int GetHitLineIndex(double y, TextEditorGeometry geometry)
+    {
+        if (geometry.Lines.Count == 0) return -1;
+        if (!double.IsFinite(y)) return y > 0 ? geometry.Lines.Count - 1 : 0;
+        if (geometry.LineHeight <= 0) return y < 0 ? 0 : geometry.Lines.Count - 1;
+        if (y <= 0) return 0;
+
+        double row = y / geometry.LineHeight;
+        if (row >= geometry.Lines.Count - 1) return geometry.Lines.Count - 1;
+        return (int)Math.Floor(row);
     }
 
     private int LocateVisualLine(int position, int preferred)

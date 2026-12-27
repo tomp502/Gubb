@@ -462,15 +462,15 @@ public sealed class SampleComponentAcceptanceTests
             CustomDrawImage[] emphasizedStars = StarImages(rating);
             Assert.That(emphasizedStars, Has.Length.EqualTo(5));
             Assert.That(emphasizedStars.Take(3).Select(star => star.Image.Foreground),
-                Is.All.EqualTo(new RgbColor(180, 35, 24)));
+                Is.All.EqualTo(new RgbaColor(180, 35, 24, 255)));
             Assert.That(emphasizedStars.Skip(3).Select(star => star.Image.Foreground),
-                Is.All.EqualTo(new RgbColor(240, 163, 155)));
+                Is.All.EqualTo(new RgbaColor(240, 163, 155, 255)));
             Assert.That(emphasizedStars[0].Bounds.Width, Is.EqualTo(28).Within(0.01));
             Assert.That(emphasizedStars[1].Bounds.X - emphasizedStars[0].Bounds.Right, Is.EqualTo(8).Within(0.01));
             CustomDrawImage[] disabledStars = StarImages(disabledRating);
             Assert.That(disabledStars, Has.Length.EqualTo(7));
             Assert.That(disabledStars.Select(star => star.Image.Foreground),
-                Is.All.EqualTo(new RgbColor(208, 213, 221)));
+                Is.All.EqualTo(new RgbaColor(208, 213, 221, 255)));
 
             Assert.That(root.TryGetLayoutBounds(rating, out LayoutBox emphasizedRatingBounds), Is.True);
             double previewX = emphasizedRatingBounds.ContentBox.X + 46;
@@ -478,16 +478,16 @@ public sealed class SampleComponentAcceptanceTests
             window.HandleInput(coordinator => coordinator.SetKeyboardFocus(true));
             window.HandleInput(coordinator => coordinator.PointerMoved(previewX, previewY));
             Assert.That(StarImages(rating).Take(2).Select(star => star.Image.Foreground),
-                Is.All.EqualTo(new RgbColor(180, 35, 24)), "The same point previews the second star in the larger row.");
-            Assert.That(StarImages(rating)[2].Image.Foreground, Is.EqualTo(new RgbColor(240, 163, 155)),
+                Is.All.EqualTo(new RgbaColor(180, 35, 24, 255)), "The same point previews the second star in the larger row.");
+            Assert.That(StarImages(rating)[2].Image.Foreground, Is.EqualTo(new RgbaColor(240, 163, 155, 255)),
                 "The hovered score is two while the committed score is three.");
             rating.RemoveClass("rating-emphasis");
             Assert.That(window.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
             CustomDrawImage[] defaultStars = StarImages(rating);
-            Assert.That(defaultStars[2].Image.Foreground, Is.EqualTo(new RgbColor(183, 121, 31)),
+            Assert.That(defaultStars[2].Image.Foreground, Is.EqualTo(new RgbaColor(183, 121, 31, 255)),
                 "The drawing is inspected before another pointer input can refresh the preview.");
             Assert.That(defaultStars.Take(3).Select(star => star.Image.Foreground),
-                Is.All.EqualTo(new RgbColor(183, 121, 31)));
+                Is.All.EqualTo(new RgbaColor(183, 121, 31, 255)));
             Assert.That(defaultStars[0].Bounds.Width, Is.EqualTo(24).Within(0.01));
             Assert.That(defaultStars[1].Bounds.X - defaultStars[0].Bounds.Right, Is.EqualTo(4).Within(0.01));
 
@@ -495,9 +495,9 @@ public sealed class SampleComponentAcceptanceTests
             EventHandler geometryClickChanged = (_, _) => geometryClickChanges++;
             rating.ScoreChanged += geometryClickChanged;
             window.HandleInput(coordinator => coordinator.PointerMoved(previewX, previewY));
-            Assert.That(StarImages(rating)[0].Image.Foreground, Is.EqualTo(new RgbColor(183, 121, 31)),
+            Assert.That(StarImages(rating)[0].Image.Foreground, Is.EqualTo(new RgbaColor(183, 121, 31, 255)),
                 "A new observation uses the current row without changing the committed score.");
-            Assert.That(StarImages(rating)[1].Image.Foreground, Is.EqualTo(new RgbColor(152, 162, 179)),
+            Assert.That(StarImages(rating)[1].Image.Foreground, Is.EqualTo(new RgbaColor(152, 162, 179, 255)),
                 "The stationary point now previews the first cell in the smaller row.");
             bool geometryPressAdmitted = false;
             window.HandleInput(coordinator => geometryPressAdmitted = coordinator.PointerPressed(previewX, previewY));
@@ -513,14 +513,15 @@ public sealed class SampleComponentAcceptanceTests
             rating.LocalStyle.Set(RatingControl.FilledColour, previewFill);
             Assert.That(window.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
             CustomDrawImage[] colourUpdatedPreview = StarImages(rating);
-            Assert.That(colourUpdatedPreview[0].Image.Foreground, Is.EqualTo(previewFill),
+            Assert.That(colourUpdatedPreview[0].Image.Foreground,
+                Is.EqualTo(new RgbaColor(previewFill.R, previewFill.G, previewFill.B, 255)),
                 "A colour-only change keeps the existing hovered preview.");
-            Assert.That(colourUpdatedPreview[1].Image.Foreground, Is.EqualTo(new RgbColor(152, 162, 179)));
+            Assert.That(colourUpdatedPreview[1].Image.Foreground, Is.EqualTo(new RgbaColor(152, 162, 179, 255)));
             rating.LocalStyle.Clear(RatingControl.FilledColour);
             Assert.That(window.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
             CustomDrawImage[] clearedPreviewColour = StarImages(rating);
-            Assert.That(clearedPreviewColour[0].Image.Foreground, Is.EqualTo(new RgbColor(183, 121, 31)));
-            Assert.That(clearedPreviewColour[1].Image.Foreground, Is.EqualTo(new RgbColor(152, 162, 179)));
+            Assert.That(clearedPreviewColour[0].Image.Foreground, Is.EqualTo(new RgbaColor(183, 121, 31, 255)));
+            Assert.That(clearedPreviewColour[1].Image.Foreground, Is.EqualTo(new RgbaColor(152, 162, 179, 255)));
             window.HandleInput(coordinator => coordinator.PointerLeft());
 
             var ratingMeasurementContext = new ContentMeasurementContext(null, null, IsIntrinsicWidthRequest: true);
@@ -541,8 +542,10 @@ public sealed class SampleComponentAcceptanceTests
             rating.LocalStyle.Set(LayoutProperties.ColumnGap, 3);
             Assert.That(window.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
             CustomDrawImage[] locallyStyledStars = StarImages(rating);
-            Assert.That(locallyStyledStars.Take(3).Select(star => star.Image.Foreground), Is.All.EqualTo(localFilled));
-            Assert.That(locallyStyledStars.Skip(3).Select(star => star.Image.Foreground), Is.All.EqualTo(localEmpty));
+            Assert.That(locallyStyledStars.Take(3).Select(star => star.Image.Foreground),
+                Is.All.EqualTo(new RgbaColor(localFilled.R, localFilled.G, localFilled.B, 255)));
+            Assert.That(locallyStyledStars.Skip(3).Select(star => star.Image.Foreground),
+                Is.All.EqualTo(new RgbaColor(localEmpty.R, localEmpty.G, localEmpty.B, 255)));
             Assert.That(locallyStyledStars[0].Bounds.Width, Is.EqualTo(22).Within(0.01));
             Assert.That(locallyStyledStars[1].Bounds.X - locallyStyledStars[0].Bounds.Right, Is.EqualTo(3).Within(0.01));
             Assert.That(StarImages(disabledRating).Select(star => star.Image.Foreground),
@@ -551,7 +554,8 @@ public sealed class SampleComponentAcceptanceTests
             rating.RemoveClass("rating-emphasis");
             Assert.That(window.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
             CustomDrawImage[] localAfterCssChange = StarImages(rating);
-            Assert.That(localAfterCssChange.Take(3).Select(star => star.Image.Foreground), Is.All.EqualTo(localFilled));
+            Assert.That(localAfterCssChange.Take(3).Select(star => star.Image.Foreground),
+                Is.All.EqualTo(new RgbaColor(localFilled.R, localFilled.G, localFilled.B, 255)));
             Assert.That(localAfterCssChange[0].Bounds.Width, Is.EqualTo(22).Within(0.01));
             rating.AddClass("rating-emphasis");
             rating.LocalStyle.Clear(RatingControl.FilledColour);
@@ -561,7 +565,7 @@ public sealed class SampleComponentAcceptanceTests
             Assert.That(window.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
             CustomDrawImage[] clearedStars = StarImages(rating);
             Assert.That(clearedStars.Take(3).Select(star => star.Image.Foreground),
-                Is.All.EqualTo(new RgbColor(180, 35, 24)), "Clearing local values reveals the current CSS rule.");
+                Is.All.EqualTo(new RgbaColor(180, 35, 24, 255)), "Clearing local values reveals the current CSS rule.");
             Assert.That(clearedStars[0].Bounds.Width, Is.EqualTo(28).Within(0.01));
             Assert.That(clearedStars[1].Bounds.X - clearedStars[0].Bounds.Right, Is.EqualTo(8).Within(0.01));
             rating.RemoveClass("rating-emphasis");
@@ -599,7 +603,7 @@ public sealed class SampleComponentAcceptanceTests
             double narrowY = narrowRatingBounds.ContentBox.Y + narrowRatingBounds.ContentBox.Height / 2;
             double blankMarginX = narrowRatingBounds.ContentBox.X + 1;
             window.HandleInput(coordinator => coordinator.PointerMoved(blankMarginX, narrowY));
-            Assert.That(StarImages(rating).Count(star => star.Image.Foreground == new RgbColor(183, 121, 31)), Is.EqualTo(3));
+            Assert.That(StarImages(rating).Count(star => star.Image.Foreground == new RgbaColor(183, 121, 31, 255)), Is.EqualTo(3));
             window.HandleInput(coordinator => coordinator.PointerPressed(blankMarginX, narrowY));
             window.HandleInput(coordinator => coordinator.PointerReleased(blankMarginX, narrowY));
             Assert.That(rating.Score, Is.EqualTo(3), "A blank margin does not select a star.");
@@ -626,7 +630,7 @@ public sealed class SampleComponentAcceptanceTests
             appRoot.AddClass("rating-empty-inherited");
             Assert.That(window.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
             Assert.That(StarImages(rating).Skip(3).Select(star => star.Image.Foreground),
-                Is.All.EqualTo(new RgbColor(52, 64, 84)));
+                Is.All.EqualTo(new RgbaColor(52, 64, 84, 255)));
             appRoot.RemoveClass("rating-empty-inherited");
             Assert.That(window.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
 
@@ -646,7 +650,7 @@ public sealed class SampleComponentAcceptanceTests
             double stationaryMoveY = stationaryBeforeBounds.ContentBox.Y + stationaryBeforeStars[2].Bounds.Y +
                 stationaryBeforeStars[2].Bounds.Height / 2;
             window.HandleInput(coordinator => coordinator.PointerMoved(stationaryMoveX, stationaryMoveY));
-            Assert.That(StarImages(rating).Count(star => star.Image.Foreground == new RgbColor(183, 121, 31)),
+            Assert.That(StarImages(rating).Count(star => star.Image.Foreground == new RgbaColor(183, 121, 31, 255)),
                 Is.EqualTo(3), "The pointer initially previews the third star.");
             int stationaryMoveChanges = 0;
             EventHandler stationaryMoveChanged = (_, _) => stationaryMoveChanges++;
@@ -662,7 +666,7 @@ public sealed class SampleComponentAcceptanceTests
             CustomDrawImage[] stationaryAfterStars = StarImages(rating);
             Assert.That(stationaryAfterStars.Select(star => star.Bounds), Is.EqualTo(stationaryBeforeStars.Select(star => star.Bounds)),
                 "Only the Rating's position changes; its fitted local row stays the same.");
-            Assert.That(stationaryAfterStars.Count(star => star.Image.Foreground == new RgbColor(183, 121, 31)),
+            Assert.That(stationaryAfterStars.Count(star => star.Image.Foreground == new RgbaColor(183, 121, 31, 255)),
                 Is.InRange(1, 2), "The settled drawing clears or updates the old third-star preview.");
             Assert.That(rating.Score, Is.EqualTo(1));
             Assert.That((int)modelScore.GetValue(model)!, Is.EqualTo(1));
@@ -744,7 +748,7 @@ public sealed class SampleComponentAcceptanceTests
             double stationaryPointerY = hoveredRatingBounds.ContentBox.Y + fifthStar.Bounds.Y +
                 fifthStar.Bounds.Height / 2;
             window.HandleInput(coordinator => coordinator.PointerMoved(stationaryPointerX, stationaryPointerY));
-            Assert.That(StarImages(rating).Count(star => star.Image.Foreground == new RgbColor(183, 121, 31)),
+            Assert.That(StarImages(rating).Count(star => star.Image.Foreground == new RgbaColor(183, 121, 31, 255)),
                 Is.EqualTo(5), "Hover previews the explicitly hovered fifth cell without changing the committed score.");
             Assert.That(rating.Score, Is.EqualTo(3));
             Assert.That((int)modelScore.GetValue(model)!, Is.EqualTo(3));
@@ -756,7 +760,7 @@ public sealed class SampleComponentAcceptanceTests
             Assert.That(keyHandled, Is.True);
             Assert.That(rating.Score, Is.EqualTo(4));
             Assert.That((int)modelScore.GetValue(model)!, Is.EqualTo(4));
-            Assert.That(StarImages(rating).Count(star => star.Image.Foreground == new RgbColor(183, 121, 31)),
+            Assert.That(StarImages(rating).Count(star => star.Image.Foreground == new RgbaColor(183, 121, 31, 255)),
                 Is.EqualTo(4), "The stationary pointer no longer overrides the score committed by keyboard input.");
             Assert.That(scoreNotifications, Is.EqualTo(5));
 

@@ -76,6 +76,7 @@ public class TextBox : Control
     private double _lastWidth = -1, _lastHeight = -1;
     private string? _geometryFontFamily;
     private FontWeight _geometryFontWeight;
+    private TextSpacing _geometrySpacing;
     private bool _geometryPassword;
     private FixedDigitMask? _fixedDigitMask;
     private long _inputRevision;
@@ -546,15 +547,17 @@ public class TextBox : Control
         double fontSize = FontSize;
         string? family = FontFamily;
         FontWeight weight = FontWeight;
+        TextSpacing spacing = GetEffectiveTextSpacing(fontSize);
         bool password = _isPassword;
-        if (NeedsGeometryFor(fontSize, family, password, weight))
+        if (NeedsGeometryFor(fontSize, family, password, weight, spacing))
         {
-            TextEditorGeometry geometry = prepare(text, family, fontSize, password, weight);
+            TextEditorGeometry geometry = prepare(text, family, fontSize, password, weight, spacing);
             if (!rootCurrent() || IsDisposed || AttachmentVersion != attachment || _inputRevision != inputRevision ||
-                _text != text || FontSize != fontSize || FontFamily != family || FontWeight != weight || _isPassword != password) return;
-            SetGeometry(geometry, bounds, family, password, weight);
+                _text != text || FontSize != fontSize || FontFamily != family || FontWeight != weight ||
+                GetEffectiveTextSpacing(FontSize) != spacing || _isPassword != password) return;
+            SetGeometry(geometry, bounds, family, password, weight, spacing);
         }
-        else SetGeometry(Geometry, bounds, family, password, weight);
+        else SetGeometry(Geometry, bounds, family, password, weight, spacing);
     }
 
     internal int Anchor => _anchor;
@@ -689,10 +692,10 @@ public class TextBox : Control
         double inset = TextInsetFor(bounds.Width);
         double drawableHeight = Math.Max(0, bounds.Height - 2 * edge);
         double rowTop = geometry.Lines.Count == 1
-            ? bounds.Y + TextBoxDrawing.GetSingleLineContentTop(bounds.Height, edge, geometry.LineHeight)
+            ? bounds.Y + TextBoxDrawing.GetSingleLineContentTop(bounds.Height, edge, geometry.VisualLineHeight)
             : bounds.Y + edge;
         return new LogicalBounds(bounds.X + inset, rowTop,
-            Math.Max(0, bounds.Width - 2 * inset), Math.Min(geometry.LineHeight, drawableHeight));
+            Math.Max(0, bounds.Width - 2 * inset), Math.Min(geometry.VisualLineHeight, drawableHeight));
     }
 
     internal bool TryGetWordRangeAtPointer(double x, double y, LogicalBounds bounds, out int start, out int length)
@@ -963,8 +966,11 @@ public class TextBox : Control
     internal TextAlignment Alignment => TryGetEffectiveStyle(StyleProperties.TextAlign, out EffectiveStyle<TextAlignment> alignment)
         ? alignment.Value : TextAlignment.Left;
     internal bool NeedsGeometryFor(double fontSize) => NeedsGeometryFor(fontSize, EffectiveFontFamily, _isPassword, EffectiveFontWeight);
-    internal bool NeedsGeometryFor(double fontSize, string? family, bool password, FontWeight weight = FontWeight.Normal) => _geometryDirty || _geometry is null ||
-        _geometryAttachmentVersion != AttachmentVersion || _geometry.FontSize != fontSize || _geometryFontFamily != family || _geometryPassword != password || _geometryFontWeight != weight;
+    internal bool NeedsGeometryFor(double fontSize, string? family, bool password, FontWeight weight = default) =>
+        NeedsGeometryFor(fontSize, family, password, weight, GetEffectiveTextSpacing(fontSize));
+    private bool NeedsGeometryFor(double fontSize, string? family, bool password, FontWeight weight, TextSpacing spacing) => _geometryDirty || _geometry is null ||
+        _geometryAttachmentVersion != AttachmentVersion || _geometry.FontSize != fontSize || _geometryFontFamily != family ||
+        _geometryPassword != password || _geometryFontWeight != weight || _geometrySpacing != spacing;
     internal TextEditorGeometry Geometry => _geometry ?? TextEditorGeometry.Empty;
     internal string DisplayText => _isPassword
         ? _passwordMask ??= new string('*', System.Globalization.StringInfo.ParseCombiningCharacters(_text).Length)
@@ -1044,7 +1050,7 @@ public class TextBox : Control
     internal override CapturedControl? CaptureTextAutoScrollMarker(double anchorX, double anchorY)
     {
         VerifyOwnerThread();
-        RgbColor foreground = TryGetEffectiveStyle(StyleProperties.Color, out EffectiveStyle<RgbColor> colour)
+        RgbaColor foreground = TryGetEffectiveStyle(StyleProperties.Color, out EffectiveStyle<RgbaColor> colour)
             ? colour.Value : StyleProperties.Color.InitialValue;
         RgbColor accent = TryGetEffectiveStyle(StyleProperties.TextEditorSelectionBackgroundColor,
             out EffectiveStyle<RgbColor> selection) ? selection.Value : StyleProperties.TextEditorSelectionBackgroundColor.InitialValue;
@@ -1055,14 +1061,17 @@ public class TextBox : Control
     internal string? FontFamily => EffectiveFontFamily;
     internal FontWeight FontWeight => EffectiveFontWeight;
 
-    internal void SetGeometry(TextEditorGeometry geometry, LogicalBounds bounds, string? family = null, bool password = false, FontWeight weight = FontWeight.Normal)
+    internal void SetGeometry(TextEditorGeometry geometry, LogicalBounds bounds, string? family = null, bool password = false,
+        FontWeight weight = default, TextSpacing spacing = default)
     {
         VerifyOwnerThread();
-        if (_geometry is null || _geometryAttachmentVersion != AttachmentVersion || _geometry.FontSize != geometry.FontSize || _geometryFontFamily != family || _geometryPassword != password || _geometryFontWeight != weight)
+        if (_geometry is null || _geometryAttachmentVersion != AttachmentVersion || _geometry.FontSize != geometry.FontSize ||
+            _geometryFontFamily != family || _geometryPassword != password || _geometryFontWeight != weight || _geometrySpacing != spacing)
             _ensureCaretVisible = true;
         _geometry = geometry; _geometryDirty = false;
         _geometryAttachmentVersion = AttachmentVersion;
         _geometryFontFamily = family; _geometryPassword = password; _geometryFontWeight = weight;
+        _geometrySpacing = spacing;
         double inset = TextInsetFor(bounds.Width);
         double visibleWidth = Math.Max(0, bounds.Width - inset * 2);
         if (_lastWidth != visibleWidth || _lastHeight != bounds.Height) _ensureCaretVisible = true;
@@ -1290,21 +1299,29 @@ public class TextBox : Control
             ?? throw new NotSupportedException("TextBox intrinsic sizing requires a text measurement provider.");
         bool hasCurrentGeometry = context.NeedsFirstBaseline && !NeedsGeometryFor(fontSize,
             EffectiveFontFamily, _isPassword, EffectiveFontWeight) && Geometry.Lines.Count > 0;
+        TextSpacing spacing = GetEffectiveTextSpacing(fontSize);
         TextContentMetrics metrics = measure("0", EffectiveFontFamily, fontSize, wrap: false, EffectiveFontWeight,
-            includeBaseline: context.NeedsFirstBaseline && !hasCurrentGeometry);
+            includeBaseline: context.NeedsFirstBaseline && !hasCurrentGeometry, spacing: spacing with { LineHeight = null });
         bool drawFrame = DrawFrame;
         double inset = drawFrame ? Math.Max(0, TryGetEffectiveStyle(StyleProperties.TextBoxTextInset, out EffectiveStyle<double> effectiveInset)
             ? effectiveInset.Value : FrameworkStyleDefaults.TextBoxTextInsetValue) : 0;
         double frameWidth = drawFrame ? FrameWidth : 0;
-        double width = metrics.MaxContentWidth * _sizeInCharacters + inset * 2;
-        double height = metrics.LineHeight + frameWidth * 2;
+        double characterStep = Math.Max(0, metrics.MaxContentWidth + spacing.LetterSpacing);
+        double width = metrics.MaxContentWidth + (_sizeInCharacters - 1) * characterStep + inset * 2;
+        double visualLineHeight = Math.Max(metrics.LineHeight, spacing.LineHeight ?? 0);
+        double height = visualLineHeight + frameWidth * 2;
         if (!double.IsFinite(width) || !double.IsFinite(height))
             throw new NotSupportedException("TextBox intrinsic dimensions exceed the supported logical range.");
-        TextBaselineMetrics? baselineMetrics = context.NeedsFirstBaseline ? metrics.Baseline : null;
+        TextBaselineMetrics? baselineMetrics = context.NeedsFirstBaseline
+            ? metrics.Baseline is { } naturalBaseline
+                ? naturalBaseline with { Centered = naturalBaseline.Centered + (visualLineHeight - metrics.LineHeight) / 2,
+                    LineHeight = visualLineHeight }
+                : null
+            : null;
         if (hasCurrentGeometry)
         {
             TextEditorLineGeometry line = Geometry.Lines[0];
-            baselineMetrics = new TextBaselineMetrics(line.Baseline, line.Baseline, Geometry.LineHeight);
+            baselineMetrics = new TextBaselineMetrics(line.Baseline, line.Baseline, Geometry.VisualLineHeight);
         }
         ContentBaseline? firstBaseline = baselineMetrics is { } textBaseline
             ? new ContentBaseline(textBaseline.Centered, textBaseline.LineHeight, ContentBaselineAlignment.TextBox,
@@ -1316,7 +1333,7 @@ public class TextBox : Control
     internal override ControlDrawing CaptureDrawing(ControlDrawingCaptureContext context = default)
     {
         VerifyOwnerThread();
-        RgbColor foreground = TryGetEffectiveStyle(StyleProperties.Color, out EffectiveStyle<RgbColor> color) ? color.Value : FrameworkStyleDefaults.Foreground;
+        RgbaColor foreground = TryGetEffectiveStyle(StyleProperties.Color, out EffectiveStyle<RgbaColor> color) ? color.Value : FrameworkStyleDefaults.Foreground;
         double fontSize = TryGetEffectiveStyle(StyleProperties.FontSize, out EffectiveStyle<double> font) ? font.Value : FrameworkFontSizeDeclaration.Value.Value;
         RgbaColor? background = TryGetEffectiveStyle(StyleProperties.BackgroundColor, out EffectiveStyle<RgbaColor?> effectiveBackground)
             ? effectiveBackground.Value : GetUnresolvedFrameworkBackground();
@@ -1327,14 +1344,17 @@ public class TextBox : Control
         RgbColor frameColor = TryGetEffectiveStyle(context.HasFocus ? StyleProperties.TextBoxFocusFrameColor : StyleProperties.TextBoxFrameColor,
             out EffectiveStyle<RgbColor> effectiveFrame) ? effectiveFrame.Value : context.HasFocus
                 ? FrameworkStyleDefaults.TextBoxFocusFrameColorValue : FrameworkStyleDefaults.TextBoxFrameColorValue;
-        RgbColor caretColor = TryGetEffectiveStyle(StyleProperties.TextEditorCaretColor, out EffectiveStyle<RgbColor?> effectiveCaret) &&
-            effectiveCaret.Value is { } explicitCaret ? explicitCaret : foreground;
-        RgbColor placeholderColor = TryGetEffectiveStyle(StyleProperties.TextEditorPlaceholderColor, out EffectiveStyle<RgbColor?> effectivePlaceholder) &&
-            effectivePlaceholder.Value is { } explicitPlaceholder ? explicitPlaceholder : foreground;
+        RgbaColor caretColor = TryGetEffectiveStyle(StyleProperties.TextEditorCaretColor, out EffectiveStyle<RgbColor?> effectiveCaret) &&
+            effectiveCaret.Value is { } explicitCaret
+                ? new RgbaColor(explicitCaret.R, explicitCaret.G, explicitCaret.B, byte.MaxValue) : foreground;
+        RgbaColor placeholderColor = TryGetEffectiveStyle(StyleProperties.TextEditorPlaceholderColor, out EffectiveStyle<RgbColor?> effectivePlaceholder) &&
+            effectivePlaceholder.Value is { } explicitPlaceholder
+                ? new RgbaColor(explicitPlaceholder.R, explicitPlaceholder.G, explicitPlaceholder.B, byte.MaxValue) : foreground;
         RgbColor? selectionColor = TryGetEffectiveStyle(StyleProperties.TextEditorSelectionColor, out EffectiveStyle<RgbColor?> effectiveSelection)
             ? effectiveSelection.Value : FrameworkStyleDefaults.TextEditorSelectionColorValue;
         bool placeholderItalic = TryGetEffectiveStyle(StyleProperties.TextBoxPlaceholderItalic, out EffectiveStyle<bool> effectivePlaceholderItalic) &&
             effectivePlaceholderItalic.Value;
+        TextSpacing spacing = GetEffectiveTextSpacing(fontSize);
         double textInset = drawFrame ? Math.Max(0, TryGetEffectiveStyle(StyleProperties.TextBoxTextInset, out EffectiveStyle<double> effectiveInset)
             ? effectiveInset.Value : FrameworkStyleDefaults.TextBoxTextInsetValue) : 0;
         string displayedText = DisplayText;
@@ -1342,7 +1362,7 @@ public class TextBox : Control
             context.SeparateBlockDecoration ? null : background, selectionBackground, EffectiveFontFamily, EffectiveFontWeight,
             drawFrame, _anchor, _caret, _horizontalScroll, _geometry ?? TextEditorGeometry.Empty, Alignment,
             context.RoundedEditorContour, frameColor, FrameWidth, textInset, caretColor, CaretWidth, placeholderColor,
-            selectionColor, context.RoundedEditorTextClip, placeholderItalic);
+            selectionColor, context.RoundedEditorTextClip, placeholderItalic, spacing);
     }
 
     internal override DrawingSurfaceCapture? CaptureDrawingSurface(in LayoutBox layoutBox)
@@ -1582,14 +1602,14 @@ public sealed class TextBoxOperationFailedEventArgs(string message) : EventArgs
     public string Message { get; } = message ?? throw new ArgumentNullException(nameof(message));
 }
 
-internal sealed record TextBoxDrawing(string Text, string Placeholder, bool HasFocus, RgbColor Foreground, double FontSize, RgbaColor? BackgroundColor,
-    RgbColor SelectionBackgroundColor, string? FontFamily = null, FontWeight FontWeight = FontWeight.Normal, bool DrawFrame = true, int Anchor = 0, int Caret = 0, double ScrollX = 0, TextEditorGeometry? Geometry = null,
+internal sealed record TextBoxDrawing(string Text, string Placeholder, bool HasFocus, RgbaColor Foreground, double FontSize, RgbaColor? BackgroundColor,
+    RgbColor SelectionBackgroundColor, string? FontFamily = null, FontWeight FontWeight = default, bool DrawFrame = true, int Anchor = 0, int Caret = 0, double ScrollX = 0, TextEditorGeometry? Geometry = null,
     TextAlignment Alignment = TextAlignment.Left, RoundedBoxContour? RoundedFrameContour = null,
-    RgbColor? FrameColor = null, double FrameWidth = 0, double TextInset = 0, RgbColor? CaretColor = null,
-    double CaretWidth = 0, RgbColor? PlaceholderColor = null, RgbColor? SelectionForegroundColor = null,
-    RoundedBoxContour? RoundedContentClip = null, bool PlaceholderItalic = false) : ControlDrawing
+    RgbColor? FrameColor = null, double FrameWidth = 0, double TextInset = 0, RgbaColor? CaretColor = null,
+    double CaretWidth = 0, RgbaColor? PlaceholderColor = null, RgbColor? SelectionForegroundColor = null,
+    RoundedBoxContour? RoundedContentClip = null, bool PlaceholderItalic = false, TextSpacing Spacing = default) : ControlDrawing
 {
-    internal TextBoxDrawing(string Text, string Placeholder, bool HasFocus, RgbColor Foreground, double FontSize, RgbaColor? BackgroundColor)
+    internal TextBoxDrawing(string Text, string Placeholder, bool HasFocus, RgbaColor Foreground, double FontSize, RgbaColor? BackgroundColor)
         : this(Text, Placeholder, HasFocus, Foreground, FontSize, BackgroundColor,
             FrameworkStyleDefaults.TextEditorSelectionBackgroundColorValue,
             FrameColor: HasFocus ? FrameworkStyleDefaults.TextBoxFocusFrameColorValue : FrameworkStyleDefaults.TextBoxFrameColorValue,
@@ -1621,8 +1641,8 @@ internal sealed record TextBoxDrawing(string Text, string Placeholder, bool HasF
         double availableHeight = Math.Max(0, height - 2 * edge);
         if (Geometry is { Lines.Count: 1 } geometry)
         {
-            double lineHeight = Math.Min(availableHeight, geometry.LineHeight);
-            return new LogicalBounds(inset, GetSingleLineContentTop(height, edge, geometry.LineHeight),
+            double lineHeight = Math.Min(availableHeight, geometry.VisualLineHeight);
+            return new LogicalBounds(inset, GetSingleLineContentTop(height, edge, geometry.VisualLineHeight),
                 Math.Max(0, width - 2 * inset), lineHeight);
         }
         return new LogicalBounds(inset, edge, Math.Max(0, width - 2 * inset), availableHeight);
@@ -1645,7 +1665,7 @@ internal sealed record TextBoxDrawing(string Text, string Placeholder, bool HasF
         double textOffset = GetTextOriginOffset(content.Width);
         double caretWidth = Math.Min(AlignedCaretWidth(CaretWidth, deviceScale), content.Width);
         double localX = Math.Clamp(caretX - (ScrollX - textOffset), 0, Math.Max(0, content.Width - caretWidth));
-        ink = new LogicalBounds(content.X + localX, content.Y, caretWidth, Math.Min(geometry.LineHeight, content.Height));
+        ink = new LogicalBounds(content.X + localX, content.Y, caretWidth, Math.Min(geometry.VisualLineHeight, content.Height));
         return ink.Width > 0 && ink.Height > 0;
     }
 
@@ -1653,6 +1673,7 @@ internal sealed record TextBoxDrawing(string Text, string Placeholder, bool HasF
         CaretDamageCandidate? candidate, out TextBoxCaretDamageState state)
     {
         state = default;
+        if (captured.Transform is { } transform && !transform.IsIdentity) return false;
         if (owner.IsDisposed || !owner.IsAttached || !ReferenceEquals(captured.Origin, owner) ||
             !ReferenceEquals(captured.Drawing, this) ||
             !HasFocus || Text.Length == 0 || Anchor != Caret || Geometry is not { Lines.Count: 1 } geometry ||
@@ -1687,7 +1708,7 @@ internal sealed record TextBoxDrawing(string Text, string Placeholder, bool HasF
         FrameWidth == other.FrameWidth && TextInset == other.TextInset && CaretColor == other.CaretColor &&
         CaretWidth == other.CaretWidth && PlaceholderColor == other.PlaceholderColor &&
         SelectionForegroundColor == other.SelectionForegroundColor && RoundedContentClip == other.RoundedContentClip &&
-        PlaceholderItalic == other.PlaceholderItalic;
+        PlaceholderItalic == other.PlaceholderItalic && Spacing == other.Spacing;
 
     internal static double AlignedCaretWidth(double width, double deviceScale)
     {
@@ -1708,7 +1729,10 @@ internal sealed record TextBoxDrawing(string Text, string Placeholder, bool HasF
         RgbColor border = FrameColor ?? (HasFocus ? FrameworkStyleDefaults.TextBoxFocusFrameColorValue : FrameworkStyleDefaults.TextBoxFrameColorValue);
         double edge = DrawFrame ? Math.Min(FrameWidth, Math.Min(width, height)) : 0;
         if (edge > 0 && RoundedFrameContour is { } roundedFrame)
-            RoundedBoxPainter.DrawEditorFrame(context, roundedFrame, edge, border, border, border, border);
+        {
+            RgbaColor rgbaBorder = ControlDrawing.ToOpaque(border);
+            RoundedBoxPainter.DrawEditorFrame(context, roundedFrame, edge, rgbaBorder, rgbaBorder, rgbaBorder, rgbaBorder);
+        }
         else if (edge > 0)
         {
             context.FillRectangle(new LogicalBounds(0, 0, width, edge), border);
@@ -1726,10 +1750,10 @@ internal sealed record TextBoxDrawing(string Text, string Placeholder, bool HasF
         {
             if (PlaceholderItalic)
                 context.DrawItalicText(Placeholder, FontFamily, FontSize, PlaceholderColor ?? Foreground, contentBounds,
-                    alignment: Alignment, fontWeight: FontWeight, verticalCenter: true);
+                    alignment: Alignment, fontWeight: FontWeight, verticalCenter: true, spacing: Spacing);
             else
                 context.DrawText(Placeholder, FontFamily, FontSize, PlaceholderColor ?? Foreground, contentBounds,
-                    alignment: Alignment, fontWeight: FontWeight, verticalCenter: true);
+                    alignment: Alignment, fontWeight: FontWeight, verticalCenter: true, spacing: Spacing);
         }
         double offset = GetTextOriginOffset(contentBounds.Width);
         if (Geometry is { } geometry) context.DrawTextEditor(geometry, Text, Anchor, Caret, ScrollX - offset, 0, Foreground,
@@ -1737,7 +1761,7 @@ internal sealed record TextBoxDrawing(string Text, string Placeholder, bool HasF
             selectedForeground: SelectionForegroundColor,
             caretColour: CaretColor ?? Foreground, caretWidth: CaretWidth);
         else context.DrawEditableTextLine(Text, FontSize, Foreground, contentBounds, HasFocus, FontFamily, FontWeight,
-            CaretColor ?? Foreground, CaretWidth);
+            CaretColor ?? Foreground, CaretWidth, Spacing);
     }
 }
 

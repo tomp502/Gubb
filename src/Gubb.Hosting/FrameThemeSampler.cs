@@ -90,7 +90,7 @@ internal sealed class FrameThemeSampler : IDisposable
             _resolver.GetEffective(_title, StyleProperties.Color), ReadButton(_buttons[0]), ReadButton(_buttons[1]), ReadButton(_buttons[2]),
             treatment, ReadBorder(_root), surfacePart, captionBand, resolvedCaptionLayout,
             Effective(_title, StyleProperties.FontFamily), Effective(_title, StyleProperties.FontSize),
-            Effective(_title, StyleProperties.FontWeight));
+            Effective(_title, StyleProperties.FontWeight), _title.GetEffectiveTextSpacing(Effective(_title, StyleProperties.FontSize)));
         if (allSupplied) _cachedSample = new(inputs, installed?.Themes ?? themes.ToArray(), palette);
         return palette;
     }
@@ -105,14 +105,14 @@ internal sealed class FrameThemeSampler : IDisposable
 
     private static void RejectUnsupportedGradient(UiElement element, string role)
     {
-        if (!element.TryGetEffectiveStyle(StyleProperties.BackgroundImage, out EffectiveStyle<CssVerticalGradient?> image) ||
+        if (!element.TryGetEffectiveStyle(StyleProperties.BackgroundImage, out EffectiveStyle<CssGradient?> image) ||
             image.Value is null) return;
         throw UnsupportedGradient(element, role);
     }
 
     private static NotSupportedException UnsupportedGradient(UiElement element, string role)
     {
-        element.TryGetEffectiveStyle(StyleProperties.BackgroundImage, out EffectiveStyle<CssVerticalGradient?> image);
+        element.TryGetEffectiveStyle(StyleProperties.BackgroundImage, out EffectiveStyle<CssGradient?> image);
         string source = image.Source.Selector is { Length: > 0 } selector
             ? $"winning selector '{selector}'" : $"winning origin '{image.Source.Origin}'";
         return new NotSupportedException($"CSS background-image is not supported for {role} ({source}).");
@@ -148,7 +148,7 @@ internal sealed class FrameThemeSampler : IDisposable
         bool hasFill = button.TryGetEffectiveStyle(StyleProperties.BackgroundColor, out EffectiveStyle<RgbaColor?> fillStyle);
         bool fillWinner = hasFill &&
             fillStyle.Source.Origin != StyleOrigin.Initial;
-        EffectiveStyle<CssVerticalGradient?> imageStyle = default;
+        EffectiveStyle<CssGradient?> imageStyle = default;
         bool hasImage = button.TryGetEffectiveStyle(StyleProperties.BackgroundImage, out imageStyle);
         bool imageWinner = hasImage && imageStyle.Source.Origin != StyleOrigin.Initial;
         EffectiveStyle<string?> artworkStyle = default;
@@ -163,7 +163,7 @@ internal sealed class FrameThemeSampler : IDisposable
             ? fontSizeStyle.Value : StyleProperties.FontSize.InitialValue;
         FontWeight glyphWeight = button.TryGetEffectiveStyle(StyleProperties.FontWeight, out EffectiveStyle<FontWeight> weightStyle)
             ? weightStyle.Value : StyleProperties.FontWeight.InitialValue;
-        RgbColor glyphColour = button.TryGetEffectiveStyle(StyleProperties.Color, out EffectiveStyle<RgbColor> glyphStyle)
+        RgbaColor glyphColour = button.TryGetEffectiveStyle(StyleProperties.Color, out EffectiveStyle<RgbaColor> glyphStyle)
             ? glyphStyle.Value : StyleProperties.Color.InitialValue;
         button.TryGetEffectiveStyle(StyleProperties.CaptionArtworkImage,
             out EffectiveStyle<CssArtworkImage?> glyphImageStyle);
@@ -196,7 +196,7 @@ internal sealed class FrameThemeSampler : IDisposable
         bool artworkWinner = hasArtwork && artwork.Source.Origin != StyleOrigin.Initial;
         bool hasFill = element.TryGetEffectiveStyle(StyleProperties.BackgroundColor, out EffectiveStyle<RgbaColor?> fill);
         bool fillWinner = hasFill && fill.Source.Origin != StyleOrigin.Initial;
-        bool hasImage = element.TryGetEffectiveStyle(StyleProperties.BackgroundImage, out EffectiveStyle<CssVerticalGradient?> image);
+        bool hasImage = element.TryGetEffectiveStyle(StyleProperties.BackgroundImage, out EffectiveStyle<CssGradient?> image);
         bool imageWinner = hasImage && image.Source.Origin != StyleOrigin.Initial;
         return new(artworkWinner ? artwork.Value : null, artworkWinner,
             hasFill ? fill.Value : StyleProperties.BackgroundColor.InitialValue, fillWinner,
@@ -208,13 +208,13 @@ internal sealed class FrameThemeSampler : IDisposable
     private static FrameThemeBorder? ReadBorder(UiElement element)
     {
         FrameThemeEdge? Read(StyleProperty<LayoutBorderStyle> styleProperty,
-            StyleProperty<LayoutLength> widthProperty, StyleProperty<RgbColor?> colourProperty)
+            StyleProperty<LayoutLength> widthProperty, StyleProperty<RgbaColor?> colourProperty)
         {
             if (!element.TryGetEffectiveStyle(styleProperty, out EffectiveStyle<LayoutBorderStyle> style) ||
                 style.Value != LayoutBorderStyle.Solid ||
                 !element.TryGetEffectiveStyle(widthProperty, out EffectiveStyle<LayoutLength> width) ||
                 width.Value.Kind != LayoutLengthKind.Pixels || !double.IsFinite(width.Value.Value) || width.Value.Value <= 0 ||
-                !element.TryGetEffectiveStyle(colourProperty, out EffectiveStyle<RgbColor?> colour))
+                !element.TryGetEffectiveStyle(colourProperty, out EffectiveStyle<RgbaColor?> colour))
                 return null;
             return new(colour.Value ?? Effective(element, StyleProperties.Color), width.Value.Value);
         }

@@ -214,13 +214,14 @@ public class SplitContainer : UiElement
         bool hasHostViewport, LogicalBounds hostViewport, ControlCoordinator root, out object? token)
     {
         token = null;
+        if (!root.TryGetSourcePointerForOwner(this, x, y, out double sourceX, out double sourceY)) return false;
         if (admission is not PointerOperationAdmission captured || !ReferenceEquals(target, Divider) ||
             !IsAdmissionCurrentAfterFocus(captured, root) ||
             !root.TryGetPointerOperationLayout(this, Divider, null, out BlockLayoutResult layout) ||
             !TryGetPointerGeometry(layout, Divider.AttachmentVersion, out PointerGeometry geometry) ||
             geometry != captured.Geometry) return true;
         var receipt = CreatePointerOperationReceipt();
-        if (!BeginPointerOperation(receipt, x, y, geometry)) return true;
+        if (!BeginPointerOperation(receipt, sourceX, sourceY, geometry)) return true;
         token = receipt;
         return true;
     }
@@ -277,6 +278,7 @@ public class SplitContainer : UiElement
     {
         if (token is not PointerOperationReceipt receipt || _pointerOperation is not { } operation ||
             !ReferenceEquals(operation.Receipt, receipt)) return false;
+        if (!root.TryGetSourcePointerForOwner(this, x, y, out double sourceX, out double sourceY)) return false;
         root.EnsureCurrentForOwner();
         if (!IsCurrentCapture(receipt, operation, root, requireCurrentGeometry: false) ||
             !root.TryGetPointerOperationLayout(this, Divider, null, out BlockLayoutResult layout) ||
@@ -287,7 +289,7 @@ public class SplitContainer : UiElement
         operation.Capture = nextCapture;
         root.SetPointer(x, y);
         bool Current() => IsCurrentCapture(receipt, operation, root, requireCurrentGeometry: false);
-        if (!Current() || !UpdatePointerOperation(receipt.Identity, x, y, geometry, Current) || !Current()) return false;
+        if (!Current() || !UpdatePointerOperation(receipt.Identity, sourceX, sourceY, geometry, Current) || !Current()) return false;
         root.EnsureCurrentForOwner();
         if (!Current() || !root.TryGetPointerOperationLayout(this, Divider, null, out BlockLayoutResult settled) ||
             !TryGetPointerGeometry(settled, Divider.AttachmentVersion, out PointerGeometry settledGeometry) ||
@@ -301,11 +303,12 @@ public class SplitContainer : UiElement
         reservation = null;
         if (token is not PointerOperationReceipt receipt || _pointerOperation is not { } operation ||
             !ReferenceEquals(operation.Receipt, receipt)) return false;
+        if (!root.TryGetSourcePointerForOwner(this, x, y, out double sourceX, out double sourceY)) return false;
         root.EnsureCurrentForOwner();
         if (!IsCurrentCapture(receipt, operation, root, requireCurrentGeometry: false) ||
             !root.TryGetPointerOperationLayout(this, Divider, null, out BlockLayoutResult layout) ||
             !TryGetPointerGeometry(layout, Divider.AttachmentVersion, out PointerGeometry geometry) ||
-            !PreparePointerRelease(receipt.Identity, x, y, geometry)) return false;
+            !PreparePointerRelease(receipt.Identity, sourceX, sourceY, geometry)) return false;
         _lastReleasedPointerOperationIdentity = receipt.Identity;
         reservation = _pendingPointerRelease;
         return reservation is not null;

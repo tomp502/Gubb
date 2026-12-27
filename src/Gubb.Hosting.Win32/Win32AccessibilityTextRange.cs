@@ -169,12 +169,13 @@ internal sealed class Win32AccessibilityTextRange : StandardOleMarshalObject, IT
             double right = (text.OriginX ?? 0) + line.XAt(end);
             if (start == end && _start == _end)
             {
-                left = Math.Clamp(left, textBounds.X, Math.Max(textBounds.X, textBounds.Right - 1));
+                LogicalBounds sourceTextBounds = (text.Transform ?? DisplayTransform.Identity).InverseMap(textBounds);
+                left = Math.Clamp(left, sourceTextBounds.X, Math.Max(sourceTextBounds.X, sourceTextBounds.Right - 1));
                 right = left + Math.Max(1, geometry.CellWidth);
             }
             double top = (text.OriginY ?? 0) + i * geometry.LineHeight;
             LogicalBounds lineBounds = new(left, top, Math.Max(0, right - left), geometry.LineHeight);
-            LogicalBounds clipped = lineBounds.Intersect(textBounds);
+            LogicalBounds clipped = (text.Transform ?? DisplayTransform.Identity).Map(lineBounds).Intersect(textBounds);
             if (clipped.Width <= 0 || clipped.Height <= 0) continue;
             LogicalBounds screen = _element.Session.ToScreen(clipped);
             rectangles.Add(screen.X);

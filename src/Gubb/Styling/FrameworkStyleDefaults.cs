@@ -14,13 +14,13 @@ internal static class FrameworkStyleDefaults
     private static readonly Lazy<IReadOnlyDictionary<(string Role, IStyleProperty Property), IStyleDeclaration>> Compiled =
         new(LoadCompiled, LazyThreadSafetyMode.ExecutionAndPublication);
     internal static StyleSheet ControlDefaults => CompiledControlDefaults.Value;
-    internal static readonly StyleDeclaration<RgbColor> RootColor = Read("root-color", StyleProperties.Color);
+    internal static readonly StyleDeclaration<RgbaColor> RootColor = Read("root-color", StyleProperties.Color);
     internal static readonly StyleDeclaration<double> RootFontSize = Read("root-font-size", StyleProperties.FontSize);
     internal static readonly StyleDeclaration<double> LabelFontSize = Read("label-font-size", StyleProperties.FontSize);
     internal static readonly StyleDeclaration<double> ControlFontSize = Read("control-font-size", StyleProperties.FontSize);
     internal static readonly StyleDeclaration<ImageFit> ImageDefaultFit = new(StyleProperties.ObjectFit,
         StyleValue<ImageFit>.From(ImageFit.Contain));
-    internal static readonly StyleDeclaration<RgbColor> DataGridValidationForeground = Read("data-grid-validation-foreground", StyleProperties.Color);
+    internal static readonly StyleDeclaration<RgbaColor> DataGridValidationForeground = Read("data-grid-validation-foreground", StyleProperties.Color);
     internal static readonly StyleDeclaration<LayoutLength> DataGridWidth = Read("data-grid-width", LayoutProperties.Width);
     internal static readonly StyleDeclaration<LayoutLength> ListViewWidth = Read("listview-width", LayoutProperties.Width);
     internal static readonly StyleDeclaration<LayoutLength> DataGridRowHeight = Read("data-grid-row-height", StyleProperties.DataGridRowHeight);
@@ -95,10 +95,10 @@ internal static class FrameworkStyleDefaults
     internal static readonly StyleDeclaration<double> ListPaddingLeft = Read("list-padding-left", LayoutProperties.PaddingLeft);
     internal static readonly StyleDeclaration<RgbaColor?> ButtonNormalBackground = Read("button-normal-background", StyleProperties.BackgroundColor);
     internal static readonly StyleDeclaration<RgbaColor?> ButtonPressedBackground = Read("button-pressed-background", StyleProperties.BackgroundColor);
-    internal static readonly StyleDeclaration<InsetBoxShadow?> PressedButtonInset = Read("pressed-button-inset", StyleProperties.BoxShadow);
-    internal static readonly StyleDeclaration<InsetBoxShadow?> DisabledCheckedToggleInset = Read("disabled-checked-toggle-inset", StyleProperties.BoxShadow);
+    internal static readonly StyleDeclaration<BoxShadow?> PressedButtonInset = Read("pressed-button-inset", StyleProperties.BoxShadow);
+    internal static readonly StyleDeclaration<BoxShadow?> DisabledCheckedToggleInset = Read("disabled-checked-toggle-inset", StyleProperties.BoxShadow);
     internal static readonly StyleDeclaration<TextAlignment> ButtonTextAlignment = Read("button-text-align", StyleProperties.TextAlign);
-    internal static readonly StyleDeclaration<RgbColor> ControlFocusMarkColor = Read("control-focus-mark-color", StyleProperties.Color);
+    internal static readonly StyleDeclaration<RgbaColor> ControlFocusMarkColor = Read("control-focus-mark-color", StyleProperties.Color);
     internal static readonly StyleDeclaration<IconImage?> CheckBoxCheckedMarkImage = Read("checkbox-checked-mark-image", StyleProperties.ChoiceMarkImage);
     internal static readonly StyleDeclaration<IconImage?> RadioButtonCheckedMarkImage = Read("radiobutton-checked-mark-image", StyleProperties.ChoiceMarkImage);
     internal static readonly StyleDeclaration<double> ChoiceMarkerSize = Read("choice-marker-size", StyleProperties.ChoiceMarkerSize);
@@ -111,11 +111,11 @@ internal static class FrameworkStyleDefaults
     internal static readonly StyleDeclaration<double> RadioButtonFocusInset = Read("radiobutton-focus-inset", StyleProperties.RadioButtonFocusInset);
     internal static readonly StyleDeclaration<double> RadioButtonFocusEdge = Read("radiobutton-focus-edge", StyleProperties.RadioButtonFocusEdge);
     internal static readonly StyleDeclaration<RgbColor> RadioButtonFocusFallbackColor = Read("radiobutton-focus-fallback-color", StyleProperties.RadioButtonFocusFallbackColor);
-    internal static readonly StyleDeclaration<RgbColor> LinkLabelNormalForeground = Read("link-label-normal-foreground", StyleProperties.Color);
-    internal static readonly StyleDeclaration<RgbColor> LinkLabelPressedForeground = Read("link-label-pressed-foreground", StyleProperties.Color);
+    internal static readonly StyleDeclaration<RgbaColor> LinkLabelNormalForeground = Read("link-label-normal-foreground", StyleProperties.Color);
+    internal static readonly StyleDeclaration<RgbaColor> LinkLabelPressedForeground = Read("link-label-pressed-foreground", StyleProperties.Color);
     internal static readonly StyleDeclaration<double> LinkLabelIdleUnderlineThickness = Read("link-label-idle-underline-thickness", StyleProperties.LinkLabelIdleUnderlineThickness);
     internal static readonly StyleDeclaration<double> LinkLabelPressedUnderlineThickness = Read("link-label-pressed-underline-thickness", StyleProperties.LinkLabelPressedUnderlineThickness);
-    internal static readonly StyleDeclaration<RgbColor> LinkLabelDisabledForeground = Read("link-label-disabled-foreground", StyleProperties.Color);
+    internal static readonly StyleDeclaration<RgbaColor> LinkLabelDisabledForeground = Read("link-label-disabled-foreground", StyleProperties.Color);
     internal static readonly StyleDeclaration<RgbColor> ToggleCheckedDarkMarkInk = Read("toggle-checked-dark-mark-ink", StyleProperties.ToggleCheckedDarkMarkInk);
     internal static readonly StyleDeclaration<RgbColor> ToggleCheckedLightMarkInk = Read("toggle-checked-light-mark-ink", StyleProperties.ToggleCheckedLightMarkInk);
     internal static readonly StyleDeclaration<double> ToggleCheckedMarkHeight = Read("toggle-checked-mark-height", StyleProperties.ToggleCheckedMarkHeight);
@@ -135,9 +135,9 @@ internal static class FrameworkStyleDefaults
     internal static readonly StyleDeclaration<double> IconSlotWidth = Read("icon-slot-width", StyleProperties.IconSlotWidth);
     internal static readonly StyleDeclaration<double> IconSlotHeight = Read("icon-slot-height", StyleProperties.IconSlotHeight);
     internal static readonly StyleDeclaration<RgbColor?> ProgressBarFillColor = Read("progress-bar-fill-color", StyleProperties.ProgressFillColor);
-    internal static readonly StyleDeclaration<RgbColor> ProgressBarUnresolvedFillColor = Read("progress-bar-unresolved-fill-color", StyleProperties.Color);
+    internal static readonly StyleDeclaration<RgbaColor> ProgressBarUnresolvedFillColor = Read("progress-bar-unresolved-fill-color", StyleProperties.Color);
     internal static readonly StyleDeclaration<double> ProgressBarRadius = Read("control-visual-defaults", StyleProperties.BorderRadius);
-    internal static readonly StyleDeclaration<RgbColor> ListViewCheckFocusInk = Read("list-view-check-focus-ink", StyleProperties.Color);
+    internal static readonly StyleDeclaration<RgbaColor> ListViewCheckFocusInk = Read("list-view-check-focus-ink", StyleProperties.Color);
     internal static readonly StyleDeclaration<RgbColor> SplitterGripInk = Read("splitter-grip-ink", StyleProperties.SplitterGripInk);
     internal static readonly StyleDeclaration<RgbaColor?> SplitterDividerBackground = Read("control-visual-defaults", StyleProperties.BackgroundColor);
     internal static readonly StyleDeclaration<bool> SplitterGripVisible = Read("splitter-grip-visible", StyleProperties.SplitterGripVisible);
@@ -147,9 +147,9 @@ internal static class FrameworkStyleDefaults
     internal static readonly StyleDeclaration<LayoutLength> SplitterDividerThickness = Read("splitter-divider-thickness", LayoutProperties.FlexBasis);
     internal static readonly StyleDeclaration<LayoutLength> SplitterMinimumWidth = Read("splitter-min-width", LayoutProperties.MinWidth);
     internal static readonly StyleDeclaration<LayoutLength> SplitterMinimumHeight = Read("splitter-min-height", LayoutProperties.MinHeight);
-    internal static readonly StyleDeclaration<RgbColor> TabHeaderForeground = Read("tab-header-foreground", StyleProperties.Color);
+    internal static readonly StyleDeclaration<RgbaColor> TabHeaderForeground = Read("tab-header-foreground", StyleProperties.Color);
     internal static readonly StyleDeclaration<RgbaColor?> TabHeaderBackground = Read("tab-header-background", StyleProperties.BackgroundColor);
-    internal static readonly StyleDeclaration<RgbColor> TabSelectedForeground = Read("tab-selected-foreground", StyleProperties.Color);
+    internal static readonly StyleDeclaration<RgbaColor> TabSelectedForeground = Read("tab-selected-foreground", StyleProperties.Color);
     internal static readonly StyleDeclaration<RgbaColor?> TabSelectedBackground = Read("tab-selected-background", StyleProperties.BackgroundColor);
     internal static readonly StyleDeclaration<LayoutDisplay> TabViewRootDisplay = Read("tab-view-root-display", LayoutProperties.Display);
     internal static readonly StyleDeclaration<FlexDirection> TabViewRootDirection = Read("tab-view-root-direction", LayoutProperties.Direction);
@@ -173,16 +173,16 @@ internal static class FrameworkStyleDefaults
     internal static readonly StyleDeclaration<LayoutBoxSizing> TabOverflowButtonBoxSizing = Read("tab-overflow-button-box-sizing", LayoutProperties.BoxSizing);
     internal static readonly StyleDeclaration<LayoutLength> TabTransferCueBorderBottomWidth = Read("tab-transfer-cue-border-bottom-width", LayoutProperties.BorderBottomWidth);
     internal static readonly StyleDeclaration<LayoutBorderStyle> TabTransferCueBorderBottomStyle = Read("tab-transfer-cue-border-bottom-style", LayoutProperties.BorderBottomStyle);
-    internal static readonly StyleDeclaration<RgbColor?> TabTransferCueBorderBottomColor = Read("tab-transfer-cue-border-bottom-color", LayoutProperties.BorderBottomColor);
+    internal static readonly StyleDeclaration<RgbaColor?> TabTransferCueBorderBottomColor = Read("tab-transfer-cue-border-bottom-color", LayoutProperties.BorderBottomColor);
     internal static readonly StyleDeclaration<RgbaColor?> TextBoxBackground = Read("text-box-background", StyleProperties.BackgroundColor);
     internal static readonly StyleDeclaration<RgbColor?> TextBoxPlaceholderColor = Read("text-box-placeholder", StyleProperties.TextEditorPlaceholderColor);
     internal static readonly StyleDeclaration<bool> TextBoxPlaceholderItalic = Read("text-box-placeholder", StyleProperties.TextBoxPlaceholderItalic);
     internal static readonly StyleDeclaration<RgbaColor?> TextEditorBackground = Read("text-editor-background", StyleProperties.BackgroundColor);
     internal static readonly StyleDeclaration<RgbaColor?> DropDownListBackground = Read("drop-down-list-background", StyleProperties.BackgroundColor);
-    internal static readonly StyleDeclaration<RgbColor?> StatusBarTopEdgeColor = Read("status-bar-top-edge-color", LayoutProperties.BorderTopColor);
-    internal static readonly StyleDeclaration<RgbColor?> StatusBarBottomEdgeColor = Read("status-bar-bottom-edge-color", LayoutProperties.BorderBottomColor);
-    internal static readonly StyleDeclaration<RgbColor?> StatusBarLeftSeparatorColor = Read("status-bar-left-separator-color", LayoutProperties.BorderLeftColor);
-    internal static readonly StyleDeclaration<RgbColor?> StatusBarRightSeparatorColor = Read("status-bar-right-separator-color", LayoutProperties.BorderRightColor);
+    internal static readonly StyleDeclaration<RgbaColor?> StatusBarTopEdgeColor = Read("status-bar-top-edge-color", LayoutProperties.BorderTopColor);
+    internal static readonly StyleDeclaration<RgbaColor?> StatusBarBottomEdgeColor = Read("status-bar-bottom-edge-color", LayoutProperties.BorderBottomColor);
+    internal static readonly StyleDeclaration<RgbaColor?> StatusBarLeftSeparatorColor = Read("status-bar-left-separator-color", LayoutProperties.BorderLeftColor);
+    internal static readonly StyleDeclaration<RgbaColor?> StatusBarRightSeparatorColor = Read("status-bar-right-separator-color", LayoutProperties.BorderRightColor);
     internal static readonly StyleDeclaration<double> StatusBarPanelFontSize = Read("status-bar-panel-font-size", StyleProperties.FontSize);
     internal static readonly StyleDeclaration<LayoutLength> StatusBarHeight = Read("status-bar-height", LayoutProperties.Height);
     internal static readonly StyleDeclaration<LayoutLength> StatusBarMinHeight = Read("status-bar-min-height", LayoutProperties.MinHeight);
@@ -218,7 +218,7 @@ internal static class FrameworkStyleDefaults
         StatusBarTopBorderWidth.Value.Value, StatusBarTopBorderStyle.Value.Value, StatusBarPanelDisplay.Value.Value,
         StatusBarPanelBoxSizing.Value.Value, StatusBarPanelHeight.Value.Value, StatusBarPanelMinHeight.Value.Value);
     internal static readonly StyleDeclaration<RgbColor> BarChartAxisColor = Read("bar-chart-axis-color", StyleProperties.BarChartAxisInk);
-    internal static readonly StyleDeclaration<RgbColor> BarChartSeriesColor = Read("bar-chart-series-color", StyleProperties.Color);
+    internal static readonly StyleDeclaration<RgbaColor> BarChartSeriesColor = Read("bar-chart-series-color", StyleProperties.Color);
     internal static readonly StyleDeclaration<double> BarChartAxisThickness = Read("bar-chart-axis-thickness", StyleProperties.BarChartAxisThickness);
     internal static readonly StyleDeclaration<double> BarChartValueBand = Read("bar-chart-value-band", StyleProperties.BarChartValueBand);
     internal static readonly StyleDeclaration<double> BarChartLabelBand = Read("bar-chart-label-band", StyleProperties.BarChartLabelBand);
@@ -323,10 +323,10 @@ internal static class FrameworkStyleDefaults
     internal static readonly StyleDeclaration<LayoutBorderStyle> TabPageWrapperBorderRightStyle = Read("tab-page-wrapper-border", LayoutProperties.BorderRightStyle);
     internal static readonly StyleDeclaration<LayoutBorderStyle> TabPageWrapperBorderBottomStyle = Read("tab-page-wrapper-border", LayoutProperties.BorderBottomStyle);
     internal static readonly StyleDeclaration<LayoutBorderStyle> TabPageWrapperBorderLeftStyle = Read("tab-page-wrapper-border", LayoutProperties.BorderLeftStyle);
-    internal static readonly StyleDeclaration<RgbColor?> TabPageWrapperBorderTopColor = Read("tab-page-wrapper-border", LayoutProperties.BorderTopColor);
-    internal static readonly StyleDeclaration<RgbColor?> TabPageWrapperBorderRightColor = Read("tab-page-wrapper-border", LayoutProperties.BorderRightColor);
-    internal static readonly StyleDeclaration<RgbColor?> TabPageWrapperBorderBottomColor = Read("tab-page-wrapper-border", LayoutProperties.BorderBottomColor);
-    internal static readonly StyleDeclaration<RgbColor?> TabPageWrapperBorderLeftColor = Read("tab-page-wrapper-border", LayoutProperties.BorderLeftColor);
+    internal static readonly StyleDeclaration<RgbaColor?> TabPageWrapperBorderTopColor = Read("tab-page-wrapper-border", LayoutProperties.BorderTopColor);
+    internal static readonly StyleDeclaration<RgbaColor?> TabPageWrapperBorderRightColor = Read("tab-page-wrapper-border", LayoutProperties.BorderRightColor);
+    internal static readonly StyleDeclaration<RgbaColor?> TabPageWrapperBorderBottomColor = Read("tab-page-wrapper-border", LayoutProperties.BorderBottomColor);
+    internal static readonly StyleDeclaration<RgbaColor?> TabPageWrapperBorderLeftColor = Read("tab-page-wrapper-border", LayoutProperties.BorderLeftColor);
     internal static readonly StyleDeclaration<LayoutDisplay> FileBrowserDisplay = Read("file-browser-display", LayoutProperties.Display);
     internal static readonly StyleDeclaration<FlexDirection> FileBrowserDirection = Read("file-browser-direction", LayoutProperties.Direction);
     internal static readonly StyleDeclaration<double> FileBrowserGap = Read("file-browser-gap", LayoutProperties.Gap);
@@ -478,9 +478,9 @@ internal static class FrameworkStyleDefaults
         Pixels(ListBoxRowTextOffset.Value.Value, "listbox-row-text-offset");
     }
     internal static readonly StyleDeclaration<RgbaColor?> ProgressBarBackground = Read("progress-bar-background", StyleProperties.BackgroundColor);
-    internal static readonly StyleDeclaration<RgbColor> TreeCaptionForeground = Read("tree-caption-foreground", StyleProperties.Color);
+    internal static readonly StyleDeclaration<RgbaColor> TreeCaptionForeground = Read("tree-caption-foreground", StyleProperties.Color);
     internal static readonly StyleDeclaration<RgbaColor?> TreeCaptionBackground = Read("tree-caption-background", StyleProperties.BackgroundColor);
-    internal static readonly StyleDeclaration<RgbColor> TreeSelectedForeground = Read("tree-selected-foreground", StyleProperties.Color);
+    internal static readonly StyleDeclaration<RgbaColor> TreeSelectedForeground = Read("tree-selected-foreground", StyleProperties.Color);
     internal static readonly StyleDeclaration<RgbaColor?> TreeSelectedBackground = Read("tree-selected-background", StyleProperties.BackgroundColor);
     internal static readonly StyleDeclaration<RgbaColor?> DataGridDraftBackground = Read("data-grid-draft-background", StyleProperties.BackgroundColor);
     internal static readonly StyleDeclaration<RgbaColor?> CalendarDaySelectedBackground = Read("calendar-day-selected-background", StyleProperties.BackgroundColor);
@@ -606,7 +606,7 @@ internal static class FrameworkStyleDefaults
     internal static readonly StyleDeclaration<LayoutLength> ColourPickerSwatchMinHeight = Read("colour-picker-swatch-min-height", LayoutProperties.MinHeight);
     internal static readonly StyleDeclaration<double> ColourPickerSwatchFlexGrow = Read("colour-picker-swatch-flex-grow", LayoutProperties.FlexGrow);
     internal static readonly StyleDeclaration<double> ColourPickerSwatchFlexShrink = Read("colour-picker-swatch-flex-shrink", LayoutProperties.FlexShrink);
-    internal static readonly StyleDeclaration<RgbColor> TreeDisclosureForeground = Read("tree-disclosure-foreground", StyleProperties.Color);
+    internal static readonly StyleDeclaration<RgbaColor> TreeDisclosureForeground = Read("tree-disclosure-foreground", StyleProperties.Color);
     internal static readonly StyleDeclaration<RgbaColor?> TreeDisclosureBackground = Read("tree-disclosure-background", StyleProperties.BackgroundColor);
     internal static readonly StyleDeclaration<LayoutLength> TreeDisclosureWidth = Read("tree-disclosure-width", LayoutProperties.Width);
     internal static readonly StyleDeclaration<LayoutLength> TreeDisclosureHeight = Read("tree-disclosure-height", LayoutProperties.Height);
@@ -668,7 +668,7 @@ internal static class FrameworkStyleDefaults
     internal static readonly StyleDeclaration<CssArtworkImage?> TabNextButtonArtwork = Read("gubb-tab-overflow-next", StyleProperties.ButtonArtworkImage);
     internal static readonly StyleDeclaration<RgbColor?> TreeViewBranchLineColor = Read("tree-view-branch-line-color", StyleProperties.TreeViewBranchLineColor);
     internal static readonly StyleDeclaration<double> TreeViewBranchHaloExtraWidth = Read("tree-view-branch-halo-extra-width", StyleProperties.TreeViewBranchHaloExtraWidth);
-    internal static readonly StyleDeclaration<RgbColor> TreeDisabledForeground = Read("tree-disabled-foreground", StyleProperties.Color);
+    internal static readonly StyleDeclaration<RgbaColor> TreeDisabledForeground = Read("tree-disabled-foreground", StyleProperties.Color);
     internal static readonly StyleDeclaration<RgbaColor?> TreeDisabledBackground = Read("tree-disabled-background", StyleProperties.BackgroundColor);
     internal static RgbColor PreviewSelectionColorValue => ReadValue("designer-preview", StyleProperties.PreviewSelectionColor);
     internal static double PreviewSelectionThicknessValue => ReadValue("designer-preview", StyleProperties.PreviewSelectionThickness);
@@ -695,7 +695,7 @@ internal static class FrameworkStyleDefaults
     internal static double TextBoxTextInsetValue => ReadValue("text-box-text-inset", StyleProperties.TextBoxTextInset);
     internal static RgbColor TextEditorSelectionBackgroundColorValue => ReadValue("text-editor-selection-background-color", StyleProperties.TextEditorSelectionBackgroundColor);
 
-    internal static RgbColor Foreground => RootColor.Value.Value;
+    internal static RgbaColor Foreground => RootColor.Value.Value;
     internal static double RichTextViewViewportHeight
     {
         get
@@ -706,12 +706,14 @@ internal static class FrameworkStyleDefaults
             return height.Value;
         }
     }
-    internal static RgbColor FocusMarkColor => ControlFocusMarkColor.Value.Value;
-    internal static RgbColor FocusMarkColorFor(UiElement element) => FocusMarkColorFor(element, FocusMarkColor);
-    internal static RgbColor FocusMarkColorFor(UiElement element, RgbColor fallback) =>
+    internal static RgbaColor FocusMarkColor => ControlFocusMarkColor.Value.Value;
+    internal static RgbaColor FocusMarkColorFor(UiElement element) => FocusMarkColorFor(element, FocusMarkColor);
+    internal static RgbaColor FocusMarkColorFor(UiElement element, RgbColor fallback) =>
+        FocusMarkColorFor(element, new RgbaColor(fallback.R, fallback.G, fallback.B, byte.MaxValue));
+    internal static RgbaColor FocusMarkColorFor(UiElement element, RgbaColor fallback) =>
         element.TryGetEffectiveStyle(StyleProperties.ControlFocusMarkColor, out EffectiveStyle<RgbColor?> focus) && focus.Value is { } selected
-            ? selected
-            : element.TryGetEffectiveStyle(LayoutProperties.BorderTopColor, out EffectiveStyle<RgbColor?> edge) &&
+            ? new RgbaColor(selected.R, selected.G, selected.B, byte.MaxValue)
+            : element.TryGetEffectiveStyle(LayoutProperties.BorderTopColor, out EffectiveStyle<RgbaColor?> edge) &&
                 edge.Value is { } authored && edge.Source.Origin is not (StyleOrigin.Framework or StyleOrigin.Inherited or StyleOrigin.Initial)
                 ? authored
                 : fallback;
@@ -742,10 +744,10 @@ internal static class FrameworkStyleDefaults
     internal static double IconSlotWidthValue => IconSlotWidth.Value.Value;
     internal static double IconSlotHeightValue => IconSlotHeight.Value.Value;
     internal static RgbColor? ProgressBarFillColorValue => ProgressBarFillColor.Value.Value;
-    internal static RgbColor ProgressBarUnresolvedFillColorValue => ProgressBarUnresolvedFillColor.Value.Value;
+    internal static RgbaColor ProgressBarUnresolvedFillColorValue => ProgressBarUnresolvedFillColor.Value.Value;
     internal static RgbColor ToggleCheckedDarkMarkInkValue => ToggleCheckedDarkMarkInk.Value.Value;
     internal static RgbColor ToggleCheckedLightMarkInkValue => ToggleCheckedLightMarkInk.Value.Value;
-    internal static RgbColor ListViewCheckFocusInkValue => ListViewCheckFocusInk.Value.Value;
+    internal static RgbaColor ListViewCheckFocusInkValue => ListViewCheckFocusInk.Value.Value;
     internal static double SplitterDividerThicknessValue => SplitterDividerThickness.Value.Value.Value;
     internal static bool SplitterGripVisibleValue => SplitterGripVisible.Value.Value;
     internal static double SplitterGripMarkLengthValue => SplitterGripMarkLength.Value.Value;

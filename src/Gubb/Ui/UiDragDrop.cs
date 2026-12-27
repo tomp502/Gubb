@@ -230,7 +230,7 @@ public sealed class UiDragDrop
                 {
                     visual = session.Source.Representation is { } representation
                         ? CaptureRepresentation(representation, _measureText, _prepareTextBox)
-                        : new DragVisualSnapshot(new RectangleDrawing(new RgbColor(68, 112, 174)), null, 12, 12, 24, 24);
+                        : new DragVisualSnapshot(new RectangleDrawing(new RgbaColor(68, 112, 174, byte.MaxValue)), null, 12, 12, 24, 24);
                 }
                 catch (Exception error) { Terminate(session, DragCompletionKind.Faulted, DragCompletionReason.CallbackFault, error); return; }
                 if (!ValidateSession(session)) { Terminate(session, DragCompletionKind.Cancelled, DragCompletionReason.Invalidated); return; }
@@ -642,8 +642,8 @@ public sealed class UiDragDrop
                 return false;
             }
 
-            if (!coordinator.TryGetCompletedInputScrollState(panel.Viewport, out bool isViewport, out LayoutBox box,
-                out LogicalBounds clip, out var state))
+            if (!coordinator.TryGetCompletedInputScrollState(panel.Viewport, out bool isViewport, out _,
+                out _, out var state))
             {
                 ClearEdgeScroll(session);
                 return false;
@@ -654,6 +654,12 @@ public sealed class UiDragDrop
                 return false;
             }
             if (!IsWithinAncestry(hit, panel.Viewport) || !panel.Viewport.IsScrollInputEnabled(coordinator))
+            {
+                ClearEdgeScroll(session);
+                return false;
+            }
+            if (!coordinator.TryGetLayoutPlacementForOwner(panel.Viewport, null, out LayoutBox box,
+                    out LogicalBounds clip))
             {
                 ClearEdgeScroll(session);
                 return false;

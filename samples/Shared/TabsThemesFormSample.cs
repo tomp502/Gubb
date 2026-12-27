@@ -122,7 +122,7 @@ internal sealed class TabsThemesFormSample : IDisposable
     private void SetHeaderOverride()
     {
         LocalStyle header = _tabs.GetHeaderStyle(1);
-        header.Set(StyleProperties.Color, new RgbColor(24, 57, 65));
+        header.Set(StyleProperties.Color, new RgbaColor(24, 57, 65, 255));
         header.Set(StyleProperties.BackgroundColor, new RgbaColor(243, 201, 105, byte.MaxValue));
     }
 

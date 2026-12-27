@@ -171,8 +171,7 @@ public sealed partial class UiWindow
             FileDropTargetRegistration? target = null;
             for (UiElement? current = hit; current is not null; current = current.Parent)
             {
-                if (!coordinator.TryGetCompletedInputPlacement(current, out LogicalBounds bounds,
-                    out _, out LogicalBounds clip) || !bounds.Contains(x, y) || !clip.Contains(x, y)) continue;
+                if (!coordinator.TryGetDragElementGeometry(current, x, y, out _)) continue;
                 target = _fileDropTargets.FirstOrDefault(item => item.Live && ReferenceEquals(item.Target, current) &&
                     item.Callback is not null && item.Target.AttachmentVersion == item.AttachmentVersion);
                 if (target is not null) break;
@@ -181,11 +180,10 @@ public sealed partial class UiWindow
             if (target is not null)
             {
                 if (!ReferenceEquals(subscription, _fileDropRegistration) || !CanDeliverFileDrop(subscription, x, y) ||
-                    !ReferenceEquals(coordinator, _coordinator) || !coordinator.HasCompletedDragLayout ||
-                    !target.Live || target.Callback is null || target.Target.AttachmentVersion != target.AttachmentVersion ||
-                    !coordinator.TryGetCompletedInputPlacement(target.Target, out LogicalBounds targetBounds,
-                        out _, out LogicalBounds targetClip) || !targetBounds.Contains(x, y) || !targetClip.Contains(x, y)) return;
-                target.Callback?.Invoke(paths);
+                    !ReferenceEquals(coordinator, _coordinator) || !coordinator.HasCompletedDragLayout) return;
+                if (!target.Live || target.Callback is null || target.Target.AttachmentVersion != target.AttachmentVersion ||
+                    !coordinator.TryGetDragElementGeometry(target.Target, x, y, out _)) return;
+                target.Callback.Invoke(paths);
                 return;
             }
         }

@@ -10,7 +10,7 @@ internal sealed record GdiTextOptions(
     byte ForegroundG,
     byte ForegroundB,
     TextAlignment Alignment = TextAlignment.Left,
-    FontWeight FontWeight = FontWeight.Normal,
+    FontWeight FontWeight = default,
     bool VerticalCenter = false,
     bool Italic = false)
 {

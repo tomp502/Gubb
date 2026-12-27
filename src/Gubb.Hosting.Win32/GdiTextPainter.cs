@@ -22,7 +22,8 @@ internal static class GdiTextPainter
             dpi = 96;
         }
 
-        nint font = CreateFont(deviceContext, dpi, options.FontFamily, options.FontSize, options.FontWeight, familyResolver, familyRequestIdentity, options.Italic);
+        nint font = CreateFont(deviceContext, dpi, options.FontFamily, options.FontSize, options.FontWeight,
+            familyResolver, familyRequestIdentity, options.Italic);
         if (font == 0)
         {
             throw new Win32Exception(Marshal.GetLastPInvokeError(), "CreateFontIndirectW failed for the control text.");
@@ -208,11 +209,12 @@ internal static class GdiTextPainter
         GdiFontFamilyResolver familyResolver, object? familyRequestIdentity, bool italic = false)
     {
         NativeMethods.LogFont logFont = GetMessageFont(dpi);
-        string? effectiveFamily = familyResolver.Resolve(deviceContext, requestedFamily, familyRequestIdentity);
-        if (effectiveFamily is not null) logFont.FaceName = effectiveFamily;
+        ResolvedFontFace resolvedFace = familyResolver.ResolveFace(deviceContext, requestedFamily, fontWeight,
+            familyRequestIdentity, logFont.FaceName);
+        logFont.FaceName = resolvedFace.Family;
         logFont.Height = -ScaleLogicalPixels(fontSize, dpi);
         logFont.Width = 0;
-        logFont.Weight = (int)fontWeight;
+        logFont.Weight = (int)resolvedFace.Weight.Value;
         if (italic) logFont.Italic = 1;
         logFont.Quality = 0;
         return NativeMethods.CreateFontIndirectW(ref logFont);
@@ -221,7 +223,7 @@ internal static class GdiTextPainter
     private static TextBaselineMetrics SelectedFaceBaseline(nint deviceContext, double toLogical)
         => GdiTextShapingProvider.GetSelectedFaceBaseline(deviceContext, toLogical);
 
-    private static NativeMethods.LogFont GetMessageFont(uint dpi)
+    internal static NativeMethods.LogFont GetMessageFont(uint dpi)
     {
         NativeMethods.NonClientMetrics metrics = NewMetrics();
         bool found = false;

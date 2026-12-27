@@ -108,7 +108,7 @@ public sealed class TreeViewAppendClearAcceptanceTests
     private sealed class TreeFixture : IDisposable
     {
         private static readonly TextContentMeasurer MeasureText =
-            (text, _, _, _, _, _, _) => new TextContentMetrics(text.Length * 7, 7, 14);
+            (text, _, _, _, _, _, _, _) => new TextContentMetrics(text.Length * 7, 7, 14);
         internal UiRoot Root { get; } = new();
         internal TreeView Tree { get; } = new();
         internal ControlCoordinator Coordinator { get; }
@@ -133,7 +133,7 @@ public sealed class TreeViewAppendClearAcceptanceTests
 public sealed class StatusBarPanelAcceptanceTests
 {
     private static readonly TextContentMeasurer MeasureText =
-        (text, _, _, _, _, _, _) => new TextContentMetrics(text.Length * 7, 7, 14);
+        (text, _, _, _, _, _, _, _) => new TextContentMetrics(text.Length * 7, 7, 14);
 
     [Test]
     public void Three_panel_update_keeps_narrow_layout_and_caption_run_with_one_content_notification()

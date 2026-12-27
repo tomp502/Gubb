@@ -55,11 +55,11 @@ public sealed class BuiltInHighlightingPaletteTests
         TextEditorHighlighting following = TextEditorHighlighting.FollowTheme(
             TextEditorLanguage.Html, TextEditorHighlightingPalette.Dark);
         Assert.That(following.FollowsTheme, Is.True);
-        Assert.That(following.CreateSnapshot(text).GetForeground(1, default), Is.EqualTo(new RgbColor(79, 181, 255)));
+        Assert.That(following.CreateSnapshot(text).GetForeground(1, default), Is.EqualTo(new RgbaColor(79, 181, 255, 255)));
         Assert.That(following.ForPalette(TextEditorHighlightingPalette.Light).CreateSnapshot(text)
-            .GetForeground(1, default), Is.EqualTo(new RgbColor(7, 86, 168)));
+            .GetForeground(1, default), Is.EqualTo(new RgbaColor(7, 86, 168, 255)));
         Assert.That(following.ForPalette(TextEditorHighlightingPalette.Dark).CreateSnapshot(text)
-            .GetForeground(1, default), Is.EqualTo(new RgbColor(79, 181, 255)));
+            .GetForeground(1, default), Is.EqualTo(new RgbaColor(79, 181, 255, 255)));
     }
 
     [Test]
@@ -68,13 +68,13 @@ public sealed class BuiltInHighlightingPaletteTests
         const string text = "<!-- note --> <main title=\"x > y\">&amp;</main>";
         TextEditorHighlightingSnapshot snapshot = Snapshot(TextEditorLanguage.Html,
             TextEditorHighlightingPalette.Light, text);
-        var fallback = new RgbColor(1, 2, 3);
-        var comment = new RgbColor(7, 94, 69);
-        var tag = new RgbColor(7, 86, 168);
-        var punctuation = new RgbColor(38, 50, 56);
-        var attribute = new RgbColor(0, 127, 131);
-        var value = new RgbColor(156, 47, 0);
-        var entity = new RgbColor(7, 92, 104);
+        var fallback = new RgbaColor(1, 2, 3, 255);
+        var comment = new RgbaColor(7, 94, 69, 255);
+        var tag = new RgbaColor(7, 86, 168, 255);
+        var punctuation = new RgbaColor(38, 50, 56, 255);
+        var attribute = new RgbaColor(0, 127, 131, 255);
+        var value = new RgbaColor(156, 47, 0, 255);
+        var entity = new RgbaColor(7, 92, 104, 255);
 
         AssertRanges(text, snapshot, fallback,
             (0, 13, comment), (14, 1, punctuation), (15, 4, tag), (20, 5, attribute),
@@ -88,14 +88,14 @@ public sealed class BuiltInHighlightingPaletteTests
         const string text = "<style>color:red;width:12px;/*c*/\"s\"</style><p>&amp;</p>";
         TextEditorHighlightingSnapshot snapshot = Snapshot(TextEditorLanguage.Html,
             TextEditorHighlightingPalette.Light, text);
-        var fallback = new RgbColor(1, 2, 3);
-        var htmlPunctuation = new RgbColor(38, 50, 56);
-        var htmlTag = new RgbColor(7, 86, 168);
-        var cssProperty = new RgbColor(0, 79, 158);
-        var cssLength = new RgbColor(156, 47, 0);
-        var cssComment = new RgbColor(7, 94, 69);
-        var cssString = new RgbColor(143, 29, 20);
-        var htmlEntity = new RgbColor(7, 92, 104);
+        var fallback = new RgbaColor(1, 2, 3, 255);
+        var htmlPunctuation = new RgbaColor(38, 50, 56, 255);
+        var htmlTag = new RgbaColor(7, 86, 168, 255);
+        var cssProperty = new RgbaColor(0, 79, 158, 255);
+        var cssLength = new RgbaColor(156, 47, 0, 255);
+        var cssComment = new RgbaColor(7, 94, 69, 255);
+        var cssString = new RgbaColor(143, 29, 20, 255);
+        var htmlEntity = new RgbaColor(7, 92, 104, 255);
 
         int styleOpen = text.IndexOf("<style>", StringComparison.Ordinal);
         int cssStart = styleOpen + "<style>".Length;
@@ -121,11 +121,11 @@ public sealed class BuiltInHighlightingPaletteTests
         const string text = "😀<style>color:red;</style><style>width:12px;</style>";
         TextEditorHighlightingSnapshot snapshot = Snapshot(TextEditorLanguage.Html,
             TextEditorHighlightingPalette.Light, text);
-        var fallback = new RgbColor(1, 2, 3);
-        var punctuation = new RgbColor(38, 50, 56);
-        var tag = new RgbColor(7, 86, 168);
-        var property = new RgbColor(0, 79, 158);
-        var length = new RgbColor(156, 47, 0);
+        var fallback = new RgbaColor(1, 2, 3, 255);
+        var punctuation = new RgbaColor(38, 50, 56, 255);
+        var tag = new RgbaColor(7, 86, 168, 255);
+        var property = new RgbaColor(0, 79, 158, 255);
+        var length = new RgbaColor(156, 47, 0, 255);
         int firstOpen = text.IndexOf("<style>", StringComparison.Ordinal);
         int firstCss = firstOpen + "<style>".Length;
         int firstClose = text.IndexOf("</style>", firstCss, StringComparison.Ordinal);
@@ -150,12 +150,12 @@ public sealed class BuiltInHighlightingPaletteTests
         const string text = "<style>color:red;\"</style><b>mid</b><style>color:blue;/* </style><i>end</i>";
         TextEditorHighlightingSnapshot snapshot = Snapshot(TextEditorLanguage.Html,
             TextEditorHighlightingPalette.Light, text);
-        var fallback = new RgbColor(1, 2, 3);
-        var punctuation = new RgbColor(38, 50, 56);
-        var tag = new RgbColor(7, 86, 168);
-        var property = new RgbColor(0, 79, 158);
-        var comment = new RgbColor(7, 94, 69);
-        var literal = new RgbColor(143, 29, 20);
+        var fallback = new RgbaColor(1, 2, 3, 255);
+        var punctuation = new RgbaColor(38, 50, 56, 255);
+        var tag = new RgbaColor(7, 86, 168, 255);
+        var property = new RgbaColor(0, 79, 158, 255);
+        var comment = new RgbaColor(7, 94, 69, 255);
+        var literal = new RgbaColor(143, 29, 20, 255);
         int firstOpen = text.IndexOf("<style>", StringComparison.Ordinal);
         int firstCss = firstOpen + "<style>".Length;
         int firstClose = text.IndexOf("</style>", firstCss, StringComparison.Ordinal);
@@ -188,7 +188,7 @@ public sealed class BuiltInHighlightingPaletteTests
     {
         const string nonCss = "<style type=\"application/json\">color:red;width:12px;</style>";
         const string incomplete = "<div title=\"unfinished >";
-        var fallback = new RgbColor(1, 2, 3);
+        var fallback = new RgbaColor(1, 2, 3, 255);
         TextEditorHighlightingSnapshot nonCssSnapshot = Snapshot(TextEditorLanguage.Html,
             TextEditorHighlightingPalette.Dark, nonCss);
         Assert.That(nonCssSnapshot.Diagnostic, Is.Null);
@@ -199,12 +199,12 @@ public sealed class BuiltInHighlightingPaletteTests
         int openEnd = nonCss.IndexOf('>', openStyle);
         int closeStyle = nonCss.IndexOf("</style>", StringComparison.Ordinal);
         AssertRanges(nonCss, nonCssSnapshot, fallback,
-            (openStyle, 1, new RgbColor(215, 227, 240)), (styleName, 5, new RgbColor(79, 181, 255)),
-            (styleAttribute, 4, new RgbColor(54, 221, 216)), (styleAttribute + 4, 1, new RgbColor(215, 227, 240)),
-            (typeValue, "\"application/json\"".Length, new RgbColor(255, 184, 107)),
-            (openEnd, 1, new RgbColor(215, 227, 240)),
-            (closeStyle, 2, new RgbColor(215, 227, 240)), (closeStyle + 2, 5, new RgbColor(79, 181, 255)),
-            (closeStyle + 7, 1, new RgbColor(215, 227, 240)));
+            (openStyle, 1, new RgbaColor(215, 227, 240, 255)), (styleName, 5, new RgbaColor(79, 181, 255, 255)),
+            (styleAttribute, 4, new RgbaColor(54, 221, 216, 255)), (styleAttribute + 4, 1, new RgbaColor(215, 227, 240, 255)),
+            (typeValue, "\"application/json\"".Length, new RgbaColor(255, 184, 107, 255)),
+            (openEnd, 1, new RgbaColor(215, 227, 240, 255)),
+            (closeStyle, 2, new RgbaColor(215, 227, 240, 255)), (closeStyle + 2, 5, new RgbaColor(79, 181, 255, 255)),
+            (closeStyle + 7, 1, new RgbaColor(215, 227, 240, 255)));
 
         TextEditorHighlightingSnapshot incompleteSnapshot = Snapshot(TextEditorLanguage.Html,
             TextEditorHighlightingPalette.Light, incomplete);
@@ -225,9 +225,9 @@ public sealed class BuiltInHighlightingPaletteTests
         Assert.That(following.FollowsTheme, Is.True);
         Assert.That(snapshot.Diagnostic, Is.Null);
         Assert.That(snapshot.GetForeground(text.IndexOf("color", StringComparison.Ordinal), default),
-            Is.EqualTo(new RgbColor(propertyR, propertyG, propertyB)));
+            Is.EqualTo(new RgbaColor(propertyR, propertyG, propertyB, 255)));
         Assert.That(snapshot.GetForeground(text.LastIndexOf("main", StringComparison.Ordinal), default),
-            Is.EqualTo(new RgbColor(tagR, tagG, tagB)));
+            Is.EqualTo(new RgbaColor(tagR, tagG, tagB, 255)));
 
         TextEditorHighlightingPalette otherPalette = palette == TextEditorHighlightingPalette.Light
             ? TextEditorHighlightingPalette.Dark : TextEditorHighlightingPalette.Light;
@@ -235,10 +235,10 @@ public sealed class BuiltInHighlightingPaletteTests
         Assert.That(switched.Diagnostic, Is.Null);
         Assert.That(switched.GetForeground(text.IndexOf("color", StringComparison.Ordinal), default),
             Is.EqualTo(palette == TextEditorHighlightingPalette.Light
-                ? new RgbColor(106, 168, 255) : new RgbColor(0, 79, 158)));
+                ? new RgbaColor(106, 168, 255, 255) : new RgbaColor(0, 79, 158, 255)));
         Assert.That(switched.GetForeground(text.LastIndexOf("main", StringComparison.Ordinal), default),
             Is.EqualTo(palette == TextEditorHighlightingPalette.Light
-                ? new RgbColor(79, 181, 255) : new RgbColor(7, 86, 168)));
+                ? new RgbaColor(79, 181, 255, 255) : new RgbaColor(7, 86, 168, 255)));
     }
 
     private static TextEditorHighlightingSnapshot Snapshot(TextEditorLanguage language,
@@ -251,10 +251,10 @@ public sealed class BuiltInHighlightingPaletteTests
     }
 
     private static void AssertRanges(string text, TextEditorHighlightingSnapshot snapshot,
-        RgbColor fallback, params (int Start, int Length, RgbColor Colour)[] ranges)
+        RgbaColor fallback, params (int Start, int Length, RgbaColor Colour)[] ranges)
     {
         var expected = Enumerable.Repeat(fallback, text.Length).ToArray();
-        foreach ((int start, int length, RgbColor colour) in ranges)
+        foreach ((int start, int length, RgbaColor colour) in ranges)
         {
             Assert.That(start, Is.GreaterThanOrEqualTo(0));
             Assert.That(length, Is.GreaterThan(0));
@@ -299,14 +299,38 @@ public sealed class BuiltInHighlightingPaletteTests
             Is.EqualTo(editorForegroundForSelectedSpans));
     }
 
+    [Test]
+    public void BuiltInHighlightingKeepsTranslucentCssForegroundWhenDrawingTheEditor()
+    {
+        var root = new UiRoot();
+        var editor = new TextEditor { Text = "public class Alpha" };
+        editor.Highlighting = TextEditorHighlighting.GetBuiltIn(TextEditorLanguage.CSharp,
+            TextEditorHighlightingPalette.Light);
+        root.AddChild(editor);
+        var ink = new RgbaColor(24, 48, 72, 128);
+        root.SetStyleSheets([new StyleSheet([new StyleRule("textarea",
+            new StyleDeclaration<RgbaColor>(StyleProperties.Color, StyleValue<RgbaColor>.From(ink)))])]);
+        Assert.That(new StyleResolver().Update(root), Is.True);
+
+        var drawing = (TextEditorDrawing)editor.CaptureDrawing(new ControlDrawingCaptureContext(HasFocus: true));
+        Assert.That(drawing.HighlightingSnapshot, Is.Not.Null);
+        Assert.That(drawing.Foreground, Is.EqualTo(ink));
+        var context = new ControlDrawingReplayTests.RecordingContext(allowTextEditor: true);
+        drawing.Draw(context, 160, 28);
+
+        var paint = context.TextEditorCalls.Single();
+        Assert.That(paint.Foreground, Is.EqualTo(ink));
+        Assert.That(paint.HighlightingSnapshot, Is.SameAs(drawing.HighlightingSnapshot));
+    }
+
     private static string? Colour(TextEditorHighlightingSnapshot snapshot, int index)
     {
-        RgbColor fallback = new(1, 2, 3);
-        RgbColor colour = snapshot.GetForeground(index, fallback);
+        RgbaColor fallback = new(1, 2, 3, 255);
+        RgbaColor colour = snapshot.GetForeground(index, fallback);
         return colour == fallback ? null : $"#{colour.R:x2}{colour.G:x2}{colour.B:x2}";
     }
 
-    private static string Hex(RgbColor colour) => $"#{colour.R:x2}{colour.G:x2}{colour.B:x2}";
+    private static string Hex(RgbaColor colour) => $"#{colour.R:x2}{colour.G:x2}{colour.B:x2}";
 
     private static RgbColor ParseHex(string colour) => new(
         Convert.ToByte(colour[1..3], 16), Convert.ToByte(colour[3..5], 16), Convert.ToByte(colour[5..7], 16));

@@ -31,7 +31,7 @@ public sealed class FilePickerPlacesLayoutRegressionTests
         var root = new UiRoot();
         root.SetStyleSheets([prepared.StyleSheet]);
         root.AddChild(prepared.Instance);
-        TextContentMeasurer measureText = static (text, _, size, _, _, _, _) =>
+        TextContentMeasurer measureText = static (text, _, size, _, _, _, _, _) =>
             new TextContentMetrics(text.Length * size * 0.5, text.Length * size * 0.5, size * 1.2);
         using var coordinator = new ControlCoordinator(root, static () => { },
             prepareInline: MeasureInline, measureText: measureText, measureInlineIntrinsic: MeasureInlineIntrinsic);
@@ -79,7 +79,7 @@ public sealed class FilePickerPlacesLayoutRegressionTests
         UiRoot root = browser.Content.Root;
         UiElement content = (UiElement)root.Children[0];
         UiElement row = (UiElement)content.Children[0];
-        TextContentMeasurer measure = static (text, _, size, _, _, _, _) =>
+        TextContentMeasurer measure = static (text, _, size, _, _, _, _, _) =>
             new TextContentMetrics(text.Length * size * 0.5, text.Length * size * 0.5, size * 1.2);
         using var coordinator = new ControlCoordinator(root, static () => { },
             prepareInline: MeasureInline, measureText: measure, measureInlineIntrinsic: MeasureInlineIntrinsic);
@@ -106,7 +106,7 @@ public sealed class FilePickerPlacesLayoutRegressionTests
         UiRoot root = browser.Content.Root;
         UiElement content = (UiElement)root.Children[0];
         UiElement row = (UiElement)content.Children[0];
-        TextContentMeasurer measure = static (text, _, size, _, _, _, _) =>
+        TextContentMeasurer measure = static (text, _, size, _, _, _, _, _) =>
             new TextContentMetrics(text.Length * size * 0.5, text.Length * size * 0.5, size * 1.2);
         using var coordinator = new ControlCoordinator(root, static () => { },
             prepareInline: MeasureInline, measureText: measure, measureInlineIntrinsic: MeasureInlineIntrinsic);
@@ -137,12 +137,12 @@ public sealed class FilePickerPlacesLayoutRegressionTests
     }
 
     private static PreparedInlineTextLayout MeasureInline(IReadOnlyList<InlineTextRun> runs, string? family,
-        double size, double width, TextAlignment alignment, WhiteSpaceMode whiteSpace, FontWeight weight) =>
+        double size, double width, TextAlignment alignment, WhiteSpaceMode whiteSpace, FontWeight weight, TextSpacing spacing) =>
         new(new PreparedTextLayout(size, width, 0, Array.Empty<PreparedTextLine>()),
             new Dictionary<int, IReadOnlyList<LogicalBounds>>());
 
     private static InlineTextIntrinsicWidths MeasureInlineIntrinsic(IReadOnlyList<InlineTextRun> runs,
-        string? family, double size, WhiteSpaceMode whiteSpace, FontWeight weight)
+        string? family, double size, WhiteSpaceMode whiteSpace, FontWeight weight, TextSpacing spacing)
     {
         double maxContentWidth = runs.Where(run => run.Kind == InlineRunKind.Text)
             .Sum(run => run.Text.Length * size * 0.5);

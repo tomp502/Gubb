@@ -76,6 +76,14 @@ internal enum FocusInputCancellationResult
 /// <remarks>Tree attachment assigns an owning thread. Read and change an attached element on that thread.</remarks>
 public class UiElement : UiNode
 {
+    private static readonly StyleProperty<RgbaColor?>[] BorderColorProperties =
+    [
+        LayoutProperties.BorderLeftColor,
+        LayoutProperties.BorderRightColor,
+        LayoutProperties.BorderTopColor,
+        LayoutProperties.BorderBottomColor
+    ];
+
     internal virtual string TestingControlKind => GetType().Name;
 
     internal sealed record LocalStyleMutationBatch(UiElement Element, int? StartOwnerThreadId, long StartAttachmentVersion,
@@ -102,11 +110,11 @@ public class UiElement : UiNode
     private readonly HashSet<IStyleProperty> _automaticMargins = new(ReferenceEqualityComparer.Instance);
     private IStyleDeclaration[]? _installedFrameworkStyleDefaults;
     private bool _discoverFrameworkLayoutProperties;
-    private EffectiveStyle<double>? _radiusPresentation;
-    private RadiusTransitionRecord _radiusTransition;
-    private double _committedRadiusTarget;
-    private StyleSource _committedRadiusSource;
-    private bool _hasCommittedRadiusTarget;
+    private CornerValues<EffectiveStyle<double>?> _radiusPresentations;
+    private CornerValues<RadiusTransitionRecord?> _radiusTransitions;
+    private CornerValues<double> _committedRadiusTargets;
+    private CornerValues<StyleSource> _committedRadiusSources;
+    private CornerValues<bool> _hasCommittedRadiusTargets;
     private EffectiveStyle<RgbaColor?>? _backgroundPresentation;
     private BackgroundColorTransitionRecord _backgroundTransition;
     private RgbaColor? _committedBackgroundTarget;
@@ -114,6 +122,8 @@ public class UiElement : UiNode
     private bool _hasCommittedBackgroundTarget;
     private bool _backgroundColorCascadeImportant;
     private bool _committedBackgroundImportant;
+    private AdditionalTransitionState? _additionalTransitionState;
+    private bool _hasPresentedStyleBaseline;
     private bool _hovered, _active, _focused, _enabled = true;
     private object? _bindingVisibilityOwner;
     private bool _disablesChildrenWhenDisabled;
@@ -148,8 +158,7 @@ public class UiElement : UiNode
     internal virtual bool TryGetIntrinsicContentWidths(Func<UiElement, (double Min, double Max)> measureChild,
         out (double Min, double Max) widths)
     { widths = default; return false; }
-    internal virtual LogicalBounds ClipOwnedLayoutChildren(LogicalBounds contentBounds, LogicalBounds inheritedClip) =>
-        inheritedClip;
+    internal virtual LogicalBounds? GetOwnedLayoutChildClip(LogicalBounds contentBounds) => null;
     internal static bool IsPassiveInputDescendant(UiElement element)
     {
         for (UiNode? parent = element.Parent; parent is not null; parent = parent.Parent)
@@ -781,7 +790,7 @@ public class UiElement : UiNode
 
     internal virtual bool CanDrawFocusOutline => false;
     internal virtual OutlineStyle? ResolveFocusOutline(OutlineStyle? outline, StyleSource source) => outline;
-    internal virtual RgbColor? CaptureFocusOutlineFarEdge() => null;
+    internal virtual RgbaColor? CaptureFocusOutlineFarEdge() => null;
     internal CapturedFocusOutline? CaptureInsetFocusOutline(LogicalBounds bounds)
     {
         if (!CanDrawFocusOutline ||
@@ -793,9 +802,10 @@ public class UiElement : UiNode
             ? offsetStyle.Value : StyleProperties.OutlineOffset.InitialValue;
         if (offset >= 0) return null;
 
-        double radius = TryGetEffectiveStyle(StyleProperties.BorderRadius, out EffectiveStyle<double> radiusStyle)
-            ? radiusStyle.Value : StyleProperties.BorderRadius.InitialValue;
-        return new CapturedFocusOutline(bounds, outline, offset, radius, CaptureFocusOutlineFarEdge());
+        if (outline.Colour is null)
+            outline = outline with { Colour = TryGetEffectiveStyle(StyleProperties.Color, out EffectiveStyle<RgbaColor> foreground)
+                ? foreground.Value : FrameworkStyleDefaults.Foreground };
+        return new CapturedFocusOutline(bounds, outline, offset, DrawingStyleCapture.GetBorderRadii(this), CaptureFocusOutlineFarEdge());
     }
     internal virtual CapturedBoxDecoration AdjustChildBoxDecoration(UiElement child,
         CapturedBoxDecoration decoration, BlockLayoutResult? layoutSnapshot, LogicalBounds? borderBounds) => decoration;
@@ -1051,21 +1061,55 @@ public class UiElement : UiNode
     /// <param name="property">The style property to look up.</param>
     /// <param name="style">Receives the resolved value and source when found.</param>
     /// <returns><see langword="true"/> when an effective value is available.</returns>
-    /// <remarks>A host that defers hidden branches may resolve a missing value from the current cascade. That read does not publish styles or layout.</remarks>
+    /// <remarks>A host that defers hidden branches may resolve a missing value from the current cascade. That read does not publish styles or layout. The scalar border-radius read succeeds only when all four effective corner values match; its source is the top-left corner's source.</remarks>
     /// <exception cref="ArgumentNullException"><paramref name="property"/> is <see langword="null"/>.</exception>
     public bool TryGetEffectiveStyle<T>(StyleProperty<T> property, out EffectiveStyle<T> style)
     {
         VerifyOwnerThread(); ArgumentNullException.ThrowIfNull(property);
-        if (ReferenceEquals(property, StyleProperties.BorderRadius) && LocalStyle.TryGet(StyleProperties.BorderRadius, out double localRadius))
+        if (ReferenceEquals(property, StyleProperties.BorderRadius))
+        {
+            if (TryGetUniformBorderRadius(animated: true, out EffectiveStyle<double> radius))
+            { style = new EffectiveStyle<T>((T)(object)radius.Value, radius.Source); return true; }
+            style = default;
+            return false;
+        }
+        int radiusIndex = GetBorderRadiusCornerIndex(property);
+        if (radiusIndex >= 0 && LocalStyle.TryGet((StyleProperty<double>)(object)property, out double localRadius))
         { style = new EffectiveStyle<T>((T)(object)localRadius, new StyleSource(StyleOrigin.Local)); return true; }
-        if (ReferenceEquals(property, StyleProperties.BorderRadius) && _effective.ContainsKey(LayoutProperties.Display) &&
-            _radiusPresentation is { } radius)
-        { style = new EffectiveStyle<T>((T)(object)radius.Value, radius.Source); return true; }
+        if (radiusIndex >= 0 && _effective.ContainsKey(LayoutProperties.Display) && _radiusPresentations[radiusIndex] is { } radiusPresentation)
+        { style = new EffectiveStyle<T>((T)(object)radiusPresentation.Value, radiusPresentation.Source); return true; }
+        int borderColorIndex = property is IStyleProperty styleProperty ? GetBorderColorIndex(styleProperty) : -1;
+        if (borderColorIndex >= 0 && LocalStyle.TryGet((StyleProperty<RgbaColor?>)(object)property, out RgbaColor? localBorderColor))
+        { style = new EffectiveStyle<T>((T)(object?)localBorderColor!, new StyleSource(StyleOrigin.Local)); return true; }
+        if (borderColorIndex >= 0 && _effective.ContainsKey(LayoutProperties.Display) &&
+            _additionalTransitionState?.BorderColorPresentations[borderColorIndex] is { } borderColorPresentation)
+        { style = new EffectiveStyle<T>((T)(object?)borderColorPresentation.Value!, borderColorPresentation.Source); return true; }
         if (ReferenceEquals(property, StyleProperties.BackgroundColor) && LocalStyle.TryGet(StyleProperties.BackgroundColor, out RgbaColor? localBackground))
         { style = new EffectiveStyle<T>((T)(object?)localBackground!, new StyleSource(StyleOrigin.Local)); return true; }
         if (ReferenceEquals(property, StyleProperties.BackgroundColor) && _effective.ContainsKey(LayoutProperties.Display) &&
             _backgroundPresentation is { } background)
         { style = new EffectiveStyle<T>((T)(object?)background.Value!, background.Source); return true; }
+        if (ReferenceEquals(property, StyleProperties.BoxShadow) && LocalStyle.TryGet(StyleProperties.BoxShadow, out BoxShadow? localShadow))
+        { style = new EffectiveStyle<T>((T)(object?)localShadow!, new StyleSource(StyleOrigin.Local)); return true; }
+        if (ReferenceEquals(property, StyleProperties.BoxShadow) && _effective.ContainsKey(LayoutProperties.Display) &&
+            _additionalTransitionState?.BoxShadowPresentation is { } shadowPresentation)
+        { style = new EffectiveStyle<T>((T)(object?)shadowPresentation.Value!, shadowPresentation.Source); return true; }
+        if (ReferenceEquals(property, StyleProperties.Opacity) && LocalStyle.TryGet(StyleProperties.Opacity, out double localOpacity))
+        { style = new EffectiveStyle<T>((T)(object)localOpacity, new StyleSource(StyleOrigin.Local)); return true; }
+        if (ReferenceEquals(property, StyleProperties.Opacity) && _effective.ContainsKey(LayoutProperties.Display) &&
+            _additionalTransitionState?.OpacityPresentation is { } opacityPresentation)
+        { style = new EffectiveStyle<T>((T)(object)opacityPresentation.Value, opacityPresentation.Source); return true; }
+        if (ReferenceEquals(property, StyleProperties.Transform) && LocalStyle.TryGet(StyleProperties.Transform, out TransformList localTransform))
+        {
+            style = new EffectiveStyle<T>((T)(object)localTransform, new StyleSource(StyleOrigin.Local));
+            return true;
+        }
+        if (ReferenceEquals(property, StyleProperties.Transform) && _effective.ContainsKey(LayoutProperties.Display) &&
+            _additionalTransitionState?.TransformPresentation is { } transformPresentation)
+        {
+            style = new EffectiveStyle<T>((T)(object)transformPresentation.Value, transformPresentation.Source);
+            return true;
+        }
         if (_effective.TryGetValue(property, out var value))
         {
             if (value is EffectiveStyle<T> typedStyle) { style = typedStyle; return true; }
@@ -1096,21 +1140,94 @@ public class UiElement : UiNode
 
     internal bool TryGetEffectiveStyleBoxed(object property, out IEffectiveStyle value)
     {
-        if (ReferenceEquals(property, StyleProperties.BorderRadius) && LocalStyle.TryGet(StyleProperties.BorderRadius, out double localRadius))
+        if (ReferenceEquals(property, StyleProperties.BorderRadius))
+        {
+            if (TryGetUniformBorderRadius(animated: true, out EffectiveStyle<double> radius))
+            { value = radius; return true; }
+            value = default!;
+            return false;
+        }
+        int radiusIndex = GetBorderRadiusCornerIndex(property);
+        if (radiusIndex >= 0 && LocalStyle.TryGet((StyleProperty<double>)property, out double localRadius))
         { value = new EffectiveStyle<double>(localRadius, new StyleSource(StyleOrigin.Local)); return true; }
-        if (ReferenceEquals(property, StyleProperties.BorderRadius) && _radiusPresentation is { } radius)
-        { value = radius; return true; }
+        if (radiusIndex >= 0 && _radiusPresentations[radiusIndex] is { } radiusPresentation)
+        { value = radiusPresentation; return true; }
+        int borderColorIndex = property is IStyleProperty styleProperty ? GetBorderColorIndex(styleProperty) : -1;
+        if (borderColorIndex >= 0 && LocalStyle.TryGet((StyleProperty<RgbaColor?>)property, out RgbaColor? localBorderColor))
+        { value = new EffectiveStyle<RgbaColor?>(localBorderColor, new StyleSource(StyleOrigin.Local)); return true; }
+        if (borderColorIndex >= 0 && _additionalTransitionState?.BorderColorPresentations[borderColorIndex] is { } borderColorPresentation)
+        { value = borderColorPresentation; return true; }
         if (ReferenceEquals(property, StyleProperties.BackgroundColor) && LocalStyle.TryGet(StyleProperties.BackgroundColor, out RgbaColor? localBackground))
         { value = new EffectiveStyle<RgbaColor?>(localBackground, new StyleSource(StyleOrigin.Local)); return true; }
         if (ReferenceEquals(property, StyleProperties.BackgroundColor) && _backgroundPresentation is { } background)
         { value = background; return true; }
+        if (ReferenceEquals(property, StyleProperties.BoxShadow) && LocalStyle.TryGet(StyleProperties.BoxShadow, out BoxShadow? localShadow))
+        { value = new EffectiveStyle<BoxShadow?>(localShadow, new StyleSource(StyleOrigin.Local)); return true; }
+        if (ReferenceEquals(property, StyleProperties.BoxShadow) && _additionalTransitionState?.BoxShadowPresentation is { } shadowPresentation)
+        { value = shadowPresentation; return true; }
+        if (ReferenceEquals(property, StyleProperties.Opacity) && LocalStyle.TryGet(StyleProperties.Opacity, out double localOpacity))
+        { value = new EffectiveStyle<double>(localOpacity, new StyleSource(StyleOrigin.Local)); return true; }
+        if (ReferenceEquals(property, StyleProperties.Opacity) && _additionalTransitionState?.OpacityPresentation is { } opacityPresentation)
+        { value = opacityPresentation; return true; }
+        if (ReferenceEquals(property, StyleProperties.Transform) && LocalStyle.TryGet(StyleProperties.Transform, out TransformList localTransform))
+        {
+            value = new EffectiveStyle<TransformList>(localTransform, new StyleSource(StyleOrigin.Local));
+            return true;
+        }
+        if (ReferenceEquals(property, StyleProperties.Transform) && _additionalTransitionState?.TransformPresentation is { } transformPresentation)
+        {
+            value = transformPresentation;
+            return true;
+        }
         return TryGetUnanimatedStyleBoxed(property, out value);
     }
     internal bool TryGetUnanimatedStyleBoxed(object property, out IEffectiveStyle value)
     {
+        if (ReferenceEquals(property, StyleProperties.BorderRadius))
+        {
+            if (TryGetUniformBorderRadius(animated: false, out EffectiveStyle<double> radius))
+            { value = radius; return true; }
+            value = default!;
+            return false;
+        }
         if (_effective.TryGetValue(property, out var boxed)) { value = boxed; return true; }
         value = default!; return false;
     }
+
+    private bool TryGetUniformBorderRadius(bool animated, out EffectiveStyle<double> uniform)
+    {
+        uniform = default;
+        bool hasFirst = false;
+        double value = 0;
+        StyleSource source = default;
+        foreach (StyleProperty<double> corner in StyleProperties.BorderRadiusCorners)
+        {
+            EffectiveStyle<double> effective;
+            if (animated)
+            {
+                if (!TryGetEffectiveStyle(corner, out effective)) return false;
+            }
+            else if (_effective.TryGetValue(corner, out IEffectiveStyle? boxed))
+                effective = new EffectiveStyle<double>((double)boxed.ValueUntyped!, boxed.Source);
+            else
+                return false;
+
+            if (!hasFirst)
+            {
+                value = effective.Value;
+                source = effective.Source;
+                hasFirst = true;
+                continue;
+            }
+            if (effective.Value != value) return false;
+        }
+        uniform = new EffectiveStyle<double>(value, source);
+        return hasFirst;
+    }
+
+    private static int GetBorderRadiusCornerIndex(object property) => property is IStyleProperty styleProperty
+        ? StyleProperties.GetBorderRadiusCornerIndex(styleProperty)
+        : -1;
 
     internal bool TryGetNearestStoredStyle(object property, out IEffectiveStyle value)
     {
@@ -1152,57 +1269,125 @@ public class UiElement : UiNode
         _automaticMargins.Clear();
     }
 
-    internal bool TryGetBorderRadiusTarget(out EffectiveStyle<double> value)
+    internal bool TryGetBorderRadiusTarget(StyleProperty<double> corner, out EffectiveStyle<double> value)
     {
-        if (_effective.TryGetValue(StyleProperties.BorderRadius, out var boxed))
+        if (_effective.TryGetValue(corner, out IEffectiveStyle? boxed))
         { value = new EffectiveStyle<double>((double)boxed.ValueUntyped!, boxed.Source); return true; }
-        value = default; return false;
+        value = default;
+        return false;
     }
 
     internal readonly record struct RadiusPresentationCandidate(bool HasTarget, double Target, StyleSource Source,
-        RadiusTransitionRecord Transition, EffectiveStyle<double>? Presentation);
+        RadiusTransitionRecord? Transition, EffectiveStyle<double>? Presentation);
 
-    internal readonly record struct RadiusTransitionRecord(bool Active, double StartValue, double EndValue, double ReverseTarget,
+    internal sealed record RadiusTransitionRecord(bool Active, double StartValue, double EndValue, double ReverseTarget,
         double ReversingFactor, long StartTimestamp, double DurationSeconds, TransitionEasing Easing, bool Completed);
 
-    internal StyleSource CommittedBorderRadiusSource => _committedRadiusSource;
-    internal bool HasCommittedBorderRadius => _hasCommittedRadiusTarget;
+    internal readonly record struct BorderColorPresentationCandidate(bool HasTarget, RgbaColor? Target,
+        RgbaColor ResolvedTarget, StyleSource Source, BorderColorTransitionRecord Transition,
+        EffectiveStyle<RgbaColor?>? Presentation);
 
-    internal RadiusPresentationCandidate BuildBorderRadiusUpdate(double beforeValue, long timestamp, bool rendered,
+    internal readonly record struct BorderColorTransitionRecord(bool Active, RgbaColor StartValue, RgbaColor EndValue,
+        RgbaColor ReverseTarget, double ReversingFactor, long StartTimestamp, double DurationSeconds,
+        TransitionEasing Easing, bool Completed);
+
+    internal readonly record struct BoxShadowPresentationCandidate(bool HasTarget, BoxShadow? Target, StyleSource Source,
+        BoxShadowTransitionRecord Transition, EffectiveStyle<BoxShadow?>? Presentation);
+
+    internal readonly record struct BoxShadowTransitionRecord(bool Active, BoxShadow StartValue, BoxShadow EndValue,
+        BoxShadow ReverseTarget, double ReversingFactor, long StartTimestamp, double DurationSeconds,
+        TransitionEasing Easing, bool Completed);
+
+    internal readonly record struct OpacityPresentationCandidate(bool HasTarget, double Target, StyleSource Source,
+        OpacityTransitionRecord Transition, EffectiveStyle<double>? Presentation);
+
+    internal readonly record struct OpacityTransitionRecord(bool Active, double StartValue, double EndValue,
+        double ReverseTarget, double ReversingFactor, long StartTimestamp, double DurationSeconds,
+        TransitionEasing Easing, bool Completed);
+
+    internal readonly record struct TransformPresentationCandidate(TransformTransitionRecord Transition,
+        EffectiveStyle<TransformList>? Presentation);
+
+    internal readonly record struct TransformTransitionRecord(bool Active, TransformList StartValue, TransformList EndValue,
+        TransformList ReverseTarget, double ReversingFactor, long StartTimestamp, double DurationSeconds,
+        TransitionEasing Easing);
+
+    private sealed class AdditionalTransitionState
+    {
+        internal CornerValues<EffectiveStyle<RgbaColor?>?> BorderColorPresentations;
+        internal CornerValues<BorderColorTransitionRecord> BorderColorTransitions;
+        internal EffectiveStyle<BoxShadow?>? BoxShadowPresentation { get; set; }
+        internal BoxShadowTransitionRecord BoxShadowTransition { get; set; }
+        internal EffectiveStyle<double>? OpacityPresentation { get; set; }
+        internal OpacityTransitionRecord OpacityTransition { get; set; }
+        internal EffectiveStyle<TransformList>? TransformPresentation { get; set; }
+        internal TransformTransitionRecord TransformTransition { get; set; }
+        internal bool HasActiveTransitions => BorderColorTransitions[0].Active || BorderColorTransitions[1].Active ||
+            BorderColorTransitions[2].Active || BorderColorTransitions[3].Active ||
+            BoxShadowTransition.Active || OpacityTransition.Active || TransformTransition.Active;
+    }
+
+    internal static int GetBorderColorIndex(IStyleProperty property)
+    {
+        for (int index = 0; index < BorderColorProperties.Length; index++)
+            if (ReferenceEquals(BorderColorProperties[index], property)) return index;
+        return -1;
+    }
+
+    internal static StyleProperty<RgbaColor?> GetBorderColorProperty(int index) => BorderColorProperties[index];
+
+    internal StyleSource GetCommittedBorderRadiusSource(StyleProperty<double> corner) => _committedRadiusSources[GetBorderRadiusCornerIndex(corner)];
+    internal bool HasCommittedBorderRadius
+    {
+        get
+        {
+            return _hasCommittedRadiusTargets[0] || _hasCommittedRadiusTargets[1] ||
+                _hasCommittedRadiusTargets[2] || _hasCommittedRadiusTargets[3];
+        }
+    }
+    internal bool HasCommittedBorderRadiusCorner(int index) => _hasCommittedRadiusTargets[index];
+    internal bool HasActiveAdditionalTransitions => _additionalTransitionState?.HasActiveTransitions == true;
+    internal bool HasPresentedStyleBaseline => _hasPresentedStyleBaseline;
+    internal void MarkPresentedStyleBaseline() => _hasPresentedStyleBaseline = true;
+    internal bool HasActiveBoxShadowTransition => _additionalTransitionState?.BoxShadowTransition.Active == true;
+    internal bool HasActiveOpacityTransition => _additionalTransitionState?.OpacityTransition.Active == true;
+    internal bool HasActiveTransformTransition => _additionalTransitionState?.TransformTransition.Active == true;
+
+    internal RadiusPresentationCandidate BuildBorderRadiusUpdate(StyleProperty<double> corner,
+        EffectiveStyle<double> rawTarget, double beforeValue, long timestamp, bool rendered,
         double? inheritedPresentation)
     {
-        if (!TryGetBorderRadiusTarget(out var rawTarget)) return default;
+        int index = GetBorderRadiusCornerIndex(corner);
         double to = rawTarget.Value;
         StyleSource source = rawTarget.Source;
         if (!rendered) return new(false, to, source, default, null);
-        if (LocalStyle.TryGet(StyleProperties.BorderRadius, out double localValue))
+        if (LocalStyle.TryGet(corner, out double localValue))
             return new(true, localValue, new StyleSource(StyleOrigin.Local), default,
                 new EffectiveStyle<double>(localValue, new StyleSource(StyleOrigin.Local)));
 
-        BorderRadiusTransition declaration = _effective.TryGetValue(StyleProperties.Transition, out var transitionValue)
-            ? (BorderRadiusTransition)transitionValue.ValueUntyped! : BorderRadiusTransition.Default;
-        if (declaration.Kind == BorderRadiusTransitionKind.None || declaration.TransitionsBackgroundColor)
+        TransitionEntry? matchedTransition = GetTransitionList().For(TransitionProperty.BorderRadius);
+        if (matchedTransition is not { } declaration)
             return CreateUnanimatedRadiusUpdate(to, source, default, inheritedPresentation);
 
-        double duration = declaration.IsTimed ? declaration.DurationSeconds : 0;
-        bool targetChanged = !_hasCommittedRadiusTarget || _committedRadiusTarget != to;
-        RadiusTransitionRecord state = _radiusTransition;
-        if (state.Active && IsExpired(state, timestamp))
+        double duration = declaration.DurationSeconds;
+        bool targetChanged = !_hasCommittedRadiusTargets[index] || _committedRadiusTargets[index] != to;
+        RadiusTransitionRecord? state = _radiusTransitions[index];
+        if (state is { Active: true } && IsExpired(state, timestamp))
             state = new(false, 0, 0, 0, 1, timestamp, 0, declaration.Easing, true);
         if (!targetChanged)
         {
-            if (state.Active)
+            if (state is { Active: true })
             {
                 return new(true, to, source, state, new EffectiveStyle<double>(Sample(state, timestamp), new StyleSource(StyleOrigin.Transition)));
             }
-            if (state.Completed)
+            if (state?.Completed == true)
                 return CreateUnanimatedRadiusUpdate(to, source, state, inheritedPresentation);
-            if (_hasCommittedRadiusTarget && beforeValue != to && duration > 0)
+            if (_hasCommittedRadiusTargets[index] && beforeValue != to && duration > 0)
                 return CreateRadiusTransitionUpdate(beforeValue, to, beforeValue, 1, duration, timestamp, declaration.Easing, source);
             return CreateUnanimatedRadiusUpdate(to, source, state, inheritedPresentation);
         }
 
-        if (state.Active)
+        if (state is { Active: true })
         {
             double current = Sample(state, timestamp);
             if (current == to) return CreateUnanimatedRadiusUpdate(to, source, default, inheritedPresentation);
@@ -1221,46 +1406,487 @@ public class UiElement : UiNode
         return CreateRadiusTransitionUpdate(beforeValue, to, beforeValue, 1, duration, timestamp, declaration.Easing, source);
     }
 
-    internal RadiusPresentationCandidate BuildBorderRadiusFrame(long timestamp, double? inheritedPresentation)
+    private TransitionList GetTransitionList() => _effective.TryGetValue(StyleProperties.Transition, out var transitionValue)
+        ? (TransitionList)transitionValue.ValueUntyped! : TransitionList.Default;
+
+    private bool TryGetUnanimatedStyle<T>(StyleProperty<T> property, out EffectiveStyle<T> style)
     {
-        if (!_hasCommittedRadiusTarget) return default;
-        if (_radiusTransition.Active)
+        if (_effective.TryGetValue(property, out IEffectiveStyle? value))
         {
-            if (IsExpired(_radiusTransition, timestamp))
-            {
-                var completed = new RadiusTransitionRecord(false, 0, 0, 0, 1, timestamp, 0, _radiusTransition.Easing, true);
-                return CreateUnanimatedRadiusUpdate(_committedRadiusTarget, _committedRadiusSource, completed, inheritedPresentation);
-            }
-            return new(true, _committedRadiusTarget, _committedRadiusSource, _radiusTransition,
-                new EffectiveStyle<double>(Sample(_radiusTransition, timestamp), new StyleSource(StyleOrigin.Transition)));
+            style = value is EffectiveStyle<T> typed
+                ? typed
+                : new EffectiveStyle<T>((T)value.ValueUntyped!, value.Source);
+            return true;
         }
-        return CreateUnanimatedRadiusUpdate(_committedRadiusTarget, _committedRadiusSource, _radiusTransition, inheritedPresentation);
+
+        if (_effective.ContainsKey(LayoutProperties.Display))
+        {
+            style = new EffectiveStyle<T>(property.InitialValue, new StyleSource(StyleOrigin.Initial));
+            return true;
+        }
+
+        style = default;
+        return false;
     }
 
-    internal void CommitBorderRadiusUpdate(RadiusPresentationCandidate candidate)
+    private AdditionalTransitionState GetOrCreateAdditionalTransitionState() =>
+        _additionalTransitionState ??= new AdditionalTransitionState();
+
+    private void ReleaseAdditionalTransitionStateWhenIdle()
     {
+        if (_additionalTransitionState is { HasActiveTransitions: false })
+            _additionalTransitionState = null;
+    }
+
+    private static double ElapsedProgress(long startTimestamp, double durationSeconds, long timestamp)
+    {
+        if (durationSeconds <= 0) return 1;
+        double elapsed = ((double)timestamp - startTimestamp) / System.Diagnostics.Stopwatch.Frequency;
+        return Math.Clamp(elapsed / durationSeconds, 0, 1);
+    }
+
+    private RgbaColor EffectiveForegroundColor() =>
+        TryGetUnanimatedStyle(StyleProperties.Color, out EffectiveStyle<RgbaColor> foreground)
+            ? foreground.Value : StyleProperties.Color.InitialValue;
+
+    internal bool TryGetBorderColorTarget(StyleProperty<RgbaColor?> property, out EffectiveStyle<RgbaColor?> value) =>
+        TryGetUnanimatedStyle(property, out value);
+
+    internal bool TryGetBoxShadowTarget(out EffectiveStyle<BoxShadow?> value) =>
+        TryGetUnanimatedStyle(StyleProperties.BoxShadow, out value);
+
+    internal bool TryGetOpacityTarget(out EffectiveStyle<double> value) =>
+        TryGetUnanimatedStyle(StyleProperties.Opacity, out value);
+
+    internal bool ShouldCaptureBorderColorBefore =>
+        HasPresentedStyleBaseline;
+
+    internal RadiusPresentationCandidate BuildBorderRadiusFrame(StyleProperty<double> corner, long timestamp,
+        double? inheritedPresentation)
+    {
+        int index = GetBorderRadiusCornerIndex(corner);
+        if (!_hasCommittedRadiusTargets[index]) return default;
+        RadiusTransitionRecord? transition = _radiusTransitions[index];
+        if (transition is { Active: true })
+        {
+            if (IsExpired(transition, timestamp))
+            {
+                var completed = new RadiusTransitionRecord(false, 0, 0, 0, 1, timestamp, 0, transition.Easing, true);
+                return CreateUnanimatedRadiusUpdate(_committedRadiusTargets[index], _committedRadiusSources[index], completed, inheritedPresentation);
+            }
+            return new(true, _committedRadiusTargets[index], _committedRadiusSources[index], transition,
+                new EffectiveStyle<double>(Sample(transition, timestamp), new StyleSource(StyleOrigin.Transition)));
+        }
+        return CreateUnanimatedRadiusUpdate(_committedRadiusTargets[index], _committedRadiusSources[index], transition, inheritedPresentation);
+    }
+
+    internal void CommitBorderRadiusUpdate(StyleProperty<double> corner, RadiusPresentationCandidate candidate)
+    {
+        int index = GetBorderRadiusCornerIndex(corner);
         if (!candidate.HasTarget)
         {
-            _radiusTransition = default;
-            _hasCommittedRadiusTarget = false;
-            _radiusPresentation = null;
+            _radiusTransitions[index] = default;
+            _hasCommittedRadiusTargets[index] = false;
+            _radiusPresentations[index] = null;
             return;
         }
-        _committedRadiusTarget = candidate.Target;
-        _committedRadiusSource = candidate.Source;
-        _radiusTransition = candidate.Transition;
-        _hasCommittedRadiusTarget = true;
-        _radiusPresentation = candidate.Presentation;
+        _committedRadiusTargets[index] = candidate.Target;
+        _committedRadiusSources[index] = candidate.Source;
+        _radiusTransitions[index] = candidate.Transition;
+        _hasCommittedRadiusTargets[index] = true;
+        _radiusPresentations[index] = candidate.Presentation;
     }
 
-    internal void CommitBorderRadiusFrame(RadiusPresentationCandidate candidate)
+    internal void CommitBorderRadiusFrame(StyleProperty<double> corner, RadiusPresentationCandidate candidate)
     {
         if (!candidate.HasTarget) return;
-        _radiusTransition = candidate.Transition;
-        _radiusPresentation = candidate.Presentation;
+        int index = GetBorderRadiusCornerIndex(corner);
+        _radiusTransitions[index] = candidate.Transition;
+        _radiusPresentations[index] = candidate.Presentation;
     }
 
-    internal bool HasActiveBorderRadiusTransition => _radiusTransition.Active;
+    internal bool HasActiveBorderRadiusTransition
+    {
+        get
+        {
+            return _radiusTransitions[0]?.Active == true || _radiusTransitions[1]?.Active == true ||
+                _radiusTransitions[2]?.Active == true || _radiusTransitions[3]?.Active == true;
+        }
+    }
+
+    internal BorderColorPresentationCandidate BuildBorderColorUpdate(StyleProperty<RgbaColor?> property,
+        RgbaColor beforeValue, bool hasBeforeValue, long timestamp, bool rendered)
+    {
+        int index = GetBorderColorIndex(property);
+        if (!TryGetBorderColorTarget(property, out EffectiveStyle<RgbaColor?> rawTarget)) return default;
+
+        RgbaColor? target = rawTarget.Value;
+        StyleSource source = rawTarget.Source;
+        RgbaColor resolvedTarget = target ?? EffectiveForegroundColor();
+        if (!rendered) return new(false, target, resolvedTarget, source, default, null);
+
+        if (LocalStyle.TryGet(property, out RgbaColor? localValue))
+        {
+            StyleSource localSource = new(StyleOrigin.Local);
+            RgbaColor localResolved = localValue ?? EffectiveForegroundColor();
+            return CreateUnanimatedBorderColorUpdate(localValue, localResolved, localSource);
+        }
+
+        TransitionEntry? matchedTransition = GetTransitionList().For(TransitionProperty.BorderColor);
+        if (matchedTransition is not { } declaration)
+            return CreateUnanimatedBorderColorUpdate(target, resolvedTarget, source);
+        if (!hasBeforeValue)
+            return CreateUnanimatedBorderColorUpdate(target, resolvedTarget, source);
+
+        BorderColorTransitionRecord previous = _additionalTransitionState?.BorderColorTransitions[index] ?? default;
+        if (previous.Active && resolvedTarget == previous.EndValue)
+            return new(true, target, resolvedTarget, source, previous,
+                new EffectiveStyle<RgbaColor?>(SampleColour(previous, timestamp), new StyleSource(StyleOrigin.Transition)));
+
+        if (previous.Active && IsExpired(previous, timestamp))
+            beforeValue = previous.EndValue;
+
+        RgbaColor current = previous.Active ? SampleColour(previous, timestamp) : beforeValue;
+        if (!TryCreateColourTransition(beforeValue, resolvedTarget, declaration.DurationSeconds, declaration.Easing,
+            timestamp, previous, current, out RgbaColor startValue, out RgbaColor reverseTarget,
+            out double reversingFactor, out double duration))
+            return CreateUnanimatedBorderColorUpdate(target, resolvedTarget, source);
+
+        var state = new BorderColorTransitionRecord(true, startValue, resolvedTarget, reverseTarget,
+            reversingFactor, timestamp, duration, declaration.Easing, false);
+        return new(true, target, resolvedTarget, source, state,
+            new EffectiveStyle<RgbaColor?>(SampleColour(state, timestamp), new StyleSource(StyleOrigin.Transition)));
+    }
+
+    internal BorderColorPresentationCandidate BuildBorderColorFrame(StyleProperty<RgbaColor?> property, long timestamp)
+    {
+        if (!TryGetBorderColorTarget(property, out EffectiveStyle<RgbaColor?> rawTarget)) return default;
+        RgbaColor? target = rawTarget.Value;
+        RgbaColor resolvedTarget = target ?? EffectiveForegroundColor();
+        if (LocalStyle.TryGet(property, out RgbaColor? localValue))
+        {
+            StyleSource localSource = new(StyleOrigin.Local);
+            return CreateUnanimatedBorderColorUpdate(localValue, localValue ?? EffectiveForegroundColor(), localSource);
+        }
+        int index = GetBorderColorIndex(property);
+        BorderColorTransitionRecord state = _additionalTransitionState?.BorderColorTransitions[index] ?? default;
+        if (!state.Active || IsExpired(state, timestamp))
+            return CreateUnanimatedBorderColorUpdate(target, resolvedTarget, rawTarget.Source);
+
+        return new(true, target, resolvedTarget, rawTarget.Source, state,
+            new EffectiveStyle<RgbaColor?>(SampleColour(state, timestamp), new StyleSource(StyleOrigin.Transition)));
+    }
+
+    internal void CommitBorderColor(StyleProperty<RgbaColor?> property, BorderColorPresentationCandidate candidate)
+    {
+        int index = GetBorderColorIndex(property);
+        if (candidate.Transition.Active)
+        {
+            AdditionalTransitionState state = GetOrCreateAdditionalTransitionState();
+            state.BorderColorTransitions[index] = candidate.Transition;
+            state.BorderColorPresentations[index] = candidate.Presentation;
+            return;
+        }
+
+        if (_additionalTransitionState is { } existing)
+        {
+            existing.BorderColorTransitions[index] = default;
+            existing.BorderColorPresentations[index] = null;
+            ReleaseAdditionalTransitionStateWhenIdle();
+        }
+    }
+
+    internal bool HasActiveBorderColorTransition => _additionalTransitionState is { } state &&
+        (state.BorderColorTransitions[0].Active || state.BorderColorTransitions[1].Active ||
+         state.BorderColorTransitions[2].Active || state.BorderColorTransitions[3].Active);
+
+    private static BorderColorPresentationCandidate CreateUnanimatedBorderColorUpdate(RgbaColor? target,
+        RgbaColor resolvedTarget, StyleSource source) =>
+        new(true, target, resolvedTarget, source, default, new EffectiveStyle<RgbaColor?>(target, source));
+
+    private static bool TryCreateColourTransition(RgbaColor before, RgbaColor target, double requestedDuration,
+        TransitionEasing easing, long timestamp, BorderColorTransitionRecord previous, RgbaColor current,
+        out RgbaColor start, out RgbaColor reverseTarget, out double reversingFactor, out double duration)
+    {
+        start = previous.Active ? current : before;
+        reverseTarget = start;
+        bool isReversal = previous.Active && target == previous.ReverseTarget;
+        if (!TryGetTransitionTiming(start != target, requestedDuration, previous.Active, isReversal,
+            previous.ReversingFactor, previous.StartTimestamp, previous.DurationSeconds,
+            previous.Easing, timestamp, out reversingFactor, out duration)) return false;
+        reverseTarget = isReversal ? previous.EndValue : start;
+        return true;
+    }
+
+    private static bool TryGetTransitionTiming(bool hasChange, double requestedDuration, bool wasActive,
+        bool isReversal, double previousFactor, long previousStart, double previousDuration,
+        TransitionEasing previousEasing, long timestamp, out double factor, out double duration)
+    {
+        factor = 1;
+        duration = requestedDuration;
+        if (!hasChange || requestedDuration <= 0) return false;
+        if (!wasActive || !isReversal) return true;
+        double progress = Ease(ElapsedProgress(previousStart, previousDuration, timestamp), previousEasing);
+        factor = Math.Clamp(Math.Abs(progress * previousFactor + 1 - previousFactor), 0, 1);
+        duration = requestedDuration * factor;
+        return factor > 0;
+    }
+
+    private static bool TryNormaliseShadowPair(BoxShadow? from, BoxShadow? to, out BoxShadow normalisedFrom,
+        out BoxShadow normalisedTo)
+    {
+        bool inset = from?.Inset ?? to?.Inset ?? false;
+        if (from is { } fromShadow && to is { } toShadow && fromShadow.Inset != toShadow.Inset)
+        {
+            normalisedFrom = default;
+            normalisedTo = default;
+            return false;
+        }
+        normalisedFrom = from ?? new BoxShadow(0, 0, 0, 0, new RgbaColor(0, 0, 0, 0), inset);
+        normalisedTo = to ?? new BoxShadow(0, 0, 0, 0, new RgbaColor(0, 0, 0, 0), inset);
+        return true;
+    }
+
+    private static BoxShadowPresentationCandidate CreateUnanimatedBoxShadowUpdate(BoxShadow? target, StyleSource source) =>
+        new(true, target, source, default, new EffectiveStyle<BoxShadow?>(target, source));
+
+    private static BoxShadowPresentationCandidate CreateShadowPresentation(BoxShadow? target, StyleSource source,
+        BoxShadowTransitionRecord state, BoxShadow sample) =>
+        new(true, target, source, state,
+            new EffectiveStyle<BoxShadow?>(sample, new StyleSource(StyleOrigin.Transition)));
+
+    private static bool IsExpired(BoxShadowTransitionRecord state, long timestamp) =>
+        ElapsedProgress(state.StartTimestamp, state.DurationSeconds, timestamp) >= 1;
+
+    private static BoxShadow SampleShadow(BoxShadowTransitionRecord state, long timestamp)
+    {
+        double progress = Ease(ElapsedProgress(state.StartTimestamp, state.DurationSeconds, timestamp), state.Easing);
+        if (progress <= 0) return state.StartValue;
+        if (progress >= 1) return state.EndValue;
+        RgbaColor colour = ColourInterpolation.InterpolatePremultipliedSrgb(state.StartValue.Colour,
+            state.EndValue.Colour, progress)!;
+        return new BoxShadow(Lerp(state.StartValue.OffsetX, state.EndValue.OffsetX, progress),
+            Lerp(state.StartValue.OffsetY, state.EndValue.OffsetY, progress),
+            Lerp(state.StartValue.Blur, state.EndValue.Blur, progress),
+            Lerp(state.StartValue.Spread, state.EndValue.Spread, progress), colour, state.StartValue.Inset);
+    }
+
+    private static OpacityPresentationCandidate CreateUnanimatedOpacityUpdate(double target, StyleSource source) =>
+        new(true, target, source, default, new EffectiveStyle<double>(target, source));
+
+    private static OpacityPresentationCandidate CreateOpacityPresentation(double target, StyleSource source,
+        OpacityTransitionRecord state, double sample) =>
+        new(true, target, source, state, new EffectiveStyle<double>(sample, new StyleSource(StyleOrigin.Transition)));
+
+    private static bool IsExpired(OpacityTransitionRecord state, long timestamp) =>
+        ElapsedProgress(state.StartTimestamp, state.DurationSeconds, timestamp) >= 1;
+
+    private static double SampleOpacity(OpacityTransitionRecord state, long timestamp) =>
+        Lerp(state.StartValue, state.EndValue,
+            Ease(ElapsedProgress(state.StartTimestamp, state.DurationSeconds, timestamp), state.Easing));
+
+    private static double Lerp(double from, double to, double progress) => (1 - progress) * from + progress * to;
+
+    private static bool IsExpired(BorderColorTransitionRecord state, long timestamp) =>
+        ElapsedProgress(state.StartTimestamp, state.DurationSeconds, timestamp) >= 1;
+
+    private static RgbaColor SampleColour(BorderColorTransitionRecord state, long timestamp)
+    {
+        double progress = Ease(ElapsedProgress(state.StartTimestamp, state.DurationSeconds, timestamp), state.Easing);
+        return progress <= 0 ? state.StartValue : progress >= 1 ? state.EndValue :
+            ColourInterpolation.InterpolatePremultipliedSrgb(state.StartValue, state.EndValue, progress);
+    }
+
+    internal BoxShadowPresentationCandidate BuildBoxShadowUpdate(BoxShadow? beforeValue, bool hasBeforeValue,
+        long timestamp)
+    {
+        if (!TryGetBoxShadowTarget(out EffectiveStyle<BoxShadow?> rawTarget)) return default;
+        BoxShadow? target = rawTarget.Value;
+        StyleSource source = rawTarget.Source;
+        if (LocalStyle.TryGet(StyleProperties.BoxShadow, out BoxShadow? localValue))
+            return CreateUnanimatedBoxShadowUpdate(localValue, new StyleSource(StyleOrigin.Local));
+
+        TransitionEntry? matchedTransition = GetTransitionList().For(TransitionProperty.BoxShadow);
+        if (matchedTransition is not { } declaration || !hasBeforeValue)
+            return CreateUnanimatedBoxShadowUpdate(target, source);
+
+        BoxShadowTransitionRecord previous = _additionalTransitionState?.BoxShadowTransition ?? default;
+        if (previous.Active && IsExpired(previous, timestamp)) beforeValue = previous.EndValue;
+        if (!TryNormaliseShadowPair(beforeValue, target, out BoxShadow from, out BoxShadow to))
+            return CreateUnanimatedBoxShadowUpdate(target, source);
+
+        BoxShadow current = previous.Active ? SampleShadow(previous, timestamp) : from;
+        if (previous.Active && to == previous.EndValue)
+            return CreateShadowPresentation(target, source, previous, SampleShadow(previous, timestamp));
+        if (!TryGetTransitionTiming(current != to, declaration.DurationSeconds, previous.Active,
+            previous.Active && to == previous.ReverseTarget, previous.ReversingFactor, previous.StartTimestamp,
+            previous.DurationSeconds, previous.Easing, timestamp, out double factor, out double duration))
+            return CreateUnanimatedBoxShadowUpdate(target, source);
+
+        BoxShadow reverseTarget = previous.Active && to == previous.ReverseTarget ? previous.EndValue : current;
+        var state = new BoxShadowTransitionRecord(true, current, to, reverseTarget, factor, timestamp,
+            duration, declaration.Easing, false);
+        return CreateShadowPresentation(target, source, state, SampleShadow(state, timestamp));
+    }
+
+    internal BoxShadowPresentationCandidate BuildBoxShadowFrame(long timestamp)
+    {
+        if (!TryGetBoxShadowTarget(out EffectiveStyle<BoxShadow?> rawTarget)) return default;
+        if (LocalStyle.TryGet(StyleProperties.BoxShadow, out BoxShadow? localValue))
+            return CreateUnanimatedBoxShadowUpdate(localValue, new StyleSource(StyleOrigin.Local));
+        BoxShadowTransitionRecord state = _additionalTransitionState?.BoxShadowTransition ?? default;
+        if (!state.Active || IsExpired(state, timestamp))
+            return CreateUnanimatedBoxShadowUpdate(rawTarget.Value, rawTarget.Source);
+        return CreateShadowPresentation(rawTarget.Value, rawTarget.Source, state, SampleShadow(state, timestamp));
+    }
+
+    internal void CommitBoxShadow(BoxShadowPresentationCandidate candidate)
+    {
+        if (candidate.Transition.Active)
+        {
+            AdditionalTransitionState state = GetOrCreateAdditionalTransitionState();
+            state.BoxShadowTransition = candidate.Transition;
+            state.BoxShadowPresentation = candidate.Presentation;
+            return;
+        }
+        if (_additionalTransitionState is { } existing)
+        {
+            existing.BoxShadowTransition = default;
+            existing.BoxShadowPresentation = null;
+            ReleaseAdditionalTransitionStateWhenIdle();
+        }
+    }
+
+    internal OpacityPresentationCandidate BuildOpacityUpdate(double beforeValue, bool hasBeforeValue, long timestamp)
+    {
+        if (!TryGetOpacityTarget(out EffectiveStyle<double> rawTarget)) return default;
+        double target = rawTarget.Value;
+        StyleSource source = rawTarget.Source;
+        if (LocalStyle.TryGet(StyleProperties.Opacity, out double localValue))
+            return CreateUnanimatedOpacityUpdate(localValue, new StyleSource(StyleOrigin.Local));
+
+        TransitionEntry? matchedTransition = GetTransitionList().For(TransitionProperty.Opacity);
+        if (matchedTransition is not { } declaration || !hasBeforeValue)
+            return CreateUnanimatedOpacityUpdate(target, source);
+
+        OpacityTransitionRecord previous = _additionalTransitionState?.OpacityTransition ?? default;
+        if (previous.Active && target == previous.EndValue)
+            return CreateOpacityPresentation(target, source, previous, SampleOpacity(previous, timestamp));
+        if (previous.Active && IsExpired(previous, timestamp)) beforeValue = previous.EndValue;
+        double current = previous.Active ? SampleOpacity(previous, timestamp) : beforeValue;
+        if (!TryGetTransitionTiming(current != target, declaration.DurationSeconds, previous.Active,
+            previous.Active && target == previous.ReverseTarget, previous.ReversingFactor,
+            previous.StartTimestamp, previous.DurationSeconds, previous.Easing, timestamp,
+            out double factor, out double duration))
+            return CreateUnanimatedOpacityUpdate(target, source);
+
+        double reverseTarget = previous.Active && target == previous.ReverseTarget ? previous.EndValue : current;
+        var state = new OpacityTransitionRecord(true, current, target, reverseTarget, factor, timestamp,
+            duration, declaration.Easing, false);
+        return CreateOpacityPresentation(target, source, state, SampleOpacity(state, timestamp));
+    }
+
+    internal OpacityPresentationCandidate BuildOpacityFrame(long timestamp)
+    {
+        if (!TryGetOpacityTarget(out EffectiveStyle<double> rawTarget)) return default;
+        if (LocalStyle.TryGet(StyleProperties.Opacity, out double localValue))
+            return CreateUnanimatedOpacityUpdate(localValue, new StyleSource(StyleOrigin.Local));
+        OpacityTransitionRecord state = _additionalTransitionState?.OpacityTransition ?? default;
+        if (!state.Active || IsExpired(state, timestamp) || rawTarget.Value != state.EndValue)
+            return CreateUnanimatedOpacityUpdate(rawTarget.Value, rawTarget.Source);
+        return CreateOpacityPresentation(rawTarget.Value, rawTarget.Source, state, SampleOpacity(state, timestamp));
+    }
+
+    internal void CommitOpacity(OpacityPresentationCandidate candidate)
+    {
+        if (candidate.Transition.Active)
+        {
+            AdditionalTransitionState state = GetOrCreateAdditionalTransitionState();
+            state.OpacityTransition = candidate.Transition;
+            state.OpacityPresentation = candidate.Presentation;
+            return;
+        }
+        if (_additionalTransitionState is { } existing)
+        {
+            existing.OpacityTransition = default;
+            existing.OpacityPresentation = null;
+            ReleaseAdditionalTransitionStateWhenIdle();
+        }
+    }
+
+    private static TransformPresentationCandidate CreateUnanimatedTransformUpdate(TransformList target, StyleSource source) =>
+        new(default, new EffectiveStyle<TransformList>(target, source));
+
+    private static TransformPresentationCandidate CreateTransformPresentation(TransformTransitionRecord state, TransformList sample) =>
+        new(state, new EffectiveStyle<TransformList>(sample, new StyleSource(StyleOrigin.Transition)));
+
+    private static bool IsExpired(TransformTransitionRecord state, long timestamp) =>
+        ElapsedProgress(state.StartTimestamp, state.DurationSeconds, timestamp) >= 1;
+
+    private static TransformList SampleTransform(TransformTransitionRecord state, long timestamp) =>
+        TransformList.Interpolate(state.StartValue, state.EndValue,
+            Ease(ElapsedProgress(state.StartTimestamp, state.DurationSeconds, timestamp), state.Easing));
+
+    internal bool TryGetTransformTarget(out EffectiveStyle<TransformList> value) =>
+        TryGetUnanimatedStyle(StyleProperties.Transform, out value);
+
+    internal TransformPresentationCandidate BuildTransformUpdate(TransformList beforeValue, bool hasBeforeValue,
+        long timestamp)
+    {
+        if (!TryGetTransformTarget(out EffectiveStyle<TransformList> rawTarget)) return default;
+        TransformList target = rawTarget.Value;
+        StyleSource source = rawTarget.Source;
+        if (LocalStyle.TryGet(StyleProperties.Transform, out TransformList localValue))
+            return CreateUnanimatedTransformUpdate(localValue, new StyleSource(StyleOrigin.Local));
+
+        TransitionEntry? matchedTransition = GetTransitionList().For(TransitionProperty.Transform);
+        if (matchedTransition is not { } declaration || !hasBeforeValue)
+            return CreateUnanimatedTransformUpdate(target, source);
+
+        TransformTransitionRecord previous = _additionalTransitionState?.TransformTransition ?? default;
+        if (previous.Active && target.Equals(previous.EndValue))
+            return CreateTransformPresentation(previous, SampleTransform(previous, timestamp));
+        if (previous.Active && IsExpired(previous, timestamp)) beforeValue = previous.EndValue;
+        TransformList current = previous.Active ? SampleTransform(previous, timestamp) : beforeValue;
+        if (!TryGetTransitionTiming(!current.Equals(target), declaration.DurationSeconds, previous.Active,
+            previous.Active && target.Equals(previous.ReverseTarget), previous.ReversingFactor,
+            previous.StartTimestamp, previous.DurationSeconds, previous.Easing, timestamp,
+            out double factor, out double duration))
+            return CreateUnanimatedTransformUpdate(target, source);
+
+        TransformList reverseTarget = previous.Active && target.Equals(previous.ReverseTarget) ? previous.EndValue : current;
+        var state = new TransformTransitionRecord(true, current, target, reverseTarget, factor, timestamp,
+            duration, declaration.Easing);
+        return CreateTransformPresentation(state, SampleTransform(state, timestamp));
+    }
+
+    internal TransformPresentationCandidate BuildTransformFrame(long timestamp)
+    {
+        if (!TryGetTransformTarget(out EffectiveStyle<TransformList> rawTarget)) return default;
+        if (LocalStyle.TryGet(StyleProperties.Transform, out TransformList localValue))
+            return CreateUnanimatedTransformUpdate(localValue, new StyleSource(StyleOrigin.Local));
+        TransformTransitionRecord state = _additionalTransitionState?.TransformTransition ?? default;
+        if (!state.Active || IsExpired(state, timestamp) || !rawTarget.Value.Equals(state.EndValue))
+            return CreateUnanimatedTransformUpdate(rawTarget.Value, rawTarget.Source);
+        return CreateTransformPresentation(state, SampleTransform(state, timestamp));
+    }
+
+    internal void CommitTransform(TransformPresentationCandidate candidate)
+    {
+        if (candidate.Transition.Active)
+        {
+            AdditionalTransitionState state = GetOrCreateAdditionalTransitionState();
+            state.TransformTransition = candidate.Transition;
+            state.TransformPresentation = candidate.Presentation;
+            return;
+        }
+        if (_additionalTransitionState is { } existing)
+        {
+            existing.TransformTransition = default;
+            existing.TransformPresentation = null;
+            ReleaseAdditionalTransitionStateWhenIdle();
+        }
+    }
 
     internal bool TryGetBackgroundColorTarget(out EffectiveStyle<RgbaColor?> value)
     {
@@ -1326,13 +1952,10 @@ public class UiElement : UiNode
                 keyframes.DurationSeconds, keyframes.Easing, false, keyframes);
             return CreateKeyframeUpdate(started);
         }
-        BorderRadiusTransition declaration = _effective.TryGetValue(StyleProperties.Transition, out var transitionValue)
-            ? (BorderRadiusTransition)transitionValue.ValueUntyped! : BorderRadiusTransition.Default;
-        if (declaration.Kind == BorderRadiusTransitionKind.None ||
-            declaration.IsTimed && !declaration.TransitionsBackgroundColor)
+        TransitionEntry? matchedTransition = GetTransitionList().For(TransitionProperty.BackgroundColor);
+        if (matchedTransition is not { } declaration)
             return CreateUnanimatedBackgroundUpdate(to, source, default, inheritedPresentation);
-        double duration = declaration.TransitionsBackgroundColor && declaration.IsTimed
-            ? declaration.DurationSeconds : 0;
+        double duration = declaration.DurationSeconds;
         bool targetChanged = !_hasCommittedBackgroundTarget || _committedBackgroundTarget != to;
         BackgroundColorTransitionRecord state = _backgroundTransition;
         if (state.Animation is not null) state = default;
@@ -1422,34 +2045,43 @@ public class UiElement : UiNode
 
     internal void ClearStyleTransitionState()
     {
-        _radiusTransition = default;
-        _hasCommittedRadiusTarget = false;
-        _committedRadiusTarget = 0;
-        _committedRadiusSource = default;
-        _radiusPresentation = null;
+        _radiusTransitions = default;
+        _hasCommittedRadiusTargets = default;
+        _committedRadiusTargets = default;
+        _committedRadiusSources = default;
+        _radiusPresentations = default;
         _backgroundTransition = default;
         _hasCommittedBackgroundTarget = false;
         _committedBackgroundTarget = null;
         _committedBackgroundSource = default;
         _backgroundPresentation = null;
         _committedBackgroundImportant = false;
+        _additionalTransitionState = null;
+        _hasPresentedStyleBaseline = false;
     }
 
     private void OnLocalStyleValueChanged(IStyleProperty property, bool hadOldValue, object? oldValue,
         bool hasNewValue, object? newValue)
     {
-        if (ReferenceEquals(property, StyleProperties.BorderRadius) && _hasCommittedRadiusTarget ||
-            ReferenceEquals(property, StyleProperties.BackgroundColor) && _hasCommittedBackgroundTarget)
+        int radiusIndex = GetBorderRadiusCornerIndex(property);
+        if ((ReferenceEquals(property, StyleProperties.BorderRadius) && HasCommittedBorderRadius ||
+            radiusIndex >= 0 && _hasCommittedRadiusTargets[radiusIndex]) ||
+            ReferenceEquals(property, StyleProperties.BackgroundColor) && _hasCommittedBackgroundTarget ||
+            GetBorderColorIndex(property) >= 0 && HasActiveBorderColorTransition ||
+            (ReferenceEquals(property, StyleProperties.BoxShadow) || ReferenceEquals(property, StyleProperties.Opacity) ||
+                ReferenceEquals(property, StyleProperties.Transform)) &&
+            HasActiveAdditionalTransitions)
             UiNode.FindOwnerRoot(this)?.ProtectDeferredPresentationSampleBeforeChange();
         OnOwnedLocalStyleValueChanged(property, hadOldValue, oldValue, hasNewValue, newValue);
 
-        if (hasNewValue && ReferenceEquals(property, StyleProperties.BorderRadius) &&
-            newValue is double radius && _hasCommittedRadiusTarget)
+        if (hasNewValue && newValue is double radius && ReferenceEquals(property, StyleProperties.BorderRadius))
         {
-            _radiusTransition = default;
-            _committedRadiusTarget = radius;
-            _committedRadiusSource = new StyleSource(StyleOrigin.Local);
-            _radiusPresentation = new(radius, _committedRadiusSource);
+            for (int index = 0; index < StyleProperties.BorderRadiusCorners.Count; index++)
+                SetLocalBorderRadiusPresentation(index, radius);
+        }
+        else if (hasNewValue && newValue is double localCornerRadius && radiusIndex >= 0)
+        {
+            SetLocalBorderRadiusPresentation(radiusIndex, localCornerRadius);
         }
         else if (hasNewValue && ReferenceEquals(property, StyleProperties.BackgroundColor) &&
             _hasCommittedBackgroundTarget &&
@@ -1462,6 +2094,16 @@ public class UiElement : UiNode
             _backgroundPresentation = new EffectiveStyle<RgbaColor?>(localBackground, _committedBackgroundSource);
             _committedBackgroundImportant = false;
         }
+    }
+
+    private void SetLocalBorderRadiusPresentation(int index, double radius)
+    {
+        if (!_hasCommittedRadiusTargets[index]) return;
+        StyleSource source = new(StyleOrigin.Local);
+        _radiusTransitions[index] = default;
+        _committedRadiusTargets[index] = radius;
+        _committedRadiusSources[index] = source;
+        _radiusPresentations[index] = new EffectiveStyle<double>(radius, source);
     }
 
     internal virtual bool AllowsLegacyFontFamilyOverride => false;
@@ -1540,7 +2182,8 @@ public class UiElement : UiNode
         finally { _activeLocalGeometryStyleNotification = null; _activeLocalGeometryStyleNotificationPoisoned = false; }
     }
 
-    private static RadiusPresentationCandidate CreateUnanimatedRadiusUpdate(double target, StyleSource source, RadiusTransitionRecord state, double? inherited) =>
+    private static RadiusPresentationCandidate CreateUnanimatedRadiusUpdate(double target, StyleSource source,
+        RadiusTransitionRecord? state, double? inherited) =>
         new(true, target, source, state,
             source.Origin == StyleOrigin.Inherited && inherited is double parentValue
                 ? new EffectiveStyle<double>(parentValue, source)
@@ -1595,7 +2238,7 @@ public class UiElement : UiNode
         double progress = EasedProgress(record, timestamp);
         if (progress <= 0) return record.StartValue;
         if (progress >= 1) return record.EndValue;
-        return InterpolatePremultipliedSrgb(record.StartValue, record.EndValue, progress);
+        return ColourInterpolation.InterpolatePremultipliedSrgb(record.StartValue, record.EndValue, progress);
     }
 
     private static double EasedProgress(RadiusTransitionRecord state, long timestamp) => Ease(Progress(state, timestamp), state.Easing);
@@ -1639,23 +2282,6 @@ public class UiElement : UiNode
         return Bezier(y1, y2, t);
     }
 
-    private static RgbaColor InterpolatePremultipliedSrgb(RgbaColor? from, RgbaColor? to, double progress)
-    {
-        RgbaColor left = from ?? new RgbaColor(0, 0, 0, 0);
-        RgbaColor right = to ?? new RgbaColor(0, 0, 0, 0);
-        double leftAlpha = left.A / 255d, rightAlpha = right.A / 255d;
-        double alpha = leftAlpha + (rightAlpha - leftAlpha) * progress;
-        static double InterpolateChannel(byte first, double firstAlpha, byte second, double secondAlpha, double amount, double outputAlpha)
-        {
-            double firstPremultiplied = first / 255d * firstAlpha;
-            double secondPremultiplied = second / 255d * secondAlpha;
-            return outputAlpha <= 0 ? 0 : (firstPremultiplied + (secondPremultiplied - firstPremultiplied) * amount) / outputAlpha;
-        }
-        static byte ToByte(double value) => (byte)Math.Clamp((int)Math.Round(value * 255d, MidpointRounding.AwayFromZero), 0, 255);
-        return new RgbaColor(ToByte(InterpolateChannel(left.R, leftAlpha, right.R, rightAlpha, progress, alpha)),
-            ToByte(InterpolateChannel(left.G, leftAlpha, right.G, rightAlpha, progress, alpha)),
-            ToByte(InterpolateChannel(left.B, leftAlpha, right.B, rightAlpha, progress, alpha)), ToByte(alpha));
-    }
     internal IEnumerable<IStyleProperty> EffectivePropertyKeys
     {
         get
@@ -1673,9 +2299,10 @@ public class UiElement : UiNode
     internal void OnOwnerDetaching()
     {
         Exception? failure = null;
-        if (_hasCommittedRadiusTarget || _hasCommittedBackgroundTarget)
+        if (HasCommittedBorderRadius || _hasCommittedBackgroundTarget || HasActiveAdditionalTransitions)
             UiNode.FindOwnerRoot(this)?.ProtectDeferredPresentationSampleBeforeChange();
         ClearStyleTransitionState();
+        _hasPresentedStyleBaseline = false;
         try { SetInteractionState(hovered: false, active: false, focused: false); }
         catch (Exception error) { failure = error; }
         try { OnDetaching(); }
@@ -1910,22 +2537,44 @@ public class UiElement : UiNode
 
     internal bool HasCustomContentMeasurement => _hasCustomContentMeasurement;
 
-    internal CustomControlStyleSnapshot CaptureExtensionStyles() => new(
-        TryGetEffectiveStyle(StyleProperties.FontFamily, out EffectiveStyle<string?> family) ? family.Value : null,
-        TryGetEffectiveStyle(StyleProperties.FontSize, out EffectiveStyle<double> size) ? size.Value : StyleProperties.FontSize.InitialValue,
-        TryGetEffectiveStyle(StyleProperties.FontWeight, out EffectiveStyle<FontWeight> weight) ? weight.Value : StyleProperties.FontWeight.InitialValue,
-        TryGetEffectiveStyle(StyleProperties.Color, out EffectiveStyle<RgbColor> colour) ? colour.Value : StyleProperties.Color.InitialValue,
-        TryGetEffectiveStyle(StyleProperties.BackgroundColor, out EffectiveStyle<RgbaColor?> background) ? background.Value : null,
-        GetExtensionStyle(StyleProperties.BorderRadius), GetExtensionStyle(LayoutProperties.Width),
-        GetExtensionStyle(LayoutProperties.Height), GetExtensionStyle(LayoutProperties.MinWidth),
-        GetExtensionStyle(LayoutProperties.MaxWidth), GetExtensionStyle(LayoutProperties.MinHeight),
-        GetExtensionStyle(LayoutProperties.MaxHeight), GetExtensionStyle(LayoutProperties.PaddingLeft),
-        GetExtensionStyle(LayoutProperties.PaddingRight), GetExtensionStyle(LayoutProperties.PaddingTop),
-        GetExtensionStyle(LayoutProperties.PaddingBottom), GetExtensionStyle(LayoutProperties.BorderTopWidth),
-        GetExtensionStyle(LayoutProperties.BorderRightWidth), GetExtensionStyle(LayoutProperties.BorderBottomWidth),
-        GetExtensionStyle(LayoutProperties.BorderLeftWidth), GetExtensionStyle(LayoutProperties.BorderTopColor),
-        GetExtensionStyle(LayoutProperties.BorderRightColor), GetExtensionStyle(LayoutProperties.BorderBottomColor),
-        GetExtensionStyle(LayoutProperties.BorderLeftColor));
+    internal TextSpacing GetEffectiveTextSpacing(double fontSize)
+    {
+        LineHeight lineHeight = TryGetEffectiveStyle(StyleProperties.LineHeight, out EffectiveStyle<LineHeight> effectiveLineHeight)
+            ? effectiveLineHeight.Value : StyleProperties.LineHeight.InitialValue;
+        double? letterSpacing = TryGetEffectiveStyle(StyleProperties.LetterSpacing, out EffectiveStyle<double?> effectiveLetterSpacing)
+            ? effectiveLetterSpacing.Value : StyleProperties.LetterSpacing.InitialValue;
+
+        return new TextSpacing(lineHeight.Resolve(fontSize), letterSpacing ?? 0);
+    }
+
+    internal CustomControlStyleSnapshot CaptureExtensionStyles()
+    {
+        double fontSize = TryGetEffectiveStyle(StyleProperties.FontSize, out EffectiveStyle<double> size)
+            ? size.Value : StyleProperties.FontSize.InitialValue;
+        bool hasUniformBorderRadius = TryGetEffectiveStyle(StyleProperties.BorderRadius,
+            out EffectiveStyle<double> uniformBorderRadius);
+
+        return new CustomControlStyleSnapshot(
+            TryGetEffectiveStyle(StyleProperties.FontFamily, out EffectiveStyle<string?> family) ? family.Value : null,
+            fontSize,
+            TryGetEffectiveStyle(StyleProperties.FontWeight, out EffectiveStyle<FontWeight> weight) ? weight.Value : StyleProperties.FontWeight.InitialValue,
+            GetEffectiveTextSpacing(fontSize),
+            TryGetEffectiveStyle(StyleProperties.Color, out EffectiveStyle<RgbaColor> colour) ? colour.Value : StyleProperties.Color.InitialValue,
+            TryGetEffectiveStyle(StyleProperties.BackgroundColor, out EffectiveStyle<RgbaColor?> background) ? background.Value : null,
+            hasUniformBorderRadius ? uniformBorderRadius.Value : 0, hasUniformBorderRadius,
+            GetExtensionStyle(StyleProperties.BorderTopLeftRadius), GetExtensionStyle(StyleProperties.BorderTopRightRadius),
+            GetExtensionStyle(StyleProperties.BorderBottomRightRadius), GetExtensionStyle(StyleProperties.BorderBottomLeftRadius),
+            GetExtensionStyle(LayoutProperties.Width),
+            GetExtensionStyle(LayoutProperties.Height), GetExtensionStyle(LayoutProperties.MinWidth),
+            GetExtensionStyle(LayoutProperties.MaxWidth), GetExtensionStyle(LayoutProperties.MinHeight),
+            GetExtensionStyle(LayoutProperties.MaxHeight), GetExtensionStyle(LayoutProperties.PaddingLeft),
+            GetExtensionStyle(LayoutProperties.PaddingRight), GetExtensionStyle(LayoutProperties.PaddingTop),
+            GetExtensionStyle(LayoutProperties.PaddingBottom), GetExtensionStyle(LayoutProperties.BorderTopWidth),
+            GetExtensionStyle(LayoutProperties.BorderRightWidth), GetExtensionStyle(LayoutProperties.BorderBottomWidth),
+            GetExtensionStyle(LayoutProperties.BorderLeftWidth), GetExtensionStyle(LayoutProperties.BorderTopColor),
+            GetExtensionStyle(LayoutProperties.BorderRightColor), GetExtensionStyle(LayoutProperties.BorderBottomColor),
+            GetExtensionStyle(LayoutProperties.BorderLeftColor));
+    }
 
     internal CustomContentPadding CaptureExtensionPadding() => new(GetExtensionStyle(LayoutProperties.PaddingLeft),
         GetExtensionStyle(LayoutProperties.PaddingRight), GetExtensionStyle(LayoutProperties.PaddingTop),

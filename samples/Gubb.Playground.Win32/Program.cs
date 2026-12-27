@@ -644,6 +644,36 @@ if (args.Contains("--css-transitions-form", StringComparer.Ordinal))
     }
 }
 
+if (args.Contains("--css-blur-form", StringComparer.Ordinal))
+{
+    if (args is not (["--css-blur-form"] or
+        ["--css-blur-form", "--renderer", "vulkan" or "gdi" or "software" or "opengl" or "d3d11" or "d3d12"]))
+    {
+        Console.Error.WriteLine("Use --css-blur-form [--renderer vulkan|gdi|software|opengl|d3d11|d3d12].");
+        return 2;
+    }
+    Renderer? renderer = args.Length == 1 ? null : args[2] switch
+    {
+        "gdi" => Renderer.Gdi,
+        "software" => Renderer.Software,
+        "opengl" => Renderer.OpenGL,
+        "d3d11" => Renderer.Direct3D11,
+        "d3d12" => Renderer.Direct3D12,
+        _ => Renderer.Vulkan
+    };
+    try
+    {
+        using var sample = new CssBlurFormSample();
+        Console.WriteLine("CSS blur: compare control blur, backdrop blur and the direct no-blur state.");
+        return HostedPlayground.RunAutomatic(sample.Root, title: "Gubb CSS blur", renderer: renderer);
+    }
+    catch (Exception error)
+    {
+        Console.Error.WriteLine(error);
+        return 1;
+    }
+}
+
 if (args.Contains("--wrap-form", StringComparer.Ordinal))
 {
     if (!TrySampleRendererArgs(args, "--wrap-form", allowClientFrame: false, allowStrictResources: false,

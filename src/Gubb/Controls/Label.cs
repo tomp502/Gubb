@@ -39,7 +39,8 @@ public class Label : Control
     public Label()
     {
         Tag = "label";
-        SetEffectiveStyleUntyped(StyleProperties.Color, new EffectiveStyle<RgbColor>(FrameworkStyleDefaults.Foreground, new StyleSource(StyleOrigin.Framework)));
+        SetEffectiveStyleUntyped(StyleProperties.Color,
+            new EffectiveStyle<RgbaColor>(FrameworkStyleDefaults.Foreground, new StyleSource(StyleOrigin.Framework)));
         SetEffectiveStyleUntyped(StyleProperties.FontSize, new EffectiveStyle<double>(FrameworkFontSizeDeclaration.Value.Value, new StyleSource(StyleOrigin.Framework)));
     }
 
@@ -526,7 +527,7 @@ public class Label : Control
 
     /// <summary>Gets or sets the label text colour.</summary>
     /// <remarks>The getter returns a local override when present, otherwise the effective styled colour or framework default.</remarks>
-    public RgbColor Foreground
+    public RgbaColor Foreground
     {
         get
         {
@@ -569,6 +570,7 @@ public class Label : Control
         VerifyOwnerThread();
         string text = GetPlainTextContent();
         double fontSize = EffectiveFontSize;
+        TextSpacing spacing = GetEffectiveTextSpacing(fontSize);
         WhiteSpaceMode whiteSpace = EffectiveWhiteSpace;
         OverflowWrapMode overflowWrap = EffectiveOverflowWrap;
         bool intrinsicNormalWrap = context.IsIntrinsicWidthRequest &&
@@ -577,7 +579,7 @@ public class Label : Control
             ValidatePlainLabelAdmission(text, fontSize);
         PreparedTextLayout? prepared = intrinsicNormalWrap
             ? null
-            : PrepareLayoutContent(context, availableWidth, text, fontSize);
+            : PrepareLayoutContent(context, availableWidth, text, fontSize, spacing);
         TextContentMetrics metrics;
         if (whiteSpace == WhiteSpaceMode.NoWrap)
         {
@@ -586,7 +588,7 @@ public class Label : Control
             string collapsed = CollapseWhiteSpace(text);
             metrics = measure(collapsed, ActiveFontFamily, fontSize, wrap: false, EffectiveFontWeight,
                 HasLocalFontFamily ? _fontFamilyRequestIdentity : null,
-                includeBaseline: context.NeedsFirstBaseline && HasVisibleCaption(text) && prepared is null);
+                includeBaseline: context.NeedsFirstBaseline && HasVisibleCaption(text) && prepared is null, spacing: spacing);
             metrics = new TextContentMetrics(metrics.MaxContentWidth, metrics.MaxContentWidth, metrics.LineHeight,
                 metrics.Baseline);
         }
@@ -595,9 +597,9 @@ public class Label : Control
             InlineTextIntrinsicMeasurer measureInline = context.MeasureInlineIntrinsic
                 ?? throw new NotSupportedException("Label overflow-wrap:anywhere requires an inline text measurement provider.");
             var run = new InlineTextRun(text, 0, FontFamily: ActiveFontFamily, FontSize: fontSize,
-                Weight: EffectiveFontWeight, OverflowWrap: overflowWrap);
+                Weight: EffectiveFontWeight, OverflowWrap: overflowWrap, Spacing: spacing);
             InlineTextIntrinsicWidths widths = measureInline([run], ActiveFontFamily, fontSize,
-                WhiteSpaceMode.Normal, EffectiveFontWeight);
+                WhiteSpaceMode.Normal, EffectiveFontWeight, spacing);
             metrics = new TextContentMetrics(widths.MinContentWidth, widths.MaxContentWidth, prepared!.Height);
         }
         else
@@ -606,7 +608,7 @@ public class Label : Control
                 ?? throw new NotSupportedException("Label intrinsic sizing requires a text measurement provider.");
             metrics = measure(text, ActiveFontFamily, fontSize, wrap: true, EffectiveFontWeight,
                 HasLocalFontFamily ? _fontFamilyRequestIdentity : null,
-                includeBaseline: context.NeedsFirstBaseline && HasVisibleCaption(text) && prepared is null);
+                includeBaseline: context.NeedsFirstBaseline && HasVisibleCaption(text) && prepared is null, spacing: spacing);
         }
         double iconSlotHeight = EffectiveIconSlotHeight;
         double widthOffset = _icon is null ? 0 : iconSlotHeight + (HasVisibleCaption(text) ? IconGap : 0);
@@ -624,11 +626,11 @@ public class Label : Control
         VerifyOwnerThread();
         string text = GetPlainTextContent();
         double fontSize = EffectiveFontSize;
-        return PrepareLayoutContent(context, availableWidth, text, fontSize);
+        return PrepareLayoutContent(context, availableWidth, text, fontSize, GetEffectiveTextSpacing(fontSize));
     }
 
     private PreparedTextLayout? PrepareLayoutContent(ContentMeasurementContext context, double availableWidth,
-        string text, double fontSize)
+        string text, double fontSize, TextSpacing spacing)
     {
         ValidatePlainLabelAdmission(text, fontSize);
         if (EffectiveWhiteSpace == WhiteSpaceMode.NoWrap)
@@ -638,9 +640,9 @@ public class Label : Control
             string collapsed = CollapseWhiteSpace(text);
             double textWidth = TextWidth(availableWidth, text);
             FontWeight weight = EffectiveFontWeight;
-            var run = new InlineTextRun(collapsed, 0, FontFamily: ActiveFontFamily, FontSize: fontSize, Weight: weight);
+            var run = new InlineTextRun(collapsed, 0, FontFamily: ActiveFontFamily, FontSize: fontSize, Weight: weight, Spacing: spacing);
             PreparedInlineTextLayout full = prepareInline([run], ActiveFontFamily, fontSize, textWidth,
-                TextAlignment.Left, WhiteSpaceMode.NoWrap, weight);
+                TextAlignment.Left, WhiteSpaceMode.NoWrap, weight, spacing);
             if (full.Text.Width != textWidth || full.Text.FontSize != fontSize)
                 throw new InvalidOperationException("Prepared text dimensions do not match the requested width and font size.");
             bool clipped = TryGetEffectiveStyle(LayoutProperties.OverflowX, out EffectiveStyle<OverflowMode> overflowX) &&
@@ -650,7 +652,7 @@ public class Label : Control
             if (!clipped || EffectiveTextOverflow != TextOverflowMode.Ellipsis || collapsed.Length == 0)
                 return full.Text;
             return PrepareEndEllipsis(prepareInline, full.Text, collapsed, ActiveFontFamily, fontSize,
-                textWidth, weight);
+                textWidth, weight, spacing);
         }
         OverflowWrapMode overflowWrap = EffectiveOverflowWrap;
         PreparedTextLayout prepared;
@@ -659,15 +661,15 @@ public class Label : Control
             InlineTextPreparer prepareInline = context.PrepareInline
                 ?? throw new NotSupportedException("Label overflow-wrap:anywhere requires an inline text preparer.");
             var run = new InlineTextRun(text, 0, FontFamily: ActiveFontFamily, FontSize: fontSize,
-                Weight: EffectiveFontWeight, OverflowWrap: overflowWrap);
+                Weight: EffectiveFontWeight, OverflowWrap: overflowWrap, Spacing: spacing);
             prepared = prepareInline([run], ActiveFontFamily, fontSize, TextWidth(availableWidth, text),
-                TextAlignment.Left, WhiteSpaceMode.Normal, EffectiveFontWeight).Text;
+                TextAlignment.Left, WhiteSpaceMode.Normal, EffectiveFontWeight, spacing).Text;
         }
         else
         {
             if (context.PrepareText is null) return null;
             prepared = context.PrepareText(text, ActiveFontFamily, fontSize,
-                TextWidth(availableWidth, text), EffectiveFontWeight)
+                TextWidth(availableWidth, text), EffectiveFontWeight, spacing)
                 ?? throw new InvalidOperationException("Plain text preparation returned null.");
         }
         if (prepared.Width != TextWidth(availableWidth, text) || prepared.FontSize != fontSize)
@@ -700,9 +702,9 @@ public class Label : Control
     internal override ControlDrawing CaptureDrawing(ControlDrawingCaptureContext context = default)
     {
         ValidateCaptureText();
-        var foreground = TryGetEffectiveStyle(StyleProperties.Color, out var effectiveForeground)
+        RgbaColor foreground = TryGetEffectiveStyle(StyleProperties.Color, out EffectiveStyle<RgbaColor> effectiveForeground)
             ? effectiveForeground.Value
-            : LocalStyle.TryGet(StyleProperties.Color, out var localForeground) ? localForeground : FrameworkStyleDefaults.Foreground;
+            : LocalStyle.TryGet(StyleProperties.Color, out RgbaColor localForeground) ? localForeground : StyleProperties.Color.InitialValue;
         RgbaColor? background = TryGetEffectiveStyle(StyleProperties.BackgroundColor, out EffectiveStyle<RgbaColor?> effectiveBackground)
             ? effectiveBackground.Value : null;
         if (context.SeparateBlockDecoration) background = null;
@@ -722,12 +724,15 @@ public class Label : Control
             ? effectiveFontSize.Value
             : LocalStyle.TryGet(StyleProperties.FontSize, out var localFontSize) ? localFontSize : FrameworkFontSizeDeclaration.Value.Value;
         string? fontFamily = ActiveFontFamily;
+        TextSpacing spacing = GetEffectiveTextSpacing(fontSize);
         object fontFamilyRequestIdentity = HasLocalFontFamily ? _fontFamilyRequestIdentity : (object?)fontFamily ?? _fontFamilyRequestIdentity;
         string caption = GetPlainTextContent();
         return _icon is null
-            ? new LabelDrawing(caption, fontFamily, fontSize, foreground, background, fontFamilyRequestIdentity, alignment, EffectiveFontWeight)
+            ? new LabelDrawing(caption, fontFamily, fontSize, foreground, background, fontFamilyRequestIdentity, alignment, EffectiveFontWeight,
+                Spacing: spacing)
             : new LabelDrawing(caption, fontFamily, fontSize, foreground, background,
-                fontFamilyRequestIdentity, alignment, EffectiveFontWeight, _icon.Capture(foreground), TextOffset(caption), EffectiveIconSlotHeight);
+                fontFamilyRequestIdentity, alignment, EffectiveFontWeight, _icon.Capture(foreground), TextOffset(caption), EffectiveIconSlotHeight,
+                spacing);
     }
 
     internal void ValidateCaptureText()
@@ -756,7 +761,7 @@ public class Label : Control
         [' ', '\t', '\r', '\n', '\f'], StringSplitOptions.RemoveEmptyEntries));
 
     private static PreparedTextLayout PrepareEndEllipsis(InlineTextPreparer prepareInline, PreparedTextLayout full,
-        string text, string? fontFamily, double fontSize, double width, FontWeight weight)
+        string text, string? fontFamily, double fontSize, double width, FontWeight weight, TextSpacing spacing)
     {
         if (full.Lines.Count == 0) return full;
         double fullAdvance = full.Lines[0].Glyphs.Sum(glyph => glyph.XAdvance);
@@ -772,8 +777,8 @@ public class Label : Control
         {
             string candidate = text[..prefixLength] + "…";
             return prepareInline([new InlineTextRun(candidate, 0, FontFamily: fontFamily,
-                    FontSize: fontSize, Weight: weight)], fontFamily, fontSize, width,
-                TextAlignment.Left, WhiteSpaceMode.NoWrap, weight).Text;
+                    FontSize: fontSize, Weight: weight, Spacing: spacing)], fontFamily, fontSize, width,
+                TextAlignment.Left, WhiteSpaceMode.NoWrap, weight, spacing).Text;
         }
 
         int best = -1, lower = 0, upper = boundaries.Length - 1;

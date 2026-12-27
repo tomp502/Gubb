@@ -37,6 +37,36 @@ internal static class DrawingPixelEdge
         return new LogicalBounds(left, top, right - left, bottom - top);
     }
 
+    internal static LogicalBounds ToPixelBoundsOutwards(LogicalBounds bounds, double offsetX, double offsetY,
+        double scale)
+    {
+        if (!double.IsFinite(scale) || scale <= 0)
+            throw new InvalidOperationException("A drawing edge or scale is invalid.");
+
+        double left = Floor(offsetX + bounds.X, scale);
+        double top = Floor(offsetY + bounds.Y, scale);
+        double right = Ceiling(offsetX + bounds.Right, scale);
+        double bottom = Ceiling(offsetY + bounds.Bottom, scale);
+        return new LogicalBounds(left, top, right - left, bottom - top);
+    }
+
+    private static double Floor(double logicalEdge, double scale)
+    {
+        return Math.Floor(ClampPhysicalEdge(logicalEdge, scale));
+    }
+
+    private static double Ceiling(double logicalEdge, double scale)
+    {
+        return Math.Ceiling(ClampPhysicalEdge(logicalEdge, scale));
+    }
+
+    private static double ClampPhysicalEdge(double logicalEdge, double scale)
+    {
+        if (double.IsNaN(logicalEdge))
+            throw new InvalidOperationException("A drawing edge or scale is invalid.");
+        return Math.Clamp(logicalEdge * scale, int.MinValue, int.MaxValue);
+    }
+
     internal static RoundedBoxContour ToPixelContour(RoundedBoxContour contour, LogicalBounds scopeBounds,
         double offsetX, double offsetY, double scale)
     {

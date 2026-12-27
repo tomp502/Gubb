@@ -150,7 +150,10 @@ public sealed partial class RatingControl : CustomControl
             {
                 LogicalBounds artwork = new(row.X + index * row.Step, row.Y, row.StarSize, row.StarSize);
                 drawing.DrawImage(index < shownScore ? FilledStar : EmptyStar, artwork,
-                    tintWithCurrentColor: false, foreground: index < shownScore ? filledColour : emptyColour);
+                    tintWithCurrentColor: false, foreground: new RgbaColor(
+                        index < shownScore ? filledColour.R : emptyColour.R,
+                        index < shownScore ? filledColour.G : emptyColour.G,
+                        index < shownScore ? filledColour.B : emptyColour.B, byte.MaxValue));
             }
         }
     }

@@ -810,7 +810,7 @@ internal static partial class Program
                 if (declaration.DeclarationKind != CompiledStyleDeclarationKind.Typed ||
                     declaration.Keyword != StyleKeyword.Value ||
                     !declaration.Key.Equals(edit.Property, StringComparison.OrdinalIgnoreCase) ||
-                    declaration.Value.Value is not (LayoutLength or RgbColor))
+                    declaration.Value.Value is not (LayoutLength or RgbaColor))
                     throw new InvalidOperationException("Only typed width, height and color longhand declarations can be edited.");
                 int valueOffset = FindCssValueOffset(input.Text, current.Description, edit.RuleIndex, edit.DeclarationIndex, declaration.Key);
                 (int valueLength, bool important) = FindCssValueLength(input.Text, valueOffset);
@@ -946,7 +946,7 @@ internal static partial class Program
                 case "colour":
                     CompiledStyleValue[] colours = after.InlineStyle.Where(item => item.Key == "color").ToArray();
                     if (colours.Length > 1 || (edit.Colour.Length == 0) != (colours.Length == 0) ||
-                        edit.Colour.Length != 0 && (colours[0].Value.Value is not RgbColor actual || actual != ParseColour(edit.Colour)) ||
+                        edit.Colour.Length != 0 && (colours[0].Value.Value is not RgbaColor actual || actual != ParseColour(edit.Colour)) ||
                         !before.InlineStyle.Where(item => item.Key != "color")
                             .SequenceEqual(after.InlineStyle.Where(item => item.Key != "color"))) return false;
                     expected = new CompiledNodeDefinition(before.Kind, before.Id, before.Tag, before.Classes,
@@ -1279,7 +1279,7 @@ internal static partial class Program
             }
 
             if (property != "color") return false;
-            if ((value.Length is 4 or 7) && value[0] == '#')
+            if ((value.Length is 4 or 5 or 7 or 9) && value[0] == '#')
                 return value.AsSpan(1).IndexOfAnyExcept("0123456789abcdefABCDEF") < 0;
             if (value.All(char.IsAsciiLetter)) return true;
             if (!value.StartsWith("rgb(", StringComparison.Ordinal) || !value.EndsWith(')')) return false;
@@ -1355,8 +1355,8 @@ internal static partial class Program
                 return element.TryGetEffectiveStyle(styleProperty, out EffectiveStyle<LayoutLength> effective) &&
                     declaration.Value.Value is LayoutLength expected && effective.Value == expected;
             }
-            return property == "color" && element.TryGetEffectiveStyle(StyleProperties.Color, out EffectiveStyle<RgbColor> colour) &&
-                declaration.Value.Value is RgbColor expectedColour && colour.Value == expectedColour;
+            return property == "color" && element.TryGetEffectiveStyle(StyleProperties.Color, out EffectiveStyle<RgbaColor> colour) &&
+                declaration.Value.Value is RgbaColor expectedColour && colour.Value == expectedColour;
         }
 
         private static bool SameDescription(CompiledUiDescription left, CompiledUiDescription right)
@@ -1648,7 +1648,7 @@ internal static partial class Program
                 }
             }
             CompiledStyleValue? colour = node.InlineStyle.FirstOrDefault(value => value.Key == "color");
-            string colourText = colour?.Value.Value is RgbColor rgb ? FormatColour(rgb) : string.Empty;
+            string colourText = colour?.Value.Value is RgbaColor rgba ? FormatColour(rgba) : string.Empty;
             List<CanvasAuthoredEvent> events = ReadAuthoredEvents(node);
             properties = new CanvasControlProperties
             {
@@ -1663,7 +1663,7 @@ internal static partial class Program
                 MeasuredWidth = hasPlacement ? layoutBox.BorderBox.Width : 0,
                 MeasuredHeight = hasPlacement ? layoutBox.BorderBox.Height : 0,
                 CanEditIdentitySize = !HasPartials,
-                CanEditColour = !HasPartials && (colour?.Value.Value is RgbColor || colour is null),
+                CanEditColour = !HasPartials && (colour?.Value.Value is RgbaColor || colour is null),
                 HasMeasuredPlacement = hasPlacement,
                 Origins = BuildPropertyOrigins(index),
                 Events = events,
@@ -1719,7 +1719,7 @@ internal static partial class Program
                         bool directTyped = declaration.Key.Equals(property, StringComparison.OrdinalIgnoreCase) &&
                             declaration.DeclarationKind == CompiledStyleDeclarationKind.Typed &&
                             declaration.Keyword == StyleKeyword.Value &&
-                            (property == "color" ? declaration.Value.Value is RgbColor : declaration.Value.Value is LayoutLength);
+                            (property == "color" ? declaration.Value.Value is RgbaColor : declaration.Value.Value is LayoutLength);
                         if (directTyped)
                         {
                             RelativeCssInput? input = Inputs.FirstOrDefault(item => VisualStudioCanvasWorker.PathEquals(item.Path, location.File));

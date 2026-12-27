@@ -113,23 +113,23 @@ internal readonly record struct UiNativeGeometryObservation(bool Known, LogicalB
     LogicalBounds ContentBounds, double ContentOffsetX, double ContentOffsetY, double Scale,
     uint RequestedPixelWidth, uint RequestedPixelHeight, long Revision);
 
-internal readonly record struct FrameThemeButtonPalette(RgbColor Glyph, RgbaColor? Fill,
-    CssVerticalGradient? FillGradient = null, bool FillWinner = false, bool ImageWinner = false, string? CloseArtwork = null,
+internal readonly record struct FrameThemeButtonPalette(RgbaColor Glyph, RgbaColor? Fill,
+    CssGradient? FillGradient = null, bool FillWinner = false, bool ImageWinner = false, string? CloseArtwork = null,
     bool CloseArtworkWinner = false, double Radius = 0, FrameThemeBorder? Border = null,
     string? FrameArtwork = null, bool FrameArtworkWinner = false, double Width = 0, double Height = 0,
-    double FontSize = 12, FontWeight GlyphWeight = global::Gubb.Styling.FontWeight.Normal,
+    double FontSize = 12, FontWeight GlyphWeight = default,
     CapturedIcon? GlyphImage = null, bool GlyphImageWinner = false);
 internal readonly record struct FrameThemePartPalette(string? Artwork, bool ArtworkWinner,
-    RgbaColor? Fill, bool FillWinner, CssVerticalGradient? FillGradient, bool ImageWinner,
+    RgbaColor? Fill, bool FillWinner, CssGradient? FillGradient, bool ImageWinner,
     double Radius, FrameThemeBorder? Border, double PaddingTop = 0, double PaddingBottom = 0);
-internal readonly record struct FrameThemeEdge(RgbColor Color, double Width);
+internal readonly record struct FrameThemeEdge(RgbaColor Color, double Width);
 internal readonly record struct FrameThemeBorder(FrameThemeEdge? Top, FrameThemeEdge? Right,
     FrameThemeEdge? Bottom, FrameThemeEdge? Left);
-internal readonly record struct FrameThemePalette(RgbaColor? Surface, RgbColor Title,
+internal readonly record struct FrameThemePalette(RgbaColor? Surface, RgbaColor Title,
     FrameThemeButtonPalette Minimise, FrameThemeButtonPalette Maximise, FrameThemeButtonPalette Close,
     FrameThemeTreatment Treatment = FrameThemeTreatment.Generic, FrameThemeBorder? Border = null,
     FrameThemePartPalette? SurfacePart = null, FrameThemePartPalette? CaptionBand = null,
     CaptionLayout CaptionLayout = CaptionLayout.Ordinary,
     string? TitleFontFamily = null, double TitleFontSize = 16,
-    FontWeight TitleFontWeight = global::Gubb.Styling.FontWeight.Normal);
+    FontWeight TitleFontWeight = default, TextSpacing TitleSpacing = default);
 internal enum FrameThemeTreatment { Generic, WindowsXpBlue, Windows7 }

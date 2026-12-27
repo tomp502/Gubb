@@ -16,7 +16,7 @@ internal readonly record struct ControlDrawingCaptureContext(PreparedTextLayout?
 
 internal readonly record struct ChoiceArtworkState(RgbColor? Face, RgbColor? Edge, RgbColor? FarEdge, RgbColor? Mark, RgbColor? MenuMark,
     bool PaintOwnerBackground, bool MarkUsesFaceSlot, bool ExplicitBackground, bool ExplicitForeground, bool ExplicitBorder, bool ExplicitRadius, bool AppearanceNone,
-    CapturedIcon? MarkImage, bool HasMarkImage)
+    CapturedIcon? MarkImage, bool HasMarkImage, double MarkerRadius = 0)
 {
     internal bool CanDrawChoiceFace => !ExplicitBorder && !ExplicitRadius && !AppearanceNone;
 }

@@ -122,25 +122,43 @@ public sealed class BlockLayoutResult
     private readonly IReadOnlyDictionary<Control, PreparedTextLayout>? _preparedTextReplacements;
     private readonly IReadOnlyDictionary<UiElement, IReadOnlyList<LogicalBounds>> _fragments;
     private readonly IReadOnlyDictionary<UiElement, PreparedInlineParagraph> _preparedInline;
-    private readonly IReadOnlyList<UiElement> _drawOrder;
-    private readonly IReadOnlyList<LayoutPaintEntry> _paintOrder;
+    private IReadOnlyList<UiElement> _drawOrder;
+    private IReadOnlyList<LayoutPaintEntry> _paintOrder;
     private readonly IReadOnlyDictionary<UiElement, LayoutBox> _displayBoxes;
     private readonly IReadOnlyDictionary<UiElement, LogicalBounds> _clips;
+    private readonly IReadOnlyDictionary<UiElement, LayoutPaintEntry> _ownerClipEntries;
     private readonly IReadOnlyDictionary<UiElement, (OverflowMode ModeX, double ExtentX, double Width, double OffsetX, OverflowMode ModeY, double ExtentY, double Height, double OffsetY)> _scrollStates;
+    private IReadOnlyList<LayoutPaintEntry> _unstackedPaintOrder;
+    private readonly IReadOnlyDictionary<UiElement, int> _visualOrder;
+    private UiElement[] _stackingContextCandidates;
+    private HashSet<UiElement> _drawingGroupContexts;
+    private HashSet<UiElement> _stackingContexts;
     private readonly int _thread = Environment.CurrentManagedThreadId;
     internal BlockLayoutResult(Dictionary<UiElement, LayoutBox> boxes, List<ControlPlacement> placements,
         Dictionary<Control, PreparedTextLayout> text, Dictionary<UiElement, IReadOnlyList<LogicalBounds>> fragments,
         Dictionary<UiElement, PreparedInlineParagraph> inline, List<UiElement> drawOrder, List<LayoutPaintEntry> paintOrder,
         Dictionary<UiElement, LayoutBox> displayBoxes, Dictionary<UiElement, LogicalBounds> clips,
-        Dictionary<UiElement, (OverflowMode ModeX, double ExtentX, double Width, double OffsetX, OverflowMode ModeY, double ExtentY, double Height, double OffsetY)> scrollStates)
+        Dictionary<UiElement, (OverflowMode ModeX, double ExtentX, double Width, double OffsetX, OverflowMode ModeY, double ExtentY, double Height, double OffsetY)> scrollStates,
+        IReadOnlyList<LayoutPaintEntry> unstackedPaintOrder, IReadOnlyDictionary<UiElement, int> visualOrder)
     {
         _boxes = new ReadOnlyDictionary<UiElement, LayoutBox>(boxes); _placements = Array.AsReadOnly(placements.ToArray());
         _preparedText = new ReadOnlyDictionary<Control, PreparedTextLayout>(text);
         _fragments = new ReadOnlyDictionary<UiElement, IReadOnlyList<LogicalBounds>>(fragments);
-        _preparedInline = new ReadOnlyDictionary<UiElement, PreparedInlineParagraph>(inline); _drawOrder = Array.AsReadOnly(drawOrder.ToArray());
+        _preparedInline = new ReadOnlyDictionary<UiElement, PreparedInlineParagraph>(inline);
+        _drawOrder = Array.AsReadOnly(drawOrder.ToArray());
         _paintOrder = Array.AsReadOnly(paintOrder.ToArray());
+        _unstackedPaintOrder = unstackedPaintOrder;
+        _visualOrder = visualOrder;
+        _stackingContextCandidates = GetStackingContextCandidates(unstackedPaintOrder);
+        _drawingGroupContexts = LayoutPaintOrder.GetDrawingGroupContexts(unstackedPaintOrder);
+        _stackingContexts = LayoutPaintOrder.GetStackingContexts(unstackedPaintOrder);
         _displayBoxes = new ReadOnlyDictionary<UiElement, LayoutBox>(displayBoxes);
         _clips = new ReadOnlyDictionary<UiElement, LogicalBounds>(clips);
+        var ownerClipEntries = new Dictionary<UiElement, LayoutPaintEntry>(ReferenceEqualityComparer.Instance);
+        foreach (LayoutPaintEntry entry in unstackedPaintOrder)
+            if (entry.ContentOnly || !ownerClipEntries.ContainsKey(entry.Owner))
+                ownerClipEntries[entry.Owner] = entry;
+        _ownerClipEntries = new ReadOnlyDictionary<UiElement, LayoutPaintEntry>(ownerClipEntries);
         _scrollStates = new ReadOnlyDictionary<UiElement, (OverflowMode ModeX, double ExtentX, double Width, double OffsetX, OverflowMode ModeY, double ExtentY, double Height, double OffsetY)>(scrollStates);
     }
     private BlockLayoutResult(BlockLayoutResult source,
@@ -149,8 +167,12 @@ public sealed class BlockLayoutResult
         _boxes = source._boxes; _placements = source._placements; _preparedText = source._preparedText;
         _fragments = source._fragments; _preparedInline = source._preparedInline; _drawOrder = source._drawOrder;
         _paintOrder = source._paintOrder; _displayBoxes = source._displayBoxes; _clips = source._clips;
+        _ownerClipEntries = source._ownerClipEntries;
         _scrollStates = source._scrollStates; _thread = source._thread;
         _preparedTextReplacements = replacements;
+        _unstackedPaintOrder = source._unstackedPaintOrder; _visualOrder = source._visualOrder;
+        _stackingContextCandidates = source._stackingContextCandidates;
+        _drawingGroupContexts = source._drawingGroupContexts; _stackingContexts = source._stackingContexts;
     }
     private void Verify(UiElement element)
     {
@@ -199,8 +221,280 @@ public sealed class BlockLayoutResult
     internal IReadOnlyDictionary<UiElement, PreparedInlineParagraph> PreparedInline => _preparedInline;
     internal IReadOnlyList<UiElement> DrawOrder => _drawOrder;
     internal IReadOnlyList<LayoutPaintEntry> PaintOrder => _paintOrder;
+    internal bool HasDrawingGroupContexts => _drawingGroupContexts.Count != 0;
+    internal IReadOnlyList<LayoutPaintEntry> GetCurrentPaintOrder(UiRoot root)
+    {
+        bool retiredOwnersFound = false;
+        bool drawingGroupsChanged = false;
+        bool stackingChanged = false;
+        foreach (UiElement element in _stackingContextCandidates)
+        {
+            if (element.IsDisposed || element.IsDetaching || element.OwnerThreadId != root.OwnerThreadId)
+            {
+                retiredOwnersFound = true;
+                continue;
+            }
+
+            bool drawingGroup = BlockLayout.HasDrawingGroup(element);
+            bool stackingContext = drawingGroup || !BlockLayout.Get(element, StyleProperties.Transform).IsNone;
+            drawingGroupsChanged |= drawingGroup != _drawingGroupContexts.Contains(element);
+            stackingChanged |= stackingContext != _stackingContexts.Contains(element);
+        }
+
+        if (!retiredOwnersFound && !drawingGroupsChanged && !stackingChanged) return _paintOrder;
+
+        if (retiredOwnersFound)
+        {
+            _unstackedPaintOrder = _unstackedPaintOrder
+                .Where(entry => IsCurrentLayoutOwner(entry.Owner, root))
+                .ToArray();
+            _stackingContextCandidates = GetStackingContextCandidates(_unstackedPaintOrder);
+            drawingGroupsChanged = true;
+            stackingChanged = true;
+        }
+
+        if (drawingGroupsChanged) _drawingGroupContexts = LayoutPaintOrder.GetDrawingGroupContexts(_unstackedPaintOrder);
+        if (stackingChanged) _stackingContexts = LayoutPaintOrder.GetStackingContexts(_unstackedPaintOrder);
+        if (!stackingChanged) return _paintOrder;
+
+        _paintOrder = Array.AsReadOnly(LayoutPaintOrder.ApplyStackingOrder(root, _unstackedPaintOrder, _visualOrder).ToArray());
+        _drawOrder = Array.AsReadOnly(_paintOrder.Where(entry => entry.DecorationOnly)
+            .Select(entry => entry.Owner).ToArray());
+        return _paintOrder;
+    }
+
+    private static bool IsCurrentLayoutOwner(UiElement element, UiRoot root)
+    {
+        if (element.IsDisposed || element.IsDetaching || element.OwnerThreadId != root.OwnerThreadId)
+            return false;
+
+        for (UiElement? current = element; current is not null; current = current.Parent)
+        {
+            if (current.IsDisposed || current.IsDetaching || current.OwnerThreadId != root.OwnerThreadId)
+                return false;
+            if (ReferenceEquals(current, root)) return true;
+        }
+
+        return false;
+    }
+
+    private static UiElement[] GetStackingContextCandidates(IReadOnlyList<LayoutPaintEntry> paintOrder) =>
+        paintOrder.Select(entry => entry.Owner)
+            .Where(element => element is not UiRoot)
+            .Distinct<UiElement>(ReferenceEqualityComparer.Instance)
+            .ToArray();
+    internal IReadOnlyList<UiElement> GetCurrentDrawOrder(UiRoot root)
+    {
+        GetCurrentPaintOrder(root);
+        return _drawOrder;
+    }
     internal bool TryGetDisplayBounds(UiElement element, out LayoutBox box) => _displayBoxes.TryGetValue(element, out box);
     internal bool TryGetClip(UiElement element, out LogicalBounds clip) => _clips.TryGetValue(element, out clip);
+
+    internal DisplayTransform GetDisplayTransform(UiElement element)
+    {
+        Verify(element);
+        if (!_displayBoxes.ContainsKey(element)) return DisplayTransform.Identity;
+
+        DisplayTransform transform = DisplayTransform.Identity;
+        for (UiElement? current = element; current is not null; current = current.Parent as UiElement)
+        {
+            if (current.StoredDisplay == LayoutDisplay.Inline && current is not Control) continue;
+            if (!_displayBoxes.TryGetValue(current, out LayoutBox currentBox)) continue;
+
+            TransformList value = BlockLayout.Get(current, StyleProperties.Transform);
+            if (value.IsNone) continue;
+
+            DisplayTransform local = BlockLayout.ResolveDisplayTransform(value, currentBox.BorderBox);
+            transform = local.Compose(transform);
+        }
+
+        return transform;
+    }
+
+    internal bool TryGetProjectedBounds(UiElement element, out LayoutBox box)
+    {
+        Verify(element);
+        if (!_displayBoxes.TryGetValue(element, out LayoutBox displayBox))
+        {
+            box = default;
+            return false;
+        }
+
+        DisplayTransform transform = GetDisplayTransform(element);
+        if (transform.IsIdentity)
+        {
+            box = displayBox;
+            return true;
+        }
+
+        box = new(transform.Map(displayBox.BorderBox), transform.Map(displayBox.ContentBox),
+            transform.Map(displayBox.PaddingBox), transform.Map(displayBox.MarginBox));
+        return true;
+    }
+
+    internal bool TryGetProjectedClip(UiElement element, out LogicalBounds clip)
+    {
+        Verify(element);
+        if (!_clips.TryGetValue(element, out LogicalBounds existingClip))
+        {
+            clip = default;
+            return false;
+        }
+
+        if (_ownerClipEntries.TryGetValue(element, out LayoutPaintEntry? entry))
+        {
+            if (!HasTransformedClipOwner(entry))
+            {
+                clip = existingClip;
+                return true;
+            }
+
+            LogicalBounds ownerBounds = GetDisplayTransform(element).Map(entry.Bounds);
+            LogicalBounds ancestorClip = entry.ClipOwners is { Count: > 0 } clips
+                ? ProjectClipOwners(clips)
+                : GetDisplayTransform(element).Map(entry.AncestorClip);
+            clip = ancestorClip.Intersect(ownerBounds);
+            return true;
+        }
+
+        for (UiElement? ancestor = element.Parent as UiElement; ancestor is not null;
+            ancestor = ancestor.Parent as UiElement)
+        {
+            if (!_ownerClipEntries.TryGetValue(ancestor, out LayoutPaintEntry? ancestorEntry)) continue;
+            if (!HasTransformedClipOwner(ancestorEntry) && GetDisplayTransform(element).IsIdentity)
+            {
+                clip = existingClip;
+                return true;
+            }
+
+            LogicalBounds baseClip = ProjectClip(ancestorEntry);
+            LogicalBounds bounds = _displayBoxes.TryGetValue(element, out LayoutBox displayBox)
+                ? GetDisplayTransform(element).Map(displayBox.BorderBox)
+                : GetDisplayTransform(element).Map(existingClip);
+            clip = baseClip.Intersect(bounds);
+            return true;
+        }
+
+        clip = GetDisplayTransform(element).Map(existingClip);
+        return true;
+    }
+
+    internal bool TryGetProjectedAncestorClip(UiElement element, out LogicalBounds clip)
+    {
+        Verify(element);
+        if (_ownerClipEntries.TryGetValue(element, out LayoutPaintEntry? entry))
+        {
+            clip = ProjectAncestorClip(entry);
+            return true;
+        }
+
+        clip = default;
+        return false;
+    }
+
+    internal bool TryGetProjectedFilterClip(UiElement element, out LogicalBounds clip)
+    {
+        Verify(element);
+        if (!_ownerClipEntries.TryGetValue(element, out LayoutPaintEntry? entry))
+        {
+            clip = default;
+            return false;
+        }
+
+        if (entry.ClipOwners is not { Count: > 0 } clips)
+        {
+            clip = GetDisplayTransform(element).Map(entry.AncestorClip);
+            return true;
+        }
+
+        if (!clips.Any(clip => clip.Owner is not null))
+        {
+            clip = default;
+            return false;
+        }
+
+        clip = ProjectClipOwners(clips, skipRootViewport: true);
+        return true;
+    }
+
+    internal LayoutPaintEntry ProjectEntry(LayoutPaintEntry entry)
+    {
+        ArgumentNullException.ThrowIfNull(entry);
+        Verify(entry.Owner);
+        DisplayTransform transform = GetDisplayTransform(entry.Owner);
+        bool clipChanged = HasTransformedClipOwner(entry);
+        if (transform.IsIdentity && !clipChanged) return entry;
+
+        return entry with
+        {
+            Bounds = transform.Map(entry.Bounds),
+            Clip = ProjectClip(entry),
+            AncestorClip = ProjectAncestorClip(entry),
+            Marker = entry.Marker is { } marker ? marker with { Bounds = transform.Map(marker.Bounds) } : null
+        };
+    }
+
+    internal LayoutPaintEntry ProjectFilterPaintEntry(LayoutPaintEntry entry, LogicalBounds viewport,
+        double filterSupportX, double filterSupportY)
+    {
+        ArgumentNullException.ThrowIfNull(entry);
+        Verify(entry.Owner);
+        if (filterSupportX <= 0 && filterSupportY <= 0) return ProjectEntry(entry);
+
+        LogicalBounds expandedViewport = LogicalBoundsMath.ExpandFinite(viewport, filterSupportX, filterSupportY);
+        if (entry.ClipOwners is not { Count: > 0 } clips || !clips.Any(clip => clip.Owner is null))
+            return ProjectEntry(entry);
+
+        LayoutPaintEntry projected = ProjectEntry(entry);
+        LogicalBounds ancestorClip = ProjectClipOwners(clips, expandedViewport);
+        LogicalBounds clip = entry.OwnerClip is { } ownerClip
+            ? ancestorClip.Intersect(GetDisplayTransform(entry.Owner).Map(ownerClip))
+            : ancestorClip;
+        return projected with { Clip = clip, AncestorClip = ancestorClip };
+    }
+
+    private LogicalBounds ProjectClip(LayoutPaintEntry entry)
+    {
+        LogicalBounds projected = entry.ClipOwners is { Count: > 0 } clips
+            ? ProjectClipOwners(clips)
+            : GetDisplayTransform(entry.Owner).Map(entry.Clip);
+        if (entry.OwnerClip is not { } ownerClip) return projected;
+        return projected.Intersect(GetDisplayTransform(entry.Owner).Map(ownerClip));
+    }
+
+    private LogicalBounds ProjectAncestorClip(LayoutPaintEntry entry) => entry.ClipOwners is { Count: > 0 } clips
+        ? ProjectClipOwners(clips)
+        : GetDisplayTransform(entry.Owner).Map(entry.AncestorClip);
+
+    private bool HasTransformedClipOwner(LayoutPaintEntry entry)
+    {
+        if (!GetDisplayTransform(entry.Owner).IsIdentity) return true;
+        if (entry.ClipOwners is not { Count: > 0 } clips) return false;
+        foreach (LayoutClip source in clips)
+            if (source.Owner is { } owner && !GetDisplayTransform(owner).IsIdentity) return true;
+        return false;
+    }
+
+    private LogicalBounds ProjectClipOwners(IReadOnlyList<LayoutClip> clips,
+        LogicalBounds? rootViewportOverride = null, bool skipRootViewport = false)
+    {
+        LogicalBounds? projected = null;
+        foreach (LayoutClip source in clips)
+        {
+            if (source.Owner is null && skipRootViewport) continue;
+            DisplayTransform ownerTransform = source.Owner is null
+                ? DisplayTransform.Identity
+                : GetDisplayTransform(source.Owner);
+            LogicalBounds sourceBounds = source.Owner is null && rootViewportOverride is { } replacement
+                ? replacement : source.Bounds;
+            LogicalBounds clip = ownerTransform.Map(sourceBounds);
+            projected = projected is { } previous ? previous.Intersect(clip) : clip;
+        }
+
+        return projected ?? default;
+    }
+
     internal bool TryGetScrollState(UiElement viewport, out (OverflowMode ModeX, double ExtentX, double Width, double OffsetX, OverflowMode ModeY, double ExtentY, double Height, double OffsetY) state) =>
         _scrollStates.TryGetValue(viewport, out state);
     internal bool HasOnlyScrollOffsetChangesFrom(BlockLayoutResult candidate)
@@ -259,12 +553,191 @@ public sealed class BlockLayoutResult
 
 internal sealed record LayoutPaintEntry(UiElement Owner, UiElement? Element, PreparedInlineParagraph? Inline, LogicalBounds Bounds, LogicalBounds Clip,
     PreparedListMarker? Marker = null, bool DecorationOnly = false, bool ContentOnly = false, IReadOnlyList<UiElement>? AtomicGroups = null,
-    LogicalBounds AncestorClip = default);
+    LogicalBounds AncestorClip = default, IReadOnlyList<LayoutClip>? ClipOwners = null, LogicalBounds? OwnerClip = null);
+internal readonly record struct LayoutClip(UiElement? Owner, LogicalBounds Bounds);
 internal sealed record PreparedListMarker(UiElement Owner, PreparedTextLayout Text, LogicalBounds Bounds);
+
+internal static class LayoutPaintOrder
+{
+    internal static HashSet<UiElement> GetDrawingGroupContexts(IReadOnlyList<LayoutPaintEntry> sourceEntries) =>
+    sourceEntries.Select(entry => entry.Owner)
+    .Where(element => element is not UiRoot && BlockLayout.HasDrawingGroup(element))
+    .ToHashSet<UiElement>(ReferenceEqualityComparer.Instance);
+
+    internal static HashSet<UiElement> GetStackingContexts(IReadOnlyList<LayoutPaintEntry> sourceEntries) =>
+        sourceEntries.Select(entry => entry.Owner)
+            .Where(element => element is not UiRoot &&
+                (BlockLayout.HasDrawingGroup(element) ||
+                    !BlockLayout.Get(element, StyleProperties.Transform).IsNone))
+            .ToHashSet<UiElement>(ReferenceEqualityComparer.Instance);
+
+    internal static IReadOnlyList<LayoutPaintEntry> ApplyStackingOrder(UiRoot root,
+    IReadOnlyList<LayoutPaintEntry> sourceEntries, IReadOnlyDictionary<UiElement, int> visualOrder)
+    {
+        HashSet<UiElement> stackingContextSet = GetStackingContexts(sourceEntries);
+        UiElement[] stackingContexts = stackingContextSet.ToArray();
+        UiElement[] positionedElements = sourceEntries.Select(entry => entry.Owner)
+        .Where(element => element is not UiRoot && BlockLayout.Get(element, LayoutProperties.Position) != PositionMode.Static)
+        .Distinct<UiElement>(ReferenceEqualityComparer.Instance)
+        .ToArray();
+        UiElement[] contexts = positionedElements
+        .Where(element => BlockLayout.Get(element, LayoutProperties.ZIndex).HasValue)
+        .Concat(stackingContexts)
+        .Distinct<UiElement>(ReferenceEqualityComparer.Instance)
+        .ToArray();
+        if (positionedElements.Length == 0 && stackingContexts.Length == 0)
+        {
+            var ordered = new List<LayoutPaintEntry>(sourceEntries.Count);
+            AppendNormalEntries(ordered, sourceEntries.Select((entry, index) => (Index: index, Entry: entry)));
+            return ordered;
+        }
+
+        var firstPaintIndex = new Dictionary<UiElement, int>(ReferenceEqualityComparer.Instance);
+        for (int index = 0; index < sourceEntries.Count; index++)
+        firstPaintIndex.TryAdd(sourceEntries[index].Owner, index);
+        int Visual(UiElement element) => visualOrder.TryGetValue(element, out int value)
+        ? value
+        : firstPaintIndex.GetValueOrDefault(element, int.MaxValue);
+        int StackingLevel(UiElement element) => BlockLayout.Get(element, LayoutProperties.Position) == PositionMode.Static
+        ? 0
+        : BlockLayout.Get(element, LayoutProperties.ZIndex) ?? 0;
+
+        var contextSet = new HashSet<UiElement>(contexts, ReferenceEqualityComparer.Instance);
+        bool IsContext(UiElement element) => contextSet.Contains(element);
+        UiElement NearestContext(UiElement element)
+        {
+            for (UiElement? current = element; current is not null; current = current.Parent as UiElement)
+            if (IsContext(current)) return current;
+            return root;
+        }
+
+        var childrenByContext = new Dictionary<UiElement, List<UiElement>>(ReferenceEqualityComparer.Instance);
+        foreach (UiElement child in contexts)
+        {
+            UiElement parent = NearestContext(child.Parent as UiElement ?? root);
+            if (!childrenByContext.TryGetValue(parent, out var children)) childrenByContext[parent] = children = [];
+            children.Add(child);
+        }
+
+        var autoGroupsByContext = new Dictionary<UiElement, List<UiElement>>(ReferenceEqualityComparer.Instance);
+        foreach (UiElement element in positionedElements.Where(element =>
+        !BlockLayout.Get(element, LayoutProperties.ZIndex).HasValue))
+        {
+            UiElement context = NearestContext(element.Parent as UiElement ?? root);
+            if (!autoGroupsByContext.TryGetValue(context, out var groups)) autoGroupsByContext[context] = groups = [];
+            if (NearestAutoGroup(element, context) == element) groups.Add(element);
+        }
+        UiElement? NearestAutoGroup(UiElement element, UiElement context)
+        {
+            for (UiElement? current = element; current is not null && !ReferenceEquals(current, context);
+            current = current.Parent as UiElement)
+            {
+                if (IsContext(current)) return null;
+                if (BlockLayout.Get(current, LayoutProperties.Position) != PositionMode.Static &&
+                !BlockLayout.Get(current, LayoutProperties.ZIndex).HasValue)
+                return current;
+            }
+            return null;
+        }
+
+        var normalEntriesByContext = new Dictionary<UiElement, List<(int Index, LayoutPaintEntry Entry)>>
+        (ReferenceEqualityComparer.Instance);
+        var entriesByAutoGroup = new Dictionary<UiElement, List<(int Index, LayoutPaintEntry Entry)>>
+        (ReferenceEqualityComparer.Instance);
+        for (int index = 0; index < sourceEntries.Count; index++)
+        {
+            LayoutPaintEntry entry = sourceEntries[index];
+            UiElement context = NearestContext(entry.Owner);
+            if (NearestAutoGroup(entry.Owner, context) is { } auto)
+            {
+                if (!entriesByAutoGroup.TryGetValue(auto, out var grouped)) entriesByAutoGroup[auto] = grouped = [];
+                grouped.Add((index, entry));
+            }
+            else
+            {
+                if (!normalEntriesByContext.TryGetValue(context, out var entries)) normalEntriesByContext[context] = entries = [];
+                entries.Add((index, entry));
+            }
+        }
+
+        var result = new List<LayoutPaintEntry>(sourceEntries.Count);
+        void AppendContext(UiElement context, bool includeOwnerDecoration)
+        {
+            normalEntriesByContext.TryGetValue(context, out var entries);
+            entries ??= [];
+            if (includeOwnerDecoration)
+            result.AddRange(entries.Where(item => ReferenceEquals(item.Entry.Owner, context) && item.Entry.DecorationOnly)
+            .Select(item => item.Entry));
+
+            childrenByContext.TryGetValue(context, out var foundChildren);
+            UiElement[] children = foundChildren?.ToArray() ?? [];
+            foreach (UiElement child in children.Where(child => StackingLevel(child) < 0)
+            .OrderBy(StackingLevel).ThenBy(Visual))
+            AppendContext(child, true);
+
+            var normal = entries.Where(item =>
+            !(ReferenceEquals(item.Entry.Owner, context) && item.Entry.DecorationOnly && includeOwnerDecoration)).ToArray();
+            AppendNormalEntries(result, normal);
+
+            var middle = new List<(int Visual, UiElement? Context, UiElement? Auto)>();
+            foreach (UiElement child in children)
+            if (StackingLevel(child) == 0) middle.Add((Visual(child), child, null));
+            if (autoGroupsByContext.TryGetValue(context, out var autoGroups))
+            foreach (UiElement element in autoGroups) middle.Add((Visual(element), null, element));
+            foreach (var item in middle.OrderBy(item => item.Visual))
+            {
+                if (item.Context is { } child) AppendContext(child, true);
+                else if (item.Auto is { } auto && entriesByAutoGroup.TryGetValue(auto, out var groupEntries))
+                AppendNormalEntries(result, groupEntries);
+            }
+
+            foreach (UiElement child in children.Where(child => StackingLevel(child) > 0)
+            .OrderBy(StackingLevel).ThenBy(Visual))
+            AppendContext(child, true);
+        }
+
+        AppendContext(root, true);
+        return result;
+    }
+
+    private static void AppendNormalEntries(List<LayoutPaintEntry> result,
+    IEnumerable<(int Index, LayoutPaintEntry Entry)> entries, int depth = 0)
+    {
+        result.AddRange(entries.Where(item => item.Entry.DecorationOnly && (item.Entry.AtomicGroups?.Count ?? 0) == depth)
+        .Select(item => item.Entry));
+        var remaining = entries.Where(item => !(item.Entry.DecorationOnly && (item.Entry.AtomicGroups?.Count ?? 0) == depth)).ToArray();
+        var grouped = remaining.Where(item => (item.Entry.AtomicGroups?.Count ?? 0) > depth)
+        .GroupBy(item => item.Entry.AtomicGroups![depth], ReferenceEqualityComparer.Instance);
+        var units = new List<(int First, (int Index, LayoutPaintEntry Entry)[]? Entries, LayoutPaintEntry? Single)>();
+        foreach (var group in grouped)
+        {
+            var members = group.ToArray();
+            units.Add((members[0].Index, members, null));
+        }
+        foreach (var item in remaining.Where(item => (item.Entry.AtomicGroups?.Count ?? 0) <= depth))
+        units.Add((item.Index, null, item.Entry));
+        foreach (var unit in units.OrderBy(unit => unit.First))
+        {
+            if (unit.Entries is { } childEntries) AppendNormalEntries(result, childEntries, depth + 1);
+            else if (unit.Single is { } entry) result.Add(entry);
+        }
+    }
+}
 
 /// <summary>Shared normal-flow and bounded single-line flex layout.</summary>
 public static class BlockLayout
 {
+    internal static bool HasFilterContext(UiElement element) =>
+        Get(element, StyleProperties.FilterBlur) is not null ||
+        Get(element, StyleProperties.BackdropFilterBlur) is not null;
+
+    internal static bool HasDrawingGroup(UiElement element) =>
+        Get(element, StyleProperties.Opacity) < 1 || HasFilterContext(element);
+
+    internal static bool EstablishesContainingBlock(UiElement element) =>
+        Get(element, LayoutProperties.Position) != PositionMode.Static ||
+        !Get(element, StyleProperties.Transform).IsNone || HasFilterContext(element);
+
     private sealed record MixedFlowPart(IReadOnlyList<UiNode>? Inline, UiElement? Block);
     private const int MaximumDepth = 256, MaximumElements = 100_000, MaximumLayoutWork = 1_000_000;
     internal const int MaximumGridColumns = MaximumElements;
@@ -347,6 +820,17 @@ public static class BlockLayout
             sizing.Value == LayoutBoxSizing.BorderBox && length.Kind is LayoutLengthKind.Pixels or LayoutLengthKind.Percentage or LayoutLengthKind.Em or LayoutLengthKind.Rem or LayoutLengthKind.Calculated)
             resolved -= edges;
         return floor ? Math.Max(0, resolved) : resolved;
+    }
+    internal static DisplayTransform ResolveDisplayTransform(TransformList value, LogicalBounds borderBox)
+    {
+        if (value.IsNone) return DisplayTransform.Identity;
+
+        var resolved = value.Resolve(borderBox.Width, borderBox.Height);
+        double centreX = borderBox.X + borderBox.Width / 2;
+        double centreY = borderBox.Y + borderBox.Height / 2;
+        return new(resolved.ScaleX, resolved.ScaleY,
+            centreX + resolved.TranslateX - resolved.ScaleX * centreX,
+            centreY + resolved.TranslateY - resolved.ScaleY * centreY);
     }
     private static double? ResolveContentLength(UiRoot root, UiElement element,
         StyleProperty<LayoutLength> property, double? basis, double edges, double? automatic = null,
@@ -645,7 +1129,8 @@ public static class BlockLayout
                     {
                         for (UiNode? ancestor = positioned.Parent; ancestor is UiElement parent; ancestor = parent.Parent)
                         {
-                            if (Get(parent, LayoutProperties.Position) is PositionMode.Relative or PositionMode.Absolute) break;
+                            if (Get(parent, LayoutProperties.Position) is PositionMode.Relative or PositionMode.Absolute ||
+                                HasFilterContext(parent) || !Get(parent, StyleProperties.Transform).IsNone) break;
                             if (Get(parent, LayoutProperties.OverflowX) == OverflowMode.Auto || Get(parent, LayoutProperties.OverflowY) == OverflowMode.Auto || IsClippingOverflow(parent))
                                 throw Error(positioned, "position", "An absolute containing block cannot cross an overflow-area boundary.");
                         }
@@ -679,7 +1164,7 @@ public static class BlockLayout
                             if (display is not (LayoutDisplay.Block or LayoutDisplay.Flex or LayoutDisplay.Grid))
                                 throw Error(clipScroll, "display", "Paired overflow:clip is supported on ordinary block, flex and grid elements.");
                         }
-                        if (Get(clipScroll, StyleProperties.BorderRadius) != 0)
+                        if (HasRoundedCorners(clipScroll))
                             throw Error(clipScroll, "overflow", "Rounded overflow clips are unsupported.");
                     }
                 }
@@ -700,7 +1185,7 @@ public static class BlockLayout
                     bool pixelHeightFlexRow = noWrapFlexRow && height.Kind == LayoutLengthKind.Pixels;
                     bool autoHeightFlexRow = noWrapFlexRow && height.IsAuto && IsBoundedNoWrapFlexRowTree(scroll, ChargeLayoutWork);
                     bool hasDefaultRowPaddingAndRadius =
-                        (pixelHeightFlexRow || autoHeightFlexRow) && Padding(scroll) == default && Get(scroll, StyleProperties.BorderRadius) == 0;
+                        (pixelHeightFlexRow || autoHeightFlexRow) && Padding(scroll) == default && !HasRoundedCorners(scroll);
                     pixelHeightFlexRow &= hasDefaultRowPaddingAndRadius;
                     autoHeightFlexRow &= hasDefaultRowPaddingAndRadius;
                     bool autoHeightColumnViewport = IsAutoHeightVerticalOverflow(scroll);
@@ -740,7 +1225,7 @@ public static class BlockLayout
                             else if (Get(scroll, LayoutProperties.MaxWidth).Kind != LayoutLengthKind.None) invalidPaneProperty = "max-width";
                             else if (!Get(scroll, LayoutProperties.MinHeight).IsAuto) invalidPaneProperty = "min-height";
                             else if (Get(scroll, LayoutProperties.MaxHeight).Kind != LayoutLengthKind.None) invalidPaneProperty = "max-height";
-                            else if (Get(scroll, StyleProperties.BorderRadius) != 0) invalidPaneProperty = "border-radius";
+                            else if (HasRoundedCorners(scroll)) invalidPaneProperty = "border-radius";
                             if (invalidPaneProperty is not null)
                                 throw Error(scroll, invalidPaneProperty,
                                     "An overflow area requires display:block, auto width, fixed pixel height, no min/max size and no rounded clip.");
@@ -823,13 +1308,22 @@ public static class BlockLayout
     {
         if (owner.StoredDisplay == LayoutDisplay.None ||
             Get(owner, StyleProperties.Visibility) == VisibilityMode.Hidden) return;
-        if (owner.TryGetEffectiveStyle(StyleProperties.BackgroundImage, out EffectiveStyle<CssVerticalGradient?> image) &&
+        if (owner.TryGetEffectiveStyle(StyleProperties.BackgroundImage, out EffectiveStyle<CssGradient?> image) &&
             image.Value is not null)
         {
             string source = image.Source.Selector is { Length: > 0 } selector
                 ? $"winning selector '{selector}'" : $"winning origin '{image.Source.Origin}'";
             throw Error(owner, "background-image", $"Inline text-run owners do not support background images ({source}).");
         }
+        if (owner.TryGetEffectiveStyle(StyleProperties.Opacity, out EffectiveStyle<double> opacity) &&
+            opacity.Value < 1)
+            throw Error(owner, "opacity", "Inline text-run owners do not support opacity.");
+        if (owner.TryGetEffectiveStyle(StyleProperties.FilterBlur, out EffectiveStyle<double?> filterBlur) &&
+            filterBlur.Value is not null)
+            throw Error(owner, "filter", "Inline text-run owners do not support filter blur.");
+        if (owner.TryGetEffectiveStyle(StyleProperties.BackdropFilterBlur,
+            out EffectiveStyle<double?> backdropFilterBlur) && backdropFilterBlur.Value is not null)
+            throw Error(owner, "backdrop-filter", "Inline text-run owners do not support backdrop blur.");
     }
     internal static bool IsTableStructureWithoutDecoration(LayoutDisplay display) =>
         display is LayoutDisplay.TableHeaderGroup or LayoutDisplay.TableRowGroup or LayoutDisplay.TableFooterGroup or
@@ -1066,7 +1560,8 @@ public static class BlockLayout
         private readonly Dictionary<UiElement, int> _listOrdinals = new(ReferenceEqualityComparer.Instance);
         private readonly List<(UiElement Element, Node ContainingBlock)> _absoluteRequests = [];
         private readonly Dictionary<UiElement, Node> _scrollNodes = new(ReferenceEqualityComparer.Instance);
-        private Dictionary<Node, (double X, double Y, double TranslateX, double TranslateY, LogicalBounds Clip)>? _emitContexts;
+        private Dictionary<Node, (double X, double Y, double TranslateX, double TranslateY, LogicalBounds Clip,
+            IReadOnlyList<LayoutClip> ClipOwners)>? _emitContexts;
         private readonly Dictionary<UiElement, int> _sourceOrder = new(ReferenceEqualityComparer.Instance);
         private readonly Dictionary<UiElement, int> _visualOrder = new(ReferenceEqualityComparer.Instance);
         private readonly List<Node> _positionedNodes = [];
@@ -1085,6 +1580,7 @@ public static class BlockLayout
             _root = root; _viewport = viewport;
             _rootFontSize = Get(root, StyleProperties.FontSize);
             int visualIndex = 0;
+            LayoutPaintEntry[] unstackedPaintOrder = [];
             void RebuildTreeOrder()
             {
                 _listOrdinals.Clear();
@@ -1132,8 +1628,17 @@ public static class BlockLayout
                     double positionedBottom = flexRow
                         ? scrollNode.Children.Aggregate(0d, (extent, child) => Math.Max(extent, MaxBottomPositioned(child)))
                         : content is null ? 0 : MaxBottomPositioned(content);
-                    double extentX = old.ModeX == OverflowMode.Auto ? Math.Max(old.ExtentX, positionedRight) : old.ExtentX;
-                    double extentY = old.ModeY == OverflowMode.Auto ? Math.Max(old.ExtentY, positionedBottom) : old.ExtentY;
+                    (double transformedRight, double transformedBottom) = flexRow
+                        ? scrollNode.Children.Aggregate((Right: 0d, Bottom: 0d), (extent, child) =>
+                        {
+                            var childExtent = GetTransformedOverflowExtent(child);
+                            return (Math.Max(extent.Right, childExtent.Right), Math.Max(extent.Bottom, childExtent.Bottom));
+                        })
+                        : content is null ? (0d, 0d) : GetTransformedOverflowExtent(content);
+                    double extentX = old.ModeX == OverflowMode.Auto
+                        ? Math.Max(old.ExtentX, Math.Max(positionedRight, transformedRight)) : old.ExtentX;
+                    double extentY = old.ModeY == OverflowMode.Auto
+                        ? Math.Max(old.ExtentY, Math.Max(positionedBottom, transformedBottom)) : old.ExtentY;
                     if (!flexRow && content is not null && old.ModeX == OverflowMode.Visible && old.ModeY == OverflowMode.Auto && positionedRight > old.Width + 0.001)
                         throw Error(content.Element, "width", "Vertical overflow content must fit the viewport width.");
                     double offsetX = Math.Clamp(element.ScrollOffsetXForLayout, 0, Math.Max(0, extentX - old.Width));
@@ -1146,7 +1651,8 @@ public static class BlockLayout
                 {
                     AssignVisualOrder(root);
                 }
-                Emit(node, viewport.X, viewport.Y, 0, 0, viewport, _ordinaryPaint);
+                Emit(node, viewport.X, viewport.Y, 0, 0, viewport, _ordinaryPaint,
+                    inheritedClipOwners: [new LayoutClip(null, viewport)]);
                 Node[] positionedInSourceOrder = _positionedNodes.Count == 0
                     ? []
                     : _positionedNodes.OrderBy(item => _sourceOrder[item.Element]).ToArray();
@@ -1156,14 +1662,16 @@ public static class BlockLayout
                     Node anchor = positioned.PositioningAnchor!;
                     if (_emitContexts is null || !_emitContexts.TryGetValue(anchor, out var context))
                         throw Error(positioned.Element, "position", "The absolute containing block has no completed layout geometry.");
-                    Emit(positioned, context.X, context.Y, context.TranslateX, context.TranslateY, context.Clip, anchor.PaintBucket ?? _ordinaryPaint);
+                    Emit(positioned, context.X, context.Y, context.TranslateX, context.TranslateY, context.Clip,
+                        anchor.PaintBucket ?? _ordinaryPaint, inheritedClipOwners: context.ClipOwners);
                 }
                 PublishTableColumnGeometry();
                 Append(_ordinaryPaint);
                 foreach (Node positioned in positionedInSourceOrder)
                     if (positioned.PaintBucket is { } bucket) Append(bucket);
                     else throw Error(positioned.Element, "position", "A positioned paint bucket was not prepared.");
-                ApplyStackingOrder(positionedInSourceOrder);
+                unstackedPaintOrder = _paintOrder.ToArray();
+                ApplyStackingOrder();
             }
             foreach (LayoutPaintEntry entry in _paintOrder)
             {
@@ -1171,7 +1679,8 @@ public static class BlockLayout
                 if (entry is { ContentOnly: true, Element: Control control })
                     _placements.Add(new(control, entry.Bounds, _clips[control]));
             }
-            return new(_boxes, _placements, _text, _fragments, _inline, _drawOrder, _paintOrder, _displayBoxes, _clips, _scrollStates);
+            return new(_boxes, _placements, _text, _fragments, _inline, _drawOrder, _paintOrder, _displayBoxes, _clips,
+                _scrollStates, unstackedPaintOrder, new Dictionary<UiElement, int>(_visualOrder, ReferenceEqualityComparer.Instance));
 
             void AssignVisualOrder(UiElement parent)
             {
@@ -1204,6 +1713,7 @@ public static class BlockLayout
                 foreach (UiElement child in children) AssignVisualOrder(child);
             }
 
+
             static int FlexVisualOrder(UiElement child) => Get(child, LayoutProperties.Position) == PositionMode.Absolute
                 ? 0 : Get(child, LayoutProperties.Order);
 
@@ -1222,142 +1732,14 @@ public static class BlockLayout
             else foreach (Node child in node.Children) CollectRelativeNodes(child);
             foreach (Node child in node.PositionedChildren) CollectRelativeNodes(child);
         }
-        private void ApplyStackingOrder(IReadOnlyList<Node> positionedInSourceOrder)
+        private void ApplyStackingOrder()
         {
-            if (positionedInSourceOrder.Count == 0)
-            {
-                var orderedPaint = new List<LayoutPaintEntry>(_paintOrder.Count);
-                AppendNormalEntries(orderedPaint,
-                    _paintOrder.Select((entry, index) => (Index: index, Entry: entry)));
-                _paintOrder.Clear();
-                _paintOrder.AddRange(orderedPaint);
-                return;
-            }
-
-            UiElement root = _root!;
-            UiElement[] positionedElements = positionedInSourceOrder.Select(node => node.Element).ToArray();
-            var contexts = positionedElements
-                .Where(element => element is not UiRoot && Get(element, LayoutProperties.Position) != PositionMode.Static &&
-                    Get(element, LayoutProperties.ZIndex).HasValue)
-                .ToArray();
-            var contextSet = new HashSet<UiElement>(contexts, ReferenceEqualityComparer.Instance);
-            bool IsContext(UiElement element) => contextSet.Contains(element);
-            UiElement NearestContext(UiElement element)
-            {
-                for (UiElement? current = element; current is not null; current = current.Parent as UiElement)
-                    if (IsContext(current)) return current;
-                return root;
-            }
-            var childrenByContext = new Dictionary<UiElement, List<UiElement>>(ReferenceEqualityComparer.Instance);
-            foreach (UiElement child in contexts)
-            {
-                UiElement parent = NearestContext(child.Parent as UiElement ?? root);
-                if (!childrenByContext.TryGetValue(parent, out var children)) childrenByContext[parent] = children = [];
-                children.Add(child);
-            }
-            var autoGroupsByContext = new Dictionary<UiElement, List<UiElement>>(ReferenceEqualityComparer.Instance);
-            foreach (UiElement element in positionedElements
-                .Where(element => element is not UiRoot && Get(element, LayoutProperties.Position) != PositionMode.Static &&
-                    !Get(element, LayoutProperties.ZIndex).HasValue))
-            {
-                UiElement context = NearestContext(element.Parent as UiElement ?? root);
-                if (!autoGroupsByContext.TryGetValue(context, out var groups)) autoGroupsByContext[context] = groups = [];
-                if (NearestAutoGroup(element, context) == element) groups.Add(element);
-            }
-            UiElement? NearestAutoGroup(UiElement element, UiElement context)
-            {
-                for (UiElement? current = element; current is not null && !ReferenceEquals(current, context); current = current.Parent as UiElement)
-                {
-                    if (IsContext(current)) return null;
-                    if (Get(current, LayoutProperties.Position) != PositionMode.Static && !Get(current, LayoutProperties.ZIndex).HasValue)
-                        return current;
-                }
-                return null;
-            }
-
-            var normalEntriesByContext = new Dictionary<UiElement, List<(int Index, LayoutPaintEntry Entry)>>
-                (ReferenceEqualityComparer.Instance);
-            var entriesByAutoGroup = new Dictionary<UiElement, List<(int Index, LayoutPaintEntry Entry)>>
-                (ReferenceEqualityComparer.Instance);
-            for (int index = 0; index < _paintOrder.Count; index++)
-            {
-                LayoutPaintEntry entry = _paintOrder[index];
-                UiElement context = NearestContext(entry.Owner);
-                if (NearestAutoGroup(entry.Owner, context) is { } auto)
-                {
-                    if (!entriesByAutoGroup.TryGetValue(auto, out var grouped)) entriesByAutoGroup[auto] = grouped = [];
-                    grouped.Add((index, entry));
-                }
-                else
-                {
-                    if (!normalEntriesByContext.TryGetValue(context, out var entries)) normalEntriesByContext[context] = entries = [];
-                    entries.Add((index, entry));
-                }
-            }
-
-            var result = new List<LayoutPaintEntry>(_paintOrder.Count);
-            void AppendContext(UiElement context, bool includeOwnerDecoration)
-            {
-                normalEntriesByContext.TryGetValue(context, out var entries);
-                entries ??= [];
-                if (includeOwnerDecoration)
-                    result.AddRange(entries.Where(item => ReferenceEquals(item.Entry.Owner, context) && item.Entry.DecorationOnly)
-                        .Select(item => item.Entry));
-
-                childrenByContext.TryGetValue(context, out var foundChildren);
-                UiElement[] children = foundChildren?.ToArray() ?? [];
-                var negative = children.Where(child => Get(child, LayoutProperties.ZIndex) < 0)
-                    .OrderBy(child => Get(child, LayoutProperties.ZIndex)).ThenBy(child => _visualOrder[child]);
-                foreach (UiElement child in negative) AppendContext(child, true);
-
-                var normal = entries.Where(item =>
-                    !(ReferenceEquals(item.Entry.Owner, context) && item.Entry.DecorationOnly && includeOwnerDecoration)).ToArray();
-                AppendNormalEntries(result, normal);
-
-                var middle = new List<(int Visual, UiElement? Context, UiElement? Auto)>();
-                foreach (UiElement child in children)
-                    if (Get(child, LayoutProperties.ZIndex) == 0)
-                        middle.Add((_visualOrder[child], child, null));
-                if (autoGroupsByContext.TryGetValue(context, out var autoGroups))
-                foreach (UiElement element in autoGroups)
-                    middle.Add((_visualOrder[element], null, element));
-                foreach (var item in middle.OrderBy(item => item.Visual))
-                {
-                    if (item.Context is { } child) AppendContext(child, true);
-                    else if (item.Auto is { } auto && entriesByAutoGroup.TryGetValue(auto, out var groupEntries))
-                        AppendNormalEntries(result, groupEntries.ToArray());
-                }
-
-                var positive = children.Where(child => Get(child, LayoutProperties.ZIndex) > 0)
-                    .OrderBy(child => Get(child, LayoutProperties.ZIndex)).ThenBy(child => _visualOrder[child]);
-                foreach (UiElement child in positive) AppendContext(child, true);
-            }
-            AppendContext(root, true);
-            _paintOrder.Clear(); _paintOrder.AddRange(result);
+            IReadOnlyList<LayoutPaintEntry> ordered = LayoutPaintOrder.ApplyStackingOrder(
+                _root!, _paintOrder, _visualOrder);
+            _paintOrder.Clear();
+            _paintOrder.AddRange(ordered);
         }
-        private static void AppendNormalEntries(List<LayoutPaintEntry> result,
-            IEnumerable<(int Index, LayoutPaintEntry Entry)> entries, int depth = 0)
-        {
-            result.AddRange(entries.Where(item => item.Entry.DecorationOnly && (item.Entry.AtomicGroups?.Count ?? 0) == depth)
-                .Select(item => item.Entry));
-            var remaining = entries.Where(item => !(item.Entry.DecorationOnly && (item.Entry.AtomicGroups?.Count ?? 0) == depth)).ToArray();
-            var grouped = remaining.Where(item => (item.Entry.AtomicGroups?.Count ?? 0) > depth)
-                .GroupBy(item => item.Entry.AtomicGroups![depth], ReferenceEqualityComparer.Instance);
-            var units = new List<(int First, (int Index, LayoutPaintEntry Entry)[]? Entries, LayoutPaintEntry? Single)>();
-            foreach (var group in grouped)
-            {
-                // Filtering and grouping retain the ascending paint indices within each group.
-                var members = group.ToArray();
-                units.Add((members[0].Index, members, null));
-            }
-            foreach (var item in remaining.Where(item => (item.Entry.AtomicGroups?.Count ?? 0) <= depth))
-                units.Add((item.Index, null, item.Entry));
-            foreach (var unit in units.OrderBy(unit => unit.First))
-            {
-                if (unit.Entries is { } childEntries) AppendNormalEntries(result, childEntries, depth + 1);
-                else if (unit.Single is { } entry) result.Add(entry);
-            }
-        }
+
         private void AssignListOrdinals(UiElement root)
         {
             void Visit(UiElement element)
@@ -1645,18 +2027,21 @@ public static class BlockLayout
             foreach (InlineTextRun _ in runs) ChargeIntrinsicWork();
             WhiteSpaceMode whiteSpace = Get(owner, StyleProperties.WhiteSpace);
             FontWeight parentWeight = Get(owner, StyleProperties.FontWeight);
-            bool mixed = runs.Any(run => run.FontFamily != Get(owner, StyleProperties.FontFamily) || run.FontSize != Get(owner, StyleProperties.FontSize) || run.Weight != parentWeight);
+            double parentFontSize = Get(owner, StyleProperties.FontSize);
+            TextSpacing parentSpacing = owner.GetEffectiveTextSpacing(parentFontSize);
+            bool mixed = runs.Any(run => run.FontFamily != Get(owner, StyleProperties.FontFamily) || run.FontSize != parentFontSize ||
+                run.Weight != parentWeight || run.Spacing != parentSpacing);
             if (whiteSpace == WhiteSpaceMode.NoWrap && mixed)
             {
                 var measure = measurement.MeasureInlineMaxContent ?? throw Error(owner, "width", "Mixed NoWrap intrinsic measurement requires a text provider.");
-                double width = measure(runs, Get(owner, StyleProperties.FontFamily), Get(owner, StyleProperties.FontSize), parentWeight);
+                double width = measure(runs, Get(owner, StyleProperties.FontFamily), parentFontSize, parentWeight, parentSpacing);
                 return (width, width);
             }
             if (whiteSpace is WhiteSpaceMode.Pre or WhiteSpaceMode.PreWrap ||
                 whiteSpace == WhiteSpaceMode.Normal && (mixed || runs.Any(run => run.OverflowWrap == OverflowWrapMode.Anywhere)))
             {
                 var measure = measurement.MeasureInlineIntrinsic ?? throw Error(owner, "width", "Shaped inline intrinsic measurement requires a text provider.");
-                var widths = measure(runs, Get(owner, StyleProperties.FontFamily), Get(owner, StyleProperties.FontSize), whiteSpace, parentWeight);
+                var widths = measure(runs, Get(owner, StyleProperties.FontFamily), parentFontSize, whiteSpace, parentWeight, parentSpacing);
                 return (widths.MinContentWidth, widths.MaxContentWidth);
             }
             var measureText = measurement.MeasureText ?? throw Error(owner, "width", "Intrinsic text measurement requires a text provider.");
@@ -1671,7 +2056,8 @@ public static class BlockLayout
             foreach (string segment in segments)
             {
                 ChargeIntrinsicWork();
-                var metrics = measureText(segment, Get(owner, StyleProperties.FontFamily), Get(owner, StyleProperties.FontSize), true, parentWeight);
+                var metrics = measureText(segment, Get(owner, StyleProperties.FontFamily), parentFontSize, true, parentWeight,
+                    spacing: parentSpacing);
                 min = Math.Max(min, whiteSpace == WhiteSpaceMode.NoWrap ? metrics.MaxContentWidth : metrics.MinContentWidth);
                 max = Math.Max(max, metrics.MaxContentWidth);
             }
@@ -1694,9 +2080,11 @@ public static class BlockLayout
             void BuildInline(IReadOnlyList<UiNode> inline)
             {
                 var source = CollectInline(owner, inline);
+                double fontSize = Get(owner, StyleProperties.FontSize);
                 var prepared = (prepareInline ?? throw Error(owner, "display", "Mixed normal flow requires a text provider."))(
-                    source.Runs, Get(owner, StyleProperties.FontFamily), Get(owner, StyleProperties.FontSize), node.Width,
-                    Get(owner, StyleProperties.TextAlign), Get(owner, StyleProperties.WhiteSpace), Get(owner, StyleProperties.FontWeight));
+                    source.Runs, Get(owner, StyleProperties.FontFamily), fontSize, node.Width,
+                    Get(owner, StyleProperties.TextAlign), Get(owner, StyleProperties.WhiteSpace), Get(owner, StyleProperties.FontWeight),
+                    owner.GetEffectiveTextSpacing(fontSize));
                 if (prepared.Text.Width != node.Width) throw new InvalidOperationException("Inline preparation returned the wrong width.");
                 var paragraph = new PreparedInlineParagraph(prepared, source.Owners);
                 double group = Math.Max(pending, 0);
@@ -1947,6 +2335,13 @@ public static class BlockLayout
                         childHeightBasis);
                     double extentX = node.Children.Aggregate(0d, (extent, child) => Math.Max(extent, MaxRightPositioned(child)));
                     double extentY = node.Children.Aggregate(0d, (extent, child) => Math.Max(extent, MaxBottomPositioned(child)));
+                    var transformedExtent = node.Children.Aggregate((Right: 0d, Bottom: 0d), (extent, child) =>
+                    {
+                        var childExtent = GetTransformedOverflowExtent(child);
+                        return (Math.Max(extent.Right, childExtent.Right), Math.Max(extent.Bottom, childExtent.Bottom));
+                    });
+                    extentX = Math.Max(extentX, transformedExtent.Right);
+                    extentY = Math.Max(extentY, transformedExtent.Bottom);
                     double scrollHeight = fixedHeight ?? Clamp(element, false, naturalHeight, containingHeight, edges.Vertical);
                     _scrollNodes[element] = node;
                     _scrollStates[element] = (OverflowMode.Auto, extentX, node.Width, 0,
@@ -1982,9 +2377,11 @@ public static class BlockLayout
             else if (IsParagraph(element))
             {
                 var source = CollectInline(element);
+                double fontSize = Get(element, StyleProperties.FontSize);
                 var prepared = (prepareInline ?? throw Error(element, "display", "Inline paragraph layout requires a text provider."))(
-                    source.Runs, Get(element, StyleProperties.FontFamily), Get(element, StyleProperties.FontSize), node.Width,
-                    Get(element, StyleProperties.TextAlign), Get(element, StyleProperties.WhiteSpace), Get(element, StyleProperties.FontWeight));
+                    source.Runs, Get(element, StyleProperties.FontFamily), fontSize, node.Width,
+                    Get(element, StyleProperties.TextAlign), Get(element, StyleProperties.WhiteSpace), Get(element, StyleProperties.FontWeight),
+                    element.GetEffectiveTextSpacing(fontSize));
                 if (prepared.Text.Width != node.Width) throw new InvalidOperationException("Inline preparation returned the wrong width.");
                 node.Inline = new(prepared, source.Owners); naturalHeight = prepared.Text.Height;
             }
@@ -2002,10 +2399,11 @@ public static class BlockLayout
                     string marker = markerType == ListStyleType.Decimal ? $"{ordinal}." : "•";
                     double fontSize = Get(element, StyleProperties.FontSize);
                     FontWeight fontWeight = Get(element, StyleProperties.FontWeight);
+                    TextSpacing spacing = element.GetEffectiveTextSpacing(fontSize);
                     var measure = measurement.MeasureText ?? throw Error(element, "font-size", "List markers require a text provider.");
-                    var metrics = measure(marker, Get(element, StyleProperties.FontFamily), fontSize, false, fontWeight);
+                    var metrics = measure(marker, Get(element, StyleProperties.FontFamily), fontSize, false, fontWeight, spacing: spacing);
                     var prepare = measurement.PrepareText ?? throw Error(element, "font-size", "List markers require a text provider.");
-                    node.Marker = prepare(marker, Get(element, StyleProperties.FontFamily), fontSize, metrics.MaxContentWidth, fontWeight);
+                    node.Marker = prepare(marker, Get(element, StyleProperties.FontFamily), fontSize, metrics.MaxContentWidth, fontWeight, spacing);
                     fallbackMetrics = metrics;
                     fallbackLine = node.Marker;
                 }
@@ -2014,10 +2412,11 @@ public static class BlockLayout
                     double fontSize = Get(element, StyleProperties.FontSize);
                     string? fontFamily = Get(element, StyleProperties.FontFamily);
                     FontWeight fontWeight = Get(element, StyleProperties.FontWeight);
+                    TextSpacing spacing = element.GetEffectiveTextSpacing(fontSize);
                     var measure = measurement.MeasureText ?? throw Error(element, "font-size", "Active list items require a text provider for their natural line.");
-                    fallbackMetrics = measure("M", fontFamily, fontSize, false, fontWeight);
+                    fallbackMetrics = measure("M", fontFamily, fontSize, false, fontWeight, spacing: spacing);
                     var prepare = measurement.PrepareText ?? throw Error(element, "font-size", "Active list items require a text provider for their natural line.");
-                    fallbackLine = prepare("M", fontFamily, fontSize, fallbackMetrics.Value.MaxContentWidth, fontWeight);
+                    fallbackLine = prepare("M", fontFamily, fontSize, fallbackMetrics.Value.MaxContentWidth, fontWeight, spacing);
                 }
                 if (firstLine.Found)
                 {
@@ -2141,7 +2540,8 @@ public static class BlockLayout
                     true, false, null, out _);
             }
 
-            Node candidate = Get(node.Element, LayoutProperties.Position) == PositionMode.Static ? containingBlock : node;
+            bool establishesContainingBlock = EstablishesContainingBlock(node.Element);
+            Node candidate = establishesContainingBlock ? node : containingBlock;
             foreach (UiElement child in node.Element.InternalChildren.OfType<UiElement>())
                 if (child.StoredDisplay != LayoutDisplay.None && Get(child, LayoutProperties.Position) == PositionMode.Absolute)
                     _absoluteRequests.Add((child, candidate));
@@ -3340,7 +3740,7 @@ public static class BlockLayout
             if (!allowBoxDecoration && Get(element, StyleProperties.BackgroundImage) is not null)
                 throw Error(element, "background-image", "Table structures do not support background images.");
             if (!allowBoxDecoration && (Get(element, StyleProperties.BackgroundColor) is { A: > 0 } ||
-                Get(element, StyleProperties.BorderRadius) != 0 || Get(element, StyleProperties.BoxShadow) is not null))
+                HasRoundedCorners(element) || Get(element, StyleProperties.BoxShadow) is not null))
                 throw Error(element, "background-color", "Table structures do not support backgrounds, rounded corners or shadows.");
             LayoutLength width = Get(element, LayoutProperties.Width);
             if (requireDefaultDimensions && (!(allowWidthHint || width.IsAuto) || !Get(element, LayoutProperties.Height).IsAuto ||
@@ -4694,7 +5094,9 @@ public static class BlockLayout
             var intrinsic = Intrinsic(child);
             return Math.Min(intrinsic.Max, Math.Max(intrinsic.Min, limit));
         }
-        private void Emit(Node node, double x, double y, double translateX, double translateY, LogicalBounds clip, PaintBucket inheritedPaint, IReadOnlyList<UiElement>? inheritedAtomicGroups = null)
+        private void Emit(Node node, double x, double y, double translateX, double translateY, LogicalBounds clip,
+            PaintBucket inheritedPaint, IReadOnlyList<UiElement>? inheritedAtomicGroups = null,
+            IReadOnlyList<LayoutClip>? inheritedClipOwners = null)
         {
             x = Finite(x + node.X + node.RelativeX); y = Finite(y + node.Y + node.RelativeY); var edge = node.Padding + node.Border;
             PaintBucket paint = Get(node.Element, LayoutProperties.Position) == PositionMode.Static ? inheritedPaint : new PaintBucket();
@@ -4716,12 +5118,15 @@ public static class BlockLayout
             var effectiveClip = clip.Intersect(displayBorder);
             var contentClip = clipsOverflow ? clip.Intersect(displayPadding) : effectiveClip;
             _clips[node.Element] = effectiveClip;
+            IReadOnlyList<LayoutClip> ancestorClipOwners = inheritedClipOwners ?? [new LayoutClip(null, clip)];
             bool splitInlineMarker = node.Marker is not null && node.Inline is not null;
             paint.PaintOrder.Add(new LayoutPaintEntry(node.Element, node.Element, null, displayBorder, clipsOverflow ? clip : effectiveClip,
-                DecorationOnly: true, AtomicGroups: atomicGroups, AncestorClip: clip));
+                DecorationOnly: true, AtomicGroups: atomicGroups, AncestorClip: clip, ClipOwners: ancestorClipOwners,
+                OwnerClip: clipsOverflow ? null : displayBorder));
             if (!splitInlineMarker)
                 paint.PaintOrder.Add(new LayoutPaintEntry(node.Element, node.Element, null, displayBorder, contentClip,
-                    ContentOnly: true, AtomicGroups: atomicGroups, AncestorClip: clip));
+                    ContentOnly: true, AtomicGroups: atomicGroups, AncestorClip: clip, ClipOwners: ancestorClipOwners,
+                    OwnerClip: clipsOverflow ? displayPadding : displayBorder));
             if (node.Marker is { } markerText)
             {
                 double fontSize = Get(node.Element, StyleProperties.FontSize);
@@ -4731,10 +5136,13 @@ public static class BlockLayout
                 var markerBounds = new LogicalBounds(displayBorder.X - gap - markerText.Width,
                     baseline - markerLineBaseline, markerText.Width, markerText.Height);
                 paint.PaintOrder.Add(new LayoutPaintEntry(node.Element, null, null, markerBounds, clip,
-                    new PreparedListMarker(node.Element, markerText, markerBounds), AtomicGroups: atomicGroups));
+                    new PreparedListMarker(node.Element, markerText, markerBounds), AtomicGroups: atomicGroups,
+                    ClipOwners: ancestorClipOwners));
             }
             if (splitInlineMarker)
-                paint.PaintOrder.Add(new LayoutPaintEntry(node.Element, null, node.Inline, displayContent, contentClip, AtomicGroups: atomicGroups));
+                paint.PaintOrder.Add(new LayoutPaintEntry(node.Element, null, node.Inline, displayContent, contentClip,
+                    AtomicGroups: atomicGroups, ClipOwners: ancestorClipOwners,
+                    OwnerClip: clipsOverflow ? displayPadding : displayBorder));
             _fragments[node.Element] = Array.AsReadOnly(border.Width > 0 && border.Height > 0 ? new[] { border } : Array.Empty<LogicalBounds>());
             if (node.Element is Control control && node.Text is { } text) _text[control] = text;
             if (node.Inline is { } paragraph)
@@ -4772,20 +5180,30 @@ public static class BlockLayout
             }
             LogicalBounds childClip = clip;
             double childTranslateX = translateX, childTranslateY = translateY;
+            IReadOnlyList<LayoutClip> childClipOwners = ancestorClipOwners;
             if (clipsOverflow)
+            {
                 childClip = contentClip;
+                childClipOwners = [.. ancestorClipOwners, new LayoutClip(node.Element, displayPadding)];
+            }
             else if (Get(node.Element, LayoutProperties.OverflowY) == OverflowMode.Auto || Get(node.Element, LayoutProperties.OverflowX) == OverflowMode.Auto)
             {
-                var viewportClip = clip.Intersect(LayoutBox.Shift(content, translateX, translateY));
+                var scrollClip = LayoutBox.Shift(content, translateX, translateY);
+                var viewportClip = clip.Intersect(scrollClip);
                 childClip = viewportClip;
+                childClipOwners = [.. ancestorClipOwners, new LayoutClip(node.Element, scrollClip)];
                 childTranslateX -= node.ScrollOffsetX;
                 childTranslateY -= node.ScrollOffset;
             }
-            childClip = node.Element.ClipOwnedLayoutChildren(displayContent, childClip);
+            if (node.Element.GetOwnedLayoutChildClip(displayContent) is { } ownedContentClip)
+            {
+                childClip = childClip.Intersect(ownedContentClip);
+                childClipOwners = [.. childClipOwners, new LayoutClip(node.Element, ownedContentClip)];
+            }
             if (node.PositionedChildren.Count != 0)
             {
                 _emitContexts ??= new(ReferenceEqualityComparer.Instance);
-                _emitContexts[node] = (x, y, childTranslateX, childTranslateY, childClip);
+                _emitContexts[node] = (x, y, childTranslateX, childTranslateY, childClip, childClipOwners);
             }
             if (node.Flow.Count != 0)
             {
@@ -4796,12 +5214,15 @@ public static class BlockLayout
                         IReadOnlyList<UiElement>? childGroups = node.Element.StoredDisplay is LayoutDisplay.Flex or LayoutDisplay.Grid
                             ? atomicGroups is null ? [child.Element] : atomicGroups.Append(child.Element).ToArray()
                             : atomicGroups;
-                        Emit(child, content.X, content.Y, childTranslateX, childTranslateY, childClip, paint, childGroups); continue;
+                        Emit(child, content.X, content.Y, childTranslateX, childTranslateY, childClip, paint,
+                            childGroups, childClipOwners); continue;
                     }
                     if (entry.Inline is not { } inlineRun) continue;
                     double runX = Finite(content.X + entry.X), runY = Finite(content.Y + entry.Y);
                     var runDisplay = new LogicalBounds(Finite(runX + childTranslateX), Finite(runY + childTranslateY), entry.Width, entry.Height);
-                    paint.PaintOrder.Add(new LayoutPaintEntry(node.Element, null, inlineRun, runDisplay, childClip.Intersect(runDisplay), AtomicGroups: atomicGroups));
+                    paint.PaintOrder.Add(new LayoutPaintEntry(node.Element, null, inlineRun, runDisplay,
+                        childClip.Intersect(runDisplay), AtomicGroups: atomicGroups,
+                        ClipOwners: childClipOwners, OwnerClip: runDisplay));
                     var collected = new Dictionary<UiElement, List<LogicalBounds>>(ReferenceEqualityComparer.Instance);
                     foreach (var pair in inlineRun.Text.Fragments)
                     {
@@ -4835,7 +5256,8 @@ public static class BlockLayout
                 IReadOnlyList<UiElement>? childGroups = node.Element.StoredDisplay is LayoutDisplay.Flex or LayoutDisplay.Grid
                     ? atomicGroups is null ? [child.Element] : atomicGroups.Append(child.Element).ToArray()
                     : atomicGroups;
-                Emit(child, content.X, content.Y, childTranslateX, childTranslateY, childClip, paint, childGroups);
+                Emit(child, content.X, content.Y, childTranslateX, childTranslateY, childClip, paint,
+                    childGroups, childClipOwners);
             }
         }
         private static double MaxRight(Node node, double parentContentX = 0)
@@ -4869,6 +5291,46 @@ public static class BlockLayout
             foreach (Node child in node.PositionedChildren) bottom = Math.Max(bottom, MaxBottomPositioned(child, y));
             return bottom;
         }
+
+        private static (double Right, double Bottom) GetTransformedOverflowExtent(Node node) =>
+            GetTransformedOverflowExtent(node, 0, 0, DisplayTransform.Identity);
+
+        private static (double Right, double Bottom) GetTransformedOverflowExtent(Node node,
+            double parentContentX, double parentContentY, DisplayTransform parentTransform)
+        {
+            double x = parentContentX + node.X + node.RelativeX;
+            double y = parentContentY + node.Y + node.RelativeY;
+            var border = new LogicalBounds(x, y, node.BorderWidth, node.BorderHeight);
+            DisplayTransform transform = parentTransform.Compose(ResolveNodeTransform(node, border));
+            LogicalBounds margin = new(x - node.Margin.Left, y - node.Margin.Top, node.OuterWidth, node.OuterHeight);
+            double right = Math.Max(margin.Right, transform.Map(margin).Right);
+            double bottom = Math.Max(margin.Bottom, transform.Map(margin).Bottom);
+            bool clipsChildren = Get(node.Element, LayoutProperties.OverflowX) == OverflowMode.Auto ||
+                Get(node.Element, LayoutProperties.OverflowY) == OverflowMode.Auto || IsClippingOverflow(node.Element);
+            if (clipsChildren) return (right, bottom);
+
+            double childOriginX = x + node.Border.Left + node.Padding.Left;
+            double childOriginY = y + node.Border.Top + node.Padding.Top;
+            IEnumerable<Node> children = node.Flow.Count != 0
+                ? node.Flow.Where(entry => entry.Child is not null).Select(entry => entry.Child!)
+                : node.Children;
+            foreach (Node child in children)
+            {
+                var childExtent = GetTransformedOverflowExtent(child, childOriginX, childOriginY, transform);
+                right = Math.Max(right, childExtent.Right);
+                bottom = Math.Max(bottom, childExtent.Bottom);
+            }
+            foreach (Node child in node.PositionedChildren)
+            {
+                var childExtent = GetTransformedOverflowExtent(child, x, y, transform);
+                right = Math.Max(right, childExtent.Right);
+                bottom = Math.Max(bottom, childExtent.Bottom);
+            }
+            return (right, bottom);
+        }
+
+        private static DisplayTransform ResolveNodeTransform(Node node, LogicalBounds borderBox) =>
+            BlockLayout.ResolveDisplayTransform(Get(node.Element, StyleProperties.Transform), borderBox);
     }
     private static IEnumerable<UiElement> ParticipatingElements(UiElement root)
     {
@@ -5011,13 +5473,14 @@ public static class BlockLayout
         string? Family(UiElement element) => Get(element, StyleProperties.FontFamily);
         double Size(UiElement element) => Get(element, StyleProperties.FontSize);
         FontWeight Weight(UiElement element) => Get(element, StyleProperties.FontWeight);
+        TextSpacing Spacing(UiElement element) => element.GetEffectiveTextSpacing(Size(element));
         void AddChild(UiElement element, UiNode child, int slot, IReadOnlyList<int> ancestors)
         {
             if (child is UiText text)
             {
                 if (runs is not null)
                     runs.Add(new(text.Text, slot, FontFamily: Family(element), FontSize: Size(element), Ancestors: ancestors,
-                        Weight: Weight(element), OverflowWrap: Get(element, StyleProperties.OverflowWrap)));
+                        Weight: Weight(element), OverflowWrap: Get(element, StyleProperties.OverflowWrap), Spacing: Spacing(element)));
                 return;
             }
             if (child is not UiElement span) throw Error(paragraph, "display", "Inline paragraphs admit only text and noninteractive spans.");
@@ -5037,7 +5500,7 @@ public static class BlockLayout
                 int breakSlot = owners.Count;
                 owners.Add(span);
                 if (runs is not null)
-                    runs.Add(InlineTextRun.Break(breakSlot, Family(span), Size(span), ancestors, Weight(span)));
+                    runs.Add(InlineTextRun.Break(breakSlot, Family(span), Size(span), ancestors, Weight(span), Spacing(span)));
                 return;
             }
             if (span.StoredDisplay != LayoutDisplay.Inline || HasUnsupportedInlineRestrictions(span, paragraph, true))
@@ -5051,9 +5514,9 @@ public static class BlockLayout
             int next = owners.Count;
             owners.Add(span);
             int[] childAncestors = ancestors.Append(next).ToArray();
-            runs!.Add(InlineTextRun.Scope(next, Family(span), Size(span), childAncestors, true, Weight(span)));
+            runs!.Add(InlineTextRun.Scope(next, Family(span), Size(span), childAncestors, true, Weight(span), Spacing(span)));
             Walk(span, next, childAncestors);
-            runs.Add(InlineTextRun.Scope(next, Family(span), Size(span), childAncestors, false, Weight(span)));
+            runs.Add(InlineTextRun.Scope(next, Family(span), Size(span), childAncestors, false, Weight(span), Spacing(span)));
         }
         void Walk(UiElement element, int slot, IReadOnlyList<int> ancestors)
         {
@@ -5086,8 +5549,8 @@ public static class BlockLayout
         Get(element, LayoutProperties.MaxWidth).Kind != LayoutLengthKind.None || Get(element, LayoutProperties.MaxHeight).Kind != LayoutLengthKind.None ||
         element.StoredDisplay != LayoutDisplay.TableCell && Get(element, LayoutProperties.VerticalAlign) != TableVerticalAlign.Baseline ||
         (element is Control || string.Equals(element.Tag, "br", StringComparison.OrdinalIgnoreCase)) && (Get(element, StyleProperties.BackgroundColor) is not null || Get(element, StyleProperties.BackgroundImage) is not null) ||
-        Get(element, StyleProperties.BorderRadius) != 0 ||
-        Get(element, StyleProperties.BoxShadow) is { Spread: > 0 } ||
+        HasRoundedCorners(element) ||
+        Get(element, StyleProperties.BoxShadow) is not null ||
         element.StoredDisplay != LayoutDisplay.TableCell && (Padding(element) != default || Border(element) != default) || Margin(element) != default;
     private static Edges Padding(UiElement element) => new(Get(element, LayoutProperties.PaddingLeft), Get(element, LayoutProperties.PaddingTop), Get(element, LayoutProperties.PaddingRight), Get(element, LayoutProperties.PaddingBottom));
     private static Edges Margin(UiElement element) => new(Get(element, LayoutProperties.MarginLeft), Get(element, LayoutProperties.MarginTop), Get(element, LayoutProperties.MarginRight), Get(element, LayoutProperties.MarginBottom));
@@ -5181,12 +5644,18 @@ public static class BlockLayout
         double left = values.Min(b => b.X), top = values.Min(b => b.Y), right = values.Max(b => b.Right), bottom = values.Max(b => b.Bottom);
         return new(left, top, right - left, bottom - top);
     }
-    private static T Get<T>(UiElement element, StyleProperty<T> property, bool hasOwnedHeightAssignment = false)
+    internal static T Get<T>(UiElement element, StyleProperty<T> property, bool hasOwnedHeightAssignment = false)
     {
         if (property is StyleProperty<LayoutLength> layoutProperty &&
             element.TryGetAllocatedLength(layoutProperty, hasOwnedHeightAssignment, out LayoutLength layoutValue))
             return (T)(object)layoutValue;
         return element.TryGetEffectiveStyle(property, out EffectiveStyle<T> value) ? value.Value : property.InitialValue;
+    }
+    private static bool HasRoundedCorners(UiElement element)
+    {
+        foreach (StyleProperty<double> corner in StyleProperties.BorderRadiusCorners)
+            if (Get(element, corner) != 0) return true;
+        return false;
     }
     private static double Finite(double value) => double.IsFinite(value) ? value : throw new InvalidOperationException("Layout produced a non-finite value.");
     private static bool IsBoundedFlexRowContainer(UiElement row, bool allowRoundedVisibleOverflow = false)
@@ -5201,7 +5670,7 @@ public static class BlockLayout
             DefiniteOrAuto(Get(row, LayoutProperties.FlexBasis)) &&
             DefiniteOrAuto(Get(row, LayoutProperties.MinWidth)) &&
             (Get(row, LayoutProperties.MaxWidth).Kind == LayoutLengthKind.None || DefiniteOrAuto(Get(row, LayoutProperties.MaxWidth))) &&
-            (Get(row, StyleProperties.BorderRadius) == 0 || allowRoundedVisibleOverflow &&
+            (!HasRoundedCorners(row) || allowRoundedVisibleOverflow &&
                 Get(row, LayoutProperties.OverflowX) == OverflowMode.Visible &&
                 Get(row, LayoutProperties.OverflowY) == OverflowMode.Visible);
     }
@@ -5294,7 +5763,7 @@ public static class BlockLayout
     {
         if (element.GetType() != typeof(UiElement)) return ("overflow-y", "Allocated vertical overflow is supported only on an ordinary UiElement pane.");
         if (element.StoredDisplay != LayoutDisplay.Block) return ("display", "An allocated vertical overflow pane requires display:block.");
-        if (Get(element, StyleProperties.BorderRadius) != 0) return ("border-radius", "An allocated vertical overflow pane requires square clipping.");
+        if (HasRoundedCorners(element)) return ("border-radius", "An allocated vertical overflow pane requires square clipping.");
         return null;
     }
     internal static FlexRowLayoutException Error(UiElement element, string property, string message) => new(message, element, property);

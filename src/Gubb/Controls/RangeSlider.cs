@@ -188,7 +188,7 @@ public class RangeSlider : Control
     internal override ControlDrawing CaptureDrawing(ControlDrawingCaptureContext context = default)
     {
         VerifyOwnerThread();
-        RgbColor foreground = TryGetEffectiveStyle(StyleProperties.Color, out EffectiveStyle<RgbColor> colour)
+        RgbaColor foreground = TryGetEffectiveStyle(StyleProperties.Color, out EffectiveStyle<RgbaColor> colour)
             ? colour.Value : FrameworkStyleDefaults.Foreground;
         RgbColor track = TryGetEffectiveStyle(StyleProperties.SliderTrackColor, out EffectiveStyle<RgbColor> trackColour)
             ? trackColour.Value : StyleProperties.SliderTrackColor.InitialValue;

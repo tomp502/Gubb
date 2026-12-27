@@ -53,7 +53,7 @@ public sealed class SvgImageContractTests
         byte[] source = Encoding.UTF8.GetBytes(TablerFolder);
         SvgImage image = SvgImage.LoadSvg(source);
         Array.Fill(source, (byte)'!');
-        DecodedRasterImage resolved = image.Resolve(24, 24, new RgbColor(12, 34, 56), tintWithCurrentColor: false);
+        DecodedRasterImage resolved = image.Resolve(24, 24, new RgbaColor(12, 34, 56, 255), tintWithCurrentColor: false);
 
         Assert.That(resolved.RgbaPixels.ToArray().Any(pixel => pixel != 0), Is.True);
         Assert.Throws<InvalidDataException>(() => Load("<svg"));
@@ -88,7 +88,7 @@ public sealed class SvgImageContractTests
     [Test]
     public void TablerPathsRenderAtRequestedSizeWithCurrentColourAndPartialOpacity()
     {
-        var foreground = new RgbColor(23, 91, 177);
+        var foreground = new RgbaColor(23, 91, 177, 255);
         SvgImage folder = Load(TablerFolder);
         SvgImage brand = Load(TablerBrandParsinta);
 
@@ -114,7 +114,7 @@ public sealed class SvgImageContractTests
               <path d="M7 0h5v4H7z" fill="#00ff00"/>
             </svg>
             """);
-        var foreground = new RgbColor(210, 30, 70);
+        var foreground = new RgbaColor(210, 30, 70, 255);
         CapturedIcon authored = image.Capture(foreground);
         CapturedIcon mask = image.Capture(foreground, tintWithCurrentColor: true);
         DecodedRasterImage authoredPixels = authored.Resolve(12, 4);
@@ -132,6 +132,33 @@ public sealed class SvgImageContractTests
     }
 
     [Test]
+    public void ForegroundAlphaCombinesOnceWithPathOpacityForCurrentColourAndMask()
+    {
+        SvgImage image = Load("""
+            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 12 4">
+              <path d="M0 0h5v4H0z" fill="currentColor" opacity=".5"/>
+              <path d="M7 0h5v4H7z" fill="#00ff00" opacity=".5"/>
+            </svg>
+            """);
+        var foreground = new RgbaColor(210, 30, 70, 128);
+        DecodedRasterImage authored = image.Resolve(12, 4, foreground, tintWithCurrentColor: false);
+        DecodedRasterImage authoredOpaque = image.Resolve(12, 4,
+            new RgbaColor(foreground.R, foreground.G, foreground.B, 255), tintWithCurrentColor: false);
+        DecodedRasterImage mask = image.Resolve(12, 4, foreground, tintWithCurrentColor: true);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(PixelAt(authoredOpaque, 2, 2), Is.EqualTo(new RgbaColor(210, 30, 70, 128)));
+            Assert.That(PixelAt(authored, 2, 2), Is.EqualTo(new RgbaColor(210, 30, 70, 64)));
+            Assert.That(PixelAt(authored, 9, 2), Is.EqualTo(new RgbaColor(0, 255, 0, 128)),
+                "Foreground alpha does not change an explicit paint in authored rendering.");
+            Assert.That(PixelAt(mask, 2, 2), Is.EqualTo(new RgbaColor(210, 30, 70, 64)));
+            Assert.That(PixelAt(mask, 9, 2), Is.EqualTo(new RgbaColor(210, 30, 70, 64)),
+                "Tint applies foreground alpha once to the completed opacity mask.");
+        });
+    }
+
+    [Test]
     public void LeavesATransparentHoleForAnOppositeWindingSubpath()
     {
         SvgImage image = Load("""
@@ -139,7 +166,7 @@ public sealed class SvgImageContractTests
               <path d="M2 2H22V22H2Z M8 8V16H16V8Z" fill="#2468ac"/>
             </svg>
             """);
-        DecodedRasterImage pixels = image.Resolve(24, 24, default, tintWithCurrentColor: false);
+        DecodedRasterImage pixels = image.Resolve(24, 24, new RgbaColor(0, 0, 0, 255), tintWithCurrentColor: false);
 
         Assert.Multiple(() =>
         {
@@ -157,7 +184,7 @@ public sealed class SvgImageContractTests
               <path d="M2 16C2 2 22 2 22 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
             </svg>
             """);
-        DecodedRasterImage pixels = image.Resolve(24, 20, new RgbColor(30, 90, 150), tintWithCurrentColor: false);
+        DecodedRasterImage pixels = image.Resolve(24, 20, new RgbaColor(30, 90, 150, 255), tintWithCurrentColor: false);
 
         Assert.Multiple(() =>
         {
@@ -175,7 +202,7 @@ public sealed class SvgImageContractTests
               <path d="M4 4H20V20H4Z" fill="#ff0000" stroke="#0000ff" stroke-width="4" opacity=".5"/>
             </svg>
             """);
-        DecodedRasterImage pixels = image.Resolve(24, 24, default, tintWithCurrentColor: false);
+        DecodedRasterImage pixels = image.Resolve(24, 24, new RgbaColor(0, 0, 0, 255), tintWithCurrentColor: false);
 
         Assert.Multiple(() =>
         {
@@ -196,7 +223,7 @@ public sealed class SvgImageContractTests
               <path d="M16 20h2v4h-2z" fill="#11223344"/>
             </svg>
             """);
-        DecodedRasterImage pixels = image.Resolve(16, 8, default, tintWithCurrentColor: false);
+        DecodedRasterImage pixels = image.Resolve(16, 8, new RgbaColor(0, 0, 0, 255), tintWithCurrentColor: false);
 
         Assert.Multiple(() =>
         {
@@ -214,7 +241,7 @@ public sealed class SvgImageContractTests
               <path d="M10 20h24v24H10z" fill="currentColor"/>
             </svg>
             """);
-        var foreground = new RgbColor(9, 80, 140);
+        var foreground = new RgbaColor(9, 80, 140, 255);
 
         DecodedRasterImage first = image.Resolve(48, 24, foreground, tintWithCurrentColor: false);
         DecodedRasterImage repeated = image.Resolve(48, 24, foreground, tintWithCurrentColor: false);
@@ -230,7 +257,7 @@ public sealed class SvgImageContractTests
             Assert.That(AlphaAt(first, 0, 12), Is.EqualTo(0));
             Assert.That(AlphaAt(first, 13, 12), Is.EqualTo(255));
             Assert.That(AlphaAt(first, 47, 12), Is.EqualTo(0));
-            Assert.That(PixelAt(first, 13, 12), Is.EqualTo(new RgbaColor(9, 80, 140, 255)));
+            Assert.That(PixelAt(first, 13, 12), Is.EqualTo(foreground));
         });
     }
 
@@ -364,7 +391,7 @@ public sealed class SvgImageContractTests
         return false;
     }
 
-    private static bool HasColour(DecodedRasterImage image, RgbColor colour)
+    private static bool HasColour(DecodedRasterImage image, RgbaColor colour)
     {
         ReadOnlySpan<byte> pixels = image.RgbaPixels;
         for (int offset = 0; offset < pixels.Length; offset += 4)

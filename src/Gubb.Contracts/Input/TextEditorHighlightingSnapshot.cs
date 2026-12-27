@@ -4,7 +4,7 @@ namespace Gubb.Controls;
 
 internal sealed class TextEditorHighlightingSnapshot
 {
-    internal readonly record struct Span(int Start, int End, RgbColor Colour);
+    internal readonly record struct Span(int Start, int End, RgbaColor Colour);
 
     private readonly Span[] _spans;
     internal string? Diagnostic { get; }
@@ -29,10 +29,10 @@ internal sealed class TextEditorHighlightingSnapshot
 
     internal static TextEditorHighlightingSnapshot Plain(string diagnostic) => new([], diagnostic);
 
-    internal RgbColor GetForeground(int absoluteUtf16Index, RgbColor fallback)
-        => TryGetForeground(absoluteUtf16Index, out RgbColor foreground) ? foreground : fallback;
+    internal RgbaColor GetForeground(int absoluteUtf16Index, RgbaColor fallback)
+        => TryGetForeground(absoluteUtf16Index, out RgbaColor foreground) ? foreground : fallback;
 
-    internal bool TryGetForeground(int absoluteUtf16Index, out RgbColor foreground)
+    internal bool TryGetForeground(int absoluteUtf16Index, out RgbaColor foreground)
     {
         int low = 0, high = _spans.Length - 1;
         while (low <= high)

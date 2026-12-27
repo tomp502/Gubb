@@ -10,8 +10,8 @@ internal sealed record ShapedText(float Ascender, float Descender, float LineGap
 // Font selection and shaping are shared by renderers; rasterisation stays renderer-specific.
 internal interface ITextShapingProvider : IDisposable
 {
-    ShapedText Shape(string text, int size26Dot6, string? fontFamily = null, FontWeight weight = FontWeight.Normal);
-    int ResolveFaceId(string? fontFamily, FontWeight weight = FontWeight.Normal);
+    ShapedText Shape(string text, int size26Dot6, string? fontFamily = null, FontWeight weight = default);
+    int ResolveFaceId(string? fontFamily, FontWeight weight = default);
     ShapedText ShapeResolved(string text, int size26Dot6, int faceId);
-    ShapedText ShapeLeftToRight(string text, int size26Dot6, string? fontFamily = "JetBrains Mono", FontWeight weight = FontWeight.Normal);
+    ShapedText ShapeLeftToRight(string text, int size26Dot6, string? fontFamily = "JetBrains Mono", FontWeight weight = default);
 }

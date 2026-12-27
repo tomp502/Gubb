@@ -55,6 +55,19 @@ public sealed class CalendarDatePickerTests
             calendar.IsEnabled = true;
         }
 
+        root.SetThemeStyleSheets([SuppliedThemes.GubbDarkModern]);
+        resolver.Update(root);
+        AssertBackground(selectedDay, new RgbaColor(0x28, 0x73, 0xa4, 255), StyleOrigin.Theme);
+        calendar.IsEnabled = false;
+        resolver.Update(root);
+        AssertBackground(selectedDay, new RgbaColor(41, 62, 83, 255), StyleOrigin.Theme);
+        Assert.That(selectedDay.TryGetEffectiveStyle(StyleProperties.Color, out var disabledText), Is.True);
+        Assert.That(disabledText.Value, Is.EqualTo(new RgbaColor(168, 181, 197, 255)));
+        Assert.That(disabledText.Source.Origin, Is.EqualTo(StyleOrigin.Theme));
+        calendar.IsEnabled = true;
+        resolver.Update(root);
+        AssertBackground(selectedDay, new RgbaColor(0x28, 0x73, 0xa4, 255), StyleOrigin.Theme);
+
         RgbaColor customButtonColour = new(68, 82, 101, 255);
         root.SetThemeStyleSheets([new StyleSheet([BackgroundRule("button", customButtonColour)])]);
         resolver.Update(root);
@@ -115,28 +128,28 @@ public sealed class CalendarDatePickerTests
         var resolver = new StyleResolver();
         Assert.That(calendar.TryGetVisibleDay(today, out Button? todayButton), Is.True);
 
-        (StyleSheet Theme, RgbColor UnselectedMarker)[] themes =
+        (StyleSheet Theme, RgbaColor UnselectedMarker)[] themes =
         [
-            (SuppliedThemes.GubbDark, new RgbColor(242, 201, 76)),
-            (SuppliedThemes.GubbLight, new RgbColor(154, 98, 0)),
-            (SuppliedThemes.Windows7, new RgbColor(139, 90, 0)),
-            (SuppliedThemes.WindowsXpBlue, new RgbColor(139, 90, 0))
+            (SuppliedThemes.GubbDark, new RgbaColor(242, 201, 76, byte.MaxValue)),
+            (SuppliedThemes.GubbLight, new RgbaColor(154, 98, 0, byte.MaxValue)),
+            (SuppliedThemes.Windows7, new RgbaColor(139, 90, 0, byte.MaxValue)),
+            (SuppliedThemes.WindowsXpBlue, new RgbaColor(139, 90, 0, byte.MaxValue))
         ];
-        foreach ((StyleSheet theme, RgbColor unselectedMarker) in themes)
+        foreach ((StyleSheet theme, RgbaColor unselectedMarker) in themes)
         {
             root.SetThemeStyleSheets([theme]);
             resolver.Update(root);
             Assert.That(todayButton!.HasClass("calendar-day-today"), Is.True);
             Assert.That(todayButton.HasClass("calendar-day-selected"), Is.True);
             Assert.That(todayButton.TryGetEffectiveStyle(LayoutProperties.BorderBottomColor,
-                out EffectiveStyle<RgbColor?> border), Is.True);
-            Assert.That(border.Value, Is.EqualTo(new RgbColor?(new RgbColor(255, 240, 166))));
+                out EffectiveStyle<RgbaColor?> border), Is.True);
+            Assert.That(border.Value, Is.EqualTo(new RgbaColor?(new RgbaColor(255, 240, 166, byte.MaxValue))));
 
             todayButton.SetInteractionState(focused: true);
             resolver.Update(root);
             Assert.That(todayButton.TryGetEffectiveStyle(LayoutProperties.BorderBottomColor,
                 out border), Is.True);
-            Assert.That(border.Value, Is.EqualTo(new RgbColor?(new RgbColor(255, 240, 166))));
+            Assert.That(border.Value, Is.EqualTo(new RgbaColor?(new RgbaColor(255, 240, 166, byte.MaxValue))));
             Assert.That(todayButton.TryGetEffectiveStyle(StyleProperties.BackgroundColor,
                 out EffectiveStyle<RgbaColor?> background), Is.True);
             Assert.That(background.Value, Is.Not.Null);
@@ -146,7 +159,7 @@ public sealed class CalendarDatePickerTests
             resolver.Update(root);
             Assert.That(todayButton.TryGetEffectiveStyle(LayoutProperties.BorderBottomColor,
                 out border), Is.True);
-            Assert.That(border.Value, Is.EqualTo(new RgbColor?(unselectedMarker)));
+            Assert.That(border.Value, Is.EqualTo(new RgbaColor?(unselectedMarker)));
             calendar.SelectedDate = today;
         }
     }
@@ -201,7 +214,7 @@ public sealed class CalendarDatePickerTests
         calendar.SelectionChanged += (_, args) => selectionChanges.Add(args);
         using var root = new UiRoot();
         root.AddChild(calendar);
-        TextContentMeasurer measureText = (text, _, size, _, _, _, _) =>
+        TextContentMeasurer measureText = (text, _, size, _, _, _, _, _) =>
             new TextContentMetrics(text.Length * size * 0.5, text.Length * size * 0.5, size * 1.2);
         using var coordinator = new ControlCoordinator(root, static () => { }, measureText: measureText);
         var viewport = new LogicalBounds(0, 0, 420, 360);
@@ -332,7 +345,7 @@ public sealed class CalendarDatePickerTests
         using var root = new UiRoot();
         root.AddChild(picker);
         root.AddChild(otherTarget);
-        TextContentMeasurer measureText = (text, _, size, _, _, _, _) =>
+        TextContentMeasurer measureText = (text, _, size, _, _, _, _, _) =>
             new TextContentMetrics(text.Length * size * 0.5, text.Length * size * 0.5, size * 1.2);
         using var coordinator = new ControlCoordinator(root, static () => { }, measureText: measureText);
         coordinator.Update(new LogicalBounds(0, 0, 420, 160));
@@ -653,7 +666,7 @@ public sealed class CalendarDatePickerTests
     private sealed class DatePickerFixture : IDisposable
     {
         private static readonly LogicalBounds Content = new(0, 0, 500, 400);
-        private static readonly TextContentMeasurer MeasureText = (text, _, size, _, _, _, _) =>
+        private static readonly TextContentMeasurer MeasureText = (text, _, size, _, _, _, _, _) =>
             new TextContentMetrics(text.Length * size * 0.5, text.Length * size * 0.5, size * 1.2);
         private readonly ControlCoordinator _coordinator;
         internal DatePicker Picker { get; }

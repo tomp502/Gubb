@@ -265,7 +265,7 @@ internal static class GdiTextProof
             LogicalBounds maximise = UiFrameChromeLayout.ButtonBounds(2, logicalWidth, border, titleHeight,
                 stockPalette.CaptionLayout);
             int seamX = px(maximise.X), seamY = px(maximise.Y + maximise.Height / 2);
-            RgbColor seamColour = stockPalette.Maximise.Border?.Left?.Color ??
+            RgbaColor seamColour = stockPalette.Maximise.Border?.Left?.Color ??
                 stockPalette.Minimise.Border?.Right?.Color ?? throw new InvalidOperationException("Missing authored seam colour.");
             uint actualSeamPixel = stockPixels[seamY * pixelWidth + seamX];
             int beforeSeamHit = UiFrameChromeLayout.HitButtonPixels(seamX - 1, seamY, scale,
@@ -455,7 +455,7 @@ internal static class GdiTextProof
                 logicalWidth, logicalHeight);
             FrameThemeEdge? selected = leftOnly ? palette.Border?.Left : palette.Border?.Right;
             FrameThemeEdge? opposite = leftOnly ? palette.Border?.Right : palette.Border?.Left;
-            RgbColor selectedColour = leftOnly ? leftPink : rightBlue;
+            RgbaColor selectedColour = leftOnly ? Opaque(leftPink) : Opaque(rightBlue);
             double authoredWidth = leftOnly ? 3 : 5;
             double expectedLogicalWidth = Math.Min(frameBorder, authoredWidth);
             Require(selected is { } edge && edge.Width == authoredWidth && edge.Color == selectedColour,
@@ -532,13 +532,13 @@ internal static class GdiTextProof
         {
             declarations.Add(Value(LayoutProperties.BorderLeftStyle, LayoutBorderStyle.Solid));
             declarations.Add(Value(LayoutProperties.BorderLeftWidth, LayoutLength.Pixels(3)));
-            declarations.Add(Value(LayoutProperties.BorderLeftColor, (RgbColor?)new(239, 45, 169)));
+            declarations.Add(Value(LayoutProperties.BorderLeftColor, (RgbaColor?)new(239, 45, 169, 255)));
         }
         else
         {
             declarations.Add(Value(LayoutProperties.BorderRightStyle, LayoutBorderStyle.Solid));
             declarations.Add(Value(LayoutProperties.BorderRightWidth, LayoutLength.Pixels(5)));
-            declarations.Add(Value(LayoutProperties.BorderRightColor, (RgbColor?)new(35, 91, 239)));
+            declarations.Add(Value(LayoutProperties.BorderRightColor, (RgbaColor?)new(35, 91, 239, 255)));
         }
         return new StyleSheet([new StyleRule(".gubb-frame", [.. declarations])], ThemeAppearance.Light);
     }
@@ -547,22 +547,32 @@ internal static class GdiTextProof
     {
         static StyleDeclaration<T> Value<T>(StyleProperty<T> property, T value) =>
             new(property, StyleValue<T>.From(value));
-        static CssVerticalGradient Ramp(RgbColor top, RgbColor bottom) => new([
+        static CssGradient Ramp(RgbaColor top, RgbaColor bottom) => new([
             new CssGradientStop(0, top), new CssGradientStop(.5, top),
             new CssGradientStop(.5, bottom), new CssGradientStop(1, bottom)]);
 
         var frame = new StyleRule(".gubb-frame",
-            Value(StyleProperties.BackgroundImage, (CssVerticalGradient?)Ramp(new(240, 32, 32), new(32, 32, 240))));
+            Value(StyleProperties.BackgroundImage, (CssGradient?)Ramp(new(240, 32, 32, 255), new(32, 32, 240, 255))));
         var band = new StyleRule(".gubb-frame-title-band",
-            Value(StyleProperties.BackgroundImage, (CssVerticalGradient?)Ramp(new(32, 220, 32), new(230, 220, 32))),
+            Value(StyleProperties.BackgroundImage, (CssGradient?)Ramp(new(32, 220, 32, 255), new(230, 220, 32, 255))),
             Value(LayoutProperties.BorderTopWidth, LayoutLength.Pixels(1)),
             Value(LayoutProperties.BorderTopStyle, LayoutBorderStyle.Solid),
-            Value(LayoutProperties.BorderTopColor, (RgbColor?)new(119, 119, 119)),
+            Value(LayoutProperties.BorderTopColor, (RgbaColor?)new(119, 119, 119, 255)),
             Value(LayoutProperties.BorderBottomWidth, LayoutLength.Pixels(1)),
             Value(LayoutProperties.BorderBottomStyle, LayoutBorderStyle.Solid),
-            Value(LayoutProperties.BorderBottomColor, (RgbColor?)new(119, 119, 119)),
+            Value(LayoutProperties.BorderBottomColor, (RgbaColor?)new(119, 119, 119, 255)),
             Value(StyleProperties.BorderRadius, 7d));
         return new StyleSheet([frame, band], ThemeAppearance.Light);
+    }
+
+    private static uint Pixel(RgbaColor colour) => Pixel(ToOpaqueRgb(colour));
+
+    private static RgbaColor Opaque(RgbColor colour) => new(colour.R, colour.G, colour.B, byte.MaxValue);
+
+    private static RgbColor ToOpaqueRgb(RgbaColor colour)
+    {
+        Require(colour.A == byte.MaxValue, $"The native RGB proof boundary received alpha {colour.A}.");
+        return new RgbColor(colour.R, colour.G, colour.B);
     }
 
     private static uint Pixel(RgbColor colour) => (uint)(colour.R << 16 | colour.G << 8 | colour.B);
@@ -585,9 +595,9 @@ internal static class GdiTextProof
         using var renderer = new GdiRenderSession(0);
         using var root = new UiRoot();
         var button = new Button(string.Empty);
-        button.LocalStyle.Set(StyleProperties.BackgroundImage, new CssVerticalGradient([
-            new(0, new RgbColor(0, 0, 255)), new(.5, new RgbColor(0, 0, 255)),
-            new(.5, new RgbColor(0, 255, 0)), new(1, new RgbColor(0, 255, 0))]));
+        button.LocalStyle.Set(StyleProperties.BackgroundImage, new CssGradient([
+            new(0, new RgbaColor(0, 0, 255, 255)), new(.5, new RgbaColor(0, 0, 255, 255)),
+            new(.5, new RgbaColor(0, 255, 0, 255)), new(1, new RgbaColor(0, 255, 0, 255))]));
         button.LocalStyle.Set(StyleProperties.BorderRadius, 12d);
         button.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(120));
         button.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(64));
@@ -636,11 +646,11 @@ internal static class GdiTextProof
             leftBorder = $"0x{leftBorder:X8}", noWindow = true };
 
         void SetBorder(StyleProperty<LayoutLength> width, StyleProperty<LayoutBorderStyle> style,
-            StyleProperty<RgbColor?> colour)
+            StyleProperty<RgbaColor?> colour)
         {
             button.LocalStyle.Set(width, LayoutLength.Pixels(2));
             button.LocalStyle.Set(style, LayoutBorderStyle.Solid);
-            button.LocalStyle.Set(colour, new RgbColor(34, 34, 34));
+            button.LocalStyle.Set(colour, new RgbaColor(34, 34, 34, 255));
         }
     }
 
@@ -736,7 +746,7 @@ internal static class GdiTextProof
             int rowY = baseline + (int)Math.Round(rowIndex * geometry.LineHeight * dpi / 96d);
             foreach (EditorSegment segment in drawRows[rowIndex].Segments)
             {
-                uint color = ColorRef(highlighting.GetForeground(segment.SourceStart, EditorForeground));
+                uint color = ColorRef(ToOpaqueRgb(highlighting.GetForeground(segment.SourceStart, Opaque(EditorForeground))));
                 surface.Draw(segment.Run, 8 + segment.X, rowY, color, 0, 0, surface.Width, surface.Height);
                 syntaxColours.Add(color);
                 if (segment.SourceStart >= selectionStart && segment.SourceStart < selectionEnd)
@@ -747,8 +757,8 @@ internal static class GdiTextProof
             }
         }
         int editorPixels = CountInk(surface.ReadPixels());
-        uint keywordColor = ColorRef(highlighting.GetForeground(text.IndexOf("if", StringComparison.Ordinal), EditorForeground));
-        uint stringColor = ColorRef(highlighting.GetForeground(text.IndexOf("ok", StringComparison.Ordinal), EditorForeground));
+        uint keywordColor = ColorRef(ToOpaqueRgb(highlighting.GetForeground(text.IndexOf("if", StringComparison.Ordinal), Opaque(EditorForeground))));
+        uint stringColor = ColorRef(ToOpaqueRgb(highlighting.GetForeground(text.IndexOf("ok", StringComparison.Ordinal), Opaque(EditorForeground))));
         Require(editorPixels > 0 && syntaxColours.Contains(keywordColor) && syntaxColours.Contains(stringColor) && keywordColor != stringColor,
             "Built-in C# highlighting did not provide distinct keyword and string spans.");
         Require(selectionRows >= 2 && selectionColours.Contains(Selection), "Selection did not draw across its wrapped source rows.");

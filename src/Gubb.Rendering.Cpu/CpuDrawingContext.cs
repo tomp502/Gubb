@@ -12,11 +12,11 @@ namespace Gubb.Rendering.Cpu;
 internal sealed partial class CpuDrawingContext : GlyphDrawingContext, IControlDrawingContext
 {
     private readonly int _ownerThread = Environment.CurrentManagedThreadId;
-    private readonly Memory<byte> _pixels;
-    private readonly int _width, _height, _stride;
+    private Memory<byte> _pixels;
+    private int _width, _height, _stride;
     private readonly double _scale;
-    private readonly double _offsetX, _offsetY;
-    private readonly LogicalBounds _viewportClip;
+    private double _offsetX, _offsetY;
+    private LogicalBounds _viewportClip;
     private LogicalBounds _origin, _clip;
     private readonly List<RoundedBoxContour> _roundedClips = [];
     private bool _insideControl;
@@ -45,6 +45,20 @@ internal sealed partial class CpuDrawingContext : GlyphDrawingContext, IControlD
     public double? PixelScale => _scale;
     public LogicalBounds AlignToPixels(LogicalBounds bounds) => DrawingPixelEdge.Align(bounds, _offsetX, _offsetY, _scale);
 
+    public LogicalBounds GetVisiblePixelBounds(LogicalBounds bounds)
+    {
+        if (bounds.Width <= 0 || bounds.Height <= 0)
+            return new LogicalBounds(bounds.X, bounds.Y, 0, 0);
+
+        LogicalBounds pixels = ToPixels(Translate(bounds, _origin.X, _origin.Y)).Intersect(_clip);
+        if (pixels.Width <= 0 || pixels.Height <= 0)
+            return new LogicalBounds(bounds.X, bounds.Y, 0, 0);
+
+        return new LogicalBounds(pixels.X / _scale - _offsetX - _origin.X,
+            pixels.Y / _scale - _offsetY - _origin.Y,
+            pixels.Width / _scale, pixels.Height / _scale);
+    }
+
     protected override LogicalBounds TextArea(LogicalBounds bounds)
     {
         VerifyDrawing();
@@ -56,7 +70,7 @@ internal sealed partial class CpuDrawingContext : GlyphDrawingContext, IControlD
     protected override void FillTextRectangle(LogicalBounds bounds, RgbaColor colour, LogicalBounds clip) =>
         Raster(bounds, colour, clip);
 
-    protected override void DrawGlyph(GlyphBitmap bitmap, int left, int top, RgbColor colour, LogicalBounds clip)
+    protected override void DrawGlyph(GlyphBitmap bitmap, int left, int top, RgbaColor colour, LogicalBounds clip)
     {
         for (int row = 0; row < bitmap.Height; row++)
         {
@@ -73,7 +87,8 @@ internal sealed partial class CpuDrawingContext : GlyphDrawingContext, IControlD
                 if (shapeCoverage <= 0) continue;
                 byte glyphCoverage = bitmap.Coverage[row * bitmap.Width + pixelX - left];
                 byte coverage = (byte)Math.Clamp((int)Math.Round(glyphCoverage * shapeCoverage), 0, byte.MaxValue);
-                if (coverage != 0) Blend(pixelX, pixelY, colour, coverage);
+                byte alpha = (byte)((colour.A * coverage + 127) / 255);
+                if (alpha != 0) Blend(pixelX, pixelY, new RgbColor(colour.R, colour.G, colour.B), alpha);
             }
         }
     }

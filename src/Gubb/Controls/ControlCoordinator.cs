@@ -23,9 +23,10 @@ internal sealed class ControlCoordinator : IDisposable
         private const int MaximumPreparedTextCacheWeight = 16_384;
         private const int MaximumPreparedTextCacheEntries = 512;
         private const int MaximumMeasuredTextCacheEntries = 512;
-        private readonly record struct PreparedTextKey(string Text, string? FontFamily, long FontSizeBits, long AvailableWidthBits, FontWeight Weight);
+        private readonly record struct PreparedTextKey(string Text, string? FontFamily, long FontSizeBits, long AvailableWidthBits,
+            FontWeight Weight, TextSpacing Spacing);
         private readonly record struct MeasuredTextKey(string Text, string? FontFamily, long FontSizeBits, bool Wrap,
-            FontWeight Weight, bool IncludeBaseline);
+            FontWeight Weight, bool IncludeBaseline, TextSpacing Spacing);
         private readonly Dictionary<PreparedTextKey, LinkedListNode<(PreparedTextKey Key, PreparedTextLayout Layout, int Weight)>> _prepared = [];
         private readonly LinkedList<(PreparedTextKey Key, PreparedTextLayout Layout, int Weight)> _preparedLru = [];
         private readonly Dictionary<MeasuredTextKey, LinkedListNode<(MeasuredTextKey Key, TextContentMetrics Metrics)>> _measured = [];
@@ -33,15 +34,15 @@ internal sealed class ControlCoordinator : IDisposable
         private int _preparedWeight;
 
         internal PreparedTextLayout Prepare(string text, string? fontFamily, double fontSize, double availableWidth,
-            FontWeight fontWeight = FontWeight.Normal)
+            FontWeight fontWeight = default, TextSpacing spacing = default)
         {
             PlainTextPreparer provider = prepareProvider!;
             if (text is null || text.Length > MaximumPreparedTextCacheTextLength ||
                 fontFamily is { Length: > MaximumCachedFontFamilyLength })
-                return provider(text!, fontFamily, fontSize, availableWidth, fontWeight);
+                return provider(text!, fontFamily, fontSize, availableWidth, fontWeight, spacing);
 
             var key = new PreparedTextKey(text, fontFamily, BitConverter.DoubleToInt64Bits(fontSize),
-                BitConverter.DoubleToInt64Bits(availableWidth), fontWeight);
+                BitConverter.DoubleToInt64Bits(availableWidth), fontWeight, spacing);
             if (_prepared.TryGetValue(key, out LinkedListNode<(PreparedTextKey Key, PreparedTextLayout Layout, int Weight)>? cached))
             {
                 _preparedLru.Remove(cached);
@@ -49,7 +50,7 @@ internal sealed class ControlCoordinator : IDisposable
                 return cached.Value.Layout;
             }
 
-            PreparedTextLayout? prepared = provider(text, fontFamily, fontSize, availableWidth, fontWeight);
+            PreparedTextLayout? prepared = provider(text, fontFamily, fontSize, availableWidth, fontWeight, spacing);
             if (prepared is not null &&
                 BitConverter.DoubleToInt64Bits(prepared.FontSize) == BitConverter.DoubleToInt64Bits(fontSize) &&
                 BitConverter.DoubleToInt64Bits(prepared.Width) == BitConverter.DoubleToInt64Bits(availableWidth) &&
@@ -70,19 +71,19 @@ internal sealed class ControlCoordinator : IDisposable
         }
 
         internal TextContentMetrics Measure(string text, string? fontFamily, double fontSize, bool wrap,
-            FontWeight weight, object? fontFamilyRequestIdentity, bool includeBaseline)
+            FontWeight weight, object? fontFamilyRequestIdentity, bool includeBaseline, TextSpacing spacing = default)
         {
             TextContentMeasurer provider = measureProvider!;
             // An explicit assignment must reach the provider even when matching style metrics are cached.
             if (fontFamilyRequestIdentity is not null)
-                return provider(text, fontFamily, fontSize, wrap, weight, fontFamilyRequestIdentity, includeBaseline);
+                return provider(text, fontFamily, fontSize, wrap, weight, fontFamilyRequestIdentity, includeBaseline, spacing);
 
             if (text is null || text.Length > MaximumCachedPlainTextLength ||
                 fontFamily is { Length: > MaximumCachedFontFamilyLength })
-                return provider(text!, fontFamily, fontSize, wrap, weight, includeBaseline: includeBaseline);
+                return provider(text!, fontFamily, fontSize, wrap, weight, includeBaseline: includeBaseline, spacing: spacing);
 
             var key = new MeasuredTextKey(text, fontFamily, BitConverter.DoubleToInt64Bits(fontSize), wrap,
-                weight, includeBaseline);
+                weight, includeBaseline, spacing);
             if (_measured.TryGetValue(key, out LinkedListNode<(MeasuredTextKey Key, TextContentMetrics Metrics)>? cached))
             {
                 _measuredLru.Remove(cached);
@@ -91,7 +92,7 @@ internal sealed class ControlCoordinator : IDisposable
             }
 
             TextContentMetrics metrics = provider(text, fontFamily, fontSize, wrap, weight,
-                includeBaseline: includeBaseline);
+                includeBaseline: includeBaseline, spacing: spacing);
             var node = _measuredLru.AddFirst((key, metrics));
             _measured.Add(key, node);
             if (_measured.Count > MaximumMeasuredTextCacheEntries)
@@ -549,8 +550,8 @@ internal sealed class ControlCoordinator : IDisposable
         if (!IsCurrentDragElementEligible(element)) return false;
         if (_usesBlockLayout)
         {
-            if (_completedBlockLayout is not { } layout || !layout.TryGetDisplayBounds(element, out LayoutBox box) ||
-                !layout.TryGetClip(element, out _)) return false;
+            if (_completedBlockLayout is not { } layout ||
+                !TryGetProjectedGeometry(layout, element, out LayoutBox box, out _)) return false;
             bounds = box.BorderBox;
             return true;
         }
@@ -581,8 +582,8 @@ internal sealed class ControlCoordinator : IDisposable
         LogicalBounds clip;
         if (_usesBlockLayout)
         {
-            if (_completedBlockLayout is not { } layout || !layout.TryGetDisplayBounds(element, out LayoutBox box) ||
-                !layout.TryGetClip(element, out clip)) return false;
+            if (_completedBlockLayout is not { } layout ||
+                !TryGetProjectedGeometry(layout, element, out LayoutBox box, out clip)) return false;
             bounds = box.BorderBox;
         }
         else
@@ -609,12 +610,12 @@ internal sealed class ControlCoordinator : IDisposable
         if (_usesBlockLayout)
         {
             if (_completedBlockLayout is not { } layout) return false;
-            IReadOnlyList<UiElement> drawOrder = layout.DrawOrder;
+            IReadOnlyList<UiElement> drawOrder = GetCurrentDrawOrder(layout);
             for (int i = drawOrder.Count - 1; i >= 0; i--)
             {
                 UiElement candidate = drawOrder[i];
                 if (UiElement.IsPassiveInputDescendant(candidate) ||
-                    !layout.TryGetDisplayBounds(candidate, out LayoutBox box) || !layout.TryGetClip(candidate, out LogicalBounds candidateClip) ||
+                    !TryGetProjectedGeometry(layout, candidate, out LayoutBox box, out LogicalBounds candidateClip) ||
                     !box.BorderBox.Contains(x, y) || !candidateClip.Contains(x, y) ||
                     !IsCurrentDragElementEligible(candidate)) continue;
                 element = candidate; bounds = box.BorderBox; clip = candidateClip; return true;
@@ -1686,7 +1687,7 @@ internal sealed class ControlCoordinator : IDisposable
         if (_disposed || !_usesBlockLayout || owner.IsDisposed || !owner.IsEnabled ||
             !_elements.Contains(owner, ReferenceEqualityComparer.Instance) || !IsInRoot(owner) ||
             owner.OwnerThreadId != _ownerThreadId || _completedBlockLayout is not { } layout ||
-            !layout.TryGetDisplayBounds(owner, out LayoutBox box) || !layout.TryGetClip(owner, out clip) || !IsVisible(owner)) return false;
+            !TryGetProjectedGeometry(layout, owner, out LayoutBox box, out clip) || !IsVisible(owner)) return false;
         bounds = box.BorderBox;
         double left = Math.Max(bounds.X, Math.Max(clip.X, _viewport.X));
         double top = Math.Max(bounds.Y, Math.Max(clip.Y, _viewport.Y));
@@ -1739,6 +1740,81 @@ internal sealed class ControlCoordinator : IDisposable
         }
     }
 
+    internal DisplayTransform GetDisplayTransform(UiElement element)
+    {
+        VerifyOwnerThread();
+        return _usesBlockLayout && _completedBlockLayout is { } layout
+            ? layout.GetDisplayTransform(element)
+            : DisplayTransform.Identity;
+    }
+
+    private static DisplayTransform GetDisplayTransform(BlockLayoutResult layout, UiElement element) =>
+        layout.GetDisplayTransform(element);
+
+    internal bool TryGetProjectedContentBounds(Control control, out LogicalBounds contentBounds)
+    {
+        VerifyOwnerThread();
+        contentBounds = default;
+        if (_disposed || control.IsDisposed || !IsInRoot(control) || !HasPlacement(control)) return false;
+        LogicalBounds sourceContent = GetContentBounds(control);
+        contentBounds = GetDisplayTransform(control).Map(sourceContent);
+        return IsFiniteBounds(contentBounds);
+    }
+
+    private static bool TryGetProjectedGeometry(BlockLayoutResult layout, UiElement element,
+        out LayoutBox bounds, out LogicalBounds clip)
+    {
+        bounds = default;
+        clip = default;
+        return layout.TryGetProjectedBounds(element, out bounds) && layout.TryGetProjectedClip(element, out clip);
+    }
+
+    private bool TryGetSourcePointer(UiElement owner, double hostX, double hostY,
+        out double sourceX, out double sourceY, BlockLayoutResult? layout = null)
+    {
+        DisplayTransform transform = layout is null ? GetDisplayTransform(owner) : GetDisplayTransform(layout, owner);
+        if (!transform.IsInvertible || !double.IsFinite(hostX) || !double.IsFinite(hostY))
+        {
+            sourceX = sourceY = 0;
+            return false;
+        }
+
+        (sourceX, sourceY) = transform.InverseMap(hostX, hostY);
+        return double.IsFinite(sourceX) && double.IsFinite(sourceY);
+    }
+
+    internal bool TryGetSourcePointerForOwner(UiElement owner, double hostX, double hostY,
+        out double sourceX, out double sourceY) => TryGetSourcePointer(owner, hostX, hostY, out sourceX, out sourceY);
+
+    internal bool TryGetSourceBoundsForOwner(UiElement owner, LogicalBounds hostBounds,
+        out LogicalBounds sourceBounds, BlockLayoutResult? layout = null)
+    {
+        DisplayTransform transform = layout is null ? GetDisplayTransform(owner) : GetDisplayTransform(layout, owner);
+        if (!transform.IsInvertible)
+        {
+            sourceBounds = default;
+            return false;
+        }
+
+        sourceBounds = transform.InverseMap(hostBounds);
+        return double.IsFinite(sourceBounds.X) && double.IsFinite(sourceBounds.Y) &&
+            double.IsFinite(sourceBounds.Width) && double.IsFinite(sourceBounds.Height);
+    }
+
+    private bool TryGetLocalPointer(UiElement owner, double hostX, double hostY, LogicalBounds sourceContent,
+        out double localX, out double localY, BlockLayoutResult? layout = null)
+    {
+        if (!TryGetSourcePointer(owner, hostX, hostY, out double sourceX, out double sourceY, layout))
+        {
+            localX = localY = 0;
+            return false;
+        }
+
+        localX = sourceX - sourceContent.X;
+        localY = sourceY - sourceContent.Y;
+        return true;
+    }
+
     internal (double X, double Y)? ObservedPointer
     {
         get
@@ -1780,8 +1856,8 @@ internal sealed class ControlCoordinator : IDisposable
         LogicalBounds foundBounds, foundClip;
         if (_usesBlockLayout)
         {
-            if (_completedBlockLayout is not { } layout || !layout.TryGetDisplayBounds(control, out LayoutBox box) ||
-                !layout.TryGetClip(control, out foundClip)) return false;
+            if (_completedBlockLayout is not { } layout ||
+                !TryGetProjectedGeometry(layout, control, out LayoutBox box, out foundClip)) return false;
             foundBounds = box.BorderBox;
         }
         else
@@ -1808,8 +1884,8 @@ internal sealed class ControlCoordinator : IDisposable
         if (_disposed || !HasCompletedObservationLayout || element.IsDisposed || !IsInRoot(element)) return false;
         if (_usesBlockLayout)
         {
-            if (_completedBlockLayout is not { } layout || !layout.TryGetDisplayBounds(element, out LayoutBox box) ||
-                !layout.TryGetClip(element, out clip)) return false;
+            if (_completedBlockLayout is not { } layout ||
+                !TryGetProjectedGeometry(layout, element, out LayoutBox box, out clip)) return false;
             bounds = box.BorderBox;
         }
         else
@@ -1830,10 +1906,28 @@ internal sealed class ControlCoordinator : IDisposable
         VerifyOwnerThread();
         contentBounds = visibleClip = default;
         if (control.ResolvePointerGestureTarget() is not { } owner || !owner.CanUseTextPointerAutoScroll()) return false;
-        if (!TryGetDisplayPlacement(control, out _, out LogicalBounds clip) || TabView.TryGetHiddenPageOwner(this, control, out _)) return false;
+        LogicalBounds clip;
+        if (_usesBlockLayout)
+        {
+            if (_completedBlockLayout is not { } layout ||
+                !layout.TryGetProjectedClip(control, out LogicalBounds projectedClip)) return false;
+            DisplayTransform transform = GetDisplayTransform(layout, control);
+            if (!transform.IsInvertible) return false;
+            clip = transform.InverseMap(projectedClip.Intersect(_viewport));
+        }
+        else
+        {
+            ControlPlacement? placement = _manualPlacements.Where(value => ReferenceEquals(value.Control, control))
+                .Select(value => (ControlPlacement?)value).FirstOrDefault();
+            if (placement is not { } found) return false;
+            DisplayTransform transform = GetDisplayTransform(control);
+            if (!transform.IsInvertible) return false;
+            clip = IntersectBounds(found.Clip, transform.InverseMap(_viewport));
+        }
+        if (TabView.TryGetHiddenPageOwner(this, control, out _)) return false;
 
         LogicalBounds content = GetContentBounds(control);
-        LogicalBounds visible = IntersectBounds(IntersectBounds(clip, _viewport), content);
+        LogicalBounds visible = IntersectBounds(clip, content);
         if (!double.IsFinite(content.X) || !double.IsFinite(content.Y) ||
             !double.IsFinite(content.Width) || !double.IsFinite(content.Height) ||
             !double.IsFinite(visible.X) || !double.IsFinite(visible.Y) ||
@@ -2592,6 +2686,7 @@ internal sealed class ControlCoordinator : IDisposable
         EnsureCurrent();
         bool requestsNextFrame = false;
         Func<bool> captureIsCurrent = () => !_disposed;
+        bool hasBlurSampling = false;
 
         bool HasVisibleContent(LogicalBounds bounds, LogicalBounds clip)
         {
@@ -2604,6 +2699,10 @@ internal sealed class ControlCoordinator : IDisposable
         {
             long legacyRevision = _modelRevision;
             var legacy = new CapturedControl[_placements.Count];
+            IReadOnlyList<CapturedOpacityGroup> rootOpacityGroups = CaptureOpacityGroups(_root,
+                fallbackBounds: _hasHostViewport ? _viewport : null,
+                fallbackClip: _hasHostViewport ? _viewport : null);
+            hasBlurSampling |= rootOpacityGroups.Any(group => group.HasBlurSampling);
             try
             {
                 for (var i = 0; i < _placements.Count; i++)
@@ -2658,13 +2757,18 @@ internal sealed class ControlCoordinator : IDisposable
                     }
                     if (_modelRevision != legacyRevision)
                         throw new InvalidOperationException("The UI tree changed during drawing capture; retry the paint.");
+                    IReadOnlyList<CapturedOpacityGroup> opacityGroups = CaptureOpacityGroups(placement.Control,
+                        fallbackBounds: placement.Bounds, fallbackClip: placement.Clip);
+                    hasBlurSampling |= opacityGroups.Any(group => group.HasBlurSampling);
+                    if (opacityGroups.Any(group => group.RequiresIsolation) && !placement.Control.SupportsOpacityGroups)
+                        throw new NotSupportedException("This control cannot be drawn inside a CSS opacity, filter, or backdrop-filter group.");
                     CapturedBoxDecoration? decoration = visible
                         ? compiledButtonFace ? DrawingStyleCapture.CaptureBoxDecoration(placement.Control, suppressThemeFace: true)
                             : null
                         : null;
                     legacy[i] = new CapturedControl(drawing,
                         placement.Bounds, contentBounds, decoration, placement.Control.CaptureForceDrawWhenOffscreen, placement.Clip,
-                        placement.Control);
+                        placement.Control, OpacityGroups: opacityGroups);
                 }
                 LogicalBounds surfaceBounds = _hasHostViewport ? _viewport : default;
                 var surface = new CapturedControl(null, surfaceBounds, surfaceBounds,
@@ -2672,9 +2776,9 @@ internal sealed class ControlCoordinator : IDisposable
                         new CapturedBorderEdge(0, null), new CapturedBorderEdge(0, null),
                         new CapturedBorderEdge(0, null), new CapturedBorderEdge(0, null),
                         BackgroundImage: GetEffective(_root, StyleProperties.BackgroundImage)),
-                    false, surfaceBounds);
+                    false, surfaceBounds, OpacityGroups: rootOpacityGroups);
                 return new ControlFrame(legacy, [surface, .. legacy], _visualSerial,
-                    requestsNextFrame ? null : GetCaretDamageCandidate(),
+                    requestsNextFrame || hasBlurSampling ? null : GetCaretDamageCandidate(),
                     _presentationTransitions.HasActiveTransitions, requestsNextFrame);
             }
             catch (Exception captureError)
@@ -2689,20 +2793,75 @@ internal sealed class ControlCoordinator : IDisposable
         var placedControls = _blockPlacementMembers!;
         long revision = _modelRevision;
         BlockLayoutResult layoutSnapshot = _completedBlockLayout!;
+        bool rootHasDrawingGroup = _root.TryGetEffectiveStyle(StyleProperties.Opacity,
+                out EffectiveStyle<double> rootOpacity) && rootOpacity.Value < 1 ||
+            _root.TryGetEffectiveStyle(StyleProperties.FilterBlur, out EffectiveStyle<double?> rootFilter) &&
+                rootFilter.Value is not null ||
+            _root.TryGetEffectiveStyle(StyleProperties.BackdropFilterBlur, out EffectiveStyle<double?> rootBackdrop) &&
+                rootBackdrop.Value is not null;
         try
         {
-            foreach (LayoutPaintEntry entry in layoutSnapshot.PaintOrder)
+            foreach (LayoutPaintEntry entry in GetCurrentPaintOrder(layoutSnapshot))
             {
-                if (entry.Marker is { } marker) CaptureMarker(marker, entry.Clip);
-                else if (entry.Element is { } element) CaptureNode(element, entry);
-                else if (entry.Inline is { } inline) CaptureInline(inline, entry.Bounds, entry.Clip);
+                int firstDrawOrderIndex = drawOrder.Count;
+                int firstCapturedControlIndex = capturedControls?.Count ?? 0;
+                DisplayTransform displayTransform = layoutSnapshot.GetDisplayTransform(entry.Owner);
+                IReadOnlyList<CapturedOpacityGroup> opacityGroups = layoutSnapshot.HasDrawingGroupContexts || rootHasDrawingGroup
+                    ? CaptureOpacityGroups(entry.Owner, layoutSnapshot,
+                        fallbackBounds: _hasHostViewport ? _viewport : null,
+                        fallbackClip: _hasHostViewport ? _viewport : null)
+                    : Array.Empty<CapturedOpacityGroup>();
+                double filterSupportX = FilterSupport(opacityGroups, horizontal: true);
+                double filterSupportY = FilterSupport(opacityGroups, horizontal: false);
+                LayoutPaintEntry projectedEntry = filterSupportX > 0 || filterSupportY > 0
+                    ? layoutSnapshot.ProjectFilterPaintEntry(entry,
+                        _hasHostViewport ? _viewport : entry.Clip,
+                        filterSupportX, filterSupportY)
+                    : layoutSnapshot.ProjectEntry(entry);
+                LayoutPaintEntry captureEntry = entry;
+                if (!ReferenceEquals(projectedEntry, entry))
+                {
+                    LogicalBounds visibleHostClip = projectedEntry.Clip;
+                    LogicalBounds visibleHostAncestorClip = projectedEntry.AncestorClip;
+                    if (_hasHostViewport && filterSupportX <= 0 && filterSupportY <= 0)
+                    {
+                        visibleHostClip = visibleHostClip.Intersect(_viewport);
+                        visibleHostAncestorClip = visibleHostAncestorClip.Intersect(_viewport);
+                    }
+                    LogicalBounds sourceClip = displayTransform.IsInvertible
+                        ? displayTransform.InverseMap(visibleHostClip)
+                        : default;
+                    LogicalBounds sourceAncestorClip = displayTransform.IsInvertible
+                        ? displayTransform.InverseMap(visibleHostAncestorClip)
+                        : default;
+                    captureEntry = entry with { Clip = sourceClip, AncestorClip = sourceAncestorClip };
+                }
+                if (entry.Marker is { } marker) CaptureMarker(marker, captureEntry.Clip);
+                else if (entry.Element is { } element) CaptureNode(element, captureEntry);
+                else if (entry.Inline is { } inline) CaptureInline(inline, entry.Bounds, captureEntry.Clip);
+
+                if (!displayTransform.IsIdentity)
+                {
+                    for (int index = firstDrawOrderIndex; index < drawOrder.Count; index++)
+                        drawOrder[index] = drawOrder[index] with { Transform = displayTransform };
+                    if (capturedControls is not null)
+                        for (int index = firstCapturedControlIndex; index < capturedControls.Count; index++)
+                            capturedControls[index] = capturedControls[index] with { Transform = displayTransform };
+                }
+
+                hasBlurSampling |= opacityGroups.Any(group => group.HasBlurSampling);
+                if (entry.Owner is Control opacityControl &&
+                    opacityGroups.Any(group => group.RequiresIsolation) && !opacityControl.SupportsOpacityGroups)
+                    throw new NotSupportedException("This control cannot be drawn inside a CSS opacity, filter, or backdrop-filter group.");
+                for (int index = firstDrawOrderIndex; index < drawOrder.Count; index++)
+                    drawOrder[index] = drawOrder[index] with { OpacityGroups = opacityGroups };
             }
             if (ActiveTabTransferTarget is { IsDisposed: false } transferTarget &&
                 transferTarget.CaptureTransferCue(this, layoutSnapshot, _hasHostViewport, _viewport,
                     _pointerInside, _pointerX, _pointerY) is { } cue) drawOrder.Add(cue);
             if (_modelRevision != revision) throw new InvalidOperationException("The UI tree changed during drawing capture; retry the paint.");
             ControlFrame frame = ControlFrame.FromOwnedLists(capturedControls, drawOrder, _visualSerial,
-                requestsNextFrame ? null : GetCaretDamageCandidate(),
+                requestsNextFrame || hasBlurSampling ? null : GetCaretDamageCandidate(),
                 _presentationTransitions.HasActiveTransitions, requestsNextFrame);
             if (presentationCapture)
                 _previousPresentationDrawOrderCapacity = GetDrawOrderCapacity(drawOrder.Count);
@@ -2721,6 +2880,78 @@ internal sealed class ControlCoordinator : IDisposable
             return Math.Max(4, checked((int)System.Numerics.BitOperations.RoundUpToPowerOf2((uint)count)));
         }
 
+        static IReadOnlyList<CapturedOpacityGroup> CaptureOpacityGroups(UiElement owner,
+            BlockLayoutResult? layout = null, LogicalBounds? fallbackBounds = null,
+            LogicalBounds? fallbackClip = null)
+        {
+            static double ScaleBlur(double? blur, double scale)
+            {
+                if (blur is not { } sigma || sigma <= 0 || scale <= 0) return 0;
+                double maximum = double.MaxValue / 3;
+                if (!double.IsFinite(scale) || sigma > maximum / scale) return maximum;
+                return sigma * scale;
+            }
+
+            List<CapturedOpacityGroup>? groups = null;
+            for (UiElement? current = owner; current is not null; current = current.Parent as UiElement)
+            {
+                double opacity = current.TryGetEffectiveStyle(StyleProperties.Opacity,
+                    out EffectiveStyle<double> opacityStyle) ? opacityStyle.Value : 1;
+                double? filter = current.TryGetEffectiveStyle(StyleProperties.FilterBlur,
+                    out EffectiveStyle<double?> filterStyle) ? filterStyle.Value : null;
+                double? backdrop = current.TryGetEffectiveStyle(StyleProperties.BackdropFilterBlur,
+                    out EffectiveStyle<double?> backdropStyle) ? backdropStyle.Value : null;
+                if (opacity >= 1 && filter is null && backdrop is null) continue;
+
+                DisplayTransform transform = layout?.GetDisplayTransform(current) ?? DisplayTransform.Identity;
+                bool hasFallbackGeometry = current is UiRoot ||
+                    layout is null && ReferenceEquals(current, owner);
+                double filterX = ScaleBlur(filter, Math.Abs(transform.ScaleX));
+                double filterY = ScaleBlur(filter, Math.Abs(transform.ScaleY));
+                double backdropX = ScaleBlur(backdrop, Math.Abs(transform.ScaleX));
+                double backdropY = ScaleBlur(backdrop, Math.Abs(transform.ScaleY));
+                RoundedBoxContour panel = default;
+                LogicalBounds? clip = null;
+                if (layout is not null && layout.TryGetDisplayBounds(current, out LayoutBox displayBox))
+                {
+                    BorderRadii radii = DrawingStyleCapture.GetBorderRadii(current);
+                    RoundedBoxContour sourcePanel = RoundedBoxContour.FromRadii(
+                        displayBox.BorderBox, radii);
+                    panel = sourcePanel.Map(transform);
+                    if (filter is not null)
+                    {
+                        if (layout.TryGetProjectedFilterClip(current, out LogicalBounds filterClip)) clip = filterClip;
+                    }
+                    else if (layout.TryGetProjectedAncestorClip(current, out LogicalBounds projectedClip)) clip = projectedClip;
+                }
+                else if (fallbackBounds is { } bounds && hasFallbackGeometry)
+                    panel = RoundedBoxContour.FromRadii(bounds, DrawingStyleCapture.GetBorderRadii(current));
+
+                if (clip is null && filter is null && fallbackClip is { } defaultClip && hasFallbackGeometry) clip = defaultClip;
+
+                groups ??= [];
+                groups.Add(new CapturedOpacityGroup(current, opacity, filterX, filterY,
+                    backdropX, backdropY, panel, clip));
+            }
+            if (groups is null) return Array.Empty<CapturedOpacityGroup>();
+
+            groups.Reverse();
+            return groups;
+        }
+
+        static double FilterSupport(IReadOnlyList<CapturedOpacityGroup> groups, bool horizontal)
+        {
+            double support = 0;
+            foreach (CapturedOpacityGroup group in groups)
+            {
+                double amount = horizontal ? group.FilterX : group.FilterY;
+                double next = support + amount * 3;
+                support = double.IsFinite(next) ? next : double.MaxValue;
+            }
+
+            return support;
+        }
+
         void CaptureNode(UiElement element, LayoutPaintEntry entry)
         {
             LogicalBounds clip = entry.Clip;
@@ -2728,22 +2959,33 @@ internal sealed class ControlCoordinator : IDisposable
             {
                 bool visible = IsVisible(element) &&
                     (element is not Control decorationControl || decorationControl.IsCaptureEligible(layoutSnapshot));
-                bool faceIntersects = !presentationCapture || entry.Bounds.Intersects(clip);
+                BoxShadow? shadow = GetEffective(element, StyleProperties.BoxShadow);
+                bool faceIntersects = !presentationCapture || shadow is { }
+                    ? !presentationCapture || BoxShadowPainter.InkBounds(entry.Bounds, shadow).Intersects(entry.AncestorClip)
+                    : entry.Bounds.Intersects(clip);
                 CapturedBoxDecoration? decoration = visible && faceIntersects
                     ? DrawingStyleCapture.CaptureBoxDecoration(element,
                         suppressThemeFace: DrawingStyleCapture.UsesCompiledButtonFace(element),
                         layoutSnapshot: layoutSnapshot, borderBounds: entry.Bounds) : null;
                 if (decoration is not null)
-                    drawOrder.Add(new CapturedControl(null, entry.Bounds, default, decoration, false, clip));
+                    drawOrder.Add(new CapturedControl(null, entry.Bounds, default, decoration, false, entry.AncestorClip));
+                else if (visible &&
+                    (element.TryGetEffectiveStyle(StyleProperties.BackdropFilterBlur,
+                        out EffectiveStyle<double?> backdrop) && backdrop.Value is > 0 ||
+                     element.TryGetEffectiveStyle(StyleProperties.FilterBlur,
+                        out EffectiveStyle<double?> filter) && filter.Value is > 0))
+                    drawOrder.Add(new CapturedControl(null, entry.Bounds, default, null, false, entry.AncestorClip));
                 if (visible && element.CanDrawFocusOutline &&
                     element.TryGetEffectiveStyle(StyleProperties.Outline, out EffectiveStyle<OutlineStyle?> outlineStyle) &&
                     element.ResolveFocusOutline(outlineStyle.Value, outlineStyle.Source) is { Width: > 0 } outline)
                 {
+                    if (outline.Colour is null)
+                        outline = outline with { Colour = GetEffective(element, StyleProperties.Color) };
                     double offset = GetEffective(element, StyleProperties.OutlineOffset);
                     if (offset >= 0)
                     {
-                        double radius = GetEffective(element, StyleProperties.BorderRadius);
-                        if (radius > 0) CaptureRoundedOutline(outline, offset, radius, entry.Bounds, entry.AncestorClip);
+                        BorderRadii radii = DrawingStyleCapture.GetBorderRadii(element);
+                        if (radii.IsRounded) CaptureRoundedOutline(outline, offset, radii, entry.Bounds, entry.AncestorClip);
                         else CaptureOutline(outline, offset, entry.Bounds, entry.AncestorClip);
                     }
                 }
@@ -2916,10 +3158,16 @@ internal sealed class ControlCoordinator : IDisposable
         }
         }
 
-        void CaptureRoundedOutline(OutlineStyle outline, double offset, double radius,
+        void CaptureRoundedOutline(OutlineStyle outline, double offset, BorderRadii radii,
             LogicalBounds bounds, LogicalBounds clip)
         {
             if (clip.Width <= 0 || clip.Height <= 0 || bounds.Width <= 0 || bounds.Height <= 0) return;
+            if (!radii.IsUniform)
+            {
+                CaptureMixedRoundedOutline(outline, offset, radii, bounds, clip);
+                return;
+            }
+            double radius = radii.TopLeft;
             double halfWidth = bounds.Width / 2, halfHeight = bounds.Height / 2;
             double centreX = bounds.X + halfWidth, centreY = bounds.Y + halfHeight;
             double baseRadius = Math.Clamp(radius, 0, Math.Min(halfWidth, halfHeight));
@@ -2951,10 +3199,56 @@ internal sealed class ControlCoordinator : IDisposable
 
             var drawing = new RoundedOutlineDrawing(centreX - envelope.X, centreY - envelope.Y,
                 outerHalfWidth, outerHalfHeight, outerRadius, innerHalfWidth, innerHalfHeight, innerRadius,
-                outline.Width, outerContains, outline.Colour);
+                outline.Width, outerContains, outline.Colour!.Value);
             drawOrder.Add(new CapturedControl(drawing, envelope,
                 new LogicalBounds(0, 0, envelope.Width, envelope.Height), null, false, clip));
         }
+
+        void CaptureMixedRoundedOutline(OutlineStyle outline, double offset, BorderRadii radii,
+            LogicalBounds bounds, LogicalBounds clip)
+        {
+            double xOffset = Math.Max(offset, -bounds.Width / 2d);
+            double yOffset = Math.Max(offset, -bounds.Height / 2d);
+            double innerWidth = Math.Max(0, SaturatingAdd(bounds.Width, xOffset * 2));
+            double innerHeight = Math.Max(0, SaturatingAdd(bounds.Height, yOffset * 2));
+            double innerX = SaturatingSubtract(bounds.X, xOffset);
+            double innerY = SaturatingSubtract(bounds.Y, yOffset);
+            double outerWidth = SaturatingAdd(innerWidth, outline.Width * 2);
+            double outerHeight = SaturatingAdd(innerHeight, outline.Width * 2);
+            double outerX = SaturatingSubtract(innerX, outline.Width);
+            double outerY = SaturatingSubtract(innerY, outline.Width);
+            if (!double.IsFinite(innerX) || !double.IsFinite(innerY) ||
+                !double.IsFinite(innerWidth) || !double.IsFinite(innerHeight) ||
+                !double.IsFinite(outerX) || !double.IsFinite(outerY) ||
+                !double.IsFinite(outerWidth) || !double.IsFinite(outerHeight)) return;
+
+            var innerBounds = new LogicalBounds(innerX, innerY, innerWidth, innerHeight);
+            var outerBounds = new LogicalBounds(outerX, outerY, outerWidth, outerHeight);
+            RoundedBoxContour baseContour = RoundedBoxContour.FromRadii(bounds, radii);
+            var innerRadii = OffsetRadii(baseContour, offset);
+            var outerRadii = OffsetRadii(baseContour, SaturatingAdd(offset, outline.Width));
+            RoundedBoxContour inner = RoundedBoxContour.FromRadii(innerBounds, innerRadii);
+            RoundedBoxContour outer = RoundedBoxContour.FromRadii(outerBounds, outerRadii);
+            LogicalBounds visibleBounds = outerBounds.Intersect(clip);
+            if (visibleBounds.Width <= 0 || visibleBounds.Height <= 0) return;
+
+            var envelope = visibleBounds;
+            outer = outer.Translate(-envelope.X, -envelope.Y);
+            inner = inner.Translate(-envelope.X, -envelope.Y);
+            var drawing = new ContourOutlineDrawing(outer, inner, outline.Colour!.Value);
+            drawOrder.Add(new CapturedControl(drawing, envelope,
+                new LogicalBounds(0, 0, envelope.Width, envelope.Height), null, false, clip));
+        }
+
+        static BorderRadii OffsetRadii(RoundedBoxContour contour, double offset) => new(
+            OffsetRadius(contour.TopLeft.Horizontal, offset),
+            OffsetRadius(contour.TopRight.Horizontal, offset),
+            OffsetRadius(contour.BottomRight.Horizontal, offset),
+            OffsetRadius(contour.BottomLeft.Horizontal, offset));
+
+        static double OffsetRadius(double radius, double offset) => radius == 0
+            ? 0
+            : Math.Max(0, SaturatingAdd(radius, offset));
 
         static double SaturatingAdd(double left, double right)
         {
@@ -2995,14 +3289,14 @@ internal sealed class ControlCoordinator : IDisposable
         void CaptureFocusOutline(CapturedFocusOutline? outline, LogicalBounds clip)
         {
             if (outline is not { } captured) return;
-            if (captured.Radius > 0)
-                CaptureRoundedOutline(captured.Outline, captured.Offset, captured.Radius, captured.Bounds, clip);
+            if (captured.Radii.IsRounded)
+                CaptureRoundedOutline(captured.Outline, captured.Offset, captured.Radii, captured.Bounds, clip);
             else
                 CaptureOutline(captured.Outline, captured.Offset, captured.Bounds, clip, captured.FarEdgeColour);
         }
 
         void CaptureOutline(OutlineStyle outline, double offset, LogicalBounds bounds, LogicalBounds clip,
-            RgbColor? bottomColour = null)
+            RgbaColor? bottomColour = null)
         {
             if (clip.Width == 0 || clip.Height == 0) return;
             double xOffset = Math.Max(offset, -bounds.Width / 2d);
@@ -3022,7 +3316,7 @@ internal sealed class ControlCoordinator : IDisposable
             innerTop = Math.Clamp(innerTop, outerTop, outerBottom);
             innerBottom = Math.Clamp(innerBottom, outerTop, outerBottom);
 
-            var drawing = new RectangleDrawing(outline.Colour);
+            var drawing = new RectangleDrawing(outline.Colour!.Value);
             CaptureStrip(outerLeft, outerTop, outerRight, innerTop);
             if (bottomColour is { } farEdgeColour)
                 CaptureStripWithDrawing(new RectangleDrawing(farEdgeColour), outerLeft, innerBottom, outerRight, outerBottom);
@@ -3050,7 +3344,7 @@ internal sealed class ControlCoordinator : IDisposable
 
         PreparedInlineDrawing CapturePreparedInlineContent(PreparedInlineParagraph inline)
         {
-            RgbColor[] palette = inline.Owners.Select(owner => owner.TryGetEffectiveStyle(StyleProperties.Color, out EffectiveStyle<RgbColor> effective)
+            RgbaColor[] palette = inline.Owners.Select(owner => owner.TryGetEffectiveStyle(StyleProperties.Color, out EffectiveStyle<RgbaColor> effective)
                 ? effective.Value : StyleProperties.Color.InitialValue).ToArray();
             RgbaColor?[] backgrounds = inline.Owners.Select(owner => owner.TryGetEffectiveStyle(StyleProperties.BackgroundColor, out EffectiveStyle<RgbaColor?> effective)
                 ? effective.Value : StyleProperties.BackgroundColor.InitialValue).ToArray();
@@ -3069,7 +3363,7 @@ internal sealed class ControlCoordinator : IDisposable
         void CaptureMarker(PreparedListMarker marker, LogicalBounds clip)
         {
             if (!IsVisible(marker.Owner) || presentationCapture && !marker.Bounds.Intersects(clip)) return;
-            RgbColor colour = GetEffective(marker.Owner, StyleProperties.Color);
+            RgbaColor colour = GetEffective(marker.Owner, StyleProperties.Color);
             var bounds = marker.Bounds;
             drawOrder.Add(new CapturedControl(new PreparedLabelDrawing(marker.Text, colour), bounds,
                 new LogicalBounds(0, 0, bounds.Width, bounds.Height), null, false, clip));
@@ -3148,7 +3442,7 @@ internal sealed class ControlCoordinator : IDisposable
     {
         VerifyOwnerThread();
         if (_disposed) return;
-        _presentationTransitions.Advance(timestamp);
+        if (_presentationTransitions.Advance(timestamp)) _root.NotifyChanged(UiChangeKind.Layout);
     }
 
     internal void CancelTransitions()
@@ -3163,7 +3457,7 @@ internal sealed class ControlCoordinator : IDisposable
         ThrowIfDisposed();
         EnsureCurrent();
         if (element.IsDisposed || element.OwnerThreadId != _ownerThreadId || !IsInRoot(element) ||
-            _completedBlockLayout is not { } layout || !layout.TryGetDisplayBounds(element, out LayoutBox box))
+            _completedBlockLayout is not { } layout || !layout.TryGetProjectedBounds(element, out LayoutBox box))
         {
             bounds = default;
             return false;
@@ -3180,8 +3474,8 @@ internal sealed class ControlCoordinator : IDisposable
         if (_disposed || completedLayoutOnly && !HasCompletedObservationLayout) return false;
         if (!completedLayoutOnly) EnsureCurrent();
         if (_disposed || element.IsDisposed || element.OwnerThreadId != _ownerThreadId || !IsInRoot(element) ||
-            _completedBlockLayout is not { } layout || !layout.TryGetDisplayBounds(element, out LayoutBox box) ||
-            !layout.TryGetClip(element, out clip) || !IsVisible(element))
+            _completedBlockLayout is not { } layout || !TryGetProjectedGeometry(layout, element, out LayoutBox box, out clip) ||
+            !IsVisible(element))
         { bounds = clip = default; return false; }
         bounds = box.BorderBox;
         clip = clip.Intersect(_viewport);
@@ -3197,8 +3491,8 @@ internal sealed class ControlCoordinator : IDisposable
             element.HasDetachingNodeInSubtree() || !IsInRoot(element) ||
             !_elements.Contains(element, ReferenceEqualityComparer.Instance)) return false;
         BlockLayoutResult? layout = candidate ?? _completedBlockLayout;
-        if (layout is null || !layout.TryGetDisplayBounds(element, out LayoutBox foundBox) ||
-            !layout.TryGetClip(element, out LogicalBounds foundClip) || !IsVisible(element) ||
+        if (layout is null || !TryGetProjectedGeometry(layout, element, out LayoutBox foundBox,
+                out LogicalBounds foundClip) || !IsVisible(element) ||
             candidate is not null && element is Control control && !IsPointerOperationTargetVisibleInCandidate(control))
             return false;
         box = foundBox;
@@ -3234,8 +3528,8 @@ internal sealed class ControlCoordinator : IDisposable
     private bool TryGetCurrentPreviewBounds(UiElement element, out LogicalBounds bounds, out LogicalBounds clip)
     {
         if (element.IsDisposed || element.OwnerThreadId != _ownerThreadId || !IsInRoot(element) ||
-            _completedBlockLayout is not { } layout || !layout.TryGetDisplayBounds(element, out LayoutBox box) ||
-            !layout.TryGetClip(element, out clip) || !IsVisible(element))
+            _completedBlockLayout is not { } layout ||
+            !TryGetProjectedGeometry(layout, element, out LayoutBox box, out clip) || !IsVisible(element))
         {
             bounds = clip = default;
             return false;
@@ -3616,10 +3910,14 @@ internal sealed class ControlCoordinator : IDisposable
                 _hasHostViewport, _viewport, this);
         }
         UiElement? ownedInputPressTargetBeforeHover = hitBeforeHoverElement?.ResolvePressTarget();
-        object? ownedInputPressAdmissionBeforeHover = ownedInputPressTargetBeforeHover is Button
-            ? ownedButtonDecision.Receipt is OwnedButtonInputPressAdmission ? ownedButtonDecision.Receipt : null
-            : ownedInputPressTargetBeforeHover?.CaptureInputPressAdmission(
-                this, pointer: true, x, y, shift, control, alt, super);
+        object? ownedInputPressAdmissionBeforeHover = null;
+        if (ownedInputPressTargetBeforeHover is Button)
+            ownedInputPressAdmissionBeforeHover = ownedButtonDecision.Receipt is OwnedButtonInputPressAdmission
+                ? ownedButtonDecision.Receipt : null;
+        else if (ownedInputPressTargetBeforeHover is { } inputTarget &&
+            TryGetSourcePointer(inputTarget, x, y, out double inputSourceX, out double inputSourceY))
+            ownedInputPressAdmissionBeforeHover = inputTarget.CaptureInputPressAdmission(
+                this, pointer: true, inputSourceX, inputSourceY, shift, control, alt, super);
         ObserveInputPointerTarget(hitBeforeHover, !shift && !control && !alt && !super);
         bool OwnedInputPressAdmissionCurrent(bool afterFocus) => ownedInputPressTargetBeforeHover is null ||
             ownedInputPressTargetBeforeHover.IsInputPressAdmissionCurrent(ownedInputPressAdmissionBeforeHover, this, afterFocus);
@@ -3656,9 +3954,13 @@ internal sealed class ControlCoordinator : IDisposable
         Control? hit = hitElement as Control;
         if (!ReferenceEquals(hitElement, hitBeforeHoverElement) || (hitElement?.AttachmentVersion ?? 0) != hitAttachmentVersionBeforeHover) return true;
         _activeDisableRevisionStamp = pressDisableStamp;
+        LogicalBounds? hostedContentBounds = hit is null ? null : GetContentBounds(hit);
+        bool hostedPointerIsInsideContent = hostedContentBounds is { } sourceBounds &&
+            TryGetLocalPointer(hit!, x, y, sourceBounds, out double hostedLocalX, out double hostedLocalY) &&
+            hostedLocalX >= 0 && hostedLocalY >= 0 && hostedLocalX < sourceBounds.Width && hostedLocalY < sourceBounds.Height;
         if (_pendingHostedPointerCancellation is null && hit is IControlPointerGestureTarget hostedPointer && hostedPointer.HasPointerPressedHandler &&
             IsEnabled(hit) && IsVisibleForInput(hit) && IsPlacementHit(hit, x, y) &&
-            GetContentBounds(hit).Contains(x, y) && ReferenceEquals(HitTest(x, y, pointerAction: true), hit))
+            hostedPointerIsInsideContent && ReferenceEquals(HitTest(x, y, pointerAction: true), hit))
         {
             Control originalHit = hit;
             long originalAttachment = hit.AttachmentVersion;
@@ -3669,7 +3971,10 @@ internal sealed class ControlCoordinator : IDisposable
                 !Nullable.Equals(_activeDisableRevisionStamp, originalDisableStamp) ||
                 originalDisableStamp is { IsCurrent: false } ||
                 !hostedPointer.HasPointerPressedHandler || !IsEnabled(originalHit) || !IsVisibleForInput(originalHit) ||
-                !IsPlacementHit(originalHit, x, y) || !GetContentBounds(originalHit).Contains(x, y)) return true;
+                !IsPlacementHit(originalHit, x, y) || !TryGetLocalPointer(originalHit, x, y,
+                    GetContentBounds(originalHit), out double originalLocalX, out double originalLocalY) ||
+                originalLocalX < 0 || originalLocalY < 0 || originalLocalX >= GetContentBounds(originalHit).Width ||
+                originalLocalY >= GetContentBounds(originalHit).Height) return true;
             _hostedPointerTarget = hostedPointer;
             _hostedPointerControl = hit;
             _hostedPointerAttachment = hit.AttachmentVersion;
@@ -3678,10 +3983,15 @@ internal sealed class ControlCoordinator : IDisposable
             SetInputOwner(InputOwner.Mouse);
             long gesture = _hostedPointerGeneration = unchecked(_hostedPointerGeneration + 1);
             LogicalBounds contentBounds = GetContentBounds(hit);
+            if (!TryGetLocalPointer(hit, x, y, contentBounds, out double localX, out double localY))
+            {
+                CancelInput(reconciliation: true);
+                return true;
+            }
             try
             {
                 _hostedPointerCallbackDepth++;
-                try { hostedPointer.RaisePointerPressed(x - contentBounds.X, y - contentBounds.Y); }
+                try { hostedPointer.RaisePointerPressed(localX, localY); }
                 finally { _hostedPointerCallbackDepth--; }
                 EnsureCurrentForHostedPointer();
                 if (IsHostedPointerGesture(hostedPointer, gesture) && !IsCurrentHostedPointerTarget())
@@ -3842,6 +4152,11 @@ internal sealed class ControlCoordinator : IDisposable
                 bounds = GetContentBounds(pointerTarget);
                 pointerTarget.PreparePointerGeometry(bounds, _prepareTextBox, _prepareEditor, () => !_disposed);
             }
+            if (!TryGetSourcePointer(pointerTarget, x, y, out double sourceX, out double sourceY))
+            {
+                CancelInput(reconciliation: true);
+                return true;
+            }
             if (!PressSourceCurrent() || !ReferenceEquals(pointerTarget, pointerGestureTargetBeforeHover) ||
                 !pointerTarget.IsPointerGestureAdmissionCurrent(pointerInteractionRevisionBeforeHover))
             { return true; }
@@ -3851,7 +4166,7 @@ internal sealed class ControlCoordinator : IDisposable
                 textBounds == bounds)
             {
                 clip = textClip;
-                ownerClickInfo = pointerTarget.PreparePointerClickInfo(clickInfo, x, y, bounds, clip,
+                ownerClickInfo = pointerTarget.PreparePointerClickInfo(clickInfo, sourceX, sourceY, bounds, clip,
                     !shift && !control && !alt && !super);
                 if (!ReferenceEquals(HitTest(x, y), pointerTarget)) ownerClickInfo = null;
             }
@@ -3859,8 +4174,8 @@ internal sealed class ControlCoordinator : IDisposable
                 ownerClickInfo is not null && ReferenceEquals(previousWordClickOwner, pointerTarget) &&
                 previousClick.Attachment == pointerTarget.AttachmentVersion &&
                 unchecked(currentClick.Timestamp - previousClick.ClickInfo.Timestamp) <= previousClick.ClickInfo.TimeLimitMilliseconds &&
-                Math.Abs(x - previousClick.X) <= previousClick.ClickInfo.RadiusX &&
-                Math.Abs(y - previousClick.Y) <= previousClick.ClickInfo.RadiusY;
+                Math.Abs(sourceX - previousClick.X) <= previousClick.ClickInfo.RadiusX &&
+                Math.Abs(sourceY - previousClick.Y) <= previousClick.ClickInfo.RadiusY;
             SetInputOwner(InputOwner.Mouse);
             long identity = pointerTarget.GetPointerGestureIdentity(pressSequence, _interactionGeneration);
             _activeControl = pointerTarget;
@@ -3880,7 +4195,7 @@ internal sealed class ControlCoordinator : IDisposable
             try
             {
                 pointerInteractionStarted = pointerTarget.BeginPointerInteraction(identity,
-                    rootStamp, x, y, bounds, rootAdmission, gestureCurrent, publishPointerPath, resolvePointerBounds,
+                    rootStamp, sourceX, sourceY, bounds, rootAdmission, gestureCurrent, publishPointerPath, resolvePointerBounds,
                     ownerClickInfo, shift, clip, wordClickSecondClick);
             }
             catch (Exception beginError)
@@ -3951,10 +4266,16 @@ internal sealed class ControlCoordinator : IDisposable
             {
                 Control hostedControl = _hostedPointerControl!;
                 LogicalBounds bounds = GetContentBounds(hostedControl);
+                if (!TryGetLocalPointer(hostedControl, x, y, bounds,
+                    out double localX, out double localY))
+                {
+                    CancelInput(reconciliation: true);
+                    return;
+                }
                 try
                 {
                     _hostedPointerCallbackDepth++;
-                    try { hostedPointer.RaisePointerMoved(x - bounds.X, y - bounds.Y); }
+                    try { hostedPointer.RaisePointerMoved(localX, localY); }
                     finally { _hostedPointerCallbackDepth--; }
                     EnsureCurrentForHostedPointer();
                     if (IsHostedPointerGesture(hostedPointer, gesture) && !IsCurrentHostedPointerTarget())
@@ -4171,11 +4492,16 @@ internal sealed class ControlCoordinator : IDisposable
                 rootStamp, interactionBeforeEnsure, disableStampBeforeEnsure) &&
                 IsCurrent(gestureOwner, pointerGestureAttachment);
             bool moved = false;
+            if (!TryGetSourcePointer(gestureOwner, x, y, out double sourceX, out double sourceY))
+            {
+                CancelInput(reconciliation: true);
+                return;
+            }
             try
             {
                 moved = pointerGestureCaptureAdvanced && !gestureOwner.IsDisposed &&
                     gestureOwner.MovePointerInteraction(pointerGestureIdentity,
-                    () => new(_inputRevision, _keyboardFocusRevision), x, y, bounds,
+                    () => new(_inputRevision, _keyboardFocusRevision), sourceX, sourceY, bounds,
                     () => gestureOwner.PreparePointerGeometry(bounds, _prepareTextBox, _prepareEditor, () => !_disposed),
                     PreparationCurrent, GestureCurrent, GlobalLayoutStable, _changed);
             }
@@ -4335,6 +4661,12 @@ internal sealed class ControlCoordinator : IDisposable
             if (!IsCurrentHostedPointerTarget()) { CancelInput(reconciliation: true); return; }
             Control hostedControl = _hostedPointerControl!;
             LogicalBounds bounds = GetContentBounds(hostedControl);
+            if (!TryGetLocalPointer(hostedControl, x, y, bounds,
+                out double localX, out double localY))
+            {
+                CancelInput(reconciliation: true);
+                return;
+            }
             _hostedPointerTarget = null;
             _hostedPointerControl = null;
             _hostedPointerAttachment = 0;
@@ -4344,7 +4676,7 @@ internal sealed class ControlCoordinator : IDisposable
             SetInputOwner(InputOwner.None);
             Exception? failure = null;
             try { _releaseContentPointerCapture?.Invoke(); } catch (Exception error) { failure = error; }
-            try { hostedPointer.RaisePointerReleased(x - bounds.X, y - bounds.Y); }
+            try { hostedPointer.RaisePointerReleased(localX, localY); }
             catch (Exception error) { failure = failure is null ? error : new AggregateException(failure, error); }
             if (failure is not null) System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(failure).Throw();
             return;
@@ -4455,6 +4787,17 @@ internal sealed class ControlCoordinator : IDisposable
         long releasedPointerGestureIdentity = pointerGestureIdentityBeforeEnsure;
         LogicalBounds releasedPointerGestureBounds = releasedPointerGestureOwner is null
             ? default : GetContentBounds(releasedPointerGestureOwner);
+        double releasedSourceX = x;
+        double releasedSourceY = y;
+        bool releasedPointerHasSourcePoint = releasedPointerGestureOwner is null ||
+            TryGetSourcePointer(releasedPointerGestureOwner, x, y, out releasedSourceX, out releasedSourceY);
+        if (!releasedPointerHasSourcePoint && releasedPointerGestureOwner is not null)
+        {
+            CancelInput(reconciliation: true);
+            return;
+        }
+        double pointerReleaseX = releasedPointerGestureOwner is null ? x : releasedSourceX;
+        double pointerReleaseY = releasedPointerGestureOwner is null ? y : releasedSourceY;
         bool preparedPointerGestureRelease = false;
         if (releasedPointerGestureOwner is { IsDisposed: false } releaseOwner &&
             disableStampBeforeEnsure?.IsCurrent == true &&
@@ -4464,7 +4807,7 @@ internal sealed class ControlCoordinator : IDisposable
         {
             preparedPointerGestureRelease = releaseOwner.PreparePointerGestureRelease(releasedPointerGestureIdentity,
                 new(inputRevisionBeforeCleanup, focusRevisionBeforeCleanup),
-                x, y, releasedPointerGestureBounds);
+                pointerReleaseX, pointerReleaseY, releasedPointerGestureBounds);
         }
         _activeButton = null;
         if (pointerGestureCaptureBeforeRelease is { } releasedPointerGestureCapture &&
@@ -4516,13 +4859,13 @@ internal sealed class ControlCoordinator : IDisposable
                     completedPointerOwner.HasPointerWordClickPress(releasedPointerGestureIdentity) &&
                     PointerGestureReleaseCurrent(completedPointerOwner) && _keyboardFocused &&
                     ReferenceEquals(_focusedControl, completedPointerOwner) &&
-                    _focusedAttachmentVersion == releasedAttachmentVersion && wordClip.Contains(x, y) &&
-                    completedPointerOwner.IsPointerWithinContent(x, y, wordBounds) &&
+                    _focusedAttachmentVersion == releasedAttachmentVersion && wordClip.Contains(pointerReleaseX, pointerReleaseY) &&
+                    completedPointerOwner.IsPointerWithinContent(pointerReleaseX, pointerReleaseY, wordBounds) &&
                     ReferenceEquals(HitTest(x, y), completedPointerOwner))
                     currentWordBounds = wordBounds;
             }
             if (!completedPointerOwner.IsDisposed)
-                completedPointerOwner.CompletePointerInteractionRelease(releasedPointerGestureIdentity, x, y,
+                completedPointerOwner.CompletePointerInteractionRelease(releasedPointerGestureIdentity, pointerReleaseX, pointerReleaseY,
                     currentWordBounds, () => disableStampBeforeEnsure?.IsCurrent == true &&
                         PointerGestureReleaseCurrent(completedPointerOwner) && IsCurrent(completedPointerOwner, releasedAttachmentVersion));
             if (completedPointerOwner.HasPointerWordClickCandidate && PointerGestureReleaseCurrent(completedPointerOwner) &&
@@ -5783,7 +6126,10 @@ internal sealed class ControlCoordinator : IDisposable
         if (_usesBlockLayout)
         {
             if (_completedBlockLayout is not { } layout || !layout.TryGetDisplayBounds(element, out LayoutBox box) ||
-                !layout.TryGetClip(element, out clip)) return false;
+                !layout.TryGetProjectedClip(element, out LogicalBounds projectedClip)) return false;
+            DisplayTransform transform = GetDisplayTransform(layout, element);
+            if (!transform.IsInvertible) return false;
+            clip = transform.InverseMap(projectedClip);
             borderBounds = box.BorderBox;
             contentBounds = box.ContentBox;
             return true;
@@ -6028,9 +6374,10 @@ internal sealed class ControlCoordinator : IDisposable
         if (_usesBlockLayout)
         {
             BlockLayoutResult? layout = candidate ?? _completedBlockLayout;
-            if (layout is null || !layout.TryGetDisplayBounds(target, out LayoutBox box) ||
-                !layout.TryGetClip(target, out LogicalBounds clip)) return false;
-            geometry = new(box.BorderBox, box.ContentBox, clip);
+            if (layout is null || !TryGetProjectedGeometry(layout, target, out LayoutBox box,
+                    out LogicalBounds clip)) return false;
+            if (!layout.TryGetDisplayBounds(target, out LayoutBox sourceBox)) return false;
+            geometry = new(box.BorderBox, sourceBox.ContentBox, clip);
         }
         else
         {
@@ -6064,10 +6411,10 @@ internal sealed class ControlCoordinator : IDisposable
         if (_usesBlockLayout)
         {
             BlockLayoutResult? layout = candidate ?? _completedBlockLayout;
-            if (layout is null || !layout.TryGetDisplayBounds(target, out LayoutBox box) ||
-                !layout.TryGetClip(target, out clip)) return false;
-            bounds = box.BorderBox;
-            drawingBounds = box.ContentBox;
+            if (layout is null || !TryGetProjectedGeometry(layout, target, out LayoutBox projectedBox,
+                    out clip) || !layout.TryGetDisplayBounds(target, out LayoutBox sourceBox)) return false;
+            bounds = projectedBox.BorderBox;
+            drawingBounds = sourceBox.ContentBox;
         }
         else
         {
@@ -6231,7 +6578,9 @@ internal sealed class ControlCoordinator : IDisposable
         {
             long hitAttachment = originalHit.AttachmentVersion;
             long ownerAttachment = publicOwner.AttachmentVersion;
-            var args = new UiPointerWheelEventArgs(x - ownerContentBounds.X, y - ownerContentBounds.Y,
+            if (!TryGetLocalPointer(publicOwner, x, y, ownerContentBounds,
+                    out double localX, out double localY)) return;
+            var args = new UiPointerWheelEventArgs(localX, localY,
                 unit == PointerWheelDeltaUnit.Detents ? -horizontal : horizontal,
                 unit == PointerWheelDeltaUnit.Detents ? -vertical : vertical,
                 unit, shift, control, alt, super);
@@ -6242,9 +6591,13 @@ internal sealed class ControlCoordinator : IDisposable
                 !IsCurrentPointerWheelTarget(originalHit, hitAttachment, publicOwner, ownerAttachment,
                 stockTarget, x, y)) return;
         }
-        if (stockTarget is not null && (unit == PointerWheelDeltaUnit.Detents
-                ? stockTarget.HandlePointerWheel(this, x, y, horizontal, vertical, shift)
-                : stockTarget.HandlePointerWheelDistance(this, x, y, horizontal, vertical, shift))) return;
+        if (stockTarget is not null)
+        {
+            if (!TryGetSourcePointer(stockTarget, x, y, out double sourceX, out double sourceY)) return;
+            if (unit == PointerWheelDeltaUnit.Detents
+                    ? stockTarget.HandlePointerWheel(this, sourceX, sourceY, horizontal, vertical, shift)
+                    : stockTarget.HandlePointerWheelDistance(this, sourceX, sourceY, horizontal, vertical, shift)) return;
+        }
         double dx = unit == PointerWheelDeltaUnit.Detents ? -horizontal * ScrollBar.WheelStep : horizontal;
         double dy = unit == PointerWheelDeltaUnit.Detents ? -vertical * ScrollBar.WheelStep : vertical;
         if (shift && horizontal == 0) { dx = dy; dy = 0; }
@@ -6304,8 +6657,8 @@ internal sealed class ControlCoordinator : IDisposable
         for (UiElement? current = hit; current is not null; current = current.Parent as UiElement)
         {
             if (current is Control control && ContainsCurrentControl(control) && HasPlacement(control) &&
-                layout.TryGetDisplayBounds(control, out LayoutBox box) && box.BorderBox.Contains(x, y) &&
-                layout.TryGetClip(control, out LogicalBounds clip) && clip.Contains(x, y))
+                TryGetProjectedGeometry(layout, control, out LayoutBox box, out LogicalBounds clip) &&
+                box.BorderBox.Contains(x, y) && clip.Contains(x, y))
             {
                 stockTarget = control;
                 break;
@@ -6377,8 +6730,7 @@ internal sealed class ControlCoordinator : IDisposable
             if (!ContainsCurrentElement(current) || !IsInRoot(current)) continue;
             if (!layout.TryGetScrollState(current, out var state)) continue;
             if (state.ModeX != OverflowMode.Auto && state.ModeY != OverflowMode.Auto) continue;
-            if (!layout.TryGetDisplayBounds(current, out LayoutBox box) ||
-                !layout.TryGetClip(current, out LogicalBounds clip)) continue;
+            if (!TryGetProjectedGeometry(layout, current, out LayoutBox box, out LogicalBounds clip)) continue;
             if (!clip.Contains(x, y) || !box.ContentBox.Contains(x, y)) continue;
             if (!current.IsScrollInputEnabled(this) || !current.CanScroll(dx, dy)) continue;
 
@@ -6776,9 +7128,11 @@ internal sealed class ControlCoordinator : IDisposable
             target.IsCollectionActivationAllowed;
         CustomControlPointerPosition? pointerPosition = owner == InputOwner.Mouse &&
             target is Control pointerTarget && x is double pointerX && y is double pointerY
-                ? ToCustomPointerPosition(pointerTarget, pointerX, pointerY)
+                ? TryGetCustomPointerPosition(pointerTarget, pointerX, pointerY, out CustomControlPointerPosition position)
+                    ? position : null
                 : null;
-        bool activateForDispatch = pathCurrent && ActivationCurrent();
+        bool activateForDispatch = pathCurrent && ActivationCurrent() &&
+            (owner != InputOwner.Mouse || target is not Control || pointerPosition is not null);
         bool previousPointerClick = _completingPointerClick;
         _completingPointerClick = owner == InputOwner.Mouse && activateForDispatch;
         try
@@ -6788,10 +7142,18 @@ internal sealed class ControlCoordinator : IDisposable
         finally { _completingPointerClick = previousPointerClick; }
     }
 
-    private CustomControlPointerPosition ToCustomPointerPosition(Control target, double x, double y)
+    private bool TryGetCustomPointerPosition(Control target, double x, double y,
+        out CustomControlPointerPosition position)
     {
         LogicalBounds bounds = GetContentBounds(target);
-        return new CustomControlPointerPosition(x - bounds.X, y - bounds.Y, bounds.Width, bounds.Height);
+        if (!TryGetLocalPointer(target, x, y, bounds, out double localX, out double localY))
+        {
+            position = default;
+            return false;
+        }
+
+        position = new CustomControlPointerPosition(localX, localY, bounds.Width, bounds.Height);
+        return true;
     }
     internal void CancelInputAndClearHover()
     {
@@ -7288,6 +7650,9 @@ internal sealed class ControlCoordinator : IDisposable
     private CaretDamageCandidate? GetCaretDamageCandidate()
     {
         if (_caretDamageCandidate is not { } candidate || !IsCurrentCaretDamageCandidate(candidate)) return null;
+        if (_usesBlockLayout && _completedBlockLayout is { } layout &&
+            !layout.GetDisplayTransform(candidate.Control).IsIdentity)
+            return null;
         return candidate;
     }
 
@@ -8228,7 +8593,7 @@ internal sealed class ControlCoordinator : IDisposable
         bool contentOriginChanged = previousTargetBounds.ContentBox.X != publishedTargetBounds.ContentBox.X ||
             previousTargetBounds.ContentBox.Y != publishedTargetBounds.ContentBox.Y;
         if (contentOriginChanged)
-            ObserveResolvedPointerPosition(target, _pointerX, _pointerY, publishedTargetBounds.ContentBox);
+            ObserveResolvedPointerPosition(target, _pointerX, _pointerY, publishedTargetBounds.ContentBox, publishedLayout);
     }
 
     private BlockLayoutResult CalculateBlockLayout(LogicalBounds viewport,
@@ -9059,9 +9424,11 @@ internal sealed class ControlCoordinator : IDisposable
         if (!viewport.IsScrollInputEnabled(this) || !IsInRoot(viewport) ||
             !ContainsCurrentElement(viewport) ||
             !layout.TryGetDisplayBounds(bar, out LayoutBox barBox) ||
-            !layout.TryGetClip(bar, out LogicalBounds barClip) ||
+            !layout.TryGetProjectedClip(bar, out LogicalBounds projectedBarClip) ||
+            !TryGetSourceBoundsForOwner(bar, projectedBarClip, out LogicalBounds barClip, layout) ||
             !layout.TryGetDisplayBounds(viewport, out LayoutBox viewportBox) ||
-            !layout.TryGetClip(viewport, out LogicalBounds viewportClip) ||
+            !layout.TryGetProjectedClip(viewport, out LogicalBounds projectedViewportClip) ||
+            !TryGetSourceBoundsForOwner(viewport, projectedViewportClip, out LogicalBounds viewportClip, layout) ||
             !layout.TryGetScrollState(viewport, out var scrollState)) return false;
 
         return bar.TryCreatePointerGeometry(viewport, barBox.ContentBox, barClip, viewportBox.ContentBox, viewportClip,
@@ -9095,12 +9462,19 @@ internal sealed class ControlCoordinator : IDisposable
         return hovered;
     }
 
+    private IReadOnlyList<LayoutPaintEntry> GetCurrentPaintOrder(BlockLayoutResult layout) =>
+        layout.GetCurrentPaintOrder(_root);
+
+    private IReadOnlyList<UiElement> GetCurrentDrawOrder(BlockLayoutResult layout) =>
+        layout.GetCurrentDrawOrder(_root);
+
     private UiElement? FindHoverTarget(BlockLayoutResult layout, double x, double y)
     {
-        IReadOnlyList<LayoutPaintEntry> paintOrder = layout.PaintOrder;
+        IReadOnlyList<LayoutPaintEntry> paintOrder = GetCurrentPaintOrder(layout);
         for (int index = paintOrder.Count - 1; index >= 0; index--)
         {
-            LayoutPaintEntry entry = paintOrder[index];
+            LayoutPaintEntry sourceEntry = paintOrder[index];
+            LayoutPaintEntry entry = layout.ProjectEntry(sourceEntry);
             if (!entry.Bounds.Contains(x, y) || !entry.Clip.Contains(x, y)) continue;
 
             if (entry.Marker is { } marker && IsCurrentHoverElement(marker.Owner) && IsVisible(marker.Owner))
@@ -9108,7 +9482,7 @@ internal sealed class ControlCoordinator : IDisposable
 
             if (entry.Inline is { } inline)
             {
-                if (FindInlineHoverOwner(layout, inline, entry.Bounds.X, entry.Bounds.Y, x, y) is { } inlineTarget)
+                if (FindInlineHoverOwner(layout, inline, sourceEntry.Bounds.X, sourceEntry.Bounds.Y, x, y) is { } inlineTarget)
                     return inlineTarget;
             }
 
@@ -9119,8 +9493,8 @@ internal sealed class ControlCoordinator : IDisposable
                 return preparedTarget;
             if (candidate is { ExcludeFromPointerSelfHit: false } && !UiElement.IsPassiveInputDescendant(candidate) &&
                 IsCurrentHoverElement(candidate) && IsVisible(candidate) &&
-                layout.TryGetDisplayBounds(candidate, out LayoutBox display) && display.BorderBox.Contains(x, y) &&
-                layout.TryGetClip(candidate, out LogicalBounds candidateClip) && candidateClip.Contains(x, y)) return candidate;
+                layout.TryGetProjectedBounds(candidate, out LayoutBox display) && display.BorderBox.Contains(x, y) &&
+                layout.TryGetProjectedClip(candidate, out LogicalBounds candidateClip) && candidateClip.Contains(x, y)) return candidate;
         }
         return null;
     }
@@ -9132,9 +9506,10 @@ internal sealed class ControlCoordinator : IDisposable
         {
             UiElement owner = inline.Owners[ownerIndex];
             if (UiElement.IsPassiveInputDescendant(owner) || !IsCurrentHoverElement(owner) || !IsVisible(owner) ||
-                !layout.TryGetClip(owner, out LogicalBounds clip) || !clip.Contains(x, y) ||
+                !layout.TryGetProjectedClip(owner, out LogicalBounds clip) || !clip.Contains(x, y) ||
                 !inline.Text.Fragments.TryGetValue(ownerIndex, out IReadOnlyList<LogicalBounds>? fragments)) continue;
-            if (fragments.Any(fragment => LayoutBox.Shift(fragment, originX, originY).Contains(x, y))) return owner;
+            DisplayTransform transform = GetDisplayTransform(layout, owner);
+            if (fragments.Any(fragment => transform.Map(LayoutBox.Shift(fragment, originX, originY)).Contains(x, y))) return owner;
         }
         return null;
     }
@@ -9174,7 +9549,7 @@ internal sealed class ControlCoordinator : IDisposable
                 out LayoutBox targetBox) ? targetBox.ContentBox :
                 target is Control targetControl ? GetContentBounds(targetControl) : null;
             if (contentBounds is { } bounds)
-                ObserveResolvedPointerPosition(target, x, y, bounds);
+                ObserveResolvedPointerPosition(target, x, y, bounds, targetLayout);
         }
         if (!continuationCurrent()) return false;
         UiElement[] elements = _elements;
@@ -9494,9 +9869,13 @@ internal sealed class ControlCoordinator : IDisposable
         return ClearHoverChanged();
     }
 
-    private static void ObserveResolvedPointerPosition(UiElement target, double x, double y, LogicalBounds contentBounds) =>
-        target.ObserveResolvedPointerPosition(new(x - contentBounds.X, y - contentBounds.Y,
+    private void ObserveResolvedPointerPosition(UiElement target, double x, double y,
+        LogicalBounds contentBounds, BlockLayoutResult? layout = null)
+    {
+        if (!TryGetSourcePointer(target, x, y, out double sourceX, out double sourceY, layout)) return;
+        target.ObserveResolvedPointerPosition(new(sourceX - contentBounds.X, sourceY - contentBounds.Y,
             contentBounds.Width, contentBounds.Height));
+    }
 
     private bool ClearHoverChanged()
     {
@@ -9515,6 +9894,24 @@ internal sealed class ControlCoordinator : IDisposable
     private Control? HitTest(double x, double y, bool pointerAction = false)
     {
         if (_hasHostViewport && !_viewport.Contains(x, y)) return null;
+        if (_usesBlockLayout && _completedBlockLayout is { } layout)
+        {
+            IReadOnlyList<LayoutPaintEntry> paintOrder = GetCurrentPaintOrder(layout);
+            for (int index = paintOrder.Count - 1; index >= 0; index--)
+            {
+                LayoutPaintEntry entry = layout.ProjectEntry(paintOrder[index]);
+                if (!entry.ContentOnly || entry.Element is not Control control ||
+                    !entry.Bounds.Contains(x, y) || !entry.Clip.Contains(x, y) ||
+                    !layout.TryGetProjectedClip(control, out LogicalBounds clip) || !clip.Contains(x, y) ||
+                    UiElement.IsPassiveInputDescendant(control) ||
+                    control.IsDisposed || control.IsDetaching || !control.IsAttached ||
+                    !IsVisibleForInput(control) || pointerAction && !control.IsPrimaryActionHitTarget ||
+                    !HasPlacement(control)) continue;
+                return control;
+            }
+            return null;
+        }
+
         for (var i = _placements.Count - 1; i >= 0; i--)
         {
             var placement = _placements[i];
@@ -9536,14 +9933,15 @@ internal sealed class ControlCoordinator : IDisposable
         {
             bool completedPlacementsAreCurrent = ReferenceEquals(GetCompletedBlockLayout(), layout) &&
                 ReferenceEquals(_placements, layout.Placements) && _blockPlacementMembers is not null;
-            for (int index = layout.PaintOrder.Count - 1; index >= 0; index--)
+            IReadOnlyList<LayoutPaintEntry> paintOrder = GetCurrentPaintOrder(layout);
+            for (int index = paintOrder.Count - 1; index >= 0; index--)
             {
-                LayoutPaintEntry entry = layout.PaintOrder[index];
+                LayoutPaintEntry entry = layout.ProjectEntry(paintOrder[index]);
                 if (entry.Element is not { } candidate || ReferenceEquals(candidate, _root) ||
                     UiElement.IsPassiveInputDescendant(candidate) ||
                     entry.ContentOnly && candidate is not Control ||
                     !entry.Bounds.Contains(x, y) || !entry.Clip.Contains(x, y) || !IsVisible(candidate) ||
-                    !layout.TryGetClip(candidate, out LogicalBounds clip) || !clip.Contains(x, y)) continue;
+                    !layout.TryGetProjectedClip(candidate, out LogicalBounds clip) || !clip.Contains(x, y)) continue;
                 if (candidate is Control control)
                 {
                     if (!control.IsPrimaryActionHitTarget) continue;
@@ -9576,8 +9974,8 @@ internal sealed class ControlCoordinator : IDisposable
         return ContainsCurrentElement(target) && target.IsEnabled && target.IsInputEligible &&
             ReferenceEquals(target.ResolvePressTarget(), target) &&
             _usesBlockLayout && _completedBlockLayout is { } layout &&
-            layout.TryGetDisplayBounds(target, out LayoutBox bounds) && IsFiniteBounds(bounds.BorderBox) &&
-            layout.TryGetClip(target, out LogicalBounds clip) && IsFiniteBounds(clip);
+                TryGetProjectedGeometry(layout, target, out LayoutBox bounds, out LogicalBounds clip) &&
+            IsFiniteBounds(bounds.BorderBox) && IsFiniteBounds(clip);
     }
 
     private bool IsCurrentOrdinaryPressHit(UiElement target, long attachment, DisableRevisionStamp? disableStamp,
@@ -9586,8 +9984,9 @@ internal sealed class ControlCoordinator : IDisposable
         if (!IsCurrentOrdinaryPressTarget(target, attachment, disableStamp) ||
             (_hasHostViewport && !_viewport.Contains(x, y))) return false;
         if (target is Control control) return IsPlacementHit(control, x, y);
-        if (_completedBlockLayout is not { } layout || !layout.TryGetDisplayBounds(target, out LayoutBox bounds) ||
-            !layout.TryGetClip(target, out LogicalBounds clip) || !bounds.BorderBox.Contains(x, y) || !clip.Contains(x, y))
+        if (_completedBlockLayout is not { } layout ||
+            !TryGetProjectedGeometry(layout, target, out LayoutBox bounds, out LogicalBounds clip) ||
+            !bounds.BorderBox.Contains(x, y) || !clip.Contains(x, y))
             return false;
         return ReferenceEquals(HitTestPrimaryActionElement(x, y), target);
     }
@@ -9662,9 +10061,10 @@ internal sealed class ControlCoordinator : IDisposable
         if (!double.IsFinite(x) || !double.IsFinite(y) || !viewport.Contains(x, y) || _updating || _modelDirty || _stateChanged ||
             !_usesBlockLayout || _completedBlockLayout is not { } layout)
         { target = null; return false; }
-        for (int i = layout.PaintOrder.Count - 1; i >= 0; i--)
+        IReadOnlyList<LayoutPaintEntry> paintOrder = GetCurrentPaintOrder(layout);
+        for (int i = paintOrder.Count - 1; i >= 0; i--)
         {
-            LayoutPaintEntry entry = layout.PaintOrder[i];
+            LayoutPaintEntry entry = layout.ProjectEntry(paintOrder[i]);
             UiElement? element = entry.Element;
             if (element is null || (entry.ContentOnly && element is not Control) || ReferenceEquals(element, _root) || !IsVisible(element) ||
                 !entry.Bounds.Contains(x, y) || !entry.Clip.Contains(x, y) || !viewport.Contains(x, y)) continue;
@@ -9960,6 +10360,11 @@ internal sealed class ControlCoordinator : IDisposable
     internal bool IsPlacementHit(Control control, double x, double y)
     {
         if (!IsVisibleForInput(control) || (_hasHostViewport && !_viewport.Contains(x, y))) return false;
+        if (_usesBlockLayout && _completedBlockLayout is { } layout)
+            return HasPlacement(control) && TryGetProjectedGeometry(layout, control,
+                out LayoutBox bounds, out LogicalBounds clip) &&
+                bounds.BorderBox.Contains(x, y) && clip.Contains(x, y);
+
         foreach (var placement in _placements)
             if (ReferenceEquals(placement.Control, control) && placement.Bounds.Contains(x, y) && placement.Clip.Contains(x, y))
                 return true;
@@ -10000,7 +10405,7 @@ internal sealed class ControlCoordinator : IDisposable
         bool HorizontalAllowed(UiElement viewport) => viewport.Parent is not UiElement owner ||
             owner.AllowsHorizontalScrollForBringIntoView(viewport);
         if (!Ready() || !isCurrent() || _completedBlockLayout is not { } layout ||
-            !layout.TryGetDisplayBounds(control, out LayoutBox initialTarget) || !IsUsable(initialTarget.BorderBox)) return false;
+            !layout.TryGetProjectedBounds(control, out LayoutBox initialTarget) || !IsUsable(initialTarget.BorderBox)) return false;
         var viewports = new List<UiElement>();
         for (UiElement? current = control.Parent as UiElement; current is not null; current = current.Parent as UiElement)
             if (layout.TryGetScrollState(current, out var state) && (state.ModeX == OverflowMode.Auto || state.ModeY == OverflowMode.Auto)) viewports.Add(current);
@@ -10023,8 +10428,9 @@ internal sealed class ControlCoordinator : IDisposable
         {
             usable = default;
             scrollState = default;
-            if (!currentLayout.TryGetDisplayBounds(viewport, out LayoutBox view) || !IsUsable(view.ContentBox) ||
-                !currentLayout.TryGetClip(viewport, out LogicalBounds clip) ||
+            DisplayTransform transform = GetDisplayTransform(currentLayout, viewport);
+            if (!transform.IsInvertible || !currentLayout.TryGetProjectedBounds(viewport, out LayoutBox view) ||
+                !IsUsable(view.ContentBox) || !currentLayout.TryGetProjectedClip(viewport, out LogicalBounds clip) ||
                 !double.IsFinite(clip.X) || !double.IsFinite(clip.Y) || !double.IsFinite(clip.Width) ||
                 !double.IsFinite(clip.Height) || !double.IsFinite(clip.Right) || !double.IsFinite(clip.Bottom) ||
                 !currentLayout.TryGetScrollState(viewport, out scrollState) ||
@@ -10035,7 +10441,7 @@ internal sealed class ControlCoordinator : IDisposable
         }
         bool TryCheckCompletedThrough(BlockLayoutResult currentLayout, int lastViewport)
         {
-            if (!currentLayout.TryGetDisplayBounds(control, out LayoutBox target) || !IsUsable(target.BorderBox)) return false;
+            if (!currentLayout.TryGetProjectedBounds(control, out LayoutBox target) || !IsUsable(target.BorderBox)) return false;
             LogicalBounds reveal = target.BorderBox;
             for (int inner = 0; inner <= lastViewport; inner++)
             {
@@ -10054,7 +10460,7 @@ internal sealed class ControlCoordinator : IDisposable
         for (int index = 0; index < viewports.Count; index++)
         {
             if (!Ready() || !isCurrent() || _completedBlockLayout is not { } currentLayout ||
-                !SameViewportChain(currentLayout) || !currentLayout.TryGetDisplayBounds(control, out LayoutBox target) ||
+                !SameViewportChain(currentLayout) || !currentLayout.TryGetProjectedBounds(control, out LayoutBox target) ||
                 !IsUsable(target.BorderBox) || !TryGetUsableViewport(currentLayout, viewports[index], out LogicalBounds usable, out var state)) return false;
             LogicalBounds reveal = target.BorderBox;
             for (int inner = 0; inner < index; inner++)
@@ -10076,7 +10482,9 @@ internal sealed class ControlCoordinator : IDisposable
             if (dx != 0 || dy != 0)
             {
                 if (!isCurrent()) return false;
-                viewports[index].ScrollBy(dx, dy);
+                DisplayTransform viewportTransform = GetDisplayTransform(currentLayout, viewports[index]);
+                if (!viewportTransform.IsInvertible) return false;
+                viewports[index].ScrollBy(dx / viewportTransform.ScaleX, dy / viewportTransform.ScaleY);
                 if (!isCurrent()) return false;
                 for (int refresh = 0; refresh < 3 && (_modelDirty || _stateChanged); refresh++)
                 {
@@ -10090,7 +10498,7 @@ internal sealed class ControlCoordinator : IDisposable
                 !SameViewportChain(refreshed) || !TryCheckCompletedThrough(refreshed, index)) return false;
         }
         return Ready() && isCurrent() && _completedBlockLayout is { } finalLayout &&
-            finalLayout.TryGetClip(control, out LogicalBounds finalClip) && IsUsable(finalClip);
+            finalLayout.TryGetProjectedClip(control, out LogicalBounds finalClip) && IsUsable(finalClip);
     }
 
     private static LogicalBounds IntersectBounds(LogicalBounds first, LogicalBounds second)

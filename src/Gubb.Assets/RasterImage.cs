@@ -27,9 +27,9 @@ public sealed class RasterImage : IconImage
     internal override double AspectRatio => (double)Width / Height;
 
     internal override DecodedRasterImage Resolve(int pixelWidth, int pixelHeight,
-        Gubb.Styling.RgbColor foreground, bool tintWithCurrentColor) => _decoded;
+        Gubb.Styling.RgbaColor foreground, bool tintWithCurrentColor) => _decoded;
 
-    internal override CapturedIcon Capture(Gubb.Styling.RgbColor foreground, bool tintWithCurrentColor = false)
+    internal override CapturedIcon Capture(Gubb.Styling.RgbaColor foreground, bool tintWithCurrentColor = false)
     {
         if (!tintWithCurrentColor) return new CapturedIcon(this, foreground);
         byte[] pixels = _decoded.RgbaPixels.ToArray();
@@ -38,6 +38,7 @@ public sealed class RasterImage : IconImage
             pixels[offset] = foreground.R;
             pixels[offset + 1] = foreground.G;
             pixels[offset + 2] = foreground.B;
+            pixels[offset + 3] = (byte)((pixels[offset + 3] * foreground.A + 127) / 255);
         }
         RasterImage tinted = FromDecoded(new DecodedRasterImage(Width, Height, pixels));
         return new CapturedIcon(tinted, foreground);

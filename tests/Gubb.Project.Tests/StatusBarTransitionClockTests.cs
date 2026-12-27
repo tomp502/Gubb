@@ -503,6 +503,53 @@ public sealed class StatusBarTransitionClockTests
     }
 
     [Test]
+    public void Control_inspection_region_uses_projected_content_and_hit_coordinates()
+    {
+        using var fixture = new ManagedWindowFixture(syntheticMeasurement: true);
+        fixture.MainTarget.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(80));
+        var probe = new InspectableButton { Id = "transformed-inspectable" };
+        probe.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        probe.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(80));
+        probe.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(40));
+        probe.LocalStyle.Set(LayoutProperties.PaddingLeft, 0d);
+        probe.LocalStyle.Set(LayoutProperties.PaddingRight, 0d);
+        probe.LocalStyle.Set(StyleProperties.Transform, new TransformList(
+            TransformOperation.Translate(TransformLength.Pixels(50), TransformLength.Pixels(0)),
+            TransformOperation.Scale(2, 1)));
+        fixture.MainTarget.AddChild(probe);
+        fixture.Window.HandleInput(coordinator => coordinator.SetKeyboardFocus(true));
+        fixture.Window.Paint();
+
+        TestingObservation observation = fixture.Window.ObserveForTesting("test-window",
+            new TestingRequest("transformed-inspectable")
+            {
+                ControlInspectionProtocol = TestingProtocol.ControlInspectionProtocolName
+            }, CancellationToken.None);
+        Assert.That(observation.Status, Is.EqualTo("ok"));
+        Assert.That(observation.Element?.Left, Is.GreaterThan(0));
+        TestingControlInspectionRegion region = observation.ControlInspection!.Regions.Single(value => value.Name == "value-hit");
+        Assert.That(region.LocalBounds.Left, Is.EqualTo(60));
+        Assert.That(region.ClippedBounds, Is.Not.Null);
+        Assert.That(region.ClippedBounds!.Width, Is.GreaterThan(0));
+
+        TestingExactTargetReference pin = observation.ExactTarget!;
+        double hitX = region.ClippedBounds.Left + region.ClippedBounds.Width / 2;
+        double hitY = region.ClippedBounds.Top + region.ClippedBounds.Height / 2;
+        TestingObservation hit = fixture.Window.ObserveForTesting("test-window",
+            new TestingRequest(null, hitX, hitY)
+            {
+                ExactTargetProtocol = TestingProtocol.ExactTargetProtocolName,
+                ExactTarget = pin,
+                ControlInspectionProtocol = TestingProtocol.ControlInspectionProtocolName,
+                ControlInspectionRegionKey = "value-hit"
+            }, CancellationToken.None);
+
+        Assert.That(hit.Status, Is.EqualTo("ok"));
+        Assert.That(hit.ControlInspectionRegionKey, Is.EqualTo("value-hit"));
+        Assert.That(hit.Element?.HitX, Is.EqualTo(hitX));
+    }
+
+    [Test]
     public void Control_inspection_region_distinguishes_missing_duplicate_and_stale_targets()
     {
         using var fixture = new ManagedWindowFixture(syntheticMeasurement: true);
@@ -619,6 +666,31 @@ public sealed class StatusBarTransitionClockTests
             coordinator.PointerReleased(admittedX, admittedY);
         });
         Assert.That(rating.Score, Is.EqualTo(4), "The admitted off-centre point must commit the requested cell through ordinary custom-control input.");
+    }
+
+    [Test]
+    public void Transformed_custom_control_activation_receives_source_local_pointer_position()
+    {
+        using var fixture = new ManagedWindowFixture(syntheticMeasurement: true);
+        fixture.MainTarget.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(80));
+        var rating = new RegionRating { Id = "transformed-rating" };
+        rating.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        rating.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(200));
+        rating.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(32));
+        rating.LocalStyle.Set(StyleProperties.Transform, new TransformList(
+            TransformOperation.Translate(TransformLength.Pixels(40), TransformLength.Pixels(0)),
+            TransformOperation.Scale(2, 1)));
+        fixture.MainTarget.AddChild(rating);
+        fixture.Window.HandleInput(coordinator => coordinator.SetKeyboardFocus(true));
+        fixture.Window.Paint();
+
+        fixture.Window.HandleInput(coordinator =>
+        {
+            Assert.That(coordinator.PointerPressed(270, 16), Is.True);
+            coordinator.PointerReleased(270, 16);
+        });
+
+        Assert.That(rating.Score, Is.EqualTo(5));
     }
 
     [Test]
@@ -1158,8 +1230,8 @@ public sealed class StatusBarTransitionClockTests
     [Test]
     public void Text_editor_observation_matches_styled_input_geometry_and_keeps_range_when_horizontal_bar_is_hidden()
     {
-        using var fixture = new ManagedWindowFixture(prepareEditor: (text, size, width, wrap, weight, runs, family) =>
-            PrepareAccessibilityEditorGeometry(text, size, width, wrap, weight, runs, family));
+        using var fixture = new ManagedWindowFixture(prepareEditor: (text, size, width, wrap, weight, runs, family, spacing) =>
+            PrepareAccessibilityEditorGeometry(text, size, width, wrap, weight, runs, family, spacing));
         var editor = new TextEditor { Id = "styled-editor", Text = new string('W', 80), WordWrap = false };
         editor.ShowHorizontalScrollBar = true;
         editor.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
@@ -1310,7 +1382,7 @@ public sealed class StatusBarTransitionClockTests
     public void Public_popup_text_box_accepts_a_measured_caret_selection_and_submits_replacement()
     {
         using var fixture = new ManagedWindowFixture(syntheticMeasurement: true,
-            prepareTextBox: (text, _, fontSize, _, _) => PrepareSingleLineTextGeometry(text, fontSize));
+            prepareTextBox: (text, _, fontSize, _, _, _) => PrepareSingleLineTextGeometry(text, fontSize));
         var anchor = CreatePopupAnchor(fixture);
         fixture.Window.Paint();
         fixture.Window.HandleInput(coordinator => coordinator.SetKeyboardFocus(true));
@@ -1667,7 +1739,7 @@ public sealed class StatusBarTransitionClockTests
     {
         var prepared = new List<(string Family, double Size, FontWeight Weight, bool NeedsBold)>();
         var preparedGeometryFamilies = new List<string?>();
-        using var fixture = new ManagedWindowFixture(prepareEditor: (text, size, _, _, _, _, fontFamily) =>
+        using var fixture = new ManagedWindowFixture(prepareEditor: (text, size, _, _, _, _, fontFamily, spacing) =>
         {
             preparedGeometryFamilies.Add(fontFamily);
             return new TextEditorGeometry(size, 10, 5, []);
@@ -2646,7 +2718,7 @@ public sealed class StatusBarTransitionClockTests
         Assert.That(CaptureToolTipBackground(fixture.Window, defaultLabel, Stopwatch.GetTimestamp()).Colour,
             Is.EqualTo(new RgbaColor(255, 248, 220, 255)), "The tooltip without owner styles keeps its fallback background colour.");
 
-        RgbColor authorColour = new(23, 51, 79);
+        RgbaColor authorColour = new(23, 51, 79, 255);
         fixture.Root.SetStyleSheets([ToolTipAuthorSheet(120, 12, 10, authorColour)]);
         Label authoredLabel = ShowToolTip(fixture, target);
         AssertToolTipLayout(authoredLabel, maxWidth: 120, left: 12, right: 10, StyleOrigin.Author,
@@ -2743,7 +2815,7 @@ public sealed class StatusBarTransitionClockTests
         long generation = CurrentToolTipGeneration(fixture.Window);
         object expiry = CurrentToolTipExpiry(fixture.Window);
 
-        fixture.Root.SetThemeStyleSheets([ToolTipAuthorSheet(180, 12, 10, new RgbColor(23, 51, 79))]);
+        fixture.Root.SetThemeStyleSheets([ToolTipAuthorSheet(180, 12, 10, new RgbaColor(23, 51, 79, 255))]);
         fixture.Window.Paint();
         Assert.That(calls, Is.EqualTo(1), "Theme and style recapture reuses the displayed string.");
         Assert.That(CurrentToolTipExpiry(fixture.Window), Is.SameAs(expiry));
@@ -2976,6 +3048,43 @@ public sealed class StatusBarTransitionClockTests
             document.Bounds.Width - 10, document.Bounds.Height - 10)));
         Assert.That((document.Text.OriginX, document.Text.OriginY),
             Is.EqualTo((document.Bounds.X + 5, document.Bounds.Y + 5)));
+    }
+
+    [Test]
+    public void Win32AccessibilityTextProjectionMapsEditorBoundsButKeepsSourceTextOrigin()
+    {
+        using var fixture = new ManagedWindowFixture(syntheticMeasurement: true,
+            prepareEditor: PrepareAccessibilityEditorGeometry);
+        var editor = new TextEditor { Text = "abcd", WordWrap = false };
+        editor.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        editor.LocalStyle.Set(LayoutProperties.BoxSizing, LayoutBoxSizing.BorderBox);
+        editor.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(120));
+        editor.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(60));
+        editor.LocalStyle.Set(StyleProperties.TextEditorFrameWidth, 5);
+        editor.LocalStyle.Set(StyleProperties.Transform, new TransformList(
+            TransformOperation.Translate(TransformLength.Pixels(30), TransformLength.Pixels(0)),
+            TransformOperation.Scale(1.5, 1)));
+        fixture.Root.AddChild(editor);
+
+        fixture.Window.Paint();
+
+        ControlCoordinator coordinator = fixture.Window.Coordinator!;
+        Assert.That(fixture.Root.TryGetLayoutBounds(editor, out LayoutBox sourceBox), Is.True);
+        DisplayTransform transform = coordinator.GetDisplayTransform(editor);
+        Assert.That(coordinator.TryGetDisplayPlacement(editor, out LogicalBounds displayedBounds,
+            out LogicalBounds displayedClip, completedLayoutOnly: true), Is.True);
+        Win32AccessibleSnapshot snapshot = new Win32AccessibilityProjection(fixture.Window,
+            new Win32AccessibilityOptions { Names = new Dictionary<UiElement, string> { [editor] = "Scaled editor" } }).Capture();
+        Win32AccessibleNode document = snapshot.Nodes.Values.Single(node =>
+            node.Role == Win32AccessibleRole.Document && node.Name == "Scaled editor");
+
+        Assert.That(document.Bounds, Is.EqualTo(displayedBounds));
+        LogicalBounds sourceTextBounds = editor.GetTextBounds(sourceBox.ContentBox);
+        Assert.That(document.Text!.TextBounds,
+            Is.EqualTo(transform.Map(sourceTextBounds).Intersect(displayedBounds.Intersect(displayedClip))));
+        Assert.That(document.Text.Transform, Is.EqualTo(transform));
+        Assert.That(document.Text.OriginX, Is.EqualTo(sourceTextBounds.X - editor.AccessibilityHorizontalScroll));
+        Assert.That(document.Text.OriginY, Is.EqualTo(sourceTextBounds.Y - editor.AccessibilityVerticalScroll));
     }
 
     [TestCase(true)]
@@ -4848,7 +4957,7 @@ public sealed class StatusBarTransitionClockTests
         var selectedInk = new RgbColor(230, 30, 20);
         var backgroundInk = new RgbColor(248, 248, 248);
         var selectionBackgroundInk = new RgbColor(190, 245, 200);
-        editor.LocalStyle.Set(StyleProperties.Color, normalInk);
+        editor.LocalStyle.Set(StyleProperties.Color, new RgbaColor(normalInk.R, normalInk.G, normalInk.B, byte.MaxValue));
         editor.LocalStyle.Set(StyleProperties.TextEditorSelectionColor, (RgbColor?)selectedInk);
         editor.LocalStyle.Set(StyleProperties.TextEditorSelectionBackgroundColor, selectionBackgroundInk);
         editor.LocalStyle.Set(StyleProperties.BackgroundColor,
@@ -5988,7 +6097,7 @@ public sealed class StatusBarTransitionClockTests
         tabs.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(250));
         tabs.ShowCloseButtons = true;
 
-        RgbColor borderColour = new(204, 32, 48);
+        RgbaColor borderColour = new(204, 32, 48, 255);
         RgbaColor pageColour = new(24, 176, 96, byte.MaxValue);
         var authoredSheet = new StyleSheet([
             new StyleRule(".gubb-tab-page-container",
@@ -6002,10 +6111,10 @@ public sealed class StatusBarTransitionClockTests
                 new StyleDeclaration<LayoutBorderStyle>(LayoutProperties.BorderRightStyle, StyleValue<LayoutBorderStyle>.From(LayoutBorderStyle.Solid)),
                 new StyleDeclaration<LayoutBorderStyle>(LayoutProperties.BorderBottomStyle, StyleValue<LayoutBorderStyle>.From(LayoutBorderStyle.Solid)),
                 new StyleDeclaration<LayoutBorderStyle>(LayoutProperties.BorderLeftStyle, StyleValue<LayoutBorderStyle>.From(LayoutBorderStyle.Solid)),
-                new StyleDeclaration<RgbColor?>(LayoutProperties.BorderTopColor, StyleValue<RgbColor?>.From(borderColour)),
-                new StyleDeclaration<RgbColor?>(LayoutProperties.BorderRightColor, StyleValue<RgbColor?>.From(borderColour)),
-                new StyleDeclaration<RgbColor?>(LayoutProperties.BorderBottomColor, StyleValue<RgbColor?>.From(borderColour)),
-                new StyleDeclaration<RgbColor?>(LayoutProperties.BorderLeftColor, StyleValue<RgbColor?>.From(borderColour)))
+                new StyleDeclaration<RgbaColor?>(LayoutProperties.BorderTopColor, StyleValue<RgbaColor?>.From(borderColour)),
+                new StyleDeclaration<RgbaColor?>(LayoutProperties.BorderRightColor, StyleValue<RgbaColor?>.From(borderColour)),
+                new StyleDeclaration<RgbaColor?>(LayoutProperties.BorderBottomColor, StyleValue<RgbaColor?>.From(borderColour)),
+                new StyleDeclaration<RgbaColor?>(LayoutProperties.BorderLeftColor, StyleValue<RgbaColor?>.From(borderColour)))
         ]);
         fixture.Root.SetStyleSheets([authoredSheet]);
         fixture.Root.AddChild(tabs);
@@ -6039,9 +6148,10 @@ public sealed class StatusBarTransitionClockTests
             "The selected close button itself must be clipped by the live header viewport.");
 
         RgbColor pagePixelColour = new(pageColour.R, pageColour.G, pageColour.B);
+        RgbColor borderPixelColour = new(borderColour.R, borderColour.G, borderColour.B);
         AssertTabSeamPixels(fixture, pageBounds, selectedHeaderVisible,
             selectedCloseVisible.Width > 0 ? selectedCloseVisible : null,
-            borderColour, pagePixelColour, renderer);
+            borderPixelColour, pagePixelColour, renderer);
 
         Button selectedCloseButton = selectedClose!;
         tabs.ShowCloseButtons = false;
@@ -6055,7 +6165,7 @@ public sealed class StatusBarTransitionClockTests
             out selectedHeaderClip), Is.True);
         selectedHeaderVisible = selectedHeaderBounds.Intersect(selectedHeaderClip);
         AssertTabSeamPixels(fixture, pageBounds, selectedHeaderVisible, null,
-            borderColour, pagePixelColour, renderer + " hidden close");
+            borderPixelColour, pagePixelColour, renderer + " hidden close");
     }
 
     public enum NativeTabOutlineTheme { GubbLight, GubbDark, WindowsXpBlue, Windows7 }
@@ -6225,7 +6335,7 @@ public sealed class StatusBarTransitionClockTests
         fixture.PaintAndDrainAccessibility();
         Assert.That(coordinator.CaptureKeyboardFocus().Control, Is.SameAs(pageEditor));
         Assert.That(targetHeader.TryGetEffectiveStyle(LayoutProperties.BorderTopColor,
-            out EffectiveStyle<RgbColor?> shiftedTitleTop), Is.True,
+            out EffectiveStyle<RgbaColor?> shiftedTitleTop), Is.True,
             $"{label}: the shifted title has a resolved top border.");
         Assert.That(shiftedTitleTop.Value, Is.EqualTo(themeFacts.SelectedRim),
             $"{label}: the shifted title's resolved selected rim is still correct before pixel capture.");
@@ -6239,9 +6349,9 @@ public sealed class StatusBarTransitionClockTests
             $"{label}: a hidden close button has no display placement.");
         Assert.That(coordinator.TryGetDisplayBounds(targetHeader, out LogicalBounds remainingBounds), Is.True);
         Assert.That(targetHeader.TryGetEffectiveStyle(LayoutProperties.BorderTopColor,
-            out EffectiveStyle<RgbColor?> remainingBorder), Is.True);
+            out EffectiveStyle<RgbaColor?> remainingBorder), Is.True);
         Assert.That(remainingBorder.Value, Is.Not.Null);
-        RgbColor expectedRightEdge = remainingBorder.Value
+        RgbaColor expectedRightEdge = remainingBorder.Value
             ?? throw new InvalidOperationException($"{label}: selected title border colour is null.");
         UiGeometrySnapshot hiddenGeometry = fixture.Window.CachedTestingGeometry
             ?? throw new InvalidOperationException($"{label}: no geometry after hiding close.");
@@ -6253,7 +6363,8 @@ public sealed class StatusBarTransitionClockTests
         double outerEdgeY = remainingBounds.Y + remainingBounds.Height / 2;
         RgbColor outerEdge = ReadScreenshotPixel(fixture, hiddenGeometry, hiddenCapture.Screenshot,
             hiddenCapture.Frame, outerEdgeX, outerEdgeY);
-        Assert.That(ColourDistance(outerEdge, expectedRightEdge), Is.LessThanOrEqualTo(48),
+        Assert.That(ColourDistance(outerEdge,
+            new RgbColor(expectedRightEdge.R, expectedRightEdge.G, expectedRightEdge.B)), Is.LessThanOrEqualTo(48),
             $"{label}: exposed title edge at ({outerEdgeX:F2}, {outerEdgeY:F2}) remained {outerEdge}; " +
             $"expected {expectedRightEdge} in the same frame as the hidden-close witness.");
     }
@@ -7084,8 +7195,8 @@ public sealed class StatusBarTransitionClockTests
     }
 
     private static TextEditorGeometry PrepareMultilineTextGeometry(string text, double fontSize,
-        double availableWidth, bool wrap, FontWeight weight = FontWeight.Normal,
-        IReadOnlyList<(int Start, int Length)>? boldRuns = null, string? fontFamily = "JetBrains Mono")
+        double availableWidth, bool wrap, FontWeight weight = default,
+        IReadOnlyList<(int Start, int Length)>? boldRuns = null, string? fontFamily = "JetBrains Mono", TextSpacing spacing = default)
     {
         const double cellWidth = 8;
         double lineHeight = fontSize * 1.25;
@@ -7241,7 +7352,7 @@ public sealed class StatusBarTransitionClockTests
     }
 
     private static void AssertToolTipLayout(Label label, double maxWidth, double left, double right,
-        StyleOrigin expectedOrigin, UiWindow owner, RgbColor? expectedColour, double expectedOuterWidth)
+        StyleOrigin expectedOrigin, UiWindow owner, RgbaColor? expectedColour, double expectedOuterWidth)
     {
         Assert.That(label.TryGetEffectiveStyle(LayoutProperties.MaxWidth, out EffectiveStyle<LayoutLength> width), Is.True);
         Assert.That(width.Value, Is.EqualTo(LayoutLength.Pixels(maxWidth)));
@@ -7267,7 +7378,7 @@ public sealed class StatusBarTransitionClockTests
 
         if (expectedColour is { } colour)
         {
-            Assert.That(label.TryGetEffectiveStyle(StyleProperties.Color, out EffectiveStyle<RgbColor> foreground), Is.True);
+            Assert.That(label.TryGetEffectiveStyle(StyleProperties.Color, out EffectiveStyle<RgbaColor> foreground), Is.True);
             Assert.That(foreground.Value, Is.EqualTo(colour));
             Assert.That(foreground.Source.Origin, Is.EqualTo(StyleOrigin.Author));
             LabelDrawing drawing = CaptureToolTipLabelDrawing(owner, label);
@@ -7300,12 +7411,12 @@ public sealed class StatusBarTransitionClockTests
             return frame.Controls.Select(item => item.Drawing).OfType<LabelDrawing>().Single(drawing => drawing.Text == label.Text);
     }
 
-    private static StyleSheet ToolTipAuthorSheet(double maxWidth, double left, double right, RgbColor colour) => new([
+    private static StyleSheet ToolTipAuthorSheet(double maxWidth, double left, double right, RgbaColor colour) => new([
         new StyleRule(".gubb-tooltip",
             new StyleDeclaration<LayoutLength>(LayoutProperties.MaxWidth, StyleValue<LayoutLength>.From(LayoutLength.Pixels(maxWidth))),
             new StyleDeclaration<double>(LayoutProperties.PaddingLeft, StyleValue<double>.From(left)),
             new StyleDeclaration<double>(LayoutProperties.PaddingRight, StyleValue<double>.From(right)),
-            new StyleDeclaration<RgbColor>(StyleProperties.Color, StyleValue<RgbColor>.From(colour)))
+            new StyleDeclaration<RgbaColor>(StyleProperties.Color, StyleValue<RgbaColor>.From(colour)))
     ]);
 
     private static (RgbaColor Colour, bool Active) CaptureToolTipBackground(UiWindow window, Label label, long timestamp)
@@ -7448,8 +7559,8 @@ public sealed class StatusBarTransitionClockTests
     }
 
     private static TextEditorGeometry PrepareAccessibilityEditorGeometry(string text, double fontSize,
-        double availableWidth, bool wrap, FontWeight weight = FontWeight.Normal,
-        IReadOnlyList<(int Start, int Length)>? boldRuns = null, string? fontFamily = "JetBrains Mono")
+        double availableWidth, bool wrap, FontWeight weight = default,
+        IReadOnlyList<(int Start, int Length)>? boldRuns = null, string? fontFamily = "JetBrains Mono", TextSpacing spacing = default)
     {
         int end = text.IndexOfAny(['\r', '\n']);
         if (end < 0) end = text.Length;
@@ -7465,10 +7576,10 @@ public sealed class StatusBarTransitionClockTests
             StyleValue<RgbaColor?>.From(new RgbaColor(38, 74, 112, 255)))),
         new StyleRule(".clock-to", new StyleDeclaration<RgbaColor?>(StyleProperties.BackgroundColor,
             StyleValue<RgbaColor?>.From(new RgbaColor(112, 74, 38, 255)))),
-        new StyleRule(".clock-transition", new StyleDeclaration<BorderRadiusTransition>(StyleProperties.Transition,
-            StyleValue<BorderRadiusTransition>.From(BorderRadiusTransition.BackgroundColorLinear(10)))),
-        new StyleRule(".clock-no-transition", new StyleDeclaration<BorderRadiusTransition>(StyleProperties.Transition,
-            StyleValue<BorderRadiusTransition>.From(BorderRadiusTransition.None)))
+        new StyleRule(".clock-transition", new StyleDeclaration<TransitionList>(StyleProperties.Transition,
+            StyleValue<TransitionList>.From(new TransitionList(new TransitionEntry(TransitionProperty.BackgroundColor, 10, TransitionEasing.Linear))))),
+        new StyleRule(".clock-no-transition", new StyleDeclaration<TransitionList>(StyleProperties.Transition,
+            StyleValue<TransitionList>.From(TransitionList.None)))
     ]);
 
     private static readonly RgbaColor ScrollHoverIdle = new(30, 50, 70, 255);
@@ -7479,8 +7590,8 @@ public sealed class StatusBarTransitionClockTests
         new StyleRule(".scroll-hover",
             new StyleDeclaration<RgbaColor?>(StyleProperties.BackgroundColor,
                 StyleValue<RgbaColor?>.From(ScrollHoverIdle)),
-            new StyleDeclaration<BorderRadiusTransition>(StyleProperties.Transition,
-                StyleValue<BorderRadiusTransition>.From(BorderRadiusTransition.BackgroundColorLinear(10)))),
+            new StyleDeclaration<TransitionList>(StyleProperties.Transition,
+                StyleValue<TransitionList>.From(new TransitionList(new TransitionEntry(TransitionProperty.BackgroundColor, 10, TransitionEasing.Linear))))),
         new StyleRule(".scroll-hover:hover",
             new StyleDeclaration<RgbaColor?>(StyleProperties.BackgroundColor,
                 StyleValue<RgbaColor?>.From(ScrollHoverTarget)))
@@ -7779,7 +7890,7 @@ public sealed class StatusBarTransitionClockTests
         }
         public TextBoxGeometryPreparer? PrepareTextBox => prepareTextBox;
         public TextContentMeasurer? MeasureText => syntheticMeasurement
-            ? (text, _, size, _, _, _, _) => new TextContentMetrics(text.Length * size * 0.5,
+            ? (text, _, size, _, _, _, _, _) => new TextContentMetrics(text.Length * size * 0.5,
                 text.Length * size * 0.5, size * 1.2)
             : null;
         public InlineTextMaxContentMeasurer? MeasureInlineMaxContent => null;
@@ -7870,7 +7981,7 @@ public sealed class StatusBarTransitionClockTests
             VerifyOwnerThread();
             CaptureCount++;
             if (CaptureCount == 1) onCapture();
-            return new RectangleDrawing(new RgbColor(1, 2, 3));
+            return new RectangleDrawing(new RgbaColor(1, 2, 3, 255));
         }
     }
 }

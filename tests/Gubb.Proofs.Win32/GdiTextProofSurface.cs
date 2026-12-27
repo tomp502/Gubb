@@ -36,7 +36,7 @@ internal sealed class GdiTextProofSurface : IDisposable
         if (family.Length > 31) throw new ArgumentOutOfRangeException(nameof(family), "Font family names are limited to 31 UTF-16 code units.");
         if (!double.IsFinite(logicalFontSize) || logicalFontSize <= 0 || logicalFontSize > 256)
             throw new ArgumentOutOfRangeException(nameof(logicalFontSize), "Logical font size must be greater than 0 and at most 256 pixels.");
-        if (weight is not FontWeight.Normal and not FontWeight.Bold) throw new ArgumentOutOfRangeException(nameof(weight));
+        if (weight != FontWeight.Normal && weight != FontWeight.Bold) throw new ArgumentOutOfRangeException(nameof(weight));
         if (dpi is 0 or > 9600) throw new ArgumentOutOfRangeException(nameof(dpi));
         if (width is <= 0 or > MaxDimension || height is <= 0 or > MaxDimension || (long)width * height > MaxPixels)
             throw new ArgumentOutOfRangeException(nameof(width), "The DIB must be at most 4096 pixels per side and 16,777,216 pixels total.");
@@ -71,7 +71,7 @@ internal sealed class GdiTextProofSurface : IDisposable
             var font = new LogFont
             {
                 Height = -pixelHeight,
-                Weight = (int)weight,
+                Weight = checked((int)weight.Value),
                 CharSet = 1,
                 Quality = 5,
                 FaceName = family

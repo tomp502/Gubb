@@ -83,10 +83,10 @@ public sealed class TextAtlasManagedPackingTests
         internal bool Oversized { get; init; }
         internal byte Marker { get; init; } = 5;
         internal int RasterizeCalls { get; private set; }
-        public ShapedText Shape(string text, int size26Dot6, string? fontFamily = null, FontWeight weight = FontWeight.Normal) => Empty;
-        public int ResolveFaceId(string? fontFamily, FontWeight weight = FontWeight.Normal) => 0;
+        public ShapedText Shape(string text, int size26Dot6, string? fontFamily = null, FontWeight weight = default) => Empty;
+        public int ResolveFaceId(string? fontFamily, FontWeight weight = default) => 0;
         public ShapedText ShapeResolved(string text, int size26Dot6, int faceId) => Empty;
-        public ShapedText ShapeLeftToRight(string text, int size26Dot6, string? fontFamily = "JetBrains Mono", FontWeight weight = FontWeight.Normal) => Empty;
+        public ShapedText ShapeLeftToRight(string text, int size26Dot6, string? fontFamily = "JetBrains Mono", FontWeight weight = default) => Empty;
         public GlyphBitmap Rasterize(uint glyph, int size26Dot6, int faceId = 0, bool italic = false)
         {
             RasterizeCalls++;

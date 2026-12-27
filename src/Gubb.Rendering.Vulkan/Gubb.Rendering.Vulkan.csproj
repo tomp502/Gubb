@@ -16,13 +16,17 @@
     <EmbeddedResource Include="$(GubbShaderOutputDirectory)/rectangle.vert.spv" LogicalName="Gubb.Rendering.Vulkan.rectangle.vert.spv" />
     <EmbeddedResource Include="$(GubbShaderOutputDirectory)/glyph.vert.spv" LogicalName="Gubb.Rendering.Vulkan.glyph.vert.spv" />
     <EmbeddedResource Include="$(GubbShaderOutputDirectory)/rectangle.frag.spv" LogicalName="Gubb.Rendering.Vulkan.rectangle.frag.spv" />
+    <EmbeddedResource Include="$(GubbShaderOutputDirectory)/blur.frag.spv" LogicalName="Gubb.Rendering.Vulkan.blur.frag.spv" />
+    <EmbeddedResource Include="$(GubbShaderOutputDirectory)/backdrop.frag.spv" LogicalName="Gubb.Rendering.Vulkan.backdrop.frag.spv" />
   </ItemGroup>
   <Target Name="CompileGubbRectangleShaders" BeforeTargets="BeforeBuild"
-          Inputs="$(MSBuildProjectDirectory)/Shaders/rectangle.vert;$(MSBuildProjectDirectory)/Shaders/glyph.vert;$(MSBuildProjectDirectory)/Shaders/rectangle.frag;$(MSBuildProjectFullPath)"
-          Outputs="$(GubbShaderOutputDirectory)/rectangle.vert.spv;$(GubbShaderOutputDirectory)/glyph.vert.spv;$(GubbShaderOutputDirectory)/rectangle.frag.spv">
+          Inputs="$(MSBuildProjectDirectory)/Shaders/rectangle.vert;$(MSBuildProjectDirectory)/Shaders/glyph.vert;$(MSBuildProjectDirectory)/Shaders/rectangle.frag;$(MSBuildProjectDirectory)/Shaders/blur.frag;$(MSBuildProjectDirectory)/Shaders/backdrop.frag;$(MSBuildProjectFullPath)"
+          Outputs="$(GubbShaderOutputDirectory)/rectangle.vert.spv;$(GubbShaderOutputDirectory)/glyph.vert.spv;$(GubbShaderOutputDirectory)/rectangle.frag.spv;$(GubbShaderOutputDirectory)/blur.frag.spv;$(GubbShaderOutputDirectory)/backdrop.frag.spv">
     <MakeDir Directories="$(GubbShaderOutputDirectory)" />
     <Exec Command="&quot;$(GubbShaderCompiler)&quot; --target-env=vulkan1.0 -O &quot;$(MSBuildProjectDirectory)/Shaders/rectangle.vert&quot; -o &quot;$(GubbShaderOutputDirectory)/rectangle.vert.spv&quot;" />
     <Exec Command="&quot;$(GubbShaderCompiler)&quot; --target-env=vulkan1.0 -O &quot;$(MSBuildProjectDirectory)/Shaders/glyph.vert&quot; -o &quot;$(GubbShaderOutputDirectory)/glyph.vert.spv&quot;" />
     <Exec Command="&quot;$(GubbShaderCompiler)&quot; --target-env=vulkan1.0 -O &quot;$(MSBuildProjectDirectory)/Shaders/rectangle.frag&quot; -o &quot;$(GubbShaderOutputDirectory)/rectangle.frag.spv&quot;" />
+    <Exec Command="&quot;$(GubbShaderCompiler)&quot; --target-env=vulkan1.0 -O &quot;$(MSBuildProjectDirectory)/Shaders/blur.frag&quot; -o &quot;$(GubbShaderOutputDirectory)/blur.frag.spv&quot;" />
+    <Exec Command="&quot;$(GubbShaderCompiler)&quot; --target-env=vulkan1.0 -O &quot;$(MSBuildProjectDirectory)/Shaders/backdrop.frag&quot; -o &quot;$(GubbShaderOutputDirectory)/backdrop.frag.spv&quot;" />
   </Target>
 </Project>

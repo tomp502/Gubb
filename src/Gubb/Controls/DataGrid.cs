@@ -478,7 +478,7 @@ public partial class DataGrid : UiElement
         internal override ControlDrawing CaptureDrawing(ControlDrawingCaptureContext context = default)
         {
             VerifyOwnerThread();
-            RgbColor foreground = TryGetEffectiveStyle(StyleProperties.Color, out EffectiveStyle<RgbColor> effective)
+            RgbaColor foreground = TryGetEffectiveStyle(StyleProperties.Color, out EffectiveStyle<RgbaColor> effective)
                 ? effective.Value : FrameworkStyleDefaults.Foreground;
             RgbaColor? background = context.SeparateBlockDecoration ? null :
                 TryGetEffectiveStyle(StyleProperties.BackgroundColor, out EffectiveStyle<RgbaColor?> fill) ? fill.Value : null;
@@ -487,7 +487,7 @@ public partial class DataGrid : UiElement
             {
                 RgbColor focusOutline = TryGetEffectiveStyle(StyleProperties.CheckBoxFocusFallbackColor, out EffectiveStyle<RgbColor> fallback)
                     ? fallback.Value : FrameworkStyleDefaults.CheckBoxFocusFallbackColorValue;
-                return new CheckBoxDrawing(Text == "true", false, context.HasFocus, foreground, focusOutline,
+                return new CheckBoxDrawing(Text == "true", false, context.HasFocus, foreground, ControlDrawing.ToOpaque(focusOutline),
                     background, DrawingStyleCapture.CaptureChoiceArtwork(this, explicitChoiceGeometry: true),
                     TryGetEffectiveStyle(StyleProperties.ChoiceMarkerSize, out EffectiveStyle<double> markerSize)
                         ? markerSize.Value : FrameworkStyleDefaults.ChoiceMarkerSizeValue,
@@ -509,7 +509,8 @@ public partial class DataGrid : UiElement
             string? family = TryGetEffectiveStyle(StyleProperties.FontFamily, out EffectiveStyle<string?> font) ? font.Value : null;
             FontWeight weight = TryGetEffectiveStyle(StyleProperties.FontWeight, out EffectiveStyle<FontWeight> fontWeight)
                 ? fontWeight.Value : FontWeight.Normal;
-            return new LabelDrawing(Text, family, fontSize, foreground, background, family, alignment, weight);
+            return new LabelDrawing(Text, family, fontSize, foreground, background, family, alignment, weight,
+                Spacing: GetEffectiveTextSpacing(fontSize));
         }
 
         internal override bool SupportsWhiteSpace(WhiteSpaceMode mode)
@@ -533,16 +534,17 @@ public partial class DataGrid : UiElement
             string? family = TryGetEffectiveStyle(StyleProperties.FontFamily, out EffectiveStyle<string?> font) ? font.Value : null;
             FontWeight weight = TryGetEffectiveStyle(StyleProperties.FontWeight, out EffectiveStyle<FontWeight> fontWeight)
                 ? fontWeight.Value : FontWeight.Normal;
+            TextSpacing spacing = GetEffectiveTextSpacing(fontSize);
             if (context.PrepareTextBox is { } prepareTextBox)
             {
-                TextEditorGeometry geometry = prepareTextBox(text, family, fontSize, isPassword: false, weight);
+                TextEditorGeometry geometry = prepareTextBox(text, family, fontSize, isPassword: false, weight: weight, spacing: spacing);
                 PreparedTextLayout literal = ToPreparedTextLayout(geometry, availableWidth);
                 return new ContentMeasurement(geometry.ContentWidth, geometry.ContentWidth,
                     Math.Max(literal.Height, _owner.LayoutMetrics.RowHeight), literal);
             }
             TextContentMeasurer measure = context.MeasureText
                 ?? throw new NotSupportedException("DataGrid cell sizing requires a text measurement provider.");
-            TextContentMetrics metrics = measure(text, family, fontSize, wrap: true, weight);
+            TextContentMetrics metrics = measure(text, family, fontSize, wrap: true, weight, spacing: spacing);
             PreparedTextLayout? prepared = PrepareLayoutContent(context, availableWidth);
             return new ContentMeasurement(metrics.MinContentWidth, metrics.MaxContentWidth,
                 Math.Max(prepared?.Height ?? metrics.LineHeight, _owner.LayoutMetrics.RowHeight), prepared);
@@ -558,10 +560,11 @@ public partial class DataGrid : UiElement
             string? family = TryGetEffectiveStyle(StyleProperties.FontFamily, out EffectiveStyle<string?> font) ? font.Value : null;
             FontWeight weight = TryGetEffectiveStyle(StyleProperties.FontWeight, out EffectiveStyle<FontWeight> fontWeight)
                 ? fontWeight.Value : FontWeight.Normal;
+            TextSpacing spacing = GetEffectiveTextSpacing(fontSize);
             if (context.PrepareTextBox is { } prepareTextBox)
-                return ToPreparedTextLayout(prepareTextBox(Text, family, fontSize, isPassword: false, weight), availableWidth);
+                return ToPreparedTextLayout(prepareTextBox(Text, family, fontSize, isPassword: false, weight: weight, spacing: spacing), availableWidth);
             string text = Text;
-            return context.PrepareText!(text, family, fontSize, availableWidth, weight);
+            return context.PrepareText!(text, family, fontSize, availableWidth, weight, spacing);
         }
 
         private static PreparedTextLayout ToPreparedTextLayout(TextEditorGeometry geometry, double availableWidth)

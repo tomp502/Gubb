@@ -46,7 +46,7 @@ internal static class UiFrameDrawing
         double titleHeight = frame.TitleHeight;
         float shade = frame.Active ? .22f : .13f;
         var surfaceColour = new RgbColor((byte)Math.Round(shade * 255), (byte)Math.Round(shade * 255), (byte)Math.Round(shade * 255));
-        RgbColor titleColour = frame.Palette?.Title ?? RgbColor.White;
+        RgbaColor titleColour = frame.Palette?.Title ?? new RgbaColor(255, 255, 255, 255);
         bool groupedCaption = frame.CaptionLayout == CaptionLayout.Grouped;
         bool authoredXpFrame = frame.Palette is { SurfacePart: { ArtworkWinner: true, Artwork: "xp-blue" },
             CaptionBand: { ArtworkWinner: true, Artwork: "xp-blue" } };
@@ -107,7 +107,15 @@ internal static class UiFrameDrawing
                     DrawGroupedFrameButton(drawing, buttonBounds, groupedButton, button, frame);
                     continue;
                 }
-                RgbColor icon = themedButton?.Glyph ?? (button == 3 ? new RgbColor(242, 166, 166) : glyph);
+                if (authoredXpFrame && themedButton is { ImageWinner: true, FrameArtworkWinner: true, FrameArtwork: "xp-blue" } authoredButton)
+                {
+                    continue;
+                }
+                RgbaColor icon = themedButton?.Glyph ?? (button == 3
+                    ? new RgbaColor(242, 166, 166, 255) : new RgbaColor(glyph.R, glyph.G, glyph.B, 255));
+                bool xpCloseProfile = button == 3 && themedButton is
+                    { ImageWinner: true, CloseArtworkWinner: true, CloseArtwork: "xp-blue" };
+                if (xpCloseProfile) continue;
                 if (themedButton is { ImageWinner: true }) continue;
                 if (!groupedCaption && !authoredXpFrame && themedButton is { } ordinaryButton &&
                     HasAuthoredButtonBox(ordinaryButton)) continue;
@@ -115,7 +123,10 @@ internal static class UiFrameDrawing
                 {
                     drawing.FillRectangle(buttonBounds, themedFill);
                 }
-                if (highlight && frame.Palette is null)
+                if (themedButton is { ImageWinner: true, FillGradient: { } gradient })
+                    GradientPainter.Draw(drawing, gradient, buttonBounds.X, buttonBounds.Y,
+                        buttonBounds.Width, buttonBounds.Height, themedButton.Value.Radius);
+                else if (highlight && frame.Palette is null)
                 {
                     float buttonShade = frame.PressedButton == button ? .35f : frame.Kind == UiNativeTargetKind.Wayland ? .28f : .35f;
                     var fill = new RgbColor((byte)Math.Round(buttonShade * 255), (byte)Math.Round(buttonShade * 255), (byte)Math.Round(buttonShade * 255));
@@ -145,7 +156,7 @@ internal static class UiFrameDrawing
                 }
 
                 if (!HasAuthoredButtonBox(themedButton)) continue;
-                RgbColor icon = themedButton.Glyph;
+                RgbaColor icon = themedButton.Glyph;
                 if (themedButton is { CloseArtworkWinner: true, CloseArtwork: "xp-blue" })
                 {
                     LogicalBounds face = XpFrameButtonBounds(buttonBounds, width, height, button,
@@ -190,7 +201,8 @@ internal static class UiFrameDrawing
         FontWeight titleFontWeight = frame.Palette?.TitleFontWeight ?? FontWeight.Normal;
         using (drawing.BeginControl(titleBounds, titleClip))
             drawing.DrawText(frame.Title, titleFontFamily, titleFontSize, titleColour,
-                new LogicalBounds(0, 0, titleBounds.Width, titleBounds.Height), fontWeight: titleFontWeight);
+                new LogicalBounds(0, 0, titleBounds.Width, titleBounds.Height), fontWeight: titleFontWeight,
+                spacing: frame.Palette?.TitleSpacing ?? default);
         if (!deferBorder) DrawFinalFrameBorder(drawing, geometry, frame);
     }
 
@@ -273,26 +285,26 @@ internal static class UiFrameDrawing
             else if (fill is { } solid) drawing.FillRectangle(area, solid);
         }
         if (part.ImageWinner && part.FillGradient is { } gradient && h > 0)
-            GradientPainter.DrawVertical(drawing, gradient, 0, y, width, h, part.Radius);
+            GradientPainter.Draw(drawing, gradient, 0, y, width, h, part.Radius);
         DrawAuthoredBandEdge(drawing, top, 0, y - (top?.Width ?? 0), width, top?.Width ?? 0, width, titleHeight);
         DrawAuthoredBandEdge(drawing, bottom, 0, titleHeight - (bottom?.Width ?? 0), width, bottom?.Width ?? 0, width, titleHeight);
     }
 
-    private static void DrawFrameSurfaceGradient(IControlDrawingContext drawing, CssVerticalGradient gradient,
+    private static void DrawFrameSurfaceGradient(IControlDrawingContext drawing, CssGradient gradient,
         double width, double height, double titleHeight, double border, bool includeCaption)
     {
         titleHeight = Math.Clamp(titleHeight, 0, height);
         border = Math.Clamp(border, 0, Math.Min(width, height));
         double lowerHeight = Math.Max(0, height - titleHeight - border);
         if (includeCaption)
-            GradientPainter.DrawVertical(drawing, gradient, 0, 0, width, height, 0,
+            GradientPainter.Draw(drawing, gradient, 0, 0, width, height, 0,
                 clip: new LogicalBounds(0, 0, width, titleHeight));
         if (border <= 0) return;
-        GradientPainter.DrawVertical(drawing, gradient, 0, 0, width, height, 0,
+        GradientPainter.Draw(drawing, gradient, 0, 0, width, height, 0,
             clip: new LogicalBounds(0, titleHeight, border, lowerHeight));
-        GradientPainter.DrawVertical(drawing, gradient, 0, 0, width, height, 0,
+        GradientPainter.Draw(drawing, gradient, 0, 0, width, height, 0,
             clip: new LogicalBounds(width - border, titleHeight, border, lowerHeight));
-        GradientPainter.DrawVertical(drawing, gradient, 0, 0, width, height, 0,
+        GradientPainter.Draw(drawing, gradient, 0, 0, width, height, 0,
             clip: new LogicalBounds(0, height - border, width, border));
     }
 
@@ -398,10 +410,10 @@ internal static class UiFrameDrawing
     }
 
     private static void DrawAuthoredFrameGlyph(IControlDrawingContext drawing, LogicalBounds face, int button,
-        RgbColor colour, double fontSize, FontWeight weight, bool maximised)
+        RgbaColor colour, double fontSize, FontWeight weight, bool maximised)
     {
         double unit = Math.Clamp(fontSize, 7, 16) / 12;
-        double stroke = Math.Clamp(unit * (weight >= FontWeight.Bold ? 1.7 : 1.3), 1, 2.5);
+        double stroke = Math.Clamp(unit * (weight.Value >= 700 ? 1.7 : 1.3), 1, 2.5);
         double size = Math.Min((button == 3 ? 12 : 10) * unit, Math.Min(face.Width, face.Height) - 2 * stroke);
         if (size <= 0) return;
         double x = face.X + (face.Width - size) / 2;
@@ -435,11 +447,11 @@ internal static class UiFrameDrawing
     }
 
     private static void DrawAuthoredXpFrameGlyph(IControlDrawingContext drawing, LogicalBounds face, int button,
-        RgbColor colour, double fontSize, FontWeight weight, bool maximised, double scale,
+        RgbaColor colour, double fontSize, FontWeight weight, bool maximised, double scale,
         double originX, double originY)
     {
         scale = Math.Max(.01, scale);
-        double weightScale = weight >= FontWeight.Bold ? 1 : .92;
+        double weightScale = weight.Value >= 700 ? 1 : .92;
         double size = Math.Min(10 * Math.Clamp(fontSize, 7, 16) / 12 * weightScale,
             Math.Min(face.Width, face.Height) - 2);
         if (size <= 0) return;
@@ -547,10 +559,10 @@ internal static class UiFrameDrawing
         double borderInset = completeBorder ? Math.Min(Math.Min(face.Width, face.Height), top!.Value.Width) : 0;
         double border = drawBorder ? borderInset : 0;
         RgbaColor? fill = palette.FillWinner ? palette.Fill : null;
-        drawing.DrawRoundedBox(face, radius, palette.FillGradient is null ? fill : null,
+        ControlDrawing.DrawRoundedBox(drawing, face, radius, fill,
             border, completeBorder ? top?.Color : null, completeBorder ? bottom?.Color : null);
         if (palette.FillGradient is { } gradient)
-            GradientPainter.DrawVertical(drawing, gradient, face.X, face.Y, face.Width, face.Height, radius, borderInset);
+            GradientPainter.Draw(drawing, gradient, face.X, face.Y, face.Width, face.Height, radius, borderInset);
     }
 
     private static void DrawGroupedFrameButton(IControlDrawingContext drawing, LogicalBounds face,
@@ -561,12 +573,12 @@ internal static class UiFrameDrawing
         RgbaColor? fill = palette.FillWinner ? palette.Fill : null;
         bool leftOuter = button == 1 || frame.CaptionPolicy == UiFrameCaptionPolicy.CloseOnly;
         bool rightOuter = button == 3 || frame.CaptionPolicy == UiFrameCaptionPolicy.CloseOnly;
+        if (fill is { } underpaint)
+            DrawGroupedSolid(drawing, face, radius, underpaint, leftOuter, rightOuter);
         if (palette.FillGradient is { } gradient)
-            GradientPainter.DrawVertical(drawing, gradient, face.X, face.Y, face.Width, face.Height, radius,
+            GradientPainter.Draw(drawing, gradient, face.X, face.Y, face.Width, face.Height, radius,
                 roundedCorners: (leftOuter ? GradientPainter.RoundedCorners.BottomLeft : 0) |
                     (rightOuter ? GradientPainter.RoundedCorners.BottomRight : 0));
-        else if (fill is { } solid)
-            DrawGroupedSolid(drawing, face, radius, solid, leftOuter, rightOuter);
 
         if (!TryDrawCaptionImage(drawing, face, palette, xpProfile: false))
             DrawAuthoredFrameGlyph(drawing, face, button, palette.Glyph, palette.FontSize,
@@ -584,36 +596,43 @@ internal static class UiFrameDrawing
             double radius = Math.Clamp(style.Radius, 0, Math.Min(face.Width, face.Height) / 2);
             bool leftOuter = button == 1 || frame.CaptionPolicy == UiFrameCaptionPolicy.CloseOnly;
             bool rightOuter = button == 3 || frame.CaptionPolicy == UiFrameCaptionPolicy.CloseOnly;
-            PaintGroupedHorizontalEdge(drawing, style.Border?.Top, face, top: true,
-                radius, leftOuter, rightOuter, width, height);
-            PaintGroupedHorizontalEdge(drawing, style.Border?.Bottom, face, top: false,
-                radius, leftOuter, rightOuter, width, height);
-        }
 
-        // The right-hand slot owns each seam; its left edge falls back to the left slot's right edge.
-        if (frame.CaptionPolicy == UiFrameCaptionPolicy.Standard)
-        {
-            LogicalBounds minimise = UiFrameChromeLayout.ButtonBounds(1, width, border, titleHeight, frame.CaptionLayout);
-            LogicalBounds maximise = UiFrameChromeLayout.ButtonBounds(2, width, border, titleHeight, frame.CaptionLayout);
-            LogicalBounds close = UiFrameChromeLayout.ButtonBounds(3, width, border, titleHeight, frame.CaptionLayout);
-            PaintGroupedVerticalEdge(drawing, palette.Minimise.Border?.Left, minimise, left: true,
-                palette.Minimise.Radius, width, height, taperBottom: true);
-            PaintGroupedVerticalEdge(drawing, palette.Maximise.Border?.Left ?? palette.Minimise.Border?.Right,
-                maximise, left: true, palette.Maximise.Radius, width, height);
-            PaintGroupedVerticalEdge(drawing, palette.Close.Border?.Left ?? palette.Maximise.Border?.Right,
-                close, left: true, palette.Close.Radius, width, height);
-            PaintGroupedVerticalEdge(drawing, palette.Close.Border?.Right, close, left: false,
-                palette.Close.Radius, width, height, taperBottom: true);
-        }
-        else
-        {
-            LogicalBounds close = UiFrameChromeLayout.ButtonBounds(3, width, border, titleHeight, frame.CaptionLayout);
-            PaintGroupedVerticalEdge(drawing, palette.Close.Border?.Left, close, left: true,
-                palette.Close.Radius, width, height, taperBottom: true);
-            PaintGroupedVerticalEdge(drawing, palette.Close.Border?.Right, close, left: false,
-                palette.Close.Radius, width, height, taperBottom: true);
+            FrameThemeEdge? left = style.Border?.Left;
+            if (left is null && !leftOuter && button > 1)
+                left = FrameButtonPalette(palette, button - 1).Border?.Right;
+            FrameThemeEdge? right = rightOuter ? style.Border?.Right : null;
+            FrameThemeEdge? top = style.Border?.Top;
+            FrameThemeEdge? bottom = style.Border?.Bottom;
+
+            if (HasTranslucentEdges(left, right, top, bottom))
+            {
+                var decoration = new CapturedBoxDecoration(null,
+                    CaptureFrameEdge(left), CaptureFrameEdge(right),
+                    CaptureFrameEdge(top), CaptureFrameEdge(bottom), radius,
+                    RoundedCorners: (leftOuter ? GradientPainter.RoundedCorners.BottomLeft : 0) |
+                        (rightOuter ? GradientPainter.RoundedCorners.BottomRight : 0));
+                RoundedBoxPainter.DrawDecoration(drawing, face, decoration);
+                continue;
+            }
+
+            PaintGroupedHorizontalEdge(drawing, top, face, top: true,
+                radius, leftOuter, rightOuter, width, height);
+            PaintGroupedHorizontalEdge(drawing, bottom, face, top: false,
+                radius, leftOuter, rightOuter, width, height);
+            PaintGroupedVerticalEdge(drawing, left, face, left: true,
+                radius, width, height, taperBottom: leftOuter);
+            PaintGroupedVerticalEdge(drawing, right, face, left: false,
+                radius, width, height, taperBottom: rightOuter);
         }
     }
+
+    private static bool HasTranslucentEdges(FrameThemeEdge? left, FrameThemeEdge? right,
+        FrameThemeEdge? top, FrameThemeEdge? bottom) =>
+        left is { Color.A: < byte.MaxValue } || right is { Color.A: < byte.MaxValue } ||
+        top is { Color.A: < byte.MaxValue } || bottom is { Color.A: < byte.MaxValue };
+
+    private static CapturedBorderEdge CaptureFrameEdge(FrameThemeEdge? edge) =>
+        edge is { } value ? new CapturedBorderEdge(value.Width, value.Color) : default;
 
     private static void DrawGroupedSolid(IControlDrawingContext drawing, LogicalBounds face, double radius,
         RgbaColor fill, bool roundLeft, bool roundRight)
@@ -703,7 +722,7 @@ internal static class UiFrameDrawing
             double thickness = Math.Min(value.Width, maximumThickness);
             if (thickness <= 0) return;
             using (drawing.BeginControl(surface, clip))
-                drawing.DrawRoundedBox(face, radius, null, thickness, value.Color, value.Color);
+                ControlDrawing.DrawRoundedBox(drawing, face, radius, null, thickness, value.Color, value.Color);
         }
 
         if (top is { } topValue && right is { } rightValue &&
@@ -719,6 +738,16 @@ internal static class UiFrameDrawing
                 using (drawing.BeginControl(surface, face))
                     RoundedBoxPainter.DrawDecoration(drawing, face, decoration);
             }
+            return;
+        }
+
+        if (HasTranslucentEdges(left, right, top, bottom))
+        {
+            var decoration = new CapturedBoxDecoration(null,
+                CaptureFrameEdge(left), CaptureFrameEdge(right),
+                CaptureFrameEdge(top), CaptureFrameEdge(bottom), radius);
+            using (drawing.BeginControl(surface, face))
+                RoundedBoxPainter.DrawDecoration(drawing, face, decoration);
             return;
         }
 
@@ -747,7 +776,7 @@ internal static class UiFrameDrawing
     }
 
     private static void DrawGenericFrameGlyph(IControlDrawingContext drawing, double x, int button,
-        RgbColor icon, bool maximised, double width, double height, double titleHeight)
+        RgbaColor icon, bool maximised, double width, double height, double titleHeight)
     {
         if (button == 1) drawing.FillRectangle(ClampFrameBounds(x + 10, 20, 12, 2, width, height), icon);
         else if (button == 2)
@@ -791,9 +820,9 @@ internal static class UiFrameDrawing
 
         double unit = Math.Clamp(palette.FontSize, 7, 16) / 12;
         double visibleSize = xpProfile
-            ? Math.Min(10 * unit * (palette.GlyphWeight >= FontWeight.Bold ? 1 : .92), Math.Min(face.Width, face.Height) - 2)
+            ? Math.Min(10 * unit * (palette.GlyphWeight.Value >= 700 ? 1 : .92), Math.Min(face.Width, face.Height) - 2)
             : Math.Min(10 * unit, Math.Min(face.Width, face.Height) -
-                2 * Math.Clamp(unit * (palette.GlyphWeight >= FontWeight.Bold ? 1.7 : 1.3), 1, 2.5));
+                2 * Math.Clamp(unit * (palette.GlyphWeight.Value >= 700 ? 1.7 : 1.3), 1, 2.5));
         if (visibleSize <= 0) return true;
 
         double imageSize = Math.Min(visibleSize * 1.6, Math.Min(face.Width, face.Height));
@@ -803,7 +832,7 @@ internal static class UiFrameDrawing
     }
 
     private static void DrawXpFrameGlyph(IControlDrawingContext drawing, LogicalBounds face, int button,
-        RgbColor glyph, bool maximised)
+        RgbaColor glyph, bool maximised)
     {
         double scale = face.Width / 24;
         double glyphSize = 9 * scale;
@@ -839,7 +868,7 @@ internal static class UiFrameDrawing
     }
 
     private static void DrawFrameOutline(IControlDrawingContext drawing, double x, double y, double outlineWidth,
-        double outlineHeight, RgbColor colour, double stroke)
+        double outlineHeight, RgbaColor colour, double stroke)
     {
         drawing.FillRectangle(new LogicalBounds(x, y, outlineWidth, stroke), colour);
         drawing.FillRectangle(new LogicalBounds(x, y, stroke, outlineHeight), colour);

@@ -90,7 +90,7 @@ public sealed partial class TextEditorHighlighting
         var roleSpans = captureRoles ? new List<TextEditorHighlightingRoleSnapshot.RoleSpan>() : null;
         var cssRegions = new List<CssRegionCache>();
         int priorRegionIndex = 0;
-        IReadOnlyDictionary<string, RgbColor>? cssColours = null;
+        IReadOnlyDictionary<string, RgbaColor>? cssColours = null;
         foreach (HtmlRegion region in regions)
         {
             if (region.Kind == HtmlRegionKind.Css)
@@ -127,7 +127,7 @@ public sealed partial class TextEditorHighlighting
                         return TextEditorHighlightingSnapshot.Plain(budget.IsHealthy ? "highlighting span limit exceeded" : budget.FailureDiagnostic);
                     if (spans.Count == spans.Capacity && !GrowCssList(spans, MaximumSpans, budget) ||
                         !budget.TryCharge(1)) return TextEditorHighlightingSnapshot.Plain(budget.FailureDiagnostic);
-                    if (!cssColours.TryGetValue(role.Role, out RgbColor colour))
+                    if (!cssColours.TryGetValue(role.Role, out RgbaColor colour))
                         return TextEditorHighlightingSnapshot.Plain("The built-in CSS role colour is missing.");
                     spans.Add(new TextEditorHighlightingSnapshot.Span(role.Start, role.End, colour));
                     if (roleSpans is not null)
@@ -221,9 +221,9 @@ public sealed partial class TextEditorHighlighting
         List<TextEditorHighlightingRoleSnapshot.RoleSpan>? roleSpans, out string? diagnostic)
     {
         diagnostic = null;
-        if (_htmlCommentColour is not RgbColor commentColour ||
-            _htmlEntityColour is not RgbColor entityColour ||
-            _htmlTagColour is not RgbColor tagColour)
+        if (_htmlCommentColour is not RgbaColor commentColour ||
+            _htmlEntityColour is not RgbaColor entityColour ||
+            _htmlTagColour is not RgbaColor tagColour)
         {
             diagnostic = "The built-in HTML role colours are incomplete.";
             return false;
@@ -307,7 +307,7 @@ public sealed partial class TextEditorHighlighting
         return true;
     }
 
-    private bool AppendBuiltInHtmlSpan(int start, int end, RgbColor colour, string role,
+    private bool AppendBuiltInHtmlSpan(int start, int end, RgbaColor colour, string role,
         TextEditorHighlightingPassBudget budget, bool[] boundaries,
         List<TextEditorHighlightingSnapshot.Span> spans,
         List<TextEditorHighlightingRoleSnapshot.RoleSpan>? roleSpans, out string? diagnostic)
@@ -498,10 +498,10 @@ public sealed partial class TextEditorHighlighting
         TextEditorHighlightingPassBudget budget, bool[] boundaries, List<TextEditorHighlightingSnapshot.Span> spans,
         List<TextEditorHighlightingRoleSnapshot.RoleSpan>? roleSpans)
     {
-        if (_htmlTagColour is not RgbColor tagColour ||
-            _htmlPunctuationColour is not RgbColor punctuationColour ||
-            _htmlAttributeColour is not RgbColor attributeColour ||
-            _htmlValueColour is not RgbColor valueColour)
+        if (_htmlTagColour is not RgbaColor tagColour ||
+            _htmlPunctuationColour is not RgbaColor punctuationColour ||
+            _htmlAttributeColour is not RgbaColor attributeColour ||
+            _htmlValueColour is not RgbaColor valueColour)
             return HtmlTagSplitResult.Fallback;
 
         int originalCount = spans.Count;
@@ -590,7 +590,7 @@ public sealed partial class TextEditorHighlighting
             budgetExceeded ? HtmlTagSplitResult.BudgetExceeded : HtmlTagSplitResult.Fallback;
     }
 
-    private bool AddBuiltInHtmlSpan(int start, int length, RgbColor colour, string role, bool[] boundaries,
+    private bool AddBuiltInHtmlSpan(int start, int length, RgbaColor colour, string role, bool[] boundaries,
         List<TextEditorHighlightingSnapshot.Span> spans,
         List<TextEditorHighlightingRoleSnapshot.RoleSpan>? roleSpans, TextEditorHighlightingPassBudget budget,
         ref bool spanLimitExceeded, out bool budgetExceeded)

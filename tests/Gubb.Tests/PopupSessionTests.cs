@@ -182,7 +182,7 @@ public sealed class PopupSessionTests
                 new StyleDeclaration<double>(LayoutProperties.PaddingRight, StyleValue<double>.From(10)),
                 new StyleDeclaration<LayoutLength>(LayoutProperties.BorderTopWidth,
                     StyleValue<LayoutLength>.From(LayoutLength.Pixels(1))),
-                new StyleDeclaration<RgbColor>(StyleProperties.Color, StyleValue<RgbColor>.From(expectedInk)))]),
+                new StyleDeclaration<RgbaColor>(StyleProperties.Color, StyleValue<RgbaColor>.From(new RgbaColor(expectedInk.R, expectedInk.G, expectedInk.B, 255))))]),
         ];
         using var fixture = new MenuHarness([new MenuAction("", true, null, IsSeparator: true)], authors: authors);
         Assert.That(fixture.Session.TryOpen(fixture.Context()), Is.EqualTo(MenuOpenResult.Opened));
@@ -214,7 +214,7 @@ public sealed class PopupSessionTests
         Assert.That(fixture.Session.Dismiss(fixture.Context(), restoreSavedControl: false), Is.True);
         fixture.SetAuthors(authors[0], new StyleSheet([new StyleRule(".menu-separator",
             new StyleDeclaration<LayoutLength>(LayoutProperties.BorderTopWidth, StyleValue<LayoutLength>.From(LayoutLength.Pixels(1))),
-            new StyleDeclaration<RgbColor>(StyleProperties.Color, StyleValue<RgbColor>.From(expectedInk)))]));
+            new StyleDeclaration<RgbaColor>(StyleProperties.Color, StyleValue<RgbaColor>.From(new RgbaColor(expectedInk.R, expectedInk.G, expectedInk.B, 255))))]));
 
         Assert.That(fixture.Session.TryOpen(fixture.Context()), Is.EqualTo(MenuOpenResult.Opened));
         Assert.That(fixture.Session.Observe(fixture.Context()), Is.True);
@@ -588,14 +588,14 @@ public sealed class PopupSessionTests
             element.HasClass("menu-separator")).ToArray();
         Assert.That(separators, Has.Length.EqualTo(1));
 
-        RgbColor ordinaryText = windows7 ? new(30, 30, 30) : new(0, 0, 0);
+        RgbaColor ordinaryText = windows7 ? new(30, 30, 30, 255) : new(0, 0, 0, 255);
         RgbaColor ordinaryBackground = windows7 ? new(240, 240, 240, 255) : new(255, 255, 255, 255);
-        RgbColor selectedText = windows7 ? new(30, 30, 30) : new(255, 255, 255);
+        RgbaColor selectedText = windows7 ? new(30, 30, 30, 255) : new(255, 255, 255, 255);
         RgbaColor selectedBackground = windows7 ? new(230, 239, 248, 255) : new(49, 106, 197, 255);
-        CssVerticalGradient? selectedGradient = windows7
-            ? new([new(0, new RgbColor(243, 248, 253)), new(1, new RgbColor(230, 239, 248))])
+        CssGradient? selectedGradient = windows7
+            ? new([new(0, new RgbaColor(243, 248, 253, 255)), new(1, new RgbaColor(230, 239, 248, 255))])
             : null;
-        RgbColor disabledText = windows7 ? new(109, 109, 109) : new(128, 128, 128);
+        RgbaColor disabledText = windows7 ? new(109, 109, 109, 255) : new(128, 128, 128, 255);
         double expectedRowHeight = windows7 ? 22 : 19;
         double expectedSelectedRadius = windows7 ? 3 : 0;
         double? checkedCaptionLeft = null;
@@ -696,7 +696,7 @@ public sealed class PopupSessionTests
             new StyleRule(".gubb-context-menu-popup .menu-item",
                 new StyleDeclaration<LayoutLength>(LayoutProperties.Height, StyleValue<LayoutLength>.From(LayoutLength.Pixels(30))),
                 new StyleDeclaration<double>(LayoutProperties.MarginBottom, StyleValue<double>.From(2)),
-                new StyleDeclaration<RgbColor>(StyleProperties.Color, StyleValue<RgbColor>.From(new(17, 34, 51))),
+                new StyleDeclaration<RgbaColor>(StyleProperties.Color, StyleValue<RgbaColor>.From(new(17, 34, 51, 255))),
                 new StyleDeclaration<RgbaColor?>(StyleProperties.BackgroundColor,
                     StyleValue<RgbaColor?>.From(new RgbaColor(68, 85, 102, 255))))
         ]);
@@ -718,12 +718,66 @@ public sealed class PopupSessionTests
         ContextMenuSession.MenuItemDrawing drawing = (ContextMenuSession.MenuItemDrawing)row.Drawing!;
         CapturedControl background = drawOrder[rowIndex - 1];
         Assert.That(row.Bounds.Height, Is.EqualTo(30));
-        Assert.That(drawing.Button.Foreground, Is.EqualTo(new RgbColor(17, 34, 51)));
+        Assert.That(drawing.Button.Foreground, Is.EqualTo(new RgbaColor(17, 34, 51, 255)));
         Assert.That(background.Decoration!.Background, Is.EqualTo(new RgbaColor(68, 85, 102, 255)));
 
         Assert.That(theme.Rules.Any(rule => rule.SelectorText.Contains(".gubb-dropdown-pane") &&
             rule.Declarations.OfType<StyleDeclaration<double>>().Any(declaration => declaration.Property == LayoutProperties.PaddingTop)),
             Is.False, "The new context-menu padding rule does not restyle the dropdown pane.");
+    }
+
+    [Test]
+    public void GubbDarkModernSelectedMenuRowKeepsRoundedSheenAndCheckArtwork()
+    {
+        MenuAction[] actions =
+        [
+            new MenuAction("Checked", true, static () => { }, IsChecked: true, IsCheckable: true),
+            new MenuAction("Ordinary", true, static () => { }),
+            new MenuAction("Unavailable", false, static () => { })
+        ];
+        using var fixture = new MenuHarness(actions, themes: [SuppliedThemes.GubbDarkModern]);
+
+        Assert.That(fixture.Session.TryOpen(fixture.Context()), Is.EqualTo(MenuOpenResult.Opened));
+        Assert.That(fixture.Session.Observe(fixture.Context()), Is.True);
+        fixture.Session.PointerMoved(fixture.Session.Bounds.X + 12, fixture.Session.Bounds.Y + 12);
+        Assert.That(fixture.Session.Observe(fixture.Context()), Is.True);
+
+        using ControlFrame frame = fixture.Session.Capture()!;
+        CapturedControl[] drawOrder = frame.DrawOrder.ToArray();
+        var rows = drawOrder.Select((entry, index) => (Entry: entry, Index: index))
+            .Where(item => item.Entry.Origin is Button button && button.HasClass("menu-item"))
+            .ToArray();
+        (CapturedControl Entry, CapturedBoxDecoration Decoration) Row(string caption)
+        {
+            var row = rows.Single(item => ((Button)item.Entry.Origin!).Caption == caption);
+            Assert.That(row.Index, Is.GreaterThan(0));
+            CapturedControl background = drawOrder[row.Index - 1];
+            Assert.That(background.Bounds, Is.EqualTo(row.Entry.Bounds));
+            return (row.Entry, background.Decoration ??
+                throw new AssertionException("The row face must be captured in its preceding decoration."));
+        }
+
+        (CapturedControl Entry, CapturedBoxDecoration Decoration) selected = Row("Checked");
+        (CapturedControl Entry, CapturedBoxDecoration Decoration) ordinary = Row("Ordinary");
+        (CapturedControl Entry, CapturedBoxDecoration Decoration) disabled = Row("Unavailable");
+        Assert.That(((Button)selected.Entry.Origin!).HasClass("menu-selected"), Is.True);
+        Assert.That(((Button)selected.Entry.Origin!).CheckState, Is.True);
+        Assert.That(((Button)disabled.Entry.Origin!).IsEnabled, Is.False);
+        Assert.That(selected.Decoration.Radius, Is.EqualTo(4));
+        Assert.That(selected.Decoration.BackgroundImage, Is.Not.Null,
+            "The selected Modern row keeps its translucent sheen over the captured face.");
+        Assert.That(ordinary.Decoration.BackgroundImage, Is.Null);
+        Assert.That(disabled.Decoration.BackgroundImage, Is.Null);
+
+        var checkedRow = (ContextMenuSession.MenuItemDrawing)selected.Entry.Drawing!;
+        Assert.That(checkedRow.HasCheckArtwork, Is.True);
+        Assert.That(checkedRow.ChoiceArtwork?.HasMarkImage, Is.True);
+        var markerContext = new ControlDrawingReplayTests.RecordingContext { SupportsRasterImages = true };
+        checkedRow.Draw(markerContext, selected.Entry.Bounds.Width, selected.Entry.Bounds.Height);
+        Assert.That(checkedRow.Button.CheckState, Is.True);
+        Assert.That(markerContext.Images, Has.Count.EqualTo(1));
+        Assert.That(markerContext.Images[0].Source.RgbaPixels.ToArray().Where((_, index) => index % 4 == 3)
+            .Any(alpha => alpha > 0), Is.True, "The selected checked row retains visible check ink.");
     }
 
     [Test]

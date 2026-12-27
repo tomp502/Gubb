@@ -301,8 +301,8 @@ internal sealed class PaintApplication : IDisposable
         var button = new Button(name);
         button.AddClass("paint-swatch");
         button.LocalStyle.Set(StyleProperties.BackgroundColor, new RgbaColor(colour.R, colour.G, colour.B, byte.MaxValue));
-        button.LocalStyle.Set(StyleProperties.Color,
-            labelColour ?? (IsLight(colour) ? new RgbColor(32, 36, 42) : new RgbColor(255, 255, 255)));
+        RgbColor foreground = labelColour ?? (IsLight(colour) ? new RgbColor(32, 36, 42) : new RgbColor(255, 255, 255));
+        button.LocalStyle.Set(StyleProperties.Color, new RgbaColor(foreground.R, foreground.G, foreground.B, byte.MaxValue));
         return new PaletteEntry(name, colour, button);
     }
 

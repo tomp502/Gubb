@@ -6,7 +6,7 @@ using Gubb.Rendering.Gpu;
 namespace Gubb.Hosting.Win32;
 
 // Owns the D3D11 swap chain and a small pixel-space quad pipeline. All pixels stay on the GPU.
-internal sealed unsafe class Direct3D11Surface : IGpuSurface
+internal sealed unsafe partial class Direct3D11Surface : IGpuSurface
 {
     private const uint BgraSupport = 0x20;
     private const int Bgra8 = 87;
@@ -119,6 +119,13 @@ internal sealed unsafe class Direct3D11Surface : IGpuSurface
         }
         finally
         {
+            if (_activeLayer is not null)
+            {
+                UnbindLayerViews();
+                _activeLayer = null;
+                BindActiveTarget();
+            }
+            ReleaseLayers();
             _glyphViews.Clear();
             _imageViews.Clear();
         }
@@ -128,8 +135,16 @@ internal sealed unsafe class Direct3D11Surface : IGpuSurface
     {
         ArgumentNullException.ThrowIfNull(replayFailure);
         VerifyDrawing();
+        if (_activeLayer is not null)
+        {
+            UnbindLayerViews();
+            _activeLayer = null;
+            BindActiveTarget();
+        }
+        ReleaseLayers();
         _glyphViews.Clear();
         _imageViews.Clear();
+        _drawing = false;
     }
 
     private void DrawPrepared(in GpuDrawParameters draw, nint view)
@@ -321,15 +336,24 @@ internal sealed unsafe class Direct3D11Surface : IGpuSurface
             throw new InvalidOperationException("Direct3D11 resources must be released on the creating thread.");
         _disposed = true;
         if (_context != 0)
+        {
+            UnbindLayerViews();
             UnbindTarget();
+        }
         _glyphViews.Clear();
         _imageViews.Clear();
+        ReleaseLayers();
         Release(ref _target);
         Release(ref _backBuffer);
         Release(ref _swapChain);
         Release(ref _constants);
         Release(ref _blendState);
         Release(ref _rasterizerState);
+        Release(ref _layerOverwriteBlend);
+        Release(ref _layerCompositeBlend);
+        Release(ref _layerConstants);
+        Release(ref _layerPixelShader);
+        Release(ref _layerVertexShader);
         Release(ref _pixelShader);
         Release(ref _vertexShader);
         Release(ref _context);

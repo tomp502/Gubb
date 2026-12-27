@@ -20,7 +20,8 @@ public class Slider : Control
             !element.TryGetEffectiveStyle(StyleProperties.SliderFocusOutlineColor, out EffectiveStyle<RgbColor> colour) ||
             colour.Source.Origin == StyleOrigin.Initial)
             return outline;
-        return resolved with { Colour = colour.Value };
+        RgbColor selected = colour.Value;
+        return resolved with { Colour = new RgbaColor(selected.R, selected.G, selected.B, byte.MaxValue) };
     }
     internal override bool AddFrameworkStyleContribution(UiElement element, StyleResolver.FrameworkStyleContribution contribution)
     {
@@ -170,7 +171,7 @@ public class Slider : Control
     internal override ControlDrawing CaptureDrawing(ControlDrawingCaptureContext context = default)
     {
         VerifyOwnerThread();
-        RgbColor foreground = TryGetEffectiveStyle(StyleProperties.Color, out EffectiveStyle<RgbColor> colour)
+        RgbaColor foreground = TryGetEffectiveStyle(StyleProperties.Color, out EffectiveStyle<RgbaColor> colour)
             ? colour.Value : FrameworkStyleDefaults.Foreground;
         RgbColor track = TryGetEffectiveStyle(StyleProperties.SliderTrackColor, out EffectiveStyle<RgbColor> trackColour)
             ? trackColour.Value : StyleProperties.SliderTrackColor.InitialValue;

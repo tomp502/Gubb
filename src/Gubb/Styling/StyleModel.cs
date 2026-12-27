@@ -41,21 +41,117 @@ public enum ImageFit
     /// <summary>Stretch the image independently to the content width and height.</summary>
     Fill
 }
-/// <summary>The supported transition timing forms.</summary>
-public enum BorderRadiusTransitionKind
+/// <summary>A CSS property supported by the current transition sampler.</summary>
+public enum TransitionProperty
 {
-    /// <summary>Use the initial transition value.</summary>
-    Default = 0,
-    /// <summary>Disable the transition.</summary>
-    None = 1,
-    /// <summary>Interpolate at a constant rate.</summary>
-    Linear = 2,
-    /// <summary>Use the framework's ease timing curve.</summary>
-    Ease = 3,
-    /// <summary>Use the framework's ease-out timing curve.</summary>
-    EaseOut = 4
+    /// <summary>Transition the border-radius value.</summary>
+    BorderRadius,
+    /// <summary>Transition the background-colour value.</summary>
+    BackgroundColor,
+    /// <summary>Transition the border-colour value.</summary>
+    BorderColor,
+    /// <summary>Transition the box-shadow value.</summary>
+    BoxShadow,
+    /// <summary>Transition the opacity value.</summary>
+    Opacity,
+    /// <summary>Transition the transform value.</summary>
+    Transform
 }
-internal enum TransitionEasing { Linear, Ease, EaseOut }
+/// <summary>A timing curve supported by CSS transitions.</summary>
+public enum TransitionEasing
+{
+    /// <summary>Interpolate at a constant rate.</summary>
+    Linear,
+    /// <summary>Use the framework's ease timing curve.</summary>
+    Ease,
+    /// <summary>Use the framework's ease-out timing curve.</summary>
+    EaseOut
+}
+
+internal static class TransitionCssNames
+{
+    private static readonly (string Name, TransitionProperty Property)[] Properties =
+    [
+        ("border-radius", TransitionProperty.BorderRadius),
+        ("background-color", TransitionProperty.BackgroundColor),
+        ("border-color", TransitionProperty.BorderColor),
+        ("box-shadow", TransitionProperty.BoxShadow),
+        ("opacity", TransitionProperty.Opacity),
+        ("transform", TransitionProperty.Transform)
+    ];
+
+    private static readonly (string Name, TransitionEasing Easing)[] Easings =
+    [
+        ("linear", TransitionEasing.Linear),
+        ("ease", TransitionEasing.Ease),
+        ("ease-out", TransitionEasing.EaseOut)
+    ];
+
+    internal static bool TryParseProperty(string name, out TransitionProperty property)
+    {
+        foreach ((string candidateName, TransitionProperty candidateProperty) in Properties)
+        {
+            if (!name.Equals(candidateName, StringComparison.OrdinalIgnoreCase)) continue;
+            property = candidateProperty;
+            return true;
+        }
+
+        property = default;
+        return false;
+    }
+
+    internal static string PropertyName(TransitionProperty property)
+    {
+        foreach ((string name, TransitionProperty candidateProperty) in Properties)
+            if (candidateProperty == property) return name;
+        throw new ArgumentOutOfRangeException(nameof(property));
+    }
+
+    internal static bool TryParseEasing(string name, out TransitionEasing easing)
+    {
+        foreach ((string candidateName, TransitionEasing candidateEasing) in Easings)
+        {
+            if (!name.Equals(candidateName, StringComparison.OrdinalIgnoreCase)) continue;
+            easing = candidateEasing;
+            return true;
+        }
+
+        easing = default;
+        return false;
+    }
+
+    internal static string EasingName(TransitionEasing easing)
+    {
+        foreach ((string name, TransitionEasing candidateEasing) in Easings)
+            if (candidateEasing == easing) return name;
+        throw new ArgumentOutOfRangeException(nameof(easing));
+    }
+}
+/// <summary>Timing metadata for one CSS transition property.</summary>
+public readonly record struct TransitionEntry
+{
+    /// <summary>Gets the transitioned CSS property.</summary>
+    public TransitionProperty Property { get; }
+    /// <summary>Gets the non-negative transition duration in seconds.</summary>
+    public double DurationSeconds { get; }
+    /// <summary>Gets the transition timing curve.</summary>
+    public TransitionEasing Easing { get; }
+
+    /// <summary>Creates one transition entry.</summary>
+    /// <param name="property">The CSS property to transition.</param>
+    /// <param name="durationSeconds">A finite, non-negative duration in seconds.</param>
+    /// <param name="easing">The timing curve.</param>
+    /// <exception cref="ArgumentOutOfRangeException">A duration or enum value is invalid.</exception>
+    public TransitionEntry(TransitionProperty property, double durationSeconds, TransitionEasing easing)
+    {
+        if (!double.IsFinite(durationSeconds) || durationSeconds < 0) throw new ArgumentOutOfRangeException(nameof(durationSeconds));
+        if (!Enum.IsDefined(property)) throw new ArgumentOutOfRangeException(nameof(property));
+        if (!Enum.IsDefined(easing)) throw new ArgumentOutOfRangeException(nameof(easing));
+        Property = property;
+        DurationSeconds = durationSeconds;
+        Easing = easing;
+    }
+}
 /// <summary>Appearance hint carried by a style sheet for theme selection.</summary>
 public enum ThemeAppearance
 {
@@ -67,62 +163,43 @@ public enum ThemeAppearance
     Dark
 }
 
-/// <summary>Transition timing and target metadata for a supported border-radius or background-colour transition.</summary>
-/// <remarks><see cref="Kind"/> and <see cref="DurationSeconds"/> describe timing; the target is retained in the value as well. Copy the whole value to preserve that target. <see cref="Linear(double)"/> creates a border-radius transition and is not a lossless copy of arbitrary transition metadata.</remarks>
-public readonly record struct BorderRadiusTransition
+/// <summary>An immutable list of supported CSS transitions.</summary>
+public sealed class TransitionList : IReadOnlyList<TransitionEntry>, IEquatable<TransitionList>
 {
-    /// <summary>Gets the timing form, including the default and disabled states.</summary>
-    public BorderRadiusTransitionKind Kind { get; }
-    /// <summary>Gets the requested duration in seconds; zero means no timed interval.</summary>
-    public double DurationSeconds { get; }
-    private bool IsBackgroundColor { get; }
-    internal TransitionEasing Easing => Kind switch
+    private readonly TransitionEntry[] _entries;
+    /// <summary>Gets the initial declaration, which has no entries.</summary>
+    public static TransitionList Default { get; } = new TransitionList([]);
+    /// <summary>Gets a declaration that disables transitions.</summary>
+    public static TransitionList None => Default;
+    /// <summary>Copies the supplied transition entries into an immutable CSS transition list.</summary>
+    public TransitionList(params TransitionEntry[] entries) => _entries = (TransitionEntry[])(entries ?? throw new ArgumentNullException(nameof(entries))).Clone();
+    /// <summary>Gets the number of entries.</summary>
+    public int Count => _entries.Length;
+    /// <summary>Gets an entry by its position in the authored list.</summary>
+    public TransitionEntry this[int index] => _entries[index];
+    /// <summary>Enumerates the entries in authored order.</summary>
+    public IEnumerator<TransitionEntry> GetEnumerator() => ((IEnumerable<TransitionEntry>)_entries).GetEnumerator();
+    System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => _entries.GetEnumerator();
+    internal TransitionEntry? For(TransitionProperty property)
     {
-        BorderRadiusTransitionKind.Ease => TransitionEasing.Ease,
-        BorderRadiusTransitionKind.EaseOut => TransitionEasing.EaseOut,
-        _ => TransitionEasing.Linear
-    };
-    internal bool IsTimed => Kind is BorderRadiusTransitionKind.Linear or BorderRadiusTransitionKind.Ease or BorderRadiusTransitionKind.EaseOut;
-    internal bool TransitionsBackgroundColor => IsBackgroundColor;
-    private BorderRadiusTransition(BorderRadiusTransitionKind kind, double durationSeconds, bool backgroundColor = false) =>
-        (Kind, DurationSeconds, IsBackgroundColor) = (kind, durationSeconds, backgroundColor);
-    /// <summary>Gets the initial transition declaration.</summary>
-    public static BorderRadiusTransition Default { get; } = new(BorderRadiusTransitionKind.Default, 0);
-    /// <summary>Gets a declaration that disables the supported transition.</summary>
-    public static BorderRadiusTransition None { get; } = new(BorderRadiusTransitionKind.None, 0);
-    /// <summary>Creates a constant-rate border-radius transition.</summary>
-    /// <param name="durationSeconds">A finite, non-negative duration.</param>
-    /// <exception cref="ArgumentOutOfRangeException"><paramref name="durationSeconds"/> is negative or non-finite.</exception>
-    public static BorderRadiusTransition Linear(double durationSeconds)
-        => Create(durationSeconds, TransitionEasing.Linear, false);
-    internal static BorderRadiusTransition Ease(double durationSeconds, bool backgroundColor = false)
-        => Create(durationSeconds, TransitionEasing.Ease, backgroundColor);
-    internal static BorderRadiusTransition EaseOut(double durationSeconds, bool backgroundColor = false)
-        => Create(durationSeconds, TransitionEasing.EaseOut, backgroundColor);
-    private static BorderRadiusTransition Create(double durationSeconds, TransitionEasing easing, bool backgroundColor)
-    {
-        if (!double.IsFinite(durationSeconds) || durationSeconds < 0) throw new ArgumentOutOfRangeException(nameof(durationSeconds));
-        BorderRadiusTransitionKind kind = easing switch
-        {
-            TransitionEasing.Ease => BorderRadiusTransitionKind.Ease,
-            TransitionEasing.EaseOut => BorderRadiusTransitionKind.EaseOut,
-            _ => BorderRadiusTransitionKind.Linear
-        };
-        return new(kind, durationSeconds, backgroundColor);
+        for (int index = _entries.Length - 1; index >= 0; index--)
+            if (_entries[index].Property == property) return _entries[index];
+        return null;
     }
-    internal static BorderRadiusTransition BackgroundColorLinear(double durationSeconds)
+    internal static TransitionList ParseCss(string value) => CssSelectedValueParser.ParseTransitionList(value);
+    internal string ToCssString() => _entries.Length == 0 ? "none" : string.Join(", ", _entries.Select(entry =>
+        $"{TransitionCssNames.PropertyName(entry.Property)} {entry.DurationSeconds.ToString("R", System.Globalization.CultureInfo.InvariantCulture)}s {TransitionCssNames.EasingName(entry.Easing)}"));
+    /// <summary>Compares transition entries in order.</summary>
+    public bool Equals(TransitionList? other) => other is not null && _entries.SequenceEqual(other._entries);
+    /// <summary>Compares this list with another object.</summary>
+    public override bool Equals(object? obj) => obj is TransitionList other && Equals(other);
+    /// <summary>Combines the entries into a hash code.</summary>
+    public override int GetHashCode()
     {
-        if (!double.IsFinite(durationSeconds) || durationSeconds < 0) throw new ArgumentOutOfRangeException(nameof(durationSeconds));
-        return new(BorderRadiusTransitionKind.Linear, durationSeconds, backgroundColor: true);
+        var hash = new HashCode();
+        foreach (TransitionEntry entry in _entries) hash.Add(entry);
+        return hash.ToHashCode();
     }
-    internal static BorderRadiusTransition ParseCss(string value) => CssSelectedValueParser.ParseBorderRadiusTransition(value);
-    internal string ToCssString() => Kind switch
-    {
-        BorderRadiusTransitionKind.None => "none",
-        BorderRadiusTransitionKind.Linear or BorderRadiusTransitionKind.Ease or BorderRadiusTransitionKind.EaseOut =>
-            $"{(IsBackgroundColor ? "background-color" : "border-radius")} {DurationSeconds.ToString("R", System.Globalization.CultureInfo.InvariantCulture)}s {Kind switch { BorderRadiusTransitionKind.Ease => "ease", BorderRadiusTransitionKind.EaseOut => "ease-out", _ => "linear" }}",
-        _ => "initial"
-    };
 }
 
 internal sealed record BackgroundColorKeyframeAnimation(string Name, double DurationSeconds,
@@ -171,10 +248,10 @@ internal sealed record BackgroundColorKeyframeAnimation(string Name, double Dura
         $"{colour.R:x2}{colour.G:x2}{colour.B:x2}{colour.A:x2}";
 }
 
-internal readonly record struct OutlineStyle(double Width, RgbColor Colour)
+internal readonly record struct OutlineStyle(double Width, RgbaColor? Colour)
 {
     public override string ToString() =>
-        $"{Width.ToString("R", System.Globalization.CultureInfo.InvariantCulture)}px solid #{Colour.R:x2}{Colour.G:x2}{Colour.B:x2}";
+        $"{Width.ToString("R", System.Globalization.CultureInfo.InvariantCulture)}px solid {(Colour is { } colour ? $"#{colour.R:x2}{colour.G:x2}{colour.B:x2}{colour.A:x2}" : "currentColor")}";
 }
 
 /// <summary>What a change to a style property requires the framework to refresh.</summary>
@@ -304,7 +381,19 @@ public sealed class StyleProperty<T> : IStyleProperty
 public static class StyleProperties
 {
     /// <summary>Sets the inherited foreground colour used by text, marks and other control details; the registered initial value is opaque black.</summary>
-    public static StyleProperty<RgbColor> Color { get; } = new("color", new RgbColor(0, 0, 0), true, StyleEffect.Paint);
+    public static StyleProperty<RgbaColor> Color { get; } = new("color", new RgbaColor(0, 0, 0, byte.MaxValue), true, StyleEffect.Paint);
+    /// <summary>Sets the element's paint opacity; values range from zero to one and do not inherit.</summary>
+    public static StyleProperty<double> Opacity { get; } = new("opacity", 1d, false, StyleEffect.Paint,
+        value => double.IsFinite(value) && value is >= 0 and <= 1);
+    /// <summary>Sets the element's ordered, axis-aligned transform; transforms do not inherit.</summary>
+    public static StyleProperty<TransformList> Transform { get; } = new("transform", TransformList.None, false, StyleEffect.Layout,
+        value => value is not null);
+    /// <summary>Sets the element's Gaussian blur standard deviation in logical pixels; null disables the filter and does not inherit.</summary>
+    public static StyleProperty<double?> FilterBlur { get; } = new("filter", null, false, StyleEffect.Layout,
+        value => value is null || double.IsFinite(value.Value) && value.Value >= 0);
+    /// <summary>Sets the in-window backdrop's Gaussian blur standard deviation in logical pixels; null disables it and does not inherit.</summary>
+    public static StyleProperty<double?> BackdropFilterBlur { get; } = new("backdrop-filter", null, false, StyleEffect.Layout,
+        value => value is null || double.IsFinite(value.Value) && value.Value >= 0);
     /// <summary>Sets the framework-selected slider track colour override.</summary>
     public static StyleProperty<RgbColor> SliderTrackColor { get; } = StyleProperty<RgbColor>.WithInitialValueFactory("-gubb-slider-track-color", () => FrameworkStyleDefaults.SliderTrackColorValue, false, StyleEffect.Paint);
     /// <summary>Sets the framework-selected colour for slider focus outlines and related focus marks.</summary>
@@ -331,8 +420,8 @@ public static class StyleProperties
     internal static StyleProperty<double> BarChartBarInset { get; } = new("-gubb-bar-chart-bar-inset-px", 3d, false, StyleEffect.Paint,
         value => double.IsFinite(value) && value >= 0);
     internal static StyleProperty<bool> CompiledRangeFace { get; } = new("-gubb-compiled-range-face", false, false, StyleEffect.Paint);
-    internal static StyleProperty<CssVerticalGradient?> RangeThumbImage { get; } = new("-gubb-range-thumb-image", null, false, StyleEffect.Paint);
-    internal static StyleProperty<CssVerticalGradient?> ProgressFillImage { get; } = new("-gubb-progress-fill-image", null, false, StyleEffect.Paint);
+    internal static StyleProperty<CssGradient?> RangeThumbImage { get; } = new("-gubb-range-thumb-image", null, false, StyleEffect.Paint);
+    internal static StyleProperty<CssGradient?> ProgressFillImage { get; } = new("-gubb-progress-fill-image", null, false, StyleEffect.Paint);
     internal static StyleProperty<RgbColor> SliderTrackTopEdgeColor { get; } = new("-gubb-slider-track-top-edge-color", RgbColor.White, false, StyleEffect.Paint);
     internal static StyleProperty<RgbColor> SliderTrackBottomEdgeColor { get; } = new("-gubb-slider-track-bottom-edge-color", RgbColor.White, false, StyleEffect.Paint);
     internal static StyleProperty<RgbColor?> ChoiceFaceColor { get; } = new("-gubb-choice-face-color", null, false, StyleEffect.Paint);
@@ -353,6 +442,7 @@ public static class StyleProperties
     internal static StyleProperty<double> ChoiceMarkerInset { get; } = new("-gubb-choice-marker-inset", 2d, false, StyleEffect.Paint, value => double.IsFinite(value) && value >= 0);
     internal static StyleProperty<double> ChoiceMarkerEdge { get; } = new("-gubb-choice-marker-edge", 1d, false, StyleEffect.Paint, value => double.IsFinite(value) && value >= 0);
     internal static StyleProperty<double> CheckBoxMarkExtent { get; } = new("-gubb-checkbox-mark-extent", 12d, false, StyleEffect.Paint, value => double.IsFinite(value) && value >= 0);
+    internal static StyleProperty<double> CheckBoxMarkerRadius { get; } = new("-gubb-checkbox-marker-radius", 0d, false, StyleEffect.Paint, value => double.IsFinite(value) && value >= 0);
     internal static StyleProperty<double> CheckBoxFocusEdge { get; } = new("-gubb-checkbox-focus-edge", 1d, false, StyleEffect.Paint, value => double.IsFinite(value) && value >= 0);
     internal static StyleProperty<RgbColor> CheckBoxFocusFallbackColor { get; } = new("-gubb-checkbox-focus-fallback-color", new RgbColor(208, 208, 208), false, StyleEffect.Paint);
     internal static StyleProperty<double> RadioButtonMarkExtent { get; } = new("-gubb-radiobutton-mark-extent", 10d, false, StyleEffect.Paint, value => double.IsFinite(value) && value >= 0);
@@ -397,7 +487,7 @@ public static class StyleProperties
     internal static StyleProperty<RgbColor?> ProgressFillColor { get; } = new("-gubb-progress-fill-color", null, false, StyleEffect.Paint);
     internal static StyleProperty<RgbColor?> MenuCheckColor { get; } = new("-gubb-menu-check-color", null, false, StyleEffect.Paint);
     internal static StyleProperty<bool> TextEditorScrollBarFace { get; } = new("-gubb-text-editor-scrollbar-face", false, false, StyleEffect.Paint);
-    internal static StyleProperty<CssVerticalGradient?> TextEditorScrollBarThumbImage { get; } = new("-gubb-text-editor-scrollbar-thumb-image", null, false, StyleEffect.Paint);
+    internal static StyleProperty<CssGradient?> TextEditorScrollBarThumbImage { get; } = new("-gubb-text-editor-scrollbar-thumb-image", null, false, StyleEffect.Paint);
     internal static StyleProperty<double?> ScrollBarThumbWidth { get; } = new("-gubb-scrollbar-thumb-width", null, false, StyleEffect.Paint,
         value => value is null || double.IsFinite(value.Value) && value.Value >= 0);
     internal static StyleProperty<double> ScrollBarMinimumThumbLength { get; } = new("-gubb-scrollbar-min-thumb-length-px", 0d, false, StyleEffect.Layout,
@@ -459,8 +549,8 @@ public static class StyleProperties
     internal static StyleProperty<double> ListViewCellInsetBottom { get; } = new("-gubb-listview-cell-inset-bottom", 0d, false, StyleEffect.Layout, value => double.IsFinite(value) && value >= 0);
     /// <summary>Sets an optional translucent or opaque background fill; null paints no authored background colour.</summary>
     public static StyleProperty<RgbaColor?> BackgroundColor { get; } = new("background-color", null, false, StyleEffect.Paint);
-    /// <summary>Sets an optional supported vertical CSS gradient; null paints no authored background image.</summary>
-    public static StyleProperty<CssVerticalGradient?> BackgroundImage { get; } = new("background-image", null, false, StyleEffect.Paint);
+    /// <summary>Sets an optional supported CSS gradient; null paints no authored background image.</summary>
+    public static StyleProperty<CssGradient?> BackgroundImage { get; } = new("background-image", null, false, StyleEffect.Paint);
     internal static StyleProperty<bool> CompiledButtonFace { get; } = new("-gubb-button-face", false, false, StyleEffect.Paint);
     internal static StyleProperty<string?> CaptionCloseArtwork { get; } = new("-gubb-caption-close-artwork", null, false, StyleEffect.Paint,
         value => value is null or "none" or "xp-blue");
@@ -505,15 +595,38 @@ public static class StyleProperties
     /// <summary>Sets a non-negative rounded-corner radius in logical pixels; defaults to square corners.</summary>
     public static StyleProperty<double> BorderRadius { get; } = new("border-radius", 0d, false, StyleEffect.Paint,
         value => double.IsFinite(value) && value >= 0);
-    /// <summary>Gets the authored timing and target metadata for a supported border-radius or background-colour transition.</summary>
-    /// <remarks>Read the whole value when copying or comparing a declaration. <see cref="BorderRadiusTransition.Kind"/> and <see cref="BorderRadiusTransition.DurationSeconds"/> alone do not preserve its target.</remarks>
-    public static StyleProperty<BorderRadiusTransition> Transition { get; } = new("transition", BorderRadiusTransition.Default, false, StyleEffect.None,
-        value => value.Kind is BorderRadiusTransitionKind.Default or BorderRadiusTransitionKind.None ||
-            value.IsTimed && double.IsFinite(value.DurationSeconds) && value.DurationSeconds >= 0);
+    /// <summary>Sets the top-left corner radius in logical pixels.</summary>
+    public static StyleProperty<double> BorderTopLeftRadius { get; } = new("border-top-left-radius", 0d, false, StyleEffect.Paint,
+        value => double.IsFinite(value) && value >= 0);
+    /// <summary>Sets the top-right corner radius in logical pixels.</summary>
+    public static StyleProperty<double> BorderTopRightRadius { get; } = new("border-top-right-radius", 0d, false, StyleEffect.Paint,
+        value => double.IsFinite(value) && value >= 0);
+    /// <summary>Sets the bottom-right corner radius in logical pixels.</summary>
+    public static StyleProperty<double> BorderBottomRightRadius { get; } = new("border-bottom-right-radius", 0d, false, StyleEffect.Paint,
+        value => double.IsFinite(value) && value >= 0);
+    /// <summary>Sets the bottom-left corner radius in logical pixels.</summary>
+    public static StyleProperty<double> BorderBottomLeftRadius { get; } = new("border-bottom-left-radius", 0d, false, StyleEffect.Paint,
+        value => double.IsFinite(value) && value >= 0);
+    internal static IReadOnlyList<StyleProperty<double>> BorderRadiusCorners { get; } = Array.AsReadOnly(new[]
+    {
+        BorderTopLeftRadius, BorderTopRightRadius, BorderBottomRightRadius, BorderBottomLeftRadius
+    });
+    internal static int GetBorderRadiusCornerIndex(IStyleProperty property)
+    {
+        if (ReferenceEquals(property, BorderTopLeftRadius)) return 0;
+        if (ReferenceEquals(property, BorderTopRightRadius)) return 1;
+        if (ReferenceEquals(property, BorderBottomRightRadius)) return 2;
+        if (ReferenceEquals(property, BorderBottomLeftRadius)) return 3;
+        return -1;
+    }
+    /// <summary>Sets the supported transition entries; the last entry for a property supplies its timing.</summary>
+    public static StyleProperty<TransitionList> Transition { get; } = new("transition", TransitionList.Default, false, StyleEffect.None,
+        value => value is not null && value.All(entry => double.IsFinite(entry.DurationSeconds) && entry.DurationSeconds >= 0 &&
+            Enum.IsDefined(entry.Property) && Enum.IsDefined(entry.Easing)));
     internal static StyleProperty<BackgroundColorKeyframeAnimation?> BackgroundAnimation { get; } =
         new("-gubb-background-animation", null, false, StyleEffect.Paint);
-    /// <summary>Sets the supported inset box shadow, or null to draw no inset shadow.</summary>
-    public static StyleProperty<InsetBoxShadow?> BoxShadow { get; } = new("box-shadow", null, false, StyleEffect.Paint);
+    /// <summary>Sets one outer or inset box shadow, or null to draw no shadow.</summary>
+    public static StyleProperty<BoxShadow?> BoxShadow { get; } = new("box-shadow", null, false, StyleEffect.Paint);
     internal static StyleProperty<OutlineStyle?> Outline { get; } = new("outline", null, false, StyleEffect.Paint,
         value => value is null || double.IsFinite(value.Value.Width) && value.Value.Width >= 0);
     internal static StyleProperty<double> OutlineOffset { get; } = new("outline-offset", 0d, false, StyleEffect.Paint,
@@ -539,7 +652,12 @@ public static class StyleProperties
     public static StyleProperty<double> FontSize { get; } = new("font-size", 16d, true, StyleEffect.Layout,
         value => double.IsFinite(value) && value > 0);
     /// <summary>Sets inherited font weight; defaults to normal.</summary>
-    public static StyleProperty<FontWeight> FontWeight { get; } = new("font-weight", global::Gubb.Styling.FontWeight.Normal, true, StyleEffect.Layout, Enum.IsDefined);
+    public static StyleProperty<FontWeight> FontWeight { get; } = new("font-weight", global::Gubb.Styling.FontWeight.Normal, true, StyleEffect.Layout);
+    /// <summary>Sets inherited text line height; defaults to normal font metrics.</summary>
+    public static StyleProperty<LineHeight> LineHeight { get; } = new("line-height", global::Gubb.Styling.LineHeight.Normal, true, StyleEffect.Layout);
+    /// <summary>Sets inherited letter spacing in logical pixels; null uses normal spacing.</summary>
+    public static StyleProperty<double?> LetterSpacing { get; } = new("letter-spacing", null, true, StyleEffect.Layout,
+        value => value is null || double.IsFinite(value.Value));
 
     private static bool IsPositivePixelLength(LayoutLength value) =>
         value.Kind == LayoutLengthKind.Pixels && double.IsFinite(value.Value) && value.Value > 0;
@@ -997,11 +1115,25 @@ public sealed class InlineStyle
         _declarations.Add(declaration);
     }
 
-    internal void AddTypedFromCompiled(IStyleDeclaration declaration)
+    internal void AddTypedFromCompiled(IStyleDeclaration declaration, List<object>? expectedInline = null)
     {
         _verify?.Invoke();
         ArgumentNullException.ThrowIfNull(declaration);
-        _declarations.Add(declaration);
+        if (ReferenceEquals(declaration.PropertyUntyped, StyleProperties.BorderRadius) && declaration is StyleDeclaration<double> radius)
+        {
+            foreach (StyleProperty<double> corner in StyleProperties.BorderRadiusCorners)
+            {
+                var cornerDeclaration = new StyleDeclaration<double>(corner, radius.Value, radius.Important);
+                Add(cornerDeclaration);
+            }
+        }
+        else Add(declaration);
+
+        void Add(IStyleDeclaration inserted)
+        {
+            _declarations.Add(inserted);
+            expectedInline?.Add(inserted);
+        }
     }
 
     private void SuppressShorthandTarget(IStyleProperty property)
@@ -1028,13 +1160,31 @@ public sealed class InlineStyle
     {
         _verify?.Invoke();
         var declaration = new StyleDeclaration<T>(property, value, important);
+        if (ReferenceEquals(property, StyleProperties.BorderRadius))
+        {
+            StyleValue<double> radiusValue = (StyleValue<double>)(object)declaration.Value;
+            StyleDeclaration<double>[] cornerDeclarations = StyleProperties.BorderRadiusCorners
+                .Select(corner => new StyleDeclaration<double>(corner, radiusValue, important)).ToArray();
+            foreach (StyleProperty<double> corner in StyleProperties.BorderRadiusCorners)
+            {
+                SuppressShorthandTarget(corner);
+                RemoveDeclarationsFor(corner);
+            }
+            RemoveDeclarationsFor(StyleProperties.BorderRadius);
+            _declarations.AddRange(cornerDeclarations);
+            _changed?.Invoke();
+            return;
+        }
         SuppressShorthandTarget(property);
-        _declarations.RemoveAll(x => x is IStyleDeclaration old && ReferenceEquals(old.PropertyUntyped, property) ||
-            x is AuthoredCssDeclaration authored && authored.Kind == AuthoredCssDeclarationKind.DeferredLonghand &&
-            (authored.TargetProperty is { } target ? ReferenceEquals(target, property) : authored.Key == property.Name));
+        RemoveDeclarationsFor(property);
         _declarations.Add(declaration);
         _changed?.Invoke();
     }
+
+    private int RemoveDeclarationsFor<T>(StyleProperty<T> property) =>
+        _declarations.RemoveAll(x => x is IStyleDeclaration old && ReferenceEquals(old.PropertyUntyped, property) ||
+            x is AuthoredCssDeclaration authored && authored.Kind == AuthoredCssDeclarationKind.DeferredLonghand &&
+            (authored.TargetProperty is { } target ? ReferenceEquals(target, property) : authored.Key == property.Name));
 
     /// <summary>Sets or replaces a gap, padding or margin declaration using pixels, em, rem or margin-only auto.</summary>
     /// <param name="property">One of the registered gap, padding or margin properties.</param>
@@ -1046,9 +1196,7 @@ public sealed class InlineStyle
         _verify?.Invoke();
         var declaration = new SpacingDeclaration(property, value, important);
         SuppressShorthandTarget(property);
-        _declarations.RemoveAll(x => x is IStyleDeclaration old && ReferenceEquals(old.PropertyUntyped, property) ||
-            x is AuthoredCssDeclaration authored && authored.Kind == AuthoredCssDeclarationKind.DeferredLonghand &&
-            (authored.TargetProperty is { } target ? ReferenceEquals(target, property) : authored.Key == property.Name));
+        RemoveDeclarationsFor(property);
         _declarations.Add(declaration);
         _changed?.Invoke();
     }
@@ -1070,17 +1218,25 @@ public sealed class InlineStyle
     {
         _verify?.Invoke();
         ArgumentNullException.ThrowIfNull(property);
-        var removed = _declarations.RemoveAll(x => x is IStyleDeclaration declaration && ReferenceEquals(declaration.PropertyUntyped, property) ||
-            x is AuthoredCssDeclaration authored && authored.Kind == AuthoredCssDeclarationKind.DeferredLonghand &&
-            (authored.TargetProperty is { } target ? ReferenceEquals(target, property) : authored.Key == property.Name)) > 0;
+        bool isRadiusShorthand = ReferenceEquals(property, StyleProperties.BorderRadius);
+        int removedCount = RemoveDeclarationsAndSuppression(property);
+        if (isRadiusShorthand)
+            foreach (StyleProperty<double> corner in StyleProperties.BorderRadiusCorners)
+                removedCount += RemoveDeclarationsAndSuppression(corner);
+        var removed = removedCount > 0;
+        if (removed) _changed?.Invoke();
+        return removed;
+    }
+
+    private int RemoveDeclarationsAndSuppression<T>(StyleProperty<T> property)
+    {
+        int removed = RemoveDeclarationsFor(property);
         bool suppressed = _declarations.OfType<AuthoredCssDeclaration>().Any(authored =>
             authored.Kind == AuthoredCssDeclarationKind.DeferredShorthand &&
             authored.ShorthandTargets?.Any(target => ReferenceEquals(target.Property, property)) == true &&
             IsAuthoredTargetActive(authored, property));
         SuppressShorthandTarget(property);
-        removed |= suppressed;
-        if (removed) _changed?.Invoke();
-        return removed;
+        return removed + (suppressed ? 1 : 0);
     }
 }
 
@@ -1115,6 +1271,8 @@ public sealed class LocalStyle
     public bool TryGet<T>(StyleProperty<T> property, out T value)
     {
         _verify?.Invoke();
+        if (ReferenceEquals(property, StyleProperties.BorderRadius) && TryGetUniformBorderRadius(out double uniformRadius, out _))
+        { value = (T)(object)uniformRadius; return true; }
         if (_values.TryGetValue(property, out var entry))
         {
             if (property is StyleProperty<double> && entry.Value is LayoutLength)
@@ -1139,12 +1297,16 @@ public sealed class LocalStyle
     internal bool TryGetUntyped(IStyleProperty property, out object? value)
     {
         _verify?.Invoke();
+        if (ReferenceEquals(property, StyleProperties.BorderRadius) && TryGetUniformBorderRadius(out double uniformRadius, out _))
+        { value = uniformRadius; return true; }
         if (_values.TryGetValue(property, out var entry)) { value = entry.Value; return true; }
         value = null; return false;
     }
     internal bool TryGetEntry(IStyleProperty property, out object? value, out long order)
     {
         _verify?.Invoke();
+        if (ReferenceEquals(property, StyleProperties.BorderRadius) && TryGetUniformBorderRadius(out double uniformRadius, out long uniformOrder))
+        { value = uniformRadius; order = uniformOrder; return true; }
         if (_values.TryGetValue(property, out var entry)) { value = entry.Value; order = entry.Order; return true; }
         value = null; order = 0; return false;
     }
@@ -1158,6 +1320,11 @@ public sealed class LocalStyle
         _verify?.Invoke();
         ArgumentNullException.ThrowIfNull(property);
         if (!((IStyleProperty)property).IsValidBoxed(value)) throw new ArgumentOutOfRangeException(nameof(value), $"Invalid value for {property.Name}.");
+        if (ReferenceEquals(property, StyleProperties.BorderRadius))
+        {
+            SetBorderRadiusCorners((double)(object)value!, notify: true);
+            return;
+        }
         SetValue(property, value, notify: true);
     }
 
@@ -1212,7 +1379,40 @@ public sealed class LocalStyle
         _verify?.Invoke();
         ArgumentNullException.ThrowIfNull(property);
         if (!((IStyleProperty)property).IsValidBoxed(value)) throw new ArgumentOutOfRangeException(nameof(value), $"Invalid value for {property.Name}.");
+        if (ReferenceEquals(property, StyleProperties.BorderRadius))
+        {
+            SetBorderRadiusCorners((double)(object)value!, notify: false);
+            return;
+        }
         SetValue(property, value, notify: false);
+    }
+
+    private void SetBorderRadiusCorners(double radius, bool notify)
+    {
+        foreach (StyleProperty<double> corner in StyleProperties.BorderRadiusCorners)
+            SetValue(corner, radius, notify: false);
+        if (notify) _changed?.Invoke();
+    }
+
+    private bool TryGetUniformBorderRadius(out double radius, out long order)
+    {
+        radius = 0;
+        order = 0;
+        bool hasFirst = false;
+        foreach (StyleProperty<double> corner in StyleProperties.BorderRadiusCorners)
+        {
+            if (!_values.TryGetValue(corner, out var entry)) return false;
+            double cornerRadius = (double)entry.Value!;
+            if (!hasFirst)
+            {
+                radius = cornerRadius;
+                hasFirst = true;
+            }
+            else if (cornerRadius != radius)
+                return false;
+            order = Math.Max(order, entry.Order);
+        }
+        return hasFirst;
     }
     /// <summary>Removes a local value so style resolution can use the remaining cascade.</summary>
     /// <param name="property">The registered property to clear.</param>
@@ -1222,6 +1422,20 @@ public sealed class LocalStyle
     {
         _verify?.Invoke();
         ArgumentNullException.ThrowIfNull(property);
+        if (ReferenceEquals(property, StyleProperties.BorderRadius))
+        {
+            bool anyRemoved = ClearValue(property, notify: false);
+            foreach (StyleProperty<double> corner in StyleProperties.BorderRadiusCorners)
+                anyRemoved |= ClearValue(corner, notify: false);
+            if (anyRemoved) _changed?.Invoke();
+            return anyRemoved;
+        }
+        bool removed = ClearValue(property, notify: true);
+        return removed;
+    }
+
+    private bool ClearValue(IStyleProperty property, bool notify)
+    {
         bool removed = _values.Remove(property, out var oldEntry);
         if (removed)
         {
@@ -1229,8 +1443,8 @@ public sealed class LocalStyle
             long afterRevision = unchecked(beforeRevision + 1);
             _revision = afterRevision;
             _valueChanged?.Invoke(property, true, oldEntry.Value, false, null);
-            _mutationChanged?.Invoke(new(property, true, oldEntry.Value, false, null, beforeRevision, afterRevision), true);
-            _changed?.Invoke();
+            _mutationChanged?.Invoke(new(property, true, oldEntry.Value, false, null, beforeRevision, afterRevision), notify);
+            if (notify) _changed?.Invoke();
         }
         return removed;
     }

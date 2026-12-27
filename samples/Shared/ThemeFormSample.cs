@@ -7,9 +7,9 @@ namespace Gubb.Playground;
 internal sealed class ThemeFormSample
 {
     private static readonly StyleSheet TealSheet = CreateSheet(
-        new RgbColor(12, 48, 52), new RgbaColor(205, 245, 238, byte.MaxValue), new RgbaColor(28, 100, 95, byte.MaxValue), 22);
+        new RgbaColor(12, 48, 52, byte.MaxValue), new RgbaColor(205, 245, 238, byte.MaxValue), new RgbaColor(28, 100, 95, byte.MaxValue), 22);
     private static readonly StyleSheet AmberSheet = CreateSheet(
-        new RgbColor(64, 38, 10), new RgbaColor(255, 238, 196, byte.MaxValue), new RgbaColor(140, 86, 18, byte.MaxValue), 30);
+        new RgbaColor(64, 38, 10, byte.MaxValue), new RgbaColor(255, 238, 196, byte.MaxValue), new RgbaColor(140, 86, 18, byte.MaxValue), 30);
     private static readonly IReadOnlyList<StyleSheet> TealSheets = Array.AsReadOnly<StyleSheet>([TealSheet]);
     private static readonly IReadOnlyList<StyleSheet> AmberSheets = Array.AsReadOnly<StyleSheet>([AmberSheet]);
 
@@ -32,7 +32,7 @@ internal sealed class ThemeFormSample
         _root.AddChild(_clearOverrideButton);
         _root.AddChild(_clickButton);
         _root.AddChild(_textBox);
-        _label.Foreground = new RgbColor(240, 90, 130);
+        _label.Foreground = new RgbaColor(240, 90, 130, 255);
         _themeButton.Click += (_, _) => SelectNextTheme();
         _clearOverrideButton.Click += (_, _) => ClearLabelOverride();
         _clickButton.Click += (_, _) => { _clicks++; _clickButton.Caption = $"Clicks: {_clicks}"; };
@@ -76,10 +76,10 @@ internal sealed class ThemeFormSample
         }
     }
 
-    private static StyleSheet CreateSheet(RgbColor foreground, RgbaColor background, RgbaColor buttonBackground, double buttonSize)
+    private static StyleSheet CreateSheet(RgbaColor foreground, RgbaColor background, RgbaColor buttonBackground, double buttonSize)
     {
-        static StyleDeclaration<RgbColor> Color(RgbColor value) =>
-            new(StyleProperties.Color, StyleValue<RgbColor>.From(value));
+        static StyleDeclaration<RgbaColor> Color(RgbaColor value) =>
+            new(StyleProperties.Color, StyleValue<RgbaColor>.From(value));
         static StyleDeclaration<RgbaColor?> Background(RgbaColor value) =>
             new(StyleProperties.BackgroundColor, StyleValue<RgbaColor?>.From(value));
 

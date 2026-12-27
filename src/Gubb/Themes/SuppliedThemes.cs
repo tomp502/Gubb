@@ -8,12 +8,14 @@ public static class SuppliedThemes
 {
     private static readonly Lazy<StyleSheet> GubbLightSheet = Create("Gubb.Themes.GubbLight.gubb", ThemeAppearance.Light);
     private static readonly Lazy<StyleSheet> GubbDarkSheet = Create("Gubb.Themes.GubbDark.gubb", ThemeAppearance.Dark);
+    private static readonly Lazy<StyleSheet> GubbDarkModernSheet = Create("Gubb.Themes.GubbDarkModern.gubb", ThemeAppearance.Dark);
     private static readonly Lazy<StyleSheet> WindowsXpBlueSheet = Create("Gubb.Themes.WindowsXpBlue.gubb", ThemeAppearance.Light);
     private static readonly Lazy<StyleSheet> Windows7Sheet = Create("Gubb.Themes.Windows7.gubb", ThemeAppearance.Light);
     private static readonly (Lazy<StyleSheet> Sheet, SuppliedThemeKind Kind, string Name)[] Identities =
     [
         (GubbLightSheet, SuppliedThemeKind.GubbLight, "Gubb Light"),
         (GubbDarkSheet, SuppliedThemeKind.GubbDark, "Gubb Dark"),
+        (GubbDarkModernSheet, SuppliedThemeKind.GubbDarkModern, "Gubb Dark (Modern)"),
         (WindowsXpBlueSheet, SuppliedThemeKind.WindowsXpBlue, "Windows XP Blue"),
         (Windows7Sheet, SuppliedThemeKind.Windows7, "Windows 7")
     ];
@@ -22,6 +24,8 @@ public static class SuppliedThemes
     public static StyleSheet GubbLight => GubbLightSheet.Value;
     /// <summary>Gets the dark Gubb control theme.</summary>
     public static StyleSheet GubbDark => GubbDarkSheet.Value;
+    /// <summary>Gets the separately selectable modern Gubb dark control theme.</summary>
+    public static StyleSheet GubbDarkModern => GubbDarkModernSheet.Value;
     /// <summary>Gets the Windows XP Blue control theme.</summary>
     public static StyleSheet WindowsXpBlue => WindowsXpBlueSheet.Value;
     /// <summary>Gets the Windows 7 control theme.</summary>
@@ -76,4 +80,4 @@ public static class SuppliedThemes
     }
 }
 
-internal enum SuppliedThemeKind { None, GubbLight, GubbDark, WindowsXpBlue, Windows7 }
+internal enum SuppliedThemeKind { None, GubbLight, GubbDark, GubbDarkModern, WindowsXpBlue, Windows7 }

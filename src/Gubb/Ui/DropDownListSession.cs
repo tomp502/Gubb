@@ -20,7 +20,8 @@ internal sealed class DropDownListSession : IPopupSession
     private static long _testingPopupGeneration;
     private readonly record struct PopupMetrics(PopupInsets PanePadding, double ScrollbarWidth,
         double PaneBorderHorizontal, double PaneBorderVertical, double MinimumRowHeight, double ExplicitRowHeight, double PaddingLeft, double PaddingRight,
-        double PaddingTop, double PaddingBottom, string? FontFamily, double FontSize, FontWeight FontWeight)
+        double PaddingTop, double PaddingBottom, string? FontFamily, double FontSize, FontWeight FontWeight,
+        LineHeight LineHeight, double? LetterSpacing, TextSpacing Spacing)
     {
         internal static bool TryCapture(LogicalBounds viewport, IReadOnlyList<StyleSheet> themes,
             IReadOnlyList<StyleSheet> authors, out PopupMetrics metrics)
@@ -67,7 +68,7 @@ internal sealed class DropDownListSession : IPopupSession
                 if (HasMetricDiagnostic(root, pane, "padding", "padding-top", "padding-right", "padding-bottom", "padding-left") ||
                     HasMetricDiagnostic(root, scrollbar, "width") ||
                     HasMetricDiagnostic(root, row, "min-height", "height", "padding", "padding-top", "padding-right",
-                        "padding-bottom", "padding-left", "font", "font-family", "font-size", "font-weight") ||
+                        "padding-bottom", "padding-left", "font", "font-family", "font-size", "font-weight", "line-height", "letter-spacing") ||
                     !PopupInsets.TryRead(pane, out PopupInsets panePadding) ||
                     HasMetricDiagnostic(root, pane, "border", "border-width", "border-left-width", "border-right-width", "border-top-width", "border-bottom-width") ||
                     !TryPixels(scrollbar, LayoutProperties.Width, out double scrollbarWidth, allowZero: true) ||
@@ -79,6 +80,8 @@ internal sealed class DropDownListSession : IPopupSession
                     !row.TryGetEffectiveStyle(LayoutProperties.Height, out EffectiveStyle<LayoutLength> height) ||
                     !row.TryGetEffectiveStyle(StyleProperties.FontSize, out EffectiveStyle<double> fontSize) ||
                     !row.TryGetEffectiveStyle(StyleProperties.FontWeight, out EffectiveStyle<FontWeight> fontWeight) ||
+                    !row.TryGetEffectiveStyle(StyleProperties.LineHeight, out EffectiveStyle<LineHeight> lineHeight) ||
+                    !row.TryGetEffectiveStyle(StyleProperties.LetterSpacing, out EffectiveStyle<double?> letterSpacing) ||
                     !row.TryGetEffectiveStyle(StyleProperties.FontFamily, out EffectiveStyle<string?> fontFamily) ||
                     !double.IsFinite(fontSize.Value) || fontSize.Value <= 0) return false;
                 double explicitRowHeight;
@@ -90,7 +93,8 @@ internal sealed class DropDownListSession : IPopupSession
                 if (!double.IsFinite(paneBorderHorizontal) || !double.IsFinite(paneBorderVertical)) return false;
                 metrics = new(panePadding, scrollbarWidth, paneBorderHorizontal, paneBorderVertical,
                     minimumRowHeight, explicitRowHeight, paddingLeft,
-                    paddingRight, paddingTop, paddingBottom, fontFamily.Value, fontSize.Value, fontWeight.Value);
+                    paddingRight, paddingTop, paddingBottom, fontFamily.Value, fontSize.Value, fontWeight.Value,
+                    lineHeight.Value, letterSpacing.Value, row.GetEffectiveTextSpacing(fontSize.Value));
                 return true;
             }
             finally { root.Dispose(); }
@@ -898,7 +902,8 @@ internal sealed class DropDownListSession : IPopupSession
             string text = captions[i] = ChoiceCaption(owner, i);
             if (_measureText is not null)
             {
-                TextContentMetrics textMetrics = _measureText(text.Length == 0 ? "0" : text, family, fontSize, false, fontWeight);
+                TextContentMetrics textMetrics = _measureText(text.Length == 0 ? "0" : text, family, fontSize, false,
+                    fontWeight, spacing: popup.Spacing);
                 maxLineHeight = Math.Max(maxLineHeight, textMetrics.LineHeight);
                 maxTextWidth = Math.Max(maxTextWidth, textMetrics.MaxContentWidth);
             }
@@ -987,6 +992,8 @@ internal sealed class DropDownListSession : IPopupSession
             row.LocalStyle.Set(StyleProperties.FontFamily, family);
             row.LocalStyle.Set(StyleProperties.FontSize, fontSize);
             row.LocalStyle.Set(StyleProperties.FontWeight, fontWeight);
+            row.LocalStyle.Set(StyleProperties.LineHeight, popup.LineHeight);
+            row.LocalStyle.Set(StyleProperties.LetterSpacing, popup.LetterSpacing);
             _rows[i] = row;
             _column.AddChild(row);
         }

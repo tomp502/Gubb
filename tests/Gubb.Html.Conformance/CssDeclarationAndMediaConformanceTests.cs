@@ -1,5 +1,6 @@
 using Gubb.Compilation;
 using Gubb.Controls;
+using Gubb.Drawing;
 using Gubb.Html;
 using Gubb.Layout;
 using Gubb.Styling;
@@ -109,11 +110,140 @@ public sealed class CssDeclarationAndMediaConformanceTests
         CompiledUiDescription compiled = RoundTrip(HtmlUiCompiler.Compile(
             $"<style>#target {{ background-image: {Gradient}; }}</style><div><div id=\"target\"></div></div>"));
         using ResolvedStyle style = Resolve(compiled);
-        CssVerticalGradient? gradient = style.Resolver.GetEffective(style.Target, StyleProperties.BackgroundImage);
-        Assert.That(gradient?.Stops, Is.EqualTo(new[] { new CssGradientStop(0, new RgbColor(0, 0, 0)), new CssGradientStop(1, new RgbColor(255, 255, 255)) }));
+        CssGradient? gradient = style.Resolver.GetEffective(style.Target, StyleProperties.BackgroundImage);
+        Assert.That(gradient?.Stops, Is.EqualTo(new[] { new CssGradientStop(0, new RgbaColor(0, 0, 0, 255)), new CssGradientStop(1, new RgbaColor(255, 255, 255, 255)) }));
 
         Assert.Throws<HtmlCompilationException>(() => HtmlUiCompiler.Compile(
-            "<style>#target { background-image: linear-gradient(to right, #000000 0%, #ffffff 100%); }</style><div><div id=\"target\"></div></div>"));
+            "<style>#target { background-image: conic-gradient(#000000, #ffffff); }</style><div><div id=\"target\"></div></div>"));
+    }
+
+    [TestCase("linear-gradient(to right, #000000, #ffffff)", CssGradientKind.Linear, 90)]
+    [TestCase("linear-gradient(to left, #000000, #ffffff)", CssGradientKind.Linear, 270)]
+    [TestCase("linear-gradient(to top, #000000, #ffffff)", CssGradientKind.Linear, 0)]
+    [TestCase("linear-gradient(to bottom, #000000, #ffffff)", CssGradientKind.Linear, 180)]
+    [TestCase("linear-gradient(90deg, #000000, #ffffff)", CssGradientKind.Linear, 90)]
+    [TestCase("linear-gradient(100grad, #000000, #ffffff)", CssGradientKind.Linear, 90)]
+    [TestCase("linear-gradient(1.5707963267948966rad, #000000, #ffffff)", CssGradientKind.Linear, 90)]
+    [TestCase("linear-gradient(0.25turn, #000000, #ffffff)", CssGradientKind.Linear, 90)]
+    [TestCase("linear-gradient(0, #000000, #ffffff)", CssGradientKind.Linear, 0)]
+    public void Linear_gradient_directions_and_angles_survive_compile_and_codec(
+        string value, CssGradientKind expectedKind, double expectedAngle)
+    {
+        CompiledUiDescription compiled = RoundTrip(HtmlUiCompiler.Compile(
+            $"<style>#target {{ background-image: {value}; }}</style><div><div id=\"target\"></div></div>"));
+        using ResolvedStyle style = Resolve(compiled);
+        CssGradient gradient = style.Resolver.GetEffective(style.Target, StyleProperties.BackgroundImage)!;
+
+        Assert.That(gradient.Kind, Is.EqualTo(expectedKind));
+        Assert.That(gradient.AngleDegrees, Is.EqualTo(expectedAngle));
+        Assert.That(style.Root.StyleDiagnostics, Is.Empty);
+    }
+
+    [TestCase("linear-gradient(to top left, #000000, #ffffff)", CssGradientKind.ToTopLeft)]
+    [TestCase("linear-gradient(to top right, #000000, #ffffff)", CssGradientKind.ToTopRight)]
+    [TestCase("linear-gradient(to bottom right, #000000, #ffffff)", CssGradientKind.ToBottomRight)]
+    [TestCase("linear-gradient(to left bottom, #000000, #ffffff)", CssGradientKind.ToBottomLeft)]
+    public void Diagonal_gradient_keywords_keep_aspect_ratio_geometry(string value, CssGradientKind expectedKind)
+    {
+        CompiledUiDescription compiled = RoundTrip(HtmlUiCompiler.Compile(
+            $"<style>#target {{ background-image: {value}; }}</style><div><div id=\"target\"></div></div>"));
+        using ResolvedStyle style = Resolve(compiled);
+        CssGradient gradient = style.Resolver.GetEffective(style.Target, StyleProperties.BackgroundImage)!;
+
+        Assert.That(gradient.Kind, Is.EqualTo(expectedKind));
+        Assert.That(style.Root.StyleDiagnostics, Is.Empty);
+    }
+
+    [Test]
+    public void Gradient_stops_distribute_omitted_positions_and_clamp_decreasing_offsets()
+    {
+        CompiledUiDescription distributed = RoundTrip(HtmlUiCompiler.Compile(
+            "<style>#target { background-image: linear-gradient(#000000, #555555, #aaaaaa, #ffffff); }</style><div><div id=\"target\"></div></div>"));
+        using ResolvedStyle distributedStyle = Resolve(distributed);
+        Assert.That(distributedStyle.Resolver.GetEffective(distributedStyle.Target, StyleProperties.BackgroundImage)?.Stops
+            .Select(stop => stop.Offset), Is.EqualTo(new[] { 0d, 1d / 3, 2d / 3, 1d }));
+
+        CompiledUiDescription decreasing = RoundTrip(HtmlUiCompiler.Compile(
+            "<style>#target { background-image: linear-gradient(#000000 70%, #555555 20%, #ffffff); }</style><div><div id=\"target\"></div></div>"));
+        using ResolvedStyle decreasingStyle = Resolve(decreasing);
+        Assert.That(decreasingStyle.Resolver.GetEffective(decreasingStyle.Target, StyleProperties.BackgroundImage)?.Stops
+            .Select(stop => stop.Offset), Is.EqualTo(new[] { .7, .7, 1d }));
+    }
+
+    [TestCase("radial-gradient(#000000, #ffffff)", CssGradientKind.Ellipse, .5, .5)]
+    [TestCase("radial-gradient(circle, #000000, #ffffff)", CssGradientKind.Circle, .5, .5)]
+    [TestCase("radial-gradient(ellipse at 28% 24%, #000000, #ffffff)", CssGradientKind.Ellipse, .28, .24)]
+    [TestCase("radial-gradient(circle at top right, #000000, #ffffff)", CssGradientKind.Circle, 1, 0)]
+    [TestCase("radial-gradient(ellipse at center 20%, #000000, #ffffff)", CssGradientKind.Ellipse, .5, .2)]
+    [TestCase("radial-gradient(ellipse at left 20%, #000000, #ffffff)", CssGradientKind.Ellipse, 0, .2)]
+    [TestCase("radial-gradient(ellipse at 20% bottom, #000000, #ffffff)", CssGradientKind.Ellipse, .2, 1)]
+    [TestCase("radial-gradient(ellipse at center center, #000000, #ffffff)", CssGradientKind.Ellipse, .5, .5)]
+    public void Radial_gradient_shapes_and_centres_survive_compile_and_codec(
+        string value, CssGradientKind expectedKind, double expectedX, double expectedY)
+    {
+        CompiledUiDescription compiled = RoundTrip(HtmlUiCompiler.Compile(
+            $"<style>#target {{ background-image: {value}; }}</style><div><div id=\"target\"></div></div>"));
+        using ResolvedStyle style = Resolve(compiled);
+        CssGradient gradient = style.Resolver.GetEffective(style.Target, StyleProperties.BackgroundImage)!;
+
+        Assert.That(gradient.Kind, Is.EqualTo(expectedKind));
+        Assert.That(gradient.CentreX, Is.EqualTo(expectedX));
+        Assert.That(gradient.CentreY, Is.EqualTo(expectedY));
+        Assert.That(style.Root.StyleDiagnostics, Is.Empty);
+    }
+
+    [Test]
+    public void Translucent_colour_values_survive_html_compile_codec_and_loaded_cascade()
+    {
+        const string source = """
+            <style>
+            #panel { --ink: rgba(18, 52, 86, 0.4); color: var(--ink); }
+            #target {
+              border-top: 2px solid rgba(1, 2, 3, 0.25);
+              border-bottom: 2px solid currentColor;
+              outline: 2px solid rgba(4, 5, 6, 0.5);
+              background-image: linear-gradient(to bottom, rgba(7, 8, 9, 0.2) 0%, rgba(10, 11, 12, 0.8) 100%);
+            }
+            #literal { color: rgba(90, 120, 150, 0.5); }
+            </style>
+            <div id="panel">
+              <div id="target"></div>
+              <div id="literal"></div>
+            </div>
+            """;
+        CompiledUiDescription compiled = RoundTrip(HtmlUiCompiler.Compile(source, "translucent-colours.html"));
+        CompiledStyleValue compiledOutline = compiled.Rules
+            .SelectMany(rule => rule.Declarations)
+            .Single(declaration => declaration.Key == "outline");
+        Assert.That(compiledOutline.Value,
+            Is.EqualTo(CompiledValue.From("2px solid #04050680")));
+        CompiledStyleValue literalColour = compiled.Rules
+            .Single(rule => rule.DiagnosticSelectorText == "#literal")
+            .Declarations.Single(declaration => declaration.Key == "color");
+        Assert.That(literalColour.Value,
+            Is.EqualTo(CompiledValue.From(new RgbaColor(90, 120, 150, 128))));
+        using ResolvedStyle style = Resolve(compiled);
+        UiElement panel = style.Prepared.Instance.Find<UiElement>("panel")!;
+        UiElement literal = style.Prepared.Instance.Find<UiElement>("literal")!;
+
+        Assert.That(style.Resolver.GetEffective(panel, StyleProperties.Color),
+            Is.EqualTo(new RgbaColor(18, 52, 86, 102)));
+        Assert.That(style.Resolver.GetEffective(style.Target, StyleProperties.Color),
+            Is.EqualTo(new RgbaColor(18, 52, 86, 102)));
+        Assert.That(style.Resolver.GetEffective(literal, StyleProperties.Color),
+            Is.EqualTo(new RgbaColor(90, 120, 150, 128)));
+        Assert.That(style.Resolver.GetEffective(style.Target, LayoutProperties.BorderTopColor),
+            Is.EqualTo(new RgbaColor?(new RgbaColor(1, 2, 3, 64))));
+        Assert.That(style.Resolver.GetEffective(style.Target, LayoutProperties.BorderBottomColor),
+            Is.Null, "currentColor remains deferred for drawing-time resolution.");
+        Assert.That(style.Root.StyleDiagnostics, Is.Empty,
+            "the translucent outline survives load and cascade without an authoring diagnostic.");
+        Assert.That(style.Resolver.GetEffective(style.Target, StyleProperties.BackgroundImage)?.Stops,
+            Is.EqualTo(new[]
+            {
+                new CssGradientStop(0, new RgbaColor(7, 8, 9, 51)),
+                new CssGradientStop(1, new RgbaColor(10, 11, 12, 204))
+            }));
     }
 
     [Test]
@@ -143,8 +273,8 @@ public sealed class CssDeclarationAndMediaConformanceTests
         Assert.That(style.Resolver.GetEffective(style.Target, StyleProperties.BackgroundImage)?.Stops,
             Is.EqualTo(new[]
             {
-                new CssGradientStop(0, new RgbColor(0x11, 0x22, 0x33)),
-                new CssGradientStop(1, new RgbColor(0x44, 0x55, 0x66))
+                new CssGradientStop(0, new RgbaColor(0x11, 0x22, 0x33, 255)),
+                new CssGradientStop(1, new RgbaColor(0x44, 0x55, 0x66, 255))
             }), "The stronger independent image declaration must survive the shorthand.");
         Assert.That(style.Root.StyleDiagnostics, Is.Empty);
 
@@ -156,16 +286,32 @@ public sealed class CssDeclarationAndMediaConformanceTests
         Assert.That(substitutedStyle.Resolver.GetEffective(substitutedStyle.Target, StyleProperties.BackgroundImage)?.Stops,
             Is.EqualTo(new[]
             {
-                new CssGradientStop(0, new RgbColor(0xab, 0xcd, 0xef)),
-                new CssGradientStop(1, new RgbColor(0xfe, 0xdc, 0xba))
+                new CssGradientStop(0, new RgbaColor(0xab, 0xcd, 0xef, 255)),
+                new CssGradientStop(1, new RgbaColor(0xfe, 0xdc, 0xba, 255))
             }), "The image supplied through var() must be the effective image when no stronger image competes.");
+    }
+
+    [Test]
+    public void Radial_gradient_substituted_through_background_variable_keeps_geometry_and_stops()
+    {
+        const string source = "<style>#target { --paint: radial-gradient(circle at 18% 24%, rgba(255, 255, 255, 0.8), #1559a6); background: var(--paint); }</style><div><div id=\"target\"></div></div>";
+        CompiledUiDescription compiled = RoundTrip(HtmlUiCompiler.Compile(source));
+        using ResolvedStyle style = Resolve(compiled);
+        CssGradient? gradient = style.Resolver.GetEffective(style.Target, StyleProperties.BackgroundImage);
+
+        Assert.That(gradient?.Kind, Is.EqualTo(CssGradientKind.Circle));
+        Assert.That(gradient?.CentreX, Is.EqualTo(.18));
+        Assert.That(gradient?.CentreY, Is.EqualTo(.24));
+        Assert.That(gradient?.Stops.Select(stop => stop.Offset), Is.EqualTo(new[] { 0d, 1d }));
+        Assert.That(gradient?.Stops[0].Colour.A, Is.EqualTo(204));
+        Assert.That(style.Root.StyleDiagnostics, Is.Empty);
     }
 
     [Test]
     public void Invalid_variable_gradient_shorthand_does_not_restore_or_partially_apply_prior_winners()
     {
         CompiledUiDescription compiled = RoundTrip(HtmlUiCompiler.Compile(
-            $"<style>#target {{ background-color: #123456; background-image: {Gradient}; --bad: linear-gradient(to right, #ff0000 0%, #0000ff 100%); background: var(--bad); }}</style><div><div id=\"target\"></div></div>"));
+            $"<style>#target {{ background-color: #123456; background-image: {Gradient}; --bad: conic-gradient(#ff0000, #0000ff); background: var(--bad); }}</style><div><div id=\"target\"></div></div>"));
         using ResolvedStyle style = Resolve(compiled);
 
         Assert.That(style.Resolver.GetEffective(style.Target, StyleProperties.BackgroundColor), Is.Null);
@@ -173,7 +319,18 @@ public sealed class CssDeclarationAndMediaConformanceTests
         Assert.That(style.Root.StyleDiagnostics, Has.Some.Matches<StyleResolutionDiagnostic>(item => item is { PropertyName: "background" }));
 
         Assert.Throws<HtmlCompilationException>(() => HtmlUiCompiler.Compile(
-            "<style>#target { background: linear-gradient(to right, #ff0000 0%, #0000ff 100%); }</style><div id=\"target\"></div>"));
+            "<style>#target { background: conic-gradient(#ff0000, #0000ff); }</style><div id=\"target\"></div>"));
+    }
+
+    [TestCase("linear-gradient(to top bottom, #000000, #ffffff)")]
+    [TestCase("linear-gradient(45, #000000, #ffffff)")]
+    [TestCase("radial-gradient(circle 10px, #000000, #ffffff)")]
+    [TestCase("radial-gradient(ellipse at top 20%, #000000, #ffffff)")]
+    [TestCase("radial-gradient(ellipse at 20% left, #000000, #ffffff)")]
+    public void Unsupported_gradient_syntax_is_rejected(string value)
+    {
+        Assert.Throws<HtmlCompilationException>(() => HtmlUiCompiler.Compile(
+            $"<style>#target {{ background-image: {value}; }}</style><div><div id=\"target\"></div></div>"));
     }
 
     [TestCase("hsl(0 100% 50%)", 255, 0, 0)]
@@ -186,7 +343,7 @@ public sealed class CssDeclarationAndMediaConformanceTests
             $"<style>#target {{ color: {authoredColour}; }}</style><div><div id=\"target\"></div></div>"));
         using ResolvedStyle style = Resolve(compiled);
 
-        Assert.That(style.Resolver.GetEffective(style.Target, StyleProperties.Color), Is.EqualTo(new RgbColor((byte)red, (byte)green, (byte)blue)));
+        Assert.That(style.Resolver.GetEffective(style.Target, StyleProperties.Color), Is.EqualTo(new RgbaColor((byte)red, (byte)green, (byte)blue, 255)));
         Assert.That(style.Root.StyleDiagnostics, Is.Empty);
     }
 
@@ -222,9 +379,9 @@ public sealed class CssDeclarationAndMediaConformanceTests
         UiElement blocked = style.Prepared.Instance.Find<UiElement>("blocked")!;
         UiElement disabled = style.Prepared.Instance.Find<UiElement>("disabled")!;
 
-        Assert.That(style.Resolver.GetEffective(style.Target, StyleProperties.Color), Is.EqualTo(new RgbColor(0x13, 0x57, 0x9b)));
-        Assert.That(style.Resolver.GetEffective(blocked, StyleProperties.Color), Is.Not.EqualTo(new RgbColor(0x13, 0x57, 0x9b)));
-        Assert.That(style.Resolver.GetEffective(disabled, StyleProperties.Color), Is.Not.EqualTo(new RgbColor(0x13, 0x57, 0x9b)));
+        Assert.That(style.Resolver.GetEffective(style.Target, StyleProperties.Color), Is.EqualTo(new RgbaColor(0x13, 0x57, 0x9b, 255)));
+        Assert.That(style.Resolver.GetEffective(blocked, StyleProperties.Color), Is.Not.EqualTo(new RgbaColor(0x13, 0x57, 0x9b, 255)));
+        Assert.That(style.Resolver.GetEffective(disabled, StyleProperties.Color), Is.Not.EqualTo(new RgbaColor(0x13, 0x57, 0x9b, 255)));
         Assert.That(style.Root.StyleDiagnostics, Is.Empty);
     }
 
@@ -236,21 +393,21 @@ public sealed class CssDeclarationAndMediaConformanceTests
         using ResolvedStyle style = Resolve(compiled);
         var box = (TextBox)style.Target;
 
-        Assert.That(style.Resolver.GetEffective(box, StyleProperties.Color), Is.EqualTo(new RgbColor(0x12, 0x34, 0x56)));
+        Assert.That(style.Resolver.GetEffective(box, StyleProperties.Color), Is.EqualTo(new RgbaColor(0x12, 0x34, 0x56, 255)));
         Assert.That(style.Resolver.GetEffective(box, StyleProperties.BackgroundColor), Is.EqualTo(new RgbaColor(0xab, 0xcd, 0xef, 255)));
 
         box.Text = "typed";
         style.Resolver.Update(style.Root);
-        Assert.That(style.Resolver.GetEffective(box, StyleProperties.Color), Is.EqualTo(new RgbColor(0x12, 0x34, 0x56)));
+        Assert.That(style.Resolver.GetEffective(box, StyleProperties.Color), Is.EqualTo(new RgbaColor(0x12, 0x34, 0x56, 255)));
         Assert.That(style.Resolver.GetEffective(box, StyleProperties.BackgroundColor), Is.EqualTo(new RgbaColor(0x01, 0x02, 0x03, 255)));
 
         box.IsReadOnly = true;
         style.Resolver.Update(style.Root);
-        Assert.That(style.Resolver.GetEffective(box, StyleProperties.Color), Is.EqualTo(new RgbColor(0x65, 0x43, 0x21)));
+        Assert.That(style.Resolver.GetEffective(box, StyleProperties.Color), Is.EqualTo(new RgbaColor(0x65, 0x43, 0x21, 255)));
 
         box.Text = string.Empty;
         style.Resolver.Update(style.Root);
-        Assert.That(style.Resolver.GetEffective(box, StyleProperties.Color), Is.EqualTo(new RgbColor(0x65, 0x43, 0x21)));
+        Assert.That(style.Resolver.GetEffective(box, StyleProperties.Color), Is.EqualTo(new RgbaColor(0x65, 0x43, 0x21, 255)));
         Assert.That(style.Resolver.GetEffective(box, StyleProperties.BackgroundColor), Is.EqualTo(new RgbaColor(0xab, 0xcd, 0xef, 255)));
         Assert.That(style.Root.StyleDiagnostics, Is.Empty);
     }
@@ -266,7 +423,7 @@ public sealed class CssDeclarationAndMediaConformanceTests
         UiElement third = style.Prepared.Instance.Find<UiElement>("third")!;
         UiElement hidden = style.Prepared.Instance.Find<UiElement>("hidden")!;
 
-        Assert.That(style.Resolver.GetEffective(style.Target, StyleProperties.Color), Is.EqualTo(new RgbColor(0x24, 0x68, 0xac)));
+        Assert.That(style.Resolver.GetEffective(style.Target, StyleProperties.Color), Is.EqualTo(new RgbaColor(0x24, 0x68, 0xac, 255)));
         Assert.That(style.Resolver.GetEffective(style.Target, LayoutProperties.Width), Is.EqualTo(LayoutLength.Pixels(71)));
         Assert.That(style.Resolver.GetEffective(first, LayoutProperties.Width), Is.EqualTo(LayoutLength.Auto));
         Assert.That(style.Resolver.GetEffective(other, LayoutProperties.Width), Is.EqualTo(LayoutLength.Auto));
@@ -275,9 +432,9 @@ public sealed class CssDeclarationAndMediaConformanceTests
         Assert.That(style.Resolver.GetEffective(style.Target, LayoutProperties.Height), Is.EqualTo(LayoutLength.Pixels(13)));
         Assert.That(style.Resolver.GetEffective(third, LayoutProperties.Height), Is.EqualTo(LayoutLength.Pixels(13)));
         Assert.That(style.Resolver.GetEffective(other, LayoutProperties.Height), Is.EqualTo(LayoutLength.Auto));
-        Assert.That(style.Resolver.GetEffective(first, StyleProperties.Color), Is.Not.EqualTo(new RgbColor(0x24, 0x68, 0xac)));
-        Assert.That(style.Resolver.GetEffective(other, StyleProperties.Color), Is.Not.EqualTo(new RgbColor(0x24, 0x68, 0xac)));
-        Assert.That(style.Resolver.GetEffective(third, StyleProperties.Color), Is.Not.EqualTo(new RgbColor(0x24, 0x68, 0xac)));
+        Assert.That(style.Resolver.GetEffective(first, StyleProperties.Color), Is.Not.EqualTo(new RgbaColor(0x24, 0x68, 0xac, 255)));
+        Assert.That(style.Resolver.GetEffective(other, StyleProperties.Color), Is.Not.EqualTo(new RgbaColor(0x24, 0x68, 0xac, 255)));
+        Assert.That(style.Resolver.GetEffective(third, StyleProperties.Color), Is.Not.EqualTo(new RgbaColor(0x24, 0x68, 0xac, 255)));
         Assert.That(style.Resolver.GetEffective(style.Target, StyleProperties.FontSize), Is.EqualTo(19d));
         Assert.That(style.Resolver.GetEffective(hidden, StyleProperties.Visibility), Is.EqualTo(VisibilityMode.Hidden));
         Assert.That(style.Root.StyleDiagnostics, Is.Empty);
@@ -385,17 +542,17 @@ public sealed class CssDeclarationAndMediaConformanceTests
 
         target.CheckState = CheckBoxCheckState.Indeterminate;
         resolver.Update(root);
-        Assert.That(resolver.GetEffective(target, StyleProperties.Color), Is.EqualTo(new RgbColor(0, 0xaa, 0)),
+        Assert.That(resolver.GetEffective(target, StyleProperties.Color), Is.EqualTo(new RgbaColor(0, 0xaa, 0, 255)),
             "The combined selector wins only when both :indeterminate and :checked match.");
 
         target.CheckState = CheckBoxCheckState.Checked;
         resolver.Update(root);
-        Assert.That(resolver.GetEffective(target, StyleProperties.Color), Is.EqualTo(new RgbColor(0, 0, 0xbb)),
+        Assert.That(resolver.GetEffective(target, StyleProperties.Color), Is.EqualTo(new RgbaColor(0, 0, 0xbb, 255)),
             "A checked checkbox no longer matches :indeterminate.");
 
         target.CheckState = CheckBoxCheckState.Unchecked;
         resolver.Update(root);
-        Assert.That(resolver.GetEffective(target, StyleProperties.Color), Is.EqualTo(new RgbColor(0x43, 0x53, 0x6b)),
+        Assert.That(resolver.GetEffective(target, StyleProperties.Color), Is.EqualTo(new RgbaColor(0x43, 0x53, 0x6b, 255)),
             "An unchecked checkbox matches neither state rule.");
     }
 

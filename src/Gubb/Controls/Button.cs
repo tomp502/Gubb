@@ -1070,12 +1070,13 @@ public class Button : Control
         bool usesIcon = (_icon is not null && !IsTreeDisclosure && leadingArtwork is null) || _reserveIconSlot;
         double fontSize = TryGetEffectiveStyle(StyleProperties.FontSize, out EffectiveStyle<double> font)
             ? font.Value : FrameworkFontSizeDeclaration.Value.Value;
+        TextSpacing spacing = GetEffectiveTextSpacing(fontSize);
         double iconSlotWidth = EffectiveIconSlotWidth;
         double iconSlotHeight = EffectiveIconSlotHeight;
         bool includeBaseline = context.NeedsFirstBaseline && caption.Length != 0 && !SuppressCaptionDrawing;
         if (includeBaseline && artworkReplacesCaption && UsesButtonArtwork(out _)) includeBaseline = false;
         (double captionAdvance, double lineHeight, TextBaselineMetrics? captionBaseline) = MeasureFirstLine(context.MeasureText, caption,
-            EffectiveFontFamily, fontSize, EffectiveFontWeight, includeBaseline,
+            EffectiveFontFamily, fontSize, EffectiveFontWeight, includeBaseline, spacing,
             "Button intrinsic sizing requires a text measurement provider.");
         double contentWidth = leadingArtwork is { } row
             ? Math.Max(row.TextOffset + captionAdvance, row.IconLeading + row.IconSize)
@@ -1118,8 +1119,9 @@ public class Button : Control
     internal ControlDrawing CaptureDrawingCore(ControlDrawingCaptureContext context, bool captureChoiceArtwork)
     {
         VerifyOwnerThread();
-        RgbColor foreground = TryGetEffectiveStyle(StyleProperties.Color, out EffectiveStyle<RgbColor> color) ? color.Value : FrameworkStyleDefaults.Foreground;
+        RgbaColor foreground = TryGetEffectiveStyle(StyleProperties.Color, out EffectiveStyle<RgbaColor> color) ? color.Value : FrameworkStyleDefaults.Foreground;
         double fontSize = TryGetEffectiveStyle(StyleProperties.FontSize, out EffectiveStyle<double> font) ? font.Value : FrameworkFontSizeDeclaration.Value.Value;
+        TextSpacing spacing = GetEffectiveTextSpacing(fontSize);
         RgbaColor? background = TryGetEffectiveStyle(StyleProperties.BackgroundColor, out EffectiveStyle<RgbaColor?> effectiveBackground)
             ? effectiveBackground.Value : GetUnresolvedFrameworkBackground();
         string fullCaption = DisplayCaption(GetPlainTextContent());
@@ -1131,9 +1133,10 @@ public class Button : Control
         double iconSlotHeight = EffectiveIconSlotHeight;
         TextAlignment alignment = TryGetEffectiveStyle(StyleProperties.TextAlign, out var effectiveAlignment)
             ? effectiveAlignment.Value : TextAlignment.Left;
-        double? captionAdvance = !reserveIconSlot || alignment == TextAlignment.Left ? null : MeasureFirstLine(context.MeasureText, fullCaption,
-            EffectiveFontFamily, fontSize, EffectiveFontWeight, includeBaseline: false,
-            "Button icon drawing requires a text measurement provider.").Advance;
+        double? captionAdvance = !reserveIconSlot || alignment == TextAlignment.Left ? null :
+            MeasureFirstLine(context.MeasureText, fullCaption, EffectiveFontFamily, fontSize, EffectiveFontWeight,
+                includeBaseline: false, spacing: spacing,
+                "Button icon drawing requires a text measurement provider.").Advance;
         CapturedIcon? buttonArtworkImage = null;
         bool usesButtonArtwork = UsesButtonArtwork(out EffectiveStyle<CssArtworkImage?> buttonArtworkStyle);
         if (usesButtonArtwork && buttonArtworkStyle.Value is { } artwork)
@@ -1148,7 +1151,9 @@ public class Button : Control
                     markImageUsesForeground: false) : null,
             iconSlotWidth, iconSlotHeight,
             leadingArtwork, buttonArtworkImage, usesButtonArtwork,
-            UseButtonArtworkSlot ? (iconSlotWidth, iconSlotHeight) : null, _suppressLabelEditText);
+            UseButtonArtworkSlot ? (iconSlotWidth, iconSlotHeight) : null,
+            Spacing: spacing,
+            SuppressCaptionText: _suppressLabelEditText);
     }
 
     internal double LabelEditTextOffset(double contentWidth, TextContentMeasurer? measureText)
@@ -1157,23 +1162,25 @@ public class Button : Control
         string caption = DisplayCaption(GetPlainTextContent());
         double fontSize = TryGetEffectiveStyle(StyleProperties.FontSize, out EffectiveStyle<double> font)
             ? font.Value : FrameworkFontSizeDeclaration.Value.Value;
+        TextSpacing spacing = GetEffectiveTextSpacing(fontSize);
         TextAlignment alignment = TryGetEffectiveStyle(StyleProperties.TextAlign, out EffectiveStyle<TextAlignment> effectiveAlignment)
             ? effectiveAlignment.Value : TextAlignment.Left;
         bool reserveIconSlot = _reserveIconSlot || _icon is not null;
         double? captionAdvance = !reserveIconSlot || alignment == TextAlignment.Left ? null :
-            MeasureFirstLine(measureText, caption, EffectiveFontFamily, fontSize, EffectiveFontWeight, includeBaseline: false,
+            MeasureFirstLine(measureText, caption, EffectiveFontFamily, fontSize, EffectiveFontWeight,
+                includeBaseline: false, spacing: spacing,
                 "Button icon drawing requires a text measurement provider.").Advance;
         ButtonLeadingArtwork? leadingArtwork = GetLeadingArtwork(
-            TryGetEffectiveStyle(StyleProperties.Color, out EffectiveStyle<RgbColor> color)
+            TryGetEffectiveStyle(StyleProperties.Color, out EffectiveStyle<RgbaColor> color)
                 ? color.Value : FrameworkStyleDefaults.Foreground);
         var drawing = new ButtonDrawing(string.Empty, default, fontSize, null, Alignment: alignment,
             CheckState: CheckState, CaptionAdvance: captionAdvance, IconSlotReserved: reserveIconSlot,
             IconSlotWidth: EffectiveIconSlotWidth, IconSlotHeight: EffectiveIconSlotHeight,
-            LeadingArtwork: leadingArtwork);
+            LeadingArtwork: leadingArtwork, Spacing: spacing);
         return drawing.GetCaptionTextOffset(contentWidth);
     }
 
-    internal virtual ButtonLeadingArtwork? GetLeadingArtwork(RgbColor? foreground) => null;
+    internal virtual ButtonLeadingArtwork? GetLeadingArtwork(RgbaColor? foreground) => null;
 
     internal override (ControlDrawing Drawing, CapturedBoxDecoration? Decoration, RoundedBoxContour? RoundedClip)
         CaptureDragRepresentation(LogicalBounds bounds, TextContentMeasurer? measureText)
@@ -1305,12 +1312,13 @@ public class Button : Control
     }
 
     private static (double Advance, double LineHeight, TextBaselineMetrics? Baseline) MeasureFirstLine(TextContentMeasurer? measure, string caption,
-        string? fontFamily, double fontSize, FontWeight weight, bool includeBaseline, string missingProviderMessage)
+        string? fontFamily, double fontSize, FontWeight weight, bool includeBaseline, TextSpacing spacing,
+        string missingProviderMessage)
     {
         TextContentMeasurer provider = measure
             ?? throw new NotSupportedException(missingProviderMessage);
         TextContentMetrics metrics = provider(caption.Length == 0 ? "0" : caption, fontFamily,
-            fontSize, wrap: false, weight, includeBaseline: includeBaseline && caption.Length != 0);
+            fontSize, wrap: false, weight, includeBaseline: includeBaseline && caption.Length != 0, spacing: spacing);
         return (caption.Length == 0 ? 0 : metrics.MaxContentWidth, metrics.LineHeight,
             caption.Length == 0 ? null : metrics.Baseline);
     }

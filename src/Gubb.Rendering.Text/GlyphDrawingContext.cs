@@ -27,21 +27,22 @@ internal abstract class GlyphDrawingContext
     protected abstract LogicalBounds TextArea(LogicalBounds bounds);
     protected abstract LogicalBounds TextClip { get; }
     protected abstract void FillTextRectangle(LogicalBounds bounds, RgbaColor colour, LogicalBounds clip);
-    protected abstract void DrawGlyph(GlyphBitmap bitmap, int left, int top, RgbColor colour, LogicalBounds clip);
+    protected abstract void DrawGlyph(GlyphBitmap bitmap, int left, int top, RgbaColor colour, LogicalBounds clip);
     protected ITextProvider TextProvider => _provider;
 
-    public void DrawText(string text, string? fontFamily, double fontSize, RgbColor foreground, LogicalBounds bounds,
+    public void DrawText(string text, string? fontFamily, double fontSize, RgbaColor foreground, LogicalBounds bounds,
         object? fontFamilyRequestIdentity = null, TextAlignment alignment = TextAlignment.Left,
-        FontWeight fontWeight = FontWeight.Normal, bool verticalCenter = false) =>
-        DrawTextCore(text, fontFamily, fontSize, foreground, bounds, alignment, fontWeight, verticalCenter, false);
+        FontWeight fontWeight = default, bool verticalCenter = false, TextSpacing spacing = default) =>
+        DrawTextCore(text, fontFamily, fontSize, foreground, bounds, alignment, fontWeight, verticalCenter, spacing, false);
 
-    public void DrawItalicText(string text, string? fontFamily, double fontSize, RgbColor foreground, LogicalBounds bounds,
+    public void DrawItalicText(string text, string? fontFamily, double fontSize, RgbaColor foreground, LogicalBounds bounds,
         object? fontFamilyRequestIdentity = null, TextAlignment alignment = TextAlignment.Left,
-        FontWeight fontWeight = FontWeight.Normal, bool verticalCenter = false) =>
-        DrawTextCore(text, fontFamily, fontSize, foreground, bounds, alignment, fontWeight, verticalCenter, true);
+        FontWeight fontWeight = default, bool verticalCenter = false, TextSpacing spacing = default) =>
+        DrawTextCore(text, fontFamily, fontSize, foreground, bounds, alignment, fontWeight, verticalCenter, spacing, true);
 
-    private void DrawTextCore(string text, string? fontFamily, double fontSize, RgbColor foreground,
-        LogicalBounds bounds, TextAlignment alignment, FontWeight weight, bool verticalCenter, bool italic)
+    private void DrawTextCore(string text, string? fontFamily, double fontSize, RgbaColor foreground,
+        LogicalBounds bounds, TextAlignment alignment, FontWeight weight, bool verticalCenter, TextSpacing spacing,
+        bool italic)
     {
         ArgumentNullException.ThrowIfNull(text);
         if (!double.IsFinite(fontSize) || fontSize <= 0) throw new ArgumentOutOfRangeException(nameof(fontSize));
@@ -52,25 +53,52 @@ internal abstract class GlyphDrawingContext
         int size = PhysicalSize(fontSize);
         ShapedText shaped = _provider.ShapeLeftToRight(text, size, fontFamily, weight);
         LogicalBounds clip = Intersect(TextClip, area);
-        double advance = shaped.Glyphs.Sum(glyph => (double)glyph.XAdvance);
+        TextSpacing physicalSpacing = new(spacing.LineHeight is { } requestedLineHeight ? requestedLineHeight * _scale : null,
+            spacing.LetterSpacing * _scale);
+        PreparedTextLine? spacedLine = physicalSpacing == default
+            ? null
+            : TextPreparation.ApplySpacing(shaped, fontSize * _scale, physicalSpacing);
+        double advance = spacedLine is null
+            ? shaped.Glyphs.Sum(glyph => (double)glyph.XAdvance)
+            : spacedLine.Glyphs.Sum(glyph => glyph.XAdvance);
         double x = area.X + AlignmentOffset(alignment, area.Width, advance);
-        double lineHeight = shaped.Ascender - shaped.Descender + shaped.LineGap;
-        double baseline = verticalCenter
-            ? area.Y + (area.Height - lineHeight) / 2 + shaped.Ascender + shaped.LineGap / 2
-            : area.Y + shaped.Ascender;
-        foreach (ShapedGlyph glyph in shaped.Glyphs)
+        double baseline;
+        if (spacedLine is null)
         {
-            RasterGlyph(glyph.Index, size, glyph.FaceId, glyph.XOffset, glyph.YOffset,
-                x, baseline, foreground, italic, clip);
+            double lineHeight = shaped.Ascender - shaped.Descender + shaped.LineGap;
+            baseline = verticalCenter
+                ? area.Y + (area.Height - lineHeight) / 2 + shaped.Ascender + shaped.LineGap / 2
+                : area.Y + shaped.Ascender;
+            if (foreground.A != 0)
+                foreach (ShapedGlyph glyph in shaped.Glyphs)
+                {
+                    RasterGlyph(glyph.Index, size, glyph.FaceId, glyph.XOffset, glyph.YOffset,
+                        x, baseline, foreground, italic, clip);
+                    x += glyph.XAdvance;
+                    baseline -= glyph.YAdvance;
+                }
+            return;
+        }
+
+        baseline = area.Y + spacedLine.Baseline;
+        if (verticalCenter)
+            baseline += (area.Height - spacedLine.LineHeight) / 2;
+        if (foreground.A == 0) return;
+        foreach (PreparedGlyph glyph in spacedLine.Glyphs)
+        {
+            if (glyph.HasGlyph)
+                RasterGlyph(glyph.Index, size, glyph.FaceId, glyph.XOffset, glyph.YOffset,
+                    x, baseline, foreground, italic, clip);
             x += glyph.XAdvance;
             baseline -= glyph.YAdvance;
         }
     }
 
-    public void DrawPreparedText(PreparedTextLayout layout, RgbColor foreground, LogicalBounds bounds,
+    public void DrawPreparedText(PreparedTextLayout layout, RgbaColor foreground, LogicalBounds bounds,
         TextAlignment alignment = TextAlignment.Left)
     {
         ArgumentNullException.ThrowIfNull(layout);
+        if (foreground.A == 0) return;
         LogicalBounds area = TextArea(bounds);
         LogicalBounds clip = Intersect(TextClip, area);
         foreach (PreparedTextLine line in layout.Lines)
@@ -90,7 +118,7 @@ internal abstract class GlyphDrawingContext
         }
     }
 
-    public void DrawInlinePreparedText(PreparedTextLayout layout, IReadOnlyList<RgbColor> palette,
+    public void DrawInlinePreparedText(PreparedTextLayout layout, IReadOnlyList<RgbaColor> palette,
         IReadOnlyList<bool> visibleOwners, LogicalBounds bounds)
     {
         ArgumentNullException.ThrowIfNull(layout);
@@ -106,7 +134,7 @@ internal abstract class GlyphDrawingContext
             {
                 if ((uint)glyph.OwnerSlot >= (uint)palette.Count || (uint)glyph.OwnerSlot >= (uint)visibleOwners.Count)
                     throw new InvalidOperationException("Prepared text refers to an invalid owner slot.");
-                if (glyph.HasGlyph && visibleOwners[glyph.OwnerSlot])
+                if (glyph.HasGlyph && visibleOwners[glyph.OwnerSlot] && palette[glyph.OwnerSlot].A != 0)
                     RasterGlyph(glyph.Index, PhysicalSize(glyph.LogicalFontSize > 0 ? glyph.LogicalFontSize : layout.FontSize),
                         glyph.FaceId, glyph.XOffset * _scale, glyph.YOffset * _scale,
                         x, baseline, palette[glyph.OwnerSlot], false, clip);
@@ -116,8 +144,9 @@ internal abstract class GlyphDrawingContext
         }
     }
 
-    public void DrawEditableTextLine(string text, double fontSize, RgbColor foreground, LogicalBounds bounds,
-        bool showCaret, string? fontFamily, FontWeight fontWeight, RgbColor caretColour, double caretWidth)
+    public void DrawEditableTextLine(string text, double fontSize, RgbaColor foreground, LogicalBounds bounds,
+        bool showCaret, string? fontFamily, FontWeight fontWeight, RgbaColor caretColour, double caretWidth,
+        TextSpacing spacing = default)
     {
         ArgumentNullException.ThrowIfNull(text);
         if (!double.IsFinite(fontSize) || fontSize <= 0) throw new ArgumentOutOfRangeException(nameof(fontSize));
@@ -128,32 +157,56 @@ internal abstract class GlyphDrawingContext
         int size = PhysicalSize(fontSize);
         ShapedText shaped = _provider.ShapeLeftToRight(text, size, fontFamily, fontWeight);
         LogicalBounds clip = Intersect(TextClip, area);
-        double totalAdvance = shaped.Glyphs.Sum(glyph => (double)glyph.XAdvance);
+        TextSpacing physicalSpacing = new(spacing.LineHeight is { } requestedLineHeight ? requestedLineHeight * _scale : null,
+            spacing.LetterSpacing * _scale);
+        PreparedTextLine? spacedLine = physicalSpacing == default
+            ? null
+            : TextPreparation.ApplySpacing(shaped, fontSize * _scale, physicalSpacing);
+        double totalAdvance = spacedLine is null
+            ? shaped.Glyphs.Sum(glyph => (double)glyph.XAdvance)
+            : spacedLine.Glyphs.Sum(glyph => glyph.XAdvance);
         double visibleWidth = Math.Max(0, Math.Min(area.Right, clip.Right) - Math.Max(area.X, clip.X));
         double caretPixels = caretWidth <= 0 ? 0 : Math.Min(Math.Max(1, Math.Round(caretWidth * _scale)), visibleWidth);
         double offset = showCaret ? Math.Max(0, totalAdvance - Math.Max(0, visibleWidth - caretPixels)) : 0;
         double originX = Math.Max(area.X, clip.X);
         double x = originX - offset;
-        double baseline = area.Y + shaped.Ascender;
-        foreach (ShapedGlyph glyph in shaped.Glyphs)
+        double baseline = area.Y + (spacedLine?.Baseline ?? shaped.Ascender);
+        if (foreground.A != 0)
         {
-            RasterGlyph(glyph.Index, size, glyph.FaceId, glyph.XOffset, glyph.YOffset,
-                x, baseline, foreground, false, clip);
-            x += glyph.XAdvance;
-            baseline -= glyph.YAdvance;
+            if (spacedLine is null)
+            {
+                foreach (ShapedGlyph glyph in shaped.Glyphs)
+                {
+                    RasterGlyph(glyph.Index, size, glyph.FaceId, glyph.XOffset, glyph.YOffset,
+                        x, baseline, foreground, false, clip);
+                    x += glyph.XAdvance;
+                    baseline -= glyph.YAdvance;
+                }
+            }
+            else
+            {
+                foreach (PreparedGlyph glyph in spacedLine.Glyphs)
+                {
+                    if (glyph.HasGlyph)
+                        RasterGlyph(glyph.Index, size, glyph.FaceId, glyph.XOffset, glyph.YOffset,
+                            x, baseline, foreground, false, clip);
+                    x += glyph.XAdvance;
+                    baseline -= glyph.YAdvance;
+                }
+            }
         }
 
         if (showCaret && caretPixels > 0)
             FillTextRectangle(new(Math.Clamp(originX + totalAdvance - offset, originX,
                     Math.Max(originX, originX + visibleWidth - caretPixels)), area.Y,
                     Math.Min(caretPixels, area.Width), area.Height),
-                new RgbaColor(caretColour.R, caretColour.G, caretColour.B, 255), clip);
+                caretColour, clip);
     }
 
     public void DrawTextEditor(TextEditorGeometry geometry, string text, int anchor, int caret, double scrollX, double scrollY,
-        RgbColor foreground, RgbColor selectionBackground, LogicalBounds bounds, bool hasFocus,
+        RgbaColor foreground, RgbColor selectionBackground, LogicalBounds bounds, bool hasFocus,
         TextEditorHighlightingSnapshot? highlightingSnapshot, int caretVisualLine, RgbColor? selectedForeground,
-        RgbColor caretColour, double caretWidth)
+        RgbaColor caretColour, double caretWidth)
     {
         ArgumentNullException.ThrowIfNull(geometry);
         ArgumentNullException.ThrowIfNull(text);
@@ -161,10 +214,11 @@ internal abstract class GlyphDrawingContext
         LogicalBounds clip = Intersect(TextClip, area);
         double originX = area.X - scrollX * _scale;
         double originY = area.Y - scrollY * _scale;
-        double lineHeight = geometry.LineHeight * _scale;
-        (int firstVisible, int endVisible) = lineHeight <= 0 || !double.IsFinite(lineHeight)
-            ? (0, 0)
-            : geometry.GetVisibleLineRange((clip.Y - originY) / lineHeight, (clip.Bottom - originY) / lineHeight);
+        double rowStep = geometry.LineHeight * _scale;
+        double rowOverhang = double.IsFinite(geometry.LineHeight) ? Math.Max(0, geometry.LineHeight) : 0;
+        double top = (clip.Y - originY) / _scale;
+        double bottom = (clip.Bottom - originY) / _scale;
+        (int firstVisible, int endVisible) = geometry.GetVisibleRows(top - rowOverhang, bottom + rowOverhang);
         int selectionStart = Math.Min(anchor, caret);
         int selectionEnd = Math.Max(anchor, caret);
 
@@ -176,8 +230,8 @@ internal abstract class GlyphDrawingContext
         {
             double width = Math.Max(1, Math.Round(caretWidth * _scale, MidpointRounding.AwayFromZero));
             double x = Math.Clamp(originX + caretX * _scale, area.X, Math.Max(area.X, area.Right - width));
-            FillTextRectangle(new(x, originY + caretLine * lineHeight, width, lineHeight),
-                new RgbaColor(caretColour.R, caretColour.G, caretColour.B, 255), clip);
+            FillTextRectangle(new(x, originY + caretLine * rowStep, width, geometry.VisualLineHeight * _scale),
+                caretColour, clip);
         }
     }
 
@@ -199,17 +253,17 @@ internal abstract class GlyphDrawingContext
                 double left = originX + runLeft * _scale;
                 double right = originX + runRight * _scale;
                 FillTextRectangle(new(left, originY + lineIndex * geometry.LineHeight * _scale,
-                    Math.Max(1, right - left), geometry.LineHeight * _scale), selection, clip);
+                    Math.Max(1, right - left), geometry.VisualLineHeight * _scale), selection, clip);
             }
 
             if (includesLineBreak)
                 FillTextRectangle(new(originX + line.Width * _scale, originY + lineIndex * geometry.LineHeight * _scale,
-                    geometry.CellWidth * _scale, geometry.LineHeight * _scale), selection, clip);
+                    geometry.CellWidth * _scale, geometry.VisualLineHeight * _scale), selection, clip);
         }
     }
 
     private void PaintEditorGlyphs(TextEditorGeometry geometry, int selectionStart, int selectionEnd,
-        RgbColor foreground, RgbColor? selectedForeground, TextEditorHighlightingSnapshot? highlighting,
+        RgbaColor foreground, RgbColor? selectedForeground, TextEditorHighlightingSnapshot? highlighting,
         double originX, double originY, int firstVisible, int endVisible, LogicalBounds clip)
     {
         int size = PhysicalSize(geometry.FontSize);
@@ -234,16 +288,19 @@ internal abstract class GlyphDrawingContext
                     int left = (int)Math.Round(x + glyph.XOffset * _scale + bitmap.Left);
                     int top = (int)Math.Round(baseline - glyph.YOffset * _scale - bitmap.Top);
                     line.GetEditorGlyphInk(glyph.SourceCluster, selectionStart, selectionEnd, foreground, selectedForeground,
-                        highlighting, out bool selected, out RgbColor ordinaryInk, out RgbColor selectedInk);
+                        highlighting, out bool selected, out RgbaColor ordinaryInk, out RgbaColor selectedInk);
                     if ((leftCut is not null || rightCut is not null) && ordinaryInk != selectedInk)
                     {
                         int selectedLeft = leftCut is { } leftValue ? (int)Math.Ceiling(originX + leftValue * _scale - 0.5) : left;
                         int selectedRight = rightCut is { } rightValue ? (int)Math.Ceiling(originX + rightValue * _scale - 0.5) : left + bitmap.Width;
-                        DrawGlyph(bitmap, left, top, ordinaryInk, Intersect(clip, new(left, top, Math.Max(0, selectedLeft - left), bitmap.Height)));
-                        DrawGlyph(bitmap, left, top, selectedInk, Intersect(clip, new(selectedLeft, top, Math.Max(0, selectedRight - selectedLeft), bitmap.Height)));
-                        DrawGlyph(bitmap, left, top, ordinaryInk, Intersect(clip, new(selectedRight, top, Math.Max(0, left + bitmap.Width - selectedRight), bitmap.Height)));
+                        if (ordinaryInk.A != 0)
+                            DrawGlyph(bitmap, left, top, ordinaryInk, Intersect(clip, new(left, top, Math.Max(0, selectedLeft - left), bitmap.Height)));
+                        if (selectedInk.A != 0)
+                            DrawGlyph(bitmap, left, top, selectedInk, Intersect(clip, new(selectedLeft, top, Math.Max(0, selectedRight - selectedLeft), bitmap.Height)));
+                        if (ordinaryInk.A != 0)
+                            DrawGlyph(bitmap, left, top, ordinaryInk, Intersect(clip, new(selectedRight, top, Math.Max(0, left + bitmap.Width - selectedRight), bitmap.Height)));
                     }
-                    else
+                    else if ((selected ? selectedInk : ordinaryInk).A != 0)
                     {
                         DrawGlyph(bitmap, left, top, selected ? selectedInk : ordinaryInk, clip);
                     }
@@ -255,7 +312,7 @@ internal abstract class GlyphDrawingContext
     }
 
     private void RasterGlyph(uint glyph, int size, int face, double xOffset, double yOffset,
-        double x, double baseline, RgbColor colour, bool italic, LogicalBounds clip)
+        double x, double baseline, RgbaColor colour, bool italic, LogicalBounds clip)
     {
         GlyphBitmap bitmap = GetGlyph(glyph, size, face, italic);
         if (bitmap.Width == 0 || bitmap.Height == 0) return;

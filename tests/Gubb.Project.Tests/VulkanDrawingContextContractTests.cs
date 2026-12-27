@@ -11,7 +11,9 @@ using Gubb.Proofs.Win32;
 using Gubb.Rendering.Vulkan;
 using Gubb.Rendering.Text;
 using Gubb.Styling;
+using Gubb.TextLayout;
 using Gubb.Ui;
+using Silk.NET.Vulkan;
 using NUnit.Framework;
 
 namespace Gubb.Project.Tests;
@@ -35,6 +37,108 @@ public sealed class VulkanDrawingContextContractTests
         Assert.That(canonicalFamily, Is.Null);
         Assert.That(error, Is.EqualTo(
             "The Vulkan renderer does not report 'Missing Family' as an available text family."));
+    }
+
+    [Test]
+    public void VulkanRawTextAndEditableSpacingUsePhysicalPixelsAtRendererScale()
+    {
+        using var context = new VulkanDrawingContext(1.5, 0, 0, new LogicalBounds(0, 0, 180, 80));
+        using (context.BeginControl(new LogicalBounds(0, 0, 180, 80)))
+        {
+            var bounds = new LogicalBounds(0, 0, 170, 40);
+            context.DrawText("WWWW", "Noto Sans", 12, new RgbaColor(0, 0, 0, byte.MaxValue), bounds,
+                spacing: new TextSpacing(20, 0.25));
+            context.DrawEditableTextLine("WWWW", 12, new RgbaColor(0, 0, 0, byte.MaxValue), bounds, true,
+                "Noto Sans", FontWeight.Normal, new RgbaColor(0, 0, 0, byte.MaxValue), 1,
+                new TextSpacing(20, 0.25));
+        }
+
+        VulkanText text = context.Operations.OfType<VulkanText>().Single();
+        VulkanEditableLine editable = context.Operations.OfType<VulkanEditableLine>().Single();
+        Assert.That(text.FontSize, Is.EqualTo(18));
+        Assert.That(text.Spacing, Is.EqualTo(new TextSpacing(30, 0.375)));
+        Assert.That(editable.FontSize, Is.EqualTo(18));
+        Assert.That(editable.Spacing, Is.EqualTo(text.Spacing));
+    }
+
+    [Test]
+    public void PreparedSingleLineSpacingAccumulatesBetweenClustersWithoutATrailingGap()
+    {
+        using var preparation = new PortableTextPreparation();
+        const string text = "WWWWWWWWWW";
+        PreparedTextLayout normal = preparation.PrepareSingleLine(text, "Noto Sans", 24);
+        PreparedTextLayout tracked = preparation.PrepareSingleLine(text, "Noto Sans", 24,
+            FontWeight.Normal, new TextSpacing(LetterSpacing: 0.25));
+
+        Assert.That(tracked.Width - normal.Width, Is.EqualTo((text.Length - 1) * 0.25).Within(0.001));
+        Assert.That(tracked.Lines[0].Glyphs[^1].XAdvance, Is.EqualTo(normal.Lines[0].Glyphs[^1].XAdvance));
+    }
+
+    [Test]
+    public void VulkanEditorRowSelectionKeepsZeroStepRowsVisibleAndUsesNaturalInkHeight()
+    {
+        using var preparation = new PortableTextPreparation();
+        TextEditorGeometry geometry = preparation.PrepareEditor("A\nB", 20, 200, wrap: false,
+            fontFamily: "Noto Sans", spacing: new TextSpacing(LineHeight: 0));
+        var editor = new VulkanTextEditor(new PixelBounds(0, 0, 200, 60), new PixelBounds(0, 0, 200, 60),
+            geometry, 0, 2, 0, 0, new RgbaColor(0, 0, 0, byte.MaxValue), new RgbColor(20, 30, 40),
+            true, 1.5f);
+
+        Assert.That(VulkanPaintResources.VisibleEditorRows(editor), Is.EqualTo((0, geometry.Lines.Count)));
+        Assert.That(geometry.TryLocate(2, out _, out _, out _, out double caretHeight), Is.True);
+        Assert.That(caretHeight, Is.EqualTo(geometry.VisualLineHeight));
+        Assert.That(geometry.VisualLineHeight, Is.GreaterThan(geometry.LineHeight));
+    }
+
+    [Test]
+    public void IntermediateWeightsResolveToAvailableFacesAndReplayByFaceId()
+    {
+        using var provider = new HarfBuzzFreeTypeTextProvider();
+        int normalFace = provider.ResolveFaceId("Noto Sans", FontWeight.Normal);
+        int boldFace = provider.ResolveFaceId("Noto Sans", FontWeight.Bold);
+
+        Assert.That(provider.ResolveFaceId("Noto Sans", new FontWeight(1)), Is.EqualTo(normalFace));
+        Assert.That(provider.ResolveFaceId("Noto Sans", new FontWeight(450)), Is.EqualTo(normalFace));
+        Assert.That(provider.ResolveFaceId("Noto Sans", new FontWeight(500)), Is.EqualTo(normalFace));
+        Assert.That(provider.ResolveFaceId("Noto Sans", new FontWeight(500.5)), Is.EqualTo(boldFace));
+        Assert.That(provider.ResolveFaceId("Noto Sans", new FontWeight(501)), Is.EqualTo(boldFace));
+        Assert.That(provider.ResolveFaceId("Noto Sans", new FontWeight(650)), Is.EqualTo(boldFace));
+        Assert.That(provider.ResolveFaceId("Noto Sans", new FontWeight(1000)), Is.EqualTo(boldFace));
+        Assert.That(provider.ShapeResolved("Face", 16 * 64, normalFace).Glyphs,
+            Is.All.Property(nameof(ShapedGlyph.FaceId)).EqualTo(normalFace));
+        Assert.That(provider.ShapeResolved("Face", 16 * 64, boldFace).Glyphs,
+            Is.All.Property(nameof(ShapedGlyph.FaceId)).EqualTo(boldFace));
+
+        if (OperatingSystem.IsWindows())
+        {
+            (string FileName, int Weight, int FaceId)[] installedFiles =
+            [
+                ("segoeuil.ttf", 300, 7), ("segoeuisl.ttf", 350, 8), ("segoeui.ttf", 400, 2),
+                ("seguisb.ttf", 600, 6), ("segoeuib.ttf", 700, 5), ("seguibl.ttf", 900, 9)
+            ];
+            (string FileName, int Weight, int FaceId)[] installedFaces = installedFiles
+                .Where(face => File.Exists(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Fonts), face.FileName)))
+                .ToArray();
+            if (installedFaces.Length > 0)
+            {
+                foreach ((string fileName, int weight, int faceId) in installedFaces)
+                {
+                    Assert.That(provider.ResolveFaceId("Segoe UI", new FontWeight(weight)), Is.EqualTo(faceId), fileName);
+                }
+
+                if (installedFaces.Any(face => face.Weight == 600))
+                    Assert.That(provider.ResolveFaceId("Segoe UI", new FontWeight(500.5)), Is.EqualTo(6));
+                if (installedFaces.Any(face => face.Weight == 700))
+                    Assert.That(provider.ResolveFaceId("Segoe UI", new FontWeight(650)), Is.EqualTo(5));
+                if (installedFaces.Any(face => face.Weight == 900))
+                    Assert.That(provider.ResolveFaceId("Segoe UI", new FontWeight(800)), Is.EqualTo(9));
+
+                using var replayProvider = new HarfBuzzFreeTypeTextProvider();
+                foreach (var face in installedFaces)
+                    Assert.That(replayProvider.ShapeResolved("Face", 16 * 64, face.FaceId).Glyphs,
+                        Is.All.Property(nameof(ShapedGlyph.FaceId)).EqualTo(face.FaceId));
+            }
+        }
     }
 
     [Test]
@@ -167,14 +271,14 @@ public sealed class VulkanDrawingContextContractTests
         editor.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(40));
         editor.LocalStyle.Set(StyleProperties.FontFamily, "Noto Sans");
         editor.LocalStyle.Set(StyleProperties.FontSize, 32d);
-        RgbColor textInk = new(30, 50, 70);
+        RgbaColor textInk = new(30, 50, 70, 255);
         RgbColor selectionInk = new(245, 248, 252);
-        editor.LocalStyle.Set(StyleProperties.Color, textInk);
+        editor.LocalStyle.Set(StyleProperties.Color, new RgbaColor(textInk.R, textInk.G, textInk.B, byte.MaxValue));
         editor.LocalStyle.Set(StyleProperties.TextEditorSelectionColor, (RgbColor?)selectionInk);
         root.AddChild(editor);
         using var coordinator = new ControlCoordinator(root, static () => { },
-            prepareTextBox: (text, family, fontSize, password, weight) =>
-                preparation.PrepareTextBox(text, family, fontSize, password, weight));
+            prepareTextBox: (text, family, fontSize, password, weight, spacing) =>
+                preparation.PrepareTextBox(text, family, fontSize, password, weight, spacing));
         LogicalBounds viewport = new(0, 0, 140, 60);
         editor.Select(0, 1);
         coordinator.Update(viewport);
@@ -189,9 +293,8 @@ public sealed class VulkanDrawingContextContractTests
         Assert.That(textEditor.Geometry.Lines.Single().Glyphs.Single().Index, Is.GreaterThan(0));
         Assert.That(textEditor.Geometry.Lines.Single().Glyphs.Single().SourceCluster, Is.EqualTo(0));
         Assert.That(textEditor.Geometry.Lines.Single().Positions[1], Is.GreaterThan(0));
-        Assert.That((textEditor.Colour, textEditor.SelectedForeground),
-            Is.EqualTo((textInk, (RgbColor?)selectionInk)));
-        Assert.That(textEditor.Colour, Is.Not.EqualTo(textEditor.SelectedForeground));
+        Assert.That(textEditor.Colour, Is.EqualTo(textInk));
+        Assert.That(textEditor.SelectedForeground, Is.EqualTo((RgbColor?)selectionInk));
 
         coordinator.SetKeyboardFocus(true);
         Assert.That(coordinator.SetKeyboardTarget(editor), Is.True);
@@ -206,8 +309,8 @@ public sealed class VulkanDrawingContextContractTests
 
         VulkanTextEditor reversedTextEditor = reversedContext.Operations.OfType<VulkanTextEditor>().Single();
         Assert.That((reversedTextEditor.Anchor, reversedTextEditor.Caret), Is.EqualTo((1, 0)));
-        Assert.That((reversedTextEditor.Colour, reversedTextEditor.SelectedForeground),
-            Is.EqualTo((textInk, (RgbColor?)selectionInk)));
+        Assert.That(reversedTextEditor.Colour, Is.EqualTo(textInk));
+        Assert.That(reversedTextEditor.SelectedForeground, Is.EqualTo((RgbColor?)selectionInk));
     }
 
     [Test]
@@ -267,6 +370,112 @@ public sealed class VulkanDrawingContextContractTests
 
     [Test]
     [Platform("Win")]
+    public void SharedSoftBoxShadowUsesGdiMemoryPixelsAndVulkanImageOperations()
+    {
+        LogicalBounds viewport = new(0, 0, 40, 40);
+        LogicalBounds bounds = new(10, 10, 20, 20);
+        var decoration = new CapturedBoxDecoration(new RgbaColor(255, 255, 255, 255),
+            new(0, null), new(0, null), new(0, null), new(0, null),
+            Shadow: new BoxShadow(0, 6, 8, 0, new RgbaColor(0, 0, 0, 128)));
+        using var frame = new ControlFrame([
+            new CapturedControl(null, bounds, default, decoration, false, viewport)
+        ]);
+
+        using var surface = new GdiTextProofSurface("Arial", 12, FontWeight.Normal, 96, 40, 40);
+        surface.FillPixels(0, 0, surface.Width, surface.Height, 0x00ffffff);
+        using var renderer = new GdiRenderSession(0);
+        using GdiDrawingContext gdi = CreateGdiContourContext(surface, renderer, 96, 0, 0);
+        frame.Draw(gdi, viewport);
+        uint[] gdiPixels = surface.ReadPixels();
+        Assert.That(gdiPixels[20 * surface.Width + 20], Is.EqualTo(0x00ffffff),
+            "The outer shadow is knocked out inside the opaque face.");
+        Assert.That(gdiPixels[32 * surface.Width + 20], Is.Not.EqualTo(0x00ffffff),
+            "The blurred shadow reaches pixels beyond the face.");
+
+        using var vulkan = new VulkanDrawingContext(1, 0, 0, viewport);
+        frame.Draw(vulkan, viewport);
+        VulkanImageDraw image = vulkan.Operations.OfType<VulkanImageDraw>().Single();
+        Assert.That(image.Bounds.IsEmpty, Is.False);
+        Assert.That(image.Source.RgbaPixels.ToArray().Any(alpha => alpha is > 0 and < 128), Is.True);
+    }
+
+    [Test]
+    [Platform("Win")]
+    public void SharedRadialGradientKeepsFullAreaSamplingAndRasterisesOnlyVisibleTiles()
+    {
+        const uint opaqueFillPixel = 0x00204060;
+        var viewport = new LogicalBounds(0, 0, 38.4, 35.2);
+        var bounds = new LogicalBounds(3.15, 4.45, 28.2, 25.1);
+        var partialClip = new LogicalBounds(13.25, 10.35, 9.4, 11.15);
+        const string authoredGradient = "radial-gradient(ellipse at 25% 30%, #ffffff, #ffffff00)";
+        var compiledGradient = CssSelectedValueParser.Parse("background-image", authoredGradient);
+        CssGradient gradient = CssSelectedValueParser.ParseBackgroundImageCanonical((string)compiledGradient.Value!)
+            ?? throw new InvalidOperationException("The authored radial gradient unexpectedly compiled to none.");
+        var decoration = new CapturedBoxDecoration(new RgbaColor(32, 64, 96, 255),
+            new(0, null), new(0, null), new(0, null), new(0, null),
+            BackgroundImage: gradient);
+        using var wholeFrame = new ControlFrame([
+            new CapturedControl(null, bounds, default, decoration, false, viewport)
+        ]);
+        using var partialFrame = new ControlFrame([
+            new CapturedControl(null, bounds, default, decoration, false, partialClip)
+        ]);
+
+        using var wholeSurface = new GdiTextProofSurface("Arial", 12, FontWeight.Normal, 120, 48, 44);
+        using var partialSurface = new GdiTextProofSurface("Arial", 12, FontWeight.Normal, 120, 48, 44);
+        wholeSurface.FillPixels(0, 0, wholeSurface.Width, wholeSurface.Height, opaqueFillPixel);
+        partialSurface.FillPixels(0, 0, partialSurface.Width, partialSurface.Height, opaqueFillPixel);
+        using var renderer = new GdiRenderSession(0);
+        using GdiDrawingContext wholeGdi = CreateGdiContourContext(wholeSurface, renderer, 120, .35, -.25);
+        using GdiDrawingContext partialGdi = CreateGdiContourContext(partialSurface, renderer, 120, .35, -.25);
+        wholeFrame.Draw(wholeGdi, viewport);
+        partialFrame.Draw(partialGdi, viewport);
+
+        uint[] wholePixels = wholeSurface.ReadPixels();
+        uint[] partialPixels = partialSurface.ReadPixels();
+        int visiblePixelCount = 0;
+        for (int index = 0; index < partialPixels.Length; index++)
+        {
+            if (partialPixels[index] == opaqueFillPixel) continue;
+            visiblePixelCount++;
+            Assert.That(partialPixels[index], Is.EqualTo(wholePixels[index]),
+                $"The partial GDI clip must keep the whole-area gradient sample at pixel {index}.");
+        }
+        Assert.That(visiblePixelCount, Is.GreaterThan(0), "The partial clip should contain painted gradient pixels.");
+
+        using var wholeVulkan = new VulkanDrawingContext(1.25, .35, -.25, viewport);
+        using var partialVulkan = new VulkanDrawingContext(1.25, .35, -.25, viewport);
+        wholeFrame.Draw(wholeVulkan, viewport);
+        partialFrame.Draw(partialVulkan, viewport);
+        VulkanImageDraw wholeImage = wholeVulkan.Operations.OfType<VulkanImageDraw>().Single();
+        VulkanImageDraw partialImage = partialVulkan.Operations.OfType<VulkanImageDraw>().Single();
+        Assert.That((wholeImage.Source.Width, wholeImage.Source.Height),
+            Is.EqualTo(((int)wholeImage.Bounds.Width, (int)wholeImage.Bounds.Height)),
+            "The whole Vulkan raster dimensions should match its pixel-snapped area.");
+        Assert.That((partialImage.Source.Width, partialImage.Source.Height),
+            Is.EqualTo(((int)partialImage.Bounds.Width, (int)partialImage.Bounds.Height)),
+            "The partial Vulkan tile dimensions should match its pixel-snapped area.");
+        Assert.That(partialImage.Source.Width * partialImage.Source.Height,
+            Is.LessThan(wholeImage.Source.Width * wholeImage.Source.Height),
+            "A partial clip should rasterise fewer pixels than the full gradient area.");
+
+        int xOffset = (int)(partialImage.Bounds.X - wholeImage.Bounds.X);
+        int yOffset = (int)(partialImage.Bounds.Y - wholeImage.Bounds.Y);
+        Assert.That(partialImage.Bounds.X - wholeImage.Bounds.X, Is.EqualTo(xOffset));
+        Assert.That(partialImage.Bounds.Y - wholeImage.Bounds.Y, Is.EqualTo(yOffset));
+        for (int row = 0; row < partialImage.Source.Height; row++)
+        {
+            int partialRowOffset = row * partialImage.Source.Width * 4;
+            int wholeRowOffset = ((yOffset + row) * wholeImage.Source.Width + xOffset) * 4;
+            int rowLength = partialImage.Source.Width * 4;
+            Assert.That(partialImage.Source.RgbaPixels.Slice(partialRowOffset, rowLength).ToArray(),
+                Is.EqualTo(wholeImage.Source.RgbaPixels.Slice(wholeRowOffset, rowLength).ToArray()),
+                $"Vulkan tile row {row} should preserve the whole-area gradient samples.");
+        }
+    }
+
+    [Test]
+    [Platform("Win")]
     public void GdiTextEditorSelectionPaintsOnlyTheClippedVisibleRowsOnTheMemorySurface()
     {
         using var surface = new GdiTextProofSurface("Arial", 12, FontWeight.Normal, 96, 40, 40);
@@ -278,10 +487,10 @@ public sealed class VulkanDrawingContextContractTests
             using (context.BeginControl(new LogicalBounds(0, 0, 32, 40)))
             {
                 context.DrawTextEditor(geometry, text, 0, text.Length, 0, 7,
-                    foreground: new RgbColor(1, 2, 3), selectionBackground: new RgbColor(24, 85, 170),
+                    foreground: new RgbaColor(1, 2, 3, 255), selectionBackground: new RgbColor(24, 85, 170),
                     bounds: new LogicalBounds(0, 5, 32, 20), hasFocus: false,
                     highlightingSnapshot: null, caretVisualLine: -1, selectedForeground: null,
-                    caretColour: new RgbColor(1, 2, 3), caretWidth: 1);
+                    caretColour: new RgbaColor(1, 2, 3, 255), caretWidth: 1);
             }
         }
         finally
@@ -327,7 +536,8 @@ public sealed class VulkanDrawingContextContractTests
             AppearanceNone: false,
             MarkImage: null,
             HasMarkImage: false);
-        var drawing = new CheckBoxDrawing(true, true, false, black, black, null, artwork);
+        var drawing = new CheckBoxDrawing(true, true, false, new RgbaColor(0, 0, 0, 255),
+            new RgbaColor(0, 0, 0, 255), null, artwork);
         var bounds = new LogicalBounds(4, 4, 28, 28);
 
         using (gdi.BeginControl(bounds))
@@ -430,7 +640,7 @@ public sealed class VulkanDrawingContextContractTests
         const double offsetY = 0.35;
         var titleBounds = new LogicalBounds(101.4, 10.2, 100.375, 30.4);
         var closeBounds = new LogicalBounds(titleBounds.Right, titleBounds.Y, 28, titleBounds.Height);
-        var edge = new CapturedBorderEdge(1, RgbColor.White);
+        var edge = new CapturedBorderEdge(1, new RgbaColor(255, 255, 255, 255));
         var titleDecoration = new CapturedBoxDecoration(new RgbaColor(255, 255, 255, 255), edge, edge, edge, edge,
             Radius: 6, AlignRoundedContourToPixels: true);
         var clip = new LogicalBounds(0, 0, 400, 120);
@@ -462,7 +672,7 @@ public sealed class VulkanDrawingContextContractTests
 
         var titleBounds = new LogicalBounds(101.4, 10.2, 100.375, 30.4);
         var closeBounds = new LogicalBounds(titleBounds.Right, titleBounds.Y, 28, titleBounds.Height);
-        var edge = new CapturedBorderEdge(1, RgbColor.White);
+        var edge = new CapturedBorderEdge(1, new RgbaColor(255, 255, 255, 255));
         var title = new CapturedBoxDecoration(new RgbaColor(255, 255, 255, 255), edge, edge, edge, edge,
             Radius: 6, RoundedCorners: GradientPainter.RoundedCorners.TopLeft, AlignRoundedContourToPixels: true);
         var close = title with { RoundedCorners = GradientPainter.RoundedCorners.TopRight };
@@ -510,49 +720,24 @@ public sealed class VulkanDrawingContextContractTests
         using var context = new VulkanDrawingContext(scale, 0, 0, new LogicalBounds(0, 0, 200, 120));
         using (context.BeginControl(new LogicalBounds(0, 0, 100, 100), new LogicalBounds(0, 37.6, 100, 20)))
             context.DrawTextEditor(geometry, new string('x', 100), 0, 0, 0, 8,
-                RgbColor.White, new RgbColor(0, 0, 0), new LogicalBounds(0, 16, 100, 80), true,
+                new RgbaColor(255, 255, 255, 255), new RgbColor(0, 0, 0), new LogicalBounds(0, 16, 100, 80), true,
                 highlightingSnapshot: null, caretVisualLine: -1, selectedForeground: null,
-                caretColour: RgbColor.White, caretWidth: 1);
+                caretColour: new RgbaColor(255, 255, 255, 255), caretWidth: 1);
 
         VulkanTextEditor editor = context.Operations.OfType<VulkanTextEditor>().Single();
         Assert.That(editor.Bounds.Y, Is.EqualTo(20));
         Assert.That(editor.Clip, Is.EqualTo(new PixelBounds(0, 47, 125, 25)));
-        Assert.That(VisibleEditorRows(editor), Is.EqualTo((1, 6)),
+        Assert.That(VulkanPaintResources.VisibleEditorRows(editor), Is.EqualTo((1, 6)),
             "The partial clip shows rows 2–4; the renderer deliberately retains one row on each side.");
-        Assert.That(VisibleEditorRows(editor with { Clip = default }), Is.EqualTo((0, 0)));
-        Assert.That(VisibleEditorRows(editor with { ScrollY = 986 }), Is.EqualTo((99, 100)));
-        Assert.That(VisibleEditorRows(editor with { Scale = 0 }), Is.EqualTo((0, 0)));
-    }
-
-    private static (int First, int End) VisibleEditorRows(VulkanTextEditor editor)
-    {
-        MethodInfo method = typeof(VulkanPaintResources).GetMethod("VisibleEditorRows",
-            BindingFlags.NonPublic | BindingFlags.Static)!;
-        return ((int First, int End))method.Invoke(null, [editor])!;
+        Assert.That(VulkanPaintResources.VisibleEditorRows(editor with { Clip = default }), Is.EqualTo((0, 0)));
+        Assert.That(VulkanPaintResources.VisibleEditorRows(editor with { ScrollY = 986 }), Is.EqualTo((99, 100)));
+        Assert.That(VulkanPaintResources.VisibleEditorRows(editor with { Scale = 0 }), Is.EqualTo((0, 0)));
     }
 
     private static GdiDrawingContext CreateGdiSelectionContext(GdiTextProofSurface surface)
     {
-        ConstructorInfo constructor = typeof(GdiDrawingContext).GetConstructors(
-            BindingFlags.Instance | BindingFlags.Public).Single();
-        ParameterInfo[] parameters = constructor.GetParameters();
-        Type clientRectType = parameters[2].ParameterType;
-        object clientRect = Activator.CreateInstance(clientRectType, nonPublic: true)
-            ?? throw new InvalidOperationException("The GDI client rectangle could not be created.");
-        SetCoordinate("Left", 0);
-        SetCoordinate("Top", 0);
-        SetCoordinate("Right", surface.Width);
-        SetCoordinate("Bottom", surface.Height);
-        return (GdiDrawingContext)constructor.Invoke([
-            surface.DeviceContext, 96u, clientRect, null, null, null, 0d, 0d, null, null
-        ]);
-
-        void SetCoordinate(string name, int value)
-        {
-            FieldInfo field = clientRectType.GetField(name, BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)
-                ?? throw new InvalidOperationException($"The GDI client rectangle has no {name} field.");
-            field.SetValue(clientRect, value);
-        }
+        var clientRect = new NativeMethods.Rect { Right = surface.Width, Bottom = surface.Height };
+        return new GdiDrawingContext(surface.DeviceContext, 96, clientRect, null!, null!);
     }
 
     private static GdiDrawingContext CreateGdiContourContext(GdiTextProofSurface surface, GdiRenderSession renderer,
@@ -595,7 +780,7 @@ public sealed class VulkanDrawingContextContractTests
         using (context.BeginControl(new LogicalBounds(10, 10, 20, 20), new LogicalBounds(10, 10, 10, 20)))
         {
             context.FillRectangle(new LogicalBounds(1, 2, 10, 10), new RgbColor(20, 40, 60));
-            context.DrawText("first\nignored", null, 8, new RgbColor(1, 2, 3), new LogicalBounds(0, 0, 20, 20));
+            context.DrawText("first\nignored", null, 8, new RgbaColor(1, 2, 3, 255), new LogicalBounds(0, 0, 20, 20));
         }
 
         Assert.That(context.Operations, Has.Count.EqualTo(2));
@@ -609,13 +794,471 @@ public sealed class VulkanDrawingContextContractTests
     }
 
     [Test]
+    public void PreviewFrameTransformUsesPreviewOriginAndKeepsHostClip()
+    {
+        using var context = new VulkanDrawingContext(1, 0, 0, new LogicalBounds(0, 0, 500, 150));
+        context.DrawTransformed(new LogicalBounds(0, 0, 300, 100), new DisplayTransform(1.5, 1.5, 0, 0),
+            new LogicalBounds(0, 0, 350, 100), transformed =>
+            {
+                using (transformed.BeginControl(new LogicalBounds(200, 20, 50, 50)))
+                {
+                    transformed.DrawPreviewFrame(new PreviewFrame((drawing, viewport) =>
+                    {
+                        var preview = (VulkanDrawingContext)drawing;
+                        preview.DrawTransformed(new LogicalBounds(10, 10, 20, 20),
+                            new DisplayTransform(2, 2, -20, -20), viewport, child =>
+                            {
+                                using (child.BeginControl(new LogicalBounds(10, 10, 20, 20)))
+                                    child.FillRectangle(new LogicalBounds(0, 0, 20, 20), RgbColor.White);
+                            });
+                    }), 100, 60);
+                }
+            });
+
+        VulkanFill fill = context.Operations.OfType<VulkanFill>().Single();
+        Assert.That(fill.Bounds, Is.EqualTo(new PixelBounds(210, 30, 20, 20)));
+        Assert.That(VulkanPaintResources.MapPixelBounds(fill.Bounds, fill.DisplayTransform),
+            Is.EqualTo(new PixelBounds(300, 30, 60, 60)));
+        Assert.That(VulkanPaintResources.GetProjectedClip(fill), Is.EqualTo(new PixelBounds(300, 30, 50, 60)));
+    }
+
+    [Test]
+    public void TransformedReplayKeepsSourceCoordinatesAndProjectsSignedMappingAfterAnEarlierControl()
+    {
+        using var context = new VulkanDrawingContext(2, 3, 7, new LogicalBounds(0, 0, 100, 100));
+        using (context.BeginControl(new LogicalBounds(1, 2, 5, 5)))
+            context.FillRectangle(new LogicalBounds(0, 0, 2, 2), RgbColor.White);
+
+        var transform = new DisplayTransform(-2, 1.5, 80, 5);
+        context.DrawTransformed(new LogicalBounds(0, 0, 40, 40), transform,
+            new LogicalBounds(0, 0, 100, 100), replay =>
+            {
+                using (replay.BeginControl(new LogicalBounds(0, 0, 40, 40)))
+                {
+                    replay.FillRectangle(new LogicalBounds(2, 3, 10, 8), RgbColor.White);
+                    replay.DrawText("mirrored", null, 8, new RgbaColor(0, 0, 0, 255),
+                        new LogicalBounds(0, 0, 30, 12));
+                    replay.DrawImage(new DecodedRasterImage(1, 1, [20, 40, 60, 255]),
+                        new LogicalBounds(5, 6, 8, 9));
+                }
+            });
+
+        Assert.That(context.Operations, Has.Count.EqualTo(4));
+        Assert.That(context.Operations[0].DisplayTransform, Is.EqualTo(DisplayTransform.Identity));
+        VulkanFill transformedFill = (VulkanFill)context.Operations[1];
+        Assert.That(transformedFill.Bounds, Is.EqualTo(new PixelBounds(10, 20, 20, 16)));
+        Assert.That(transformedFill.DisplayTransform, Is.EqualTo(new DisplayTransform(-2, 1.5, 178, 3)));
+        Assert.That(transformedFill.Clip, Is.EqualTo(new PixelBounds(6, 14, 80, 80)));
+        VulkanText transformedText = (VulkanText)context.Operations[2];
+        Assert.That(transformedText.Bounds, Is.EqualTo(new PixelBounds(6, 14, 60, 24)));
+        Assert.That(transformedText.DisplayTransform, Is.EqualTo(transformedFill.DisplayTransform));
+        VulkanImageDraw transformedImage = (VulkanImageDraw)context.Operations[3];
+        Assert.That(transformedImage.DisplayTransform, Is.EqualTo(transformedFill.DisplayTransform));
+
+        PixelBounds projected = VulkanPaintResources.MapPixelBounds(transformedFill.Bounds,
+            transformedFill.DisplayTransform);
+        Assert.That(projected, Is.EqualTo(new PixelBounds(118, 33, 40, 24)));
+        Assert.That(VulkanPaintResources.GetProjectedClip(transformedFill),
+            Is.EqualTo(new PixelBounds(6, 24, 160, 120)));
+    }
+
+    [Test]
+    public void ZeroScaleTransformedReplayDoesNotInvokeTheCallback()
+    {
+        using var context = new VulkanDrawingContext(1, 0, 0, new LogicalBounds(0, 0, 20, 20));
+        bool replayed = false;
+
+        context.DrawTransformed(new LogicalBounds(0, 0, 10, 10), new DisplayTransform(0, 1, 0, 0),
+            new LogicalBounds(0, 0, 20, 20), _ => replayed = true);
+
+        Assert.That(replayed, Is.False);
+        Assert.That(context.Operations, Is.Empty);
+    }
+
+    [Test]
+    public void VulkanFramebufferScissorKeepsPixelsCoveredAtFractionalEdges()
+    {
+        Assert.That(VulkanPaintResources.GetFramebufferPixelIndex(0.75, 10), Is.EqualTo(1));
+        Assert.That(VulkanPaintResources.GetFramebufferPixelIndex(1.75, 10), Is.EqualTo(2));
+        Assert.That(VulkanPaintResources.GetFramebufferPixelIndex(1.5, 10), Is.EqualTo(1),
+            "A pixel centre on the right edge is excluded.");
+        Assert.That(VulkanPaintResources.GetFramebufferPixelIndex(-0.75, 10), Is.Zero);
+        Assert.That(VulkanPaintResources.GetFramebufferPixelIndex(10.75, 10), Is.EqualTo(10));
+    }
+
+    [Test]
+    public void ReflectedHostedControlIsRejectedWhileRecordingTheCallback()
+    {
+        using var context = new VulkanDrawingContext(1, 0, 0, new LogicalBounds(0, 0, 40, 40));
+        var registration = new HostedVulkanRegistration(_ => { }, _ => { }, _ => { });
+
+        NotSupportedException error = Assert.Throws<NotSupportedException>(() =>
+            context.DrawTransformed(new LogicalBounds(0, 0, 20, 20), new DisplayTransform(-1, 1, 20, 0),
+                new LogicalBounds(0, 0, 40, 40), child =>
+                {
+                    using (child.BeginControl(new LogicalBounds(0, 0, 20, 20)))
+                        ((VulkanDrawingContext)child).AddHostedCallback(registration);
+                }))!;
+
+        Assert.That(error.Message, Does.Contain("cannot be reflected"));
+        Assert.That(context.Operations, Is.Empty, "A rejected callback must not be recorded for later rendering.");
+    }
+
+    [Test]
     public void EmptyClippedOperationsAreOmittedAndDrawingOutsideScopeIsRejected()
     {
         using var context = new VulkanDrawingContext(1, 0, 0, new LogicalBounds(0, 0, 5, 5));
         Assert.Throws<InvalidOperationException>(() => context.FillRectangle(new LogicalBounds(0, 0, 1, 1), RgbColor.White));
         using (context.BeginControl(new LogicalBounds(0, 0, 5, 5)))
-            context.DrawText("outside", null, 8, RgbColor.White, new LogicalBounds(8, 8, 1, 1));
+            context.DrawText("outside", null, 8, new RgbaColor(255, 255, 255, 255), new LogicalBounds(8, 8, 1, 1));
         Assert.That(context.Operations, Is.Empty);
+    }
+
+    [Test]
+    public void OpacityGroupRecordsNestedBoundsAndKeepsReplayOperationsInOrder()
+    {
+        using var context = new VulkanDrawingContext(1.5, 0.25, -0.25, new LogicalBounds(0, 0, 80, 60));
+        context.DrawOpacityGroup(new LogicalBounds(5, 6, 30, 20), 0.5, () =>
+        {
+            using (context.BeginControl(new LogicalBounds(5, 6, 30, 20)))
+                context.FillRectangle(new LogicalBounds(0, 0, 10, 10), RgbColor.White);
+
+            context.DrawOpacityGroup(new LogicalBounds(10, 11, 8, 7), 0.25, () =>
+            {
+                using (context.BeginControl(new LogicalBounds(10, 11, 8, 7)))
+                    context.FillRectangle(new LogicalBounds(1, 1, 2, 2), RgbColor.White);
+            });
+        });
+
+        Assert.That(context.Operations, Has.Count.EqualTo(6));
+        Assert.That(context.Operations[0], Is.TypeOf<VulkanOpacityGroupBegin>());
+        Assert.That(((VulkanOpacityGroupBegin)context.Operations[0]).Bounds,
+            Is.EqualTo(new PixelBounds(8, 9, 45, 30)));
+        Assert.That(((VulkanOpacityGroupBegin)context.Operations[0]).Opacity, Is.EqualTo(0.5f));
+        Assert.That(context.Operations[1], Is.TypeOf<VulkanFill>());
+        Assert.That(context.Operations[2], Is.TypeOf<VulkanOpacityGroupBegin>());
+        Assert.That(((VulkanOpacityGroupBegin)context.Operations[2]).Bounds,
+            Is.EqualTo(new PixelBounds(15, 16, 12, 11)));
+        Assert.That(context.Operations[3], Is.TypeOf<VulkanFill>());
+        Assert.That(context.Operations[4], Is.TypeOf<VulkanOpacityGroupEnd>());
+        Assert.That(context.Operations[5], Is.TypeOf<VulkanOpacityGroupEnd>());
+    }
+
+    [Test]
+    public void OpacityGroupRejectsInvalidValuesAndClipsToVisiblePixels()
+    {
+        using var context = new VulkanDrawingContext(2, 0.25, 0.25, new LogicalBounds(0, 0, 10, 10));
+        Assert.Throws<ArgumentOutOfRangeException>(() => context.DrawOpacityGroup(
+            new LogicalBounds(0, 0, 1, 1), double.NaN, static () => { }));
+        Assert.Throws<ArgumentOutOfRangeException>(() => context.DrawOpacityGroup(
+            new LogicalBounds(0, 0, 1, 1), 1.1, static () => { }));
+
+        bool replayed = false;
+        context.DrawOpacityGroup(new LogicalBounds(8, 8, 10, 10), 0.5, () => replayed = true);
+
+        VulkanOpacityGroupBegin group = context.Operations.OfType<VulkanOpacityGroupBegin>().Single();
+        Assert.That(replayed, Is.True);
+        Assert.That(group.Bounds, Is.EqualTo(new PixelBounds(17, 17, 4, 4)));
+        Assert.That(group.Clip, Is.EqualTo(group.Bounds));
+    }
+
+    [Test]
+    public void FullAndZeroOpacityDoNotAddGroupOperations()
+    {
+        using var context = new VulkanDrawingContext(1, 0, 0, new LogicalBounds(0, 0, 10, 10));
+        int replayCount = 0;
+
+        context.DrawOpacityGroup(new LogicalBounds(0, 0, 10, 10), 1, () => replayCount++);
+        context.DrawOpacityGroup(new LogicalBounds(0, 0, 10, 10), 0, () => replayCount++);
+
+        Assert.That(replayCount, Is.EqualTo(1));
+        Assert.That(context.Operations, Is.Empty);
+    }
+
+    [Test]
+    public void OpacityGroupClosesItsRecordedScopeWhenReplayThrows()
+    {
+        using var context = new VulkanDrawingContext(1, 0, 0, new LogicalBounds(0, 0, 10, 10));
+        Assert.Throws<InvalidOperationException>(() => context.DrawOpacityGroup(
+            new LogicalBounds(1, 1, 5, 5), 0.5, static () => throw new InvalidOperationException("replay failed")));
+
+        Assert.That(context.Operations, Has.Count.EqualTo(2));
+        Assert.That(context.Operations[0], Is.TypeOf<VulkanOpacityGroupBegin>());
+        Assert.That(context.Operations[1], Is.TypeOf<VulkanOpacityGroupEnd>());
+    }
+
+    [Test]
+    public void BlurGroupRecordsProjectedSupportAndReplayedForegroundInOrder()
+    {
+        using var context = new VulkanDrawingContext(2, 0.25, 0.25, new LogicalBounds(0, 0, 40, 30));
+        LogicalBounds bounds = new(2, 3, 12, 10);
+        LogicalBounds clip = new(1, 2, 20, 15);
+        RoundedBoxContour panel = RoundedBoxContour.FromUniformRadius(bounds, 2);
+        var group = new BlurGroup(bounds, clip, panel, 3, 4, 0, 0, 0.6);
+
+        context.DrawBlurGroup(group, replay =>
+        {
+            using (replay.BeginControl(bounds))
+                replay.FillRectangle(new LogicalBounds(0, 0, 4, 4), RgbColor.White);
+        });
+
+        Assert.That(context.Operations, Has.Count.EqualTo(3));
+        VulkanBlurGroupBegin marker = (VulkanBlurGroupBegin)context.Operations[0];
+        Assert.That(marker.Bounds, Is.EqualTo(new PixelBounds(5, 7, 24, 20)));
+        Assert.That(marker.Clip, Is.EqualTo(new PixelBounds(3, 5, 40, 30)));
+        Assert.That(marker.FilterX, Is.EqualTo(6));
+        Assert.That(marker.FilterY, Is.EqualTo(8));
+        Assert.That(marker.Opacity, Is.EqualTo(0.6f));
+        Assert.That(marker.Panel.Bounds, Is.EqualTo(new LogicalBounds(5, 7, 24, 20)));
+        Assert.That(context.Operations[1], Is.TypeOf<VulkanFill>());
+        Assert.That(context.Operations[2], Is.TypeOf<VulkanBlurGroupEnd>());
+    }
+
+    [Test]
+    public void BlurGroupReplaysForegroundIntoDeclaredSourceBoundsOutsideTheWindow()
+    {
+        using var context = new VulkanDrawingContext(1, 0, 0, new LogicalBounds(0, 0, 20, 20));
+        LogicalBounds output = new(4, 4, 8, 8);
+        LogicalBounds source = new(-3, -2, 20, 18);
+        RoundedBoxContour panel = RoundedBoxContour.FromUniformRadius(output, 2);
+
+        context.DrawBlurGroup(new BlurGroup(output, new LogicalBounds(0, 0, 20, 20), panel,
+            2, 2, 0, 0, 1, SourceBounds: source), replay =>
+        {
+            using (replay.BeginControl(new LogicalBounds(-2, 1, 8, 8)))
+                replay.FillRectangle(new LogicalBounds(-2, 1, 8, 8), RgbColor.White);
+
+            LogicalBounds nestedOutput = new(-2, 1, 4, 4);
+            RoundedBoxContour nestedPanel = RoundedBoxContour.FromUniformRadius(nestedOutput, 1);
+            replay.DrawBlurGroup(new BlurGroup(nestedOutput, source, nestedPanel, 1, 1, 0, 0, 1), child =>
+            {
+                using (child.BeginControl(nestedOutput))
+                    child.FillRectangle(nestedOutput, RgbColor.White);
+            });
+        });
+
+        VulkanBlurGroupBegin[] markers = context.Operations.OfType<VulkanBlurGroupBegin>().ToArray();
+        VulkanBlurGroupBegin marker = markers[0];
+        VulkanFill foreground = context.Operations.OfType<VulkanFill>().First();
+        VulkanBlurGroupBegin nested = markers[1];
+        Assert.That(marker.Bounds, Is.EqualTo(new PixelBounds(4, 4, 8, 8)));
+        Assert.That(marker.SourceBounds, Is.EqualTo(new PixelBounds(-3, -2, 20, 18)));
+        Assert.That(foreground.Clip, Is.EqualTo(new PixelBounds(-2, 1, 8, 8)));
+        Assert.That(foreground.Bounds.X, Is.LessThan(0));
+        Assert.That(nested.Bounds, Is.EqualTo(new PixelBounds(-2, 1, 4, 4)));
+    }
+
+    [Test]
+    public void BlurGroupRejectsInvalidSigmaAndOpacity()
+    {
+        using var context = new VulkanDrawingContext(1, 0, 0, new LogicalBounds(0, 0, 10, 10));
+        LogicalBounds bounds = new(1, 1, 5, 5);
+        RoundedBoxContour panel = RoundedBoxContour.FromUniformRadius(bounds, 1);
+        Assert.Throws<ArgumentOutOfRangeException>(() => context.DrawBlurGroup(
+            new BlurGroup(bounds, bounds, panel, double.NaN, 0, 0, 0, 1), static _ => { }));
+        Assert.Throws<ArgumentOutOfRangeException>(() => context.DrawBlurGroup(
+            new BlurGroup(bounds, bounds, panel, 0, 0, 0, 0, 1.1), static _ => { }));
+    }
+
+    [Test]
+    public void BlurGroupBoundsAndShaderSigmaStayFiniteForVeryLargeBlurValues()
+    {
+        using var context = new VulkanDrawingContext(2, 0.25, 0.25, new LogicalBounds(0, 0, 10, 10));
+        LogicalBounds bounds = new(1, 1, 5, 5);
+        RoundedBoxContour panel = RoundedBoxContour.FromUniformRadius(bounds, 1);
+        context.DrawBlurGroup(new BlurGroup(bounds, bounds, panel, double.MaxValue / 3, 0, 0, 0, 1),
+            static _ => { });
+
+        VulkanBlurGroupBegin marker = context.Operations.OfType<VulkanBlurGroupBegin>().Single();
+        Assert.That(marker.FilterX, Is.EqualTo(1.0e20f));
+        Assert.That(float.IsFinite(marker.Bounds.X + marker.Bounds.Width), Is.True);
+    }
+
+    [Test]
+    public void OpacityGroupPlanClipsNestedTargetsBeforeAnyNativeAllocation()
+    {
+        var outerBounds = new PixelBounds(10, 12, 40, 30);
+        var innerBounds = new PixelBounds(0, 20, 25, 20);
+        VulkanDrawOperation[] operations =
+        [
+            new VulkanOpacityGroupBegin(outerBounds, outerBounds, 0.7f),
+            new VulkanFill(new PixelBounds(10, 12, 2, 2), outerBounds, 1, 1, 1),
+            new VulkanOpacityGroupBegin(innerBounds, innerBounds, 0.4f),
+            new VulkanFill(innerBounds, innerBounds, 1, 0, 0),
+            new VulkanOpacityGroupEnd(outerBounds, outerBounds),
+            new VulkanOpacityGroupEnd(outerBounds, outerBounds)
+        ];
+
+        List<VulkanOpacityGroupPlan.Item> plan = VulkanOpacityGroupPlan.Create(operations,
+            new PixelBounds(0, 0, 100, 100));
+        VulkanOpacityGroupPlan.Group outer = plan.Single().Group!;
+        VulkanOpacityGroupPlan.Group inner = outer.Items.Single(item => item.Group is not null).Group!;
+
+        Assert.That(outer.VisibleBounds, Is.EqualTo(outerBounds));
+        Assert.That(inner.VisibleBounds, Is.EqualTo(new PixelBounds(10, 20, 15, 20)));
+        Assert.That(outer.Target, Is.Null);
+        Assert.That(inner.Target, Is.Null);
+    }
+
+    [Test]
+    public void OpacityGroupPlanRejectsHostedVulkanBeforeTargetPreparation()
+    {
+        var bounds = new PixelBounds(4, 5, 20, 12);
+        VulkanDrawOperation[] operations =
+        [
+            new VulkanOpacityGroupBegin(bounds, bounds, 0.5f),
+            new VulkanHostedCallback(bounds, bounds, null!, 1),
+            new VulkanOpacityGroupEnd(bounds, bounds)
+        ];
+
+        Assert.Throws<NotSupportedException>(() => VulkanOpacityGroupPlan.Create(operations,
+            new PixelBounds(0, 0, 100, 100)));
+    }
+
+    [Test]
+    public void BlurGroupPlanKeepsBlurSigmaAndClipsItsVisibleTarget()
+    {
+        var bounds = new PixelBounds(4, 5, 30, 22);
+        var clip = new PixelBounds(9, 8, 20, 20);
+        var panel = RoundedBoxContour.FromUniformRadius(new LogicalBounds(10, 10, 12, 10), 3);
+        var contract = new BlurGroup(new LogicalBounds(2, 2, 15, 11), new LogicalBounds(4.5, 4, 10, 10),
+            panel, 3, 4, 0, 0, 0.65);
+        VulkanDrawOperation[] operations =
+        [
+            new VulkanBlurGroupBegin(bounds, clip, contract, panel, 3, 4, 0, 0, 0.65f),
+            new VulkanFill(bounds, clip, 1, 1, 1),
+            new VulkanBlurGroupEnd(bounds, clip)
+        ];
+
+        List<VulkanOpacityGroupPlan.Item> plan = VulkanOpacityGroupPlan.Create(operations,
+            new PixelBounds(0, 0, 100, 100));
+        VulkanOpacityGroupPlan.Group group = plan.Single().Group!;
+
+        Assert.That(group.VisibleBounds, Is.EqualTo(new PixelBounds(9, 8, 20, 19)));
+        Assert.That(group.SourceBounds, Is.EqualTo(group.VisibleBounds));
+        Assert.That(group.Blur!.FilterX, Is.EqualTo(3));
+        Assert.That(group.Blur.FilterY, Is.EqualTo(4));
+        Assert.That(group.Target, Is.Null);
+    }
+
+    [Test]
+    public void BlurGroupPlanKeepsOffscreenForegroundSourceAndClipsBackdropToWindow()
+    {
+        var viewport = new PixelBounds(0, 0, 100, 80);
+        var output = new PixelBounds(20, 15, 30, 20);
+        var source = new PixelBounds(-8, 4, 70, 48);
+        var backdropClip = new PixelBounds(30, 15, 10, 20);
+        var nestedOutput = new PixelBounds(5, 8, 12, 10);
+        var panel = RoundedBoxContour.FromUniformRadius(new LogicalBounds(20, 15, 30, 20), 3);
+        var contract = new BlurGroup(new LogicalBounds(20, 15, 30, 20), new LogicalBounds(0, 0, 100, 80),
+            panel, 0, 0, 2, 2, 1, SourceBounds: new LogicalBounds(-8, 4, 70, 48),
+            BackdropClip: new LogicalBounds(30, 15, 10, 20));
+        VulkanDrawOperation[] operations =
+        [
+            new VulkanBlurGroupBegin(output, viewport, contract, panel, 0, 0, 2, 2, 1)
+            {
+                SourceBounds = source,
+                BackdropClip = backdropClip
+            },
+            new VulkanFill(source, source, 1, 1, 1),
+            new VulkanOpacityGroupBegin(nestedOutput, viewport, 0.5f),
+            new VulkanFill(nestedOutput, viewport, 1, 0, 0),
+            new VulkanOpacityGroupEnd(nestedOutput, viewport),
+            new VulkanBlurGroupEnd(output, viewport)
+        ];
+
+        VulkanOpacityGroupPlan.Group group = VulkanOpacityGroupPlan.Create(operations, viewport)
+            .Single(item => item.Group is not null).Group!;
+        VulkanOpacityGroupPlan.Group nested = group.Items.Single(item => item.Group is not null).Group!;
+
+        Assert.That(group.VisibleBounds, Is.EqualTo(output));
+        Assert.That(group.SourceBounds, Is.EqualTo(source));
+        Assert.That(nested.VisibleBounds, Is.EqualTo(nestedOutput));
+        Assert.That(group.BackdropSampleBounds, Is.EqualTo(new PixelBounds(30, 15, 10, 20)));
+    }
+
+    [Test]
+    public void EmptyBackdropGroupKeepsItsPanelAndUsesEarlierSiblingsAsPrefix()
+    {
+        var bounds = new PixelBounds(0, 0, 60, 50);
+        var panel = RoundedBoxContour.FromUniformRadius(new LogicalBounds(20, 15, 12, 10), 3);
+        var contract = new BlurGroup(new LogicalBounds(0, 0, 60, 50), new LogicalBounds(0, 0, 60, 50),
+            panel, 0, 0, 2, 3, 1);
+        VulkanDrawOperation[] operations =
+        [
+            new VulkanFill(new PixelBounds(1, 1, 5, 5), bounds, 1, 0, 0),
+            new VulkanBlurGroupBegin(bounds, bounds, contract, panel, 0, 0, 2, 3, 1),
+            new VulkanBlurGroupEnd(bounds, bounds)
+        ];
+
+        List<VulkanOpacityGroupPlan.Item> plan = VulkanOpacityGroupPlan.Create(operations, bounds);
+        VulkanOpacityGroupPlan.Group group = plan.Single(item => item.Group is not null).Group!;
+
+        Assert.That(group.Items, Is.Empty);
+        Assert.That(group.BackdropItems, Is.SameAs(plan));
+        Assert.That(group.BackdropPrefixCount, Is.EqualTo(1));
+        Assert.That(group.IsRootLevel, Is.True);
+        Assert.That(group.BackdropSampleBounds, Is.EqualTo(new PixelBounds(20, 15, 12, 10)));
+    }
+
+    [Test]
+    public void BackdropGroupRejectsOnlyHostedControlsThatIntersectItsSampleRegion()
+    {
+        var bounds = new PixelBounds(0, 0, 60, 50);
+        var panel = RoundedBoxContour.FromUniformRadius(new LogicalBounds(20, 15, 12, 10), 3);
+        var contract = new BlurGroup(new LogicalBounds(0, 0, 60, 50), new LogicalBounds(0, 0, 60, 50),
+            panel, 0, 0, 2, 3, 1);
+        VulkanDrawOperation[] disjointHost =
+        [
+            new VulkanFill(new PixelBounds(12, 14, 6, 6), bounds, 1, 0, 0),
+            new VulkanHostedCallback(new PixelBounds(14, 16, 2, 2), bounds, null!, 1),
+            new VulkanBlurGroupBegin(bounds, bounds, contract, panel, 0, 0, 2, 3, 1),
+            new VulkanBlurGroupEnd(bounds, bounds)
+        ];
+        VulkanDrawOperation[] intersectingHost =
+        [
+            new VulkanHostedCallback(new PixelBounds(21, 17, 2, 2), bounds, null!, 1),
+            new VulkanBlurGroupBegin(bounds, bounds, contract, panel, 0, 0, 2, 3, 1),
+            new VulkanBlurGroupEnd(bounds, bounds)
+        ];
+
+        Assert.DoesNotThrow(() => VulkanOpacityGroupPlan.Create(disjointHost, bounds));
+        Assert.Throws<NotSupportedException>(() => VulkanOpacityGroupPlan.Create(intersectingHost, bounds));
+    }
+
+    [Test]
+    public void OpacityGroupPlanOmitsEmptyGroupsIncludingEmptyNestedBranches()
+    {
+        var bounds = new PixelBounds(4, 5, 20, 12);
+        VulkanDrawOperation[] operations =
+        [
+            new VulkanOpacityGroupBegin(bounds, bounds, 0.5f),
+            new VulkanOpacityGroupBegin(bounds, bounds, 0.5f),
+            new VulkanOpacityGroupEnd(bounds, bounds),
+            new VulkanOpacityGroupEnd(bounds, bounds)
+        ];
+
+        List<VulkanOpacityGroupPlan.Item> plan = VulkanOpacityGroupPlan.Create(operations,
+            new PixelBounds(0, 0, 100, 100));
+
+        Assert.That(plan, Is.Empty);
+    }
+
+    [Test]
+    public void OpacityGroupMemoryLayoutAlignsSharedAllocationOffsetsAndIntersectsMemoryTypes()
+    {
+        MemoryRequirements[] requirements =
+        [
+            new() { Size = 7, Alignment = 8, MemoryTypeBits = 0b111 },
+            new() { Size = 11, Alignment = 16, MemoryTypeBits = 0b011 },
+            new() { Size = 3, Alignment = 4, MemoryTypeBits = 0b101 }
+        ];
+
+        VulkanOpacityGroupPlan.MemoryLayout layout = VulkanOpacityGroupPlan.CreateMemoryLayout(requirements);
+
+        Assert.That(layout.Offsets, Is.EqualTo(new ulong[] { 0, 16, 28 }));
+        Assert.That(layout.Size, Is.EqualTo(31));
+        Assert.That(layout.MemoryTypeBits, Is.EqualTo(0b001u));
     }
 
     [Test]
@@ -700,16 +1343,16 @@ public sealed class VulkanDrawingContextContractTests
             using (context.BeginRoundedClip(contour))
             {
                 context.FillRectangle(new LogicalBounds(1, 1, 4, 4), RgbColor.White);
-                context.DrawText("plain", null, 10, RgbColor.White, new LogicalBounds(1, 6, 20, 10));
-                context.DrawPreparedText(layout, RgbColor.White, new LogicalBounds(1, 16, 20, 10));
+                context.DrawText("plain", null, 10, new RgbaColor(255, 255, 255, 255), new LogicalBounds(1, 6, 20, 10));
+                context.DrawPreparedText(layout, new RgbaColor(255, 255, 255, 255), new LogicalBounds(1, 16, 20, 10));
                 context.DrawInlinePreparedText(layout, [], [], new LogicalBounds(1, 26, 20, 10));
-                context.DrawEditableTextLine("edit", 10, RgbColor.White, new LogicalBounds(1, 36, 20, 10),
-                    false, null, FontWeight.Normal, RgbColor.White, 1);
-                context.DrawTextEditor(textEditorGeometry, "x", 0, 0, 0, 0, RgbColor.White, new RgbColor(0, 0, 0),
-                    new LogicalBounds(1, 40, 20, 10), false, null, -1, null, RgbColor.White, 1);
+                context.DrawEditableTextLine("edit", 10, new RgbaColor(255, 255, 255, 255), new LogicalBounds(1, 36, 20, 10),
+                    false, null, FontWeight.Normal, new RgbaColor(255, 255, 255, 255), 1);
+                context.DrawTextEditor(textEditorGeometry, "x", 0, 0, 0, 0, new RgbaColor(255, 255, 255, 255), new RgbColor(0, 0, 0),
+                    new LogicalBounds(1, 40, 20, 10), false, null, -1, null, new RgbaColor(255, 255, 255, 255), 1);
                 context.DrawImage(image, new LogicalBounds(25, 1, 4, 4));
             }
-            context.DrawText("after", null, 10, RgbColor.White, new LogicalBounds(1, 16, 20, 10));
+            context.DrawText("after", null, 10, new RgbaColor(255, 255, 255, 255), new LogicalBounds(1, 16, 20, 10));
         }
 
         Assert.That(context.Operations, Has.Count.EqualTo(8));
@@ -739,13 +1382,13 @@ public sealed class VulkanDrawingContextContractTests
         var paragraph = new UiElement { Tag = "p" };
         paragraph.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
         paragraph.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(30));
-        paragraph.LocalStyle.Set(StyleProperties.Color, new RgbColor(20, 30, 40));
+        paragraph.LocalStyle.Set(StyleProperties.Color, new RgbaColor(20, 30, 40, byte.MaxValue));
         paragraph.AddChild(new UiText("A"));
 
         var middle = new UiElement { Tag = "span" };
         middle.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Inline);
-        var firstMiddleColour = new RgbColor(150, 20, 30);
-        var secondMiddleColour = new RgbColor(30, 150, 40);
+        var firstMiddleColour = new RgbaColor(150, 20, 30, byte.MaxValue);
+        var secondMiddleColour = new RgbaColor(30, 150, 40, byte.MaxValue);
         middle.LocalStyle.Set(StyleProperties.Color, firstMiddleColour);
         middle.LocalStyle.Set(StyleProperties.Visibility, VisibilityMode.Hidden);
         middle.AddChild(new UiText("A"));
@@ -753,7 +1396,7 @@ public sealed class VulkanDrawingContextContractTests
 
         var last = new UiElement { Tag = "span" };
         last.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Inline);
-        last.LocalStyle.Set(StyleProperties.Color, new RgbColor(40, 50, 160));
+        last.LocalStyle.Set(StyleProperties.Color, new RgbaColor(40, 50, 160, byte.MaxValue));
         last.AddChild(new UiText("A"));
         paragraph.AddChild(last);
         root.AddChild(paragraph);
@@ -769,7 +1412,7 @@ public sealed class VulkanDrawingContextContractTests
         coordinator.Update(viewport);
         using ControlFrame visibleFrame = coordinator.Capture();
 
-        middle.LocalStyle.Set(StyleProperties.Color, new RgbColor(20, 80, 170));
+        middle.LocalStyle.Set(StyleProperties.Color, new RgbaColor(20, 80, 170, byte.MaxValue));
         middle.LocalStyle.Set(StyleProperties.Visibility, VisibilityMode.Hidden);
         coordinator.Update(viewport);
 
@@ -820,5 +1463,59 @@ public sealed class VulkanDrawingContextContractTests
         Assert.That(recorded[0].RoundedClip, Is.Not.EqualTo(recorded[1].RoundedClip));
         Assert.That(recorded[0].RoundedClipReference, Is.SameAs(recorded[2].RoundedClipReference));
         Assert.That(appended.Operations, Is.EqualTo(recorded));
+    }
+
+    [Test]
+    public void Text_operation_routes_preserve_ink_alpha_without_changing_geometry_or_rgb_selection()
+    {
+        var layout = new PreparedTextLayout(10, 20, 10,
+            [new PreparedTextLine(8, [new PreparedGlyph('P', 8, 0, 0, 0)])]);
+        var editorGeometry = new TextEditorGeometry(10, 10, 8,
+            [new TextEditorLineGeometry(0, 1, 1, 0, 10, [0, 1], [0, 8], [])]);
+        RgbaColor partialInk = new(12, 34, 56, 96);
+        RgbaColor transparentInk = new(12, 34, 56, 0);
+        RgbColor selection = new(90, 80, 70);
+
+        using var context = new VulkanDrawingContext(1.5, 0, 0, new LogicalBounds(0, 0, 100, 100));
+        using (context.BeginControl(new LogicalBounds(0, 0, 100, 100)))
+        {
+            context.DrawText("plain", null, 10, partialInk, new LogicalBounds(1, 1, 20, 10));
+            context.DrawPreparedText(layout, transparentInk, new LogicalBounds(1, 12, 20, 10));
+            context.DrawInlinePreparedText(layout, [partialInk], [true], new LogicalBounds(1, 23, 20, 10));
+            context.DrawEditableTextLine("edit", 10, transparentInk, new LogicalBounds(1, 34, 20, 10),
+                false, null, FontWeight.Normal, partialInk, 1);
+            context.DrawTextEditor(editorGeometry, "x", 0, 0, 0, 0, partialInk, selection,
+                new LogicalBounds(1, 45, 20, 10), true, null, -1, selection, transparentInk, 1);
+        }
+
+        VulkanText plain = (VulkanText)context.Operations[0];
+        VulkanPreparedText prepared = (VulkanPreparedText)context.Operations[1];
+        VulkanPreparedInlineText inline = (VulkanPreparedInlineText)context.Operations[2];
+        VulkanEditableLine editable = (VulkanEditableLine)context.Operations[3];
+        VulkanTextEditor editor = (VulkanTextEditor)context.Operations[4];
+
+        Assert.That(plain.Colour, Is.EqualTo(partialInk));
+        Assert.That(prepared.Colour, Is.EqualTo(transparentInk));
+        Assert.That(inline.Palette, Is.EqualTo(new[] { partialInk }));
+        Assert.That(editable.Colour, Is.EqualTo(transparentInk));
+        Assert.That(editable.CaretColour, Is.EqualTo(partialInk));
+        Assert.That(editor.Colour, Is.EqualTo(partialInk));
+        Assert.That(editor.CaretColour, Is.EqualTo(transparentInk));
+        Assert.That(editor.SelectionBackground, Is.EqualTo(selection));
+        Assert.That(editor.SelectedForeground, Is.EqualTo((RgbColor?)selection));
+        Assert.That(context.Operations.Select(operation => operation.Bounds), Is.EqualTo(new[]
+        {
+            new PixelBounds(2, 2, 30, 15), new PixelBounds(2, 18, 30, 15),
+            new PixelBounds(2, 35, 30, 15), new PixelBounds(2, 51, 30, 15),
+            new PixelBounds(2, 68, 30, 15)
+        }));
+        Assert.That(layout.Width, Is.EqualTo(20));
+        Assert.That(layout.Height, Is.EqualTo(10));
+    }
+
+    private sealed class PreviewFrame(Action<IControlDrawingContext, LogicalBounds> draw) : ICapturedDrawingFrame
+    {
+        public void Draw(IControlDrawingContext context, LogicalBounds viewport) => draw(context, viewport);
+        public void Dispose() { }
     }
 }

@@ -97,11 +97,11 @@ public sealed class GridToolbarKeyboardCoverageTests
     [Test]
     public void DataGrid_idle_boolean_cell_uses_checkbox_drawing_and_checked_theme_state()
     {
-        RgbColor checkedMark = new(19, 137, 211);
+        RgbaColor checkedMark = new(19, 137, 211, byte.MaxValue);
         var root = new UiRoot();
         root.SetStyleSheets([new StyleSheet([new StyleRule("input.gubb-choice:checked:enabled",
-            new StyleDeclaration<RgbColor>(StyleProperties.Color,
-                StyleValue<RgbColor>.From(checkedMark)))])]);
+            new StyleDeclaration<RgbaColor>(StyleProperties.Color,
+                StyleValue<RgbaColor>.From(checkedMark)))])]);
         var grid = new DataGrid([DataGridColumn.CheckBox("Enabled", 100)], [["false"]]);
         root.AddChild(grid);
         using var coordinator = new ControlCoordinator(root, static () => { },
@@ -117,7 +117,7 @@ public sealed class GridToolbarKeyboardCoverageTests
         coordinator.Update(new LogicalBounds(0, 0, 240, 160));
         Assert.That(display.CheckedSelectorState, Is.True);
         Assert.That(display.TryGetEffectiveStyle(StyleProperties.Color,
-            out EffectiveStyle<RgbColor> colourStyle), Is.True);
+            out EffectiveStyle<RgbaColor> colourStyle), Is.True);
         Assert.That(colourStyle.Value, Is.EqualTo(checkedMark));
         var checkedDrawing = (CheckBoxDrawing)display.CaptureDrawing();
         Assert.That(checkedDrawing.IsChecked, Is.True);
@@ -2871,7 +2871,7 @@ public sealed class GridToolbarKeyboardCoverageTests
         return (root, toolbar, buttons, new ControlCoordinator(root, static () => { }, prepareText: MeasureText, measureText: MeasureMetrics));
     }
 
-    private static PreparedTextLayout MeasureText(string text, string? fontFamily, double fontSize, double availableWidth, FontWeight weight = FontWeight.Normal)
+    private static PreparedTextLayout MeasureText(string text, string? fontFamily, double fontSize, double availableWidth, FontWeight weight = default, TextSpacing spacing = default)
     {
         double advance = fontSize * 0.55;
         var glyphs = text.Select((character, index) => new PreparedGlyph(character, advance, 0, 0, 0,
@@ -3099,14 +3099,14 @@ public sealed class GridToolbarKeyboardCoverageTests
     }
 
     private static TextContentMetrics MeasureMetrics(string text, string? fontFamily, double fontSize, bool wrap,
-        FontWeight weight = FontWeight.Normal, object? fontFamilyRequestIdentity = null, bool includeBaseline = false)
+        FontWeight weight = default, object? fontFamilyRequestIdentity = null, bool includeBaseline = false, TextSpacing spacing = default)
     {
         double width = text.Length * fontSize * 0.55;
         return new TextContentMetrics(width, width, fontSize * 1.2);
     }
 
     private static TextEditorGeometry PrepareTextBox(string text, string? fontFamily, double fontSize, bool isPassword,
-        FontWeight weight = FontWeight.Normal)
+        FontWeight weight = default, TextSpacing spacing = default)
     {
         double advance = fontSize * 0.55, lineHeight = fontSize * 1.2;
         PreparedGlyph[] glyphs = text.Select((character, index) => new PreparedGlyph(character, advance, 0, 0, 0,

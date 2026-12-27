@@ -1422,8 +1422,30 @@ public sealed class CompiledUiRegistry
         registry.RegisterEvent("textarea", "TextChanged", static (e, handler) => ((TextEditor)e).TextChanged += handler);
         registry.RegisterEvent("rangeslider", "SelectionChanged",
             static (element, handler) => ((RangeSlider)element).SelectionChanged += (sender, args) => handler(sender, args));
-        registry.RegisterStyleProperty("color", StyleProperties.Color, CompiledValueKind.RgbColor,
-            static v => (RgbColor)v.Value!);
+        registry.RegisterStyleProperty("color", StyleProperties.Color, CompiledValueKind.NullableRgbaColor,
+            static v => v.Value is RgbaColor colour ? colour : throw new InvalidDataException("The CSS color value is missing."));
+        registry.RegisterStyleProperty("opacity", StyleProperties.Opacity, CompiledValueKind.Number,
+            static v => (double)v.Value!);
+        registry.RegisterStyleProperty("transform", StyleProperties.Transform, CompiledValueKind.String,
+            static v =>
+            {
+                string text = (string)v.Value!;
+                try
+                {
+                    TransformList parsed = TransformList.ParseCss(text);
+                    if (!string.Equals(text, parsed.ToCssString(), StringComparison.Ordinal))
+                        throw new InvalidDataException("The compiled transform list is not canonical.");
+                    return parsed;
+                }
+                catch (Exception error) when (error is FormatException or ArgumentException or OverflowException)
+                {
+                    throw new InvalidDataException("The compiled transform value is invalid.", error);
+                }
+            });
+        registry.RegisterStyleProperty("filter", StyleProperties.FilterBlur, CompiledValueKind.String,
+            static v => ParseCompiledBlur((string)v.Value!));
+        registry.RegisterStyleProperty("backdrop-filter", StyleProperties.BackdropFilterBlur, CompiledValueKind.String,
+            static v => ParseCompiledBlur((string)v.Value!));
         registry.RegisterStyleProperty(StyleProperties.SliderTrackColor.Name, StyleProperties.SliderTrackColor, CompiledValueKind.RgbColor,
             static v => (RgbColor)v.Value!);
         registry.RegisterStyleProperty(StyleProperties.SliderFocusOutlineColor.Name, StyleProperties.SliderFocusOutlineColor, CompiledValueKind.RgbColor,
@@ -1482,6 +1504,7 @@ public sealed class CompiledUiRegistry
         registry.RegisterStyleProperty(StyleProperties.ChoiceMarkerInset.Name, StyleProperties.ChoiceMarkerInset, CompiledValueKind.Number, static v => (double)v.Value!);
         registry.RegisterStyleProperty(StyleProperties.ChoiceMarkerEdge.Name, StyleProperties.ChoiceMarkerEdge, CompiledValueKind.Number, static v => (double)v.Value!);
         registry.RegisterStyleProperty(StyleProperties.CheckBoxMarkExtent.Name, StyleProperties.CheckBoxMarkExtent, CompiledValueKind.Number, static v => (double)v.Value!);
+        registry.RegisterStyleProperty(StyleProperties.CheckBoxMarkerRadius.Name, StyleProperties.CheckBoxMarkerRadius, CompiledValueKind.Number, static v => (double)v.Value!);
         registry.RegisterStyleProperty(StyleProperties.CheckBoxFocusEdge.Name, StyleProperties.CheckBoxFocusEdge, CompiledValueKind.Number, static v => (double)v.Value!);
         registry.RegisterStyleProperty(StyleProperties.RadioButtonMarkExtent.Name, StyleProperties.RadioButtonMarkExtent, CompiledValueKind.Number, static v => (double)v.Value!);
         registry.RegisterStyleProperty(StyleProperties.RadioButtonFocusInset.Name, StyleProperties.RadioButtonFocusInset, CompiledValueKind.Number, static v => (double)v.Value!);
@@ -1680,16 +1703,23 @@ public sealed class CompiledUiRegistry
             CompiledValueKind.Number, static v => (double)v.Value!);
         registry.RegisterStyleProperty("border-radius", StyleProperties.BorderRadius, CompiledValueKind.Number,
             static v => (double)v.Value!);
+        registry.RegisterStyleProperty("border-top-left-radius", StyleProperties.BorderTopLeftRadius, CompiledValueKind.Number,
+            static v => (double)v.Value!);
+        registry.RegisterStyleProperty("border-top-right-radius", StyleProperties.BorderTopRightRadius, CompiledValueKind.Number,
+            static v => (double)v.Value!);
+        registry.RegisterStyleProperty("border-bottom-right-radius", StyleProperties.BorderBottomRightRadius, CompiledValueKind.Number,
+            static v => (double)v.Value!);
+        registry.RegisterStyleProperty("border-bottom-left-radius", StyleProperties.BorderBottomLeftRadius, CompiledValueKind.Number,
+            static v => (double)v.Value!);
         registry.RegisterStyleProperty("transition", StyleProperties.Transition, CompiledValueKind.String,
             static v =>
             {
                 string text = (string)v.Value!;
                 try
                 {
-                    BorderRadiusTransition parsed = BorderRadiusTransition.ParseCss(text);
-                    // Preserve legacy radius payload acceptance; the newly added colour form is canonical.
-                    if (parsed.TransitionsBackgroundColor && !string.Equals(text, parsed.ToCssString(), StringComparison.Ordinal))
-                        throw new InvalidDataException("The compiled background-colour transition value is not canonical.");
+                    TransitionList parsed = TransitionList.ParseCss(text);
+                    if (!string.Equals(text, parsed.ToCssString(), StringComparison.Ordinal))
+                        throw new InvalidDataException("The compiled transition list is not canonical.");
                     return parsed;
                 }
                 catch (Exception error) when (error is FormatException or ArgumentException or OverflowException)
@@ -1699,7 +1729,7 @@ public sealed class CompiledUiRegistry
             static v => string.IsNullOrEmpty((string)v.Value!) ? (BackgroundColorKeyframeAnimation?)null :
                 BackgroundColorKeyframeAnimation.ParseCanonical((string)v.Value!));
         registry.RegisterStyleProperty("box-shadow", StyleProperties.BoxShadow, CompiledValueKind.String,
-            static v => InsetBoxShadow.Parse((string)v.Value!));
+            static v => BoxShadow.Parse((string)v.Value!));
         registry.RegisterStyleProperty("outline", StyleProperties.Outline, CompiledValueKind.String,
             static v =>
             {
@@ -1763,12 +1793,21 @@ public sealed class CompiledUiRegistry
         registry.RegisterStyleProperty("font-size", StyleProperties.FontSize, CompiledValueKind.Number,
             static v => (double)v.Value!);
         registry.RegisterStyleProperty("font-weight", StyleProperties.FontWeight, CompiledValueKind.String,
-            static v => (string)v.Value! switch
+            static v =>
             {
-                "normal" => FontWeight.Normal,
-                "bold" => FontWeight.Bold,
-                _ => throw new InvalidDataException("The font-weight value is unsupported.")
+                try
+                {
+                    return CssSelectedValueParser.ParseFontWeight((string)v.Value!);
+                }
+                catch (FormatException ex)
+                {
+                    throw new InvalidDataException("The font-weight value is unsupported.", ex);
+                }
             });
+        registry.RegisterStyleProperty("line-height", StyleProperties.LineHeight, CompiledValueKind.String,
+            static v => ParseLineHeight((string)v.Value!));
+        registry.RegisterStyleProperty("letter-spacing", StyleProperties.LetterSpacing, CompiledValueKind.String,
+            static v => ParseLetterSpacing((string)v.Value!));
         registry.RegisterStyleProperty("display", LayoutProperties.Display, CompiledValueKind.String,
             static v => (string)v.Value! switch
             {
@@ -1974,10 +2013,10 @@ public sealed class CompiledUiRegistry
         registry.RegisterStyleProperty("border-right-style", LayoutProperties.BorderRightStyle, CompiledValueKind.String, static v => (string)v.Value! switch { "none" => LayoutBorderStyle.None, "solid" => LayoutBorderStyle.Solid, _ => throw new InvalidDataException("The border style value is unsupported.") });
         registry.RegisterStyleProperty("border-top-style", LayoutProperties.BorderTopStyle, CompiledValueKind.String, static v => (string)v.Value! switch { "none" => LayoutBorderStyle.None, "solid" => LayoutBorderStyle.Solid, _ => throw new InvalidDataException("The border style value is unsupported.") });
         registry.RegisterStyleProperty("border-bottom-style", LayoutProperties.BorderBottomStyle, CompiledValueKind.String, static v => (string)v.Value! switch { "none" => LayoutBorderStyle.None, "solid" => LayoutBorderStyle.Solid, _ => throw new InvalidDataException("The border style value is unsupported.") });
-        registry.RegisterStyleProperty("border-left-color", LayoutProperties.BorderLeftColor, CompiledValueKind.NullableRgbColor, static v => (RgbColor?)v.Value);
-        registry.RegisterStyleProperty("border-right-color", LayoutProperties.BorderRightColor, CompiledValueKind.NullableRgbColor, static v => (RgbColor?)v.Value);
-        registry.RegisterStyleProperty("border-top-color", LayoutProperties.BorderTopColor, CompiledValueKind.NullableRgbColor, static v => (RgbColor?)v.Value);
-        registry.RegisterStyleProperty("border-bottom-color", LayoutProperties.BorderBottomColor, CompiledValueKind.NullableRgbColor, static v => (RgbColor?)v.Value);
+        registry.RegisterStyleProperty("border-left-color", LayoutProperties.BorderLeftColor, CompiledValueKind.NullableRgbaColor, static v => (RgbaColor?)v.Value);
+        registry.RegisterStyleProperty("border-right-color", LayoutProperties.BorderRightColor, CompiledValueKind.NullableRgbaColor, static v => (RgbaColor?)v.Value);
+        registry.RegisterStyleProperty("border-top-color", LayoutProperties.BorderTopColor, CompiledValueKind.NullableRgbaColor, static v => (RgbaColor?)v.Value);
+        registry.RegisterStyleProperty("border-bottom-color", LayoutProperties.BorderBottomColor, CompiledValueKind.NullableRgbaColor, static v => (RgbaColor?)v.Value);
         registry.SupportsAuthoredMenus = true;
         return registry;
     }
@@ -1996,6 +2035,51 @@ public sealed class CompiledUiRegistry
             return parsed == "auto" ? null : double.Parse(parsed, System.Globalization.CultureInfo.InvariantCulture);
         }
         catch (FormatException error) { throw new InvalidDataException("The aspect ratio is unsupported.", error); }
+    }
+
+    private static LineHeight ParseLineHeight(string value)
+    {
+        try
+        {
+            LineHeight parsed = CssSelectedValueParser.ParseLineHeightValue(value);
+            if (!parsed.ToCssString().Equals(value, StringComparison.Ordinal))
+                throw new FormatException("The compiled line-height value is not canonical.");
+            return parsed;
+        }
+        catch (FormatException error)
+        {
+            throw new InvalidDataException("The line-height value is unsupported.", error);
+        }
+    }
+
+    private static double? ParseLetterSpacing(string value)
+    {
+        try
+        {
+            double? parsed = CssSelectedValueParser.ParseLetterSpacingValue(value);
+            if (!CssSelectedValueParser.FormatLetterSpacing(parsed).Equals(value, StringComparison.Ordinal))
+                throw new FormatException("The compiled letter-spacing value is not canonical.");
+            return parsed;
+        }
+        catch (FormatException error)
+        {
+            throw new InvalidDataException("The letter-spacing value is unsupported.", error);
+        }
+    }
+
+    private static double? ParseCompiledBlur(string value)
+    {
+        try
+        {
+            double? parsed = CssSelectedValueParser.ParseBlur(value);
+            if (!CssSelectedValueParser.FormatBlur(parsed).Equals(value, StringComparison.Ordinal))
+                throw new FormatException("The compiled blur value is not canonical.");
+            return parsed;
+        }
+        catch (Exception error) when (error is FormatException or ArgumentException or OverflowException)
+        {
+            throw new InvalidDataException("The compiled blur value is invalid.", error);
+        }
     }
 
     private static int? ParseZIndexValue(string value)

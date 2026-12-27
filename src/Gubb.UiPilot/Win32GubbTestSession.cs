@@ -77,6 +77,17 @@ internal sealed partial class Win32GubbTestSession(Stream pipe, uint processId, 
         return Task.FromResult(screenshot);
     }
 
+    protected override Task ActivateMainWindowForScreenshotCoreAsync(TestingWindow window,
+        ActionAttempt attempt, CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        nint target = TargetWindow(null, attempt);
+        if (window.Host != "Win32" || window.Handle == 0 || (long)target != window.Handle || target != WindowHandle)
+            throw new InvalidOperationException("Screenshot activation requires the exact authenticated main HWND.");
+
+        return EnsureForegroundAsync(target, processId, attempt, token);
+    }
+
     protected override Task RequestMainWindowCloseCoreAsync(ActionAttempt attempt, CancellationToken token)
     {
         token.ThrowIfCancellationRequested();

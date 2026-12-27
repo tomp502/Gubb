@@ -91,14 +91,14 @@ bool outsideClip(float2 position)
     if (size.x <= 0 || size.y <= 0 || position.x < roundedClipBounds.x || position.y < roundedClipBounds.y ||
         position.x >= roundedClipBounds.x + size.x || position.y >= roundedClipBounds.y + size.y) return true;
     float2 tl = clipTop.xy, tr = clipTop.zw, br = clipBottom.xy, bl = clipBottom.zw;
-    if (position.x < roundedClipBounds.x + tl.x && position.y < roundedClipBounds.y + tl.y)
-        return outsideEllipse(position, roundedClipBounds.xy + tl, tl);
-    if (position.x >= roundedClipBounds.x + size.x - tr.x && position.y < roundedClipBounds.y + tr.y)
-        return outsideEllipse(position, float2(roundedClipBounds.x + size.x - tr.x, roundedClipBounds.y + tr.y), tr);
-    if (position.x >= roundedClipBounds.x + size.x - br.x && position.y >= roundedClipBounds.y + size.y - br.y)
-        return outsideEllipse(position, roundedClipBounds.xy + size - br, br);
-    if (position.x < roundedClipBounds.x + bl.x && position.y >= roundedClipBounds.y + size.y - bl.y)
-        return outsideEllipse(position, float2(roundedClipBounds.x + bl.x, roundedClipBounds.y + size.y - bl.y), bl);
+    if (position.x < roundedClipBounds.x + tl.x && position.y < roundedClipBounds.y + tl.y &&
+        outsideEllipse(position, roundedClipBounds.xy + tl, tl)) return true;
+    if (position.x >= roundedClipBounds.x + size.x - tr.x && position.y < roundedClipBounds.y + tr.y &&
+        outsideEllipse(position, float2(roundedClipBounds.x + size.x - tr.x, roundedClipBounds.y + tr.y), tr)) return true;
+    if (position.x >= roundedClipBounds.x + size.x - br.x && position.y >= roundedClipBounds.y + size.y - br.y &&
+        outsideEllipse(position, roundedClipBounds.xy + size - br, br)) return true;
+    if (position.x < roundedClipBounds.x + bl.x && position.y >= roundedClipBounds.y + size.y - bl.y &&
+        outsideEllipse(position, float2(roundedClipBounds.x + bl.x, roundedClipBounds.y + size.y - bl.y), bl)) return true;
     return false;
 }
 

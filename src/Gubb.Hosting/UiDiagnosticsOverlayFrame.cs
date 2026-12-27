@@ -13,7 +13,7 @@ internal sealed class UiDiagnosticsOverlayFrame(ICapturedDrawingFrame? content, 
 
     private static readonly RgbColor Background = new(31, 37, 48);
     private static readonly RgbColor TopEdge = new(79, 101, 128);
-    private static readonly RgbColor Foreground = new(235, 240, 247);
+    private static readonly RgbaColor Foreground = new(235, 240, 247, 255);
 
     internal void DrawContent(IControlDrawingContext context, LogicalBounds viewport) => content?.Draw(context, viewport);
 

@@ -223,6 +223,17 @@ internal abstract partial class GubbTestSession(TimeSpan actionTimeout, Cancella
             return screenshot;
         }, token);
 
+    internal Task ActivateMainWindowForScreenshotAsync(CancellationToken token) =>
+        StartActionAsync(new GubbTestStep("request foreground and wait for main window before screenshot", null), async (attempt, deadline) =>
+        {
+            TestingWindow window = await ObserveCompletedMainWindowAsync(attempt, deadline, token).ConfigureAwait(false);
+            await ActivateMainWindowForScreenshotCoreAsync(window, attempt, deadline).ConfigureAwait(false);
+        }, token);
+
+    protected virtual Task ActivateMainWindowForScreenshotCoreAsync(TestingWindow window,
+        ActionAttempt attempt, CancellationToken token) =>
+        throw new PlatformNotSupportedException("Foreground activation for screenshots is available only on Win32.");
+
     protected async Task<TestingWindow> ObserveCompletedMainWindowAsync(ActionAttempt attempt,
         CancellationToken deadline, CancellationToken callerToken)
     {

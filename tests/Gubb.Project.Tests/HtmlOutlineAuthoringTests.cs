@@ -30,10 +30,10 @@ public sealed class HtmlOutlineAuthoringTests
         Button button = prepared.Instance.Find<Button>("button")!;
         TextBox textBox = prepared.Instance.Find<TextBox>("entry")!;
         Assert.That(resolver.GetEffective(button, StyleProperties.Outline),
-            Is.EqualTo(new OutlineStyle(2, new RgbColor(0x12, 0x34, 0x56))));
+            Is.EqualTo(new OutlineStyle(2, new RgbaColor(0x12, 0x34, 0x56, 255))));
         Assert.That(resolver.GetEffective(button, StyleProperties.OutlineOffset), Is.EqualTo(3d));
         Assert.That(resolver.GetEffective(textBox, StyleProperties.Outline),
-            Is.EqualTo(new OutlineStyle(1.5, new RgbColor(0xab, 0xcd, 0xef))));
+            Is.EqualTo(new OutlineStyle(1.5, new RgbaColor(0xab, 0xcd, 0xef, 255))));
         Assert.That(resolver.GetEffective(textBox, StyleProperties.OutlineOffset), Is.EqualTo(-2d));
         Assert.That(root.StyleDiagnostics, Is.Empty);
     }

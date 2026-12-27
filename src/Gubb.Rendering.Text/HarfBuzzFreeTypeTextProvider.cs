@@ -19,6 +19,23 @@ internal interface ITextProvider : ITextShapingProvider
 internal sealed unsafe class HarfBuzzFreeTypeTextProvider : ITextProvider
 {
     internal static bool IsJetBrainsMonoFaceId(int faceId) => faceId is 1 or 4;
+    private sealed record FaceDefinition(int Id, int Family, FontWeight Weight, string? ResourceName, string? FileName);
+
+    private static readonly FaceDefinition[] FaceDefinitions =
+    [
+        new(0, 0, FontWeight.Normal, "Gubb.Rendering.Text.NotoSans-Regular.ttf", null),
+        new(1, 1, FontWeight.Normal, "Gubb.Rendering.Text.JetBrainsMonoNL-Regular.ttf", null),
+        new(2, 2, FontWeight.Normal, null, "segoeui.ttf"),
+        new(3, 0, FontWeight.Bold, "Gubb.Rendering.Text.NotoSans-Bold.ttf", null),
+        new(4, 1, FontWeight.Bold, "Gubb.Rendering.Text.JetBrainsMonoNL-Bold.ttf", null),
+        new(5, 2, FontWeight.Bold, null, "segoeuib.ttf"),
+        new(6, 2, new FontWeight(600), null, "seguisb.ttf"),
+        new(7, 2, new FontWeight(300), null, "segoeuil.ttf"),
+        new(8, 2, new FontWeight(350), null, "segoeuisl.ttf"),
+        new(9, 2, new FontWeight(900), null, "seguibl.ttf")
+    ];
+    private static readonly Lazy<(Dictionary<int, string?> Paths, Dictionary<int, FaceDefinition[]> Families)> AvailableFaces =
+        new(FindAvailableFaces);
     private FT_LibraryRec_* _library;
     private FT_FaceRec_* _face;
     private nint _fontBytes;
@@ -26,35 +43,24 @@ internal sealed unsafe class HarfBuzzFreeTypeTextProvider : ITextProvider
     private Face? _shapingFace;
     private Font? _font;
     private readonly int _faceId;
-    private readonly int _familySlot;
-    private readonly FontWeight _weight;
-    private readonly Dictionary<(int Family, FontWeight Weight), HarfBuzzFreeTypeTextProvider> _faces = [];
+    private readonly Dictionary<int, HarfBuzzFreeTypeTextProvider> _faces = [];
+    private readonly Dictionary<int, string?> _availableFacePaths;
+    private readonly Dictionary<int, FaceDefinition[]> _availableFamilyFaces;
     private bool _disposed;
 
     public IReadOnlyList<string> GetSupportedTextEditorFontFamilies()
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         var families = new List<string>(["JetBrains Mono", "Noto Sans"]);
-        if (OperatingSystem.IsWindows())
-        {
-            string path = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Fonts), "segoeui.ttf");
-            try
-            {
-                using FileStream stream = File.OpenRead(path);
-                if (stream.Length > 0 && stream.ReadByte() >= 0) families.Add("Segoe UI");
-            }
-            catch (IOException) { }
-            catch (UnauthorizedAccessException) { }
-        }
+        if (_availableFamilyFaces.ContainsKey(2)) families.Add("Segoe UI");
         return Array.AsReadOnly(families.ToArray());
     }
 
     internal HarfBuzzFreeTypeTextProvider(int faceId = 0, string resourceName = "Gubb.Rendering.Text.NotoSans-Regular.ttf",
-        string? filePath = null, int familySlot = 0, FontWeight weight = FontWeight.Normal)
+        string? filePath = null)
     {
         _faceId = faceId;
-        _familySlot = familySlot;
-        _weight = weight;
+        (_availableFacePaths, _availableFamilyFaces) = AvailableFaces.Value;
         try
         {
             using Stream stream = filePath is not null ? File.OpenRead(filePath) :
@@ -85,14 +91,14 @@ internal sealed unsafe class HarfBuzzFreeTypeTextProvider : ITextProvider
         }
     }
 
-    public ShapedText Shape(string text, int size26Dot6, string? fontFamily = null, FontWeight weight = FontWeight.Normal)
+    public ShapedText Shape(string text, int size26Dot6, string? fontFamily = null, FontWeight weight = default)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         HarfBuzzFreeTypeTextProvider provider = Resolve(fontFamily, weight);
         return provider.Shape(text, size26Dot6, forceLeftToRight: false);
     }
 
-    public int ResolveFaceId(string? fontFamily, FontWeight weight = FontWeight.Normal)
+    public int ResolveFaceId(string? fontFamily, FontWeight weight = default)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         return Resolve(fontFamily, weight)._faceId;
@@ -105,7 +111,7 @@ internal sealed unsafe class HarfBuzzFreeTypeTextProvider : ITextProvider
         return provider.Shape(text, size26Dot6, forceLeftToRight: false);
     }
 
-    private HarfBuzzFreeTypeTextProvider Resolve(string? familyList, FontWeight weight = FontWeight.Normal)
+    private HarfBuzzFreeTypeTextProvider Resolve(string? familyList, FontWeight weight = default)
     {
         if (familyList is null) return ForFamily(0, weight);
         foreach (string family in FontFamilyList.Parse(familyList))
@@ -114,10 +120,9 @@ internal sealed unsafe class HarfBuzzFreeTypeTextProvider : ITextProvider
                 return ForFamily(0, weight);
             if (family.Equals("monospace", StringComparison.OrdinalIgnoreCase) || family.Equals("JetBrains Mono", StringComparison.OrdinalIgnoreCase))
                 return ForFamily(1, weight);
-            if (family.Equals("Segoe UI", StringComparison.OrdinalIgnoreCase) && OperatingSystem.IsWindows())
+            if (family.Equals("Segoe UI", StringComparison.OrdinalIgnoreCase) && _availableFamilyFaces.ContainsKey(2))
             {
-                try { return ForFamily(2, weight); }
-                catch (FileNotFoundException) { continue; }
+                return ForFamily(2, weight);
             }
         }
         throw new NotSupportedException($"No available Gubb font in '{familyList}'. Supported families are "
@@ -125,55 +130,70 @@ internal sealed unsafe class HarfBuzzFreeTypeTextProvider : ITextProvider
             + "Add an explicit fallback family.");
     }
 
-    private HarfBuzzFreeTypeTextProvider ForFamily(int family, FontWeight weight, bool exact = false)
+    private HarfBuzzFreeTypeTextProvider ForFamily(int family, FontWeight weight)
     {
-        if (family == _familySlot && weight == _weight) return this;
-        if (_faces.TryGetValue((family, weight), out HarfBuzzFreeTypeTextProvider? found)) return found;
-        int id = family switch
+        if (!_availableFamilyFaces.TryGetValue(family, out FaceDefinition[]? available))
+            throw new NotSupportedException($"No available face for font family {family}.");
+        Span<FontWeight> weights = stackalloc FontWeight[available.Length];
+        for (int index = 0; index < available.Length; index++)
+            weights[index] = available[index].Weight;
+
+        FontWeight matchedWeight = weight.Match(weights);
+        for (int index = 0; index < available.Length; index++)
         {
-            0 => weight == FontWeight.Bold ? 3 : 0,
-            1 => weight == FontWeight.Bold ? 4 : 1,
-            _ => weight == FontWeight.Bold ? 5 : 2
-        };
-        string? path = null;
-        string resource = family switch
-        {
-            0 => weight == FontWeight.Bold ? "Gubb.Rendering.Text.NotoSans-Bold.ttf" : "Gubb.Rendering.Text.NotoSans-Regular.ttf",
-            1 => weight == FontWeight.Bold ? "Gubb.Rendering.Text.JetBrainsMonoNL-Bold.ttf" : "Gubb.Rendering.Text.JetBrainsMonoNL-Regular.ttf",
-            _ => string.Empty
-        };
-        if (family == 2)
-        {
-            string fonts = Environment.GetFolderPath(Environment.SpecialFolder.Fonts);
-            path = Path.Combine(fonts, weight == FontWeight.Bold ? "segoeuib.ttf" : "segoeui.ttf");
-            if (!File.Exists(path))
-            {
-                if (weight == FontWeight.Bold && !exact) return ForFamily(2, FontWeight.Normal);
-                throw new FileNotFoundException("Installed Segoe UI is unavailable.", path);
-            }
-            resource = string.Empty;
+            if (available[index].Weight == matchedWeight)
+                return GetFace(available[index].Id);
         }
-        // The same family and weight always map to the same face ID in each provider.
-        found = new HarfBuzzFreeTypeTextProvider(id, resource, path, family, weight);
-        _faces.Add((family, weight), found);
-        return found;
+
+        throw new InvalidOperationException("CSS font weight matching returned an unavailable face.");
     }
 
-    public ShapedText ShapeLeftToRight(string text, int size26Dot6, string? fontFamily = "JetBrains Mono", FontWeight weight = FontWeight.Normal)
+    public ShapedText ShapeLeftToRight(string text, int size26Dot6, string? fontFamily = "JetBrains Mono", FontWeight weight = default)
         => Resolve(fontFamily, weight).Shape(text, size26Dot6, forceLeftToRight: true);
 
     private HarfBuzzFreeTypeTextProvider GetFace(int faceId)
     {
         if (faceId == _faceId) return this;
-        if (_faces.Values.FirstOrDefault(candidate => candidate._faceId == faceId) is { } cached) return cached;
-        (int family, FontWeight weight) = faceId switch
+        if (_faces.TryGetValue(faceId, out HarfBuzzFreeTypeTextProvider? cached)) return cached;
+        FaceDefinition definition = FaceDefinitions.FirstOrDefault(face => face.Id == faceId)
+            ?? throw new NotSupportedException($"Text font face {faceId} is unavailable.");
+        if (!_availableFacePaths.ContainsKey(faceId)) throw new NotSupportedException($"Text font face {faceId} is unavailable.");
+
+        string? path = _availableFacePaths[faceId];
+        cached = new HarfBuzzFreeTypeTextProvider(faceId, definition.ResourceName ?? string.Empty, path);
+        _faces.Add(faceId, cached);
+        return cached;
+    }
+
+    private static (Dictionary<int, string?> Paths, Dictionary<int, FaceDefinition[]> Families) FindAvailableFaces()
+    {
+        var available = new Dictionary<int, string?>();
+        string fonts = OperatingSystem.IsWindows()
+            ? Environment.GetFolderPath(Environment.SpecialFolder.Fonts)
+            : string.Empty;
+        foreach (FaceDefinition definition in FaceDefinitions)
         {
-            0 => (0, FontWeight.Normal), 1 => (1, FontWeight.Normal), 2 => (2, FontWeight.Normal),
-            3 => (0, FontWeight.Bold), 4 => (1, FontWeight.Bold), 5 => (2, FontWeight.Bold),
-            _ => throw new NotSupportedException($"Text font face {faceId} is unavailable.")
-        };
-        if (family == _familySlot && weight == _weight) return this;
-        return ForFamily(family, weight, exact: true);
+            if (definition.FileName is null)
+            {
+                available.Add(definition.Id, null);
+                continue;
+            }
+
+            if (!OperatingSystem.IsWindows()) continue;
+            string path = Path.Combine(fonts, definition.FileName);
+            try
+            {
+                using FileStream stream = File.OpenRead(path);
+                if (stream.Length > 0 && stream.ReadByte() >= 0) available.Add(definition.Id, path);
+            }
+            catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
+        }
+        Dictionary<int, FaceDefinition[]> families = FaceDefinitions
+            .Where(face => available.ContainsKey(face.Id))
+            .GroupBy(face => face.Family)
+            .ToDictionary(group => group.Key, group => group.ToArray());
+        return (available, families);
     }
 
     private ShapedText Shape(string text, int size26Dot6, bool forceLeftToRight)

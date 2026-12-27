@@ -14,11 +14,41 @@ namespace Gubb.Project.Tests;
 [TestFixture]
 public sealed class FrameGradientClipTests
 {
-    private static readonly RgbColor SurfaceTop = new(240, 32, 32);
-    private static readonly RgbColor SurfaceBottom = new(32, 32, 240);
-    private static readonly RgbColor BandTop = new(32, 220, 32);
-    private static readonly RgbColor BandBottom = new(230, 220, 32);
+    private static readonly RgbaColor SurfaceTop = new(240, 32, 32, 255);
+    private static readonly RgbaColor SurfaceBottom = new(32, 32, 240, 255);
+    private static readonly RgbaColor BandTop = new(32, 220, 32, 255);
+    private static readonly RgbaColor BandBottom = new(230, 220, 32, 255);
     private static readonly RgbaColor Solid = new(117, 83, 49, 255);
+
+    [Test]
+    public void Angled_gradient_covers_snapped_right_and_bottom_edges_at_fractional_scale()
+    {
+        var bounds = new LogicalBounds(0, 0, 10, 10);
+        CssGradient gradient = CssGradient.Linear(90,
+        [
+            new(0, new RgbaColor(20, 40, 60, 255)),
+            new(1, new RgbaColor(200, 220, 240, 255))
+        ]);
+
+        using var wholeContext = new VulkanDrawingContext(1.25, 0, 0, bounds);
+        using (wholeContext.BeginControl(bounds))
+            GradientPainter.Draw(wholeContext, gradient, 0, 0, 10, 10, 0);
+
+        VulkanImageDraw whole = wholeContext.Operations.OfType<VulkanImageDraw>().Single();
+        Assert.That((whole.Source.Width, whole.Source.Height), Is.EqualTo((13, 13)));
+        Assert.That(whole.Source.RgbaPixels[(12 * whole.Source.Width + 12) * 4 + 3], Is.EqualTo(255),
+            "The last snapped column and row include their device pixel centres at the logical edge.");
+
+        using var clippedContext = new VulkanDrawingContext(1.25, 0, 0, bounds);
+        using (clippedContext.BeginControl(bounds))
+            GradientPainter.Draw(clippedContext, gradient, 0, 0, 10, 10, 0,
+                clip: new LogicalBounds(9.6, 9.6, .4, .4));
+
+        VulkanImageDraw clipped = clippedContext.Operations.OfType<VulkanImageDraw>().Single();
+        Assert.That((clipped.Source.Width, clipped.Source.Height), Is.EqualTo((1, 1)));
+        Assert.That(clipped.Source.RgbaPixels[3], Is.EqualTo(255),
+            "An explicit clip covering the final snapped pixel keeps its opaque gradient paint.");
+    }
 
     [TestCase(420, 260, 1)]
     [TestCase(420, 260, 1.5)]
@@ -61,7 +91,7 @@ public sealed class FrameGradientClipTests
         UiFrameDrawing.DrawFrame(drawing, geometry, frame);
 
         VulkanFill[] fills = drawing.Operations.OfType<VulkanFill>().ToArray();
-        bool Has(RgbColor colour) => fills.Any(fill => Matches(fill, colour));
+        bool Has(RgbaColor colour) => fills.Any(fill => Matches(fill, colour));
         Assert.That(Has(SurfaceTop), Is.True, "The root image must use its own top stop.");
         Assert.That(Has(SurfaceBottom), Is.True, "The root ramp must retain full-surface vertical coordinates at the bottom edge.");
         Assert.That(Has(BandTop), Is.True, "The title band must paint its independent gradient.");
@@ -84,6 +114,68 @@ public sealed class FrameGradientClipTests
             "The caption gradient must use the same rounded outer clip as its fill.");
         Assert.That(fills.Any(fill => Matches(fill, SurfaceBottom) && fill.Bounds.Y >= (height - border) * scale), Is.True,
             "The bottom frame rail must use the full surface ramp rather than a rail-local ramp.");
+    }
+
+    [TestCase(false)]
+    [TestCase(true)]
+    public void Compiled_angled_frame_gradient_keeps_its_full_anchor_in_narrow_surface_rails(bool useXpTheme)
+    {
+        const double width = 84, height = 70, scale = 1.25, titleHeight = 24, border = 2;
+        StyleSheet gradient = Compile("""
+            .gubb-frame {
+              border-radius: 0;
+              background-color: #454545;
+              background-image: linear-gradient(45deg, #f02020, #2020f0);
+              border: 2px solid #666666;
+            }
+            """);
+        StyleSheet[] themes = useXpTheme
+            ? [new StyleSheet(SuppliedThemes.WindowsXpBlue.Rules, ThemeAppearance.Light), gradient]
+            : [gradient];
+
+        FrameThemePalette palette;
+        using (var sampler = new FrameThemeSampler())
+            palette = sampler.Sample(themes, UiNativeTargetKind.Win32, true, 0, 0, width, height);
+        using var drawing = new VulkanDrawingContext(scale, 0, 0, new LogicalBounds(0, 0, width, height));
+        var frame = new UiFrameSnapshot(UiNativeTargetKind.Win32, "angled gradient", true, false,
+            0, 0, border, titleHeight, palette, UiFrameCaptionPolicy.Standard,
+            CaptionLayout: palette.CaptionLayout);
+        var geometry = new UiGeometrySnapshot(new WindowGeometry(
+            new LogicalBounds(0, titleHeight, width - 2 * border, height - titleHeight - border), scale),
+            (uint)Math.Round(width * scale), (uint)Math.Round(height * scale), Frame: frame);
+        UiFrameDrawing.DrawFrame(drawing, geometry, frame);
+
+        LogicalBounds surfaceBounds = geometry.SurfaceBounds;
+        VulkanImageDraw[] images = drawing.Operations.OfType<VulkanImageDraw>().ToArray();
+        Assert.That(images, Is.Not.Empty);
+        float clientLeft = (float)Math.Ceiling(border * scale);
+        float clientTop = (float)Math.Ceiling(titleHeight * scale);
+        float clientRight = (float)Math.Floor((surfaceBounds.Width - border) * scale);
+        float clientBottom = (float)Math.Floor((surfaceBounds.Height - border) * scale);
+        PixelBounds client = new(clientLeft, clientTop, Math.Max(0, clientRight - clientLeft),
+            Math.Max(0, clientBottom - clientTop));
+        Assert.That(images.Any(image => Intersects(image.Clip, client)), Is.False,
+            "The clipped frame image commands must stay outside the client area.");
+
+        int sampleX = (int)Math.Round(width * scale / 2);
+        int sampleY = (int)geometry.PixelHeight - 1;
+        VulkanImageDraw bottomRail = images.Single(image => sampleX >= image.Bounds.X && sampleX < image.Bounds.X + image.Bounds.Width &&
+            sampleY >= image.Bounds.Y && sampleY < image.Bounds.Y + image.Bounds.Height);
+        int sourceX = sampleX - (int)Math.Round(bottomRail.Bounds.X);
+        int sourceY = sampleY - (int)Math.Round(bottomRail.Bounds.Y);
+        int pixel = (sourceY * bottomRail.Source.Width + sourceX) * 4;
+        ReadOnlySpan<byte> pixels = bottomRail.Source.RgbaPixels;
+
+        double logicalX = (sampleX + .5) / scale;
+        double logicalY = (sampleY + .5) / scale;
+        double direction = Math.Sqrt(.5);
+        double position = .5 + ((logicalX - surfaceBounds.Width / 2) * direction -
+            (logicalY - surfaceBounds.Height / 2) * direction) /
+            (surfaceBounds.Width * direction + surfaceBounds.Height * direction);
+        var expected = new RgbaColor((byte)Math.Round(240 + (32 - 240) * position), 32,
+            (byte)Math.Round(32 + (240 - 32) * position), 255);
+        Assert.That(new RgbaColor(pixels[pixel], pixels[pixel + 1], pixels[pixel + 2], pixels[pixel + 3]),
+            Is.EqualTo(expected), "The bottom rail sample must use the full frame bounds as its gradient anchor.");
     }
 
     [Test]
@@ -119,8 +211,8 @@ public sealed class FrameGradientClipTests
         const double width = 420, height = 260, frameBorder = 4, titleHeight = 32;
         const double leftWidth = 3, rightAuthoredWidth = 5;
         const string title = "side border";
-        var leftColour = new RgbColor(0xd1, 0x35, 0x79);
-        var rightColour = new RgbColor(0x25, 0x9b, 0xe1);
+        var leftColour = new RgbaColor(0xd1, 0x35, 0x79, 255);
+        var rightColour = new RgbaColor(0x25, 0x9b, 0xe1, 255);
         StyleSheet leftOnly = Compile("""
             .gubb-frame {
               border-radius: 0;
@@ -185,7 +277,7 @@ public sealed class FrameGradientClipTests
         Assert.That((leftTitle.Bounds, leftTitle.Clip), Is.EqualTo((rightTitle.Bounds, rightTitle.Clip)),
             "Changing which frame edge has an authored border must not change caption text geometry or clipping.");
 
-        static void AssertBorder(IEnumerable<VulkanDrawOperation> operations, RgbColor colour,
+        static void AssertBorder(IEnumerable<VulkanDrawOperation> operations, RgbaColor colour,
             PixelBounds expectedSide, PixelBounds client)
         {
             VulkanFill[] authoredColour = operations.OfType<VulkanFill>().Where(fill => Matches(fill, colour)).ToArray();
@@ -202,7 +294,8 @@ public sealed class FrameGradientClipTests
         const double width = 420, height = 260, border = 4, titleHeight = 32;
         const string face = ".gubb-frame-button { background-color: #123456; border: 2px solid #789abc; border-radius: 5px; }";
         var expectedFill = new RgbaColor(0x12, 0x34, 0x56, 255);
-        var expectedBorder = new RgbColor(0x78, 0x9a, 0xbc);
+        var expectedBorder = new RgbaColor(0x78, 0x9a, 0xbc, 255);
+        var expectedBorderRgb = new RgbColor(expectedBorder.R, expectedBorder.G, expectedBorder.B);
         StyleSheet absentImage = Compile(face);
         StyleSheet explicitNone = Compile($"{face} .gubb-frame-button {{ background-image: none; }}");
 
@@ -259,8 +352,8 @@ public sealed class FrameGradientClipTests
             Assert.That(noneFace.Radius, Is.EqualTo(5));
             Assert.That(absentFace.BorderWidth, Is.EqualTo(2));
             Assert.That(noneFace.BorderWidth, Is.EqualTo(2));
-            Assert.That(absentFace.BorderColour, Is.EqualTo(expectedBorder));
-            Assert.That(noneFace.BorderColour, Is.EqualTo(expectedBorder));
+            Assert.That(absentFace.BorderColour, Is.EqualTo(expectedBorderRgb));
+            Assert.That(noneFace.BorderColour, Is.EqualTo(expectedBorderRgb));
             Assert.That(absentFace.Bounds, Is.EqualTo(noneFace.Bounds));
             Assert.That(absentFace.Clip, Is.EqualTo(noneFace.Clip));
             Assert.That(absentFace.RoundedClip, Is.EqualTo(noneFace.RoundedClip));
@@ -282,8 +375,8 @@ public sealed class FrameGradientClipTests
     public void FrameBorderColourUsesCurrentColorAndKeepsAnExplicitEdgeColour()
     {
         const double width = 420, height = 260, frameBorder = 4, titleHeight = 32;
-        var parentColour = new RgbColor(0x35, 0x79, 0xb1);
-        var explicitColour = new RgbColor(0xc4, 0x52, 0x38);
+        var parentColour = new RgbaColor(0x35, 0x79, 0xb1, 255);
+        var explicitColour = new RgbaColor(0xc4, 0x52, 0x38, 255);
         StyleSheet currentColour = Compile("""
             .gubb-frame {
               color: #3579b1;
@@ -355,9 +448,9 @@ public sealed class FrameGradientClipTests
         return CompiledUiLoader.LoadStyleSheet(CompiledUiCodec.Read(stream));
     }
 
-    private static bool Matches(VulkanFill fill, RgbColor colour) =>
+    private static bool Matches(VulkanFill fill, RgbaColor colour) =>
         Math.Abs(fill.R - colour.R / 255f) < 1e-6f && Math.Abs(fill.G - colour.G / 255f) < 1e-6f &&
-        Math.Abs(fill.B - colour.B / 255f) < 1e-6f;
+        Math.Abs(fill.B - colour.B / 255f) < 1e-6f && Math.Abs(fill.A - colour.A / 255f) < 1e-6f;
 
     private static bool Intersects(PixelBounds a, PixelBounds b) =>
         a.X < b.X + b.Width && a.X + a.Width > b.X && a.Y < b.Y + b.Height && a.Y + a.Height > b.Y;

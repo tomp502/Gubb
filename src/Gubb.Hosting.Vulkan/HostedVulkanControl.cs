@@ -47,6 +47,7 @@ internal sealed class FixedHostedVulkanBinding(Control control, HostedVulkanRegi
 public class HostedVulkanControl : Control, IUiWindowBoundControl, IUiContinuousRenderControl, IControlPointerGestureTarget
 {
     internal override string TestingControlKind => "HostedVulkanControl";
+    internal override bool SupportsOpacityGroups => false;
     private readonly HostedVulkanRegistration _registration;
     private readonly bool _hasPointerPressedOverride;
     private bool _continuousRendering;

@@ -195,6 +195,13 @@ internal static partial class NativeMethods
     internal static extern int IntersectClipRect(nint deviceContext, int left, int top, int right, int bottom);
 
     [DllImport("gdi32.dll", SetLastError = true)]
+    internal static extern int GetClipBox(nint deviceContext, out Rect bounds);
+
+    [DllImport("gdi32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    internal static extern bool SetViewportOrgEx(nint deviceContext, int x, int y, nint previousPoint);
+
+    [DllImport("gdi32.dll", SetLastError = true)]
     internal static extern int ExtSelectClipRgn(nint deviceContext, nint region, int mode);
 
     [DllImport("gdi32.dll", SetLastError = true)]

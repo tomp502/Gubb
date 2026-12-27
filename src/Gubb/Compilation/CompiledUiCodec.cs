@@ -1448,7 +1448,7 @@ public static class CompiledUiCodec
                 throw new InvalidDataException("A deferred declaration has an unsupported keyword.");
             (CompiledValueKind Kind, Type ValueType)? expected = declaration.Key switch
             {
-                "color" or "-gubb-slider-track-color" or "-gubb-slider-focus-outline-color" or
+                "-gubb-slider-track-color" or "-gubb-slider-focus-outline-color" or
                 "-gubb-checkbox-focus-fallback-color" or "-gubb-radiobutton-focus-fallback-color" or
                 "-gubb-toggle-checked-dark-mark-ink" or "-gubb-toggle-checked-light-mark-ink" or
                 "-gubb-text-editor-frame-color" or "-gubb-text-editor-focus-frame-color" or
@@ -1470,18 +1470,20 @@ public static class CompiledUiCodec
                 "-gubb-tree-view-branch-line-color" or "-gubb-tree-view-branch-halo-color" => (CompiledValueKind.NullableRgbColor, typeof(RgbColor?)),
                 "-gubb-choice-face-color" or "-gubb-choice-edge-color" or "-gubb-choice-far-edge-color" or
                 "-gubb-choice-mark-color" or "-gubb-menu-check-color" => (CompiledValueKind.NullableRgbColor, typeof(RgbColor?)),
+                "color" => (CompiledValueKind.NullableRgbaColor, typeof(RgbaColor)),
                 "background-color" => (CompiledValueKind.NullableRgbaColor, typeof(RgbaColor?)),
                 "border-left-color" or "border-right-color" or "border-top-color" or "border-bottom-color" =>
-                    (CompiledValueKind.NullableRgbColor, typeof(RgbColor?)),
+                    (CompiledValueKind.NullableRgbaColor, typeof(RgbaColor?)),
                 "gap" or "row-gap" or "column-gap" or "padding-left" or "padding-right" or "padding-top" or "padding-bottom" or
                 "margin-left" or "margin-right" or "margin-top" or "margin-bottom" or
-                "flex-grow" or "flex-shrink" or "border-radius" or "font-size" or "outline-offset" or
+                "flex-grow" or "flex-shrink" or "border-radius" or "border-top-left-radius" or "border-top-right-radius" or
+                "border-bottom-right-radius" or "border-bottom-left-radius" or "font-size" or "outline-offset" or
                 "-gubb-toggle-checked-mark-height" or "-gubb-link-label-idle-underline-thickness" or
                 "-gubb-link-label-pressed-underline-thickness" or "-gubb-icon-slot-width" or "-gubb-icon-slot-height" or
                 "-gubb-toggle-pressed-mark-factor" =>
                     (CompiledValueKind.Number, typeof(double)),
                 "-gubb-choice-marker-size" or "-gubb-choice-marker-inset" or "-gubb-choice-marker-edge" or
-                "-gubb-checkbox-mark-extent" or "-gubb-checkbox-focus-edge" or "-gubb-radiobutton-mark-extent" or
+                "-gubb-checkbox-mark-extent" or "-gubb-checkbox-marker-radius" or "-gubb-checkbox-focus-edge" or "-gubb-radiobutton-mark-extent" or
                 "-gubb-radiobutton-focus-inset" or "-gubb-radiobutton-focus-edge" or
                 "-gubb-toggle-pressed-strip-thickness" or "-gubb-toggle-focus-inset" or "-gubb-toggle-focus-edge" or
                 "-gubb-link-focus-inset" or "-gubb-link-focus-edge" or "-gubb-dropdown-arrow-width" or
@@ -1504,6 +1506,8 @@ public static class CompiledUiCodec
                     (CompiledValueKind.Number, typeof(double)),
                 "-gubb-splitter-grip-visible" => (CompiledValueKind.Boolean, typeof(bool)),
                 "font-weight" => (CompiledValueKind.String, typeof(FontWeight)),
+                "line-height" => (CompiledValueKind.String, typeof(LineHeight)),
+                "letter-spacing" => (CompiledValueKind.String, typeof(double?)),
                 "font-family" => (CompiledValueKind.String, typeof(string)),
                 "text-align" => (CompiledValueKind.String, typeof(TextAlignment)),
                 "overflow-wrap" => (CompiledValueKind.String, typeof(OverflowWrapMode)),
@@ -1513,7 +1517,7 @@ public static class CompiledUiCodec
                 "visibility" => (CompiledValueKind.String, typeof(VisibilityMode)),
                 "aspect-ratio" => (CompiledValueKind.String, typeof(double?)),
                 "appearance" => (CompiledValueKind.String, typeof(ControlAppearance)),
-                "box-shadow" => (CompiledValueKind.String, typeof(InsetBoxShadow?)),
+                "box-shadow" => (CompiledValueKind.String, typeof(BoxShadow?)),
                 "outline" => (CompiledValueKind.String, typeof(OutlineStyle?)),
                 "position" => (CompiledValueKind.String, typeof(PositionMode)),
                 "order" => (CompiledValueKind.String, typeof(int)),
@@ -1562,17 +1566,18 @@ public static class CompiledUiCodec
             {
                 (CompiledValueKind Kind, Type ValueType) expected = target switch
                 {
+                    "border-top-left-radius" or "border-top-right-radius" or "border-bottom-right-radius" or "border-bottom-left-radius" => (CompiledValueKind.Number, typeof(double)),
                     "row-gap" or "column-gap" or "padding-top" or "padding-right" or "padding-bottom" or "padding-left" or
                     "margin-top" or "margin-right" or "margin-bottom" or "margin-left" or "flex-grow" or "flex-shrink" => (CompiledValueKind.Number, typeof(double)),
                     "border-top-width" or "border-right-width" or "border-bottom-width" or "border-left-width" or "flex-basis" => (CompiledValueKind.LayoutLength, typeof(LayoutLength)),
                     "border-top-style" or "border-right-style" or "border-bottom-style" or "border-left-style" => (CompiledValueKind.String, typeof(LayoutBorderStyle)),
-                    "border-top-color" or "border-right-color" or "border-bottom-color" or "border-left-color" => (CompiledValueKind.NullableRgbColor, typeof(RgbColor?)),
+                    "border-top-color" or "border-right-color" or "border-bottom-color" or "border-left-color" => (CompiledValueKind.NullableRgbaColor, typeof(RgbaColor?)),
                     "flex-direction" => (CompiledValueKind.String, typeof(FlexDirection)),
                     "flex-wrap" => (CompiledValueKind.String, typeof(FlexWrap)),
                     "overflow-x" or "overflow-y" => (CompiledValueKind.String, typeof(OverflowMode)),
                     "grid-column-start" or "grid-column-end" => (CompiledValueKind.String, typeof(GridPlacement)),
                     "background-color" => (CompiledValueKind.NullableRgbaColor, typeof(RgbaColor?)),
-                    "background-image" => (CompiledValueKind.String, typeof(CssVerticalGradient)),
+                    "background-image" => (CompiledValueKind.String, typeof(CssGradient)),
                     "top" or "right" or "bottom" or "left" => (CompiledValueKind.String, typeof(LayoutInset)),
                     _ => throw new InvalidDataException($"Deferred CSS shorthand target '{target}' is unsupported.")
                 };

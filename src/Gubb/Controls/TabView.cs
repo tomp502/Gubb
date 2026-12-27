@@ -1095,9 +1095,9 @@ public partial class TabView : UiElement
         if (!selected && hasVisibleCloseButton && _closeButtonsByPage is not null &&
             IsUnstyledSharedJoin(header, _closeButtonsByPage[index]))
             right = new CapturedBorderEdge(0, null);
-        double radius = decoration.Radius;
+        bool rounded = decoration.HasRoundedCorners;
         GradientPainter.RoundedCorners roundedCorners = GradientPainter.RoundedCorners.All;
-        if (radius > 0)
+        if (rounded)
             roundedCorners = hasVisibleCloseButton
                 ? GradientPainter.RoundedCorners.TopLeft
                 : GradientPainter.RoundedCorners.TopLeft | GradientPainter.RoundedCorners.TopRight;
@@ -1117,12 +1117,12 @@ public partial class TabView : UiElement
         if (!selected && HasVisibleCloseButtonForPage(index) && _headersByPage is not null &&
             IsUnstyledSharedJoin(_headersByPage[index], closeButton))
             left = new CapturedBorderEdge(0, null);
-        double radius = decoration.Radius;
+        bool rounded = decoration.HasRoundedCorners;
         return decoration with
         {
             Left = selected ? new CapturedBorderEdge(0, null) : left,
             Bottom = selected ? new CapturedBorderEdge(0, null) : decoration.Bottom,
-            RoundedCorners = radius > 0 ? GradientPainter.RoundedCorners.TopRight : GradientPainter.RoundedCorners.All,
+            RoundedCorners = rounded ? GradientPainter.RoundedCorners.TopRight : GradientPainter.RoundedCorners.All,
             AlignRoundedContourToPixels = true
         };
     }
@@ -1145,8 +1145,8 @@ public partial class TabView : UiElement
     {
         if (!header.IsEnabled || !closeButton.IsEnabled) return false;
         if (HasAuthoredBorderEdge(header, right: true) || HasAuthoredBorderEdge(closeButton, right: false)) return false;
-        RgbColor headerForeground = DrawingStyleCapture.GetEffective(header, StyleProperties.Color);
-        RgbColor closeForeground = DrawingStyleCapture.GetEffective(closeButton, StyleProperties.Color);
+        RgbaColor headerForeground = DrawingStyleCapture.GetEffective(header, StyleProperties.Color);
+        RgbaColor closeForeground = DrawingStyleCapture.GetEffective(closeButton, StyleProperties.Color);
         CapturedBorderEdge headerRight = DrawingStyleCapture.CaptureEdge(header, headerForeground,
             LayoutProperties.BorderRightWidth, LayoutProperties.BorderRightStyle, LayoutProperties.BorderRightColor);
         CapturedBorderEdge closeLeft = DrawingStyleCapture.CaptureEdge(closeButton, closeForeground,
@@ -1169,9 +1169,15 @@ public partial class TabView : UiElement
             !TryCaptureTabPageChrome(pageWrapper, pageBounds, layoutSnapshot,
                 out GradientPainter.RoundedCorners occupiedCorners,
                 out GradientPainter.RoundedCorners selectedCorners, out LogicalBounds? opening)) return decoration;
-        bool frameworkRadius = pageWrapper.TryGetEffectiveStyle(StyleProperties.BorderRadius,
-            out EffectiveStyle<double> radiusStyle) && radiusStyle.Source.Origin == StyleOrigin.Framework;
-        GradientPainter.RoundedCorners mask = frameworkRadius ? occupiedCorners : selectedCorners;
+        bool frameworkTopLeftRadius = pageWrapper.TryGetEffectiveStyle(StyleProperties.BorderTopLeftRadius,
+            out EffectiveStyle<double> topLeftRadius) && topLeftRadius.Source.Origin == StyleOrigin.Framework;
+        bool frameworkTopRightRadius = pageWrapper.TryGetEffectiveStyle(StyleProperties.BorderTopRightRadius,
+            out EffectiveStyle<double> topRightRadius) && topRightRadius.Source.Origin == StyleOrigin.Framework;
+        GradientPainter.RoundedCorners topLeftMask = frameworkTopLeftRadius ? occupiedCorners : selectedCorners;
+        GradientPainter.RoundedCorners topRightMask = frameworkTopRightRadius ? occupiedCorners : selectedCorners;
+        GradientPainter.RoundedCorners mask =
+            (topLeftMask & GradientPainter.RoundedCorners.TopLeft) |
+            (topRightMask & GradientPainter.RoundedCorners.TopRight);
         return decoration with { RoundedCorners = decoration.RoundedCorners & ~mask, TopBorderOpening = opening };
     }
 
@@ -2599,9 +2605,9 @@ public partial class TabView : UiElement
             ? effectiveWidth.Value : FrameworkStyleDefaults.TabTransferCueBorderBottomWidth.Value.Value;
         LayoutBorderStyle borderStyle = cueStyle.TryGetEffectiveStyle(LayoutProperties.BorderBottomStyle, out EffectiveStyle<LayoutBorderStyle> effectiveStyle)
             ? effectiveStyle.Value : FrameworkStyleDefaults.TabTransferCueBorderBottomStyle.Value.Value;
-        RgbColor foreground = cueStyle.TryGetEffectiveStyle(StyleProperties.Color, out EffectiveStyle<RgbColor> effectiveForeground)
+        RgbaColor foreground = cueStyle.TryGetEffectiveStyle(StyleProperties.Color, out EffectiveStyle<RgbaColor> effectiveForeground)
             ? effectiveForeground.Value : StyleProperties.Color.InitialValue;
-        RgbColor borderColour = cueStyle.TryGetEffectiveStyle(LayoutProperties.BorderBottomColor, out EffectiveStyle<RgbColor?> effectiveColour)
+        RgbaColor borderColour = cueStyle.TryGetEffectiveStyle(LayoutProperties.BorderBottomColor, out EffectiveStyle<RgbaColor?> effectiveColour)
             ? effectiveColour.Value ?? foreground : FrameworkStyleDefaults.TabTransferCueBorderBottomColor.Value.Value ?? foreground;
         if (borderStyle != LayoutBorderStyle.Solid || width.Kind != LayoutLengthKind.Pixels ||
             !double.IsFinite(width.Value) || width.Value <= 0) return null;
@@ -2611,7 +2617,7 @@ public partial class TabView : UiElement
             viewportBox.BorderBox.Width, thickness);
         if (!HasPositiveFiniteBounds(cue) || !HasPositiveFiniteBounds(IntersectTransferCueBounds(cue, clip)) ||
             !source.IsCurrentTransferCue(coordinator, this)) return null;
-        var decoration = new CapturedBoxDecoration(new RgbaColor(borderColour.R, borderColour.G, borderColour.B, 255),
+        var decoration = new CapturedBoxDecoration(borderColour,
             new CapturedBorderEdge(0, null), new CapturedBorderEdge(0, null),
             new CapturedBorderEdge(0, null), new CapturedBorderEdge(0, null));
         return new CapturedControl(null, cue, default, decoration, false, clip);
@@ -3877,7 +3883,7 @@ public partial class TabView : UiElement
             if (!title.TryGetEffectiveStyle(StyleProperties.Outline, out EffectiveStyle<OutlineStyle?> titleOutline))
                 return outline;
             if (titleOutline.Source.Origin != StyleOrigin.Theme) return outline;
-            if (title.ResolveFocusOutline(titleOutline.Value, titleOutline.Source) is not { Width: > 0 } joinedOutline)
+            if (title.CaptureInsetFocusOutline(titleBox.BorderBox) is not { Outline.Width: > 0 } joinedTitleOutline)
                 return outline;
             if (!title.TryGetEffectiveStyle(StyleProperties.OutlineOffset, out EffectiveStyle<double> titleOffset))
                 return outline;
@@ -3890,8 +3896,7 @@ public partial class TabView : UiElement
             double right = Math.Max(titleBox.BorderBox.Right, closeBox.BorderBox.Right);
             double bottom = Math.Max(titleBox.BorderBox.Bottom, closeBox.BorderBox.Bottom);
             var joinedBounds = new LogicalBounds(left, top, right - left, bottom - top);
-            additionalOutline = new CapturedFocusOutline(joinedBounds, joinedOutline, titleOffset.Value, 0,
-                title.CaptureFocusOutlineFarEdge());
+            additionalOutline = joinedTitleOutline with { Bounds = joinedBounds, Offset = titleOffset.Value, Radii = default };
             return outline;
         }
     }

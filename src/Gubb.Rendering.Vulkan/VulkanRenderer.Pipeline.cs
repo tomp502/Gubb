@@ -43,6 +43,7 @@ internal sealed unsafe partial class VulkanRenderer
             PDependencies = &dependency
         };
         Check(_vk.CreateRenderPass(_device, &renderPass, null, out _renderPass), "create rectangle render pass");
-        _drawPipelines = new VulkanDrawPipelines(_vk, _device, _renderPass, _paintResources.AtlasSetLayout);
+        _drawPipelines = new VulkanDrawPipelines(_vk, _device, _renderPass,
+            _paintResources.AtlasSetLayout, _paintResources.BackdropSetLayout);
     }
 }

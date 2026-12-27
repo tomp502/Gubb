@@ -273,8 +273,8 @@ public sealed partial class ShippingBillingBindingAcceptanceTests
         public InlineTextPreparer? PrepareInline => _text.PrepareInline;
         public TextEditorGeometryPreparer? PrepareEditor => _prepareTextGeometry ? _text.PrepareEditor : null;
         public TextBoxGeometryPreparer? PrepareTextBox => _prepareTextGeometry ? _text.PrepareTextBox : null;
-        public TextContentMeasurer? MeasureText => (text, family, size, wrap, weight, _, includeBaseline) =>
-            _text.MeasureText(text, family, size, wrap, weight, includeBaseline: includeBaseline);
+        public TextContentMeasurer? MeasureText => (text, family, size, wrap, weight, _, includeBaseline, spacing) =>
+            _text.MeasureText(text, family, size, wrap, weight, includeBaseline: includeBaseline, spacing: spacing);
         public InlineTextMaxContentMeasurer? MeasureInlineMaxContent => _text.MeasureInlineMaxContent;
         public InlineTextIntrinsicMeasurer? MeasureInlineIntrinsic => _text.MeasureInlineIntrinsic;
         public Exception? NextDrawFailure { get; set; }
@@ -298,10 +298,10 @@ public sealed partial class ShippingBillingBindingAcceptanceTests
 
     private sealed class DeterministicTextShaper : ITextShapingProvider
     {
-        public ShapedText Shape(string text, int size26Dot6, string? fontFamily = null, FontWeight weight = FontWeight.Normal) => Make(text, size26Dot6, weight);
+        public ShapedText Shape(string text, int size26Dot6, string? fontFamily = null, FontWeight weight = default) => Make(text, size26Dot6, weight);
         public ShapedText ShapeResolved(string text, int size26Dot6, int faceId) => Make(text, size26Dot6, faceId == 2 ? FontWeight.Bold : FontWeight.Normal);
-        public ShapedText ShapeLeftToRight(string text, int size26Dot6, string? fontFamily = "fixture", FontWeight weight = FontWeight.Normal) => Make(text, size26Dot6, weight);
-        public int ResolveFaceId(string? fontFamily, FontWeight weight = FontWeight.Normal) => weight == FontWeight.Bold ? 2 : 1;
+        public ShapedText ShapeLeftToRight(string text, int size26Dot6, string? fontFamily = "fixture", FontWeight weight = default) => Make(text, size26Dot6, weight);
+        public int ResolveFaceId(string? fontFamily, FontWeight weight = default) => weight == FontWeight.Bold ? 2 : 1;
         public void Dispose() { }
 
         private static ShapedText Make(string text, int size26Dot6, FontWeight weight)

@@ -8,12 +8,17 @@ namespace Gubb.TextLayout;
 internal sealed class InlineWrapShape
 {
     internal readonly record struct Style(int Owner, int Face, double Size, OverflowWrapMode Wrap);
-    private readonly record struct Unit(int Start, int End, double Width, bool Separator, bool Tab);
+    private readonly record struct Unit(int Start, int End, double Width, double LastClusterAdvance,
+        double LetterSpacingAfter, bool Separator, bool Tab)
+    {
+        internal double TrackingAfter => TextPreparation.TrackingAdjustment(LastClusterAdvance, LetterSpacingAfter);
+    }
     private readonly List<Unit> _units = [];
     private readonly List<PreparedGlyph>?[] _clusters;
     private readonly (int End, bool Reversed)[] _runs;
 
-    internal InlineWrapShape(ITextShapingProvider provider, string text, Func<int, Style> styleAt)
+    internal InlineWrapShape(ITextShapingProvider provider, string text, Func<int, Style> styleAt,
+        Func<int, double>? letterSpacingAt = null)
     {
         _clusters = new List<PreparedGlyph>?[text.Length];
         _runs = new (int, bool)[text.Length];
@@ -65,12 +70,29 @@ internal sealed class InlineWrapShape
                   styles[boundary - 1].Wrap == OverflowWrapMode.Anywhere || styles[boundary].Wrap == OverflowWrapMode.Anywhere))) continue;
 
             double width = 0;
-            for (int i = unitStart; i < boundary; i++)
-                if (_clusters[i] is { } cluster)
-                    foreach (var glyph in cluster) width += glyph.XAdvance;
+            int pendingCluster = -1;
+            double pendingAdvance = 0;
+            double lastLetterSpacing = 0;
+            for (int cluster = unitStart; cluster < boundary; cluster++)
+            {
+                if (_clusters[cluster] is not { } glyphs) continue;
+                if (pendingCluster >= 0)
+                {
+                    double tracking = letterSpacingAt?.Invoke(pendingCluster) ?? 0;
+                    width += pendingAdvance + TextPreparation.TrackingAdjustment(pendingAdvance, tracking);
+                }
+                pendingCluster = cluster;
+                pendingAdvance = 0;
+                lastLetterSpacing = letterSpacingAt?.Invoke(cluster) ?? 0;
+                foreach (PreparedGlyph glyph in glyphs) pendingAdvance += glyph.XAdvance;
+            }
+            if (pendingCluster >= 0)
+            {
+                width += pendingAdvance;
+            }
             if (!double.IsFinite(width) || width < 0) throw new NotSupportedException("The bundled font returned an invalid text advance.");
             bool separator = boundary == unitStart + 1 && IsSeparator(text[unitStart]);
-            _units.Add(new Unit(unitStart, boundary, width, separator, text[unitStart] == '\t'));
+            _units.Add(new Unit(unitStart, boundary, width, pendingAdvance, lastLetterSpacing, separator, text[unitStart] == '\t'));
             if (!separator) MinContentWidth = Math.Max(MinContentWidth, width);
             unitStart = boundary;
         }
@@ -86,16 +108,27 @@ internal sealed class InlineWrapShape
         while (cursor < _units.Count)
         {
             int separatorStart = cursor;
+            if (cursor > lineStart && !_units[cursor - 1].Separator)
+                x += _units[cursor - 1].TrackingAfter;
             while (cursor < _units.Count && _units[cursor].Separator)
             {
                 Unit space = _units[cursor++];
-                x += space.Tab ? tabAdvance!(x) : space.Width;
+                double advance = space.Tab ? tabAdvance!(x) : space.Width;
+                x += advance;
+                if (cursor < _units.Count)
+                    x += space.Tab
+                        ? TextPreparation.TrackingAdjustment(advance, space.LetterSpacingAfter)
+                        : space.TrackingAfter;
             }
             if (cursor == _units.Count) break;
             int wordStart = cursor;
             double wordWidth = 0;
             while (cursor < _units.Count && !_units[cursor].Separator)
-                wordWidth += _units[cursor++].Width;
+            {
+                Unit unit = _units[cursor++];
+                wordWidth += unit.Width;
+                if (cursor < _units.Count && !_units[cursor].Separator) wordWidth += unit.TrackingAfter;
+            }
 
             if (wordStart > lineStart && x + wordWidth > available)
             {
@@ -106,12 +139,14 @@ internal sealed class InlineWrapShape
             }
             for (int i = wordStart; i < cursor; i++)
             {
-                if (i > wordStart && x + _units[i].Width > available)
+                double previousTracking = i > wordStart ? _units[i - 1].TrackingAfter : 0;
+                if (i > wordStart && x + previousTracking + _units[i].Width > available)
                 {
                     yield return (_units[lineStart].Start, _units[i].Start);
                     lineStart = i;
                     x = 0;
                 }
+                else x += previousTracking;
                 x += _units[i].Width;
             }
         }

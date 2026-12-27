@@ -42,21 +42,21 @@ bool outsideRoundedClip(vec2 point) {
     vec2 tr = rectangle.clipTopRadii.zw;
     vec2 br = rectangle.clipBottomRadii.xy;
     vec2 bl = rectangle.clipBottomRadii.zw;
-    if (point.x < bounds.x + tl.x && point.y < bounds.y + tl.y)
-        return outsideEllipse(point, vec2(bounds.x + tl.x, bounds.y + tl.y), tl);
-    if (point.x >= right - tr.x && point.y < bounds.y + tr.y)
-        return outsideEllipse(point, vec2(right - tr.x, bounds.y + tr.y), tr);
-    if (point.x >= right - br.x && point.y >= bottom - br.y)
-        return outsideEllipse(point, vec2(right - br.x, bottom - br.y), br);
-    if (point.x < bounds.x + bl.x && point.y >= bottom - bl.y)
-        return outsideEllipse(point, vec2(bounds.x + bl.x, bottom - bl.y), bl);
+    if (point.x < bounds.x + tl.x && point.y < bounds.y + tl.y &&
+        outsideEllipse(point, vec2(bounds.x + tl.x, bounds.y + tl.y), tl)) return true;
+    if (point.x >= right - tr.x && point.y < bounds.y + tr.y &&
+        outsideEllipse(point, vec2(right - tr.x, bounds.y + tr.y), tr)) return true;
+    if (point.x >= right - br.x && point.y >= bottom - br.y &&
+        outsideEllipse(point, vec2(right - br.x, bottom - br.y), br)) return true;
+    if (point.x < bounds.x + bl.x && point.y >= bottom - bl.y &&
+        outsideEllipse(point, vec2(bounds.x + bl.x, bottom - bl.y), bl)) return true;
     return false;
 }
 
 void main() {
     if (outsideRoundedClip(gl_FragCoord.xy)) discard;
     if (textured > 2.5) {
-        outputColour = texture(glyphAtlas, textureCoordinate);
+        outputColour = texture(glyphAtlas, textureCoordinate) * colour.a;
         return;
     }
     if (textured > 1.5) {

@@ -1303,7 +1303,7 @@ public static partial class GubbTestHost
             return Reply("unavailable", "The selected control has no current committed placement.");
 
         if (!TryGetInspectionRegionGeometry(control, region, coordinator, viewport,
-            out LogicalBounds content, out LogicalBounds visibleRegion))
+            out LogicalBounds visibleRegion))
             return Reply("unavailable", "The selected control has no current committed region placement.");
         LogicalBounds localRegion = region.Bounds;
         if (!ControlEnabledState.IsEnabled(control) || !IsStoredVisibleForInspection(target) ||
@@ -1315,8 +1315,7 @@ public static partial class GubbTestHost
         if (visibleRegion.Width <= 0 || visibleRegion.Height <= 0)
             return Reply("unavailable", "The selected inspection region is outside the current visible area.");
 
-        bool IsInsideDeclaredRegion(double x, double y) =>
-            IsStrictlyInside(x - content.X, y - content.Y, localRegion) && IsStrictlyInside(x, y, visibleRegion);
+        bool IsInsideDeclaredRegion(double x, double y) => IsStrictlyInside(x, y, visibleRegion);
         TestingHit? hit = GubbTestHost.FindTestHitWithRevision(coordinator, control, visibleRegion, request,
             IsInsideDeclaredRegion);
         if (hit is not { } admitted ||
@@ -1366,24 +1365,25 @@ public static partial class GubbTestHost
         return snapshot.Regions.Select(region =>
         {
             bool hasPlacement = TryGetInspectionRegionGeometry(control, region, coordinator, viewport,
-                out _, out LogicalBounds clipped);
+                out LogicalBounds clipped);
             return new TestingControlInspectionRegion(region.Name, ToTestingBounds(region.Bounds),
                 hasPlacement ? ToTestingBounds(clipped) : null);
         }).ToArray();
     }
 
     private static bool TryGetInspectionRegionGeometry(Control control, ControlInspectionRegion region,
-        ControlCoordinator coordinator, LogicalBounds viewport, out LogicalBounds content,
-        out LogicalBounds clippedRegion)
+        ControlCoordinator coordinator, LogicalBounds viewport, out LogicalBounds clippedRegion)
     {
-        content = clippedRegion = default;
+        clippedRegion = default;
         if (!coordinator.TryGetObservationPlacement(control, out _, out LogicalBounds ancestorClip))
             return false;
 
-        content = coordinator.GetContentBounds(control);
-        LogicalBounds windowRegion = new(content.X + region.Bounds.X, content.Y + region.Bounds.Y,
+        LogicalBounds sourceContent = coordinator.GetContentBounds(control);
+        if (!coordinator.TryGetProjectedContentBounds(control, out LogicalBounds displayedContent)) return false;
+        LogicalBounds sourceRegion = new(sourceContent.X + region.Bounds.X, sourceContent.Y + region.Bounds.Y,
             region.Bounds.Width, region.Bounds.Height);
-        clippedRegion = windowRegion.Intersect(content).Intersect(ancestorClip).Intersect(viewport);
+        LogicalBounds displayedRegion = coordinator.GetDisplayTransform(control).Map(sourceRegion);
+        clippedRegion = displayedRegion.Intersect(displayedContent).Intersect(ancestorClip).Intersect(viewport);
         return true;
     }
 
@@ -3300,23 +3300,27 @@ public static partial class GubbTestHost
             if (!coordinator.TryGetCompletedInputPlacement(editor, out _, out LogicalBounds editorBounds,
                     out LogicalBounds editorClip) || editor.AccessibilityGeometry is not { } editorGeometry)
                 return new TestingObservation("not-ready", window, observedElement);
+            DisplayTransform displayTransform = coordinator.GetDisplayTransform(editor);
+            if (!displayTransform.IsInvertible) return new TestingObservation("not-ready", window, observedElement);
+            LogicalBounds displayedEditorClip = displayTransform.Map(editorClip);
             TextEditorScrollBarMetrics scrollBarMetrics = editor.ScrollBarMetrics;
-            LogicalBounds viewportBounds = editor.GetTextBounds(editorBounds, scrollBarMetrics);
-            LogicalBounds viewportClip = viewportBounds.Intersect(editorClip).Intersect(viewport);
+            LogicalBounds viewportBounds = displayTransform.Map(editor.GetTextBounds(editorBounds, scrollBarMetrics));
+            LogicalBounds viewportClip = viewportBounds.Intersect(displayedEditorClip).Intersect(viewport);
             if (!double.IsFinite(viewportBounds.X) || !double.IsFinite(viewportBounds.Y) ||
                 !double.IsFinite(viewportBounds.Width) || !double.IsFinite(viewportBounds.Height) ||
                 viewportBounds.Width <= 0 || viewportBounds.Height <= 0 || viewportClip.Width <= 0 || viewportClip.Height <= 0)
                 return new TestingObservation("not-ready", window, observedElement);
-            LogicalBounds effectiveEditorClip = editorClip.Intersect(viewport);
+            LogicalBounds effectiveEditorClip = editorClip.Intersect(displayTransform.InverseMap(viewport));
             bool verticalVisible = editor.TryGetScrollBarGeometry(ScrollBarOrientation.Vertical,
                 editorBounds, effectiveEditorClip, out TextEditor.ScrollBarGeometry verticalGeometry);
             bool horizontalVisible = editor.TryGetScrollBarGeometry(ScrollBarOrientation.Horizontal,
                 editorBounds, effectiveEditorClip, out TextEditor.ScrollBarGeometry horizontalGeometry);
             TestingGeometry? Geometry(LogicalBounds bounds)
             {
-                LogicalBounds clip = bounds.Intersect(editorClip).Intersect(viewport);
+                LogicalBounds displayedBounds = displayTransform.Map(bounds);
+                LogicalBounds clip = displayedBounds.Intersect(displayedEditorClip).Intersect(viewport);
                 return clip.Width > 0 && clip.Height > 0
-                    ? new TestingGeometry(bounds.X, bounds.Y, bounds.Width, bounds.Height,
+                    ? new TestingGeometry(displayedBounds.X, displayedBounds.Y, displayedBounds.Width, displayedBounds.Height,
                         clip.X, clip.Y, clip.Width, clip.Height)
                     : null;
             }

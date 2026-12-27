@@ -532,7 +532,7 @@ internal sealed class TextEditorThemesFormSample : IDisposable
     {
         if (_colourButton.IsChecked)
         {
-            _editor.LocalStyle.Set(StyleProperties.Color, new RgbColor(31, 41, 55));
+            _editor.LocalStyle.Set(StyleProperties.Color, new RgbaColor(31, 41, 55, 255));
             _editor.LocalStyle.Set(StyleProperties.BackgroundColor, new RgbaColor(255, 250, 224, byte.MaxValue));
             _editor.LocalStyle.Set(StyleProperties.TextEditorFrameColor, new RgbColor(105, 72, 24));
             _editor.LocalStyle.Set(StyleProperties.TextEditorFocusFrameColor, new RgbColor(153, 91, 12));

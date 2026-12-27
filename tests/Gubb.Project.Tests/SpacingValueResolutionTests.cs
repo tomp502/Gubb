@@ -157,7 +157,7 @@ internal sealed class SpacingValueResolutionTests
         var leading = prepared.Instance.Find<Button>("leading")!;
         var trailing = prepared.Instance.Find<Button>("trailing")!;
         using var coordinator = new ControlCoordinator(root, static () => { },
-            measureText: static (_, _, size, _, _, _, _) => new(40, 40, size * 1.2));
+            measureText: static (_, _, size, _, _, _, _, _) => new(40, 40, size * 1.2));
         var viewport = new LogicalBounds(0, 0, 220, 140);
         coordinator.Update(viewport);
 
@@ -237,7 +237,7 @@ internal sealed class SpacingValueResolutionTests
         UiElement grid = prepared.Instance.Find<UiElement>("grid")!;
         Button action = prepared.Instance.Find<Button>("action")!;
         using var coordinator = new ControlCoordinator(root, static () => { },
-            measureText: static (_, _, size, _, _, _, _) => new(32, 32, size * 1.2));
+            measureText: static (_, _, size, _, _, _, _, _) => new(32, 32, size * 1.2));
         var viewport = new LogicalBounds(0, 0, 300, 120);
         coordinator.Update(viewport);
 

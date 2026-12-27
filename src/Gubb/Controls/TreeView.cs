@@ -260,7 +260,8 @@ public partial class TreeView : UiElement
     {
         if (_inputCoordinator is not { } root || edit.Editor.IsDisposed || !Owns(edit.Node) ||
             !_visuals.TryGetValue(edit.Node, out NodeVisuals? visual)) return;
-        if (!root.TryGetDisplayBounds(visual.Row, out LogicalBounds rowBounds)) return;
+        if (!root.TryGetDisplayBounds(visual.Row, out LogicalBounds projectedRow) ||
+            !root.TryGetSourceBoundsForOwner(visual.Row, projectedRow, out LogicalBounds rowBounds)) return;
         LogicalBounds captionContent = root.GetContentBounds(visual.Caption);
         SetLabelEditorGeometry(edit, visual, captionContent, rowBounds.X, rowBounds.Y);
     }

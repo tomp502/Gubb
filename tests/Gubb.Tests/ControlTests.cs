@@ -131,7 +131,7 @@ public sealed class ControlTests
     [Test]
     public void CoordinatorCopiesPlacementsAndCapturesStableControlDrawings()
     {
-        var label = new Label { Text = "before", FontFamily = "Startup", FontSize = 18, Foreground = RgbColor.White };
+        var label = new Label { Text = "before", FontFamily = "Startup", FontSize = 18, Foreground = new RgbaColor(255, 255, 255, 255) };
         var rectangle = new Gubb.Controls.Rectangle { Colour = new RgbColor(1, 2, 3) };
         var button = new Button("Run");
         var initialButtonBackground = FrameworkStyleDefaults.ButtonNormalBackground.Value.Value;
@@ -162,10 +162,10 @@ public sealed class ControlTests
         Assert.That(labelSnapshot.Text, Is.EqualTo("before"));
         Assert.That(labelSnapshot.FontFamily, Is.EqualTo("Startup"));
         Assert.That(labelSnapshot.FontSize, Is.EqualTo(18));
-        Assert.That(labelSnapshot.Foreground, Is.EqualTo(RgbColor.White));
+        Assert.That(labelSnapshot.Foreground, Is.EqualTo(new RgbaColor(255, 255, 255, 255)));
         Assert.That(frame.Controls[0].Bounds, Is.EqualTo(new LogicalBounds(0, 0, 100, 50)));
         Assert.That(frame.Controls[0].ForceDrawWhenOffscreen, Is.False);
-        Assert.That(frame.Controls[1].Drawing, Is.EqualTo(new RectangleDrawing(new RgbColor(1, 2, 3))));
+        Assert.That(frame.Controls[1].Drawing, Is.EqualTo(new RectangleDrawing(new RgbaColor(1, 2, 3, 255))));
         var buttonSnapshot = RequireDrawing<ButtonDrawing>(frame.Controls[2].Drawing);
         Assert.That(buttonSnapshot.Caption, Is.EqualTo("Run"));
         Assert.That(buttonSnapshot.BackgroundColor, Is.EqualTo(initialButtonBackground));
@@ -176,7 +176,7 @@ public sealed class ControlTests
         Assert.That(nextLabelSnapshot.Text, Is.EqualTo("after"));
         Assert.That(nextLabelSnapshot.FontFamily, Is.EqualTo("Later"));
         Assert.That(nextLabelSnapshot.FontSize, Is.EqualTo(24));
-        Assert.That(nextFrame.Controls[1].Drawing, Is.EqualTo(new RectangleDrawing(RgbColor.White)));
+        Assert.That(nextFrame.Controls[1].Drawing, Is.EqualTo(new RectangleDrawing(new RgbaColor(255, 255, 255, 255))));
         var nextButtonSnapshot = RequireDrawing<ButtonDrawing>(nextFrame.Controls[2].Drawing);
         Assert.That(nextButtonSnapshot.Caption, Is.EqualTo("Run"));
         Assert.That(nextButtonSnapshot.BackgroundColor, Is.EqualTo(pressedButtonBackground));
@@ -188,9 +188,9 @@ public sealed class ControlTests
     [Test]
     public void DrawingSelectionKeepsOrderCullsOffscreenAndEmptyBoundsAndAllowsForcedAttempts()
     {
-        var partial = new Label { Text = "partial", Foreground = RgbColor.White };
+        var partial = new Label { Text = "partial", Foreground = new RgbaColor(255, 255, 255, 255) };
         var edge = new Gubb.Controls.Rectangle();
-        var forcedEmpty = new Label { Text = "empty", Foreground = RgbColor.White };
+        var forcedEmpty = new Label { Text = "empty", Foreground = new RgbaColor(255, 255, 255, 255) };
         var forcedOffscreen = new Button("forced");
         ControlPlacement[] placements =
         [
@@ -207,7 +207,7 @@ public sealed class ControlTests
         Assert.That(selected, Has.Length.EqualTo(3));
         var selectedLabels = selected.Select(entry => entry.Drawing).OfType<LabelDrawing>().ToArray();
         Assert.That(selectedLabels.Select(drawing => drawing.Text), Is.EqualTo(new[] { "partial", "empty" }));
-        Assert.That(selectedLabels.All(drawing => drawing.Foreground == RgbColor.White), Is.True);
+        Assert.That(selectedLabels.All(drawing => drawing.Foreground == new RgbaColor(255, 255, 255, 255)), Is.True);
         Assert.That(RequireDrawing<ButtonDrawing>(selected[2].Drawing).Caption, Is.EqualTo("forced"));
         Assert.That(selected.Select(entry => entry.ForceDrawWhenOffscreen), Is.EqualTo(new[] { false, true, true }));
     }
@@ -229,7 +229,7 @@ public sealed class ControlTests
         Assert.That(fontSnapshot.FontFamily, Is.EqualTo("Later"));
         Assert.That(fontSnapshot.FontSize, Is.EqualTo(30));
         label.Text = "hello";
-        label.Foreground = new RgbColor(8, 9, 10);
+        label.Foreground = new RgbaColor(8, 9, 10, 255);
         var afterContentChanges = count;
         label.ForceDrawWhenOffscreen = true;
         var afterForceDrawChange = count;
@@ -242,14 +242,14 @@ public sealed class ControlTests
         Assert.That(snapshot.Text, Is.EqualTo("hello"));
         Assert.That(snapshot.FontFamily, Is.EqualTo("Later"));
         Assert.That(snapshot.FontSize, Is.EqualTo(30));
-        Assert.That(snapshot.Foreground, Is.EqualTo(new RgbColor(8, 9, 10)));
+        Assert.That(snapshot.Foreground, Is.EqualTo(new RgbaColor(8, 9, 10, 255)));
 
         coordinator.Dispose();
         var detachedSnapshot = RequireDrawing<LabelDrawing>(label.CaptureDrawing());
         Assert.That(detachedSnapshot.Text, Is.EqualTo("hello"));
         Assert.That(detachedSnapshot.FontFamily, Is.EqualTo("Later"));
         Assert.That(detachedSnapshot.FontSize, Is.EqualTo(30));
-        Assert.That(detachedSnapshot.Foreground, Is.EqualTo(new RgbColor(8, 9, 10)));
+        Assert.That(detachedSnapshot.Foreground, Is.EqualTo(new RgbaColor(8, 9, 10, 255)));
     }
 
     [Test]
@@ -444,7 +444,7 @@ public sealed class ControlTests
     [Test]
     public void TextBoxDrawingUsesNonnegativeBoundsForTinyControls()
     {
-        var drawing = new TextBoxDrawing(string.Empty, string.Empty, HasFocus: true, RgbColor.White, 16, new RgbaColor(32, 32, 32, 255));
+        var drawing = new TextBoxDrawing(string.Empty, string.Empty, HasFocus: true, new RgbaColor(255, 255, 255, 255), 16, new RgbaColor(32, 32, 32, 255));
         var context = new RecordingDrawingContext();
         drawing.Draw(context, 10, 1.5);
         drawing.Draw(context, 0.75, 1);
@@ -452,6 +452,51 @@ public sealed class ControlTests
         Assert.That(context.EditableLines, Has.Count.EqualTo(3));
         Assert.That(context.EditableLines.All(line => line.ShowCaret), Is.True);
         Assert.That(context.Fills.All(bounds => bounds.Width >= 0 && bounds.Height >= 0), Is.True);
+    }
+
+    [Test]
+    public void TextBoxDrawingCarriesSpacingThroughPlaceholderAndEditableFallbacks()
+    {
+        using var root = new UiRoot();
+        root.SetThemeStyleSheets([]);
+        var editor = new TextBox { Placeholder = "Enter text" };
+        editor.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        editor.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(80));
+        editor.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(30));
+        editor.LocalStyle.Set(StyleProperties.LineHeight, LineHeight.Pixels(12.5));
+        editor.LocalStyle.Set(StyleProperties.LetterSpacing, 0.25d);
+        root.AddChild(editor);
+
+        using var coordinator = new ControlCoordinator(root, static () => { });
+        LogicalBounds viewport = new(0, 0, 100, 50);
+        coordinator.Update(viewport);
+        using ControlFrame styledFrame = coordinator.Capture();
+        TextBoxDrawing styled = RequireDrawing<TextBoxDrawing>(styledFrame.Controls.Single().Drawing);
+        var context = new RecordingDrawingContext();
+        styled.Draw(context, 80, 30);
+        Assert.That(styled.Spacing, Is.EqualTo(new TextSpacing(12.5, 0.25)));
+        Assert.That(context.Texts.Single(), Is.EqualTo(("Enter text", styled.Spacing, true)));
+
+        var fallback = new TextBoxDrawing("abc", string.Empty, false, new RgbaColor(255, 255, 255, 255), 10, null,
+            FrameworkStyleDefaults.TextEditorSelectionBackgroundColorValue, Geometry: null, Spacing: styled.Spacing);
+        fallback.Draw(context, 80, 30);
+        Assert.That(context.EditableLines.Single().Spacing, Is.EqualTo(styled.Spacing));
+
+        editor.LocalStyle.Set(StyleProperties.TextBoxPlaceholderItalic, false);
+        coordinator.Update(viewport);
+        using ControlFrame normalPlaceholderFrame = coordinator.Capture();
+        TextBoxDrawing normalPlaceholder = RequireDrawing<TextBoxDrawing>(normalPlaceholderFrame.Controls.Single().Drawing);
+        normalPlaceholder.Draw(context, 80, 30);
+        Assert.That(context.Texts[^1], Is.EqualTo(("Enter text", styled.Spacing, false)));
+
+        editor.LocalStyle.Set(StyleProperties.LineHeight, LineHeight.Normal);
+        editor.LocalStyle.Set(StyleProperties.LetterSpacing, null);
+        coordinator.Update(viewport);
+        using ControlFrame resetFrame = coordinator.Capture();
+        TextBoxDrawing reset = RequireDrawing<TextBoxDrawing>(resetFrame.Controls.Single().Drawing);
+        Assert.That(reset.Spacing, Is.EqualTo(default(TextSpacing)));
+        Assert.That(normalPlaceholder.HasSameNonCaretAppearance(reset), Is.False);
+        Assert.That(styled.Spacing, Is.EqualTo(new TextSpacing(12.5, 0.25)));
     }
 
     [Test]
@@ -512,7 +557,7 @@ public sealed class ControlTests
         Assert.That(drawing.RoundedContentClip, Is.EqualTo(Contour(5, 5, 50, 20, 3)));
         Assert.That(drawing.GetTextContentBounds(60, 30), Is.EqualTo(new LogicalBounds(2, 5, 56, 20)));
         Assert.That(drawing.Placeholder, Is.EqualTo("Enter a value"));
-        Assert.That(drawing.PlaceholderColor, Is.EqualTo(placeholder));
+        Assert.That(drawing.PlaceholderColor, Is.EqualTo(new RgbaColor(placeholder.R, placeholder.G, placeholder.B, 255)));
         Assert.That(drawing.CaretWidth, Is.EqualTo(3));
 
         root.SetStyleSheets([]);
@@ -533,6 +578,40 @@ public sealed class ControlTests
             var corner = new RoundedCornerRadii(radius, radius);
             return new RoundedBoxContour(new LogicalBounds(x, y, width, height), corner, corner, corner, corner);
         }
+    }
+
+    [Test]
+    public void BorderRadiiCreateIndependentCircularCornersAndNormaliseOverlaps()
+    {
+        var bounds = new LogicalBounds(0, 0, 30, 20);
+        var radii = new BorderRadii(18, 12, 8, 4);
+
+        RoundedBoxContour contour = RoundedBoxContour.FromRadii(bounds, radii);
+
+        Assert.That(radii.IsUniform, Is.False);
+        Assert.That(radii.IsRounded, Is.True);
+        Assert.That(contour.TopLeft.Horizontal, Is.EqualTo(180d / 11).Within(1e-10));
+        Assert.That(contour.TopRight.Horizontal, Is.EqualTo(120d / 11).Within(1e-10));
+        Assert.That(contour.BottomRight.Horizontal, Is.EqualTo(80d / 11).Within(1e-10));
+        Assert.That(contour.BottomLeft.Horizontal, Is.EqualTo(40d / 11).Within(1e-10));
+
+        var uniform = new BorderRadii(7);
+        Assert.That(uniform.IsUniform, Is.True);
+        Assert.That(RoundedBoxContour.FromRadii(bounds, uniform),
+            Is.EqualTo(RoundedBoxContour.FromUniformRadius(bounds, 7)));
+        Assert.That(() => new BorderRadii(4, double.NaN, 2, 1),
+            Throws.TypeOf<ArgumentOutOfRangeException>());
+    }
+
+    [Test]
+    public void OppositeRoundedCornersBothExcludeTheirOwnQuadrants()
+    {
+        RoundedBoxContour contour = RoundedBoxContour.FromRadii(
+            new LogicalBounds(0, 0, 100, 100), new BorderRadii(90, 0, 90, 0));
+
+        Assert.That(contour.TryGetHorizontalSpan(85.5, out double left, out double right), Is.True);
+        Assert.That(left, Is.LessThan(85.5), "The point remains inside the overlapping top-left ellipse.");
+        Assert.That(right, Is.LessThan(85.5), "The bottom-right ellipse excludes the same point.");
     }
 
     [Test]
@@ -1110,7 +1189,7 @@ public sealed class ControlTests
             () => _ = label.FontSize,
             () => label.FontSize = 1,
             () => _ = label.Foreground,
-            () => label.Foreground = RgbColor.White,
+            () => label.Foreground = new RgbaColor(255, 255, 255, 255),
             () => _ = rectangle.Colour,
             () => rectangle.Colour = RgbColor.White,
             () => coordinator.Capture(),
@@ -1164,23 +1243,27 @@ public sealed class ControlTests
     private sealed class RecordingDrawingContext : IControlDrawingContext
     {
         internal List<LogicalBounds> Fills { get; } = [];
-        internal List<(string Text, double FontSize, RgbColor Foreground, LogicalBounds Bounds, bool ShowCaret,
-            string? FontFamily, FontWeight FontWeight, RgbColor CaretColour, double CaretWidth)> EditableLines { get; } = [];
-        internal List<(PreparedTextLayout Layout, RgbColor Foreground, LogicalBounds Bounds, TextAlignment Alignment)> PreparedTexts { get; } = [];
+        internal List<(string Text, TextSpacing Spacing, bool Italic)> Texts { get; } = [];
+        internal List<(string Text, double FontSize, RgbaColor Foreground, LogicalBounds Bounds, bool ShowCaret,
+            string? FontFamily, FontWeight FontWeight, RgbaColor CaretColour, double CaretWidth, TextSpacing Spacing)> EditableLines { get; } = [];
+        internal List<(PreparedTextLayout Layout, RgbaColor Foreground, LogicalBounds Bounds, TextAlignment Alignment)> PreparedTexts { get; } = [];
         public IDisposable BeginControl(LogicalBounds bounds) => EmptyDisposable.Instance;
         public void FillRectangle(LogicalBounds bounds, RgbColor colour) => Fills.Add(bounds);
-        public void DrawText(string text, string? fontFamily, double fontSize, RgbColor foreground, LogicalBounds bounds,
-            object? fontFamilyRequestIdentity = null, TextAlignment alignment = TextAlignment.Left, FontWeight fontWeight = FontWeight.Normal,
-            bool verticalCenter = false) { }
-        public void DrawPreparedText(PreparedTextLayout layout, RgbColor foreground, LogicalBounds bounds,
+        public void DrawText(string text, string? fontFamily, double fontSize, RgbaColor foreground, LogicalBounds bounds,
+            object? fontFamilyRequestIdentity = null, TextAlignment alignment = TextAlignment.Left, FontWeight fontWeight = default,
+            bool verticalCenter = false, TextSpacing spacing = default) => Texts.Add((text, spacing, false));
+        public void DrawItalicText(string text, string? fontFamily, double fontSize, RgbaColor foreground, LogicalBounds bounds,
+            object? fontFamilyRequestIdentity = null, TextAlignment alignment = TextAlignment.Left, FontWeight fontWeight = default,
+            bool verticalCenter = false, TextSpacing spacing = default) => Texts.Add((text, spacing, true));
+        public void DrawPreparedText(PreparedTextLayout layout, RgbaColor foreground, LogicalBounds bounds,
             TextAlignment alignment = TextAlignment.Left) => PreparedTexts.Add((layout, foreground, bounds, alignment));
-        public void DrawEditableTextLine(string text, double fontSize, RgbColor foreground, LogicalBounds bounds, bool showCaret,
-            string? fontFamily, FontWeight fontWeight, RgbColor caretColour, double caretWidth) =>
-            EditableLines.Add((text, fontSize, foreground, bounds, showCaret, fontFamily, fontWeight, caretColour, caretWidth));
+        public void DrawEditableTextLine(string text, double fontSize, RgbaColor foreground, LogicalBounds bounds, bool showCaret,
+            string? fontFamily, FontWeight fontWeight, RgbaColor caretColour, double caretWidth, TextSpacing spacing = default) =>
+            EditableLines.Add((text, fontSize, foreground, bounds, showCaret, fontFamily, fontWeight, caretColour, caretWidth, spacing));
         public void DrawTextEditor(TextEditorGeometry geometry, string text, int anchor, int caret, double scrollX, double scrollY,
-            RgbColor foreground, RgbColor selectionBackground, LogicalBounds bounds, bool hasFocus,
+            RgbaColor foreground, RgbColor selectionBackground, LogicalBounds bounds, bool hasFocus,
             TextEditorHighlightingSnapshot? highlightingSnapshot, int caretVisualLine, RgbColor? selectedForeground,
-            RgbColor caretColour, double caretWidth) => throw new NotSupportedException();
+            RgbaColor caretColour, double caretWidth) { }
 
         private sealed class EmptyDisposable : IDisposable
         {

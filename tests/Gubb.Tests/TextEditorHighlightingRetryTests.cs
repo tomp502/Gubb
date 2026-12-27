@@ -36,8 +36,8 @@ public sealed class TextEditorHighlightingRetryTests
         Assert.That(editor.SelectionStart, Is.EqualTo(1));
         Assert.That(editor.SelectionLength, Is.EqualTo(3));
         Assert.That(editor.Caret, Is.EqualTo(4));
-        Assert.That(editor.TryGetTestingHighlightingForeground(0, out RgbColor foreground), Is.True);
-        Assert.That(foreground, Is.EqualTo(new RgbColor(80, 9, 83)));
+        Assert.That(editor.TryGetTestingHighlightingForeground(0, out RgbaColor foreground), Is.True);
+        Assert.That(foreground, Is.EqualTo(new RgbaColor(80, 9, 83, 255)));
         Assert.That(history.CanUndo, Is.True);
 
         history.Undo();
@@ -87,9 +87,9 @@ public sealed class TextEditorHighlightingRetryTests
         using var editor = new TextEditor(history) { Text = initial, Highlighting = profile };
 
         AssertEquivalentToFresh(editor, profile);
-        AssertColour(editor, initial.IndexOf("color", StringComparison.Ordinal), new RgbColor(0, 79, 158));
-        AssertColour(editor, initial.IndexOf("width", StringComparison.Ordinal), new RgbColor(0, 79, 158));
-        AssertColour(editor, initial.IndexOf("12px", StringComparison.Ordinal), new RgbColor(156, 47, 0));
+        AssertColour(editor, initial.IndexOf("color", StringComparison.Ordinal), new RgbaColor(0, 79, 158, 255));
+        AssertColour(editor, initial.IndexOf("width", StringComparison.Ordinal), new RgbaColor(0, 79, 158, 255));
+        AssertColour(editor, initial.IndexOf("12px", StringComparison.Ordinal), new RgbaColor(156, 47, 0, 255));
         Assert.That(editor.TryGetTestingHighlightingForeground(initial.IndexOf("gap", StringComparison.Ordinal), out _),
             Is.False, "Text outside a style body remains unhighlighted.");
         TextEditorHighlightingSnapshot capturedBeforeEdit =
@@ -106,9 +106,9 @@ public sealed class TextEditorHighlightingRetryTests
         string groupedText = initial.Insert(gapStart, inserted);
         Assert.That(editor.Text, Is.EqualTo(groupedText));
         AssertEquivalentToFresh(editor, profile);
-        AssertColour(editor, groupedText.IndexOf("color", StringComparison.Ordinal), new RgbColor(0, 79, 158));
-        AssertColour(editor, groupedText.IndexOf("width", StringComparison.Ordinal), new RgbColor(0, 79, 158));
-        AssertColour(editor, groupedText.IndexOf("12px", StringComparison.Ordinal), new RgbColor(156, 47, 0));
+        AssertColour(editor, groupedText.IndexOf("color", StringComparison.Ordinal), new RgbaColor(0, 79, 158, 255));
+        AssertColour(editor, groupedText.IndexOf("width", StringComparison.Ordinal), new RgbaColor(0, 79, 158, 255));
+        AssertColour(editor, groupedText.IndexOf("12px", StringComparison.Ordinal), new RgbaColor(156, 47, 0, 255));
 
         TextEditorHighlighting.CssRegionCache[] afterGroupedEdit = CacheRegions(editor);
         Assert.That(afterGroupedEdit.Length, Is.EqualTo(2));
@@ -148,9 +148,9 @@ public sealed class TextEditorHighlightingRetryTests
         AssertEquivalentToFresh(editor, profile);
 
         Assert.That(capturedBeforeEdit.GetForeground(initial.IndexOf("color", StringComparison.Ordinal), default),
-            Is.EqualTo(new RgbColor(0, 79, 158)));
+            Is.EqualTo(new RgbaColor(0, 79, 158, 255)));
         Assert.That(capturedBeforeEdit.GetForeground(initial.IndexOf("12px", StringComparison.Ordinal), default),
-            Is.EqualTo(new RgbColor(156, 47, 0)), "A captured pre-edit snapshot keeps its original offsets and colours.");
+            Is.EqualTo(new RgbaColor(156, 47, 0, 255)), "A captured pre-edit snapshot keeps its original offsets and colours.");
 
         int closingStyle = editor.Text.LastIndexOf("</style>", StringComparison.Ordinal);
         editor.Select(closingStyle, "</style>".Length);
@@ -169,7 +169,7 @@ public sealed class TextEditorHighlightingRetryTests
             TextEditorLanguage.Html, TextEditorHighlightingPalette.Dark);
         editor.Highlighting = darkProfile;
         AssertEquivalentToFresh(editor, darkProfile);
-        AssertColour(editor, restoredDelimiter.IndexOf("color", StringComparison.Ordinal), new RgbColor(106, 168, 255));
+        AssertColour(editor, restoredDelimiter.IndexOf("color", StringComparison.Ordinal), new RgbaColor(106, 168, 255, 255));
 
         editor.Highlighting = profile;
         AssertEquivalentToFresh(editor, profile);
@@ -177,8 +177,8 @@ public sealed class TextEditorHighlightingRetryTests
         const string wholeTextReplacement = "😀<style>.fresh { margin:4px; }</style><p>replacement</p>";
         editor.Text = wholeTextReplacement;
         AssertEquivalentToFresh(editor, profile);
-        AssertColour(editor, wholeTextReplacement.IndexOf("margin", StringComparison.Ordinal), new RgbColor(0, 79, 158));
-        AssertColour(editor, wholeTextReplacement.IndexOf("4px", StringComparison.Ordinal), new RgbColor(156, 47, 0));
+        AssertColour(editor, wholeTextReplacement.IndexOf("margin", StringComparison.Ordinal), new RgbaColor(0, 79, 158, 255));
+        AssertColour(editor, wholeTextReplacement.IndexOf("4px", StringComparison.Ordinal), new RgbaColor(156, 47, 0, 255));
     }
 
     private static int SecondStyleBodyStart(string text)
@@ -204,18 +204,18 @@ public sealed class TextEditorHighlightingRetryTests
         Assert.That(fresh.HighlightingDiagnostic, Is.Null);
         for (int index = 0; index < editor.Text.Length; index++)
         {
-            bool actualHasColour = editor.TryGetTestingHighlightingForeground(index, out RgbColor actual);
-            bool freshHasColour = fresh.TryGetTestingHighlightingForeground(index, out RgbColor expected);
+            bool actualHasColour = editor.TryGetTestingHighlightingForeground(index, out RgbaColor actual);
+            bool freshHasColour = fresh.TryGetTestingHighlightingForeground(index, out RgbaColor expected);
             Assert.That(actualHasColour, Is.EqualTo(freshHasColour), $"Highlight presence differs at UTF-16 index {index}.");
             if (actualHasColour)
                 Assert.That(actual, Is.EqualTo(expected), $"Highlight colour differs at UTF-16 index {index}.");
         }
     }
 
-    private static void AssertColour(TextEditor editor, int index, RgbColor expected)
+    private static void AssertColour(TextEditor editor, int index, RgbaColor expected)
     {
         Assert.That(index, Is.GreaterThanOrEqualTo(0));
-        Assert.That(editor.TryGetTestingHighlightingForeground(index, out RgbColor actual), Is.True);
+        Assert.That(editor.TryGetTestingHighlightingForeground(index, out RgbaColor actual), Is.True);
         Assert.That(actual, Is.EqualTo(expected));
     }
 

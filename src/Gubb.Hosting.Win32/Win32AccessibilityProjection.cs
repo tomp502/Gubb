@@ -29,7 +29,8 @@ internal enum Win32AccessibleAction { Invoke, Focus, SelectItem, AddToSelection,
 
 internal sealed record Win32AccessibleText(string Value, int? SelectionStart, int? SelectionLength, bool IsReadOnly,
     long Revision, TextEditorGeometry? Geometry, LogicalBounds? TextBounds, double? OriginX, double? OriginY,
-    int? CaretVisualLine = null, bool RestrictRangeFromPointToTextBounds = false);
+    int? CaretVisualLine = null, bool RestrictRangeFromPointToTextBounds = false,
+    DisplayTransform? Transform = null);
 
 internal sealed record Win32AccessibleNode(int Id, int ParentId, IReadOnlyList<int> Children, Win32AccessibleRole Role,
     string Name, bool Enabled, bool Focusable, LogicalBounds Bounds, bool IsOffscreen,
@@ -136,7 +137,9 @@ internal sealed class Win32AccessibilityProjection
             if (!TryGetAccessibleBounds(editor, out LogicalBounds editorBounds, out bool editorOffscreen, out LogicalBounds visible) ||
                 !root.TryGetDisplayBounds(editor, out LayoutBox editorBox)) continue;
             int documentId = Id(editor, UiStamp(editor));
-            LogicalBounds editorTextBounds = editor.GetTextBounds(editorBox.ContentBox);
+            LogicalBounds sourceEditorTextBounds = editor.GetTextBounds(editorBox.ContentBox);
+            DisplayTransform displayTransform = _window.Coordinator?.GetDisplayTransform(editor) ?? DisplayTransform.Identity;
+            LogicalBounds editorTextBounds = displayTransform.Map(sourceEditorTextBounds);
             LogicalBounds textBounds = editorTextBounds.Intersect(visible);
             TextEditorGeometry geometry = editor.AccessibilityGeometry ?? TextEditorGeometry.Empty;
             bool geometryCurrent = !editor.NeedsGeometry && editor.AccessibilityGeometry is not null;
@@ -144,10 +147,11 @@ internal sealed class Win32AccessibilityProjection
                 editor.SelectionStart, editor.SelectionLength,
                 editor.IsReadOnly, editor.AccessibilityRevision, geometryCurrent ? geometry : null,
                 geometryCurrent ? textBounds : null,
-                geometryCurrent ? editorTextBounds.X - editor.AccessibilityHorizontalScroll : null,
-                geometryCurrent ? editorTextBounds.Y - editor.AccessibilityVerticalScroll : null,
+                geometryCurrent ? sourceEditorTextBounds.X - editor.AccessibilityHorizontalScroll : null,
+                geometryCurrent ? sourceEditorTextBounds.Y - editor.AccessibilityVerticalScroll : null,
                 geometryCurrent ? editor.AccessibilityCaretVisualLine : null,
-                editor.ShowVerticalScrollBar || editor.HorizontalScrollBarGutterEnabled);
+                editor.ShowVerticalScrollBar || editor.HorizontalScrollBarGutterEnabled,
+                displayTransform);
             nodes[documentId] = Node(documentId, rootId, [], Win32AccessibleRole.Document,
                 Name(editor, "Document"), IsEffectivelyEnabled(editor), editor.IsTabStop, editorBounds,
                 editorOffscreen, Text: text, HitBounds: visible);

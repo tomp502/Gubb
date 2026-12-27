@@ -107,7 +107,7 @@ internal sealed class SuppliedThemesFormSample : IDisposable
         _sliderColoursSet = !_sliderColoursSet;
         if (_sliderColoursSet)
         {
-            _slider.LocalStyle.Set(StyleProperties.Color, new RgbColor(190, 65, 120));
+            _slider.LocalStyle.Set(StyleProperties.Color, new RgbaColor(190, 65, 120, 255));
             _slider.LocalStyle.Set(StyleProperties.SliderTrackColor, new RgbColor(40, 140, 105));
             _slider.LocalStyle.Set(StyleProperties.SliderFocusOutlineColor, new RgbColor(235, 150, 35));
             _sliderOverrideButton.Caption = "Clear Slider colours";
@@ -126,7 +126,7 @@ internal sealed class SuppliedThemesFormSample : IDisposable
 
     private void HoldLabelColour()
     {
-        _overrideLabel.LocalStyle.Set(StyleProperties.Color, new RgbColor(186, 55, 105));
+        _overrideLabel.LocalStyle.Set(StyleProperties.Color, new RgbaColor(186, 55, 105, 255));
         _overrideLabel.Text = "Pink Label local colour override is set.";
         _status.Text = "Label colour held locally; switch themes, then clear it to reveal the latest theme colour.";
     }

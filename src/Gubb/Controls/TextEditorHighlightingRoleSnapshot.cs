@@ -12,7 +12,7 @@ internal sealed class TextEditorHighlightingRoleSnapshot
         _spans = ownedSpans ?? throw new ArgumentNullException(nameof(ownedSpans));
     }
 
-    internal TextEditorHighlightingSnapshot Materialize(IReadOnlyDictionary<string, RgbColor> colours,
+    internal TextEditorHighlightingSnapshot Materialize(IReadOnlyDictionary<string, RgbaColor> colours,
         bool useEditorForegroundForSelectedSpans, TextEditorHighlightingPassBudget? budget = null)
     {
         ArgumentNullException.ThrowIfNull(colours);
@@ -24,7 +24,7 @@ internal sealed class TextEditorHighlightingRoleSnapshot
             if (budget is not null && !budget.TryCharge(1))
                 return TextEditorHighlightingSnapshot.Plain(budget.FailureDiagnostic);
             RoleSpan roleSpan = _spans[index];
-            if (!colours.TryGetValue(roleSpan.Role, out RgbColor colour))
+            if (!colours.TryGetValue(roleSpan.Role, out RgbaColor colour))
                 throw new InvalidDataException($"The effective built-in highlighting palette is missing role '{roleSpan.Role}'.");
             spans[index] = new TextEditorHighlightingSnapshot.Span(roleSpan.Start, roleSpan.End, colour);
         }

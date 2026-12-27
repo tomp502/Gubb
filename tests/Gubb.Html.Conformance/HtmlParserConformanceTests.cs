@@ -284,9 +284,9 @@ public sealed class HtmlParserConformanceTests
             Is.EqualTo(LayoutLength.Pixels(123)));
         Assert.That(compiled.Nodes.Single(node => node.Id == "override").InlineStyle
             .Single(style => style.Key == "color").Value.Value,
-            Is.EqualTo(new RgbColor(0xab, 0xcd, 0xef)));
+            Is.EqualTo(new RgbaColor(0xab, 0xcd, 0xef, 255)));
         Assert.That(compiled.Rules.Single(rule => rule.DiagnosticSelectorText == "label").Declarations
-            .Single(style => style.Key == "color").Value, Is.EqualTo(CompiledValue.From(new RgbColor(0x12, 0x34, 0x56))));
+            .Single(style => style.Key == "color").Value, Is.EqualTo(CompiledValue.From(new RgbaColor(0x12, 0x34, 0x56, 255))));
     }
 
     [Test]
@@ -998,7 +998,7 @@ public sealed class HtmlParserConformanceTests
         Assert.That(embeddedPanel.Tag, Is.EqualTo("section"));
         Assert.That(embeddedPanel.InlineStyle.Select(style => style.Key), Is.EqualTo(new[] { "width", "display" }));
         Assert.That(embeddedXaml.Description.Rules.Single(rule => rule.DiagnosticSelectorText == "#surface")
-            .Declarations.Single(style => style.Key == "color").Value, Is.EqualTo(CompiledValue.From(new RgbColor(0x12, 0x34, 0x56))));
+            .Declarations.Single(style => style.Key == "color").Value, Is.EqualTo(CompiledValue.From(new RgbaColor(0x12, 0x34, 0x56, 255))));
         AssertRoute(html.Description, hasXamlResourceStyle: false);
         AssertRoute(standardXaml.Description, hasXamlResourceStyle: false);
         AssertRoute(mixedXaml.Description, hasXamlResourceStyle: true);
@@ -1011,7 +1011,7 @@ public sealed class HtmlParserConformanceTests
             Is.EqualTo(new[] { "increment", "plain", "local" }));
         CompiledStyleRule hoverRule = decoded.Rules.Single(rule => rule.DiagnosticSelectorText == "#plain:hover");
         Assert.That(hoverRule.Declarations.Single(style => style.Key == "color").Value,
-            Is.EqualTo(CompiledValue.From(new RgbColor(0xa1, 0xb2, 0xc3))));
+            Is.EqualTo(CompiledValue.From(new RgbaColor(0xa1, 0xb2, 0xc3, 255))));
 
         using PreparedUi prepared = CompiledUiLoader.Prepare(decoded);
         using var root = new UiRoot();

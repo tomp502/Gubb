@@ -136,43 +136,47 @@ internal sealed class GdiRenderSession : IUiRenderSession, IUiDirectRenderSessio
     public InlineTextMaxContentMeasurer? MeasureInlineMaxContent => MeasureInlineMaxContentText;
     public InlineTextIntrinsicMeasurer? MeasureInlineIntrinsic => MeasureInlineIntrinsicText;
 
-    private PreparedTextLayout PreparePlainText(string text, string? fontFamily, double fontSize, double availableWidth, FontWeight weight)
+    private PreparedTextLayout PreparePlainText(string text, string? fontFamily, double fontSize, double availableWidth,
+        FontWeight weight, TextSpacing spacing = default)
     {
         RefreshTextDpi();
-        return _text.Prepare(text, fontFamily, fontSize, availableWidth, weight);
+        return _text.Prepare(text, fontFamily, fontSize, availableWidth, weight, spacing);
     }
 
     private PreparedInlineTextLayout PrepareInlineText(IReadOnlyList<InlineTextRun> runs, string? fontFamily,
-        double fontSize, double availableWidth, TextAlignment alignment, WhiteSpaceMode whiteSpace, FontWeight weight)
+        double fontSize, double availableWidth, TextAlignment alignment, WhiteSpaceMode whiteSpace, FontWeight weight,
+        TextSpacing spacing = default)
     {
         RefreshTextDpi();
-        return _text.PrepareInline(runs, fontFamily, fontSize, availableWidth, alignment, whiteSpace, weight);
+        return _text.PrepareInline(runs, fontFamily, fontSize, availableWidth, alignment, whiteSpace, weight, spacing);
     }
 
     private TextEditorGeometry PrepareEditorText(string text, double fontSize, double availableWidth, bool wrap, FontWeight weight,
-        IReadOnlyList<(int Start, int Length)>? boldRuns, string? fontFamily = "JetBrains Mono")
+        IReadOnlyList<(int Start, int Length)>? boldRuns, string? fontFamily = "JetBrains Mono", TextSpacing spacing = default)
     {
         RefreshTextDpi();
-        return _text.PrepareEditor(text, fontSize, availableWidth, wrap, weight, boldRuns, fontFamily);
+        return _text.PrepareEditor(text, fontSize, availableWidth, wrap, weight, boldRuns, fontFamily, spacing);
     }
 
-    private TextEditorGeometry PrepareTextBoxText(string text, string? fontFamily, double fontSize, bool isPassword, FontWeight weight)
+    private TextEditorGeometry PrepareTextBoxText(string text, string? fontFamily, double fontSize, bool isPassword,
+        FontWeight weight, TextSpacing spacing = default)
     {
         RefreshTextDpi();
-        return _text.PrepareTextBox(text, fontFamily, fontSize, isPassword, weight);
+        return _text.PrepareTextBox(text, fontFamily, fontSize, isPassword, weight, spacing);
     }
 
-    private double MeasureInlineMaxContentText(IReadOnlyList<InlineTextRun> runs, string? fontFamily, double fontSize, FontWeight weight)
+    private double MeasureInlineMaxContentText(IReadOnlyList<InlineTextRun> runs, string? fontFamily, double fontSize,
+        FontWeight weight, TextSpacing spacing = default)
     {
         RefreshTextDpi();
-        return _text.MeasureInlineMaxContent(runs, fontFamily, fontSize, weight);
+        return _text.MeasureInlineMaxContent(runs, fontFamily, fontSize, weight, spacing);
     }
 
     private InlineTextIntrinsicWidths MeasureInlineIntrinsicText(IReadOnlyList<InlineTextRun> runs, string? fontFamily,
-        double fontSize, WhiteSpaceMode whiteSpace, FontWeight weight)
+        double fontSize, WhiteSpaceMode whiteSpace, FontWeight weight, TextSpacing spacing = default)
     {
         RefreshTextDpi();
-        return _text.MeasureInlineIntrinsic(runs, fontFamily, fontSize, whiteSpace, weight);
+        return _text.MeasureInlineIntrinsic(runs, fontFamily, fontSize, whiteSpace, weight, spacing);
     }
 
     public bool Draw(ICapturedDrawingFrame frame, ICapturedDrawingFrame? overlay, UiGeometrySnapshot geometry, UiNativePaintTarget? paintTarget)
@@ -185,14 +189,14 @@ internal sealed class GdiRenderSession : IUiRenderSession, IUiDirectRenderSessio
     public void SuspendCanvas() { }
 
     private TextContentMetrics MeasurePlainText(string text, string? fontFamily, double fontSize, bool wrap,
-        FontWeight weight, object? fontFamilyRequestIdentity, bool includeBaseline)
+        FontWeight weight, object? fontFamilyRequestIdentity, bool includeBaseline, TextSpacing spacing = default)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         uint dpi = RefreshTextDpi();
-        if (wrap)
+        if (wrap || spacing != default)
         {
             object? previousIdentity = _textProvider.ExchangeFamilyRequestIdentity(fontFamilyRequestIdentity);
-            try { return _text.MeasureText(text, fontFamily, fontSize, wrap: true, weight: weight, includeBaseline: includeBaseline); }
+            try { return _text.MeasureText(text, fontFamily, fontSize, wrap, weight, fontFamilyRequestIdentity, includeBaseline, spacing); }
             finally { _textProvider.ExchangeFamilyRequestIdentity(previousIdentity); }
         }
 
@@ -263,12 +267,12 @@ internal sealed class GdiRenderSession : IUiRenderSession, IUiDirectRenderSessio
             _textProvider.SetDpi(dpi);
             using GdiDrawingContext? surfaceDrawing = geometry.Frame is null ? null :
                 new GdiDrawingContext(_bufferDc, dpi, client, _fontFamilies, this, _textProvider,
-                    viewport: geometry.SurfaceBounds, captionRasterCache: _captionRasterCache);
+                    viewport: geometry.SurfaceBounds, captionRasterCache: _captionRasterCache, textPreparation: _text);
             using var contentDrawing = new GdiDrawingContext(_bufferDc, dpi, client, _fontFamilies, this, _textProvider,
-                geometry.ContentOffsetX, geometry.ContentOffsetY, geometry.DrawingContentBounds);
+                geometry.ContentOffsetX, geometry.ContentOffsetY, geometry.DrawingContentBounds, textPreparation: _text);
             using GdiDrawingContext? footerDrawing = overlay is UiDiagnosticsOverlayFrame ?
                 new GdiDrawingContext(_bufferDc, dpi, client, _fontFamilies, this, _textProvider,
-                    geometry.ContentOffsetX, geometry.ContentOffsetY, geometry.FullContentBounds) : null;
+                    geometry.ContentOffsetX, geometry.ContentOffsetY, geometry.FullContentBounds, textPreparation: _text) : null;
 
             UiFrameDrawing.DrawImmediateFrame(surfaceDrawing, contentDrawing, footerDrawing,
                 frame, overlay, direct, geometry);
@@ -359,7 +363,7 @@ internal sealed class GdiRenderSession : IUiRenderSession, IUiDirectRenderSessio
             var client = new NativeMethods.Rect { Right = width, Bottom = height };
             _textProvider.SetDpi(dpi);
             using var contentDrawing = new GdiDrawingContext(_bufferDc, dpi, client, _fontFamilies, this, _textProvider,
-                geometry.ContentOffsetX, geometry.ContentOffsetY, geometry.DrawingContentBounds);
+                geometry.ContentOffsetX, geometry.ContentOffsetY, geometry.DrawingContentBounds, textPreparation: _text);
             double toLogical = 96d / dpi;
             var damageBounds = new LogicalBounds(damage.Left * toLogical, damage.Top * toLogical,
                 (damage.Right - damage.Left) * toLogical, (damage.Bottom - damage.Top) * toLogical);

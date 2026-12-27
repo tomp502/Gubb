@@ -1,3 +1,4 @@
+using Gubb.Compilation;
 using Gubb.Layout;
 using Gubb.Styling;
 using NUnit.Framework;
@@ -7,6 +8,53 @@ namespace Gubb.Tests;
 [TestFixture]
 public sealed class CoreCssValueParserTests
 {
+    [TestCase("none", "none")]
+    [TestCase("blur()", "blur(0px)")]
+    [TestCase("blur(0)", "blur(0px)")]
+    [TestCase("blur(0px)", "blur(0px)")]
+    [TestCase("BLUR(1.25px)", "blur(1.25px)")]
+    [TestCase("blur(2.5PX)", "blur(2.5px)")]
+    public void Filter_blur_accepts_none_or_one_non_negative_pixel_radius(string source, string expected)
+    {
+        CompiledValue parsed = CssSelectedValueParser.Parse("filter", source);
+
+        Assert.That(parsed.Kind, Is.EqualTo(CompiledValueKind.String));
+        Assert.That(parsed.Value, Is.EqualTo(expected));
+    }
+
+    [TestCase("blur(-1px)")]
+    [TestCase("blur(1%)")]
+    [TestCase("blur(1em)")]
+    [TestCase("blur(1px) blur(2px)")]
+    [TestCase("blur(1px), blur(2px)")]
+    [TestCase("drop-shadow(1px 1px 1px #000)")]
+    [TestCase("blur(calc(1px + 1px))")]
+    public void Filter_blur_rejects_unsupported_values(string source) =>
+        Assert.Throws<FormatException>(() => CssSelectedValueParser.Parse("backdrop-filter", source));
+
+    [TestCase("0 6px 18px rgba(0, 0, 0, 0.32)", 0d, 6d, 18d, 0d, false, 82)]
+    [TestCase("0 0 8px rgba(82,156,255,0.35)", 0d, 0d, 8d, 0d, false, 89)]
+    [TestCase("inset 0px 0px 0px 6px #b92d91", 0d, 0d, 0d, 6d, true, 255)]
+    public void Box_shadow_parses_single_soft_and_legacy_hard_inset_values(string source, double offsetX,
+        double offsetY, double blur, double spread, bool inset, byte alpha)
+    {
+        BoxShadow shadow = BoxShadow.Parse(source)!.Value;
+
+        Assert.That(shadow.OffsetX, Is.EqualTo(offsetX));
+        Assert.That(shadow.OffsetY, Is.EqualTo(offsetY));
+        Assert.That(shadow.Blur, Is.EqualTo(blur));
+        Assert.That(shadow.Spread, Is.EqualTo(spread));
+        Assert.That(shadow.Inset, Is.EqualTo(inset));
+        Assert.That(shadow.Colour.A, Is.EqualTo(alpha));
+        Assert.That(BoxShadow.Parse(shadow.ToString()), Is.EqualTo(shadow));
+    }
+
+    [TestCase("0px 0px -1px #fff")]
+    [TestCase("0px 0px 1px 2px #fff, 0px 0px 2px #000")]
+    [TestCase("0px 0px 1px rgba(0,0,0,invalid)")]
+    public void Box_shadow_rejects_negative_blur_multiple_shadows_and_malformed_colour(string source) =>
+        Assert.Throws<FormatException>(() => BoxShadow.Parse(source));
+
     [TestCase("calc(12px + 3px * 2)", 18)]
     [TestCase("clamp(4px, 2px + 3px, 9px)", 5)]
     [TestCase("min(18px, max(7px, 11px))", 11)]

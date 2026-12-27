@@ -28,7 +28,7 @@ public sealed class SvgImage : IconImage
     private readonly object _cacheLock = new();
     private ResolvedImage? _lastResolved;
 
-    private readonly record struct ResolvedKey(int Width, int Height, RgbColor Foreground, bool Tint);
+    private readonly record struct ResolvedKey(int Width, int Height, RgbaColor Foreground, bool Tint);
     private sealed record ResolvedImage(ResolvedKey Key, DecodedRasterImage Image);
 
     private SvgImage(SvgViewport viewport, SvgPath[] paths)
@@ -76,7 +76,7 @@ public sealed class SvgImage : IconImage
     }
 
     internal override DecodedRasterImage Resolve(int pixelWidth, int pixelHeight,
-        RgbColor foreground, bool tintWithCurrentColor)
+        RgbaColor foreground, bool tintWithCurrentColor)
     {
         if (pixelWidth <= 0 || pixelHeight <= 0)
             throw new ArgumentOutOfRangeException(nameof(pixelWidth), "SVG output dimensions must be positive.");

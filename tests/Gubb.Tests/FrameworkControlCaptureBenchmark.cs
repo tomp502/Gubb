@@ -96,7 +96,7 @@ public sealed class FrameworkControlCaptureBenchmark
     public void RunFrameworkWorkloadInReleaseBatches()
     {
         string operation = Environment.GetEnvironmentVariable("GUBB_FRAMEWORK_WORKLOAD_OPERATION") ??
-            throw new InvalidOperationException("Set GUBB_FRAMEWORK_WORKLOAD_OPERATION to grid-scroll or editor-edit.");
+            throw new InvalidOperationException("Set GUBB_FRAMEWORK_WORKLOAD_OPERATION to grid-scroll, editor-edit or css-paint.");
         string outputPath = Environment.GetEnvironmentVariable("GUBB_FRAMEWORK_WORKLOAD_OUTPUT") ??
             throw new InvalidOperationException("Set GUBB_FRAMEWORK_WORKLOAD_OUTPUT to a fresh JSON path.");
         int count = ReadPositive("GUBB_FRAMEWORK_WORKLOAD_COUNT", 24);
@@ -109,6 +109,7 @@ public sealed class FrameworkControlCaptureBenchmark
         {
             "grid-scroll" => FrameworkGridScrollBenchmark.RunGridScrollWorkload(count, warmup, repeats),
             "editor-edit" => FrameworkEditorEditBenchmark.RunEditorWorkload(count, warmup, repeats),
+            "css-paint" => FrameworkCssPaintBenchmark.Run(count, warmup, repeats),
             _ => throw new ArgumentException($"Unsupported framework workload operation '{operation}'.")
         };
         var report = new

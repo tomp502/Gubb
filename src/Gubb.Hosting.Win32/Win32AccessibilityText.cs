@@ -137,6 +137,9 @@ internal partial class Win32AccessibilityElement : ITextProvider, IValueProvider
         Win32AccessibleText text = RequireTextNode().Text!;
         List<ITextRangeProvider> ranges = [];
         LogicalBounds visible = text.TextBounds ?? default;
+        DisplayTransform transform = text.Transform ?? DisplayTransform.Identity;
+        if (!transform.IsInvertible) return [Range(0, 0, text)];
+        LogicalBounds sourceVisible = transform.InverseMap(visible);
         TextEditorGeometry? geometry = text.Geometry;
         if (geometry is null) return [Range(0, 0, text)];
         for (int i = 0; i < geometry.Lines.Count; i++)
@@ -144,9 +147,9 @@ internal partial class Win32AccessibilityElement : ITextProvider, IValueProvider
             TextEditorLineGeometry line = geometry.Lines[i];
             LogicalBounds lineBounds = new((text.OriginX ?? 0) + line.XAt(line.Start), (text.OriginY ?? 0) + i * geometry.LineHeight,
                 Math.Max(0, line.Width), geometry.LineHeight);
-            if (!lineBounds.Intersects(visible)) continue;
-            int start = Math.Max(line.Start, HitTest(text, visible.X, lineBounds.Y));
-            int end = Math.Min(line.End, HitTest(text, visible.Right, lineBounds.Y));
+            if (!lineBounds.Intersects(sourceVisible)) continue;
+            int start = Math.Max(line.Start, HitTest(text, sourceVisible.X, lineBounds.Y));
+            int end = Math.Min(line.End, HitTest(text, sourceVisible.Right, lineBounds.Y));
             if (end < start) (start, end) = (end, start);
             ranges.Add(Range(start, end, text, i));
         }
@@ -164,14 +167,18 @@ internal partial class Win32AccessibilityElement : ITextProvider, IValueProvider
     {
         Win32AccessibleText text = RequireTextNode().Text!;
         (double x, double y) = Session.ToContent(point.X, point.Y);
+        DisplayTransform transform = text.Transform ?? DisplayTransform.Identity;
+        if (!transform.IsInvertible) return Range(0, 0, text);
+        (x, y) = transform.InverseMap(x, y);
         double originY = text.OriginY ?? 0;
         double documentY = y - originY;
         if (text.RestrictRangeFromPointToTextBounds && text.TextBounds is { } visible)
         {
             if (visible.Width <= 0 || visible.Height <= 0) return Range(0, 0, text);
-            x = Math.Clamp(x, visible.X, visible.Right);
-            documentY = Math.Clamp(documentY, visible.Y - originY,
-                Math.BitDecrement(visible.Bottom - originY));
+            LogicalBounds sourceVisible = transform.InverseMap(visible);
+            x = Math.Clamp(x, sourceVisible.X, sourceVisible.Right);
+            documentY = Math.Clamp(documentY, sourceVisible.Y - originY,
+                Math.BitDecrement(sourceVisible.Bottom - originY));
         }
         TextEditorGeometry? geometry = text.Geometry;
         if (geometry is null || geometry.Lines.Count == 0) return Range(0, 0, text);

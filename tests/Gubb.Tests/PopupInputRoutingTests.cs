@@ -13,7 +13,7 @@ public sealed class PopupInputRoutingTests
 {
     private static readonly LogicalBounds Content = new(0, 0, 500, 180);
     private static readonly LogicalBounds OwnerBounds = new(20, 20, 160, 36);
-    private static readonly TextContentMeasurer MeasureText = (text, _, size, _, _, _, _) =>
+    private static readonly TextContentMeasurer MeasureText = (text, _, size, _, _, _, _, _) =>
         new TextContentMetrics(text.Length * size * 0.5, text.Length * size * 0.5, size * 1.2);
 
     private sealed class MenuHarness : IDisposable
@@ -91,7 +91,7 @@ public sealed class PopupInputRoutingTests
     private sealed class AnchoredPopupHarness : IDisposable
     {
         private static readonly LogicalBounds Content = new(0, 0, 500, 400);
-        private static readonly TextContentMeasurer MeasureText = (text, _, size, _, _, _, _) =>
+        private static readonly TextContentMeasurer MeasureText = (text, _, size, _, _, _, _, _) =>
             new TextContentMetrics(text.Length * size * 0.5, text.Length * size * 0.5, size * 1.2);
         private readonly UiRoot _root = new();
         private readonly ControlCoordinator _coordinator;

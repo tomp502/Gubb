@@ -49,6 +49,7 @@ public abstract class Control : UiElement
 
     internal virtual StyleDeclaration<double> FrameworkFontSizeDeclaration => FrameworkStyleDefaults.ControlFontSize;
     internal virtual bool SupportsFirstTextBaseline => false;
+    internal virtual bool SupportsOpacityGroups => true;
 
     /// <summary>Exposes selected integer and Boolean values and named hit regions to UiPilot on request.</summary>
     /// <remarks><para>UiPilot requests these details with <c>ReadDetailsAsync</c> and asks for current geometry again when targeting a region with <c>ClickRegionAsync</c>. A binding alone exposes no value.</para>
@@ -77,10 +78,10 @@ public abstract class Control : UiElement
         return declaration?.Keyword == StyleKeyword.Value ? (RgbaColor?)declaration.ValueUntyped : null;
     }
 
-    internal RgbColor GetUnresolvedFrameworkForeground()
+    internal RgbaColor GetUnresolvedFrameworkForeground()
     {
         IStyleDeclaration? declaration = GetFrameworkStateStyle(StyleProperties.Color);
-        return declaration?.Keyword == StyleKeyword.Value && declaration.ValueUntyped is RgbColor colour
+        return declaration?.Keyword == StyleKeyword.Value && declaration.ValueUntyped is RgbaColor colour
             ? colour : throw new InvalidOperationException("The control has no unresolved framework foreground fallback.");
     }
 

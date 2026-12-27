@@ -122,11 +122,13 @@ public class LinkLabel : Control
         VerifyOwnerThread();
         double fontSize = TryGetEffectiveStyle(StyleProperties.FontSize, out EffectiveStyle<double> font)
             ? font.Value : FrameworkFontSizeDeclaration.Value.Value;
+        TextSpacing spacing = GetEffectiveTextSpacing(fontSize);
         TextContentMeasurer measure = context.MeasureText
             ?? throw new NotSupportedException("LinkLabel intrinsic sizing requires a text measurement provider.");
         TextContentMetrics metrics = measure(Text.Length == 0 ? "0" : Text,
             TryGetEffectiveStyle(StyleProperties.FontFamily, out EffectiveStyle<string?> family) ? family.Value : null,
-            fontSize, wrap: false, TryGetEffectiveStyle(StyleProperties.FontWeight, out EffectiveStyle<FontWeight> measuredWeight) ? measuredWeight.Value : FontWeight.Normal);
+            fontSize, wrap: false, TryGetEffectiveStyle(StyleProperties.FontWeight, out EffectiveStyle<FontWeight> measuredWeight) ? measuredWeight.Value : FontWeight.Normal,
+            spacing: spacing);
         double width = Text.Length == 0 ? 0 : metrics.MaxContentWidth;
         return new ContentMeasurement(width, width, metrics.LineHeight);
     }
@@ -142,10 +144,11 @@ public class LinkLabel : Control
     internal override ControlDrawing CaptureDrawing(ControlDrawingCaptureContext context = default)
     {
         VerifyOwnerThread();
-        RgbColor foreground = TryGetEffectiveStyle(StyleProperties.Color, out EffectiveStyle<RgbColor> color)
+        RgbaColor foreground = TryGetEffectiveStyle(StyleProperties.Color, out EffectiveStyle<RgbaColor> color)
             ? color.Value : GetUnresolvedFrameworkForeground();
         double fontSize = TryGetEffectiveStyle(StyleProperties.FontSize, out EffectiveStyle<double> font)
             ? font.Value : FrameworkFontSizeDeclaration.Value.Value;
+        TextSpacing spacing = GetEffectiveTextSpacing(fontSize);
         RgbaColor? background = TryGetEffectiveStyle(StyleProperties.BackgroundColor, out EffectiveStyle<RgbaColor?> effectiveBackground)
             ? effectiveBackground.Value : null;
         return new LinkLabelDrawing(Text, foreground, fontSize,
@@ -160,7 +163,8 @@ public class LinkLabel : Control
                 ? pressedUnderline.Value : FrameworkStyleDefaults.LinkLabelPressedUnderlineThicknessPixels,
             FrameworkStyleDefaults.FocusMarkColorFor(this),
             TryGetEffectiveStyle(StyleProperties.LinkFocusInset, out EffectiveStyle<double> focusInset) ? focusInset.Value : FrameworkStyleDefaults.LinkFocusInsetValue,
-            TryGetEffectiveStyle(StyleProperties.LinkFocusEdge, out EffectiveStyle<double> focusEdge) ? focusEdge.Value : FrameworkStyleDefaults.LinkFocusEdgeValue);
+            TryGetEffectiveStyle(StyleProperties.LinkFocusEdge, out EffectiveStyle<double> focusEdge) ? focusEdge.Value : FrameworkStyleDefaults.LinkFocusEdgeValue,
+            spacing);
     }
 
     internal void DispatchClick() => OnClick(EventArgs.Empty);

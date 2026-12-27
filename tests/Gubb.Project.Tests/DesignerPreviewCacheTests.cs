@@ -138,6 +138,30 @@ public sealed class DesignerPreviewCacheTests
     }
 
     [Test]
+    public void Inline_paragraph_preview_reuses_the_captured_frame()
+    {
+        UiRendering rendering = VulkanHosting.CreateRendering();
+        using var root = new UiRoot();
+        using var outerRoot = new UiRoot();
+        var paragraph = new UiElement { Tag = "p" };
+        SetBoundedBlock(paragraph);
+        paragraph.AddChild(new UiText("Inline paragraph"));
+        root.AddChild(paragraph);
+        using var preview = rendering.CreatePreview(root, new LogicalBounds(0, 0, 180, 60));
+        outerRoot.AddChild(preview);
+        new StyleResolver().Update(outerRoot, 180, 60);
+
+        PreviewDrawing first = Capture(preview);
+        PreviewDrawing second = Capture(preview);
+
+        Assert.That(first.Frame.DrawOrder.Any(control => control.Drawing is PreparedInlineDrawing), Is.True,
+            "The public preview route captures the paragraph as immutable inline drawing data.");
+        Assert.That(second.Frame, Is.SameAs(first.Frame));
+        first.Dispose();
+        second.Dispose();
+    }
+
+    [Test]
     public void Immutable_composite_reuses_frames_while_nested_mutable_child_bypasses_reuse()
     {
         var comboSession = new PreviewSession();
@@ -276,7 +300,7 @@ public sealed class DesignerPreviewCacheTests
         public InlineTextPreparer? PrepareInline => null;
         public TextEditorGeometryPreparer? PrepareEditor => null;
         public TextBoxGeometryPreparer? PrepareTextBox => null;
-        public TextContentMeasurer? MeasureText => static (_, _, fontSize, _, _, _, _) => new(40, 40, fontSize * 1.2);
+        public TextContentMeasurer? MeasureText => static (_, _, fontSize, _, _, _, _, _) => new(40, 40, fontSize * 1.2);
         public InlineTextMaxContentMeasurer? MeasureInlineMaxContent => null;
         public InlineTextIntrinsicMeasurer? MeasureInlineIntrinsic => null;
 

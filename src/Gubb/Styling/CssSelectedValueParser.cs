@@ -65,11 +65,12 @@ internal static class CssSelectedValueParser
         "grid-column" => ["grid-column-start", "grid-column-end"],
         "background" => ["background-color", "background-image"],
         "inset" => ["top", "right", "bottom", "left"],
+        "border-radius" => ["border-top-left-radius", "border-top-right-radius", "border-bottom-right-radius", "border-bottom-left-radius"],
         _ => throw new InvalidDataException($"Deferred CSS shorthand '{key}' is not supported.")
     };
 
     internal static IReadOnlyList<(string Key, string Value, StyleKeyword Keyword)> ExpandShorthand(
-        string key, string value, StyleKeyword keyword, bool retainScalarGap = false)
+        string key, string value, StyleKeyword keyword, bool retainScalarGap = false, bool retainScalarBorderRadius = false)
     {
         if (key == "gap")
         {
@@ -85,13 +86,18 @@ internal static class CssSelectedValueParser
         if (keyword != StyleKeyword.Value)
             return ShorthandTargets(key).Select(target => (target, value, keyword)).ToArray();
         if (key == "grid-column") return ExpandGridColumn(value);
-        if (key is "padding" or "margin" or "border-width" or "border-style" or "border-color" or "inset")
+        if (key is "padding" or "margin" or "border-width" or "border-style" or "border-color" or "inset" or "border-radius")
         {
             var components = SplitComponents(value);
             if (components.Count is < 1 or > 4)
                 throw key == "inset"
                     ? new FormatException("'inset' expects one to four supported offsets.")
                     : new FormatException($"Expected one to four supported values for '{key}'.");
+            if (key == "border-radius")
+            {
+                if (retainScalarBorderRadius && components.Count == 1)
+                    return [("border-radius", components[0], keyword)];
+            }
             string[] sides = key == "border-style" ? components.Select(component => NormalizeKeyword(component, "none", "solid")).ToArray() : components.ToArray();
             string[] expanded = sides.Length switch
             {
@@ -184,11 +190,11 @@ internal static class CssSelectedValueParser
         {
             List<string> components = SplitComponents(value);
             if (components.Count != 1)
-                throw new FormatException("'background' accepts one supported colour, none or one vertical linear-gradient().");
+                throw new FormatException("'background' accepts one supported colour, none or one supported linear-gradient() or radial-gradient().");
             string component = components[0];
             if (component.Equals("none", StringComparison.OrdinalIgnoreCase))
                 return [("background-color", "transparent", keyword), ("background-image", "none", keyword)];
-            if (component.StartsWith("linear-gradient(", StringComparison.OrdinalIgnoreCase))
+            if (IsGradientFunction(component))
             {
                 _ = Parse("background-image", component);
                 return [("background-color", "transparent", keyword), ("background-image", component, keyword)];
@@ -292,7 +298,7 @@ internal static class CssSelectedValueParser
         if (property == "align-content") lower = NormalizeEscapedKeyword(lower, "space-evenly");
         return property switch
         {
-            "color" or "-gubb-slider-track-color" or "-gubb-slider-focus-outline-color" or
+            "-gubb-slider-track-color" or "-gubb-slider-focus-outline-color" or
             "-gubb-checkbox-focus-fallback-color" or "-gubb-radiobutton-focus-fallback-color" or
             "-gubb-toggle-checked-dark-mark-ink" or
             "-gubb-toggle-checked-light-mark-ink" or
@@ -302,6 +308,7 @@ internal static class CssSelectedValueParser
             "-gubb-text-editor-selection-background-color" or "-gubb-splitter-grip-ink" or
             "-gubb-bar-chart-axis-ink" or "-gubb-preview-selection-color" or
             "-gubb-preview-insertion-color" or "-gubb-preview-designer-contrast-color" => CompiledValue.From(Color(value)),
+            "color" => CompiledValue.From(ParseSolidColour(value) ?? throw new FormatException("color requires a supported CSS solid colour.")),
             "-gubb-bar-chart-label-ink" or "-gubb-bar-chart-series-ink" =>
                 CompiledValue.From((RgbColor?)(lower == "none" ? null : Color(value))),
             "-gubb-progress-fill-color" => CompiledValue.From((RgbColor?)(lower == "currentcolor" ? null : Color(value))),
@@ -318,7 +325,7 @@ internal static class CssSelectedValueParser
             "-gubb-text-editor-far-edge-color" => CompiledValue.From((RgbColor?)(lower == "none" ? null : Color(value))),
             "-gubb-file-chooser-row-far-edge-color" => CompiledValue.From((RgbColor?)(lower == "none" ? null : Color(value))),
             "-gubb-scrollbar-thumb-color" => CompiledValue.From((RgbColor?)(lower == "none" ? null : Color(value))),
-            "-gubb-scrollbar-track-color" => CompiledValue.From((RgbaColor?)(lower == "none" ? null : BackgroundColor(value))),
+            "-gubb-scrollbar-track-color" => CompiledValue.From((RgbaColor?)(lower == "none" ? null : ParseSolidColour(value))),
             "-gubb-compiled-range-face" when lower is "true" or "false" => CompiledValue.From(lower == "true"),
             "-gubb-text-editor-scrollbar-face" when lower is "true" or "false" => CompiledValue.From(lower == "true"),
             "-gubb-text-box-placeholder-italic" when lower is "true" or "false" => CompiledValue.From(lower == "true"),
@@ -326,21 +333,26 @@ internal static class CssSelectedValueParser
             "-gubb-tree-view-branch-line-color" or "-gubb-tree-view-branch-halo-color" =>
                 CompiledValue.From((RgbColor?)(lower == "none" ? null : Color(value))),
             "-gubb-splitter-grip-visible" when lower is "true" or "false" => CompiledValue.From(lower == "true"),
-            "background-color" => CompiledValue.From(BackgroundColor(value)),
+            "background-color" => CompiledValue.From(ParseSolidColour(value)),
             "background-image" => CompiledValue.From(ParseBackgroundImage(value)),
+            "opacity" => CompiledValue.From(ParseOpacity(value)),
+            "transform" => CompiledValue.From(ParseTransformList(value).ToCssString()),
+            "filter" or "backdrop-filter" => CompiledValue.From(FormatBlur(ParseBlur(value))),
             "-gubb-range-thumb-image" or "-gubb-text-editor-scrollbar-thumb-image" or "-gubb-progress-fill-image" => CompiledValue.From(ParseBackgroundImage(value)),
             "-gubb-caption-close-artwork" when lower is "none" or "xp-blue" => CompiledValue.From(lower),
             "-gubb-caption-frame-artwork" when lower is "none" or "xp-blue" => CompiledValue.From(lower),
             "-gubb-button-face" when lower is "true" or "false" => CompiledValue.From(lower == "true"),
-            "transition" => CompiledValue.From(ParseBorderRadiusTransition(value).ToCssString()),
+            "transition" => CompiledValue.From(ParseTransitionList(value).ToCssString()),
             "border-left-color" or "border-right-color" or "border-top-color" or "border-bottom-color" =>
-                CompiledValue.From((RgbColor?)(lower == "currentcolor" ? null : Color(value))),
+                CompiledValue.From(lower == "currentcolor" ? null : ParseSolidColour(value)),
             "gap" or "row-gap" or "column-gap" or "padding-left" or "padding-right" or "padding-top" or "padding-bottom" or
             "margin-left" or "margin-right" or "margin-top" or "margin-bottom" => ParseSpacing(property, value),
             "font-size" => CompiledValue.From(Number(value, "px", positive: true)),
-            "font-weight" when lower is "normal" or "400" => CompiledValue.From("normal"),
-            "font-weight" when lower is "bold" or "700" => CompiledValue.From("bold"),
-            "border-radius" => CompiledValue.From(Number(value, "px")),
+            "font-weight" => CompiledValue.From(ParseFontWeight(value).ToString()),
+            "line-height" => CompiledValue.From(ParseLineHeightValue(value).ToCssString()),
+            "letter-spacing" => CompiledValue.From(FormatLetterSpacing(ParseLetterSpacingValue(value))),
+            "border-radius" or "border-top-left-radius" or "border-top-right-radius" or
+            "border-bottom-right-radius" or "border-bottom-left-radius" => CompiledValue.From(Number(value, "px")),
             "outline-offset" => CompiledValue.From(ParseOutlineOffset(value)),
             "-gubb-tree-view-branch-line-width" => CompiledValue.From(Number(value, "px")),
             "-gubb-tree-view-branch-halo-extra-width" => CompiledValue.From(Number(value, "px")),
@@ -351,7 +363,7 @@ internal static class CssSelectedValueParser
             "-gubb-icon-slot-width" or "-gubb-icon-slot-height" => CompiledValue.From(Number(value, "px")),
             "-gubb-toggle-pressed-mark-factor" => CompiledValue.From(Number(value, "")),
             "-gubb-choice-marker-size" or "-gubb-choice-marker-inset" or "-gubb-choice-marker-edge" or
-            "-gubb-checkbox-mark-extent" or "-gubb-checkbox-focus-edge" or "-gubb-radiobutton-mark-extent" or
+            "-gubb-checkbox-mark-extent" or "-gubb-checkbox-marker-radius" or "-gubb-checkbox-focus-edge" or "-gubb-radiobutton-mark-extent" or
             "-gubb-radiobutton-focus-inset" or "-gubb-radiobutton-focus-edge" or
             "-gubb-toggle-pressed-strip-thickness" or "-gubb-toggle-focus-inset" or "-gubb-toggle-focus-edge" or
             "-gubb-link-focus-inset" or "-gubb-link-focus-edge" or "-gubb-dropdown-arrow-width" or
@@ -377,7 +389,7 @@ internal static class CssSelectedValueParser
             "-gubb-caption-layout" when lower is "ordinary" or "grouped" => CompiledValue.From(lower),
             "appearance" when lower is "auto" or "none" => CompiledValue.From(lower),
             "container-type" when lower is "normal" or "inline-size" => CompiledValue.From(lower),
-            "box-shadow" => CompiledValue.From(InsetBoxShadow.Parse(value)?.ToString() ?? "none"),
+            "box-shadow" => CompiledValue.From(BoxShadow.Parse(value)?.ToString() ?? "none"),
             "outline" => CompiledValue.From(ParseOutline(value)?.ToString() ?? "none"),
             "display" when lower is "inline" or "block" or "flex" or "list-item" or "none" or "grid" or "table" or "table-header-group" or "table-row-group" or "table-footer-group" or "table-row" or "table-cell" or "table-column-group" or "table-column" => CompiledValue.From(lower),
             "table-layout" when lower is "auto" or "fixed" => CompiledValue.From(lower),
@@ -494,56 +506,311 @@ internal static class CssSelectedValueParser
     {
         string trimmed = TrimCssWhitespace(value);
         if (trimmed.Equals("none", StringComparison.OrdinalIgnoreCase)) return "none";
-        const string prefix = "linear-gradient(";
-        if (!trimmed.StartsWith(prefix, StringComparison.OrdinalIgnoreCase) || !trimmed.EndsWith(')'))
-            throw new FormatException("background-image accepts none or one vertical linear-gradient().");
-        string body = trimmed[prefix.Length..^1];
-        string[] parts = SplitFunctionArguments(body);
-        var direction = SplitComponents(parts[0]);
-        if (parts.Length is < 3 or > 9 || direction.Count != 2 ||
-            !direction[0].Equals("to", StringComparison.OrdinalIgnoreCase) ||
-            !direction[1].Equals("bottom", StringComparison.OrdinalIgnoreCase))
-            throw new FormatException("linear-gradient() requires 'to bottom' and two to eight colour stops.");
-        var stops = new List<CssGradientStop>(parts.Length - 1);
-        double previous = 0;
-        for (int index = 1; index < parts.Length; index++)
+        int openingParenthesis = trimmed.IndexOf('(');
+        if (openingParenthesis <= 0 || !trimmed.EndsWith(')'))
+            throw new FormatException("background-image accepts none or one supported linear-gradient() or radial-gradient().");
+
+        string functionName = trimmed[..openingParenthesis];
+        string[] parts = SplitFunctionArguments(trimmed[(openingParenthesis + 1)..^1]);
+        if (functionName.Equals("linear-gradient", StringComparison.OrdinalIgnoreCase))
         {
-            var components = SplitComponents(parts[index]);
-            if (components.Count != 2 || !components[1].TrimEnd().EndsWith('%'))
-                throw new FormatException("Each gradient stop requires an opaque colour and an explicit percentage.");
-            RgbColor colour = Color(components[0]);
-            double offset = Number(components[1], "%") / 100d;
-            if (!double.IsFinite(offset) || offset is < 0 or > 1 || offset < previous)
-                throw new FormatException("Gradient stop percentages must be finite, within 0% to 100%, and non-decreasing.");
-            stops.Add(new(offset, colour));
-            previous = offset;
+            double angleDegrees = 180;
+            int firstStop = 0;
+            CssGradientKind? directionKind = null;
+            if (TryParseLinearDirection(parts[0], out CssGradientKind? parsedKind, out double parsedAngle))
+            {
+                directionKind = parsedKind;
+                angleDegrees = parsedAngle;
+                firstStop = 1;
+            }
+
+            List<CssGradientStop> stops = ParseGradientStops(parts, firstStop);
+            CssGradient gradient = directionKind is { } kind
+                ? new CssGradient(kind, stops)
+                : CssGradient.Linear(angleDegrees, stops);
+            return gradient.ToCanonicalString();
         }
-        return new CssVerticalGradient(stops).ToCanonicalString();
+
+        if (functionName.Equals("radial-gradient", StringComparison.OrdinalIgnoreCase))
+        {
+            CssGradientKind kind = CssGradientKind.Ellipse;
+            double centreX = .5;
+            double centreY = .5;
+            int firstStop = 0;
+            if (TryParseRadialPrelude(parts[0], out CssGradientKind parsedKind, out double parsedCentreX,
+                    out double parsedCentreY))
+            {
+                kind = parsedKind;
+                centreX = parsedCentreX;
+                centreY = parsedCentreY;
+                firstStop = 1;
+            }
+
+            return new CssGradient(kind, centreX, centreY, ParseGradientStops(parts, firstStop)).ToCanonicalString();
+        }
+
+        throw new FormatException("background-image accepts none or one supported linear-gradient() or radial-gradient().");
     }
 
-    internal static CssVerticalGradient? ParseBackgroundImageCanonical(string value)
+    private static bool IsGradientFunction(string value) =>
+        value.StartsWith("linear-gradient(", StringComparison.OrdinalIgnoreCase) ||
+        value.StartsWith("radial-gradient(", StringComparison.OrdinalIgnoreCase);
+
+    private static bool TryParseLinearDirection(string value, out CssGradientKind? directionKind,
+        out double angleDegrees)
+    {
+        directionKind = null;
+        angleDegrees = 180;
+        List<string> components = SplitComponents(value);
+        if (components.Count == 1 && TryParseGradientAngle(components[0], out angleDegrees))
+            return true;
+        if (components.Count is < 2 or > 3 || !components[0].Equals("to", StringComparison.OrdinalIgnoreCase))
+            return false;
+
+        string first = components[1].ToLowerInvariant();
+        string? second = components.Count == 3 ? components[2].ToLowerInvariant() : null;
+        (bool Horizontal, bool Vertical) firstAxis = DirectionAxis(first);
+        if (firstAxis == default)
+            return false;
+
+        bool horizontal = firstAxis.Horizontal;
+        bool vertical = firstAxis.Vertical;
+        if (second is not null)
+        {
+            (bool Horizontal, bool Vertical) secondAxis = DirectionAxis(second);
+            if (secondAxis == default || horizontal == secondAxis.Horizontal || vertical == secondAxis.Vertical)
+                return false;
+            horizontal |= secondAxis.Horizontal;
+            vertical |= secondAxis.Vertical;
+        }
+
+        if (horizontal && vertical)
+        {
+            bool top = first == "top" || second == "top";
+            bool left = first == "left" || second == "left";
+            directionKind = (top, left) switch
+            {
+                (true, true) => CssGradientKind.ToTopLeft,
+                (true, false) => CssGradientKind.ToTopRight,
+                (false, false) => CssGradientKind.ToBottomRight,
+                _ => CssGradientKind.ToBottomLeft
+            };
+            return true;
+        }
+
+        angleDegrees = first is "top" or "bottom"
+            ? first == "top" ? 0 : 180
+            : first == "left" ? 270 : 90;
+        return true;
+
+        static (bool Horizontal, bool Vertical) DirectionAxis(string component) => component switch
+        {
+            "left" or "right" => (true, false),
+            "top" or "bottom" => (false, true),
+            _ => default
+        };
+    }
+
+    private static bool TryParseGradientAngle(string value, out double angleDegrees)
+    {
+        angleDegrees = 0;
+        string unit;
+        double multiplier;
+        if (value.EndsWith("deg", StringComparison.OrdinalIgnoreCase))
+        {
+            unit = "deg";
+            multiplier = 1;
+        }
+        else if (value.EndsWith("grad", StringComparison.OrdinalIgnoreCase))
+        {
+            unit = "grad";
+            multiplier = .9;
+        }
+        else if (value.EndsWith("rad", StringComparison.OrdinalIgnoreCase))
+        {
+            unit = "rad";
+            multiplier = 180 / Math.PI;
+        }
+        else if (value.EndsWith("turn", StringComparison.OrdinalIgnoreCase))
+        {
+            unit = "turn";
+            multiplier = 360;
+        }
+        else
+        {
+            return TryParseCssNumber(value, out double zero) && zero == 0;
+        }
+
+        if (!TryParseCssNumber(value[..^unit.Length], out double number))
+            return false;
+
+        angleDegrees = number * multiplier;
+        return double.IsFinite(angleDegrees);
+    }
+
+    private static bool TryParseRadialPrelude(string value, out CssGradientKind kind, out double centreX,
+        out double centreY)
+    {
+        kind = CssGradientKind.Ellipse;
+        centreX = .5;
+        centreY = .5;
+        List<string> components = SplitComponents(value);
+        if (components.Count == 0)
+            return false;
+
+        int shapeIndex = 0;
+        if (components[0].Equals("circle", StringComparison.OrdinalIgnoreCase))
+        {
+            kind = CssGradientKind.Circle;
+            shapeIndex = 1;
+        }
+        else if (components[0].Equals("ellipse", StringComparison.OrdinalIgnoreCase))
+        {
+            shapeIndex = 1;
+        }
+        else if (!components[0].Equals("at", StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+
+        int atIndex = components.FindIndex(component => component.Equals("at", StringComparison.OrdinalIgnoreCase));
+        if (atIndex < 0)
+            return shapeIndex > 0 && components.Count == shapeIndex;
+        if (atIndex != shapeIndex || atIndex + 1 >= components.Count)
+            return false;
+
+        return TryParseRadialPosition(components[(atIndex + 1)..], out centreX, out centreY);
+    }
+
+    private static bool TryParseRadialPosition(List<string> components, out double centreX, out double centreY)
+    {
+        centreX = .5;
+        centreY = .5;
+        if (components.Count is < 1 or > 2)
+            return false;
+
+        if (components.Count == 1)
+        {
+            if (TryParseAxisPosition(components[0], true, out centreX))
+                return true;
+            return TryParseAxisPosition(components[0], false, out centreY);
+        }
+
+        string first = components[0];
+        string second = components[1];
+        bool hasHorizontal = TryParseAxisPosition(first, true, out double horizontal);
+        bool hasVertical = TryParseAxisPosition(second, false, out double vertical);
+        if (hasHorizontal && hasVertical)
+        {
+            centreX = horizontal;
+            centreY = vertical;
+            return true;
+        }
+
+        if (IsRadialKeyword(first) && IsRadialKeyword(second) &&
+            TryParseAxisPosition(first, false, out vertical) &&
+            TryParseAxisPosition(second, true, out horizontal))
+        {
+            centreX = horizontal;
+            centreY = vertical;
+            return true;
+        }
+
+        return false;
+
+        static bool IsRadialKeyword(string value) => value.Equals("left", StringComparison.OrdinalIgnoreCase) ||
+            value.Equals("right", StringComparison.OrdinalIgnoreCase) ||
+            value.Equals("top", StringComparison.OrdinalIgnoreCase) ||
+            value.Equals("bottom", StringComparison.OrdinalIgnoreCase) ||
+            value.Equals("center", StringComparison.OrdinalIgnoreCase);
+
+        static bool TryParseAxisPosition(string value, bool horizontal, out double position)
+        {
+            position = .5;
+            string keyword = value.ToLowerInvariant();
+            if (keyword == "center")
+                return true;
+            if ((horizontal && keyword == "left") || (!horizontal && keyword == "top"))
+            {
+                position = 0;
+                return true;
+            }
+            if ((horizontal && keyword == "right") || (!horizontal && keyword == "bottom"))
+            {
+                position = 1;
+                return true;
+            }
+
+            if (!value.EndsWith('%') || !TryParseCssNumber(value[..^1], out double percentage) ||
+                percentage is < 0 or > 100)
+                return false;
+            position = percentage / 100;
+            return true;
+        }
+    }
+
+    private static List<CssGradientStop> ParseGradientStops(string[] parts, int firstStop)
+    {
+        if (parts.Length - firstStop is < 2 or > 8)
+            throw new FormatException("A gradient requires two to eight colour stops.");
+
+        var colours = new RgbaColor[parts.Length - firstStop];
+        var offsets = new double?[colours.Length];
+        for (int index = 0; index < colours.Length; index++)
+        {
+            List<string> components = SplitComponents(parts[index + firstStop]);
+            if (components.Count is < 1 or > 2)
+                throw new FormatException("Each gradient stop accepts a supported solid colour and an optional percentage.");
+
+            colours[index] = ParseSolidColour(components[0])
+                ?? throw new FormatException("Gradient stops require a supported CSS solid colour.");
+            if (components.Count == 2)
+            {
+                string position = components[1];
+                if (!position.EndsWith('%') || !TryParseCssNumber(position[..^1], out double percentage) ||
+                    !double.IsFinite(percentage) || percentage is < 0 or > 100)
+                    throw new FormatException("Gradient stop positions must be finite percentages from 0% to 100%.");
+                offsets[index] = percentage / 100;
+            }
+        }
+
+        offsets[0] ??= 0;
+        offsets[^1] ??= 1;
+        double previous = 0;
+        for (int index = 0; index < offsets.Length; index++)
+        {
+            if (offsets[index] is { } offset)
+            {
+                offsets[index] = Math.Max(offset, previous);
+                previous = offsets[index]!.Value;
+            }
+        }
+
+        int left = 0;
+        while (left < offsets.Length - 1)
+        {
+            int right = left + 1;
+            while (right < offsets.Length && offsets[right] is null)
+                right++;
+
+            double start = offsets[left]!.Value;
+            double end = offsets[right]!.Value;
+            int missing = right - left - 1;
+            for (int step = 1; step <= missing; step++)
+                offsets[left + step] = DistributeGradientStopOffset(start, end, step, missing + 1);
+            left = right;
+        }
+
+        return colours.Select((colour, index) => new CssGradientStop(offsets[index]!.Value, colour)).ToList();
+    }
+
+    internal static double DistributeGradientStopOffset(double startOffset, double endOffset, int step,
+        int intervalCount) => startOffset + (endOffset - startOffset) * step / intervalCount;
+
+    internal static CssGradient? ParseBackgroundImageCanonical(string value)
     {
         if (value == "none") return null;
-        string[] stops = value.Split('|');
-        if (stops.Length is < 2 or > 8) throw new FormatException("The compiled background-image gradient has an invalid stop count.");
-        var parsed = new List<CssGradientStop>(stops.Length);
-        double previous = 0;
-        foreach (string stop in stops)
-        {
-            int separator = stop.IndexOf('@');
-            if (separator != 6 || stop.Length <= separator + 1 ||
-                !byte.TryParse(stop.AsSpan(0, 2), NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture, out byte r) ||
-                !byte.TryParse(stop.AsSpan(2, 2), NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture, out byte g) ||
-                !byte.TryParse(stop.AsSpan(4, 2), NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture, out byte b) ||
-                !double.TryParse(stop.AsSpan(separator + 1), NumberStyles.Float, CultureInfo.InvariantCulture, out double offset) ||
-                !double.IsFinite(offset) || offset is < 0 or > 1 || offset < previous)
-                throw new FormatException("The compiled background-image gradient is not canonical.");
-            parsed.Add(new(offset, new RgbColor(r, g, b)));
-            previous = offset;
-        }
-        var gradient = new CssVerticalGradient(parsed);
-        if (gradient.ToCanonicalString() != value) throw new FormatException("The compiled background-image gradient is not canonical.");
-        return gradient;
+        return CssGradient.ParseCanonical(value);
     }
 
     private static string[] SplitFunctionArguments(string value)
@@ -571,10 +838,11 @@ internal static class CssSelectedValueParser
         if (components.Count == 1 && NormalizeKeyword(components[0], "none").Equals("none", StringComparison.OrdinalIgnoreCase))
             return null;
 
-        const string error = "outline requires none or an explicit non-negative px width, solid and an opaque colour.";
+        const string error = "outline requires none or an explicit non-negative px width, solid and a supported CSS solid colour.";
         if (components.Count != 3) throw new FormatException(error);
         double? width = null;
-        RgbColor? colour = null;
+        RgbaColor? colour = null;
+        bool hasColour = false;
         bool solid = false;
         foreach (string component in components)
         {
@@ -584,12 +852,17 @@ internal static class CssSelectedValueParser
                 width = pixels == 0 ? 0 : pixels;
             else if (!solid && NormalizeKeyword(component, "solid").Equals("solid", StringComparison.OrdinalIgnoreCase))
                 solid = true;
-            else if (colour is null)
-                colour = Color(component);
+            else if (!hasColour && component.Equals("currentcolor", StringComparison.OrdinalIgnoreCase))
+                hasColour = true;
+            else if (!hasColour)
+            {
+                colour = ParseSolidColour(component);
+                hasColour = colour is not null;
+            }
             else throw new FormatException(error);
         }
-        if (width is null || !solid || colour is null) throw new FormatException(error);
-        return new OutlineStyle(width.Value, colour.Value);
+        if (width is null || !solid || !hasColour) throw new FormatException(error);
+        return new OutlineStyle(width.Value, colour);
     }
 
     internal static double ParseOutlineOffset(string value)
@@ -605,57 +878,207 @@ internal static class CssSelectedValueParser
         throw new FormatException(error);
     }
 
-    internal static BorderRadiusTransition ParseBorderRadiusTransition(string value)
+    internal static double ParseOpacity(string value)
+    {
+        ArgumentNullException.ThrowIfNull(value);
+        string trimmed = TrimCssWhitespace(value);
+        bool isPercentage = trimmed.EndsWith('%');
+        double opacity = isPercentage
+            ? Number(trimmed, "%", signed: true) / 100d
+            : Number(trimmed, "", signed: true);
+        return Math.Clamp(opacity, 0d, 1d);
+    }
+
+    internal static double? ParseBlur(string value)
+    {
+        ArgumentNullException.ThrowIfNull(value);
+        string source = RemoveComments(value);
+        var tokens = CssAuthoredTokens.Create(source, 16, 128).Tokens;
+        CssAuthoredToken[] meaningful = tokens.Where(token => token.Kind != CssAuthoredTokenKind.Whitespace).ToArray();
+        if (meaningful.Length == 1 && meaningful[0].Kind == CssAuthoredTokenKind.Identifier &&
+            string.Equals(meaningful[0].Decoded ?? meaningful[0].Text, "none", StringComparison.OrdinalIgnoreCase))
+            return null;
+
+        if (meaningful.Length == 2 && meaningful[0].Kind == CssAuthoredTokenKind.Function &&
+            string.Equals(meaningful[0].Decoded ?? meaningful[0].Text[..^1], "blur", StringComparison.OrdinalIgnoreCase) &&
+            meaningful[1].Kind == CssAuthoredTokenKind.Punctuation && meaningful[1].Text == ")")
+            return 0;
+
+        if (meaningful.Length != 3 || meaningful[0].Kind != CssAuthoredTokenKind.Function ||
+            !string.Equals(meaningful[0].Decoded ?? meaningful[0].Text[..^1], "blur", StringComparison.OrdinalIgnoreCase) ||
+            meaningful[1].Kind is not (CssAuthoredTokenKind.Dimension or CssAuthoredTokenKind.Number) ||
+            meaningful[2].Kind != CssAuthoredTokenKind.Punctuation || meaningful[2].Text != ")")
+            throw new FormatException("filter and backdrop-filter support none or one blur() with a non-negative pixel radius.");
+
+        double parsed;
+        if (meaningful[1].Kind == CssAuthoredTokenKind.Number)
+        {
+            if (!TryParseCssNumber(meaningful[1].Text, out parsed) || parsed != 0)
+                throw new FormatException("blur() requires a pixel radius.");
+        }
+        else
+        {
+            string dimension = NormalizeEscapedDimensionUnit(meaningful[1].Text, allowRelativeUnits: false);
+            if (!dimension.EndsWith("px", StringComparison.OrdinalIgnoreCase) ||
+                !TryParseCssNumber(dimension[..^2], out parsed))
+                throw new FormatException("blur() requires a pixel radius.");
+        }
+
+        if (!double.IsFinite(parsed) || parsed < 0)
+            throw new FormatException("blur() requires a finite non-negative pixel radius.");
+        return parsed;
+    }
+
+    internal static string FormatBlur(double? radius) => radius is null
+        ? "none"
+        : $"blur({radius.Value.ToString("R", CultureInfo.InvariantCulture)}px)";
+
+    internal static TransitionList ParseTransitionList(string value)
     {
         ArgumentNullException.ThrowIfNull(value);
         // CSS comments separate adjacent tokens. Remove them before using the shared tokenizer;
         // quoted strings and escapes are still scanned so comment-like text is not discarded.
         string source = RemoveComments(value);
-        var tokens = CssAuthoredTokens.Create(source, 32, 256).Tokens;
+        var tokens = CssAuthoredTokens.Create(source, 128, 256).Tokens;
         var items = tokens.Where(token => token.Kind != CssAuthoredTokenKind.Whitespace).ToArray();
         if (items.Length == 1 && items[0].Kind == CssAuthoredTokenKind.Identifier &&
             string.Equals(items[0].Decoded ?? items[0].Text, "none", StringComparison.OrdinalIgnoreCase))
-            return BorderRadiusTransition.None;
-        if (items.Length != 3) throw new FormatException("transition requires border-radius or background-color, a time and linear, ease or ease-out easing, or none.");
-        bool hasProperty = false, backgroundColor = false, hasDuration = false, hasEasing = false;
-        double duration = 0;
-        TransitionEasing easing = TransitionEasing.Linear;
-        foreach (var token in items)
+            return TransitionList.None;
+        var entries = new List<TransitionEntry>();
+        var group = new List<CssAuthoredToken>();
+        foreach (var token in tokens)
         {
-            string identifier = token.Decoded ?? token.Text;
-            if (token.Kind == CssAuthoredTokenKind.Identifier && identifier.Equals("border-radius", StringComparison.OrdinalIgnoreCase) && !hasProperty)
-                hasProperty = true;
-            else if (token.Kind == CssAuthoredTokenKind.Identifier && identifier.Equals("background-color", StringComparison.OrdinalIgnoreCase) && !hasProperty)
-            { hasProperty = true; backgroundColor = true; }
-            else if (token.Kind == CssAuthoredTokenKind.Identifier && !hasEasing &&
-                (identifier.Equals("linear", StringComparison.OrdinalIgnoreCase) ||
-                 identifier.Equals("ease", StringComparison.OrdinalIgnoreCase) ||
-                 identifier.Equals("ease-out", StringComparison.OrdinalIgnoreCase)))
+            if (token.Kind == CssAuthoredTokenKind.Punctuation && token.Text == ",")
             {
-                easing = identifier.Equals("ease", StringComparison.OrdinalIgnoreCase) ? TransitionEasing.Ease :
-                    identifier.Equals("ease-out", StringComparison.OrdinalIgnoreCase) ? TransitionEasing.EaseOut : TransitionEasing.Linear;
-                hasEasing = true;
+                entries.Add(ParseTransitionEntry(group));
+                group.Clear();
             }
-            else if (token.Kind == CssAuthoredTokenKind.Dimension && !hasDuration && CssAuthoredTokens.TryReadDimension(token, out string number, out string unit) &&
-                (unit.Equals("s", StringComparison.OrdinalIgnoreCase) || unit.Equals("ms", StringComparison.OrdinalIgnoreCase)))
-            {
-                if (!double.TryParse(number, NumberStyles.Float,
-                    CultureInfo.InvariantCulture, out duration) || !double.IsFinite(duration) || duration < 0)
-                    throw new FormatException("transition duration must be a finite non-negative time.");
-                if (unit.Equals("ms", StringComparison.OrdinalIgnoreCase)) duration /= 1000;
-                if (!double.IsFinite(duration)) throw new FormatException("transition duration is too large.");
-                hasDuration = true;
-            }
-            else throw new FormatException("transition supports only border-radius or background-color, a non-negative time and linear, ease or ease-out easing.");
+            else if (token.Kind != CssAuthoredTokenKind.Whitespace) group.Add(token);
         }
-        if (!hasProperty || !hasDuration || !hasEasing)
-            throw new FormatException("transition requires border-radius or background-color, a time and linear, ease or ease-out easing.");
-        return easing switch
+        if (group.Count == 0)
+            throw new FormatException(entries.Count == 0
+                ? "transition requires none or a comma-separated list of supported property, duration and easing entries."
+                : "A transition list cannot end with an empty item.");
+        entries.Add(ParseTransitionEntry(group));
+        return new TransitionList(entries.ToArray());
+
+        static TransitionEntry ParseTransitionEntry(List<CssAuthoredToken> tokens)
         {
-            TransitionEasing.Ease => BorderRadiusTransition.Ease(duration, backgroundColor),
-            TransitionEasing.EaseOut => BorderRadiusTransition.EaseOut(duration, backgroundColor),
-            _ => backgroundColor ? BorderRadiusTransition.BackgroundColorLinear(duration) : BorderRadiusTransition.Linear(duration)
-        };
+            if (tokens.Count != 3) throw new FormatException("Each transition requires a supported property, a time and linear, ease or ease-out easing.");
+            TransitionProperty? property = null;
+            double? duration = null;
+            TransitionEasing? easing = null;
+            foreach (CssAuthoredToken token in tokens)
+            {
+                string identifier = token.Decoded ?? token.Text;
+                if (token.Kind == CssAuthoredTokenKind.Identifier && property is null &&
+                    TransitionCssNames.TryParseProperty(identifier, out TransitionProperty parsedProperty))
+                    property = parsedProperty;
+                else if (token.Kind == CssAuthoredTokenKind.Identifier && easing is null &&
+                    TransitionCssNames.TryParseEasing(identifier, out TransitionEasing parsedEasing))
+                    easing = parsedEasing;
+                else if (token.Kind == CssAuthoredTokenKind.Dimension && duration is null && CssAuthoredTokens.TryReadDimension(token, out string number, out string unit) &&
+                    (unit.Equals("s", StringComparison.OrdinalIgnoreCase) || unit.Equals("ms", StringComparison.OrdinalIgnoreCase)))
+                {
+                    if (!double.TryParse(number, NumberStyles.Float, CultureInfo.InvariantCulture, out double seconds) || !double.IsFinite(seconds) || seconds < 0)
+                        throw new FormatException("transition duration must be a finite non-negative time.");
+                    if (unit.Equals("ms", StringComparison.OrdinalIgnoreCase)) seconds /= 1000;
+                    if (!double.IsFinite(seconds)) throw new FormatException("transition duration is too large.");
+                    duration = seconds;
+                }
+                else throw new FormatException("transition supports one supported CSS property, a non-negative time and linear, ease or ease-out easing.");
+            }
+            if (property is null || duration is null || easing is null) throw new FormatException("Each transition requires a supported property, a time and easing.");
+            return new TransitionEntry(property.Value, duration.Value, easing.Value);
+        }
+    }
+
+    internal static TransformList ParseTransformList(string value)
+    {
+        ArgumentNullException.ThrowIfNull(value);
+        string source = RemoveComments(value);
+        var tokens = CssAuthoredTokens.Create(source, 128, 1_024).Tokens;
+        CssAuthoredToken[] meaningful = tokens.Where(token => token.Kind != CssAuthoredTokenKind.Whitespace).ToArray();
+        if (meaningful.Length == 1 && meaningful[0].Kind == CssAuthoredTokenKind.Identifier &&
+            string.Equals(meaningful[0].Decoded ?? meaningful[0].Text, "none", StringComparison.OrdinalIgnoreCase))
+            return TransformList.None;
+
+        var operations = new List<TransformOperation>();
+        for (int index = 0; index < tokens.Count;)
+        {
+            CssAuthoredToken function = tokens[index];
+            if (function.Kind == CssAuthoredTokenKind.Whitespace)
+            {
+                index++;
+                continue;
+            }
+            if (function.Kind != CssAuthoredTokenKind.Function)
+                throw InvalidTransform("Expected a translate or scale function.");
+
+            int closeIndex = index + 1;
+            while (closeIndex < tokens.Count && !(tokens[closeIndex].Kind == CssAuthoredTokenKind.Punctuation && tokens[closeIndex].Text == ")"))
+            {
+                if (tokens[closeIndex].Kind == CssAuthoredTokenKind.Function ||
+                    tokens[closeIndex].Kind == CssAuthoredTokenKind.Punctuation && tokens[closeIndex].Text == "(")
+                    throw InvalidTransform("Nested transform functions are not supported.");
+                closeIndex++;
+            }
+            if (closeIndex >= tokens.Count) throw InvalidTransform("A transform function is not closed.");
+            CssAuthoredToken[] arguments = tokens.Skip(index + 1).Take(closeIndex - index - 1)
+                .Where(token => token.Kind is not (CssAuthoredTokenKind.Whitespace or CssAuthoredTokenKind.Punctuation) || token.Text == ",")
+                .ToArray();
+            if (arguments.Any(token => token.Kind == CssAuthoredTokenKind.Punctuation && token.Text != ","))
+                throw InvalidTransform("Only commas may separate transform arguments.");
+            CssAuthoredToken[] values = arguments.Where(token => token.Text != ",").ToArray();
+            int commaCount = arguments.Count(token => token.Text == ",");
+            if (values.Length is < 1 or > 2 || commaCount > 1 || commaCount != 0 && values.Length != 2)
+                throw InvalidTransform("A transform function requires one or two supported arguments.");
+
+            string name = function.Decoded ?? function.Text[..^1];
+            TransformOperation operation = name.ToLowerInvariant() switch
+            {
+                "translate" => TransformOperation.Translate(ParseLength(values[0]),
+                    values.Length == 2 ? ParseLength(values[1]) : TransformLength.Pixels(0)),
+                "translatex" when values.Length == 1 => TransformOperation.TranslateX(ParseLength(values[0])),
+                "translatey" when values.Length == 1 => TransformOperation.TranslateY(ParseLength(values[0])),
+                "scale" => TransformOperation.Scale(ParseNumber(values[0]), values.Length == 2 ? ParseNumber(values[1]) : ParseNumber(values[0])),
+                "scalex" when values.Length == 1 => TransformOperation.ScaleX(ParseNumber(values[0])),
+                "scaley" when values.Length == 1 => TransformOperation.ScaleY(ParseNumber(values[0])),
+                "rotate" or "skew" or "skewx" or "skewy" or "matrix" or "matrix3d" or "perspective" =>
+                    throw InvalidTransform($"The {name} function is not supported."),
+                _ => throw InvalidTransform($"The {name} function is not supported.")
+            };
+            operations.Add(operation);
+            index = closeIndex + 1;
+        }
+        if (operations.Count == 0) throw InvalidTransform("transform requires none or a supported transform function list.");
+        return new TransformList(operations.ToArray());
+
+        static TransformLength ParseLength(CssAuthoredToken token)
+        {
+            if (token.Kind == CssAuthoredTokenKind.Percentage &&
+                double.TryParse(token.Text.AsSpan(0, token.Text.Length - 1), NumberStyles.Float, CultureInfo.InvariantCulture, out double percentage) &&
+                double.IsFinite(percentage)) return TransformLength.Percentage(percentage);
+            if (token.Kind == CssAuthoredTokenKind.Dimension && CssAuthoredTokens.TryReadDimension(token, out string number, out string unit) &&
+                unit.Equals("px", StringComparison.OrdinalIgnoreCase) &&
+                double.TryParse(number, NumberStyles.Float, CultureInfo.InvariantCulture, out double pixels) && double.IsFinite(pixels))
+                return TransformLength.Pixels(pixels);
+            if (token.Kind == CssAuthoredTokenKind.Number &&
+                double.TryParse(token.Text, NumberStyles.Float, CultureInfo.InvariantCulture, out double zero) && zero == 0)
+                return TransformLength.Pixels(0);
+            throw InvalidTransform("Translations accept signed px or % lengths and unitless zero.");
+        }
+
+        static double ParseNumber(CssAuthoredToken token)
+        {
+            if (token.Kind == CssAuthoredTokenKind.Number &&
+                double.TryParse(token.Text, NumberStyles.Float, CultureInfo.InvariantCulture, out double number) && double.IsFinite(number))
+                return number;
+            throw InvalidTransform("Scales accept finite unitless numbers.");
+        }
+
+        static FormatException InvalidTransform(string detail) =>
+            new($"transform supports ordered translate, translateX, translateY, scale, scaleX and scaleY functions; {detail}");
     }
 
     private static string RemoveComments(string value)
@@ -1236,6 +1659,51 @@ internal static class CssSelectedValueParser
     }
 
     private static string FormatGridNumber(double value) => value.ToString("R", CultureInfo.InvariantCulture);
+
+    internal static FontWeight ParseFontWeight(string value)
+    {
+        string trimmed = TrimCssWhitespace(value);
+        string lower = trimmed.ToLowerInvariant();
+        if (lower == "normal") return FontWeight.Normal;
+        if (lower == "bold") return FontWeight.Bold;
+
+        if (!TryParseCssNumber(trimmed, out double weight) || weight is < 1 or > 1000)
+            throw new FormatException($"Unsupported or invalid CSS value '{trimmed}' for 'font-weight'.");
+
+        return new FontWeight(weight);
+    }
+
+    internal static LineHeight ParseLineHeightValue(string value)
+    {
+        string normalized = NormalizeEscapedDimensionUnit(value.Trim(), allowRelativeUnits: false);
+        normalized = NormalizeEscapedKeyword(normalized, "normal");
+        if (normalized.Equals("normal", StringComparison.OrdinalIgnoreCase)) return LineHeight.Normal;
+
+        bool pixels = normalized.EndsWith("px", StringComparison.OrdinalIgnoreCase);
+        string numeric = pixels ? normalized[..^2] : normalized;
+        if (!TryParseCssNumber(numeric, out double number) || number < 0)
+            throw new FormatException("Line height must be normal, a non-negative number, or a non-negative px value.");
+
+        return pixels ? LineHeight.Pixels(number) : LineHeight.Multiplier(number);
+    }
+
+    internal static double? ParseLetterSpacingValue(string value)
+    {
+        string normalized = NormalizeEscapedDimensionUnit(value.Trim(), allowRelativeUnits: false);
+        normalized = NormalizeEscapedKeyword(normalized, "normal");
+        if (normalized.Equals("normal", StringComparison.OrdinalIgnoreCase)) return null;
+
+        bool pixels = normalized.EndsWith("px", StringComparison.OrdinalIgnoreCase);
+        string numeric = pixels ? normalized[..^2] : normalized;
+        if (!TryParseCssNumber(numeric, out double number) || (!pixels && number != 0))
+            throw new FormatException("Letter spacing must be normal or a signed px value; only zero may omit px.");
+
+        return number == 0 ? 0 : number;
+    }
+
+    internal static string FormatLetterSpacing(double? value) => value is null
+        ? "normal" : (value.Value == 0 ? 0 : value.Value).ToString("R", CultureInfo.InvariantCulture) + "px";
+
     private static bool IsTokenName(CssAuthoredToken token, string name) =>
         string.Equals(token.Decoded ?? token.Text.TrimEnd('('), name, StringComparison.OrdinalIgnoreCase);
     internal static LayoutInset ParseInsetValue(string value)
@@ -1852,7 +2320,7 @@ internal static class CssSelectedValueParser
             colour = found.GetValueOrDefault();
             return found.HasValue;
         }
-        static RgbaColor? BackgroundColor(string value)
+        internal static RgbaColor? ParseSolidColour(string value)
         {
             value = NormalizeColourFunctionName(value);
             if (value.Equals("transparent", StringComparison.OrdinalIgnoreCase)) return new RgbaColor(0, 0, 0, 0);
@@ -1937,6 +2405,11 @@ internal static class CssSelectedValueParser
 
             static int Hex(char digit) => digit is >= '0' and <= '9' ? digit - '0' : digit is >= 'a' and <= 'f' ? digit - 'a' + 10 : digit is >= 'A' and <= 'F' ? digit - 'A' + 10 : throw new FormatException("Colours must use hexadecimal digits in #RGB or #RRGGBB.");
 
+        }
+
+        internal static RgbColor ParseOpaqueColour(string value)
+        {
+            return Color(value);
         }
 
         private static string NormalizeColourFunctionName(string value)

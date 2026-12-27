@@ -27,6 +27,6 @@ public class Rectangle : Control
     internal override ControlDrawing CaptureDrawing(ControlDrawingCaptureContext context = default)
     {
         VerifyOwnerThread();
-        return new RectangleDrawing(_colour);
+        return new RectangleDrawing(new RgbaColor(_colour.R, _colour.G, _colour.B, byte.MaxValue));
     }
 }

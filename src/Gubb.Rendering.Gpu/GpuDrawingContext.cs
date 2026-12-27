@@ -1,3 +1,4 @@
+using System.Numerics;
 using Gubb.Assets;
 using Gubb.Controls;
 using Gubb.Contracts.Hosting;
@@ -11,12 +12,17 @@ namespace Gubb.Rendering.Gpu;
 // rounded independently so adjacent controls keep a shared edge at fractional DPI.
 internal sealed class GpuDrawingContext : GlyphDrawingContext, IControlDrawingContext
 {
+    private const int MaximumTransformLayerEdge = 4096;
+    private const long MaximumTransformLayerPixels = 16 * 1024 * 1024;
     private readonly int _ownerThread = Environment.CurrentManagedThreadId;
     private readonly IGpuSurface _surface;
     private readonly double _scale;
-    private readonly double _offsetX, _offsetY;
-    private readonly int _viewportWidth;
-    private readonly int _viewportHeight;
+    private double _offsetX, _offsetY;
+    private int _targetWidth;
+    private int _targetHeight;
+    private int _targetOriginX;
+    private int _targetOriginY;
+    private IGpuLayer? _target;
     private LogicalBounds _origin;
     private LogicalBounds _clip;
     private RoundedBoxContour? _roundedClip;
@@ -33,14 +39,28 @@ internal sealed class GpuDrawingContext : GlyphDrawingContext, IControlDrawingCo
         _scale = scale;
         _offsetX = offsetX;
         _offsetY = offsetY;
-        _viewportWidth = viewportWidth;
-        _viewportHeight = viewportHeight;
+        _targetWidth = viewportWidth;
+        _targetHeight = viewportHeight;
         _clip = DrawingPixelEdge.ToPixelBounds(viewport, _offsetX, _offsetY, _scale);
     }
 
     public bool SupportsRasterImages => true;
     public double? PixelScale => _scale;
     public LogicalBounds AlignToPixels(LogicalBounds bounds) => DrawingPixelEdge.Align(bounds, _offsetX, _offsetY, _scale);
+
+    public LogicalBounds GetVisiblePixelBounds(LogicalBounds bounds)
+    {
+        if (bounds.Width <= 0 || bounds.Height <= 0)
+            return new LogicalBounds(bounds.X, bounds.Y, 0, 0);
+
+        LogicalBounds pixels = ToLocalPixels(bounds).Intersect(_clip);
+        if (pixels.Width <= 0 || pixels.Height <= 0)
+            return new LogicalBounds(bounds.X, bounds.Y, 0, 0);
+
+        return new LogicalBounds(pixels.X / _scale - _offsetX - _origin.X,
+            pixels.Y / _scale - _offsetY - _origin.Y,
+            pixels.Width / _scale, pixels.Height / _scale);
+    }
 
     public IDisposable BeginControl(LogicalBounds bounds) => BeginControl(bounds, bounds);
     public IDisposable BeginControl(LogicalBounds bounds, LogicalBounds clip) => BeginControl(bounds, clip, null);
@@ -71,6 +91,171 @@ internal sealed class GpuDrawingContext : GlyphDrawingContext, IControlDrawingCo
         _roundedClip = combined.Contour;
         _roundedClipBands = combined.Bands;
         return new RoundedClipScope(this, previous, previousBands);
+    }
+
+    public void DrawOpacityGroup(LogicalBounds bounds, double opacity, Action replay)
+    {
+        VerifyAccess();
+        ArgumentNullException.ThrowIfNull(replay);
+        if (_insideControl)
+            throw new InvalidOperationException("Opacity groups must wrap complete control replays.");
+        if (!double.IsFinite(opacity) || opacity < 0 || opacity > 1)
+            throw new ArgumentOutOfRangeException(nameof(opacity));
+        if (opacity == 0) return;
+        if (opacity == 1)
+        {
+            replay();
+            return;
+        }
+
+        LogicalBounds area = ToLocalPixels(bounds).Intersect(_clip);
+        if (area.Width <= 0 || area.Height <= 0) return;
+
+        LayerRegion region = CreateRegion(area);
+        IGpuLayer source = _surface.CreateLayer(region.Width, region.Height);
+        ReplayToLayer(source, region, replay);
+        DrawComposite(source, null, null, region, opacity, null);
+    }
+
+    public void DrawBlurGroup(BlurGroup group, Action<IControlDrawingContext> replay)
+    {
+        VerifyAccess();
+        ArgumentNullException.ThrowIfNull(replay);
+        if (_insideControl)
+            throw new InvalidOperationException("Blur groups must wrap complete control replays.");
+        ValidateBlurGroup(group);
+        if (group.Opacity == 0) return;
+        if (group.Opacity == 1 && group.FilterX == 0 && group.FilterY == 0 &&
+            group.BackdropX == 0 && group.BackdropY == 0)
+        {
+            replay(this);
+            return;
+        }
+
+        LogicalBounds area = ToLocalPixels(group.Bounds.Intersect(group.Clip)).Intersect(_clip);
+        if (area.Width <= 0 || area.Height <= 0) return;
+
+        LayerRegion region = CreateRegion(area);
+        LayerRegion sourceRegion = region;
+        if ((group.FilterX > 0 || group.FilterY > 0) && group.BackdropX == 0 && group.BackdropY == 0 &&
+            group.SourceBounds is { } sourceBounds)
+            sourceRegion = CreateRegion(ToLocalPixels(sourceBounds));
+        if (sourceRegion.Width <= 0 || sourceRegion.Height <= 0) return;
+        IGpuLayer source = _surface.CreateLayer(sourceRegion.Width, sourceRegion.Height);
+        ReplayToLayer(source, sourceRegion, () => replay(this));
+
+        if (group.FilterX > 0 || group.FilterY > 0)
+            source = BlurLayer(source, sourceRegion, group.FilterX, group.FilterY,
+                mirror: false, default);
+
+        if (sourceRegion != region && group.BackdropX == 0 && group.BackdropY == 0)
+        {
+            DrawComposite(source, null, null, sourceRegion, group.Opacity, null, clipOverride: area);
+            return;
+        }
+
+        IGpuLayer? backdrop = null;
+        IGpuLayer? original = null;
+        LogicalBounds? panelLocal = null;
+        LogicalBounds replacementClip = area;
+        if (group.BackdropClip is { } backdropClip)
+            replacementClip = ToLocalPixels(backdropClip).Intersect(area);
+        LogicalBounds panelBounds = ToLocalPixels(group.Panel.Bounds).Intersect(area).Intersect(replacementClip);
+        if ((group.BackdropX > 0 || group.BackdropY > 0) &&
+            panelBounds.Width > 0 && panelBounds.Height > 0)
+        {
+            original = _surface.CreateLayer(region.Width, region.Height);
+            _surface.CopyTarget(original, region.X - _targetOriginX, region.Y - _targetOriginY);
+            panelLocal = Offset(panelBounds, -region.X, -region.Y);
+            backdrop = BlurLayer(original, region, group.BackdropX, group.BackdropY,
+                mirror: true, panelLocal.Value);
+        }
+
+        DrawComposite(source, null, null, region, group.Opacity, null);
+        if (backdrop is not null && original is not null)
+        {
+            RoundedBoxContour roundedPanel = ToPixelContour(group.Panel, default);
+            DrawComposite(source, original, backdrop, region, group.Opacity, roundedPanel, panelLocal,
+                replacementClip);
+        }
+    }
+
+    public void DrawTransformed(LogicalBounds sourceInk, DisplayTransform transform, LogicalBounds hostClip,
+        Action<IControlDrawingContext> replay)
+    {
+        VerifyAccess();
+        ArgumentNullException.ThrowIfNull(replay);
+        if (_insideControl)
+            throw new InvalidOperationException("Transformed drawing must wrap complete control replays.");
+        if (!transform.IsInvertible || !double.IsFinite(transform.TranslateX) || !double.IsFinite(transform.TranslateY))
+            return;
+        if (sourceInk.Width <= 0 || sourceInk.Height <= 0) return;
+        if (transform.IsIdentity)
+        {
+            replay(this);
+            return;
+        }
+        if (transform.ScaleX == 1 && transform.ScaleY == 1)
+        {
+            ReplayTranslated(hostClip, transform.TranslateX, transform.TranslateY, replay);
+            return;
+        }
+
+        LogicalBounds visibleHost = hostClip.Intersect(ToLogicalBounds(_clip));
+        LogicalBounds sourceBounds = transform.InverseMap(visibleHost).Intersect(sourceInk);
+        if (sourceBounds.Width <= 0 || sourceBounds.Height <= 0) return;
+
+        LogicalBounds sourcePixels = DrawingPixelEdge.ToPixelBoundsOutwards(sourceBounds, _offsetX, _offsetY, _scale);
+        LayerRegion sourceRegion = CreateRegion(sourcePixels);
+        if (sourceRegion.Width <= 0 || sourceRegion.Height <= 0) return;
+        CheckTransformRegionSize(sourceRegion);
+
+        LogicalBounds croppedSource = ToLogicalBounds(new LogicalBounds(sourceRegion.X, sourceRegion.Y,
+            sourceRegion.Width, sourceRegion.Height));
+
+        LogicalBounds projected = transform.Map(sourceBounds).Intersect(hostClip)
+            .Intersect(ToLogicalBounds(_clip));
+        if (projected.Width <= 0 || projected.Height <= 0) return;
+        LogicalBounds outputClip = DrawingPixelEdge.ToPixelBounds(projected, _offsetX, _offsetY, _scale);
+        if (outputClip.Width <= 0 || outputClip.Height <= 0) return;
+
+        IGpuLayer source = _surface.CreateLayer(sourceRegion.Width, sourceRegion.Height);
+        ReplayToLayer(source, sourceRegion, () => replay(this));
+
+        (double startX, double startY) = transform.Map(croppedSource.X, croppedSource.Y);
+        (double endX, double endY) = transform.Map(croppedSource.Right, croppedSource.Bottom);
+        Vector4 transformedBounds = new(
+            (float)DrawingPixelEdge.Round(_offsetX + startX, _scale),
+            (float)DrawingPixelEdge.Round(_offsetY + startY, _scale),
+            (float)(DrawingPixelEdge.Round(_offsetX + endX, _scale) - DrawingPixelEdge.Round(_offsetX + startX, _scale)),
+            (float)(DrawingPixelEdge.Round(_offsetY + endY, _scale) - DrawingPixelEdge.Round(_offsetY + startY, _scale)));
+        var pass = new GpuLayerPass(Offset(transformedBounds, -_targetOriginX, -_targetOriginY),
+            ToVector(Offset(outputClip, -_targetOriginX, -_targetOriginY)), new Vector4(0, 0, -1, -1),
+            Vector4.Zero, Vector4.Zero,
+            new Vector4(_targetWidth, _targetHeight, sourceRegion.Width, sourceRegion.Height),
+            new Vector4(0, 1, 0, 0), Vector4.Zero);
+        _surface.DrawLayer(in pass, source);
+    }
+
+    private void ReplayTranslated(LogicalBounds hostClip, double translateX, double translateY,
+        Action<IControlDrawingContext> replay)
+    {
+        double previousOffsetX = _offsetX;
+        double previousOffsetY = _offsetY;
+        LogicalBounds previousClip = _clip;
+        _clip = _clip.Intersect(DrawingPixelEdge.ToPixelBounds(hostClip, previousOffsetX, previousOffsetY, _scale));
+        _offsetX += translateX;
+        _offsetY += translateY;
+        try
+        {
+            replay(this);
+        }
+        finally
+        {
+            _offsetX = previousOffsetX;
+            _offsetY = previousOffsetY;
+            _clip = previousClip;
+        }
     }
 
     public void FillRectangle(LogicalBounds bounds, RgbColor colour) =>
@@ -132,12 +317,11 @@ internal sealed class GpuDrawingContext : GlyphDrawingContext, IControlDrawingCo
         if (IsVisible(pixelArea, pixelClip, _roundedClip))
             Submit(pixelArea, colour, clip: pixelClip);
     }
-    protected override void DrawGlyph(GlyphBitmap bitmap, int left, int top, RgbColor colour, LogicalBounds clip)
+    protected override void DrawGlyph(GlyphBitmap bitmap, int left, int top, RgbaColor colour, LogicalBounds clip)
     {
         LogicalBounds area = new(left, top, bitmap.Width, bitmap.Height);
         if (IsVisible(area, clip, _roundedClip))
-            Submit(area, new RgbaColor(colour.R, colour.G, colour.B, byte.MaxValue),
-                glyph: bitmap, clip: clip);
+            Submit(area, colour, glyph: bitmap, clip: clip);
     }
 
     private void Submit(LogicalBounds area, RgbaColor colour, float radius = 0, float borderWidth = 0,
@@ -147,10 +331,14 @@ internal sealed class GpuDrawingContext : GlyphDrawingContext, IControlDrawingCo
         int sourceWidth = glyph?.Width ?? image?.Width ?? 0;
         int sourceHeight = glyph?.Height ?? image?.Height ?? 0;
         float mode = image is not null ? 2 : glyph is not null ? 1 : 0;
+        LogicalBounds targetArea = Offset(area, -_targetOriginX, -_targetOriginY);
+        LogicalBounds targetClip = Offset(clip ?? _clip, -_targetOriginX, -_targetOriginY);
+        RoundedBoxContour? targetRoundedClip = _roundedClip is { } rounded
+            ? Offset(rounded, -_targetOriginX, -_targetOriginY) : null;
         if (_roundedClipBands is not { } bands)
         {
-            var draw = new GpuDrawParameters(area, colour, clip ?? _clip, _roundedClip,
-                _viewportWidth, _viewportHeight, radius, borderWidth, border, mode, bottom,
+            var draw = new GpuDrawParameters(targetArea, colour, targetClip, targetRoundedClip,
+                _targetWidth, _targetHeight, radius, borderWidth, border, mode, bottom,
                 sourceWidth, sourceHeight);
             _surface.Draw(in draw, glyph, image);
             return;
@@ -160,8 +348,9 @@ internal sealed class GpuDrawingContext : GlyphDrawingContext, IControlDrawingCo
         {
             LogicalBounds bandClip = (clip ?? _clip).Intersect(band);
             if (!area.Intersects(bandClip)) continue;
-            var bandDraw = new GpuDrawParameters(area, colour, bandClip, null,
-                _viewportWidth, _viewportHeight, radius, borderWidth, border, mode, bottom,
+            var bandDraw = new GpuDrawParameters(targetArea, colour,
+                Offset(bandClip, -_targetOriginX, -_targetOriginY), null,
+                _targetWidth, _targetHeight, radius, borderWidth, border, mode, bottom,
                 sourceWidth, sourceHeight);
             _surface.Draw(in bandDraw, glyph, image);
         }
@@ -183,6 +372,153 @@ internal sealed class GpuDrawingContext : GlyphDrawingContext, IControlDrawingCo
             clip = clip.Intersect(contour.Bounds);
         return area.Intersects(clip);
     }
+
+    private static void ValidateBlurGroup(BlurGroup group)
+    {
+        if (!double.IsFinite(group.FilterX) || group.FilterX < 0 || !double.IsFinite(group.FilterY) || group.FilterY < 0 ||
+            !double.IsFinite(group.BackdropX) || group.BackdropX < 0 || !double.IsFinite(group.BackdropY) || group.BackdropY < 0 ||
+            !double.IsFinite(group.Opacity) || group.Opacity is < 0 or > 1)
+            throw new ArgumentOutOfRangeException(nameof(group));
+    }
+
+    private LayerRegion CreateRegion(LogicalBounds bounds)
+    {
+        if (bounds.Width <= 0 || bounds.Height <= 0)
+            return default;
+        int left = checked((int)bounds.X);
+        int top = checked((int)bounds.Y);
+        int right = checked((int)bounds.Right);
+        int bottom = checked((int)bounds.Bottom);
+        return new LayerRegion(left, top, checked(right - left), checked(bottom - top));
+    }
+
+    private static void CheckTransformRegionSize(LayerRegion region)
+    {
+        if (region.Width > MaximumTransformLayerEdge || region.Height > MaximumTransformLayerEdge ||
+            (long)region.Width * region.Height > MaximumTransformLayerPixels)
+            throw new InvalidOperationException("The visible transformed source exceeds the bounded GPU layer size.");
+    }
+
+    private void ReplayToLayer(IGpuLayer layer, LayerRegion region, Action replay)
+    {
+        IGpuLayer? previousTarget = _target;
+        int previousOriginX = _targetOriginX;
+        int previousOriginY = _targetOriginY;
+        int previousWidth = _targetWidth;
+        int previousHeight = _targetHeight;
+        LogicalBounds previousClip = _clip;
+        _surface.SetTarget(layer, clear: true);
+        _target = layer;
+        _targetOriginX = region.X;
+        _targetOriginY = region.Y;
+        _targetWidth = region.Width;
+        _targetHeight = region.Height;
+        _clip = new LogicalBounds(region.X, region.Y, region.Width, region.Height);
+        try
+        {
+            replay();
+        }
+        finally
+        {
+            _surface.SetTarget(previousTarget, clear: false);
+            _target = previousTarget;
+            _targetOriginX = previousOriginX;
+            _targetOriginY = previousOriginY;
+            _targetWidth = previousWidth;
+            _targetHeight = previousHeight;
+            _clip = previousClip;
+        }
+    }
+
+    private IGpuLayer BlurLayer(IGpuLayer source, LayerRegion region,
+        double sigmaX, double sigmaY, bool mirror, LogicalBounds mirrorBounds)
+    {
+        IGpuLayer current = source;
+        if (sigmaX > 0)
+            current = BlurAxis(current, region, horizontal: true, sigmaX, mirror, mirrorBounds);
+        if (sigmaY > 0)
+            current = BlurAxis(current, region, horizontal: false, sigmaY, mirror, mirrorBounds);
+        return current;
+    }
+
+    private IGpuLayer BlurAxis(IGpuLayer source, LayerRegion region, bool horizontal, double sigma,
+        bool mirror, LogicalBounds mirrorBounds)
+    {
+        IGpuLayer destination = _surface.CreateLayer(region.Width, region.Height);
+        _surface.SetTarget(destination, clear: true);
+        try
+        {
+            var bounds = new Vector4(0, 0, region.Width, region.Height);
+            float shaderSigma = (float)Math.Min(sigma * _scale, 1e20);
+            var pass = new GpuLayerPass(bounds, bounds, new Vector4(0, 0, -1, -1),
+                Vector4.Zero, Vector4.Zero,
+                new Vector4(region.Width, region.Height, region.Width, region.Height),
+                new Vector4(horizontal ? 1 : 2, 1, shaderSigma, mirror ? 1 : 0),
+                mirror ? ToVector(mirrorBounds) : Vector4.Zero);
+            _surface.DrawLayer(in pass, source);
+        }
+        finally
+        {
+            _surface.SetTarget(_target, clear: false);
+        }
+        return destination;
+    }
+
+    private void DrawComposite(IGpuLayer source, IGpuLayer? original, IGpuLayer? backdrop,
+        LayerRegion region, double opacity, RoundedBoxContour? roundedClip,
+        LogicalBounds? mirrorBoundsSource = null, LogicalBounds? clipOverride = null)
+    {
+        LogicalBounds bounds = new(region.X, region.Y, region.Width, region.Height);
+        LogicalBounds clip = _clip.Intersect(clipOverride ?? bounds);
+        Vector4 mirrorBounds = mirrorBoundsSource is { } sourceBounds ? ToVector(sourceBounds) : Vector4.Zero;
+        var pass = CreatePass(bounds, clip, roundedClip, region.Width, region.Height,
+            backdrop is null ? 0 : 3, opacity, 0, false, mirrorBounds,
+            _targetWidth, _targetHeight);
+        _surface.DrawLayer(in pass, source, original, backdrop);
+    }
+
+    private GpuLayerPass CreatePass(LogicalBounds bounds, LogicalBounds clip,
+        RoundedBoxContour? rounded, int sourceWidth, int sourceHeight,
+        int mode, double opacity, double sigma, bool mirror, Vector4 mirrorBounds,
+        int targetWidth, int targetHeight)
+    {
+        Vector4 roundedBounds = rounded is { } value
+            ? ToVector(Offset(value.Bounds, -_targetOriginX, -_targetOriginY))
+            : new Vector4(0, 0, -1, -1);
+        Vector4 clipTop = rounded is { } top
+            ? new Vector4((float)top.TopLeft.Horizontal, (float)top.TopLeft.Vertical,
+                (float)top.TopRight.Horizontal, (float)top.TopRight.Vertical)
+            : Vector4.Zero;
+        Vector4 clipBottom = rounded is { } bottom
+            ? new Vector4((float)bottom.BottomRight.Horizontal, (float)bottom.BottomRight.Vertical,
+                (float)bottom.BottomLeft.Horizontal, (float)bottom.BottomLeft.Vertical)
+            : Vector4.Zero;
+        return new GpuLayerPass(ToVector(Offset(bounds, -_targetOriginX, -_targetOriginY)),
+            ToVector(Offset(clip, -_targetOriginX, -_targetOriginY)), roundedBounds, clipTop, clipBottom,
+            new Vector4(targetWidth, targetHeight, sourceWidth, sourceHeight),
+            new Vector4(mode, (float)opacity, (float)sigma, mirror ? 1 : 0), mirrorBounds);
+    }
+
+    private static LogicalBounds Offset(LogicalBounds bounds, double x, double y) =>
+        new(bounds.X + x, bounds.Y + y, bounds.Width, bounds.Height);
+
+    private static RoundedBoxContour Offset(RoundedBoxContour contour, double x, double y) =>
+        contour with { Bounds = Offset(contour.Bounds, x, y) };
+
+    private static Vector4 ToVector(LogicalBounds bounds) =>
+        new((float)bounds.X, (float)bounds.Y, (float)bounds.Width, (float)bounds.Height);
+
+    private static Vector4 Offset(Vector4 bounds, float x, float y) =>
+        new(bounds.X + x, bounds.Y + y, bounds.Z, bounds.W);
+
+    private static LogicalBounds ToLogicalBounds(LogicalBounds pixels, double scale, double offsetX, double offsetY) =>
+        new(pixels.X / scale - offsetX, pixels.Y / scale - offsetY,
+            pixels.Width / scale, pixels.Height / scale);
+
+    private LogicalBounds ToLogicalBounds(LogicalBounds pixels) =>
+        ToLogicalBounds(pixels, _scale, _offsetX, _offsetY);
+
+    private readonly record struct LayerRegion(int X, int Y, int Width, int Height);
 
     private void VerifyAccess()
     {

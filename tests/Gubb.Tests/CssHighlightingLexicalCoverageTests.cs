@@ -7,8 +7,8 @@ namespace Gubb.Tests;
 [TestFixture]
 public sealed class CssHighlightingLexicalCoverageTests
 {
-    private static readonly RgbColor Fallback = new(1, 2, 3);
-    private static readonly RgbColor LightString = new(0x8f, 0x1d, 0x14);
+    private static readonly RgbaColor Fallback = new(1, 2, 3, 255);
+    private static readonly RgbaColor LightString = new(0x8f, 0x1d, 0x14, 255);
 
     [TestCase(TextEditorHighlightingPalette.Light, "#075e45", "#8f1d14", "#004f9e")]
     [TestCase(TextEditorHighlightingPalette.Dark, "#8be3ad", "#ff9f9f", "#6aa8ff")]
@@ -32,7 +32,7 @@ public sealed class CssHighlightingLexicalCoverageTests
     {
         const string commentText = "/* unfinished\n\"unfinished\n\"closed\"";
         TextEditorHighlightingSnapshot commentSnapshot = Snapshot(commentText, TextEditorHighlightingPalette.Light);
-        RgbColor comment = ParseHex("#075e45");
+        RgbaColor comment = ParseHex("#075e45");
 
         Assert.That(commentSnapshot.Diagnostic, Is.Null);
         Assert.That(commentSnapshot.GetForeground(0, Fallback), Is.EqualTo(comment));
@@ -53,7 +53,7 @@ public sealed class CssHighlightingLexicalCoverageTests
     {
         const string text = "{\u00a0color: red; Color: red; unknown: 1; display : flex}";
         TextEditorHighlightingSnapshot snapshot = Snapshot(text, palette);
-        RgbColor property = ParseHex(expectedColour);
+        RgbaColor property = ParseHex(expectedColour);
 
         Assert.That(snapshot.Diagnostic, Is.Null);
         Assert.That(snapshot.GetForeground(0, Fallback), Is.EqualTo(Fallback), "Opening punctuation is not part of a property-name range.");
@@ -73,7 +73,7 @@ public sealed class CssHighlightingLexicalCoverageTests
     {
         const string text = "12px 1.5em .75rem 50% 12pxx foo12px 12_px 12\u0301px 12\u200dpx";
         TextEditorHighlightingSnapshot snapshot = Snapshot(text, palette);
-        RgbColor length = ParseHex(expectedColour);
+        RgbaColor length = ParseHex(expectedColour);
 
         Assert.That(snapshot.Diagnostic, Is.Null);
         Assert.That(snapshot.GetForeground(text.IndexOf("12px", StringComparison.Ordinal), Fallback), Is.EqualTo(length));
@@ -118,9 +118,9 @@ public sealed class CssHighlightingLexicalCoverageTests
         const string text = "@media screen { @supports (display:grid) { .card { --payload: { inner: 2px; }; background: url(icon.png); content: \"bad\n; width: 12px; } } }";
         TextEditorHighlightingSnapshot snapshot = Snapshot(text, palette);
         var expected = Enumerable.Repeat(Fallback, text.Length).ToArray();
-        RgbColor property = ParseHex(propertyColour);
-        RgbColor literal = ParseHex(stringColour);
-        RgbColor length = ParseHex(lengthColour);
+        RgbaColor property = ParseHex(propertyColour);
+        RgbaColor literal = ParseHex(stringColour);
+        RgbaColor length = ParseHex(lengthColour);
 
         AddExpectedRange(text, expected, "@media", property);
         AddExpectedRange(text, expected, "@supports", property);
@@ -154,10 +154,10 @@ public sealed class CssHighlightingLexicalCoverageTests
         const string text = "{ c\\6flor: \"a\\\r\nb\\\fc\"; /*\0*/ width: 12😀px; height: 12\uD800px; }";
         TextEditorHighlightingSnapshot snapshot = Snapshot(text, TextEditorHighlightingPalette.Light);
         var expected = Enumerable.Repeat(Fallback, text.Length).ToArray();
-        RgbColor property = ParseHex("#004f9e");
-        RgbColor literal = ParseHex("#8f1d14");
-        RgbColor comment = ParseHex("#075e45");
-        RgbColor length = ParseHex("#9c2f00");
+        RgbaColor property = ParseHex("#004f9e");
+        RgbaColor literal = ParseHex("#8f1d14");
+        RgbaColor comment = ParseHex("#075e45");
+        RgbaColor length = ParseHex("#9c2f00");
 
         AddExpectedRange(text, expected, "c\\6flor", property);
         AddExpectedRange(text, expected, "\"a\\\r\nb\\\fc\"", literal);
@@ -190,10 +190,10 @@ public sealed class CssHighlightingLexicalCoverageTests
     private static TextEditorHighlightingSnapshot Snapshot(string text, TextEditorHighlightingPalette palette) =>
         TextEditorHighlighting.GetBuiltIn(TextEditorLanguage.Css, palette).CreateSnapshot(text);
 
-    private static RgbColor ParseHex(string value) => new(
-        Convert.ToByte(value[1..3], 16), Convert.ToByte(value[3..5], 16), Convert.ToByte(value[5..7], 16));
+    private static RgbaColor ParseHex(string value) => new(
+        Convert.ToByte(value[1..3], 16), Convert.ToByte(value[3..5], 16), Convert.ToByte(value[5..7], 16), 255);
 
-    private static void AddExpectedRange(string text, RgbColor[] expected, string marker, RgbColor colour)
+    private static void AddExpectedRange(string text, RgbaColor[] expected, string marker, RgbaColor colour)
     {
         int start = text.IndexOf(marker, StringComparison.Ordinal);
         Assert.That(start, Is.GreaterThanOrEqualTo(0), $"Expected marker '{marker}' in the authored fixture.");
@@ -204,7 +204,7 @@ public sealed class CssHighlightingLexicalCoverageTests
         }
     }
 
-    private static void AssertRanges(string text, TextEditorHighlightingSnapshot snapshot, RgbColor[] expected)
+    private static void AssertRanges(string text, TextEditorHighlightingSnapshot snapshot, RgbaColor[] expected)
     {
         for (int position = 0; position < text.Length; position++)
             Assert.That(snapshot.GetForeground(position, Fallback), Is.EqualTo(expected[position]),
@@ -213,7 +213,7 @@ public sealed class CssHighlightingLexicalCoverageTests
             "The end-exclusive source position remains fallback.");
     }
 
-    private static void AssertPropertyName(string text, TextEditorHighlightingSnapshot snapshot, string name, RgbColor property)
+    private static void AssertPropertyName(string text, TextEditorHighlightingSnapshot snapshot, string name, RgbaColor property)
     {
         int start = text.IndexOf(name, StringComparison.Ordinal);
         Assert.That(snapshot.GetForeground(start, Fallback), Is.EqualTo(property), $"'{name}' is a declaration name regardless of vocabulary or case.");

@@ -9,13 +9,16 @@ internal sealed unsafe class VulkanDrawPipelines : IDisposable
     private readonly Device _device;
     private readonly RenderPass _renderPass;
     private readonly DescriptorSetLayout _atlasLayout;
+    private readonly DescriptorSetLayout _backdropLayout;
 
-    internal VulkanDrawPipelines(Vk vk, Device device, RenderPass renderPass, DescriptorSetLayout atlasLayout)
+    internal VulkanDrawPipelines(Vk vk, Device device, RenderPass renderPass, DescriptorSetLayout atlasLayout,
+        DescriptorSetLayout backdropLayout = default)
     {
         _vk = vk;
         _device = device;
         _renderPass = renderPass;
         _atlasLayout = atlasLayout;
+        _backdropLayout = backdropLayout;
         try
         {
             Create();
@@ -28,8 +31,12 @@ internal sealed unsafe class VulkanDrawPipelines : IDisposable
     }
 
     internal PipelineLayout PipelineLayout { get; private set; }
+    internal PipelineLayout BackdropPipelineLayout { get; private set; }
     internal Pipeline RectanglePipeline { get; private set; }
     internal Pipeline GlyphPipeline { get; private set; }
+    internal Pipeline PremultipliedRectanglePipeline { get; private set; }
+    internal Pipeline BlurPipeline { get; private set; }
+    internal Pipeline BackdropGroupPipeline { get; private set; }
 
     private void Create()
     {
@@ -48,14 +55,35 @@ internal sealed unsafe class VulkanDrawPipelines : IDisposable
         PipelineLayout = pipelineLayout;
         VulkanRenderer.Check(layoutResult, "create rectangle pipeline layout");
 
+        if (_backdropLayout.Handle != 0)
+        {
+            DescriptorSetLayout backdropLayout = _backdropLayout;
+            var backdropLayoutCreate = new PipelineLayoutCreateInfo
+            {
+                SType = StructureType.PipelineLayoutCreateInfo,
+                SetLayoutCount = 1,
+                PSetLayouts = &backdropLayout,
+                PushConstantRangeCount = 1,
+                PPushConstantRanges = &pushConstants
+            };
+            Result backdropLayoutResult = _vk.CreatePipelineLayout(_device, &backdropLayoutCreate, null,
+                out PipelineLayout backdropPipelineLayout);
+            BackdropPipelineLayout = backdropPipelineLayout;
+            VulkanRenderer.Check(backdropLayoutResult, "create backdrop group pipeline layout");
+        }
+
         ShaderModule vertex = default;
         ShaderModule glyphVertex = default;
         ShaderModule fragment = default;
+        ShaderModule blurFragment = default;
+        ShaderModule backdropFragment = default;
         try
         {
             vertex = LoadShader("rectangle.vert.spv");
             glyphVertex = LoadShader("glyph.vert.spv");
             fragment = LoadShader("rectangle.frag.spv");
+            blurFragment = LoadShader("blur.frag.spv");
+            backdropFragment = LoadShader("backdrop.frag.spv");
             byte* entry = stackalloc byte[] { (byte)'m', (byte)'a', (byte)'i', (byte)'n', 0 };
             PipelineShaderStageCreateInfo* stages = stackalloc PipelineShaderStageCreateInfo[2];
             stages[0] = new PipelineShaderStageCreateInfo
@@ -108,6 +136,7 @@ internal sealed unsafe class VulkanDrawPipelines : IDisposable
                 AlphaBlendOp = BlendOp.Add,
                 ColorWriteMask = ColorComponentFlags.RBit | ColorComponentFlags.GBit | ColorComponentFlags.BBit | ColorComponentFlags.ABit
             };
+            PipelineColorBlendAttachmentState straightBlendAttachment = blendAttachment;
             var blend = new PipelineColorBlendStateCreateInfo
             {
                 SType = StructureType.PipelineColorBlendStateCreateInfo,
@@ -139,8 +168,57 @@ internal sealed unsafe class VulkanDrawPipelines : IDisposable
                 BasePipelineIndex = -1
             };
             Result rectangleResult = _vk.CreateGraphicsPipelines(_device, default, 1, &pipeline, null, out Pipeline rectanglePipeline);
+            try { VulkanRenderer.Check(rectangleResult, "create rectangle graphics pipeline"); }
+            catch { if (rectanglePipeline.Handle != 0) _vk.DestroyPipeline(_device, rectanglePipeline, null); throw; }
             RectanglePipeline = rectanglePipeline;
-            VulkanRenderer.Check(rectangleResult, "create rectangle graphics pipeline");
+
+            blendAttachment.SrcColorBlendFactor = BlendFactor.One;
+            blendAttachment.DstColorBlendFactor = BlendFactor.OneMinusSrcAlpha;
+            var premultipliedBlend = new PipelineColorBlendStateCreateInfo
+            {
+                SType = StructureType.PipelineColorBlendStateCreateInfo,
+                AttachmentCount = 1,
+                PAttachments = &blendAttachment
+            };
+            pipeline.PColorBlendState = &premultipliedBlend;
+            Result premultipliedResult = _vk.CreateGraphicsPipelines(_device, default, 1, &pipeline, null,
+                out Pipeline premultipliedPipeline);
+            try { VulkanRenderer.Check(premultipliedResult, "create premultiplied rectangle graphics pipeline"); }
+            catch { if (premultipliedPipeline.Handle != 0) _vk.DestroyPipeline(_device, premultipliedPipeline, null); throw; }
+            PremultipliedRectanglePipeline = premultipliedPipeline;
+
+            stages[1].Module = blurFragment;
+            pipeline.PStages = stages;
+            Result blurResult = _vk.CreateGraphicsPipelines(_device, default, 1, &pipeline, null, out Pipeline blurPipeline);
+            try { VulkanRenderer.Check(blurResult, "create blur graphics pipeline"); }
+            catch { if (blurPipeline.Handle != 0) _vk.DestroyPipeline(_device, blurPipeline, null); throw; }
+            BlurPipeline = blurPipeline;
+            blendAttachment = straightBlendAttachment;
+            pipeline.PColorBlendState = &blend;
+            stages[1].Module = fragment;
+
+            if (BackdropPipelineLayout.Handle != 0)
+            {
+                PipelineColorBlendAttachmentState backdropAttachment = straightBlendAttachment;
+                backdropAttachment.BlendEnable = false;
+                var backdropBlend = new PipelineColorBlendStateCreateInfo
+                {
+                    SType = StructureType.PipelineColorBlendStateCreateInfo,
+                    AttachmentCount = 1,
+                    PAttachments = &backdropAttachment
+                };
+                pipeline.Layout = BackdropPipelineLayout;
+                pipeline.PColorBlendState = &backdropBlend;
+                stages[1].Module = backdropFragment;
+                Result backdropResult = _vk.CreateGraphicsPipelines(_device, default, 1, &pipeline, null,
+                    out Pipeline backdropGroupPipeline);
+                try { VulkanRenderer.Check(backdropResult, "create backdrop group graphics pipeline"); }
+                catch { if (backdropGroupPipeline.Handle != 0) _vk.DestroyPipeline(_device, backdropGroupPipeline, null); throw; }
+                BackdropGroupPipeline = backdropGroupPipeline;
+                pipeline.Layout = PipelineLayout;
+                pipeline.PColorBlendState = &blend;
+                stages[1].Module = fragment;
+            }
 
             var binding = new VertexInputBindingDescription
             {
@@ -163,12 +241,15 @@ internal sealed unsafe class VulkanDrawPipelines : IDisposable
             };
             stages[0].Module = glyphVertex;
             Result glyphResult = _vk.CreateGraphicsPipelines(_device, default, 1, &pipeline, null, out Pipeline glyphPipeline);
+            try { VulkanRenderer.Check(glyphResult, "create prepared glyph graphics pipeline"); }
+            catch { if (glyphPipeline.Handle != 0) _vk.DestroyPipeline(_device, glyphPipeline, null); throw; }
             GlyphPipeline = glyphPipeline;
-            VulkanRenderer.Check(glyphResult, "create prepared glyph graphics pipeline");
         }
         finally
         {
             if (fragment.Handle != 0) _vk.DestroyShaderModule(_device, fragment, null);
+            if (blurFragment.Handle != 0) _vk.DestroyShaderModule(_device, blurFragment, null);
+            if (backdropFragment.Handle != 0) _vk.DestroyShaderModule(_device, backdropFragment, null);
             if (glyphVertex.Handle != 0) _vk.DestroyShaderModule(_device, glyphVertex, null);
             if (vertex.Handle != 0) _vk.DestroyShaderModule(_device, vertex, null);
         }
@@ -199,9 +280,17 @@ internal sealed unsafe class VulkanDrawPipelines : IDisposable
     {
         if (RectanglePipeline.Handle != 0) _vk.DestroyPipeline(_device, RectanglePipeline, null);
         RectanglePipeline = default;
+        if (PremultipliedRectanglePipeline.Handle != 0) _vk.DestroyPipeline(_device, PremultipliedRectanglePipeline, null);
+        PremultipliedRectanglePipeline = default;
         if (GlyphPipeline.Handle != 0) _vk.DestroyPipeline(_device, GlyphPipeline, null);
         GlyphPipeline = default;
+        if (BlurPipeline.Handle != 0) _vk.DestroyPipeline(_device, BlurPipeline, null);
+        BlurPipeline = default;
+        if (BackdropGroupPipeline.Handle != 0) _vk.DestroyPipeline(_device, BackdropGroupPipeline, null);
+        BackdropGroupPipeline = default;
         if (PipelineLayout.Handle != 0) _vk.DestroyPipelineLayout(_device, PipelineLayout, null);
         PipelineLayout = default;
+        if (BackdropPipelineLayout.Handle != 0) _vk.DestroyPipelineLayout(_device, BackdropPipelineLayout, null);
+        BackdropPipelineLayout = default;
     }
 }

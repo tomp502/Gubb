@@ -107,7 +107,7 @@ public partial class ListBox : UiElement
             return className == FileChooserRowClassName && Decoration is not null || base.HasFrameworkSelectorClass(className);
         }
 
-        internal override RgbColor? CaptureFocusOutlineFarEdge()
+        internal override RgbaColor? CaptureFocusOutlineFarEdge()
         {
             if (Decoration is null || Effective(StyleProperties.Appearance) != ControlAppearance.None ||
                 Effective(StyleProperties.Outline) is not { Width: > 0 } || Effective(StyleProperties.OutlineOffset) >= 0 ||
@@ -115,13 +115,13 @@ public partial class ListBox : UiElement
                 farEdge.Value is not { } colour ||
                 DrawingStyleCapture.IsAuthored(this, StyleProperties.Outline) &&
                 !DrawingStyleCapture.IsAuthored(this, StyleProperties.FileChooserRowFarEdgeColor)) return null;
-            return colour;
+            return new RgbaColor(colour.R, colour.G, colour.B, byte.MaxValue);
 
             T Effective<T>(StyleProperty<T> property) =>
                 TryGetEffectiveStyle(property, out EffectiveStyle<T> value) ? value.Value : property.InitialValue;
         }
 
-        internal override ButtonLeadingArtwork? GetLeadingArtwork(RgbColor? foreground)
+        internal override ButtonLeadingArtwork? GetLeadingArtwork(RgbaColor? foreground)
         {
             if (Decoration is not { } kind) return null;
             StyleProperty<IconImage?> imageProperty = kind == ListBoxRowDecorationKind.File
@@ -159,12 +159,12 @@ public partial class ListBox : UiElement
 
         internal override UiElement? PassiveInputOwner => this;
 
-        internal override LogicalBounds ClipOwnedLayoutChildren(LogicalBounds contentBounds, LogicalBounds inheritedClip)
+        internal override LogicalBounds? GetOwnedLayoutChildClip(LogicalBounds contentBounds)
         {
             double checkSlot = CheckState.HasValue ? CheckMarkerGeometry.SlotWidth(contentBounds.Width) : 0;
             var contentArea = new LogicalBounds(contentBounds.X + checkSlot, contentBounds.Y,
                 Math.Max(0, contentBounds.Width - checkSlot), contentBounds.Height);
-            return inheritedClip.Intersect(contentArea);
+            return contentArea;
         }
 
         internal override bool TryGetIntrinsicContentWidths(

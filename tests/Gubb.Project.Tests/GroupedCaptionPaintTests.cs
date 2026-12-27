@@ -57,10 +57,10 @@ public sealed class GroupedCaptionPaintTests
         Assert.That(copiedPaint.Images, Has.Length.EqualTo(3));
         CapturedIcon[] stockArtwork =
             [stockPalette.Minimise.GlyphImage!.Value, stockPalette.Maximise.GlyphImage!.Value, stockPalette.Close.GlyphImage!.Value];
-        RgbColor[] stockTints = [stockPalette.Minimise.Glyph, stockPalette.Maximise.Glyph, stockPalette.Close.Glyph];
+        RgbaColor[] stockTints = [stockPalette.Minimise.Glyph, stockPalette.Maximise.Glyph, stockPalette.Close.Glyph];
         CapturedIcon[] copiedArtwork =
             [copiedPalette.Minimise.GlyphImage!.Value, copiedPalette.Maximise.GlyphImage!.Value, copiedPalette.Close.GlyphImage!.Value];
-        RgbColor[] copiedTints = [copiedPalette.Minimise.Glyph, copiedPalette.Maximise.Glyph, copiedPalette.Close.Glyph];
+        RgbaColor[] copiedTints = [copiedPalette.Minimise.Glyph, copiedPalette.Maximise.Glyph, copiedPalette.Close.Glyph];
         for (int index = 0; index < stockPaint.Images.Length; index++)
         {
             AssertArtwork(stockPaint.Images[index], stockArtwork[index], stockTints[index]);
@@ -75,7 +75,7 @@ public sealed class GroupedCaptionPaintTests
 
         LogicalBounds maximise = UiFrameChromeLayout.ButtonBounds(2, width, border, titleHeight, CaptionLayout.Grouped);
         PixelBounds seam = new((int)maximise.X, (int)maximise.Y, 1, (int)maximise.Height);
-        RgbColor winningSeam = stockPalette.Maximise.Border!.Value.Left!.Value.Color;
+        RgbaColor winningSeam = stockPalette.Maximise.Border!.Value.Left!.Value.Color;
         Assert.That(stockPaint.Fills.Count(fill => fill.Bounds == seam && Matches(fill, winningSeam)), Is.EqualTo(1),
             "The right-hand slot owns the shared vertical seam for the full straight slot height.");
 
@@ -88,6 +88,55 @@ public sealed class GroupedCaptionPaintTests
         AssertArtwork(restoreArtwork, restorePalette.Maximise.GlyphImage!.Value, restorePalette.Maximise.Glyph);
         Assert.That(AlphaMask(restoreArtwork), Is.Not.EqualTo(AlphaMask(normalMaximiseArtwork)),
             "The maximised state selects the authored Restore silhouette rather than Maximise.");
+    }
+
+    [Test]
+    public void Grouped_translucent_border_paints_the_shared_seam_once()
+    {
+        const double width = 500, height = 300, border = 2, titleHeight = 32;
+        StyleSheet sheet = CompileStyleSheet("""
+            .gubb-frame { -gubb-caption-layout: grouped; }
+            .gubb-frame-button {
+              color: #f0f5f9; background-color: #526f89;
+              border-width: 1px; border-style: solid; border-color: #d04080a0;
+            }
+            .gubb-frame-button.gubb-frame-maximise { border-right-color: #e02010ff; }
+            .gubb-frame-button.gubb-frame-close { border-left-color: #10d02000; }
+            """);
+        using var sampler = new FrameThemeSampler();
+        FrameThemePalette palette = sampler.Sample([sheet], UiNativeTargetKind.Win32, active: true,
+            hovered: 0, pressed: 0, contentWidth: width, contentHeight: height);
+        RgbaColor ordinaryBorder = new(208, 64, 128, 160);
+        RgbaColor previousRight = new(224, 32, 16, 255);
+        RgbaColor transparentNextLeft = new(16, 208, 32, 0);
+        Assert.That(palette.CaptionLayout, Is.EqualTo(CaptionLayout.Grouped));
+        Assert.That(palette.Maximise.Border?.Right?.Color, Is.EqualTo(previousRight));
+        Assert.That(palette.Close.Border?.Left?.Color, Is.EqualTo(transparentNextLeft));
+
+        UiGeometrySnapshot geometry = Geometry(width, height, border, titleHeight, palette,
+            UiFrameCaptionPolicy.Standard);
+        using var drawing = new VulkanDrawingContext(1, 0, 0, new LogicalBounds(0, 0, width, height));
+        UiFrameDrawing.DrawFrame(drawing, geometry, geometry.Frame!);
+
+        LogicalBounds close = UiFrameChromeLayout.ButtonBounds(3, width, border, titleHeight, CaptionLayout.Grouped);
+        int secondSeamX = (int)close.X;
+        int secondSeamY = (int)(close.Y + close.Height / 2);
+        VulkanFill[] secondSeamPaint = drawing.Operations.OfType<VulkanFill>().Where(fill =>
+            (Matches(fill, transparentNextLeft) || Matches(fill, previousRight)) &&
+            fill.Bounds.X <= secondSeamX && fill.Bounds.X + fill.Bounds.Width > secondSeamX &&
+            fill.Bounds.Y <= secondSeamY && fill.Bounds.Y + fill.Bounds.Height > secondSeamY).ToArray();
+        Assert.That(secondSeamPaint, Has.Length.EqualTo(1));
+        Assert.That(Matches(secondSeamPaint[0], transparentNextLeft), Is.True,
+            "The present transparent Close left edge suppresses the opaque previous-right fallback at the second seam.");
+
+        int cornerX = (int)close.X;
+        int cornerY = (int)close.Y;
+        VulkanFill[] cornerPaint = drawing.Operations.OfType<VulkanFill>().Where(fill =>
+            (Matches(fill, ordinaryBorder) || Matches(fill, transparentNextLeft)) &&
+            fill.Bounds.X <= cornerX && fill.Bounds.X + fill.Bounds.Width > cornerX &&
+            fill.Bounds.Y <= cornerY && fill.Bounds.Y + fill.Bounds.Height > cornerY).ToArray();
+        Assert.That(cornerPaint, Has.Length.EqualTo(1),
+            "The Close top/left overlap has one border submission at the button corner.");
     }
 
     [Test]
@@ -130,7 +179,7 @@ public sealed class GroupedCaptionPaintTests
         LogicalBounds maximise = UiFrameChromeLayout.ButtonBounds(2, width, border, titleHeight, CaptionLayout.Grouped);
         int seamX = FramePixelEdge.Round(maximise.X, scale);
         int seamY = FramePixelEdge.Round(maximise.Y + maximise.Height / 2, scale);
-        RgbColor seamColour = palette.Maximise.Border!.Value.Left!.Value.Color;
+        RgbaColor seamColour = palette.Maximise.Border!.Value.Left!.Value.Color;
         VulkanFill[] seamPaint = drawing.Operations.OfType<VulkanFill>().Where(fill =>
             fill.Bounds.X == seamX && fill.Bounds.Y <= seamY && fill.Bounds.Y + fill.Bounds.Height > seamY &&
             Matches(fill, seamColour)).ToArray();
@@ -223,16 +272,16 @@ public sealed class GroupedCaptionPaintTests
             CaptionLayout: palette.CaptionLayout));
     }
 
-    private static bool Matches(VulkanFill fill, RgbColor colour) =>
+    private static bool Matches(VulkanFill fill, RgbaColor colour) =>
         Math.Abs(fill.R - colour.R / 255f) < 1e-6f && Math.Abs(fill.G - colour.G / 255f) < 1e-6f &&
-        Math.Abs(fill.B - colour.B / 255f) < 1e-6f;
+        Math.Abs(fill.B - colour.B / 255f) < 1e-6f && Math.Abs(fill.A - colour.A / 255f) < 1e-6f;
 
     private static VulkanImageDraw[] ImagesWithin(IEnumerable<VulkanImageDraw> images, LogicalBounds bounds) =>
         images.Where(image => image.Bounds.X >= bounds.X - 1 && image.Bounds.Y >= bounds.Y - 1 &&
             image.Bounds.X + image.Bounds.Width <= bounds.Right + 1 &&
             image.Bounds.Y + image.Bounds.Height <= bounds.Bottom + 1).ToArray();
 
-    private static void AssertArtwork(VulkanImageDraw actual, CapturedIcon expected, RgbColor tint)
+    private static void AssertArtwork(VulkanImageDraw actual, CapturedIcon expected, RgbaColor tint)
     {
         byte[] pixels = actual.Source.RgbaPixels.ToArray();
         int width = Math.Max(1, (int)Math.Ceiling(actual.Bounds.Width));

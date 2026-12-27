@@ -66,7 +66,7 @@ public sealed class PriorityLayoutGeometryTests
         root.AddChild(container);
 
         new StyleResolver().Update(root);
-        InlineTextPreparer measureEmptyInline = (_, _, fontSize, width, _, _, _) =>
+        InlineTextPreparer measureEmptyInline = (_, _, fontSize, width, _, _, _, _) =>
             new PreparedInlineTextLayout(new PreparedTextLayout(fontSize, width, 0, Array.Empty<PreparedTextLine>()),
                 new Dictionary<int, IReadOnlyList<LogicalBounds>>());
         var layout = BlockLayout.Calculate(root, new LogicalBounds(0, 0, 200, 40), null, measureEmptyInline);

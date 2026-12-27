@@ -81,14 +81,14 @@ public class ProgressBar : Control
         RgbaColor? track = TryGetEffectiveStyle(StyleProperties.BackgroundColor, out EffectiveStyle<RgbaColor?> background)
             ? background.Value : GetUnresolvedFrameworkBackground();
         bool hasFillStyle = TryGetEffectiveStyle(StyleProperties.ProgressFillColor, out EffectiveStyle<RgbColor?> fillStyle);
-        RgbColor fill = hasFillStyle && fillStyle.Value is { } selectedFill
-            ? selectedFill
-            : TryGetEffectiveStyle(StyleProperties.Color, out EffectiveStyle<RgbColor> colour)
+        RgbaColor fill = hasFillStyle && fillStyle.Value is { } selectedFill
+            ? new RgbaColor(selectedFill.R, selectedFill.G, selectedFill.B, byte.MaxValue)
+            : TryGetEffectiveStyle(StyleProperties.Color, out EffectiveStyle<RgbaColor> colour)
                 ? colour.Value : FrameworkStyleDefaults.ProgressBarUnresolvedFillColorValue;
-        double radius = TryGetEffectiveStyle(StyleProperties.BorderRadius, out EffectiveStyle<double> borderRadius)
-            ? borderRadius.Value : FrameworkStyleDefaults.ProgressBarRadius.Value.Value;
-        CssVerticalGradient? gradient = TryGetEffectiveStyle(StyleProperties.ProgressFillImage,
-            out EffectiveStyle<CssVerticalGradient?> fillImage) ? fillImage.Value : null;
+        BorderRadii fallbackRadii = new(FrameworkStyleDefaults.ProgressBarRadius.Value.Value);
+        BorderRadii radii = DrawingStyleCapture.GetBorderRadii(this, fallbackRadii);
+        CssGradient? gradient = TryGetEffectiveStyle(StyleProperties.ProgressFillImage,
+            out EffectiveStyle<CssGradient?> fillImage) ? fillImage.Value : null;
         if (gradient is not null && fillImage.Source.Origin == StyleOrigin.Theme &&
             (DrawingStyleCapture.IsAuthored(this, StyleProperties.ProgressFillColor) ||
              DrawingStyleCapture.HasAuthoredColourReset(this, StyleProperties.ProgressFillColor) ||
@@ -109,21 +109,21 @@ public class ProgressBar : Control
         }
 
         return new ProgressBarDrawing(_value, _mode == ProgressBarMode.Indeterminate, segmentPosition,
-            context.SeparateBlockDecoration ? null : track, radius, fill, gradient);
+            context.SeparateBlockDecoration ? null : track, radii, fill, gradient);
     }
 }
 
 internal sealed record ProgressBarDrawing(int Value, bool IsIndeterminate, double? SegmentPosition,
-    RgbaColor? TrackColour, double Radius, RgbColor FillColour, CssVerticalGradient? FillGradient) : ControlDrawing
+    RgbaColor? TrackColour, BorderRadii Radii, RgbaColor FillColour, CssGradient? FillGradient) : ControlDrawing
 {
     internal override bool RequestsNextFrame => SegmentPosition is not null;
+    internal double Radius => Radii.IsUniform ? Radii.TopLeft : 0;
 
     internal override void Draw(IControlDrawingContext context, double width, double height)
     {
         if (!double.IsFinite(width) || !double.IsFinite(height) || width <= 0 || height <= 0) return;
-        double radius = double.IsFinite(Radius) ? Math.Clamp(Radius, 0, Math.Min(width, height) / 2) : 0;
         if (TrackColour is { } trackColour)
-            context.DrawRoundedBox(new LogicalBounds(0, 0, width, height), radius, trackColour, 0, null, null);
+            RoundedBoxPainter.DrawBackground(context, new LogicalBounds(0, 0, width, height), Radii, trackColour);
         double fillX = 0;
         double fillWidth;
         if (IsIndeterminate)
@@ -136,12 +136,22 @@ internal sealed record ProgressBarDrawing(int Value, bool IsIndeterminate, doubl
             fillWidth = width * (Math.Clamp(Value, 0, 100) / 100d);
         }
         if (fillWidth <= 0) return;
-        double fillRadius = Math.Min(radius, Math.Min(fillWidth, height) / 2);
+        var fillBounds = new LogicalBounds(fillX, 0, fillWidth, height);
+        if (Radii.IsUniform)
+        {
+            double radius = Math.Min(Radii.TopLeft, Math.Min(width, height) / 2);
+            double fillRadius = Math.Min(radius, Math.Min(fillWidth, height) / 2);
+            if (FillGradient is { } uniformGradient)
+                GradientPainter.Draw(context, uniformGradient, fillX, 0, fillWidth, height, fillRadius);
+            else
+                context.DrawRoundedBox(fillBounds, fillRadius, FillColour, 0, null, null);
+            return;
+        }
+
+        RoundedBoxContour fillContour = RoundedBoxContour.FromRadii(fillBounds, Radii);
         if (FillGradient is { } gradient)
-            GradientPainter.DrawVertical(context, gradient, fillX, 0, fillWidth, height, fillRadius);
+            GradientPainter.Draw(context, gradient, fillContour);
         else
-            context.DrawRoundedBox(new LogicalBounds(fillX, 0, fillWidth, height),
-                fillRadius,
-                new RgbaColor(FillColour.R, FillColour.G, FillColour.B, byte.MaxValue), 0, null, null);
+            RoundedBoxPainter.FillContour(context, fillContour, FillColour, context.PixelScale);
     }
 }

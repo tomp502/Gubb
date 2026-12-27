@@ -467,7 +467,7 @@ public sealed class BlockLayoutCoverageTests
         var custom = new MeasuredControl();
         UiElement following = Block(height: 10);
         PreparedTextLayout PrepareText(string text, string? family, double fontSize, double availableWidth,
-            FontWeight weight = FontWeight.Normal)
+            FontWeight weight = default, TextSpacing spacing = default)
         {
             int lineCount = Math.Max(1, (int)Math.Ceiling(text.Length * 10d / availableWidth));
             PreparedTextLine[] lines = Enumerable.Range(0, lineCount)
@@ -568,7 +568,7 @@ public sealed class BlockLayoutCoverageTests
         root.AddChild(parent);
 
         PreparedInlineTextLayout PrepareInline(IReadOnlyList<InlineTextRun> runs, string? family, double fontSize,
-            double width, TextAlignment alignment, WhiteSpaceMode whiteSpace, FontWeight weight = FontWeight.Normal) =>
+            double width, TextAlignment alignment, WhiteSpaceMode whiteSpace, FontWeight weight = default, TextSpacing spacing = default) =>
             new(new PreparedTextLayout(fontSize, width, 10,
                 [new PreparedTextLine(8, Array.Empty<PreparedGlyph>(), 10)]),
                 new Dictionary<int, IReadOnlyList<LogicalBounds>>());
@@ -1801,7 +1801,7 @@ public sealed class BlockLayoutCoverageTests
     }
 
     private static TextContentMetrics MeasureWords(string text, string? family, double size, bool wrap,
-        FontWeight weight = FontWeight.Normal, object? requestIdentity = null, bool includeBaseline = false)
+        FontWeight weight = default, object? requestIdentity = null, bool includeBaseline = false, TextSpacing spacing = default)
     {
         string[] words = text.Split(' ', StringSplitOptions.RemoveEmptyEntries);
         double min = words.Length == 0 ? 0 : words.Max(word => word.Length * 10d);
@@ -1810,7 +1810,7 @@ public sealed class BlockLayoutCoverageTests
     }
 
     private static TextContentMetrics MeasureWithBaselines(string text, string? family, double size, bool wrap,
-        FontWeight weight = FontWeight.Normal, object? requestIdentity = null, bool includeBaseline = false)
+        FontWeight weight = default, object? requestIdentity = null, bool includeBaseline = false, TextSpacing spacing = default)
     {
         double width = text.Length * size / 2;
         TextBaselineMetrics? baseline = includeBaseline

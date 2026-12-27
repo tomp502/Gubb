@@ -10,7 +10,7 @@ internal static class DrawingStyleCapture
 {
     internal static void RejectUnsupportedGradient(UiElement element, string role)
     {
-        if (!element.TryGetEffectiveStyle(StyleProperties.BackgroundImage, out EffectiveStyle<CssVerticalGradient?> image) ||
+        if (!element.TryGetEffectiveStyle(StyleProperties.BackgroundImage, out EffectiveStyle<CssGradient?> image) ||
             image.Value is null) return;
         string source = image.Source.Selector is { Length: > 0 } selector
             ? $"winning selector '{selector}'" : $"winning origin '{image.Source.Origin}'";
@@ -22,8 +22,8 @@ internal static class DrawingStyleCapture
     {
         RgbaColor? background = GetEffective(element, StyleProperties.BackgroundColor);
         bool hasBackgroundImage = element.TryGetEffectiveStyle(StyleProperties.BackgroundImage,
-            out EffectiveStyle<CssVerticalGradient?> image);
-        CssVerticalGradient? backgroundImage = hasBackgroundImage
+            out EffectiveStyle<CssGradient?> image);
+        CssGradient? backgroundImage = hasBackgroundImage
             ? image.Value : StyleProperties.BackgroundImage.InitialValue;
         if (hasBackgroundImage &&
             image.Source.Origin == StyleOrigin.Theme &&
@@ -35,7 +35,8 @@ internal static class DrawingStyleCapture
         {
             backgroundImage = null;
         }
-        RgbColor foreground = GetEffective(element, StyleProperties.Color);
+        RgbaColor foreground = GetEffective(element, StyleProperties.Color);
+        BorderRadii radii = GetBorderRadii(element);
         CapturedBorderEdge left = CaptureEdge(element, foreground, LayoutProperties.BorderLeftWidth,
             LayoutProperties.BorderLeftStyle, LayoutProperties.BorderLeftColor);
         CapturedBorderEdge right = CaptureEdge(element, foreground, LayoutProperties.BorderRightWidth,
@@ -44,31 +45,31 @@ internal static class DrawingStyleCapture
             LayoutProperties.BorderTopStyle, LayoutProperties.BorderTopColor);
         CapturedBorderEdge bottom = CaptureEdge(element, foreground, LayoutProperties.BorderBottomWidth,
             LayoutProperties.BorderBottomStyle, LayoutProperties.BorderBottomColor);
-        InsetBoxShadow? shadow = GetEffective(element, StyleProperties.BoxShadow);
+        BoxShadow? shadow = GetEffective(element, StyleProperties.BoxShadow);
         bool hasBorder = left.Width > 0 || right.Width > 0 || top.Width > 0 || bottom.Width > 0;
-        if (element is not Button && background is null && backgroundImage is null && !hasBorder && shadow is not { Spread: > 0 })
+        if (element is not Button && background is null && backgroundImage is null && !hasBorder && shadow is null)
             return null;
         CapturedBoxDecoration decoration = new CapturedBoxDecoration(background, left, right, top, bottom,
-            GetEffective(element, StyleProperties.BorderRadius), shadow, backgroundImage);
+            radii, shadow, backgroundImage);
         if (element.Parent is UiElement parent)
             decoration = parent.AdjustChildBoxDecoration(element, decoration, layoutSnapshot, borderBounds);
         hasBorder = decoration.Left.Width > 0 || decoration.Right.Width > 0 ||
             decoration.Top.Width > 0 || decoration.Bottom.Width > 0;
-        return decoration.Background is null && decoration.BackgroundImage is null && !hasBorder && decoration.Shadow is not { Spread: > 0 }
+        return decoration.Background is null && decoration.BackgroundImage is null && !hasBorder && decoration.Shadow is null
             ? null : decoration;
 
     }
 
     internal static DrawingSurfaceCapture CaptureDrawingSurface(UiElement element, in LayoutBox layoutBox)
     {
-        double radius = GetEffective(element, StyleProperties.BorderRadius);
-        if (radius <= 0) return new DrawingSurfaceCapture(null, null);
+        BorderRadii radii = GetBorderRadii(element);
+        if (!radii.IsRounded) return new DrawingSurfaceCapture(null, null);
 
         LogicalBounds borderBounds = layoutBox.BorderBox;
         LogicalBounds paddingBounds = layoutBox.PaddingBox;
         LogicalBounds contentBounds = layoutBox.ContentBox;
-        RoundedBoxContour border = RoundedBoxContour.FromUniformRadius(
-            new LogicalBounds(0, 0, borderBounds.Width, borderBounds.Height), radius);
+        RoundedBoxContour border = RoundedBoxContour.FromRadii(
+            new LogicalBounds(0, 0, borderBounds.Width, borderBounds.Height), radii);
         RoundedBoxContour contentClip = border.Inset(
             paddingBounds.X - borderBounds.X, paddingBounds.Y - borderBounds.Y,
             Math.Max(0, borderBounds.Right - paddingBounds.Right),
@@ -84,9 +85,9 @@ internal static class DrawingStyleCapture
 
     internal static RoundedBoxContour? CaptureEditorDragClip(UiElement element, LogicalBounds borderBounds)
     {
-        double radius = GetEffective(element, StyleProperties.BorderRadius);
-        if (radius <= 0) return null;
-        RgbColor foreground = GetEffective(element, StyleProperties.Color);
+        BorderRadii radii = GetBorderRadii(element);
+        if (!radii.IsRounded) return null;
+        RgbaColor foreground = GetEffective(element, StyleProperties.Color);
         CapturedBorderEdge left = CaptureEdge(element, foreground, LayoutProperties.BorderLeftWidth,
             LayoutProperties.BorderLeftStyle, LayoutProperties.BorderLeftColor);
         CapturedBorderEdge right = CaptureEdge(element, foreground, LayoutProperties.BorderRightWidth,
@@ -95,33 +96,39 @@ internal static class DrawingStyleCapture
             LayoutProperties.BorderTopStyle, LayoutProperties.BorderTopColor);
         CapturedBorderEdge bottom = CaptureEdge(element, foreground, LayoutProperties.BorderBottomWidth,
             LayoutProperties.BorderBottomStyle, LayoutProperties.BorderBottomColor);
-        return RoundedBoxContour.FromUniformRadius(
-                new LogicalBounds(0, 0, borderBounds.Width, borderBounds.Height), radius)
+        return RoundedBoxContour.FromRadii(
+                new LogicalBounds(0, 0, borderBounds.Width, borderBounds.Height), radii)
             .Inset(left.Width, top.Width, right.Width, bottom.Width);
     }
+
+    internal static BorderRadii GetBorderRadii(UiElement element, BorderRadii fallback = default) => new(
+        GetEffective(element, StyleProperties.BorderTopLeftRadius, fallback.TopLeft),
+        GetEffective(element, StyleProperties.BorderTopRightRadius, fallback.TopRight),
+        GetEffective(element, StyleProperties.BorderBottomRightRadius, fallback.BottomRight),
+        GetEffective(element, StyleProperties.BorderBottomLeftRadius, fallback.BottomLeft));
 
     internal static RoundedBoxContour? CaptureEditorTextClip(RoundedBoxContour? contentContour,
         double privateFrameWidth) => contentContour is { } contour
             ? contour.Inset(privateFrameWidth, privateFrameWidth, privateFrameWidth, privateFrameWidth)
             : null;
 
-    internal static CapturedBorderEdge CaptureEdge(UiElement element, RgbColor foreground,
+    internal static CapturedBorderEdge CaptureEdge(UiElement element, RgbaColor foreground,
         StyleProperty<LayoutLength> widthProperty, StyleProperty<LayoutBorderStyle> styleProperty,
-        StyleProperty<RgbColor?> colourProperty)
+        StyleProperty<RgbaColor?> colourProperty)
     {
         if (GetEffective(element, styleProperty) != LayoutBorderStyle.Solid)
             return new CapturedBorderEdge(0, null);
         LayoutLength width = GetEffective(element, widthProperty);
         if (width.Kind != LayoutLengthKind.Pixels)
             throw new InvalidOperationException($"Resolved '{widthProperty.Name}' must be an explicit pixel width for a solid border.");
-        RgbColor colour = GetEffective(element, colourProperty) ?? foreground;
+        RgbaColor colour = GetEffective(element, colourProperty) ?? foreground;
         return new CapturedBorderEdge(width.Value, colour);
     }
 
     internal static CapturedBoxDecoration? CaptureRangeThumbImage(UiElement element,
-        StyleProperty<CssVerticalGradient?> property)
+        StyleProperty<CssGradient?> property)
     {
-        if (!element.TryGetEffectiveStyle(property, out EffectiveStyle<CssVerticalGradient?> effective) ||
+        if (!element.TryGetEffectiveStyle(property, out EffectiveStyle<CssGradient?> effective) ||
             effective.Value is not { } image ||
             effective.Source.Origin == StyleOrigin.Theme && SuppressSuppliedRangeDecoration(element))
             return null;
@@ -188,7 +195,8 @@ internal static class DrawingStyleCapture
         CapturedIcon? markImage = null;
         bool explicitForeground = IsAuthored(element, StyleProperties.Color);
         bool explicitBorder = HasAuthoredBorder(element);
-        bool explicitRadius = IsAuthored(element, StyleProperties.BorderRadius);
+        bool explicitRadius = IsAuthored(element, StyleProperties.BorderRadius) ||
+            StyleProperties.BorderRadiusCorners.Any(property => IsAuthored(element, property));
         bool appearanceNone = element.TryGetEffectiveStyle(StyleProperties.Appearance, out EffectiveStyle<ControlAppearance> appearance) &&
             appearance.Value == ControlAppearance.None && IsAuthored(element, StyleProperties.Appearance);
         bool canDrawFace = !explicitBorder && !explicitRadius && !appearanceNone;
@@ -196,17 +204,22 @@ internal static class DrawingStyleCapture
             (radioMarkUsesFaceSlot ? face.HasValue : face.HasValue || mark.HasValue || menuMark.HasValue);
         if (hasMarkImage && markImageStyle.Value is { } sourceImage)
         {
-            RgbColor tint = explicitForeground || markImageUsesForeground ? GetEffective(element, StyleProperties.Color) :
-                markUsesFaceSlot && radioMarkUsesFaceSlot ? mark ?? edge ?? GetEffective(element, StyleProperties.Color) :
-                markUsesFaceSlot ? menuMark ?? mark ?? GetEffective(element, StyleProperties.Color) : GetEffective(element, StyleProperties.Color);
+            RgbaColor foreground = GetEffective(element, StyleProperties.Color);
+            RgbColor? explicitTint = markUsesFaceSlot && radioMarkUsesFaceSlot
+                ? mark ?? edge
+                : markUsesFaceSlot ? menuMark ?? mark : null;
+            RgbaColor tint = !explicitForeground && !markImageUsesForeground && explicitTint is { } selected
+                ? new RgbaColor(selected.R, selected.G, selected.B, byte.MaxValue)
+                : foreground;
             markImage = sourceImage.Capture(tint, markImageStyle.Source.Origin == StyleOrigin.Framework);
         }
         if (face is null && edge is null && farEdge is null && mark is null && menuMark is null && !hasMarkImage) return null;
+        double markerRadius = GetEffective(element, StyleProperties.CheckBoxMarkerRadius);
 
         bool explicitBackground = HasPresentedBackground(element);
         return new ChoiceArtworkState(face, edge, farEdge, mark, menuMark,
             explicitChoiceGeometry, markUsesFaceSlot,
-            explicitBackground, explicitForeground, explicitBorder, explicitRadius, appearanceNone, markImage, hasMarkImage);
+            explicitBackground, explicitForeground, explicitBorder, explicitRadius, appearanceNone, markImage, hasMarkImage, markerRadius);
     }
 
     internal static bool UsesCompiledButtonFace(UiElement element) =>
@@ -225,22 +238,19 @@ internal static class DrawingStyleCapture
     {
         if (element.TryGetEffectiveStyle(StyleProperties.BackgroundColor, out EffectiveStyle<RgbaColor?> presented) &&
             IsDirectlyPresented(presented.Source.Origin)) return true;
-        return element.TryGetUnanimatedStyleBoxed(StyleProperties.BackgroundColor, out IEffectiveStyle stored) &&
-            stored is EffectiveStyle<RgbaColor?> background && background.AuthoredColourReset;
+        return HasAuthoredColourReset(element, StyleProperties.BackgroundColor);
     }
 
-    internal static bool HasAuthoredColourReset(UiElement element, IStyleProperty property) =>
-        element.TryGetUnanimatedStyleBoxed(property, out IEffectiveStyle stored) && stored switch
-        {
-            EffectiveStyle<RgbaColor?> background => background.AuthoredColourReset,
-            EffectiveStyle<RgbColor?> nullableColour => nullableColour.AuthoredColourReset,
-            EffectiveStyle<RgbColor> colour => colour.AuthoredColourReset,
-            _ => false
-        };
+    internal static bool HasAuthoredColourReset<T>(UiElement element, StyleProperty<T> property) =>
+        element.TryGetUnanimatedStyleBoxed(property, out IEffectiveStyle stored) &&
+        stored is EffectiveStyle<T> effective && effective.AuthoredColourReset;
 
     private static bool IsDirectlyPresented(StyleOrigin origin) =>
         origin is StyleOrigin.Author or StyleOrigin.Inline or StyleOrigin.Local or StyleOrigin.Transition;
 
     internal static T GetEffective<T>(UiElement element, StyleProperty<T> property) =>
         element.TryGetEffectiveStyle(property, out EffectiveStyle<T> effective) ? effective.Value : property.InitialValue;
+
+    internal static T GetEffective<T>(UiElement element, StyleProperty<T> property, T fallback) =>
+        element.TryGetEffectiveStyle(property, out EffectiveStyle<T> effective) ? effective.Value : fallback;
 }

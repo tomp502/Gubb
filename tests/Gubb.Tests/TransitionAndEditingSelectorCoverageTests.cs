@@ -36,9 +36,9 @@ public sealed class TransitionPresentationCoverageTests
         Assert.That(layoutCalls, Is.EqualTo(1));
         Assert.That(repeated.VisualSerial, Is.EqualTo(initial.VisualSerial));
 
-        RgbColor authored = new(32, 119, 181);
+        RgbaColor authored = new(32, 119, 181, 255);
         root.SetStyleSheets([new StyleSheet([new StyleRule("button",
-            new StyleDeclaration<RgbColor>(StyleProperties.Color, StyleValue<RgbColor>.From(authored)))])]);
+            new StyleDeclaration<RgbaColor>(StyleProperties.Color, StyleValue<RgbaColor>.From(authored)))])]);
         coordinator.Update(viewport, layout);
         Assert.That(layoutCalls, Is.EqualTo(2));
         using ControlFrame styled = coordinator.Capture();
@@ -48,7 +48,7 @@ public sealed class TransitionPresentationCoverageTests
         Assert.That(styled.VisualSerial, Is.GreaterThan(repeated.VisualSerial));
 
         root.SetStyleSheets([new StyleSheet([new StyleRule("button",
-            new StyleDeclaration<RgbColor>(StyleProperties.Color, StyleValue<RgbColor>.From(authored)),
+            new StyleDeclaration<RgbaColor>(StyleProperties.Color, StyleValue<RgbaColor>.From(authored)),
             new StyleDeclaration<VisibilityMode>(StyleProperties.Visibility,
                 StyleValue<VisibilityMode>.From(VisibilityMode.Hidden)))])]);
         coordinator.Update(viewport, layout);
@@ -65,19 +65,51 @@ public sealed class TransitionPresentationCoverageTests
         var (root, element, resolver) = RadiusFixture();
         element.AddClass("from");
         root.AddChild(element); resolver.Update(root);
-        element.CommitBorderRadiusUpdate(element.BuildBorderRadiusUpdate(0, At(0), rendered: true, null));
+        CommitRadiusUpdate(element, 0, At(0));
         element.SetClasses(["to"]); resolver.Update(root);
 
-        var start = element.BuildBorderRadiusUpdate(0, At(0), rendered: true, null);
-        element.CommitBorderRadiusUpdate(start);
+        CommitRadiusUpdate(element, 0, At(0));
         AssertRadius(element, 0, StyleOrigin.Transition);
-        var middle = element.BuildBorderRadiusFrame(At(0.5), null);
-        element.CommitBorderRadiusFrame(middle);
+        CommitRadiusFrame(element, At(0.5));
         AssertRadius(element, 5, StyleOrigin.Transition);
-        var end = element.BuildBorderRadiusFrame(At(1), null);
-        element.CommitBorderRadiusFrame(end);
+        CommitRadiusFrame(element, At(1));
         AssertRadius(element, 10, StyleOrigin.Author);
         Assert.That(element.HasActiveBorderRadiusTransition, Is.False);
+    }
+
+    [Test]
+    public void CornerRadiusTransitionsSampleEachTargetIndependently()
+    {
+        var root = new UiRoot();
+        root.SetThemeStyleSheets([]);
+        var element = new UiElement { Tag = "div" };
+        element.AddClass("from");
+        root.AddChild(element);
+        root.SetStyleSheets([new StyleSheet([
+            Rule(".from", StyleProperties.BorderTopLeftRadius, 0d),
+            Rule(".from", StyleProperties.BorderTopRightRadius, 0d),
+            Rule(".from", StyleProperties.BorderBottomRightRadius, 3d),
+            Rule(".from", StyleProperties.BorderBottomLeftRadius, 4d),
+            Rule(".to", StyleProperties.BorderTopLeftRadius, 10d),
+            Rule(".to", StyleProperties.BorderTopRightRadius, 20d),
+            Rule(".to", StyleProperties.BorderBottomRightRadius, 3d),
+            Rule(".to", StyleProperties.BorderBottomLeftRadius, 4d),
+            new StyleRule("div", new StyleDeclaration<TransitionList>(StyleProperties.Transition,
+                StyleValue<TransitionList>.From(new TransitionList(new TransitionEntry(TransitionProperty.BorderRadius, 1, TransitionEasing.Linear)))))
+        ])]);
+        var resolver = new StyleResolver();
+        resolver.Update(root);
+        var transitions = new RootPresentationTransitions(root);
+        transitions.Commit(transitions.CaptureBefore(At(0)), At(0));
+        element.SetClasses(["to"]);
+        resolver.Update(root);
+        var beforeChange = transitions.CaptureBefore(At(0));
+        transitions.Commit(beforeChange, At(0));
+
+        transitions.Advance(At(0.5));
+
+        AssertRadii(element, 5, 10, 3, 4);
+        Assert.That(element.HasActiveBorderRadiusTransition, Is.True);
     }
 
     [Test]
@@ -85,19 +117,19 @@ public sealed class TransitionPresentationCoverageTests
     {
         var (root, element, resolver) = RadiusFixture();
         element.AddClass("from"); root.AddChild(element); resolver.Update(root);
-        element.CommitBorderRadiusUpdate(element.BuildBorderRadiusUpdate(0, At(0), true, null));
+        CommitRadiusUpdate(element, 0, At(0));
         element.SetClasses(["to"]); resolver.Update(root);
-        element.CommitBorderRadiusUpdate(element.BuildBorderRadiusUpdate(0, At(0), true, null));
-        element.CommitBorderRadiusFrame(element.BuildBorderRadiusFrame(At(0.4), null));
+        CommitRadiusUpdate(element, 0, At(0));
+        CommitRadiusFrame(element, At(0.4));
         AssertRadius(element, 4, StyleOrigin.Transition);
 
         element.SetClasses(["from"]); resolver.Update(root);
-        var reverse = element.BuildBorderRadiusUpdate(4, At(0.4), true, null);
-        element.CommitBorderRadiusUpdate(reverse);
-        Assert.That(reverse.Transition.DurationSeconds, Is.EqualTo(0.4).Within(1e-9));
-        element.CommitBorderRadiusFrame(element.BuildBorderRadiusFrame(At(0.6), null));
+        var reverse = BuildRadiusCandidate(element, StyleProperties.BorderTopLeftRadius, 4, At(0.4));
+        CommitRadiusUpdate(element, 4, At(0.4));
+        Assert.That(reverse.Transition?.DurationSeconds, Is.EqualTo(0.4).Within(1e-9));
+        CommitRadiusFrame(element, At(0.6));
         AssertRadius(element, 2, StyleOrigin.Transition);
-        element.CommitBorderRadiusFrame(element.BuildBorderRadiusFrame(At(0.8), null));
+        CommitRadiusFrame(element, At(0.8));
         AssertRadius(element, 0, StyleOrigin.Author);
         Assert.That(element.HasActiveBorderRadiusTransition, Is.False);
     }
@@ -107,17 +139,17 @@ public sealed class TransitionPresentationCoverageTests
     {
         var (root, element, resolver) = RadiusFixture();
         element.AddClass("from"); root.AddChild(element); resolver.Update(root);
-        element.CommitBorderRadiusUpdate(element.BuildBorderRadiusUpdate(0, At(0), true, null));
+        CommitRadiusUpdate(element, 0, At(0));
         element.SetClasses(["to"]); resolver.Update(root);
-        element.CommitBorderRadiusUpdate(element.BuildBorderRadiusUpdate(0, At(0), true, null));
-        element.CommitBorderRadiusFrame(element.BuildBorderRadiusFrame(At(0.3), null));
+        CommitRadiusUpdate(element, 0, At(0));
+        CommitRadiusFrame(element, At(0.3));
         AssertRadius(element, 3, StyleOrigin.Transition);
 
         element.SetClasses(["third"]); resolver.Update(root);
-        var retarget = element.BuildBorderRadiusUpdate(3, At(0.3), true, null);
-        element.CommitBorderRadiusUpdate(retarget);
+        var retarget = BuildRadiusCandidate(element, StyleProperties.BorderTopLeftRadius, 3, At(0.3));
+        CommitRadiusUpdate(element, 3, At(0.3));
         Assert.That(retarget.Presentation!.Value.Value, Is.EqualTo(3).Within(1e-9));
-        element.CommitBorderRadiusFrame(element.BuildBorderRadiusFrame(At(0.8), null));
+        CommitRadiusFrame(element, At(0.8));
         AssertRadius(element, 11.5, StyleOrigin.Transition);
     }
 
@@ -130,18 +162,130 @@ public sealed class TransitionPresentationCoverageTests
         root.SetStyleSheets([new StyleSheet([
             Rule(".from", StyleProperties.BorderRadius, 0d),
             Rule(".to", StyleProperties.BorderRadius, 12d),
-            new StyleRule("div", new StyleDeclaration<BorderRadiusTransition>(StyleProperties.Transition,
-                StyleValue<BorderRadiusTransition>.From(BorderRadiusTransition.None)))
+            new StyleRule("div", new StyleDeclaration<TransitionList>(StyleProperties.Transition,
+                StyleValue<TransitionList>.From(TransitionList.None)))
         ])]);
         var resolver = new StyleResolver();
         element.AddClass("from"); resolver.Update(root);
-        element.CommitBorderRadiusUpdate(element.BuildBorderRadiusUpdate(0, At(0), true, null));
+        CommitRadiusUpdate(element, 0, At(0));
         element.SetClasses(["to"]); resolver.Update(root);
-        var candidate = element.BuildBorderRadiusUpdate(0, At(0.5), true, null);
-        element.CommitBorderRadiusUpdate(candidate);
+        var candidate = BuildRadiusCandidate(element, StyleProperties.BorderTopLeftRadius, 0, At(0.5));
+        CommitRadiusUpdate(element, 0, At(0.5));
 
         AssertRadius(element, 12, StyleOrigin.Author);
         Assert.That(element.HasActiveBorderRadiusTransition, Is.False);
+    }
+
+    [Test]
+    public void CornerRadiusCascadeKeepsInlineAndLocalOverridesIndependent()
+    {
+        var root = new UiRoot();
+        root.SetThemeStyleSheets([]);
+        var element = new UiElement { Tag = "div" };
+        element.AddClass("shape");
+        root.AddChild(element);
+        root.SetStyleSheets([new StyleSheet([
+            Rule(".shape", StyleProperties.BorderTopLeftRadius, 1d),
+            Rule(".shape", StyleProperties.BorderTopRightRadius, 2d),
+            Rule(".shape", StyleProperties.BorderBottomRightRadius, 3d),
+            Rule(".shape", StyleProperties.BorderBottomLeftRadius, 4d)
+        ])]);
+        var resolver = new StyleResolver();
+        resolver.Update(root);
+        AssertRadii(element, 1, 2, 3, 4);
+
+        element.LocalStyle.Set(StyleProperties.BorderTopRightRadius, 9d);
+        resolver.Update(root);
+        AssertRadii(element, 1, 9, 3, 4);
+        Assert.That(element.LocalStyle.Clear(StyleProperties.BorderTopRightRadius), Is.True);
+        resolver.Update(root);
+        AssertRadii(element, 1, 2, 3, 4);
+
+        element.LocalStyle.Set(StyleProperties.BorderRadius, 8d);
+        resolver.Update(root);
+        AssertRadii(element, 8, 8, 8, 8);
+        element.LocalStyle.Set(StyleProperties.BorderBottomLeftRadius, 6d);
+        resolver.Update(root);
+        AssertRadii(element, 8, 8, 8, 6);
+        Assert.That(element.LocalStyle.TryGet(StyleProperties.BorderRadius, out _), Is.False);
+        Assert.That(element.LocalStyle.Clear(StyleProperties.BorderRadius), Is.True);
+        resolver.Update(root);
+        AssertRadii(element, 1, 2, 3, 4);
+
+        element.InlineStyle.Set(StyleProperties.BorderTopLeftRadius, StyleValue<double>.From(12));
+        Assert.Throws<ArgumentOutOfRangeException>(() =>
+            element.InlineStyle.Set(StyleProperties.BorderRadius, StyleValue<double>.From(-1)));
+        StyleDeclaration<double> retainedTopLeft = element.InlineStyle.Declarations.OfType<StyleDeclaration<double>>()
+            .Single(declaration => ReferenceEquals(declaration.Property, StyleProperties.BorderTopLeftRadius));
+        Assert.That(retainedTopLeft.Value.Value, Is.EqualTo(12));
+
+        element.InlineStyle.Set(StyleProperties.BorderRadius, StyleValue<double>.From(5));
+        resolver.Update(root);
+        AssertRadii(element, 5, 5, 5, 5);
+        Assert.That(element.InlineStyle.Clear(StyleProperties.BorderTopRightRadius), Is.True);
+        resolver.Update(root);
+        AssertRadii(element, 5, 2, 5, 5);
+        Assert.That(element.InlineStyle.Clear(StyleProperties.BorderRadius), Is.True);
+        resolver.Update(root);
+        AssertRadii(element, 1, 2, 3, 4);
+    }
+
+    [Test]
+    public void UniformRadiusReadUsesTopLeftSourceAndMixedReadExplainsCorners()
+    {
+        var root = new UiRoot();
+        root.SetThemeStyleSheets([]);
+        var element = new UiElement { Tag = "div" };
+        root.AddChild(element);
+        root.SetStyleSheets([new StyleSheet([
+            Rule("div", StyleProperties.BorderTopLeftRadius, 4d),
+            Rule("div", StyleProperties.BorderTopRightRadius, 4d),
+            Rule("div", StyleProperties.BorderBottomRightRadius, 4d),
+            Rule("div", StyleProperties.BorderBottomLeftRadius, 4d)
+        ])]);
+        var resolver = new StyleResolver();
+        resolver.Update(root);
+
+        Assert.That(element.TryGetEffectiveStyle(StyleProperties.BorderRadius, out EffectiveStyle<double> uniform), Is.True);
+        Assert.That(uniform.Value, Is.EqualTo(4));
+        Assert.That(uniform.Source.DeclarationOrder, Is.EqualTo(0), "The uniform scalar read reports the top-left source.");
+
+        element.LocalStyle.Set(StyleProperties.BorderBottomLeftRadius, 7d);
+        resolver.Update(root);
+        Assert.That(element.TryGetEffectiveStyle(StyleProperties.BorderRadius, out _), Is.False);
+        Assert.Throws<InvalidOperationException>(() => resolver.GetEffective(element, StyleProperties.BorderRadius));
+    }
+
+    [Test]
+    public void CornerRadiusInheritUsesEachParentsEffectiveCorner()
+    {
+        var root = new UiRoot();
+        root.SetThemeStyleSheets([]);
+        var parent = new UiElement { Tag = "div" };
+        parent.AddClass("parent");
+        var child = new UiElement { Tag = "div" };
+        child.AddClass("child");
+        parent.AddChild(child);
+        root.AddChild(parent);
+        root.SetStyleSheets([new StyleSheet([
+            Rule(".parent", StyleProperties.BorderTopLeftRadius, 2d),
+            Rule(".parent", StyleProperties.BorderTopRightRadius, 3d),
+            Rule(".parent", StyleProperties.BorderBottomRightRadius, 4d),
+            Rule(".parent", StyleProperties.BorderBottomLeftRadius, 5d),
+            new StyleRule(".child",
+                new StyleDeclaration<double>(StyleProperties.BorderTopLeftRadius, StyleValue<double>.Inherit),
+                new StyleDeclaration<double>(StyleProperties.BorderBottomRightRadius, StyleValue<double>.Inherit))
+        ])]);
+        new StyleResolver().Update(root);
+
+        Assert.That(child.TryGetEffectiveStyle(StyleProperties.BorderTopLeftRadius, out EffectiveStyle<double> topLeft), Is.True);
+        Assert.That(topLeft.Value, Is.EqualTo(2));
+        Assert.That(topLeft.Source.Origin, Is.EqualTo(StyleOrigin.Inherited));
+        Assert.That(child.TryGetEffectiveStyle(StyleProperties.BorderBottomRightRadius, out EffectiveStyle<double> bottomRight), Is.True);
+        Assert.That(bottomRight.Value, Is.EqualTo(4));
+        Assert.That(bottomRight.Source.Origin, Is.EqualTo(StyleOrigin.Inherited));
+        Assert.That(child.TryGetEffectiveStyle(StyleProperties.BorderTopRightRadius, out EffectiveStyle<double> topRight), Is.True);
+        Assert.That(topRight.Value, Is.EqualTo(0), "The other corners keep their non-inherited initial values.");
     }
 
     [Test]
@@ -161,6 +305,516 @@ public sealed class TransitionPresentationCoverageTests
         Assert.That(element.TryGetEffectiveStyle(StyleProperties.BackgroundColor, out var settled), Is.True);
         Assert.That(settled.Value, Is.EqualTo(new RgbaColor(255, 0, 0, 255)));
         Assert.That(settled.Source.Origin, Is.EqualTo(StyleOrigin.Author));
+    }
+
+    [Test]
+    public void TransitionListSamplesRadiusAndBackgroundIndependentlyAndUsesLastMatchingEntry()
+    {
+        var root = new UiRoot();
+        root.SetThemeStyleSheets([]);
+        var element = new UiElement { Tag = "div" };
+        element.AddClass("from");
+        root.AddChild(element);
+        root.SetStyleSheets([new StyleSheet([
+            Rule(".from", StyleProperties.BorderRadius, 0d),
+            Rule(".to", StyleProperties.BorderRadius, 10d),
+            Rule(".from", StyleProperties.BackgroundColor, (RgbaColor?)new RgbaColor(0, 0, 255, 0)),
+            Rule(".to", StyleProperties.BackgroundColor, (RgbaColor?)new RgbaColor(255, 0, 0, 255)),
+            Rule("div", StyleProperties.Transition, new TransitionList(
+                new TransitionEntry(TransitionProperty.BorderRadius, 3, TransitionEasing.Linear),
+                new TransitionEntry(TransitionProperty.BackgroundColor, 2, TransitionEasing.Linear),
+                new TransitionEntry(TransitionProperty.BorderRadius, 1, TransitionEasing.Linear)))
+        ])]);
+        var resolver = new StyleResolver();
+        resolver.Update(root);
+        CommitRadiusUpdate(element, 0, At(0));
+        element.CommitBackgroundColorUpdate(element.BuildBackgroundColorUpdate(null, At(0), true, null));
+
+        element.SetClasses(["to"]);
+        resolver.Update(root);
+        CommitRadiusUpdate(element, 0, At(0));
+        element.CommitBackgroundColorUpdate(element.BuildBackgroundColorUpdate(new RgbaColor(0, 0, 255, 0), At(0), true, null));
+        CommitRadiusFrame(element, At(0.5));
+        var background = element.BuildBackgroundColorFrame(At(0.5), null);
+        element.CommitBackgroundColorFrame(background);
+
+        AssertRadius(element, 5, StyleOrigin.Transition);
+        Assert.That(background.Presentation!.Value.Value, Is.EqualTo(new RgbaColor(255, 0, 0, 64)));
+        Assert.That(element.HasActiveBorderRadiusTransition, Is.True);
+        Assert.That(element.HasActiveBackgroundColorTransition, Is.True);
+    }
+
+    [Test]
+    public void BorderColourTransitionKeepsItsClockOnUnrelatedCommitAndReversesToCurrentColour()
+    {
+        var root = new UiRoot();
+        root.SetThemeStyleSheets([]);
+        var element = new UiElement { Tag = "div" };
+        element.AddClass("from");
+        root.AddChild(element);
+        root.SetStyleSheets([new StyleSheet([
+            Rule(".from", StyleProperties.Color, new RgbaColor(0, 0, 255, 255)),
+            Rule(".to", StyleProperties.Color, new RgbaColor(255, 0, 0, 255)),
+            Rule(".to", LayoutProperties.BorderTopColor, (RgbaColor?)new RgbaColor(255, 0, 0, 255)),
+            Rule("div", StyleProperties.Transition, new TransitionList(
+                new TransitionEntry(TransitionProperty.BorderColor, 1, TransitionEasing.Linear)))
+        ])]);
+        var resolver = new StyleResolver();
+        resolver.Update(root);
+        var transitions = new RootPresentationTransitions(root);
+        transitions.Commit(transitions.CaptureBefore(At(0)), At(0));
+        Assert.That(element.TryGetEffectiveStyle(LayoutProperties.BorderTopColor, out var initial), Is.True);
+        Assert.That(initial.Value, Is.Null);
+
+        var beforeChange = transitions.CaptureBefore(At(0));
+        element.SetClasses(["to"]);
+        resolver.Update(root);
+        transitions.Commit(beforeChange, At(0));
+        transitions.Advance(At(0.4));
+        Assert.That(element.TryGetEffectiveStyle(LayoutProperties.BorderTopColor, out var middle), Is.True);
+        Assert.That(middle.Value, Is.EqualTo(new RgbaColor(102, 0, 153, 255)));
+        Assert.That(middle.Source.Origin, Is.EqualTo(StyleOrigin.Transition));
+
+        var beforeUnrelated = transitions.CaptureBefore(At(0.5));
+        element.AddClass("unrelated");
+        resolver.Update(root);
+        transitions.Commit(beforeUnrelated, At(0.5));
+        transitions.Advance(At(0.6));
+        Assert.That(element.TryGetEffectiveStyle(LayoutProperties.BorderTopColor, out var continued), Is.True);
+        Assert.That(continued.Value, Is.EqualTo(new RgbaColor(153, 0, 102, 255)));
+
+        var beforeReverse = transitions.CaptureBefore(At(0.6));
+        element.SetClasses(["from"]);
+        resolver.Update(root);
+        transitions.Commit(beforeReverse, At(0.6));
+        transitions.Advance(At(0.8));
+        Assert.That(element.TryGetEffectiveStyle(LayoutProperties.BorderTopColor, out var reversed), Is.True);
+        Assert.That(reversed.Value, Is.EqualTo(new RgbaColor(102, 0, 153, 255)));
+    }
+
+    [Test]
+    public void OpacityTransitionsFromItsPriorValueAndDoesNotFadeOnFirstStyleCommit()
+    {
+        var root = new UiRoot();
+        root.SetThemeStyleSheets([]);
+        var element = new UiElement { Tag = "div" };
+        element.AddClass("from");
+        root.AddChild(element);
+        root.SetStyleSheets([new StyleSheet([
+            Rule(".to", StyleProperties.Opacity, 0.5),
+            Rule("div", StyleProperties.Transition, new TransitionList(
+                new TransitionEntry(TransitionProperty.Opacity, 1, TransitionEasing.Linear)))
+        ])]);
+        var resolver = new StyleResolver();
+        resolver.Update(root);
+        var transitions = new RootPresentationTransitions(root);
+        transitions.Commit(transitions.CaptureBefore(At(0)), At(0));
+        Assert.That(element.TryGetEffectiveStyle(StyleProperties.Opacity, out var initial), Is.True);
+        Assert.That(initial.Value, Is.EqualTo(1));
+        Assert.That(initial.Source.Origin, Is.EqualTo(StyleOrigin.Initial));
+
+        var beforeChange = transitions.CaptureBefore(At(0));
+        element.SetClasses(["to"]);
+        resolver.Update(root);
+        transitions.Commit(beforeChange, At(0));
+        transitions.Advance(At(0.5));
+        Assert.That(element.TryGetEffectiveStyle(StyleProperties.Opacity, out var middle), Is.True);
+        Assert.That(middle.Value, Is.EqualTo(0.75).Within(1e-9));
+        Assert.That(middle.Source.Origin, Is.EqualTo(StyleOrigin.Transition));
+
+        transitions.Advance(At(1));
+        Assert.That(element.TryGetEffectiveStyle(StyleProperties.Opacity, out var end), Is.True);
+        Assert.That(end.Value, Is.EqualTo(0.5));
+        Assert.That(end.Source.Origin, Is.EqualTo(StyleOrigin.Author));
+        Assert.That(element.HasActiveOpacityTransition, Is.False);
+    }
+
+    [Test]
+    public void BoxShadowFadesFromNoneAndInsetChangesStayDiscrete()
+    {
+        var root = new UiRoot();
+        root.SetThemeStyleSheets([]);
+        var element = new UiElement { Tag = "div" };
+        element.AddClass("from");
+        root.AddChild(element);
+        BoxShadow shadow = new(8, 4, 12, 2, new RgbaColor(200, 40, 20, 255));
+        BoxShadow insetShadow = new(8, 4, 12, 2, new RgbaColor(200, 40, 20, 255), inset: true);
+        root.SetStyleSheets([new StyleSheet([
+            Rule(".to", StyleProperties.BoxShadow, (BoxShadow?)shadow),
+            Rule(".inset", StyleProperties.BoxShadow, (BoxShadow?)insetShadow),
+            Rule(".none", StyleProperties.BoxShadow, (BoxShadow?)null),
+            Rule("div", StyleProperties.Transition, new TransitionList(
+                new TransitionEntry(TransitionProperty.BoxShadow, 1, TransitionEasing.Linear)))
+        ])]);
+        var resolver = new StyleResolver();
+        resolver.Update(root);
+        var transitions = new RootPresentationTransitions(root);
+        transitions.Commit(transitions.CaptureBefore(At(0)), At(0));
+        Assert.That(element.TryGetEffectiveStyle(StyleProperties.BoxShadow, out var initial), Is.True);
+        Assert.That(initial.Value, Is.Null);
+
+        var beforeChange = transitions.CaptureBefore(At(0));
+        element.SetClasses(["to"]);
+        resolver.Update(root);
+        transitions.Commit(beforeChange, At(0));
+        transitions.Advance(At(0.5));
+        Assert.That(element.TryGetEffectiveStyle(StyleProperties.BoxShadow, out var middle), Is.True);
+        Assert.That(middle.Value, Is.Not.Null);
+        Assert.That(middle.Value!.Value.OffsetX, Is.EqualTo(4).Within(1e-9));
+        Assert.That(middle.Value.Value.Blur, Is.EqualTo(6).Within(1e-9));
+        Assert.That(middle.Source.Origin, Is.EqualTo(StyleOrigin.Transition));
+
+        var beforeInset = transitions.CaptureBefore(At(0.6));
+        element.SetClasses(["inset"]);
+        resolver.Update(root);
+        transitions.Commit(beforeInset, At(0.6));
+        Assert.That(element.TryGetEffectiveStyle(StyleProperties.BoxShadow, out var discrete), Is.True);
+        Assert.That(discrete.Value, Is.EqualTo(insetShadow));
+        Assert.That(discrete.Source.Origin, Is.EqualTo(StyleOrigin.Author));
+        Assert.That(element.HasActiveBoxShadowTransition, Is.False);
+
+        var beforeNone = transitions.CaptureBefore(At(0.7));
+        element.SetClasses(["none"]);
+        resolver.Update(root);
+        transitions.Commit(beforeNone, At(0.7));
+        transitions.Advance(At(0.9));
+        Assert.That(element.TryGetEffectiveStyle(StyleProperties.BoxShadow, out var insetFade), Is.True);
+        Assert.That(insetFade.Value, Is.Not.Null);
+        Assert.That(insetFade.Value!.Value.Inset, Is.True);
+        Assert.That(insetFade.Value.Value.OffsetX, Is.EqualTo(6.4).Within(1e-9));
+        Assert.That(insetFade.Source.Origin, Is.EqualTo(StyleOrigin.Transition));
+    }
+
+    [Test]
+    public void BorderColourShadowAndOpacityAdvanceIndependentlyOnTheSameRootClock()
+    {
+        var root = new UiRoot();
+        root.SetThemeStyleSheets([]);
+        var element = new UiElement { Tag = "div" };
+        element.AddClass("from");
+        root.AddChild(element);
+        BoxShadow shadow = new(10, 6, 8, 2, new RgbaColor(200, 40, 20, 255));
+        root.SetStyleSheets([new StyleSheet([
+            Rule(".from", StyleProperties.Color, new RgbaColor(0, 0, 255, 255)),
+            Rule(".from", StyleProperties.Opacity, 0.2),
+            Rule(".from", StyleProperties.BoxShadow, (BoxShadow?)null),
+            Rule(".to", StyleProperties.Color, new RgbaColor(255, 0, 0, 255)),
+            Rule(".to", LayoutProperties.BorderTopColor, (RgbaColor?)new RgbaColor(255, 0, 0, 255)),
+            Rule(".to", StyleProperties.Opacity, 0.8),
+            Rule(".to", StyleProperties.BoxShadow, (BoxShadow?)shadow),
+            Rule("div", StyleProperties.Transition, new TransitionList(
+                new TransitionEntry(TransitionProperty.BorderColor, 1, TransitionEasing.Linear),
+                new TransitionEntry(TransitionProperty.BoxShadow, 1, TransitionEasing.Linear),
+                new TransitionEntry(TransitionProperty.Opacity, 1, TransitionEasing.Linear)))
+        ])]);
+        var resolver = new StyleResolver();
+        resolver.Update(root);
+        var transitions = new RootPresentationTransitions(root);
+        transitions.Commit(transitions.CaptureBefore(At(0)), At(0));
+
+        var beforeChange = transitions.CaptureBefore(At(0));
+        element.SetClasses(["to"]);
+        resolver.Update(root);
+        transitions.Commit(beforeChange, At(0));
+        transitions.Advance(At(0.5));
+
+        Assert.That(element.TryGetEffectiveStyle(LayoutProperties.BorderTopColor, out var border), Is.True);
+        Assert.That(border.Value, Is.EqualTo(new RgbaColor(128, 0, 128, 255)));
+        Assert.That(element.TryGetEffectiveStyle(StyleProperties.BoxShadow, out var boxShadow), Is.True);
+        Assert.That(boxShadow.Value!.Value.OffsetX, Is.EqualTo(5).Within(1e-9));
+        Assert.That(element.TryGetEffectiveStyle(StyleProperties.Opacity, out var opacity), Is.True);
+        Assert.That(opacity.Value, Is.EqualTo(0.5).Within(1e-9));
+        Assert.That(element.HasActiveBorderColorTransition, Is.True);
+        Assert.That(element.HasActiveBoxShadowTransition, Is.True);
+        Assert.That(element.HasActiveOpacityTransition, Is.True);
+
+        var beforeRemoval = transitions.CaptureBefore(At(0.6));
+        root.SetStyleSheets([new StyleSheet([
+            Rule(".to", StyleProperties.Color, new RgbaColor(255, 0, 0, 255)),
+            Rule(".to", LayoutProperties.BorderTopColor, (RgbaColor?)new RgbaColor(255, 0, 0, 255)),
+            Rule(".to", StyleProperties.Opacity, 0.8),
+            Rule(".to", StyleProperties.BoxShadow, (BoxShadow?)shadow)
+        ])]);
+        resolver.Update(root);
+        transitions.Commit(beforeRemoval, At(0.6));
+        Assert.That(element.HasActiveBorderColorTransition, Is.False);
+        Assert.That(element.HasActiveBoxShadowTransition, Is.False);
+        Assert.That(element.HasActiveOpacityTransition, Is.False);
+    }
+
+    [Test]
+    public void DetachingElementClearsItsActiveOpacityPresentation()
+    {
+        var root = new UiRoot();
+        root.SetThemeStyleSheets([]);
+        var element = new UiElement { Tag = "div" };
+        element.AddClass("from");
+        root.AddChild(element);
+        root.SetStyleSheets([new StyleSheet([
+            Rule(".from", StyleProperties.Opacity, 0.2),
+            Rule(".to", StyleProperties.Opacity, 0.8),
+            Rule("div", StyleProperties.Transition, new TransitionList(
+                new TransitionEntry(TransitionProperty.Opacity, 1, TransitionEasing.Linear)))
+        ])]);
+        var resolver = new StyleResolver();
+        resolver.Update(root);
+        var transitions = new RootPresentationTransitions(root);
+        transitions.Commit(transitions.CaptureBefore(At(0)), At(0));
+
+        var beforeChange = transitions.CaptureBefore(At(0));
+        element.SetClasses(["to"]);
+        resolver.Update(root);
+        transitions.Commit(beforeChange, At(0));
+        Assert.That(element.HasActiveOpacityTransition, Is.True);
+
+        element.OnOwnerDetaching();
+        Assert.That(element.HasActiveOpacityTransition, Is.False);
+    }
+
+    [Test]
+    public void NewTransitionAndTargetsUseThePriorRenderedBorderAndImplicitOpacityValues()
+    {
+        var root = new UiRoot();
+        root.SetThemeStyleSheets([]);
+        var element = new UiElement { Tag = "div" };
+        element.AddClass("base");
+        root.AddChild(element);
+        root.SetStyleSheets([new StyleSheet([
+            Rule(".base", StyleProperties.Color, new RgbaColor(255, 0, 0, 255)),
+            Rule(".base", LayoutProperties.BorderTopColor, (RgbaColor?)new RgbaColor(255, 0, 0, 255)),
+            Rule(".hover", LayoutProperties.BorderTopColor, (RgbaColor?)new RgbaColor(0, 0, 255, 255)),
+            Rule(".hover", StyleProperties.Opacity, 0.5),
+            Rule(".hover", StyleProperties.Transition, new TransitionList(
+                new TransitionEntry(TransitionProperty.BorderColor, 1, TransitionEasing.Linear),
+                new TransitionEntry(TransitionProperty.Opacity, 1, TransitionEasing.Linear)))
+        ])]);
+        var resolver = new StyleResolver();
+        resolver.Update(root);
+        var transitions = new RootPresentationTransitions(root);
+        transitions.Commit(transitions.CaptureBefore(At(0)), At(0));
+
+        var beforeHover = transitions.CaptureBefore(At(0));
+        element.SetClasses(["hover"]);
+        resolver.Update(root);
+        transitions.Commit(beforeHover, At(0));
+        transitions.Advance(At(0.5));
+
+        Assert.That(element.TryGetEffectiveStyle(LayoutProperties.BorderTopColor, out var border), Is.True);
+        Assert.That(border.Value, Is.EqualTo(new RgbaColor(128, 0, 128, 255)));
+        Assert.That(border.Source.Origin, Is.EqualTo(StyleOrigin.Transition));
+        Assert.That(element.TryGetEffectiveStyle(StyleProperties.Opacity, out var opacity), Is.True);
+        Assert.That(opacity.Value, Is.EqualTo(0.75).Within(1e-9));
+        Assert.That(opacity.Source.Origin, Is.EqualTo(StyleOrigin.Transition));
+
+        transitions.Advance(At(1));
+        Assert.That(element.TryGetEffectiveStyle(LayoutProperties.BorderTopColor, out var settledBorder), Is.True);
+        Assert.That(settledBorder.Value, Is.EqualTo(new RgbaColor(0, 0, 255, 255)));
+        Assert.That(settledBorder.Source.Origin, Is.EqualTo(StyleOrigin.Author));
+        Assert.That(element.TryGetEffectiveStyle(StyleProperties.Opacity, out var settledOpacity), Is.True);
+        Assert.That(settledOpacity.Value, Is.EqualTo(0.5));
+        Assert.That(settledOpacity.Source.Origin, Is.EqualTo(StyleOrigin.Author));
+    }
+
+    [Test]
+    public void HiddenOpacityDoesNotFadeWhenTheElementFirstBecomesVisible()
+    {
+        var root = new UiRoot();
+        root.SetThemeStyleSheets([]);
+        var element = new UiElement { Tag = "div" };
+        element.AddClass("hidden");
+        root.AddChild(element);
+        root.SetStyleSheets([new StyleSheet([
+            Rule(".hidden", LayoutProperties.Display, LayoutDisplay.None),
+            Rule(".hidden", StyleProperties.Opacity, 0d),
+            Rule(".visible", LayoutProperties.Display, LayoutDisplay.Block),
+            Rule(".visible", StyleProperties.Opacity, 1d),
+            Rule("div", StyleProperties.Transition, new TransitionList(
+                new TransitionEntry(TransitionProperty.Opacity, 1, TransitionEasing.Linear)))
+        ])]);
+        var resolver = new StyleResolver();
+        resolver.Update(root);
+        var transitions = new RootPresentationTransitions(root);
+        transitions.Commit(transitions.CaptureBefore(At(0)), At(0));
+
+        var beforeVisible = transitions.CaptureBefore(At(0.2));
+        element.SetClasses(["visible"]);
+        resolver.Update(root);
+        transitions.Commit(beforeVisible, At(0.2));
+
+        Assert.That(element.TryGetEffectiveStyle(StyleProperties.Opacity, out var opacity), Is.True);
+        Assert.That(opacity.Value, Is.EqualTo(1));
+        Assert.That(opacity.Source.Origin, Is.EqualTo(StyleOrigin.Author));
+        Assert.That(element.HasActiveOpacityTransition, Is.False);
+    }
+
+    [Test]
+    public void TransformTransitionUsesTheVisibleNoneBaselineAndSettlesAlongsideOpacity()
+    {
+        var root = new UiRoot();
+        root.SetThemeStyleSheets([]);
+        var element = new UiElement { Tag = "div" };
+        element.AddClass("from");
+        root.AddChild(element);
+        TransformList target = TransformList.ParseCss("scaleX(2) translateX(10px)");
+        root.SetStyleSheets([new StyleSheet([
+            Rule(".to", StyleProperties.Transform, target),
+            Rule(".to", StyleProperties.Opacity, 0.5),
+            Rule("div", StyleProperties.Transition, new TransitionList(
+                new TransitionEntry(TransitionProperty.Transform, 1, TransitionEasing.Linear),
+                new TransitionEntry(TransitionProperty.Opacity, 1, TransitionEasing.Linear)))
+        ])]);
+        var resolver = new StyleResolver();
+        resolver.Update(root);
+        var transitions = new RootPresentationTransitions(root);
+        transitions.Commit(transitions.CaptureBefore(At(0)), At(0));
+
+        Assert.That(element.HasActiveTransformTransition, Is.False);
+        var beforeChange = transitions.CaptureBefore(At(0));
+        element.SetClasses(["to"]);
+        resolver.Update(root);
+        transitions.Commit(beforeChange, At(0));
+        transitions.Advance(At(0.5));
+
+        Assert.That(element.TryGetEffectiveStyle(StyleProperties.Transform, out var transform), Is.True);
+        Assert.That(transform.Value.Resolve(100, 40), Is.EqualTo((1.5d, 1d, 7.5d, 0d)));
+        Assert.That(transform.Source.Origin, Is.EqualTo(StyleOrigin.Transition));
+        Assert.That(element.TryGetEffectiveStyle(StyleProperties.Opacity, out var opacity), Is.True);
+        Assert.That(opacity.Value, Is.EqualTo(0.75).Within(1e-9));
+        Assert.That(element.HasActiveTransformTransition, Is.True);
+
+        transitions.Advance(At(1));
+        Assert.That(element.TryGetEffectiveStyle(StyleProperties.Transform, out var settled), Is.True);
+        Assert.That(settled.Value, Is.EqualTo(target));
+        Assert.That(settled.Source.Origin, Is.EqualTo(StyleOrigin.Author));
+        Assert.That(element.HasActiveTransformTransition, Is.False);
+    }
+
+    [Test]
+    public void TransformTransitionReversesFromItsCurrentPresentationAndKeepsPixelPercentageMixOnRetarget()
+    {
+        var root = new UiRoot();
+        root.SetThemeStyleSheets([]);
+        var element = new UiElement { Tag = "div" };
+        element.AddClass("pixels");
+        root.AddChild(element);
+        root.SetStyleSheets([new StyleSheet([
+            Rule(".pixels", StyleProperties.Transform, new TransformList(
+                TransformOperation.TranslateX(TransformLength.Pixels(20)))),
+            Rule(".percent", StyleProperties.Transform, new TransformList(
+                TransformOperation.TranslateX(TransformLength.Percentage(50)))),
+            Rule("div", StyleProperties.Transition, new TransitionList(
+                new TransitionEntry(TransitionProperty.Transform, 1, TransitionEasing.Linear)))
+        ])]);
+        var resolver = new StyleResolver();
+        resolver.Update(root);
+        var transitions = new RootPresentationTransitions(root);
+        transitions.Commit(transitions.CaptureBefore(At(0)), At(0));
+        Assert.That(element.HasActiveTransformTransition, Is.False);
+
+        var beforePercent = transitions.CaptureBefore(At(0));
+        element.SetClasses(["percent"]);
+        resolver.Update(root);
+        transitions.Commit(beforePercent, At(0));
+        transitions.Advance(At(0.5));
+        Assert.That(element.TryGetEffectiveStyle(StyleProperties.Transform, out var retargeted), Is.True);
+        Assert.That(retargeted.Value.Resolve(200, 100).TranslateX, Is.EqualTo(60d).Within(1e-9));
+
+        var beforeReverse = transitions.CaptureBefore(At(0.5));
+        element.SetClasses(["pixels"]);
+        resolver.Update(root);
+        transitions.Commit(beforeReverse, At(0.5));
+        Assert.That(element.TryGetEffectiveStyle(StyleProperties.Transform, out var immediate), Is.True);
+        Assert.That(immediate.Value.Resolve(200, 100).TranslateX, Is.EqualTo(60d).Within(1e-9));
+        transitions.Advance(At(0.75));
+        Assert.That(element.TryGetEffectiveStyle(StyleProperties.Transform, out var reversed), Is.True);
+        Assert.That(reversed.Value.Resolve(200, 100).TranslateX, Is.EqualTo(40d).Within(1e-9));
+    }
+
+    [Test]
+    public void LocalTransformOverrideCancelsAnimationAndDetachingClearsActiveTransformState()
+    {
+        var root = new UiRoot();
+        root.SetThemeStyleSheets([]);
+        var element = new UiElement { Tag = "div" };
+        root.AddChild(element);
+        root.SetStyleSheets([new StyleSheet([
+            Rule(".to", StyleProperties.Transform, new TransformList(TransformOperation.ScaleX(2))),
+            Rule("div", StyleProperties.Transition, new TransitionList(
+                new TransitionEntry(TransitionProperty.Transform, 1, TransitionEasing.Linear)))
+        ])]);
+        var resolver = new StyleResolver();
+        resolver.Update(root);
+        var transitions = new RootPresentationTransitions(root);
+        transitions.Commit(transitions.CaptureBefore(At(0)), At(0));
+
+        var beforeChange = transitions.CaptureBefore(At(0));
+        element.SetClasses(["to"]);
+        resolver.Update(root);
+        transitions.Commit(beforeChange, At(0));
+        Assert.That(element.HasActiveTransformTransition, Is.True);
+
+        var beforeOverride = transitions.CaptureBefore(At(0.25));
+        var local = new TransformList(TransformOperation.ScaleX(3));
+        element.LocalStyle.Set(StyleProperties.Transform, local);
+        resolver.Update(root);
+        transitions.Commit(beforeOverride, At(0.25));
+        Assert.That(element.HasActiveTransformTransition, Is.False);
+        Assert.That(element.TryGetEffectiveStyle(StyleProperties.Transform, out var overridden), Is.True);
+        Assert.That(overridden.Value, Is.EqualTo(local));
+        Assert.That(overridden.Source.Origin, Is.EqualTo(StyleOrigin.Local));
+
+        element.LocalStyle.Clear(StyleProperties.Transform);
+        var beforeRestart = transitions.CaptureBefore(At(0.25));
+        resolver.Update(root);
+        transitions.Commit(beforeRestart, At(0.25));
+        Assert.That(element.HasActiveTransformTransition, Is.True);
+        element.OnOwnerDetaching();
+        Assert.That(element.HasActiveTransformTransition, Is.False);
+    }
+
+    [Test]
+    public void BorderColourInterruptionDoesNotTreatTheOldEndAsTheNewReverseTarget()
+    {
+        var root = new UiRoot();
+        root.SetThemeStyleSheets([]);
+        var element = new UiElement { Tag = "div" };
+        element.AddClass("a");
+        root.AddChild(element);
+        RgbaColor colourA = new(0, 0, 255, 255);
+        RgbaColor colourB = new(255, 0, 0, 255);
+        RgbaColor colourC = new(0, 255, 0, 255);
+        root.SetStyleSheets([new StyleSheet([
+            Rule(".a", LayoutProperties.BorderTopColor, (RgbaColor?)colourA),
+            Rule(".b", LayoutProperties.BorderTopColor, (RgbaColor?)colourB),
+            Rule(".c", LayoutProperties.BorderTopColor, (RgbaColor?)colourC),
+            Rule("div", StyleProperties.Transition, new TransitionList(
+                new TransitionEntry(TransitionProperty.BorderColor, 1, TransitionEasing.Linear)))
+        ])]);
+        var resolver = new StyleResolver();
+        resolver.Update(root);
+        var transitions = new RootPresentationTransitions(root);
+        transitions.Commit(transitions.CaptureBefore(At(0)), At(0));
+
+        var beforeB = transitions.CaptureBefore(At(0));
+        element.SetClasses(["b"]);
+        resolver.Update(root);
+        transitions.Commit(beforeB, At(0));
+        transitions.Advance(At(0.4));
+
+        var beforeC = transitions.CaptureBefore(At(0.4));
+        element.SetClasses(["c"]);
+        resolver.Update(root);
+        transitions.Commit(beforeC, At(0.4));
+
+        var beforeBackToB = transitions.CaptureBefore(At(0.6));
+        element.SetClasses(["b"]);
+        resolver.Update(root);
+        transitions.Commit(beforeBackToB, At(0.6));
+        transitions.Advance(At(0.8));
+
+        Assert.That(element.TryGetEffectiveStyle(LayoutProperties.BorderTopColor, out var sample), Is.True);
+        Assert.That(sample.Source.Origin, Is.EqualTo(StyleOrigin.Transition));
+        Assert.That(sample.Value, Is.Not.EqualTo(colourB));
     }
 
     [Test]
@@ -345,8 +999,8 @@ public sealed class TransitionPresentationCoverageTests
             Rule(".from", StyleProperties.BorderRadius, 0d),
             Rule(".to", StyleProperties.BorderRadius, 10d),
             Rule(".third", StyleProperties.BorderRadius, 20d),
-            new StyleRule("div", new StyleDeclaration<BorderRadiusTransition>(StyleProperties.Transition,
-                StyleValue<BorderRadiusTransition>.From(BorderRadiusTransition.Linear(1))))
+            new StyleRule("div", new StyleDeclaration<TransitionList>(StyleProperties.Transition,
+                StyleValue<TransitionList>.From(new TransitionList(new TransitionEntry(TransitionProperty.BorderRadius, 1, TransitionEasing.Linear)))))
         ]);
         root.SetStyleSheets([sheet]);
         return (root, element, new StyleResolver());
@@ -362,8 +1016,8 @@ public sealed class TransitionPresentationCoverageTests
                 StyleValue<RgbaColor?>.From(new RgbaColor(0, 0, 255, 0)))),
             new StyleRule(".opaque", new StyleDeclaration<RgbaColor?>(StyleProperties.BackgroundColor,
                 StyleValue<RgbaColor?>.From(new RgbaColor(255, 0, 0, 255)))),
-            new StyleRule("div", new StyleDeclaration<BorderRadiusTransition>(StyleProperties.Transition,
-                StyleValue<BorderRadiusTransition>.From(BorderRadiusTransition.BackgroundColorLinear(1))))
+            new StyleRule("div", new StyleDeclaration<TransitionList>(StyleProperties.Transition,
+                StyleValue<TransitionList>.From(new TransitionList(new TransitionEntry(TransitionProperty.BackgroundColor, 1, TransitionEasing.Linear)))))
         ])]);
         return (root, element, new StyleResolver());
     }
@@ -394,11 +1048,45 @@ public sealed class TransitionPresentationCoverageTests
 
     private static long At(double seconds) => checked((long)Math.Round(seconds * Stopwatch.Frequency));
 
+    private static void CommitRadiusUpdate(UiElement element, double beforeValue, long timestamp)
+    {
+        foreach (StyleProperty<double> corner in StyleProperties.BorderRadiusCorners)
+        {
+            var candidate = BuildRadiusCandidate(element, corner, beforeValue, timestamp);
+            element.CommitBorderRadiusUpdate(corner, candidate);
+        }
+    }
+
+    private static UiElement.RadiusPresentationCandidate BuildRadiusCandidate(UiElement element,
+        StyleProperty<double> corner, double beforeValue, long timestamp)
+    {
+        if (!element.TryGetBorderRadiusTarget(corner, out EffectiveStyle<double> target)) return default;
+        return element.BuildBorderRadiusUpdate(corner, target, beforeValue, timestamp, rendered: true, null);
+    }
+
+    private static void CommitRadiusFrame(UiElement element, long timestamp)
+    {
+        foreach (StyleProperty<double> corner in StyleProperties.BorderRadiusCorners)
+            element.CommitBorderRadiusFrame(corner, element.BuildBorderRadiusFrame(corner, timestamp, null));
+    }
+
     private static void AssertRadius(UiElement element, double expected, StyleOrigin source)
     {
         Assert.That(element.TryGetEffectiveStyle(StyleProperties.BorderRadius, out var effective), Is.True);
         Assert.That(effective.Value, Is.EqualTo(expected).Within(1e-9));
         Assert.That(effective.Source.Origin, Is.EqualTo(source));
+    }
+
+    private static void AssertRadii(UiElement element, double topLeft, double topRight, double bottomRight, double bottomLeft)
+    {
+        Assert.That(element.TryGetEffectiveStyle(StyleProperties.BorderTopLeftRadius, out EffectiveStyle<double> actualTopLeft), Is.True);
+        Assert.That(actualTopLeft.Value, Is.EqualTo(topLeft));
+        Assert.That(element.TryGetEffectiveStyle(StyleProperties.BorderTopRightRadius, out EffectiveStyle<double> actualTopRight), Is.True);
+        Assert.That(actualTopRight.Value, Is.EqualTo(topRight));
+        Assert.That(element.TryGetEffectiveStyle(StyleProperties.BorderBottomRightRadius, out EffectiveStyle<double> actualBottomRight), Is.True);
+        Assert.That(actualBottomRight.Value, Is.EqualTo(bottomRight));
+        Assert.That(element.TryGetEffectiveStyle(StyleProperties.BorderBottomLeftRadius, out EffectiveStyle<double> actualBottomLeft), Is.True);
+        Assert.That(actualBottomLeft.Value, Is.EqualTo(bottomLeft));
     }
 }
 

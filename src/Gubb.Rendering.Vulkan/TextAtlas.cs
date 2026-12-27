@@ -1,12 +1,13 @@
 using Gubb.TextLayout;
 using Gubb.Rendering.Text;
+using Gubb.Drawing;
 
 namespace Gubb.Rendering.Vulkan;
 
-internal readonly record struct TextKey(string Text, int Size, string? FontFamily = null, Gubb.Styling.FontWeight Weight = Gubb.Styling.FontWeight.Normal, bool Italic = false)
+internal readonly record struct TextKey(string Text, int Size, string? FontFamily = null, Gubb.Styling.FontWeight Weight = default, bool Italic = false, TextSpacing Spacing = default)
 {
-    internal static TextKey From(VulkanText text) => new(text.Text, PhysicalSize(text.FontSize), text.FontFamily, text.Weight, text.Italic);
-    internal static TextKey From(VulkanEditableLine line) => new(line.Text, PhysicalSize(line.FontSize), line.FontFamily, line.Weight);
+    internal static TextKey From(VulkanText text) => new(text.Text, PhysicalSize(text.FontSize), text.FontFamily, text.Weight, text.Italic, text.Spacing);
+    internal static TextKey From(VulkanEditableLine line) => new(line.Text, PhysicalSize(line.FontSize), line.FontFamily, line.Weight, Spacing: line.Spacing);
 
     private static int PhysicalSize(double size)
     {

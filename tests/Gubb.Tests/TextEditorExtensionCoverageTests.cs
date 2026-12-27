@@ -84,6 +84,48 @@ public sealed class TextEditorExtensionCoverageTests
     }
 
     [Test]
+    public void Editable_geometry_uses_fractional_spacing_and_hit_tests_zero_height_rows()
+    {
+        using var preparation = CreatePreparation();
+        using var root = new UiRoot();
+        ProbeTextEditor editor = CreateEditor("a\nb\nc", 80, 40);
+        editor.LocalStyle.Set(StyleProperties.LineHeight, LineHeight.Pixels(0.25));
+        editor.LocalStyle.Set(StyleProperties.LetterSpacing, 0.5d);
+        root.AddChild(editor);
+
+        var spacings = new List<TextSpacing>();
+        TextEditorGeometry Prepare(string text, double size, double width, bool wrap, FontWeight weight,
+            IReadOnlyList<(int Start, int Length)>? boldRuns = null, string? fontFamily = "Fixture Sans",
+            TextSpacing spacing = default)
+        {
+            spacings.Add(spacing);
+            return preparation.PrepareEditor(text, size, width, wrap, weight, boldRuns, fontFamily, spacing);
+        }
+
+        using var coordinator = new ControlCoordinator(root, static () => { }, prepareEditor: Prepare);
+        LogicalBounds viewport = new(0, 0, 100, 60);
+        coordinator.Update(viewport);
+        using (coordinator.Capture()) { }
+
+        Assert.That(spacings, Does.Contain(new TextSpacing(0.25, 0.5)));
+        editor.PointerDown(0, 0.3, viewport, extend: false);
+        Assert.That(editor.Caret, Is.EqualTo(2));
+
+        editor.LocalStyle.Set(StyleProperties.LineHeight, LineHeight.Pixels(0));
+        coordinator.Update(viewport);
+        using (coordinator.Capture()) { }
+        Assert.That(spacings, Does.Contain(new TextSpacing(0, 0.5)));
+        editor.PointerDown(0, 0, viewport, extend: false);
+        Assert.That(editor.Caret, Is.EqualTo(4));
+
+        editor.LocalStyle.Set(StyleProperties.LineHeight, LineHeight.Normal);
+        editor.LocalStyle.Set(StyleProperties.LetterSpacing, null);
+        coordinator.Update(viewport);
+        using (coordinator.Capture()) { }
+        Assert.That(spacings[^1], Is.EqualTo(default(TextSpacing)));
+    }
+
+    [Test]
     public void Protected_viewport_tracks_horizontal_scroll_and_rebuilds_after_resize_wrap_and_font_change()
     {
         var shaper = new TestShaper();
@@ -94,10 +136,11 @@ public sealed class TextEditorExtensionCoverageTests
         root.AddChild(editor);
         int prepareCount = 0;
         TextEditorGeometry Prepare(string text, double size, double width, bool wrap, FontWeight weight,
-            IReadOnlyList<(int Start, int Length)>? boldRuns = null, string? fontFamily = "Fixture Sans")
+            IReadOnlyList<(int Start, int Length)>? boldRuns = null, string? fontFamily = "Fixture Sans",
+            TextSpacing spacing = default)
         {
             prepareCount++;
-            return preparation.PrepareEditor(text, size, width, wrap, weight, boldRuns, fontFamily);
+            return preparation.PrepareEditor(text, size, width, wrap, weight, boldRuns, fontFamily, spacing);
         }
 
         using var coordinator = new ControlCoordinator(root, static () => { },
@@ -171,7 +214,7 @@ public sealed class TextEditorExtensionCoverageTests
         editor.LocalStyle.Set(LayoutProperties.PaddingTop, 6d);
         editor.LocalStyle.Set(LayoutProperties.PaddingBottom, 4d);
         editor.LocalStyle.Set(StyleProperties.BorderRadius, 10d);
-        editor.SetTextColour(new RgbColor(31, 47, 63));
+        editor.SetTextColour(new RgbaColor(31, 47, 63, 255));
         editor.AfterBase = (input, drawing) =>
             drawing.DrawText("badge", new LogicalBounds(-10, 1, 40, 16), TextAlignment.Right, baseline: 9);
         content.AddChild(editor);
@@ -201,12 +244,12 @@ public sealed class TextEditorExtensionCoverageTests
         Assert.That(customDrawing.OffsetX, Is.EqualTo(12));
         Assert.That(customDrawing.OffsetY, Is.EqualTo(6));
         Assert.That(command.Alignment, Is.EqualTo(TextAlignment.Right));
-        Assert.That(command.Foreground, Is.EqualTo(new RgbColor(31, 47, 63)));
+        Assert.That(command.Foreground, Is.EqualTo(new RgbaColor(31, 47, 63, 255)));
         Assert.That(command.Layout.FontSize, Is.EqualTo(12));
         Assert.That(command.Layout.Lines.Single().Baseline, Is.EqualTo(8).Within(0.001));
         Assert.That(command.Layout.Lines.Single().Glyphs.Select(glyph => (char)glyph.Index),
             Is.EqualTo("badge".ToCharArray()));
-        Assert.That(stock.Foreground, Is.EqualTo(new RgbColor(31, 47, 63)));
+        Assert.That(stock.Foreground, Is.EqualTo(new RgbaColor(31, 47, 63, 255)));
         Assert.That(stockItem.ContentBounds, Is.Not.EqualTo(customItem.ContentBounds));
         Assert.That(customItem.RoundedClipReference, Is.SameAs(stockItem.RoundedClipReference),
             "Segments of one rounded editor surface share the captured contour holder even when their content origins differ.");
@@ -224,7 +267,7 @@ public sealed class TextEditorExtensionCoverageTests
         Assert.That(stockItem.Clip, Is.EqualTo(new LogicalBounds(0, 0, 90, 50)));
         Assert.That(customItem.RoundedClip, Is.Not.Null);
 
-        editor.SetTextColour(new RgbColor(90, 80, 70));
+        editor.SetTextColour(new RgbaColor(90, 80, 70, 255));
         editor.Text = "changed";
         coordinator.Update(viewport);
         using ControlFrame nextFrame = coordinator.Capture();
@@ -233,7 +276,7 @@ public sealed class TextEditorExtensionCoverageTests
         Assert.That(nextLogicalItem.RoundedClipReference, Is.EqualTo(logicalItem.RoundedClipReference),
             "Caret damage compares contour values across separately captured frames.");
         Assert.That(nextLogicalItem.RoundedClip, Is.EqualTo(logicalItem.RoundedClip));
-        Assert.That(command.Foreground, Is.EqualTo(new RgbColor(31, 47, 63)));
+        Assert.That(command.Foreground, Is.EqualTo(new RgbaColor(31, 47, 63, 255)));
         Assert.That(command.Layout.Lines.Single().Glyphs.Select(glyph => (char)glyph.Index),
             Is.EqualTo("badge".ToCharArray()));
     }
@@ -314,7 +357,7 @@ public sealed class TextEditorExtensionCoverageTests
         editor.LocalStyle.Set(StyleProperties.FontFamily, "Fixture Sans");
         editor.LocalStyle.Set(StyleProperties.FontSize, 10d);
         editor.LocalStyle.Set(StyleProperties.FontWeight, FontWeight.Normal);
-        editor.LocalStyle.Set(StyleProperties.Color, new RgbColor(20, 30, 40));
+        editor.LocalStyle.Set(StyleProperties.Color, new RgbaColor(20, 30, 40, 255));
         editor.LocalStyle.Set(StyleProperties.TextEditorFrameWidth, 0d);
         return editor;
     }
@@ -326,7 +369,7 @@ public sealed class TextEditorExtensionCoverageTests
         internal CustomDrawingBuilder? LastBuilder { get; private set; }
         internal Action<CustomControlPaintInput, CustomDrawingBuilder>? AfterBase { get; set; }
         internal bool ThrowAfterDrawing { get; set; }
-        internal void SetTextColour(RgbColor value) => LocalStyle.Set(StyleProperties.Color, value);
+        internal void SetTextColour(RgbaColor value) => LocalStyle.Set(StyleProperties.Color, value);
 
         protected override void BuildContentDrawing(CustomControlPaintInput input, CustomDrawingBuilder drawing)
         {
@@ -345,15 +388,15 @@ public sealed class TextEditorExtensionCoverageTests
         internal double MetricScale { get; set; } = 1;
 
         public ShapedText Shape(string text, int size26Dot6, string? fontFamily = null,
-            FontWeight weight = FontWeight.Normal) => ShapeText(text, size26Dot6, weight);
+            FontWeight weight = default) => ShapeText(text, size26Dot6, weight);
 
         public ShapedText ShapeResolved(string text, int size26Dot6, int faceId) =>
             ShapeText(text, size26Dot6, faceId == 2 ? FontWeight.Bold : FontWeight.Normal);
 
         public ShapedText ShapeLeftToRight(string text, int size26Dot6, string? fontFamily = "JetBrains Mono",
-            FontWeight weight = FontWeight.Normal) => ShapeText(text, size26Dot6, weight);
+            FontWeight weight = default) => ShapeText(text, size26Dot6, weight);
 
-        public int ResolveFaceId(string? fontFamily, FontWeight weight = FontWeight.Normal) =>
+        public int ResolveFaceId(string? fontFamily, FontWeight weight = default) =>
             weight == FontWeight.Bold ? 2 : 1;
 
         public void Dispose() { }

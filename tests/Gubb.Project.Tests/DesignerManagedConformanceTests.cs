@@ -24,6 +24,16 @@ namespace Gubb.Project.Tests;
 public sealed class DesignerManagedConformanceTests
 {
     [Test]
+    public void Designer_colour_parser_preserves_short_and_long_alpha_forms()
+    {
+        MethodInfo parser = DesignerProgramType().GetMethod("ParseColour", BindingFlags.Static | BindingFlags.NonPublic)!;
+
+        Assert.That(parser.Invoke(null, ["#abc"]), Is.EqualTo(new RgbaColor(170, 187, 204, 255)));
+        Assert.That(parser.Invoke(null, ["#abcd"]), Is.EqualTo(new RgbaColor(170, 187, 204, 221)));
+        Assert.That(parser.Invoke(null, ["#12345678"]), Is.EqualTo(new RgbaColor(18, 52, 86, 120)));
+    }
+
+    [Test]
     public void Designer_layout_errors_point_to_the_authored_overflow_source()
     {
         using var directory = new TemporaryDirectory();
@@ -203,8 +213,8 @@ public sealed class DesignerManagedConformanceTests
 
 
             Assert.That(action.IsHovered, Is.True);
-            Assert.That(action.TryGetEffectiveStyle(StyleProperties.Color, out EffectiveStyle<RgbColor> foreground), Is.True);
-            Assert.That(foreground.Value, Is.EqualTo(new RgbColor(0xab, 0xcd, 0xef)));
+            Assert.That(action.TryGetEffectiveStyle(StyleProperties.Color, out EffectiveStyle<RgbaColor> foreground), Is.True);
+            Assert.That(foreground.Value, Is.EqualTo(new RgbaColor(0xab, 0xcd, 0xef, 255)));
             Assert.That(foreground.Source.Origin, Is.EqualTo(StyleOrigin.Author));
             Assert.That(foreground.Source.Selector, Is.EqualTo("#action:hover"));
             Assert.That(foreground.Source.RuleOrder, Is.EqualTo(2));
@@ -227,7 +237,7 @@ public sealed class DesignerManagedConformanceTests
         Assert.That(button.Classes, Is.EqualTo(new[] { "app-action" }));
         Assert.That(button.TryGetEffectiveStyle(StyleProperties.CompiledButtonFace, out EffectiveStyle<bool> face), Is.True);
         Assert.That(face.Value, Is.True);
-        Assert.That(button.TryGetEffectiveStyle(StyleProperties.BackgroundImage, out EffectiveStyle<CssVerticalGradient?> image), Is.True);
+        Assert.That(button.TryGetEffectiveStyle(StyleProperties.BackgroundImage, out EffectiveStyle<CssGradient?> image), Is.True);
         Assert.That(image.Value, Is.Not.Null);
         Assert.That(button.TryGetEffectiveStyle(StyleProperties.BackgroundColor, out EffectiveStyle<RgbaColor?> background), Is.True);
         Assert.That(background.Value, Is.EqualTo(new RgbaColor(29, 79, 145, 255)));
@@ -447,7 +457,7 @@ public sealed class DesignerManagedConformanceTests
         Assert.That(edited, Does.Contain("class=\"action primary\""));
         Assert.That(edited, Does.Contain("Save</button>"));
         CompiledStyleValue colour = HtmlUiCompiler.Compile(edited, "form.html").Nodes[index].InlineStyle.Single(value => value.Key == "color");
-        Assert.That(colour.Value.Value, Is.EqualTo(new Gubb.Styling.RgbColor(18, 52, 86)));
+        Assert.That(colour.Value.Value, Is.EqualTo(new Gubb.Styling.RgbaColor(18, 52, 86, 255)));
         Assert.That(colour.Important, Is.False);
     }
 
@@ -557,8 +567,8 @@ public sealed class DesignerManagedConformanceTests
         ]);
         root.SetStyleSheets([sharedStyles]);
         using (var coordinator = new ControlCoordinator(root, static () => { },
-            prepareText: static (_, _, fontSize, width, _) => new PreparedTextLayout(fontSize, width, fontSize, []),
-            prepareInline: static (_, _, fontSize, width, _, _, _) => new PreparedInlineTextLayout(
+            prepareText: static (_, _, fontSize, width, _, _) => new PreparedTextLayout(fontSize, width, fontSize, []),
+            prepareInline: static (_, _, fontSize, width, _, _, _, _) => new PreparedInlineTextLayout(
                 new PreparedTextLayout(fontSize, width, fontSize, []), new Dictionary<int, IReadOnlyList<LogicalBounds>>())))
         {
             coordinator.Update(new LogicalBounds(0, 0, 120, 80));
@@ -612,6 +622,61 @@ public sealed class DesignerManagedConformanceTests
             [new CompiledStyleValue("object-fit", StyleKeyword.Value, CompiledValue.From("cover"))]);
 
         Assert.That(output, Is.EqualTo("object-fit: cover"));
+    }
+
+    [TestCase("linear-gradient(135deg, rgba(255, 255, 255, 0.9), rgba(255, 255, 255, 0) 54%, #1559a6)",
+        "linear-gradient(135deg, #FFFFFFE6 0%, #FFFFFF00 54%, #1559A6 100%)")]
+    [TestCase("radial-gradient(circle at top right, #ffffff, #1559a6)",
+        "radial-gradient(circle at 100% 0%, #FFFFFF 0%, #1559A6 100%)")]
+    [TestCase("linear-gradient(to bottom, #000000, #555555, #aaaaaa, #ffffff)",
+        "linear-gradient(to bottom, #000000 0%, #555555, #AAAAAA, #FFFFFF 100%)")]
+    [TestCase("none", "none")]
+    public void Designer_writer_round_trips_gradient_geometry_and_fades(string authored, string expected)
+    {
+        CompiledUiDescription initial = HtmlUiCompiler.Compile(
+            $"<div id=\"target\" style=\"background-image: {authored}\"></div>", "gradient.html");
+        CompiledStyleValue original = initial.Nodes.Single(node => node.Id == "target").InlineStyle
+            .Single(value => value.Key == "background-image");
+        string written = Program.HtmlSourceWriter.FormatDeclarations([original]);
+        CompiledUiDescription reopened = HtmlUiCompiler.Compile(
+            $"<div id=\"target\" style=\"{written}\"></div>", "gradient.html");
+        CompiledStyleValue roundTripped = reopened.Nodes.Single(node => node.Id == "target").InlineStyle
+            .Single(value => value.Key == "background-image");
+
+        Assert.That(written, Is.EqualTo($"background-image: {expected}"));
+        Assert.That(roundTripped.Value, Is.EqualTo(original.Value));
+    }
+
+    [Test]
+    public void Designer_writer_preserves_the_requested_numeric_font_weight()
+    {
+        const string source = "<div id=\"target\" style=\"font-weight: 625.250\"></div>";
+        CompiledUiDescription initial = HtmlUiCompiler.Compile(source, "font-weight.html");
+        CompiledStyleValue original = initial.Nodes.Single(node => node.Id == "target").InlineStyle
+            .Single(value => value.Key == "font-weight");
+        string written = Program.HtmlSourceWriter.FormatDeclarations([original]);
+        CompiledUiDescription reopened = HtmlUiCompiler.Compile($"<div id=\"target\" style=\"{written}\"></div>", "font-weight.html");
+        CompiledStyleValue roundTripped = reopened.Nodes.Single(node => node.Id == "target").InlineStyle
+            .Single(value => value.Key == "font-weight");
+
+        Assert.That(written, Is.EqualTo("font-weight: 625.25"));
+        Assert.That(original.Value.Value, Is.EqualTo("625.25"));
+        Assert.That(roundTripped.Value.Value, Is.EqualTo("625.25"));
+    }
+
+    [Test]
+    public void Designer_writer_preserves_line_height_and_letter_spacing()
+    {
+        const string source = "<div id=\"target\" style=\"line-height: 1.25; letter-spacing: -0.5px\"></div>";
+        CompiledUiDescription initial = HtmlUiCompiler.Compile(source, "text-spacing.html");
+        CompiledStyleValue[] declarations = initial.Nodes.Single(node => node.Id == "target").InlineStyle.ToArray();
+        string writtenStyle = Program.HtmlSourceWriter.FormatDeclarations(declarations);
+        CompiledUiDescription reopened = HtmlUiCompiler.Compile($"<div id=\"target\" style=\"{writtenStyle}\"></div>", "text-spacing.html");
+        CompiledStyleValue[] roundTripped = reopened.Nodes.Single(node => node.Id == "target").InlineStyle.ToArray();
+
+        Assert.That(writtenStyle, Is.EqualTo("line-height: 1.25; letter-spacing: -0.5px"));
+        Assert.That(roundTripped.Single(value => value.Key == "line-height").Value.Value, Is.EqualTo("1.25"));
+        Assert.That(roundTripped.Single(value => value.Key == "letter-spacing").Value.Value, Is.EqualTo("-0.5px"));
     }
 
     [Test]
@@ -1514,7 +1579,7 @@ public sealed class DesignerManagedConformanceTests
             Assert.That(DesignerSourceEdits.InlineDimensionText(node, "width"), Is.EqualTo(expectedWidth));
             Assert.That(DesignerSourceEdits.InlineDimensionText(node, "height"), Is.EqualTo(expectedHeight));
             Assert.That(node.InlineStyle.Single(item => item.Key == "color").Value.Value,
-                Is.EqualTo(new RgbColor(0x12, 0x34, 0x56)));
+                Is.EqualTo(new RgbaColor(0x12, 0x34, 0x56, 255)));
         }
         finally
         {
@@ -1702,7 +1767,7 @@ public sealed class DesignerManagedConformanceTests
         var prepared = preview.PrepareConfiguration(UiFrameMode.GubbDrawn, [SuppliedThemes.GubbDark], [sheet],
             new LogicalBounds(0, 0, 480, 300), 1, "Reader proof", active: true, hoveredButton: 0, pressedButton: 0);
         preview.PublishConfiguration(prepared);
-        Assert.That(prepared.Frame!.Palette!.Value.Title, Is.EqualTo(new RgbColor(0x13, 0x57, 0x9b)));
+        Assert.That(prepared.Frame!.Palette!.Value.Title, Is.EqualTo(new RgbaColor(0x13, 0x57, 0x9b, 255)));
 
         File.Delete(path);
         FileNotFoundException error = Assert.Throws<FileNotFoundException>(
@@ -1727,7 +1792,7 @@ public sealed class DesignerManagedConformanceTests
         preview.PublishConfiguration(overridden);
         Assert.That(preview.Mode, Is.EqualTo(UiFrameMode.GubbDrawn));
         Assert.That(overridden.Frame!.Title, Is.EqualTo("Theme fallback"));
-        Assert.That(overridden.Frame.Palette!.Value.Title, Is.EqualTo(new RgbColor(0xc0, 0x4d, 0x5e)));
+        Assert.That(overridden.Frame.Palette!.Value.Title, Is.EqualTo(new RgbaColor(0xc0, 0x4d, 0x5e, 255)));
         Assert.That(preview.ClientBounds.Width, Is.EqualTo(480));
         Assert.That(preview.ClientBounds.Height, Is.EqualTo(300));
 
@@ -1738,7 +1803,7 @@ public sealed class DesignerManagedConformanceTests
 
         Assert.That(preview.Mode, Is.EqualTo(UiFrameMode.GubbDrawn));
         Assert.That(fallback.Frame!.Title, Is.EqualTo("Theme fallback"));
-        Assert.That(fallback.Frame.Palette!.Value.Title, Is.EqualTo(new RgbColor(0x24, 0x68, 0xac)));
+        Assert.That(fallback.Frame.Palette!.Value.Title, Is.EqualTo(new RgbaColor(0x24, 0x68, 0xac, 255)));
         Assert.That(preview.ClientBounds.Width, Is.EqualTo(480));
         Assert.That(preview.ClientBounds.Height, Is.EqualTo(300));
     }

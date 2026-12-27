@@ -653,11 +653,12 @@ public sealed class UiPreview : Control, IControlPointerGestureTarget
         LabelDrawing label => label.Icon is null || IsImmutableCapturedIcon(label.Icon.Value),
         PreparedLabelDrawing label => label.Layout is not null && (label.Icon is null || IsImmutableCapturedIcon(label.Icon.Value)),
         PreparedInlineDrawing inline => inline.Layout is not null &&
-            inline.Palette is System.Collections.ObjectModel.ReadOnlyCollection<RgbColor> &&
+            inline.Palette is System.Collections.ObjectModel.ReadOnlyCollection<RgbaColor> &&
             inline.Backgrounds is System.Collections.ObjectModel.ReadOnlyCollection<RgbaColor?> &&
             inline.VisibleOwners is System.Collections.ObjectModel.ReadOnlyCollection<bool>,
         RectangleDrawing => true,
         RoundedOutlineDrawing => true,
+        ContourOutlineDrawing => true,
         TreeViewBranchGuidesDrawing guides => guides.Cores is LogicalBounds[] && guides.Halos is LogicalBounds[],
         ImageDrawing image => image.Source is null || IsImmutableCapturedIcon(image.Source.Value),
         ButtonDrawing button => (button.Icon is null || IsImmutableCapturedIcon(button.Icon.Value)) &&

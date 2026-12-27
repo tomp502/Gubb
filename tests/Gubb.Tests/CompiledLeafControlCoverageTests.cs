@@ -644,7 +644,7 @@ public sealed class CompiledLeafControlCoverageTests
         root.AddChild(row);
 
         using var coordinator = new ControlCoordinator(root, static () => { },
-            measureText: static (text, family, size, wrap, weight, identity, _) =>
+            measureText: static (text, family, size, wrap, weight, identity, _, _) =>
                 new TextContentMetrics(text.Length * size * 0.5, text.Length * size * 0.5, size * 1.2));
         var bounds = new LogicalBounds(0, 0, 564, 160);
         coordinator.Update(bounds);

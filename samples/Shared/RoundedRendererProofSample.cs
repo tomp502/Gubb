@@ -87,13 +87,15 @@ internal sealed class RoundedRendererProofSample
         protected override void BuildContentDrawing(CustomControlPaintInput input, CustomDrawingBuilder drawing)
         {
             drawing.FillRectangle(new LogicalBounds(0, 0, input.ContentBounds.Width, input.ContentBounds.Height), Canvas);
-            drawing.DrawRoundedBox(Normal, 32, new RgbaColor(Fill.R, Fill.G, Fill.B, 255), 10, Outline, null);
-            drawing.DrawRoundedBox(BottomOnly, 32, new RgbaColor(Fill.R, Fill.G, Fill.B, 255), 10, null, Accent);
-            drawing.DrawRoundedBox(ContrastBottom, 32, new RgbaColor(Fill.R, Fill.G, Fill.B, 255), 10, Outline, Contrast);
-            drawing.DrawRoundedBox(UnfilledBottomOnly, 38, null, 10, null, Accent);
+            drawing.DrawRoundedBox(Normal, 32, new RgbaColor(Fill.R, Fill.G, Fill.B, 255), 10, Opaque(Outline), null);
+            drawing.DrawRoundedBox(BottomOnly, 32, new RgbaColor(Fill.R, Fill.G, Fill.B, 255), 10, null, Opaque(Accent));
+            drawing.DrawRoundedBox(ContrastBottom, 32, new RgbaColor(Fill.R, Fill.G, Fill.B, 255), 10,
+                Opaque(Outline), Opaque(Contrast));
+            drawing.DrawRoundedBox(UnfilledBottomOnly, 38, null, 10, null, Opaque(Accent));
             drawing.DrawRoundedBox(new LogicalBounds(510, 80, 36, 36), 16,
-                new RgbaColor(Fill.R, Fill.G, Fill.B, 255), 10, Outline, Contrast);
-            drawing.DrawRoundedBox(new LogicalBounds(510, 24, 36, 36), 6, new RgbaColor(204, 114, 54, 85), 0, null, null);
+                new RgbaColor(Fill.R, Fill.G, Fill.B, 255), 10, Opaque(Outline), Opaque(Contrast));
+            drawing.DrawRoundedBox(new LogicalBounds(510, 24, 36, 36), 6,
+                new RgbaColor(204, 114, 54, 85), 0, null, null);
 
             drawing.FillRectangle(MotionArea, Fill);
             if (_firstPaintTimestamp == 0) _firstPaintTimestamp = input.PaintTimestamp;
@@ -103,5 +105,7 @@ internal sealed class RoundedRendererProofSample
             drawing.FillRectangle(new LogicalBounds(MotionArea.X + phase * travel, MotionArea.Y + 26, 16, 18), Motion);
             drawing.RequestNextFrame();
         }
+
+        private static RgbaColor Opaque(RgbColor colour) => new(colour.R, colour.G, colour.B, byte.MaxValue);
     }
 }

@@ -1648,7 +1648,7 @@ internal sealed class CssCompiler
                     else if (key == "gap" || key == "background" || IsBorderShorthand(key) || IsEdgeShorthand(key) || IsFlexShorthand(key) || IsFlexFlowShorthand(key) || IsGridColumnShorthand(key) || key == "overflow")
                     {
                         IReadOnlyList<(string Key, string Value, StyleKeyword Keyword)> expansions;
-                        try { expansions = CssSelectedValueParser.ExpandShorthand(key, value, keyword, retainScalarGap: true); }
+                        try { expansions = CssSelectedValueParser.ExpandShorthand(key, value, keyword, retainScalarGap: true, retainScalarBorderRadius: true); }
                         catch (CssSelectedValueParser.CssMathLimitException) { throw; }
                         catch (Exception ex) when (ex is FormatException or ArgumentException)
                         { throw new CssDeclarationRejectionException(ex.Message); }
@@ -1907,7 +1907,7 @@ internal sealed class CssCompiler
                 return char.IsSurrogate(first) || first == '\0' ? 0xFFFD : first;
             }
 
-            static bool IsVariableCapableLonghand(string key) => key is not ("background-image" or "-gubb-choice-mark-image" or "-gubb-listbox-file-image" or "-gubb-listbox-folder-image" or "-gubb-caption-artwork-image" or "-gubb-button-artwork-image" or "-gubb-rating-filled-image" or "-gubb-rating-empty-image" or "-gubb-compiled-range-face" or
+            static bool IsVariableCapableLonghand(string key) => key is not ("border-radius" or "background-image" or "-gubb-choice-mark-image" or "-gubb-listbox-file-image" or "-gubb-listbox-folder-image" or "-gubb-caption-artwork-image" or "-gubb-button-artwork-image" or "-gubb-rating-filled-image" or "-gubb-rating-empty-image" or "-gubb-compiled-range-face" or
                 "-gubb-slider-track-top-edge-color" or "-gubb-slider-track-bottom-edge-color" or "-gubb-range-thumb-image" or
                 "-gubb-text-editor-scrollbar-face" or "-gubb-text-editor-scrollbar-thumb-image" or "-gubb-progress-fill-image" or "-gubb-scrollbar-thumb-width" or
                 "-gubb-scrollbar-thumb-radius" or "-gubb-scrollbar-thumb-color" or "-gubb-scrollbar-track-color" or
@@ -1916,17 +1916,17 @@ internal sealed class CssCompiler
 
             static bool IsVariableCapableShorthand(string key) => key is "background" or "padding" or "margin" or "border-width" or
                 "border-style" or "border-color" or "border" or "border-top" or "border-right" or "border-bottom" or
-                "border-left" or "flex" or "flex-flow" or "gap" or "grid-column" or "overflow" or "inset";
+                "border-left" or "flex" or "flex-flow" or "gap" or "grid-column" or "overflow" or "inset" or "border-radius";
 
             static bool IsBorderShorthand(string key) => key is "border" or "border-top" or "border-right" or "border-bottom" or "border-left";
             static bool IsFlexShorthand(string key) => key == "flex";
             static bool IsFlexFlowShorthand(string key) => key == "flex-flow";
             static bool IsGridColumnShorthand(string key) => key == "grid-column";
-            static bool IsEdgeShorthand(string key) => key is "padding" or "margin" or "border-width" or "border-style" or "border-color" or "inset";
+            static bool IsEdgeShorthand(string key) => key is "padding" or "margin" or "border-width" or "border-style" or "border-color" or "inset" or "border-radius";
 
             static bool IsSupportedStyleKey(string key) => key is
                 "-gubb-choice-marker-size" or "-gubb-choice-marker-inset" or "-gubb-choice-marker-edge" or
-                "-gubb-checkbox-mark-extent" or "-gubb-checkbox-focus-edge" or "-gubb-checkbox-focus-fallback-color" or
+                "-gubb-checkbox-mark-extent" or "-gubb-checkbox-marker-radius" or "-gubb-checkbox-focus-edge" or "-gubb-checkbox-focus-fallback-color" or
                 "-gubb-radiobutton-mark-extent" or "-gubb-radiobutton-focus-inset" or "-gubb-radiobutton-focus-edge" or "-gubb-radiobutton-focus-fallback-color" or
                 "-gubb-toggle-pressed-strip-thickness" or "-gubb-toggle-focus-inset" or "-gubb-toggle-focus-edge" or
                 "-gubb-link-focus-inset" or "-gubb-link-focus-edge" or "-gubb-dropdown-arrow-width" or
@@ -1952,7 +1952,7 @@ internal sealed class CssCompiler
                 "-gubb-link-label-idle-underline-thickness" or "-gubb-link-label-pressed-underline-thickness" or "-gubb-icon-slot-width" or "-gubb-icon-slot-height" or "-gubb-progress-fill-color" or
                 "-gubb-splitter-grip-ink" or "-gubb-splitter-grip-visible" or "-gubb-splitter-grip-mark-length" or "-gubb-splitter-grip-mark-thickness" or "-gubb-splitter-grip-mark-gap" or
                 "-gubb-bar-chart-axis-ink" or "-gubb-bar-chart-label-ink" or "-gubb-bar-chart-series-ink" or "-gubb-bar-chart-axis-thickness-px" or "-gubb-bar-chart-value-band-px" or "-gubb-bar-chart-label-band-px" or "-gubb-bar-chart-band-gap-px" or "-gubb-bar-chart-bar-inset-px" or
-                "color" or "-gubb-slider-track-color" or "-gubb-slider-focus-outline-color" or "-gubb-choice-face-color" or "-gubb-choice-edge-color" or "-gubb-choice-far-edge-color" or "-gubb-choice-mark-color" or "-gubb-menu-check-color" or "-gubb-text-editor-frame-color" or "-gubb-text-editor-focus-frame-color" or "-gubb-text-editor-selection-background-color" or "-gubb-caption-close-artwork" or "-gubb-caption-frame-artwork" or "-gubb-caption-artwork-image" or "-gubb-rating-filled-image" or "-gubb-rating-empty-image" or "-gubb-rating-star-size" or "-gubb-rating-star-gap" or "-gubb-tree-view-branch-line-color" or "-gubb-tree-view-branch-line-width" or "-gubb-tree-view-branch-halo-color" or "-gubb-caption-layout" or "background-color" or "background-image" or "border-radius" or "transition" or "box-shadow" or "outline" or "outline-offset" or "font-size" or "font-weight" or "font-family" or "text-align" or "white-space" or "overflow-wrap" or "object-fit" or "aspect-ratio" or "appearance" or "display" or "visibility" or "container-type" or "grid-template-columns" or "grid-column-start" or "grid-column-end" or "justify-items" or "justify-self" or "list-style-type" or "overflow-y" or "overflow-x" or "box-sizing" or "position" or "z-index" or "order" or "table-layout" or "border-collapse" or "border-spacing" or "vertical-align" or "top" or "right" or "bottom" or "left" or "width" or "height" or
+                "color" or "-gubb-slider-track-color" or "-gubb-slider-focus-outline-color" or "-gubb-choice-face-color" or "-gubb-choice-edge-color" or "-gubb-choice-far-edge-color" or "-gubb-choice-mark-color" or "-gubb-menu-check-color" or "-gubb-text-editor-frame-color" or "-gubb-text-editor-focus-frame-color" or "-gubb-text-editor-selection-background-color" or "-gubb-caption-close-artwork" or "-gubb-caption-frame-artwork" or "-gubb-caption-artwork-image" or "-gubb-rating-filled-image" or "-gubb-rating-empty-image" or "-gubb-rating-star-size" or "-gubb-rating-star-gap" or "-gubb-tree-view-branch-line-color" or "-gubb-tree-view-branch-line-width" or "-gubb-tree-view-branch-halo-color" or "-gubb-caption-layout" or "background-color" or "background-image" or "opacity" or "transform" or "filter" or "backdrop-filter" or "border-radius" or "border-top-left-radius" or "border-top-right-radius" or "border-bottom-right-radius" or "border-bottom-left-radius" or "transition" or "box-shadow" or "outline" or "outline-offset" or "font-size" or "font-weight" or "line-height" or "letter-spacing" or "font-family" or "text-align" or "white-space" or "overflow-wrap" or "object-fit" or "aspect-ratio" or "appearance" or "display" or "visibility" or "container-type" or "grid-template-columns" or "grid-column-start" or "grid-column-end" or "justify-items" or "justify-self" or "list-style-type" or "overflow-y" or "overflow-x" or "box-sizing" or "position" or "z-index" or "order" or "table-layout" or "border-collapse" or "border-spacing" or "vertical-align" or "top" or "right" or "bottom" or "left" or "width" or "height" or
                 "min-width" or "min-height" or "max-width" or "max-height" or "flex-basis" or "row-gap" or "column-gap" or
                 "padding-left" or "padding-right" or "padding-top" or "padding-bottom" or
                 "margin-left" or "margin-right" or "margin-top" or "margin-bottom" or

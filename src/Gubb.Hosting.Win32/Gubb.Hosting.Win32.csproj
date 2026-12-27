@@ -16,10 +16,12 @@
     <EmbeddedResource Include="$(Direct3D11ShaderDirectory)\Direct3D11PS.cso" LogicalName="Gubb.Hosting.Win32.Direct3D11PS.cso" />
     <EmbeddedResource Include="$(Direct3D11ShaderDirectory)\Direct3D12VS.cso" LogicalName="Gubb.Hosting.Win32.Direct3D12VS.cso" />
     <EmbeddedResource Include="$(Direct3D11ShaderDirectory)\Direct3D12PS.cso" LogicalName="Gubb.Hosting.Win32.Direct3D12PS.cso" />
+    <EmbeddedResource Include="$(Direct3D11ShaderDirectory)\Direct3DLayerVS.cso" LogicalName="Gubb.Hosting.Win32.Direct3DLayerVS.cso" />
+    <EmbeddedResource Include="$(Direct3D11ShaderDirectory)\Direct3DLayerPS.cso" LogicalName="Gubb.Hosting.Win32.Direct3DLayerPS.cso" />
   </ItemGroup>
   <Target Name="CompileDirect3D11Shaders" BeforeTargets="BeforeBuild"
-          Inputs="$(MSBuildProjectDirectory)\Direct3D11Surface.hlsl;$(MSBuildProjectFullPath)"
-          Outputs="$(Direct3D11ShaderDirectory)\Direct3D11VS.cso;$(Direct3D11ShaderDirectory)\Direct3D11PS.cso;$(Direct3D11ShaderDirectory)\Direct3D12VS.cso;$(Direct3D11ShaderDirectory)\Direct3D12PS.cso">
+          Inputs="$(MSBuildProjectDirectory)\Direct3D11Surface.hlsl;$(MSBuildProjectDirectory)\Direct3DLayer.hlsl;$(MSBuildProjectFullPath)"
+          Outputs="$(Direct3D11ShaderDirectory)\Direct3D11VS.cso;$(Direct3D11ShaderDirectory)\Direct3D11PS.cso;$(Direct3D11ShaderDirectory)\Direct3D12VS.cso;$(Direct3D11ShaderDirectory)\Direct3D12PS.cso;$(Direct3D11ShaderDirectory)\Direct3DLayerVS.cso;$(Direct3D11ShaderDirectory)\Direct3DLayerPS.cso">
     <ItemGroup>
       <_Fxc Include="$(MSBuildProgramFiles32)\Windows Kits\10\bin\*\x64\fxc.exe" />
     </ItemGroup>
@@ -31,5 +33,7 @@
     <Exec Command="&quot;$(_Compiler)&quot; /nologo /E PS /T ps_5_0 /Fo &quot;$(Direct3D11ShaderDirectory)\Direct3D11PS.cso&quot; &quot;$(MSBuildProjectDirectory)\Direct3D11Surface.hlsl&quot;" />
     <Exec Command="&quot;$(_Compiler)&quot; /nologo /D DIRECT3D12=1 /E VS /T vs_5_1 /Fo &quot;$(Direct3D11ShaderDirectory)\Direct3D12VS.cso&quot; &quot;$(MSBuildProjectDirectory)\Direct3D11Surface.hlsl&quot;" />
     <Exec Command="&quot;$(_Compiler)&quot; /nologo /D DIRECT3D12=1 /E PS /T ps_5_1 /Fo &quot;$(Direct3D11ShaderDirectory)\Direct3D12PS.cso&quot; &quot;$(MSBuildProjectDirectory)\Direct3D11Surface.hlsl&quot;" />
+    <Exec Command="&quot;$(_Compiler)&quot; /nologo /E VSLayer /T vs_5_0 /Fo &quot;$(Direct3D11ShaderDirectory)\Direct3DLayerVS.cso&quot; &quot;$(MSBuildProjectDirectory)\Direct3DLayer.hlsl&quot;" />
+    <Exec Command="&quot;$(_Compiler)&quot; /nologo /E PSLayer /T ps_5_0 /Fo &quot;$(Direct3D11ShaderDirectory)\Direct3DLayerPS.cso&quot; &quot;$(MSBuildProjectDirectory)\Direct3DLayer.hlsl&quot;" />
   </Target>
 </Project>

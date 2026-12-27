@@ -40,6 +40,8 @@ bool isDashboardPanelJourney = caseName is "dashboard-panel" or "dashboard-panel
 bool heldKey = runnerArguments.Contains("--held-key", StringComparer.Ordinal);
 if ((caseName is "renderer-images" or "renderer-gradients") && !OperatingSystem.IsWindows())
     return UsageError("The private renderer workloads currently target Win32 only.");
+if (caseName == "css-effects" && !OperatingSystem.IsWindows())
+    return UsageError("The css-effects case currently targets the Win32 UiPilot route.");
 if (heldKey)
 {
     if (!OperatingSystem.IsLinux() || caseName is not ("combo-box-popup" or "data-grid-wheel"))
@@ -106,6 +108,7 @@ var cases = new Dictionary<string, Func<GubbTestApp, CancellationToken, Task>>(S
     ["places-rename"] = (app, token) => PlacesRenameCase.RunAsync(app, token, placesScreenshotPath),
     ["controls-periods"] = IndependentControlPeriodsCase.RunAsync,
     ["image-fit"] = ImageFitCase.RunAsync,
+    ["css-effects"] = (app, token) => CssEffectsCase.RunAsync(app, childArguments[2], token),
     ["renderer-images"] = (app, token) => RendererWorkloadCase.RunImagesAsync(app, childArguments[3], token),
     ["renderer-gradients"] = (app, token) => RendererWorkloadCase.RunGradientsAsync(app, childArguments[3], token),
     ["search-field-tag-retirement"] = SampleActionsCase.RunTagRetirementAsync,
@@ -571,9 +574,12 @@ else if (OperatingSystem.IsLinux() && !sharedDesignerCase)
 }
 else if (caseName == "window-screenshot")
 {
+    bool activate = runnerArguments[^1] == "--activate";
+    if (activate)
+        runnerArguments = runnerArguments[..^1];
     if (runnerArguments is not ["window-screenshot", "--app", var screenshotAppPath, "--output", var outputPath])
-        return UsageError("Use window-screenshot --app <published-exe> --output <file.png> [-- <child-arguments...>].");
-    run = token => WindowScreenshotCase.RunAsync(screenshotAppPath, outputPath, childArguments, token);
+        return UsageError("Use window-screenshot --app <published-exe> --output <file.png> [--activate] [-- <child-arguments...>].");
+    run = token => WindowScreenshotCase.RunAsync(screenshotAppPath, outputPath, childArguments, token, activate);
 }
 else if (runnerArguments is [_, "--app", var executable])
 {
@@ -585,6 +591,11 @@ else if (runnerArguments is [_, "--app", var executable])
         if (childArguments is not ["--renderer-workload", var selectedWorkload, "--renderer", var renderer] ||
             selectedWorkload != workload || renderer is not ("gdi" or "vulkan"))
             return UsageError($"The {caseName} case requires -- --renderer-workload {workload} --renderer gdi|vulkan.");
+    }
+    if (caseName == "css-effects")
+    {
+        if (childArguments is not ["--css-blur-form", "--renderer", "gdi" or "software" or "d3d11" or "d3d12" or "opengl" or "vulkan"])
+            return UsageError("The css-effects case requires -- --css-blur-form --renderer gdi|software|d3d11|d3d12|opengl|vulkan.");
     }
     if (caseName == "data-grid-locks" && childArguments is not ["--data-grid-form"])
         return UsageError("The data-grid-locks case requires the opted-in --data-grid-form fixture.");
@@ -1171,7 +1182,7 @@ else if (runnerArguments is [_, "--app", var executable])
             PlaceInPrimaryLeftThird = placeInPrimaryLeftThird &&
                 (caseName is "combined-gallery" or "gallery-themes" or "status-bar-band" or "clipboard-form" or
                     "clipboard-shortcuts" or "retained-tab-command"),
-            AllowInitialCaptionClick = caseName != "text-editor-caret-clip"
+            AllowInitialCaptionClick = caseName is not ("text-editor-caret-clip" or "css-effects")
         };
         run = token => GubbTest.RunAsync(executable, testCase!, options, token);
     }
@@ -1574,12 +1585,12 @@ static void WriteUsage(TextWriter output)
     output.WriteLine("jobs-desk-quantity checks the selected Qty text and its unchanged Amount cell in rendered pixels.");
     output.WriteLine("paint-actions checks an admitted Pencil mark in a bounded canvas patch, its unchanged neighbour and Clear restoring that patch.");
     output.WriteLine("Usage: Gubb.UiPilot.Runner <case> --app <absolute-linux-apphost> [-- <child-arguments...>] (Linux: counter, counter-inspect, calculator, calculator-theme, calculator-xp-caption, button-semantics, button-space, button-posted-work, progress-bar-form, clipboard-form, clipboard-shortcuts, picker-fields, status-bar-band, collections-acceptance, property-grid-form, combined-gallery, popup-controls, popup-grid-tab, xp-win7-controls, gallery-themes, gallery-link, tabs-themes, tabs-close, text-editor-themes, text-editor-csharp-startup, text-editor-middle-scroll, shipping-billing-keyboard, retained-tab-command, retained-tab-drag, textarea, textarea-key, data-grid-editing, data-grid-binding, data-grid-double-click, data-grid-empty-exit, data-grid-locks, data-grid-state, data-grid-virtualised-editing, data-grid-wheel, slider-values, list-view-resize, colour-picker-channel, sample-startup, catalogue-startup, combo-box-popup, calendar-date, context-menu-overflow, quote-tooltip, message-box, text-editor-shared-picker, text-editor-multiple-picker, xp-caption-actions, win7-caption-actions, win32-caption-held-theme, tool-window-caption, jobs-desk-quantity, jobs-desk-picker, gallery-split, places-rename, controls-periods, search-field-actions, search-field-tag-retirement, workbench, designer-linked-css, designer-model-reopen, designer-source-models, designer-source-models-invalid-checkbox, designer-source-models-invalid-combobox, designer-calculator-startup, designer-document-startup, designer-startup-recovery, designer-partial-source-save, designer-partial-placement-refresh, designer-shipping-properties, designer-id-rename, designer-workspace, designer-workspace-controls, designer-workspace-toolbox-enter, designer-workspace-toolbox-rating, designer-run-compiled, window-screenshot, rounded-renderer-pixels, text-editor-caret-clip, paint-actions, live-dashboard-actions, dashboard-panel, dashboard-panel-close-owner, dashboard-panel-bounded-inbox-flashes-off, dashboard-panel-bounded-inbox-flashes-on, dashboard-panel-bounded-inbox-motion-flashes-on, dashboard-window-isolation)");
-    output.WriteLine("Usage: Gubb.UiPilot.Runner <case> --app <published-exe> [-- <child-arguments...>] (Win32: calculator, counter, calculator-theme, calculator-navigation, quote-actions, places-rename, controls-periods, search-field-actions, shipping-billing-replace, calendar-date, picker-fields, colour-picker-channel, status-bar-band, tabs-themes, tabs-close, combined-gallery, popup-controls, popup-grid-tab, gallery-themes, gallery-link, xp-caption-actions, win7-caption-actions, win32-caption-held-theme, win7-caption-minimise, xp-win7-controls, collections-acceptance, contacts, progress-bar-form, slider-values, list-view-resize, button-semantics, button-space, data-grid-editing, data-grid-binding, data-grid-wheel, data-grid-double-click, data-grid-locks, data-grid-state, data-grid-virtualised-editing, clipboard-form, clipboard-shortcuts, jobs-desk-quantity, jobs-desk-picker, textarea, textarea-key, text-editor-themes, text-editor-caret-clip, text-editor-middle-scroll, retained-tab-command, retained-tab-drag, shipping-billing-keyboard, quote-tooltip, window-screenshot, rounded-renderer-pixels, calculator-xp-caption, designer-linked-css, designer-model-reopen, designer-source-models, designer-source-models-invalid-checkbox, designer-source-models-invalid-combobox, designer-calculator-startup, designer-document-startup, designer-startup-recovery, designer-partial-source-save, designer-partial-placement-refresh, designer-shipping-properties, designer-workspace, designer-workspace-controls, designer-workspace-toolbox-enter, designer-workspace-toolbox-rating, designer-id-rename, designer-run-compiled, workbench, text-editor-shared-picker, text-editor-multiple-picker, text-editor-csharp-startup, message-box, tool-window-caption, combo-box-popup, context-menu-overflow, property-grid-form, sample-startup, catalogue-startup, paint-actions, live-dashboard-actions, dashboard-panel, dashboard-panel-close-owner, dashboard-panel-bounded-inbox-flashes-off, dashboard-panel-bounded-inbox-flashes-on, dashboard-panel-bounded-inbox-motion-flashes-on, dashboard-window-isolation)");
+    output.WriteLine("Usage: Gubb.UiPilot.Runner <case> --app <published-exe> [-- <child-arguments...>] (Win32: calculator, counter, calculator-theme, calculator-navigation, quote-actions, places-rename, controls-periods, search-field-actions, shipping-billing-replace, calendar-date, picker-fields, colour-picker-channel, status-bar-band, tabs-themes, tabs-close, combined-gallery, popup-controls, popup-grid-tab, gallery-themes, gallery-link, xp-caption-actions, win7-caption-actions, win32-caption-held-theme, win7-caption-minimise, xp-win7-controls, collections-acceptance, contacts, progress-bar-form, slider-values, list-view-resize, button-semantics, button-space, data-grid-editing, data-grid-binding, data-grid-wheel, data-grid-double-click, data-grid-locks, data-grid-state, data-grid-virtualised-editing, clipboard-form, clipboard-shortcuts, jobs-desk-quantity, jobs-desk-picker, textarea, textarea-key, text-editor-themes, text-editor-caret-clip, text-editor-middle-scroll, retained-tab-command, retained-tab-drag, shipping-billing-keyboard, quote-tooltip, css-effects, window-screenshot, rounded-renderer-pixels, calculator-xp-caption, designer-linked-css, designer-model-reopen, designer-source-models, designer-source-models-invalid-checkbox, designer-source-models-invalid-combobox, designer-calculator-startup, designer-document-startup, designer-startup-recovery, designer-partial-source-save, designer-partial-placement-refresh, designer-shipping-properties, designer-workspace, designer-workspace-controls, designer-workspace-toolbox-enter, designer-workspace-toolbox-rating, designer-id-rename, designer-run-compiled, workbench, text-editor-shared-picker, text-editor-multiple-picker, text-editor-csharp-startup, message-box, tool-window-caption, combo-box-popup, context-menu-overflow, property-grid-form, sample-startup, catalogue-startup, paint-actions, live-dashboard-actions, dashboard-panel, dashboard-panel-close-owner, dashboard-panel-bounded-inbox-flashes-off, dashboard-panel-bounded-inbox-flashes-on, dashboard-panel-bounded-inbox-motion-flashes-on, dashboard-window-isolation)");
     output.WriteLine("places-rename runs the rejected-save, Revert and valid Olive Yard rename/tag journey and requires --output <tag-instruction.png>. controls-periods accepts -- --registry or -- --csharp to select the matching Consumer construction route.");
     output.WriteLine("       places-rename --app <published-exe> --output <tag-instruction.png> captures the visible tag instruction before the edit journey.");
     output.WriteLine("search-field-actions also accepts -- --viewport-editor, --component-layout or --component-layout-csharp; designer-run-autofocus creates a temporary compiled form with an authored second-field focus target.");
     output.WriteLine("       search-field-actions --app <published-exe> --output <rating-after-keys.png> -- --component-layout (also accepts --component-layout-csharp); also writes -wrapped-tags.png and -resized-rating.png, plus Win32-only -centre-hover.png and -hover-cleared.png.");
-    output.WriteLine("       Gubb.UiPilot.Runner window-screenshot --app <published-exe> --output <file.png> [-- <child-arguments...>]");
+    output.WriteLine("       Gubb.UiPilot.Runner window-screenshot --app <published-exe> --output <file.png> [--activate] [-- <child-arguments...>]");
     output.WriteLine("       Gubb.UiPilot.Runner context-menu-overflow --app <published-exe> --output <root-menu.png> -- --context-menu-form --short-initial --theme xp-blue|windows7 --renderer gdi|vulkan (also writes -submenu-open.png)");
     output.WriteLine("       Gubb.UiPilot.Runner <xp-caption-actions|win7-caption-actions|win32-caption-held-theme|combined-gallery|gallery-themes|status-bar-band|clipboard-form|clipboard-shortcuts|retained-tab-command> --app <published-exe> --left-third [-- <child-arguments...>]");
     output.WriteLine("       Gubb.UiPilot.Runner gallery-split --app <absolute-linux-apphost> -- --combined-themes (Linux)");

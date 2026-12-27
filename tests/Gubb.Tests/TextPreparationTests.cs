@@ -52,6 +52,210 @@ public sealed class TextPreparationTests
     }
 
     [Test]
+    public void EditorTrackedTabUsesTrackedPenWhenWrapping()
+    {
+        using var preparation = new TextPreparation(new ClusterAwareShaper());
+
+        TextEditorGeometry editor = preparation.PrepareEditor("AB\t", 10, 10, wrap: true,
+            spacing: new TextSpacing(LetterSpacing: 2));
+
+        Assert.That(editor.Lines.Select(line => line.Width), Is.EqualTo(new[] { 6d, 4d }));
+    }
+
+    [Test]
+    public void PreservedTrackedTabUsesTrackedPenForMeasurementAndEmission()
+    {
+        using var preparation = new TextPreparation(new ClusterAwareShaper());
+        InlineTextRun[] runs = [new("A\tB", 1, FontFamily: "fixture", FontSize: 10,
+            Spacing: new TextSpacing(LetterSpacing: 1))];
+
+        PreparedInlineTextLayout preserved = preparation.PrepareInline(runs, "fixture", 10, 11,
+            TextAlignment.Left, WhiteSpaceMode.Pre);
+        InlineTextRun[] anywhereRuns = [runs[0] with { OverflowWrap = OverflowWrapMode.Anywhere }];
+        PreparedInlineTextLayout preWrap = preparation.PrepareInline(anywhereRuns, "fixture", 10, 11,
+            TextAlignment.Left, WhiteSpaceMode.PreWrap);
+
+        Assert.That(preserved.Text.Lines.Select(line => line.Glyphs.Sum(glyph => glyph.XAdvance)),
+            Is.EqualTo(new[] { 11d }));
+        Assert.That(preWrap.Text.Lines.Select(line => line.Glyphs.Sum(glyph => glyph.XAdvance)),
+            Is.EqualTo(new[] { 11d }));
+    }
+
+    [Test]
+    public void TextSpacingUsesShapedClustersAndPreservesNaturalEditableLineHeight()
+    {
+        using var preparation = new TextPreparation(new ClusterAwareShaper());
+        var spacing = new TextSpacing(LineHeight: 0, LetterSpacing: 0.5);
+
+        PreparedTextLayout prepared = preparation.Prepare("a\u0301b", "fixture", 10, 100, spacing: spacing);
+        TextContentMetrics measured = preparation.MeasureText("a\u0301b", "fixture", 10, wrap: false,
+            includeBaseline: true, spacing: spacing);
+        PreparedTextLayout rawSingleLine = preparation.PrepareSingleLine("a b", "fixture", 10, spacing: spacing);
+        TextEditorGeometry editor = preparation.PrepareEditor("ab", 10, 100, wrap: false, spacing: spacing);
+        TextEditorGeometry textBox = preparation.PrepareTextBox("a\u0301b", "fixture", 10, isPassword: false, spacing: spacing);
+
+        Assert.That(prepared.Height, Is.Zero);
+        Assert.That(prepared.Lines[0].LineHeight, Is.Zero);
+        Assert.That(prepared.Lines[0].Baseline, Is.EqualTo(1));
+        Assert.That(prepared.Lines[0].Glyphs.Sum(glyph => glyph.XAdvance), Is.EqualTo(4.5));
+        Assert.That(prepared.Lines[0].Glyphs.Select(glyph => glyph.SourceCluster), Is.EqualTo(new[] { 0, 0, 2 }));
+        Assert.That(prepared.Lines[0].Glyphs.Select(glyph => glyph.XAdvance), Is.EqualTo(new[] { 2d, 0.5d, 2d }));
+        Assert.That(measured.MaxContentWidth, Is.EqualTo(prepared.Lines[0].Glyphs.Sum(glyph => glyph.XAdvance)));
+        Assert.That(measured.LineHeight, Is.Zero);
+        Assert.That(measured.Baseline!.Value.Centered, Is.EqualTo(1));
+        Assert.That(rawSingleLine.Lines, Has.Count.EqualTo(1));
+        Assert.That(LineText(rawSingleLine.Lines[0]), Is.EqualTo("a b"));
+        Assert.That(rawSingleLine.Width, Is.EqualTo(6));
+        Assert.That(editor.LineHeight, Is.Zero);
+        Assert.That(editor.NaturalLineHeight, Is.EqualTo(5));
+        Assert.That(editor.VisualLineHeight, Is.EqualTo(5));
+        Assert.That(editor.ContentHeight, Is.EqualTo(5));
+        Assert.That(editor.TryLocate(1, out _, out _, out _, out double caretHeight), Is.True);
+        Assert.That(caretHeight, Is.EqualTo(5));
+        Assert.That(textBox.Lines[0].Width, Is.EqualTo(4.5));
+        Assert.That(textBox.Lines[0].Positions, Is.EqualTo(new[] { 0d, 2.5d, 4.5d }));
+    }
+
+    [Test]
+    public void InheritedTypographySpacingChangesRealParagraphAndControlLayout()
+    {
+        using var preparation = Create();
+        using var root = new UiRoot();
+        var panel = Block(220);
+        panel.LocalStyle.Set(StyleProperties.FontSize, 10d);
+        panel.LocalStyle.Set(StyleProperties.LineHeight, LineHeight.Multiplier(1.5));
+        panel.LocalStyle.Set(StyleProperties.LetterSpacing, 0.25d);
+
+        UiElement wide = Block(100);
+        wide.AddChild(new UiText("aa aa aa aa aa aa"));
+        UiElement narrow = Block(12);
+        narrow.AddChild(new UiText("aa aa aa aa aa aa"));
+        UiElement fixedParagraph = Block(100);
+        fixedParagraph.LocalStyle.Set(StyleProperties.LineHeight, LineHeight.Pixels(7));
+        fixedParagraph.LocalStyle.Set(StyleProperties.LetterSpacing, -0.1d);
+        fixedParagraph.AddChild(new UiText("fixed spacing"));
+        UiElement reset = Block(100);
+        reset.LocalStyle.Set(StyleProperties.LineHeight, LineHeight.Normal);
+        reset.LocalStyle.Set(StyleProperties.LetterSpacing, null);
+        reset.AddChild(new UiText("natural spacing"));
+        var caption = new Label { Text = "Caption" };
+        caption.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        var following = new Button("Following");
+        following.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+
+        panel.AddChild(wide);
+        panel.AddChild(narrow);
+        panel.AddChild(fixedParagraph);
+        panel.AddChild(reset);
+        panel.AddChild(caption);
+        panel.AddChild(following);
+        root.AddChild(panel);
+
+        using var coordinator = new ControlCoordinator(root, static () => { },
+            prepareText: preparation.Prepare,
+            prepareInline: preparation.PrepareInline,
+            measureText: preparation.MeasureText,
+            measureInlineIntrinsic: preparation.MeasureInlineIntrinsic);
+        var viewport = new LogicalBounds(0, 0, 220, 500);
+
+        coordinator.Update(viewport);
+
+        Assert.That(root.TryGetLayoutFragments(wide, out IReadOnlyList<LogicalBounds> wideLines), Is.True);
+        Assert.That(root.TryGetLayoutFragments(narrow, out IReadOnlyList<LogicalBounds> narrowLines), Is.True);
+        Assert.That(wideLines, Has.Count.EqualTo(1));
+        Assert.That(narrowLines, Has.Count.EqualTo(3));
+        Assert.That(wideLines[0].Height, Is.EqualTo(15));
+        Assert.That(narrowLines.All(line => line.Height == 15), Is.True);
+        Assert.That(root.TryGetLayoutBounds(fixedParagraph, out LayoutBox fixedBox), Is.True);
+        Assert.That(root.TryGetLayoutBounds(reset, out LayoutBox resetBox), Is.True);
+        Assert.That(root.TryGetLayoutBounds(caption, out LayoutBox captionBox), Is.True);
+        Assert.That(root.TryGetLayoutBounds(following, out LayoutBox followingBox), Is.True);
+        Assert.That(fixedBox.BorderBox.Height, Is.EqualTo(7));
+        Assert.That(resetBox.BorderBox.Height, Is.EqualTo(5));
+        Assert.That(captionBox.BorderBox.Height, Is.EqualTo(15));
+        Assert.That(followingBox.BorderBox.Y, Is.EqualTo(captionBox.BorderBox.Bottom));
+
+        panel.LocalStyle.Set(StyleProperties.FontSize, 12d);
+        coordinator.Update(viewport);
+
+        Assert.That(root.TryGetLayoutFragments(wide, out wideLines), Is.True);
+        Assert.That(wideLines[0].Height, Is.EqualTo(18));
+        Assert.That(root.TryGetLayoutBounds(fixedParagraph, out fixedBox), Is.True);
+        Assert.That(root.TryGetLayoutBounds(reset, out resetBox), Is.True);
+        Assert.That(root.TryGetLayoutBounds(caption, out captionBox), Is.True);
+        Assert.That(root.TryGetLayoutBounds(following, out followingBox), Is.True);
+        Assert.That(fixedBox.BorderBox.Height, Is.EqualTo(7));
+        Assert.That(resetBox.BorderBox.Height, Is.EqualTo(5));
+        Assert.That(captionBox.BorderBox.Height, Is.EqualTo(18));
+        Assert.That(followingBox.BorderBox.Y, Is.EqualTo(captionBox.BorderBox.Bottom));
+    }
+
+    [Test]
+    public void NegativeLetterSpacingClampsClusterStepsAtZeroForCaretPositions()
+    {
+        using var preparation = new TextPreparation(new ClusterAwareShaper());
+
+        TextEditorGeometry geometry = preparation.PrepareTextBox("a\u0301b", "fixture", 10, isPassword: false,
+            spacing: new TextSpacing(LetterSpacing: -3));
+        TextEditorGeometry wrapped = preparation.PrepareEditor("ab", 10, 1.75, wrap: true, fontFamily: "narrow-a",
+            spacing: new TextSpacing(LetterSpacing: -1.5));
+
+        Assert.That(geometry.Lines[0].Width, Is.EqualTo(2));
+        Assert.That(geometry.Lines[0].Positions, Is.EqualTo(new[] { 0d, 0d, 2d }));
+        Assert.That(wrapped.Lines, Has.Count.EqualTo(2));
+        Assert.That(wrapped.Lines.Select(line => line.Width), Is.EqualTo(new[] { 1d, 2d }));
+    }
+
+    [Test]
+    public void InlineTrackingMatchesPreparedAdvancesAndIntrinsicWidthsAcrossOwners()
+    {
+        using var preparation = new TextPreparation(new ClusterAwareShaper());
+        InlineTextRun[] runs = [
+            new("a ", 1, FontFamily: "fixture", FontSize: 10, Spacing: new TextSpacing(LetterSpacing: 0.5)),
+            new("b", 2, FontFamily: "fixture", FontSize: 10, Spacing: new TextSpacing(LetterSpacing: 0.5))
+        ];
+
+        PreparedInlineTextLayout wrapped = preparation.PrepareInline(runs, "fixture", 10, 5.5,
+            TextAlignment.Left, WhiteSpaceMode.Normal);
+        PreparedInlineTextLayout unwrapped = preparation.PrepareInline(runs, "fixture", 10, 100,
+            TextAlignment.Left, WhiteSpaceMode.NoWrap);
+        InlineTextIntrinsicWidths intrinsic = preparation.MeasureInlineIntrinsic(runs, "fixture", 10, WhiteSpaceMode.Normal);
+
+        Assert.That(wrapped.Text.Lines.Select(LineText), Is.EqualTo(new[] { "a", "b" }));
+        Assert.That(wrapped.Text.Lines.Select(line => line.Glyphs.Sum(glyph => glyph.XAdvance)), Is.EqualTo(new[] { 2d, 2d }));
+        Assert.That(unwrapped.Text.Lines[0].Glyphs.Sum(glyph => glyph.XAdvance), Is.EqualTo(6));
+        Assert.That(intrinsic, Is.EqualTo(new InlineTextIntrinsicWidths(2, 6)));
+    }
+
+    [Test]
+    public void AnywhereWrapIncludesTrackingBetweenWordAndSeparator()
+    {
+        using var preparation = new TextPreparation(new ClusterAwareShaper());
+        InlineTextRun[] runs = [new("a b", 1, FontFamily: "fixture", FontSize: 10,
+            OverflowWrap: OverflowWrapMode.Anywhere, Spacing: new TextSpacing(LetterSpacing: 1))];
+
+        PreparedInlineTextLayout layout = preparation.PrepareInline(runs, "fixture", 10, 6,
+            TextAlignment.Left, WhiteSpaceMode.Normal);
+        InlineTextIntrinsicWidths intrinsic = preparation.MeasureInlineIntrinsic(runs, "fixture", 10, WhiteSpaceMode.Normal);
+
+        Assert.That(layout.Text.Lines.Select(LineText), Is.EqualTo(new[] { "a", "b" }));
+        Assert.That(intrinsic, Is.EqualTo(new InlineTextIntrinsicWidths(2, 7)));
+    }
+
+    [Test]
+    public void EditableVisibleRowsUseVisualBandsAndIncludeCoincidentZeroStepRows()
+    {
+        var geometry = new TextEditorGeometry(10, 0, 2, [
+            new TextEditorLineGeometry(0, 1, 1, 3, 2, [0, 1], [0, 2], []),
+            new TextEditorLineGeometry(1, 2, 2, 3, 2, [1, 2], [0, 2], [])
+        ], naturalLineHeight: 5);
+
+        Assert.That(geometry.GetVisibleRows(0, 5), Is.EqualTo((0, 2)));
+        Assert.That(geometry.GetVisibleRows(5, 8), Is.EqualTo((0, 0)));
+        Assert.That(geometry.GetVisibleRows(2, 1), Is.EqualTo((0, 0)));
+    }
+
+    [Test]
     public void WrappedEditorUsesWhitespaceBreakAndKeepsAbsoluteSourceBoundaries()
     {
         using var preparation = Create();
@@ -147,12 +351,15 @@ public sealed class TextPreparationTests
     }
 
     [Test]
-    public void EditorVisibleRowsKeepOneRowOfOverhang()
+    public void EditorVisibleRowsUseLogicalDistancesToKeepOverhangingRows()
     {
-        using var preparation = Create();
-        var geometry = preparation.PrepareEditor("a\nb\nc\nd", 10, 0, wrap: false);
+        var lines = Enumerable.Range(0, 5)
+            .Select(index => new TextEditorLineGeometry(index, index + 1, index + 1, 3, 2,
+                [index, index + 1], [0, 2], []))
+            .ToArray();
+        var geometry = new TextEditorGeometry(10, 2, 2, lines, naturalLineHeight: 5);
 
-        Assert.That(geometry.GetVisibleLineRange(2, 2), Is.EqualTo((1, 3)));
+        Assert.That(geometry.GetVisibleRows(5, 8), Is.EqualTo((1, 4)));
     }
 
     [Test]
@@ -785,6 +992,42 @@ public sealed class TextPreparationTests
 
     internal static TextPreparation CreateSyntheticShaperPreparation() => new(new SyntheticShaper());
 
+    private static UiElement Block(double width)
+    {
+        var element = new UiElement { Tag = "div" };
+        element.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        element.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(width));
+        return element;
+    }
+
+    private sealed class ClusterAwareShaper : ITextShapingProvider
+    {
+        public ShapedText Shape(string text, int size26Dot6, string? fontFamily = null, FontWeight weight = default) => Make(text, fontFamily);
+        public ShapedText ShapeResolved(string text, int size26Dot6, int faceId) => Make(text);
+        public ShapedText ShapeLeftToRight(string text, int size26Dot6, string? fontFamily = "JetBrains Mono", FontWeight weight = default) => Make(text, fontFamily);
+        public int ResolveFaceId(string? fontFamily, FontWeight weight = default) => 1;
+        public void Dispose() { }
+
+        private static ShapedText Make(string text, string? fontFamily = null)
+        {
+            int[] clusterStarts = System.Globalization.StringInfo.ParseCombiningCharacters(text);
+            var glyphs = new ShapedGlyph[text.Length];
+            for (int index = 0; index < text.Length; index++)
+            {
+                int clusterIndex = Array.BinarySearch(clusterStarts, index);
+                if (clusterIndex < 0) clusterIndex = ~clusterIndex - 1;
+                int cluster = clusterStarts.Length == 0 ? 0 : clusterStarts[clusterIndex];
+                bool combining = char.GetUnicodeCategory(text[index]) is
+                    System.Globalization.UnicodeCategory.NonSpacingMark or
+                    System.Globalization.UnicodeCategory.SpacingCombiningMark or
+                    System.Globalization.UnicodeCategory.EnclosingMark;
+                float advance = char.IsWhiteSpace(text[index]) ? 1 : combining ? 0 : text[index] == 'a' && fontFamily == "narrow-a" ? 1 : 2;
+                glyphs[index] = new ShapedGlyph(text[index], advance, 0, 0, 0, cluster, 1);
+            }
+            return new ShapedText(3, -1, 1, glyphs);
+        }
+    }
+
     private static PreparedLabelDrawing CapturedPreparedLabel(ControlFrame frame, Label label)
     {
         CapturedControl captured = frame.DrawOrder.Single(control => ReferenceEquals(control.Origin, label));
@@ -798,10 +1041,10 @@ public sealed class TextPreparationTests
     {
         public bool IsDisposed { get; private set; }
 
-        public ShapedText Shape(string text, int size26Dot6, string? fontFamily = null, FontWeight weight = FontWeight.Normal) => Make(text, weight);
+        public ShapedText Shape(string text, int size26Dot6, string? fontFamily = null, FontWeight weight = default) => Make(text, weight);
         public ShapedText ShapeResolved(string text, int size26Dot6, int faceId) => Make(text, faceId == 2 ? FontWeight.Bold : FontWeight.Normal);
-        public ShapedText ShapeLeftToRight(string text, int size26Dot6, string? fontFamily = "JetBrains Mono", FontWeight weight = FontWeight.Normal) => Make(text, weight);
-        public int ResolveFaceId(string? fontFamily, FontWeight weight = FontWeight.Normal) => weight == FontWeight.Bold || fontFamily == "bold" ? 2 : 1;
+        public ShapedText ShapeLeftToRight(string text, int size26Dot6, string? fontFamily = "JetBrains Mono", FontWeight weight = default) => Make(text, weight);
+        public int ResolveFaceId(string? fontFamily, FontWeight weight = default) => weight == FontWeight.Bold || fontFamily == "bold" ? 2 : 1;
         public void Dispose() => IsDisposed = true;
 
         private static ShapedText Make(string text, FontWeight weight)
@@ -821,10 +1064,10 @@ public sealed class TextPreparationTests
     private sealed class FamilySensitiveShaper : ITextShapingProvider
     {
         internal List<string?> RequestedFamilies { get; } = [];
-        public ShapedText Shape(string text, int size26Dot6, string? fontFamily = null, FontWeight weight = FontWeight.Normal) => Make(text, fontFamily, weight);
-        public ShapedText ShapeLeftToRight(string text, int size26Dot6, string? fontFamily = "JetBrains Mono", FontWeight weight = FontWeight.Normal)
+        public ShapedText Shape(string text, int size26Dot6, string? fontFamily = null, FontWeight weight = default) => Make(text, fontFamily, weight);
+        public ShapedText ShapeLeftToRight(string text, int size26Dot6, string? fontFamily = "JetBrains Mono", FontWeight weight = default)
             => Make(text, fontFamily, weight);
-        public int ResolveFaceId(string? fontFamily, FontWeight weight = FontWeight.Normal) => 1;
+        public int ResolveFaceId(string? fontFamily, FontWeight weight = default) => 1;
         public ShapedText ShapeResolved(string text, int size26Dot6, int faceId) => Make(text, "Fixture Sans", FontWeight.Normal);
         public void Dispose() { }
 
@@ -854,7 +1097,7 @@ public sealed class TextPreparationTests
 
     private sealed class VisibleRangeShaper : ITextShapingProvider
     {
-        public ShapedText Shape(string text, int size26Dot6, string? fontFamily = null, FontWeight weight = FontWeight.Normal)
+        public ShapedText Shape(string text, int size26Dot6, string? fontFamily = null, FontWeight weight = default)
         {
             if (text == "fi") return new ShapedText(3, -1, 1, [new ShapedGlyph(99, 4, 0, 0, 0, 0)]);
             if (text == "abc") return new ShapedText(3, -1, 1,
@@ -863,9 +1106,9 @@ public sealed class TextPreparationTests
         }
 
         public ShapedText ShapeLeftToRight(string text, int size26Dot6, string? fontFamily = "JetBrains Mono",
-            FontWeight weight = FontWeight.Normal) => Make(text);
+            FontWeight weight = default) => Make(text);
 
-        public int ResolveFaceId(string? fontFamily, FontWeight weight = FontWeight.Normal) => 1;
+        public int ResolveFaceId(string? fontFamily, FontWeight weight = default) => 1;
 
         public ShapedText ShapeResolved(string text, int size26Dot6, int faceId) => Make(text);
 

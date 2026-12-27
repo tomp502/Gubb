@@ -92,6 +92,8 @@
     <Compile Include="../Shared/TextAreaFormSample.cs" Link="TextAreaFormSample.cs" />
     <Compile Include="../Shared/CssTransitionsFormSample.cs" Link="CssTransitionsFormSample.cs" />
     <EmbeddedResource Include="../Shared/CssTransitions/css-transitions.html" LogicalName="Gubb.Playground.CssTransitions.css-transitions.html" />
+    <Compile Include="../Shared/CssBlurFormSample.cs" Link="CssBlurFormSample.cs" />
+    <EmbeddedResource Include="../Shared/CssBlur/css-blur.html" LogicalName="Gubb.Playground.CssBlur.css-blur.html" />
     <GubbStarterForm Include="TextArea/text-area.html" OutputFile="Forms/TextArea/text-area.gubb" ResourceName="Gubb.Playground.TextArea.text-area.gubb" ControlsClass="Gubb.Playground.TextAreaControls" />
     <Compile Include="../Shared/OneWayBindingSample.cs" Link="OneWayBindingSample.cs" />
     <Compile Include="../Shared/GeneratedNotificationSample.cs" Link="GeneratedNotificationSample.cs" />

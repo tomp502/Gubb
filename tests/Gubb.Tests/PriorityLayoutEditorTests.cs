@@ -55,8 +55,8 @@ public sealed class PriorityLayoutEditorTests
     [Test]
     public void HighlightingSnapshotMapsHalfOpenTokenRangesAndPlainGaps()
     {
-        var token = new RgbColor(80, 9, 83);
-        var fallback = new RgbColor(1, 2, 3);
+        var token = new RgbaColor(80, 9, 83, 255);
+        var fallback = new RgbaColor(1, 2, 3, 255);
         var snapshot = TextEditorHighlightingSnapshot.FromOwnedSpans(
             [new TextEditorHighlightingSnapshot.Span(2, 5, token)]);
 

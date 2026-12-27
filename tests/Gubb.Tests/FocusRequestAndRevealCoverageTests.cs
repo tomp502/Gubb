@@ -645,13 +645,13 @@ public sealed class FocusRequestAndRevealCoverageTests
         disabledControl.AddChild(underControl);
         root.AddChild(disabledControl);
 
-        RgbColor enabledColour = new(0, 120, 40);
-        RgbColor disabledColour = new(160, 20, 20);
+        RgbaColor enabledColour = new(0, 120, 40, 255);
+        RgbaColor disabledColour = new(160, 20, 20, 255);
         root.SetStyleSheets([new StyleSheet([
-            new StyleRule(":enabled", new StyleDeclaration<RgbColor>(StyleProperties.Color,
-                StyleValue<RgbColor>.From(enabledColour))),
-            new StyleRule(":disabled", new StyleDeclaration<RgbColor>(StyleProperties.Color,
-                StyleValue<RgbColor>.From(disabledColour)))
+            new StyleRule(":enabled", new StyleDeclaration<RgbaColor>(StyleProperties.Color,
+                StyleValue<RgbaColor>.From(enabledColour))),
+            new StyleRule(":disabled", new StyleDeclaration<RgbaColor>(StyleProperties.Color,
+                StyleValue<RgbaColor>.From(disabledColour)))
         ])]);
         _ = new StyleResolver().Update(root);
 
@@ -661,10 +661,10 @@ public sealed class FocusRequestAndRevealCoverageTests
         Assert.That(underControl.IsEnabled, Is.True);
         Assert.That(uiRow.IsEnabled, Is.True);
         Assert.That(controlRow.IsEnabled, Is.True);
-        Assert.That(uiRow.TryGetEffectiveStyle(StyleProperties.Color, out EffectiveStyle<RgbColor> uiRowStyle), Is.True);
+        Assert.That(uiRow.TryGetEffectiveStyle(StyleProperties.Color, out EffectiveStyle<RgbaColor> uiRowStyle), Is.True);
         Assert.That(uiRowStyle.Value, Is.EqualTo(enabledColour),
             "A disabled non-Control UiElement ancestor does not disable the ListView row selector state.");
-        Assert.That(controlRow.TryGetEffectiveStyle(StyleProperties.Color, out EffectiveStyle<RgbColor> controlRowStyle), Is.True);
+        Assert.That(controlRow.TryGetEffectiveStyle(StyleProperties.Color, out EffectiveStyle<RgbaColor> controlRowStyle), Is.True);
         Assert.That(controlRowStyle.Value, Is.EqualTo(disabledColour),
             "A disabled Control ancestor does affect the ListView row selector state.");
     }
@@ -680,7 +680,7 @@ public sealed class FocusRequestAndRevealCoverageTests
     private sealed class SelectorContainerControl : Control
     {
         internal override ControlDrawing CaptureDrawing(ControlDrawingCaptureContext context = default) =>
-            new RectangleDrawing(RgbColor.White);
+            new RectangleDrawing(new RgbaColor(255, 255, 255, 255));
 
         internal override void ValidateLayoutContent() { }
     }
@@ -712,7 +712,7 @@ public sealed class FocusRequestAndRevealCoverageTests
     }
 
     private static TextContentMetrics MeasureText(string text, string? fontFamily, double fontSize, bool wrap,
-        FontWeight weight = FontWeight.Normal, object? fontFamilyRequestIdentity = null, bool includeBaseline = false)
+        FontWeight weight = default, object? fontFamilyRequestIdentity = null, bool includeBaseline = false, TextSpacing spacing = default)
     {
         double width = text.Length * fontSize * 0.55;
         return new TextContentMetrics(width, width, fontSize * 1.2);

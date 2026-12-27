@@ -87,7 +87,7 @@ public class Rating : CustomControl
         AppendStarImages(input.ContentBounds.Width, input.ContentBounds.Height, input.Styles.Color, drawing);
     }
 
-    private void AppendStarImages(double width, double height, RgbColor foreground, CustomDrawingBuilder drawing)
+    private void AppendStarImages(double width, double height, RgbaColor foreground, CustomDrawingBuilder drawing)
     {
         if (!double.IsFinite(height) || height <= 0) return;
         StarLayout layout = GetStarLayout(width);

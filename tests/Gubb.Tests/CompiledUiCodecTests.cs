@@ -396,7 +396,7 @@ public sealed class CompiledUiCodecTests
         var inline = new[]
         {
             new CompiledStyleValue("width", StyleKeyword.Value, CompiledValue.From(LayoutLength.Percentage(50)), true),
-            new CompiledStyleValue("color", StyleKeyword.Value, CompiledValue.From(new RgbColor(4, 5, 6))),
+            new CompiledStyleValue("color", StyleKeyword.Value, CompiledValue.From((RgbaColor?)new RgbaColor(4, 5, 6, 255))),
             new CompiledStyleValue("display", StyleKeyword.Inherit, default),
             new CompiledStyleValue("font-size", StyleKeyword.Initial, default),
             new CompiledStyleValue("gap", StyleKeyword.Unset, default)

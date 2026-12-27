@@ -6,13 +6,13 @@ namespace Gubb.Playground;
 
 internal sealed class StyleFormSample : IDisposable
 {
-    private static readonly RgbColor Blue = new(80, 170, 255);
-    private static readonly RgbColor Red = new(255, 105, 105);
-    private static readonly RgbColor Green = new(110, 225, 150);
-    private static readonly RgbColor Purple = new(205, 150, 255);
-    private static readonly RgbColor Teal = new(70, 210, 195);
-    private static readonly RgbColor Gold = new(255, 210, 90);
-    private static readonly RgbColor Gray = new(150, 155, 165);
+    private static readonly RgbaColor Blue = new(80, 170, 255, 255);
+    private static readonly RgbaColor Red = new(255, 105, 105, 255);
+    private static readonly RgbaColor Green = new(110, 225, 150, 255);
+    private static readonly RgbaColor Purple = new(205, 150, 255, 255);
+    private static readonly RgbaColor Teal = new(70, 210, 195, 255);
+    private static readonly RgbaColor Gold = new(255, 210, 90, 255);
+    private static readonly RgbaColor Gray = new(150, 155, 165, 255);
 
     private readonly UiRoot _root = new();
     private readonly UiElement _groupA = new();
@@ -70,7 +70,7 @@ internal sealed class StyleFormSample : IDisposable
         _nestedLabel.AddClass("nested");
         _readButton.Tag = "button";
 
-        _groupA.LocalStyle.Set(StyleProperties.Color, new RgbColor(110, 225, 150));
+        _groupA.LocalStyle.Set(StyleProperties.Color, new RgbaColor(110, 225, 150, 255));
         _groupB.LocalStyle.Set(StyleProperties.Color, Purple);
         _movingPanel.AddChild(_movingLabel);
         _movingPanel.AddChild(_nestedLabel);
@@ -101,16 +101,16 @@ internal sealed class StyleFormSample : IDisposable
         _root.AddChild(examples);
         _root.AddChild(actions);
 
-        _inlineNormal.InlineStyle.Set(StyleProperties.Color, StyleValue<RgbColor>.From(Blue));
-        _authorImportant.InlineStyle.Set(StyleProperties.Color, StyleValue<RgbColor>.From(Blue));
-        _inlineImportant.InlineStyle.Set(StyleProperties.Color, StyleValue<RgbColor>.From(Blue), important: true);
+        _inlineNormal.InlineStyle.Set(StyleProperties.Color, StyleValue<RgbaColor>.From(Blue));
+        _authorImportant.InlineStyle.Set(StyleProperties.Color, StyleValue<RgbaColor>.From(Blue));
+        _inlineImportant.InlineStyle.Set(StyleProperties.Color, StyleValue<RgbaColor>.From(Blue), important: true);
         _localImportant.LocalStyle.Set(StyleProperties.Color, Blue);
 
         _target.Click += (_, _) => { _clicks++; _clickCount.Text = $"Clicks: {_clicks}"; };
         _readButton.Click += (_, _) => _echo.Text = $"Field value: {_textBox.Text}";
         _equalLocalButton.Click += (_, _) =>
         {
-            if (_target.TryGetEffectiveStyle(StyleProperties.Color, out EffectiveStyle<RgbColor> visible))
+            if (_target.TryGetEffectiveStyle(StyleProperties.Color, out EffectiveStyle<RgbaColor> visible))
                 _target.LocalStyle.Set(StyleProperties.Color, visible.Value);
         };
         _clearLocalButton.Click += (_, _) => _target.LocalStyle.Clear(StyleProperties.Color);
@@ -214,7 +214,7 @@ internal sealed class StyleFormSample : IDisposable
         _root.SetStyleSheets([
             new StyleSheet([
                 new StyleRule("#target",
-                    new StyleDeclaration<RgbColor>(StyleProperties.Color, StyleValue<RgbColor>.From(targetColor)),
+                    new StyleDeclaration<RgbaColor>(StyleProperties.Color, StyleValue<RgbaColor>.From(targetColor)),
                     new StyleDeclaration<double>(StyleProperties.FontSize, StyleValue<double>.From(targetFont))),
                 new StyleRule(".candidate, #unused", Color(Teal)),
                 new StyleRule(".candidate", Color(Blue)),
@@ -246,8 +246,8 @@ internal sealed class StyleFormSample : IDisposable
         _childDeclaration.Id = "child-declaration";
     }
 
-    private static StyleDeclaration<RgbColor> Color(RgbColor value, bool important = false) =>
-        new(StyleProperties.Color, StyleValue<RgbColor>.From(value), important);
+    private static StyleDeclaration<RgbaColor> Color(RgbaColor value, bool important = false) =>
+        new(StyleProperties.Color, StyleValue<RgbaColor>.From(value), important);
 
     private static IEnumerable<Control> EnumerateControls(UiNode node)
     {

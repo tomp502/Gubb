@@ -9,27 +9,13 @@ internal static class RoundedBoxPainter
     internal static void DrawDecoration(IControlDrawingContext context, LogicalBounds bounds,
         CapturedBoxDecoration decoration, double? pixelScale = null)
     {
-        RoundedBoxContour outer = RoundedBoxContour.FromUniformRadius(bounds, decoration.Radius);
-        if (decoration.RoundedCorners != GradientPainter.RoundedCorners.All)
-        {
-            outer = outer with
-            {
-                TopLeft = decoration.RoundedCorners.HasFlag(GradientPainter.RoundedCorners.TopLeft)
-                    ? outer.TopLeft : default,
-                TopRight = decoration.RoundedCorners.HasFlag(GradientPainter.RoundedCorners.TopRight)
-                    ? outer.TopRight : default,
-                BottomRight = decoration.RoundedCorners.HasFlag(GradientPainter.RoundedCorners.BottomRight)
-                    ? outer.BottomRight : default,
-                BottomLeft = decoration.RoundedCorners.HasFlag(GradientPainter.RoundedCorners.BottomLeft)
-                    ? outer.BottomLeft : default
-            };
-        }
+        RoundedBoxContour outer = CreateOuterContour(bounds, decoration.Radii, decoration.RoundedCorners);
         RoundedBoxContour padding = Inset(outer, decoration.Left, decoration.Top, decoration.Right, decoration.Bottom);
 
-        if (decoration.BackgroundImage is { } gradient)
-            GradientPainter.DrawVertical(context, gradient, padding);
-        else if (decoration.Background is { } background)
+        if (decoration.Background is { } background)
             FillContour(context, outer, background, pixelScale);
+        if (decoration.BackgroundImage is { } gradient)
+            GradientPainter.Draw(context, gradient, padding);
 
         double scale = pixelScale.GetValueOrDefault();
         bool antialias = outer.IsRounded && scale > 0 && double.IsFinite(scale);
@@ -39,7 +25,8 @@ internal static class RoundedBoxPainter
             DrawAntialiasedFrameCurves(context, outer, padding, decoration.Left, decoration.Top,
                 decoration.Right, decoration.Bottom, scale);
 
-        if (decoration.Shadow is { Spread: > 0 } shadow)
+        if (decoration.Shadow is { Inset: true, OffsetX: 0, OffsetY: 0, Blur: 0, Spread: > 0,
+            Colour.A: byte.MaxValue } shadow)
         {
             RoundedBoxContour shadowInner = padding.Inset(shadow.Spread, shadow.Spread, shadow.Spread, shadow.Spread);
             var edge = new CapturedBorderEdge(shadow.Spread, shadow.Colour);
@@ -47,10 +34,29 @@ internal static class RoundedBoxPainter
         }
     }
 
+    internal static RoundedBoxContour CreateOuterContour(LogicalBounds bounds, double radius,
+        GradientPainter.RoundedCorners roundedCorners) =>
+        CreateOuterContour(bounds, new BorderRadii(radius), roundedCorners);
+
+    internal static RoundedBoxContour CreateOuterContour(LogicalBounds bounds, BorderRadii radii,
+        GradientPainter.RoundedCorners roundedCorners)
+    {
+        RoundedBoxContour outer = RoundedBoxContour.FromRadii(bounds, radii);
+        if (roundedCorners == GradientPainter.RoundedCorners.All) return outer;
+
+        return outer with
+        {
+            TopLeft = roundedCorners.HasFlag(GradientPainter.RoundedCorners.TopLeft) ? outer.TopLeft : default,
+            TopRight = roundedCorners.HasFlag(GradientPainter.RoundedCorners.TopRight) ? outer.TopRight : default,
+            BottomRight = roundedCorners.HasFlag(GradientPainter.RoundedCorners.BottomRight) ? outer.BottomRight : default,
+            BottomLeft = roundedCorners.HasFlag(GradientPainter.RoundedCorners.BottomLeft) ? outer.BottomLeft : default
+        };
+    }
+
     internal static void DrawFrameBorder(IControlDrawingContext context, LogicalBounds bounds,
         CapturedBoxDecoration decoration, double scale)
     {
-        RoundedBoxContour outer = RoundedBoxContour.FromUniformRadius(bounds, decoration.Radius);
+        RoundedBoxContour outer = CreateOuterContour(bounds, decoration.Radii, decoration.RoundedCorners);
         RoundedBoxContour inner = Inset(outer, decoration.Left, decoration.Top, decoration.Right, decoration.Bottom);
         if (!outer.IsRounded || scale <= 0 || !double.IsFinite(scale))
         {
@@ -65,7 +71,7 @@ internal static class RoundedBoxPainter
     }
 
     internal static void DrawEditorFrame(IControlDrawingContext context, RoundedBoxContour contour,
-        double width, RgbColor left, RgbColor top, RgbColor right, RgbColor bottom)
+        double width, RgbaColor left, RgbaColor top, RgbaColor right, RgbaColor bottom)
     {
         CapturedBorderEdge leftEdge = new(width, left), topEdge = new(width, top),
             rightEdge = new(width, right), bottomEdge = new(width, bottom);
@@ -73,11 +79,50 @@ internal static class RoundedBoxPainter
             leftEdge, topEdge, rightEdge, bottomEdge);
     }
 
+    internal static void DrawOutline(IControlDrawingContext context, RoundedBoxContour outer,
+        RoundedBoxContour inner, LogicalBounds visibleBounds, RgbaColor colour, double? pixelScale)
+    {
+        if (colour.A == 0 || outer.IsEmpty || visibleBounds.Width <= 0 || visibleBounds.Height <= 0) return;
+        visibleBounds = visibleBounds.Intersect(outer.Bounds);
+        if (visibleBounds.Width <= 0 || visibleBounds.Height <= 0) return;
+
+        LogicalBounds outerBounds = outer.Bounds;
+        double leftWidth = inner.IsEmpty ? outerBounds.Width : Math.Max(0, inner.Bounds.X - outerBounds.X);
+        double topWidth = inner.IsEmpty ? outerBounds.Height : Math.Max(0, inner.Bounds.Y - outerBounds.Y);
+        double rightWidth = inner.IsEmpty ? outerBounds.Width : Math.Max(0, outerBounds.Right - inner.Bounds.Right);
+        double bottomWidth = inner.IsEmpty ? outerBounds.Height : Math.Max(0, outerBounds.Bottom - inner.Bounds.Bottom);
+        var left = new CapturedBorderEdge(leftWidth, colour);
+        var top = new CapturedBorderEdge(topWidth, colour);
+        var right = new CapturedBorderEdge(rightWidth, colour);
+        var bottom = new CapturedBorderEdge(bottomWidth, colour);
+        if ((outer.IsRounded || inner.IsRounded) && pixelScale is > 0 and var scale && double.IsFinite(scale))
+        {
+            DrawBorderRing(context, outer, inner, left, top, right, bottom,
+                drawCurves: false, clipBounds: visibleBounds);
+            DrawAntialiasedFrameCurves(context, outer, inner, left, top, right, bottom, scale, visibleBounds);
+        }
+        else DrawBorderRing(context, outer, inner, left, top, right, bottom, clipBounds: visibleBounds);
+    }
+
     private static RoundedBoxContour Inset(RoundedBoxContour contour, CapturedBorderEdge left,
         CapturedBorderEdge top, CapturedBorderEdge right, CapturedBorderEdge bottom) =>
         contour.Inset(left.Width, top.Width, right.Width, bottom.Width);
 
-    private static void FillContour(IControlDrawingContext context, RoundedBoxContour contour, RgbaColor colour,
+    internal static void DrawBackground(IControlDrawingContext context, LogicalBounds bounds,
+        BorderRadii radii, RgbaColor colour)
+    {
+        if (radii.IsUniform)
+        {
+            double radius = Math.Min(radii.TopLeft, Math.Min(bounds.Width, bounds.Height) / 2);
+            context.DrawRoundedBox(bounds, radius, colour, 0, null, null);
+            return;
+        }
+
+        RoundedBoxContour contour = RoundedBoxContour.FromRadii(bounds, radii);
+        FillContour(context, contour, colour, context.PixelScale);
+    }
+
+    internal static void FillContour(IControlDrawingContext context, RoundedBoxContour contour, RgbaColor colour,
         double? pixelScale)
     {
         if (contour.IsEmpty) return;
@@ -162,9 +207,11 @@ internal static class RoundedBoxPainter
     private static void DrawBorderRing(IControlDrawingContext context, RoundedBoxContour outer,
         RoundedBoxContour inner, CapturedBorderEdge leftEdge, CapturedBorderEdge topEdge,
         CapturedBorderEdge rightEdge, CapturedBorderEdge bottomEdge, bool drawCurves = true,
-        LogicalBounds? topBorderOpening = null)
+        LogicalBounds? topBorderOpening = null, LogicalBounds? clipBounds = null)
     {
         if (outer.IsEmpty) return;
+        LogicalBounds visibleBounds = clipBounds?.Intersect(outer.Bounds) ?? outer.Bounds;
+        if (visibleBounds.Width <= 0 || visibleBounds.Height <= 0) return;
         double leftWidth = Math.Max(0, inner.Bounds.X - outer.Bounds.X);
         double topWidth = Math.Max(0, inner.Bounds.Y - outer.Bounds.Y);
         double rightWidth = Math.Max(0, outer.Bounds.Right - inner.Bounds.Right);
@@ -189,6 +236,8 @@ internal static class RoundedBoxPainter
 
         void DrawRows(double start, double end)
         {
+            start = Math.Max(start, visibleBounds.Y);
+            end = Math.Min(end, visibleBounds.Bottom);
             for (double y = start; y < end;)
             {
                 double height = Math.Min(1, end - y);
@@ -239,25 +288,27 @@ internal static class RoundedBoxPainter
 
         void DrawMiddle()
         {
-            if (middleBottom <= middleTop) return;
-            double centreY = (middleTop + middleBottom) / 2;
+            double visibleTop = Math.Max(middleTop, visibleBounds.Y);
+            double visibleBottom = Math.Min(middleBottom, visibleBounds.Bottom);
+            if (visibleBottom <= visibleTop) return;
+            double centreY = (visibleTop + visibleBottom) / 2;
             if (!outer.TryGetHorizontalSpan(centreY, out double outerLeft, out double outerRight)) return;
             if (inner.TryGetHorizontalSpan(centreY, out double innerLeft, out double innerRight))
             {
-                Fill(outerLeft, innerLeft, middleTop, middleBottom, leftEdge.Colour);
-                Fill(innerRight, outerRight, middleTop, middleBottom, rightEdge.Colour);
+                Fill(outerLeft, innerLeft, visibleTop, visibleBottom, leftEdge.Colour);
+                Fill(innerRight, outerRight, visibleTop, visibleBottom, rightEdge.Colour);
             }
             else
             {
                 double split = SideSplit(outer.Bounds.X, outer.Bounds.Width, leftWidth, rightWidth);
-                Fill(outerLeft, split, middleTop, middleBottom, leftEdge.Colour);
-                Fill(split, outerRight, middleTop, middleBottom, rightEdge.Colour);
+                Fill(outerLeft, split, visibleTop, visibleBottom, leftEdge.Colour);
+                Fill(split, outerRight, visibleTop, visibleBottom, rightEdge.Colour);
             }
         }
 
         void PaintRingRange(double outerLeft, double outerRight, bool hasInner,
             double innerLeft, double innerRight, double start, double end,
-            RgbColor? colour, double rowTop, double rowBottom)
+            RgbaColor? colour, double rowTop, double rowBottom)
         {
             if (!hasInner)
             {
@@ -268,8 +319,12 @@ internal static class RoundedBoxPainter
             Fill(Math.Max(innerRight, start), Math.Min(outerRight, end), rowTop, rowBottom, colour);
         }
 
-        void Fill(double left, double right, double top, double bottom, RgbColor? colour)
+        void Fill(double left, double right, double top, double bottom, RgbaColor? colour)
         {
+            left = Math.Max(left, visibleBounds.X);
+            right = Math.Min(right, visibleBounds.Right);
+            top = Math.Max(top, visibleBounds.Y);
+            bottom = Math.Min(bottom, visibleBounds.Bottom);
             if (colour is { } value && right > left && bottom > top)
                 context.FillRectangle(new LogicalBounds(left, top, right - left, bottom - top), value);
         }
@@ -277,8 +332,11 @@ internal static class RoundedBoxPainter
 
     private static void DrawAntialiasedFrameCurves(IControlDrawingContext context, RoundedBoxContour outer,
         RoundedBoxContour inner, CapturedBorderEdge leftEdge, CapturedBorderEdge topEdge,
-        CapturedBorderEdge rightEdge, CapturedBorderEdge bottomEdge, double scale)
+        CapturedBorderEdge rightEdge, CapturedBorderEdge bottomEdge, double scale,
+        LogicalBounds? clipBounds = null)
     {
+        LogicalBounds visibleBounds = clipBounds?.Intersect(outer.Bounds) ?? outer.Bounds;
+        if (visibleBounds.Width <= 0 || visibleBounds.Height <= 0) return;
         double leftWidth = Math.Max(0, inner.Bounds.X - outer.Bounds.X);
         double topWidth = Math.Max(0, inner.Bounds.Y - outer.Bounds.Y);
         double rightWidth = Math.Max(0, outer.Bounds.Right - inner.Bounds.Right);
@@ -301,11 +359,13 @@ internal static class RoundedBoxPainter
 
         void DrawRows(double start, double end)
         {
+            start = Math.Max(start, visibleBounds.Y);
+            end = Math.Min(end, visibleBounds.Bottom);
             if (end <= start) return;
             int firstRow = FramePixelEdge.Round(start, scale);
             int lastRow = FramePixelEdge.Round(end, scale);
-            int firstPixel = FramePixelEdge.Round(outer.Bounds.X, scale);
-            int lastPixel = FramePixelEdge.Round(outer.Bounds.Right, scale);
+            int firstPixel = FramePixelEdge.Round(Math.Max(outer.Bounds.X, visibleBounds.X), scale);
+            int lastPixel = FramePixelEdge.Round(Math.Min(outer.Bounds.Right, visibleBounds.Right), scale);
             Span<int> intervalStarts = stackalloc int[8];
             Span<int> intervalEnds = stackalloc int[8];
             for (int row = firstRow; row < lastRow; row++)
@@ -332,7 +392,7 @@ internal static class RoundedBoxPainter
                 for (int interval = 0; interval < intervalCount; interval++)
                 {
                     int runStart = -1;
-                    RgbColor runColour = default;
+                    RgbaColor runColour = default;
                     for (int pixel = intervalStarts[interval]; pixel < intervalEnds[interval]; pixel++)
                     {
                         double coverage = 0, red = 0, green = 0, blue = 0;
@@ -348,8 +408,8 @@ internal static class RoundedBoxPainter
                         coverage /= 4;
                         if (coverage >= 0.999999)
                         {
-                            var colour = new RgbColor(ToByte(red / (coverage * 4)),
-                                ToByte(green / (coverage * 4)), ToByte(blue / (coverage * 4)));
+                            var colour = new RgbaColor(ToByte(red / (coverage * 4)),
+                                ToByte(green / (coverage * 4)), ToByte(blue / (coverage * 4)), byte.MaxValue);
                             if (runStart < 0)
                             {
                                 runStart = pixel;
@@ -384,7 +444,7 @@ internal static class RoundedBoxPainter
             }
         }
 
-        void FillSolidRun(int from, int to, int row, RgbColor colour)
+        void FillSolidRun(int from, int to, int row, RgbaColor colour)
         {
             if (to <= from) return;
             context.FillRectangle(new LogicalBounds(from / scale, row / scale,
@@ -396,8 +456,11 @@ internal static class RoundedBoxPainter
         double left, double right, double scale, int minPixel, int maxPixel)
     {
         if (right <= left) return;
-        int start = Math.Clamp(checked((int)Math.Floor(left * scale)), minPixel, maxPixel);
-        int end = Math.Clamp(checked((int)Math.Ceiling(right * scale)), minPixel, maxPixel);
+        double startPosition = left * scale;
+        double endPosition = right * scale;
+        if (double.IsNaN(startPosition) || double.IsNaN(endPosition)) return;
+        int start = checked((int)Math.Floor(Math.Clamp(startPosition, minPixel, maxPixel)));
+        int end = checked((int)Math.Ceiling(Math.Clamp(endPosition, minPixel, maxPixel)));
         if (end <= start) return;
         starts[count] = start;
         ends[count] = end;
@@ -436,8 +499,8 @@ internal static class RoundedBoxPainter
 
     private static void AccumulateSample(RoundedBoxContour outer, RoundedBoxContour inner,
         double y, int pixel, double scale, double leftWidth, double topWidth,
-        double rightWidth, double bottomWidth, RgbColor? leftColour, RgbColor? topColour,
-        RgbColor? rightColour, RgbColor? bottomColour,
+        double rightWidth, double bottomWidth, RgbaColor? leftColour, RgbaColor? topColour,
+        RgbaColor? rightColour, RgbaColor? bottomColour,
         ref double coverage, ref double red, ref double green, ref double blue)
     {
         if (!outer.TryGetHorizontalSpan(y, out double outerLeft, out double outerRight)) return;
@@ -468,7 +531,7 @@ internal static class RoundedBoxPainter
     }
 
     private static void AccumulateRingRange(double outerLeft, double outerRight, bool hasInner,
-        double innerLeft, double innerRight, double start, double end, RgbColor? colour,
+        double innerLeft, double innerRight, double start, double end, RgbaColor? colour,
         int pixel, double scale, ref double coverage, ref double red, ref double green, ref double blue)
     {
         if (colour is not { } value) return;
@@ -485,16 +548,17 @@ internal static class RoundedBoxPainter
             ref coverage, ref red, ref green, ref blue);
     }
 
-    private static void AccumulateSpan(double from, double to, RgbColor colour, int pixel, double scale,
+    private static void AccumulateSpan(double from, double to, RgbaColor colour, int pixel, double scale,
         ref double coverage, ref double red, ref double green, ref double blue)
     {
         if (to <= from) return;
         double overlap = Math.Max(0, Math.Min(pixel + 1, to * scale) - Math.Max(pixel, from * scale));
         if (overlap <= 0) return;
-        coverage += overlap;
-        red += colour.R * overlap;
-        green += colour.G * overlap;
-        blue += colour.B * overlap;
+        double alphaCoverage = overlap * colour.A / 255d;
+        coverage += alphaCoverage;
+        red += colour.R * alphaCoverage;
+        green += colour.G * alphaCoverage;
+        blue += colour.B * alphaCoverage;
     }
 
     private static byte ToByte(double value) => (byte)Math.Clamp((int)Math.Round(value), 0, byte.MaxValue);

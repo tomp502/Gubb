@@ -10,13 +10,13 @@ public abstract class IconImage
 
     internal abstract double AspectRatio { get; }
     internal abstract DecodedRasterImage Resolve(int pixelWidth, int pixelHeight,
-        RgbColor foreground, bool tintWithCurrentColor);
+        RgbaColor foreground, bool tintWithCurrentColor);
 
-    internal virtual CapturedIcon Capture(RgbColor foreground, bool tintWithCurrentColor = false) =>
+    internal virtual CapturedIcon Capture(RgbaColor foreground, bool tintWithCurrentColor = false) =>
         new(this, foreground, tintWithCurrentColor);
 }
 
-internal readonly record struct CapturedIcon(IconImage Source, RgbColor Foreground,
+internal readonly record struct CapturedIcon(IconImage Source, RgbaColor Foreground,
     bool TintWithCurrentColor = false)
 {
     internal double AspectRatio => Source.AspectRatio;

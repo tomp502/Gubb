@@ -1,6 +1,7 @@
 using System.ComponentModel;
 using System.Runtime.InteropServices;
 using Gubb.Controls;
+using Gubb.Drawing;
 using Gubb.Platform.Win32;
 using Gubb.Styling;
 
@@ -20,7 +21,81 @@ internal sealed class GdiAlphaNativeOperations
 
 internal sealed partial class GdiDrawingContext
 {
+    private delegate void AlphaTextReplay(nint target, ReadOnlySpan<PreparedGlyph> glyphs);
+
     private GdiAlphaSurface? _solidAlphaSurface;
+
+    public void DrawOpacityGroup(LogicalBounds bounds, double opacity, Action replay)
+    {
+        VerifyAccess();
+        ArgumentNullException.ThrowIfNull(replay);
+        if (_insideControl)
+            throw new InvalidOperationException("Opacity groups must wrap complete control replays.");
+        if (!double.IsFinite(opacity) || opacity < 0 || opacity > 1)
+            throw new ArgumentOutOfRangeException(nameof(opacity));
+        if (opacity == 0) return;
+        if (opacity == 1)
+        {
+            replay();
+            return;
+        }
+
+        double left = Math.Max(bounds.X, _viewport.X);
+        double top = Math.Max(bounds.Y, _viewport.Y);
+        double right = Math.Min(bounds.Right, _viewport.Right);
+        double bottom = Math.Min(bounds.Bottom, _viewport.Bottom);
+        if (right <= left || bottom <= top) return;
+
+        NativeMethods.Rect destination = ToPixels(new LogicalBounds(
+            left + _offsetX, top + _offsetY, right - left, bottom - top));
+        int clipType = NativeMethods.GetClipBox(deviceContext, out NativeMethods.Rect clip);
+        if (clipType == 0)
+            throw new Win32Exception(Marshal.GetLastPInvokeError(), "GetClipBox failed before drawing an opacity group.");
+        destination.Left = Math.Max(Math.Max(destination.Left, clip.Left), client.Left);
+        destination.Top = Math.Max(Math.Max(destination.Top, clip.Top), client.Top);
+        destination.Right = Math.Min(Math.Min(destination.Right, clip.Right), client.Right);
+        destination.Bottom = Math.Min(Math.Min(destination.Bottom, clip.Bottom), client.Bottom);
+        if (destination.Right <= destination.Left || destination.Bottom <= destination.Top) return;
+
+        int width = checked(destination.Right - destination.Left);
+        int height = checked(destination.Bottom - destination.Top);
+        GdiAlphaSurface backdrop = GdiAlphaSurface.CreateBlank(deviceContext, width, height, _retirementOwner);
+        try
+        {
+            if (!NativeMethods.BitBlt(backdrop.DeviceContext, 0, 0, width, height,
+                    deviceContext, destination.Left, destination.Top, NativeMethods.SrcCopy))
+                throw new Win32Exception(Marshal.GetLastPInvokeError(), "BitBlt failed while saving the opacity group backdrop.");
+
+            replay();
+
+            var blend = new NativeMethods.BlendFunction
+            {
+                Operation = 0,
+                Flags = 0,
+                SourceConstantAlpha = (byte)Math.Clamp(Math.Round((1 - opacity) * 255), 0, 255),
+                AlphaFormat = 0
+            };
+            if (!NativeMethods.AlphaBlend(deviceContext, destination.Left, destination.Top, width, height,
+                    backdrop.DeviceContext, 0, 0, width, height, blend))
+                throw new Win32Exception(Marshal.GetLastPInvokeError(), "AlphaBlend failed while applying an opacity group.");
+        }
+        catch (Exception error)
+        {
+            try { backdrop.Dispose(); }
+            catch (Exception cleanupError)
+            {
+                if (!backdrop.IsReleased) _retirementOwner.RetainAlphaSurface(backdrop, cleanupError);
+                throw new AggregateException(error, cleanupError);
+            }
+            throw;
+        }
+        try { backdrop.Dispose(); }
+        catch (Exception error)
+        {
+            if (!backdrop.IsReleased) _retirementOwner.RetainAlphaSurface(backdrop, error);
+            throw;
+        }
+    }
 
     public void FillRectangle(LogicalBounds bounds, RgbaColor colour)
     {
@@ -73,6 +148,53 @@ internal sealed partial class GdiDrawingContext
         return _solidAlphaSurface;
     }
 
+    private void DrawAlphaText(NativeMethods.Rect candidate, byte alpha, ReadOnlySpan<PreparedGlyph> glyphs, AlphaTextReplay draw)
+    {
+        int clipType = NativeMethods.GetClipBox(deviceContext, out NativeMethods.Rect clip);
+        if (clipType == 0) throw new Win32Exception(Marshal.GetLastPInvokeError(), "GetClipBox failed before drawing translucent text.");
+        if (clipType == 1) return;
+        clip.Left = Math.Max(clip.Left, client.Left);
+        clip.Top = Math.Max(clip.Top, client.Top);
+        clip.Right = Math.Min(clip.Right, client.Right);
+        clip.Bottom = Math.Min(clip.Bottom, client.Bottom);
+        clip.Left = Math.Max(clip.Left, candidate.Left);
+        clip.Top = Math.Max(clip.Top, candidate.Top);
+        clip.Right = Math.Min(clip.Right, candidate.Right);
+        clip.Bottom = Math.Min(clip.Bottom, candidate.Bottom);
+        if (clip.Right <= clip.Left || clip.Bottom <= clip.Top) return;
+        int width = checked(clip.Right - clip.Left), height = checked(clip.Bottom - clip.Top);
+        GdiAlphaSurface scratch = GdiAlphaSurface.CreateBlank(deviceContext, width, height, _retirementOwner);
+        Exception? failure = null;
+        try
+        {
+            if (!NativeMethods.BitBlt(scratch.DeviceContext, 0, 0, width, height, deviceContext, clip.Left, clip.Top, NativeMethods.SrcCopy))
+                throw new Win32Exception(Marshal.GetLastPInvokeError(), "BitBlt failed while copying the destination for translucent text.");
+            if (!NativeMethods.SetViewportOrgEx(scratch.DeviceContext, -clip.Left, -clip.Top, 0))
+                throw new Win32Exception(Marshal.GetLastPInvokeError(), "SetViewportOrgEx failed before translucent text replay.");
+            try { draw(scratch.DeviceContext, glyphs); }
+            catch (Exception error) { failure = error; }
+            if (!NativeMethods.SetViewportOrgEx(scratch.DeviceContext, 0, 0, 0))
+            {
+                var resetFailure = new Win32Exception(Marshal.GetLastPInvokeError(), "SetViewportOrgEx failed after translucent text replay.");
+                failure = failure is null ? resetFailure : new AggregateException(failure, resetFailure);
+            }
+            if (failure is null)
+            {
+                var blend = new NativeMethods.BlendFunction { Operation = 0, Flags = 0, SourceConstantAlpha = alpha, AlphaFormat = 0 };
+                if (!NativeMethods.AlphaBlend(deviceContext, clip.Left, clip.Top, width, height, scratch.DeviceContext, 0, 0, width, height, blend))
+                    throw new Win32Exception(Marshal.GetLastPInvokeError(), "AlphaBlend failed while drawing translucent text.");
+            }
+        }
+        catch (Exception error) { failure = failure is null ? error : new AggregateException(failure, error); }
+        try { scratch.Dispose(); }
+        catch (Exception error)
+        {
+            if (!scratch.IsReleased) _retirementOwner.RetainAlphaSurface(scratch);
+            failure = failure is null ? error : new AggregateException(failure, error);
+        }
+        if (failure is not null) System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(failure).Throw();
+    }
+
     private void DisposeAlphaResources()
     {
         GdiAlphaSurface? surface = _solidAlphaSurface;
@@ -90,18 +212,38 @@ internal sealed partial class GdiDrawingContext
     {
         internal static GdiAlphaSurface Create(nint compatibleDc, byte[] pixels, GdiRenderSession retirementOwner)
         {
+            GdiAlphaSurface surface = CreateBlank(compatibleDc, 1, 1, retirementOwner);
+            try
+            {
+                if (!surface._native.GdiFlush())
+                    throw new Win32Exception(Marshal.GetLastPInvokeError(), "GdiFlush failed before updating a GDI surface.");
+                Marshal.Copy(pixels, 0, surface._bits, pixels.Length);
+            }
+            catch (Exception error)
+            {
+                Exception? cleanupError = null;
+                try { surface.Dispose(); }
+                catch (Exception failure) { cleanupError = failure; }
+                if (!surface.IsReleased) retirementOwner.RetainAlphaSurface(surface);
+                if (cleanupError is not null) throw new AggregateException(error, cleanupError);
+                System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(error).Throw();
+                throw;
+            }
+            return surface;
+        }
+
+        internal static GdiAlphaSurface CreateBlank(nint compatibleDc, int width, int height, GdiRenderSession retirementOwner)
+        {
             GdiAlphaNativeOperations native = retirementOwner.AlphaNative;
             nint dc = 0, bitmap = 0, original = 0, bits = 0;
             try
             {
                 dc = native.CreateCompatibleDC(compatibleDc);
-                if (dc == 0) throw new Win32Exception(Marshal.GetLastPInvokeError(), "CreateCompatibleDC failed for a solid alpha surface.");
-                bitmap = native.CreateAlphaDibSection(compatibleDc, 1, 1, out bits);
-                if (bitmap == 0 || bits == 0) throw new Win32Exception(Marshal.GetLastPInvokeError(), "CreateDIBSection failed for a solid alpha surface.");
+                if (dc == 0) throw new Win32Exception(Marshal.GetLastPInvokeError(), "CreateCompatibleDC failed for a GDI surface.");
+                bitmap = native.CreateAlphaDibSection(compatibleDc, width, height, out bits);
+                if (bitmap == 0 || bits == 0) throw new Win32Exception(Marshal.GetLastPInvokeError(), "CreateDIBSection failed for a GDI surface.");
                 original = native.SelectObject(dc, bitmap);
-                if (original == 0 || original == -1) throw new Win32Exception(Marshal.GetLastPInvokeError(), "SelectObject failed for a solid alpha surface.");
-                if (!native.GdiFlush()) throw new Win32Exception(Marshal.GetLastPInvokeError(), "GdiFlush failed before staging solid alpha pixels.");
-                Marshal.Copy(pixels, 0, bits, pixels.Length);
+                if (original == 0 || original == -1) throw new Win32Exception(Marshal.GetLastPInvokeError(), "SelectObject failed for a GDI surface.");
                 return new GdiAlphaSurface(dc, bitmap, original, bits, native);
             }
             catch (Exception error)
@@ -124,6 +266,24 @@ internal sealed partial class GdiDrawingContext
             Marshal.WriteByte(_bits, 1, Premultiply(green, alpha));
             Marshal.WriteByte(_bits, 2, Premultiply(red, alpha));
             Marshal.WriteByte(_bits, 3, alpha);
+        }
+
+        internal byte[] ReadPixels(int width, int height)
+        {
+            if (!_native.GdiFlush()) throw new Win32Exception(Marshal.GetLastPInvokeError(), "GdiFlush failed before reading a transformed drawing surface.");
+            byte[] pixels = new byte[checked(width * height * 4)];
+            Marshal.Copy(_bits, pixels, 0, pixels.Length);
+            return pixels;
+        }
+
+        internal void WritePixels(ReadOnlySpan<byte> pixels)
+        {
+            if (!_native.GdiFlush()) throw new Win32Exception(Marshal.GetLastPInvokeError(), "GdiFlush failed before updating a transformed drawing surface.");
+            unsafe
+            {
+                fixed (byte* source = pixels)
+                    Buffer.MemoryCopy(source, (void*)_bits, pixels.Length, pixels.Length);
+            }
         }
     }
 }

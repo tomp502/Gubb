@@ -19,12 +19,173 @@ internal class TextPreparation : IDisposable
     internal TextPreparation(ITextShapingProvider textProvider) =>
         TextProvider = textProvider ?? throw new ArgumentNullException(nameof(textProvider));
 
+    private readonly record struct TextLineMetrics(double Above, double Below, double Height)
+    {
+        internal double Baseline => Above;
+    }
+
+    private static TextLineMetrics GetLineMetrics(ShapedText metrics, TextSpacing spacing)
+    {
+        ValidateSpacing(spacing);
+        double naturalAbove = metrics.Ascender + metrics.LineGap / 2d;
+        double naturalBelow = -metrics.Descender + metrics.LineGap / 2d;
+        double naturalHeight = naturalAbove + naturalBelow;
+        if (!float.IsFinite(metrics.Ascender) || !float.IsFinite(metrics.Descender) || !float.IsFinite(metrics.LineGap) ||
+            !double.IsFinite(naturalAbove) || !double.IsFinite(naturalBelow) || !double.IsFinite(naturalHeight) || naturalHeight <= 0)
+            throw new NotSupportedException("The selected font returned invalid line metrics.");
+        double height = spacing.LineHeight ?? naturalHeight;
+        double halfLeading = (height - naturalHeight) / 2d;
+        double above = naturalAbove + halfLeading;
+        double below = naturalBelow + halfLeading;
+        if (!double.IsFinite(height) || height < 0 || height > MaximumLogicalValue ||
+            !double.IsFinite(above) || !double.IsFinite(below))
+            throw new NotSupportedException("The selected font returned invalid line metrics.");
+        return new TextLineMetrics(above, below, height);
+    }
+
+    private static void ValidateSpacing(TextSpacing spacing)
+    {
+        if (spacing.LineHeight is double lineHeight &&
+            (!double.IsFinite(lineHeight) || lineHeight < 0 || lineHeight > MaximumLogicalValue))
+            throw new ArgumentOutOfRangeException(nameof(spacing), "Line height must be finite and between zero and the logical layout limit.");
+        if (!double.IsFinite(spacing.LetterSpacing) || Math.Abs(spacing.LetterSpacing) > MaximumLogicalValue)
+            throw new ArgumentOutOfRangeException(nameof(spacing), "Letter spacing must be finite and within the logical layout limit.");
+    }
+
+    internal static double TrackingAdjustment(double clusterAdvance, double letterSpacing) =>
+        Math.Max(0, clusterAdvance + letterSpacing) - clusterAdvance;
+
+    private static double ApplyClusterSpacing(List<PreparedGlyph> glyphs, Func<int, double> letterSpacing,
+        Func<double, double>? tabAdvance = null)
+    {
+        double added = 0;
+        double x = 0;
+        int groupStart = 0;
+        while (groupStart < glyphs.Count)
+        {
+            int groupEnd = groupStart + 1;
+            int cluster = glyphs[groupStart].SourceCluster;
+            while (groupEnd < glyphs.Count && glyphs[groupEnd].SourceCluster == cluster) groupEnd++;
+            double advance = 0;
+            for (int glyphIndex = groupStart; glyphIndex < groupEnd; glyphIndex++)
+            {
+                PreparedGlyph glyph = glyphs[glyphIndex];
+                if (!glyph.HasGlyph && tabAdvance is not null)
+                {
+                    double tabWidth = tabAdvance(x);
+                    if (!(tabWidth > 0) || !double.IsFinite(tabWidth))
+                        throw new NotSupportedException("The selected font returned an invalid tab advance.");
+                    glyphs[glyphIndex] = glyph with { XAdvance = tabWidth };
+                    glyph = glyphs[glyphIndex];
+                }
+                advance += glyph.XAdvance;
+            }
+            x += advance;
+            if (groupEnd < glyphs.Count)
+            {
+                double adjustment = TrackingAdjustment(advance, letterSpacing(glyphs[groupStart].OwnerSlot));
+                int lastGlyph = groupEnd - 1;
+                glyphs[lastGlyph] = glyphs[lastGlyph] with { XAdvance = glyphs[lastGlyph].XAdvance + adjustment };
+                x += adjustment;
+                added += adjustment;
+            }
+            groupStart = groupEnd;
+        }
+        return added;
+    }
+
+    private static double GetTrackedAdvance(ShapedText shaped, double letterSpacing)
+    {
+        double advance = 0;
+        foreach (ShapedGlyph glyph in shaped.Glyphs) advance += glyph.XAdvance;
+        if (!double.IsFinite(advance) || advance < 0 || advance > MaximumLogicalValue)
+            throw new NotSupportedException("The bundled font returned an invalid text advance.");
+        if (letterSpacing == 0 || shaped.Glyphs.Length < 2) return advance;
+        int previousCluster = shaped.Glyphs[0].Cluster;
+        double previousAdvance = shaped.Glyphs[0].XAdvance;
+        double adjustment = 0;
+        for (int index = 1; index < shaped.Glyphs.Length; index++)
+        {
+            ShapedGlyph glyph = shaped.Glyphs[index];
+            if (glyph.Cluster == previousCluster)
+            {
+                previousAdvance += glyph.XAdvance;
+                continue;
+            }
+            adjustment += TrackingAdjustment(previousAdvance, letterSpacing);
+            previousCluster = glyph.Cluster;
+            previousAdvance = glyph.XAdvance;
+        }
+        double tracked = advance + adjustment;
+        if (!double.IsFinite(tracked) || tracked < 0 || tracked > MaximumLogicalValue)
+            throw new NotSupportedException("The bundled font returned an invalid tracked text advance.");
+        return tracked;
+    }
+
+    private static double ApplyInlineClusterSpacing(List<PreparedGlyph> glyphs, IReadOnlyDictionary<int, TextSpacing> spacingBySlot,
+        Func<double, double>? tabAdvance = null)
+    {
+        if (glyphs.Count == 0 || (tabAdvance is null && spacingBySlot.Values.All(spacing => spacing.LetterSpacing == 0))) return 0;
+        return ApplyClusterSpacing(glyphs, slot => spacingBySlot.TryGetValue(slot, out TextSpacing spacing)
+            ? spacing.LetterSpacing : 0, tabAdvance);
+    }
+
+    private static List<(int Slot, double X, double Width)> GetOwnerRanges(IReadOnlyList<PreparedGlyph> glyphs)
+    {
+        var ranges = new List<(int Slot, double X, double Width)>();
+        if (glyphs.Count == 0) return ranges;
+        double x = 0;
+        int activeSlot = glyphs[0].OwnerSlot;
+        double activeX = 0;
+        foreach (PreparedGlyph glyph in glyphs)
+        {
+            if (glyph.OwnerSlot != activeSlot)
+            {
+                ranges.Add((activeSlot, activeX, x - activeX));
+                activeSlot = glyph.OwnerSlot;
+                activeX = x;
+            }
+            x += glyph.XAdvance;
+        }
+        ranges.Add((activeSlot, activeX, x - activeX));
+        return ranges;
+    }
+
+    private static double GetInlineTrackedAdvance(List<PreparedGlyph> glyphs, IReadOnlyDictionary<int, TextSpacing> spacingBySlot,
+        Func<double, double>? tabAdvance = null)
+    {
+        double advance = 0;
+        foreach (PreparedGlyph glyph in glyphs) advance += glyph.XAdvance;
+        if (ApplyInlineClusterSpacing(glyphs, spacingBySlot, tabAdvance) != 0 || tabAdvance is not null)
+        {
+            advance = 0;
+            foreach (PreparedGlyph glyph in glyphs) advance += glyph.XAdvance;
+        }
+        if (!double.IsFinite(advance) || advance < 0 || advance > MaximumLogicalValue)
+            throw new NotSupportedException("The bundled font returned an invalid tracked text advance.");
+        return advance;
+    }
+
+    internal static PreparedTextLine ApplySpacing(ShapedText shaped, double fontSize, TextSpacing spacing)
+    {
+        ArgumentNullException.ThrowIfNull(shaped);
+        ValidateSpacing(spacing);
+        if (!double.IsFinite(fontSize) || fontSize <= 0)
+            throw new ArgumentOutOfRangeException(nameof(fontSize));
+        TextLineMetrics metrics = GetLineMetrics(shaped, spacing);
+        var glyphs = shaped.Glyphs.Select(glyph => new PreparedGlyph(glyph.Index, glyph.XAdvance,
+            glyph.YAdvance, glyph.XOffset, glyph.YOffset, glyph.Cluster, FaceId: glyph.FaceId, LogicalFontSize: fontSize)).ToList();
+        if (spacing.LetterSpacing != 0) ApplyClusterSpacing(glyphs, _ => spacing.LetterSpacing);
+        return new PreparedTextLine(metrics.Baseline, glyphs, metrics.Height);
+    }
+
     internal TextEditorGeometry PrepareEditor(string text, double fontSize, double availableWidth, bool wrap,
-        FontWeight weight = FontWeight.Normal, IReadOnlyList<(int Start, int Length)>? boldRuns = null,
-        string? fontFamily = "JetBrains Mono")
+        FontWeight weight = default, IReadOnlyList<(int Start, int Length)>? boldRuns = null,
+        string? fontFamily = "JetBrains Mono", TextSpacing spacing = default)
     {
         VerifyAccess();
         ArgumentNullException.ThrowIfNull(text);
+        ValidateSpacing(spacing);
         if (!double.IsFinite(fontSize) || fontSize <= 0 || fontSize > MaximumFontSize)
             throw new ArgumentOutOfRangeException(nameof(fontSize));
         if (wrap && (!double.IsFinite(availableWidth) || availableWidth < 0 || availableWidth > MaximumLogicalValue))
@@ -42,9 +203,12 @@ internal class TextPreparation : IDisposable
             descender = Math.Min(descender, boldMetrics.Descender);
             lineGap = Math.Max(lineGap, boldMetrics.LineGap);
         }
-        double lineHeight = ascender - descender + lineGap;
-        double baseline = ascender + lineGap / 2d;
-        if (!double.IsFinite(lineHeight) || lineHeight <= 0 || !double.IsFinite(baseline))
+        ShapedText editorMetrics = new((float)ascender, (float)descender, (float)lineGap, []);
+        TextLineMetrics naturalLineMetrics = GetLineMetrics(editorMetrics, default);
+        TextLineMetrics lineMetrics = GetLineMetrics(editorMetrics, spacing);
+        double lineHeight = lineMetrics.Height;
+        double baseline = naturalLineMetrics.Baseline;
+        if (!double.IsFinite(lineHeight) || lineHeight < 0 || !double.IsFinite(baseline))
             throw new NotSupportedException("The bundled editor font returned invalid line metrics.");
 
         int boldRunIndex = 0;
@@ -86,13 +250,21 @@ internal class TextPreparation : IDisposable
                         shapedElement = new string(' ', 4 - columns % 4);
                     }
                     ShapedText measured = TextProvider.ShapeLeftToRight(shapedElement, size, fontFamily, elementWeight);
+                    double clusterAdvance = 0;
                     foreach (ShapedGlyph glyph in measured.Glyphs)
                     {
                         glyphs.Add(new PreparedGlyph(glyph.Index, glyph.XAdvance, glyph.YAdvance,
                             glyph.XOffset, glyph.YOffset, SourceCluster: offset, FaceId: glyph.FaceId, LogicalFontSize: fontSize));
                         x += glyph.XAdvance;
+                        clusterAdvance += glyph.XAdvance;
                     }
                     offset += elementLength;
+                    if (offset < rawLine.Length)
+                    {
+                        double tracking = Math.Max(-clusterAdvance, spacing.LetterSpacing);
+                        if (glyphs.Count != 0) glyphs[^1] = glyphs[^1] with { XAdvance = glyphs[^1].XAdvance + tracking };
+                        x += tracking;
+                    }
                     if (x < positions[^1]) canSearchVisibleGlyphRange = false;
                     boundaries.Add(start + offset);
                     positions.Add(x);
@@ -121,18 +293,24 @@ internal class TextPreparation : IDisposable
                     int tokenEnd = tokenStart;
                     int preferredEnd = -1;
                     double rowWidth = 0;
+                    double previousAdvance = 0;
                     while (tokenEnd < tokens.Count)
                     {
                         var token = tokens[tokenEnd];
+                        double previousTracking = tokenEnd > tokenStart
+                            ? TrackingAdjustment(previousAdvance, spacing.LetterSpacing) : 0;
+                        double trackedRowWidth = rowWidth + previousTracking;
                         double advance = token.Text == "\t" && spaceAdvance > 0
-                            ? token.Advance * (4 - ((int)Math.Round(rowWidth / spaceAdvance, MidpointRounding.AwayFromZero) % 4))
+                            ? token.Advance * (4 - ((int)Math.Round(trackedRowWidth / spaceAdvance, MidpointRounding.AwayFromZero) % 4))
                             : token.Advance;
-                        if (tokenEnd > tokenStart && rowWidth + advance > availableWidth)
+                        double candidateWidth = trackedRowWidth + advance;
+                        if (tokenEnd > tokenStart && candidateWidth > availableWidth)
                         {
                             if (preferredEnd > tokenStart) tokenEnd = preferredEnd;
                             break;
                         }
-                        rowWidth += advance;
+                        rowWidth = candidateWidth;
+                        previousAdvance = advance;
                         tokenEnd++;
                         if (token.Text is " " or "\t") preferredEnd = tokenEnd;
                         if (rowWidth > availableWidth && tokenEnd == tokenStart + 1) break;
@@ -146,6 +324,7 @@ internal class TextPreparation : IDisposable
                     for (int i = tokenStart; i < tokenEnd; i++)
                     {
                         var token = tokens[i];
+                        double tokenStartX = x;
                         if (token.Text == "\t" && spaceAdvance > 0)
                         {
                             int columns = (int)Math.Round(x / spaceAdvance, MidpointRounding.AwayFromZero);
@@ -162,6 +341,12 @@ internal class TextPreparation : IDisposable
                             foreach (PreparedGlyph glyph in token.Glyphs)
                                 glyphs.Add(glyph with { SourceCluster = token.Start - tokens[tokenStart].Start });
                             x += token.Advance;
+                        }
+                        if (i + 1 < tokenEnd)
+                        {
+                            double tracking = TrackingAdjustment(x - tokenStartX, spacing.LetterSpacing);
+                            if (glyphs.Count != 0) glyphs[^1] = glyphs[^1] with { XAdvance = glyphs[^1].XAdvance + tracking };
+                            x += tracking;
                         }
                         if (x < positions[^1]) canSearchVisibleGlyphRange = false;
                         boundaries.Add(token.End);
@@ -180,12 +365,13 @@ internal class TextPreparation : IDisposable
             start = breakEnd;
             logicalLineIndex++;
         }
-        return new TextEditorGeometry(fontSize, lineHeight, spaceAdvance, lines);
+        return new TextEditorGeometry(fontSize, lineHeight, spaceAdvance, lines, naturalLineMetrics.Height);
     }
 
-    internal TextEditorGeometry PrepareTextBox(string text, string? fontFamily, double fontSize, bool isPassword, FontWeight weight = FontWeight.Normal)
+    internal TextEditorGeometry PrepareTextBox(string text, string? fontFamily, double fontSize, bool isPassword,
+        FontWeight weight = default, TextSpacing spacing = default)
     {
-        VerifyAccess(); ArgumentNullException.ThrowIfNull(text);
+        VerifyAccess(); ArgumentNullException.ThrowIfNull(text); ValidateSpacing(spacing);
         if (!double.IsFinite(fontSize) || fontSize <= 0 || fontSize > MaximumFontSize)
             throw new ArgumentOutOfRangeException(nameof(fontSize));
         double size26 = Math.Round(fontSize * 64d, MidpointRounding.AwayFromZero);
@@ -196,9 +382,11 @@ internal class TextPreparation : IDisposable
         string displayed = isPassword ? new string('*', sourceBoundaries.Length) : text;
         ShapedText shaped = TextProvider.Shape(displayed, size, fontFamily, weight);
         ShapedText metrics = TextProvider.Shape(" ", size, fontFamily, weight);
-        double lineHeight = metrics.Ascender - metrics.Descender + metrics.LineGap;
-        double baseline = metrics.Ascender + metrics.LineGap / 2d;
-        if (!double.IsFinite(lineHeight) || lineHeight <= 0 || !double.IsFinite(baseline))
+        TextLineMetrics naturalLineMetrics = GetLineMetrics(metrics, default);
+        TextLineMetrics lineMetrics = GetLineMetrics(metrics, spacing);
+        double lineHeight = lineMetrics.Height;
+        double baseline = naturalLineMetrics.Baseline;
+        if (!double.IsFinite(lineHeight) || lineHeight < 0 || !double.IsFinite(baseline))
             throw new NotSupportedException("The selected font returned invalid line metrics.");
         var boundaries = new List<int>(sourceBoundaries.Length + 1) { 0 };
         boundaries.AddRange(sourceBoundaries.Skip(1));
@@ -207,15 +395,20 @@ internal class TextPreparation : IDisposable
         bool canSearchVisibleGlyphRange = true;
         int previousSourceCluster = -1;
         double x = 0;
-        foreach (ShapedGlyph glyph in shaped.Glyphs)
+        List<PreparedGlyph> preparedGlyphs = shaped.Glyphs.Select(glyph => new PreparedGlyph(glyph.Index, glyph.XAdvance,
+            glyph.YAdvance, glyph.XOffset, glyph.YOffset, glyph.Cluster, FaceId: glyph.FaceId, LogicalFontSize: fontSize)).ToList();
+        if (spacing.LetterSpacing != 0) ApplyClusterSpacing(preparedGlyphs, _ => spacing.LetterSpacing);
+        for (int glyphIndex = 0; glyphIndex < preparedGlyphs.Count; glyphIndex++)
         {
+            PreparedGlyph prepared = preparedGlyphs[glyphIndex];
+            ShapedGlyph glyph = shaped.Glyphs[glyphIndex];
             int sourceCluster = isPassword
                 ? glyph.Cluster >= sourceBoundaries.Length ? text.Length : sourceBoundaries[Math.Max(0, glyph.Cluster)]
                 : Math.Clamp(glyph.Cluster, 0, text.Length);
             if (sourceCluster < previousSourceCluster) canSearchVisibleGlyphRange = false;
             previousSourceCluster = sourceCluster;
             if (!clusterX.ContainsKey(sourceCluster)) clusterX.Add(sourceCluster, x);
-            x += glyph.XAdvance;
+            x += prepared.XAdvance;
         }
         clusterX.TryAdd(0, 0);
         if (!clusterX.ContainsKey(text.Length)) clusterX[text.Length] = x;
@@ -241,20 +434,21 @@ internal class TextPreparation : IDisposable
             if (boundaryIndex > 0 && positions[boundaryIndex] < positions[boundaryIndex - 1])
                 canSearchVisibleGlyphRange = false;
         }
-        PreparedGlyph[] glyphs = shaped.Glyphs.Select(glyph => new PreparedGlyph(glyph.Index, glyph.XAdvance,
-            glyph.YAdvance, glyph.XOffset, glyph.YOffset,
-            isPassword && glyph.Cluster < sourceBoundaries.Length ? sourceBoundaries[Math.Max(0, glyph.Cluster)] : glyph.Cluster,
-            FaceId: glyph.FaceId, LogicalFontSize: fontSize)).ToArray();
+        PreparedGlyph[] glyphs = preparedGlyphs.Select(glyph => glyph with
+            { SourceCluster = isPassword && glyph.SourceCluster < sourceBoundaries.Length
+                ? sourceBoundaries[Math.Max(0, glyph.SourceCluster)] : glyph.SourceCluster }).ToArray();
         var line = new TextEditorLineGeometry(0, text.Length, text.Length, baseline, x, boundaries, positions,
             glyphs, canSearchVisibleGlyphRange: canSearchVisibleGlyphRange);
         double spaceWidth = metrics.Glyphs.Sum(glyph => (double)glyph.XAdvance);
-        return new TextEditorGeometry(fontSize, lineHeight, spaceWidth, [line]);
+        return new TextEditorGeometry(fontSize, lineHeight, spaceWidth, [line], naturalLineMetrics.Height);
     }
 
-    internal PreparedTextLayout Prepare(string text, string? fontFamily, double fontSize, double availableWidth, FontWeight weight = FontWeight.Normal)
+    internal PreparedTextLayout Prepare(string text, string? fontFamily, double fontSize, double availableWidth,
+        FontWeight weight = default, TextSpacing spacing = default)
     {
         VerifyAccess();
         ArgumentNullException.ThrowIfNull(text);
+        ValidateSpacing(spacing);
         if (!double.IsFinite(fontSize) || fontSize <= 0 || fontSize > MaximumFontSize)
             throw new ArgumentOutOfRangeException(nameof(fontSize));
         if (!double.IsFinite(availableWidth) || availableWidth < 0 || availableWidth > MaximumLogicalValue)
@@ -273,12 +467,12 @@ internal class TextPreparation : IDisposable
         string current = words[0];
         int face = TextProvider.ResolveFaceId(fontFamily, weight);
         ShapedText shaped = Shape(current);
-        double advance = Advance(shaped);
+        double advance = GetTrackedAdvance(shaped, spacing.LetterSpacing);
         for (int i = 1; i < words.Length; i++)
         {
             string candidate = current + " " + words[i];
             ShapedText candidateShape = Shape(candidate);
-            double candidateAdvance = Advance(candidateShape);
+            double candidateAdvance = GetTrackedAdvance(candidateShape, spacing.LetterSpacing);
             if (candidateAdvance <= availableWidth)
             {
                 current = candidate;
@@ -290,16 +484,15 @@ internal class TextPreparation : IDisposable
                 lines.Add((shaped, advance));
                 current = words[i];
                 shaped = Shape(current);
-                advance = Advance(shaped);
+                advance = GetTrackedAdvance(shaped, spacing.LetterSpacing);
             }
         }
         lines.Add((shaped, advance));
 
         ShapedText metrics = lines[0].Shape;
-        double lineHeight = metrics.Ascender - metrics.Descender + metrics.LineGap;
-        double baseline = metrics.Ascender + metrics.LineGap / 2d;
-        if (!double.IsFinite(lineHeight) || lineHeight <= 0 || !double.IsFinite(baseline) || baseline <= 0)
-            throw new NotSupportedException("The bundled font returned invalid line metrics.");
+        TextLineMetrics lineMetrics = GetLineMetrics(metrics, spacing);
+        double lineHeight = lineMetrics.Height;
+        double baseline = lineMetrics.Baseline;
         double height = lineHeight * lines.Count;
         double width = lines.Max(line => line.Width);
         if (!double.IsFinite(height) || height > MaximumLogicalValue || !double.IsFinite(width) || width > MaximumLogicalValue)
@@ -309,27 +502,42 @@ internal class TextPreparation : IDisposable
         for (int i = 0; i < lines.Count; i++)
         {
             var glyphs = lines[i].Shape.Glyphs.Select(glyph => new PreparedGlyph(glyph.Index,
-                glyph.XAdvance, glyph.YAdvance, glyph.XOffset, glyph.YOffset, FaceId: glyph.FaceId, LogicalFontSize: fontSize)).ToArray();
+                glyph.XAdvance, glyph.YAdvance, glyph.XOffset, glyph.YOffset, glyph.Cluster, FaceId: glyph.FaceId, LogicalFontSize: fontSize)).ToList();
+            if (spacing.LetterSpacing != 0) ApplyClusterSpacing(glyphs, _ => spacing.LetterSpacing);
             preparedLines[i] = new PreparedTextLine(baseline + i * lineHeight, glyphs, lineHeight);
         }
         return new PreparedTextLayout(fontSize, availableWidth, height, preparedLines);
 
         ShapedText Shape(string value) => TextProvider.ShapeResolved(value, shapingSize, face);
-        static double Advance(ShapedText value)
-        {
-            double total = 0;
-            foreach (ShapedGlyph glyph in value.Glyphs) total += glyph.XAdvance;
-            if (!double.IsFinite(total) || total < 0)
-                throw new NotSupportedException("The bundled font returned an invalid line advance.");
-            return total;
-        }
     }
 
-    internal TextContentMetrics MeasureText(string text, string? fontFamily, double fontSize, bool wrap,
-        FontWeight weight = FontWeight.Normal, object? fontFamilyRequestIdentity = null, bool includeBaseline = false)
+    internal PreparedTextLayout PrepareSingleLine(string text, string? fontFamily, double fontSize,
+        FontWeight weight = default, TextSpacing spacing = default)
     {
         VerifyAccess();
         ArgumentNullException.ThrowIfNull(text);
+        ValidateSpacing(spacing);
+        if (!double.IsFinite(fontSize) || fontSize <= 0 || fontSize > MaximumFontSize)
+            throw new ArgumentOutOfRangeException(nameof(fontSize));
+        if (text.Length > MaximumTextLength)
+            throw new NotSupportedException("Prepared text exceeds the proof's length limit.");
+        foreach (char c in text)
+            if ((char.IsControl(c) && c is not ('\t' or '\r' or '\n' or '\f')) || c is '\u2028' or '\u2029')
+                throw new NotSupportedException("Prepared text does not support control characters or Unicode line separators.");
+        int shapingSize = checked((int)Math.Round(fontSize * 64d, MidpointRounding.AwayFromZero));
+        ShapedText shaped = TextProvider.Shape(text, shapingSize, fontFamily, weight);
+        PreparedTextLine line = ApplySpacing(shaped, fontSize, spacing);
+        double width = line.Glyphs.Sum(glyph => glyph.XAdvance);
+        return new PreparedTextLayout(fontSize, width, line.LineHeight, [line]);
+    }
+
+    internal TextContentMetrics MeasureText(string text, string? fontFamily, double fontSize, bool wrap,
+        FontWeight weight = default, object? fontFamilyRequestIdentity = null, bool includeBaseline = false,
+        TextSpacing spacing = default)
+    {
+        VerifyAccess();
+        ArgumentNullException.ThrowIfNull(text);
+        ValidateSpacing(spacing);
         if (!double.IsFinite(fontSize) || fontSize <= 0 || fontSize > MaximumFontSize)
             throw new ArgumentOutOfRangeException(nameof(fontSize));
         if (text.Length > MaximumTextLength)
@@ -352,7 +560,7 @@ internal class TextPreparation : IDisposable
         {
             if (text.Length == 0) return new TextContentMetrics(0, 0, 0);
             ShapedText shaped = TextProvider.Shape(text, shapingSize, fontFamily, weight);
-            double width = Advance(shaped);
+            double width = GetTrackedAdvance(shaped, spacing.LetterSpacing);
             return new TextContentMetrics(width, width, LineHeight(shaped), includeBaseline ? Baseline(shaped) : null);
         }
 
@@ -361,41 +569,31 @@ internal class TextPreparation : IDisposable
         if (words.Length == 1)
         {
             ShapedText word = TextProvider.Shape(words[0], shapingSize, fontFamily, weight);
-            double width = Advance(word);
+            double width = GetTrackedAdvance(word, spacing.LetterSpacing);
             return new TextContentMetrics(Math.Max(0, width), width, LineHeight(word), includeBaseline ? Baseline(word) : null);
         }
         double minContentWidth = 0;
         int face = TextProvider.ResolveFaceId(fontFamily, weight);
         foreach (string word in words)
-            minContentWidth = Math.Max(minContentWidth, Advance(TextProvider.ShapeResolved(word, shapingSize, face)));
+            minContentWidth = Math.Max(minContentWidth, GetTrackedAdvance(TextProvider.ShapeResolved(word, shapingSize, face), spacing.LetterSpacing));
         ShapedText fullLine = TextProvider.ShapeResolved(collapsed, shapingSize, face);
-        return new TextContentMetrics(minContentWidth, Advance(fullLine), LineHeight(fullLine),
+        return new TextContentMetrics(minContentWidth, GetTrackedAdvance(fullLine, spacing.LetterSpacing), LineHeight(fullLine),
             includeBaseline ? Baseline(fullLine) : null);
 
-        static double Advance(ShapedText value)
+        double LineHeight(ShapedText value)
         {
-            double total = 0;
-            foreach (ShapedGlyph glyph in value.Glyphs) total += glyph.XAdvance;
-            if (!double.IsFinite(total) || total < 0 || total > MaximumLogicalValue)
-                throw new NotSupportedException("The bundled font returned an invalid text advance.");
-            return total;
+            return GetLineMetrics(value, spacing).Height;
         }
 
-        static double LineHeight(ShapedText value)
+        TextBaselineMetrics Baseline(ShapedText value)
         {
-            double lineHeight = value.Ascender - value.Descender + value.LineGap;
-            if (!double.IsFinite(lineHeight) || lineHeight <= 0 || lineHeight > MaximumLogicalValue)
-                throw new NotSupportedException("The bundled font returned invalid line metrics.");
-            return lineHeight;
-        }
-
-        static TextBaselineMetrics Baseline(ShapedText value)
-        {
-            double lineHeight = LineHeight(value);
-            double topBaseline = value.Ascender;
+            TextLineMetrics lineMetrics = GetLineMetrics(value, spacing);
+            double lineHeight = lineMetrics.Height;
+            double halfLeading = (lineHeight - (value.Ascender - value.Descender + value.LineGap)) / 2d;
+            double topBaseline = value.Ascender + halfLeading;
             double centeredBaseline = topBaseline + value.LineGap / 2d;
-            if (!double.IsFinite(topBaseline) || topBaseline <= 0 || topBaseline > MaximumLogicalValue ||
-                !double.IsFinite(centeredBaseline) || centeredBaseline <= 0 || centeredBaseline > MaximumLogicalValue)
+            if (!double.IsFinite(topBaseline) || Math.Abs(topBaseline) > MaximumLogicalValue ||
+                !double.IsFinite(centeredBaseline) || Math.Abs(centeredBaseline) > MaximumLogicalValue)
                 throw new NotSupportedException("The bundled font returned an invalid text baseline.");
             return new TextBaselineMetrics(topBaseline, centeredBaseline, lineHeight);
         }
@@ -436,7 +634,8 @@ internal class TextPreparation : IDisposable
     }
 
     private PreparedInlineTextLayout BuildMixedNoWrap(IReadOnlyList<InlineTextRun> runs, string? fontFamily,
-        double fontSize, double availableWidth, TextAlignment alignment, FontWeight parentWeight = FontWeight.Normal)
+        double fontSize, double availableWidth, TextAlignment alignment, FontWeight parentWeight = default,
+        TextSpacing parentSpacing = default)
     {
         ArgumentNullException.ThrowIfNull(runs);
         if (!double.IsFinite(fontSize) || fontSize <= 0 || fontSize > MaximumFontSize)
@@ -445,6 +644,7 @@ internal class TextPreparation : IDisposable
             throw new ArgumentOutOfRangeException(nameof(availableWidth));
 
         var styles = new Dictionary<int, (string? Family, double Size, FontWeight Weight)> { [0] = (fontFamily, fontSize, parentWeight) };
+        var spacingBySlot = new Dictionary<int, TextSpacing> { [0] = parentSpacing };
         var resolvedFaces = new Dictionary<(string? Family, FontWeight Weight), int>();
         int ResolveFace(string? family, FontWeight weight)
         {
@@ -465,6 +665,7 @@ internal class TextPreparation : IDisposable
         {
             if (run.OwnerSlot < 0) throw new InvalidOperationException("Inline text owner slots must be non-negative.");
             styles[run.OwnerSlot] = (run.FontFamily, run.FontSize, run.Weight);
+            spacingBySlot[run.OwnerSlot] = run.Spacing;
             current.Members.Add(run.OwnerSlot);
             foreach (int ancestor in run.Ancestors ?? Array.Empty<int>()) current.Members.Add(ancestor);
         }
@@ -590,7 +791,8 @@ internal class TextPreparation : IDisposable
                 foreach (int slot in normalized.Segment.Members)
                 {
                     if (!styles.TryGetValue(slot, out var style)) style = (fontFamily, fontSize, parentWeight);
-                    if (style.Size != fontSize || ResolveFace(style.Family, style.Weight) != parentFace)
+                    if (style.Size != fontSize || ResolveFace(style.Family, style.Weight) != parentFace ||
+                        !spacingBySlot.TryGetValue(slot, out TextSpacing slotSpacing) || slotSpacing != parentSpacing)
                     {
                         canonicalHomogeneous = false;
                         break;
@@ -599,7 +801,8 @@ internal class TextPreparation : IDisposable
                 if (!canonicalHomogeneous) break;
             }
             if (canonicalHomogeneous)
-                return PrepareInlineCore(runs, fontFamily, fontSize, availableWidth, alignment, WhiteSpaceMode.NoWrap, false, parentFace, parentWeight);
+                return PrepareInlineCore(runs, fontFamily, fontSize, availableWidth, alignment, WhiteSpaceMode.NoWrap, false,
+                    parentFace, parentWeight, parentSpacing);
         }
         var lines = new List<PreparedTextLine>();
         double totalHeight = 0, maxWidth = 0;
@@ -624,20 +827,22 @@ internal class TextPreparation : IDisposable
             }
 
             var parent = Metric(0);
-            double above = parent.Metrics.Ascender + parent.Metrics.LineGap / 2d;
-            double below = -parent.Metrics.Descender + parent.Metrics.LineGap / 2d;
+            TextLineMetrics parentLine = GetLineMetrics(parent.Metrics, parentSpacing);
+            double above = parentLine.Above;
+            double below = parentLine.Below;
             foreach (int slot in segment.Members)
             {
                 var item = Metric(slot);
-                above = Math.Max(above, item.Metrics.Ascender + item.Metrics.LineGap / 2d);
-                below = Math.Max(below, -item.Metrics.Descender + item.Metrics.LineGap / 2d);
+                TextSpacing slotSpacing = spacingBySlot.TryGetValue(slot, out TextSpacing foundSpacing) ? foundSpacing : parentSpacing;
+                TextLineMetrics slotLine = GetLineMetrics(item.Metrics, slotSpacing);
+                above = Math.Max(above, slotLine.Above);
+                below = Math.Max(below, slotLine.Below);
             }
             double lineHeight = above + below;
-            if (!double.IsFinite(lineHeight) || lineHeight <= 0 || lineHeight > MaximumLogicalValue || !double.IsFinite(above))
+            if (!double.IsFinite(lineHeight) || lineHeight < 0 || lineHeight > MaximumLogicalValue || !double.IsFinite(above))
                 throw new NotSupportedException("The selected font returned invalid line metrics.");
 
             var output = new List<PreparedGlyph>();
-            var ownerRanges = new List<(int Slot, double X, double Width)>();
             double x = 0;
             int rangeStart = 0;
             while (rangeStart < lineText.Length)
@@ -657,8 +862,6 @@ internal class TextPreparation : IDisposable
                 var clusterEnds = new Dictionary<int, int>();
                 for (int i = 0; i < clusterStarts.Length; i++)
                     clusterEnds.Add(clusterStarts[i], i + 1 < clusterStarts.Length ? clusterStarts[i + 1] : rangeText.Length);
-                int activeOwner = -1;
-                double ownerStart = x;
                 foreach (ShapedGlyph glyph in shaped.Glyphs)
                 {
                     if (glyph.Cluster < 0 || glyph.Cluster >= rangeText.Length || !clusterEnds.TryGetValue(glyph.Cluster, out int clusterEnd) || clusterEnd <= glyph.Cluster)
@@ -668,18 +871,15 @@ internal class TextPreparation : IDisposable
                     for (int i = glyph.Cluster + 1; i < clusterEnd; i++)
                         if (owners[rangeStart + i] != slot)
                             throw new NotSupportedException("An inline colour-owner boundary falls inside a final shaping cluster.");
-                    if (slot != activeOwner)
-                    {
-                        if (activeOwner >= 0) ownerRanges.Add((activeOwner, ownerStart, x - ownerStart));
-                        activeOwner = slot; ownerStart = x;
-                    }
                     output.Add(new PreparedGlyph(glyph.Index, glyph.XAdvance, glyph.YAdvance, glyph.XOffset, glyph.YOffset,
                         rangeStart + glyph.Cluster, slot, glyph.FaceId, first.Size));
                     x += glyph.XAdvance;
                 }
-                if (activeOwner >= 0) ownerRanges.Add((activeOwner, ownerStart, x - ownerStart));
                 rangeStart = rangeEnd;
             }
+            if (ApplyInlineClusterSpacing(output, spacingBySlot) != 0)
+                x = output.Sum(glyph => glyph.XAdvance);
+            List<(int Slot, double X, double Width)> ownerRanges = GetOwnerRanges(output);
             if (!double.IsFinite(x) || x < 0 || x > MaximumLogicalValue)
                 throw new NotSupportedException("Prepared inline text exceeds the proof's logical layout limits.");
             double freeWidth = Math.Max(0, availableWidth - x);
@@ -722,18 +922,21 @@ internal class TextPreparation : IDisposable
 
     private PreparedInlineTextLayout? BuildMixedNormal(IReadOnlyList<InlineTextRun> runs, string? fontFamily,
         double fontSize, double availableWidth, TextAlignment alignment,
-        out InlineTextIntrinsicWidths intrinsicWidths, bool intrinsicOnly = false, FontWeight parentWeight = FontWeight.Normal)
+        out InlineTextIntrinsicWidths intrinsicWidths, bool intrinsicOnly = false, FontWeight parentWeight = default,
+        TextSpacing parentSpacing = default)
     {
         intrinsicWidths = default;
         ArgumentNullException.ThrowIfNull(runs);
         if (!double.IsFinite(fontSize) || fontSize <= 0 || fontSize > MaximumFontSize) throw new ArgumentOutOfRangeException(nameof(fontSize));
         if (!double.IsFinite(availableWidth) || availableWidth < 0 || availableWidth > MaximumLogicalValue) throw new ArgumentOutOfRangeException(nameof(availableWidth));
         var styles = new Dictionary<int, (string? Family, double Size, FontWeight Weight)> { [0] = (fontFamily, fontSize, parentWeight) };
+        var spacingBySlot = new Dictionary<int, TextSpacing> { [0] = parentSpacing };
         var anywhereOwners = runs.Where(run => run.OverflowWrap == OverflowWrapMode.Anywhere).Select(run => run.OwnerSlot).ToHashSet();
         var ancestry = new Dictionary<int, IReadOnlyList<int>>();
         void Remember(InlineTextRun run)
         {
             styles[run.OwnerSlot] = (run.FontFamily, run.FontSize, run.Weight);
+            spacingBySlot[run.OwnerSlot] = run.Spacing;
             ancestry[run.OwnerSlot] = run.Ancestors ?? Array.Empty<int>();
         }
         void AddMember(HashSet<int> members, int slot)
@@ -874,9 +1077,21 @@ internal class TextPreparation : IDisposable
             }
             double Advance(int start, int end)
             {
-                double total = 0;
+                if (spacingBySlot.Values.All(value => value.LetterSpacing == 0))
+                {
+                    double untracked = 0;
+                    foreach (var range in ShapeRange(start, end))
+                        foreach (ShapedGlyph glyph in range.Shape.Glyphs) untracked += glyph.XAdvance;
+                    return untracked;
+                }
+                var glyphs = new List<PreparedGlyph>();
                 foreach (var range in ShapeRange(start, end))
-                    foreach (ShapedGlyph glyph in range.Shape.Glyphs) total += glyph.XAdvance;
+                {
+                    foreach (ShapedGlyph glyph in range.Shape.Glyphs)
+                        glyphs.Add(new PreparedGlyph(glyph.Index, glyph.XAdvance, glyph.YAdvance, glyph.XOffset, glyph.YOffset,
+                            range.Start + glyph.Cluster, chars[range.Start + glyph.Cluster].Owner, glyph.FaceId, range.Size));
+                }
+                double total = GetInlineTrackedAdvance(glyphs, spacingBySlot);
                 if (!double.IsFinite(total) || total < 0) throw new NotSupportedException("The bundled font returned an invalid line advance.");
                 return total;
             }
@@ -887,11 +1102,18 @@ internal class TextPreparation : IDisposable
                 var style = styles[owner];
                 return new(owner, Face(style.Family, style.Weight), style.Size,
                     anywhereOwners.Contains(owner) ? OverflowWrapMode.Anywhere : OverflowWrapMode.Normal);
-            });
+            }, i => spacingBySlot.TryGetValue(chars[i].Owner, out TextSpacing foundSpacing)
+                ? foundSpacing.LetterSpacing : parentSpacing.LetterSpacing);
 
             if (intrinsicOnly)
             {
-                double forcedAdvance = wrapShape?.LineGlyphs(0, chars.Count).Sum(glyph => glyph.XAdvance) ?? Advance(0, chars.Count);
+                double forcedAdvance;
+                if (wrapShape is not null)
+                {
+                    var forcedGlyphs = wrapShape.LineGlyphs(0, chars.Count).ToList();
+                    forcedAdvance = GetInlineTrackedAdvance(forcedGlyphs, spacingBySlot);
+                }
+                else forcedAdvance = Advance(0, chars.Count);
                 if (forcedAdvance > MaximumLogicalValue) throw new NotSupportedException("Prepared inline text exceeds the proof's logical layout limits.");
                 maxForcedSegment = Math.Max(maxForcedSegment, forcedAdvance);
                 if (wrapShape is not null)
@@ -917,17 +1139,23 @@ internal class TextPreparation : IDisposable
                         AddMember(participants, ev.Run.OwnerSlot);
                 foreach (InlineTextRun scope in source.InitialScopes) AddMember(participants, scope.OwnerSlot);
                 foreach (NormalChar item in chars) AddMember(participants, item.Owner);
-                double above = 0, below = 0;
+                var parentMetric = TextProvider.ShapeResolved(string.Empty,
+                    checked((int)Math.Round(fontSize * 64d, MidpointRounding.AwayFromZero)), Face(fontFamily, parentWeight));
+                TextLineMetrics parentStrut = GetLineMetrics(parentMetric, parentSpacing);
+                double above = parentStrut.Above;
+                double below = parentStrut.Below;
                 foreach (int slot in participants)
                 {
                     if (!styles.TryGetValue(slot, out var style)) style = (fontFamily, fontSize, FontWeight.Normal);
                     var metric = TextProvider.ShapeResolved(string.Empty,
                         checked((int)Math.Round(style.Size * 64d, MidpointRounding.AwayFromZero)), Face(style.Family, style.Weight));
-                    above = Math.Max(above, metric.Ascender + metric.LineGap / 2d);
-                    below = Math.Max(below, -metric.Descender + metric.LineGap / 2d);
+                    TextSpacing slotSpacing = spacingBySlot.TryGetValue(slot, out TextSpacing foundSpacing) ? foundSpacing : parentSpacing;
+                    TextLineMetrics slotStrut = GetLineMetrics(metric, slotSpacing);
+                    above = Math.Max(above, slotStrut.Above);
+                    below = Math.Max(below, slotStrut.Below);
                 }
                 double strut = above + below;
-                if (!double.IsFinite(strut) || strut <= 0 || strut > MaximumLogicalValue)
+                if (!double.IsFinite(strut) || strut < 0 || strut > MaximumLogicalValue)
                     throw new NotSupportedException("The selected font returned invalid line metrics.");
                 continue;
             }
@@ -1020,11 +1248,19 @@ internal class TextPreparation : IDisposable
                     return metric;
                 }
                 var parentMetric = Metric(0);
-                double above = parentMetric.Ascender + parentMetric.LineGap / 2d;
-                double below = -parentMetric.Descender + parentMetric.LineGap / 2d;
-                foreach (int slot in members) { var m = Metric(slot); above = Math.Max(above, m.Ascender + m.LineGap / 2d); below = Math.Max(below, -m.Descender + m.LineGap / 2d); }
+                TextLineMetrics parentStrut = GetLineMetrics(parentMetric, parentSpacing);
+                double above = parentStrut.Above;
+                double below = parentStrut.Below;
+                foreach (int slot in members)
+                {
+                    ShapedText m = Metric(slot);
+                    TextSpacing slotSpacing = spacingBySlot.TryGetValue(slot, out TextSpacing foundSpacing) ? foundSpacing : parentSpacing;
+                    TextLineMetrics strut = GetLineMetrics(m, slotSpacing);
+                    above = Math.Max(above, strut.Above);
+                    below = Math.Max(below, strut.Below);
+                }
                 double lineHeight = above + below;
-                if (!double.IsFinite(lineHeight) || lineHeight <= 0 || lineHeight > MaximumLogicalValue) throw new NotSupportedException("The selected font returned invalid line metrics.");
+                if (!double.IsFinite(lineHeight) || lineHeight < 0 || lineHeight > MaximumLogicalValue) throw new NotSupportedException("The selected font returned invalid line metrics.");
                 IEnumerable<PreparedGlyph> ShapeLine()
                 {
                     foreach (var range in ShapeRange(line.Start, line.End))
@@ -1046,18 +1282,8 @@ internal class TextPreparation : IDisposable
                     }
                 }
                 var glyphs = (wrapShape?.LineGlyphs(line.Start, line.End) ?? ShapeLine()).ToList();
-                var ownerRanges = new List<(int Slot, double X, double Width)>();
-                double x = 0;
-                foreach (var glyph in glyphs)
-                {
-                    if (ownerRanges.Count > 0 && ownerRanges[^1].Slot == glyph.OwnerSlot)
-                    {
-                        var range = ownerRanges[^1];
-                        ownerRanges[^1] = (range.Slot, range.X, range.Width + glyph.XAdvance);
-                    }
-                    else ownerRanges.Add((glyph.OwnerSlot, x, glyph.XAdvance));
-                    x += glyph.XAdvance;
-                }
+                double x = GetInlineTrackedAdvance(glyphs, spacingBySlot);
+                List<(int Slot, double X, double Width)> ownerRanges = GetOwnerRanges(glyphs);
                 if (!double.IsFinite(x) || x > MaximumLogicalValue) throw new NotSupportedException("Prepared inline text exceeds the proof's logical layout limits.");
                 double free = Math.Max(0, availableWidth - x);
                 double offset = alignment switch { TextAlignment.Left => 0, TextAlignment.Center => free / 2, TextAlignment.Right => free, _ => throw new ArgumentOutOfRangeException(nameof(alignment)) };
@@ -1128,36 +1354,43 @@ internal class TextPreparation : IDisposable
         internal IReadOnlyList<InlineTextRun> ScopesToResume { get; set; } = Array.Empty<InlineTextRun>();
     }
 
-    internal double MeasureInlineMaxContent(IReadOnlyList<InlineTextRun> runs, string? fontFamily, double fontSize, FontWeight weight = FontWeight.Normal)
+    internal double MeasureInlineMaxContent(IReadOnlyList<InlineTextRun> runs, string? fontFamily, double fontSize,
+        FontWeight weight = default, TextSpacing spacing = default)
     {
         VerifyAccess();
-        PreparedTextLayout text = BuildMixedNoWrap(runs, fontFamily, fontSize, 0, TextAlignment.Left, weight).Text;
+        ValidateSpacing(spacing);
+        PreparedTextLayout text = BuildMixedNoWrap(runs, fontFamily, fontSize, 0, TextAlignment.Left, weight, spacing).Text;
         return text.Lines.Select(line => line.Glyphs.Sum(glyph => glyph.XAdvance)).DefaultIfEmpty(0).Max();
     }
 
-    internal InlineTextIntrinsicWidths MeasureInlineIntrinsic(IReadOnlyList<InlineTextRun> runs, string? fontFamily, double fontSize, WhiteSpaceMode whiteSpace, FontWeight weight = FontWeight.Normal)
+    internal InlineTextIntrinsicWidths MeasureInlineIntrinsic(IReadOnlyList<InlineTextRun> runs, string? fontFamily, double fontSize,
+        WhiteSpaceMode whiteSpace, FontWeight weight = default, TextSpacing spacing = default)
     {
         VerifyAccess();
+        ValidateSpacing(spacing);
         if (whiteSpace is WhiteSpaceMode.Pre or WhiteSpaceMode.PreWrap)
         {
             bool measureAnywhere = whiteSpace == WhiteSpaceMode.PreWrap && runs.Any(run => run.OverflowWrap == OverflowWrapMode.Anywhere);
             var layout = PreparePreserved(runs, fontFamily, fontSize, MaximumLogicalValue, TextAlignment.Left,
-                WhiteSpaceMode.Pre, weight, out double min, measureAnywhere);
+                WhiteSpaceMode.Pre, weight, out double min, measureAnywhere, spacing);
             double max = layout.MaxContentWidth;
             if (whiteSpace == WhiteSpaceMode.Pre) return new(max, max);
-            return new(measureAnywhere ? min : MeasurePreservedLongestWord(runs, fontFamily, fontSize, weight), max);
+            return new(measureAnywhere ? min : MeasurePreservedLongestWord(runs, fontFamily, fontSize, weight, spacing), max);
         }
-        _ = BuildMixedNormal(runs, fontFamily, fontSize, MaximumLogicalValue, TextAlignment.Left, out var widths, true, weight);
+        _ = BuildMixedNormal(runs, fontFamily, fontSize, MaximumLogicalValue, TextAlignment.Left, out var widths, true, weight, spacing);
         return widths;
     }
 
-    private double MeasurePreservedLongestWord(IReadOnlyList<InlineTextRun> runs, string? fontFamily, double fontSize, FontWeight weight)
+    private double MeasurePreservedLongestWord(IReadOnlyList<InlineTextRun> runs, string? fontFamily, double fontSize,
+        FontWeight weight, TextSpacing parentSpacing)
     {
+        var spacingByOwner = new Dictionary<int, TextSpacing> { [0] = parentSpacing };
+        foreach (InlineTextRun run in runs) spacingByOwner[run.OwnerSlot] = run.Spacing;
         var word = new List<PreservedChar>();
         double maximum = 0;
         void Flush()
         {
-            double width = 0;
+            var glyphs = new List<PreparedGlyph>();
             int i = 0;
             while (i < word.Count)
             {
@@ -1167,9 +1400,13 @@ internal class TextPreparation : IDisposable
                 while (end < word.Count && TextProvider.ResolveFaceId(word[end].Family, word[end].Weight) == face && word[end].Size == style.Size) end++;
                 string text = new(word.Skip(i).Take(end - i).Select(item => item.Value).ToArray());
                 int size = checked((int)Math.Round(style.Size * 64d, MidpointRounding.AwayFromZero));
-                width += TextProvider.ShapeResolved(text, size, face).Glyphs.Sum(glyph => (double)glyph.XAdvance);
+                ShapedText shaped = TextProvider.ShapeResolved(text, size, face);
+                foreach (ShapedGlyph glyph in shaped.Glyphs)
+                    glyphs.Add(new PreparedGlyph(glyph.Index, glyph.XAdvance, glyph.YAdvance, glyph.XOffset, glyph.YOffset,
+                        i + glyph.Cluster, style.Owner, glyph.FaceId, style.Size));
                 i = end;
             }
+            double width = GetInlineTrackedAdvance(glyphs, spacingByOwner);
             maximum = Math.Max(maximum, width);
             word.Clear();
         }
@@ -1185,21 +1422,24 @@ internal class TextPreparation : IDisposable
         Flush();
         return maximum;
     }
-    internal PreparedInlineTextLayout PrepareInline(IReadOnlyList<InlineTextRun> runs, string? fontFamily, double fontSize, double availableWidth, TextAlignment alignment, WhiteSpaceMode whiteSpace, FontWeight weight = FontWeight.Normal)
-        => PrepareInlineCore(runs, fontFamily, fontSize, availableWidth, alignment, whiteSpace, true, null, weight);
+    internal PreparedInlineTextLayout PrepareInline(IReadOnlyList<InlineTextRun> runs, string? fontFamily, double fontSize,
+        double availableWidth, TextAlignment alignment, WhiteSpaceMode whiteSpace, FontWeight weight = default,
+        TextSpacing spacing = default)
+        => PrepareInlineCore(runs, fontFamily, fontSize, availableWidth, alignment, whiteSpace, true, null, weight, spacing);
 
-    private sealed record PreservedChar(char Value, int Owner, string? Family, double Size, int Position = 0, FontWeight Weight = FontWeight.Normal);
+    private sealed record PreservedChar(char Value, int Owner, string? Family, double Size, int Position = 0, FontWeight Weight = default);
 
     private readonly record struct PreservedLine(List<PreservedChar> Chars, int? BreakOwner, bool Forced, int Start, int End,
         InlineWrapShape? Shape = null, int ShapeStart = 0);
 
     private PreparedInlineTextLayout PreparePreserved(IReadOnlyList<InlineTextRun> runs, string? fontFamily,
         double fontSize, double availableWidth, TextAlignment alignment, WhiteSpaceMode mode, FontWeight weight, out double minContentWidth,
-        bool measureAnywhere = false)
+        bool measureAnywhere = false, TextSpacing parentSpacing = default)
     {
         minContentWidth = 0;
         var anywhereOwners = runs.Where(run => run.OverflowWrap == OverflowWrapMode.Anywhere).Select(run => run.OwnerSlot).ToHashSet();
         var styles = new Dictionary<int, (string? Family, double Size, FontWeight Weight)> { [0] = (fontFamily, fontSize, weight) };
+        var spacingBySlot = new Dictionary<int, TextSpacing> { [0] = parentSpacing };
         var ownerAncestors = BuildOwnerAncestors(runs);
         var sourceLines = new List<PreservedLine> { new([], null, false, 0, 0) };
         var scopeStarts = new Dictionary<int, int>();
@@ -1212,6 +1452,7 @@ internal class TextPreparation : IDisposable
             string? family = run.FontFamily ?? fontFamily;
             double size = run.FontSize > 0 ? run.FontSize : fontSize;
             styles[run.OwnerSlot] = (family, size, run.Weight);
+            spacingBySlot[run.OwnerSlot] = run.Spacing;
             if (!double.IsFinite(size) || size <= 0 || size > MaximumFontSize)
                 throw new NotSupportedException("Inline font size must be finite, positive and no greater than 256 logical pixels.");
             if (run.Kind == InlineRunKind.ScopeEnter)
@@ -1291,14 +1532,39 @@ internal class TextPreparation : IDisposable
         }
         double Advance(IReadOnlyList<PreservedChar> chars)
         {
-            double x = 0;
+            if (spacingBySlot.Values.All(value => value.LetterSpacing == 0))
+            {
+                double x = 0;
+                int start = 0;
+                while (start < chars.Count)
+                {
+                    PreservedChar item = chars[start];
+                    if (item.Value == (char)9)
+                    {
+                        x += TabAdvance(x);
+                        start++;
+                        continue;
+                    }
+                    int face = TextProvider.ResolveFaceId(item.Family, item.Weight);
+                    int end = start + 1;
+                    while (end < chars.Count && chars[end].Value != (char)9 &&
+                        TextProvider.ResolveFaceId(chars[end].Family, chars[end].Weight) == face && chars[end].Size == item.Size) end++;
+                    string text = new(chars.Skip(start).Take(end - start).Select(c => c.Value).ToArray());
+                    int shapingSize = checked((int)Math.Round(item.Size * 64d, MidpointRounding.AwayFromZero));
+                    x += TextProvider.ShapeResolved(text, shapingSize, face).Glyphs.Sum(glyph => (double)glyph.XAdvance);
+                    start = end;
+                }
+                return x;
+            }
+            var glyphs = new List<PreparedGlyph>();
             int i = 0;
             while (i < chars.Count)
             {
                 PreservedChar item = chars[i];
                 if (item.Value == (char)9)
                 {
-                    x += TabAdvance(x);
+                    glyphs.Add(new PreparedGlyph(0, 0, 0, 0, 0, i, item.Owner,
+                        TextProvider.ResolveFaceId(item.Family, item.Weight), item.Size, HasGlyph: false));
                     i++;
                     continue;
                 }
@@ -1308,10 +1574,13 @@ internal class TextPreparation : IDisposable
                     TextProvider.ResolveFaceId(chars[end].Family, chars[end].Weight) == face && chars[end].Size == item.Size) end++;
                 string text = new(chars.Skip(i).Take(end - i).Select(c => c.Value).ToArray());
                 int shapingSize = checked((int)Math.Round(item.Size * 64d, MidpointRounding.AwayFromZero));
-                x += TextProvider.ShapeResolved(text, shapingSize, face).Glyphs.Sum(glyph => (double)glyph.XAdvance);
+                ShapedText shaped = TextProvider.ShapeResolved(text, shapingSize, face);
+                foreach (ShapedGlyph glyph in shaped.Glyphs)
+                    glyphs.Add(new PreparedGlyph(glyph.Index, glyph.XAdvance, glyph.YAdvance, glyph.XOffset, glyph.YOffset,
+                        i + glyph.Cluster, chars[i + glyph.Cluster].Owner, glyph.FaceId, item.Size));
                 i = end;
             }
-            return x;
+            return GetInlineTrackedAdvance(glyphs, spacingBySlot, TabAdvance);
         }
 
         var visualLines = new List<PreservedLine>();
@@ -1333,7 +1602,9 @@ internal class TextPreparation : IDisposable
             if (anywhereOwners.Count != 0 && hardLine.Chars.Count != 0 && (mode == WhiteSpaceMode.PreWrap || measureAnywhere))
             {
                 var chars = hardLine.Chars;
-                var shape = new InlineWrapShape(TextProvider, new string(chars.Select(c => c.Value).ToArray()), i => WrapStyle(chars[i]));
+                var shape = new InlineWrapShape(TextProvider, new string(chars.Select(c => c.Value).ToArray()),
+                    i => WrapStyle(chars[i]), i => spacingBySlot.TryGetValue(chars[i].Owner, out TextSpacing foundSpacing)
+                        ? foundSpacing.LetterSpacing : parentSpacing.LetterSpacing);
                 minContentWidth = Math.Max(minContentWidth, shape.MinContentWidth);
                 if (measureAnywhere)
                     visualLines.Add(hardLine with { Shape = shape });
@@ -1410,7 +1681,6 @@ internal class TextPreparation : IDisposable
                 if (ownerAncestors.TryGetValue(breakOwner, out var ancestors)) members.UnionWith(ancestors);
             }
             var glyphs = new List<PreparedGlyph>();
-            var ranges = new List<(int Slot, double X, double Width)>();
             double x = 0;
             IEnumerable<PreparedGlyph> ShapeLine()
             {
@@ -1449,20 +1719,18 @@ internal class TextPreparation : IDisposable
             var shapedGlyphs = line.Shape?.LineGlyphs(line.ShapeStart, line.ShapeStart + line.Chars.Count) ?? ShapeLine();
             foreach (var shaped in shapedGlyphs)
             {
-                var glyph = shaped;
-                if (!glyph.HasGlyph)
-                {
-                    double advance = TabAdvance(x);
-                    if (!(advance > 0) || !double.IsFinite(advance)) throw new NotSupportedException("The selected font returned an invalid tab advance.");
-                    glyph = glyph with { XAdvance = advance };
-                }
-                glyphs.Add(glyph);
-                members.Add(glyph.OwnerSlot);
-                ranges.Add((glyph.OwnerSlot, x, glyph.XAdvance));
-                x += glyph.XAdvance;
+                glyphs.Add(shaped);
+                members.Add(shaped.OwnerSlot);
             }
+            ApplyInlineClusterSpacing(glyphs, spacingBySlot, TabAdvance);
+            x = glyphs.Sum(glyph => glyph.XAdvance);
+            List<(int Slot, double X, double Width)> ranges = GetOwnerRanges(glyphs);
 
-            double above = 0, below = 0;
+            var parentMetric = TextProvider.ShapeResolved(string.Empty,
+                checked((int)Math.Round(fontSize * 64d, MidpointRounding.AwayFromZero)), parentFace);
+            TextLineMetrics parentStrut = GetLineMetrics(parentMetric, parentSpacing);
+            double above = parentStrut.Above;
+            double below = parentStrut.Below;
             foreach (int slot in members)
             {
                 var style = styles.TryGetValue(slot, out var found) ? found : (fontFamily, fontSize, weight);
@@ -1470,11 +1738,13 @@ internal class TextPreparation : IDisposable
                 if (!metricCache.TryGetValue(key, out ShapedText? metric))
                     metricCache.Add(key, metric = TextProvider.ShapeResolved(string.Empty,
                         checked((int)Math.Round(style.Item2 * 64d, MidpointRounding.AwayFromZero)), key.Item1));
-                above = Math.Max(above, metric.Ascender + metric.LineGap / 2d);
-                below = Math.Max(below, -metric.Descender + metric.LineGap / 2d);
+                TextSpacing slotSpacing = spacingBySlot.TryGetValue(slot, out TextSpacing foundSpacing) ? foundSpacing : parentSpacing;
+                TextLineMetrics strut = GetLineMetrics(metric, slotSpacing);
+                above = Math.Max(above, strut.Above);
+                below = Math.Max(below, strut.Below);
             }
             double lineHeight = above + below;
-            if (!double.IsFinite(lineHeight) || lineHeight <= 0 || lineHeight > MaximumLogicalValue ||
+            if (!double.IsFinite(lineHeight) || lineHeight < 0 || lineHeight > MaximumLogicalValue ||
                 !double.IsFinite(x) || x > MaximumLogicalValue)
                 throw new NotSupportedException("Prepared inline text exceeds the proof's logical layout limits.");
             double contentWidth = x;
@@ -1539,24 +1809,28 @@ internal class TextPreparation : IDisposable
     }
     private PreparedInlineTextLayout PrepareInlineCore(IReadOnlyList<InlineTextRun> runs, string? fontFamily,
         double fontSize, double availableWidth, TextAlignment alignment, WhiteSpaceMode whiteSpace, bool dispatchMixed,
-        int? resolvedFixedFace, FontWeight weight = FontWeight.Normal)
+        int? resolvedFixedFace, FontWeight weight = default, TextSpacing spacing = default)
     {
         VerifyAccess();
         ArgumentNullException.ThrowIfNull(runs);
         if (!Enum.IsDefined(alignment)) throw new ArgumentOutOfRangeException(nameof(alignment));
         if (!Enum.IsDefined(whiteSpace)) throw new ArgumentOutOfRangeException(nameof(whiteSpace));
+        ValidateSpacing(spacing);
         if (!double.IsFinite(fontSize) || fontSize <= 0 || fontSize > MaximumFontSize)
             throw new ArgumentOutOfRangeException(nameof(fontSize));
         if (!double.IsFinite(availableWidth) || availableWidth < 0 || availableWidth > MaximumLogicalValue)
             throw new ArgumentOutOfRangeException(nameof(availableWidth));
         if (dispatchMixed && whiteSpace == WhiteSpaceMode.NoWrap && runs.Any(run =>
-            (run.FontFamily != fontFamily || run.FontSize != fontSize || run.Weight != weight)))
-            return BuildMixedNoWrap(runs, fontFamily, fontSize, availableWidth, alignment, weight);
+            (run.FontFamily != fontFamily || run.FontSize != fontSize || run.Weight != weight || run.Spacing != spacing)))
+            return BuildMixedNoWrap(runs, fontFamily, fontSize, availableWidth, alignment, weight, spacing);
         if (dispatchMixed && whiteSpace == WhiteSpaceMode.Normal && runs.Any(run =>
-            (run.OverflowWrap == OverflowWrapMode.Anywhere || run.FontFamily != fontFamily || run.FontSize != fontSize || run.Weight != weight)))
-            return BuildMixedNormal(runs, fontFamily, fontSize, availableWidth, alignment, out _, parentWeight: weight) ??
+            (run.OverflowWrap == OverflowWrapMode.Anywhere || run.FontFamily != fontFamily || run.FontSize != fontSize || run.Weight != weight || run.Spacing != spacing)))
+            return BuildMixedNormal(runs, fontFamily, fontSize, availableWidth, alignment, out _, parentWeight: weight, parentSpacing: spacing) ??
                 throw new InvalidOperationException("Mixed Normal preparation did not produce a layout.");
-        if (whiteSpace is WhiteSpaceMode.Pre or WhiteSpaceMode.PreWrap) return PreparePreserved(runs, fontFamily, fontSize, availableWidth, alignment, whiteSpace, weight, out _);
+        if (whiteSpace is WhiteSpaceMode.Pre or WhiteSpaceMode.PreWrap)
+            return PreparePreserved(runs, fontFamily, fontSize, availableWidth, alignment, whiteSpace, weight, out _, parentSpacing: spacing);
+        var spacingBySlot = new Dictionary<int, TextSpacing> { [0] = spacing };
+        foreach (InlineTextRun run in runs) spacingBySlot[run.OwnerSlot] = run.Spacing;
         var chars = new List<char>();
         var owners = new List<int>();
         var fragmentMap = new Dictionary<int, List<LogicalBounds>>();
@@ -1650,7 +1924,7 @@ internal class TextPreparation : IDisposable
                 if (ranges.Count == firstRange) { ranges.Add((start, end, null)); start = end + 1; continue; }
                 var current = ranges[^1];
                 ShapedText candidateShape = ShapeRange(current.Start, end);
-                if (Advance(candidateShape) <= availableWidth) ranges[^1] = (current.Start, end, candidateShape);
+                if (GetTrackedAdvance(candidateShape, spacing.LetterSpacing) <= availableWidth) ranges[^1] = (current.Start, end, candidateShape);
                 else ranges.Add((start, end, null));
                 start = end + 1;
             }
@@ -1659,10 +1933,9 @@ internal class TextPreparation : IDisposable
         var first = ranges[0];
         ShapedText metrics = first.Start == first.End ? ShapeInline(" ") : first.Shape ?? ShapeRange(first.Start, first.End);
         if (first.Start != first.End) ranges[0] = (first.Start, first.End, metrics);
-        double lineHeight = metrics.Ascender - metrics.Descender + metrics.LineGap;
-        double baseline = metrics.Ascender + metrics.LineGap / 2d;
-        if (!double.IsFinite(lineHeight) || lineHeight <= 0 || !double.IsFinite(baseline) || baseline <= 0)
-            throw new NotSupportedException("The bundled font returned invalid line metrics.");
+        TextLineMetrics lineMetrics = GetLineMetrics(metrics, spacing);
+        double lineHeight = lineMetrics.Height;
+        double baseline = lineMetrics.Baseline;
         var outputLines = new List<PreparedTextLine>();
         double maxWidth = 0;
         foreach ((int lineStart, int lineEnd, ShapedText? acceptedShape) in ranges)
@@ -1679,10 +1952,7 @@ internal class TextPreparation : IDisposable
             for (int clusterIndex = 0; clusterIndex < clusterStarts.Length; clusterIndex++)
                 clusterEnds.Add(clusterStarts[clusterIndex], clusterIndex + 1 < clusterStarts.Length ? clusterStarts[clusterIndex + 1] : lineLength);
             var output = new PreparedGlyph[shaped.Glyphs.Length];
-            var ownerRanges = new List<(int Slot, double X, double Width)>();
             double x = 0;
-            int activeSlot = -1;
-            double activeX = 0;
             for (int i = 0; i < shaped.Glyphs.Length; i++)
             {
                 ShapedGlyph glyph = shaped.Glyphs[i];
@@ -1693,15 +1963,17 @@ internal class TextPreparation : IDisposable
                 for (int j = begin + 1; j < clusterEnd; j++)
                     if (owners[lineStart + j] != slot)
                         throw new NotSupportedException("An inline colour-owner boundary falls inside a final shaping cluster.");
-                if (slot != activeSlot)
-                {
-                    if (activeSlot >= 0) ownerRanges.Add((activeSlot, activeX, x - activeX));
-                    activeSlot = slot; activeX = x;
-                }
                 output[i] = new PreparedGlyph(glyph.Index, glyph.XAdvance, glyph.YAdvance, glyph.XOffset, glyph.YOffset, glyph.Cluster, slot, glyph.FaceId, fontSize);
                 x += glyph.XAdvance;
             }
-            if (activeSlot >= 0) ownerRanges.Add((activeSlot, activeX, x - activeX));
+            if (spacing.LetterSpacing != 0)
+            {
+                var adjusted = output.ToList();
+                ApplyClusterSpacing(adjusted, _ => spacing.LetterSpacing);
+                output = adjusted.ToArray();
+                x = output.Sum(glyph => glyph.XAdvance);
+            }
+            List<(int Slot, double X, double Width)> ownerRanges = GetOwnerRanges(output);
             double freeWidth = Math.Max(0, availableWidth - x);
             double lineOffset = alignment switch
             {
@@ -1737,13 +2009,6 @@ internal class TextPreparation : IDisposable
             fragmentMap.ToDictionary(pair => pair.Key, pair => (IReadOnlyList<LogicalBounds>)pair.Value),
             backgrounds.ToDictionary(pair => pair.Key, pair => (IReadOnlyList<LogicalBounds>)pair.Value));
 
-        static double Advance(ShapedText value)
-        {
-            double total = 0;
-            foreach (ShapedGlyph glyph in value.Glyphs) total += glyph.XAdvance;
-            if (!double.IsFinite(total) || total < 0) throw new NotSupportedException("The bundled font returned an invalid line advance.");
-            return total;
-        }
     }
 
     private static Dictionary<int, IReadOnlyList<int>> BuildOwnerAncestors(IReadOnlyList<InlineTextRun> runs)

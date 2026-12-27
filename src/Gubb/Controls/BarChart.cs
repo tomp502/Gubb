@@ -103,11 +103,13 @@ public class BarChart : Control
         RgbaColor? background = TryGetEffectiveStyle(StyleProperties.BackgroundColor, out EffectiveStyle<RgbaColor?> effectiveBackground)
             ? effectiveBackground.Value : null;
         if (context.SeparateBlockDecoration) background = null;
-        bool hasColour = TryGetEffectiveStyle(StyleProperties.Color, out EffectiveStyle<RgbColor> effectiveColour);
-        RgbColor foreground = TryGetEffectiveStyle(StyleProperties.BarChartLabelInk, out EffectiveStyle<RgbColor?> effectiveLabelInk) &&
-            effectiveLabelInk.Value is { } labelInk ? labelInk : hasColour ? effectiveColour.Value : FrameworkStyleDefaults.Foreground;
-        RgbColor seriesColour = TryGetEffectiveStyle(StyleProperties.BarChartSeriesInk, out EffectiveStyle<RgbColor?> effectiveSeriesInk) &&
-            effectiveSeriesInk.Value is { } seriesInk ? seriesInk : hasColour ? effectiveColour.Value : FrameworkStyleDefaults.BarChartSeriesColor.Value.Value;
+        bool hasColour = TryGetEffectiveStyle(StyleProperties.Color, out EffectiveStyle<RgbaColor> effectiveColour);
+        RgbaColor foreground = TryGetEffectiveStyle(StyleProperties.BarChartLabelInk, out EffectiveStyle<RgbColor?> effectiveLabelInk) &&
+            effectiveLabelInk.Value is { } labelInk ? new RgbaColor(labelInk.R, labelInk.G, labelInk.B, byte.MaxValue) :
+            hasColour ? effectiveColour.Value : FrameworkStyleDefaults.Foreground;
+        RgbaColor seriesColour = TryGetEffectiveStyle(StyleProperties.BarChartSeriesInk, out EffectiveStyle<RgbColor?> effectiveSeriesInk) &&
+            effectiveSeriesInk.Value is { } seriesInk ? new RgbaColor(seriesInk.R, seriesInk.G, seriesInk.B, byte.MaxValue) :
+            hasColour ? effectiveColour.Value : FrameworkStyleDefaults.BarChartSeriesColor.Value.Value;
         RgbColor axisColour = TryGetEffectiveStyle(StyleProperties.BarChartAxisInk, out EffectiveStyle<RgbColor> effectiveAxisInk)
             ? effectiveAxisInk.Value : FrameworkStyleDefaults.BarChartAxisColorValue;
         double axisThickness = TryGetEffectiveStyle(StyleProperties.BarChartAxisThickness, out EffectiveStyle<double> effectiveAxisThickness)
@@ -125,8 +127,9 @@ public class BarChart : Control
         string? fontFamily = TryGetEffectiveStyle(StyleProperties.FontFamily, out EffectiveStyle<string?> effectiveFontFamily)
             ? effectiveFontFamily.Value : null;
         FontWeight weight = TryGetEffectiveStyle(StyleProperties.FontWeight, out EffectiveStyle<FontWeight> effectiveWeight) ? effectiveWeight.Value : FontWeight.Normal;
+        TextSpacing spacing = GetEffectiveTextSpacing(fontSize);
         return new BarChartDrawing(_bars, _maximum, background, foreground, seriesColour, axisColour,
-            axisThickness, valueBand, labelBand, gap, barInset, fontFamily, fontSize, weight);
+            axisThickness, valueBand, labelBand, gap, barInset, fontFamily, fontSize, weight, spacing);
     }
 
     private void VerifyEnumerationAuthority(long revision, long attachmentVersion)
@@ -158,9 +161,9 @@ public class BarChart : Control
 public sealed record BarChartBar(string Label, double Value);
 
 internal sealed record BarChartDrawing(ReadOnlyCollection<BarChartBar> Bars, double Maximum,
-    RgbaColor? Background, RgbColor Foreground, RgbColor SeriesColour, RgbColor AxisColour,
+    RgbaColor? Background, RgbaColor Foreground, RgbaColor SeriesColour, RgbColor AxisColour,
     double AxisThickness, double ValueBandMaximum, double LabelBandMaximum, double BandGapMaximum, double BarInsetMaximum,
-    string? FontFamily, double FontSize, FontWeight Weight) : ControlDrawing
+    string? FontFamily, double FontSize, FontWeight Weight, TextSpacing Spacing) : ControlDrawing
 {
     internal override void Draw(IControlDrawingContext context, double width, double height)
     {
@@ -198,12 +201,14 @@ internal sealed record BarChartDrawing(ReadOnlyCollection<BarChartBar> Bars, dou
 
             if (valueBand > 0)
                 context.DrawText(bar.Value.ToString("G", CultureInfo.InvariantCulture), FontFamily, FontSize,
-                    Foreground, new LogicalBounds(x, 0, itemWidth, valueBand), alignment: TextAlignment.Center, fontWeight: Weight);
+                    Foreground, new LogicalBounds(x, 0, itemWidth, valueBand), alignment: TextAlignment.Center, fontWeight: Weight,
+                    spacing: Spacing);
             double labelY = Math.Min(height, baseline + axisHeight + gap);
             double labelHeight = Math.Max(0, height - labelY);
             if (labelHeight > 0)
                 context.DrawText(bar.Label, FontFamily, FontSize, Foreground,
-                    new LogicalBounds(x, labelY, itemWidth, labelHeight), alignment: TextAlignment.Center, fontWeight: Weight);
+                    new LogicalBounds(x, labelY, itemWidth, labelHeight), alignment: TextAlignment.Center, fontWeight: Weight,
+                    spacing: Spacing);
         }
     }
 }

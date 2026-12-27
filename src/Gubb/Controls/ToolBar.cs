@@ -96,15 +96,8 @@ public class ToolBar : UiElement
         }
     }
 
-    internal override LogicalBounds ClipOwnedLayoutChildren(
-        LogicalBounds contentBounds, LogicalBounds inheritedClip)
-    {
-        LogicalBounds clip = base.ClipOwnedLayoutChildren(contentBounds, inheritedClip);
-        if (!_isOverflowEnabled)
-            return clip;
-
-        return clip.Intersect(contentBounds);
-    }
+    internal override LogicalBounds? GetOwnedLayoutChildClip(LogicalBounds contentBounds) =>
+        _isOverflowEnabled ? contentBounds : null;
 
     internal Button? OverflowButton => _overflowButton;
 

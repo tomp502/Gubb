@@ -1,4 +1,5 @@
 using Gubb.Controls;
+using Gubb.Drawing;
 using Gubb.Layout;
 using Gubb.Styling;
 using Gubb.Ui;
@@ -12,7 +13,7 @@ public sealed class CollectionInputTests
     private static readonly LogicalBounds Viewport = new(0, 0, 400, 300);
 
     private static TextContentMetrics MeasureText(string text, string? family, double size, bool wrap,
-        FontWeight weight = FontWeight.Normal, object? identity = null, bool includeBaseline = false) =>
+        FontWeight weight = default, object? identity = null, bool includeBaseline = false, TextSpacing spacing = default) =>
         new(text.Length * size * 0.5, text.Length * size * 0.5, size * 1.25);
 
     private sealed class ListViewHarness : IDisposable
@@ -1008,6 +1009,43 @@ public sealed class CollectionInputTests
         Assert.That(fixture.View.SelectedItems, Is.EqualTo(new[] { fixture.Beta }));
         Assert.That(checkedEvents.Select(args => (args.Item, args.OldValue, args.NewValue)),
             Is.EqualTo(new[] { (fixture.Beta, false, true) }));
+    }
+
+    [Test]
+    public void TransformedListViewCheckboxUsesSourceCoordinatesAtPressAndRelease()
+    {
+        var root = new UiRoot();
+        root.SetThemeStyleSheets([]);
+        var view = new ListView([new ListViewColumn("Name", 120), new ListViewColumn("Value", 100)])
+        {
+            CheckBoxes = true
+        };
+        view.AddItem(new ListViewItem(["alpha", "one"]));
+        var beta = new ListViewItem(["beta", "two"]);
+        view.AddItem(beta);
+        view.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        view.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(220));
+        view.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(84));
+        view.LocalStyle.Set(LayoutProperties.MarginLeft, 140d);
+        view.LocalStyle.Set(StyleProperties.Transform, new TransformList(
+            TransformOperation.Translate(TransformLength.Pixels(-100), TransformLength.Pixels(0))));
+        root.AddChild(view);
+        using var coordinator = new ControlCoordinator(root, () => { }, measureText: MeasureText);
+        coordinator.Update(new LogicalBounds(0, 0, 100, 300));
+        coordinator.SetKeyboardFocus(true);
+        Assert.That(coordinator.TryGetDisplayPlacement(view, out LogicalBounds displayedView, out LogicalBounds displayedClip),
+            Is.True);
+        Assert.That(displayedView.Contains(52, 66) && displayedClip.Contains(52, 66), Is.True,
+            $"Expected the displayed checkbox point inside the view and host clip; view={displayedView}, clip={displayedClip}.");
+
+        Assert.That(coordinator.PointerPressed(152, 66), Is.False,
+            "The source marker is outside the host viewport even though it is valid source geometry.");
+        Assert.That(coordinator.PointerPressed(52, 66), Is.True,
+            "The transformed marker is inside the host viewport and must toggle.");
+        coordinator.PointerReleased(52, 66);
+
+        Assert.That(beta.IsChecked, Is.True);
+        Assert.That(view.SelectedItem, Is.SameAs(beta));
     }
 
     [Test]

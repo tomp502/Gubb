@@ -732,8 +732,7 @@ public static class CompiledUiLoader
                     if (declaration.DeclarationKind is CompiledStyleDeclarationKind.Typed or CompiledStyleDeclarationKind.TypedSpacing)
                     {
                         var compiledDeclaration = (IStyleDeclaration)registry.MakeDeclaration(declaration);
-                        element.InlineStyle.AddTypedFromCompiled(compiledDeclaration);
-                        expectedInline?.Add(compiledDeclaration);
+                        element.InlineStyle.AddTypedFromCompiled(compiledDeclaration, expectedInline);
                     }
                     else
                     {

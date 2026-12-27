@@ -148,14 +148,14 @@ internal sealed class ProgressBarFormSample : IDisposable
 
     private static StyleSheet CreateProgressOverrideSheet()
     {
-        static StyleDeclaration<RgbColor> Color(RgbColor value) =>
-            new(StyleProperties.Color, StyleValue<RgbColor>.From(value));
+        static StyleDeclaration<RgbaColor> Color(RgbaColor value) =>
+            new(StyleProperties.Color, StyleValue<RgbaColor>.From(value));
         static StyleDeclaration<RgbaColor?> Background(RgbaColor value) =>
             new(StyleProperties.BackgroundColor, StyleValue<RgbaColor?>.From(value));
 
         return new StyleSheet([
-            new StyleRule(".gubb-progress", Color(new RgbColor(194, 24, 91)), Background(new RgbaColor(252, 228, 236, byte.MaxValue))),
-            new StyleRule(".gubb-progress:disabled", Color(new RgbColor(165, 107, 131)), Background(new RgbaColor(234, 221, 228, byte.MaxValue)))
+            new StyleRule(".gubb-progress", Color(new RgbaColor(194, 24, 91, byte.MaxValue)), Background(new RgbaColor(252, 228, 236, byte.MaxValue))),
+            new StyleRule(".gubb-progress:disabled", Color(new RgbaColor(165, 107, 131, byte.MaxValue)), Background(new RgbaColor(234, 221, 228, byte.MaxValue)))
         ]);
     }
 }

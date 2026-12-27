@@ -3,6 +3,7 @@ using System.Text.Json;
 using Gubb.Compilation;
 using Gubb.Controls;
 using Gubb.Html;
+using Gubb.Styling;
 using Gubb.Ui;
 using NUnit.Framework;
 
@@ -56,7 +57,7 @@ public sealed class RemainingAuthoredControlLoweringCoverageTests
               <progress id="progress" value="31" max="100" data-gubb-is-enabled="false"></progress>
               <input id="check-default" type="checkbox">
               <input id="check-authored" type="checkbox" checked>
-              <input id="radio-standard" type="radio" data-gubb-group="speed">
+              <input id="radio-standard" type="radio" data-gubb-group="speed" style="border-radius: 3px">
               <input id="radio-fast" type="radio" data-gubb-group="speed" checked>
             </div>
             """;
@@ -81,6 +82,15 @@ public sealed class RemainingAuthoredControlLoweringCoverageTests
         Assert.That(authoredCheck.IsChecked, Is.True);
         Assert.That(standardRadio.IsChecked, Is.False);
         Assert.That(fastRadio.IsChecked, Is.True);
+        owner.AddChild(prepared.Instance);
+        owner.SetStyleSheets([prepared.StyleSheet]);
+        new StyleResolver().Update(owner);
+        Assert.That(standardRadio.TryGetEffectiveStyle(StyleProperties.BorderTopLeftRadius,
+            out EffectiveStyle<double> standardTopLeftRadius), Is.True);
+        Assert.That(standardRadio.TryGetEffectiveStyle(StyleProperties.BorderBottomRightRadius,
+            out EffectiveStyle<double> standardBottomRightRadius), Is.True);
+        Assert.That(standardTopLeftRadius.Value, Is.EqualTo(3));
+        Assert.That(standardBottomRightRadius.Value, Is.EqualTo(3));
     }
 
     [Test]

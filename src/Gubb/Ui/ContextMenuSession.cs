@@ -169,7 +169,7 @@ internal sealed class ContextMenuSession : IDisposable
 
         internal override ControlDrawing CaptureDrawing(ControlDrawingCaptureContext context = default)
         {
-            RgbColor foreground = TryGetEffectiveStyle(StyleProperties.Color, out EffectiveStyle<RgbColor> color)
+            RgbaColor foreground = TryGetEffectiveStyle(StyleProperties.Color, out EffectiveStyle<RgbaColor> color)
                 ? color.Value : FrameworkStyleDefaults.Foreground;
             MenuMetrics metrics = _metrics ?? default;
             RgbColor? gutterColour = TryGetEffectiveStyle(StyleProperties.ChoiceFarEdgeColor,
@@ -247,7 +247,7 @@ internal sealed class ContextMenuSession : IDisposable
                 else
                 {
                     new CheckBoxDrawing(checkedValue, false, false, Button.Foreground,
-                        new RgbColor(80, 160, 220), null, ChoiceArtwork)
+                        new RgbaColor(80, 160, 220, byte.MaxValue), null, ChoiceArtwork)
                         .DrawAt(context, markerBounds);
                 }
             }
@@ -269,13 +269,13 @@ internal sealed class ContextMenuSession : IDisposable
                 else
                     context.DrawText("›", Button.FontFamily, Button.FontSize, Button.Foreground,
                         new LogicalBounds(x, y, extent, extent), alignment: TextAlignment.Center,
-                        fontWeight: Button.Weight, verticalCenter: true);
+                        fontWeight: Button.Weight, verticalCenter: true, spacing: Button.Spacing);
             }
         }
 
     }
 
-    private sealed record MenuSeparatorDrawing(RgbColor Foreground, double Thickness, RgbColor? GutterColour,
+    private sealed record MenuSeparatorDrawing(RgbaColor Foreground, double Thickness, RgbColor? GutterColour,
         double? DividerPosition) : ControlDrawing
     {
         internal override void Draw(IControlDrawingContext context, double width, double height)

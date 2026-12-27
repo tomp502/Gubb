@@ -412,6 +412,176 @@ public sealed class ControlCoordinatorFocusAndSliderCoverageTests
     }
 
     [Test]
+    public void TranslatedSliderUsesDisplayedPositionAndSourceCoordinatesForPointerInput()
+    {
+        var root = new UiRoot();
+        var slider = FocusSlider();
+        slider.SetRange(0, 100);
+        slider.Value = 0;
+        slider.LocalStyle.Set(StyleProperties.Transform, new TransformList(
+            TransformOperation.Translate(TransformLength.Pixels(40), TransformLength.Pixels(0))));
+        root.AddChild(slider);
+        using var coordinator = CreateCoordinator(root, 200, 40);
+        Assert.That(coordinator.TryGetCompletedInputPlacement(slider, out LogicalBounds sourceBounds,
+            out LogicalBounds sourceContent, out LogicalBounds sourceClip), Is.True);
+        Assert.That(sourceBounds.X, Is.EqualTo(0));
+        Assert.That(sourceContent.Width, Is.EqualTo(80));
+        Assert.That(sourceClip.Intersect(sourceBounds), Is.EqualTo(sourceBounds),
+            "Local input retains source geometry and receives the projected clip inverse-mapped to source space.");
+
+        Assert.That(coordinator.PointerPressed(20, 12), Is.False);
+        Assert.That(slider.Value, Is.Zero, "The old layout position is no longer a pointer hit.");
+        Assert.That(coordinator.HasSliderMouseInteraction, Is.False);
+
+        Assert.That(coordinator.PointerPressed(112, 12), Is.True);
+        Assert.That(slider.Value, Is.GreaterThan(80), "The displayed position maps back to the source track.");
+        Assert.That(coordinator.HasSliderMouseInteraction, Is.True);
+        coordinator.PointerReleased(112, 12);
+        Assert.That(coordinator.HasSliderMouseInteraction, Is.False);
+    }
+
+    [Test]
+    public void TranslatedButtonMissesOldSiteAndClicksAtDisplayedSite()
+    {
+        var root = new UiRoot();
+        var button = new Button("move") { IsTabStop = true };
+        button.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        button.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(60));
+        button.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(24));
+        button.LocalStyle.Set(StyleProperties.Transform, new TransformList(
+            TransformOperation.Translate(TransformLength.Pixels(80), TransformLength.Pixels(0))));
+        root.AddChild(button);
+        using var coordinator = CreateCoordinator(root, 160, 40);
+        int clicks = 0;
+        button.Click += (_, _) => clicks++;
+
+        coordinator.PointerMoved(20, 12);
+        Assert.That(button.IsHovered, Is.False);
+        coordinator.PointerMoved(100, 12);
+        Assert.That(button.IsHovered, Is.True);
+        coordinator.PointerMoved(20, 12);
+        Assert.That(button.IsHovered, Is.False);
+
+        Assert.That(coordinator.PointerPressed(20, 12), Is.False);
+        Assert.That(coordinator.PointerPressed(100, 12), Is.True);
+        coordinator.PointerReleased(100, 12);
+
+        Assert.That(clicks, Is.EqualTo(1));
+        Assert.That(coordinator.IsPlacementHit(button, 20, 12), Is.False);
+        Assert.That(coordinator.IsPlacementHit(button, 100, 12), Is.True);
+    }
+
+    [Test]
+    public void TransformedButtonRemainsAvailableToKeyboardFocus()
+    {
+        var root = new UiRoot();
+        var button = new Button("focus") { IsTabStop = true };
+        button.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        button.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(60));
+        button.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(24));
+        button.LocalStyle.Set(StyleProperties.Transform, new TransformList(
+            TransformOperation.Translate(TransformLength.Pixels(80), TransformLength.Pixels(0))));
+        root.AddChild(button);
+        using var coordinator = CreateCoordinator(root, 160, 40);
+        int clicks = 0;
+        button.Click += (_, _) => clicks++;
+        coordinator.SetKeyboardFocus(true);
+
+        Assert.That(coordinator.SetKeyboardTarget(button), Is.True);
+        coordinator.SpacePressed(isRepeat: false);
+        coordinator.SpaceReleased();
+
+        Assert.That(clicks, Is.EqualTo(1));
+    }
+
+    [Test]
+    public void ClippedScaledButtonOnlyReceivesInputInsideProjectedViewportClip()
+    {
+        var root = new UiRoot();
+        root.SetThemeStyleSheets([]);
+        var parent = new UiElement();
+        parent.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        parent.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(50));
+        parent.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(40));
+        var viewport = new UiElement();
+        viewport.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        viewport.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Auto);
+        viewport.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(30));
+        viewport.LocalStyle.Set(LayoutProperties.OverflowX, OverflowMode.Auto);
+        viewport.LocalStyle.Set(LayoutProperties.OverflowY, OverflowMode.Auto);
+        var content = new UiElement();
+        content.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        content.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(100));
+        var button = new Button("scaled") { IsTabStop = true };
+        button.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(60));
+        button.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(24));
+        button.LocalStyle.Set(StyleProperties.Transform,
+            new TransformList(TransformOperation.Scale(2, 1)));
+        content.AddChild(button);
+        viewport.AddChild(content);
+        parent.AddChild(viewport);
+        root.AddChild(parent);
+        using var coordinator = CreateCoordinator(root, 100, 40);
+        int clicks = 0;
+        button.Click += (_, _) => clicks++;
+        Assert.That(coordinator.TryGetDisplayPlacement(viewport, out LogicalBounds viewportBounds, out _), Is.True);
+        Assert.That(viewportBounds.Width, Is.EqualTo(50));
+        Assert.That(coordinator.TryGetDisplayPlacement(button, out LogicalBounds displayedBounds,
+            out LogicalBounds displayedClip), Is.True);
+        Assert.That(displayedBounds.Contains(60, 12), Is.True);
+        Assert.That(displayedClip.Contains(60, 12), Is.False);
+        Assert.That(displayedClip.Contains(25, 12), Is.True);
+
+        Assert.That(coordinator.PointerPressed(60, 12), Is.False,
+            "The scaled button extends beyond the viewport's projected clip.");
+        Assert.That(coordinator.PointerPressed(25, 12), Is.True);
+        coordinator.PointerReleased(25, 12);
+
+        Assert.That(clicks, Is.EqualTo(1));
+    }
+
+    [Test]
+    public void MirroredSliderMapsPointerToSourceTrackAndZeroScaleRejectsPress()
+    {
+        var root = new UiRoot();
+        var slider = FocusSlider();
+        slider.SetRange(0, 100);
+        slider.Value = 0;
+        slider.LocalStyle.Set(StyleProperties.Transform,
+            new TransformList(TransformOperation.Scale(-1, 1)));
+        root.AddChild(slider);
+        using var coordinator = CreateCoordinator(root, 100, 40);
+
+        Assert.That(coordinator.PointerPressed(10, 12), Is.True);
+        Assert.That(slider.Value, Is.GreaterThan(80), "Mirrored host coordinates map to the right side of the source track.");
+        coordinator.PointerReleased(10, 12);
+
+        slider.LocalStyle.Set(StyleProperties.Transform,
+            new TransformList(TransformOperation.Scale(0, 1)));
+        Assert.That(coordinator.PointerPressed(10, 12), Is.False);
+        Assert.That(coordinator.HasSliderMouseInteraction, Is.False);
+    }
+
+    [Test]
+    public void RemovingCapturedTransformedSliderCancelsInteraction()
+    {
+        var root = new UiRoot();
+        var slider = FocusSlider();
+        slider.LocalStyle.Set(StyleProperties.Transform, new TransformList(
+            TransformOperation.Translate(TransformLength.Pixels(40), TransformLength.Pixels(0))));
+        root.AddChild(slider);
+        using var coordinator = CreateCoordinator(root, 160, 40);
+
+        Assert.That(coordinator.PointerPressed(50, 12), Is.True);
+        Assert.That(coordinator.HasSliderMouseInteraction, Is.True);
+        Assert.That(root.RemoveChild(slider), Is.True);
+
+        Assert.That(coordinator.HasSliderMouseInteraction, Is.False);
+        coordinator.PointerMoved(55, 12);
+        Assert.That(coordinator.HasSliderMouseInteraction, Is.False);
+    }
+
+    [Test]
     public void SliderThumbBoundsUseTheEffectiveWidthAndInclusiveEdges()
     {
         var root = new UiRoot();
@@ -629,6 +799,27 @@ public sealed class SplitContainerInputCoverageTests
         Assert.That(split.PreferredFirstSize, Is.EqualTo(212));
         Assert.That(coordinator.TryGetDisplayPlacement(divider, out var final, out _), Is.True);
         Assert.That(final.X, Is.EqualTo(212));
+    }
+
+    [Test]
+    public void ScaledSplitterDragUsesDisplayedPointerDistance()
+    {
+        var root = new UiRoot();
+        var split = Split();
+        split.LocalStyle.Set(StyleProperties.Transform, new TransformList(TransformOperation.Scale(2)));
+        root.AddChild(split);
+        using var coordinator = CreateCoordinator(root, 600, 200);
+        SplitterControl divider = Divider(split);
+        Assert.That(coordinator.TryGetDisplayPlacement(divider, out LogicalBounds initial, out _), Is.True);
+
+        double pressX = initial.X + initial.Width / 2;
+        double pressY = initial.Y + initial.Height / 2;
+        Assert.That(coordinator.PointerPressed(pressX, pressY), Is.True);
+        coordinator.PointerMoved(pressX + 20, pressY);
+        coordinator.PointerReleased(pressX + 20, pressY);
+
+        Assert.That(split.PreferredFirstSize, Is.EqualTo(110).Within(0.001),
+            "A 20 host-pixel drag through scale(2) must move the first pane by 10 logical pixels.");
     }
 
     [Test]
@@ -875,7 +1066,7 @@ public sealed class SplitContainerInputCoverageTests
         ])]);
 
         using var coordinator = new ControlCoordinator(root, static () => { },
-            measureText: static (_, _, size, _, _, _, _) => new(120, 120, size * 1.2),
+            measureText: static (_, _, size, _, _, _, _, _) => new(120, 120, size * 1.2),
             styleViewport: new LogicalBounds(0, 0, 500, 100));
         var viewport = new LogicalBounds(0, 0, 300, 100);
         SplitterControl divider = Divider(split);
@@ -1599,7 +1790,7 @@ public sealed class NumericRepeatInputCoverageTests
 
     private static ControlCoordinator CreateCoordinator(UiRoot root, double width, double height)
     {
-        TextContentMeasurer measure = (text, family, size, wrap, weight, identity, _) => new TextContentMetrics(8, 8, 12);
+        TextContentMeasurer measure = (text, family, size, wrap, weight, identity, _, _) => new TextContentMetrics(8, 8, 12);
         var coordinator = new ControlCoordinator(root, () => { }, measureText: measure);
         coordinator.Update(new LogicalBounds(0, 0, width, height));
         return coordinator;
@@ -1654,7 +1845,7 @@ public sealed class DomainUpDownInputCoverageTests
 
     private static ControlCoordinator CreateCoordinator(UiRoot root, double width, double height)
     {
-        TextContentMeasurer measure = (text, family, size, wrap, weight, identity, _) => new TextContentMetrics(8, 8, 12);
+        TextContentMeasurer measure = (text, family, size, wrap, weight, identity, _, _) => new TextContentMetrics(8, 8, 12);
         var coordinator = new ControlCoordinator(root, () => { }, measureText: measure);
         coordinator.Update(new LogicalBounds(0, 0, width, height));
         return coordinator;

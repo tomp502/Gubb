@@ -80,7 +80,7 @@ public sealed class PriorityLayoutAllocationTests
         grid.AddChild(longest);
 
         TextContentMetrics Measure(string text, string? _, double size, bool __,
-            FontWeight ___ = FontWeight.Normal, object? ____ = null, bool _____ = false)
+            FontWeight ___ = default, object? ____ = null, bool _____ = false, TextSpacing spacing = default)
         {
             string[] words = text.Split(' ', StringSplitOptions.RemoveEmptyEntries);
             return new TextContentMetrics(words.Length == 0 ? 0 : words.Max(word => word.Length * size),
@@ -135,7 +135,7 @@ public sealed class PriorityLayoutAllocationTests
         grid.AddChild(automatic);
 
         TextContentMetrics Measure(string text, string? _, double size, bool __,
-            FontWeight ___ = FontWeight.Normal, object? ____ = null, bool _____ = false)
+            FontWeight ___ = default, object? ____ = null, bool _____ = false, TextSpacing spacing = default)
         {
             string[] words = text.Split(' ', StringSplitOptions.RemoveEmptyEntries);
             return new TextContentMetrics(words.Length == 0 ? 0 : words.Max(word => word.Length * size),
@@ -175,7 +175,7 @@ public sealed class PriorityLayoutAllocationTests
         grid.AddChild(label);
 
         TextContentMetrics Measure(string text, string? _, double size, bool __,
-            FontWeight ___ = FontWeight.Normal, object? ____ = null, bool _____ = false) =>
+            FontWeight ___ = default, object? ____ = null, bool _____ = false, TextSpacing spacing = default) =>
             new(text.Length * size, text.Length * size, size);
 
         BlockLayoutResult LayoutMeasured()
@@ -260,7 +260,7 @@ public sealed class PriorityLayoutAllocationTests
             grid.AddChild(label);
             grid.AddChild(second);
             TextContentMetrics Measure(string text, string? _, double size, bool __,
-                FontWeight ___ = FontWeight.Normal, object? ____ = null, bool _____ = false) =>
+                FontWeight ___ = default, object? ____ = null, bool _____ = false, TextSpacing spacing = default) =>
                 new(text.Length * size, text.Length * size, size);
 
             new StyleResolver().Update(root);
@@ -329,7 +329,7 @@ public sealed class PriorityLayoutAllocationTests
         grid.AddChild(label);
 
         TextContentMetrics Measure(string text, string? _, double size, bool __,
-            FontWeight ___ = FontWeight.Normal, object? ____ = null, bool _____ = false) =>
+            FontWeight ___ = default, object? ____ = null, bool _____ = false, TextSpacing spacing = default) =>
             new(text.Length * size, text.Length * size, size);
 
         new StyleResolver().Update(root);
@@ -360,7 +360,7 @@ public sealed class PriorityLayoutAllocationTests
         grid.AddChild(longer);
 
         TextContentMetrics Measure(string text, string? _, double size, bool __,
-            FontWeight ___ = FontWeight.Normal, object? ____ = null, bool _____ = false) =>
+            FontWeight ___ = default, object? ____ = null, bool _____ = false, TextSpacing spacing = default) =>
             new(text.Length * size, text.Length * size, size);
         BlockLayoutResult LayoutMeasured()
         {

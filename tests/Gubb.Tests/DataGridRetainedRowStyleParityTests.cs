@@ -24,8 +24,8 @@ public sealed class DataGridRetainedRowStyleParityTests
         using var root = new UiRoot();
         var grid = new DataGrid([new DataGridColumn("Value", 120)],
             Enumerable.Range(0, 20).Select(index => (IReadOnlyList<string>)[$"row {index}"]));
-        var initialColour = new RgbColor(24, 48, 72);
-        var changedColour = new RgbColor(72, 48, 24);
+        var initialColour = new RgbaColor(24, 48, 72, 255);
+        var changedColour = new RgbaColor(72, 48, 24, 255);
         root.LocalStyle.Set(StyleProperties.Color, initialColour);
         root.AddChild(grid);
         root.SetStyleSheets([new StyleSheet([
@@ -74,11 +74,11 @@ public sealed class DataGridRetainedRowStyleParityTests
         using var root = new UiRoot();
         var grid = new DataGrid([new DataGridColumn("Value", 120)],
             Enumerable.Range(0, 20).Select(index => (IReadOnlyList<string>)[$"row {index}"]));
-        var focusColour = new RgbColor(18, 92, 164);
+        var focusColour = new RgbaColor(18, 92, 164, 255);
         root.AddChild(grid);
         root.SetStyleSheets([new StyleSheet([
-            new StyleRule("input:focus", new StyleDeclaration<RgbColor>(StyleProperties.Color,
-                StyleValue<RgbColor>.From(focusColour)))
+            new StyleRule("input:focus", new StyleDeclaration<RgbaColor>(StyleProperties.Color,
+                StyleValue<RgbaColor>.From(focusColour)))
         ])]);
 
         using var coordinator = new ControlCoordinator(root, static () => { },
@@ -98,7 +98,7 @@ public sealed class DataGridRetainedRowStyleParityTests
         Assert.That(coordinator.TestingFocusedControl, Is.SameAs(originalCell));
         coordinator.Update(viewport);
 
-        Assert.That(originalCell!.TryGetEffectiveStyle(StyleProperties.Color, out EffectiveStyle<RgbColor> focusedStyle), Is.True);
+        Assert.That(originalCell!.TryGetEffectiveStyle(StyleProperties.Color, out EffectiveStyle<RgbaColor> focusedStyle), Is.True);
         Assert.That(focusedStyle.Value, Is.EqualTo(focusColour));
         Assert.That(focusedStyle.Source.Origin, Is.EqualTo(StyleOrigin.Author));
         Assert.That(focusedStyle.Source.Selector, Is.EqualTo("input:focus"));
@@ -117,7 +117,7 @@ public sealed class DataGridRetainedRowStyleParityTests
         Assert.That(retainedCell, Is.SameAs(originalCell));
         Assert.That(retainedIdentity, Is.EqualTo(originalIdentity));
         Assert.That(retainedCell!.AttachmentVersion, Is.EqualTo(attachment));
-        Assert.That(retainedCell.TryGetEffectiveStyle(StyleProperties.Color, out EffectiveStyle<RgbColor> retainedStyle), Is.True);
+        Assert.That(retainedCell.TryGetEffectiveStyle(StyleProperties.Color, out EffectiveStyle<RgbaColor> retainedStyle), Is.True);
         Assert.That(retainedStyle.Value, Is.EqualTo(focusColour));
         Assert.That(retainedStyle.Source.Origin, Is.EqualTo(StyleOrigin.Author));
         Assert.That(retainedStyle.Source.Selector, Is.EqualTo("input:focus"));
@@ -127,7 +127,7 @@ public sealed class DataGridRetainedRowStyleParityTests
         Assert.That(grid.TryGetTestingCell(targetRow, 0, out Control? afterFullResolve, out long afterFullResolveIdentity), Is.True);
         Assert.That(afterFullResolve, Is.SameAs(originalCell));
         Assert.That(afterFullResolveIdentity, Is.EqualTo(originalIdentity));
-        Assert.That(afterFullResolve!.TryGetEffectiveStyle(StyleProperties.Color, out EffectiveStyle<RgbColor> fullResolveStyle), Is.True);
+        Assert.That(afterFullResolve!.TryGetEffectiveStyle(StyleProperties.Color, out EffectiveStyle<RgbaColor> fullResolveStyle), Is.True);
         Assert.That(fullResolveStyle, Is.EqualTo(retainedStyle),
             "retained focus styling must match a forced full resolve after the aligned scroll");
 
@@ -151,14 +151,14 @@ public sealed class DataGridRetainedRowStyleParityTests
             new DataGridKeyedRow("moving", ["two"]),
             new DataGridKeyedRow("last", ["three"])
         ]);
-        var secondColour = new RgbColor(190, 30, 40);
-        var thirdColour = new RgbColor(30, 50, 190);
+        var secondColour = new RgbaColor(190, 30, 40, 255);
+        var thirdColour = new RgbaColor(30, 50, 190, 255);
         root.AddChild(grid);
         root.SetStyleSheets([new StyleSheet([
             new StyleRule("div > div:nth-child(2) input",
-                new StyleDeclaration<RgbColor>(StyleProperties.Color, StyleValue<RgbColor>.From(secondColour))),
+                new StyleDeclaration<RgbaColor>(StyleProperties.Color, StyleValue<RgbaColor>.From(secondColour))),
             new StyleRule("div > div:nth-child(3) input",
-                new StyleDeclaration<RgbColor>(StyleProperties.Color, StyleValue<RgbColor>.From(thirdColour)))
+                new StyleDeclaration<RgbaColor>(StyleProperties.Color, StyleValue<RgbaColor>.From(thirdColour)))
         ])]);
         using var coordinator = new ControlCoordinator(root, static () => { },
             prepareText: MeasureText, measureText: MeasureMetrics);
@@ -206,8 +206,8 @@ public sealed class DataGridRetainedRowStyleParityTests
         string selector = positionSensitive ? "div > div:nth-child(5) input" : "input";
         root.SetStyleSheets([new StyleSheet([
             new StyleRule(selector,
-                new StyleDeclaration<RgbColor>(StyleProperties.Color,
-                    StyleValue<RgbColor>.From(new RgbColor(24, 48, 72))),
+                new StyleDeclaration<RgbaColor>(StyleProperties.Color,
+                    StyleValue<RgbaColor>.From(new RgbaColor(24, 48, 72, 255))),
                 new StyleDeclaration<FontWeight>(StyleProperties.FontWeight,
                     StyleValue<FontWeight>.From(FontWeight.Bold)))
         ])]);
@@ -248,17 +248,17 @@ public sealed class DataGridRetainedRowStyleParityTests
             "retained result differs from a forced full resolve");
     }
 
-    private static (EffectiveStyle<RgbColor> Colour, EffectiveStyle<FontWeight> Weight,
+    private static (EffectiveStyle<RgbaColor> Colour, EffectiveStyle<FontWeight> Weight,
         EffectiveStyle<RgbaColor?> Background) Snapshot(UiElement element)
     {
-        Assert.That(element.TryGetEffectiveStyle(StyleProperties.Color, out EffectiveStyle<RgbColor> colour), Is.True);
+        Assert.That(element.TryGetEffectiveStyle(StyleProperties.Color, out EffectiveStyle<RgbaColor> colour), Is.True);
         Assert.That(element.TryGetEffectiveStyle(StyleProperties.FontWeight, out EffectiveStyle<FontWeight> weight), Is.True);
         Assert.That(element.TryGetEffectiveStyle(StyleProperties.BackgroundColor, out EffectiveStyle<RgbaColor?> background), Is.True);
         return (colour, weight, background);
     }
 
     private static PreparedTextLayout MeasureText(string text, string? fontFamily, double fontSize,
-        double availableWidth, FontWeight weight = FontWeight.Normal)
+        double availableWidth, FontWeight weight = default, TextSpacing spacing = default)
     {
         double advance = fontSize * 0.55;
         PreparedGlyph[] glyphs = text.Select((character, index) => new PreparedGlyph(character, advance,
@@ -269,7 +269,7 @@ public sealed class DataGridRetainedRowStyleParityTests
     }
 
     private static TextContentMetrics MeasureMetrics(string text, string? fontFamily, double fontSize,
-        bool wrap, FontWeight weight = FontWeight.Normal, object? fontFamilyRequestIdentity = null, bool includeBaseline = false)
+        bool wrap, FontWeight weight = default, object? fontFamilyRequestIdentity = null, bool includeBaseline = false, TextSpacing spacing = default)
     {
         double width = text.Length * fontSize * 0.55;
         return new TextContentMetrics(width, width, fontSize * 1.2);

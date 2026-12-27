@@ -225,8 +225,8 @@ public sealed class SubtreeLayoutCoverageTests
     {
         var local = CreateFixture();
         var oracle = CreateFixture();
-        var initialForeground = new RgbColor(10, 20, 30);
-        var finalForeground = new RgbColor(40, 50, 60);
+        var initialForeground = new RgbaColor(10, 20, 30, 255);
+        var finalForeground = new RgbaColor(40, 50, 60, 255);
         local.Label.Foreground = initialForeground;
         oracle.Label.Foreground = initialForeground;
         using var localCoordinator = new ControlCoordinator(local.Root, static () => { }, PrepareText);
@@ -380,7 +380,7 @@ public sealed class SubtreeLayoutCoverageTests
         var oracle = CreateFixture();
         var source = new LabelTextSource("sibling");
         var prepareCounts = new Dictionary<string, int>(StringComparer.Ordinal);
-        PlainTextPreparer prepare = (text, family, size, width, weight) =>
+        PlainTextPreparer prepare = (text, family, size, width, weight, _) =>
         {
             prepareCounts[text] = prepareCounts.GetValueOrDefault(text) + 1;
             return MakePreparedText(text, size, width);
@@ -717,7 +717,7 @@ public sealed class SubtreeLayoutCoverageTests
     {
         var fixture = CreateFixture();
         bool mutate = false;
-        PlainTextPreparer prepare = (text, family, size, width, weight) =>
+        PlainTextPreparer prepare = (text, family, size, width, weight, _) =>
         {
             if (mutate && text == "reenter")
             {
@@ -767,7 +767,7 @@ public sealed class SubtreeLayoutCoverageTests
     {
         var fixture = CreateFixture();
         bool failOnce = false;
-        PlainTextPreparer prepare = (text, family, size, width, weight) =>
+        PlainTextPreparer prepare = (text, family, size, width, weight, _) =>
         {
             if (failOnce && text == "throw once")
             {
@@ -805,12 +805,12 @@ public sealed class SubtreeLayoutCoverageTests
     {
         var fixture = CreatePlainTextCacheFixture();
         int measureCalls = 0, prepareCalls = 0;
-        TextContentMeasurer measure = (text, _, _, _, _, _, _) =>
+        TextContentMeasurer measure = (text, _, _, _, _, _, _, _) =>
         {
             measureCalls++;
             return new TextContentMetrics(text.Length * 6, text.Length * 6, 14);
         };
-        PlainTextPreparer prepare = (text, _, size, width, _) =>
+        PlainTextPreparer prepare = (text, _, size, width, _, _) =>
         {
             prepareCalls++;
             return MakePreparedText(text, size, width);
@@ -843,7 +843,7 @@ public sealed class SubtreeLayoutCoverageTests
                 StyleValue<string?>.From(family)))
         ])]);
         int measureCalls = 0;
-        TextContentMeasurer measure = (text, _, _, _, _, _, _) =>
+        TextContentMeasurer measure = (text, _, _, _, _, _, _, _) =>
         {
             measureCalls++;
             return new TextContentMetrics(text.Length * 6, text.Length * 6, 14);
@@ -870,13 +870,13 @@ public sealed class SubtreeLayoutCoverageTests
         var fixture = CreatePlainTextCacheFixture();
         int measureCalls = 0, prepareCalls = 0;
         double providerScale = 1;
-        TextContentMeasurer measure = (text, _, _, _, _, _, _) =>
+        TextContentMeasurer measure = (text, _, _, _, _, _, _, _) =>
         {
             measureCalls++;
             double width = text.Length * 6 * providerScale;
             return new TextContentMetrics(width, width, 14 * providerScale);
         };
-        PlainTextPreparer prepare = (text, _, size, width, _) =>
+        PlainTextPreparer prepare = (text, _, size, width, _, _) =>
         {
             prepareCalls++;
             return new PreparedTextLayout(size, width, 14 * providerScale,
@@ -908,12 +908,12 @@ public sealed class SubtreeLayoutCoverageTests
     public void Separate_coordinator_does_not_reuse_another_roots_warmed_text_entries()
     {
         int measureCalls = 0, prepareCalls = 0;
-        TextContentMeasurer measure = (text, _, _, _, _, _, _) =>
+        TextContentMeasurer measure = (text, _, _, _, _, _, _, _) =>
         {
             measureCalls++;
             return new TextContentMetrics(text.Length * 6, text.Length * 6, 14);
         };
-        PlainTextPreparer prepare = (text, _, size, width, _) =>
+        PlainTextPreparer prepare = (text, _, size, width, _, _) =>
         {
             prepareCalls++;
             return MakePreparedText(text, size, width);
@@ -949,7 +949,7 @@ public sealed class SubtreeLayoutCoverageTests
         return (root, label);
     }
 
-    private static TextContentMetrics MeasureFixtureText(string text, string? fontFamily, double fontSize, bool wrap, FontWeight weight, object? fontFamilyRequestIdentity, bool includeBaseline = false) =>
+    private static TextContentMetrics MeasureFixtureText(string text, string? fontFamily, double fontSize, bool wrap, FontWeight weight, object? fontFamilyRequestIdentity, bool includeBaseline = false, TextSpacing spacing = default) =>
         new(text.Length * 6, text.Length * 6, 14);
 
     private static (UiRoot Root, Label Label) CreateInheritedFontFixture(double fontSize)
@@ -1312,7 +1312,7 @@ public sealed class SubtreeLayoutCoverageTests
     {
         var fixture = CreateFixture();
         int secondLabelPrepareCount = 0;
-        PlainTextPreparer prepare = (text, family, size, width, weight) =>
+        PlainTextPreparer prepare = (text, family, size, width, weight, _) =>
         {
             if (text == "second label changed") secondLabelPrepareCount++;
             return MakePreparedText(text, size, width);
@@ -1481,7 +1481,7 @@ public sealed class SubtreeLayoutCoverageTests
         return button;
     }
 
-    private static PreparedTextLayout PrepareText(string text, string? family, double size, double width, FontWeight weight = FontWeight.Normal) =>
+    private static PreparedTextLayout PrepareText(string text, string? family, double size, double width, FontWeight weight = default, TextSpacing spacing = default) =>
         MakePreparedText(text, size, width);
 
     private static PreparedTextLayout MakePreparedText(string text, double size, double width)

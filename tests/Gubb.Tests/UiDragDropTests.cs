@@ -106,12 +106,16 @@ public sealed class UiDragDropTests
         Assert.That(fixture.Completions.Single().Reason, Is.EqualTo(DragCompletionReason.Rejected));
     }
 
-    [Test]
-    public void Edge_scroll_waits_then_moves_stationary_drag_without_changing_horizontal_offset()
+    [TestCase(false)]
+    [TestCase(true)]
+    public void Edge_scroll_waits_then_moves_stationary_drag_without_changing_horizontal_offset(bool translatePanel)
     {
         var root = new UiRoot();
         var source = new UiElement { Tag = "div" };
         var panel = new ScrollPanel(60, horizontalScrollBar: true);
+        if (translatePanel)
+            panel.LocalStyle.Set(StyleProperties.Transform, new TransformList(
+                TransformOperation.Translate(TransformLength.Pixels(24), TransformLength.Pixels(12))));
         source.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(80));
         source.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(28));
         panel.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(120));
@@ -139,7 +143,7 @@ public sealed class UiDragDropTests
         coordinator.Update(new LogicalBounds(0, 0, 300, 180));
         double startingHorizontalOffset = panel.Viewport.ScrollOffsetX;
         double pointerX = viewportBox.ContentBox.X + viewportBox.ContentBox.Width / 2;
-        double pointerY = viewportBox.ContentBox.Bottom - 2;
+        double pointerY = viewportBox.ContentBox.Bottom - 2 + (translatePanel ? 12 : 0);
         var dragDrop = new UiDragDrop(root, Environment.CurrentManagedThreadId,
             static () => { }, static _ => { }, static () => { });
         coordinator.BindDragDrop(dragDrop);
@@ -216,7 +220,7 @@ public sealed class UiDragDropTests
         root.AddChild(upper);
         root.AddChild(lower);
 
-        TextContentMeasurer measure = (text, family, size, wrap, weight, identity, _) =>
+        TextContentMeasurer measure = (text, family, size, wrap, weight, identity, _, _) =>
             new TextContentMetrics(text.Length * 6, 6, 12);
         using var coordinator = new ControlCoordinator(root, static () => { }, measureText: measure);
         coordinator.Update(Viewport);

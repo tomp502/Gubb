@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using System.Runtime.InteropServices;
 using System.Text;
 using Gubb.Assets;
@@ -20,8 +21,10 @@ internal sealed unsafe class MetalSurface : IGpuSurface
     }
     private const ulong PixelFormatBgra8Unorm = 80;
     private const ulong TextureUsageShaderRead = 1 << 0;
+    private const ulong TextureUsageRenderTarget = 1 << 2;
     private const ulong PrimitiveTypeTriangle = 3;
     private const ulong LoadActionClear = 2;
+    private const ulong LoadActionLoad = 1;
     private const ulong StoreActionStore = 1;
     private const ulong BlendFactorOne = 1;
     private const ulong BlendFactorSourceAlpha = 4;
@@ -56,14 +59,14 @@ internal sealed unsafe class MetalSurface : IGpuSurface
             if (size.x <= 0 || size.y <= 0 || p.x < d.roundedClipBounds.x || p.y < d.roundedClipBounds.y ||
                 p.x >= d.roundedClipBounds.x + size.x || p.y >= d.roundedClipBounds.y + size.y) return true;
             float2 tl = d.clipTop.xy, tr = d.clipTop.zw, br = d.clipBottom.xy, bl = d.clipBottom.zw;
-            if (p.x < d.roundedClipBounds.x + tl.x && p.y < d.roundedClipBounds.y + tl.y)
-                return outsideEllipse(p, d.roundedClipBounds.xy + tl, tl);
-            if (p.x >= d.roundedClipBounds.x + size.x - tr.x && p.y < d.roundedClipBounds.y + tr.y)
-                return outsideEllipse(p, float2(d.roundedClipBounds.x + size.x - tr.x, d.roundedClipBounds.y + tr.y), tr);
-            if (p.x >= d.roundedClipBounds.x + size.x - br.x && p.y >= d.roundedClipBounds.y + size.y - br.y)
-                return outsideEllipse(p, d.roundedClipBounds.xy + size - br, br);
-            if (p.x < d.roundedClipBounds.x + bl.x && p.y >= d.roundedClipBounds.y + size.y - bl.y)
-                return outsideEllipse(p, float2(d.roundedClipBounds.x + bl.x, d.roundedClipBounds.y + size.y - bl.y), bl);
+            if (p.x < d.roundedClipBounds.x + tl.x && p.y < d.roundedClipBounds.y + tl.y &&
+                outsideEllipse(p, d.roundedClipBounds.xy + tl, tl)) return true;
+            if (p.x >= d.roundedClipBounds.x + size.x - tr.x && p.y < d.roundedClipBounds.y + tr.y &&
+                outsideEllipse(p, float2(d.roundedClipBounds.x + size.x - tr.x, d.roundedClipBounds.y + tr.y), tr)) return true;
+            if (p.x >= d.roundedClipBounds.x + size.x - br.x && p.y >= d.roundedClipBounds.y + size.y - br.y &&
+                outsideEllipse(p, d.roundedClipBounds.xy + size - br, br)) return true;
+            if (p.x < d.roundedClipBounds.x + bl.x && p.y >= d.roundedClipBounds.y + size.y - bl.y &&
+                outsideEllipse(p, float2(d.roundedClipBounds.x + bl.x, d.roundedClipBounds.y + size.y - bl.y), bl)) return true;
             return false;
         }
         fragment float4 fragmentMain(Out i [[stage_in]], constant Draw& d [[buffer(0)]],
@@ -90,21 +93,135 @@ internal sealed unsafe class MetalSurface : IGpuSurface
             float3 rgb = coverage > 0 ? (edgeColour * borderCoverage + d.colour.rgb * fillCoverage) / coverage : 0;
             return float4(rgb, coverage);
         }
+        struct LayerPass {
+            float4 bounds, clip, roundedClip, clipTop, clipBottom, viewport, effect, mirrorBounds;
+        };
+        struct LayerOut { float4 position [[position]]; float2 uv; };
+        vertex LayerOut vertexLayer(uint id [[vertex_id]], constant LayerPass& p [[buffer(0)]]) {
+            float2 uv;
+            if (id == 0 || id == 3) uv = float2(0, 0);
+            else if (id == 1) uv = float2(1, 0);
+            else if (id == 2 || id == 4) uv = float2(1, 1);
+            else uv = float2(0, 1);
+            float2 pixel = p.bounds.xy + uv * p.bounds.zw;
+            LayerOut o;
+            o.position = float4(pixel.x / p.viewport.x * 2.0 - 1.0,
+                1.0 - pixel.y / p.viewport.y * 2.0, 0, 1);
+            o.uv = uv;
+            return o;
+        }
+        bool layerOutsideEllipse(float2 p, float2 centre, float2 radii) {
+            if (radii.x <= 0 || radii.y <= 0) return false;
+            float2 n = (p - centre) / radii;
+            return dot(n, n) > 1.0;
+        }
+        bool layerOutsideRoundedClip(float2 p, constant LayerPass& d) {
+            float2 size = d.roundedClip.zw;
+            if (size.x < 0 || size.y < 0) return false;
+            if (size.x <= 0 || size.y <= 0 || p.x < d.roundedClip.x || p.y < d.roundedClip.y ||
+                p.x >= d.roundedClip.x + size.x || p.y >= d.roundedClip.y + size.y) return true;
+            float2 tl = d.clipTop.xy, tr = d.clipTop.zw, br = d.clipBottom.xy, bl = d.clipBottom.zw;
+            if (p.x < d.roundedClip.x + tl.x && p.y < d.roundedClip.y + tl.y &&
+                layerOutsideEllipse(p, d.roundedClip.xy + tl, tl)) return true;
+            if (p.x >= d.roundedClip.x + size.x - tr.x && p.y < d.roundedClip.y + tr.y &&
+                layerOutsideEllipse(p, float2(d.roundedClip.x + size.x - tr.x, d.roundedClip.y + tr.y), tr)) return true;
+            if (p.x >= d.roundedClip.x + size.x - br.x && p.y >= d.roundedClip.y + size.y - br.y &&
+                layerOutsideEllipse(p, d.roundedClip.xy + size - br, br)) return true;
+            if (p.x < d.roundedClip.x + bl.x && p.y >= d.roundedClip.y + size.y - bl.y &&
+                layerOutsideEllipse(p, float2(d.roundedClip.x + bl.x, d.roundedClip.y + size.y - bl.y), bl)) return true;
+            return false;
+        }
+        float4 layerSample(texture2d<float> tex, float2 pos, float2 size, bool transparent) {
+            if (!transparent) pos = clamp(pos, 0.0, size - 1.0);
+            int2 lo = int2(floor(pos));
+            int2 hi = lo + 1;
+            float2 f = pos - float2(lo);
+            int2 maxp = int2(size) - 1;
+            float4 a = 0;
+            float4 b = 0;
+            float4 c = 0;
+            float4 e = 0;
+            if (all(lo >= 0) && all(lo <= maxp)) a = tex.read(uint2(lo));
+            if (hi.x >= 0 && hi.x <= maxp.x && lo.y >= 0 && lo.y <= maxp.y)
+                b = tex.read(uint2(hi.x, lo.y));
+            if (lo.x >= 0 && lo.x <= maxp.x && hi.y >= 0 && hi.y <= maxp.y)
+                c = tex.read(uint2(lo.x, hi.y));
+            if (all(hi >= 0) && all(hi <= maxp)) e = tex.read(uint2(hi));
+            return mix(mix(a, b, f.x), mix(c, e, f.x), f.y);
+        }
+        float layerMirrorCoordinate(float p, float start, float extent) {
+            if (extent <= 1.0) return start;
+            float last = extent - 1.0;
+            float period = 2.0 * last;
+            float local = fmod(p - start, period);
+            if (local < 0) local += period;
+            return start + (local <= last ? local : period - local);
+        }
+        fragment float4 fragmentLayer(LayerOut i [[stage_in]], constant LayerPass& d [[buffer(0)]],
+            texture2d<float> source [[texture(0)]], texture2d<float> original [[texture(1)]],
+            texture2d<float> backdrop [[texture(2)]]) {
+            float2 p = i.position.xy;
+            if (p.x < d.clip.x || p.y < d.clip.y || p.x >= d.clip.x + d.clip.z ||
+                p.y >= d.clip.y + d.clip.w || layerOutsideRoundedClip(p, d)) discard_fragment();
+            float2 centre = i.uv * d.viewport.zw - 0.5;
+            if (d.effect.x == 0) return layerSample(source, centre, d.viewport.zw, false) * saturate(d.effect.y);
+            if (d.effect.x == 3) {
+                float4 before = layerSample(original, centre, d.viewport.zw, false);
+                float4 fore = layerSample(source, centre, d.viewport.zw, false);
+                float4 back = layerSample(backdrop, centre, d.viewport.zw, false);
+                return mix(before, fore + back * (1.0 - fore.a), saturate(d.effect.y));
+            }
+            float sigma = min(max(d.effect.z, 0.0), 1.0e20);
+            if (sigma <= 0.0) {
+                float2 sampleAt = centre;
+                if (d.effect.w > 0.5) {
+                    sampleAt.x = layerMirrorCoordinate(sampleAt.x, d.mirrorBounds.x, d.mirrorBounds.z);
+                    sampleAt.y = layerMirrorCoordinate(sampleAt.y, d.mirrorBounds.y, d.mirrorBounds.w);
+                }
+                return layerSample(source, sampleAt, d.viewport.zw, true);
+            }
+            float support = min(3.0 * sigma, 3.0e20);
+            int radius = min(int(ceil(min(support, 49.0))), 48);
+            float spacing = support / radius;
+            float2 axis = d.effect.x == 1 ? float2(1, 0) : float2(0, 1);
+            float4 sum = 0;
+            float total = 0;
+            for (int offset = -radius; offset <= radius; offset++) {
+                float distance = offset * spacing;
+                float normal = distance / sigma;
+                float weight = exp(-0.5 * normal * normal);
+                float2 at = centre + axis * distance;
+                if (d.effect.w > 0.5) {
+                    at.x = layerMirrorCoordinate(at.x, d.mirrorBounds.x, d.mirrorBounds.z);
+                    at.y = layerMirrorCoordinate(at.y, d.mirrorBounds.y, d.mirrorBounds.w);
+                }
+                sum += layerSample(source, at, d.viewport.zw, true) * weight;
+                total += weight;
+            }
+            return sum / total;
+        }
         """;
 
     private readonly int _ownerThread = Environment.CurrentManagedThreadId;
     private readonly nint _layer;
+    private readonly bool _wasFramebufferOnly;
     private readonly nint _device;
     private readonly nint _queue;
     private readonly nint _pipeline;
+    private readonly nint _layerPipeline;
+    private readonly nint _layerBlendPipeline;
     private int _width;
     private int _height;
     private bool _drawing;
     private bool _disposed;
+    private readonly List<MetalLayer> _frameLayers = new();
     private nint _commandBuffer;
     private nint _encoder;
     private nint _drawable;
     private nint _solidTexture;
+    private nint _targetTexture;
+    private int _targetWidth;
+    private int _targetHeight;
     private static nint _objcMsgSend;
     private static nint _objcAutoreleasePoolPush;
     private static nint _objcAutoreleasePoolPop;
@@ -113,6 +230,7 @@ internal sealed unsafe class MetalSurface : IGpuSurface
     {
         if (borrowedMetalLayer == 0) throw new ArgumentNullException(nameof(borrowedMetalLayer));
         _layer = borrowedMetalLayer;
+        _wasFramebufferOnly = GetBool(_layer, "framebufferOnly");
         if (GetNUInt(_layer, "pixelFormat") != (nuint)PixelFormatBgra8Unorm)
             throw new InvalidOperationException("The borrowed CAMetalLayer must use BGRA8Unorm.");
         _device = SendObject(_layer, "device");
@@ -120,8 +238,11 @@ internal sealed unsafe class MetalSurface : IGpuSurface
         nint constructorPool = ((delegate* unmanaged[Cdecl]<nint>)_objcAutoreleasePoolPush)();
 
         nint queue = 0, library = 0, vertex = 0, fragment = 0, descriptor = 0, attachments = 0, attachment = 0;
+        nint layerVertex = 0, layerFragment = 0, layerDescriptor = 0, layerAttachments = 0, layerAttachment = 0;
         try
         {
+            if (_wasFramebufferOnly)
+                SendVoid(_layer, "setFramebufferOnly:", false);
             queue = SendObject(_device, "newCommandQueue");
             if (queue == 0) throw new InvalidOperationException("Metal did not create a command queue.");
             nint source = CreateString(ShaderSource);
@@ -145,6 +266,27 @@ internal sealed unsafe class MetalSurface : IGpuSurface
             error = 0;
             _pipeline = SendObjectWithError(_device, "newRenderPipelineStateWithDescriptor:error:", descriptor, &error);
             if (_pipeline == 0) throw NativeError("Metal pipeline creation failed", error);
+            layerVertex = SendObject(library, "newFunctionWithName:", CreateString("vertexLayer"));
+            layerFragment = SendObject(library, "newFunctionWithName:", CreateString("fragmentLayer"));
+            if (layerVertex == 0 || layerFragment == 0)
+                throw new InvalidOperationException("The Metal library did not contain its layer entry points.");
+            layerDescriptor = SendObject(Class("MTLRenderPipelineDescriptor"), "new");
+            SendVoid(layerDescriptor, "setVertexFunction:", layerVertex);
+            SendVoid(layerDescriptor, "setFragmentFunction:", layerFragment);
+            layerAttachments = SendObject(layerDescriptor, "colorAttachments");
+            layerAttachment = SendObject(layerAttachments, "objectAtIndexedSubscript:", (nuint)0);
+            SendVoid(layerAttachment, "setPixelFormat:", (nuint)PixelFormatBgra8Unorm);
+            error = 0;
+            _layerPipeline = SendObjectWithError(_device, "newRenderPipelineStateWithDescriptor:error:", layerDescriptor, &error);
+            if (_layerPipeline == 0) throw NativeError("Metal layer pipeline creation failed", error);
+            SendVoid(layerAttachment, "setBlendingEnabled:", true);
+            SendVoid(layerAttachment, "setSourceRGBBlendFactor:", (nuint)BlendFactorOne);
+            SendVoid(layerAttachment, "setDestinationRGBBlendFactor:", (nuint)BlendFactorOneMinusSourceAlpha);
+            SendVoid(layerAttachment, "setSourceAlphaBlendFactor:", (nuint)BlendFactorOne);
+            SendVoid(layerAttachment, "setDestinationAlphaBlendFactor:", (nuint)BlendFactorOneMinusSourceAlpha);
+            error = 0;
+            _layerBlendPipeline = SendObjectWithError(_device, "newRenderPipelineStateWithDescriptor:error:", layerDescriptor, &error);
+            if (_layerBlendPipeline == 0) throw NativeError("Metal layer blend pipeline creation failed", error);
             _queue = queue;
             queue = 0;
             _solidTexture = CreateTexture(1, 1, new byte[] { 0, 0, 0, 0 }, false);
@@ -152,13 +294,20 @@ internal sealed unsafe class MetalSurface : IGpuSurface
         catch
         {
             Release(_pipeline);
+            Release(_layerPipeline);
+            Release(_layerBlendPipeline);
             Release(_solidTexture);
             Release(_queue);
+            if (_wasFramebufferOnly)
+                SendVoid(_layer, "setFramebufferOnly:", true);
             throw;
         }
         finally
         {
             Release(descriptor);
+            Release(layerDescriptor);
+            Release(layerVertex);
+            Release(layerFragment);
             Release(vertex);
             Release(fragment);
             Release(library);
@@ -188,31 +337,119 @@ internal sealed unsafe class MetalSurface : IGpuSurface
             if (_commandBuffer == 0) throw new InvalidOperationException("Metal did not create a command buffer.");
             _drawable = Retain(SendObject(_layer, "nextDrawable"));
             if (_drawable == 0) throw new InvalidOperationException("CAMetalLayer did not provide a drawable.");
-            nint pass = SendObject(Class("MTLRenderPassDescriptor"), "renderPassDescriptor");
-            nint attachments = SendObject(pass, "colorAttachments");
-            nint colour = SendObject(attachments, "objectAtIndexedSubscript:", (nuint)0);
-            SendVoid(colour, "setTexture:", SendObject(_drawable, "texture"));
-            SendVoid(colour, "setLoadAction:", (nuint)LoadActionClear);
-            SendVoid(colour, "setStoreAction:", (nuint)StoreActionStore);
-            SendVoid(colour, "setClearColor:", new MTLClearColor(0, 0, 0, 1));
-            _encoder = Retain(SendObject(_commandBuffer, "renderCommandEncoderWithDescriptor:", pass));
-            if (_encoder == 0) throw new InvalidOperationException("Metal did not create a render encoder.");
-            SendVoid(_encoder, "setRenderPipelineState:", _pipeline);
-            SendVoid(_encoder, "setCullMode:", (nuint)0);
+            _targetTexture = SendObject(_drawable, "texture");
+            _targetWidth = _width;
+            _targetHeight = _height;
+            OpenEncoder(clear: true, opaqueClear: true);
             _drawing = true;
         }
         catch
         {
+            if (_encoder != 0)
+                SendVoid(_encoder, "endEncoding");
             Release(_encoder);
             Release(_drawable);
             Release(_commandBuffer);
             _encoder = _drawable = _commandBuffer = 0;
+            _targetTexture = 0;
             throw;
         }
         finally
         {
             ((delegate* unmanaged[Cdecl]<nint, void>)_objcAutoreleasePoolPop)(pool);
         }
+    }
+
+    public IGpuLayer CreateLayer(int width, int height)
+    {
+        VerifyDrawing();
+        if (width < 1 || height < 1) throw new ArgumentOutOfRangeException(nameof(width));
+        nint pool = ((delegate* unmanaged[Cdecl]<nint>)_objcAutoreleasePoolPush)();
+        nint descriptor = 0;
+        nint texture = 0;
+        try
+        {
+            descriptor = SendObject(Class("MTLTextureDescriptor"),
+                "texture2DDescriptorWithPixelFormat:width:height:mipmapped:",
+                (nuint)PixelFormatBgra8Unorm, (nuint)width, (nuint)height, false);
+            if (descriptor == 0) throw new InvalidOperationException("Metal did not create a layer texture descriptor.");
+            SendVoid(descriptor, "setUsage:", (nuint)(TextureUsageShaderRead | TextureUsageRenderTarget));
+            texture = SendObject(_device, "newTextureWithDescriptor:", descriptor);
+            if (texture == 0) throw new InvalidOperationException("Metal did not create a layer texture.");
+            var layer = new MetalLayer(texture, width, height);
+            _frameLayers.Add(layer);
+            texture = 0;
+            return layer;
+        }
+        finally
+        {
+            Release(texture);
+            ((delegate* unmanaged[Cdecl]<nint, void>)_objcAutoreleasePoolPop)(pool);
+        }
+    }
+
+    public void SetTarget(IGpuLayer? target, bool clear)
+    {
+        VerifyDrawing();
+        MetalLayer? layer = target is null ? null : RequireLayer(target);
+        EndEncoder();
+        _targetTexture = layer?.Texture ?? SendObject(_drawable, "texture");
+        _targetWidth = layer?.Width ?? _width;
+        _targetHeight = layer?.Height ?? _height;
+        OpenEncoder(clear, opaqueClear: layer is null);
+    }
+
+    public void CopyTarget(IGpuLayer destination, int x, int y)
+    {
+        VerifyDrawing();
+        MetalLayer layer = RequireLayer(destination);
+        if (x < 0 || y < 0 || (long)x + layer.Width > _targetWidth || (long)y + layer.Height > _targetHeight)
+            throw new ArgumentOutOfRangeException(nameof(x), "The source region must fit inside the current Metal target.");
+
+        EndEncoder();
+        nint pool = ((delegate* unmanaged[Cdecl]<nint>)_objcAutoreleasePoolPush)();
+        nint blit = 0;
+        try
+        {
+            blit = Retain(SendObject(_commandBuffer, "blitCommandEncoder"));
+            if (blit == 0) throw new InvalidOperationException("Metal did not create a blit encoder.");
+            SendVoid(blit, "copyFromTexture:sourceSlice:sourceLevel:sourceOrigin:sourceSize:toTexture:destinationSlice:destinationLevel:destinationOrigin:",
+                _targetTexture, (nuint)0, (nuint)0, new MTLOrigin { X = (nuint)x, Y = (nuint)y },
+                new MTLSize((nuint)layer.Width, (nuint)layer.Height, 1), layer.Texture,
+                (nuint)0, (nuint)0, default(MTLOrigin));
+        }
+        finally
+        {
+            try
+            {
+                if (blit != 0) SendVoid(blit, "endEncoding");
+            }
+            finally
+            {
+                Release(blit);
+                ((delegate* unmanaged[Cdecl]<nint, void>)_objcAutoreleasePoolPop)(pool);
+            }
+        }
+
+        OpenEncoder(clear: false);
+    }
+
+    public void DrawLayer(in GpuLayerPass pass, IGpuLayer source, IGpuLayer? original = null,
+        IGpuLayer? backdrop = null)
+    {
+        VerifyDrawing();
+        MetalLayer sourceLayer = RequireLayer(source);
+        MetalLayer? originalLayer = original is null ? null : RequireLayer(original);
+        MetalLayer? backdropLayer = backdrop is null ? null : RequireLayer(backdrop);
+        GpuLayerPass constants = pass;
+        SendVoid(_encoder, "setRenderPipelineState:", pass.Effect.X == 0 ? _layerBlendPipeline : _layerPipeline);
+        SendVoid(_encoder, "setVertexBytes:length:atIndex:", &constants, (nuint)sizeof(GpuLayerPass), (nuint)0);
+        SendVoid(_encoder, "setFragmentBytes:length:atIndex:", &constants, (nuint)sizeof(GpuLayerPass), (nuint)0);
+        SendVoid(_encoder, "setFragmentTexture:atIndex:", sourceLayer.Texture, (nuint)0);
+        SendVoid(_encoder, "setFragmentTexture:atIndex:", originalLayer?.Texture ?? sourceLayer.Texture, (nuint)1);
+        SendVoid(_encoder, "setFragmentTexture:atIndex:", backdropLayer?.Texture ?? sourceLayer.Texture, (nuint)2);
+        SendVoid(_encoder, "drawPrimitives:vertexStart:vertexCount:", (nuint)PrimitiveTypeTriangle, (nuint)0, (nuint)6);
+        SendVoid(_encoder, "setRenderPipelineState:", _pipeline);
     }
 
     public void Draw(in GpuDrawParameters draw, GlyphBitmap? glyph, DecodedRasterImage? image)
@@ -250,6 +487,39 @@ internal sealed unsafe class MetalSurface : IGpuSurface
             _drawable = 0;
             _commandBuffer = 0;
             _drawing = false;
+            _targetTexture = 0;
+            ReleaseFrameLayers();
+        }
+    }
+
+    public void AbortDraw(Exception replayFailure)
+    {
+        ArgumentNullException.ThrowIfNull(replayFailure);
+        VerifyDrawing();
+        nint commandBuffer = _commandBuffer;
+        try
+        {
+            if (_encoder != 0)
+            {
+                SendVoid(_encoder, "endEncoding");
+                Release(_encoder);
+                _encoder = 0;
+            }
+            if (commandBuffer != 0)
+            {
+                SendVoid(commandBuffer, "commit");
+                SendVoid(commandBuffer, "waitUntilCompleted");
+            }
+        }
+        finally
+        {
+            Release(_encoder);
+            Release(_drawable);
+            Release(commandBuffer);
+            _encoder = _drawable = _commandBuffer = 0;
+            _targetTexture = 0;
+            _drawing = false;
+            ReleaseFrameLayers();
         }
     }
 
@@ -260,6 +530,60 @@ internal sealed unsafe class MetalSurface : IGpuSurface
         SendVoid(_encoder, "setFragmentBytes:length:atIndex:", &constants, (nuint)sizeof(GpuDrawParameters), (nuint)0);
         SendVoid(_encoder, "setFragmentTexture:atIndex:", texture != 0 ? texture : _solidTexture, (nuint)0);
         SendVoid(_encoder, "drawPrimitives:vertexStart:vertexCount:", (nuint)PrimitiveTypeTriangle, (nuint)0, (nuint)6);
+    }
+
+    private void OpenEncoder(bool clear, bool opaqueClear = false)
+    {
+        nint pool = ((delegate* unmanaged[Cdecl]<nint>)_objcAutoreleasePoolPush)();
+        try
+        {
+            nint pass = SendObject(Class("MTLRenderPassDescriptor"), "renderPassDescriptor");
+            nint attachments = SendObject(pass, "colorAttachments");
+            nint colour = SendObject(attachments, "objectAtIndexedSubscript:", (nuint)0);
+            SendVoid(colour, "setTexture:", _targetTexture);
+            SendVoid(colour, "setLoadAction:", (nuint)(clear ? LoadActionClear : LoadActionLoad));
+            SendVoid(colour, "setStoreAction:", (nuint)StoreActionStore);
+            if (clear) SendVoid(colour, "setClearColor:", new MTLClearColor(0, 0, 0, opaqueClear ? 1 : 0));
+            _encoder = Retain(SendObject(_commandBuffer, "renderCommandEncoderWithDescriptor:", pass));
+            if (_encoder == 0) throw new InvalidOperationException("Metal did not create a render encoder.");
+            SendVoid(_encoder, "setRenderPipelineState:", _pipeline);
+            SendVoid(_encoder, "setCullMode:", (nuint)0);
+        }
+        finally
+        {
+            ((delegate* unmanaged[Cdecl]<nint, void>)_objcAutoreleasePoolPop)(pool);
+        }
+    }
+
+    private void EndEncoder()
+    {
+        SendVoid(_encoder, "endEncoding");
+        Release(_encoder);
+        _encoder = 0;
+    }
+
+    private MetalLayer RequireLayer(IGpuLayer layer) =>
+        layer is MetalLayer native && _frameLayers.Contains(native) && native.Texture != 0
+            ? native
+            : throw new InvalidOperationException("A Metal surface can only use layers created during the current drawing pass.");
+
+    private void ReleaseFrameLayers()
+    {
+        foreach (MetalLayer layer in _frameLayers)
+            layer.Release();
+        _frameLayers.Clear();
+    }
+
+    private sealed class MetalLayer(nint texture, int width, int height) : IGpuLayer
+    {
+        internal nint Texture { get; private set; } = texture;
+        internal int Width { get; } = width;
+        internal int Height { get; } = height;
+        internal void Release()
+        {
+            MetalSurface.Release(Texture);
+            Texture = 0;
+        }
     }
 
     private nint CreateTexture(int width, int height, ReadOnlySpan<byte> pixels, bool coverage)
@@ -296,16 +620,16 @@ internal sealed unsafe class MetalSurface : IGpuSurface
     {
         if (_disposed) return;
         VerifyAccess();
-        _disposed = true;
         try
         {
             if (_drawing)
             {
-                SendVoid(_encoder, "endEncoding");
+                AbortDraw(new ObjectDisposedException(nameof(MetalSurface)));
             }
         }
         finally
         {
+            _disposed = true;
             if (_drawing)
             {
                 Release(_encoder);
@@ -316,7 +640,12 @@ internal sealed unsafe class MetalSurface : IGpuSurface
             _encoder = _drawable = _commandBuffer = 0;
             Release(_solidTexture);
             Release(_pipeline);
+            Release(_layerPipeline);
+            Release(_layerBlendPipeline);
             Release(_queue);
+            ReleaseFrameLayers();
+            if (_wasFramebufferOnly)
+                SendVoid(_layer, "setFramebufferOnly:", true);
         }
     }
 
@@ -343,9 +672,17 @@ internal sealed unsafe class MetalSurface : IGpuSurface
     private static void SendVoid(nint target, string selector, nint first, nint second, nuint third) => ((delegate* unmanaged[Cdecl]<nint, nint, nint, nint, nuint, void>)_objcMsgSend)(target, Selector(selector), first, second, third);
     private static void SendVoid(nint target, string selector, void* first, nuint second, nuint third) => ((delegate* unmanaged[Cdecl]<nint, nint, void*, nuint, nuint, void>)_objcMsgSend)(target, Selector(selector), first, second, third);
     private static void SendVoid(nint target, string selector, MTLRegion region, nuint level, byte* bytes, nuint rowBytes) => ((delegate* unmanaged[Cdecl]<nint, nint, MTLRegion, nuint, byte*, nuint, void>)_objcMsgSend)(target, Selector(selector), region, level, bytes, rowBytes);
+    private static void SendVoid(nint target, string selector, nint source, nuint sourceSlice, nuint sourceLevel,
+        MTLOrigin sourceOrigin, MTLSize sourceSize, nint destination, nuint destinationSlice,
+        nuint destinationLevel, MTLOrigin destinationOrigin) =>
+        ((delegate* unmanaged[Cdecl]<nint, nint, nint, nuint, nuint, MTLOrigin, MTLSize, nint, nuint, nuint, MTLOrigin, void>)_objcMsgSend)(
+            target, Selector(selector), source, sourceSlice, sourceLevel, sourceOrigin, sourceSize,
+            destination, destinationSlice, destinationLevel, destinationOrigin);
     private static void SendVoid(nint target, string selector, CGSize size) => ((delegate* unmanaged[Cdecl]<nint, nint, CGSize, void>)_objcMsgSend)(target, Selector(selector), size);
     private static void SendVoid(nint target, string selector, MTLClearColor colour) => ((delegate* unmanaged[Cdecl]<nint, nint, MTLClearColor, void>)_objcMsgSend)(target, Selector(selector), colour);
     private static nuint GetNUInt(nint target, string selector) => ((delegate* unmanaged[Cdecl]<nint, nint, nuint>)_objcMsgSend)(target, Selector(selector));
+    private static bool GetBool(nint target, string selector) =>
+        ((delegate* unmanaged[Cdecl]<nint, nint, byte>)_objcMsgSend)(target, Selector(selector)) != 0;
     private static Exception NativeError(string prefix, nint error)
     {
         if (error == 0) return new InvalidOperationException(prefix);

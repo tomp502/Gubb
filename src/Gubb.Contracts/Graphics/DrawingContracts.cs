@@ -9,6 +9,7 @@ internal interface IControlDrawingContext
     bool SupportsRasterImages => false;
     double? PixelScale => null;
     LogicalBounds AlignToPixels(LogicalBounds bounds) => bounds;
+    LogicalBounds GetVisiblePixelBounds(LogicalBounds bounds) => AlignToPixels(bounds);
     IDisposable BeginControl(LogicalBounds bounds);
     IDisposable BeginControl(LogicalBounds bounds, LogicalBounds clip) =>
         throw new NotSupportedException("This drawing context does not implement clipped control scopes.");
@@ -20,6 +21,13 @@ internal interface IControlDrawingContext
     }
     IDisposable BeginRoundedClip(RoundedBoxContour roundedClip) =>
         throw new NotSupportedException("This drawing context does not implement nested rounded clipping.");
+    void DrawOpacityGroup(LogicalBounds bounds, double opacity, Action replay) =>
+        throw new NotSupportedException("This drawing context does not support opacity groups.");
+    void DrawBlurGroup(BlurGroup group, Action<IControlDrawingContext> replay) =>
+        throw new NotSupportedException("This drawing context does not support blur groups.");
+    void DrawTransformed(LogicalBounds sourceInk, DisplayTransform transform, LogicalBounds hostClip,
+        Action<IControlDrawingContext> replay) =>
+        throw new NotSupportedException("This drawing context does not support transformed drawing.");
     void FillRectangle(LogicalBounds bounds, RgbColor colour);
     void FillRectangle(LogicalBounds bounds, RgbaColor colour)
     {
@@ -39,24 +47,24 @@ internal interface IControlDrawingContext
     void DrawRoundedBox(LogicalBounds bounds, double radius, RgbaColor? background, double borderWidth,
         RgbColor? borderColour, RgbColor? bottomBorderColour) =>
         throw new NotSupportedException("This drawing context does not support rounded box decorations.");
-    void DrawText(string text, string? fontFamily, double fontSize, RgbColor foreground, LogicalBounds bounds,
-        object? fontFamilyRequestIdentity = null, TextAlignment alignment = TextAlignment.Left, FontWeight fontWeight = FontWeight.Normal,
-        bool verticalCenter = false);
-    void DrawItalicText(string text, string? fontFamily, double fontSize, RgbColor foreground, LogicalBounds bounds,
-        object? fontFamilyRequestIdentity = null, TextAlignment alignment = TextAlignment.Left, FontWeight fontWeight = FontWeight.Normal,
-        bool verticalCenter = false) =>
-        DrawText(text, fontFamily, fontSize, foreground, bounds, fontFamilyRequestIdentity, alignment, fontWeight, verticalCenter);
-    void DrawPreparedText(PreparedTextLayout layout, RgbColor foreground, LogicalBounds bounds,
+    void DrawText(string text, string? fontFamily, double fontSize, RgbaColor foreground, LogicalBounds bounds,
+        object? fontFamilyRequestIdentity = null, TextAlignment alignment = TextAlignment.Left, FontWeight fontWeight = default,
+        bool verticalCenter = false, TextSpacing spacing = default);
+    void DrawItalicText(string text, string? fontFamily, double fontSize, RgbaColor foreground, LogicalBounds bounds,
+        object? fontFamilyRequestIdentity = null, TextAlignment alignment = TextAlignment.Left, FontWeight fontWeight = default,
+        bool verticalCenter = false, TextSpacing spacing = default) =>
+        DrawText(text, fontFamily, fontSize, foreground, bounds, fontFamilyRequestIdentity, alignment, fontWeight, verticalCenter, spacing);
+    void DrawPreparedText(PreparedTextLayout layout, RgbaColor foreground, LogicalBounds bounds,
         TextAlignment alignment = TextAlignment.Left);
-    void DrawInlinePreparedText(PreparedTextLayout layout, IReadOnlyList<RgbColor> palette,
+    void DrawInlinePreparedText(PreparedTextLayout layout, IReadOnlyList<RgbaColor> palette,
         IReadOnlyList<bool> visibleOwners, LogicalBounds bounds) =>
         throw new NotSupportedException("This drawing context does not support inline prepared text.");
-    void DrawEditableTextLine(string text, double fontSize, RgbColor foreground, LogicalBounds bounds, bool showCaret,
-        string? fontFamily, FontWeight fontWeight, RgbColor caretColour, double caretWidth);
+    void DrawEditableTextLine(string text, double fontSize, RgbaColor foreground, LogicalBounds bounds, bool showCaret,
+        string? fontFamily, FontWeight fontWeight, RgbaColor caretColour, double caretWidth, TextSpacing spacing = default);
     void DrawTextEditor(TextEditorGeometry geometry, string text, int anchor, int caret, double scrollX, double scrollY,
-        RgbColor foreground, RgbColor selectionBackground, LogicalBounds bounds, bool hasFocus,
+        RgbaColor foreground, RgbColor selectionBackground, LogicalBounds bounds, bool hasFocus,
         TextEditorHighlightingSnapshot? highlightingSnapshot, int caretVisualLine, RgbColor? selectedForeground,
-        RgbColor caretColour, double caretWidth);
+        RgbaColor caretColour, double caretWidth);
     void DrawPreviewFrame(ICapturedDrawingFrame frame, double width, double height) =>
         throw new NotSupportedException("This drawing context does not support hosted UI previews.");
 }

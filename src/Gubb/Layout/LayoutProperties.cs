@@ -1016,14 +1016,14 @@ public static class LayoutProperties
     public static StyleProperty<LayoutBorderStyle> BorderTopStyle { get; } = Choice("border-top-style", LayoutBorderStyle.None);
     /// <summary>Selects whether the bottom border is drawn.</summary>
     public static StyleProperty<LayoutBorderStyle> BorderBottomStyle { get; } = Choice("border-bottom-style", LayoutBorderStyle.None);
-    /// <summary>Sets the optional opaque RGB colour of the left border; null leaves colour resolution to the drawing path.</summary>
-    public static StyleProperty<RgbColor?> BorderLeftColor { get; } = Colour("border-left-color");
-    /// <summary>Sets the optional opaque RGB colour of the right border; null leaves colour resolution to the drawing path.</summary>
-    public static StyleProperty<RgbColor?> BorderRightColor { get; } = Colour("border-right-color");
-    /// <summary>Sets the optional opaque RGB colour of the top border; null leaves colour resolution to the drawing path.</summary>
-    public static StyleProperty<RgbColor?> BorderTopColor { get; } = Colour("border-top-color");
-    /// <summary>Sets the optional opaque RGB colour of the bottom border; null leaves colour resolution to the drawing path.</summary>
-    public static StyleProperty<RgbColor?> BorderBottomColor { get; } = Colour("border-bottom-color");
+    /// <summary>Sets the optional RGBA left border colour; null uses the current foreground colour.</summary>
+    public static StyleProperty<RgbaColor?> BorderLeftColor { get; } = Colour("border-left-color");
+    /// <summary>Sets the optional RGBA right border colour; null uses the current foreground colour.</summary>
+    public static StyleProperty<RgbaColor?> BorderRightColor { get; } = Colour("border-right-color");
+    /// <summary>Sets the optional RGBA top border colour; null uses the current foreground colour.</summary>
+    public static StyleProperty<RgbaColor?> BorderTopColor { get; } = Colour("border-top-color");
+    /// <summary>Sets the optional RGBA bottom border colour; null uses the current foreground colour.</summary>
+    public static StyleProperty<RgbaColor?> BorderBottomColor { get; } = Colour("border-bottom-color");
 
     private static StyleProperty<T> Choice<T>(string name, T initial) where T : struct, Enum =>
         new(name, initial, false, StyleEffect.Layout, value => Enum.IsDefined(value));
@@ -1060,7 +1060,7 @@ public static class LayoutProperties
 
     private static StyleProperty<double> Number(string name, double initial = 0, bool allowNegative = false) =>
         new(name, initial, false, StyleEffect.Layout, value => double.IsFinite(value) && (allowNegative || value >= 0));
-    private static StyleProperty<RgbColor?> Colour(string name) => new(name, null, false, StyleEffect.Paint);
+    private static StyleProperty<RgbaColor?> Colour(string name) => new(name, null, false, StyleEffect.Paint);
     private static StyleProperty<LayoutLength> BorderWidth(string name) => new(name, LayoutLength.Auto, false, StyleEffect.Layout,
         value => value.Kind == LayoutLengthKind.Auto || value.Kind == LayoutLengthKind.Pixels &&
             double.IsFinite(value.Value) && value.Value >= 0);

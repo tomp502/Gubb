@@ -1,5 +1,6 @@
 using System.Text;
 using Gubb.Assets;
+using Gubb.Compilation;
 using Gubb.Controls;
 using Gubb.Drawing;
 using Gubb.Hosting.Win32;
@@ -7,8 +8,11 @@ using Gubb.Platform.Win32;
 using Gubb.Proofs.Win32;
 using Gubb.Rendering.Cpu;
 using Gubb.Rendering.Text;
+using Gubb.Html;
+using Gubb.Layout;
 using Gubb.Rendering.Vulkan;
 using Gubb.Styling;
+using Gubb.Themes;
 using Gubb.Ui;
 using NUnit.Framework;
 
@@ -42,7 +46,7 @@ public sealed class IconImageRenderingAcceptanceTests
 
         using var provider = new HarfBuzzFreeTypeTextProvider();
         var context = new CpuDrawingContext(pixels, width, height, width * 4, provider);
-        var foreground = new RgbColor(200, 100, 50);
+        var foreground = new RgbaColor(200, 100, 50, 255);
         CapturedIcon icon = SvgImage.LoadSvg(Encoding.UTF8.GetBytes(PartialCurrentColourSvg)).Capture(foreground);
         using (context.BeginControl(new LogicalBounds(0, 0, width, height)))
             context.DrawImage(icon, new LogicalBounds(2, 1, 4, 2));
@@ -74,7 +78,7 @@ public sealed class IconImageRenderingAcceptanceTests
         surface.FillPixels(0, 0, surface.Width, surface.Height, background);
 
         CapturedIcon icon = SvgImage.LoadSvg(Encoding.UTF8.GetBytes(PartialCurrentColourSvg))
-            .Capture(new RgbColor(200, 100, 50));
+            .Capture(new RgbaColor(200, 100, 50, 255));
         using (context.BeginControl(new LogicalBounds(0, 0, surface.Width, surface.Height)))
             context.DrawImage(icon, new LogicalBounds(2, 1, 4, 2));
 
@@ -92,6 +96,70 @@ public sealed class IconImageRenderingAcceptanceTests
     }
 
     [Test]
+    public void Compiled_html_checkbox_uses_current_colour_svg_and_can_reset_modern_marker_radius()
+    {
+        const string svg = "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 16 16\"><path fill=\"currentColor\" d=\"M4 4h8v8H4z\"/></svg>";
+        string data = Convert.ToBase64String(Encoding.UTF8.GetBytes(svg));
+        RgbaColor authorColour = new(18, 52, 86, 255);
+        CompiledUiDescription source = HtmlUiCompiler.Compile($$"""
+            <style>
+              #choice { color: #123456;
+                -gubb-choice-mark-image: url("data:image/svg+xml;base64,{{data}}");
+                -gubb-checkbox-marker-radius: 0px; }
+            </style>
+            <div><input id="choice" type="checkbox" checked></div>
+            """, "checkbox.html");
+        using var encoded = new MemoryStream();
+        CompiledUiCodec.Write(encoded, source);
+        encoded.Position = 0;
+        CompiledUiDescription roundTripped = CompiledUiCodec.Read(encoded);
+        using PreparedUi prepared = CompiledUiLoader.Prepare(roundTripped);
+        using var root = new UiRoot();
+        root.SetThemeStyleSheets([SuppliedThemes.GubbDarkModern]);
+        root.AddChild(prepared.Instance);
+        var resolver = new StyleResolver();
+        resolver.Update(root);
+        CheckBox checkBox = prepared.Instance.Find<CheckBox>("choice")!;
+        Assert.That(checkBox.TryGetEffectiveStyle(StyleProperties.CheckBoxMarkerRadius,
+            out EffectiveStyle<double> themedRadius), Is.True);
+        Assert.That(themedRadius.Value, Is.EqualTo(3));
+        CheckBoxDrawing themedDrawing = (CheckBoxDrawing)checkBox.CaptureDrawing();
+        Assert.That(themedDrawing.ChoiceArtwork!.Value.MarkerRadius, Is.EqualTo(3));
+
+        root.SetStyleSheets([prepared.StyleSheet]);
+        resolver.Update(root);
+        Assert.That(checkBox.TryGetEffectiveStyle(StyleProperties.CheckBoxMarkerRadius,
+            out EffectiveStyle<double> authoredRadius), Is.True);
+        Assert.That(authoredRadius.Value, Is.Zero);
+        CheckBoxDrawing checkDrawing = (CheckBoxDrawing)checkBox.CaptureDrawing();
+        Assert.That(checkDrawing.ChoiceArtwork!.Value.MarkerRadius, Is.Zero);
+        CapturedIcon marker = checkDrawing.ChoiceArtwork!.Value.MarkImage!.Value;
+        Assert.That(marker.Source, Is.TypeOf<SvgImage>());
+        Assert.That(marker.Foreground, Is.EqualTo(authorColour));
+
+        VulkanImageDraw themedImage = Render(themedDrawing);
+        VulkanImageDraw authoredImage = Render(checkDrawing);
+        Assert.That(authoredImage.Bounds, Is.EqualTo(themedImage.Bounds),
+            "Resetting the radius keeps the checkbox tick in the same bounds.");
+        ReadOnlySpan<byte> pixels = authoredImage.Source.RgbaPixels;
+        int centrePixel = (authoredImage.Source.Height / 2 * authoredImage.Source.Width + authoredImage.Source.Width / 2) * 4;
+        Assert.That(pixels[centrePixel], Is.EqualTo(authorColour.R));
+        Assert.That(pixels[centrePixel + 1], Is.EqualTo(authorColour.G));
+        Assert.That(pixels[centrePixel + 2], Is.EqualTo(authorColour.B));
+        Assert.That(pixels[centrePixel + 3], Is.GreaterThan(0),
+            "The rendered currentColor SVG uses the author's checkbox colour.");
+
+        static VulkanImageDraw Render(CheckBoxDrawing drawing)
+        {
+            var bounds = new LogicalBounds(0, 0, 24, 24);
+            using var context = new VulkanDrawingContext(1, 0, 0, bounds, new PixelBounds(0, 0, 24, 24));
+            using (context.BeginControl(bounds, bounds))
+                drawing.Draw(context, bounds.Width, bounds.Height);
+            return context.Operations.OfType<VulkanImageDraw>().Single();
+        }
+    }
+
+    [Test]
     public void Captured_svg_button_keeps_its_source_and_colour_when_live_button_changes()
     {
         const string svg = """
@@ -106,13 +174,13 @@ public sealed class IconImageRenderingAcceptanceTests
         button.AddClass("icon-snapshot");
         root.AddChild(button);
 
-        RgbColor originalColour = new(18, 52, 86);
-        RgbColor replacementColour = new(170, 34, 51);
+        RgbaColor originalColour = new(18, 52, 86, 255);
+        RgbaColor replacementColour = new(170, 34, 51, 255);
         var resolver = new StyleResolver();
-        StyleSheet Colours(RgbColor colour) => new(
+        StyleSheet Colours(RgbaColor colour) => new(
         [
-            new StyleRule(".icon-snapshot", new StyleDeclaration<RgbColor>(StyleProperties.Color,
-                StyleValue<RgbColor>.From(colour))),
+            new StyleRule(".icon-snapshot", new StyleDeclaration<RgbaColor>(StyleProperties.Color,
+                StyleValue<RgbaColor>.From(colour))),
             new StyleRule(".icon-snapshot", new StyleDeclaration<TextAlignment>(StyleProperties.TextAlign,
                 StyleValue<TextAlignment>.From(TextAlignment.Left)))
         ]);

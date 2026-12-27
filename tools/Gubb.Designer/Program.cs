@@ -6109,7 +6109,7 @@ internal static partial class Program
                 : 0;
             var colour = node.InlineStyle.FirstOrDefault(value => value.Key == "color");
             _colour.Editor.Text = colour is null || colour.Keyword != StyleKeyword.Value ||
-                colour.DeclarationKind != CompiledStyleDeclarationKind.Typed ? "" : FormatColour((RgbColor)colour.Value.Value!);
+                colour.DeclarationKind != CompiledStyleDeclarationKind.Typed ? "" : FormatColour((RgbaColor)colour.Value.Value!);
             bool canFormatInlineStyle = TryFormatInlineStyle(node, out string inlineStyle);
             _inlineStyle.Text = canFormatInlineStyle ? inlineStyle : "";
             _inlineStyleNote.Text = canFormatInlineStyle
@@ -7261,7 +7261,7 @@ internal static partial class Program
         return properties;
     }
 
-    private static CompiledUiDescription SetInlineColour(CompiledUiDescription model, int index, RgbColor colour)
+    private static CompiledUiDescription SetInlineColour(CompiledUiDescription model, int index, RgbaColor colour)
     {
         var node = model.Nodes[index]; var old = node.InlineStyle.FirstOrDefault(value => value.Key == "color");
         var values = node.InlineStyle.Where(value => value.Key != "color").ToList();
@@ -7411,15 +7411,24 @@ internal static partial class Program
     }
 
 
-    private static RgbColor ParseColour(string text)
+    private static RgbaColor ParseColour(string text)
     {
-        if (text.Length != 7 || text[0] != '#' || !byte.TryParse(text.AsSpan(1, 2), NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture, out byte r) ||
-            !byte.TryParse(text.AsSpan(3, 2), NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture, out byte g) ||
-            !byte.TryParse(text.AsSpan(5, 2), NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture, out byte b))
-            throw new InvalidDataException("Colour must use #RRGGBB.");
-        return new(r, g, b);
+        if (text.Length is 4 or 5 or 7 or 9 && text[0] == '#')
+        {
+            try
+            {
+                return CssSelectedValueParser.ParseSolidColour(text)!.Value;
+            }
+            catch (FormatException)
+            {
+                throw new InvalidDataException("Colour contains a non-hexadecimal digit.");
+            }
+        }
+
+        throw new InvalidDataException("Colour must use #RGB, #RGBA, #RRGGBB or #RRGGBBAA.");
     }
     private static string FormatColour(RgbColor color) => $"#{color.R:X2}{color.G:X2}{color.B:X2}";
+    private static string FormatColour(RgbaColor color) => FormatBackground(color);
     private static string FormatBackground(RgbaColor color) => color.A == byte.MaxValue
         ? FormatColour(new RgbColor(color.R, color.G, color.B))
         : $"#{color.R:X2}{color.G:X2}{color.B:X2}{color.A:X2}";
@@ -9634,20 +9643,22 @@ internal static partial class Program
                 return declaration.Value.Value as string ?? "";
             return declaration.Key switch
             {
-            "color" => FormatColour((RgbColor)declaration.Value.Value!),
+            "color" => FormatBackground((RgbaColor)declaration.Value.Value!),
             "-gubb-slider-track-color" or "-gubb-slider-focus-outline-color" or "-gubb-text-editor-frame-color" or "-gubb-text-editor-focus-frame-color" or "-gubb-text-editor-selection-background-color" => FormatColour((RgbColor)declaration.Value.Value!),
             "-gubb-scrollbar-thumb-color" => ((RgbColor?)declaration.Value.Value) is { } thumbColour ? FormatColour(thumbColour) : "none",
             "-gubb-scrollbar-track-color" => ((RgbaColor?)declaration.Value.Value) is { } trackColour ? FormatBackground(trackColour) : "none",
             "background-color" => ((RgbaColor?)declaration.Value.Value) is { } background ? FormatBackground(background) : "initial",
-            "background-image" => FormatGradientValue((string)declaration.Value.Value!),
-            "-gubb-progress-fill-image" => FormatProgressFillImage((string?)declaration.Value.Value),
+            "background-image" or "-gubb-progress-fill-image" => FormatGradientImage((string?)declaration.Value.Value),
             "-gubb-caption-close-artwork" => (string?)declaration.Value.Value ?? "initial",
             "border-left-color" or "border-right-color" or "border-top-color" or "border-bottom-color" =>
-                ((RgbColor?)declaration.Value.Value) is { } border ? FormatColour(border) : "currentColor",
-            "font-size" or "border-radius" or "outline-offset" or "-gubb-scrollbar-thumb-width" or "-gubb-scrollbar-thumb-radius" => Number((double)declaration.Value.Value!) + "px",
+                ((RgbaColor?)declaration.Value.Value) is { } border ? FormatBackground(border) : "currentColor",
+            "font-size" or "border-radius" or "border-top-left-radius" or "border-top-right-radius" or
+            "border-bottom-right-radius" or "border-bottom-left-radius" or "outline-offset" or
+            "-gubb-scrollbar-thumb-width" or "-gubb-scrollbar-thumb-radius" => Number((double)declaration.Value.Value!) + "px",
+            "line-height" or "letter-spacing" => (string)declaration.Value.Value!,
             "transition" => (string)declaration.Value.Value!,
             "-gubb-background-animation" => throw new InvalidDataException("Finite CSS animations preserve authored source and cannot be written from compiled styles."),
-            "box-shadow" => InsetBoxShadow.Parse((string)declaration.Value.Value!)?.ToString() ?? "none",
+            "box-shadow" => BoxShadow.Parse((string)declaration.Value.Value!)?.ToString() ?? "none",
             "outline" => CssSelectedValueParser.ParseOutline((string)declaration.Value.Value!)?.ToString() ?? "none",
             "position" or "top" or "right" or "bottom" or "left" => (string)declaration.Value.Value!,
             "order" => int.Parse((string)declaration.Value.Value!, CultureInfo.InvariantCulture).ToString(CultureInfo.InvariantCulture),
@@ -9664,12 +9675,65 @@ internal static partial class Program
                 _ => throw new InvalidDataException($"Unsupported style property '{declaration.Key}'.")
             };
         }
-        private static string FormatGradient(CssVerticalGradient gradient) =>
-            $"linear-gradient(to bottom, {string.Join(", ", gradient.Stops.Select(stop => $"{FormatColour(stop.Colour)} {Number(stop.Offset * 100)}%"))})";
+        private static string FormatGradient(CssGradient gradient)
+        {
+            string geometry = gradient.Kind switch
+            {
+                CssGradientKind.Linear when gradient.AngleDegrees == 180 => "linear-gradient(to bottom",
+                CssGradientKind.Linear => $"linear-gradient({Number(gradient.AngleDegrees)}deg",
+                CssGradientKind.ToTopLeft => "linear-gradient(to top left",
+                CssGradientKind.ToTopRight => "linear-gradient(to top right",
+                CssGradientKind.ToBottomRight => "linear-gradient(to bottom right",
+                CssGradientKind.ToBottomLeft => "linear-gradient(to bottom left",
+                CssGradientKind.Circle => $"radial-gradient(circle at {Number(gradient.CentreX * 100)}% {Number(gradient.CentreY * 100)}%",
+                CssGradientKind.Ellipse => $"radial-gradient(ellipse at {Number(gradient.CentreX * 100)}% {Number(gradient.CentreY * 100)}%",
+                _ => throw new InvalidDataException("A compiled gradient has an unsupported geometry.")
+            };
+            IReadOnlyList<CssGradientStop> gradientStops = gradient.Stops;
+            var formattedStops = new List<string>(gradientStops.Count);
+            int left = 0;
+            while (left < gradientStops.Count)
+            {
+                int right = left + 1;
+                for (int candidate = gradientStops.Count - 1; candidate > left + 1; candidate--)
+                {
+                    bool evenlyDistributed = true;
+                    int intervalCount = candidate - left;
+                    for (int step = 1; step < intervalCount; step++)
+                    {
+                        double expectedOffset = CssSelectedValueParser.DistributeGradientStopOffset(
+                            gradientStops[left].Offset, gradientStops[candidate].Offset, step, intervalCount);
+                        if (gradientStops[left + step].Offset != expectedOffset)
+                        {
+                            evenlyDistributed = false;
+                            break;
+                        }
+                    }
+
+                    if (!evenlyDistributed)
+                        continue;
+
+                    right = candidate;
+                    break;
+                }
+
+                formattedStops.Add(FormatGradientStop(gradientStops[left], includePosition: true));
+                for (int stopIndex = left + 1; stopIndex < right; stopIndex++)
+                    formattedStops.Add(FormatGradientStop(gradientStops[stopIndex], includePosition: false));
+                left = right;
+            }
+
+            return $"{geometry}, {string.Join(", ", formattedStops)})";
+        }
+        private static string FormatGradientStop(CssGradientStop stop, bool includePosition)
+        {
+            string colour = FormatBackground(stop.Colour);
+            return includePosition ? $"{colour} {Number(stop.Offset * 100)}%" : colour;
+        }
         private static string FormatGradientValue(string value) =>
             FormatGradient(CssSelectedValueParser.ParseBackgroundImageCanonical(value)
                 ?? throw new InvalidDataException("A compiled background-image value cannot be written as an absent typed declaration."));
-        private static string FormatProgressFillImage(string? value) => value is null or "none"
+        private static string FormatGradientImage(string? value) => value is null or "none"
             ? "none" : FormatGradientValue(value);
         private static string FormatAspectRatio(string value) => value == "auto" ? "auto"
             : Number(double.Parse(value, NumberStyles.Float, CultureInfo.InvariantCulture));

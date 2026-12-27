@@ -26,7 +26,7 @@ internal static class TextAutoScrollMath
     internal static bool CanScroll(double offset, double maximum, double speed) =>
         speed > 0 && offset < maximum || speed < 0 && offset > 0;
 
-    internal static CapturedControl CaptureMarker(double anchorX, double anchorY, RgbColor foreground,
+    internal static CapturedControl CaptureMarker(double anchorX, double anchorY, RgbaColor foreground,
         RgbColor accent)
     {
         double size = MarkerSize;
@@ -35,7 +35,7 @@ internal static class TextAutoScrollMath
             new LogicalBounds(0, 0, size, size), null, false, default);
     }
 
-    private sealed record TextAutoScrollMarkerDrawing(RgbColor Foreground, RgbColor Accent) : ControlDrawing
+    private sealed record TextAutoScrollMarkerDrawing(RgbaColor Foreground, RgbColor Accent) : ControlDrawing
     {
         internal override void Draw(IControlDrawingContext context, double width, double height)
         {

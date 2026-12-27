@@ -3,6 +3,7 @@ using System.Collections.ObjectModel;
 using System.ComponentModel;
 using Gubb.Compilation;
 using Gubb.Controls;
+using Gubb.Drawing;
 using Gubb.Layout;
 using Gubb.Styling;
 using Gubb.Ui;
@@ -698,10 +699,10 @@ public sealed class ListBoxAcceptanceTests
     }
 
     private static TextContentMetrics Measure(string text, string? family, double size, bool wrap,
-        FontWeight weight = FontWeight.Normal, object? identity = null, bool includeBaseline = false) => new(text.Length * 7, 7, 14);
+        FontWeight weight = default, object? identity = null, bool includeBaseline = false, TextSpacing spacing = default) => new(text.Length * 7, 7, 14);
 
     private static TextContentMetrics MeasureTemplateText(string text, string? family, double size, bool wrap,
-        FontWeight weight = FontWeight.Normal, object? identity = null, bool includeBaseline = false) => new(text.Length * 7, text.Length * 7, 14);
+        FontWeight weight = default, object? identity = null, bool includeBaseline = false, TextSpacing spacing = default) => new(text.Length * 7, text.Length * 7, 14);
 
     private static CompiledUiDescription RoundTrip(CompiledUiDescription description)
     {

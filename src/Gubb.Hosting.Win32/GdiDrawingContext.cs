@@ -5,6 +5,7 @@ using Gubb.Contracts.Hosting;
 using Gubb.Drawing;
 using Gubb.Platform.Win32;
 using Gubb.Styling;
+using Gubb.TextLayout;
 
 namespace Gubb.Hosting.Win32;
 
@@ -12,12 +13,16 @@ namespace Gubb.Hosting.Win32;
 internal sealed partial class GdiDrawingContext(nint deviceContext, uint dpi, NativeMethods.Rect client,
     GdiFontFamilyResolver familyResolver, GdiRenderSession retirementOwner, GdiTextShapingProvider? textProvider = null,
     double offsetX = 0, double offsetY = 0, LogicalBounds? viewport = null,
-    GdiDrawingContext.CaptionRasterCache? captionRasterCache = null) : IControlDrawingContext, IRoundedOutlineDrawingContext, IDisposable
+    GdiDrawingContext.CaptionRasterCache? captionRasterCache = null, TextPreparation? textPreparation = null,
+    BlurReplaySequence? blurReplaySequence = null, int blurReplayPassIndex = 0) : IControlDrawingContext, IRoundedOutlineDrawingContext, IDisposable
 {
     private readonly int _threadId = Environment.CurrentManagedThreadId;
     private readonly uint _dpi = dpi == 0 ? 96 : dpi;
     private readonly GdiTextShapingProvider? _textProvider = textProvider;
+    private readonly TextPreparation? _textPreparation = textPreparation;
     private readonly GdiDrawingContext.CaptionRasterCache? _captionRasterCache = captionRasterCache;
+    private readonly BlurReplaySequence? _blurReplaySequence = blurReplaySequence;
+    private readonly int _blurReplayPassIndex = blurReplayPassIndex;
     private readonly GdiRenderSession _retirementOwner = retirementOwner;
     private readonly double _offsetX = offsetX, _offsetY = offsetY;
     private readonly LogicalBounds _viewport = viewport ?? new LogicalBounds(0, 0,
@@ -32,6 +37,22 @@ internal sealed partial class GdiDrawingContext(nint deviceContext, uint dpi, Na
 
     public LogicalBounds AlignToPixels(LogicalBounds bounds) =>
         DrawingPixelEdge.Align(bounds, _offsetX, _offsetY, _dpi / 96d);
+
+    public LogicalBounds GetVisiblePixelBounds(LogicalBounds bounds)
+    {
+        if (_emptyClip || bounds.Width <= 0 || bounds.Height <= 0) return new LogicalBounds(bounds.X, bounds.Y, 0, 0);
+
+        NativeMethods.Rect pixels = ToLocalPixels(bounds);
+        int left = Math.Max(pixels.Left, _activeClip.Left);
+        int top = Math.Max(pixels.Top, _activeClip.Top);
+        int right = Math.Min(pixels.Right, _activeClip.Right);
+        int bottom = Math.Min(pixels.Bottom, _activeClip.Bottom);
+        if (right <= left || bottom <= top) return new LogicalBounds(bounds.X, bounds.Y, 0, 0);
+
+        double scale = _dpi / 96d;
+        return new LogicalBounds(left / scale - _origin.X, top / scale - _origin.Y,
+            (right - left) / scale, (bottom - top) / scale);
+    }
 
     public IDisposable BeginControl(LogicalBounds bounds)
         => BeginControl(bounds, bounds);
@@ -448,25 +469,51 @@ internal sealed partial class GdiDrawingContext(nint deviceContext, uint dpi, Na
         }
     }
 
-    public void DrawText(string text, string? fontFamily, double fontSize, RgbColor foreground, LogicalBounds bounds,
-        object? fontFamilyRequestIdentity = null, TextAlignment alignment = TextAlignment.Left, FontWeight fontWeight = FontWeight.Normal,
-        bool verticalCenter = false)
-        => DrawTextCore(text, fontFamily, fontSize, foreground, bounds, fontFamilyRequestIdentity, alignment, fontWeight, verticalCenter, italic: false);
+    public void DrawText(string text, string? fontFamily, double fontSize, RgbaColor foreground, LogicalBounds bounds,
+        object? fontFamilyRequestIdentity = null, TextAlignment alignment = TextAlignment.Left, FontWeight fontWeight = default,
+        bool verticalCenter = false, TextSpacing spacing = default)
+        => DrawTextCore(text, fontFamily, fontSize, foreground, bounds, fontFamilyRequestIdentity, alignment, fontWeight, verticalCenter, spacing, italic: false);
 
-    public void DrawItalicText(string text, string? fontFamily, double fontSize, RgbColor foreground, LogicalBounds bounds,
-        object? fontFamilyRequestIdentity = null, TextAlignment alignment = TextAlignment.Left, FontWeight fontWeight = FontWeight.Normal,
-        bool verticalCenter = false)
-        => DrawTextCore(text, fontFamily, fontSize, foreground, bounds, fontFamilyRequestIdentity, alignment, fontWeight, verticalCenter, italic: true);
+    public void DrawItalicText(string text, string? fontFamily, double fontSize, RgbaColor foreground, LogicalBounds bounds,
+        object? fontFamilyRequestIdentity = null, TextAlignment alignment = TextAlignment.Left, FontWeight fontWeight = default,
+        bool verticalCenter = false, TextSpacing spacing = default)
+        => DrawTextCore(text, fontFamily, fontSize, foreground, bounds, fontFamilyRequestIdentity, alignment, fontWeight, verticalCenter, spacing, italic: true);
 
-    private void DrawTextCore(string text, string? fontFamily, double fontSize, RgbColor foreground, LogicalBounds bounds,
-        object? fontFamilyRequestIdentity, TextAlignment alignment, FontWeight fontWeight, bool verticalCenter, bool italic)
+    private void DrawTextCore(string text, string? fontFamily, double fontSize, RgbaColor foreground, LogicalBounds bounds,
+        object? fontFamilyRequestIdentity, TextAlignment alignment, FontWeight fontWeight, bool verticalCenter, TextSpacing spacing, bool italic)
     {
         VerifyDrawing();
         if (_emptyClip) return;
+        if (spacing != default)
+        {
+            TextPreparation preparation = _textPreparation ??
+                throw new InvalidOperationException("Non-default text spacing requires the renderer's text preparation instance.");
+            object? previousIdentity = _textProvider?.ExchangeFamilyRequestIdentity(fontFamilyRequestIdentity);
+            PreparedTextLayout layout;
+            try { layout = preparation.PrepareSingleLine(text, fontFamily, fontSize, fontWeight, spacing); }
+            finally { _textProvider?.ExchangeFamilyRequestIdentity(previousIdentity); }
+            if (layout.Lines.Count == 0 || foreground.A == 0) return;
+            using TextClipScope clip = BeginTextClip(bounds);
+            if (clip.IsEmpty) return;
+            PreparedTextLine line = layout.Lines[0];
+            double lineWidth = line.Glyphs.Sum(glyph => glyph.XAdvance);
+            double alignmentOffset = AlignmentOffset(alignment, bounds.Width, lineWidth);
+            double verticalOffset = verticalCenter ? (bounds.Height - layout.Height) / 2 : 0;
+            DrawGlyphSequence(line.GlyphSpan, _origin.X + bounds.X + alignmentOffset,
+                _origin.Y + bounds.Y + verticalOffset + line.Baseline, layout.FontSize, foreground,
+                palette: null, visibleOwners: null, italic: italic);
+            return;
+        }
         NativeMethods.Rect pixels = ToLocalPixels(bounds);
-        GdiTextPainter.Draw(deviceContext, in pixels, _dpi,
-            new GdiTextOptions(text, fontFamily, fontSize, foreground.R, foreground.G, foreground.B, alignment, fontWeight, verticalCenter, italic),
-            familyResolver, fontFamilyRequestIdentity);
+        var options = new GdiTextOptions(text, fontFamily, fontSize, foreground.R, foreground.G, foreground.B, alignment, fontWeight, verticalCenter, italic);
+        options.Validate();
+        if (foreground.A == 0) return;
+        if (foreground.A == byte.MaxValue)
+        {
+            GdiTextPainter.Draw(deviceContext, in pixels, _dpi, options, familyResolver, fontFamilyRequestIdentity);
+            return;
+        }
+        DrawAlphaText(pixels, foreground.A, default, (target, _) => GdiTextPainter.Draw(target, in pixels, _dpi, options, familyResolver, fontFamilyRequestIdentity));
     }
 
     private NativeMethods.Rect ToLocalPixels(LogicalBounds bounds) => ToPixels(new LogicalBounds(

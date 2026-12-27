@@ -13,7 +13,7 @@ public sealed class ScrollBarCoordinatorTests
 {
     private static readonly LogicalBounds ViewportBounds = new(0, 0, 160, 100);
     private static readonly TextContentMeasurer MeasureText =
-        (text, _, _, _, _, _, _) => new TextContentMetrics(text.Length * 7, 7, 14);
+        (text, _, _, _, _, _, _, _) => new TextContentMetrics(text.Length * 7, 7, 14);
 
     private sealed class Harness : IDisposable
     {
@@ -369,6 +369,43 @@ public sealed class ScrollBarCoordinatorTests
     }
 
     [Test]
+    public void TranslatedScrollPanelDisplayedThumbPressDoesNotPageDown()
+    {
+        using var root = new UiRoot();
+        var panel = new ScrollPanel(100);
+        panel.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(160));
+        panel.LocalStyle.Set(LayoutProperties.MarginTop, 400d);
+        panel.LocalStyle.Set(StyleProperties.Transform, new TransformList(
+            TransformOperation.Translate(TransformLength.Pixels(0), TransformLength.Pixels(-300))));
+        var content = new UiElement();
+        content.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        content.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(350));
+        panel.Content.AddChild(content);
+        root.AddChild(panel);
+
+        using var coordinator = new ControlCoordinator(root, static () => { }, measureText: MeasureText);
+        coordinator.Update(new LogicalBounds(0, 0, 160, 300));
+
+        ScrollBar bar = panel.VerticalScrollBar;
+        Assert.That(coordinator.TryGetDisplayPlacement(bar, out LogicalBounds track, out _), Is.True);
+        LogicalBounds displayedThumb = ScrollBar.ThumbBounds(track, bar.Extent, bar.ViewportLength, bar.Offset,
+            ScrollBarOrientation.Vertical);
+        Assert.That(displayedThumb.Y, Is.EqualTo(100),
+            "The source track at y=400 is translated into the window at y=100.");
+
+        double pressX = displayedThumb.X + displayedThumb.Width / 2;
+        double pressY = displayedThumb.Y + displayedThumb.Height / 2;
+        Assert.That(coordinator.PointerPressed(pressX, pressY), Is.True);
+        Assert.That(panel.Viewport.ScrollOffsetY, Is.Zero,
+            "Pressing the displayed thumb must capture a drag instead of paging the source track.");
+        coordinator.PointerMoved(pressX, pressY + 20);
+        coordinator.PointerReleased(pressX, pressY + 20);
+
+        Assert.That(panel.Viewport.ScrollOffsetY, Is.GreaterThan(0),
+            "Moving the captured thumb 20 host pixels must update its scroll offset after inverse mapping.");
+    }
+
+    [Test]
     public void HorizontalThumbDragCommitsFinalOffsetAndRetiresCaptureOutsideTrack()
     {
         using var root = new UiRoot();
@@ -592,8 +629,8 @@ public sealed class ScrollBarCoordinatorTests
         Assert.That(bar.TryGetEffectiveStyle(StyleProperties.ScrollBarThumbWidth, out EffectiveStyle<double?> hoverWidth), Is.True);
         Assert.That(hoverWidth.Value, Is.EqualTo(10));
         Assert.That(hoverWidth.Source.Origin, Is.EqualTo(StyleOrigin.Framework));
-        Assert.That(bar.TryGetEffectiveStyle(StyleProperties.Color, out EffectiveStyle<RgbColor> hoverColour), Is.True);
-        Assert.That(hoverColour.Value, Is.EqualTo(new RgbColor(80, 107, 141)));
+        Assert.That(bar.TryGetEffectiveStyle(StyleProperties.Color, out EffectiveStyle<RgbaColor> hoverColour), Is.True);
+        Assert.That(hoverColour.Value, Is.EqualTo(new RgbaColor(80, 107, 141, 255)));
 
         LogicalBounds thumb = ScrollBar.ThumbBounds(track, 350, 100, fixture.Panel.Viewport.ScrollOffsetY,
             ScrollBarOrientation.Vertical);
@@ -602,8 +639,8 @@ public sealed class ScrollBarCoordinatorTests
         Assert.That(bar.TryGetEffectiveStyle(StyleProperties.ScrollBarThumbWidth, out EffectiveStyle<double?> activeWidth), Is.True);
         Assert.That(activeWidth.Value, Is.EqualTo(10));
         Assert.That(activeWidth.Source.Origin, Is.EqualTo(StyleOrigin.Framework));
-        Assert.That(bar.TryGetEffectiveStyle(StyleProperties.Color, out EffectiveStyle<RgbColor> activeColour), Is.True);
-        Assert.That(activeColour.Value, Is.EqualTo(new RgbColor(56, 87, 121)));
+        Assert.That(bar.TryGetEffectiveStyle(StyleProperties.Color, out EffectiveStyle<RgbaColor> activeColour), Is.True);
+        Assert.That(activeColour.Value, Is.EqualTo(new RgbaColor(56, 87, 121, 255)));
         fixture.Coordinator.PointerReleased(thumb.X + thumb.Width / 2, thumb.Y + thumb.Height / 2);
 
         bar.IsEnabled = false;
@@ -611,8 +648,8 @@ public sealed class ScrollBarCoordinatorTests
         Assert.That(bar.TryGetEffectiveStyle(StyleProperties.ScrollBarThumbWidth, out EffectiveStyle<double?> disabledWidth), Is.True);
         Assert.That(disabledWidth.Value, Is.EqualTo(6));
         Assert.That(disabledWidth.Source.Origin, Is.EqualTo(StyleOrigin.Framework));
-        Assert.That(bar.TryGetEffectiveStyle(StyleProperties.Color, out EffectiveStyle<RgbColor> disabledColour), Is.True);
-        Assert.That(disabledColour.Value, Is.EqualTo(new RgbColor(183, 190, 200)));
+        Assert.That(bar.TryGetEffectiveStyle(StyleProperties.Color, out EffectiveStyle<RgbaColor> disabledColour), Is.True);
+        Assert.That(disabledColour.Value, Is.EqualTo(new RgbaColor(183, 190, 200, 255)));
 
         fixture.Root.SetStyleSheets([new StyleSheet([new StyleRule(".gubb-scrollbar",
             new StyleDeclaration<double?>(StyleProperties.ScrollBarThumbWidth, StyleValue<double?>.From(4)))])]);

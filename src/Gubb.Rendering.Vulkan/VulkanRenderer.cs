@@ -28,6 +28,7 @@ internal sealed unsafe partial class VulkanRenderer : IDisposable
     private readonly VulkanPaintResources _paintResources;
     private VulkanCanvasWorker? _canvasWorker;
     private VulkanCanvasImageLease? _canvasRecordingLease, _canvasPendingLease;
+    private bool _canvasRecordingLeaseResolved;
     private bool _canvasFailureObserved;
     private Exception? _canvasRetirementError;
     private bool _hostedResourcesLive;
@@ -148,7 +149,7 @@ internal sealed unsafe partial class VulkanRenderer : IDisposable
         if (framebuffer.Width != 0 && framebuffer.Height != 0)
         {
             var frame = new PixelBounds(0, 0, framebuffer.Width, framebuffer.Height);
-            active &= !PixelBounds.Intersect(canvas.Clip, frame).IsEmpty;
+            active &= !PixelBounds.Intersect(VulkanPaintResources.GetProjectedClip(canvas), frame).IsEmpty;
         }
         _canvasWorker.SetSize(width, height, active);
     }
@@ -464,21 +465,54 @@ internal sealed unsafe partial class VulkanRenderer : IDisposable
             }
         }
 
+        _paintResources.BeginDrawing(_commandBuffer, _extent, _drawPipelines!, CollectFrameMetrics);
+        List<VulkanOpacityGroupPlan.Item>? opacityGroups = null;
+        if (operations.Any(operation => operation is VulkanOpacityGroupBegin or VulkanOpacityGroupEnd or
+            VulkanBlurGroupBegin or VulkanBlurGroupEnd))
+        {
+            try
+            {
+                opacityGroups = VulkanOpacityGroupPlan.Create(operations,
+                    new PixelBounds(0, 0, _extent.Width, _extent.Height));
+                PrepareOpacityGroups(opacityGroups);
+            }
+            catch
+            {
+                _paintResources.DiscardOpacityTargets();
+                throw;
+            }
+        }
+
         uint imageIndex = 0;
         _acquireOutcomeUnknown = true;
-        Result acquired = _swapchainApi!.AcquireNextImage(_device, _swapchain, FrameWaitNanoseconds,
-            _acquireSemaphore, default, &imageIndex);
+        Result acquired;
+        try
+        {
+            acquired = _swapchainApi!.AcquireNextImage(_device, _swapchain, FrameWaitNanoseconds,
+                _acquireSemaphore, default, &imageIndex);
+        }
+        catch
+        {
+            _paintResources.DiscardOpacityTargets();
+            throw;
+        }
         _acquireOutcomeUnknown = false;
         if (acquired is Result.Timeout or Result.NotReady)
+        {
+            _paintResources.DiscardOpacityTargets();
             return false;
+        }
         if (acquired == Result.ErrorOutOfDateKhr)
         {
+            _paintResources.DiscardOpacityTargets();
             Console.WriteLine("Vulkan image acquisition reported an out-of-date swapchain; recreation is pending.");
             _recreateRequested = true;
             return false;
         }
         if (acquired == Result.ErrorDeviceLost) { _deviceLost = true; _hostedReleaseReason = HostedVulkanReleaseReason.DeviceLost; }
         else if (acquired is not (Result.Success or Result.SuboptimalKhr or Result.ErrorSurfaceLostKhr)) _completionUnknown = true;
+        if (acquired is not (Result.Success or Result.SuboptimalKhr))
+            _paintResources.DiscardOpacityTargets();
         if (acquired != Result.SuboptimalKhr)
             Check(acquired, "acquire swapchain image");
         _acquireOutstanding = true;
@@ -512,7 +546,8 @@ internal sealed unsafe partial class VulkanRenderer : IDisposable
 
         long recordingStart = CollectFrameMetrics ? Stopwatch.GetTimestamp() : 0;
         _canvasRecordingLease = null;
-        try { RecordFrame(imageIndex, operations, frameCornerContour, scale, surfaceReadback?.Buffer ?? default); }
+        _canvasRecordingLeaseResolved = false;
+        try { RecordFrame(imageIndex, operations, opacityGroups, frameCornerContour, scale, surfaceReadback?.Buffer ?? default); }
         catch
         {
             if (surfaceReadback is not null) DestroySurfaceReadback(surfaceReadback);

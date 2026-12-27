@@ -5,7 +5,7 @@ using Gubb.UiPilot;
 internal static class WindowScreenshotCase
 {
     internal static async Task<GubbTestReceipt> RunAsync(string executable, string outputPath,
-        string[] childArguments, CancellationToken token)
+        string[] childArguments, CancellationToken token, bool activate = false)
     {
         if (string.IsNullOrWhiteSpace(executable) || executable.Contains('\0'))
             throw new ArgumentException("--app requires a non-empty executable path.", nameof(executable));
@@ -15,6 +15,8 @@ internal static class WindowScreenshotCase
         var options = new GubbTestOptions { Arguments = childArguments };
         GubbTestReceipt receipt = await GubbTest.RunAsync(executable, async (app, caseToken) =>
         {
+            if (activate)
+                await app.MainWindow.ActivateMainWindowForScreenshotAsync(caseToken);
             screenshot = await app.MainWindow.CaptureScreenshotAsync(caseToken);
         }, options, token);
 

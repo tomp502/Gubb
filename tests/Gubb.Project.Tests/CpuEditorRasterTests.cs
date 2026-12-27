@@ -15,8 +15,31 @@ using Gubb.UiPilot.Protocol;
 namespace Gubb.Project.Tests;
 
 [TestFixture]
-public sealed class CpuEditorRasterTests
+public sealed partial class CpuEditorRasterTests
 {
+    [Test]
+    public void DrawTextSpacingAcceptsScaledFontSizeAboveLogicalLimit()
+    {
+        using var provider = new HarfBuzzFreeTypeTextProvider();
+        const double logicalFontSize = 144;
+        const double scale = 2;
+        const int width = 800;
+        const int height = 600;
+        byte[] pixels = new byte[width * height * 4];
+        var context = new CpuDrawingContext(pixels, width, height, width * 4, provider, scale);
+        var bounds = new LogicalBounds(0, 0, width / scale, height / scale);
+
+        using (context.BeginControl(bounds))
+            context.DrawText("AB", "Noto Sans", logicalFontSize, new RgbaColor(20, 40, 60, byte.MaxValue), bounds,
+                spacing: new TextSpacing(LetterSpacing: 1));
+
+        Assert.That(CountPixels(pixels, width, static (_, _, _, alpha) => alpha != 0), Is.GreaterThan(0));
+
+        using var preparation = new TextPreparation(new HarfBuzzFreeTypeTextProvider());
+        Assert.Throws<ArgumentOutOfRangeException>(() => preparation.Prepare("A", "Noto Sans", 257, 100),
+            "logical font sizes remain limited to 256px");
+    }
+
     [Test]
     public void CapturesScrolledEditorSelectionCaretAlphaAndRoundedClipIntoPremultipliedBgra()
     {
@@ -29,12 +52,12 @@ public sealed class CpuEditorRasterTests
         editor.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(54));
         editor.LocalStyle.Set(StyleProperties.BorderRadius, 12d);
         editor.LocalStyle.Set(StyleProperties.FontSize, 14d);
-        editor.LocalStyle.Set(StyleProperties.Color, new RgbColor(245, 245, 245));
+        editor.LocalStyle.Set(StyleProperties.Color, new RgbaColor(245, 245, 245, byte.MaxValue));
         editor.LocalStyle.Set(StyleProperties.TextEditorSelectionBackgroundColor, new RgbColor(32, 72, 160));
         root.AddChild(editor);
         using var coordinator = new ControlCoordinator(root, static () => { },
-            prepareEditor: (value, size, width, wrap, weight, boldRuns, family) =>
-                preparation.PrepareEditor(value, size, width, wrap, weight, boldRuns, family));
+            prepareEditor: (value, size, width, wrap, weight, boldRuns, family, spacing) =>
+                preparation.PrepareEditor(value, size, width, wrap, weight, boldRuns, family, spacing));
         var viewport = new LogicalBounds(0, 0, 140, 64);
         coordinator.Update(viewport);
         coordinator.SetKeyboardFocus(true);
@@ -101,7 +124,7 @@ public sealed class CpuEditorRasterTests
         var bounds = new LogicalBounds(8, 4, 110, 36);
         const double scale = 1.5;
         const double scrollX = 2;
-        var ordinaryInk = new RgbColor(30, 50, 70);
+        var ordinaryInk = new RgbaColor(30, 50, 70, byte.MaxValue);
         var selectedInk = new RgbColor(245, 248, 252);
         byte[] forwardPixels = DrawSelection(anchor: 0, caret: 1);
         byte[] reversePixels = DrawSelection(anchor: 1, caret: 0);
@@ -157,7 +180,12 @@ public sealed class CpuEditorRasterTests
         }).ToArray();
         var inline = new PreparedTextLayout(source.FontSize, source.Width, source.Height,
             [new PreparedTextLine(source.Lines[0].Baseline, ownedGlyphs)]);
-        var palette = new[] { new RgbColor(220, 30, 30), new RgbColor(30, 30, 220), new RgbColor(30, 210, 60) };
+        var palette = new[]
+        {
+            new RgbaColor(220, 30, 30, byte.MaxValue),
+            new RgbaColor(30, 30, 220, byte.MaxValue),
+            new RgbaColor(30, 210, 60, byte.MaxValue)
+        };
         var bounds = new LogicalBounds(6, 4, 110, 32);
         byte[] inlinePixels = new byte[128 * 40 * 4];
         var inlineContext = new CpuDrawingContext(inlinePixels, 128, 40, 128 * 4,
@@ -540,12 +568,12 @@ public sealed class CpuEditorRasterTests
         var bounds = new LogicalBounds(0, 0, 128, 64);
         using (context.BeginControl(bounds, bounds))
         {
-            context.DrawText("plain\nignored", "Noto Sans", 12, new RgbColor(255, 20, 20), new LogicalBounds(0, 0, 60, 18));
-            context.DrawItalicText("italic", "Noto Sans", 12, new RgbColor(20, 255, 20), new LogicalBounds(0, 16, 60, 18));
-            context.DrawPreparedText(prepared, new RgbColor(20, 20, 255), new LogicalBounds(0, 32, 60, 14));
-            context.DrawInlinePreparedText(prepared, [new RgbColor(255, 220, 20)], [true], new LogicalBounds(60, 32, 60, 14));
-            context.DrawEditableTextLine("long editable line", 12, RgbColor.White, new LogicalBounds(0, 48, 40, 14),
-                true, "Noto Sans", FontWeight.Normal, new RgbColor(255, 0, 255), 1);
+            context.DrawText("plain\nignored", "Noto Sans", 12, new RgbaColor(255, 20, 20, 255), new LogicalBounds(0, 0, 60, 18));
+            context.DrawItalicText("italic", "Noto Sans", 12, new RgbaColor(20, 255, 20, 255), new LogicalBounds(0, 16, 60, 18));
+            context.DrawPreparedText(prepared, new RgbaColor(20, 20, 255, 255), new LogicalBounds(0, 32, 60, 14));
+            context.DrawInlinePreparedText(prepared, [new RgbaColor(255, 220, 20, 255)], [true], new LogicalBounds(60, 32, 60, 14));
+            context.DrawEditableTextLine("long editable line", 12, new RgbaColor(255, 255, 255, 255), new LogicalBounds(0, 48, 40, 14),
+                true, "Noto Sans", FontWeight.Normal, new RgbaColor(255, 0, 255, 255), 1);
         }
 
         Assert.That(CountPixels(pixels, 128, static (b, g, r, a) => a > 0 && r > g * 2), Is.GreaterThan(5));
@@ -553,6 +581,61 @@ public sealed class CpuEditorRasterTests
         Assert.That(CountPixels(pixels, 128, static (b, g, r, a) => a > 0 && b > r * 2), Is.GreaterThan(5));
         Assert.That(CountPixels(pixels, 128, static (b, g, r, a) => a > 0 && r > 180 && g > 120 && b < 100), Is.GreaterThan(5));
         Assert.That(CountPixels(pixels, 128, static (b, g, r, a) => a > 0 && r > 180 && b > 180), Is.GreaterThan(1), "editable text shows its caret after scrolling to the end");
+    }
+
+    [Test]
+    public void LetterSpacingMovesTheSecondSharedCpuGlyph()
+    {
+        using var provider = new HarfBuzzFreeTypeTextProvider();
+        const int width = 100;
+        const int height = 32;
+        byte[] ordinaryPixels = new byte[width * height * 4];
+        byte[] spacedPixels = new byte[width * height * 4];
+        var bounds = new LogicalBounds(0, 0, width, height);
+        var ordinaryContext = new CpuDrawingContext(ordinaryPixels, width, height, width * 4, provider);
+        var spacedContext = new CpuDrawingContext(spacedPixels, width, height, width * 4, provider);
+
+        using (ordinaryContext.BeginControl(bounds))
+            ordinaryContext.DrawText("AA", "Noto Sans", 20, new RgbaColor(255, 255, 255, 255), bounds);
+        using (spacedContext.BeginControl(bounds))
+            spacedContext.DrawText("AA", "Noto Sans", 20, new RgbaColor(255, 255, 255, 255), bounds,
+                spacing: new TextSpacing(LetterSpacing: 16));
+
+        int ordinaryRight = RightmostInk(ordinaryPixels, width);
+        int spacedRight = RightmostInk(spacedPixels, width);
+        Assert.That(spacedRight - ordinaryRight, Is.EqualTo(16),
+            "shared CPU glyph placement applies letter spacing between the two clusters");
+
+        static int RightmostInk(byte[] pixels, int surfaceWidth)
+        {
+            for (int x = surfaceWidth - 1; x >= 0; x--)
+                for (int y = 0; y < pixels.Length / (surfaceWidth * 4); y++)
+                    if (pixels[(y * surfaceWidth + x) * 4 + 3] != 0) return x;
+            return -1;
+        }
+    }
+
+    [Test]
+    public void CpuGlyphsBlendTextAlphaWithCoverageIntoPremultipliedBgra()
+    {
+        using var provider = new HarfBuzzFreeTypeTextProvider();
+        const int width = 100;
+        const int height = 32;
+        byte[] pixels = new byte[width * height * 4];
+        var context = new CpuDrawingContext(pixels, width, height, width * 4, provider);
+        using (context.BeginControl(new LogicalBounds(0, 0, width, height)))
+            context.DrawText("A", "Noto Sans", 20, new RgbaColor(200, 100, 50, 96),
+                new LogicalBounds(0, 0, width, height));
+
+        byte[][] inkPixels = Enumerable.Range(0, width * height)
+            .Select(index => pixels.AsSpan(index * 4, 4).ToArray())
+            .Where(pixel => pixel[3] != 0)
+            .ToArray();
+        Assert.That(inkPixels, Is.Not.Empty);
+        Assert.That(inkPixels.All(pixel => pixel[3] <= 96), Is.True,
+            "glyph coverage multiplies the authored text alpha");
+        Assert.That(inkPixels.All(pixel => pixel[0] <= pixel[3] && pixel[1] <= pixel[3] && pixel[2] <= pixel[3]), Is.True,
+            "glyph channels remain premultiplied by the resulting alpha");
     }
 
     private sealed class CountingIcon : IconImage
@@ -563,7 +646,7 @@ public sealed class CpuEditorRasterTests
         internal override double AspectRatio => 4;
 
         internal override DecodedRasterImage Resolve(int pixelWidth, int pixelHeight,
-            RgbColor foreground, bool tintWithCurrentColor)
+            RgbaColor foreground, bool tintWithCurrentColor)
         {
             ResolveCount++;
             LastWidth = pixelWidth;
@@ -680,8 +763,8 @@ public sealed class CpuEditorRasterTests
         Assert.That(editor.Geometry.TryLocate(editor.Caret, out int line, out double x, out _, out _, editor.CaretVisualLine), Is.True);
         int pixelX = (int)Math.Clamp(Math.Round(editor.Bounds.X - editor.ScrollX + x), editor.Bounds.X, editor.Bounds.X + editor.Bounds.Width - 1);
         int pixelY = (int)Math.Round(editor.Bounds.Y - editor.ScrollY + line * editor.Geometry.LineHeight + 1);
-        RgbColor ink = editor.CaretColour ?? editor.Colour;
-        Assert.That(Pixel(pixels, width, pixelX, pixelY), Is.EqualTo(new byte[] { ink.B, ink.G, ink.R, 255 }), "caret ink is present at the captured caret position");
+        RgbaColor ink = editor.CaretColour ?? editor.Colour;
+        Assert.That(Pixel(pixels, width, pixelX, pixelY), Is.EqualTo(new byte[] { ink.B, ink.G, ink.R, ink.A }), "caret ink is present at the captured caret position");
     }
 
     private static void AssertSelectionPixel(byte[] pixels, int width, VulkanTextEditor editor)

@@ -2,6 +2,7 @@ using System;
 using System.Linq;
 using Gubb.Controls;
 using Gubb.Hosting;
+using Gubb.Themes;
 
 namespace Gubb.Playground;
 
@@ -14,6 +15,10 @@ internal sealed partial class CombinedThemesFormSample
     internal CombinedThemesFormSample(bool includeMessageBoxTestAction, bool captionThemeSwitchTestProof = false)
         : this()
     {
+        _themes = [.. _themes, ("Gubb Dark (Modern)", SuppliedThemes.GubbDarkModern)];
+        _controls.GalleryThemeSelect.ReplaceOptions(
+            _themes.Select(theme => new DropDownOption(theme.Name, theme.Name)), _themeIndex);
+
         _captionThemeSwitchTestProof = captionThemeSwitchTestProof;
         SetPlaygroundProofIds();
 

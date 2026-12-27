@@ -41,6 +41,8 @@ internal sealed record PlaygroundSample(string Mode, string Name, string Options
         new("--textarea", "Textarea form", "standalone; embedded compiled sample", "layout", true, true, true, "Textarea form"),
         new("--css-transitions-form", "CSS transitions and finite keyframes", "[--renderer vulkan|gdi]", "layout", true, true, true,
             "CSS transitions with a finite C#-triggered save-status animation", "[--renderer vulkan|gdi]", "standalone"),
+        new("--css-blur-form", "CSS control and backdrop blur", "Win32 [--renderer vulkan|gdi|software|opengl|d3d11|d3d12], Wayland [--renderer software|opengl|vulkan]", "layout", true, true, true,
+            "Compare blur on a control with blur on its in-window backdrop", "[--renderer vulkan|gdi|software|opengl|d3d11|d3d12]", "[--renderer software|opengl|vulkan]"),
         new("--theme-form", "Theme form", "standalone", "themes", true, true, true, "Theme form"),
         new("--text-editor-themes", "Text editor themes", "standalone", "themes", true, true, true, "Text editor themes"),
         new("--supplied-themes", "Supplied theme gallery", "standalone", "themes", true, true, true, "Supplied theme gallery"),

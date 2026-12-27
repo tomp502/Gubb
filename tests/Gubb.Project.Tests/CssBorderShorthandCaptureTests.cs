@@ -49,7 +49,7 @@ internal sealed class CssBorderShorthandCaptureTests
         UiElement precedence = Find("precedence");
         UiElement local = Find("local");
         UiElement parent = Find("parent");
-        RgbColor inherited = new(0x12, 0x34, 0x56);
+        RgbaColor inherited = new(0x12, 0x34, 0x56, 255);
 
         AssertEdge(Capture(widthFirst).Left, 2, inherited, "width then style");
         AssertEdge(Capture(styleFirst).Bottom, 3, inherited, "style then width");
@@ -60,7 +60,7 @@ internal sealed class CssBorderShorthandCaptureTests
         AssertEdge(precedenceBox.Right, 2, new RgbColor(0xfe, 0xdc, 0xba), "stronger side colour remains independent");
         AssertEdge(precedenceBox.Bottom, 2, new RgbColor(0xab, 0xcd, 0xef), "left reset does not change the bottom");
 
-        RgbColor updatedParentColour = new(0x20, 0x40, 0x60);
+        RgbaColor updatedParentColour = new(0x20, 0x40, 0x60, 255);
         parent.LocalStyle.Set(StyleProperties.Color, updatedParentColour);
         resolver.Update(root);
         AssertEdge(Capture(widthFirst).Left, 2, updatedParentColour, "inherited colour after parent update");
@@ -70,7 +70,7 @@ internal sealed class CssBorderShorthandCaptureTests
         AssertEdge(updatedPrecedence.Right, 2, new RgbColor(0xfe, 0xdc, 0xba), "right stronger colour stays fixed");
         AssertEdge(updatedPrecedence.Bottom, 2, new RgbColor(0xab, 0xcd, 0xef), "bottom explicit colour stays fixed");
 
-        RgbColor localColour = new(0x70, 0x50, 0x30);
+        RgbaColor localColour = new(0x70, 0x50, 0x30, 255);
         local.LocalStyle.Set(StyleProperties.Color, localColour);
         resolver.Update(root);
         CapturedBoxDecoration localDecoration = Capture(local);
@@ -113,11 +113,14 @@ internal sealed class CssBorderShorthandCaptureTests
             "A rejected substituted shorthand must not leave part of the earlier border colour applied.");
     }
 
-    private static void AssertEdge(CapturedBorderEdge edge, double width, RgbColor colour, string context)
+    private static void AssertEdge(CapturedBorderEdge edge, double width, RgbaColor colour, string context)
     {
         Assert.That(edge.Width, Is.EqualTo(width), context + " width");
         Assert.That(edge.Colour, Is.EqualTo(colour), context + " captured colour");
     }
+
+    private static void AssertEdge(CapturedBorderEdge edge, double width, RgbColor colour, string context) =>
+        AssertEdge(edge, width, new RgbaColor(colour.R, colour.G, colour.B, byte.MaxValue), context);
 
     private static CompiledUiDescription RoundTrip(CompiledUiDescription description)
     {

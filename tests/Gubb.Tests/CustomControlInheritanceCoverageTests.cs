@@ -11,6 +11,14 @@ namespace Gubb.Tests;
 public sealed class CustomControlInheritanceCoverageTests
 {
     [Test]
+    public void Extension_style_capture_uses_opaque_black_when_no_effective_colour_is_set()
+    {
+        var element = new UiElement();
+
+        Assert.That(element.CaptureExtensionStyles().Color, Is.EqualTo(new RgbaColor(0, 0, 0, 255)));
+    }
+
+    [Test]
     public void Derived_button_hook_controls_public_notification_order_without_suppressing_press_retirement()
     {
         var order = new List<string>();

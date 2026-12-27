@@ -1,4 +1,5 @@
 using Gubb.Controls;
+using Gubb.Drawing;
 using Gubb.Layout;
 using Gubb.Styling;
 using Gubb.Ui;
@@ -428,7 +429,7 @@ public sealed class FixedLeafFlexRowCoverageTests
     }
 
     private static TextContentMetrics MeasureText(string text, string? fontFamily, double fontSize, bool wrap,
-        FontWeight weight = FontWeight.Normal, object? fontFamilyRequestIdentity = null, bool includeBaseline = false)
+        FontWeight weight = default, object? fontFamilyRequestIdentity = null, bool includeBaseline = false, TextSpacing spacing = default)
     {
         double width = text.Length * fontSize * 0.5;
         return new TextContentMetrics(width, width, fontSize * 1.2);

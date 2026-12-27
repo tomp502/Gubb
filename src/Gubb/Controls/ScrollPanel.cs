@@ -227,12 +227,12 @@ public partial class ScrollPanel : UiElement
         return null;
     }
 
-    internal override LogicalBounds ClipOwnedLayoutChildren(LogicalBounds contentBounds, LogicalBounds inheritedClip)
+    internal override LogicalBounds? GetOwnedLayoutChildClip(LogicalBounds contentBounds)
     {
         if (_fixedViewportHeight is null && _horizontalScrollBar is not null)
-            return inheritedClip.Intersect(contentBounds);
+            return contentBounds;
 
-        return inheritedClip;
+        return null;
     }
 
     internal bool OwnsVerticalChildPair(UiElement parent, UiElement child)

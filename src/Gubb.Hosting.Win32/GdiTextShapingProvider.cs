@@ -33,8 +33,9 @@ internal sealed class GdiTextShapingProvider : ITextShapingProvider
     private nint _dc;
     private readonly GdiTextNativeOperations _native;
     private readonly GdiFontFamilyResolver _families;
-    private readonly Dictionary<(string? Family, FontWeight Weight), int> _faceIds = new(FaceKeyComparer.Instance);
-    private readonly List<Face> _faces = [];
+    private readonly string _defaultFamily;
+    private readonly Dictionary<(string Family, FontWeight Weight), int> _faceIds = new(FaceKeyComparer.Instance);
+    private readonly List<ResolvedFontFace> _faces = [];
     private readonly Dictionary<FontKey, FontEntry> _fonts = [];
     private readonly Queue<FontKey> _fontOrder = [];
     private readonly Dictionary<Analysis, ushort> _analysisIds = [];
@@ -53,6 +54,7 @@ internal sealed class GdiTextShapingProvider : ITextShapingProvider
     {
         if (referenceDc == 0) throw new ArgumentException("A compatible reference DC is required.", nameof(referenceDc));
         _families = families ?? throw new ArgumentNullException(nameof(families));
+        _defaultFamily = GdiTextPainter.GetMessageFont(96).FaceName;
         _native = native ?? new GdiTextNativeOperations();
         _dc = _native.CreateCompatibleDC(referenceDc);
         if (_dc == 0) throw LastError("CreateCompatibleDC failed for native text shaping.");
@@ -136,21 +138,24 @@ internal sealed class GdiTextShapingProvider : ITextShapingProvider
             return false;
         }
 
-        FontWeight[] requiredWeights = needsBold && weight == FontWeight.Normal
-            ? [FontWeight.Normal, FontWeight.Bold] : [weight];
-        int newFaces = requiredWeights.Count(required => !_faceIds.ContainsKey((resolvedFamily, required)));
-        if (_faces.Count + newFaces > MaximumFaces)
-        {
-            error = $"The GDI text session uses {_faces.Count} of 32 retained font faces; selecting '{resolvedFamily}' needs {newFaces} new face(s).";
-            return false;
-        }
-
         try
         {
             int size = (int)requestedSize26;
-            foreach (FontWeight required in requiredWeights)
+            FontWeight[] requiredWeights = needsBold && weight.Value != FontWeight.Bold.Value
+                ? [weight, FontWeight.Bold] : [weight];
+            ResolvedFontFace[] requiredFaces = requiredWeights
+                .Select(required => _families.ResolveWeight(_dc, resolvedFamily, required))
+                .ToArray();
+            int newFaces = requiredFaces.Distinct().Count(face => !_faceIds.ContainsKey((face.Family, face.Weight)));
+            if (_faces.Count + newFaces > MaximumFaces)
             {
-                int faceId = ResolveExactFaceId(resolvedFamily, required);
+                error = $"The GDI text session uses {_faces.Count} of 32 retained font faces; selecting '{resolvedFamily}' needs {newFaces} new face(s).";
+                return false;
+            }
+
+            foreach (ResolvedFontFace required in requiredFaces)
+            {
+                int faceId = ResolveFaceId(required);
                 ShapeResolved(" ", size, faceId);
             }
             canonicalFamily = resolvedFamily;
@@ -163,50 +168,40 @@ internal sealed class GdiTextShapingProvider : ITextShapingProvider
         }
     }
 
-    private int ResolveExactFaceId(string canonicalFamily, FontWeight weight)
-    {
-        if (!_families.IsFamilyAvailable(_dc, canonicalFamily))
-            throw new NotSupportedException($"The GDI font family '{canonicalFamily}' is no longer available.");
-        var key = (canonicalFamily, weight);
-        if (_faceIds.TryGetValue(key, out int existing)) return existing;
-        if (_faces.Count == MaximumFaces)
-            throw new NotSupportedException("A GDI text session can retain at most 32 resolved font faces.");
-        int id = _faces.Count + 1;
-        _faces.Add(new Face(canonicalFamily, weight));
-        _faceIds.Add(key, id);
-        return id;
-    }
-
     internal void AdoptFontForCleanupCheck(nint handle, nint scriptCache)
     {
         VerifyOwnerThread();
         if (handle == 0) throw new ArgumentException("A font handle is required.", nameof(handle));
-        var key = new FontKey(-_fonts.Count - 1, 1, 96);
+        var key = new FontKey(-_fonts.Count - 1, 1, 96, Italic: false);
         _fonts.Add(key, new FontEntry(handle) { ScriptCache = scriptCache });
     }
 
-    public int ResolveFaceId(string? fontFamily, FontWeight weight = FontWeight.Normal)
+    public int ResolveFaceId(string? fontFamily, FontWeight weight = default)
     {
         VerifyAccess();
-        if (!Enum.IsDefined(weight)) throw new ArgumentOutOfRangeException(nameof(weight));
-        string? resolved = _families.Resolve(_dc, fontFamily, _familyRequestIdentity);
-        var key = (resolved, weight);
+        ResolvedFontFace resolved = _families.ResolveFace(_dc, fontFamily, weight, _familyRequestIdentity, _defaultFamily);
+        return ResolveFaceId(resolved);
+    }
+
+    private int ResolveFaceId(ResolvedFontFace resolved)
+    {
+        var key = (resolved.Family, resolved.Weight);
         if (_faceIds.TryGetValue(key, out int face)) return face;
         if (_faces.Count == MaximumFaces)
             throw new NotSupportedException("A GDI text session can retain at most 32 resolved font faces.");
         int id = _faces.Count + 1;
-        _faces.Add(new Face(resolved, weight));
+        _faces.Add(resolved);
         _faceIds.Add(key, id);
         return id;
     }
 
-    public ShapedText Shape(string text, int size26Dot6, string? fontFamily = null, FontWeight weight = FontWeight.Normal)
+    public ShapedText Shape(string text, int size26Dot6, string? fontFamily = null, FontWeight weight = default)
     {
         VerifyText(text, size26Dot6);
         return ShapeResolved(text, size26Dot6, ResolveFaceId(fontFamily, weight));
     }
 
-    public ShapedText ShapeLeftToRight(string text, int size26Dot6, string? fontFamily = "JetBrains Mono", FontWeight weight = FontWeight.Normal)
+    public ShapedText ShapeLeftToRight(string text, int size26Dot6, string? fontFamily = "JetBrains Mono", FontWeight weight = default)
     {
         VerifyText(text, size26Dot6);
         return ShapeResolved(text, size26Dot6, ResolveFaceId(fontFamily, weight));
@@ -232,7 +227,7 @@ internal sealed class GdiTextShapingProvider : ITextShapingProvider
     }
 
     internal void DrawGlyphs(nint targetDc, uint dpi, ReadOnlySpan<PreparedGlyph> glyphs,
-        double absoluteX, double baselineY, RgbColor colour)
+        double absoluteX, double baselineY, RgbColor colour, bool italic = false)
     {
         VerifyAccess();
         if (targetDc == 0) throw new ArgumentException("A target DC is required.", nameof(targetDc));
@@ -267,7 +262,7 @@ internal sealed class GdiTextShapingProvider : ITextShapingProvider
                 int size = LogicalSize26(first.LogicalFontSize);
                 ushort analysisSlot = (ushort)(first.Index >> 16);
                 if (analysisSlot == 0) throw new InvalidOperationException("A native glyph has no retained SCRIPT_ANALYSIS identity.");
-                FontEntry font = GetFont(face, size, dpi);
+                FontEntry font = GetFont(face, size, dpi, italic);
                 int x = Pixel(currentX, dpi);
                 int baseline = Pixel(baselineY, dpi);
                 SelectFont(targetDc, font.Handle, out nint oldFont);
@@ -287,13 +282,16 @@ internal sealed class GdiTextShapingProvider : ITextShapingProvider
                             end++;
                         }
                         int count = end - cursor;
+                        int previousPixelX = Pixel(currentX, dpi);
                         for (int i = 0; i < count; i++)
                         {
                             PreparedGlyph glyph = glyphs[cursor + i];
                             _drawGlyphs[i] = checked((ushort)(glyph.Index & ushort.MaxValue));
-                            _drawAdvances[i] = Pixel(glyph.XAdvance, dpi);
-                            _drawOffsets[i] = new ScriptGoOffset(Pixel(glyph.XOffset, dpi), Pixel(glyph.YOffset, dpi));
                             currentX += glyph.XAdvance;
+                            int nextPixelX = Pixel(currentX, dpi);
+                            _drawAdvances[i] = nextPixelX - previousPixelX;
+                            previousPixelX = nextPixelX;
+                            _drawOffsets[i] = new ScriptGoOffset(Pixel(glyph.XOffset, dpi), Pixel(glyph.YOffset, dpi));
                         }
                         Analysis analysis = _analyses[analysisSlot];
                         int hr = ScriptTextOut(targetDc, ref font.ScriptCache, x, baseline, 0, 0,
@@ -434,23 +432,24 @@ internal sealed class GdiTextShapingProvider : ITextShapingProvider
         finally { RestoreFont(_dc, oldFont); }
     }
 
-    private FontEntry GetFont(int faceId, int size26Dot6) => GetFont(faceId, size26Dot6, _dpi);
+    private FontEntry GetFont(int faceId, int size26Dot6) => GetFont(faceId, size26Dot6, _dpi, italic: false);
 
-    private FontEntry GetFont(int faceId, int size26Dot6, uint dpi)
+    private FontEntry GetFont(int faceId, int size26Dot6, uint dpi, bool italic)
     {
         if (faceId <= 0 || faceId > _faces.Count) throw new ArgumentOutOfRangeException(nameof(faceId));
-        var key = new FontKey(faceId, size26Dot6, dpi);
+        var key = new FontKey(faceId, size26Dot6, dpi, italic);
         if (_fonts.TryGetValue(key, out FontEntry? found)) return found;
         if (_fonts.Count == MaximumFontEntries) EvictOldestFont();
-        Face face = _faces[faceId - 1];
-        NativeMethods.LogFont logFont = face.Family is null ? GetMessageFont(dpi) : new NativeMethods.LogFont
+        ResolvedFontFace face = _faces[faceId - 1];
+        NativeMethods.LogFont logFont = new()
         {
             FaceName = face.Family,
             CharacterSet = 1
         };
         logFont.Height = -ScaleLogicalPixels(size26Dot6 / 64d, dpi);
         logFont.Width = 0;
-        logFont.Weight = (int)face.Weight;
+        logFont.Weight = (int)face.Weight.Value;
+        logFont.Italic = italic ? (byte)1 : (byte)0;
         logFont.Quality = 0;
         nint handle = NativeMethods.CreateFontIndirectW(ref logFont);
         if (handle == 0) throw LastError("CreateFontIndirectW failed for native text shaping.");
@@ -512,31 +511,6 @@ internal sealed class GdiTextShapingProvider : ITextShapingProvider
             !double.IsFinite(lineHeight) || lineHeight <= 0)
             throw new NotSupportedException("The selected GDI font returned invalid text line metrics.");
         return new TextBaselineMetrics(ascent, centered, lineHeight);
-    }
-
-    private static NativeMethods.LogFont GetMessageFont(uint dpi)
-    {
-        NativeMethods.NonClientMetrics metrics = NewMetrics();
-        bool found = false;
-        try { found = SystemParametersInfoForDpi(NativeMethods.SpiGetNonClientMetrics, metrics.Size, ref metrics, 0, dpi); }
-        catch (EntryPointNotFoundException) { }
-        if (!found)
-        {
-            metrics = NewMetrics();
-            if (!NativeMethods.SystemParametersInfoW(NativeMethods.SpiGetNonClientMetrics, metrics.Size, ref metrics, 0))
-                return new NativeMethods.LogFont { FaceName = "Segoe UI", CharacterSet = 1 };
-        }
-        return metrics.MessageFont;
-    }
-
-    private static NativeMethods.NonClientMetrics NewMetrics()
-    {
-        var empty = new NativeMethods.LogFont { FaceName = string.Empty };
-        return new NativeMethods.NonClientMetrics
-        {
-            Size = (uint)Marshal.SizeOf<NativeMethods.NonClientMetrics>(),
-            CaptionFont = empty, SmallCaptionFont = empty, MenuFont = empty, StatusFont = empty, MessageFont = empty
-        };
     }
 
     private static void SelectFont(nint dc, nint font, out nint previous)
@@ -623,19 +597,18 @@ internal sealed class GdiTextShapingProvider : ITextShapingProvider
     internal static int FreeScriptCache(ref nint cache) => ScriptFreeCache(ref cache);
     private static COMException ScriptCacheFailure(string message, int hresult) => new(message, hresult);
 
-    private sealed record Face(string? Family, FontWeight Weight);
-    private sealed class FaceKeyComparer : IEqualityComparer<(string? Family, FontWeight Weight)>
+    private sealed class FaceKeyComparer : IEqualityComparer<(string Family, FontWeight Weight)>
     {
         internal static FaceKeyComparer Instance { get; } = new();
 
-        public bool Equals((string? Family, FontWeight Weight) x, (string? Family, FontWeight Weight) y) =>
+        public bool Equals((string Family, FontWeight Weight) x, (string Family, FontWeight Weight) y) =>
             x.Weight == y.Weight && StringComparer.OrdinalIgnoreCase.Equals(x.Family, y.Family);
 
-        public int GetHashCode((string? Family, FontWeight Weight) value) =>
-            HashCode.Combine(value.Family is null ? 0 : StringComparer.OrdinalIgnoreCase.GetHashCode(value.Family), value.Weight);
+        public int GetHashCode((string Family, FontWeight Weight) value) =>
+            HashCode.Combine(StringComparer.OrdinalIgnoreCase.GetHashCode(value.Family), value.Weight);
     }
     private sealed class FontEntry(nint handle) { internal nint Handle { get; set; } = handle; internal nint ScriptCache; }
-    private readonly record struct FontKey(int FaceId, int Size26Dot6, uint Dpi);
+    private readonly record struct FontKey(int FaceId, int Size26Dot6, uint Dpi, bool Italic);
     private readonly record struct ShapeKey(string Text, int Size26Dot6, int FaceId, uint Dpi);
     [StructLayout(LayoutKind.Sequential)] private readonly record struct Analysis(ushort ScriptAndFlags, ushort State);
     [StructLayout(LayoutKind.Sequential)] private struct ScriptItem { internal int CharPosition; internal Analysis Analysis; }
@@ -664,8 +637,5 @@ internal sealed class GdiTextShapingProvider : ITextShapingProvider
     [DllImport("usp10.dll")] private static extern int ScriptFreeCache(ref nint cache);
     [DllImport("gdi32.dll", EntryPoint = "GetTextMetricsW", ExactSpelling = true, SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)] private static extern bool GetTextMetricsW(nint dc, out TextMetric metrics);
-    [DllImport("user32.dll", EntryPoint = "SystemParametersInfoForDpi", SetLastError = true)]
-    [return: MarshalAs(UnmanagedType.Bool)] private static extern bool SystemParametersInfoForDpi(uint action,
-        uint parameter, ref NativeMethods.NonClientMetrics metrics, uint update, uint dpi);
     [DllImport("gdi32.dll", SetLastError = true)] private static extern uint SetTextAlign(nint dc, uint alignment);
 }
