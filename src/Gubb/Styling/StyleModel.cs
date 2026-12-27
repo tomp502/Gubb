@@ -1098,6 +1098,10 @@ public sealed class InlineStyle
                 if (declaration is IStyleDeclaration typed) yield return typed;
         }
     }
+    internal IReadOnlyList<object> InternalDeclarations
+    {
+        get { _verify?.Invoke(); return _declarations; }
+    }
     internal void SetOwner(Action? changed, Action? verify) { _changed = changed; _verify = verify; }
 
     internal void AddAuthored(AuthoredCssDeclaration declaration)

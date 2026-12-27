@@ -132,7 +132,7 @@ public sealed class StyleResolver
         Dictionary<string, ComputedCustomValue>? customValues,
         Dictionary<AuthoredCssDeclaration, ShorthandResolution>? shorthandResults,
         IEffectiveStyle? stagedDisplay, List<StyleResolutionDiagnostic>? displayDiagnostics,
-        bool displayDiagnosticsTruncated, bool resolve)
+        bool displayDiagnosticsTruncated)
     {
         internal UiNode Node { get; } = node;
         internal CascadeWinners? Winners { get; } = winners;
@@ -141,15 +141,17 @@ public sealed class StyleResolver
         internal IEffectiveStyle? StagedDisplay { get; } = stagedDisplay;
         internal List<StyleResolutionDiagnostic>? DisplayDiagnostics { get; } = displayDiagnostics;
         internal bool DisplayDiagnosticsTruncated { get; } = displayDiagnosticsTruncated;
-        internal bool Resolve { get; } = resolve;
     }
     private sealed record HostedPassInput(HashSet<IStyleProperty> Properties,
         List<ActiveRule> FrameworkRules, List<ActiveRule> ThemeRules, List<ActiveRule> AuthorRules,
         ThemeAppearance Appearance, IReadOnlyList<UiNode> Nodes,
-        IReadOnlyDictionary<UiNode, HostedNodeWork> WorkByNode,
+        IReadOnlyList<HostedNodeWork> Works,
         ResolutionBudget Budget,
         bool HasInlineAuthoredDeclarations, bool PreviousWasParticipating,
-        IReadOnlyList<UiElement> BoundariesToClear, bool RegionScoped, UiElement? Region);
+        IReadOnlyList<UiElement> BoundariesToClear, bool RegionScoped, UiElement? Region,
+        bool PendingShortcut,
+        (IStyleProperty Property, StyleEffect? FixedEffect)[] ResolutionProperties,
+        HashSet<IStyleProperty> SafeLocalGeometryProperties);
     private StyleReuseSnapshot? _previousSuccessfulSnapshot;
     private sealed record ShorthandResolution(bool Valid, Dictionary<string, (StyleKeyword Keyword, object? Value)> Values, string? Reason);
     private sealed class CascadeWinners
@@ -217,10 +219,6 @@ public sealed class StyleResolver
         return UpdateCore(root, viewportWidth, viewportHeight);
     }
 
-    internal bool UpdateForStateChanges(UiRoot root, double? viewportWidth, double? viewportHeight,
-        IReadOnlySet<UiElement> pendingElements) =>
-        UpdateCore(root, viewportWidth, viewportHeight, null, null, pendingElements);
-
     internal bool HasCurrentParticipatingSnapshot(UiRoot root, double? viewportWidth, double? viewportHeight)
     {
         root.VerifyOwnerThread();
@@ -276,7 +274,6 @@ public sealed class StyleResolver
         var customByElement = new Dictionary<UiElement, Dictionary<string, ComputedCustomValue>>(ReferenceEqualityComparer.Instance);
         var stagedDisplayByElement = new Dictionary<UiElement, IEffectiveStyle>(ReferenceEqualityComparer.Instance);
         var works = new List<HostedNodeWork>();
-        var reachedNodes = new List<UiNode>();
         bool hasInlineAuthoredDeclarations = false;
         var boundariesToClear = new List<UiElement>();
 
@@ -290,14 +287,14 @@ public sealed class StyleResolver
                 previousSnapshot.ViewportHeight, viewportWidth, viewportHeight) && !root.HasOrdinaryStyleDiagnostics;
         if (!canUseSnapshot) previousSnapshot = null;
 
-        List<UiNode>? storedWalk = null;
-        if (previousSnapshot is not null && pendingElements is { Count: > 0 })
-            TryCollectParticipatingNodes(root, previousSnapshot, out storedWalk);
-        bool pendingShortcut = pendingElements is { Count: > 0 } && previousSnapshot is not null &&
-            storedWalk is not null && !HasStateDependentDisplay(authorRules, themeRules, frameworkRules) &&
-            !storedWalk.Any(node => node is UiElement element && element.InlineStyle.AuthoredCssDeclarations.Count != 0) &&
-            CanResolvePendingElements(previousSnapshot, root, storedWalk.ToArray(), viewportWidth, viewportHeight,
+        List<UiNode>? pendingNodes = null;
+        bool pendingEligible = pendingElements is { Count: > 0 } && previousSnapshot is not null &&
+            !HasStateDependentDisplay(authorRules, themeRules, frameworkRules) &&
+            CanResolvePendingElements(previousSnapshot, root, viewportWidth, viewportHeight,
                 pendingElements, frameworkRules);
+        bool pendingShortcut = pendingEligible &&
+            TryCollectParticipatingNodes(root, previousSnapshot!, out pendingNodes, pendingElements);
+        List<UiNode> reachedNodes = pendingShortcut ? pendingNodes! : [];
         bool regionPathValid = requestedRegion is not null && previousSnapshot is not null &&
             CanUseHostedRegionPath(root, requestedRegion, previousSnapshot);
         bool useRegion = regionPathValid && requestedRegion is { Parent: { } regionParent } &&
@@ -310,29 +307,20 @@ public sealed class StyleResolver
         if (!pendingShortcut) pendingElements = null;
         if (!useRegion) requestedRegion = null;
 
-        var stack = new Stack<UiNode>();
-        stack.Push(requestedRegion ?? root);
-        while (stack.Count != 0)
+        Stack<UiNode>? stack = pendingShortcut ? null : new Stack<UiNode>();
+        stack?.Push(requestedRegion ?? root);
+        int pendingNodeIndex = 0;
+        while (pendingShortcut ? pendingNodeIndex < reachedNodes.Count : stack!.Count != 0)
         {
-            UiNode node = stack.Pop();
+            UiNode node = pendingShortcut ? reachedNodes[pendingNodeIndex++] : stack!.Pop();
             if (node.OwnerThreadId != root.OwnerThreadId || node.IsDisposed || node.IsDetaching)
                 throw new InvalidOperationException("A participating style node is no longer current on the root's owner thread.");
-            bool resolveNode = !pendingShortcut || IsWithinAny(pendingElements!, node);
-            if (!resolveNode)
-            {
-                reachedNodes.Add(node);
-                IEffectiveStyle? storedDisplay = node is UiElement stableElement &&
-                    TryGetUnderlying(stableElement, LayoutProperties.Display, out IEffectiveStyle value) ? value : null;
-                works.Add(new HostedNodeWork(node, null, null, null, storedDisplay, null, false, false));
-                if (storedDisplay is null || !Equals(storedDisplay.ValueUntyped, LayoutDisplay.None)) PushChildren(stack, node);
-                continue;
-            }
 
-            reachedNodes.Add(node);
+            if (!pendingShortcut) reachedNodes.Add(node);
             CollectNodeProperties(node, properties, ref hasInlineAuthoredDeclarations);
             if (node is not UiElement element)
             {
-                works.Add(new HostedNodeWork(node, null, null, null, null, null, false, true));
+                works.Add(new HostedNodeWork(node, null, null, null, null, null, false));
                 continue;
             }
 
@@ -356,7 +344,7 @@ public sealed class StyleResolver
                 ref displayDiagnosticsTruncated, ParentDisplay);
             stagedDisplayByElement[element] = stagedDisplay;
             works.Add(new HostedNodeWork(node, winners, custom, shorthandResults, stagedDisplay,
-                displayDiagnostics, displayDiagnosticsTruncated, true));
+                displayDiagnostics, displayDiagnosticsTruncated));
 
             IEffectiveStyle priorDisplay = default!;
             bool hadPriorDisplay = TryGetUnderlying(element, LayoutProperties.Display, out priorDisplay);
@@ -365,7 +353,7 @@ public sealed class StyleResolver
                 if (!previousWasParticipating || !hadPriorDisplay || !Equals(priorDisplay.ValueUntyped, LayoutDisplay.None))
                     boundariesToClear.Add(element);
             }
-            else PushChildren(stack, node);
+            else if (!pendingShortcut) PushChildren(stack!, node);
         }
 
         if (properties.Contains(LayoutProperties.Gap))
@@ -374,16 +362,24 @@ public sealed class StyleResolver
             properties.Add(LayoutProperties.ColumnGap);
         }
         var resolutionProperties = GetResolutionProperties(properties);
+        if (pendingShortcut && previousSnapshot is not null &&
+            !SamePropertySequence(previousSnapshot.Properties, resolutionProperties))
+            return UpdateHostedCore(root, viewportWidth, viewportHeight, null,
+                previousParticipationOverride: previousWasParticipating);
         if (useRegion && requestedRegion is { } discoveredRegion &&
-            !CanResolveRegion(root, reachedNodes.ToArray(), discoveredRegion, properties, resolutionProperties,
+            !CanResolveRegion(root, reachedNodes, discoveredRegion, properties, resolutionProperties,
                 authorRules, themeRules, frameworkRules, hasInlineAuthoredDeclarations, participating: true))
             return UpdateHostedCore(root, viewportWidth, viewportHeight, null,
                 previousParticipationOverride: previousWasParticipating);
-        var workByNode = new Dictionary<UiNode, HostedNodeWork>(ReferenceEqualityComparer.Instance);
-        foreach (HostedNodeWork work in works) workByNode.Add(work.Node, work);
+        if (pendingShortcut && previousSnapshot is not null &&
+            !ArePendingWorksCurrent(root, previousSnapshot, works))
+            return UpdateHostedCore(root, viewportWidth, viewportHeight, null,
+                previousParticipationOverride: previousWasParticipating);
         var input = new HostedPassInput(properties, frameworkRules, themeRules, authorRules, appearance,
-            reachedNodes, workByNode, budgets, hasInlineAuthoredDeclarations, previousWasParticipating,
-            boundariesToClear, useRegion, useRegion ? requestedRegion : null);
+            reachedNodes, works, budgets, hasInlineAuthoredDeclarations, previousWasParticipating,
+            boundariesToClear, useRegion, useRegion ? requestedRegion : null,
+            pendingShortcut, resolutionProperties,
+            pendingShortcut ? previousSnapshot!.SafeLocalGeometryProperties : GetSafeLocalGeometryProperties(authorSheets, themeSheets, reachedNodes));
         return UpdateCore(root, viewportWidth, viewportHeight,
             useRegion ? requestedRegion : null, useRegion ? reuseCandidates : null,
             pendingShortcut ? pendingElements : null, input, hasContainerWidthConditions: false);
@@ -585,7 +581,7 @@ public sealed class StyleResolver
         layoutViewportWidth ??= viewportWidth;
         if (!viewportWidth.HasValue || !viewportHeight.HasValue)
             VerifyViewportDimensions(authorSheets.Concat(themeSheets), viewportWidth, viewportHeight);
-        var nodes = hostedInput?.Nodes.ToArray() ?? Walk(root).ToArray();
+        IReadOnlyList<UiNode> nodes = hostedInput?.Nodes ?? Walk(root).ToArray();
         if (containerQueryPass)
         {
             requestedRegion = null;
@@ -616,16 +612,10 @@ public sealed class StyleResolver
             properties.Add(LayoutProperties.ColumnGap);
         }
 
-        var resolutionProperties = properties.Select(property =>
-        {
-            Type type = property.GetType();
-            // Only StyleProperty<T> guarantees immutable metadata without callbacks.
-            StyleEffect? fixedEffect = type.IsConstructedGenericType && type.GetGenericTypeDefinition() == typeof(StyleProperty<>)
-                ? property.Effect : null;
-            return (Property: property, FixedEffect: fixedEffect);
-        }).OrderBy(item => ReferenceEquals(item.Property, StyleProperties.FontSize) ? 0 : 1).ToArray();
+        var resolutionProperties = hostedInput?.ResolutionProperties ?? GetResolutionProperties(properties);
         passTiming?.SetStage(UiBenchmarkTrace.StylePassStage.SnapshotProof);
-        HashSet<IStyleProperty> safeLocalGeometryProperties = GetSafeLocalGeometryProperties(authorSheets, themeSheets, nodes);
+        HashSet<IStyleProperty> safeLocalGeometryProperties = hostedInput?.SafeLocalGeometryProperties ??
+            GetSafeLocalGeometryProperties(authorSheets, themeSheets, nodes);
         StyleSheet[] authorSheetSnapshot = authorSheets.ToArray();
         StyleSheet[] themeSheetSnapshot = themeSheets.ToArray();
         IStyleProperty[] propertySnapshot = resolutionProperties.Select(item => item.Property).ToArray();
@@ -644,12 +634,14 @@ public sealed class StyleResolver
         }
         else if (previousSnapshot is not null && !CanReuseSnapshot(previousSnapshot, root, viewportWidth, viewportHeight,
             authorSheetSnapshot, themeSheetSnapshot, propertySnapshot, cacheEligible, participating: false)) previousSnapshot = null;
-        bool resolvePendingElements = pendingElements is { Count: > 0 } && requestedRegion is null &&
-            previousSnapshot is not null && CanResolvePendingElements(previousSnapshot, root, nodes,
-                viewportWidth, viewportHeight, pendingElements, frameworkRules);
-        Dictionary<UiNode, NodeStyleSnapshot>? stagedNodeSnapshots = null;
+        bool resolvePendingElements = hostedInput?.PendingShortcut == true ||
+            pendingElements is { Count: > 0 } && requestedRegion is null &&
+            previousSnapshot is not null && CanResolvePendingElements(previousSnapshot, root,
+                viewportWidth, viewportHeight, pendingElements, frameworkRules, nodes);
+        Dictionary<UiNode, NodeStyleSnapshot>? stagedNodeSnapshots = hostedInput?.PendingShortcut == true &&
+            previousSnapshot is not null ? previousSnapshot.Nodes : null;
         bool nodeSetChanged = previousSnapshot is null;
-        UiNode[] resolutionNodes = nodes;
+        IReadOnlyList<UiNode> resolutionNodes = nodes;
         HashSet<UiElement>? reusableRows = null;
         bool regionInputsStable = false;
         UiElement? skippedRow = null;
@@ -657,10 +649,10 @@ public sealed class StyleResolver
         if (requestedRegion is { } region && CanResolveRegion(root, nodes, region, properties, resolutionProperties,
             authorRules, themeRules, frameworkRules, hasInlineAuthoredDeclarations, participatingPass))
         {
-            resolutionNodes = participatingPass ? nodes : Walk(region).ToArray();
+            UiNode[] regionNodes = participatingPass ? nodes.ToArray() : Walk(region).ToArray();
             if (reuseCandidates is { Count: > 0 } &&
                 authorRules.Concat(themeRules).Concat(frameworkRules).All(active => active.Rule.MinWidth is null && active.Rule.ViewportRanges is null &&
-                    active.Rule.Selector.IsStableForGridRows(resolutionNodes)))
+                    active.Rule.Selector.IsStableForGridRows(regionNodes)))
             {
                 reusableRows = new HashSet<UiElement>(reuseCandidates.Count, ReferenceEqualityComparer.Instance);
                 foreach (StructuralReuseCandidate candidate in reuseCandidates)
@@ -671,6 +663,7 @@ public sealed class StyleResolver
                         reusableRows.Add(candidate.Element);
                 regionInputsStable = reusableRows.Count != 0;
             }
+            resolutionNodes = regionNodes;
         }
         var layoutChanged = false;
         var containerWidthLookup = containerQueryPass && layoutViewportWidth is double knownLayoutWidth
@@ -680,8 +673,17 @@ public sealed class StyleResolver
         IEnumerable<UiNode> passNodes = containerQueryPass
             ? WalkContainerQueryPass(root, participatingPass)
             : resolutionNodes;
+        int hostedWorkIndex = 0;
         foreach (UiNode node in passNodes)
         {
+            HostedNodeWork? hostedWork = null;
+            if (hostedInput is not null)
+            {
+                if ((uint)hostedWorkIndex >= (uint)hostedInput.Works.Count ||
+                    !ReferenceEquals(hostedInput.Works[hostedWorkIndex].Node, node))
+                    throw new InvalidOperationException("The participating discovery omitted a reached node.");
+                hostedWork = hostedInput.Works[hostedWorkIndex++];
+            }
             if (resolvePendingElements)
             {
                 if (changedSubtree is not null && !IsWithin(changedSubtree, node)) changedSubtree = null;
@@ -698,13 +700,6 @@ public sealed class StyleResolver
             }
             if (node is UiElement currentElement && reusableRows is { Count: > 0 } && regionInputsStable && reusableRows.Contains(currentElement))
             { skippedRow = currentElement; continue; }
-            HostedNodeWork? hostedWork = null;
-            if (hostedInput is not null)
-            {
-                if (!hostedInput.WorkByNode.TryGetValue(node, out hostedWork))
-                    throw new InvalidOperationException("The participating discovery omitted a reached node.");
-                if (!hostedWork.Resolve) continue;
-            }
             passTiming?.SetStage(UiBenchmarkTrace.StylePassStage.Matching);
             var winners = hostedInput is null
                 ? node is UiElement element ? BuildWinners(element, frameworkRules, themeRules, authorRules,
@@ -866,7 +861,7 @@ public sealed class StyleResolver
         if (cacheEligible && hostedInput?.RegionScoped != true && diagnostics.Count == 0 && !diagnosticsTruncated)
         {
             stagedNodeSnapshots ??= previousSnapshot!.Nodes;
-            if (nodeSetChanged || stagedNodeSnapshots.Count != nodes.Length)
+            if (hostedInput?.PendingShortcut != true && (nodeSetChanged || stagedNodeSnapshots.Count != nodes.Count))
             {
                 if (ReferenceEquals(stagedNodeSnapshots, previousSnapshot?.Nodes))
                     stagedNodeSnapshots = new Dictionary<UiNode, NodeStyleSnapshot>(stagedNodeSnapshots, ReferenceEqualityComparer.Instance);
@@ -916,15 +911,23 @@ public sealed class StyleResolver
         {
             foreach (IStyleProperty property in element.EffectivePropertyKeys)
                 if (!element.IsCssVariableProperty(property)) AddResolutionProperty(properties, property);
-            foreach (IStyleDeclaration declaration in element.InlineStyle.TypedDeclarations)
-                if (!element.IsCssVariableProperty(declaration.PropertyUntyped)) AddResolutionProperty(properties, declaration.PropertyUntyped);
-            foreach (AuthoredCssDeclaration declaration in element.InlineStyle.AuthoredCssDeclarations)
+            IReadOnlyList<object> inlineDeclarations = element.InlineStyle.InternalDeclarations;
+            for (int index = 0; index < inlineDeclarations.Count; index++)
             {
-                hasInlineAuthoredDeclarations = true;
-                if (declaration.Kind == AuthoredCssDeclarationKind.DeferredLonghand && declaration.TargetProperty is { } target)
-                    properties.Add(target);
-                else if (declaration.Kind == AuthoredCssDeclarationKind.DeferredShorthand && declaration.ShorthandTargets is { } targets)
-                    foreach (var shorthandTarget in targets) properties.Add(shorthandTarget.Property);
+                if (inlineDeclarations[index] is IStyleDeclaration typedDeclaration &&
+                    !element.IsCssVariableProperty(typedDeclaration.PropertyUntyped))
+                    AddResolutionProperty(properties, typedDeclaration.PropertyUntyped);
+            }
+            for (int index = 0; index < inlineDeclarations.Count; index++)
+            {
+                if (inlineDeclarations[index] is AuthoredCssDeclaration declaration)
+                {
+                    hasInlineAuthoredDeclarations = true;
+                    if (declaration.Kind == AuthoredCssDeclarationKind.DeferredLonghand && declaration.TargetProperty is { } target)
+                        properties.Add(target);
+                    else if (declaration.Kind == AuthoredCssDeclarationKind.DeferredShorthand && declaration.ShorthandTargets is { } targets)
+                        foreach (var shorthandTarget in targets) properties.Add(shorthandTarget.Property);
+                }
             }
             foreach (var pair in element.LocalStyle.Entries)
                 if (!element.IsCssVariableProperty(pair.Key)) AddResolutionProperty(properties, pair.Key);
@@ -939,11 +942,13 @@ public sealed class StyleResolver
             stack.Push(node.InternalChildren[index]);
     }
 
-    private static bool IsWithinAny(IReadOnlySet<UiElement> ancestors, UiNode node)
+    private static bool SamePropertySequence(IReadOnlyList<IStyleProperty> previous,
+        (IStyleProperty Property, StyleEffect? FixedEffect)[] current)
     {
-        for (UiElement? current = node as UiElement ?? node.Parent; current is not null; current = current.Parent)
-            if (ancestors.Contains(current)) return true;
-        return false;
+        if (previous.Count != current.Length) return false;
+        for (int index = 0; index < current.Length; index++)
+            if (!ReferenceEquals(previous[index], current[index].Property)) return false;
+        return true;
     }
 
     private static bool HasStateDependentDisplay(IEnumerable<ActiveRule> authorRules,
@@ -968,27 +973,38 @@ public sealed class StyleResolver
     };
 
     private static bool TryCollectParticipatingNodes(UiRoot root, StyleReuseSnapshot snapshot,
-        out List<UiNode>? nodes)
+        out List<UiNode>? nodes, IReadOnlySet<UiElement>? pendingElements = null)
     {
         nodes = [];
-        var stack = new Stack<UiNode>();
-        stack.Push(root);
+        int visitedCount = 0;
+        var stack = new Stack<(UiNode Node, bool HasPendingAncestor)>();
+        stack.Push((root, false));
         while (stack.Count != 0)
         {
-            UiNode node = stack.Pop();
-            if (node.OwnerThreadId != root.OwnerThreadId || node.IsDisposed || node.IsDetaching ||
-                !snapshot.Nodes.TryGetValue(node, out NodeStyleSnapshot? stamp) || stamp is null ||
-                !HasSameNodeStamp(node, stamp))
+            (UiNode node, bool hasPendingAncestor) = stack.Pop();
+            bool pendingSubtree = hasPendingAncestor || pendingElements is not null &&
+                node is UiElement pendingElement && pendingElements.Contains(pendingElement);
+            bool isInvalidNode = node.OwnerThreadId != root.OwnerThreadId || node.IsDisposed || node.IsDetaching;
+            if (isInvalidNode || !snapshot.Nodes.TryGetValue(node, out NodeStyleSnapshot? stamp) || stamp is null)
             { nodes = null; return false; }
-            nodes.Add(node);
+            if (!HasSameNodeStamp(node, stamp))
+            { nodes = null; return false; }
+            if (pendingElements is not null && node is UiElement pendingStyled &&
+                (pendingStyled.LocalStyle.Revision != stamp.LocalStyleRevision ||
+                 !InlineDeclarationsAreSupported(pendingStyled.InlineStyle)))
+            { nodes = null; return false; }
+            visitedCount++;
+            if (pendingElements is null || pendingSubtree) nodes.Add(node);
             if (node is UiElement currentElement)
             {
                 if (!TryGetUnderlying(currentElement, LayoutProperties.Display, out IEffectiveStyle display))
                 { nodes = null; return false; }
-                if (!Equals(display.ValueUntyped, LayoutDisplay.None)) PushChildren(stack, node);
+                if (!Equals(display.ValueUntyped, LayoutDisplay.None))
+                    for (int index = node.InternalChildren.Count - 1; index >= 0; index--)
+                        stack.Push((node.InternalChildren[index], pendingSubtree));
             }
         }
-        if (nodes.Count != snapshot.Nodes.Count) { nodes = null; return false; }
+        if (visitedCount != snapshot.Nodes.Count) { nodes = null; return false; }
         return true;
     }
 
@@ -1018,7 +1034,7 @@ public sealed class StyleResolver
     }
 
     private static HashSet<IStyleProperty> GetSafeLocalGeometryProperties(IReadOnlyList<StyleSheet> authorSheets,
-        IReadOnlyList<StyleSheet> themeSheets, UiNode[] nodes)
+        IReadOnlyList<StyleSheet> themeSheets, IReadOnlyList<UiNode> nodes)
     {
         var safe = new HashSet<IStyleProperty>(LocalGeometryProperties, ReferenceEqualityComparer.Instance);
         foreach (StyleSheet sheet in authorSheets.Concat(themeSheets))
@@ -1026,10 +1042,9 @@ public sealed class StyleResolver
                 if (!RemoveInheritedGeometry(declaration, safe)) return new HashSet<IStyleProperty>(ReferenceEqualityComparer.Instance);
         foreach (UiElement element in nodes.OfType<UiElement>())
         {
-            foreach (IStyleDeclaration declaration in element.InlineStyle.TypedDeclarations)
-                if (!RemoveInheritedGeometry(declaration, safe)) return new HashSet<IStyleProperty>(ReferenceEqualityComparer.Instance);
-            if (element.InlineStyle.AuthoredCssDeclarations.Count != 0)
-                return new HashSet<IStyleProperty>(ReferenceEqualityComparer.Instance);
+            foreach (object declaration in element.InlineStyle.InternalDeclarations)
+                if (declaration is not IStyleDeclaration typed || !RemoveInheritedGeometry(typed, safe))
+                    return new HashSet<IStyleProperty>(ReferenceEqualityComparer.Instance);
         }
         return safe;
 
@@ -1054,34 +1069,79 @@ public sealed class StyleResolver
             snapshot.ViewportWidth, snapshot.ViewportHeight, viewportWidth, viewportHeight) &&
         SameReferences(snapshot.Properties, properties);
 
-    private static bool CanResolvePendingElements(StyleReuseSnapshot snapshot, UiRoot root, UiNode[] nodes,
+    private static bool CanResolvePendingElements(StyleReuseSnapshot snapshot, UiRoot root,
         double? viewportWidth, double? viewportHeight, IReadOnlySet<UiElement> pendingElements,
-        IReadOnlyList<ActiveRule> frameworkRules)
+        IReadOnlyList<ActiveRule> frameworkRules, IReadOnlyList<UiNode>? nodes = null)
     {
         if (snapshot.ViewportWidth != viewportWidth || snapshot.ViewportHeight != viewportHeight ||
-            snapshot.Nodes.Count != nodes.Length || root.StyleSheets.Concat(root.ThemeStyleSheets).SelectMany(sheet => sheet.Rules)
-                .Any(rule => !rule.Selector.CanUseDirectStateFilter || rule.Declarations.Any(declaration =>
-                    !IsSupportedTypedDeclaration(declaration))) || frameworkRules.Any(active =>
-                !active.Rule.Selector.CanUseDirectStateFilter || active.Rule.Declarations.Any(declaration =>
-                    !IsSupportedTypedDeclaration(declaration)))) return false;
+            pendingElements.Count == 0) return false;
 
-        foreach (UiNode node in nodes)
+        foreach (StyleSheet sheet in root.StyleSheets.Concat(root.ThemeStyleSheets))
+        foreach (StyleRule rule in sheet.Rules)
         {
-            if (!snapshot.Nodes.TryGetValue(node, out NodeStyleSnapshot? prior) || prior is null ||
-                !HasSameNodeStamp(node, prior) ||
-                node is UiElement element && element.LocalStyle.Revision != prior.LocalStyleRevision) return false;
-            if (node is UiElement styled && styled.InlineStyle.TypedDeclarations.Any(declaration =>
-                !IsSupportedTypedDeclaration(declaration))) return false;
+            if (!rule.Selector.CanRestrictStateChanges(pendingElements)) return false;
+            foreach (object declaration in rule.Declarations)
+                if (!IsSupportedTypedDeclaration(declaration)) return false;
         }
+
+        foreach (ActiveRule active in frameworkRules)
+        {
+            if (!active.Rule.Selector.CanRestrictStateChanges(pendingElements)) return false;
+            foreach (object declaration in active.Rule.Declarations)
+                if (!IsSupportedTypedDeclaration(declaration)) return false;
+        }
+
         foreach (UiElement element in pendingElements)
             if (!snapshot.Nodes.ContainsKey(element) || element.IsDisposed || element.IsDetaching ||
                 element.OwnerThreadId != root.OwnerThreadId) return false;
+        if (nodes is not null)
+        {
+            if (snapshot.Nodes.Count != nodes.Count) return false;
+            foreach (UiNode node in nodes)
+            {
+                if (!snapshot.Nodes.TryGetValue(node, out NodeStyleSnapshot? prior) || prior is null ||
+                    !HasSameNodeStamp(node, prior) ||
+                    node is UiElement element && (element.LocalStyle.Revision != prior.LocalStyleRevision ||
+                        !InlineDeclarationsAreSupported(element.InlineStyle)))
+                    return false;
+            }
+        }
         return pendingElements.Count != 0;
+    }
+
+    private static bool ArePendingWorksCurrent(UiRoot root, StyleReuseSnapshot snapshot,
+        IReadOnlyList<HostedNodeWork> works)
+    {
+        if (snapshot.RootAttachment != root.AttachmentVersion ||
+            !root.HasStyleSheetReferences(snapshot.AuthorSheets, snapshot.ThemeSheets))
+            return false;
+
+        foreach (HostedNodeWork work in works)
+        {
+            UiNode node = work.Node;
+            if (node.OwnerThreadId != root.OwnerThreadId || node.IsDisposed || node.IsDetaching ||
+                !snapshot.Nodes.TryGetValue(node, out NodeStyleSnapshot? prior) || prior is null ||
+                !HasSameNodeStamp(node, prior) ||
+                node is UiElement element && (element.LocalStyle.Revision != prior.LocalStyleRevision ||
+                    work.StagedDisplay is not { } display ||
+                    !TryGetUnderlying(element, LayoutProperties.Display, out IEffectiveStyle currentDisplay) ||
+                    !Equals(display.ValueUntyped, currentDisplay.ValueUntyped)))
+                return false;
+        }
+        return true;
     }
 
     private static bool IsSupportedTypedDeclaration(object declaration) =>
         declaration.GetType().IsConstructedGenericType &&
         declaration.GetType().GetGenericTypeDefinition() == typeof(StyleDeclaration<>);
+
+    private static bool InlineDeclarationsAreSupported(InlineStyle inlineStyle)
+    {
+        IReadOnlyList<object> declarations = inlineStyle.InternalDeclarations;
+        for (int index = 0; index < declarations.Count; index++)
+            if (!IsSupportedTypedDeclaration(declarations[index])) return false;
+        return true;
+    }
 
     internal static bool HasViewportConditions(IEnumerable<StyleSheet> authorSheets, IEnumerable<StyleSheet> themeSheets)
     {
@@ -1221,7 +1281,7 @@ public sealed class StyleResolver
         return false;
     }
 
-    private static bool CanResolveRegion(UiRoot root, UiNode[] nodes, UiElement region,
+    private static bool CanResolveRegion(UiRoot root, IReadOnlyList<UiNode> nodes, UiElement region,
         HashSet<IStyleProperty> properties, (IStyleProperty Property, StyleEffect? FixedEffect)[] resolutionProperties,
         List<ActiveRule> authorRules, List<ActiveRule> themeRules, List<ActiveRule> frameworkRules,
         bool hasInlineAuthoredDeclarations, bool participating = false)
