@@ -368,6 +368,54 @@ public sealed class TransitionPresentationCoverageTests
     }
 
     [Test]
+    public void InheritedRadiusRetargetUsesCurrentParentSampleWithoutAdvance()
+    {
+        var root = new UiRoot();
+        root.SetThemeStyleSheets([]);
+        var parent = new UiElement { Tag = "div" };
+        parent.AddClass("parent");
+        parent.AddClass("from");
+        var child = new UiElement { Tag = "div" };
+        child.AddClass("child");
+        parent.AddChild(child);
+        root.AddChild(parent);
+        root.SetStyleSheets([new StyleSheet([
+            Rule(".from", StyleProperties.BorderRadius, 0d),
+            Rule(".to", StyleProperties.BorderRadius, 100d),
+            Rule(".again", StyleProperties.BorderRadius, 200d),
+            Rule(".parent", StyleProperties.Transition, new TransitionList(
+                new TransitionEntry(TransitionProperty.BorderRadius, 2, TransitionEasing.Linear))),
+            Rule(".child", StyleProperties.Transition, new TransitionList(
+                new TransitionEntry(TransitionProperty.BorderRadius, 1, TransitionEasing.Linear))),
+            new StyleRule(".child", new StyleDeclaration<double>(StyleProperties.BorderTopLeftRadius, StyleValue<double>.Inherit))
+        ])]);
+        var resolver = new StyleResolver();
+        resolver.Update(root);
+        var transitions = new RootPresentationTransitions(root);
+        transitions.Commit(transitions.CaptureBefore(At(0)), At(0));
+
+        RootPresentationTransitions.BeforeSnapshot before = transitions.CaptureBefore(At(0));
+        parent.SetClasses(["parent", "to"]);
+        resolver.Update(root);
+        transitions.Commit(before, At(0));
+
+        before = transitions.CaptureBefore(At(1.2));
+        parent.SetClasses(["parent", "again"]);
+        resolver.Update(root);
+        transitions.Commit(before, At(1.2));
+
+        Assert.That(child.TryGetEffectiveStyle(StyleProperties.BorderTopLeftRadius, out EffectiveStyle<double> topLeft), Is.True);
+        Assert.That(topLeft.Value, Is.EqualTo(60).Within(1e-6));
+        Assert.That(topLeft.Source.Origin, Is.EqualTo(StyleOrigin.Transition));
+        Assert.That(child.TryGetEffectiveStyle(StyleProperties.BorderTopRightRadius, out EffectiveStyle<double> topRight), Is.True);
+        Assert.That(topRight.Value, Is.EqualTo(0));
+        Assert.That(child.TryGetEffectiveStyle(StyleProperties.BorderBottomRightRadius, out EffectiveStyle<double> bottomRight), Is.True);
+        Assert.That(bottomRight.Value, Is.EqualTo(0));
+        Assert.That(child.TryGetEffectiveStyle(StyleProperties.BorderBottomLeftRadius, out EffectiveStyle<double> bottomLeft), Is.True);
+        Assert.That(bottomLeft.Value, Is.EqualTo(0));
+    }
+
+    [Test]
     public void BackgroundTransitionInterpolatesTransparentToOpaqueInPremultipliedSrgb()
     {
         var (root, element, resolver) = BackgroundFixture();
