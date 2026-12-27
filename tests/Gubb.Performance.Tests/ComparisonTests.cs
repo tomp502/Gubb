@@ -669,7 +669,7 @@ public sealed class ComparisonTests
     }
 
     [Test]
-    public async Task Conflicting_run_status_and_detailed_mode_suppress_comparison()
+    public async Task Conflicting_journey_status_suppresses_comparison()
     {
         string root = NewDirectory();
         try
@@ -680,9 +680,63 @@ public sealed class ComparisonTests
             JsonObject beforeResult = JsonNode.Parse(BenchmarkResult(1))!.AsObject();
             JsonObject afterResult = JsonNode.Parse(BenchmarkResult(1))!.AsObject();
             JsonObject conflictedRun = beforeResult["runs"]!.AsArray()[1]!.AsObject();
-            conflictedRun["capture"]!["Complete"] = false;
-            conflictedRun["capture"]!["IncompleteReason"] = "collector stopped";
-            conflictedRun["capture"]!["Settings"]!["Detailed"] = true;
+            conflictedRun["capture"]!["Journey"]!["Status"] = "incomplete";
+            await File.WriteAllTextAsync(before, beforeResult.ToJsonString());
+            await File.WriteAllTextAsync(after, afterResult.ToJsonString());
+
+            int exitCode = await PerformanceResults.RunCommandAsync("compare", [before, after, "--output", output]);
+
+            Assert.That(exitCode, Is.Zero);
+            using JsonDocument summary = JsonDocument.Parse(await File.ReadAllTextAsync(Path.Combine(output, "summary.json")));
+            JsonElement repeat = summary.RootElement.GetProperty("groups").EnumerateArray()
+                .Single(group => group.GetProperty("name").GetString() == "repeat");
+            Assert.That(string.Join("; ", repeat.GetProperty("reasons").EnumerateArray().Select(reason => reason.GetString())),
+                Does.Contain("captures are incomplete"));
+            Assert.That(repeat.GetProperty("deltas").GetArrayLength(), Is.Zero);
+        }
+        finally { Directory.Delete(root, recursive: true); }
+    }
+
+    [Test]
+    public async Task Conflicting_capture_complete_suppresses_comparison()
+    {
+        string root = NewDirectory();
+        try
+        {
+            string before = Path.Combine(root, "before.json");
+            string after = Path.Combine(root, "after.json");
+            string output = Path.Combine(root, "comparison");
+            JsonObject beforeResult = JsonNode.Parse(BenchmarkResult(1))!.AsObject();
+            JsonObject afterResult = JsonNode.Parse(BenchmarkResult(1))!.AsObject();
+            beforeResult["runs"]![1]!["capture"]!["Complete"] = false;
+            await File.WriteAllTextAsync(before, beforeResult.ToJsonString());
+            await File.WriteAllTextAsync(after, afterResult.ToJsonString());
+
+            int exitCode = await PerformanceResults.RunCommandAsync("compare", [before, after, "--output", output]);
+
+            Assert.That(exitCode, Is.Zero);
+            using JsonDocument summary = JsonDocument.Parse(await File.ReadAllTextAsync(Path.Combine(output, "summary.json")));
+            JsonElement repeat = summary.RootElement.GetProperty("groups").EnumerateArray()
+                .Single(group => group.GetProperty("name").GetString() == "repeat");
+            Assert.That(string.Join("; ", repeat.GetProperty("reasons").EnumerateArray().Select(reason => reason.GetString())),
+                Does.Contain("captures are incomplete"));
+            Assert.That(repeat.GetProperty("deltas").GetArrayLength(), Is.Zero);
+        }
+        finally { Directory.Delete(root, recursive: true); }
+    }
+
+    [Test]
+    public async Task Conflicting_requested_and_actual_detailed_mode_suppresses_comparison()
+    {
+        string root = NewDirectory();
+        try
+        {
+            string before = Path.Combine(root, "before.json");
+            string after = Path.Combine(root, "after.json");
+            string output = Path.Combine(root, "comparison");
+            JsonObject beforeResult = JsonNode.Parse(BenchmarkResult(1))!.AsObject();
+            JsonObject afterResult = JsonNode.Parse(BenchmarkResult(1))!.AsObject();
+            beforeResult["runs"]![1]!["capture"]!["Settings"]!["Detailed"] = true;
             await File.WriteAllTextAsync(before, beforeResult.ToJsonString());
             await File.WriteAllTextAsync(after, afterResult.ToJsonString());
 
@@ -934,18 +988,90 @@ public sealed class ComparisonTests
         finally { Directory.Delete(root, recursive: true); }
     }
 
-    private static void SetWheelReceipt(JsonObject run, long detents)
+    [Test]
+    public async Task Missing_measured_wheel_fields_and_unavailable_workload_facts_warn_without_hiding_deltas()
+    {
+        string root = NewDirectory();
+        try
+        {
+            string before = Path.Combine(root, "before.json");
+            string after = Path.Combine(root, "after.json");
+            string output = Path.Combine(root, "comparison");
+            JsonObject beforeResult = JsonNode.Parse(BenchmarkResult(1))!.AsObject();
+            JsonObject afterResult = JsonNode.Parse(BenchmarkResult(1))!.AsObject();
+            foreach (JsonNode? runNode in beforeResult["runs"]!.AsArray()
+                .Concat(afterResult["runs"]!.AsArray()))
+            {
+                JsonObject run = runNode!.AsObject();
+                SetJourneyFacts(run, "Application", "1000");
+                run["capture"]!["Journey"]!["WorkloadFacts"]!["rows"] = "unavailable";
+                SetWheelReceipt(run, null, includeAxis: false);
+                run["receipt"]!["Steps"]![1]!["Action"] = "horizontal wheel DataGrid cell";
+            }
+            await File.WriteAllTextAsync(before, beforeResult.ToJsonString());
+            await File.WriteAllTextAsync(after, afterResult.ToJsonString());
+
+            int exitCode = await PerformanceResults.RunCommandAsync("compare", [before, after, "--output", output]);
+
+            Assert.That(exitCode, Is.Zero);
+            using JsonDocument summary = JsonDocument.Parse(await File.ReadAllTextAsync(Path.Combine(output, "summary.json")));
+            string warnings = string.Join("; ", summary.RootElement.GetProperty("warnings").EnumerateArray()
+                .Select(warning => warning.GetString()));
+            Assert.That(warnings, Does.Contain("wheel input is unverified"));
+            Assert.That(warnings, Does.Contain("workload facts are missing or explicitly unavailable"));
+            JsonElement repeat = summary.RootElement.GetProperty("groups").EnumerateArray()
+                .Single(group => group.GetProperty("name").GetString() == "repeat");
+            Assert.That(repeat.GetProperty("status").GetString(), Is.EqualTo("unverified"));
+            Assert.That(repeat.GetProperty("deltas").GetArrayLength(), Is.GreaterThan(0));
+        }
+        finally { Directory.Delete(root, recursive: true); }
+    }
+
+    [Test]
+    public async Task Wheel_steps_outside_measurement_boundaries_do_not_warn()
+    {
+        string root = NewDirectory();
+        try
+        {
+            string before = Path.Combine(root, "before.json");
+            string after = Path.Combine(root, "after.json");
+            string output = Path.Combine(root, "comparison");
+            JsonObject beforeResult = JsonNode.Parse(BenchmarkResult(1))!.AsObject();
+            JsonObject afterResult = JsonNode.Parse(BenchmarkResult(1))!.AsObject();
+            foreach (JsonNode? runNode in beforeResult["runs"]!.AsArray()
+                .Concat(afterResult["runs"]!.AsArray()))
+            {
+                JsonArray steps = runNode!["receipt"]!["Steps"]!.AsArray();
+                steps.Insert(0, new JsonObject { ["Action"] = "wheel" });
+                steps.Add(new JsonObject { ["Action"] = "wheel" });
+                SetWheelReceipt(runNode.AsObject(), 1);
+            }
+            await File.WriteAllTextAsync(before, beforeResult.ToJsonString());
+            await File.WriteAllTextAsync(after, afterResult.ToJsonString());
+
+            int exitCode = await PerformanceResults.RunCommandAsync("compare", [before, after, "--output", output]);
+
+            Assert.That(exitCode, Is.Zero);
+            using JsonDocument summary = JsonDocument.Parse(await File.ReadAllTextAsync(Path.Combine(output, "summary.json")));
+            Assert.That(string.Join("; ", summary.RootElement.GetProperty("warnings").EnumerateArray()
+                .Select(warning => warning.GetString())), Does.Not.Contain("wheel input is unverified"));
+        }
+        finally { Directory.Delete(root, recursive: true); }
+    }
+
+    private static void SetWheelReceipt(JsonObject run, long? detents, bool includeAxis = true)
     {
         JsonArray steps = run["receipt"]!["Steps"]!.AsArray();
-        steps.Insert(1, new JsonObject
+        var wheel = new JsonObject
         {
-            ["Action"] = "scroll",
+            ["Action"] = "wheel",
             ["Status"] = "complete",
-            ["WheelAxis"] = "vertical",
-            ["WheelDetents"] = detents,
             ["AttemptedInputEvents"] = 1,
             ["InsertedInputEvents"] = 1
-        });
+        };
+        if (includeAxis) wheel["WheelAxis"] = "vertical";
+        if (detents is not null) wheel["WheelDetents"] = detents.Value;
+        steps.Insert(1, wheel);
     }
 
     private static string FrameworkResult(string? date, (int Repeat, int Work, double Elapsed, string Result)[] batches)

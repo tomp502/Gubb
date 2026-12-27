@@ -68,9 +68,8 @@ sealed class CaptureMetrics
             : "unknown";
         bool hasIncrement = payload.TryGetValue("Increment", out object? increment);
         bool isSum = counterType.Equals("Sum", StringComparison.OrdinalIgnoreCase);
-        bool isSumIncrement = isSum && hasIncrement;
         object? numericValue = isSum
-            ? isSumIncrement ? increment : null
+            ? increment
             : payload.TryGetValue("Mean", out object? mean) ? mean :
                 hasIncrement ? increment :
                 payload.TryGetValue("Count", out object? count) ? count : null;

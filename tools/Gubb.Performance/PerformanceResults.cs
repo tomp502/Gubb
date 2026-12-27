@@ -117,14 +117,16 @@ internal static partial class PerformanceResults
     private static SavedRun ReadCapture(JsonElement capture, string? phase, int? repetition, string? status,
         string? failure, JsonElement receipt, string? appHash, string? caseName, bool? requestedDetailed = null)
     {
-        string? functionalSignature = FunctionalSignature(receipt, out bool hasMeasurementBoundaries, out bool receiptFailed);
+        string? functionalSignature = FunctionalSignature(receipt, out bool hasMeasurementBoundaries,
+            out bool receiptFailed, out bool wheelParametersMissing);
         if (capture.ValueKind != JsonValueKind.Object)
         {
             return new SavedRun(phase ?? "saved", repetition, status ?? "incomplete", failure ?? "capture unavailable",
                 caseName, null, null, null, null, null, appHash, functionalSignature, [], [], null)
             {
                 MeasurementBoundaries = hasMeasurementBoundaries,
-                ReceiptFailed = receiptFailed
+                ReceiptFailed = receiptFailed,
+                WheelParametersMissing = wheelParametersMissing
             };
         }
 
@@ -192,7 +194,8 @@ internal static partial class PerformanceResults
             String(Get(capture, "Target"), "Name"), Number(capture, "RequestedDurationSeconds"), null,
             String(frame, "owner"), String(Get(capture, "Settings"), "CaptureMode"),
             Number(window, "pixelWidth"), Number(window, "pixelHeight"),
-            WorkloadFacts: WorkloadFacts(journey), MeasurementBoundaries: hasMeasurementBoundaries, ReceiptFailed: receiptFailed) with
+            WorkloadFacts: WorkloadFacts(journey), MeasurementBoundaries: hasMeasurementBoundaries,
+            ReceiptFailed: receiptFailed, WheelParametersMissing: wheelParametersMissing) with
         {
             JourneyDurationSeconds = journeyDuration
         };
@@ -276,10 +279,12 @@ internal static partial class PerformanceResults
         return result;
     }
 
-    private static string? FunctionalSignature(JsonElement receipt, out bool hasMeasurementBoundaries, out bool receiptFailed)
+    private static string? FunctionalSignature(JsonElement receipt, out bool hasMeasurementBoundaries,
+        out bool receiptFailed, out bool wheelParametersMissing)
     {
         hasMeasurementBoundaries = false;
         receiptFailed = String(receipt, "Outcome")?.Equals("failed", StringComparison.OrdinalIgnoreCase) == true;
+        wheelParametersMissing = false;
         if (receipt.ValueKind != JsonValueKind.Object || Get(receipt, "Steps").ValueKind != JsonValueKind.Array) return null;
         JsonElement[] steps = Get(receipt, "Steps").EnumerateArray().ToArray();
         receiptFailed |= steps.Any(step => String(step, "Error") is not null ||
@@ -294,6 +299,11 @@ internal static partial class PerformanceResults
         foreach (JsonElement step in steps)
         {
             string action = String(step, "Action") ?? "";
+            string? status = String(step, "Status");
+            if (action.Contains("wheel", StringComparison.OrdinalIgnoreCase) &&
+                (string.IsNullOrWhiteSpace(String(step, "WheelAxis")) || Integer(step, "WheelDetents") is null))
+                wheelParametersMissing = true;
+
             if (ActionIs(step, "read main window geometry") || ActionIs(step, "read case element state"))
             {
                 previousControlPoll = null;
@@ -305,7 +315,7 @@ internal static partial class PerformanceResults
                 action,
                 phase = String(step, "Phase"),
                 locator = String(step, "Locator"),
-                status = String(step, "Status"),
+                status,
                 error = String(step, "Error"),
                 expected = String(step, "ExpectedText"),
                 observed = ActionIs(step, "expect text") ? String(step, "ObservedText") : null,
@@ -469,7 +479,9 @@ internal static partial class PerformanceResults
              before.Runs.Any(run => run.Detailed is null) || after.Runs.Any(run => run.Detailed is null)))
             warnings.Add("requested or actual detailed capture setting is unknown on some inputs");
         if (!(before.Kind == "framework-batches" && after.Kind == "framework-batches") &&
-            (before.Environment.Diagnostics is null || after.Environment.Diagnostics is null || before.Environment.TraceEvent is null || after.Environment.TraceEvent is null)) warnings.Add("diagnostic tool provenance is incomplete");
+            (before.Environment.Diagnostics is null || after.Environment.Diagnostics is null ||
+             before.Environment.TraceEvent is null || after.Environment.TraceEvent is null))
+            warnings.Add("diagnostic tool provenance is incomplete");
         if (before.Kind == "gubb-performance-benchmark" && after.Kind == "gubb-performance-benchmark" && (before.Metadata.App is null || after.Metadata.App is null)) warnings.Add("application or child argument provenance is incomplete");
         if (before.Kind != "framework-batches" && after.Kind != "framework-batches" && (before.Runs.Any(run => run.FunctionalSignature is null) || after.Runs.Any(run => run.FunctionalSignature is null))) warnings.Add("UiPilot receipt was not recorded on both sides");
         if (before.Runs.Any(run => run.Host is null || run.Renderer is null || run.Scale is null || run.Width is null || run.Height is null) ||
@@ -487,8 +499,11 @@ internal static partial class PerformanceResults
             bool applicationRunMissingFacts = benchmarkRuns.Any(run =>
                 run.FrameOwner?.Equals("Application", StringComparison.OrdinalIgnoreCase) == true &&
                 run.WorkloadFacts is null or { Count: 0 });
-            if (anyFactsRecorded && someFactsMissing || applicationRunMissingFacts)
-                warnings.Add("journey workload facts are missing on some runs; recorded values are compared and missing settings remain unverified");
+            bool hasUnavailableFacts = benchmarkRuns.Any(run => run.WorkloadFacts?.Values.Any(IsUnavailableFact) == true);
+            if (anyFactsRecorded && someFactsMissing || applicationRunMissingFacts || hasUnavailableFacts)
+                warnings.Add("journey workload facts are missing or explicitly unavailable on some runs; recorded values are compared and unresolved settings remain unverified");
+            if (benchmarkRuns.Any(run => run.WheelParametersMissing))
+                warnings.Add("measured UiPilot wheel actions are missing axis or detents; wheel input is unverified");
         }
         return warnings.Distinct(StringComparer.Ordinal).ToArray();
     }
@@ -532,6 +547,9 @@ internal static partial class PerformanceResults
 
     private static bool HasKnownDifferences(IEnumerable<bool?> values) =>
         values.Where(value => value is not null).Distinct().Skip(1).Any();
+
+    private static bool IsUnavailableFact(string value) =>
+        value.Equals("unavailable", StringComparison.OrdinalIgnoreCase);
 
     private static bool KnownDifferent<T>(T? before, T? after) where T : class => before is not null && after is not null && !before.Equals(after);
     private static bool KnownDifferent(bool? before, bool? after) => before is not null && after is not null && before != after;
@@ -824,7 +842,7 @@ internal static partial class PerformanceResults
         string? CaptureMode = null, double? PixelWidth = null, double? PixelHeight = null,
         double? JourneyDurationSeconds = null,
         Dictionary<string, string>? WorkloadFacts = null, bool MeasurementBoundaries = false,
-        bool ReceiptFailed = false);
+        bool ReceiptFailed = false, bool WheelParametersMissing = false);
     private sealed record SavedBinary(string Name, string? Sha256);
     private sealed record SavedRunGroup(string Phase, int Runs, int CompleteRuns, string Status, SavedMetric[] Metrics);
     private sealed record CoverageSummary(double? UniformSeconds, string Description);
