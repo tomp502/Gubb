@@ -142,9 +142,9 @@ internal static class CollectionsAcceptanceCase
             await DataGridCaseAssertions.RequireSelectedCellAsync(grid, enabled, "true", token,
                 "Enter checkbox commit");
 
-            await window.PressAsync(GubbTestKey.Tab, token);
+            await window.PressAsync(GubbTestKey.Right, token);
             await DataGridCaseAssertions.RequireSelectedCellAsync(grid, status, "New", token,
-                "Tab from the committed checkbox");
+                "Right from the committed checkbox");
             await window.PressAsync(GubbTestKey.Enter, token);
             await window.PressAsync(GubbTestKey.Space, token);
             await window.PressAsync(GubbTestKey.Down, token);
