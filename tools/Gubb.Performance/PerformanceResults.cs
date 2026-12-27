@@ -31,7 +31,7 @@ internal static partial class PerformanceResults
     {
         int inputCount = compare ? 2 : 1;
         if (args.Length != inputCount + 2 || args[inputCount] != "--output")
-            return UsageError(compare ? "Usage: compare <before.json> <after.json> --output <new-dir>" : "Usage: report <result.json> --output <new-dir>");
+            return UsageError(compare ? "Usage: compare <before.json> <after.json> --output <new-dir>" : "Usage: report <result.json|file.nettrace> --output <new-dir>");
 
         string[] inputPaths = args.Take(inputCount).Select(Path.GetFullPath).ToArray();
         string output = Path.GetFullPath(args[inputCount + 1]);
@@ -39,8 +39,15 @@ internal static partial class PerformanceResults
         foreach (string path in inputPaths)
             if (!File.Exists(path)) return UsageError($"Saved result does not exist: {path}");
 
-        SavedResult[] results = inputPaths.Select(ReadSavedResult).ToArray();
-        object summary = compare ? Compare(results[0], results[1]) : results[0];
+        bool allocationTrace = !compare && Path.GetExtension(inputPaths[0]).Equals(".nettrace", StringComparison.OrdinalIgnoreCase);
+        object summary;
+        if (allocationTrace)
+            summary = AllocationTraceReport.Read(inputPaths[0]);
+        else
+        {
+            SavedResult[] results = inputPaths.Select(ReadSavedResult).ToArray();
+            summary = compare ? Compare(results[0], results[1]) : results[0];
+        }
         string heading = compare ? "Gubb performance comparison" : "Gubb performance report";
         Directory.CreateDirectory(output);
         string jsonPath = Path.Combine(output, "summary.json");
@@ -676,7 +683,9 @@ internal static partial class PerformanceResults
         html.Append(HtmlEncoder.Default.Encode(heading));
         html.Append("</title><style>body{font:15px system-ui;max-width:1100px;margin:2rem auto;padding:0 1rem;color:#18212b}table{border-collapse:collapse;width:100%;margin:1rem 0}td,th{border:1px solid #ccd3da;padding:.55rem;text-align:left;vertical-align:top}code{overflow-wrap:anywhere}.muted{color:#586675}</style><h1>");
         html.Append(HtmlEncoder.Default.Encode(heading));
-        html.Append("</h1><p class=muted>Missing values are unavailable, not zero. Differences are signed after minus before. First launches remain separate from later repetitions; repeated values are summarised by median. Trial count is shown separately from metric samples or applied work; the range is the minimum to maximum trial value.</p>");
+        html.Append(summary is AllocationTraceReport.AllocationReport
+            ? "</h1>"
+            : "</h1><p class=muted>Missing values are unavailable, not zero. Differences are signed after minus before. First launches remain separate from later repetitions; repeated values are summarised by median. Trial count is shown separately from metric samples or applied work; the range is the minimum to maximum trial value.</p>");
         if (summary is SavedComparison comparison)
         {
             html.Append("<p>Before: <code>").Append(HtmlEncoder.Default.Encode(comparison.Before)).Append("</code>; after: <code>").Append(HtmlEncoder.Default.Encode(comparison.After)).Append("</code></p>");
@@ -750,8 +759,32 @@ internal static partial class PerformanceResults
                 html.Append("</tbody></table>");
             }
         }
-        html.Append("<p>HTML and summary JSON are self-contained. The reader used only the saved input JSON.</p>");
+        else if (summary is AllocationTraceReport.AllocationReport allocations)
+        {
+            html.Append("<h2>Allocation samples</h2><p><code>").Append(HtmlEncoder.Default.Encode(allocations.FileName))
+                .Append("</code>, ").Append(allocations.SampleCount).Append(" samples, ")
+                .Append(allocations.WeightedBytes.ToString("N0", CultureInfo.InvariantCulture)).Append(" weighted sampled bytes, lost events ")
+                .Append(allocations.LostEvents).Append(" and samples without stacks ").Append(allocations.SamplesWithoutStack)
+                .Append(".</p><p class=muted>").Append(HtmlEncoder.Default.Encode(allocations.SamplingNote)).Append("</p>");
+            AppendAllocationGroups(html, "Allocated types", allocations.Types);
+            AppendAllocationGroups(html, "Allocating paths (first six resolved frames)", allocations.AllocatingPaths);
+            AppendAllocationGroups(html, "Weighted bytes by relative second", allocations.TimeBuckets);
+            html.Append("<p>Per-sample type, object size, weight, relative time and stack frames are in summary.json.</p>");
+        }
+        html.Append(summary is AllocationTraceReport.AllocationReport
+            ? "<p>HTML and summary JSON are self-contained. The reader used only the saved trace.</p>"
+            : "<p>HTML and summary JSON are self-contained. The reader used only the saved input JSON.</p>");
         return html.ToString();
+    }
+
+    private static void AppendAllocationGroups(StringBuilder html, string heading, AllocationTraceReport.AllocationGroup[] groups)
+    {
+        html.Append("<h2>").Append(HtmlEncoder.Default.Encode(heading)).Append("</h2><table><thead><tr><th>Weighted sampled bytes</th><th>Samples</th><th>Name</th></tr></thead><tbody>");
+        foreach (AllocationTraceReport.AllocationGroup group in groups)
+            html.Append("<tr><td>").Append(group.WeightedBytes.ToString("N0", CultureInfo.InvariantCulture))
+                .Append("</td><td>").Append(group.Count).Append("</td><td><code>")
+                .Append(HtmlEncoder.Default.Encode(group.Name)).Append("</code></td></tr>");
+        html.Append("</tbody></table>");
     }
 
     private static void AppendMetrics(StringBuilder html, IEnumerable<SavedMetric> metrics)
