@@ -5,7 +5,8 @@ using Gubb.UiPilot;
 internal sealed class DashboardPanelCase
 {
     private const string PanelRootId = "benchmark-panel-root";
-    private const string RunningStatus = "Running 64 × 3 cells at 24/s + burst for 30 seconds";
+    private const int BurstDurationSeconds = 30;
+    private static readonly string RunningStatus = $"Running 64 × 3 cells at 24/s + burst for {BurstDurationSeconds} seconds";
     private const string PostPerUpdateSummary = "mode one post per update";
     private const string BoundedInboxSummary = "mode bounded FIFO inbox";
     private const int OwnerResizeLogicalPixels = 120;
@@ -193,6 +194,7 @@ internal sealed class DashboardPanelCase
         await PlacePanelForOwnerActivityAsync(owner, panel, resize, token);
         await panel.ById("start").ClickAsync(token);
         await panel.ById("status").ExpectTextAsync(RunningStatus, token);
+        Stopwatch burstWindow = Stopwatch.StartNew();
         await RequireSettingsDisabledAsync(panel, token);
 
         string expectedSummary = expectedMode == "bounded-inbox" ? BoundedInboxSummary : PostPerUpdateSummary;
@@ -215,7 +217,9 @@ internal sealed class DashboardPanelCase
             SampleActionsCase.RequireDashboardText(await typing.ReadTextStateAsync(captureToken), expectedInput,
                 "after typing");
             await ScrollPriceTableAsync(owner, captureToken);
-            _completedPanelReceipt = await WaitForCompletedReceiptAsync(panel, expectedSummary, captureToken);
+            TimeSpan remainingBurstWindow = RemainingBurstWindow(burstWindow.Elapsed);
+            _completedPanelReceipt = await WaitForCompletedReceiptAsync(panel, expectedSummary,
+                remainingBurstWindow, captureToken);
             await typing.ExpectFocusedAsync(captureToken);
             SampleActionsCase.RequireDashboardText(await typing.ReadTextStateAsync(captureToken), expectedInput,
                 "after the benchmark and owner activity");
@@ -376,10 +380,13 @@ internal sealed class DashboardPanelCase
     }
 
     private static async Task<string> WaitForCompletedReceiptAsync(GubbTestWindow panel, string expectedSummary,
-        CancellationToken token)
+        TimeSpan initialDelay, CancellationToken token)
     {
         TimeSpan timeout = TimeSpan.FromSeconds(40);
         Stopwatch elapsed = Stopwatch.StartNew();
+        if (initialDelay > TimeSpan.Zero)
+            await Task.Delay(initialDelay, token);
+
         while (elapsed.Elapsed < timeout)
         {
             token.ThrowIfCancellationRequested();
@@ -399,6 +406,12 @@ internal sealed class DashboardPanelCase
         }
 
         throw new TimeoutException("The Live Dashboard benchmark did not complete within 40 seconds.");
+    }
+
+    internal static TimeSpan RemainingBurstWindow(TimeSpan elapsed)
+    {
+        TimeSpan duration = TimeSpan.FromSeconds(BurstDurationSeconds);
+        return elapsed >= duration ? TimeSpan.Zero : duration - elapsed;
     }
 
     private static IReadOnlyDictionary<string, string> ReadWorkloadFacts(string receipt)

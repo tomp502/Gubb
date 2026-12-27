@@ -37,6 +37,11 @@ public sealed class DashboardPanelPlacementTests
         Assert.That(HasClearance(owner, panel, true), Is.False);
     }
 
+    private static readonly Func<TimeSpan, TimeSpan> RemainingBurstWindow = Assembly.Load("Gubb.UiPilot.Runner")
+        .GetType("DashboardPanelCase", throwOnError: true)!
+        .GetMethod("RemainingBurstWindow", BindingFlags.Static | BindingFlags.NonPublic)!
+        .CreateDelegate<Func<TimeSpan, TimeSpan>>();
+
     [Test]
     public void Destination_reserves_the_requested_owner_resize_on_the_right()
     {
@@ -78,6 +83,14 @@ public sealed class DashboardPanelPlacementTests
 
         Assert.Throws<InvalidOperationException>(() =>
             Choose(owner, panel, resize: true));
+    }
+
+    [Test]
+    public void Burst_wait_counts_interactions_towards_its_scheduled_window()
+    {
+        Assert.That(RemainingBurstWindow(TimeSpan.FromSeconds(22)), Is.EqualTo(TimeSpan.FromSeconds(8)));
+        Assert.That(RemainingBurstWindow(TimeSpan.FromSeconds(30)), Is.Zero);
+        Assert.That(RemainingBurstWindow(TimeSpan.FromSeconds(34)), Is.Zero);
     }
 
     private static GubbTestWindowPlacement Placement(int left, int top, int right, int bottom,
