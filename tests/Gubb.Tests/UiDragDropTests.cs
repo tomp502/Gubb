@@ -200,6 +200,7 @@ public sealed class UiDragDropTests
     {
         var root = new UiRoot();
         var source = new Button("source");
+        source.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
         source.LocalStyle.Set(LayoutProperties.Position, PositionMode.Absolute);
         source.LocalStyle.Set(LayoutProperties.Left, LayoutInset.Pixels(10));
         source.LocalStyle.Set(LayoutProperties.Top, LayoutInset.Pixels(10));
@@ -207,6 +208,7 @@ public sealed class UiDragDropTests
         source.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(40));
 
         var outer = new ScrollPanel(60);
+        outer.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
         outer.LocalStyle.Set(LayoutProperties.Position, PositionMode.Absolute);
         outer.LocalStyle.Set(LayoutProperties.Left, LayoutInset.Pixels(80));
         outer.LocalStyle.Set(LayoutProperties.Top, LayoutInset.Pixels(10));
@@ -278,6 +280,7 @@ public sealed class UiDragDropTests
     {
         var root = new UiRoot();
         var source = new Button("source");
+        source.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
         source.LocalStyle.Set(LayoutProperties.Position, PositionMode.Absolute);
         source.LocalStyle.Set(LayoutProperties.Left, LayoutInset.Pixels(10));
         source.LocalStyle.Set(LayoutProperties.Top, LayoutInset.Pixels(10));
@@ -285,6 +288,7 @@ public sealed class UiDragDropTests
         source.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(40));
 
         var panel = new ScrollPanel(80);
+        panel.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
         panel.LocalStyle.Set(LayoutProperties.Position, PositionMode.Absolute);
         panel.LocalStyle.Set(LayoutProperties.Left, LayoutInset.Pixels(90));
         panel.LocalStyle.Set(LayoutProperties.Top, LayoutInset.Pixels(10));

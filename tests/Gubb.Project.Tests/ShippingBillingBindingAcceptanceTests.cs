@@ -1186,6 +1186,7 @@ public sealed partial class ShippingBillingBindingAcceptanceTests
         RunActualForm((UiForm)CreateOwnerFixture(), (window, _) =>
         {
             var parent = new ScrollPanel(80);
+            parent.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
             parent.LocalStyle.Set(LayoutProperties.Position, PositionMode.Absolute);
             parent.LocalStyle.Set(LayoutProperties.Left, LayoutInset.Pixels(140));
             parent.LocalStyle.Set(LayoutProperties.Top, LayoutInset.Pixels(20));
