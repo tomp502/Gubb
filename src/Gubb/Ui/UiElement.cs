@@ -123,6 +123,8 @@ public class UiElement : UiNode
     private bool _backgroundColorCascadeImportant;
     private bool _committedBackgroundImportant;
     private AdditionalTransitionState? _additionalTransitionState;
+    private RgbaColor _presentedBorderColor;
+    private PresentedStyleValues? _presentedStyleValues;
     private bool _hasPresentedStyleBaseline;
     private bool _hovered, _active, _focused, _enabled = true;
     private object? _bindingVisibilityOwner;
@@ -1327,6 +1329,14 @@ public class UiElement : UiNode
             BoxShadowTransition.Active || OpacityTransition.Active || TransformTransition.Active;
     }
 
+    private sealed class PresentedStyleValues
+    {
+        internal CornerValues<RgbaColor> BorderColours;
+        internal BoxShadow? BoxShadow;
+        internal double Opacity;
+        internal TransformList Transform = TransformList.None;
+    }
+
     internal static int GetBorderColorIndex(IStyleProperty property)
     {
         for (int index = 0; index < BorderColorProperties.Length; index++)
@@ -1350,9 +1360,56 @@ public class UiElement : UiNode
     internal bool HasActiveStyleTransitions => HasActiveBorderRadiusTransition ||
         HasActiveBackgroundColorTransition || HasActiveAdditionalTransitions;
     internal bool HasPresentedStyleBaseline => _hasPresentedStyleBaseline;
-    internal void MarkPresentedStyleBaseline() => _hasPresentedStyleBaseline = true;
     internal bool HasActiveBoxShadowTransition => _additionalTransitionState?.BoxShadowTransition.Active == true;
     internal bool HasActiveOpacityTransition => _additionalTransitionState?.OpacityTransition.Active == true;
+    private bool TryGetPresentedBorderColor(int index, out RgbaColor value)
+    {
+        value = _presentedStyleValues is { } values ? values.BorderColours[index] : _presentedBorderColor;
+        return _hasPresentedStyleBaseline;
+    }
+
+    private BoxShadow? PresentedBoxShadow => _presentedStyleValues?.BoxShadow;
+    private double PresentedOpacity => _presentedStyleValues?.Opacity ?? 1;
+    private TransformList PresentedTransform => _presentedStyleValues?.Transform ?? TransformList.None;
+
+    internal void CommitPresentedStyleBaseline()
+    {
+        RgbaColor foreground = EffectiveForegroundColor();
+        CornerValues<RgbaColor> borderColours = default;
+        for (int index = 0; index < 4; index++)
+        {
+            StyleProperty<RgbaColor?> property = GetBorderColorProperty(index);
+            RgbaColor? target = TryGetBorderColorTarget(property, out EffectiveStyle<RgbaColor?> border)
+                ? border.Value : null;
+            borderColours[index] = target ?? foreground;
+        }
+
+        BoxShadow? boxShadow = TryGetBoxShadowTarget(out EffectiveStyle<BoxShadow?> shadow)
+            ? shadow.Value : null;
+        double opacity = TryGetOpacityTarget(out EffectiveStyle<double> opacityStyle)
+            ? opacityStyle.Value : 1;
+        TransformList transform = TryGetTransformTarget(out EffectiveStyle<TransformList> transformStyle)
+            ? transformStyle.Value : TransformList.None;
+        bool uniformBorderColour = borderColours[0] == borderColours[1] &&
+            borderColours[0] == borderColours[2] && borderColours[0] == borderColours[3];
+        bool hasNonDefaultValues = !uniformBorderColour || boxShadow is not null || opacity != 1 || !transform.IsNone;
+
+        _presentedBorderColor = borderColours[0];
+        if (!hasNonDefaultValues)
+        {
+            _presentedStyleValues = null;
+        }
+        else
+        {
+            PresentedStyleValues values = _presentedStyleValues ??= new PresentedStyleValues();
+            values.BorderColours = borderColours;
+            values.BoxShadow = boxShadow;
+            values.Opacity = opacity;
+            values.Transform = transform;
+        }
+
+        _hasPresentedStyleBaseline = true;
+    }
     internal bool HasActiveTransformTransition => _additionalTransitionState?.TransformTransition.Active == true;
 
     internal RadiusPresentationCandidate BuildBorderRadiusUpdate(StyleProperty<double> corner,
@@ -1460,9 +1517,6 @@ public class UiElement : UiNode
     internal bool TryGetOpacityTarget(out EffectiveStyle<double> value) =>
         TryGetUnanimatedStyle(StyleProperties.Opacity, out value);
 
-    internal bool ShouldCaptureBorderColorBefore =>
-        HasPresentedStyleBaseline;
-
     internal RadiusPresentationCandidate BuildBorderRadiusFrame(StyleProperty<double> corner, long timestamp,
         double? inheritedPresentation)
     {
@@ -1517,7 +1571,7 @@ public class UiElement : UiNode
     }
 
     internal BorderColorPresentationCandidate BuildBorderColorUpdate(StyleProperty<RgbaColor?> property,
-        RgbaColor beforeValue, bool hasBeforeValue, long timestamp, bool rendered)
+        long timestamp, bool rendered)
     {
         int index = GetBorderColorIndex(property);
         if (!TryGetBorderColorTarget(property, out EffectiveStyle<RgbaColor?> rawTarget)) return default;
@@ -1535,7 +1589,7 @@ public class UiElement : UiNode
         TransitionEntry? matchedTransition = GetTransitionList().For(TransitionProperty.BorderColor);
         if (matchedTransition is not { } declaration)
             return CreateUnanimatedBorderColorUpdate(target, source);
-        if (!hasBeforeValue)
+        if (!TryGetPresentedBorderColor(index, out RgbaColor beforeValue))
             return CreateUnanimatedBorderColorUpdate(target, source);
 
         RgbaColor resolvedTarget = target ?? EffectiveForegroundColor();
@@ -1544,9 +1598,6 @@ public class UiElement : UiNode
         if (previous.Active && resolvedTarget == previous.EndValue)
             return new(previous,
                 new EffectiveStyle<RgbaColor?>(SampleColour(previous, timestamp), new StyleSource(StyleOrigin.Transition)));
-
-        if (previous.Active && IsExpired(previous, timestamp))
-            beforeValue = previous.EndValue;
 
         RgbaColor current = previous.Active ? SampleColour(previous, timestamp) : beforeValue;
         if (!TryCreateColourTransition(beforeValue, resolvedTarget, declaration.DurationSeconds, declaration.Easing,
@@ -1697,8 +1748,7 @@ public class UiElement : UiNode
             ColourInterpolation.InterpolatePremultipliedSrgb(state.StartValue, state.EndValue, progress);
     }
 
-    internal BoxShadowPresentationCandidate BuildBoxShadowUpdate(BoxShadow? beforeValue, bool hasBeforeValue,
-        long timestamp)
+    internal BoxShadowPresentationCandidate BuildBoxShadowUpdate(long timestamp)
     {
         if (!TryGetBoxShadowTarget(out EffectiveStyle<BoxShadow?> rawTarget)) return default;
         BoxShadow? target = rawTarget.Value;
@@ -1707,17 +1757,18 @@ public class UiElement : UiNode
             return CreateUnanimatedBoxShadowUpdate(localValue, new StyleSource(StyleOrigin.Local));
 
         TransitionEntry? matchedTransition = GetTransitionList().For(TransitionProperty.BoxShadow);
-        if (matchedTransition is not { } declaration || !hasBeforeValue)
+        if (matchedTransition is not { } declaration || !_hasPresentedStyleBaseline)
             return CreateUnanimatedBoxShadowUpdate(target, source);
 
         BoxShadowTransitionRecord previous = _additionalTransitionState?.BoxShadowTransition ?? default;
-        if (previous.Active && IsExpired(previous, timestamp)) beforeValue = previous.EndValue;
+        BoxShadow? currentPresentation = previous.Active ? SampleShadow(previous, timestamp) : null;
+        BoxShadow? beforeValue = previous.Active ? currentPresentation : PresentedBoxShadow;
         if (!TryNormaliseShadowPair(beforeValue, target, out BoxShadow from, out BoxShadow to))
             return CreateUnanimatedBoxShadowUpdate(target, source);
 
-        BoxShadow current = previous.Active ? SampleShadow(previous, timestamp) : from;
+        BoxShadow current = currentPresentation ?? from;
         if (previous.Active && to == previous.EndValue)
-            return CreateShadowPresentation(previous, SampleShadow(previous, timestamp));
+            return CreateShadowPresentation(previous, current);
         if (!TryGetTransitionTiming(current != to, declaration.DurationSeconds, previous.Active,
             previous.Active && to == previous.ReverseTarget, previous.ReversingFactor, previous.StartTimestamp,
             previous.DurationSeconds, previous.Easing, timestamp, out double factor, out double duration))
@@ -1757,7 +1808,7 @@ public class UiElement : UiNode
         }
     }
 
-    internal OpacityPresentationCandidate BuildOpacityUpdate(double beforeValue, bool hasBeforeValue, long timestamp)
+    internal OpacityPresentationCandidate BuildOpacityUpdate(long timestamp)
     {
         if (!TryGetOpacityTarget(out EffectiveStyle<double> rawTarget)) return default;
         double target = rawTarget.Value;
@@ -1766,14 +1817,13 @@ public class UiElement : UiNode
             return CreateUnanimatedOpacityUpdate(localValue, new StyleSource(StyleOrigin.Local));
 
         TransitionEntry? matchedTransition = GetTransitionList().For(TransitionProperty.Opacity);
-        if (matchedTransition is not { } declaration || !hasBeforeValue)
+        if (matchedTransition is not { } declaration || !_hasPresentedStyleBaseline)
             return CreateUnanimatedOpacityUpdate(target, source);
 
         OpacityTransitionRecord previous = _additionalTransitionState?.OpacityTransition ?? default;
+        double current = previous.Active ? SampleOpacity(previous, timestamp) : PresentedOpacity;
         if (previous.Active && target == previous.EndValue)
-            return CreateOpacityPresentation(previous, SampleOpacity(previous, timestamp));
-        if (previous.Active && IsExpired(previous, timestamp)) beforeValue = previous.EndValue;
-        double current = previous.Active ? SampleOpacity(previous, timestamp) : beforeValue;
+            return CreateOpacityPresentation(previous, current);
         if (!TryGetTransitionTiming(current != target, declaration.DurationSeconds, previous.Active,
             previous.Active && target == previous.ReverseTarget, previous.ReversingFactor,
             previous.StartTimestamp, previous.DurationSeconds, previous.Easing, timestamp,
@@ -1830,8 +1880,7 @@ public class UiElement : UiNode
     internal bool TryGetTransformTarget(out EffectiveStyle<TransformList> value) =>
         TryGetUnanimatedStyle(StyleProperties.Transform, out value);
 
-    internal TransformPresentationCandidate BuildTransformUpdate(TransformList beforeValue, bool hasBeforeValue,
-        long timestamp)
+    internal TransformPresentationCandidate BuildTransformUpdate(long timestamp)
     {
         if (!TryGetTransformTarget(out EffectiveStyle<TransformList> rawTarget)) return default;
         TransformList target = rawTarget.Value;
@@ -1840,14 +1889,13 @@ public class UiElement : UiNode
             return CreateUnanimatedTransformUpdate(localValue, new StyleSource(StyleOrigin.Local));
 
         TransitionEntry? matchedTransition = GetTransitionList().For(TransitionProperty.Transform);
-        if (matchedTransition is not { } declaration || !hasBeforeValue)
+        if (matchedTransition is not { } declaration || !_hasPresentedStyleBaseline)
             return CreateUnanimatedTransformUpdate(target, source);
 
         TransformTransitionRecord previous = _additionalTransitionState?.TransformTransition ?? default;
+        TransformList current = previous.Active ? SampleTransform(previous, timestamp) : PresentedTransform;
         if (previous.Active && target.Equals(previous.EndValue))
-            return CreateTransformPresentation(previous, SampleTransform(previous, timestamp));
-        if (previous.Active && IsExpired(previous, timestamp)) beforeValue = previous.EndValue;
-        TransformList current = previous.Active ? SampleTransform(previous, timestamp) : beforeValue;
+            return CreateTransformPresentation(previous, current);
         if (!TryGetTransitionTiming(!current.Equals(target), declaration.DurationSeconds, previous.Active,
             previous.Active && target.Equals(previous.ReverseTarget), previous.ReversingFactor,
             previous.StartTimestamp, previous.DurationSeconds, previous.Easing, timestamp,
@@ -2060,6 +2108,8 @@ public class UiElement : UiNode
         _backgroundPresentation = null;
         _committedBackgroundImportant = false;
         _additionalTransitionState = null;
+        _presentedStyleValues = null;
+        _presentedBorderColor = default;
         _hasPresentedStyleBaseline = false;
     }
 
