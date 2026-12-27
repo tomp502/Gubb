@@ -217,6 +217,53 @@ public sealed class GridToolbarKeyboardCoverageTests
     }
 
     [Test]
+    public void DataGrid_keyed_reveal_keeps_a_rejected_draft_selection_and_validation_message()
+    {
+        var root = new UiRoot();
+        var grid = new DataGrid([new DataGridColumn("Value", 120)], []);
+        grid.SetAllocatedHeight(180);
+        Assert.That(grid.TrySetKeyedRows(Enumerable.Range(0, 30)
+            .Select(index => new DataGridKeyedRow($"row-{index}", [$"value-{index}"]))), Is.True);
+        root.AddChild(grid);
+        using var coordinator = new ControlCoordinator(root, static () => { },
+            prepareText: MeasureText, measureText: MeasureMetrics);
+        LogicalBounds viewport = new(0, 0, 320, 240);
+        coordinator.SetKeyboardFocus(true);
+        coordinator.Update(viewport);
+
+        Assert.That(grid.SelectCell(2, 0, beginEdit: true), Is.True);
+        TextBox editor = grid.GetFocusCellEditor(2, 0)!;
+        editor.Text = "correct this value";
+        editor.Select(8, 4);
+        int selectionStart = editor.SelectionStart;
+        int selectionLength = editor.SelectionLength;
+        grid.CellValidating += (_, args) => args.Reject("Keep editing.");
+
+        Assert.That(grid.TryCommitEdit(), Is.False);
+        Assert.That(grid.HasPendingEdit, Is.True);
+        coordinator.Update(viewport);
+        Label validation = UiNode.EnumerateAllElements(grid).OfType<Label>()
+            .Single(label => label.HasClass("datagrid-validation"));
+        Assert.That(validation.Text, Is.EqualTo("Keep editing."));
+
+        Assert.That(grid.TryRevealCell("row-25", 0), Is.True);
+        coordinator.Update(viewport);
+
+        Assert.That(grid.TryGetTestingCell(25, 0, out Control? revealedCell, out _), Is.True);
+        Assert.That(revealedCell, Is.Not.Null);
+        Assert.That(coordinator.TryGetDisplayPlacement(revealedCell!, out _, out _, requireEnabled: false), Is.True);
+        Assert.That(grid.TestingVerticalOffset, Is.GreaterThan(0));
+        Assert.That(grid.SelectedCell, Is.EqualTo((2, 0)));
+        Assert.That(coordinator.TestingFocusedControl, Is.SameAs(editor));
+        Assert.That(grid.GetFocusCellEditor(2, 0), Is.SameAs(editor));
+        Assert.That(grid.GetCellText(2, 0), Is.EqualTo("value-2"));
+        Assert.That(grid.TestingDraftText, Is.EqualTo("correct this value"));
+        Assert.That(editor.SelectionStart, Is.EqualTo(selectionStart));
+        Assert.That(editor.SelectionLength, Is.EqualTo(selectionLength));
+        Assert.That(validation.Text, Is.EqualTo("Keep editing."));
+    }
+
+    [Test]
     public void DataGrid_explicit_focus_rejects_empty_grid_without_publishing_selection()
     {
         var root = new UiRoot();
@@ -733,7 +780,6 @@ public sealed class GridToolbarKeyboardCoverageTests
         EditorKey key = useEnter ? EditorKey.Enter : EditorKey.F2;
         Assert.That(coordinator.HandleFocusedKey(key, repeat: false, shift: false, control: false,
             alt: false, super: false, shortcut: false), Is.True);
-        coordinator.Update(viewport);
 
         TextBox editor = grid.GetFocusCellEditor(selectedRow, 0)!;
         Assert.That(grid.SelectedCell, Is.EqualTo((selectedRow, 0)));
@@ -746,6 +792,14 @@ public sealed class GridToolbarKeyboardCoverageTests
         coordinator.InputText("edited");
         Assert.That(editor.Text, Is.EqualTo($"value-{selectedRow}edited"));
         Assert.That(grid.GetCellText(0, 0), Is.EqualTo("value-0"));
+
+        coordinator.Update(viewport);
+
+        Assert.That(coordinator.TestingFocusedControl, Is.SameAs(editor));
+        Assert.That(grid.GetFocusCellEditor(selectedRow, 0), Is.SameAs(editor));
+        Assert.That(editor.Text, Is.EqualTo($"value-{selectedRow}edited"));
+        Assert.That(grid.TestingDraftText, Is.EqualTo($"value-{selectedRow}edited"));
+        Assert.That(grid.SelectedCell, Is.EqualTo((selectedRow, 0)));
     }
 
     [TestCase(true)]

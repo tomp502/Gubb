@@ -269,6 +269,35 @@ public sealed class PopupInputRoutingTests
         Assert.That(grid.SelectCell(0, 0, beginEdit: true), Is.True);
         editor = (DropDownList)grid.GetFocusCellTarget(0, 0)!;
         Assert.That(coordinator.TryRequestFocus(editor, static () => true), Is.True);
+
+        var validations = new List<DataGridCellValidatingEventArgs>();
+        var changes = new List<DataGridCellChangedEventArgs>();
+        grid.CellValidating += (_, args) => validations.Add(args);
+        grid.CellChanged += (_, args) => changes.Add(args);
+
+        (PopupOpenRequest choiceRequest, DropDownListSession choiceSession) = OpenChoicePopup(editor, coordinator);
+        Assert.That(choiceSession.RouteKey(ChoiceContext(coordinator), PopupKey.Down, repeat: false).Route,
+            Is.EqualTo(PopupRoute.Consumed));
+        Assert.That(choiceSession.RouteKey(ChoiceContext(coordinator), PopupKey.Enter, repeat: false).Route,
+            Is.EqualTo(PopupRoute.Commit));
+        Assert.That(choiceSession.CommitPending(ChoiceContext(coordinator)), Is.True);
+        choiceSession.Dispose();
+        choiceRequest.Dispose();
+
+        Assert.That(grid.TestingDraftText, Is.EqualTo("Sent"));
+        Assert.That(grid.GetCellText(0, 0), Is.EqualTo("New"));
+        Assert.That(validations, Is.Empty);
+        Assert.That(changes, Is.Empty);
+
+        (PopupOpenRequest dismissRequest, DropDownListSession dismissSession) = OpenChoicePopup(editor, coordinator);
+        Assert.That(dismissSession.RouteKey(ChoiceContext(coordinator), PopupKey.Escape, repeat: false).Route,
+            Is.EqualTo(PopupRoute.Cancel));
+        Assert.That(dismissSession.Dismiss(ChoiceContext(coordinator), restoreFocus: true), Is.True);
+        dismissSession.Dispose();
+        dismissRequest.Dispose();
+        Assert.That(grid.TestingDraftText, Is.EqualTo("Sent"));
+        Assert.That(grid.GetCellText(0, 0), Is.EqualTo("New"));
+
         (PopupOpenRequest tabRequest, DropDownListSession tabSession) = OpenChoicePopup(editor, coordinator);
         Assert.That(tabSession.RouteKey(ChoiceContext(coordinator), PopupKey.Tab, repeat: false,
             shift: false, control: false, alt: false, super: false).Route, Is.EqualTo(PopupRoute.CancelContinueTab));
@@ -278,8 +307,16 @@ public sealed class PopupInputRoutingTests
         Assert.That(coordinator.HandleFocusedKey(EditorKey.Tab, repeat: false, shift: false,
             control: false, alt: false, super: false, shortcut: false), Is.True);
         Assert.That(grid.HasPendingEdit, Is.False);
+        Assert.That(grid.GetCellText(0, 0), Is.EqualTo("Sent"));
         Assert.That(grid.SelectedCell, Is.EqualTo((0, 1)));
+        Assert.That(validations, Has.Count.EqualTo(1));
+        Assert.That((validations[0].Row, validations[0].Column, validations[0].OldText, validations[0].DraftText),
+            Is.EqualTo((0, 0, "New", "Sent")));
+        Assert.That(changes, Has.Count.EqualTo(1));
+        Assert.That((changes[0].Row, changes[0].Column, changes[0].OldText, changes[0].NewText),
+            Is.EqualTo((0, 0, "New", "Sent")));
         Assert.That(grid.TestingMountedCellEditorCount, Is.Zero);
+        Assert.That(coordinator.TestingFocusedControl, Is.SameAs(grid.GetFocusCellTarget(0, 1)));
     }
 
     private static (PopupOpenRequest Request, DropDownListSession Session) OpenChoicePopup(
