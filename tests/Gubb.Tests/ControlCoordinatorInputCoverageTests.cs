@@ -904,6 +904,19 @@ public sealed class SplitContainerInputCoverageTests
         Assert.That(coordinator.CaptureKeyboardFocus().Control, Is.Not.SameAs(editor));
         Assert.That(editor.Parent, Is.SameAs(split.FirstPane));
         Assert.That(editor.Text, Is.EqualTo("unfinished draft"));
+
+        Assert.That(coordinator.TryGetDisplayPlacement(divider, out LogicalBounds restoredForDrag, out _), Is.True);
+        double restoredPreference = split.PreferredFirstSize;
+        double pressY = restoredForDrag.Y + restoredForDrag.Height / 2;
+        Assert.That(coordinator.PointerPressed(restoredForDrag.X + restoredForDrag.Width / 2, pressY), Is.True);
+        coordinator.PointerMoved(restoredForDrag.X + restoredForDrag.Width / 2, pressY + 10);
+        coordinator.PointerReleased(restoredForDrag.X + restoredForDrag.Width / 2, pressY + 10);
+
+        Assert.That(split.PreferredFirstSize, Is.EqualTo(restoredPreference + 10));
+        Assert.That(coordinator.HasInputOwner, Is.False);
+        coordinator.PointerMoved(restoredForDrag.X + restoredForDrag.Width / 2, pressY + 30);
+        Assert.That(split.PreferredFirstSize, Is.EqualTo(restoredPreference + 10),
+            "A later pointer move must not keep resizing after the restored divider released capture.");
     }
 
     [Test]

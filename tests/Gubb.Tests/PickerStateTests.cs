@@ -692,6 +692,52 @@ public sealed class PickerStateTests
     }
 
     [Test]
+    public void MaskedTimePickerPrecisionChangeDiscardsPartialSecondsAndOldUndoFormat()
+    {
+        var picker = new TimePicker(new TimeOnly(9, 30, 45), PickerInputMode.Masked);
+        using var root = new UiRoot();
+        root.AddChild(picker);
+        TextBox editor = picker.InternalChildren.OfType<TextBox>().Single();
+        using var coordinator = new ControlCoordinator(root, static () => { }, measureText: MeasureText);
+        coordinator.Update(PickerContent);
+        coordinator.SetKeyboardFocus(true);
+        Assert.That(coordinator.SetKeyboardTarget(editor), Is.True);
+        var changes = new List<(TimeOnly OldTime, TimeOnly NewTime)>();
+        picker.SelectionChanged += (_, change) => changes.Add((change.OldTime, change.NewTime));
+
+        editor.Select(6, 2);
+        coordinator.InputText("2");
+        Assert.That(editor.Text, Is.EqualTo("09:30:2_"));
+        Assert.That(picker.SelectedTime, Is.EqualTo(new TimeOnly(9, 30, 45)));
+        Assert.That(changes, Is.Empty, "Partial seconds remain an edit draft until precision changes or the user submits them.");
+
+        picker.Precision = TimePickerPrecision.Minutes;
+
+        Assert.That(editor.Text, Is.EqualTo("09:30"));
+        Assert.That(picker.SelectedTime, Is.EqualTo(new TimeOnly(9, 30)));
+        Assert.That(coordinator.CaptureKeyboardFocus().Control, Is.SameAs(editor));
+        Assert.That(changes, Is.EqualTo(new[] { (new TimeOnly(9, 30, 45), new TimeOnly(9, 30)) }));
+
+        editor.HandleKey(EditorKey.Undo, shift: false, control: false);
+        Assert.That(editor.Text, Is.EqualTo("09:30"), "Undo must not restore the old seconds format after precision changes.");
+        Assert.That(picker.SelectedTime, Is.EqualTo(new TimeOnly(9, 30)));
+        Assert.That(changes, Has.Count.EqualTo(1));
+
+        picker.Precision = TimePickerPrecision.Seconds;
+        Assert.That(editor.Text, Is.EqualTo("09:30:00"));
+        Assert.That(changes, Has.Count.EqualTo(1), "Returning to seconds precision does not change the selected value.");
+
+        editor.Select(6, 2);
+        coordinator.InputText("7");
+        Assert.That(editor.Text, Is.EqualTo("09:30:7_"));
+        Assert.That(coordinator.HandleFocusedKey(EditorKey.Escape, repeat: false, shift: false, control: false,
+            alt: false, super: false, shortcut: false), Is.True);
+        Assert.That(editor.Text, Is.EqualTo("09:30:00"));
+        Assert.That(picker.SelectedTime, Is.EqualTo(new TimeOnly(9, 30)));
+        Assert.That(changes, Has.Count.EqualTo(1));
+    }
+
+    [Test]
     public void MaskedTimePickerCommitsValidInputAndEscapeRestoresAnInvalidDraft()
     {
         using var root = new UiRoot();

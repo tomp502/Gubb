@@ -475,6 +475,45 @@ public sealed class CalendarDatePickerTests
         Assert.That(fixture.Session.IsOpen, Is.False);
     }
 
+    [Test]
+    public void StandaloneCalendarEscapeReturnsFromYearsToMonthsAndMonthsToSelectedDay()
+    {
+        DateOnly selected = new(2024, 2, 29);
+        using var root = new UiRoot();
+        var calendar = new Calendar(selected) { SelectedDate = selected };
+        root.AddChild(calendar);
+        TextContentMeasurer measureText = (text, _, size, _, _, _, _, _) =>
+            new TextContentMetrics(text.Length * size * 0.5, text.Length * size * 0.5, size * 1.2);
+        using var coordinator = new ControlCoordinator(root, static () => { }, measureText: measureText);
+        coordinator.Update(new LogicalBounds(0, 0, 420, 360));
+        coordinator.SetKeyboardFocus(true);
+        var changes = new List<CalendarSelectionChangedEventArgs>();
+        calendar.SelectionChanged += (_, args) => changes.Add(args);
+
+        Button heading = (Button)((UiElement)calendar.InternalChildren[0]).InternalChildren[1];
+        Click(coordinator, heading);
+        Assert.That(calendar.TryGetCandidateCell(out Button? selectedMonth), Is.True);
+        Assert.That(selectedMonth!.Caption, Is.EqualTo("Feb"));
+        Click(coordinator, heading);
+        Assert.That(calendar.TryGetCandidateCell(out Button? selectedYear), Is.True);
+        Assert.That(selectedYear!.Caption, Is.EqualTo("2024"));
+        Assert.That(coordinator.SetKeyboardTarget(selectedYear), Is.True);
+
+        Assert.That(coordinator.HandleFocusedKey(EditorKey.Escape, repeat: false, shift: false, control: false,
+            alt: false, super: false, shortcut: false), Is.True);
+        Assert.That(calendar.TryGetCandidateCell(out Button? returnedMonth), Is.True);
+        Assert.That(returnedMonth!.Caption, Is.EqualTo("Feb"));
+        Assert.That(coordinator.CaptureKeyboardFocus().Control, Is.SameAs(returnedMonth));
+
+        Assert.That(coordinator.HandleFocusedKey(EditorKey.Escape, repeat: false, shift: false, control: false,
+            alt: false, super: false, shortcut: false), Is.True);
+        Assert.That(calendar.TryGetCandidateDay(out Button? returnedDay), Is.True);
+        Assert.That(returnedDay!.Caption, Is.EqualTo("29"));
+        Assert.That(coordinator.CaptureKeyboardFocus().Control, Is.SameAs(returnedDay));
+        Assert.That(calendar.SelectedDate, Is.EqualTo(selected));
+        Assert.That(changes, Is.Empty, "Changing calendar views does not publish a selected date.");
+    }
+
     private static void Click(ControlCoordinator controls, Button button)
     {
         Assert.That(controls.TryGetDisplayPlacement(button, out LogicalBounds bounds,

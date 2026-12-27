@@ -1225,6 +1225,19 @@ public sealed class StatusBarTransitionClockTests
         Assert.That((bool)menuRegistration.GetType().GetMethod("IsCurrent", BindingFlags.Instance | BindingFlags.NonPublic)!
             .Invoke(menuRegistration, [fixture.Window])!, Is.True);
 
+        Assert.That(coordinator.SetKeyboardTarget(more), Is.True);
+        Assert.That(coordinator.HandleFocusedKey(EditorKey.Enter, repeat: false, shift: false, control: false,
+            alt: false, super: false, shortcut: false), Is.True);
+        fixture.Window.CompleteMenuBarInput();
+        fixture.Window.ThrowIfCallbackFailed();
+        Assert.That(fixture.Window.IsMenuInputBlocked, Is.True);
+        Assert.That(ReadActiveContentMenu(fixture.Window).Target, Is.SameAs(more));
+        Assert.That(fixture.Window.RoutePopupKey(PopupKey.Escape, repeat: false, UiKeyModifiers.None), Is.True);
+        fixture.Window.CompleteMenuBarInput();
+        Assert.That(fixture.Window.IsMenuInputBlocked, Is.False);
+        Assert.That(coordinator.CaptureKeyboardFocus().Control, Is.SameAs(more),
+            "Escape closes the overflow menu and restores keyboard focus to More.");
+
         void OpenOverflowMenu()
         {
             Assert.That(coordinator.TryGetDisplayBounds(more, out LogicalBounds bounds), Is.True);
