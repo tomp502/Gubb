@@ -217,6 +217,67 @@ public sealed class GridToolbarKeyboardCoverageTests
     }
 
     [Test]
+    public void DataGrid_pending_keyed_reveal_uses_the_latest_live_row_when_shown()
+    {
+        var root = new UiRoot();
+        var grid = new DataGrid([new DataGridColumn("Value", 120)], []);
+        grid.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(200));
+        grid.SetAllocatedHeight(120);
+
+        DataGridKeyedRow[] rows = Enumerable.Range(0, 30)
+            .Select(index => new DataGridKeyedRow($"row-{index}", [$"value-{index}"]))
+            .ToArray();
+        Assert.That(grid.TrySetKeyedRows(rows), Is.True);
+
+        root.AddChild(grid);
+        using var coordinator = new ControlCoordinator(
+            root, static () => { }, prepareText: MeasureText, measureText: MeasureMetrics);
+        LogicalBounds viewport = new(0, 0, 260, 180);
+        coordinator.Update(viewport);
+        coordinator.Update(viewport);
+
+        grid.LocalStyle.Set(StyleProperties.Visibility, VisibilityMode.Hidden);
+        coordinator.Update(viewport);
+        Assert.That(grid.TryRevealCell("row-25", 0), Is.True);
+        Assert.That(grid.TryRevealCell("row-10", 0), Is.True);
+        coordinator.Update(viewport);
+        coordinator.Update(viewport);
+
+        Assert.That(grid.TestingVerticalOffset, Is.Zero,
+            "hidden owners keep the accepted request pending until they can be presented");
+
+        grid.LocalStyle.Set(StyleProperties.Visibility, VisibilityMode.Visible);
+        for (int pass = 0; pass < 4; pass++) coordinator.Update(viewport);
+
+        Assert.That(grid.TestingVerticalOffset, Is.GreaterThan(0));
+        Assert.That(grid.TestingVerticalOffset, Is.LessThan(25 * 32d),
+            "the later row-10 request supersedes the earlier row-25 request");
+        Assert.That(grid.TryGetTestingCell(10, 0, out Control? revealedCell, out _), Is.True);
+        Assert.That(revealedCell, Is.Not.Null);
+        Assert.That(coordinator.TryGetDisplayPlacement(revealedCell!, out LogicalBounds cellBounds,
+            out LogicalBounds cellClip, requireEnabled: false), Is.True);
+        Assert.That(cellBounds.Y, Is.GreaterThanOrEqualTo(cellClip.Y - 0.01));
+        Assert.That(cellBounds.Bottom, Is.LessThanOrEqualTo(cellClip.Bottom + 0.01));
+
+        grid.TestingRowsViewport.ScrollTo(0);
+        coordinator.Update(viewport);
+        grid.LocalStyle.Set(StyleProperties.Visibility, VisibilityMode.Hidden);
+        coordinator.Update(viewport);
+
+        long removedRowIdentity = grid.GetCellRowIdentity(20);
+        Assert.That(grid.TryRevealCell("row-20", 0), Is.True);
+        grid.RemoveRow(20);
+        Assert.That(grid.TrySetKeyedRows(rows), Is.True);
+        Assert.That(grid.GetCellRowIdentity(20), Is.Not.EqualTo(removedRowIdentity));
+
+        grid.LocalStyle.Set(StyleProperties.Visibility, VisibilityMode.Visible);
+        for (int pass = 0; pass < 4; pass++) coordinator.Update(viewport);
+
+        Assert.That(grid.TestingVerticalOffset, Is.Zero,
+            "re-adding the same key does not restore a request owned by the removed row");
+    }
+
+    [Test]
     public void DataGrid_keyed_reveal_keeps_a_rejected_draft_selection_and_validation_message()
     {
         var root = new UiRoot();
@@ -708,6 +769,15 @@ public sealed class GridToolbarKeyboardCoverageTests
         Assert.That(grid.TestingVerticalOffset, Is.GreaterThan(0));
         Assert.That(grid.TestingVerticalOffset, Is.GreaterThanOrEqualTo(25 * 32));
         Assert.That(grid.IsLogicalFocusTargetOffscreen(), Is.False);
+        Assert.That(changes, Has.Count.EqualTo(1));
+        Assert.That(grid.HasPendingEdit, Is.False);
+
+        long selectedRowIdentity = grid.GetCellRowIdentity(25);
+        coordinator.Update(viewport);
+
+        Assert.That(grid.SelectedCell, Is.EqualTo((25, 0)));
+        Assert.That(grid.GetCellRowIdentity(25), Is.EqualTo(selectedRowIdentity));
+        Assert.That(coordinator.TestingFocusedControl, Is.SameAs(selectedDisplay));
         Assert.That(changes, Has.Count.EqualTo(1));
         Assert.That(grid.HasPendingEdit, Is.False);
     }
