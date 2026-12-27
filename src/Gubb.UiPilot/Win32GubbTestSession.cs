@@ -3335,11 +3335,11 @@ internal sealed partial class Win32GubbTestSession(Stream pipe, uint processId, 
             Update(attempt, step => step with { Phase = "verify focused text control" });
             bool ordinaryEditorContinuation = dialogToken is null && dialogPart is null &&
                 initialTarget?.Kind == "TextEditor" && offset > 0;
-            bool ordinaryTextBoxContinuation = dialogToken is null && dialogPart is null &&
-                initialTarget?.Kind == "TextBox" && offset > 0;
+            bool ordinaryTextBoxStateRoute = dialogToken is null && dialogPart is null &&
+                initialTarget?.Kind == "TextBox";
             TestingRequest request = ordinaryEditorContinuation
                 ? TextEditorDriverRequest(id!)
-                : ordinaryTextBoxContinuation
+                : ordinaryTextBoxStateRoute
                     ? new TestingRequest(id) { ControlStateProtocol = TestingProtocol.ControlStateProtocolName }
                     : attempt.ExactTarget is not null
                         ? new TestingRequest(id)
@@ -3380,14 +3380,18 @@ internal sealed partial class Win32GubbTestSession(Stream pipe, uint processId, 
                 }
                 if (ordinaryEditorContinuation)
                     throw new InvalidOperationException($"The ordinary TextEditor continuation was refused by the host (status={observation.Status}, detail={observation.Detail ?? "none"}); remaining text was not sent.");
-                if (ordinaryTextBoxContinuation &&
+                if (ordinaryTextBoxStateRoute &&
                     observation.ControlStateProtocol == TestingProtocol.ControlStateProtocolName &&
                     layoutWaitAllowed)
                 {
+                    if (attempt.ExactTarget is { } exactTextTarget &&
+                        (observation.ExactTargetProtocol != TestingProtocol.ExactTargetProtocolName ||
+                         observation.ExactTarget != exactTextTarget))
+                        throw new InvalidOperationException("The exact TextBox target could not be revalidated while waiting for layout; remaining text was not sent.");
                     await Task.Delay(ObservationInterval, token).ConfigureAwait(false);
                     continue;
                 }
-                if (ordinaryTextBoxContinuation)
+                if (ordinaryTextBoxStateRoute)
                     throw new InvalidOperationException($"The ordinary TextBox continuation was refused by the host (status={observation.Status}, detail={observation.Detail ?? "none"}); remaining text was not sent.");
                 string? generatedFilePickerTextId = dialogPart switch
                 {
@@ -3433,6 +3437,8 @@ internal sealed partial class Win32GubbTestSession(Stream pipe, uint processId, 
             {
                 initialTarget = target;
                 initialWindow = observation.Window;
+                if (dialogToken is null && dialogPart is null && target.Kind == "TextBox")
+                    continue;
             }
             else if (!SameTextTarget(initialTarget, target) ||
                 (dialogPart is "FileName" or "FilePickerLocation") &&
@@ -3444,29 +3450,22 @@ internal sealed partial class Win32GubbTestSession(Stream pipe, uint processId, 
             bool ordinaryTextBox = dialogToken is null && dialogPart is null && target.Kind == "TextBox";
             if (ordinaryTextBox)
             {
-                TestingObservation stateObservation = ordinaryTextBoxContinuation
-                    ? observation
-                    : await ObserveTargetAsync(new TestingRequest(id)
-                    {
-                        ControlStateProtocol = TestingProtocol.ControlStateProtocolName
-                    }, attempt, token, recordText: false,
-                        allowComboBoxEditorKeyboard: allowComboBoxEditorKeyboard).ConfigureAwait(false);
-                if (stateObservation.ControlStateProtocol != TestingProtocol.ControlStateProtocolName ||
-                    stateObservation is not
+                if (observation.ControlStateProtocol != TestingProtocol.ControlStateProtocolName ||
+                    observation is not
                     {
                         Status: "ok",
                         Window: { Host: "Win32", Handle: not 0, KeyboardFocused: true } stateWindow,
                         Element: { Id: var stateId, Kind: "TextBox", Enabled: true, Visible: true, Focused: true } stateElement,
                         ControlState: { } state
                     } || stateWindow.InputBlocked && !(allowComboBoxEditorKeyboard &&
-                        stateObservation.ComboBoxEditorKeyboardAdmitted == true) ||
+                        observation.ComboBoxEditorKeyboardAdmitted == true) ||
                     stateId != id || state.Identity <= 0 || state.Attachment <= 0 ||
                     !state.Enabled || !state.Visible || !state.Focused || state.TextReadOnly != false ||
                     state.WindowId != stateWindow.Id || state.WindowRevision != stateWindow.Revision ||
                     stateWindow.Handle != targetWindow.ToInt64() || initialWindow is not { } firstWindow ||
                     stateWindow.Id != firstWindow.Id || !SameGeometry(firstWindow, stateWindow) ||
                     initialTarget is null || !SameTextTarget(initialTarget, stateElement))
-                    throw new InvalidOperationException($"The ordinary TextBox could not prove the same focused control identity, attachment and window epoch before input (status={stateObservation.Status}, detail={stateObservation.Detail ?? "identity unavailable"}); remaining text was not sent.");
+                    throw new InvalidOperationException($"The ordinary TextBox could not prove the same focused control identity, attachment and window epoch before input (status={observation.Status}, detail={observation.Detail ?? "identity unavailable"}); remaining text was not sent.");
                 if (initialTextBoxState is { } previousState &&
                     (previousState.Identity != state.Identity || previousState.Attachment != state.Attachment ||
                      previousState.WindowId != state.WindowId || previousState.WindowRevision != state.WindowRevision))
