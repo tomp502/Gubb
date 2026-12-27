@@ -1177,6 +1177,52 @@ public sealed class StyleReuseParityCoverageTests
     }
 
     [Test]
+    public void Hosted_hover_updates_inherited_text_and_inline_change_matches_fresh_resolution()
+    {
+        using var root = new UiRoot { ResolveAllStyles = false };
+        var parent = new UiElement { Id = "parent" };
+        var text = new UiText("caption");
+        parent.AddChild(text);
+        root.AddChild(parent);
+        root.SetStyleSheets([new StyleSheet([
+            new StyleRule("#parent", new StyleDeclaration<RgbaColor>(StyleProperties.Color,
+                StyleValue<RgbaColor>.From(new RgbaColor(10, 20, 30, 255)))),
+            new StyleRule("#parent:hover", new StyleDeclaration<RgbaColor>(StyleProperties.Color,
+                StyleValue<RgbaColor>.From(new RgbaColor(40, 50, 60, 255))))])]);
+
+        var resolver = new StyleResolver();
+        resolver.UpdateHosted(root, 320, 200);
+
+        parent.SetInteractionState(hovered: true);
+        resolver.UpdateHosted(root, 320, 200, new HashSet<UiElement> { parent });
+        Assert.That(text.TryGetEffectiveStyle(StyleProperties.Color,
+            out EffectiveStyle<RgbaColor> hoveredText), Is.True);
+        Assert.That(hoveredText.Value, Is.EqualTo(new RgbaColor(40, 50, 60, 255)));
+        Assert.That(hoveredText.Source, Is.EqualTo(new StyleSource(StyleOrigin.Inherited, InheritedFrom: parent)));
+
+        parent.SetInteractionState(hovered: false);
+        resolver.UpdateHosted(root, 320, 200, new HashSet<UiElement> { parent });
+        Assert.That(text.TryGetEffectiveStyle(StyleProperties.Color,
+            out EffectiveStyle<RgbaColor> restingText), Is.True);
+        Assert.That(restingText.Value, Is.EqualTo(new RgbaColor(10, 20, 30, 255)));
+        Assert.That(restingText.Source, Is.EqualTo(new StyleSource(StyleOrigin.Inherited, InheritedFrom: parent)));
+
+        RgbaColor inlineColour = new(70, 80, 90, 255);
+        parent.InlineStyle.Set(StyleProperties.Color, StyleValue<RgbaColor>.From(inlineColour));
+
+        resolver.UpdateHosted(root, 320, 200);
+        Assert.That(text.TryGetEffectiveStyle(StyleProperties.Color,
+            out EffectiveStyle<RgbaColor> inlineText), Is.True);
+        Assert.That(inlineText.Value, Is.EqualTo(inlineColour));
+
+        var fresh = new StyleResolver();
+        fresh.Update(root, 320, 200);
+        Assert.That(text.TryGetEffectiveStyle(StyleProperties.Color,
+            out EffectiveStyle<RgbaColor> freshText), Is.True);
+        Assert.That(inlineText, Is.EqualTo(freshText));
+    }
+
+    [Test]
     public void Typography_values_reuse_default_and_explicit_values_without_reusing_changed_measurement_inputs()
     {
         var root = new UiRoot();

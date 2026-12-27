@@ -1283,6 +1283,156 @@ public sealed class SubtreeLayoutCoverageTests
         Assert.That(label.FrameworkContributionCount, Is.EqualTo(frameworkContributionsBeforeCapture));
     }
 
+    [Test]
+    public void Settled_button_hover_reuses_typed_styles_with_each_supplied_theme()
+    {
+        StyleSheet[] themes =
+        [
+            Gubb.Themes.SuppliedThemes.GubbLight,
+            Gubb.Themes.SuppliedThemes.GubbDark,
+            Gubb.Themes.SuppliedThemes.GubbDarkModern,
+            Gubb.Themes.SuppliedThemes.WindowsXpBlue,
+            Gubb.Themes.SuppliedThemes.Windows7
+        ];
+
+        foreach (StyleSheet theme in themes)
+        {
+            using var root = new UiRoot();
+            var first = new Button("first") { Id = "first" };
+            var second = new Button("second") { Id = "second" };
+            var hoverParent = new UiElement { Id = "hover-parent" };
+            var hoverChild = new StyleResolutionTrackingLabel { Text = "child" };
+            foreach (UiElement element in new UiElement[] { first, second, hoverParent })
+            {
+                element.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+                element.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(100));
+                element.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(28));
+            }
+
+            hoverChild.AddClass("hover-child");
+            hoverChild.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+            hoverChild.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(100));
+            hoverParent.AddChild(hoverChild);
+            root.AddChild(first);
+            root.AddChild(second);
+            root.AddChild(hoverParent);
+            root.SetThemeStyleSheets([theme]);
+            root.SetStyleSheets([new StyleSheet([
+                new StyleRule("#first", new StyleDeclaration<RgbaColor?>(StyleProperties.BackgroundColor,
+                    StyleValue<RgbaColor?>.From(new RgbaColor(10, 20, 30, 255)))),
+                new StyleRule("#first:hover", new StyleDeclaration<RgbaColor?>(StyleProperties.BackgroundColor,
+                    StyleValue<RgbaColor?>.From(new RgbaColor(40, 50, 60, 255)))),
+                new StyleRule("#second", new StyleDeclaration<RgbaColor?>(StyleProperties.BackgroundColor,
+                    StyleValue<RgbaColor?>.From(new RgbaColor(70, 80, 90, 255)))),
+                new StyleRule("#second:hover", new StyleDeclaration<RgbaColor?>(StyleProperties.BackgroundColor,
+                    StyleValue<RgbaColor?>.From(new RgbaColor(100, 110, 120, 255)))),
+                new StyleRule("#hover-parent", new StyleDeclaration<RgbaColor>(StyleProperties.Color,
+                    StyleValue<RgbaColor>.From(new RgbaColor(4, 5, 6, 255)))),
+                new StyleRule(".hover-child:hover",
+                    new StyleDeclaration<RgbaColor>(StyleProperties.Color,
+                        StyleValue<RgbaColor>.From(new RgbaColor(7, 8, 9, 255))))])]);
+
+            using var coordinator = new ControlCoordinator(root, static () => { }, PrepareText,
+                measureText: MeasureFixtureText);
+            var viewport = new LogicalBounds(0, 0, 160, 140);
+            coordinator.Update(viewport);
+            coordinator.Update(viewport);
+
+            LogicalBounds firstBounds = Layout(root, first).BorderBox;
+            LogicalBounds secondBounds = Layout(root, second).BorderBox;
+            LogicalBounds childBounds = Layout(root, hoverChild).BorderBox;
+            double firstX = firstBounds.X + firstBounds.Width / 2;
+            double firstY = firstBounds.Y + firstBounds.Height / 2;
+            double secondX = secondBounds.X + secondBounds.Width / 2;
+            double secondY = secondBounds.Y + secondBounds.Height / 2;
+
+            coordinator.PointerMoved(firstX, firstY);
+            coordinator.Update(viewport);
+            AssertBackground(first, new RgbaColor(40, 50, 60, 255));
+            Assert.That(first.TryGetEffectiveStyle(StyleProperties.BackgroundColor,
+                out EffectiveStyle<RgbaColor?> firstHover), Is.True);
+            Assert.That(firstHover.Source.Selector, Is.EqualTo("#first:hover"));
+            long hoverChildContributions = hoverChild.FrameworkContributionCount;
+
+            coordinator.PointerMoved(secondX, secondY);
+            coordinator.Update(viewport);
+            AssertBackground(first, new RgbaColor(10, 20, 30, 255));
+            AssertBackground(second, new RgbaColor(100, 110, 120, 255));
+            Assert.That(hoverChild.FrameworkContributionCount, Is.EqualTo(hoverChildContributions));
+
+            coordinator.PointerMoved(firstX, firstY);
+            coordinator.Update(viewport);
+            AssertBackground(first, new RgbaColor(40, 50, 60, 255));
+            AssertBackground(second, new RgbaColor(70, 80, 90, 255));
+            Assert.That(hoverChild.FrameworkContributionCount, Is.EqualTo(hoverChildContributions));
+
+            Assert.That(hoverParent.TryGetEffectiveStyle(StyleProperties.Color,
+                out EffectiveStyle<RgbaColor> parentColour), Is.True);
+            RgbaColor parentColourBefore = parentColour.Value;
+            coordinator.PointerMoved(childBounds.X + childBounds.Width / 2,
+                childBounds.Y + childBounds.Height / 2);
+            coordinator.Update(viewport);
+
+            Assert.That(hoverParent.IsHovered, Is.True);
+            Assert.That(hoverChild.IsHovered, Is.True);
+            Assert.That(hoverParent.TryGetEffectiveStyle(StyleProperties.Color,
+                out EffectiveStyle<RgbaColor> unchangedParentColour), Is.True);
+            Assert.That(unchangedParentColour.Value, Is.EqualTo(parentColourBefore));
+            Assert.That(hoverChild.TryGetEffectiveStyle(StyleProperties.Color,
+                out EffectiveStyle<RgbaColor> childHover), Is.True);
+            Assert.That(childHover.Value, Is.EqualTo(new RgbaColor(7, 8, 9, 255)));
+            Assert.That(childHover.Source.Selector, Is.EqualTo(".hover-child:hover"));
+            Assert.That(hoverChild.FrameworkContributionCount, Is.GreaterThan(hoverChildContributions));
+        }
+    }
+
+    [Test]
+    public void Grouped_indirect_hover_rule_updates_hint_on_entry_and_exit()
+    {
+        using var root = new UiRoot();
+        var header = new Button("header") { Id = "header" };
+        var hint = new Label { Id = "hint", Text = "hint" };
+        foreach (UiElement element in new UiElement[] { header, hint })
+        {
+            element.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+            element.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(100));
+            element.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(28));
+        }
+
+        hint.AddClass("hint");
+        header.AddClass("header");
+        root.AddChild(header);
+        root.AddChild(hint);
+        root.SetStyleSheets([new StyleSheet([
+            new StyleRule(".hint:is(.header:hover + .hint), #grouped-fallback",
+                new StyleDeclaration<RgbaColor>(StyleProperties.Color,
+                    StyleValue<RgbaColor>.From(new RgbaColor(12, 34, 56, 255))))])]);
+
+        using var coordinator = new ControlCoordinator(root, static () => { }, PrepareText,
+            measureText: MeasureFixtureText);
+        var viewport = new LogicalBounds(0, 0, 160, 120);
+        coordinator.Update(viewport);
+        coordinator.Update(viewport);
+        Assert.That(hint.TryGetEffectiveStyle(StyleProperties.Color,
+            out EffectiveStyle<RgbaColor> originalColour), Is.True);
+        LayoutBox headerBounds = Layout(root, header);
+        coordinator.PointerMoved(headerBounds.BorderBox.X + 4, headerBounds.BorderBox.Y + 4);
+        coordinator.Update(viewport);
+
+        Assert.That(header.IsHovered, Is.True);
+        Assert.That(hint.TryGetEffectiveStyle(StyleProperties.Color,
+            out EffectiveStyle<RgbaColor> hintHover), Is.True);
+        Assert.That(hintHover.Value, Is.EqualTo(new RgbaColor(12, 34, 56, 255)));
+        Assert.That(hintHover.Source.Selector, Is.EqualTo(".hint:is(.header:hover + .hint), #grouped-fallback"));
+
+        coordinator.PointerLeft();
+        coordinator.Update(viewport);
+        Assert.That(header.IsHovered, Is.False);
+        Assert.That(hint.TryGetEffectiveStyle(StyleProperties.Color,
+            out EffectiveStyle<RgbaColor> hintAfterLeave), Is.True);
+        Assert.That(hintAfterLeave, Is.EqualTo(originalColour));
+    }
+
     [TestCase(false)]
     [TestCase(true)]
     public void Textbox_content_and_fitting_labels_keep_local_layout_in_either_order(bool editBeforeLabels)
