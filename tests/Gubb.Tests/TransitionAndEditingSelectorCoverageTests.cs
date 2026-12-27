@@ -136,6 +136,75 @@ public sealed class TransitionPresentationCoverageTests
     }
 
     [Test]
+    public void FailedLayoutRetryStartsOpacityAndRadiusTransitionsFromCommittedValues()
+    {
+        var root = new UiRoot();
+        root.SetThemeStyleSheets([]);
+        root.SetStyleSheets([new StyleSheet([
+            Rule(".from", StyleProperties.Opacity, 0.8),
+            Rule(".from", StyleProperties.BorderRadius, 8d),
+            Rule(".to", StyleProperties.Opacity, 0.4),
+            Rule(".to", StyleProperties.BorderRadius, 16d),
+            Rule("div", StyleProperties.Transition, new TransitionList(
+                new TransitionEntry(TransitionProperty.Opacity, 1, TransitionEasing.Linear),
+                new TransitionEntry(TransitionProperty.BorderRadius, 1, TransitionEasing.Linear)))
+        ])]);
+        var block = new UiElement { Tag = "div" };
+        block.AddClass("from");
+        block.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        block.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(120));
+        block.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(32));
+        root.AddChild(block);
+        var view = new RichTextView([new RichTextRun("Initial paragraph")]);
+        root.AddChild(view);
+        bool failLayout = false;
+        TextContentMeasurer measureText = (text, _, size, _, _, _, _, _) =>
+            new(text.Length * size * 0.5, text.Length * size * 0.5, size * 1.2);
+        InlineTextPreparer prepareInline = (runs, family, size, width, alignment, whiteSpace, weight, _) =>
+        {
+            if (failLayout && runs.Any(run => run.Text == "candidate failure"))
+                throw new InvalidOperationException("Candidate layout failed.");
+            return new PreparedInlineTextLayout(
+                new PreparedTextLayout(size, width, 0, Array.Empty<PreparedTextLine>()),
+                new Dictionary<int, IReadOnlyList<LogicalBounds>>());
+        };
+
+        using var coordinator = new ControlCoordinator(root, static () => { },
+            prepareInline: prepareInline, measureText: measureText);
+        var viewport = new LogicalBounds(0, 0, 500, 400);
+        coordinator.Update(viewport);
+
+        Assert.That(root.TryGetLayoutBounds(block, out LayoutBox previousBounds), Is.True);
+        Assert.That(block.TryGetEffectiveStyle(StyleProperties.Opacity, out EffectiveStyle<double> previousOpacity), Is.True);
+        Assert.That(previousOpacity.Value, Is.EqualTo(0.8));
+        Assert.That(block.TryGetEffectiveStyle(StyleProperties.BorderRadius, out EffectiveStyle<double> previousRadius), Is.True);
+        Assert.That(previousRadius.Value, Is.EqualTo(8));
+
+        block.SetClasses(["to"]);
+        view.SetRuns([new RichTextRun("candidate failure")]);
+        failLayout = true;
+        InvalidOperationException error = Assert.Throws<InvalidOperationException>(() => coordinator.Update(viewport))!;
+        Assert.That(error.Message, Is.EqualTo("Candidate layout failed."));
+        Assert.That(root.TryGetLayoutBounds(block, out LayoutBox retainedBounds), Is.True);
+        Assert.That(retainedBounds, Is.EqualTo(previousBounds));
+
+        failLayout = false;
+        coordinator.Update(viewport);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(block.TryGetEffectiveStyle(StyleProperties.Opacity, out EffectiveStyle<double> retryOpacity), Is.True);
+            Assert.That(retryOpacity.Value, Is.EqualTo(0.8));
+            Assert.That(retryOpacity.Source.Origin, Is.EqualTo(StyleOrigin.Transition));
+            Assert.That(block.TryGetEffectiveStyle(StyleProperties.BorderRadius, out EffectiveStyle<double> retryRadius), Is.True);
+            Assert.That(retryRadius.Value, Is.EqualTo(8));
+            Assert.That(retryRadius.Source.Origin, Is.EqualTo(StyleOrigin.Transition));
+            Assert.That(root.TryGetLayoutBounds(block, out LayoutBox retriedBounds), Is.True);
+            Assert.That(retriedBounds, Is.EqualTo(previousBounds));
+        });
+    }
+
+    [Test]
     public void BorderRadiusTransitionSamplesMidpointThenRestoresAuthorSourceAtEnd()
     {
         var (root, element, resolver) = RadiusFixture();
