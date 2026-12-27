@@ -1354,6 +1354,10 @@ public sealed class SubtreeLayoutCoverageTests
             Assert.That(firstHover.Source.Selector, Is.EqualTo("#first:hover"));
             long hoverChildContributions = hoverChild.FrameworkContributionCount;
 
+            hoverChild.Text = "updated visible content";
+            coordinator.Update(viewport);
+            Assert.That(hoverChild.FrameworkContributionCount, Is.EqualTo(hoverChildContributions));
+
             coordinator.PointerMoved(secondX, secondY);
             coordinator.Update(viewport);
             AssertBackground(first, new RgbaColor(10, 20, 30, 255));

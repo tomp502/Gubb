@@ -7395,7 +7395,7 @@ internal sealed class ControlCoordinator : IDisposable
         if (_pendingStyleStateElements is { } pendingStateElements && _stateMutation &&
             interactionStateChange && origin is UiElement stateElement)
             pendingStateElements.Add(stateElement);
-        else if (kind != UiChangeKind.Paint)
+        else if (kind is not (UiChangeKind.Paint or UiChangeKind.Content or UiChangeKind.LabelContent))
             _pendingStyleStateElements = null;
         // Callback state changes must take the full style path even while interaction state is being published.
         if (interactionStateChange || interactionClassChange) kind = UiChangeKind.State;
