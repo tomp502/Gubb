@@ -7448,12 +7448,13 @@ internal sealed class ControlCoordinator : IDisposable
             _caretDamageCandidate = null;
             if (kind == UiChangeKind.LabelContent)
             {
-                bool cleanStart = _blockInvalidation == UiChangeKind.None && !_modelDirty && !_stateChanged;
-                bool pendingPaintStart = _blockInvalidation == UiChangeKind.Paint && _modelDirty && !_stateChanged;
+                bool canStartLocalLabelBatch = !_stateChanged &&
+                    _modelDirty == (_blockInvalidation != UiChangeKind.None) &&
+                    (_blockInvalidation & ~(UiChangeKind.Content | UiChangeKind.Paint)) == UiChangeKind.None;
                 bool pendingLocalContent = HasCurrentPendingLocalLabelChanges() &&
-                    IsLocalLabelContentInvalidation(_blockInvalidation);
+                    IsSettledLabelContentInvalidation(_blockInvalidation);
                 if (origin is UiText text && text.Parent is Label label &&
-                    (cleanStart || pendingPaintStart || pendingLocalContent) &&
+                    (canStartLocalLabelBatch || pendingLocalContent) &&
                     IsLocalLabelChangeTrackable(label, text))
                 {
                     _pendingLocalLabelChanges ??= new(ReferenceEqualityComparer.Instance);
@@ -7467,7 +7468,7 @@ internal sealed class ControlCoordinator : IDisposable
                     _pendingLocalLabelChanges = null;
                 }
             }
-            else if (kind == UiChangeKind.Paint && !_updating &&
+            else if (kind is UiChangeKind.Paint or UiChangeKind.Content && !_updating &&
                 HasCurrentPendingLocalLabelChanges())
             {
                 _pendingLocalLabelChangeVersion = unchecked(_blockChangeVersion + 1);
@@ -7814,12 +7815,11 @@ internal sealed class ControlCoordinator : IDisposable
             return;
         UiChangeKind deferredStartInvalidation = _blockInvalidation;
         RootMembershipIndex? deferredStartMembership = GetRootMembershipIndex();
-        bool localLabelContentInvalidation = IsLocalLabelContentInvalidation(deferredStartInvalidation) &&
-            HasCurrentPendingLocalLabelChanges();
+        bool settledLabelContentInvalidation = IsSettledLabelContentInvalidation(deferredStartInvalidation);
         bool mayDeferTransitionCaptureForInvalidation =
             (deferredStartInvalidation &
                 ~(UiChangeKind.Paint | UiChangeKind.Caret | UiChangeKind.Content)) == UiChangeKind.None ||
-            deferredStartInvalidation == UiChangeKind.Layout || localLabelContentInvalidation;
+            deferredStartInvalidation == UiChangeKind.Layout || settledLabelContentInvalidation;
         bool deferTransitionCapture = _usesBlockLayout && !forceLayout && !needsInitialHostedStylePass &&
             _hasViewport && _hasHostViewport && _viewport == viewport && _completedBlockLayout is not null &&
             deferredStartInvalidation != UiChangeKind.None &&
@@ -7832,7 +7832,6 @@ internal sealed class ControlCoordinator : IDisposable
             !_processingTreeContinuations && !_processingClassifiedChange && !_semanticInvocation &&
             _activeLayoutPreparationOwner is null && _pendingStyleStateElements is not { Count: > 0 } &&
             _pendingLocalGeometryBatches is null && _pendingLocalGeometryPair is null &&
-            (_pendingLocalLabelChanges is null || localLabelContentInvalidation) &&
             deferredStartMembership is { LayoutPreparationOwners.Length: 0,
                 PendingInputOwners.Length: 0 };
         long deferredStartChangeVersion = _blockChangeVersion;
@@ -8354,7 +8353,8 @@ internal sealed class ControlCoordinator : IDisposable
             {
                 BlockLayoutResult localLayout = previousLayout!;
                 localLabelLayout = !forceLayout && !viewportChanged && !styleLayoutChanged &&
-                    IsLocalLabelContentInvalidation(invalidation) && IsLocalLabelContentInvalidation(_blockInvalidation) &&
+                    IsSettledLabelContentInvalidation(invalidation) &&
+                    IsSettledLabelContentInvalidation(_blockInvalidation) &&
                     TryCalculateLocalLabelLayout(previousLayout!, revision, out localLayout);
                 candidate = localLabelLayout ? localLayout : CalculateCandidateWithLayoutAdjustments();
                 if (_modelRevision != revision)
@@ -8508,7 +8508,8 @@ internal sealed class ControlCoordinator : IDisposable
             candidateBeingPublished = candidate;
             HashSet<Control> committedVisibleControls = _candidateVisibleControls ?? CaptureVisibleControls();
             bool layoutAllowsTransitionReuse =
-                (!needsLayout && ReferenceEquals(candidate, previousLayout)) || localLabelLayout || offsetOnlyLayoutBeforeHover;
+                (!needsLayout && ReferenceEquals(candidate, previousLayout)) || settledLabelContentInvalidation ||
+                offsetOnlyLayoutBeforeHover;
             bool canSkipTransitionPublication = deferTransitionCapture &&
                 _presentationTransitions.HasDeferredCapture && !_presentationTransitions.HasMaterializedDeferredCapture &&
                 !_root.PresentationInputsUnsettled && !_presentationTransitions.HasActiveTransitions &&
@@ -8653,8 +8654,7 @@ internal sealed class ControlCoordinator : IDisposable
     private bool TryCalculateLocalLabelLayout(BlockLayoutResult previous, long revision, out BlockLayoutResult result)
     {
         result = previous;
-        if (!IsLocalLabelContentInvalidation(_blockInvalidation) ||
-            _pendingLocalLabelChanges is not { Count: > 0 } changes || _prepareText is null)
+        if (_pendingLocalLabelChanges is not { Count: > 0 } changes || _prepareText is null)
             return false;
 
         long started = Stopwatch.GetTimestamp();
@@ -8721,9 +8721,9 @@ internal sealed class ControlCoordinator : IDisposable
         return IsLocalLabelAncestorPathCurrent(label);
     }
 
-    private static bool IsLocalLabelContentInvalidation(UiChangeKind invalidation) =>
+    private static bool IsSettledLabelContentInvalidation(UiChangeKind invalidation) =>
         (invalidation & UiChangeKind.LabelContent) != 0 &&
-        (invalidation & ~(UiChangeKind.LabelContent | UiChangeKind.Paint)) == UiChangeKind.None;
+        (invalidation & ~(UiChangeKind.LabelContent | UiChangeKind.Content | UiChangeKind.Paint)) == UiChangeKind.None;
 
     private bool IsLocalLabelChangeTrackable(Label label, UiText text)
     {

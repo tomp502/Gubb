@@ -49,8 +49,6 @@ public class Button : Control
         if (CollectionOwner is { } collectionOwner && collectionOwner.OwnsInputPart(this)) add(collectionOwner);
     }
 
-    internal override UiChangeKind ChildContentChangeKind => UiChangeKind.LabelContent;
-
     internal const string ThemeFaceClassName = "gubb-button-face";
     internal const string MenuBarHeaderClassName = "gubb-menu-bar-header";
     internal const string MenuBarHeaderOpenClassName = "gubb-menu-bar-header-open";

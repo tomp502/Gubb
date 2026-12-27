@@ -29,7 +29,6 @@ public class LinkLabel : Control
     internal override FrameworkStateDefaults GetFrameworkStateDefaults() => new(
         !ControlEnabledState.IsEnabled(this) ? FrameworkStyleDefaults.LinkLabelDisabledForeground :
         IsPressed ? FrameworkStyleDefaults.LinkLabelPressedForeground : FrameworkStyleDefaults.LinkLabelNormalForeground);
-    internal override UiChangeKind ChildContentChangeKind => UiChangeKind.LabelContent;
 
     private readonly UiText _text;
     private EventHandler? _click;

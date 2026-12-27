@@ -1312,10 +1312,12 @@ public sealed class SubtreeLayoutCoverageTests
         Assert.That(coordinator.SetKeyboardTarget(editor), Is.True);
         coordinator.Update(viewport);
         long fullBefore = coordinator.FullBlockCalculationCount;
+        var background = new RgbaColor(41, 82, 123, 255);
 
         if (editBeforeLabels)
         {
             coordinator.InputText("x");
+            first.LocalStyle.Set(StyleProperties.BackgroundColor, (RgbaColor?)background);
             first.Text = "first!";
             second.Text = "second!";
         }
@@ -1323,11 +1325,10 @@ public sealed class SubtreeLayoutCoverageTests
         {
             first.Text = "first!";
             second.Text = "second!";
+            first.LocalStyle.Set(StyleProperties.BackgroundColor, (RgbaColor?)background);
             editor.Text = "warmx";
         }
 
-        var background = new RgbaColor(41, 82, 123, 255);
-        first.LocalStyle.Set(StyleProperties.BackgroundColor, (RgbaColor?)background);
         var focus = coordinator.CaptureKeyboardFocus();
         ControlFrame frame = coordinator.Capture();
 
@@ -1335,6 +1336,9 @@ public sealed class SubtreeLayoutCoverageTests
         Assert.That(editor.Text, Is.EqualTo("warmx"));
         Assert.That(editor.Caret, Is.EqualTo(editor.Text.Length));
         Assert.That(editor.Anchor, Is.EqualTo(editor.Caret));
+        var editorDrawing = (TextBoxDrawing)frame.Controls.Single(control =>
+            ReferenceEquals(control.Origin, editor)).Drawing!;
+        Assert.That(editorDrawing.Text, Is.EqualTo("warmx"));
         Assert.That(coordinator.LocalLabelPrepareCount, Is.EqualTo(2));
         Assert.That(coordinator.FullBlockCalculationCount, Is.EqualTo(fullBefore));
         Assert.That(PreparedLabel(frame, first).Layout.Lines.SelectMany(line => line.Glyphs)
@@ -1342,13 +1346,20 @@ public sealed class SubtreeLayoutCoverageTests
         Assert.That(PreparedLabel(frame, second).Layout.Lines.SelectMany(line => line.Glyphs)
             .Select(glyph => glyph.Index), Is.EqualTo("second!".Select(character => (uint)character)));
         AssertBackground(first, background);
+        LogicalBounds editorBounds = Layout(root, editor).BorderBox;
+        LogicalBounds firstBounds = Layout(root, first).BorderBox;
+        LogicalBounds secondBounds = Layout(root, second).BorderBox;
+        root.UpdateLayout();
+        Assert.That(Layout(root, editor).BorderBox, Is.EqualTo(editorBounds));
+        Assert.That(Layout(root, first).BorderBox, Is.EqualTo(firstBounds));
+        Assert.That(Layout(root, second).BorderBox, Is.EqualTo(secondBounds));
     }
 
     [TestCase(false)]
     [TestCase(true)]
     public void Toggle_caption_and_fitting_label_changes_match_forced_layout(bool captionFirst)
     {
-        var root = new UiRoot();
+        using var root = new UiRoot();
         var label = new Label { Text = "before" };
         label.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
         label.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(80));

@@ -25,7 +25,6 @@ public class Label : Control
     }
 
     internal override bool IsPrimaryActionHitTarget => Target is not null;
-    internal override UiChangeKind ChildContentChangeKind => UiChangeKind.LabelContent;
 
     private object _fontFamilyRequestIdentity = new();
     private UiElement? _target;
