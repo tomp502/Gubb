@@ -669,7 +669,7 @@ public partial class Calendar : UiElement
         if (!HasCalendarRowStyle(_header) || !_header.Classes.Contains("calendar-layout-row", StringComparer.Ordinal) ||
             !HasCalendarRowStyle(_weekdayRow) || !_weekdayRow.Classes.Contains("calendar-layout-row", StringComparer.Ordinal) ||
             !_weekdayRow.Classes.Contains("calendar-weekday-row", StringComparer.Ordinal) ||
-            !HasCalendarRowStyle(_backRow) || !_backRow.Classes.Contains("calendar-layout-row", StringComparer.Ordinal)) return false;
+            !HasCalendarRowStyle(_backRow, LayoutDisplay.None) || !_backRow.Classes.Contains("calendar-layout-row", StringComparer.Ordinal)) return false;
         for (int index = 0; index < _weeks.Length; index++)
             if (!HasCalendarRowStyle(_weeks[index]) || !_weeks[index].Classes.Contains("calendar-layout-row", StringComparer.Ordinal)) return false;
         if (!HasCalendarCellStyle(_previous) || !HasCalendarCellStyle(_next) || !HasCalendarCellStyle(_monthLabel) || !HasCalendarCellStyle(_back) ||
@@ -680,8 +680,11 @@ public partial class Calendar : UiElement
         return true;
     }
 
-    private static bool HasCalendarRowStyle(UiElement row) =>
-        !row.LocalStyle.TryGet(LayoutProperties.Display, out _) && !row.LocalStyle.TryGet(LayoutProperties.Direction, out _) &&
+    private static bool HasCalendarRowStyle(UiElement row, LayoutDisplay? expectedDisplay = null) =>
+        (expectedDisplay is { } display
+            ? row.LocalStyle.TryGet(LayoutProperties.Display, out LayoutDisplay actualDisplay) && actualDisplay == display
+            : !row.LocalStyle.TryGet(LayoutProperties.Display, out _)) &&
+        !row.LocalStyle.TryGet(LayoutProperties.Direction, out _) &&
         !row.LocalStyle.TryGet(LayoutProperties.Gap, out _) && !row.LocalStyle.TryGet(LayoutProperties.Height, out _) &&
         !row.LocalStyle.TryGet(LayoutProperties.FlexBasis, out _) && !row.LocalStyle.TryGet(LayoutProperties.MinHeight, out _) &&
         !row.LocalStyle.TryGet(LayoutProperties.FlexShrink, out _);
