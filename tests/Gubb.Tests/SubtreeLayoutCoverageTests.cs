@@ -1281,6 +1281,12 @@ public sealed class SubtreeLayoutCoverageTests
         Assert.That(effectiveBackground.Value, Is.EqualTo(background));
         Assert.That(effectiveBackground.Source.Origin, Is.EqualTo(StyleOrigin.Local));
         Assert.That(label.FrameworkContributionCount, Is.EqualTo(frameworkContributionsBeforeCapture));
+
+        coordinator.SetKeyboardFocus(false);
+        coordinator.Update(viewport);
+
+        Assert.That(coordinator.IsFocusedControlForOwner(editor), Is.False);
+        Assert.That(label.FrameworkContributionCount, Is.EqualTo(frameworkContributionsBeforeCapture));
     }
 
     [Test]
