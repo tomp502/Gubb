@@ -132,7 +132,7 @@ public sealed class ControlDrawingReplayTests
         for (int index = 0; index < visibleEntryCount; index++)
         {
             var control = new PresentationAllocationControl();
-            SetBlock(control, 2);
+            SetPresentationBlock(control, 2);
             root.AddChild(control);
         }
 
@@ -166,11 +166,6 @@ public sealed class ControlDrawingReplayTests
             return bytes;
         }
 
-        static void SetBlock(Control control, double height)
-        {
-            control.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
-            control.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(height));
-        }
     }
 
     private static long MeasureReplayBytes(ControlFrame frame, IControlDrawingContext context, LogicalBounds viewport,
@@ -5206,8 +5201,13 @@ public sealed class ControlDrawingReplayTests
         using var failingCoordinator = new ControlCoordinator(failingRoot, static () => { });
         failingCoordinator.Update(viewport);
         Assert.Throws<InvalidOperationException>(() => failingCoordinator.Capture());
-        Assert.That(capturedBeforeFailure.LastDrawing!.DisposeCount, Is.EqualTo(1),
+        ResourceDrawing ordinaryFailedDrawing = capturedBeforeFailure.LastDrawing!;
+        Assert.That(ordinaryFailedDrawing.DisposeCount, Is.EqualTo(1),
             "A capture failure releases drawings already created for that incomplete frame.");
+        Assert.Throws<InvalidOperationException>(() => failingCoordinator.CaptureForPresentation());
+        ResourceDrawing presentationFailedDrawing = capturedBeforeFailure.LastDrawing!;
+        Assert.That(presentationFailedDrawing.DisposeCount, Is.EqualTo(1),
+            "A failed presentation capture releases drawings from its incomplete owned list.");
 
         static void SetPositioned(Control control, int zIndex)
         {
@@ -5219,6 +5219,82 @@ public sealed class ControlDrawingReplayTests
             control.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(20));
             control.LocalStyle.Set(LayoutProperties.ZIndex, zIndex);
         }
+    }
+
+    [Test]
+    public void DisposedPresentationFramesDetachBeforeTheirDrawOrderListIsReused()
+    {
+        var root = new UiRoot();
+        root.SetThemeStyleSheets([]);
+        var first = new ResourceDrawingControl(new RgbColor(200, 10, 10));
+        var second = new ResourceDrawingControl(new RgbColor(10, 10, 200));
+        var third = new ResourceDrawingControl(new RgbColor(10, 200, 10));
+        SetPresentationBlock(first, 20);
+        SetPresentationBlock(second, 20);
+        SetPresentationBlock(third, 20);
+        root.AddChild(first);
+        root.AddChild(second);
+        root.AddChild(third);
+        using var coordinator = new ControlCoordinator(root, static () => { });
+        LogicalBounds viewport = new(0, 0, 80, 60);
+        coordinator.Update(viewport);
+        ControlFrame earlier = coordinator.CaptureForPresentation();
+        IReadOnlyList<CapturedControl> earlierView = earlier.DrawOrder;
+        ResourceDrawing[] earlierDrawings = earlier.DrawOrder.Select(entry => (ResourceDrawing)entry.Drawing!).ToArray();
+        var disposalOrder = new List<string>();
+        bool reentered = false;
+        earlierDrawings[0].Disposing = () =>
+        {
+            disposalOrder.Add("first");
+            if (reentered) return;
+            reentered = true;
+            earlier.Dispose();
+        };
+        earlierDrawings[1].Disposing = () =>
+        {
+            disposalOrder.Add("second");
+            throw new InvalidOperationException("injected drawing disposal failure");
+        };
+        earlierDrawings[2].Disposing = () => disposalOrder.Add("third");
+
+        ControlFrame overlapping = coordinator.CaptureForPresentation();
+        ResourceDrawing[] overlappingDrawings = overlapping.DrawOrder
+            .Select(entry => (ResourceDrawing)entry.Drawing!).ToArray();
+        Assert.That(earlier.DrawOrder.Select(entry => entry.Origin), Is.EqualTo(new UiElement[] { first, second, third }));
+        Assert.That(overlapping.DrawOrder.Select(entry => entry.Origin), Is.EqualTo(new UiElement[] { first, second, third }));
+        Assert.That(earlierDrawings.All(drawing => drawing.DisposeCount == 0), Is.True,
+            "Overlapping frames must own separate drawings until each frame is disposed.");
+
+        Assert.Throws<InvalidOperationException>(() => earlier.Dispose());
+        Assert.That(disposalOrder, Is.EqualTo(["first", "second", "third"]),
+            "Disposal follows draw order, continues after a failure, and tolerates re-entrant Dispose.");
+        Assert.That(earlierDrawings.Select(drawing => drawing.DisposeCount), Is.EqualTo(new[] { 1, 1, 1 }));
+        Assert.That(earlierView, Is.Empty, "A read-only view retained by the caller detaches with its frame.");
+        Assert.That(overlappingDrawings.All(drawing => drawing.DisposeCount == 0), Is.True);
+
+        ControlFrame replacement = coordinator.CaptureForPresentation();
+        ResourceDrawing[] replacementDrawings = replacement.DrawOrder
+            .Select(entry => (ResourceDrawing)entry.Drawing!).ToArray();
+        earlier.Dispose();
+        var staleReplay = new RecordingContext();
+        earlier.Draw(staleReplay, viewport);
+
+        Assert.That(staleReplay.Scopes, Is.Empty, "A disposed frame cannot replay the list after it has been reused.");
+        Assert.That(earlierView, Is.Empty, "A retained view stays detached after the list is issued again.");
+        Assert.That(replacement.DrawOrder.Select(entry => entry.Origin), Is.EqualTo(new UiElement[] { first, second, third }));
+        Assert.That(replacementDrawings.All(drawing => drawing.DisposeCount == 0), Is.True,
+            "Disposing the earlier frame cannot release the replacement frame's drawings.");
+        Assert.That(overlappingDrawings.All(drawing => drawing.DisposeCount == 0), Is.True,
+            "Disposing the earlier frame again cannot release drawings from another live frame.");
+        replacement.Dispose();
+        overlapping.Dispose();
+        Assert.That(overlappingDrawings.Select(drawing => drawing.DisposeCount), Is.EqualTo(new[] { 1, 1, 1 }));
+    }
+
+    private static void SetPresentationBlock(Control control, double height)
+    {
+        control.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        control.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(height));
     }
 
     private sealed class ResourceDrawingControl(RgbColor colour) : Control
@@ -5239,9 +5315,14 @@ public sealed class ControlDrawingReplayTests
     private sealed record ResourceDrawing(RgbColor Colour) : ControlDrawing, IDisposable
     {
         internal int DisposeCount { get; private set; }
+        internal Action? Disposing { get; set; }
         internal override void Draw(IControlDrawingContext context, double width, double height) =>
             context.FillRectangle(new LogicalBounds(0, 0, width, height), Colour);
-        public void Dispose() => DisposeCount++;
+        public void Dispose()
+        {
+            DisposeCount++;
+            Disposing?.Invoke();
+        }
     }
 
     private sealed class ThrowingDrawingControl : Control

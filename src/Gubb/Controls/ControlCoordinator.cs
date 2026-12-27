@@ -155,7 +155,7 @@ internal sealed class ControlCoordinator : IDisposable
     private readonly Action _changed;
     private readonly Action<UiNode, UiChangeKind>? _classifiedChanged;
     private long _visualSerial;
-    private int _previousPresentationDrawOrderCapacity;
+    private readonly PresentationDrawOrderStorage _presentationDrawOrderStorage = new();
     private CaretDamageCandidate? _caretDamageCandidate;
     internal long VisualSerial => _visualSerial;
     private readonly Action? _releaseContentPointerCapture;
@@ -2787,7 +2787,9 @@ internal sealed class ControlCoordinator : IDisposable
             }
         }
         List<CapturedControl>? capturedControls = presentationCapture ? null : new(_placements.Count);
-        var drawOrder = new List<CapturedControl>(presentationCapture ? _previousPresentationDrawOrderCapacity : 0);
+        List<CapturedControl> drawOrder = presentationCapture
+            ? _presentationDrawOrderStorage.Take()
+            : new List<CapturedControl>();
         var placedControls = _blockPlacementMembers!;
         long revision = _modelRevision;
         BlockLayoutResult layoutSnapshot = _completedBlockLayout!;
@@ -2860,9 +2862,8 @@ internal sealed class ControlCoordinator : IDisposable
             if (_modelRevision != revision) throw new InvalidOperationException("The UI tree changed during drawing capture; retry the paint.");
             ControlFrame frame = ControlFrame.FromOwnedLists(capturedControls, drawOrder, _visualSerial,
                 requestsNextFrame || hasBlurSampling ? null : GetCaretDamageCandidate(),
-                _presentationTransitions.HasActiveTransitions, requestsNextFrame);
-            if (presentationCapture)
-                _previousPresentationDrawOrderCapacity = GetDrawOrderCapacity(drawOrder.Count);
+                _presentationTransitions.HasActiveTransitions, requestsNextFrame,
+                presentationCapture ? _presentationDrawOrderStorage : null);
             return frame;
         }
         catch (Exception captureError)
@@ -2870,12 +2871,6 @@ internal sealed class ControlCoordinator : IDisposable
             try { ControlFrame.DisposeOwnedDrawings(drawOrder); }
             catch (Exception cleanupError) { throw new AggregateException("Control capture and resource cleanup both failed.", captureError, cleanupError); }
             throw;
-        }
-
-        static int GetDrawOrderCapacity(int count)
-        {
-            if (count == 0) return 0;
-            return Math.Max(4, checked((int)System.Numerics.BitOperations.RoundUpToPowerOf2((uint)count)));
         }
 
         static IReadOnlyList<CapturedOpacityGroup> CaptureOpacityGroups(UiElement owner,
@@ -7356,6 +7351,7 @@ internal sealed class ControlCoordinator : IDisposable
         try { SetFocusedControl(null, NumericFocusDisposition.Cancel); } catch (Exception error) { (errors ??= []).Add(error); }
         _keyboardFocused = false;
         _disposed = true;
+        _presentationDrawOrderStorage.Dispose();
         ClearPendingLocalGeometryBatch();
         _plainTextCache?.Clear();
         foreach (UiElement element in _elements)

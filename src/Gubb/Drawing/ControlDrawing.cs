@@ -1262,13 +1262,16 @@ internal sealed class ControlFrame : ICapturedDrawingFrame
 
     internal static ControlFrame FromOwnedLists(List<CapturedControl>? controls, List<CapturedControl> drawOrder,
         long visualSerial, CaretDamageCandidate? caretDamage, bool hasActiveTransitions,
-        bool requestsNextFrame = false)
+        bool requestsNextFrame = false, PresentationDrawOrderStorage? storage = null)
     {
         ArgumentNullException.ThrowIfNull(drawOrder);
         IReadOnlyList<CapturedControl> controlView = controls is null
             ? Array.Empty<CapturedControl>()
             : controls.AsReadOnly();
-        return new ControlFrame(controlView, drawOrder.AsReadOnly(), visualSerial, caretDamage, hasActiveTransitions,
+        IReadOnlyList<CapturedControl> drawOrderView = storage is null
+            ? drawOrder.AsReadOnly()
+            : new CapturedControlListView(drawOrder, storage);
+        return new ControlFrame(controlView, drawOrderView, visualSerial, caretDamage, hasActiveTransitions,
             requestsNextFrame);
     }
 
@@ -1688,6 +1691,12 @@ internal sealed class ControlFrame : ICapturedDrawingFrame
 
     public void Dispose()
     {
+        if (_drawOrder is CapturedControlListView ownedDrawOrder)
+        {
+            ownedDrawOrder.Dispose();
+            return;
+        }
+
         DisposeOwnedDrawings(_drawOrder);
     }
 
@@ -1814,4 +1823,65 @@ internal sealed class ControlFrame : ICapturedDrawingFrame
     private static RgbColor? ToOpaque(RgbaColor? colour) => colour is { A: byte.MaxValue } opaque
         ? new RgbColor(opaque.R, opaque.G, opaque.B) : null;
 
+}
+
+internal sealed class PresentationDrawOrderStorage
+{
+    private List<CapturedControl>? _spare;
+    private bool _disposed;
+
+    internal List<CapturedControl> Take()
+    {
+        List<CapturedControl>? drawOrder = _spare;
+        _spare = null;
+        return drawOrder ?? new List<CapturedControl>();
+    }
+
+    internal void Return(List<CapturedControl> drawOrder)
+    {
+        int count = drawOrder.Count;
+        // Keep capacity across small boundary changes so a 256/257 entry view does not regrow every frame.
+        bool droppedAfterShrink = drawOrder.Capacity > 4 && count <= drawOrder.Capacity / 4;
+        drawOrder.Clear();
+        if (_disposed || count == 0 || droppedAfterShrink) return;
+        if (_spare is null) _spare = drawOrder;
+    }
+
+    internal void Dispose()
+    {
+        _disposed = true;
+        _spare = null;
+    }
+}
+
+internal sealed class CapturedControlListView(List<CapturedControl> drawOrder,
+    PresentationDrawOrderStorage storage) : IReadOnlyList<CapturedControl>, IDisposable
+{
+    private List<CapturedControl>? _drawOrder = drawOrder;
+
+    public int Count => _drawOrder?.Count ?? 0;
+    public CapturedControl this[int index] => (_drawOrder ?? throw new ArgumentOutOfRangeException(nameof(index)))[index];
+
+    public IEnumerator<CapturedControl> GetEnumerator() =>
+        _drawOrder is { } currentDrawOrder
+            ? currentDrawOrder.GetEnumerator()
+            : ((IEnumerable<CapturedControl>)Array.Empty<CapturedControl>()).GetEnumerator();
+
+    System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => GetEnumerator();
+
+    public void Dispose()
+    {
+        List<CapturedControl>? currentDrawOrder = _drawOrder;
+        _drawOrder = null;
+        if (currentDrawOrder is null) return;
+
+        try
+        {
+            ControlFrame.DisposeOwnedDrawings(currentDrawOrder);
+        }
+        finally
+        {
+            storage.Return(currentDrawOrder);
+        }
+    }
 }
