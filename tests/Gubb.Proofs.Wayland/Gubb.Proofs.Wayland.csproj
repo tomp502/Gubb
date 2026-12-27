@@ -6,9 +6,11 @@
     <Compile Include="..\Gubb.Proofs.Shared\DirectFrameProofClient.cs" Link="DirectFrameProofClient.cs" />
     <Compile Include="..\Gubb.Proofs.Shared\DirectFrameProof.cs" Link="DirectFrameProof.cs" />
     <Compile Include="..\Gubb.Proofs.Shared\ChildVulkanWorker.cs" Link="ChildVulkanWorker.cs" />
+    <Compile Include="..\Gubb.Proofs.Shared\NativeAwaitingContextForm.cs" Link="NativeAwaitingContextForm.cs" />
     <Compile Include="..\..\samples\Shared\AppVulkanRenderer*.cs" Link="%(Filename)%(Extension)" />
     <ProjectReference Include="..\..\src\Gubb\Gubb.csproj" />
     <ProjectReference Include="..\..\src\Gubb.Hosting.Wayland\Gubb.Hosting.Wayland.csproj" />
+    <ProjectReference Include="..\..\src\Gubb.Hosting.Desktop.Linux\Gubb.Hosting.Desktop.Linux.csproj" />
     <ProjectReference Include="..\..\src\Gubb.Hosting.Vulkan\Gubb.Hosting.Vulkan.csproj" />
     <ProjectReference Include="..\..\src\Gubb.Assets\Gubb.Assets.csproj" />
     <ProjectReference Include="..\..\src\Gubb.Rendering.Vulkan\Gubb.Rendering.Vulkan.csproj" />

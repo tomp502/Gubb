@@ -367,11 +367,12 @@ internal sealed class Win32NativeContext : IUiNativeContext
             context.ProcessSystemAppearanceChange();
             context.ProcessSystemTextSettingsChange();
             context.ThrowIfCallbackFailed();
+            if (context.ProcessContextPosts()) return;
             foreach (Win32NativeWindow window in _windows.ToArray()) window.RunPosted();
             DrainAccessibilityRetirements();
             context.ThrowIfCallbackFailed();
             if (context.ShouldExitNow) return;
-            if (_windows.Any(window => window.HasPostedWork)) continue;
+            if (context.ExitRequestPending || context.HasPendingContextPosts || _windows.Any(window => window.HasPostedWork)) continue;
             int result = NativeMethods.GetMessageW(out NativeMethods.Message message, 0, 0, 0);
             if (result == -1) throw LastError("GetMessageW failed.");
             if (result == 0) throw new InvalidOperationException("The hosting thread received WM_QUIT outside its context lifecycle.");

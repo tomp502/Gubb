@@ -127,6 +127,7 @@ internal sealed unsafe class X11NativeContext : IUiNativeContext
             if (client.ExitRequestPending) client.ProcessExitRequest();
             if (client.ShouldExitNow) return;
             client.ThrowIfCallbackFailed();
+            if (client.ProcessContextPosts()) return;
 
             foreach (X11NativeWindow window in windows.ToArray())
             {
@@ -141,7 +142,10 @@ internal sealed unsafe class X11NativeContext : IUiNativeContext
                 throw new InvalidOperationException("Could not flush X11 requests.");
             }
             if (DispatchEvents()) continue;
-            PollEvents(GetPollTimeout(clipboard.PollTimeoutMilliseconds));
+            int timeout = client.ExitRequestPending || client.HasPendingContextPosts
+                ? 0
+                : GetPollTimeout(clipboard.PollTimeoutMilliseconds);
+            PollEvents(timeout);
             wake.Drain();
             foreach (X11NativeWindow window in windows.ToArray()) window.AcknowledgePostWake();
         }

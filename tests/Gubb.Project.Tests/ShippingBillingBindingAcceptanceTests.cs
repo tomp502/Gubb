@@ -2,6 +2,7 @@ using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.Reflection;
 using System.Text;
+using System.Threading;
 using System.Threading.Tasks;
 using Gubb.Assets;
 using Gubb.Compilation;
@@ -10,6 +11,7 @@ using Gubb.Drawing;
 using Gubb.Hosting;
 using Gubb.Hosting.Wayland;
 using Gubb.Html;
+using Gubb.JobsDesk;
 using Gubb.Layout;
 using Gubb.Notifications.Generator;
 using Gubb.ProjectWorkbench;
@@ -3407,6 +3409,141 @@ public sealed partial class ShippingBillingBindingAcceptanceTests
     }
 
     [Test]
+    public void JobsDesk_picker_awaits_commit_save_failure_cancel_and_declined_replace_on_the_UI_thread()
+    {
+        DirectoryInfo directory = Directory.CreateTempSubdirectory("gubb-jobsdesk-await-");
+        string savedPath = Path.Combine(directory.FullName, "saved-quote.json");
+        string conflictPath = Path.Combine(directory.FullName, "conflict-quote.json");
+        byte[] conflictingBytes = Encoding.UTF8.GetBytes("created after picker selection");
+        IReadOnlyList<QuoteDraft> drafts = QuoteDraft.CreateSamples();
+        QuoteDraft draft = drafts[0];
+        QuoteLine line = draft.Lines[0];
+
+        try
+        {
+            RunActualForm(new JobsDeskView(drafts), owner =>
+            {
+                Assert.That(owner.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
+                UiInstance root = FormInstance(owner);
+                DataGrid grid = root.Find<DataGrid>("line-grid")!;
+                Button saveQuote = root.Find<Button>("save-quote")!;
+                Button openQuote = root.Find<Button>("open-quote")!;
+                Label status = root.Find<Label>("status")!;
+
+                Assert.That(grid.SelectCell(0, 1, beginEdit: true), Is.True);
+                grid.GetFocusCellEditor(0, 1)!.Text = "7";
+                Assert.That(grid.HasPendingEdit, Is.True);
+                Assert.That(owner.TryInvoke(saveQuote), Is.True);
+
+                Assert.Multiple(() =>
+                {
+                    Assert.That(grid.HasPendingEdit, Is.False,
+                        "Starting Save commits the current grid edit before opening the picker.");
+                    Assert.That(line.Quantity, Is.EqualTo(7));
+                    Assert.That(saveQuote.IsEnabled, Is.False);
+                    Assert.That(openQuote.IsEnabled, Is.False,
+                        "Open cannot start while Save owns the file action.");
+                    Assert.That(owner.TryInvoke(openQuote), Is.False,
+                        "A second file command is refused while the Save picker is open.");
+                    Assert.That(owner.IsOwnerModalInputBlocked, Is.True);
+                });
+
+                ChooseSaveDestination(owner, savedPath);
+                DrainPickerUntil(owner, () => status.Text == $"Saved {draft.Customer.Name} to {savedPath}.");
+                JobsDeskView.QuoteFile saved = JobsDeskView.ReadQuote(savedPath);
+                Assert.Multiple(() =>
+                {
+                    Assert.That(saved.Lines[0].Quantity, Is.EqualTo(7));
+                    Assert.That(draft.IsDirty, Is.False);
+                    Assert.That(saveQuote.IsEnabled, Is.True);
+                    Assert.That(openQuote.IsEnabled, Is.True);
+                });
+
+                Assert.That(grid.SelectCell(0, 1, beginEdit: true), Is.True);
+                grid.GetFocusCellEditor(0, 1)!.Text = "8";
+                Assert.That(owner.TryInvoke(saveQuote), Is.True);
+                ChooseSaveDestination(owner, conflictPath);
+                File.WriteAllBytes(conflictPath, conflictingBytes);
+                DrainPickerUntil(owner, () => status.Text.StartsWith("The quote was not saved:", StringComparison.Ordinal));
+
+                Assert.Multiple(() =>
+                {
+                    Assert.That(line.Quantity, Is.EqualTo(8));
+                    Assert.That(draft.IsDirty, Is.True,
+                        "A successful picker followed by a failed atomic write must not mark the draft saved.");
+                    Assert.That(File.ReadAllBytes(conflictPath), Is.EqualTo(conflictingBytes),
+                        "The file created after picker approval must remain unchanged.");
+                    Assert.That(Directory.GetFiles(directory.FullName, ".conflict-quote.json.*.tmp"), Is.Empty,
+                        "The failed atomic write must remove its temporary file.");
+                    Assert.That(saveQuote.IsEnabled, Is.True);
+                });
+
+                Assert.That(owner.TryInvoke(saveQuote), Is.True);
+                (UiWindow cancelChild, long cancelRevision) = GetCurrentPickerChild(owner);
+                Assert.That(cancelChild.TryInvoke(PickerPart<Button>(owner, cancelChild, cancelRevision,
+                    "ButtonLabel", "Cancel")), Is.True);
+                DrainPickerUntil(owner, () => status.Text == "The quote was not saved: cancelled.");
+                Assert.That(draft.IsDirty, Is.True,
+                    "Cancelling Save leaves the current quote draft dirty.");
+
+                Assert.That(owner.TryInvoke(openQuote), Is.True);
+                (UiWindow openChild, long openRevision) = GetCurrentPickerChild(owner);
+                UiFileBrowser browser = UiNode.EnumerateAllElements(openChild.Content.Root)
+                    .OfType<UiFileBrowser>().Single();
+                DrainPickerUntil(openChild, () => browser.CurrentDirectory is not null && !browser.NavigationPending);
+                TextBox location = PickerPart<TextBox>(owner, openChild, openRevision, "FilePickerLocation", null);
+                location.Text = directory.FullName;
+                Assert.That(openChild.TryInvoke(PickerPart<Button>(owner, openChild, openRevision,
+                    "ButtonLabel", "Go")), Is.True);
+                ListBox files = UiNode.EnumerateAllElements(openChild.Content.Root).OfType<ListBox>().Single();
+                DrainPickerUntil(openChild, () => browser.CurrentDirectory == directory.FullName &&
+                    !browser.NavigationPending && files.Items.Any(item => item.Text == Path.GetFileName(savedPath)));
+                ClickPickerRow(openChild, files, files.Items.Single(item => item.Text == Path.GetFileName(savedPath)));
+                Assert.That(openChild.TryInvoke(PickerPart<Button>(owner, openChild, openRevision,
+                    "ButtonLabel", "Open")), Is.True);
+                DrainPickerUntil(openChild, () => openChild.State == UiWindowState.Closed);
+
+                DrainPickerUntil(owner, () => UiNode.EnumerateAllElements(owner.Content.Root)
+                    .OfType<Button>().Any(button => button.IsAttached && button.Caption == "Cancel"));
+                Assert.That(draft.IsDirty, Is.True,
+                    "Opening a quote over a dirty draft asks for confirmation before replacing it.");
+                Button cancel = UiNode.EnumerateAllElements(owner.Content.Root).OfType<Button>()
+                    .Single(button => button.IsAttached && button.Caption == "Cancel");
+                Assert.That(owner.TryInvoke(cancel), Is.True);
+                Assert.Multiple(() =>
+                {
+                    Assert.That(status.Text, Is.EqualTo("Opening the quote was cancelled; its existing draft remains."));
+                    Assert.That(draft.IsDirty, Is.True);
+                    Assert.That(line.Quantity, Is.EqualTo(8));
+                    Assert.That(openQuote.IsEnabled, Is.True,
+                        "The replacement prompt releases the file-action busy state after Cancel.");
+                });
+
+                Close(owner);
+            });
+        }
+        finally
+        {
+            if (Directory.Exists(directory.FullName)) Directory.Delete(directory.FullName, recursive: true);
+        }
+
+        void ChooseSaveDestination(UiWindow owner, string path)
+        {
+            (UiWindow child, long revision) = GetCurrentPickerChild(owner);
+            UiFileBrowser browser = UiNode.EnumerateAllElements(child.Content.Root).OfType<UiFileBrowser>().Single();
+            DrainPickerUntil(child, () => browser.CurrentDirectory is not null && !browser.NavigationPending);
+            TextBox location = PickerPart<TextBox>(owner, child, revision, "FilePickerLocation", null);
+            location.Text = directory.FullName;
+            Assert.That(child.TryInvoke(PickerPart<Button>(owner, child, revision, "ButtonLabel", "Go")), Is.True);
+            DrainPickerUntil(child, () => browser.CurrentDirectory == directory.FullName && !browser.NavigationPending);
+            TextBox fileName = PickerPart<TextBox>(owner, child, revision, "FileName", null);
+            fileName.Text = Path.GetFileName(path);
+            Assert.That(child.TryInvoke(PickerPart<Button>(owner, child, revision, "ButtonLabel", "Save")), Is.True);
+            DrainPickerUntil(child, () => child.State == UiWindowState.Closed);
+        }
+    }
+
+    [Test]
     public void Picker_file_named_cancel_and_reopened_cancel_use_distinct_current_identities()
     {
         DirectoryInfo directory = Directory.CreateTempSubdirectory("gubb-picker-cancel-row-identity-");
@@ -4260,6 +4397,219 @@ public sealed partial class ShippingBillingBindingAcceptanceTests
         Assert.That(value!.IsDisposed, Is.True);
         Assert.That(ReadFixtureProperty(form, "Borrowed"), Is.SameAs(borrowed));
         Assert.That(borrowed.DisposeCount, Is.Zero);
+    }
+
+    [Test]
+    public void Context_await_resumes_on_another_live_window_after_its_starting_window_closes()
+    {
+        object firstForm = CreateOwnerFixture();
+        object secondForm = CreateOwnerFixture();
+        int droppedWindowPost = 0;
+
+        RunActualForm((UiForm)firstForm, window =>
+        {
+            UiContext context = window.Context;
+            var loop = new UiContextNativeLoopClient(context);
+            UiWindow second = OpenSecondary((UiForm)secondForm, window);
+            Button secondButton = FormInstance(second).Find<Button>("button")!;
+            Label secondValue = FormInstance(second).Find<Label>("model-value")!;
+            var completion = new TaskCompletionSource<int>();
+
+            async Task UpdateOtherWindowAsync()
+            {
+                int value = await completion.Task;
+                secondValue.Text = value.ToString();
+            }
+
+            Task pending = UpdateOtherWindowAsync();
+            Assert.That(window.Posts.TryPost(() => droppedWindowPost++), Is.True);
+
+            Close(window);
+            CompleteFromWorker(completion, 42);
+
+            Assert.That(loop.ProcessContextPosts(), Is.False,
+                "Closing the first window does not end an Explicit context while the second window remains open.");
+            Assert.That(pending.IsCompletedSuccessfully, Is.True);
+            Assert.That(secondValue.Text, Is.EqualTo("42"));
+            Assert.That(droppedWindowPost, Is.Zero,
+                "The first window's post is discarded when that window closes.");
+            Assert.That(second.TryInvoke(secondButton), Is.True);
+            Assert.That(ReadFixtureInt(secondForm, "DirectButtonCalls"), Is.EqualTo(1));
+
+            Close(second);
+            context.RequestExit();
+            Assert.That(loop.ProcessContextPosts(), Is.True);
+        });
+    }
+
+    [Test]
+    public void Context_await_resumes_with_no_windows_in_explicit_exit_mode()
+    {
+        RunActualForm((UiForm)CreateOwnerFixture(), window =>
+        {
+            UiContext context = window.Context;
+            var loop = new UiContextNativeLoopClient(context);
+            var completion = new TaskCompletionSource<bool>();
+            bool resumed = false;
+
+            async Task MarkResumedAsync()
+            {
+                await completion.Task;
+                resumed = true;
+            }
+
+            Task pending = MarkResumedAsync();
+            Close(window);
+            CompleteFromWorker(completion, true);
+
+            Assert.That(loop.ProcessContextPosts(), Is.False,
+                "Explicit mode keeps the context alive after its last window closes.");
+            Assert.That(pending.IsCompletedSuccessfully, Is.True);
+            Assert.That(resumed, Is.True);
+
+            context.RequestExit();
+            Assert.That(loop.ProcessContextPosts(), Is.True);
+        });
+    }
+
+    [Test]
+    public void Context_exit_veto_keeps_pending_await_work_for_a_later_close()
+    {
+        RunActualForm((UiForm)CreateOwnerFixture(), window =>
+        {
+            UiContext context = window.Context;
+            var loop = new UiContextNativeLoopClient(context);
+            Label value = FormInstance(window).Find<Label>("model-value")!;
+            var completion = new TaskCompletionSource<bool>();
+            int closeRequests = 0;
+            string? resumedValue = null;
+
+            EventHandler<CancelEventArgs> close = (_, args) =>
+            {
+                closeRequests++;
+                args.Cancel = closeRequests == 1;
+            };
+            window.CloseRequested += close;
+
+            async Task ResumeThenCloseAsync()
+            {
+                await completion.Task;
+                value.Text = "resumed after veto";
+                resumedValue = value.Text;
+                window.RequestClose();
+            }
+
+            Task pending = ResumeThenCloseAsync();
+            CompleteFromWorker(completion, true);
+            context.RequestExit();
+
+            Assert.That(loop.ProcessContextPosts(), Is.False);
+            Assert.That(closeRequests, Is.EqualTo(1), "The first context exit request reaches the normal close veto.");
+            Assert.That(pending.IsCompleted, Is.False, "Pending continuations wait while the exit request is being decided.");
+            Assert.That(window.State, Is.EqualTo(UiWindowState.Open));
+
+            Assert.That(loop.ProcessContextPosts(), Is.False);
+            Assert.That(pending.IsCompletedSuccessfully, Is.True);
+            Assert.That(resumedValue, Is.EqualTo("resumed after veto"));
+            Assert.That(closeRequests, Is.EqualTo(2), "The resumed continuation can make a fresh normal close request.");
+            Assert.That(window.State, Is.EqualTo(UiWindowState.Closed));
+
+            context.RequestExit();
+            Assert.That(loop.ProcessContextPosts(), Is.True);
+            window.CloseRequested -= close;
+        });
+    }
+
+    [Test]
+    public void Context_post_and_exit_callback_failures_stop_later_work()
+    {
+        var callbackFailure = new InvalidOperationException("Context post sentinel.");
+        int laterContextWork = 0;
+        int laterWindowWork = 0;
+        Exception? postedFailure = null;
+
+        Exception combined = Assert.Catch<Exception>(() => RunActualForm((UiForm)CreateOwnerFixture(), window =>
+        {
+            SynchronizationContext current = SynchronizationContext.Current!;
+            var loop = new UiContextNativeLoopClient(window.Context);
+            current.Post(_ => throw callbackFailure, null);
+            current.Post(_ => laterContextWork++, null);
+            postedFailure = CaptureFailure(() => loop.ProcessContextPosts());
+        }))!;
+
+        Assert.That(CountExceptionIdentity(combined, callbackFailure), Is.EqualTo(1));
+        Assert.That(CountExceptionIdentity(postedFailure!, callbackFailure), Is.EqualTo(1));
+        Assert.That(laterContextWork, Is.Zero);
+
+        var closeFailure = new InvalidOperationException("Context exit close sentinel.");
+        Exception? exitFailure = null;
+        combined = Assert.Catch<Exception>(() => RunActualForm((UiForm)CreateOwnerFixture(), (window, drainPosted) =>
+        {
+            UiContext context = window.Context;
+            var loop = new UiContextNativeLoopClient(context);
+            EventHandler<CancelEventArgs> throwingClose = (_, _) => throw closeFailure;
+            window.CloseRequested += throwingClose;
+            try
+            {
+                SynchronizationContext current = SynchronizationContext.Current!;
+                current.Post(_ => context.RequestExit(), null);
+                current.Post(_ => laterContextWork++, null);
+                Assert.That(window.Posts.TryPost(() => laterWindowWork++), Is.True);
+                exitFailure = CaptureFailure(() =>
+                {
+                    loop.ProcessContextPosts();
+                    _ = drainPosted();
+                });
+            }
+            finally
+            {
+                window.CloseRequested -= throwingClose;
+            }
+        }, captureNativeFailures: true))!;
+
+        Assert.That(CountExceptionIdentity(combined, closeFailure), Is.EqualTo(1));
+        Assert.That(CountExceptionIdentity(exitFailure!, closeFailure), Is.EqualTo(1));
+        Assert.That(laterContextWork, Is.Zero,
+            "A failed exit callback clears the rest of the context batch.");
+        Assert.That(laterWindowWork, Is.Zero,
+            "The native loop does not run window posts after a managed exit callback fails.");
+    }
+
+    [Test]
+    public void Context_installation_restores_the_previous_context_after_open_and_loop_errors()
+    {
+        SynchronizationContext? previous = SynchronizationContext.Current;
+        var sentinel = new SynchronizationContext();
+        SynchronizationContext.SetSynchronizationContext(sentinel);
+
+        try
+        {
+            object form = CreateOwnerFixture();
+            SynchronizationContext? onLoad = null;
+            SetFixtureAction(form, "LoadAction", (Action<UiWindow>)(_ => onLoad = SynchronizationContext.Current));
+
+            RunActualForm((UiForm)form, _ =>
+                Assert.That(SynchronizationContext.Current, Is.SameAs(onLoad)));
+            Assert.That(SynchronizationContext.Current, Is.SameAs(sentinel));
+
+            object failedOpenForm = CreateOwnerFixture();
+            var openFailure = new InvalidOperationException("OnLoad failure.");
+            SetFixtureAction(failedOpenForm, "LoadAction", (Action<UiWindow>)(_ => throw openFailure));
+            Exception openError = Assert.Catch<Exception>(() => RunActualForm((UiForm)failedOpenForm, _ =>
+                Assert.Fail("The failing OnLoad must not enter the native event loop.")))!;
+            Assert.That(CountExceptionIdentity(openError, openFailure), Is.EqualTo(1));
+            Assert.That(SynchronizationContext.Current, Is.SameAs(sentinel));
+
+            var loopFailure = new InvalidOperationException("Native loop failure.");
+            Exception loopError = Assert.Catch<Exception>(() => RunActualForm((UiForm)CreateOwnerFixture(), (_, _) => { },
+                independentLoopFailure: loopFailure))!;
+            Assert.That(CountExceptionIdentity(loopError, loopFailure), Is.EqualTo(1));
+            Assert.That(SynchronizationContext.Current, Is.SameAs(sentinel));
+        }
+        finally
+        {
+            SynchronizationContext.SetSynchronizationContext(previous);
+        }
     }
 
     [Test]
@@ -6778,6 +7128,13 @@ public sealed partial class ShippingBillingBindingAcceptanceTests
         bool reached = SpinWait.SpinUntil(() =>
         {
             if (ready()) return true;
+            if (native.HasPendingContextPosts)
+            {
+                _ = native.ProcessContextPosts();
+                if (child.State == UiWindowState.Open)
+                    Assert.That(child.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
+                return ready();
+            }
             if (!native.Posts.HasPending) return false;
             _ = native.WaitAndDrainPosted();
             if (child.State == UiWindowState.Open)
@@ -6984,6 +7341,13 @@ public sealed partial class ShippingBillingBindingAcceptanceTests
     }
 
     private static void Close(UiWindow window) => window.RequestClose();
+
+    private static void CompleteFromWorker<T>(TaskCompletionSource<T> completion, T result)
+    {
+        var worker = new Thread(() => completion.SetResult(result));
+        worker.Start();
+        worker.Join();
+    }
 
     private static object CreateOwnerFixture() => Activator.CreateInstance(HostedFormFixture.Value,
         "valid", null, null, null, null)!;

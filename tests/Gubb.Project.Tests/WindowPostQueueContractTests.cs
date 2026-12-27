@@ -58,6 +58,46 @@ public sealed class WindowPostQueueContractTests
     }
 
     [Test]
+    public void SynchronizationContextPostDistinguishesWakeFailureFromStoppedQueue()
+    {
+        int wakeCount = 0;
+        var queue = new WindowPostQueue(() => ++wakeCount > 1);
+        var context = new UiContextSynchronizationContext(queue);
+        int callbackCount = 0;
+
+        Assert.Throws<InvalidOperationException>(() => context.Post(_ => callbackCount++, null));
+        Assert.That(queue.HasPending, Is.False,
+            "A live queue must not retain work when its first native wake fails.");
+
+        context.Post(_ => callbackCount++, null);
+        Assert.That(queue.HasPending, Is.True,
+            "A later post can use the same live queue after its wake succeeds.");
+        queue.AcknowledgeWake(() => queue.RunBatch(callback => callback()));
+        Assert.That(callbackCount, Is.EqualTo(1));
+
+        Task<Exception?> send = Task.Run(() =>
+        {
+            try
+            {
+                context.Send(_ => callbackCount++, null);
+                return null;
+            }
+            catch (Exception error) { return error; }
+        });
+        Assert.That(send.Wait(TimeSpan.FromSeconds(2)), Is.True,
+            "A worker-thread Send must fail promptly instead of blocking the UI loop.");
+        Assert.That(send.GetAwaiter().GetResult(), Is.TypeOf<NotSupportedException>());
+        Assert.That(callbackCount, Is.EqualTo(1));
+
+        queue.Stop();
+        int wakeCountAtStop = wakeCount;
+        Assert.DoesNotThrow(() => context.Post(_ => callbackCount++, null),
+            "A late post to a stopped context is discarded without waking native code.");
+        Assert.That(wakeCount, Is.EqualTo(wakeCountAtStop));
+        Assert.That(callbackCount, Is.EqualTo(1));
+    }
+
+    [Test]
     public void CallbackOrContinuationWakeFailureStopsAndClearsQueue()
     {
         int wakeCount = 0;

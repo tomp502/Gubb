@@ -8,6 +8,8 @@ using System.Runtime.ExceptionServices;
 
 try
 {
+    if (args.Length == 0)
+        return RunContextWakeProof();
     if (args is ["--clipboard-options-check"])
     {
         if (!OperatingSystem.IsLinux())
@@ -19,7 +21,7 @@ try
     }
     if (args is ["--help"] or ["-h"])
     {
-        Console.WriteLine("Gubb.Proofs.Wayland --clipboard-options-check | --geometry-form | --frame-proof [--client-frame] | --vulkan-child");
+        Console.WriteLine("Gubb.Proofs.Wayland [no args: UiPilot sample-startup] | --clipboard-options-check | --geometry-form | --frame-proof [--client-frame] | --vulkan-child");
         return 0;
     }
     if (args is ["--vulkan-child"])
@@ -35,8 +37,65 @@ try
         return RunGeometryProof();
 }
 catch (Exception error) { Console.Error.WriteLine(error); return 1; }
-Console.Error.WriteLine("Use Gubb.Proofs.Wayland --clipboard-options-check, --geometry-form, --frame-proof [--client-frame], or --vulkan-child.");
+Console.Error.WriteLine("Use Gubb.Proofs.Wayland with no arguments for the UiPilot sample-startup case, or --clipboard-options-check, --geometry-form, --frame-proof [--client-frame], or --vulkan-child.");
 return 2;
+
+static int RunContextWakeProof()
+{
+    var previousContext = SynchronizationContext.Current;
+    var sentinelContext = new SynchronizationContext();
+    SynchronizationContext.SetSynchronizationContext(sentinelContext);
+
+    IDisposable? testing = null;
+    var form = new NativeAwaitingContextForm(window =>
+    {
+        testing = GubbTestHost.ConnectIfRequested(window);
+        if (testing is not null) return;
+
+        Console.Error.WriteLine("The context-wake proof requires an authenticated UiPilot connection.");
+        window.RequestClose();
+    });
+    bool sentinelRestored;
+
+    try
+    {
+        GubbApplication.Run(form, Renderer.Vulkan);
+        sentinelRestored = ReferenceEquals(SynchronizationContext.Current, sentinelContext);
+    }
+    finally
+    {
+        form.CancelWakeTimeout();
+        testing?.Dispose();
+        SynchronizationContext.SetSynchronizationContext(previousContext);
+    }
+
+    if (testing is null)
+    {
+        Console.Error.WriteLine("The context-wake proof did not connect to UiPilot after successful completion.");
+        return 1;
+    }
+    if (!form.Completion.IsCompletedSuccessfully)
+    {
+        Console.Error.WriteLine("The context-wake proof did not complete successfully.");
+        return 1;
+    }
+    if (!sentinelRestored)
+    {
+        Console.Error.WriteLine("The context-wake proof did not restore its caller's synchronization context.");
+        return 1;
+    }
+    if (form.WakeTimedOut || form.CallbackCount != 20 || !form.CallbacksRanOnOwnerThread || !form.AwaitResumedOnOwnerThread ||
+        form.ResultText != "complete")
+    {
+        Console.Error.WriteLine($"The context-wake proof returned incomplete UI state: callbacks={form.CallbackCount}, " +
+            $"callbacksOnOwner={form.CallbacksRanOnOwnerThread}, awaitOnOwner={form.AwaitResumedOnOwnerThread}, " +
+            $"label={form.ResultText ?? "<null>"}.");
+        return 1;
+    }
+
+    Console.WriteLine("PASS native context wake: 20 callbacks, owner-thread continuation, completed label, caller context restoration, and UiPilot connection.");
+    return 0;
+}
 
 static int RunClipboardOptionsCheck()
 {

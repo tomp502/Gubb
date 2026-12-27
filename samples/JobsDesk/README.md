@@ -25,6 +25,8 @@ Compare the customer and grid bindings in [jobs-desk.html](jobs-desk.html)
 and [jobs-desk.xaml](jobs-desk.xaml). [QuoteDraft.cs](QuoteDraft.cs)
 defines the editable columns and totals. [JobsDeskView.cs](JobsDeskView.cs)
 attaches the generated bindings, validates the file and finds its customer by ID.
+Save and Open await the picker directly, then check that the originating window
+is still open before applying its result.
 
 ## Extend the grid
 

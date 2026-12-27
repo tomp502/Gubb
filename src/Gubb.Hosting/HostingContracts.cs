@@ -1171,6 +1171,11 @@ public sealed class UiContext : IDisposable
 {
     private readonly int _ownerThread = Environment.CurrentManagedThreadId;
     private readonly IUiNativeContext _native;
+    private readonly WindowPostQueue _contextPosts;
+    private readonly SynchronizationContext _synchronizationContext;
+    private readonly Action _drainContextPosts;
+    private readonly Action<Action> _runContextPost;
+    private readonly Func<bool> _deferContextPostWake;
     private readonly UiRendering _rendering;
     private readonly List<UiWindow> _windows = [];
     private string? _lastFilePickerFolder;
@@ -1212,6 +1217,11 @@ public sealed class UiContext : IDisposable
         StyleSheet[]? fixedThemeSheets)
     {
         _native = native ?? throw new ArgumentNullException(nameof(native));
+        _contextPosts = new WindowPostQueue(_native.Wake);
+        _synchronizationContext = new UiContextSynchronizationContext(_contextPosts);
+        _drainContextPosts = DrainContextPosts;
+        _runContextPost = RunContextPost;
+        _deferContextPostWake = ShouldDeferContextPostWake;
         _rendering = rendering ?? throw new ArgumentNullException(nameof(rendering));
         Options = options ?? throw new ArgumentNullException(nameof(options));
         UiThemeOptions theme = options.Theme;
@@ -1661,6 +1671,7 @@ public sealed class UiContext : IDisposable
         Action<UiNativeGeometryObservation>? observer, Action<UiWindow>? onInitialised, UiForm? form, bool rawFormFailure,
         out Exception? formFailure, OwnerModalFormSession? ownerModalFormSession = null)
     {
+        using var synchronization = new UiSynchronizationContextScope(_synchronizationContext);
         formFailure = null;
         bool openReturned = false;
         Verify(); ArgumentNullException.ThrowIfNull(content); ArgumentNullException.ThrowIfNull(options);
@@ -1800,7 +1811,7 @@ public sealed class UiContext : IDisposable
             : options with { Width = width, Height = height };
     }
     /// <summary>Runs the native event loop until its configured exit condition is reached.</summary>
-    /// <remarks>This call blocks the owner thread. It cannot be re-entered or called during window opening or a window operation.</remarks>
+    /// <remarks>This call blocks the owner thread. It cannot be re-entered or called during window opening or a window operation. The context is installed while windows open and while the native event loop runs, so an incomplete ordinary await in a hosted callback resumes on the UI thread while the context remains live.</remarks>
     public void Run()
     {
         Verify();
@@ -1818,6 +1829,7 @@ public sealed class UiContext : IDisposable
             throw new InvalidOperationException("The context loop cannot run reentrantly or from a window operation.");
         if (_disposePending) throw new ObjectDisposedException(nameof(UiContext));
         if (_exitCommitting || _exitRequested) throw new InvalidOperationException("A context whose exit has committed cannot run again.");
+        using var synchronization = new UiSynchronizationContextScope(_synchronizationContext);
         _running = true;
         Exception? primary = null;
         bool nativeLoopFailed = false;
@@ -1838,10 +1850,30 @@ public sealed class UiContext : IDisposable
             else if (!nativeLoopFailed && (_exitRequested || Options.ExitMode == UiExitMode.LastWindowClosed && _windows.Count == 0))
             {
                 lock (_exitWakeGate) { _exitRequested = true; _exitCommitting = true; }
+                _contextPosts.Stop();
             }
         }
         return primary;
     }
+    internal bool HasPendingContextPosts => _contextPosts.HasPending;
+    internal void RunContextPosts()
+    {
+        try
+        {
+            _contextPosts.AcknowledgeWake(_drainContextPosts, _deferContextPostWake);
+        }
+        catch (Exception error)
+        {
+            CaptureFailure(error);
+        }
+    }
+    private void DrainContextPosts() => _contextPosts.RunBatch(_runContextPost, _deferContextPostWake);
+    private void RunContextPost(Action action)
+    {
+        action();
+        ThrowIfCallbackFailed();
+    }
+    private bool ShouldDeferContextPostWake() => ExitRequestPending || ShouldExitNow;
     /// <summary>Queues a request for the context event loop to exit.</summary>
     /// <remarks>The request can be made from another thread. A context whose exit has committed cannot be run again.</remarks>
     public void RequestExit()
@@ -1982,6 +2014,7 @@ public sealed class UiContext : IDisposable
             if (_disposePending)
             {
                 lock (_exitWakeGate) _exitCommitting = true;
+                _contextPosts.Stop();
                 CommitCloseGroup(_windows.ToArray());
                 _exitRequested = _windows.Count == 0;
                 return _exitRequested;
@@ -2003,17 +2036,23 @@ public sealed class UiContext : IDisposable
             }
             if (!allApproved) return false;
             lock (_exitWakeGate) _exitCommitting = true;
+            _contextPosts.Stop();
             CommitCloseGroup(snapshot);
             if (_windows.Count == 0) { _exitRequested = true; return true; }
             return false;
         }
         finally { _checkingExit = false; if (_windows.Count != 0) lock (_exitWakeGate) _exitCommitting = false; }
     }
-    internal void CaptureFailure(Exception error) => _failure = Combine(_failure, error);
+    internal void CaptureFailure(Exception error)
+    {
+        _contextPosts.Stop();
+        _failure = Combine(_failure, error);
+    }
     internal void RetainUntilProcessExit(object source, Exception? error)
     {
         if (_retained) return;
         _retained = true;
+        _contextPosts.Stop();
         _failure = Combine(_failure, error ?? new InvalidOperationException("Native completion is unknown; the UI context is retained until process exit."));
         lock (RetainedGate) { RetainedContexts.Add(this); RetainedContexts.Add(source); }
         _native.RetainUntilProcessExit();
@@ -2113,6 +2152,7 @@ public sealed class UiContext : IDisposable
             _disposed = true;
         }
         _disposePending = false;
+        _contextPosts.Stop();
         Exception? failure = null;
         UiWindow[] disposing = _windows.ToArray();
         try { CommitCloseGroup(disposing); } catch (Exception e) { failure = Combine(failure, e); }
@@ -2129,6 +2169,36 @@ public sealed class UiContext : IDisposable
         }
         finally { _nativeCleanupRetryInProgress = false; }
     }
+}
+
+internal sealed class UiContextSynchronizationContext(WindowPostQueue posts) : SynchronizationContext
+{
+    public override void Post(SendOrPostCallback d, object? state)
+    {
+        ArgumentNullException.ThrowIfNull(d);
+        posts.Post(() => d(state));
+    }
+
+    public override void Send(SendOrPostCallback d, object? state)
+    {
+        ArgumentNullException.ThrowIfNull(d);
+        posts.Send(() => d(state));
+    }
+
+    public override SynchronizationContext CreateCopy() => this;
+}
+
+internal readonly struct UiSynchronizationContextScope : IDisposable
+{
+    private readonly SynchronizationContext? _previous;
+
+    internal UiSynchronizationContextScope(SynchronizationContext current)
+    {
+        _previous = SynchronizationContext.Current;
+        SynchronizationContext.SetSynchronizationContext(current);
+    }
+
+    public void Dispose() => SynchronizationContext.SetSynchronizationContext(_previous);
 }
 
 /// <summary>A native window, its attached content root and window-scoped input services.</summary>
@@ -2492,6 +2562,7 @@ public sealed partial class UiWindow : IDisposable
         return _timingReadHandle ??= new UiTimingReadHandle(Stopwatch.GetTimestamp());
     }
     /// <summary>Gets the queue for work that must run on this window's owner thread.</summary>
+    /// <remarks>Unlike an ordinary await in a hosted callback, this queue is tied to this window and stops accepting work when the window closes.</remarks>
     public UiPostHandle Posts { get { Verify(); return _posts ?? throw new InvalidOperationException("The window is not open."); } }
     /// <summary>Starts bounded timing capture for actual renderer Draw calls on this window.</summary>
     public UiFrameCapture BeginFrameCapture()
@@ -3761,16 +3832,32 @@ internal sealed class WindowPostQueue
     internal WindowPostQueue(Func<bool> wake, int? traceIdentity = null) { _wake = wake; _traceIdentity = traceIdentity; }
     internal bool HasPending { get { lock (_gate) return _callbacks.Count != 0; } }
     internal void SetTimingObserver(Action<long, long> observer) { lock (_gate) _timingObserver = observer; }
-    internal bool TryPost(Action action)
+    internal bool TryPost(Action action) => Enqueue(action) == QueuePostResult.Accepted;
+    internal void Post(Action action)
+    {
+        QueuePostResult result = Enqueue(action);
+        if (result == QueuePostResult.WakeFailed)
+            throw new InvalidOperationException("The native UI context could not wake to process the posted continuation.");
+    }
+    internal void Send(Action action)
+    {
+        ArgumentNullException.ThrowIfNull(action);
+        if (Environment.CurrentManagedThreadId != _ownerThread)
+            throw new NotSupportedException("Posted work can only be sent directly from the owner thread.");
+        lock (_gate)
+            if (_stopped) throw new ObjectDisposedException(nameof(WindowPostQueue));
+        action();
+    }
+    private QueuePostResult Enqueue(Action action)
     {
         using var trace = UiBenchmarkTrace.Begin(_traceIdentity, "post.enqueue");
         ArgumentNullException.ThrowIfNull(action);
         lock (_gate)
         {
-            if (_stopped) return false;
+            if (_stopped) return QueuePostResult.Stopped;
             if (_callbacks.Count == 0 && !_wakePending)
             {
-                if (_wake is null || !_wake()) return false;
+                if (_wake is null || !_wake()) return QueuePostResult.WakeFailed;
                 _wakePending = true;
             }
             if (_timingObserver is { } observer && !_timingSampleOutstanding &&
@@ -3788,10 +3875,11 @@ internal sealed class WindowPostQueue
                 });
             }
             else _callbacks.Enqueue(action);
-            return true;
+            return QueuePostResult.Accepted;
         }
     }
-    internal void RunBatch(Action<Action> execute)
+    private enum QueuePostResult { Accepted, Stopped, WakeFailed }
+    internal void RunBatch(Action<Action> execute, Func<bool>? yieldBatch = null)
     {
         using var trace = UiBenchmarkTrace.Begin(_traceIdentity, "post.drain");
         if (Environment.CurrentManagedThreadId != _ownerThread)
@@ -3804,6 +3892,7 @@ internal sealed class WindowPostQueue
         }
         for (int i = 0; i < batchCount; i++)
         {
+            if (yieldBatch?.Invoke() == true) return;
             Action? action;
             lock (_gate)
             {
@@ -3814,7 +3903,7 @@ internal sealed class WindowPostQueue
             catch { Stop(); throw; }
         }
     }
-    internal void AcknowledgeWake(Action drain)
+    internal void AcknowledgeWake(Action drain, Func<bool>? deferWake = null)
     {
         lock (_gate)
         {
@@ -3825,6 +3914,7 @@ internal sealed class WindowPostQueue
         lock (_gate)
         {
             if (_stopped || _callbacks.Count == 0 || _wakePending) return;
+            if (deferWake?.Invoke() == true) return;
             if (_wake is not null && _wake()) { _wakePending = true; return; }
             _stopped = true;
             _callbacks.Clear();

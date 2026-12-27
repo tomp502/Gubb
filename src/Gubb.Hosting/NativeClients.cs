@@ -37,10 +37,12 @@ internal interface IUiNativeLoopClient
 {
     bool ExitRequestPending { get; }
     bool ShouldExitNow { get; }
+    bool HasPendingContextPosts => false;
     void ProcessExitRequest();
     void ProcessSystemAppearanceChange() { }
     void ProcessSystemTextSettingsChange() { }
     void ThrowIfCallbackFailed();
+    bool ProcessContextPosts() => false;
 }
 
 internal interface IUiNativeWindowClient
@@ -106,6 +108,18 @@ internal sealed class UiContextNativeLoopClient(UiContext context) : IUiNativeLo
 {
     public bool ExitRequestPending => context.ExitRequestPending;
     public bool ShouldExitNow => context.ShouldExitNow;
+    public bool HasPendingContextPosts => context.HasPendingContextPosts;
+    public bool ProcessContextPosts()
+    {
+        context.RunContextPosts();
+        context.ThrowIfCallbackFailed();
+        if (context.ExitRequestPending)
+        {
+            context.ProcessExitRequest();
+            context.ThrowIfCallbackFailed();
+        }
+        return context.ShouldExitNow;
+    }
     public void ProcessExitRequest() => context.ProcessExitRequest();
     public void ProcessSystemAppearanceChange() => context.ProcessSystemAppearanceChange();
     public void ProcessSystemTextSettingsChange() => context.ProcessSystemTextSettingsChange();

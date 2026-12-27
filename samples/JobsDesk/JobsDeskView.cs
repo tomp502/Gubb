@@ -52,70 +52,48 @@ internal sealed class JobsDeskView(IReadOnlyList<QuoteDraft> drafts)
         StartFileAction(PickOpenQuoteAsync);
     }
 
-    private void StartFileAction(Func<UiWindow, UiPostHandle, Task> action)
+    private void StartFileAction(Func<UiWindow, Task> action)
     {
         UiWindow? window = _window;
         if (window is not { State: UiWindowState.Open } || _model.IsFileActionPending) return;
         _model.SetFileActionPending(true);
-        _ = action(window, window.Posts);
+        _ = action(window);
     }
 
-    private async Task PickSaveQuoteAsync(UiWindow window, UiPostHandle posts)
+    private async Task PickSaveQuoteAsync(UiWindow window)
     {
-        UiFilePickerResult? result = null;
-        Exception? failure = null;
         try
         {
-            result = await window.PickFileAsync(new UiFilePickerOptions(
-                UiFilePickerMode.SaveAs, suggestedFileName: $"{_model.CurrentDraft.Customer.Id}.json", filters: QuoteFilters))
-                .ConfigureAwait(false);
-        }
-        catch (Exception error)
-        {
-            failure = error;
-        }
-        posts.TryPost(() => CompleteSaveQuote(window, result, failure));
-    }
-
-    private void CompleteSaveQuote(UiWindow window, UiFilePickerResult? result, Exception? failure)
-    {
-        if (window.State != UiWindowState.Open || !ReferenceEquals(_window, window)) return;
-        try
-        {
-            if (failure is not null) throw failure;
+            UiFilePickerResult result = await window.PickFileAsync(new UiFilePickerOptions(
+                UiFilePickerMode.SaveAs, suggestedFileName: $"{_model.CurrentDraft.Customer.Id}.json", filters: QuoteFilters));
+            if (window.State != UiWindowState.Open) return;
             if (!TryGetSelectedPath("saved", result, out string path)) return;
 
             QuoteDraft draft = _model.CurrentDraft;
             QuoteFile file = new(draft.Customer.Id,
                 draft.Lines.Select(line => new QuoteFileLine(line.Description, line.Quantity, line.UnitPrice)).ToArray());
-            WriteAtomically(path, file, result!.OverwriteConfirmed);
+            WriteAtomically(path, file, result.OverwriteConfirmed);
             draft.MarkSaved();
             SetStatus($"Saved {draft.Customer.Name} to {path}.");
         }
-        catch (Exception error) { SetStatus($"The quote was not saved: {error.Message}"); }
-        finally { _model.SetFileActionPending(false); }
-    }
-
-    private async Task PickOpenQuoteAsync(UiWindow window, UiPostHandle posts)
-    {
-        UiFilePickerResult? result = null;
-        Exception? failure = null;
-        try
+        catch (Exception error)
         {
-            result = await window.PickFileAsync(new UiFilePickerOptions(
-                UiFilePickerMode.Open, filters: QuoteFilters)).ConfigureAwait(false);
+            if (window.State == UiWindowState.Open) SetStatus($"The quote was not saved: {error.Message}");
         }
-        catch (Exception error) { failure = error; }
-        posts.TryPost(() => CompleteOpenQuote(window, result, failure));
+        finally
+        {
+            if (window.State == UiWindowState.Open) _model.SetFileActionPending(false);
+        }
     }
 
-    private void CompleteOpenQuote(UiWindow window, UiFilePickerResult? result, Exception? failure)
+    private async Task PickOpenQuoteAsync(UiWindow window)
     {
-        if (window.State != UiWindowState.Open || !ReferenceEquals(_window, window)) return;
         bool promptOwnsBusyState = false;
         try
         {
-            if (failure is not null) throw failure;
+            UiFilePickerResult result = await window.PickFileAsync(new UiFilePickerOptions(
+                UiFilePickerMode.Open, filters: QuoteFilters));
+            if (window.State != UiWindowState.Open) return;
             if (!TryGetSelectedPath("opened", result, out string path)) return;
 
             QuoteFile file = ReadQuote(path);
@@ -137,8 +115,15 @@ internal sealed class JobsDeskView(IReadOnlyList<QuoteDraft> drafts)
             promptOwnsBusyState = started == UiPromptStartResult.Started;
             if (!promptOwnsBusyState) SetStatus("The quote was not opened because confirmation could not be shown.");
         }
-        catch (Exception error) { SetStatus($"The quote was not opened: {error.Message}"); }
-        finally { if (!promptOwnsBusyState) _model.SetFileActionPending(false); }
+        catch (Exception error)
+        {
+            if (window.State == UiWindowState.Open) SetStatus($"The quote was not opened: {error.Message}");
+        }
+        finally
+        {
+            if (!promptOwnsBusyState && window.State == UiWindowState.Open)
+                _model.SetFileActionPending(false);
+        }
     }
 
     private void CompleteReplacePrompt(UiWindow window, QuoteDraft destination, QuoteLine[] lines,
@@ -165,15 +150,8 @@ internal sealed class JobsDeskView(IReadOnlyList<QuoteDraft> drafts)
         if (_window?.State == UiWindowState.Open) _status.Text = message;
     }
 
-    private bool TryGetSelectedPath(string action, UiFilePickerResult? result, out string path)
+    private bool TryGetSelectedPath(string action, UiFilePickerResult result, out string path)
     {
-        if (result is null)
-        {
-            path = string.Empty;
-            SetStatus($"The quote was not {action}: the picker returned no result.");
-            return false;
-        }
-
         if (result.Status == UiFilePickerStatus.Selected && result.Path is not null)
         {
             path = result.Path;

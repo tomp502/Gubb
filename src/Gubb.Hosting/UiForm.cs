@@ -78,6 +78,7 @@ public abstract class UiForm
 
     /// <summary>Runs on the window owner thread after the form content and any authored menu are connected, before authored initial focus is applied.</summary>
     /// <param name="window">The opened window that owns this form's prepared content.</param>
+    /// <remarks>An ordinary incomplete await captures the UI context and resumes on the owner thread when <see cref="UiContext.Run"/> is pumping. <c>ConfigureAwait(false)</c> opts out.</remarks>
     protected virtual void OnLoad(UiWindow window) { }
 
     /// <summary>Requests acceptance when this form is open as an owner-modal dialog.</summary>

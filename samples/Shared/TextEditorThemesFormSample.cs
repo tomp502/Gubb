@@ -285,13 +285,12 @@ internal sealed class TextEditorThemesFormSample : IDisposable
         UiFilePickerMode mode, byte[]? saveSnapshot, long editorRevision)
     {
         CancellationToken token = cancellation.Token;
-        UiPostHandle posts = window.Posts;
         try
         {
             var options = new UiFilePickerOptions(mode, startingDirectory: _sharedPickerStartFolder,
                 suggestedFileName: mode == UiFilePickerMode.SaveAs ? "notes.txt" : null,
                 filters: TextFileFilters);
-            UiFilePickerResult result = await window.PickFileAsync(options, token).ConfigureAwait(false);
+            UiFilePickerResult result = await window.PickFileAsync(options, token);
             if (result.Status != UiFilePickerStatus.Selected || result.Path is null)
             {
                 string status = result.Status switch
@@ -301,32 +300,32 @@ internal sealed class TextEditorThemesFormSample : IDisposable
                     UiFilePickerStatus.Unsupported => $"File operation unavailable: {result.Detail ?? "the picker is unsupported."}",
                     _ => $"File picker failed: {result.Detail ?? "no further detail was provided."}"
                 };
-                posts.TryPost(() => CompleteFileOperation(window, cancellation, status));
+                CompleteFileOperation(window, cancellation, status);
                 return;
             }
 
             if (mode == UiFilePickerMode.Open)
             {
-                string text = await Task.Run(() => ReadTextFile(result.Path, token), token).ConfigureAwait(false);
-                posts.TryPost(() => CompleteFileOperation(window, cancellation, $"Opened {Path.GetFileName(result.Path)}.", text, editorRevision));
+                string text = await Task.Run(() => ReadTextFile(result.Path, token), token);
+                CompleteFileOperation(window, cancellation, $"Opened {Path.GetFileName(result.Path)}.", text, editorRevision);
             }
             else
             {
                 byte[] bytes = saveSnapshot ?? throw new InvalidOperationException("The Save As snapshot is missing.");
-                await Task.Run(() => WriteTextFile(result.Path, bytes, result.OverwriteConfirmed, token), token).ConfigureAwait(false);
-                posts.TryPost(() => CompleteFileOperation(window, cancellation,
-                    $"Saved {Path.GetFileName(result.Path)}.", expectedEditorRevision: editorRevision));
+                await Task.Run(() => WriteTextFile(result.Path, bytes, result.OverwriteConfirmed, token), token);
+                CompleteFileOperation(window, cancellation,
+                    $"Saved {Path.GetFileName(result.Path)}.", expectedEditorRevision: editorRevision);
             }
         }
         catch (OperationCanceledException)
         {
-            posts.TryPost(() => CompleteFileOperation(window, cancellation,
-                mode == UiFilePickerMode.Open ? "Open cancelled." : "Save cancelled."));
+            CompleteFileOperation(window, cancellation,
+                mode == UiFilePickerMode.Open ? "Open cancelled." : "Save cancelled.");
         }
         catch (Exception error)
         {
             string status = $"{(mode == UiFilePickerMode.Open ? "Open" : "Save")} failed: {error.Message}";
-            posts.TryPost(() => CompleteFileOperation(window, cancellation, status));
+            CompleteFileOperation(window, cancellation, status);
         }
     }
 
@@ -343,12 +342,11 @@ internal sealed class TextEditorThemesFormSample : IDisposable
     private async Task RunMultipleFileOperationAsync(UiWindow window, CancellationTokenSource cancellation)
     {
         CancellationToken token = cancellation.Token;
-        UiPostHandle posts = window.Posts;
         try
         {
             var options = new UiFilePickerOptions(UiFilePickerMode.Open,
                 startingDirectory: _sharedPickerStartFolder, filters: TextFileFilters);
-            UiFilePickerMultipleResult result = await window.PickFilesAsync(options, token).ConfigureAwait(false);
+            UiFilePickerMultipleResult result = await window.PickFilesAsync(options, token);
             string status = result.Status switch
             {
                 UiFilePickerStatus.Selected => $"Selected {result.Paths.Count} files.",
@@ -357,15 +355,15 @@ internal sealed class TextEditorThemesFormSample : IDisposable
                 UiFilePickerStatus.Unsupported => $"File selection unavailable: {result.Detail ?? "the picker is unsupported."}",
                 _ => $"File selection failed: {result.Detail ?? "no further detail was provided."}"
             };
-            posts.TryPost(() => CompleteFileOperation(window, cancellation, status));
+            CompleteFileOperation(window, cancellation, status);
         }
         catch (OperationCanceledException)
         {
-            posts.TryPost(() => CompleteFileOperation(window, cancellation, "File selection cancelled."));
+            CompleteFileOperation(window, cancellation, "File selection cancelled.");
         }
         catch (Exception error)
         {
-            posts.TryPost(() => CompleteFileOperation(window, cancellation, $"File selection failed: {error.Message}"));
+            CompleteFileOperation(window, cancellation, $"File selection failed: {error.Message}");
         }
     }
 

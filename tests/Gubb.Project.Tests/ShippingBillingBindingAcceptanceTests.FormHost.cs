@@ -4,14 +4,108 @@ using Gubb.Controls;
 using Gubb.Drawing;
 using Gubb.Hosting;
 using Gubb.Layout;
+using Gubb.Proofs.Shared;
 using Gubb.Styling;
 using Gubb.TextLayout;
 using Gubb.Ui;
+using NUnit.Framework;
 
 namespace Gubb.Project.Tests;
 
 public sealed partial class ShippingBillingBindingAcceptanceTests
 {
+    [Test]
+    public void Hosted_context_resumes_two_awaits_on_the_owner_thread_and_keeps_window_posts_separate()
+    {
+        var previousContext = SynchronizationContext.Current;
+        var sentinelContext = new SynchronizationContext();
+        var form = new AwaitingContextForm();
+        int windowPostCalls = 0;
+
+        SynchronizationContext.SetSynchronizationContext(sentinelContext);
+        try
+        {
+            RunActualForm(form, (window, drainPosted) =>
+            {
+                int ownerThread = Environment.CurrentManagedThreadId;
+                SynchronizationContext context = form.LoadContext
+                    ?? throw new AssertionException("OnLoad did not capture a Gubb synchronization context.");
+
+                Assert.Multiple(() =>
+                {
+                    Assert.That(context, Is.Not.SameAs(sentinelContext));
+                    Assert.That(form.PostWasDeferred, Is.True);
+                    Assert.That(form.SentThread, Is.EqualTo(ownerThread));
+                    Assert.That(form.LoadThread, Is.EqualTo(ownerThread));
+                });
+
+                drainPosted();
+                Assert.That(form.PostThread, Is.EqualTo(ownerThread),
+                    "Post from OnLoad must run later on the loop owner thread.");
+
+                Assert.That(window.Posts.TryPost(() => windowPostCalls++), Is.True);
+                Assert.That(drainPosted(), Is.EqualTo(1));
+                Assert.That(form.Completion.IsCompleted, Is.False,
+                    "The incomplete application operation must leave the loop available for a window post.");
+
+                form.ResumeFirstFromWorker();
+                drainPosted();
+                Assert.That(form.FirstResumeThread, Is.EqualTo(ownerThread));
+
+                Assert.That(window.Posts.TryPost(() => windowPostCalls++), Is.True);
+                Assert.That(drainPosted(), Is.EqualTo(1));
+                Assert.That(form.Completion.IsCompleted, Is.False,
+                    "The second incomplete await must leave the loop available too.");
+
+                form.ResumeSecondFromWorker();
+                drainPosted();
+                Assert.That(form.Completion.IsCompletedSuccessfully, Is.True);
+                Assert.That(form.SecondResumeThread, Is.EqualTo(ownerThread));
+                Assert.That(form.Result.Text, Is.EqualTo("complete"));
+            });
+
+            Assert.That(SynchronizationContext.Current, Is.SameAs(sentinelContext),
+                "Opening and running the form must restore the caller's context.");
+            Assert.That(windowPostCalls, Is.EqualTo(2));
+        }
+        finally
+        {
+            SynchronizationContext.SetSynchronizationContext(previousContext);
+        }
+    }
+
+    [Test]
+    [Explicit("Requires a desktop session to verify a real native worker wake and bounded continuation batches.")]
+    public void Native_context_wake_runs_twenty_callbacks_and_returns_the_await_to_the_ui_thread()
+    {
+        var previousContext = SynchronizationContext.Current;
+        var sentinelContext = new SynchronizationContext();
+        var form = new NativeAwaitingContextForm();
+
+        SynchronizationContext.SetSynchronizationContext(sentinelContext);
+        try
+        {
+            GubbApplication.Run(form, Renderer.Software);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(form.Completion.IsCompletedSuccessfully, Is.True);
+                Assert.That(form.LoadContext, Is.Not.Null);
+                Assert.That(form.CallbackCount, Is.EqualTo(20));
+                Assert.That(form.WakeTimedOut, Is.False);
+                Assert.That(form.CallbacksRanOnOwnerThread, Is.True);
+                Assert.That(form.AwaitResumedOnOwnerThread, Is.True);
+                Assert.That(form.ResultText, Is.EqualTo("complete"));
+                Assert.That(SynchronizationContext.Current, Is.SameAs(sentinelContext));
+            });
+        }
+        finally
+        {
+            form.CancelWakeTimeout();
+            SynchronizationContext.SetSynchronizationContext(previousContext);
+        }
+    }
+
     internal static void RunActualForm(UiForm form, Action<UiWindow> exercise,
         Action<UiWindow>? nativeShowObserved = null, bool prepareTextGeometry = false)
         => RunActualForm(form, (window, _) => exercise(window), nativeShowObserved: nativeShowObserved,
@@ -52,6 +146,59 @@ public sealed partial class ShippingBillingBindingAcceptanceTests
         catch (Exception error) { return error; }
     }
 
+    private sealed class AwaitingContextForm : UiForm
+    {
+        private readonly TaskCompletionSource _first = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private readonly TaskCompletionSource _second = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        internal AwaitingContextForm() : this(new Label { Id = "result", Text = "waiting" }) { }
+
+        private AwaitingContextForm(Label result) : base(new UiWindowOptions("Await context", 320, 160),
+            () => NativeAwaitingContextForm.CreateAwaitingContent(result))
+        {
+            Result = result;
+        }
+
+        internal Label Result { get; }
+        internal SynchronizationContext? LoadContext { get; private set; }
+        internal bool PostWasDeferred { get; private set; }
+        internal int LoadThread { get; private set; }
+        internal int SentThread { get; private set; }
+        internal int PostThread { get; private set; }
+        internal int FirstResumeThread { get; private set; }
+        internal int SecondResumeThread { get; private set; }
+        internal Task Completion { get; private set; } = Task.CompletedTask;
+
+        protected override void OnLoad(UiWindow window)
+        {
+            LoadThread = Environment.CurrentManagedThreadId;
+            LoadContext = SynchronizationContext.Current;
+            if (LoadContext is not { } context)
+                throw new InvalidOperationException("Gubb did not install a synchronization context for OnLoad.");
+
+            context.Send(_ => SentThread = Environment.CurrentManagedThreadId, null);
+            context.Post(_ => PostThread = Environment.CurrentManagedThreadId, null);
+            PostWasDeferred = PostThread == 0;
+            Completion = CompleteAsync();
+        }
+
+        internal void ResumeFirstFromWorker() =>
+            Task.Run(() => _first.SetResult()).GetAwaiter().GetResult();
+
+        internal void ResumeSecondFromWorker() =>
+            Task.Run(() => _second.SetResult()).GetAwaiter().GetResult();
+
+        private async Task CompleteAsync()
+        {
+            await _first.Task;
+            FirstResumeThread = Environment.CurrentManagedThreadId;
+            Result.Text = "first";
+            await _second.Task;
+            SecondResumeThread = Environment.CurrentManagedThreadId;
+            Result.Text = "complete";
+        }
+    }
+
     private sealed class TestNativeContext(Action<UiWindow, Func<int>> exercise,
         Exception? independentLoopFailure, bool captureNativeFailures, Action<UiWindow>? nativeShowObserved,
         bool clipboardNative, bool fileDropNative) : IUiNativeContext
@@ -59,6 +206,8 @@ public sealed partial class ShippingBillingBindingAcceptanceTests
         private UiWindow? _window;
         private readonly List<UiWindow> _windows = [];
         private readonly Dictionary<UiWindow, TestNativeWindow> _nativeWindows = new(ReferenceEqualityComparer.Instance);
+        private TestNativeWindow? _wakeTarget;
+        private IUiNativeLoopClient? _loopClient;
         public void Open(IUiNativeWindowClient client)
         {
             UiWindow? observedWindow = null;
@@ -70,6 +219,9 @@ public sealed partial class ShippingBillingBindingAcceptanceTests
                 : fileDropNative
                     ? new FileDropTestNativeWindow(client.CreationOptions, client.RunPosted, captureFailure, showObserved)
                     : new TestNativeWindow(client.CreationOptions, client.RunPosted, captureFailure, showObserved);
+            if (Volatile.Read(ref _wakeTarget) is null)
+                _ = Interlocked.CompareExchange(ref _wakeTarget, nativeWindow, null);
+            if (_loopClient is { } loopClient) nativeWindow.SetLoopClient(loopClient);
             client.Initialise(nativeWindow);
             UiWindow window = client.OrdinaryWindow ?? throw new InvalidOperationException("Form did not open an ordinary window.");
             observedWindow = window;
@@ -80,6 +232,10 @@ public sealed partial class ShippingBillingBindingAcceptanceTests
         }
         public void Run(IUiNativeLoopClient context)
         {
+            _loopClient = context;
+            foreach (TestNativeWindow nativeWindow in _nativeWindows.Values)
+                nativeWindow.SetLoopClient(context);
+
             UiWindow window = _window ?? throw new InvalidOperationException("No form window was opened.");
             try
             {
@@ -94,7 +250,11 @@ public sealed partial class ShippingBillingBindingAcceptanceTests
             if (independentLoopFailure is not null)
                 System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(independentLoopFailure).Throw();
         }
-        public bool Wake() => true;
+        public bool Wake()
+        {
+            Volatile.Read(ref _wakeTarget)?.SignalPostedWork();
+            return true;
+        }
         public void RetainUntilProcessExit() => throw new NotSupportedException();
         public void Dispose() { }
     }
@@ -116,6 +276,7 @@ public sealed partial class ShippingBillingBindingAcceptanceTests
         private readonly Action<Exception>? _captureNativeFailure;
         private readonly Action _showObserved;
         private readonly UiFrameSnapshot? _minimumContentFrame;
+        private IUiNativeLoopClient? _loopClient;
         public TestNativeWindow(UiWindowOptions options, Action<Action> runPosted,
             Action<Exception>? captureNativeFailure, Action showObserved)
         {
@@ -186,6 +347,14 @@ public sealed partial class ShippingBillingBindingAcceptanceTests
         }
 
         private int _postedCallbackCount;
+        internal void SetLoopClient(IUiNativeLoopClient loopClient) => _loopClient = loopClient;
+        internal void SignalPostedWork()
+        {
+            try { _postReady.Set(); }
+            catch (ObjectDisposedException) { }
+        }
+        internal bool HasPendingContextPosts => _loopClient?.HasPendingContextPosts == true;
+        internal bool ProcessContextPosts() => _loopClient?.ProcessContextPosts() == true;
         public int WaitAndDrainPosted()
         {
             if (!_postReady.Wait(TimeSpan.FromSeconds(5)))
@@ -193,6 +362,8 @@ public sealed partial class ShippingBillingBindingAcceptanceTests
             _postReady.Reset();
             try
             {
+                if (HasPendingContextPosts && ProcessContextPosts())
+                    return Interlocked.Exchange(ref _postedCallbackCount, 0);
                 Posts.AcknowledgeWake(() => Posts.RunBatch(action =>
                 {
                     _runPosted(action);

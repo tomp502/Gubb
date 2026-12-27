@@ -266,6 +266,7 @@ internal sealed partial class WaylandNativeContext : IUiNativeContext
                 if (context.ShouldExitNow) return;
                 context.ProcessSystemAppearanceChange();
                 context.ThrowIfCallbackFailed();
+                if (context.ProcessContextPosts()) return;
                 foreach (WaylandNativeWindow window in windows.ToArray()) window.RunPosted();
                 context.ThrowIfCallbackFailed();
                 if (context.ShouldExitNow) return;
@@ -279,7 +280,7 @@ internal sealed partial class WaylandNativeContext : IUiNativeContext
                     window.ThrowCallbackError();
                 }
                 if (clipboardCallbacks.Count != 0) continue;
-                bool postedWorkPending = context.ExitRequestPending || live.Any(w => w.HasPostedWork);
+                bool postedWorkPending = context.ExitRequestPending || context.HasPendingContextPosts || live.Any(w => w.HasPostedWork);
                 IReadOnlyList<WaylandTransferPollEntry> transfers = GetPollEntries();
                 int timeout = postedWorkPending ? 0 : GetPollTimeout(live);
                 int[] wakes = [wake.Descriptor];
