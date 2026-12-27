@@ -85,6 +85,52 @@ public sealed class ControlDrawingReplayTests
     private static readonly RgbaColor ForegroundInk = new(12, 34, 56, 255);
 
     [Test]
+    public void OrdinaryEntriesDoNotAllocatePerEntryWhenDamageMissesTheFrame()
+    {
+        const int smallBatchSize = 4;
+        const int largeBatchSize = 32;
+        var viewport = new LogicalBounds(0, 0, 200, 20);
+
+        ControlFrame CreateFrame(int entryCount)
+        {
+            var entries = new CapturedControl[entryCount];
+            for (int index = 0; index < entries.Length; index++)
+            {
+                var bounds = new LogicalBounds(index * 5, 2, 4, 12);
+                entries[index] = new CapturedControl(new RectangleDrawing(ForegroundInk), bounds,
+                    new LogicalBounds(0, 0, bounds.Width, bounds.Height), null, false, viewport);
+            }
+
+            return new ControlFrame(entries);
+        }
+
+        using ControlFrame smallFrame = CreateFrame(smallBatchSize);
+        using ControlFrame largeFrame = CreateFrame(largeBatchSize);
+        var context = new RecordingContext();
+        var damage = new LogicalBounds(300, 300, 10, 10);
+
+        for (int iteration = 0; iteration < 8; iteration++)
+        {
+            smallFrame.DrawClipped(context, viewport, 0, 0, damage);
+            largeFrame.DrawClipped(context, viewport, 0, 0, damage);
+        }
+
+        long smallReplayBytes = MeasureReplayBytes(smallFrame, context, viewport, damage);
+        long largeReplayBytes = MeasureReplayBytes(largeFrame, context, viewport, damage);
+
+        Assert.That(largeReplayBytes, Is.EqualTo(smallReplayBytes),
+            "Replay allocation should stay fixed when a larger batch adds ordinary entries outside damage.");
+    }
+
+    private static long MeasureReplayBytes(ControlFrame frame, IControlDrawingContext context, LogicalBounds viewport,
+        LogicalBounds damage)
+    {
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        frame.DrawClipped(context, viewport, 0, 0, damage);
+        return GC.GetAllocatedBytesForCurrentThread() - before;
+    }
+
+    [Test]
     public void OpacityReplayGroupsNestedDescendantsOnceAndKeepsEndpointsDirect()
     {
         var outer = new UiElement();

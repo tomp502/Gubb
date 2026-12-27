@@ -1475,9 +1475,10 @@ internal sealed class ControlFrame : ICapturedDrawingFrame
                                 opacityGroup.Opacity, hasBackdropDescendant,
                                 opacityGroup.HasFilterSampling ? sourceBounds : null,
                                 opacityGroup.HasBackdropSampling ? viewport : null);
+                            LogicalBounds replayViewport = opacityGroup.HasFilterSampling ? sourceBounds : bounds;
                             drawingContext.DrawBlurGroup(blurGroup,
                                 replayContext => ReplayRange(replayStart, replayEnd, groupDepth + 1, replayContext,
-                                    opacityGroup.HasFilterSampling ? sourceBounds : bounds));
+                                    replayViewport));
                         }
                     }
                     else if (opacityGroup.Opacity > 0 && opacityGroup.Opacity < 1 && hasBounds &&
@@ -1589,15 +1590,8 @@ internal sealed class ControlFrame : ICapturedDrawingFrame
                 if (control.Decoration is null && control.Drawing is null) return;
 
                 replayCount++;
-                drawingContext.DrawTransformed(sourceInk, transform, hostClip, transformedContext =>
-                {
-                    LogicalBounds sourceClip = transform.InverseMap(hostClip);
-                    sourceClip = ExpandToPixelCoverage(transformedContext, sourceClip);
-                    LogicalBounds sourceViewport = ExpandToPixelCoverage(transformedContext,
-                        transform.InverseMap(paintViewport));
-                    ReplayDirect(control with { Clip = sourceClip, Transform = null }, sourceViewport,
-                        transformedContext, counted: true, keepFilterInput: filterInputVisible);
-                });
+                ReplayTransformed(control, transform, hostClip, sourceInk, filterInputVisible, paintViewport,
+                    drawingContext);
                 return;
             }
 
@@ -1605,6 +1599,21 @@ internal sealed class ControlFrame : ICapturedDrawingFrame
                 control = control with { Clip = control.Clip.Intersect(paintViewport) };
             ReplayDirect(control, paintViewport, drawingContext, counted: false,
                 keepFilterInput: filterInputVisible);
+        }
+
+        void ReplayTransformed(CapturedControl control, DisplayTransform transform, LogicalBounds hostClip,
+            LogicalBounds sourceInk, bool keepFilterInput, LogicalBounds paintViewport,
+            IControlDrawingContext drawingContext)
+        {
+            drawingContext.DrawTransformed(sourceInk, transform, hostClip, transformedContext =>
+            {
+                LogicalBounds sourceClip = transform.InverseMap(hostClip);
+                sourceClip = ExpandToPixelCoverage(transformedContext, sourceClip);
+                LogicalBounds sourceViewport = ExpandToPixelCoverage(transformedContext,
+                    transform.InverseMap(paintViewport));
+                ReplayDirect(control with { Clip = sourceClip, Transform = null }, sourceViewport,
+                    transformedContext, counted: true, keepFilterInput: keepFilterInput);
+            });
         }
 
         void ReplayDirect(CapturedControl control, LogicalBounds drawViewport,
