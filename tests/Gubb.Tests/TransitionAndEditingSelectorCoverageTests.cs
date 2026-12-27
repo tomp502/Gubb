@@ -44,6 +44,50 @@ public sealed class TransitionPresentationCoverageTests
     }
 
     [Test]
+    public void CommitDoesNotOverAllocateCandidateStorageForOrdinaryElements()
+    {
+        const int elementCount = 256;
+        var root = new UiRoot();
+        root.SetThemeStyleSheets([]);
+        root.SetStyleSheets([new StyleSheet([
+            Rule(".from", StyleProperties.BorderRadius, 8d),
+            Rule(".to", StyleProperties.BorderRadius, 16d),
+            Rule("div", StyleProperties.Transition,
+                new TransitionList(new TransitionEntry(TransitionProperty.BorderRadius, 1, TransitionEasing.Linear)))
+        ])]);
+        var elements = new UiElement[elementCount];
+        for (int index = 0; index < elements.Length; index++)
+        {
+            elements[index] = new UiElement { Tag = "div" };
+            elements[index].AddClass("from");
+            root.AddChild(elements[index]);
+        }
+
+        var resolver = new StyleResolver();
+        resolver.Update(root);
+        var transitions = new RootPresentationTransitions(root);
+        transitions.Commit(transitions.CaptureBefore(At(0)), At(0));
+
+        RootPresentationTransitions.BeforeSnapshot before = transitions.CaptureBefore(At(0));
+        foreach (UiElement element in elements) element.SetClasses(["to"]);
+        resolver.Update(root);
+
+        long allocatedBefore = GC.GetAllocatedBytesForCurrentThread();
+        transitions.Commit(before, At(0));
+        long allocatedBytes = GC.GetAllocatedBytesForCurrentThread() - allocatedBefore;
+
+        Assert.That(elements[^1].TryGetEffectiveStyle(StyleProperties.BorderRadius, out EffectiveStyle<double> published), Is.True);
+        Assert.That(published.Value, Is.EqualTo(8));
+        Assert.That(published.Source.Origin, Is.EqualTo(StyleOrigin.Transition));
+        Assert.That(transitions.HasActiveTransitions, Is.True);
+
+        // A dictionary entry is about 1,480 bytes. Growing through a cumulative 781 slots for 257 participants costs about 1.16 MB;
+        // capacity near 293 slots costs about 0.44 MB. Leave headroom while rejecting the avoidable growth path.
+        Assert.That(allocatedBytes, Is.LessThan(800_000),
+            $"Commit allocated {allocatedBytes:N0} bytes for {elementCount} ordinary elements; candidate storage should not grow through the oversized capacity step.");
+    }
+
+    [Test]
     public void SettledManualPlacementSkipsLayoutUntilStyleOrVisibilityChanges()
     {
         var root = new UiRoot();
