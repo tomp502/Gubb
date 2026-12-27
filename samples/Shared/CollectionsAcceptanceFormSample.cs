@@ -25,7 +25,9 @@ internal sealed class CollectionsAcceptanceFormSample : IDisposable
         var tree = new TreeView { Id = "acceptance-tree", LabelEdit = true };
         tree.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(96));
         tree.LocalStyle.Set(LayoutProperties.MinHeight, LayoutLength.Pixels(96));
-        tree.LocalStyle.Set(LayoutProperties.FlexBasis, LayoutLength.Pixels(96));
+        tree.LocalStyle.Set(LayoutProperties.FlexBasis, LayoutLength.Pixels(340));
+        tree.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(340));
+        tree.LocalStyle.Set(LayoutProperties.FlexShrink, 0d);
         tree.ViewportStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(96));
         var branch = new TreeNode("Branch", "branch") { IsExpanded = true };
         TreeNode childA = new("Child A", "child-a");
@@ -48,6 +50,27 @@ internal sealed class CollectionsAcceptanceFormSample : IDisposable
             tree.Caption(child)!.Id = "tree-child-b";
             treeReadout.Text = $"Tree order: {string.Join(", ", branch.Nodes.Select(n => n.Text))}; expanded: {branch.IsExpanded}";
         };
+
+        var gridRow = new UiElement { Id = "acceptance-grid-row" };
+        gridRow.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Flex);
+        gridRow.LocalStyle.Set(LayoutProperties.Direction, FlexDirection.Row);
+        gridRow.LocalStyle.Set(LayoutProperties.Gap, 8d);
+        gridRow.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(96));
+        gridRow.LocalStyle.Set(LayoutProperties.MinHeight, LayoutLength.Pixels(96));
+        gridRow.LocalStyle.Set(LayoutProperties.FlexBasis, LayoutLength.Pixels(96));
+        gridRow.LocalStyle.Set(LayoutProperties.FlexShrink, 0d);
+        var dataGrid = new DataGrid(
+            [new DataGridColumn("Name", 130), DataGridColumn.CheckBox("Enabled", 90),
+                DataGridColumn.FixedChoice("Status", 120, ["New", "Sent"])],
+            [ (IReadOnlyList<string>)["Ada", "false", "New"] ])
+        { Id = "acceptance-grid" };
+        dataGrid.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        dataGrid.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(360));
+        dataGrid.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(88));
+        dataGrid.LocalStyle.Set(LayoutProperties.FlexBasis, LayoutLength.Pixels(360));
+        dataGrid.LocalStyle.Set(LayoutProperties.FlexShrink, 0d);
+        gridRow.AddChild(tree);
+        gridRow.AddChild(dataGrid);
 
         var status = new StatusBar([new StatusBarPanel("Ready", 150), new StatusBarPanel("Line 1", 150), new StatusBarPanel("Three-panel stretch")]);
         status.Id = "acceptance-status";
@@ -108,7 +131,7 @@ internal sealed class CollectionsAcceptanceFormSample : IDisposable
         var renameListView = new Button("Rename selected ListView row") { Id = "rename-listview-item" };
         renameListView.Click += (_, _) => { listView.SelectedItem?.SetCellText(0, "Selected row renamed"); listViewReadout.Text = $"ListView renamed: {listView.SelectedItem?.Cells[0] ?? "none"}"; };
 
-        Root.AddChild(treeReadout); Root.AddChild(tree); Root.AddChild(appendTree);
+        Root.AddChild(treeReadout); Root.AddChild(gridRow); Root.AddChild(appendTree);
         Root.AddChild(statusReadout); Root.AddChild(status); Root.AddChild(changeStatus); Root.AddChild(clearStatus); Root.AddChild(reuseStatus);
         Root.AddChild(listReadout); Root.AddChild(_authoredList.Instance); Root.AddChild(appendList); Root.AddChild(renameList);
         Root.AddChild(listViewReadout); Root.AddChild(listView); Root.AddChild(renameListView);

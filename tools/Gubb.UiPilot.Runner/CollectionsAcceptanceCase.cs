@@ -126,6 +126,49 @@ internal static class CollectionsAcceptanceCase
             await RequireVisibleRowAsync(window, "acceptance-listview-row-18", token);
         });
 
+        await StepAsync("DataGrid checkbox and fixed-choice keyboard edit", async () =>
+        {
+            GubbTestDataGrid grid = window.DataGrid("acceptance-grid");
+            GubbTestDataGridCellLocator enabled = await grid.FindUniqueCellAsync("Name", "Ada", "Enabled", token);
+            GubbTestDataGridCellLocator status = await grid.FindUniqueCellAsync("Name", "Ada", "Status", token);
+
+            await grid.ClickAsync(enabled, token);
+            await window.PressAsync(GubbTestKey.Enter, token);
+            await window.PressAsync(GubbTestKey.Space, token);
+            await DataGridCaseAssertions.RequireDraftAsync(grid, enabled, "true", "false", token,
+                "Space checkbox draft");
+
+            await window.PressAsync(GubbTestKey.Enter, token);
+            await DataGridCaseAssertions.RequireSelectedCellAsync(grid, enabled, "true", token,
+                "Enter checkbox commit");
+
+            await window.PressAsync(GubbTestKey.Tab, token);
+            await DataGridCaseAssertions.RequireSelectedCellAsync(grid, status, "New", token,
+                "Tab from the committed checkbox");
+            await window.PressAsync(GubbTestKey.Enter, token);
+            await window.PressAsync(GubbTestKey.Space, token);
+            await window.PressAsync(GubbTestKey.Down, token);
+            await window.PressAsync(GubbTestKey.Enter, token);
+            await DataGridCaseAssertions.RequireDraftAsync(grid, status, "Sent", "New", token,
+                "fixed-choice popup selection");
+
+            await window.PressAsync(GubbTestKey.Tab, token);
+            await window.ById("append-tree-child").ExpectFocusedAsync(token);
+            GubbTestDataGridState afterTab = await grid.ReadStateAsync(
+                [new GubbTestDataGridCellAddress(status.Row, status.Column)], token);
+            GubbTestDataGridCell choice = afterTab.Cells.Single(cell =>
+                cell.Row == status.Row && cell.Column == status.Column && cell.RowIdentity == status.RowIdentity);
+            Require(afterTab.DraftCell is null && afterTab.DraftText is null &&
+                !afterTab.SelectedEditorFocused && choice.CommittedText == "Sent",
+                $"Tab did not commit Status and leave the grid for the next control: state={afterTab}; " +
+                $"committed={choice.CommittedText}.");
+        });
+
+        static void Require(bool condition, string message)
+        {
+            if (!condition) throw new InvalidOperationException(message);
+        }
+
         static async Task StepAsync(string label, Func<Task> body)
         {
             try
