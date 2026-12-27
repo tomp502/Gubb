@@ -108,27 +108,78 @@ public sealed class Selector
     {
         SourceText = sourceText;
         _branches = branches;
-        CanUseDirectStateFilter = HasOnlyRightmostDirectStates(branches);
+        CanUseDirectStateFilter = CanRestrictStateChangesCore(branches, null);
     }
 
-    private static bool HasOnlyRightmostDirectStates(SelectorBranch[] branches)
+    internal bool CanRestrictStateChanges(IReadOnlySet<UiElement> pendingElements)
+    {
+        if (CanUseDirectStateFilter) return true;
+
+        return CanRestrictStateChangesCore(_branches, pendingElements);
+    }
+
+    private static bool CanRestrictStateChangesCore(SelectorBranch[] branches,
+        IReadOnlySet<UiElement>? pendingElements)
     {
         foreach (SelectorBranch branch in branches)
         {
             int rightmostPart = branch.Parts.Count - 1;
             for (int partIndex = 0; partIndex < branch.Parts.Count; partIndex++)
             {
-                int depth = 0;
-                foreach (SelectorTest test in branch.Parts[partIndex].Tests)
+                SelectorPart part = branch.Parts[partIndex];
+                bool hasSensitiveState = false;
+                SelectorTest? outerClass = null;
+                bool hasComplexRelation = false;
+                int groupDepth = 0;
+
+                for (int testIndex = 0; testIndex < part.Tests.Count; testIndex++)
                 {
-                    if (IsGroupStart(test.Kind)) { depth++; continue; }
-                    if (IsGroupEnd(test.Kind)) { depth--; continue; }
+                    SelectorTest test = part.Tests[testIndex];
+
+                    if (IsGroupStart(test.Kind))
+                    {
+                        if (IsNthOfStart(test.Kind)) hasComplexRelation = true;
+                        groupDepth++;
+                        continue;
+                    }
+
+                    if (IsGroupEnd(test.Kind))
+                    {
+                        groupDepth--;
+                        continue;
+                    }
+
+                    if (IsGroupBranch(test.Kind)) continue;
+
                     if (test.Kind == SelectorTestKind.FocusWithin) return false;
-                    if ((test.Kind is SelectorTestKind.Hover or SelectorTestKind.Active or SelectorTestKind.Focus) &&
-                        (partIndex != rightmostPart || depth != 0)) return false;
+
+                    bool isSensitiveState = test.Kind is
+                        SelectorTestKind.Hover or SelectorTestKind.Active or SelectorTestKind.Focus;
+                    if (isSensitiveState)
+                    {
+                        hasSensitiveState = true;
+                    }
+
+                    if (IsLogicalRelation(test.Kind)) hasComplexRelation = true;
+
+                    if (groupDepth == 0 && test.Kind == SelectorTestKind.Class)
+                        outerClass ??= test;
+                }
+
+                if (!hasSensitiveState) continue;
+                if (hasComplexRelation) return false;
+                if (partIndex == rightmostPart) continue;
+                if (pendingElements is null) return false;
+                if (outerClass is not { } classTest) return false;
+
+                // Hover exits are pending too; an absent guard class rules out the changed element as a source.
+                foreach (UiElement element in pendingElements)
+                {
+                    if (MatchesTest(classTest, element)) return false;
                 }
             }
         }
+
         return true;
     }
 
