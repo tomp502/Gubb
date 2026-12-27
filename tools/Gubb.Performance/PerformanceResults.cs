@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Encodings.Web;
@@ -129,8 +130,14 @@ internal static partial class PerformanceResults
 
         var metrics = new List<SavedMetric>();
         foreach (JsonElement metric in Array(capture, "Metrics"))
-            metrics.Add(new SavedMetric(String(metric, "Name") ?? "unknown", Number(metric, "Value"),
-                String(metric, "Unit"), Number(metric, "Samples"), String(metric, "Aggregation"), String(metric, "Status")));
+        {
+            string name = String(metric, "Name") ?? "unknown";
+            double? observedSeconds = Number(metric, "ObservedSeconds");
+            metrics.Add(new SavedMetric(name, Number(metric, "Value"),
+                String(metric, "Unit"), Number(metric, "Samples"), String(metric, "Aggregation"), String(metric, "Status"),
+                name == "alloc-rate" ? observedSeconds : null,
+                name == "alloc-rate" ? SummariseCoverage([observedSeconds]).Description : null));
+        }
         JsonElement journey = Get(capture, "Journey");
         JsonElement window = Get(journey, "Window");
         JsonElement frame = Get(journey, "FrameCapture");
@@ -519,19 +526,51 @@ internal static partial class PerformanceResults
                 rightAvailable.All(metric => metric.Unit == unit && metric.Aggregation == aggregation);
             double? leftMedian = sameUnit ? Median(leftAvailable.Select(metric => metric.Value!.Value)) : null;
             double? rightMedian = sameUnit ? Median(rightAvailable.Select(metric => metric.Value!.Value)) : null;
-            double? difference = sameUnit && leftMedian is not null && rightMedian is not null ? rightMedian - leftMedian : null;
+            string? beforeCoverage = null;
+            string? afterCoverage = null;
+            bool sameAllocationCoverage = true;
+            if (name == "alloc-rate")
+            {
+                CoverageSummary beforeCoverageSummary = SummariseCoverage(leftAvailable.Select(metric => metric.ObservedSeconds));
+                CoverageSummary afterCoverageSummary = SummariseCoverage(rightAvailable.Select(metric => metric.ObservedSeconds));
+                beforeCoverage = beforeCoverageSummary.Description;
+                afterCoverage = afterCoverageSummary.Description;
+                sameAllocationCoverage = beforeCoverageSummary.UniformSeconds is > 0 &&
+                    beforeCoverageSummary.UniformSeconds == afterCoverageSummary.UniformSeconds;
+            }
+            double? difference = sameUnit && sameAllocationCoverage && leftMedian is not null && rightMedian is not null
+                ? rightMedian - leftMedian
+                : null;
             double? leftSamples = leftAvailable.Sum(metric => metric.Samples ?? 0);
             double? rightSamples = rightAvailable.Sum(metric => metric.Samples ?? 0);
-            string status = !sameUnit ? "units or aggregation differ" : leftMedian is null || rightMedian is null ? "unavailable in one or both results" : "median of available values; compare workload and provenance";
+            string status = !sameUnit ? "units or aggregation differ" :
+                leftMedian is null || rightMedian is null ? "unavailable in one or both results" :
+                !sameAllocationCoverage ? "allocation coverage is unknown or differs between runs" :
+                "median of available values; compare workload and provenance";
             double? leftMinimum = sameUnit && leftAvailable.Length > 0 ? leftAvailable.Min(metric => metric.Value) : null;
             double? leftMaximum = sameUnit && leftAvailable.Length > 0 ? leftAvailable.Max(metric => metric.Value) : null;
             double? rightMinimum = sameUnit && rightAvailable.Length > 0 ? rightAvailable.Min(metric => metric.Value) : null;
             double? rightMaximum = sameUnit && rightAvailable.Length > 0 ? rightAvailable.Max(metric => metric.Value) : null;
             deltas.Add(new SavedMetricDelta(name, leftMedian, rightMedian, difference, unit,
                 leftAvailable.Length, rightAvailable.Length, leftMinimum, leftMaximum, rightMinimum, rightMaximum,
-                leftSamples, rightSamples, aggregation, status));
+                leftSamples, rightSamples, aggregation, status, beforeCoverage, afterCoverage));
         }
         return deltas.ToArray();
+    }
+
+    private static CoverageSummary SummariseCoverage(IEnumerable<double?> coverageValues)
+    {
+        double?[] observed = coverageValues.ToArray();
+        if (observed.Length == 0 || observed.Any(seconds => seconds is not > 0))
+            return new CoverageSummary(null, "unknown");
+
+        double minimum = observed.Min(seconds => seconds!.Value);
+        double maximum = observed.Max(seconds => seconds!.Value);
+        if (minimum == maximum)
+            return new CoverageSummary(minimum, $"{minimum.ToString("R", CultureInfo.InvariantCulture)} s per run");
+
+        return new CoverageSummary(null,
+            $"mixed ({minimum.ToString("R", CultureInfo.InvariantCulture)}–{maximum.ToString("R", CultureInfo.InvariantCulture)} s per run)");
     }
 
     private static SavedMetric[] FrameworkMetrics(SavedOperation operation) =>
@@ -590,7 +629,7 @@ internal static partial class PerformanceResults
                 if (group.Reasons.Length > 0) html.Append("<p>").Append(HtmlEncoder.Default.Encode(string.Join("; ", group.Reasons))).Append("</p>");
                 html.Append("<table><thead><tr><th>Metric</th><th>Before median</th><th>After median</th><th>After − before</th><th>Before range</th><th>After range</th><th>Trials</th><th>Metric samples or operations</th><th>Aggregation</th><th>Status</th></tr></thead><tbody>");
                 foreach (SavedMetricDelta delta in group.Deltas)
-                    html.Append("<tr><td>").Append(HtmlEncoder.Default.Encode(delta.Name)).Append("</td><td>").Append(Show(delta.Before, delta.Unit)).Append("</td><td>").Append(Show(delta.After, delta.Unit)).Append("</td><td>").Append(Show(delta.AfterMinusBefore, delta.Unit)).Append("</td><td>").Append(Show(delta.BeforeMinimum, delta.Unit)).Append(" – ").Append(Show(delta.BeforeMaximum, delta.Unit)).Append("</td><td>").Append(Show(delta.AfterMinimum, delta.Unit)).Append(" – ").Append(Show(delta.AfterMaximum, delta.Unit)).Append("</td><td>").Append(ShowCount(delta.BeforeTrials)).Append(" / ").Append(ShowCount(delta.AfterTrials)).Append("</td><td>").Append(ShowCount(delta.BeforeSamples)).Append(" / ").Append(ShowCount(delta.AfterSamples)).Append("</td><td>").Append(HtmlEncoder.Default.Encode(delta.Aggregation ?? "unknown")).Append("</td><td>").Append(HtmlEncoder.Default.Encode(delta.Status)).Append("</td></tr>");
+                    html.Append("<tr><td>").Append(HtmlEncoder.Default.Encode(delta.Name)).Append("</td><td>").Append(Show(delta.Before, delta.Unit)).Append(CoverageSuffix(delta.BeforeCoverage)).Append("</td><td>").Append(Show(delta.After, delta.Unit)).Append(CoverageSuffix(delta.AfterCoverage)).Append("</td><td>").Append(Show(delta.AfterMinusBefore, delta.Unit)).Append("</td><td>").Append(Show(delta.BeforeMinimum, delta.Unit)).Append(" – ").Append(Show(delta.BeforeMaximum, delta.Unit)).Append("</td><td>").Append(Show(delta.AfterMinimum, delta.Unit)).Append(" – ").Append(Show(delta.AfterMaximum, delta.Unit)).Append("</td><td>").Append(ShowCount(delta.BeforeTrials)).Append(" / ").Append(ShowCount(delta.AfterTrials)).Append("</td><td>").Append(ShowCount(delta.BeforeSamples)).Append(" / ").Append(ShowCount(delta.AfterSamples)).Append("</td><td>").Append(HtmlEncoder.Default.Encode(delta.Aggregation ?? "unknown")).Append("</td><td>").Append(HtmlEncoder.Default.Encode(delta.Status)).Append("</td></tr>");
                 html.Append("</tbody></table>");
             }
         }
@@ -605,7 +644,7 @@ internal static partial class PerformanceResults
                 html.Append("<h2>Repetition medians</h2><table><thead><tr><th>Phase</th><th>Runs complete</th><th>Metric</th><th>Median</th><th>Samples</th><th>Status</th></tr></thead><tbody>");
                 foreach (SavedRunGroup group in result.RunSummaries)
                     foreach (SavedMetric metric in group.Metrics)
-                        html.Append("<tr><td>").Append(HtmlEncoder.Default.Encode(group.Phase)).Append("</td><td>").Append(group.CompleteRuns).Append(" / ").Append(group.Runs).Append("</td><td>").Append(HtmlEncoder.Default.Encode(metric.Name)).Append("</td><td>").Append(Show(metric.Value, metric.Unit)).Append("</td><td>").Append(ShowCount(metric.Samples)).Append("</td><td>").Append(HtmlEncoder.Default.Encode(metric.Status ?? "")).Append("</td></tr>");
+                        html.Append("<tr><td>").Append(HtmlEncoder.Default.Encode(group.Phase)).Append("</td><td>").Append(group.CompleteRuns).Append(" / ").Append(group.Runs).Append("</td><td>").Append(HtmlEncoder.Default.Encode(metric.Name)).Append("</td><td>").Append(Show(metric.Value, metric.Unit)).Append(CoverageSuffix(metric.Coverage)).Append("</td><td>").Append(ShowCount(metric.Samples)).Append("</td><td>").Append(HtmlEncoder.Default.Encode(metric.Status ?? "")).Append("</td></tr>");
                 html.Append("</tbody></table>");
             }
             foreach (SavedRun run in result.Runs)
@@ -657,9 +696,12 @@ internal static partial class PerformanceResults
     private static void AppendMetrics(StringBuilder html, IEnumerable<SavedMetric> metrics)
     {
         html.Append("<table><thead><tr><th>Metric</th><th>Value</th><th>Samples</th><th>Aggregation</th><th>Status</th></tr></thead><tbody>");
-        foreach (SavedMetric metric in metrics) html.Append("<tr><td>").Append(HtmlEncoder.Default.Encode(metric.Name)).Append("</td><td>").Append(Show(metric.Value, metric.Unit)).Append("</td><td>").Append(ShowCount(metric.Samples)).Append("</td><td>").Append(HtmlEncoder.Default.Encode(metric.Aggregation ?? "")).Append("</td><td>").Append(HtmlEncoder.Default.Encode(metric.Status ?? "")).Append("</td></tr>");
+        foreach (SavedMetric metric in metrics) html.Append("<tr><td>").Append(HtmlEncoder.Default.Encode(metric.Name)).Append("</td><td>").Append(Show(metric.Value, metric.Unit)).Append(CoverageSuffix(metric.Coverage)).Append("</td><td>").Append(ShowCount(metric.Samples)).Append("</td><td>").Append(HtmlEncoder.Default.Encode(metric.Aggregation ?? "")).Append("</td><td>").Append(HtmlEncoder.Default.Encode(metric.Status ?? "")).Append("</td></tr>");
         html.Append("</tbody></table>");
     }
+
+    private static string CoverageSuffix(string? coverage) =>
+        coverage is null ? "" : $" <span class=muted>(observed time: {HtmlEncoder.Default.Encode(coverage)})</span>";
 
     private static void AppendComparisonIdentity(StringBuilder html, string heading, SavedComparisonIdentity identity)
     {
@@ -711,9 +753,13 @@ internal static partial class PerformanceResults
                     SavedMetric[] available = values.Where(metric => metric.Value is not null).ToArray();
                     SavedMetric representative = available.FirstOrDefault() ?? values.First();
                     bool stableSemantics = available.All(metric => metric.Unit == representative.Unit && metric.Aggregation == representative.Aggregation);
+                    string? coverage = values.Key == "alloc-rate"
+                        ? SummariseCoverage(available.Select(metric => metric.ObservedSeconds)).Description
+                        : null;
                     return new SavedMetric(values.Key, stableSemantics ? Median(available.Select(metric => metric.Value!.Value)) : null,
                         representative.Unit, available.Sum(metric => metric.Samples ?? 0), representative.Aggregation,
-                        !stableSemantics ? "units or aggregation vary" : available.Length > 0 ? "median of available runs" : "unavailable");
+                        !stableSemantics ? "units or aggregation vary" : available.Length > 0 ? "median of available runs" : "unavailable",
+                        null, coverage);
                 }).ToArray() : [];
             return new SavedRunGroup(group.Key, group.Count(), completed.Length, stableWork ? "summarised" : "not pooled: incomplete or changed work/provenance", metrics);
         }).ToArray();
@@ -734,7 +780,13 @@ internal static partial class PerformanceResults
         bool ReceiptFailed = false);
     private sealed record SavedBinary(string Name, string? Sha256);
     private sealed record SavedRunGroup(string Phase, int Runs, int CompleteRuns, string Status, SavedMetric[] Metrics);
-    private sealed record SavedMetric(string Name, double? Value, string? Unit, double? Samples, string? Aggregation, string? Status);
+    private sealed record CoverageSummary(double? UniformSeconds, string Description);
+    private sealed record SavedMetric(string Name, double? Value, string? Unit, double? Samples, string? Aggregation,
+        string? Status,
+        [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+        double? ObservedSeconds = null,
+        [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+        string? Coverage = null);
     private sealed record SavedPhase(string Name, double? Count, double? TotalSeconds, double? MaximumSeconds, double? MaximumDepth);
     private sealed record SavedBatch(int? Repeat, int? AppliedWork, double? ElapsedMilliseconds,
         double? ThreadAllocatedBytes, double? ThreadAllocatedBytesPerOperation, string? Result);
@@ -743,7 +795,12 @@ internal static partial class PerformanceResults
         SavedMetricDelta[] Deltas);
     private sealed record SavedMetricDelta(string Name, double? Before, double? After, double? AfterMinusBefore,
         string? Unit, int BeforeTrials, int AfterTrials, double? BeforeMinimum, double? BeforeMaximum,
-        double? AfterMinimum, double? AfterMaximum, double? BeforeSamples, double? AfterSamples, string? Aggregation, string Status);
+        double? AfterMinimum, double? AfterMaximum, double? BeforeSamples, double? AfterSamples, string? Aggregation,
+        string Status,
+        [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+        string? BeforeCoverage = null,
+        [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+        string? AfterCoverage = null);
     private sealed record SavedComparisonIdentity(string? Date, string? App, string? Workload, string? BinaryHashes,
         string? Machine, string? Os, string? Runtime, string? Architecture, string? Arguments, string? Renderer,
         string? Geometry, string? Diagnostics, string? Detailed, string? Configuration, double? ProcessorCount);

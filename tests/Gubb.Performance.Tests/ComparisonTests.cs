@@ -445,6 +445,78 @@ public sealed class ComparisonTests
         finally { Directory.Delete(root, recursive: true); }
     }
 
+    [Test]
+    public async Task Allocation_comparison_needs_known_equal_per_run_coverage()
+    {
+        string root = NewDirectory();
+        try
+        {
+            string before = Path.Combine(root, "before.json");
+            string after = Path.Combine(root, "after.json");
+            string output = Path.Combine(root, "comparison");
+            JsonObject beforeResult = JsonNode.Parse(BenchmarkResult(2))!.AsObject();
+            JsonObject afterResult = JsonNode.Parse(BenchmarkResult(3))!.AsObject();
+            SetAllocationRates(beforeResult, [100, 120], [2.5, 2.5]);
+            SetAllocationRates(afterResult, [140, 160, 180], [2.5, 2.5, 2.5]);
+            await File.WriteAllTextAsync(before, beforeResult.ToJsonString());
+            await File.WriteAllTextAsync(after, afterResult.ToJsonString());
+
+            int exitCode = await PerformanceResults.RunCommandAsync("compare", [before, after, "--output", output]);
+
+            Assert.That(exitCode, Is.Zero);
+            string summaryPath = Path.Combine(output, "summary.json");
+            using JsonDocument summary = JsonDocument.Parse(await File.ReadAllTextAsync(summaryPath));
+            JsonElement allocation = FindRepeatAllocation(summary.RootElement);
+            Assert.That(allocation.GetProperty("before").GetDouble(), Is.EqualTo(110));
+            Assert.That(allocation.GetProperty("after").GetDouble(), Is.EqualTo(160));
+            Assert.That(allocation.GetProperty("afterMinusBefore").GetDouble(), Is.EqualTo(50));
+            Assert.That(allocation.GetProperty("beforeTrials").GetInt32(), Is.EqualTo(2));
+            Assert.That(allocation.GetProperty("afterTrials").GetInt32(), Is.EqualTo(3));
+            string reportOutput = Path.Combine(root, "report");
+            exitCode = await PerformanceResults.RunCommandAsync("report", [before, "--output", reportOutput]);
+            Assert.That(exitCode, Is.Zero);
+            using JsonDocument report = JsonDocument.Parse(await File.ReadAllTextAsync(Path.Combine(reportOutput, "summary.json")));
+            JsonElement repeatSummary = report.RootElement.GetProperty("runSummaries").EnumerateArray()
+                .Single(group => group.GetProperty("phase").GetString() == "repeat");
+            JsonElement reportAllocation = repeatSummary.GetProperty("metrics").EnumerateArray()
+                .Single(metric => metric.GetProperty("name").GetString() == "alloc-rate");
+            Assert.That(reportAllocation.GetProperty("coverage").GetString(), Is.EqualTo("2.5 s per run"));
+            Assert.That(await File.ReadAllTextAsync(Path.Combine(reportOutput, "index.html")), Does.Contain("observed time: 2.5 s per run"));
+
+            SetAllocationRates(beforeResult, [100, 120], [2, 3]);
+            SetAllocationRates(afterResult, [140, 160, 180], [2, 2, 2]);
+            await File.WriteAllTextAsync(before, beforeResult.ToJsonString());
+            await File.WriteAllTextAsync(after, afterResult.ToJsonString());
+            string mixedOutput = Path.Combine(root, "mixed-comparison");
+            exitCode = await PerformanceResults.RunCommandAsync("compare", [before, after, "--output", mixedOutput]);
+
+            Assert.That(exitCode, Is.Zero);
+            using JsonDocument mixedSummary = JsonDocument.Parse(await File.ReadAllTextAsync(Path.Combine(mixedOutput, "summary.json")));
+            JsonElement mixedAllocation = FindRepeatAllocation(mixedSummary.RootElement);
+            Assert.That(mixedAllocation.GetProperty("afterMinusBefore").ValueKind, Is.EqualTo(JsonValueKind.Null));
+            Assert.That(mixedAllocation.GetProperty("beforeCoverage").GetString(), Is.EqualTo("mixed (2–3 s per run)"));
+
+            SetAllocationRates(beforeResult, [100, 120], [2.5, 2.5]);
+            SetAllocationRates(afterResult, [140, 160, 180], [2.5, null, 2.5]);
+            await File.WriteAllTextAsync(after, afterResult.ToJsonString());
+            await File.WriteAllTextAsync(before, beforeResult.ToJsonString());
+            string unknownOutput = Path.Combine(root, "unknown-comparison");
+            exitCode = await PerformanceResults.RunCommandAsync("compare", [before, after, "--output", unknownOutput]);
+
+            Assert.That(exitCode, Is.Zero);
+            using JsonDocument unknownSummary = JsonDocument.Parse(await File.ReadAllTextAsync(Path.Combine(unknownOutput, "summary.json")));
+            JsonElement unknownAllocation = FindRepeatAllocation(unknownSummary.RootElement);
+            Assert.That(unknownAllocation.GetProperty("before").GetDouble(), Is.EqualTo(110));
+            Assert.That(unknownAllocation.GetProperty("after").GetDouble(), Is.EqualTo(160));
+            Assert.That(unknownAllocation.GetProperty("afterMinusBefore").ValueKind, Is.EqualTo(JsonValueKind.Null));
+            Assert.That(unknownAllocation.GetProperty("beforeTrials").GetInt32(), Is.EqualTo(2));
+            Assert.That(unknownAllocation.GetProperty("afterTrials").GetInt32(), Is.EqualTo(3));
+            Assert.That(unknownAllocation.GetProperty("afterCoverage").GetString(), Is.EqualTo("unknown"));
+            Assert.That(await File.ReadAllTextAsync(Path.Combine(unknownOutput, "index.html")), Does.Contain("observed time: unknown"));
+        }
+        finally { Directory.Delete(root, recursive: true); }
+    }
+
     [TestCase(false)]
     [TestCase(true)]
     public async Task Journey_frame_owner_mismatch_in_any_repeat_suppresses_deltas(bool changeAfterSide)
@@ -690,6 +762,33 @@ public sealed class ComparisonTests
 
     private static string BenchmarkRun(int repetition, string phase) =>
         "{\"repetition\":" + repetition + ",\"phase\":\"" + phase + "\",\"status\":\"complete\",\"appSha256\":\"app\",\"binaries\":[],\"receipt\":{\"Outcome\":\"succeeded\",\"Steps\":[{\"Action\":\"begin renderer frame capture\",\"Phase\":\"complete\",\"Status\":\"not-ready\"},{\"Action\":\"end renderer frame capture\",\"Phase\":\"complete\",\"Status\":\"complete\"}]},\"capture\":{\"Complete\":true,\"ActualDurationSeconds\":2,\"Environment\":{\"OperatingSystem\":\"test\",\"CollectorRuntime\":\"10\",\"CollectorArchitecture\":\"X64\"},\"Settings\":{\"Detailed\":false,\"CaptureMode\":\"journey\"},\"Tool\":{\"DiagnosticsClientAssemblyVersion\":\"1\",\"TraceEventAssemblyVersion\":\"1\"},\"Metrics\":[{\"Name\":\"cpu-usage\",\"Value\":10,\"Unit\":\"%\",\"Samples\":2,\"Aggregation\":\"latest sample\"}],\"Journey\":{\"Case\":\"counter\",\"FrameCapture\":{\"owner\":\"UiPilot.Runner\",\"status\":\"complete\",\"summary\":{}},\"Window\":{\"host\":\"win32\",\"renderer\":\"gdi\",\"scale\":1,\"contentWidth\":320,\"contentHeight\":200,\"pixelWidth\":320,\"pixelHeight\":200}}}}";
+
+    private static void SetAllocationRates(JsonObject result, double[] values, double?[] coverage)
+    {
+        JsonNode?[] repeats = result["runs"]!.AsArray()
+            .Where(run => run!["phase"]!.GetValue<string>() == "repeat").ToArray();
+        Assert.That(repeats.Length, Is.EqualTo(values.Length));
+        for (int index = 0; index < repeats.Length; index++)
+        {
+            repeats[index]!["capture"]!["Metrics"] = new JsonArray
+            {
+                new JsonObject
+                {
+                    ["Name"] = "alloc-rate",
+                    ["Value"] = values[index],
+                    ["Unit"] = "B",
+                    ["Samples"] = 2,
+                    ["Aggregation"] = "sum of EventCounter increments",
+                    ["Status"] = "available",
+                    ["ObservedSeconds"] = coverage[index]
+                }
+            };
+        }
+    }
+
+    private static JsonElement FindRepeatAllocation(JsonElement summary) => summary.GetProperty("groups").EnumerateArray()
+        .Single(group => group.GetProperty("name").GetString() == "repeat")
+        .GetProperty("deltas").EnumerateArray().Single(metric => metric.GetProperty("name").GetString() == "alloc-rate");
     private static string CaptureWithPixelWidth(int pixelWidth) =>
         "{\"SchemaVersion\":1,\"Complete\":true,\"Environment\":{\"OperatingSystem\":\"test\",\"CollectorRuntime\":\"10\"},\"Settings\":{\"CaptureMode\":\"journey\"},\"Metrics\":[{\"Name\":\"cpu-usage\",\"Value\":1,\"Unit\":\"%\",\"Samples\":1,\"Aggregation\":\"latest sample\"}],\"Journey\":{\"Case\":\"counter\",\"Window\":{\"host\":\"win32\",\"renderer\":\"gdi\",\"scale\":1,\"contentWidth\":320,\"contentHeight\":200,\"pixelWidth\":" + pixelWidth + ",\"pixelHeight\":200},\"FrameCapture\":null}}";
 

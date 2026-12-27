@@ -33,8 +33,8 @@ public sealed class CaptureMetricsTests
         metrics.AcceptCounterPayload(CounterEvent("working-set", "Mean", "MB", "Mean", 24));
         metrics.AcceptCounterPayload(CounterEvent("gen-0-gc-count", "Sum", "count", "Increment", 2.0));
         metrics.AcceptCounterPayload(CounterEvent("gen-0-gc-count", "Sum", "count", "Increment", 3.0));
-        metrics.AcceptCounterPayload(CounterEvent("alloc-rate", "Sum", "B", "Increment", 20.0));
-        metrics.AcceptCounterPayload(CounterEvent("alloc-rate", "Sum", "B", "Increment", 30.0));
+        metrics.AcceptCounterPayload(CounterEvent("alloc-rate", "Sum", "B", "Increment", 20.0, 1.5));
+        metrics.AcceptCounterPayload(CounterEvent("alloc-rate", "Sum", "B", "Increment", 30.0, 2.25));
 
         MetricReport[] counters = metrics.Snapshot();
         MetricReport heap = counters.Single(item => item.Name == "gc-heap-size");
@@ -68,6 +68,43 @@ public sealed class CaptureMetricsTests
         Assert.That(allocationRate.Value, Is.EqualTo(50));
         Assert.That(allocationRate.Unit, Is.EqualTo("B"));
         Assert.That(allocationRate.Aggregation, Is.EqualTo("sum of EventCounter increments"));
+        Assert.That(allocationRate.ObservedSeconds, Is.EqualTo(3.75));
+    }
+
+    [TestCase(null)]
+    [TestCase(0)]
+    [TestCase(-1)]
+    [TestCase(double.NaN)]
+    [TestCase(double.PositiveInfinity)]
+    public void InvalidAllocationIntervalMakesCoverageUnknownForTheWholeCapture(double? intervalSeconds)
+    {
+        var metrics = new CaptureMetrics();
+        metrics.AcceptCounterPayload(CounterEvent("alloc-rate", "Sum", "B", "Increment", 20, intervalSeconds));
+        metrics.AcceptCounterPayload(CounterEvent("alloc-rate", "Sum", "B", "Increment", 30, 1));
+
+        MetricReport allocationRate = metrics.Snapshot().Single(item => item.Name == "alloc-rate");
+
+        Assert.That(allocationRate.Value, Is.EqualTo(50));
+        Assert.That(allocationRate.ObservedSeconds, Is.Null);
+    }
+
+    [Test]
+    public void AllocationCoverageUsesTheAcceptedIncrementInterval()
+    {
+        var metrics = new CaptureMetrics();
+        metrics.AcceptCounterPayload(new Dictionary<string, object>(StringComparer.Ordinal)
+        {
+            ["Name"] = "alloc-rate",
+            ["CounterType"] = "Sum",
+            ["Increment"] = 25d,
+            ["Mean"] = 900d,
+            ["IntervalSec"] = 1.25d
+        });
+
+        MetricReport allocationRate = metrics.Snapshot().Single(item => item.Name == "alloc-rate");
+
+        Assert.That(allocationRate.Value, Is.EqualTo(25));
+        Assert.That(allocationRate.ObservedSeconds, Is.EqualTo(1.25));
     }
 
     [Test]
@@ -93,14 +130,19 @@ public sealed class CaptureMetricsTests
     }
 
     private static Dictionary<string, object> CounterEvent(string name, string counterType, string units,
-        string valueName, double value) => new(StringComparer.Ordinal)
+        string valueName, double value, double? intervalSeconds = null)
+    {
+        var payload = new Dictionary<string, object>(StringComparer.Ordinal)
         {
-            ["Payload"] = new Dictionary<string, object>(StringComparer.Ordinal)
-            {
-                ["Name"] = name,
-                ["CounterType"] = counterType,
-                ["DisplayUnits"] = units,
-                [valueName] = value
-            }
+            ["Name"] = name,
+            ["CounterType"] = counterType,
+            ["DisplayUnits"] = units,
+            [valueName] = value
         };
+
+        if (intervalSeconds is not null)
+            payload["IntervalSec"] = intervalSeconds.Value;
+
+        return new Dictionary<string, object>(StringComparer.Ordinal) { ["Payload"] = payload };
+    }
 }

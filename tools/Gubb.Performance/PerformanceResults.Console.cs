@@ -38,7 +38,7 @@ internal static partial class PerformanceResults
                 string summary = hasMultipleRuns ? "; median of available runs" : "";
                 writer.WriteLine($"{group.Phase}: {group.CompleteRuns}/{group.Runs} complete{summary}");
 
-                foreach (SavedMetric metric in group.Metrics.Where(IsConsoleMetric))
+                foreach (SavedMetric metric in group.Metrics.Where(IsConsoleMetric).OrderBy(ConsoleMetricOrder))
                     WriteMetric(writer, metric, hasMultipleRuns);
                 continue;
             }
@@ -47,7 +47,7 @@ internal static partial class PerformanceResults
             foreach (SavedRun run in result.Runs.Where(run => run.Phase == group.Phase && run.Status == "complete"))
             {
                 writer.WriteLine($"  run {run.Repetition}: completed");
-                foreach (SavedMetric metric in run.Metrics.Where(IsConsoleMetric))
+                foreach (SavedMetric metric in run.Metrics.Where(IsConsoleMetric).OrderBy(ConsoleMetricOrder))
                     WriteMetric(writer, metric);
             }
         }
@@ -85,6 +85,13 @@ internal static partial class PerformanceResults
         metric.Name.EndsWith("-average", StringComparison.Ordinal) ||
         metric.Name.EndsWith("-peak", StringComparison.Ordinal);
 
+    private static int ConsoleMetricOrder(SavedMetric metric) => metric.Name switch
+    {
+        "frame-process-allocated-bytes" => 0,
+        "alloc-rate" => 1,
+        _ => 2
+    };
+
     private static void WriteMetric(TextWriter writer, SavedMetric metric, bool medianAcrossRuns = false)
     {
         string value = metric.Value?.ToString("0.###", CultureInfo.InvariantCulture) ?? "unavailable";
@@ -120,5 +127,7 @@ internal static partial class PerformanceResults
             samples = $" ({metric.Samples.Value.ToString("0.###", CultureInfo.InvariantCulture)} {sampleKind}{scope})";
         }
         writer.WriteLine($"  {name}: {value}{unit}{samples}");
+        if (metric.Name == "alloc-rate")
+            writer.WriteLine($"    observed time coverage: {metric.Coverage ?? "unknown"}");
     }
 }

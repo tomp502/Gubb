@@ -3,7 +3,9 @@ using System.Globalization;
 using Microsoft.Diagnostics.Tracing;
 using Microsoft.Diagnostics.Tracing.Parsers;
 
-sealed record MetricReport(string Name, string Unit, double? Value, int Samples, string Aggregation, string Status);
+sealed record MetricReport(string Name, string Unit, double? Value, int Samples, string Aggregation, string Status,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    double? ObservedSeconds = null);
 sealed record GubbPhaseReport(string Phase, int Count, double TotalSeconds, double MaximumSeconds, int MaximumDepth, bool NestedTotalsAreAdditive);
 sealed record GubbStyleReport(int Count, double TotalSeconds, double DiscoverySeconds, double MatchingSeconds,
     double ResolvePublishSeconds, double SnapshotProofSeconds);
@@ -63,8 +65,12 @@ sealed class CaptureMetrics
         string counterType = payload.TryGetValue("CounterType", out object? typeValue)
             ? Convert.ToString(typeValue, CultureInfo.InvariantCulture) ?? "unknown"
             : "unknown";
-        object? numericValue = payload.TryGetValue("Mean", out object? mean) ? mean :
-            payload.TryGetValue("Increment", out object? increment) ? increment :
+        bool hasIncrement = payload.TryGetValue("Increment", out object? increment);
+        bool isAllocationIncrement = name == "alloc-rate" &&
+            counterType.Equals("Sum", StringComparison.OrdinalIgnoreCase) && hasIncrement;
+        object? numericValue = isAllocationIncrement ? increment :
+            payload.TryGetValue("Mean", out object? mean) ? mean :
+            hasIncrement ? increment :
             payload.TryGetValue("Count", out object? count) ? count : null;
         if (numericValue is null || !double.TryParse(Convert.ToString(numericValue, CultureInfo.InvariantCulture),
                 NumberStyles.Float, CultureInfo.InvariantCulture, out double value))
@@ -75,8 +81,11 @@ sealed class CaptureMetrics
             _counters.TryGetValue(name, out CounterValue? prior);
             double total = (prior?.Total ?? 0) + value;
             double samplePeak = prior is null ? value : Math.Max(prior.SamplePeak, value);
+            double? observedSeconds = name == "alloc-rate"
+                ? AddObservedSeconds(prior?.ObservedSeconds, prior is not null, isAllocationIncrement, payload)
+                : null;
             _counters[name] = new CounterValue(unit, counterType, value, total, samplePeak,
-                (prior?.Samples ?? 0) + 1);
+                (prior?.Samples ?? 0) + 1, observedSeconds);
         }
     }
 
@@ -100,6 +109,32 @@ sealed class CaptureMetrics
         }
 
         return false;
+    }
+
+    private static double? AddObservedSeconds(double? priorSeconds, bool hasPrior, bool isAllocationIncrement,
+        IDictionary<string, object> payload)
+    {
+        if (hasPrior && priorSeconds is null)
+            return null;
+
+        if (!isAllocationIncrement)
+            return null;
+
+        if (!payload.TryGetValue("IntervalSec", out object? intervalValue))
+            return null;
+
+        if (!double.TryParse(Convert.ToString(intervalValue, CultureInfo.InvariantCulture),
+                NumberStyles.Float, CultureInfo.InvariantCulture, out double intervalSeconds))
+            return null;
+
+        if (!double.IsFinite(intervalSeconds) || intervalSeconds <= 0)
+            return null;
+
+        if (priorSeconds is null)
+            return intervalSeconds;
+
+        double totalSeconds = priorSeconds.Value + intervalSeconds;
+        return double.IsFinite(totalSeconds) ? totalSeconds : null;
     }
 
     private void ReadGubbEvent(TraceEvent traceEvent)
@@ -151,7 +186,8 @@ sealed class CaptureMetrics
                 double reportedValue = sum ? value.Total : value.Latest;
                 string unit = string.IsNullOrWhiteSpace(value.Unit) ? ExpectedUnit(name) : value.Unit;
                 string aggregation = sum ? "sum of EventCounter increments" : "latest sample";
-                reports.Add(new MetricReport(name, unit, reportedValue, value.Samples, aggregation, "available"));
+                reports.Add(new MetricReport(name, unit, reportedValue, value.Samples, aggregation, "available",
+                    name == "alloc-rate" ? value.ObservedSeconds : null));
 
                 if (SampleSummaryCounters.Contains(name, StringComparer.Ordinal))
                 {
@@ -195,6 +231,6 @@ sealed class CaptureMetrics
     };
 
     private sealed record CounterValue(string Unit, string CounterType, double Latest, double Total,
-        double SamplePeak, int Samples);
+        double SamplePeak, int Samples, double? ObservedSeconds);
     private sealed record PhaseValue(int Count, double TotalSeconds, double MaximumSeconds, int MaximumDepth);
 }
