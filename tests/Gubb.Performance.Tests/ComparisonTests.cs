@@ -146,6 +146,151 @@ public sealed class ComparisonTests
     }
 
     [Test]
+    public async Task Process_allocation_metric_keeps_zero_separate_from_missing_and_invalid_values()
+    {
+        string root = NewDirectory();
+        try
+        {
+            foreach ((string name, bool captureComplete, string frameStatus, JsonNode? allocationValue, bool includeAllocation,
+                bool expectedAvailable) in new[]
+            {
+                ("zero", true, "complete", JsonValue.Create(0L), true, true),
+                ("missing", true, "complete", null, false, false),
+                ("negative", true, "complete", JsonValue.Create(-1L), true, false),
+                ("fractional", true, "complete", JsonValue.Create(1.5), true, false),
+                ("outer-incomplete", false, "complete", JsonValue.Create(12L), true, false),
+                ("frame-incomplete", true, "incomplete", JsonValue.Create(12L), true, false)
+            })
+            {
+                string input = Path.Combine(root, name + ".json");
+                string output = Path.Combine(root, name + "-report");
+                var frame = new JsonObject { ["status"] = frameStatus, ["summary"] = new JsonObject() };
+                if (includeAllocation)
+                    frame["processAllocatedBytes"] = allocationValue?.DeepClone();
+                var savedCapture = new JsonObject
+                {
+                    ["SchemaVersion"] = 1,
+                    ["Complete"] = captureComplete,
+                    ["Metrics"] = new JsonArray(new JsonObject
+                    {
+                        ["Name"] = "alloc-rate", ["Value"] = 123, ["Unit"] = "B", ["Samples"] = 2, ["Aggregation"] = "sum"
+                    }),
+                    ["Journey"] = new JsonObject { ["Case"] = "counter", ["FrameCapture"] = frame }
+                };
+                await File.WriteAllTextAsync(input, JsonSerializer.Serialize(savedCapture));
+
+                int exitCode = await PerformanceResults.RunCommandAsync("report", [input, "--output", output]);
+
+                Assert.That(exitCode, Is.Zero);
+                using JsonDocument summary = JsonDocument.Parse(await File.ReadAllTextAsync(Path.Combine(output, "summary.json")));
+                JsonElement metrics = summary.RootElement.GetProperty("runs")[0].GetProperty("metrics");
+                JsonElement allocation = metrics.EnumerateArray().Single(metric =>
+                    metric.GetProperty("name").GetString() == "frame-process-allocated-bytes");
+                Assert.That(allocation.GetProperty("value").ValueKind == JsonValueKind.Number, Is.EqualTo(expectedAvailable), name);
+                Assert.That(metrics.EnumerateArray().Any(metric => metric.GetProperty("name").GetString() == "alloc-rate"), Is.True);
+                if (name == "zero")
+                {
+                    Assert.That(allocation.GetProperty("value").GetDouble(), Is.Zero);
+                    using var console = new StringWriter();
+                    PerformanceResults.PrintSavedSummary(input, console);
+                    Assert.That(console.ToString(), Does.Contain("estimated managed bytes allocated during frame capture: 0 B"));
+                    Assert.That(console.ToString(), Does.Not.Contain("1 capture intervals"));
+                }
+            }
+
+            string before = Path.Combine(root, "before.json");
+            string after = Path.Combine(root, "after.json");
+            string comparison = Path.Combine(root, "comparison");
+            await File.WriteAllTextAsync(before, CompleteAllocationCapture(10));
+            await File.WriteAllTextAsync(after, CompleteAllocationCapture(20));
+            int compareExitCode = await PerformanceResults.RunCommandAsync("compare", [before, after, "--output", comparison]);
+
+            Assert.That(compareExitCode, Is.Zero);
+            using JsonDocument comparisonSummary = JsonDocument.Parse(
+                await File.ReadAllTextAsync(Path.Combine(comparison, "summary.json")));
+            JsonElement allocationDelta = comparisonSummary.RootElement.GetProperty("groups")
+                .EnumerateArray().SelectMany(group => group.GetProperty("deltas").EnumerateArray())
+                .Single(metric => metric.GetProperty("name").GetString() == "frame-process-allocated-bytes");
+            Assert.That(allocationDelta.GetProperty("afterMinusBefore").GetDouble(), Is.EqualTo(10));
+        }
+        finally { Directory.Delete(root, recursive: true); }
+    }
+
+    private static string CompleteAllocationCapture(long processAllocatedBytes)
+    {
+        var frame = new JsonObject
+        {
+            ["status"] = "complete",
+            ["processAllocatedBytes"] = processAllocatedBytes,
+            ["summary"] = new JsonObject()
+        };
+        var capture = new JsonObject
+        {
+            ["SchemaVersion"] = 1,
+            ["Complete"] = true,
+            ["Environment"] = new JsonObject
+            {
+                ["OperatingSystem"] = "test", ["CollectorRuntime"] = "10", ["CollectorArchitecture"] = "X64"
+            },
+            ["Settings"] = new JsonObject { ["CaptureMode"] = "journey" },
+            ["Metrics"] = new JsonArray(),
+            ["Journey"] = new JsonObject
+            {
+                ["Case"] = "counter",
+                ["Window"] = new JsonObject
+                {
+                    ["host"] = "win32", ["renderer"] = "gdi", ["scale"] = 1,
+                    ["contentWidth"] = 320, ["contentHeight"] = 200
+                },
+                ["FrameCapture"] = frame
+            }
+        };
+        return JsonSerializer.Serialize(capture);
+    }
+
+    [Test]
+    public async Task Failed_benchmark_run_does_not_report_its_frame_process_allocation()
+    {
+        string root = NewDirectory();
+        try
+        {
+            string input = Path.Combine(root, "failed-benchmark.json");
+            string output = Path.Combine(root, "report");
+            var benchmark = new JsonObject
+            {
+                ["kind"] = "gubb-performance-benchmark",
+                ["schemaVersion"] = 1,
+                ["caseName"] = "counter",
+                ["machine"] = new JsonObject { ["name"] = "machine", ["os"] = "test", ["runtime"] = "10" },
+                ["app"] = "app.exe",
+                ["runner"] = "runner.dll",
+                ["arguments"] = new JsonArray(),
+                ["runs"] = new JsonArray(new JsonObject
+                {
+                    ["phase"] = "first",
+                    ["repetition"] = 1,
+                    ["status"] = "failed",
+                    ["appSha256"] = "app",
+                    ["binaries"] = new JsonArray(),
+                    ["receipt"] = new JsonObject { ["Steps"] = new JsonArray() },
+                    ["failure"] = "journey failed",
+                    ["capture"] = JsonNode.Parse(CompleteAllocationCapture(50))
+                })
+            };
+            await File.WriteAllTextAsync(input, JsonSerializer.Serialize(benchmark));
+
+            int exitCode = await PerformanceResults.RunCommandAsync("report", [input, "--output", output]);
+
+            Assert.That(exitCode, Is.Zero);
+            using JsonDocument summary = JsonDocument.Parse(await File.ReadAllTextAsync(Path.Combine(output, "summary.json")));
+            JsonElement metric = summary.RootElement.GetProperty("runs")[0].GetProperty("metrics")
+                .EnumerateArray().Single(item => item.GetProperty("name").GetString() == "frame-process-allocated-bytes");
+            Assert.That(metric.GetProperty("value").ValueKind, Is.EqualTo(JsonValueKind.Null));
+        }
+        finally { Directory.Delete(root, recursive: true); }
+    }
+
+    [Test]
     public async Task Repetition_summary_uses_unit_and_aggregation_from_available_samples()
     {
         string root = NewDirectory();

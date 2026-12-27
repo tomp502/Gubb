@@ -81,7 +81,7 @@ internal static partial class PerformanceResults
 
     private static bool IsConsoleMetric(SavedMetric metric) =>
         metric.Name is "journey-duration" or "capture-duration" or "cpu-usage" or "working-set" or "gc-heap-size" or
-            "alloc-rate" or "frame-successful-host-draws" ||
+            "alloc-rate" or "frame-successful-host-draws" or "frame-process-allocated-bytes" ||
         metric.Name.EndsWith("-average", StringComparison.Ordinal) ||
         metric.Name.EndsWith("-peak", StringComparison.Ordinal);
 
@@ -100,11 +100,13 @@ internal static partial class PerformanceResults
             "gc-heap-size" => "gc-heap-size (latest sample)",
             "alloc-rate" when medianAcrossRuns => "observed allocation bytes per run",
             "alloc-rate" => "observed allocation bytes",
+            "frame-process-allocated-bytes" => "estimated managed bytes allocated during frame capture",
             _ => metric.Name
         };
         string samples = "";
         if (metric.Value is not null && metric.Samples is not null &&
-            metric.Name is not ("journey-duration" or "capture-duration" or "frame-successful-host-draws"))
+            metric.Name is not ("journey-duration" or "capture-duration" or "frame-successful-host-draws" or
+                "frame-process-allocated-bytes"))
         {
             string sampleKind = "counter samples";
             if (metric.Name == "alloc-rate")

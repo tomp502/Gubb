@@ -134,7 +134,8 @@ internal static partial class PerformanceResults
         JsonElement journey = Get(capture, "Journey");
         JsonElement window = Get(journey, "Window");
         JsonElement frame = Get(journey, "FrameCapture");
-        metrics.AddRange(ReadFrameMetrics(frame));
+        bool captureComplete = Bool(capture, "Complete") == true && (status is null or "complete");
+        metrics.AddRange(ReadFrameMetrics(frame, captureComplete));
         JsonElement work = Get(capture, "GubbWork");
         var phases = new List<SavedPhase>();
         foreach (JsonElement item in Array(work, "Phases"))
@@ -182,11 +183,15 @@ internal static partial class PerformanceResults
             String(tool, "TraceEventAssemblyVersion"), null, null);
     }
 
-    private static SavedMetric[] ReadFrameMetrics(JsonElement frame)
+    private static SavedMetric[] ReadFrameMetrics(JsonElement frame, bool captureComplete)
     {
         JsonElement summary = Get(frame, "summary");
         bool complete = String(frame, "status") == "complete" && summary.ValueKind == JsonValueKind.Object;
         var result = new List<SavedMetric>();
+        long? processAllocatedBytes = complete && captureComplete ? NonnegativeInteger(frame, "processAllocatedBytes") : null;
+        result.Add(new SavedMetric("frame-process-allocated-bytes", processAllocatedBytes,
+            "B", processAllocatedBytes is null ? null : 1, "process total, capture interval estimate",
+            processAllocatedBytes is null ? "unavailable" : "available"));
         Add("frame-successful-host-draws", complete ? Number(summary, "SuccessfulHostDraws") : null, "count", 1);
         Add("frame-host-draw-retries", complete ? Number(summary, "HostDrawRetries") : null, "count", 1);
         AddStatistic("frame-paint-to-draw-start-p95", "PaintToDrawStart", "P95Milliseconds");
@@ -224,6 +229,14 @@ internal static partial class PerformanceResults
             double? value = samples > 0 ? Number(statistic, valueName) : null;
             Add(name, value, "ms", samples);
         }
+    }
+
+    private static long? NonnegativeInteger(JsonElement item, string name)
+    {
+        JsonElement value = Get(item, name);
+        if (value.ValueKind != JsonValueKind.Number || !value.TryGetInt64(out long result) || result < 0)
+            return null;
+        return result;
     }
 
     private static string? FunctionalSignature(JsonElement receipt, out bool hasMeasurementBoundaries, out bool receiptFailed)

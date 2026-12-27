@@ -50,6 +50,7 @@ public sealed class StatusBarTransitionClockTests
     {
         using var fixture = new ManagedWindowFixture(openThroughContext: true);
         UiFrameCapture applicationCapture = fixture.Window.BeginFrameCapture();
+        AttachTestHost(fixture.Window);
 
         (UiFrameCapture borrowedCapture, bool startedByTest) = fixture.Window.GetOrBeginTestingFrameCapture();
 
@@ -59,6 +60,7 @@ public sealed class StatusBarTransitionClockTests
         Assert.Throws<InvalidOperationException>(() => fixture.Window.BeginFrameCapture());
 
         applicationCapture.Stop();
+        Assert.That(applicationCapture.ProcessAllocatedBytes, Is.Null);
         Assert.That(applicationCapture.Summary, Is.Not.Null);
     }
 
@@ -73,6 +75,71 @@ public sealed class StatusBarTransitionClockTests
         Assert.That(startedByTest, Is.True);
         Assert.That(capture.IsStopped, Is.True);
         Assert.That(capture.Summary, Is.Not.Null);
+    }
+
+    [TestCase(false)]
+    [TestCase(true)]
+    public void Performance_capture_reports_process_allocations_for_both_capture_owners(bool runnerOwned)
+    {
+        using var fixture = new ManagedWindowFixture(openThroughContext: true);
+        GubbTestHost.Connection connection = AttachTestHost(fixture.Window);
+        UiFrameCapture? applicationCapture = runnerOwned ? null : fixture.Window.BeginFrameCapture();
+        byte[]? measuredAllocation = runnerOwned ? null : new byte[4_000_000];
+
+        TestingObservation begin = ObservePerformanceCapture(connection, TestingProtocol.PerformanceCaptureBeginOperation);
+        measuredAllocation ??= new byte[4_000_000];
+        UiFrameCapture captureOwner = applicationCapture ?? fixture.Window.GetOrBeginTestingFrameCapture().Capture;
+        if (applicationCapture is not null)
+            applicationCapture.Stop();
+        TestingObservation ended = ObservePerformanceCapture(connection, TestingProtocol.PerformanceCaptureEndOperation);
+        long? capturedAllocationBytes = captureOwner.ProcessAllocatedBytes;
+        UiFrameCaptureSummary stoppedSummary = captureOwner.Summary;
+        _ = new byte[500_000];
+        GC.KeepAlive(measuredAllocation);
+
+        Assert.That(begin.Status, Is.EqualTo("ok"));
+        Assert.That(ended.PerformanceCapture, Is.Not.Null);
+        JsonElement capture = ended.PerformanceCapture!.Value;
+        Assert.That(capture.GetProperty("status").GetString(), Is.EqualTo("complete"));
+        Assert.That(capture.GetProperty("owner").GetString(),
+            Is.EqualTo(runnerOwned ? "UiPilot.Runner" : "Application"));
+        Assert.That(capture.GetProperty("processAllocatedBytes").GetInt64(), Is.GreaterThanOrEqualTo(3_000_000));
+        Assert.That(captureOwner.Summary, Is.SameAs(stoppedSummary));
+        Assert.That(captureOwner.ProcessAllocatedBytes, Is.EqualTo(capturedAllocationBytes));
+        Assert.That(capture.GetProperty("summary").GetProperty("SuccessfulHostDraws").GetInt32(), Is.Zero);
+    }
+
+    [Test]
+    public void Application_takeover_keeps_interrupted_performance_capture_without_allocation_value()
+    {
+        using var fixture = new ManagedWindowFixture(openThroughContext: true);
+        GubbTestHost.Connection connection = AttachTestHost(fixture.Window);
+        ObservePerformanceCapture(connection, TestingProtocol.PerformanceCaptureBeginOperation);
+
+        using UiFrameCapture applicationCapture = fixture.Window.BeginFrameCapture();
+        TestingObservation ended = ObservePerformanceCapture(connection, TestingProtocol.PerformanceCaptureEndOperation);
+
+        Assert.That(ended.PerformanceCapture, Is.Not.Null);
+        JsonElement capture = ended.PerformanceCapture!.Value;
+        Assert.That(capture.GetProperty("status").GetString(), Is.EqualTo("incomplete"));
+        Assert.That(!capture.TryGetProperty("processAllocatedBytes", out JsonElement allocatedBytes) ||
+            allocatedBytes.ValueKind == JsonValueKind.Null, Is.True);
+    }
+
+    private static GubbTestHost.Connection AttachTestHost(UiWindow window)
+    {
+        var connection = new GubbTestHost.Connection(window, window.Posts);
+        typeof(UiWindow).GetField("_testingHost", BindingFlags.Instance | BindingFlags.NonPublic)!
+            .SetValue(window, connection);
+        return connection;
+    }
+
+    private static TestingObservation ObservePerformanceCapture(GubbTestHost.Connection connection, string operation)
+    {
+        MethodInfo observe = typeof(GubbTestHost.Connection).GetMethod("ObservePerformanceCapture",
+            BindingFlags.Instance | BindingFlags.NonPublic)!;
+        return (TestingObservation)observe.Invoke(connection,
+            [operation, new TestingRequest { PerformanceCaptureOperation = operation }])!;
     }
 
     [Test]

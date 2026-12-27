@@ -1858,19 +1858,19 @@ public static partial class GubbTestHost
             TestingObservation result = PerformanceCaptureReply(observed, interrupted ? "incomplete" : "complete", owner,
                 JsonSerializer.SerializeToElement(capture.Summary), interrupted
                     ? "The application started its own frame capture and stopped the UiPilot capture early."
-                    : null);
+                    : null, interrupted ? null : capture.ProcessAllocatedBytes);
             _performanceCapture = null;
             _performanceCaptureOwner = PerformanceCaptureOwner.None;
             return result;
         }
 
         private static TestingObservation PerformanceCaptureReply(TestingObservation observed, string status, string owner,
-            JsonElement? summary = null, string? reason = null)
+            JsonElement? summary = null, string? reason = null, long? allocatedBytes = null)
         {
             return observed with
             {
                 PerformanceCapture = JsonSerializer.SerializeToElement(
-                    new TestingPerformanceCapture(status, owner, summary, reason))
+                    new TestingPerformanceCapture(status, owner, summary, reason, allocatedBytes))
             };
         }
 

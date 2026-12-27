@@ -487,7 +487,8 @@ internal sealed record TestingPerformanceCapture(
     [property: JsonPropertyName("status")] string Status,
     [property: JsonPropertyName("owner")] string Owner,
     [property: JsonPropertyName("summary")] JsonElement? Summary = null,
-    [property: JsonPropertyName("reason")] string? Reason = null);
+    [property: JsonPropertyName("reason")] string? Reason = null,
+    [property: JsonPropertyName("processAllocatedBytes")] long? ProcessAllocatedBytes = null);
 
 internal sealed record TestingLiveInspectionRequest(string Scope, long? RootIdentity = null,
     long? RootAttachment = null, string? TargetId = null, long? ContinuationIdentity = null,

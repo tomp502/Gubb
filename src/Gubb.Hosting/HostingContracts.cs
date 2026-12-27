@@ -2590,7 +2590,7 @@ public sealed partial class UiWindow : IDisposable
 
     private UiFrameCapture CreateFrameCapture()
     {
-        var capture = new UiFrameCapture(_ownerThread, StopFrameCapture);
+        var capture = new UiFrameCapture(_ownerThread, StopFrameCapture, collectProcessAllocations: _testingHost is not null);
         if (_renderSession is not IUiFrameMetricsSource) capture.MarkRendererMetricsUnavailable();
         _activeFrameCapture = capture;
         return capture;

@@ -48,14 +48,20 @@ public sealed class UiFrameCapture : IDisposable
     private readonly int _ownerThread;
     private Action<UiFrameCapture>? _onStopped;
     private readonly UiFrameCaptureAccumulator _accumulator;
+    private readonly long _startedAt;
+    private readonly long? _processAllocatedBytesAtStart;
     private UiFrameCaptureSummary? _summary;
+    internal long? ProcessAllocatedBytes { get; private set; }
     internal bool InterruptedByApplication { get; private set; }
 
-    internal UiFrameCapture(int ownerThread, Action<UiFrameCapture> onStopped)
+    internal UiFrameCapture(int ownerThread, Action<UiFrameCapture> onStopped, bool collectProcessAllocations)
     {
         _ownerThread = ownerThread;
         _onStopped = onStopped;
-        _accumulator = new UiFrameCaptureAccumulator(Stopwatch.GetTimestamp());
+        _accumulator = new UiFrameCaptureAccumulator();
+        _startedAt = Stopwatch.GetTimestamp();
+        if (collectProcessAllocations)
+            _processAllocatedBytesAtStart = GC.GetTotalAllocatedBytes(precise: false);
     }
 
     /// <summary>Gets the final summary, stopping the capture on first access.</summary>
@@ -65,8 +71,19 @@ public sealed class UiFrameCapture : IDisposable
     public UiFrameCaptureSummary Stop()
     {
         VerifyOwner();
-        if (_summary is not null) return _summary;
-        _summary = _accumulator.Freeze(Stopwatch.GetTimestamp());
+        if (_summary is not null)
+            return _summary;
+
+        long stoppedAt = Stopwatch.GetTimestamp();
+        if (_processAllocatedBytesAtStart is long allocatedBytesAtStart)
+        {
+            long allocatedBytesAtStop = GC.GetTotalAllocatedBytes(precise: false);
+            long allocatedBytes = allocatedBytesAtStop - allocatedBytesAtStart;
+            if (allocatedBytes >= 0)
+                ProcessAllocatedBytes = allocatedBytes;
+        }
+
+        _summary = _accumulator.Freeze(_startedAt, stoppedAt);
         Action<UiFrameCapture>? onStopped = _onStopped;
         _onStopped = null;
         onStopped?.Invoke(this);
@@ -108,7 +125,6 @@ internal sealed class UiFrameCaptureAccumulator
 {
     private const int Capacity = 8_192;
     private const long MaxCounterValue = 10_000_000;
-    private readonly long _startedAt;
     private readonly long[] _paintToDraw = new long[Capacity];
     private readonly long[] _drawDuration = new long[Capacity];
     private readonly long[] _successfulGap = new long[Capacity];
@@ -123,8 +139,6 @@ internal sealed class UiFrameCaptureAccumulator
     private long _recordingTotalTicks;
     private long _drawCommandsTotal, _glyphQuadsTotal;
     private bool _frozen;
-
-    internal UiFrameCaptureAccumulator(long startedAt) => _startedAt = startedAt;
 
     internal void BeginDraw() => _inFlight++;
 
@@ -168,12 +182,12 @@ internal sealed class UiFrameCaptureAccumulator
         AddSample(_recordingTime, ref _recordingSamples, ref _recordingOmitted, ref _recordingMaximum, recordingStopwatchTicks);
     }
 
-    internal UiFrameCaptureSummary Freeze(long stoppedAt)
+    internal UiFrameCaptureSummary Freeze(long startedAt, long stoppedAt)
     {
         _frozen = true;
         if (_inFlight > 0) { _stoppedInFlight += _inFlight; _inFlight = 0; }
         return new UiFrameCaptureSummary(
-            Stopwatch.GetElapsedTime(_startedAt, stoppedAt), _successful, _retries, _thrown, _stoppedInFlight,
+            Stopwatch.GetElapsedTime(startedAt, stoppedAt), _successful, _retries, _thrown, _stoppedInFlight,
             CreateStatistic(_paintToDraw, _paintSamples, _paintOmitted, _paintMaximum),
             CreateStatistic(_drawDuration, _drawSamples, _drawOmitted, _drawMaximum),
             CreateStatistic(_successfulGap, _gapSamples, _gapOmitted, _gapMaximum),
