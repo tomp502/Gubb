@@ -1226,8 +1226,8 @@ public sealed class StatusBarTransitionClockTests
             .Invoke(menuRegistration, [fixture.Window])!, Is.True);
 
         Assert.That(coordinator.SetKeyboardTarget(more), Is.True);
-        Assert.That(coordinator.HandleFocusedKey(EditorKey.Enter, repeat: false, shift: false, control: false,
-            alt: false, super: false, shortcut: false), Is.True);
+        coordinator.SpacePressed(isRepeat: false);
+        coordinator.SpaceReleased();
         fixture.Window.CompleteMenuBarInput();
         fixture.Window.ThrowIfCallbackFailed();
         Assert.That(fixture.Window.IsMenuInputBlocked, Is.True);

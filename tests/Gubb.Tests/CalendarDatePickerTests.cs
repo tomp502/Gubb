@@ -492,9 +492,11 @@ public sealed class CalendarDatePickerTests
 
         Button heading = (Button)((UiElement)calendar.InternalChildren[0]).InternalChildren[1];
         Click(coordinator, heading);
+        coordinator.Update(new LogicalBounds(0, 0, 420, 360));
         Assert.That(calendar.TryGetCandidateCell(out Button? selectedMonth), Is.True);
         Assert.That(selectedMonth!.Caption, Is.EqualTo("Feb"));
         Click(coordinator, heading);
+        coordinator.Update(new LogicalBounds(0, 0, 420, 360));
         Assert.That(calendar.TryGetCandidateCell(out Button? selectedYear), Is.True);
         Assert.That(selectedYear!.Caption, Is.EqualTo("2024"));
         Assert.That(coordinator.SetKeyboardTarget(selectedYear), Is.True);
@@ -504,6 +506,7 @@ public sealed class CalendarDatePickerTests
         Assert.That(calendar.TryGetCandidateCell(out Button? returnedMonth), Is.True);
         Assert.That(returnedMonth!.Caption, Is.EqualTo("Feb"));
         Assert.That(coordinator.CaptureKeyboardFocus().Control, Is.SameAs(returnedMonth));
+        coordinator.Update(new LogicalBounds(0, 0, 420, 360));
 
         Assert.That(coordinator.HandleFocusedKey(EditorKey.Escape, repeat: false, shift: false, control: false,
             alt: false, super: false, shortcut: false), Is.True);
