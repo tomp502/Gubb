@@ -29,6 +29,27 @@ internal static class CollectionsAcceptanceCase
             await window.PressAsync(GubbTestKey.Right, token);
             await window.ById("tree-child-a").ExpectFocusedAsync(token);
             await window.ById("tree-readout").ExpectTextAsync("Tree selected: Child A", token);
+
+            await window.PressAsync(GubbTestKey.F2, token);
+            GubbTestTarget editor = await GetTreeEditorAsync(window, "Child A", token);
+            await editor.ExpectFocusedAsync(token);
+            await window.PressChordAsync(GubbTestChord.ControlA, token);
+            await editor.TypeTextAsync("Oak", token);
+            await TypedTextBoxObservation.RequireAsync(editor, "Oak", token);
+            await window.PressAsync(GubbTestKey.Enter, token);
+            await window.ById("tree-readout").ExpectTextAsync("Tree renamed: Child A → Oak", token);
+            await window.ById("tree-child-a").ExpectTextAsync("Oak", token);
+
+            await window.ById("tree-child-a").ExpectFocusedAsync(token);
+            await window.PressAsync(GubbTestKey.F2, token);
+            editor = await GetTreeEditorAsync(window, "Oak", token);
+            await editor.ExpectFocusedAsync(token);
+            await window.PressChordAsync(GubbTestChord.ControlA, token);
+            await editor.TypeTextAsync("Discarded draft", token);
+            await TypedTextBoxObservation.RequireAsync(editor, "Discarded draft", token);
+            await window.PressAsync(GubbTestKey.Escape, token);
+            await window.ById("tree-readout").ExpectTextAsync("Tree renamed: Child A → Oak", token);
+            await window.ById("tree-child-a").ExpectTextAsync("Oak", token);
         });
 
         await StepAsync("StatusBar changed/equal/clear/reuse", async () =>
@@ -130,6 +151,24 @@ internal static class CollectionsAcceptanceCase
             GubbTestElementObservation observed = await window.ById(id).ObserveForCaseAsync(token);
             if (observed.Visible)
                 throw new InvalidOperationException($"Expected row '{id}' to be hidden; observed {observed}.");
+        }
+
+        static async Task<GubbTestTarget> GetTreeEditorAsync(
+            GubbTestWindow window, string expectedText, CancellationToken token)
+        {
+            IReadOnlyList<GubbTestInspectionElement> tree = await window.InspectAsync("acceptance-tree", token);
+            GubbTestInspectionElement[] editors = tree
+                .Where(element => element.Visible && element.Enabled && element.Kind == "TextBox")
+                .ToArray();
+            if (editors.Length != 1)
+                throw new InvalidOperationException($"Expected one visible enabled TreeView edit TextBox; found {editors.Length}.");
+
+            GubbTestTarget editor = window.Target(editors[0]);
+            GubbTestTextState state = await editor.ReadTextStateAsync(token);
+            if (state.Text != expectedText)
+                throw new InvalidOperationException($"The TreeView edit TextBox should begin with '{expectedText}'; observed '{state.Text}'.");
+
+            return editor;
         }
 
         static void RequireWheelMovedDown(GubbTestElementObservation before, GubbTestElementObservation after)
