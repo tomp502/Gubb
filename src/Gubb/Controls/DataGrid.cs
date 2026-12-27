@@ -961,6 +961,9 @@ public partial class DataGrid : UiElement
             return;
         }
 
+        if (!ControlCoordinator.IsVisible(this))
+            return;
+
         if (!root.CanProcessInputReveal ||
             !root.IsInputRevealOwnerEligible(this) ||
             !root.HasHostViewportForOwner ||

@@ -294,6 +294,8 @@ public sealed class GridToolbarKeyboardCoverageTests
 
         Assert.That(grid.SelectCell(2, 0, beginEdit: true), Is.True);
         TextBox editor = grid.GetFocusCellEditor(2, 0)!;
+        Focus(coordinator, editor);
+        Assert.That(coordinator.TestingFocusedControl, Is.SameAs(editor));
         editor.Text = "correct this value";
         editor.Select(8, 4);
         int selectionStart = editor.SelectionStart;
@@ -308,6 +310,7 @@ public sealed class GridToolbarKeyboardCoverageTests
         Assert.That(validation.Text, Is.EqualTo("Keep editing."));
 
         Assert.That(grid.TryRevealCell("row-25", 0), Is.True);
+        coordinator.Update(viewport);
         coordinator.Update(viewport);
 
         Assert.That(grid.TryGetTestingCell(25, 0, out Control? revealedCell, out _), Is.True);
