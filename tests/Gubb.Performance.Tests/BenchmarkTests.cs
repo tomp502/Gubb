@@ -18,6 +18,7 @@ public sealed class BenchmarkTests
         Assert.That(valid, Is.True, error);
         Assert.That(options, Is.Not.Null);
         Assert.That(options!.Repetitions, Is.EqualTo(1));
+        Assert.That(options.Detailed, Is.False);
         Assert.That(options.App, Is.EqualTo(Path.GetFullPath(files.App)));
         Assert.That(options.ChildArguments, Is.Empty);
     }

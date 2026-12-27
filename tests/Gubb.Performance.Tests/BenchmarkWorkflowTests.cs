@@ -76,6 +76,7 @@ public sealed class BenchmarkWorkflowTests
               "kind": "gubb-performance-benchmark",
               "schemaVersion": 1,
               "caseName": "counter",
+              "detailed": false,
               "machine": { "name": "test", "os": "test", "runtime": ".NET 10" },
               "runs": [
                 {
@@ -84,6 +85,7 @@ public sealed class BenchmarkWorkflowTests
                   "status": "complete",
                   "capture": {
                     "Complete": true,
+                    "Settings": { "Detailed": false },
                     "ActualDurationSeconds": 1.25,
                     "Metrics": [
                       { "Name": "cpu-usage", "Value": 12.5, "Unit": "%", "Samples": 3, "Aggregation": "latest sample", "Status": "available" },
@@ -117,6 +119,7 @@ public sealed class BenchmarkWorkflowTests
         PerformanceResults.PrintSavedSummary(files.Input, output);
 
         Assert.That(output.ToString(), Does.Contain("Completed runs: 1/2"));
+        Assert.That(output.ToString(), Does.Contain("Collection: light"));
         Assert.That(output.ToString(), Does.Contain("12.5 %"));
         Assert.That(output.ToString(), Does.Contain("128 MB"));
         Assert.That(output.ToString(), Does.Contain("working-set (latest sample): 128 MB (3 counter samples)"));
@@ -127,6 +130,22 @@ public sealed class BenchmarkWorkflowTests
         Assert.That(output.ToString(), Does.Not.Contain("working-set-last"));
         Assert.That(output.ToString(), Does.Contain("17 count"));
         Assert.That(output.ToString(), Does.Contain("UiPilot assertion failed"));
+    }
+
+    [Test]
+    public void ConsoleSummaryLabelsDetailedAndMissingCollectionModes()
+    {
+        using var files = new SummaryFiles();
+
+        File.WriteAllText(files.Input, """{"SchemaVersion":1,"Complete":true,"Settings":{"Detailed":true},"Metrics":[],"Journey":{}}""");
+        using var detailedOutput = new StringWriter();
+        PerformanceResults.PrintSavedSummary(files.Input, detailedOutput);
+        Assert.That(detailedOutput.ToString(), Does.Contain("Collection: detailed"));
+
+        File.WriteAllText(files.Input, """{"SchemaVersion":1,"Complete":true,"Metrics":[],"Journey":{}}""");
+        using var unknownOutput = new StringWriter();
+        PerformanceResults.PrintSavedSummary(files.Input, unknownOutput);
+        Assert.That(unknownOutput.ToString(), Does.Contain("Collection: unknown"));
     }
 
     [Test]

@@ -58,6 +58,33 @@ public sealed class ComparisonTests
     }
 
     [Test]
+    public async Task Compare_suppresses_differences_when_known_collection_modes_differ()
+    {
+        string root = NewDirectory();
+        try
+        {
+            string before = Path.Combine(root, "before.json");
+            string after = Path.Combine(root, "after.json");
+            string output = Path.Combine(root, "comparison");
+            JsonObject beforeCapture = JsonNode.Parse(CaptureWithPixelWidth(320))!.AsObject();
+            beforeCapture["Settings"]!["Detailed"] = false;
+            JsonObject afterCapture = JsonNode.Parse(CaptureWithPixelWidth(320))!.AsObject();
+            afterCapture["Settings"]!["Detailed"] = true;
+            await File.WriteAllTextAsync(before, beforeCapture.ToJsonString());
+            await File.WriteAllTextAsync(after, afterCapture.ToJsonString());
+
+            int exitCode = await PerformanceResults.RunCommandAsync("compare", [before, after, "--output", output]);
+
+            Assert.That(exitCode, Is.Zero);
+            using JsonDocument summary = JsonDocument.Parse(await File.ReadAllTextAsync(Path.Combine(output, "summary.json")));
+            JsonElement group = summary.RootElement.GetProperty("groups")[0];
+            Assert.That(group.GetProperty("reasons").ToString(), Does.Contain("diagnostic settings differ"));
+            Assert.That(group.GetProperty("deltas").GetArrayLength(), Is.Zero);
+        }
+        finally { Directory.Delete(root, recursive: true); }
+    }
+
+    [Test]
     public async Task Old_alternating_launch_options_are_rejected_without_creating_output()
     {
         string root = NewDirectory();

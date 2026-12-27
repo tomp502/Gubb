@@ -30,6 +30,10 @@ public sealed class CaptureJourneyTests
             JsonElement root = report.RootElement;
             JsonElement journey = root.GetProperty("Journey");
             Assert.That(root.GetProperty("Settings").GetProperty("CaptureMode").GetString(), Is.EqualTo("journey"));
+            Assert.That(root.GetProperty("Settings").GetProperty("Detailed").GetBoolean(), Is.False);
+            Assert.That(root.GetProperty("Settings").GetProperty("Counters").GetString(), Does.StartWith("System.Runtime"));
+            Assert.That(root.GetProperty("Settings").GetProperty("DetailedProviders").GetArrayLength(), Is.Zero);
+            Assert.That(root.GetProperty("TraceFile").ValueKind, Is.EqualTo(JsonValueKind.Null));
             Assert.That(root.GetProperty("RequestedDurationSeconds").ValueKind, Is.EqualTo(JsonValueKind.Null));
             Assert.That(journey.GetProperty("Case").GetString(), Is.EqualTo("counter"));
             Assert.That(journey.GetProperty("Status").GetString(), Is.EqualTo("complete"));

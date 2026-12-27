@@ -24,6 +24,7 @@ internal static partial class PerformanceResults
             return;
         }
 
+        writer.WriteLine($"Collection: {CollectionMode(result.Environment.Detailed)}");
         int completedRuns = result.Runs.Count(run => run.Status == "complete");
         writer.WriteLine($"Completed runs: {completedRuns}/{result.Runs.Count}");
 
@@ -52,6 +53,13 @@ internal static partial class PerformanceResults
             }
         }
     }
+
+    private static string CollectionMode(string? detailed) => detailed switch
+    {
+        "True" => "detailed",
+        "False" => "light",
+        _ => "unknown"
+    };
 
     private static void PrintFrameworkSummary(SavedResult result, TextWriter writer)
     {
