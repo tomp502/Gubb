@@ -117,8 +117,12 @@ internal static class CollectionsAcceptanceCase
         await StepAsync("ListView native selection/reveal and cell edit", async () =>
         {
             await window.ById("acceptance-listview-row-01").ClickAsync(token);
-            for (int i = 0; i < 17; i++) await window.PressAsync(GubbTestKey.Down, token);
-            await window.ById("listview-readout").ExpectTextAsync("ListView selected: Row 18", token);
+            await window.ById("listview-readout").ExpectTextAsync("ListView selected: Row 01", token);
+            for (int row = 2; row <= 18; row++)
+            {
+                await window.PressAsync(GubbTestKey.Down, token);
+                await window.ById("listview-readout").ExpectTextAsync($"ListView selected: Row {row:00}", token);
+            }
             await RequireVisibleRowAsync(window, "acceptance-listview-row-18", token);
             await window.ById("acceptance-listview-row-18").ExpectFocusedAsync(token);
             await window.ById("rename-listview-item").ClickAsync(token);
@@ -146,11 +150,9 @@ internal static class CollectionsAcceptanceCase
             await DataGridCaseAssertions.RequireSelectedCellAsync(grid, status, "New", token,
                 "Right from the committed checkbox");
             await window.PressAsync(GubbTestKey.Enter, token);
-            await window.PressAsync(GubbTestKey.Space, token);
             await window.PressAsync(GubbTestKey.Down, token);
-            await window.PressAsync(GubbTestKey.Enter, token);
             await DataGridCaseAssertions.RequireDraftAsync(grid, status, "Sent", "New", token,
-                "fixed-choice popup selection");
+                "closed fixed-choice Down draft");
 
             await window.PressAsync(GubbTestKey.Tab, token);
             await window.ById("append-tree-child").ExpectFocusedAsync(token);
