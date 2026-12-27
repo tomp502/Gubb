@@ -130,7 +130,7 @@ internal sealed class RootPresentationTransitions
     internal void Commit(BeforeSnapshot beforeSnapshot, long timestamp)
     {
         ArgumentNullException.ThrowIfNull(beforeSnapshot);
-        var candidates = new Dictionary<UiElement, TransitionCandidatePair>(ReferenceEqualityComparer.Instance);
+        var candidates = new Dictionary<UiElement, TransitionCandidatePair>(beforeSnapshot.Values.Count, ReferenceEqualityComparer.Instance);
         Dictionary<UiElement, TransitionCandidatePair>? inheritedSamples = null;
         TransitionCandidatePair SampleInherited(UiElement parent)
         {

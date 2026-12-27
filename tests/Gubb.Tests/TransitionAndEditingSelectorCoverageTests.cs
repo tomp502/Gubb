@@ -397,6 +397,16 @@ public sealed class TransitionPresentationCoverageTests
         parent.SetClasses(["parent", "to"]);
         resolver.Update(root);
         transitions.Commit(before, At(0));
+
+        Assert.That(parent.TryGetEffectiveStyle(StyleProperties.BorderTopLeftRadius, out var immediateParentRadius), Is.True);
+        Assert.That(immediateParentRadius.Value, Is.EqualTo(0));
+        Assert.That(child.TryGetEffectiveStyle(StyleProperties.BorderTopLeftRadius, out var immediateChildRadius), Is.True);
+        Assert.That(immediateChildRadius.Value, Is.EqualTo(immediateParentRadius.Value));
+        Assert.That(parent.TryGetEffectiveStyle(StyleProperties.BackgroundColor, out var immediateParentBackground), Is.True);
+        Assert.That(immediateParentBackground.Value, Is.EqualTo(new RgbaColor(0, 0, 255, 255)));
+        Assert.That(child.TryGetEffectiveStyle(StyleProperties.BackgroundColor, out var immediateChildBackground), Is.True);
+        Assert.That(immediateChildBackground.Value, Is.EqualTo(immediateParentBackground.Value));
+
         transitions.Advance(At(0.5));
 
         Assert.That(parent.TryGetEffectiveStyle(StyleProperties.BorderTopLeftRadius, out var parentRadius), Is.True);
@@ -874,6 +884,65 @@ public sealed class TransitionPresentationCoverageTests
         Assert.That(opacity.Value, Is.EqualTo(1));
         Assert.That(opacity.Source.Origin, Is.EqualTo(StyleOrigin.Author));
         Assert.That(element.HasActiveOpacityTransition, Is.False);
+    }
+
+    [Test]
+    public void ActiveDescendantUsesFreshBaselineAfterAncestorIsHiddenAndRevealed()
+    {
+        using var root = new UiRoot();
+        root.AttachWithChangeDetails(static (_, _) => { });
+        try
+        {
+            root.SetThemeStyleSheets([]);
+            var parent = new UiElement { Tag = "div" };
+            parent.AddClass("shown");
+            var child = new UiElement { Tag = "div" };
+            child.AddClass("child");
+            child.AddClass("from");
+            parent.AddChild(child);
+            root.AddChild(parent);
+            root.SetStyleSheets([new StyleSheet([
+                Rule(".shown", LayoutProperties.Display, LayoutDisplay.Block),
+                Rule(".hidden", LayoutProperties.Display, LayoutDisplay.None),
+                Rule(".from", StyleProperties.BorderRadius, 0d),
+                Rule(".to", StyleProperties.BorderRadius, 100d),
+                Rule(".again", StyleProperties.BorderRadius, 200d),
+                Rule(".child", StyleProperties.Transition, new TransitionList(
+                    new TransitionEntry(TransitionProperty.BorderRadius, 1, TransitionEasing.Linear)))
+            ])]);
+            var resolver = new StyleResolver();
+            resolver.Update(root);
+            var transitions = new RootPresentationTransitions(root);
+            transitions.Commit(transitions.CaptureBefore(At(0)), At(0));
+
+            var beforeTarget = transitions.CaptureBefore(At(0));
+            child.SetClasses(["child", "to"]);
+            resolver.Update(root);
+            transitions.Commit(beforeTarget, At(0));
+            transitions.Advance(At(0.25));
+            Assert.That(child.HasActiveBorderRadiusTransition, Is.True);
+
+            var beforeHide = transitions.CaptureBefore(At(0.25));
+            parent.SetClasses(["hidden"]);
+            resolver.Update(root);
+            transitions.Commit(beforeHide, At(0.25));
+            Assert.That(child.HasActiveBorderRadiusTransition, Is.False);
+
+            var beforeReveal = transitions.CaptureBefore(At(0.5));
+            child.SetClasses(["child", "again"]);
+            parent.SetClasses(["shown"]);
+            resolver.Update(root);
+            transitions.Commit(beforeReveal, At(0.5));
+
+            Assert.That(child.TryGetEffectiveStyle(StyleProperties.BorderTopLeftRadius, out var immediate), Is.True);
+            Assert.That(immediate.Value, Is.EqualTo(200));
+            Assert.That(immediate.Source.Origin, Is.EqualTo(StyleOrigin.Author));
+            Assert.That(child.HasActiveBorderRadiusTransition, Is.False);
+        }
+        finally
+        {
+            root.Detach();
+        }
     }
 
     [Test]
