@@ -7535,16 +7535,13 @@ internal sealed class ControlCoordinator : IDisposable
 
     private bool TryApplyLocalBackgroundColorAssignment(UiElement element, LocalStyleMutation mutation)
     {
-        bool trackedLabelPending = HasCurrentPendingLocalLabelChanges();
-        bool pendingPaintOnly = _blockInvalidation == UiChangeKind.Paint && _pendingLocalLabelChanges is null;
-        bool trackedLabelAndPaint = _blockInvalidation == (UiChangeKind.LabelContent | UiChangeKind.Paint) && trackedLabelPending;
-        bool trackedLabelOnly = _blockInvalidation == UiChangeKind.LabelContent && trackedLabelPending;
+        const UiChangeKind unsupportedPendingChanges =
+            ~(UiChangeKind.Content | UiChangeKind.LabelContent | UiChangeKind.Paint);
         if (_disposed || !_usesBlockLayout || _updating || _processingClassifiedChange || _stateChanged || _stateMutation ||
             _modelDirty != (_blockInvalidation != UiChangeKind.None) ||
-            _blockInvalidation != UiChangeKind.None && !pendingPaintOnly && !trackedLabelOnly && !trackedLabelAndPaint ||
+            (_blockInvalidation & unsupportedPendingChanges) != UiChangeKind.None ||
             _pendingStyleStateElements is { Count: > 0 } ||
             _pendingLocalGeometryBatches is not null || _pendingLocalGeometryPair is not null ||
-            _pendingLocalLabelChanges is not null && !trackedLabelPending ||
             _activeLayoutPreparationOwner is not null ||
             _completedBlockLayout is not { } completed || GetRootMembershipIndex() is not { } membership ||
             !membership.Members.Contains(element) || element.IsDisposed || element.IsDetaching ||
