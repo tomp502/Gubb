@@ -421,9 +421,13 @@ public sealed class BlockLayoutResult
     internal LayoutPaintEntry ProjectEntry(LayoutPaintEntry entry)
     {
         ArgumentNullException.ThrowIfNull(entry);
-        Verify(entry.Owner);
-        DisplayTransform transform = GetDisplayTransform(entry.Owner);
-        bool clipChanged = HasTransformedClipOwner(entry);
+        return ProjectEntry(entry, GetDisplayTransform(entry.Owner));
+    }
+
+    internal LayoutPaintEntry ProjectEntry(LayoutPaintEntry entry, DisplayTransform transform)
+    {
+        ArgumentNullException.ThrowIfNull(entry);
+        bool clipChanged = HasTransformedClipOwner(entry, transform);
         if (transform.IsIdentity && !clipChanged) return entry;
 
         return entry with
@@ -467,21 +471,28 @@ public sealed class BlockLayoutResult
         ? ProjectClipOwners(clips)
         : GetDisplayTransform(entry.Owner).Map(entry.AncestorClip);
 
-    private bool HasTransformedClipOwner(LayoutPaintEntry entry)
+    private bool HasTransformedClipOwner(LayoutPaintEntry entry, DisplayTransform ownerTransform)
     {
-        if (!GetDisplayTransform(entry.Owner).IsIdentity) return true;
+        if (!ownerTransform.IsIdentity) return true;
         if (entry.ClipOwners is not { Count: > 0 } clips) return false;
-        foreach (LayoutClip source in clips)
+        for (int index = 0; index < clips.Count; index++)
+        {
+            LayoutClip source = clips[index];
             if (source.Owner is { } owner && !GetDisplayTransform(owner).IsIdentity) return true;
+        }
         return false;
     }
+
+    private bool HasTransformedClipOwner(LayoutPaintEntry entry) =>
+        HasTransformedClipOwner(entry, GetDisplayTransform(entry.Owner));
 
     private LogicalBounds ProjectClipOwners(IReadOnlyList<LayoutClip> clips,
         LogicalBounds? rootViewportOverride = null, bool skipRootViewport = false)
     {
         LogicalBounds? projected = null;
-        foreach (LayoutClip source in clips)
+        for (int index = 0; index < clips.Count; index++)
         {
+            LayoutClip source = clips[index];
             if (source.Owner is null && skipRootViewport) continue;
             DisplayTransform ownerTransform = source.Owner is null
                 ? DisplayTransform.Identity

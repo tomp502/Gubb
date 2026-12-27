@@ -2815,7 +2815,7 @@ internal sealed class ControlCoordinator : IDisposable
                     ? layoutSnapshot.ProjectFilterPaintEntry(entry,
                         _hasHostViewport ? _viewport : entry.Clip,
                         filterSupportX, filterSupportY)
-                    : layoutSnapshot.ProjectEntry(entry);
+                    : layoutSnapshot.ProjectEntry(entry, displayTransform);
                 LayoutPaintEntry captureEntry = entry;
                 if (!ReferenceEquals(projectedEntry, entry))
                 {

@@ -278,6 +278,39 @@ public sealed class PositionedPaintAndHitOrderCoverageTests
     }
 
     [Test]
+    public void ProjectingUntransformedPaintEntryWithMultipleClipsKeepsEntryWithoutAllocating()
+    {
+        var root = new UiRoot();
+        UiElement outerViewport = Block(90, 50);
+        outerViewport.LocalStyle.Set(LayoutProperties.OverflowX, OverflowMode.Clip);
+        outerViewport.LocalStyle.Set(LayoutProperties.OverflowY, OverflowMode.Clip);
+        UiElement innerViewport = Block(70, 35);
+        innerViewport.LocalStyle.Set(LayoutProperties.OverflowX, OverflowMode.Clip);
+        innerViewport.LocalStyle.Set(LayoutProperties.OverflowY, OverflowMode.Clip);
+        UiElement content = Block(60, 25);
+        outerViewport.AddChild(innerViewport);
+        innerViewport.AddChild(content);
+        root.AddChild(outerViewport);
+
+        BlockLayoutResult layout = Layout(root, 100, 60);
+        LayoutPaintEntry entry = layout.PaintOrder.Single(paintEntry =>
+            ReferenceEquals(paintEntry.Owner, content) && paintEntry.ContentOnly);
+
+        Assert.That(entry.ClipOwners, Has.Count.GreaterThanOrEqualTo(2));
+        for (int index = 0; index < 256; index++)
+            layout.ProjectEntry(entry);
+
+        bool unchanged = true;
+        long allocatedBefore = GC.GetAllocatedBytesForCurrentThread();
+        for (int index = 0; index < 1024; index++)
+            unchanged &= ReferenceEquals(layout.ProjectEntry(entry), entry);
+        long allocatedBytes = GC.GetAllocatedBytesForCurrentThread() - allocatedBefore;
+
+        Assert.That(unchanged, Is.True);
+        Assert.That(allocatedBytes, Is.Zero);
+    }
+
+    [Test]
     public void CaptureKeepsProjectedAncestorClipWhenNestedTransformsCancel()
     {
         var root = new UiRoot();
