@@ -32,6 +32,7 @@ internal sealed partial class GdiDrawingContext(nint deviceContext, uint dpi, Na
     private bool _emptyClip;
     private NativeMethods.Rect _activeClip;
     private LogicalBounds _origin;
+    private ControlScope? _controlScope;
 
     public double? PixelScale => _dpi / 96d;
 
@@ -116,14 +117,24 @@ internal sealed partial class GdiDrawingContext(nint deviceContext, uint dpi, Na
                 if (failure is not null) throw failure;
             }
 
+            ControlScope scope = _controlScope ??= new ControlScope(this);
+            scope.SavedState = saved;
             _origin = new(bounds.X + _offsetX, bounds.Y + _offsetY, bounds.Width, bounds.Height);
             _insideControl = true;
-            return new ControlScope(this, saved);
+            return scope;
         }
-        catch
+        catch (Exception error)
         {
+            _insideControl = false;
             _emptyClip = false;
-            NativeMethods.RestoreDC(deviceContext, saved);
+            _activeClip = default;
+            _origin = default;
+            if (!NativeMethods.RestoreDC(deviceContext, saved))
+            {
+                var restoreError = new InvalidOperationException(
+                    "RestoreDC failed while abandoning a control drawing scope.");
+                throw new AggregateException("Control drawing setup and DC restoration both failed.", error, restoreError);
+            }
             throw;
         }
     }
@@ -562,8 +573,10 @@ internal sealed partial class GdiDrawingContext(nint deviceContext, uint dpi, Na
         finally { _active = false; }
     }
 
-    private sealed class ControlScope(GdiDrawingContext owner, int saved) : IDisposable
+    private sealed class ControlScope(GdiDrawingContext owner) : IDisposable
     {
+        internal int SavedState { get; set; }
+
         public void Dispose()
         {
             owner.VerifyDrawing();
@@ -571,10 +584,8 @@ internal sealed partial class GdiDrawingContext(nint deviceContext, uint dpi, Na
             owner._emptyClip = false;
             owner._activeClip = default;
             owner._origin = default;
-            if (!NativeMethods.RestoreDC(owner.GetDeviceContext(), saved))
-            {
+            if (!NativeMethods.RestoreDC(owner.GetDeviceContext(), SavedState))
                 throw new InvalidOperationException("RestoreDC failed after control drawing.");
-            }
         }
     }
 
