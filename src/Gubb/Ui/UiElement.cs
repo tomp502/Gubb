@@ -1319,9 +1319,13 @@ public class UiElement : UiNode
     private sealed class PresentedStyleValues
     {
         internal CornerValues<RgbaColor> BorderColours;
+        internal CornerValues<bool> BorderColoursInherited;
         internal BoxShadow? BoxShadow;
+        internal bool BoxShadowInherited;
         internal double Opacity;
+        internal bool OpacityInherited;
         internal TransformList Transform = TransformList.None;
+        internal bool TransformInherited;
     }
 
     internal static int GetBorderColorIndex(IStyleProperty property)
@@ -1359,27 +1363,105 @@ public class UiElement : UiNode
     private double PresentedOpacity => _presentedStyleValues?.Opacity ?? 1;
     private TransformList PresentedTransform => _presentedStyleValues?.Transform ?? TransformList.None;
 
+    private bool InheritsFromParent(StyleSource source) =>
+        source.Origin == StyleOrigin.Inherited && ReferenceEquals(source.InheritedFrom, Parent);
+
+    // A child follows its prior inherited owner only while an ancestor transition still moves that value.
+    private RgbaColor SamplePriorInheritedBorderColour(int index, long timestamp, RgbaColor fallback)
+    {
+        UiElement element = this;
+        while (element._presentedStyleValues is { } values && values.BorderColoursInherited[index] &&
+            element.Parent is UiElement parent)
+        {
+            BorderColorTransitionRecord transition = parent._additionalTransitionState?.BorderColorTransitions[index] ?? default;
+            if (transition.Active && !IsExpired(transition, timestamp))
+                return SampleColour(transition, timestamp);
+
+            element = parent;
+        }
+
+        return fallback;
+    }
+
+    private BoxShadow? SamplePriorInheritedBoxShadow(long timestamp, BoxShadow? fallback)
+    {
+        UiElement element = this;
+        while (element._presentedStyleValues is { BoxShadowInherited: true } && element.Parent is UiElement parent)
+        {
+            BoxShadowTransitionRecord transition = parent._additionalTransitionState?.BoxShadowTransition ?? default;
+            if (transition.Active && !IsExpired(transition, timestamp))
+                return SampleShadow(transition, timestamp);
+
+            element = parent;
+        }
+
+        return fallback;
+    }
+
+    private double SamplePriorInheritedOpacity(long timestamp, double fallback)
+    {
+        UiElement element = this;
+        while (element._presentedStyleValues is { OpacityInherited: true } && element.Parent is UiElement parent)
+        {
+            OpacityTransitionRecord transition = parent._additionalTransitionState?.OpacityTransition ?? default;
+            if (transition.Active && !IsExpired(transition, timestamp))
+                return SampleOpacity(transition, timestamp);
+
+            element = parent;
+        }
+
+        return fallback;
+    }
+
+    private TransformList SamplePriorInheritedTransform(long timestamp, TransformList fallback)
+    {
+        UiElement element = this;
+        while (element._presentedStyleValues is { TransformInherited: true } && element.Parent is UiElement parent)
+        {
+            TransformTransitionRecord transition = parent._additionalTransitionState?.TransformTransition ?? default;
+            if (transition.Active && !IsExpired(transition, timestamp))
+                return SampleTransform(transition, timestamp);
+
+            element = parent;
+        }
+
+        return fallback;
+    }
+
     internal void CommitPresentedStyleBaseline()
     {
         RgbaColor foreground = EffectiveForegroundColor();
         CornerValues<RgbaColor> borderColours = default;
+        CornerValues<bool> borderColoursInherited = default;
+        bool hasInheritedPresentationSource = false;
         for (int index = 0; index < 4; index++)
         {
             StyleProperty<RgbaColor?> property = GetBorderColorProperty(index);
             RgbaColor? target = TryGetBorderColorTarget(property, out EffectiveStyle<RgbaColor?> border)
                 ? border.Value : null;
             borderColours[index] = target ?? foreground;
+            borderColoursInherited[index] = InheritsFromParent(border.Source);
+            hasInheritedPresentationSource |= borderColoursInherited[index];
         }
 
-        BoxShadow? boxShadow = TryGetBoxShadowTarget(out EffectiveStyle<BoxShadow?> shadow)
-            ? shadow.Value : null;
-        double opacity = TryGetOpacityTarget(out EffectiveStyle<double> opacityStyle)
-            ? opacityStyle.Value : 1;
-        TransformList transform = TryGetTransformTarget(out EffectiveStyle<TransformList> transformStyle)
-            ? transformStyle.Value : TransformList.None;
+        bool hasShadow = TryGetBoxShadowTarget(out EffectiveStyle<BoxShadow?> shadow);
+        BoxShadow? boxShadow = hasShadow ? shadow.Value : null;
+        bool boxShadowInherited = hasShadow && InheritsFromParent(shadow.Source);
+        hasInheritedPresentationSource |= boxShadowInherited;
+
+        bool hasOpacity = TryGetOpacityTarget(out EffectiveStyle<double> opacityStyle);
+        double opacity = hasOpacity ? opacityStyle.Value : 1;
+        bool opacityInherited = hasOpacity && InheritsFromParent(opacityStyle.Source);
+        hasInheritedPresentationSource |= opacityInherited;
+
+        bool hasTransform = TryGetTransformTarget(out EffectiveStyle<TransformList> transformStyle);
+        TransformList transform = hasTransform ? transformStyle.Value : TransformList.None;
+        bool transformInherited = hasTransform && InheritsFromParent(transformStyle.Source);
+        hasInheritedPresentationSource |= transformInherited;
         bool uniformBorderColour = borderColours[0] == borderColours[1] &&
             borderColours[0] == borderColours[2] && borderColours[0] == borderColours[3];
-        bool hasNonDefaultValues = !uniformBorderColour || boxShadow is not null || opacity != 1 || !transform.IsNone;
+        bool hasNonDefaultValues = hasInheritedPresentationSource || !uniformBorderColour || boxShadow is not null ||
+            opacity != 1 || !transform.IsNone;
 
         _presentedBorderColor = borderColours[0];
         if (!hasNonDefaultValues)
@@ -1390,9 +1472,13 @@ public class UiElement : UiNode
         {
             PresentedStyleValues values = _presentedStyleValues ??= new PresentedStyleValues();
             values.BorderColours = borderColours;
+            values.BorderColoursInherited = borderColoursInherited;
             values.BoxShadow = boxShadow;
+            values.BoxShadowInherited = boxShadowInherited;
             values.Opacity = opacity;
+            values.OpacityInherited = opacityInherited;
             values.Transform = transform;
+            values.TransformInherited = transformInherited;
         }
 
         _hasPresentedStyleBaseline = true;
@@ -1581,17 +1667,23 @@ public class UiElement : UiNode
         RgbaColor resolvedTarget = target ?? EffectiveForegroundColor();
 
         BorderColorTransitionRecord previous = _additionalTransitionState?.BorderColorTransitions[index] ?? default;
-        if (previous.Active && resolvedTarget == previous.EndValue)
+        bool wasActive = previous.Active && !IsExpired(previous, timestamp);
+        if (wasActive && resolvedTarget == previous.EndValue)
             return new(previous,
                 new EffectiveStyle<RgbaColor?>(SampleColour(previous, timestamp), new StyleSource(StyleOrigin.Transition)));
+        if (!wasActive && resolvedTarget == beforeValue)
+            return CreateUnanimatedBorderColorUpdate(target, source);
 
-        RgbaColor current = previous.Active ? SampleColour(previous, timestamp) : beforeValue;
-        if (!TryCreateColourTransition(beforeValue, resolvedTarget, declaration.DurationSeconds, declaration.Easing,
-            timestamp, previous, current, out RgbaColor startValue, out RgbaColor reverseTarget,
+        RgbaColor current = wasActive
+            ? SampleColour(previous, timestamp)
+            : SamplePriorInheritedBorderColour(index, timestamp, beforeValue);
+
+        if (!TryCreateColourTransition(current, resolvedTarget, declaration.DurationSeconds, declaration.Easing,
+            timestamp, wasActive ? previous : default, out RgbaColor reverseTarget,
             out double reversingFactor, out double duration))
             return CreateUnanimatedBorderColorUpdate(target, source);
 
-        var state = new BorderColorTransitionRecord(true, startValue, resolvedTarget, reverseTarget,
+        var state = new BorderColorTransitionRecord(true, current, resolvedTarget, reverseTarget,
             reversingFactor, timestamp, duration, declaration.Easing);
         return new(state,
             new EffectiveStyle<RgbaColor?>(SampleColour(state, timestamp), new StyleSource(StyleOrigin.Transition)));
@@ -1642,11 +1734,10 @@ public class UiElement : UiNode
         StyleSource source) =>
         new(default, new EffectiveStyle<RgbaColor?>(target, source));
 
-    private static bool TryCreateColourTransition(RgbaColor before, RgbaColor target, double requestedDuration,
-        TransitionEasing easing, long timestamp, BorderColorTransitionRecord previous, RgbaColor current,
-        out RgbaColor start, out RgbaColor reverseTarget, out double reversingFactor, out double duration)
+    private static bool TryCreateColourTransition(RgbaColor start, RgbaColor target, double requestedDuration,
+        TransitionEasing easing, long timestamp, BorderColorTransitionRecord previous,
+        out RgbaColor reverseTarget, out double reversingFactor, out double duration)
     {
-        start = previous.Active ? current : before;
         reverseTarget = start;
         bool isReversal = previous.Active && target == previous.ReverseTarget;
         if (!TryGetTransitionTiming(start != target, requestedDuration, previous.Active, isReversal,
@@ -1747,20 +1838,25 @@ public class UiElement : UiNode
             return CreateUnanimatedBoxShadowUpdate(target, source);
 
         BoxShadowTransitionRecord previous = _additionalTransitionState?.BoxShadowTransition ?? default;
-        BoxShadow? currentPresentation = previous.Active ? SampleShadow(previous, timestamp) : null;
-        BoxShadow? beforeValue = previous.Active ? currentPresentation : PresentedBoxShadow;
+        bool wasActive = previous.Active && !IsExpired(previous, timestamp);
+        BoxShadow? currentPresentation = wasActive ? SampleShadow(previous, timestamp) : null;
+        if (!wasActive && target == PresentedBoxShadow)
+            return CreateUnanimatedBoxShadowUpdate(target, source);
+
+        BoxShadow? beforeValue = currentPresentation ??
+            SamplePriorInheritedBoxShadow(timestamp, PresentedBoxShadow);
         if (!TryNormaliseShadowPair(beforeValue, target, out BoxShadow from, out BoxShadow to))
             return CreateUnanimatedBoxShadowUpdate(target, source);
 
         BoxShadow current = currentPresentation ?? from;
-        if (previous.Active && to == previous.EndValue)
+        if (wasActive && to == previous.EndValue)
             return CreateShadowPresentation(previous, current);
-        if (!TryGetTransitionTiming(current != to, declaration.DurationSeconds, previous.Active,
-            previous.Active && to == previous.ReverseTarget, previous.ReversingFactor, previous.StartTimestamp,
+        if (!TryGetTransitionTiming(current != to, declaration.DurationSeconds, wasActive,
+            wasActive && to == previous.ReverseTarget, previous.ReversingFactor, previous.StartTimestamp,
             previous.DurationSeconds, previous.Easing, timestamp, out double factor, out double duration))
             return CreateUnanimatedBoxShadowUpdate(target, source);
 
-        BoxShadow reverseTarget = previous.Active && to == previous.ReverseTarget ? previous.EndValue : current;
+        BoxShadow reverseTarget = wasActive && to == previous.ReverseTarget ? previous.EndValue : current;
         var state = new BoxShadowTransitionRecord(true, current, to, reverseTarget, factor, timestamp,
             duration, declaration.Easing);
         return CreateShadowPresentation(state, SampleShadow(state, timestamp));
@@ -1807,16 +1903,21 @@ public class UiElement : UiNode
             return CreateUnanimatedOpacityUpdate(target, source);
 
         OpacityTransitionRecord previous = _additionalTransitionState?.OpacityTransition ?? default;
-        double current = previous.Active ? SampleOpacity(previous, timestamp) : PresentedOpacity;
-        if (previous.Active && target == previous.EndValue)
-            return CreateOpacityPresentation(previous, current);
-        if (!TryGetTransitionTiming(current != target, declaration.DurationSeconds, previous.Active,
-            previous.Active && target == previous.ReverseTarget, previous.ReversingFactor,
+        bool wasActive = previous.Active && !IsExpired(previous, timestamp);
+        if (wasActive && target == previous.EndValue)
+            return CreateOpacityPresentation(previous, SampleOpacity(previous, timestamp));
+        if (!wasActive && target == PresentedOpacity)
+            return CreateUnanimatedOpacityUpdate(target, source);
+        double current = wasActive
+            ? SampleOpacity(previous, timestamp)
+            : SamplePriorInheritedOpacity(timestamp, PresentedOpacity);
+        if (!TryGetTransitionTiming(current != target, declaration.DurationSeconds, wasActive,
+            wasActive && target == previous.ReverseTarget, previous.ReversingFactor,
             previous.StartTimestamp, previous.DurationSeconds, previous.Easing, timestamp,
             out double factor, out double duration))
             return CreateUnanimatedOpacityUpdate(target, source);
 
-        double reverseTarget = previous.Active && target == previous.ReverseTarget ? previous.EndValue : current;
+        double reverseTarget = wasActive && target == previous.ReverseTarget ? previous.EndValue : current;
         var state = new OpacityTransitionRecord(true, current, target, reverseTarget, factor, timestamp,
             duration, declaration.Easing);
         return CreateOpacityPresentation(state, SampleOpacity(state, timestamp));
@@ -1879,16 +1980,21 @@ public class UiElement : UiNode
             return CreateUnanimatedTransformUpdate(target, source);
 
         TransformTransitionRecord previous = _additionalTransitionState?.TransformTransition ?? default;
-        TransformList current = previous.Active ? SampleTransform(previous, timestamp) : PresentedTransform;
-        if (previous.Active && target.Equals(previous.EndValue))
-            return CreateTransformPresentation(previous, current);
-        if (!TryGetTransitionTiming(!current.Equals(target), declaration.DurationSeconds, previous.Active,
-            previous.Active && target.Equals(previous.ReverseTarget), previous.ReversingFactor,
+        bool wasActive = previous.Active && !IsExpired(previous, timestamp);
+        if (wasActive && target.Equals(previous.EndValue))
+            return CreateTransformPresentation(previous, SampleTransform(previous, timestamp));
+        if (!wasActive && target.Equals(PresentedTransform))
+            return CreateUnanimatedTransformUpdate(target, source);
+        TransformList current = wasActive
+            ? SampleTransform(previous, timestamp)
+            : SamplePriorInheritedTransform(timestamp, PresentedTransform);
+        if (!TryGetTransitionTiming(!current.Equals(target), declaration.DurationSeconds, wasActive,
+            wasActive && target.Equals(previous.ReverseTarget), previous.ReversingFactor,
             previous.StartTimestamp, previous.DurationSeconds, previous.Easing, timestamp,
             out double factor, out double duration))
             return CreateUnanimatedTransformUpdate(target, source);
 
-        TransformList reverseTarget = previous.Active && target.Equals(previous.ReverseTarget) ? previous.EndValue : current;
+        TransformList reverseTarget = wasActive && target.Equals(previous.ReverseTarget) ? previous.EndValue : current;
         var state = new TransformTransitionRecord(true, current, target, reverseTarget, factor, timestamp,
             duration, declaration.Easing);
         return CreateTransformPresentation(state, SampleTransform(state, timestamp));
