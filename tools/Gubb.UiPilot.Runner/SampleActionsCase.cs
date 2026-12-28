@@ -396,10 +396,10 @@ internal static class SampleActionsCase
         CancellationToken token)
     {
         GubbTestControlState state = await window.ById(id).ReadStateAsync(token);
-        if (state.Status != GubbTestControlStateStatus.Present || state.Bounds is not { Width: > 0, Height: > 0 } bounds ||
-            state.ClipBounds is not { Width: > 0, Height: > 0 })
+        if (!HasVisiblePlacement(state))
             throw new InvalidDataException($"Component element '{id}' did not expose visible committed bounds.");
-        return bounds;
+
+        return state.Bounds!;
     }
 
     private static async Task ScrollDownUntilVisibleAsync(GubbTestWindow window,
@@ -427,14 +427,18 @@ internal static class SampleActionsCase
 
     private static bool IsFullyVisible(GubbTestControlState state)
     {
-        if (state.Status != GubbTestControlStateStatus.Present || state.Bounds is not { Width: > 0, Height: > 0 } bounds ||
-            state.ClipBounds is not { Width: > 0, Height: > 0 } clip)
+        if (!HasVisiblePlacement(state) || state.Bounds is not { } bounds || state.ClipBounds is not { } clip)
             return false;
 
         return clip.Left <= bounds.Left && clip.Top <= bounds.Top &&
             clip.Left + clip.Width >= bounds.Left + bounds.Width &&
             clip.Top + clip.Height >= bounds.Top + bounds.Height;
     }
+
+    private static bool HasVisiblePlacement(GubbTestControlState state) =>
+        state.Status == GubbTestControlStateStatus.Present && state.Visible == true &&
+        state.Bounds is { Width: > 0, Height: > 0 } &&
+        state.ClipBounds is { Width: > 0, Height: > 0 };
 
     private static async Task<bool> IsFullyVisibleAsync(GubbTestElement element, string id,
         CancellationToken token)

@@ -1181,6 +1181,28 @@ Frames: frames 3.30s, 14 successful host draws (4.2/s), 0 host draw retries, 0 t
     }
 
     [Test]
+    public async Task Component_bounds_reject_hidden_placed_labels_and_return_visible_label_bounds()
+    {
+        Assembly runner = Assembly.Load("Gubb.UiPilot.Runner");
+        Type sampleActions = runner.GetType("SampleActionsCase", throwOnError: true)!;
+        MethodInfo readBounds = sampleActions.GetMethod("ReadBoundsAsync", BindingFlags.Static | BindingFlags.NonPublic)!;
+        Func<GubbTestWindow, string, CancellationToken, Task<GubbTestBounds>> readBoundsAsync =
+            readBounds.CreateDelegate<Func<GubbTestWindow, string, CancellationToken, Task<GubbTestBounds>>>();
+        var hiddenSession = new ScriptedSession(ControlObservation("ok", visible: false,
+            bounds: new TestingBounds(10, 20, 90, 30), clip: new TestingBounds(10, 20, 90, 30), kind: "Label"));
+        var hiddenWindow = new GubbTestWindow(hiddenSession);
+
+        Assert.ThrowsAsync<InvalidDataException>(() => readBoundsAsync(hiddenWindow, "target", NoCancellation));
+
+        var visibleSession = new ScriptedSession(ControlObservation("ok",
+            bounds: new TestingBounds(10, 20, 90, 30), clip: new TestingBounds(10, 20, 90, 30), kind: "Label"));
+        var visibleWindow = new GubbTestWindow(visibleSession);
+        GubbTestBounds bounds = await readBoundsAsync(visibleWindow, "target", NoCancellation);
+
+        Assert.That(bounds, Is.EqualTo(new GubbTestBounds(10, 20, 90, 30)));
+    }
+
+    [Test]
     public async Task DirectControlStateProjectsCaptionAndKeepsOlderHostUnknown()
     {
         var exactSession = new ScriptedSession(ControlObservation("ok") with
@@ -2302,8 +2324,9 @@ Frames: frames 3.30s, 14 successful host draws (4.2/s), 0 host draw retries, 0 t
     }
 
     private static TestingObservation ControlObservation(string status, bool enabled = true, bool visible = true,
-        bool focused = false, bool pointerCandidateEligible = false, TestingBounds? bounds = null, TestingBounds? clip = null) =>
-        new(status, Window("owner", 1, "Owner") with { Revision = 9 }, new TestingElement("target", "Button", null,
+        bool focused = false, bool pointerCandidateEligible = false, TestingBounds? bounds = null,
+        TestingBounds? clip = null, string kind = "Button") =>
+        new(status, Window("owner", 1, "Owner") with { Revision = 9 }, new TestingElement("target", kind, null,
             enabled, visible, focused, null, false, null, null, null, null, null, null))
         {
             ControlStateProtocol = TestingProtocol.ControlStateProtocolName,
