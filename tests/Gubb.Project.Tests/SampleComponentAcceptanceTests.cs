@@ -851,6 +851,68 @@ public sealed class SampleComponentAcceptanceTests
             Assert.That(window.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
             rating.Score = 3;
 
+            Assert.That(root.TryGetLayoutBounds(rating, out LayoutBox ratingBeforeHide), Is.True);
+            CustomDrawImage firstRevealStar = StarImages(rating)[3];
+            double firstRevealX = ratingBeforeHide.ContentBox.X + firstRevealStar.Bounds.X +
+                firstRevealStar.Bounds.Width / 2;
+            double firstRevealY = ratingBeforeHide.ContentBox.Y + firstRevealStar.Bounds.Y +
+                firstRevealStar.Bounds.Height / 2;
+
+            int firstRevealedChanges = 0;
+            EventHandler firstRevealedChanged = (_, _) => firstRevealedChanges++;
+            rating.ScoreChanged += firstRevealedChanged;
+            var revealRating = new IndicatorButton { IsTabStop = true };
+            root.AddChild(revealRating);
+            rating.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.None);
+            EventHandler revealRatingOnEnter = (_, _) => rating.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+            revealRating.Activated += revealRatingOnEnter;
+            Assert.That(window.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
+            Assert.That(root.TryGetLayoutBounds(rating, out _), Is.False,
+                "Display:none removes the Rating from the completed layout before the keyboard reveal.");
+            window.HandleInput(coordinator => coordinator.PointerMoved(firstRevealX, firstRevealY));
+            Assert.That(window.Coordinator.TryGetPointerHit(firstRevealX, firstRevealY,
+                out Control? hiddenPointHit), Is.True);
+            Assert.That(hiddenPointHit, Is.Not.SameAs(rating));
+
+            window.HandleInput(coordinator => coordinator.SetKeyboardFocus(true));
+            bool revealFocused = false;
+            window.HandleInput(coordinator => revealFocused = coordinator.SetKeyboardTarget(revealRating));
+            Assert.That(revealFocused, Is.True);
+            bool revealHandled = false;
+            window.HandleInput(coordinator => revealHandled = coordinator.HandleFocusedKey(EditorKey.Enter,
+                repeat: false, shift: false, control: false, alt: false, super: false, shortcut: false));
+            Assert.That(revealHandled, Is.True);
+            Assert.That(window.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
+
+            Assert.That(root.TryGetLayoutBounds(rating, out _), Is.True);
+            Assert.That(window.Coordinator.TryGetPointerHit(firstRevealX, firstRevealY,
+                out Control? firstRevealedHit), Is.True);
+            Assert.That(firstRevealedHit, Is.SameAs(rating));
+            Assert.That(rating.IsHovered, Is.True);
+            CustomDrawImage[] firstRevealedStars = StarImages(rating);
+            Assert.That(firstRevealedStars[3].Image.Foreground,
+                Is.EqualTo(firstRevealedStars[0].Image.Foreground),
+                "The first settled frame previews the fourth star under the stationary pointer.");
+            Assert.That((rating.Score, (int)modelScore.GetValue(model)!, firstRevealedChanges),
+                Is.EqualTo((3, 3, 0)),
+                "Hovering does not commit the score or update its binding.");
+
+            bool firstRevealedPressAdmitted = false;
+            window.HandleInput(coordinator => firstRevealedPressAdmitted =
+                coordinator.PointerPressed(firstRevealX, firstRevealY));
+            window.HandleInput(coordinator => coordinator.PointerReleased(firstRevealX, firstRevealY));
+            Assert.That(firstRevealedPressAdmitted, Is.True);
+            Assert.That((rating.Score, (int)modelScore.GetValue(model)!, firstRevealedChanges),
+                Is.EqualTo((4, 4, 1)),
+                "Clicking the unchanged point commits the preview once.");
+            rating.ScoreChanged -= firstRevealedChanged;
+            revealRating.Activated -= revealRatingOnEnter;
+            Assert.That(root.RemoveChild(revealRating), Is.True);
+            rating.LocalStyle.Clear(LayoutProperties.Display);
+            Assert.That(window.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
+            rating.Score = 3;
+            window.HandleInput(coordinator => coordinator.PointerLeft());
+
             int scoreNotifications = 0;
             int activations = 0;
             EventHandler scoreChanged = (_, _) => scoreNotifications++;

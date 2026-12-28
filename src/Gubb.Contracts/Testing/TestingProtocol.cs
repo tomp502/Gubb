@@ -908,7 +908,7 @@ internal sealed record TestingDataGridHeader(int Index, string Header, bool Enab
     TestingDataGridGeometry? Geometry);
 
 internal sealed record TestingDataGridCell(int Row, int Column, long RowIdentity, string Header,
-    string CommittedText, bool ReadOnly, bool RowEnabled, bool ColumnEnabled, bool Enabled, bool Visible, bool Focused,
+    string EditorKind, string CommittedText, bool ReadOnly, bool RowEnabled, bool ColumnEnabled, bool Enabled, bool Visible, bool Focused,
     TestingDataGridGeometry? Geometry);
 
 internal sealed record TestingDataGridCellRef(int Row, int Column, long RowIdentity, string Header);

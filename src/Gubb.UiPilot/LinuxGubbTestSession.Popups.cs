@@ -65,13 +65,17 @@ internal sealed partial class LinuxGubbTestSession
     }
 
     protected override async Task PressComboBoxPopupKeyCoreAsync(string id, long ownerIdentity,
-        long ownerAttachment, long popupGeneration, GubbTestKey key, ActionAttempt attempt, CancellationToken token)
+        long ownerAttachment, long popupGeneration, GubbTestKey key, GubbTestDataGridCellLocator? gridCell,
+        ActionAttempt attempt, CancellationToken token)
     {
         var target = new TestingComboBoxPopupKeyTarget(ownerIdentity, ownerAttachment, popupGeneration, key.ToString());
         TestingRequest request = new(id)
         {
             ComboBoxPopupProtocol = TestingProtocol.ComboBoxPopupV1,
             ComboBoxPopupKeyTarget = target,
+            DataGridProtocol = gridCell is null ? null : TestingProtocol.DataGridProtocolName,
+            DataGridActionTarget = gridCell is null ? null : new TestingDataGridActionTarget(gridCell.GridIdentity,
+                gridCell.GridAttachment, gridCell.RowGeneration, gridCell.RowIdentity, gridCell.Column, gridCell.Header),
             WaylandKeyboardProtocol = TestingProtocol.WaylandKeyboardProtocolName
         };
         bool IsCurrent(TestingObservation observation) => observation is
@@ -79,10 +83,41 @@ internal sealed partial class LinuxGubbTestSession
                 Window: { Host: "Wayland", Handle: 0, KeyboardFocused: true },
                 ComboBoxPopup: { OwnerIdentity: var actualOwner, OwnerAttachment: var actualAttachment,
                     PopupGeneration: var actualGeneration, Action.Admitted: true } } &&
-            actualOwner == ownerIdentity && actualAttachment == ownerAttachment && actualGeneration == popupGeneration;
+            actualOwner == ownerIdentity && actualAttachment == ownerAttachment && actualGeneration == popupGeneration &&
+            (gridCell is null || IsCurrentDataGridChoicePopup(observation, gridCell, requireKeyAdmission: true));
 
         await SendTypedKeyAsync(key, request, IsCurrent, allowBlockedAfterInput: true,
             verifyAfter: key == GubbTestKey.Escape ? null : IsCurrent, attempt, token).ConfigureAwait(false);
+    }
+
+    protected override async Task OpenDataGridChoicePopupCoreAsync(string id, GubbTestDataGridCellLocator cell,
+        ActionAttempt attempt, CancellationToken token)
+    {
+        TestingRequest request = new(id)
+        {
+            DataGridProtocol = TestingProtocol.DataGridProtocolName,
+            DataGridActionTarget = new TestingDataGridActionTarget(cell.GridIdentity, cell.GridAttachment,
+                cell.RowGeneration, cell.RowIdentity, cell.Column, cell.Header),
+            WaylandKeyboardProtocol = TestingProtocol.WaylandKeyboardProtocolName
+        };
+        bool IsCurrent(TestingObservation observation) => observation is
+            { Window: { Host: "Wayland", Handle: 0, KeyboardFocused: true, InputBlocked: false } } &&
+            IsCurrentDataGridChoiceEditor(observation, cell);
+
+        await SendTypedKeyAsync(GubbTestKey.Space, request, IsCurrent, allowBlockedAfterInput: true,
+            verifyAfter: null, attempt, token).ConfigureAwait(false);
+
+        TestingRequest popupRequest = request with { ComboBoxPopupProtocol = TestingProtocol.ComboBoxPopupV1 };
+        TestingObservation opened;
+        while (true)
+        {
+            opened = await ObserveAsync(popupRequest, attempt, token,
+                allowUnsupported: true, allowBlocked: true, recordText: false).ConfigureAwait(false);
+            if (opened.Status != "not-ready") break;
+            await Task.Delay(ObservationInterval, token).ConfigureAwait(false);
+        }
+        if (!IsCurrentDataGridChoicePopup(opened, cell, requireKeyAdmission: false))
+            throw new InvalidOperationException($"Space did not open a current popup for the selected DataGrid choice editor: {opened.Status}. {opened.Detail}");
     }
 
     protected override async Task PressCalendarDatePopupKeyCoreAsync(GubbTestCalendarDateLocator locator,

@@ -296,6 +296,34 @@ public sealed partial class CpuEditorRasterTests
     }
 
     [Test]
+    public void CpuBlurKeepsItsKernelRoundingAtSigmaEightPointEight()
+    {
+        using var provider = new HarfBuzzFreeTypeTextProvider();
+        const int width = 64;
+        const int height = 5;
+        const int stripX = 20;
+        byte[] pixels = new byte[width * height * 4];
+        var context = new CpuDrawingContext(pixels, width, height, width * 4, provider);
+        var bounds = new LogicalBounds(0, 0, width, height);
+        var group = new BlurGroup(bounds, bounds, RoundedBoxContour.FromUniformRadius(bounds, 0),
+            8.8, 0, 0, 0, 1);
+
+        context.DrawBlurGroup(group, replay =>
+        {
+            var strip = new LogicalBounds(stripX, 0, 1, height);
+            using (replay.BeginControl(strip))
+                replay.FillRectangle(new LogicalBounds(0, 0, strip.Width, strip.Height),
+                    new RgbaColor(255, 255, 255, 255));
+        });
+
+        int middleRow = height / 2;
+        Assert.That(pixels[(middleRow * width + stripX + 16) * 4 + 3], Is.Zero,
+            "CPU's 8.8 kernel rounds this sample offset to 17, leaving the pixel at 16 clear");
+        Assert.That(pixels[(middleRow * width + stripX + 17) * 4 + 3], Is.GreaterThan(0),
+            "CPU's 8.8 kernel includes the pixel at offset 17");
+    }
+
+    [Test]
     public void CpuBlurGroupUsesOffWindowForegroundInkButCompositesOnlyVisibleBounds()
     {
         using var provider = new HarfBuzzFreeTypeTextProvider();

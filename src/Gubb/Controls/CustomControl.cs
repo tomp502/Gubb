@@ -238,7 +238,8 @@ public sealed class CustomDrawingBuilder
     /// <param name="image">The immutable SVG or PNG artwork to capture.</param>
     /// <param name="bounds">The destination rectangle in logical pixels relative to the control's content origin.</param>
     /// <param name="tintWithCurrentColor">Whether to replace the source pixels' colours with the captured text colour while retaining their alpha.</param>
-    /// <remarks>The image keeps its proportions and is centred within the rectangle. PNG colour is preserved by default; SVG <c>currentColor</c> uses the captured text colour. The image is captured into the drawing when this method is called, so later replay does not call application code.</remarks>
+    /// <remarks>The image keeps its proportions and is centred within the rectangle. PNG colour is preserved by default; SVG <c>currentColor</c> uses the captured text colour. Replay uses the captured image without calling application code.
+    /// Rasterising a <see cref="SvgImage"/> can raise <see cref="System.IO.InvalidDataException"/> during replay if the physical size requires too much work.</remarks>
     /// <exception cref="ArgumentNullException"><paramref name="image"/> is <see langword="null"/>.</exception>
     /// <exception cref="InvalidOperationException">The drawing capture has ended, is used from another thread or has no captured style values.</exception>
     public void DrawImage(IconImage image, LogicalBounds bounds, bool tintWithCurrentColor = false)
@@ -249,7 +250,8 @@ public sealed class CustomDrawingBuilder
     /// <param name="bounds">The destination rectangle in logical pixels relative to the control's content origin.</param>
     /// <param name="tintWithCurrentColor">Whether to replace source colours with <paramref name="foreground"/> while retaining their alpha.</param>
     /// <param name="foreground">The colour used for SVG <c>currentColor</c> and, when tinting is enabled, the replacement RGB colour. The other overload uses the captured control colour.</param>
-    /// <remarks>The image keeps its proportions and is centred within the rectangle. Without tinting, explicit SVG colours and PNG pixels retain their source colours. The captured command keeps this colour for later frame replay.</remarks>
+    /// <remarks>The image keeps its proportions and is centred within the rectangle. Without tinting, explicit SVG colours and PNG pixels retain their source colours. The captured command keeps this colour for later frame replay.
+    /// Rasterising a <see cref="SvgImage"/> can raise <see cref="System.IO.InvalidDataException"/> during replay if the physical size requires too much work.</remarks>
     /// <exception cref="ArgumentNullException"><paramref name="image"/> is <see langword="null"/>.</exception>
     /// <exception cref="InvalidOperationException">The drawing capture has ended, is used from another thread or has no captured style values.</exception>
     public void DrawImage(IconImage image, LogicalBounds bounds, bool tintWithCurrentColor, RgbaColor foreground) =>

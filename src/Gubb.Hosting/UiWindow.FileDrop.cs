@@ -24,26 +24,7 @@ public sealed partial class UiWindow
         if (_native is not IUiNativeFileDrop nativeDrop)
             throw new NotSupportedException("The current native window host does not support file drops.");
 
-        FileDropRegistration registration;
-        if (_fileDropRegistration is { } existing)
-            registration = existing;
-        else
-        {
-            registration = new FileDropRegistration(this, nativeDrop);
-            _fileDropRegistration = registration;
-            try { nativeDrop.SetFileDropHandler(registration.CanAccept, registration.Deliver); }
-            catch
-            {
-                _fileDropRegistration = null;
-                try { nativeDrop.SetFileDropHandler(null, null); }
-                catch (Exception cleanupError)
-                {
-                    try { _native?.CaptureCallbackError(cleanupError); }
-                    catch { }
-                }
-                throw;
-            }
-        }
+        FileDropRegistration registration = GetOrCreateFileDropRegistration(nativeDrop);
         var token = new FileDropFallbackRegistration(this, registration);
         registration.SetCallback(onDropped, token);
         return token;
@@ -74,36 +55,33 @@ public sealed partial class UiWindow
         if (!coordinator.UsesBlockLayout && !coordinator.IsDragRegistrationEligible(target, out _))
             throw new InvalidOperationException("Manual file-drop targets must have a current placed control.");
 
+        GetOrCreateFileDropRegistration(nativeDrop);
         var registration = new FileDropTargetRegistration(this, target, onDropped);
         _fileDropTargets.Add(registration);
+        return registration;
+    }
+
+    private FileDropRegistration GetOrCreateFileDropRegistration(IUiNativeFileDrop nativeDrop)
+    {
+        if (_fileDropRegistration is { } existing) return existing;
+
+        var registration = new FileDropRegistration(this, nativeDrop);
         try
         {
-            if (_fileDropRegistration is null)
-            {
-                var nativeRegistration = new FileDropRegistration(this, nativeDrop);
-                _fileDropRegistration = nativeRegistration;
-                try { nativeDrop.SetFileDropHandler(nativeRegistration.CanAccept, nativeRegistration.Deliver); }
-                catch
-                {
-                    _fileDropRegistration = null;
-                    try { nativeDrop.SetFileDropHandler(null, null); }
-                    catch (Exception cleanupError)
-                    {
-                        try { _native?.CaptureCallbackError(cleanupError); }
-                        catch { }
-                    }
-                    throw;
-                }
-            }
+            nativeDrop.SetFileDropHandler(registration.CanAccept, registration.Deliver);
         }
         catch
         {
-            _fileDropTargets.Remove(registration);
-            registration.Live = false;
-            if (_fileDropRegistration is { Callback: null } nativeRegistration)
-                _fileDropRegistration = null;
+            try { nativeDrop.SetFileDropHandler(null, null); }
+            catch (Exception cleanupError)
+            {
+                try { _native?.CaptureCallbackError(cleanupError); }
+                catch { }
+            }
             throw;
         }
+
+        _fileDropRegistration = registration;
         return registration;
     }
 

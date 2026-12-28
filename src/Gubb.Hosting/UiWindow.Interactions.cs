@@ -97,10 +97,7 @@ public sealed partial class UiWindow
         internal ContentMenuRegistration? Registration { get; set; }
         internal EventHandler? Click { get; set; }
         internal Action<Button, long, bool>? ClickDispatched { get; set; }
-        internal OverflowMenuItem[]? OpenItems { get; set; }
     }
-
-    private readonly record struct OverflowMenuItem(Button Button, string Caption, bool Enabled);
 
     internal sealed record ContentMenuOpening(ContentMenuRegistration Registration, UiElement Target,
         ContentMenuRegistration.PathStamp[] Path, UiElement Source,
@@ -108,6 +105,8 @@ public sealed partial class UiWindow
         long FocusRevision, long InputRevision, long InteractionGeneration, bool Keyboard,
         double PointerX, double PointerY, long Generation, ContextMenuSession Session)
     {
+        internal ToolBar.OverflowCommand[]? ToolBarOverflowItems { get; set; }
+
         internal bool IsCurrentIdentity(UiWindow window) =>
             window._state == UiWindowState.Open && !window._interactionsStopped &&
             ReferenceEquals(window._activeContentMenuOpening, this) && ReferenceEquals(window._menuSession, Session) &&
@@ -368,10 +367,7 @@ public sealed partial class UiWindow
         if (!ReferenceEquals(toolbar.OverflowButton, registration.More)) return false;
         if (!registration.More.IsAttached) return false;
 
-        for (UiNode? current = toolbar; current is not null; current = current.Parent)
-            if (ReferenceEquals(current, Content.Root)) return true;
-
-        return false;
+        return BelongsToContent(toolbar);
     }
 
     private void RegisterToolBarOverflow(ToolBar toolbar)
@@ -388,13 +384,8 @@ public sealed partial class UiWindow
         };
         Action<Button, long, bool> clickDispatched = (button, dispatchIdentity, completed) =>
         {
-            if (!completed || !ReferenceEquals(button, more) || _coordinator is not { IsCompletingPointerClick: true } coordinator ||
-                overflow.Registration is not { } registration || !registration.IsCurrent(this) ||
-                coordinator.ObservedPointer is not { } pointer ||
-                !coordinator.TryGetActualElementHitPlacement(pointer.X, pointer.Y, out UiElement? hit, out _, out _, out _) ||
-                !ReferenceEquals(hit, more)) return;
-
-            _pendingPointerMenuOpen = (registration, pointer.X, pointer.Y);
+            if (overflow.Registration is { } registration)
+                QueuePendingPointerMenuOpen(button, more, completed, registration);
         };
         overflow.Click = click;
         overflow.ClickDispatched = clickDispatched;
@@ -419,41 +410,27 @@ public sealed partial class UiWindow
         ControlCoordinator? coordinator = _coordinator;
         if (coordinator is null || registration.Registration is not { } menuRegistration ||
             !menuRegistration.IsCurrent(this)) return [];
-        OverflowMenuItem[] items = CurrentToolBarOverflowItems(registration, coordinator);
-        registration.OpenItems = items;
+        ToolBar.OverflowCommand[] items = registration.Toolbar.GetOverflowCommands(
+            coordinator.HasPlacementForOwner, coordinator.IsEnabledForOwner, requireNames: true);
+
+        ContentMenuOpening? opening = _activeContentMenuOpening;
+        if (opening is not null && ReferenceEquals(opening.Registration, menuRegistration))
+            opening.ToolBarOverflowItems = items;
         return items.Select(item => (UiMenuItem)new UiMenuAction(item.Caption, item.Enabled,
             () => InvokeToolBarOverflowItem(registration, item))).ToArray();
     }
 
-    private static OverflowMenuItem[] CurrentToolBarOverflowItems(ToolBarOverflowRegistration registration,
-        ControlCoordinator coordinator) => registration.Toolbar.GetOverflowButtons(coordinator.HasPlacementForOwner)
-        .Select(button => new OverflowMenuItem(
-            button,
-            string.IsNullOrWhiteSpace(button.Caption) ? button.SemanticName : button.Caption,
-            coordinator.IsEnabledForOwner(button)))
-        .ToArray();
-
-    private void InvokeToolBarOverflowItem(ToolBarOverflowRegistration registration, OverflowMenuItem expected)
+    private void InvokeToolBarOverflowItem(ToolBarOverflowRegistration registration, ToolBar.OverflowCommand expected)
     {
         ControlCoordinator? coordinator = _coordinator;
         ContentMenuRegistration? menuRegistration = registration.Registration;
         Button button = expected.Button;
 
-        if (_state != UiWindowState.Open || coordinator is null || menuRegistration is null ||
-            !menuRegistration.IsCurrent(this) || button.IsDisposed ||
-            !ReferenceEquals(button.Parent, registration.Toolbar))
-            return;
-
-        OverflowMenuItem? current = CurrentToolBarOverflowItems(registration, coordinator)
-            .Where(item => ReferenceEquals(item.Button, button))
-            .Select(item => (OverflowMenuItem?)item)
-            .SingleOrDefault();
-
-        if (current is not { } item || item != expected ||
-            button.StoredDisplay == LayoutDisplay.None ||
-            button.StoredVisibility != VisibilityMode.Visible ||
-            !coordinator.IsEnabledForOwner(button))
-            return;
+        if (_state != UiWindowState.Open || coordinator is null || menuRegistration is null) return;
+        if (!menuRegistration.IsCurrent(this) || button.IsDisposed) return;
+        if (!registration.Toolbar.TryGetOverflowCommand(button, coordinator.HasPlacementForOwner,
+                coordinator.IsEnabledForOwner, out ToolBar.OverflowCommand current)) return;
+        if (!current.Enabled || current != expected) return;
 
         button.DispatchClick();
     }
@@ -461,12 +438,14 @@ public sealed partial class UiWindow
     private void RetireObsoleteToolBarOverflowMenu()
     {
         ContentMenuOpening? opening = _activeContentMenuOpening;
-        if (opening is null || _menuSession?.IsModal != true) return;
+        if (_menuSession?.IsModal != true || opening is null) return;
+        if (opening.ToolBarOverflowItems is not { } oldItems) return;
         ToolBarOverflowRegistration? registration = _toolBarOverflowRegistrations.Values
             .FirstOrDefault(candidate => ReferenceEquals(candidate.Registration, opening.Registration));
-        if (registration?.OpenItems is not { } oldItems || _coordinator is not { } coordinator) return;
+        if (registration is null || _coordinator is not { } coordinator) return;
 
-        OverflowMenuItem[] currentItems = CurrentToolBarOverflowItems(registration, coordinator);
+        ToolBar.OverflowCommand[] currentItems = registration.Toolbar.GetOverflowCommands(
+            coordinator.HasPlacementForOwner, coordinator.IsEnabledForOwner);
         if (oldItems.SequenceEqual(currentItems)) return;
         DismissMenu(restoreFocus: true);
     }
@@ -485,7 +464,6 @@ public sealed partial class UiWindow
             registration.More.ClickDispatched = null;
         if (registration.Click is { } click && !registration.More.IsDisposed) registration.More.Click -= click;
         registration.Registration = null;
-        registration.OpenItems = null;
     }
 
     /// <summary>Registers the menu supplied by a split button.</summary>
@@ -556,15 +534,8 @@ public sealed partial class UiWindow
         UiAnchoredMenuRegistration? publicRegistration = null;
         Action<Button, long, bool> onClickDispatched = (button, dispatchIdentity, completed) =>
         {
-            if (!completed || !ReferenceEquals(button, trigger) || registration is null) return;
-            ControlCoordinator? coordinator = _coordinator;
-            if (!registration.IsCurrent(this) || coordinator is null || !coordinator.IsCompletingPointerClick) return;
-            if (coordinator.ObservedPointer is not { } pointer) return;
-            if (!coordinator.TryGetActualElementHitPlacement(pointer.X, pointer.Y,
-                    out UiElement? hit, out _, out _, out _)) return;
-            if (!ReferenceEquals(hit, trigger)) return;
-
-            _pendingPointerMenuOpen = (registration, pointer.X, pointer.Y);
+            if (registration is not null)
+                QueuePendingPointerMenuOpen(button, trigger, completed, registration);
         };
 
         try
@@ -600,6 +571,20 @@ public sealed partial class UiWindow
         using var operation = EnterOperation();
         return TryOpenContextMenu(keyboard: true, 0, 0, trigger, rememberRightRelease: false,
             selectedRegistration: registration, selectedSource: primary);
+    }
+
+    private void QueuePendingPointerMenuOpen(Button button, Button trigger, bool completed,
+        ContentMenuRegistration registration)
+    {
+        if (!completed || !ReferenceEquals(button, trigger)) return;
+        if (_coordinator is not { IsCompletingPointerClick: true } coordinator) return;
+        if (!registration.IsCurrent(this)) return;
+        if (coordinator.ObservedPointer is not { } pointer) return;
+        if (!coordinator.TryGetActualElementHitPlacement(pointer.X, pointer.Y,
+                out UiElement? hit, out _, out _, out _)) return;
+        if (!ReferenceEquals(hit, trigger)) return;
+
+        _pendingPointerMenuOpen = (registration, pointer.X, pointer.Y);
     }
 
     private ContentMenuRegistration RegisterContextMenuCore(UiElement target,

@@ -9,6 +9,7 @@ internal static class ContextMenuOverflowCase
         GubbTestElement target = window.ById("menu-target");
         await target.ClickAsync(token);
         await target.ExpectFocusedAsync(token);
+        await window.ById("menu-status").ExpectTextAsync("The first menu action is disabled.", token);
 
         GubbTestElement file = window.ById("file");
         GubbTestMenuSnapshot opened = await file.OpenMenuAsync(token);
@@ -19,6 +20,8 @@ internal static class ContextMenuOverflowCase
         if (await window.ReadMenuAsync(token) is not null)
             throw new InvalidOperationException("Escape left a menu open.");
         await target.ExpectFocusedAsync(token);
+        await window.PressAsync(GubbTestKey.Space, token);
+        await window.ById("menu-status").ExpectTextAsync("All menu actions are disabled.", token);
     }
 
     private const int MaximumWheelActions = 64;

@@ -84,7 +84,8 @@ public static partial class GubbTestHost
                 inputBlocked, layoutRevision, grid);
             visible &= cellGeometry is not null;
             cells.Add(new TestingDataGridCell(cellRequest.Row, cellRequest.Column, rowIdentity, headers[cellRequest.Column],
-                committedText, grid.IsTestingCellReadOnly(cellRequest.Row, cellRequest.Column), rowEnabled,
+                editor?.TestingControlKind ?? "missing", committedText,
+                grid.IsTestingCellReadOnly(cellRequest.Row, cellRequest.Column), rowEnabled,
                 columnEnabled, enabled, visible, editor?.IsFocused == true, cellGeometry));
         }
 

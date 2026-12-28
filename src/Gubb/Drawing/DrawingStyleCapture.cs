@@ -8,6 +8,24 @@ namespace Gubb.Drawing;
 
 internal static class DrawingStyleCapture
 {
+    internal static CheckBoxDrawing CaptureCheckBoxDrawing(UiElement element, bool isChecked, bool isPressed,
+        bool hasFocus, bool separateBlockDecoration, bool isIndeterminate = false, bool isSwitch = false)
+    {
+        RgbaColor foreground = GetEffective(element, StyleProperties.Color, FrameworkStyleDefaults.Foreground);
+        RgbColor focusOutline = GetEffective(element, StyleProperties.CheckBoxFocusFallbackColor,
+            FrameworkStyleDefaults.CheckBoxFocusFallbackColorValue);
+        RgbaColor? background = separateBlockDecoration ? null :
+            GetEffective(element, StyleProperties.BackgroundColor, (RgbaColor?)null);
+        return new CheckBoxDrawing(isChecked, isPressed, hasFocus, foreground, ControlDrawing.ToOpaque(focusOutline),
+            background, CaptureChoiceArtwork(element, explicitChoiceGeometry: true),
+            GetEffective(element, StyleProperties.ChoiceMarkerSize, FrameworkStyleDefaults.ChoiceMarkerSizeValue),
+            GetEffective(element, StyleProperties.ChoiceMarkerInset, FrameworkStyleDefaults.ChoiceMarkerInsetValue),
+            GetEffective(element, StyleProperties.ChoiceMarkerEdge, FrameworkStyleDefaults.ChoiceMarkerEdgeValue),
+            GetEffective(element, StyleProperties.CheckBoxMarkExtent, FrameworkStyleDefaults.CheckBoxMarkExtentValue),
+            GetEffective(element, StyleProperties.CheckBoxFocusEdge, FrameworkStyleDefaults.CheckBoxFocusEdgeValue),
+            isIndeterminate, isSwitch);
+    }
+
     internal static void RejectUnsupportedGradient(UiElement element, string role)
     {
         if (!element.TryGetEffectiveStyle(StyleProperties.BackgroundImage, out EffectiveStyle<CssGradient?> image) ||

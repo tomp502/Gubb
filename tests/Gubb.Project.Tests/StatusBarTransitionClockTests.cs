@@ -3,6 +3,7 @@ using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.Reflection;
 using System.Runtime.InteropServices;
+using System.Text;
 using System.Text.Json;
 using System.Threading;
 using Gubb.Assets;
@@ -1291,6 +1292,82 @@ public sealed class StatusBarTransitionClockTests
     }
 
     [Test]
+    public void Anchored_menu_requires_trigger_release_and_current_registration_after_click()
+    {
+        using var fixture = new ManagedWindowFixture(syntheticMeasurement: true);
+        var owner = new UiElement { Tag = "div" };
+        owner.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Flex);
+        owner.LocalStyle.Set(LayoutProperties.Direction, FlexDirection.Row);
+        owner.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(220));
+        owner.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(36));
+        var primary = new Button("Primary");
+        primary.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(100));
+        primary.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(32));
+        var trigger = new Button("Open");
+        trigger.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(100));
+        trigger.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(32));
+        owner.AddChild(primary);
+        owner.AddChild(trigger);
+        fixture.Root.AddChild(owner);
+        fixture.Window.PaintWithOutcome();
+
+        ControlCoordinator coordinator = fixture.Window.Coordinator!;
+        coordinator.SetKeyboardFocus(true);
+        int providerCalls = 0;
+        int triggerClicks = 0;
+        trigger.Click += (_, _) => triggerClicks++;
+        IDisposable registration = fixture.Window.RegisterAnchoredMenu(owner, primary, trigger, () =>
+        {
+            providerCalls++;
+            return [new UiMenuAction("Run", true, static () => { })];
+        });
+
+        Assert.That(coordinator.TryGetDisplayBounds(trigger, out LogicalBounds triggerBounds), Is.True);
+        Assert.That(coordinator.TryGetDisplayBounds(primary, out LogicalBounds primaryBounds), Is.True);
+        double triggerX = triggerBounds.X + triggerBounds.Width / 2;
+        double triggerY = triggerBounds.Y + triggerBounds.Height / 2;
+        double primaryX = primaryBounds.X + primaryBounds.Width / 2;
+        double primaryY = primaryBounds.Y + primaryBounds.Height / 2;
+
+        void PressTriggerAndReleaseAt(double releaseX, double releaseY)
+        {
+            fixture.Window.HandleInput(current =>
+            {
+                current.PointerMoved(triggerX, triggerY);
+                Assert.That(current.PointerPressed(triggerX, triggerY), Is.True);
+                current.PointerMoved(releaseX, releaseY);
+                current.PointerReleased(releaseX, releaseY);
+            });
+            fixture.Window.ThrowIfCallbackFailed();
+        }
+
+        PressTriggerAndReleaseAt(primaryX, primaryY);
+        fixture.Window.CompleteMenuBarInput();
+        Assert.That(triggerClicks, Is.Zero, "Releasing away from the trigger must not complete its click.");
+        Assert.That(providerCalls, Is.Zero, "A release over the primary face must not queue the trigger's menu.");
+        Assert.That(fixture.Window.IsMenuInputBlocked, Is.False);
+
+        PressTriggerAndReleaseAt(triggerX, triggerY);
+        fixture.Window.CompleteMenuBarInput();
+        fixture.Window.PaintWithOutcome();
+        Assert.That((triggerClicks, providerCalls), Is.EqualTo((1, 1)),
+            "A completed press and release on the trigger opens the menu once.");
+        Assert.That(fixture.Window.IsMenuInputBlocked, Is.True);
+        Assert.That(fixture.Window.RouteMenuKey(MenuKeyInput.Escape, repeat: false), Is.True);
+        Assert.That(fixture.Window.IsMenuInputBlocked, Is.False);
+        Assert.That(coordinator.CaptureKeyboardFocus().Control, Is.SameAs(primary),
+            "Dismissing the menu returns keyboard focus to its registered primary face.");
+
+        trigger.Click += (_, _) => registration.Dispose();
+        PressTriggerAndReleaseAt(triggerX, triggerY);
+        fixture.Window.CompleteMenuBarInput();
+        Assert.That(triggerClicks, Is.EqualTo(2));
+        Assert.That(providerCalls, Is.EqualTo(1),
+            "Disposing the registration in the trigger callback must invalidate its already-captured dispatch before opening.");
+        Assert.That(fixture.Window.IsMenuInputBlocked, Is.False);
+    }
+
+    [Test]
     public void Toolbar_overflow_pointer_open_invokes_the_original_and_keeps_toolbar_context_registration()
     {
         using var fixture = new ManagedWindowFixture(syntheticMeasurement: true);
@@ -1303,15 +1380,18 @@ public sealed class StatusBarTransitionClockTests
         toolbar.LocalStyle.Set(LayoutProperties.PaddingRight, 0d);
         toolbar.LocalStyle.Set(LayoutProperties.BorderLeftWidth, LayoutLength.Pixels(0));
         toolbar.LocalStyle.Set(LayoutProperties.BorderRightWidth, LayoutLength.Pixels(0));
-        toolbar.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(140));
+        toolbar.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(300));
         toolbar.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(40));
         var save = new Button("Save");
+        var unnamed = new Button("");
+        unnamed.Icon = SvgImage.LoadSvg(Encoding.UTF8.GetBytes(
+            "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 10 10\"><path d=\"M1 1 L9 1 L9 9 L1 9 Z\"/></svg>"));
         var export = new Button("");
         export.SetSemanticNameOverride("Export");
         var disabled = new Button("Unavailable") { IsEnabled = false };
         var hidden = new Button("Hidden");
         hidden.LocalStyle.Set(StyleProperties.Visibility, VisibilityMode.Hidden);
-        foreach (Button button in new[] { save, export, disabled, hidden })
+        foreach (Button button in new[] { save, unnamed, export, disabled, hidden })
         {
             button.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(60));
             button.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(32));
@@ -1323,6 +1403,7 @@ public sealed class StatusBarTransitionClockTests
         }
         toolbar.IsOverflowEnabled = true;
         Button more = toolbar.OverflowButton!;
+        unnamed.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(40));
         more.LocalStyle.Set(LayoutProperties.BoxSizing, LayoutBoxSizing.BorderBox);
         more.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(50));
         more.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(32));
@@ -1344,17 +1425,14 @@ public sealed class StatusBarTransitionClockTests
             return [new UiMenuAction("ToolBar settings", true, static () => { })];
         });
         ControlCoordinator coordinator = fixture.Window.Coordinator!;
+        Assert.That(coordinator.HasPlacementForOwner(more), Is.False,
+            "A wide toolbar keeps its More button out of the layout when its commands fit.");
+        toolbar.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(150));
+        fixture.Window.PaintWithOutcome();
+        Assert.That(coordinator.HasPlacementForOwner(unnamed), Is.True,
+            "An unnamed button needs no overflow label while it remains on the toolbar.");
+        Assert.That(coordinator.HasPlacementForOwner(more), Is.True);
         coordinator.SetKeyboardFocus(true);
-        var overflowRegistrations = (System.Collections.IDictionary)typeof(UiWindow)
-            .GetField("_toolBarOverflowRegistrations", BindingFlags.Instance | BindingFlags.NonPublic)!
-            .GetValue(fixture.Window)!;
-        Assert.That(overflowRegistrations.Contains(toolbar), Is.True);
-        object overflowRegistration = overflowRegistrations[toolbar]!;
-        object menuRegistration = overflowRegistration.GetType()
-            .GetProperty("Registration", BindingFlags.Instance | BindingFlags.NonPublic)!
-            .GetValue(overflowRegistration)!;
-        Assert.That((bool)menuRegistration.GetType().GetMethod("IsCurrent", BindingFlags.Instance | BindingFlags.NonPublic)!
-            .Invoke(menuRegistration, [fixture.Window])!, Is.True);
 
         Assert.That(coordinator.SetKeyboardTarget(more), Is.True);
         coordinator.SpacePressed(isRepeat: false);
@@ -1374,20 +1452,34 @@ public sealed class StatusBarTransitionClockTests
             Assert.That(coordinator.TryGetDisplayBounds(more, out LogicalBounds bounds), Is.True);
             double x = bounds.X + bounds.Width / 2;
             double y = bounds.Y + bounds.Height / 2;
-            fixture.Window.HandleInput(current =>
+            int clicksBeforePointerRelease = moreClicks;
+            try
             {
-                current.PointerMoved(x, y);
-                Assert.That(current.PointerPressed(x, y), Is.True);
-                current.PointerReleased(x, y);
-            });
+                fixture.Window.HandleInput(current =>
+                {
+                    current.PointerMoved(x, y);
+                    Assert.That(current.PointerPressed(x, y), Is.True);
+                    fixture.Native.NativeInputBlocked = true;
+                    current.PointerReleased(x, y);
+                });
+            }
+            finally
+            {
+                fixture.Native.NativeInputBlocked = false;
+            }
+            fixture.Window.ThrowIfCallbackFailed();
+            Assert.That(moreClicks, Is.EqualTo(clicksBeforePointerRelease + 1),
+                "The pointer release must dispatch the More click exactly once.");
+            Assert.That(fixture.Window.IsMenuInputBlocked, Is.False,
+                "The More click must wait for CompleteMenuBarInput rather than opening during native capture.");
             fixture.Window.CompleteMenuBarInput();
             fixture.Window.ThrowIfCallbackFailed();
-            Assert.That(moreClicks, Is.GreaterThan(0));
+            Assert.That(moreClicks, Is.EqualTo(clicksBeforePointerRelease + 1));
             Assert.That(fixture.Window.IsMenuInputBlocked, Is.True);
+            fixture.Window.PaintWithOutcome();
         }
 
         OpenOverflowMenu();
-        fixture.Window.PaintWithOutcome();
         ContextMenuSession overflowMenu = ReadActiveContentMenu(fixture.Window);
         Assert.That(overflowMenu.Target, Is.SameAs(more));
         Assert.That(overflowMenu.TryGetTestingSnapshot(out PopupMenuTestingSnapshot? snapshot), Is.True);
@@ -1424,6 +1516,77 @@ public sealed class StatusBarTransitionClockTests
         Assert.That(toolbarMenuRequests, Is.EqualTo(1),
             "The More button's private menu registration must not replace the application's ToolBar context menu.");
         Assert.That(ReadActiveContentMenu(fixture.Window).Target, Is.SameAs(toolbar));
+        Assert.That(fixture.Window.RouteMenuPointer(UiMenuPointerEvent.Release,
+            new MenuPointerButton(MenuPointerButtonKind.Right),
+            moreBounds.X + moreBounds.Width / 2, moreBounds.Y + moreBounds.Height / 2), Is.True,
+            "The right-button release that opened the application context menu is consumed by that menu.");
+        Assert.That(fixture.Window.IsMenuInputBlocked, Is.True,
+            "Consuming the opening release leaves the menu active until Escape dismisses it.");
+        Assert.That(fixture.Window.RouteMenuKey(MenuKeyInput.Escape, repeat: false), Is.True);
+        Assert.That(fixture.Window.IsMenuInputBlocked, Is.False);
+
+        toolbar.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(300));
+        fixture.Window.PaintWithOutcome();
+        Assert.That(coordinator.HasPlacementForOwner(more), Is.False);
+        toolbar.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(150));
+        fixture.Window.PaintWithOutcome();
+        Assert.That(coordinator.HasPlacementForOwner(more), Is.True);
+
+        Assert.That(fixture.Root.RemoveChild(toolbar), Is.True);
+        fixture.Root.AddChild(toolbar);
+        fixture.Window.PaintWithOutcome();
+        Assert.That(coordinator.HasPlacementForOwner(more), Is.True);
+        Assert.That(coordinator.SetKeyboardTarget(more), Is.True);
+        coordinator.SpacePressed(isRepeat: false);
+        coordinator.SpaceReleased();
+        fixture.Window.CompleteMenuBarInput();
+        fixture.Window.ThrowIfCallbackFailed();
+        Assert.That(fixture.Window.IsMenuInputBlocked, Is.True,
+            "The reattached toolbar's keyboard registration opens More.");
+        Assert.That(fixture.Window.RouteMenuKey(MenuKeyInput.Escape, repeat: false), Is.True);
+        fixture.Window.CompleteMenuBarInput();
+
+        int clicksBeforeReattachedOpen = moreClicks;
+        OpenOverflowMenu();
+        Assert.That(moreClicks, Is.EqualTo(clicksBeforeReattachedOpen + 1),
+            "The reattached toolbar registers More once and opens the same menu.");
+        Assert.That(ReadActiveContentMenu(fixture.Window).TryGetTestingSnapshot(out PopupMenuTestingSnapshot? reattachedSnapshot), Is.True);
+        Assert.That(reattachedSnapshot!.Rows.Select(row => row.Label), Is.EqualTo(new[] { "Export data", "Unavailable" }));
+
+        export.Caption = string.Empty;
+        Assert.That(fixture.Window.IsMenuInputBlocked, Is.False,
+            "Changing the label retires the open menu before another command can be chosen.");
+        fixture.Window.PaintWithOutcome();
+        OpenOverflowMenu();
+        Assert.That(ReadActiveContentMenu(fixture.Window).TryGetTestingSnapshot(out PopupMenuTestingSnapshot? fallback), Is.True);
+        Assert.That(fallback!.Rows[0].Label, Is.EqualTo("Export"));
+        export.SetSemanticNameOverride(string.Empty);
+        Assert.That(fixture.Window.IsMenuInputBlocked, Is.False,
+            "Losing the final menu label retires the current snapshot without failing the window.");
+
+        export.SetSemanticNameOverride("Export");
+        fixture.Window.PaintWithOutcome();
+        OpenOverflowMenu();
+        Assert.That(ReadActiveContentMenu(fixture.Window).TryGetTestingSnapshot(out PopupMenuTestingSnapshot? beforeRemoval), Is.True);
+        PopupMenuTestingRow removedRow = beforeRemoval!.Rows.Single(item => item.Label == "Export");
+        LogicalBounds removedRowBounds = removedRow.Bounds.Intersect(removedRow.Clip).Intersect(removedRow.PaneBounds);
+        double removedRowX = removedRowBounds.X + removedRowBounds.Width / 2;
+        double removedRowY = removedRowBounds.Y + removedRowBounds.Height / 2;
+        Assert.That(toolbar.RemoveChild(export), Is.True);
+        Assert.That(fixture.Window.IsMenuInputBlocked, Is.False,
+            "Removing a command retires the menu snapshot before the stale row can be selected.");
+        Assert.That(fixture.Window.RouteMenuPointer(UiMenuPointerEvent.Release,
+            new MenuPointerButton(MenuPointerButtonKind.Left), removedRowX, removedRowY), Is.False);
+        Assert.That(exportClicks, Is.EqualTo(1));
+
+        toolbar.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(100));
+        fixture.Window.PaintWithOutcome();
+        Assert.That(coordinator.HasPlacementForOwner(unnamed), Is.False,
+            "The unnamed icon moves into More only after the toolbar no longer has room for it.");
+        InvalidOperationException? missingName = Assert.Throws<InvalidOperationException>(OpenOverflowMenu,
+            "The missing label is rejected only when More needs to display that unnamed icon.");
+        Assert.That(missingName!.Message, Does.Contain("Overflow command 2"));
+        Assert.That(missingName!.Message, Does.Contain("Set Button.Caption or call SetSemanticNameOverride"));
     }
 
     [Test]
@@ -2258,6 +2421,92 @@ public sealed class StatusBarTransitionClockTests
         }, CancellationToken.None);
         Assert.That(stale.ComboBoxPopup?.Action?.Admitted, Is.False,
             "A target from a different popup generation is refused even while the owner remains attached.");
+    }
+
+    [Test]
+    public void UiPilot_DataGrid_choice_popup_key_admission_tracks_the_exact_draft_and_generation()
+    {
+        using var fixture = new ManagedWindowFixture(syntheticMeasurement: true);
+        var grid = new DataGrid([DataGridColumn.FixedChoice("Status", 140, ["New", "Sent"])],
+            [(IReadOnlyList<string>)["New"]]) { Id = "choice-grid" };
+        grid.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(220));
+        grid.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(90));
+        fixture.Root.AddChild(grid);
+        fixture.Window.PaintWithOutcome();
+
+        ControlCoordinator coordinator = fixture.Window.Coordinator!;
+        coordinator.SetKeyboardFocus(true);
+        Assert.That(grid.SelectCell(0, 0, beginEdit: true), Is.True);
+        fixture.Window.PaintWithOutcome();
+        Control? editor = grid.GetFocusCellTarget(0, 0);
+        Assert.That(editor, Is.TypeOf<DropDownList>());
+        Assert.That(coordinator.SetKeyboardTarget(editor!), Is.True);
+        Assert.That(fixture.Window.TrySetAccessibilityDropDownExpanded(editor!, expanded: true), Is.True,
+            "The existing host route opens the actual selected DropDownList popup session.");
+        fixture.Window.PaintWithOutcome();
+
+        (int Row, int Column, long RowIdentity) draft = grid.TestingDraftCell!.Value;
+        var cell = new TestingDataGridActionTarget(grid.TestingIdentity, grid.TestingGridAttachment,
+            grid.TestingRowGeneration, draft.RowIdentity, draft.Column, "Status");
+        TestingRequest metadataRequest = new("choice-grid")
+        {
+            DataGridProtocol = TestingProtocol.DataGridProtocolName,
+            DataGridActionTarget = cell,
+            ComboBoxPopupProtocol = TestingProtocol.ComboBoxPopupV1
+        };
+        TestingObservation metadata = fixture.Window.ObserveForTesting("test-window", metadataRequest,
+            CancellationToken.None);
+        Assert.That(metadata.Status, Is.EqualTo("ok"));
+        Assert.That(metadata.DataGrid?.DraftCell, Is.EqualTo(new TestingDataGridCellRef(draft.Row,
+            draft.Column, draft.RowIdentity, "Status")));
+        Assert.That(metadata.DataGrid?.DraftEditorFocused, Is.False,
+            "The popup suspends keyboard focus on its owning draft editor while remaining attached to that cell.");
+        Assert.That(metadata.ComboBoxPopup, Is.Not.Null);
+        TestingComboBoxPopupState popup = metadata.ComboBoxPopup!;
+        long editorAttachment = metadata.DataGrid!.Cells.Single().Geometry!.ElementAttachment;
+        Assert.That(popup.OwnerIdentity, Is.EqualTo(grid.TestingIdentity));
+        Assert.That(popup.OwnerAttachment, Is.EqualTo(editorAttachment));
+        Assert.That(popup.PopupGeneration, Is.GreaterThan(0));
+
+        Assert.That(fixture.Window.RoutePopupKey(PopupKey.Down, repeat: false, UiKeyModifiers.None), Is.True);
+        fixture.Window.PaintWithOutcome();
+        TestingObservation moved = fixture.Window.ObserveForTesting("test-window", metadataRequest,
+            CancellationToken.None);
+        Assert.That(moved.ComboBoxPopup?.PopupGeneration, Is.EqualTo(popup.PopupGeneration));
+        Assert.That(moved.ComboBoxPopup?.TentativeIndex, Is.EqualTo(1));
+        Assert.That(moved.DataGrid?.Cells.Single().CommittedText, Is.EqualTo("New"),
+            "Popup navigation changes only the tentative choice until the user commits it.");
+
+        var current = new TestingComboBoxPopupKeyTarget(grid.TestingIdentity, editorAttachment,
+            popup.PopupGeneration, "Down");
+        TestingObservation admitted = fixture.Window.ObserveForTesting("test-window", metadataRequest with
+        {
+            ComboBoxPopupKeyTarget = current
+        }, CancellationToken.None);
+        Assert.That(admitted.ComboBoxPopup?.Action?.Admitted, Is.True,
+            "The key is admitted while this exact choice editor owns the open popup generation.");
+
+        TestingObservation staleGeneration = fixture.Window.ObserveForTesting("test-window", metadataRequest with
+        {
+            ComboBoxPopupKeyTarget = current with { PopupGeneration = current.PopupGeneration + 1 }
+        }, CancellationToken.None);
+        Assert.That(staleGeneration.ComboBoxPopup?.Action?.Admitted, Is.False,
+            "A key from an earlier popup generation is refused without affecting the active grid draft.");
+
+        TestingObservation wrongOwner = fixture.Window.ObserveForTesting("test-window", metadataRequest with
+        {
+            ComboBoxPopupKeyTarget = current with { OwnerIdentity = current.OwnerIdentity + 1 }
+        }, CancellationToken.None);
+        Assert.That(wrongOwner.ComboBoxPopup?.Action?.Admitted, Is.False,
+            "A popup key for a different owner cannot act on this DataGrid draft.");
+
+        TestingObservation staleCell = fixture.Window.ObserveForTesting("test-window", metadataRequest with
+        {
+            DataGridActionTarget = cell with { RowGeneration = cell.RowGeneration + 1 },
+            ComboBoxPopupKeyTarget = current
+        }, CancellationToken.None);
+        Assert.That(staleCell.Status, Is.EqualTo("stale"),
+            "A popup key cannot fall through when its exact DataGrid cell generation is stale.");
     }
 
     [Test]
@@ -3914,6 +4163,53 @@ public sealed class StatusBarTransitionClockTests
 
         Assert.That(fixture.Window.Coordinator!.HasActiveTransitions, Is.True);
         Assert.That(fixture.Native.LastContinuousRendering, Is.True);
+    }
+
+    [Test]
+    public void Held_edge_drag_requests_continuous_paint_and_release_retires_the_last_demand()
+    {
+        using var fixture = new ManagedWindowFixture(syntheticMeasurement: true);
+        var source = new Button("Drag source");
+        source.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        source.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(32));
+        var panel = new ScrollPanel(100);
+        panel.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(180));
+        for (int index = 0; index < 5; index++)
+        {
+            var row = new UiElement();
+            row.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+            row.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(36));
+            panel.Content.AddChild(row);
+        }
+
+        fixture.Root.AddChild(source);
+        fixture.Root.AddChild(panel);
+        fixture.Window.PaintWithOutcome();
+        Assert.That(fixture.Window.Coordinator!.TryGetDisplayBounds(source, out LogicalBounds sourceBounds), Is.True);
+        Assert.That(fixture.Window.Coordinator.TryGetDisplayBounds(panel, out LogicalBounds panelBounds), Is.True);
+        using IDisposable sourceRegistration = fixture.Window.DragDrop.RegisterSource(source, static () => "held value");
+        using IDisposable targetRegistration = fixture.Window.DragDrop.RegisterTarget(panel, static _ => true,
+            static _ => true);
+        using IDisposable edgeRegistration = fixture.Window.DragDrop.RegisterEdgeScroll(panel);
+
+        double sourceX = sourceBounds.X + sourceBounds.Width / 2;
+        double sourceY = sourceBounds.Y + sourceBounds.Height / 2;
+        double edgeX = panelBounds.X + panelBounds.Width / 2;
+        double edgeY = panelBounds.Bottom - 2;
+        fixture.Window.HandleInput(coordinator => Assert.That(coordinator.PointerPressed(sourceX, sourceY), Is.True));
+        fixture.Window.HandleInput(coordinator => coordinator.PointerMoved(edgeX, edgeY));
+        fixture.Window.PaintWithOutcome();
+
+        Assert.That(fixture.Window.DragDrop.HasEdgeScrollDemand, Is.True);
+        Assert.That(fixture.Native.LastContinuousRendering, Is.True,
+            "A held drag in the panel edge band must keep native paint callbacks coming for edge scrolling.");
+
+        fixture.Window.HandleInput(coordinator => coordinator.PointerReleased(edgeX, edgeY));
+        fixture.Window.PaintWithOutcome();
+
+        Assert.That(fixture.Window.DragDrop.HasEdgeScrollDemand, Is.False);
+        Assert.That(fixture.Native.LastContinuousRendering, Is.False,
+            "Once release removes the final edge-scroll demand, the native paint loop must stop.");
     }
 
     [Test]

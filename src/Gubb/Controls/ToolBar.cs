@@ -7,6 +7,8 @@ namespace Gubb.Controls;
 /// <summary>Groups direct Button children into one keyboard navigation entry.</summary>
 public class ToolBar : UiElement
 {
+    internal readonly record struct OverflowCommand(Button Button, string Caption, bool Enabled);
+
     internal override string TestingControlKind => "ToolBar";
     internal override bool AddFrameworkStyleContribution(UiElement element, StyleResolver.FrameworkStyleContribution contribution)
     {
@@ -113,16 +115,50 @@ public class ToolBar : UiElement
         return authored;
     }
 
-    internal Button[] GetOverflowButtons(Func<Button, bool> isPlaced)
+    internal OverflowCommand[] GetOverflowCommands(Func<Button, bool> isPlaced, Func<Button, bool> isEnabled,
+        bool requireNames = false)
     {
-        if (!_isOverflowEnabled || _overflowButton is not { } more || !isPlaced(more)) return [];
+        if (!CanShowOverflowMenu(isPlaced)) return [];
 
-        return GetAuthoredButtons()
-            .Where(button => button.StoredDisplay != LayoutDisplay.None &&
-                button.StoredVisibility == VisibilityMode.Visible &&
-                !isPlaced(button))
+        OverflowCommand[] commands = GetAuthoredButtons()
+            .Where(button => IsOverflowCommand(button, isPlaced))
+            .Select(button => DescribeOverflowCommand(button, isEnabled))
             .ToArray();
+
+        if (requireNames)
+        {
+            for (int index = 0; index < commands.Length; index++)
+            {
+                if (!string.IsNullOrWhiteSpace(commands[index].Caption)) continue;
+
+                throw new InvalidOperationException(
+                    $"Overflow command {index + 1} needs a caption or semantic name. Set Button.Caption or call SetSemanticNameOverride before opening More.");
+            }
+        }
+
+        return commands;
     }
+
+    internal bool TryGetOverflowCommand(Button button, Func<Button, bool> isPlaced,
+        Func<Button, bool> isEnabled, out OverflowCommand command)
+    {
+        command = default;
+        if (!CanShowOverflowMenu(isPlaced) || !IsOverflowCommand(button, isPlaced)) return false;
+
+        command = DescribeOverflowCommand(button, isEnabled);
+        return true;
+    }
+
+    private static OverflowCommand DescribeOverflowCommand(Button button, Func<Button, bool> isEnabled) =>
+        new(button, string.IsNullOrWhiteSpace(button.Caption) ? button.SemanticName : button.Caption,
+            isEnabled(button));
+
+    private bool CanShowOverflowMenu(Func<Button, bool> isPlaced) =>
+        _isOverflowEnabled && _overflowButton is { } more && isPlaced(more);
+
+    private bool IsOverflowCommand(Button button, Func<Button, bool> isPlaced) =>
+        ReferenceEquals(button.Parent, this) && button.StoredDisplay != LayoutDisplay.None &&
+        button.StoredVisibility == VisibilityMode.Visible && !isPlaced(button);
 
     internal Button[]? SelectOverflowButtons(IReadOnlyList<(Button Button, double OuterWidth)> measuredItems,
         double availableWidth, double gap)
@@ -393,7 +429,11 @@ public class ToolBar : UiElement
                 (releaseState.Owner == ControlCoordinator.InputOwner.Mouse ? releaseHit && pointerX is double x &&
                     pointerY is double y && root.IsPlacementHitForOwner(button, x, y) : spaceEligible);
             if (ActivationCurrent() && CanDispatchPressClick(admission, true,
-                target => ReferenceEquals(target, button) && ActivationCurrent())) button.DispatchClick();
+                target => ReferenceEquals(target, button) && ActivationCurrent()))
+            {
+                if (IsOverflowButton(button)) root.DispatchOwnedButtonClick(button, releaseState.Owner);
+                else button.DispatchClick();
+            }
         }
         finally
         {

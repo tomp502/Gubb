@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using Gubb.Controls;
 using Gubb.Contracts.Hosting;
 using Gubb.Drawing;
@@ -445,9 +446,17 @@ internal sealed partial class CpuDrawingContext
         double total = weights.Sum();
         for (int i = 0; i < weights.Count; i++) weights[i] /= total;
 
+        return ConvolveBlurAxis(source, width, height, CollectionsMarshal.AsSpan(offsets),
+            CollectionsMarshal.AsSpan(weights), horizontal, mirror);
+    }
+
+    internal static byte[] ConvolveBlurAxis(byte[] source, int width, int height, ReadOnlySpan<long> offsets,
+        ReadOnlySpan<double> weights, bool horizontal, bool mirror)
+    {
+        int length = horizontal ? width : height;
         byte[] result = new byte[source.Length];
-        int lines = horizontal ? height : width;
-        for (int line = 0; line < lines; line++)
+        int lineCount = horizontal ? height : width;
+        for (int line = 0; line < lineCount; line++)
         {
             for (int position = 0; position < length; position++)
             {
@@ -455,23 +464,26 @@ internal sealed partial class CpuDrawingContext
                 double green = 0;
                 double red = 0;
                 double alpha = 0;
-                for (int tap = 0; tap < offsets.Count; tap++)
+                for (int tap = 0; tap < offsets.Length; tap++)
                 {
-                    long sample = position + offsets[tap];
-                    if (mirror) sample = MirrorIndex(sample, length);
-                    else if (sample < 0 || sample >= length) continue;
-                    int sampleIndex = (int)sample;
+                    long samplePosition = position + offsets[tap];
+                    if (mirror)
+                        samplePosition = MirrorIndex(samplePosition, length);
+                    else if (samplePosition < 0 || samplePosition >= length)
+                        continue;
+                    int sampleIndex = (int)samplePosition;
                     int index = horizontal ? (line * width + sampleIndex) * 4 : (sampleIndex * width + line) * 4;
-                    blue += source[index] * weights[tap];
-                    green += source[index + 1] * weights[tap];
-                    red += source[index + 2] * weights[tap];
-                    alpha += source[index + 3] * weights[tap];
+                    double weight = weights[tap];
+                    blue += source[index] * weight;
+                    green += source[index + 1] * weight;
+                    red += source[index + 2] * weight;
+                    alpha += source[index + 3] * weight;
                 }
                 int output = horizontal ? (line * width + position) * 4 : (position * width + line) * 4;
-                result[output] = (byte)Math.Clamp((int)Math.Round(blue), 0, 255);
-                result[output + 1] = (byte)Math.Clamp((int)Math.Round(green), 0, 255);
-                result[output + 2] = (byte)Math.Clamp((int)Math.Round(red), 0, 255);
-                result[output + 3] = (byte)Math.Clamp((int)Math.Round(alpha), 0, 255);
+                result[output] = (byte)Math.Clamp(Math.Round(blue), 0, 255);
+                result[output + 1] = (byte)Math.Clamp(Math.Round(green), 0, 255);
+                result[output + 2] = (byte)Math.Clamp(Math.Round(red), 0, 255);
+                result[output + 3] = (byte)Math.Clamp(Math.Round(alpha), 0, 255);
             }
         }
         return result;

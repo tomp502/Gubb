@@ -3,6 +3,7 @@ using System.Runtime.InteropServices;
 using Gubb.Controls;
 using Gubb.Drawing;
 using Gubb.Platform.Win32;
+using Gubb.Rendering.Cpu;
 
 namespace Gubb.Hosting.Win32;
 
@@ -328,38 +329,8 @@ internal sealed partial class GdiDrawingContext
         if (!double.IsFinite(sigma)) throw new ArgumentOutOfRangeException(nameof(sigma));
         int length = horizontal ? width : height;
         sigma = Math.Min(sigma, length * 1024d);
-        int lines = horizontal ? height : width;
         (long[] offsets, double[] weights) = CreateBlurKernel(sigma);
-        byte[] result = new byte[source.Length];
-        for (int line = 0; line < lines; line++)
-        {
-            for (int position = 0; position < length; position++)
-            {
-                double blue = 0, green = 0, red = 0, alpha = 0;
-                for (int tap = 0; tap < offsets.Length; tap++)
-                {
-                    long samplePosition = position + offsets[tap];
-                    if (mirror)
-                        samplePosition = MirrorIndex(samplePosition, length);
-                    else if (samplePosition < 0 || samplePosition >= length)
-                        continue;
-                    int sampleIndex = (int)samplePosition;
-                    int pixel = horizontal ? (line * width + sampleIndex) * 4 : (sampleIndex * width + line) * 4;
-                    double weight = weights[tap];
-                    blue += source[pixel] * weight;
-                    green += source[pixel + 1] * weight;
-                    red += source[pixel + 2] * weight;
-                    alpha += source[pixel + 3] * weight;
-                }
-
-                int outputPixel = horizontal ? (line * width + position) * 4 : (position * width + line) * 4;
-                result[outputPixel] = (byte)Math.Clamp(Math.Round(blue), 0, 255);
-                result[outputPixel + 1] = (byte)Math.Clamp(Math.Round(green), 0, 255);
-                result[outputPixel + 2] = (byte)Math.Clamp(Math.Round(red), 0, 255);
-                result[outputPixel + 3] = (byte)Math.Clamp(Math.Round(alpha), 0, 255);
-            }
-        }
-        return result;
+        return CpuDrawingContext.ConvolveBlurAxis(source, width, height, offsets, weights, horizontal, mirror);
     }
 
     private double BlurSigmaPixels(double logicalSigma)
@@ -390,15 +361,6 @@ internal sealed partial class GdiDrawingContext
         double totalWeight = weights.Sum();
         for (int index = 0; index < weights.Count; index++) weights[index] /= totalWeight;
         return (offsets.ToArray(), weights.ToArray());
-    }
-
-    private static int MirrorIndex(long index, int length)
-    {
-        if (length <= 1) return 0;
-        long period = 2L * length - 2;
-        long mirrored = index % period;
-        if (mirrored < 0) mirrored += period;
-        return (int)(mirrored < length ? mirrored : period - mirrored);
     }
 
 }

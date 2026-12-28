@@ -665,6 +665,8 @@ public static class CompiledUiLoader
                     if (definition.Kind == "slider" && registry.Kinds["slider"].BuiltInSlider && (property.Key is "minimum" or "maximum")) continue;
                     if (definition.Kind == "rangeslider" && registry.Kinds["rangeslider"].BuiltInRangeSlider &&
                         property.Key is "minimum" or "maximum" or "lower-value" or "upper-value") continue;
+                    // TimePicker has no post-construction properties; the codec values initialise it.
+                    if (definition.Kind == "timepicker") continue;
                     if (definition.Kind == "textarea" && registry.Kinds[definition.Kind].BuiltInTextEditor)
                     {
                         if (property.Key == "highlight-language") { authoredHighlightLanguage = (string)property.Value.Value!; continue; }
@@ -1216,6 +1218,7 @@ public static class CompiledUiLoader
 
         UiElement CreateRegisteredElement(CompiledNodeDefinition definition, int nodeIndex)
         {
+            CompiledControlConstructionData.TimePicker? timePickerConstruction = null;
             string kindKey = definition.Kind;
             var kind = registry.Kinds[kindKey];
             UiElement candidate;
@@ -1352,37 +1355,17 @@ public static class CompiledUiLoader
                 if (!CompiledUiCodec.TryReadTimePicker(definition, out TimeOnly initialTime, out bool masked,
                     out TimePickerPrecision precision, out _))
                     throw new InvalidDataException("The compiled TimePicker selected time is invalid.");
-                var construction = new CompiledControlConstructionData.TimePicker(initialTime, Masked: masked, Precision: precision);
+                timePickerConstruction = new CompiledControlConstructionData.TimePicker(initialTime, masked, precision);
                 UiElement returned = kind.BuiltInTimePicker && kind.DerivedFactory is null
                     ? new TimePicker(initialTime, masked, precision)
-                    : kind.Create(new CompiledControlConstruction(kindKey, definition.Id, construction)) ?? throw new InvalidOperationException("Kind 'timepicker' returned null.");
+                    : kind.Create(new CompiledControlConstruction(kindKey, definition.Id, timePickerConstruction))
+                        ?? throw new InvalidOperationException("Kind 'timepicker' returned null.");
                 if (returned is not TimePicker)
                 {
                     TryDisposeRejectedFactoryReturn(returned);
                     throw new InvalidOperationException("The reserved 'timepicker' kind must create a TimePicker.");
                 }
-                var picker = (TimePicker)returned;
-                if (!kind.Matches(returned))
-                {
-                    TryDisposeRejectedFactoryReturn(picker);
-                    throw new InvalidOperationException("The reserved 'timepicker' kind must create a TimePicker.");
-                }
-                if (picker.IsDisposed || picker.OwnerThreadId.HasValue || picker.Parent is not null || createdSet.Contains(picker) || !picker.PartsAlive)
-                {
-                    TryDisposeRejectedFactoryReturn(picker);
-                    throw new InvalidOperationException("The reserved 'timepicker' kind must return a fresh TimePicker with original parts.");
-                }
-                if (picker.IsMasked != masked || picker.Precision != precision)
-                {
-                    TryDisposeRejectedFactoryReturn(picker);
-                    throw new InvalidOperationException("The reserved 'timepicker' kind must preserve its requested picker mode and precision.");
-                }
-                if (!picker.HasCompiledInitialState(initialTime, masked, precision))
-                {
-                    TryDisposeRejectedFactoryReturn(picker);
-                    throw new InvalidOperationException("The reserved 'timepicker' kind must create a fresh TimePicker with its authored constructor time, mode and precision.");
-                }
-                candidate = picker;
+                candidate = returned;
             }
             else candidate = kind.Create(new CompiledControlConstruction(kindKey, definition.Id)) ?? throw new InvalidOperationException($"Kind '{kindKey}' returned null.");
             if (candidate.IsDisposed || candidate.OwnerThreadId.HasValue || candidate.Parent is not null)
@@ -1392,6 +1375,12 @@ public static class CompiledUiLoader
             }
             if (createdSet.Contains(candidate) && !ReferenceEquals(candidate, newlyCapturedComponent))
                 throw new InvalidOperationException($"Kind '{kindKey}' returned an element already used for another node.");
+            if (timePickerConstruction is { } timeData && candidate is TimePicker timePicker &&
+                !timePicker.MatchesCompiledConstruction(timeData.SelectedTime, timeData.Masked, timeData.Precision))
+            {
+                TryDisposeRejectedFactoryReturn(timePicker);
+                throw new InvalidOperationException("The reserved 'timepicker' kind must preserve its authored constructor time, mode, precision and working parts.");
+            }
             if (kindKey == "togglebutton")
             {
                 if (candidate is not ToggleButton toggleButton || !kind.Matches(candidate))

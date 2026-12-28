@@ -199,22 +199,9 @@ public class CheckBox : Control
     internal override ControlDrawing CaptureDrawing(ControlDrawingCaptureContext context = default)
     {
         VerifyOwnerThread();
-        RgbaColor foreground = TryGetEffectiveStyle(StyleProperties.Color, out EffectiveStyle<RgbaColor> colour)
-            ? colour.Value : FrameworkStyleDefaults.Foreground;
-        RgbColor opaqueFocusOutline = TryGetEffectiveStyle(StyleProperties.CheckBoxFocusFallbackColor, out EffectiveStyle<RgbColor> fallback)
-                ? fallback.Value : FrameworkStyleDefaults.CheckBoxFocusFallbackColorValue;
-        RgbaColor focusOutline = ControlDrawing.ToOpaque(opaqueFocusOutline);
-        RgbaColor? background = TryGetEffectiveStyle(StyleProperties.BackgroundColor, out EffectiveStyle<RgbaColor?> fill)
-            ? fill.Value : null;
-        return new CheckBoxDrawing(IsChecked, IsInputPressPressed, context.HasFocus, foreground, focusOutline,
-            context.SeparateBlockDecoration ? null : background,
-            DrawingStyleCapture.CaptureChoiceArtwork(this, explicitChoiceGeometry: true),
-            TryGetEffectiveStyle(StyleProperties.ChoiceMarkerSize, out EffectiveStyle<double> markerSize) ? markerSize.Value : FrameworkStyleDefaults.ChoiceMarkerSizeValue,
-            TryGetEffectiveStyle(StyleProperties.ChoiceMarkerInset, out EffectiveStyle<double> markerInset) ? markerInset.Value : FrameworkStyleDefaults.ChoiceMarkerInsetValue,
-            TryGetEffectiveStyle(StyleProperties.ChoiceMarkerEdge, out EffectiveStyle<double> markerEdge) ? markerEdge.Value : FrameworkStyleDefaults.ChoiceMarkerEdgeValue,
-            TryGetEffectiveStyle(StyleProperties.CheckBoxMarkExtent, out EffectiveStyle<double> markExtent) ? markExtent.Value : FrameworkStyleDefaults.CheckBoxMarkExtentValue,
-            TryGetEffectiveStyle(StyleProperties.CheckBoxFocusEdge, out EffectiveStyle<double> focusEdge) ? focusEdge.Value : FrameworkStyleDefaults.CheckBoxFocusEdgeValue,
-            _checkState == CheckBoxCheckState.Indeterminate, _appearance == CheckBoxAppearance.Switch);
+        return DrawingStyleCapture.CaptureCheckBoxDrawing(this, IsChecked, IsInputPressPressed, context.HasFocus,
+            context.SeparateBlockDecoration, _checkState == CheckBoxCheckState.Indeterminate,
+            _appearance == CheckBoxAppearance.Switch);
     }
 
     internal void ToggleFromInput() => CheckState = _threeState

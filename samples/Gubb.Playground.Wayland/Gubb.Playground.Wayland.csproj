@@ -9,7 +9,9 @@
   <Import Project="../Shared/HostedVulkanShaders.targets" />
   <ItemGroup>
     <Compile Include="../Shared/PlaygroundCatalogue.cs" Link="PlaygroundCatalogue.cs" />
+    <Compile Include="../Shared/ControlsVisualsSample.cs" Link="ControlsVisualsSample.cs" />
     <Compile Include="../Shared/ClipboardFormSample.cs" Link="ClipboardFormSample.cs" />
+    <Compile Include="../Shared/ClipboardSelectionProof.cs" Link="ClipboardSelectionProof.cs" />
     <Compile Include="../Shared/RichTextViewFormSample.cs" Link="RichTextViewFormSample.cs" />
     <Compile Include="../Shared/RichTextEditorFormSample.cs" Link="RichTextEditorFormSample.cs" />
     <Compile Include="../Shared/TreeViewFormSample.cs" Link="TreeViewFormSample.cs" />

@@ -1,3 +1,4 @@
+using Gubb.Assets;
 using Gubb.Controls;
 using Gubb.Drawing;
 using Gubb.Layout;
@@ -826,14 +827,28 @@ public sealed class CollectionInputTests
     [Test]
     public void TreeViewBeginLabelEditFromRenameButtonFocusesTextAndLeavesCheckMarkerClickable()
     {
-        var node = new TreeNode("Original", "node");
-        using var fixture = new TreeHarness(node);
+        byte[] png = Convert.FromBase64String(
+            "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/nWQAAAAASUVORK5CYII=");
+        using var stream = new MemoryStream(png, writable: false);
+        RasterImage icon = RasterImage.LoadPng(stream);
+        var rootNode = new TreeNode("Root", "root") { IsExpanded = true };
+        rootNode.AddNode(new TreeNode("Before one", "before-one"));
+        rootNode.AddNode(new TreeNode("Before two", "before-two"));
+        var node = new TreeNode("Original", "node") { Icon = icon };
+        rootNode.AddNode(node);
+        for (int index = 0; index < 14; index++) rootNode.AddNode(new TreeNode($"Later {index}"));
+        using var fixture = new TreeHarness(rootNode);
         var rename = new Button("Rename");
         rename.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
         fixture.Root.AddChild(rename);
         fixture.Tree.CheckBoxes = true;
         fixture.Tree.LabelEdit = true;
+        fixture.Tree.ViewportStyle.Set(LayoutProperties.PaddingLeft, 4d);
+        fixture.Tree.ViewportStyle.Set(LayoutProperties.PaddingRight, 4d);
+        fixture.Tree.SelectedNode = node;
+        fixture.Tree.ScrollViewport.ScrollTo(48);
         fixture.Update();
+        Assert.That(fixture.Tree.ScrollViewport.Offset, Is.GreaterThan(0));
         fixture.Coordinator.SetKeyboardFocus(true);
         Assert.That(fixture.Coordinator.SetKeyboardTarget(rename), Is.True);
 
@@ -846,6 +861,29 @@ public sealed class CollectionInputTests
         Assert.That(fixture.Coordinator.TryGetDisplayPlacement(editor, out LogicalBounds editorBounds,
             out _, requireEnabled: false), Is.True);
         Assert.That(editorBounds.Contains(fixture.MarkerPoint(node).X, fixture.MarkerPoint(node).Y), Is.False);
+        Button caption = fixture.Tree.Caption(node)!;
+        var captionDrawing = (ButtonDrawing)caption.CaptureDrawing();
+        Assert.That(captionDrawing.Icon, Is.Not.Null);
+        Assert.That(captionDrawing.IconSlotReserved, Is.True);
+        AssertEditorMatchesCaption(fixture, caption, editor);
+
+        LogicalBounds captionBeforeViewportChange = fixture.Coordinator.GetContentBounds(caption);
+        LogicalBounds editorBeforeViewportChange = fixture.Coordinator.GetContentBounds(editor);
+        caption.LocalStyle.Set(LayoutProperties.Width,
+            LayoutLength.Pixels(captionBeforeViewportChange.Width + 40));
+        fixture.Tree.ScrollViewport.ScrollTo(72);
+        fixture.Tree.ViewportStyle.Set(LayoutProperties.PaddingLeft, 12d);
+        fixture.Tree.ViewportStyle.Set(LayoutProperties.PaddingRight, 16d);
+        fixture.Update();
+        LogicalBounds captionAfterViewportChange = fixture.Coordinator.GetContentBounds(caption);
+        LogicalBounds editorAfterViewportChange = fixture.Coordinator.GetContentBounds(editor);
+        (double markerX, double markerY) = fixture.MarkerPoint(node);
+        Assert.That(editorAfterViewportChange.X, Is.Not.EqualTo(editorBeforeViewportChange.X));
+        Assert.That(editorAfterViewportChange.Y, Is.Not.EqualTo(editorBeforeViewportChange.Y));
+        Assert.That(captionAfterViewportChange.Width, Is.GreaterThan(captionBeforeViewportChange.Width));
+        Assert.That(editorAfterViewportChange.Width, Is.GreaterThan(editorBeforeViewportChange.Width));
+        Assert.That(editorAfterViewportChange.Contains(markerX, markerY), Is.False);
+        AssertEditorMatchesCaption(fixture, caption, editor);
 
         editor.ReplaceSelection("Renamed");
         bool proposed = false;
@@ -857,6 +895,19 @@ public sealed class CollectionInputTests
         Assert.That(fixture.Coordinator.HandleFocusedKey(EditorKey.Enter, repeat: false, shift: false,
             control: false, alt: false, super: false, shortcut: false), Is.True);
         Assert.That(proposed, Is.True);
+    }
+
+    private static void AssertEditorMatchesCaption(TreeHarness fixture, Button caption, TextBox editor)
+    {
+        LogicalBounds captionContent = fixture.Coordinator.GetContentBounds(caption);
+        LogicalBounds editorContent = fixture.Coordinator.GetContentBounds(editor);
+        var drawing = (ButtonDrawing)caption.CaptureDrawing();
+        double textOffset = drawing.GetCaptionTextOffset(captionContent.Width);
+
+        Assert.That(editorContent.X, Is.EqualTo(captionContent.X + textOffset).Within(0.001));
+        Assert.That(editorContent.Y, Is.EqualTo(captionContent.Y).Within(0.001));
+        Assert.That(editorContent.Width, Is.EqualTo(Math.Max(1, captionContent.Width - textOffset)).Within(0.001));
+        Assert.That(editorContent.Height, Is.EqualTo(captionContent.Height).Within(0.001));
     }
 
     [Test]
@@ -1189,5 +1240,110 @@ public sealed class CollectionInputTests
         Assert.That(fixture.Tree.SelectedNode, Is.SameAs(root));
         Assert.That(changes.Select(args => (args.Node, args.OldValue, args.NewValue)),
             Is.EqualTo(new[] { (child, false, true), (root, false, true) }));
+    }
+
+    [Test]
+    public void TransformedCollectionCheckboxesUseDisplayedPointerForMarkerAndRelease()
+    {
+        static void SetTransform(UiElement element, double scale, double translationX)
+        {
+            element.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+            element.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(220));
+            element.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(84));
+            element.LocalStyle.Set(LayoutProperties.MarginLeft, 140d);
+            element.LocalStyle.Set(StyleProperties.Transform, new TransformList(
+                TransformOperation.Scale(scale),
+                TransformOperation.Translate(TransformLength.Pixels(translationX), TransformLength.Pixels(0))));
+        }
+
+        static (double X, double Y) DisplayPoint(ControlCoordinator coordinator, Button row, double sourceOffsetX)
+        {
+            LogicalBounds content = coordinator.GetContentBounds(row);
+            DisplayTransform transform = coordinator.GetDisplayTransform(row);
+            return transform.Map(content.X + sourceOffsetX, content.Y + content.Height / 2);
+        }
+
+        using (var listRoot = new UiRoot())
+        {
+            ListBox list = new() { CheckBoxes = true };
+            ListItem item = new("item");
+            list.AddItem(item);
+            SetTransform(list, 1.5, -66);
+            listRoot.AddChild(list);
+            using var coordinator = new ControlCoordinator(listRoot, static () => { }, measureText: MeasureText);
+            coordinator.Update(Viewport);
+            Button row = list.Row(item)!;
+            Assert.That(coordinator.TryGetDisplayPlacement(row, out LogicalBounds displayedRow, out LogicalBounds clip), Is.True);
+            LogicalBounds rowContent = coordinator.GetContentBounds(row);
+            double markerOffset = Math.Min(20, Math.Min(rowContent.Width, rowContent.Height)) / 2;
+            (double markerX, double markerY) = DisplayPoint(coordinator, row, markerOffset);
+            (double captionX, double captionY) = DisplayPoint(coordinator, row, 35);
+            double originalMarkerX = rowContent.X + markerOffset;
+            int checkedChanges = 0;
+            list.ItemCheckedChanged += (_, args) =>
+            {
+                Assert.That(args.Item, Is.SameAs(item));
+                checkedChanges++;
+            };
+            Assert.That(displayedRow.Contains(markerX, markerY) && clip.Contains(markerX, markerY), Is.True);
+            Assert.That(clip.Contains(captionX, captionY), Is.True);
+            Assert.That(displayedRow.Contains(originalMarkerX, markerY) && clip.Contains(originalMarkerX, markerY), Is.True,
+                "The old marker position must remain inside the displayed row as caption content.");
+
+            Assert.That(coordinator.PointerPressed(originalMarkerX, markerY), Is.True);
+            coordinator.PointerReleased(originalMarkerX, markerY);
+            Assert.That(list.SelectedItem, Is.SameAs(item));
+            Assert.That(item.IsChecked, Is.False);
+            Assert.That(checkedChanges, Is.Zero);
+
+            Assert.That(coordinator.PointerPressed(markerX, markerY), Is.True);
+            coordinator.PointerReleased(captionX, captionY);
+            Assert.That(item.IsChecked, Is.False, "Releasing on the caption must not commit a marker press.");
+            Assert.That(checkedChanges, Is.Zero);
+
+            Assert.That(coordinator.PointerPressed(markerX, markerY), Is.True);
+            coordinator.PointerReleased(markerX, markerY);
+            Assert.That(item.IsChecked, Is.True);
+            Assert.That(checkedChanges, Is.EqualTo(1));
+        }
+
+        var rootNode = new TreeNode("root", "root");
+        using var treeRoot = new UiRoot();
+        TreeView tree = new() { CheckBoxes = true };
+        tree.AddNode(rootNode);
+        SetTransform(tree, 1, -100);
+        treeRoot.AddChild(tree);
+        using var treeCoordinator = new ControlCoordinator(treeRoot, static () => { }, measureText: MeasureText);
+        treeCoordinator.Update(Viewport);
+        Button caption = tree.Caption(rootNode)!;
+        Assert.That(treeCoordinator.TryGetDisplayPlacement(caption, out _, out LogicalBounds treeClip), Is.True);
+        LogicalBounds treeContent = treeCoordinator.GetContentBounds(caption);
+        double treeMarkerOffset = Math.Min(20, Math.Min(treeContent.Width, treeContent.Height)) / 2;
+        (double treeMarkerX, double treeMarkerY) = DisplayPoint(treeCoordinator, caption, treeMarkerOffset);
+        (double treeCaptionX, double treeCaptionY) = DisplayPoint(treeCoordinator, caption, 35);
+        int treeCheckChanges = 0;
+        tree.NodeCheckedChanged += (_, args) =>
+        {
+            Assert.That(args.Node, Is.SameAs(rootNode));
+            treeCheckChanges++;
+        };
+        Assert.That(treeClip.Contains(treeMarkerX, treeMarkerY), Is.True);
+        Assert.That(treeClip.Contains(treeCaptionX, treeCaptionY), Is.True);
+
+        Assert.That(treeCoordinator.PointerPressed(treeCaptionX, treeCaptionY), Is.True);
+        treeCoordinator.PointerReleased(treeCaptionX, treeCaptionY);
+        Assert.That(tree.SelectedNode, Is.SameAs(rootNode));
+        Assert.That(rootNode.IsChecked, Is.False);
+        Assert.That(treeCheckChanges, Is.Zero);
+
+        Assert.That(treeCoordinator.PointerPressed(treeMarkerX, treeMarkerY), Is.True);
+        treeCoordinator.PointerReleased(treeCaptionX, treeCaptionY);
+        Assert.That(rootNode.IsChecked, Is.False, "Releasing on the caption must not commit a marker press.");
+        Assert.That(treeCheckChanges, Is.Zero);
+
+        Assert.That(treeCoordinator.PointerPressed(treeMarkerX, treeMarkerY), Is.True);
+        treeCoordinator.PointerReleased(treeMarkerX, treeMarkerY);
+        Assert.That(rootNode.IsChecked, Is.True);
+        Assert.That(treeCheckChanges, Is.EqualTo(1));
     }
 }

@@ -13,13 +13,15 @@ internal static class PopupControlsCase
     {
         GubbTestWindow window = app.MainWindow;
         GubbTestElement opener = window.ById("popup-controls-open");
+        GubbTestElement status = window.ById("popup-controls-result");
         InstanceResult ordinaryResult = await ExerciseAsync(window.ById, key => window.PressAsync(key, token),
-            chord => window.PressChordAsync(chord, token), window.ById("popup-controls-readback"), 1, token);
+            chord => window.PressChordAsync(chord, token), window.ById("popup-controls-readback"), status,
+            "ordinary", 1, token);
 
         await opener.ClickAsync(token);
         GubbTestAnchoredPopupScope popup = await window.OpenAnchoredPopupAsync(token);
         InstanceResult popupResult = await ExerciseAsync(popup.ById, key => popup.PressAsync(key, token), chord => popup.PressChordAsync(chord, token),
-            window.ById("popup-controls-readback"), 2, token);
+            window.ById("popup-controls-readback"), status, "popup", 2, token);
         if (ordinaryResult.Readback[(ordinaryResult.Readback.IndexOf(':') + 1)..] !=
                 popupResult.Readback[(popupResult.Readback.IndexOf(':') + 1)..] ||
             Math.Abs(ordinaryResult.TextEditorVerticalMovement - popupResult.TextEditorVerticalMovement) > 0.1 ||
@@ -113,9 +115,72 @@ internal static class PopupControlsCase
         await opener.ExpectFocusedAsync(token);
     }
 
+    internal static async Task RunX11EditorAsync(GubbTestApp app, CancellationToken token)
+    {
+        GubbTestWindow window = app.MainWindow;
+        GubbTestElement opener = window.ById("popup-controls-open");
+        GubbTestElement ordinaryField = window.ById("popup-controls-text-box");
+        const string initialText = "0123456789abcdefghijklmnopqrst";
+
+        RequireText(await ordinaryField.ReadTextStateAsync(token), initialText, "ordinary TextBox before popup");
+
+        await opener.ClickAsync(token);
+        GubbTestAnchoredPopupScope popup = await window.OpenAnchoredPopupAsync(token);
+        GubbTestElement popupField = popup.ById("popup-controls-text-box");
+        await popupField.ExpectFocusedAsync(token);
+        await popup.PressAsync(GubbTestKey.End, token);
+
+        await popupField.TypeTextAsync("A B", token);
+        GubbTestTextState typed = await popupField.ReadTextStateAsync(token);
+
+        await popup.PressChordAsync(GubbTestChord.ControlA, token);
+        GubbTestTextState selected = await popupField.ReadTextStateAsync(token);
+        bool literalTextWasTyped = typed.Text == initialText + "A B" && typed.TextLength == initialText.Length + 3;
+        bool fullTextWasSelected = selected.Text == typed.Text && selected.SelectionStart == 0 &&
+            selected.SelectionLength == typed.TextLength;
+        if (!literalTextWasTyped || !fullTextWasSelected)
+            throw new InvalidOperationException(
+                $"Popup editor input expected the literal-space text '{initialText}A B' and then a full Ctrl+A selection; " +
+                $"typed={typed}; selected={selected}.");
+
+        await popupField.TypeTextAsync("replacement", token);
+        RequireText(await popupField.ReadTextStateAsync(token), "replacement", "popup TextBox replacement");
+
+        GubbTestElement apply = popup.ById("popup-controls-apply");
+        bool applyFocused = false;
+        for (int attempt = 0; attempt < 12; attempt++)
+        {
+            if ((await apply.ReadStateAsync(token)).Focused == true)
+            {
+                applyFocused = true;
+                break;
+            }
+
+            await popup.PressAsync(GubbTestKey.Tab, token);
+        }
+
+        if (!applyFocused)
+            throw new InvalidOperationException("Tab did not focus the popup Apply button within twelve controls.");
+
+        await popup.PressAsync(GubbTestKey.Space, token);
+        await opener.ExpectFocusedAsync(token);
+        GubbTestTextState applied = await window.ById("popup-controls-readback").ReadTextStateAsync(token);
+        if (applied.Text is not { } appliedText || !appliedText.StartsWith("Applied 1: text=replacement;", StringComparison.Ordinal))
+            throw new InvalidOperationException($"Space on the focused popup Apply button did not commit and retire the popup: {applied}.");
+
+        RequireText(await ordinaryField.ReadTextStateAsync(token), initialText, "ordinary TextBox after popup commit");
+
+        await opener.ClickAsync(token);
+        GubbTestAnchoredPopupScope dismissedPopup = await window.OpenAnchoredPopupAsync(token);
+        await dismissedPopup.PressAsync(GubbTestKey.Escape, token);
+        await opener.ExpectFocusedAsync(token);
+        RequireText(await ordinaryField.ReadTextStateAsync(token), initialText, "ordinary TextBox after popup Escape");
+    }
+
     private static async Task<InstanceResult> ExerciseAsync(Func<string, GubbTestElement> byId,
         Func<GubbTestKey, Task> press, Func<GubbTestChord, Task> chord,
-        GubbTestElement readback, int applyNumber, CancellationToken token)
+        GubbTestElement readback, GubbTestElement clipboardStatus, string scope, int applyNumber,
+        CancellationToken token)
     {
         GubbTestElement field = byId("popup-controls-text-box");
         const string startingText = "0123456789abcdefghijklmnopqrst";
@@ -140,8 +205,12 @@ internal static class PopupControlsCase
         await press(GubbTestKey.Enter);
         RequireText(await field.ReadTextStateAsync(token), Replacement, "TextBox submit");
         await chord(GubbTestChord.ControlA);
+        await clipboardStatus.ExpectTextAsync($"Clipboard check succeeded for {scope} TextBox.", token);
+        await ClipboardPasteAssertions.RequireFocusedSelectionAsync(field, Replacement, "TextBox",
+            $"{scope} TextBox", token);
         await chord(GubbTestChord.ControlV);
-        await WaitForTextAsync(field, fieldSelection, "TextBox clipboard paste", token, Replacement);
+        await ClipboardPasteAssertions.WaitForPasteAsync(field, fieldSelection, Replacement, "TextBox",
+            $"{scope} TextBox", token);
 
         GubbTestElement slider = byId("popup-controls-slider");
         await slider.ClickAsync(token);
@@ -210,8 +279,12 @@ internal static class PopupControlsCase
         await editor.TypeTextAsync(EditorReplacement, token);
         await WaitForTextAsync(editor, EditorReplacement, "TextEditor typing", token);
         await chord(GubbTestChord.ControlA);
+        await clipboardStatus.ExpectTextAsync($"Clipboard check succeeded for {scope} TextEditor.", token);
+        await ClipboardPasteAssertions.RequireFocusedSelectionAsync(editor, EditorReplacement, "TextEditor",
+            $"{scope} TextEditor", token);
         await chord(GubbTestChord.ControlV);
-        await WaitForTextAsync(editor, editorSelection, "TextEditor clipboard paste", token, EditorReplacement);
+        await ClipboardPasteAssertions.WaitForPasteAsync(editor, editorSelection, EditorReplacement,
+            "TextEditor", $"{scope} TextEditor", token);
 
         double panelVerticalInput = await byId("popup-controls-scroll-row-2")
             .WheelAsync(GubbTestWheelAxis.Vertical, -1, token);
@@ -300,7 +373,7 @@ internal static class PopupControlsCase
     }
 
     private static async Task WaitForTextAsync(GubbTestElement element, string expected,
-        string operation, CancellationToken token, string? selectedBeforePaste = null)
+        string operation, CancellationToken token)
     {
         TimeSpan timeout = TimeSpan.FromSeconds(2);
         TimeSpan interval = TimeSpan.FromMilliseconds(30);
@@ -313,21 +386,13 @@ internal static class PopupControlsCase
             if (state.Text == expected && state.TextLength == expected.Length)
                 return;
 
-            if (selectedBeforePaste is null)
-            {
-                if (state.Text is not { } current || !expected.StartsWith(current, StringComparison.Ordinal))
-                    throw new InvalidOperationException($"{operation} expected a prefix of '{expected}' while typing, observed {state}.");
-            }
-            else if (state.Text != selectedBeforePaste || state.TextLength != selectedBeforePaste.Length ||
-                state.SelectionStart != 0 || state.SelectionLength != selectedBeforePaste.Length)
-            {
-                throw new InvalidOperationException($"{operation} expected selected text '{selectedBeforePaste}' or pasted '{expected}', observed {state}.");
-            }
+            if (state.Text is not { } current || !expected.StartsWith(current, StringComparison.Ordinal))
+                throw new InvalidOperationException($"{operation} expected a prefix of '{expected}' while typing, observed {state}.");
 
             await Task.Delay(interval, token);
         }
 
-        throw new TimeoutException($"{operation} did not reach '{expected}' within {timeout.TotalSeconds:0} seconds.");
+        throw new TimeoutException($"{operation} did not reach the expected text within {timeout.TotalSeconds:0} seconds.");
     }
 
 }

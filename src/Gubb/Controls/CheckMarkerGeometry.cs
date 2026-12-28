@@ -5,6 +5,11 @@ namespace Gubb.Controls;
 
 internal static class CheckMarkerGeometry
 {
+    internal static bool IsPointerOverMarker(ControlCoordinator coordinator, Control control,
+        double hostX, double hostY) =>
+        coordinator.TryGetSourcePointerForOwner(control, hostX, hostY, out double sourceX, out double sourceY) &&
+        Bounds(coordinator.GetContentBounds(control)).Contains(sourceX, sourceY);
+
     internal static LogicalBounds FirstCellContentSlot(LogicalBounds rowContentBounds, double firstCellWidth,
         ListViewCellInsets insets)
     {

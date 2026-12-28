@@ -1,6 +1,7 @@
 using Gubb.Controls;
 using Gubb.Hosting;
 using Gubb.Layout;
+using Gubb.Playground.Shared;
 using Gubb.Ui;
 using System.Globalization;
 
@@ -8,6 +9,13 @@ namespace Gubb.Playground;
 
 internal sealed class PopupControlsSample
 {
+    private const string TextBoxClipboardOriginal = "0123456789abcdefghijklmnopqrst";
+    private const string TextBoxClipboardReplacement = "replacement text";
+    private const string TextEditorClipboardReplacement = "replacement editor line";
+    private static readonly string TextEditorClipboardOriginal = string.Join("\n",
+        Enumerable.Range(0, 14).Select(index =>
+            $"editor line {index:D2}: {new string((char)('a' + index % 20), 100)}"));
+
     private enum HeldSliderAction
     {
         None,
@@ -45,6 +53,7 @@ internal sealed class PopupControlsSample
     private readonly bool _heldKeyProof;
     private int _applyCount;
     private UiWindow? _window;
+    private IDisposable? _testing;
     private Slider? _heldSlider;
     private HeldSliderAction _heldSliderAction;
     private int _sliderChangesBeforeFocusTransfer;
@@ -67,7 +76,7 @@ internal sealed class PopupControlsSample
             Size(_armHeldSliderPopup, 200, 36);
             Root.AddChild(_armHeldSliderPopup);
         }
-        BuildControls(Root, ApplyOrdinary);
+        BuildControls(Root, ApplyOrdinary, "ordinary", () => _window is { State: UiWindowState.Open });
         Size(_openGridPopup, 200, 36);
         Root.AddChild(_openGridPopup);
     }
@@ -75,6 +84,12 @@ internal sealed class PopupControlsSample
     internal void Attach(UiWindow window)
     {
         _window = window;
+        _testing = GubbTestHost.ConnectIfRequested(window);
+        window.Closed += (_, _) =>
+        {
+            _testing?.Dispose();
+            _testing = null;
+        };
         if (_heldKeyProof)
         {
             _armHeldSliderFocusChange.Click += (_, _) => ArmHeldSlider(window, HeldSliderAction.FocusTextBox);
@@ -86,11 +101,12 @@ internal sealed class PopupControlsSample
             var content = new UiElement { Id = "popup-controls-content", Tag = "div" };
             content.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
             content.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(520));
+            if (_testing is not null) _result.Text = "No controls applied";
             BuildControls(content, values =>
             {
                 string result = Capture(values);
                 popup.Commit(() => Publish(result));
-            });
+            }, "popup", () => popup.IsOpen);
             return content;
         });
         _openGridPopup.Click += (_, _) => window.TryOpenPopup(_openGridPopup, 360, 240, CreateGridPopupContent);
@@ -128,9 +144,9 @@ internal sealed class PopupControlsSample
         return content;
     }
 
-    private void BuildControls(UiElement parent, Action<Controls> apply)
+    private void BuildControls(UiElement parent, Action<Controls> apply, string scope, Func<bool> isCurrent)
     {
-        var field = new TextBox { Id = "popup-controls-text-box", Text = "0123456789abcdefghijklmnopqrst" };
+        var field = new TextBox { Id = "popup-controls-text-box", Text = TextBoxClipboardOriginal };
         Size(field, 320, 36);
         var slider = new Slider { Id = "popup-controls-slider", Value = 40, SmallChange = 2, LargeChange = 12 };
         if (_heldKeyProof)
@@ -150,10 +166,29 @@ internal sealed class PopupControlsSample
             WordWrap = false,
             ShowVerticalScrollBar = true,
             ShowHorizontalScrollBar = true,
-            Text = string.Join("\n", Enumerable.Range(0, 14).Select(index =>
-                $"editor line {index:D2}: {new string((char)('a' + index % 20), 100)}"))
+            Text = TextEditorClipboardOriginal
         };
         Size(editor, 320, 96);
+
+        ClipboardSelectionProof? fieldClipboardProof = null;
+        field.SelectionChanged += (_, _) =>
+        {
+            if (_testing is null) return;
+            if (_window is not { State: UiWindowState.Open } window) return;
+            fieldClipboardProof ??= new ClipboardSelectionProof(window, TextBoxClipboardOriginal,
+                TextBoxClipboardReplacement, $"{scope} TextBox", _result, isCurrent);
+            fieldClipboardProof.Observe(field.Text, field.SelectionStart, field.SelectionLength);
+        };
+
+        ClipboardSelectionProof? editorClipboardProof = null;
+        editor.SelectionChanged += (_, _) =>
+        {
+            if (_testing is null) return;
+            if (_window is not { State: UiWindowState.Open } window) return;
+            editorClipboardProof ??= new ClipboardSelectionProof(window, TextEditorClipboardOriginal,
+                TextEditorClipboardReplacement, $"{scope} TextEditor", _result, isCurrent);
+            editorClipboardProof.Observe(editor.Text, editor.SelectionStart, editor.SelectionLength);
+        };
 
         var scroll = new ScrollPanel(146, horizontalScrollBar: true) { Id = "popup-controls-scroll" };
         if (_heldKeyProof) scroll.VerticalScrollBar.Id = "popup-controls-scroll-bar";

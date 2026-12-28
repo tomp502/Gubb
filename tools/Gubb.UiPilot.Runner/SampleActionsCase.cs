@@ -111,18 +111,7 @@ internal static class SampleActionsCase
 
         GubbTestElement rating = window.ById("rating");
         GubbTestElement indicator = window.ById("indicator");
-        GubbTestControlDetails initialRating = await rating.ReadDetailsAsync(token);
-        RequireRating(initialRating, 3, 5, "before input");
-
-        await initialRating.Target.ClickRegionAsync("star-4", token);
-        await initialRating.Target.ExpectFocusedAsync(token);
-        GubbTestControlDetails clickedRating = await rating.ReadDetailsAsync(token);
-        RequireRating(clickedRating, 4, 5, "after clicking star 4");
-
-        await window.PressAsync(GubbTestKey.Home, token);
-        await window.PressAsync(GubbTestKey.Right, token);
-        GubbTestControlDetails keyedRating = await rating.ReadDetailsAsync(token);
-        RequireRating(keyedRating, 1, 5, "after Home and Right with the pointer stationary");
+        await RunComponentRatingNavigationAsync(window, rating, token);
         await CaptureComponentScreenshotAsync(window, ratingAfterKeysPath, token);
         if (ratingCentreHoverPath is not null && ratingHoverClearedPath is not null)
         {
@@ -252,6 +241,26 @@ internal static class SampleActionsCase
         Require(restoredDetails.Left > restoredSettings.Left && Math.Abs(restoredDetails.Top - restoredSettings.Top) <= 1,
             "The component grid did not return to two columns after widening.");
         await RequireTeamAsync(team, "Research", 2, token);
+    }
+
+    internal static Task RunComponentRatingNavigationAsync(GubbTestApp app, CancellationToken token) =>
+        RunComponentRatingNavigationAsync(app.MainWindow, app.MainWindow.ById("rating"), token);
+
+    private static async Task RunComponentRatingNavigationAsync(
+        GubbTestWindow window, GubbTestElement rating, CancellationToken token)
+    {
+        GubbTestControlDetails initialRating = await rating.ReadDetailsAsync(token);
+        RequireRating(initialRating, 3, 5, "before input");
+
+        await initialRating.Target.ClickRegionAsync("star-4", token);
+        await initialRating.Target.ExpectFocusedAsync(token);
+        GubbTestControlDetails clickedRating = await rating.ReadDetailsAsync(token);
+        RequireRating(clickedRating, 4, 5, "after clicking star 4");
+
+        await window.PressAsync(GubbTestKey.Home, token);
+        await window.PressAsync(GubbTestKey.Right, token);
+        GubbTestControlDetails keyedRating = await rating.ReadDetailsAsync(token);
+        RequireRating(keyedRating, 1, 5, "after Home and Right with the pointer stationary");
     }
 
     private static string MakeScreenshotPath(string outputPath, string state)

@@ -13,8 +13,8 @@ namespace Gubb.Controls;
 public partial class TreeView : UiElement
 {
     private sealed record LabelEditSession(TreeNode Node, Button Caption, TextBox Editor, string OriginalText);
-    private sealed record LabelEditGeometryRollback(LabelEditSession Edit, double PaddingLeft, LayoutInset Left,
-        LayoutInset Top, LayoutLength Width, LayoutLength Height);
+    private sealed record LabelEditGeometryRollback(LabelEditSession Edit, LayoutInset Left, LayoutInset Top,
+        LayoutLength Width, LayoutLength Height);
     internal override string TestingControlKind => "TreeView";
     internal override bool AddFrameworkStyleContribution(UiElement element, StyleResolver.FrameworkStyleContribution contribution)
     {
@@ -275,28 +275,18 @@ public partial class TreeView : UiElement
         double left = captionContent.X - rowX + textOffset;
         double width = Math.Max(1, captionContent.Width - textOffset);
         double top = captionContent.Y - rowY;
-        double paddingLeft = 0;
-        bool changed = IsDifferent(LayoutProperties.PaddingLeft, paddingLeft) ||
-            IsDifferent(LayoutProperties.Left, LayoutInset.Pixels(left)) ||
-            IsDifferent(LayoutProperties.Top, LayoutInset.Pixels(top)) ||
-            IsDifferent(LayoutProperties.Width, LayoutLength.Pixels(width)) ||
-            IsDifferent(LayoutProperties.Height, LayoutLength.Pixels(captionContent.Height));
-        if (!changed) return false;
+        bool changed = SetIfChanged(LayoutProperties.Left, LayoutInset.Pixels(left));
+        changed |= SetIfChanged(LayoutProperties.Top, LayoutInset.Pixels(top));
+        changed |= SetIfChanged(LayoutProperties.Width, LayoutLength.Pixels(width));
+        changed |= SetIfChanged(LayoutProperties.Height, LayoutLength.Pixels(captionContent.Height));
+        return changed;
 
-        SetIfChanged(LayoutProperties.PaddingLeft, paddingLeft);
-        SetIfChanged(LayoutProperties.Left, LayoutInset.Pixels(left));
-        SetIfChanged(LayoutProperties.Top, LayoutInset.Pixels(top));
-        SetIfChanged(LayoutProperties.Width, LayoutLength.Pixels(width));
-        SetIfChanged(LayoutProperties.Height, LayoutLength.Pixels(captionContent.Height));
-        return true;
-
-        bool IsDifferent<T>(StyleProperty<T> property, T value) =>
-            !edit.Editor.LocalStyle.TryGet(property, out T current) || !EqualityComparer<T>.Default.Equals(current, value);
-
-        void SetIfChanged<T>(StyleProperty<T> property, T value)
+        bool SetIfChanged<T>(StyleProperty<T> property, T value)
         {
-            if (IsDifferent(property, value))
-                edit.Editor.LocalStyle.Set(property, value);
+            if (edit.Editor.LocalStyle.TryGet(property, out T current) &&
+                EqualityComparer<T>.Default.Equals(current, value)) return false;
+            edit.Editor.LocalStyle.Set(property, value);
+            return true;
         }
     }
 
@@ -316,14 +306,13 @@ public partial class TreeView : UiElement
 
         if (rollback is null)
         {
-            if (!edit.Editor.LocalStyle.TryGet(LayoutProperties.PaddingLeft, out double paddingLeft) ||
-                !edit.Editor.LocalStyle.TryGet(LayoutProperties.Left, out LayoutInset left) ||
+            if (!edit.Editor.LocalStyle.TryGet(LayoutProperties.Left, out LayoutInset left) ||
                 !edit.Editor.LocalStyle.TryGet(LayoutProperties.Top, out LayoutInset top) ||
                 !edit.Editor.LocalStyle.TryGet(LayoutProperties.Width, out LayoutLength width) ||
                 !edit.Editor.LocalStyle.TryGet(LayoutProperties.Height, out LayoutLength height))
                 return null;
 
-            rollback = new LabelEditGeometryRollback(edit, paddingLeft, left, top, width, height);
+            rollback = new LabelEditGeometryRollback(edit, left, top, width, height);
         }
 
         if (!SetLabelEditorGeometry(edit, visual, captionBounds.ContentBox,
@@ -341,7 +330,6 @@ public partial class TreeView : UiElement
         if (_preparedLabelEditGeometry is not { } rollback) return;
         _preparedLabelEditGeometry = null;
         if (!ReferenceEquals(_labelEdit, rollback.Edit) || rollback.Edit.Editor.IsDisposed) return;
-        rollback.Edit.Editor.LocalStyle.Set(LayoutProperties.PaddingLeft, rollback.PaddingLeft);
         rollback.Edit.Editor.LocalStyle.Set(LayoutProperties.Left, rollback.Left);
         rollback.Edit.Editor.LocalStyle.Set(LayoutProperties.Top, rollback.Top);
         rollback.Edit.Editor.LocalStyle.Set(LayoutProperties.Width, rollback.Width);
@@ -1336,7 +1324,7 @@ public partial class TreeView : UiElement
         if (!TryGetOwnedButton(button, out TreeNode? node, out bool disclosure)) return;
         bool toggleIntent = _checkBoxes && node is not null && !disclosure && (!start.Pointer ||
             start.X is double x && start.Y is double y && start.Coordinator is { } coordinator &&
-            CheckMarkerGeometry.Bounds(coordinator.GetContentBounds(button)).Contains(x, y));
+            CheckMarkerGeometry.IsPointerOverMarker(coordinator, button, x, y));
         _pointerCapture = new(identity, button, node, disclosure, start.Pointer, _revision, AttachmentVersion,
             button.AttachmentVersion, _selectedNode, _checkBoxes, node?.IsChecked ?? false, toggleIntent);
     }
@@ -1392,7 +1380,7 @@ public partial class TreeView : UiElement
         ControlCoordinator coordinator, double x, double y) =>
         receipt is PointerCapture capture && capture.PressIdentity == identity && ReferenceEquals(capture.Row, button) &&
         capture.ToggleIntent && capture.CheckBoxes && !capture.Disclosure && capture.Node is not null &&
-        CheckMarkerGeometry.Bounds(coordinator.GetContentBounds(button)).Contains(x, y);
+        CheckMarkerGeometry.IsPointerOverMarker(coordinator, button, x, y);
     internal override void ClearOwnedButtonPress(Button button, long identity, object receipt)
     {
         if (receipt is PointerCapture original && ReferenceEquals(original.Row, button))

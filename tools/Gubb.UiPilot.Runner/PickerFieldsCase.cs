@@ -47,6 +47,7 @@ internal static class PickerFieldsCase
         GubbTestElement red = window.ById("colour-picker-red-channel");
         GubbTestElement hex = window.ById("colour-picker-hex-editor");
         GubbTestElement colourReadout = window.ById("colour-picker-proof-readout");
+        GubbTestElement clipboardStatus = window.ById("colour-picker-proof-heading");
         await colourReadout.ExpectTextAsync("Selected colour: R 72, G 154, B 218", token);
         GubbTestSliderState before = await red.ReadSliderStateAsync(token);
         if (before.Value != 72 || !before.Enabled || !before.PointerCandidateEligible)
@@ -78,8 +79,12 @@ internal static class PickerFieldsCase
         await window.PressChordAsync(GubbTestChord.ControlC, token);
         await hex.TypeTextAsync("#010203", token);
         await window.PressChordAsync(GubbTestChord.ControlA, token);
+        await clipboardStatus.ExpectTextAsync("Clipboard check succeeded for colour picker.", token);
+        await ClipboardPasteAssertions.RequireFocusedSelectionAsync(hex, "#010203", "TextBox",
+            "colour picker", token);
         await window.PressChordAsync(GubbTestChord.ControlV, token);
-        await ExpectHex(hex, "#804020", token);
+        await ClipboardPasteAssertions.WaitForPasteAsync(hex, "#804020", "#010203", "TextBox",
+            "colour picker", token);
         await window.PressAsync(GubbTestKey.Enter, token);
         await colourReadout.ExpectTextAsync("Selected colour: R 128, G 64, B 32", token);
 
@@ -116,4 +121,5 @@ internal static class PickerFieldsCase
         if (state.Kind != "TextBox" || state.Text != expected || state.TextLength != expected.Length)
             throw new InvalidOperationException($"Expected colour hex editor '{expected}', observed {state}.");
     }
+
 }

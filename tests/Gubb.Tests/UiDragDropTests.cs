@@ -106,9 +106,11 @@ public sealed class UiDragDropTests
         Assert.That(fixture.Completions.Single().Reason, Is.EqualTo(DragCompletionReason.Rejected));
     }
 
-    [TestCase(false)]
-    [TestCase(true)]
-    public void Edge_scroll_waits_then_moves_stationary_drag_without_changing_horizontal_offset(bool translatePanel)
+    [TestCase(false, false)]
+    [TestCase(true, false)]
+    [TestCase(false, true)]
+    public void Edge_scroll_waits_then_moves_stationary_drag_without_changing_horizontal_offset(
+        bool translatePanel, bool mirrorPanelVertically)
     {
         var root = new UiRoot();
         var source = new UiElement { Tag = "div" };
@@ -116,6 +118,8 @@ public sealed class UiDragDropTests
         if (translatePanel)
             panel.LocalStyle.Set(StyleProperties.Transform, new TransformList(
                 TransformOperation.Translate(TransformLength.Pixels(24), TransformLength.Pixels(12))));
+        if (mirrorPanelVertically)
+            panel.LocalStyle.Set(StyleProperties.Transform, TransformList.ParseCss("scaleY(-1)"));
         source.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(80));
         source.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(28));
         panel.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(120));
@@ -131,19 +135,27 @@ public sealed class UiDragDropTests
 
         using var coordinator = new ControlCoordinator(root, static () => { });
         coordinator.Update(new LogicalBounds(0, 0, 300, 180));
+        Assert.That(coordinator.GetDisplayTransform(panel.Viewport).ScaleY,
+            Is.EqualTo(mirrorPanelVertically ? -1 : 1));
         Assert.That(coordinator.TryGetCompletedInputPlacement(source, out LogicalBounds sourceBounds,
             out _, out _), Is.True);
         Assert.That(coordinator.TryGetCompletedInputScrollState(panel.Viewport, out bool isViewport,
-            out LayoutBox viewportBox, out _, out var scrollState), Is.True);
+            out _, out _, out var scrollState), Is.True);
         Assert.That(isViewport, Is.True);
         Assert.That(scrollState.ExtentY, Is.GreaterThan(scrollState.Height));
         Assert.That(scrollState.ExtentX, Is.GreaterThan(scrollState.Width));
 
         panel.Viewport.ScrollBy(20, 0);
         coordinator.Update(new LogicalBounds(0, 0, 300, 180));
+        Assert.That(coordinator.TryGetLayoutPlacementForOwner(panel.Viewport, null,
+            out LayoutBox viewportBox, out LogicalBounds viewportClip), Is.True);
+        LogicalBounds visibleViewport = viewportBox.ContentBox.Intersect(viewportClip)
+            .Intersect(coordinator.HostViewportForOwner);
         double startingHorizontalOffset = panel.Viewport.ScrollOffsetX;
-        double pointerX = viewportBox.ContentBox.X + viewportBox.ContentBox.Width / 2;
-        double pointerY = viewportBox.ContentBox.Bottom - 2 + (translatePanel ? 12 : 0);
+        double pointerX = visibleViewport.X + visibleViewport.Width / 2;
+        double pointerY = mirrorPanelVertically
+            ? visibleViewport.Y + 2
+            : visibleViewport.Bottom - 2;
         var dragDrop = new UiDragDrop(root, Environment.CurrentManagedThreadId,
             static () => { }, static _ => { }, static () => { });
         coordinator.BindDragDrop(dragDrop);
@@ -156,6 +168,12 @@ public sealed class UiDragDropTests
         double sourceX = sourceBounds.X + sourceBounds.Width / 2;
         double sourceY = sourceBounds.Y + sourceBounds.Height / 2;
         Assert.That(dragDrop.PointerPressed(sourceX, sourceY), Is.True);
+        Assert.That(coordinator.TryResolveDragElement(
+            pointerX, pointerY, out UiElement? edgeHit, out _, out _), Is.True);
+        UiNode? hitAncestor = edgeHit;
+        while (hitAncestor is not null && !ReferenceEquals(hitAncestor, panel.Viewport))
+            hitAncestor = hitAncestor.Parent;
+        Assert.That(hitAncestor, Is.SameAs(panel.Viewport), "The actual edge hit must belong to this viewport.");
         dragDrop.PointerMoved(pointerX, pointerY);
         Assert.That(dragDrop.HasEdgeScrollDemand, Is.True);
         panel.Viewport.IsEnabled = false;
@@ -179,7 +197,8 @@ public sealed class UiDragDropTests
         Assert.That(dragDrop.AdvanceEdgeScroll(dwellStart + Stopwatch.Frequency * 220 / 1000), Is.True);
         coordinator.Update(new LogicalBounds(0, 0, 300, 180));
         double firstVerticalOffset = panel.Viewport.Offset;
-        Assert.That(firstVerticalOffset, Is.GreaterThan(0), "A stationary pointer scrolls after the dwell.");
+        Assert.That(firstVerticalOffset, Is.EqualTo(16),
+            "At 2px into the edge band, positive and mirrored viewports scroll the same 16px after the 50ms-capped step.");
         Assert.That(panel.Viewport.ScrollOffsetX, Is.EqualTo(startingHorizontalOffset),
             "Edge scrolling changes only the vertical offset.");
 
@@ -190,13 +209,29 @@ public sealed class UiDragDropTests
         Assert.That(feedback.Count(item => item == DragFeedbackKind.Over) - initialOverCount, Is.EqualTo(2),
             "Each completed scroll layout publishes one Over for the panel still under the pointer.");
         Assert.That(panel.Viewport.ScrollOffsetX, Is.EqualTo(startingHorizontalOffset));
+        double oppositeEdgeY = mirrorPanelVertically
+            ? visibleViewport.Bottom - 2
+            : visibleViewport.Y + 2;
+        dragDrop.PointerMoved(pointerX, oppositeEdgeY);
+        Assert.That(dragDrop.HasEdgeScrollDemand, Is.True,
+            "The interior offset can scroll back from the opposite displayed edge.");
+        double beforeReverseOffset = panel.Viewport.Offset;
+        long reverseDwellStart = Stopwatch.GetTimestamp();
+        Assert.That(dragDrop.AdvanceEdgeScroll(reverseDwellStart + Stopwatch.Frequency * 100 / 1000), Is.False);
+        Assert.That(dragDrop.AdvanceEdgeScroll(reverseDwellStart + Stopwatch.Frequency * 160 / 1000), Is.False);
+        Assert.That(dragDrop.AdvanceEdgeScroll(reverseDwellStart + Stopwatch.Frequency * 220 / 1000), Is.True);
+        coordinator.Update(new LogicalBounds(0, 0, 300, 180));
+        Assert.That(panel.Viewport.Offset, Is.LessThan(beforeReverseOffset),
+            "The opposite displayed edge moves back towards the zero logical offset.");
+        Assert.That(panel.Viewport.ScrollOffsetX, Is.EqualTo(startingHorizontalOffset));
         dragDrop.Cancel();
         Assert.That(dragDrop.HasEdgeScrollDemand, Is.False);
         dragDrop.Close();
     }
 
-    [Test]
-    public void Drag_at_the_inner_panel_limit_does_not_scroll_its_outer_panel()
+    [TestCase(false)]
+    [TestCase(true)]
+    public void Drag_at_the_inner_panel_limit_does_not_scroll_its_outer_panel(bool mirrorOuterVertically)
     {
         var root = new UiRoot();
         var source = new Button("source");
@@ -214,6 +249,8 @@ public sealed class UiDragDropTests
         outer.LocalStyle.Set(LayoutProperties.Top, LayoutInset.Pixels(10));
         outer.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(160));
         outer.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(60));
+        if (mirrorOuterVertically)
+            outer.LocalStyle.Set(StyleProperties.Transform, TransformList.ParseCss("scaleY(-1)"));
 
         var inner = new ScrollPanel(60);
         inner.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(140));
@@ -244,12 +281,19 @@ public sealed class UiDragDropTests
         inner.Viewport.ScrollTo(initialInnerState.ExtentY - initialInnerState.Height);
         coordinator.Update(new LogicalBounds(0, 0, 300, 180));
 
-        Assert.That(coordinator.TryGetCompletedInputScrollState(inner.Viewport, out _, out LayoutBox innerBox,
-            out _, out var innerState), Is.True);
-        Assert.That(coordinator.TryGetCompletedInputScrollState(outer.Viewport, out _, out LayoutBox outerBox,
-            out _, out var outerState), Is.True);
+        Assert.That(coordinator.TryGetCompletedInputScrollState(inner.Viewport, out _, out _, out _,
+            out var innerState), Is.True);
+        Assert.That(coordinator.TryGetCompletedInputScrollState(outer.Viewport, out _, out _, out _,
+            out var outerState), Is.True);
+        Assert.That(coordinator.TryGetLayoutPlacementForOwner(inner.Viewport, null, out LayoutBox innerBox,
+            out LogicalBounds innerClip), Is.True);
+        Assert.That(coordinator.TryGetLayoutPlacementForOwner(outer.Viewport, null, out LayoutBox outerBox,
+            out LogicalBounds outerClip), Is.True);
+        LogicalBounds visibleInner = innerBox.ContentBox.Intersect(innerClip).Intersect(coordinator.HostViewportForOwner);
+        LogicalBounds visibleOuter = outerBox.ContentBox.Intersect(outerClip).Intersect(coordinator.HostViewportForOwner);
         Assert.That(innerState.OffsetY, Is.EqualTo(innerState.ExtentY - innerState.Height));
         Assert.That(outerState.ExtentY, Is.GreaterThan(outerState.Height));
+        Assert.That(outerState.OffsetY, Is.Zero);
 
         var dragDrop = new UiDragDrop(root, Environment.CurrentManagedThreadId,
             static () => { }, static _ => { }, static () => { });
@@ -257,10 +301,12 @@ public sealed class UiDragDropTests
         using IDisposable sourceRegistration = dragDrop.RegisterSource(source, static () => "payload");
         using IDisposable outerEdge = dragDrop.RegisterEdgeScroll(outer);
         using IDisposable innerEdge = dragDrop.RegisterEdgeScroll(inner);
-        double pointerX = innerBox.ContentBox.X + innerBox.ContentBox.Width / 2;
-        double pointerY = innerBox.ContentBox.Bottom - 2;
-        Assert.That(outerBox.ContentBox.Contains(pointerX, pointerY), Is.True,
-            "The pointer is also at the outer viewport's bottom edge, where it could otherwise scroll.");
+        double pointerX = visibleInner.X + visibleInner.Width / 2;
+        double pointerY = mirrorOuterVertically
+            ? visibleInner.Y + 2
+            : visibleInner.Bottom - 2;
+        Assert.That(visibleOuter.Contains(pointerX, pointerY), Is.True,
+            "The pointer is also at the outer viewport edge, where it could otherwise scroll.");
         Assert.That(dragDrop.PointerPressed(30, 30), Is.True);
         dragDrop.PointerMoved(pointerX, pointerY);
 

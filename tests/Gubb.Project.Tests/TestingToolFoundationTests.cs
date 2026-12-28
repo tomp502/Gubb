@@ -567,6 +567,268 @@ public sealed class NotificationGeneratorTests
         }));
     }
 
+    [Test]
+    public void AsyncCommandsUseTheContractsInterfaceInModelAndConsumerAssemblies()
+    {
+        const string modelSource = """
+            using Gubb.Notifications;
+            using System.Threading.Tasks;
+            namespace AsyncCommandFixture;
+            [NotifyChanges]
+            public partial class Model
+            {
+                [Notify] public partial string Text { get; set; }
+                [Notify] public partial string SavedText { get; set; }
+                [DependsOn(nameof(IsSaveRunning), nameof(Text), nameof(SavedText))]
+                public bool CanSave => !IsSaveRunning && Text != SavedText;
+                [Command(CanExecute = nameof(CanSave))]
+                public Task Save(string value) => Task.CompletedTask;
+                [Command]
+                public async Task Refresh() => await Task.Yield();
+            }
+            """;
+        CSharpCompilation modelCompilation = RunGenerator(modelSource, out GeneratorDriverRunResult result,
+            "AsyncCommandModel", includeContracts: true);
+
+        Assert.That(result.Diagnostics, Is.Empty);
+        using var modelImage = new MemoryStream();
+        var modelEmit = modelCompilation.Emit(modelImage);
+        Assert.That(modelEmit.Success, Is.True, string.Join(Environment.NewLine, modelEmit.Diagnostics));
+
+        const string consumerSource = """
+            using AsyncCommandFixture;
+            using Gubb.Controls;
+            using Gubb.Notifications;
+            using System.Threading.Tasks;
+            namespace AsyncCommandConsumer;
+            public static class SaveHelper
+            {
+                public static Task<bool> SaveAsync(IAsyncCommand command, string text) => command.ExecuteAsync(text);
+                public static Task<bool> AttachAndSaveAsync(Model model, Button button, string text)
+                {
+                    IAsyncCommand command = model.SaveCommand;
+                    button.Command = command;
+                    return SaveAsync(command, text);
+                }
+            }
+            """;
+        IEnumerable<MetadataReference> consumerReferences =
+            ((string?)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES"))!
+                .Split(Path.PathSeparator)
+                .Where(path => !string.Equals(Path.GetFileNameWithoutExtension(path), "Gubb.Contracts",
+                    StringComparison.OrdinalIgnoreCase))
+                .Select(path => MetadataReference.CreateFromFile(path))
+                .Append(MetadataReference.CreateFromFile(typeof(UiElement).Assembly.Location))
+                .Append(ContractsReference())
+                .Append(MetadataReference.CreateFromImage(modelImage.ToArray()));
+        CSharpCompilation consumerCompilation = CSharpCompilation.Create("AsyncCommandConsumer",
+            [CSharpSyntaxTree.ParseText(consumerSource, new CSharpParseOptions(LanguageVersion.Preview))],
+            consumerReferences, new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary)
+                .WithGeneralDiagnosticOption(ReportDiagnostic.Error));
+
+        using var consumerImage = new MemoryStream();
+        var consumerEmit = consumerCompilation.Emit(consumerImage);
+        Assert.That(consumerEmit.Success, Is.True, string.Join(Environment.NewLine, consumerEmit.Diagnostics));
+    }
+
+    [Test]
+    public async Task AsyncCommandsRefuseUiExecuteWithoutAContextAndCleanUpEveryAwaitedOutcome()
+    {
+        const string source = """
+            using Gubb.Notifications;
+            using System.Collections.Generic;
+            using System.Threading.Tasks;
+            using System.Linq;
+            namespace AsyncCommandFixture;
+            [NotifyChanges]
+            public partial class Model
+            {
+                [Notify] public partial string Text { get; set; }
+                [Notify] public partial string SavedText { get; set; }
+                [DependsOn(nameof(IsSaveRunning), nameof(Text), nameof(SavedText))]
+                public bool CanSave => !IsSaveRunning && Text != SavedText;
+                public Task NextSave { get; set; } = Task.CompletedTask;
+                public int SaveCalls { get; private set; }
+                [Command(CanExecute = nameof(CanSave))]
+                public async Task Save(string value)
+                {
+                    SaveCalls++;
+                    await NextSave;
+                    SavedText = value;
+                }
+            }
+            public static class Exercise
+            {
+                public static async Task RunAsync()
+                {
+                    var model = new Model { Text = "draft", SavedText = "old" };
+                    var independent = new Model { Text = "other", SavedText = "old" };
+                    var changes = new List<string>();
+                    var commandChanges = new List<string>();
+                    var firstRunChanges = new List<string>();
+                    bool recordingFirstRun = false;
+                    Task<bool>? reentrantAttempt = null;
+                    model.PropertyChanged += (_, args) =>
+                    {
+                        changes.Add(args.PropertyName!);
+                        if (recordingFirstRun)
+                            firstRunChanges.Add(args.PropertyName!);
+                        if (args.PropertyName == nameof(model.IsSaveRunning) && model.IsSaveRunning)
+                            reentrantAttempt = model.SaveCommand.ExecuteAsync("reentrant");
+                    };
+                    model.SaveCommand.CanExecuteChanged += (_, _) => commandChanges.Add("changed");
+
+                    Ensure(!model.IsSaveRunning, "the running property should be false before the command is read");
+                    Ensure(!independent.IsSaveRunning, "a second model should expose idle state before its command is read");
+                    model.Text = model.SavedText;
+                    int changesBeforeRefusals = changes.Count;
+                    int commandChangesBeforeRefusals = commandChanges.Count;
+                    Ensure(!await model.SaveCommand.ExecuteAsync("same"), "a false predicate should refuse an async call");
+                    model.Text = "draft";
+                    Ensure(!await model.SaveCommand.ExecuteAsync(null), "an invalid parameter should refuse an async call");
+                    bool executeRefused = false;
+                    try
+                    {
+                        model.SaveCommand.Execute("draft");
+                    }
+                    catch (System.InvalidOperationException)
+                    {
+                        executeRefused = true;
+                    }
+                    Ensure(executeRefused, "ICommand.Execute should refuse without a live UI context");
+                    Ensure(model.SaveCalls == 0, "refused calls must not start the save");
+                    Ensure(changes.Count == changesBeforeRefusals + 2,
+                        "only the explicit Text edit should notify before a command starts");
+                    Ensure(commandChanges.Count == commandChangesBeforeRefusals + 1,
+                        "only the explicit Text edit should raise CanExecuteChanged before a command starts");
+                    int changesAfterRefusals = changes.Count;
+                    int commandChangesAfterRefusals = commandChanges.Count;
+
+                    var firstGate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                    model.NextSave = firstGate.Task;
+                    recordingFirstRun = true;
+                    Task<bool> first = model.SaveCommand.ExecuteAsync("saved");
+                    Ensure(model.IsSaveRunning, "the command should mark itself running before invoking the save");
+                    Ensure(!await model.SaveCommand.ExecuteAsync("second"), "a running command should refuse a second call");
+                    model.SaveCommand.Execute("different");
+                    Ensure(model.SaveCalls == 1, "ICommand.Execute should refuse a busy command without requiring a UI context");
+                    Ensure(reentrantAttempt is not null, "the start notification should be raised before the save runs");
+                    Ensure(!await reentrantAttempt!, "a start notification must not re-enter the same command");
+                    Ensure(changes.Count == changesAfterRefusals + 2,
+                        "refused concurrent calls should not add another running notification");
+                    var otherGate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                    independent.NextSave = otherGate.Task;
+                    Task<bool> other = independent.SaveCommand.ExecuteAsync("other");
+                    Ensure(independent.IsSaveRunning, "the second model should start its own command");
+                    otherGate.SetResult();
+                    Ensure(await other && !independent.IsSaveRunning, "the second model should finish independently");
+                    Ensure(model.IsSaveRunning, "finishing another model should not finish the first command");
+                    firstGate.SetResult();
+                    Ensure(await first, "the awaited save should report success");
+                    recordingFirstRun = false;
+                    Ensure(!model.IsSaveRunning && model.SavedText == "saved", "completion should clear running and commit the saved text");
+                    Ensure(firstRunChanges.SequenceEqual(new[]
+                    {
+                        nameof(model.IsSaveRunning), nameof(model.CanSave),
+                        nameof(model.SavedText), nameof(model.CanSave),
+                        nameof(model.IsSaveRunning), nameof(model.CanSave)
+                    }), "the save should notify its start, end and committed value once in order");
+                    Ensure(commandChanges.Count == commandChangesAfterRefusals + 3,
+                        "the start, saved value and finish should each update CanExecuteChanged once");
+
+                    var startFailureModel = new Model { Text = "start failure", SavedText = "old" };
+                    var expectedStartFailure = new System.InvalidOperationException("start notification failed");
+                    System.ComponentModel.PropertyChangedEventHandler failStart = (_, args) =>
+                    {
+                        if (args.PropertyName == nameof(startFailureModel.IsSaveRunning) && startFailureModel.IsSaveRunning)
+                            throw expectedStartFailure;
+                    };
+                    startFailureModel.PropertyChanged += failStart;
+                    bool startFailurePreserved = false;
+                    try
+                    {
+                        await startFailureModel.SaveCommand.ExecuteAsync("must not write");
+                    }
+                    catch (System.InvalidOperationException exception)
+                    {
+                        startFailurePreserved = System.Object.ReferenceEquals(expectedStartFailure, exception);
+                    }
+                    startFailureModel.PropertyChanged -= failStart;
+                    Ensure(startFailurePreserved, "the start notification failure should reach the caller");
+                    Ensure(!startFailureModel.IsSaveRunning && startFailureModel.SaveCalls == 0,
+                        "a failed start notification should clear running before the save method starts");
+
+                    model.Text = "cancel";
+                    var cancelGate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                    model.NextSave = cancelGate.Task;
+                    Task<bool> cancelled = model.SaveCommand.ExecuteAsync("cancel");
+                    cancelGate.SetCanceled();
+                    try
+                    {
+                        await cancelled;
+                        throw new System.InvalidOperationException("cancellation should reach the awaiting caller");
+                    }
+                    catch (TaskCanceledException)
+                    {
+                    }
+                    Ensure(!model.IsSaveRunning, "cancellation should restore command availability");
+
+                    model.Text = "failure";
+                    var failureGate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                    model.NextSave = failureGate.Task;
+                    var expectedFailure = new System.InvalidOperationException("save failed");
+                    bool cleanupHandlerThrew = false;
+                    System.ComponentModel.PropertyChangedEventHandler failCleanup = (_, args) =>
+                    {
+                        if (args.PropertyName == nameof(model.IsSaveRunning) && !model.IsSaveRunning)
+                        {
+                            cleanupHandlerThrew = true;
+                            throw new System.InvalidOperationException("cleanup notification failed");
+                        }
+                    };
+                    model.PropertyChanged += failCleanup;
+                    Task<bool> failed = model.SaveCommand.ExecuteAsync("failure");
+                    failureGate.SetException(expectedFailure);
+                    try
+                    {
+                        await failed;
+                        throw new System.InvalidOperationException("the save failure should reach the awaiting caller");
+                    }
+                    catch (System.InvalidOperationException exception) when (exception.Message == "save failed")
+                    {
+                        Ensure(System.Object.ReferenceEquals(expectedFailure, exception), "the original exception should reach the caller");
+                    }
+                    model.PropertyChanged -= failCleanup;
+                    Ensure(cleanupHandlerThrew, "the cleanup notification should throw in the failure path");
+                    Ensure(!model.IsSaveRunning, "a failure should restore command availability");
+
+                    model.Text = "retry";
+                    model.NextSave = Task.CompletedTask;
+                    Ensure(await model.SaveCommand.ExecuteAsync("retry"), "the same command should accept a retry after failure");
+                    Ensure(model.SavedText == "retry" && !model.IsSaveRunning, "the retry should commit and finish");
+                }
+
+                private static void Ensure(bool condition, string message)
+                {
+                    if (!condition)
+                        throw new System.InvalidOperationException(message);
+                }
+            }
+            """;
+        CSharpCompilation output = RunGenerator(source, out GeneratorDriverRunResult result,
+            "AsyncCommandLifecycleFixture", includeContracts: true);
+
+        Assert.That(result.Diagnostics, Is.Empty);
+        using var image = new MemoryStream();
+        var emit = output.Emit(image);
+        Assert.That(emit.Success, Is.True, string.Join(Environment.NewLine, emit.Diagnostics));
+        image.Position = 0;
+        Assembly assembly = AssemblyLoadContext.Default.LoadFromStream(image);
+        var exercise = assembly.GetType("AsyncCommandFixture.Exercise", throwOnError: true)!;
+        await Task.Run(() => (Task)exercise.GetMethod("RunAsync", BindingFlags.Public | BindingFlags.Static)!
+            .Invoke(null, null)!);
+    }
+
     [TestCase("using Gubb.Notifications; [NotifyChanges] public class NotPartial { [Notify] public partial int Value { get; set; } }", "GUBBNTF001")]
     [TestCase("using Gubb.Notifications; [NotifyChanges] public partial class MissingRoot { [DependsOn(\"Missing\")] public int Computed => 1; }", "GUBBNTF006")]
     [TestCase("using Gubb.Notifications; public partial class MissingMarker { [Notify] public partial int Value { get; set; } }", "GUBBNTF004")]
@@ -579,6 +841,14 @@ public sealed class NotificationGeneratorTests
     [TestCase("using Gubb.Notifications; [NotifyChanges] public partial class Bad { public int RunCommand => 0; [Command] public void Run() { } }", "GUBBNTF010")]
     [TestCase("using Gubb.Notifications; [NotifyChanges] public partial class Bad { [Command] public void Foo() { } [Command] public void _Foo() { } }", "GUBBNTF010")]
     [TestCase("using Gubb.Notifications; [NotifyChanges] public partial class Bad { [Command] public void _Foo() { } [Command] public void Foo() { } }", "GUBBNTF010")]
+    [TestCase("using Gubb.Notifications; using System.Threading.Tasks; [NotifyChanges] public partial class Bad { [Command] public Task<int> Run() => Task.FromResult(1); }", "GUBBNTF008")]
+    [TestCase("using Gubb.Notifications; using System.Threading.Tasks; [NotifyChanges] public partial class Bad { [Command] public ValueTask Run() => ValueTask.CompletedTask; }", "GUBBNTF008")]
+    [TestCase("using Gubb.Notifications; using System.Threading.Tasks; [NotifyChanges] public partial class Bad { [Command] public async void Run() { await Task.Yield(); } }", "GUBBNTF008")]
+    [TestCase("using Gubb.Notifications; using System.Threading.Tasks; [NotifyChanges] public partial class Bad { [Command] public Task Run() => Task.CompletedTask; [Command] public Task Run(string value) => Task.CompletedTask; }", "GUBBNTF008")]
+    [TestCase("using Gubb.Notifications; using System.Threading.Tasks; [NotifyChanges] public partial class Bad { public bool IsSaveRunning => false; [Command] public Task Save() => Task.CompletedTask; }", "GUBBNTF010")]
+    [TestCase("using Gubb.Notifications; using System.Threading.Tasks; [NotifyChanges] public partial class SaveCommand { [Command] public Task Save() => Task.CompletedTask; }", "GUBBNTF010")]
+    [TestCase("using Gubb.Notifications; [NotifyChanges] public partial class Bad { [DependsOn(nameof(IsSavRunning))] public bool CanSave => false; }", "GUBBNTF006")]
+    [TestCase("using Gubb.Notifications; [NotifyChanges] public partial class Bad { [Command(CanExecute = nameof(IsSavRunning))] public void Save() { } }", "GUBBNTF009")]
     [TestCase("using Gubb.Notifications; public partial class Bad { [Command] public void Run() { } }", "GUBBNTF011")]
     public void InvalidSourcesReportGeneratorDiagnosticsWithoutEmittingClass(string source, string diagnosticId)
     {
@@ -590,9 +860,30 @@ public sealed class NotificationGeneratorTests
         Assert.That(hints.Any(name => name.StartsWith("NotifyChanges_", StringComparison.Ordinal)), Is.False);
     }
 
+    [Test]
+    public void AsyncCommandsReportMissingContractsWithoutEmittingAConsumerCopy()
+    {
+        const string source = "using Gubb.Notifications; using System.Threading.Tasks; [NotifyChanges] public partial class Model { [Command] public Task Save() => Task.CompletedTask; }";
+        CSharpCompilation missingContracts = RunGenerator(source, out GeneratorDriverRunResult result,
+            includeContracts: false);
+
+        Assert.That(result.Diagnostics.Select(diagnostic => diagnostic.Id), Does.Contain("GUBBNTF012"));
+        Assert.That(missingContracts.GetTypeByMetadataName("Gubb.Notifications.IAsyncCommand"), Is.Null);
+        Assert.That(result.Results.Single().GeneratedSources.Any(item =>
+            item.SourceText.ToString().Contains("interface IAsyncCommand", StringComparison.Ordinal)), Is.False);
+
+        const string synchronousSource = "using Gubb.Notifications; [NotifyChanges] public partial class SyncModel { [Command] public void Save() { } }";
+        CSharpCompilation synchronous = RunGenerator(synchronousSource, out GeneratorDriverRunResult syncResult,
+            includeContracts: false);
+        Assert.That(syncResult.Diagnostics, Is.Empty);
+        using var image = new MemoryStream();
+        var emit = synchronous.Emit(image);
+        Assert.That(emit.Success, Is.True, string.Join(Environment.NewLine, emit.Diagnostics));
+    }
+
     private static CSharpCompilation RunGenerator(string source, out GeneratorDriverRunResult result,
         string assemblyName = "GeneratorFixture", IEnumerable<MetadataReference>? additionalReferences = null,
-        bool includeBindingGenerator = false)
+        bool includeBindingGenerator = false, bool? includeContracts = null)
     {
         var tree = CSharpSyntaxTree.ParseText(source, new CSharpParseOptions(LanguageVersion.Preview));
         IEnumerable<MetadataReference> references = ((string?)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES"))!
@@ -600,6 +891,13 @@ public sealed class NotificationGeneratorTests
             .Select(path => MetadataReference.CreateFromFile(path))
             .Append(MetadataReference.CreateFromFile(typeof(Gubb.Controls.UiBinding).Assembly.Location));
         if (additionalReferences is not null) references = references.Concat(additionalReferences);
+        if (includeContracts.HasValue)
+        {
+            references = references.Where(reference => !string.Equals(
+                Path.GetFileNameWithoutExtension(reference.Display), "Gubb.Contracts", StringComparison.OrdinalIgnoreCase));
+            if (includeContracts.Value)
+                references = references.Append(ContractsReference());
+        }
         CSharpCompilation input = CSharpCompilation.Create(assemblyName, [tree], references,
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
         var parseOptions = new CSharpParseOptions(LanguageVersion.Preview);
@@ -611,6 +909,9 @@ public sealed class NotificationGeneratorTests
         result = driver.GetRunResult();
         return (CSharpCompilation)updated;
     }
+
+    private static MetadataReference ContractsReference() =>
+        MetadataReference.CreateFromFile(typeof(Gubb.Notifications.IAsyncCommand).Assembly.Location);
 
     private static object? GetSourceValue(object definition, object source) =>
         ((Delegate)definition.GetType().GetProperty("Getter", BindingFlags.Instance | BindingFlags.NonPublic)!

@@ -1190,7 +1190,7 @@ public partial class ListBox : UiElement
         double x = start.X ?? 0, y = start.Y ?? 0;
         bool toggleIntent = CheckBoxes && (!start.Pointer ||
             start.X is double pointerX && start.Y is double pointerY && start.Coordinator is { } coordinator &&
-            CheckMarkerGeometry.Bounds(coordinator.GetContentBounds(button)).Contains(pointerX, pointerY));
+            CheckMarkerGeometry.IsPointerOverMarker(coordinator, button, pointerX, pointerY));
         return BeginPointerCapture(identity, button, x, y, start.Pointer, start.Shift, start.Control,
             start.Unmodified, toggleIntent) ? _pointerCapture : null;
     }
@@ -1208,7 +1208,7 @@ public partial class ListBox : UiElement
         ControlCoordinator coordinator, double x, double y) =>
         receipt is PointerCapture original && original.PressIdentity == identity && ReferenceEquals(original.Row, button) &&
         original.Pointer && original.ToggleIntent && original.CheckBoxes &&
-        CheckMarkerGeometry.Bounds(coordinator.GetContentBounds(button)).Contains(x, y);
+        CheckMarkerGeometry.IsPointerOverMarker(coordinator, button, x, y);
     internal override bool IsOwnedButtonPressCurrent(Button button, long identity, object receipt) =>
         receipt is PointerCapture original && original.PressIdentity == identity &&
         _pointerPressIdentity == identity && _pointerCapture is { } current && current.PressIdentity == identity &&

@@ -89,6 +89,7 @@ public sealed class GridToolbarKeyboardCoverageTests
         Assert.That(coordinator.TryRequestFocus(grid, static () => true), Is.True);
         var dropDown = (DropDownList)grid.GetFocusCellTarget(0, 2)!;
         Assert.That(dropDown.Options.Select(option => option.Text), Is.EqualTo(new[] { "New", "Sent" }));
+        Assert.That(dropDown.SelectedIndex, Is.Zero);
         dropDown.SelectedIndex = 1;
         Assert.That(grid.GetCellText(0, 2), Is.EqualTo("New"));
         Assert.That(grid.TestingDraftText, Is.EqualTo("Sent"));
@@ -120,16 +121,45 @@ public sealed class GridToolbarKeyboardCoverageTests
         Assert.Throws<ArgumentException>(() => grid.SetCellText(0, 2, "Unknown"));
         Assert.That(grid.GetCellText(0, 1), Is.EqualTo("true"));
         Assert.That(grid.GetCellText(0, 2), Is.EqualTo("New"));
+
+        Assert.That(grid.SelectCell(0, 2, beginEdit: true), Is.True);
+        var firstReopenedChoice = (DropDownList)grid.GetFocusCellTarget(0, 2)!;
+        Assert.That(firstReopenedChoice.SelectedIndex, Is.Zero);
+        grid.CancelEdit();
+        Assert.That(grid.HasPendingEdit, Is.False);
+
+        Assert.That(grid.SelectCell(0, 2, beginEdit: true), Is.True);
+        var secondReopenedChoice = (DropDownList)grid.GetFocusCellTarget(0, 2)!;
+        Assert.That(secondReopenedChoice.SelectedIndex, Is.Zero);
+        grid.CancelEdit();
     }
 
     [Test]
     public void DataGrid_idle_boolean_cell_uses_checkbox_drawing_and_checked_theme_state()
     {
         RgbaColor checkedMark = new(19, 137, 211, byte.MaxValue);
+        RgbColor face = new(239, 241, 245);
+        RgbColor edge = new(47, 61, 78);
+        RgbColor checkedArtworkMark = new(153, 72, 194);
+        RgbColor disabledArtworkMark = new(105, 112, 121);
+        const double markerSize = 24;
         var root = new UiRoot();
-        root.SetStyleSheets([new StyleSheet([new StyleRule("input.gubb-choice:checked:enabled",
-            new StyleDeclaration<RgbaColor>(StyleProperties.Color,
-                StyleValue<RgbaColor>.From(checkedMark)))])]);
+        root.SetStyleSheets([new StyleSheet(
+        [
+            new StyleRule("input.gubb-choice:checked:enabled",
+                new StyleDeclaration<RgbaColor>(StyleProperties.Color,
+                    StyleValue<RgbaColor>.From(checkedMark))),
+            new StyleRule("input.gubb-choice:checked:enabled",
+                new StyleDeclaration<double>(StyleProperties.ChoiceMarkerSize, StyleValue<double>.From(markerSize))),
+            new StyleRule("input.gubb-choice:checked:enabled",
+                new StyleDeclaration<RgbColor?>(StyleProperties.ChoiceFaceColor, StyleValue<RgbColor?>.From(face)),
+                new StyleDeclaration<RgbColor?>(StyleProperties.ChoiceEdgeColor, StyleValue<RgbColor?>.From(edge)),
+                new StyleDeclaration<RgbColor?>(StyleProperties.ChoiceMarkColor,
+                    StyleValue<RgbColor?>.From(checkedArtworkMark))),
+            new StyleRule("input.gubb-choice:disabled",
+                new StyleDeclaration<RgbColor?>(StyleProperties.ChoiceMarkColor,
+                    StyleValue<RgbColor?>.From(disabledArtworkMark)))
+        ])]);
         var grid = new DataGrid([DataGridColumn.CheckBox("Enabled", 100)], [["false"]]);
         root.AddChild(grid);
         using var coordinator = new ControlCoordinator(root, static () => { },
@@ -138,6 +168,9 @@ public sealed class GridToolbarKeyboardCoverageTests
 
         Control display = grid.GetFocusCellTarget(0, 0)!;
         Assert.That(display.HasClass("gubb-choice"), Is.True);
+        Assert.That(grid.SelectCell(0, 0), Is.True);
+        coordinator.Update(new LogicalBounds(0, 0, 240, 160));
+        Assert.That(display.HasClass("datagrid-cell-selected"), Is.True);
         var uncheckedDrawing = (CheckBoxDrawing)display.CaptureDrawing();
         Assert.That(uncheckedDrawing.IsChecked, Is.False);
 
@@ -150,6 +183,16 @@ public sealed class GridToolbarKeyboardCoverageTests
         var checkedDrawing = (CheckBoxDrawing)display.CaptureDrawing();
         Assert.That(checkedDrawing.IsChecked, Is.True);
         Assert.That(checkedDrawing.Foreground, Is.EqualTo(checkedMark));
+        Assert.That(checkedDrawing.MarkerSize, Is.EqualTo(markerSize));
+        Assert.That(checkedDrawing.ChoiceArtwork?.Face, Is.EqualTo(face));
+        Assert.That(checkedDrawing.ChoiceArtwork?.Edge, Is.EqualTo(edge));
+        Assert.That(checkedDrawing.ChoiceArtwork?.Mark, Is.EqualTo(checkedArtworkMark));
+
+        grid.IsEnabled = false;
+        coordinator.Update(new LogicalBounds(0, 0, 240, 160));
+        var disabledDrawing = (CheckBoxDrawing)display.CaptureDrawing();
+        Assert.That(disabledDrawing.IsChecked, Is.True);
+        Assert.That(disabledDrawing.ChoiceArtwork?.Mark, Is.EqualTo(disabledArtworkMark));
     }
 
     [Test]
@@ -201,6 +244,252 @@ public sealed class GridToolbarKeyboardCoverageTests
 
         Assert.That(coordinator.CaptureKeyboardFocus().Control, Is.SameAs(firstCell));
         Assert.That(grid.SelectedCell, Is.EqualTo((0, 0)));
+    }
+
+    [Test]
+    public void DataGrid_keyed_reveal_uses_the_displayed_clip_under_scale_and_keeps_the_active_draft()
+    {
+        const double scale = 1.5;
+        var root = new UiRoot();
+        var grid = new DataGrid(
+            [new DataGridColumn("First", 120), new DataGridColumn("Second", 120), new DataGridColumn("Third", 120)],
+            []);
+        grid.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(200));
+        grid.SetAllocatedHeight(120);
+        grid.LocalStyle.Set(StyleProperties.Transform,
+            new TransformList(TransformOperation.Scale(scale)));
+        Assert.That(grid.TrySetKeyedRows(Enumerable.Range(0, 30)
+            .Select(index => new DataGridKeyedRow(
+                $"row-{index}", [$"first-{index}", $"second-{index}", $"third-{index}"]))), Is.True);
+
+        root.AddChild(grid);
+        using var coordinator = new ControlCoordinator(
+            root, static () => { }, prepareText: MeasureText, measureText: MeasureMetrics);
+        coordinator.SetKeyboardFocus(true);
+        LogicalBounds viewport = new(0, 0, 200, 120);
+        coordinator.Update(viewport);
+
+        Assert.That(grid.TryGetTestingCell(2, 1, out Control? target, out _), Is.True);
+        Assert.That(target, Is.Not.Null);
+        Assert.That(coordinator.TryGetDisplayPlacement(target!, out LogicalBounds beforeBounds,
+            out LogicalBounds beforeClip, requireEnabled: false), Is.True);
+        double expectedHorizontalOffset = (beforeBounds.Right - beforeClip.Right) / scale;
+        double expectedVerticalOffset = (beforeBounds.Bottom - beforeClip.Bottom) / scale;
+        Assert.That(expectedHorizontalOffset, Is.GreaterThan(0));
+        Assert.That(expectedVerticalOffset, Is.GreaterThan(0));
+
+        Assert.That(grid.SelectCell(0, 0, beginEdit: true), Is.True);
+        TextBox editor = grid.GetFocusCellEditor(0, 0)!;
+        Focus(coordinator, editor);
+        editor.Text = "keep this draft";
+        int selectionStart = editor.SelectionStart;
+        int selectionLength = editor.SelectionLength;
+        var selectionEvents = new List<DataGridSelectionChangedEventArgs>();
+        grid.SelectionChanged += (_, args) => selectionEvents.Add(args);
+
+        Assert.That(grid.TryRevealCell("row-2", 1), Is.True);
+        for (int pass = 0; pass < 4; pass++) coordinator.Update(viewport);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(grid.TestingHorizontalOffset, Is.EqualTo(expectedHorizontalOffset).Within(0.1),
+                "displayed overflow is mapped back to logical scroll units exactly once");
+            Assert.That(grid.TestingVerticalOffset, Is.EqualTo(expectedVerticalOffset).Within(0.1),
+                "displayed overflow is mapped back to logical scroll units exactly once");
+        });
+        Assert.That(grid.TryGetTestingCell(2, 1, out Control? revealedCell, out _), Is.True);
+        Assert.That(revealedCell, Is.Not.Null);
+        Assert.That(coordinator.TryGetDisplayPlacement(revealedCell!, out LogicalBounds afterBounds,
+            out LogicalBounds afterClip, requireEnabled: false), Is.True);
+        Assert.That(afterBounds.X, Is.GreaterThanOrEqualTo(afterClip.X - 0.01));
+        Assert.That(afterBounds.Right, Is.LessThanOrEqualTo(afterClip.Right + 0.01));
+        Assert.That(afterBounds.Y, Is.GreaterThanOrEqualTo(afterClip.Y - 0.01));
+        Assert.That(afterBounds.Bottom, Is.LessThanOrEqualTo(afterClip.Bottom + 0.01));
+        Assert.That(grid.SelectedCell, Is.EqualTo((0, 0)));
+        Assert.That(coordinator.TestingFocusedControl, Is.SameAs(editor));
+        Assert.That(grid.HasPendingEdit, Is.True);
+        Assert.That(grid.TestingDraftText, Is.EqualTo("keep this draft"));
+        Assert.That(editor.SelectionStart, Is.EqualTo(selectionStart));
+        Assert.That(editor.SelectionLength, Is.EqualTo(selectionLength));
+        Assert.That(selectionEvents, Is.Empty);
+
+        double horizontalOffset = grid.TestingHorizontalOffset;
+        double verticalOffset = grid.TestingVerticalOffset;
+        coordinator.Update(viewport);
+        Assert.That(grid.TestingHorizontalOffset, Is.EqualTo(horizontalOffset));
+        Assert.That(grid.TestingVerticalOffset, Is.EqualTo(verticalOffset));
+        Assert.That(grid.HasPendingEdit, Is.True);
+    }
+
+    [TestCase(1, 1)]
+    [TestCase(-1, 2)]
+    public void DataGrid_pending_keyed_reveal_waits_for_the_grid_to_cross_each_host_edge(
+        int direction, int column)
+    {
+        var root = new UiRoot();
+        var grid = new DataGrid(
+            [new DataGridColumn("First", 80), new DataGridColumn("Second", 80),
+                new DataGridColumn("Third", 80), new DataGridColumn("Fourth", 80)],
+            []);
+        grid.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(200));
+        grid.SetAllocatedHeight(120);
+        Assert.That(grid.TrySetKeyedRows(Enumerable.Range(0, 30)
+            .Select(index => new DataGridKeyedRow(
+                $"row-{index}", [$"first-{index}", $"second-{index}", $"third-{index}", $"fourth-{index}"]))), Is.True);
+        root.AddChild(grid);
+        using var coordinator = new ControlCoordinator(
+            root, static () => { }, prepareText: MeasureText, measureText: MeasureMetrics);
+        coordinator.SetKeyboardFocus(true);
+        LogicalBounds viewport = new(0, 0, 200, 120);
+        coordinator.Update(viewport);
+
+        Assert.That(grid.SelectCell(0, 0, beginEdit: true), Is.True);
+        TextBox editor = grid.GetFocusCellEditor(0, 0)!;
+        Focus(coordinator, editor);
+        editor.Text = "keep this draft";
+        int selectionStart = editor.SelectionStart;
+        int selectionLength = editor.SelectionLength;
+        var selectionEvents = new List<DataGridSelectionChangedEventArgs>();
+        grid.SelectionChanged += (_, args) => selectionEvents.Add(args);
+
+        grid.LocalStyle.Set(StyleProperties.Transform, new TransformList(
+            TransformOperation.TranslateX(TransformLength.Pixels(direction * 100))));
+        coordinator.Update(viewport);
+        Assert.That(grid.TryGetTestingCell(2, column, out Control? partialCell, out _), Is.True);
+        Assert.That(partialCell, Is.Not.Null);
+        Assert.That(coordinator.TryGetDisplayPlacement(partialCell!, out LogicalBounds partialBounds,
+            out LogicalBounds partialClip, requireEnabled: false), Is.True);
+        double expectedHorizontalOffset = Math.Max(
+            partialClip.X - partialBounds.X, partialBounds.Right - partialClip.Right);
+        Assert.That(expectedHorizontalOffset, Is.GreaterThan(0));
+
+        grid.LocalStyle.Set(StyleProperties.Transform, new TransformList(
+            TransformOperation.TranslateX(TransformLength.Pixels(direction * 200))));
+        coordinator.Update(viewport);
+        Assert.That(grid.TryRevealCell("row-2", column), Is.True);
+        coordinator.Update(viewport);
+        Assert.That(grid.TestingHorizontalOffset, Is.Zero,
+            "a request waits while its grid is wholly outside the host viewport");
+
+        grid.LocalStyle.Set(StyleProperties.Transform, new TransformList(
+            TransformOperation.TranslateX(TransformLength.Pixels(direction * 100))));
+        for (int pass = 0; pass < 4; pass++) coordinator.Update(viewport);
+
+        Assert.That(grid.TestingHorizontalOffset, Is.EqualTo(expectedHorizontalOffset).Within(0.01));
+        Assert.That(grid.TryGetTestingCell(2, column, out Control? revealedCell, out _), Is.True);
+        Assert.That(revealedCell, Is.Not.Null);
+        Assert.That(coordinator.TryGetDisplayPlacement(revealedCell!, out LogicalBounds bounds,
+            out LogicalBounds clip, requireEnabled: false), Is.True);
+        Assert.That(bounds.X, Is.GreaterThanOrEqualTo(clip.X - 0.01));
+        Assert.That(bounds.Right, Is.LessThanOrEqualTo(clip.Right + 0.01));
+        Assert.That(grid.SelectedCell, Is.EqualTo((0, 0)));
+        Assert.That(coordinator.TestingFocusedControl, Is.SameAs(editor));
+        Assert.That(grid.HasPendingEdit, Is.True);
+        Assert.That(grid.TestingDraftText, Is.EqualTo("keep this draft"));
+        Assert.That(editor.SelectionStart, Is.EqualTo(selectionStart));
+        Assert.That(editor.SelectionLength, Is.EqualTo(selectionLength));
+        Assert.That(selectionEvents, Is.Empty);
+
+        coordinator.Update(viewport);
+        Assert.That(grid.TestingHorizontalOffset, Is.EqualTo(expectedHorizontalOffset).Within(0.01));
+        Assert.That(grid.HasPendingEdit, Is.True);
+    }
+
+    [Test]
+    public void DataGrid_clipped_reveal_settles_when_visible_slice_is_smaller_than_cell()
+    {
+        var root = new UiRoot();
+        var grid = new DataGrid(
+            [new DataGridColumn("First", 80), new DataGridColumn("Second", 80),
+                new DataGridColumn("Third", 80), new DataGridColumn("Fourth", 80)],
+            []);
+        grid.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(200));
+        grid.SetAllocatedHeight(120);
+        Assert.That(grid.TrySetKeyedRows(Enumerable.Range(0, 30)
+            .Select(index => new DataGridKeyedRow(
+                $"row-{index}", [$"first-{index}", $"second-{index}", $"third-{index}", $"fourth-{index}"]))), Is.True);
+        root.AddChild(grid);
+        using var coordinator = new ControlCoordinator(
+            root, static () => { }, prepareText: MeasureText, measureText: MeasureMetrics);
+        coordinator.SetKeyboardFocus(true);
+        LogicalBounds viewport = new(0, 0, 200, 120);
+        coordinator.Update(viewport);
+
+        Assert.That(grid.SelectCell(0, 0, beginEdit: true), Is.True);
+        TextBox editor = grid.GetFocusCellEditor(0, 0)!;
+        Focus(coordinator, editor);
+        editor.Text = "keep this draft";
+        int selectionStart = editor.SelectionStart;
+        int selectionLength = editor.SelectionLength;
+        var selectionEvents = new List<DataGridSelectionChangedEventArgs>();
+        grid.SelectionChanged += (_, args) => selectionEvents.Add(args);
+
+        grid.LocalStyle.Set(StyleProperties.Transform, new TransformList(
+            TransformOperation.TranslateX(TransformLength.Pixels(140))));
+        coordinator.Update(viewport);
+        Assert.That(coordinator.TryGetDisplayPlacement(grid, out LogicalBounds gridBounds,
+            out LogicalBounds gridClip), Is.True);
+        Assert.That(gridBounds.Width, Is.EqualTo(200));
+        Assert.That(gridClip.Width, Is.EqualTo(60));
+
+        Assert.That(grid.TryRevealCell("row-0", 1), Is.True);
+        coordinator.Update(viewport);
+        coordinator.Update(viewport);
+        Assert.That(grid.TestingHorizontalOffset, Is.EqualTo(80).Within(0.01),
+            "align the nearest leading edge when the cell is to the right of the visible slice");
+        coordinator.Update(viewport);
+        Assert.That(grid.TestingHorizontalOffset, Is.EqualTo(80).Within(0.01),
+            "a visible slice contained by the cell must settle on the next pass");
+
+        var horizontalViewport = (ScrollViewport)grid.TestingRowsViewport.Parent!.Parent!;
+        horizontalViewport.ScrollTo(90, horizontalViewport.ScrollOffsetY);
+        coordinator.Update(viewport);
+        double manuallyScrolledOffset = grid.TestingHorizontalOffset;
+        Assert.That(manuallyScrolledOffset, Is.EqualTo(90).Within(0.01));
+        coordinator.Update(viewport);
+        Assert.That(grid.TestingHorizontalOffset, Is.EqualTo(manuallyScrolledOffset).Within(0.01),
+            "a consumed reveal must not override a later manual scroll");
+
+        grid.LocalStyle.Set(StyleProperties.Transform, new TransformList(
+            TransformOperation.TranslateX(TransformLength.Pixels(-140))));
+        coordinator.Update(viewport);
+        Assert.That(coordinator.TryGetDisplayPlacement(grid, out _, out gridClip), Is.True);
+        Assert.That(gridClip.Width, Is.EqualTo(60));
+        Assert.That(coordinator.TryGetCompletedInputScrollState(horizontalViewport,
+            out bool isHorizontalViewport, out LayoutBox horizontalBox, out _,
+            out var horizontalState), Is.True);
+        Assert.That(isHorizontalViewport, Is.True);
+        Assert.That(coordinator.TryGetDisplayPlacement(horizontalViewport,
+            out LogicalBounds horizontalViewportBounds, out LogicalBounds horizontalViewportClip), Is.True);
+        Assert.That(coordinator.TryGetSourceBoundsForOwner(horizontalViewport, horizontalViewportClip,
+            out LogicalBounds horizontalSourceClip), Is.True);
+
+        const double targetColumnStart = 160;
+        const double targetColumnEnd = 240;
+        double visibleStart = horizontalState.OffsetX + horizontalSourceClip.X - horizontalBox.ContentBox.X;
+        double visibleEnd = horizontalState.OffsetX + horizontalSourceClip.Right - horizontalBox.ContentBox.X;
+        Assert.That(targetColumnStart, Is.LessThan(visibleStart));
+        Assert.That(visibleStart, Is.LessThan(targetColumnEnd));
+        Assert.That(targetColumnEnd, Is.LessThan(visibleEnd),
+            "the clipped slice crosses the target cell's trailing edge");
+        Assert.That(visibleEnd - visibleStart, Is.LessThan(horizontalViewportBounds.Width));
+
+        Assert.That(grid.TryRevealCell("row-0", 2), Is.True);
+        for (int pass = 0; pass < 4; pass++) coordinator.Update(viewport);
+        double expectedLeftRevealOffset = targetColumnEnd - horizontalViewportBounds.Width;
+        Assert.That(grid.TestingHorizontalOffset, Is.EqualTo(expectedLeftRevealOffset).Within(0.01),
+            "align the nearest trailing edge when the cell is to the left of the visible slice");
+        coordinator.Update(viewport);
+        Assert.That(grid.TestingHorizontalOffset, Is.EqualTo(expectedLeftRevealOffset).Within(0.01),
+            "the clipped leading edge also settles on the next pass");
+
+        Assert.That(grid.SelectedCell, Is.EqualTo((0, 0)));
+        Assert.That(coordinator.TestingFocusedControl, Is.SameAs(editor));
+        Assert.That(grid.HasPendingEdit, Is.True);
+        Assert.That(grid.TestingDraftText, Is.EqualTo("keep this draft"));
+        Assert.That(editor.SelectionStart, Is.EqualTo(selectionStart));
+        Assert.That(editor.SelectionLength, Is.EqualTo(selectionLength));
+        Assert.That(selectionEvents, Is.Empty);
     }
 
     [Test]
@@ -2772,7 +3061,8 @@ public sealed class GridToolbarKeyboardCoverageTests
             Arrange(120);
             Assert.That(coordinator.HasPlacementForOwner(buttons[0]), Is.True);
             Assert.That(coordinator.HasPlacementForOwner(buttons[2]), Is.False);
-            Assert.That(toolbar.GetOverflowButtons(coordinator.HasPlacementForOwner),
+            Assert.That(toolbar.GetOverflowCommands(coordinator.HasPlacementForOwner, static _ => true)
+                    .Select(command => command.Button),
                 Is.EqualTo(new[] { buttons[2] }));
         }
     }

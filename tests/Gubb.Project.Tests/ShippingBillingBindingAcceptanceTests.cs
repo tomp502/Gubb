@@ -21,6 +21,7 @@ using Gubb.Themes;
 using Gubb.UiPilot.Protocol;
 using Gubb.TextLayout;
 using Gubb.Ui;
+using Gubb.Xaml;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.Emit;
@@ -1118,6 +1119,97 @@ public sealed partial class ShippingBillingBindingAcceptanceTests
         }, fileDropNative: true);
         registration?.Dispose();
         Assert.That(calls, Is.EqualTo(1));
+    }
+
+    [TestCase(false, true)]
+    [TestCase(true, false)]
+    public void File_drop_native_subscription_remains_until_the_last_target_or_fallback_is_removed(
+        bool registerElementFirst, bool removeTargetFirst)
+    {
+        int targetCalls = 0;
+        int fallbackCalls = 0;
+        FileDropTestNativeWindow? native = null;
+        RunActualForm((UiForm)CreateOwnerFixture(), (window, _) =>
+        {
+            Assert.That(window.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
+            Button target = FormInstance(window).Find<Button>("button")!;
+            native = window.GetOpenNativeWindow<FileDropTestNativeWindow>();
+            Assert.That(window.Content.Root.TryGetLayoutBounds(target, out LayoutBox bounds), Is.True);
+            double x = bounds.BorderBox.X + bounds.BorderBox.Width / 2;
+            double y = bounds.BorderBox.Y + bounds.BorderBox.Height / 2;
+
+            IDisposable? targetRegistration = null;
+            IDisposable? fallbackRegistration = null;
+            if (registerElementFirst)
+                targetRegistration = window.RegisterFileDrop(target, _ => targetCalls++);
+            fallbackRegistration = window.RegisterFileDrop(_ => fallbackCalls++);
+            if (!registerElementFirst)
+                targetRegistration = window.RegisterFileDrop(target, _ => targetCalls++);
+            Assert.That(native.FileDropInstallAttempts, Is.EqualTo(1),
+                "The first registration installs the native handler; the second reuses it.");
+            Assert.That(native.FileDropDisconnectCount, Is.Zero);
+
+            Assert.That(native.Offer(Array.Empty<string>(), x, y), Is.True);
+            Assert.That((targetCalls, fallbackCalls), Is.EqualTo((1, 0)),
+                "The element remains the most specific recipient in either registration order.");
+
+            if (removeTargetFirst)
+            {
+                targetRegistration!.Dispose();
+                Assert.That(native.Offer(Array.Empty<string>(), x, y), Is.True);
+                Assert.That((targetCalls, fallbackCalls), Is.EqualTo((1, 1)),
+                    "Removing the element leaves the window fallback connected.");
+                Assert.That(native.FileDropDisconnectCount, Is.Zero);
+                fallbackRegistration!.Dispose();
+            }
+            else
+            {
+                fallbackRegistration!.Dispose();
+                Assert.That(native.Offer(Array.Empty<string>(), x, y), Is.True);
+                Assert.That((targetCalls, fallbackCalls), Is.EqualTo((2, 0)),
+                    "Removing the window fallback leaves the element registration connected.");
+                Assert.That(native.FileDropDisconnectCount, Is.Zero);
+                targetRegistration!.Dispose();
+            }
+
+            Assert.That(native.FileDropDisconnectCount, Is.EqualTo(1),
+                "The last token disconnects the one native handler.");
+            Assert.That(native.Offer(Array.Empty<string>(), x, y), Is.False,
+                "Removing the last token disconnects native delivery.");
+        }, fileDropNative: true);
+        Assert.That(native, Is.Not.Null);
+    }
+
+    [Test]
+    public void File_drop_installation_failure_leaves_no_target_and_a_later_registration_installs_once()
+    {
+        int calls = 0;
+        FileDropTestNativeWindow? native = null;
+        RunActualForm((UiForm)CreateOwnerFixture(), (window, _) =>
+        {
+            Assert.That(window.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
+            Button target = FormInstance(window).Find<Button>("button")!;
+            native = window.GetOpenNativeWindow<FileDropTestNativeWindow>();
+            Assert.That(window.Content.Root.TryGetLayoutBounds(target, out LayoutBox bounds), Is.True);
+            double x = bounds.BorderBox.X + bounds.BorderBox.Width / 2;
+            double y = bounds.BorderBox.Y + bounds.BorderBox.Height / 2;
+
+            native.FailNextFileDropInstall = true;
+            Assert.Throws<InvalidOperationException>(() => window.RegisterFileDrop(target, _ => calls++));
+            Assert.That(native.FileDropInstallAttempts, Is.EqualTo(1));
+            Assert.That(native.FileDropDisconnectCount, Is.EqualTo(1),
+                "The failed native installation is asked to clear any partial handler.");
+            Assert.That(native.Offer(Array.Empty<string>(), x, y), Is.False,
+                "A failed installation leaves no registration able to receive a drop.");
+
+            using IDisposable retry = window.RegisterFileDrop(target, _ => calls++);
+            Assert.That(native.FileDropInstallAttempts, Is.EqualTo(2));
+            Assert.That(native.Offer(Array.Empty<string>(), x, y), Is.True);
+            Assert.That(calls, Is.EqualTo(1));
+            Assert.That(native.Offer(Array.Empty<string>(), x, y), Is.True);
+            Assert.That(calls, Is.EqualTo(2), "One native offer invokes the registered callback once.");
+        }, fileDropNative: true);
+        Assert.That(native, Is.Not.Null);
     }
 
     [TestCase(false)]
@@ -7111,6 +7203,315 @@ public sealed partial class ShippingBillingBindingAcceptanceTests
         Assert.That(frameworkAction, Is.EqualTo("ok"));
     }
 
+    [TestCase(false)]
+    [TestCase(true)]
+    public void Generated_task_command_bindings_follow_cancellation_failure_retry_and_newer_edits(bool xaml)
+    {
+        TaskCommandFixture fixture = CompileTaskCommandFixture(xaml);
+        using PreparedUi prepared = CompiledUiLoader.Prepare(fixture.Description);
+        var form = new GeneratedTaskCommandFixtureForm(prepared.Instance, fixture.Bindings, fixture.Model);
+
+        try
+        {
+            RunActualForm(form, window =>
+            {
+                UiInstance root = FormInstance(window);
+                Button save = root.Find<Button>("save")!;
+                TextBox editor = root.Find<TextBox>("text")!;
+                Label status = root.Find<Label>("status")!;
+                Label busy = root.Find<Label>("busy")!;
+
+                Assert.That(save.IsEnabled, Is.True);
+                Assert.That(busy.HasBindingVisibilityHide, Is.True);
+                Assert.That(window.TryInvoke(save), Is.True);
+                Assert.That(save.IsEnabled, Is.False);
+                Assert.That(busy.HasBindingVisibilityHide, Is.False);
+                Assert.That(status.Text, Is.EqualTo("Saving"));
+                Assert.That((bool)Property(fixture.Model, "IsSaveRunning"), Is.True);
+                Assert.That(save.Command, Is.SameAs(Property(fixture.Model, "SaveCommand")));
+                Assert.That(window.TryInvoke(save), Is.False);
+                Assert.That(Property(fixture.Model, "SaveCount"), Is.EqualTo(1));
+
+                editor.Text = "edited during cancellation";
+                ((TaskCompletionSource<bool>)Property(fixture.Model, "Completion")).SetCanceled();
+                DrainWindowUntil(window, () => !(bool)Property(fixture.Model, "IsSaveRunning"));
+
+                Assert.That(busy.HasBindingVisibilityHide, Is.True);
+                Assert.That(status.Text, Is.EqualTo("Ready"), "Cancellation does not report a save error or success.");
+                Assert.That(save.IsEnabled, Is.True);
+
+                Assert.That(window.TryInvoke(save), Is.True,
+                    "A completed cancellation must not prevent a later command invocation.");
+                Assert.Multiple(() =>
+                {
+                    Assert.That(Property(fixture.Model, "SaveCount"), Is.EqualTo(2));
+                    Assert.That(Property(fixture.Model, "IsSaveRunning"), Is.False);
+                    Assert.That(Property(fixture.Model, "Text"), Is.EqualTo("edited during cancellation"));
+                    Assert.That(Property(fixture.Model, "SavedText"), Is.Empty);
+                    Assert.That(status.Text, Is.EqualTo("Ready"));
+                    Assert.That(save.IsEnabled, Is.True);
+                    Assert.That(busy.HasBindingVisibilityHide, Is.True);
+                });
+
+                SetProperty(fixture.Model, "Completion", NewTaskCompletion());
+                Assert.That(window.TryInvoke(save), Is.True);
+                Assert.That(busy.HasBindingVisibilityHide, Is.False);
+                editor.Text = "newer edit after the save started";
+                ((TaskCompletionSource<bool>)Property(fixture.Model, "Completion"))
+                    .SetException(new IOException("expected write failure"));
+                DrainWindowUntil(window, () => !(bool)Property(fixture.Model, "IsSaveRunning"));
+
+                Assert.That(status.Text, Is.EqualTo("Expected save failure"));
+                Assert.That(busy.HasBindingVisibilityHide, Is.True);
+                Assert.That(save.IsEnabled, Is.True, "The app handled the expected error, so the command can be retried.");
+
+                SetProperty(fixture.Model, "Completion", NewTaskCompletion());
+                Assert.That(window.TryInvoke(save), Is.True);
+                Assert.That(busy.HasBindingVisibilityHide, Is.False);
+                editor.Text = "edit after the saved snapshot";
+                ((TaskCompletionSource<bool>)Property(fixture.Model, "Completion")).SetResult(true);
+                DrainWindowUntil(window, () => !(bool)Property(fixture.Model, "IsSaveRunning"));
+
+                Assert.Multiple(() =>
+                {
+                    Assert.That(Property(fixture.Model, "Text"), Is.EqualTo("edit after the saved snapshot"));
+                    Assert.That(Property(fixture.Model, "SavedText"), Is.EqualTo("newer edit after the save started"));
+                    Assert.That(Property(fixture.Model, "CanSave"), Is.True,
+                        "A later edit remains dirty after the captured save succeeds.");
+                    Assert.That(Property(fixture.Model, "SaveCount"), Is.EqualTo(4));
+                    Assert.That(Property(fixture.Model, "IsSaveRunning"), Is.False);
+                    Assert.That(status.Text, Is.EqualTo("Saved"));
+                    Assert.That(save.IsEnabled, Is.True);
+                    Assert.That(busy.HasBindingVisibilityHide, Is.True);
+                });
+
+                SetProperty(fixture.Model, "Completion", NewTaskCompletion());
+                Assert.That(window.TryInvoke(save), Is.True);
+                Assert.That(status.Text, Is.EqualTo("Saving"));
+                form.Detach();
+                Assert.That(save.Command, Is.Null);
+
+                ((TaskCompletionSource<bool>)Property(fixture.Model, "Completion")).SetResult(true);
+                DrainWindowUntil(window, () => !(bool)Property(fixture.Model, "IsSaveRunning"));
+
+                Assert.Multiple(() =>
+                {
+                    Assert.That(save.Command, Is.Null);
+                    Assert.That(status.Text, Is.EqualTo("Saving"), "The detached binding must not update its old controls.");
+                    Assert.That(Property(fixture.Model, "SavedText"), Is.EqualTo("edit after the saved snapshot"));
+                    Assert.That(Property(fixture.Model, "IsSaveRunning"), Is.False);
+                });
+            });
+        }
+        finally
+        {
+            form.Detach();
+        }
+    }
+
+    [Test]
+    public void Hosted_task_command_failures_reach_the_context_once_and_stop_later_callbacks()
+    {
+        TaskCommandFixture immediateFixture = CompileTaskCommandFixture(xaml: false);
+        using PreparedUi immediatePrepared = CompiledUiLoader.Prepare(immediateFixture.Description);
+        var immediateForm = new GeneratedTaskCommandFixtureForm(immediatePrepared.Instance,
+            immediateFixture.Bindings, immediateFixture.Model);
+        Exception immediateError = (Exception)Property(immediateFixture.Model, "ImmediateError");
+        int immediateLaterContextCalls = 0;
+
+        Exception immediateFailure;
+        try
+        {
+            immediateFailure = Assert.Catch<Exception>(() => RunActualForm(immediateForm, (window, _) =>
+            {
+                SynchronizationContext.Current!.Post(_ => immediateLaterContextCalls++, null);
+                Button immediate = FormInstance(window).Find<Button>("immediate")!;
+                window.TryInvoke(immediate);
+            }, captureNativeFailures: true))!;
+        }
+        finally
+        {
+            immediateForm.Detach();
+        }
+
+        Assert.That(CountExceptionIdentity(immediateFailure, immediateError), Is.EqualTo(1));
+        Assert.That(Property(immediateFixture.Model, "IsFailImmediatelyRunning"), Is.False);
+        Assert.That(immediateLaterContextCalls, Is.Zero);
+
+        using PreparedUi delayedPrepared = CompiledUiLoader.Prepare(immediateFixture.Description);
+        var delayedForm = new GeneratedTaskCommandFixtureForm(delayedPrepared.Instance,
+            immediateFixture.Bindings, immediateFixture.Model);
+        Exception delayedError = (Exception)Property(immediateFixture.Model, "DelayedError");
+        int laterContextCalls = 0;
+        int laterWindowCalls = 0;
+
+        Exception delayedFailure;
+        try
+        {
+            delayedFailure = Assert.Catch<Exception>(() => RunActualForm(delayedForm, (window, drainPosted) =>
+            {
+                Button delayed = FormInstance(window).Find<Button>("delayed")!;
+                Assert.That(window.TryInvoke(delayed), Is.True);
+                Assert.That(delayed.Command!.CanExecute(null), Is.False,
+                    "The generated command is unavailable while its own operation is running.");
+
+                TestNativeWindow native = window.GetOpenNativeWindow<TestNativeWindow>();
+                CompleteFromWorker((TaskCompletionSource<bool>)Property(immediateFixture.Model, "Completion"), true);
+                DrainWindowUntil(window, () => !(bool)Property(immediateFixture.Model, "IsFailLaterRunning"));
+                Assert.That(delayed.Command!.CanExecute(null), Is.True);
+                Assert.That(SpinWait.SpinUntil(() => native.HasPendingContextPosts, TimeSpan.FromSeconds(5)), Is.True,
+                    "The completed command posts its fault to the live context after its awaited work faults.");
+
+                SynchronizationContext.Current!.Post(_ => laterContextCalls++, null);
+                Assert.That(window.Posts.TryPost(() => laterWindowCalls++), Is.True);
+                _ = drainPosted();
+            }, captureNativeFailures: true))!;
+        }
+        finally
+        {
+            delayedForm.Detach();
+        }
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(CountExceptionIdentity(delayedFailure, delayedError), Is.EqualTo(1));
+            Assert.That(Property(immediateFixture.Model, "IsFailLaterRunning"), Is.False);
+            Assert.That(laterContextCalls, Is.Zero, "The failing context callback retires the later callbacks in its batch.");
+            Assert.That(laterWindowCalls, Is.Zero, "Window posts do not run after the live context reports the failure.");
+        });
+    }
+
+    private static TaskCompletionSource<bool> NewTaskCompletion() =>
+        new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+    private static TaskCommandFixture CompileTaskCommandFixture(bool xaml)
+    {
+        const string html = "<div id=\"form\" data-gubb-model=\"Samples.SaveModel\"><input id=\"text\" type=\"text\" data-gubb-bind-value=\"Text\" data-gubb-bind-mode=\"two-way\" /><button id=\"save\" data-gubb-bind-command=\"SaveCommand\" data-gubb-bind-enabled=\"CanSave\">Save</button><button id=\"immediate\" data-gubb-bind-command=\"FailImmediatelyCommand\">Immediate failure</button><button id=\"delayed\" data-gubb-bind-command=\"FailLaterCommand\">Delayed failure</button><label id=\"busy\" data-gubb-bind-visible=\"IsSaveRunning\">Saving</label><label id=\"status\" data-gubb-bind-text=\"Status\">Ready</label></div>";
+        string directory = Path.Combine(Path.GetTempPath(), "gubb-task-command-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(directory);
+
+        try
+        {
+            string sourcePath = Path.Combine(directory, xaml ? "form.xaml" : "form.html");
+            HtmlBindingPlan? plan = null;
+            CompiledUiDescription description;
+
+            if (xaml)
+            {
+                File.WriteAllText(sourcePath, """
+                    <View xmlns="urn:gubb" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" x:Name="form" Model="Samples.SaveModel">
+                      <TextBox x:Name="text" BindValue="Text" BindMode="two-way" />
+                      <Button x:Name="save" Text="Save" BindCommand="SaveCommand" BindIsEnabled="CanSave" />
+                      <Button x:Name="immediate" Text="Immediate failure" BindCommand="FailImmediatelyCommand" />
+                      <Button x:Name="delayed" Text="Delayed failure" BindCommand="FailLaterCommand" />
+                      <Label x:Name="busy" Text="Saving" BindVisible="IsSaveRunning" />
+                      <Label x:Name="status" Text="Ready" BindText="Status" />
+                    </View>
+                    """);
+                description = XamlUiCompiler.CompileRelativeXamlFile(sourcePath, "form.xaml", includeSourceMap: false,
+                    projectRoot: directory, bindings: observed => plan = observed).Description;
+            }
+            else
+            {
+                description = HtmlUiCompiler.CompileWithBindings(html, "form.html", includeSourceMap: false,
+                    bindings: observed => plan = observed);
+            }
+
+            const string modelSource = """
+            using System;
+            using System.IO;
+            using System.Threading.Tasks;
+            using Gubb.Notifications;
+            namespace Samples;
+            [NotifyChanges]
+            public partial class SaveModel
+            {
+                public SaveModel()
+                {
+                    Text = "draft";
+                    SavedText = string.Empty;
+                    Error = "Ready";
+                }
+
+                [Notify] public partial string Text { get; set; }
+                [Notify] public partial string SavedText { get; set; }
+                [Notify] public partial string Error { get; set; }
+                public TaskCompletionSource<bool> Completion { get; set; } = NewCompletion();
+                public int SaveCount { get; private set; }
+                public Exception ImmediateError { get; } = new InvalidOperationException("Immediate command failure.");
+                public Exception DelayedError { get; } = new InvalidOperationException("Delayed command failure.");
+
+                [DependsOn(nameof(IsSaveRunning), nameof(Text), nameof(SavedText))]
+                public bool CanSave => !IsSaveRunning && Text != SavedText;
+
+                [DependsOn(nameof(IsSaveRunning), nameof(Error))]
+                public string Status => IsSaveRunning ? "Saving" : Error;
+
+                [Command(CanExecute = nameof(CanSave))]
+                private async Task Save()
+                {
+                    string text = Text;
+                    SaveCount++;
+                    try
+                    {
+                        await Completion.Task;
+                        SavedText = text;
+                        Error = "Saved";
+                    }
+                    catch (IOException)
+                    {
+                        Error = "Expected save failure";
+                    }
+                }
+
+                [Command]
+                private Task FailImmediately() => Task.FromException(ImmediateError);
+
+                [Command]
+                private async Task FailLater()
+                {
+                    await Completion.Task;
+                    throw DelayedError;
+                }
+
+                public static TaskCompletionSource<bool> NewCompletion() =>
+                    new(TaskCreationOptions.RunContinuationsAsynchronously);
+            }
+            """;
+            string generatedBindings = plan!.GenerateCSharp("Samples.CommandBindings");
+            MetadataReference[] references = ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!)
+                .Split(Path.PathSeparator)
+                .Append(typeof(UiForm).Assembly.Location)
+                .Append(typeof(HtmlUiCompiler).Assembly.Location)
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .Select(path => MetadataReference.CreateFromFile(path))
+                .ToArray();
+            var parseOptions = new CSharpParseOptions(LanguageVersion.Preview);
+            SyntaxTree[] trees = [CSharpSyntaxTree.ParseText(modelSource, parseOptions),
+                CSharpSyntaxTree.ParseText(generatedBindings, parseOptions)];
+            CSharpCompilation compilation = CSharpCompilation.Create("TaskCommandFixture_" + Guid.NewGuid().ToString("N"),
+                trees, references, new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary,
+                    nullableContextOptions: NullableContextOptions.Enable));
+            GeneratorDriver driver = CSharpGeneratorDriver.Create([new NotifyChangesGenerator().AsSourceGenerator()],
+                parseOptions: parseOptions);
+            driver = driver.RunGeneratorsAndUpdateCompilation(compilation, out var generatedCompilation, out _);
+            using var image = new MemoryStream();
+            EmitResult emitted = generatedCompilation.Emit(image);
+            Assert.That(emitted.Success, Is.True, string.Join(Environment.NewLine,
+                emitted.Diagnostics.Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error)));
+            image.Position = 0;
+            Assembly assembly = Assembly.Load(image.ToArray());
+            Type modelType = assembly.GetType("Samples.SaveModel", throwOnError: true)!;
+            Type bindings = assembly.GetType("Samples.CommandBindings", throwOnError: true)!;
+            object model = Activator.CreateInstance(modelType)!;
+            return new TaskCommandFixture(description, bindings, model);
+        }
+        finally
+        {
+            Directory.Delete(directory, recursive: true);
+        }
+    }
+
     private static Assembly CompileSample()
     {
         string sampleDirectory = Path.GetFullPath(Path.Combine(TestContext.CurrentContext.TestDirectory,
@@ -7755,6 +8156,36 @@ public sealed partial class ShippingBillingBindingAcceptanceTests
         else if (exception.InnerException is { } inner)
         {
             foreach (Exception nested in EnumerateExceptions(inner)) yield return nested;
+        }
+    }
+
+    private sealed record TaskCommandFixture(CompiledUiDescription Description, Type Bindings, object Model);
+
+    private sealed class GeneratedTaskCommandFixtureForm : UiForm
+    {
+        private readonly Type _bindings;
+        private readonly object _model;
+
+        internal GeneratedTaskCommandFixtureForm(UiInstance instance, Type bindings, object model)
+            : base(new UiWindowOptions("Generated Task command", 360, 200), () => instance)
+        {
+            _bindings = bindings;
+            _model = model;
+        }
+
+        internal IDisposable? Attachment { get; private set; }
+
+        protected override void OnLoad(UiWindow window)
+        {
+            MethodInfo attach = _bindings.GetMethods(BindingFlags.Static | BindingFlags.NonPublic)
+                .Single(method => method.Name == "Attach" && method.GetParameters().Length == 2);
+            Attachment = (IDisposable)attach.Invoke(null, [FormInstance(window), _model])!;
+        }
+
+        internal void Detach()
+        {
+            Attachment?.Dispose();
+            Attachment = null;
         }
     }
 

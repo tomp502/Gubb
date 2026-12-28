@@ -172,6 +172,9 @@ internal sealed partial class X11GubbTestSession(Stream pipe, uint processId, st
         TestingX11InputReceipt motion = await WaitForPointerMotionAsync(id, window, element, geometry,
             targetRootX, targetRootY, inputSequence, attempt, token).ConfigureAwait(false);
         inputSequence = motion.Sequence;
+        int clickRootX = motion.RootX!.Value;
+        int clickRootY = motion.RootY!.Value;
+        Update(attempt, step => step with { ScreenHitX = clickRootX, ScreenHitY = clickRootY });
 
         var initial = new GubbTestX11Input("unconfirmed", inputSequence, 0x110,
             ToEvent(motion), Array.Empty<GubbTestX11Event>());
@@ -184,7 +187,7 @@ internal sealed partial class X11GubbTestSession(Stream pipe, uint processId, st
         }
 
         TestingX11InputReceipt[] buttonEvents = await WaitForButtonClickAsync(window, geometry,
-            targetRootX, targetRootY, inputSequence, attempt, token, requireMenuHeader).ConfigureAwait(false);
+            clickRootX, clickRootY, inputSequence, attempt, token, requireMenuHeader).ConfigureAwait(false);
         GubbTestX11Input evidence = initial with
         {
             Status = "confirmed",
@@ -366,9 +369,12 @@ internal sealed partial class X11GubbTestSession(Stream pipe, uint processId, st
         TestingElement expectedElement, TestingX11Geometry expectedGeometry, int targetRootX, int targetRootY, long afterSequence,
         ActionAttempt attempt, CancellationToken token)
     {
+        double requestedContentX = targetRootX - expectedGeometry.WindowRootX - expectedWindow.ContentX;
+        double requestedContentY = targetRootY - expectedGeometry.WindowRootY - expectedWindow.ContentY;
+
         while (true)
         {
-            TestingObservation observation = await ObserveAsync(new TestingRequest(id)
+            TestingObservation observation = await ObserveTargetAsync(new TestingRequest(id, requestedContentX, requestedContentY)
             {
                 AfterInputSequence = afterSequence
             }, attempt, token, recordText: false).ConfigureAwait(false);
@@ -382,24 +388,10 @@ internal sealed partial class X11GubbTestSession(Stream pipe, uint processId, st
                 continue;
             }
 
-            if (observation is not
-                {
-                    Status: "ok",
-                    Window: { Host: "X11", KeyboardFocused: true, InputBlocked: false } window,
-                    Element: { Enabled: true, Visible: true } element,
-                    X11: { KeyboardFocused: true, Geometry: { } geometry,
-                        Input: { Status: "ok" } inputBatch }
-                } || window.Id != expectedWindow.Id || window.Handle != expectedWindow.Handle ||
-                geometry != expectedGeometry ||
-                window.Revision != expectedWindow.Revision || element.Id != expectedElement.Id ||
-                element.Kind != expectedElement.Kind || element.Scope != expectedElement.Scope ||
-                element.MenuBarHeader != expectedElement.MenuBarHeader ||
-                element.MenuBarRegistrationId != expectedElement.MenuBarRegistrationId ||
-                element.MenuBarAttachment != expectedElement.MenuBarAttachment ||
-                element.Left != expectedElement.Left || element.Top != expectedElement.Top ||
-                element.Width != expectedElement.Width || element.Height != expectedElement.Height ||
-                element.HitX != expectedElement.HitX || element.HitY != expectedElement.HitY)
+            if (!IsSamePointerTarget(observation, expectedWindow, expectedElement, expectedGeometry))
                 throw new InvalidOperationException("The selected X11 target or committed window changed during pointer motion; no click was sent.");
+
+            TestingX11InputBatch inputBatch = observation.X11!.Input!;
 
             if (observation.X11 is not { PointerRootX: int currentRootX, PointerRootY: int currentRootY } ||
                 Math.Abs(currentRootX - targetRootX) > 1 || Math.Abs(currentRootY - targetRootY) > 1)
@@ -414,16 +406,65 @@ internal sealed partial class X11GubbTestSession(Stream pipe, uint processId, st
                 .LastOrDefault();
             if (motion is { } current)
             {
-                if (!MatchesPointerPoint(current, expectedGeometry, targetRootX, targetRootY))
+                if (!MatchesPointerPixel(current, expectedGeometry, currentRootX, currentRootY))
                 {
                     await Task.Delay(ObservationInterval, token).ConfigureAwait(false);
                     continue;
                 }
+
+                if (currentRootX == targetRootX && currentRootY == targetRootY)
+                {
+                    if (observation.Element is { HitX: double hitX, HitY: double hitY } &&
+                        hitX == requestedContentX && hitY == requestedContentY)
+                        return current;
+
+                    throw new InvalidOperationException("The requested X11 pointer pixel no longer hits the selected element; no click was sent.");
+                }
+
+                double actualContentX = currentRootX - expectedGeometry.WindowRootX - expectedWindow.ContentX;
+                double actualContentY = currentRootY - expectedGeometry.WindowRootY - expectedWindow.ContentY;
+                TestingObservation actualHit = await ObserveTargetAsync(new TestingRequest(id, actualContentX, actualContentY)
+                {
+                    AfterInputSequence = current.Sequence
+                }, attempt, token, recordText: false).ConfigureAwait(false);
+
+                if (!IsSamePointerTarget(actualHit, expectedWindow, expectedElement, expectedGeometry) ||
+                    actualHit.Element is not { HitX: double actualHitX, HitY: double actualHitY } ||
+                    actualHit.X11 is not { PointerRootX: int pinnedRootX, PointerRootY: int pinnedRootY } ||
+                    actualHitX != actualContentX || actualHitY != actualContentY ||
+                    pinnedRootX != currentRootX || pinnedRootY != currentRootY)
+                    throw new InvalidOperationException("The actual rounded X11 pointer pixel no longer hits the selected element; no click was sent.");
+
                 return current;
             }
 
             await Task.Delay(ObservationInterval, token).ConfigureAwait(false);
         }
+    }
+
+    private static bool IsSamePointerTarget(TestingObservation observation, TestingWindow expectedWindow,
+        TestingElement expectedElement, TestingX11Geometry expectedGeometry)
+    {
+        if (observation is not
+            {
+                Status: "ok",
+                Window: { Host: "X11", KeyboardFocused: true, InputBlocked: false } window,
+                Element: { Enabled: true, Visible: true } element,
+                X11: { KeyboardFocused: true, Geometry: { } geometry, Input: { Status: "ok" } }
+            })
+            return false;
+
+        bool sameWindow = window.Id == expectedWindow.Id && window.Handle == expectedWindow.Handle &&
+            window.Revision == expectedWindow.Revision && geometry == expectedGeometry;
+        bool sameElement = element.Id == expectedElement.Id && element.Kind == expectedElement.Kind &&
+            element.Scope == expectedElement.Scope && element.Left == expectedElement.Left &&
+            element.Top == expectedElement.Top && element.Width == expectedElement.Width &&
+            element.Height == expectedElement.Height;
+        bool sameMenu = element.MenuBarHeader == expectedElement.MenuBarHeader &&
+            element.MenuBarRegistrationId == expectedElement.MenuBarRegistrationId &&
+            element.MenuBarAttachment == expectedElement.MenuBarAttachment;
+
+        return sameWindow && sameElement && sameMenu;
     }
 
     private async Task<TestingX11InputReceipt[]> WaitForButtonClickAsync(TestingWindow expectedWindow,
@@ -449,21 +490,29 @@ internal sealed partial class X11GubbTestSession(Stream pipe, uint processId, st
                     Window: { Host: "X11", KeyboardFocused: true } window,
                     X11: { PointerInside: true, KeyboardFocused: true, Geometry: { } geometry,
                         Input: { Status: "ok" } inputBatch }
-                } || window.Id != expectedWindow.Id || window.Handle != expectedWindow.Handle ||
-                window.InputBlocked && !openingMenu)
+                } || window.Id != expectedWindow.Id || window.Handle != expectedWindow.Handle)
                 throw new InvalidOperationException("The authenticated X11 window lost focus or changed during click delivery.");
             if (geometry != expectedGeometry)
                 throw new InvalidOperationException("The X11 window or display geometry changed during click delivery.");
 
             TestingX11InputReceipt[] buttonEvents = inputBatch.Receipts.Where(receipt =>
                 receipt.Kind == "pointer-button" && receipt.WindowId == nativeWindowId &&
-                receipt.InputCode == 0x110 && MatchesPointerPoint(receipt, expectedGeometry, targetRootX, targetRootY))
+                receipt.InputCode == 0x110 && MatchesPointerPixel(receipt, expectedGeometry, targetRootX, targetRootY))
                 .ToArray();
             if (buttonEvents.Length >= 2)
             {
                 TestingX11InputReceipt[] click = buttonEvents.TakeLast(2).ToArray();
-                if (click[0].Down != true || click[1].Down != false)
+                if (click[0].Down != true || click[1].Down != false || click[0].Sequence >= click[1].Sequence)
                     throw new InvalidOperationException("The X11 server did not report a complete left-button click.");
+
+                if (window.InputBlocked && !openingMenu)
+                {
+                    if (buttonEvents.Length != 2)
+                        throw new InvalidOperationException("The blocked X11 opener received more than one left-button click pair.");
+                    await RequirePublicAnchoredPopupAsync(expectedWindow, expectedGeometry,
+                        attempt, token).ConfigureAwait(false);
+                }
+
                 return click;
             }
 
@@ -474,8 +523,41 @@ internal sealed partial class X11GubbTestSession(Stream pipe, uint processId, st
             }
             if (buttonEvents.Length != 0)
                 throw new InvalidOperationException("The X11 server reported only part of the left-button click.");
+            if (window.InputBlocked && !openingMenu)
+                throw new InvalidOperationException("The X11 window blocked input before the click's left-button press was observed.");
 
             await Task.Delay(ObservationInterval, token).ConfigureAwait(false);
+        }
+    }
+
+    private async Task RequirePublicAnchoredPopupAsync(TestingWindow expectedWindow,
+        TestingX11Geometry expectedGeometry, ActionAttempt attempt, CancellationToken token)
+    {
+        while (true)
+        {
+            TestingObservation observation = await ObserveAsync(new TestingRequest
+            {
+                AnchoredPopupRootIdentity = 0
+            }, attempt, token, recordText: false).ConfigureAwait(false);
+
+            if (observation.Status == "not-ready" && observation.LayoutWaitAllowed == true)
+            {
+                ValidateX11LayoutWait(observation, null, expectedWindow.Id);
+                await Task.Delay(ObservationInterval, token).ConfigureAwait(false);
+                continue;
+            }
+
+            if (observation is
+                {
+                    Status: "ok",
+                    Window: { Host: "X11", Handle: 0, KeyboardFocused: true, InputBlocked: false } window,
+                    AnchoredPopupRootIdentity: > 0,
+                    X11: { KeyboardFocused: true, Geometry: { } geometry } x11
+                } && window.Id == expectedWindow.Id && x11.WindowId == nativeWindowId &&
+                geometry == expectedGeometry)
+                return;
+
+            throw new InvalidOperationException("The X11 click blocked its owner without opening a current public anchored popup.");
         }
     }
 
@@ -485,7 +567,7 @@ internal sealed partial class X11GubbTestSession(Stream pipe, uint processId, st
     {
         while (true)
         {
-            TestingObservation observation = await ObserveAsync(new TestingRequest
+            TestingObservation observation = await ObserveTargetAsync(new TestingRequest
             {
                 AfterInputSequence = null
             }, attempt, token, recordText: false).ConfigureAwait(false);
@@ -540,8 +622,10 @@ internal sealed partial class X11GubbTestSession(Stream pipe, uint processId, st
             input.Press(inputCodes, (attempted, inserted) => RecordInsertion(attempt, attempted, inserted));
         }
 
+        bool allowVerifiedPopupRetirement = attempt.AnchoredPopupRootIdentity is > 0 &&
+            key is GubbTestKey.Space or GubbTestKey.Escape;
         TestingX11InputReceipt[] receipts = await WaitForKeyPressAsync(mapping, resolved.Modifier, afterSequence,
-            attempt, token).ConfigureAwait(false);
+            attempt, token, allowVerifiedRetiredPopup: allowVerifiedPopupRetirement).ConfigureAwait(false);
         Update(attempt, step => step with
         {
             Phase = "complete",
@@ -551,7 +635,7 @@ internal sealed partial class X11GubbTestSession(Stream pipe, uint processId, st
 
     private async Task<TestingX11InputReceipt[]> WaitForKeyPressAsync(TestingX11KeyMapping mapping,
         TestingX11KeyMapping? modifier, long afterSequence, ActionAttempt attempt, CancellationToken token,
-        TestingMenuSnapshot? dismissingMenu = null)
+        TestingMenuSnapshot? dismissingMenu = null, bool allowVerifiedRetiredPopup = false)
     {
         (uint NativeCode, uint InputCode, bool Down)[] expectedEvents = modifier is { } shift
             ? [(shift.NativeCode, shift.InputCode, true),
@@ -569,7 +653,8 @@ internal sealed partial class X11GubbTestSession(Stream pipe, uint processId, st
         };
         while (true)
         {
-            TestingObservation observation = await ObserveAsync(request, attempt, token, recordText: false)
+            TestingObservation observation = await ObserveAsync(request, attempt, token, recordText: false,
+                    allowVerifiedRetiredPopup: allowVerifiedRetiredPopup)
                 .ConfigureAwait(false);
 
             if (observation.Status == "not-ready" && observation.LayoutWaitAllowed == true)
@@ -579,12 +664,13 @@ internal sealed partial class X11GubbTestSession(Stream pipe, uint processId, st
                 continue;
             }
 
+            bool retiredPopup = observation.Status == "retired-popup" && allowVerifiedRetiredPopup &&
+                attempt.AnchoredPopupRootIdentity is > 0;
             if (observation is not
                 {
-                    Status: "ok",
                     Window: { Host: "X11", Handle: 0, KeyboardFocused: true } window,
                     X11: { KeyboardFocused: true, Input: { Status: "ok" } inputBatch }
-                } || window.Id != windowId)
+                } || window.Id != windowId || observation.Status != "ok" && !retiredPopup)
                 throw new InvalidOperationException("The authenticated X11 window lost keyboard focus or changed during key delivery.");
 
             TestingX11InputReceipt[] keyEvents = inputBatch.Receipts.Where(receipt =>
@@ -612,6 +698,9 @@ internal sealed partial class X11GubbTestSession(Stream pipe, uint processId, st
                         key[index].Down != expectedEvents[index].Down)
                         throw new InvalidOperationException("The X11 server did not report the selected active-layout key sequence.");
                 }
+                if (retiredPopup && (window.InputBlocked || keyEvents.Length != expectedEvents.Length ||
+                    inputBatch.Receipts.Count(receipt => receipt.Kind == "keyboard-key") != expectedEvents.Length))
+                    throw new InvalidOperationException("The X11 popup retired without one complete, unblocked key press and release.");
                 return key;
             }
 
@@ -623,10 +712,13 @@ internal sealed partial class X11GubbTestSession(Stream pipe, uint processId, st
     {
         while (true)
         {
-            TestingObservation observation = await ObserveAsync(new TestingRequest
+            TestingRequest request = new()
             {
                 X11KeyboardProtocol = TestingProtocol.X11KeyboardProtocolName
-            }, attempt, token, recordText: false).ConfigureAwait(false);
+            };
+            TestingObservation observation = attempt is null
+                ? await ObserveAsync(request, null, token, recordText: false).ConfigureAwait(false)
+                : await ObserveTargetAsync(request, attempt, token, recordText: false).ConfigureAwait(false);
             if (observation is
                 {
                     Status: "ok",
@@ -722,10 +814,16 @@ internal sealed partial class X11GubbTestSession(Stream pipe, uint processId, st
     private async Task TypeTextCoreAsync(string? id, string text, ActionAttempt attempt, CancellationToken token)
     {
         TestingObservation initial = await ObserveKeyboardReadyAsync(id, attempt, token).ConfigureAwait(false);
-        if (id is not null && initial.Element is not { Kind: "TextBox" or "TextEditor", Enabled: true, Visible: true, Focused: true } element)
-            throw new InvalidOperationException("Typing requires the exact enabled, visible TextBox or TextEditor to have focus.");
+        string? targetKind = null;
+        if (id is not null || attempt.ExactTarget is not null)
+        {
+            if (initial.Element is not { Kind: "TextBox" or "TextEditor", Enabled: true, Visible: true, Focused: true } element)
+                throw new InvalidOperationException("Typing requires the exact enabled, visible TextBox or TextEditor to have focus.");
+            if (id is not null && element.Id != id)
+                throw new InvalidOperationException("Typing requires the exact enabled, visible TextBox or TextEditor to have focus.");
 
-        string? targetKind = id is null ? null : initial.Element!.Kind;
+            targetKind = element.Kind;
+        }
         if (targetKind is not null)
             initial = await ObserveKeyboardReadyAsync(id, attempt, token, targetKind).ConfigureAwait(false);
         TestingControlState? expectedControlState = targetKind == "TextBox"
@@ -810,7 +908,7 @@ internal sealed partial class X11GubbTestSession(Stream pipe, uint processId, st
                 TextEditorScrollProtocol = textTargetKind == "TextEditor"
                     ? TestingProtocol.TextEditorScrollDriverProtocolName : null
             };
-            TestingObservation observation = await ObserveAsync(request, attempt, token, recordText: false).ConfigureAwait(false);
+            TestingObservation observation = await ObserveTargetAsync(request, attempt, token, recordText: false).ConfigureAwait(false);
             if (observation is
                 {
                     Status: "ok",
@@ -819,10 +917,13 @@ internal sealed partial class X11GubbTestSession(Stream pipe, uint processId, st
                 } && window.Id == windowId)
             {
                 RequireNoActiveModifiers(keyboard);
-                if (id is not null)
+                if (textTargetKind is not null)
                 {
-                    if (observation.Element is not { Enabled: true, Visible: true, Focused: true } element ||
-                        element.Id != id || element.Kind is not ("TextBox" or "TextEditor"))
+                    if (observation.Element is not { Enabled: true, Visible: true, Focused: true } element)
+                        throw new InvalidOperationException("The exact X11 text target is no longer the focused enabled control.");
+                    if (id is not null && element.Id != id)
+                        throw new InvalidOperationException("The exact X11 text target is no longer the focused enabled control.");
+                    if (element.Kind is not ("TextBox" or "TextEditor"))
                         throw new InvalidOperationException("The exact X11 text target is no longer the focused enabled control.");
                     if (textTargetKind == "TextBox")
                     {
@@ -939,6 +1040,11 @@ internal sealed partial class X11GubbTestSession(Stream pipe, uint processId, st
         Math.Abs(actualRootX - rootX) <= 1 && Math.Abs(actualRootY - rootY) <= 1 &&
         Math.Abs(actualWindowX - (rootX - geometry.WindowRootX)) <= 1 &&
         Math.Abs(actualWindowY - (rootY - geometry.WindowRootY)) <= 1;
+
+    private static bool MatchesPointerPixel(TestingX11InputReceipt receipt,
+        TestingX11Geometry geometry, int rootX, int rootY) =>
+        receipt.RootX == rootX && receipt.RootY == rootY &&
+        receipt.WindowX == rootX - geometry.WindowRootX && receipt.WindowY == rootY - geometry.WindowRootY;
 
     private static GubbTestX11Event ToEvent(TestingX11InputReceipt receipt) =>
         new(receipt.Sequence, receipt.Kind, receipt.WindowId, receipt.NativeCode, receipt.InputCode,

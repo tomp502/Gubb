@@ -112,7 +112,16 @@ internal sealed class CpuRenderSession : IUiRenderSession, IUiDirectRenderSessio
     internal CpuRenderSession(ICpuPresenter presenter)
     {
         _presenter = presenter ?? throw new ArgumentNullException(nameof(presenter));
-        _text = new PortableTextPreparation();
+        try
+        {
+            _text = new PortableTextPreparation();
+        }
+        catch (Exception setupError)
+        {
+            try { _presenter.Dispose(); }
+            catch (Exception disposeError) { throw new AggregateException(setupError, disposeError); }
+            throw;
+        }
     }
 
     bool IUiRenderSession.ReplacesWholeSurfaceIndependentlyOfPaintClip => false;

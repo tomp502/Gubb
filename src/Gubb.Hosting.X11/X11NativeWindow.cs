@@ -166,6 +166,7 @@ internal sealed class X11NativeWindow : IUiNativeWindow, IUiNativeClipboard, IUi
 
     public void ReleaseContentPointerCapture() => Xcb.UngrabPointer(_context.Connection);
     public void CaptureCallbackError(Exception error) => _client.CaptureNativeFailure(error);
+    public void PrepareWindowMinimumContentSizeChange() => UpdateMinimumSizeHints();
     internal void RunPosted() => _posts.RunBatch(_client.RunPosted);
     internal void AcknowledgePostWake() => _posts.AcknowledgeWake(static () => { });
 
@@ -198,15 +199,15 @@ internal sealed class X11NativeWindow : IUiNativeWindow, IUiNativeClipboard, IUi
     public void Destroy()
     {
         if (_destroyed) return;
-        _destroyed = true;
         _posts.Stop();
+        if (_window != 0)
+        {
+            // DestroyWindow releases this window's grab. Ungrabbing here could cancel a sibling's capture.
+            Xcb.Destroy(_context.Connection, _window);
+            _window = 0;
+        }
+        _destroyed = true;
         _context.RemoveWindow(this);
-        if (_window == 0) return;
-        try { Xcb.UngrabPointer(_context.Connection); }
-        catch { }
-        try { Xcb.Destroy(_context.Connection, _window); }
-        catch { }
-        _window = 0;
     }
 
     internal void ProcessEvent(byte response, nint data)
@@ -433,12 +434,31 @@ internal sealed class X11NativeWindow : IUiNativeWindow, IUiNativeClipboard, IUi
         if (!down)
         {
             _heldKeys.Remove(keycode);
-            if (result.Keysym == 0x20 && !_spaceToText)
+            EditorKey? releasedEditorKey = KeysymToEditorKey(result.Keysym);
+            bool releasedSpace = result.Keysym == 0x20;
+            MenuKeyInput menuKey = ToMenuKey(releasedEditorKey, releasedSpace);
+            if (window.ConsumePromptKeyRelease(menuKey)) return;
+            if (menuKey == MenuKeyInput.Enter && window.ConsumeMenuBarEnterRelease(characterFollows: false))
+            {
+                window.CompleteMenuBarInput();
+                return;
+            }
+            PopupKey? releasedPopupKey = ToPopupKey(releasedEditorKey, releasedSpace);
+            if (releasedPopupKey == PopupKey.Enter && window.ConsumePopupKeyRelease(PopupKey.Enter)) return;
+            if (releasedPopupKey == PopupKey.Space && window.ConsumePopupKeyRelease(PopupKey.Space))
+            {
+                _spaceToText = false;
+                return;
+            }
+            if (menuKey is (MenuKeyInput.Enter or MenuKeyInput.Escape) &&
+                window.ConsumeFormActionKeyRelease(menuKey))
+                return;
+            if (releasedSpace && !_spaceToText)
             {
                 _client.HandleInput(coordinator => coordinator.SpaceReleased());
                 window.CompleteMenuBarInput();
             }
-            if (result.Keysym == 0x20) _spaceToText = false;
+            if (releasedSpace) _spaceToText = false;
             return;
         }
         bool repeat = !_heldKeys.Add(keycode);
@@ -447,19 +467,72 @@ internal sealed class X11NativeWindow : IUiNativeWindow, IUiNativeClipboard, IUi
         bool control = _context.Keymap.Control;
         bool alt = _context.Keymap.Alt;
         bool super = _context.Keymap.Super;
+        bool levelThree = _context.Keymap.LevelThree;
         UiKeyModifiers modifiers = (shift ? UiKeyModifiers.Shift : UiKeyModifiers.None) |
             (control ? UiKeyModifiers.Control : UiKeyModifiers.None) |
             (alt ? UiKeyModifiers.Alt : UiKeyModifiers.None) |
             (super ? UiKeyModifiers.Super : UiKeyModifiers.None);
 
-        if (result.Keysym == EscapeKeysym)
+        EditorKey? editorKey = KeysymToEditorKey(result.Keysym);
+        bool isSpace = result.Keysym == 0x20;
+        MenuKeyInput menuInput = ToMenuKey(editorKey, isSpace);
+        if (window.RoutePromptKey(menuInput, repeat, modifiers, characterFollows: false)) return;
+        if (result.Keysym == 0xffc7 && !shift && !control && !alt && !super && window.HandleMenuBarAccess(repeat)) return;
+        if (window.RouteMenuKey(menuInput, repeat, modifiers)) return;
+        if (window.HandleMenuBarModeKey(menuInput, repeat, modifiers)) return;
+
+        PopupKey? popupKey = ToPopupKey(editorKey, isSpace);
+        if (window.IsModalInputBlocked)
         {
-            if (window.RouteMenuKey(MenuKeyInput.Escape, repeat, modifiers)) return;
-            if (window.HandleMenuBarModeKey(MenuKeyInput.Escape, repeat, modifiers)) return;
+            EditorKey? popupEditorShortcut = control && !alt && !super && !levelThree
+                ? ControlEditorShortcut(result.Keysym, shift)
+                : null;
+            if (isSpace || popupEditorShortcut is not null)
+            {
+                if (window.RoutePopupKey(popupKey ?? PopupKey.Other, repeat, modifiers,
+                    ordinaryRoute: (coordinator, key, keyRepeat, keyShift, keyControl, keyAlt, keySuper, stillCurrent) =>
+                        RoutePopupEditorKey(window, coordinator, key, popupEditorShortcut, keyRepeat,
+                            keyShift, keyControl, keyAlt, keySuper, stillCurrent))) return;
+            }
+            else if (popupKey is null && result.Text is { Length: > 0 } modalText &&
+                !modalText.Any(char.IsControl) && !control && !alt && !super)
+            {
+                if (window.RoutePopupText(modalText, repeat, modifiers)) return;
+            }
+            else if (window.RoutePopupKey(popupKey ?? PopupKey.Other, repeat, modifiers)) return;
+        }
+        if (!window.CanRouteOrdinaryKeyInput) return;
+
+        (EditorKey Key, Control? Focus, long Attachment, long FocusRevision)? focusedKeyOffer = null;
+        bool focusedKeyHandled = false;
+        if (editorKey is EditorKey ownerKey && ownerKey is EditorKey.Tab or EditorKey.Left or EditorKey.Right or
+            EditorKey.Up or EditorKey.Down or EditorKey.Home or EditorKey.End or EditorKey.Enter or EditorKey.Escape or
+            EditorKey.F2)
+        {
+            _client.HandleInput(coordinator =>
+            {
+                Control? focused = coordinator.FocusedControlForOwner;
+                focusedKeyOffer = (ownerKey, focused, focused?.AttachmentVersion ?? 0,
+                    coordinator.KeyboardFocusRevisionForOwner);
+                focusedKeyHandled = coordinator.HandleFocusedKey(ownerKey, repeat, shift, control, alt, super,
+                    control || super, ownerOnly: true);
+            });
+            if (focusedKeyHandled) return;
+        }
+        if (focusedKeyOffer is { } offer && !IsFocusedKeyOfferCurrent(window, offer)) return;
+
+        if (focusedKeyOffer is { Key: EditorKey.Enter or EditorKey.Escape } priorityOffer)
+        {
+            bool priorityCommandHandled = false;
+            _client.HandleInput(coordinator => priorityCommandHandled = coordinator.PriorityCommandKeyPressed(
+                priorityOffer.Key, repeat, shift, control, alt, super));
+            if (priorityCommandHandled || !IsFocusedKeyOfferCurrent(window, priorityOffer)) return;
         }
 
-        if (result.Keysym == 0x20)
+        if (isSpace)
         {
+            if (!window.IsModalInputBlocked && popupKey is PopupKey spacePopupKey &&
+                window.RoutePopupKey(spacePopupKey, repeat, modifiers)) return;
             _client.HandleInput(coordinator =>
             {
                 if (coordinator.HasTextFocus)
@@ -476,35 +549,13 @@ internal sealed class X11NativeWindow : IUiNativeWindow, IUiNativeClipboard, IUi
             return;
         }
 
-        if (control && !alt && !super && !_context.Keymap.LevelThree &&
-            ControlShortcutCharacter(result.Keysym) is char editorShortcut)
+        if (control && !alt && !super && !levelThree &&
+            ControlEditorShortcut(result.Keysym, shift) is EditorKey editorShortcut)
         {
-            EditorKey? editorKey = char.ToLowerInvariant(editorShortcut) switch
-            {
-                'a' => EditorKey.SelectAll,
-                'c' => EditorKey.Copy,
-                'x' => EditorKey.Cut,
-                'v' => EditorKey.Paste,
-                'z' => shift ? EditorKey.Redo : EditorKey.Undo,
-                'y' => EditorKey.Redo,
-                _ => null
-            };
-            if (editorKey is EditorKey editorKeyValue)
-            {
-                bool editorFocused = false;
-                _client.HandleInput(coordinator =>
-                {
-                    if (!coordinator.HasTextFocus) return;
-                    editorFocused = true;
-                    if (editorKeyValue is EditorKey.Copy or EditorKey.Cut or EditorKey.Paste)
-                        window.HandleEditorClipboardKey(coordinator, editorKeyValue);
-                    else
-                        coordinator.HandleFocusedKey(editorKeyValue, repeat, shift, control: true,
-                            alt: false, super: false, shortcut: true,
-                            allowTextSelectAllFallback: editorKeyValue == EditorKey.SelectAll);
-                });
-                if (editorFocused) return;
-            }
+            bool editorShortcutHandled = false;
+            _client.HandleInput(coordinator => editorShortcutHandled = RouteEditorShortcut(window,
+                coordinator, editorShortcut, repeat, shift, stillAdmissible: null));
+            if (editorShortcutHandled) return;
         }
 
         if (HotkeyForKeysym(result.Keysym) is int hotkey &&
@@ -515,6 +566,15 @@ internal sealed class X11NativeWindow : IUiNativeWindow, IUiNativeClipboard, IUi
             window.DispatchControlShortcut(shortcut, modifiers, repeat))
             return;
 
+        if (!window.IsModalInputBlocked && popupKey is PopupKey ordinaryPopupKey &&
+            window.RoutePopupKey(ordinaryPopupKey, repeat, modifiers)) return;
+
+        if (modifiers == UiKeyModifiers.None && !levelThree)
+        {
+            if (editorKey == EditorKey.Enter && window.TryHandleDefaultButtonEnter(repeat, characterFollows: false)) return;
+            if (editorKey == EditorKey.Escape && window.TryHandleCancelButtonEscape(repeat)) return;
+        }
+
         if (result.Text is { Length: > 0 } text && !text.Any(char.IsControl) && !control && !alt && !super)
         {
             if (text.Length == 1 && window.DispatchCharacterShortcut(text[0], modifiers, repeat))
@@ -523,18 +583,55 @@ internal sealed class X11NativeWindow : IUiNativeWindow, IUiNativeClipboard, IUi
             return;
         }
 
-        if (KeysymToEditorKey(result.Keysym) is { } key)
+        if (editorKey is { } key)
         {
+            if (focusedKeyOffer is { Key: EditorKey.Tab } currentOffer &&
+                !IsFocusedKeyOfferCurrent(window, currentOffer)) return;
+
+            bool originalFocusCurrent = true;
             _client.HandleInput(coordinator =>
             {
-                if (coordinator.HasTextFocus &&
-                    coordinator.HandleFocusedKey(key, repeat, shift, control, alt, super, shortcut: false))
-                    return;
+                if (focusedKeyOffer is { } offer && offer.Key == key)
+                {
+                    if (key == EditorKey.Tab)
+                    {
+                        coordinator.KeyboardNavigationKeyPressed(key, repeat, shift, control, alt, super);
+                        return;
+                    }
 
-                if (!coordinator.KeyboardNavigationKeyPressed(key, repeat, shift, control, alt, super))
-                    coordinator.EditorKeyPressed(key, shift, control);
+                    if (key is not (EditorKey.Left or EditorKey.Right or EditorKey.Up or EditorKey.Down or
+                        EditorKey.Home or EditorKey.End or EditorKey.Enter)) return;
+                    NativeTextBoxSubmitIntent? submitIntent = key == EditorKey.Enter
+                        ? new NativeTextBoxSubmitIntent(repeat, shift, control, alt, super, levelThree)
+                        : null;
+                    bool textCommandHandled;
+                    bool defaultActionEligible;
+                    focusedKeyHandled = coordinator.HandlePreviouslyOfferedTextCommandFallback(offer.Focus,
+                        offer.Attachment, offer.FocusRevision, key, shift, control, submitIntent,
+                        out _, out textCommandHandled, out defaultActionEligible, out originalFocusCurrent);
+                    if (focusedKeyHandled && key == EditorKey.Enter && textCommandHandled && originalFocusCurrent)
+                        window.TryHandleDefaultButtonAfterTextEnter(defaultActionEligible);
+                }
+                else if (key is EditorKey.PageUp or EditorKey.PageDown)
+                    coordinator.KeyboardNavigationKeyPressed(key, repeat, shift, control, alt, super);
+                else
+                {
+                    focusedKeyHandled = coordinator.HandleFocusedKey(key, repeat, shift, control, alt, super,
+                        shortcut: control || super);
+                    if (!focusedKeyHandled)
+                        coordinator.KeyboardNavigationKeyPressed(key, repeat, shift, control, alt, super);
+                }
             });
         }
+    }
+
+    private static bool IsFocusedKeyOfferCurrent(UiWindow window,
+        (EditorKey Key, Control? Focus, long Attachment, long FocusRevision) offer)
+    {
+        if (window.Coordinator is not { } coordinator ||
+            coordinator.KeyboardFocusRevisionForOwner != offer.FocusRevision ||
+            !ReferenceEquals(coordinator.FocusedControlForOwner, offer.Focus)) return false;
+        return offer.Focus is null || coordinator.IsFocusedKeyOfferCurrent(offer.Focus, offer.Attachment, offer.FocusRevision);
     }
 
     private void HandlePointerMove(nint data)
@@ -552,9 +649,10 @@ internal sealed class X11NativeWindow : IUiNativeWindow, IUiNativeClipboard, IUi
         if (_frameGesture) return;
         if (IsContentPoint(x, y) || _contentGesture)
         {
+            (double contentX, double contentY) = ContentPoint(x, y);
             UiWindow? ordinary = _client.OrdinaryWindow;
-            if (ordinary is not null && ordinary.RouteOrdinaryPointerMove(ContentX(x), ContentY(y), out _, out _)) return;
-            _client.HandleInput(coordinator => coordinator.PointerMoved(ContentX(x), ContentY(y)));
+            if (ordinary is not null && ordinary.RouteOrdinaryPointerMove(contentX, contentY, out _, out _)) return;
+            _client.HandleInput(coordinator => coordinator.PointerMoved(contentX, contentY));
         }
     }
 
@@ -579,7 +677,8 @@ internal sealed class X11NativeWindow : IUiNativeWindow, IUiNativeClipboard, IUi
             if (_client.OrdinaryWindow?.IsOwnerModalInputBlocked != true)
             {
                 double distance = button == 4 ? 120 : -120;
-                _client.HandleInput(coordinator => coordinator.PointerWheelDistance(ContentX(x), ContentY(y), 0,
+                (double contentX, double contentY) = ContentPoint(x, y);
+                _client.HandleInput(coordinator => coordinator.PointerWheelDistance(contentX, contentY, 0,
                     distance, _context.Keymap.Shift, _context.Keymap.Control, _context.Keymap.Alt, _context.Keymap.Super));
             }
             return;
@@ -597,8 +696,7 @@ internal sealed class X11NativeWindow : IUiNativeWindow, IUiNativeClipboard, IUi
             ordinaryWindow?.NoteUserInput();
             ordinaryWindow?.RetireToolTipForInput();
             if (ordinaryWindow?.IsOwnerModalInputBlocked == true) return;
-            double contentX = ContentX(x);
-            double contentY = ContentY(y);
+            (double contentX, double contentY) = ContentPoint(x, y);
             if (ordinaryWindow?.RoutePromptPointerDown(contentX, contentY, primary: false,
                 button: MenuPointerButtonKind.Right) == true) return;
             if (ordinaryWindow?.RouteMenuPointer(UiMenuPointerEvent.Press,
@@ -619,7 +717,10 @@ internal sealed class X11NativeWindow : IUiNativeWindow, IUiNativeClipboard, IUi
                 return;
             }
             if (IsContentPoint(x, y) && ordinaryWindow is not null)
-                ordinaryWindow.MiddleClickPointerPressed(ContentX(x), ContentY(y));
+            {
+                (double contentX, double contentY) = ContentPoint(x, y);
+                ordinaryWindow.MiddleClickPointerPressed(contentX, contentY);
+            }
             else ordinaryWindow?.CancelMiddleClickGesture();
             return;
         }
@@ -657,11 +758,17 @@ internal sealed class X11NativeWindow : IUiNativeWindow, IUiNativeClipboard, IUi
             bool super = _context.Keymap.Super;
             var clickInfo = new PointerClickInfo(time, 500, 8, 8);
             var menuButton = new MenuPointerButton(MenuPointerButtonKind.Left);
+            (double contentX, double contentY) = ContentPoint(x, y);
             _contentGesture = true;
-            _routedContentPress = ordinaryWindow?.RouteOrdinaryPointerDown(ContentX(x), ContentY(y), menuButton,
+            _routedContentPress = ordinaryWindow?.RouteOrdinaryPointerDown(contentX, contentY, menuButton,
                 shift, control, alt, super, clickInfo) == true;
             if (_routedContentPress) return;
-            _client.HandleInput(coordinator => coordinator.PointerPressed(ContentX(x), ContentY(y),
+            if (ordinaryWindow?.IsStatusBarBandPoint(contentX, contentY) == true)
+            {
+                _contentGesture = false;
+                return;
+            }
+            _client.HandleInput(coordinator => coordinator.PointerPressed(contentX, contentY,
                 shift, control, alt, super, clickInfo));
         }
     }
@@ -680,8 +787,7 @@ internal sealed class X11NativeWindow : IUiNativeWindow, IUiNativeClipboard, IUi
         if (button == 3)
         {
             if (ordinaryWindow?.IsOwnerModalInputBlocked == true) return;
-            double contentX = ContentX(x);
-            double contentY = ContentY(y);
+            (double contentX, double contentY) = ContentPoint(x, y);
             if (ordinaryWindow?.RoutePromptPointerUp(contentX, contentY, MenuPointerButtonKind.Right) == true) return;
             bool wasModal = ordinaryWindow?.IsMenuInputBlocked == true;
             if (ordinaryWindow?.RouteMenuPointer(UiMenuPointerEvent.Release,
@@ -697,7 +803,10 @@ internal sealed class X11NativeWindow : IUiNativeWindow, IUiNativeClipboard, IUi
         if (button == 2)
         {
             if (ordinaryWindow?.IsOwnerModalInputBlocked != true && ordinaryWindow is not null)
-                ordinaryWindow.MiddleClickPointerReleased(ContentX(x), ContentY(y));
+            {
+                (double contentX, double contentY) = ContentPoint(x, y);
+                ordinaryWindow.MiddleClickPointerReleased(contentX, contentY);
+            }
             return;
         }
         if (button != 1) return;
@@ -718,13 +827,15 @@ internal sealed class X11NativeWindow : IUiNativeWindow, IUiNativeClipboard, IUi
             bool routedContentPress = _routedContentPress;
             _routedContentPress = false;
             if (ordinaryWindow?.IsOwnerModalInputBlocked == true) return;
-            bool routedRelease = ordinaryWindow?.RouteOrdinaryPointerUp(ContentX(x), ContentY(y),
+            (double contentX, double contentY) = ContentPoint(x, y);
+            bool routedRelease = ordinaryWindow?.RouteOrdinaryPointerUp(contentX, contentY,
                 new MenuPointerButton(MenuPointerButtonKind.Left), _context.Keymap.Shift,
                 _context.Keymap.Control, _context.Keymap.Alt, _context.Keymap.Super) == true;
             if (routedContentPress || routedRelease) return;
 
-            _client.HandleInput(coordinator => coordinator.PointerReleased(ContentX(x), ContentY(y),
+            _client.HandleInput(coordinator => coordinator.PointerReleased(contentX, contentY,
                 _context.Keymap.Shift, _context.Keymap.Control, _context.Keymap.Alt, _context.Keymap.Super));
+            ordinaryWindow?.CompletePopupActivation(pointerReleaseCompleted: true);
             ordinaryWindow?.CompleteMenuBarInput();
         }
     }
@@ -744,8 +855,12 @@ internal sealed class X11NativeWindow : IUiNativeWindow, IUiNativeClipboard, IUi
         x >= FrameBorder && x < _width - FrameBorder &&
         y >= FrameTitleHeight && y < _height - FrameBorder;
 
-    private double ContentX(double x) => x - FrameBorder;
-    private double ContentY(double y) => y - FrameTitleHeight;
+    private (double X, double Y) ContentPoint(double x, double y)
+    {
+        x -= FrameBorder;
+        y -= FrameTitleHeight;
+        return _client.OrdinaryWindow?.MapSurfacePointToContent(x, y) ?? (x, y);
+    }
 
     private int ResizeEdge(double x, double y)
     {
@@ -813,6 +928,8 @@ internal sealed class X11NativeWindow : IUiNativeWindow, IUiNativeClipboard, IUi
         {
             _heldKeys.Clear();
             _spaceToText = false;
+            _client.OrdinaryWindow?.ClearPromptKeyReleaseDebtOnKeyboardFocusLoss();
+            _client.OrdinaryWindow?.ClearFormActionKeyDebts();
             _contentGesture = false;
             _routedContentPress = false;
             _frameGesture = false;
@@ -827,6 +944,58 @@ internal sealed class X11NativeWindow : IUiNativeWindow, IUiNativeClipboard, IUi
             _client.HandleInput(coordinator => coordinator.SetKeyboardFocus(focused));
         if (focused) _client.OrdinaryWindow?.RestoreOwnerModalFocusIfEligible();
         _dirty = true;
+    }
+
+    private static bool RoutePopupEditorKey(UiWindow window, ControlCoordinator coordinator, PopupKey key,
+        EditorKey? editorShortcut, bool repeat, bool shift, bool control, bool alt, bool super,
+        Func<bool> stillCurrent)
+    {
+        if (!stillCurrent()) return true;
+
+        if (key == PopupKey.Space)
+        {
+            if (coordinator.HasTextFocus)
+                coordinator.InputText(" ");
+            else
+                coordinator.SpacePressed(repeat, control, alt, super);
+            return true;
+        }
+
+        if (editorShortcut is EditorKey shortcutKey)
+            return RouteEditorShortcut(window, coordinator, shortcutKey, repeat, shift, stillCurrent);
+
+        return false;
+    }
+
+    private static bool RouteEditorShortcut(UiWindow window, ControlCoordinator coordinator, EditorKey key,
+        bool repeat, bool shift, Func<bool>? stillAdmissible)
+    {
+        if (key is EditorKey.Copy or EditorKey.Cut or EditorKey.Paste)
+        {
+            if (!coordinator.HasTextFocus) return false;
+            return window.HandleEditorClipboardKey(coordinator, key, stillAdmissible: stillAdmissible);
+        }
+
+        if (stillAdmissible?.Invoke() == false) return true;
+        return coordinator.HandleFocusedKey(key, repeat, shift, control: true, alt: false,
+            super: false, shortcut: true,
+            allowTextSelectAllFallback: key == EditorKey.SelectAll && coordinator.HasTextFocus);
+    }
+
+    private static EditorKey? ControlEditorShortcut(uint keysym, bool shift)
+    {
+        if (ControlShortcutCharacter(keysym) is not char shortcut) return null;
+
+        return char.ToLowerInvariant(shortcut) switch
+        {
+            'a' => EditorKey.SelectAll,
+            'c' => EditorKey.Copy,
+            'x' => EditorKey.Cut,
+            'v' => EditorKey.Paste,
+            'z' => shift ? EditorKey.Redo : EditorKey.Undo,
+            'y' => EditorKey.Redo,
+            _ => null
+        };
     }
 
     private static EditorKey? KeysymToEditorKey(uint keysym) => keysym switch
@@ -844,6 +1013,37 @@ internal sealed class X11NativeWindow : IUiNativeWindow, IUiNativeClipboard, IUi
         0xff57 => EditorKey.End,
         0xff55 => EditorKey.PageUp,
         0xff56 => EditorKey.PageDown,
+        0xffbf => EditorKey.F2,
+        _ => null
+    };
+
+    private static MenuKeyInput ToMenuKey(EditorKey? key, bool isSpace) => isSpace ? MenuKeyInput.Space : key switch
+    {
+        EditorKey.Escape => MenuKeyInput.Escape,
+        EditorKey.Tab => MenuKeyInput.Tab,
+        EditorKey.Enter => MenuKeyInput.Enter,
+        EditorKey.Up => MenuKeyInput.Up,
+        EditorKey.Left => MenuKeyInput.Left,
+        EditorKey.Right => MenuKeyInput.Right,
+        EditorKey.Down => MenuKeyInput.Down,
+        _ => MenuKeyInput.Other
+    };
+
+    private static PopupKey? ToPopupKey(EditorKey? key, bool isSpace) => isSpace ? PopupKey.Space : key switch
+    {
+        EditorKey.Enter => PopupKey.Enter,
+        EditorKey.Escape => PopupKey.Escape,
+        EditorKey.Up => PopupKey.Up,
+        EditorKey.Down => PopupKey.Down,
+        EditorKey.Left => PopupKey.Left,
+        EditorKey.Right => PopupKey.Right,
+        EditorKey.Home => PopupKey.Home,
+        EditorKey.End => PopupKey.End,
+        EditorKey.Backspace => PopupKey.Backspace,
+        EditorKey.Delete => PopupKey.Delete,
+        EditorKey.PageUp => PopupKey.PageUp,
+        EditorKey.PageDown => PopupKey.PageDown,
+        EditorKey.Tab => PopupKey.Tab,
         _ => null
     };
 

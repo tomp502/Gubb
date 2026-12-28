@@ -682,12 +682,15 @@ public sealed class UiDragDrop
             double fromBottom = visible.Bottom - session.Y;
             bool inTopBand = fromTop < band && fromTop <= fromBottom;
             bool inBottomBand = fromBottom < band;
-            int direction = inTopBand ? -1 : inBottomBand ? 1 : 0;
-            if (direction == 0)
+            int visualDirection = inTopBand ? -1 : inBottomBand ? 1 : 0;
+            if (visualDirection == 0)
             {
                 ClearEdgeScroll(session);
                 return false;
             }
+
+            double viewportScaleY = coordinator.GetDisplayTransform(panel.Viewport).ScaleY;
+            int direction = viewportScaleY < 0 ? -visualDirection : visualDirection;
 
             double maximumOffset = Math.Max(0, state.ExtentY - state.Height);
             bool canMove = direction < 0 ? state.OffsetY > 0 : state.OffsetY < maximumOffset;
@@ -704,7 +707,7 @@ public sealed class UiDragDrop
                 session.EdgeEnteredAt = now;
                 session.EdgeLastStepAt = 0;
             }
-            double edgeDistance = direction < 0 ? fromTop : fromBottom;
+            double edgeDistance = inTopBand ? fromTop : fromBottom;
             geometry = new EdgeScrollGeometry(panel.Viewport, direction, Math.Clamp(1 - edgeDistance / band, 0, 1));
             return true;
         }

@@ -419,7 +419,7 @@ if (args.Contains("--popup-controls", StringComparer.Ordinal))
     }
     var sample = new PopupControlsSample();
     return HostedPlayground.RunAutomatic(sample.Root, title: "Gubb popup controls", width: 800, height: 760,
-        frame: UiFrameMode.GubbDrawn, opened: sample.Attach);
+        frame: UiFrameMode.GubbDrawn, opened: sample.Attach, connectTestingHost: false);
 }
 if (args.Contains("--owned-dialog", StringComparer.Ordinal))
 {
@@ -578,6 +578,12 @@ if (args.Contains("--two-windows", StringComparer.Ordinal))
     }
 }
 
+if (args is ["--controls-visuals"])
+{
+    using var sample = new ControlsVisualsSample();
+    return HostedPlayground.RunAutomatic(sample.Root, title: "Gubb Calendar and ToolBar visual proof",
+        width: 800, height: 640, frame: UiFrameMode.GubbDrawn);
+}
 if (args.Contains("--html-form", StringComparer.Ordinal))
 {
     bool datePickerProof = args.Contains("--date-picker-proof", StringComparer.Ordinal);
@@ -787,7 +793,8 @@ if (args.Contains("--colour-picker-form", StringComparer.Ordinal))
         return 2;
     }
     using var sample = new ColourPickerFormSample(testProof);
-    return HostedPlayground.RunAutomatic(sample.Root, title: "Gubb ColourPicker", frame: UiFrameMode.GubbDrawn);
+    return HostedPlayground.RunAutomatic(sample.Root, title: "Gubb ColourPicker", frame: UiFrameMode.GubbDrawn,
+        opened: sample.AttachWindow);
 }
 
 if (args.Contains("--domain-updown-form", StringComparer.Ordinal))
@@ -1098,14 +1105,15 @@ if (args.Contains("--binding-form", StringComparer.Ordinal))
 
 if (args.Contains("--notify-form", StringComparer.Ordinal))
 {
-    if (args is not ["--notify-form"])
+    bool testProof = args is ["--notify-form", "--test-proof"];
+    if (!testProof && args is not ["--notify-form"])
     {
-        Console.Error.WriteLine("Use --notify-form by itself; it cannot be combined with other modes or renderer options.");
+        Console.Error.WriteLine("Use --notify-form [--test-proof]; it cannot be combined with other modes or renderer options.");
         return 2;
     }
     try
     {
-        var sample = new GeneratedNotificationSample();
+        var sample = new GeneratedNotificationSample(testProof);
         Console.WriteLine("Generated notifications: change FirstName/LastName, assign an equal value, set FirstName null, or trigger one nested unrelated change. See PropertyChanged trace below.");
         return HostedPlayground.RunManual(sample.Root, sample.Layout, frame: UiFrameMode.GubbDrawn,
             opened: window => window.Closing += (_, _) => sample.BindingLifetime.Dispose());

@@ -99,22 +99,24 @@ internal sealed unsafe class X11NativeContext : IUiNativeContext
         client.ValidateForOpen();
         client.ValidateNativeTarget(UiNativeTargetKind.X11);
         var window = new X11NativeWindow(this, client);
-        bool transferred = false;
         try
         {
             window.Create();
             windows.Add(window);
-            transferred = true;
-            client.Initialise(window);
-            client.Show();
-            client.ThrowIfCallbackFailed();
         }
-        catch
+        catch (Exception primary)
         {
-            if (transferred) windows.Remove(window);
-            window.Destroy();
+            try { window.Destroy(); }
+            catch (Exception cleanup)
+            {
+                throw new AggregateException("X11 window creation and cleanup both failed.", primary, cleanup);
+            }
             throw;
         }
+
+        client.Initialise(window);
+        client.Show();
+        client.ThrowIfCallbackFailed();
     }
 
     public void Run(IUiNativeLoopClient client)

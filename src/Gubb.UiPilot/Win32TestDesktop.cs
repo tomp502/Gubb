@@ -453,15 +453,24 @@ internal static partial class Win32TestDesktop
         InsertPair(Keyboard(VirtualKeyEscape, 0), Keyboard(VirtualKeyEscape, KeyboardUp), recordInsertion);
     }
 
-    internal static void CancelCapturedWindowInput(nint window, uint processId)
+    internal static void CancelCapturedWindowInput(nint window, uint processId, bool allowNoCapture = false)
     {
         using var dpi = new PhysicalCoordinates();
         VerifyForeground(window, processId);
         VerifyWindow(window, processId);
-        VerifyWindowCapture(window);
+        if (allowNoCapture)
+        {
+            nint capture = ReadNativeCaptureWindow();
+            if (capture != 0 && capture != window)
+                throw new InvalidOperationException("Another HWND owns capture; the input driver will not cancel it.");
+        }
+        else
+        {
+            VerifyWindowCapture(window);
+        }
         if (SendMessageTimeoutW(window, CancelModeMessage, 0, 0, SendMessageAbortIfHung,
                 1000, out _) == 0)
-            throw LastError("The captured TabView window did not process bounded WM_CANCELMODE cleanup");
+            throw LastError("The Win32 window did not process bounded WM_CANCELMODE cleanup");
         VerifyWindow(window, processId);
     }
 

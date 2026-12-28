@@ -11,6 +11,7 @@ internal sealed record GubbTestTreeViewLeafLocator(string Id, string SessionIden
 
 internal abstract partial class GubbTestSession(TimeSpan actionTimeout, CancellationToken lifetime, Func<string, string> clean)
 {
+    protected enum DragScrollPosition { OutsideAboveViewport, Restored }
     protected static void RequireSliderThumbAdmission(TestingSliderActionAdmission admission)
     {
         if (!HasValidSliderThumbAdmission(admission))
@@ -74,6 +75,110 @@ internal abstract partial class GubbTestSession(TimeSpan actionTimeout, Cancella
                     element.Left, element.Top, element.Width, element.Height, element.Text);
             }
         }, token, ownedWindowScope: scope);
+
+    internal Task DragToScrollEdgeAndBackAsync(string sourceId, string viewportId, string destinationId,
+        CancellationToken token)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(sourceId);
+        ArgumentException.ThrowIfNullOrWhiteSpace(viewportId);
+        ArgumentException.ThrowIfNullOrWhiteSpace(destinationId);
+        return StartActionAsync(new GubbTestStep("drag through opted-in ScrollPanel edges", clean(sourceId)),
+            (attempt, deadline) => DragToScrollEdgeAndBackCoreAsync(sourceId, viewportId, destinationId,
+                attempt, deadline), token);
+    }
+
+    protected virtual Task DragToScrollEdgeAndBackCoreAsync(string sourceId, string viewportId,
+        string destinationId, ActionAttempt attempt, CancellationToken token) =>
+        throw new NotSupportedException("Held element drags are available only on Win32 and native Wayland.");
+
+    protected async Task<GubbTestControlState> WaitForDragDestinationPositionAsync(string id,
+        GubbTestControlState original, GubbTestControlState viewport, DragScrollPosition position,
+        ActionAttempt attempt, CancellationToken token)
+    {
+        if (original.Bounds is not { } originalBounds || viewport.ClipBounds is not { } viewportClip)
+            throw new InvalidOperationException("The original destination and viewport require committed geometry.");
+
+        GubbTestControlState? lastState = null;
+        try
+        {
+            while (true)
+            {
+                GubbTestControlState current = await ReadControlStateWithinActionAsync(id, attempt, token)
+                    .ConfigureAwait(false);
+                lastState = current;
+                if (current.Status == GubbTestControlStateStatus.NotReady)
+                {
+                    await Task.Delay(ObservationInterval, token).ConfigureAwait(false);
+                    continue;
+                }
+
+                RequireSameDragElement(original, current, id);
+                if (current.Bounds is not { } currentBounds || Math.Abs(currentBounds.Left - originalBounds.Left) > 1)
+                    throw new InvalidOperationException($"The held drag changed the horizontal position of destination '{id}'.");
+
+                bool targetIsOutsideAbove = currentBounds.Top + currentBounds.Height <= viewportClip.Top &&
+                    currentBounds.Top < originalBounds.Top - 8;
+                if (position == DragScrollPosition.OutsideAboveViewport && targetIsOutsideAbove)
+                    return current;
+                if (position == DragScrollPosition.Restored && current.ClipBounds is { Width: > 0, Height: > 0 } &&
+                    Math.Abs(currentBounds.Top - originalBounds.Top) <= 2)
+                    return current;
+
+                await Task.Delay(ObservationInterval, token).ConfigureAwait(false);
+            }
+        }
+        catch (OperationCanceledException error) when (token.IsCancellationRequested)
+        {
+            string lastBounds = lastState?.Bounds?.ToString() ?? "unavailable";
+            string lastClip = lastState?.ClipBounds?.ToString() ?? "unavailable";
+            throw new OperationCanceledException(
+                $"The held drag did not reach {position}; last destination bounds={lastBounds}, clip={lastClip}.",
+                error, token);
+        }
+    }
+
+    protected static void RequireDragElement(GubbTestControlState state, string id)
+    {
+        if (state.Status != GubbTestControlStateStatus.Present || state.Kind is null || state.Identity is null ||
+            state.Attachment is null || state.WindowId is null || state.Enabled != true || state.Visible != true ||
+            state.Bounds is not { Width: > 0, Height: > 0 })
+            throw new InvalidOperationException($"The exact drag element '{id}' is not an attached enabled control with committed bounds.");
+    }
+
+    private static void RequireSameDragElement(GubbTestControlState expected, GubbTestControlState current, string id)
+    {
+        if (current.Status != GubbTestControlStateStatus.Present || current.Identity != expected.Identity ||
+            current.Attachment != expected.Attachment || current.WindowId != expected.WindowId ||
+            current.Enabled != true || current.Visible != true)
+            throw new InvalidOperationException($"The exact drag element '{id}' was replaced or retired during edge scrolling.");
+    }
+
+    protected static (double X, double Y) Centre(GubbTestBounds bounds) =>
+        (bounds.Left + bounds.Width / 2, bounds.Top + bounds.Height / 2);
+
+    protected async Task RequireDragPointInsideViewportAsync(string viewportId, GubbTestControlState expected,
+        double x, double y, ActionAttempt attempt, CancellationToken token)
+    {
+        GubbTestControlState current = await ReadControlStateWithinActionAsync(viewportId, attempt, token)
+            .ConfigureAwait(false);
+        if (current.Status != GubbTestControlStateStatus.Present || current.Identity != expected.Identity ||
+            current.Attachment != expected.Attachment || current.WindowId != expected.WindowId ||
+            current.Visible != true || current.ClipBounds is not { Width: > 20, Height: > 60 } clip ||
+            x < clip.Left || x >= clip.Left + clip.Width || y < clip.Top || y >= clip.Top + clip.Height)
+            throw new InvalidOperationException("The held drag edge is no longer inside the exact visible ScrollPanel viewport.");
+    }
+
+    protected async Task RequireDragPointInsideDestinationAsync(string destinationId,
+        GubbTestControlState expected, double x, double y, ActionAttempt attempt, CancellationToken token)
+    {
+        GubbTestControlState current = await ReadControlStateWithinActionAsync(destinationId, attempt, token)
+            .ConfigureAwait(false);
+        if (current.Status != GubbTestControlStateStatus.Present || current.Identity != expected.Identity ||
+            current.Attachment != expected.Attachment || current.WindowId != expected.WindowId ||
+            current.Visible != true || current.ClipBounds is not { Width: > 0, Height: > 0 } clip ||
+            x < clip.Left || x >= clip.Left + clip.Width || y < clip.Top || y >= clip.Top + clip.Height)
+            throw new InvalidOperationException("The exact restored drop destination no longer contains the captured pointer.");
+    }
 
     internal Task<GubbTestWindow> OpenOwnedWindowAsync(string openerId, string childRootId, CancellationToken token)
     {
@@ -1291,7 +1396,77 @@ internal abstract partial class GubbTestSession(TimeSpan actionTimeout, Cancella
     internal Task PressComboBoxPopupKeyAsync(string id, long ownerIdentity, long ownerAttachment, long popupGeneration,
         GubbTestKey key, CancellationToken token) =>
         StartActionAsync(new GubbTestStep($"private ComboBox popup key {key}", clean(id)),
-            (attempt, deadline) => PressComboBoxPopupKeyCoreAsync(id, ownerIdentity, ownerAttachment, popupGeneration, key, attempt, deadline), token);
+            (attempt, deadline) => PressComboBoxPopupKeyCoreAsync(id, ownerIdentity, ownerAttachment, popupGeneration, key, null, attempt, deadline), token);
+
+    internal Task PressDataGridChoicePopupKeyAsync(string id, GubbTestDataGridCellLocator cell,
+        GubbTestKey key, CancellationToken token)
+    {
+        ValidateDataGridCellLocator(id, cell);
+        TestingDataGridActionTarget target = new(cell.GridIdentity, cell.GridAttachment, cell.RowGeneration,
+            cell.RowIdentity, cell.Column, cell.Header);
+        return StartActionAsync(new GubbTestStep($"DataGrid choice popup key {key}", clean(id)), async (attempt, deadline) =>
+        {
+            TestingRequest request = new(id)
+            {
+                DataGridProtocol = TestingProtocol.DataGridProtocolName,
+                DataGridActionTarget = target,
+                ComboBoxPopupProtocol = TestingProtocol.ComboBoxPopupV1
+            };
+            TestingObservation observation;
+            while (true)
+            {
+                observation = await ObserveAsync(request, attempt, deadline, allowUnsupported: true,
+                    allowStale: true, recordText: false).ConfigureAwait(false);
+                if (observation.Status != "not-ready") break;
+                await Task.Delay(ObservationInterval, deadline).ConfigureAwait(false);
+            }
+            if (observation is not { Status: "ok", Window: not null,
+                    DataGridProtocol: TestingProtocol.DataGridProtocolName,
+                    ComboBoxPopupProtocol: TestingProtocol.ComboBoxPopupV1,
+                    ComboBoxPopup: { OwnerIdentity: > 0, OwnerAttachment: > 0, PopupGeneration: > 0 } popup } ||
+                observation.DataGrid is not { DraftCell: { } draft } grid ||
+                draft.Row != cell.Row || draft.RowIdentity != cell.RowIdentity || draft.Column != cell.Column ||
+                grid.GridIdentity != cell.GridIdentity || grid.GridAttachment != cell.GridAttachment ||
+                grid.RowGeneration != cell.RowGeneration ||
+                !IsCurrentDataGridChoicePopup(observation, cell, requireKeyAdmission: false))
+                throw new InvalidOperationException("The exact selected DataGrid choice draft does not own a current open popup; no key was sent.");
+
+            await PressComboBoxPopupKeyCoreAsync(id, popup.OwnerIdentity, popup.OwnerAttachment,
+                popup.PopupGeneration, key, cell, attempt, deadline).ConfigureAwait(false);
+        }, token);
+    }
+
+    internal Task OpenDataGridChoicePopupAsync(string id, GubbTestDataGridCellLocator cell, CancellationToken token)
+    {
+        ValidateDataGridCellLocator(id, cell);
+        return StartActionAsync(new GubbTestStep("open exact DataGrid choice popup", clean(id)),
+            (attempt, deadline) => OpenDataGridChoicePopupCoreAsync(id, cell, attempt, deadline), token);
+    }
+
+    protected static bool IsCurrentDataGridChoiceEditor(TestingObservation observation,
+        GubbTestDataGridCellLocator cell) => IsCurrentDataGridChoiceCell(observation, cell, requireEditorFocus: true);
+
+    private static bool IsCurrentDataGridChoiceCell(TestingObservation observation,
+        GubbTestDataGridCellLocator cell, bool requireEditorFocus) => observation is
+        { Status: "ok", Window: not null, DataGridProtocol: TestingProtocol.DataGridProtocolName,
+            DataGrid: { GridIdentity: var identity, GridAttachment: var attachment, RowGeneration: var generation,
+                DraftCell: { } draft, DraftEditorFocused: var editorFocused, Cells: { Count: 1 } cells } } &&
+        identity == cell.GridIdentity && attachment == cell.GridAttachment && generation == cell.RowGeneration &&
+        draft.Row == cell.Row && draft.RowIdentity == cell.RowIdentity && draft.Column == cell.Column &&
+        (!requireEditorFocus || editorFocused) &&
+        cells[0] is { EditorKind: "DropDownList" } target && target.RowIdentity == cell.RowIdentity &&
+        target.Column == cell.Column;
+
+    protected static bool IsCurrentDataGridChoicePopup(TestingObservation observation,
+        GubbTestDataGridCellLocator cell, bool requireKeyAdmission) =>
+        IsCurrentDataGridChoiceCell(observation, cell, requireEditorFocus: false) && observation is
+        { ComboBoxPopupProtocol: TestingProtocol.ComboBoxPopupV1,
+            ComboBoxPopup: { OwnerIdentity: var owner, OwnerAttachment: var ownerAttachment,
+                PopupGeneration: > 0, Action: var action },
+            DataGrid: { Cells: { Count: 1 } cells } } &&
+        owner == cell.GridIdentity && ownerAttachment > 0 &&
+        cells[0].Geometry?.ElementAttachment == ownerAttachment &&
+        (!requireKeyAdmission || action is { Admitted: true });
 
     internal Task<GubbTestTarget> GetComboBoxEditorTargetAsync(string ownerId, CancellationToken token) =>
         StartValueActionAsync(new GubbTestStep("resolve ComboBox editor", clean(ownerId)), async (attempt, deadline) =>
@@ -1381,8 +1556,12 @@ internal abstract partial class GubbTestSession(TimeSpan actionTimeout, Cancella
         throw new NotSupportedException("The private TextEditor scrollbar input case is available only on Win32.");
 
     protected virtual Task PressComboBoxPopupKeyCoreAsync(string id, long ownerIdentity, long ownerAttachment, long popupGeneration,
-        GubbTestKey key, ActionAttempt attempt, CancellationToken token) =>
+        GubbTestKey key, GubbTestDataGridCellLocator? gridCell, ActionAttempt attempt, CancellationToken token) =>
         throw new NotSupportedException("The private ComboBox popup input case is available only on Win32.");
+
+    protected virtual Task OpenDataGridChoicePopupCoreAsync(string id, GubbTestDataGridCellLocator cell,
+        ActionAttempt attempt, CancellationToken token) =>
+        throw new NotSupportedException("Authenticated DataGrid choice popup opening is not supported by this test session.");
 
     protected virtual Task ClickComboBoxDisclosureCoreAsync(string id, ActionAttempt attempt, CancellationToken token) =>
         throw new NotSupportedException("The private ComboBox disclosure case is available only on Win32.");
@@ -2528,7 +2707,7 @@ internal abstract partial class GubbTestSession(TimeSpan actionTimeout, Cancella
         }, token, anchoredPopupRootIdentity);
     }
 
-    private async Task<GubbTestControlState> ReadControlStateWithinActionAsync(string id, ActionAttempt attempt,
+    protected async Task<GubbTestControlState> ReadControlStateWithinActionAsync(string id, ActionAttempt attempt,
         CancellationToken deadline) =>
         (await ReadControlStateWithinActionWithDetailAsync(id, attempt, deadline).ConfigureAwait(false)).State;
 
@@ -3770,10 +3949,18 @@ internal abstract partial class GubbTestSession(TimeSpan actionTimeout, Cancella
             if (observation.DialogToken != dialogToken || !MatchesDialogRole(dialogToken, observation.DialogRole))
                 throw new InvalidOperationException("The scoped dialog protocol or token changed before observation completed.");
         }
-        if (observation.Status == "retired-popup" &&
-            (!allowVerifiedRetiredPopup || request.AnchoredPopupRootIdentity is not > 0 || request.Id is not null ||
-             request.AfterInputSequence is null || observation.Window is null || observation.Wayland?.Input is not { Status: "ok" }))
-            throw new InvalidOperationException("The anchored popup retirement receipt was not authorised for this observation.");
+        if (observation.Status == "retired-popup")
+        {
+            bool hasHostInputReceipts = observation.Window?.Host switch
+            {
+                "Wayland" => observation.Wayland?.Input is { Status: "ok" },
+                "X11" => observation.X11?.Input is { Status: "ok" },
+                _ => false
+            };
+            if (!allowVerifiedRetiredPopup || request.AnchoredPopupRootIdentity is not > 0 || request.Id is not null ||
+                request.AfterInputSequence is null || observation.Window is null || !hasHostInputReceipts)
+                throw new InvalidOperationException("The anchored popup retirement receipt was not authorised for this observation.");
+        }
         if (attempt is not null)
         {
             if (observation.Element is { } element)

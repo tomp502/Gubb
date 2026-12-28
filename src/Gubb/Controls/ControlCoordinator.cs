@@ -1418,6 +1418,19 @@ internal sealed class ControlCoordinator : IDisposable
     }
 
     internal bool IsCompletingPointerClick => _completingPointerClick;
+    internal void DispatchOwnedButtonClick(Button button, InputOwner owner)
+    {
+        bool previousPointerClick = _completingPointerClick;
+        _completingPointerClick = owner == InputOwner.Mouse;
+        try
+        {
+            button.DispatchClick();
+        }
+        finally
+        {
+            _completingPointerClick = previousPointerClick;
+        }
+    }
 
     internal bool QueuePublicPopupOpenRequest(PopupOpenRequest request)
     {
@@ -8240,19 +8253,40 @@ internal sealed class ControlCoordinator : IDisposable
                 }
 
                 BlockLayoutResult fresh = CalculateCurrentCandidate();
-                if (_inputOwner == InputOwner.None)
+                if (_inputOwner != InputOwner.None || _modelRevision != revision) return fresh;
+
+                bool reconcilePreparationStyles = false;
+                foreach (UiElement owner in _elements)
                 {
-                    foreach (UiElement owner in _elements)
-                    {
-                        object? token = owner.PrepareLayoutCandidateAdjustment(previousLayout, fresh, _focusedControl,
-                            _activePhysicalPointerOwner, _activePhysicalPointerToken);
-                        if (token is null) continue;
+                    long revisionBeforeAdjustment = _modelRevision;
+                    long changeVersionBeforeAdjustment = _blockChangeVersion;
+                    object? token = owner.PrepareLayoutCandidateAdjustment(previousLayout, fresh, _focusedControl,
+                        _activePhysicalPointerOwner, _activePhysicalPointerToken);
+                    if (token is not null)
                         (stagedLayoutCandidateAdjustments ??= []).Add((owner, token));
-                    }
-                    if (stagedLayoutCandidateAdjustments is { Count: > 0 })
-                        fresh = CalculateCurrentCandidate();
+
+                    bool adjustmentChanged = _modelRevision != revisionBeforeAdjustment ||
+                        _blockChangeVersion != changeVersionBeforeAdjustment;
+                    if (!adjustmentChanged) continue;
+                    if (token is null || !preparedLayoutOwners.TryGetValue(owner, out long attachment))
+                        throw new LayoutPreparationDeferredException();
+
+                    EnsureLayoutPreparationOwnerIsCurrent(owner, attachment);
+                    changedLayoutOwners.Add(owner);
+                    reconcilePreparationStyles = true;
                 }
-                return fresh;
+
+                if (stagedLayoutCandidateAdjustments is not { Count: > 0 }) return fresh;
+
+                if (reconcilePreparationStyles)
+                {
+                    bool layoutChanged = false;
+                    if (!ReconcileChangedLayoutPreparationOwners(ref layoutChanged, ref revision,
+                            ref changeVersion, ref invalidation))
+                        throw new LayoutPreparationDeferredException();
+                }
+
+                return CalculateCurrentCandidate();
             }
 
             resolveStyles |= forceFullStyleResolve ||
@@ -8603,17 +8637,18 @@ internal sealed class ControlCoordinator : IDisposable
         if (target is null) return;
         if (targetCameFromResolvedLayout && target.AttachmentVersion != resolvedPointerTargetAttachment) return;
         if (!target.IsHovered || !IsCurrentHoverElement(target)) return;
-        if (!previousLayout.TryGetDisplayBounds(target, out LayoutBox previousTargetBounds)) return;
+        bool pointerSourceChanged = !previousLayout.TryGetDisplayBounds(target, out LayoutBox previousTargetBounds);
         if (!publishedLayout.TryGetDisplayBounds(target, out LayoutBox publishedTargetBounds)) return;
 
         if (!TryGetResolvedPointerPosition(target, _pointerX, _pointerY, publishedTargetBounds.ContentBox,
                 publishedLayout, out CustomControlPointerPosition publishedPosition)) return;
 
-        bool sourceContentChanged = previousTargetBounds.ContentBox.X != publishedTargetBounds.ContentBox.X ||
-            previousTargetBounds.ContentBox.Y != publishedTargetBounds.ContentBox.Y;
+        if (!pointerSourceChanged)
+            pointerSourceChanged = previousTargetBounds.ContentBox.X != publishedTargetBounds.ContentBox.X ||
+                previousTargetBounds.ContentBox.Y != publishedTargetBounds.ContentBox.Y;
         bool hasPreviousPosition = TryGetResolvedPointerObservation(target,
             out CustomControlPointerPosition previousPosition);
-        if (sourceContentChanged || !hasPreviousPosition ||
+        if (pointerSourceChanged || !hasPreviousPosition ||
             previousPosition.X != publishedPosition.X || previousPosition.Y != publishedPosition.Y)
             ObserveResolvedPointerPosition(target, publishedPosition, _pointerX, _pointerY);
     }

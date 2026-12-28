@@ -1,7 +1,9 @@
 using Gubb.Compilation;
 using Gubb.Controls;
+using Gubb.Hosting;
 using Gubb.Html;
 using Gubb.Layout;
+using Gubb.Playground.Shared;
 using Gubb.Styling;
 using Gubb.Ui;
 
@@ -15,6 +17,7 @@ internal sealed class ColourPickerFormSample : IDisposable
     private readonly Label _readout = new();
     private readonly Button _assignColour = new("Assign preset colour");
     private readonly Button _toggleEnabled = new("Disable picker");
+    private UiWindow? _window;
     private readonly RgbColor[] _presets = [new(72, 154, 218), new(224, 104, 68)];
     private int _presetIndex;
     private bool _enabled = true;
@@ -46,15 +49,18 @@ internal sealed class ColourPickerFormSample : IDisposable
         field.LocalStyle.Set(LayoutProperties.FlexShrink, 0d);
 
         _picker = new ColourPicker(_presets[0]);
+        TextBox? proofEditor = null;
         if (testProof)
         {
             _root.Id = "colour-picker-proof-owner";
             _readout.Id = "colour-picker-proof-readout";
             _picker.Id = "colour-picker-proof";
             _picker.TestingRedChannel.Id = "colour-picker-red-channel";
-            _picker.Children.OfType<TextBox>().Single().Id = "colour-picker-hex-editor";
+            proofEditor = _picker.Children.OfType<TextBox>().Single();
+            proofEditor.Id = "colour-picker-hex-editor";
         }
         var heading = new Label { Text = "RGB colour picker", FontSize = 24 };
+        if (testProof) heading.Id = "colour-picker-proof-heading";
         var actions = new UiElement();
 
         _root.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Flex);
@@ -92,6 +98,18 @@ internal sealed class ColourPickerFormSample : IDisposable
         _toggleEnabled.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(170));
 
         _picker.SelectedColourChanged += (_, args) => UpdateReadout(args.NewColour);
+        if (proofEditor is not null)
+        {
+            ClipboardSelectionProof? clipboardProof = null;
+            proofEditor.SelectionChanged += (_, _) =>
+            {
+                if (_window is not { State: UiWindowState.Open } window) return;
+                clipboardProof ??= new ClipboardSelectionProof(window, "#804020", "#010203",
+                    "colour picker", heading, () => ReferenceEquals(_window, window));
+                clipboardProof.Observe(proofEditor.Text, proofEditor.SelectionStart, proofEditor.SelectionLength,
+                    allowWholeOriginalSelection: true);
+            };
+        }
         _assignColour.Click += (_, _) =>
         {
             _presetIndex = (_presetIndex + 1) % _presets.Length;
@@ -118,6 +136,12 @@ internal sealed class ColourPickerFormSample : IDisposable
 
     private void UpdateReadout(RgbColor colour) =>
         _readout.Text = $"Selected colour: R {colour.R}, G {colour.G}, B {colour.B}";
+
+    internal void AttachWindow(UiWindow window)
+    {
+        _window = window;
+        window.Closed += (_, _) => _window = null;
+    }
 
     private static void SetFixedHeight(UiElement element, double height)
     {

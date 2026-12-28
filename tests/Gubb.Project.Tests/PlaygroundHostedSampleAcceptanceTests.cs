@@ -341,6 +341,95 @@ public sealed class PlaygroundHostedSampleAcceptanceTests
         }
     }
 
+    [Test]
+    public void Colour_picker_clipboard_check_pastes_verified_copy_and_refuses_unrelated_text()
+    {
+        Assembly assembly = SampleAssembly("Win32");
+        Type sampleClass = assembly.GetType("Gubb.Playground.ColourPickerFormSample", throwOnError: true)!;
+        object sample = sampleClass.GetConstructor(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic,
+            null, [typeof(bool)], null)!.Invoke([true]);
+        UiRoot root = (UiRoot)Get(sample, "Root");
+
+        string clipboardText = string.Empty;
+        bool returnUnrelatedText = false;
+        const string unrelatedText = "synthetic unrelated clipboard text";
+        ClipboardWriteResult WriteClipboard(string text)
+        {
+            clipboardText = text;
+            return new(ClipboardStatus.Success);
+        }
+        ClipboardReadResult ReadClipboard() => new(ClipboardStatus.Success,
+            returnUnrelatedText ? unrelatedText : clipboardText);
+
+        const double width = 800;
+        const double height = 500;
+        var context = new UiContext(new HostedTestNativeContext(width, height,
+                UiNativeTargetKind.Win32,
+                WriteClipboard, ReadClipboard),
+            new UiRendering(new HostedTestRenderFactory(new CapturedFrameReceipt())),
+            new UiContextOptions(UiExitMode.Explicit));
+        UiWindow? window = null;
+        var attachments = new List<IDisposable>();
+        try
+        {
+            window = context.OpenWindow(UiContent.Automatic(root), new UiWindowOptions(
+                "Colour picker clipboard check", width, height, Frame: UiFrameMode.GubbDrawn));
+            AttachSample(sample, window, attachments);
+            window.PaintWithOutcome();
+
+            TextBox editor = UiNode.EnumerateAllElements(root).OfType<TextBox>()
+                .Single(element => element.Id == "colour-picker-hex-editor");
+            Label status = UiNode.EnumerateAllElements(root).OfType<Label>()
+                .Single(element => element.Id == "colour-picker-proof-heading");
+            ControlCoordinator coordinator = window.Coordinator
+                ?? throw new AssertionException("Colour picker has no coordinator.");
+
+            void SelectAllWithKeyboard()
+            {
+                bool handled = coordinator.HandleFocusedKey(EditorKey.SelectAll, repeat: false, shift: false,
+                    control: true, alt: false, super: false, shortcut: true, allowTextSelectAllFallback: true);
+                Assert.That(handled, Is.True);
+                Assert.That((editor.SelectionStart, editor.SelectionLength), Is.EqualTo((0, editor.Text.Length)));
+            }
+
+            window.HandleInput(owner => owner.SetKeyboardFocus(true));
+            Assert.That(window.TryFocus(editor), Is.True, "The colour hex editor accepts focus.");
+            editor.Text = "#804020";
+            SelectAllWithKeyboard();
+            Assert.That(window.HandleEditorClipboardKey(coordinator, EditorKey.Copy), Is.True,
+                "Ctrl+C writes the fully selected source through the clipboard service.");
+            Assert.That(clipboardText, Is.EqualTo("#804020"));
+
+            editor.Text = "#010203";
+            SelectAllWithKeyboard();
+            Assert.That(status.Text, Is.EqualTo("Clipboard check succeeded for colour picker."));
+            Assert.That(window.HandleEditorClipboardKey(coordinator, EditorKey.Paste), Is.True,
+                "Ctrl+V reads the verified clipboard into the selected destination.");
+            Assert.That(editor.Text, Is.EqualTo("#804020"));
+
+            returnUnrelatedText = true;
+            editor.Text = "#804020";
+            SelectAllWithKeyboard();
+            Assert.That(window.HandleEditorClipboardKey(coordinator, EditorKey.Copy), Is.True);
+            editor.Text = "#010203";
+            SelectAllWithKeyboard();
+            Assert.That(status.Text, Is.EqualTo("Clipboard check refused for colour picker."));
+            Assert.That(editor.Text, Is.EqualTo("#010203"),
+                "A refused clipboard read leaves the selected destination unchanged.");
+            Assert.That(status.Text, Does.Not.Contain(unrelatedText));
+            Assert.That(status.Text, Does.Not.Contain(clipboardText));
+        }
+        finally
+        {
+            if (window is { State: UiWindowState.Open }) window.RequestClose();
+            foreach (IDisposable attachment in attachments) attachment.Dispose();
+            window?.Dispose();
+            context.Dispose();
+            if (sample is IDisposable disposable) disposable.Dispose();
+            if (!root.IsDisposed) root.Dispose();
+        }
+    }
+
     public static IEnumerable<TestCaseData> SplitPaneHostedSampleCases()
     {
         foreach (string backend in new[] { "Win32", "Wayland" })
@@ -3437,7 +3526,8 @@ public sealed class PlaygroundHostedSampleAcceptanceTests
     }
 
     private sealed class HostedTestNativeContext(double width, double height, UiNativeTargetKind targetKind,
-        Func<string, ClipboardWriteResult>? writeClipboardText = null) : IUiNativeContext
+        Func<string, ClipboardWriteResult>? writeClipboardText = null,
+        Func<ClipboardReadResult>? readClipboardText = null) : IUiNativeContext
     {
         private long _nextWindow;
         private HostedTestNativeWindow? OpenedWindow { get; set; }
@@ -3445,9 +3535,10 @@ public sealed class PlaygroundHostedSampleAcceptanceTests
         public void Open(IUiNativeWindowClient client)
         {
             nint windowId = checked((nint)Interlocked.Increment(ref _nextWindow));
-            HostedTestNativeWindow window = writeClipboardText is null
+            HostedTestNativeWindow window = writeClipboardText is null && readClipboardText is null
                 ? new HostedTestNativeWindow(width, height, targetKind, windowId)
-                : new HostedClipboardTestNativeWindow(width, height, targetKind, windowId, writeClipboardText);
+                : new HostedClipboardTestNativeWindow(width, height, targetKind, windowId,
+                    writeClipboardText, readClipboardText);
             OpenedWindow = window;
             client.Initialise(window);
             client.Show();
@@ -3480,13 +3571,14 @@ public sealed class PlaygroundHostedSampleAcceptanceTests
     }
 
     private sealed class HostedClipboardTestNativeWindow(double width, double height, UiNativeTargetKind targetKind,
-        nint windowId, Func<string, ClipboardWriteResult> writeClipboardText)
+        nint windowId, Func<string, ClipboardWriteResult>? writeClipboardText,
+        Func<ClipboardReadResult>? readClipboardText)
         : HostedTestNativeWindow(width, height, targetKind, windowId), IUiNativeClipboard
     {
         ClipboardWriteResult IUiNativeClipboard.WriteClipboardText(string text) =>
-            writeClipboardText(text);
+            writeClipboardText?.Invoke(text) ?? new(ClipboardStatus.Unavailable);
         void IUiNativeClipboard.ReadClipboardText(Action<ClipboardReadResult> completed) =>
-            completed(new(ClipboardStatus.Unavailable));
+            completed(readClipboardText?.Invoke() ?? new(ClipboardStatus.Unavailable));
     }
 
     private sealed class HostedTestRenderFactory(CapturedFrameReceipt capture) : IUiRenderFactory

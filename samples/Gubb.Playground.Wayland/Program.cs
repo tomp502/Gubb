@@ -231,14 +231,15 @@ if (args.Contains("--combined-themes", StringComparer.Ordinal))
 if (args.Contains("--popup-controls", StringComparer.Ordinal))
 {
     bool heldKeyProof = args is ["--popup-controls", "--held-key-proof"];
-    if (args is not ["--popup-controls"] && !heldKeyProof)
+    bool shortInitial = args is ["--popup-controls", "--short-initial"];
+    if (args is not ["--popup-controls"] && !heldKeyProof && !shortInitial)
     {
-        Console.Error.WriteLine("Use --popup-controls by itself, or with --held-key-proof for the held-key journey.");
+        Console.Error.WriteLine("Use --popup-controls by itself, or add --held-key-proof or --short-initial for their focused journeys.");
         return 2;
     }
     var sample = new PopupControlsSample(heldKeyProof);
-    return WaylandHostedProgram.RunAutomatic("Gubb popup controls", sample.Root, width: 800, height: 760,
-        frame: UiFrameMode.GubbDrawn, opened: sample.Attach);
+    return WaylandHostedProgram.RunAutomatic("Gubb popup controls", sample.Root, width: 800, height: shortInitial ? 660 : 760,
+        frame: UiFrameMode.GubbDrawn, opened: sample.Attach, connectTesting: false);
 }
 if (args.Contains("--owned-dialog", StringComparer.Ordinal))
 {
@@ -425,6 +426,12 @@ if (args.Contains("--two-windows", StringComparer.Ordinal))
         Console.Error.WriteLine(error);
         return 1;
     }
+}
+if (args is ["--controls-visuals"])
+{
+    using var sample = new ControlsVisualsSample();
+    return WaylandHostedProgram.RunAutomatic("Gubb Calendar and ToolBar visual proof", sample.Root,
+        width: 800, height: 640, frame: UiFrameMode.GubbDrawn);
 }
 if (args.Contains("--html-form", StringComparer.Ordinal))
 {
@@ -758,14 +765,15 @@ if (args.Contains("--binding-form", StringComparer.Ordinal))
 
 if (args.Contains("--notify-form", StringComparer.Ordinal))
 {
-    if (args is not ["--notify-form"])
+    bool testProof = args is ["--notify-form", "--test-proof"];
+    if (!testProof && args is not ["--notify-form"])
     {
-        Console.Error.WriteLine("Use --notify-form by itself; it cannot be combined with other modes.");
+        Console.Error.WriteLine("Use --notify-form [--test-proof]; it cannot be combined with other modes.");
         return 2;
     }
     try
     {
-        var sample = new GeneratedNotificationSample();
+        var sample = new GeneratedNotificationSample(testProof);
         Console.WriteLine("Generated notifications: change FirstName/LastName, assign an equal value, set FirstName null, or trigger one nested unrelated change. See PropertyChanged trace below.");
         WaylandHostedProgram.RunManual("Gubb Playground", sample.Root, sample.Layout, frame: UiFrameMode.GubbDrawn,
             opened: window => window.Closing += (_, _) => sample.BindingLifetime.Dispose());
@@ -1179,14 +1187,15 @@ if (args.Contains("--tabs-form", StringComparer.Ordinal))
 }
 if (args.Contains("--collections-acceptance", StringComparer.Ordinal))
 {
-    if (args is not ["--collections-acceptance"])
+    if (args is not ["--collections-acceptance"] and not ["--collections-acceptance", "--short-initial"])
     {
-        Console.Error.WriteLine("Use --collections-acceptance by itself.");
+        Console.Error.WriteLine("Use --collections-acceptance [--short-initial].");
         return 2;
     }
+    bool shortInitial = args is ["--collections-acceptance", "--short-initial"];
     using var sample = new CollectionsAcceptanceFormSample();
     return WaylandHostedProgram.RunAutomatic("Gubb collections acceptance", sample.Root,
-        width: 760, height: 860, frame: UiFrameMode.GubbDrawn);
+        width: 760, height: shortInitial ? 640 : 860, frame: UiFrameMode.GubbDrawn);
 }
 if (args.Contains("--retained-tab-transfer-form", StringComparer.Ordinal))
 {
@@ -1219,7 +1228,8 @@ if (args.Contains("--colour-picker-form", StringComparer.Ordinal))
         return 2;
     }
     using var sample = new ColourPickerFormSample(testProof);
-    WaylandHostedProgram.RunAutomatic("Gubb ColourPicker", sample.Root, frame: UiFrameMode.GubbDrawn);
+    WaylandHostedProgram.RunAutomatic("Gubb ColourPicker", sample.Root, frame: UiFrameMode.GubbDrawn,
+        opened: sample.AttachWindow);
     return 0;
 }
 if (args.Contains("--domain-updown-form", StringComparer.Ordinal))

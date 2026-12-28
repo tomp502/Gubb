@@ -1012,7 +1012,7 @@ public sealed class CompiledUiFactoryRollbackCoverageTests
         {
             InvalidOperationException error = Assert.Throws<InvalidOperationException>(
                 () => CompiledUiLoader.Prepare(description, registry: registry))!;
-            Assert.That(error.Message, Is.EqualTo("The reserved 'timepicker' kind must preserve its requested picker mode and precision."));
+            Assert.That(error.Message, Is.EqualTo("The reserved 'timepicker' kind must preserve its authored constructor time, mode, precision and working parts."));
             Assert.That(returnedPicker, Is.Not.Null);
             Assert.That(returnedPicker!.IsDisposed, Is.True);
             Assert.That(returnedPicker.DisposeCount, Is.EqualTo(1));
@@ -1024,6 +1024,34 @@ public sealed class CompiledUiFactoryRollbackCoverageTests
             Assert.That(earlierPanel!.IsDisposed, Is.True);
             Assert.That(earlierPanel.DisposeCount, Is.EqualTo(1));
         }
+    }
+
+    [TestCase(false)]
+    [TestCase(true)]
+    public void TimePicker_factory_receives_authored_minute_precision(bool masked)
+    {
+        TimeOnly authoredTime = new(9, 30, 0);
+        TrackingTimePicker? returnedPicker = null;
+        CompiledUiRegistry registry = CompiledUiRegistry.CreateDefault()
+            .UseControlFactory<TrackingTimePicker>("timepicker", construction =>
+            {
+                CompiledControlConstructionData.TimePicker data =
+                    construction.GetData<CompiledControlConstructionData.TimePicker>();
+                Assert.That(data.SelectedTime, Is.EqualTo(authoredTime));
+                Assert.That(data.Masked, Is.EqualTo(masked));
+                Assert.That(data.Precision, Is.EqualTo(TimePickerPrecision.Minutes));
+                return returnedPicker = new TrackingTimePicker(construction);
+            });
+
+        CompiledUiDescription description = PickerFactoryDescription("timepicker", masked, addScrollPanel: false,
+            authoredTime: authoredTime, precision: TimePickerPrecision.Minutes);
+        using PreparedUi prepared = CompiledUiLoader.Prepare(description, registry: registry);
+
+        Assert.That(returnedPicker, Is.Not.Null);
+        Assert.That(returnedPicker!.SelectedTime, Is.EqualTo(authoredTime));
+        Assert.That(returnedPicker.Precision, Is.EqualTo(TimePickerPrecision.Minutes));
+        Assert.That(returnedPicker.IsMasked, Is.EqualTo(masked));
+        Assert.That(prepared.Instance.Find<TrackingTimePicker>("factory-picker"), Is.SameAs(returnedPicker));
     }
 
     [Test]
@@ -1058,14 +1086,15 @@ public sealed class CompiledUiFactoryRollbackCoverageTests
             CompiledUiLoader.Prepare(PickerFactoryDescription("timepicker", requestedMasked: false,
                 addScrollPanel: false, authoredTime: new TimeOnly(13, 14, 15)), registry: registry))!;
 
-        Assert.That(error.Message, Is.EqualTo("The reserved 'timepicker' kind must return a fresh TimePicker with original parts."));
+        Assert.That(error.Message, Is.EqualTo("The reserved 'timepicker' kind must preserve its authored constructor time, mode, precision and working parts."));
         Assert.That(picker.IsDisposed, Is.True);
         Assert.That(picker.DisposeCount, Is.EqualTo(1));
         Assert.That(factoryChild.IsDisposed, Is.True);
     }
 
     private static CompiledUiDescription PickerFactoryDescription(string kind, bool requestedMasked,
-        bool addScrollPanel, DateOnly? authoredDate = null, TimeOnly? authoredTime = null)
+        bool addScrollPanel, DateOnly? authoredDate = null, TimeOnly? authoredTime = null,
+        TimePickerPrecision precision = TimePickerPrecision.Seconds)
     {
         var rootChildren = new List<CompiledContent>();
         var nodes = new List<CompiledNodeDefinition> { new("element") };
@@ -1084,6 +1113,8 @@ public sealed class CompiledUiFactoryRollbackCoverageTests
         };
         if (requestedMasked)
             properties.Add(new CompiledPropertyValue("picker-mode", CompiledValue.From("masked")));
+        if (kind == "timepicker" && precision == TimePickerPrecision.Minutes)
+            properties.Add(new CompiledPropertyValue("time-precision", CompiledValue.From("minutes")));
         nodes.Add(new CompiledNodeDefinition(kind, id: "factory-picker", tag: "div", properties: properties));
         nodes[0] = new CompiledNodeDefinition("element", content: rootChildren);
         return new CompiledUiDescription(nodes);

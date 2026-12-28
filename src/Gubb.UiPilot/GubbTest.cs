@@ -465,6 +465,10 @@ public sealed class GubbTestWindow
         return _session.ObserveOwnedClickAdmissionAsync(scope, id, cancellationToken);
     }
 
+    internal Task DragToScrollEdgeAndBackAsync(string sourceId, string viewportId, string destinationId,
+        CancellationToken cancellationToken = default) =>
+        _session.DragToScrollEdgeAndBackAsync(sourceId, viewportId, destinationId, cancellationToken);
+
     internal Task ClickOwnerAsync(string id, CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrEmpty(id);
@@ -1391,6 +1395,24 @@ public sealed class GubbTestDataGrid
         if (row < 0) throw new ArgumentOutOfRangeException(nameof(row));
         if (column < 0) throw new ArgumentOutOfRangeException(nameof(column));
         return _session.ResolveDataGridCellAsync(_id, row, column, cancellationToken);
+    }
+
+    /// <summary>Sends an admitted Down or Escape to the open popup owned by this exact selected fixed-choice draft.</summary>
+    public Task PressChoicePopupKeyAsync(GubbTestDataGridCellLocator cell, GubbTestKey key,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(cell);
+        if (key is not (GubbTestKey.Down or GubbTestKey.Escape))
+            throw new ArgumentOutOfRangeException(nameof(key), "The current DataGrid choice popup route admits Down and Escape only.");
+        return _session.PressDataGridChoicePopupKeyAsync(_id, cell, key, cancellationToken);
+    }
+
+    /// <summary>Opens the selected fixed-choice draft popup with an authenticated Space key.</summary>
+    public Task OpenChoicePopupAsync(GubbTestDataGridCellLocator cell,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(cell);
+        return _session.OpenDataGridChoicePopupAsync(_id, cell, cancellationToken);
     }
 
     /// <summary>Clicks the exact current cell identified by this grid's locator.</summary>

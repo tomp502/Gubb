@@ -7,7 +7,14 @@ using Gubb.Styling;
 namespace Gubb.Assets;
 
 /// <summary>A bounded, self-contained static SVG used for control artwork.</summary>
-/// <remarks>Only SVG paths and solid, <c>currentColor</c> or <c>none</c> paint are supported. Validated paths are retained as commands and rasterised on demand, up to 512 pixels per side.</remarks>
+/// <remarks>
+/// Only SVG paths and solid, <c>currentColor</c> or <c>none</c> paint are supported.
+/// Loading validates the paths. Drawing rasterises them at the requested physical size,
+/// scaled down proportionally to at most 512 pixels per side. Complex paths or overlapping
+/// fills can exceed the raster work limits at a larger size and cause an
+/// <see cref="InvalidDataException"/> during painting.
+/// The image caches the last successful raster for its size, foreground colour and tint setting.
+/// </remarks>
 public sealed class SvgImage : IconImage
 {
     internal const int MaximumSourceBytes = 786_432;
@@ -42,6 +49,7 @@ public sealed class SvgImage : IconImage
     /// <summary>Loads one bounded, self-contained static SVG from the stream's current position without taking ownership of it.</summary>
     /// <param name="source">A readable stream positioned at the SVG document.</param>
     /// <returns>The validated SVG image, rasterised when requested by a renderer.</returns>
+    /// <remarks>Raster work limits apply when the image is drawn. See <see cref="SvgImage"/>.</remarks>
     /// <exception cref="ArgumentNullException"><paramref name="source"/> is <see langword="null"/>.</exception>
     /// <exception cref="ArgumentException">The stream cannot be read.</exception>
     /// <exception cref="InvalidDataException">The source is too large, malformed or outside the supported static path subset.</exception>
@@ -66,6 +74,7 @@ public sealed class SvgImage : IconImage
     /// <summary>Loads one bounded, self-contained static SVG from bytes.</summary>
     /// <param name="source">The SVG document bytes.</param>
     /// <returns>The validated SVG image, rasterised when requested by a renderer.</returns>
+    /// <remarks>Raster work limits apply when the image is drawn. See <see cref="SvgImage"/>.</remarks>
     /// <exception cref="InvalidDataException">The input is empty, exceeds 786432 bytes, is malformed or uses unsupported SVG content.</exception>
     public static SvgImage LoadSvg(ReadOnlySpan<byte> source)
     {

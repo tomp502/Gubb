@@ -1005,7 +1005,11 @@ public class Button : Control
     public void SetSemanticNameOverride(string? name)
     {
         VerifyOwnerThread();
+        string previousName = SemanticName;
+        if (string.Equals(_semanticNameOverride, name, StringComparison.Ordinal)) return;
         _semanticNameOverride = name;
+        if (!string.Equals(previousName, SemanticName, StringComparison.Ordinal))
+            NotifyChanged(UiChangeKind.State);
     }
 
     /// <summary>Gets whether an admitted pointer or keyboard press currently holds this button pressed.</summary>
@@ -1171,11 +1175,8 @@ public class Button : Control
         ButtonLeadingArtwork? leadingArtwork = GetLeadingArtwork(
             TryGetEffectiveStyle(StyleProperties.Color, out EffectiveStyle<RgbaColor> color)
                 ? color.Value : FrameworkStyleDefaults.Foreground);
-        var drawing = new ButtonDrawing(string.Empty, default, fontSize, null, Alignment: alignment,
-            CheckState: CheckState, CaptionAdvance: captionAdvance, IconSlotReserved: reserveIconSlot,
-            IconSlotWidth: EffectiveIconSlotWidth, IconSlotHeight: EffectiveIconSlotHeight,
-            LeadingArtwork: leadingArtwork, Spacing: spacing);
-        return drawing.GetCaptionTextOffset(contentWidth);
+        return ButtonDrawing.GetCaptionTextOffset(contentWidth, CheckState.HasValue, leadingArtwork,
+            reserveIconSlot, alignment, captionAdvance, EffectiveIconSlotWidth);
     }
 
     internal virtual ButtonLeadingArtwork? GetLeadingArtwork(RgbaColor? foreground) => null;

@@ -397,11 +397,29 @@ public sealed partial class ShippingBillingBindingAcceptanceTests
     {
         private Func<double, double, bool>? _canAccept;
         private Action<IReadOnlyList<string>, double, double>? _deliver;
+        internal bool FailNextFileDropInstall { get; set; }
+        internal int FileDropInstallAttempts { get; private set; }
+        internal int FileDropDisconnectCount { get; private set; }
+
         void IUiNativeFileDrop.SetFileDropHandler(Func<double, double, bool>? canAccept,
             Action<IReadOnlyList<string>, double, double>? handler)
         {
+            if (handler is null)
+            {
+                FileDropDisconnectCount++;
+                _canAccept = null;
+                _deliver = null;
+                return;
+            }
+
+            FileDropInstallAttempts++;
             _canAccept = canAccept;
             _deliver = handler;
+            if (FailNextFileDropInstall)
+            {
+                FailNextFileDropInstall = false;
+                throw new InvalidOperationException("The test file-drop handler installation failed.");
+            }
         }
 
         internal Action<IReadOnlyList<string>, double, double> CaptureDelivery() =>

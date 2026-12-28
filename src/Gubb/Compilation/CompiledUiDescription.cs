@@ -1124,14 +1124,13 @@ public sealed class CompiledUiRegistry
         registry.RegisterKind<UiElement>("filebrowser", static () => throw new InvalidOperationException("The authored FileBrowser requires an ordinary hosted UiForm."));
         registry.RegisterBuiltInTimePickerKind();
         registry.RegisterProperty("timepicker", "selected-time", CompiledValueKind.String,
-            static (element, value) => ((TimePicker)element).SelectedTime = TimeOnly.ParseExact((string)value.Value!, "HH:mm:ss", CultureInfo.InvariantCulture),
+            static (_, _) => { },
             static value => value.Kind == CompiledValueKind.String && value.Value is string text && CompiledUiCodec.TryParseCanonicalTime(text, out _));
         registry.RegisterProperty("timepicker", "picker-mode", CompiledValueKind.String,
             static (_, _) => { },
             static value => value.Kind == CompiledValueKind.String && value.Value is "masked");
         registry.RegisterProperty("timepicker", "time-precision", CompiledValueKind.String,
-            static (element, value) => ((TimePicker)element).Precision = (string)value.Value! == "minutes"
-                ? TimePickerPrecision.Minutes : TimePickerPrecision.Seconds,
+            static (_, _) => { },
             static value => value.Kind == CompiledValueKind.String && value.Value is "minutes" or "seconds");
         registry.RegisterKind("colourpicker", static () => new ColourPicker(new RgbColor(0, 0, 0)));
         registry.RegisterProperty("colourpicker", "selected-colour", CompiledValueKind.RgbColor,

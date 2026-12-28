@@ -528,13 +528,16 @@ public static partial class GubbTestHost
              requestedSplitDivider.ExpectedOperationIdentity is <= 0))
             return new TestingObservation("invalid", Detail: "SplitContainer divider input requires one ordinary SplitContainer ID and a bounded exact target.")
             { ControlStateProtocol = TestingProtocol.ControlStateProtocolName };
+        bool dataGridChoicePopup = request.ComboBoxPopupProtocol is not null &&
+            request.DataGridProtocol == TestingProtocol.DataGridProtocolName && request.DataGridActionTarget is not null &&
+            request.ComboBoxPopupLabel is null && request.ComboBoxPopupActionTarget is null;
         if (request.ComboBoxPopupProtocol is not null &&
             (request.ComboBoxPopupProtocol != TestingProtocol.ComboBoxPopupV1 || request.Id is null || request.MenuProtocol is not null ||
              request.TextStateProtocol is not null || request.TextEditorScrollProtocol is not null || request.TabStateProtocol is not null ||
-             request.DataGridProtocol is not null || request.DialogToken is not null || request.X.HasValue != (request.ComboBoxPopupActionTarget is not null) ||
+             request.DataGridProtocol is not null && !dataGridChoicePopup || request.DialogToken is not null || request.X.HasValue != (request.ComboBoxPopupActionTarget is not null) ||
              request.ComboBoxPopupActionTarget is not null && request.ComboBoxPopupKeyTarget is not null ||
              request.ComboBoxPopupActionTarget is not null && request.ComboBoxPopupLabel is not null ||
-             request.ComboBoxPopupLabel is null && request.ComboBoxPopupActionTarget is null && request.ComboBoxPopupKeyTarget is null ||
+             request.ComboBoxPopupLabel is null && request.ComboBoxPopupActionTarget is null && request.ComboBoxPopupKeyTarget is null && !dataGridChoicePopup ||
              request.ComboBoxPopupKeyTarget is not null && (request.ComboBoxPopupLabel is not null || request.X.HasValue) ||
              request.ComboBoxPopupLabel is { Length: > 512 } || request.ComboBoxPopupLabel?.IndexOf('\0') >= 0))
             return new TestingObservation("invalid", Detail: "ComboBox popup observation requires one ordinary ComboBox ID, an exact row label, and an optional complete action target.")
@@ -2996,18 +2999,40 @@ public static partial class GubbTestHost
             LogicalBounds viewport, UiNativeInputFacts facts, bool surfaceVisible, bool inputBlocked,
             TestingWaylandObservation? wayland)
         {
+            bool dataGridChoicePopup = request.DataGridActionTarget is not null;
             if (request.ComboBoxPopupProtocol is not null)
             {
                 if (window.Host != "Win32" && !IsAuthenticatedWaylandWindow(window, wayland))
                     return new TestingObservation("unsupported", window, observedElement,
                         Detail: "The private ComboBox popup route requires an authenticated Win32 or Wayland window.")
                     { ComboBoxPopupProtocol = TestingProtocol.ComboBoxPopupV1, Wayland = wayland };
-                if (found is not ComboBox combo)
+                UiElement? popupOwner = found as ComboBox;
+                long popupIdentity = popupOwner is ComboBox comboOwner ? comboOwner.TestingIdentity : 0;
+                long popupAttachment = popupOwner?.AttachmentVersion ?? 0;
+                DataGrid? choiceGrid = null;
+                if (request.DataGridActionTarget is { } gridTarget)
+                {
+                    if (found is not DataGrid grid || !MatchesDataGridActionIdentity(grid, gridTarget) ||
+                        !grid.TryGetTestingCellByIdentity(gridTarget.RowIdentity, gridTarget.Column,
+                            out int gridRow, out Control? editor) ||
+                        !string.Equals(gridTarget.Header, grid.TestingHeaders[gridTarget.Column], StringComparison.Ordinal) ||
+                        editor is not DropDownList choice || !grid.IsSelectedEditor(choice) ||
+                        grid.TestingDraftCell is not { } draft || draft.Row != gridRow ||
+                        draft.RowIdentity != gridTarget.RowIdentity || draft.Column != gridTarget.Column)
+                        return new TestingObservation("stale", window, observedElement,
+                            Detail: "The DataGrid choice popup no longer belongs to the exact selected draft cell.")
+                        { ComboBoxPopupProtocol = TestingProtocol.ComboBoxPopupV1, Wayland = wayland };
+                    popupOwner = choice;
+                    popupIdentity = grid.TestingIdentity;
+                    popupAttachment = grid.TestingControlAttachment(choice);
+                    choiceGrid = grid;
+                }
+                if (popupOwner is null)
                     return new TestingObservation("unsupported", window, observedElement,
-                        Detail: "The private popup route supports ordinary ComboBox only.")
+                        Detail: "The private popup route supports ordinary ComboBox and selected DataGrid choice editors only.")
                     { ComboBoxPopupProtocol = TestingProtocol.ComboBoxPopupV1, Wayland = wayland };
                 DropDownListSession? session = owner.TestingDropDownSession;
-                if (!ReferenceEquals(session?.Owner, combo) || session?.IsOpen != true)
+                if (!ReferenceEquals(session?.Owner, popupOwner) || session?.IsOpen != true)
                 {
                     if (request.ComboBoxPopupActionTarget is not null || request.ComboBoxPopupKeyTarget is not null)
                     {
@@ -3018,7 +3043,7 @@ public static partial class GubbTestHost
                             ? "popup-generation-mismatch" : "popup-closed-or-replaced";
                         var refused = new TestingComboBoxPopupAdmission(false, false, null,
                             detail);
-                        var retiredState = new TestingComboBoxPopupState(combo.TestingIdentity, combo.AttachmentVersion, generation, -1, [], refused);
+                        var retiredState = new TestingComboBoxPopupState(popupIdentity, popupAttachment, generation, -1, [], refused);
                         return new TestingObservation("ok", window, observedElement)
                         {
                             ComboBoxPopup = retiredState,
@@ -3041,7 +3066,7 @@ public static partial class GubbTestHost
                     return new TestingObservation("ok", window, observedElement,
                         Detail: "Another modal, gesture, capture, focus or input owner blocks the current popup route.")
                     {
-                        ComboBoxPopup = new TestingComboBoxPopupState(combo.TestingIdentity, combo.AttachmentVersion,
+                        ComboBoxPopup = new TestingComboBoxPopupState(popupIdentity, popupAttachment,
                             session.TestingPopupGeneration, session.TestingTentativeIndex, [], refused),
                         ComboBoxPopupProtocol = TestingProtocol.ComboBoxPopupV1,
                         Wayland = wayland
@@ -3051,6 +3076,35 @@ public static partial class GubbTestHost
                     return new TestingObservation("blocked", window, observedElement,
                         Detail: "The current ComboBox popup is transitioning or another modal, gesture, capture or focus blocker is active.")
                     { ComboBoxPopupProtocol = TestingProtocol.ComboBoxPopupV1, Wayland = wayland };
+                if (dataGridChoicePopup)
+                {
+                    TestingObservation gridObservation = ObserveTestingDataGrid(window, observedElement, choiceGrid!,
+                        request, coordinator, viewport, window.Revision, inputBlocked, wayland);
+                    if (request.ComboBoxPopupKeyTarget is { } gridKey &&
+                        (gridKey.OwnerIdentity != choiceGrid!.TestingIdentity ||
+                         gridKey.OwnerAttachment != popupAttachment ||
+                         gridKey.PopupGeneration != session.TestingPopupGeneration))
+                    {
+                        var refused = new TestingComboBoxPopupAdmission(false, false, null,
+                            "The DataGrid choice popup owner or generation changed before key input.");
+                        return gridObservation with
+                        {
+                            ComboBoxPopup = new TestingComboBoxPopupState(popupIdentity,
+                                popupAttachment, session.TestingPopupGeneration,
+                                session.TestingTentativeIndex, [], refused),
+                            ComboBoxPopupProtocol = TestingProtocol.ComboBoxPopupV1
+                        };
+                    }
+                    TestingComboBoxPopupAdmission? gridAction = request.ComboBoxPopupKeyTarget is null ? null :
+                        new TestingComboBoxPopupAdmission(false, true, null, null);
+                    return gridObservation with
+                    {
+                        ComboBoxPopup = new TestingComboBoxPopupState(popupIdentity,
+                            popupAttachment, session.TestingPopupGeneration,
+                            session.TestingTentativeIndex, [], gridAction),
+                        ComboBoxPopupProtocol = TestingProtocol.ComboBoxPopupV1
+                    };
+                }
                 TestingComboBoxPopupRow? row = null;
                 TestingComboBoxPopupAdmission? action = null;
                 if (request.ComboBoxPopupActionTarget is { } comboTarget)
@@ -3064,7 +3118,8 @@ public static partial class GubbTestHost
                 }
                 else if (request.ComboBoxPopupKeyTarget is { } keyTarget)
                 {
-                    bool admitted = session.ValidateTestingPopup(keyTarget.OwnerIdentity, keyTarget.OwnerAttachment, keyTarget.PopupGeneration);
+                    bool admitted = session.ValidateTestingPopup(keyTarget.OwnerIdentity, keyTarget.OwnerAttachment,
+                        keyTarget.PopupGeneration);
                     action = new TestingComboBoxPopupAdmission(false, admitted, null,
                         admitted ? null : "The popup generation or owner attachment changed before key input.");
                 }
@@ -3075,7 +3130,7 @@ public static partial class GubbTestHost
                             Detail: "The exact popup label is absent, duplicated or not visible in the clipped popup.")
                         { ComboBoxPopupProtocol = TestingProtocol.ComboBoxPopupV1, Wayland = wayland };
                 }
-                TestingComboBoxPopupState state = new(combo.TestingIdentity, combo.AttachmentVersion, session.TestingPopupGeneration,
+                TestingComboBoxPopupState state = new(popupIdentity, popupAttachment, session.TestingPopupGeneration,
                     session.TestingTentativeIndex,
                     row is { } selectedRow ? [selectedRow] : [], action);
                 return new TestingObservation("ok", window, observedElement)

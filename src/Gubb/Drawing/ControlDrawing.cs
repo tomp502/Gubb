@@ -335,23 +335,29 @@ internal sealed record ButtonDrawing(string Caption, RgbaColor Foreground, doubl
     (double Width, double Height)? ButtonArtworkExtent = null, TextSpacing Spacing = default,
     bool SuppressCaptionText = false) : ControlDrawing
 {
-    internal double GetCaptionTextOffset(double width)
-    {
-        double offset = CheckState.HasValue ? CheckMarkerGeometry.SlotWidth(width) : 0;
-        if (LeadingArtwork is { } leadingArtwork) return offset + leadingArtwork.TextOffset;
-        if (!IconSlotReserved) return offset;
+    internal double GetCaptionTextOffset(double width) =>
+        GetCaptionTextOffset(width, CheckState.HasValue, LeadingArtwork, IconSlotReserved,
+            Alignment, CaptionAdvance, IconSlotWidth);
 
-        double advance = CaptionAdvance ?? (Alignment == TextAlignment.Left ? 0 :
+    internal static double GetCaptionTextOffset(double width, bool hasCheckState,
+        ButtonLeadingArtwork? leadingArtwork, bool iconSlotReserved, TextAlignment alignment,
+        double? captionAdvance, double iconSlotWidth)
+    {
+        double offset = hasCheckState ? CheckMarkerGeometry.SlotWidth(width) : 0;
+        if (leadingArtwork is { } artwork) return offset + artwork.TextOffset;
+        if (!iconSlotReserved) return offset;
+
+        double advance = captionAdvance ?? (alignment == TextAlignment.Left ? 0 :
             throw new InvalidOperationException("Button icon drawing requires a measured caption advance."));
         double availableWidth = Math.Max(0, width - offset);
-        double groupOffset = Alignment switch
+        double groupOffset = alignment switch
         {
-            TextAlignment.Center => (availableWidth - IconSlotWidth - advance) / 2,
-            TextAlignment.Right => availableWidth - IconSlotWidth - advance,
+            TextAlignment.Center => (availableWidth - iconSlotWidth - advance) / 2,
+            TextAlignment.Right => availableWidth - iconSlotWidth - advance,
             _ => 0
         };
-        if (CheckState.HasValue) groupOffset = Math.Max(0, groupOffset);
-        return offset + groupOffset + IconSlotWidth;
+        if (hasCheckState) groupOffset = Math.Max(0, groupOffset);
+        return offset + groupOffset + iconSlotWidth;
     }
 
     internal override void Draw(IControlDrawingContext context, double width, double height)

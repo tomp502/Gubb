@@ -399,28 +399,22 @@ public class TimePicker : UiElement
             _columns[index].InternalChildren.Count == 2 && ReferenceEquals(_columns[index].InternalChildren[0], _labels[index]) &&
             ReferenceEquals(_columns[index].InternalChildren[1], _fields[index]) && _labels[index].Parent == _columns[index]);
 
-    internal bool HasCompiledInitialState(TimeOnly expected, bool masked, TimePickerPrecision precision) =>
-        !IsDisposed && !OwnerThreadId.HasValue && IsEnabled && _selectedTime == expected && IsMasked == masked &&
-        _precision == precision && PartsAlive &&
-        Parent is null && Tag == "time-picker" && Id is null && InlineStyle.Declarations.Count == 0 &&
-        (masked ? HasFreshMaskedEditor(expected, precision) : HasFreshStandardFields(expected, precision));
+    internal bool MatchesCompiledConstruction(TimeOnly expected, bool masked, TimePickerPrecision precision) =>
+        _selectedTime == expected && IsMasked == masked && _precision == precision && PartsAlive &&
+        (masked ? HasMaskedTime(expected, precision) : HasStandardTime(expected, precision));
 
-    private bool HasFreshMaskedEditor(TimeOnly expected, TimePickerPrecision precision) =>
-        _maskedEditor is { } editor && editor.Text == Format(expected, precision) &&
-        editor.IsEnabled && editor.IsTabStop && !editor.IsFocused && !editor.IsActive && !editor.IsHovered &&
-        editor.Id is null && editor.Classes.Count == 1 && editor.HasClass("time-picker-editor") &&
-        editor.InlineStyle.Declarations.Count == 0;
+    private bool HasMaskedTime(TimeOnly expected, TimePickerPrecision precision) =>
+        _maskedEditor is { } editor && editor.Text == Format(expected, precision) && editor.IsEnabled && editor.IsTabStop;
 
-    private bool HasFreshStandardFields(TimeOnly expected, TimePickerPrecision precision)
+    private bool HasStandardTime(TimeOnly expected, TimePickerPrecision precision)
     {
         for (int index = 0; index < _fields.Length; index++)
         {
-            NumericUpDown field = _fields[index];
             int expectedValue = index switch { 0 => expected.Hour, 1 => expected.Minute, _ => expected.Second };
             bool hidden = _columns[index].LocalStyle.TryGet(LayoutProperties.Display, out LayoutDisplay display) &&
                 display == LayoutDisplay.None;
-            if (field.IsDisposed || field.Value != expectedValue ||
-                field.IsEnabled != (index != 2 || precision == TimePickerPrecision.Seconds) ||
+            if (_fields[index].Value != expectedValue ||
+                _fields[index].IsEnabled != (index != 2 || precision == TimePickerPrecision.Seconds) ||
                 index == 2 && hidden != (precision == TimePickerPrecision.Minutes)) return false;
         }
         return true;

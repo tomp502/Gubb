@@ -112,6 +112,38 @@ public sealed class GdiControlTextRegressionTests
 
     [Test]
     [Platform("Win")]
+    public void BlurGroupKeepsItsKernelRoundingAtSigmaEightPointEight()
+    {
+        const int width = 64, height = 5;
+        const int stripX = 20;
+        const uint background = 0xff000000;
+        using var surface = new GdiTextProofSurface("Arial", 12, FontWeight.Normal, 96, width, height);
+        using var renderer = new GdiRenderSession(0);
+        surface.FillPixels(0, 0, width, height, background);
+        using var context = new GdiDrawingContext(surface.DeviceContext, 96,
+            new NativeMethods.Rect { Right = width, Bottom = height }, new GdiFontFamilyResolver(), renderer,
+            viewport: new LogicalBounds(0, 0, width, height));
+        var bounds = new LogicalBounds(0, 0, width, height);
+
+        context.DrawBlurGroup(new BlurGroup(bounds, bounds, RoundedBoxContour.FromUniformRadius(bounds, 0),
+            8.8, 0, 0, 0, 1), child =>
+        {
+            var strip = new LogicalBounds(stripX, 0, 1, height);
+            using (child.BeginControl(strip, bounds))
+                child.FillRectangle(new LogicalBounds(0, 0, strip.Width, strip.Height), new RgbColor(255, 255, 255));
+        });
+
+        uint[] pixels = surface.ReadPixels();
+        int middleRow = height / 2;
+        Assert.That(pixels[middleRow * width + stripX + 16] & 0x00ffffffu, Is.GreaterThan(0u),
+            "GDI's 8.8 kernel rounds this sample offset to 16, leaving ink at the pixel 16 away");
+        Assert.That(pixels[middleRow * width + stripX + 17], Is.EqualTo(background),
+            "GDI's 8.8 kernel has no tap at offset 17");
+        Assert.That(renderer.PendingAlphaSurfaceCount, Is.Zero, "Blur surfaces retire after the offscreen draw.");
+    }
+
+    [Test]
+    [Platform("Win")]
     public void BlurGroupUsesForegroundInkOutsideTheWindowAndKeepsTheDestinationClipped()
     {
         const int width = 24, height = 20;

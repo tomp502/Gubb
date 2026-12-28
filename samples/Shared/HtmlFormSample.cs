@@ -13,9 +13,9 @@ internal sealed class HtmlFormSample : IDisposable
     readonly PreparedUi prepared;
     internal UiRoot Root { get; } = new();
     private readonly UiElement _dragSection = new();
-    private readonly Button _dragHandle = new("Drag first field value");
+    private readonly Button _dragHandle = new("Drag first field value") { Id = "html-form-drag-source" };
     private readonly UiElement _dragTarget = new();
-    private readonly Label _assignedValueLabel = new() { Text = "Assigned value: (nothing yet)" };
+    private readonly Label _assignedValueLabel = new() { Id = "html-form-assigned-value", Text = "Assigned value: (nothing yet)" };
     private readonly Label _fileDropLabel = new() { Text = "Drop a file on the image or elsewhere in the panel." };
     private readonly Image _assignmentDragRepresentation;
     private TextBox? _dragSourceField;
@@ -120,6 +120,7 @@ internal sealed class HtmlFormSample : IDisposable
         _dragSourceField = instance.FindAll<TextBox>("field").FirstOrDefault()
             ?? throw new InvalidDataException("The HTML form does not contain a scoped field for the drag and drop sample.");
         var viewport = _viewport = new ScrollPanel(430, horizontalScrollBar: true);
+        viewport.Viewport.Id = "html-form-drag-viewport";
         bool compactViewport = false;
         var resizeViewport = new Button("Use 300px viewport");
         resizeViewport.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);

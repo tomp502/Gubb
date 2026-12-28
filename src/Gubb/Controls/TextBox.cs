@@ -531,7 +531,7 @@ public class TextBox : Control
         bool handled = HandleKey(key, shift, control, readClipboard, writeClipboard, stillCurrent,
             deferSelectionPublication);
         TextSelectionChangedEventArgs? selectionChange = deferSelectionPublication &&
-            key is EditorKey.Left or EditorKey.Right or EditorKey.Home or EditorKey.End
+            key is EditorKey.Left or EditorKey.Right or EditorKey.Home or EditorKey.End or EditorKey.SelectAll
             ? CaptureSelectionChanged(previousAnchor, previousCaret) : null;
         bool caretOnly = (key is EditorKey.Left or EditorKey.Right) && !shift && !control &&
             previousAnchor == previousCaret && _anchor == _caret && _caret != previousCaret &&

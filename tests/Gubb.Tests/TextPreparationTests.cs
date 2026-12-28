@@ -116,6 +116,66 @@ public sealed class TextPreparationTests
         Assert.That(textBox.Lines[0].Positions, Is.EqualTo(new[] { 0d, 2.5d, 4.5d }));
     }
 
+    [TestCase(18)]
+    [TestCase(0)]
+    public void TextBoxMeasuredBaselineMatchesPreparedGeometry(double lineHeight)
+    {
+        using var preparation = Create();
+        using var root = new UiRoot();
+        var row = new UiElement();
+        row.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Flex);
+        row.LocalStyle.Set(LayoutProperties.Direction, FlexDirection.Row);
+        row.LocalStyle.Set(LayoutProperties.AlignItems, FlexAlignItems.Baseline);
+        row.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(180));
+        row.LocalStyle.Set(StyleProperties.FontSize, 10d);
+        row.LocalStyle.Set(StyleProperties.LineHeight, LineHeight.Pixels(lineHeight));
+        var label = new Label { Text = "Label" };
+        var textBox = new TextBox { Text = string.Empty, Placeholder = "placeholder" };
+        row.AddChild(label);
+        row.AddChild(textBox);
+        root.AddChild(row);
+        using var coordinator = new ControlCoordinator(root, static () => { },
+            prepareText: preparation.Prepare, measureText: preparation.MeasureText);
+        var viewport = new LogicalBounds(0, 0, 180, 40);
+
+        coordinator.Update(viewport);
+        Assert.That(root.TryGetLayoutBounds(textBox, out LayoutBox firstBox), Is.True);
+        double placeholderTopBeforePreparation = firstBox.ContentBox.Y;
+        var baselineContext = new ContentMeasurementContext(PrepareText: preparation.Prepare,
+            MeasureText: preparation.MeasureText, PrepareTextBox: preparation.PrepareTextBox,
+            NeedsFirstBaseline: true);
+        ContentMeasurement placeholderBeforePreparation = textBox.MeasureContent(baselineContext, firstBox.ContentBox.Width);
+        double labelBaselineBeforePreparation = Baseline(label);
+        double textBoxBaselineBeforePreparation = Baseline(textBox);
+        Assert.That(textBoxBaselineBeforePreparation, Is.EqualTo(labelBaselineBeforePreparation).Within(0.001));
+        textBox.PrepareGeometry(firstBox.BorderBox, preparation.PrepareTextBox, static () => true);
+        ContentMeasurement placeholderAfterPreparation = textBox.MeasureContent(baselineContext, firstBox.ContentBox.Width);
+        Assert.That(placeholderAfterPreparation.FirstBaseline!.Value.LineBaseline,
+            Is.EqualTo(placeholderBeforePreparation.FirstBaseline!.Value.LineBaseline).Within(0.001));
+        coordinator.Update(viewport);
+        Assert.That(root.TryGetLayoutBounds(textBox, out LayoutBox preparedPlaceholderBox), Is.True);
+        Assert.That(preparedPlaceholderBox.ContentBox.Y, Is.EqualTo(placeholderTopBeforePreparation).Within(0.001));
+        Assert.That(Baseline(textBox), Is.EqualTo(Baseline(label)).Within(0.001));
+        Assert.That(Baseline(textBox), Is.EqualTo(textBoxBaselineBeforePreparation).Within(0.001));
+
+        textBox.Text = "typed";
+        coordinator.Update(viewport);
+        Assert.That(root.TryGetLayoutBounds(textBox, out LayoutBox typedBox), Is.True);
+        double typedTopBeforePreparation = typedBox.ContentBox.Y;
+        textBox.PrepareGeometry(typedBox.BorderBox, preparation.PrepareTextBox, static () => true);
+        coordinator.Update(viewport);
+        Assert.That(root.TryGetLayoutBounds(textBox, out LayoutBox preparedTypedBox), Is.True);
+        Assert.That(preparedTypedBox.ContentBox.Y, Is.EqualTo(typedTopBeforePreparation).Within(0.001));
+        Assert.That(Baseline(textBox), Is.EqualTo(Baseline(label)).Within(0.001));
+
+        double Baseline(Control control)
+        {
+            Assert.That(root.TryGetLayoutBounds(control, out LayoutBox box), Is.True);
+            ContentMeasurement measurement = control.MeasureContent(baselineContext, box.ContentBox.Width);
+            return box.ContentBox.Y + measurement.FirstBaseline!.Value.Resolve(box.ContentBox.Width, box.ContentBox.Height);
+        }
+    }
+
     [Test]
     public void InheritedTypographySpacingChangesRealParagraphAndControlLayout()
     {

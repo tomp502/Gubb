@@ -15,6 +15,7 @@ GUBBNTF008 | Gubb.Notifications | Error | Unsupported command method
 GUBBNTF009 | Gubb.Notifications | Error | Invalid command predicate
 GUBBNTF010 | Gubb.Notifications | Error | Command member conflict
 GUBBNTF011 | Gubb.Notifications | Error | Missing notification class marker for command
+GUBBNTF012 | Gubb.Notifications | Error | Missing Gubb.Contracts async command reference
 GUBB2001 | Gubb.Bindings | Error | Unsupported binding companion shape
 GUBB2002 | Gubb.Bindings | Error | Unsupported binding model shape
 GUBB2003 | Gubb.Bindings | Error | Generated binding definition member conflict

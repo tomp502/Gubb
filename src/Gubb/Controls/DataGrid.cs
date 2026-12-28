@@ -17,11 +17,18 @@ public sealed record DataGridColumn(string Header, double Width)
     internal DataGridColumnEditorKind EditorKind { get; init; }
     internal IReadOnlyList<string> Choices { get; init; } = Array.Empty<string>();
 
+    internal int FindChoiceIndex(string value)
+    {
+        for (int index = 0; index < Choices.Count; index++)
+            if (string.Equals(Choices[index], value, StringComparison.Ordinal)) return index;
+        return -1;
+    }
+
     internal bool AcceptsValue(string value) => EditorKind switch
     {
         DataGridColumnEditorKind.Text => true,
         DataGridColumnEditorKind.CheckBox => value is "true" or "false",
-        DataGridColumnEditorKind.FixedChoice => Choices.Contains(value, StringComparer.Ordinal),
+        DataGridColumnEditorKind.FixedChoice => FindChoiceIndex(value) >= 0,
         _ => false
     };
 
@@ -484,29 +491,15 @@ public partial class DataGrid : UiElement
         internal override ControlDrawing CaptureDrawing(ControlDrawingCaptureContext context = default)
         {
             VerifyOwnerThread();
+            DataGridColumn definition = _owner._columns[_column];
+            if (definition.EditorKind == DataGridColumnEditorKind.CheckBox)
+                return DrawingStyleCapture.CaptureCheckBoxDrawing(this, Text == "true", false, context.HasFocus,
+                    context.SeparateBlockDecoration);
+
             RgbaColor foreground = TryGetEffectiveStyle(StyleProperties.Color, out EffectiveStyle<RgbaColor> effective)
                 ? effective.Value : FrameworkStyleDefaults.Foreground;
             RgbaColor? background = context.SeparateBlockDecoration ? null :
                 TryGetEffectiveStyle(StyleProperties.BackgroundColor, out EffectiveStyle<RgbaColor?> fill) ? fill.Value : null;
-            DataGridColumn definition = _owner._columns[_column];
-            if (definition.EditorKind == DataGridColumnEditorKind.CheckBox)
-            {
-                RgbColor focusOutline = TryGetEffectiveStyle(StyleProperties.CheckBoxFocusFallbackColor, out EffectiveStyle<RgbColor> fallback)
-                    ? fallback.Value : FrameworkStyleDefaults.CheckBoxFocusFallbackColorValue;
-                return new CheckBoxDrawing(Text == "true", false, context.HasFocus, foreground, ControlDrawing.ToOpaque(focusOutline),
-                    background, DrawingStyleCapture.CaptureChoiceArtwork(this, explicitChoiceGeometry: true),
-                    TryGetEffectiveStyle(StyleProperties.ChoiceMarkerSize, out EffectiveStyle<double> markerSize)
-                        ? markerSize.Value : FrameworkStyleDefaults.ChoiceMarkerSizeValue,
-                    TryGetEffectiveStyle(StyleProperties.ChoiceMarkerInset, out EffectiveStyle<double> markerInset)
-                        ? markerInset.Value : FrameworkStyleDefaults.ChoiceMarkerInsetValue,
-                    TryGetEffectiveStyle(StyleProperties.ChoiceMarkerEdge, out EffectiveStyle<double> markerEdge)
-                        ? markerEdge.Value : FrameworkStyleDefaults.ChoiceMarkerEdgeValue,
-                    TryGetEffectiveStyle(StyleProperties.CheckBoxMarkExtent, out EffectiveStyle<double> markExtent)
-                        ? markExtent.Value : FrameworkStyleDefaults.CheckBoxMarkExtentValue,
-                    TryGetEffectiveStyle(StyleProperties.CheckBoxFocusEdge, out EffectiveStyle<double> focusEdge)
-                        ? focusEdge.Value : FrameworkStyleDefaults.CheckBoxFocusEdgeValue,
-                    false, false);
-            }
             TextAlignment alignment = TryGetEffectiveStyle(StyleProperties.TextAlign, out EffectiveStyle<TextAlignment> align)
                 ? align.Value : TextAlignment.Left;
             if (context.PreparedText is { } prepared) return new PreparedLabelDrawing(prepared, foreground, background, alignment);
@@ -974,7 +967,7 @@ public partial class DataGrid : UiElement
 
         if (!root.TryGetCompletedInputScrollState(
                 _rowsViewport, out bool rowsAreViewport, out LayoutBox rowsBox,
-                out LogicalBounds rowsClip, out var rowsState) ||
+                out _, out var rowsState) ||
             !rowsAreViewport)
         {
             return;
@@ -982,7 +975,7 @@ public partial class DataGrid : UiElement
 
         if (!root.TryGetCompletedInputScrollState(
                 _horizontalViewport, out bool horizontalIsViewport, out LayoutBox horizontalBox,
-                out LogicalBounds horizontalClip, out var horizontalState) ||
+                out _, out var horizontalState) ||
             !horizontalIsViewport)
         {
             return;
@@ -994,12 +987,10 @@ public partial class DataGrid : UiElement
             return;
         }
 
-        LogicalBounds hostViewport = root.HostViewportForOwner;
-        LogicalBounds visibleRows = rowsBox.ContentBox.Intersect(rowsClip).Intersect(hostViewport);
-        LogicalBounds visibleColumns = horizontalBox.ContentBox.Intersect(horizontalClip).Intersect(hostViewport);
-
-        if (visibleRows.Width <= 0 || visibleRows.Height <= 0 ||
-            visibleColumns.Width <= 0 || visibleColumns.Height <= 0)
+        if (!TryGetVisibleScrollRange(root, _rowsViewport, rowsBox.ContentBox, rowsState.OffsetY,
+                vertical: true, out double visibleRowStart, out double visibleRowEnd) ||
+            !TryGetVisibleScrollRange(root, _horizontalViewport, horizontalBox.ContentBox, horizontalState.OffsetX,
+                vertical: false, out double visibleColumnStart, out double visibleColumnEnd))
         {
             return;
         }
@@ -1007,7 +998,8 @@ public partial class DataGrid : UiElement
         double rowTop = rowIndex * LayoutMetrics.RowHeight;
         double rowBottom = rowTop + LayoutMetrics.RowHeight;
         double nextRowOffset = RevealOffset(
-            rowTop, rowBottom, rowsState.OffsetY, rowsState.Height, rowsState.ExtentY);
+            rowTop, rowBottom, rowsState.OffsetY, visibleRowStart, visibleRowEnd,
+            rowsState.Height, rowsState.ExtentY);
 
         double columnLeft = 0;
         for (int column = 0; column < request.Column; column++)
@@ -1015,7 +1007,7 @@ public partial class DataGrid : UiElement
 
         double columnRight = columnLeft + _columns[request.Column].Width;
         double nextColumnOffset = RevealOffset(
-            columnLeft, columnRight, horizontalState.OffsetX,
+            columnLeft, columnRight, horizontalState.OffsetX, visibleColumnStart, visibleColumnEnd,
             horizontalState.Width, horizontalState.ExtentX);
 
         if (nextRowOffset != rowsState.OffsetY)
@@ -1034,17 +1026,58 @@ public partial class DataGrid : UiElement
             _pendingCellReveal = null;
     }
 
+    private static bool TryGetVisibleScrollRange(ControlCoordinator root, UiElement viewport,
+        LogicalBounds contentBounds, double currentOffset, bool vertical,
+        out double visibleStart, out double visibleEnd)
+    {
+        visibleStart = visibleEnd = 0;
+        if (!root.TryGetDisplayPlacement(viewport, out _, out LogicalBounds displayClip,
+                completedLayoutOnly: true))
+            return false;
+
+        if (!root.TryGetSourceBoundsForOwner(viewport, displayClip, out LogicalBounds sourceClip))
+            return false;
+
+        LogicalBounds visibleContent = contentBounds.Intersect(sourceClip);
+        if (visibleContent.Width <= 0 || visibleContent.Height <= 0)
+            return false;
+
+        double contentStart = vertical ? contentBounds.Y : contentBounds.X;
+        double visibleContentStart = vertical ? visibleContent.Y : visibleContent.X;
+        double visibleContentEnd = vertical ? visibleContent.Bottom : visibleContent.Right;
+        double localStart = visibleContentStart - contentStart;
+        double localEnd = visibleContentEnd - contentStart;
+        if (!double.IsFinite(localStart) || !double.IsFinite(localEnd) || localEnd <= localStart)
+            return false;
+
+        visibleStart = currentOffset + localStart;
+        visibleEnd = currentOffset + localEnd;
+        return double.IsFinite(visibleStart) && double.IsFinite(visibleEnd);
+    }
+
     private static double RevealOffset(
-        double itemStart, double itemEnd, double currentOffset, double viewportLength, double contentLength)
+        double itemStart, double itemEnd, double currentOffset,
+        double visibleStart, double visibleEnd, double viewportLength, double contentLength)
     {
         double maximumOffset = Math.Max(0, contentLength - viewportLength);
-        double viewportEnd = currentOffset + viewportLength;
+        double visibleLength = visibleEnd - visibleStart;
+        double itemLength = itemEnd - itemStart;
 
-        if (itemStart >= currentOffset && itemEnd <= viewportEnd)
+        if (itemStart >= visibleStart && itemEnd <= visibleEnd)
             return currentOffset;
 
         double nextOffset;
-        if (itemEnd - itemStart > viewportLength)
+        if (visibleLength < viewportLength && itemLength > visibleLength)
+        {
+            if (itemStart <= visibleStart && itemEnd >= visibleEnd)
+                return currentOffset;
+
+            if (itemStart >= visibleStart)
+                nextOffset = currentOffset + itemStart - visibleStart;
+            else
+                nextOffset = currentOffset + itemEnd - visibleEnd;
+        }
+        else if (itemLength > viewportLength)
         {
             if (currentOffset < itemStart)
                 nextOffset = itemStart;
@@ -1053,13 +1086,13 @@ public partial class DataGrid : UiElement
             else
                 nextOffset = currentOffset;
         }
-        else if (itemStart < currentOffset)
+        else if (itemStart < visibleStart)
         {
-            nextOffset = itemStart;
+            nextOffset = currentOffset + itemStart - visibleStart;
         }
         else
         {
-            nextOffset = itemEnd - viewportLength;
+            nextOffset = currentOffset + itemEnd - visibleEnd;
         }
 
         return Math.Clamp(nextOffset, 0, maximumOffset);
@@ -3060,7 +3093,7 @@ public partial class DataGrid : UiElement
             { IsChecked = value == "true", IsTabStop = true, Tag = "input" },
         DataGridColumnEditorKind.FixedChoice => new DropDownList(
             column.Choices.Select(static choice => new DropDownOption(choice, choice)),
-            Array.IndexOf(column.Choices.ToArray(), value), this)
+            column.FindChoiceIndex(value), this)
             { IsTabStop = true, Tag = "input" },
         _ => throw new InvalidOperationException("The DataGrid column editor kind is not supported.")
     };

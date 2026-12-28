@@ -3,7 +3,11 @@ using Gubb.Styling;
 namespace Gubb.Assets;
 
 /// <summary>An immutable image source used for control artwork.</summary>
-/// <remarks>PNG and supported static SVG sources are created by the corresponding types in Gubb.Assets.</remarks>
+/// <remarks>
+/// Use <c>RasterImage</c> or <c>SvgImage</c> in Gubb.Assets to load the artwork.
+/// SVG is rasterised on demand. Even a validated image can exceed the work limits
+/// at a particular drawing size and raise <see cref="System.IO.InvalidDataException"/> during painting.
+/// </remarks>
 public abstract class IconImage
 {
     internal IconImage() { }

@@ -385,7 +385,9 @@ internal class TextPreparation : IDisposable
         TextLineMetrics naturalLineMetrics = GetLineMetrics(metrics, default);
         TextLineMetrics lineMetrics = GetLineMetrics(metrics, spacing);
         double lineHeight = lineMetrics.Height;
-        double baseline = naturalLineMetrics.Baseline;
+        bool lineHeightAddsLeading = lineHeight > naturalLineMetrics.Height;
+        double baseline = lineHeightAddsLeading
+            ? lineMetrics.Baseline : naturalLineMetrics.Baseline;
         if (!double.IsFinite(lineHeight) || lineHeight < 0 || !double.IsFinite(baseline))
             throw new NotSupportedException("The selected font returned invalid line metrics.");
         var boundaries = new List<int>(sourceBoundaries.Length + 1) { 0 };

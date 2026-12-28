@@ -872,7 +872,7 @@ internal sealed partial class Win32GubbTestSession(Stream pipe, uint processId, 
     }
 
     protected override async Task PressComboBoxPopupKeyCoreAsync(string id, long ownerIdentity, long ownerAttachment, long popupGeneration,
-        GubbTestKey key, ActionAttempt attempt, CancellationToken token)
+        GubbTestKey key, GubbTestDataGridCellLocator? gridCell, ActionAttempt attempt, CancellationToken token)
     {
         ushort virtualKey = key switch
         {
@@ -882,13 +882,13 @@ internal sealed partial class Win32GubbTestSession(Stream pipe, uint processId, 
         };
         nint targetWindow = TargetWindow(null, attempt);
         TestingComboBoxPopupKeyTarget keyTarget = new(ownerIdentity, ownerAttachment, popupGeneration, key.ToString());
-        TestingObservation candidate = await ObserveComboBoxPopupAsync(id, keyTarget, null, null, attempt, token).ConfigureAwait(false);
+        TestingObservation candidate = await ObserveComboBoxPopupAsync(id, keyTarget, null, null, gridCell, attempt, token).ConfigureAwait(false);
         if (candidate is { Status: "blocked" or "closed" })
             throw new InvalidOperationException($"The current ComboBox popup refused native key input: {candidate.Status}. {PopupRefusalDetail(candidate)}");
         if (!IsAdmittedComboBoxPopup(candidate))
             throw new InvalidOperationException($"The current ComboBox popup refused native key input: {PopupRefusalDetail(candidate)}");
         await EnsureForegroundAsync(targetWindow, processId, attempt, token).ConfigureAwait(false);
-        TestingObservation exact = await ObserveComboBoxPopupAsync(id, keyTarget, null, null, attempt, token).ConfigureAwait(false);
+        TestingObservation exact = await ObserveComboBoxPopupAsync(id, keyTarget, null, null, gridCell, attempt, token).ConfigureAwait(false);
         if (exact is { Status: "blocked" or "closed" })
             throw new InvalidOperationException($"The current ComboBox popup refused native key input: {exact.Status}. {PopupRefusalDetail(exact)}");
         if (!IsAdmittedComboBoxPopup(exact))
@@ -904,6 +904,46 @@ internal sealed partial class Win32GubbTestSession(Stream pipe, uint processId, 
             Win32TestDesktop.Press(targetWindow, processId, virtualKey,
                 (attempted, inserted) => RecordInsertion(attempt, attempted, inserted));
         }
+    }
+
+    protected override async Task OpenDataGridChoicePopupCoreAsync(string id, GubbTestDataGridCellLocator cell,
+        ActionAttempt attempt, CancellationToken token)
+    {
+        TestingRequest request = new(id)
+        {
+            DataGridProtocol = TestingProtocol.DataGridProtocolName,
+            DataGridActionTarget = new TestingDataGridActionTarget(cell.GridIdentity, cell.GridAttachment,
+                cell.RowGeneration, cell.RowIdentity, cell.Column, cell.Header)
+        };
+        bool IsCurrent(TestingObservation observation) => observation is
+            { Window: { Host: "Win32", KeyboardFocused: true, InputBlocked: false } } &&
+            IsCurrentDataGridChoiceEditor(observation, cell);
+
+        TestingObservation candidate = await ObserveAsync(request, attempt, token, recordText: false,
+            allowStale: true).ConfigureAwait(false);
+        if (!IsCurrent(candidate))
+            throw new InvalidOperationException($"The exact selected DataGrid choice editor is not ready for Space: {candidate.Status}. {candidate.Detail}");
+        nint targetWindow = TargetWindow(null, attempt);
+        await EnsureForegroundAsync(targetWindow, processId, attempt, token).ConfigureAwait(false);
+        TestingObservation exact = await ObserveAsync(request, attempt, token, recordText: false,
+            allowStale: true).ConfigureAwait(false);
+        if (!IsCurrent(exact) || !SameGeometry(candidate.Window!, exact.Window!))
+            throw new InvalidOperationException("The exact selected DataGrid choice editor changed before popup opening.");
+
+        Update(attempt, step => step with { Phase = "native DataGrid choice popup Space" });
+        lock (InputGate)
+        {
+            VerifyCanSendInput(token);
+            _ = TargetWindow(null, attempt);
+            Win32TestDesktop.VerifyKeyboardTarget(targetWindow, processId);
+            Win32TestDesktop.Press(targetWindow, processId, 0x20,
+                (attempted, inserted) => RecordInsertion(attempt, attempted, inserted));
+        }
+
+        TestingObservation opened = await ObserveComboBoxPopupAsync(id, null, null, null, cell, attempt, token)
+            .ConfigureAwait(false);
+        if (!IsCurrentDataGridChoicePopup(opened, cell, requireKeyAdmission: false))
+            throw new InvalidOperationException($"Space did not open a current popup for the selected DataGrid choice editor: {opened.Status}. {opened.Detail}");
     }
 
     protected override async Task ClickComboBoxDisclosureCoreAsync(string id, ActionAttempt attempt, CancellationToken token)
@@ -1159,14 +1199,14 @@ internal sealed partial class Win32GubbTestSession(Stream pipe, uint processId, 
         GubbTestComboBoxPopupRow row, ActionAttempt attempt, CancellationToken token)
     {
         TestingComboBoxPopupActionTarget preflightTarget = ToProtocolTarget(row, row.X, row.Y);
-        TestingObservation candidate = await ObserveComboBoxPopupAsync(row.Id, null, null, preflightTarget, attempt, token)
+        TestingObservation candidate = await ObserveComboBoxPopupAsync(row.Id, null, null, preflightTarget, null, attempt, token)
             .ConfigureAwait(false);
         if (candidate is not { Status: "ok", Window: { } candidateWindow, ComboBoxPopup.Action: { Admitted: true } })
             return RefusedPopupAction(candidate, row.PopupGeneration);
 
         nint targetWindow = TargetWindow(null, attempt);
         await EnsureForegroundAsync(targetWindow, processId, attempt, token).ConfigureAwait(false);
-        TestingObservation refreshed = await ObserveComboBoxPopupAsync(row.Id, null, null, preflightTarget, attempt, token)
+        TestingObservation refreshed = await ObserveComboBoxPopupAsync(row.Id, null, null, preflightTarget, null, attempt, token)
             .ConfigureAwait(false);
         if (refreshed is not { Status: "ok", Window: { } refreshedWindow, ComboBoxPopup.Action: { Admitted: true } })
             return RefusedPopupAction(refreshed, row.PopupGeneration);
@@ -1186,7 +1226,7 @@ internal sealed partial class Win32GubbTestSession(Stream pipe, uint processId, 
         TestingComboBoxPopupActionTarget actionTarget = ToProtocolTarget(row, point.LogicalX, point.LogicalY);
         Update(attempt, step => step with { Phase = "recheck exact clipped popup row before native click" });
         Win32TestDesktop.VerifyForeground(targetWindow, processId);
-        TestingObservation exact = await ObserveComboBoxPopupAsync(row.Id, null, null, actionTarget, attempt, token)
+        TestingObservation exact = await ObserveComboBoxPopupAsync(row.Id, null, null, actionTarget, null, attempt, token)
             .ConfigureAwait(false);
         if (exact is not { Status: "ok", Window: { } current, ComboBoxPopup.Action: { Admitted: true } })
             return RefusedPopupAction(exact, row.PopupGeneration);
@@ -1211,7 +1251,7 @@ internal sealed partial class Win32GubbTestSession(Stream pipe, uint processId, 
 
     private async Task<TestingObservation> ObserveComboBoxPopupAsync(string id,
         TestingComboBoxPopupKeyTarget? key, string? label, TestingComboBoxPopupActionTarget? action,
-        ActionAttempt attempt, CancellationToken token)
+        GubbTestDataGridCellLocator? gridCell, ActionAttempt attempt, CancellationToken token)
     {
         TestingObservation observation;
         do
@@ -1222,6 +1262,9 @@ internal sealed partial class Win32GubbTestSession(Stream pipe, uint processId, 
                 ComboBoxPopupKeyTarget = key,
                 ComboBoxPopupLabel = label,
                 ComboBoxPopupActionTarget = action,
+                DataGridProtocol = gridCell is null ? null : TestingProtocol.DataGridProtocolName,
+                DataGridActionTarget = gridCell is null ? null : new TestingDataGridActionTarget(gridCell.GridIdentity,
+                    gridCell.GridAttachment, gridCell.RowGeneration, gridCell.RowIdentity, gridCell.Column, gridCell.Header),
                 X = action?.X,
                 Y = action?.Y
             }, attempt, token, allowUnsupported: true, recordText: false,

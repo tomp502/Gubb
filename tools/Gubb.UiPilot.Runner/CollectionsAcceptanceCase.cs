@@ -2,7 +2,13 @@ using Gubb.UiPilot;
 
 internal static class CollectionsAcceptanceCase
 {
-    internal static async Task RunAsync(GubbTestApp app, CancellationToken token)
+    internal static Task RunAsync(GubbTestApp app, CancellationToken token) =>
+        RunCoreAsync(app, token, keyboardOnly: false);
+
+    internal static Task RunKeyboardAsync(GubbTestApp app, CancellationToken token) =>
+        RunCoreAsync(app, token, keyboardOnly: true);
+
+    private static async Task RunCoreAsync(GubbTestApp app, CancellationToken token, bool keyboardOnly)
     {
         GubbTestWindow window = app.MainWindow;
         Console.WriteLine("INFO This acceptance case does not exercise ListView divider dragging.");
@@ -53,6 +59,16 @@ internal static class CollectionsAcceptanceCase
             await window.ById("tree-child-a").ExpectFocusedAsync(token);
         });
 
+        if (keyboardOnly)
+        {
+            await StepAsync("ListBox arrow selection", async () =>
+            {
+                await window.ById("acceptance-listbox-row-01").ClickAsync(token);
+                await RunListBoxArrowSelectionAsync(window, token);
+            });
+            return;
+        }
+
         await StepAsync("StatusBar changed/equal/clear/reuse", async () =>
         {
             GubbTestElement status = window.ById("status-readout");
@@ -91,15 +107,7 @@ internal static class CollectionsAcceptanceCase
             GubbTestElementObservation afterWheel = await window.ById("acceptance-listbox-row-03").ObserveForCaseAsync(token);
             RequireWheelMovedDown(beforeWheel, afterWheel);
             Console.WriteLine($"INFO ListBox wheel row top moved from {beforeWheel.Top:0.##} to {afterWheel.Top:0.##} logical pixels.");
-            await window.ById("listbox-readout").ExpectTextAsync("ListBox selected: Entry 01", token);
-
-            await window.PressAsync(GubbTestKey.Down, token);
-            await window.ById("listbox-readout").ExpectTextAsync("ListBox selected: Entry 02", token);
-            await window.ById("acceptance-listbox-row-02").ExpectFocusedAsync(token);
-            await RequireVisibleRowAsync(window, "acceptance-listbox-row-02", token);
-
-            await window.PressAsync(GubbTestKey.Home, token);
-            await window.ById("listbox-readout").ExpectTextAsync("ListBox selected: Entry 01", token);
+            await RunListBoxArrowSelectionAsync(window, token);
             for (int i = 0; i < 20; i++) await window.PressAsync(GubbTestKey.Down, token);
             await window.ById("listbox-readout").ExpectTextAsync("ListBox selected: Entry 18", token);
             await RequireVisibleRowAsync(window, "acceptance-listbox-row-18", token);
@@ -150,9 +158,24 @@ internal static class CollectionsAcceptanceCase
             await DataGridCaseAssertions.RequireSelectedCellAsync(grid, status, "New", token,
                 "Right from the committed checkbox");
             await window.PressAsync(GubbTestKey.Enter, token);
+            await DataGridCaseAssertions.RequireDraftAsync(grid, status, "New", "New", token,
+                "fixed-choice editor starts with committed text");
+
+            await grid.OpenChoicePopupAsync(status, token);
+            await grid.PressChoicePopupKeyAsync(status, GubbTestKey.Down, token);
+            await grid.PressChoicePopupKeyAsync(status, GubbTestKey.Escape, token);
+            await DataGridCaseAssertions.RequireDraftAsync(grid, status, "New", "New", token,
+                "popup Escape retains the focused choice draft");
+
+            await window.PressAsync(GubbTestKey.Escape, token);
+            await DataGridCaseAssertions.RequireSelectedCellAsync(grid, status, "New", token,
+                "second Escape cancels the choice draft without committing its tentative highlight");
+
+            await grid.ClickAsync(status, token);
+            await window.PressAsync(GubbTestKey.Enter, token);
             await window.PressAsync(GubbTestKey.Down, token);
             await DataGridCaseAssertions.RequireDraftAsync(grid, status, "Sent", "New", token,
-                "closed fixed-choice Down draft");
+                "closed fixed-choice Down draft after popup cancellation");
 
             await window.PressAsync(GubbTestKey.Tab, token);
             await window.ById("append-tree-child").ExpectFocusedAsync(token);
@@ -169,6 +192,18 @@ internal static class CollectionsAcceptanceCase
         static void Require(bool condition, string message)
         {
             if (!condition) throw new InvalidOperationException(message);
+        }
+
+        static async Task RunListBoxArrowSelectionAsync(GubbTestWindow window, CancellationToken token)
+        {
+            await window.ById("listbox-readout").ExpectTextAsync("ListBox selected: Entry 01", token);
+            await window.PressAsync(GubbTestKey.Down, token);
+            await window.ById("listbox-readout").ExpectTextAsync("ListBox selected: Entry 02", token);
+            await window.ById("acceptance-listbox-row-02").ExpectFocusedAsync(token);
+            await RequireVisibleRowAsync(window, "acceptance-listbox-row-02", token);
+
+            await window.PressAsync(GubbTestKey.Home, token);
+            await window.ById("listbox-readout").ExpectTextAsync("ListBox selected: Entry 01", token);
         }
 
         static async Task StepAsync(string label, Func<Task> body)
