@@ -2993,9 +2993,7 @@ public sealed class PlaygroundHostedSampleAcceptanceTests
             view.SetRuns([new RichTextRun("CURRENT SHORT"), new RichTextRun(" replacement")]);
             window.PaintWithOutcome();
             Assert.That(view.Runs.Select(run => run.Text), Is.EqualTo(new[] { "CURRENT SHORT", " replacement" }));
-            Assert.That(capture.VisibleText, Does.Contain("CURRENT SHORT"));
-            Assert.That(capture.VisibleText, Does.Not.Contain("LONG-START"));
-            Assert.That(capture.VisibleText, Does.Not.Contain("LONG-END"));
+            AssertReplacementDrawn();
             Assert.That(viewport.MaximumScrollOffsetY, Is.Zero);
             Assert.That(viewport.Offset, Is.Zero,
                 "Replacing the scrolled paragraph with short runs must clamp its old offset.");
@@ -3004,15 +3002,13 @@ public sealed class PlaygroundHostedSampleAcceptanceTests
             window.PaintWithOutcome();
             Assert.That(root.TryGetLayoutBounds(view, out LayoutBox narrowLayout), Is.True);
             Assert.That(narrowLayout.BorderBox.Width, Is.EqualTo(240));
-            Assert.That(capture.VisibleText, Does.Contain("CURRENT SHORT"));
-            Assert.That(capture.VisibleText, Does.Not.Contain("LONG-START"));
+            AssertReplacementDrawn();
 
             view.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(480));
             window.PaintWithOutcome();
             Assert.That(root.TryGetLayoutBounds(view, out LayoutBox restoredLayout), Is.True);
             Assert.That(restoredLayout.BorderBox.Width, Is.EqualTo(480));
-            Assert.That(capture.VisibleText, Does.Contain("CURRENT SHORT"));
-            Assert.That(capture.VisibleText, Does.Not.Contain("LONG-END"));
+            AssertReplacementDrawn();
 
             Assert.That(root.TryGetLayoutBounds(viewport, out LayoutBox restoredViewport), Is.True);
             hitX = restoredViewport.BorderBox.X + 12;
@@ -3020,8 +3016,18 @@ public sealed class PlaygroundHostedSampleAcceptanceTests
             Assert.That(window.Coordinator!.TryGetActualElementHitPlacement(hitX, hitY,
                 out UiElement? restoredHit, out LogicalBounds restoredHitBounds, out LogicalBounds restoredHitClip,
                 out _, completedLayoutOnly: true), Is.True);
-            Assert.That(UiNode.EnumerateAllElements(view).Any(element => ReferenceEquals(element, restoredHit)), Is.True);
+            Assert.That(restoredHit, Is.Not.Null);
+            Assert.That(capture.TextFor(restoredHit!), Does.Contain("CURRENT SHORT"),
+                "The hit target at the paragraph start must belong to its current captured text drawing.");
             Assert.That(restoredHitBounds.Contains(hitX, hitY) && restoredHitClip.Contains(hitX, hitY), Is.True);
+
+            void AssertReplacementDrawn()
+            {
+                Assert.That(capture.VisibleText, Does.Contain("CURRENT SHORT"));
+                Assert.That(capture.VisibleText, Does.Contain("replacement"));
+                Assert.That(capture.VisibleText, Does.Not.Contain("LONG-START"));
+                Assert.That(capture.VisibleText, Does.Not.Contain("LONG-END"));
+            }
         }
         finally
         {
@@ -3595,6 +3601,9 @@ public sealed class PlaygroundHostedSampleAcceptanceTests
 
         internal CapturedControl ControlFor(UiElement element) => _controls.TryGetValue(element, out CapturedControl control)
             ? control : throw new AssertionException($"No published control capture exists for {element.GetType().Name}#{element.Id}.");
+
+        internal string TextFor(UiElement element) => TextFor(ControlFor(element));
+
         internal bool HasControlFrom(UiElement page)
         {
             HashSet<UiElement> descendants = new(UiNode.EnumerateAllElements(page), ReferenceEqualityComparer.Instance);
@@ -3609,15 +3618,18 @@ public sealed class PlaygroundHostedSampleAcceptanceTests
             foreach (CapturedControl control in controls.DrawOrder)
                 if (control.Origin is UiElement element) _controls[element] = control;
             ControlCount = controls.DrawOrder.Count;
-            VisibleText = string.Join(" | ", controls.DrawOrder.Select(control => control.Drawing switch
-            {
-                LabelDrawing label => label.Text,
-                PreparedLabelDrawing label => PreparedTextContent(label.Layout),
-                PreparedInlineDrawing inline => PreparedTextContent(inline.Layout.Text),
-                ButtonDrawing button => button.Caption,
-                _ => string.Empty
-            }).Where(text => !string.IsNullOrWhiteSpace(text)));
+            VisibleText = string.Join(" | ", controls.DrawOrder.Select(TextFor)
+                .Where(text => !string.IsNullOrWhiteSpace(text)));
         }
+
+        private static string TextFor(CapturedControl control) => control.Drawing switch
+        {
+            LabelDrawing label => label.Text,
+            PreparedLabelDrawing label => PreparedTextContent(label.Layout),
+            PreparedInlineDrawing inline => PreparedTextContent(inline.Layout.Text),
+            ButtonDrawing button => button.Caption,
+            _ => string.Empty
+        };
 
         private static string PreparedTextContent(PreparedTextLayout layout) => string.Join("\n", layout.Lines.Select(line =>
             string.Concat(line.Glyphs.Where(glyph => glyph.HasGlyph && Rune.IsValid(checked((int)glyph.Index)))
