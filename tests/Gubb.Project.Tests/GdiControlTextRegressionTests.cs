@@ -1005,21 +1005,21 @@ public sealed class GdiControlTextRegressionTests
             using var context = new GdiDrawingContext(surface.DeviceContext, 96,
                 new NativeMethods.Rect { Right = width, Bottom = height }, families, renderer, provider,
                 viewport: new LogicalBounds(0, 0, width, height));
-            int baselineSave = NativeMethods.SaveDC(surface.DeviceContext);
-            Assert.That(baselineSave, Is.GreaterThan(0), "The proof DC must accept a baseline depth probe.");
-            Assert.That(NativeMethods.RestoreDC(surface.DeviceContext, baselineSave), Is.True,
-                "The baseline depth probe must restore the proof DC.");
+            int baselineSave = ReadSaveDepth();
 
             if (failFirst)
             {
                 var failureControl = new LogicalBounds(8, 8, 108, 32);
                 using (context.BeginControl(failureControl))
                 {
+                    int controlSave = ReadSaveDepth();
                     InvalidOperationException failure = Assert.Throws<InvalidOperationException>(() =>
                         context.DrawTextEditor(failureGeometry!, failureText, 0, 0, 0, 0, ordinaryInk,
                             selection, new LogicalBounds(4, 4, 100, 24), hasFocus: false,
                             highlightingSnapshot: null, caretVisualLine: -1, selectedForeground: null,
                             caretColour: default, caretWidth: 0))!;
+                    Assert.That(ReadSaveDepth(), Is.EqualTo(controlSave),
+                        "The text clip must be restored before the control closes.");
                     Assert.That(failure.Message,
                         Is.EqualTo("A native glyph has no retained SCRIPT_ANALYSIS identity."));
                 }
@@ -1030,12 +1030,18 @@ public sealed class GdiControlTextRegressionTests
                     selection, editorBounds, hasFocus: false, highlightingSnapshot: null,
                     caretVisualLine: -1, selectedForeground: selectedInk, caretColour: default, caretWidth: 0);
 
-            int replaySave = NativeMethods.SaveDC(surface.DeviceContext);
-            Assert.That(replaySave, Is.EqualTo(baselineSave),
+            Assert.That(ReadSaveDepth(), Is.EqualTo(baselineSave),
                 "The failure and sibling replay must leave the baseline SaveDC depth.");
-            Assert.That(NativeMethods.RestoreDC(surface.DeviceContext, replaySave), Is.True,
-                "The post-replay depth probe must restore the proof DC.");
             return surface.ReadPixels();
+
+            int ReadSaveDepth()
+            {
+                int saved = NativeMethods.SaveDC(surface.DeviceContext);
+                Assert.That(saved, Is.GreaterThan(0), "SaveDC must succeed to measure the stack depth.");
+                Assert.That(NativeMethods.RestoreDC(surface.DeviceContext, saved), Is.True,
+                    "RestoreDC must undo the depth probe.");
+                return saved;
+            }
         }
     }
 
