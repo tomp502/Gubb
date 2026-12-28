@@ -215,7 +215,7 @@ public sealed class DesignerManagedConformanceTests
             root.SetStyleSheets([prepared.StyleSheet]);
             root.AddChild(prepared.Instance);
             using var coordinator = new ControlCoordinator(root, static () => { });
-            return Assert.Throws<FlexRowLayoutException>(() =>
+            return Assert.Throws<LayoutValidationException>(() =>
                 coordinator.Update(new LogicalBounds(0, 0, 100, 80)))!;
         }
 

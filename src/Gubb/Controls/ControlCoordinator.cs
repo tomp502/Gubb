@@ -7532,7 +7532,9 @@ internal sealed class ControlCoordinator : IDisposable
 
         if (_pendingStyleStateElements is { Count: > 0 }) return false;
         if (!_usesBlockLayout || !_hasViewport || _completedBlockLayout is null) return false;
-        if (_blockInvalidation != UiChangeKind.None && _blockInvalidation != UiChangeKind.Paint) return false;
+        if (_blockInvalidation != UiChangeKind.None && _blockInvalidation != UiChangeKind.Paint &&
+            (!HasCurrentPendingLocalLabelChanges() || !IsLocalLabelLayoutInvalidation(_blockInvalidation)))
+            return false;
         if (_modelDirty != (_blockInvalidation != UiChangeKind.None))
             return false;
 

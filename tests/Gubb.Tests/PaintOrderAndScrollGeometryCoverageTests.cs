@@ -514,6 +514,10 @@ public sealed class PositionedPaintAndHitOrderCoverageTests
         Assert.That(enteringScroll.ExtentX, Is.EqualTo(200));
         Assert.That(containingBlock.HasActiveTransformTransition, Is.True);
 
+        coordinator.AdvanceTransitions(System.Diagnostics.Stopwatch.GetTimestamp() +
+            System.Diagnostics.Stopwatch.Frequency / 2);
+        coordinator.Update(host);
+
         containingBlock.RemoveClass("translated");
         coordinator.Update(host);
         BlockLayoutResult exiting = coordinator.GetCompletedBlockLayout()!;
@@ -715,6 +719,30 @@ public sealed class ScrollSnapshotGeometryCoverageTests
         Assert.That(display.BorderBox, Is.EqualTo(new LogicalBounds(0, 10, 100, 30)));
         Assert.That(scrolled.TryGetClip(second, out var clip), Is.True);
         Assert.That(clip, Is.EqualTo(new LogicalBounds(0, 10, 100, 30)));
+    }
+
+    [Test]
+    public void Hidden_root_returns_empty_output_without_changing_an_earlier_layout_result()
+    {
+        var root = new UiRoot();
+        UiElement content = Block(100, 40);
+        root.AddChild(content);
+        var resolver = new StyleResolver();
+        resolver.Update(root);
+
+        BlockLayoutResult earlier = BlockLayout.Calculate(root, new LogicalBounds(0, 0, 100, 40));
+        Assert.That(earlier.TryGetBounds(content, out LayoutBox earlierBox), Is.True);
+
+        root.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.None);
+        resolver.Update(root);
+        BlockLayoutResult hidden = BlockLayout.Calculate(root, new LogicalBounds(0, 0, 100, 40));
+
+        Assert.That(hidden.TryGetBounds(content, out _), Is.False);
+        Assert.That(hidden.Placements, Is.Empty);
+        Assert.That(hidden.PaintOrder, Is.Empty);
+        Assert.That(hidden.DrawOrder, Is.Empty);
+        Assert.That(earlier.TryGetBounds(content, out LayoutBox retainedBox), Is.True);
+        Assert.That(retainedBox, Is.EqualTo(earlierBox));
     }
 
     private static UiElement Block(double width, double height)

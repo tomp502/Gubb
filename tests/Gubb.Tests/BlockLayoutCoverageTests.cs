@@ -86,7 +86,7 @@ public sealed class BlockLayoutCoverageTests
         outerColumn.AddChild(fitContentColumn);
         intrinsicRoot.AddChild(outerColumn);
 
-        Assert.Throws<FlexRowLayoutException>(() => Layout(intrinsicRoot, 240));
+        Assert.Throws<LayoutValidationException>(() => Layout(intrinsicRoot, 240));
     }
 
     [Test]
@@ -412,11 +412,11 @@ public sealed class BlockLayoutCoverageTests
         Assert.That(Box(resized, row).BorderBox.Width, Is.EqualTo(104));
 
         row.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Calc(pixels: 84, em: 1, percentage: 10));
-        Assert.Throws<FlexRowLayoutException>(() => Layout(root, 500));
+        Assert.Throws<LayoutValidationException>(() => Layout(root, 500));
 
         row.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Calc(pixels: 84, em: 1));
         row.LocalStyle.Set(LayoutProperties.MaxWidth, LayoutLength.Calc(pixels: 104, em: 1, percentage: 10));
-        Assert.Throws<FlexRowLayoutException>(() => Layout(root, 500));
+        Assert.Throws<LayoutValidationException>(() => Layout(root, 500));
     }
 
     [Test]
@@ -845,7 +845,7 @@ public sealed class BlockLayoutCoverageTests
         Assert.That(inlineLabel.TryGetEffectiveStyle(LayoutProperties.Display, out EffectiveStyle<LayoutDisplay> inlineDisplay), Is.True);
         Assert.That(inlineDisplay.Value, Is.EqualTo(LayoutDisplay.Inline));
         Assert.That(inlineDisplay.Source.Origin, Is.EqualTo(StyleOrigin.Author));
-        Assert.Throws<FlexRowLayoutException>(() => BlockLayout.Calculate(inlineRoot,
+        Assert.Throws<LayoutValidationException>(() => BlockLayout.Calculate(inlineRoot,
             new LogicalBounds(0, 0, 100, 100), null, null, MeasureWords));
     }
 
@@ -1294,12 +1294,12 @@ public sealed class BlockLayoutCoverageTests
         Assert.That(Box(recovered, child).BorderBox.Height, Is.EqualTo(34));
 
         child.LocalStyle.Set(LayoutProperties.MinHeight, LayoutLength.Percentage(50));
-        FlexRowLayoutException minimumError = Assert.Throws<FlexRowLayoutException>(() => Layout(root, 100))!;
+        LayoutValidationException minimumError = Assert.Throws<LayoutValidationException>(() => Layout(root, 100))!;
         Assert.That(minimumError.Message, Does.Contain("property 'min-height'"));
         child.LocalStyle.Clear(LayoutProperties.MinHeight);
 
         child.LocalStyle.Set(LayoutProperties.MaxHeight, LayoutLength.Percentage(50));
-        FlexRowLayoutException maximumError = Assert.Throws<FlexRowLayoutException>(() => Layout(root, 100))!;
+        LayoutValidationException maximumError = Assert.Throws<LayoutValidationException>(() => Layout(root, 100))!;
         Assert.That(maximumError.Message, Does.Contain("property 'max-height'"));
     }
 
@@ -1450,6 +1450,120 @@ public sealed class BlockLayoutCoverageTests
     }
 
     [Test]
+    public void Derived_label_returning_its_base_measurement_keeps_stock_baseline_without_measuring_twice()
+    {
+        var root = new UiRoot();
+        var row = Flex(240);
+        row.LocalStyle.Set(LayoutProperties.AlignItems, FlexAlignItems.Baseline);
+        root.AddChild(row);
+
+        var stock = new Label { Text = "first" };
+        var derived = new BaseReturningLabel { Text = "other" };
+        var taller = new Label { Text = "taller" };
+        foreach (Label label in new[] { stock, derived })
+        {
+            label.LocalStyle.Set(StyleProperties.FontSize, 14d);
+            label.LocalStyle.Set(LayoutProperties.PaddingTop, 5d);
+            label.LocalStyle.Set(LayoutProperties.PaddingBottom, 7d);
+            row.AddChild(label);
+        }
+        taller.LocalStyle.Set(StyleProperties.FontSize, 22d);
+        taller.LocalStyle.Set(LayoutProperties.PaddingTop, 2d);
+        row.AddChild(taller);
+
+        var stockOnlyRow = Flex(240);
+        stockOnlyRow.LocalStyle.Set(LayoutProperties.AlignItems, FlexAlignItems.Baseline);
+        root.AddChild(stockOnlyRow);
+        var stockOnlyFirst = new Label { Text = "delta" };
+        var stockOnlySecond = new Label { Text = "gamma" };
+        foreach (Label label in new[] { stockOnlyFirst, stockOnlySecond })
+        {
+            label.LocalStyle.Set(StyleProperties.FontSize, 14d);
+            label.LocalStyle.Set(LayoutProperties.PaddingTop, 5d);
+            label.LocalStyle.Set(LayoutProperties.PaddingBottom, 7d);
+            stockOnlyRow.AddChild(label);
+        }
+        var stockOnlyTaller = new Label { Text = "larger" };
+        stockOnlyTaller.LocalStyle.Set(StyleProperties.FontSize, 22d);
+        stockOnlyTaller.LocalStyle.Set(LayoutProperties.PaddingTop, 2d);
+        stockOnlyRow.AddChild(stockOnlyTaller);
+
+        var measureCalls = new Dictionary<(string Text, bool IncludeBaseline), int>();
+        TextContentMetrics Measure(string text, string? family, double size, bool wrap,
+            FontWeight weight = default, object? requestIdentity = null, bool includeBaseline = false,
+            TextSpacing spacing = default)
+        {
+            var key = (text, includeBaseline);
+            measureCalls[key] = measureCalls.GetValueOrDefault(key) + 1;
+            return MeasureWithBaselines(text, family, size, wrap, weight, requestIdentity, includeBaseline, spacing);
+        }
+
+        BlockLayoutResult result = Layout(root, 240, Measure);
+        LayoutBox stockBox = Box(result, stock);
+        LayoutBox derivedBox = Box(result, derived);
+        LayoutBox rowBox = Box(result, row);
+        LayoutBox stockOnlyRowBox = Box(result, stockOnlyRow);
+        double stockBaseline = stockBox.ContentBox.Y + 14 * 0.7;
+        double derivedBaseline = derivedBox.ContentBox.Y + 14 * 0.7;
+
+        Assert.That(derivedBox.BorderBox.Y, Is.EqualTo(stockBox.BorderBox.Y).Within(0.001));
+        Assert.That(derivedBox.BorderBox.Width, Is.EqualTo(stockBox.BorderBox.Width));
+        Assert.That(derivedBox.BorderBox.Height, Is.EqualTo(stockBox.BorderBox.Height));
+        Assert.That(derivedBaseline, Is.EqualTo(stockBaseline).Within(0.001));
+        Assert.That(stockBaseline, Is.LessThan(stockBox.BorderBox.Bottom));
+        Assert.That(rowBox.ContentBox.Height, Is.EqualTo(stockOnlyRowBox.ContentBox.Height).Within(0.001));
+        Assert.That(derivedBox.BorderBox.Y - rowBox.BorderBox.Y,
+            Is.EqualTo(Box(result, stockOnlySecond).BorderBox.Y - stockOnlyRowBox.BorderBox.Y).Within(0.001));
+        Assert.That(measureCalls[("other", true)], Is.EqualTo(measureCalls[("first", true)]),
+            "Returning BaseMeasurement must not prepare stock text a second time.");
+        Assert.That(measureCalls[("other", false)], Is.EqualTo(measureCalls[("first", false)]),
+            "Intrinsic width requests must remain equivalent to stock measurement.");
+        Assert.That(measureCalls[("other", true)], Is.EqualTo(1));
+        Assert.That(measureCalls[("other", false)], Is.EqualTo(1));
+    }
+
+    [Test]
+    public void Custom_label_measurements_keep_changed_dimensions_and_do_not_prepare_an_unused_base()
+    {
+        var root = new UiRoot();
+        var row = Flex(240);
+        row.LocalStyle.Set(LayoutProperties.AlignItems, FlexAlignItems.Baseline);
+        root.AddChild(row);
+
+        var stock = new Label { Text = "stock" };
+        var changed = new ChangedBaseLabel { Text = "change" };
+        foreach (Label label in new[] { stock, changed })
+        {
+            label.LocalStyle.Set(StyleProperties.FontSize, 14d);
+            label.LocalStyle.Set(LayoutProperties.PaddingTop, 5d);
+            label.LocalStyle.Set(LayoutProperties.PaddingBottom, 7d);
+            row.AddChild(label);
+        }
+
+        var independent = new IndependentMeasurementLabel { Text = "unused" };
+        row.AddChild(independent);
+
+        var measureCalls = new Dictionary<(string Text, bool IncludeBaseline), int>();
+        TextContentMetrics Measure(string text, string? family, double size, bool wrap,
+            FontWeight weight = default, object? requestIdentity = null, bool includeBaseline = false,
+            TextSpacing spacing = default)
+        {
+            var key = (text, includeBaseline);
+            measureCalls[key] = measureCalls.GetValueOrDefault(key) + 1;
+            return MeasureWithBaselines(text, family, size, wrap, weight, requestIdentity, includeBaseline, spacing);
+        }
+
+        BlockLayoutResult result = Layout(root, 240, Measure);
+
+        Assert.That(Box(result, changed).BorderBox.Height,
+            Is.EqualTo(Box(result, stock).BorderBox.Height + 4).Within(0.001));
+        Assert.That(Box(result, independent).BorderBox.Height, Is.EqualTo(30));
+        Assert.That(measureCalls[("change", true)], Is.EqualTo(1));
+        Assert.That(measureCalls.ContainsKey(("unused", true)), Is.False,
+            "A custom measurement that does not request BaseMeasurement must not prepare stock text.");
+    }
+
+    [Test]
     public void AutoWidthNoWrapToolbarsFitTheirContentsInsideAColumn()
     {
         var root = new UiRoot();
@@ -1576,7 +1690,7 @@ public sealed class BlockLayoutCoverageTests
 
         calculatedBasis.LocalStyle.Set(LayoutProperties.MinHeight,
             LayoutLength.Calc(pixels: -10, percentage: 50));
-        Assert.Throws<FlexRowLayoutException>(() => Layout(root, 100));
+        Assert.Throws<LayoutValidationException>(() => Layout(root, 100));
         calculatedBasis.LocalStyle.Clear(LayoutProperties.MinHeight);
 
         percentage.LocalStyle.Clear(LayoutProperties.Height);
@@ -1688,7 +1802,7 @@ public sealed class BlockLayoutCoverageTests
         Assert.That(Box(wide, following).BorderBox.Y, Is.EqualTo(30));
 
         header.LocalStyle.Set(LayoutProperties.AlignSelf, FlexAlignSelf.FlexStart);
-        FlexRowLayoutException widthError = Assert.Throws<FlexRowLayoutException>(() => Layout(root, 124, 200))!;
+        LayoutValidationException widthError = Assert.Throws<LayoutValidationException>(() => Layout(root, 124, 200))!;
         Assert.That(widthError.Message, Does.Contain("stretch or definite numeric width"));
         Assert.That(widthError.Message, Does.Contain("property 'width'"));
         header.LocalStyle.Set(LayoutProperties.AlignSelf, FlexAlignSelf.Stretch);
@@ -1767,7 +1881,7 @@ public sealed class BlockLayoutCoverageTests
         Assert.That(Box(wide, column).BorderBox.Height, Is.EqualTo(20));
 
         tags.LocalStyle.Set(LayoutProperties.AlignSelf, FlexAlignSelf.FlexStart);
-        FlexRowLayoutException widthError = Assert.Throws<FlexRowLayoutException>(() => Layout(root, 220, 200))!;
+        LayoutValidationException widthError = Assert.Throws<LayoutValidationException>(() => Layout(root, 220, 200))!;
         Assert.That(widthError.Message, Does.Contain("stretch or definite numeric width"));
         Assert.That(widthError.Message, Does.Contain("property 'width'"));
     }
@@ -2225,5 +2339,26 @@ public sealed class BlockLayoutCoverageTests
         protected override void BuildContentDrawing(CustomControlPaintInput input, CustomDrawingBuilder drawing)
         {
         }
+    }
+
+    private sealed class BaseReturningLabel : Label
+    {
+        protected override CustomContentMeasurement MeasureIntrinsicContent(CustomControlMeasureInput input) =>
+            input.BaseMeasurement;
+    }
+
+    private sealed class ChangedBaseLabel : Label
+    {
+        protected override CustomContentMeasurement MeasureIntrinsicContent(CustomControlMeasureInput input)
+        {
+            CustomContentMeasurement stock = input.BaseMeasurement;
+            return stock with { Height = stock.Height + 4 };
+        }
+    }
+
+    private sealed class IndependentMeasurementLabel : Label
+    {
+        protected override CustomContentMeasurement MeasureIntrinsicContent(CustomControlMeasureInput input) =>
+            new(30, 30, 30);
     }
 }

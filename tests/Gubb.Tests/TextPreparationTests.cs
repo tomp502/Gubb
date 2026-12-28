@@ -787,6 +787,123 @@ public sealed class TextPreparationTests
     }
 
     [Test]
+    public void ParagraphAndMixedInlineFragmentsKeepOwnersAndRespectTheirClips()
+    {
+        using var preparation = Create();
+        using var root = new UiRoot();
+        var row = new UiElement();
+        row.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Flex);
+        row.LocalStyle.Set(LayoutProperties.Direction, FlexDirection.Row);
+        row.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(16));
+        row.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(6));
+
+        UiElement CreateViewport()
+        {
+            var viewport = new UiElement();
+            viewport.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+            viewport.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(8));
+            viewport.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(6));
+            viewport.LocalStyle.Set(LayoutProperties.OverflowX, OverflowMode.Clip);
+            viewport.LocalStyle.Set(LayoutProperties.OverflowY, OverflowMode.Clip);
+            return viewport;
+        }
+
+        UiElement paragraphViewport = CreateViewport();
+        var paragraph = new UiElement { Tag = "p" };
+        paragraph.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        var paragraphSpan = new UiElement { Tag = "span" };
+        paragraphSpan.AddChild(new UiText("aa bb"));
+        var lineBreak = new UiElement { Tag = "br" };
+        paragraph.AddChild(paragraphSpan);
+        paragraph.AddChild(lineBreak);
+        paragraph.AddChild(new UiText("cc dd"));
+        paragraphViewport.AddChild(paragraph);
+
+        UiElement mixedViewport = CreateViewport();
+        var mixed = new UiElement();
+        mixed.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        var mixedSpan = new UiElement { Tag = "span" };
+        mixedSpan.AddChild(new UiText("aa bb"));
+        var mixedBreak = new UiElement { Tag = "br" };
+        var block = new UiElement();
+        block.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        mixed.AddChild(mixedSpan);
+        mixed.AddChild(mixedBreak);
+        mixed.AddChild(block);
+        mixed.AddChild(new UiText("cc dd"));
+        mixedViewport.AddChild(mixed);
+
+        row.AddChild(paragraphViewport);
+        row.AddChild(mixedViewport);
+        root.AddChild(row);
+
+        using var coordinator = new ControlCoordinator(root, static () => { },
+            prepareText: preparation.Prepare,
+            prepareInline: preparation.PrepareInline,
+            measureText: preparation.MeasureText,
+            measureInlineIntrinsic: preparation.MeasureInlineIntrinsic);
+        var bounds = new LogicalBounds(0, 0, 16, 6);
+        coordinator.Update(bounds);
+
+        Assert.That(root.TryGetLayoutFragments(paragraphSpan, paragraph, out IReadOnlyList<LogicalBounds> paragraphRelative), Is.True);
+        Assert.That(paragraphRelative.Select(fragment => fragment.Y), Is.EqualTo(new[] { 0d, 5d }));
+        Assert.That(root.TryGetLayoutFragments(lineBreak, out IReadOnlyList<LogicalBounds> breakFragments), Is.True);
+        Assert.That(breakFragments, Is.Empty);
+        Assert.That(root.TryGetLayoutFragments(mixedSpan, mixed, out IReadOnlyList<LogicalBounds> mixedRelative), Is.True);
+        Assert.That(mixedRelative.Select(fragment => fragment.Y), Is.EqualTo(new[] { 0d, 5d }));
+        Assert.That(root.TryGetLayoutFragments(mixedBreak, out IReadOnlyList<LogicalBounds> mixedBreakFragments), Is.True);
+        Assert.That(mixedBreakFragments, Is.Empty);
+        Assert.That(root.TryGetLayoutBounds(mixed, out LayoutBox mixedBounds), Is.True);
+        Assert.That(mixedBounds.BorderBox.Width, Is.EqualTo(8));
+
+        Assert.That(root.TryGetLayoutFragments(paragraphSpan, out IReadOnlyList<LogicalBounds> paragraphFragments), Is.True);
+        coordinator.PointerMoved(paragraphFragments[0].X + 1, paragraphFragments[0].Y + 1);
+        coordinator.Update(bounds);
+        Assert.That(paragraphSpan.IsHovered, Is.True);
+        coordinator.PointerMoved(paragraphFragments[1].X + 1, paragraphFragments[1].Y + 1);
+        coordinator.Update(bounds);
+        Assert.That(paragraphSpan.IsHovered, Is.False, "The clipped second line must not receive a hit.");
+
+        Assert.That(root.TryGetLayoutFragments(mixedSpan, out IReadOnlyList<LogicalBounds> mixedFragments), Is.True);
+        coordinator.PointerMoved(mixedFragments[0].X + 1, mixedFragments[0].Y + 1);
+        coordinator.Update(bounds);
+        Assert.That(mixedSpan.IsHovered, Is.True);
+        coordinator.PointerMoved(mixedFragments[1].X + 1, mixedFragments[1].Y + 1);
+        coordinator.Update(bounds);
+        Assert.That(mixedSpan.IsHovered, Is.False, "The clipped mixed-flow line must not receive a hit.");
+    }
+
+    [Test]
+    public void ParagraphAndMixedInlineLayoutsStillRequireTheirTextProvider()
+    {
+        using var paragraphRoot = new UiRoot();
+        var paragraph = new UiElement { Tag = "p" };
+        paragraph.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        paragraph.AddChild(new UiText("text"));
+        paragraphRoot.AddChild(paragraph);
+
+        new StyleResolver().Update(paragraphRoot);
+        NotSupportedException paragraphError = Assert.Catch<NotSupportedException>(() =>
+            BlockLayout.Calculate(paragraphRoot, new LogicalBounds(0, 0, 40, 20), null, null))!;
+        Assert.That(paragraphError.Message, Does.Contain("Inline paragraph layout requires a text provider."));
+
+        using var mixedRoot = new UiRoot();
+        var mixed = new UiElement();
+        mixed.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        mixed.AddChild(new UiText("before"));
+        var block = new UiElement();
+        block.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        mixed.AddChild(block);
+        mixed.AddChild(new UiText("after"));
+        mixedRoot.AddChild(mixed);
+
+        new StyleResolver().Update(mixedRoot);
+        NotSupportedException mixedError = Assert.Catch<NotSupportedException>(() =>
+            BlockLayout.Calculate(mixedRoot, new LogicalBounds(0, 0, 40, 20), null, null))!;
+        Assert.That(mixedError.Message, Does.Contain("Mixed normal flow requires a text provider."));
+    }
+
+    [Test]
     public void PlainLabelEllipsisUsesPreparedFitBoundsAndKeepsFullSourceAcrossResizeAndIconOffset()
     {
         using var preparation = Create();

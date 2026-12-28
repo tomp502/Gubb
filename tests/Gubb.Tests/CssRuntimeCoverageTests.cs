@@ -297,7 +297,7 @@ public sealed class ContainerWidthStyleCoverageTests
             ], new ContainerWidthCondition(minWidth: 100))
         ])]);
 
-        FlexRowLayoutException error = Assert.Throws<FlexRowLayoutException>(
+        LayoutValidationException error = Assert.Throws<LayoutValidationException>(
             () => new StyleResolver().Update(root, 640, 480))!;
 
         StringAssert.Contains("property 'margin'", error.Message);
@@ -336,7 +336,7 @@ public sealed class ContainerWidthStyleCoverageTests
             ], new ContainerWidthCondition(minWidth: 100))
         ])]);
 
-        FlexRowLayoutException error = Assert.Throws<FlexRowLayoutException>(
+        LayoutValidationException error = Assert.Throws<LayoutValidationException>(
             () => new StyleResolver().Update(root, 640, 480))!;
         StringAssert.Contains(expectedReason, error.Message);
     }

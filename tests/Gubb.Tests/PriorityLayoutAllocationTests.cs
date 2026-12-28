@@ -448,7 +448,7 @@ public sealed class PriorityLayoutAllocationTests
 
         first.LocalStyle.Set(LayoutProperties.GridColumnEnd, GridPlacement.Span(2));
         grid.LocalStyle.Set(LayoutProperties.GridTemplateColumns, new GridTrackList(GridTrack.Pixels(100)));
-        FlexRowLayoutException spanError = Assert.Throws<FlexRowLayoutException>(() => Layout(root, 100, 200))!;
+        LayoutValidationException spanError = Assert.Throws<LayoutValidationException>(() => Layout(root, 100, 200))!;
         Assert.That(spanError.Message, Does.Contain("property 'grid-column-end'"));
         Assert.That(spanError.Message, Does.Contain("Grid spans cannot exceed the explicit column count."));
         Assert.That(first.LocalStyle.Clear(LayoutProperties.GridColumnEnd), Is.True);
@@ -472,14 +472,14 @@ public sealed class PriorityLayoutAllocationTests
         Assert.That(Box(padded, following).BorderBox.Y, Is.EqualTo(45));
 
         column.LocalStyle.Set(LayoutProperties.AlignItems, FlexAlignItems.FlexStart);
-        FlexRowLayoutException widthError = Assert.Throws<FlexRowLayoutException>(() => Layout(root, 100, 200))!;
+        LayoutValidationException widthError = Assert.Throws<LayoutValidationException>(() => Layout(root, 100, 200))!;
         Assert.That(widthError.Message, Does.Contain("needs a stretch or definite numeric width"));
         Assert.That(widthError.Message, Does.Contain("property 'width'"));
         column.LocalStyle.Set(LayoutProperties.AlignItems, FlexAlignItems.Stretch);
         Assert.That(Box(Layout(root, 100, 200), following).BorderBox.Y, Is.EqualTo(45));
 
         first.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Percentage(50));
-        FlexRowLayoutException percentageError = Assert.Throws<FlexRowLayoutException>(() => Layout(root, 100, 200))!;
+        LayoutValidationException percentageError = Assert.Throws<LayoutValidationException>(() => Layout(root, 100, 200))!;
         Assert.That(percentageError.Message, Does.Contain("percentage heights depend on the row being measured"));
         first.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(20));
         Assert.That(Box(Layout(root, 100, 200), following).BorderBox.Y, Is.EqualTo(45));
@@ -553,6 +553,9 @@ public sealed class PriorityLayoutAllocationTests
             new GridTrackList(GridTrack.Pixels(50), GridTrack.Pixels(50)));
         var first = Block();
         var second = Block();
+        var halfHeight = Block();
+        halfHeight.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Percentage(50));
+        first.AddChild(halfHeight);
         grid.AddChild(first);
         grid.AddChild(second);
         var footer = Block(height: 32);
@@ -563,8 +566,50 @@ public sealed class PriorityLayoutAllocationTests
 
         Assert.That(Box(result, grid).BorderBox.Height, Is.EqualTo(200));
         Assert.That(Box(result, first).BorderBox.Height, Is.EqualTo(200));
+        Assert.That(Box(result, halfHeight).BorderBox.Height, Is.EqualTo(100));
         Assert.That(Box(result, second).BorderBox.Height, Is.EqualTo(200));
         Assert.That(Box(result, footer).BorderBox.Y, Is.EqualTo(208));
+    }
+
+    [Test]
+    public void GridAutoAndSpecifiedWidthFlexItemsKeepTheirOwnWrapWidthWhenStretched()
+    {
+        var root = new UiRoot();
+        var grid = Block(100);
+        grid.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Grid);
+        grid.LocalStyle.Set(LayoutProperties.GridTemplateColumns,
+            new GridTrackList(GridTrack.Pixels(50), GridTrack.Pixels(50)));
+        root.AddChild(grid);
+
+        (UiElement Item, UiElement First, UiElement Second) CreateWrappedItem(double? width, int column)
+        {
+            var item = Block(width);
+            item.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Flex);
+            item.LocalStyle.Set(LayoutProperties.Direction, FlexDirection.Row);
+            item.LocalStyle.Set(LayoutProperties.Wrap, FlexWrap.Wrap);
+            item.LocalStyle.Set(LayoutProperties.GridColumnStart, GridPlacement.Line(column));
+            var first = Block(20, 10);
+            var second = Block(20, 10);
+            item.AddChild(first);
+            item.AddChild(second);
+            grid.AddChild(item);
+            return (item, first, second);
+        }
+
+        var (automatic, autoFirst, autoSecond) = CreateWrappedItem(null, 1);
+        var (narrow, narrowFirst, narrowSecond) = CreateWrappedItem(25, 2);
+        var result = Layout(root, 100, 100);
+
+        Assert.That(Box(result, automatic).BorderBox.Width, Is.EqualTo(50));
+        Assert.That(Box(result, autoSecond).BorderBox.X, Is.EqualTo(20));
+        Assert.That(Box(result, autoSecond).BorderBox.Y, Is.EqualTo(0));
+        Assert.That(Box(result, narrow).BorderBox.Width, Is.EqualTo(25));
+        Assert.That(Box(result, automatic).BorderBox.Height, Is.EqualTo(20));
+        Assert.That(Box(result, narrow).BorderBox.Height, Is.EqualTo(20));
+        Assert.That(Box(result, narrowSecond).BorderBox.X, Is.EqualTo(50));
+        Assert.That(Box(result, narrowSecond).BorderBox.Y, Is.EqualTo(10));
+        Assert.That(Box(result, autoFirst).BorderBox.Y, Is.EqualTo(0));
+        Assert.That(Box(result, narrowFirst).BorderBox.Y, Is.EqualTo(0));
     }
 
     [Test]
@@ -586,7 +631,7 @@ public sealed class PriorityLayoutAllocationTests
         Assert.That(Box(Layout(root, 100, 40), grid).BorderBox, Is.EqualTo(new LogicalBounds(0, 0, 100, 40)));
 
         row.LocalStyle.Set(LayoutProperties.Wrap, FlexWrap.Wrap);
-        FlexRowLayoutException wrappingError = Assert.Throws<FlexRowLayoutException>(() => Layout(root, 100, 40))!;
+        LayoutValidationException wrappingError = Assert.Throws<LayoutValidationException>(() => Layout(root, 100, 40))!;
         Assert.That(wrappingError.Message, Does.Contain("A wrapping flex row cannot contain a Grid item"));
         Assert.That(wrappingError.Message, Does.Contain("property 'flex-wrap'"));
     }

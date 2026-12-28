@@ -306,7 +306,7 @@ public abstract class Control : UiElement
     {
         VerifyOwnerThread();
         if (TryGetEffectiveStyle(StyleProperties.WhiteSpace, out EffectiveStyle<WhiteSpaceMode> value) && !SupportsWhiteSpace(value.Value))
-            throw new FlexRowLayoutException($"Control '{GetType().Name}' does not support white-space: {value.Value switch
+            throw new LayoutValidationException($"Control '{GetType().Name}' does not support white-space: {value.Value switch
             {
                 WhiteSpaceMode.NoWrap => "nowrap",
                 WhiteSpaceMode.Pre => "pre",

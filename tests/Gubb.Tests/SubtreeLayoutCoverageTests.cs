@@ -757,6 +757,84 @@ public sealed class SubtreeLayoutCoverageTests
         coordinator.PointerReleased(hitBounds.X + 4, hitBounds.Y + 4);
     }
 
+    [TestCase(false)]
+    [TestCase(true)]
+    public void Fitting_visible_label_update_stays_local_when_a_hidden_page_also_changes(bool hiddenFirst)
+    {
+        var fixture = CreatePageFixture(pageVisible: false, labelText: "hidden old");
+        using var coordinator = new ControlCoordinator(fixture.Root, static () => { }, PrepareText,
+            measureText: MeasureFixtureText);
+        var viewport = new LogicalBounds(0, 0, 200, 160);
+        coordinator.Update(viewport);
+
+        long fullBefore = coordinator.FullBlockCalculationCount;
+        long placementsBefore = coordinator.PlacementReplacementCount;
+        long visibilityBefore = coordinator.VisibilityCandidateRefreshCount;
+        long preparesBefore = coordinator.LocalLabelPrepareCount;
+
+        if (hiddenFirst)
+            fixture.Label.Text = "latest hidden wrapping value";
+
+        fixture.Sibling.Text = "price 2";
+
+        if (!hiddenFirst)
+            fixture.Label.Text = "latest hidden wrapping value";
+
+        Assert.That(coordinator.GetCompletedBlockLayout(), Is.Null,
+            "Public layout reads stay strict until the pending local update completes.");
+        coordinator.Update(viewport);
+
+        Assert.That(coordinator.LocalLabelPrepareCount, Is.EqualTo(preparesBefore + 1),
+            "Only the fitting visible price is prepared while the other page is hidden.");
+        Assert.That(coordinator.FullBlockCalculationCount, Is.EqualTo(fullBefore));
+        Assert.That(coordinator.PlacementReplacementCount, Is.EqualTo(placementsBefore));
+        Assert.That(coordinator.VisibilityCandidateRefreshCount, Is.EqualTo(visibilityBefore));
+        Assert.That(fixture.Label.Text, Is.EqualTo("latest hidden wrapping value"));
+        Assert.That(fixture.Sibling.Text, Is.EqualTo("price 2"));
+
+        using (ControlFrame visibleFrame = coordinator.Capture())
+        {
+            uint[] visibleGlyphs = PreparedLabel(visibleFrame, fixture.Sibling).Layout.Lines
+                .SelectMany(line => line.Glyphs)
+                .Select(glyph => glyph.Index)
+                .ToArray();
+            Assert.That(visibleGlyphs, Is.EqualTo("price 2".Select(character => (uint)character)));
+        }
+
+        Assert.That(coordinator.TryGetDisplayPlacement(fixture.HitTarget, out LogicalBounds visibleHitBounds, out _), Is.True);
+        Assert.That(coordinator.PointerPressed(visibleHitBounds.X + 4, visibleHitBounds.Y + 4), Is.True);
+        Assert.That(fixture.HitTarget.IsPressed, Is.True);
+        coordinator.PointerReleased(visibleHitBounds.X + 4, visibleHitBounds.Y + 4);
+
+        fixture.Page.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        coordinator.Update(viewport);
+
+        var expected = CreatePageFixture(pageVisible: true, labelText: "latest hidden wrapping value");
+        expected.Sibling.Text = "price 2";
+        using var expectedCoordinator = new ControlCoordinator(expected.Root, static () => { }, PrepareText,
+            measureText: MeasureFixtureText);
+        expectedCoordinator.Update(viewport);
+
+        using ControlFrame actualFrame = coordinator.Capture();
+        using ControlFrame expectedFrame = expectedCoordinator.Capture();
+        Assert.That(Layout(fixture.Root, fixture.Label), Is.EqualTo(Layout(expected.Root, expected.Label)));
+        Assert.That(Layout(fixture.Root, fixture.Sibling), Is.EqualTo(Layout(expected.Root, expected.Sibling)));
+        Assert.That(Layout(fixture.Root, fixture.HitTarget), Is.EqualTo(Layout(expected.Root, expected.HitTarget)));
+        PreparedTextLayout actualHiddenText = PreparedLabel(actualFrame, fixture.Label).Layout;
+        PreparedTextLayout expectedHiddenText = PreparedLabel(expectedFrame, expected.Label).Layout;
+        Assert.That(actualHiddenText.Lines, Has.Count.EqualTo(2));
+        Assert.That(actualHiddenText.Lines.Select(line => line.Baseline),
+            Is.EqualTo(expectedHiddenText.Lines.Select(line => line.Baseline)));
+        Assert.That(actualHiddenText.Lines.SelectMany(line => line.Glyphs.Select(glyph => glyph.Index)),
+            Is.EqualTo(expectedHiddenText.Lines.SelectMany(line => line.Glyphs.Select(glyph => glyph.Index))));
+        Assert.That(coordinator.TryGetDisplayPlacement(fixture.HitTarget, out LogicalBounds hitBounds, out _), Is.True);
+        Assert.That(expectedCoordinator.TryGetDisplayPlacement(expected.HitTarget, out LogicalBounds expectedHitBounds, out _), Is.True);
+        Assert.That(hitBounds, Is.EqualTo(expectedHitBounds));
+        Assert.That(coordinator.PointerPressed(hitBounds.X + 4, hitBounds.Y + 4), Is.True);
+        Assert.That(fixture.HitTarget.IsPressed, Is.True);
+        coordinator.PointerReleased(hitBounds.X + 4, hitBounds.Y + 4);
+    }
+
     [Test]
     public void Interrupted_second_fitting_text_change_keeps_published_frame_and_retries_full_layout()
     {

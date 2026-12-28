@@ -3005,15 +3005,7 @@ public sealed class GridToolbarKeyboardCoverageTests
             more.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(32));
             more.LocalStyle.Set(LayoutProperties.MarginLeft, 0d);
             more.LocalStyle.Set(LayoutProperties.MarginRight, 0d);
-            foreach (Button button in buttons)
-            {
-                button.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(70));
-                button.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(32));
-                button.LocalStyle.Set(LayoutProperties.BoxSizing, LayoutBoxSizing.BorderBox);
-                button.LocalStyle.Set(LayoutProperties.MarginLeft, 0d);
-                button.LocalStyle.Set(LayoutProperties.MarginRight, 0d);
-                button.LocalStyle.Set(LayoutProperties.FlexShrink, 0);
-            }
+            foreach (Button button in buttons) StyleCommand(button);
 
             void Arrange(double width)
             {
@@ -3064,6 +3056,39 @@ public sealed class GridToolbarKeyboardCoverageTests
             Assert.That(toolbar.GetOverflowCommands(coordinator.HasPlacementForOwner, static _ => true)
                     .Select(command => command.Button),
                 Is.EqualTo(new[] { buttons[2] }));
+
+            Button addedAfterMore = AddCommand("Later");
+            Button addedAfterMoreToo = AddCommand("Later too");
+            Arrange(260);
+            Assert.That(coordinator.HasPlacementForOwner(buttons[0]), Is.True);
+            Assert.That(coordinator.HasPlacementForOwner(buttons[2]), Is.True);
+            Assert.That(coordinator.HasPlacementForOwner(addedAfterMore), Is.True);
+            Assert.That(coordinator.HasPlacementForOwner(addedAfterMoreToo), Is.False);
+            Assert.That(coordinator.HasPlacementForOwner(more), Is.True);
+            Assert.That(coordinator.TryGetDisplayBounds(addedAfterMore, out LogicalBounds laterBounds), Is.True);
+            Assert.That(coordinator.TryGetDisplayBounds(more, out LogicalBounds addedMoreBounds), Is.True);
+            Assert.That(laterBounds.X, Is.LessThan(addedMoreBounds.X));
+            Assert.That(toolbar.GetOverflowCommands(coordinator.HasPlacementForOwner, static _ => true)
+                    .Select(command => command.Button),
+                Is.EqualTo(new[] { addedAfterMoreToo }));
+
+            void StyleCommand(Button button)
+            {
+                button.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(70));
+                button.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(32));
+                button.LocalStyle.Set(LayoutProperties.BoxSizing, LayoutBoxSizing.BorderBox);
+                button.LocalStyle.Set(LayoutProperties.MarginLeft, 0d);
+                button.LocalStyle.Set(LayoutProperties.MarginRight, 0d);
+                button.LocalStyle.Set(LayoutProperties.FlexShrink, 0);
+            }
+
+            Button AddCommand(string caption)
+            {
+                var button = new Button(caption);
+                StyleCommand(button);
+                toolbar.AddChild(button);
+                return button;
+            }
         }
     }
 
@@ -3080,7 +3105,7 @@ public sealed class GridToolbarKeyboardCoverageTests
             toolbar.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(80));
             toolbar.IsOverflowEnabled = true;
 
-            FlexRowLayoutException error = Assert.Throws<FlexRowLayoutException>(() =>
+            LayoutValidationException error = Assert.Throws<LayoutValidationException>(() =>
                 coordinator.Update(new LogicalBounds(0, 0, 160, 80)))!;
             Assert.That(error.Message, Does.Contain("horizontal, non-wrapping row"));
         }

@@ -69,6 +69,80 @@ public sealed class ListBoxAcceptanceTests
     }
 
     [Test]
+    public void Layout_accepts_ordinary_ordered_lists_and_a_listbox_tagged_ul_but_rejects_invalid_list_content()
+    {
+        using var root = new UiRoot();
+        root.SetThemeStyleSheets([]);
+        var orderedList = new UiElement { Tag = "ol" };
+        orderedList.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        orderedList.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(180));
+        var listItem = new UiElement { Tag = "li" };
+        listItem.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.ListItem);
+        listItem.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(20));
+        listItem.LocalStyle.Set(LayoutProperties.ListStyleType, ListStyleType.None);
+        orderedList.AddChild(listItem);
+        var listBox = new ListBox { Tag = "ul", Id = "choices" };
+        listBox.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        listBox.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(180));
+        listBox.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(80));
+        listBox.AddItem(new ListItem("Choice"));
+        root.AddChild(orderedList);
+        root.AddChild(listBox);
+
+        PreparedTextLayout PrepareText(string text, string? family, double size, double width,
+            FontWeight weight = default, TextSpacing spacing = default)
+        {
+            PreparedGlyph[] glyphs = text.Select((character, index) =>
+                new PreparedGlyph(character, size * 0.5, 0, 0, 0, SourceCluster: index, LogicalFontSize: size)).ToArray();
+            return new PreparedTextLayout(size, width, size * 1.2,
+                [new PreparedTextLine(size * 0.8, glyphs, size * 1.2)]);
+        }
+
+        using (var coordinator = new ControlCoordinator(root, static () => { }, prepareText: PrepareText,
+                   measureText: MeasureTemplateText))
+        {
+            coordinator.Update(new LogicalBounds(0, 0, 220, 120));
+
+            Assert.That(root.TryGetLayoutBounds(listItem, out _), Is.True,
+                "An ordinary ordered list and its list item complete layout.");
+            Assert.That(root.TryGetLayoutBounds(listBox.Row(listBox.Items.Single())!, out _), Is.True,
+                "A ListBox remains control-owned even when authored with the ul tag.");
+        }
+
+        CheckInvalidParent(new UiElement { Tag = "div" });
+        CheckInvalidParent(new ListBox { Tag = "ul" });
+
+        void CheckInvalidParent(UiElement invalidParent)
+        {
+            using var invalidRoot = new UiRoot();
+            invalidRoot.SetThemeStyleSheets([]);
+            invalidParent.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+            var invalidItem = new UiElement { Tag = "li" };
+            invalidItem.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.ListItem);
+            invalidParent.AddChild(invalidItem);
+            invalidRoot.AddChild(invalidParent);
+            using var invalidCoordinator = new ControlCoordinator(invalidRoot, static () => { }, prepareText: PrepareText,
+                measureText: MeasureTemplateText);
+
+            LayoutValidationException error = Assert.Throws<LayoutValidationException>(
+                () => invalidCoordinator.Update(new LogicalBounds(0, 0, 220, 120)))!;
+
+            Assert.That(error.Message, Does.Contain("directly inside a visible ul or ol"));
+        }
+
+        using var controlRoot = new UiRoot();
+        controlRoot.SetThemeStyleSheets([]);
+        controlRoot.AddChild(new Button("Not a list") { Tag = "ul" });
+        using var controlCoordinator = new ControlCoordinator(controlRoot, static () => { }, prepareText: PrepareText,
+            measureText: MeasureTemplateText);
+
+        LayoutValidationException controlError = Assert.Throws<LayoutValidationException>(
+            () => controlCoordinator.Update(new LogicalBounds(0, 0, 220, 120)))!;
+
+        Assert.That(controlError.Message, Does.Contain("must be ordinary elements, not controls"));
+    }
+
+    [Test]
     public void Loaded_empty_authored_listbox_accepts_collection_binding_and_preserves_row_state_on_move()
     {
         CompiledUiDescription description = RoundTrip(new CompiledUiDescription(

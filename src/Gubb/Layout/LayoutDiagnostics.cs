@@ -12,7 +12,7 @@ public static class LayoutDiagnostics
     /// <returns><see langword="true"/> when the exception contains a supported layout failure.</returns>
     public static bool TryGetFailureDetails(Exception error, [NotNullWhen(true)] out LayoutFailureDetails? details)
     {
-        if (error is FlexRowLayoutException failure)
+        if (error is LayoutValidationException failure)
         {
             details = new LayoutFailureDetails(failure.TreePath, failure.StyleSource);
             return true;

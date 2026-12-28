@@ -81,6 +81,46 @@ public sealed class TableColumnAndRowSpanCoverageTests
     }
 
     [Test]
+    public void Scrolled_table_column_keeps_logical_bounds_and_projects_displayed_bounds_through_table_clip()
+    {
+        var root = new UiRoot();
+        var viewport = Role(LayoutDisplay.Block);
+        viewport.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(30));
+        viewport.LocalStyle.Set(LayoutProperties.OverflowY, OverflowMode.Auto);
+        root.AddChild(viewport);
+
+        UiElement content = Role(LayoutDisplay.Block);
+        UiElement table = Table(100);
+        content.AddChild(table);
+        viewport.AddChild(content);
+        UiElement column = Role(LayoutDisplay.TableColumn);
+        column.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(100));
+        UiElement group = Role(LayoutDisplay.TableColumnGroup);
+        group.AddChild(column);
+        table.AddChild(group);
+        for (int index = 0; index < 2; index++)
+        {
+            UiElement row = Role(LayoutDisplay.TableRow);
+            row.AddChild(Cell(20));
+            table.AddChild(row);
+        }
+
+        BlockLayoutResult initial = Layout(root, 100, 30);
+        Assert.That(initial.TryGetScrollState(viewport, out var initialScroll), Is.True);
+        Assert.That(initialScroll.ExtentY, Is.EqualTo(40));
+        initial.CommitScrollState();
+        viewport.ScrollTo(10);
+
+        BlockLayoutResult scrolled = Layout(root, 100, 30);
+
+        Assert.That(Box(scrolled, column).BorderBox, Is.EqualTo(new LogicalBounds(0, 0, 100, 40)));
+        Assert.That(scrolled.TryGetDisplayBounds(column, out LayoutBox display), Is.True);
+        Assert.That(display.BorderBox, Is.EqualTo(new LogicalBounds(0, -10, 100, 40)));
+        Assert.That(scrolled.TryGetClip(column, out LogicalBounds clip), Is.True);
+        Assert.That(clip, Is.EqualTo(new LogicalBounds(0, 0, 100, 30)));
+    }
+
+    [Test]
     public void Two_row_span_distributes_height_deficit_proportionally_to_existing_row_minima()
     {
         var root = new UiRoot();

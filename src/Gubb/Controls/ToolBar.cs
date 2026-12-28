@@ -103,6 +103,8 @@ public class ToolBar : UiElement
 
     internal Button? OverflowButton => _overflowButton;
 
+    internal bool HasOnlyButtonChildren => InternalChildren.All(child => child is Button);
+
     internal bool IsOverflowButton(Button button) => ReferenceEquals(button, _overflowButton);
 
     internal Button[] GetAuthoredButtons() => InternalChildren.OfType<Button>()
@@ -160,38 +162,52 @@ public class ToolBar : UiElement
         ReferenceEquals(button.Parent, this) && button.StoredDisplay != LayoutDisplay.None &&
         button.StoredVisibility == VisibilityMode.Visible && !isPlaced(button);
 
-    internal Button[]? SelectOverflowButtons(IReadOnlyList<(Button Button, double OuterWidth)> measuredItems,
+    internal List<int>? SelectOverflowItemIndices(IReadOnlyList<(Button Button, double OuterWidth)> measuredItems,
         double availableWidth, double gap)
     {
-        var commands = measuredItems
-            .Where(item => !IsOverflowButton(item.Button) &&
-                item.Button.StoredDisplay != LayoutDisplay.None &&
-                item.Button.StoredVisibility == VisibilityMode.Visible)
-            .ToArray();
-        if (commands.Length == 0) return [];
+        var commandIndices = new List<int>(measuredItems.Count);
+        double allCommandsWidth = 0;
+        int moreIndex = -1;
+        double moreWidth = 0;
 
-        double allCommandsWidth = commands.Sum(item => item.OuterWidth) + gap * Math.Max(0, commands.Length - 1);
-        if (allCommandsWidth <= availableWidth) return commands.Select(item => item.Button).ToArray();
-
-        Button? more = _overflowButton;
-        if (more is null) return null;
-        (Button Button, double OuterWidth)? measuredMore = measuredItems
-            .Where(item => ReferenceEquals(item.Button, more)).Select(item => ((Button, double)?)item).SingleOrDefault();
-        if (measuredMore is not { } moreItem) return null;
-
-        var fitting = new List<Button>();
-        double usedWidth = 0;
-        foreach ((Button command, double outerWidth) in commands)
+        for (int index = 0; index < measuredItems.Count; index++)
         {
-            double prefixGap = fitting.Count == 0 ? 0 : gap;
-            double withMore = usedWidth + prefixGap + outerWidth + gap + moreItem.OuterWidth;
+            (Button button, double outerWidth) = measuredItems[index];
+            if (IsOverflowButton(button))
+            {
+                moreIndex = index;
+                moreWidth = outerWidth;
+                continue;
+            }
+
+            if (button.StoredDisplay == LayoutDisplay.None || button.StoredVisibility != VisibilityMode.Visible)
+                continue;
+
+            if (commandIndices.Count != 0) allCommandsWidth += gap;
+            allCommandsWidth += outerWidth;
+            commandIndices.Add(index);
+        }
+
+        if (commandIndices.Count == 0) return [];
+        if (allCommandsWidth <= availableWidth) return commandIndices;
+        if (moreIndex < 0) return null;
+
+        double usedWidth = 0;
+        int fittingCount = 0;
+        foreach (int commandIndex in commandIndices)
+        {
+            double outerWidth = measuredItems[commandIndex].OuterWidth;
+            double prefixGap = fittingCount == 0 ? 0 : gap;
+            double withMore = usedWidth + prefixGap + outerWidth + gap + moreWidth;
             if (withMore > availableWidth) break;
 
             usedWidth += prefixGap + outerWidth;
-            fitting.Add(command);
+            fittingCount++;
         }
-        fitting.Add(more);
-        return [.. fitting];
+
+        commandIndices.RemoveRange(fittingCount, commandIndices.Count - fittingCount);
+        commandIndices.Add(moreIndex);
+        return commandIndices;
     }
 
     internal InteractionCapture? CaptureInteraction(ControlCoordinator root, Button button)

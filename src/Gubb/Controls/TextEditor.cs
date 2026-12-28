@@ -1353,7 +1353,7 @@ public class TextEditor : Control
         VerifyOwnerThread();
         if (context.IsIntrinsicWidthRequest)
             throw new NotSupportedException($"Control '{GetType().Name}' does not provide intrinsic content measurements.");
-        TextEditorGeometryPreparer prepare = context.PrepareEditor ?? throw new FlexRowLayoutException(
+        TextEditorGeometryPreparer prepare = context.PrepareEditor ?? throw new LayoutValidationException(
             $"Natural TextEditor height measurement is unsupported because no editor geometry provider is available. Element '{Id ?? Tag ?? GetType().Name}', property 'height'.",
             this, "height");
         double fontSize = TryGetEffectiveStyle(StyleProperties.FontSize, out EffectiveStyle<double> font)

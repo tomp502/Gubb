@@ -78,7 +78,7 @@ public sealed class ControlDrawingReplayTests
         Assert.That(textBox.Text, Is.EqualTo("a value with spaces"));
 
         toolbar.LocalStyle.Set(StyleProperties.WhiteSpace, WhiteSpaceMode.Pre);
-        Assert.That(() => coordinator.Update(viewport), Throws.TypeOf<FlexRowLayoutException>());
+        Assert.That(() => coordinator.Update(viewport), Throws.TypeOf<LayoutValidationException>());
     }
 
     private static readonly RgbColor Ink = new(12, 34, 56);
@@ -5735,7 +5735,7 @@ public sealed class ControlDrawingReplayTests
         span.SetEffectiveStyleUntyped(StyleProperties.BackgroundImage,
             new EffectiveStyle<CssGradient?>(image, new StyleSource(StyleOrigin.Local)));
 
-        FlexRowLayoutException error = Assert.Throws<FlexRowLayoutException>(() =>
+        LayoutValidationException error = Assert.Throws<LayoutValidationException>(() =>
             coordinator.CaptureForPresentation())!;
         Assert.That(error.Message, Does.Contain("Inline text-run owners do not support background images"));
         Assert.That(error.Message, Does.Contain("Element UiElement<span>, property 'background-image'."));
@@ -5763,7 +5763,7 @@ public sealed class ControlDrawingReplayTests
         span.LocalStyle.Set(StyleProperties.BackgroundImage,
             new CssGradient([new(0, ForegroundInk), new(1, ForegroundInk)]));
 
-        FlexRowLayoutException error = Assert.Throws<FlexRowLayoutException>(() => coordinator.Update(viewport))!;
+        LayoutValidationException error = Assert.Throws<LayoutValidationException>(() => coordinator.Update(viewport))!;
         Assert.That(error.Message, Does.Contain("Inline text-run owners do not support background images"));
         Assert.That(root.TryGetLayoutBounds(paragraph, out LayoutBox retainedBounds), Is.True);
         Assert.That(retainedBounds, Is.EqualTo(previousBounds));
@@ -5785,7 +5785,7 @@ public sealed class ControlDrawingReplayTests
         using var coordinator = new ControlCoordinator(root, static () => { },
             prepareInline: MeasureInline, measureText: MeasureText);
 
-        FlexRowLayoutException error = Assert.Throws<FlexRowLayoutException>(() =>
+        LayoutValidationException error = Assert.Throws<LayoutValidationException>(() =>
             coordinator.Update(new LogicalBounds(0, 0, 80, 30)))!;
 
         Assert.That(error.Message, Does.Contain("Inline text-run owners do not support opacity"));

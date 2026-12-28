@@ -119,13 +119,13 @@ public sealed class CollectionTypeAheadPageNavigationCoverageTests
             invalidPane.AddChild(child);
         }
         root.AddChild(invalidPane);
-        FlexRowLayoutException layoutError = Assert.Throws<FlexRowLayoutException>(
+        LayoutValidationException layoutError = Assert.Throws<LayoutValidationException>(
             () => coordinator.Update(new LogicalBounds(0, 0, 180, 180)))!;
         Assert.That(layoutError.Message, Does.Contain("one ordinary block content element"));
         Assert.That(root.TryGetLayoutBounds(view, out LayoutBox retained), Is.True);
         Assert.That(retained.BorderBox, Is.EqualTo(prior.BorderBox));
 
-        FlexRowLayoutException inputError = Assert.Throws<FlexRowLayoutException>(() => coordinator.TypeAheadText("b"))!;
+        LayoutValidationException inputError = Assert.Throws<LayoutValidationException>(() => coordinator.TypeAheadText("b"))!;
         Assert.That(inputError.Message, Does.Contain("one ordinary block content element"));
         Assert.That(view.SelectedItem, Is.SameAs(alpha));
 

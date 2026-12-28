@@ -134,7 +134,7 @@ public sealed class LayoutTailCoverageTests
         root.AddChild(parent);
 
         using var coordinator = new ControlCoordinator(root, static () => { });
-        FlexRowLayoutException error = Assert.Throws<FlexRowLayoutException>(() =>
+        LayoutValidationException error = Assert.Throws<LayoutValidationException>(() =>
             coordinator.Update(new LogicalBounds(0, 0, 100, 240)))!;
 
         Assert.That(error.Message, Does.Contain("requires a final allocation from a definite nowrap flex column"));
@@ -167,7 +167,7 @@ public sealed class LayoutTailCoverageTests
         Assert.That(state.ExtentY - state.Height, Is.EqualTo(60));
 
         grid.LocalStyle.Set(LayoutProperties.GridTemplateColumns, new GridTrackList(GridTrack.Pixels(101)));
-        FlexRowLayoutException widthError = Assert.Throws<FlexRowLayoutException>(() =>
+        LayoutValidationException widthError = Assert.Throws<LayoutValidationException>(() =>
             coordinator.Update(new LogicalBounds(0, 0, 100, 240)))!;
         Assert.That(widthError.Message, Does.Contain("Vertical overflow content must fit the viewport width"));
     }
@@ -260,7 +260,7 @@ public sealed class LayoutTailCoverageTests
         root.AddChild(column);
 
         using var coordinator = new ControlCoordinator(root, static () => { });
-        FlexRowLayoutException basisError = Assert.Throws<FlexRowLayoutException>(() =>
+        LayoutValidationException basisError = Assert.Throws<LayoutValidationException>(() =>
             coordinator.Update(new LogicalBounds(0, 0, 100, 240)))!;
         Assert.That(basisError.Message, Does.Contain("requires a definite flex-basis or height"));
 
@@ -470,7 +470,7 @@ public sealed class LayoutTailCoverageTests
         invalidPane.AddChild(Block());
         invalidPane.AddChild(Block());
         root.AddChild(invalidPane);
-        FlexRowLayoutException error = Assert.Throws<FlexRowLayoutException>(() => coordinator.Update(viewport))!;
+        LayoutValidationException error = Assert.Throws<LayoutValidationException>(() => coordinator.Update(viewport))!;
         Assert.That(error.Message, Does.Contain("one ordinary block content element"));
         Assert.That(root.TryGetLayoutBounds(child, out LayoutBox retained), Is.True);
         Assert.That(retained.BorderBox, Is.EqualTo(prior.BorderBox));
@@ -494,7 +494,7 @@ public sealed class LayoutTailCoverageTests
         structuralPane.AddChild(Block());
         structuralRoot.AddChild(structuralPane);
         using var structuralCoordinator = new ControlCoordinator(structuralRoot, static () => { });
-        FlexRowLayoutException structuralError = Assert.Throws<FlexRowLayoutException>(
+        LayoutValidationException structuralError = Assert.Throws<LayoutValidationException>(
             () => structuralCoordinator.Update(new LogicalBounds(0, 0, 100, 100)))!;
         Assert.That(structuralError.Message, Does.Contain("one ordinary block content element"));
         Assert.That(LayoutDiagnostics.TryGetFailureDetails(structuralError, out LayoutFailureDetails? structuralDetails), Is.True);
@@ -511,7 +511,7 @@ public sealed class LayoutTailCoverageTests
         invalidPane.AddChild(Block());
         paneRoot.AddChild(invalidPane);
         using var paneCoordinator = new ControlCoordinator(paneRoot, static () => { });
-        FlexRowLayoutException paneError = Assert.Throws<FlexRowLayoutException>(
+        LayoutValidationException paneError = Assert.Throws<LayoutValidationException>(
             () => paneCoordinator.Update(new LogicalBounds(0, 0, 100, 100)))!;
         Assert.That(LayoutDiagnostics.TryGetFailureDetails(paneError, out LayoutFailureDetails? paneDetails), Is.True);
         Assert.That(paneDetails!.TreePath, Is.EqualTo(new[] { 0 }));
@@ -528,7 +528,7 @@ public sealed class LayoutTailCoverageTests
         validPane.AddChild(invalidContent);
         contentRoot.AddChild(validPane);
         using var contentCoordinator = new ControlCoordinator(contentRoot, static () => { });
-        FlexRowLayoutException contentError = Assert.Throws<FlexRowLayoutException>(
+        LayoutValidationException contentError = Assert.Throws<LayoutValidationException>(
             () => contentCoordinator.Update(new LogicalBounds(0, 0, 100, 100)))!;
         Assert.That(contentError.Message, Does.Contain("Overflow content must"));
         Assert.That(LayoutDiagnostics.TryGetFailureDetails(contentError, out LayoutFailureDetails? contentDetails), Is.True);
@@ -557,7 +557,7 @@ public sealed class LayoutTailCoverageTests
         root.AddChild(pane);
         using var coordinator = new ControlCoordinator(root, static () => { });
 
-        FlexRowLayoutException error = Assert.Throws<FlexRowLayoutException>(
+        LayoutValidationException error = Assert.Throws<LayoutValidationException>(
             () => coordinator.Update(new LogicalBounds(0, 0, 100, 60)))!;
         Assert.That(error.Message, Does.Contain("one ordinary block content element"));
         Assert.That(error.Message, Does.Contain("Element UiElement#scroll-row, property 'children'."));
@@ -578,7 +578,7 @@ public sealed class LayoutTailCoverageTests
         root.AddChild(pane);
         using var coordinator = new ControlCoordinator(root, static () => { });
 
-        FlexRowLayoutException error = Assert.Throws<FlexRowLayoutException>(
+        LayoutValidationException error = Assert.Throws<LayoutValidationException>(
             () => coordinator.Update(new LogicalBounds(0, 0, 100, 60)))!;
         Assert.That(error.Message, Does.Contain("A scrolling flex row cannot contain non-whitespace UiText siblings."));
         Assert.That(error.Message, Does.Contain("Element UiElement#scroll-row, property 'children'."));
@@ -602,7 +602,7 @@ public sealed class LayoutTailCoverageTests
         root.AddChild(pane);
         using var coordinator = new ControlCoordinator(root, static () => { });
 
-        FlexRowLayoutException error = Assert.Throws<FlexRowLayoutException>(
+        LayoutValidationException error = Assert.Throws<LayoutValidationException>(
             () => coordinator.Update(new LogicalBounds(0, 0, 100, 60)))!;
         Assert.That(error.Message, Does.Contain("Auto-height overflow is supported only for a vertical pane allocated by a definite nowrap flex column."));
         Assert.That(error.Message, Does.Contain("Element UiElement#scroll-row, property 'overflow-x'."));
@@ -704,7 +704,7 @@ public sealed class LayoutTailCoverageTests
         root.AddChild(owner);
 
         using var coordinator = new ControlCoordinator(root, static () => { });
-        FlexRowLayoutException error = Assert.Throws<FlexRowLayoutException>(() =>
+        LayoutValidationException error = Assert.Throws<LayoutValidationException>(() =>
             coordinator.Update(new LogicalBounds(0, 0, 100, 40)))!;
 
         Assert.That(error.Message, Does.Contain("fields"));
@@ -727,7 +727,7 @@ public sealed class LayoutTailCoverageTests
         block.AddChild(label);
         namedOwner.AddChild(block);
         inlineRoot.AddChild(namedOwner);
-        FlexRowLayoutException inlineError = Assert.Throws<FlexRowLayoutException>(() =>
+        LayoutValidationException inlineError = Assert.Throws<LayoutValidationException>(() =>
         {
             using var inlineCoordinator = new ControlCoordinator(inlineRoot, static () => { });
             inlineCoordinator.Update(new LogicalBounds(0, 0, 100, 40));
@@ -751,7 +751,7 @@ public sealed class LayoutTailCoverageTests
         naturalColumn.AddChild(naturalGrid);
         outer.AddChild(naturalColumn);
         nestedRoot.AddChild(outer);
-        FlexRowLayoutException nestedGridError = Assert.Throws<FlexRowLayoutException>(() =>
+        LayoutValidationException nestedGridError = Assert.Throws<LayoutValidationException>(() =>
         {
             using var nestedCoordinator = new ControlCoordinator(nestedRoot, static () => { });
             nestedCoordinator.Update(new LogicalBounds(0, 0, 180, 100));
@@ -765,7 +765,7 @@ public sealed class LayoutTailCoverageTests
         paragraph.AddChild(new UiText("Details"));
         paragraph.AddChild(new Label());
         paragraphRoot.AddChild(paragraph);
-        FlexRowLayoutException paragraphError = Assert.Throws<FlexRowLayoutException>(() =>
+        LayoutValidationException paragraphError = Assert.Throws<LayoutValidationException>(() =>
         {
             using var paragraphCoordinator = new ControlCoordinator(paragraphRoot, static () => { });
             paragraphCoordinator.Update(new LogicalBounds(0, 0, 100, 40));

@@ -304,7 +304,7 @@ public sealed class CustomControlInheritanceCoverageTests
         root.AddChild(host);
         using var coordinator = new ControlCoordinator(root, static () => { });
 
-        Assert.Throws<FlexRowLayoutException>(() => coordinator.Update(new LogicalBounds(0, 0, 240, 100)));
+        Assert.Throws<LayoutValidationException>(() => coordinator.Update(new LogicalBounds(0, 0, 240, 100)));
         Assert.That(baseMeasured.MeasureCount, Is.GreaterThan(0));
     }
 

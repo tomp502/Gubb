@@ -734,7 +734,7 @@ public sealed class CompiledLeafControlCoverageTests
 
         int beforeFailedLayout = changes.Count;
         viewport.AddChild(GuideBlock());
-        Assert.Throws<FlexRowLayoutException>(() => coordinator.Update(bounds));
+        Assert.Throws<LayoutValidationException>(() => coordinator.Update(bounds));
         Assert.That(changes, Has.Count.EqualTo(beforeFailedLayout));
         Assert.That(viewport.ScrollOffsetY, Is.EqualTo(140));
 
