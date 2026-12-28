@@ -2101,6 +2101,14 @@ internal sealed partial class Win32GubbTestSession(Stream pipe, uint processId, 
                 };
             TestingObservation exact = await ObserveTargetAsync(exactRequest, attempt, token,
                 dialogToken: dialogToken).ConfigureAwait(false);
+            bool targetsBlockingPrompt = dialogPart switch
+            {
+                "PickerOverwriteAction" => exact.Element?.PickerPromptActionAdmitted == true,
+                "PromptAction" => exact.Element?.PromptActionCandidate == true,
+                _ => false
+            };
+            bool inputBlocked = exact.Window is { InputBlocked: true } && !targetsBlockingPrompt;
+
             if (listBoxRow is not null && exact.Status is "stale" or "missing")
                 throw new InvalidOperationException($"The exact ListBox occurrence became {exact.Status}; no click was sent.");
             if (listBoxRow is not null && exact.Status != "not-ready" &&
@@ -2125,13 +2133,11 @@ internal sealed partial class Win32GubbTestSession(Stream pipe, uint processId, 
                 catch (Exception error) { pointerReadError = error.Message; }
                 RecordOrdinaryClickObservation(attempt, ++ordinaryPollCount, pointerWasAtTarget,
                     pointerBeforeMove, pointerBeforeMoveError, pointerNow, pointerReadError,
-                    targetWindow, point, window, target, exact, traceOrdinaryPointerRoute);
+                    targetWindow, point, window, target, exact, inputBlocked, traceOrdinaryPointerRoute);
             }
             if (exact.Window is { } observedWindow && !SameGeometry(window, observedWindow))
                 throw new InvalidOperationException("Window content geometry or DPI changed after the pointer target was selected.");
-            if (exact.Window is { InputBlocked: true } &&
-                !(dialogPart == "PickerOverwriteAction" && exact.Element?.PickerPromptActionAdmitted == true) &&
-                !(dialogPart == "PromptAction" && exact.Element?.PromptActionCandidate == true))
+            if (inputBlocked)
                 throw new InvalidOperationException("An active input owner or overlay blocked the ordinary click route.");
             if (exact.Status != "not-ready" && exact.Window is { } current &&
                 current.PointerX == point.LogicalX && current.PointerY == point.LogicalY)
@@ -2209,7 +2215,7 @@ internal sealed partial class Win32GubbTestSession(Stream pipe, uint processId, 
         Win32TestDesktop.PointerEvidence? pointerBeforeMove, string? pointerBeforeMoveError,
         Win32TestDesktop.PointerEvidence? pointerNow, string? pointerReadError, nint targetWindow,
         Win32TestDesktop.ClickPoint intended, TestingWindow initialWindow, TestingElement initialTarget,
-        TestingObservation exact, bool includePointerRouteTrace)
+        TestingObservation exact, bool inputBlocked, bool includePointerRouteTrace)
     {
         TestingWindow? observedWindow = exact.Window;
         TestingElement? observedTarget = exact.Element;
@@ -2225,7 +2231,6 @@ internal sealed partial class Win32GubbTestSession(Stream pipe, uint processId, 
         bool coordinatorPointPresent = observedWindow is { PointerX: not null, PointerY: not null };
         bool coordinatorPointSame = coordinatorPointPresent && observedWindow is { } coordinator &&
             coordinator.PointerX == intended.LogicalX && coordinator.PointerY == intended.LogicalY;
-        bool inputBlocked = observedWindow?.InputBlocked == true;
         string mismatch = exact.Status == "not-ready" ? "not-ready" :
             exact.Status != "ok" ? $"status-{exact.Status}" :
             observedTarget is null ? "missing-element" :
