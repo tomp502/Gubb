@@ -1182,7 +1182,10 @@ public sealed class StyleReuseParityCoverageTests
         using var root = new UiRoot { ResolveAllStyles = false };
         var parent = new UiElement { Id = "parent" };
         var text = new UiText("caption");
+        // UiText alone does not need the element-descendant reuse proof.
+        var child = new UiElement();
         parent.AddChild(text);
+        parent.AddChild(child);
         root.AddChild(parent);
         root.SetStyleSheets([new StyleSheet([
             new StyleRule("#parent", new StyleDeclaration<RgbaColor>(StyleProperties.Color,
@@ -1199,6 +1202,10 @@ public sealed class StyleReuseParityCoverageTests
             out EffectiveStyle<RgbaColor> hoveredText), Is.True);
         Assert.That(hoveredText.Value, Is.EqualTo(new RgbaColor(40, 50, 60, 255)));
         Assert.That(hoveredText.Source, Is.EqualTo(new StyleSource(StyleOrigin.Inherited, InheritedFrom: parent)));
+        Assert.That(child.TryGetEffectiveStyle(StyleProperties.Color,
+            out EffectiveStyle<RgbaColor> hoveredChild), Is.True);
+        Assert.That(hoveredChild.Value, Is.EqualTo(new RgbaColor(40, 50, 60, 255)));
+        Assert.That(hoveredChild.Source, Is.EqualTo(new StyleSource(StyleOrigin.Inherited, InheritedFrom: parent)));
 
         parent.SetInteractionState(hovered: false);
         resolver.UpdateHosted(root, 320, 200, new HashSet<UiElement> { parent });
@@ -1206,6 +1213,10 @@ public sealed class StyleReuseParityCoverageTests
             out EffectiveStyle<RgbaColor> restingText), Is.True);
         Assert.That(restingText.Value, Is.EqualTo(new RgbaColor(10, 20, 30, 255)));
         Assert.That(restingText.Source, Is.EqualTo(new StyleSource(StyleOrigin.Inherited, InheritedFrom: parent)));
+        Assert.That(child.TryGetEffectiveStyle(StyleProperties.Color,
+            out EffectiveStyle<RgbaColor> restingChild), Is.True);
+        Assert.That(restingChild.Value, Is.EqualTo(new RgbaColor(10, 20, 30, 255)));
+        Assert.That(restingChild.Source, Is.EqualTo(new StyleSource(StyleOrigin.Inherited, InheritedFrom: parent)));
 
         RgbaColor inlineColour = new(70, 80, 90, 255);
         parent.InlineStyle.Set(StyleProperties.Color, StyleValue<RgbaColor>.From(inlineColour));

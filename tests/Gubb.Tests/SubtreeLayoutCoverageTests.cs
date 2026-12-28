@@ -1368,17 +1368,27 @@ public sealed class SubtreeLayoutCoverageTests
             var second = new Button("second") { Id = "second" };
             var hoverParent = new UiElement { Id = "hover-parent" };
             var hoverChild = new StyleResolutionTrackingLabel { Text = "child" };
-            foreach (UiElement element in new UiElement[] { first, second, hoverParent })
+            var unaffectedChild = new StyleResolutionTrackingLabel { Text = "unaffected" };
+            foreach (UiElement element in new UiElement[] { first, second })
             {
                 element.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
                 element.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(100));
                 element.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(28));
             }
 
+            hoverParent.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+            hoverParent.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(100));
+            hoverParent.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(56));
+
             hoverChild.AddClass("hover-child");
             hoverChild.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
             hoverChild.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(100));
+            hoverChild.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(24));
+            unaffectedChild.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+            unaffectedChild.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(100));
+            unaffectedChild.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(24));
             hoverParent.AddChild(hoverChild);
+            hoverParent.AddChild(unaffectedChild);
             root.AddChild(first);
             root.AddChild(second);
             root.AddChild(hoverParent);
@@ -1407,6 +1417,7 @@ public sealed class SubtreeLayoutCoverageTests
             LogicalBounds firstBounds = Layout(root, first).BorderBox;
             LogicalBounds secondBounds = Layout(root, second).BorderBox;
             LogicalBounds childBounds = Layout(root, hoverChild).BorderBox;
+            long unaffectedContributions = unaffectedChild.FrameworkContributionCount;
             double firstX = firstBounds.X + firstBounds.Width / 2;
             double firstY = firstBounds.Y + firstBounds.Height / 2;
             double secondX = secondBounds.X + secondBounds.Width / 2;
@@ -1445,6 +1456,7 @@ public sealed class SubtreeLayoutCoverageTests
 
             Assert.That(hoverParent.IsHovered, Is.True);
             Assert.That(hoverChild.IsHovered, Is.True);
+            Assert.That(unaffectedChild.FrameworkContributionCount, Is.EqualTo(unaffectedContributions));
             Assert.That(hoverParent.TryGetEffectiveStyle(StyleProperties.Color,
                 out EffectiveStyle<RgbaColor> unchangedParentColour), Is.True);
             Assert.That(unchangedParentColour.Value, Is.EqualTo(parentColourBefore));
@@ -1453,6 +1465,11 @@ public sealed class SubtreeLayoutCoverageTests
             Assert.That(childHover.Value, Is.EqualTo(new RgbaColor(7, 8, 9, 255)));
             Assert.That(childHover.Source.Selector, Is.EqualTo(".hover-child:hover"));
             Assert.That(hoverChild.FrameworkContributionCount, Is.GreaterThan(hoverChildContributions));
+
+            coordinator.PointerMoved(firstX, firstY);
+            coordinator.Update(viewport);
+            Assert.That(hoverChild.IsHovered, Is.False);
+            Assert.That(unaffectedChild.FrameworkContributionCount, Is.EqualTo(unaffectedContributions));
         }
     }
 

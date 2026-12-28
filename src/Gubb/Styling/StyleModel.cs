@@ -1251,6 +1251,14 @@ public sealed class LocalStyle
         Action<LocalStyleMutation, bool>? mutationChanged = null)
     { _changed = changed; _verify = verify; _valueChanged = valueChanged; _allowsLegacyLabelFontFamily = allowsLegacyLabelFontFamily; _mutationChanged = mutationChanged; }
     internal long Revision { get { _verify?.Invoke(); return _revision; } }
+    internal int ValueCount
+    {
+        get
+        {
+            _verify?.Invoke();
+            return _values.Count;
+        }
+    }
     internal IEnumerable<(IStyleProperty Key, object? Value, long Order)> Entries
     {
         get

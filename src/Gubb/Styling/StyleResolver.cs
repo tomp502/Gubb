@@ -152,9 +152,12 @@ public sealed class StyleResolver
     private sealed record ShorthandResolution(bool Valid, Dictionary<string, (StyleKeyword Keyword, object? Value)> Values, string? Reason);
     private sealed class CascadeWinners
     {
-        internal Dictionary<IStyleProperty, Candidate> Typed { get; } = new(ReferenceEqualityComparer.Instance);
+        internal Dictionary<IStyleProperty, Candidate> Typed { get; }
         internal Dictionary<string, Candidate> Custom { get; } = new(StringComparer.Ordinal);
         internal Dictionary<IStyleProperty, Candidate> Deferred { get; } = new(ReferenceEqualityComparer.Instance);
+
+        internal CascadeWinners(int typedCapacity) =>
+            Typed = new Dictionary<IStyleProperty, Candidate>(typedCapacity, ReferenceEqualityComparer.Instance);
     }
     private sealed record ComputedCustomValue(bool IsValid, string Text, CssAuthoredTokens? Tokens,
         int ReferenceHeight = 0, string? InvalidReason = null, StyleSource Source = default,
@@ -304,12 +307,20 @@ public sealed class StyleResolver
 
         Stack<UiNode>? stack = pendingShortcut ? null : new Stack<UiNode>();
         stack?.Push(requestedRegion ?? root);
+        UiElement? ancestorNeedingPreparation = null;
         int pendingNodeIndex = 0;
         while (pendingShortcut ? pendingNodeIndex < pendingNodes!.Count : stack!.Count != 0)
         {
             UiNode node = pendingShortcut ? pendingNodes![pendingNodeIndex++] : stack!.Pop();
+            if (ancestorNeedingPreparation is not null && !IsWithin(ancestorNeedingPreparation, node))
+                ancestorNeedingPreparation = null;
             if (node.OwnerThreadId != root.OwnerThreadId || node.IsDisposed || node.IsDetaching)
                 throw new InvalidOperationException("A participating style node is no longer current on the root's owner thread.");
+
+            bool isPendingElement = pendingShortcut && node is UiElement pendingElement &&
+                pendingElements!.Contains(pendingElement);
+            if (pendingShortcut && ancestorNeedingPreparation is null && !isPendingElement)
+                continue;
 
             CollectNodeProperties(node, properties, ref hasInlineAuthoredDeclarations);
             if (node is not UiElement element)
@@ -318,7 +329,11 @@ public sealed class StyleResolver
                 continue;
             }
 
-            CascadeWinners winners = BuildWinners(element, frameworkRules, themeRules, authorRules, properties);
+            CascadeWinners winners = BuildWinners(element, frameworkRules, themeRules, authorRules,
+                properties);
+            if (isPendingElement && ancestorNeedingPreparation is null &&
+                !CanReusePendingAncestor(element, winners, previousSnapshot!))
+                ancestorNeedingPreparation = element;
             Dictionary<string, ComputedCustomValue>? inheritedCustom = element.Parent is UiElement parent &&
                 customByElement.TryGetValue(parent, out var parentValues) ? parentValues : null;
             Dictionary<string, ComputedCustomValue> custom = ComputeCustomProperties(winners, inheritedCustom, budgets);
@@ -1234,6 +1249,25 @@ public sealed class StyleResolver
         new(node.OwnerThreadId, node.AttachmentVersion, node.Parent, node.ParentLinkRevision,
             node.ChildStructureRevision, node is UiElement element ? element.LocalStyle.Revision : 0, properties);
 
+    private static bool CanReusePendingAncestor(UiElement element, CascadeWinners winners,
+        StyleReuseSnapshot snapshot)
+    {
+        if (element.InternalChildren.Count == 0 ||
+            !element.InternalChildren.Any(static child => child is UiElement) ||
+            element.CssVariableProperties.Count != 0 ||
+            !snapshot.Nodes.TryGetValue(element, out NodeStyleSnapshot? priorElement) || priorElement is null)
+            return false;
+
+        foreach (IStyleProperty property in snapshot.Properties)
+        {
+            bool hasCandidate = winners.Typed.TryGetValue(property, out Candidate candidate);
+            if (!TryReuseEffective(element, property, candidate, hasCandidate, priorElement, out _))
+                return false;
+        }
+
+        return true;
+    }
+
     private static bool TryReuseEffective(UiNode node, IStyleProperty property, Candidate candidate, bool hasCandidate,
         NodeStyleSnapshot previousNode, out IEffectiveStyle result)
     {
@@ -1550,7 +1584,7 @@ public sealed class StyleResolver
         List<ActiveRule> themeRules, List<ActiveRule> authorRules, HashSet<IStyleProperty>? discovery = null,
         Func<UiElement, double?>? containerWidthLookup = null)
     {
-        var winners = new CascadeWinners();
+        var winners = new CascadeWinners(element.LocalStyle.ValueCount);
         bool ownerAnsweredState = AddFrameworkOwnerContributions(element, discovery, winners.Typed);
         AddFrameworkDefaults(element, winners.Typed, includeElementStateDefaults: !ownerAnsweredState);
         AddRuleCandidates(element, winners, frameworkRules, StyleOrigin.Framework, containerWidthLookup);
