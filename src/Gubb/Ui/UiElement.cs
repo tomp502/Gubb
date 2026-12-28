@@ -26,23 +26,31 @@ internal readonly record struct OwnedButtonPressStart(bool Pointer, double? X, d
     bool Control, bool Unmodified, object? Admission = null,
     long InputRevision = 0, long FocusRevision = 0, long InteractionGeneration = 0, bool KeyboardFocused = false,
     ControlCoordinator? Coordinator = null, UiElement? Owner = null, bool AdmissionShift = false,
-    bool AdmissionControl = false, bool Alt = false, bool Super = false);
+    bool AdmissionControl = false, bool Alt = false, bool Super = false)
+{
+    internal OwnedButtonStartAdmission CaptureAdmission(Button? button, out UiElement? owner)
+    {
+        owner = button?.GetOwnedButtonPressOwner();
+        if (button is null || owner is null) return OwnedButtonStartAdmission.Accept();
+        return owner.CaptureOwnedButtonStartAdmission(button, this with { Owner = owner });
+    }
+}
 internal readonly record struct OwnedButtonInputPressAdmission(UiElement Owner, object Receipt);
 internal readonly record struct OwnedButtonStartAdmission(bool Accepted, object? Receipt)
 {
     internal static OwnedButtonStartAdmission Accept(object? receipt = null) => new(true, receipt);
     internal static OwnedButtonStartAdmission Refuse() => new(false, null);
+    internal object? ContinuingInputPressAdmission =>
+        Receipt is OwnedButtonInputPressAdmission ? Receipt : null;
 
     internal bool IsCurrent(UiElement? owner, Button? button)
     {
         if (owner is null) return true;
         if (!Accepted || button is null) return false;
-        return Receipt switch
-        {
-            null => true,
-            OwnedButtonInputPressAdmission continuing => ReferenceEquals(continuing.Owner, owner),
-            object receipt => owner.IsOwnedButtonStartStateCurrent(button, receipt)
-        };
+        if (Receipt is OwnedButtonInputPressAdmission continuing)
+            return ReferenceEquals(continuing.Owner, owner);
+        if (Receipt is not { } receipt) return true;
+        return owner.IsOwnedButtonStartStateCurrent(button, receipt);
     }
 }
 
@@ -267,9 +275,8 @@ public class UiElement : UiNode
     }
     internal virtual void RevealFocusedTabTraversalTarget(ControlCoordinator root, Control target,
         long attachment, object ownerAdmission) { }
-    internal virtual bool TryPrepareTabTraversalTarget(ControlCoordinator root, Control candidate,
-        Control? previousFocus, out Control? preparedTarget)
-    { preparedTarget = candidate; return false; }
+    internal virtual bool NeedsTabTraversalTargetPreparation(Control candidate) => false;
+    internal virtual Control? PrepareTabTraversalTarget(ControlCoordinator root) => null;
     internal virtual bool IsOwnedButtonCheckMarkerHit(Button button, long identity, object receipt,
         ControlCoordinator coordinator, double x, double y) => false;
     internal virtual void EndOwnedButtonPress(Button button, long identity, object receipt) { }
@@ -446,7 +453,7 @@ public class UiElement : UiNode
     internal virtual bool IsPrivateTextKeyStateCurrent(Control part, object? admission) => admission is null;
     internal virtual object? CapturePrivateTextClipboardState(Control part) => null;
     internal virtual bool IsPrivateTextClipboardStateCurrent(Control part, object? admission) => admission is null;
-    internal virtual bool TryCollectPrivateTextDisableDependencies(Control part, Action<UiElement> add) => false;
+    internal virtual bool TryCollectPrivateTextDisableDependencies(Control part, ISet<UiElement> dependencies) => false;
     internal virtual bool HandleFocusedKey(ControlCoordinator root, Control focusedPart, EditorKey key, bool repeat,
         bool shift, bool control, bool alt, bool super, bool shortcut) => false;
     internal virtual bool HandleFocusedClipboardCommand(ControlCoordinator root, Control focusedPart, EditorKey key,

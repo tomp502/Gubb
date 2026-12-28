@@ -2369,8 +2369,11 @@ public sealed class GridToolbarKeyboardCoverageTests
         before.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
         var grid = new DataGrid([new DataGridColumn("Value", 120)],
             Enumerable.Range(0, 100).Select(row => (IReadOnlyList<string>)[row.ToString()]));
+        var after = new Button("After");
+        after.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
         root.AddChild(before);
         root.AddChild(grid);
+        root.AddChild(after);
         using var coordinator = new ControlCoordinator(root, static () => { }, prepareText: MeasureText, measureText: MeasureMetrics);
         LogicalBounds viewport = new(0, 0, 600, 400);
         coordinator.Update(viewport);
@@ -2388,6 +2391,26 @@ public sealed class GridToolbarKeyboardCoverageTests
         Assert.That(grid.TestingVerticalOffset, Is.EqualTo(50 * 32d).Within(0.01));
         Assert.That(coordinator.TestingFocusedControl, Is.SameAs(selected));
         Assert.That(coordinator.HasDataGridFocus, Is.True);
+
+        Assert.That(coordinator.HandleFocusedKey(EditorKey.Down, repeat: false, shift: false, control: false,
+            alt: false, super: false, shortcut: false), Is.True);
+        Assert.That(grid.SelectedCell, Is.EqualTo((51, 0)));
+        Assert.That(coordinator.TestingFocusedControl, Is.SameAs(grid.GetFocusCellTarget(51, 0)));
+
+        Assert.That(grid.SelectCell(50, 0), Is.True);
+        Assert.That(coordinator.SetKeyboardTarget(after), Is.True);
+        grid.TestingRowsViewport.ScrollTo(0);
+        coordinator.Update(viewport);
+        Assert.That(grid.GetFocusCellTarget(50, 0), Is.Null);
+
+        Assert.That(coordinator.KeyboardNavigationKeyPressed(EditorKey.Tab, isRepeat: false, shift: true,
+            control: false, alt: false, super: false), Is.True);
+        Assert.That(grid.TestingVerticalOffset, Is.EqualTo(50 * 32d).Within(0.01));
+        Assert.That(coordinator.TestingFocusedControl, Is.SameAs(grid.GetFocusCellTarget(50, 0)));
+        Assert.That(coordinator.HandleFocusedKey(EditorKey.Down, repeat: false, shift: false, control: false,
+            alt: false, super: false, shortcut: false), Is.True);
+        Assert.That(grid.SelectedCell, Is.EqualTo((51, 0)));
+        Assert.That(coordinator.TestingFocusedControl, Is.SameAs(grid.GetFocusCellTarget(51, 0)));
     }
 
     [Test]
@@ -2418,6 +2441,50 @@ public sealed class GridToolbarKeyboardCoverageTests
         Assert.That(grid.SelectedCell, Is.EqualTo((0, 0)));
         Assert.That(grid.TestingVerticalOffset, Is.Zero.Within(0.01));
         Assert.That(coordinator.TestingFocusedControl, Is.SameAs(grid.GetFocusCellTarget(0, 0)));
+    }
+
+    [Test]
+    public void DataGrid_tab_reveal_keeps_focus_changed_by_the_scroll_notification()
+    {
+        var root = new UiRoot();
+        var before = new Button("Before");
+        before.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        var grid = new DataGrid([new DataGridColumn("Value", 120)],
+            Enumerable.Range(0, 100).Select(row => (IReadOnlyList<string>)[row.ToString()]));
+        var replacement = new Button("Replacement");
+        replacement.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        root.AddChild(before);
+        root.AddChild(grid);
+        root.AddChild(replacement);
+
+        ControlCoordinator? coordinator = null;
+        bool armed = false;
+        bool focusChangedDuringReveal = false;
+        using var ownedCoordinator = new ControlCoordinator(root, static () => { },
+            prepareText: MeasureText, measureText: MeasureMetrics, classifiedChanged: (node, kind) =>
+            {
+                if (!armed || focusChangedDuringReveal || !ReferenceEquals(node, grid.TestingRowsViewport) ||
+                    (kind & UiChangeKind.Layout) == 0) return;
+
+                focusChangedDuringReveal = true;
+                Assert.That(coordinator!.SetKeyboardTarget(replacement), Is.True);
+            });
+        coordinator = ownedCoordinator;
+
+        LogicalBounds viewport = new(0, 0, 600, 400);
+        coordinator.Update(viewport);
+        Focus(coordinator, before);
+        Assert.That(grid.SelectCell(50, 0), Is.True);
+        grid.TestingRowsViewport.ScrollTo(0);
+        coordinator.Update(viewport);
+        Assert.That(grid.GetFocusCellTarget(50, 0), Is.Null);
+        armed = true;
+
+        coordinator.KeyboardNavigationKeyPressed(EditorKey.Tab, isRepeat: false, shift: false,
+            control: false, alt: false, super: false);
+
+        Assert.That(focusChangedDuringReveal, Is.True);
+        Assert.That(coordinator.TestingFocusedControl, Is.SameAs(replacement));
     }
 
     [Test]

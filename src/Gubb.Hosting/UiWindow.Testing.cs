@@ -881,9 +881,8 @@ public sealed partial class UiWindow
         bool surfaceVisible) => CanAdmitResizeInput(facts, surfaceVisible) &&
         facts.NativeInputBlocked && coordinator.HasMouseInteraction;
 
-    internal bool CanAdmitSliderCaptureContinuation(ControlCoordinator coordinator, UiNativeInputFacts facts,
-        bool surfaceVisible) => CanAdmitResizeInput(facts, surfaceVisible) &&
-        facts.NativeInputBlocked && coordinator.HasTestingSliderMouseInteraction;
+    internal bool CanAdmitSliderCaptureContinuation(UiNativeInputFacts facts, bool surfaceVisible) =>
+        CanAdmitResizeInput(facts, surfaceVisible) && facts.NativeInputBlocked;
 
     private TestingObservation ObserveWin32CaptionButton(TestingWindow window, int button,
         UiGeometrySnapshot geometry, IUiNativeWindow native, ControlCoordinator coordinator,

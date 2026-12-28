@@ -228,53 +228,19 @@ public abstract class Control : UiElement
         CustomContentDrawingCapture capture = CaptureContentDrawing(
             new LogicalBounds(0, 0, bounds.Width, bounds.Height), prepareTextBox,
             hasFocus: false, isPressed: false, isEnabled: ControlEnabledState.IsEnabled(this));
-        var drawings = new List<ControlDrawing>();
-        ControlDrawing? stockDrawing = null;
         CapturedBoxDecoration? stockDecoration = null;
         RoundedBoxContour? stockRoundedClip = null;
         bool stockCaptured = false;
-        try
+        ControlDrawing drawing = DrawingStyleCapture.CaptureExtensionDrawingSequence(capture, () =>
         {
-            foreach (IReadOnlyList<CustomDrawingCommand>? part in CustomContentDrawingParts.Split(capture.Commands))
-            {
-                if (part is not null)
-                {
-                    drawings.Add(new CustomControlDrawing(part, capture.Padding.Left, capture.Padding.Top));
-                    continue;
-                }
-                if (!stockCaptured)
-                {
-                    (stockDrawing, stockDecoration, stockRoundedClip) =
-                        CaptureDragRepresentation(bounds, measureText);
-                    stockCaptured = true;
-                }
-                // Reuse the one stock capture at each base marker to preserve base/custom/base ordering.
-                drawings.Add(stockDrawing!);
-            }
-            ControlDrawing drawing = drawings.Count switch
-            {
-                0 => new CustomControlDrawing(Array.Empty<CustomDrawingCommand>(),
-                    capture.Padding.Left, capture.Padding.Top),
-                1 => drawings[0],
-                _ => new SequentialControlDrawing(Array.AsReadOnly(drawings.ToArray()))
-            };
-            return (drawing, stockCaptured ? stockDecoration : DrawingStyleCapture.CaptureBoxDecoration(this),
-                stockCaptured ? stockRoundedClip : null);
-        }
-        catch (Exception captureError)
-        {
-            List<Exception>? cleanupErrors = null;
-            foreach (ControlDrawing drawing in drawings)
-            {
-                if (drawing is not IDisposable disposable) continue;
-                try { disposable.Dispose(); }
-                catch (Exception error) { (cleanupErrors ??= []).Add(error); }
-            }
-            if (cleanupErrors is { Count: > 0 })
-                throw new AggregateException("Drag drawing capture and resource cleanup both failed.",
-                    [captureError, .. cleanupErrors]);
-            throw;
-        }
+            var stock = CaptureDragRepresentation(bounds, measureText);
+            stockDecoration = stock.Decoration;
+            stockRoundedClip = stock.RoundedClip;
+            stockCaptured = true;
+            return stock.Drawing;
+        });
+        return (drawing, stockCaptured ? stockDecoration : DrawingStyleCapture.CaptureBoxDecoration(this),
+            stockCaptured ? stockRoundedClip : null);
     }
 
     internal virtual ContentMeasurement MeasureContent(ContentMeasurementContext context, double availableWidth)

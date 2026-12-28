@@ -504,7 +504,7 @@ public class ToolBar : UiElement
         if (!afterLayout) return FocusReconciliationResult.Continue;
         if (!root.IsCurrentUiElementForOwner(this, AttachmentVersion) ||
             !ReferenceEquals(root.FocusedControlForOwner, source) || root.FocusedAttachmentVersion != sourceAttachment ||
-            !root.IsMenuInputStateCurrent(passAuthority)) return FocusReconciliationResult.Superseded;
+            !root.IsFocusContinuationCurrent(passAuthority)) return FocusReconciliationResult.Superseded;
         if (source is not Button focusedButton || !OwnsDirectButton(focusedButton) ||
             root.HasPlacementForOwner(focusedButton)) return FocusReconciliationResult.Continue;
 
@@ -519,7 +519,7 @@ public class ToolBar : UiElement
 
         bool SourceCurrent() => !IsDisposed && OwnsDirectButton(focusedButton) &&
             focusedButton.AttachmentVersion == sourceAttachment && ReferenceEquals(root.FocusedControlForOwner, source) &&
-            root.FocusedAttachmentVersion == sourceAttachment && root.IsMenuInputStateCurrent(passAuthority);
+            root.FocusedAttachmentVersion == sourceAttachment && root.IsFocusContinuationCurrent(passAuthority);
         bool TargetCurrent() => GetEligibleButtons(element => root.IsCurrentUiElementForOwner(element),
             root.IsEnabledForOwner, root.HasPlacementForOwner).Contains(target, ReferenceEqualityComparer.Instance);
         bool transferred = root.TrySetFocusedControlFromOwner(target, SourceCurrent, TargetCurrent,

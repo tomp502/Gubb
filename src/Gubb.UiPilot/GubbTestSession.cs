@@ -2422,26 +2422,38 @@ internal abstract partial class GubbTestSession(TimeSpan actionTimeout, Cancella
     internal Task<GubbTestCalendarDateState> ReadCalendarDateStateAsync(string id, CancellationToken token) =>
         StartValueActionAsync(new GubbTestStep("read Calendar or DatePicker date state", clean(id)), async (attempt, deadline) =>
         {
-            Update(attempt, step => step with { Phase = "observe exact Calendar or DatePicker date state" });
-            TestingObservation observation = await ObserveAsync(new TestingRequest(id)
+            var request = new TestingRequest(id)
             {
                 CalendarDateProtocol = TestingProtocol.CalendarDateProtocolName
-            }, attempt, deadline, recordText: false).ConfigureAwait(false);
-            if (observation.Status == "closed")
-                throw new InvalidOperationException("The application window is closed; Calendar date state is unavailable.");
-            if (observation.CalendarDateProtocol != TestingProtocol.CalendarDateProtocolName)
-                throw new NotSupportedException($"The application host does not support Calendar date protocol '{TestingProtocol.CalendarDateProtocolName}'.");
+            };
+            TestingObservation observation;
+
+            while (true)
+            {
+                Update(attempt, step => step with { Phase = "observe exact Calendar or DatePicker date state" });
+                observation = await ObserveAsync(request, attempt, deadline, recordText: false)
+                    .ConfigureAwait(false);
+                if (observation.Status == "closed")
+                    throw new InvalidOperationException("The application window is closed; Calendar date state is unavailable.");
+                if (observation.CalendarDateProtocol != TestingProtocol.CalendarDateProtocolName)
+                    throw new NotSupportedException($"The application host does not support Calendar date protocol '{TestingProtocol.CalendarDateProtocolName}'.");
+                if (observation.Status != "not-ready") break;
+
+                if (observation.Element is not null || observation.CalendarDate is not null ||
+                    observation.CalendarDateAdmission is not null)
+                {
+                    throw new InvalidDataException("The host returned Calendar date facts with a not-ready status.");
+                }
+
+                Update(attempt, step => step with { Phase = "wait for Calendar or DatePicker date state" });
+                await Task.Delay(ObservationInterval, deadline).ConfigureAwait(false);
+            }
+
             if (observation.Status == "missing")
             {
                 if (observation.Window is null || observation.Element is not null || observation.CalendarDate is not null)
                     throw new InvalidDataException("The host returned an unverified missing Calendar date state.");
                 throw new InvalidOperationException($"Calendar or DatePicker ID '{clean(id)}' is missing.");
-            }
-            if (observation.Status == "not-ready")
-            {
-                if (observation.Element is not null || observation.CalendarDate is not null)
-                    throw new InvalidDataException("The host returned Calendar date facts with a not-ready status.");
-                throw new InvalidOperationException($"Calendar or DatePicker ID '{clean(id)}' is not ready for date observation.");
             }
             if (observation.Status != "ok" || observation.Window is not { } window || observation.Element is not { } element ||
                 element.Id != id || element.Kind is not ("Calendar" or "DatePicker") || observation.CalendarDate is not { } state)

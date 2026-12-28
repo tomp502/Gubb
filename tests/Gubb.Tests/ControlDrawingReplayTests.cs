@@ -5304,6 +5304,48 @@ public sealed class ControlDrawingReplayTests
         }
     }
 
+    [TestCase(true)]
+    [TestCase(false)]
+    public void CaptureReleasesDrawingWhenTheTreeChangesDuringCapture(bool blockLayout)
+    {
+        var root = new UiRoot();
+        root.SetThemeStyleSheets([]);
+        var control = new ResourceDrawingControl(new RgbColor(4, 5, 6));
+        control.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        control.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(24));
+        control.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(20));
+        root.AddChild(control);
+
+        LogicalBounds bounds = new(4, 4, 24, 20);
+        LogicalBounds viewport = new(0, 0, 80, 40);
+        using var coordinator = blockLayout
+            ? new ControlCoordinator(root, static () => { })
+            : new ControlCoordinator([new ControlPlacement(control, bounds)], null, static () => { }, root);
+        coordinator.Update(viewport);
+
+        control.DuringCapture = () =>
+        {
+            control.DuringCapture = null;
+            var added = new UiElement();
+            added.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+            root.AddChild(added);
+        };
+
+        InvalidOperationException error = Assert.Throws<InvalidOperationException>(() => coordinator.Capture())!;
+        Assert.That(error.Message, Is.EqualTo("The UI tree changed during drawing capture; retry the paint."));
+        ResourceDrawing rejectedDrawing = control.LastDrawing!;
+        Assert.That(rejectedDrawing.DisposeCount, Is.EqualTo(1));
+
+        coordinator.Update(viewport);
+        using (ControlFrame frame = coordinator.Capture())
+        {
+            Assert.That(frame.DrawOrder.Single(entry => ReferenceEquals(entry.Origin, control)).Drawing,
+                Is.SameAs(control.LastDrawing));
+            Assert.That(control.LastDrawing!.DisposeCount, Is.Zero);
+        }
+        Assert.That(control.LastDrawing!.DisposeCount, Is.EqualTo(1));
+    }
+
     [Test]
     public void DisposedPresentationFramesDetachBeforeTheirDrawOrderListIsReused()
     {
@@ -5384,8 +5426,14 @@ public sealed class ControlDrawingReplayTests
     {
         internal RgbColor Colour => colour;
         internal ResourceDrawing? LastDrawing { get; private set; }
-        internal override ControlDrawing CaptureDrawing(ControlDrawingCaptureContext context = default) =>
-            LastDrawing = new ResourceDrawing(colour);
+        internal Action? DuringCapture { get; set; }
+        internal override ControlDrawing CaptureDrawing(ControlDrawingCaptureContext context = default)
+        {
+            var drawing = new ResourceDrawing(colour);
+            LastDrawing = drawing;
+            DuringCapture?.Invoke();
+            return drawing;
+        }
     }
 
     private sealed class PresentationAllocationControl : Control
@@ -5596,6 +5644,7 @@ public sealed class ControlDrawingReplayTests
         root.SetThemeStyleSheets([]);
         var viewportElement = new UiElement();
         viewportElement.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        viewportElement.LocalStyle.SetSpacing(LayoutProperties.MarginLeft, LayoutLength.Pixels(150));
         viewportElement.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Auto);
         viewportElement.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(20));
         viewportElement.LocalStyle.Set(LayoutProperties.OverflowY, OverflowMode.Auto);
@@ -5605,6 +5654,7 @@ public sealed class ControlDrawingReplayTests
         var paragraph = new UiElement();
         paragraph.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
         paragraph.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(10));
+        paragraph.LocalStyle.Set(LayoutProperties.PaddingLeft, 7d);
         paragraph.AddChild(new UiText("paragraph"));
         content.AddChild(paragraph);
 
@@ -5639,14 +5689,21 @@ public sealed class ControlDrawingReplayTests
 
         using var coordinator = new ControlCoordinator(root, static () => { },
             prepareInline: PrepareInline, measureText: MeasureText);
-        LogicalBounds viewport = new(0, 0, 100, 20);
+        LogicalBounds viewport = new(0, 0, 250, 20);
         coordinator.Update(viewport);
 
         static int InlineDrawingCount(ControlFrame frame) =>
             frame.DrawOrder.Count(entry => entry.Drawing is PreparedInlineDrawing);
 
         using (ControlFrame visible = coordinator.CaptureForPresentation())
+        {
             Assert.That(InlineDrawingCount(visible), Is.EqualTo(2));
+            CapturedControl paragraphDrawing = visible.DrawOrder
+                .First(entry => entry.Drawing is PreparedInlineDrawing);
+            Assert.That(paragraphDrawing.Bounds.X, Is.EqualTo(150));
+            Assert.That(paragraphDrawing.ContentBounds.X, Is.EqualTo(7));
+            Assert.That(paragraphDrawing.ContentBounds.Width, Is.EqualTo(paragraphDrawing.Bounds.Width - 7));
+        }
 
         viewportElement.ScrollTo(0, 10);
         coordinator.Update(viewport);

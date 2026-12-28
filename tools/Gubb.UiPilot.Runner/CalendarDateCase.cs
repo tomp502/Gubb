@@ -31,6 +31,23 @@ internal static class CalendarDateCase
         GubbTestCalendarDateLocator selectedDay = calendar.Day(calendarSelected, new DateOnly(2024, 2, 29));
         if (!await calendar.IsCurrentAsync(selectedDay, token))
             throw new InvalidOperationException("The selected February 29 mapping was not current after the selection change.");
+        await calendar.ClickAsync(selectedDay, token);
+        GubbTestCalendarDateState focusedLeapDay = await calendar.ReadStateAsync(token);
+        if (focusedLeapDay.SelectedDate != new DateOnly(2024, 2, 29) ||
+            focusedLeapDay.CandidateDate != new DateOnly(2024, 2, 29))
+            throw new InvalidOperationException("Clicking the selected leap day did not focus it without changing the selection.");
+        await window.PressAsync(GubbTestKey.Right, token);
+        GubbTestCalendarDateState pendingMarchDay = await calendar.ReadStateAsync(token);
+        if (pendingMarchDay.DisplayMonth != new DateOnly(2024, 3, 1) ||
+            pendingMarchDay.SelectedDate != new DateOnly(2024, 2, 29) ||
+            pendingMarchDay.CandidateDate != new DateOnly(2024, 3, 1))
+            throw new InvalidOperationException("Calendar Right did not move the focused candidate across the leap-month boundary without committing it.");
+        await window.PressAsync(GubbTestKey.Enter, token);
+        GubbTestCalendarDateState committedMarchDay = await calendar.ReadStateAsync(token);
+        if (committedMarchDay.SelectedDate != new DateOnly(2024, 3, 1) ||
+            committedMarchDay.CandidateDate != new DateOnly(2024, 3, 1))
+            throw new InvalidOperationException("Calendar Enter did not commit March 1 after crossing the leap-month boundary.");
+        await window.ById("calendar-date-picker-event").ExpectTextAsync("Last event: 2024-02-29 -> 2024-03-01", token);
         await window.ById("date-picker-reveal").ClickAsync(token);
         GubbTestCalendarDate picker = window.CalendarDate("date-picker-proof");
         GubbTestCalendarDateState initial = await picker.ReadStateAsync(token);

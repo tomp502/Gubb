@@ -517,6 +517,43 @@ public sealed class CalendarDatePickerTests
         Assert.That(changes, Is.Empty, "Changing calendar views does not publish a selected date.");
     }
 
+    [Test]
+    public void CalendarNavigationMovesFocusToTheNewDateAndKeepsCallbackFocus()
+    {
+        DateOnly marchThirtyFirst = new(2025, 3, 31);
+        DateOnly aprilFirst = new(2025, 4, 1);
+        var calendar = new Calendar(marchThirtyFirst) { SelectedDate = marchThirtyFirst };
+        var otherTarget = new Button("Other target");
+        otherTarget.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        otherTarget.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(120));
+        otherTarget.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(32));
+        using var root = new UiRoot();
+        root.AddChild(calendar);
+        root.AddChild(otherTarget);
+        TextContentMeasurer measureText = (text, _, size, _, _, _, _, _) =>
+            new TextContentMetrics(text.Length * size * 0.5, text.Length * size * 0.5, size * 1.2);
+        using var coordinator = new ControlCoordinator(root, static () => { }, measureText: measureText);
+        coordinator.Update(new LogicalBounds(0, 0, 420, 360));
+        Assert.That(calendar.TryGetVisibleDay(marchThirtyFirst, out Button? marchThirtyFirstButton), Is.True);
+        Assert.That(coordinator.SetKeyboardTarget(marchThirtyFirstButton!), Is.True);
+        coordinator.SetKeyboardFocus(true);
+
+        Assert.That(coordinator.HandleFocusedKey(EditorKey.Right, repeat: false, shift: false, control: false,
+            alt: false, super: false, shortcut: false), Is.True);
+        Assert.That(calendar.CandidateDate, Is.EqualTo(aprilFirst));
+        Assert.That(calendar.TryGetVisibleDay(aprilFirst, out Button? aprilFirstButton), Is.True);
+        Assert.That(coordinator.CaptureKeyboardFocus().Control, Is.SameAs(aprilFirstButton));
+
+        calendar.SelectionChanged += (_, _) => Assert.That(coordinator.SetKeyboardTarget(otherTarget), Is.True);
+        Assert.That(coordinator.HandleFocusedKey(EditorKey.Enter, repeat: false, shift: false, control: false,
+            alt: false, super: false, shortcut: false), Is.True);
+        Assert.That(calendar.SelectedDate, Is.EqualTo(aprilFirst));
+        Assert.That(coordinator.CaptureKeyboardFocus().Control, Is.SameAs(otherTarget));
+        Assert.That(coordinator.HandleFocusedKey(EditorKey.Right, repeat: false, shift: false, control: false,
+            alt: false, super: false, shortcut: false), Is.False);
+        Assert.That(coordinator.CaptureKeyboardFocus().Control, Is.SameAs(otherTarget));
+    }
+
     private static void Click(ControlCoordinator controls, Button button)
     {
         Assert.That(controls.TryGetDisplayPlacement(button, out LogicalBounds bounds,

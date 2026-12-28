@@ -341,6 +341,109 @@ public sealed class PlaygroundHostedSampleAcceptanceTests
         }
     }
 
+    [TestCase("Win32")]
+    [TestCase("Wayland")]
+    public void Hosted_range_slider_admission_checks_thumb_and_other_end_without_input(string backend)
+    {
+        var root = new UiRoot();
+        var range = new RangeSlider { Id = "range-admission" };
+        range.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(320));
+        range.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(40));
+        range.SetSelection(20, 80);
+        root.AddChild(range);
+
+        const double width = 800;
+        const double height = 500;
+        var capture = new CapturedFrameReceipt();
+        var context = new UiContext(new HostedTestNativeContext(width, height,
+                backend == "Win32" ? UiNativeTargetKind.Win32 : UiNativeTargetKind.Wayland),
+            new UiRendering(new HostedTestRenderFactory(capture)), new UiContextOptions(UiExitMode.Explicit));
+        UiWindow? window = null;
+        try
+        {
+            UiWindow hostedWindow = context.OpenWindow(UiContent.Automatic(root), new UiWindowOptions(
+                $"RangeSlider admission acceptance {backend}", width, height, Frame: UiFrameMode.GubbDrawn));
+            window = hostedWindow;
+            hostedWindow.PaintWithOutcome();
+
+            TestingObservation initial = hostedWindow.ObserveForTesting("w",
+                new TestingRequest(range.Id) { ControlStateProtocol = TestingProtocol.ControlStateProtocolName },
+                CancellationToken.None);
+            Assert.That(initial.Status, Is.EqualTo("ok"), initial.Detail);
+            TestingControlState state = initial.ControlState!;
+            TestingControlValue value = state.Value!;
+            Assert.That(value.LowerValue, Is.EqualTo(20));
+            Assert.That(value.UpperValue, Is.EqualTo(80));
+
+            ControlCoordinator coordinator = hostedWindow.Coordinator!;
+            LogicalBounds content = coordinator.GetContentBounds(range);
+            RangeSliderDrawing drawing = (RangeSliderDrawing)capture.ControlFor(range).Drawing!;
+            LogicalBounds lowerThumb = range.GetPointerThumbBounds(content, lower: true, drawing.ThumbSize);
+            double startX = lowerThumb.X + lowerThumb.Width / 2;
+            double startY = lowerThumb.Y + lowerThumb.Height / 2;
+
+            TestingSliderActionAdmission ObserveLowerThumb(int targetValue, int otherValue)
+            {
+                TestingObservation observation = hostedWindow.ObserveForTesting("w",
+                    new TestingRequest(range.Id)
+                    {
+                        ControlStateProtocol = TestingProtocol.ControlStateProtocolName,
+                        SliderActionTarget = new TestingSliderActionTarget(
+                            state.Identity, state.Attachment, 20, targetValue)
+                        {
+                            LowerThumb = true,
+                            OtherValue = otherValue,
+                            ExpectedStartX = startX,
+                            ExpectedStartY = startY
+                        }
+                    }, CancellationToken.None);
+                Assert.That(observation.Status, Is.EqualTo("ok"), observation.Detail);
+                return observation.ControlState!.SliderAction!;
+            }
+
+            TestingSliderActionAdmission noOp = ObserveLowerThumb(20, 80);
+            Assert.That(noOp.Status, Is.EqualTo("no-op"));
+            Assert.That(noOp.Admitted, Is.False);
+            Assert.That((range.LowerValue, range.UpperValue), Is.EqualTo((20, 80)));
+            Assert.That(coordinator.HasNoInputOwner, Is.True);
+
+            TestingSliderActionAdmission crossing = ObserveLowerThumb(81, 80);
+            Assert.That(crossing.Status, Is.EqualTo("invalid"));
+            Assert.That(crossing.Admitted, Is.False);
+            Assert.That((range.LowerValue, range.UpperValue), Is.EqualTo((20, 80)));
+            Assert.That(coordinator.HasNoInputOwner, Is.True);
+
+            range.UpperValue = 79;
+            hostedWindow.PaintWithOutcome();
+            TestingSliderActionAdmission changedOtherEnd = ObserveLowerThumb(30, 80);
+            Assert.That(changedOtherEnd.Status, Is.EqualTo("stale"));
+            Assert.That(changedOtherEnd.Admitted, Is.False);
+            Assert.That((range.LowerValue, range.UpperValue), Is.EqualTo((20, 79)));
+            Assert.That(coordinator.HasNoInputOwner, Is.True);
+
+            content = coordinator.GetContentBounds(range);
+            drawing = (RangeSliderDrawing)capture.ControlFor(range).Drawing!;
+            lowerThumb = range.GetPointerThumbBounds(content, lower: true, drawing.ThumbSize);
+            startX = lowerThumb.X + lowerThumb.Width / 2;
+            startY = lowerThumb.Y + lowerThumb.Height / 2;
+            TestingSliderActionAdmission validStart = ObserveLowerThumb(30, 79);
+            Assert.That(validStart.Status, Is.EqualTo("ok"), validStart.Detail);
+            Assert.That(validStart.Admitted, Is.True);
+            Assert.That(validStart.StartX, Is.EqualTo(startX));
+            Assert.That(validStart.StartY, Is.EqualTo(startY));
+            Assert.That(validStart.ThumbWidth, Is.EqualTo(drawing.ThumbSize));
+            Assert.That((range.LowerValue, range.UpperValue), Is.EqualTo((20, 79)));
+            Assert.That(coordinator.HasNoInputOwner, Is.True);
+        }
+        finally
+        {
+            if (window is { State: UiWindowState.Open }) window.RequestClose();
+            window?.Dispose();
+            context.Dispose();
+            if (!root.IsDisposed) root.Dispose();
+        }
+    }
+
     [Test]
     public void Colour_picker_clipboard_check_pastes_verified_copy_and_refuses_unrelated_text()
     {

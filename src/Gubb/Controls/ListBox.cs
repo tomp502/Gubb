@@ -1375,7 +1375,7 @@ public partial class ListBox : UiElement
         bool inputCancellationCompleted)
     {
         if (!ReferenceEquals(root.FocusedControlForOwner, source) || root.FocusedAttachmentVersion != sourceAttachment ||
-            !root.IsMenuInputStateCurrent(passAuthority)) return FocusReconciliationResult.Superseded;
+            !root.IsFocusContinuationCurrent(passAuthority)) return FocusReconciliationResult.Superseded;
         return ReconcileFocusIntent(root, afterLayout, source, sourceAttachment, passAuthority);
     }
 
@@ -1413,7 +1413,7 @@ public partial class ListBox : UiElement
 
         if (!IsCurrentIntent() || authority is not null && !authority() || target.IsDisposed)
             return FocusReconciliationResult.Superseded;
-        bool IsExactSourceCurrent() => root.IsMenuInputStateCurrent(passAuthority) &&
+        bool IsExactSourceCurrent() => root.IsFocusContinuationCurrent(passAuthority) &&
             ReferenceEquals(root.FocusedControlForOwner, source) && root.FocusedAttachmentVersion == sourceAttachment;
         if (!IsExactSourceCurrent()) return FocusReconciliationResult.Superseded;
         long targetAttachment = target.AttachmentVersion;

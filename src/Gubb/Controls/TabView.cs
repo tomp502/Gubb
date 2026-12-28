@@ -302,7 +302,7 @@ public partial class TabView : UiElement
                 root.IsInRootForOwner(this) && root.ContainsCurrentElement(this) && OwnsHeaderStripButton(stripButton);
         else
             enabled = part.IsEnabled && IsEnabled && root.IsTabViewInRoot(this) &&
-                !TryGetHiddenPageOwner(root, this, out _);
+                !IsNodeInHiddenPage(root, this);
         return true;
     }
     internal long CloseVisibilityGeneration => _closeVisibilityGeneration;
@@ -1861,19 +1861,19 @@ public partial class TabView : UiElement
                 CompleteHeaderSelectionFocusRepair(selectionRepair,
                     header => !root.IsDisposedForOwner && !header.IsDisposed && header.IsAttached &&
                         root.IsTabViewInRoot(this) && root.IsTabHeaderFocusTargetCurrent(header) &&
-                        !TabView.TryGetHiddenPageOwner(root, header, out _),
+                        !TabView.IsNodeInHiddenPage(root, header),
                     (header, authority) => root.TrySetFocusedControlFromOwner(header, static () => true,
                         () => !IsDisposed && AttachmentVersion == ownerAttachmentVersion &&
                             !header.IsDisposed && header.AttachmentVersion == headerAttachmentVersion &&
                             root.IsTabViewInRoot(this) && root.IsTabHeaderFocusTargetCurrent(header) &&
-                            !TabView.TryGetHiddenPageOwner(root, header, out _),
+                            !TabView.IsNodeInHiddenPage(root, header),
                         ControlCoordinator.NumericFocusDisposition.Preserve, targetAuthority: authority));
             else
                 root.TrySetFocusedControlFromOwner(selectedHeader, static () => true,
                     () => !IsDisposed && AttachmentVersion == ownerAttachmentVersion &&
                         !selectedHeader.IsDisposed && selectedHeader.AttachmentVersion == headerAttachmentVersion &&
                         root.IsTabViewInRoot(this) && root.IsTabHeaderFocusTargetCurrent(selectedHeader) &&
-                        !TabView.TryGetHiddenPageOwner(root, selectedHeader, out _),
+                        !TabView.IsNodeInHiddenPage(root, selectedHeader),
                     ControlCoordinator.NumericFocusDisposition.Preserve);
             if (root.IsDisposedForOwner) return false;
             if (ReferenceEquals(root.FocusedControlForOwner, selectedHeader) &&
@@ -2036,7 +2036,7 @@ public partial class TabView : UiElement
         bool inputCancellationCompleted)
     {
         if (IsDisposed || source.IsDisposed || !ReferenceEquals(root.FocusedControlForOwner, source) ||
-            root.FocusedAttachmentVersion != sourceAttachment || !root.IsMenuInputStateCurrent(passAuthority))
+            root.FocusedAttachmentVersion != sourceAttachment || !root.IsFocusContinuationCurrent(passAuthority))
             return FocusReconciliationResult.Superseded;
         if (source.IsDisposed || !OwnsHiddenPageNode(source)) return FocusReconciliationResult.Continue;
         if (!ReconcileHiddenPageFocus(root, inputCancellationCompleted)) return FocusReconciliationResult.Superseded;
@@ -2065,9 +2065,9 @@ public partial class TabView : UiElement
     {
         if (IsDisposed || source.IsDisposed || source.AttachmentVersion != sourceAttachment ||
             !ReferenceEquals(root.FocusedControlForOwner, source) || root.FocusedAttachmentVersion != sourceAttachment ||
-            !root.IsMenuInputStateCurrent(passAuthority)) return FocusReconciliationResult.Superseded;
+            !root.IsFocusContinuationCurrent(passAuthority)) return FocusReconciliationResult.Superseded;
         if (OwnsHiddenPageNode(source)) PrepareHeaderSelectionRepair(source);
-        return root.IsMenuInputStateCurrent(passAuthority) && ReferenceEquals(root.FocusedControlForOwner, source)
+        return root.IsFocusContinuationCurrent(passAuthority) && ReferenceEquals(root.FocusedControlForOwner, source)
             ? FocusReconciliationResult.Continue : FocusReconciliationResult.Superseded;
     }
 
@@ -3075,28 +3075,36 @@ public partial class TabView : UiElement
 
     internal bool OwnsHiddenPageNode(UiNode node)
     {
-        if (IsDisposed || _wrappers is null || (uint)SelectedIndex >= (uint)_wrappers.Length) return false;
         UiNode? directChild = node;
         while (directChild is not null)
         {
             if (directChild.IsDisposed) return false;
             UiNode? parent = directChild.Parent;
-            if (ReferenceEquals(parent, this)) break;
+            if (ReferenceEquals(parent, this)) return OwnsHiddenPageChild(directChild);
             directChild = parent;
         }
-        if (directChild is null || directChild.IsDisposed) return false;
+        return false;
+    }
+
+    private bool OwnsHiddenPageChild(UiNode directChild)
+    {
+        if (IsDisposed || _wrappers is null || (uint)SelectedIndex >= (uint)_wrappers.Length) return false;
         foreach (UiElement wrapper in _wrappers)
             if (ReferenceEquals(wrapper, directChild)) return !ReferenceEquals(wrapper, _wrappers[SelectedIndex]);
         return false;
     }
 
-    internal static bool TryGetHiddenPageOwner(ControlCoordinator coordinator, UiNode node, out TabView? owner)
+    internal static bool IsNodeInHiddenPage(ControlCoordinator coordinator, UiNode node)
     {
-        owner = null;
         if (coordinator.IsDisposedForOwner || node.IsDisposed || node.OwnerThreadId != coordinator.OwnerThreadId) return false;
+        UiNode? previousChild = null;
         for (UiNode? current = node; current is not null; current = current.Parent)
-            if (current is TabView candidate && coordinator.IsTabViewInRoot(candidate) && candidate.OwnsHiddenPageNode(node))
-            { owner = candidate; return true; }
+        {
+            if (current.IsDisposed) return false;
+            if (current is TabView tabView && previousChild is not null && tabView.OwnsHiddenPageChild(previousChild) &&
+                coordinator.IsTabViewInRoot(tabView)) return true;
+            previousChild = current;
+        }
         return false;
     }
 

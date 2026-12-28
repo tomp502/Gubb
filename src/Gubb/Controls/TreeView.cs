@@ -727,7 +727,7 @@ public partial class TreeView : UiElement
         bool inputCancellationCompleted)
     {
         if (!ReferenceEquals(root.FocusedControlForOwner, source) || root.FocusedAttachmentVersion != sourceAttachment ||
-            !root.IsMenuInputStateCurrent(passAuthority)) return FocusReconciliationResult.Superseded;
+            !root.IsFocusContinuationCurrent(passAuthority)) return FocusReconciliationResult.Superseded;
         return ReconcileFocusIntent(root, afterLayout, source, sourceAttachment, passAuthority);
     }
 
@@ -768,7 +768,7 @@ public partial class TreeView : UiElement
         }
 
         long targetAttachment = target.AttachmentVersion;
-        if (source is not null && (!root.IsMenuInputStateCurrent(passAuthority) ||
+        if (source is not null && (!root.IsFocusContinuationCurrent(passAuthority) ||
             !ReferenceEquals(root.FocusedControlForOwner, source) || root.FocusedAttachmentVersion != sourceAttachment))
             return FocusReconciliationResult.Superseded;
         bool IntentCurrent() => !IsDisposed && AttachmentVersion == attachment &&
@@ -778,7 +778,7 @@ public partial class TreeView : UiElement
             target.AttachmentVersion == targetAttachment && !target.IsDisposed && IsCurrentFocusIntentTarget(target, node);
         bool focused = root.TryApplyInputOwnerFocus(target, IntentCurrent);
         if (IntentCurrent() && root.IsInputFocusTarget(target)) ClearFocusIntent(generation, attachment);
-        if (!afterLayout && root.IsMenuInputStateCurrent(passAuthority) && source is not null &&
+        if (!afterLayout && root.IsFocusContinuationCurrent(passAuthority) && source is not null &&
             ReferenceEquals(root.FocusedControlForOwner, source) && root.FocusedAttachmentVersion == sourceAttachment)
             return FocusReconciliationResult.PreserveExactFocus;
         return focused || root.IsInputFocusTarget(target) || source is null ||

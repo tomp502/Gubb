@@ -1666,12 +1666,12 @@ public partial class DataGrid : UiElement
             : CompleteFocus();
         return true;
     }
-    internal bool IsOffscreenSelectionFocusAnchor(Control control)
+    internal override bool NeedsTabTraversalTargetPreparation(Control candidate)
     {
         if (_rows.Count == 0) return false;
         (RowState Row, int Column) selected = _selected ?? (_rows[0], 0);
         return !IsRowVisible(selected.Row.Index) && selected.Row.Index >= 0 && selected.Row.Index < _rows.Count &&
-            _rowsViewportHeight > 0 && IsEffectiveTabCellControl(control,
+            _rowsViewportHeight > 0 && IsEffectiveTabCellControl(candidate,
                 _rows[Math.Clamp((int)Math.Floor(_rowsViewport.ScrollOffsetForLayout / LayoutMetrics.RowHeight), 0, _rows.Count - 1)], 0);
     }
 
@@ -1707,28 +1707,18 @@ public partial class DataGrid : UiElement
         _draftCell is null &&
         OwnsEditor(focused, out _, out _) ? effectiveCell : focused;
 
-    internal Control? PrepareOffscreenTabFocusTarget(ControlCoordinator root,
-        ControlCoordinator.MenuInputState revealState, Control? previousFocus)
+    internal override Control? PrepareTabTraversalTarget(ControlCoordinator root)
     {
         long rowGeneration = _rowGeneration, editGeneration = _editGeneration;
         (int Row, int Column)? selectedCell = SelectedCell;
         int row = selectedCell?.Row ?? 0, column = selectedCell?.Column ?? 0;
         long rowIdentity = GetCellRowIdentity(row);
-        if (!root.CanBeginDataGridTabReveal(this, revealState) || !PrepareSelectedCellForFocus()) return null;
+        if (!root.IsEnabled(this) || !PrepareSelectedCellForFocus()) return null;
         root.EnsureCurrentForOwner();
-        if (!root.IsCurrentDataGridTabReveal(this, revealState, previousFocus) || IsDisposed ||
+        if (!root.IsEnabled(this) ||
             _rowGeneration != rowGeneration || _editGeneration != editGeneration || SelectedCell != selectedCell ||
             GetCellRowIdentity(row) != rowIdentity) return null;
         return GetFocusCellTarget(row, column);
-    }
-
-    internal override bool TryPrepareTabTraversalTarget(ControlCoordinator root, Control candidate,
-        Control? previousFocus, out Control? preparedTarget)
-    {
-        if (!IsOffscreenSelectionFocusAnchor(candidate))
-        { preparedTarget = candidate; return false; }
-        preparedTarget = PrepareOffscreenTabFocusTarget(root, root.CaptureMenuInputState(), previousFocus);
-        return true;
     }
 
     private FocusAdmission CaptureFocusAdmission(Control editor, int row, int column, long editorAttachment,
@@ -2007,12 +1997,11 @@ public partial class DataGrid : UiElement
         }
         return false;
     }
-    internal override bool TryCollectPrivateTextDisableDependencies(Control part, Action<UiElement> add)
+    internal override bool TryCollectPrivateTextDisableDependencies(Control part, ISet<UiElement> dependencies)
     {
         if (!IsGridCellControl(part)) return false;
-        add(this);
         for (UiNode? node = part; node is not null; node = node.Parent)
-            if (node is UiElement element && !ReferenceEquals(element, this)) add(element);
+            if (node is UiElement element) dependencies.Add(element);
         return true;
     }
     internal override bool BlocksPrivateTextRepeat(Control part, EditorKey? action) => true;

@@ -273,7 +273,7 @@ public partial class ListView
         bool inputCancellationCompleted)
     {
         if (!ReferenceEquals(root.FocusedControlForOwner, source) || root.FocusedAttachmentVersion != sourceAttachment ||
-            !root.IsMenuInputStateCurrent(passAuthority)) return FocusReconciliationResult.Superseded;
+            !root.IsFocusContinuationCurrent(passAuthority)) return FocusReconciliationResult.Superseded;
         return ReconcileFocusIntent(root, afterLayout, immediate: false, source, sourceAttachment, passAuthority);
     }
 
@@ -326,7 +326,7 @@ public partial class ListView
             !IsCurrentFocusSelectionAuthority(generation, attachment) || AttachmentVersion != attachment || target.IsDisposed)
             return FocusReconciliationResult.Superseded;
         if (!immediate && (source is null || !ReferenceEquals(root.FocusedControlForOwner, source) ||
-            root.FocusedAttachmentVersion != sourceAttachment || !root.IsMenuInputStateCurrent(passAuthority)))
+            root.FocusedAttachmentVersion != sourceAttachment || !root.IsFocusContinuationCurrent(passAuthority)))
             return FocusReconciliationResult.Superseded;
 
         long targetAttachment = target.AttachmentVersion;

@@ -855,6 +855,15 @@ public sealed class InteractionLifetimeTests
         var destinationPage = new UiElement();
         var source = new TabView([("Keep", sourceKept), ("Transfer", transferPage)]) { AllowReordering = false };
         var destination = new TabView([("Destination", destinationPage)]);
+        int sourceSelectionChanges = 0;
+        int destinationSelectionChanges = 0;
+        TabViewSelectionChangedEventArgs? lastDestinationSelection = null;
+        source.SelectionChanged += (_, _) => sourceSelectionChanges++;
+        destination.SelectionChanged += (_, args) =>
+        {
+            destinationSelectionChanges++;
+            lastDestinationSelection = args;
+        };
         foreach (TabView tabs in new[] { source, destination })
         {
             tabs.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(260));
@@ -864,7 +873,8 @@ public sealed class InteractionLifetimeTests
         root.AddChild(source);
         root.AddChild(destination);
         using var coordinator = new ControlCoordinator(root, () => { }, prepareInline: MeasureInline, measureText: MeasureText);
-        coordinator.Update(new LogicalBounds(0, 0, 300, 400));
+        LogicalBounds viewport = new(0, 0, 300, 400);
+        coordinator.Update(viewport);
         TabView.CreateDockLink(source, destination, coordinator, root);
         Assert.That(coordinator.TryGetDisplayPlacement(source.Headers[1], out LogicalBounds sourceBounds, out _), Is.True);
         Assert.That(coordinator.TryGetDisplayPlacement(destination.Headers[0], out LogicalBounds destinationBounds, out _), Is.True);
@@ -884,6 +894,26 @@ public sealed class InteractionLifetimeTests
         Assert.That(destination.GetPage(1), Is.SameAs(transferPage));
         Assert.That(destination.SelectedPage, Is.SameAs(transferPage));
         Assert.That(transferPage.IsDisposed, Is.False);
+
+        destination.SelectedIndex = 0;
+        coordinator.Update(viewport);
+        int sourceChangesBeforeHeaderClick = sourceSelectionChanges;
+        int destinationChangesBeforeHeaderClick = destinationSelectionChanges;
+        Assert.That(coordinator.TryGetDisplayPlacement(destination.Headers[1], out LogicalBounds transferBounds, out _), Is.True);
+        double transferX = transferBounds.X + transferBounds.Width / 2;
+        double transferY = transferBounds.Y + transferBounds.Height / 2;
+
+        Assert.That(coordinator.PointerPressed(transferX, transferY), Is.True);
+        coordinator.PointerReleased(transferX, transferY);
+        coordinator.Update(viewport);
+
+        Assert.That(destination.SelectedPage, Is.SameAs(transferPage));
+        Assert.That(destinationSelectionChanges, Is.EqualTo(destinationChangesBeforeHeaderClick + 1));
+        Assert.That(lastDestinationSelection, Is.Not.Null);
+        Assert.That(lastDestinationSelection!.OldPage, Is.SameAs(destinationPage));
+        Assert.That(lastDestinationSelection.NewPage, Is.SameAs(transferPage));
+        Assert.That(sourceSelectionChanges, Is.EqualTo(sourceChangesBeforeHeaderClick));
+        Assert.That(source.SelectedPage, Is.SameAs(sourceKept));
     }
 
     [Test]

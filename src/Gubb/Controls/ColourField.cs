@@ -90,10 +90,12 @@ public partial class ColourField : UiElement
     }
     internal override UiElement? ResolvePublicHitOwner(Control hit) =>
         ReferenceEquals(hit.Parent, this) && OwnsPart(hit) ? this : null;
-    internal override bool TryCollectPrivateTextDisableDependencies(Control part, Action<UiElement> add)
+    internal override bool TryCollectPrivateTextDisableDependencies(Control part, ISet<UiElement> dependencies)
     {
         if (!ReferenceEquals(part.Parent, this) || !OwnsPart(part)) return false;
-        part.CollectDisableDependencies(part, DisableRevisionDependencyContext.Direct, add);
+        if (!dependencies.Contains(part))
+            part.CollectDisableDependencies(part, DisableRevisionDependencyContext.Direct,
+                element => { dependencies.Add(element); });
         return true;
     }
     internal bool OwnsSwatch(UiElement element) => ReferenceEquals(_swatch, element);

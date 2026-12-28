@@ -699,6 +699,31 @@ Frames: frames 3.30s, 14 successful host draws (4.2/s), 0 host draw retries, 0 t
         session.VerifyScriptComplete();
     }
 
+    [Test]
+    public async Task CalendarDateStateRetriesNotReadyWithoutInputAndReturnsTheNextExactState()
+    {
+        var waiting = new TestingObservation("not-ready")
+        {
+            CalendarDateProtocol = TestingProtocol.CalendarDateProtocolName
+        };
+        var session = new ScriptedSession(waiting,
+            CalendarDateObservation("DatePicker", false, selectedDate: "2026-11-23", displayMonth: null));
+
+        GubbTestCalendarDateState state = await new GubbTestWindow(session).CalendarDate("dates")
+            .ReadStateAsync(NoCancellation);
+
+        Assert.That(state.Kind, Is.EqualTo("DatePicker"));
+        Assert.That(state.SelectedDate, Is.EqualTo(new DateOnly(2026, 11, 23)));
+        Assert.That(session.Requests, Has.Count.EqualTo(2));
+        Assert.That(session.Requests.Select(request => (request.Id, request.CalendarDateProtocol)),
+            Is.All.EqualTo(("dates", TestingProtocol.CalendarDateProtocolName)));
+        Assert.That(session.Steps(), Has.Count.EqualTo(1));
+        Assert.That(session.Steps().Single().Status, Is.EqualTo("ok"));
+        Assert.That(session.Steps().Single().AttemptedInputEvents, Is.Zero);
+        Assert.That(session.Steps().Single().InsertedInputEvents, Is.Zero);
+        session.VerifyScriptComplete();
+    }
+
     [TestCase(true, false)]
     [TestCase(false, true)]
     [TestCase(true, true)]
