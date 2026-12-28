@@ -27,6 +27,7 @@ internal sealed class GpuDrawingContext : GlyphDrawingContext, IControlDrawingCo
     private LogicalBounds _clip;
     private RoundedBoxContour? _roundedClip;
     private IReadOnlyList<LogicalBounds>? _roundedClipBands;
+    private ControlScope? _controlScope;
     private bool _insideControl;
 
     internal GpuDrawingContext(IGpuSurface surface, HarfBuzzFreeTypeTextProvider provider, double scale,
@@ -68,17 +69,18 @@ internal sealed class GpuDrawingContext : GlyphDrawingContext, IControlDrawingCo
     {
         VerifyAccess();
         if (_insideControl) throw new InvalidOperationException("This drawing context has one flat control scope at a time.");
-        _insideControl = true;
-        LogicalBounds previousOrigin = _origin;
-        LogicalBounds previousClip = _clip;
-        RoundedBoxContour? previousRoundedClip = _roundedClip;
-        IReadOnlyList<LogicalBounds>? previousRoundedClipBands = _roundedClipBands;
-        _origin = bounds;
-        _clip = _clip.Intersect(DrawingPixelEdge.ToPixelBounds(bounds, _offsetX, _offsetY, _scale))
+        LogicalBounds nextClip = _clip.Intersect(DrawingPixelEdge.ToPixelBounds(bounds, _offsetX, _offsetY, _scale))
             .Intersect(DrawingPixelEdge.ToPixelBounds(clip, _offsetX, _offsetY, _scale));
-        _roundedClip = roundedClip is { } contour ? ToPixelContour(contour, bounds) : null;
+        RoundedBoxContour? nextRoundedClip = roundedClip is { } contour ? ToPixelContour(contour, bounds) : null;
+
+        ControlScope scope = _controlScope ??= new ControlScope(this);
+        scope.Save(_clip);
+        _origin = bounds;
+        _clip = nextClip;
+        _roundedClip = nextRoundedClip;
         _roundedClipBands = null;
-        return new ControlScope(this, previousOrigin, previousClip, previousRoundedClip, previousRoundedClipBands);
+        _insideControl = true;
+        return scope;
     }
 
     public IDisposable BeginRoundedClip(RoundedBoxContour roundedClip)
@@ -532,16 +534,19 @@ internal sealed class GpuDrawingContext : GlyphDrawingContext, IControlDrawingCo
         if (!_insideControl) throw new InvalidOperationException("Drawing requires an active control scope.");
     }
 
-    private sealed class ControlScope(GpuDrawingContext owner, LogicalBounds origin,
-        LogicalBounds clip, RoundedBoxContour? roundedClip, IReadOnlyList<LogicalBounds>? roundedClipBands) : IDisposable
+    private sealed class ControlScope(GpuDrawingContext owner) : IDisposable
     {
+        private LogicalBounds _clip;
+
+        internal void Save(LogicalBounds clip) => _clip = clip;
+
         public void Dispose()
         {
             owner.VerifyDrawing();
-            owner._origin = origin;
-            owner._clip = clip;
-            owner._roundedClip = roundedClip;
-            owner._roundedClipBands = roundedClipBands;
+            owner._origin = default;
+            owner._clip = _clip;
+            owner._roundedClip = null;
+            owner._roundedClipBands = null;
             owner._insideControl = false;
         }
     }

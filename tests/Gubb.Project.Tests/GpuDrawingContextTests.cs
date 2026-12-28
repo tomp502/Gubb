@@ -750,6 +750,69 @@ public sealed class GpuDrawingContextTests
     }
 
     [Test]
+    public void FailedControlClipConversionLeavesTheContextAvailable()
+    {
+        using var provider = new HarfBuzzFreeTypeTextProvider();
+        var surface = new RecordingSurface();
+        var context = CreateContext(surface, provider, 2, new LogicalBounds(0, 0, 80, 60));
+        var bounds = new LogicalBounds(0, 0, 20, 10);
+        var oversizedCorner = new RoundedCornerRadii(double.MaxValue, double.MaxValue);
+        var invalidAtScale = new RoundedBoxContour(bounds, oversizedCorner, oversizedCorner,
+            oversizedCorner, oversizedCorner);
+
+        Assert.Throws<ArgumentOutOfRangeException>(() => context.BeginControl(bounds, bounds, invalidAtScale));
+
+        using (context.BeginControl(bounds))
+            context.FillRectangle(new LogicalBounds(0, 0, 5, 5), new RgbColor(20, 30, 40));
+
+        Assert.That(surface.Draws, Has.Count.EqualTo(1),
+            "a failed rounded-clip conversion does not leave a control scope active");
+        Assert.That(surface.Draws[0].Parameters.Bounds, Is.EqualTo(new Vector4(0, 0, 10, 10)));
+    }
+
+    [Test]
+    public void ThrowingControlRestoresFlatStateBeforeTheNextSibling()
+    {
+        using var provider = new HarfBuzzFreeTypeTextProvider();
+        var surface = new RecordingSurface();
+        var context = CreateContext(surface, provider, 1, new LogicalBounds(0, 0, 80, 60));
+        var firstBounds = new LogicalBounds(2, 3, 30, 20);
+        var firstClip = new LogicalBounds(3, 4, 20, 15);
+        RoundedBoxContour outer = RoundedBoxContour.FromUniformRadius(firstBounds, 8);
+        RoundedBoxContour inner = RoundedBoxContour.FromUniformRadius(new LogicalBounds(5, 6, 12, 8), 3);
+        var failure = new InvalidOperationException("Control replay failed.");
+
+        InvalidOperationException thrown = Assert.Throws<InvalidOperationException>(() =>
+        {
+            using (context.BeginControl(firstBounds, firstClip, outer))
+            {
+                using (context.BeginRoundedClip(inner))
+                {
+                    context.FillRectangle(new LogicalBounds(0, 0, 10, 10), new RgbColor(20, 30, 40));
+                    throw failure;
+                }
+            }
+        })!;
+
+        Assert.That(thrown, Is.SameAs(failure));
+
+        Assert.That(surface.Draws, Is.Not.Empty);
+        int previousDraws = surface.Draws.Count;
+        var siblingBounds = new LogicalBounds(40, 10, 20, 15);
+        var siblingClip = new LogicalBounds(42, 12, 8, 8);
+        using (context.BeginControl(siblingBounds, siblingClip))
+            context.FillRectangle(new LogicalBounds(0, 0, 5, 5), new RgbColor(50, 60, 70));
+
+        Assert.That(surface.Draws, Has.Count.EqualTo(previousDraws + 1));
+        Assert.That(surface.Draws[^1].Parameters.Bounds, Is.EqualTo(new Vector4(40, 10, 5, 5)),
+            "the sibling uses its own origin after the failed control unwinds");
+        Assert.That(surface.Draws[^1].Parameters.Clip, Is.EqualTo(new Vector4(42, 12, 8, 8)),
+            "the sibling uses its own rectangular clip");
+        Assert.That(surface.Draws[^1].Parameters.RoundedClip, Is.EqualTo(new Vector4(0, 0, -1, -1)),
+            "rounded clip state does not leak from the failed control");
+    }
+
+    [Test]
     public void ScrolledEditorUploadsOnlyVisibleGlyphsWithRoundedClipRestored()
     {
         using var preparation = new TextPreparation(new HarfBuzzFreeTypeTextProvider());
