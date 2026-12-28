@@ -24,12 +24,15 @@ internal static partial class PerformanceResults
             return;
         }
 
-        writer.WriteLine($"Collection: {CollectionMode(result.Environment.Detailed)}");
+        writer.WriteLine($"EventPipe collection: {EventPipeCollectionMode(result)}");
         int completedRuns = result.Runs.Count(run => run.Status == "complete");
         writer.WriteLine($"Completed runs: {completedRuns}/{result.Runs.Count}");
 
         foreach (SavedRun run in result.Runs.Where(run => run.Status != "complete"))
+        {
             writer.WriteLine($"Failed {run.Phase} run {run.Repetition}: {run.Failure ?? "incomplete capture"}");
+            WriteWorkloadFacts([run], writer, "  ");
+        }
 
         foreach (SavedRunGroup group in result.RunSummaries)
         {
@@ -38,6 +41,7 @@ internal static partial class PerformanceResults
                 bool hasMultipleRuns = group.Runs > 1;
                 string summary = hasMultipleRuns ? "; median of available runs" : "";
                 writer.WriteLine($"{group.Phase}: {group.CompleteRuns}/{group.Runs} complete{summary}");
+                WriteWorkloadFacts(result.Runs.Where(run => run.Phase == group.Phase), writer, "  ");
                 WriteFrameOwner(result.Runs.Where(run => run.Phase == group.Phase), writer);
 
                 foreach (SavedMetric metric in group.Metrics.Where(IsConsoleMetric).OrderBy(ConsoleMetricOrder))
@@ -49,11 +53,21 @@ internal static partial class PerformanceResults
             foreach (SavedRun run in result.Runs.Where(run => run.Phase == group.Phase && run.Status == "complete"))
             {
                 writer.WriteLine($"  run {run.Repetition}: completed");
+                WriteWorkloadFacts([run], writer, "    ");
                 WriteFrameOwner([run], writer, "    ");
                 foreach (SavedMetric metric in run.Metrics.Where(IsConsoleMetric).OrderBy(ConsoleMetricOrder))
                     WriteMetric(writer, metric);
             }
         }
+    }
+
+    private static void WriteWorkloadFacts(IEnumerable<SavedRun> runs, TextWriter writer, string prefix)
+    {
+        string? facts = FormatWorkloadFacts(runs);
+        if (facts is null)
+            return;
+
+        writer.WriteLine($"{prefix}workload facts: {facts}");
     }
 
     private static void WriteFrameOwner(IEnumerable<SavedRun> runs, TextWriter writer, string prefix = "  ")
@@ -66,12 +80,26 @@ internal static partial class PerformanceResults
         writer.WriteLine($"{prefix}frame capture owner: {owner}");
     }
 
-    private static string CollectionMode(string? detailed) => detailed switch
+    private static string CollectionMode(bool? detailed) => detailed switch
     {
-        "True" => "detailed",
-        "False" => "light",
+        true => "detailed",
+        false => "light",
         _ => "unknown"
     };
+
+    private static bool? ParseCollectionMode(string? detailed) =>
+        bool.TryParse(detailed, out bool mode) ? mode : null;
+
+    private static string EventPipeCollectionMode(SavedResult result)
+    {
+        bool?[] modes = result.Runs.Select(run => run.EffectiveDetailed)
+            .Where(value => value is not null).Distinct().ToArray();
+        if (modes.Length > 1)
+            return "varies between runs";
+
+        bool? mode = modes.FirstOrDefault() ?? ParseCollectionMode(result.Environment.Detailed);
+        return CollectionMode(mode);
+    }
 
     private static void PrintFrameworkSummary(SavedResult result, TextWriter writer)
     {

@@ -133,7 +133,8 @@ internal static partial class PerformanceResults
             {
                 MeasurementBoundaries = hasMeasurementBoundaries,
                 ReceiptFailed = receiptFailed,
-                WheelParametersMissing = wheelParametersMissing
+                WheelParametersMissing = wheelParametersMissing,
+                RequestedDetailed = requestedDetailed
             };
         }
 
@@ -155,8 +156,19 @@ internal static partial class PerformanceResults
         JsonElement journey = Get(capture, "Journey");
         JsonElement window = Get(journey, "Window");
         JsonElement frame = Get(journey, "FrameCapture");
-        bool captureComplete = Bool(capture, "Complete") == true && (status is null or "complete");
-        metrics.AddRange(ReadFrameMetrics(frame, captureComplete));
+        string? captureStatus = Bool(capture, "Complete") is bool complete
+            ? complete ? "complete" : "incomplete"
+            : null;
+        string? journeyStatus = String(journey, "Status");
+        bool statusConflict = status is "complete" or "incomplete" &&
+            (KnownDifferent(status, captureStatus) || KnownDifferent(status, journeyStatus));
+        statusConflict |= KnownDifferent(captureStatus, journeyStatus);
+        bool detailedConflict = KnownDifferent(requestedDetailed, Bool(Get(capture, "Settings"), "Detailed"));
+        string effectiveStatus = status ?? captureStatus ?? "incomplete";
+        if ((statusConflict || detailedConflict) && (effectiveStatus is "complete" or "incomplete"))
+            effectiveStatus = "incomplete";
+        bool effectiveCaptureComplete = Bool(capture, "Complete") == true && effectiveStatus == "complete";
+        metrics.AddRange(ReadFrameMetrics(frame, effectiveCaptureComplete));
         JsonElement work = Get(capture, "GubbWork");
         var phases = new List<SavedPhase>();
         foreach (JsonElement item in Array(work, "Phases"))
@@ -176,17 +188,6 @@ internal static partial class PerformanceResults
             metrics.Add(new SavedMetric("journey-duration", journeyDuration, "s", journeyDuration is null ? 0 : 1,
                 "monotonic elapsed", journeyDuration is null ? "unavailable" : "available"));
         SavedEnvironment environment = ReadEnvironment(capture);
-        string? captureStatus = Bool(capture, "Complete") is bool complete
-            ? complete ? "complete" : "incomplete"
-            : null;
-        string? journeyStatus = String(journey, "Status");
-        bool statusConflict = status is "complete" or "incomplete" &&
-            (KnownDifferent(status, captureStatus) || KnownDifferent(status, journeyStatus));
-        statusConflict |= KnownDifferent(captureStatus, journeyStatus);
-        bool detailedConflict = KnownDifferent(requestedDetailed, Bool(Get(capture, "Settings"), "Detailed"));
-        string effectiveStatus = status ?? captureStatus ?? "incomplete";
-        if ((statusConflict || detailedConflict) && (effectiveStatus is "complete" or "incomplete"))
-            effectiveStatus = "incomplete";
         string? effectiveFailure = failure ?? String(capture, "IncompleteReason");
         if ((statusConflict || detailedConflict) && effectiveFailure is null)
             effectiveFailure = statusConflict ? "Run and capture status fields conflict." : "Requested and actual detailed capture settings conflict.";
@@ -202,7 +203,8 @@ internal static partial class PerformanceResults
             String(frame, "owner"), String(Get(capture, "Settings"), "CaptureMode"),
             Number(window, "pixelWidth"), Number(window, "pixelHeight"),
             WorkloadFacts: WorkloadFacts(journey), MeasurementBoundaries: hasMeasurementBoundaries,
-            ReceiptFailed: receiptFailed, WheelParametersMissing: wheelParametersMissing) with
+            ReceiptFailed: receiptFailed, WheelParametersMissing: wheelParametersMissing,
+            RequestedDetailed: requestedDetailed) with
         {
             JourneyDurationSeconds = journeyDuration
         };
@@ -445,7 +447,6 @@ internal static partial class PerformanceResults
         if (KnownDifferent(before.Environment.Diagnostics, after.Environment.Diagnostics) || KnownDifferent(before.Environment.TraceEvent, after.Environment.TraceEvent)) reasons.Add("diagnostic tool versions differ");
         if (KnownDifferent(before.Environment.Architecture, after.Environment.Architecture)) reasons.Add("process architectures differ");
         if (KnownDifferent(before.Metadata.Configuration, after.Metadata.Configuration)) reasons.Add("build configurations differ");
-        if (KnownDifferent(before.Environment.Detailed, after.Environment.Detailed)) reasons.Add("diagnostic settings differ");
         if (before.Kind == "gubb-performance-benchmark" && after.Kind == "gubb-performance-benchmark" && !before.Metadata.Arguments.SequenceEqual(after.Metadata.Arguments)) reasons.Add("child arguments differ");
         if (before.Kind != after.Kind) reasons.Add("saved result formats differ");
         if (KnownDifferent(before.Count, after.Count)) reasons.Add("framework batch count differs");
@@ -520,7 +521,7 @@ internal static partial class PerformanceResults
         var reasons = new List<string>();
         if (HasKnownDifferences(runs.Select(run => run.CaseName))) reasons.Add("UiPilot case differs");
         if (HasKnownDifferences(runs.Select(run => run.CaptureMode))) reasons.Add("capture modes differ");
-        if (HasKnownDifferences(runs.Select(run => run.Detailed))) reasons.Add("diagnostic settings differ");
+        if (HasKnownDifferences(runs.Select(run => run.EffectiveDetailed))) reasons.Add("diagnostic settings differ");
         if (HasKnownDifferences(runs.Select(run => run.FrameOwner))) reasons.Add("frame capture owner differs");
         if (HasKnownDifferences(runs.Select(run => run.Host)) || HasKnownDifferences(runs.Select(run => run.Renderer)) ||
             HasKnownDifferences(runs.Select(run => run.Scale)) || HasKnownDifferences(runs.Select(run => run.Width)) ||
@@ -666,8 +667,30 @@ internal static partial class PerformanceResults
         string? arguments = result.Metadata.Arguments.Length == 0 ? null : string.Join(" ", result.Metadata.Arguments);
         return new SavedComparisonIdentity(result.Metadata.Date, result.Metadata.App ?? run?.TargetProcessName, workload, hashes, result.Environment.Machine,
             result.Environment.Os, result.Environment.Runtime, result.Environment.Architecture, arguments, renderer, geometry, diagnostics,
-            result.Environment.Detailed, result.Metadata.Configuration, result.Metadata.ProcessorCount, run?.FrameOwner,
+            result.Environment.Detailed, EventPipeCollectionMode(result),
+            FormatWorkloadFacts(result.Runs), result.Metadata.Configuration, result.Metadata.ProcessorCount, run?.FrameOwner,
             run?.Metrics.FirstOrDefault(metric => metric.Name == "frame-capture-elapsed")?.Value);
+    }
+
+    private static string? FormatWorkloadFacts(IEnumerable<SavedRun> runs)
+    {
+        SavedRun[] recordedRuns = runs.OrderBy(run => run.Repetition).ToArray();
+        string[] names = recordedRuns.Where(run => run.WorkloadFacts is not null)
+            .SelectMany(run => run.WorkloadFacts!.Keys).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray();
+        if (names.Length == 0)
+            return null;
+
+        return string.Join("; ", names.Select(name =>
+        {
+            string[] values = recordedRuns.Where(run => run.WorkloadFacts?.ContainsKey(name) == true)
+                .Select(run => run.WorkloadFacts![name]).Distinct(StringComparer.Ordinal).ToArray();
+            if (values.Length == 1 && recordedRuns.All(run => run.WorkloadFacts?.ContainsKey(name) == true))
+                return $"{name}={values[0]}";
+
+            string changes = string.Join("; ", recordedRuns.Select(run =>
+                $"run {run.Repetition}: {run.WorkloadFacts?.GetValueOrDefault(name) ?? "unavailable"}"));
+            return $"{name} varies ({changes})";
+        }));
     }
 
     private static double? Median(IEnumerable<double> values)
@@ -698,29 +721,66 @@ internal static partial class PerformanceResults
                 if (group.Reasons.Length > 0) html.Append("<p>").Append(HtmlEncoder.Default.Encode(string.Join("; ", group.Reasons))).Append("</p>");
                 html.Append("<table><thead><tr><th>Metric</th><th>Before median</th><th>After median</th><th>After − before</th><th>Before range</th><th>After range</th><th>Trials</th><th>Metric samples or operations</th><th>Aggregation</th><th>Status</th></tr></thead><tbody>");
                 foreach (SavedMetricDelta delta in group.Deltas)
-                    html.Append("<tr><td>").Append(HtmlEncoder.Default.Encode(delta.Name)).Append("</td><td>").Append(Show(delta.Before, delta.Unit)).Append(CoverageSuffix(delta.BeforeCoverage)).Append("</td><td>").Append(Show(delta.After, delta.Unit)).Append(CoverageSuffix(delta.AfterCoverage)).Append("</td><td>").Append(Show(delta.AfterMinusBefore, delta.Unit)).Append("</td><td>").Append(Show(delta.BeforeMinimum, delta.Unit)).Append(" – ").Append(Show(delta.BeforeMaximum, delta.Unit)).Append("</td><td>").Append(Show(delta.AfterMinimum, delta.Unit)).Append(" – ").Append(Show(delta.AfterMaximum, delta.Unit)).Append("</td><td>").Append(ShowCount(delta.BeforeTrials)).Append(" / ").Append(ShowCount(delta.AfterTrials)).Append("</td><td>").Append(ShowCount(delta.BeforeSamples)).Append(" / ").Append(ShowCount(delta.AfterSamples)).Append("</td><td>").Append(HtmlEncoder.Default.Encode(delta.Aggregation ?? "unknown")).Append("</td><td>").Append(HtmlEncoder.Default.Encode(delta.Status)).Append("</td></tr>");
+                {
+                    html.Append("<tr>");
+                    html.Append("<td>").Append(HtmlEncoder.Default.Encode(delta.Name)).Append("</td>");
+                    html.Append("<td>").Append(Show(delta.Before, delta.Unit)).Append(CoverageSuffix(delta.BeforeCoverage)).Append("</td>");
+                    html.Append("<td>").Append(Show(delta.After, delta.Unit)).Append(CoverageSuffix(delta.AfterCoverage)).Append("</td>");
+                    html.Append("<td>").Append(Show(delta.AfterMinusBefore, delta.Unit)).Append("</td>");
+                    html.Append("<td>").Append(Show(delta.BeforeMinimum, delta.Unit)).Append(" – ").Append(Show(delta.BeforeMaximum, delta.Unit)).Append("</td>");
+                    html.Append("<td>").Append(Show(delta.AfterMinimum, delta.Unit)).Append(" – ").Append(Show(delta.AfterMaximum, delta.Unit)).Append("</td>");
+                    html.Append("<td>").Append(ShowCount(delta.BeforeTrials)).Append(" / ").Append(ShowCount(delta.AfterTrials)).Append("</td>");
+                    html.Append("<td>").Append(ShowCount(delta.BeforeSamples)).Append(" / ").Append(ShowCount(delta.AfterSamples)).Append("</td>");
+                    html.Append("<td>").Append(HtmlEncoder.Default.Encode(delta.Aggregation ?? "unknown")).Append("</td>");
+                    html.Append("<td>").Append(HtmlEncoder.Default.Encode(delta.Status)).Append("</td>");
+                    html.Append("</tr>");
+                }
                 html.Append("</tbody></table>");
             }
         }
         else if (summary is SavedResult result)
         {
             html.Append("<p>Kind: ").Append(HtmlEncoder.Default.Encode(result.Kind)).Append("; case: ").Append(HtmlEncoder.Default.Encode(result.CaseName ?? "unavailable")).Append("</p>");
-            html.Append("<p>Machine: ").Append(HtmlEncoder.Default.Encode(result.Environment.Machine ?? "unavailable")).Append("; OS: ").Append(HtmlEncoder.Default.Encode(result.Environment.Os ?? "unavailable")).Append("; runtime: ").Append(HtmlEncoder.Default.Encode(result.Environment.Runtime ?? "unavailable")).Append("; architecture: ").Append(HtmlEncoder.Default.Encode(result.Environment.Architecture ?? "unavailable")).Append("; diagnostics: ").Append(HtmlEncoder.Default.Encode(result.Environment.Diagnostics ?? "unavailable")).Append("; TraceEvent: ").Append(HtmlEncoder.Default.Encode(result.Environment.TraceEvent ?? "unavailable")).Append("; detailed: ").Append(HtmlEncoder.Default.Encode(result.Environment.Detailed ?? "unavailable")).Append("</p>");
+            html.Append("<p>Machine: ").Append(HtmlEncoder.Default.Encode(result.Environment.Machine ?? "unavailable"));
+            html.Append("; OS: ").Append(HtmlEncoder.Default.Encode(result.Environment.Os ?? "unavailable"));
+            html.Append("; runtime: ").Append(HtmlEncoder.Default.Encode(result.Environment.Runtime ?? "unavailable"));
+            html.Append("; architecture: ").Append(HtmlEncoder.Default.Encode(result.Environment.Architecture ?? "unavailable"));
+            html.Append("; EventPipe diagnostics: ").Append(HtmlEncoder.Default.Encode(result.Environment.Diagnostics ?? "unavailable"));
+            html.Append("; TraceEvent: ").Append(HtmlEncoder.Default.Encode(result.Environment.TraceEvent ?? "unavailable"));
+            html.Append("; EventPipe collection mode: ").Append(HtmlEncoder.Default.Encode(EventPipeCollectionMode(result)));
+            html.Append("</p>");
             if (result.Metadata.Configuration is not null) html.Append("<p>Build configuration: ").Append(HtmlEncoder.Default.Encode(result.Metadata.Configuration)).Append("; processor count: ").Append(ShowCount(result.Metadata.ProcessorCount)).Append("; harness SHA-256: <code>").Append(HtmlEncoder.Default.Encode(result.Metadata.HarnessHash ?? "unavailable")).Append("</code>; Gubb SHA-256: <code>").Append(HtmlEncoder.Default.Encode(result.Metadata.GubbHash ?? "unavailable")).Append("</code></p>");
             if (result.Metadata.App is not null) html.Append("<p>Application: <code>").Append(HtmlEncoder.Default.Encode(result.Metadata.App)).Append("</code>; runner: <code>").Append(HtmlEncoder.Default.Encode(result.Metadata.Runner ?? "unavailable")).Append("</code>; runner SHA-256: <code>").Append(HtmlEncoder.Default.Encode(result.Metadata.RunnerHash ?? "unavailable")).Append("</code>; child arguments: <code>").Append(HtmlEncoder.Default.Encode(string.Join(" ", result.Metadata.Arguments))).Append("</code></p>");
             if (result.RunSummaries.Length > 0)
             {
                 html.Append("<h2>Repetition medians</h2><table><thead><tr><th>Phase</th><th>Runs complete</th><th>Metric</th><th>Median</th><th>Samples</th><th>Status</th></tr></thead><tbody>");
                 foreach (SavedRunGroup group in result.RunSummaries)
+                {
                     foreach (SavedMetric metric in group.Metrics)
-                        html.Append("<tr><td>").Append(HtmlEncoder.Default.Encode(group.Phase)).Append("</td><td>").Append(group.CompleteRuns).Append(" / ").Append(group.Runs).Append("</td><td>").Append(HtmlEncoder.Default.Encode(metric.Name)).Append("</td><td>").Append(Show(metric.Value, metric.Unit)).Append(CoverageSuffix(metric.Coverage)).Append("</td><td>").Append(ShowCount(metric.Samples)).Append("</td><td>").Append(HtmlEncoder.Default.Encode(metric.Status ?? "")).Append("</td></tr>");
+                    {
+                        html.Append("<tr>");
+                        html.Append("<td>").Append(HtmlEncoder.Default.Encode(group.Phase)).Append("</td>");
+                        html.Append("<td>").Append(group.CompleteRuns).Append(" / ").Append(group.Runs).Append("</td>");
+                        html.Append("<td>").Append(HtmlEncoder.Default.Encode(metric.Name)).Append("</td>");
+                        html.Append("<td>").Append(Show(metric.Value, metric.Unit)).Append(CoverageSuffix(metric.Coverage)).Append("</td>");
+                        html.Append("<td>").Append(ShowCount(metric.Samples)).Append("</td>");
+                        html.Append("<td>").Append(HtmlEncoder.Default.Encode(metric.Status ?? "")).Append("</td>");
+                        html.Append("</tr>");
+                    }
+                }
                 html.Append("</tbody></table>");
             }
             foreach (SavedRun run in result.Runs)
             {
                 html.Append("<h2>").Append(HtmlEncoder.Default.Encode(run.Phase)).Append(" ").Append(run.Repetition?.ToString() ?? "").Append(" — ").Append(HtmlEncoder.Default.Encode(run.Status)).Append("</h2>");
                 if (run.Failure is not null) html.Append("<p>").Append(HtmlEncoder.Default.Encode(run.Failure)).Append("</p>");
-                html.Append("<p>Host: ").Append(HtmlEncoder.Default.Encode(run.Host ?? "unavailable")).Append("; renderer: ").Append(HtmlEncoder.Default.Encode(run.Renderer ?? "unavailable")).Append("; scale: ").Append(Show(run.Scale, "")).Append("; initial logical window: ").Append(Show(run.Width, "")).Append(" × ").Append(Show(run.Height, "")).Append("; initial pixel window: ").Append(Show(run.PixelWidth, "px")).Append(" × ").Append(Show(run.PixelHeight, "px")).Append("; EventPipe capture duration: ").Append(Show(run.DurationSeconds, "s"));
+                html.Append("<p>Host: ").Append(HtmlEncoder.Default.Encode(run.Host ?? "unavailable"));
+                html.Append("; renderer: ").Append(HtmlEncoder.Default.Encode(run.Renderer ?? "unavailable"));
+                html.Append("; scale: ").Append(Show(run.Scale, ""));
+                html.Append("; initial logical window: ").Append(Show(run.Width, "")).Append(" × ").Append(Show(run.Height, ""));
+                html.Append("; initial pixel window: ").Append(Show(run.PixelWidth, "px")).Append(" × ").Append(Show(run.PixelHeight, "px"));
+                html.Append("; EventPipe collection: ").Append(HtmlEncoder.Default.Encode(CollectionMode(run.EffectiveDetailed)));
+                html.Append("; EventPipe capture duration: ").Append(Show(run.DurationSeconds, "s"));
                 if (run.CaptureMode == "journey")
                     html.Append("; UiPilot journey duration: ").Append(Show(run.JourneyDurationSeconds, "s"));
                 else if (run.CaptureMode == "duration")
@@ -737,7 +797,13 @@ internal static partial class PerformanceResults
                     html.Append("</p>");
                 }
                 html.Append("<p>Gubb work: ").Append(HtmlEncoder.Default.Encode(run.GubbWorkStatus ?? "unavailable")).Append("; phase events: ").Append(ShowCount(run.PhaseEvents)).Append("; style passes: ").Append(ShowCount(run.StylePassEvents)).Append("; target process: ").Append(HtmlEncoder.Default.Encode(run.TargetProcessName ?? "unavailable")).Append("; requested duration: ").Append(Show(run.RequestedDurationSeconds, "s")).Append("</p>");
-                html.Append("<p>Frame capture owner: ").Append(HtmlEncoder.Default.Encode(run.FrameOwner ?? "unavailable")).Append("</p>");
+                if (run.WorkloadFacts is { Count: > 0 })
+                {
+                    html.Append("<h3>Recorded workload facts</h3><ul>");
+                    foreach ((string name, string value) in run.WorkloadFacts.OrderBy(fact => fact.Key, StringComparer.Ordinal))
+                        html.Append("<li>").Append(HtmlEncoder.Default.Encode(name)).Append(": ").Append(HtmlEncoder.Default.Encode(value)).Append("</li>");
+                    html.Append("</ul>");
+                }
                 if (run.AppHash is not null || run.Binaries is { Length: > 0 })
                 {
                     html.Append("<p>Apphost SHA-256: <code>").Append(HtmlEncoder.Default.Encode(run.AppHash ?? "unavailable")).Append("</code></p><ul>");
@@ -748,14 +814,33 @@ internal static partial class PerformanceResults
                 if (run.Phases.Count > 0)
                 {
                     html.Append("<h3>Gubb work phases</h3><table><thead><tr><th>Phase</th><th>Count</th><th>Total</th><th>Maximum</th><th>Depth</th></tr></thead><tbody>");
-                    foreach (SavedPhase phase in run.Phases) html.Append("<tr><td>").Append(HtmlEncoder.Default.Encode(phase.Name)).Append("</td><td>").Append(ShowCount(phase.Count)).Append("</td><td>").Append(Show(phase.TotalSeconds, "s")).Append("</td><td>").Append(Show(phase.MaximumSeconds, "s")).Append("</td><td>").Append(ShowCount(phase.MaximumDepth)).Append("</td></tr>");
+                    foreach (SavedPhase phase in run.Phases)
+                    {
+                        html.Append("<tr>");
+                        html.Append("<td>").Append(HtmlEncoder.Default.Encode(phase.Name)).Append("</td>");
+                        html.Append("<td>").Append(ShowCount(phase.Count)).Append("</td>");
+                        html.Append("<td>").Append(Show(phase.TotalSeconds, "s")).Append("</td>");
+                        html.Append("<td>").Append(Show(phase.MaximumSeconds, "s")).Append("</td>");
+                        html.Append("<td>").Append(ShowCount(phase.MaximumDepth)).Append("</td>");
+                        html.Append("</tr>");
+                    }
                     html.Append("</tbody></table><p class=muted>Nested phase totals can overlap; they are not additive.</p>");
                 }
             }
             foreach (SavedOperation operation in result.Operations)
             {
                 html.Append("<h2>").Append(HtmlEncoder.Default.Encode(operation.Name)).Append("</h2><p>").Append(HtmlEncoder.Default.Encode(operation.Description)).Append("</p><table><thead><tr><th>Repeat</th><th>Applied work</th><th>Result</th><th>Elapsed</th><th>Allocated bytes</th><th>Bytes/op</th></tr></thead><tbody>");
-                foreach (SavedBatch batch in operation.Batches) html.Append("<tr><td>").Append(ShowCount(batch.Repeat)).Append("</td><td>").Append(ShowCount(batch.AppliedWork)).Append("</td><td>").Append(HtmlEncoder.Default.Encode(batch.Result ?? "unavailable")).Append("</td><td>").Append(Show(batch.ElapsedMilliseconds, "ms")).Append("</td><td>").Append(Show(batch.ThreadAllocatedBytes, "B")).Append("</td><td>").Append(Show(batch.ThreadAllocatedBytesPerOperation, "B/op")).Append("</td></tr>");
+                foreach (SavedBatch batch in operation.Batches)
+                {
+                    html.Append("<tr>");
+                    html.Append("<td>").Append(ShowCount(batch.Repeat)).Append("</td>");
+                    html.Append("<td>").Append(ShowCount(batch.AppliedWork)).Append("</td>");
+                    html.Append("<td>").Append(HtmlEncoder.Default.Encode(batch.Result ?? "unavailable")).Append("</td>");
+                    html.Append("<td>").Append(Show(batch.ElapsedMilliseconds, "ms")).Append("</td>");
+                    html.Append("<td>").Append(Show(batch.ThreadAllocatedBytes, "B")).Append("</td>");
+                    html.Append("<td>").Append(Show(batch.ThreadAllocatedBytesPerOperation, "B/op")).Append("</td>");
+                    html.Append("</tr>");
+                }
                 html.Append("</tbody></table>");
             }
         }
@@ -790,7 +875,16 @@ internal static partial class PerformanceResults
     private static void AppendMetrics(StringBuilder html, IEnumerable<SavedMetric> metrics)
     {
         html.Append("<table><thead><tr><th>Metric</th><th>Value</th><th>Samples</th><th>Aggregation</th><th>Status</th></tr></thead><tbody>");
-        foreach (SavedMetric metric in metrics) html.Append("<tr><td>").Append(HtmlEncoder.Default.Encode(metric.Name)).Append("</td><td>").Append(Show(metric.Value, metric.Unit)).Append(CoverageSuffix(metric.Coverage)).Append("</td><td>").Append(ShowCount(metric.Samples)).Append("</td><td>").Append(HtmlEncoder.Default.Encode(metric.Aggregation ?? "")).Append("</td><td>").Append(HtmlEncoder.Default.Encode(metric.Status ?? "")).Append("</td></tr>");
+        foreach (SavedMetric metric in metrics)
+        {
+            html.Append("<tr>");
+            html.Append("<td>").Append(HtmlEncoder.Default.Encode(metric.Name)).Append("</td>");
+            html.Append("<td>").Append(Show(metric.Value, metric.Unit)).Append(CoverageSuffix(metric.Coverage)).Append("</td>");
+            html.Append("<td>").Append(ShowCount(metric.Samples)).Append("</td>");
+            html.Append("<td>").Append(HtmlEncoder.Default.Encode(metric.Aggregation ?? "")).Append("</td>");
+            html.Append("<td>").Append(HtmlEncoder.Default.Encode(metric.Status ?? "")).Append("</td>");
+            html.Append("</tr>");
+        }
         html.Append("</tbody></table>");
     }
 
@@ -812,7 +906,8 @@ internal static partial class PerformanceResults
         Add("Host / renderer", identity.Renderer);
         Add("Geometry", identity.Geometry);
         Add("Diagnostics", identity.Diagnostics);
-        Add("Detailed capture", identity.Detailed);
+        Add("EventPipe collection", identity.EventPipeCollection);
+        Add("Recorded workload facts", identity.WorkloadFacts);
         Add("First run frame capture owner", identity.FirstRunFrameCaptureOwner);
         Add("First run frame capture elapsed", identity.FirstRunFrameCaptureElapsedSeconds is double elapsedSeconds
             ? elapsedSeconds.ToString("0.###", CultureInfo.InvariantCulture) + " s"
@@ -875,7 +970,11 @@ internal static partial class PerformanceResults
         string? CaptureMode = null, double? PixelWidth = null, double? PixelHeight = null,
         double? JourneyDurationSeconds = null,
         Dictionary<string, string>? WorkloadFacts = null, bool MeasurementBoundaries = false,
-        bool ReceiptFailed = false, bool WheelParametersMissing = false);
+        bool ReceiptFailed = false, bool WheelParametersMissing = false,
+        bool? RequestedDetailed = null)
+    {
+        public bool? EffectiveDetailed => Detailed ?? RequestedDetailed;
+    }
     private sealed record SavedBinary(string Name, string? Sha256);
     private sealed record SavedRunGroup(string Phase, int Runs, int CompleteRuns, string Status, SavedMetric[] Metrics);
     private sealed record CoverageSummary(double? UniformSeconds, string Description);
@@ -901,7 +1000,8 @@ internal static partial class PerformanceResults
         string? AfterCoverage = null);
     private sealed record SavedComparisonIdentity(string? Date, string? App, string? Workload, string? BinaryHashes,
         string? Machine, string? Os, string? Runtime, string? Architecture, string? Arguments, string? Renderer,
-        string? Geometry, string? Diagnostics, string? Detailed, string? Configuration, double? ProcessorCount,
+        string? Geometry, string? Diagnostics, string? Detailed, string? EventPipeCollection, string? WorkloadFacts,
+        string? Configuration, double? ProcessorCount,
         string? FirstRunFrameCaptureOwner, double? FirstRunFrameCaptureElapsedSeconds);
     private sealed record SavedComparison(string Before, string After, SavedComparisonIdentity BeforeIdentity,
         SavedComparisonIdentity AfterIdentity, string[] Warnings, List<SavedGroupComparison> Groups);

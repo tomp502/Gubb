@@ -85,6 +85,111 @@ public sealed class ComparisonTests
     }
 
     [Test]
+    public async Task Incomplete_journey_suppresses_process_allocation_but_keeps_frame_timing()
+    {
+        string root = NewDirectory();
+        try
+        {
+            string input = Path.Combine(root, "capture.json");
+            string output = Path.Combine(root, "report");
+            JsonObject capture = JsonNode.Parse(CaptureWithPixelWidth(320))!.AsObject();
+            capture["Journey"]!["Status"] = "incomplete";
+            capture["Journey"]!["WorkloadFacts"] = new JsonObject { ["rows"] = "1024" };
+            capture["Journey"]!["FrameCapture"] = new JsonObject
+            {
+                ["owner"] = "Application",
+                ["status"] = "complete",
+                ["processAllocatedBytes"] = 4096,
+                ["summary"] = new JsonObject { ["Elapsed"] = "00:00:02.5000000", ["SuccessfulHostDraws"] = 10 }
+            };
+            await File.WriteAllTextAsync(input, capture.ToJsonString());
+
+            int exitCode = await PerformanceResults.RunCommandAsync("report", [input, "--output", output]);
+
+            Assert.That(exitCode, Is.Zero);
+            using JsonDocument summary = JsonDocument.Parse(await File.ReadAllTextAsync(Path.Combine(output, "summary.json")));
+            JsonElement run = summary.RootElement.GetProperty("runs")[0];
+            JsonElement processBytes = run.GetProperty("metrics").EnumerateArray()
+                .Single(metric => metric.GetProperty("name").GetString() == "frame-process-allocated-bytes");
+            JsonElement frameElapsed = run.GetProperty("metrics").EnumerateArray()
+                .Single(metric => metric.GetProperty("name").GetString() == "frame-capture-elapsed");
+            Assert.That(run.GetProperty("status").GetString(), Is.EqualTo("incomplete"));
+            Assert.That(processBytes.GetProperty("value").ValueKind, Is.EqualTo(JsonValueKind.Null));
+            Assert.That(frameElapsed.GetProperty("value").GetDouble(), Is.EqualTo(2.5));
+            Assert.That(run.GetProperty("frame").GetProperty("processAllocatedBytes").GetInt64(), Is.EqualTo(4096));
+            using var console = new StringWriter();
+            PerformanceResults.PrintSavedSummary(input, console);
+            Assert.That(console.ToString(), Does.Contain("EventPipe collection: unknown"));
+            Assert.That(console.ToString(), Does.Contain("rows=1024"));
+            string html = await File.ReadAllTextAsync(Path.Combine(output, "index.html"));
+            Assert.That(html, Does.Contain("Recorded workload facts"));
+            Assert.That(html, Does.Contain("EventPipe collection: unknown"));
+        }
+        finally { Directory.Delete(root, recursive: true); }
+    }
+
+    [Test]
+    public async Task Comparison_uses_requested_or_actual_collection_mode_when_the_other_is_missing()
+    {
+        string root = NewDirectory();
+        try
+        {
+            string before = Path.Combine(root, "before.json");
+            string after = Path.Combine(root, "after.json");
+            string output = Path.Combine(root, "comparison");
+            JsonObject beforeResult = JsonNode.Parse(BenchmarkResult(1))!.AsObject();
+            JsonObject afterResult = JsonNode.Parse(BenchmarkResult(1))!.AsObject();
+            foreach (JsonNode? run in beforeResult["runs"]!.AsArray())
+                run!["capture"]!["Settings"]!.AsObject().Remove("Detailed");
+            beforeResult["detailed"] = false;
+            afterResult.Remove("detailed");
+            foreach (JsonNode? run in afterResult["runs"]!.AsArray())
+                run!["capture"]!["Settings"]!["Detailed"] = true;
+            await File.WriteAllTextAsync(before, beforeResult.ToJsonString());
+            await File.WriteAllTextAsync(after, afterResult.ToJsonString());
+
+            int exitCode = await PerformanceResults.RunCommandAsync("compare", [before, after, "--output", output]);
+
+            Assert.That(exitCode, Is.Zero);
+            using JsonDocument summary = JsonDocument.Parse(await File.ReadAllTextAsync(Path.Combine(output, "summary.json")));
+            JsonElement repeat = summary.RootElement.GetProperty("groups").EnumerateArray()
+                .Single(group => group.GetProperty("name").GetString() == "repeat");
+            Assert.That(repeat.GetProperty("reasons").GetArrayLength(), Is.EqualTo(1));
+            Assert.That(repeat.GetProperty("reasons")[0].GetString(), Is.EqualTo("diagnostic settings differ"));
+            Assert.That(repeat.GetProperty("deltas").GetArrayLength(), Is.Zero);
+        }
+        finally { Directory.Delete(root, recursive: true); }
+    }
+
+    [Test]
+    public async Task Comparison_identity_reports_conflicting_collection_modes_across_runs()
+    {
+        string root = NewDirectory();
+        try
+        {
+            string before = Path.Combine(root, "before.json");
+            string after = Path.Combine(root, "after.json");
+            string output = Path.Combine(root, "comparison");
+            JsonObject beforeResult = JsonNode.Parse(BenchmarkResult(1))!.AsObject();
+            JsonObject afterResult = JsonNode.Parse(BenchmarkResult(1))!.AsObject();
+            beforeResult["runs"]![0]!["capture"]!["Settings"]!["Detailed"] = true;
+            await File.WriteAllTextAsync(before, beforeResult.ToJsonString());
+            await File.WriteAllTextAsync(after, afterResult.ToJsonString());
+
+            int exitCode = await PerformanceResults.RunCommandAsync("compare", [before, after, "--output", output]);
+
+            Assert.That(exitCode, Is.Zero);
+            using JsonDocument summary = JsonDocument.Parse(await File.ReadAllTextAsync(Path.Combine(output, "summary.json")));
+            JsonElement identity = summary.RootElement.GetProperty("beforeIdentity");
+            Assert.That(identity.GetProperty("detailed").GetString(), Is.EqualTo("False"));
+            Assert.That(identity.GetProperty("eventPipeCollection").GetString(), Is.EqualTo("varies between runs"));
+            string html = await File.ReadAllTextAsync(Path.Combine(output, "index.html"));
+            Assert.That(html, Does.Contain("EventPipe collection: varies between runs"));
+        }
+        finally { Directory.Delete(root, recursive: true); }
+    }
+
+    [Test]
     public async Task Old_alternating_launch_options_are_rejected_without_creating_output()
     {
         string root = NewDirectory();
@@ -669,64 +774,18 @@ public sealed class ComparisonTests
     }
 
     [Test]
-    public async Task Conflicting_journey_status_suppresses_comparison()
-    {
-        string root = NewDirectory();
-        try
-        {
-            string before = Path.Combine(root, "before.json");
-            string after = Path.Combine(root, "after.json");
-            string output = Path.Combine(root, "comparison");
-            JsonObject beforeResult = JsonNode.Parse(BenchmarkResult(1))!.AsObject();
-            JsonObject afterResult = JsonNode.Parse(BenchmarkResult(1))!.AsObject();
-            JsonObject conflictedRun = beforeResult["runs"]!.AsArray()[1]!.AsObject();
-            conflictedRun["capture"]!["Journey"]!["Status"] = "incomplete";
-            await File.WriteAllTextAsync(before, beforeResult.ToJsonString());
-            await File.WriteAllTextAsync(after, afterResult.ToJsonString());
-
-            int exitCode = await PerformanceResults.RunCommandAsync("compare", [before, after, "--output", output]);
-
-            Assert.That(exitCode, Is.Zero);
-            using JsonDocument summary = JsonDocument.Parse(await File.ReadAllTextAsync(Path.Combine(output, "summary.json")));
-            JsonElement repeat = summary.RootElement.GetProperty("groups").EnumerateArray()
-                .Single(group => group.GetProperty("name").GetString() == "repeat");
-            Assert.That(string.Join("; ", repeat.GetProperty("reasons").EnumerateArray().Select(reason => reason.GetString())),
-                Does.Contain("captures are incomplete"));
-            Assert.That(repeat.GetProperty("deltas").GetArrayLength(), Is.Zero);
-        }
-        finally { Directory.Delete(root, recursive: true); }
-    }
+    public Task Conflicting_journey_status_suppresses_comparison() =>
+        AssertConflictSuppressesComparison(run => run["capture"]!["Journey"]!["Status"] = "incomplete");
 
     [Test]
-    public async Task Conflicting_capture_complete_suppresses_comparison()
-    {
-        string root = NewDirectory();
-        try
-        {
-            string before = Path.Combine(root, "before.json");
-            string after = Path.Combine(root, "after.json");
-            string output = Path.Combine(root, "comparison");
-            JsonObject beforeResult = JsonNode.Parse(BenchmarkResult(1))!.AsObject();
-            JsonObject afterResult = JsonNode.Parse(BenchmarkResult(1))!.AsObject();
-            beforeResult["runs"]![1]!["capture"]!["Complete"] = false;
-            await File.WriteAllTextAsync(before, beforeResult.ToJsonString());
-            await File.WriteAllTextAsync(after, afterResult.ToJsonString());
-
-            int exitCode = await PerformanceResults.RunCommandAsync("compare", [before, after, "--output", output]);
-
-            Assert.That(exitCode, Is.Zero);
-            using JsonDocument summary = JsonDocument.Parse(await File.ReadAllTextAsync(Path.Combine(output, "summary.json")));
-            JsonElement repeat = summary.RootElement.GetProperty("groups").EnumerateArray()
-                .Single(group => group.GetProperty("name").GetString() == "repeat");
-            Assert.That(string.Join("; ", repeat.GetProperty("reasons").EnumerateArray().Select(reason => reason.GetString())),
-                Does.Contain("captures are incomplete"));
-            Assert.That(repeat.GetProperty("deltas").GetArrayLength(), Is.Zero);
-        }
-        finally { Directory.Delete(root, recursive: true); }
-    }
+    public Task Conflicting_capture_complete_suppresses_comparison() =>
+        AssertConflictSuppressesComparison(run => run["capture"]!["Complete"] = false);
 
     [Test]
-    public async Task Conflicting_requested_and_actual_detailed_mode_suppresses_comparison()
+    public Task Conflicting_requested_and_actual_detailed_mode_suppresses_comparison() =>
+        AssertConflictSuppressesComparison(run => run["capture"]!["Settings"]!["Detailed"] = true);
+
+    private static async Task AssertConflictSuppressesComparison(Action<JsonObject> configureRun)
     {
         string root = NewDirectory();
         try
@@ -736,7 +795,7 @@ public sealed class ComparisonTests
             string output = Path.Combine(root, "comparison");
             JsonObject beforeResult = JsonNode.Parse(BenchmarkResult(1))!.AsObject();
             JsonObject afterResult = JsonNode.Parse(BenchmarkResult(1))!.AsObject();
-            beforeResult["runs"]![1]!["capture"]!["Settings"]!["Detailed"] = true;
+            configureRun(beforeResult["runs"]![1]!.AsObject());
             await File.WriteAllTextAsync(before, beforeResult.ToJsonString());
             await File.WriteAllTextAsync(after, afterResult.ToJsonString());
 
@@ -812,7 +871,7 @@ public sealed class ComparisonTests
             foreach (JsonNode? run in afterResult["runs"]!.AsArray())
             {
                 SetJourneyFacts(run!.AsObject(), "Application", "2000");
-                run["capture"]!["Journey"]!["WorkloadFacts"] = new JsonObject { ["mode"] = "virtual", ["rows"] = "2000" };
+                run["capture"]!["Journey"]!["WorkloadFacts"] = new JsonObject { ["mode"] = "virtual", ["rows"] = "2000<script>" };
             }
             await File.WriteAllTextAsync(before, beforeResult.ToJsonString());
             await File.WriteAllTextAsync(after, afterResult.ToJsonString());
@@ -826,6 +885,11 @@ public sealed class ComparisonTests
             Assert.That(string.Join("; ", repeat.GetProperty("reasons").EnumerateArray().Select(reason => reason.GetString())),
                 Does.Contain("journey workload facts differ: rows"));
             Assert.That(repeat.GetProperty("deltas").GetArrayLength(), Is.Zero);
+            string html = await File.ReadAllTextAsync(Path.Combine(output, "index.html"));
+            Assert.That(html, Does.Contain("2000&lt;script&gt;"));
+            Assert.That(html, Does.Not.Contain("2000<script>"));
+            Assert.That(html, Does.Contain("Recorded workload facts: mode=virtual; rows=1000"));
+            Assert.That(html, Does.Contain("Recorded workload facts: mode=virtual; rows=2000&lt;script&gt;"));
         }
         finally { Directory.Delete(root, recursive: true); }
     }
@@ -1042,9 +1106,9 @@ public sealed class ComparisonTests
                 .Concat(afterResult["runs"]!.AsArray()))
             {
                 JsonArray steps = runNode!["receipt"]!["Steps"]!.AsArray();
+                SetWheelReceipt(runNode.AsObject(), 1);
                 steps.Insert(0, new JsonObject { ["Action"] = "wheel" });
                 steps.Add(new JsonObject { ["Action"] = "wheel" });
-                SetWheelReceipt(runNode.AsObject(), 1);
             }
             await File.WriteAllTextAsync(before, beforeResult.ToJsonString());
             await File.WriteAllTextAsync(after, afterResult.ToJsonString());

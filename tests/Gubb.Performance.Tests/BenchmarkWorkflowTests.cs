@@ -119,7 +119,7 @@ public sealed class BenchmarkWorkflowTests
         PerformanceResults.PrintSavedSummary(files.Input, output);
 
         Assert.That(output.ToString(), Does.Contain("Completed runs: 1/2"));
-        Assert.That(output.ToString(), Does.Contain("Collection: light"));
+        Assert.That(output.ToString(), Does.Contain("EventPipe collection: light"));
         Assert.That(output.ToString(), Does.Contain("12.5 %"));
         Assert.That(output.ToString(), Does.Contain("128 MB"));
         Assert.That(output.ToString(), Does.Contain("working-set (latest sample): 128 MB (3 counter samples)"));
@@ -140,12 +140,12 @@ public sealed class BenchmarkWorkflowTests
         File.WriteAllText(files.Input, """{"SchemaVersion":1,"Complete":true,"Settings":{"Detailed":true},"Metrics":[],"Journey":{}}""");
         using var detailedOutput = new StringWriter();
         PerformanceResults.PrintSavedSummary(files.Input, detailedOutput);
-        Assert.That(detailedOutput.ToString(), Does.Contain("Collection: detailed"));
+        Assert.That(detailedOutput.ToString(), Does.Contain("EventPipe collection: detailed"));
 
         File.WriteAllText(files.Input, """{"SchemaVersion":1,"Complete":true,"Metrics":[],"Journey":{}}""");
         using var unknownOutput = new StringWriter();
         PerformanceResults.PrintSavedSummary(files.Input, unknownOutput);
-        Assert.That(unknownOutput.ToString(), Does.Contain("Collection: unknown"));
+        Assert.That(unknownOutput.ToString(), Does.Contain("EventPipe collection: unknown"));
     }
 
     [Test]
