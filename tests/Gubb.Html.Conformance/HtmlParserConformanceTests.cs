@@ -38,9 +38,22 @@ public sealed class HtmlParserConformanceTests
     }
 
     [Test]
-    public void Unknown_reference_and_literal_ampersand_are_retained()
+    public void Literal_ampersand_is_retained()
     {
         Assert.That(Text(Node("<div><p>A & B</p></div>", "p")), Is.EqualTo("A & B"));
+    }
+
+    [Test]
+    public void Unknown_named_reference_reports_its_source_position()
+    {
+        const string source = "<div><p>A &gubbUnknown; B</p></div>";
+        int column = source.IndexOf("&gubbUnknown;", StringComparison.Ordinal) + 1;
+
+        HtmlCompilationException error = Assert.Throws<HtmlCompilationException>(() =>
+            HtmlUiCompiler.Compile(source, "parser.html"))!;
+
+        Assert.That((error.File, error.Line, error.Column), Is.EqualTo(("parser.html", 1, column)));
+        Assert.That(error.Message, Does.Contain("Unknown named character reference."));
     }
 
     [Test]
@@ -64,7 +77,12 @@ public sealed class HtmlParserConformanceTests
     public void Void_input_does_not_consume_following_sibling()
     {
         CompiledUiDescription description = Compile("<div><input id='entry' type='text'><p id='after'>next</p></div>");
-        Assert.That(description.Nodes.Select(n => n.Id), Does.Contain("entry").And.Contain("after"));
+        CompiledNodeDefinition root = description.Nodes.Single(node => node.Tag == "div");
+        string[] children = root.Content.OfType<CompiledContent.Node>()
+            .Select(child => description.Nodes[child.Index].Id!)
+            .ToArray();
+
+        Assert.That(children, Is.EqualTo(new[] { "entry", "after" }));
     }
 
     [Test]

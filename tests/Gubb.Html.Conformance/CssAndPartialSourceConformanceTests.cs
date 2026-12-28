@@ -445,10 +445,14 @@ public sealed class CssAndPartialSourceConformanceTests
         Assert.That(billingAttach, Does.Not.Contain("state.SetPartial"));
         Assert.That(generated, Does.Contain("state.SetPartial(\"partial:billing\", model_1)"));
         Assert.That(generated, Does.Not.Contain("partialTarget_2_"));
-        Assert.That(generated.IndexOf("GeneratedBindingCapture.Capture(form, scopes_0[0]", StringComparison.Ordinal),
-            Is.LessThan(generated.IndexOf("model.ShippingAddress", StringComparison.Ordinal)));
-        Assert.That(generated.IndexOf("__GubbEnsureBindingScope(form, scopes_0, scopeCapture_0", StringComparison.Ordinal),
-            Is.LessThan(generated.IndexOf("model.ShippingAddress", StringComparison.Ordinal)));
+        int captureIndex = generated.IndexOf("GeneratedBindingCapture.Capture(form, scopes_0[0]", StringComparison.Ordinal);
+        int shippingModelIndex = generated.IndexOf("model_0 = model.ShippingAddress ??", StringComparison.Ordinal);
+        int bindingScopeIndex = generated.IndexOf("__GubbEnsureBindingScope(form, scopes_0, scopeCapture_0", StringComparison.Ordinal);
+        Assert.That(captureIndex, Is.GreaterThanOrEqualTo(0));
+        Assert.That(shippingModelIndex, Is.GreaterThanOrEqualTo(0));
+        Assert.That(bindingScopeIndex, Is.GreaterThanOrEqualTo(0));
+        Assert.That(captureIndex, Is.LessThan(shippingModelIndex));
+        Assert.That(bindingScopeIndex, Is.LessThan(shippingModelIndex));
         Assert.That(generated, Does.Contain("#line (2,"));
         Assert.That(generated, Does.Contain("address.html"));
         Assert.That(plan.Partials.SelectMany(item => item.Declarations).All(item => item.File == partialPath), Is.True);

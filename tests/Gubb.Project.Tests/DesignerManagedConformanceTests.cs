@@ -2372,7 +2372,7 @@ public sealed class DesignerManagedConformanceTests
     }
 
     [Test]
-    public void DataGrid_designer_rejects_invalid_models_without_replacing_destination()
+    public void DataGrid_designer_writer_rejects_invalid_models_with_diagnostics()
     {
         const string valid = "{\"columns\":[{\"header\":\"A\",\"width\":40}],\"rows\":[[\"ok\"]]}";
         string source = DataGridSource(valid);
@@ -2392,27 +2392,17 @@ public sealed class DesignerManagedConformanceTests
             "{\"columns\":[{\"header\":\"Status\",\"width\":40,\"editor\":\"fixed-choice\"}],\"rows\":[]}",
             "{\"columns\":[{\"header\":\"" + new string('x', 1_048_577) + "\",\"width\":40}],\"rows\":[]}"
         ];
-        using var directory = new TemporaryDirectory();
-        string path = Path.Combine(directory.Path, "grid.html");
-        byte[] sentinel = Encoding.UTF8.GetBytes("existing destination bytes");
-
         for (int modelIndex = 0; modelIndex < invalidModels.Length; modelIndex++)
         {
             string invalid = invalidModels[modelIndex];
-            File.WriteAllBytes(path, sentinel);
             CompiledUiDescription invalidDescription = WithDataGridModel(description, invalid);
             InvalidDataException error = Assert.Throws<InvalidDataException>(() =>
-            {
-                string output = Program.HtmlSourceWriter.Write(invalidDescription);
-                using DesignerSourceFile.StagedFile staged = DesignerSourceFile.Stage(path, output, hasBom: false, 1_000_000);
-                staged.Replace();
-            })!;
+                Program.HtmlSourceWriter.Write(invalidDescription))!;
 
             if (modelIndex == invalidModels.Length - 1)
                 Assert.That(error.Message, Is.EqualTo("A compiled DataGrid requires a nested div, id, one model string, and no content, events or instance boundary."));
             else
                 Assert.That(error.Message, Is.EqualTo("The compiled DataGrid model for 'grid' is invalid."));
-            Assert.That(File.ReadAllBytes(path), Is.EqualTo(sentinel));
         }
     }
 
