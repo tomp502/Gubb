@@ -623,7 +623,8 @@ public class Label : Control
             Math.Max(prepared?.Height ?? metrics.LineHeight, _icon is null ? 0 : iconSlotHeight), prepared, firstBaseline);
     }
 
-    internal override PreparedTextLayout? PrepareLayoutContent(ContentMeasurementContext context, double availableWidth)
+    internal override PreparedTextLayout? PrepareLayoutContent(ContentMeasurementContext context, double availableWidth,
+        double? fixedContentHeight)
     {
         VerifyOwnerThread();
         string text = GetPlainTextContent();

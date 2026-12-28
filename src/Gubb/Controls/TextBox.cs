@@ -692,11 +692,17 @@ public class TextBox : Control
         double edge = DrawFrame ? Math.Min(FrameWidth, Math.Min(bounds.Width, bounds.Height)) : 0;
         double inset = TextInsetFor(bounds.Width);
         double drawableHeight = Math.Max(0, bounds.Height - 2 * edge);
-        double rowTop = geometry.Lines.Count == 1
-            ? bounds.Y + TextBoxDrawing.GetSingleLineContentTop(bounds.Height, edge, geometry.VisualLineHeight)
-            : bounds.Y + edge;
+        double rowTop = bounds.Y + edge;
+        double rowHeight = Math.Min(geometry.VisualLineHeight, drawableHeight);
+        if (geometry.Lines.Count == 1)
+        {
+            var placement = ContentBaseline.TextBoxLinePlacement(bounds.Height, edge, geometry.VisualLineHeight);
+            rowTop = bounds.Y + placement.Top;
+            rowHeight = placement.Height;
+        }
+
         return new LogicalBounds(bounds.X + inset, rowTop,
-            Math.Max(0, bounds.Width - 2 * inset), Math.Min(geometry.VisualLineHeight, drawableHeight));
+            Math.Max(0, bounds.Width - 2 * inset), rowHeight);
     }
 
     internal bool TryGetWordRangeAtPointer(double x, double y, LogicalBounds bounds, out int start, out int length)
@@ -1633,22 +1639,20 @@ internal sealed record TextBoxDrawing(string Text, string Placeholder, bool HasF
         };
     }
 
-    internal LogicalBounds GetTextContentBounds(double width, double height)
+    internal (LogicalBounds Bounds, double VerticalOffset) GetTextContentPlacement(double width, double height)
     {
         double edge = DrawFrame ? Math.Min(FrameWidth, Math.Min(width, height)) : 0;
         double inset = DrawFrame ? Math.Min(TextInset, width / 2) : 0;
         double availableHeight = Math.Max(0, height - 2 * edge);
         if (Geometry is { Lines.Count: 1 } geometry)
         {
-            double lineHeight = Math.Min(availableHeight, geometry.VisualLineHeight);
-            return new LogicalBounds(inset, GetSingleLineContentTop(height, edge, geometry.VisualLineHeight),
-                Math.Max(0, width - 2 * inset), lineHeight);
+            var placement = ContentBaseline.TextBoxLinePlacement(height, edge, geometry.VisualLineHeight);
+            var bounds = new LogicalBounds(inset, placement.Top, Math.Max(0, width - 2 * inset), placement.Height);
+            return (bounds, placement.VerticalOffset);
         }
-        return new LogicalBounds(inset, edge, Math.Max(0, width - 2 * inset), availableHeight);
+        var contentBounds = new LogicalBounds(inset, edge, Math.Max(0, width - 2 * inset), availableHeight);
+        return (contentBounds, 0);
     }
-
-    internal static double GetSingleLineContentTop(double height, double edge, double lineHeight)
-        => ContentBaseline.TextBoxTop(height, edge, lineHeight);
 
     internal double GetTextOriginOffset(double contentWidth) =>
         GetTextOriginOffset(Geometry?.ContentWidth ?? 0, contentWidth, Alignment, CaretWidth);
@@ -1660,7 +1664,8 @@ internal sealed record TextBoxDrawing(string Text, string Placeholder, bool HasF
         if (!double.IsFinite(caretX) || !double.IsFinite(deviceScale) || deviceScale <= 0 ||
             CaretWidth <= 0 || Geometry is not { } geometry)
             return false;
-        LogicalBounds content = GetTextContentBounds(width, height);
+        var placement = GetTextContentPlacement(width, height);
+        LogicalBounds content = placement.Bounds;
         double textOffset = GetTextOriginOffset(content.Width);
         double caretWidth = Math.Min(DrawingPixelEdge.PositiveWidth(CaretWidth, deviceScale) / deviceScale,
             content.Width);
@@ -1731,7 +1736,7 @@ internal sealed record TextBoxDrawing(string Text, string Placeholder, bool HasF
             }
         }
 
-        LogicalBounds contentBounds = GetTextContentBounds(width, height);
+        (LogicalBounds contentBounds, double verticalOffset) = GetTextContentPlacement(width, height);
         using IDisposable? textClip = RoundedContentClip is { } rounded ? context.BeginRoundedClip(rounded) : null;
         if (Text.Length == 0 && Placeholder.Length != 0)
         {
@@ -1743,10 +1748,13 @@ internal sealed record TextBoxDrawing(string Text, string Placeholder, bool HasF
                     alignment: Alignment, fontWeight: FontWeight, verticalCenter: true, spacing: Spacing);
         }
         double offset = GetTextOriginOffset(contentBounds.Width);
-        if (Geometry is { } geometry) context.DrawTextEditor(geometry, Text, Anchor, Caret, ScrollX - offset, 0, Foreground,
-            SelectionBackgroundColor, contentBounds, HasFocus, highlightingSnapshot: null, caretVisualLine: -1,
-            selectedForeground: SelectionForegroundColor,
-            caretColour: CaretColor ?? Foreground, caretWidth: CaretWidth);
+        if (Geometry is { } geometry)
+        {
+            context.DrawTextEditor(geometry, Text, Anchor, Caret, ScrollX - offset, verticalOffset, Foreground,
+                SelectionBackgroundColor, contentBounds, HasFocus, highlightingSnapshot: null, caretVisualLine: -1,
+                selectedForeground: SelectionForegroundColor,
+                caretColour: CaretColor ?? Foreground, caretWidth: CaretWidth);
+        }
         else context.DrawEditableTextLine(Text, FontSize, Foreground, contentBounds, HasFocus, FontFamily, FontWeight,
             CaretColor ?? Foreground, CaretWidth, Spacing);
     }

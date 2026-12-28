@@ -537,19 +537,20 @@ public partial class DataGrid : UiElement
             if (context.PrepareTextBox is { } prepareTextBox)
             {
                 TextEditorGeometry geometry = prepareTextBox(text, family, fontSize, isPassword: false, weight: weight, spacing: spacing);
-                PreparedTextLayout literal = ToPreparedTextLayout(geometry, availableWidth);
+                PreparedTextLayout literal = ToPreparedTextLayout(geometry, availableWidth, fixedContentHeight: null);
                 return new ContentMeasurement(geometry.ContentWidth, geometry.ContentWidth,
                     Math.Max(literal.Height, _owner.LayoutMetrics.RowHeight), literal);
             }
             TextContentMeasurer measure = context.MeasureText
                 ?? throw new NotSupportedException("DataGrid cell sizing requires a text measurement provider.");
             TextContentMetrics metrics = measure(text, family, fontSize, wrap: true, weight, spacing: spacing);
-            PreparedTextLayout? prepared = PrepareLayoutContent(context, availableWidth);
+            PreparedTextLayout? prepared = PrepareLayoutContent(context, availableWidth, fixedContentHeight: null);
             return new ContentMeasurement(metrics.MinContentWidth, metrics.MaxContentWidth,
                 Math.Max(prepared?.Height ?? metrics.LineHeight, _owner.LayoutMetrics.RowHeight), prepared);
         }
 
-        internal override PreparedTextLayout? PrepareLayoutContent(ContentMeasurementContext context, double availableWidth)
+        internal override PreparedTextLayout? PrepareLayoutContent(ContentMeasurementContext context, double availableWidth,
+            double? fixedContentHeight)
         {
             VerifyOwnerThread();
             if (_owner._columns[_column].EditorKind == DataGridColumnEditorKind.CheckBox) return null;
@@ -561,18 +562,26 @@ public partial class DataGrid : UiElement
                 ? fontWeight.Value : FontWeight.Normal;
             TextSpacing spacing = GetEffectiveTextSpacing(fontSize);
             if (context.PrepareTextBox is { } prepareTextBox)
-                return ToPreparedTextLayout(prepareTextBox(Text, family, fontSize, isPassword: false, weight: weight, spacing: spacing), availableWidth);
+            {
+                TextEditorGeometry geometry = prepareTextBox(Text, family, fontSize, isPassword: false,
+                    weight: weight, spacing: spacing);
+                return ToPreparedTextLayout(geometry, availableWidth, fixedContentHeight);
+            }
             string text = Text;
             return context.PrepareText!(text, family, fontSize, availableWidth, weight, spacing);
         }
 
-        private static PreparedTextLayout ToPreparedTextLayout(TextEditorGeometry geometry, double availableWidth)
+        private static PreparedTextLayout ToPreparedTextLayout(TextEditorGeometry geometry, double availableWidth,
+            double? fixedContentHeight)
         {
             if (geometry.Lines.Count != 1)
                 throw new InvalidOperationException("Single-line DataGrid text preparation returned an invalid line count.");
             TextEditorLineGeometry line = geometry.Lines[0];
+            double verticalOffset = fixedContentHeight is double height
+                ? ContentBaseline.TextBoxLinePlacement(height, 0, geometry.VisualLineHeight).VerticalOffset
+                : 0;
             return new PreparedTextLayout(geometry.FontSize, availableWidth, geometry.LineHeight,
-                [new PreparedTextLine(line.Baseline, line.Glyphs, geometry.LineHeight)]);
+                [new PreparedTextLine(line.Baseline - verticalOffset, line.Glyphs, geometry.LineHeight)]);
         }
 
         internal override void ValidateLayoutContent()

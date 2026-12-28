@@ -665,8 +665,8 @@ public static class CompiledUiLoader
                     if (definition.Kind == "slider" && registry.Kinds["slider"].BuiltInSlider && (property.Key is "minimum" or "maximum")) continue;
                     if (definition.Kind == "rangeslider" && registry.Kinds["rangeslider"].BuiltInRangeSlider &&
                         property.Key is "minimum" or "maximum" or "lower-value" or "upper-value") continue;
-                    // TimePicker has no post-construction properties; the codec values initialise it.
-                    if (definition.Kind == "timepicker") continue;
+                    // The built-in TimePicker constructor already consumed these codec values.
+                    if (definition.Kind == "timepicker" && registry.Kinds[definition.Kind].BuiltInTimePicker) continue;
                     if (definition.Kind == "textarea" && registry.Kinds[definition.Kind].BuiltInTextEditor)
                     {
                         if (property.Key == "highlight-language") { authoredHighlightLanguage = (string)property.Value.Value!; continue; }

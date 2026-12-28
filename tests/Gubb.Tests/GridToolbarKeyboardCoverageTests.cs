@@ -2285,7 +2285,7 @@ public sealed class GridToolbarKeyboardCoverageTests
         Control display = grid.GetFocusCellTarget(90, 0)!;
         ContentMeasurementContext context = new(MeasureText, MeasureMetrics, null, null, PrepareTextBox);
         ContentMeasurement measurement = display.MeasureContent(context, 24);
-        PreparedTextLayout prepared = display.PrepareLayoutContent(context, 24)!;
+        PreparedTextLayout prepared = display.PrepareLayoutContent(context, 24, fixedContentHeight: 32)!;
 
         Assert.That(grid.GetCellText(90, 0), Is.EqualTo(original));
         Assert.That(prepared.Lines, Has.Count.EqualTo(1));

@@ -18,6 +18,105 @@ namespace Gubb.Project.Tests;
 [TestFixture]
 public sealed partial class CpuEditorRasterTests
 {
+    [TestCase(40d)]
+    [TestCase(3d)]
+    [TestCase(0d)]
+    public void TextBoxKeepsPlaceholderAndTypedTextAtTheSameVerticalPosition(double lineHeight)
+    {
+        using var preparation = new PortableTextPreparation();
+        using var root = new UiRoot();
+        var parent = new UiElement();
+        parent.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        parent.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(100));
+        parent.LocalStyle.Set(StyleProperties.FontSize, 10d);
+        parent.LocalStyle.Set(StyleProperties.LineHeight, LineHeight.Pixels(lineHeight));
+        var ink = new RgbaColor(0, byte.MaxValue, 0, byte.MaxValue);
+        var textBox = new TextBox { Placeholder = "A" };
+        textBox.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        textBox.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(80));
+        textBox.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(16));
+        textBox.LocalStyle.Set(StyleProperties.Color, ink);
+        textBox.LocalStyle.Set(StyleProperties.TextEditorPlaceholderColor, new RgbColor(ink.R, ink.G, ink.B));
+        textBox.LocalStyle.Set(StyleProperties.TextBoxFrameColor, new RgbColor(24, 24, 24));
+        parent.AddChild(textBox);
+        root.AddChild(parent);
+
+        using var coordinator = new ControlCoordinator(root, static () => { },
+            prepareTextBox: preparation.PrepareTextBox);
+        var viewport = new LogicalBounds(0, 0, 100, 20);
+        byte[] placeholderPixels = Draw();
+        Assert.That(textBox.Geometry.VisualLineHeight, Is.GreaterThan(0));
+        Assert.That(textBox.Geometry.VisualLineHeight > textBox.GetVisibleTextRowBounds(
+                new LogicalBounds(0, 0, 80, 16)).Height,
+            Is.EqualTo(lineHeight == 40), "only the 40px line is taller than the visible field");
+
+        textBox.Text = "A";
+        byte[] typedPixels = Draw();
+
+        (int placeholderTop, int placeholderBottom) = GreenInkVerticalBounds(placeholderPixels, 100);
+        (int typedTop, int typedBottom) = GreenInkVerticalBounds(typedPixels, 100);
+        Assert.That(placeholderTop, Is.GreaterThanOrEqualTo(0), "the placeholder contributes glyph ink");
+        Assert.That(typedTop, Is.GreaterThanOrEqualTo(0), "prepared text contributes glyph ink");
+        Assert.That((typedTop, typedBottom), Is.EqualTo((placeholderTop, placeholderBottom)),
+            "the typed glyph stays at the placeholder's vertical position");
+
+        byte[] Draw()
+        {
+            coordinator.Update(viewport);
+            using ControlFrame frame = coordinator.Capture();
+            byte[] pixels = new byte[100 * 20 * 4];
+            var context = new CpuDrawingContext(pixels, 100, 20, 100 * 4,
+                (ITextProvider)preparation.TextProvider);
+            frame.Draw(context, viewport);
+            return pixels;
+        }
+    }
+
+    [Test]
+    public void DataGridIdleCellAndDraftKeepTextVisibleInShortRowWithTallLineHeight()
+    {
+        using var preparation = new PortableTextPreparation();
+        using var root = new UiRoot();
+        var ink = new RgbaColor(0, byte.MaxValue, 0, byte.MaxValue);
+        var grid = new DataGrid([new DataGridColumn("", 100)], [(IReadOnlyList<string>)["A"]]);
+        grid.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        grid.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(100));
+        grid.LocalStyle.Set(StyleProperties.DataGridRowHeight, LayoutLength.Pixels(16));
+        grid.LocalStyle.Set(StyleProperties.FontSize, 10d);
+        grid.LocalStyle.Set(StyleProperties.LineHeight, LineHeight.Pixels(40));
+        grid.LocalStyle.Set(StyleProperties.Color, ink);
+        grid.LocalStyle.Set(StyleProperties.TextBoxFrameColor, new RgbColor(24, 24, 24));
+        root.AddChild(grid);
+
+        using var coordinator = new ControlCoordinator(root, static () => { },
+            prepareTextBox: preparation.PrepareTextBox);
+        var viewport = new LogicalBounds(0, 0, 120, 60);
+        byte[] idlePixels = Draw();
+
+        Assert.That(grid.SelectCell(0, 0, beginEdit: true), Is.True);
+        // The draft has its own foreground, so give both states the same ink.
+        grid.SelectedEditor!.LocalStyle.Set(StyleProperties.Color, ink);
+        byte[] draftPixels = Draw();
+
+        (int idleTop, int idleBottom) = GreenInkVerticalBounds(idlePixels, 120);
+        (int draftTop, int draftBottom) = GreenInkVerticalBounds(draftPixels, 120);
+        Assert.That(idleTop, Is.GreaterThanOrEqualTo(0), "the fixed-height idle cell contributes glyph ink");
+        Assert.That(draftTop, Is.GreaterThanOrEqualTo(0), "the draft editor contributes glyph ink");
+        Assert.That((draftTop, draftBottom), Is.EqualTo((idleTop, idleBottom)),
+            "editing preserves the visible glyph position in the short row");
+
+        byte[] Draw()
+        {
+            coordinator.Update(viewport);
+            using ControlFrame frame = coordinator.Capture();
+            byte[] pixels = new byte[120 * 60 * 4];
+            var context = new CpuDrawingContext(pixels, 120, 60, 120 * 4,
+                (ITextProvider)preparation.TextProvider);
+            frame.Draw(context, viewport);
+            return pixels;
+        }
+    }
+
     [Test]
     public void DrawTextSpacingAcceptsScaledFontSizeAboveLogicalLimit()
     {
@@ -834,6 +933,26 @@ public sealed partial class CpuEditorRasterTests
         for (int index = 0; index < pixels.Length; index += 4)
             if (predicate(pixels[index], pixels[index + 1], pixels[index + 2], pixels[index + 3])) count++;
         return count;
+    }
+
+    private static (int Top, int Bottom) GreenInkVerticalBounds(byte[] pixels, int surfaceWidth)
+    {
+        int top = int.MaxValue;
+        int bottom = -1;
+        int surfaceHeight = pixels.Length / (surfaceWidth * 4);
+        for (int y = 0; y < surfaceHeight; y++)
+        for (int x = 0; x < surfaceWidth; x++)
+        {
+            int index = (y * surfaceWidth + x) * 4;
+            if (pixels[index + 3] == 0 || pixels[index + 1] <= pixels[index] + 30 ||
+                pixels[index + 1] <= pixels[index + 2] + 30)
+                continue;
+
+            top = Math.Min(top, y);
+            bottom = y;
+        }
+
+        return bottom < 0 ? (-1, -1) : (top, bottom);
     }
 
     private static int CountPixelsInHorizontalRange(byte[] pixels, int width, int top, int bottom,

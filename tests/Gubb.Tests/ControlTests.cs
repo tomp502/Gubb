@@ -569,7 +569,7 @@ public sealed class ControlTests
         Assert.That(captured.RoundedClip, Is.EqualTo(Contour(0, 0, 60, 30, 8)));
         Assert.That(drawing.RoundedFrameContour, Is.EqualTo(Contour(0, 0, 60, 30, 8)));
         Assert.That(drawing.RoundedContentClip, Is.EqualTo(Contour(5, 5, 50, 20, 3)));
-        Assert.That(drawing.GetTextContentBounds(60, 30), Is.EqualTo(new LogicalBounds(2, 5, 56, 20)));
+        Assert.That(drawing.GetTextContentPlacement(60, 30).Bounds, Is.EqualTo(new LogicalBounds(2, 5, 56, 20)));
         Assert.That(drawing.Placeholder, Is.EqualTo("Enter a value"));
         Assert.That(drawing.PlaceholderColor, Is.EqualTo(new RgbaColor(placeholder.R, placeholder.G, placeholder.B, 255)));
         Assert.That(drawing.CaretWidth, Is.EqualTo(3));

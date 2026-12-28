@@ -116,9 +116,10 @@ public sealed class TextPreparationTests
         Assert.That(textBox.Lines[0].Positions, Is.EqualTo(new[] { 0d, 2.5d, 4.5d }));
     }
 
-    [TestCase(18)]
-    [TestCase(0)]
-    public void TextBoxMeasuredBaselineMatchesPreparedGeometry(double lineHeight)
+    [TestCase(18, false)]
+    [TestCase(0, false)]
+    [TestCase(40, true)]
+    public void TextBoxMeasuredBaselineMatchesPreparedGeometry(double lineHeight, bool clipsLine)
     {
         using var preparation = Create();
         using var root = new UiRoot();
@@ -131,6 +132,7 @@ public sealed class TextPreparationTests
         row.LocalStyle.Set(StyleProperties.LineHeight, LineHeight.Pixels(lineHeight));
         var label = new Label { Text = "Label" };
         var textBox = new TextBox { Text = string.Empty, Placeholder = "placeholder" };
+        if (clipsLine) textBox.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(16));
         row.AddChild(label);
         row.AddChild(textBox);
         root.AddChild(row);

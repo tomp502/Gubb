@@ -25,14 +25,18 @@ internal readonly record struct ContentBaseline(double LineBaseline, double Line
         if (Alignment == ContentBaselineAlignment.Center) return (finalContentHeight - LineHeight) / 2 + LineBaseline;
 
         double frameEdge = Math.Min(FrameWidth, Math.Min(finalContentWidth, finalContentHeight));
-        return TextBoxTop(finalContentHeight, frameEdge, LineHeight) + LineBaseline;
+        var placement = TextBoxLinePlacement(finalContentHeight, frameEdge, LineHeight);
+        return placement.Top + LineBaseline - placement.VerticalOffset;
     }
 
-    internal static double TextBoxTop(double contentHeight, double frameEdge, double lineHeight)
+    internal static (double Top, double Height, double VerticalOffset) TextBoxLinePlacement(
+        double contentHeight, double frameEdge, double lineHeight)
     {
         double availableHeight = Math.Max(0, contentHeight - 2 * frameEdge);
         double visibleLineHeight = Math.Min(availableHeight, lineHeight);
-        return frameEdge + (availableHeight - visibleLineHeight) / 2;
+        double top = frameEdge + (availableHeight - visibleLineHeight) / 2;
+        double verticalOffset = (lineHeight - visibleLineHeight) / 2;
+        return (top, visibleLineHeight, verticalOffset);
     }
 }
 

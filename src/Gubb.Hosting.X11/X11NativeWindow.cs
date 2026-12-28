@@ -678,8 +678,9 @@ internal sealed class X11NativeWindow : IUiNativeWindow, IUiNativeClipboard, IUi
             {
                 double distance = button == 4 ? 120 : -120;
                 (double contentX, double contentY) = ContentPoint(x, y);
-                _client.HandleInput(coordinator => coordinator.PointerWheelDistance(contentX, contentY, 0,
-                    distance, _context.Keymap.Shift, _context.Keymap.Control, _context.Keymap.Alt, _context.Keymap.Super));
+                if (_client.OrdinaryWindow?.IsStatusBarBandPoint(contentX, contentY) != true)
+                    _client.HandleInput(coordinator => coordinator.PointerWheelDistance(contentX, contentY, 0,
+                        distance, _context.Keymap.Shift, _context.Keymap.Control, _context.Keymap.Alt, _context.Keymap.Super));
             }
             return;
         }

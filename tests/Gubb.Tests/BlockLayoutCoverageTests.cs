@@ -1363,8 +1363,7 @@ public sealed class BlockLayoutCoverageTests
         LayoutBox smallBox = Box(result, smallLabel), largeBox = Box(result, largeButton), textBoxBounds = Box(result, textBox);
         double smallBaseline = BaselineAt(smallBox, 7);
         double largeBaseline = BaselineAt(largeBox, (largeBox.ContentBox.Height - 20) / 2 + 16);
-        double textBaseline = BaselineAt(textBoxBounds, ContentBaseline.TextBoxTop(
-            textBoxBounds.ContentBox.Height, textBox.FrameWidth, 14) + 11.2);
+        double textBaseline = BaselineAt(textBoxBounds, (textBoxBounds.ContentBox.Height - 14) / 2 + 11.2);
         Assert.That(smallBaseline, Is.EqualTo(largeBaseline).Within(0.001));
         Assert.That(textBaseline, Is.EqualTo(largeBaseline).Within(0.001));
         Assert.That(Box(result, emptyButton).BorderBox.Bottom, Is.EqualTo(largeBaseline).Within(0.001));

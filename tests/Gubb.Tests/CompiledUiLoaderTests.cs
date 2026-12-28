@@ -102,6 +102,42 @@ public sealed class CompiledUiLoaderTests
     }
 
     [Test]
+    public void Prepare_applies_a_registered_timepicker_selected_time_once()
+    {
+        TimeOnly selectedTime = new(13, 14, 15);
+        int setterCalls = 0;
+        TimePicker? factoryPicker = null;
+        var registry = new CompiledUiRegistry()
+            .RegisterKind("element", static () => new UiElement())
+            .RegisterKind("timepicker", () => factoryPicker = new TimePicker(selectedTime))
+            .RegisterProperty("timepicker", "selected-time", CompiledValueKind.String,
+                (element, value) =>
+                {
+                    Assert.That(element, Is.SameAs(factoryPicker));
+                    Assert.That(value.Value, Is.EqualTo("13:14:15"));
+                    setterCalls++;
+                    ((TimePicker)element).SelectedTime = selectedTime;
+                });
+        var description = new CompiledUiDescription(
+        [
+            new CompiledNodeDefinition("element", content: [CompiledContent.Child(1)]),
+            new CompiledNodeDefinition("timepicker", id: "custom-picker", tag: "div", properties:
+                [new CompiledPropertyValue("selected-time", CompiledValue.From("13:14:15"))])
+        ]);
+        using var stream = new MemoryStream();
+        CompiledUiCodec.Write(stream, description, registry);
+        stream.Position = 0;
+        CompiledUiDescription decoded = CompiledUiCodec.Read(stream, registry);
+
+        using PreparedUi prepared = CompiledUiLoader.Prepare(decoded, registry: registry);
+
+        TimePicker picker = prepared.Instance.Find<TimePicker>("custom-picker")!;
+        Assert.That(picker.SelectedTime, Is.EqualTo(selectedTime));
+        Assert.That(picker, Is.SameAs(factoryPicker));
+        Assert.That(setterCalls, Is.EqualTo(1));
+    }
+
+    [Test]
     public void Prepare_checks_the_input_size_without_requiring_a_larger_canonical_copy()
     {
         string text = new('界', 175_000);

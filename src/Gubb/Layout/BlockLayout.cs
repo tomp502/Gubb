@@ -794,7 +794,7 @@ public static class BlockLayout
                 return false;
         }
 
-        prepared = label.PrepareLayoutContent(measurementContext, oldBox.ContentBox.Width);
+        prepared = label.PrepareLayoutContent(measurementContext, oldBox.ContentBox.Width, oldBox.ContentBox.Height);
         ensureCurrent();
         if (prepared is null || !IsContainedLabelText(prepared, oldBox.ContentBox) ||
             prepared.Lines.Count == 0 || prepared.Lines[0].Baseline != oldText.Lines[0].Baseline ||
@@ -2539,7 +2539,7 @@ public static class BlockLayout
                 node.Text ??= baselineMeasurement?.PreparedText;
                 if (baselineMeasurement is { FirstBaseline: { } baseline })
                     node.MeasuredBaseline = baseline;
-                node.Text ??= control.PrepareLayoutContent(measurement, node.Width);
+                node.Text ??= control.PrepareLayoutContent(measurement, node.Width, fixedHeight);
             }
             else if (Get(element, LayoutProperties.OverflowY) == OverflowMode.Auto || Get(element, LayoutProperties.OverflowX) == OverflowMode.Auto)
             {

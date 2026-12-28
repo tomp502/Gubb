@@ -2278,6 +2278,23 @@ public sealed class StatusBarTransitionClockTests
         Assert.That(fixture.Native.LastContinuousRendering, Is.False);
     }
 
+    [TestCase(UiStatusBarEdge.Top, 40d, 27d, 40d, 28d)]
+    [TestCase(UiStatusBarEdge.Left, 27d, 40d, 28d, 40d)]
+    public void Mapped_surface_points_keep_status_bands_outside_content(UiStatusBarEdge edge,
+        double bandSurfaceX, double bandSurfaceY, double contentSurfaceX, double contentSurfaceY)
+    {
+        using var fixture = new ManagedWindowFixture();
+        var statusBar = new StatusBar([new StatusBarPanel("Ready", 120)]);
+
+        Assert.That(fixture.Window.SetStatusBar(statusBar, edge, thickness: 28), Is.Null);
+        fixture.Window.PaintWithOutcome();
+
+        (double bandX, double bandY) = fixture.Window.MapSurfacePointToContent(bandSurfaceX, bandSurfaceY);
+        (double contentX, double contentY) = fixture.Window.MapSurfacePointToContent(contentSurfaceX, contentSurfaceY);
+        Assert.That(fixture.Window.IsStatusBarBandPoint(bandX, bandY), Is.True);
+        Assert.That(fixture.Window.IsStatusBarBandPoint(contentX, contentY), Is.False);
+    }
+
     [Test]
     public void Status_bar_keyframe_clock_captures_start_midpoint_and_end_colour_before_demand_retires()
     {

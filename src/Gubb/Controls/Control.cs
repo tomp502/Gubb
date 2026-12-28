@@ -283,7 +283,8 @@ public abstract class Control : UiElement
         throw new NotSupportedException($"Control '{GetType().Name}' does not provide intrinsic content measurements.");
     }
 
-    internal virtual PreparedTextLayout? PrepareLayoutContent(ContentMeasurementContext context, double availableWidth)
+    internal virtual PreparedTextLayout? PrepareLayoutContent(ContentMeasurementContext context, double availableWidth,
+        double? fixedContentHeight)
     {
         VerifyOwnerThread();
         return null;
