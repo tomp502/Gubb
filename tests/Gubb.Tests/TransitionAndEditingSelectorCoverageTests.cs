@@ -455,6 +455,151 @@ public sealed class TransitionPresentationCoverageTests
     }
 
     [Test]
+    public void InheritedTransitionSamplesSurviveAnUnrelatedFullRestyle()
+    {
+        using var root = new UiRoot();
+        root.SetThemeStyleSheets([]);
+        var parent = new UiElement { Tag = "div" };
+        parent.AddClass("parent");
+        parent.AddClass("from");
+        var child = new UiElement { Tag = "div" };
+        child.AddClass("child");
+        parent.AddChild(child);
+        var sibling = new UiElement { Tag = "div" };
+        sibling.AddClass("sibling");
+        root.AddChild(parent);
+        root.AddChild(sibling);
+        TransformList targetTransform = TransformList.ParseCss("translateX(20px)");
+        BoxShadow targetShadow = new(10, 0, 0, 0, new RgbaColor(0, 0, 0, 255));
+        root.SetStyleSheets([new StyleSheet([
+            Rule(".from", StyleProperties.Opacity, 1d),
+            Rule(".from", StyleProperties.Transform, TransformList.None),
+            Rule(".from", LayoutProperties.BorderTopColor, (RgbaColor?)new RgbaColor(0, 0, 255, 255)),
+            Rule(".from", StyleProperties.BoxShadow, (BoxShadow?)null),
+            Rule(".to", StyleProperties.Opacity, 0.5d),
+            Rule(".to", StyleProperties.Transform, targetTransform),
+            Rule(".to", LayoutProperties.BorderTopColor, (RgbaColor?)new RgbaColor(255, 0, 0, 255)),
+            Rule(".to", StyleProperties.BoxShadow, (BoxShadow?)targetShadow),
+            Rule(".parent", StyleProperties.Transition, new TransitionList(
+                new TransitionEntry(TransitionProperty.Opacity, 1, TransitionEasing.Linear),
+                new TransitionEntry(TransitionProperty.Transform, 1, TransitionEasing.Linear),
+                new TransitionEntry(TransitionProperty.BorderColor, 1, TransitionEasing.Linear),
+                new TransitionEntry(TransitionProperty.BoxShadow, 1, TransitionEasing.Linear))),
+            new StyleRule(".child",
+                new StyleDeclaration<double>(StyleProperties.Opacity, StyleValue<double>.Inherit),
+                new StyleDeclaration<TransformList>(StyleProperties.Transform, StyleValue<TransformList>.Inherit),
+                new StyleDeclaration<RgbaColor?>(LayoutProperties.BorderTopColor, StyleValue<RgbaColor?>.Inherit),
+                new StyleDeclaration<BoxShadow?>(StyleProperties.BoxShadow, StyleValue<BoxShadow?>.Inherit)),
+            Rule(".sibling.changed", StyleProperties.Color, new RgbaColor(20, 30, 40, 255))
+        ])]);
+        var resolver = new StyleResolver();
+        resolver.Update(root);
+        var transitions = new RootPresentationTransitions(root);
+        transitions.Commit(At(0));
+
+        parent.SetClasses(["parent", "to"]);
+        resolver.Update(root);
+        transitions.Commit(At(0));
+        transitions.Advance(At(0.5));
+
+        sibling.SetClasses(["sibling", "changed"]);
+        resolver.Update(root);
+
+        Assert.That(child.TryGetEffectiveStyle(StyleProperties.Opacity, out var middleOpacity), Is.True);
+        Assert.That(middleOpacity.Value, Is.EqualTo(0.75).Within(1e-9));
+        Assert.That(middleOpacity.Source.Origin, Is.EqualTo(StyleOrigin.Inherited));
+        Assert.That(child.TryGetEffectiveStyle(StyleProperties.Transform, out var middleTransform), Is.True);
+        Assert.That(middleTransform.Value.Resolve(100, 40).TranslateX, Is.EqualTo(10).Within(1e-9));
+        Assert.That(middleTransform.Source.Origin, Is.EqualTo(StyleOrigin.Inherited));
+        Assert.That(child.TryGetEffectiveStyle(LayoutProperties.BorderTopColor, out var middleBorder), Is.True);
+        Assert.That(middleBorder.Value, Is.EqualTo(new RgbaColor(128, 0, 128, 255)));
+        Assert.That(middleBorder.Source.Origin, Is.EqualTo(StyleOrigin.Inherited));
+        Assert.That(child.TryGetEffectiveStyle(StyleProperties.BoxShadow, out var middleShadow), Is.True);
+        Assert.That(middleShadow.Value!.Value.OffsetX, Is.EqualTo(5).Within(1e-9));
+        Assert.That(middleShadow.Source.Origin, Is.EqualTo(StyleOrigin.Inherited));
+
+        transitions.Commit(At(0.5));
+        transitions.Advance(At(1));
+        Assert.That(child.TryGetEffectiveStyle(StyleProperties.Opacity, out var endOpacity), Is.True);
+        Assert.That(endOpacity.Value, Is.EqualTo(0.5));
+        Assert.That(endOpacity.Source.Origin, Is.EqualTo(StyleOrigin.Inherited));
+        Assert.That(child.TryGetEffectiveStyle(StyleProperties.Transform, out var endTransform), Is.True);
+        Assert.That(endTransform.Value, Is.EqualTo(targetTransform));
+        Assert.That(endTransform.Source.Origin, Is.EqualTo(StyleOrigin.Inherited));
+        Assert.That(child.TryGetEffectiveStyle(LayoutProperties.BorderTopColor, out var endBorder), Is.True);
+        Assert.That(endBorder.Value, Is.EqualTo(new RgbaColor(255, 0, 0, 255)));
+        Assert.That(endBorder.Source.Origin, Is.EqualTo(StyleOrigin.Inherited));
+        Assert.That(child.TryGetEffectiveStyle(StyleProperties.BoxShadow, out var endShadow), Is.True);
+        Assert.That(endShadow.Value, Is.EqualTo(targetShadow));
+        Assert.That(endShadow.Source.Origin, Is.EqualTo(StyleOrigin.Inherited));
+
+        resolver.Update(root);
+        Assert.That(child.TryGetEffectiveStyle(StyleProperties.Opacity, out var updatedOpacity), Is.True);
+        Assert.That(updatedOpacity.Value, Is.EqualTo(0.5));
+        Assert.That(updatedOpacity.Source.Origin, Is.EqualTo(StyleOrigin.Inherited));
+    }
+
+    [TestCase(1d)]
+    [TestCase(0.25d)]
+    public void InheritedChildTransitionKeepsItsTimingAndTemporarilyOverridesParentSample(double childDuration)
+    {
+        using var root = new UiRoot();
+        root.SetThemeStyleSheets([]);
+        var parent = new UiElement { Tag = "div" };
+        parent.AddClass("from");
+        var child = new UiElement { Tag = "div" };
+        child.AddClass("child");
+        parent.AddChild(child);
+        var sibling = new UiElement { Tag = "div" };
+        sibling.AddClass("sibling");
+        root.AddChild(parent);
+        root.AddChild(sibling);
+        root.SetStyleSheets([new StyleSheet([
+            Rule(".from", StyleProperties.Opacity, 1d),
+            Rule(".to", StyleProperties.Opacity, 0.5d),
+            Rule(".parent", StyleProperties.Transition, new TransitionList(
+                new TransitionEntry(TransitionProperty.Opacity, 1, TransitionEasing.Linear))),
+            new StyleRule(".child",
+                new StyleDeclaration<double>(StyleProperties.Opacity, StyleValue<double>.Inherit),
+                new StyleDeclaration<TransitionList>(StyleProperties.Transition,
+                    StyleValue<TransitionList>.From(new TransitionList(
+                        new TransitionEntry(TransitionProperty.Opacity, childDuration, TransitionEasing.Linear))))),
+            Rule(".sibling.changed", StyleProperties.Color, new RgbaColor(20, 30, 40, 255))
+        ])]);
+        var resolver = new StyleResolver();
+        resolver.Update(root);
+        var transitions = new RootPresentationTransitions(root);
+        transitions.Commit(At(0));
+
+        parent.SetClasses(["parent", "to"]);
+        resolver.Update(root);
+        transitions.Commit(At(0));
+        transitions.Advance(At(0.125));
+        Assert.That(child.TryGetEffectiveStyle(StyleProperties.Opacity, out var early), Is.True);
+        Assert.That(early.Value, Is.EqualTo(childDuration == 1 ? 0.9375 : 0.75).Within(1e-9));
+        Assert.That(early.Source.Origin, Is.EqualTo(StyleOrigin.Transition));
+
+        transitions.Advance(At(0.5));
+        Assert.That(child.TryGetEffectiveStyle(StyleProperties.Opacity, out var midpoint), Is.True);
+        Assert.That(midpoint.Value, Is.EqualTo(0.75).Within(1e-9));
+        Assert.That(midpoint.Source.Origin,
+            Is.EqualTo(childDuration == 1 ? StyleOrigin.Transition : StyleOrigin.Inherited));
+
+        sibling.SetClasses(["sibling", "changed"]);
+        resolver.Update(root);
+        transitions.Commit(At(0.5));
+        transitions.Advance(At(0.75));
+        Assert.That(child.TryGetEffectiveStyle(StyleProperties.Opacity, out var later), Is.True);
+        Assert.That(later.Value, Is.EqualTo(0.625).Within(1e-9));
+        Assert.That(later.Source.Origin,
+            Is.EqualTo(childDuration == 1 ? StyleOrigin.Transition : StyleOrigin.Inherited));
+        transitions.Advance(At(1));
+        Assert.That(child.TryGetEffectiveStyle(StyleProperties.Opacity, out var end), Is.True);
+        Assert.That(end.Value, Is.EqualTo(0.5));
+        Assert.That(end.Source.Origin, Is.EqualTo(StyleOrigin.Inherited));
+    }
+
+    [Test]
     public void ManualLayoutLocalParentChangesStartChildTransitionsFromPriorPresentation()
     {
         var root = new UiRoot();

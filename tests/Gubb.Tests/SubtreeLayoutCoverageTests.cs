@@ -153,11 +153,12 @@ public sealed class SubtreeLayoutCoverageTests
         Assert.That(Layout(root, classTarget).BorderBox.Width, Is.EqualTo(88));
     }
 
-    [Test]
-    public void Definite_static_label_rewrap_uses_local_prepare_and_matches_forced_full_layout()
+    [TestCase(false)]
+    [TestCase(true)]
+    public void Definite_static_label_rewrap_uses_local_prepare_and_matches_forced_full_layout(bool inPlainInstance)
     {
-        var local = CreateFixture();
-        var oracle = CreateFixture();
+        var local = CreateFixture(inPlainInstance: inPlainInstance);
+        var oracle = CreateFixture(inPlainInstance: inPlainInstance);
         using var localCoordinator = new ControlCoordinator(local.Root, static () => { }, PrepareText);
         using var oracleCoordinator = new ControlCoordinator(oracle.Root, static () => { }, PrepareText);
         var viewport = new LogicalBounds(0, 0, 200, 120);
@@ -460,11 +461,14 @@ public sealed class SubtreeLayoutCoverageTests
         }
     }
 
-    [Test]
-    public void End_aligned_auto_width_label_moves_left_when_its_text_grows()
+    [TestCase(FlexJustifyContent.FlexStart, 0d)]
+    [TestCase(FlexJustifyContent.Center, 82d)]
+    [TestCase(FlexJustifyContent.FlexEnd, 164d)]
+    public void Auto_width_label_keeps_placement_when_text_width_is_unchanged_and_reflows_when_it_grows(
+        FlexJustifyContent alignment, double expectedGrownLeft)
     {
-        var local = CreateEndAlignedLabelFixture("A");
-        var oracle = CreateEndAlignedLabelFixture("A");
+        var local = CreateAlignedLabelFixture("A", alignment);
+        var oracle = CreateAlignedLabelFixture("A", alignment);
         using var localCoordinator = new ControlCoordinator(local.Root, static () => { }, PrepareText,
             measureText: MeasureFixtureText);
         using var oracleCoordinator = new ControlCoordinator(oracle.Root, static () => { }, PrepareText,
@@ -472,7 +476,8 @@ public sealed class SubtreeLayoutCoverageTests
         var viewport = new LogicalBounds(0, 0, 200, 40);
         localCoordinator.Update(viewport);
         oracleCoordinator.Update(viewport);
-        double initialLeft = Layout(local.Root, local.Label).BorderBox.X;
+        LayoutBox initialBox = Layout(local.Root, local.Label);
+        double initialLeft = initialBox.BorderBox.X;
         long fullBefore = localCoordinator.FullBlockCalculationCount;
         long placementsBefore = localCoordinator.PlacementReplacementCount;
         long visibilityBefore = localCoordinator.VisibilityCandidateRefreshCount;
@@ -501,8 +506,8 @@ public sealed class SubtreeLayoutCoverageTests
         LayoutBox actual = Layout(local.Root, local.Label);
         LayoutBox expected = Layout(oracle.Root, oracle.Label);
         Assert.That(actual, Is.EqualTo(expected));
-        Assert.That(actual.BorderBox.X, Is.LessThan(initialLeft));
-        Assert.That(actual.BorderBox.Right, Is.EqualTo(200));
+        Assert.That(actual.BorderBox.Width, Is.GreaterThan(initialBox.BorderBox.Width));
+        Assert.That(actual.BorderBox.X, Is.EqualTo(expectedGrownLeft));
         Assert.That(localCoordinator.LocalLabelPrepareCount, Is.EqualTo(1));
         Assert.That(localCoordinator.FullBlockCalculationCount, Is.EqualTo(fullBefore + 1));
         Assert.That(localCoordinator.PlacementReplacementCount, Is.GreaterThan(placementsBefore));
@@ -1570,6 +1575,53 @@ public sealed class SubtreeLayoutCoverageTests
         Assert.That(Layout(root, second).BorderBox, Is.EqualTo(secondBounds));
     }
 
+    [Test]
+    public void Textbox_selection_callback_can_update_fitting_label_in_local_layout()
+    {
+        using var root = new UiRoot();
+        var editor = new TextBox { Text = "warm" };
+        editor.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        editor.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(120));
+        editor.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(24));
+        var label = new Label { Text = "4" };
+        label.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        label.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(120));
+        label.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(24));
+        root.AddChild(editor);
+        root.AddChild(label);
+        using var coordinator = new ControlCoordinator(root, static () => { }, PrepareText,
+            measureText: MeasureFixtureText);
+        var viewport = new LogicalBounds(0, 0, 200, 80);
+        coordinator.Update(viewport);
+        coordinator.SetKeyboardFocus(true);
+        Assert.That(coordinator.SetKeyboardTarget(editor), Is.True);
+        coordinator.Update(viewport);
+        long fullBefore = coordinator.FullBlockCalculationCount;
+        long placementsBefore = coordinator.PlacementReplacementCount;
+        long preparesBefore = coordinator.LocalLabelPrepareCount;
+        double scrollBefore = editor.HorizontalScroll;
+
+        editor.SelectionChanged += (_, _) => label.Text = editor.SelectionStart.ToString();
+        Assert.That(coordinator.HandleFocusedKey(EditorKey.Left, false, false, false, false, false, false), Is.True);
+
+        using ControlFrame frame = coordinator.Capture();
+        TextBoxDrawing editorDrawing = (TextBoxDrawing)frame.Controls.Single(control =>
+            ReferenceEquals(control.Origin, editor)).Drawing!;
+        Assert.That(editor.Text, Is.EqualTo("warm"));
+        Assert.That(editor.SelectionStart, Is.EqualTo(3));
+        Assert.That(editor.SelectionLength, Is.Zero);
+        Assert.That(editor.HorizontalScroll, Is.EqualTo(scrollBefore));
+        Assert.That(editorDrawing.Text, Is.EqualTo("warm"));
+        Assert.That(editorDrawing.Caret, Is.EqualTo(3));
+        Assert.That(label.Text, Is.EqualTo("3"));
+        Assert.That(PreparedLabel(frame, label).Layout.Lines.SelectMany(line => line.Glyphs)
+            .Select(glyph => glyph.Index), Is.EqualTo(new uint[] { '3' }));
+        Assert.That(frame.CaretDamage, Is.Null);
+        Assert.That(coordinator.LocalLabelPrepareCount, Is.EqualTo(preparesBefore + 1));
+        Assert.That(coordinator.FullBlockCalculationCount, Is.EqualTo(fullBefore));
+        Assert.That(coordinator.PlacementReplacementCount, Is.EqualTo(placementsBefore));
+    }
+
     [TestCase(false)]
     [TestCase(true)]
     public void Toggle_caption_and_fitting_label_changes_match_forced_layout(bool captionFirst)
@@ -2153,7 +2205,8 @@ public sealed class SubtreeLayoutCoverageTests
         Assert.That(afterLeave.Value, Is.EqualTo(idleBackground));
     }
 
-    private static (UiRoot Root, Label Label, Label Sibling, UiElement Scroll, Button HitTarget) CreateFixture(double labelHeight = 40)
+    private static (UiRoot Root, Label Label, Label Sibling, UiElement Scroll, Button HitTarget) CreateFixture(
+        double labelHeight = 40, bool inPlainInstance = false)
     {
         var root = new UiRoot();
         var label = new Label { Text = "short" };
@@ -2179,14 +2232,25 @@ public sealed class SubtreeLayoutCoverageTests
         hitTarget.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
         hitTarget.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(60));
         hitTarget.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(24));
-        root.AddChild(label);
-        root.AddChild(sibling);
+        if (inPlainInstance)
+        {
+            var instance = new UiInstance();
+            instance.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+            instance.AddChild(label);
+            instance.AddChild(sibling);
+            root.AddChild(instance);
+        }
+        else
+        {
+            root.AddChild(label);
+            root.AddChild(sibling);
+        }
         root.AddChild(scroll);
         root.AddChild(hitTarget);
         return (root, label, sibling, scroll, hitTarget);
     }
 
-    private static (UiRoot Root, Label Label) CreateEndAlignedLabelFixture(string text)
+    private static (UiRoot Root, Label Label) CreateAlignedLabelFixture(string text, FlexJustifyContent alignment)
     {
         var root = new UiRoot();
         var row = new UiElement();
@@ -2194,7 +2258,7 @@ public sealed class SubtreeLayoutCoverageTests
         row.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(200));
         row.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(24));
         row.LocalStyle.Set(LayoutProperties.MinWidth, LayoutLength.Pixels(0));
-        row.LocalStyle.Set(LayoutProperties.JustifyContent, FlexJustifyContent.FlexEnd);
+        row.LocalStyle.Set(LayoutProperties.JustifyContent, alignment);
         var label = new Label { Text = text };
         label.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
         label.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(24));
