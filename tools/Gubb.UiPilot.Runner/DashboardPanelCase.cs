@@ -417,32 +417,39 @@ internal sealed class DashboardPanelCase
 
     private static IReadOnlyDictionary<string, string> ReadWorkloadFacts(string receipt, string typingFixture)
     {
-        static Match RequiredMatch(string text, string prefix, string pattern, string field)
+        IReadOnlyDictionary<string, string> lines = ReadReceiptLines(receipt);
+
+        static Match RequiredMatch(IReadOnlyDictionary<string, string> lines, string prefix, string pattern, string field)
         {
-            string line = FindLine(text, prefix);
+            string line = FindLine(lines, prefix);
             Match match = Regex.Match(line, pattern, RegexOptions.CultureInvariant);
             if (!match.Success)
                 throw new InvalidDataException($"The completed Live Dashboard receipt had an invalid {field} line.");
             return match;
         }
 
-        Match run = RequiredMatch(receipt, "Run:",
+        Match run = RequiredMatch(lines, "Run:",
             @"^Run: [0-9a-f]{8} · mode (?<mode>[^\r\n]+)$", "run");
-        Match workload = RequiredMatch(receipt, "Workload:",
+        Match workload = RequiredMatch(lines, "Workload:",
             @"^Workload: (?<rows>\d+) rows × (?<columns>\d+) price columns · requested aggregate (?<rate>\d+)/s · (?<duration>\d+)s · seed (?<seed>\d+)(?: · (?<arrivals>\d+) extra burst arrivals)?$",
             "workload");
-        Match counts = RequiredMatch(receipt, "Feed counts:",
+        Match counts = RequiredMatch(lines, "Feed counts:",
             @"^Feed counts: scheduled (?<scheduled>\d+) · generated (?<generated>\d+) · accepted (?<accepted>\d+) · applied (?<applied>\d+)$",
             "feed counts");
-        Match stops = RequiredMatch(receipt, "Feed stops:",
+        Match stops = RequiredMatch(lines, "Feed stops:",
             @"^Feed stops: update-post rejects (?<postRejects>\d+) · inbox-wake rejects (?<wakeRejects>\d+) · cap stops (?<capStops>\d+)$",
             "feed stops");
-        Match toggles = RequiredMatch(receipt, "Toggle use:",
+        Match toggles = RequiredMatch(lines, "Toggle use:",
             @"^Toggle use: motion (?<motion>on|off) · flash (?<flashes>on|off)$", "toggle");
-        Match diagnostics = Regex.Match(receipt.Replace("\r\n", "\n", StringComparison.Ordinal),
-            "^Diagnostics: benchmark trace (?<trace>on|off) · window timing (?<window>on|off) · timing monitor (?<monitor>on|off)$",
-            RegexOptions.CultureInvariant | RegexOptions.Multiline);
-        Match geometry = RequiredMatch(receipt, "Geometry:",
+        string? diagnosticsLine = FindOptionalLine(lines, "Diagnostics:");
+        Match diagnostics = diagnosticsLine is null
+            ? Match.Empty
+            : Regex.Match(diagnosticsLine,
+                "^Diagnostics: benchmark trace (?<trace>on|off) · window timing (?<window>on|off) · timing monitor (?<monitor>on|off)$",
+                RegexOptions.CultureInvariant);
+        if (diagnosticsLine is not null && !diagnostics.Success)
+            throw new InvalidDataException("The completed Live Dashboard receipt had an invalid diagnostics line.");
+        Match geometry = RequiredMatch(lines, "Geometry:",
             @"^Geometry: .* · resize/mixed (?<resize>yes|no)$", "geometry");
 
         return new Dictionary<string, string>(StringComparer.Ordinal)
@@ -709,6 +716,8 @@ internal sealed class DashboardPanelCase
 
     private static void RequireMatchingSummary(string panelReceipt, string output)
     {
+        IReadOnlyDictionary<string, string> panelLines = ReadReceiptLines(panelReceipt);
+        IReadOnlyDictionary<string, string> outputLines = ReadReceiptLines(output);
         string[] prefixes =
         [
             "Run:", "Workload:", "Feed:", "Feed counts:", "Feed stops:", "Queue drain:",
@@ -717,24 +726,35 @@ internal sealed class DashboardPanelCase
         ];
         foreach (string prefix in prefixes)
         {
-            if (!string.Equals(FindLine(panelReceipt, prefix), FindLine(output, prefix), StringComparison.Ordinal))
+            if (!string.Equals(FindLine(panelLines, prefix), FindLine(outputLines, prefix), StringComparison.Ordinal))
                 throw new InvalidDataException($"The Live Dashboard panel and process stdout receipts differed at {prefix}");
         }
 
-        if (!string.Equals(FindOptionalLine(panelReceipt, "Diagnostics:"), FindOptionalLine(output, "Diagnostics:"), StringComparison.Ordinal))
+        if (!string.Equals(FindOptionalLine(panelLines, "Diagnostics:"), FindOptionalLine(outputLines, "Diagnostics:"), StringComparison.Ordinal))
             throw new InvalidDataException("The Live Dashboard panel and process stdout receipts differed at Diagnostics.");
 
         if (!string.Equals(FindFrameSummary(panelReceipt), FindFrameSummary(output), StringComparison.Ordinal))
             throw new InvalidDataException("The Live Dashboard panel and process stdout frame summaries differed.");
     }
 
-    private static string FindOptionalLine(string receipt, string prefix) =>
-        receipt.Replace("\r\n", "\n", StringComparison.Ordinal)
-            .Split('\n')
-            .FirstOrDefault(line => line.StartsWith(prefix, StringComparison.Ordinal)) ?? string.Empty;
+    private static IReadOnlyDictionary<string, string> ReadReceiptLines(string receipt)
+    {
+        var lines = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (string line in receipt.Replace("\r\n", "\n", StringComparison.Ordinal).Split('\n'))
+        {
+            int separator = line.IndexOf(':');
+            if (separator >= 0)
+                lines.TryAdd(line[..(separator + 1)], line);
+        }
 
-    private static string FindLine(string receipt, string prefix) =>
-        FindOptionalLine(receipt, prefix) is { Length: > 0 } line
+        return lines;
+    }
+
+    private static string? FindOptionalLine(IReadOnlyDictionary<string, string> lines, string prefix) =>
+        lines.TryGetValue(prefix, out string? line) ? line : null;
+
+    private static string FindLine(IReadOnlyDictionary<string, string> lines, string prefix) =>
+        FindOptionalLine(lines, prefix) is { Length: > 0 } line
             ? line
             : throw new InvalidDataException($"A Live Dashboard receipt was missing its {prefix} line.");
 

@@ -452,6 +452,9 @@ Build: test
         MethodInfo verify = caseType.GetMethod("VerifyReceipt", BindingFlags.Instance | BindingFlags.NonPublic)!;
         MethodInfo readWorkloadFacts = caseType.GetMethod("ReadWorkloadFacts", BindingFlags.Static | BindingFlags.NonPublic)!;
         const string typingFixture = "updates retained";
+        const string changedTypingFixture = "actions retained";
+        Assert.That(changedTypingFixture.Length, Is.EqualTo(typingFixture.Length));
+        Assert.That(changedTypingFixture, Is.Not.EqualTo(typingFixture));
 
         const string summary = CompletedDashboardSummary;
         latestReceipt.SetValue(dashboardCase, summary);
@@ -475,8 +478,9 @@ Build: test
                 typingFixture])!;
         Assert.That(oldReceiptFacts["benchmarkTrace"], Is.EqualTo("unavailable"));
         var changedTypingFacts = (IReadOnlyDictionary<string, string>)readWorkloadFacts.Invoke(null,
-            [summary, "different same-length text"])!;
+            [summary, changedTypingFixture])!;
         Assert.That(changedTypingFacts["typingFixture"], Is.Not.EqualTo(workloadFacts["typingFixture"]));
+        Assert.That(changedTypingFacts["typingFixture"], Is.EqualTo(changedTypingFixture));
         Assert.That(workloadFacts.Values, Does.Not.Contain("4.21 ms, complete"));
         Assert.DoesNotThrow(() => readWorkloadFacts.Invoke(null,
             [summary.Replace("\n", "\r\n", StringComparison.Ordinal), typingFixture]));
@@ -485,6 +489,11 @@ Build: test
                 [summary.Replace("scheduled 200", "scheduled many", StringComparison.Ordinal), typingFixture]))!;
         Assert.That(malformedWorkload.InnerException, Is.TypeOf<InvalidDataException>());
         Assert.That(malformedWorkload.InnerException!.Message, Does.Contain("invalid feed counts line"));
+        TargetInvocationException malformedDiagnostics = Assert.Throws<TargetInvocationException>(() =>
+            readWorkloadFacts.Invoke(null,
+                [summary.Replace("benchmark trace on", "benchmark trace maybe", StringComparison.Ordinal), typingFixture]))!;
+        Assert.That(malformedDiagnostics.InnerException, Is.TypeOf<InvalidDataException>());
+        Assert.That(malformedDiagnostics.InnerException!.Message, Does.Contain("invalid diagnostics line"));
         GubbTestReceipt receipt = DashboardReceipt(summary,
             [new GubbTestStep("observe owned-window click admission", "start")
             {
@@ -579,7 +588,7 @@ Build: test
             .GetType("DashboardPanelCase", throwOnError: true)!
             .GetMethod("WaitForCompletedReceiptAsync", BindingFlags.Static | BindingFlags.NonPublic)!;
         var pending = (Task<string>)wait.Invoke(null,
-            [new GubbTestWindow(session), "one post per update", NoCancellation])!;
+            [new GubbTestWindow(session), "one post per update", TimeSpan.Zero, NoCancellation])!;
 
         if (expectedSuccess)
             Assert.That(await pending, Is.EqualTo(summary));

@@ -161,8 +161,12 @@ internal static class Program
                 view.SetRows(PriceSimulation.CreateRows(rowCount));
                 mainStatus = $"Running {rowCount} × 3 cells at {(scenario == DashboardCase.Burst ? $"{requestedRate}/s + burst" : $"{requestedRate}/s")} for 30 seconds";
                 runStatus = mainStatus;
-                var next = new RunSession(scenario, updateMode, motionEnabled, flashesEnabled, scriptedBenchmarkEnabled,
-                    benchmarkTraceEnabled, showTimingDiagnostics, showTimingMonitorControls, view, posts, priceFlashes,
+                var next = new RunSession(scenario, updateMode, motionEnabled, flashesEnabled,
+                    scriptedBenchmarkEnabled: scriptedBenchmarkEnabled,
+                    benchmarkTraceEnabled: benchmarkTraceEnabled,
+                    windowTimingEnabled: showTimingDiagnostics,
+                    timingMonitorEnabled: showTimingMonitorControls,
+                    view, posts, priceFlashes,
                     window, rendererName, (status, receipt) =>
                 {
                     runStatus = status;
