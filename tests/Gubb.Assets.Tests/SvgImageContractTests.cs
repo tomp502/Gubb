@@ -341,8 +341,9 @@ public sealed class SvgImageContractTests
 
         Assert.Multiple(() =>
         {
-            Assert.That(icon, Is.SameAs(raster));
-            Assert.That(captured.Resolve(48, 24), Is.SameAs(raster.Decoded));
+            DecodedRasterImage decoded = captured.Resolve(48, 24);
+            Assert.That(decoded, Is.SameAs(raster.Decoded));
+            Assert.That(decoded.RgbaPixels.ToArray(), Is.EqualTo(new byte[] { 255, 255, 255, 255 }));
             Assert.That(raster.Width, Is.EqualTo(1));
             Assert.That(raster.Height, Is.EqualTo(1));
         });

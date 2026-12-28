@@ -562,9 +562,11 @@ public sealed class PackageSampleFormAcceptanceTests
             ["LogExplorerView.cs"],
             [("LogExplorer.html", "Gubb.LogExplorer.LogExplorer.gubb", "Gubb.LogExplorer.LogExplorerControls")]);
         UiForm form = CreateForm(assembly, "Gubb.LogExplorer.LogExplorerView");
+        string markerRecord = "2026-12-21T10:15:31.0000000+00:00\tInfo\tworker-04\treader marker";
         string partialRecord = "2026-12-21T10:15:31.0000000+00:00\tInfo\tworker-03\tprice ";
-        byte[] partialBytes = new UTF8Encoding(false).GetBytes(partialRecord + "€");
-        int euroStart = partialBytes.Length - 3;
+        byte[] firstAppendBytes = new UTF8Encoding(false).GetBytes(markerRecord + "\r\n" + partialRecord + "€");
+        int firstAppendByteCount = firstAppendBytes.Length - 2;
+        byte[] completionBytes = Encoding.UTF8.GetBytes("€\r\n");
 
         ShippingBillingBindingAcceptanceTests.RunActualForm(form, (window, _) =>
         {
@@ -597,22 +599,23 @@ public sealed class PackageSampleFormAcceptanceTests
 
             Assert.That(window.TryInvoke(pause), Is.True);
             Assert.That(pause.Caption, Is.EqualTo("Resume"));
+            // The complete marker makes this read batch visible while the euro remains incomplete.
             using (var stream = new FileStream(path, FileMode.Append, FileAccess.Write, FileShare.ReadWrite | FileShare.Delete))
-                stream.Write(partialBytes, 0, euroStart + 1);
+                stream.Write(firstAppendBytes, 0, firstAppendByteCount);
             Assert.That(window.TryInvoke(pause), Is.True);
             Assert.That(pause.Caption, Is.EqualTo("Pause"));
-            // Let the reader consume the first UTF-8 byte and return to temporary EOF.
-            Thread.Sleep(350);
-            using (var stream = new FileStream(path, FileMode.Append, FileAccess.Write, FileShare.ReadWrite | FileShare.Delete))
-                stream.Write(partialBytes, euroStart + 1, partialBytes.Length - euroStart - 1);
-            byte[] ending = Encoding.UTF8.GetBytes("\r\n");
-            using (var stream = new FileStream(path, FileMode.Append, FileAccess.Write, FileShare.ReadWrite | FileShare.Delete))
-                stream.Write(ending);
 
             ShippingBillingBindingAcceptanceTests.DrainWindowUntil(window, () => grid.RowCount == 4);
-            Assert.That(grid.GetCellText(3, 3), Is.EqualTo("price €"));
+            Assert.That(grid.GetCellText(3, 3), Is.EqualTo("reader marker"));
             Assert.That(status.Text, Does.Contain("4 matching of 4 retained"));
-            string partialRecordKey = GridKeys(grid).Single(key => key.EndsWith(":4", StringComparison.Ordinal));
+
+            using (var stream = new FileStream(path, FileMode.Append, FileAccess.Write, FileShare.ReadWrite | FileShare.Delete))
+                stream.Write(completionBytes, 1, completionBytes.Length - 1);
+
+            ShippingBillingBindingAcceptanceTests.DrainWindowUntil(window, () => grid.RowCount == 5);
+            Assert.That(grid.GetCellText(4, 3), Is.EqualTo("price €"));
+            Assert.That(status.Text, Does.Contain("5 matching of 5 retained"));
+            string partialRecordKey = GridKeys(grid).Single(key => key.EndsWith(":5", StringComparison.Ordinal));
             Assert.That(grid.TrySelectCell(partialRecordKey, 3), Is.True);
             Assert.That(details.Text, Is.EqualTo(partialRecord + "€"));
 

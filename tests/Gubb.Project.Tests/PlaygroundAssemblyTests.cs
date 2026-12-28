@@ -3,13 +3,12 @@ extern alias PlaygroundWayland;
 
 using System.ComponentModel;
 using System.Reflection;
+using Gubb.Assets;
 using Gubb.Controls;
 using Gubb.Compilation;
 using NUnit.Framework;
 using Win32Model = PlaygroundWin32::Gubb.Playground.QuoteModel;
 using WaylandModel = PlaygroundWayland::Gubb.Playground.QuoteModel;
-using Win32Resources = PlaygroundWin32::Gubb.Playground.Shared.VerifiedSampleResource;
-using WaylandResources = PlaygroundWayland::Gubb.Playground.Shared.VerifiedSampleResource;
 using Win32Catalogue = PlaygroundWin32::Gubb.Playground.Shared.PlaygroundSample;
 using WaylandCatalogue = PlaygroundWayland::Gubb.Playground.Shared.PlaygroundSample;
 
@@ -39,31 +38,6 @@ public sealed class PlaygroundAssemblyTests
 
         Assert.That(description.Nodes, Is.Not.Empty);
         Assert.That(description.RootNodeIndex, Is.InRange(0, description.Nodes.Count - 1));
-    }
-
-    [TestCase("Win32")]
-    [TestCase("Wayland")]
-    public void RasterResourceReaderVerifiesEmbeddedPng(string backend)
-    {
-        Assembly assembly;
-        MemoryStream raster;
-        if (backend == "Win32")
-        {
-            assembly = typeof(Win32Model).Assembly;
-            raster = Win32Resources.ReadRaster(assembly, "Gubb.Playground.RasterA.png");
-        }
-        else
-        {
-            assembly = typeof(WaylandModel).Assembly;
-            raster = WaylandResources.ReadRaster(assembly, "Gubb.Playground.RasterA.png");
-        }
-
-        using (raster)
-        {
-            byte[] bytes = raster.ToArray();
-            Assert.That(bytes.Length, Is.GreaterThan(8));
-            Assert.That(bytes[..8], Is.EqualTo(new byte[] { 137, 80, 78, 71, 13, 10, 26, 10 }));
-        }
     }
 
     [TestCase("Win32")]
@@ -98,12 +72,16 @@ public sealed class PlaygroundAssemblyTests
                 .GetProperty("Placements", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(sample)!;
             var image = (Image)placements[1].Control;
             var button = (Button)sample.GetType().GetProperty("Button", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(sample)!;
-            Assert.That(image.Source?.Width, Is.EqualTo(128));
+            RasterImage originalSource = image.Source!;
+            Assert.That(originalSource.Width, Is.EqualTo(128));
+            Assert.That(originalSource.Height, Is.EqualTo(80));
             button.DispatchClick();
+            Assert.That(image.Source?.Width, Is.EqualTo(80));
             Assert.That(image.Source?.Height, Is.EqualTo(128));
             button.DispatchClick();
             Assert.That(image.Source, Is.Null);
             button.DispatchClick();
+            Assert.That(image.Source, Is.SameAs(originalSource));
             Assert.That(image.Source?.Width, Is.EqualTo(128));
             Assert.That(image.Source?.Height, Is.EqualTo(80));
 

@@ -68,9 +68,10 @@ public sealed class RasterImageContractTests
     [Test]
     public void LoadPngRejectsTruncatedPngBytes()
     {
-        using var stream = new MemoryStream(OnePixelPng[..8]);
+        using var stream = new MemoryStream(OnePixelPng[..^20]);
 
-        Assert.That(() => RasterImage.LoadPng(stream), Throws.Exception);
+        Assert.Throws<InvalidDataException>(() => RasterImage.LoadPng(stream));
+        Assert.That(stream.CanRead, Is.True, "A decode failure does not transfer stream ownership.");
     }
 
     [Test]
