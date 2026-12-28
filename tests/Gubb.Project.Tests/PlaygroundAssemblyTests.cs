@@ -75,15 +75,18 @@ public sealed class PlaygroundAssemblyTests
             RasterImage originalSource = image.Source!;
             Assert.That(originalSource.Width, Is.EqualTo(128));
             Assert.That(originalSource.Height, Is.EqualTo(80));
+            byte[] originalPixels = originalSource.Decoded.RgbaPixels.ToArray();
+
             button.DispatchClick();
             Assert.That(image.Source?.Width, Is.EqualTo(80));
             Assert.That(image.Source?.Height, Is.EqualTo(128));
             button.DispatchClick();
             Assert.That(image.Source, Is.Null);
             button.DispatchClick();
-            Assert.That(image.Source, Is.SameAs(originalSource));
             Assert.That(image.Source?.Width, Is.EqualTo(128));
             Assert.That(image.Source?.Height, Is.EqualTo(80));
+            Assert.That(image.Source!.Decoded.RgbaPixels.SequenceEqual(originalPixels), Is.True,
+                "Cycling back to image A must restore its colour and alpha values.");
 
             string expectedMissingPath = Path.Combine(temporaryRoot, "html-form.gubb");
             AssertMissingForm(preflight, expectedMissingPath);

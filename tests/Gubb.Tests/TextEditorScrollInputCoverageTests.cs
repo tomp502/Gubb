@@ -242,7 +242,6 @@ public sealed class TextEditorScrollInputCoverageTests
         Assert.That(editor.SelectionStart, Is.GreaterThanOrEqualTo(0));
         Assert.That(editor.SelectionLength, Is.GreaterThan(0));
         Assert.That(editor.SelectionStart + editor.SelectionLength, Is.LessThanOrEqualTo(text.Length));
-        Assert.That(text.Substring(editor.SelectionStart, editor.SelectionLength), Is.Not.Empty);
     }
 
     [Test]

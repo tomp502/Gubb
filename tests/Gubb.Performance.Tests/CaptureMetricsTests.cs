@@ -28,13 +28,16 @@ public sealed class CaptureMetricsTests
         var metrics = new CaptureMetrics();
         Func<object?[], int, object?> readPayload = static (payload, index) => payload[index];
         long ticksPerSecond = Stopwatch.Frequency;
-        object?[] firstPhase = [42, "layout", ticksPerSecond * 20, ticksPerSecond * 2, 3];
-        object?[] secondPhase = [42, "layout", ticksPerSecond * 30, ticksPerSecond * 4, 7];
+        // Neither maximum is the last reading, and they come from different events.
+        object?[] firstPhase = [42, "layout", ticksPerSecond * 20, ticksPerSecond * 4, 3];
+        object?[] secondPhase = [42, "layout", ticksPerSecond * 30, ticksPerSecond * 2, 7];
+        object?[] lastPhase = [42, "layout", ticksPerSecond * 40, ticksPerSecond, 2];
         object?[] stylePayload = [42, ticksPerSecond * 50, ticksPerSecond * 11, ticksPerSecond, ticksPerSecond * 2,
             ticksPerSecond * 3, ticksPerSecond * 4, 1, 5];
 
         metrics.AcceptGubbPayload(1, firstPhase.Length, firstPhase, readPayload);
         metrics.AcceptGubbPayload(1, secondPhase.Length, secondPhase, readPayload);
+        metrics.AcceptGubbPayload(1, lastPhase.Length, lastPhase, readPayload);
         metrics.AcceptGubbPayload(2, stylePayload.Length, stylePayload, readPayload);
 
         GubbWorkReport work = metrics.SnapshotGubb();
@@ -42,11 +45,11 @@ public sealed class CaptureMetricsTests
         GubbStyleReport style = work.Style;
 
         Assert.That(work.Status, Is.EqualTo("available"));
-        Assert.That(work.PhaseEvents, Is.EqualTo(2));
+        Assert.That(work.PhaseEvents, Is.EqualTo(3));
         Assert.That(work.StylePassEvents, Is.EqualTo(1));
         Assert.That(work.Phases, Has.Length.EqualTo(1));
-        Assert.That(phase.Count, Is.EqualTo(2));
-        Assert.That(phase.TotalSeconds, Is.EqualTo(6));
+        Assert.That(phase.Count, Is.EqualTo(3));
+        Assert.That(phase.TotalSeconds, Is.EqualTo(7));
         Assert.That(phase.MaximumSeconds, Is.EqualTo(4));
         Assert.That(phase.MaximumDepth, Is.EqualTo(7));
         Assert.That(phase.NestedTotalsAreAdditive, Is.False);
