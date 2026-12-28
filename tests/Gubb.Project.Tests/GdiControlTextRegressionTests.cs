@@ -950,6 +950,97 @@ public sealed class GdiControlTextRegressionTests
 
     [Test]
     [Platform("Win")]
+    public void GdiTextEditorFailureRestoresTheDcBeforeAWrappedSiblingReplay()
+    {
+        const int width = 240, height = 100;
+        const uint background = 0x00102030;
+        const string failureText = "Failure";
+        const string wrappedText = "Wrapped editor replay stays visible";
+        var ordinaryInk = new RgbaColor(245, 245, 245, 255);
+        var selectedInk = new RgbColor(40, 220, 80);
+        var selection = new RgbColor(30, 90, 180);
+        var families = new GdiFontFamilyResolver();
+        var siblingControl = new LogicalBounds(120, 8, 100, 84);
+        var editorBounds = new LogicalBounds(4, 4, 90, 76);
+
+        uint[] actual = Render(failFirst: true);
+        uint[] expected = Render(failFirst: false);
+
+        Assert.That(actual, Is.EqualTo(expected),
+            "A wrapped editor on a sibling control must match an independent GDI reference at its own origin.");
+        Assert.That(actual, Does.Contain(ToPixel(selectedInk)),
+            "The sibling editor must paint visible selected Latin glyph ink.");
+
+        uint[] Render(bool failFirst)
+        {
+            using var surface = new GdiTextProofSurface("Arial", 20, FontWeight.Normal, 96, width, height);
+            surface.FillPixels(0, 0, width, height, background);
+            using var renderer = new GdiRenderSession(0);
+            var provider = new GdiTextShapingProvider(surface.DeviceContext, families);
+            using var preparation = new TextPreparation(provider);
+            TextEditorGeometry wrappedGeometry = preparation.PrepareEditor(
+                wrappedText, 20, 90, wrap: true, fontFamily: "Arial");
+            Assert.That(wrappedGeometry.Lines.Count, Is.GreaterThan(1), "The sibling editor must wrap its text.");
+
+            TextEditorGeometry? failureGeometry = null;
+            if (failFirst)
+            {
+                TextEditorGeometry prepared = preparation.PrepareEditor(
+                    failureText, 20, 100, wrap: false, fontFamily: "Arial");
+                TextEditorLineGeometry line = prepared.Lines.Single();
+                PreparedGlyph[] glyphs = line.Glyphs.ToArray();
+                int firstVisible = Array.FindIndex(glyphs, glyph => glyph.HasGlyph);
+                Assert.That(firstVisible, Is.GreaterThanOrEqualTo(0), "The Latin failure word must contain visible glyphs.");
+                PreparedGlyph visibleGlyph = glyphs[firstVisible];
+                Assert.That(visibleGlyph.Index >> 16, Is.GreaterThan(0),
+                    "The prepared visible glyph must carry a retained SCRIPT_ANALYSIS identity.");
+                glyphs[firstVisible] = visibleGlyph with { Index = visibleGlyph.Index & 0xffff };
+                var invalidLine = new TextEditorLineGeometry(line.Start, line.End, line.BreakEnd,
+                    line.Baseline, line.Width, line.Boundaries, line.Positions, glyphs,
+                    line.LogicalLineIndex, line.CanSearchVisibleGlyphRange);
+                failureGeometry = new TextEditorGeometry(prepared.FontSize, prepared.LineHeight,
+                    prepared.CellWidth, [invalidLine]);
+            }
+
+            using var context = new GdiDrawingContext(surface.DeviceContext, 96,
+                new NativeMethods.Rect { Right = width, Bottom = height }, families, renderer, provider,
+                viewport: new LogicalBounds(0, 0, width, height));
+            int baselineSave = NativeMethods.SaveDC(surface.DeviceContext);
+            Assert.That(baselineSave, Is.GreaterThan(0), "The proof DC must accept a baseline depth probe.");
+            Assert.That(NativeMethods.RestoreDC(surface.DeviceContext, baselineSave), Is.True,
+                "The baseline depth probe must restore the proof DC.");
+
+            if (failFirst)
+            {
+                var failureControl = new LogicalBounds(8, 8, 108, 32);
+                using (context.BeginControl(failureControl))
+                {
+                    InvalidOperationException failure = Assert.Throws<InvalidOperationException>(() =>
+                        context.DrawTextEditor(failureGeometry!, failureText, 0, 0, 0, 0, ordinaryInk,
+                            selection, new LogicalBounds(4, 4, 100, 24), hasFocus: false,
+                            highlightingSnapshot: null, caretVisualLine: -1, selectedForeground: null,
+                            caretColour: default, caretWidth: 0))!;
+                    Assert.That(failure.Message,
+                        Is.EqualTo("A native glyph has no retained SCRIPT_ANALYSIS identity."));
+                }
+            }
+
+            using (context.BeginControl(siblingControl))
+                context.DrawTextEditor(wrappedGeometry, wrappedText, 0, 7, 0, 0, ordinaryInk,
+                    selection, editorBounds, hasFocus: false, highlightingSnapshot: null,
+                    caretVisualLine: -1, selectedForeground: selectedInk, caretColour: default, caretWidth: 0);
+
+            int replaySave = NativeMethods.SaveDC(surface.DeviceContext);
+            Assert.That(replaySave, Is.EqualTo(baselineSave),
+                "The failure and sibling replay must leave the baseline SaveDC depth.");
+            Assert.That(NativeMethods.RestoreDC(surface.DeviceContext, replaySave), Is.True,
+                "The post-replay depth probe must restore the proof DC.");
+            return surface.ReadPixels();
+        }
+    }
+
+    [Test]
+    [Platform("Win")]
     public void GdiTextEditorSelectsTheTrailingPixelAfterAZeroAdvanceCellInBothDirections()
     {
         const string text = "W!";
