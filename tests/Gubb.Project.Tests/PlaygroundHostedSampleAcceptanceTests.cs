@@ -2187,6 +2187,7 @@ public sealed class PlaygroundHostedSampleAcceptanceTests
                 MovePointer(fifthStar.ratingX, fifthStar.ratingY);
                 window.PaintWithOutcome();
                 CustomDrawImage[] previewImages = RatingImages();
+                Assert.That(previewImages, Has.Length.EqualTo(5));
                 Assert.That(previewImages.All(image => ReferenceEquals(image.Image.Source, committedImages[0].Image.Source)), Is.True,
                     $"{backend} hovering the fifth star must preview five filled stars.");
                 Assert.That(rating.Value, Is.EqualTo(3), $"{backend} hover must not commit Rating.Value.");
@@ -2195,7 +2196,8 @@ public sealed class PlaygroundHostedSampleAcceptanceTests
 
                 MovePointer(-10, -10);
                 window.PaintWithOutcome();
-                Assert.That(RatingImages().Select(image => image.Image.Source),
+                CustomDrawImage[] restoredImages = RatingImages();
+                Assert.That(restoredImages.Select(image => image.Image.Source),
                     Is.EqualTo(committedImages.Select(image => image.Image.Source)),
                     $"{backend} leaving the Rating must restore the committed star drawing.");
                 Assert.That(rating.Value, Is.EqualTo(3));
@@ -2414,7 +2416,7 @@ public sealed class PlaygroundHostedSampleAcceptanceTests
                 window.PaintWithOutcome();
                 Assert.That(RatingImages(), Has.Length.LessThanOrEqualTo(80));
             }
-            if (controlCase == "RatingRelease")
+            else if (controlCase == "RatingRelease")
             {
                 SelectPage("rating");
                 Rating rating = UiNode.EnumerateAllElements(root).OfType<Rating>()
@@ -2484,7 +2486,7 @@ public sealed class PlaygroundHostedSampleAcceptanceTests
                 Assert.That(Coordinator().HasNoInputOwner, Is.True);
             }
 
-            if (controlCase == "DataGrid")
+            else if (controlCase == "DataGrid")
             {
                 SelectPage("data-grid");
                 DataGrid grid = UiNode.EnumerateAllElements(root).OfType<DataGrid>()
@@ -2556,7 +2558,7 @@ public sealed class PlaygroundHostedSampleAcceptanceTests
             }
 
             // Drag the lower end to the upper end, then pull it apart again without crossing.
-            if (controlCase == "RangeSlider")
+            else if (controlCase == "RangeSlider")
             {
                 SelectPage("range-slider");
                 RangeSlider range = UiNode.EnumerateAllElements(root).OfType<RangeSlider>()
@@ -2655,7 +2657,7 @@ public sealed class PlaygroundHostedSampleAcceptanceTests
             }
 
             // The primary face is a Save action. The private arrow opens its own menu and returns focus.
-            if (controlCase == "SplitButton")
+            else if (controlCase == "SplitButton")
             {
                 SelectPage("split-button");
                 SplitButton split = UiNode.EnumerateAllElements(root).OfType<SplitButton>()
@@ -2770,7 +2772,7 @@ public sealed class PlaygroundHostedSampleAcceptanceTests
             }
 
             // Clicking the padded Label selects its associated radio; arrows move within that group.
-            if (controlCase == "SegmentedChoice")
+            else if (controlCase == "SegmentedChoice")
             {
                 SelectPage("segmented-choice");
                 RadioButton day = UiNode.EnumerateAllElements(root).OfType<RadioButton>()
@@ -2831,6 +2833,8 @@ public sealed class PlaygroundHostedSampleAcceptanceTests
                 Assert.That(periodChanges, Has.Count.EqualTo(3),
                     $"{backend} the disabled choice must not publish a selection change.");
             }
+            else
+                Assert.Fail($"Unknown combined-theme control selector '{controlCase}'.");
         }
         finally
         {
@@ -2929,6 +2933,101 @@ public sealed class PlaygroundHostedSampleAcceptanceTests
             window?.Dispose();
             context.Dispose();
             if (sample is IDisposable disposable) disposable.Dispose();
+            if (!root.IsDisposed) root.Dispose();
+        }
+    }
+
+    [Test]
+    public void Hosted_rich_text_replaces_scrolled_runs_and_reflows_at_new_width()
+    {
+        string firstLongRun = "LONG-START " + string.Join(' ', Enumerable.Range(0, 32).Select(index => $"first-{index:D2}"));
+        string secondLongRun = string.Join(' ', Enumerable.Range(32, 32).Select(index => $"second-{index:D2}")) + " LONG-END";
+        var view = new RichTextView(
+        [
+            new RichTextRun(firstLongRun, new RgbColor(105, 190, 255)),
+            new RichTextRun(secondLongRun, new RgbColor(255, 195, 95))
+        ]);
+        view.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        view.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(480));
+        view.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(200));
+        view.LocalStyle.Set(StyleProperties.FontSize, 16);
+        var root = new UiRoot();
+        root.AddChild(view);
+        var capture = new CapturedFrameReceipt();
+        var context = new UiContext(new HostedTestNativeContext(600, 320, UiNativeTargetKind.Win32),
+            new UiRendering(new HostedTestRenderFactory(capture)), new UiContextOptions(UiExitMode.Explicit));
+        UiWindow? window = null;
+        try
+        {
+            window = context.OpenWindow(UiContent.Automatic(root), new UiWindowOptions(
+                "Hosted rich text replacement", 600, 320, Frame: UiFrameMode.GubbDrawn));
+            window.PaintWithOutcome();
+
+            ScrollViewport viewport = UiNode.EnumerateAllElements(view).OfType<ScrollViewport>().Single();
+            Assert.That(viewport.MaximumScrollOffsetY, Is.GreaterThan(0),
+                "The long formatted runs must extend below the viewport.");
+            Assert.That(capture.VisibleText, Does.Contain("LONG-START"));
+
+            Assert.That(root.TryGetLayoutBounds(viewport, out LayoutBox viewportLayout), Is.True);
+            double hitX = viewportLayout.BorderBox.X + 12;
+            double hitY = viewportLayout.BorderBox.Y + 12;
+            Assert.That(window.Coordinator!.TryGetActualElementHitPlacement(hitX, hitY,
+                out UiElement? hit, out LogicalBounds hitBounds, out LogicalBounds hitClip, out _,
+                completedLayoutOnly: true), Is.True,
+                "Visible rich text must admit its current retained hit target.");
+            var viewElements = new HashSet<UiElement>(UiNode.EnumerateAllElements(view), ReferenceEqualityComparer.Instance);
+            Assert.That(viewElements.Contains(hit!), Is.True);
+            Assert.That(hitBounds.Contains(hitX, hitY) && hitClip.Contains(hitX, hitY), Is.True);
+
+            double initialOffset = viewport.Offset;
+            window.HandleInput(coordinator => coordinator.PointerWheel(hitX, hitY, 0, -1));
+            window.PaintWithOutcome();
+            Assert.That(viewport.Offset, Is.GreaterThan(initialOffset),
+                "Wheel input over visible rich text must move its paragraph viewport.");
+
+            viewport.ScrollTo(double.MaxValue);
+            window.PaintWithOutcome();
+            Assert.That(viewport.Offset, Is.EqualTo(viewport.MaximumScrollOffsetY),
+                "The long paragraph scroll offset must clamp to its completed range.");
+
+            view.SetRuns([new RichTextRun("CURRENT SHORT"), new RichTextRun(" replacement")]);
+            window.PaintWithOutcome();
+            Assert.That(view.Runs.Select(run => run.Text), Is.EqualTo(new[] { "CURRENT SHORT", " replacement" }));
+            Assert.That(capture.VisibleText, Does.Contain("CURRENT SHORT"));
+            Assert.That(capture.VisibleText, Does.Not.Contain("LONG-START"));
+            Assert.That(capture.VisibleText, Does.Not.Contain("LONG-END"));
+            Assert.That(viewport.MaximumScrollOffsetY, Is.Zero);
+            Assert.That(viewport.Offset, Is.Zero,
+                "Replacing the scrolled paragraph with short runs must clamp its old offset.");
+
+            view.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(240));
+            window.PaintWithOutcome();
+            Assert.That(root.TryGetLayoutBounds(view, out LayoutBox narrowLayout), Is.True);
+            Assert.That(narrowLayout.BorderBox.Width, Is.EqualTo(240));
+            Assert.That(capture.VisibleText, Does.Contain("CURRENT SHORT"));
+            Assert.That(capture.VisibleText, Does.Not.Contain("LONG-START"));
+
+            view.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(480));
+            window.PaintWithOutcome();
+            Assert.That(root.TryGetLayoutBounds(view, out LayoutBox restoredLayout), Is.True);
+            Assert.That(restoredLayout.BorderBox.Width, Is.EqualTo(480));
+            Assert.That(capture.VisibleText, Does.Contain("CURRENT SHORT"));
+            Assert.That(capture.VisibleText, Does.Not.Contain("LONG-END"));
+
+            Assert.That(root.TryGetLayoutBounds(viewport, out LayoutBox restoredViewport), Is.True);
+            hitX = restoredViewport.BorderBox.X + 12;
+            hitY = restoredViewport.BorderBox.Y + 12;
+            Assert.That(window.Coordinator!.TryGetActualElementHitPlacement(hitX, hitY,
+                out UiElement? restoredHit, out LogicalBounds restoredHitBounds, out LogicalBounds restoredHitClip,
+                out _, completedLayoutOnly: true), Is.True);
+            Assert.That(UiNode.EnumerateAllElements(view).Any(element => ReferenceEquals(element, restoredHit)), Is.True);
+            Assert.That(restoredHitBounds.Contains(hitX, hitY) && restoredHitClip.Contains(hitX, hitY), Is.True);
+        }
+        finally
+        {
+            if (window is { State: UiWindowState.Open }) window.RequestClose();
+            window?.Dispose();
+            context.Dispose();
             if (!root.IsDisposed) root.Dispose();
         }
     }
