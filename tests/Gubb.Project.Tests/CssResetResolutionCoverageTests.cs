@@ -90,7 +90,7 @@ internal sealed class CssResetResolutionCoverageTests
         foreach (ResetCase item in Cases)
         {
             CompiledUiRegistry.StyleDefinition definition = registry.Styles[item.Property];
-            Assert.That(parent.TryGetEffectiveStyleBoxed(definition.Property, out IEffectiveStyle parentEffective), Is.True, item.Property);
+            Assert.That(parent.TryGetUnanimatedStyleBoxed(definition.Property, out IEffectiveStyle parentEffective), Is.True, item.Property);
             Assert.That(parentEffective.ValueUntyped, Is.EqualTo(item.ExpectedParentValue), item.Property);
 
             int propertyIndex = Array.IndexOf(Cases, item);
@@ -98,7 +98,7 @@ internal sealed class CssResetResolutionCoverageTests
             {
                 string keyword = keywords[keywordIndex];
                 UiElement target = prepared.Instance.Find<UiElement>($"reset-{propertyIndex}-{keywordIndex}")!;
-                Assert.That(target.TryGetEffectiveStyleBoxed(definition.Property, out IEffectiveStyle effective), Is.True,
+                Assert.That(target.TryGetUnanimatedStyleBoxed(definition.Property, out IEffectiveStyle effective), Is.True,
                     $"{item.Property} {keyword} must publish an effective value.");
                 bool inherits = keyword == "inherit" || keyword == "unset" && definition.Property.Inherited;
                 object? expected = keyword == "initial" || !inherits

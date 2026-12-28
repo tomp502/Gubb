@@ -53,8 +53,17 @@ internal sealed class FlexRowLayoutException : NotSupportedException
         internal static FailureContext Create(string message, UiElement element, string property)
         {
             IStyleProperty? definition = DefinitionFor(property);
-            StyleSource? styleSource = definition is not null && element.TryGetEffectiveStyleBoxed(definition, out var effective)
-                ? effective.Source : null;
+            StyleSource? styleSource = null;
+            if (definition is not null)
+            {
+                if (ReferenceEquals(definition, StyleProperties.BorderRadius))
+                {
+                    if (element.TryGetEffectiveStyle(StyleProperties.BorderRadius, out EffectiveStyle<double> radius))
+                        styleSource = radius.Source;
+                }
+                else if (element.TryGetUnanimatedStyleBoxed(definition, out IEffectiveStyle effective))
+                    styleSource = effective.Source;
+            }
             var path = new List<int>();
             UiNode? current = element;
             while (current?.Parent is UiElement parent)

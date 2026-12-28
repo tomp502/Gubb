@@ -331,7 +331,7 @@ public sealed class StyleResolver
                 if (!ReferenceEquals(property, LayoutProperties.Display))
                     return null;
                 if (stagedDisplayByElement.TryGetValue(parent, out IEffectiveStyle? staged)) return staged;
-                return TryGetUnderlying(parent, LayoutProperties.Display, out IEffectiveStyle stored) ? stored : null;
+                return parent.TryGetUnanimatedStyleBoxed(LayoutProperties.Display, out IEffectiveStyle stored) ? stored : null;
             }
             IEffectiveStyle stagedDisplay = ResolveWithDeferred(element, LayoutProperties.Display, true,
                 winners, custom, budgets, ref shorthandResults, displayDiagnostics,
@@ -341,7 +341,7 @@ public sealed class StyleResolver
                 displayDiagnostics, displayDiagnosticsTruncated));
 
             IEffectiveStyle priorDisplay = default!;
-            bool hadPriorDisplay = TryGetUnderlying(element, LayoutProperties.Display, out priorDisplay);
+            bool hadPriorDisplay = element.TryGetUnanimatedStyleBoxed(LayoutProperties.Display, out priorDisplay!);
             if (Equals(stagedDisplay.ValueUntyped, LayoutDisplay.None))
             {
                 if (!previousWasParticipating || !hadPriorDisplay || !Equals(priorDisplay.ValueUntyped, LayoutDisplay.None))
@@ -718,7 +718,7 @@ public sealed class StyleResolver
             bool effectiveStyleChanged = false;
             IEffectiveStyle? previousDisplay = null;
             bool hadPreviousDisplay = node is UiElement displayElementBefore &&
-                TryGetUnderlying(displayElementBefore, LayoutProperties.Display, out previousDisplay);
+                displayElementBefore.TryGetUnanimatedStyleBoxed(LayoutProperties.Display, out previousDisplay!);
             object? previousDisplayValue = previousDisplay?.ValueUntyped;
             Dictionary<IStyleProperty, PropertyStyleSnapshot>? stagedProperties = null;
             passTiming?.SetStage(UiBenchmarkTrace.StylePassStage.ResolvePublish);
@@ -742,7 +742,7 @@ public sealed class StyleResolver
                 IEffectiveStyle? previous = null;
                 if (fixedEffect is null or StyleEffect.Layout || resolvePendingElements)
                 {
-                    if (node is UiElement previousElement && TryGetUnderlying(previousElement, property, out var oldElement)) previous = oldElement;
+                    if (node is UiElement previousElement && previousElement.TryGetUnanimatedStyleBoxed(property, out var oldElement)) previous = oldElement;
                     else if (node is UiText previousText && previousText.TryGetEffectiveStyleBoxed(property, out var oldText)) previous = oldText;
                 }
                 var hadPrevious = previous is not null;
@@ -769,7 +769,7 @@ public sealed class StyleResolver
                 if (ReferenceEquals(node, requestedRegion) && regionInputsStable)
                 {
                     IEffectiveStyle? priorStyle = node is UiElement regionElement &&
-                        TryGetUnderlying(regionElement, property, out IEffectiveStyle prior) ? prior : null;
+                        regionElement.TryGetUnanimatedStyleBoxed(property, out IEffectiveStyle prior) ? prior : null;
                     object? priorValue = priorStyle?.ValueUntyped;
                     object? resolvedValue = resolved.ValueUntyped;
                     if (priorStyle is null ||
@@ -804,7 +804,7 @@ public sealed class StyleResolver
                         {
                             UiElement? parentInput = GetRequiredParent(node, property, hasCandidate, currentCandidate);
                             IEffectiveStyle? parentOutput = null;
-                            if (parentInput is not null && TryGetUnderlying(parentInput, property, out IEffectiveStyle capturedParentOutput))
+                            if (parentInput is not null && parentInput.TryGetUnanimatedStyleBoxed(property, out IEffectiveStyle capturedParentOutput))
                                 parentOutput = capturedParentOutput;
                             double? elementFontSize = null;
                             double? rootFontSize = null;
@@ -1056,7 +1056,7 @@ public sealed class StyleResolver
             if (pendingElements is null || pendingSubtree) nodes.Add(node);
             if (node is UiElement currentElement)
             {
-                if (!TryGetUnderlying(currentElement, LayoutProperties.Display, out IEffectiveStyle display))
+                if (!currentElement.TryGetUnanimatedStyleBoxed(LayoutProperties.Display, out IEffectiveStyle display))
                 { nodes = null; return false; }
                 if (!Equals(display.ValueUntyped, LayoutDisplay.None))
                     for (int index = node.InternalChildren.Count - 1; index >= 0; index--)
@@ -1084,7 +1084,7 @@ public sealed class StyleResolver
                 ? prior.OwnerThreadId == current.OwnerThreadId && prior.Attachment == current.AttachmentVersion &&
                     ReferenceEquals(prior.Parent, current.Parent) && prior.ParentLinkRevision == current.ParentLinkRevision
                 : HasSameNodeStamp(current, prior) && prior.LocalStyleRevision == current.LocalStyle.Revision;
-            if (!samePath || !TryGetUnderlying(current, LayoutProperties.Display, out IEffectiveStyle display) ||
+            if (!samePath || !current.TryGetUnanimatedStyleBoxed(LayoutProperties.Display, out IEffectiveStyle display) ||
                 Equals(display.ValueUntyped, LayoutDisplay.None)) return false;
             if (ReferenceEquals(current, root)) return true;
             isRegion = false;
@@ -1183,7 +1183,7 @@ public sealed class StyleResolver
                 !HasSameNodeStamp(node, prior) ||
                 node is UiElement element && (element.LocalStyle.Revision != prior.LocalStyleRevision ||
                     work.StagedDisplay is not { } display ||
-                    !TryGetUnderlying(element, LayoutProperties.Display, out IEffectiveStyle currentDisplay) ||
+                    !element.TryGetUnanimatedStyleBoxed(LayoutProperties.Display, out IEffectiveStyle currentDisplay) ||
                     !Equals(display.ValueUntyped, currentDisplay.ValueUntyped)))
                 return false;
         }
@@ -1250,7 +1250,7 @@ public sealed class StyleResolver
         }
         IEffectiveStyle? current = node switch
         {
-            UiElement element when TryGetUnderlying(element, property, out IEffectiveStyle value) => value,
+            UiElement element when element.TryGetUnanimatedStyleBoxed(property, out IEffectiveStyle value) => value,
             UiText text when text.TryGetEffectiveStyleBoxed(property, out IEffectiveStyle value) => value,
             _ => null
         };
@@ -1259,7 +1259,7 @@ public sealed class StyleResolver
         if (!ReferenceEquals(requiredParent, prior.ParentInput)) return false;
         if (requiredParent is not null)
         {
-            if (!TryGetUnderlying(requiredParent, property, out IEffectiveStyle currentParent) || prior.ParentOutput is null ||
+            if (!requiredParent.TryGetUnanimatedStyleBoxed(property, out IEffectiveStyle currentParent) || prior.ParentOutput is null ||
                 !Equals(currentParent.ValueUntyped, prior.ParentOutput.ValueUntyped) || currentParent.Source != prior.ParentOutput.Source)
                 return false;
             if (requiredParent is UiElement parentElement && property is StyleProperty<double> marginProperty &&
@@ -1323,7 +1323,7 @@ public sealed class StyleResolver
             {
                 bool hasStyle = node switch
                 {
-                    UiElement element => element.TryGetEffectiveStyleBoxed(item.Property, out _),
+                    UiElement element => element.TryGetUnanimatedStyleBoxed(item.Property, out _),
                     UiText text => text.TryGetEffectiveStyleBoxed(item.Property, out _),
                     _ => false
                 };
@@ -1495,7 +1495,7 @@ public sealed class StyleResolver
         if (property.Inherited && text.Parent is UiElement parent)
         {
             IEffectiveStyle? inherited = parentStyle?.Invoke(parent, property);
-            if (inherited is null && parentStyle is null && TryGetUnderlying(parent, property, out IEffectiveStyle stored))
+            if (inherited is null && parentStyle is null && parent.TryGetUnanimatedStyleBoxed(property, out IEffectiveStyle stored))
                 inherited = stored;
             if (inherited is { } effective)
                 return property.MakeEffective(effective.ValueUntyped, new StyleSource(StyleOrigin.Inherited, InheritedFrom: parent));
@@ -1628,7 +1628,7 @@ public sealed class StyleResolver
     {
         for (UiElement? ancestor = element.Parent; ancestor is not null; ancestor = ancestor.Parent)
         {
-            if (!TryGetUnderlying(ancestor, LayoutProperties.ContainerType, out IEffectiveStyle type) ||
+            if (!ancestor.TryGetUnanimatedStyleBoxed(LayoutProperties.ContainerType, out IEffectiveStyle type) ||
                 !Equals(type.ValueUntyped, LayoutContainerType.InlineSize))
                 continue;
 
@@ -1951,7 +1951,7 @@ public sealed class StyleResolver
                 IEffectiveStyle? inherited = null;
                 if (parentStyle is not null)
                     inherited = parentStyle(parent, property);
-                else if (TryGetUnderlying(parent, property, out IEffectiveStyle stored))
+                else if (parent.TryGetUnanimatedStyleBoxed(property, out IEffectiveStyle stored))
                     inherited = stored;
 
                 if (inherited is { } effective)
@@ -2320,7 +2320,7 @@ public sealed class StyleResolver
         {
             if (parentStyle?.Invoke(parent, property) is { } stagedParent)
             { parentEffective = stagedParent; hasParent = true; }
-            else if (parentStyle is null && TryGetUnderlying(parent, property, out parentEffective)) hasParent = true;
+            else if (parentStyle is null && parent.TryGetUnanimatedStyleBoxed(property, out parentEffective)) hasParent = true;
         }
         var parentValue = hasParent ? parentEffective.ValueUntyped : null;
 
@@ -2337,13 +2337,6 @@ public sealed class StyleResolver
         else { value = property.InitialBoxed; source = new StyleSource(StyleOrigin.Initial); }
         return MakeEffective(element, property, value!, source, elementFontSize, rootFontSize, updateAutoMargin);
     }
-
-    private static bool TryGetUnderlying(UiElement element, IStyleProperty property, out IEffectiveStyle value) =>
-        ReferenceEquals(property, StyleProperties.BorderRadius) ||
-        StyleProperties.GetBorderRadiusCornerIndex(property) >= 0 ||
-        ReferenceEquals(property, StyleProperties.BackgroundColor)
-            ? element.TryGetUnanimatedStyleBoxed(property, out value)
-            : element.TryGetEffectiveStyleBoxed(property, out value);
 
     private static bool HasResolvedBorderRadius(UiElement element)
     {

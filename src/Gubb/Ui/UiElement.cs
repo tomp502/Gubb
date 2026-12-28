@@ -1115,7 +1115,19 @@ public class UiElement : UiNode
         }
         if (_effective.TryGetValue(property, out var value))
         {
-            if (value is EffectiveStyle<T> typedStyle) { style = typedStyle; return true; }
+            if (value is EffectiveStyle<T> typedStyle)
+            {
+                if (typedStyle.Source.Origin == StyleOrigin.Inherited &&
+                    TryGetInheritedPresentation(property, typedStyle, borderColorIndex,
+                    out EffectiveStyle<T> presented))
+                {
+                    style = presented;
+                    return true;
+                }
+
+                style = typedStyle;
+                return true;
+            }
             style = new EffectiveStyle<T>((T)value.ValueUntyped!, value.Source);
             return true;
         }
@@ -1141,49 +1153,24 @@ public class UiElement : UiNode
         style = default; return false;
     }
 
-    internal bool TryGetEffectiveStyleBoxed(object property, out IEffectiveStyle value)
+    private bool TryGetInheritedPresentation<T>(StyleProperty<T> property, EffectiveStyle<T> stored,
+        int borderColorIndex, out EffectiveStyle<T> presented)
     {
-        if (ReferenceEquals(property, StyleProperties.BorderRadius))
-        {
-            if (TryGetUniformBorderRadius(animated: true, out EffectiveStyle<double> radius))
-            { value = radius; return true; }
-            value = default!;
-            return false;
-        }
-        int radiusIndex = GetBorderRadiusCornerIndex(property);
-        if (radiusIndex >= 0 && LocalStyle.TryGet((StyleProperty<double>)property, out double localRadius))
-        { value = new EffectiveStyle<double>(localRadius, new StyleSource(StyleOrigin.Local)); return true; }
-        if (radiusIndex >= 0 && _radiusPresentations[radiusIndex] is { } radiusPresentation)
-        { value = radiusPresentation; return true; }
-        int borderColorIndex = property is IStyleProperty styleProperty ? GetBorderColorIndex(styleProperty) : -1;
-        if (borderColorIndex >= 0 && LocalStyle.TryGet((StyleProperty<RgbaColor?>)property, out RgbaColor? localBorderColor))
-        { value = new EffectiveStyle<RgbaColor?>(localBorderColor, new StyleSource(StyleOrigin.Local)); return true; }
-        if (borderColorIndex >= 0 && _additionalTransitionState?.BorderColorPresentations[borderColorIndex] is { } borderColorPresentation)
-        { value = borderColorPresentation; return true; }
-        if (ReferenceEquals(property, StyleProperties.BackgroundColor) && LocalStyle.TryGet(StyleProperties.BackgroundColor, out RgbaColor? localBackground))
-        { value = new EffectiveStyle<RgbaColor?>(localBackground, new StyleSource(StyleOrigin.Local)); return true; }
-        if (ReferenceEquals(property, StyleProperties.BackgroundColor) && _backgroundPresentation is { } background)
-        { value = background; return true; }
-        if (ReferenceEquals(property, StyleProperties.BoxShadow) && LocalStyle.TryGet(StyleProperties.BoxShadow, out BoxShadow? localShadow))
-        { value = new EffectiveStyle<BoxShadow?>(localShadow, new StyleSource(StyleOrigin.Local)); return true; }
-        if (ReferenceEquals(property, StyleProperties.BoxShadow) && _additionalTransitionState?.BoxShadowPresentation is { } shadowPresentation)
-        { value = shadowPresentation; return true; }
-        if (ReferenceEquals(property, StyleProperties.Opacity) && LocalStyle.TryGet(StyleProperties.Opacity, out double localOpacity))
-        { value = new EffectiveStyle<double>(localOpacity, new StyleSource(StyleOrigin.Local)); return true; }
-        if (ReferenceEquals(property, StyleProperties.Opacity) && _additionalTransitionState?.OpacityPresentation is { } opacityPresentation)
-        { value = opacityPresentation; return true; }
-        if (ReferenceEquals(property, StyleProperties.Transform) && LocalStyle.TryGet(StyleProperties.Transform, out TransformList localTransform))
-        {
-            value = new EffectiveStyle<TransformList>(localTransform, new StyleSource(StyleOrigin.Local));
-            return true;
-        }
-        if (ReferenceEquals(property, StyleProperties.Transform) && _additionalTransitionState?.TransformPresentation is { } transformPresentation)
-        {
-            value = transformPresentation;
-            return true;
-        }
-        return TryGetUnanimatedStyleBoxed(property, out value);
+        presented = default;
+        if (stored.Source.InheritedFrom is not UiElement parent ||
+            !ReferenceEquals(Parent, parent)) return false;
+
+        bool isPresentationProperty = borderColorIndex >= 0 ||
+            ReferenceEquals(property, StyleProperties.BoxShadow) ||
+            ReferenceEquals(property, StyleProperties.Opacity) ||
+            ReferenceEquals(property, StyleProperties.Transform);
+        if (!isPresentationProperty || !parent._effective.ContainsKey(property)) return false;
+
+        if (!parent.TryGetEffectiveStyle(property, out EffectiveStyle<T> parentPresentation)) return false;
+        presented = new EffectiveStyle<T>(parentPresentation.Value, stored.Source);
+        return true;
     }
+
     internal bool TryGetUnanimatedStyleBoxed(object property, out IEffectiveStyle value)
     {
         if (ReferenceEquals(property, StyleProperties.BorderRadius))
