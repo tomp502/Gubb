@@ -56,6 +56,7 @@ public sealed class BenchmarkWorkflowTests
     [TestCase("editor-edit-wrapped")]
     [TestCase("css-paint")]
     [TestCase("svg-icon")]
+    [TestCase("pointer-move")]
     public void WorkloadRouteAcceptsControlWorkloadsWithoutCallerEnvironmentSetup(string operation)
     {
         bool valid = PerformanceWorkload.TryRead(

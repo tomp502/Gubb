@@ -3,6 +3,7 @@ using System.Security.Cryptography;
 using Gubb.Assets;
 using Gubb.Controls;
 using Gubb.Drawing;
+using Gubb.Layout;
 using Gubb.FrameworkOperations;
 using Gubb.Styling;
 using Gubb.Ui;
@@ -99,7 +100,7 @@ public sealed class FrameworkControlCaptureBenchmark
     public void RunFrameworkWorkloadInReleaseBatches()
     {
         string operation = Environment.GetEnvironmentVariable("GUBB_FRAMEWORK_WORKLOAD_OPERATION") ??
-            throw new InvalidOperationException("Set GUBB_FRAMEWORK_WORKLOAD_OPERATION to grid-scroll, editor-edit, editor-edit-wrapped, css-paint or svg-icon.");
+            throw new InvalidOperationException("Set GUBB_FRAMEWORK_WORKLOAD_OPERATION to grid-scroll, editor-edit, editor-edit-wrapped, css-paint, svg-icon or pointer-move.");
         string outputPath = Environment.GetEnvironmentVariable("GUBB_FRAMEWORK_WORKLOAD_OUTPUT") ??
             throw new InvalidOperationException("Set GUBB_FRAMEWORK_WORKLOAD_OUTPUT to a fresh JSON path.");
         int count = ReadPositive("GUBB_FRAMEWORK_WORKLOAD_COUNT", 24);
@@ -115,6 +116,7 @@ public sealed class FrameworkControlCaptureBenchmark
             "editor-edit-wrapped" => FrameworkEditorEditBenchmark.RunWrappedEditorWorkload(count, warmup, repeats),
             "css-paint" => FrameworkCssPaintBenchmark.Run(count, warmup, repeats),
             "svg-icon" => FrameworkSvgIconBenchmark.Run(count, warmup, repeats),
+            "pointer-move" => FrameworkPointerMoveBenchmark.Run(count, warmup, repeats),
             _ => throw new ArgumentException($"Unsupported framework workload operation '{operation}'.")
         };
         var report = new
@@ -265,5 +267,97 @@ internal static class FrameworkSvgIconBenchmark
             directory = directory.Parent;
         if (directory is null) throw new DirectoryNotFoundException("Could not locate Gubb.slnx for the SVG workload.");
         return File.ReadAllBytes(Path.Combine(directory.FullName, "src", "Gubb", "Themes", "Assets", "Tabler", "squares.svg"));
+    }
+}
+
+internal static class FrameworkPointerMoveBenchmark
+{
+    internal static IReadOnlyList<FrameworkWorkloadOperation> Run(int count, int warmup, int repeats)
+    {
+        var operations = new List<FrameworkWorkloadOperation>(6);
+        foreach (int controlCount in new[] { 16, 512 })
+        {
+            AddCase(controlCount, "same-hit-unfocused", keyboardFocused: false, siblingCrossing: false,
+                count, warmup, repeats, operations);
+            AddCase(controlCount, "same-hit-focused", keyboardFocused: true, siblingCrossing: false,
+                count, warmup, repeats, operations);
+            AddCase(controlCount, "sibling-crossing", keyboardFocused: false, siblingCrossing: true,
+                count, warmup, repeats, operations);
+        }
+
+        return operations;
+    }
+
+    private static void AddCase(int controlCount, string caseName, bool keyboardFocused, bool siblingCrossing,
+        int count, int warmup, int repeats, List<FrameworkWorkloadOperation> operations)
+    {
+        using SubtreeLayoutCoverageTests.PointerMoveFixture fixture =
+            SubtreeLayoutCoverageTests.PointerMoveFixture.Create(controlCount, new LogicalBounds(0, 0, 200, 200));
+        if (keyboardFocused)
+        {
+            fixture.Coordinator.SetKeyboardFocus(true);
+            if (!fixture.Coordinator.SetKeyboardTarget(fixture.Buttons[0]))
+                throw new InvalidOperationException("The pointer-move workload could not focus its first button.");
+        }
+
+        var points = siblingCrossing
+            ? new[] { fixture.Point(fixture.Buttons[1], 0.25, 0.5), fixture.Point(fixture.Buttons[0], 0.75, 0.5) }
+            : new[]
+            {
+                fixture.Point(fixture.Buttons[0], 0.25, 0.5),
+                fixture.Point(fixture.Buttons[0], 0.5, 0.5),
+                fixture.Point(fixture.Buttons[0], 0.75, 0.5)
+            };
+        int pointIndex = 0;
+        var lastPoint = points[^1];
+        fixture.Coordinator.PointerMoved(lastPoint.X, lastPoint.Y);
+
+        operations.Add(Measure($"pointer-move-{controlCount}-{caseName}",
+            $"Move across {caseName} points in a {controlCount}-button tree.", count, warmup, repeats,
+            index =>
+            {
+                pointIndex = index;
+                var point = points[index % points.Length];
+                lastPoint = point;
+                fixture.Coordinator.PointerMoved(point.X, point.Y);
+            },
+            index =>
+            {
+                var point = points[index % points.Length];
+                VerifyHover(fixture, fixture.Buttons[point.ButtonIndex], keyboardFocused);
+            },
+            () => $"hovered={fixture.Buttons[lastPoint.ButtonIndex].IsHovered};keyboard-focus={fixture.Coordinator.HasKeyboardFocus};button={lastPoint.ButtonIndex};point={pointIndex % points.Length}"));
+
+        VerifyClick(fixture, fixture.Buttons[lastPoint.ButtonIndex], (lastPoint.X, lastPoint.Y));
+    }
+
+    private static FrameworkWorkloadOperation Measure(string name, string description, int count, int warmup,
+        int repeats, Action<int> apply, Action<int> verify, Func<string> result) =>
+        new(name, description, FrameworkControlCaptureBenchmark.RunOperationBatches(
+            count, warmup, repeats, null, apply, verify, result));
+
+    private static void VerifyHover(SubtreeLayoutCoverageTests.PointerMoveFixture fixture,
+        Button expected, bool expectedKeyboardFocus)
+    {
+        if (fixture.Coordinator.HasKeyboardFocus != expectedKeyboardFocus)
+            throw new InvalidOperationException($"PointerMoved changed keyboard focus to {fixture.Coordinator.HasKeyboardFocus}.");
+        if (!expected.IsHovered || fixture.Buttons.Any(button =>
+            !ReferenceEquals(button, expected) && button.IsHovered))
+            throw new InvalidOperationException($"PointerMoved did not leave only button {Array.IndexOf(fixture.Buttons, expected)} hovered.");
+    }
+
+    private static void VerifyClick(SubtreeLayoutCoverageTests.PointerMoveFixture fixture,
+        Button expected, (double X, double Y) point)
+    {
+        int expectedClicks = 0;
+        int otherClicks = 0;
+        Button other = ReferenceEquals(expected, fixture.Buttons[0]) ? fixture.Buttons[1] : fixture.Buttons[0];
+        expected.Click += (_, _) => expectedClicks++;
+        other.Click += (_, _) => otherClicks++;
+        if (!fixture.Coordinator.PointerPressed(point.X, point.Y))
+            throw new InvalidOperationException("The pointer-move workload could not press its final hovered button.");
+        fixture.Coordinator.PointerReleased(point.X, point.Y);
+        if (expectedClicks != 1 || otherClicks != 0)
+            throw new InvalidOperationException($"The final pointer click reached its expected button {expectedClicks} times and the adjacent button {otherClicks} times.");
     }
 }

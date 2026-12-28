@@ -2794,6 +2794,88 @@ public sealed partial class ShippingBillingBindingAcceptanceTests
     }
 
     [Test]
+    public void File_picker_row_double_click_cancels_movement_without_changing_keyboard_focus()
+    {
+        DirectoryInfo directory = Directory.CreateTempSubdirectory("gubb-picker-double-click-movement-");
+        string path = Path.Combine(directory.FullName, "a.txt");
+        File.WriteAllText(path, "alpha");
+
+        try
+        {
+            RunActualForm((UiForm)CreateOwnerFixture(), owner =>
+            {
+                Assert.That(owner.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
+                ValueTask<UiFilePickerResult> operation = owner.PickFileAsync(
+                    new UiFilePickerOptions(UiFilePickerMode.Open, startingDirectory: directory.FullName));
+                (UiWindow child, _) = GetCurrentPickerChild(owner);
+
+                try
+                {
+                    UiFileBrowser browser = UiNode.EnumerateAllElements(child.Content.Root)
+                        .OfType<UiFileBrowser>().Single();
+                    ListBox list = UiNode.EnumerateAllElements(child.Content.Root).OfType<ListBox>().Single();
+                    DrainPickerUntil(child, () => browser.CurrentDirectory == directory.FullName &&
+                        !browser.NavigationPending && list.Items.Any(item => item.Text == "a.txt"));
+
+                    ListItem item = list.Items.Single(candidate => candidate.Text == "a.txt");
+                    Button row = list.Row(item)!;
+                    Assert.That(child.Content.Root.TryGetLayoutBounds(row, out LayoutBox rowBounds), Is.True);
+                    Assert.That(rowBounds.BorderBox.Width, Is.GreaterThan(18),
+                        "The nine-unit excursion stays inside the same wide file row.");
+                    double x = rowBounds.BorderBox.X + rowBounds.BorderBox.Width / 2;
+                    double y = rowBounds.BorderBox.Y + rowBounds.BorderBox.Height / 2;
+                    double outsideX = rowBounds.BorderBox.Right + 1;
+                    Assert.That(rowBounds.BorderBox.Contains(outsideX, y), Is.False);
+
+                    ControlCoordinator coordinator = child.Coordinator!;
+                    ClickPickerRow(child, list, item);
+                    var focus = child.CapturePickerInputFocus();
+                    Assert.That(ReferenceEquals(focus.Control, row), Is.True,
+                        "The first row click leaves keyboard focus on that row.");
+
+                    coordinator.PointerMoved(x + 9, y);
+                    coordinator.PointerMoved(x, y);
+                    Assert.That(child.CapturePickerInputFocus(), Is.EqualTo(focus),
+                        "A same-row excursion does not change keyboard focus.");
+                    ClickPickerRow(child, list, item);
+                    Assert.That(operation.IsCompleted, Is.False,
+                        "The click after a nine-unit same-row excursion starts a new pair.");
+
+                    coordinator.PointerMoved(outsideX, y);
+                    coordinator.PointerMoved(x, y);
+                    Assert.That(child.CapturePickerInputFocus(), Is.EqualTo(focus),
+                        "Leaving and returning to the row does not change keyboard focus.");
+                    ClickPickerRow(child, list, item);
+                    Assert.That(operation.IsCompleted, Is.False,
+                        "Returning to the row does not revive the cancelled pair.");
+
+                    Assert.That(coordinator.PointerPressed(x, y), Is.True,
+                        "The valid second pair is pressed on the row.");
+                    coordinator.PointerMoved(x + 7, y);
+                    coordinator.PointerReleased(x + 7, y);
+                    DrainPickerUntil(child, () => operation.IsCompleted);
+
+                    UiFilePickerResult result = operation.Result;
+                    Assert.That(result.Status, Is.EqualTo(UiFilePickerStatus.Selected));
+                    Assert.That(result.Path, Is.EqualTo(path));
+                    Assert.That(child.State, Is.EqualTo(UiWindowState.Closed),
+                        "The fresh within-tolerance pair completes the picker once and retires its child.");
+                    Assert.That(owner.IsOwnerModalInputBlocked, Is.False);
+                }
+                finally
+                {
+                    if (child.State == UiWindowState.Open) Close(child);
+                    if (owner.State == UiWindowState.Open) Close(owner);
+                }
+            });
+        }
+        finally
+        {
+            directory.Delete(recursive: true);
+        }
+    }
+
+    [Test]
     public void PickFilesAsync_filters_and_navigates_live_selection_then_validates_and_returns_display_order()
     {
         DirectoryInfo directory = Directory.CreateTempSubdirectory("gubb-multiple-picker-");

@@ -1064,23 +1064,10 @@ public sealed class SubtreeLayoutCoverageTests
         const int largeControlCount = 512;
         var viewport = new LogicalBounds(0, 0, 200, 200);
 
-        (UiRoot Root, ControlCoordinator Coordinator, Button[] Buttons) CreateAllocationFixture(int count)
-        {
-            var root = new UiRoot();
-            Button[] buttons = Enumerable.Range(0, count)
-                .Select(index => CreateHoverButton($"hover-{index}")).ToArray();
-            foreach (Button button in buttons) root.AddChild(button);
-            var coordinator = new ControlCoordinator(root, static () => { }, PrepareText);
-            coordinator.Update(viewport);
-            return (root, coordinator, buttons);
-        }
-
-        var small = CreateAllocationFixture(smallControlCount);
-        var large = CreateAllocationFixture(largeControlCount);
-        using (small.Root)
-        using (small.Coordinator)
-        using (large.Root)
-        using (large.Coordinator)
+        PointerMoveFixture small = PointerMoveFixture.Create(smallControlCount, viewport);
+        PointerMoveFixture large = PointerMoveFixture.Create(largeControlCount, viewport);
+        using (small)
+        using (large)
         {
             LogicalBounds smallFirst = Layout(small.Root, small.Buttons[0]).BorderBox;
             LogicalBounds smallSecond = Layout(small.Root, small.Buttons[1]).BorderBox;
@@ -2443,5 +2430,46 @@ public sealed class SubtreeLayoutCoverageTests
     {
         Assert.That(control.TryGetEffectiveStyle(StyleProperties.BackgroundColor, out EffectiveStyle<RgbaColor?> value), Is.True);
         Assert.That(value.Value, Is.EqualTo(expected));
+    }
+
+    internal sealed class PointerMoveFixture : IDisposable
+    {
+        private PointerMoveFixture(UiRoot root, ControlCoordinator coordinator, Button[] buttons)
+        {
+            Root = root;
+            Coordinator = coordinator;
+            Buttons = buttons;
+        }
+
+        internal UiRoot Root { get; }
+        internal ControlCoordinator Coordinator { get; }
+        internal Button[] Buttons { get; }
+
+        internal static PointerMoveFixture Create(int count, LogicalBounds viewport)
+        {
+            var root = new UiRoot();
+            Button[] buttons = Enumerable.Range(0, count)
+                .Select(index => CreateHoverButton($"hover-{index}")).ToArray();
+            foreach (Button button in buttons)
+                root.AddChild(button);
+            var coordinator = new ControlCoordinator(root, static () => { }, PrepareText);
+            coordinator.Update(viewport);
+            return new PointerMoveFixture(root, coordinator, buttons);
+        }
+
+        internal (double X, double Y, int ButtonIndex) Point(Button button, double xFraction, double yFraction)
+        {
+            if (!Root.TryGetLayoutBounds(button, out LayoutBox box))
+                throw new InvalidOperationException("The pointer-move fixture could not find a button's layout bounds.");
+            return (box.BorderBox.X + box.BorderBox.Width * xFraction,
+                box.BorderBox.Y + box.BorderBox.Height * yFraction,
+                Array.IndexOf(Buttons, button));
+        }
+
+        public void Dispose()
+        {
+            Coordinator.Dispose();
+            Root.Dispose();
+        }
     }
 }

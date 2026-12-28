@@ -62,7 +62,7 @@ static void WriteUsage(TextWriter writer)
     writer.WriteLine("Usage: Gubb.Performance capture --pid <pid> --duration <seconds|timespan> --output <new.json> [--detailed]");
     writer.WriteLine("Detailed mode also writes <output-name>.nettrace. Neither file may already exist.");
     writer.WriteLine("Benchmark: Gubb.Performance benchmark --runner <runner.dll> --app <apphost> --case <case> [--repetitions <n>] [--output <new-dir>] [--detailed] [-- <child args>]");
-    writer.WriteLine("Workload: Gubb.Performance workload --operation <label|grid|style|layout|text|grid-scroll|editor-edit|editor-edit-wrapped|css-paint|svg-icon|capture|all> [--count <n>] [--warmup <n>] [--repeats <n>] [--output <new.json>]");
+    writer.WriteLine("Workload: Gubb.Performance workload --operation <label|grid|style|layout|text|grid-scroll|editor-edit|editor-edit-wrapped|css-paint|svg-icon|pointer-move|capture|all> [--count <n>] [--warmup <n>] [--repeats <n>] [--output <new.json>]");
     writer.WriteLine("Report: Gubb.Performance report <result.json|file.nettrace> --output <new-dir>");
     writer.WriteLine("Compare: Gubb.Performance compare <before.json> <after.json> --output <new-dir>");
 }
