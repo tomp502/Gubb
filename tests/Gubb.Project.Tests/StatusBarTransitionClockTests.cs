@@ -204,6 +204,21 @@ public sealed class StatusBarTransitionClockTests
         Assert.That(waitingForState.Status, Is.EqualTo("not-ready"));
         Assert.That(waitingForState.LayoutWaitAllowed, Is.True);
         Assert.That(waitingForState.ControlStateProtocol, Is.EqualTo(TestingProtocol.ControlStateProtocolName));
+        Assert.That(Win32GubbTestSession.CanWaitForOrdinaryTextBoxState(waitingForState, null), Is.True);
+        Assert.That(Win32GubbTestSession.CanWaitForOrdinaryTextBoxState(
+            waitingForState with { ControlStateProtocol = null }, null), Is.False);
+        Assert.That(Win32GubbTestSession.CanWaitForOrdinaryTextBoxState(
+            waitingForState with { LayoutWaitAllowed = false }, null), Is.False);
+        TestingExactTargetReference exactTarget = new("test-window", TestingProtocol.LiveInspectionWindowScopeName,
+            1, 2, 3, 4, 1, null);
+        TestingObservation exactWait = waitingForState with
+        {
+            ExactTargetProtocol = TestingProtocol.ExactTargetProtocolName,
+            ExactTarget = exactTarget
+        };
+        Assert.That(Win32GubbTestSession.CanWaitForOrdinaryTextBoxState(exactWait, exactTarget), Is.True);
+        Assert.That(Win32GubbTestSession.CanWaitForOrdinaryTextBoxState(exactWait,
+            exactTarget with { Attachment = exactTarget.Attachment + 1 }), Is.False);
 
         fixture.Window.PaintWithOutcome();
         TestingObservation confirmedState = fixture.Window.ObserveForTesting("test-window",
@@ -216,6 +231,7 @@ public sealed class StatusBarTransitionClockTests
         Assert.That(confirmedState.Element?.Id, Is.EqualTo("typing-target"));
         Assert.That(confirmedState.ControlState?.Identity, Is.GreaterThan(0));
         Assert.That(confirmedState.ControlState?.Attachment, Is.GreaterThan(0));
+        Assert.That(Win32GubbTestSession.CanWaitForOrdinaryTextBoxState(confirmedState, null), Is.False);
     }
 
     [Test]

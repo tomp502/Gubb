@@ -3335,11 +3335,13 @@ internal sealed partial class Win32GubbTestSession(Stream pipe, uint processId, 
             Update(attempt, step => step with { Phase = "verify focused text control" });
             bool ordinaryEditorContinuation = dialogToken is null && dialogPart is null &&
                 initialTarget?.Kind == "TextEditor" && offset > 0;
-            bool ordinaryTextBoxStateRoute = dialogToken is null && dialogPart is null &&
+            bool discoveringOrdinaryTextBox = dialogToken is null && dialogPart is null &&
+                initialTarget is null;
+            bool readingOrdinaryTextBoxState = dialogToken is null && dialogPart is null &&
                 initialTarget?.Kind == "TextBox";
             TestingRequest request = ordinaryEditorContinuation
                 ? TextEditorDriverRequest(id!)
-                : ordinaryTextBoxStateRoute
+                : readingOrdinaryTextBoxState
                     ? new TestingRequest(id) { ControlStateProtocol = TestingProtocol.ControlStateProtocolName }
                     : attempt.ExactTarget is not null
                         ? new TestingRequest(id)
@@ -3380,18 +3382,12 @@ internal sealed partial class Win32GubbTestSession(Stream pipe, uint processId, 
                 }
                 if (ordinaryEditorContinuation)
                     throw new InvalidOperationException($"The ordinary TextEditor continuation was refused by the host (status={observation.Status}, detail={observation.Detail ?? "none"}); remaining text was not sent.");
-                if (ordinaryTextBoxStateRoute &&
-                    observation.ControlStateProtocol == TestingProtocol.ControlStateProtocolName &&
-                    layoutWaitAllowed)
+                if (readingOrdinaryTextBoxState && CanWaitForOrdinaryTextBoxState(observation, attempt.ExactTarget))
                 {
-                    if (attempt.ExactTarget is { } exactTextTarget &&
-                        (observation.ExactTargetProtocol != TestingProtocol.ExactTargetProtocolName ||
-                         observation.ExactTarget != exactTextTarget))
-                        throw new InvalidOperationException("The exact TextBox target could not be revalidated while waiting for layout; remaining text was not sent.");
                     await Task.Delay(ObservationInterval, token).ConfigureAwait(false);
                     continue;
                 }
-                if (ordinaryTextBoxStateRoute)
+                if (readingOrdinaryTextBoxState)
                     throw new InvalidOperationException($"The ordinary TextBox continuation was refused by the host (status={observation.Status}, detail={observation.Detail ?? "none"}); remaining text was not sent.");
                 string? generatedFilePickerTextId = dialogPart switch
                 {
@@ -3437,7 +3433,7 @@ internal sealed partial class Win32GubbTestSession(Stream pipe, uint processId, 
             {
                 initialTarget = target;
                 initialWindow = observation.Window;
-                if (dialogToken is null && dialogPart is null && target.Kind == "TextBox")
+                if (discoveringOrdinaryTextBox && target.Kind == "TextBox")
                     continue;
             }
             else if (!SameTextTarget(initialTarget, target) ||
@@ -3533,6 +3529,19 @@ internal sealed partial class Win32GubbTestSession(Stream pipe, uint processId, 
             }
             validateEmptyText = false;
         }
+    }
+
+    internal static bool CanWaitForOrdinaryTextBoxState(TestingObservation observation,
+        TestingExactTargetReference? expectedExactTarget)
+    {
+        if (observation.Status != "not-ready" ||
+            observation.ControlStateProtocol != TestingProtocol.ControlStateProtocolName ||
+            !IsLayoutWait(observation))
+            return false;
+
+        return expectedExactTarget is null ||
+            observation.ExactTargetProtocol == TestingProtocol.ExactTargetProtocolName &&
+            observation.ExactTarget == expectedExactTarget;
     }
 
     protected override async Task WheelFilePickerRowCoreAsync(string id, string dialogToken, string exactLabel,
