@@ -43,6 +43,7 @@ internal sealed class FileBrowserEmbeddingSample : IDisposable
         _root.LocalStyle.Set(LayoutProperties.MinHeight, LayoutLength.Pixels(0));
         _split = new SplitContainer
         {
+            Id = "file-browser-split",
             Orientation = SplitOrientation.LeftRight,
             PreferredFirstSize = 420,
             FirstPaneMinimum = 200,
@@ -62,10 +63,16 @@ internal sealed class FileBrowserEmbeddingSample : IDisposable
         _root.AddChild(_split);
 
         _browser.Location.Text = _fixturePath;
+        _browser.Id = "file-browser-browser";
         _browser.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Percentage(100));
         _browser.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Percentage(100));
         _browser.LocalStyle.Set(LayoutProperties.MinWidth, LayoutLength.Pixels(0));
         _browser.LocalStyle.Set(LayoutProperties.MinHeight, LayoutLength.Pixels(0));
+        foreach (UiElement element in EnumerateElements(_browser))
+        {
+            if (element is ListBox) element.Id = "file-browser-list";
+            if (element is ScrollBar) element.Id = "file-browser-scrollbar";
+        }
         _split.FirstPane.AddChild(_browser);
 
         var right = new UiElement { Tag = "div" };
@@ -83,8 +90,10 @@ internal sealed class FileBrowserEmbeddingSample : IDisposable
         _split.SecondPane.AddChild(right);
         right.AddChild(new Label { Text = "Application pane" });
         _browserStatus = new Label { Text = "Browser status: starting" };
+        _browserStatus.Id = "file-browser-status";
         right.AddChild(_browserStatus);
         _selectedPath = new Label { Text = "Selected path: (none)" };
+        _selectedPath.Id = "file-browser-selected-path";
         _selectedPath.LocalStyle.Set(LayoutProperties.MaxWidth, LayoutLength.Percentage(100));
         right.AddChild(_selectedPath);
         _activationCount = new Label { Text = "File activations: 0" };
@@ -170,6 +179,16 @@ internal sealed class FileBrowserEmbeddingSample : IDisposable
     private void OnCloseRequested(object? sender, System.ComponentModel.CancelEventArgs args)
     {
         if (_vetoClose) args.Cancel = true;
+    }
+
+    private static IEnumerable<UiElement> EnumerateElements(UiElement root)
+    {
+        foreach (UiNode child in root.Children)
+        {
+            if (child is not UiElement element) continue;
+            yield return element;
+            foreach (UiElement descendant in EnumerateElements(element)) yield return descendant;
+        }
     }
 
     public void Dispose()
