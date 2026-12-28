@@ -9,12 +9,12 @@ internal sealed class RootPresentationTransitions
     private bool _hasActiveTransitions;
     private int _participantCountEstimate;
 
-    private readonly record struct TransitionCandidatePair(CornerValues<UiElement.RadiusPresentationCandidate> BorderRadii,
+    private readonly record struct FrameTransitionCandidates(CornerValues<UiElement.RadiusPresentationCandidate> BorderRadii,
         UiElement.BackgroundColorPresentationCandidate BackgroundColor,
         CornerValues<UiElement.BorderColorPresentationCandidate> BorderColours,
         UiElement.BoxShadowPresentationCandidate BoxShadow, UiElement.OpacityPresentationCandidate Opacity,
         UiElement.TransformPresentationCandidate Transform);
-    private readonly record struct CommitCandidatePair(CornerValues<UiElement.RadiusPresentationCandidate> BorderRadii,
+    private readonly record struct CommitTransitionCandidates(CornerValues<UiElement.RadiusPresentationCandidate> BorderRadii,
         UiElement.BackgroundColorPresentationCandidate BackgroundColor,
         UiElement.AdditionalTransitionState? AdditionalTransitions);
 
@@ -22,16 +22,16 @@ internal sealed class RootPresentationTransitions
 
     internal bool HasActiveTransitions => _hasActiveTransitions;
 
-    internal void Commit(long timestamp)
+    internal void Commit(long timestamp, bool retireHiddenSubtrees = false)
     {
-        var candidates = new Dictionary<UiElement, CommitCandidatePair>(_participantCountEstimate,
+        var preparedCandidates = new Dictionary<UiElement, CommitTransitionCandidates>(_participantCountEstimate,
             ReferenceEqualityComparer.Instance);
-        Dictionary<UiElement, CommitCandidatePair>? inheritedSamples = null;
-        List<UiElement>? hiddenSubtreeRoots = null;
-        CommitCandidatePair SampleCommittedInheritance(UiElement element)
+        Dictionary<UiElement, CommitTransitionCandidates>? inheritedSamples = null;
+        List<UiElement>? hiddenRootsToRetire = null;
+        CommitTransitionCandidates SampleCommittedInheritance(UiElement element)
         {
-            inheritedSamples ??= new Dictionary<UiElement, CommitCandidatePair>(ReferenceEqualityComparer.Instance);
-            if (inheritedSamples.TryGetValue(element, out CommitCandidatePair cached)) return cached;
+            inheritedSamples ??= new Dictionary<UiElement, CommitTransitionCandidates>(ReferenceEqualityComparer.Instance);
+            if (inheritedSamples.TryGetValue(element, out CommitTransitionCandidates cached)) return cached;
 
             CornerValues<UiElement.RadiusPresentationCandidate> borderRadii = default;
             for (int index = 0; index < StyleProperties.BorderRadiusCorners.Count; index++)
@@ -40,7 +40,7 @@ internal sealed class RootPresentationTransitions
                 borderRadii[index] = SampleCommittedBorderRadius(element, corner, index);
             }
 
-            var sample = new CommitCandidatePair(borderRadii,
+            var sample = new CommitTransitionCandidates(borderRadii,
                 SampleCommittedBackgroundColor(element), null);
             inheritedSamples.Add(element, sample);
             return sample;
@@ -66,10 +66,10 @@ internal sealed class RootPresentationTransitions
         {
             if (node is UiElement omitted && omitted.StoredDisplay == LayoutDisplay.None)
             {
-                if (omitted.HasPresentedStyleBaseline)
+                if (omitted.HasPresentedStyleBaseline || retireHiddenSubtrees)
                 {
-                    hiddenSubtreeRoots ??= [];
-                    hiddenSubtreeRoots.Add(omitted);
+                    hiddenRootsToRetire ??= [];
+                    hiddenRootsToRetire.Add(omitted);
                 }
                 return;
             }
@@ -88,7 +88,7 @@ internal sealed class RootPresentationTransitions
                     if (hasRadiusTarget &&
                         currentRadiusTarget.Source.Origin == StyleOrigin.Inherited &&
                         currentRadiusTarget.Source.InheritedFrom is UiElement radiusParent)
-                        inheritedRadius = candidates.TryGetValue(radiusParent, out CommitCandidatePair radiusParentCandidate)
+                        inheritedRadius = preparedCandidates.TryGetValue(radiusParent, out CommitTransitionCandidates radiusParentCandidate)
                             ? radiusParentCandidate.BorderRadii[index].Presentation?.Value
                             : SampleCommittedInheritance(radiusParent).BorderRadii[index].Presentation?.Value;
                     radiusCandidates[index] = hasRadiusTarget
@@ -103,15 +103,16 @@ internal sealed class RootPresentationTransitions
                 if (element.TryGetBackgroundColorTarget(out var currentBackgroundTarget) &&
                     currentBackgroundTarget.Source.Origin == StyleOrigin.Inherited &&
                     currentBackgroundTarget.Source.InheritedFrom is UiElement backgroundParent)
-                    inheritedBackground = candidates.TryGetValue(backgroundParent, out CommitCandidatePair backgroundParentCandidate)
+                    inheritedBackground = preparedCandidates.TryGetValue(backgroundParent, out CommitTransitionCandidates backgroundParentCandidate)
                         ? backgroundParentCandidate.BackgroundColor.Presentation
                         : SampleCommittedInheritance(backgroundParent).BackgroundColor.Presentation;
-                candidates[element] = new CommitCandidatePair(radiusCandidates,
+                preparedCandidates[element] = new CommitTransitionCandidates(radiusCandidates,
                     element.BuildBackgroundColorUpdate(beforeBackground, timestamp, rendered: true, inheritedPresentation: inheritedBackground),
                     element.BuildAdditionalTransitionUpdate(timestamp));
             }
             foreach (UiNode child in node.InternalChildren) Visit(child);
         }
+        // Prepare every visible candidate before publishing transition state.
         Visit(_root);
         bool IsRootedInThisRoot(UiElement element)
         {
@@ -130,8 +131,9 @@ internal sealed class RootPresentationTransitions
             if (node is UiElement element) element.ClearStyleTransitionState();
             foreach (UiNode child in node.InternalChildren) ClearStyleTransitionSubtree(child);
         }
+        // Publish the prepared values only after traversal has completed.
         bool hasActiveTransitions = false;
-        foreach (var pair in candidates)
+        foreach (var pair in preparedCandidates)
         {
             for (int index = 0; index < StyleProperties.BorderRadiusCorners.Count; index++)
                 pair.Key.CommitBorderRadiusUpdate(StyleProperties.BorderRadiusCorners[index], pair.Value.BorderRadii[index]);
@@ -140,11 +142,12 @@ internal sealed class RootPresentationTransitions
             hasActiveTransitions |= pair.Key.HasActiveStyleTransitions;
             pair.Key.CommitPresentedStyleBaseline();
         }
-        if (hiddenSubtreeRoots is not null)
-            foreach (UiElement hiddenRoot in hiddenSubtreeRoots)
+        // Retire hidden state only after the visible publication succeeds.
+        if (hiddenRootsToRetire is not null)
+            foreach (UiElement hiddenRoot in hiddenRootsToRetire)
                 if (IsRootedInThisRoot(hiddenRoot)) ClearStyleTransitionSubtree(hiddenRoot);
         _hasActiveTransitions = hasActiveTransitions;
-        _participantCountEstimate = candidates.Count;
+        _participantCountEstimate = preparedCandidates.Count;
         _root.ClearPresentationInputsUnsettled();
     }
 
@@ -154,7 +157,7 @@ internal sealed class RootPresentationTransitions
     {
         transformChanged = false;
         if (!_hasActiveTransitions) return false;
-        var sampled = new Dictionary<UiElement, TransitionCandidatePair>(ReferenceEqualityComparer.Instance);
+        var sampled = new Dictionary<UiElement, FrameTransitionCandidates>(ReferenceEqualityComparer.Instance);
         foreach (UiElement element in UiNode.EnumerateAllElements(_root))
             if (element.HasCommittedBorderRadius || element.HasCommittedBackgroundColor || element.HasActiveAdditionalTransitions)
                 _ = SampleCommittedTransitions(element, timestamp, sampled);
@@ -185,17 +188,17 @@ internal sealed class RootPresentationTransitions
         _hasActiveTransitions = false;
     }
 
-    private static TransitionCandidatePair SampleCommittedTransitions(UiElement element, long timestamp,
-        Dictionary<UiElement, TransitionCandidatePair> candidates)
+    private static FrameTransitionCandidates SampleCommittedTransitions(UiElement element, long timestamp,
+        Dictionary<UiElement, FrameTransitionCandidates> candidates)
     {
         if (candidates.TryGetValue(element, out var cached)) return cached;
-        TransitionCandidatePair candidate = BuildCommittedTransitions(element, timestamp, candidates);
+        FrameTransitionCandidates candidate = BuildCommittedTransitions(element, timestamp, candidates);
         candidates[element] = candidate;
         return candidate;
     }
 
-    private static TransitionCandidatePair BuildCommittedTransitions(UiElement element, long timestamp,
-        Dictionary<UiElement, TransitionCandidatePair> candidates)
+    private static FrameTransitionCandidates BuildCommittedTransitions(UiElement element, long timestamp,
+        Dictionary<UiElement, FrameTransitionCandidates> candidates)
     {
         CornerValues<UiElement.RadiusPresentationCandidate> radiusCandidates = default;
         for (int index = 0; index < StyleProperties.BorderRadiusCorners.Count; index++)
@@ -211,7 +214,7 @@ internal sealed class RootPresentationTransitions
         EffectiveStyle<RgbaColor?>? inheritedBackground = backgroundParent is null ? null :
             SampleCommittedTransitions(backgroundParent, timestamp, candidates).BackgroundColor.Presentation;
         var background = element.BuildBackgroundColorFrame(timestamp, inheritedBackground);
-        return new TransitionCandidatePair(radiusCandidates, background,
+        return new FrameTransitionCandidates(radiusCandidates, background,
             BuildBorderColourFrames(element, timestamp),
             element.BuildBoxShadowFrame(timestamp), element.BuildOpacityFrame(timestamp), element.BuildTransformFrame(timestamp));
     }

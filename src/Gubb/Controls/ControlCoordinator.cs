@@ -3758,6 +3758,7 @@ internal sealed class ControlCoordinator : IDisposable
                 _inputOwner == InputOwner.None && _activeControl is null && _dragDrop?.HasInputOperation != true) return;
 
             long transitionTimestamp = System.Diagnostics.Stopwatch.GetTimestamp();
+            bool initialStructureInvalidation = (_blockInvalidation & UiChangeKind.Structure) != 0;
             _root.IsPreparingPresentation = true;
             long revision = _modelRevision;
             long changeVersion = _blockChangeVersion;
@@ -3816,7 +3817,9 @@ internal sealed class ControlCoordinator : IDisposable
                 _modelDirty = false;
             }
             HashSet<Control> committedVisibleControls = _candidateVisibleControls ?? CaptureVisibleControls();
-            _presentationTransitions.Commit(transitionTimestamp);
+            bool structureChanged = initialStructureInvalidation ||
+                (_blockInvalidation & UiChangeKind.Structure) != 0;
+            _presentationTransitions.Commit(transitionTimestamp, retireHiddenSubtrees: structureChanged);
             _root.IsPreparingPresentation = false;
             _committedVisibleControls = committedVisibleControls;
         }
@@ -7387,7 +7390,7 @@ internal sealed class ControlCoordinator : IDisposable
             origin is UiElement changedElement && TryApplyLocalBackgroundColorAssignment(changedElement, mutation))
             kind = UiChangeKind.Paint;
 
-        if (kind == UiChangeKind.LabelContent && IsSettledHiddenPlainLabelTextReplacement(origin))
+        if (kind == UiChangeKind.ControlText && IsSettledHiddenPlainLabelTextReplacement(origin))
             kind = UiChangeKind.Paint;
 
         bool interactionStateChange = kind == UiChangeKind.InteractionState;
@@ -7395,7 +7398,7 @@ internal sealed class ControlCoordinator : IDisposable
         if (_pendingStyleStateElements is { } pendingStateElements && _stateMutation &&
             interactionStateChange && origin is UiElement stateElement)
             pendingStateElements.Add(stateElement);
-        else if (kind is not (UiChangeKind.Paint or UiChangeKind.Content or UiChangeKind.LabelContent))
+        else if (kind is not (UiChangeKind.Paint or UiChangeKind.Content or UiChangeKind.ControlText))
             _pendingStyleStateElements = null;
         // Callback state changes must take the full style path even while interaction state is being published.
         if (interactionStateChange || interactionClassChange) kind = UiChangeKind.State;
@@ -7444,13 +7447,13 @@ internal sealed class ControlCoordinator : IDisposable
         else
         {
             _caretDamageCandidate = null;
-            if (kind == UiChangeKind.LabelContent)
+            if (kind == UiChangeKind.ControlText)
             {
                 bool canStartLocalLabelBatch = !_stateChanged &&
                     _modelDirty == (_blockInvalidation != UiChangeKind.None) &&
                     (_blockInvalidation & ~(UiChangeKind.Content | UiChangeKind.Paint)) == UiChangeKind.None;
                 bool pendingLocalContent = HasCurrentPendingLocalLabelChanges() &&
-                    IsSettledLabelContentInvalidation(_blockInvalidation);
+                    IsSettledControlTextInvalidation(_blockInvalidation);
                 if (origin is UiText text && text.Parent is Label label &&
                     (canStartLocalLabelBatch || pendingLocalContent) &&
                     IsLocalLabelChangeTrackable(label, text))
@@ -7535,7 +7538,7 @@ internal sealed class ControlCoordinator : IDisposable
     private bool TryApplyLocalBackgroundColorAssignment(UiElement element, LocalStyleMutation mutation)
     {
         const UiChangeKind unsupportedPendingChanges =
-            ~(UiChangeKind.Content | UiChangeKind.LabelContent | UiChangeKind.Paint);
+            ~(UiChangeKind.Content | UiChangeKind.ControlText | UiChangeKind.Paint);
         if (_disposed || !_usesBlockLayout || _updating || _processingClassifiedChange || _stateChanged || _stateMutation ||
             _modelDirty != (_blockInvalidation != UiChangeKind.None) ||
             (_blockInvalidation & unsupportedPendingChanges) != UiChangeKind.None ||
@@ -7813,23 +7816,12 @@ internal sealed class ControlCoordinator : IDisposable
             return;
         UiChangeKind initialInvalidation = _blockInvalidation;
         RootMembershipIndex? initialMembership = GetRootMembershipIndex();
-        bool settledLabelContentInvalidation = IsSettledLabelContentInvalidation(initialInvalidation);
-        bool settledInvalidationCanSkipTransitionCommit =
-            (initialInvalidation &
-                ~(UiChangeKind.Paint | UiChangeKind.Caret | UiChangeKind.Content)) == UiChangeKind.None ||
-            initialInvalidation == UiChangeKind.Layout || settledLabelContentInvalidation;
-        bool maySkipTransitionCommit = _usesBlockLayout && !forceLayout && !needsInitialHostedStylePass &&
-            _hasViewport && _hasHostViewport && _viewport == viewport && _completedBlockLayout is not null &&
-            initialInvalidation != UiChangeKind.None && settledInvalidationCanSkipTransitionCommit &&
-            _modelDirty && !_stateChanged && !_root.ResolveAllStyles && _root.HasParticipatingStyles &&
-            !_root.PresentationInputsUnsettled && !_presentationTransitions.HasActiveTransitions &&
-            _inputOwner == InputOwner.None && _activeControl is null &&
-            _activePhysicalPointerOwner is null && _activePhysicalPointerToken is null &&
-            _dragDrop?.HasInputOperation != true && _dragDrop?.IsDispatchingTerminal != true &&
-            !_processingTreeContinuations && !_processingClassifiedChange && !_semanticInvocation &&
-            _activeLayoutPreparationOwner is null && _pendingStyleStateElements is not { Count: > 0 } &&
-            _pendingLocalGeometryBatches is null && _pendingLocalGeometryPair is null &&
-            initialMembership is { LayoutPreparationOwners.Length: 0, PendingInputOwners.Length: 0 };
+        bool settledControlTextInvalidation = IsSettledControlTextInvalidation(initialInvalidation);
+        bool initialInvalidationAllowsTransitionReuse = initialInvalidation != UiChangeKind.None &&
+            ((initialInvalidation & ~(UiChangeKind.Paint | UiChangeKind.Caret | UiChangeKind.Content)) == UiChangeKind.None ||
+             initialInvalidation == UiChangeKind.Layout || settledControlTextInvalidation) &&
+            initialMembership is { LayoutPreparationOwners.Length: 0, PendingInputOwners.Length: 0 } &&
+            _modelDirty && !_stateChanged && !_root.ResolveAllStyles && _root.HasParticipatingStyles;
         long initialChangeVersion = _blockChangeVersion;
         long initialModelRevision = _modelRevision;
         _updating = true;
@@ -8340,15 +8332,15 @@ internal sealed class ControlCoordinator : IDisposable
             }
 
             bool needsLayout = forceLayout || previousLayout is null || viewportChanged || styleLayoutChanged ||
-                (invalidation & (UiChangeKind.Structure | UiChangeKind.InlineContent | UiChangeKind.LabelContent | UiChangeKind.Viewport | UiChangeKind.Layout | UiChangeKind.Unknown)) != 0;
+                (invalidation & (UiChangeKind.Structure | UiChangeKind.InlineContent | UiChangeKind.ControlText | UiChangeKind.Viewport | UiChangeKind.Layout | UiChangeKind.Unknown)) != 0;
             BlockLayoutResult candidate = previousLayout!;
             bool localLabelLayout = false;
             if (needsLayout)
             {
                 BlockLayoutResult localLayout = previousLayout!;
                 localLabelLayout = !forceLayout && !viewportChanged && !styleLayoutChanged &&
-                    IsSettledLabelContentInvalidation(invalidation) &&
-                    IsSettledLabelContentInvalidation(_blockInvalidation) &&
+                    IsSettledControlTextInvalidation(invalidation) &&
+                    IsSettledControlTextInvalidation(_blockInvalidation) &&
                     TryCalculateLocalLabelLayout(previousLayout!, revision, out localLayout);
                 candidate = localLabelLayout ? localLayout : CalculateCandidateWithLayoutAdjustments();
                 if (_modelRevision != revision)
@@ -8502,23 +8494,32 @@ internal sealed class ControlCoordinator : IDisposable
             candidateBeingPublished = candidate;
             HashSet<Control> committedVisibleControls = _candidateVisibleControls ?? CaptureVisibleControls();
             bool layoutAllowsTransitionReuse =
-                (!needsLayout && ReferenceEquals(candidate, previousLayout)) || settledLabelContentInvalidation ||
+                (!needsLayout && ReferenceEquals(candidate, previousLayout)) || settledControlTextInvalidation ||
                 offsetOnlyLayoutBeforeHover;
-            bool canSkipTransitionCommit = maySkipTransitionCommit &&
-                !_root.PresentationInputsUnsettled && !_presentationTransitions.HasActiveTransitions &&
-                _blockChangeVersion == initialChangeVersion && _modelRevision == initialModelRevision &&
-                _root.AttachmentVersion == initiatingRootAttachment && _viewport == viewport &&
+            bool currentInputAndCallbacksAreIdle = !_root.PresentationInputsUnsettled &&
+                !_presentationTransitions.HasActiveTransitions && !_stateChanged &&
+                !_root.ResolveAllStyles && _root.HasParticipatingStyles &&
+                _inputOwner == InputOwner.None && _activeControl is null &&
+                _activePhysicalPointerOwner is null && _activePhysicalPointerToken is null &&
+                _dragDrop?.HasInputOperation != true && _dragDrop?.IsDispatchingTerminal != true &&
+                !_processingTreeContinuations && !_processingClassifiedChange && !_semanticInvocation &&
+                _activeLayoutPreparationOwner is null && _pendingStyleStateElements is not { Count: > 0 } &&
+                _pendingLocalGeometryBatches is null && _pendingLocalGeometryPair is null;
+            bool completedLayoutIsCurrent = _usesBlockLayout && !forceLayout && !needsInitialHostedStylePass &&
+                _hasViewport && _hasHostViewport && _viewport == viewport && previousLayout is not null &&
                 ReferenceEquals(_completedBlockLayout, previousLayout) &&
                 ReferenceEquals(GetRootMembershipIndex(), initialMembership) &&
+                _blockChangeVersion == initialChangeVersion && _modelRevision == initialModelRevision &&
+                _root.AttachmentVersion == initiatingRootAttachment &&
                 _blockInvalidation == initialInvalidation && invalidation == initialInvalidation &&
-                !resolveStyles && !styleLayoutChanged && layoutAllowsTransitionReuse && !preparationsChanged &&
-                !layoutPreparationsChanged && preparedLayoutOwners.Count == 0 &&
-                stagedLayoutCandidateAdjustments is null && !_stateChanged &&
-                _pendingStyleStateElements is not { Count: > 0 } && _inputOwner == InputOwner.None &&
-                _activeControl is null && _activePhysicalPointerOwner is null && _activePhysicalPointerToken is null &&
-                _dragDrop?.HasInputOperation != true && _dragDrop?.IsDispatchingTerminal != true;
+                !resolveStyles && !styleLayoutChanged && layoutAllowsTransitionReuse &&
+                !preparationsChanged && !layoutPreparationsChanged && preparedLayoutOwners.Count == 0 &&
+                stagedLayoutCandidateAdjustments is null;
+            bool canSkipTransitionCommit = initialInvalidationAllowsTransitionReuse &&
+                currentInputAndCallbacksAreIdle && completedLayoutIsCurrent;
+            bool structureChanged = (invalidation & UiChangeKind.Structure) != 0;
             if (!canSkipTransitionCommit)
-                _presentationTransitions.Commit(transitionTimestamp);
+                _presentationTransitions.Commit(transitionTimestamp, retireHiddenSubtrees: structureChanged);
             _root.IsPreparingPresentation = false;
             scrollChanges = candidate.CommitScrollState();
             _completedBlockLayout = candidate;
@@ -8701,9 +8702,9 @@ internal sealed class ControlCoordinator : IDisposable
         return IsLocalLabelAncestorPathCurrent(label);
     }
 
-    private static bool IsSettledLabelContentInvalidation(UiChangeKind invalidation) =>
-        (invalidation & UiChangeKind.LabelContent) != 0 &&
-        (invalidation & ~(UiChangeKind.LabelContent | UiChangeKind.Content | UiChangeKind.Paint)) == UiChangeKind.None;
+    private static bool IsSettledControlTextInvalidation(UiChangeKind invalidation) =>
+        (invalidation & UiChangeKind.ControlText) != 0 &&
+        (invalidation & ~(UiChangeKind.ControlText | UiChangeKind.Content | UiChangeKind.Paint)) == UiChangeKind.None;
 
     private bool IsLocalLabelChangeTrackable(Label label, UiText text)
     {

@@ -114,6 +114,44 @@ public sealed class TabViewTransferTests
         Assert.That(sourceChanges.Single().NewPage, Is.SameAs(scope.SourceOtherPage));
         Assert.That(destinationChanges.Single().NewPage, Is.SameAs(scope.SourcePage));
     }
+    [Test]
+    public void MovingDisplayedPageIntoHiddenDestinationRetiresItsPresentationAfterPublication()
+    {
+        using var scope = new LinkedViews(prepareText: true);
+        scope.Root.SetThemeStyleSheets([]);
+        scope.SourcePage.Tag = "div";
+        scope.SourcePage.AddClass("starting");
+        scope.Root.SetStyleSheets([new StyleSheet([
+            new StyleRule(".starting", new StyleDeclaration<double>(StyleProperties.Opacity,
+                StyleValue<double>.From(0.5))),
+            new StyleRule(".changed", new StyleDeclaration<double>(StyleProperties.Opacity,
+                StyleValue<double>.From(0.25))),
+            new StyleRule("div", new StyleDeclaration<TransitionList>(StyleProperties.Transition,
+                StyleValue<TransitionList>.From(new TransitionList(
+                    new TransitionEntry(TransitionProperty.Opacity, 1, TransitionEasing.Linear)))))
+        ])]);
+        var viewport = new LogicalBounds(0, 0, 300, 400);
+        scope.Coordinator.Update(viewport);
+        Assert.That(scope.Source.SelectedPage, Is.SameAs(scope.SourcePage));
+
+        scope.Destination.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.None);
+        scope.Coordinator.Update(viewport);
+        Assert.That(scope.Destination.StoredDisplay, Is.EqualTo(LayoutDisplay.None));
+
+        scope.Link.MovePage(scope.Source, scope.SourcePage);
+        scope.Coordinator.Update(viewport);
+        scope.SourcePage.SetClasses(["changed"]);
+        scope.Coordinator.Update(viewport);
+
+        scope.Destination.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        scope.Coordinator.Update(viewport);
+
+        Assert.That(scope.Destination.SelectedPage, Is.SameAs(scope.SourcePage));
+        Assert.That(scope.SourcePage.TryGetEffectiveStyle(StyleProperties.Opacity, out var opacity), Is.True);
+        Assert.That(opacity.Value, Is.EqualTo(0.25));
+        Assert.That(opacity.Source.Origin, Is.EqualTo(StyleOrigin.Author));
+        Assert.That(scope.SourcePage.HasActiveOpacityTransition, Is.False);
+    }
 
     [Test]
     public void Transfer_of_unselected_page_preserves_source_selection_and_activates_destination_page()

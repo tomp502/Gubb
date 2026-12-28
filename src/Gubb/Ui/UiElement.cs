@@ -2161,10 +2161,12 @@ public class UiElement : UiNode
         bool hasCommittedRadius = radiusIndex >= 0 && _hasCommittedRadiusTargets[radiusIndex];
         bool hasCommittedBackground = ReferenceEquals(property, StyleProperties.BackgroundColor) &&
             _hasCommittedBackgroundTarget;
+        bool hasElementChild = (hasCommittedRadius || hasCommittedBackground) &&
+            InternalChildren.Any(child => child is UiElement);
         OnOwnedLocalStyleValueChanged(property, hadOldValue, oldValue, hasNewValue, newValue);
 
         if (hasNewValue && (hasCommittedRadius || hasCommittedBackground) &&
-            UiNode.FindOwnerRoot(this)?.IsPreparingPresentation == true)
+            (UiNode.FindOwnerRoot(this)?.IsPreparingPresentation == true || hasElementChild))
         {
             // Local values already win reads, but children need the old parent clock until publication.
             return;

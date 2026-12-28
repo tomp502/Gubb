@@ -101,7 +101,7 @@ public abstract class Control : UiElement
     internal virtual Control ResolveTabFocusCandidate() => this;
     internal virtual UiElement? ResolveTabTraversalGroupOwner() => null;
 
-    internal override UiChangeKind ChildContentChangeKind => UiChangeKind.LabelContent;
+    internal override UiChangeKind ChildContentChangeKind => UiChangeKind.ControlText;
 
     internal virtual bool ContinuePointerPressAfterFocus(bool focusRequestSucceeded) => true;
 

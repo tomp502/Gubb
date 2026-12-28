@@ -10,7 +10,7 @@ internal enum UiChangeKind
     None = 0,
     Structure = 1,
     Content = 2,
-    LabelContent = 4,
+    ControlText = 4,
     Style = 8,
     State = 16,
     Paint = 32,

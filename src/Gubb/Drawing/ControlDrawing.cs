@@ -1270,7 +1270,7 @@ internal sealed class ControlFrame : ICapturedDrawingFrame
             : controls.AsReadOnly();
         IReadOnlyList<CapturedControl> drawOrderView = storage is null
             ? drawOrder.AsReadOnly()
-            : new CapturedControlListView(drawOrder, storage);
+            : new CapturedControlDrawOrderView(drawOrder, storage);
         return new ControlFrame(controlView, drawOrderView, visualSerial, caretDamage, hasActiveTransitions,
             requestsNextFrame);
     }
@@ -1691,7 +1691,7 @@ internal sealed class ControlFrame : ICapturedDrawingFrame
 
     public void Dispose()
     {
-        if (_drawOrder is CapturedControlListView ownedDrawOrder)
+        if (_drawOrder is CapturedControlDrawOrderView ownedDrawOrder)
         {
             ownedDrawOrder.Dispose();
             return;
@@ -1854,7 +1854,7 @@ internal sealed class PresentationDrawOrderStorage
     }
 }
 
-internal sealed class CapturedControlListView(List<CapturedControl> drawOrder,
+internal sealed class CapturedControlDrawOrderView(List<CapturedControl> drawOrder,
     PresentationDrawOrderStorage storage) : IReadOnlyList<CapturedControl>, IDisposable
 {
     private List<CapturedControl>? _drawOrder = drawOrder;

@@ -515,7 +515,7 @@ public sealed class ListBoxAcceptanceTests
         bool rewriteCaption = true;
         list.AttachTreeWithChangeDetails((_, kind) =>
         {
-            if (rewriteCaption && kind == UiChangeKind.LabelContent)
+            if (rewriteCaption && kind == UiChangeKind.ControlText)
             {
                 rewriteCaption = false;
                 item.Text = "inner";
@@ -635,7 +635,7 @@ public sealed class ListBoxAcceptanceTests
         Assert.That(row.Caption, Is.EqualTo("after"));
         Assert.That(row.InternalChildren.Single(), Is.SameAs(run));
         Assert.That(run.Text, Is.EqualTo("after"));
-        Assert.That(changes, Is.EqualTo(new[] { UiChangeKind.LabelContent }));
+        Assert.That(changes, Is.EqualTo(new[] { UiChangeKind.ControlText }));
 
         changes.Clear();
         item.Text = "after";

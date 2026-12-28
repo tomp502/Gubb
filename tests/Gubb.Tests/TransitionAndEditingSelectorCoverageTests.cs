@@ -512,6 +512,47 @@ public sealed class TransitionPresentationCoverageTests
         Assert.That(childBackground.Value, Is.EqualTo(new RgbaColor(0, 0, 255, 255)));
         Assert.That(childBackground.Source.Origin, Is.EqualTo(StyleOrigin.Transition));
     }
+    [Test]
+    public void PreUpdateLocalParentChangesStartChildTransitionsFromPriorPresentation()
+    {
+        using var root = new UiRoot();
+        root.SetThemeStyleSheets([]);
+        var parent = new UiElement { Tag = "div" };
+        var child = new UiElement { Tag = "div" };
+        parent.AddChild(child);
+        root.AddChild(parent);
+        root.SetStyleSheets([new StyleSheet([
+            new StyleRule(".child",
+                new StyleDeclaration<double>(StyleProperties.BorderTopLeftRadius, StyleValue<double>.Inherit),
+                new StyleDeclaration<RgbaColor?>(StyleProperties.BackgroundColor, StyleValue<RgbaColor?>.Inherit),
+                new StyleDeclaration<TransitionList>(StyleProperties.Transition,
+                    StyleValue<TransitionList>.From(new TransitionList(
+                        new TransitionEntry(TransitionProperty.BorderRadius, 1, TransitionEasing.Linear),
+                        new TransitionEntry(TransitionProperty.BackgroundColor, 1, TransitionEasing.Linear)))))
+        ])]);
+        child.AddClass("child");
+        parent.LocalStyle.Set(StyleProperties.BorderTopLeftRadius, 8d);
+        parent.LocalStyle.Set(StyleProperties.BackgroundColor, (RgbaColor?)new RgbaColor(0, 0, 255, 255));
+        using var coordinator = new ControlCoordinator(root, static () => { });
+        var viewport = new LogicalBounds(0, 0, 100, 100);
+        coordinator.Update(viewport);
+
+        parent.LocalStyle.Set(StyleProperties.BorderTopLeftRadius, 16d);
+        parent.LocalStyle.Set(StyleProperties.BackgroundColor, (RgbaColor?)new RgbaColor(255, 0, 0, 255));
+        Assert.That(parent.TryGetEffectiveStyle(StyleProperties.BorderTopLeftRadius, out var immediateParentRadius), Is.True);
+        Assert.That(immediateParentRadius.Value, Is.EqualTo(16));
+        Assert.That(parent.TryGetEffectiveStyle(StyleProperties.BackgroundColor, out var immediateParentBackground), Is.True);
+        Assert.That(immediateParentBackground.Value, Is.EqualTo(new RgbaColor(255, 0, 0, 255)));
+
+        coordinator.Update(viewport);
+
+        Assert.That(child.TryGetEffectiveStyle(StyleProperties.BorderTopLeftRadius, out var childRadius), Is.True);
+        Assert.That(childRadius.Value, Is.EqualTo(8));
+        Assert.That(childRadius.Source.Origin, Is.EqualTo(StyleOrigin.Transition));
+        Assert.That(child.TryGetEffectiveStyle(StyleProperties.BackgroundColor, out var childBackground), Is.True);
+        Assert.That(childBackground.Value, Is.EqualTo(new RgbaColor(0, 0, 255, 255)));
+        Assert.That(childBackground.Source.Origin, Is.EqualTo(StyleOrigin.Transition));
+    }
 
     [Test]
     public void InheritedRadiusRetargetUsesCurrentParentSampleWithoutAdvance()
