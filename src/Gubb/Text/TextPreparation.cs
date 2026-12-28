@@ -274,17 +274,17 @@ internal class TextPreparation : IDisposable
             }
             else
             {
-                var tokens = new List<(int Start, int End, string Text, PreparedGlyph[] Glyphs, double Advance)>();
+                var tokens = new List<(int Start, int End, string Text, ShapedGlyph[] Glyphs, double Advance)>();
                 for (int offset = start; offset < end;)
                 {
                     int elementLength = System.Globalization.StringInfo.GetNextTextElementLength(text, offset);
                     string element = text.Substring(offset, elementLength);
                     FontWeight elementWeight = IsBoldAt(offset) ? FontWeight.Bold : weight;
                     ShapedText measured = TextProvider.ShapeLeftToRight(element == "\t" ? " " : element, size, fontFamily, elementWeight);
-                    PreparedGlyph[] shaped = measured.Glyphs.Select(glyph => new PreparedGlyph(glyph.Index, glyph.XAdvance,
-                        glyph.YAdvance, glyph.XOffset, glyph.YOffset, SourceCluster: offset, FaceId: glyph.FaceId,
-                        LogicalFontSize: fontSize)).ToArray();
-                    tokens.Add((offset, offset + elementLength, element, shaped, shaped.Sum(glyph => glyph.XAdvance)));
+                    double advance = 0;
+                    foreach (ShapedGlyph glyph in measured.Glyphs)
+                        advance += glyph.XAdvance;
+                    tokens.Add((offset, offset + elementLength, element, measured.Glyphs, advance));
                     offset += elementLength;
                 }
                 int tokenStart = 0;
@@ -325,21 +325,18 @@ internal class TextPreparation : IDisposable
                     {
                         var token = tokens[i];
                         double tokenStartX = x;
-                        if (token.Text == "\t" && spaceAdvance > 0)
+                        int repeats = token.Text == "\t" && spaceAdvance > 0
+                            ? 4 - ((int)Math.Round(x / spaceAdvance, MidpointRounding.AwayFromZero) % 4)
+                            : 1;
+                        for (int repeat = 0; repeat < repeats; repeat++)
                         {
-                            int columns = (int)Math.Round(x / spaceAdvance, MidpointRounding.AwayFromZero);
-                            int spaces = 4 - columns % 4;
-                            for (int n = 0; n < spaces; n++)
+                            foreach (ShapedGlyph glyph in token.Glyphs)
                             {
-                                foreach (PreparedGlyph glyph in token.Glyphs)
-                                    glyphs.Add(glyph with { SourceCluster = token.Start - tokens[tokenStart].Start });
-                                x += token.Advance;
+                                glyphs.Add(new PreparedGlyph(glyph.Index, glyph.XAdvance, glyph.YAdvance,
+                                    glyph.XOffset, glyph.YOffset,
+                                    SourceCluster: token.Start - tokens[tokenStart].Start, FaceId: glyph.FaceId,
+                                    LogicalFontSize: fontSize));
                             }
-                        }
-                        else
-                        {
-                            foreach (PreparedGlyph glyph in token.Glyphs)
-                                glyphs.Add(glyph with { SourceCluster = token.Start - tokens[tokenStart].Start });
                             x += token.Advance;
                         }
                         if (i + 1 < tokenEnd)

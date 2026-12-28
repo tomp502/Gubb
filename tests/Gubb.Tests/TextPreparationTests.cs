@@ -330,6 +330,23 @@ public sealed class TextPreparationTests
     }
 
     [Test]
+    public void WrappedEditorKeepsGraphemeAfterBreakAndTabOnAbsoluteHitAndSelectionBoundaries()
+    {
+        using var preparation = new TextPreparation(new ClusterAwareShaper());
+
+        var geometry = preparation.PrepareEditor("ab \ta\u0301", 10, 7, wrap: true);
+        TextEditorLineGeometry line = geometry.Lines[1];
+
+        Assert.That((line.Start, line.End), Is.EqualTo((3, 6)));
+        Assert.That(line.Boundaries, Is.EqualTo(new[] { 3, 4, 6 }));
+        Assert.That(line.Glyphs.Select(glyph => glyph.SourceCluster), Is.EqualTo(new[] { 0, 0, 0, 0, 1, 1 }));
+        Assert.That(line.HitTest(4), Is.EqualTo(4));
+        Assert.That(line.TryGetSelectionBoundaryRange(4, 6,
+            out int firstBoundary, out int endBoundary, out bool includesLineBreak), Is.True);
+        Assert.That((firstBoundary, endBoundary, includesLineBreak), Is.EqualTo((1, 2, false)));
+    }
+
+    [Test]
     public void WrappedEditorAllowsAnOverwideTokenAndHitTestsItsBoundaries()
     {
         using var preparation = Create();

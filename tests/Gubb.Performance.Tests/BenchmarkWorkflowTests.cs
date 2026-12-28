@@ -53,6 +53,7 @@ public sealed class BenchmarkWorkflowTests
 
     [TestCase("grid-scroll")]
     [TestCase("editor-edit")]
+    [TestCase("editor-edit-wrapped")]
     [TestCase("css-paint")]
     [TestCase("svg-icon")]
     public void WorkloadRouteAcceptsControlWorkloadsWithoutCallerEnvironmentSetup(string operation)
