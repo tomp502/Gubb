@@ -70,7 +70,9 @@ public sealed class RasterImageContractTests
     {
         using var stream = new MemoryStream(OnePixelPng[..^20]);
 
-        Assert.Throws<InvalidDataException>(() => RasterImage.LoadPng(stream));
+        InvalidDataException error = Assert.Throws<InvalidDataException>(() => RasterImage.LoadPng(stream))!;
+
+        Assert.That(error.InnerException, Is.Not.Null, "The decoder failure remains available as the cause.");
         Assert.That(stream.CanRead, Is.True, "A decode failure does not transfer stream ownership.");
     }
 

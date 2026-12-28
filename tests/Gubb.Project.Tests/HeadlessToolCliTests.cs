@@ -12,8 +12,7 @@ using NUnit.Framework;
 
 namespace Gubb.Project.Tests;
 
-[TestFixture, NonParallelizable]
-public sealed class HeadlessToolCliTests
+public sealed partial class HeadlessToolCliTests
 {
     internal static readonly (string Project, string Html, string Css, string Compiled, string Assembly, string Resource)[] TrackedApplicationAssets =
     [
@@ -1887,18 +1886,6 @@ public sealed class HeadlessToolCliTests
     }
 
     [Test]
-    public async Task UiPilotRunnerHelpAndUnknownCaseReturnBeforeAnyTargetLaunch()
-    {
-        CliResult help = await InvokeEntryPointAsync("Gubb.UiPilot.Runner", "--help");
-        Assert.That(help.ExitCode, Is.EqualTo(0));
-        Assert.That(help.StandardOutput, Does.Contain("Usage: Gubb.UiPilot.Runner"));
-
-        CliResult unknown = await InvokeEntryPointAsync("Gubb.UiPilot.Runner", "unknown-case", "--app", "safe-nonexistent-target");
-        Assert.That(unknown.ExitCode, Is.EqualTo(2));
-        Assert.That(unknown.StandardError, Does.Contain("Unknown test case 'unknown-case'"));
-    }
-
-    [Test]
     public async Task CalculatorRejectsRemovedBenchmarkReplayAndReceiptArgumentsBeforeStartup()
     {
         CliResult replay = await InvokeEntryPointAsync("Gubb.Calculator", "--benchmark-replay");
@@ -1916,104 +1903,6 @@ public sealed class HeadlessToolCliTests
         Assert.That(result.StandardError, Does.Not.Contain("starting theme:"));
         Assert.That(result.StandardError, Does.Not.Contain("renderer:"));
         Assert.That(result.StandardError, Does.Not.Contain("window"));
-    }
-
-    [Test]
-    public async Task UiPilotRunnerRejectsFormerWslgOptionsBeforeCallingTheRunner()
-    {
-        CliResult result = await InvokeEntryPointAsync("Gubb.UiPilot.Runner", "calculator", "--wslg", "--distribution", "",
-            "--app", "/safe/app", "--relay", "/safe/relay");
-
-        Assert.That(result.ExitCode, Is.EqualTo(2));
-        Assert.That(result.StandardError, Does.Contain(OperatingSystem.IsLinux()
-            ? "On Linux use: <case> --app <absolute-linux-apphost>"
-            : "Specify a Win32 or local Linux Wayland target"));
-    }
-
-    [Test]
-    public async Task UiPilotRunnerRejectsChildArgumentsForOrdinarySampleStartupBeforeLaunching()
-    {
-        CliResult result = await InvokeEntryPointAsync("Gubb.UiPilot.Runner", "sample-startup", "--app",
-            SafeRunnerAppPath("missing-sample"), "--", "--ui", "csharp");
-
-        Assert.That(result.ExitCode, Is.EqualTo(2));
-        Assert.That(result.StandardError, Does.Contain(
-            "The sample-startup case accepts no child arguments; it must exercise the sample's normal launch route."));
-    }
-
-    [TestCase("--not-a-catalogue-mode")]
-    [TestCase("--frame-proof")]
-    [TestCase("--app-vulkan")]
-    [TestCase("--two-windows")]
-    [TestCase("--post-result")]
-    public async Task UiPilotRunnerRejectsUnsupportedCatalogueStartupModesBeforeLaunching(string mode)
-    {
-        CliResult result = await InvokeEntryPointAsync("Gubb.UiPilot.Runner", "catalogue-startup", "--app",
-            SafeRunnerAppPath("missing-playground"), "--", mode);
-
-        Assert.That(result.ExitCode, Is.EqualTo(2));
-        string host = OperatingSystem.IsLinux() ? "Wayland" : "Win32";
-        Assert.That(result.StandardError, Does.Contain($"'{mode}' is not a supported {host} catalogue startup mode."));
-    }
-
-    [Test]
-    public async Task UiPilotRunnerRejectsRetiredWslgStartupCommandsBeforeLaunching()
-    {
-        CliResult wslgCaseOnWin32 = await InvokeEntryPointAsync("Gubb.UiPilot.Runner", "wslg-sample-startup", "--app",
-            SafeRunnerAppPath("missing-playground"));
-        Assert.That(wslgCaseOnWin32.ExitCode, Is.EqualTo(2));
-        Assert.That(wslgCaseOnWin32.StandardError, Does.Contain("Unknown test case 'wslg-sample-startup'."));
-
-        CliResult win32CaseOnWslg = await InvokeEntryPointAsync("Gubb.UiPilot.Runner", "sample-startup", "--wslg",
-            "--distribution", "safe-distro", "--app", SafeRunnerAppPath("missing-playground"), "--relay", "/safe/missing-relay");
-        Assert.That(win32CaseOnWslg.ExitCode, Is.EqualTo(2));
-        Assert.That(win32CaseOnWslg.StandardError, Does.Contain(OperatingSystem.IsLinux()
-            ? "On Linux use: <case> --app <absolute-linux-apphost>"
-            : "Specify a Win32 or local Linux Wayland target"));
-    }
-
-    [Test]
-    public async Task UiPilotRunnerRejectsOrdinaryPlaygroundStartupBecauseItCanOpenMultipleWindows()
-    {
-        CliResult result = await InvokeEntryPointAsync("Gubb.UiPilot.Runner", "sample-startup", "--app",
-            SafeRunnerAppPath(OperatingSystem.IsLinux() ? "Gubb.Playground.Wayland" : "Gubb.Playground.Win32.exe"));
-
-        Assert.That(result.ExitCode, Is.EqualTo(2));
-        Assert.That(result.StandardError, Does.Contain(
-            "The Playground ordinary route can open multiple windows; use catalogue-startup with a supported single-window mode."));
-    }
-
-    private static string SafeRunnerAppPath(string fileName) => OperatingSystem.IsWindows()
-        ? Path.Combine(@"C:\safe", fileName)
-        : Path.Combine("/safe", fileName);
-
-    private static async Task<CliResult> InvokeEntryPointAsync(string assemblyName, params string[] arguments)
-    {
-        TextWriter originalOut = Console.Out;
-        TextWriter originalError = Console.Error;
-        using var capturedOut = new StringWriter();
-        using var capturedError = new StringWriter();
-        try
-        {
-            Console.SetOut(capturedOut);
-            Console.SetError(capturedError);
-            MethodInfo entryPoint = Assembly.Load(assemblyName).EntryPoint
-                ?? throw new InvalidOperationException($"{assemblyName} has no entry point.");
-            object? result = entryPoint.Invoke(null, [arguments]);
-            int exitCode = result switch
-            {
-                int code => code,
-                Task<int> task => await task,
-                Task task => await CompleteAsync(task),
-                _ => 0
-            };
-            return new CliResult(exitCode, capturedOut.ToString(), capturedError.ToString());
-        }
-        finally
-        {
-            Console.SetOut(originalOut);
-            Console.SetError(originalError);
-        }
     }
 
     private static string FindRepositoryRoot()
@@ -2093,18 +1982,10 @@ public sealed class HeadlessToolCliTests
 
     private static string Xml(string value) => System.Security.SecurityElement.Escape(value) ?? string.Empty;
 
-    private static async Task<int> CompleteAsync(Task task)
-    {
-        await task;
-        return 0;
-    }
-
     private static IEnumerable<MetadataReference> TrustedPlatformReferences() =>
         ((string?)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES"))!
             .Split(Path.PathSeparator)
             .Select(path => MetadataReference.CreateFromFile(path));
-
-    private sealed record CliResult(int ExitCode, string StandardOutput, string StandardError);
 
     private sealed record ProcessResult(int ExitCode, string Output);
 

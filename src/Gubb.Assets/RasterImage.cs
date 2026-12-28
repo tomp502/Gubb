@@ -102,7 +102,15 @@ public sealed class RasterImage : IconImage
             throw new InvalidDataException("The PNG decoded length is outside the supported bounds.");
 
         imageStream.Position = 0;
-        ImageResult decoded = ImageResult.FromStream(imageStream, ColorComponents.RedGreenBlueAlpha);
+        ImageResult decoded;
+        try
+        {
+            decoded = ImageResult.FromStream(imageStream, ColorComponents.RedGreenBlueAlpha);
+        }
+        catch (InvalidOperationException error)
+        {
+            throw new InvalidDataException("The PNG pixel data is invalid or truncated.", error);
+        }
         int width = decoded.Width;
         int height = decoded.Height;
         if (width != info.Value.Width || height != info.Value.Height || decoded.Data.Length != expectedLength)
