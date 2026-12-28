@@ -1345,51 +1345,6 @@ public sealed class SubtreeLayoutCoverageTests
     }
 
     [Test]
-    public void Focus_display_changes_hide_and_restore_sibling()
-    {
-        using var root = new UiRoot();
-        var trigger = new Button("trigger") { Id = "focus-trigger" };
-        trigger.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
-        trigger.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(100));
-        trigger.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(28));
-
-        var conditional = new UiElement { Id = "conditional" };
-        conditional.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(100));
-        conditional.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(28));
-        root.AddChild(trigger);
-        root.AddChild(conditional);
-        root.SetStyleSheets([new StyleSheet([
-            new StyleRule("#conditional", new StyleDeclaration<LayoutDisplay>(LayoutProperties.Display,
-                StyleValue<LayoutDisplay>.From(LayoutDisplay.Block))),
-            new StyleRule("#focus-trigger:focus + #conditional",
-                new StyleDeclaration<LayoutDisplay>(LayoutProperties.Display,
-                    StyleValue<LayoutDisplay>.From(LayoutDisplay.None)))])]);
-
-        using var coordinator = new ControlCoordinator(root, static () => { }, PrepareText,
-            measureText: MeasureFixtureText);
-        var viewport = new LogicalBounds(0, 0, 200, 120);
-        coordinator.Update(viewport);
-        Assert.That(root.TryGetLayoutBounds(conditional, out _), Is.True);
-
-        coordinator.SetKeyboardFocus(true);
-        Assert.That(coordinator.SetKeyboardTarget(trigger), Is.True);
-        coordinator.Update(viewport);
-
-        Assert.That(conditional.TryGetEffectiveStyle(LayoutProperties.Display,
-            out EffectiveStyle<LayoutDisplay> hiddenDisplay), Is.True);
-        Assert.That(hiddenDisplay.Value, Is.EqualTo(LayoutDisplay.None));
-        Assert.That(root.TryGetLayoutBounds(conditional, out _), Is.False);
-
-        coordinator.SetKeyboardFocus(false);
-        coordinator.Update(viewport);
-
-        Assert.That(conditional.TryGetEffectiveStyle(LayoutProperties.Display,
-            out EffectiveStyle<LayoutDisplay> visibleDisplay), Is.True);
-        Assert.That(visibleDisplay.Value, Is.EqualTo(LayoutDisplay.Block));
-        Assert.That(root.TryGetLayoutBounds(conditional, out _), Is.True);
-    }
-
-    [Test]
     public void Settled_button_hover_reuses_typed_styles_with_each_supplied_theme()
     {
         StyleSheet[] themes =

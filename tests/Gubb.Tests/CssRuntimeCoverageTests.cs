@@ -1223,6 +1223,45 @@ public sealed class StyleReuseParityCoverageTests
     }
 
     [Test]
+    public void Hosted_hover_display_reveals_inherited_text()
+    {
+        using var root = new UiRoot { ResolveAllStyles = false };
+        var parent = new UiElement { Id = "parent" };
+        var text = new UiText("caption");
+        parent.AddChild(text);
+        root.AddChild(parent);
+        var colour = new RgbaColor(10, 20, 30, 255);
+        root.SetStyleSheets([new StyleSheet([
+            new StyleRule("#parent", new StyleDeclaration<LayoutDisplay>(LayoutProperties.Display,
+                StyleValue<LayoutDisplay>.From(LayoutDisplay.Block))),
+            new StyleRule("#parent:hover", new StyleDeclaration<LayoutDisplay>(LayoutProperties.Display,
+                StyleValue<LayoutDisplay>.From(LayoutDisplay.None))),
+            new StyleRule("#parent", new StyleDeclaration<RgbaColor>(StyleProperties.Color,
+                StyleValue<RgbaColor>.From(colour)))])]);
+
+        var resolver = new StyleResolver();
+        resolver.UpdateHosted(root, 320, 200);
+
+        parent.SetInteractionState(hovered: true);
+        resolver.UpdateHosted(root, 320, 200, new HashSet<UiElement> { parent });
+        Assert.That(parent.TryGetEffectiveStyle(LayoutProperties.Display,
+            out EffectiveStyle<LayoutDisplay> hoveredDisplay), Is.True);
+        Assert.That(hoveredDisplay.Value, Is.EqualTo(LayoutDisplay.None));
+
+        parent.SetInteractionState(hovered: false);
+        resolver.UpdateHosted(root, 320, 200, new HashSet<UiElement> { parent });
+
+        Assert.That(parent.TryGetEffectiveStyle(LayoutProperties.Display,
+            out EffectiveStyle<LayoutDisplay> visibleDisplay), Is.True);
+        Assert.That(visibleDisplay.Value, Is.EqualTo(LayoutDisplay.Block));
+        Assert.That(text.Text, Is.EqualTo("caption"));
+        Assert.That(text.TryGetEffectiveStyle(StyleProperties.Color,
+            out EffectiveStyle<RgbaColor> inheritedText), Is.True);
+        Assert.That(inheritedText.Value, Is.EqualTo(colour));
+        Assert.That(inheritedText.Source, Is.EqualTo(new StyleSource(StyleOrigin.Inherited, InheritedFrom: parent)));
+    }
+
+    [Test]
     public void Typography_values_reuse_default_and_explicit_values_without_reusing_changed_measurement_inputs()
     {
         var root = new UiRoot();
