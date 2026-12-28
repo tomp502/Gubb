@@ -1184,6 +1184,46 @@ public sealed class SubtreeLayoutCoverageTests
     }
 
     [Test]
+    public void Settled_text_edit_preserves_selection_and_caret_beside_idle_list()
+    {
+        using var root = new UiRoot();
+        var editor = new TextBox { Text = "hello world" };
+        editor.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        editor.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(120));
+        editor.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(24));
+        var list = new ListBox();
+        list.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        list.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(120));
+        list.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(80));
+        var firstItem = new ListItem("First");
+        var selectedItem = new ListItem("Selected");
+        list.AddItem(firstItem);
+        list.AddItem(selectedItem);
+        list.SetSelectedItems([selectedItem]);
+        root.AddChild(editor);
+        root.AddChild(list);
+
+        using var coordinator = new ControlCoordinator(root, static () => { }, PrepareText);
+        var viewport = new LogicalBounds(0, 0, 240, 120);
+        coordinator.Update(viewport);
+        coordinator.SetKeyboardFocus(true);
+        Assert.That(coordinator.SetKeyboardTarget(editor), Is.True);
+        coordinator.Update(viewport);
+
+        editor.Select(6, 5);
+        Assert.That(editor.SelectionStart, Is.EqualTo(6));
+        Assert.That(editor.SelectionLength, Is.EqualTo(5));
+        coordinator.InputText("Gubb");
+        coordinator.Update(viewport);
+
+        Assert.That(editor.Text, Is.EqualTo("hello Gubb"));
+        Assert.That(editor.Caret, Is.EqualTo(editor.Text.Length));
+        Assert.That(editor.Anchor, Is.EqualTo(editor.Caret));
+        Assert.That(editor.SelectionLength, Is.Zero);
+        Assert.That(list.SelectedItems, Is.EqualTo(new[] { selectedItem }));
+    }
+
+    [Test]
     public void Placeholder_change_during_active_transition_updates_style_and_keeps_transition_running()
     {
         using var root = new UiRoot();

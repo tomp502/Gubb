@@ -92,13 +92,18 @@ internal static partial class PerformanceResults
 
     private static string EventPipeCollectionMode(SavedResult result)
     {
-        bool?[] modes = result.Runs.Select(run => run.EffectiveDetailed)
+        bool?[] runModes = result.Runs.Select(run => run.EffectiveDetailed).ToArray();
+        bool hasUnknownRuns = runModes.Any(mode => mode is null);
+        bool?[] knownModes = runModes
             .Where(value => value is not null).Distinct().ToArray();
-        if (modes.Length > 1)
+        if (knownModes.Length > 1)
             return "varies between runs";
 
-        bool? mode = modes.FirstOrDefault() ?? ParseCollectionMode(result.Environment.Detailed);
-        return CollectionMode(mode);
+        bool? mode = knownModes.FirstOrDefault() ?? ParseCollectionMode(result.Environment.Detailed);
+        string label = CollectionMode(mode);
+        return hasUnknownRuns && mode is not null
+            ? $"{label} (some runs unknown)"
+            : label;
     }
 
     private static void PrintFrameworkSummary(SavedResult result, TextWriter writer)

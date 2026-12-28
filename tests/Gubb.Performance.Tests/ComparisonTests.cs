@@ -190,6 +190,37 @@ public sealed class ComparisonTests
     }
 
     [Test]
+    public async Task Comparison_identity_marks_partial_collection_mode_evidence()
+    {
+        string root = NewDirectory();
+        try
+        {
+            string before = Path.Combine(root, "before.json");
+            string after = Path.Combine(root, "after.json");
+            string output = Path.Combine(root, "comparison");
+            JsonObject beforeResult = JsonNode.Parse(BenchmarkResult(1))!.AsObject();
+            JsonObject afterResult = JsonNode.Parse(BenchmarkResult(1))!.AsObject();
+            beforeResult.Remove("detailed");
+            afterResult.Remove("detailed");
+            beforeResult["runs"]![1]!["capture"]!["Settings"]!.AsObject().Remove("Detailed");
+            await File.WriteAllTextAsync(before, beforeResult.ToJsonString());
+            await File.WriteAllTextAsync(after, afterResult.ToJsonString());
+
+            int exitCode = await PerformanceResults.RunCommandAsync("compare", [before, after, "--output", output]);
+
+            Assert.That(exitCode, Is.Zero);
+            using JsonDocument summary = JsonDocument.Parse(await File.ReadAllTextAsync(Path.Combine(output, "summary.json")));
+            Assert.That(summary.RootElement.GetProperty("beforeIdentity").GetProperty("eventPipeCollection").GetString(),
+                Is.EqualTo("light (some runs unknown)"));
+            Assert.That(string.Join("; ", summary.RootElement.GetProperty("warnings").EnumerateArray()
+                .Select(warning => warning.GetString())), Does.Contain("detailed capture setting is unknown"));
+            string html = await File.ReadAllTextAsync(Path.Combine(output, "index.html"));
+            Assert.That(html, Does.Contain("EventPipe collection: light (some runs unknown)"));
+        }
+        finally { Directory.Delete(root, recursive: true); }
+    }
+
+    [Test]
     public async Task Old_alternating_launch_options_are_rejected_without_creating_output()
     {
         string root = NewDirectory();

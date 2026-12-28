@@ -512,6 +512,7 @@ public sealed class TransitionPresentationCoverageTests
         Assert.That(childBackground.Value, Is.EqualTo(new RgbaColor(0, 0, 255, 255)));
         Assert.That(childBackground.Source.Origin, Is.EqualTo(StyleOrigin.Transition));
     }
+
     [Test]
     public void PreUpdateLocalParentChangesStartChildTransitionsFromPriorPresentation()
     {
@@ -552,6 +553,16 @@ public sealed class TransitionPresentationCoverageTests
         Assert.That(child.TryGetEffectiveStyle(StyleProperties.BackgroundColor, out var childBackground), Is.True);
         Assert.That(childBackground.Value, Is.EqualTo(new RgbaColor(0, 0, 255, 255)));
         Assert.That(childBackground.Source.Origin, Is.EqualTo(StyleOrigin.Transition));
+
+        coordinator.AdvanceTransitions(checked(Stopwatch.GetTimestamp() + 2 * Stopwatch.Frequency));
+
+        Assert.That(child.TryGetEffectiveStyle(StyleProperties.BorderTopLeftRadius, out childRadius), Is.True);
+        Assert.That(childRadius.Value, Is.EqualTo(16));
+        Assert.That(childRadius.Source.Origin, Is.EqualTo(StyleOrigin.Inherited));
+        Assert.That(child.TryGetEffectiveStyle(StyleProperties.BackgroundColor, out childBackground), Is.True);
+        Assert.That(childBackground.Value, Is.EqualTo(new RgbaColor(255, 0, 0, 255)));
+        Assert.That(childBackground.Source.Origin, Is.EqualTo(StyleOrigin.Inherited));
+        Assert.That(coordinator.HasActiveTransitions, Is.False);
     }
 
     [Test]
