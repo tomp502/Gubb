@@ -51,6 +51,13 @@ jobs:
       - name: Test Gubb.Project.Tests
         run: dotnet test tests/Gubb.Project.Tests/Gubb.Project.Tests.csproj --configuration Release --logger "trx;LogFileName=Gubb.Project.Tests.trx" --results-directory "TestResults/Gubb.Project.Tests"
 
+      - name: Require executed tests and HeadlessToolCliTests
+        shell: pwsh
+        run: |
+          ./.github/scripts/Assert-TestResults.ps1 `
+            -TrxPath 'TestResults/Gubb.Project.Tests/Gubb.Project.Tests.trx' `
+            -RequiredFixture 'Gubb.Project.Tests.HeadlessToolCliTests'
+
       - name: Upload test results
         if: ${{ always() }}
         uses: actions/upload-artifact@v4

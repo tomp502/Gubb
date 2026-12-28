@@ -47,25 +47,16 @@ jobs:
       - name: Test portable Project fixtures
         run: dotnet test tests/Gubb.Project.Tests/Gubb.Project.Tests.csproj --configuration Release -p:GubbPortableProjectTests=true --logger "trx;LogFileName=Gubb.Project.Tests.net10.0.trx" --results-directory "TestResults/Gubb.Project.Tests.net10.0"
 
-      - name: Require executed tests and Wayland fixtures
+      - name: Require executed tests and representative fixtures
         shell: pwsh
         run: |
-          $trxPath = 'TestResults/Gubb.Project.Tests.net10.0/Gubb.Project.Tests.net10.0.trx'
-          if (-not (Test-Path -LiteralPath $trxPath -PathType Leaf)) { throw 'Project test TRX was not produced.' }
-          [xml]$trx = Get-Content -LiteralPath $trxPath -Raw
-          $counters = $trx.SelectSingleNode('//*[local-name()="Counters"]')
-          if ($null -eq $counters -or [int]$counters.GetAttribute('executed') -le 0) { throw 'The portable Project job executed no tests.' }
-          $testClasses = @{}
-          foreach ($test in $trx.SelectNodes('//*[local-name()="UnitTest"]')) {
-            $method = $test.SelectSingleNode('.//*[local-name()="TestMethod"]')
-            if ($null -ne $method) { $testClasses[$test.GetAttribute('id')] = $method.GetAttribute('className') }
-          }
-          $passedClasses = @($trx.SelectNodes('//*[local-name()="UnitTestResult"]') |
-            Where-Object { $_.GetAttribute('outcome') -ceq 'Passed' } |
-            ForEach-Object { $testClasses[$_.GetAttribute('testId')] } | Sort-Object -Unique)
-          foreach ($fixture in @('Gubb.Project.Tests.WaylandAppIdValidationTests', 'Gubb.Project.Tests.WaylandGameWindowClientContractTests')) {
-            if ($fixture -cnotin $passedClasses) { throw "The portable Project job did not pass a test from the required fixture: $fixture" }
-          }
+          ./.github/scripts/Assert-TestResults.ps1 `
+            -TrxPath 'TestResults/Gubb.Project.Tests.net10.0/Gubb.Project.Tests.net10.0.trx' `
+            -RequiredFixture @(
+              'Gubb.Project.Tests.WaylandAppIdValidationTests',
+              'Gubb.Project.Tests.WaylandGameWindowClientContractTests',
+              'Gubb.Project.Tests.HeadlessToolCliTests'
+            )
 
       - name: Upload test results
         if: ${{ always() }}

@@ -4997,6 +4997,7 @@ public sealed class StatusBarTransitionClockTests
     [Platform("Win")]
     [Apartment(ApartmentState.STA)]
     [Explicit("Opens real Win32 windows; run only in a selected native acceptance session.")]
+    [Category("NativeInput")]
     [NonParallelizable]
     public void ReentrantNativeButtonPressKeepsNewPointerCaptureUntilItsRelease()
     {
@@ -5052,6 +5053,7 @@ public sealed class StatusBarTransitionClockTests
     [Platform("Win")]
     [Apartment(ApartmentState.STA)]
     [Explicit("Opens a real Win32 window; run only in a selected native acceptance session.")]
+    [Category("NativeInput")]
     [NonParallelizable]
     public void NativeButtonClickCanFocusAnotherButtonBeforeTheReleaseReturns()
     {
@@ -5089,6 +5091,7 @@ public sealed class StatusBarTransitionClockTests
     [Platform("Win")]
     [Apartment(ApartmentState.STA)]
     [Explicit("Opens real Win32 windows; run only in a selected native acceptance session.")]
+    [Category("NativeInput")]
     [NonParallelizable]
     public void ContextMenuPressReleasedOverStatusBandRetiresCaptureWithoutInvokingActions()
     {
@@ -5161,6 +5164,7 @@ public sealed class StatusBarTransitionClockTests
     [Platform("Win")]
     [Apartment(ApartmentState.STA)]
     [Explicit("Opens a real Win32 window; run only in a selected native acceptance session.")]
+    [Category("NativeInput")]
     [NonParallelizable]
     public void Win32DropdownRowReleaseOverStatusBandRetiresCaptureWithoutSelection()
     {
@@ -5224,6 +5228,7 @@ public sealed class StatusBarTransitionClockTests
     [Platform("Win")]
     [Apartment(ApartmentState.STA)]
     [Explicit("Opens a real Win32 window; run only in a selected native acceptance session.")]
+    [Category("NativeRendering")]
     [NonParallelizable]
     public void Win32VulkanDropdownOverlayLeavesStatusBandPixelsUnchanged()
     {
@@ -5344,6 +5349,7 @@ public sealed class StatusBarTransitionClockTests
     [Platform("Win")]
     [Apartment(ApartmentState.STA)]
     [Explicit("Opens a real Win32 window; run only in a selected native acceptance session.")]
+    [Category("NativeInput")]
     [NonParallelizable]
     public void Win32DatePickerDayReleaseOverStatusBandRetiresCaptureWithoutSelection()
     {
@@ -5411,6 +5417,7 @@ public sealed class StatusBarTransitionClockTests
     [Platform("Win")]
     [Apartment(ApartmentState.STA)]
     [Explicit("Opens a real Win32 window; run only in a selected native acceptance session.")]
+    [Category("NativeInput")]
     [NonParallelizable]
     public void Win32DismissedDropdownRetainsReleaseOutsideClientAndCanReopen()
     {
@@ -5468,6 +5475,7 @@ public sealed class StatusBarTransitionClockTests
     [Platform("Win")]
     [Apartment(ApartmentState.STA)]
     [Explicit("Opens real Win32 windows; run only in a selected native acceptance session.")]
+    [Category("NativeInput")]
     [NonParallelizable]
     public void PromptEscapeReleaseDebtIgnoresUnrelatedKeyUpAndClearsOnMatchingKeyUp()
     {
@@ -5509,6 +5517,7 @@ public sealed class StatusBarTransitionClockTests
     [Platform("Win")]
     [Apartment(ApartmentState.STA)]
     [Explicit("Opens real Win32 windows; run only in a selected native acceptance session.")]
+    [Category("NativeRendering")]
     [NonParallelizable]
     public void Win32GdiTextBoxCaretDamageMatchesFullRepaintAcrossExposeAndResize()
     {
@@ -5621,6 +5630,7 @@ public sealed class StatusBarTransitionClockTests
     [Platform("Win")]
     [Apartment(ApartmentState.STA)]
     [Explicit("Opens a real Win32 window and captures its rendered pixels; run only in a selected native acceptance session.")]
+    [Category("NativeRendering")]
     [NonParallelizable]
     public void Win32TextBoxSelectionInkFollowsTheSelectedHalfOfAJoinedFi(bool useVulkan, string rendererName)
     {
@@ -5866,6 +5876,7 @@ public sealed class StatusBarTransitionClockTests
     [Platform("Win")]
     [Apartment(ApartmentState.STA)]
     [Explicit("Opens real Win32 windows; run only in a selected native acceptance session.")]
+    [Category("NativeAccessibility")]
     [NonParallelizable]
     public void NativeTextRangeScrollUsesTheLastIncludedLineAndRejectsItsRetiredRevision()
     {
@@ -5951,6 +5962,7 @@ public sealed class StatusBarTransitionClockTests
     [Platform("Win")]
     [Apartment(ApartmentState.STA)]
     [Explicit("Opens a real Win32 window; run only in a selected native acceptance session.")]
+    [Category("NativeAccessibility")]
     [NonParallelizable]
     public void NativeTextRangesUseTheScrolledAndClippedEditorOrigin(bool gutterEnabled)
     {
@@ -6039,6 +6051,7 @@ public sealed class StatusBarTransitionClockTests
     [Platform("Win")]
     [Apartment(ApartmentState.STA)]
     [Explicit("Opens real Win32 windows; run only in a selected native acceptance session.")]
+    [Category("NativeAccessibility")]
     [NonParallelizable]
     public void NativeCollapsedTextRangesRevealTheirSoftWrapLineAndDocumentEnd()
     {
@@ -6101,6 +6114,7 @@ public sealed class StatusBarTransitionClockTests
     [Apartment(ApartmentState.STA)]
     [NonParallelizable]
     [Explicit("Opens real Win32 windows; run only in a selected native acceptance session.")]
+    [Category("NativeAccessibility")]
     public void NativeEmptyTextRangeScrollKeepsTheEditorAtTheOrigin()
     {
         using var fixture = new Win32NativeMessageFixture("native empty text-range scroll", useGdiRendering: true);
@@ -6139,6 +6153,7 @@ public sealed class StatusBarTransitionClockTests
     [Platform("Win")]
     [Apartment(ApartmentState.STA)]
     [Explicit("Opens a real Win32 window; run only in a selected native acceptance session.")]
+    [Category("NativeAccessibility")]
     [NonParallelizable]
     public void NativeInvokeProvidersActivateOnlyTheirNamedButtonAndExposeReadyText()
     {
@@ -6185,6 +6200,7 @@ public sealed class StatusBarTransitionClockTests
     [Platform("Win")]
     [Apartment(ApartmentState.STA)]
     [Explicit("Opens a real Win32 window; run only in a selected native acceptance session.")]
+    [Category("NativeAccessibility")]
     [NonParallelizable]
     public void NativeTreeSelectionAndTextRangesStayWithTheirNamedOwners()
     {
@@ -6305,6 +6321,7 @@ public sealed class StatusBarTransitionClockTests
     [Platform("Win")]
     [Apartment(ApartmentState.STA)]
     [Explicit("Opens a real Win32 window; run only in a selected native acceptance session.")]
+    [Category("NativeAccessibility")]
     [NonParallelizable]
     public void NativeCheckBoxProvidersOperateOnlyOnTheirCurrentEnabledOwner()
     {
@@ -6390,6 +6407,7 @@ public sealed class StatusBarTransitionClockTests
     [Platform("Win")]
     [Apartment(ApartmentState.STA)]
     [Explicit("Opens a real Win32 window; run only in a selected native acceptance session.")]
+    [Category("NativeAccessibility")]
     [NonParallelizable]
     public void NativeSelectionProvidersUpdateTheirExactRadioAndListOwners()
     {
@@ -6458,6 +6476,7 @@ public sealed class StatusBarTransitionClockTests
     [Platform("Win")]
     [Apartment(ApartmentState.STA)]
     [Explicit("Opens a real Win32 window; run only in a selected native acceptance session.")]
+    [Category("NativeAccessibility")]
     [NonParallelizable]
     public void NativeDropDownProvidersExposeOnlyTheEditableValueAndRetirePopupRows()
     {
@@ -6468,6 +6487,7 @@ public sealed class StatusBarTransitionClockTests
     [Platform("Win")]
     [Apartment(ApartmentState.STA)]
     [Explicit("Inserts a real Space key pair into a selected Win32 acceptance window.")]
+    [Category("NativeInput")]
     [NonParallelizable]
     public void NativeDropDownProviderOpensWithPhysicallyInsertedSpaceAfterExpandCollapseExpand()
     {
@@ -6610,6 +6630,7 @@ public sealed class StatusBarTransitionClockTests
     [Platform("Win")]
     [Apartment(ApartmentState.STA)]
     [Explicit("Opens a real Win32 window; run only in a selected native acceptance session.")]
+    [Category("NativeInput")]
     [NonParallelizable]
     public void NativeFileMenuKeyboardSkipsDisabledRowsAndReturnsFocus(
         bool useWindows7, bool useVulkanRendering, string renderer)
@@ -6686,6 +6707,7 @@ public sealed class StatusBarTransitionClockTests
     [Platform("Win")]
     [Apartment(ApartmentState.STA)]
     [Explicit("Opens a real Win32 window; run only in a selected native acceptance session.")]
+    [Category("NativeInput")]
     [NonParallelizable]
     public void NativeMenuHeaderOutsideReleaseAndCaptureLossRetireThePress()
     {
@@ -6760,6 +6782,7 @@ public sealed class StatusBarTransitionClockTests
     [Platform("Win")]
     [Apartment(ApartmentState.STA)]
     [Explicit("Captures the real Win32 tab seam; run only in a selected native acceptance session.")]
+    [Category("NativeRendering")]
     [NonParallelizable]
     public void NativeTabPageBorderOpensUnderTheSelectedHeaderWithClippedAndHiddenCloseButtons(
         bool useVulkanRendering, string renderer)
@@ -6865,6 +6888,7 @@ public sealed class StatusBarTransitionClockTests
     [Platform("Win")]
     [Apartment(ApartmentState.STA)]
     [Explicit("Captures stock Win32 tab title and close outline pixels; run only in a selected native acceptance session.")]
+    [Category("NativeRendering")]
     [NonParallelizable]
     public void NativeTabTitleAndCloseKeepTheStockOutlineContinuousAcrossHoverAndSelection(
         bool useVulkanRendering, NativeTabOutlineTheme theme, string label)
@@ -7268,6 +7292,7 @@ public sealed class StatusBarTransitionClockTests
     [Platform("Win")]
     [Apartment(ApartmentState.STA)]
     [Explicit("Exercises direct Vulkan frame submission on a real Win32 target; run only in a selected native acceptance session.")]
+    [Category("NativeRendering")]
     [NonParallelizable]
     public void NativeVulkanDirectSessionDeclinesZeroExtentAndPropagatesDrawingFailure()
     {
@@ -7396,6 +7421,7 @@ public sealed class StatusBarTransitionClockTests
     [Platform("Win")]
     [Apartment(ApartmentState.STA)]
     [Explicit("Opens a real Win32 window; run only in a selected native acceptance session.")]
+    [Category("NativeInput")]
     [NonParallelizable]
     public void NativeFileBrowserEnterRefusalKeepsTheSelectedRowAndAllowsTheFormDefault()
     {

@@ -44,6 +44,20 @@ jobs:
         if: ${{ !cancelled() }}
         run: dotnet test tests/Gubb.Html.Conformance/Gubb.Html.Conformance.csproj --configuration Release --logger "trx;LogFileName=Gubb.Html.Conformance.trx" --results-directory "TestResults/Gubb.Html.Conformance"
 
+      - name: Require executed tests and representative fixtures
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: |
+          ./.github/scripts/Assert-TestResults.ps1 `
+            -TrxPath 'TestResults/Gubb.Tests/Gubb.Tests.trx' `
+            -RequiredFixture 'Gubb.Tests.TextEditorCoreTests'
+          ./.github/scripts/Assert-TestResults.ps1 `
+            -TrxPath 'TestResults/Gubb.Assets.Tests/Gubb.Assets.Tests.trx' `
+            -RequiredFixture 'Gubb.Assets.Tests.RasterImageContractTests'
+          ./.github/scripts/Assert-TestResults.ps1 `
+            -TrxPath 'TestResults/Gubb.Html.Conformance/Gubb.Html.Conformance.trx' `
+            -RequiredFixture 'Gubb.Html.Conformance.HtmlParserConformanceTests'
+
       - name: Upload test results
         if: ${{ always() }}
         uses: actions/upload-artifact@v4
