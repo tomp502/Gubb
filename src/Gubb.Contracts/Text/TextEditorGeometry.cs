@@ -97,6 +97,8 @@ internal sealed class TextEditorGeometry
 
 internal sealed class TextEditorLineGeometry
 {
+    private readonly PreparedGlyph[] _glyphs;
+
     internal TextEditorLineGeometry(int start, int end, int breakEnd, double baseline, double width,
         IReadOnlyList<int> boundaries, IReadOnlyList<double> positions, IReadOnlyList<PreparedGlyph> glyphs,
         int logicalLineIndex = 0, bool canSearchVisibleGlyphRange = false)
@@ -104,7 +106,8 @@ internal sealed class TextEditorLineGeometry
         Start = start; End = end; BreakEnd = breakEnd; Baseline = baseline; Width = width;
         LogicalLineIndex = logicalLineIndex;
         Boundaries = Array.AsReadOnly(boundaries.ToArray()); Positions = Array.AsReadOnly(positions.ToArray());
-        Glyphs = Array.AsReadOnly(glyphs.ToArray());
+        _glyphs = glyphs.ToArray();
+        Glyphs = Array.AsReadOnly(_glyphs);
         CanSearchVisibleGlyphRange = canSearchVisibleGlyphRange;
     }
     internal int Start { get; }
@@ -117,6 +120,7 @@ internal sealed class TextEditorLineGeometry
     internal IReadOnlyList<double> Positions { get; }
     internal IReadOnlyList<PreparedGlyph> Glyphs { get; }
     internal bool CanSearchVisibleGlyphRange { get; }
+    internal ReadOnlySpan<PreparedGlyph> GetGlyphSpan(int start, int length) => _glyphs.AsSpan(start, length);
 
     internal bool TryGetSelectionBoundaryRange(int selectionStart, int selectionEnd,
         out int firstBoundary, out int endBoundary, out bool includesLineBreak)

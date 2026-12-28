@@ -820,6 +820,75 @@ public sealed class GdiControlTextRegressionTests
 
     [Test]
     [Platform("Win")]
+    public void GdiTextEditorKeepsSameColourRunsApartAcrossHiddenGlyphsAndSelectionChanges()
+    {
+        const string text = "ABCDE";
+        const uint background = 0x00102030;
+        var ordinaryInk = new RgbaColor(245, 245, 245, 255);
+        var selectedInk = new RgbColor(30, 210, 70);
+        using var surface = new GdiTextProofSurface("Arial", 20, FontWeight.Normal, 96, 420, 64);
+        var families = new GdiFontFamilyResolver();
+        using var renderer = new GdiRenderSession(0);
+        var provider = new GdiTextShapingProvider(surface.DeviceContext, families);
+        using var preparation = new TextPreparation(provider);
+        TextEditorGeometry prepared = preparation.PrepareEditor(text, 20, 400, wrap: false,
+            fontFamily: "Arial");
+        TextEditorLineGeometry preparedLine = prepared.Lines.Single();
+        PreparedGlyph[] glyphs = preparedLine.Glyphs.ToArray();
+        Assert.That(glyphs.Select(glyph => glyph.SourceCluster), Is.EqualTo(Enumerable.Range(0, text.Length)),
+            "The bounded Latin fixture expects one prepared glyph per character.");
+        glyphs[1] = glyphs[1] with { HasGlyph = false };
+        var line = new TextEditorLineGeometry(preparedLine.Start, preparedLine.End, preparedLine.BreakEnd,
+            preparedLine.Baseline, preparedLine.Width, preparedLine.Boundaries, preparedLine.Positions, glyphs,
+            preparedLine.LogicalLineIndex, preparedLine.CanSearchVisibleGlyphRange);
+        var geometry = new TextEditorGeometry(prepared.FontSize, prepared.LineHeight, prepared.CellWidth, [line]);
+        var bounds = new LogicalBounds(8, 8, 400, 48);
+        var selectionBackground = new RgbColor(16, 32, 48);
+
+        uint[] actual = Render(context => context.DrawTextEditor(geometry, text, 3, 4, 0, 0,
+            ordinaryInk, selectionBackground, bounds, hasFocus: false, highlightingSnapshot: null,
+            caretVisualLine: -1, selectedForeground: selectedInk, caretColour: default, caretWidth: 0));
+
+        uint[] expected = Render(context =>
+        {
+            double penX = bounds.X;
+            double penYOffset = 0;
+            for (int glyphIndex = 0; glyphIndex < glyphs.Length; glyphIndex++)
+            {
+                PreparedGlyph glyph = glyphs[glyphIndex];
+                if (glyph.HasGlyph)
+                {
+                    var singleGlyph = new PreparedTextLayout(geometry.FontSize, geometry.ContentWidth,
+                        geometry.ContentHeight, [new PreparedTextLine(line.Baseline, [glyph])]);
+                    RgbaColor colour = glyphIndex == 3
+                        ? new RgbaColor(selectedInk.R, selectedInk.G, selectedInk.B, byte.MaxValue)
+                        : ordinaryInk;
+                    context.DrawPreparedText(singleGlyph, colour,
+                        new LogicalBounds(penX, bounds.Y + penYOffset, bounds.Right - penX, bounds.Height));
+                }
+
+                penX += glyph.XAdvance;
+                penYOffset -= glyph.YAdvance;
+            }
+        });
+
+        Assert.That(actual, Is.EqualTo(expected),
+            "A hidden glyph separates two ordinary-colour runs, and selection changes only the selected glyph's ink.");
+        Assert.That(actual, Does.Contain(ToPixel(new RgbColor(ordinaryInk.R, ordinaryInk.G, ordinaryInk.B))));
+        Assert.That(actual, Does.Contain(ToPixel(selectedInk)));
+
+        uint[] Render(Action<GdiDrawingContext> draw)
+        {
+            surface.FillPixels(0, 0, surface.Width, surface.Height, background);
+            using var context = new GdiDrawingContext(surface.DeviceContext, 96,
+                new NativeMethods.Rect { Right = surface.Width, Bottom = surface.Height }, families, renderer, provider);
+            using (context.BeginControl(new LogicalBounds(0, 0, surface.Width, surface.Height))) draw(context);
+            return surface.ReadPixels();
+        }
+    }
+
+    [Test]
+    [Platform("Win")]
     public void GdiTextEditorSelectsTheTrailingPixelAfterAZeroAdvanceCellInBothDirections()
     {
         const string text = "W!";

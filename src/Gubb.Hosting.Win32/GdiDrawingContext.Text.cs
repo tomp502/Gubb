@@ -153,12 +153,11 @@ internal sealed partial class GdiDrawingContext
             int firstGlyph = glyphRange.FirstGlyph;
             double x = originX + glyphRange.StartingPenX;
             double baseline = originY + lineIndex * geometry.LineHeight + line.Baseline;
-            var visibleGlyphs = new List<PreparedGlyph>();
+            int runStart = 0;
             RgbaColor? runColour = null;
             double runX = x, runBaseline = baseline, penX = x, penBaseline = baseline;
             int nextGlyphGroup = firstGlyph;
             double? leftCut = null, rightCut = null;
-            Flush();
 
             for (int glyphIndex = firstGlyph; glyphIndex < glyphRange.EndGlyph; glyphIndex++)
             {
@@ -173,38 +172,34 @@ internal sealed partial class GdiDrawingContext
 
                 bool visible = glyph.HasGlyph && IsGlyphVisible(penX, penBaseline, glyph,
                     Math.Max(geometry.FontSize, glyph.LogicalFontSize));
-                if (visible && (leftCut is not null || rightCut is not null) && ordinaryColour != selectedInk)
+                if (!visible)
                 {
-                    Flush();
+                    Flush(glyphIndex);
+                }
+                else if ((leftCut is not null || rightCut is not null) && ordinaryColour != selectedInk)
+                {
+                    Flush(glyphIndex);
                     DrawGlyphSelectionBands(glyph, penX, penBaseline, originX, leftCut, rightCut,
                         ordinaryColour, selectedInk);
                 }
-                else if (visible && runColour == glyphColour)
+                else if (runColour != glyphColour)
                 {
-                    visibleGlyphs.Add(glyph);
-                }
-                else
-                {
-                    Flush();
-                    if (visible)
-                    {
-                        runColour = glyphColour;
-                        runX = penX;
-                        runBaseline = penBaseline;
-                        visibleGlyphs.Add(glyph);
-                    }
+                    Flush(glyphIndex);
+                    runStart = glyphIndex;
+                    runColour = glyphColour;
+                    runX = penX;
+                    runBaseline = penBaseline;
                 }
 
                 penX += glyph.XAdvance;
                 penBaseline -= glyph.YAdvance;
             }
-            Flush();
+            Flush(glyphRange.EndGlyph);
 
-            void Flush()
+            void Flush(int endGlyph)
             {
-                if (visibleGlyphs.Count != 0 && runColour is { } colour)
-                    DrawGlyphs(CollectionsMarshal.AsSpan(visibleGlyphs), runX, runBaseline, colour, geometry.FontSize);
-                visibleGlyphs.Clear();
+                if (runColour is { } colour)
+                    DrawGlyphs(line.GetGlyphSpan(runStart, endGlyph - runStart), runX, runBaseline, colour, geometry.FontSize);
                 runColour = null;
             }
         }
