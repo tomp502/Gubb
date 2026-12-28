@@ -136,27 +136,34 @@ sealed class CaptureMetrics
 
     private void ReadGubbEvent(TraceEvent traceEvent)
     {
+        AcceptGubbPayload((int)traceEvent.ID, traceEvent.PayloadNames.Length, traceEvent,
+            static (source, index) => source.PayloadValue(index));
+    }
+
+    internal void AcceptGubbPayload<TPayload>(int eventId, int payloadCount, TPayload payload,
+        Func<TPayload, int, object?> readPayload)
+    {
         lock (_gate)
         {
-            if ((int)traceEvent.ID == 1 && traceEvent.PayloadNames.Length >= 5)
+            if (eventId == 1 && payloadCount >= 5)
             {
-                string phase = Convert.ToString(traceEvent.PayloadValue(1), CultureInfo.InvariantCulture) ?? "unknown";
-                long durationTicks = Convert.ToInt64(traceEvent.PayloadValue(3), CultureInfo.InvariantCulture);
-                int depth = Convert.ToInt32(traceEvent.PayloadValue(4), CultureInfo.InvariantCulture);
+                string phase = Convert.ToString(readPayload(payload, 1), CultureInfo.InvariantCulture) ?? "unknown";
+                long durationTicks = Convert.ToInt64(readPayload(payload, 3), CultureInfo.InvariantCulture);
+                int depth = Convert.ToInt32(readPayload(payload, 4), CultureInfo.InvariantCulture);
                 _phaseEvents++;
                 _phases.TryGetValue(phase, out PhaseValue? prior);
                 double seconds = durationTicks / (double)Stopwatch.Frequency;
                 _phases[phase] = new PhaseValue((prior?.Count ?? 0) + 1, (prior?.TotalSeconds ?? 0) + seconds,
                     Math.Max(prior?.MaximumSeconds ?? 0, seconds), Math.Max(prior?.MaximumDepth ?? 0, depth));
             }
-            else if ((int)traceEvent.ID == 2 && traceEvent.PayloadNames.Length >= 9)
+            else if (eventId == 2 && payloadCount >= 9)
             {
                 _styleEvents++;
-                _styleTotalSeconds += TicksToSeconds(traceEvent.PayloadValue(2));
-                _styleStageTotals[0] += TicksToSeconds(traceEvent.PayloadValue(3));
-                _styleStageTotals[1] += TicksToSeconds(traceEvent.PayloadValue(4));
-                _styleStageTotals[2] += TicksToSeconds(traceEvent.PayloadValue(5));
-                _styleStageTotals[3] += TicksToSeconds(traceEvent.PayloadValue(6));
+                _styleTotalSeconds += TicksToSeconds(readPayload(payload, 2));
+                _styleStageTotals[0] += TicksToSeconds(readPayload(payload, 3));
+                _styleStageTotals[1] += TicksToSeconds(readPayload(payload, 4));
+                _styleStageTotals[2] += TicksToSeconds(readPayload(payload, 5));
+                _styleStageTotals[3] += TicksToSeconds(readPayload(payload, 6));
             }
         }
     }

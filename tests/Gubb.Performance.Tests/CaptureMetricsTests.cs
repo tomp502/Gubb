@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using NUnit.Framework;
 
 namespace Gubb.Performance.Tests;
@@ -19,6 +20,42 @@ public sealed class CaptureMetricsTests
         Assert.That(work.PhaseEvents, Is.Zero);
         Assert.That(work.StylePassEvents, Is.Zero);
         Assert.That(work.Style.Count, Is.Zero);
+    }
+
+    [Test]
+    public void Gubb_phase_and_style_events_are_aggregated_into_the_work_report()
+    {
+        var metrics = new CaptureMetrics();
+        Func<object?[], int, object?> readPayload = static (payload, index) => payload[index];
+        long ticksPerSecond = Stopwatch.Frequency;
+        object?[] firstPhase = [42, "layout", ticksPerSecond * 20, ticksPerSecond * 2, 3];
+        object?[] secondPhase = [42, "layout", ticksPerSecond * 30, ticksPerSecond * 4, 7];
+        object?[] stylePayload = [42, ticksPerSecond * 50, ticksPerSecond * 11, ticksPerSecond, ticksPerSecond * 2,
+            ticksPerSecond * 3, ticksPerSecond * 4, 1, 5];
+
+        metrics.AcceptGubbPayload(1, firstPhase.Length, firstPhase, readPayload);
+        metrics.AcceptGubbPayload(1, secondPhase.Length, secondPhase, readPayload);
+        metrics.AcceptGubbPayload(2, stylePayload.Length, stylePayload, readPayload);
+
+        GubbWorkReport work = metrics.SnapshotGubb();
+        GubbPhaseReport phase = work.Phases.Single(item => item.Phase == "layout");
+        GubbStyleReport style = work.Style;
+
+        Assert.That(work.Status, Is.EqualTo("available"));
+        Assert.That(work.PhaseEvents, Is.EqualTo(2));
+        Assert.That(work.StylePassEvents, Is.EqualTo(1));
+        Assert.That(work.Phases, Has.Length.EqualTo(1));
+        Assert.That(phase.Count, Is.EqualTo(2));
+        Assert.That(phase.TotalSeconds, Is.EqualTo(6));
+        Assert.That(phase.MaximumSeconds, Is.EqualTo(4));
+        Assert.That(phase.MaximumDepth, Is.EqualTo(7));
+        Assert.That(phase.NestedTotalsAreAdditive, Is.False);
+        Assert.That(style.Count, Is.EqualTo(1));
+        Assert.That(style.TotalSeconds, Is.EqualTo(11));
+        Assert.That(style.DiscoverySeconds, Is.EqualTo(1));
+        Assert.That(style.MatchingSeconds, Is.EqualTo(2));
+        Assert.That(style.ResolvePublishSeconds, Is.EqualTo(3));
+        Assert.That(style.SnapshotProofSeconds, Is.EqualTo(4));
     }
 
     [Test]
