@@ -22,6 +22,7 @@ using Gubb.Platform.Win32;
 using Gubb.UiPilot;
 using Gubb.UiPilot.Protocol;
 using NUnit.Framework;
+using Category = NUnit.Framework.CategoryAttribute;
 
 namespace Gubb.Project.Tests;
 
