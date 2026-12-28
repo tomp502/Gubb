@@ -1,7 +1,10 @@
 using System.Text.Json;
+using System.Security.Cryptography;
+using Gubb.Assets;
 using Gubb.Controls;
 using Gubb.Drawing;
 using Gubb.FrameworkOperations;
+using Gubb.Styling;
 using Gubb.Ui;
 using NUnit.Framework;
 
@@ -96,7 +99,7 @@ public sealed class FrameworkControlCaptureBenchmark
     public void RunFrameworkWorkloadInReleaseBatches()
     {
         string operation = Environment.GetEnvironmentVariable("GUBB_FRAMEWORK_WORKLOAD_OPERATION") ??
-            throw new InvalidOperationException("Set GUBB_FRAMEWORK_WORKLOAD_OPERATION to grid-scroll, editor-edit or css-paint.");
+            throw new InvalidOperationException("Set GUBB_FRAMEWORK_WORKLOAD_OPERATION to grid-scroll, editor-edit, css-paint or svg-icon.");
         string outputPath = Environment.GetEnvironmentVariable("GUBB_FRAMEWORK_WORKLOAD_OUTPUT") ??
             throw new InvalidOperationException("Set GUBB_FRAMEWORK_WORKLOAD_OUTPUT to a fresh JSON path.");
         int count = ReadPositive("GUBB_FRAMEWORK_WORKLOAD_COUNT", 24);
@@ -110,6 +113,7 @@ public sealed class FrameworkControlCaptureBenchmark
             "grid-scroll" => FrameworkGridScrollBenchmark.RunGridScrollWorkload(count, warmup, repeats),
             "editor-edit" => FrameworkEditorEditBenchmark.RunEditorWorkload(count, warmup, repeats),
             "css-paint" => FrameworkCssPaintBenchmark.Run(count, warmup, repeats),
+            "svg-icon" => FrameworkSvgIconBenchmark.Run(count, warmup, repeats),
             _ => throw new ArgumentException($"Unsupported framework workload operation '{operation}'.")
         };
         var report = new
@@ -152,3 +156,113 @@ public sealed class FrameworkControlCaptureBenchmark
 }
 
 internal sealed record FrameworkWorkloadOperation(string Name, string Description, IReadOnlyList<BatchResult> Batches);
+
+internal static class FrameworkSvgIconBenchmark
+{
+    private static readonly RgbaColor FirstColour = new(40, 110, 190, 255);
+    private static readonly RgbaColor SecondColour = new(210, 55, 105, 255);
+
+    internal static IReadOnlyList<FrameworkWorkloadOperation> Run(int count, int warmup, int repeats)
+    {
+        byte[] source = ReadSquaresSvg();
+        var operations = new List<FrameworkWorkloadOperation>(5);
+
+        AddFreshResolve("svg-icon-16", 16, count, warmup, repeats, source, operations);
+        AddFreshResolve("svg-icon-25", 25, count, warmup, repeats, source, operations);
+        AddAlternatingMisses(count, warmup, repeats, source, operations);
+        AddCachedHit(count, warmup, repeats, source, operations);
+        AddFreshResolve("svg-icon-512", 512, count, warmup, repeats, source, operations);
+
+        return operations;
+    }
+
+    private static void AddFreshResolve(string name, int size, int count, int warmup, int repeats,
+        byte[] source, List<FrameworkWorkloadOperation> operations)
+    {
+        SvgImage? image = null;
+        DecodedRasterImage? resolved = null;
+        operations.Add(Measure(name,
+            $"Parse squares.svg during setup, then resolve one {size} by {size} SVG image.",
+            count, warmup, repeats,
+            _ => image = SvgImage.LoadSvg(source),
+            _ => resolved = image!.Resolve(size, size, FirstColour, tintWithCurrentColor: false),
+            _ => VerifySize(resolved, size, name),
+            () => Result(resolved!, "fresh-source")));
+    }
+
+    private static void AddAlternatingMisses(int count, int warmup, int repeats, byte[] source,
+        List<FrameworkWorkloadOperation> operations)
+    {
+        SvgImage image = SvgImage.LoadSvg(source);
+        (int primedSize, RgbaColor primedColour) = KeyFor(1);
+        DecodedRasterImage resolved = image.Resolve(primedSize, primedSize, primedColour, tintWithCurrentColor: false);
+        DecodedRasterImage? previous = null;
+
+        operations.Add(Measure("svg-icon-alternating-miss",
+            "Alternate 16px and 25px resolves with different foreground colours on one parsed SVG source.",
+            count, warmup, repeats,
+            null,
+            index =>
+            {
+                (int size, RgbaColor colour) = KeyFor(index);
+                previous = resolved;
+                resolved = image.Resolve(size, size, colour, tintWithCurrentColor: false);
+            },
+            index =>
+            {
+                (int expectedSize, _) = KeyFor(index);
+                VerifySize(resolved, expectedSize, "svg-icon-alternating-miss");
+                if (ReferenceEquals(previous, resolved))
+                    throw new InvalidOperationException("Alternating SVG size and foreground reused the preceding raster.");
+            },
+            () => Result(resolved, "cache-miss")));
+    }
+
+    private static void AddCachedHit(int count, int warmup, int repeats, byte[] source,
+        List<FrameworkWorkloadOperation> operations)
+    {
+        SvgImage image = SvgImage.LoadSvg(source);
+        DecodedRasterImage cached = image.Resolve(25, 25, FirstColour, tintWithCurrentColor: false);
+        DecodedRasterImage? resolved = null;
+        operations.Add(Measure("svg-icon-cached-hit",
+            "Resolve the same 25px SVG source, foreground and tint after priming its one-entry cache.",
+            count, warmup, repeats,
+            null,
+            _ => resolved = image.Resolve(25, 25, FirstColour, tintWithCurrentColor: false),
+            _ =>
+            {
+                VerifySize(resolved, 25, "svg-icon-cached-hit");
+                if (!ReferenceEquals(cached, resolved))
+                    throw new InvalidOperationException("An identical SVG resolve did not return its cached raster.");
+            },
+            () => Result(resolved!, "same-raster")));
+    }
+
+    private static FrameworkWorkloadOperation Measure(string name, string description,
+        int count, int warmup, int repeats, Action<int>? setup, Action<int> apply,
+        Action<int> verify, Func<string> result) =>
+        new(name, description, FrameworkControlCaptureBenchmark.RunOperationBatches(
+            count, warmup, repeats, setup, apply, verify, result));
+
+    private static (int Size, RgbaColor Colour) KeyFor(int index) => (index & 1) == 0
+        ? (16, FirstColour)
+        : (25, SecondColour);
+
+    private static void VerifySize(DecodedRasterImage? image, int expectedSize, string name)
+    {
+        if (image is null || image.Width != expectedSize || image.Height != expectedSize)
+            throw new InvalidOperationException($"{name} returned {image?.Width} by {image?.Height}; expected {expectedSize} by {expectedSize}.");
+    }
+
+    private static string Result(DecodedRasterImage image, string cacheOutcome) =>
+        $"size={image.Width}x{image.Height};cache={cacheOutcome};rgba-sha256={Convert.ToHexString(SHA256.HashData(image.RgbaPixels)).ToLowerInvariant()}";
+
+    private static byte[] ReadSquaresSvg()
+    {
+        var directory = new DirectoryInfo(TestContext.CurrentContext.TestDirectory);
+        while (directory is not null && !File.Exists(Path.Combine(directory.FullName, "Gubb.slnx")))
+            directory = directory.Parent;
+        if (directory is null) throw new DirectoryNotFoundException("Could not locate Gubb.slnx for the SVG workload.");
+        return File.ReadAllBytes(Path.Combine(directory.FullName, "src", "Gubb", "Themes", "Assets", "Tabler", "squares.svg"));
+    }
+}

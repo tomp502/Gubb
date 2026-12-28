@@ -214,6 +214,20 @@ public sealed class SvgImageContractTests
     }
 
     [Test]
+    public void UnitOpacityPaintsBlendDirectlyIntoPreviousPixels()
+    {
+        SvgImage image = Load("""
+            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 4 4">
+              <path d="M0 0h4v4H0z" fill="#ff0000"/>
+              <path d="M0 0h4v4H0z" fill="#0000ff80"/>
+            </svg>
+            """);
+        DecodedRasterImage pixels = image.Resolve(4, 4, default, tintWithCurrentColor: false);
+
+        Assert.That(PixelAt(pixels, 2, 2), Is.EqualTo(new RgbaColor(127, 0, 128, 255)));
+    }
+
+    [Test]
     public void InheritedNamedAndHexPaintKeepsItsAlphaAndOffsetViewport()
     {
         SvgImage image = Load("""

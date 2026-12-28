@@ -26,23 +26,38 @@ internal static class SvgRasterizer
         budget.ReservePixelWork(2L * pixelCount);
         float[] output = new float[checked(pixelCount * 4)];
         var coverage = new Coverage(width, height);
-        float[] layer = new float[output.Length];
-        var touched = new List<int>();
+        float[]? layer = null;
+        List<int>? layerTouched = null;
 
         foreach (SvgPath path in paths)
         {
             if (path.Opacity == 0) continue;
 
+            SvgPaint fill = path.Fill.GetValueOrDefault();
+            SvgPaint stroke = path.Stroke.GetValueOrDefault();
+            bool hasFill = fill.A > 0;
+            bool hasStroke = stroke.A > 0 && path.StrokeWidth > 0;
             List<Contour> contours = Flatten(path.Commands, transform, budget);
-            if (path.Fill is { A: > 0 } fill)
+            if (!hasFill && !hasStroke) continue;
+
+            float[] destination = output;
+            List<int>? touched = null;
+            if (path.Opacity != 1 || (hasFill && hasStroke))
+            {
+                destination = layer ??= new float[output.Length];
+                touched = layerTouched ??= [];
+            }
+
+            if (hasFill)
             {
                 var fillEdges = new List<Edge>();
                 foreach (Contour contour in contours)
                     AddContourEdges(contour.Points, close: true, fillEdges);
-                PaintShape(fillEdges, ResolvePaint(fill, foreground, tint), width, height, coverage, layer, touched, budget);
+                PaintShape(fillEdges, ResolvePaint(fill, foreground, tint), width, height, coverage,
+                    destination, touched, budget);
             }
 
-            if (path.Stroke is { A: > 0 } stroke && path.StrokeWidth > 0)
+            if (hasStroke)
             {
                 double strokeWidth = path.StrokeWidth * transform.Scale;
                 if (!double.IsFinite(strokeWidth))
@@ -53,11 +68,13 @@ internal static class SvgRasterizer
                     var strokeEdges = new List<Edge>();
                     foreach (List<Point> outline in outlines)
                         AddPolygonEdges(outline, strokeEdges);
-                    PaintShape(strokeEdges, ResolvePaint(stroke, foreground, tint), width, height, coverage, layer, touched, budget);
+                    PaintShape(strokeEdges, ResolvePaint(stroke, foreground, tint), width, height, coverage,
+                        destination, touched, budget);
                 }
             }
 
-            CompositeLayer(output, layer, touched, path.Opacity, budget);
+            if (touched is not null)
+                CompositeLayer(output, destination, touched, path.Opacity, budget);
         }
 
         byte[] pixels = new byte[checked(pixelCount * 4)];
@@ -474,7 +491,7 @@ internal static class SvgRasterizer
     }
 
     private static void PaintShape(List<Edge> edges, RgbaPaint paint, int width, int height,
-        Coverage coverage, float[] layer, List<int> touched, RasterBudget budget)
+        Coverage coverage, float[] destination, List<int>? layerTouched, RasterBudget budget)
     {
         if (edges.Count == 0 || paint.A == 0) return;
         int sampleCount = checked(height * VerticalSamples);
@@ -543,16 +560,27 @@ internal static class SvgRasterizer
             sampleIndex++;
         }
 
+        long successfulBlends = 0;
         foreach (int pixel in coverage.Touched)
         {
             double shapeCoverage = coverage.Values[pixel];
             if (shapeCoverage <= 0) continue;
             int offset = pixel * 4;
-            bool wasTransparent = layer[offset + 3] == 0;
-            BlendPaint(layer, offset, paint, shapeCoverage);
-            if (wasTransparent && layer[offset + 3] != 0) touched.Add(pixel);
+            bool wasTransparent = destination[offset + 3] == 0;
+            if (!BlendPaint(destination, offset, paint, shapeCoverage)) continue;
+
+            if (layerTouched is null)
+            {
+                successfulBlends++;
+                continue;
+            }
+
+            if (wasTransparent) layerTouched.Add(pixel);
         }
         coverage.ClearTouched();
+
+        if (layerTouched is null)
+            budget.ReservePixelWork(2L * successfulBlends);
     }
 
     private static void AddWindingSpans(List<Crossing> crossings, int y, int width,
@@ -624,15 +652,16 @@ internal static class SvgRasterizer
                 tint ? byte.MaxValue : (byte)((paint.A * foreground.A + 127) / 255))
             : new RgbaPaint(paint.R, paint.G, paint.B, paint.A);
 
-    private static void BlendPaint(float[] destination, int offset, RgbaPaint source, double coverage)
+    private static bool BlendPaint(float[] destination, int offset, RgbaPaint source, double coverage)
     {
         float sourceAlpha = source.A / 255f * (float)coverage;
-        if (sourceAlpha <= 0) return;
+        if (sourceAlpha <= 0) return false;
         float remaining = 1 - sourceAlpha;
         destination[offset] = source.R / 255f * sourceAlpha + destination[offset] * remaining;
         destination[offset + 1] = source.G / 255f * sourceAlpha + destination[offset + 1] * remaining;
         destination[offset + 2] = source.B / 255f * sourceAlpha + destination[offset + 2] * remaining;
         destination[offset + 3] = sourceAlpha + destination[offset + 3] * remaining;
+        return true;
     }
 
     private static void CompositeLayer(float[] output, float[] layer, List<int> touched, double opacity,

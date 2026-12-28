@@ -23,7 +23,7 @@ internal static class PerformanceWorkload
             int exitCode = options.Operation switch
             {
                 "capture" => await RunControlCaptureAsync(repositoryRoot, outputPath, options),
-                "grid-scroll" or "editor-edit" or "css-paint" => await RunControlWorkloadAsync(repositoryRoot, outputPath, options),
+                "grid-scroll" or "editor-edit" or "css-paint" or "svg-icon" => await RunControlWorkloadAsync(repositoryRoot, outputPath, options),
                 _ => await RunFrameworkOperationAsync(repositoryRoot, outputPath, options)
             };
 
@@ -70,7 +70,7 @@ internal static class PerformanceWorkload
                     operation = value;
                     break;
                 case "--operation":
-                    return Fail("Specify one supported --operation: label, grid, style, layout, text, grid-scroll, editor-edit, css-paint, capture or all.", out error);
+                    return Fail("Specify one supported --operation: label, grid, style, layout, text, grid-scroll, editor-edit, css-paint, svg-icon, capture or all.", out error);
                 case "--output" when outputPath is null && !string.IsNullOrWhiteSpace(value):
                     try
                     {
@@ -170,7 +170,7 @@ internal static class PerformanceWorkload
         return process.ExitCode;
     }
 
-    private static bool IsOperation(string value) => value is "label" or "grid" or "style" or "layout" or "text" or "capture" or "grid-scroll" or "editor-edit" or "css-paint" or "all";
+    private static bool IsOperation(string value) => value is "label" or "grid" or "style" or "layout" or "text" or "capture" or "grid-scroll" or "editor-edit" or "css-paint" or "svg-icon" or "all";
 
     private static Dictionary<string, string> ReadControlOptions(string[] arguments, string kind)
     {
