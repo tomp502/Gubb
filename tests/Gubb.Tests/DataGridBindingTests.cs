@@ -106,8 +106,21 @@ public sealed class DataGridBindingTests
             out LogicalBounds clip), Is.True);
         Assert.That(bounds.Y, Is.GreaterThanOrEqualTo(clip.Y));
         Assert.That(bounds.Y + bounds.Height, Is.LessThanOrEqualTo(clip.Y + clip.Height));
-        Assert.That(grid.GetCellText(20, 1), Is.EqualTo("29"),
-            "The calculated column updated from the off-screen row notification and is visible after reveal.");
+
+        using ControlFrame frame = coordinator.Capture();
+        CapturedControl cell = frame.DrawOrder.Single(item => ReferenceEquals(item.Origin, revealedCell));
+        Assert.That(cell.Drawing, Is.TypeOf<PreparedLabelDrawing>());
+        PreparedLabelDrawing drawing = (PreparedLabelDrawing)cell.Drawing!;
+        PreparedTextLine line = drawing.Layout.Lines.Single();
+        Assert.That(line.Glyphs.Select(glyph => (char)glyph.Index),
+            Is.EqualTo("29"), "The remounted calculated cell draws the updated value.");
+        Assert.That(line.LogicalAdvance(), Is.LessThanOrEqualTo(cell.ContentBounds.Width));
+        Assert.That(line.LineHeight, Is.LessThanOrEqualTo(cell.ContentBounds.Height));
+
+        LogicalBounds visibleCellBounds = cell.Bounds.Intersect(cell.Clip);
+        Assert.That(visibleCellBounds.Width, Is.GreaterThan(0));
+        Assert.That(visibleCellBounds.Height, Is.GreaterThan(0));
+        Assert.That(visibleCellBounds, Is.EqualTo(cell.Bounds), "The remounted cell is wholly visible after focus reveal.");
     }
 
     [Test]

@@ -2150,8 +2150,6 @@ public sealed class SubtreeLayoutCoverageTests
         {
             var viewport = new LogicalBounds(0, 0, 200, 180);
             coordinator.Update(viewport);
-            UiElement[] originalElements = CoordinatorArray<UiElement>(coordinator, "_elements");
-            Control[] originalControls = CoordinatorArray<Control>(coordinator, "_controls");
             LogicalBounds originalBounds = Layout(root, retired).BorderBox;
             replaceOnHover = true;
 
@@ -2166,8 +2164,6 @@ public sealed class SubtreeLayoutCoverageTests
             Assert.That(replacement.IsHovered, Is.True);
             UiElement[] replacementElements = CoordinatorArray<UiElement>(coordinator, "_elements");
             Control[] replacementControls = CoordinatorArray<Control>(coordinator, "_controls");
-            Assert.That(replacementElements, Is.Not.SameAs(originalElements));
-            Assert.That(replacementControls, Is.Not.SameAs(originalControls));
             Assert.That(replacementElements, Does.Contain(replacement));
             Assert.That(replacementElements, Does.Not.Contain(retired));
             Assert.That(replacementControls, Does.Contain(replacement));

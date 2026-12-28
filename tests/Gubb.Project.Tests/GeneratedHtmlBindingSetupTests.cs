@@ -509,7 +509,21 @@ public sealed class GeneratedHtmlBindingSetupTests
                 remove { Removes++; _handlers -= value; RemovalLog.Add("root"); if (ThrowOnRemove) throw RemoveError!; }
             }
             public string First { get { var action = OnFirstGet; OnFirstGet = null; action?.Invoke(); return _first; } set { _first = value; _handlers?.Invoke(this, new PropertyChangedEventArgs(nameof(First))); } }
-            public string Second { get { var action = OnSecondGet; OnSecondGet = null; action?.Invoke(); return _second; } set { _second = value; } }
+            public string Second
+            {
+                get
+                {
+                    var action = OnSecondGet;
+                    OnSecondGet = null;
+                    action?.Invoke();
+                    return _second;
+                }
+                set
+                {
+                    _second = value;
+                    _handlers?.Invoke(this, new PropertyChangedEventArgs(nameof(Second)));
+                }
+            }
             public string RootPostcode { get => _rootPostcode; set { RootPostcodeSets++; _rootPostcode = value; _handlers?.Invoke(this, new PropertyChangedEventArgs(nameof(RootPostcode))); } }
             public Action? OnShowShippingGet;
             public bool ShowShipping
@@ -1498,11 +1512,22 @@ public sealed class GeneratedHtmlBindingSetupTests
         Assert.That(GetInt(witness.Model, "Adds"), Is.EqualTo(GetInt(witness.Model, "Removes")));
 
         IDisposable lifetime = Attach(witness, form);
+        Label first = form.Find<Label>("first")!;
         Label replacement = form.Find<Label>("second")!;
+        Assert.That(first.Text, Is.EqualTo("First"));
         Assert.That(replacement.Text, Is.EqualTo("Second"));
-        witness.Model.GetType().GetMethod("Raise")!.Invoke(witness.Model, null);
-        Assert.That(form.Find<Label>("first")!.Text, Is.EqualTo("First"));
+
+        SetProperty(witness.Model, "Second", "Changed after retry");
+        Assert.That(replacement.Text, Is.EqualTo("Changed after retry"));
+        Assert.That(oldSecond.Text, Is.EqualTo("b"), "The displaced target no longer receives model updates.");
+        Assert.That(first.Text, Is.EqualTo("First"), "The notification updates only the matching live target.");
+
         lifetime.Dispose();
+
+        SetProperty(witness.Model, "Second", "Changed after disposal");
+        Assert.That(replacement.Text, Is.EqualTo("Changed after retry"));
+        Assert.That(oldSecond.Text, Is.EqualTo("b"));
+        Assert.That(GetInt(witness.Model, "Adds"), Is.EqualTo(GetInt(witness.Model, "Removes")));
     }
 
     [Test]

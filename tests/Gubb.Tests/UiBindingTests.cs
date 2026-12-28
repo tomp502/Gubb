@@ -2411,11 +2411,21 @@ public sealed class UiBindingTests
     [Test]
     public void Collection_binding_target_disposal_disconnects_updates()
     {
-        var source = new ObservableCollection<int> { 1 };
+        var source = new AddCallbackCollection<int>([1], static () => { });
         var target = new ListBox();
-        _ = UiBinding.BindItems(target, source, item => new ListItem(item.ToString()));
+        int factoryCalls = 0;
+        _ = UiBinding.BindItems(target, source, item =>
+        {
+            factoryCalls++;
+            return new ListItem(item.ToString());
+        });
+        Assert.That(source.ListenerCount, Is.EqualTo(1));
+
         target.Dispose();
-        Assert.DoesNotThrow(() => source.Add(2));
+
+        Assert.That(source.ListenerCount, Is.Zero);
+        source.Add(2);
+        Assert.That(factoryCalls, Is.EqualTo(1));
     }
 
     [Test]
@@ -2479,19 +2489,22 @@ public sealed class UiBindingTests
     [Test]
     public void Disposed_collection_binding_releases_its_source_reference()
     {
-        WeakReference source = CreateDisposedCollectionBindingSource();
-        GC.Collect(); GC.WaitForPendingFinalizers(); GC.Collect();
-        Assert.That(source.IsAlive, Is.False);
+        (WeakReference Source, IDisposable Binding) disposed = CreateDisposedCollectionBindingSource();
+        GC.Collect();
+        GC.WaitForPendingFinalizers();
+        GC.Collect();
+        Assert.That(disposed.Source.IsAlive, Is.False);
+        GC.KeepAlive(disposed.Binding);
     }
 
     [MethodImpl(MethodImplOptions.NoInlining)]
-    private static WeakReference CreateDisposedCollectionBindingSource()
+    private static (WeakReference Source, IDisposable Binding) CreateDisposedCollectionBindingSource()
     {
         var source = new ObservableCollection<int> { 1, 2 };
         var target = new ListBox();
         IDisposable binding = UiBinding.BindItems(target, source, item => new ListItem(item.ToString()));
         binding.Dispose();
-        return new WeakReference(source);
+        return (new WeakReference(source), binding);
     }
 
     private static IDisposable BindText(TextBox target, TextModel model) =>
@@ -2821,7 +2834,7 @@ public sealed class UiBindingTests
         }
     }
 
-    private sealed class AddCallbackCollection<T>(IReadOnlyList<T> items, Action onAdd)
+    private sealed class AddCallbackCollection<T>(List<T> items, Action onAdd)
         : IReadOnlyList<T>, INotifyCollectionChanged
     {
         private NotifyCollectionChangedEventHandler? _collectionChanged;
@@ -2842,6 +2855,14 @@ public sealed class UiBindingTests
         }
         public int Count => items.Count;
         public T this[int index] => items[index];
+
+        public void Add(T item)
+        {
+            items.Add(item);
+            _collectionChanged?.Invoke(this,
+                new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Add, item, items.Count - 1));
+        }
+
         public IEnumerator<T> GetEnumerator() => items.GetEnumerator();
         System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => GetEnumerator();
     }
