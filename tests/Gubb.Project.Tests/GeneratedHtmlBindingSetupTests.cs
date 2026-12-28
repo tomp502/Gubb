@@ -1242,7 +1242,7 @@ public sealed class GeneratedHtmlBindingSetupTests
         object model = Activator.CreateInstance(modelType)!;
         AddContact(model, "Contacts", "Old one");
         object initiallySelectedContact = AddContact(model, "Contacts", "Old two");
-        SetProperty(model, "SelectedContact", initiallySelectedContact);
+        modelType.GetProperty("SelectedContact")!.SetValue(model, initiallySelectedContact);
         using PreparedUi prepared = CompiledUiLoader.Prepare(description, registry: registry);
         ListBox list = prepared.Instance.Find<ListBox>("contacts")!;
         UiElement details = prepared.Instance.Find<UiElement>("details")!;
