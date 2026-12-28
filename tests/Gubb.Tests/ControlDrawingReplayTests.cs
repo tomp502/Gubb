@@ -6,6 +6,7 @@ using Gubb.Layout;
 using Gubb.Styling;
 using Gubb.Themes;
 using Gubb.Ui;
+using System.Runtime.CompilerServices;
 using NUnit.Framework;
 
 namespace Gubb.Tests;
@@ -83,6 +84,88 @@ public sealed class ControlDrawingReplayTests
     private static readonly RgbColor Ink = new(12, 34, 56);
     private static readonly RgbColor Track = new(70, 80, 90);
     private static readonly RgbaColor ForegroundInk = new(12, 34, 56, 255);
+
+    [Test]
+    public void LabelReusesOnlyMatchingPreparedDrawingsAndKeepsEarlierFramesReplayable()
+    {
+        using var root = new UiRoot();
+        var label = new Label { Text = "first" };
+        label.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        label.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(80));
+        label.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(20));
+        label.Foreground = ForegroundInk;
+        root.AddChild(label);
+        using var coordinator = new ControlCoordinator(root, static () => { });
+        var viewport = new LogicalBounds(0, 0, 100, 30);
+        coordinator.Update(viewport);
+
+        var capture = new ControlDrawingCaptureContext(PreparedText: PreparedLabelLayout("first"));
+        var first = (PreparedLabelDrawing)label.CaptureDrawing(capture);
+        Assert.That(label.CaptureDrawing(capture), Is.SameAs(first));
+
+        var bounds = new LogicalBounds(0, 0, 80, 20);
+        using var earlierFrame = new ControlFrame([new CapturedControl(first, bounds, bounds, null, false, bounds, label)]);
+        label.Text = "second";
+        var updated = new ControlDrawingCaptureContext(PreparedText: PreparedLabelLayout("second"));
+        var second = label.CaptureDrawing(updated);
+        Assert.That(second, Is.Not.SameAs(first));
+
+        label.Foreground = new RgbaColor(33, 34, 35, 255);
+        coordinator.Update(viewport);
+        var changedForeground = label.CaptureDrawing(updated);
+        Assert.That(changedForeground, Is.Not.SameAs(second));
+
+        label.LocalStyle.Set(StyleProperties.BackgroundColor, (RgbaColor?)new RgbaColor(1, 2, 3, 255));
+        coordinator.Update(viewport);
+        var changedBackground = label.CaptureDrawing(updated);
+        Assert.That(changedBackground, Is.Not.SameAs(changedForeground));
+
+        label.LocalStyle.Set(StyleProperties.TextAlign, TextAlignment.Right);
+        coordinator.Update(viewport);
+        var changedAlignment = label.CaptureDrawing(updated);
+        Assert.That(changedAlignment, Is.Not.SameAs(changedBackground));
+
+        var separateDecoration = updated with { SeparateBlockDecoration = true };
+        var separateFirst = (PreparedLabelDrawing)label.CaptureDrawing(separateDecoration);
+        Assert.That(separateFirst.BackgroundColor, Is.Null);
+
+        label.LocalStyle.Set(StyleProperties.BackgroundColor, (RgbaColor?)new RgbaColor(4, 5, 6, 255));
+        coordinator.Update(viewport);
+        Assert.That(label.CaptureDrawing(separateDecoration), Is.SameAs(separateFirst));
+
+        var replay = new RecordingContext(allowPreparedText: true);
+        earlierFrame.Draw(replay, bounds);
+        Assert.That(replay.Texts.Single().Text, Is.EqualTo("first"));
+        Assert.That(replay.TextForegrounds.Single(), Is.EqualTo(ForegroundInk));
+    }
+
+    [Test]
+    public void LabelPreparedDrawingCacheDoesNotRetainItsLayout()
+    {
+        (Label label, WeakReference<PreparedTextLayout> layout) = CaptureLabelLayout();
+
+        GC.Collect();
+
+        Assert.That(layout.TryGetTarget(out _), Is.False,
+            "The label's weak drawing slot must not keep its prepared layout alive.");
+        GC.KeepAlive(label);
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static (Label Label, WeakReference<PreparedTextLayout> Layout) CaptureLabelLayout()
+    {
+        var label = new Label { Text = "retained layout" };
+        PreparedTextLayout layout = PreparedLabelLayout("retained layout");
+        label.CaptureDrawing(new ControlDrawingCaptureContext(PreparedText: layout));
+        return (label, new WeakReference<PreparedTextLayout>(layout));
+    }
+
+    private static PreparedTextLayout PreparedLabelLayout(string text)
+    {
+        PreparedGlyph[] glyphs = text.Select((character, index) =>
+            new PreparedGlyph(character, 6, 0, 0, 0, SourceCluster: index, LogicalFontSize: 12)).ToArray();
+        return new PreparedTextLayout(12, 80, 16, [new PreparedTextLine(12, glyphs, 16)]);
+    }
 
     [Test]
     public void OrdinaryEntriesDoNotAllocatePerEntryWhenDamageMissesTheFrame()

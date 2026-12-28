@@ -34,6 +34,9 @@ public class Label : Control
     private string? _pendingTargetId;
     private IconImage? _icon;
 
+    // Hidden pages stay attached, so a strong drawing here would retain every page's last glyph layout.
+    private WeakReference<PreparedLabelDrawing>? _preparedDrawing;
+
     /// <summary>Creates an empty label with the framework's default foreground and font size.</summary>
     public Label()
     {
@@ -704,14 +707,20 @@ public class Label : Control
         RgbaColor foreground = TryGetEffectiveStyle(StyleProperties.Color, out EffectiveStyle<RgbaColor> effectiveForeground)
             ? effectiveForeground.Value
             : LocalStyle.TryGet(StyleProperties.Color, out RgbaColor localForeground) ? localForeground : StyleProperties.Color.InitialValue;
-        RgbaColor? background = TryGetEffectiveStyle(StyleProperties.BackgroundColor, out EffectiveStyle<RgbaColor?> effectiveBackground)
-            ? effectiveBackground.Value : null;
-        if (context.SeparateBlockDecoration) background = null;
+
+        RgbaColor? background = null;
+        if (!context.SeparateBlockDecoration &&
+            TryGetEffectiveStyle(StyleProperties.BackgroundColor, out EffectiveStyle<RgbaColor?> effectiveBackground))
+            background = effectiveBackground.Value;
+
         var alignment = TryGetEffectiveStyle(StyleProperties.TextAlign, out var effectiveAlignment)
             ? effectiveAlignment.Value : TextAlignment.Left;
+
         if (context.PreparedText is { } prepared)
         {
-            if (_icon is null) return new PreparedLabelDrawing(prepared, foreground, background, alignment);
+            if (_icon is null)
+                return CapturePreparedText(prepared, foreground, background, alignment);
+
             string text = GetPlainTextContent();
             return new PreparedLabelDrawing(prepared, foreground, background, alignment, _icon.Capture(foreground), TextOffset(text), EffectiveIconSlotHeight);
         }
@@ -732,6 +741,25 @@ public class Label : Control
             : new LabelDrawing(caption, fontFamily, fontSize, foreground, background,
                 fontFamilyRequestIdentity, alignment, EffectiveFontWeight, _icon.Capture(foreground), TextOffset(caption), EffectiveIconSlotHeight,
                 spacing);
+    }
+
+    private PreparedLabelDrawing CapturePreparedText(PreparedTextLayout layout, RgbaColor foreground,
+        RgbaColor? background, TextAlignment alignment)
+    {
+        if (_preparedDrawing is not null && _preparedDrawing.TryGetTarget(out var previous))
+        {
+            bool sameColours = previous.Foreground == foreground && previous.BackgroundColor == background;
+            if (ReferenceEquals(previous.Layout, layout) && sameColours && previous.Alignment == alignment)
+                return previous;
+        }
+
+        var drawing = new PreparedLabelDrawing(layout, foreground, background, alignment);
+        if (_preparedDrawing is null)
+            _preparedDrawing = new WeakReference<PreparedLabelDrawing>(drawing);
+        else
+            _preparedDrawing.SetTarget(drawing);
+
+        return drawing;
     }
 
     internal void ValidateCaptureText()
