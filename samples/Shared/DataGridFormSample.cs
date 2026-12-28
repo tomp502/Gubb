@@ -53,6 +53,7 @@ internal sealed class DataGridFormSample
             Root.SetStyleSheets([_prepared.StyleSheet]);
             Root.AddChild(_prepared.Instance);
             _grid = _controls.DataGrid;
+            if (large) _grid.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Percentage(75));
             _status = _controls.DataGridStatus;
             _selectionStatus = _controls.DataGridSelectionStatus;
             _commitOnClick = _controls.DataGridCommitOnClick;

@@ -79,7 +79,8 @@ internal static class DataGridVirtualisedEditingCase
             $"The horizontal detent round trip did not restore its starting coordinates; signed detents=+1 then -1. " +
             $"before={DescribeHorizontal(beforeHorizontalWheel)}; moved={DescribeHorizontal(horizontalMoved)}; " +
             $"returned={DescribeHorizontal(horizontalReturned)}.");
-        GubbTestDataGridState horizontalRestored = horizontalReturned;
+        GubbTestDataGridState horizontalRestored = await RequireActiveDraftSurvivesResizeAsync(
+            window, grid, draftCell, horizontalReturned, token);
 
         GubbTestDataGridState parked = await ScrollUntilCellHiddenAsync(grid, draftCell, horizontalRestored,
             wayland, token);
@@ -112,6 +113,66 @@ internal static class DataGridVirtualisedEditingCase
             "CellChanged total 1. Changed row 2 (Person 02), Note.", token);
         await window.ById("data-grid-selection-status").ExpectTextAsync(
             "After action: pending edit no. Selected row 2 (Person 02), Note. Committed text 'scroll draft'.", token);
+    }
+
+    private static async Task<GubbTestDataGridState> RequireActiveDraftSurvivesResizeAsync(
+        GubbTestWindow window, GubbTestDataGrid grid, GubbTestDataGridCellLocator draftCell,
+        GubbTestDataGridState beforeResize, CancellationToken token)
+    {
+        Require(beforeResize.DraftCell == draftCell && beforeResize.DraftText == DraftText &&
+            beforeResize.DraftEditorFocused && beforeResize.SelectedEditorFocused &&
+            Cell(beforeResize, draftCell).CommittedText == InitialText,
+            "The active draft was not ready for the window-resize check.");
+        await window.PressChordAsync(GubbTestChord.ShiftHome, token);
+
+        GubbTestWindowGeometry originalGeometry = await window.ReadGeometryAsync(token);
+        double narrowWidth = Math.Max(500, originalGeometry.ContentWidth - 80);
+        GubbTestWindowGeometry narrowedGeometry = await window.ResizeRightEdgeAsync(narrowWidth, token);
+        GubbTestDataGridState narrowed = await grid.ReadStateAsync(
+            [new GubbTestDataGridCellAddress(draftCell.Row, draftCell.Column)], token);
+        Require(narrowedGeometry.ContentWidth < originalGeometry.ContentWidth - 1 &&
+            narrowed.ViewportClipWidth < beforeResize.ViewportClipWidth - 20 &&
+            narrowed.DraftCell == draftCell && narrowed.SelectedCell == draftCell &&
+            narrowed.DraftText == DraftText && narrowed.DraftEditorFocused && narrowed.SelectedEditorFocused &&
+            !narrowed.DraftParked && Cell(narrowed, draftCell).CommittedText == InitialText,
+            $"Narrowing the window did not change the DataGrid viewport while retaining the active selected draft: " +
+            $"window={originalGeometry.ContentWidth:R}->{narrowedGeometry.ContentWidth:R}, " +
+            $"viewport={beforeResize.ViewportClipWidth:R}->{narrowed.ViewportClipWidth:R}, draft={narrowed.DraftText}, " +
+            $"focused={narrowed.DraftEditorFocused}/{narrowed.SelectedEditorFocused}.");
+
+        await grid.TypeLatinKeysAsync(draftCell, "ab", token);
+        GubbTestDataGridState selectionReplaced = await grid.ReadStateAsync(
+            [new GubbTestDataGridCellAddress(draftCell.Row, draftCell.Column)], token);
+        Require(selectionReplaced.DraftText == "ab" && selectionReplaced.DraftCell == draftCell &&
+            selectionReplaced.DraftEditorFocused && Cell(selectionReplaced, draftCell).CommittedText == InitialText,
+            "Typing after resize did not replace the pre-resize selected draft with the new text exactly once.");
+
+        await window.PressAsync(GubbTestKey.Left, token);
+        await grid.TypeLatinKeysAsync(draftCell, "x", token);
+        GubbTestDataGridState caretInserted = await grid.ReadStateAsync(
+            [new GubbTestDataGridCellAddress(draftCell.Row, draftCell.Column)], token);
+        const string caretText = "axb";
+        Require(caretInserted.DraftText == caretText && caretInserted.DraftCell == draftCell &&
+            caretInserted.DraftEditorFocused && Cell(caretInserted, draftCell).CommittedText == InitialText,
+            $"The draft caret did not remain at the expected position after resize: observed '{caretInserted.DraftText}'.");
+
+        await window.PressChordAsync(GubbTestChord.ControlA, token);
+        await grid.TypeLatinKeysAsync(draftCell, DraftText, token);
+        await DataGridCaseAssertions.RequireDraftAsync(
+            grid, draftCell, DraftText, InitialText, token, "restoring the draft after resize selection and caret checks");
+
+        GubbTestWindowGeometry restoredGeometry = await window.ResizeRightEdgeAsync(originalGeometry.ContentWidth, token);
+        GubbTestDataGridState restored = await grid.ReadStateAsync(
+            [new GubbTestDataGridCellAddress(draftCell.Row, draftCell.Column)], token);
+        Require(Math.Abs(restoredGeometry.ContentWidth - originalGeometry.ContentWidth) <= 1 &&
+            Math.Abs(restored.ViewportClipWidth - beforeResize.ViewportClipWidth) <= 1 &&
+            restored.DraftCell == draftCell && restored.SelectedCell == draftCell &&
+            restored.DraftText == DraftText && restored.DraftEditorFocused && restored.SelectedEditorFocused &&
+            Cell(restored, draftCell).CommittedText == InitialText,
+            $"Restoring the window did not restore the original DataGrid viewport and draft: " +
+            $"window={restoredGeometry.ContentWidth:R}/{originalGeometry.ContentWidth:R}, " +
+            $"viewport={restored.ViewportClipWidth:R}/{beforeResize.ViewportClipWidth:R}.");
+        return restored;
     }
 
     private static async Task<GubbTestReceipt> RequireOffscreenClickRefusalAsync(string executable,
