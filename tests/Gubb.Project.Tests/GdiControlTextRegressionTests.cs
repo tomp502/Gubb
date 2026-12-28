@@ -320,8 +320,43 @@ public sealed class GdiControlTextRegressionTests
     {
         const int width = 32, height = 24;
         using var surface = new GdiTextProofSurface("Arial", 12, FontWeight.Normal, 96, width, height);
-        using var renderer = new GdiRenderSession(0);
         surface.FillPixels(0, 0, width, height, 0xff202020);
+        var defaults = new GdiAlphaNativeOperations();
+        var liveDeviceContexts = new HashSet<nint>();
+        var liveBitmaps = new HashSet<nint>();
+        int liveDeviceContextCountAtFailure = 0;
+        int liveBitmapCountAtFailure = 0;
+        bool badDelete = false;
+        var native = new GdiAlphaNativeOperations
+        {
+            CreateCompatibleDC = compatibleDc =>
+            {
+                nint created = defaults.CreateCompatibleDC(compatibleDc);
+                if (created != 0) liveDeviceContexts.Add(created);
+                return created;
+            },
+            CreateAlphaDibSection = (nint compatibleDc, int surfaceWidth, int surfaceHeight, out nint bits) =>
+            {
+                nint bitmap = defaults.CreateAlphaDibSection(compatibleDc, surfaceWidth, surfaceHeight, out bits);
+                if (bitmap != 0) liveBitmaps.Add(bitmap);
+                return bitmap;
+            },
+            SelectObject = defaults.SelectObject,
+            GdiFlush = defaults.GdiFlush,
+            DeleteDC = deviceContext =>
+            {
+                bool deleted = defaults.DeleteDC(deviceContext);
+                if (!deleted || !liveDeviceContexts.Remove(deviceContext)) badDelete = true;
+                return deleted;
+            },
+            DeleteObject = bitmap =>
+            {
+                bool deleted = defaults.DeleteObject(bitmap);
+                if (!deleted || !liveBitmaps.Remove(bitmap)) badDelete = true;
+                return deleted;
+            }
+        };
+        using var renderer = new GdiRenderSession(0, native);
         using var context = new GdiDrawingContext(surface.DeviceContext, 96,
             new NativeMethods.Rect { Right = width, Bottom = height }, new GdiFontFamilyResolver(), renderer,
             viewport: new LogicalBounds(0, 0, width, height));
@@ -331,11 +366,20 @@ public sealed class GdiControlTextRegressionTests
 
         Assert.That(Assert.Throws<InvalidOperationException>(() => context.DrawBlurGroup(
             new BlurGroup(bounds, bounds, panel, 2, 2, 0, 0, 1), _ =>
-                throw replayFailure)), Is.SameAs(replayFailure),
+            {
+                liveDeviceContextCountAtFailure = liveDeviceContexts.Count;
+                liveBitmapCountAtFailure = liveBitmaps.Count;
+                throw replayFailure;
+            })), Is.SameAs(replayFailure),
             "The replay callback's exception must propagate unchanged.");
 
         Assert.That(renderer.PendingAlphaSurfaceCount, Is.Zero,
             "No temporary alpha surfaces must be pending retirement after callback failure.");
+        Assert.That(liveDeviceContextCountAtFailure, Is.EqualTo(2));
+        Assert.That(liveBitmapCountAtFailure, Is.EqualTo(2));
+        Assert.That(liveDeviceContexts, Is.Empty);
+        Assert.That(liveBitmaps, Is.Empty);
+        Assert.That(badDelete, Is.False, "Every successful native release must match one currently live handle.");
     }
 
     [Test]

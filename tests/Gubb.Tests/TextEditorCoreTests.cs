@@ -36,18 +36,27 @@ public sealed class TextEditorCoreTests
         var first = new TextEditor(history);
         var second = new TextEditor(history);
         first.Text = "one";
+        second.Text = "two";
         first.Select(3, 0);
         first.InputCommittedText("!");
-        second.Text = "two";
         second.Select(3, 0);
         second.InputCommittedText("!");
+        Assert.That(first.Text, Is.EqualTo("one!"));
+        Assert.That(second.Text, Is.EqualTo("two!"));
         Assert.That(history.CanUndo, Is.True);
+        Assert.That(history.CanRedo, Is.False);
+
+        Assert.That(second.HandleKey(EditorKey.Undo, false, false), Is.True);
+        Assert.That(first.Text, Is.EqualTo("one!"));
+        Assert.That(second.Text, Is.EqualTo("two"));
+        Assert.That(history.CanUndo, Is.True);
+        Assert.That(history.CanRedo, Is.True);
 
         first.ResetDocument(first.Text);
         Assert.That(history.CanUndo, Is.False);
         Assert.That(history.CanRedo, Is.False);
         Assert.That(first.Text, Is.EqualTo("one!"));
-        Assert.That(second.Text, Is.EqualTo("two!"));
+        Assert.That(second.Text, Is.EqualTo("two"));
     }
 
     [Test]
@@ -239,6 +248,11 @@ public sealed class TextEditorCoreTests
         editor.HandleKey(EditorKey.Undo, false, false);
         Assert.That(editor.Text, Is.EqualTo("ab"));
         editor.Text = "replacement";
+        Assert.That(editor.Text, Is.EqualTo("replacement"));
+        Assert.That(editor.HandleKey(EditorKey.Redo, false, false), Is.True);
+        Assert.That(editor.Text, Is.EqualTo("replacement"));
+        editor.IsReadOnly = false;
+        Assert.That(editor.HandleKey(EditorKey.Undo, false, false), Is.True);
         Assert.That(editor.Text, Is.EqualTo("replacement"));
         Assert.That(editor.HandleKey(EditorKey.Redo, false, false), Is.True);
         Assert.That(editor.Text, Is.EqualTo("replacement"));

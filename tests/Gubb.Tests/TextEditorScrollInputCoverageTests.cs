@@ -197,10 +197,16 @@ public sealed class TextEditorScrollInputCoverageTests
         Assert.That(coordinator.TryGetDisplayPlacement(editor, out LogicalBounds displayed, out _), Is.True);
         Assert.That(displayed.X, Is.EqualTo(120));
         Assert.That(displayed.Right, Is.EqualTo(220));
+
+        coordinator.Update(new LogicalBounds(0, 0, 150, 100));
         Assert.That(coordinator.TryGetTextPointerAutoScrollPlacement(editor,
             out _, out LogicalBounds sourceClip), Is.True);
-        Assert.That(sourceClip.Width, Is.GreaterThan(0));
-        Assert.That(sourceClip.Height, Is.GreaterThan(0));
+        Assert.That(sourceClip, Is.EqualTo(new LogicalBounds(320, 0, 30, 60)));
+
+        coordinator.Update(new LogicalBounds(0, 0, 300, 100));
+        Assert.That(coordinator.TryGetTextPointerAutoScrollPlacement(editor,
+            out _, out sourceClip), Is.True);
+        Assert.That(sourceClip, Is.EqualTo(new LogicalBounds(320, 0, 100, 60)));
     }
 
     private static string LongDocument(int lineCount = 20) =>
@@ -245,7 +251,8 @@ public sealed class TextEditorScrollInputCoverageTests
         const int lineLength = 200;
         const int anchor = 2 * (lineLength + 1) + 2;
         const int expectedCaret = 12 * (lineLength + 1) + 10;
-        string text = string.Join('\n', Enumerable.Range(0, 100).Select(_ => new string('x', lineLength)));
+        string text = string.Join('\n', Enumerable.Range(0, 100)
+            .Select(index => $"L{index:0000}" + new string('x', lineLength - 5)));
         var (editor, coordinator) = CreateLaidOutEditorForDrag(text);
         using (coordinator)
         {
@@ -273,8 +280,12 @@ public sealed class TextEditorScrollInputCoverageTests
             Assert.That(editor.AccessibilityVerticalScroll, Is.LessThanOrEqualTo(maximumVertical));
             Assert.That(editor.AccessibilityHorizontalScroll, Is.EqualTo(horizontalBefore));
 
+            // Release maps the pointer again after scrolling. The fixture uses ten units per line.
+            int releaseLine = (int)Math.Floor((outsideY + editor.AccessibilityVerticalScroll) / 10);
+            int releaseCaret = releaseLine * (lineLength + 1) + 10;
             coordinator.PointerReleased(outsideX, outsideY);
             AssertSelectionMatchesText(editor, text);
+            Assert.That((editor.SelectionAnchor, editor.CaretIndex), Is.EqualTo((anchor, releaseCaret)));
             Assert.That(coordinator.HasEditorMouseInteraction, Is.False);
             Assert.That(coordinator.HasInputOwner, Is.False);
             Assert.That(coordinator.TryGetTextEditorSelectionGesture(editor, out _), Is.False);
@@ -292,8 +303,8 @@ public sealed class TextEditorScrollInputCoverageTests
         const int lineLength = 200;
         const int anchor = 2 * (lineLength + 1) + 2;
         const int expectedCaret = 2 * (lineLength + 1) + 18;
-        string line = new string('x', lineLength);
-        string text = string.Join('\n', Enumerable.Repeat(line, 100));
+        string text = string.Join('\n', Enumerable.Range(0, 100)
+            .Select(index => $"L{index:0000}" + new string('x', lineLength - 5)));
         var (editor, coordinator) = CreateLaidOutEditorForDrag(text);
         using (coordinator)
         {
@@ -321,8 +332,12 @@ public sealed class TextEditorScrollInputCoverageTests
             Assert.That(editor.AccessibilityHorizontalScroll, Is.LessThanOrEqualTo(maximumHorizontal));
             Assert.That(editor.AccessibilityVerticalScroll, Is.EqualTo(verticalBefore));
 
+            // The fixed-width fixture places caret stops eight units apart.
+            int releaseColumn = (int)Math.Round((outsideX + editor.AccessibilityHorizontalScroll) / 8);
+            int releaseCaret = 2 * (lineLength + 1) + releaseColumn;
             coordinator.PointerReleased(outsideX, outsideY);
             AssertSelectionMatchesText(editor, text);
+            Assert.That((editor.SelectionAnchor, editor.CaretIndex), Is.EqualTo((anchor, releaseCaret)));
             Assert.That(coordinator.HasEditorMouseInteraction, Is.False);
             Assert.That(coordinator.HasInputOwner, Is.False);
             Assert.That(coordinator.TryGetTextEditorSelectionGesture(editor, out _), Is.False);
