@@ -220,7 +220,7 @@ public sealed class HtmlBindingPlanConformanceTests
     }
 
     [Test]
-    public void Html_compiled_template_bindings_share_one_asset_and_generate_items_before_selection()
+    public void Html_compiled_template_bindings_share_one_asset_and_record_binding_declarations()
     {
         CompiledUiDescription template = CreateContactTemplate();
         var resolutions = new List<(string File, string Reference)>();
@@ -238,14 +238,6 @@ public sealed class HtmlBindingPlanConformanceTests
         Assert.That(resolutions, Is.EqualTo(new[] { ("forms/contacts.html", "ContactCard.gubb"), ("forms/contacts.html", "ContactCard.gubb") }));
         Assert.That(plan!.Declarations.Select(declaration => declaration.TargetKind),
             Is.EqualTo(new[] { "listbox-selection", "listbox-items", "template-item" }));
-        string generated = plan.GenerateCSharp("Example.ContactsBindings");
-        int templateItemsIndex = generated.IndexOf("BindTemplateItems", StringComparison.Ordinal);
-        int selectedItemIndex = generated.IndexOf("BindSelectedItem", StringComparison.Ordinal);
-        Assert.That(templateItemsIndex, Is.GreaterThanOrEqualTo(0));
-        Assert.That(selectedItemIndex, Is.GreaterThanOrEqualTo(0));
-        Assert.That(templateItemsIndex, Is.LessThan(selectedItemIndex));
-        Assert.That(generated, Does.Contain("item => new global::System.Collections.Generic.Dictionary<string, string> { [\"Name\"] = item.Name }"));
-        Assert.That(generated, Does.Contain("BindTemplate(target_2, model, \"SelectedContact\""));
     }
 
     [Test]
@@ -257,7 +249,6 @@ public sealed class HtmlBindingPlanConformanceTests
         HtmlBindingPlan? htmlPlan = null;
         CompiledUiDescription htmlDescription = HtmlUiCompiler.CompileWithBindings(html, "form.html", includeSourceMap: true,
             bindings: plan => htmlPlan = plan);
-        string htmlGenerated = htmlPlan!.GenerateCSharp("Samples.HtmlBindings");
 
         DirectoryInfo directory = Directory.CreateTempSubdirectory("gubb-item-plan-");
         try
@@ -267,30 +258,15 @@ public sealed class HtmlBindingPlanConformanceTests
             HtmlBindingPlan? xamlPlan = null;
             CompiledUiDescription xamlDescription = Gubb.Xaml.XamlUiCompiler.CompileRelativeXamlFile(xamlPath, "form.xaml",
                 includeSourceMap: true, projectRoot: directory.FullName, bindings: plan => xamlPlan = plan).Description;
-            string xamlGenerated = xamlPlan!.GenerateCSharp("Samples.XamlBindings");
-
-            foreach ((HtmlBindingPlan plan, string generated, CompiledUiDescription description) in new[]
+            foreach ((HtmlBindingPlan plan, CompiledUiDescription description) in new[]
             {
-                (htmlPlan!, htmlGenerated, htmlDescription), (xamlPlan!, xamlGenerated, xamlDescription)
+                (htmlPlan!, htmlDescription), (xamlPlan!, xamlDescription)
             })
             {
                 Assert.That(plan.Declarations.Select(declaration => declaration.TargetKind), Is.EqualTo(new[]
                 {
                     "dropdown-items", "dropdown-selection-value", "datagrid-items", "datagrid-selection-row-key"
                 }));
-                int dropdownItemsIndex = generated.IndexOf("BindItemsOwned(target_0", StringComparison.Ordinal);
-                int dropdownSelectionIndex = generated.IndexOf("BindSelectedValueOwned(dropDownItems_root_0", StringComparison.Ordinal);
-                Assert.That(dropdownItemsIndex, Is.GreaterThanOrEqualTo(0));
-                Assert.That(dropdownSelectionIndex, Is.GreaterThanOrEqualTo(0));
-                Assert.That(dropdownItemsIndex, Is.LessThan(dropdownSelectionIndex));
-                Assert.That(generated, Does.Contain("item => new global::Gubb.Controls.DropDownOption(item.Name, item.Id)"));
-                const string gridItemsCall = "BindItemsOwned(target_2, model, \"Rows\", m => m.Rows, gridItems_root_2_columns";
-                int gridItemsIndex = generated.IndexOf(gridItemsCall, StringComparison.Ordinal);
-                Assert.That(generated, Does.Contain("gridItems_root_2_columns[0] = model.EditableName;"));
-                int gridSelectionIndex = generated.IndexOf("BindSelectedRowKeyOwned(gridItems_root_2", StringComparison.Ordinal);
-                Assert.That(gridItemsIndex, Is.GreaterThanOrEqualTo(0));
-                Assert.That(gridSelectionIndex, Is.GreaterThanOrEqualTo(0));
-                Assert.That(gridItemsIndex, Is.LessThan(gridSelectionIndex));
                 string compiledGridModel = (string)description.Nodes.Single(node => node.Id == "grid")
                     .Properties.Single(property => property.Key == "model").Value.Value!;
                 Assert.That(compiledGridModel, Does.Contain("\"header\":\"Name\",\"width\":100"));

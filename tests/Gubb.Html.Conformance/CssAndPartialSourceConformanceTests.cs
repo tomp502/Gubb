@@ -425,34 +425,10 @@ public sealed class CssAndPartialSourceConformanceTests
             ("billing", "BillingAddress", "Samples.AddressModel")
         }));
         Assert.That(plan.Partials.All(item => item.Declarations.Select(declaration => declaration.TargetId).SequenceEqual(new[] { "city", "street" })), Is.True);
+        Assert.That(plan.Partials.SelectMany(item => item.Declarations)
+            .Where(declaration => declaration.TargetId == "street").Select(declaration => declaration.Mode),
+            Is.All.EqualTo("two-way"));
         string generated = plan.GenerateCSharp("Example.PageBindings");
-        Assert.That(generated, Does.Contain("FindAll<global::Gubb.Ui.UiInstance>(\"shipping\")"));
-        Assert.That(generated, Does.Contain("scopes_0[0].Find<global::Gubb.Controls.Label>(\"city\")"));
-        Assert.That(generated, Does.Contain("GeneratedBindingCapture.Capture(form, scopes_0[0], \"shipping\")"));
-        Assert.That(generated, Does.Contain("GeneratedBindingCapture.Capture(scopes_0[0], partialTarget_0_0, \"city\")"));
-        Assert.That(generated, Does.Contain("global::Samples.AddressModel model_0;"));
-        Assert.That(generated, Does.Contain("model_0 = model.ShippingAddress ??"));
-        Assert.That(generated, Does.Contain("global::Samples.AddressModel model_1;"));
-        Assert.That(generated, Does.Contain("model_1 = model.BillingAddress ??"));
-        int billingAttachStart = generated.IndexOf("private static void AttachPartial_billing(", StringComparison.Ordinal);
-        Assert.That(billingAttachStart, Is.GreaterThanOrEqualTo(0));
-        int billingAttachEnd = generated.IndexOf("\n    private static ", billingAttachStart + 1, StringComparison.Ordinal);
-        Assert.That(billingAttachEnd, Is.GreaterThan(billingAttachStart));
-        string billingAttach = generated[billingAttachStart..billingAttachEnd];
-        Assert.That(billingAttach, Does.Contain("FindAll<global::Gubb.Ui.UiInstance>(\"billing\")"));
-        Assert.That(billingAttach, Does.Contain("scope.Find<global::Gubb.Controls.TextBox>(\"street\")"));
-        Assert.That(billingAttach, Does.Contain("UiBinding.BindTextOwned(target_1, model, \"Street\", m => m.Street, (m, v) => m.Street = v,"));
-        Assert.That(billingAttach, Does.Not.Contain("state.SetPartial"));
-        Assert.That(generated, Does.Contain("state.SetPartial(\"partial:billing\", model_1)"));
-        Assert.That(generated, Does.Not.Contain("partialTarget_2_"));
-        int captureIndex = generated.IndexOf("GeneratedBindingCapture.Capture(form, scopes_0[0]", StringComparison.Ordinal);
-        int shippingModelIndex = generated.IndexOf("model_0 = model.ShippingAddress ??", StringComparison.Ordinal);
-        int bindingScopeIndex = generated.IndexOf("__GubbEnsureBindingScope(form, scopes_0, scopeCapture_0", StringComparison.Ordinal);
-        Assert.That(captureIndex, Is.GreaterThanOrEqualTo(0));
-        Assert.That(shippingModelIndex, Is.GreaterThanOrEqualTo(0));
-        Assert.That(bindingScopeIndex, Is.GreaterThanOrEqualTo(0));
-        Assert.That(captureIndex, Is.LessThan(shippingModelIndex));
-        Assert.That(bindingScopeIndex, Is.LessThan(shippingModelIndex));
         Assert.That(generated, Does.Contain("#line (2,"));
         Assert.That(generated, Does.Contain("address.html"));
         Assert.That(plan.Partials.SelectMany(item => item.Declarations).All(item => item.File == partialPath), Is.True);

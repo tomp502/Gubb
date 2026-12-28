@@ -1202,7 +1202,14 @@ public sealed class GeneratedHtmlBindingSetupTests
         CompiledUiTemplate template = CompiledUiLoader.LoadTemplate(templateDescription);
         var registry = CompiledUiRegistry.CreateDefault();
         registry.RegisterTemplateResource("Samples.ContactCard", template);
-        const string html = "<div id=\"form\" data-gubb-model=\"Samples.ContactsModel\"><ul id=\"contacts\" data-gubb-listbox=\"true\" data-gubb-item-template=\"ContactCard.gubb\" data-gubb-item-text=\"Name\" data-gubb-bind-items=\"Contacts\" data-gubb-bind-selected-item=\"SelectedContact\"></ul><div id=\"details\" data-gubb-src=\"ContactCard.gubb\" data-gubb-bind-item=\"SelectedContact\"></div></div>";
+        // Selection is authored first, but it needs the list items to be available when it takes effect.
+        const string html = """
+            <div id="form" data-gubb-model="Samples.ContactsModel">
+              <ul id="contacts" data-gubb-listbox="true" data-gubb-item-template="ContactCard.gubb"
+                  data-gubb-item-text="Name" data-gubb-bind-selected-item="SelectedContact" data-gubb-bind-items="Contacts"></ul>
+              <div id="details" data-gubb-src="ContactCard.gubb" data-gubb-bind-item="SelectedContact"></div>
+            </div>
+            """;
         HtmlBindingPlan? plan = null;
         CompiledUiDescription description = HtmlUiCompiler.CompileWithBindings(html, "contacts.html", includeSourceMap: false,
             bindings: value => plan = value,
@@ -1234,13 +1241,18 @@ public sealed class GeneratedHtmlBindingSetupTests
         Type bindings = assembly.GetType("Samples.ContactsBindings", throwOnError: true)!;
         object model = Activator.CreateInstance(modelType)!;
         AddContact(model, "Contacts", "Old one");
-        AddContact(model, "Contacts", "Old two");
+        object initiallySelectedContact = AddContact(model, "Contacts", "Old two");
+        SetProperty(model, "SelectedContact", initiallySelectedContact);
         using PreparedUi prepared = CompiledUiLoader.Prepare(description, registry: registry);
         ListBox list = prepared.Instance.Find<ListBox>("contacts")!;
+        UiElement details = prepared.Instance.Find<UiElement>("details")!;
         MethodInfo attach = bindings.GetMethods(BindingFlags.Static | BindingFlags.NonPublic)
             .Single(method => method.Name == "AttachReplaceable" && method.GetParameters().Length == 2);
         object lifetime = Invoke(attach, null, prepared.Instance, model)!;
         Assert.That(list.Items.Count, Is.EqualTo(2));
+        Assert.That(list.SelectedItem?.Text, Is.EqualTo("Old two"));
+        UiInstance card = details.Children.OfType<UiInstance>().Single();
+        Assert.That(card.Find<Label>("name")!.Text, Is.EqualTo("Old two"));
 
         object replacement = Activator.CreateInstance(modelType)!;
         AddContact(replacement, "Contacts", "New one");
@@ -1981,13 +1993,14 @@ public sealed class GeneratedHtmlBindingSetupTests
         rows.GetType().GetMethod("Add")!.Invoke(rows, [Activator.CreateInstance(rowType, id, name)]);
     }
 
-    private static void AddContact(object model, string collectionName, string name)
+    private static object AddContact(object model, string collectionName, string name)
     {
         Type modelType = model.GetType();
         object collection = modelType.GetProperty(collectionName)!.GetValue(model)!;
         Type contactType = modelType.Assembly.GetType("Samples.Contact", throwOnError: true)!;
         object contact = Activator.CreateInstance(contactType, name)!;
         collection.GetType().GetMethod("Add")!.Invoke(collection, [contact]);
+        return contact;
     }
 
     private static IDisposable Attach(GeneratedWitness witness, UiInstance form)
