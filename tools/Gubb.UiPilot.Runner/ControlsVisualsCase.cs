@@ -136,6 +136,98 @@ internal static class ControlsVisualsCase
         if (await window.ReadMenuAsync(token) is not null)
             throw new InvalidOperationException("Enter did not retire the ToolBar menu after invoking its original Button.");
         await more.ExpectFocusedAsync(token);
+
+        GubbTestWindowGeometry beforeResponsiveResize = await window.ReadGeometryAsync(token);
+        GubbTestControlState responsiveToolbarBefore = await window.ById("visual-responsive-toolbar").ReadStateAsync(token);
+        if (responsiveToolbarBefore is not { Status: GubbTestControlStateStatus.Present, Visible: true,
+                Bounds: { Width: > 0 } responsiveToolbarBoundsBefore })
+            throw new InvalidOperationException("The responsive ToolBar did not start with committed visible bounds.");
+        GubbTestControlState lastCommandBefore = await window.ById("visual-responsive-toolbar-command-05").ReadStateAsync(token);
+        if (lastCommandBefore is not { Status: GubbTestControlStateStatus.Present, Visible: true,
+                Bounds: { Width: > 0 } lastCommandBoundsBefore, ClipBounds: { Width: > 0, Height: > 0 } })
+            throw new InvalidOperationException("Action 05 did not have visible committed bounds before resize.");
+
+        double targetWidth = responsiveToolbarBoundsBefore.Width - lastCommandBoundsBefore.Width;
+        if (targetWidth <= 0 || targetWidth >= responsiveToolbarBoundsBefore.Width ||
+            targetWidth >= beforeResponsiveResize.ContentWidth)
+            throw new InvalidDataException($"Action 05's measured themed width did not leave a smaller responsive ToolBar target (row={responsiveToolbarBoundsBefore.Width:0.##}, command={lastCommandBoundsBefore.Width:0.##}, target={targetWidth:0.##}).");
+
+        GubbTestWindowGeometry narrowed = await window.ResizeRightEdgeAsync(targetWidth, token);
+        if (narrowed.Id != beforeResponsiveResize.Id || narrowed.Handle != beforeResponsiveResize.Handle ||
+            narrowed.Revision <= beforeResponsiveResize.Revision || narrowed.ContentWidth >= beforeResponsiveResize.ContentWidth ||
+            narrowed.ContentHeight != beforeResponsiveResize.ContentHeight)
+            throw new InvalidOperationException($"The native right-edge resize did not narrow the same window without changing its height (before={beforeResponsiveResize}; after={narrowed}).");
+
+        GubbTestControlState responsiveToolbarNarrow = await window.ById("visual-responsive-toolbar").ReadStateAsync(token);
+        if (responsiveToolbarNarrow is not { Status: GubbTestControlStateStatus.Present, Visible: true,
+                Bounds: { Width: > 0 } responsiveToolbarBoundsNarrow } ||
+            responsiveToolbarBoundsNarrow.Width >= responsiveToolbarBoundsBefore.Width)
+            throw new InvalidOperationException("The responsive ToolBar did not follow the narrower window width.");
+
+        GubbTestControlState lastCommandNarrow = await window.ById("visual-responsive-toolbar-command-05").ReadStateAsync(token);
+        GubbTestControlState responsiveMoreNarrow = await window.ById("visual-responsive-toolbar-more").ReadStateAsync(token);
+        if (lastCommandNarrow is not { Status: GubbTestControlStateStatus.Present, Bounds: null } ||
+            responsiveMoreNarrow is not { Status: GubbTestControlStateStatus.Present, Bounds: not null,
+                ClipBounds: { Width: > 0, Height: > 0 } })
+            throw new InvalidOperationException($"The narrower responsive ToolBar did not move Action 05 into a visible More button (command={lastCommandNarrow}, more={responsiveMoreNarrow}).");
+
+        GubbTestElement responsiveMore = window.ById("visual-responsive-toolbar-more");
+        await responsiveMore.ClickAsync(token);
+        GubbTestMenuSnapshot responsiveMenu = await WaitForMenuAsync(window, toolbarMenuTimeoutPath,
+            "the resized responsive ToolBar More click", token);
+        const string expectedResponsiveLabel = "Action 05";
+        GubbTestMenuRow[] responsiveOverflowRows = responsiveMenu.Rows
+            .Where(row => row.Level == 0 && row.Kind == "action").ToArray();
+        if (responsiveMenu.HeaderId is not null ||
+            !responsiveOverflowRows.Any(row => row.Label == expectedResponsiveLabel))
+            throw new InvalidOperationException("The responsive ToolBar More menu did not contain Action 05 after resize.");
+
+        GubbTestMenuSnapshot responsiveSelectedMenu = responsiveMenu;
+        for (int attempt = 0; attempt < responsiveOverflowRows.Length; attempt++)
+        {
+            GubbTestMenuRow? selected = responsiveSelectedMenu.Rows.SingleOrDefault(row => row.Selected);
+            if (selected?.Label == expectedResponsiveLabel) break;
+            GubbTestMenuRow[] currentActions = responsiveSelectedMenu.Rows
+                .Where(row => row.Level == 0 && row.Kind == "action").ToArray();
+            int selectedIndex = selected is null ? -1 : Array.FindIndex(currentActions,
+                row => row.Label == selected.Label);
+            GubbTestMenuRow next = currentActions[selectedIndex < 0 ? 0 : (selectedIndex + 1) % currentActions.Length];
+            await window.PressMenuKeyAsync(responsiveSelectedMenu, GubbTestKey.Down, next.Label, token);
+            responsiveSelectedMenu = await window.ReadMenuAsync(token)
+                ?? throw new InvalidOperationException("The responsive ToolBar menu closed while selecting Action 05.");
+        }
+
+        GubbTestMenuRow selectedResponsiveCommand = responsiveSelectedMenu.Rows.SingleOrDefault(row =>
+            row.Label == expectedResponsiveLabel && row.Selected)
+            ?? throw new InvalidOperationException("Keyboard navigation did not select Action 05 from the responsive ToolBar menu.");
+        await window.PressMenuKeyAsync(responsiveSelectedMenu, GubbTestKey.Enter, selectedResponsiveCommand.Label, token);
+        await window.ById("visual-responsive-toolbar-status").ExpectTextAsync(
+            $"Last responsive command: {selectedResponsiveCommand.Label}; calls: 1.", token);
+        if (await window.ReadMenuAsync(token) is not null)
+            throw new InvalidOperationException("Enter did not retire the responsive ToolBar menu after invoking its original Button.");
+        await responsiveMore.ExpectFocusedAsync(token);
+
+        GubbTestWindowGeometry restoredResponsive = await window.ResizeRightEdgeAsync(
+            beforeResponsiveResize.ContentWidth, token);
+        if (restoredResponsive.Id != beforeResponsiveResize.Id || restoredResponsive.Handle != beforeResponsiveResize.Handle ||
+            restoredResponsive.Revision <= narrowed.Revision ||
+            restoredResponsive.ContentWidth <= narrowed.ContentWidth ||
+            Math.Abs(restoredResponsive.ContentWidth - beforeResponsiveResize.ContentWidth) > 1 ||
+            restoredResponsive.ContentHeight != beforeResponsiveResize.ContentHeight)
+            throw new InvalidOperationException($"The responsive ToolBar window did not restore its original width and height (before={beforeResponsiveResize}; after={restoredResponsive}).");
+
+        GubbTestControlState responsiveToolbarRestored = await window.ById("visual-responsive-toolbar").ReadStateAsync(token);
+        if (responsiveToolbarRestored is not { Status: GubbTestControlStateStatus.Present, Visible: true,
+                Bounds: { } responsiveToolbarBoundsRestored } ||
+            Math.Abs(responsiveToolbarBoundsRestored.Width - responsiveToolbarBoundsBefore.Width) > 1)
+            throw new InvalidOperationException("The responsive ToolBar did not restore its original committed width.");
+        GubbTestControlState lastCommandRestored = await window.ById("visual-responsive-toolbar-command-05").ReadStateAsync(token);
+        GubbTestControlState responsiveMoreRestored = await window.ById("visual-responsive-toolbar-more").ReadStateAsync(token);
+        if (lastCommandRestored is not { Status: GubbTestControlStateStatus.Present, Visible: true,
+                Bounds: { Width: > 0 }, ClipBounds: { Width: > 0, Height: > 0 } } ||
+            responsiveMoreRestored.Status != GubbTestControlStateStatus.Present ||
+            responsiveMoreRestored.ClipBounds is { Width: > 0, Height: > 0 })
+            throw new InvalidOperationException("Action 05 did not return to the ToolBar after restoring the window width.");
     }
 
     private static async Task RequireClippedToolbarMenuAsync(GubbTestWindow window,

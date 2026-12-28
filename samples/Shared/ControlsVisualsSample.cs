@@ -20,7 +20,9 @@ internal sealed class ControlsVisualsSample : IDisposable
         layout.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Flex);
         layout.LocalStyle.Set(LayoutProperties.Direction, FlexDirection.Column);
         layout.LocalStyle.Set(LayoutProperties.Gap, 8d);
-        layout.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(560));
+        layout.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Percentage(100));
+        layout.LocalStyle.Set(LayoutProperties.MaxWidth, LayoutLength.Pixels(560));
+        layout.LocalStyle.Set(LayoutProperties.MinWidth, LayoutLength.Pixels(0));
 
         var datePicker = new DatePicker(today) { Id = "visual-date-picker" };
         datePicker.Part.Id = "visual-date-picker-disclosure";
@@ -50,23 +52,37 @@ internal sealed class ControlsVisualsSample : IDisposable
         toolBar.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(36));
         toolBar.LocalStyle.Set(LayoutProperties.FlexShrink, 0d);
         int invocationCount = 0;
-        for (int index = 1; index <= 26; index++)
+        AddToolbarCommands(toolBar, 26, "visual-toolbar-command", "Command", caption =>
         {
-            string caption = $"Command {index:00}";
-            var command = new Button(caption) { Id = $"visual-toolbar-command-{index:00}" };
-            command.Click += (_, _) =>
-            {
-                invocationCount++;
-                status.Text = $"Last command: {caption}; calls: {invocationCount}.";
-            };
-            toolBar.AddChild(command);
-        }
+            invocationCount++;
+            status.Text = $"Last command: {caption}; calls: {invocationCount}.";
+        });
 
         toolBar.IsOverflowEnabled = true;
         Button more = toolBar.Children.OfType<Button>().Single(button => button.Caption == "More");
         more.Id = "visual-toolbar-more";
         layout.AddChild(toolBar);
         layout.AddChild(status);
+
+        var responsiveToolBar = new ToolBar { Id = "visual-responsive-toolbar" };
+        responsiveToolBar.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Percentage(100));
+        responsiveToolBar.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(36));
+        responsiveToolBar.LocalStyle.Set(LayoutProperties.FlexShrink, 0d);
+        var responsiveStatus = new Label { Id = "visual-responsive-toolbar-status", Text = "No responsive command has run." };
+        responsiveStatus.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(24));
+        responsiveStatus.LocalStyle.Set(LayoutProperties.FlexShrink, 0d);
+        int responsiveInvocationCount = 0;
+        AddToolbarCommands(responsiveToolBar, 5, "visual-responsive-toolbar-command", "Action", caption =>
+        {
+            responsiveInvocationCount++;
+            responsiveStatus.Text = $"Last responsive command: {caption}; calls: {responsiveInvocationCount}.";
+        });
+
+        responsiveToolBar.IsOverflowEnabled = true;
+        Button responsiveMore = responsiveToolBar.Children.OfType<Button>().Single(button => button.Caption == "More");
+        responsiveMore.Id = "visual-responsive-toolbar-more";
+        layout.AddChild(responsiveToolBar);
+        layout.AddChild(responsiveStatus);
         Root.AddChild(layout);
     }
 
@@ -79,6 +95,18 @@ internal sealed class ControlsVisualsSample : IDisposable
 
     private static T FindByClass<T>(UiNode root, string className) where T : UiElement =>
         Descendants(root).OfType<T>().Single(element => element.Classes.Contains(className, StringComparer.Ordinal));
+
+    private static void AddToolbarCommands(ToolBar toolBar, int count, string idPrefix, string captionPrefix,
+        Action<string> onClick)
+    {
+        for (int index = 1; index <= count; index++)
+        {
+            string caption = $"{captionPrefix} {index:00}";
+            var command = new Button(caption) { Id = $"{idPrefix}-{index:00}" };
+            command.Click += (_, _) => onClick(caption);
+            toolBar.AddChild(command);
+        }
+    }
 
     private static IEnumerable<UiNode> Descendants(UiNode root)
     {
