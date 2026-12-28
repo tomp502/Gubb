@@ -37,6 +37,7 @@ internal static class TextEditorCaretClipCase
         Require(initial.TextLength > 4096 && !initial.WordWrap && initial.HorizontalBarVisible && initial.VerticalBarVisible &&
             initial.VerticalOffset <= 1 && initial.HorizontalOffset <= 1,
             "The opted-in TextEditor did not start with the expected long buffer and unscrolled viewport.");
+        string initialFingerprint = (await editor.ReadTextEditorScrollFingerprintAsync(token)).TextFingerprint;
         double firstLineX = initial.ViewportClipLeft - initial.ViewportLeft + 20;
         double firstLineY = initial.ViewportClipTop - initial.ViewportTop + 9;
         await editor.DoubleClickTextEditorAsync(firstLineX, firstLineY, token);
@@ -104,6 +105,9 @@ internal static class TextEditorCaretClipCase
             await CheckCaretPixelsAsync(window, afterResizeScroll, present: true, nearRightEdge: true,
                 "line-end caret after resizing", pixelFailures, token);
         }
+        // The long document is omitted from text-state reads. A length check misses same-length edits.
+        string finalFingerprint = (await editor.ReadTextEditorScrollFingerprintAsync(token)).TextFingerprint;
+        Require(finalFingerprint == initialFingerprint, "Scrolling or resizing changed the editor contents.");
         if (pixelFailures.Count != 0)
             throw new InvalidOperationException(string.Join(Environment.NewLine, pixelFailures));
 
@@ -227,7 +231,10 @@ internal static class TextEditorCaretClipCase
         await editor.ExpectFocusedAsync(token);
         GubbTestTextState actual = await editor.ReadTextStateAsync(token);
         if (actual != expected)
-            throw new InvalidOperationException($"Text, caret, selection or focus changed {stage}.");
+            throw new InvalidOperationException($"Editor state changed {stage}. " +
+                $"Length {expected.TextLength} to {actual.TextLength}, caret {expected.CaretIndex} to {actual.CaretIndex}, " +
+                $"selection (start, length) ({expected.SelectionStart}, {expected.SelectionLength}) to " +
+                $"({actual.SelectionStart}, {actual.SelectionLength}).");
     }
 
     private static void RequireUnselectedEditor(GubbTestTextState state, string key)
