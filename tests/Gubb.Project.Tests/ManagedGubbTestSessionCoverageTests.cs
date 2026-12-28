@@ -1186,13 +1186,13 @@ Frames: frames 3.30s, 14 successful host draws (4.2/s), 0 host draw retries, 0 t
         Assembly runner = Assembly.Load("Gubb.UiPilot.Runner");
         Type sampleActions = runner.GetType("SampleActionsCase", throwOnError: true)!;
         MethodInfo readBounds = sampleActions.GetMethod("ReadBoundsAsync", BindingFlags.Static | BindingFlags.NonPublic)!;
-        Func<GubbTestWindow, string, CancellationToken, Task<GubbTestBounds>> readBoundsAsync =
-            readBounds.CreateDelegate<Func<GubbTestWindow, string, CancellationToken, Task<GubbTestBounds>>>();
+        var readBoundsAsync = readBounds.CreateDelegate<Func<GubbTestWindow, string, CancellationToken, Task<GubbTestBounds>>>();
+
         var hiddenSession = new ScriptedSession(ControlObservation("ok", visible: false,
             bounds: new TestingBounds(10, 20, 90, 30), clip: new TestingBounds(10, 20, 90, 30), kind: "Label"));
         var hiddenWindow = new GubbTestWindow(hiddenSession);
 
-        Assert.ThrowsAsync<InvalidDataException>(() => readBoundsAsync(hiddenWindow, "target", NoCancellation));
+        await Assert.ThrowsAsync<InvalidDataException>(() => readBoundsAsync(hiddenWindow, "target", NoCancellation));
 
         var visibleSession = new ScriptedSession(ControlObservation("ok",
             bounds: new TestingBounds(10, 20, 90, 30), clip: new TestingBounds(10, 20, 90, 30), kind: "Label"));
