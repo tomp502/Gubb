@@ -191,6 +191,33 @@ public sealed class BenchmarkWorkflowTests
     }
 
     [Test]
+    public void FrameworkSummaryCountsAppliedWorkAcrossCompletedBatches()
+    {
+        using var files = new SummaryFiles();
+        File.WriteAllText(files.Input, """
+            {
+              "Count": 12,
+              "Warmup": 0,
+              "Repeats": 3,
+              "Build": { "MachineName": "test", "OperatingSystem": "test", "RuntimeVersion": "10", "ProcessArchitecture": "X64" },
+              "Operations": [
+                { "Name": "sample", "Description": "sample work", "Batches": [
+                  { "Repeat": 1, "AppliedWork": 0, "ElapsedMilliseconds": null, "Result": null },
+                  { "Repeat": 2, "AppliedWork": 5, "ElapsedMilliseconds": 1, "Result": "ok" },
+                  { "Repeat": 3, "AppliedWork": 7, "ElapsedMilliseconds": 2, "Result": "ok" }
+                ] }
+              ]
+            }
+            """);
+
+        using var output = new StringWriter();
+        PerformanceResults.PrintSavedSummary(files.Input, output);
+
+        Assert.That(output.ToString(), Does.Contain("sample: 12 completed operations across 2/3 batches"));
+        Assert.That(output.ToString(), Does.Contain("median elapsed-ms: 1.5 ms (12 applied operations)"));
+    }
+
+    [Test]
     public void ConsoleUnavailableAllocationDoesNotPrintRateUnit()
     {
         using var files = new SummaryFiles();

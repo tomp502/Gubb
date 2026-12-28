@@ -449,6 +449,79 @@ public sealed class ComparisonTests
         finally { Directory.Delete(root, recursive: true); }
     }
 
+    [Test]
+    public async Task Repetition_summary_rejects_mixed_available_metric_semantics_within_a_phase()
+    {
+        string root = NewDirectory();
+        try
+        {
+            string input = Path.Combine(root, "benchmark.json");
+            string output = Path.Combine(root, "report");
+            JsonObject result = JsonNode.Parse(BenchmarkResult(3))!.AsObject();
+            double?[] values = [null, 8, 10];
+            string[] units = ["unknown", "B", "ms"];
+            string[] aggregations = ["none", "sum", "mean"];
+            int[] samples = [0, 2, 3];
+            JsonNode?[] repeatRuns = result["runs"]!.AsArray()
+                .Where(run => run!["phase"]!.GetValue<string>() == "repeat").ToArray();
+            for (int index = 0; index < repeatRuns.Length; index++)
+            {
+                repeatRuns[index]!["capture"]!["Metrics"] = new JsonArray
+                {
+                    new JsonObject
+                    {
+                        ["Name"] = "sample",
+                        ["Value"] = values[index],
+                        ["Unit"] = units[index],
+                        ["Samples"] = samples[index],
+                        ["Aggregation"] = aggregations[index],
+                        ["Status"] = values[index] is null ? "unavailable" : "available"
+                    }
+                };
+            }
+            await File.WriteAllTextAsync(input, result.ToJsonString());
+
+            int exitCode = await PerformanceResults.RunCommandAsync("report", [input, "--output", output]);
+
+            Assert.That(exitCode, Is.Zero);
+            using JsonDocument summary = JsonDocument.Parse(await File.ReadAllTextAsync(Path.Combine(output, "summary.json")));
+            JsonElement repeat = summary.RootElement.GetProperty("runSummaries").EnumerateArray()
+                .Single(group => group.GetProperty("phase").GetString() == "repeat");
+            JsonElement metric = repeat.GetProperty("metrics")[0];
+            Assert.That(metric.GetProperty("value").ValueKind, Is.EqualTo(JsonValueKind.Null));
+            Assert.That(metric.GetProperty("status").GetString(), Is.EqualTo("units or aggregation vary"));
+            Assert.That(metric.GetProperty("samples").GetDouble(), Is.EqualTo(5));
+        }
+        finally { Directory.Delete(root, recursive: true); }
+    }
+
+    [Test]
+    public async Task Comparison_reports_one_reason_when_manifest_and_journey_case_change_together()
+    {
+        string root = NewDirectory();
+        try
+        {
+            string before = Path.Combine(root, "before.json");
+            string after = Path.Combine(root, "after.json");
+            string output = Path.Combine(root, "comparison");
+            JsonObject beforeResult = JsonNode.Parse(BenchmarkResult(1))!.AsObject();
+            JsonObject afterResult = JsonNode.Parse(BenchmarkResult(1))!.AsObject();
+            afterResult["caseName"] = "other-case";
+            foreach (JsonNode? run in afterResult["runs"]!.AsArray())
+                run!["capture"]!["Journey"]!["Case"] = "other-case";
+            await File.WriteAllTextAsync(before, beforeResult.ToJsonString());
+            await File.WriteAllTextAsync(after, afterResult.ToJsonString());
+
+            int exitCode = await PerformanceResults.RunCommandAsync("compare", [before, after, "--output", output]);
+
+            Assert.That(exitCode, Is.Zero);
+            using JsonDocument summary = JsonDocument.Parse(await File.ReadAllTextAsync(Path.Combine(output, "summary.json")));
+            JsonElement reasons = summary.RootElement.GetProperty("groups")[0].GetProperty("reasons");
+            Assert.That(reasons.EnumerateArray().Select(reason => reason.GetString()), Is.EquivalentTo(new[] { "case name differs" }));
+        }
+        finally { Directory.Delete(root, recursive: true); }
+    }
+
 
     [Test]
     public async Task Pixel_viewport_mismatch_excludes_capture_differences()

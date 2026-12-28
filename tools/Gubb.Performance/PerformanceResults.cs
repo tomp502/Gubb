@@ -46,7 +46,7 @@ internal static partial class PerformanceResults
         else
         {
             SavedResult[] results = inputPaths.Select(ReadSavedResult).ToArray();
-            summary = compare ? Compare(results[0], results[1]) : results[0];
+            summary = compare ? Compare(results[0], results[1]) : results[0].WithRunSummaries();
         }
         string heading = compare ? "Gubb performance comparison" : "Gubb performance report";
         Directory.CreateDirectory(output);
@@ -432,8 +432,9 @@ internal static partial class PerformanceResults
             reasons.AddRange(RunCompatibilityReasons(left.Concat(right).ToArray()));
             if (BinaryMismatchReasons(left).Length > 0 || BinaryMismatchReasons(right).Length > 0)
                 reasons.Add("application binary changed within a result's repetitions");
-            groups.Add(new SavedGroupComparison(phase, "launch repetition", reasons.Count > 0 ? "mismatch" : warnings.Length > 0 ? "unverified" : "compared", reasons.ToArray(),
-                reasons.Count == 0 ? CompareMetrics(left.SelectMany(run => run.Metrics).ToArray(), right.SelectMany(run => run.Metrics).ToArray()) : []));
+            string[] distinctReasons = reasons.Distinct(StringComparer.Ordinal).ToArray();
+            groups.Add(new SavedGroupComparison(phase, "launch repetition", distinctReasons.Length > 0 ? "mismatch" : warnings.Length > 0 ? "unverified" : "compared", distinctReasons,
+                distinctReasons.Length == 0 ? CompareMetrics(left.SelectMany(run => run.Metrics).ToArray(), right.SelectMany(run => run.Metrics).ToArray()) : []));
         }
         return new SavedComparison(before.Name, after.Name, Identity(before), Identity(after), warnings, groups);
     }
@@ -519,7 +520,7 @@ internal static partial class PerformanceResults
     private static string[] RunCompatibilityReasons(SavedRun[] runs)
     {
         var reasons = new List<string>();
-        if (HasKnownDifferences(runs.Select(run => run.CaseName))) reasons.Add("UiPilot case differs");
+        if (HasKnownDifferences(runs.Select(run => run.CaseName))) reasons.Add("case name differs");
         if (HasKnownDifferences(runs.Select(run => run.CaptureMode))) reasons.Add("capture modes differ");
         if (HasKnownDifferences(runs.Select(run => run.EffectiveDetailed))) reasons.Add("diagnostic settings differ");
         if (HasKnownDifferences(runs.Select(run => run.FrameOwner))) reasons.Add("frame capture owner differs");
@@ -580,47 +581,46 @@ internal static partial class PerformanceResults
     private static SavedMetricDelta[] CompareMetrics(SavedMetric[] before, SavedMetric[] after)
     {
         var deltas = new List<SavedMetricDelta>();
-        foreach (string name in before.Select(metric => metric.Name).Union(after.Select(metric => metric.Name), StringComparer.Ordinal).Distinct().Order(StringComparer.Ordinal))
+        var names = before.Select(metric => metric.Name)
+            .Union(after.Select(metric => metric.Name), StringComparer.Ordinal);
+
+        foreach (string name in names.Order(StringComparer.Ordinal))
         {
-            SavedMetric[] left = before.Where(metric => metric.Name == name).ToArray();
-            SavedMetric[] right = after.Where(metric => metric.Name == name).ToArray();
-            SavedMetric[] leftAvailable = left.Where(metric => metric.Value is not null).ToArray();
-            SavedMetric[] rightAvailable = right.Where(metric => metric.Value is not null).ToArray();
-            SavedMetric? representative = leftAvailable.FirstOrDefault() ?? rightAvailable.FirstOrDefault() ?? left.FirstOrDefault() ?? right.FirstOrDefault();
+            MetricSummary leftSummary = SummariseMetrics(before.Where(metric => metric.Name == name).ToArray());
+            MetricSummary rightSummary = SummariseMetrics(after.Where(metric => metric.Name == name).ToArray());
+
+            SavedMetric? representative = leftSummary.AvailableCount > 0 ? leftSummary.Representative :
+                rightSummary.AvailableCount > 0 ? rightSummary.Representative :
+                leftSummary.Representative ?? rightSummary.Representative;
             string? unit = representative?.Unit;
             string? aggregation = representative?.Aggregation;
-            bool sameUnit = leftAvailable.All(metric => metric.Unit == unit && metric.Aggregation == aggregation) &&
-                rightAvailable.All(metric => metric.Unit == unit && metric.Aggregation == aggregation);
-            double? leftMedian = sameUnit ? Median(leftAvailable.Select(metric => metric.Value!.Value)) : null;
-            double? rightMedian = sameUnit ? Median(rightAvailable.Select(metric => metric.Value!.Value)) : null;
-            string? beforeCoverage = null;
-            string? afterCoverage = null;
+            bool sameUnit = SemanticsMatch(leftSummary, unit, aggregation) && SemanticsMatch(rightSummary, unit, aggregation);
+            double? leftMedian = sameUnit ? leftSummary.Median : null;
+            double? rightMedian = sameUnit ? rightSummary.Median : null;
+
+            bool isIncrementCounter = aggregation?.Equals(CaptureMetrics.SumIncrementAggregation, StringComparison.OrdinalIgnoreCase) == true;
+            string? beforeCoverage = isIncrementCounter ? leftSummary.Coverage?.Description ?? "unknown" : null;
+            string? afterCoverage = isIncrementCounter ? rightSummary.Coverage?.Description ?? "unknown" : null;
             bool sameCounterCoverage = true;
-            if (aggregation?.Equals(CaptureMetrics.SumIncrementAggregation, StringComparison.OrdinalIgnoreCase) == true)
+            if (isIncrementCounter)
             {
-                CoverageSummary beforeCoverageSummary = SummariseCoverage(left.Select(metric => metric.ObservedSeconds));
-                CoverageSummary afterCoverageSummary = SummariseCoverage(right.Select(metric => metric.ObservedSeconds));
-                beforeCoverage = beforeCoverageSummary.Description;
-                afterCoverage = afterCoverageSummary.Description;
-                sameCounterCoverage = beforeCoverageSummary.UniformSeconds is > 0 &&
-                    beforeCoverageSummary.UniformSeconds == afterCoverageSummary.UniformSeconds;
+                sameCounterCoverage = leftSummary.Coverage?.UniformSeconds is > 0 &&
+                    leftSummary.Coverage.UniformSeconds == rightSummary.Coverage?.UniformSeconds;
             }
-            double? difference = sameUnit && sameCounterCoverage && leftMedian is not null && rightMedian is not null
-                ? rightMedian - leftMedian
-                : null;
-            double? leftSamples = leftAvailable.Sum(metric => metric.Samples ?? 0);
-            double? rightSamples = rightAvailable.Sum(metric => metric.Samples ?? 0);
+
+            double? difference = sameCounterCoverage ? rightMedian - leftMedian : null;
             string status = !sameUnit ? "units or aggregation differ" :
                 leftMedian is null || rightMedian is null ? "unavailable in one or both results" :
                 !sameCounterCoverage ? "counter interval coverage is unknown or differs between runs" :
                 "median of available values; compare workload and provenance";
-            double? leftMinimum = sameUnit && leftAvailable.Length > 0 ? leftAvailable.Min(metric => metric.Value) : null;
-            double? leftMaximum = sameUnit && leftAvailable.Length > 0 ? leftAvailable.Max(metric => metric.Value) : null;
-            double? rightMinimum = sameUnit && rightAvailable.Length > 0 ? rightAvailable.Min(metric => metric.Value) : null;
-            double? rightMaximum = sameUnit && rightAvailable.Length > 0 ? rightAvailable.Max(metric => metric.Value) : null;
+
+            double? leftMinimum = sameUnit ? leftSummary.Minimum : null;
+            double? leftMaximum = sameUnit ? leftSummary.Maximum : null;
+            double? rightMinimum = sameUnit ? rightSummary.Minimum : null;
+            double? rightMaximum = sameUnit ? rightSummary.Maximum : null;
             deltas.Add(new SavedMetricDelta(name, leftMedian, rightMedian, difference, unit,
-                leftAvailable.Length, rightAvailable.Length, leftMinimum, leftMaximum, rightMinimum, rightMaximum,
-                leftSamples, rightSamples, aggregation, status, beforeCoverage, afterCoverage));
+                leftSummary.AvailableCount, rightSummary.AvailableCount, leftMinimum, leftMaximum, rightMinimum, rightMaximum,
+                leftSummary.Samples, rightSummary.Samples, aggregation, status, beforeCoverage, afterCoverage));
         }
         return deltas.ToArray();
     }
@@ -639,6 +639,28 @@ internal static partial class PerformanceResults
         return new CoverageSummary(null,
             $"mixed ({minimum.ToString("R", CultureInfo.InvariantCulture)}–{maximum.ToString("R", CultureInfo.InvariantCulture)} s per run)");
     }
+
+    private static MetricSummary SummariseMetrics(SavedMetric[] values)
+    {
+        SavedMetric[] available = values.Where(metric => metric.Value is not null).ToArray();
+        SavedMetric? representative = available.FirstOrDefault() ?? values.FirstOrDefault();
+        bool stableSemantics = representative is null || available.All(metric =>
+            metric.Unit == representative.Unit && metric.Aggregation == representative.Aggregation);
+        CoverageSummary? coverage = representative?.Aggregation?.Equals(
+            CaptureMetrics.SumIncrementAggregation, StringComparison.OrdinalIgnoreCase) == true
+            ? SummariseCoverage(values.Select(metric => metric.ObservedSeconds))
+            : null;
+
+        return new MetricSummary(representative, stableSemantics,
+            stableSemantics ? Median(available.Select(metric => metric.Value!.Value)) : null,
+            stableSemantics && available.Length > 0 ? available.Min(metric => metric.Value) : null,
+            stableSemantics && available.Length > 0 ? available.Max(metric => metric.Value) : null,
+            available.Sum(metric => metric.Samples ?? 0), available.Length, coverage);
+    }
+
+    private static bool SemanticsMatch(MetricSummary summary, string? unit, string? aggregation) =>
+        summary.AvailableCount == 0 || summary.StableSemantics &&
+        summary.Representative is { } representative && representative.Unit == unit && representative.Aggregation == aggregation;
 
     private static SavedMetric[] FrameworkMetrics(SavedOperation operation) =>
         [
@@ -935,7 +957,11 @@ internal static partial class PerformanceResults
     private sealed record SavedResult(string Name, string Kind, string? CaseName, SavedEnvironment Environment,
         double? Count, double? Warmup, double? Repeats, List<SavedRun> Runs, List<SavedOperation> Operations, SavedMetadata Metadata)
     {
-        public SavedRunGroup[] RunSummaries => Runs.GroupBy(run => run.Phase, StringComparer.Ordinal).Select(group =>
+        public SavedRunGroup[] RunSummaries { get; init; } = [];
+
+        public SavedResult WithRunSummaries() => this with { RunSummaries = SummariseRuns(Runs) };
+
+        private static SavedRunGroup[] SummariseRuns(List<SavedRun> runs) => runs.GroupBy(run => run.Phase, StringComparer.Ordinal).Select(group =>
         {
             SavedRun[] completed = group.Where(run => run.Status == "complete").ToArray();
             bool stableWork = completed.Length == group.Count() &&
@@ -943,16 +969,13 @@ internal static partial class PerformanceResults
             SavedMetric[] metrics = stableWork ? completed.SelectMany(run => run.Metrics).GroupBy(metric => metric.Name, StringComparer.Ordinal)
                 .Select(values =>
                 {
-                    SavedMetric[] available = values.Where(metric => metric.Value is not null).ToArray();
-                    SavedMetric representative = available.FirstOrDefault() ?? values.First();
-                    bool stableSemantics = available.All(metric => metric.Unit == representative.Unit && metric.Aggregation == representative.Aggregation);
-                    string? coverage = representative.Aggregation?.Equals(CaptureMetrics.SumIncrementAggregation, StringComparison.OrdinalIgnoreCase) == true
-                        ? SummariseCoverage(values.Select(metric => metric.ObservedSeconds)).Description
-                        : null;
-                    return new SavedMetric(values.Key, stableSemantics ? Median(available.Select(metric => metric.Value!.Value)) : null,
-                        representative.Unit, available.Sum(metric => metric.Samples ?? 0), representative.Aggregation,
-                        !stableSemantics ? "units or aggregation vary" : available.Length > 0 ? "median of available runs" : "unavailable",
-                        null, coverage);
+                    MetricSummary summary = SummariseMetrics(values.ToArray());
+                    string status = !summary.StableSemantics ? "units or aggregation vary" :
+                        summary.Median is null ? "unavailable" : "median of available runs";
+
+                    return new SavedMetric(values.Key, summary.Median,
+                        summary.Representative?.Unit, summary.Samples, summary.Representative?.Aggregation,
+                        status, null, summary.Coverage?.Description);
                 }).ToArray() : [];
             return new SavedRunGroup(group.Key, group.Count(), completed.Length, stableWork ? "summarised" : "not pooled: incomplete or changed work/provenance", metrics);
         }).ToArray();
@@ -978,6 +1001,9 @@ internal static partial class PerformanceResults
     private sealed record SavedBinary(string Name, string? Sha256);
     private sealed record SavedRunGroup(string Phase, int Runs, int CompleteRuns, string Status, SavedMetric[] Metrics);
     private sealed record CoverageSummary(double? UniformSeconds, string Description);
+    private sealed record MetricSummary(SavedMetric? Representative, bool StableSemantics, double? Median,
+        double? Minimum, double? Maximum, double? Samples, int AvailableCount,
+        CoverageSummary? Coverage);
     private sealed record SavedMetric(string Name, double? Value, string? Unit, double? Samples, string? Aggregation,
         string? Status,
         [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]

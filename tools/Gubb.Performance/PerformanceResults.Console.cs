@@ -15,7 +15,7 @@ internal static partial class PerformanceResults
 
     internal static void PrintSavedSummary(string path, TextWriter writer)
     {
-        SavedResult result = ReadSavedResult(path);
+        SavedResult result = ReadSavedResult(path).WithRunSummaries();
         writer.WriteLine($"Saved result: {Path.GetFullPath(path)}");
 
         if (result.Operations.Count > 0)
@@ -114,16 +114,22 @@ internal static partial class PerformanceResults
         foreach (SavedOperation operation in result.Operations)
         {
             int completedBatches = operation.Batches.Count(batch => batch.ElapsedMilliseconds is not null);
-            int workPerBatch = operation.Batches.FirstOrDefault()?.AppliedWork ?? 0;
-            int completedWork = workPerBatch * completedBatches;
+            int completedWork = operation.Batches
+                .Where(batch => batch.ElapsedMilliseconds is not null)
+                .Sum(batch => batch.AppliedWork ?? 0);
             writer.WriteLine($"{operation.Name}: {completedWork.ToString("N0", CultureInfo.InvariantCulture)} completed operations " +
-                $"({completedBatches}/{operation.Batches.Count} batches, {workPerBatch.ToString("N0", CultureInfo.InvariantCulture)} operations per batch)");
+                $"across {completedBatches}/{operation.Batches.Count} batches");
 
             foreach (IGrouping<string, SavedMetric> metrics in FrameworkMetrics(operation).GroupBy(metric => metric.Name, StringComparer.Ordinal))
             {
                 SavedMetric metric = metrics.First();
-                double? value = Median(metrics.Where(metric => metric.Value is not null).Select(metric => metric.Value!.Value));
-                WriteMetric(writer, metric with { Name = "median " + metric.Name, Value = value });
+                MetricSummary summary = SummariseMetrics(metrics.ToArray());
+                WriteMetric(writer, metric with
+                {
+                    Name = "median " + metric.Name,
+                    Value = summary.Median,
+                    Samples = summary.Samples
+                });
             }
 
             SavedBatch? failedBatch = operation.Batches.FirstOrDefault(batch => batch.ElapsedMilliseconds is null);
