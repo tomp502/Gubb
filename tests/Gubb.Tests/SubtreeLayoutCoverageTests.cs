@@ -1233,7 +1233,7 @@ public sealed class SubtreeLayoutCoverageTests
         bool changeBackgroundFirst)
     {
         using var root = new UiRoot();
-        var editor = new TextBox { Text = "warm" };
+        var editor = new TextBox { Text = "warm", Id = "focused-editor" };
         editor.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
         editor.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(120));
         editor.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(24));
@@ -1242,9 +1242,17 @@ public sealed class SubtreeLayoutCoverageTests
         label.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(120));
         root.AddChild(editor);
         root.AddChild(label);
+        var focusedBackground = new RgbaColor(18, 64, 110, 255);
+        var unfocusedBackground = new RgbaColor(235, 239, 243, 255);
         root.SetStyleSheets([new StyleSheet([
             new StyleRule("input", new StyleDeclaration<double>(StyleProperties.FontSize,
-                StyleValue<double>.From(14)))])]);
+                StyleValue<double>.From(14))),
+            new StyleRule("button:hover", new StyleDeclaration<LayoutDisplay>(LayoutProperties.Display,
+                StyleValue<LayoutDisplay>.From(LayoutDisplay.None))),
+            new StyleRule("#focused-editor", new StyleDeclaration<RgbaColor?>(StyleProperties.BackgroundColor,
+                StyleValue<RgbaColor?>.From(unfocusedBackground))),
+            new StyleRule("#focused-editor:focus", new StyleDeclaration<RgbaColor?>(StyleProperties.BackgroundColor,
+                StyleValue<RgbaColor?>.From(focusedBackground)))])]);
 
         using var coordinator = new ControlCoordinator(root, static () => { }, PrepareText,
             measureText: MeasureFixtureText);
@@ -1253,6 +1261,10 @@ public sealed class SubtreeLayoutCoverageTests
         coordinator.SetKeyboardFocus(true);
         Assert.That(coordinator.SetKeyboardTarget(editor), Is.True);
         coordinator.Update(viewport);
+
+        Assert.That(editor.TryGetEffectiveStyle(StyleProperties.BackgroundColor,
+            out EffectiveStyle<RgbaColor?> focusedStyle), Is.True);
+        Assert.That(focusedStyle.Value, Is.EqualTo(focusedBackground));
 
         coordinator.InputText("x");
         long frameworkContributionsBeforeCapture = label.FrameworkContributionCount;
@@ -1286,7 +1298,55 @@ public sealed class SubtreeLayoutCoverageTests
         coordinator.Update(viewport);
 
         Assert.That(coordinator.IsFocusedControlForOwner(editor), Is.False);
+        Assert.That(editor.TryGetEffectiveStyle(StyleProperties.BackgroundColor,
+            out EffectiveStyle<RgbaColor?> restoredBackground), Is.True);
+        Assert.That(restoredBackground.Value, Is.EqualTo(unfocusedBackground));
         Assert.That(label.FrameworkContributionCount, Is.EqualTo(frameworkContributionsBeforeCapture));
+    }
+
+    [Test]
+    public void Focus_display_changes_hide_and_restore_sibling()
+    {
+        using var root = new UiRoot();
+        var trigger = new Button("trigger") { Id = "focus-trigger" };
+        trigger.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        trigger.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(100));
+        trigger.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(28));
+
+        var conditional = new UiElement { Id = "conditional" };
+        conditional.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(100));
+        conditional.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(28));
+        root.AddChild(trigger);
+        root.AddChild(conditional);
+        root.SetStyleSheets([new StyleSheet([
+            new StyleRule("#conditional", new StyleDeclaration<LayoutDisplay>(LayoutProperties.Display,
+                StyleValue<LayoutDisplay>.From(LayoutDisplay.Block))),
+            new StyleRule("#focus-trigger:focus + #conditional",
+                new StyleDeclaration<LayoutDisplay>(LayoutProperties.Display,
+                    StyleValue<LayoutDisplay>.From(LayoutDisplay.None)))])]);
+
+        using var coordinator = new ControlCoordinator(root, static () => { }, PrepareText,
+            measureText: MeasureFixtureText);
+        var viewport = new LogicalBounds(0, 0, 200, 120);
+        coordinator.Update(viewport);
+        Assert.That(root.TryGetLayoutBounds(conditional, out _), Is.True);
+
+        coordinator.SetKeyboardFocus(true);
+        Assert.That(coordinator.SetKeyboardTarget(trigger), Is.True);
+        coordinator.Update(viewport);
+
+        Assert.That(conditional.TryGetEffectiveStyle(LayoutProperties.Display,
+            out EffectiveStyle<LayoutDisplay> hiddenDisplay), Is.True);
+        Assert.That(hiddenDisplay.Value, Is.EqualTo(LayoutDisplay.None));
+        Assert.That(root.TryGetLayoutBounds(conditional, out _), Is.False);
+
+        coordinator.SetKeyboardFocus(false);
+        coordinator.Update(viewport);
+
+        Assert.That(conditional.TryGetEffectiveStyle(LayoutProperties.Display,
+            out EffectiveStyle<LayoutDisplay> visibleDisplay), Is.True);
+        Assert.That(visibleDisplay.Value, Is.EqualTo(LayoutDisplay.Block));
+        Assert.That(root.TryGetLayoutBounds(conditional, out _), Is.True);
     }
 
     [Test]

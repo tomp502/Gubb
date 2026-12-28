@@ -1089,15 +1089,6 @@ public sealed class InlineStyle
     {
         get { _verify?.Invoke(); return Array.AsReadOnly(_declarations.OfType<AuthoredCssDeclaration>().ToArray()); }
     }
-    internal IEnumerable<IStyleDeclaration> TypedDeclarations
-    {
-        get
-        {
-            _verify?.Invoke();
-            foreach (var declaration in _declarations)
-                if (declaration is IStyleDeclaration typed) yield return typed;
-        }
-    }
     internal IReadOnlyList<object> InternalDeclarations
     {
         get { _verify?.Invoke(); return _declarations; }

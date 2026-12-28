@@ -12,9 +12,6 @@ public sealed class StyleResolver
 {
     private const int AuthorImportantRank = 5;
     private const int InlineImportantRank = 6;
-    private static readonly string[] StateSelectorNames =
-        [":hover", ":active", ":focus", ":focus-within", ":enabled", ":disabled", ":checked", ":indeterminate",
-         ":read-only", ":read-write", ":placeholder-shown"];
     private static readonly HashSet<IStyleProperty> LocalGeometryProperties = new(
         [LayoutProperties.Left, LayoutProperties.Top, LayoutProperties.Width, LayoutProperties.Height, LayoutProperties.AspectRatio,
          LayoutProperties.MinHeight, LayoutProperties.FlexBasis, LayoutProperties.MinWidth],
@@ -144,8 +141,7 @@ public sealed class StyleResolver
     }
     private sealed record HostedPassInput(HashSet<IStyleProperty> Properties,
         List<ActiveRule> FrameworkRules, List<ActiveRule> ThemeRules, List<ActiveRule> AuthorRules,
-        ThemeAppearance Appearance, IReadOnlyList<UiNode> Nodes,
-        IReadOnlyList<HostedNodeWork> Works,
+        ThemeAppearance Appearance, IReadOnlyList<HostedNodeWork> Works,
         ResolutionBudget Budget,
         bool HasInlineAuthoredDeclarations, bool PreviousWasParticipating,
         IReadOnlyList<UiElement> BoundariesToClear, bool RegionScoped, UiElement? Region,
@@ -289,12 +285,11 @@ public sealed class StyleResolver
 
         List<UiNode>? pendingNodes = null;
         bool pendingEligible = pendingElements is { Count: > 0 } && previousSnapshot is not null &&
-            !HasStateDependentDisplay(authorRules, themeRules, frameworkRules) &&
             CanResolvePendingElements(previousSnapshot, root, viewportWidth, viewportHeight,
                 pendingElements, frameworkRules);
         bool pendingShortcut = pendingEligible &&
             TryCollectParticipatingNodes(root, previousSnapshot!, out pendingNodes, pendingElements);
-        List<UiNode> reachedNodes = pendingShortcut ? pendingNodes! : [];
+
         bool regionPathValid = requestedRegion is not null && previousSnapshot is not null &&
             CanUseHostedRegionPath(root, requestedRegion, previousSnapshot);
         bool useRegion = regionPathValid && requestedRegion is { Parent: { } regionParent } &&
@@ -310,13 +305,12 @@ public sealed class StyleResolver
         Stack<UiNode>? stack = pendingShortcut ? null : new Stack<UiNode>();
         stack?.Push(requestedRegion ?? root);
         int pendingNodeIndex = 0;
-        while (pendingShortcut ? pendingNodeIndex < reachedNodes.Count : stack!.Count != 0)
+        while (pendingShortcut ? pendingNodeIndex < pendingNodes!.Count : stack!.Count != 0)
         {
-            UiNode node = pendingShortcut ? reachedNodes[pendingNodeIndex++] : stack!.Pop();
+            UiNode node = pendingShortcut ? pendingNodes![pendingNodeIndex++] : stack!.Pop();
             if (node.OwnerThreadId != root.OwnerThreadId || node.IsDisposed || node.IsDetaching)
                 throw new InvalidOperationException("A participating style node is no longer current on the root's owner thread.");
 
-            if (!pendingShortcut) reachedNodes.Add(node);
             CollectNodeProperties(node, properties, ref hasInlineAuthoredDeclarations);
             if (node is not UiElement element)
             {
@@ -367,7 +361,7 @@ public sealed class StyleResolver
             return UpdateHostedCore(root, viewportWidth, viewportHeight, null,
                 previousParticipationOverride: previousWasParticipating);
         if (useRegion && requestedRegion is { } discoveredRegion &&
-            !CanResolveRegion(root, reachedNodes, discoveredRegion, properties, resolutionProperties,
+            !CanResolveRegion(root, works.Select(work => work.Node), discoveredRegion, properties, resolutionProperties,
                 authorRules, themeRules, frameworkRules, hasInlineAuthoredDeclarations, participating: true))
             return UpdateHostedCore(root, viewportWidth, viewportHeight, null,
                 previousParticipationOverride: previousWasParticipating);
@@ -376,10 +370,10 @@ public sealed class StyleResolver
             return UpdateHostedCore(root, viewportWidth, viewportHeight, null,
                 previousParticipationOverride: previousWasParticipating);
         var input = new HostedPassInput(properties, frameworkRules, themeRules, authorRules, appearance,
-            reachedNodes, works, budgets, hasInlineAuthoredDeclarations, previousWasParticipating,
+            works, budgets, hasInlineAuthoredDeclarations, previousWasParticipating,
             boundariesToClear, useRegion, useRegion ? requestedRegion : null,
             pendingShortcut, resolutionProperties,
-            pendingShortcut ? previousSnapshot!.SafeLocalGeometryProperties : GetSafeLocalGeometryProperties(authorSheets, themeSheets, reachedNodes));
+            pendingShortcut ? previousSnapshot!.SafeLocalGeometryProperties : GetSafeLocalGeometryProperties(authorSheets, themeSheets, works.Select(work => work.Node)));
         return UpdateCore(root, viewportWidth, viewportHeight,
             useRegion ? requestedRegion : null, useRegion ? reuseCandidates : null,
             pendingShortcut ? pendingElements : null, input, hasContainerWidthConditions: false);
@@ -581,7 +575,8 @@ public sealed class StyleResolver
         layoutViewportWidth ??= viewportWidth;
         if (!viewportWidth.HasValue || !viewportHeight.HasValue)
             VerifyViewportDimensions(authorSheets.Concat(themeSheets), viewportWidth, viewportHeight);
-        IReadOnlyList<UiNode> nodes = hostedInput?.Nodes ?? Walk(root).ToArray();
+        IReadOnlyList<UiNode>? ordinaryNodes = hostedInput is null ? Walk(root).ToArray() : null;
+        IEnumerable<UiNode> nodes = ordinaryNodes ?? hostedInput!.Works.Select(work => work.Node);
         if (containerQueryPass)
         {
             requestedRegion = null;
@@ -637,11 +632,11 @@ public sealed class StyleResolver
         bool resolvePendingElements = hostedInput?.PendingShortcut == true ||
             pendingElements is { Count: > 0 } && requestedRegion is null &&
             previousSnapshot is not null && CanResolvePendingElements(previousSnapshot, root,
-                viewportWidth, viewportHeight, pendingElements, frameworkRules, nodes);
+                viewportWidth, viewportHeight, pendingElements, frameworkRules, ordinaryNodes);
         Dictionary<UiNode, NodeStyleSnapshot>? stagedNodeSnapshots = hostedInput?.PendingShortcut == true &&
             previousSnapshot is not null ? previousSnapshot.Nodes : null;
         bool nodeSetChanged = previousSnapshot is null;
-        IReadOnlyList<UiNode> resolutionNodes = nodes;
+        IReadOnlyList<UiNode>? resolutionNodes = ordinaryNodes;
         HashSet<UiElement>? reusableRows = null;
         bool regionInputsStable = false;
         UiElement? skippedRow = null;
@@ -670,20 +665,20 @@ public sealed class StyleResolver
             ? BlockLayout.CreateContainerWidthLookup(root, knownLayoutWidth)
             : null;
         var containerBoundariesToClear = containerQueryPass && participatingPass ? new List<UiElement>() : null;
-        IEnumerable<UiNode> passNodes = containerQueryPass
-            ? WalkContainerQueryPass(root, participatingPass)
-            : resolutionNodes;
-        int hostedWorkIndex = 0;
-        foreach (UiNode node in passNodes)
+        IEnumerable<(UiNode Node, HostedNodeWork? Work)> passItems;
+        if (hostedInput is not null)
         {
-            HostedNodeWork? hostedWork = null;
-            if (hostedInput is not null)
-            {
-                if ((uint)hostedWorkIndex >= (uint)hostedInput.Works.Count ||
-                    !ReferenceEquals(hostedInput.Works[hostedWorkIndex].Node, node))
-                    throw new InvalidOperationException("The participating discovery omitted a reached node.");
-                hostedWork = hostedInput.Works[hostedWorkIndex++];
-            }
+            passItems = hostedInput.Works.Select(static work => (work.Node, (HostedNodeWork?)work));
+        }
+        else
+        {
+            IEnumerable<UiNode> passNodes = containerQueryPass
+                ? WalkContainerQueryPass(root, participatingPass)
+                : resolutionNodes!;
+            passItems = passNodes.Select(static node => (node, (HostedNodeWork?)null));
+        }
+        foreach (var (node, hostedWork) in passItems)
+        {
             if (resolvePendingElements)
             {
                 if (changedSubtree is not null && !IsWithin(changedSubtree, node)) changedSubtree = null;
@@ -861,7 +856,7 @@ public sealed class StyleResolver
         if (cacheEligible && hostedInput?.RegionScoped != true && diagnostics.Count == 0 && !diagnosticsTruncated)
         {
             stagedNodeSnapshots ??= previousSnapshot!.Nodes;
-            if (hostedInput?.PendingShortcut != true && (nodeSetChanged || stagedNodeSnapshots.Count != nodes.Count))
+            if (hostedInput?.PendingShortcut != true && (nodeSetChanged || stagedNodeSnapshots.Count != (hostedInput?.Works.Count ?? ordinaryNodes!.Count)))
             {
                 if (ReferenceEquals(stagedNodeSnapshots, previousSnapshot?.Nodes))
                     stagedNodeSnapshots = new Dictionary<UiNode, NodeStyleSnapshot>(stagedNodeSnapshots, ReferenceEqualityComparer.Instance);
@@ -893,7 +888,92 @@ public sealed class StyleResolver
     }
 
     private static HashSet<IStyleProperty> CreateResolutionPropertySet() => new(ReferenceEqualityComparer.Instance)
-    { StyleProperties.Color, StyleProperties.SliderTrackColor, StyleProperties.SliderFocusOutlineColor, StyleProperties.ChoiceFaceColor, StyleProperties.ChoiceEdgeColor, StyleProperties.ChoiceFarEdgeColor, StyleProperties.ChoiceMarkColor, StyleProperties.CaptionArtworkImage, StyleProperties.ButtonArtworkImage, StyleProperties.RatingFilledImage, StyleProperties.RatingEmptyImage, StyleProperties.RatingStarSize, StyleProperties.RatingStarGap, StyleProperties.MenuCheckColor, StyleProperties.TextEditorFrameColor, StyleProperties.TextEditorFocusFrameColor, StyleProperties.TextEditorFrameWidth, StyleProperties.TextEditorCaretColor, StyleProperties.TextEditorCaretWidth, StyleProperties.TextEditorPlaceholderColor, StyleProperties.TextEditorSelectionColor, StyleProperties.TextBoxFrameColor, StyleProperties.TextBoxFocusFrameColor, StyleProperties.TextBoxFrameWidth, StyleProperties.TextBoxTextInset, StyleProperties.TextEditorFarEdgeColor, StyleProperties.FileChooserRowFarEdgeColor, StyleProperties.TextEditorSelectionBackgroundColor, StyleProperties.FontSize, StyleProperties.FontWeight, StyleProperties.LineHeight, StyleProperties.LetterSpacing, StyleProperties.FontFamily, StyleProperties.TextAlign, StyleProperties.OverflowWrap, StyleProperties.WhiteSpace, StyleProperties.TextOverflow, StyleProperties.Visibility, StyleProperties.Appearance, StyleProperties.Opacity, StyleProperties.Transform, StyleProperties.FilterBlur, StyleProperties.BackdropFilterBlur, StyleProperties.BackgroundColor, StyleProperties.BorderTopLeftRadius, StyleProperties.BorderTopRightRadius, StyleProperties.BorderBottomRightRadius, StyleProperties.BorderBottomLeftRadius, StyleProperties.Transition, StyleProperties.BackgroundAnimation, StyleProperties.BoxShadow, StyleProperties.Outline, StyleProperties.OutlineOffset, LayoutProperties.Display, LayoutProperties.ContainerType, LayoutProperties.BoxSizing, LayoutProperties.GridTemplateColumns, LayoutProperties.GridColumnStart, LayoutProperties.GridColumnEnd, LayoutProperties.JustifyItems, LayoutProperties.JustifySelf, LayoutProperties.Order, LayoutProperties.Position, LayoutProperties.ZIndex, LayoutProperties.Top, LayoutProperties.Bottom, LayoutProperties.Left, LayoutProperties.Right, LayoutProperties.ListStyleType, LayoutProperties.PaddingLeft, LayoutProperties.PaddingRight, LayoutProperties.PaddingTop, LayoutProperties.PaddingBottom, LayoutProperties.TableLayout, LayoutProperties.BorderCollapse, LayoutProperties.BorderSpacing, LayoutProperties.VerticalAlign, LayoutProperties.OverflowY, LayoutProperties.OverflowX };
+    {
+        StyleProperties.Color,
+        StyleProperties.SliderTrackColor,
+        StyleProperties.SliderFocusOutlineColor,
+        StyleProperties.ChoiceFaceColor,
+        StyleProperties.ChoiceEdgeColor,
+        StyleProperties.ChoiceFarEdgeColor,
+        StyleProperties.ChoiceMarkColor,
+
+        StyleProperties.CaptionArtworkImage,
+        StyleProperties.ButtonArtworkImage,
+        StyleProperties.RatingFilledImage,
+        StyleProperties.RatingEmptyImage,
+        StyleProperties.RatingStarSize,
+        StyleProperties.RatingStarGap,
+
+        StyleProperties.MenuCheckColor,
+        StyleProperties.TextEditorFrameColor,
+        StyleProperties.TextEditorFocusFrameColor,
+        StyleProperties.TextEditorFrameWidth,
+        StyleProperties.TextEditorCaretColor,
+        StyleProperties.TextEditorCaretWidth,
+        StyleProperties.TextEditorPlaceholderColor,
+        StyleProperties.TextEditorSelectionColor,
+        StyleProperties.TextBoxFrameColor,
+        StyleProperties.TextBoxFocusFrameColor,
+        StyleProperties.TextBoxFrameWidth,
+        StyleProperties.TextBoxTextInset,
+        StyleProperties.TextEditorFarEdgeColor,
+        StyleProperties.FileChooserRowFarEdgeColor,
+        StyleProperties.TextEditorSelectionBackgroundColor,
+
+        StyleProperties.FontSize,
+        StyleProperties.FontWeight,
+        StyleProperties.LineHeight,
+        StyleProperties.LetterSpacing,
+        StyleProperties.FontFamily,
+        StyleProperties.TextAlign,
+        StyleProperties.OverflowWrap,
+        StyleProperties.WhiteSpace,
+        StyleProperties.TextOverflow,
+
+        StyleProperties.Visibility,
+        StyleProperties.Appearance,
+        StyleProperties.Opacity,
+        StyleProperties.Transform,
+        StyleProperties.FilterBlur,
+        StyleProperties.BackdropFilterBlur,
+        StyleProperties.BackgroundColor,
+        StyleProperties.BorderTopLeftRadius,
+        StyleProperties.BorderTopRightRadius,
+        StyleProperties.BorderBottomRightRadius,
+        StyleProperties.BorderBottomLeftRadius,
+        StyleProperties.Transition,
+        StyleProperties.BackgroundAnimation,
+        StyleProperties.BoxShadow,
+        StyleProperties.Outline,
+        StyleProperties.OutlineOffset,
+
+        LayoutProperties.Display,
+        LayoutProperties.ContainerType,
+        LayoutProperties.BoxSizing,
+        LayoutProperties.GridTemplateColumns,
+        LayoutProperties.GridColumnStart,
+        LayoutProperties.GridColumnEnd,
+        LayoutProperties.JustifyItems,
+        LayoutProperties.JustifySelf,
+        LayoutProperties.Order,
+        LayoutProperties.Position,
+        LayoutProperties.ZIndex,
+        LayoutProperties.Top,
+        LayoutProperties.Bottom,
+        LayoutProperties.Left,
+        LayoutProperties.Right,
+        LayoutProperties.ListStyleType,
+        LayoutProperties.PaddingLeft,
+        LayoutProperties.PaddingRight,
+        LayoutProperties.PaddingTop,
+        LayoutProperties.PaddingBottom,
+        LayoutProperties.TableLayout,
+        LayoutProperties.BorderCollapse,
+        LayoutProperties.BorderSpacing,
+        LayoutProperties.VerticalAlign,
+        LayoutProperties.OverflowY,
+        LayoutProperties.OverflowX
+    };
 
     private static (IStyleProperty Property, StyleEffect? FixedEffect)[] GetResolutionProperties(
         HashSet<IStyleProperty> properties) => properties.Select(property =>
@@ -950,27 +1030,6 @@ public sealed class StyleResolver
             if (!ReferenceEquals(previous[index], current[index].Property)) return false;
         return true;
     }
-
-    private static bool HasStateDependentDisplay(IEnumerable<ActiveRule> authorRules,
-        IEnumerable<ActiveRule> themeRules, IEnumerable<ActiveRule> frameworkRules) =>
-        authorRules.Concat(themeRules).Concat(frameworkRules).Any(active =>
-            HasDirectStateSelector(active.Rule.Selector.SourceText) &&
-            active.Rule.Declarations.Any(DeclaresDisplay));
-
-    private static bool HasDirectStateSelector(string selector)
-    {
-        foreach (string state in StateSelectorNames)
-            if (selector.Contains(state, StringComparison.OrdinalIgnoreCase)) return true;
-        return false;
-    }
-
-    private static bool DeclaresDisplay(object declaration) => declaration switch
-    {
-        IStyleDeclaration typed => ReferenceEquals(typed.PropertyUntyped, LayoutProperties.Display),
-        AuthoredCssDeclaration authored => ReferenceEquals(authored.TargetProperty, LayoutProperties.Display) ||
-            authored.Key.Equals("display", StringComparison.OrdinalIgnoreCase),
-        _ => false
-    };
 
     private static bool TryCollectParticipatingNodes(UiRoot root, StyleReuseSnapshot snapshot,
         out List<UiNode>? nodes, IReadOnlySet<UiElement>? pendingElements = null)
@@ -1034,7 +1093,7 @@ public sealed class StyleResolver
     }
 
     private static HashSet<IStyleProperty> GetSafeLocalGeometryProperties(IReadOnlyList<StyleSheet> authorSheets,
-        IReadOnlyList<StyleSheet> themeSheets, IReadOnlyList<UiNode> nodes)
+        IReadOnlyList<StyleSheet> themeSheets, IEnumerable<UiNode> nodes)
     {
         var safe = new HashSet<IStyleProperty>(LocalGeometryProperties, ReferenceEqualityComparer.Instance);
         foreach (StyleSheet sheet in authorSheets.Concat(themeSheets))
@@ -1281,7 +1340,7 @@ public sealed class StyleResolver
         return false;
     }
 
-    private static bool CanResolveRegion(UiRoot root, IReadOnlyList<UiNode> nodes, UiElement region,
+    private static bool CanResolveRegion(UiRoot root, IEnumerable<UiNode> nodes, UiElement region,
         HashSet<IStyleProperty> properties, (IStyleProperty Property, StyleEffect? FixedEffect)[] resolutionProperties,
         List<ActiveRule> authorRules, List<ActiveRule> themeRules, List<ActiveRule> frameworkRules,
         bool hasInlineAuthoredDeclarations, bool participating = false)
@@ -1501,7 +1560,7 @@ public sealed class StyleResolver
                 MakeFrameworkCandidate(FrameworkStyleDefaults.BlockDisplay));
         AddRuleCandidates(element, winners, themeRules, StyleOrigin.Theme, containerWidthLookup);
         AddRuleCandidates(element, winners, authorRules, StyleOrigin.Author, containerWidthLookup);
-        var inlineDeclarations = element.InlineStyle.Declarations;
+        IReadOnlyList<object> inlineDeclarations = element.InlineStyle.InternalDeclarations;
         for (var inlineDeclarationIndex = 0; inlineDeclarationIndex < inlineDeclarations.Count; inlineDeclarationIndex++)
         {
             object declaration = inlineDeclarations[inlineDeclarationIndex];
