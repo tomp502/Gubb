@@ -43,6 +43,67 @@ public sealed class GdiControlTextRegressionTests
 
     [Test]
     [Platform("Win")]
+    public void ControlScopesRestoreNestedClipAndSaveDepthBeforeDrawingTheNextSibling()
+    {
+        const int width = 24, height = 16;
+        const uint background = 0xff202020;
+        uint red = ToPixel(new RgbColor(255, 0, 0));
+        uint green = ToPixel(new RgbColor(0, 255, 0));
+        using var surface = new GdiTextProofSurface("Arial", 12, FontWeight.Normal, 96, width, height);
+        surface.FillPixels(0, 0, width, height, background);
+        using var renderer = new GdiRenderSession(0);
+        using var context = new GdiDrawingContext(surface.DeviceContext, 96,
+            new NativeMethods.Rect { Right = width, Bottom = height }, new GdiFontFamilyResolver(), renderer,
+            viewport: new LogicalBounds(0, 0, width, height));
+
+        var emptyBounds = new LogicalBounds(0, 0, 6, 6);
+        using (context.BeginControl(emptyBounds, new LogicalBounds(6, 0, 0, 6)))
+            context.FillRectangle(new LogicalBounds(0, 0, 6, 6), new RgbColor(255, 0, 0));
+
+        Assert.That(surface.ReadPixels(), Is.All.EqualTo(background), "An empty control clip draws no pixels.");
+
+        int savedOuterState = NativeMethods.SaveDC(surface.DeviceContext);
+        Assert.That(savedOuterState, Is.GreaterThan(0), "The proof DC must retain an outer save state.");
+        try
+        {
+            var firstBounds = new LogicalBounds(2, 2, 8, 8);
+            var failure = new InvalidOperationException("Stop after drawing through the nested clip.");
+            InvalidOperationException thrown = Assert.Throws<InvalidOperationException>(() =>
+            {
+                using (context.BeginControl(firstBounds))
+                using (context.BeginRoundedClip(RoundedBoxContour.FromUniformRadius(new LogicalBounds(0, 0, 4, 4), 2)))
+                {
+                    context.FillRectangle(new LogicalBounds(0, 0, 8, 8), new RgbColor(255, 0, 0));
+                    throw failure;
+                }
+            })!;
+
+            Assert.That(thrown, Is.SameAs(failure));
+
+            var siblingBounds = new LogicalBounds(14, 4, 6, 6);
+            using (context.BeginControl(siblingBounds))
+                context.FillRectangle(new LogicalBounds(0, 0, 4, 4), new RgbColor(0, 255, 0));
+
+            uint[] pixels = surface.ReadPixels();
+            Assert.That(pixels[4 * width + 14], Is.EqualTo(green), "The sibling draws at its own origin.");
+            Assert.That(pixels[4 * width + 13], Is.EqualTo(background), "The sibling does not draw before its bounds.");
+            Assert.That(pixels[4 * width + 18], Is.EqualTo(background), "The sibling does not draw past its fill.");
+            Assert.That(pixels[4 * width + 7], Is.EqualTo(background), "The nested clip excludes the rest of the first fill.");
+            Assert.That(pixels[3 * width + 4], Is.EqualTo(red), "The nested rounded clip retains its interior draw.");
+
+            Assert.That(NativeMethods.RestoreDC(surface.DeviceContext, savedOuterState), Is.True,
+                "The control scopes must restore their own DC saves and leave the outer save available.");
+            savedOuterState = 0;
+        }
+        finally
+        {
+            if (savedOuterState != 0)
+                NativeMethods.RestoreDC(surface.DeviceContext, savedOuterState);
+        }
+    }
+
+    [Test]
+    [Platform("Win")]
     public void OpacityGroupBlendsTheSavedBackdropAndClampsToTheWindowlessViewport()
     {
         const int width = 32, height = 32;

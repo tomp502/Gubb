@@ -228,6 +228,36 @@ public sealed class SvgImageContractTests
     }
 
     [Test]
+    public void AlternatingDirectAndOpacityPathsPreserveOrderAndClearReusedLayerPixels()
+    {
+        SvgImage image = Load("""
+            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 2">
+              <path d="M0 0h9v2H0z" fill="#ff0000"/>
+              <path d="M1 0h7v2H1z" fill="#00ff00" opacity=".5"/>
+              <path d="M3 0h3v2H3z" fill="#0000ff"/>
+              <path d="M2 0h5v2H2z" fill="#ffffff80" opacity=".5"/>
+            </svg>
+            """);
+        DecodedRasterImage pixels = image.Resolve(10, 2, default, tintWithCurrentColor: false);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(PixelAt(pixels, 0, 1), Is.EqualTo(new RgbaColor(255, 0, 0, 255)),
+                "The first direct path paints before later paths.");
+            Assert.That(PixelAt(pixels, 1, 1), Is.EqualTo(new RgbaColor(128, 128, 0, 255)),
+                "The first half-opacity path composites over the direct red path.");
+            Assert.That(PixelAt(pixels, 2, 1), Is.EqualTo(new RgbaColor(160, 160, 64, 255)),
+                "The second path's alpha and opacity apply to the cleared scratch layer.");
+            Assert.That(PixelAt(pixels, 3, 1), Is.EqualTo(new RgbaColor(64, 64, 255, 255)),
+                "The direct blue path overwrites earlier paint before the final opacity path.");
+            Assert.That(PixelAt(pixels, 7, 1), Is.EqualTo(new RgbaColor(128, 128, 0, 255)),
+                "Pixels outside the second opacity path retain only the first opacity path.");
+            Assert.That(PixelAt(pixels, 9, 1), Is.EqualTo(default(RgbaColor)),
+                "Pixels outside every path remain transparent.");
+        });
+    }
+
+    [Test]
     public void InheritedNamedAndHexPaintKeepsItsAlphaAndOffsetViewport()
     {
         SvgImage image = Load("""
