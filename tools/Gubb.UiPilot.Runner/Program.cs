@@ -219,6 +219,8 @@ if (testCase is null && caseName is not ("window-screenshot" or "rounded-rendere
 string? sharedArgumentsError = ValidateSharedArguments(caseName, childArguments);
 if (sharedArgumentsError is not null)
     return UsageError(sharedArgumentsError);
+if (caseName == "file-browser-layout" && childArguments is not ["--file-browser-form"])
+    return UsageError("The file-browser-layout case requires -- --file-browser-form.");
 if (caseName == "data-grid-binding" && childArguments is not ["--data-grid-form", "--bound"])
     return UsageError("The data-grid-binding case requires the opted-in -- --data-grid-form --bound fixture.");
 if (caseName == "image-fit")
@@ -334,8 +336,6 @@ else if (OperatingSystem.IsLinux() && !sharedDesignerCase)
     }
     if (caseName == "gallery-split" && childArguments is not ["--combined-themes"])
         return UsageError("The Linux gallery-split case requires -- --combined-themes.");
-    if (caseName == "file-browser-layout" && childArguments is not ["--file-browser-form"])
-        return UsageError("The file-browser-layout case requires -- --file-browser-form.");
     if (caseName == "textarea-key" && childArguments is not ["--textarea"])
         return UsageError("The textarea-key case requires the opted-in --textarea fixture.");
     if (caseName == "textarea" && childArguments is not ["--textarea"])

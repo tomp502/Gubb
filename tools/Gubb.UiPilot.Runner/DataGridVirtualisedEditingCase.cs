@@ -88,7 +88,8 @@ internal static class DataGridVirtualisedEditingCase
         Require(parked.VerticalOffset > initial.VerticalOffset && parked.DraftCell == draftCell &&
             parked.SelectedCell == draftCell && parked.DraftText == DraftText && parked.DraftEditorFocused &&
             !parked.DraftParked && !parkedCell.Visible && parkedCell.Geometry is null &&
-            parked.ViewportClipWidth == initial.ViewportClipWidth && parked.ViewportClipHeight == initial.ViewportClipHeight &&
+            parked.ViewportClipWidth == horizontalRestored.ViewportClipWidth &&
+            parked.ViewportClipHeight == horizontalRestored.ViewportClipHeight &&
             parkedCell.CommittedText == InitialText,
             "Scrolling away did not retain the exact offscreen draft and unchanged committed value with no cell geometry.");
         await window.ById("data-grid-status").ExpectTextAsync("CellChanged total 0. Choose a cell to edit.", token);

@@ -644,7 +644,7 @@ internal static class CombinedGalleryCase
     private static async Task RequireGalleryScrollResizeAndWheelAsync(GubbTestWindow window,
         GubbTestElement scrollToggle, GubbTestElement scrollBar, CancellationToken token)
     {
-        GubbTestElement viewport = window.ById("gallery-scroll");
+        GubbTestElement viewport = window.ById("combined-scroll-panel");
         GubbTestElement firstLine = window.ById("gallery-static-label-062");
         GubbTestElement lastLine = window.ById("gallery-static-label-066");
         GubbTestControlState beforeViewport = await viewport.ReadStateAsync(token);
@@ -653,13 +653,14 @@ internal static class CombinedGalleryCase
         if (beforeViewport is not { Status: GubbTestControlStateStatus.Present, Kind: "ScrollPanel", Visible: true,
                 Bounds: { Width: > 0, Height: > 0 }, ClipBounds: { Width: > 0, Height: > 0 } } ||
             beforeFirst is not { Status: GubbTestControlStateStatus.Present, Visible: true,
-                Bounds: { } firstBounds, ClipBounds: { } firstClip } ||
+                Bounds: { } firstBounds, ClipBounds: { Width: > 0, Height: > 0 } } ||
             beforeLast is not { Status: GubbTestControlStateStatus.Present, Visible: true,
-                Bounds: { } lastBounds, ClipBounds: { Width: > 0, Height: > 0 } })
+                Bounds: { Width: > 0, Height: > 0 }, ClipBounds: { Width: > 0, Height: > 0 } })
             throw new InvalidOperationException("The Gallery ScrollPanel and its content lines were not visible before resizing.");
 
         GubbTestWindowGeometry originalGeometry = await window.ReadGeometryAsync(token);
-        double narrowWidth = Math.Max(500, originalGeometry.ContentWidth - 80);
+        // The outer panel follows the window. The demo inside stays capped at 560px even at the 1000px window minimum.
+        double narrowWidth = originalGeometry.ContentWidth - 80;
         GubbTestWindowGeometry resizedGeometry = await window.ResizeRightEdgeAsync(narrowWidth, token);
         if (resizedGeometry.ContentWidth >= originalGeometry.ContentWidth - 1)
             throw new InvalidOperationException($"The Gallery window did not narrow at its right edge: {originalGeometry.ContentWidth:R} -> {resizedGeometry.ContentWidth:R}.");
@@ -667,23 +668,25 @@ internal static class CombinedGalleryCase
         GubbTestControlState resizedViewport = await viewport.ReadStateAsync(token);
         GubbTestControlState resizedFirst = await firstLine.ReadStateAsync(token);
         if (resizedViewport.Bounds is not { } resizedViewportBounds ||
-            resizedViewportBounds.Width >= beforeViewport.Bounds!.Width - 1 ||
+            Math.Abs((beforeViewport.Bounds.Width - resizedViewportBounds.Width) -
+                (originalGeometry.ContentWidth - resizedGeometry.ContentWidth)) > 1 ||
             resizedFirst.Bounds is not { } resizedFirstBounds ||
-            resizedFirstBounds.Width >= firstBounds.Width - 1)
-            throw new InvalidOperationException("Resizing the Gallery did not change the ScrollPanel viewport and content bounds.");
+            Math.Abs(resizedFirstBounds.Width - firstBounds.Width) > 1)
+            throw new InvalidOperationException("The outer Gallery pane did not follow the window while preserving the capped demo width.");
 
-        GubbTestControlState beforeWheel = await firstLine.ReadStateAsync(token);
+        GubbTestControlState lastBeforeWheel = await lastLine.ReadStateAsync(token);
         _ = await scrollBar.WheelAsync(GubbTestWheelAxis.Vertical, -1, token);
         GubbTestControlState afterWheel = await firstLine.ReadStateAsync(token);
 
         GubbTestControlState movedLast = await lastLine.ReadStateAsync(token);
-        if (beforeWheel.Bounds is not { } beforeWheelBounds || beforeWheel.ClipBounds is not { } beforeWheelClip ||
+        if (resizedFirst.ClipBounds is not { } beforeWheelClip ||
+            lastBeforeWheel.Bounds is not { } lastBeforeBounds || lastBeforeWheel.ClipBounds is not { } lastBeforeClip ||
             afterWheel.Bounds is not { } afterWheelBounds || afterWheel.ClipBounds is not { } afterWheelClip ||
-            afterWheelBounds.Top >= beforeWheelBounds.Top - 1 || afterWheelClip.Height >= beforeWheelClip.Height ||
+            afterWheelBounds.Top >= resizedFirstBounds.Top - 1 || afterWheelClip.Height >= beforeWheelClip.Height ||
             movedLast is not { Status: GubbTestControlStateStatus.Present, Visible: true,
-                Bounds: { } movedLastBounds, ClipBounds: { Width: > 0, Height: > 0 } } ||
-            movedLastBounds.Top >= lastBounds.Top - 1)
-            throw new InvalidOperationException("One Gallery wheel input did not move and clip the first line while moving the last line into a hittable position.");
+                Bounds: { } movedLastBounds, ClipBounds: { Width: > 0, Height: > 0 } movedLastClip } ||
+            movedLastBounds.Top >= lastBeforeBounds.Top - 1 || movedLastClip.Height <= lastBeforeClip.Height)
+            throw new InvalidOperationException("One Gallery wheel input did not move and clip the first line while moving the last line further into view.");
 
         await scrollToggle.ClickAsync(token);
         await window.ById("combined-status").ExpectTextAsync("ScrollPanel scrolling disabled by the application.", token);
@@ -695,9 +698,9 @@ internal static class CombinedGalleryCase
         _ = await scrollBar.WheelAsync(GubbTestWheelAxis.Vertical, 1, token);
         GubbTestControlState restoredFirst = await firstLine.ReadStateAsync(token);
         if (restoredFirst.Bounds is not { } restoredFirstBounds ||
-            Math.Abs(restoredFirstBounds.Top - firstBounds.Top) > 1 ||
+            Math.Abs(restoredFirstBounds.Top - resizedFirstBounds.Top) > 1 ||
             restoredFirst.ClipBounds is not { } restoredFirstClip ||
-            Math.Abs(restoredFirstClip.Height - firstClip.Height) > 1)
+            Math.Abs(restoredFirstClip.Height - beforeWheelClip.Height) > 1)
             throw new InvalidOperationException("Reverse wheel input did not return the Gallery ScrollPanel line to its original position.");
 
         GubbTestWindowGeometry restoredGeometry = await window.ResizeRightEdgeAsync(originalGeometry.ContentWidth, token);
