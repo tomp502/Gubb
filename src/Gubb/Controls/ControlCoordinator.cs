@@ -8361,7 +8361,7 @@ internal sealed class ControlCoordinator : IDisposable
             long placementProofRootAttachment = _root.AttachmentVersion;
             if (resolveStyles)
             {
-                BlockLayout.ValidateTableHeaderStyles(_root);
+                BlockLayout.ValidateTableStyles(_root);
             }
             if (styleLayoutChanged)
             {
@@ -8430,7 +8430,7 @@ internal sealed class ControlCoordinator : IDisposable
                     allowPendingLayoutChanges: canResolveOffsetHoverState);
                 if (PrepareLayoutOwners() &&
                     !ReconcileChangedLayoutPreparationOwners(ref hoverLayoutChanged, ref revision, ref changeVersion, ref invalidation)) return;
-                BlockLayout.ValidateTableHeaderStyles(_root);
+                BlockLayout.ValidateTableStyles(_root);
                 if (hoverLayoutChanged)
                 {
                     candidate = CalculateCandidateWithLayoutAdjustments();
@@ -8465,7 +8465,7 @@ internal sealed class ControlCoordinator : IDisposable
                 bool settledLayoutChanged = ResolveStyles("layout.style.state-settled", allowPendingStateChanges: true);
                 if (PrepareLayoutOwners() &&
                     !ReconcileChangedLayoutPreparationOwners(ref settledLayoutChanged, ref revision, ref changeVersion, ref invalidation)) return;
-                BlockLayout.ValidateTableHeaderStyles(_root);
+                BlockLayout.ValidateTableStyles(_root);
                 if (settledLayoutChanged)
                 {
                     candidate = CalculateCandidateWithLayoutAdjustments();
@@ -8484,7 +8484,7 @@ internal sealed class ControlCoordinator : IDisposable
                     bool hoverLayoutChanged = ResolveStyles("layout.style.post-settle-hover", allowPendingStateChanges: true);
                     if (PrepareLayoutOwners() &&
                         !ReconcileChangedLayoutPreparationOwners(ref hoverLayoutChanged, ref revision, ref changeVersion, ref invalidation)) return;
-                    BlockLayout.ValidateTableHeaderStyles(_root);
+                    BlockLayout.ValidateTableStyles(_root);
                     if (hoverLayoutChanged)
                     {
                         // Keep the retained candidate paired with the hover state it was laid out for.
@@ -8494,7 +8494,7 @@ internal sealed class ControlCoordinator : IDisposable
                         bool revertLayoutChanged = ResolveStyles("layout.style.revert", allowPendingStateChanges: true);
                         if (PrepareLayoutOwners() &&
                             !ReconcileChangedLayoutPreparationOwners(ref revertLayoutChanged, ref revision, ref changeVersion, ref invalidation)) return;
-                        BlockLayout.ValidateTableHeaderStyles(_root);
+                        BlockLayout.ValidateTableStyles(_root);
                         RefreshVisibilityCandidate();
                         if (revertLayoutChanged)
                         {

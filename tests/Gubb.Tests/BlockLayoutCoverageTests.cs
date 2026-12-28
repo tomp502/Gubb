@@ -898,6 +898,77 @@ public sealed class BlockLayoutCoverageTests
     }
 
     [Test]
+    public void AutomaticTableUsesPrecedingTrackWhenTheFinalTrackReachesItsMinimum()
+    {
+        var root = new UiRoot();
+        UiElement table = AutoTable(62.1);
+        UiElement[] cells = [Cell("a"), Cell("b"), Cell("c")];
+        table.AddChild(Row(cells));
+        root.AddChild(table);
+
+        TextContentMetrics Measure(string text, string? family, double size, bool wrap,
+            FontWeight weight = default, object? requestIdentity = null, bool includeBaseline = false,
+            TextSpacing spacing = default) => text switch
+            {
+                "a" => new(10, 90, 1),
+                "b" => new(10, 20, 1),
+                "c" => new(7.2, Math.BitIncrement(7.2), 1),
+                _ => throw new AssertionException($"Unexpected measured text '{text}'.")
+            };
+
+        BlockLayoutResult result = Layout(root, 62.1, Measure);
+        LogicalBounds first = Box(result, cells[0]).BorderBox;
+        LogicalBounds second = Box(result, cells[1]).BorderBox;
+        LogicalBounds third = Box(result, cells[2]).BorderBox;
+
+        Assert.That(first.Width, Is.GreaterThanOrEqualTo(10));
+        Assert.That(second.Width, Is.GreaterThanOrEqualTo(10));
+        Assert.That(third.Width, Is.GreaterThanOrEqualTo(7.2));
+        Assert.That(second.X, Is.EqualTo(first.Right));
+        Assert.That(third.X, Is.EqualTo(second.Right));
+        Assert.That(third.Right, Is.EqualTo(62.1));
+    }
+
+    [Test]
+    public void AutomaticTableDistributesSubnormalSurplusAndKeepsZeroPreferredTracksZero()
+    {
+        const double unit = double.Epsilon;
+
+        double[] preferredTracks = MeasureTracks(5 * unit,
+            text => text switch { "a" or "b" => unit, _ => 0 });
+        Assert.That(preferredTracks, Is.EqualTo(new[] { 3 * unit, 2 * unit, 0 }));
+
+        double[] zeroPreferredTracks = MeasureTracks(5 * unit, static _ => 0);
+        Assert.That(zeroPreferredTracks.All(double.IsFinite), Is.True);
+        Assert.That(zeroPreferredTracks.All(width => width >= 0), Is.True);
+        Assert.That(zeroPreferredTracks.Sum(), Is.EqualTo(5 * unit));
+        Assert.That(zeroPreferredTracks.Max() - zeroPreferredTracks.Min(), Is.LessThanOrEqualTo(unit));
+
+        double[] MeasureTracks(double availableWidth, Func<string, double> preferredWidth)
+        {
+            var root = new UiRoot();
+            UiElement table = AutoTable(availableWidth);
+            root.AddChild(table);
+            UiElement[] cells = [Cell("a"), Cell("b"), Cell("c")];
+            foreach (UiElement cell in cells)
+            {
+                cell.LocalStyle.Set(LayoutProperties.PaddingLeft, 0d);
+                cell.LocalStyle.Set(LayoutProperties.PaddingRight, 0d);
+                cell.LocalStyle.Set(LayoutProperties.PaddingTop, 0d);
+                cell.LocalStyle.Set(LayoutProperties.PaddingBottom, 0d);
+            }
+            table.AddChild(Row(cells));
+
+            TextContentMetrics Measure(string text, string? family, double size, bool wrap,
+                FontWeight weight = default, object? requestIdentity = null, bool includeBaseline = false,
+                TextSpacing spacing = default) => new(0, preferredWidth(text), 1);
+
+            BlockLayoutResult result = Layout(root, availableWidth, Measure);
+            return cells.Select(cell => Box(result, cell).BorderBox.Width).ToArray();
+        }
+    }
+
+    [Test]
     public void AutomaticTableUsesIntrinsicFloorsFromEveryRowAndInterpolatesHeadroom()
     {
         var root = new UiRoot();
@@ -932,6 +1003,40 @@ public sealed class BlockLayoutCoverageTests
     }
 
     [Test]
+    public void AutomaticTableReconcilesFractionalTrackTotalAcrossViewportResize()
+    {
+        var root = new UiRoot();
+        var table = AutoTable(100);
+        table.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Percentage(100));
+        root.AddChild(table);
+        var row = Row(Cell("a"), Cell("bb"));
+        table.AddChild(row);
+
+        BlockLayoutResult initial = Layout(root, 100.2, MeasureWords);
+        BlockLayoutResult widened = Layout(root, 140.2, MeasureWords);
+        BlockLayoutResult restored = Layout(root, 100.2, MeasureWords);
+
+        LayoutBox initialTable = Box(initial, table);
+        LayoutBox widenedTable = Box(widened, table);
+        LayoutBox restoredTable = Box(restored, table);
+        LayoutBox firstCell = Box(restored, CellAt(row, 0));
+        LayoutBox secondCell = Box(restored, CellAt(row, 1));
+        double representableEdgeTolerance = Math.BitIncrement(100.2) - 100.2;
+
+        Assert.That(initialTable.BorderBox.Width, Is.EqualTo(100.2));
+        Assert.That(widenedTable.BorderBox.Width, Is.EqualTo(140.2));
+        Assert.That(Box(widened, CellAt(row, 0)).BorderBox.Width, Is.GreaterThan(Box(initial, CellAt(row, 0)).BorderBox.Width));
+        Assert.That(firstCell.BorderBox.Width, Is.EqualTo(33.4).Within(0.0001));
+        Assert.That(secondCell.BorderBox.Width, Is.EqualTo(66.8).Within(0.0001));
+        Assert.That(secondCell.BorderBox.X, Is.EqualTo(firstCell.BorderBox.Right));
+        Assert.That(secondCell.BorderBox.Right, Is.EqualTo(100.2).Within(representableEdgeTolerance));
+        Assert.That(secondCell.BorderBox.Right, Is.LessThanOrEqualTo(100.2));
+        Assert.That(restoredTable, Is.EqualTo(initialTable));
+        Assert.That(firstCell.BorderBox, Is.EqualTo(Box(initial, CellAt(row, 0)).BorderBox));
+        Assert.That(secondCell.BorderBox, Is.EqualTo(Box(initial, CellAt(row, 1)).BorderBox));
+    }
+
+    [Test]
     public void AutomaticTableDistributesAColspanMinimumAcrossCoveredTracks()
     {
         var root = new UiRoot();
@@ -952,15 +1057,99 @@ public sealed class BlockLayoutCoverageTests
     }
 
     [Test]
+    public void AutomaticTableMapRowsBudgetRefusalPreservesGeometryAndSkipsMeasurement()
+    {
+        const int coveredRows = 1_000;
+        const int columnCount = 1_000;
+        var root = new UiRoot();
+        int measureCalls = 0;
+
+        TextContentMetrics Measure(string text, string? family, double size, bool wrap,
+            FontWeight weight, object? requestIdentity, bool includeBaseline, TextSpacing spacing = default)
+        {
+            measureCalls++;
+            return new(0, 10, 10);
+        }
+
+        UiElement table = AutoTable(100);
+        UiElement row = Row(Cell("baseline"));
+        UiElement spanningCell = CellAt(row, 0);
+        spanningCell.TableColumnSpan = columnCount;
+        table.AddChild(row);
+        root.AddChild(table);
+
+        using var coordinator = new ControlCoordinator(root, static () => { }, measureText: Measure);
+        var viewport = new LogicalBounds(0, 0, 100, 100);
+        coordinator.Update(viewport);
+        Assert.That(measureCalls, Is.GreaterThan(0));
+        Assert.That(root.TryGetLayoutBounds(table, out LayoutBox previousTable), Is.True);
+        Assert.That(root.TryGetLayoutBounds(spanningCell, out LayoutBox previousCell), Is.True);
+        ((Label)spanningCell.Children[0]).Text = "candidate must not reach the measurer";
+        measureCalls = 0;
+
+        var coveredRowsToRemove = new UiElement[coveredRows];
+        spanningCell.TableRowSpan = coveredRows + 1;
+        for (int index = 0; index < coveredRowsToRemove.Length; index++)
+        {
+            UiElement coveredRow = Row();
+            coveredRowsToRemove[index] = coveredRow;
+            table.AddChild(coveredRow);
+        }
+
+        var error = Assert.Throws<InvalidOperationException>(() => coordinator.Update(viewport));
+
+        Assert.That(error!.Message, Is.EqualTo("The UI tree exceeds the layout resource limits."));
+        Assert.That(measureCalls, Is.Zero);
+        Assert.That(root.TryGetLayoutBounds(table, out LayoutBox retainedTable), Is.True);
+        Assert.That(retainedTable, Is.EqualTo(previousTable));
+        Assert.That(root.TryGetLayoutBounds(spanningCell, out LayoutBox retainedCell), Is.True);
+        Assert.That(retainedCell, Is.EqualTo(previousCell));
+        Assert.That(root.TryGetLayoutBounds(coveredRowsToRemove[0], out _), Is.False);
+
+        foreach (UiElement coveredRow in coveredRowsToRemove) table.RemoveChild(coveredRow);
+        spanningCell.TableRowSpan = 1;
+        coordinator.Update(viewport);
+        Assert.That(root.TryGetLayoutBounds(table, out LayoutBox recoveredTable), Is.True);
+        Assert.That(recoveredTable, Is.EqualTo(previousTable));
+    }
+
+    [Test]
     public void AutomaticTableRejectsAvailableWidthBelowIntrinsicMinimum()
     {
         var root = new UiRoot();
-        var table = AutoTable(30);
+        var table = AutoTable(100);
         root.AddChild(table);
-        table.AddChild(Row(Cell("long"), Cell("words")));
+        var row = Row(Cell("long"), Cell("words"));
+        UiElement firstCell = CellAt(row, 0);
+        UiElement secondCell = CellAt(row, 1);
+        table.AddChild(row);
 
-        var error = Assert.Catch<NotSupportedException>(() => Layout(root, 30, MeasureWords));
+        using var coordinator = new ControlCoordinator(root, static () => { }, measureText: MeasureWords);
+        var viewport = new LogicalBounds(0, 0, 200, 100);
+        coordinator.Update(viewport);
+        Assert.That(root.TryGetLayoutBounds(table, out LayoutBox previousTable), Is.True);
+        Assert.That(root.TryGetLayoutBounds(firstCell, out LayoutBox previousFirstCell), Is.True);
+        Assert.That(root.TryGetLayoutBounds(secondCell, out LayoutBox previousSecondCell), Is.True);
+
+        table.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(30));
+        var error = Assert.Catch<NotSupportedException>(() => coordinator.Update(viewport));
         Assert.That(error!.Message, Does.Contain("minimum width requirements exceed"));
+        Assert.That(root.TryGetLayoutBounds(table, out LayoutBox retainedTable), Is.True);
+        Assert.That(retainedTable, Is.EqualTo(previousTable));
+        Assert.That(root.TryGetLayoutBounds(firstCell, out LayoutBox retainedFirstCell), Is.True);
+        Assert.That(retainedFirstCell, Is.EqualTo(previousFirstCell));
+        Assert.That(root.TryGetLayoutBounds(secondCell, out LayoutBox retainedSecondCell), Is.True);
+        Assert.That(retainedSecondCell, Is.EqualTo(previousSecondCell));
+
+        table.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(140));
+        coordinator.Update(viewport);
+        Assert.That(root.TryGetLayoutBounds(table, out LayoutBox recoveredTable), Is.True);
+        Assert.That(recoveredTable.BorderBox.Width, Is.EqualTo(140));
+        Assert.That(recoveredTable, Is.Not.EqualTo(previousTable));
+        Assert.That(root.TryGetLayoutBounds(firstCell, out LayoutBox recoveredFirstCell), Is.True);
+        Assert.That(recoveredFirstCell.BorderBox.Width, Is.GreaterThan(previousFirstCell.BorderBox.Width));
+        Assert.That(root.TryGetLayoutBounds(secondCell, out LayoutBox recoveredSecondCell), Is.True);
+        Assert.That(recoveredSecondCell.BorderBox.Width, Is.GreaterThan(previousSecondCell.BorderBox.Width));
     }
 
     [Test]

@@ -134,6 +134,7 @@ var cases = new Dictionary<string, Func<GubbTestApp, CancellationToken, Task>>(S
     ["quote-tooltip"] = ToolTipCase.RunAsync,
     ["sample-startup"] = (app, token) => SampleStartupCase.RunAsync(app,
         OperatingSystem.IsLinux() ? "Wayland" : "Win32", token),
+    ["technical-table"] = (app, token) => TechnicalTableCase.RunAsync(app, childArguments[1], token),
     ["paint-actions"] = SampleActionsCase.RunPaintAsync,
     ["live-dashboard-actions"] = SampleActionsCase.RunLiveDashboardAsync,
     ["dashboard-panel"] = (app, token) => dashboardPanelCase.RunAsync(app, caseName, performanceOptions, token),
@@ -288,6 +289,8 @@ else if (OperatingSystem.IsLinux() && !sharedDesignerCase)
         return UsageError("--left-third is available only for authenticated Win32 app cases.");
     if (runnerArguments.Length != 3 || runnerArguments[1] != "--app" || !IsAbsoluteLinuxPath(runnerArguments[2]))
         return UsageError("On Linux use: <case> --app <absolute-linux-apphost> [-- <child-arguments...>].");
+    if (caseName == "technical-table" && GetLinuxDesktopHost() != "Wayland")
+        return UsageError("The technical-table case requires the native Linux Wayland route.");
     if (caseName is not (
         "counter" or "counter-inspect" or "calculator" or "button-semantics" or "button-posted-work" or "notify-save" or
         "window-input" or "menu-focus" or "popup-controls-x11" or "component-rating-navigation" or "collections-keyboard" or
@@ -300,7 +303,8 @@ else if (OperatingSystem.IsLinux() && !sharedDesignerCase)
         "context-menu-overflow" or "quote-tooltip" or "tabs-close" or "colour-picker-channel" or "gallery-link" or "list-view-resize" or "drag-scroll" or
         "message-box" or "text-editor-shared-picker" or "text-editor-multiple-picker" or "text-editor-csharp-startup" or
         "xp-caption-actions" or "win7-caption-actions" or "win32-caption-held-theme" or "tool-window-caption" or
-        "jobs-desk-quantity" or "jobs-desk-picker" or "gallery-split" or "file-browser-layout" or "workbench" or "paint-actions" or "live-dashboard-actions" or "data-grid-binding" or
+        "jobs-desk-quantity" or "jobs-desk-picker" or "gallery-split" or "file-browser-layout" or "technical-table" or
+        "workbench" or "paint-actions" or "live-dashboard-actions" or "data-grid-binding" or
         "search-field-actions" or "search-field-tag-retirement" or "contacts-appearance" or
         "dashboard-panel" or "dashboard-panel-close-owner" or "dashboard-panel-bounded-inbox-flashes-off" or
         "dashboard-panel-bounded-inbox-flashes-on" or "dashboard-panel-bounded-inbox-motion-flashes-on" or
@@ -1666,6 +1670,9 @@ static string? ValidateSharedArguments(string caseName, string[] childArguments)
 {
     return caseName switch
     {
+        "technical-table" when childArguments is not
+            (["--technical-table", "fixed"] or ["--technical-table", "auto"] or ["--technical-table", "reference"]) =>
+            "The technical-table case requires -- --technical-table fixed|auto|reference.",
         "controls-visuals" when childArguments is not ["--controls-visuals"] =>
             "The controls-visuals case requires -- --controls-visuals.",
         "notify-save" when childArguments is not ["--notify-form", "--test-proof"] =>
@@ -1736,6 +1743,8 @@ static int UsageError(string error)
 static void WriteUsage(TextWriter output)
 {
     output.WriteLine("Any supported single-callback case may add --performance <fresh.json> [--detailed] before -- to capture the journey.");
+    output.WriteLine("Win32 and native Linux Wayland: technical-table --app <published-exe> -- --technical-table fixed|auto|reference.");
+    output.WriteLine("technical-table checks fixed and automatic table resize/reflow or the scrolled reference-table Inspect action.");
     output.WriteLine("jobs-desk-quantity checks the selected Qty text and its unchanged Amount cell in rendered pixels.");
     output.WriteLine("paint-actions checks an admitted Pencil mark in a bounded canvas patch, its unchanged neighbour and Clear restoring that patch.");
     output.WriteLine("       Gubb.UiPilot.Runner drag-scroll --app <published-app> -- --html-form holds an in-app drag through the opted-in ScrollPanel edges.");

@@ -17,6 +17,19 @@ int? galleryResult = PlaygroundSample.SelectGallery(args, "Wayland", out string[
 if (galleryResult is not null) return galleryResult.Value;
 args = selectedArgs;
 
+if (args.Length > 0 && args[0] == "--technical-table")
+{
+    if (!TechnicalTablePlaygroundSample.TryParseArguments(args, out string resourceName))
+    {
+        Console.Error.WriteLine("Use --technical-table fixed|auto|reference.");
+        return 2;
+    }
+
+    using var sample = new TechnicalTablePlaygroundSample(resourceName);
+    return WaylandHostedProgram.RunAutomatic("Gubb technical table", sample.Root, width: 900, height: 760,
+        frame: UiFrameMode.GubbDrawn);
+}
+
 if (args.Contains("--vulkan-child", StringComparer.Ordinal))
 {
     Console.Error.WriteLine("This proof moved; run Gubb.Proofs.Wayland --vulkan-child.");
@@ -152,6 +165,7 @@ if (args.Length == 1 && args[0] == "--help")
 {
     PlaygroundSample.WriteHelp("Wayland");
     Console.WriteLine("Gubb.Playground.Wayland default: combined two-window acceptance scene; checklist in window A.");
+    Console.WriteLine("Technical table samples: --technical-table fixed|auto|reference.");
     Console.WriteLine("Bare --app-vulkan uses a plain Wayland toplevel. Escape closes and M toggles maximised.");
     Console.WriteLine("Current Wayland text-entry scope: ordinary TextBox/TextEditor input repeats printable input, Backspace/Delete and existing cursor movement when the seat provides v4 repeat timing; older seats deliver one action per press. Source/build coverage only; IME/Compose and international text are not verified.");
     Console.WriteLine("--client-frame requests the Gubb frame even when server decorations are available.");

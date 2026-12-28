@@ -238,6 +238,19 @@ int? galleryResult = PlaygroundSample.SelectGallery(args, "Win32", out string[] 
 if (galleryResult is not null) return galleryResult.Value;
 args = selectedArgs;
 
+if (args.Length > 0 && args[0] == "--technical-table")
+{
+    if (!TechnicalTablePlaygroundSample.TryParseArguments(args, out string resourceName))
+    {
+        Console.Error.WriteLine("Use --technical-table fixed|auto|reference.");
+        return 2;
+    }
+
+    using var sample = new TechnicalTablePlaygroundSample(resourceName);
+    return HostedPlayground.RunAutomatic(sample.Root, title: "Gubb technical table", width: 900, height: 760,
+        frame: UiFrameMode.GubbDrawn);
+}
+
 if (args.Contains("--collections-acceptance", StringComparer.Ordinal))
 {
     if (args is not ["--collections-acceptance"])
@@ -255,6 +268,7 @@ if (args is ["--help"] or ["-h"])
     PlaygroundSample.WriteHelp("Win32");
     Console.WriteLine("Gubb.Playground.Win32 default: combined two-window acceptance scene; checklist in window A.");
     Console.WriteLine("Usage: Gubb.Playground.Win32 [--renderer vulkan|gdi] [--frame native|gubb|frameless]");
+    Console.WriteLine("Technical table samples: --technical-table fixed|auto|reference.");
     Console.WriteLine("Control Gallery: --combined-themes [--renderer vulkan|gdi] [--frame native|gubb|frameless] [--caption-theme-switch-test-proof] (defaults to Vulkan and Gubb-drawn frame).");
     Console.WriteLine("Popup input: --popup-controls opens the shared stock-control and wheel-input fixture.");
     Console.WriteLine("Block form: --block-form [--renderer vulkan|gdi] [--frame native|gubb|frameless] [--outline-resize].");
