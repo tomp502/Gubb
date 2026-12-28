@@ -7449,11 +7449,13 @@ internal sealed class ControlCoordinator : IDisposable
             _caretDamageCandidate = null;
             if (kind == UiChangeKind.ControlText)
             {
+                bool pendingInvalidationsAllowLocalLabelBatch =
+                    (_blockInvalidation & ~(UiChangeKind.Content | UiChangeKind.Paint | UiChangeKind.Caret)) == UiChangeKind.None;
                 bool canStartLocalLabelBatch = !_stateChanged &&
                     _modelDirty == (_blockInvalidation != UiChangeKind.None) &&
-                    (_blockInvalidation & ~(UiChangeKind.Content | UiChangeKind.Paint)) == UiChangeKind.None;
+                    pendingInvalidationsAllowLocalLabelBatch;
                 bool pendingLocalContent = HasCurrentPendingLocalLabelChanges() &&
-                    IsSettledControlTextInvalidation(_blockInvalidation);
+                    IsLocalLabelLayoutInvalidation(_blockInvalidation);
                 if (origin is UiText text && text.Parent is Label label &&
                     (canStartLocalLabelBatch || pendingLocalContent) &&
                     IsLocalLabelChangeTrackable(label, text))
@@ -8339,8 +8341,8 @@ internal sealed class ControlCoordinator : IDisposable
             {
                 BlockLayoutResult localLayout = previousLayout!;
                 localLabelLayout = !forceLayout && !viewportChanged && !styleLayoutChanged &&
-                    IsSettledControlTextInvalidation(invalidation) &&
-                    IsSettledControlTextInvalidation(_blockInvalidation) &&
+                    IsLocalLabelLayoutInvalidation(invalidation) &&
+                    IsLocalLabelLayoutInvalidation(_blockInvalidation) &&
                     TryCalculateLocalLabelLayout(previousLayout!, revision, out localLayout);
                 candidate = localLabelLayout ? localLayout : CalculateCandidateWithLayoutAdjustments();
                 if (_modelRevision != revision)
@@ -8651,7 +8653,7 @@ internal sealed class ControlCoordinator : IDisposable
             foreach (PendingLocalLabelChange change in changes.Values)
             {
                 Label label = change.Label;
-                if (!IsLocalLabelPreparationCurrent(change, revision, changeVersion) || label.HasIcon)
+                if (!IsLocalLabelPreparationCurrent(change, revision, changeVersion))
                     return false;
 
                 void EnsureCurrent()
@@ -8692,29 +8694,36 @@ internal sealed class ControlCoordinator : IDisposable
             _pendingLocalLabelChanges is not { Count: > 0 })
             return false;
 
-        if (label.IsDisposed || text.IsDisposed || label.IsDetaching || text.IsDetaching ||
-            !label.IsAttached || label.OwnerThreadId != _ownerThreadId || text.OwnerThreadId != _ownerThreadId ||
+        if (!IsLocalLabelTextCurrent(label, text) ||
             label.AttachmentVersion != change.LabelAttachment || text.AttachmentVersion != change.TextAttachment ||
-            _root.AttachmentVersion != change.RootAttachment || !ReferenceEquals(text.Parent, label) ||
-            label.InternalChildren.Count != 1 || !ReferenceEquals(label.InternalChildren[0], text))
+            _root.AttachmentVersion != change.RootAttachment)
             return false;
 
-        return IsLocalLabelAncestorPathCurrent(label);
+        return true;
     }
 
     private static bool IsSettledControlTextInvalidation(UiChangeKind invalidation) =>
         (invalidation & UiChangeKind.ControlText) != 0 &&
         (invalidation & ~(UiChangeKind.ControlText | UiChangeKind.Content | UiChangeKind.Paint)) == UiChangeKind.None;
 
+    private static bool IsLocalLabelLayoutInvalidation(UiChangeKind invalidation) =>
+        IsSettledControlTextInvalidation(invalidation & ~UiChangeKind.Caret);
+
     private bool IsLocalLabelChangeTrackable(Label label, UiText text)
+        => _completedBlockLayout is not null && IsLocalLabelTextCurrent(label, text);
+
+    private bool IsLocalLabelTextCurrent(Label label, UiText text)
     {
-        if (label.IsDisposed || text.IsDisposed || label.IsDetaching || text.IsDetaching ||
-            !label.IsAttached || !text.OwnerThreadId.HasValue || !ReferenceEquals(text.Parent, label) ||
-            label.InternalChildren.Count != 1 || !ReferenceEquals(label.InternalChildren[0], text) || label.HasIcon ||
-            _completedBlockLayout is not { } layout || !layout.TryGetBounds(label, out LayoutBox box) ||
-            box.BorderBox.Width <= 0 || box.BorderBox.Height <= 0 || box.ContentBox.Width <= 0 || box.ContentBox.Height <= 0 ||
-            !layout.TryGetPreparedText(label, out PreparedTextLayout preparedText) || preparedText.Lines.Count == 0)
+        if (label.IsDisposed || text.IsDisposed || label.IsDetaching || text.IsDetaching)
             return false;
+
+        if (!label.IsAttached || label.OwnerThreadId != _ownerThreadId || text.OwnerThreadId != _ownerThreadId)
+            return false;
+
+        if (!ReferenceEquals(text.Parent, label) || label.InternalChildren.Count != 1 ||
+            !ReferenceEquals(label.InternalChildren[0], text) || label.HasIcon)
+            return false;
+
         return IsLocalLabelAncestorPathCurrent(label);
     }
 

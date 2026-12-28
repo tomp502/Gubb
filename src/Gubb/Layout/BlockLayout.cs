@@ -767,6 +767,9 @@ public static class BlockLayout
         ArgumentNullException.ThrowIfNull(ensureCurrent);
         prepared = null;
 
+        if (!HasFixedLabelTextBox(label))
+            return false;
+
         bool staticBlockPath = HasLocalLabelStaticBlockPath(root, label);
         bool autoWidthFlexPath = !staticBlockPath && HasLocalLabelAutoWidthFlexPath(root, label);
         if (!staticBlockPath && !autoWidthFlexPath)
@@ -806,8 +809,7 @@ public static class BlockLayout
 
     private static bool HasLocalLabelStaticBlockPath(UiRoot root, Label label)
     {
-        if (!HasFixedLabelTextBox(label) ||
-            !HasPositivePixelDimension(label, LayoutProperties.Width) ||
+        if (!HasPositivePixelDimension(label, LayoutProperties.Width) ||
             !HasAutoConstraint(label, LayoutProperties.MinWidth) ||
             !HasNoMaximum(label, LayoutProperties.MaxWidth))
             return false;
@@ -817,8 +819,11 @@ public static class BlockLayout
             bool hostRoot = ReferenceEquals(current, root);
             if (!hostRoot)
             {
-                if (current.GetType() != typeof(UiElement) ||
-                    !EffectiveEquals(current, LayoutProperties.Display, LayoutDisplay.Block))
+                bool supportedContainerType = current.GetType() == typeof(UiElement) || current is UiInstance;
+                if (!supportedContainerType)
+                    return false;
+
+                if (!EffectiveEquals(current, LayoutProperties.Display, LayoutDisplay.Block))
                     return false;
 
                 if (!HasUnconstrainedDimension(current, LayoutProperties.Width) ||
@@ -841,33 +846,29 @@ public static class BlockLayout
 
     private static bool HasLocalLabelAutoWidthFlexPath(UiRoot root, Label label)
     {
-        if (!HasFixedLabelTextBox(label))
-            return false;
-
-        if (label.HasCustomContentMeasurement || label.HasIcon ||
-            label.InternalChildren.Count != 1 || label.InternalChildren[0] is not UiText)
+        if (label.HasCustomContentMeasurement)
             return false;
 
         if (!HasAutoConstraint(label, LayoutProperties.Width) ||
             !HasAutoConstraint(label, LayoutProperties.FlexBasis) ||
             !EffectiveEquals(label, LayoutProperties.FlexGrow, 0d) ||
             !HasAutoConstraint(label, LayoutProperties.MinWidth) ||
-            !HasNoMaximum(label, LayoutProperties.MaxWidth) ||
-            !EffectiveEquals(label, StyleProperties.WhiteSpace, WhiteSpaceMode.Normal) ||
+            !HasNoMaximum(label, LayoutProperties.MaxWidth))
+            return false;
+
+        if (!EffectiveEquals(label, StyleProperties.WhiteSpace, WhiteSpaceMode.Normal) ||
             !EffectiveEquals(label, StyleProperties.OverflowWrap, OverflowWrapMode.Normal))
             return false;
 
         if (label.Parent is not UiElement cell)
             return false;
 
-        if (cell.InternalChildren.Count != 1 || !ReferenceEquals(cell.InternalChildren[0], label) ||
-            cell.HasCustomContentMeasurement)
+        if (cell.InternalChildren.Count != 1 || !ReferenceEquals(cell.InternalChildren[0], label))
             return false;
 
         if (!EffectiveEquals(cell, LayoutProperties.Display, LayoutDisplay.Flex) ||
             !EffectiveEquals(cell, LayoutProperties.Direction, FlexDirection.Row) ||
-            !EffectiveEquals(cell, LayoutProperties.Wrap, FlexWrap.NoWrap) ||
-            !EffectiveEquals(cell, LayoutProperties.JustifyContent, FlexJustifyContent.FlexEnd))
+            !EffectiveEquals(cell, LayoutProperties.Wrap, FlexWrap.NoWrap))
             return false;
 
         if (!HasPositivePixelDimension(cell, LayoutProperties.Width) ||
