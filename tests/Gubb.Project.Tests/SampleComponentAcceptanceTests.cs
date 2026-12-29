@@ -101,6 +101,33 @@ public sealed class SampleComponentAcceptanceTests
     }
 
     [Test]
+    public void SettingsSection_components_apply_each_default_and_override_in_source_order()
+    {
+        const string source = """
+            <div>
+              <div id="default-before" gubb-component="example.settings-section"></div>
+              <div id="account" gubb-component="example.settings-section" caption="Account"></div>
+              <div id="empty" gubb-component="example.settings-section" caption=""></div>
+              <div id="default-after" gubb-component="example.settings-section"></div>
+            </div>
+            """;
+        CompiledUiRegistry registry = CompiledUiRegistry.CreateDefault()
+            .RegisterComponent(SettingsSection.ComponentRegistration);
+        using PreparedUi prepared = CompiledUiLoader.Prepare(Gubb.Html.HtmlUiCompiler.Compile(source), registry: registry);
+
+        SettingsSection[] sections = [
+            prepared.Instance.Find<SettingsSection>("default-before")!,
+            prepared.Instance.Find<SettingsSection>("account")!,
+            prepared.Instance.Find<SettingsSection>("empty")!,
+            prepared.Instance.Find<SettingsSection>("default-after")!
+        ];
+
+        Assert.That(sections.Select(section => section.Caption), Is.EqualTo(["Settings", "Account", "", "Settings"]));
+        Assert.That(sections.Distinct(ReferenceEqualityComparer.Instance).Count(), Is.EqualTo(4));
+        Assert.That(sections.Select(section => section.Content).Distinct(ReferenceEqualityComparer.Instance).Count(), Is.EqualTo(4));
+    }
+
+    [Test]
     public void Registered_component_sheets_are_attached_only_when_the_factory_creates_a_component()
     {
         var sheet = new StyleSheet([new StyleRule(".registered-child",
