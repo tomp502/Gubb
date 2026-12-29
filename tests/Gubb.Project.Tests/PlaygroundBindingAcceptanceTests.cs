@@ -76,11 +76,12 @@ public sealed class PlaygroundBindingAcceptanceTests
         Type sampleType = assembly.GetType("Gubb.Playground.DataGridFormSample", throwOnError: true)!;
         object sample = Activator.CreateInstance(sampleType, BindingFlags.Instance | BindingFlags.NonPublic,
             binder: null, args: [false, true], culture: null)!;
+        using UiRoot root = (UiRoot)Get(sample, "Root")!;
+        using var prepared = (PreparedUi)Field(sample, "_prepared");
         DataGrid grid = (DataGrid)Field(sample, "_grid");
         object model = Field(sample, "_boundModel");
         var rows = (System.Collections.IList)Get(model, "Rows")!;
         object firstRow = rows[0]!;
-        UiRoot root = (UiRoot)Get(sample, "Root")!;
 
         try
         {
@@ -114,16 +115,8 @@ public sealed class PlaygroundBindingAcceptanceTests
         }
         finally
         {
-            try
-            {
-                sampleType.GetMethod("DisposeBindings", BindingFlags.Instance | BindingFlags.NonPublic)!
-                    .Invoke(sample, null);
-            }
-            finally
-            {
-                try { ((PreparedUi)Field(sample, "_prepared")).Dispose(); }
-                finally { root.Dispose(); }
-            }
+            sampleType.GetMethod("DisposeBindings", BindingFlags.Instance | BindingFlags.NonPublic)!
+                .Invoke(sample, null);
         }
     }
 
