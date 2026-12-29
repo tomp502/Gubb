@@ -39,12 +39,12 @@
     <Compile Include="../../LiveDashboard/Program.cs" Link="Program.cs" />
     <Compile Include="../../LiveDashboard/QuietPriceFeed.cs" Link="QuietPriceFeed.cs" />
     <Compile Include="../../LiveDashboard/TimingMonitor.cs" Link="TimingMonitor.cs" />
-    <GubbForm Include="dashboard.xaml" OutputFile="dashboard.gubb" ResourceName="Gubb.LiveDashboard.dashboard.gubb" ControlsClass="Gubb.LiveDashboard.DashboardControls" Condition="'$(GubbUsePackages)' == 'true'" />
-    <GubbForm Include="benchmark-panel.xaml" OutputFile="benchmark-panel.gubb" ResourceName="Gubb.LiveDashboard.benchmark-panel.gubb" ControlsClass="Gubb.LiveDashboard.BenchmarkPanelControls" Condition="'$(GubbUsePackages)' == 'true'" />
-    <GubbForm Include="timing-monitor.xaml" OutputFile="timing-monitor.gubb" ResourceName="Gubb.LiveDashboard.timing-monitor.gubb" ControlsClass="Gubb.LiveDashboard.TimingMonitorControls" Condition="'$(GubbUsePackages)' == 'true'" />
-    <GubbStarterForm Include="dashboard.xaml" OutputFile="dashboard.gubb" ResourceName="Gubb.LiveDashboard.dashboard.gubb" ControlsClass="Gubb.LiveDashboard.DashboardControls" Condition="'$(GubbUsePackages)' != 'true'" />
-    <GubbStarterForm Include="benchmark-panel.xaml" OutputFile="benchmark-panel.gubb" ResourceName="Gubb.LiveDashboard.benchmark-panel.gubb" ControlsClass="Gubb.LiveDashboard.BenchmarkPanelControls" Condition="'$(GubbUsePackages)' != 'true'" />
-    <GubbStarterForm Include="timing-monitor.xaml" OutputFile="timing-monitor.gubb" ResourceName="Gubb.LiveDashboard.timing-monitor.gubb" ControlsClass="Gubb.LiveDashboard.TimingMonitorControls" Condition="'$(GubbUsePackages)' != 'true'" />
+    <GubbForm Include="dashboard.xaml" ControlsClass="Gubb.LiveDashboard.DashboardControls" Condition="'$(GubbUsePackages)' == 'true'" />
+    <GubbForm Include="benchmark-panel.xaml" ControlsClass="Gubb.LiveDashboard.BenchmarkPanelControls" Condition="'$(GubbUsePackages)' == 'true'" />
+    <GubbForm Include="timing-monitor.xaml" ControlsClass="Gubb.LiveDashboard.TimingMonitorControls" Condition="'$(GubbUsePackages)' == 'true'" />
+    <GubbStarterForm Include="dashboard.xaml" OutputFile="dashboard.gubb" ResourceName="dashboard.gubb" ControlsClass="Gubb.LiveDashboard.DashboardControls" Condition="'$(GubbUsePackages)' != 'true'" />
+    <GubbStarterForm Include="benchmark-panel.xaml" OutputFile="benchmark-panel.gubb" ResourceName="benchmark-panel.gubb" ControlsClass="Gubb.LiveDashboard.BenchmarkPanelControls" Condition="'$(GubbUsePackages)' != 'true'" />
+    <GubbStarterForm Include="timing-monitor.xaml" OutputFile="timing-monitor.gubb" ResourceName="timing-monitor.gubb" ControlsClass="Gubb.LiveDashboard.TimingMonitorControls" Condition="'$(GubbUsePackages)' != 'true'" />
   </ItemGroup>
   <ItemGroup Condition="'$(GubbUsePackages)' != 'true'">
     <ProjectReference Include="../../../src/Gubb/Gubb.csproj" />

@@ -28,7 +28,7 @@
     <EmbeddedResource Include="../Shared/CombinedThemes/*.ui" LogicalName="Gubb.Playground.Gallery.%(Filename)%(Extension)" />
     <EmbeddedResource Include="..\Shared\CombinedThemes\CustomCombined.html" LogicalName="Gubb.Playground.Gallery.CustomCombined.html" />
     <EmbeddedResource Include="..\Shared\CombinedThemesFormSample.cs" LogicalName="Gubb.Playground.Gallery.CombinedThemesFormSample.cs" />
-    <GubbStarterForm Include="OutlineResize/outline-resize-child.html" OutputFile="Forms/OutlineResize/outline-resize-child.gubb" ResourceName="Gubb.Playground.OutlineResize.Child.gubb" />
+    <GubbStarterForm Include="OutlineResize/outline-resize-child.html" OutputFile="Forms/OutlineResize/outline-resize-child.gubb" ResourceName="outline-resize-child.gubb" />
     <Compile Include="..\Shared\ThreeControlSample.cs" Link="ThreeControlSample.cs" />
     <Compile Include="..\Shared\RasterImageSample.cs" Link="RasterImageSample.cs" />
     <Compile Include="..\Shared\VerifiedSampleResource.cs" Link="VerifiedSampleResource.cs" />

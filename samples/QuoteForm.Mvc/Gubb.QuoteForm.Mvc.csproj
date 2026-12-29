@@ -33,7 +33,7 @@
     <ProjectReference Include="../../src/Gubb.Hosting.Desktop.Linux/Gubb.Hosting.Desktop.Linux.csproj" Condition="'$(GubbQuotePlatform)' == 'Linux' and '$(GubbPackageVersion)' == ''" />
     <PackageReference Include="Gubb.Windows" Version="[$(GubbPackageVersion)]" Condition="'$(GubbQuotePlatform)' == 'Win32' and '$(GubbPackageVersion)' != ''" />
     <PackageReference Include="Gubb.Linux" Version="[$(GubbPackageVersion)]" Condition="'$(GubbQuotePlatform)' == 'Linux' and '$(GubbPackageVersion)' != ''" />
-    <GubbForm Include="$(GubbQuoteFormDirectory)$(GubbQuoteFormEntry)" OutputFile="QuoteForm.gubb" ResourceName="$(RootNamespace).QuoteForm.gubb" Condition="'$(GubbPackageVersion)' != ''" />
+    <GubbForm Include="$(GubbQuoteFormDirectory)$(GubbQuoteFormEntry)" OutputFile="QuoteForm.gubb" ResourceName="QuoteForm.gubb" Condition="'$(GubbPackageVersion)' != ''" />
   </ItemGroup>
 
   <Import Project="../Shared/QuoteForm/QuoteForm.Build.targets" Condition="'$(GubbPackageVersion)' == ''" />

@@ -333,10 +333,8 @@ internal sealed class TimingMonitorView
         PreparedUi? prepared = null;
         try
         {
-            using Stream stream = Assembly.GetExecutingAssembly().GetManifestResourceStream("Gubb.LiveDashboard.timing-monitor.gubb")
-                ?? throw new InvalidOperationException("The embedded timing monitor UI resource is missing.");
-            CompiledUiDescription description = CompiledUiCodec.Read(stream);
-            prepared = CompiledUiLoader.PrepareForRoot(_root, description);
+            prepared = CompiledUiLoader.PrepareForRoot(_root, "timing-monitor.gubb",
+                assembly: typeof(TimingMonitorView).Assembly);
             _root.SetThemeStyleSheets([SuppliedThemes.GubbLight]);
             _root.SetStyleSheets([prepared.StyleSheet]);
             _root.AddChild(prepared.Instance);

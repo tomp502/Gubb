@@ -26,7 +26,7 @@
   <ItemGroup>
     <PackageReference Include="Gubb.Windows" Version="[0.8.2]" Condition="'$(GubbStarterPlatform)' == 'Win32'" />
     <PackageReference Include="Gubb.Linux" Version="[0.8.2]" Condition="'$(GubbStarterPlatform)' == 'Linux'" />
-    <GubbForm Include="Forms/Counter/Form.html" OutputFile="CounterForm.gubb" ResourceName="GubbStarter.TwoForm.Counter.gubb" ControlsClass="Gubb.Starter.TwoForm.CounterControls" />
-    <GubbForm Include="Forms/Status/Form.html" OutputFile="StatusForm.gubb" ResourceName="GubbStarter.TwoForm.Status.gubb" ControlsClass="Gubb.Starter.TwoForm.StatusControls" />
+    <GubbForm Include="Forms/Counter/Form.html" OutputFile="CounterForm.gubb" ResourceName="CounterForm.gubb" ControlsClass="Gubb.Starter.TwoForm.CounterControls" />
+    <GubbForm Include="Forms/Status/Form.html" OutputFile="StatusForm.gubb" ResourceName="StatusForm.gubb" ControlsClass="Gubb.Starter.TwoForm.StatusControls" />
   </ItemGroup>
 </Project>

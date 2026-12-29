@@ -29,20 +29,20 @@
 
   <ItemGroup Condition="'$(GubbUsePackages)' == 'true' and '$(GubbPlatform)' == 'Win32'">
     <PackageReference Include="Gubb.Windows" Version="[$(GubbPackageVersion)]" />
-    <GubbForm Include="Form.html" OutputFile="Form.gubb" ResourceName="Gubb.HelloWorld.Form.gubb" />
+    <GubbForm Include="Form.html" />
   </ItemGroup>
   <ItemGroup Condition="'$(GubbUsePackages)' == 'true' and '$(GubbPlatform)' == 'Linux'">
     <PackageReference Include="Gubb.Linux" Version="[$(GubbPackageVersion)]" />
-    <GubbForm Include="Form.html" OutputFile="Form.gubb" ResourceName="Gubb.HelloWorld.Form.gubb" />
+    <GubbForm Include="Form.html" />
   </ItemGroup>
 
   <ItemGroup Condition="'$(GubbUsePackages)' != 'true' and '$(GubbPlatform)' == 'Win32'">
     <ProjectReference Include="../../src/Gubb.Hosting.Desktop.Win32/Gubb.Hosting.Desktop.Win32.csproj" />
-    <GubbStarterForm Include="Form.html" OutputFile="Form.gubb" ResourceName="Gubb.HelloWorld.Form.gubb" />
+    <GubbStarterForm Include="Form.html" OutputFile="Form.gubb" ResourceName="Form.gubb" />
   </ItemGroup>
   <ItemGroup Condition="'$(GubbUsePackages)' != 'true' and '$(GubbPlatform)' == 'Linux'">
     <ProjectReference Include="../../src/Gubb.Hosting.Desktop.Linux/Gubb.Hosting.Desktop.Linux.csproj" />
-    <GubbStarterForm Include="Form.html" OutputFile="Form.gubb" ResourceName="Gubb.HelloWorld.Form.gubb" />
+    <GubbStarterForm Include="Form.html" OutputFile="Form.gubb" ResourceName="Form.gubb" />
   </ItemGroup>
 
   <Import Project="../Shared/Gubb.SourceForms.targets" Condition="'$(GubbUsePackages)' != 'true'" />

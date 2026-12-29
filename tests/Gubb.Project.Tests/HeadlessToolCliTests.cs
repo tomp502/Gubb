@@ -17,13 +17,13 @@ public sealed partial class HeadlessToolCliTests
 {
     internal static readonly (string Project, string Html, string Css, string Compiled, string Assembly, string Resource)[] TrackedApplicationAssets =
     [
-        ("Calculator", "calculator.html", "calculator.css", "calculator.gubb", "Gubb.Calculator", "Gubb.Calculator.calculator.gubb"),
+        ("Calculator", "calculator.html", "calculator.css", "calculator.gubb", "Gubb.Calculator", "calculator.gubb"),
         ("Calculator", "calculator-instrument.html", "calculator-instrument.css", "calculator-instrument.gubb", "Gubb.Calculator", "Gubb.Calculator.calculator-instrument.gubb"),
-        ("Paint", "paint.html", "paint.css", "paint.gubb", "Gubb.Paint", "Gubb.Paint.paint.gubb"),
-        ("JobsDesk", "jobs-desk.html", "jobs-desk.css", "jobs-desk.gubb", "Gubb.JobsDesk", "Gubb.JobsDesk.jobs-desk.gubb"),
-        ("LiveDashboard", "dashboard.html", "dashboard.css", "dashboard.gubb", "Gubb.LiveDashboard", "Gubb.LiveDashboard.dashboard.gubb"),
-        ("LiveDashboard", "benchmark-panel.html", "benchmark-panel.css", "benchmark-panel.gubb", "Gubb.LiveDashboard", "Gubb.LiveDashboard.benchmark-panel.gubb"),
-        ("LiveDashboard", "timing-monitor.html", "timing-monitor.css", "timing-monitor.gubb", "Gubb.LiveDashboard", "Gubb.LiveDashboard.timing-monitor.gubb")
+        ("Paint", "paint.html", "paint.css", "paint.gubb", "Gubb.Paint", "paint.gubb"),
+        ("JobsDesk", "jobs-desk.html", "jobs-desk.css", "jobs-desk.gubb", "Gubb.JobsDesk", "jobs-desk.gubb"),
+        ("LiveDashboard", "dashboard.html", "dashboard.css", "dashboard.gubb", "Gubb.LiveDashboard", "dashboard.gubb"),
+        ("LiveDashboard", "benchmark-panel.html", "benchmark-panel.css", "benchmark-panel.gubb", "Gubb.LiveDashboard", "benchmark-panel.gubb"),
+        ("LiveDashboard", "timing-monitor.html", "timing-monitor.css", "timing-monitor.gubb", "Gubb.LiveDashboard", "timing-monitor.gubb")
     ];
 
     [Test]

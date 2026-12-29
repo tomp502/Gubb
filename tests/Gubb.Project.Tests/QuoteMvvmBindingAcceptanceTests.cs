@@ -27,7 +27,7 @@ public sealed class QuoteMvvmBindingAcceptanceTests
     public void SetUp()
     {
         _assembly = Assembly.Load("Gubb.QuoteForm.Mvvm");
-        using Stream stream = _assembly.GetManifestResourceStream("Gubb.QuoteForm.Mvvm.QuoteForm.gubb")
+        using Stream stream = _assembly.GetManifestResourceStream("QuoteForm.gubb")
             ?? throw new AssertionException("The QuoteForm sample did not embed its compiled form.");
         _prepared = CompiledUiLoader.Prepare(CompiledUiCodec.Read(stream));
         UiInstance fields = _prepared.Instance.FindAll<UiInstance>("quote-fields").Single();

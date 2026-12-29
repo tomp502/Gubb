@@ -45,19 +45,19 @@ public sealed class TwoFormStarterPublishAcceptanceTests
             "outputs resolve to the same path");
 
         SetFormMetadata(projectFile, "Forms/Status/Form.html", "OutputFile", "StatusForm.gubb");
-        SetFormMetadata(projectFile, "Forms/Status/Form.html", "ResourceName", "GubbStarter.TwoForm.Counter.gubb");
+        SetFormMetadata(projectFile, "Forms/Status/Form.html", "ResourceName", "CounterForm.gubb");
         await AssertFailurePreservesAsync(
             projectDirectory, projectFile, platform, packageCache, outputPaths, knownGood,
-            "Duplicate embedded resource name 'GubbStarter.TwoForm.Counter.gubb'");
+            "Duplicate embedded resource name 'CounterForm.gubb'");
 
-        SetFormMetadata(projectFile, "Forms/Status/Form.html", "ResourceName", "GubbStarter.TwoForm.Status.gubb");
+        SetFormMetadata(projectFile, "Forms/Status/Form.html", "ResourceName", "StatusForm.gubb");
         ProcessResult recoveredBuild = await RunBuildOrPublishAsync(projectDirectory, projectFile, platform, packageCache, "Build");
         Assert.That(recoveredBuild.ExitCode, Is.Zero, recoveredBuild.Output);
         ProcessResult recoveredPublish = await RunBuildOrPublishAsync(projectDirectory, projectFile, platform, packageCache, "Publish");
         Assert.That(recoveredPublish.ExitCode, Is.Zero, recoveredPublish.Output);
 
-        VerifyManifestResource(assemblyPath, "GubbStarter.TwoForm.Counter.gubb", outputPaths[0]);
-        VerifyManifestResource(assemblyPath, "GubbStarter.TwoForm.Status.gubb", outputPaths[1]);
+        VerifyManifestResource(assemblyPath, "CounterForm.gubb", outputPaths[0]);
+        VerifyManifestResource(assemblyPath, "StatusForm.gubb", outputPaths[1]);
     }
 
     private static async Task AssertFailurePreservesAsync(string directory, string projectFile,

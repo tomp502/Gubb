@@ -43,7 +43,7 @@
           Command="$(_GubbQuoteFormCompiler) compile-html &quot;$(GubbQuoteFormDirectory)$(GubbQuoteFormEntry)&quot; &quot;$(_GubbQuoteFormOutput)&quot; --no-source-map --project-root &quot;$(GubbQuoteFormDirectory).&quot; $(_GubbQuoteFormBindingArgs)" />
 
     <ItemGroup>
-      <EmbeddedResource Include="$(_GubbQuoteFormOutput)" LogicalName="$(RootNamespace).QuoteForm.gubb" />
+      <EmbeddedResource Include="$(_GubbQuoteFormOutput)" LogicalName="QuoteForm.gubb" />
       <Compile Include="$(_GubbQuoteFormBindingFile)" Condition="'$(GubbQuoteFormBindingClass)' != ''" />
     </ItemGroup>
   </Target>

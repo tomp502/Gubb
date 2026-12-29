@@ -13,7 +13,7 @@ internal sealed class BackgroundWorkForm : UiForm
     private long _nextRequestId;
 
     internal BackgroundWorkForm()
-        : base("Gubb.BackgroundWork.Consumer.BackgroundWork.gubb",
+        : base("BackgroundWork.gubb",
             new UiWindowOptions("Background work", 560, 520))
     {
     }

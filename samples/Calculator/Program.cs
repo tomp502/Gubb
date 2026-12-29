@@ -15,7 +15,7 @@ internal static class Program
     [STAThread]
     private static int Main(string[] args)
     {
-        return Run(args, typeof(Program).Assembly, "Gubb.Calculator.calculator.gubb", "html");
+        return Run(args, typeof(Program).Assembly, "calculator.gubb", "html");
     }
 
     internal static int Run(string[] args, Assembly formAssembly, string resourceName, string authoredUiName)
@@ -47,9 +47,6 @@ internal static class Program
         try
         {
             root = new UiRoot();
-            using Stream stream = formAssembly.GetManifestResourceStream(resourceName)
-                ?? throw new InvalidOperationException("The embedded compiled calculator UI resource is missing.");
-            CompiledUiDescription description = CompiledUiCodec.Read(stream);
             Assembly calculatorAssembly = typeof(Program).Assembly;
             using Stream instrumentStyleStream = calculatorAssembly.GetManifestResourceStream("Gubb.Calculator.calculator-instrument.gubb")
                 ?? throw new InvalidOperationException("The embedded compiled Calculator instrument style resource is missing.");
@@ -71,6 +68,9 @@ internal static class Program
             StyleSheet calculatorStyleSheet;
             if (useCSharpUi)
             {
+                using Stream stream = formAssembly.GetManifestResourceStream(resourceName)
+                    ?? throw new InvalidOperationException("The embedded compiled calculator UI resource is missing.");
+                CompiledUiDescription description = CompiledUiCodec.Read(stream);
                 calculatorStyleSheet = CompiledUiLoader.LoadStyleSheet(description);
                 unattachedCSharpInstance = CalculatorForm.Create(handlers);
                 unattachedCSharpInstance.Id = description.Nodes[description.RootNodeIndex].Id;
@@ -78,7 +78,7 @@ internal static class Program
             }
             else
             {
-                prepared = CompiledUiLoader.PrepareForRoot(root, description, handlers);
+                prepared = CompiledUiLoader.PrepareForRoot(root, resourceName, handlers, assembly: formAssembly);
                 calculatorInstance = prepared.Instance;
                 calculatorStyleSheet = prepared.StyleSheet;
             }

@@ -13,7 +13,7 @@ dotnet run --project samples/ProjectWorkbench
 dotnet run --project samples/ProjectWorkbench -- --native-folder-picker
 ```
 
-To embed a different compiled form, pass `GubbWorkbenchFormResource` to build or publish. The supplied path must exist; a compiled `.gubb` file is embedded as `Gubb.ProjectWorkbench.workbench.gubb` and bypasses normal source compilation. The Designer's Workbench Run uses the same property for its private `workbench.run.json` snapshot, which is embedded under a separate private name instead of the form resource. With no override, the project compiles `workbench.html` and `workbench.css` during the build.
+To embed a different compiled form, pass `GubbWorkbenchFormResource` to build or publish. The supplied path must exist; a compiled `.gubb` file is embedded as `workbench.gubb` and bypasses normal source compilation. The Designer's Workbench Run uses the same property for its private `workbench.run.json` snapshot, which is embedded under a separate private name instead of the form resource. With no override, the project compiles `workbench.html` and `workbench.css` during the build.
 
 For a matched package build, add `-p:GubbUsePackages=true -p:GubbPackageVersion=<version>` before any `--` application arguments. Replace `<version>` with the SDK package version.
 The default **Open Folder** action uses Gubb's folder chooser. `--native-folder-picker` asks the selected host for its folder chooser. A host may report that provider as unsupported.

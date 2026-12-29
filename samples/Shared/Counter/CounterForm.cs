@@ -18,9 +18,9 @@ internal sealed class CounterForm : UiForm
 
     private static string ResourceName(CounterAuthoring authoring) => authoring switch
     {
-        CounterAuthoring.Html => "Gubb.Counter.CounterForm.gubb",
-        CounterAuthoring.Xaml => "Gubb.Counter.CounterForm.Xaml.gubb",
-        CounterAuthoring.Mixed => "Gubb.Counter.CounterForm.Mixed.gubb",
+        CounterAuthoring.Html => "CounterForm.gubb",
+        CounterAuthoring.Xaml => "CounterForm.Xaml.gubb",
+        CounterAuthoring.Mixed => "CounterForm.Mixed.gubb",
         _ => throw new ArgumentOutOfRangeException(nameof(authoring))
     };
 

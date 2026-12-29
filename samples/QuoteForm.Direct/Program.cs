@@ -6,7 +6,7 @@ namespace Gubb.QuoteForm.Direct;
 
 internal sealed class QuoteForm : UiForm
 {
-    internal QuoteForm() : base("Gubb.QuoteForm.Direct.QuoteForm.gubb", new UiWindowOptions("Quote form — Direct", 420, 340)) { }
+    internal QuoteForm() : base("QuoteForm.gubb", new UiWindowOptions("Quote form — Direct", 420, 340)) { }
 
     protected override void OnLoad(UiWindow window)
     {

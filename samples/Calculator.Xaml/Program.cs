@@ -7,5 +7,5 @@ internal static class Program
 {
     [STAThread]
     private static int Main(string[] args) =>
-        Gubb.Calculator.Program.Run(args, Assembly.GetExecutingAssembly(), "Gubb.Calculator.Xaml.calculator.gubb", "xaml");
+        Gubb.Calculator.Program.Run(args, Assembly.GetExecutingAssembly(), "calculator.gubb", "xaml");
 }

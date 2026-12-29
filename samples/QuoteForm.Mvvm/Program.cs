@@ -5,7 +5,7 @@ namespace Gubb.QuoteForm.Mvvm;
 
 internal sealed class QuoteForm : UiForm
 {
-    internal QuoteForm() : base("Gubb.QuoteForm.Mvvm.QuoteForm.gubb", new UiWindowOptions("Quote form — MVVM", 420, 340)) { }
+    internal QuoteForm() : base("QuoteForm.gubb", new UiWindowOptions("Quote form — MVVM", 420, 340)) { }
 
     protected override void OnLoad(UiWindow window)
     {

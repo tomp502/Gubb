@@ -35,7 +35,7 @@ namespace Gubb.Project.Tests;
 [TestFixture]
 public sealed partial class ShippingBillingBindingAcceptanceTests
 {
-    private const string ResourceName = "ShippingBilling.Binding.Form.gubb";
+    private const string ResourceName = "Form.gubb";
     private const string SampleNamespace = "ShippingBilling.Binding";
     private const string InteractionResourceName = "HostedInteraction.Form.gubb";
     private static readonly Lazy<Assembly> SampleAssembly = new(CompileSample);

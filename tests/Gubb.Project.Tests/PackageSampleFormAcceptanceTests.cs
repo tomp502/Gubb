@@ -28,7 +28,7 @@ public sealed class PackageSampleFormAcceptanceTests
     public void Starter_sample_loads_increments_and_closes_its_actual_form()
     {
         Assembly assembly = CompileSample("GubbStarterSample", "Gubb.Starter",
-            ["StarterForm.cs"], [("Form.html", "GubbStarter.Form.gubb", "Gubb.Starter.StarterControls")]);
+            ["StarterForm.cs"], [("Form.html", "Form.gubb", "Gubb.Starter.StarterControls")]);
         UiForm form = CreateForm(assembly, "Gubb.Starter.StarterForm");
 
         ShippingBillingBindingAcceptanceTests.RunActualForm(form, window =>
@@ -49,8 +49,8 @@ public sealed class PackageSampleFormAcceptanceTests
     {
         Assembly assembly = CompileSample("GubbStarterTwoFormSample", "Gubb.Starter.TwoForm",
             ["CounterForm.cs", "StatusForm.cs"],
-            [("Forms/Counter/Form.html", "GubbStarter.TwoForm.Counter.gubb", "Gubb.Starter.TwoForm.CounterControls"),
-             ("Forms/Status/Form.html", "GubbStarter.TwoForm.Status.gubb", "Gubb.Starter.TwoForm.StatusControls")]);
+            [("Forms/Counter/Form.html", "CounterForm.gubb", "Gubb.Starter.TwoForm.CounterControls"),
+             ("Forms/Status/Form.html", "StatusForm.gubb", "Gubb.Starter.TwoForm.StatusControls")]);
         UiForm form = CreateForm(assembly, "Gubb.Starter.TwoForm.CounterForm");
 
         ShippingBillingBindingAcceptanceTests.RunActualForm(form, (window, _) =>
@@ -323,7 +323,7 @@ public sealed class PackageSampleFormAcceptanceTests
     {
         Assembly assembly = CompileSample("GubbBackgroundWorkConsumerSample", "BackgroundWork.Consumer",
             ["BackgroundWorkForm.cs"],
-            [("BackgroundWork.html", "Gubb.BackgroundWork.Consumer.BackgroundWork.gubb",
+            [("BackgroundWork.html", "BackgroundWork.gubb",
                 "Gubb.BackgroundWork.Consumer.BackgroundWorkControls")]);
         UiForm form = CreateForm(assembly, "Gubb.BackgroundWork.Consumer.BackgroundWorkForm");
 

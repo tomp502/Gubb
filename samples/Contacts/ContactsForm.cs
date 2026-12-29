@@ -23,7 +23,7 @@ internal sealed partial class Contact(string name, string email, string telephon
 
 internal sealed class ContactsForm : UiForm
 {
-    internal ContactsForm() : base("Gubb.Contacts.Form.gubb", new UiWindowOptions("Contacts", 900, 620)) { }
+    internal ContactsForm() : base("Form.gubb", new UiWindowOptions("Contacts", 900, 620)) { }
 
     protected override void OnLoad(UiWindow window)
     {
@@ -114,7 +114,7 @@ internal sealed partial class ContactsViewModel
 }
 
 internal sealed class ContactEditForm(Contact contact, ContactsAppearance appearance)
-    : UiForm("Gubb.Contacts.EditForm.gubb", new UiWindowOptions("Edit contact", 360, 340))
+    : UiForm("EditForm.gubb", new UiWindowOptions("Edit contact", 360, 340))
 {
     protected override void OnLoad(UiWindow window)
     {

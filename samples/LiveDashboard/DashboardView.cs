@@ -1,4 +1,3 @@
-using System.Reflection;
 using Gubb.Compilation;
 using Gubb.Controls;
 using Gubb.Drawing;
@@ -26,16 +25,14 @@ internal sealed class DashboardView : IDisposable
         PreparedUi? prepared = null;
         try
         {
-            using Stream stream = Assembly.GetExecutingAssembly().GetManifestResourceStream("Gubb.LiveDashboard.dashboard.gubb")
-                ?? throw new InvalidOperationException("The embedded Live Dashboard UI resource is missing.");
-            CompiledUiDescription description = CompiledUiCodec.Read(stream);
             var handlers = new Dictionary<string, EventHandler>(StringComparer.Ordinal)
             {
                 ["open-benchmark-panel"] = (_, _) => _benchmarkRequested?.Invoke(),
                 ["open-timing-monitor"] = (_, _) => _timingMonitorRequested?.Invoke(),
                 ["pause-source-ui"] = (_, _) => _sourcePauseRequested?.Invoke()
             };
-            prepared = CompiledUiLoader.PrepareForRoot(_root, description, handlers);
+            prepared = CompiledUiLoader.PrepareForRoot(_root, "dashboard.gubb", handlers,
+                assembly: typeof(DashboardView).Assembly);
             _prepared = prepared;
             _root.SetThemeStyleSheets([SuppliedThemes.GubbLight]);
             _root.SetStyleSheets([prepared.StyleSheet]);

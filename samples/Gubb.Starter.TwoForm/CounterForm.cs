@@ -9,7 +9,7 @@ internal sealed class CounterForm : UiForm
     private readonly OwnerCloseAttempts _ownerCloseAttempts = new();
 
     internal CounterForm()
-        : base("GubbStarter.TwoForm.Counter.gubb", new UiWindowOptions("Counter form", 680, 500))
+        : base("CounterForm.gubb", new UiWindowOptions("Counter form", 680, 500))
     {
     }
 

@@ -1,4 +1,3 @@
-using System.Reflection;
 using Gubb.Compilation;
 using Gubb.Controls;
 using Gubb.Themes;
@@ -42,14 +41,12 @@ internal sealed class BenchmarkPanelView : IDisposable
         PreparedUi? prepared = null;
         try
         {
-            using Stream stream = Assembly.GetExecutingAssembly().GetManifestResourceStream("Gubb.LiveDashboard.benchmark-panel.gubb")
-                ?? throw new InvalidOperationException("The embedded benchmark panel UI resource is missing.");
-            CompiledUiDescription description = CompiledUiCodec.Read(stream);
             var handlers = new Dictionary<string, EventHandler>(StringComparer.Ordinal)
             {
                 ["start-benchmark"] = (_, _) => _startRequested?.Invoke(Scenario, MotionEnabled, FlashesEnabled, UpdateMode)
             };
-            prepared = CompiledUiLoader.PrepareForRoot(_root, description, handlers);
+            prepared = CompiledUiLoader.PrepareForRoot(_root, "benchmark-panel.gubb", handlers,
+                assembly: typeof(BenchmarkPanelView).Assembly);
             _prepared = prepared;
             _root.SetThemeStyleSheets([SuppliedThemes.GubbLight]);
             _root.SetStyleSheets([prepared.StyleSheet]);

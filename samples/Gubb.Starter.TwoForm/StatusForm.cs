@@ -13,7 +13,7 @@ internal sealed class StatusForm : UiForm
 
     internal StatusForm(UiWindow? owner = null, OwnerCloseAttempts? ownerCloseAttempts = null,
         Action? ownerVetoedClose = null, bool failOnLoad = false)
-        : base("GubbStarter.TwoForm.Status.gubb", new UiWindowOptions("Status form", 420, 260, owner))
+        : base("StatusForm.gubb", new UiWindowOptions("Status form", 420, 260, owner))
     {
         _ownerCloseAttempts = ownerCloseAttempts;
         _ownerCloseGeneration = ownerCloseAttempts?.Generation ?? 0;

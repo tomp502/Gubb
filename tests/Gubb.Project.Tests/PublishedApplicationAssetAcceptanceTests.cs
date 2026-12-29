@@ -69,7 +69,7 @@ public sealed class PublishedApplicationAssetAcceptanceTests
             {
                 using var assemblyBytes = new MemoryStream(File.ReadAllBytes(publishedAssembly));
                 Assembly assembly = context.LoadFromStream(assemblyBytes);
-                const string resourceName = "Gubb.ProjectWorkbench.workbench.gubb";
+                const string resourceName = "workbench.gubb";
                 Assert.That(assembly.GetManifestResourceNames().Count(name => name == resourceName), Is.EqualTo(1));
                 using Stream resource = assembly.GetManifestResourceStream(resourceName)
                     ?? throw new AssertionException($"Missing resource '{resourceName}'.");

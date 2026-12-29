@@ -112,8 +112,8 @@ public sealed class SampleFormAcceptanceTests
         });
     }
 
-    [TestCase("Xaml", 140d, "Gubb.Counter.CounterForm.Xaml.gubb")]
-    [TestCase("Mixed", 150d, "Gubb.Counter.CounterForm.Mixed.gubb")]
+    [TestCase("Xaml", 140d, "CounterForm.Xaml.gubb")]
+    [TestCase("Mixed", 150d, "CounterForm.Mixed.gubb")]
     public void Counter_xaml_and_mixed_forms_load_bind_and_increment(string authoring, double expectedButtonWidth,
         string expectedResourceName)
     {

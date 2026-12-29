@@ -25,7 +25,7 @@ public sealed class QuoteQtBindingAcceptanceTests
     public void SetUp()
     {
         _assembly = Assembly.Load("Gubb.QuoteForm.Qt");
-        using Stream stream = _assembly.GetManifestResourceStream("Gubb.QuoteForm.Qt.QuoteForm.gubb")
+        using Stream stream = _assembly.GetManifestResourceStream("QuoteForm.gubb")
             ?? throw new AssertionException("The Qt Quote form did not embed its compiled form.");
         _prepared = CompiledUiLoader.Prepare(CompiledUiCodec.Read(stream));
         _quantity = _prepared.Instance.Find<TextBox>("quantity")!;

@@ -98,7 +98,7 @@ internal sealed class QuoteController : IDisposable
 
 internal sealed class QuoteForm : UiForm
 {
-    internal QuoteForm() : base("Gubb.QuoteForm.Mvc.QuoteForm.gubb", new UiWindowOptions("Quote form — MVC", 420, 340)) { }
+    internal QuoteForm() : base("QuoteForm.gubb", new UiWindowOptions("Quote form — MVC", 420, 340)) { }
 
     protected override void OnLoad(UiWindow window)
     {

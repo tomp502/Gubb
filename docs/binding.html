@@ -233,7 +233,7 @@ internal sealed partial class OrderModel
 &lt;ItemGroup&gt;
   &lt;GubbStarterForm Include="Form.html"
                    OutputFile="Form.gubb"
-                   ResourceName="ShippingBilling.Binding.Form.gubb"
+                   ResourceName="Form.gubb"
                    BindingClass="ShippingBilling.Binding.FormView" /&gt;
 &lt;/ItemGroup&gt;</code></pre>
 <p>For an explicit package-only copy, set <code>GubbUsePackages=true</code>. This replaces the source references and shared import with the platform package and its form item:</p>
@@ -243,8 +243,6 @@ internal sealed partial class OrderModel
 &lt;ItemGroup&gt;
   &lt;PackageReference Include="Gubb.Windows" Version="[$(GubbPackageVersion)]" /&gt;
   &lt;GubbForm Include="Form.html"
-             OutputFile="Form.gubb"
-             ResourceName="ShippingBilling.Binding.Form.gubb"
              BindingClass="ShippingBilling.Binding.FormView" /&gt;
 &lt;/ItemGroup&gt;</code></pre>
 <p>For Linux use <code>Gubb.Linux</code>. The feed must contain the selected SDK version. Choose a version that supports these declarations. Build the form and the generated helper together. Until the app calls <code>FormView.Bind</code> or <code>FormView.BindReplaceable</code>, the controls have no connection to the model.</p>

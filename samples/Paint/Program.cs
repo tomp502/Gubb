@@ -1,4 +1,3 @@
-using System.Reflection;
 using Gubb.Compilation;
 using Gubb.Controls;
 using Gubb.Drawing;
@@ -190,9 +189,6 @@ internal sealed class PaintApplication : IDisposable
         PaletteEntry[]? palette = null;
         try
         {
-            using Stream stream = Assembly.GetExecutingAssembly().GetManifestResourceStream("Gubb.Paint.paint.gubb")
-                ?? throw new InvalidOperationException("The embedded compiled Paint UI resource is missing.");
-            CompiledUiDescription description = CompiledUiCodec.Read(stream);
             var handlers = new Dictionary<string, EventHandler>(StringComparer.Ordinal)
             {
                 ["select-pencil"] = (_, _) => { _tool = PaintTool.Pencil; RefreshSelection(); },
@@ -200,7 +196,8 @@ internal sealed class PaintApplication : IDisposable
                 ["clear-canvas"] = (_, _) => ClearCanvas(),
                 ["save-bmp"] = (_, _) => SaveCanvas()
             };
-            prepared = CompiledUiLoader.PrepareForRoot(_root, description, handlers);
+            prepared = CompiledUiLoader.PrepareForRoot(_root, "paint.gubb", handlers,
+                assembly: typeof(PaintApplication).Assembly);
             _prepared = prepared;
             _root.SetThemeStyleSheets([SuppliedThemes.GubbLight]);
             _root.SetStyleSheets([prepared.StyleSheet]);

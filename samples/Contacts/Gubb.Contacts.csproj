@@ -46,14 +46,14 @@
     <ProjectReference Include="../../tools/Gubb.Notifications.Generator/Gubb.Notifications.Generator.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
   </ItemGroup>
   <ItemGroup Condition="'$(GubbUsePackages)' == 'true'">
-    <GubbForm Include="Form.html" OutputFile="Form.gubb" ResourceName="Gubb.Contacts.Form.gubb" BindingClass="Gubb.Contacts.ContactsFormView" ControlsClass="Gubb.Contacts.ContactsControls" />
-    <GubbForm Include="EditForm.html" OutputFile="EditForm.gubb" ResourceName="Gubb.Contacts.EditForm.gubb" BindingClass="Gubb.Contacts.EditFormView" ControlsClass="Gubb.Contacts.EditFormControls" />
-    <GubbForm Include="ContactCard.html" OutputFile="ContactCard.gubb" ResourceName="Gubb.Contacts.ContactCard.gubb" />
+    <GubbForm Include="Form.html" BindingClass="Gubb.Contacts.ContactsFormView" ControlsClass="Gubb.Contacts.ContactsControls" />
+    <GubbForm Include="EditForm.html" BindingClass="Gubb.Contacts.EditFormView" ControlsClass="Gubb.Contacts.EditFormControls" />
+    <GubbForm Include="ContactCard.html" />
   </ItemGroup>
   <ItemGroup Condition="'$(GubbUsePackages)' != 'true'">
-    <GubbStarterForm Include="Form.html" OutputFile="Form.gubb" ResourceName="Gubb.Contacts.Form.gubb" BindingClass="Gubb.Contacts.ContactsFormView" ControlsClass="Gubb.Contacts.ContactsControls" />
-    <GubbStarterForm Include="EditForm.html" OutputFile="EditForm.gubb" ResourceName="Gubb.Contacts.EditForm.gubb" BindingClass="Gubb.Contacts.EditFormView" ControlsClass="Gubb.Contacts.EditFormControls" />
-    <GubbStarterForm Include="ContactCard.html" OutputFile="ContactCard.gubb" ResourceName="Gubb.Contacts.ContactCard.gubb" />
+    <GubbStarterForm Include="Form.html" OutputFile="Form.gubb" ResourceName="Form.gubb" BindingClass="Gubb.Contacts.ContactsFormView" ControlsClass="Gubb.Contacts.ContactsControls" />
+    <GubbStarterForm Include="EditForm.html" OutputFile="EditForm.gubb" ResourceName="EditForm.gubb" BindingClass="Gubb.Contacts.EditFormView" ControlsClass="Gubb.Contacts.EditFormControls" />
+    <GubbStarterForm Include="ContactCard.html" OutputFile="ContactCard.gubb" ResourceName="ContactCard.gubb" />
   </ItemGroup>
   <Import Project="../Shared/Gubb.SourceForms.targets" Condition="'$(GubbUsePackages)' != 'true'" />
 </Project>

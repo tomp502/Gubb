@@ -130,7 +130,7 @@ internal static class Program
         Assembly assembly = Assembly.GetExecutingAssembly();
         using Stream? snapshot = assembly.GetManifestResourceStream("Gubb.ProjectWorkbench.private-run.json");
         if (snapshot is null) return null;
-        if (assembly.GetManifestResourceInfo("Gubb.ProjectWorkbench.workbench.gubb") is not null)
+        if (assembly.GetManifestResourceInfo("workbench.gubb") is not null)
             throw new InvalidDataException("The published Project Workbench contains both a private Run snapshot and a standalone form.");
         return PrivateRunSnapshot.Read(snapshot);
     }
@@ -184,18 +184,7 @@ internal sealed class ProjectWorkbenchView : IDisposable
         _testFixtureRoot = testFixtureRoot;
         _nativeFolderPicker = nativeFolderPicker;
         _lastSampleFile = preferences.SampleFile;
-        CompiledUiDescription description;
-        if (runSnapshot is null)
-        {
-            using Stream stream = Assembly.GetExecutingAssembly().GetManifestResourceStream("Gubb.ProjectWorkbench.workbench.gubb")
-                ?? throw new InvalidOperationException("The embedded compiled Project Workbench UI resource is missing.");
-            description = CompiledUiCodec.Read(stream);
-        }
-        else
-        {
-            description = PrivateRunSnapshot.ReadCompiledDescription(runSnapshot.CompiledUi);
-        }
-        _prepared = CompiledUiLoader.PrepareForRoot(_root, description, new Dictionary<string, EventHandler>(StringComparer.Ordinal)
+        var handlers = new Dictionary<string, EventHandler>(StringComparer.Ordinal)
         {
             ["open-folder"] = (_, _) => OpenFolder(),
             ["open-sample"] = (_, _) => OpenSample(),
@@ -205,7 +194,12 @@ internal sealed class ProjectWorkbenchView : IDisposable
             ["find-next"] = (_, _) => FindNext(),
             ["find-previous"] = (_, _) => FindPrevious(),
             ["find-close"] = (_, _) => CloseFind(returnFocus: true)
-        });
+        };
+        _prepared = runSnapshot is null
+            ? CompiledUiLoader.PrepareForRoot(_root, "workbench.gubb", handlers,
+                assembly: typeof(ProjectWorkbenchView).Assembly)
+            : CompiledUiLoader.PrepareForRoot(_root,
+                PrivateRunSnapshot.ReadCompiledDescription(runSnapshot.CompiledUi), handlers);
         try
         {
             _root.SetThemeStyleSheets(runSnapshot?.BuildAppThemeSheets() ?? [SuppliedThemes.GubbLight]);

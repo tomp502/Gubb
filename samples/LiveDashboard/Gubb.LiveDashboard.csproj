@@ -31,14 +31,14 @@
     <PackageReference Include="Gubb.Linux" Version="[$(GubbPackageVersion)]" />
   </ItemGroup>
   <ItemGroup Condition="'$(GubbUsePackages)' == 'true'">
-    <GubbForm Include="dashboard.html" OutputFile="dashboard.gubb" ResourceName="Gubb.LiveDashboard.dashboard.gubb" ControlsClass="Gubb.LiveDashboard.DashboardControls" />
-    <GubbForm Include="benchmark-panel.html" OutputFile="benchmark-panel.gubb" ResourceName="Gubb.LiveDashboard.benchmark-panel.gubb" ControlsClass="Gubb.LiveDashboard.BenchmarkPanelControls" />
-    <GubbForm Include="timing-monitor.html" OutputFile="timing-monitor.gubb" ResourceName="Gubb.LiveDashboard.timing-monitor.gubb" ControlsClass="Gubb.LiveDashboard.TimingMonitorControls" />
+    <GubbForm Include="dashboard.html" ControlsClass="Gubb.LiveDashboard.DashboardControls" />
+    <GubbForm Include="benchmark-panel.html" ControlsClass="Gubb.LiveDashboard.BenchmarkPanelControls" />
+    <GubbForm Include="timing-monitor.html" ControlsClass="Gubb.LiveDashboard.TimingMonitorControls" />
   </ItemGroup>
   <ItemGroup Condition="'$(GubbUsePackages)' != 'true'">
-    <GubbStarterForm Include="dashboard.html" OutputFile="dashboard.gubb" ResourceName="Gubb.LiveDashboard.dashboard.gubb" ControlsClass="Gubb.LiveDashboard.DashboardControls" />
-    <GubbStarterForm Include="benchmark-panel.html" OutputFile="benchmark-panel.gubb" ResourceName="Gubb.LiveDashboard.benchmark-panel.gubb" ControlsClass="Gubb.LiveDashboard.BenchmarkPanelControls" />
-    <GubbStarterForm Include="timing-monitor.html" OutputFile="timing-monitor.gubb" ResourceName="Gubb.LiveDashboard.timing-monitor.gubb" ControlsClass="Gubb.LiveDashboard.TimingMonitorControls" />
+    <GubbStarterForm Include="dashboard.html" OutputFile="dashboard.gubb" ResourceName="dashboard.gubb" ControlsClass="Gubb.LiveDashboard.DashboardControls" />
+    <GubbStarterForm Include="benchmark-panel.html" OutputFile="benchmark-panel.gubb" ResourceName="benchmark-panel.gubb" ControlsClass="Gubb.LiveDashboard.BenchmarkPanelControls" />
+    <GubbStarterForm Include="timing-monitor.html" OutputFile="timing-monitor.gubb" ResourceName="timing-monitor.gubb" ControlsClass="Gubb.LiveDashboard.TimingMonitorControls" />
     <ProjectReference Include="../../src/Gubb/Gubb.csproj" />
     <ProjectReference Include="../../src/Gubb.Hosting/Gubb.Hosting.csproj" />
     <ProjectReference Include="../../src/Gubb.Hosting.Vulkan/Gubb.Hosting.Vulkan.csproj" />

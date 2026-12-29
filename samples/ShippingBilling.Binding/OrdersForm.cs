@@ -5,7 +5,7 @@ using Gubb.Ui;
 namespace ShippingBilling.Binding;
 
 internal sealed class OrdersForm(string? northPhoto, string? southPhoto)
-    : UiForm("ShippingBilling.Binding.Orders.gubb", new UiWindowOptions("Orders", 960, 540))
+    : UiForm("Orders.gubb", new UiWindowOptions("Orders", 960, 540))
 {
     protected override void OnLoad(UiWindow window)
     {
