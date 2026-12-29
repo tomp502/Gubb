@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### Samples and HTML authoring
+
+- Updated copied examples to use current stock tags such as `gubb-tab-view`, `gubb-tree-view` and `gubb-numeric-up-down`, replacing the older TabView, TreeView and NumericUpDown `data-gubb-*` wrappers. Use `on-click` for a handler key or `bind-command` on a button for a model command.
+- `QuoteFormView`, `JobsDeskFormView` and `OrdersView` show generated model binding. Markup `bind-value` is two-way and `bind-value.one-way` keeps edits local; XAML uses `BindValue`/`BindValue.OneWay`, and Qt uses `gubbBindValue`/`gubbOneWayValue`. The October HTML support tables remain dated snapshots.
+
 ## 0.8.2 — 2026-12-26
 
 ### Building applications
