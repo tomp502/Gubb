@@ -18,6 +18,81 @@ namespace Gubb.Project.Tests;
 [TestFixture]
 public sealed class GeneratedHtmlBindingSetupTests
 {
+    [Test]
+    public void Embedded_prepare_uses_the_selected_assembly_and_keeps_registered_controls_and_events()
+    {
+        const string resourceName = "Forms/Customer.gubb";
+        CompiledUiDescription firstDescription = HtmlUiCompiler.Compile("""
+            <div id="customer">
+              <button id="action" on-click="activate">First</button>
+            </div>
+            """, "customer.html");
+        CompiledUiDescription secondDescription = HtmlUiCompiler.Compile("""
+            <div id="customer"><label id="caption">Second</label></div>
+            """, "customer.html");
+        Assembly firstAssembly = CompileEmbeddedResource(Resource(resourceName, firstDescription));
+        Assembly secondAssembly = CompileEmbeddedResource(Resource(resourceName, secondDescription));
+
+        int factoryCalls = 0;
+        var registry = CompiledUiRegistry.CreateDefault().UseControlFactory<Button>("button", _ =>
+        {
+            factoryCalls++;
+            return new Button();
+        });
+        int clicks = 0;
+        IReadOnlyDictionary<string, EventHandler> handlers = new Dictionary<string, EventHandler>
+        {
+            ["activate"] = (_, _) => clicks++
+        };
+
+        using PreparedUi first = CompiledUiLoader.Prepare(resourceName, handlers, registry, firstAssembly);
+        using PreparedUi second = CompiledUiLoader.Prepare(resourceName, registry: registry, assembly: secondAssembly);
+        using PreparedUi secondCopy = CompiledUiLoader.Prepare(resourceName, registry: registry, assembly: secondAssembly);
+
+        Button action = first.Instance.GetControl<Button>("action");
+        Assert.That(action.Caption, Is.EqualTo("First"));
+        Assert.That(second.Instance.GetControl<Label>("caption").Text, Is.EqualTo("Second"));
+        Assert.That(secondCopy.Instance.GetControl<Label>("caption"), Is.Not.SameAs(second.Instance.GetControl<Label>("caption")));
+        Assert.That(factoryCalls, Is.EqualTo(1));
+
+        action.DispatchClick();
+        Assert.That(clicks, Is.EqualTo(1));
+
+        InvalidOperationException missing = Assert.Throws<InvalidOperationException>(() =>
+            CompiledUiLoader.Prepare("Forms/Missing.gubb", assembly: firstAssembly))!;
+        Assert.That(missing.Message, Does.Contain("Forms/Missing.gubb").And.Contains(firstAssembly.GetName().Name!));
+
+        Assembly invalidAssembly = CompileEmbeddedResource(new ResourceDescription(
+            "Forms/Invalid.gubb", static () => new MemoryStream([0, 1, 2]), isPublic: false));
+        InvalidDataException invalid = Assert.Throws<InvalidDataException>(() =>
+            CompiledUiLoader.Prepare("Forms/Invalid.gubb", assembly: invalidAssembly))!;
+        Assert.That(invalid.Message, Does.Contain("Forms/Invalid.gubb"));
+    }
+
+    [Test]
+    public void Embedded_prepare_for_root_uses_the_selected_assembly_for_radio_groups()
+    {
+        const string resourceName = "Forms/Choice.gubb";
+        CompiledUiDescription description = XamlUiCompiler.Compile("""
+            <View xmlns="urn:gubb" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+              <RadioButton x:Name="standard" Group="mode" IsChecked="true" />
+              <RadioButton x:Name="express" Group="mode" />
+            </View>
+            """, "choice.xaml");
+        Assembly assembly = CompileEmbeddedResource(Resource(resourceName, description));
+
+        using var owner = new UiRoot();
+        using PreparedUi prepared = CompiledUiLoader.PrepareForRoot(owner, resourceName, assembly: assembly);
+        RadioButton standard = prepared.Instance.GetControl<RadioButton>("standard");
+        RadioButton express = prepared.Instance.GetControl<RadioButton>("express");
+
+        Assert.That(standard.Group, Is.SameAs(express.Group));
+        Assert.That(standard.IsChecked, Is.True);
+        standard.Group.SelectedButton = express;
+        Assert.That(express.IsChecked, Is.True);
+        Assert.That(standard.IsChecked, Is.False);
+    }
+
     [TestCase("html")]
     [TestCase("xaml")]
     public void Generated_panel_observes_replacement_and_keeps_the_surviving_editor(string language)
@@ -846,6 +921,11 @@ public sealed class GeneratedHtmlBindingSetupTests
         CompiledUiCodec.Write(stream, description);
         byte[] bytes = stream.ToArray();
         return new ResourceDescription(name, () => new MemoryStream(bytes), isPublic: false);
+    }
+
+    private static Assembly CompileEmbeddedResource(ResourceDescription resource)
+    {
+        return EmitAssembly(CreateCompilation("", ""), resource);
     }
 
     [TestCase("html")]
@@ -3674,16 +3754,20 @@ public sealed class GeneratedHtmlBindingSetupTests
     private static GeneratedWitness CompileGenerated(string generated, string modelSource,
         params ResourceDescription[] resources)
     {
-        CSharpCompilation compilation = CreateCompilation(generated, modelSource);
-        using var image = new MemoryStream();
-        Microsoft.CodeAnalysis.Emit.EmitResult result = compilation.Emit(image, manifestResources: resources);
-        Assert.That(result.Success, Is.True, string.Join(Environment.NewLine, result.Diagnostics.Where(d => d.Severity == DiagnosticSeverity.Error)));
-        image.Position = 0;
-        Assembly assembly = Assembly.Load(image.ToArray());
+        Assembly assembly = EmitAssembly(CreateCompilation(generated, modelSource), resources);
         Type modelType = assembly.GetType("Samples.RootModel", throwOnError: true)!;
         Type bindings = assembly.GetType("Samples.Bindings", throwOnError: true)!;
         MethodInfo attach = bindings.GetMethods(BindingFlags.Static | BindingFlags.NonPublic).Single(method => method.Name == "Bind" && method.GetParameters().Length == 2);
         return new GeneratedWitness(bindings, attach, modelType.GetConstructor(Type.EmptyTypes)!.Invoke(null)!);
+    }
+
+    private static Assembly EmitAssembly(CSharpCompilation compilation, params ResourceDescription[] resources)
+    {
+        using var image = new MemoryStream();
+        Microsoft.CodeAnalysis.Emit.EmitResult result = compilation.Emit(image, manifestResources: resources);
+        Assert.That(result.Success, Is.True,
+            string.Join(Environment.NewLine, result.Diagnostics.Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error)));
+        return Assembly.Load(image.ToArray());
     }
 
     private static void AddChoice(object catalog, string id)

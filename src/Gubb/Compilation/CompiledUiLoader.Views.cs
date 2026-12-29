@@ -45,7 +45,7 @@ public static partial class CompiledUiLoader
         Assembly? assembly = null)
     {
         ArgumentNullException.ThrowIfNull(owner);
-        ValidateRootOwner(owner, nameof(PrepareForRoot));
+        ValidateRootOwner(owner);
         ArgumentException.ThrowIfNullOrWhiteSpace(resourceName);
 
         assembly = ResolveResourceAssembly(assembly);
@@ -57,7 +57,7 @@ public static partial class CompiledUiLoader
     private static Assembly ResolveResourceAssembly(Assembly? assembly) =>
         assembly ?? Assembly.GetEntryAssembly() ??
         throw new InvalidOperationException(
-            "No managed entry assembly is available. Supply the assembly containing the compiled UI resource with assembly:.");
+            "No managed entry assembly is available. Supply the assembly containing the compiled UI resource, for example assembly: typeof(MyForm).Assembly.");
 
     /// <summary>Creates an embedded view using the resource and typed binding supplied by its generated helper.</summary>
     [EditorBrowsable(EditorBrowsableState.Never)]
