@@ -250,6 +250,31 @@ public sealed class PositionedPaintAndHitOrderCoverageTests
     }
 
     [Test]
+    public void Innermost_interleaved_groups_keep_first_group_order_and_decoration_first()
+    {
+        var root = new UiRoot();
+        UiElement firstGroup = new();
+        UiElement secondGroup = new();
+        var bounds = new LogicalBounds(0, 0, 10, 10);
+        LayoutPaintEntry[] entries =
+        [
+            new(firstGroup, firstGroup, null, bounds, bounds, ContentOnly: true, AtomicGroups: [firstGroup]),
+            new(secondGroup, secondGroup, null, bounds, bounds, DecorationOnly: true, AtomicGroups: [secondGroup]),
+            new(firstGroup, firstGroup, null, bounds, bounds, DecorationOnly: true, AtomicGroups: [firstGroup]),
+            new(secondGroup, secondGroup, null, bounds, bounds, ContentOnly: true, AtomicGroups: [secondGroup])
+        ];
+
+        IReadOnlyList<LayoutPaintEntry> ordered = LayoutPaintOrder.ApplyStackingOrder(root, entries,
+            new Dictionary<UiElement, int>(ReferenceEqualityComparer.Instance));
+
+        Assert.That(ordered.Select(entry => (entry.Owner, entry.DecorationOnly)), Is.EqualTo(new[]
+        {
+            (firstGroup, true), (firstGroup, false),
+            (secondGroup, true), (secondGroup, false)
+        }));
+    }
+
+    [Test]
     public void StaticOpacityGroupContainsPositionedChildAndRefreshesAtOneWithoutRelayout()
     {
         var root = new UiRoot(); root.SetThemeStyleSheets([]);
@@ -261,21 +286,23 @@ public sealed class PositionedPaintAndHitOrderCoverageTests
         root.AddChild(opacityGroup);
         root.AddChild(external);
         using var coordinator = Coordinator(root, 100, 60);
+        BlockLayoutResult layout = coordinator.GetCompletedBlockLayout()!;
         int nestedClicks = 0, externalClicks = 0;
         nestedHigh.Click += (_, _) => nestedClicks++;
         external.Click += (_, _) => externalClicks++;
         coordinator.SetKeyboardFocus(true);
 
-        using (ControlFrame translucent = coordinator.Capture())
-        {
-            string[] captions = translucent.DrawOrder.Select(entry => entry.Drawing).OfType<ButtonDrawing>()
-                .Select(drawing => drawing.Caption).ToArray();
-            Assert.That(captions, Is.EqualTo(new[] { "nested-high", "external" }));
-        }
+        using ControlFrame translucent = coordinator.Capture();
+        string[] translucentCaptions = translucent.DrawOrder.Select(entry => entry.Drawing).OfType<ButtonDrawing>()
+            .Select(drawing => drawing.Caption).ToArray();
+        Assert.That(translucentCaptions, Is.EqualTo(new[] { "nested-high", "external" }));
         coordinator.PointerPressed(20, 20);
         coordinator.PointerReleased(20, 20);
 
         opacityGroup.LocalStyle.Set(StyleProperties.Opacity, 1);
+        IReadOnlyList<LayoutPaintEntry> refreshed = layout.GetCurrentPaintOrder(root);
+        Assert.That(refreshed.Where(entry => entry.Owner is Button && entry.ContentOnly)
+            .Select(entry => ((Button)entry.Owner).Caption), Is.EqualTo(new[] { "external", "nested-high" }));
         using (ControlFrame opaque = coordinator.Capture())
         {
             string[] captions = opaque.DrawOrder.Select(entry => entry.Drawing).OfType<ButtonDrawing>()
@@ -287,6 +314,8 @@ public sealed class PositionedPaintAndHitOrderCoverageTests
 
         Assert.That(externalClicks, Is.EqualTo(1));
         Assert.That(nestedClicks, Is.EqualTo(1));
+        Assert.That(translucent.DrawOrder.Select(entry => entry.Drawing).OfType<ButtonDrawing>()
+            .Select(drawing => drawing.Caption), Is.EqualTo(new[] { "nested-high", "external" }));
     }
 
     [Test]

@@ -973,21 +973,51 @@ internal static class LayoutPaintOrder
     }
 
     private static void AppendNormalEntries(List<LayoutPaintEntry> result,
-    IEnumerable<(int Index, LayoutPaintEntry Entry)> entries, int depth = 0)
+        IEnumerable<(int Index, LayoutPaintEntry Entry)> entries, int depth = 0)
     {
-        result.AddRange(entries.Where(item => item.Entry.DecorationOnly && (item.Entry.AtomicGroups?.Count ?? 0) == depth)
-        .Select(item => item.Entry));
-        var remaining = entries.Where(item => !(item.Entry.DecorationOnly && (item.Entry.AtomicGroups?.Count ?? 0) == depth)).ToArray();
+        bool hasDeeperGroup = false;
+        foreach (var item in entries)
+        {
+            int groupDepth = item.Entry.AtomicGroups?.Count ?? 0;
+            if (groupDepth > depth)
+                hasDeeperGroup = true;
+
+            if (item.Entry.DecorationOnly && groupDepth == depth)
+                result.Add(item.Entry);
+        }
+
+        if (!hasDeeperGroup)
+        {
+            foreach (var item in entries)
+            {
+                if (!item.Entry.DecorationOnly || (item.Entry.AtomicGroups?.Count ?? 0) != depth)
+                    result.Add(item.Entry);
+            }
+
+            return;
+        }
+
+        AppendGroupedEntries(result, entries, depth);
+    }
+
+    private static void AppendGroupedEntries(List<LayoutPaintEntry> result,
+        IEnumerable<(int Index, LayoutPaintEntry Entry)> entries, int depth)
+    {
+        var remaining = entries
+            .Where(item => !(item.Entry.DecorationOnly && (item.Entry.AtomicGroups?.Count ?? 0) == depth))
+            .ToArray();
         var grouped = remaining.Where(item => (item.Entry.AtomicGroups?.Count ?? 0) > depth)
-        .GroupBy(item => item.Entry.AtomicGroups![depth], ReferenceEqualityComparer.Instance);
+            .GroupBy(item => item.Entry.AtomicGroups![depth], ReferenceEqualityComparer.Instance);
         var units = new List<(int First, (int Index, LayoutPaintEntry Entry)[]? Entries, LayoutPaintEntry? Single)>();
         foreach (var group in grouped)
         {
             var members = group.ToArray();
             units.Add((members[0].Index, members, null));
         }
+
         foreach (var item in remaining.Where(item => (item.Entry.AtomicGroups?.Count ?? 0) <= depth))
-        units.Add((item.Index, null, item.Entry));
+            units.Add((item.Index, null, item.Entry));
+
         foreach (var unit in units.OrderBy(unit => unit.First))
         {
             if (unit.Entries is { } childEntries) AppendNormalEntries(result, childEntries, depth + 1);
