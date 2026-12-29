@@ -1,6 +1,6 @@
-using System.ComponentModel;
 using Gubb.Controls;
 using Gubb.Layout;
+using Gubb.Notifications;
 using Gubb.Ui;
 
 namespace Gubb.Playground;
@@ -27,9 +27,9 @@ internal sealed class SliderFormSample : IDisposable
         _root.AddChild(_slider); _root.AddChild(_value); _root.AddChild(_defaultRange); _root.AddChild(_narrowRange);
         _root.AddChild(_equalBounds); _root.AddChild(_toggleEnabled);
         _valueBinding = UiBinding.BindTwoWay(_slider, UiBindingProperties.SliderValue, _model,
-            nameof(SliderSampleModel.Value), model => model.Value, (model, value) => model.Value = value);
-        _labelBinding = UiBinding.BindOneWay(_value, _model, nameof(SliderSampleModel.Description),
-            model => model.Description, (label, text) => label.Text = text);
+            SliderSampleModelBindings.Value);
+        _labelBinding = UiBinding.BindOneWay(_value, _model, SliderSampleModelBindings.Description,
+            (label, text) => label.Text = text);
         _defaultRange.Click += (_, _) => { _slider.SetRange(0, 100); _model.Value = 50; };
         _narrowRange.Click += (_, _) => _slider.SetRange(-10, 30);
         _equalBounds.Click += (_, _) => _slider.SetRange(7, 7);
@@ -64,22 +64,17 @@ internal sealed class SliderFormSample : IDisposable
         _valueBinding.Dispose();
         _root.Dispose();
     }
+}
 
-    private sealed class SliderSampleModel : INotifyPropertyChanged
-    {
-        private int _value = 50;
-        public event PropertyChangedEventHandler? PropertyChanged;
-        public int Value
-        {
-            get => _value;
-            set
-            {
-                if (_value == value) return;
-                _value = value;
-                PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Value)));
-                PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Description)));
-            }
-        }
-        public string Description => $"Value: {Value}";
-    }
+[GubbBindingsFor(typeof(SliderSampleModel))]
+internal static partial class SliderSampleModelBindings { }
+
+[NotifyChanges]
+internal sealed partial class SliderSampleModel
+{
+    [Notify]
+    internal partial int Value { get; set; } = 50;
+
+    [DependsOn(nameof(Value))]
+    internal string Description => $"Value: {Value}";
 }

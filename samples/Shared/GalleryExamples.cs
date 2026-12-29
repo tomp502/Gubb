@@ -1,10 +1,10 @@
 using System;
 using System.Collections.Generic;
-using System.ComponentModel;
 using System.Globalization;
 using Gubb.Controls;
 using Gubb.Drawing;
 using Gubb.Hosting;
+using Gubb.Notifications;
 using Gubb.Styling;
 using Gubb.Ui;
 
@@ -276,19 +276,6 @@ internal static class GalleryExamples
     }
     // gallery-source:file-browser.usage:end
 
-    // gallery-source:binding.usage:start
-    internal static void Binding(GalleryControls controls, GalleryBindingModel model, ICollection<IDisposable> bindings)
-    {
-        bindings.Add(UiBinding.BindText(controls.GalleryBindingText, model, nameof(GalleryBindingModel.Text), source => source.Text,
-            (source, value) => source.Text = value));
-        bindings.Add(UiBinding.BindChecked(controls.GalleryBindingCheck, model, nameof(GalleryBindingModel.Checked), source => source.Checked,
-            (source, value) => source.Checked = value));
-        bindings.Add(UiBinding.BindOneWay(controls.GalleryBindingReadout, model, nameof(GalleryBindingModel.Readout),
-            source => source.Readout, (target, value) => target.Text = value));
-        controls.GalleryBindingUpdate.Click += (_, _) => { model.Text = "From model"; model.Checked = true; };
-    }
-    // gallery-source:binding.usage:end
-
     // gallery-source:button.cs:start
     internal static Button CreateButton() => new("Apply");
     // gallery-source:button.cs:end
@@ -472,39 +459,41 @@ internal static class GalleryExamples
 
 }
 
-internal sealed class GalleryBindingModel : INotifyPropertyChanged
+// gallery-source:binding.usage:start
+// Add using System, System.Collections.Generic and Gubb.Controls for GubbBindingsFor;
+// add Gubb.Notifications for NotifyChanges, Notify and DependsOn. Package projects set
+// <GubbGenerateBindings>true</GubbGenerateBindings> in the project file.
+internal static class GalleryBindingExample
+{
+    internal static void Attach(TextBox text, CheckBox check, Label readout, Button update,
+        GalleryBindingModel model, ICollection<IDisposable> bindings)
+    {
+        bindings.Add(UiBinding.BindText(text, model, GalleryBindingModelBindings.Text));
+        bindings.Add(UiBinding.BindChecked(check, model, GalleryBindingModelBindings.Checked));
+        bindings.Add(UiBinding.BindOneWay(readout, model, GalleryBindingModelBindings.Readout,
+            (target, value) => target.Text = value));
+        update.Click += (_, _) =>
+        {
+            model.Text = "From model";
+            model.Checked = true;
+        };
+    }
+}
+[GubbBindingsFor(typeof(GalleryBindingModel))]
+internal static partial class GalleryBindingModelBindings { }
+
+[NotifyChanges]
+internal sealed partial class GalleryBindingModel
 {
     private const int MaximumLabelTextLength = 4096;
 
-    private string _text = "Original";
-    private bool _checked;
+    [Notify]
+    internal partial string Text { get; set; } = "Original";
 
-    public event PropertyChangedEventHandler? PropertyChanged;
+    [Notify]
+    internal partial bool Checked { get; set; }
 
-    internal string Text
-    {
-        get => _text;
-        set
-        {
-            if (_text == value) return;
-            _text = value;
-            PropertyChanged?.Invoke(this, new(nameof(Text)));
-            PropertyChanged?.Invoke(this, new(nameof(Readout)));
-        }
-    }
-
-    internal bool Checked
-    {
-        get => _checked;
-        set
-        {
-            if (_checked == value) return;
-            _checked = value;
-            PropertyChanged?.Invoke(this, new(nameof(Checked)));
-            PropertyChanged?.Invoke(this, new(nameof(Readout)));
-        }
-    }
-
+    [DependsOn(nameof(Text), nameof(Checked))]
     internal string Readout
     {
         get
@@ -521,6 +510,7 @@ internal sealed class GalleryBindingModel : INotifyPropertyChanged
         }
     }
 }
+// gallery-source:binding.usage:end
 
 internal sealed partial class CombinedThemesFormSample
 {

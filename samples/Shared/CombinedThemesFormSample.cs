@@ -434,7 +434,8 @@ internal sealed partial class CombinedThemesFormSample : IDisposable
         // gallery-source:rating.usage:end
         GalleryExamples.Button(controls);
         var model = new GalleryBindingModel();
-        GalleryExamples.Binding(controls, model, _galleryBindings);
+        GalleryBindingExample.Attach(controls.GalleryBindingText, controls.GalleryBindingCheck,
+            controls.GalleryBindingReadout, controls.GalleryBindingUpdate, model, _galleryBindings);
 
         RadioButton sourceChoice = controls.GalleryRatingSourceHtml;
         sourceChoice.Group.SelectionChanged += (_, args) =>

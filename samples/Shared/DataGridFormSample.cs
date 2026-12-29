@@ -1,10 +1,10 @@
-using System.ComponentModel;
 using System.Globalization;
 using System.Text.Json;
 using Gubb.Compilation;
 using Gubb.Controls;
 using Gubb.Hosting;
 using Gubb.Layout;
+using Gubb.Notifications;
 using Gubb.Shortcuts;
 using Gubb.Ui;
 
@@ -189,17 +189,13 @@ internal sealed class DataGridFormSample
 
     private static IReadOnlyList<DataGridColumnBinding<BoundRow>> CreateBoundColumns()
     {
-        var customer = new UiSourceProperty<BoundRow, string>(nameof(BoundRow.Customer), row => row.Customer);
-        var units = new UiSourceProperty<BoundRow, int>(nameof(BoundRow.Units), row => row.Units);
-        var price = new UiWritableSourceProperty<BoundRow, decimal>(nameof(BoundRow.Price), row => row.Price,
-            (row, value) => row.Price = value);
-        var total = new UiSourceProperty<BoundRow, decimal>(nameof(BoundRow.Total), row => row.Total);
         return
         [
-            DataGridColumnBinding<BoundRow>.ReadOnly(customer, value => value),
-            DataGridColumnBinding<BoundRow>.ReadOnly(units, value => value.ToString(CultureInfo.InvariantCulture)),
-            DataGridColumnBinding<BoundRow>.Editable(price, FormatMoney, ParseMoney),
-            DataGridColumnBinding<BoundRow>.ReadOnly(total, FormatMoney)
+            DataGridColumnBinding<BoundRow>.ReadOnly(BoundRowBindings.Customer, value => value),
+            DataGridColumnBinding<BoundRow>.ReadOnly(BoundRowBindings.Units,
+                value => value.ToString(CultureInfo.InvariantCulture)),
+            DataGridColumnBinding<BoundRow>.Editable(BoundRowBindings.Price, FormatMoney, ParseMoney),
+            DataGridColumnBinding<BoundRow>.ReadOnly(BoundRowBindings.Total, FormatMoney)
         ];
     }
 
@@ -224,8 +220,7 @@ internal sealed class DataGridFormSample
         editActions.AddChild(selector);
         DropDownListBinding<Plan> plans = UiBinding.BindItems(selector, model.Plans, plan => new DropDownOption(plan.Name, plan.Id));
         IDisposable selectedPlan = UiBinding.BindSelectedValue(plans, model,
-            new UiWritableSourceProperty<BoundFormModel, string?>(nameof(BoundFormModel.SelectedPlan),
-                source => source.SelectedPlan, (source, value) => source.SelectedPlan = value));
+            BoundFormModelBindings.SelectedPlan);
         return (plans, selectedPlan);
     }
 
@@ -358,44 +353,33 @@ internal sealed class DataGridFormSample
 
 }
 
-internal sealed class BoundFormModel : INotifyPropertyChanged
-{
-    private string? _selectedPlan = "basic";
+[GubbBindingsFor(typeof(BoundFormModel))]
+internal static partial class BoundFormModelBindings { }
 
+[GubbBindingsFor(typeof(BoundRow))]
+internal static partial class BoundRowBindings { }
+
+[NotifyChanges]
+internal sealed partial class BoundFormModel
+{
     internal List<BoundRow> Rows { get; } = [new("Acme", 2, 5m), new("Northwind", 3, 4m)];
     internal List<Plan> Plans { get; } = [new("basic", "Basic"), new("priority", "Priority")];
-    public event PropertyChangedEventHandler? PropertyChanged;
 
-    internal string? SelectedPlan
-    {
-        get => _selectedPlan;
-        set
-        {
-            if (StringComparer.Ordinal.Equals(_selectedPlan, value)) return;
-            _selectedPlan = value;
-            PropertyChanged?.Invoke(this, new(nameof(SelectedPlan)));
-        }
-    }
+    [Notify]
+    internal partial string? SelectedPlan { get; set; } = "basic";
 }
 
-internal sealed class BoundRow(string customer, int units, decimal price) : INotifyPropertyChanged
+[NotifyChanges]
+internal sealed partial class BoundRow(string customer, int units, decimal price)
 {
-    private decimal _price = price;
-
     internal string Customer { get; } = customer;
     internal int Units { get; } = units;
-    internal decimal Price
-    {
-        get => _price;
-        set
-        {
-            if (_price == value) return;
-            _price = value;
-            PropertyChanged?.Invoke(this, new(nameof(Price)));
-        }
-    }
+
+    [Notify]
+    internal partial decimal Price { get; set; } = price;
+
+    [DependsOn(nameof(Price))]
     internal decimal Total => Units * Price;
-    public event PropertyChangedEventHandler? PropertyChanged;
 }
 
 internal sealed record Plan(string Id, string Name);

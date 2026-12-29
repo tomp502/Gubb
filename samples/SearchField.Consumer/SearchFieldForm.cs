@@ -3,7 +3,7 @@ using Gubb.Controls;
 using Gubb.CustomControls;
 using Gubb.Hosting;
 using Gubb.SearchField;
-using System.ComponentModel;
+using Gubb.Notifications;
 
 namespace Gubb.SearchField.Consumer;
 
@@ -62,20 +62,9 @@ internal sealed class SearchFieldForm : UiForm
     }
 }
 
-internal sealed class IndicatorModel : INotifyPropertyChanged
+[NotifyChanges]
+internal sealed partial class IndicatorModel
 {
-    private bool _isOn;
-
-    public event PropertyChangedEventHandler? PropertyChanged;
-
-    public bool IsOn
-    {
-        get => _isOn;
-        set
-        {
-            if (_isOn == value) return;
-            _isOn = value;
-            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(IsOn)));
-        }
-    }
+    [Notify]
+    public partial bool IsOn { get; set; }
 }

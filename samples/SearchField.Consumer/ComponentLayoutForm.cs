@@ -1,8 +1,8 @@
-using System.ComponentModel;
 using Gubb.Compilation;
 using Gubb.Controls;
 using Gubb.CustomControls;
 using Gubb.Hosting;
+using Gubb.Notifications;
 using Gubb.Styling;
 using Gubb.Ui;
 
@@ -149,32 +149,12 @@ internal sealed class ComponentLayoutCSharpForm() : ComponentLayoutFormBase(crea
 [GubbBindingsFor(typeof(ComponentLayoutFormModel))]
 internal static partial class ComponentLayoutFormModelBindings { }
 
-internal sealed class ComponentLayoutFormModel : INotifyPropertyChanged
+[NotifyChanges]
+internal sealed partial class ComponentLayoutFormModel
 {
-    private bool _isOn;
-    private int _score;
+    [Notify]
+    public partial bool IsOn { get; set; }
 
-    public event PropertyChangedEventHandler? PropertyChanged;
-
-    public bool IsOn
-    {
-        get => _isOn;
-        set
-        {
-            if (_isOn == value) return;
-            _isOn = value;
-            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(IsOn)));
-        }
-    }
-
-    public int Score
-    {
-        get => _score;
-        set
-        {
-            if (_score == value) return;
-            _score = value;
-            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Score)));
-        }
-    }
+    [Notify]
+    public partial int Score { get; set; }
 }
