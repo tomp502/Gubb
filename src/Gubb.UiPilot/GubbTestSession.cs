@@ -3492,7 +3492,7 @@ internal abstract partial class GubbTestSession(TimeSpan actionTimeout, Cancella
         lock (InputGate) return _steps.Select(attempt => attempt.Step).ToList().AsReadOnly();
     }
 
-    private Task StartActionAsync(GubbTestStep step, Func<ActionAttempt, CancellationToken, Task> action,
+    private protected Task StartActionAsync(GubbTestStep step, Func<ActionAttempt, CancellationToken, Task> action,
         CancellationToken token, long? anchoredPopupRootIdentity = null, GubbTestExactTarget? exactTarget = null,
         string? requestedRegionKey = null, TestingOwnedWindowScope? ownedWindowScope = null,
         string? ownedWindowHandoffRootId = null, bool ownedWindowOwnerTarget = false)

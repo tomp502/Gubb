@@ -141,6 +141,25 @@ public class ToolBar : UiElement
         return commands;
     }
 
+    internal bool HasSameOverflowCommands(OverflowCommand[] expected, Func<Button, bool> isPlaced,
+        Func<Button, bool> isEnabled)
+    {
+        if (!CanShowOverflowMenu(isPlaced)) return expected.Length == 0;
+
+        int index = 0;
+        foreach (UiNode child in InternalChildren)
+        {
+            if (child is not Button button) continue;
+            if (IsOverflowButton(button)) continue;
+            if (!IsOverflowCommand(button, isPlaced)) continue;
+            if (index == expected.Length) return false;
+            if (DescribeOverflowCommand(button, isEnabled) != expected[index]) return false;
+            index++;
+        }
+
+        return index == expected.Length;
+    }
+
     internal bool TryGetOverflowCommand(Button button, Func<Button, bool> isPlaced,
         Func<Button, bool> isEnabled, out OverflowCommand command)
     {

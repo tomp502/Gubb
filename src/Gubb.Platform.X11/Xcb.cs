@@ -235,7 +235,7 @@ internal static unsafe partial class Xcb
 
     internal static void GrabPointer(nint connection, uint window)
     {
-        const uint pointerEventMask = ButtonPress | ButtonRelease | PointerMotion;
+        const uint pointerEventMask = ButtonPress | ButtonRelease | EnterWindow | LeaveWindow | PointerMotion;
         Cookie cookie = xcb_grab_pointer(connection, 0, window, pointerEventMask, 1, 1, 0, 0, 0);
         nint error = 0;
         nint reply = xcb_grab_pointer_reply(connection, cookie, &error);

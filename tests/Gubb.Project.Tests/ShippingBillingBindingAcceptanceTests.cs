@@ -634,8 +634,21 @@ public sealed partial class ShippingBillingBindingAcceptanceTests
             Assert.That(window.RouteOrdinaryPointerMove(editX, editY, out bool promptHandled, out bool menuHandled), Is.True);
             Assert.That(promptHandled, Is.False);
             Assert.That(menuHandled, Is.True);
-            Assert.That(((ContextMenuSession)Field(window, "_menuBarSession")!).Target, Is.SameAs(editHeader));
+            ContextMenuSession session = (ContextMenuSession)Field(window, "_menuBarSession")!;
+            Assert.That(session.Target, Is.SameAs(editHeader));
             Assert.That((fileActions, editActions), Is.EqualTo((0, 0)), "Hover opens Edit without invoking its action.");
+
+            Assert.That(window.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
+            TestingMenuRowPlacement placement = GetMenuActionPlacement(session, "Copy");
+            double menuX = placement.HitX!.Value;
+            double menuY = placement.HitY!.Value;
+            Assert.That(window.RouteMenuPointer(UiMenuPointerEvent.Move, default, menuX, menuY), Is.True);
+            ControlCoordinator popupControls = session.Controls!;
+            Assert.That(popupControls.TryGetActualHitPlacement(menuX, menuY, out Control? hovered, out _, out _, out _), Is.True);
+            Assert.That(hovered!.IsHovered, Is.True);
+
+            Assert.That(window.RouteMenuPointer(UiMenuPointerEvent.Leave, default, menuX, menuY), Is.True);
+            Assert.That(hovered.IsHovered, Is.False);
 
             Assert.That(window.RouteMenuKey(MenuKeyInput.Down, repeat: false), Is.True);
             Assert.That(window.RouteMenuKey(MenuKeyInput.Enter, repeat: false), Is.True);
@@ -1534,6 +1547,134 @@ public sealed partial class ShippingBillingBindingAcceptanceTests
                 survivingPlacement.HitX.Value, survivingPlacement.HitY.Value), Is.True);
             Assert.That((buttonActions, editorActions), Is.EqualTo((2, 0)));
             buttonRegistration.Dispose();
+        });
+    }
+
+    [Test]
+    public void Throwing_context_action_leaves_its_successor_menu_active()
+    {
+        var failure = new InvalidOperationException("Original context action failed.");
+        int successorActions = 0;
+        RunActualForm(CreateInteractionFormFixture(), window =>
+        {
+            Assert.That(window.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
+            UiInstance instance = FormInstance(window);
+            Button button = instance.Find<Button>("underlying-action")!;
+            TextBox editor = instance.Find<TextBox>("menu-focus-editor")!;
+            ContextMenuSession? successorSession = null;
+            using IDisposable editorRegistration = window.RegisterContextMenu(editor,
+                () => [new UiMenuAction("Editor action", true, () => successorActions++)]);
+            using IDisposable registration = window.RegisterContextMenu(button, () =>
+            [
+                new UiMenuAction("Open next menu", true, () =>
+                {
+                    successorSession = OpenSiblingContextMenu(window, editor);
+                    throw failure;
+                })
+            ]);
+
+            ContextMenuSession originalSession = OpenSiblingContextMenu(window, button);
+            TestingMenuRowPlacement placement = GetMenuActionPlacement(originalSession, "Open next menu");
+            var left = new MenuPointerButton(MenuPointerButtonKind.Left);
+            Assert.That(window.RouteMenuPointer(UiMenuPointerEvent.Press, left,
+                placement.HitX!.Value, placement.HitY!.Value), Is.True);
+            Exception? thrown = Assert.Catch(() => window.RouteMenuPointer(UiMenuPointerEvent.Release, left,
+                placement.HitX.Value, placement.HitY.Value));
+
+            Assert.That(thrown, Is.SameAs(failure));
+            Assert.That(originalSession.IsOpen, Is.False);
+            Assert.That(successorSession, Is.Not.Null);
+            Assert.That(successorSession!.IsOpen, Is.True);
+            Assert.That(OpenMenuSession(window), Is.SameAs(successorSession));
+            Assert.That(successorSession.Target, Is.SameAs(editor));
+
+            TestingMenuRowPlacement successorPlacement = GetMenuActionPlacement(successorSession, "Editor action");
+            Assert.That(window.RouteMenuPointer(UiMenuPointerEvent.Press, left,
+                successorPlacement.HitX!.Value, successorPlacement.HitY!.Value), Is.True);
+            Assert.That(window.RouteMenuPointer(UiMenuPointerEvent.Release, left,
+                successorPlacement.HitX.Value, successorPlacement.HitY.Value), Is.True);
+            Assert.That(successorActions, Is.EqualTo(1));
+            Assert.That(successorSession.IsOpen, Is.False);
+            Assert.That(Field(window, "_activeContentMenuOpening"), Is.Null);
+        });
+    }
+
+    [Test]
+    public void Context_menu_disposal_preserves_successor_opened_during_focus_return()
+    {
+        int successorActions = 0;
+        RunActualForm(CreateInteractionFormFixture(), window =>
+        {
+            UiInstance instance = FormInstance(window);
+            Button originalTarget = instance.Find<Button>("underlying-action")!;
+            var focusTarget = new FocusReturnButton("Focus return");
+            TextBox successorTarget = instance.Find<TextBox>("menu-focus-editor")!;
+            SetMenuFixtureSize(focusTarget, 150, 28);
+            ((UiElement)originalTarget.Parent!).AddChild(focusTarget);
+            Assert.That(window.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
+
+            window.HandleInput(coordinator => coordinator.SetKeyboardFocus(true));
+            Assert.That(window.TryFocus(focusTarget), Is.True);
+            Assert.That(focusTarget.IsFocused, Is.True);
+
+            using IDisposable successorRegistration = window.RegisterContextMenu(successorTarget,
+                () => [new UiMenuAction("Run successor", true, () => successorActions++)]);
+            IDisposable originalRegistration = window.RegisterContextMenu(originalTarget,
+                () => [new UiMenuAction("Retired action", true, static () => { })]);
+            Assert.That(window.Content.Root.TryGetLayoutBounds(originalTarget, out LayoutBox originalBounds), Is.True);
+            double originalX = originalBounds.BorderBox.X + originalBounds.BorderBox.Width / 2;
+            double originalY = originalBounds.BorderBox.Y + originalBounds.BorderBox.Height / 2;
+            Assert.That(window.TryOpenContextMenu(false, originalX, originalY), Is.True);
+            ContextMenuSession originalSession = OpenMenuSession(window);
+            var right = new MenuPointerButton(MenuPointerButtonKind.Right);
+            TestNativeWindow native = window.GetOpenNativeWindow<TestNativeWindow>();
+            Assert.That(window.HasOwnedMenuPointerRelease(right), Is.True);
+            Assert.That(native.IsMenuPointerCaptureHeld, Is.True);
+
+            int focusReturnCount = 0;
+            bool successorOpenResult = false;
+            ContextMenuSession? successorSession = null;
+            Assert.That(window.Content.Root.TryGetLayoutBounds(successorTarget, out LayoutBox successorBounds), Is.True);
+            double successorX = successorBounds.BorderBox.X + successorBounds.BorderBox.Width / 2;
+            double successorY = successorBounds.BorderBox.Y + successorBounds.BorderBox.Height / 2;
+            focusTarget.OnFocused = () =>
+            {
+                focusReturnCount++;
+                successorOpenResult = window.TryOpenContextMenu(false, successorX, successorY);
+                if (successorOpenResult) successorSession = OpenMenuSession(window);
+            };
+
+            originalRegistration.Dispose();
+
+            Assert.That(originalSession.IsOpen, Is.False);
+            Assert.That(focusReturnCount, Is.EqualTo(1), "Retiring the original registration returns focus once.");
+            Assert.That(successorOpenResult, Is.True);
+            Assert.That(successorSession, Is.Not.Null);
+            Assert.That(OpenMenuSession(window), Is.SameAs(successorSession));
+            Assert.That(successorSession!.Target, Is.SameAs(successorTarget));
+            Assert.That(successorSession.SavedFocus.Control, Is.SameAs(focusTarget));
+            Assert.That(window.HasOwnedMenuPointerRelease(right), Is.True,
+                "The successor keeps the right release opened during the old registration's focus return.");
+            Assert.That(native.IsMenuPointerCaptureHeld, Is.True,
+                "Finishing old-session disposal cannot release the successor's capture.");
+            Assert.That(native.EndMenuNativeOwnershipCount, Is.EqualTo(1),
+                "The retired session ends native ownership exactly once before the successor is used.");
+
+            Assert.That(window.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
+            Assert.That(window.HasOwnedMenuPointerRelease(right), Is.True);
+            Assert.That(window.RouteMenuPointer(UiMenuPointerEvent.Release, right, successorX, successorY), Is.True);
+            Assert.That(window.HasOwnedMenuPointerRelease(right), Is.False);
+            Assert.That(OpenMenuSession(window), Is.SameAs(successorSession));
+            TestingMenuRowPlacement placement = GetMenuActionPlacement(successorSession, "Run successor");
+            var left = new MenuPointerButton(MenuPointerButtonKind.Left);
+            Assert.That(window.RouteMenuPointer(UiMenuPointerEvent.Press, left,
+                placement.HitX!.Value, placement.HitY!.Value), Is.True);
+            Assert.That(window.RouteMenuPointer(UiMenuPointerEvent.Release, left,
+                placement.HitX.Value, placement.HitY.Value), Is.True);
+            Assert.That(successorActions, Is.EqualTo(1));
+            Assert.That(focusTarget.IsFocused, Is.True);
+            Assert.That(native.EndMenuNativeOwnershipCount, Is.EqualTo(2),
+                "The successor ends its own native ownership when its action is selected.");
         });
     }
 
@@ -5918,6 +6059,70 @@ public sealed partial class ShippingBillingBindingAcceptanceTests
     }
 
     [Test]
+    public void Content_menu_registration_cleanup_failure_releases_input_and_allows_reopen()
+    {
+        object form = CreateOwnerFixture();
+        var sentinel = new InvalidOperationException("native ownership release failed");
+        bool failNextRelease = true;
+
+        RunActualForm((UiForm)form, window =>
+        {
+            Assert.That(window.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
+            Button anchor = FormInstance(window).Find<Button>("button")!;
+            Assert.That(window.Content.Root.TryGetLayoutBounds(anchor, out LayoutBox bounds), Is.True);
+            double hitX = bounds.BorderBox.X + bounds.BorderBox.Width / 2;
+            double hitY = bounds.BorderBox.Y + bounds.BorderBox.Height / 2;
+            var right = new MenuPointerButton(MenuPointerButtonKind.Right);
+            IDisposable registration = window.RegisterContextMenu(anchor,
+                () => [new UiMenuAction("Run", true, static () => { })]);
+            TestNativeWindow native = window.GetOpenNativeWindow<TestNativeWindow>();
+
+            Assert.That(window.TryOpenContextMenu(false, hitX, hitY), Is.True);
+            ContextMenuSession retiredSession = OpenMenuSession(window);
+            Assert.That(window.HasOwnedMenuPointerRelease(right), Is.True);
+            Assert.That(native.IsMenuPointerCaptureHeld, Is.True);
+            native.EndMenuNativeOwnershipCallback = () =>
+            {
+                if (!failNextRelease) return;
+                failNextRelease = false;
+                throw sentinel;
+            };
+
+            Exception failure = Assert.Catch<InvalidOperationException>(() => registration.Dispose())!;
+            Assert.That(failure, Is.SameAs(sentinel));
+            Assert.That(retiredSession.IsOpen, Is.False);
+            Assert.That(window.HasOwnedMenuPointerRelease(right), Is.False);
+            Assert.That(native.IsMenuPointerCaptureHeld, Is.False);
+            Assert.That(native.EndMenuNativeOwnershipCount, Is.EqualTo(1));
+
+            Assert.That(window.RouteMenuPointer(UiMenuPointerEvent.Release, right, hitX, hitY), Is.False,
+                "The retired opening no longer owns the held right-button release.");
+            registration.Dispose();
+            Assert.That(native.EndMenuNativeOwnershipCount, Is.EqualTo(1),
+                "Disposing the failed registration again does not release its native ownership twice.");
+
+            using IDisposable successorRegistration = window.RegisterContextMenu(anchor,
+                () => [new UiMenuAction("Run", true, static () => { })]);
+            Assert.That(window.TryOpenContextMenu(false, hitX, hitY), Is.True);
+            ContextMenuSession successorSession = OpenMenuSession(window);
+            Assert.That(window.HasOwnedMenuPointerRelease(right), Is.True);
+            Assert.That(native.IsMenuPointerCaptureHeld, Is.True);
+            Assert.That(window.RouteMenuPointer(UiMenuPointerEvent.Release, right, hitX, hitY), Is.True,
+                "The new registration consumes the release belonging to its own opening.");
+            Assert.That(successorSession.IsOpen, Is.True,
+                "Consuming the opening release leaves the new menu available for the next input.");
+            Assert.That(window.HasOwnedMenuPointerRelease(right), Is.False);
+            Assert.That(native.IsMenuPointerCaptureHeld, Is.False);
+            Assert.That(native.MenuPointerCaptureChanges, Is.EqualTo(new[] { true, true, false }));
+            Assert.That(window.RouteMenuKey(MenuKeyInput.Escape, repeat: false), Is.True);
+            Assert.That(successorSession.IsOpen, Is.False,
+                "The reopened menu can still dismiss after consuming its opening release.");
+            Assert.That(native.EndMenuNativeOwnershipCount, Is.EqualTo(1),
+                "The matching right release already gave up the second capture.");
+        });
+    }
+
+    [Test]
     public void Prompt_completion_debt_survives_a_nonblocking_successor_once()
     {
         int firstCallbacks = 0;
@@ -6597,6 +6802,94 @@ public sealed partial class ShippingBillingBindingAcceptanceTests
         });
     }
 
+    [TestCase("enter")]
+    [TestCase("pointer-release")]
+    [TestCase("paint")]
+    public void UiElement_context_menu_retires_opening_when_clicked_child_is_replaced(string staleInput)
+    {
+        int menuActions = 0;
+        int childClicks = 0;
+        RunActualForm((UiForm)CreateOwnerFixture(), window =>
+        {
+            GroupBox group = AddMenuFixtureGroupBox(window, withButton: true, out Button? initialChild);
+            Button child = initialChild!;
+            child.Click += (_, _) => childClicks++;
+            using IDisposable registration = window.RegisterContextMenu((UiElement)group,
+                () => [new UiMenuAction("Run", true, () => menuActions++)]);
+            TestNativeWindow native = window.GetOpenNativeWindow<TestNativeWindow>();
+
+            Assert.That(window.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
+            Assert.That(window.Content.Root.TryGetLayoutBounds(child, out LayoutBox childBounds), Is.True);
+            double childX = childBounds.BorderBox.X + childBounds.BorderBox.Width / 2;
+            double childY = childBounds.BorderBox.Y + childBounds.BorderBox.Height / 2;
+            Assert.That(window.TryOpenContextMenu(false, childX, childY), Is.True);
+            Assert.That(window.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
+            ContextMenuSession staleSession = OpenMenuSession(window);
+            Assert.That(staleSession.Target, Is.SameAs(group));
+            Assert.That(window.RouteMenuPointer(UiMenuPointerEvent.Release,
+                new MenuPointerButton(MenuPointerButtonKind.Right), childX, childY), Is.True);
+
+            TestingMenuRowPlacement placement = GetMenuActionPlacement(staleSession, "Run");
+            double actionX = placement.HitX!.Value;
+            double actionY = placement.HitY!.Value;
+            var left = new MenuPointerButton(MenuPointerButtonKind.Left);
+            if (staleInput == "enter")
+                Assert.That(window.RouteMenuKey(MenuKeyInput.Down, repeat: false), Is.True);
+            else if (staleInput == "pointer-release")
+            {
+                Assert.That(window.RouteMenuPointer(UiMenuPointerEvent.Press, left,
+                    actionX, actionY), Is.True);
+                Assert.That(window.HasOwnedMenuPointerRelease(left), Is.True);
+                Assert.That(native.IsMenuPointerCaptureHeld, Is.True);
+            }
+
+            Assert.That(group.Content.RemoveChild(child), Is.True);
+            var replacement = new Button("Child action");
+            SetMenuFixtureSize(replacement, 150, 28);
+            replacement.Click += (_, _) => childClicks++;
+            group.Content.AddChild(replacement);
+
+            if (staleInput == "enter")
+                Assert.That(window.RouteMenuKey(MenuKeyInput.Enter, repeat: false), Is.True,
+                    "Enter belongs to the stale menu and must not reach the replacement child.");
+            else if (staleInput == "pointer-release")
+                Assert.That(window.RouteMenuPointer(UiMenuPointerEvent.Release, left,
+                    actionX, actionY), Is.True,
+                    "The matching release is consumed after the clicked child is replaced.");
+            else
+                Assert.That(window.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Skipped),
+                    "Retiring the menu during observation invalidates the frame being prepared.");
+
+            Assert.That(staleSession.IsOpen, Is.False);
+            Assert.That(Field(window, "_activeContentMenuOpening"), Is.Null);
+            Assert.That(menuActions, Is.Zero);
+            Assert.That(childClicks, Is.Zero);
+            Assert.That(native.IsMenuPointerCaptureHeld, Is.False);
+            Assert.That(window.HasOwnedMenuPointerRelease(left), Is.False);
+            Assert.That(native.EndMenuNativeOwnershipCount, Is.EqualTo(staleInput == "pointer-release" ? 1 : 0));
+
+            Assert.That(window.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
+            Assert.That(window.Content.Root.TryGetLayoutBounds(replacement, out LayoutBox replacementBounds), Is.True);
+            double replacementX = replacementBounds.BorderBox.X + replacementBounds.BorderBox.Width / 2;
+            double replacementY = replacementBounds.BorderBox.Y + replacementBounds.BorderBox.Height / 2;
+            Assert.That(window.TryOpenContextMenu(false, replacementX, replacementY), Is.True);
+            Assert.That(window.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
+            ContextMenuSession currentSession = OpenMenuSession(window);
+            Assert.That(currentSession.Target, Is.SameAs(group));
+            Assert.That(window.RouteMenuPointer(UiMenuPointerEvent.Release,
+                new MenuPointerButton(MenuPointerButtonKind.Right), replacementX, replacementY), Is.True);
+            TestingMenuRowPlacement currentPlacement = GetMenuActionPlacement(currentSession, "Run");
+            Assert.That(window.RouteMenuPointer(UiMenuPointerEvent.Press, left,
+                currentPlacement.HitX!.Value, currentPlacement.HitY!.Value), Is.True);
+            Assert.That(window.RouteMenuPointer(UiMenuPointerEvent.Release, left,
+                currentPlacement.HitX.Value, currentPlacement.HitY.Value), Is.True);
+            Assert.That(menuActions, Is.EqualTo(1));
+            Assert.That(childClicks, Is.Zero);
+            Assert.That(native.IsMenuPointerCaptureHeld, Is.False);
+            Close(window);
+        });
+    }
+
     private static GroupBox AddMenuFixtureGroupBox(UiWindow window, bool withButton, out Button? button)
     {
         var group = new GroupBox { Caption = "Container" };
@@ -6620,6 +6913,19 @@ public sealed partial class ShippingBillingBindingAcceptanceTests
         element.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(height));
         element.LocalStyle.Set(LayoutProperties.FlexBasis, LayoutLength.Pixels(height));
         element.LocalStyle.Set(LayoutProperties.FlexShrink, 0d);
+    }
+
+    private sealed class FocusReturnButton(string caption) : Button(caption)
+    {
+        public Action? OnFocused { get; set; }
+
+        internal override void NotifyFocusChanged()
+        {
+            // Resume notifies the control before synchronising the visual focus state.
+            Action? onFocused = OnFocused;
+            OnFocused = null;
+            onFocused?.Invoke();
+        }
     }
 
     private static void RunForm(Action<object, UiWindow> exercise)

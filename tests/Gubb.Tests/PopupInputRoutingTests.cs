@@ -633,9 +633,48 @@ public sealed class PopupInputRoutingTests
 
         Assert.That(after, Is.Not.EqualTo(before));
         Assert.That(after[0], Is.EqualTo("Action 1"));
+
+        Assert.That(fixture.Session.RouteWheel(fixture.Context(), fixture.Session.Bounds.X + 100,
+            fixture.Session.Bounds.Y + 50, 0, -60, shift: false), Is.True);
+        Assert.That(fixture.Session.Observe(fixture.Context()), Is.True);
+        string[] returned = PopupTestingAdapter.CreateMenuSnapshot(fixture.Session, null, includePaneIdentity: false)!
+            .Rows.Select(row => row.Label).ToArray();
+
+        Assert.That(returned[0], Is.EqualTo("Action 0"));
         LogicalBounds pane = fixture.Session.Bounds;
         fixture.Session.PointerMoved(pane.X + 20, pane.Y + 58);
         Assert.That(PopupTestingAdapter.ReadMenuPointer(fixture.Session), Is.EqualTo((pane.X + 20, pane.Y + 58)));
+    }
+
+    [Test]
+    public void DropDownPointerLeaveKeepsKeyboardChoiceAvailable()
+    {
+        using var fixture = new DropDownHarness(Enumerable.Range(0, 6).Select(i => $"Choice {i}").ToArray());
+        fixture.Open();
+        Assert.That(fixture.Session.TryGetAccessibilityChoice(2, out _, out _, out LogicalBounds visible,
+            out _, out _, out _), Is.True);
+        double x = visible.X + visible.Width / 2;
+        double y = visible.Y + visible.Height / 2;
+
+        Assert.That(fixture.Session.RoutePointer(fixture.Context(), PopupPointerEvent.Move,
+            default, x, y).Route, Is.EqualTo(PopupRoute.Consumed));
+        Assert.That(fixture.Session.TestingTentativeIndex, Is.EqualTo(2));
+
+        Assert.That(fixture.Session.RoutePointer(fixture.Context(), PopupPointerEvent.Leave,
+            default, x, y).Route, Is.EqualTo(PopupRoute.Consumed));
+        Assert.That(fixture.Session.IsOpen, Is.True);
+        Assert.That(fixture.Session.TestingTentativeIndex, Is.EqualTo(2));
+
+        PopupRouteResult down = fixture.Session.RouteKey(fixture.Context(), PopupKey.Down, repeat: false);
+        Assert.That(down.Route, Is.EqualTo(PopupRoute.Consumed));
+        Assert.That(fixture.Session.TestingTentativeIndex, Is.EqualTo(3));
+        Assert.That(fixture.Owner.SelectedIndex, Is.Zero);
+
+        PopupRouteResult commit = fixture.Session.RouteKey(fixture.Context(), PopupKey.Enter, repeat: false);
+        Assert.That(commit.Route, Is.EqualTo(PopupRoute.Commit));
+        Assert.That(fixture.Session.CommitPending(fixture.Context()), Is.True);
+        Assert.That(fixture.Owner.SelectedIndex, Is.EqualTo(3));
+        Assert.That(fixture.Owner.SelectedValue, Is.EqualTo("Choice 3"));
     }
 
     [Test]

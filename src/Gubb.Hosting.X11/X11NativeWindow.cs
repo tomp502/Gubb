@@ -10,8 +10,13 @@ namespace Gubb.Hosting.X11;
 
 internal sealed class X11NativeWindow : IUiNativeWindow, IUiNativeClipboard, IUiTestingX11Window
 {
+    // A change of grab can generate a crossing without the pointer moving.
+    private const byte NotifyGrab = 1;
+    private const byte NotifyUngrab = 2;
     private const uint EscapeKeysym = 0xff1b;
     private const uint BackTabKeysym = 0xfe20;
+    private const uint F10Keysym = 0xffc7;
+    private const uint MenuKeysym = 0xff67;
     private readonly X11NativeContext _context;
     private readonly IUiNativeWindowClient _client;
     private readonly WindowPostQueue _posts;
@@ -164,6 +169,8 @@ internal sealed class X11NativeWindow : IUiNativeWindow, IUiNativeClipboard, IUi
         }
     }
 
+    public void EndMenuNativeOwnership() => SetMenuPointerCapture(false);
+
     public void ReleaseContentPointerCapture() => Xcb.UngrabPointer(_context.Connection);
     public void CaptureCallbackError(Exception error) => _client.CaptureNativeFailure(error);
     public void PrepareWindowMinimumContentSizeChange() => UpdateMinimumSizeHints();
@@ -219,8 +226,10 @@ internal sealed class X11NativeWindow : IUiNativeWindow, IUiNativeClipboard, IUi
             case 4: HandleButtonPress(data); break;
             case 5: HandleButtonRelease(data); break;
             case 6: HandlePointerMove(data); break;
-            case 7: _pointerInside = true; break;
-            case 8: HandlePointerLeave(); break;
+            case 7:
+            case 8:
+                HandlePointerCrossing(data, entered: response == 7);
+                break;
             case 9: SetFocus(true); break;
             case 10: SetFocus(false); break;
             case 12: _dirty = true; break;
@@ -477,7 +486,7 @@ internal sealed class X11NativeWindow : IUiNativeWindow, IUiNativeClipboard, IUi
         bool isSpace = result.Keysym == 0x20;
         MenuKeyInput menuInput = ToMenuKey(editorKey, isSpace);
         if (window.RoutePromptKey(menuInput, repeat, modifiers, characterFollows: false)) return;
-        if (result.Keysym == 0xffc7 && !shift && !control && !alt && !super && window.HandleMenuBarAccess(repeat)) return;
+        if (result.Keysym == F10Keysym && !shift && !control && !alt && !super && window.HandleMenuBarAccess(repeat)) return;
         if (window.RouteMenuKey(menuInput, repeat, modifiers)) return;
         if (window.HandleMenuBarModeKey(menuInput, repeat, modifiers)) return;
 
@@ -502,6 +511,14 @@ internal sealed class X11NativeWindow : IUiNativeWindow, IUiNativeClipboard, IUi
             else if (window.RoutePopupKey(popupKey ?? PopupKey.Other, repeat, modifiers)) return;
         }
         if (!window.CanRouteOrdinaryKeyInput) return;
+
+        bool contextKey = result.Keysym == MenuKeysym || (result.Keysym == F10Keysym && shift);
+        bool contextModifiers = !control && !alt && !super && !levelThree;
+        if (contextKey && contextModifiers)
+        {
+            if (!repeat) window.TryOpenContextMenu(keyboard: true, 0, 0);
+            return;
+        }
 
         (EditorKey Key, Control? Focus, long Attachment, long FocusRevision)? focusedKeyOffer = null;
         bool focusedKeyHandled = false;
@@ -656,12 +673,26 @@ internal sealed class X11NativeWindow : IUiNativeWindow, IUiNativeClipboard, IUi
         }
     }
 
-    private void HandlePointerLeave()
+    private void HandlePointerCrossing(nint data, bool entered)
     {
-        _pointerInside = false;
+        byte mode = Marshal.ReadByte(data, 30);
+        if (mode is NotifyGrab or NotifyUngrab) return;
+
+        _pointerInside = entered;
+        if (entered) return;
+
         _dirty = true;
-        if (!_contentGesture && _client.OrdinaryWindow is not { IsOwnerModalInputBlocked: false }) return;
-        _client.HandleInput(coordinator => coordinator.PointerMoved(double.NegativeInfinity, double.NegativeInfinity));
+        UiWindow? ordinaryWindow = _client.OrdinaryWindow;
+        ordinaryWindow?.ObserveToolTipPointerLeave();
+        if (_frameGesture) return;
+        if (ordinaryWindow is { IsOwnerModalInputBlocked: false })
+        {
+            if (ordinaryWindow.RoutePromptPointerLeave()) return;
+            if (ordinaryWindow.RouteMenuPointer(UiMenuPointerEvent.Leave, default, 0, 0)) return;
+            if (ordinaryWindow.RoutePopupPointer(PopupPointerEvent.Leave, default, 0, 0)) return;
+        }
+        if (_contentGesture || ordinaryWindow is { IsOwnerModalInputBlocked: false })
+            _client.HandleInput(coordinator => coordinator.PointerLeft());
     }
 
     private void HandleButtonPress(nint data)
@@ -674,14 +705,29 @@ internal sealed class X11NativeWindow : IUiNativeWindow, IUiNativeClipboard, IUi
         {
             AddReceipt("pointer-wheel", time, button, null, true,
                 Marshal.ReadInt16(data, 20), Marshal.ReadInt16(data, 22), x, y);
-            if (_client.OrdinaryWindow?.IsOwnerModalInputBlocked != true)
-            {
-                double distance = button == 4 ? 120 : -120;
-                (double contentX, double contentY) = ContentPoint(x, y);
-                if (_client.OrdinaryWindow?.IsStatusBarBandPoint(contentX, contentY) != true)
-                    _client.HandleInput(coordinator => coordinator.PointerWheelDistance(contentX, contentY, 0,
-                        distance, _context.Keymap.Shift, _context.Keymap.Control, _context.Keymap.Alt, _context.Keymap.Super));
-            }
+            UiWindow? wheelWindow = _client.OrdinaryWindow;
+            wheelWindow?.NoteUserInput();
+            wheelWindow?.RetireToolTipForInput();
+            if (wheelWindow?.IsOwnerModalInputBlocked == true) return;
+
+            double distance = button == 4 ? -120 : 120;
+            bool shift = _context.Keymap.Shift;
+            bool control = _context.Keymap.Control;
+            bool alt = _context.Keymap.Alt;
+            bool super = _context.Keymap.Super;
+            (double contentX, double contentY) = ContentPoint(x, y);
+            if (wheelWindow?.RoutePromptWheel(contentX, contentY, 0, distance,
+                shift, distance: true) == true) return;
+            if (wheelWindow?.RouteMenuWheel(contentX, contentY, 0, distance, shift) == true) return;
+            if (wheelWindow?.RoutePopupWheel(contentX, contentY, 0, distance,
+                shift, control, alt, super) == true) return;
+            if (wheelWindow?.IsMenuInputBlocked == true) return;
+            if (_frameGesture || _contentGesture || _pressedButton != 0) return;
+            if (!IsContentPoint(x, y) || wheelWindow?.IsStatusBarBandPoint(contentX, contentY) == true) return;
+
+            _client.HandleInput(coordinator => coordinator.PointerWheelDistance(contentX, contentY, 0,
+                distance, shift, control, alt, super,
+                nativeEligibility: () => wheelWindow?.IsPointerWheelInputCurrent(coordinator) ?? true));
             return;
         }
         AddReceipt("pointer-button", time, button, LinuxButtonCode(button), true,

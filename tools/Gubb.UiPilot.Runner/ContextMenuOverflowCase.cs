@@ -24,6 +24,150 @@ internal static class ContextMenuOverflowCase
         await window.ById("menu-status").ExpectTextAsync("All menu actions are disabled.", token);
     }
 
+    internal static async Task RunX11ContextKeysAsync(GubbTestApp app, CancellationToken token)
+    {
+        GubbTestWindow window = app.MainWindow;
+        if (window.Session is not X11GubbTestSession x11)
+            throw new InvalidOperationException("The X11 context-key case requires an authenticated X11 session.");
+
+        GubbTestElement target = window.ById("menu-target");
+        GubbTestElement providerCount = window.ById("menu-provider-count");
+        await target.ClickAsync(token);
+        await target.ExpectFocusedAsync(token);
+        await window.ById("menu-status").ExpectTextAsync("The first menu action is disabled.", token);
+        await providerCount.ExpectTextAsync("0", token);
+
+        await x11.MovePointerToAsync("menu-restore", TimeSpan.Zero, token);
+        await target.ExpectFocusedAsync(token);
+
+        await OpenAndDismissContextMenuAsync(window, x11, target,
+            GubbTestX11ContextKey.ShiftF10, expectedProviderCalls: 1, token);
+        await window.PressAsync(GubbTestKey.Space, token);
+        await window.ById("menu-status").ExpectTextAsync("All menu actions are disabled.", token);
+        await providerCount.ExpectTextAsync("1", token);
+
+        await OpenAndDismissContextMenuAsync(window, x11, target,
+            GubbTestX11ContextKey.Menu, expectedProviderCalls: 2, token);
+        await x11.HoldMenuKeyAsync(TimeSpan.FromMilliseconds(700), token);
+        GubbTestMenuSnapshot heldMenu = await RequireContextMenuAsync(window, token);
+        await window.DismissMenuAsync(heldMenu, token);
+        await target.ExpectFocusedAsync(token);
+        await RequireProviderCallsAsync(providerCount, 3, token);
+
+        await x11.PressContextKeyAsync(GubbTestX11ContextKey.F10, token);
+        if (await window.ReadMenuAsync(token) is not null)
+            throw new InvalidOperationException("Bare F10 opened a popup instead of focusing the File menu header.");
+        await window.ById("file").ExpectFocusedAsync(token);
+        await RequireProviderCallsAsync(providerCount, 3, token);
+
+        await x11.PressContextKeyAsync(GubbTestX11ContextKey.F10, token, requiredFocusedElementId: "file");
+        if (await window.ReadMenuAsync(token) is not null)
+            throw new InvalidOperationException("The guarded second F10 opened a popup instead of returning focus to the menu target.");
+        await target.ExpectFocusedAsync(token);
+        await RequireProviderCallsAsync(providerCount, 3, token);
+
+        await x11.PressContextKeyAsync(GubbTestX11ContextKey.ControlMenu, token);
+        if (await window.ReadMenuAsync(token) is not null)
+            throw new InvalidOperationException("Control+Menu opened a menu while the context target had focus.");
+        await RequireProviderCallsAsync(providerCount, 3, token);
+        await target.ExpectFocusedAsync(token);
+        await window.PressAsync(GubbTestKey.Space, token);
+        await window.ById("menu-status").ExpectTextAsync("All menu actions are enabled.", token);
+
+        GubbTestElement restore = window.ById("menu-restore");
+        await restore.ClickAsync(token);
+        await restore.ExpectFocusedAsync(token);
+        await x11.MovePointerToAsync("menu-target", TimeSpan.Zero, token);
+        await x11.PressContextKeyAsync(GubbTestX11ContextKey.Menu, token);
+        await providerCount.ExpectTextAsync("empty", token);
+        if (await window.ReadMenuAsync(token) is not null)
+            throw new InvalidOperationException("An empty provider opened a context menu.");
+        await restore.ExpectFocusedAsync(token);
+    }
+
+    private static async Task OpenAndDismissContextMenuAsync(GubbTestWindow window, X11GubbTestSession x11,
+        GubbTestElement target, GubbTestX11ContextKey key, int expectedProviderCalls, CancellationToken token)
+    {
+        await target.ExpectFocusedAsync(token);
+        await x11.PressContextKeyAsync(key, token);
+        GubbTestMenuSnapshot menu = await RequireContextMenuAsync(window, token);
+        if (menu.Rows.SingleOrDefault(row => row.Level == 0 && row.Label == "Update status") is not
+            { Kind: "action", Checked: true })
+            throw new InvalidOperationException("The focused X11 context menu did not show the checked Update status action.");
+
+        await window.DismissMenuAsync(menu, token);
+        if (await window.ReadMenuAsync(token) is not null)
+            throw new InvalidOperationException("Escape left the X11 context menu open.");
+        await target.ExpectFocusedAsync(token);
+        await RequireProviderCallsAsync(window.ById("menu-provider-count"), expectedProviderCalls, token);
+    }
+
+    private static async Task<GubbTestMenuSnapshot> RequireContextMenuAsync(GubbTestWindow window,
+        CancellationToken token)
+    {
+        GubbTestMenuSnapshot? menu = await window.ReadMenuAsync(token);
+        if (menu is not { HeaderId: null, HasOpenSubmenu: false, Rows.Count: > 0 })
+            throw new InvalidOperationException("The focused X11 context key did not open one root context menu.");
+        return menu;
+    }
+
+    private static Task RequireProviderCallsAsync(GubbTestElement providerCount, int expected,
+        CancellationToken token) => providerCount.ExpectTextAsync(expected.ToString(System.Globalization.CultureInfo.InvariantCulture), token);
+
+    internal static async Task RunX11PointerAsync(GubbTestApp app, CancellationToken token)
+    {
+        GubbTestWindow window = app.MainWindow;
+        var x11 = (X11GubbTestSession)window.Session;
+        GubbTestElement file = window.ById("file");
+        GubbTestElement status = window.ById("menu-status");
+
+        GubbTestElement editor = window.ById("menu-document");
+        GubbTestTextEditorScrollState top = await editor.ReadTextEditorScrollAsync(token);
+        await editor.WheelAsync(GubbTestWheelAxis.Vertical, -1, token);
+        double offset = (await editor.ReadTextEditorScrollAsync(token)).VerticalOffset;
+        if (offset <= top.VerticalOffset || offset >= top.VerticalUpperBound)
+            throw new InvalidOperationException("Wheel down did not move the document to an intermediate offset.");
+
+        GubbTestMenuSnapshot opened = await file.OpenMenuAsync(token);
+        GubbTestMenuSnapshot down = await ScrollFileAsync(opened, -1);
+        if (HighestVisibleRootIndex(down) <= HighestVisibleRootIndex(opened))
+            throw new InvalidOperationException("X11 button 5 did not reveal later File commands.");
+
+        GubbTestMenuSnapshot up = await ScrollFileAsync(down, 1);
+        if (!up.Rows.Select(row => row.Index).SequenceEqual(opened.Rows.Select(row => row.Index)))
+            throw new InvalidOperationException("X11 button 4 did not restore the original File commands.");
+
+        GubbTestMenuRow update = up.Rows.Single(row => row.Level == 0 && row.Label == "Update status");
+        GubbTestMenuActionResult action = await file.ActivateMenuRowAsync(update, token);
+        if (action.Outcome != GubbTestMenuActionOutcome.PopupRetired || action.InsertedInputEvents == 0)
+            throw new InvalidOperationException("Clicking Update status did not retire the File menu.");
+        await status.ExpectTextAsync("Menu action invoked 1 time(s).", token);
+        await x11.CheckIndependentClickAsync(token);
+
+        // A subsequent menu needs its own grab. Dismissing it must release that grab too.
+        GubbTestMenuSnapshot reopened = await file.OpenMenuAsync(token);
+        await x11.LeaveMenuAsync(reopened, FindWheelAnchor(reopened), token);
+        await file.DismissMenuAsync(token);
+        await x11.CheckIndependentClickAsync(token);
+        await status.ExpectTextAsync("Menu action invoked 1 time(s).", token);
+        await editor.WheelAsync(GubbTestWheelAxis.Vertical, 1, token);
+        if ((await editor.ReadTextEditorScrollAsync(token)).VerticalOffset != top.VerticalOffset)
+            throw new InvalidOperationException("Wheel up after menu dismissal did not restore the document.");
+        await window.ById("menu-target").ClickAsync(token);
+        await status.ExpectTextAsync("The first menu action is disabled.", token);
+
+        async Task<GubbTestMenuSnapshot> ScrollFileAsync(GubbTestMenuSnapshot current, int detents)
+        {
+            await window.WheelMenuAsync(current, FindWheelAnchor(current), detents, token);
+            if ((await editor.ReadTextEditorScrollAsync(token)).VerticalOffset != offset)
+                throw new InvalidOperationException("The File menu passed wheel input to the editor beneath it.");
+            GubbTestMenuSnapshot? next = await window.ReadMenuAsync(token);
+            if (next?.ObservedMenu is not { } after || !SamePane(opened.ObservedMenu!, after))
+                throw new InvalidOperationException("The File menu changed owner or pane during wheel input.");
+            return next;
+        }
+    }
+
     private const int MaximumWheelActions = 64;
     private const int MaximumWheelActionsWithoutNewRows = 8;
 

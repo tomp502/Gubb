@@ -34,6 +34,7 @@ internal sealed class ContextMenuFormSample : IDisposable
         : Array.AsReadOnly<UiMenuBarEntry>([
             new(_fileHeader, FileItems), new(_editHeader, EditItems), new(_viewHeader, ViewItems)]);
     internal Button Restore => _restore;
+    internal TextEditor FirstEditor => _firstEditor;
     internal Label Status => _status;
     internal IReadOnlyList<ControlPlacement> InitialPlacements { get; }
     internal IReadOnlyList<UiMenuItem> Actions => CreateActions(includeEditCommands: false);

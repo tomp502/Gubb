@@ -117,6 +117,54 @@ internal sealed partial class X11GubbTestSession(Stream pipe, uint processId, st
             dataGridCell is not null)
             throw new NotSupportedException("X11 UiPilot currently supports ordinary main-window element clicks only.");
 
+        var (window, geometry, motion, _) = await MoveToElementAsync(id, attempt, token, requireMenuHeader,
+            expectedMenuRegistrationId, expectedMenuAttachment).ConfigureAwait(false);
+        long inputSequence = motion.Sequence;
+        int clickRootX = motion.RootX!.Value;
+        int clickRootY = motion.RootY!.Value;
+        Update(attempt, step => step with { ScreenHitX = clickRootX, ScreenHitY = clickRootY });
+
+        var initial = new GubbTestX11Input("unconfirmed", inputSequence, 0x110,
+            ToEvent(motion), Array.Empty<GubbTestX11Event>());
+        Update(attempt, step => step with { X11Input = initial });
+
+        lock (InputGate)
+        {
+            VerifyCanSendInput(token);
+            input.Click((attempted, inserted) => RecordInsertion(attempt, attempted, inserted));
+        }
+
+        TestingX11InputReceipt[] buttonEvents = await WaitForButtonClickAsync(window, geometry,
+            clickRootX, clickRootY, inputSequence, attempt, token, requireMenuHeader).ConfigureAwait(false);
+        GubbTestX11Input evidence = initial with
+        {
+            Status = "confirmed",
+            Events = buttonEvents.Select(ToEvent).ToArray()
+        };
+        Update(attempt, step => step with { X11Input = evidence, Phase = "complete" });
+    }
+
+    protected override async Task MovePointerToCoreAsync(string id, TimeSpan duration, ActionAttempt attempt,
+        CancellationToken token)
+    {
+        if (duration != TimeSpan.Zero)
+            throw new NotSupportedException("X11 supports an immediate pointer move only.");
+
+        var (_, _, motion, afterSequence) = await MoveToElementAsync(id, attempt, token).ConfigureAwait(false);
+        Update(attempt, step => step with
+        {
+            Phase = "complete",
+            ScreenHitX = motion.RootX,
+            ScreenHitY = motion.RootY,
+            X11Input = new GubbTestX11Input("confirmed", afterSequence, 0, ToEvent(motion), [])
+        });
+    }
+
+    private async Task<(TestingWindow Window, TestingX11Geometry Geometry, TestingX11InputReceipt Motion, long AfterSequence)>
+        MoveToElementAsync(string id, ActionAttempt attempt, CancellationToken token,
+            bool requireMenuHeader = false, long? expectedMenuRegistrationId = null,
+            long? expectedMenuAttachment = null)
+    {
         TestingObservation selected = await ResolveClickAsync(id, attempt, token).ConfigureAwait(false);
         if (selected is not
             {
@@ -171,29 +219,7 @@ internal sealed partial class X11GubbTestSession(Stream pipe, uint processId, st
 
         TestingX11InputReceipt motion = await WaitForPointerMotionAsync(id, window, element, geometry,
             targetRootX, targetRootY, inputSequence, attempt, token).ConfigureAwait(false);
-        inputSequence = motion.Sequence;
-        int clickRootX = motion.RootX!.Value;
-        int clickRootY = motion.RootY!.Value;
-        Update(attempt, step => step with { ScreenHitX = clickRootX, ScreenHitY = clickRootY });
-
-        var initial = new GubbTestX11Input("unconfirmed", inputSequence, 0x110,
-            ToEvent(motion), Array.Empty<GubbTestX11Event>());
-        Update(attempt, step => step with { X11Input = initial });
-
-        lock (InputGate)
-        {
-            VerifyCanSendInput(token);
-            input.Click((attempted, inserted) => RecordInsertion(attempt, attempted, inserted));
-        }
-
-        TestingX11InputReceipt[] buttonEvents = await WaitForButtonClickAsync(window, geometry,
-            clickRootX, clickRootY, inputSequence, attempt, token, requireMenuHeader).ConfigureAwait(false);
-        GubbTestX11Input evidence = initial with
-        {
-            Status = "confirmed",
-            Events = buttonEvents.Select(ToEvent).ToArray()
-        };
-        Update(attempt, step => step with { X11Input = evidence, Phase = "complete" });
+        return (window, geometry, motion, inputSequence);
     }
 
     protected override async Task<GubbTestCaptionButtonActionReceipt> ToggleCaptionMaximiseCoreAsync(
@@ -635,7 +661,8 @@ internal sealed partial class X11GubbTestSession(Stream pipe, uint processId, st
 
     private async Task<TestingX11InputReceipt[]> WaitForKeyPressAsync(TestingX11KeyMapping mapping,
         TestingX11KeyMapping? modifier, long afterSequence, ActionAttempt attempt, CancellationToken token,
-        TestingMenuSnapshot? dismissingMenu = null, bool allowVerifiedRetiredPopup = false)
+        TestingMenuSnapshot? dismissingMenu = null, bool allowVerifiedRetiredPopup = false,
+        bool openingContextMenu = false, bool allowMenuBarMode = false, bool requireMenuBarExit = false)
     {
         (uint NativeCode, uint InputCode, bool Down)[] expectedEvents = modifier is { } shift
             ? [(shift.NativeCode, shift.InputCode, true),
@@ -649,13 +676,20 @@ internal sealed partial class X11GubbTestSession(Stream pipe, uint processId, st
         {
             AfterInputSequence = afterSequence,
             X11KeyboardProtocol = TestingProtocol.X11KeyboardProtocolName,
-            MenuProtocol = dismissingMenu is null ? null : TestingProtocol.MenuV1
+            MenuProtocol = dismissingMenu is null && !openingContextMenu && !allowMenuBarMode
+                ? null : TestingProtocol.MenuV1
         };
         while (true)
         {
             TestingObservation observation = await ObserveAsync(request, attempt, token, recordText: false,
                     allowVerifiedRetiredPopup: allowVerifiedRetiredPopup)
                 .ConfigureAwait(false);
+
+            if (observation.Status == "not-ready" && (openingContextMenu || allowMenuBarMode))
+            {
+                await Task.Delay(ObservationInterval, token).ConfigureAwait(false);
+                continue;
+            }
 
             if (observation.Status == "not-ready" && observation.LayoutWaitAllowed == true)
             {
@@ -679,8 +713,24 @@ internal sealed partial class X11GubbTestSession(Stream pipe, uint processId, st
                     receipt.InputCode == activeModifier.InputCode))
                 .ToArray();
 
-            // The menu still owns input if the observation reaches the app before Escape.
-            if (window.InputBlocked)
+            // A shortcut can open a menu before Xorg delivers the key release.
+            if (window.InputBlocked && openingContextMenu)
+            {
+                if (observation.Menu is not { HeaderId: null, HasOpenSubmenu: false } ||
+                    !keyEvents.Any(e => e.InputCode == mapping.InputCode && e.Down == true))
+                    throw new InvalidOperationException("Another input owner blocked the X11 context key.");
+            }
+            else if (window.InputBlocked && allowMenuBarMode)
+            {
+                if (observation.Menu is not null)
+                    throw new InvalidOperationException("F10 opened a popup instead of entering or leaving menu-bar focus mode.");
+                if (requireMenuBarExit)
+                {
+                    await Task.Delay(ObservationInterval, token).ConfigureAwait(false);
+                    continue;
+                }
+            }
+            else if (window.InputBlocked)
             {
                 if (dismissingMenu is null || keyEvents.Length != 0)
                     throw new InvalidOperationException("The X11 window blocked input during key delivery.");
@@ -989,13 +1039,6 @@ internal sealed partial class X11GubbTestSession(Stream pipe, uint processId, st
                 null, events.Select(ToEvent).ToArray())
         });
     }
-
-    protected override Task WheelMenuCoreAsync(TestingMenuSnapshot expected, GubbTestMenuRow anchor,
-        int detents, ActionAttempt attempt, CancellationToken token) => Unsupported();
-
-    protected override Task<GubbTestMenuActionOutcome> ActivateMenuRowCoreAsync(string headerId,
-        string? exactLabel, GubbTestMenuRow? row, ActionAttempt attempt, CancellationToken token) =>
-        Task.FromException<GubbTestMenuActionOutcome>(new NotSupportedException("X11 UiPilot menu input is not yet supported."));
 
     protected override Task RequestOwnedWindowCloseCoreAsync(TestingOwnedWindowScope scope,
         ActionAttempt attempt, CancellationToken token) => Unsupported();

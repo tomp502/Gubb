@@ -10,7 +10,7 @@ string[] childArguments = separator < 0 ? [] : args[(separator + 1)..];
 string[] linuxCaseNames =
 [
     "notify-save", "counter", "counter-inspect", "calculator", "calculator-theme", "calculator-xp-caption",
-    "window-input", "menu-focus",
+    "window-input", "menu-focus", "menu-keys-x11", "menu-pointer-x11", "combo-box-x11", "prompt-input-x11",
     "button-semantics", "button-space", "button-posted-work", "progress-bar-form", "clipboard-form",
     "clipboard-shortcuts", "picker-fields", "status-bar-band", "collections-acceptance", "property-grid-form",
     "combined-gallery", "popup-controls", "popup-grid-tab", "xp-win7-controls", "gallery-themes", "gallery-link",
@@ -47,7 +47,7 @@ void EmitReceipt(GubbTestReceipt receipt)
 if (args.Length == 0 || args is ["--help"] or ["-h"])
 {
     Console.WriteLine("Runs a named desktop test case on Win32 or a local Linux X11 or Wayland session.");
-    Console.WriteLine("X11 cases include window-input, menu-focus, popup-controls-x11, text-editor-keyboard, component-rating-navigation and collections-keyboard. Use each case's usage line below for its Playground arguments.");
+    Console.WriteLine("X11 cases include window-input, menu-focus, menu-keys-x11, menu-pointer-x11, combo-box-x11, prompt-input-x11, popup-controls-x11, text-editor-keyboard, component-rating-navigation and collections-keyboard. Use each case's usage line below for its Playground arguments.");
     WriteUsage(Console.Out);
     return 0;
 }
@@ -56,7 +56,8 @@ if (runnerArguments.Length == 0)
     return UsageError("Specify a named test case and target before child arguments.");
 
 string caseName = runnerArguments[0];
-bool isLinuxX11Case = caseName is "window-input" or "menu-focus" or "text-editor-keyboard" or
+bool isLinuxX11Case = caseName is "window-input" or "menu-focus" or "menu-keys-x11" or "menu-pointer-x11" or
+    "combo-box-x11" or "prompt-input-x11" or "text-editor-keyboard" or
     "popup-controls-x11" or "component-rating-navigation" or "collections-keyboard";
 bool isDashboardPanelJourney = caseName is "dashboard-panel" or "dashboard-panel-close-owner" or
     "dashboard-panel-bounded-inbox-flashes-off" or "dashboard-panel-bounded-inbox-flashes-on" or
@@ -130,6 +131,10 @@ var cases = new Dictionary<string, Func<GubbTestApp, CancellationToken, Task>>(S
     ["text-editor-keyboard"] = TextAreaCase.RunX11KeyboardAsync,
     ["window-input"] = ButtonSemanticsCase.RunWindowInputAsync,
     ["menu-focus"] = ContextMenuOverflowCase.RunFocusAsync,
+    ["menu-keys-x11"] = ContextMenuOverflowCase.RunX11ContextKeysAsync,
+    ["menu-pointer-x11"] = ContextMenuOverflowCase.RunX11PointerAsync,
+    ["combo-box-x11"] = ComboBoxPopupCase.RunX11Async,
+    ["prompt-input-x11"] = TextEditorThemesFindCase.RunX11PromptAsync,
     ["text-editor-themes"] = TextEditorThemesFindCase.RunAsync,
     ["text-editor-middle-scroll"] = TextEditorMiddleScrollCase.RunAsync,
     ["text-editor-caret-clip"] = (app, token) => TextEditorCaretClipCase.RunAsync(app, token),
@@ -321,8 +326,10 @@ else if (OperatingSystem.IsLinux() && !sharedDesignerCase)
         return UsageError("The picker-fields case requires the opted-in --time-picker-form --test-proof fixture.");
     if (caseName == "calendar-date" && childArguments is not ["--html-form", "--date-picker-proof"])
         return UsageError("The calendar-date case requires the opted-in --html-form --date-picker-proof fixture.");
-    if (caseName == "combo-box-popup" && childArguments is not ["--combo-box"])
-        return UsageError("The Linux combo-box-popup case requires the opted-in --combo-box fixture.");
+    if (caseName == "prompt-input-x11" && childArguments is not ["--text-editor-themes", "--vertical-scrollbar-proof"])
+        return UsageError("The X11 prompt case requires --text-editor-themes --vertical-scrollbar-proof.");
+    if (caseName is "combo-box-popup" or "combo-box-x11" && childArguments is not ["--combo-box"])
+        return UsageError("The Linux ComboBox cases require the opted-in --combo-box fixture.");
     if (caseName == "context-menu-overflow" && childArguments.Length != 0)
         return UsageError("The Linux context-menu-overflow case uses the ordinary --context-menu-form route with no extra arguments.");
     if (caseName == "quote-tooltip" && childArguments is not ["--quote-form", "--tooltip-test-proof"])
@@ -351,6 +358,8 @@ else if (OperatingSystem.IsLinux() && !sharedDesignerCase)
         return UsageError("The text-editor-keyboard case requires the opted-in --textarea fixture.");
     if (caseName == "window-input" && childArguments is not ["--button-semantics", "--window-proof"])
         return UsageError("The window-input case requires -- --button-semantics --window-proof.");
+    if (caseName is "menu-keys-x11" or "menu-pointer-x11" && childArguments is not ["--context-menu-form", "--short-initial", "--xorg-menu-proof"])
+        return UsageError("Both X11 menu proofs require -- --context-menu-form --short-initial --xorg-menu-proof.");
     if (caseName == "menu-focus" && childArguments is not ["--context-menu-form", "--short-initial"])
         return UsageError("The menu-focus case requires -- --context-menu-form --short-initial.");
     if (caseName == "slider-values" && childArguments is not ["--slider-form"])
@@ -1754,6 +1763,9 @@ void WriteUsage(TextWriter output)
     output.WriteLine("notify-save uses the shared Win32 and Linux route with -- --notify-form --test-proof.");
     output.WriteLine("component-rating-navigation --app <SearchField.Consumer Linux apphost> -- --component-layout|--component-layout-csharp checks the component Rating click, focus and Home/Right steps on X11.");
     output.WriteLine("collections-keyboard --app <Gubb.Playground.Wayland apphost> -- --collections-acceptance --short-initial checks TreeView edit and ListBox arrow selection on X11 without resizing the full fixture.");
+    output.WriteLine("menu-keys-x11 | menu-pointer-x11 --app <Gubb.Playground.Wayland apphost> -- --context-menu-form --short-initial --xorg-menu-proof");
+    output.WriteLine("combo-box-x11 --app <Gubb.Playground.Wayland apphost> -- --combo-box");
+    output.WriteLine("prompt-input-x11 --app <Gubb.Playground.Wayland apphost> -- --text-editor-themes --vertical-scrollbar-proof");
     output.WriteLine("popup-controls-x11 --app <Gubb.Playground.Wayland apphost> -- --popup-controls --short-initial checks popup TextBox spaces and replacement, Apply Space, and Escape on X11.");
     output.WriteLine("status-bar-band --app <Gubb.Playground.Wayland apphost> -- --status-bar-band-form --min height keeps the existing window width on X11; --min both remains available on Linux.");
     output.WriteLine($"Usage: Gubb.UiPilot.Runner <case> --app <absolute-linux-apphost> [-- <child-arguments...>] (Linux: {string.Join(", ", linuxCaseNames)}; special routes: designer-linked-css, designer-model-reopen, designer-source-models, designer-source-models-invalid-checkbox, designer-source-models-invalid-combobox, designer-calculator-startup, designer-document-startup, designer-startup-recovery, designer-partial-source-save, designer-partial-placement-refresh, designer-shipping-properties, designer-id-rename, designer-workspace, designer-workspace-controls, designer-workspace-toolbox-enter, designer-workspace-toolbox-rating, designer-run-compiled, designer-run-autofocus, window-screenshot, rounded-renderer-pixels)");

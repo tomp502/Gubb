@@ -301,7 +301,10 @@ internal sealed class ContextMenuSession : IDisposable
     private readonly TextContentMeasurer? _measureText;
     private readonly UiElement _target;
     private readonly bool _menuBarHeader;
+    private readonly bool _tabContinuesFocus;
     private readonly long _targetRegistrationId;
+    internal Func<bool>? IsOpeningSourceCurrent { get; set; }
+    internal Action? RetireOpening { get; set; }
     private UiRoot? _root;
     private ControlCoordinator? _controls;
     private ScrollViewport? _viewport;
@@ -789,7 +792,8 @@ internal sealed class ContextMenuSession : IDisposable
             if (!OwnsOverlay()) return true;
             if (!Continue()) { keepOpen = true; return true; }
             bool valid = context.GeometryKnown && context.GeometryRevision == _geometryRevision &&
-                IsCurrent(context, requireFocus: false, requireTargetPlacement: true);
+                IsCurrent(context, requireFocus: false, requireTargetPlacement: true) &&
+                (IsOpeningSourceCurrent?.Invoke() ?? true);
             if (!OwnsOverlay()) return true;
             if (!Continue()) { keepOpen = true; return true; }
             keepOpen = valid && UpdateOpenOverlay(context.ContentBounds, _placementBounds, overlayControls, sessionVersion,
@@ -987,8 +991,8 @@ internal sealed class ContextMenuSession : IDisposable
         if (!IsHostCurrent(context) || _target.IsDisposed ||
             _menuBarHeader && (_target is not Button header || !context.MainCoordinator.IsMenuBarHeaderEligible(header)) ||
             _target.AttachmentVersion != _targetAttachment || !IsOpeningPointerFocusCurrent(context)) return false;
-        if ((_opening && !_openingActivationCompleted && context.ValidateOpeningActivation is not null &&
-            !context.ValidateOpeningActivation()) || !IsOpeningPointerFocusCurrent(context)) return false;
+        if (_opening && !_openingActivationCompleted && context.ValidateOpeningActivation is { } validateActivation &&
+            (!validateActivation() || !IsOpeningPointerFocusCurrent(context))) return false;
         OverlayHostFacts facts = context.ReadHostFacts();
         if (_opening && (facts.NativeGestureActive || facts.NativeInputBlocked)) return false;
         if (requireFocus && !facts.KeyboardFocused) return false;
@@ -1048,6 +1052,10 @@ internal sealed class ContextMenuSession : IDisposable
 
     private void ClearOwnership()
     {
+        Action? retireOpening = RetireOpening;
+        RetireOpening = null;
+        IsOpeningSourceCurrent = null;
+        retireOpening?.Invoke();
         if (_suspension is { } receipt) receipt.Coordinator.ClearMenuSuspension(receipt);
         _targetAttachment = 0;
         _geometryRevision = 0;
@@ -1088,10 +1096,11 @@ internal sealed class ContextMenuSession : IDisposable
         Func<IReadOnlyList<StyleSheet>?> themeSupplier, Func<IReadOnlyList<StyleSheet>?> authorSupplier,
         Action changed, PlainTextPreparer? prepareText = null,
         TextContentMeasurer? measureText = null, bool menuBarHeader = false,
-        long targetRegistrationId = 0)
+        long targetRegistrationId = 0, bool tabContinuesFocus = false)
     {
         _target = target ?? throw new ArgumentNullException(nameof(target));
         _menuBarHeader = menuBarHeader;
+        _tabContinuesFocus = tabContinuesFocus;
         _targetRegistrationId = targetRegistrationId;
         _actionSupplier = actionSupplier ?? throw new ArgumentNullException(nameof(actionSupplier));
         _themeSupplier = themeSupplier ?? throw new ArgumentNullException(nameof(themeSupplier));
@@ -1412,10 +1421,7 @@ internal sealed class ContextMenuSession : IDisposable
             return new(MenuRoute.Consumed);
         }
         if (key == MenuKeyInput.Escape && !repeat) return new(MenuRoute.Dismissed);
-        bool toolbarMore = _target is Button button &&
-            button.Parent is ToolBar toolbar && toolbar.IsOverflowButton(button);
-
-        if (key == MenuKeyInput.Tab && !repeat && (_menuBarHeader || toolbarMore))
+        if (key == MenuKeyInput.Tab && !repeat && (_menuBarHeader || _tabContinuesFocus))
             return new(MenuRoute.DismissedContinueNative);
         if (facts.NativeInputBlocked) return new(MenuRoute.Consumed);
         ControlCoordinator? controls = _childControls ?? _controls;

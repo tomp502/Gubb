@@ -5,6 +5,45 @@ internal static class ComboBoxPopupCase
     private const string InitialSelection = "Text: \"\"; SelectedIndex: -1";
     private const string CommittedSelection = "Text: \"Beta\"; SelectedIndex: 3";
 
+    internal static async Task RunX11Async(GubbTestApp app, CancellationToken token)
+    {
+        GubbTestWindow window = app.MainWindow;
+        var x11 = (X11GubbTestSession)window.Session;
+        GubbTestComboBox combo = window.ById("combo-box-primary").AsComboBox();
+        GubbTestElement selection = window.ById("combo-box-selection");
+        await selection.ExpectTextAsync(InitialSelection, token);
+
+        await combo.OpenAsync(token);
+        GubbTestComboBoxOption beta = await combo.ReadOptionAsync("Beta", token);
+        if (beta.Index != 3)
+            throw new InvalidOperationException("The open popup did not expose Beta at index 3.");
+        GubbTestComboBoxActionResult click = await combo.ClickAsync(beta, token);
+        if (click is not { InputSent: true, Status: "clicked" })
+            throw new InvalidOperationException($"The X11 popup refused Beta ({click.Status}). {click.Detail}");
+        await selection.ExpectTextAsync(CommittedSelection, token);
+        await x11.CheckIndependentClickAsync(token);
+
+        await combo.OpenAsync(token);
+        GubbTestComboBoxOption middle = await combo.ReadOptionAsync("Echo", token);
+        await x11.WheelComboRowAsync(middle, -1, token);
+        GubbTestComboBoxOption scrolled = await combo.ReadOptionAsync("Echo", token);
+        if (scrolled.PopupGeneration != middle.PopupGeneration || scrolled.Row.Top >= middle.Row.Top)
+            throw new InvalidOperationException("Wheel down did not move Echo up in the open popup.");
+        await x11.WheelComboRowAsync(scrolled, 1, token);
+        GubbTestComboBoxOption restored = await combo.ReadOptionAsync("Echo", token);
+        if (restored.PopupGeneration != middle.PopupGeneration || restored.Row.Top != middle.Row.Top)
+            throw new InvalidOperationException("Wheel up did not restore Echo in the same popup.");
+
+        GubbTestComboBoxOption other = await combo.ReadOptionAsync("Amber", token);
+        if (other.PopupGeneration == beta.PopupGeneration)
+            throw new InvalidOperationException("The reopened ComboBox reused the retired popup.");
+        await combo.PressAsync(other, GubbTestKey.Escape, token);
+        await x11.CheckIndependentClickAsync(token);
+        await selection.ExpectTextAsync(CommittedSelection, token);
+        if (await combo.ReadSelectionAsync(token) is not { SelectedIndex: 3, SelectedItem: "Beta" })
+            throw new InvalidOperationException("Cancelling the reopened ComboBox lost the committed selection.");
+    }
+
     internal static async Task<GubbTestReceipt> RunAsync(string executable, CancellationToken token,
         bool heldKey)
     {

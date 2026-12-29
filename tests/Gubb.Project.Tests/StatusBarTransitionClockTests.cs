@@ -6,6 +6,7 @@ using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.Json;
 using System.Threading;
+using System.Windows.Input;
 using Gubb.Assets;
 using Gubb.Controls;
 using Gubb.Designer;
@@ -1389,36 +1390,58 @@ public sealed class StatusBarTransitionClockTests
             "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 10 10\"><path d=\"M1 1 L9 1 L9 9 L1 9 Z\"/></svg>"));
         var export = new Button("");
         export.SetSemanticNameOverride("Export");
+        var commandCalls = new List<string>();
+        const string originalParameter = "original parameter";
+        const string currentParameter = "current parameter";
+        export.Command = new RecordingCommand("original", commandCalls);
+        export.CommandParameter = originalParameter;
         var disabled = new Button("Unavailable") { IsEnabled = false };
         var hidden = new Button("Hidden");
         hidden.LocalStyle.Set(StyleProperties.Visibility, VisibilityMode.Hidden);
         foreach (Button button in new[] { save, unnamed, export, disabled, hidden })
         {
-            button.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(60));
-            button.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(32));
-            button.LocalStyle.Set(LayoutProperties.BoxSizing, LayoutBoxSizing.BorderBox);
-            button.LocalStyle.Set(LayoutProperties.MarginLeft, 0d);
-            button.LocalStyle.Set(LayoutProperties.MarginRight, 0d);
-            button.LocalStyle.Set(LayoutProperties.FlexShrink, 0);
+            SetButtonSize(button, 60);
             toolbar.AddChild(button);
         }
         toolbar.IsOverflowEnabled = true;
         Button more = toolbar.OverflowButton!;
         unnamed.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(40));
-        more.LocalStyle.Set(LayoutProperties.BoxSizing, LayoutBoxSizing.BorderBox);
-        more.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(50));
-        more.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(32));
-        more.LocalStyle.Set(LayoutProperties.MarginLeft, 0d);
-        more.LocalStyle.Set(LayoutProperties.MarginRight, 0d);
+        SetButtonSize(more, 50);
+        var beforeMore = new Button("Before More");
+        var afterMore = new Button("After More");
+        SetButtonSize(beforeMore, 80);
+        SetButtonSize(afterMore, 80);
+        fixture.Root.AddChild(beforeMore);
         fixture.Root.AddChild(toolbar);
+        fixture.Root.AddChild(afterMore);
         fixture.Window.PaintWithOutcome();
+
+        void SetButtonSize(Button button, double width)
+        {
+            button.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(width));
+            button.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(32));
+            button.LocalStyle.Set(LayoutProperties.BoxSizing, LayoutBoxSizing.BorderBox);
+            button.LocalStyle.Set(LayoutProperties.MarginLeft, 0d);
+            button.LocalStyle.Set(LayoutProperties.MarginRight, 0d);
+            button.LocalStyle.Set(LayoutProperties.FlexShrink, 0);
+        }
+
+        void SetToolbarWidth(double width)
+        {
+            toolbar.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(width));
+            fixture.Window.PaintWithOutcome();
+        }
 
         int exportClicks = 0;
         int unavailableClicks = 0;
         int toolbarMenuRequests = 0;
         int moreClicks = 0;
         more.Click += (_, _) => moreClicks++;
-        export.Click += (_, _) => exportClicks++;
+        export.Click += (_, _) =>
+        {
+            exportClicks++;
+            commandCalls.Add("Click");
+        };
         disabled.Click += (_, _) => unavailableClicks++;
         using IDisposable appContextMenu = fixture.Window.RegisterContextMenu(toolbar, () =>
         {
@@ -1428,18 +1451,22 @@ public sealed class StatusBarTransitionClockTests
         ControlCoordinator coordinator = fixture.Window.Coordinator!;
         Assert.That(coordinator.HasPlacementForOwner(more), Is.False,
             "A wide toolbar keeps its More button out of the layout when its commands fit.");
-        toolbar.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(150));
-        fixture.Window.PaintWithOutcome();
+        SetToolbarWidth(150);
         Assert.That(coordinator.HasPlacementForOwner(unnamed), Is.True,
             "An unnamed button needs no overflow label while it remains on the toolbar.");
         Assert.That(coordinator.HasPlacementForOwner(more), Is.True);
         coordinator.SetKeyboardFocus(true);
 
-        Assert.That(coordinator.SetKeyboardTarget(more), Is.True);
-        coordinator.SpacePressed(isRepeat: false);
-        coordinator.SpaceReleased();
-        fixture.Window.CompleteMenuBarInput();
-        fixture.Window.ThrowIfCallbackFailed();
+        void OpenOverflowMenuFromKeyboard()
+        {
+            Assert.That(coordinator.SetKeyboardTarget(more), Is.True);
+            coordinator.SpacePressed(isRepeat: false);
+            coordinator.SpaceReleased();
+            fixture.Window.CompleteMenuBarInput();
+            fixture.Window.ThrowIfCallbackFailed();
+        }
+
+        OpenOverflowMenuFromKeyboard();
         Assert.That(fixture.Window.IsMenuInputBlocked, Is.True);
         Assert.That(ReadActiveContentMenu(fixture.Window).Target, Is.SameAs(more));
         Assert.That(fixture.Window.RouteMenuKey(MenuKeyInput.Escape, repeat: false), Is.True);
@@ -1447,6 +1474,40 @@ public sealed class StatusBarTransitionClockTests
         Assert.That(fixture.Window.IsMenuInputBlocked, Is.False);
         Assert.That(coordinator.CaptureKeyboardFocus().Control, Is.SameAs(more),
             "Escape closes the overflow menu and restores keyboard focus to More.");
+
+        OpenOverflowMenuFromKeyboard();
+        Assert.That(fixture.Window.RouteMenuKey(MenuKeyInput.Tab, repeat: false), Is.True);
+        fixture.Window.CompleteMenuBarInput();
+        Assert.That(fixture.Window.IsMenuInputBlocked, Is.False);
+        Assert.That(coordinator.CaptureKeyboardFocus().Control, Is.SameAs(afterMore),
+            "Tab from More continues to the next distinct control after the toolbar.");
+
+        OpenOverflowMenuFromKeyboard();
+        bool focusTransferredDuringHandback = false;
+        bool transferAccepted = false;
+        fixture.Native.AfterInvalidate = () =>
+        {
+            if (fixture.Window.IsMenuInputBlocked ||
+                !ReferenceEquals(coordinator.CaptureKeyboardFocus().Control, more)) return;
+
+            fixture.Native.AfterInvalidate = null;
+            focusTransferredDuringHandback = true;
+            transferAccepted = fixture.Window.TryFocus(beforeMore);
+        };
+        Assert.That(fixture.Window.RouteMenuKey(MenuKeyInput.Tab, repeat: false), Is.True);
+        fixture.Window.CompleteMenuBarInput();
+        Assert.That(focusTransferredDuringHandback, Is.True,
+            "The dismissal repaint observes More after its menu closes and before Tab traversal.");
+        Assert.That(transferAccepted, Is.True);
+        Assert.That(coordinator.CaptureKeyboardFocus().Control, Is.SameAs(beforeMore),
+            "A focus transfer during handback wins without a second forward traversal.");
+
+        OpenOverflowMenuFromKeyboard();
+        Assert.That(fixture.Window.RouteMenuKey(MenuKeyInput.Tab, repeat: false, UiKeyModifiers.Shift), Is.True);
+        fixture.Window.CompleteMenuBarInput();
+        Assert.That(fixture.Window.IsMenuInputBlocked, Is.False);
+        Assert.That(coordinator.CaptureKeyboardFocus().Control, Is.SameAs(beforeMore),
+            "Shift+Tab from More continues to the previous distinct control before the toolbar.");
 
         void OpenOverflowMenu()
         {
@@ -1492,7 +1553,14 @@ public sealed class StatusBarTransitionClockTests
         Assert.That(disabled.Parent, Is.SameAs(toolbar));
         Assert.That(hidden.Parent, Is.SameAs(toolbar));
 
-        PopupMenuTestingRow row = snapshot.Rows.Single(item => item.Label == "Export");
+        save.Caption = "Save changes";
+        fixture.Window.ThrowIfCallbackFailed();
+        Assert.That(fixture.Window.IsMenuInputBlocked, Is.True,
+            "An unrelated visible button edit must leave the More menu open.");
+
+        export.Command = new RecordingCommand("current", commandCalls);
+        export.CommandParameter = currentParameter;
+        PopupMenuTestingRow row = snapshot!.Rows.Single(item => item.Label == "Export");
         LogicalBounds visible = row.Bounds.Intersect(row.Clip).Intersect(row.PaneBounds);
         double hitX = visible.X + visible.Width / 2;
         double hitY = visible.Y + visible.Height / 2;
@@ -1501,8 +1569,19 @@ public sealed class StatusBarTransitionClockTests
         Assert.That(exportClicks, Is.Zero);
         Assert.That(fixture.Window.RouteMenuPointer(UiMenuPointerEvent.Release, left, hitX, hitY), Is.True);
         Assert.That(exportClicks, Is.EqualTo(1));
+        Assert.That(commandCalls, Is.EqualTo(new[]
+        {
+            "Click", "current.CanExecute:current parameter", "current.Execute:current parameter"
+        }), "The admitted click uses the command and parameter current at activation time.");
         Assert.That(unavailableClicks, Is.Zero);
         Assert.That(fixture.Window.IsMenuInputBlocked, Is.False);
+
+        OpenOverflowMenu();
+        export.IsEnabled = false;
+        Assert.That(fixture.Window.IsMenuInputBlocked, Is.False,
+            "Disabling an overflow command retires the open menu before its row can run.");
+        Assert.That(commandCalls, Has.Count.EqualTo(3), "Disabling the command does not execute it.");
+        export.IsEnabled = true;
 
         OpenOverflowMenu();
         Assert.That(ReadActiveContentMenu(fixture.Window).Target, Is.SameAs(more));
@@ -1510,6 +1589,14 @@ public sealed class StatusBarTransitionClockTests
         fixture.Window.ThrowIfCallbackFailed();
         Assert.That(fixture.Window.IsMenuInputBlocked, Is.False,
             "Changing an original overflow command must retire the menu snapshot before it can invoke stale text.");
+
+        OpenOverflowMenu();
+        SetToolbarWidth(300);
+        Assert.That(coordinator.HasPlacementForOwner(more), Is.False);
+        Assert.That(fixture.Window.IsMenuInputBlocked, Is.False,
+            "Widening the toolbar until More is unnecessary closes its open menu.");
+        SetToolbarWidth(150);
+        Assert.That(coordinator.HasPlacementForOwner(more), Is.True);
 
         Assert.That(coordinator.TryGetDisplayBounds(more, out LogicalBounds moreBounds), Is.True);
         Assert.That(fixture.Window.TryOpenContextMenu(false,
@@ -1523,25 +1610,24 @@ public sealed class StatusBarTransitionClockTests
             "The right-button release that opened the application context menu is consumed by that menu.");
         Assert.That(fixture.Window.IsMenuInputBlocked, Is.True,
             "Consuming the opening release leaves the menu active until Escape dismisses it.");
+        Assert.That(fixture.Window.RouteMenuKey(MenuKeyInput.Tab, repeat: false), Is.True,
+            "Tab in the ordinary context menu over the toolbar remains a menu key.");
+        Assert.That(fixture.Window.IsMenuInputBlocked, Is.True,
+            "The ordinary toolbar context menu stays open when Tab is consumed by its menu.");
+        Assert.That(ReadActiveContentMenu(fixture.Window).Target, Is.SameAs(toolbar));
         Assert.That(fixture.Window.RouteMenuKey(MenuKeyInput.Escape, repeat: false), Is.True);
         Assert.That(fixture.Window.IsMenuInputBlocked, Is.False);
 
-        toolbar.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(300));
-        fixture.Window.PaintWithOutcome();
+        SetToolbarWidth(300);
         Assert.That(coordinator.HasPlacementForOwner(more), Is.False);
-        toolbar.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(150));
-        fixture.Window.PaintWithOutcome();
+        SetToolbarWidth(150);
         Assert.That(coordinator.HasPlacementForOwner(more), Is.True);
 
         Assert.That(fixture.Root.RemoveChild(toolbar), Is.True);
         fixture.Root.AddChild(toolbar);
         fixture.Window.PaintWithOutcome();
         Assert.That(coordinator.HasPlacementForOwner(more), Is.True);
-        Assert.That(coordinator.SetKeyboardTarget(more), Is.True);
-        coordinator.SpacePressed(isRepeat: false);
-        coordinator.SpaceReleased();
-        fixture.Window.CompleteMenuBarInput();
-        fixture.Window.ThrowIfCallbackFailed();
+        OpenOverflowMenuFromKeyboard();
         Assert.That(fixture.Window.IsMenuInputBlocked, Is.True,
             "The reattached toolbar's keyboard registration opens More.");
         Assert.That(fixture.Window.RouteMenuKey(MenuKeyInput.Escape, repeat: false), Is.True);
@@ -1576,9 +1662,35 @@ public sealed class StatusBarTransitionClockTests
         Assert.That(toolbar.RemoveChild(export), Is.True);
         Assert.That(fixture.Window.IsMenuInputBlocked, Is.False,
             "Removing a command retires the menu snapshot before the stale row can be selected.");
+        int replacementClicks = 0;
+        var replacement = new Button("Export");
+        SetButtonSize(replacement, 60);
+        replacement.Click += (_, _) => replacementClicks++;
+        toolbar.AddChild(replacement);
         Assert.That(fixture.Window.RouteMenuPointer(UiMenuPointerEvent.Release,
             new MenuPointerButton(MenuPointerButtonKind.Left), removedRowX, removedRowY), Is.False);
+        Assert.That(replacementClicks, Is.Zero,
+            "The stale row must not select a same-caption command added at its old position.");
         Assert.That(exportClicks, Is.EqualTo(1));
+        fixture.Window.PaintWithOutcome();
+        OpenOverflowMenu();
+        Assert.That(ReadActiveContentMenu(fixture.Window).TryGetTestingSnapshot(
+            out PopupMenuTestingSnapshot? replacementSnapshot), Is.True);
+        PopupMenuTestingRow replacementRow = replacementSnapshot!.Rows.Single(item => item.Label == "Export");
+        LogicalBounds replacementBounds = replacementRow.Bounds
+            .Intersect(replacementRow.Clip)
+            .Intersect(replacementRow.PaneBounds);
+        double replacementX = replacementBounds.X + replacementBounds.Width / 2;
+        double replacementY = replacementBounds.Y + replacementBounds.Height / 2;
+        Assert.That(fixture.Window.RouteMenuPointer(UiMenuPointerEvent.Press, left, replacementX, replacementY), Is.True);
+        Assert.That(fixture.Window.RouteMenuPointer(UiMenuPointerEvent.Release, left, replacementX, replacementY), Is.True);
+        Assert.That(replacementClicks, Is.EqualTo(1),
+            "A new command with the same caption receives input only from its new menu row.");
+        Assert.That(exportClicks, Is.EqualTo(1),
+            "The removed command remains disconnected after same-caption replacement.");
+
+        Assert.That(toolbar.RemoveChild(replacement), Is.True);
+        fixture.Window.PaintWithOutcome();
 
         toolbar.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(100));
         fixture.Window.PaintWithOutcome();
@@ -1588,6 +1700,23 @@ public sealed class StatusBarTransitionClockTests
             "The missing label is rejected only when More needs to display that unnamed icon.");
         Assert.That(missingName!.Message, Does.Contain("Overflow command 2"));
         Assert.That(missingName!.Message, Does.Contain("Set Button.Caption or call SetSemanticNameOverride"));
+    }
+
+    private sealed class RecordingCommand(string name, List<string> calls) : ICommand
+    {
+        public event EventHandler? CanExecuteChanged
+        {
+            add { }
+            remove { }
+        }
+
+        public bool CanExecute(object? parameter)
+        {
+            calls.Add($"{name}.CanExecute:{parameter}");
+            return true;
+        }
+
+        public void Execute(object? parameter) => calls.Add($"{name}.Execute:{parameter}");
     }
 
     [Test]
@@ -8462,6 +8591,7 @@ public sealed class StatusBarTransitionClockTests
         internal UiFrameSnapshot? LastAppliedFrame { get; private set; }
         internal bool NativeInputBlocked { get; set; }
         internal Exception? NextInvalidateFailure { get; set; }
+        internal Action? AfterInvalidate { get; set; }
         public WindowPostQueue Posts { get; init; } = new(() => true);
         public UiNativeTarget Target { get; }
         internal FakeNativeWindow(bool targetHasConnection = false, bool noStatusBar = false)
@@ -8500,6 +8630,7 @@ public sealed class StatusBarTransitionClockTests
                 NextInvalidateFailure = null;
                 throw failure;
             }
+            AfterInvalidate?.Invoke();
         }
         public void CaptionLayoutChanged(long generation)
         {

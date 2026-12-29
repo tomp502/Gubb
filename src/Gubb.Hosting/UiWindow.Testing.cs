@@ -79,7 +79,7 @@ public sealed partial class UiWindow
     internal string TestingWindowTitle => _title;
     internal UiNativeTarget? TestingNativeTarget => _native?.Target;
     internal uint? TestingWaylandSurfaceId => (_native as IUiTestingWaylandWindow)?.TestingSurfaceId;
-    private TestingX11Observation? ReadCurrentTestingX11(TestingRequest request) =>
+    internal TestingX11Observation? ReadCurrentTestingX11(TestingRequest request) =>
         (_native as IUiTestingX11Window)?.ObserveTestingX11(request.AfterInputSequence,
             request.X11KeyboardProtocol == TestingProtocol.X11KeyboardProtocolName);
 

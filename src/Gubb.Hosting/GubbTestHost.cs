@@ -1452,10 +1452,7 @@ public static partial class GubbTestHost
                         before.Window is { Host: "Wayland", Handle: 0 } &&
                         before.Wayland is { SurfaceId: > 0 } wayland && wayland.Marker == expectedWaylandMarker &&
                         wayland.RequestedTitle == expectedWaylandMarker && wayland.TitleRevision == 0;
-                    bool authenticatedX11 = _linuxSurfaceMarker is { } expectedX11Marker &&
-                        before.Window is { Host: "X11", Handle: 0 } &&
-                        before.X11 is { WindowId: > 0 } x11 && x11.Marker == expectedX11Marker &&
-                        x11.RequestedTitle == expectedX11Marker && x11.TitleRevision == 0;
+                    bool authenticatedX11 = IsAuthenticatedX11Window(before);
                     if (before.Status != "ok" || before.Window is not { } observedWindow ||
                         (!authenticatedWayland && !authenticatedX11))
                     {
@@ -1960,10 +1957,18 @@ public static partial class GubbTestHost
             lock (_gate) return _toolTipTarget;
         }
 
+        private bool IsAuthenticatedX11Window(TestingObservation observation) =>
+            _linuxSurfaceMarker is { } marker &&
+            observation.Window is { Host: "X11", Handle: 0 } &&
+            observation.X11 is { WindowId: > 0, TitleRevision: 0 } x11 &&
+            x11.Marker == marker && x11.RequestedTitle == marker;
+
         private TestingObservation ObserveInClientPromptAction(TestingRequest request, CancellationToken token)
         {
             UiNativeTargetKind? targetKind = window.TestingNativeTarget?.Kind;
-            if (targetKind is not (UiNativeTargetKind.Win32 or UiNativeTargetKind.Wayland))
+            bool readX11 = targetKind == UiNativeTargetKind.X11 && _linuxSurfaceMarker is not null &&
+                request.X is null && request.Y is null && request.AfterInputSequence is null;
+            if (!readX11 && targetKind is not (UiNativeTargetKind.Win32 or UiNativeTargetKind.Wayland))
                 return new TestingObservation("unsupported", Detail: "In-client prompt action input requires an authenticated Win32 or Wayland host.");
             bool coordinatesAreValid = request.X.HasValue == request.Y.HasValue &&
                 (request.X is not double x || double.IsFinite(x) && double.IsFinite(request.Y!.Value));
@@ -1990,6 +1995,8 @@ public static partial class GubbTestHost
             };
             if (targetKind == UiNativeTargetKind.Wayland)
                 remaining = remaining with { AfterInputSequence = null };
+            if (readX11 && remaining.X11KeyboardProtocol == TestingProtocol.X11KeyboardProtocolName)
+                remaining = remaining with { X11KeyboardProtocol = null };
             if (remaining != new TestingRequest("gubb-dialog-prompt-action"))
                 return new TestingObservation("invalid", Detail: "The in-client prompt action request includes unsupported fields.");
 
@@ -2001,6 +2008,9 @@ public static partial class GubbTestHost
             TestingObservation observation = window.ObserveForTesting(_windowId,
                 request with { DialogPart = null, DialogLabel = null, DialogPartIdentity = null, DialogActionId = null }, token,
                 lookup.Control, lookup.Identity, resolvedPromptActionId: lookup.ActionId, allowTestingPromptAction: true);
+            if (readX11 && observation.Status == "ok" && !IsAuthenticatedX11Window(observation))
+                return new TestingObservation("stale", Detail: "The authenticated X11 window changed during prompt lookup.");
+
             return observation;
         }
 
@@ -2481,17 +2491,13 @@ public static partial class GubbTestHost
                 : new("ok", control, selected, identity);
         }
 
-        internal static TestingObservation ObserveComboBoxDisclosure(UiWindow owner, TestingWindow window,
+        private static TestingObservation ObserveComboBoxDisclosure(UiWindow owner, TestingWindow window,
             TestingElement observedElement, UiElement found, TestingRequest request, ControlCoordinator coordinator,
             LogicalBounds viewport, UiNativeInputFacts facts, bool surfaceVisible, bool inputBlocked,
             TestingWaylandObservation? wayland)
         {
             if (request.ComboBoxDisclosureProtocol is not null)
             {
-                if (window.Host != "Win32" && !IsAuthenticatedWaylandWindow(window, wayland))
-                    return new TestingObservation("unsupported", window, observedElement,
-                        Detail: "The private ComboBox disclosure route requires an authenticated Win32 or Wayland window.")
-                    { ComboBoxDisclosureProtocol = TestingProtocol.ComboBoxPopupV1, Wayland = wayland };
                 if (found is not ComboBox combo)
                     return new TestingObservation("unsupported", window, observedElement,
                         Detail: "The requested control is not a live ordinary ComboBox with its disclosure button attached.")
@@ -2832,12 +2838,29 @@ public static partial class GubbTestHost
             if (request.TreeViewActionProtocol is not null)
                 return GubbTestHost.ObserveTestingTreeViewAction(window, observedElement, found, request, coordinator, viewport,
                     facts, surfaceVisible, inputBlocked, wayland);
-            if (request.ComboBoxDisclosureProtocol is not null)
-                return ObserveComboBoxDisclosure(owner, window, observedElement, found, request,
-                    coordinator, viewport, facts, surfaceVisible, inputBlocked, wayland);
-            if (request.ComboBoxPopupProtocol is not null)
-                return ObserveComboBoxPopup(owner, window, observedElement, found, request,
-                    coordinator, viewport, facts, surfaceVisible, inputBlocked, wayland);
+            if (request.ComboBoxDisclosureProtocol is not null || request.ComboBoxPopupProtocol is not null)
+            {
+                // Use the same X11 observation for admission and the input receipt.
+                TestingX11Observation? x11 = window.Host == "X11" && found is ComboBox && !scopedDialog &&
+                    request.DataGridActionTarget is null ? owner.ReadCurrentTestingX11(request) : null;
+                bool authenticatedX11 = window.Handle == 0 && !string.IsNullOrEmpty(window.Id) &&
+                    x11 is { WindowId: > 0, TitleRevision: 0, Marker.Length: 32 } && x11.Marker == x11.RequestedTitle;
+                if (window.Host != "Win32" && !IsAuthenticatedWaylandWindow(window, wayland) && !authenticatedX11)
+                    return new TestingObservation("unsupported", window, observedElement,
+                        Detail: "The ComboBox requires a supported authenticated window.")
+                    {
+                        ComboBoxDisclosureProtocol = request.ComboBoxDisclosureProtocol,
+                        ComboBoxPopupProtocol = request.ComboBoxPopupProtocol,
+                        Wayland = wayland
+                    };
+
+                TestingObservation result = request.ComboBoxDisclosureProtocol is not null
+                    ? ObserveComboBoxDisclosure(owner, window, observedElement, found, request,
+                        coordinator, viewport, facts, surfaceVisible, inputBlocked, wayland)
+                    : ObserveComboBoxPopup(owner, window, observedElement, found, request,
+                        coordinator, viewport, facts, surfaceVisible, inputBlocked, wayland);
+                return x11 is null ? result : result with { X11 = x11 };
+            }
 
             if (request.TextStateProtocol is not null)
             {
@@ -2994,7 +3017,7 @@ public static partial class GubbTestHost
             };
         }
 
-        internal static TestingObservation ObserveComboBoxPopup(UiWindow owner, TestingWindow window,
+        private static TestingObservation ObserveComboBoxPopup(UiWindow owner, TestingWindow window,
             TestingElement observedElement, UiElement found, TestingRequest request, ControlCoordinator coordinator,
             LogicalBounds viewport, UiNativeInputFacts facts, bool surfaceVisible, bool inputBlocked,
             TestingWaylandObservation? wayland)
@@ -3002,10 +3025,6 @@ public static partial class GubbTestHost
             bool dataGridChoicePopup = request.DataGridActionTarget is not null;
             if (request.ComboBoxPopupProtocol is not null)
             {
-                if (window.Host != "Win32" && !IsAuthenticatedWaylandWindow(window, wayland))
-                    return new TestingObservation("unsupported", window, observedElement,
-                        Detail: "The private ComboBox popup route requires an authenticated Win32 or Wayland window.")
-                    { ComboBoxPopupProtocol = TestingProtocol.ComboBoxPopupV1, Wayland = wayland };
                 UiElement? popupOwner = found as ComboBox;
                 long popupIdentity = popupOwner is ComboBox comboOwner ? comboOwner.TestingIdentity : 0;
                 long popupAttachment = popupOwner?.AttachmentVersion ?? 0;

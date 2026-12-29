@@ -1286,31 +1286,64 @@ if (args.Contains("--property-grid-form", StringComparer.Ordinal))
 }
 if (args.Contains("--context-menu-form", StringComparer.Ordinal))
 {
-    bool shortInitial = args is ["--context-menu-form", "--short-initial"] or
+    bool xorgProof = args is ["--context-menu-form", "--short-initial", "--xorg-menu-proof"];
+    bool shortInitial = xorgProof || args is ["--context-menu-form", "--short-initial"] or
         ["--context-menu-form", "--short-initial", "--theme", "xp-blue"] or
         ["--context-menu-form", "--short-initial", "--theme", "windows7"];
     bool themeXpBlue = args is ["--context-menu-form", "--short-initial", "--theme", "xp-blue"];
     bool themeWindows7 = args is ["--context-menu-form", "--short-initial", "--theme", "windows7"];
     if (args is not ["--context-menu-form"] && !shortInitial)
     {
-        Console.Error.WriteLine("Use --context-menu-form [--short-initial [--theme xp-blue|windows7]].");
+        Console.Error.WriteLine("Use --context-menu-form [--short-initial [--theme xp-blue|windows7 | --xorg-menu-proof]].");
         return 2;
     }
     var sample = new ContextMenuFormSample(includeMenuBar: true, shortInitial: shortInitial,
         compactMenuHeaders: themeXpBlue || themeWindows7);
     Console.WriteLine("Content-only menus: use File or right-click the Actions button. Click Actions to cycle available actions; use Up/Down, Enter and Escape in a menu.");
-    WaylandHostedProgram.RunManual("Gubb Context Menu — Wayland", sample.Root, sample.Layout,
+    Gubb.Controls.Label? requests = xorgProof ? new() { Id = "menu-provider-count", Text = "0" } : null;
+    int requestCount = 0;
+    if (requests is not null)
+    {
+        sample.Restore.Id = "menu-restore";
+        sample.FirstEditor.Id = "menu-document";
+        sample.FirstEditor.Text = string.Join(Environment.NewLine, Enumerable.Range(1, 50).Select(i => $"Line {i}"));
+        sample.Root.AddChild(requests);
+    }
+
+    WaylandHostedProgram.RunManual("Gubb Context Menu — Wayland", sample.Root,
+        bounds => requests is not null
+            ? [.. sample.Layout(bounds), new(requests, new(390, 50, 80, 34))]
+            : sample.Layout(bounds),
         height: shortInitial ? 400 : 500, frame: UiFrameMode.GubbDrawn,
         opened: window =>
         {
             if (themeXpBlue) window.Context.ThemeSet = [SuppliedThemes.WindowsXpBlue];
             if (themeWindows7) window.Context.ThemeSet = [SuppliedThemes.Windows7];
             sample.Bind(window);
-            IDisposable menu = window.RegisterContextMenu(sample.Target, () => sample.Actions);
+            IDisposable menu = window.RegisterContextMenu(sample.Target, () =>
+            {
+                if (requests is not null)
+                {
+                    requestCount++;
+                    requests.Text = requestCount.ToString(System.Globalization.CultureInfo.InvariantCulture);
+                }
+                return sample.Actions;
+            });
+            IDisposable? emptyMenu = requests is null ? null : window.RegisterContextMenu(sample.Restore, () =>
+            {
+                requests.Text = "empty";
+                return Array.Empty<UiMenuItem>();
+            });
             IDisposable menuBar = window.RegisterMenuBar(sample.MenuBarEntries);
             Action close = window.RequestClose;
             sample.CloseRequested += close;
-            window.Closed += (_, _) => { menu.Dispose(); menuBar.Dispose(); sample.CloseRequested -= close; };
+            window.Closed += (_, _) =>
+            {
+                menu.Dispose();
+                emptyMenu?.Dispose();
+                menuBar.Dispose();
+                sample.CloseRequested -= close;
+            };
         });
     return 0;
 }
