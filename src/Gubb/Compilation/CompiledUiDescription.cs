@@ -775,12 +775,11 @@ public sealed class CompiledUiRegistry
             throw new InvalidOperationException($"Factory for compiled kind '{kindKey}' must create '{requiredBaseType.Name}' or a subclass.");
     }
 
-    private CompiledUiRegistry RegisterBuiltInKind<TElement>(string key, Func<TElement> factory)
+    private void RegisterBuiltInKind<TElement>(string key, Func<TElement> factory)
         where TElement : UiElement
     {
         if (!Kinds.TryAdd(key, new KindDefinition(typeof(TElement), factory, UsesBuiltInRules: true)))
             throw new InvalidOperationException($"The built-in '{key}' kind is already registered.");
-        return this;
     }
 
     private void RegisterBuiltInAuthoredScrollKinds()

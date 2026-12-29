@@ -389,6 +389,8 @@ public sealed class CompiledUiLoaderTests
         var registry = new CompiledUiRegistry()
             .RegisterKind("element", static () => new UiInstance())
             .RegisterKind("button", static () => new Button("Factory"));
+        Assert.Throws<ArgumentException>(() => registry.UseControlFactory<Label>("button", _ => new Label()));
+
         var description = new CompiledUiDescription(
         [
             new("element", content: [CompiledContent.Child(1)]),

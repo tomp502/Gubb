@@ -713,7 +713,7 @@ public static partial class CompiledUiLoader
                     : null;
                 foreach (CompiledPropertyValue property in definition.Properties)
                 {
-                    if (isBuiltInRating && ratingMaximum is { } authoredMaximum &&
+                    if (ratingMaximum is { } authoredMaximum &&
                         (property.Key is "maximum" or "value"))
                     {
                         CompiledUiRegistry.PropertyDefinition maximumDefinition = registry.Properties[("rating", "maximum")];
@@ -1656,12 +1656,10 @@ public static partial class CompiledUiLoader
             PropertyGridCompiledModel? propertyGridModel = null;
             DataGridCompiledModel? dataGridModel = null;
             StatusBarCompiledModel? statusBarModel = null;
-            bool verifyFactoryModel;
             bool useBuiltInFactory = kind.UsesBuiltInRules && kind.DerivedFactory is null;
             if (definition.Kind == "propertygrid")
             {
                 propertyGridModel = PropertyGridCompiledModel.Parse(json);
-                verifyFactoryModel = !useBuiltInFactory;
                 candidate = useBuiltInFactory
                     ? new PropertyGrid(propertyGridModel.Items.Select(item =>
                         new PropertyGridItem(item.Key, item.Name, item.Value, item.IsReadOnly)))
@@ -1670,7 +1668,6 @@ public static partial class CompiledUiLoader
             else if (definition.Kind == "datagrid")
             {
                 dataGridModel = DataGridCompiledModel.Parse(json);
-                verifyFactoryModel = !useBuiltInFactory;
                 candidate = useBuiltInFactory
                     ? new DataGrid(dataGridModel.Columns, dataGridModel.Rows.Select(row => (IReadOnlyList<string>)row))
                     : kind.Create(new CompiledControlConstruction(definition.Kind, definition.Id, dataGridModel));
@@ -1678,7 +1675,6 @@ public static partial class CompiledUiLoader
             else
             {
                 statusBarModel = StatusBarCompiledModel.Parse(json);
-                verifyFactoryModel = !useBuiltInFactory;
                 candidate = useBuiltInFactory
                     ? new StatusBar(statusBarModel.Panels.Select(panel => new StatusBarPanel(panel.Text, panel.Width)))
                     : kind.Create(new CompiledControlConstruction(definition.Kind, definition.Id, statusBarModel));
@@ -1697,19 +1693,19 @@ public static partial class CompiledUiLoader
                 {
                     if (candidate is not PropertyGrid propertyGrid || !kind.Matches(candidate))
                         throw new InvalidOperationException("The reserved 'propertygrid' factory must return a PropertyGrid.");
-                    if (verifyFactoryModel) propertyGridModel!.Verify(propertyGrid);
+                    if (!useBuiltInFactory) propertyGridModel!.Verify(propertyGrid);
                 }
                 else if (definition.Kind == "datagrid")
                 {
                     if (candidate is not DataGrid dataGrid || !kind.Matches(candidate))
                         throw new InvalidOperationException("The reserved 'datagrid' factory must return a DataGrid.");
-                    if (verifyFactoryModel) dataGridModel!.Verify(dataGrid);
+                    if (!useBuiltInFactory) dataGridModel!.Verify(dataGrid);
                 }
                 else
                 {
                     if (candidate is not StatusBar statusBar || !kind.Matches(candidate))
                         throw new InvalidOperationException("The reserved 'statusbar' factory must return a StatusBar.");
-                    if (verifyFactoryModel) statusBarModel!.Verify(statusBar);
+                    if (!useBuiltInFactory) statusBarModel!.Verify(statusBar);
                 }
             }
             catch
