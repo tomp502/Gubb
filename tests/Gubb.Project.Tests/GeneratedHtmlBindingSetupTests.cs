@@ -37,7 +37,7 @@ public sealed class GeneratedHtmlBindingSetupTests
         var registry = CompiledUiRegistry.CreateDefault().UseControlFactory<Button>("button", _ =>
         {
             factoryCalls++;
-            return new Button();
+            return new Button(string.Empty);
         });
         int clicks = 0;
         IReadOnlyDictionary<string, EventHandler> handlers = new Dictionary<string, EventHandler>
