@@ -259,6 +259,16 @@ internal static class PopupControlsCase
             OperatingSystem.IsLinux() && Math.Abs(textVerticalMovement - Math.Abs(textVerticalInput)) > 0.1 ||
             editorVertical.HorizontalOffset != editorStart.HorizontalOffset)
             throw new InvalidOperationException($"One vertical TextEditor wheel did not move only the vertical offset: {editorStart} -> {editorVertical}.");
+        if (OperatingSystem.IsWindows())
+        {
+            // This unwrapped sample uses the default line height and has a positive scroll range.
+            int unwrappedLineCount = initialEditor.Text.Count(character => character == '\n') + 1;
+            double measuredLineHeight = (editorStart.ViewportHeight + editorStart.VerticalUpperBound) / unwrappedLineCount;
+            double expectedVerticalMovement = Math.Min(measuredLineHeight * 3,
+                editorStart.VerticalUpperBound - editorStart.VerticalOffset);
+            if (Math.Abs(textVerticalMovement - expectedVerticalMovement) > 0.1)
+                throw new InvalidOperationException($"One Win32 vertical TextEditor detent should move three measured lines, clamped to the committed range: expected {expectedVerticalMovement:0.##}, observed {textVerticalMovement:0.##}.");
+        }
         double textHorizontalInput = await editor.WheelAsync(GubbTestWheelAxis.Horizontal, 1, token);
         GubbTestTextEditorScrollState editorHorizontal = await editor.ReadTextEditorScrollAsync(token);
         double textHorizontalMovement = editorHorizontal.HorizontalOffset - editorVertical.HorizontalOffset;
@@ -308,13 +318,16 @@ internal static class PopupControlsCase
         await press(GubbTestKey.Enter);
 
         GubbTestTextState report = await readback.ReadTextStateAsync(token);
-        if (report.Text is not { } result || !result.Contains("Applied", StringComparison.Ordinal) ||
-            !result.StartsWith($"Applied {applyNumber}:", StringComparison.Ordinal) ||
-            !result.Contains("events=", StringComparison.Ordinal) ||
-            !result.Contains("wheel=", StringComparison.Ordinal) ||
-            !result.Contains("scroll=", StringComparison.Ordinal) ||
-            !result.Contains("focus=popup-controls-apply", StringComparison.Ordinal))
-            throw new InvalidOperationException($"The owner did not publish actual values, event counts, wheel input, scroll offsets and pre-retirement focus: {report}.");
+        string appliedPrefix = $"Applied {applyNumber}: ";
+        if (report.Text is not { } result || !result.StartsWith(appliedPrefix, StringComparison.Ordinal))
+            throw new InvalidOperationException($"The owner did not publish the expected Apply result for {scope}.");
+
+        string appliedValues = result[appliedPrefix.Length..];
+        RequireField(appliedValues, "text", fieldSelection);
+        RequireField(appliedValues, "slider", sliderMaximum.Value.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        RequireField(appliedValues, "range", $"{lowerMoved.LowerValue}-{lowerMoved.UpperValue}");
+        RequireField(appliedValues, "editor", editorSelection.Replace("\n", "|", StringComparison.Ordinal));
+        RequireField(appliedValues, "focus", "popup-controls-apply");
 
         string[] counts = Field(result, "events").Split('/');
         if (counts.Length != 5 || counts[0] != "1" || counts[1] == "0" || counts[2] == "0" ||
@@ -355,7 +368,7 @@ internal static class PopupControlsCase
     {
         string actual = Field(report, name);
         if (actual != expected)
-            throw new InvalidOperationException($"Fresh popup Apply field '{name}' expected '{expected}', observed '{actual}' in '{report}'.");
+            throw new InvalidOperationException($"Apply field '{name}' did not match the expected {expected.Length}-character value (observed {actual.Length} characters).");
     }
 
     private static string SelectedText(GubbTestTextState state, string operation)
