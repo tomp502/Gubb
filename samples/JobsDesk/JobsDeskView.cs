@@ -7,7 +7,7 @@ using Gubb.Ui;
 namespace Gubb.JobsDesk;
 
 internal sealed class JobsDeskView(IReadOnlyList<QuoteDraft> drafts)
-    : UiForm("Gubb.JobsDesk.jobs-desk.gubb", new UiWindowOptions("Jobs Desk", 800, 550))
+    : UiForm("jobs-desk.gubb", new UiWindowOptions("Jobs Desk", 800, 550))
 {
     private static readonly IReadOnlyList<UiFilePickerFilter> QuoteFilters =
         Array.AsReadOnly([new UiFilePickerFilter("JSON quote", [".json"])]);

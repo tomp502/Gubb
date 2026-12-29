@@ -34,7 +34,6 @@
   </ItemGroup>
 
   <ItemGroup>
-    <GubbForm Include="Form.html" OutputFile="Form.gubb" ResourceName="GubbStarter.Form.gubb"
-              ControlsClass="Gubb.Starter.StarterControls" />
+    <GubbForm Include="Form.html" ControlsClass="Gubb.Starter.StarterControls" />
   </ItemGroup>
 </Project>

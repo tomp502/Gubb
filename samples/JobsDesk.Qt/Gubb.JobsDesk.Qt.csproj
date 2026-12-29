@@ -42,12 +42,12 @@
     <ProjectReference Include="../../tools/Gubb.Notifications.Generator/Gubb.Notifications.Generator.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
     <ProjectReference Include="../../tools/Gubb.Qt.Compiler/Gubb.Qt.Compiler.csproj" ReferenceOutputAssembly="false" Private="false"
                       GlobalPropertiesToRemove="RuntimeIdentifier;RuntimeIdentifiers;GubbJobsDeskPlatform;GubbPackageVersion" />
-    <GubbStarterForm Include="jobs-desk.ui" StyleSheet="$(_JobsDeskSheet)" OutputFile="jobs-desk.gubb" ResourceName="Gubb.JobsDesk.jobs-desk.gubb"
+    <GubbStarterForm Include="jobs-desk.ui" StyleSheet="$(_JobsDeskSheet)" OutputFile="jobs-desk.gubb" ResourceName="jobs-desk.gubb"
                      BindingClass="Gubb.JobsDesk.JobsDeskFormView" ControlsClass="Gubb.JobsDesk.JobsDeskControls" />
   </ItemGroup>
   <ItemGroup Condition="'$(GubbPackageVersion)' != ''">
     <PackageReference Include="Gubb.Qt.Compiler" Version="[$(GubbPackageVersion)]" PrivateAssets="all" />
-    <GubbForm Include="jobs-desk.ui" StyleSheet="jobs-desk.css" OutputFile="jobs-desk.gubb" ResourceName="Gubb.JobsDesk.jobs-desk.gubb"
+    <GubbForm Include="jobs-desk.ui" StyleSheet="jobs-desk.css"
               BindingClass="Gubb.JobsDesk.JobsDeskFormView" ControlsClass="Gubb.JobsDesk.JobsDeskControls" />
   </ItemGroup>
   <ItemGroup>

@@ -338,8 +338,8 @@ function Test-GubbSdkCandidate {
             $assemblyPath = Join-Path $publish 'Gubb.Starter.dll'
             if (-not (Test-Path -LiteralPath $assemblyPath -PathType Leaf)) { throw "Published starter assembly missing: $assemblyPath" }
             $assembly = [System.Reflection.Assembly]::Load([IO.File]::ReadAllBytes($assemblyPath))
-            $resource = $assembly.GetManifestResourceStream('GubbStarter.Form.gubb')
-            if ($null -eq $resource) { throw "Embedded GubbStarter.Form.gubb missing for $platform." }
+            $resource = $assembly.GetManifestResourceStream('Form.gubb')
+            if ($null -eq $resource) { throw "Embedded Form.gubb missing for $platform." }
             try { $embeddedHash = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($resource)) } finally { $resource.Dispose() }
             $generatedHash = Get-GubbNuGetSha256 $generated[0].FullName
             if ($embeddedHash -cne $generatedHash) { throw "Compiled and embedded form bytes differ for $platform." }

@@ -7,7 +7,7 @@ internal sealed class StarterForm : UiForm
     private int _count;
 
     internal StarterForm()
-        : base("GubbStarter.Form.gubb", new UiWindowOptions("Gubb starter", 360, 180))
+        : base("Form.gubb", new UiWindowOptions("Gubb starter", 360, 180))
     {
     }
 
