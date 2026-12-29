@@ -5,6 +5,9 @@ using Gubb.Ui;
 
 namespace Gubb.QuoteForm.CSharp;
 
+[GubbBindingsFor(typeof(QuoteViewModel))]
+internal static partial class QuoteViewModelBindings { }
+
 internal sealed class QuoteForm : UiForm
 {
     internal QuoteForm()
@@ -29,7 +32,7 @@ internal sealed class QuoteForm : UiForm
         Own(UiBinding.BindOneWay(validation, viewModel, QuoteViewModelBindings.ValidationMessage,
             static (target, value) => target.Text = value));
 
-        reset.Click += (_, _) => viewModel.ResetCommand.Execute(null);
+        reset.Command = viewModel.ResetCommand;
 
         IDisposable? testing = GubbTestHost.ConnectIfRequested(window);
         if (testing is not null)

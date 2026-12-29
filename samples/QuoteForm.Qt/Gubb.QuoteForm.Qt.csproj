@@ -12,6 +12,7 @@
     <ManagePackageVersionsCentrally>false</ManagePackageVersionsCentrally>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
+    <GubbGenerateBindings>true</GubbGenerateBindings>
     <RootNamespace>Gubb.QuoteForm.Qt</RootNamespace>
     <GubbQuoteFormDirectory Condition="Exists('$(MSBuildThisFileDirectory)..\Shared\QuoteForm\QuoteForm.Qt.ui')">$(MSBuildThisFileDirectory)..\Shared\QuoteForm\</GubbQuoteFormDirectory>
     <GubbQuoteFormDirectory Condition="'$(GubbQuoteFormDirectory)' == ''">$(MSBuildThisFileDirectory)Forms\</GubbQuoteFormDirectory>

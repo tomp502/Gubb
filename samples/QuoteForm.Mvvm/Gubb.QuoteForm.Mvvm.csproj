@@ -13,6 +13,7 @@
     <RootNamespace>Gubb.QuoteForm.Mvvm</RootNamespace>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
+    <GubbGenerateBindings>true</GubbGenerateBindings>
     <GubbQuoteFormEntry>QuoteForm.Mvvm.html</GubbQuoteFormEntry>
     <GubbQuoteFormEntry Condition="'$(GubbSampleMarkup)' == 'xaml'">QuoteForm.Mvvm.xaml</GubbQuoteFormEntry>
     <GubbQuoteFormBindingClass>Gubb.QuoteForm.Mvvm.QuoteFormView</GubbQuoteFormBindingClass>

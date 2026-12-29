@@ -29,6 +29,3 @@ internal sealed partial class QuoteViewModel
         AddGiftWrap = false;
     }
 }
-
-[GubbBindingsFor(typeof(QuoteViewModel))]
-internal static partial class QuoteViewModelBindings { }

@@ -6,13 +6,11 @@ namespace Gubb.QuoteForm.Qt;
 
 internal sealed class QuoteForm : UiForm
 {
-    private readonly QuoteViewModel viewModel = new();
-
     internal QuoteForm() : base("Gubb.QuoteForm.Qt.QuoteForm.gubb", new UiWindowOptions("Quote form — Qt", 420, 340)) { }
 
     protected override void OnLoad(UiWindow window)
     {
-        Own(QuoteFormView.Bind(Instance, viewModel));
+        Own(QuoteFormView.Bind(Instance, new QuoteViewModel()));
         IDisposable? testing = GubbTestHost.ConnectIfRequested(window);
         if (testing is not null) Own(testing);
     }

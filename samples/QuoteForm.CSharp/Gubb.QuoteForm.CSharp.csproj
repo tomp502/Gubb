@@ -15,6 +15,7 @@
     <RootNamespace>Gubb.QuoteForm.CSharp</RootNamespace>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
+    <GubbGenerateBindings>true</GubbGenerateBindings>
     <ManagePackageVersionsCentrally>false</ManagePackageVersionsCentrally>
   </PropertyGroup>
   <PropertyGroup Condition="'$(GUBB_PACKAGE_FEED)' != ''">
