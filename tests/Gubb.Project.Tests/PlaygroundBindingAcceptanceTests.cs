@@ -74,13 +74,13 @@ public sealed class PlaygroundBindingAcceptanceTests
     {
         Assembly assembly = GetAssembly(backend);
         Type sampleType = assembly.GetType("Gubb.Playground.DataGridFormSample", throwOnError: true)!;
-        object sample = Activator.CreateInstance(sampleType, new object?[] { false, true })!;
+        object sample = Activator.CreateInstance(sampleType, BindingFlags.Instance | BindingFlags.NonPublic,
+            binder: null, args: [false, true], culture: null)!;
         DataGrid grid = (DataGrid)Field(sample, "_grid");
         object model = Field(sample, "_boundModel");
         var rows = (System.Collections.IList)Get(model, "Rows")!;
         object firstRow = rows[0]!;
-        UiRoot root = (UiRoot)sampleType.GetProperty("Root", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)!
-            .GetValue(sample)!;
+        UiRoot root = (UiRoot)Get(sample, "Root")!;
 
         try
         {
