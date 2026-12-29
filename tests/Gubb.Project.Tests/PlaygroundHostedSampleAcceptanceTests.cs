@@ -2386,6 +2386,7 @@ public sealed class PlaygroundHostedSampleAcceptanceTests
                 ClickAt(usageCopy, Bounds(usageCopy).X + 8, Bounds(usageCopy).Y + 8);
                 Assert.That(copiedSources, Is.EqualTo(new[] { expectedCsharpSource, expectedUsageSource }));
                 Assert.That(usageStatus.Text, Is.EqualTo("Source copied. The live controls and values are unchanged."));
+
                 Assert.That((rating.Value, ratingReadout.Text), Is.EqualTo((4, "4 of 5")));
 
                 ClickAt(setupEditor, Bounds(setupEditor).X + 8, Bounds(setupEditor).Y + 8);
@@ -2400,6 +2401,26 @@ public sealed class PlaygroundHostedSampleAcceptanceTests
                 Assert.That(htmlSource.Group.SelectedButton, Is.SameAs(htmlSource));
                 Assert.That(setupEditor.Text, Does.Contain("<gubb-rating"));
                 Assert.That((rating.Value, ratingReadout.Text), Is.EqualTo((4, "4 of 5")));
+
+                SelectPage("binding");
+                string bindingUsageSource = usageEditor.Text;
+                Assert.That(bindingUsageSource, Does.Contain("Gubb.Notifications"));
+                Assert.That(bindingUsageSource, Does.Contain("[GubbBindingsFor(typeof(GalleryBindingModel))]"));
+                Assert.That(bindingUsageSource, Does.Contain("<GubbGenerateBindings>true</GubbGenerateBindings>"));
+                Assert.That(bindingUsageSource, Does.Contain("GalleryBindingModel model"));
+                Assert.That(bindingUsageSource, Does.Contain("[NotifyChanges]"));
+                Assert.That(bindingUsageSource, Does.Contain("[Notify]"));
+                Assert.That(bindingUsageSource, Does.Contain("[DependsOn(nameof(Text), nameof(Checked))]"));
+                Assert.That(bindingUsageSource, Does.Contain("GalleryBindingModelBindings.Text"));
+                Assert.That(bindingUsageSource, Does.Contain("GalleryBindingModelBindings.Checked"));
+                Assert.That(bindingUsageSource, Does.Contain("GalleryBindingModelBindings.Readout"));
+                clipboardAvailable = true;
+                ClickAt(usageCopy, Bounds(usageCopy).X + 8, Bounds(usageCopy).Y + 8);
+                Assert.That(copiedSources, Has.Count.EqualTo(3));
+                Assert.That(copiedSources[2], Is.EqualTo(bindingUsageSource),
+                    $"{backend} Copy submits the entire displayed Binding usage example.");
+                Assert.That(usageStatus.Text, Is.EqualTo("Source copied. The live controls and values are unchanged."));
+                clipboardAvailable = false;
 
                 SelectPage("button");
                 UiElement buttonPage = UiNode.EnumerateAllElements(root)
