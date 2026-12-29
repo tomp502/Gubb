@@ -2077,12 +2077,20 @@ Frames: frames 3.30s, 14 successful host draws (4.2/s), 0 host draw retries, 0 t
     [Test]
     public void TestingDispatcherRejectsControlStateMixedWithDialogMetadata()
     {
+        const string token = "0123456789abcdef0123456789abcdef";
+        var waylandTextBoxState = new TestingRequest("target")
+        {
+            ControlStateProtocol = TestingProtocol.ControlStateProtocolName,
+            WaylandKeyboardProtocol = TestingProtocol.WaylandKeyboardProtocolName,
+            DialogToken = token
+        };
+
         foreach (TestingRequest request in new[]
         {
             new TestingRequest("target")
             {
                 ControlStateProtocol = TestingProtocol.ControlStateProtocolName,
-                DialogToken = "0123456789abcdef0123456789abcdef"
+                DialogToken = token
             },
             new TestingRequest("target")
             {
@@ -2096,8 +2104,46 @@ Frames: frames 3.30s, 14 successful host draws (4.2/s), 0 host draw retries, 0 t
             Assert.That(reply?.ControlStateProtocol, Is.EqualTo(TestingProtocol.ControlStateProtocolName));
             Assert.That(reply?.Detail, Does.Contain("scoped dialog"));
         }
+
+        Assert.That(GubbTestHost.Connection.RejectControlStateDialogMix(waylandTextBoxState), Is.Null);
+        Assert.That(GubbTestHost.Connection.RejectControlStateDialogMix(waylandTextBoxState with { ReadKeyboardFacts = true })?.Status,
+            Is.EqualTo("invalid"));
+        Assert.That(GubbTestHost.Connection.RejectControlStateDialogMix(waylandTextBoxState with { SliderActionTarget = new(1, 1, 0, 0) })?.Status,
+            Is.EqualTo("invalid"));
+        Assert.That(GubbTestHost.Connection.RejectControlStateDialogMix(waylandTextBoxState with
+            { WaylandKeyboardProtocol = "future-wayland-keyboard-v2" })?.Status, Is.EqualTo("invalid"));
         Assert.That(GubbTestHost.Connection.RejectControlStateDialogMix(new TestingRequest("target")
             { ControlStateProtocol = TestingProtocol.ControlStateProtocolName }), Is.Null);
+    }
+
+    [Test]
+    public void ScopedControlStateRequiresAnAuthenticatedWaylandUiFormTextBoxEnvelope()
+    {
+        const string token = "0123456789abcdef0123456789abcdef";
+        var request = new TestingRequest("name")
+        {
+            DialogToken = token,
+            ControlStateProtocol = TestingProtocol.ControlStateProtocolName,
+            WaylandKeyboardProtocol = TestingProtocol.WaylandKeyboardProtocolName
+        };
+        var waylandForm = new GubbTestHost.Connection.DialogBinding(token, "dialog", "UiForm", "Preferences", 7, 0,
+            SurfaceId: 41);
+        var windowsForm = waylandForm with { SurfaceId = null, Handle = 42 };
+        var waylandPicker = waylandForm with { Role = "FilePicker" };
+        var bindingWithoutWaylandSurface = waylandForm with { SurfaceId = null };
+
+        Assert.That(GubbTestHost.Connection.IsWaylandUiFormTextBoxStateRequest(request, waylandForm), Is.True);
+        Assert.That(GubbTestHost.Connection.IsWaylandUiFormTextBoxStateRequest(request with { Id = null }, waylandForm), Is.False);
+        Assert.That(GubbTestHost.Connection.IsWaylandUiFormTextBoxStateRequest(request with { X = 2, Y = 3 }, waylandForm), Is.False);
+        Assert.That(GubbTestHost.Connection.IsWaylandUiFormTextBoxStateRequest(request with { DialogToken = "bad" }, waylandForm), Is.False);
+        Assert.That(GubbTestHost.Connection.IsWaylandUiFormTextBoxStateRequest(request with { ReadKeyboardFacts = true }, waylandForm), Is.False);
+        Assert.That(GubbTestHost.Connection.IsWaylandUiFormTextBoxStateRequest(request with
+            { SliderActionTarget = new(1, 1, 0, 0) }, waylandForm), Is.False);
+        Assert.That(GubbTestHost.Connection.IsWaylandUiFormTextBoxStateRequest(request with
+            { WaylandKeyboardProtocol = "future-wayland-keyboard-v2" }, waylandForm), Is.False);
+        Assert.That(GubbTestHost.Connection.IsWaylandUiFormTextBoxStateRequest(request, windowsForm), Is.False);
+        Assert.That(GubbTestHost.Connection.IsWaylandUiFormTextBoxStateRequest(request, waylandPicker), Is.False);
+        Assert.That(GubbTestHost.Connection.IsWaylandUiFormTextBoxStateRequest(request, bindingWithoutWaylandSurface), Is.False);
     }
 
     [Test]
@@ -2266,6 +2312,13 @@ Frames: frames 3.30s, 14 successful host draws (4.2/s), 0 host draw retries, 0 t
         TestingObservation live = GubbTestHost.Connection.DialogRetirementReply(
             request with { DialogToken = successorToken }, retired, successor);
         Assert.That(live.Status, Is.EqualTo("not-ready"));
+
+        TestingObservation mixedAfterRetirement = GubbTestHost.Connection.DialogRetirementReply(request with
+        {
+            ControlStateProtocol = TestingProtocol.ControlStateProtocolName,
+            WaylandKeyboardProtocol = TestingProtocol.WaylandKeyboardProtocolName
+        }, retired, null);
+        Assert.That(mixedAfterRetirement.Status, Is.EqualTo("invalid"));
     }
 
     [Test]

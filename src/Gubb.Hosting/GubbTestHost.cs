@@ -1291,9 +1291,10 @@ public static partial class GubbTestHost
             bool hasDialogMetadata = request.DialogToken is not null || request.DialogProtocol is not null ||
                 request.DialogRole is not null || request.DialogTitle is not null || request.DialogPart is not null ||
                 request.DialogLabel is not null || request.DialogPartIdentity is not null;
-            return (request.ControlStateProtocol is not null || request.SliderActionTarget is not null) && hasDialogMetadata
+            return (request.ControlStateProtocol is not null || request.SliderActionTarget is not null) && hasDialogMetadata &&
+                !IsExactWaylandDialogTextBoxStateRequest(request)
                 ? new TestingObservation("invalid",
-                    Detail: "Control-state observation supports ordinary window controls, not scoped dialog controls.")
+                    Detail: "Only the exact Wayland UiForm TextBox request may combine control state with scoped dialog metadata.")
                 {
                     ControlStateProtocol = request.ControlStateProtocol == TestingProtocol.ControlStateProtocolName ||
                         request.SliderActionTarget is not null
@@ -1301,6 +1302,20 @@ public static partial class GubbTestHost
                 }
                 : null;
         }
+
+        private static bool IsExactWaylandDialogTextBoxStateRequest(TestingRequest request) =>
+            request.Id is { Length: > 0 and <= 256 } id && id.IndexOf('\0') < 0 &&
+            request == new TestingRequest(id)
+            {
+                DialogToken = request.DialogToken,
+                ControlStateProtocol = TestingProtocol.ControlStateProtocolName,
+                WaylandKeyboardProtocol = TestingProtocol.WaylandKeyboardProtocolName
+            };
+
+        internal static bool IsWaylandUiFormTextBoxStateRequest(TestingRequest request, DialogBinding binding) =>
+            binding.Role == nameof(OwnerModalTestingRole.UiForm) && binding.SurfaceId is > 0 &&
+            string.Equals(request.DialogToken, binding.Token, StringComparison.Ordinal) &&
+            IsExactWaylandDialogTextBoxStateRequest(request);
 
         private async Task RunAsync(string pipeName, TestingHello hello, CancellationToken token)
         {
@@ -2262,6 +2277,10 @@ public static partial class GubbTestHost
                 return DialogReply("stale", "The scoped child was replaced or changed identity.");
             }
 
+            if (request.ControlStateProtocol is not null && !IsWaylandUiFormTextBoxStateRequest(request, binding))
+                return ScopedReply(binding, "unsupported", "Control-state observation is available only for a by-ID TextBox in an authenticated Wayland UiForm dialog.")
+                    with { ControlStateProtocol = TestingProtocol.ControlStateProtocolName };
+
             bool hasCaptionFields = request.Win32CaptionButtonProtocol is not null || request.Win32CaptionButton.HasValue;
             if (hasCaptionFields)
             {
@@ -2318,6 +2337,10 @@ public static partial class GubbTestHost
                 DialogPartIdentity = null
             }, token, partLookup?.Control, partLookup?.Identity, partLookup?.Selected,
                 allowPickerOverwritePromptAction: request.DialogPart == "PickerOverwriteAction");
+            if (request.ControlStateProtocol is not null && observation.Status == "ok" &&
+                observation.Element?.Kind != "TextBox")
+                return ScopedReply(binding, "unsupported", "Scoped keyboard observation requires a TextBox control.")
+                    with { ControlStateProtocol = TestingProtocol.ControlStateProtocolName };
             if (observation.Wayland is not null && binding.SurfaceId is not null)
                 _dialogBinding = CaptureWaylandObservation(binding, observation);
             if (observation.Status == "closed") return ScopedReply(binding, "not-ready");
