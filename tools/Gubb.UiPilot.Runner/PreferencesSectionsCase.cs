@@ -5,9 +5,20 @@ internal static class PreferencesSectionsCase
     internal static async Task RunAsync(GubbTestApp app, CancellationToken token)
     {
         GubbTestWindow window = app.MainWindow;
-        GubbTestElement open = window.ById("open-preferences");
-        await open.ClickAsync(token);
-        GubbTestDialog dialog = await window.WaitForDialogAsync(GubbTestDialogRole.UiForm, "Preferences settings", token);
+        const string openerId = "open-preferences";
+        const string title = "Preferences settings";
+        GubbTestElement open = window.ById(openerId);
+        GubbTestDialog dialog;
+        if (OperatingSystem.IsLinux())
+        {
+            dialog = await window.ClickAndWaitForDialogAsync(openerId, GubbTestDialogRole.UiForm, title, token);
+        }
+        else
+        {
+            await open.ClickAsync(token);
+            dialog = await window.WaitForDialogAsync(GubbTestDialogRole.UiForm, title, token);
+        }
+
         GubbTestElement greeting = dialog.ById("greeting");
         await dialog.ById("greeting-label").ClickAsync(token);
         await greeting.ExpectFocusedAsync(token);

@@ -23,7 +23,7 @@ public sealed partial class HeadlessToolCliTests
         Assert.That(linuxUsage, Does.Not.Contain("places-rename"));
         Assert.That(linuxUsage, Does.Not.Contain("controls-periods"));
         Assert.That(linuxUsage, Does.Not.Contain("shipping-billing-orders"));
-        Assert.That(linuxUsage, Does.Not.Contain("preferences-sections"));
+        Assert.That(linuxUsage, Does.Contain("preferences-sections"));
 
         string windowsUsage = help.StandardOutput.Split(Environment.NewLine)
             .Single(line => line.StartsWith("Usage: Gubb.UiPilot.Runner <case> --app <published-exe>",

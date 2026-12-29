@@ -22,7 +22,7 @@ string[] linuxCaseNames =
     "catalogue-startup", "combo-box-popup", "calendar-date", "context-menu-overflow", "quote-tooltip", "message-box",
     "text-editor-shared-picker", "text-editor-multiple-picker", "xp-caption-actions", "win7-caption-actions",
     "win32-caption-held-theme", "tool-window-caption", "jobs-desk-quantity", "jobs-desk-picker", "gallery-split",
-    "search-field-actions", "search-field-tag-retirement", "contacts-appearance", "workbench",
+    "search-field-actions", "search-field-tag-retirement", "contacts-appearance", "preferences-sections", "workbench",
     "popup-controls-x11", "component-rating-navigation", "collections-keyboard", "file-browser-layout", "technical-table",
     "paint-actions", "live-dashboard-actions", "dashboard-panel", "dashboard-panel-close-owner",
     "dashboard-panel-bounded-inbox-flashes-off", "dashboard-panel-bounded-inbox-flashes-on",
@@ -316,8 +316,8 @@ else if (OperatingSystem.IsLinux() && !sharedDesignerCase)
         return UsageError("--left-third is available only for authenticated Win32 app cases.");
     if (runnerArguments.Length != 3 || runnerArguments[1] != "--app" || !IsAbsoluteLinuxPath(runnerArguments[2]))
         return UsageError("On Linux use: <case> --app <absolute-linux-apphost> [-- <child-arguments...>].");
-    if (caseName == "technical-table" && GetLinuxDesktopHost() != "Wayland")
-        return UsageError("The technical-table case requires the native Linux Wayland route.");
+    if (caseName is "technical-table" or "preferences-sections" && GetLinuxDesktopHost() != "Wayland")
+        return UsageError($"The {caseName} case requires the native Linux Wayland route.");
     if (!linuxCaseNames.Contains(caseName, StringComparer.Ordinal))
         return UsageError($"The local Linux driver does not yet support the '{caseName}' case.");
     if (caseName == "workbench" && childArguments.Length != 0)
@@ -1761,6 +1761,7 @@ void WriteUsage(TextWriter output)
     output.WriteLine("Any supported single-callback case may add --performance <fresh.json> [--detailed] before -- to capture the journey.");
     output.WriteLine("Win32 and native Linux Wayland: technical-table --app <published-exe> -- --technical-table fixed|auto|reference.");
     output.WriteLine("technical-table checks fixed and automatic table resize/reflow or the scrolled reference-table Inspect action.");
+    output.WriteLine("Win32 and native Linux Wayland: preferences-sections --app <published-exe> checks focus and draft edits, then discards them.");
     output.WriteLine("jobs-desk-quantity checks the selected Qty text and its unchanged Amount cell in rendered pixels.");
     output.WriteLine("paint-actions checks an admitted Pencil mark in a bounded canvas patch, its unchanged neighbour and Clear restoring that patch.");
     output.WriteLine("       Gubb.UiPilot.Runner drag-scroll --app <published-app> -- --html-form holds an in-app drag through the opted-in ScrollPanel edges.");
