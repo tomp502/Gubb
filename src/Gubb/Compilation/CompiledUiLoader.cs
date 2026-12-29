@@ -1383,9 +1383,7 @@ public static partial class CompiledUiLoader
             else if (kind.BuiltInComponent)
             {
                 (CompiledComponentRegistration registration, IReadOnlyDictionary<string, string> parameters) = loadingMetadata.GetComponent(nodeIndex);
-                UiElement? returned = registration.ParameterizedFactory is { } parameterizedFactory
-                    ? parameterizedFactory(registration.ResolveParameters(parameters), definition.Content.Count != 0)
-                    : registration.Factory();
+                UiElement? returned = registration.Create(parameters, definition.Content.Count != 0);
                 candidate = returned ?? throw new InvalidOperationException($"{ComponentReference(nodeIndex)} factory returned null.");
                 CaptureComponentSubtree(candidate, nodeIndex);
 

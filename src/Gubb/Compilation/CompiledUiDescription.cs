@@ -171,7 +171,7 @@ public sealed class CompiledComponentRegistration
     /// <summary>Gets shared style sheets attached to each component produced by this registration.</summary>
     public IReadOnlyList<StyleSheet> DefaultStyleSheets { get; }
     internal IReadOnlyDictionary<string, string> ParameterDefaults { get; }
-    internal Func<IReadOnlyDictionary<string, string>, bool, UiElement>? ParameterizedFactory { get; }
+    private Func<IReadOnlyDictionary<string, string>, bool, UiElement>? ParameterizedFactory { get; }
 
     /// <summary>Registers a component factory without string parameters.</summary>
     /// <param name="key">A dotted lowercase key such as <c>example.search-field</c>.</param>
@@ -213,13 +213,18 @@ public sealed class CompiledComponentRegistration
         Key = key;
         ParameterDefaults = CompiledComponentParameters.CopyAndValidate(parameterDefaults);
         ParameterizedFactory = factory;
-        Factory = () => factory(CompiledComponentParameters.CopyAndValidate(ParameterDefaults), false);
+        Factory = () => factory(ParameterDefaults, false);
         DefaultStyleSheets = Array.AsReadOnly(defaultStyleSheets?.ToArray() ?? []);
         if (DefaultStyleSheets.Any(sheet => sheet is null)) throw new ArgumentException("Component default style sheets cannot contain null.", nameof(defaultStyleSheets));
     }
 
-    internal IReadOnlyDictionary<string, string> ResolveParameters(IReadOnlyDictionary<string, string>? overrides) =>
-        CompiledComponentParameters.Merge(ParameterDefaults, overrides);
+    internal UiElement Create(IReadOnlyDictionary<string, string> overrides, bool hasCallerContent)
+    {
+        if (ParameterizedFactory is not { } factory) return Factory();
+
+        IReadOnlyDictionary<string, string> parameters = CompiledComponentParameters.Merge(ParameterDefaults, overrides);
+        return factory(parameters, hasCallerContent);
+    }
 
     /// <summary>Checks whether a component key has two or more dot-separated lowercase segments.</summary>
     /// <param name="key">A key of at most 128 characters; each segment starts with a lowercase letter and may continue with lowercase letters, digits or hyphens.</param>
@@ -252,7 +257,8 @@ internal static class CompiledComponentParameters
     internal const int MaximumCount = 32;
     private const int MaximumStringBytes = 1024 * 1024;
     private static readonly UTF8Encoding StrictUtf8 = new(false, true);
-    internal static IReadOnlyDictionary<string, string> Empty => new ReadOnlyDictionary<string, string>(new Dictionary<string, string>(StringComparer.Ordinal));
+    internal static IReadOnlyDictionary<string, string> Empty { get; } =
+        new ReadOnlyDictionary<string, string>(new Dictionary<string, string>(StringComparer.Ordinal));
 
     internal static bool IsValidName(string? name)
     {
@@ -286,12 +292,13 @@ internal static class CompiledComponentParameters
     }
 
     internal static IReadOnlyDictionary<string, string> Merge(IReadOnlyDictionary<string, string> defaults,
-        IReadOnlyDictionary<string, string>? overrides)
+        IReadOnlyDictionary<string, string> overrides)
     {
+        if (overrides.Count == 0) return defaults;
+
         var values = new Dictionary<string, string>(StringComparer.Ordinal);
         foreach ((string name, string value) in defaults) values.Add(name, value);
-        if (overrides is not null)
-            foreach ((string name, string value) in overrides) values[name] = value;
+        foreach ((string name, string value) in overrides) values[name] = value;
         return new ReadOnlyDictionary<string, string>(values);
     }
 

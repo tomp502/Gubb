@@ -210,6 +210,7 @@ public sealed class RetainedPickerAndLayoutConformanceTests
             <div>
               <div id="caption-only" gubb-component="sample.caption" caption="First"></div>
               <div id="empty-values" gubb-component="sample.caption" caption="" hint=""></div>
+              <div id="default-values" gubb-component="sample.caption"></div>
             </div>
             """;
         var defaults = new Dictionary<string, string>(StringComparer.Ordinal)
@@ -240,12 +241,17 @@ public sealed class RetainedPickerAndLayoutConformanceTests
         {
             UiElement captionOnlyRoot = prepared.Instance.Find<UiElement>("caption-only")!;
             UiElement emptyValuesRoot = prepared.Instance.Find<UiElement>("empty-values")!;
+            UiElement defaultValuesRoot = prepared.Instance.Find<UiElement>("default-values")!;
             Label captionOnly = captionOnlyRoot.Children.OfType<UiInstance>().Single().Find<Label>("value")!;
             Label emptyValues = emptyValuesRoot.Children.OfType<UiInstance>().Single().Find<Label>("value")!;
+            Label defaultValues = defaultValuesRoot.Children.OfType<UiInstance>().Single().Find<Label>("value")!;
             Assert.That(captionOnly.Text, Is.EqualTo("First|Hint"));
             Assert.That(emptyValues.Text, Is.EqualTo("|"));
+            Assert.That(defaultValues.Text, Is.EqualTo("Default|Hint"));
             Assert.That(captionOnly, Is.Not.SameAs(emptyValues));
-            Assert.That(factoryMaps, Has.Count.EqualTo(2));
+            Assert.That(captionOnly, Is.Not.SameAs(defaultValues));
+            Assert.That(emptyValues, Is.Not.SameAs(defaultValues));
+            Assert.That(factoryMaps, Has.Count.EqualTo(3));
             Assert.That(factoryMaps[0], Is.Not.SameAs(factoryMaps[1]));
             Assert.That(factoryMaps[0], Is.EquivalentTo(new Dictionary<string, string>(StringComparer.Ordinal)
             {
@@ -255,6 +261,10 @@ public sealed class RetainedPickerAndLayoutConformanceTests
             {
                 ["caption"] = "", ["hint"] = ""
             }));
+            Assert.That(factoryMaps[2], Is.EquivalentTo(new Dictionary<string, string>(StringComparer.Ordinal)
+            {
+                ["caption"] = "Default", ["hint"] = "Hint"
+            }));
             Assert.Throws<NotSupportedException>(() => ((IDictionary<string, string>)factoryMaps[0])["caption"] = "mutated");
         }
 
@@ -263,10 +273,10 @@ public sealed class RetainedPickerAndLayoutConformanceTests
         {
             Label directFactoryLabel = directFactoryResult.Children.OfType<UiInstance>().Single().Find<Label>("value")!;
             Assert.That(directFactoryLabel.Text, Is.EqualTo("Default|Hint"));
-            Assert.That(factoryMaps, Has.Count.EqualTo(3));
-            Assert.That(factoryMaps[2], Is.Not.SameAs(factoryMaps[0]));
-            Assert.That(factoryMaps[2], Is.Not.SameAs(factoryMaps[1]));
-            Assert.That(factoryMaps[2], Is.EquivalentTo(new Dictionary<string, string>(StringComparer.Ordinal)
+            Assert.That(factoryMaps, Has.Count.EqualTo(4));
+            Assert.That(factoryMaps[3], Is.Not.SameAs(factoryMaps[0]));
+            Assert.That(factoryMaps[3], Is.Not.SameAs(factoryMaps[1]));
+            Assert.That(factoryMaps[3], Is.EquivalentTo(new Dictionary<string, string>(StringComparer.Ordinal)
             {
                 ["caption"] = "Default", ["hint"] = "Hint"
             }));
