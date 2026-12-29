@@ -215,13 +215,13 @@ public sealed class CompiledMenuViewportCoverageTests
         CompiledUiDescription roundTrip = RoundTrip(CalendarDescription());
         Calendar? candidate = null;
         CompiledUiRegistry registry = CompiledUiRegistry.CreateDefault();
-        registry.Kinds["calendar"] = new CompiledUiRegistry.KindDefinition(() =>
+        registry.UseControlFactory<Calendar>("calendar", _ =>
         {
             candidate = new Calendar(new DateOnly(2025, 3, 1));
             var header = (UiElement)candidate.InternalChildren[0];
             ((UiElement)header.InternalChildren[1]).LocalStyle.Set(LayoutProperties.FlexGrow, 3d);
             return candidate;
-        }, static element => element is Calendar);
+        });
 
         using PreparedUi prepared = CompiledUiLoader.Prepare(roundTrip, registry: registry);
         using var root = new UiRoot();

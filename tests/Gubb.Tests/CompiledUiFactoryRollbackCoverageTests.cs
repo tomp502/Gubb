@@ -688,7 +688,7 @@ public sealed class CompiledUiFactoryRollbackCoverageTests
             return new UiElement();
         }));
         registry.RegisterKind("tracked", () => independent = new UiElement());
-        registry.Kinds["treeview"] = new CompiledUiRegistry.KindDefinition(() => tree = TreeView.CreateForCompiledLoading(), element => element is TreeView);
+        registry.UseControlFactory<TreeView>("treeview", _ => tree = TreeView.CreateForCompiledLoading());
         CompiledUiDescription description = new(
         [
             new CompiledNodeDefinition("element", content: [CompiledContent.Child(1), CompiledContent.Child(2), CompiledContent.Child(3)]),

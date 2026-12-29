@@ -358,6 +358,48 @@ public sealed class CompiledLeafControlCoverageTests
             "A maximum below the authored score must clamp through Rating's ordinary setters.");
     }
 
+    [Test]
+    public void Compiled_rating_stops_after_a_clamp_notification_reparents_the_factory_control()
+    {
+        var newParent = new UiElement();
+        DerivedRating? rating = null;
+        var notifications = new List<int>();
+        try
+        {
+            CompiledUiRegistry registry = CompiledUiRegistry.CreateDefault()
+                .UseControlFactory<DerivedRating>("rating", _ =>
+                {
+                    var created = new DerivedRating(10, 7);
+                    rating = created;
+                    created.ValueChanged += (_, args) =>
+                    {
+                        notifications.Add(args.Value);
+                        if (notifications.Count == 1)
+                            newParent.AddChild(created);
+                    };
+                    return created;
+                });
+
+            CompiledUiDescription description = RatingDescription(
+                new("value", CompiledValue.From(1d)),
+                new("maximum", CompiledValue.From(3d)));
+
+            Assert.Throws<InvalidOperationException>(() =>
+                CompiledUiLoader.Prepare(description, registry: registry));
+
+            Assert.That(rating, Is.Not.Null);
+            Assert.That(rating!.Parent, Is.SameAs(newParent));
+            Assert.That(newParent.Children, Does.Contain(rating));
+            Assert.That(rating.IsDisposed, Is.False);
+            Assert.That((rating.Value, rating.Maximum), Is.EqualTo((3, 3)));
+            Assert.That(notifications, Is.EqualTo(new[] { 3 }));
+        }
+        finally
+        {
+            newParent.Dispose();
+        }
+    }
+
     private static CompiledUiDescription RatingDescription(params CompiledPropertyValue[] properties) => RoundTrip(
         new CompiledUiDescription(
         [
