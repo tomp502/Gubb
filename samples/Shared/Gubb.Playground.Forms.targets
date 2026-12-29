@@ -5,9 +5,9 @@
 
   <ItemGroup>
     <Compile Include="../Shared/TechnicalTablePlaygroundSample.cs" Link="TechnicalTablePlaygroundSample.cs" />
-    <GubbStarterForm Include="FixedTechnicalTable/fixed-technical-table.html" OutputFile="Forms/TechnicalTable/fixed-technical-table.gubb" ResourceName="Gubb.Playground.TechnicalTable.Fixed.gubb" />
-    <GubbStarterForm Include="AutomaticTechnicalTable/automatic-technical-table.html" OutputFile="Forms/TechnicalTable/automatic-technical-table.gubb" ResourceName="Gubb.Playground.TechnicalTable.Automatic.gubb" />
-    <GubbStarterForm Include="TechnicalReference/technical-reference.html" OutputFile="Forms/TechnicalTable/technical-reference.gubb" ResourceName="Gubb.Playground.TechnicalTable.Reference.gubb" />
+    <GubbStarterForm Include="FixedTechnicalTable/fixed-technical-table.html" OutputFile="Forms/TechnicalTable/fixed-technical-table.gubb" ResourceName="fixed-technical-table.gubb" />
+    <GubbStarterForm Include="AutomaticTechnicalTable/automatic-technical-table.html" OutputFile="Forms/TechnicalTable/automatic-technical-table.gubb" ResourceName="automatic-technical-table.gubb" />
+    <GubbStarterForm Include="TechnicalReference/technical-reference.html" OutputFile="Forms/TechnicalTable/technical-reference.gubb" ResourceName="technical-reference.gubb" />
     <GubbPlaygroundLooseForm Include="HtmlForm/form.html">
       <OutputFile>HtmlForm/html-form.gubb</OutputFile>
       <InputPath>$(_GubbStarterFormAuthoringRoot)/HtmlForm/form.html</InputPath>

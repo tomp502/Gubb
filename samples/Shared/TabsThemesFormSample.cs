@@ -23,16 +23,13 @@ internal sealed class TabsThemesFormSample : IDisposable
 
     internal TabsThemesFormSample()
     {
-        const string appResourceName = "Gubb.Playground.TabsThemes.TabsThemes.gubb";
+        const string appResourceName = "TabsThemes.gubb";
         const string customThemeResourceName = "Gubb.Playground.TabsThemes.CustomTabs.gubb";
         CompiledUiRegistry registry = CompiledUiRegistry.CreateDefault();
-        using Stream appStream = typeof(TabsThemesFormSample).Assembly.GetManifestResourceStream(appResourceName)
-            ?? throw new InvalidOperationException($"The Tabs themes app resource '{appResourceName}' is missing.");
-        CompiledUiDescription appDescription = CompiledUiCodec.Read(appStream, registry);
-        _prepared = CompiledUiLoader.Prepare(appDescription, new Dictionary<string, EventHandler>(StringComparer.Ordinal)
+        _prepared = CompiledUiLoader.Prepare(appResourceName, new Dictionary<string, EventHandler>(StringComparer.Ordinal)
         {
             ["update-page"] = OnUpdatePage
-        }, registry);
+        }, assembly: typeof(TabsThemesFormSample).Assembly);
 
         try
         {

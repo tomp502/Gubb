@@ -78,10 +78,9 @@ internal sealed partial class CombinedThemesFormSample : IDisposable
     internal CombinedThemesFormSample()
     {
         _themes = LoadThemes();
-        CompiledUiDescription description = LoadDescription();
         Root.AddClass("gubb-surface");
         Menu = new ContextMenuFormSample(Root, includeEditorViews: false);
-        var preparedControls = PrepareAuthoredControls(description);
+        var preparedControls = PrepareAuthoredControls();
         _controls = preparedControls.Controls;
         _statusPanel = preparedControls.StatusPanel;
         _statusLabel = preparedControls.StatusLabel;
@@ -549,20 +548,11 @@ internal sealed partial class CombinedThemesFormSample : IDisposable
         ("Windows XP Blue", SuppliedThemes.WindowsXpBlue), ("Windows 7", SuppliedThemes.Windows7)
     ];
 
-    private static CompiledUiDescription LoadDescription()
-    {
-        const string resourceName = "Gubb.Playground.CombinedThemes.CustomCombined.gubb";
-        using var stream = typeof(CombinedThemesFormSample).Assembly.GetManifestResourceStream(resourceName)
-            ?? throw new InvalidOperationException($"The combined theme resource '{resourceName}' is missing.");
-        return CompiledUiCodec.Read(stream);
-    }
-
     private static Exception Combine(Exception? accumulated, Exception next) =>
         accumulated is null ? next : new AggregateException(accumulated, next);
 
     private (StatusBarPanel StatusPanel, Label StatusLabel, Dictionary<string, UiElement> Pages,
-        GalleryControls Controls)
-        PrepareAuthoredControls(CompiledUiDescription description)
+        GalleryControls Controls) PrepareAuthoredControls()
     {
         var handlers = new Dictionary<string, EventHandler>(StringComparer.Ordinal)
         {
@@ -575,7 +565,11 @@ internal sealed partial class CombinedThemesFormSample : IDisposable
         PreparedUi? prepared = null;
         try
         {
-            prepared = CompiledUiLoader.PrepareForRoot(Root, description, handlers);
+            prepared = CompiledUiLoader.PrepareForRoot(
+                Root,
+                "CustomCombined.gubb",
+                handlers,
+                assembly: typeof(CombinedThemesFormSample).Assembly);
             UiInstance instance = prepared.Instance;
             var controls = new GalleryControls(instance);
             _rangeSliderReadout = controls.GalleryRangeSliderReadout;
@@ -641,11 +635,13 @@ internal sealed class CombinedThemesDialogSample : IDisposable
     internal CombinedThemesDialogSample(CombinedThemesFormSample owner, StyleSheet initialTheme)
     {
         _owner = owner;
-        CompiledUiDescription description = LoadDialogDescription();
         PreparedUi? prepared = null;
         try
         {
-            prepared = CompiledUiLoader.PrepareForRoot(Root, description);
+            prepared = CompiledUiLoader.PrepareForRoot(
+                Root,
+                "GalleryDialog.gubb",
+                assembly: typeof(CombinedThemesDialogSample).Assembly);
             UiInstance instance = prepared.Instance;
             var controls = new GalleryDialogControls(instance);
             _text = controls.GalleryDialogText;
@@ -670,14 +666,6 @@ internal sealed class CombinedThemesDialogSample : IDisposable
         }
         _accept.Click += (_, _) => TryComplete(OwnedDialogSample.OutcomeKind.Accepted, _text.Text);
         _cancel.Click += (_, _) => TryComplete(OwnedDialogSample.OutcomeKind.Cancelled);
-    }
-
-    private static CompiledUiDescription LoadDialogDescription()
-    {
-        const string resourceName = "Gubb.Playground.CombinedThemes.GalleryDialog.gubb";
-        using Stream stream = typeof(CombinedThemesDialogSample).Assembly.GetManifestResourceStream(resourceName)
-            ?? throw new InvalidOperationException($"The Gallery dialog resource '{resourceName}' is missing.");
-        return CompiledUiCodec.Read(stream);
     }
 
     internal bool AcceptingInput => Outcome is null && !_closing;

@@ -33,11 +33,9 @@ internal sealed class SuppliedThemesFormSample : IDisposable
     internal SuppliedThemesFormSample()
     {
         _themes = LoadCustomStyles();
-        const string resourceName = "Gubb.Playground.SuppliedThemes.SuppliedThemes.gubb";
-        CompiledUiRegistry registry = CompiledUiRegistry.CreateDefault();
-        using Stream stream = typeof(SuppliedThemesFormSample).Assembly.GetManifestResourceStream(resourceName)
-            ?? throw new InvalidOperationException($"The authored sample resource '{resourceName}' is missing.");
-        _prepared = CompiledUiLoader.Prepare(CompiledUiCodec.Read(stream, registry), registry: registry);
+        _prepared = CompiledUiLoader.Prepare(
+            "SuppliedThemes.gubb",
+            assembly: typeof(SuppliedThemesFormSample).Assembly);
         try
         {
             var controls = new SuppliedThemesControls(_prepared.Instance);

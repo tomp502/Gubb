@@ -6,9 +6,9 @@ namespace Gubb.Playground.Shared;
 
 internal sealed class TechnicalTablePlaygroundSample : IDisposable
 {
-    private const string FixedResourceName = "Gubb.Playground.TechnicalTable.Fixed.gubb";
-    private const string AutomaticResourceName = "Gubb.Playground.TechnicalTable.Automatic.gubb";
-    private const string ReferenceResourceName = "Gubb.Playground.TechnicalTable.Reference.gubb";
+    private const string FixedResourceName = "fixed-technical-table.gubb";
+    private const string AutomaticResourceName = "automatic-technical-table.gubb";
+    private const string ReferenceResourceName = "technical-reference.gubb";
 
     private readonly PreparedUi _prepared;
     private int _inspectClicks;
@@ -32,12 +32,8 @@ internal sealed class TechnicalTablePlaygroundSample : IDisposable
 
     internal TechnicalTablePlaygroundSample(string resourceName)
     {
-        var registry = CompiledUiRegistry.CreateDefault();
-        using Stream stream = typeof(TechnicalTablePlaygroundSample).Assembly.GetManifestResourceStream(resourceName)
-            ?? throw new InvalidOperationException($"The compiled technical table sample '{resourceName}' is missing.");
-
         Button? inspectAction = null;
-        _prepared = CompiledUiLoader.Prepare(CompiledUiCodec.Read(stream, registry), new Dictionary<string, EventHandler>
+        _prepared = CompiledUiLoader.Prepare(resourceName, new Dictionary<string, EventHandler>
         {
             ["designer-noop"] = (_, _) =>
             {
@@ -46,7 +42,7 @@ internal sealed class TechnicalTablePlaygroundSample : IDisposable
                 _inspectClicks++;
                 button.Caption = $"Seen {_inspectClicks}";
             }
-        }, registry: registry);
+        }, assembly: typeof(TechnicalTablePlaygroundSample).Assembly);
 
         try
         {

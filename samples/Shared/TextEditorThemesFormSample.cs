@@ -567,11 +567,9 @@ internal sealed class TextEditorThemesFormSample : IDisposable
 
     private static PreparedUi LoadPreparedApp()
     {
-        const string resourceName = "Gubb.Playground.TextEditorThemes.TextEditorThemes.gubb";
-        using var stream = typeof(TextEditorThemesFormSample).Assembly.GetManifestResourceStream(resourceName)
-            ?? throw new InvalidOperationException($"The authored TextEditor themes resource '{resourceName}' is missing.");
-        var description = CompiledUiCodec.Read(stream);
-        return CompiledUiLoader.Prepare(description, registry: CompiledUiRegistry.CreateDefault());
+        return CompiledUiLoader.Prepare(
+            "TextEditorThemes.gubb",
+            assembly: typeof(TextEditorThemesFormSample).Assembly);
     }
 
     private static (string Name, StyleSheet Sheet)[] LoadThemes()

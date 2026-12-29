@@ -18,10 +18,9 @@ internal sealed class StatusBarFormSample : IDisposable
 
     internal StatusBarFormSample()
     {
-        var registry = CompiledUiRegistry.CreateDefault();
-        using var stream = typeof(StatusBarFormSample).Assembly.GetManifestResourceStream("Gubb.Playground.StatusBar.status-bar.gubb")
-            ?? throw new InvalidOperationException("The compiled StatusBar sample shell is missing.");
-        _prepared = CompiledUiLoader.Prepare(CompiledUiCodec.Read(stream, registry), registry: registry);
+        _prepared = CompiledUiLoader.Prepare(
+            "status-bar.gubb",
+            assembly: typeof(StatusBarFormSample).Assembly);
         try
         {
             var controls = new StatusBarControls(_prepared.Instance);

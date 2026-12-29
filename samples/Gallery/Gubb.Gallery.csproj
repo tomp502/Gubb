@@ -35,11 +35,11 @@
     <Compile Include="../Shared/GalleryExamples.cs" Link="GalleryExamples.cs" />
     <GubbForm Include="$(IntermediateOutputPath)GalleryForms/CustomCombined.html"
               OutputFile="CombinedThemes/CustomCombined.gubb"
-              ResourceName="Gubb.Playground.CombinedThemes.CustomCombined.gubb"
+              ResourceName="CustomCombined.gubb"
               ControlsClass="Gubb.Playground.GalleryControls" />
     <GubbForm Include="$(IntermediateOutputPath)GalleryForms/GalleryDialog.html"
               OutputFile="CombinedThemes/GalleryDialog.gubb"
-              ResourceName="Gubb.Playground.CombinedThemes.GalleryDialog.gubb"
+              ResourceName="GalleryDialog.gubb"
               ControlsClass="Gubb.Playground.GalleryDialogControls" />
     <EmbeddedResource Include="../Shared/CombinedThemes/CustomCombined.html"
                       LogicalName="Gubb.Playground.Gallery.CustomCombined.html" />

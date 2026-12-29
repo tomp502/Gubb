@@ -140,15 +140,10 @@ internal sealed class ScrollFormSample
 
     private LinkLabel CreateResetLinkLabel()
     {
-        const string resourceName = "Gubb.Playground.ScrollReset.scroll-reset.gubb";
-        using Stream stream = typeof(ScrollFormSample).Assembly.GetManifestResourceStream(resourceName)
-            ?? throw new InvalidOperationException($"Embedded resource '{resourceName}' is missing.");
-        CompiledUiRegistry registry = CompiledUiRegistry.CreateDefault();
-        CompiledUiDescription description = CompiledUiCodec.Read(stream, registry);
-        PreparedUi prepared = CompiledUiLoader.Prepare(description, new Dictionary<string, EventHandler>(StringComparer.Ordinal)
+        PreparedUi prepared = CompiledUiLoader.Prepare("scroll-reset.gubb", new Dictionary<string, EventHandler>(StringComparer.Ordinal)
         {
             ["reset-to-top"] = (_, _) => _viewport.ScrollBy(-_viewport.Offset)
-        }, registry);
+        }, assembly: typeof(ScrollFormSample).Assembly);
         LinkLabel? reset = null;
         try
         {

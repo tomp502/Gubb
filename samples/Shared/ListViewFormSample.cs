@@ -16,10 +16,9 @@ internal sealed class ListViewFormSample : IDisposable
 
     internal ListViewFormSample()
     {
-        var registry = CompiledUiRegistry.CreateDefault();
-        using var stream = typeof(ListViewFormSample).Assembly.GetManifestResourceStream("Gubb.Playground.ListView.list-view.gubb")
-            ?? throw new InvalidOperationException("The compiled ListView sample shell is missing.");
-        _prepared = CompiledUiLoader.Prepare(CompiledUiCodec.Read(stream, registry), registry: registry);
+        _prepared = CompiledUiLoader.Prepare(
+            "list-view.gubb",
+            assembly: typeof(ListViewFormSample).Assembly);
         try
         {
             var controls = new ListViewControls(_prepared.Instance);

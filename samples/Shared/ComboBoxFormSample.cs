@@ -11,13 +11,8 @@ internal sealed class ComboBoxFormSample : IDisposable
 
     internal ComboBoxFormSample()
     {
-        const string resourceName = "Gubb.Playground.ComboBoxForm.combo-box-form.gubb";
-        using var stream = typeof(ComboBoxFormSample).Assembly.GetManifestResourceStream(resourceName)
-            ?? throw new InvalidOperationException($"The compiled ComboBox sample resource '{resourceName}' is missing.");
-        CompiledUiRegistry registry = CompiledUiRegistry.CreateDefault();
-        CompiledUiDescription description = CompiledUiCodec.Read(stream, registry);
         ComboBoxFormControls? controls = null;
-        _prepared = CompiledUiLoader.Prepare(description, new Dictionary<string, EventHandler>(StringComparer.Ordinal)
+        _prepared = CompiledUiLoader.Prepare("combo-box-form.gubb", new Dictionary<string, EventHandler>(StringComparer.Ordinal)
         {
             ["selection-changed"] = (_, args) =>
             {
@@ -41,7 +36,7 @@ internal sealed class ComboBoxFormSample : IDisposable
                     [new DropDownOption($"{prefix} route A", $"{prefix}-A"), new DropDownOption($"{prefix} route B", $"{prefix}-B")],
                     selectedIndex: 0);
             }
-        }, registry);
+        }, assembly: typeof(ComboBoxFormSample).Assembly);
         try
         {
             controls = new ComboBoxFormControls(_prepared.Instance);

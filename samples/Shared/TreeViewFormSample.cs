@@ -18,10 +18,9 @@ internal sealed class TreeViewFormSample : IDisposable
 
     internal TreeViewFormSample()
     {
-        var registry = CompiledUiRegistry.CreateDefault();
-        using var stream = typeof(TreeViewFormSample).Assembly.GetManifestResourceStream("Gubb.Playground.TreeView.tree-view.gubb")
-            ?? throw new InvalidOperationException("The compiled TreeView sample shell is missing.");
-        _prepared = CompiledUiLoader.Prepare(CompiledUiCodec.Read(stream, registry), registry: registry);
+        _prepared = CompiledUiLoader.Prepare(
+            "tree-view.gubb",
+            assembly: typeof(TreeViewFormSample).Assembly);
         try
         {
             _controls = new TreeViewControls(_prepared.Instance);

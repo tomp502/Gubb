@@ -33,10 +33,9 @@ internal sealed class ListBoxFormSample : IDisposable
 
     internal ListBoxFormSample()
     {
-        var registry = CompiledUiRegistry.CreateDefault();
-        using var stream = typeof(ListBoxFormSample).Assembly.GetManifestResourceStream("Gubb.Playground.ListBox.list-box.gubb")
-            ?? throw new InvalidOperationException("The compiled ListBox sample shell is missing.");
-        _prepared = CompiledUiLoader.Prepare(CompiledUiCodec.Read(stream, registry), registry: registry);
+        _prepared = CompiledUiLoader.Prepare(
+            "list-box.gubb",
+            assembly: typeof(ListBoxFormSample).Assembly);
         try
         {
             _controls = new ListBoxControls(_prepared.Instance);

@@ -26,12 +26,7 @@ internal sealed class TabsFormSample : IDisposable
         _root.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Flex);
         _root.LocalStyle.Set(LayoutProperties.Direction, FlexDirection.Column);
         _root.LocalStyle.Set(LayoutProperties.Gap, 12d);
-        const string resourceName = "Gubb.Playground.AuthoredTabs.authored-tabs.gubb";
-        using var stream = typeof(TabsFormSample).Assembly.GetManifestResourceStream(resourceName)
-            ?? throw new InvalidOperationException($"The authored tabs resource '{resourceName}' is missing.");
-        var registry = CompiledUiRegistry.CreateDefault();
-        CompiledUiDescription description = CompiledUiCodec.Read(stream, registry);
-        _prepared = CompiledUiLoader.Prepare(description, new Dictionary<string, EventHandler>(StringComparer.Ordinal)
+        _prepared = CompiledUiLoader.Prepare("authored-tabs.gubb", new Dictionary<string, EventHandler>(StringComparer.Ordinal)
         {
             ["update-page"] = (sender, _) =>
             {
@@ -45,7 +40,7 @@ internal sealed class TabsFormSample : IDisposable
                     ?? throw new InvalidOperationException("The page slider is missing from its scope.");
                 status.Text = $"{field.Text}; slider {slider.Value}";
             }
-        }, registry);
+        }, assembly: typeof(TabsFormSample).Assembly);
 
         try
         {

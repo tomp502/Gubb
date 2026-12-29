@@ -31,7 +31,7 @@ public sealed class PlaygroundAssemblyTests
     public void EmbeddedQuoteUiCanBeReadWithoutStartingTheSample(string backend)
     {
         Assembly assembly = backend == "Win32" ? typeof(Win32Model).Assembly : typeof(WaylandModel).Assembly;
-        using Stream stream = assembly.GetManifestResourceStream("Gubb.Playground.QuoteCalculator.quote-calculator.gubb")
+        using Stream stream = assembly.GetManifestResourceStream("quote-calculator.gubb")
             ?? throw new AssertionException($"{backend} quote UI resource is missing.");
 
         CompiledUiDescription description = CompiledUiCodec.Read(stream);

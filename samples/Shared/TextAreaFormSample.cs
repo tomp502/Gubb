@@ -11,13 +11,8 @@ internal sealed class TextAreaFormSample : IDisposable
 
     internal TextAreaFormSample()
     {
-        var registry = CompiledUiRegistry.CreateDefault();
-        const string resourceName = "Gubb.Playground.TextArea.text-area.gubb";
-        using var stream = typeof(TextAreaFormSample).Assembly.GetManifestResourceStream(resourceName)
-            ?? throw new InvalidOperationException($"The textarea sample resource '{resourceName}' is missing.");
-        var description = CompiledUiCodec.Read(stream, registry);
         TextAreaControls? controls = null;
-        _prepared = CompiledUiLoader.Prepare(description, new Dictionary<string, EventHandler>(StringComparer.Ordinal)
+        _prepared = CompiledUiLoader.Prepare("text-area.gubb", new Dictionary<string, EventHandler>(StringComparer.Ordinal)
         {
             ["read-notes"] = (_, _) =>
             {
@@ -32,7 +27,7 @@ internal sealed class TextAreaFormSample : IDisposable
                 string archivedText = includeArchived.IsChecked ? $"; archived note: {archived.Text.Replace("\r\n", " ↵ ").Replace("\n", " ↵ ")}" : string.Empty;
                 status.Text = $"Record {recordId.Text}; read {text.Length} UTF-16 code units: {text.Replace("\r\n", " ↵ ").Replace("\n", " ↵ ")}{archivedText}";
             }
-        }, registry);
+        }, assembly: typeof(TextAreaFormSample).Assembly);
         controls = new TextAreaControls(_prepared.Instance);
         Root.SetStyleSheets([_prepared.StyleSheet]);
         Root.AddChild(_prepared.Instance);

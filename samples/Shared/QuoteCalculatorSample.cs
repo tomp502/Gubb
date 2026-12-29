@@ -38,19 +38,14 @@ internal sealed class QuoteCalculatorSample : IDisposable
     {
         _totalSizeChoices = new RadioButtonGroup(_root);
         _current = _first;
-        const string resourceName = "Gubb.Playground.QuoteCalculator.quote-calculator.gubb";
-        using var stream = typeof(QuoteCalculatorSample).Assembly.GetManifestResourceStream(resourceName)
-            ?? throw new InvalidOperationException($"The compiled quote resource '{resourceName}' is missing.");
-        var registry = CompiledUiRegistry.CreateDefault();
-        var description = CompiledUiCodec.Read(stream, registry);
-        _prepared = CompiledUiLoader.Prepare(description, new Dictionary<string, EventHandler>(StringComparer.Ordinal)
+        _prepared = CompiledUiLoader.Prepare("quote-calculator.gubb", new Dictionary<string, EventHandler>(StringComparer.Ordinal)
         {
             ["select-a"] = (_, _) => SelectPreset(first: true),
             ["select-b"] = (_, _) => SelectPreset(first: false),
             ["apply"] = (_, _) => Apply(),
             ["change-inactive"] = (_, _) => ChangeInactive(),
             ["clear-rejected-commit"] = (_, _) => _rejectedCommitPending = false
-        }, registry);
+        }, assembly: typeof(QuoteCalculatorSample).Assembly);
         try
         {
             UiInstance instance = _prepared.Instance;
