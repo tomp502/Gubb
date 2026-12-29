@@ -369,25 +369,17 @@ public sealed class ContainerWidthStyleCoverageTests
         using (var coordinator = new ControlCoordinator(root, static () => { }))
         {
             coordinator.Update(new LogicalBounds(0, 0, 99, 100));
-            Assert.That(target.TryGetEffectiveStyle(StyleProperties.Color, out EffectiveStyle<RgbaColor> hostedBelowThreshold),
-                Is.True);
-            Assert.That(hostedBelowThreshold.Value, Is.EqualTo(baseColour));
+            Assert.That(resolver.GetEffective(target, StyleProperties.Color), Is.EqualTo(baseColour));
 
             coordinator.Update(new LogicalBounds(0, 0, 100, 100));
-            Assert.That(target.TryGetEffectiveStyle(StyleProperties.Color, out EffectiveStyle<RgbaColor> hostedAtThreshold),
-                Is.True);
-            Assert.That(hostedAtThreshold.Value, Is.EqualTo(queryColour));
+            Assert.That(resolver.GetEffective(target, StyleProperties.Color), Is.EqualTo(queryColour));
         }
 
         resolver.Update(root, 99);
-        Assert.That(target.TryGetEffectiveStyle(StyleProperties.Color, out EffectiveStyle<RgbaColor> directBelowThreshold),
-            Is.True);
-        Assert.That(directBelowThreshold.Value, Is.EqualTo(baseColour));
+        Assert.That(resolver.GetEffective(target, StyleProperties.Color), Is.EqualTo(baseColour));
 
         resolver.Update(root, 100);
-        Assert.That(target.TryGetEffectiveStyle(StyleProperties.Color, out EffectiveStyle<RgbaColor> directAtThreshold),
-            Is.True);
-        Assert.That(directAtThreshold.Value, Is.EqualTo(queryColour));
+        Assert.That(resolver.GetEffective(target, StyleProperties.Color), Is.EqualTo(queryColour));
     }
 
     [Test]

@@ -301,14 +301,16 @@ public sealed partial class HeadlessToolCliTests
 
         var fixture = CSharpSyntaxTree.ParseText("""
             using System.IO;
-            string resultPath;
-            if (args.Length == 8 && args[1] == "--output" && args[3] == "--no-source-map" &&
-                args[4] == "--project-root" && args[6] == "--build-result")
-                resultPath = args[7];
-            else if (args.Length == 7 && args[1] == "--output" && args[3] == "--project-root" &&
-                args[5] == "--build-result")
-                resultPath = args[6];
-            else return 2;
+            // Project builds need the intermediate source map to resolve component assets.
+            string resultPath = args switch
+            {
+                [_, "--output", _, "--no-source-map", "--project-root", _, "--build-result", var path] => path,
+                [_, "--output", _, "--project-root", _, "--build-result", var path] => path,
+                _ => null
+            };
+            if (resultPath is null)
+                return 2;
+
             File.Copy(args[0], args[2]);
             File.WriteAllText(resultPath, File.ReadAllText(Path.ChangeExtension(args[0], ".result.json")));
             return 0;
