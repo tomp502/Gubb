@@ -84,6 +84,12 @@ internal static class DesignerLinkedCssCase
             await RequireEditorTextAsync(editor, UpdatedCss, cancellation);
             RequireBytes(cssPath, externalCssBytes, "A conflicted Save replaced the external CSS bytes");
             RequireBytes(htmlPath, htmlBytes, "A conflicted Save changed the HTML bytes");
+            foreach (string entry in Directory.EnumerateFileSystemEntries(root))
+            {
+                if (entry != htmlPath && entry != cssPath)
+                    throw new InvalidDataException($"A conflicted Save left an unexpected entry in the project: {Path.GetFileName(entry)}.");
+            }
+
             await File.WriteAllBytesAsync(cssPath, initialCssBytes, cancellation);
 
             await window.ById("designer-save").ClickAsync(cancellation);

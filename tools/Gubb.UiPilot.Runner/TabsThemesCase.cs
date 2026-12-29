@@ -3,17 +3,18 @@ using Gubb.UiPilot;
 internal static class TabsThemesCase
 {
     private const string StaleCloseError = "structure-changed No native click was inserted.";
-    private static readonly string[] PageTitles =
+    private static readonly (string Id, string Title)[] PageEntries =
     [
-        "General preferences",
-        "Build configuration",
-        "Source control history",
-        "Editor and formatting",
-        "Keyboard shortcuts",
-        "Application appearance",
-        "Files and directories",
-        "Diagnostics and logging"
+        ("tabs-general-preferences", "General preferences"),
+        ("tabs-build-configuration", "Build configuration"),
+        ("tabs-source-control-history-page", "Source control history"),
+        ("tabs-editor-formatting-page", "Editor and formatting"),
+        ("tabs-keyboard-shortcuts-page", "Keyboard shortcuts"),
+        ("tabs-application-appearance-page", "Application appearance"),
+        ("tabs-files-and-directories-page", "Files and directories"),
+        ("tabs-diagnostics-and-logging-page", "Diagnostics and logging")
     ];
+    private static readonly string[] PageTitles = PageEntries.Select(page => page.Title).ToArray();
 
     private const string EditedValue = "Latin entry";
 
@@ -71,10 +72,13 @@ internal static class TabsThemesCase
         string marker = Guid.NewGuid().ToString("N");
         string? reachedFinalRefusal = null;
         var options = new GubbTestOptions { Arguments = ["--tabs-themes"], AllowInitialCaptionClick = true };
+
+        _ = await GubbTest.RunAsync(executable, ExerciseCloseToEmptyAsync, options, token);
+
         try
         {
             _ = await GubbTest.RunAsync(executable,
-                (app, cancellation) => ExerciseCloseAsync(app, cancellation, () => reachedFinalRefusal = marker),
+                (app, cancellation) => ExerciseStaleCloseAsync(app, cancellation, () => reachedFinalRefusal = marker),
                 options, token);
             throw new InvalidOperationException("Closing the retired TabView page unexpectedly succeeded.");
         }
@@ -85,23 +89,13 @@ internal static class TabsThemesCase
         }
     }
 
-    private static async Task ExerciseCloseAsync(GubbTestApp app, CancellationToken token, Action markFinalRefusal)
+    private static async Task ExerciseCloseToEmptyAsync(GubbTestApp app, CancellationToken token)
     {
         GubbTestWindow window = app.MainWindow;
         GubbTestElement tabsElement = window.ById("tabs-theme-view");
         GubbTestTabView tabs = tabsElement.AsTabView();
         GubbTestElement firstField = window.ById("tabs-general-preferences-field");
-        (string Id, string Title)[] pages =
-        [
-            ("tabs-general-preferences", "General preferences"),
-            ("tabs-build-configuration", "Build configuration"),
-            ("tabs-source-control-history-page", "Source control history"),
-            ("tabs-editor-formatting-page", "Editor and formatting"),
-            ("tabs-keyboard-shortcuts-page", "Keyboard shortcuts"),
-            ("tabs-application-appearance-page", "Application appearance"),
-            ("tabs-files-and-directories-page", "Files and directories"),
-            ("tabs-diagnostics-and-logging-page", "Diagnostics and logging")
-        ];
+        (string Id, string Title)[] pages = PageEntries;
 
         GubbTestTabActionSnapshot initial = await tabs.ReadStateAsync(token);
         RequireClosePages(initial, pages, 0, "initial tabs");
@@ -127,19 +121,30 @@ internal static class TabsThemesCase
         {
             GubbTestTabActionSnapshot beforeClose = await tabs.ReadStateAsync(token);
             RequireClosePages(beforeClose, pages, 0, "selected-page close setup");
-            GubbTestTabActionPage selectedState = beforeClose.Pages[0];
-            if (selectedState.Index != 0 || !string.Equals(selectedState.Id, pages[0].Id, StringComparison.Ordinal) ||
-                !string.Equals(selectedState.Title, pages[0].Title, StringComparison.Ordinal))
-                throw new InvalidDataException("The selected first page did not match its exact current snapshot entry.");
             GubbTestTabPageLocator selectedPage = tabs.PageAt(beforeClose, 0);
             await tabs.RequestCloseAsync(selectedPage, token);
             pages = pages[1..];
             GubbTestTabActionSnapshot afterClose = await tabs.ReadStateAsync(token);
             RequireClosePages(afterClose, pages, pages.Length == 0 ? null : 0, "selected-page close");
             await RequirePageActionsEnabledAsync(window, pages.Length >= 2, token);
-            if (pages.Any(page => page.Id == "tabs-general-preferences"))
-                await RequireTextAsync(firstField, EditedValue, token);
         }
+    }
+
+    private static async Task ExerciseStaleCloseAsync(GubbTestApp app, CancellationToken token,
+        Action markFinalRefusal)
+    {
+        GubbTestWindow window = app.MainWindow;
+        GubbTestTabView tabs = window.ById("tabs-theme-view").AsTabView();
+
+        GubbTestTabActionSnapshot initial = await tabs.ReadStateAsync(token);
+        RequireClosePages(initial, PageEntries, 0, "initial stale-close tabs");
+        GubbTestTabPageLocator removedSecond = tabs.PageAt(initial, 1);
+        await tabs.RequestCloseAsync(removedSecond, token);
+
+        // The old index still resolves to a live page, so an index-only lookup would close the wrong one.
+        var pages = PageEntries.Where(page => page.Id != "tabs-build-configuration").ToArray();
+        GubbTestTabActionSnapshot afterInactiveClose = await tabs.ReadStateAsync(token);
+        RequireClosePages(afterInactiveClose, pages, 0, "inactive second-page close");
 
         // A refused action terminates the driver session, so check this saved locator last.
         markFinalRefusal();

@@ -1502,11 +1502,13 @@ static async Task RunCalculatorThemeAsync(GubbTestApp app, CancellationToken tok
     await add.ClickAsync(token);
     await add.ExpectFocusedAsync(token);
     var initialBounds = await ObserveCalculatorBoundsAsync(display, digit1, token);
+    string initialAppearance = await ReadAppearanceAsync();
 
     await window.PressAsync(GubbTestKey.F6, token);
     await display.ExpectTextAsync("12", token);
     await add.ExpectFocusedAsync(token);
-    var firstThemeBounds = await ObserveCalculatorBoundsAsync(display, digit1, token);
+    string appearance = await ReadAppearanceAsync();
+    bool intermediateAppearanceChanged = appearance != initialAppearance;
 
     await digit7.ClickAsync(token);
     await display.ExpectTextAsync("7", token);
@@ -1518,10 +1520,21 @@ static async Task RunCalculatorThemeAsync(GubbTestApp app, CancellationToken tok
     {
         await window.PressAsync(GubbTestKey.F6, token);
         await display.ExpectTextAsync("19", token);
+        appearance = await ReadAppearanceAsync();
+        intermediateAppearanceChanged |= appearance != initialAppearance;
     }
     var restored = await ObserveCalculatorBoundsAsync(display, digit1, token);
-    if (restored != initialBounds)
-        throw new InvalidOperationException($"Calculator bounds did not return to their original viewport after theme cycling (first theme moved: {firstThemeBounds != initialBounds}).");
+    if (!intermediateAppearanceChanged || appearance != initialAppearance || restored != initialBounds)
+        throw new InvalidOperationException("Calculator F6 cycling did not show an intermediate theme change and restore its original appearance and bounds.");
+
+    async Task<string> ReadAppearanceAsync()
+    {
+        string? current = (await window.ReadGeometryAsync(token)).ThemeAppearance;
+        if (current is not ("Light" or "Dark"))
+            throw new InvalidOperationException("Calculator did not report a Light or Dark appearance during F6 cycling.");
+
+        return current;
+    }
 }
 
 static bool IsCalculatorUiRoute(string[] arguments)
