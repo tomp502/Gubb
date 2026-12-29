@@ -70,6 +70,64 @@ public sealed class PlaygroundBindingAcceptanceTests
     }
 
     [TestCase("Win32")]
+    public void BoundDataGridRetainsInvalidPriceAndPublishesCorrectedRowAndPlan(string backend)
+    {
+        Assembly assembly = GetAssembly(backend);
+        Type sampleType = assembly.GetType("Gubb.Playground.DataGridFormSample", throwOnError: true)!;
+        object sample = Activator.CreateInstance(sampleType, new object?[] { false, true })!;
+        DataGrid grid = (DataGrid)Field(sample, "_grid");
+        object model = Field(sample, "_boundModel");
+        var rows = (System.Collections.IList)Get(model, "Rows")!;
+        object firstRow = rows[0]!;
+        UiRoot root = (UiRoot)sampleType.GetProperty("Root", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)!
+            .GetValue(sample)!;
+
+        try
+        {
+            Assert.That((Get(firstRow, "Price"), Get(firstRow, "Total")), Is.EqualTo((5m, 10m)));
+            Assert.That(grid.GetCellText(0, 2), Is.EqualTo("5.00"));
+            Assert.That(grid.GetCellText(0, 3), Is.EqualTo("10.00"));
+
+            Assert.That(grid.SelectCell(0, 2, beginEdit: true), Is.True);
+            TextBox priceEditor = grid.GetFocusCellEditor(0, 2)!;
+            priceEditor.Text = "not a price";
+            Assert.That(grid.TryCommitEdit(), Is.False);
+            Assert.That(grid.HasPendingEdit, Is.True);
+            Assert.That(priceEditor.Text, Is.EqualTo("not a price"));
+            Assert.That(rows[0], Is.SameAs(firstRow));
+            Assert.That((Get(firstRow, "Price"), Get(firstRow, "Total")), Is.EqualTo((5m, 10m)));
+
+            priceEditor.Text = "7.25";
+            Assert.That(grid.TryCommitEdit(), Is.True);
+            Assert.That(grid.HasPendingEdit, Is.False);
+            Assert.That(grid.SelectedCell, Is.EqualTo((0, 2)));
+            Assert.That(rows[0], Is.SameAs(firstRow));
+            Assert.That((Get(firstRow, "Price"), Get(firstRow, "Total")), Is.EqualTo((7.25m, 14.50m)));
+            Assert.That(grid.GetCellText(0, 2), Is.EqualTo("7.25"));
+            Assert.That(grid.GetCellText(0, 3), Is.EqualTo("14.50"));
+
+            DropDownList plan = UiNode.EnumerateAllElements(root).OfType<DropDownList>()
+                .Single(control => control.Id == "data-grid-bound-plan");
+            plan.SelectedIndex = 1;
+            Assert.That(Get(model, "SelectedPlan"), Is.EqualTo("priority"));
+            Assert.That(((Label)Field(sample, "_status")).Text, Does.Contain("Plan=priority"));
+        }
+        finally
+        {
+            try
+            {
+                sampleType.GetMethod("DisposeBindings", BindingFlags.Instance | BindingFlags.NonPublic)!
+                    .Invoke(sample, null);
+            }
+            finally
+            {
+                try { ((PreparedUi)Field(sample, "_prepared")).Dispose(); }
+                finally { root.Dispose(); }
+            }
+        }
+    }
+
+    [TestCase("Win32")]
     [TestCase("Wayland")]
     public void CombinedGalleryInstancesRemainIndependentAfterOneIsDisposed(string backend)
     {
@@ -116,6 +174,7 @@ public sealed class PlaygroundBindingAcceptanceTests
         : typeof(PlaygroundWayland::Gubb.Playground.QuoteModel).Assembly;
     private static object Field(object instance, string name) => instance.GetType().GetField(name,
         BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(instance)!;
-    private static object? Get(object instance, string name) => instance.GetType().GetProperty(name)!.GetValue(instance);
+    private static object? Get(object instance, string name) => instance.GetType()
+        .GetProperty(name, BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)!.GetValue(instance);
     private static void Set(object instance, string name, object? value) => instance.GetType().GetProperty(name)!.SetValue(instance, value);
 }
