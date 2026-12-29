@@ -10,15 +10,15 @@
       "kind": "single-window",
       "start": {
         "source": "samples/BackgroundWork.Consumer/BackgroundWorkForm.cs",
-        "line": 24,
+        "line": 23,
         "function": "OnLoad",
         "text": "_posts = window.Posts;",
-        "sha256": "b35413b29329b0d27058fde32e59606f76001f801b4352619fbeec9c64c74f73"
+        "sha256": "14dd7074ec8695efbb9bcbf0071db534d553066e424388e4582867522b1a332f"
       },
       "ready": {
         "function": "OnLoad",
-        "sha256": "b35413b29329b0d27058fde32e59606f76001f801b4352619fbeec9c64c74f73",
-        "line": 38,
+        "sha256": "14dd7074ec8695efbb9bcbf0071db534d553066e424388e4582867522b1a332f",
+        "line": 29,
         "source": "samples/BackgroundWork.Consumer/BackgroundWorkForm.cs",
         "available": true,
         "text": "if (testing is not null) Own(testing);"
@@ -45,17 +45,17 @@
       "kind": "single-window",
       "start": {
         "source": "samples/Calculator/Program.cs",
-        "line": 29,
+        "line": 23,
         "function": "Run",
         "text": "if (!TrySelectOptions(args, authoredUiName, out string? rendererSelection, out UiFrameMode? selectedFrame, out bool useCSharpUi, out string? argumentError))",
-        "sha256": "3615fb38ce31f8135308f319f8c78fb5252d549abf4be6645ab41cf2bc1c1ad1"
+        "sha256": "a923ecc2a18dea63b4098b272e71999cc0d346013fcc5471276a283458f670e1"
       },
       "ready": {
         "source": "samples/Calculator/Program.cs",
-        "line": 117,
+        "line": 112,
         "function": "Run",
         "text": "Console.WriteLine($\"Calculator starting theme: {ThemeName(ReadAppearanceIndex(root, instrumentStyleSheet))}\");",
-        "sha256": "3615fb38ce31f8135308f319f8c78fb5252d549abf4be6645ab41cf2bc1c1ad1"
+        "sha256": "a923ecc2a18dea63b4098b272e71999cc0d346013fcc5471276a283458f670e1"
       },
       "windows": {
         "extraProfiles": [],
@@ -85,7 +85,7 @@
       },
       "ready": {
         "function": "OnLoad",
-        "sha256": "acad4b660994bd8c9adb4a674b385bdfda453a5b18e6644ae53606cef0fe94ab",
+        "sha256": "36013c7c3fe8948518ad8df4115126cb96440b5cde44c5f23d84197a63fc8ff0",
         "line": 36,
         "source": "samples/Shared/Counter/CounterForm.cs",
         "available": true,
@@ -120,7 +120,7 @@
       },
       "ready": {
         "function": "OnLoad",
-        "sha256": "acad4b660994bd8c9adb4a674b385bdfda453a5b18e6644ae53606cef0fe94ab",
+        "sha256": "36013c7c3fe8948518ad8df4115126cb96440b5cde44c5f23d84197a63fc8ff0",
         "line": 36,
         "source": "samples/Shared/Counter/CounterForm.cs",
         "available": true,
@@ -248,11 +248,11 @@
         "line": 16,
         "function": "OnLoad",
         "text": "var controls = new StarterControls(Instance);",
-        "sha256": "11f1a919e7b2d3445e376afee628be820e5ac07ea804d018e669e115569b3359"
+        "sha256": "d85caa62045d400033f9e6a6ca8d5b8f6c7c050ecfe4df2ead2e87f25211181c"
       },
       "ready": {
         "function": "OnLoad",
-        "sha256": "11f1a919e7b2d3445e376afee628be820e5ac07ea804d018e669e115569b3359",
+        "sha256": "d85caa62045d400033f9e6a6ca8d5b8f6c7c050ecfe4df2ead2e87f25211181c",
         "line": 21,
         "source": "samples/Gubb.Starter/StarterForm.cs",
         "available": true,
@@ -315,13 +315,13 @@
         "source": "samples/Gubb.Starter.TwoForm/CounterForm.cs",
         "line": 18,
         "function": "OnLoad",
-        "text": "Label count = GetControl<Label>(\"count\");",
-        "sha256": "5b760a924b5c8a21858b6810e9178b72aba4387377caa49d839783b7201132fd"
+        "text": "var controls = new CounterControls(Instance);",
+        "sha256": "2ae94dffe38c2b07648fdb114ed6e05e6ad1ddcfba5e2b985a99511efa404af4"
       },
       "ready": {
         "function": "OnLoad",
-        "sha256": "5b760a924b5c8a21858b6810e9178b72aba4387377caa49d839783b7201132fd",
-        "line": 49,
+        "sha256": "2ae94dffe38c2b07648fdb114ed6e05e6ad1ddcfba5e2b985a99511efa404af4",
+        "line": 50,
         "source": "samples/Gubb.Starter.TwoForm/CounterForm.cs",
         "available": true,
         "text": "if (testing is not null) Own(testing);"
@@ -415,17 +415,17 @@
       "kind": "single-window",
       "start": {
         "source": "samples/Paint/Program.cs",
-        "line": 25,
+        "line": 24,
         "function": "Main",
         "text": "if (!TrySelectOptions(args, out bool useGdi, out UiFrameMode frame, out string? optionError))",
-        "sha256": "24f1cf991945d4084e7487ee3e5ee932d7f0e3257c3cee29c57e6e5297c36023"
+        "sha256": "a83bc89e8b1304bc15a6d3fff098fe853889a237ab58b060f377c84b8a6ccec3"
       },
       "ready": {
         "source": "samples/Paint/Program.cs",
-        "line": 49,
+        "line": 48,
         "function": "Main",
         "text": "using var testing = GubbTestHost.ConnectIfRequested(window);",
-        "sha256": "24f1cf991945d4084e7487ee3e5ee932d7f0e3257c3cee29c57e6e5297c36023"
+        "sha256": "a83bc89e8b1304bc15a6d3fff098fe853889a237ab58b060f377c84b8a6ccec3"
       },
       "windows": {
         "extraProfiles": [],
@@ -449,17 +449,17 @@
       "kind": "single-window",
       "start": {
         "source": "samples/Paint/Program.cs",
-        "line": 25,
+        "line": 24,
         "function": "Main",
         "text": "if (!TrySelectOptions(args, out bool useGdi, out UiFrameMode frame, out string? optionError))",
-        "sha256": "24f1cf991945d4084e7487ee3e5ee932d7f0e3257c3cee29c57e6e5297c36023"
+        "sha256": "a83bc89e8b1304bc15a6d3fff098fe853889a237ab58b060f377c84b8a6ccec3"
       },
       "ready": {
         "source": "samples/Paint/Program.cs",
-        "line": 49,
+        "line": 48,
         "function": "Main",
         "text": "using var testing = GubbTestHost.ConnectIfRequested(window);",
-        "sha256": "24f1cf991945d4084e7487ee3e5ee932d7f0e3257c3cee29c57e6e5297c36023"
+        "sha256": "a83bc89e8b1304bc15a6d3fff098fe853889a237ab58b060f377c84b8a6ccec3"
       },
       "windows": {
         "extraProfiles": [],
@@ -486,14 +486,14 @@
         "line": 29,
         "function": "Main",
         "text": "string? testFixtureRoot = null;",
-        "sha256": "86b92abcfdaca3a23466b0b960908d6cd0ac0aac6e193614e0d1d833e193a36b"
+        "sha256": "93c3ecafbdce5325675b1b647507a90c65bfcb03fabb084b57d7ab82a1733a6f"
       },
       "ready": {
         "source": "samples/ProjectWorkbench/Program.cs",
-        "line": 94,
+        "line": 100,
         "function": "Main",
         "text": "context.Run();",
-        "sha256": "86b92abcfdaca3a23466b0b960908d6cd0ac0aac6e193614e0d1d833e193a36b"
+        "sha256": "93c3ecafbdce5325675b1b647507a90c65bfcb03fabb084b57d7ab82a1733a6f"
       },
       "windows": {
         "extraProfiles": [],
@@ -519,11 +519,11 @@
         "line": 13,
         "function": "OnLoad",
         "text": "IReadOnlyList<UiInstance> scopes = Instance.FindAll<UiInstance>(\"quote-fields\");",
-        "sha256": "03fd50349a891e208e680a3a8179cbfcdf88a49ae0d4e3dcd53b3f8053cc95e5"
+        "sha256": "ab0903cdd2dd66b88cf09d44c6a46ed5a52fa440b1d916c42396cf9c47e301bc"
       },
       "ready": {
         "function": "OnLoad",
-        "sha256": "03fd50349a891e208e680a3a8179cbfcdf88a49ae0d4e3dcd53b3f8053cc95e5",
+        "sha256": "ab0903cdd2dd66b88cf09d44c6a46ed5a52fa440b1d916c42396cf9c47e301bc",
         "line": 43,
         "source": "samples/QuoteForm.Direct/Program.cs",
         "available": true,
@@ -553,11 +553,11 @@
         "line": 105,
         "function": "OnLoad",
         "text": "IReadOnlyList<UiInstance> scopes = Instance.FindAll<UiInstance>(\"quote-fields\");",
-        "sha256": "0f641afae9d0ece3a597ec8abee863cfd9f43c4a775de3819a7f3645038c365a"
+        "sha256": "c555940c7fd36a48940ca4b603a09f6fb7ac538bdfd7ec18c7ffd4f433bd4c57"
       },
       "ready": {
         "function": "OnLoad",
-        "sha256": "0f641afae9d0ece3a597ec8abee863cfd9f43c4a775de3819a7f3645038c365a",
+        "sha256": "c555940c7fd36a48940ca4b603a09f6fb7ac538bdfd7ec18c7ffd4f433bd4c57",
         "line": 117,
         "source": "samples/QuoteForm.Mvc/Program.cs",
         "available": true,
@@ -587,11 +587,11 @@
         "line": 12,
         "function": "OnLoad",
         "text": "var viewModel = new QuoteViewModel();",
-        "sha256": "C39D9D462D69F7EA9AA4A44711928092568D36180D59BBAE624B1D7E47700B56"
+        "sha256": "cbac83ccd8a88acaad705277564973fbc2cd02a8261d19b0ffd2ea4112c4db18"
       },
       "ready": {
         "function": "OnLoad",
-        "sha256": "C39D9D462D69F7EA9AA4A44711928092568D36180D59BBAE624B1D7E47700B56",
+        "sha256": "cbac83ccd8a88acaad705277564973fbc2cd02a8261d19b0ffd2ea4112c4db18",
         "line": 15,
         "source": "samples/QuoteForm.Mvvm/Program.cs",
         "available": true,
@@ -622,11 +622,11 @@
         "line": 36,
         "function": "OnLoad",
         "text": "SearchField shipping = controls.ShippingSearch;",
-        "sha256": "64D6E5CA88BB4F82055A98B7B10596894E84F127164DA1ADEC61601A4743FB0E"
+        "sha256": "f2641c79f22f71908b88089da7e035b1ee25b3b58798786dc8e744ffcf6a1047"
       },
       "ready": {
         "function": "OnLoad",
-        "sha256": "64D6E5CA88BB4F82055A98B7B10596894E84F127164DA1ADEC61601A4743FB0E",
+        "sha256": "f2641c79f22f71908b88089da7e035b1ee25b3b58798786dc8e744ffcf6a1047",
         "line": 61,
         "source": "samples/SearchField.Consumer/SearchFieldForm.cs",
         "available": true,
@@ -654,15 +654,15 @@
       "kind": "single-window",
       "start": {
         "source": "samples/ShippingBilling.Binding/ShippingBillingForm.cs",
-        "line": 20,
+        "line": 21,
         "function": "OnLoad",
         "text": "var shipping = new AddressModel(\"SW1A 2AA\");",
-        "sha256": "348535caf228ac433a62f44557df136db12b6142e6596a585964dc18b9079772"
+        "sha256": "c6a4b60d1efadf28b56c0ae924d2354023a1a332bbd2ebd4c3fc0cf814a5115b"
       },
       "ready": {
         "function": "OnLoad",
-        "sha256": "348535caf228ac433a62f44557df136db12b6142e6596a585964dc18b9079772",
-        "line": 70,
+        "sha256": "c6a4b60d1efadf28b56c0ae924d2354023a1a332bbd2ebd4c3fc0cf814a5115b",
+        "line": 60,
         "source": "samples/ShippingBilling.Binding/ShippingBillingForm.cs",
         "available": true,
         "text": "IDisposable? testing = GubbTestHost.ConnectIfRequested(window);"
