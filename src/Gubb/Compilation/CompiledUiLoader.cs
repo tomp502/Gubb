@@ -839,7 +839,7 @@ public static partial class CompiledUiLoader
                 }
                 if (returned is not ScrollBar bar || !kind.Matches(returned) ||
                     bar.InternalChildren.Count != 0 || bar.Tag is not null || bar.Id is not null ||
-                    !bar.Classes.Contains("gubb-scrollbar", StringComparer.Ordinal) || bar.InlineStyle.Declarations.Count != 0 || bar.LocalStyle.Entries.Any())
+                    !bar.HasClass("gubb-scrollbar") || bar.InlineStyle.Declarations.Count != 0 || bar.LocalStyle.Entries.Any())
                 {
                     TryDisposeRejectedFactoryReturn(returned);
                     throw new InvalidOperationException("The reserved 'scrollbar' kind must return a fresh actual ScrollBar with an empty authored leaf and constructor defaults.");
@@ -1894,7 +1894,7 @@ public static partial class CompiledUiLoader
     private static bool HasFreshToolBarDefaults(ToolBar toolbar)
     {
         return !toolbar.IsDisposed && toolbar.OwnerThreadId is null && toolbar.Parent is null &&
-            toolbar.Tag == "div" && toolbar.Id is null && toolbar.Classes.Contains(ToolBar.ThemeClassName) &&
+            toolbar.Tag == "div" && toolbar.Id is null && toolbar.HasClass(ToolBar.ThemeClassName) &&
             toolbar.InternalChildren.Count == 0 && toolbar.InlineStyle.Declarations.Count == 0 &&
             toolbar.HasDefaultInteractionStateForCompiledLoading() &&
             toolbar.AttachmentVersion == 0;
