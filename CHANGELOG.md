@@ -4,8 +4,9 @@
 
 ### Samples and HTML authoring
 
-- Updated copied examples to use current stock tags such as `gubb-tab-view`, `gubb-tree-view` and `gubb-numeric-up-down`, replacing the older TabView, TreeView and NumericUpDown `data-gubb-*` wrappers. Use `on-click` for a handler key or `bind-command` on a button for a model command.
-- `QuoteFormView`, `JobsDeskFormView` and `OrdersView` show generated model binding. Markup `bind-value` is two-way and `bind-value.one-way` keeps edits local; XAML uses `BindValue`/`BindValue.OneWay`, and Qt uses `gubbBindValue`/`gubbOneWayValue`. The October HTML support tables remain dated snapshots.
+- When upgrading HTML forms, replace `data-gubb-model` with `gubb-model` and `data-gubb-bind-*` with `bind-*`. Use stock elements such as `gubb-tab-view`, `gubb-tree-view` and `gubb-numeric-up-down`. Use `on-click` for a handler key or `bind-command` for a model command.
+- Rebuild with the matching SDK. Use the generated class named by `BindingClass` to bind a model, for example `Own(QuoteFormView.Bind(Instance, viewModel))`. Jobs Desk and Shipping and Billing use `JobsDeskFormView` and `OrdersView`. Keep `ControlsClass` for looking up controls.
+- Quote now shares a generated Reset command across MVVM, C# and Qt. Direct and MVC keep their event handlers. For an editable input, `bind-value` writes changes back and `bind-value.one-way` keeps them local.
 
 ## 0.8.2 — 2026-12-26
 

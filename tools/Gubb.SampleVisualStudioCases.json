@@ -584,15 +584,15 @@
       "kind": "single-window",
       "start": {
         "source": "samples/QuoteForm.Mvvm/Program.cs",
-        "line": 13,
+        "line": 12,
         "function": "OnLoad",
         "text": "var viewModel = new QuoteViewModel();",
-        "sha256": "B16523B1B7F6265DC3A80E6CCE45458586FBC25329EDECF48A2762A5119E06C5"
+        "sha256": "C39D9D462D69F7EA9AA4A44711928092568D36180D59BBAE624B1D7E47700B56"
       },
       "ready": {
         "function": "OnLoad",
-        "sha256": "B16523B1B7F6265DC3A80E6CCE45458586FBC25329EDECF48A2762A5119E06C5",
-        "line": 24,
+        "sha256": "C39D9D462D69F7EA9AA4A44711928092568D36180D59BBAE624B1D7E47700B56",
+        "line": 15,
         "source": "samples/QuoteForm.Mvvm/Program.cs",
         "available": true,
         "text": "if (testing is not null) Own(testing);"
@@ -619,15 +619,15 @@
       "kind": "single-window",
       "start": {
         "source": "samples/SearchField.Consumer/SearchFieldForm.cs",
-        "line": 24,
+        "line": 36,
         "function": "OnLoad",
-        "text": "SearchField shipping = GetControl<SearchField>(\"shipping-search\");",
-        "sha256": "254961bc890ddd24541520d567274ef66c176702867cca02abcc9585f6b783e0"
+        "text": "SearchField shipping = controls.ShippingSearch;",
+        "sha256": "64D6E5CA88BB4F82055A98B7B10596894E84F127164DA1ADEC61601A4743FB0E"
       },
       "ready": {
         "function": "OnLoad",
-        "sha256": "254961bc890ddd24541520d567274ef66c176702867cca02abcc9585f6b783e0",
-        "line": 39,
+        "sha256": "64D6E5CA88BB4F82055A98B7B10596894E84F127164DA1ADEC61601A4743FB0E",
+        "line": 61,
         "source": "samples/SearchField.Consumer/SearchFieldForm.cs",
         "available": true,
         "text": "if (testing is not null) Own(testing);"

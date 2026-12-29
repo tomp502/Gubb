@@ -17,8 +17,12 @@ NuGet.org. The [project](Gubb.Gallery.csproj) selects the platform package
 and embeds the examples from `samples/Shared`. Keep those files alongside
 the project when building. The executable takes no arguments.
 
+The binding example uses the generator from the matching SDK. Set
+`GubbGenerateBindings` to `true` in a project that copies that example.
+Replace `VERSION` below with the package version that matches these sources.
+
 ```sh
-dotnet run --project samples/Gallery
+dotnet run --project samples/Gallery -p:GubbPackageVersion=VERSION
 ```
 
 ## Gallery in Playground
