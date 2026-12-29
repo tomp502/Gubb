@@ -5,6 +5,10 @@ using Gubb.UiPilot;
 internal static class JobsDeskFilePickerCase
 {
     private const string SavedFileName = "jobs-desk-round-trip.json";
+    private const string InvalidQuantity = "77777";
+    private const string SavedQuantity = "7";
+    private const string SavedAmount = "£87.50";
+    private const string SavedTotal = "£127.45";
 
     internal static async Task<GubbTestReceipt> RunAsync(string executable, CancellationToken token,
         bool wayland = false)
@@ -31,8 +35,7 @@ internal static class JobsDeskFilePickerCase
                 GubbTestElement total = window.ById(qt ? "quote_total" : "quote-total");
                 GubbTestElement status = window.ById("status");
 
-                await SetQuantityAsync(window, grid, "Call-out", caseToken);
-                await total.ExpectTextAsync("£127.45", caseToken);
+                await PrepareQuantityForSaveAsync(window, grid, caseToken);
 
                 GubbTestDialog save = await OpenPickerAsync(window, qt ? "save_quote" : "save-quote", "Save as", wayland, caseToken);
                 await NavigateToFixtureAsync(save, root, caseToken);
@@ -43,6 +46,14 @@ internal static class JobsDeskFilePickerCase
                 await save.ByButtonLabel("Save").ClickAsync(caseToken);
                 await save.WaitForRetirementAsync(caseToken);
                 await status.ExpectTextAsync($"Saved Alder & Finch to {savedPath}.", caseToken);
+                await total.ExpectTextAsync(SavedTotal, caseToken);
+
+                int amountColumn = (await grid.ReadStateAsync(cancellationToken: caseToken))
+                    .Headers.Single(header => header.Header == "Amount").Index;
+                GubbTestDataGridState saved = await grid.ReadStateAsync(
+                    [new GubbTestDataGridCellAddress(0, 1), new GubbTestDataGridCellAddress(0, amountColumn)], caseToken);
+                Require(CellText(saved, 0, 1) == SavedQuantity && CellText(saved, 0, amountColumn) == SavedAmount,
+                    "Saving the active quantity editor did not commit seven units and the £87.50 line amount.");
 
                 byte[] savedBytes = await File.ReadAllBytesAsync(savedPath, caseToken);
                 using JsonDocument savedQuote = JsonDocument.Parse(savedBytes);
@@ -74,13 +85,14 @@ internal static class JobsDeskFilePickerCase
 
                 await OpenQuoteAsync(SavedFileName);
                 await status.ExpectTextAsync($"Opened Alder & Finch from {savedPath}.", caseToken);
-                await total.ExpectTextAsync("£127.45", caseToken);
+                await total.ExpectTextAsync(SavedTotal, caseToken);
 
                 GubbTestDataGridState reopened = await grid.ReadStateAsync(
                 [
                     new GubbTestDataGridCellAddress(0, 0),
                     new GubbTestDataGridCellAddress(0, 1),
                     new GubbTestDataGridCellAddress(0, 2),
+                    new GubbTestDataGridCellAddress(0, amountColumn),
                     new GubbTestDataGridCellAddress(8, 0),
                     new GubbTestDataGridCellAddress(8, 1),
                     new GubbTestDataGridCellAddress(8, 2)
@@ -88,7 +100,8 @@ internal static class JobsDeskFilePickerCase
                 Require(reopened.RowCount == 9, "Opening the saved quote did not restore its nine lines.");
                 Require(CellText(reopened, 0, 0) == "Call-out" && CellText(reopened, 0, 1) == "7" &&
                     CellText(reopened, 0, 2) == "12.5" && CellText(reopened, 8, 0) == "Frame clips" &&
-                    CellText(reopened, 8, 1) == "3" && CellText(reopened, 8, 2) == "0.55",
+                    CellText(reopened, 0, amountColumn) == SavedAmount && CellText(reopened, 8, 1) == "3" &&
+                    CellText(reopened, 8, 2) == "0.55",
                     "Opening the saved quote did not restore the edited Call-out and final Frame clips rows.");
 
                 // Dirty the destination, then open its saved file from a different customer.
@@ -178,15 +191,34 @@ internal static class JobsDeskFilePickerCase
             "The file picker did not navigate to the owned temporary directory containing seed.json.");
     }
 
-    private static async Task SetQuantityAsync(GubbTestWindow window, GubbTestDataGrid grid,
-        string description, CancellationToken token)
+    private static async Task PrepareQuantityForSaveAsync(GubbTestWindow window, GubbTestDataGrid grid,
+        CancellationToken token)
     {
-        GubbTestDataGridCellLocator cell = await grid.FindUniqueCellAsync("Description", description, "Qty", token);
+        GubbTestDataGridCellLocator cell = await grid.FindUniqueCellAsync("Description", "Call-out", "Qty", token);
         await grid.ClickAsync(cell, token);
         await window.PressAsync(GubbTestKey.Enter, token);
         await window.PressChordAsync(GubbTestChord.ControlA, token);
-        await window.PressAsync(GubbTestKey.Digit7, token);
+        for (int digit = 0; digit < InvalidQuantity.Length; digit++)
+            await window.PressAsync(GubbTestKey.Digit7, token);
+
         await window.PressAsync(GubbTestKey.Enter, token);
+
+        GubbTestDataGridState rejected = await grid.ReadStateAsync(
+            [new GubbTestDataGridCellAddress(cell.Row, cell.Column)], token);
+        GubbTestDataGridCell rejectedQuantity = rejected.Cells.Single();
+        Require(rejected.DraftCell == cell && rejected.DraftText == InvalidQuantity &&
+            rejectedQuantity.CommittedText == "2",
+            "Committing the out-of-range quantity changed its original value or dismissed the rejected draft.");
+
+        await window.PressChordAsync(GubbTestChord.ControlA, token);
+        await window.PressAsync(GubbTestKey.Digit7, token);
+
+        GubbTestDataGridState corrected = await grid.ReadStateAsync(
+            [new GubbTestDataGridCellAddress(cell.Row, cell.Column)], token);
+        GubbTestDataGridCell correctedQuantity = corrected.Cells.Single();
+        Require(corrected.DraftCell == cell && corrected.DraftText == SavedQuantity &&
+            correctedQuantity.CommittedText == "2",
+            "Correcting the quantity did not leave seven as an active draft for Save to commit.");
     }
 
     private static string? CellText(GubbTestDataGridState state, int row, int column) =>
