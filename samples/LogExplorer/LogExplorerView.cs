@@ -35,7 +35,7 @@ internal sealed class LogExplorerView : UiForm
     private bool _windowClosing;
 
     internal LogExplorerView()
-        : base("Gubb.LogExplorer.LogExplorer.gubb", new UiWindowOptions("Log Explorer", 1100, 760))
+        : base("LogExplorer.gubb", new UiWindowOptions("Log Explorer", 1100, 760))
     {
     }
 

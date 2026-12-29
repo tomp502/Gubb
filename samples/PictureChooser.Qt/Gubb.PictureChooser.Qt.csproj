@@ -19,11 +19,11 @@
   <ItemGroup>
     <GubbFormCompiler Include=".ui" ToolPath="$(GubbQtCompilerPath)" ReportsBuildResult="true" />
     <GubbForm Include="PictureChooser/PictureChooser.ui" OutputFile="PictureChooser.gubb"
-               ResourceName="Gubb.PictureChooser.Qt.PictureChooser.gubb"
+               ResourceName="PictureChooser.gubb"
                ControlsClass="Gubb.PictureChooser.Qt.PictureChooserControls" StyleSheet="PictureChooser.css"
                Condition="'$(GubbPackageVersion)' != ''" />
     <GubbStarterForm Include="PictureChooser/PictureChooser.ui" OutputFile="PictureChooser.gubb"
-                     ResourceName="Gubb.PictureChooser.Qt.PictureChooser.gubb"
+                     ResourceName="PictureChooser.gubb"
                      ControlsClass="Gubb.PictureChooser.Qt.PictureChooserControls" StyleSheet="PictureChooser.css"
                      Condition="'$(GubbPackageVersion)' == ''" />
     <ProjectReference Include="../../tools/Gubb.Qt.Compiler/Gubb.Qt.Compiler.csproj" ReferenceOutputAssembly="false" Private="false"

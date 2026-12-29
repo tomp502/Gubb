@@ -507,8 +507,7 @@ public sealed class CalculatorThemeAcceptanceTests
                 "qt" => Assembly.Load("Gubb.Calculator.Qt"),
                 _ => calculatorAssembly
             };
-            string resourceName = formAssembly.GetName().Name + ".calculator.gubb";
-            using Stream resource = formAssembly.GetManifestResourceStream(resourceName)
+            using Stream resource = formAssembly.GetManifestResourceStream("calculator.gubb")
                 ?? throw new InvalidOperationException("Missing embedded compiled Calculator UI.");
             Assert.That(resource.Length, Is.GreaterThan(0), "Calculator compiled UI bytes must be present in its sample assembly.");
             Description = CompiledUiCodec.Read(resource);

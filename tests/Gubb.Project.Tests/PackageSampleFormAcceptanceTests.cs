@@ -118,8 +118,8 @@ public sealed class PackageSampleFormAcceptanceTests
 
             Assembly assembly = CompileSample("GubbPreferencesSample", "Preferences",
                 ["MainForm.cs", "PreferencesDialog.cs"],
-                [("Forms/Main/Form.html", "Gubb.Preferences.Main.gubb", "Gubb.Preferences.MainControls"),
-                 ("Forms/Preferences/Form.html", "Gubb.Preferences.Dialog.gubb", "Gubb.Preferences.PreferencesControls")]);
+                [("Forms/Main/Form.html", "MainForm.gubb", "Gubb.Preferences.MainControls"),
+                 ("Forms/Preferences/Form.html", "PreferencesForm.gubb", "Gubb.Preferences.PreferencesControls")]);
             const string incompatibleGreeting = "not a single line\n";
             UiForm form = (UiForm)Activator.CreateInstance(assembly.GetType("Gubb.Preferences.MainForm", throwOnError: true)!,
                 InstanceMembers, binder: null, args: [store], culture: null)!;
@@ -418,7 +418,7 @@ public sealed class PackageSampleFormAcceptanceTests
     {
         Assembly assembly = CompileSample("GubbLogExplorerSample", "LogExplorer",
             ["LogExplorerView.cs"],
-            [("LogExplorer.html", "Gubb.LogExplorer.LogExplorer.gubb", "Gubb.LogExplorer.LogExplorerControls")]);
+            [("LogExplorer.html", "LogExplorer.gubb", "Gubb.LogExplorer.LogExplorerControls")]);
         UiForm form = CreateForm(assembly, "Gubb.LogExplorer.LogExplorerView");
 
         ShippingBillingBindingAcceptanceTests.RunActualForm(form, window =>
@@ -450,7 +450,7 @@ public sealed class PackageSampleFormAcceptanceTests
 
         Assembly assembly = CompileSample("GubbLogExplorerFocusedFileSample", "LogExplorer",
             ["LogExplorerView.cs"],
-            [("LogExplorer.html", "Gubb.LogExplorer.LogExplorer.gubb", "Gubb.LogExplorer.LogExplorerControls")]);
+            [("LogExplorer.html", "LogExplorer.gubb", "Gubb.LogExplorer.LogExplorerControls")]);
         UiForm form = CreateForm(assembly, "Gubb.LogExplorer.LogExplorerView");
 
         ShippingBillingBindingAcceptanceTests.RunActualForm(form, window =>
@@ -560,7 +560,7 @@ public sealed class PackageSampleFormAcceptanceTests
 
         Assembly assembly = CompileSample("GubbLogExplorerFileSample", "LogExplorer",
             ["LogExplorerView.cs"],
-            [("LogExplorer.html", "Gubb.LogExplorer.LogExplorer.gubb", "Gubb.LogExplorer.LogExplorerControls")]);
+            [("LogExplorer.html", "LogExplorer.gubb", "Gubb.LogExplorer.LogExplorerControls")]);
         UiForm form = CreateForm(assembly, "Gubb.LogExplorer.LogExplorerView");
         string markerRecord = "2026-12-21T10:15:31.0000000+00:00\tInfo\tworker-04\treader marker";
         string partialRecord = "2026-12-21T10:15:31.0000000+00:00\tInfo\tworker-03\tprice ";

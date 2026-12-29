@@ -17,7 +17,7 @@ public sealed class ShippingBillingQtBindingAcceptanceTests
     public void Qt_form_binds_both_address_instances_and_replaces_each_owner()
     {
         Assembly assembly = Assembly.Load("Gubb.ShippingBilling.Qt");
-        using Stream stream = assembly.GetManifestResourceStream("ShippingBilling.Qt.Form.gubb")!;
+        using Stream stream = assembly.GetManifestResourceStream("Form.gubb")!;
         using PreparedUi prepared = CompiledUiLoader.Prepare(CompiledUiCodec.Read(stream));
         UiInstance form = prepared.Instance;
         using var root = new UiRoot();
@@ -129,7 +129,7 @@ public sealed class ShippingBillingQtBindingAcceptanceTests
     public void Qt_shipping_draft_survives_other_updates_and_blocks_replacement_until_cancelled()
     {
         Assembly assembly = Assembly.Load("Gubb.ShippingBilling.Qt");
-        using Stream stream = assembly.GetManifestResourceStream("ShippingBilling.Qt.Form.gubb")!;
+        using Stream stream = assembly.GetManifestResourceStream("Form.gubb")!;
         using PreparedUi prepared = CompiledUiLoader.Prepare(CompiledUiCodec.Read(stream));
         UiInstance form = prepared.Instance;
         Type modelType = assembly.GetType("ShippingBilling.Binding.OrderModel", true)!;

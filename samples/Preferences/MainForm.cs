@@ -24,7 +24,7 @@ internal sealed class MainForm : UiForm
     internal MainForm()
         : this(new SettingsStore("gubb.samples.preferences", SettingsLocation.UserConfiguration, Defaults)) { }
 
-    internal MainForm(SettingsStore store) : base("Gubb.Preferences.Main.gubb", new UiWindowOptions("Preferences", 680, 520)) =>
+    internal MainForm(SettingsStore store) : base("MainForm.gubb", new UiWindowOptions("Preferences", 680, 520)) =>
         _store = store ?? throw new ArgumentNullException(nameof(store));
 
     internal static bool TryValidateGreeting(string text, out string value)

@@ -21,7 +21,7 @@ internal abstract class ComponentLayoutFormBase : UiForm
     private readonly bool _usesCompiledForm;
 
     protected ComponentLayoutFormBase()
-        : base("Gubb.SearchField.Consumer.ComponentLayoutForm.gubb",
+        : base("ComponentLayoutForm.gubb",
             new UiWindowOptions("Responsive component form", 840, 560))
     {
         _usesCompiledForm = true;
@@ -133,7 +133,7 @@ internal abstract class ComponentLayoutFormBase : UiForm
     private static StyleSheet LoadApplicationStyleSheet()
     {
         using Stream stream = typeof(ComponentLayoutFormBase).Assembly.GetManifestResourceStream(
-            "Gubb.SearchField.Consumer.ComponentLayoutForm.gubb")
+            "ComponentLayoutForm.gubb")
             ?? throw new InvalidOperationException("The compiled component layout form was not embedded.");
         CompiledUiRegistry registry = CompiledUiRegistry.CreateDefault();
         foreach (CompiledComponentRegistration component in Components) registry.RegisterComponent(component);

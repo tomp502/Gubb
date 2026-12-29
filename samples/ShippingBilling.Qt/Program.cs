@@ -11,7 +11,7 @@ internal sealed class ShippingBillingForm : UiForm
     private FormView.ReplacementAttachment? _replacementBindings;
 
     internal ShippingBillingForm()
-        : base("ShippingBilling.Qt.Form.gubb", new UiWindowOptions("Shipping and billing", 760, 420))
+        : base("Form.gubb", new UiWindowOptions("Shipping and billing", 760, 420))
     {
     }
 

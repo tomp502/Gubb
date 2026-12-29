@@ -29,7 +29,7 @@ internal sealed class PreferencesDialog : UiForm
     internal PreferencesDialog(SettingsStore store, IReadOnlyDictionary<string, SettingsValue> overrides,
         string greeting, bool hintsEnabled, int pageSize,
         Action<IReadOnlyDictionary<string, SettingsValue>, string, bool, int> applied)
-        : base("Gubb.Preferences.Dialog.gubb", new UiWindowOptions("Preferences settings", 440, DialogHeight))
+        : base("PreferencesForm.gubb", new UiWindowOptions("Preferences settings", 440, DialogHeight))
     {
         _store = store;
         _overrides = overrides;

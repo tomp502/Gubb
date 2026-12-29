@@ -16,7 +16,7 @@ internal sealed class PictureChooserForm : UiForm
     private Image? _portraitThumbnail;
 
     internal PictureChooserForm()
-        : base("Gubb.PictureChooser.Qt.PictureChooser.gubb", new UiWindowOptions("Picture chooser", 760, 520)) { }
+        : base("PictureChooser.gubb", new UiWindowOptions("Picture chooser", 760, 520)) { }
 
     protected override void OnLoad(UiWindow window)
     {

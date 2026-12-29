@@ -124,7 +124,7 @@
 
       <h2>Use the existing dialogue controls</h2>
       <p>The sample generates a class for each form. The main window uses <code>MainControls</code>. This entry in <code>Gubb.Preferences.csproj</code> gives the dialogue its own <code>PreferencesControls</code> class.</p>
-      <pre><code class="language-xml">&lt;GubbForm Include="Forms/Preferences/Form.html" OutputFile="PreferencesForm.gubb" ResourceName="Gubb.Preferences.Dialog.gubb"
+      <pre><code class="language-xml">&lt;GubbForm Include="Forms/Preferences/Form.html" OutputFile="PreferencesForm.gubb" ResourceName="PreferencesForm.gubb"
           ControlsClass="Gubb.Preferences.PreferencesControls" /&gt;</code></pre>
       <p><code>PreferencesDialog.OnLoad</code> already keeps references to the three fields and the status label. You can use those same variables in the new click handler.</p>
 

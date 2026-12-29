@@ -23,10 +23,10 @@
   </PropertyGroup>
   <ItemGroup>
     <GubbFormCompiler Include=".ui" ToolPath="$(GubbQtCompilerPath)" ReportsBuildResult="true" />
-    <GubbForm Include="Form.ui" OutputFile="Form.gubb" ResourceName="ShippingBilling.Qt.Form.gubb"
+    <GubbForm Include="Form.ui"
               BindingClass="ShippingBilling.Qt.FormView" ControlsClass="ShippingBilling.Binding.ShippingBillingControls"
               StyleSheet="Form.css" Condition="'$(GubbPackageVersion)' != ''" />
-    <GubbStarterForm Include="Form.ui" OutputFile="Form.gubb" ResourceName="ShippingBilling.Qt.Form.gubb"
+    <GubbStarterForm Include="Form.ui" OutputFile="Form.gubb" ResourceName="Form.gubb"
                      BindingClass="ShippingBilling.Qt.FormView" ControlsClass="ShippingBilling.Binding.ShippingBillingControls"
                      StyleSheet="Form.css" Condition="'$(GubbPackageVersion)' == ''" />
     <Compile Include="../ShippingBilling.Binding/ShippingBillingModels.cs" Link="ShippingBillingModels.cs" Condition="'$(GubbPackageVersion)' == ''" />

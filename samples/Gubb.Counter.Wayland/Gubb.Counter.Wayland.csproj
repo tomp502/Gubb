@@ -13,9 +13,9 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="../Shared/Counter/CounterForm.cs" Link="CounterForm.cs" Condition="'$(GubbPackageVersion)' == ''" />
-    <GubbStarterForm Include="Counter/CounterForm.html" OutputFile="CounterForm.gubb" ResourceName="CounterForm.gubb" ControlsClass="Gubb.Counter.CounterControls" Condition="'$(GubbPackageVersion)' == ''" />
-    <GubbStarterForm Include="Counter/CounterForm.xaml" OutputFile="CounterForm.Xaml.gubb" ResourceName="CounterForm.Xaml.gubb" Condition="'$(GubbPackageVersion)' == ''" />
-    <GubbStarterForm Include="Counter/CounterForm.Mixed.xaml" OutputFile="CounterForm.Mixed.gubb" ResourceName="CounterForm.Mixed.gubb" Condition="'$(GubbPackageVersion)' == ''" />
+    <GubbStarterForm Include="Counter/CounterForm.html" OutputFile="Counter/CounterForm.gubb" ResourceName="CounterForm.gubb" ControlsClass="Gubb.Counter.CounterControls" Condition="'$(GubbPackageVersion)' == ''" />
+    <GubbStarterForm Include="Counter/CounterForm.xaml" OutputFile="Counter/CounterForm.Xaml.gubb" ResourceName="CounterForm.Xaml.gubb" Condition="'$(GubbPackageVersion)' == ''" />
+    <GubbStarterForm Include="Counter/CounterForm.Mixed.xaml" OutputFile="Counter/CounterForm.Mixed.gubb" ResourceName="CounterForm.Mixed.gubb" Condition="'$(GubbPackageVersion)' == ''" />
     <GubbForm Include="Forms/CounterForm.html" OutputFile="CounterForm.gubb" ResourceName="CounterForm.gubb" ControlsClass="Gubb.Counter.CounterControls" Condition="'$(GubbPackageVersion)' != ''" />
     <GubbForm Include="Forms/CounterForm.xaml" OutputFile="CounterForm.Xaml.gubb" ResourceName="CounterForm.Xaml.gubb" Condition="'$(GubbPackageVersion)' != '' and Exists('Forms/CounterForm.xaml')" />
     <GubbForm Include="Forms/CounterForm.Mixed.xaml" OutputFile="CounterForm.Mixed.gubb" ResourceName="CounterForm.Mixed.gubb" Condition="'$(GubbPackageVersion)' != '' and Exists('Forms/CounterForm.Mixed.xaml')" />

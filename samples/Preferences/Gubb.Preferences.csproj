@@ -35,19 +35,19 @@
     <PackageReference Include="Gubb.Windows" Version="[$(GubbPackageVersion)]" Condition="'$(GubbPreferencesPlatform)' == 'Win32'" />
     <PackageReference Include="Gubb.Linux" Version="[$(GubbPackageVersion)]" Condition="'$(GubbPreferencesPlatform)' == 'Linux'" />
     <PackageReference Include="Gubb.CustomControls" Version="[$(GubbPackageVersion)]" Condition="'$(GubbPreferencesSections)' == 'Registered'" />
-    <GubbForm Include="Forms/Main/Form.html" OutputFile="MainForm.gubb" ResourceName="Gubb.Preferences.Main.gubb"
+    <GubbForm Include="Forms/Main/Form.html" OutputFile="MainForm.gubb" ResourceName="MainForm.gubb"
               ControlsClass="Gubb.Preferences.MainControls" />
   </ItemGroup>
 
   <ItemGroup Condition="'$(GubbPreferencesSections)' == ''">
-    <GubbForm Include="Forms/Preferences/Form.html" OutputFile="PreferencesForm.gubb" ResourceName="Gubb.Preferences.Dialog.gubb"
+    <GubbForm Include="Forms/Preferences/Form.html" OutputFile="PreferencesForm.gubb" ResourceName="PreferencesForm.gubb"
               ControlsClass="Gubb.Preferences.PreferencesControls" />
   </ItemGroup>
 
   <ItemGroup Condition="'$(GubbPreferencesSections)' != ''">
     <GubbWrapper Include="$(GubbPreferencesSections)" Condition="'$(GubbPreferencesSections)' != 'Registered'" />
     <GubbForm Include="Forms/Preferences/Sections.html" OutputFile="PreferencesForm.gubb"
-              ResourceName="Gubb.Preferences.Dialog.gubb" BindingClass="Gubb.Preferences.PreferencesFormView"
+              ResourceName="PreferencesForm.gubb" BindingClass="Gubb.Preferences.PreferencesFormView"
               ControlsClass="Gubb.Preferences.PreferencesControls" />
   </ItemGroup>
 </Project>

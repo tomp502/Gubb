@@ -21,7 +21,7 @@ internal sealed class SearchFieldForm : UiForm
         : this(showEditor: false) { }
 
     internal SearchFieldForm(bool showEditor)
-        : base("Gubb.SearchField.Consumer.SearchFieldForm.gubb",
+        : base("SearchFieldForm.gubb",
             new UiWindowOptions("SearchField component", 700, showEditor ? 520 : 380))
     {
         _showEditor = showEditor;
