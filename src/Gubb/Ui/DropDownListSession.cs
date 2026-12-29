@@ -1011,7 +1011,7 @@ internal sealed class DropDownListSession : IPopupSession
         _tentativeIndex = selectedIndex >= 0 ? selectedIndex : 0;
         _pressedIndex = -1;
         _pendingCommit = null;
-        using (ControlFrame prepared = controls.Capture()) { }
+        using (ControlFrame prepared = controls.CapturePopup(context.ContentBounds)) { }
         if (!SettleMainLayoutAfterExternalWork(context, owner, request) || !OpeningIsCurrent(context)) return false;
         return _rows.Length != 0;
     }
@@ -1043,7 +1043,7 @@ internal sealed class DropDownListSession : IPopupSession
         if (!ReferenceEquals(_controls, controls) || _operation is not { } operation || !IsHostCurrent(operation)) return false;
         if (continuation is not null && !continuation()) return false;
         long contentRevision = controls.ContentRevision;
-        ControlFrame? captured = controls.Capture();
+        ControlFrame? captured = controls.CapturePopup(content);
         try
         {
             if (!retainFrame)

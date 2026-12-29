@@ -468,6 +468,7 @@ public partial class DataGrid : UiElement
         private readonly DataGrid _owner = owner;
         private readonly RowState _row = row;
         private readonly int _column = column;
+        internal override bool CanDrawFocusOutline => true;
         internal override bool? EnabledSelectorState => IsEnabledForSelector;
         internal override bool CheckedSelectorState => _owner._columns[_column].EditorKind == DataGridColumnEditorKind.CheckBox &&
             Text == "true";
@@ -493,7 +494,7 @@ public partial class DataGrid : UiElement
             VerifyOwnerThread();
             DataGridColumn definition = _owner._columns[_column];
             if (definition.EditorKind == DataGridColumnEditorKind.CheckBox)
-                return DrawingStyleCapture.CaptureCheckBoxDrawing(this, Text == "true", false, context.HasFocus,
+                return DrawingStyleCapture.CaptureCheckBoxDrawing(this, Text == "true", false, IsFocusVisible,
                     context.SeparateBlockDecoration);
 
             RgbaColor foreground = TryGetEffectiveStyle(StyleProperties.Color, out EffectiveStyle<RgbaColor> effective)
@@ -3060,6 +3061,7 @@ public partial class DataGrid : UiElement
         if (index < 0) return;
         rowElement.RemoveChild(display);
         Control editor = CreateDraftEditor(_columns[column], text);
+        editor.AddClass("datagrid-cell");
         SetCellStyle(editor, _columns[column].Width, LayoutMetrics.RowHeight);
         switch (editor)
         {
@@ -3166,6 +3168,7 @@ public partial class DataGrid : UiElement
         {
             int column = c;
             var display = new CellDisplay(this, row, c) { IsTabStop = false, Tag = "input" };
+            display.AddClass("datagrid-cell");
             if (_columns[c].EditorKind == DataGridColumnEditorKind.CheckBox) display.AddClass("gubb-choice");
             display.Text = row.Values[c];
             SetCellStyle(display, _columns[c].Width, LayoutMetrics.RowHeight);

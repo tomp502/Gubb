@@ -831,6 +831,22 @@ public sealed class DesignerManagedConformanceTests
     }
 
     [Test]
+    public void Designer_writer_preserves_progress_shadow_lists_and_none()
+    {
+        const string fillShadow = "inset 0 1px 3px rgba(0, 0, 0, 0.4), inset 0 0 0 1px #ffffff";
+        const string source = "<div id=\"target\" style=\"-gubb-progress-fill-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.4), inset 0 0 0 1px #ffffff; -gubb-progress-overlay-shadow: none\"></div>";
+        CompiledUiDescription initial = HtmlUiCompiler.Compile(source, "progress-shadow.html");
+
+        string saved = Program.HtmlSourceWriter.Write(initial);
+        CompiledUiDescription reopened = HtmlUiCompiler.Compile(saved, "progress-shadow.html");
+        CompiledStyleValue[] declarations = reopened.Nodes.Single(node => node.Id == "target").InlineStyle.ToArray();
+
+        Assert.That(declarations.Single(value => value.Key == "-gubb-progress-fill-shadow").Value.Value,
+            Is.EqualTo(BoxShadowList.Parse(fillShadow)?.ToString()));
+        Assert.That(declarations.Single(value => value.Key == "-gubb-progress-overlay-shadow").Value.Value, Is.EqualTo("none"));
+    }
+
+    [Test]
     public void Designer_writer_preserves_calculated_width_and_aspect_ratio_in_loaded_layout()
     {
         const string source = """

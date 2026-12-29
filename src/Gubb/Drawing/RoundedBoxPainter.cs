@@ -25,8 +25,7 @@ internal static class RoundedBoxPainter
             DrawAntialiasedFrameCurves(context, outer, padding, decoration.Left, decoration.Top,
                 decoration.Right, decoration.Bottom, scale);
 
-        if (decoration.Shadow is { Inset: true, OffsetX: 0, OffsetY: 0, Blur: 0, Spread: > 0,
-            Colour.A: byte.MaxValue } shadow)
+        if (BoxShadowPainter.TryGetSingleHardInset(decoration.Shadow, out BoxShadow shadow))
         {
             RoundedBoxContour shadowInner = padding.Inset(shadow.Spread, shadow.Spread, shadow.Spread, shadow.Spread);
             var edge = new CapturedBorderEdge(shadow.Spread, shadow.Colour);
@@ -167,8 +166,6 @@ internal static class RoundedBoxPainter
             Span<double> rightEdges = stackalloc double[4];
             for (int row = firstRow; row < lastRow; row++)
             {
-                double minimumLeft = double.PositiveInfinity, maximumRight = double.NegativeInfinity;
-                double interiorLeft = double.NegativeInfinity, interiorRight = double.PositiveInfinity;
                 for (int sample = 0; sample < 4; sample++)
                 {
                     double y = (row + (sample + .5) / 4) / scale;
@@ -180,20 +177,8 @@ internal static class RoundedBoxPainter
                     }
                     leftEdges[sample] = left * scale;
                     rightEdges[sample] = right * scale;
-                    minimumLeft = Math.Min(minimumLeft, leftEdges[sample]);
-                    maximumRight = Math.Max(maximumRight, rightEdges[sample]);
-                    interiorLeft = Math.Max(interiorLeft, leftEdges[sample]);
-                    interiorRight = Math.Min(interiorRight, rightEdges[sample]);
                 }
-                if (minimumLeft == double.PositiveInfinity) continue;
-                int edgeStart = (int)Math.Floor(minimumLeft), edgeEnd = (int)Math.Ceiling(maximumRight);
-                int fullStart = Math.Clamp((int)Math.Ceiling(interiorLeft), edgeStart, edgeEnd);
-                int fullEnd = Math.Clamp((int)Math.Floor(interiorRight), fullStart, edgeEnd);
-                if (fullEnd > fullStart)
-                    context.FillRectangle(new LogicalBounds(fullStart / scale, row / scale,
-                        (fullEnd - fullStart) / scale, 1 / scale), colour);
-                FillContourBoundary(context, row, edgeStart, fullStart, scale, colour, leftEdges, rightEdges);
-                FillContourBoundary(context, row, fullEnd, edgeEnd, scale, colour, leftEdges, rightEdges);
+                FillHorizontalSpan(context, row / scale, 1 / scale, scale, colour, leftEdges, rightEdges);
             }
             return;
         }
@@ -206,22 +191,97 @@ internal static class RoundedBoxPainter
         }
     }
 
-    private static void FillContourBoundary(IControlDrawingContext context, int row, int first, int last,
-        double scale, RgbaColor colour, ReadOnlySpan<double> leftEdges, ReadOnlySpan<double> rightEdges)
+    internal static void FillHorizontalSpan(IControlDrawingContext context, double top, double height,
+        double scale, RgbaColor colour, ReadOnlySpan<double> leftEdges,
+        ReadOnlySpan<double> rightEdges, LogicalBounds? clip = null, double pixelOriginX = 0,
+        bool requireEverySample = false)
+    {
+        if (!TryGetHorizontalSpanExtents(leftEdges, rightEdges,
+                out int edgeStart, out int edgeEnd, out int fullStart, out int fullEnd,
+                requireEverySample)) return;
+        if (fullEnd > fullStart)
+            FillClipped(context, new LogicalBounds(pixelOriginX + fullStart / scale, top,
+                (fullEnd - fullStart) / scale, height), colour, clip);
+        FillHorizontalBoundary(context, edgeStart, fullStart, top, height, scale, colour,
+            leftEdges, rightEdges, clip, pixelOriginX);
+        FillHorizontalBoundary(context, fullEnd, edgeEnd, top, height, scale, colour,
+            leftEdges, rightEdges, clip, pixelOriginX);
+    }
+
+    internal static bool TryGetHorizontalSpanExtents(ReadOnlySpan<double> leftEdges,
+        ReadOnlySpan<double> rightEdges, out int edgeStart, out int edgeEnd,
+        out int fullStart, out int fullEnd, bool requireEverySample = false)
+    {
+        double minimumLeft = double.PositiveInfinity;
+        double maximumRight = double.NegativeInfinity;
+        double interiorLeft = double.NegativeInfinity;
+        double interiorRight = double.PositiveInfinity;
+        bool hasInvalidSample = false;
+        for (int sample = 0; sample < leftEdges.Length; sample++)
+        {
+            if (!double.IsFinite(leftEdges[sample]) || !double.IsFinite(rightEdges[sample]) ||
+                rightEdges[sample] <= leftEdges[sample])
+            {
+                hasInvalidSample = true;
+                continue;
+            }
+
+            minimumLeft = Math.Min(minimumLeft, leftEdges[sample]);
+            maximumRight = Math.Max(maximumRight, rightEdges[sample]);
+            interiorLeft = Math.Max(interiorLeft, leftEdges[sample]);
+            interiorRight = Math.Min(interiorRight, rightEdges[sample]);
+        }
+
+        if (minimumLeft == double.PositiveInfinity)
+        {
+            edgeStart = edgeEnd = fullStart = fullEnd = 0;
+            return false;
+        }
+
+        edgeStart = (int)Math.Floor(minimumLeft);
+        edgeEnd = (int)Math.Ceiling(maximumRight);
+        if (requireEverySample && hasInvalidSample)
+        {
+            fullStart = fullEnd = edgeStart;
+            return true;
+        }
+
+        fullStart = Math.Clamp((int)Math.Ceiling(interiorLeft), edgeStart, edgeEnd);
+        fullEnd = Math.Clamp((int)Math.Floor(interiorRight), fullStart, edgeEnd);
+        return true;
+    }
+
+    private static void FillHorizontalBoundary(IControlDrawingContext context, int first, int last,
+        double top, double height, double scale, RgbaColor colour, ReadOnlySpan<double> leftEdges,
+        ReadOnlySpan<double> rightEdges, LogicalBounds? clip, double pixelOriginX)
     {
         for (int pixel = first; pixel < last; pixel++)
         {
-            double coveredWidth = 0;
-            for (int sample = 0; sample < 4; sample++)
-                coveredWidth += Math.Max(0, Math.Min(pixel + 1, rightEdges[sample]) -
-                    Math.Max(pixel, leftEdges[sample]));
-            double coverage = Math.Clamp(coveredWidth / 4, 0, 1);
-            if (coverage <= 0) continue;
+            double coverage = HorizontalCoverage(pixel, leftEdges, rightEdges);
             byte alpha = (byte)Math.Round(colour.A * coverage);
             if (alpha > 0)
-                context.FillRectangle(new LogicalBounds(pixel / scale, row / scale, 1 / scale, 1 / scale),
-                    new RgbaColor(colour.R, colour.G, colour.B, alpha));
+                FillClipped(context, new LogicalBounds(pixelOriginX + pixel / scale, top, 1 / scale, height),
+                    new RgbaColor(colour.R, colour.G, colour.B, alpha), clip);
         }
+    }
+
+    private static void FillClipped(IControlDrawingContext context, LogicalBounds bounds,
+        RgbaColor colour, LogicalBounds? clip)
+    {
+        if (clip is { } area) bounds = bounds.Intersect(area);
+        if (bounds.Width > 0 && bounds.Height > 0)
+            context.FillRectangle(bounds, colour);
+    }
+
+    internal static double HorizontalCoverage(int pixel, ReadOnlySpan<double> leftEdges,
+        ReadOnlySpan<double> rightEdges)
+    {
+        if (leftEdges.IsEmpty) return 0;
+        double coveredWidth = 0;
+        for (int sample = 0; sample < leftEdges.Length; sample++)
+            coveredWidth += Math.Max(0, Math.Min(pixel + 1, rightEdges[sample]) -
+                Math.Max(pixel, leftEdges[sample]));
+        return Math.Clamp(coveredWidth / leftEdges.Length, 0, 1);
     }
 
     private static void DrawBorderRing(IControlDrawingContext context, RoundedBoxContour outer,

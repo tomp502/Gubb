@@ -351,6 +351,7 @@ public sealed partial class UiWindow
             }
             if (options.BlockOwnerInput)
             {
+                coordinator.SetShowFocusCues(show: true);
                 coordinator.SetKeyboardFocus(true);
                 int safeIndex = request.SafeActionIndex;
                 if (!coordinator.SetKeyboardTarget(buttons[safeIndex]))
@@ -380,7 +381,9 @@ public sealed partial class UiWindow
     {
         if (_promptReleaseDebt.Contains(key)) return true;
         PromptRequest? request = _prompt;
-        return request is not null && _state == UiWindowState.Open && request.HandleKey(key, repeat, modifiers, characterFollows);
+        if (request is null || _state != UiWindowState.Open) return false;
+        _coordinator?.SetShowFocusCues(show: true);
+        return request.HandleKey(key, repeat, modifiers, characterFollows);
     }
 
     internal bool IsPromptInputBlocked => _prompt?.Options.BlockOwnerInput == true;
@@ -415,6 +418,7 @@ public sealed partial class UiWindow
             _promptPointerReleaseDebt.Add(button);
             return true;
         }
+        coordinator.SetShowFocusCues(show: false);
         bool isAction = coordinator.TryGetActualHitPlacement(x, y, out Control? hit, out _, out _, out _) &&
             request.Buttons.Any(candidate => ReferenceEquals(candidate, hit));
         if (isAction)

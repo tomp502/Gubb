@@ -199,7 +199,7 @@ public class CheckBox : Control
     internal override ControlDrawing CaptureDrawing(ControlDrawingCaptureContext context = default)
     {
         VerifyOwnerThread();
-        return DrawingStyleCapture.CaptureCheckBoxDrawing(this, IsChecked, IsInputPressPressed, context.HasFocus,
+        return DrawingStyleCapture.CaptureCheckBoxDrawing(this, IsChecked, IsInputPressPressed, IsFocusVisible,
             context.SeparateBlockDecoration, _checkState == CheckBoxCheckState.Indeterminate,
             _appearance == CheckBoxAppearance.Switch);
     }

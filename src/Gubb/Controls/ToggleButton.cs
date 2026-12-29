@@ -171,7 +171,7 @@ public class ToggleButton : Control
         RgbaColor pressedMark = new(Shade(foreground.R, pressedMarkFactor), Shade(foreground.G, pressedMarkFactor),
             Shade(foreground.B, pressedMarkFactor), foreground.A);
         return new ToggleButtonDrawing(Button.DisplayCaption(Caption), foreground, fontSize, context.SeparateBlockDecoration ? null : background, family, alignment,
-            _isChecked, IsInputPressPressed, context.HasFocus,
+            _isChecked, IsInputPressPressed, IsFocusVisible,
             TryGetEffectiveStyle(StyleProperties.FontWeight, out EffectiveStyle<FontWeight> drawingWeight) ? drawingWeight.Value : FontWeight.Normal,
             pressedMark, FrameworkStyleDefaults.FocusMarkColorFor(this),
             TryGetEffectiveStyle(StyleProperties.ToggleCheckedDarkMarkInk, out EffectiveStyle<RgbColor> darkInk) ? darkInk.Value : FrameworkStyleDefaults.ToggleCheckedDarkMarkInkValue,

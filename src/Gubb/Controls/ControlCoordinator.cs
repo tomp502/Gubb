@@ -202,6 +202,7 @@ internal sealed class ControlCoordinator : IDisposable
     private long _primaryPointerPressSequence;
     private UiElement? _logicalFocusOwner;
     private long _focusedAttachmentVersion;
+    private bool _showFocusCues = true;
     private TabView? ActiveTabTransferTarget => _activeControl is Button button &&
         button.GetOwnedButtonPressOwner() is TabView owner ? owner.GetTransferTargetForDrawing(button) : null;
     private long _explicitFocusRequestSerial;
@@ -2039,10 +2040,23 @@ internal sealed class ControlCoordinator : IDisposable
 
     internal bool HasSliderFocus => _keyboardFocused && _focusedControl is Slider slider && IsFocusedCurrent(slider);
     internal bool IsFocusedControlForOwner(Control control) => _keyboardFocused && ReferenceEquals(_focusedControl, control) && IsFocusedCurrent(control);
+    internal void SetShowFocusCues(bool show)
+    {
+        VerifyOwnerThread();
+        ThrowIfDisposed();
+        if (_showFocusCues == show) return;
+        _showFocusCues = show;
+        if (_focusedControl is { IsDisposed: false } focused)
+            SetElementState(focused, focusVisible: _keyboardFocused && show);
+    }
+
+    internal bool ShowFocusCues => _showFocusCues;
     internal bool RouteFocusedRangeKey(RangeControlKey key, bool isRepeat, bool shift, bool control, bool alt, bool super)
     {
         VerifyOwnerThread();
-        return !_disposed && _focusedControl is { } target &&
+        if (_disposed) return false;
+        SetShowFocusCues(show: true);
+        return _focusedControl is { } target &&
             target.HandleFocusedRangeKey(this, key, isRepeat, shift, control, alt, super);
     }
 
@@ -2314,6 +2328,8 @@ internal sealed class ControlCoordinator : IDisposable
         bool alt, bool super, bool backTab = false)
     {
         VerifyOwnerThread();
+        if (_disposed) return false;
+        SetShowFocusCues(show: true);
         if (key == EditorKey.Tab)
         {
             if (!IsTabNavigationModifierAllowed(control, alt, super)) return false;
@@ -2347,6 +2363,8 @@ internal sealed class ControlCoordinator : IDisposable
     internal bool EditorPageNavigationKeyPressed(Control expected, EditorKey key, bool shift)
     {
         VerifyOwnerThread();
+        if (_disposed) return false;
+        SetShowFocusCues(show: true);
         if (!_keyboardFocused || _inputOwner != InputOwner.None || !HasTextFocus || !ReferenceEquals(_focusedControl, expected) ||
             !IsCurrentKeyboardTarget(expected)) return false;
         EditorKeyPressed(key, shift, control: false, expectedTarget: expected);
@@ -2379,6 +2397,7 @@ internal sealed class ControlCoordinator : IDisposable
     {
         VerifyOwnerThread();
         ThrowIfDisposed();
+        if (key != EditorKey.SelectAll) SetShowFocusCues(show: true);
         submitted = false;
         textCommandHandled = false;
         defaultActionEligible = false;
@@ -2597,10 +2616,14 @@ internal sealed class ControlCoordinator : IDisposable
 
     internal ControlFrame Capture() => CaptureCore(presentationCapture: false, paintTimestamp: null);
 
+    internal ControlFrame CapturePopup(LogicalBounds contentBounds) =>
+        CaptureCore(presentationCapture: false, paintTimestamp: null, popupContentBounds: contentBounds);
+
     internal ControlFrame CaptureForPresentation(long? paintTimestamp = null) =>
         CaptureCore(presentationCapture: true, paintTimestamp: paintTimestamp ?? System.Diagnostics.Stopwatch.GetTimestamp());
 
-    private ControlFrame CaptureCore(bool presentationCapture, long? paintTimestamp)
+    private ControlFrame CaptureCore(bool presentationCapture, long? paintTimestamp,
+        LogicalBounds? popupContentBounds = null)
     {
         using var trace = UiBenchmarkTrace.Begin(_traceIdentity, "control.capture");
         VerifyOwnerThread();
@@ -2732,7 +2755,6 @@ internal sealed class ControlCoordinator : IDisposable
                 else if (entry.Inline is { } inline)
                     DrawingStyleCapture.CaptureInline(drawOrder, inline, entry.Bounds,
                         captureEntry.Clip, null, presentationCapture);
-
                 hasBlurSampling |= DrawingStyleCapture.ApplyPaintEntry(drawOrder, capturedControls,
                     firstDrawOrderIndex, firstCapturedControlIndex, displayTransform, opacityGroups);
                 if (entry.Owner is Control opacityControl &&
@@ -2764,7 +2786,7 @@ internal sealed class ControlCoordinator : IDisposable
                 bool visible = IsVisible(element) &&
                     (element is not Control decorationControl || decorationControl.IsCaptureEligible(layoutSnapshot));
                 DrawingStyleCapture.CaptureDecoration(drawOrder, element, entry, visible,
-                    presentationCapture, layoutSnapshot);
+                    presentationCapture, layoutSnapshot, _root, popupContentBounds);
                 return;
             }
             if (!entry.ContentOnly || !layoutSnapshot.TryGetDisplayBounds(element, out LayoutBox box)) return;
@@ -3375,6 +3397,7 @@ internal sealed class ControlCoordinator : IDisposable
         var inputPressBeforeEnsure = (Identity: _activeInputPressIdentity, Target: _activeControl, RootStamp: _activeInputPressRootStamp);
         bool dragInteractionBeforeEnsure = _dragDrop?.HasInteraction == true;
         VerifyOwnerThread(); ThrowIfDisposed();
+        SetShowFocusCues(show: false);
         long pressSequence = _primaryPointerPressSequence = unchecked(_primaryPointerPressSequence + 1);
         Control? previousWordClickOwner = _wordClickCandidateOwner;
         PointerWordClickCandidate? previousWordClick = previousWordClickOwner is { IsDisposed: false, IsAttached: true }
@@ -4699,6 +4722,7 @@ internal sealed class ControlCoordinator : IDisposable
     internal void SpacePressed(bool isRepeat, bool control = false, bool alt = false, bool super = false)
     {
         VerifyOwnerThread(); ThrowIfDisposed();
+        SetShowFocusCues(show: true);
         if (IsTabPageMutationInProgress()) return;
         if (isRepeat || _inputOwner != InputOwner.None || _dragDrop?.HasInputOperation == true) return;
         Control? pressTargetBeforeEnsure = _ownsRoot ? _spaceTarget : _focusedControl;
@@ -5263,6 +5287,7 @@ internal sealed class ControlCoordinator : IDisposable
         out MenuInputState completed)
     {
         VerifyOwnerThread(); ThrowIfDisposed();
+        SetShowFocusCues(show: true);
         completed = default;
         if (expected is { } beforeEnsure && !IsMenuInputStateCurrent(beforeEnsure)) return false;
         long requestSerial = BeginExplicitFocusRequest();
@@ -6801,8 +6826,9 @@ internal sealed class ControlCoordinator : IDisposable
             if (!Current()) return MenuInputCompletion.Superseded;
             foreach (UiElement element in _elements.ToArray())
             {
+                bool focused = ReferenceEquals(element, _focusedControl);
                 if (!SetElementStateGuarded(element, Current,
-                    focused: ReferenceEquals(element, _focusedControl))) return MenuInputCompletion.Superseded;
+                    focused: focused, focusVisible: focused && _showFocusCues)) return MenuInputCompletion.Superseded;
             }
             if (!Current()) return MenuInputCompletion.Superseded;
             _changed();
@@ -9255,8 +9281,10 @@ internal sealed class ControlCoordinator : IDisposable
         foreach (UiElement element in _elements)
         {
             bool focused = _keyboardFocused && ReferenceEquals(element, _focusedControl);
-            if (continuationCurrent is null) SetElementState(element, focused: focused);
-            else if (!SetElementStateGuarded(element, continuationCurrent, focused: focused)) return false;
+            bool focusVisible = focused && _showFocusCues;
+            if (continuationCurrent is null) SetElementState(element, focused: focused, focusVisible: focusVisible);
+            else if (!SetElementStateGuarded(element, continuationCurrent, focused: focused,
+                focusVisible: focusVisible)) return false;
         }
         return continuationCurrent?.Invoke() ?? true;
     }
@@ -9284,14 +9312,16 @@ internal sealed class ControlCoordinator : IDisposable
         return continuationCurrent();
     }
 
-    private void SetElementState(UiElement element, bool? hovered = null, bool? active = null, bool? focused = null)
+    private void SetElementState(UiElement element, bool? hovered = null, bool? active = null,
+        bool? focused = null, bool? focusVisible = null)
     {
         if (element.IsDisposed || element.OwnerThreadId != _ownerThreadId || !IsInRoot(element)) return;
 
         bool hoverChanged = hovered is bool desiredHover && element.IsHovered != desiredHover;
         bool activeChanged = active is bool desiredActive && element.IsActive != desiredActive;
         bool focusedChanged = focused is bool desiredFocus && element.IsFocused != desiredFocus;
-        if (!hoverChanged && !activeChanged && !focusedChanged) return;
+        bool focusVisibleChanged = focusVisible is bool desiredFocusVisible && element.IsFocusVisible != desiredFocusVisible;
+        if (!hoverChanged && !activeChanged && !focusedChanged && !focusVisibleChanged) return;
 
         if (hoverChanged) _hoverRevision++;
         if (hoverChanged && hovered == false && TryGetResolvedPointerObservation(element, out _))
@@ -9299,25 +9329,27 @@ internal sealed class ControlCoordinator : IDisposable
 
         bool previousStateMutation = _stateMutation;
         _stateMutation = true;
-        try { element.SetInteractionState(hovered, active, focused); }
+        try { element.SetInteractionState(hovered, active, focused, focusVisible); }
         finally { _stateMutation = previousStateMutation; }
     }
 
     private bool SetElementStateGuarded(UiElement element, Func<bool> continuationCurrent,
-        bool? hovered = null, bool? active = null, bool? focused = null)
+        bool? hovered = null, bool? active = null, bool? focused = null, bool? focusVisible = null)
     {
-        if (!HasInteractionStateChange(element, hovered, active, focused)) return true;
+        if (!HasInteractionStateChange(element, hovered, active, focused, focusVisible)) return true;
         if (!continuationCurrent()) return false;
-        SetElementState(element, hovered, active, focused);
+        SetElementState(element, hovered, active, focused, focusVisible);
         return continuationCurrent();
     }
 
-    private bool HasInteractionStateChange(UiElement element, bool? hovered = null, bool? active = null, bool? focused = null)
+    private bool HasInteractionStateChange(UiElement element, bool? hovered = null, bool? active = null,
+        bool? focused = null, bool? focusVisible = null)
     {
         if (element.IsDisposed || element.OwnerThreadId != _ownerThreadId) return false;
         return (hovered is bool hover && element.IsHovered != hover) ||
             (active is bool isActive && element.IsActive != isActive) ||
-            (focused is bool isFocused && element.IsFocused != isFocused);
+            (focused is bool isFocused && element.IsFocused != isFocused) ||
+            (focusVisible is bool isFocusVisible && element.IsFocusVisible != isFocusVisible);
     }
 
     internal void SetPointer(double x, double y)

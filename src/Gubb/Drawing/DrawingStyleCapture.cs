@@ -170,22 +170,22 @@ internal static class DrawingStyleCapture
     }
 
     internal static void CaptureDecoration(List<CapturedControl> destination, UiElement element,
-        LayoutPaintEntry entry, bool visible, bool presentationCapture, BlockLayoutResult layout)
+        LayoutPaintEntry entry, bool visible, bool presentationCapture, BlockLayoutResult layout,
+        UiElement root, LogicalBounds? popupContentBounds)
     {
-        BoxShadow? shadow = GetEffective(element, StyleProperties.BoxShadow);
-        bool faceIntersects = true;
-        if (presentationCapture)
-        {
-            faceIntersects = shadow is { } capturedShadow
-                ? BoxShadowPainter.InkBounds(entry.Bounds, capturedShadow).Intersects(entry.AncestorClip)
-                : entry.Bounds.Intersects(entry.Clip);
-        }
+        BoxShadowList? shadow = GetEffective(element, StyleProperties.BoxShadow);
+        bool faceIntersects = !presentationCapture || (shadow is { }
+            ? BoxShadowPainter.InkBounds(entry.Bounds, shadow).Intersects(entry.AncestorClip)
+            : entry.Bounds.Intersects(entry.Clip));
         CapturedBoxDecoration? decoration = visible && faceIntersects
             ? CaptureBoxDecoration(element, suppressThemeFace: UsesCompiledButtonFace(element),
                 layoutSnapshot: layout, borderBounds: entry.Bounds)
             : null;
         if (decoration is not null)
-            destination.Add(new CapturedControl(null, entry.Bounds, default, decoration, false, entry.AncestorClip));
+        {
+            LogicalBounds clip = PopupDecorationClip(element, entry, decoration, layout, root, popupContentBounds);
+            destination.Add(new CapturedControl(null, entry.Bounds, default, decoration, false, clip));
+        }
         else if (visible && HasBlur(element))
             destination.Add(new CapturedControl(null, entry.Bounds, default, null, false, entry.AncestorClip));
 
@@ -203,6 +203,27 @@ internal static class DrawingStyleCapture
                 out EffectiveStyle<double?> backdrop) && backdrop.Value is > 0 ||
             element.TryGetEffectiveStyle(StyleProperties.FilterBlur,
                 out EffectiveStyle<double?> filter) && filter.Value is > 0;
+    }
+
+    private static LogicalBounds PopupDecorationClip(UiElement element, LayoutPaintEntry entry,
+        CapturedBoxDecoration decoration, BlockLayoutResult layout, UiElement root,
+        LogicalBounds? popupContentBounds)
+    {
+        LogicalBounds clip = entry.AncestorClip;
+        if (popupContentBounds is not { } content || !ReferenceEquals(element.Parent, root)) return clip;
+        if (decoration.Shadow is not { } shadows || !shadows.Any(static layer => !layer.Inset)) return clip;
+
+        // The shadow and the pane face share a clip. Keep shifted or oversized faces inside the list.
+        DisplayTransform transform = layout.GetDisplayTransform(element);
+        LogicalBounds face = entry.Bounds;
+        if (!transform.IsInvertible || !clip.Contains(face.X, face.Y) ||
+            face.Right > clip.Right || face.Bottom > clip.Bottom)
+            return clip;
+
+        // Only the fitted popup viewport can grow. CSS overflow clips still apply.
+        if (layout.TryGetProjectedFilterClip(element, out LogicalBounds ancestorClip))
+            content = content.Intersect(ancestorClip);
+        return transform.InverseMap(content);
     }
 
     internal static void CaptureFocusOutline(List<CapturedControl> destination,
@@ -501,7 +522,7 @@ internal static class DrawingStyleCapture
             LayoutProperties.BorderTopStyle, LayoutProperties.BorderTopColor);
         CapturedBorderEdge bottom = CaptureEdge(element, foreground, LayoutProperties.BorderBottomWidth,
             LayoutProperties.BorderBottomStyle, LayoutProperties.BorderBottomColor);
-        BoxShadow? shadow = GetEffective(element, StyleProperties.BoxShadow);
+        BoxShadowList? shadow = GetEffective(element, StyleProperties.BoxShadow);
         bool hasBorder = left.Width > 0 || right.Width > 0 || top.Width > 0 || bottom.Width > 0;
         if (element is not Button && background is null && backgroundImage is null && !hasBorder && shadow is null)
             return null;

@@ -95,6 +95,23 @@ public sealed class CoreCssSelectorTests
         Assert.That(Selector.Parse(".first ~ .last").TryMatch(last, out _), Is.True);
     }
 
+    [Test]
+    public void FocusVisible_matches_only_the_focus_visible_state_and_has_pseudo_class_specificity()
+    {
+        var target = Element("button", "action");
+        Selector selector = Selector.Parse("button.action:focus-visible");
+
+        Assert.That(selector.Specificity, Is.EqualTo(new Specificity(0, 2, 1)));
+        Assert.That(selector.TryMatch(target, out _), Is.False);
+        target.SetInteractionState(focused: true, focusVisible: false);
+        Assert.That(selector.TryMatch(target, out _), Is.False, "Ordinary focus does not imply a visible cue.");
+        target.SetInteractionState(focusVisible: true);
+        Assert.That(selector.TryMatch(target, out _), Is.True);
+        Assert.That(Selector.Parse(":focus").TryMatch(target, out _), Is.True);
+        target.SetInteractionState(focused: false);
+        Assert.That(selector.TryMatch(target, out _), Is.False, "A control without focus cannot retain a visible cue.");
+    }
+
     private static UiElement Element(string tag, params string[] classes)
     {
         var element = new UiElement { Tag = tag };

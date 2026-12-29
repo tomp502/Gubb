@@ -205,7 +205,7 @@ public sealed class NamedElementConformanceTests
         using var prepared = CompiledUiLoader.Prepare(form);
         using var root = new UiRoot();
         root.AddChild(prepared.Instance);
-        root.SetThemeStyleSheets([SuppliedThemes.GubbDarkModern]);
+        root.SetThemeStyleSheets([SuppliedThemes.GubbDark]);
         new StyleResolver().Update(root);
 
         var save = prepared.Instance.GetControl<SplitButton>("save");

@@ -335,6 +335,8 @@ internal static class CssSelectedValueParser
             "-gubb-splitter-grip-visible" when lower is "true" or "false" => CompiledValue.From(lower == "true"),
             "background-color" => CompiledValue.From(ParseSolidColour(value)),
             "background-image" => CompiledValue.From(ParseBackgroundImage(value)),
+            "-gubb-progress-fill-shadow" or "-gubb-progress-overlay-shadow" =>
+                CompiledValue.From(ParseProgressInsetShadows(value)?.ToString() ?? "none"),
             "opacity" => CompiledValue.From(ParseOpacity(value)),
             "transform" => CompiledValue.From(ParseTransformList(value).ToCssString()),
             "filter" or "backdrop-filter" => CompiledValue.From(FormatBlur(ParseBlur(value))),
@@ -389,7 +391,7 @@ internal static class CssSelectedValueParser
             "-gubb-caption-layout" when lower is "ordinary" or "grouped" => CompiledValue.From(lower),
             "appearance" when lower is "auto" or "none" => CompiledValue.From(lower),
             "container-type" when lower is "normal" or "inline-size" => CompiledValue.From(lower),
-            "box-shadow" => CompiledValue.From(BoxShadow.Parse(value)?.ToString() ?? "none"),
+            "box-shadow" => CompiledValue.From(BoxShadowList.Parse(value)?.ToString() ?? "none"),
             "outline" => CompiledValue.From(ParseOutline(value)?.ToString() ?? "none"),
             "display" when lower is "inline" or "block" or "flex" or "list-item" or "none" or "grid" or "table" or "table-header-group" or "table-row-group" or "table-footer-group" or "table-row" or "table-cell" or "table-column-group" or "table-column" => CompiledValue.From(lower),
             "table-layout" when lower is "auto" or "fixed" => CompiledValue.From(lower),
@@ -427,6 +429,14 @@ internal static class CssSelectedValueParser
                 CompiledValue.From(ParseLength(property, value)),
             _ => throw new FormatException($"Unsupported or invalid CSS value '{value}' for '{property}'.")
         };
+    }
+
+    internal static BoxShadowList? ParseProgressInsetShadows(string value)
+    {
+        BoxShadowList? shadows = BoxShadowList.Parse(value);
+        if (shadows is not null && shadows.Any(shadow => !shadow.Inset))
+            throw new FormatException("Progress shadows must all use the inset keyword.");
+        return shadows;
     }
 
     private static string ParseAspectRatio(string value)

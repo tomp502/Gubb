@@ -38,12 +38,14 @@ public sealed class CalendarDatePickerTests
         {
             RgbaColor expectedThemeColour = ReferenceEquals(suppliedTheme, SuppliedThemes.GubbLight)
                 ? new RgbaColor(49, 93, 146, 255)
-                : new RgbaColor(51, 102, 204, 255);
+                : ReferenceEquals(suppliedTheme, SuppliedThemes.GubbDark)
+                    ? new RgbaColor(0x8d, 0x56, 0x3b, 255)
+                    : new RgbaColor(51, 102, 204, 255);
             root.SetThemeStyleSheets([suppliedTheme]);
             resolver.Update(root);
             AssertBackground(selectedDay, expectedThemeColour, StyleOrigin.Theme);
 
-            selectedDay.SetInteractionState(focused: true);
+            selectedDay.SetInteractionState(focused: true, focusVisible: true);
             resolver.Update(root);
             AssertBackground(selectedDay, expectedThemeColour, StyleOrigin.Theme);
             selectedDay.SetInteractionState(focused: false);
@@ -51,22 +53,19 @@ public sealed class CalendarDatePickerTests
 
             calendar.IsEnabled = false;
             resolver.Update(root);
-            AssertBackground(selectedDay, expectedThemeColour, StyleOrigin.Theme);
+            AssertBackground(selectedDay,
+                ReferenceEquals(suppliedTheme, SuppliedThemes.GubbDark)
+                    ? new RgbaColor(32, 63, 85, 255)
+                    : expectedThemeColour,
+                StyleOrigin.Theme);
+            if (ReferenceEquals(suppliedTheme, SuppliedThemes.GubbDark))
+            {
+                Assert.That(selectedDay.TryGetEffectiveStyle(StyleProperties.Color, out var disabledText), Is.True);
+                Assert.That(disabledText.Value, Is.EqualTo(new RgbaColor(158, 182, 199, 255)));
+                Assert.That(disabledText.Source.Origin, Is.EqualTo(StyleOrigin.Theme));
+            }
             calendar.IsEnabled = true;
         }
-
-        root.SetThemeStyleSheets([SuppliedThemes.GubbDarkModern]);
-        resolver.Update(root);
-        AssertBackground(selectedDay, new RgbaColor(0x28, 0x73, 0xa4, 255), StyleOrigin.Theme);
-        calendar.IsEnabled = false;
-        resolver.Update(root);
-        AssertBackground(selectedDay, new RgbaColor(41, 62, 83, 255), StyleOrigin.Theme);
-        Assert.That(selectedDay.TryGetEffectiveStyle(StyleProperties.Color, out var disabledText), Is.True);
-        Assert.That(disabledText.Value, Is.EqualTo(new RgbaColor(168, 181, 197, 255)));
-        Assert.That(disabledText.Source.Origin, Is.EqualTo(StyleOrigin.Theme));
-        calendar.IsEnabled = true;
-        resolver.Update(root);
-        AssertBackground(selectedDay, new RgbaColor(0x28, 0x73, 0xa4, 255), StyleOrigin.Theme);
 
         RgbaColor customButtonColour = new(68, 82, 101, 255);
         root.SetThemeStyleSheets([new StyleSheet([BackgroundRule("button", customButtonColour)])]);
@@ -104,6 +103,51 @@ public sealed class CalendarDatePickerTests
     }
 
     [Test]
+    public void GubbDarkCalendarDaysUseTransparentFacesAndDistinctStates()
+    {
+        var calendar = new Calendar(new DateOnly(2024, 2, 1))
+        {
+            SelectedDate = new DateOnly(2024, 2, 1)
+        };
+        var root = new UiRoot();
+        root.SetThemeStyleSheets([SuppliedThemes.GubbDark]);
+        root.AddChild(calendar);
+        var resolver = new StyleResolver();
+        resolver.Update(root);
+
+        Button[] cells = calendar.Children.OfType<UiElement>()
+            .SelectMany(row => row.Children.OfType<Button>())
+            .ToArray();
+        Button idleDay = cells.Single(button => button.Caption == "2");
+        Button blankDay = cells.First(button => button.Caption.Length == 0);
+        Button selectedDay = cells.Single(button => button.Caption == "1");
+
+        Assert.That(idleDay.TryGetEffectiveStyle(StyleProperties.BackgroundColor,
+            out EffectiveStyle<RgbaColor?> idleBackground), Is.True);
+        Assert.That(idleBackground.Value, Is.EqualTo(new RgbaColor(0, 0, 0, 0)));
+        Assert.That(idleDay.TryGetEffectiveStyle(LayoutProperties.BorderTopColor,
+            out EffectiveStyle<RgbaColor?> idleEdge), Is.True);
+        Assert.That(idleEdge.Value, Is.EqualTo(new RgbaColor(0, 0, 0, 0)));
+        Assert.That(blankDay.IsEnabled, Is.False);
+        Assert.That(blankDay.TryGetEffectiveStyle(StyleProperties.BackgroundColor,
+            out EffectiveStyle<RgbaColor?> blankBackground), Is.True);
+        Assert.That(blankBackground.Value, Is.EqualTo(new RgbaColor(0, 0, 0, 0)));
+
+        idleDay.SetInteractionState(hovered: true);
+        selectedDay.SetInteractionState(hovered: true, focused: true, focusVisible: true);
+        resolver.Update(root);
+        Assert.That(idleDay.TryGetEffectiveStyle(StyleProperties.BackgroundColor,
+            out EffectiveStyle<RgbaColor?> hoverBackground), Is.True);
+        Assert.That(hoverBackground.Value, Is.EqualTo(new RgbaColor(40, 70, 90, 255)));
+        Assert.That(selectedDay.TryGetEffectiveStyle(StyleProperties.BackgroundColor,
+            out EffectiveStyle<RgbaColor?> selectedBackground), Is.True);
+        Assert.That(selectedBackground.Value, Is.EqualTo(new RgbaColor(141, 86, 59, 255)));
+        Assert.That(selectedDay.TryGetEffectiveStyle(StyleProperties.Outline,
+            out EffectiveStyle<OutlineStyle?> focusOutline), Is.True);
+        Assert.That(focusOutline.Value, Is.Not.Null);
+    }
+
+    [Test]
     public void CalendarBrowsingPreservesCandidateDayAcrossLeapFebruary()
     {
         var calendar = new Calendar(new DateOnly(2024, 1, 31)) { SelectedDate = new DateOnly(2024, 1, 31) };
@@ -130,7 +174,7 @@ public sealed class CalendarDatePickerTests
 
         (StyleSheet Theme, RgbaColor UnselectedMarker)[] themes =
         [
-            (SuppliedThemes.GubbDark, new RgbaColor(242, 201, 76, byte.MaxValue)),
+            (SuppliedThemes.GubbDark, new RgbaColor(183, 123, 92, byte.MaxValue)),
             (SuppliedThemes.GubbLight, new RgbaColor(154, 98, 0, byte.MaxValue)),
             (SuppliedThemes.Windows7, new RgbaColor(139, 90, 0, byte.MaxValue)),
             (SuppliedThemes.WindowsXpBlue, new RgbaColor(139, 90, 0, byte.MaxValue))
@@ -141,15 +185,24 @@ public sealed class CalendarDatePickerTests
             resolver.Update(root);
             Assert.That(todayButton!.HasClass("calendar-day-today"), Is.True);
             Assert.That(todayButton.HasClass("calendar-day-selected"), Is.True);
-            Assert.That(todayButton.TryGetEffectiveStyle(LayoutProperties.BorderBottomColor,
-                out EffectiveStyle<RgbaColor?> border), Is.True);
-            Assert.That(border.Value, Is.EqualTo(new RgbaColor?(new RgbaColor(255, 240, 166, byte.MaxValue))));
-
-            todayButton.SetInteractionState(focused: true);
+            todayButton.SetInteractionState(focused: true, focusVisible: true);
             resolver.Update(root);
-            Assert.That(todayButton.TryGetEffectiveStyle(LayoutProperties.BorderBottomColor,
-                out border), Is.True);
-            Assert.That(border.Value, Is.EqualTo(new RgbaColor?(new RgbaColor(255, 240, 166, byte.MaxValue))));
+            if (ReferenceEquals(theme, SuppliedThemes.GubbDark))
+            {
+                Assert.That(todayButton.TryGetEffectiveStyle(StyleProperties.Outline,
+                    out EffectiveStyle<OutlineStyle?> outline), Is.True);
+                Assert.That(outline.Value, Is.EqualTo(new OutlineStyle(1,
+                    new RgbaColor(240, 198, 170, byte.MaxValue))));
+                Assert.That(todayButton.TryGetEffectiveStyle(LayoutProperties.BorderBottomColor,
+                    out EffectiveStyle<RgbaColor?> marker), Is.True);
+                Assert.That(marker.Value, Is.EqualTo(new RgbaColor(255, 221, 160, byte.MaxValue)));
+            }
+            else
+            {
+                Assert.That(todayButton.TryGetEffectiveStyle(LayoutProperties.BorderBottomColor,
+                    out EffectiveStyle<RgbaColor?> border), Is.True);
+                Assert.That(border.Value, Is.EqualTo(new RgbaColor?(new RgbaColor(255, 240, 166, byte.MaxValue))));
+            }
             Assert.That(todayButton.TryGetEffectiveStyle(StyleProperties.BackgroundColor,
                 out EffectiveStyle<RgbaColor?> background), Is.True);
             Assert.That(background.Value, Is.Not.Null);
@@ -157,9 +210,18 @@ public sealed class CalendarDatePickerTests
 
             calendar.SelectedDate = null;
             resolver.Update(root);
-            Assert.That(todayButton.TryGetEffectiveStyle(LayoutProperties.BorderBottomColor,
-                out border), Is.True);
-            Assert.That(border.Value, Is.EqualTo(new RgbaColor?(unselectedMarker)));
+            if (ReferenceEquals(theme, SuppliedThemes.GubbDark))
+            {
+                Assert.That(todayButton.TryGetEffectiveStyle(StyleProperties.Outline,
+                    out EffectiveStyle<OutlineStyle?> outline), Is.True);
+                Assert.That(outline.Value, Is.EqualTo(new OutlineStyle(1, unselectedMarker)));
+            }
+            else
+            {
+                Assert.That(todayButton.TryGetEffectiveStyle(LayoutProperties.BorderBottomColor,
+                    out EffectiveStyle<RgbaColor?> border), Is.True);
+                Assert.That(border.Value, Is.EqualTo(new RgbaColor?(unselectedMarker)));
+            }
             calendar.SelectedDate = today;
         }
     }
@@ -405,6 +467,20 @@ public sealed class CalendarDatePickerTests
         Assert.That(fixture.BeforeCommitCalls, Is.EqualTo(1));
         Assert.That(changes.Select(change => (change.OldDate, change.NewDate)),
             Is.EqualTo([(new DateOnly(2024, 2, 28), (DateOnly?)new DateOnly(2024, 2, 29))]));
+    }
+
+    [Test]
+    public void DatePickerKeyboardNavigationShowsCueAfterPointerInput()
+    {
+        using var fixture = new DatePickerFixture(new DateOnly(2024, 2, 28));
+        fixture.Open();
+        ControlCoordinator overlay = fixture.Session.Controls!;
+        overlay.SetShowFocusCues(show: false);
+        Assert.That(overlay.FocusedControl?.IsFocusVisible, Is.False);
+
+        fixture.Session.RouteKey(fixture.Context, PopupKey.Right, false, false, false, false, false);
+
+        Assert.That(overlay.FocusedControl?.IsFocusVisible, Is.True);
     }
 
     [Test]

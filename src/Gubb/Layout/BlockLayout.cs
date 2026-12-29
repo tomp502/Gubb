@@ -1550,7 +1550,7 @@ public static class BlockLayout
                 break;
             }
         }
-        bool hasShadow = element.TryGetBoxShadowTarget(out EffectiveStyle<BoxShadow?> shadow) && shadow.Value is not null;
+        bool hasShadow = element.TryGetBoxShadowTarget(out EffectiveStyle<BoxShadowList?> shadow) && shadow.Value is not null;
 
         if (hasBackgroundColour || hasRoundedCorners || hasShadow)
             throw Error(element, "background-color", "Table structures do not support backgrounds, rounded corners or shadows.");

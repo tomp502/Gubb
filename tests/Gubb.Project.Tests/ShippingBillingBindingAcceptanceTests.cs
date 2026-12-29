@@ -680,6 +680,7 @@ public sealed partial class ShippingBillingBindingAcceptanceTests
             {
                 coordinator.SetKeyboardFocus(true);
                 Assert.That(coordinator.SetKeyboardTarget(editor), Is.True);
+                coordinator.SetShowFocusCues(show: false);
             });
             Assert.That(editor.IsFocused, Is.True);
 
@@ -687,6 +688,8 @@ public sealed partial class ShippingBillingBindingAcceptanceTests
                 "A repeated F10-equivalent access does not enter menu mode.");
             Assert.That(window.HandleMenuBarAccess(repeat: false), Is.True);
             Assert.That(fileHeader.IsFocused, Is.True);
+            Assert.That(fileHeader.IsFocusVisible, Is.True,
+                "Entering menu access mode restores the keyboard navigation cue after pointer input.");
             Assert.That(window.HandleMenuBarAccess(repeat: false), Is.True,
                 "F10 exits menu mode and restores the exact editor that had focus before entry.");
             Assert.That(editor.IsFocused, Is.True);
@@ -7584,6 +7587,93 @@ public sealed partial class ShippingBillingBindingAcceptanceTests
             Assert.That(message.ViewportHeight, Is.EqualTo(initialViewportHeight).Within(0.01));
             Assert.That(child.EffectiveMinimumContentHeight, Is.EqualTo(initialMinimumHeight).Within(0.01));
             child.RequestClose();
+        });
+    }
+
+    [Test]
+    public void Dark_prompt_uses_translucent_blur_card_and_keeps_action_invokable()
+    {
+        string? completedAction = null;
+        int callbackCount = 0;
+        RunActualForm((UiForm)CreateOwnerFixture(), window =>
+        {
+            window.Content.Root.SetThemeStyleSheets([SuppliedThemes.GubbDark]);
+            var options = new UiPromptOptions("Continue with the selected changes?",
+                [new UiPromptAction("continue", "Continue"), new UiPromptAction("cancel", "Cancel")], "cancel");
+            Assert.That(window.TryShowPrompt(options, action =>
+            {
+                callbackCount++;
+                completedAction = action;
+            }), Is.EqualTo(UiPromptStartResult.Started));
+            Assert.That(window.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
+
+            UiElement card = UiNode.EnumerateAllElements(window.Content.Root)
+                .Single(element => element.Classes.Contains("gubb-prompt"));
+            Assert.That(card.TryGetEffectiveStyle(StyleProperties.BackgroundColor,
+                out EffectiveStyle<RgbaColor?> cardBackground), Is.True);
+            Assert.That(cardBackground.Value, Is.EqualTo(new RgbaColor(39, 62, 82, 199)));
+            Assert.That(card.TryGetEffectiveStyle(StyleProperties.BackdropFilterBlur,
+                out EffectiveStyle<double?> cardBlur), Is.True);
+            Assert.That(cardBlur.Value, Is.EqualTo(8d));
+
+            UiElement actions = UiNode.EnumerateAllElements(window.Content.Root)
+                .Single(element => element.Classes.Contains("gubb-prompt-actions"));
+            Button continueButton = actions.Children.OfType<Button>().Single(button => button.Caption == "Continue");
+            Assert.That(window.TryInvoke(continueButton), Is.True);
+            Assert.That(callbackCount, Is.EqualTo(1));
+            Assert.That(completedAction, Is.EqualTo("continue"));
+        });
+    }
+
+    [Test]
+    public void Prompt_after_mouse_input_shows_focus_visible_cues_and_enter_invokes_focused_action_once()
+    {
+        int callbackCount = 0;
+        string? completedAction = null;
+        RunActualForm((UiForm)CreateOwnerFixture(), window =>
+        {
+            Assert.That(window.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
+            TextBox draft = FormInstance(window).Find<TextBox>("draft")!;
+            Assert.That(window.Content.Root.TryGetLayoutBounds(draft, out LayoutBox draftLayout), Is.True);
+            double pointerX = draftLayout.BorderBox.X + draftLayout.BorderBox.Width / 2;
+            double pointerY = draftLayout.BorderBox.Y + draftLayout.BorderBox.Height / 2;
+            ControlCoordinator coordinator = window.Coordinator!;
+            Assert.That(coordinator.PointerPressed(pointerX, pointerY), Is.True);
+            coordinator.PointerReleased(pointerX, pointerY);
+            Assert.That(coordinator.CaptureKeyboardFocus().Control, Is.SameAs(draft));
+            Assert.That(draft.IsFocusVisible, Is.False);
+
+            var options = new UiPromptOptions("Continue with the selected changes?",
+                [new UiPromptAction("continue", "Continue"), new UiPromptAction("cancel", "Cancel")], "cancel");
+            Assert.That(window.TryShowPrompt(options, action =>
+            {
+                callbackCount++;
+                completedAction = action;
+            }), Is.EqualTo(UiPromptStartResult.Started));
+            Assert.That(window.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
+
+            Button continueButton = UiNode.EnumerateAllElements(window.Content.Root)
+                .Where(element => element.Classes.Contains("gubb-prompt-actions"))
+                .SelectMany(element => element.Children.OfType<Button>())
+                .Single(button => button.Caption == "Continue");
+            Button cancelButton = UiNode.EnumerateAllElements(window.Content.Root)
+                .Where(element => element.Classes.Contains("gubb-prompt-actions"))
+                .SelectMany(element => element.Children.OfType<Button>())
+                .Single(button => button.Caption == "Cancel");
+            Assert.That(cancelButton.IsFocused && cancelButton.IsFocusVisible, Is.True,
+                "The prompt initially focuses its safe Cancel action with a keyboard-visible cue.");
+            Assert.That(continueButton.IsFocusVisible, Is.False);
+
+            Assert.That(window.RoutePromptKey(MenuKeyInput.Tab, repeat: false, UiKeyModifiers.None), Is.True);
+            Assert.That(continueButton.IsFocused && continueButton.IsFocusVisible, Is.True,
+                "Tab moves the cue to Continue after opening from pointer input.");
+            Assert.That(cancelButton.IsFocusVisible, Is.False);
+
+            Assert.That(window.RoutePromptKey(MenuKeyInput.Enter, repeat: false, UiKeyModifiers.None), Is.True);
+            Assert.That(callbackCount, Is.EqualTo(1));
+            Assert.That(completedAction, Is.EqualTo("continue"));
+            Assert.That(window.ConsumePromptKeyRelease(MenuKeyInput.Enter), Is.True);
+            Assert.That(window.ConsumePromptKeyRelease(MenuKeyInput.Enter), Is.False);
         });
     }
 

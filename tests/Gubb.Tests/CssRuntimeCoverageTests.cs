@@ -210,7 +210,7 @@ public sealed class CssColourAndDeclarationCoverageTests
         root.SetStyleSheets([sheet]);
         new StyleResolver().Update(root);
 
-        Assert.That(DrawingStyleCapture.CaptureBoxDecoration(target)!.Shadow, Is.EqualTo(BoxShadow.Parse(authored)));
+        Assert.That(DrawingStyleCapture.CaptureBoxDecoration(target)!.Shadow, Is.EqualTo(BoxShadowList.Parse(authored)));
     }
 
     private static RgbaColor ParseBackground(string value) => (RgbaColor)CssSelectedValueParser.Parse("background-color", value).Value!;

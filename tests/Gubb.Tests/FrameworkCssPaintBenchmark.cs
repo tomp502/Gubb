@@ -16,18 +16,14 @@ internal static class FrameworkCssPaintBenchmark
 
     internal static IReadOnlyList<FrameworkWorkloadOperation> Run(int count, int warmup, int repeats)
     {
-        var results = new List<FrameworkWorkloadOperation>(6);
+        var results = new List<FrameworkWorkloadOperation>(4);
         results.Add(RunDraw("css-paint-dark-draw", SuppliedThemes.GubbDark, false, false,
-            count, warmup, repeats, expectedShadow: false, expectedGradient: false));
-        results.Add(RunDraw("css-paint-modern-draw", SuppliedThemes.GubbDarkModern, false, false,
             count, warmup, repeats, expectedShadow: true, expectedGradient: true));
-        results.Add(RunDraw("css-paint-modern-no-shadow-draw", SuppliedThemes.GubbDarkModern, true, false,
+        results.Add(RunDraw("css-paint-dark-no-shadow-draw", SuppliedThemes.GubbDark, true, false,
             count, warmup, repeats, expectedShadow: false, expectedGradient: true));
-        results.Add(RunDraw("css-paint-modern-no-gradient-draw", SuppliedThemes.GubbDarkModern, false, true,
+        results.Add(RunDraw("css-paint-dark-no-gradient-draw", SuppliedThemes.GubbDark, false, true,
             count, warmup, repeats, expectedShadow: true, expectedGradient: false));
         results.Add(RunHoverCapture("css-paint-dark-hover-capture", SuppliedThemes.GubbDark,
-            count, warmup, repeats));
-        results.Add(RunHoverCapture("css-paint-modern-hover-capture", SuppliedThemes.GubbDarkModern,
             count, warmup, repeats));
         return results;
     }
@@ -62,7 +58,7 @@ internal static class FrameworkCssPaintBenchmark
                 },
                 () => $"controls=1;images={imageCount};shadow={expectedShadow};gradient={expectedGradient}");
 
-            string description = $"Draw one 128 by 36 framework Button through a captured frame using {ThemeName(theme)}. " +
+            string description = $"Draw one 128 by 36 framework Button through a captured frame using Gubb Dark. " +
                 "The recording context uses pixel scale 1 and supports raster images. Each measured draw gets a fresh context outside timing. " +
                 $"Consecutive draws reused {reusedImageCount} raster images.";
             return new FrameworkWorkloadOperation(name, description, batches);
@@ -102,7 +98,7 @@ internal static class FrameworkCssPaintBenchmark
                 },
                 () => $"controls={capturedControls};hovered={capturedHoveredButton}");
 
-            string description = $"Move the pointer onto one 128 by 36 framework Button, update the {ThemeName(theme)} coordinator, and capture then dispose its frame without drawing.";
+            string description = "Move the pointer onto one 128 by 36 framework Button, update the Gubb Dark coordinator, and capture then dispose its frame without drawing.";
             return new FrameworkWorkloadOperation(name, description, batches);
         }
     }
@@ -197,6 +193,4 @@ internal static class FrameworkCssPaintBenchmark
             throw new InvalidOperationException($"{name} recorded {context.Images.Count} raster images; expected images={expectedImages}.");
     }
 
-    private static string ThemeName(StyleSheet theme) =>
-        ReferenceEquals(theme, SuppliedThemes.GubbDarkModern) ? "Gubb Dark (Modern)" : "Gubb Dark";
 }

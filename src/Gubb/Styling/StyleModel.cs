@@ -422,6 +422,8 @@ public static class StyleProperties
     internal static StyleProperty<bool> CompiledRangeFace { get; } = new("-gubb-compiled-range-face", false, false, StyleEffect.Paint);
     internal static StyleProperty<CssGradient?> RangeThumbImage { get; } = new("-gubb-range-thumb-image", null, false, StyleEffect.Paint);
     internal static StyleProperty<CssGradient?> ProgressFillImage { get; } = new("-gubb-progress-fill-image", null, false, StyleEffect.Paint);
+    internal static StyleProperty<BoxShadowList?> ProgressFillShadow { get; } = new("-gubb-progress-fill-shadow", null, false, StyleEffect.Paint);
+    internal static StyleProperty<BoxShadowList?> ProgressOverlayShadow { get; } = new("-gubb-progress-overlay-shadow", null, false, StyleEffect.Paint);
     internal static StyleProperty<RgbColor> SliderTrackTopEdgeColor { get; } = new("-gubb-slider-track-top-edge-color", RgbColor.White, false, StyleEffect.Paint);
     internal static StyleProperty<RgbColor> SliderTrackBottomEdgeColor { get; } = new("-gubb-slider-track-bottom-edge-color", RgbColor.White, false, StyleEffect.Paint);
     internal static StyleProperty<RgbColor?> ChoiceFaceColor { get; } = new("-gubb-choice-face-color", null, false, StyleEffect.Paint);
@@ -625,8 +627,8 @@ public static class StyleProperties
             Enum.IsDefined(entry.Property) && Enum.IsDefined(entry.Easing)));
     internal static StyleProperty<BackgroundColorKeyframeAnimation?> BackgroundAnimation { get; } =
         new("-gubb-background-animation", null, false, StyleEffect.Paint);
-    /// <summary>Sets one outer or inset box shadow, or null to draw no shadow.</summary>
-    public static StyleProperty<BoxShadow?> BoxShadow { get; } = new("box-shadow", null, false, StyleEffect.Paint);
+    /// <summary>Sets an ordered list of outer or inset box shadows, or null to draw no shadow.</summary>
+    public static StyleProperty<BoxShadowList?> BoxShadow { get; } = new("box-shadow", null, false, StyleEffect.Paint);
     internal static StyleProperty<OutlineStyle?> Outline { get; } = new("outline", null, false, StyleEffect.Paint,
         value => value is null || double.IsFinite(value.Value.Width) && value.Value.Width >= 0);
     internal static StyleProperty<double> OutlineOffset { get; } = new("outline-offset", 0d, false, StyleEffect.Paint,

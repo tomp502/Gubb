@@ -1450,7 +1450,7 @@ public sealed class StyleResolver
             type == typeof(LayoutLength) || type == typeof(LayoutInset) || type == typeof(GridPlacement) ||
             type == typeof(TableBorderSpacing) || type == typeof(TransitionList) ||
             type == typeof(FontWeight) || type == typeof(LineHeight) ||
-            type == typeof(BoxShadow) || type == typeof(OutlineStyle) ||
+            type == typeof(BoxShadowList) || type == typeof(OutlineStyle) ||
             type == typeof(CssGradient) || type == typeof(GridTrackList) ||
             type == typeof(BackgroundColorKeyframeAnimation);
     }

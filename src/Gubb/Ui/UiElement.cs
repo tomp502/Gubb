@@ -180,7 +180,7 @@ public class UiElement : UiNode
     private RgbaColor _presentedBorderColor;
     private PresentedStyleValues? _presentedStyleValues;
     private bool _hasPresentedStyleBaseline;
-    private bool _hovered, _active, _focused, _enabled = true;
+    private bool _hovered, _active, _focused, _focusVisible, _enabled = true;
     private object? _bindingVisibilityOwner;
     private bool _disablesChildrenWhenDisabled;
     internal bool ExcludeFromPointerSelfHit { get; set; }
@@ -785,6 +785,7 @@ public class UiElement : UiNode
     public bool IsActive { get { VerifyOwnerThread(); return _active; } }
     /// <summary>Gets whether the element currently owns input focus.</summary>
     public bool IsFocused { get { VerifyOwnerThread(); return _focused; } }
+    internal bool IsFocusVisible { get { VerifyOwnerThread(); return _focusVisible; } }
     internal virtual bool IsPressedForContentDrawing => IsActive;
     /// <summary>Gets or sets this element's own enabled state.</summary>
     /// <remarks>A disabled composite that sets <see cref="DisablesChildrenWhenDisabled"/> blocks input to its descendants even when their local <see cref="IsEnabled"/> is <see langword="true"/>. Enabling the composite preserves each child's own setting.</remarks>
@@ -1100,14 +1101,17 @@ public class UiElement : UiNode
         NotifyChanged(UiChangeKind.Style);
     }
 
-    internal void SetInteractionState(bool? hovered = null, bool? active = null, bool? focused = null)
+    internal void SetInteractionState(bool? hovered = null, bool? active = null, bool? focused = null,
+        bool? focusVisible = null)
     {
         VerifyOwnerThread();
+        if (!(focused ?? _focused)) focusVisible = false;
         var changed = false;
         bool hoverChanged = hovered is bool h && _hovered != h;
         if (hoverChanged) { _hovered = hovered!.Value; changed = true; }
         if (active is bool a && _active != a) { _active = a; changed = true; }
         if (focused is bool f && _focused != f) { _focused = f; changed = true; }
+        if (focusVisible is bool visible && _focusVisible != visible) { _focusVisible = visible; changed = true; }
         if (changed) NotifyChanged(UiChangeKind.InteractionState);
         if (hoverChanged) OnHoverChanged(_hovered);
     }
@@ -1145,7 +1149,7 @@ public class UiElement : UiNode
         if (ReferenceEquals(property, StyleProperties.BackgroundColor) && _effective.ContainsKey(LayoutProperties.Display) &&
             _backgroundPresentation is { } background)
         { style = new EffectiveStyle<T>((T)(object?)background.Value!, background.Source); return true; }
-        if (ReferenceEquals(property, StyleProperties.BoxShadow) && LocalStyle.TryGet(StyleProperties.BoxShadow, out BoxShadow? localShadow))
+        if (ReferenceEquals(property, StyleProperties.BoxShadow) && LocalStyle.TryGet(StyleProperties.BoxShadow, out BoxShadowList? localShadow))
         { style = new EffectiveStyle<T>((T)(object?)localShadow!, new StyleSource(StyleOrigin.Local)); return true; }
         if (ReferenceEquals(property, StyleProperties.BoxShadow) && _effective.ContainsKey(LayoutProperties.Display) &&
             _additionalTransitionState?.BoxShadowPresentation is { } shadowPresentation)
@@ -1334,10 +1338,10 @@ public class UiElement : UiNode
         TransitionEasing Easing);
 
     internal readonly record struct BoxShadowPresentationCandidate(BoxShadowTransitionRecord Transition,
-        EffectiveStyle<BoxShadow?>? Presentation);
+        EffectiveStyle<BoxShadowList?>? Presentation);
 
-    internal readonly record struct BoxShadowTransitionRecord(bool Active, BoxShadow StartValue, BoxShadow EndValue,
-        BoxShadow ReverseTarget, double ReversingFactor, long StartTimestamp, double DurationSeconds,
+    internal readonly record struct BoxShadowTransitionRecord(bool Active, BoxShadowList StartValue, BoxShadowList EndValue,
+        BoxShadowList ReverseTarget, double ReversingFactor, long StartTimestamp, double DurationSeconds,
         TransitionEasing Easing);
 
     internal readonly record struct OpacityPresentationCandidate(OpacityTransitionRecord Transition,
@@ -1358,7 +1362,7 @@ public class UiElement : UiNode
     {
         internal CornerValues<EffectiveStyle<RgbaColor?>?> BorderColorPresentations;
         internal CornerValues<BorderColorTransitionRecord> BorderColorTransitions;
-        internal EffectiveStyle<BoxShadow?>? BoxShadowPresentation { get; set; }
+        internal EffectiveStyle<BoxShadowList?>? BoxShadowPresentation { get; set; }
         internal BoxShadowTransitionRecord BoxShadowTransition { get; set; }
         internal EffectiveStyle<double>? OpacityPresentation { get; set; }
         internal OpacityTransitionRecord OpacityTransition { get; set; }
@@ -1373,7 +1377,7 @@ public class UiElement : UiNode
     {
         internal CornerValues<RgbaColor> BorderColours;
         internal CornerValues<bool> BorderColoursInherited;
-        internal BoxShadow? BoxShadow;
+        internal BoxShadowList? BoxShadow;
         internal bool BoxShadowInherited;
         internal double Opacity;
         internal bool OpacityInherited;
@@ -1412,7 +1416,7 @@ public class UiElement : UiNode
         return _hasPresentedStyleBaseline;
     }
 
-    private BoxShadow? PresentedBoxShadow => _presentedStyleValues?.BoxShadow;
+    private BoxShadowList? PresentedBoxShadow => _presentedStyleValues?.BoxShadow;
     private double PresentedOpacity => _presentedStyleValues?.Opacity ?? 1;
     private TransformList PresentedTransform => _presentedStyleValues?.Transform ?? TransformList.None;
 
@@ -1436,7 +1440,7 @@ public class UiElement : UiNode
         return fallback;
     }
 
-    private BoxShadow? SamplePriorInheritedBoxShadow(long timestamp, BoxShadow? fallback)
+    private BoxShadowList? SamplePriorInheritedBoxShadow(long timestamp, BoxShadowList? fallback)
     {
         UiElement element = this;
         while (element._presentedStyleValues is { BoxShadowInherited: true } && element.Parent is UiElement parent)
@@ -1497,8 +1501,8 @@ public class UiElement : UiNode
             hasInheritedPresentationSource |= borderColoursInherited[index];
         }
 
-        bool hasShadow = TryGetBoxShadowTarget(out EffectiveStyle<BoxShadow?> shadow);
-        BoxShadow? boxShadow = hasShadow ? shadow.Value : null;
+        bool hasShadow = TryGetBoxShadowTarget(out EffectiveStyle<BoxShadowList?> shadow);
+        BoxShadowList? boxShadow = hasShadow ? shadow.Value : null;
         bool boxShadowInherited = hasShadow && InheritsFromParent(shadow.Source);
         hasInheritedPresentationSource |= boxShadowInherited;
 
@@ -1637,7 +1641,7 @@ public class UiElement : UiNode
     internal bool TryGetBorderColorTarget(StyleProperty<RgbaColor?> property, out EffectiveStyle<RgbaColor?> value) =>
         TryGetUnanimatedStyle(property, out value);
 
-    internal bool TryGetBoxShadowTarget(out EffectiveStyle<BoxShadow?> value) =>
+    internal bool TryGetBoxShadowTarget(out EffectiveStyle<BoxShadowList?> value) =>
         TryGetUnanimatedStyle(StyleProperties.BoxShadow, out value);
 
     internal bool TryGetOpacityTarget(out EffectiveStyle<double> value) =>
@@ -1814,42 +1818,83 @@ public class UiElement : UiNode
         return factor > 0;
     }
 
-    private static bool TryNormaliseShadowPair(BoxShadow? from, BoxShadow? to, out BoxShadow normalisedFrom,
-        out BoxShadow normalisedTo)
+    private static bool TryNormaliseShadowPair(BoxShadowList? from, BoxShadowList? to,
+        out BoxShadowList normalisedFrom, out BoxShadowList normalisedTo)
     {
-        bool inset = from?.Inset ?? to?.Inset ?? false;
-        if (from is { } fromShadow && to is { } toShadow && fromShadow.Inset != toShadow.Inset)
+        int count = Math.Max(from?.Count ?? 0, to?.Count ?? 0);
+        if (count == 0)
         {
-            normalisedFrom = default;
-            normalisedTo = default;
+            normalisedFrom = null!;
+            normalisedTo = null!;
             return false;
         }
-        normalisedFrom = from ?? new BoxShadow(0, 0, 0, 0, new RgbaColor(0, 0, 0, 0), inset);
-        normalisedTo = to ?? new BoxShadow(0, 0, 0, 0, new RgbaColor(0, 0, 0, 0), inset);
+
+        if (from is not null && to is not null && from.Count == to.Count)
+        {
+            for (int index = 0; index < count; index++)
+            {
+                if (from[index].Inset == to[index].Inset) continue;
+                normalisedFrom = null!;
+                normalisedTo = null!;
+                return false;
+            }
+            normalisedFrom = from;
+            normalisedTo = to;
+            return true;
+        }
+
+        var fromLayers = new BoxShadow[count];
+        var toLayers = new BoxShadow[count];
+        for (int index = 0; index < count; index++)
+        {
+            BoxShadow? fromLayer = from is not null && index < from.Count ? from[index] : null;
+            BoxShadow? toLayer = to is not null && index < to.Count ? to[index] : null;
+            bool inset = fromLayer?.Inset ?? toLayer?.Inset ?? false;
+            if (fromLayer is { } source && toLayer is { } target && source.Inset != target.Inset)
+            {
+                normalisedFrom = null!;
+                normalisedTo = null!;
+                return false;
+            }
+
+            fromLayers[index] = fromLayer ?? TransparentShadow(inset);
+            toLayers[index] = toLayer ?? TransparentShadow(inset);
+        }
+
+        normalisedFrom = BoxShadowList.CreateOwned(fromLayers);
+        normalisedTo = BoxShadowList.CreateOwned(toLayers);
         return true;
+
+        static BoxShadow TransparentShadow(bool inset) =>
+            new(0, 0, 0, 0, new RgbaColor(0, 0, 0, 0), inset);
     }
 
-    private static BoxShadowPresentationCandidate CreateUnanimatedBoxShadowUpdate(BoxShadow? target, StyleSource source) =>
-        new(default, new EffectiveStyle<BoxShadow?>(target, source));
+    private static BoxShadowPresentationCandidate CreateUnanimatedBoxShadowUpdate(BoxShadowList? target, StyleSource source) =>
+        new(default, new EffectiveStyle<BoxShadowList?>(target, source));
 
     private static BoxShadowPresentationCandidate CreateShadowPresentation(BoxShadowTransitionRecord state,
-        BoxShadow sample) =>
-        new(state, new EffectiveStyle<BoxShadow?>(sample, new StyleSource(StyleOrigin.Transition)));
+        BoxShadowList sample) =>
+        new(state, new EffectiveStyle<BoxShadowList?>(sample, new StyleSource(StyleOrigin.Transition)));
 
     private static bool IsExpired(BoxShadowTransitionRecord state, long timestamp) =>
         ElapsedProgress(state.StartTimestamp, state.DurationSeconds, timestamp) >= 1;
 
-    private static BoxShadow SampleShadow(BoxShadowTransitionRecord state, long timestamp)
+    private static BoxShadowList SampleShadow(BoxShadowTransitionRecord state, long timestamp)
     {
         double progress = Ease(ElapsedProgress(state.StartTimestamp, state.DurationSeconds, timestamp), state.Easing);
         if (progress <= 0) return state.StartValue;
         if (progress >= 1) return state.EndValue;
-        RgbaColor colour = ColourInterpolation.InterpolatePremultipliedSrgb(state.StartValue.Colour,
-            state.EndValue.Colour, progress)!;
-        return new BoxShadow(Lerp(state.StartValue.OffsetX, state.EndValue.OffsetX, progress),
-            Lerp(state.StartValue.OffsetY, state.EndValue.OffsetY, progress),
-            Lerp(state.StartValue.Blur, state.EndValue.Blur, progress),
-            Lerp(state.StartValue.Spread, state.EndValue.Spread, progress), colour, state.StartValue.Inset);
+        var layers = new BoxShadow[state.StartValue.Count];
+        for (int index = 0; index < layers.Length; index++)
+        {
+            BoxShadow from = state.StartValue[index];
+            BoxShadow to = state.EndValue[index];
+            RgbaColor colour = ColourInterpolation.InterpolatePremultipliedSrgb(from.Colour, to.Colour, progress)!;
+            layers[index] = new BoxShadow(Lerp(from.OffsetX, to.OffsetX, progress),
+                Lerp(from.OffsetY, to.OffsetY, progress), Lerp(from.Blur, to.Blur, progress),
+                Lerp(from.Spread, to.Spread, progress), colour, from.Inset);
+        }
+        return BoxShadowList.CreateOwned(layers);
     }
 
     private static OpacityPresentationCandidate CreateUnanimatedOpacityUpdate(double target, StyleSource source) =>
@@ -1880,10 +1925,10 @@ public class UiElement : UiNode
 
     internal BoxShadowPresentationCandidate BuildBoxShadowUpdate(long timestamp)
     {
-        if (!TryGetBoxShadowTarget(out EffectiveStyle<BoxShadow?> rawTarget)) return default;
-        BoxShadow? target = rawTarget.Value;
+        if (!TryGetBoxShadowTarget(out EffectiveStyle<BoxShadowList?> rawTarget)) return default;
+        BoxShadowList? target = rawTarget.Value;
         StyleSource source = rawTarget.Source;
-        if (LocalStyle.TryGet(StyleProperties.BoxShadow, out BoxShadow? localValue))
+        if (LocalStyle.TryGet(StyleProperties.BoxShadow, out BoxShadowList? localValue))
             return CreateUnanimatedBoxShadowUpdate(localValue, new StyleSource(StyleOrigin.Local));
 
         TransitionEntry? matchedTransition = GetTransitionList().For(TransitionProperty.BoxShadow);
@@ -1892,16 +1937,16 @@ public class UiElement : UiNode
 
         BoxShadowTransitionRecord previous = _additionalTransitionState?.BoxShadowTransition ?? default;
         bool wasActive = previous.Active && !IsExpired(previous, timestamp);
-        BoxShadow? currentPresentation = wasActive ? SampleShadow(previous, timestamp) : null;
+        BoxShadowList? currentPresentation = wasActive ? SampleShadow(previous, timestamp) : null;
         if (!wasActive && target == PresentedBoxShadow)
             return CreateUnanimatedBoxShadowUpdate(target, source);
 
-        BoxShadow? beforeValue = currentPresentation ??
+        BoxShadowList? beforeValue = currentPresentation ??
             SamplePriorInheritedBoxShadow(timestamp, PresentedBoxShadow);
-        if (!TryNormaliseShadowPair(beforeValue, target, out BoxShadow from, out BoxShadow to))
+        if (!TryNormaliseShadowPair(beforeValue, target, out BoxShadowList from, out BoxShadowList to))
             return CreateUnanimatedBoxShadowUpdate(target, source);
 
-        BoxShadow current = currentPresentation ?? from;
+        BoxShadowList current = from;
         if (wasActive && to == previous.EndValue)
             return CreateShadowPresentation(previous, current);
         if (!TryGetTransitionTiming(current != to, declaration.DurationSeconds, wasActive,
@@ -1909,7 +1954,7 @@ public class UiElement : UiNode
             previous.DurationSeconds, previous.Easing, timestamp, out double factor, out double duration))
             return CreateUnanimatedBoxShadowUpdate(target, source);
 
-        BoxShadow reverseTarget = wasActive && to == previous.ReverseTarget ? previous.EndValue : current;
+        BoxShadowList reverseTarget = wasActive && to == previous.ReverseTarget ? previous.EndValue : current;
         var state = new BoxShadowTransitionRecord(true, current, to, reverseTarget, factor, timestamp,
             duration, declaration.Easing);
         return CreateShadowPresentation(state, SampleShadow(state, timestamp));
@@ -1917,8 +1962,8 @@ public class UiElement : UiNode
 
     internal BoxShadowPresentationCandidate BuildBoxShadowFrame(long timestamp)
     {
-        if (!TryGetBoxShadowTarget(out EffectiveStyle<BoxShadow?> rawTarget)) return default;
-        if (LocalStyle.TryGet(StyleProperties.BoxShadow, out BoxShadow? localValue))
+        if (!TryGetBoxShadowTarget(out EffectiveStyle<BoxShadowList?> rawTarget)) return default;
+        if (LocalStyle.TryGet(StyleProperties.BoxShadow, out BoxShadowList? localValue))
             return CreateUnanimatedBoxShadowUpdate(localValue, new StyleSource(StyleOrigin.Local));
         BoxShadowTransitionRecord state = _additionalTransitionState?.BoxShadowTransition ?? default;
         if (!state.Active || IsExpired(state, timestamp))

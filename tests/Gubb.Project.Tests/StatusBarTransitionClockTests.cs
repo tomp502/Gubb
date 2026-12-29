@@ -7058,8 +7058,8 @@ public sealed class StatusBarTransitionClockTests
         {
             NativeTabOutlineTheme.GubbLight => (SuppliedThemes.GubbLight, new(97, 156, 232), new(37, 99, 235),
                 null, new(255, 191, 77), null, new(196, 43, 28), new(142, 28, 19)),
-            NativeTabOutlineTheme.GubbDark => (SuppliedThemes.GubbDark, new(97, 156, 232), new(96, 165, 250),
-                null, new(255, 191, 77), null, new(196, 43, 28), new(142, 28, 19)),
+            NativeTabOutlineTheme.GubbDark => (SuppliedThemes.GubbDark, new(120, 148, 165), new(183, 123, 92),
+                null, new(197, 137, 102), null, new(196, 43, 28), new(142, 28, 19)),
             NativeTabOutlineTheme.WindowsXpBlue => (SuppliedThemes.WindowsXpBlue, new(255, 189, 105), new(49, 106, 197),
                 new(245, 217, 152), new(172, 168, 153), new(229, 151, 0), new(200, 66, 58), new(146, 90, 94)),
             NativeTabOutlineTheme.Windows7 => (SuppliedThemes.Windows7, new(126, 180, 234), new(0, 103, 192),
@@ -7126,6 +7126,7 @@ public sealed class StatusBarTransitionClockTests
         AssertTabTitleCloseTopEdge(fixture, targetHeader, targetClose,
             themeFacts.SelectedRim, label + " selected page focus");
 
+        fixture.Window.HandleInput(controls => controls.SetShowFocusCues(true));
         Assert.That(fixture.Window.TryFocus(targetHeader), Is.True,
             $"{label}: the selected title can receive keyboard focus.");
         fixture.PaintAndDrainAccessibility();
@@ -7138,7 +7139,8 @@ public sealed class StatusBarTransitionClockTests
         else
         {
             RgbColor focusColour = theme == NativeTabOutlineTheme.GubbDark
-                ? new RgbColor(131, 181, 245) : new RgbColor(29, 78, 216);
+                ? new(240, 198, 170)
+                : new(29, 78, 216);
             AssertGubbFocusedTabPixelPair(fixture, targetHeader, targetClose, focusColour, label);
         }
 
@@ -7217,7 +7219,7 @@ public sealed class StatusBarTransitionClockTests
         Assert.That(coordinator.TryGetDisplayPlacement(targetClose, out _, out _), Is.False,
             $"{label}: a hidden close button has no display placement.");
         Assert.That(coordinator.TryGetDisplayBounds(targetHeader, out LogicalBounds remainingBounds), Is.True);
-        Assert.That(targetHeader.TryGetEffectiveStyle(LayoutProperties.BorderTopColor,
+        Assert.That(targetHeader.TryGetEffectiveStyle(LayoutProperties.BorderRightColor,
             out EffectiveStyle<RgbaColor?> remainingBorder), Is.True);
         Assert.That(remainingBorder.Value, Is.Not.Null);
         RgbaColor expectedRightEdge = remainingBorder.Value

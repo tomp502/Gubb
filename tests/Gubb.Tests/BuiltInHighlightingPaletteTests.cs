@@ -273,7 +273,7 @@ public sealed class BuiltInHighlightingPaletteTests
     }
 
     [TestCase("Light", "#263449", "#d7e8ff", "#0051b8", false)]
-    [TestCase("Dark", "#e7edf5", "#344f72", "#69b9ff", true)]
+    [TestCase("Dark", "#c7d9e7", "#794a35", "#69b9ff", true)]
     public void CapturedFollowThemeSelectionKeepsTextRangeAndResolvedPaint(string appearance,
         string foreground, string selection, string keyword, bool editorForegroundForSelectedSpans)
     {

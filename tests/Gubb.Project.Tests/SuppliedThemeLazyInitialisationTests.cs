@@ -9,7 +9,7 @@ public sealed class SuppliedThemeLazyInitialisationTests
 {
     private static readonly string[] SuppliedThemeFields =
     [
-        "GubbLightSheet", "GubbDarkSheet", "GubbDarkModernSheet", "WindowsXpBlueSheet", "Windows7Sheet"
+        "GubbLightSheet", "GubbDarkSheet", "WindowsXpBlueSheet", "Windows7Sheet"
     ];
 
     [Test]
@@ -39,16 +39,13 @@ public sealed class SuppliedThemeLazyInitialisationTests
         foreach (string field in SuppliedThemeFields.Where(field => field != "WindowsXpBlueSheet"))
             Assert.That(first.IsValueCreated(field), Is.False, $"{field} must remain cold after XP classification.");
 
-        object firstModernDark = first.GetTheme("GubbDarkModern");
-        Assert.That(first.GetTheme("GubbDarkModern"), Is.SameAs(firstModernDark));
-        Assert.That(first.GetIdentityName(firstModernDark), Is.EqualTo("Gubb Dark (Modern)"));
-        Assert.That(first.GetThemeAppearance(firstModernDark), Is.EqualTo("Dark"));
-        Assert.That(first.IsValueCreated("GubbDarkSheet"), Is.False,
-            "Selecting Gubb Dark (Modern) must not load Gubb Dark.");
-
         object firstDark = first.GetTheme("GubbDark");
-        Assert.That(firstModernDark, Is.Not.SameAs(firstDark),
-            "Gubb Dark (Modern) must have its own supplied-theme identity and sheet instance.");
+        Assert.That(first.GetTheme("GubbDark"), Is.SameAs(firstDark));
+        Assert.That(first.GetIdentityName(firstDark), Is.EqualTo("Gubb Dark"));
+        Assert.That(first.GetThemeAppearance(firstDark), Is.EqualTo("Dark"));
+        Assert.That(first.IsValueCreated("GubbDarkSheet"), Is.True);
+        Assert.That(second.GetTheme("GubbDark"), Is.Not.SameAs(firstDark),
+            "A separately loaded assembly must own a separate supplied-theme singleton.");
     }
 
     private sealed class LoadedGubbAssembly : IDisposable

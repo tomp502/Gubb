@@ -95,8 +95,8 @@ internal static class FrameworkStyleDefaults
     internal static readonly StyleDeclaration<double> ListPaddingLeft = Read("list-padding-left", LayoutProperties.PaddingLeft);
     internal static readonly StyleDeclaration<RgbaColor?> ButtonNormalBackground = Read("button-normal-background", StyleProperties.BackgroundColor);
     internal static readonly StyleDeclaration<RgbaColor?> ButtonPressedBackground = Read("button-pressed-background", StyleProperties.BackgroundColor);
-    internal static readonly StyleDeclaration<BoxShadow?> PressedButtonInset = Read("pressed-button-inset", StyleProperties.BoxShadow);
-    internal static readonly StyleDeclaration<BoxShadow?> DisabledCheckedToggleInset = Read("disabled-checked-toggle-inset", StyleProperties.BoxShadow);
+    internal static readonly StyleDeclaration<BoxShadowList?> PressedButtonInset = Read("pressed-button-inset", StyleProperties.BoxShadow);
+    internal static readonly StyleDeclaration<BoxShadowList?> DisabledCheckedToggleInset = Read("disabled-checked-toggle-inset", StyleProperties.BoxShadow);
     internal static readonly StyleDeclaration<TextAlignment> ButtonTextAlignment = Read("button-text-align", StyleProperties.TextAlign);
     internal static readonly StyleDeclaration<RgbaColor> ControlFocusMarkColor = Read("control-focus-mark-color", StyleProperties.Color);
     internal static readonly StyleDeclaration<IconImage?> CheckBoxCheckedMarkImage = Read("checkbox-checked-mark-image", StyleProperties.ChoiceMarkImage);

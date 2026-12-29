@@ -35,8 +35,8 @@ button.tree-disclosure {
   text-align: center;
 }
 
-button.tree-caption:focus:enabled,
-button.tree-empty:focus:enabled,
-button.tree-disclosure:focus:enabled {
+button.tree-caption:focus-visible:enabled,
+button.tree-empty:focus-visible:enabled,
+button.tree-disclosure:focus-visible:enabled {
   outline-offset: -1px;
 }

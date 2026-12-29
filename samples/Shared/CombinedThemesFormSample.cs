@@ -120,12 +120,7 @@ internal sealed partial class CombinedThemesFormSample : IDisposable
         if (!Root.IsDisposed) _controls.CombinedThemeReadout.Text = $"Theme: {_themes[_themeIndex].Name}";
     }
 
-    private void ApplyGalleryTheme(StyleSheet sheet)
-    {
-        if (sheet.ThemeAppearance == ThemeAppearance.Dark) Root.AddClass("gallery-dark");
-        else Root.RemoveClass("gallery-dark");
-        Root.SetThemeStyleSheets([sheet]);
-    }
+    private void ApplyGalleryTheme(StyleSheet sheet) => Root.SetThemeStyleSheets([sheet]);
 
     internal CombinedThemesDialogSample CreateDialog()
     {

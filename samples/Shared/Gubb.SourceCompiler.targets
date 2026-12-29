@@ -1,0 +1,8 @@
+<Project>
+  <PropertyGroup>
+    <GubbSourceRepositoryRoot>$([MSBuild]::NormalizePath('$(MSBuildThisFileDirectory)', '..', '..'))/</GubbSourceRepositoryRoot>
+    <GubbBuildAssembly>$([MSBuild]::NormalizePath('$(GubbSourceRepositoryRoot)', 'tools', 'Gubb.Build', 'bin', '$(Configuration)', 'net10.0', 'Gubb.Build.dll'))</GubbBuildAssembly>
+    <GubbBuildCommand Condition="'$(GubbBuildCommand)' == '' and '$(DOTNET_HOST_PATH)' != ''">&quot;$(DOTNET_HOST_PATH)&quot; &quot;$(GubbBuildAssembly)&quot;</GubbBuildCommand>
+    <GubbBuildCommand Condition="'$(GubbBuildCommand)' == ''">dotnet &quot;$(GubbBuildAssembly)&quot;</GubbBuildCommand>
+  </PropertyGroup>
+</Project>

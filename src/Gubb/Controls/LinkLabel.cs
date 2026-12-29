@@ -153,7 +153,7 @@ public class LinkLabel : Control
         return new LinkLabelDrawing(Text, foreground, fontSize,
             context.SeparateBlockDecoration ? null : background,
             TryGetEffectiveStyle(StyleProperties.FontFamily, out EffectiveStyle<string?> family) ? family.Value : null,
-            IsInputPressPressed, context.HasFocus,
+            IsInputPressPressed, IsFocusVisible,
             TryGetEffectiveStyle(StyleProperties.TextAlign, out EffectiveStyle<TextAlignment> alignment) ? alignment.Value : TextAlignment.Left,
             TryGetEffectiveStyle(StyleProperties.FontWeight, out EffectiveStyle<FontWeight> weight) ? weight.Value : FontWeight.Normal,
             TryGetEffectiveStyle(StyleProperties.LinkLabelIdleUnderlineThickness, out EffectiveStyle<double> idleUnderline)

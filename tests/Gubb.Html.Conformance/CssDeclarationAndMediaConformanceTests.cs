@@ -308,6 +308,42 @@ public sealed class CssDeclarationAndMediaConformanceTests
     }
 
     [Test]
+    public void Progress_shadows_compile_as_inset_lists_and_none_survives_the_codec()
+    {
+        const string fill = "inset 0 1px 3px rgba(0, 0, 0, 0.4), inset 0 0 0 1px #ffffff";
+        CompiledUiDescription compiled = RoundTrip(HtmlUiCompiler.Compile(
+            $"<style>.fallback {{ -gubb-progress-fill-shadow: inset 0 0 1px #111111; -gubb-progress-overlay-shadow: inset 0 0 2px #222222; }} #target {{ -gubb-progress-fill-shadow: {fill}; -gubb-progress-overlay-shadow: none; }}</style><div id=\"target\" class=\"fallback\"></div>"));
+        CompiledStyleValue fillValue = compiled.Rules.SelectMany(rule => rule.Declarations).Last(declaration =>
+            declaration.Key == "-gubb-progress-fill-shadow");
+        CompiledStyleValue overlayValue = compiled.Rules.SelectMany(rule => rule.Declarations).Last(declaration =>
+            declaration.Key == "-gubb-progress-overlay-shadow");
+        Assert.That(fillValue.Value.Value, Is.EqualTo(BoxShadowList.Parse(fill)?.ToString()));
+        Assert.That(overlayValue.Value.Value, Is.EqualTo("none"));
+        using PreparedUi prepared = CompiledUiLoader.Prepare(compiled);
+    }
+
+    [TestCase("-gubb-progress-fill-shadow", "0 1px 3px #000000")]
+    [TestCase("-gubb-progress-overlay-shadow", "inset 0 1px 3px #000000, 0 0 2px #ffffff")]
+    public void Progress_shadow_css_rejects_outer_and_mixed_lists(string property, string value)
+    {
+        string source = $"<style>#target {{ {property}: {value}; }}</style><div id=\"target\"></div>";
+        Assert.Throws<HtmlCompilationException>(() => HtmlUiCompiler.Compile(source));
+    }
+
+    [TestCase("-gubb-progress-fill-shadow", "0 1px 3px #000000")]
+    [TestCase("-gubb-progress-overlay-shadow", "inset 0 1px 3px #000000, 0 0 2px #ffffff")]
+    public void Compiled_progress_shadow_rejects_outer_and_mixed_values(string property, string value)
+    {
+        CompiledUiDescription source = HtmlUiCompiler.Compile(
+            "<style>#target { color: #000000; }</style><div id=\"target\"></div>");
+        CompiledStyleRule rule = source.Rules.Single();
+        var malformedRule = new CompiledStyleRule(rule.Selector,
+            [new CompiledStyleValue(property, StyleKeyword.Value, CompiledValue.From(value))]);
+        var malformed = new CompiledUiDescription(source.Nodes, [malformedRule], source.RootNodeIndex);
+        Assert.Throws<InvalidDataException>(() => RoundTrip(malformed));
+    }
+
+    [Test]
     public void Invalid_variable_gradient_shorthand_does_not_restore_or_partially_apply_prior_winners()
     {
         CompiledUiDescription compiled = RoundTrip(HtmlUiCompiler.Compile(

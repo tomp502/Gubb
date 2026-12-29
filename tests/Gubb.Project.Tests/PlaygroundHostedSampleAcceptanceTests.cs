@@ -1610,14 +1610,37 @@ public sealed class PlaygroundHostedSampleAcceptanceTests
                 out EffectiveStyle<CssGradient?> image), Is.True, $"{description} has no resolved background image.");
             Assert.That(image.Value, Is.Null, $"{description} retained a theme gradient.");
             Assert.That(button.TryGetEffectiveStyle(StyleProperties.BoxShadow,
-                out EffectiveStyle<BoxShadow?> shadow), Is.True, $"{description} has no resolved box shadow.");
+                out EffectiveStyle<BoxShadowList?> shadow), Is.True, $"{description} has no resolved box shadow.");
             Assert.That(shadow.Value, Is.Null, $"{description} retained a theme shadow.");
         }
-        void AssertModernStripGradient(UiElement element, string description)
+
+        void AssertDarkEnabledButton(Button button, string description)
+        {
+            Assert.That(button.TryGetEffectiveStyle(StyleProperties.BackgroundImage,
+                out EffectiveStyle<CssGradient?> image), Is.True, $"{description} has no resolved background image.");
+            Assert.That(image.Value, Is.Not.Null, $"{description} has no theme gradient.");
+            Assert.That(button.TryGetEffectiveStyle(StyleProperties.BoxShadow,
+                out EffectiveStyle<BoxShadowList?> shadow), Is.True, $"{description} has no resolved box shadow.");
+            Assert.That(shadow.Value, Is.Not.Null, $"{description} has no soft outer shadow.");
+            Assert.That(shadow.Value![0].Inset, Is.False, $"{description} shadow is inset.");
+            Assert.That(shadow.Value[0].Blur, Is.GreaterThan(0), $"{description} shadow has no blur.");
+        }
+
+        void AssertDarkStripGradient(UiElement element, string description)
         {
             Assert.That(element.TryGetEffectiveStyle(StyleProperties.BackgroundImage,
                 out EffectiveStyle<CssGradient?> image), Is.True, $"{description} has no resolved background image.");
-            Assert.That(image.Value, Is.Not.Null, $"{description} has no Modern strip gradient.");
+            Assert.That(image.Value, Is.Not.Null, $"{description} has no Dark strip gradient.");
+        }
+        void AssertDarkStatusStrip(UiElement element, string description)
+        {
+            Assert.That(element.TryGetEffectiveStyle(StyleProperties.BackgroundImage,
+                out EffectiveStyle<CssGradient?> image), Is.True, $"{description} has no resolved background image.");
+            Assert.That(image.Value, Is.Null, $"{description} retained a Dark strip gradient.");
+            Assert.That(element.TryGetEffectiveStyle(StyleProperties.BackgroundColor,
+                out EffectiveStyle<RgbaColor?> background), Is.True, $"{description} has no resolved background colour.");
+            Assert.That(background.Value, Is.EqualTo(new RgbaColor(0x11, 0x1e, 0x2b, byte.MaxValue)),
+                $"{description} does not use the Gubb Dark root colour.");
         }
 
         TreeView tree = UiNode.EnumerateAllElements(root).OfType<TreeView>().Single(view => view.Id == "gallery-control-tree");
@@ -1656,17 +1679,21 @@ public sealed class PlaygroundHostedSampleAcceptanceTests
         TextBox secondTabField = UiNode.EnumerateAllElements(root).OfType<TextBox>().Single(element => element.Id == "second-tab-field");
         Slider firstTabSlider = UiNode.EnumerateAllElements(root).OfType<Slider>().Single(element => element.Id == "first-tab-slider");
         Label previewTitle = UiNode.EnumerateAllElements(root).OfType<Label>().Single(label => label.Id == "gallery-preview-title");
-        string[] themeOrder = ["Gubb Light", "Gubb Dark", "Windows XP Blue", "Windows 7", "Gubb Dark (Modern)"];
+        string[] themeOrder = ["Gubb Light", "Gubb Dark", "Windows XP Blue", "Windows 7"];
+        RgbaColor[] shellBackgrounds =
+        [
+            new(0xf3, 0xf4, 0xf6, byte.MaxValue), new(0x11, 0x1e, 0x2b, byte.MaxValue),
+            new(0xec, 0xe9, 0xd8, byte.MaxValue), new(0xf0, 0xf0, 0xf0, byte.MaxValue)
+        ];
         RgbaColor[] previewBackgrounds =
         [
-            new(0xf3, 0xf4, 0xf6, byte.MaxValue), new(0x20, 0x21, 0x24, byte.MaxValue),
-            new(0xec, 0xe9, 0xd8, byte.MaxValue), new(0xf0, 0xf0, 0xf0, byte.MaxValue),
-            new(0x1d, 0x23, 0x2b, byte.MaxValue)
+            new(0xf3, 0xf4, 0xf6, byte.MaxValue), new(0x18, 0x2a, 0x39, byte.MaxValue),
+            new(0xec, 0xe9, 0xd8, byte.MaxValue), new(0xf0, 0xf0, 0xf0, byte.MaxValue)
         ];
         StyleSheet[] themes =
         [
             SuppliedThemes.GubbLight, SuppliedThemes.GubbDark,
-            SuppliedThemes.WindowsXpBlue, SuppliedThemes.Windows7, SuppliedThemes.GubbDarkModern
+            SuppliedThemes.WindowsXpBlue, SuppliedThemes.Windows7
         ];
         (string Key, string Id, Type ControlType, FlexDirection Direction)[] compositeRoles =
         [
@@ -1702,6 +1729,12 @@ public sealed class PlaygroundHostedSampleAcceptanceTests
             window.SetFrameThemeStyleSheets([SuppliedThemes.GubbDark]);
             window.PaintWithOutcome();
             Assert.That(capture.Generation, Is.EqualTo(1));
+            Button restoreTarget = UiNode.EnumerateAllElements(root).OfType<Button>()
+                .Single(button => button.Caption == "Restore target");
+            Assert.That(restoreTarget.TryGetEffectiveStyle(LayoutProperties.Width,
+                out EffectiveStyle<LayoutLength> restoreTargetWidth), Is.True);
+            Assert.That(restoreTargetWidth.Value, Is.EqualTo(LayoutLength.Auto),
+                "The Restore target action keeps its intrinsic width so its full caption fits.");
             Assert.That(tabs.PageCount, Is.EqualTo(2));
             UiElement contentSlot = UiNode.EnumerateAllElements(root).Single(element => element.Id == "combined-content-slot");
             ScrollPanel galleryScroll = UiNode.EnumerateAllElements(root).OfType<ScrollPanel>()
@@ -1732,7 +1765,7 @@ public sealed class PlaygroundHostedSampleAcceptanceTests
             firstTabSlider.Value = firstTabSlider.Value < firstTabSlider.Maximum ? firstTabSlider.Value + 1 : firstTabSlider.Value - 1;
             int retainedSliderValue = firstTabSlider.Value;
 
-            int[] themeIndices = [1, 0, 2, 3, 4];
+            int[] themeIndices = [1, 0, 2, 3];
             foreach (int themeIndex in themeIndices)
             {
                 Assert.That(Read(sample, "CurrentThemeName"), Is.EqualTo(themeOrder[themeIndex]),
@@ -1744,7 +1777,7 @@ public sealed class PlaygroundHostedSampleAcceptanceTests
                     $"{backend} theme selection changed the authored Gallery layout stylesheet.");
                 Assert.That(root.TryGetEffectiveStyle(StyleProperties.BackgroundColor, out EffectiveStyle<RgbaColor?> shellBackground), Is.True,
                     $"{backend} Gallery window has no resolved background under {themeOrder[themeIndex]}.");
-                Assert.That(shellBackground.Value, Is.EqualTo(previewBackgrounds[themeIndex]),
+                Assert.That(shellBackground.Value, Is.EqualTo(shellBackgrounds[themeIndex]),
                     $"{backend} the selected theme was not applied to the whole Gallery window.");
                 Assert.That(((IReadOnlyList<StyleSheet>)Read(sample, "FrameThemeStyleSheets")).Single(), Is.SameAs(themes[themeIndex]),
                     $"{backend} frame did not follow the selected Gallery theme.");
@@ -1764,62 +1797,48 @@ public sealed class PlaygroundHostedSampleAcceptanceTests
                     AssertGalleryControlPage(root, capture, controlKeys, controlPages, key,
                         $"{backend} {themeOrder[themeIndex]}");
 
-                    if (key == "button" && themeIndex == 4)
+                    if (key == "button" && themeIndex == 1)
                     {
                         Button enabledButton = UiNode.EnumerateAllElements(controlPages[controlIndex])
                             .OfType<Button>().Single(button => button.Id == "gallery-button");
                         Button disabledButton = UiNode.EnumerateAllElements(controlPages[controlIndex])
                             .OfType<Button>().Single(button => button.Id == "gallery-button-disabled");
-                        Assert.That(enabledButton.TryGetEffectiveStyle(StyleProperties.BackgroundImage,
-                            out EffectiveStyle<CssGradient?> modernImage), Is.True,
-                            $"{backend} Modern enabled Gallery button has no resolved background image.");
-                        Assert.That(modernImage.Value, Is.Not.Null,
-                            $"{backend} Modern enabled Gallery button has no theme gradient.");
-                        Assert.That(enabledButton.TryGetEffectiveStyle(StyleProperties.BoxShadow,
-                            out EffectiveStyle<BoxShadow?> modernShadow), Is.True,
-                            $"{backend} Modern enabled Gallery button has no resolved box shadow.");
-                        Assert.That(modernShadow.Value, Is.Not.Null,
-                            $"{backend} Modern enabled Gallery button has no soft outer shadow.");
-                        BoxShadow modernBoxShadow = modernShadow.Value.GetValueOrDefault();
-                        Assert.That(modernBoxShadow.Inset, Is.False,
-                            $"{backend} Modern enabled Gallery button shadow is inset.");
-                        Assert.That(modernBoxShadow.Blur, Is.GreaterThan(0),
-                            $"{backend} Modern enabled Gallery button shadow has no blur.");
+                        AssertDarkEnabledButton(enabledButton, $"{backend} Dark enabled Gallery button");
                         AssertNoThemeButtonDecoration(disabledButton,
-                            $"{backend} Modern disabled Gallery button");
+                            $"{backend} Dark disabled Gallery button");
                     }
 
-                    if (themeIndex == 4 && key == "status-bar")
+                    if (themeIndex == 1 && key == "status-bar")
                     {
                         UiElement status = UiNode.EnumerateAllElements(controlPages[controlIndex])
                             .Single(element => element.Id == "gallery-status");
-                        AssertModernStripGradient(status, $"{backend} Modern Gallery status strip");
+                        AssertDarkStatusStrip(status, $"{backend} Dark Gallery status strip");
                     }
 
-                    if (themeIndex == 4 && key == "tool-bar")
+                    if (themeIndex == 1 && key == "tool-bar")
                     {
                         UiElement toolbar = UiNode.EnumerateAllElements(controlPages[controlIndex])
                             .Single(element => element.Id == "gallery-toolbar");
-                        AssertModernStripGradient(toolbar, $"{backend} Modern Gallery toolbar");
+                        AssertDarkStripGradient(toolbar, $"{backend} Dark Gallery toolbar");
                     }
 
-                    if (themeIndex == 4 && key == "progress-bar")
+                    if (themeIndex == 1 && key == "progress-bar")
                     {
                         ProgressBar stock = UiNode.EnumerateAllElements(controlPages[controlIndex])
                             .OfType<ProgressBar>().Single(progress => progress.Id == "gallery-progress");
                         ProgressBar square = UiNode.EnumerateAllElements(controlPages[controlIndex])
                             .OfType<ProgressBar>().Single(progress => progress.Id == "gallery-progress-square");
                         ProgressBarDrawing stockDrawing = (ProgressBarDrawing)(capture.ControlFor(stock).Drawing ??
-                            throw new AssertionException($"{backend} Modern stock progress has no captured drawing."));
+                            throw new AssertionException($"{backend} Dark stock progress has no captured drawing."));
                         ProgressBarDrawing squareDrawing = (ProgressBarDrawing)(capture.ControlFor(square).Drawing ??
-                            throw new AssertionException($"{backend} Modern square progress has no captured drawing."));
+                            throw new AssertionException($"{backend} Dark square progress has no captured drawing."));
                         Assert.That(stockDrawing.Radius, Is.GreaterThan(0),
-                            $"{backend} Modern stock progress did not keep its rounded track.");
+                            $"{backend} Dark stock progress did not keep its rounded track.");
                         Assert.That(stockDrawing.FillGradient?.Kind, Is.EqualTo(CssGradientKind.Linear));
                         Assert.That(stockDrawing.FillGradient?.AngleDegrees, Is.EqualTo(90),
-                            $"{backend} Modern stock progress fill is not horizontal.");
+                            $"{backend} Dark stock progress fill is not horizontal.");
                         Assert.That(squareDrawing.Radius, Is.Zero,
-                            $"{backend} Modern Gallery's authored square progress became rounded.");
+                            $"{backend} Dark Gallery's authored square progress became rounded.");
                     }
 
                     UiElement page = controlPages[controlIndex];
@@ -1873,13 +1892,15 @@ public sealed class PlaygroundHostedSampleAcceptanceTests
                     }
 
                     Assert.That(live.TryGetEffectiveStyle(StyleProperties.BackgroundColor, out EffectiveStyle<RgbaColor?> liveBackground), Is.True);
-                    Assert.That(liveBackground.Value, Is.Not.Null.And.Not.EqualTo(previewBackgrounds[themeIndex]),
-                        $"{pageDescription} live surface does not contrast with the preview.");
+                    RgbaColor expectedLiveBackground = themeIndex == 1
+                        ? new RgbaColor(29, 48, 64, byte.MaxValue)
+                        : previewBackgrounds[themeIndex];
+                    Assert.That(liveBackground.Value, Is.EqualTo(expectedLiveBackground),
+                        $"{pageDescription} live surface did not use the selected theme surface.");
+                    Assert.That(liveBackground.Source.Origin, Is.EqualTo(StyleOrigin.Theme),
+                        $"{pageDescription} live surface background did not come from the selected theme.");
                     Assert.That(liveBackground.Value!.Value.A, Is.EqualTo(byte.MaxValue),
                         $"{pageDescription} live surface background is not opaque.");
-                    if (themeIndex == 4)
-                        Assert.That(liveBackground.Value, Is.EqualTo(new RgbaColor(0x2e, 0x30, 0x34, byte.MaxValue)),
-                            $"{pageDescription} did not retain the Gallery's authored dark live-surface override.");
                     Assert.That(live.TryGetEffectiveStyle(StyleProperties.BorderRadius, out EffectiveStyle<double> liveRadius), Is.True);
                     Assert.That(liveRadius.Value, Is.GreaterThan(0), $"{pageDescription} live surface is not rounded.");
 
@@ -1981,7 +2002,7 @@ public sealed class PlaygroundHostedSampleAcceptanceTests
             AssertGalleryControlPage(root, capture, controlKeys, controlPages, "button", $"{backend} restored");
             Button restoredButton = UiNode.EnumerateAllElements(controlPages[0])
                 .OfType<Button>().Single(button => button.Id == "gallery-button");
-            AssertNoThemeButtonDecoration(restoredButton, $"{backend} restored Gubb Dark enabled Gallery button");
+            AssertDarkEnabledButton(restoredButton, $"{backend} restored Gubb Dark enabled Gallery button");
         }
         finally
         {
@@ -3305,7 +3326,7 @@ public sealed class PlaygroundHostedSampleAcceptanceTests
                         [(Action)(() => { if (next.State == UiWindowState.Open) next.RequestClose(); })]);
             }
 
-            RgbaColor darkBackground = new(0x20, 0x21, 0x24, byte.MaxValue);
+            RgbaColor darkBackground = new(0x11, 0x1e, 0x2b, byte.MaxValue);
             RgbaColor lightBackground = new(0xf3, 0xf4, 0xf6, byte.MaxValue);
             void AssertDialogTheme(UiRoot currentRoot, StyleSheet expectedTheme, RgbaColor expectedBackground)
             {

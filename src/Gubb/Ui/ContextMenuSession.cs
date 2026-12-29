@@ -364,6 +364,13 @@ internal sealed class ContextMenuSession : IDisposable
     internal ControlCoordinator? ChildControls => _childControls;
     internal bool IsOpen => _controls is not null && !_busy;
     internal bool HasOpenSubmenu => _childControls is not null;
+
+    internal void SetInputCueModality(bool show)
+    {
+        _mainCoordinator?.SetShowFocusCues(show && _childControls is null);
+        _controls?.SetShowFocusCues(show && _childControls is null);
+        _childControls?.SetShowFocusCues(show);
+    }
     internal bool IsTestingSnapshotReady => IsOpen && _controls?.HasCompletedObservationLayout == true &&
         (_childControls is null || _childControls.HasCompletedObservationLayout);
     internal bool IsModal => _controls is not null || _busy;
@@ -603,6 +610,9 @@ internal sealed class ContextMenuSession : IDisposable
         _cancelRequested = false;
         _operation = context;
         _mainCoordinator = context.MainCoordinator;
+        bool showFocusCues = _menuBarHeader
+            ? context.MainCoordinator.ShowFocusCues
+            : context.Invocation == MenuInvocation.Keyboard;
         long openingAttachment = _target.AttachmentVersion;
         _targetAttachment = openingAttachment;
         _geometryRevision = context.GeometryRevision;
@@ -611,6 +621,8 @@ internal sealed class ContextMenuSession : IDisposable
         bool ActivationAndPointerFocusAreCurrent() => ActivationIsCurrent() && IsOpeningPointerFocusCurrent(context);
         try
         {
+            context.MainCoordinator.SetShowFocusCues(showFocusCues);
+            if (_disposed || !ReferenceEquals(_operation, context)) return MenuOpenResult.Unavailable;
             var savedFocus = context.Invocation == MenuInvocation.Pointer
                 ? context.MainCoordinator.CaptureKeyboardFocus()
                 : default;
@@ -1138,6 +1150,7 @@ internal sealed class ContextMenuSession : IDisposable
         ControlCoordinator controls = new(_root, _changed, prepareText: _prepareText, measureText: _measureText,
             styleViewport: content);
         _controls = controls;
+        controls.SetShowFocusCues(_mainCoordinator?.ShowFocusCues == true);
         controls.Update(Bounds);
         if (!ReferenceEquals(_controls, controls) || !OpeningIsCurrent()) return false;
         _selected = Array.FindIndex(_actions, item => item.Enabled);
@@ -1269,6 +1282,7 @@ internal sealed class ContextMenuSession : IDisposable
             !parentControls.TryGetDisplayPlacement(_buttons[index], out LogicalBounds row, out LogicalBounds clip)) return false;
         long version = _sessionVersion;
         MenuMetrics metrics = _menuMetrics!.Value;
+        bool showFocusCues = parentControls.ShowFocusCues;
         MenuAction[] rootItems = _actions;
         Control[] rootButtons = _buttons;
         int priorSelected = _selected;
@@ -1323,6 +1337,11 @@ internal sealed class ContextMenuSession : IDisposable
             ApplyChildSelectionStyle();
             if (!ChildOpeningCurrent(version, root, controls, parentControls, rootItems, rootButtons, index, priorSelected, operation)) return false;
             controls.SetKeyboardFocus(true);
+            _mainCoordinator?.SetShowFocusCues(show: false);
+            if (!ChildOpeningCurrent(version, root, controls, parentControls, rootItems, rootButtons, index, priorSelected, operation)) return false;
+            parentControls.SetShowFocusCues(show: false);
+            if (!ChildOpeningCurrent(version, root, controls, parentControls, rootItems, rootButtons, index, priorSelected, operation)) return false;
+            controls.SetShowFocusCues(showFocusCues);
             opened = ChildOpeningCurrent(version, root, controls, parentControls, rootItems, rootButtons, index, priorSelected, operation);
             if (opened)
             {
@@ -1390,10 +1409,10 @@ internal sealed class ContextMenuSession : IDisposable
         if (operation is null) return false;
         bool hostCurrent = IsHostCurrent(operation);
         if (!ReferenceEquals(_controls, controls) || _sessionVersion != sessionVersion || !stillOwnsOverlay() || !hostCurrent) return false;
-        using (controls.Capture()) { }
+        using (controls.CapturePopup(content)) { }
         if (_childControls is { } capturedChild)
         {
-            using (capturedChild.Capture()) { }
+            using (capturedChild.CapturePopup(content)) { }
             if (!ReferenceEquals(_childControls, capturedChild) || !stillOwnsOverlay()) return false;
         }
         if (!ReferenceEquals(_controls, controls) || _sessionVersion != sessionVersion || !stillOwnsOverlay()) return false;
@@ -1415,6 +1434,8 @@ internal sealed class ContextMenuSession : IDisposable
         if (!IsOpen) return new(MenuRoute.ContinueContent);
         if (!facts.KeyboardFocused || facts.NativeGestureActive || !facts.MainCoordinatorCurrent)
             return new(MenuRoute.Consumed);
+        SetInputCueModality(show: true);
+        if (_disposed || !IsOpen) return new(MenuRoute.Consumed);
         if (_childControls is not null && !repeat && key is (MenuKeyInput.Left or MenuKeyInput.Escape))
         {
             CloseSubmenu(restoreParentFocus: true);
@@ -1525,6 +1546,8 @@ internal sealed class ContextMenuSession : IDisposable
         if (!IsOpen) return new(MenuRoute.ContinueContent);
         OverlayHostFacts facts = context.ReadHostFacts();
         if (!facts.HostAlive || !facts.AcceptingInput || !facts.MainCoordinatorCurrent) return new(MenuRoute.Consumed);
+        SetInputCueModality(show: false);
+        if (_disposed || !IsOpen) return new(MenuRoute.Consumed);
         ControlCoordinator? controls = _childControls is not null && _childBounds.Contains(x, y) ? _childControls : _controls;
         if (Contains(x, y))
         {
@@ -1872,11 +1895,16 @@ internal sealed class ContextMenuSession : IDisposable
     private void CloseSubmenu(bool restoreParentFocus)
     {
         ControlCoordinator? childControls = _childControls;
+        ControlCoordinator? parentControls = _controls;
         UiRoot? childRoot = _childRoot;
         if (childControls is null && childRoot is null) return;
+        bool showFocusCues = childControls?.ShowFocusCues ?? false;
         if (ReferenceEquals(_pressedPane, childControls) && _pressedButton is { Kind: MenuPointerButtonKind.Left } pressed)
             _consumedReleases.Add(pressed);
         RetireChildPane(childRoot, childControls);
+        _mainCoordinator?.SetShowFocusCues(showFocusCues);
+        if (ReferenceEquals(_controls, parentControls))
+            parentControls?.SetShowFocusCues(showFocusCues);
         if (restoreParentFocus && _selected >= 0 && _controls is { } parent && (uint)_selected < (uint)_buttons.Length)
         {
             Control[] buttons = _buttons;
@@ -1943,14 +1971,15 @@ internal sealed class ContextMenuSession : IDisposable
         if (_busy && !_opening) return null;
         ControlCoordinator? parent = _controls;
         ControlCoordinator? child = _childControls;
-        if (parent is null) return null;
+        if (parent is null || _operation is not { } operation) return null;
         long version = _sessionVersion;
-        ControlFrame? parentFrame = parent.Capture();
+        LogicalBounds content = operation.ContentBounds;
+        ControlFrame? parentFrame = parent.CapturePopup(content);
         if (parentFrame is null || !ReferenceEquals(_controls, parent) || !ReferenceEquals(_childControls, child) || _sessionVersion != version)
         { parentFrame?.Dispose(); return null; }
         if (child is null) return parentFrame;
         ControlFrame? childFrame;
-        try { childFrame = child.Capture(); }
+        try { childFrame = child.CapturePopup(content); }
         catch { parentFrame.Dispose(); throw; }
         if (childFrame is null || !ReferenceEquals(_controls, parent) || !ReferenceEquals(_childControls, child) || _sessionVersion != version)
         {

@@ -11,6 +11,41 @@ namespace Gubb.Tests;
 public sealed class ControlCoordinatorFocusAndSliderCoverageTests
 {
     [Test]
+    public void FocusVisibleTracksPointerAndKeyboardModalityWhenFocusStaysOnOneTarget()
+    {
+        var root = new UiRoot();
+        Button button = FocusButton();
+        root.AddChild(button);
+        using var coordinator = CreateCoordinator(root, 100, 40);
+        coordinator.SetKeyboardFocus(true);
+        Assert.That(coordinator.SetKeyboardTarget(button), Is.True);
+        Assert.That(button.IsFocused, Is.True);
+        Assert.That(button.IsFocusVisible, Is.True);
+
+        Assert.That(coordinator.PointerPressed(10, 10), Is.True);
+        Assert.That(button.IsFocused, Is.True, "Pressing the already focused target must keep actual focus.");
+        Assert.That(button.IsFocusVisible, Is.False, "Pointer input hides the navigation cue without changing focus.");
+        coordinator.PointerMoved(11, 10);
+        Assert.That(button.IsFocusVisible, Is.False, "Pointer movement does not change input modality.");
+        coordinator.PointerReleased(11, 10);
+
+        Assert.That(coordinator.HandleFocusedKey(EditorKey.SelectAll, false, false, false, false, false, false), Is.False);
+        Assert.That(button.IsFocusVisible, Is.False, "SelectAll does not act as keyboard navigation or activation.");
+
+        coordinator.SpacePressed(isRepeat: false);
+        Assert.That(button.IsFocused, Is.True);
+        Assert.That(button.IsFocusVisible, Is.True, "Space activation reveals the cue without changing focus.");
+        coordinator.SpaceReleased();
+
+        Assert.That(coordinator.PointerPressed(10, 10), Is.True);
+        Assert.That(button.IsFocusVisible, Is.False, "A repeated press on the same focused target hides the cue again.");
+        coordinator.PointerReleased(10, 10);
+        Assert.That(coordinator.KeyboardNavigationKeyPressed(EditorKey.Tab, false, false, false, false, false), Is.True);
+        Assert.That(button.IsFocused, Is.True, "A one-item Tab traversal may stay on the same control.");
+        Assert.That(button.IsFocusVisible, Is.True, "Keyboard traversal restores the cue even when focus stays put.");
+    }
+
+    [Test]
     public void TabAndShiftTabTraverseFocusablesInRetainedTreeOrder()
     {
         var root = new UiRoot();

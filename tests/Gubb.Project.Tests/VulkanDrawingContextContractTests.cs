@@ -376,7 +376,7 @@ public sealed class VulkanDrawingContextContractTests
         LogicalBounds bounds = new(10, 10, 20, 20);
         var decoration = new CapturedBoxDecoration(new RgbaColor(255, 255, 255, 255),
             new(0, null), new(0, null), new(0, null), new(0, null),
-            Shadow: new BoxShadow(0, 6, 8, 0, new RgbaColor(0, 0, 0, 128)));
+            Shadow: new BoxShadowList(new BoxShadow(0, 6, 8, 0, new RgbaColor(0, 0, 0, 128))));
         using var frame = new ControlFrame([
             new CapturedControl(null, bounds, default, decoration, false, viewport)
         ]);

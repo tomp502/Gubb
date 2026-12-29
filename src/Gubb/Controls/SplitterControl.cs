@@ -6,6 +6,7 @@ namespace Gubb.Controls;
 
 internal sealed class SplitterControl : Control
 {
+    internal override bool CanDrawFocusOutline => true;
     internal override bool AddFrameworkStyleContribution(UiElement element, StyleResolver.FrameworkStyleContribution contribution)
     {
         if (!ReferenceEquals(element, this)) return false;

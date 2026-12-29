@@ -983,12 +983,19 @@ public sealed partial class UiWindow
     private object? _nativePointerCaptureOwner;
     private long _nativePointerCaptureGeneration;
 
-    internal bool HandleMenuBarAccess(bool repeat) => _menuBarRegistrationToken?.HandleAccess(repeat) ?? false;
+    internal bool HandleMenuBarAccess(bool repeat)
+    {
+        bool handled = _menuBarRegistrationToken?.HandleAccess(repeat) ?? false;
+        if (handled) _coordinator?.SetShowFocusCues(show: true);
+        return handled;
+    }
 
     internal bool HandleMenuBarModeKey(MenuKeyInput key, bool repeat, UiKeyModifiers modifiers)
     {
         if (_menuKeyDebt is not null && key is (MenuKeyInput.Enter or MenuKeyInput.Down or MenuKeyInput.Space)) return true;
-        return _menuBarRegistrationToken?.HandleModeKey(key, repeat, modifiers) ?? false;
+        bool handled = _menuBarRegistrationToken?.HandleModeKey(key, repeat, modifiers) ?? false;
+        if (handled) _coordinator?.SetShowFocusCues(show: true);
+        return handled;
     }
 
     private void ObserveMenuBarState()

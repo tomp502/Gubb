@@ -60,6 +60,8 @@ internal static class GradientPainter
     {
         double height = bounds.Height;
         if (height <= 0 || contour is { IsEmpty: true }) return;
+        if (contour is null && radius > 0)
+            contour = RoundedBoxPainter.CreateOuterContour(bounds, new BorderRadii(radius), roundedCorners);
 
         double boundedHeight = Math.Min(height, MaximumBands);
         int bands = Math.Min(MaximumBands, Math.Max(1, (int)Math.Ceiling(boundedHeight)));
@@ -82,26 +84,99 @@ internal static class GradientPainter
                     : bandBottom;
 
                 double centre = (top + next) * .5;
-                LogicalBounds bandBounds = GetBandBounds(bounds, radius, roundedCorners, centre, top, next, contour);
-                if (clip is { } area)
-                    bandBounds = bandBounds.Intersect(area);
-
-                if (bandBounds.Width <= 0 || bandBounds.Height <= 0)
-                {
-                    top = next;
-                    continue;
-                }
-
                 RgbaColor colour = Sample(gradient.Stops, centre / height, ref sampleStopIndex);
-                context.FillRectangle(bandBounds, colour);
+                if (contour is { IsRounded: true } activeContour &&
+                    context.PixelScale is > 0 and var scale && double.IsFinite(scale))
+                    FillRoundedBand(context, activeContour, bounds, top, next, colour, scale, clip);
+                else
+                {
+                    LogicalBounds bandBounds = GetBandBounds(bounds, centre, top, next, contour);
+                    if (clip is { } area) bandBounds = bandBounds.Intersect(area);
+                    if (bandBounds.Width > 0 && bandBounds.Height > 0)
+                        context.FillRectangle(bandBounds, colour);
+                }
 
                 top = next;
             }
         }
     }
 
-    private static LogicalBounds GetBandBounds(LogicalBounds bounds, double radius, RoundedCorners roundedCorners,
-        double centre, double top, double next, RoundedBoxContour? contour)
+    private static void FillRoundedBand(IControlDrawingContext context, RoundedBoxContour contour,
+        LogicalBounds bounds, double top, double bottom, RgbaColor colour, double scale, LogicalBounds? clip)
+    {
+        double topCurveEnd = Math.Max(contour.TopLeft.Vertical, contour.TopRight.Vertical);
+        double bottomCurveStart = bounds.Height - Math.Max(contour.BottomLeft.Vertical, contour.BottomRight.Vertical);
+        double topEnd = Math.Clamp(topCurveEnd, top, bottom);
+        double bottomStart = Math.Clamp(bottomCurveStart, topEnd, bottom);
+
+        FillRoundedBandRows(context, contour, bounds, top, topEnd, colour, scale, clip);
+
+        if (bottomStart > topEnd &&
+            contour.TryGetHorizontalSpan(bounds.Y + (topEnd + bottomStart) / 2,
+                out double left, out double right))
+        {
+            LogicalBounds fill = new(left, bounds.Y + topEnd, right - left, bottomStart - topEnd);
+            if (clip is { } area) fill = fill.Intersect(area);
+            if (fill.Width > 0 && fill.Height > 0)
+                context.FillRectangle(fill, colour);
+        }
+
+        FillRoundedBandRows(context, contour, bounds, bottomStart, bottom, colour, scale, clip);
+    }
+
+    private static void FillRoundedBandRows(IControlDrawingContext context, RoundedBoxContour contour,
+        LogicalBounds bounds, double top, double bottom, RgbaColor colour, double scale, LogicalBounds? clip)
+    {
+        double fillTop = bounds.Y + top;
+        double fillBottom = bounds.Y + bottom;
+        if (clip is { } area)
+        {
+            fillTop = Math.Max(fillTop, area.Y);
+            fillBottom = Math.Min(fillBottom, area.Bottom);
+        }
+        if (fillBottom <= fillTop) return;
+
+        LogicalBounds visibleBounds = context.GetVisiblePixelBounds(new LogicalBounds(bounds.X,
+            fillTop, bounds.Width, fillBottom - fillTop));
+        if (clip is { } clipArea) visibleBounds = visibleBounds.Intersect(clipArea);
+        if (visibleBounds.Width <= 0 || visibleBounds.Height <= 0) return;
+        fillTop = Math.Max(fillTop, visibleBounds.Y);
+        fillBottom = Math.Min(fillBottom, visibleBounds.Bottom);
+        if (fillBottom <= fillTop) return;
+
+        int firstRow = (int)Math.Floor((fillTop - visibleBounds.Y) * scale);
+        int lastRow = (int)Math.Ceiling((fillBottom - visibleBounds.Y) * scale);
+        Span<double> leftEdges = stackalloc double[4];
+        Span<double> rightEdges = stackalloc double[4];
+        for (int row = firstRow; row < lastRow; row++)
+        {
+            double rowOrigin = visibleBounds.Y + row / scale;
+            double rowTop = Math.Max(fillTop, rowOrigin);
+            double rowBottom = Math.Min(fillBottom, rowOrigin + 1 / scale);
+            if (rowBottom <= rowTop) continue;
+
+            for (int sample = 0; sample < 4; sample++)
+            {
+                double y = rowTop + (rowBottom - rowTop) * (sample + .5) / 4;
+                if (!TryGetVisibleHorizontalSpan(contour, visibleBounds, y,
+                        out double left, out double right))
+                {
+                    leftEdges[sample] = double.PositiveInfinity;
+                    rightEdges[sample] = double.NegativeInfinity;
+                    continue;
+                }
+
+                leftEdges[sample] = (left - visibleBounds.X) * scale;
+                rightEdges[sample] = (right - visibleBounds.X) * scale;
+            }
+
+            RoundedBoxPainter.FillHorizontalSpan(context, rowTop, rowBottom - rowTop, scale,
+                colour, leftEdges, rightEdges, visibleBounds, visibleBounds.X, requireEverySample: true);
+        }
+    }
+
+    private static LogicalBounds GetBandBounds(LogicalBounds bounds, double centre, double top,
+        double next, RoundedBoxContour? contour)
     {
         if (contour is { } activeContour)
         {
@@ -110,36 +185,7 @@ internal static class GradientPainter
 
             return default;
         }
-
-        if (roundedCorners == RoundedCorners.All)
-        {
-            double inset = radius > 0 ? CornerInset(radius, Math.Min(centre, bounds.Height - centre)) : 0;
-            return new LogicalBounds(bounds.X + inset, bounds.Y + top,
-                Math.Max(0, bounds.Width - 2 * inset), next - top);
-        }
-
-        GetCornerInsets(radius, roundedCorners, centre, bounds.Height, out double leftInset, out double rightInset);
-        return new LogicalBounds(bounds.X + leftInset, bounds.Y + top,
-            Math.Max(0, bounds.Width - leftInset - rightInset), next - top);
-    }
-
-    private static void GetCornerInsets(double radius, RoundedCorners roundedCorners, double centre,
-        double height, out double leftInset, out double rightInset)
-    {
-        if (radius <= 0)
-        {
-            leftInset = rightInset = 0;
-            return;
-        }
-
-        double topInset = roundedCorners.HasFlag(RoundedCorners.TopLeft) ? CornerInset(radius, centre) : 0;
-        double bottomInset = roundedCorners.HasFlag(RoundedCorners.BottomLeft)
-            ? CornerInset(radius, height - centre) : 0;
-        double rightTopInset = roundedCorners.HasFlag(RoundedCorners.TopRight) ? CornerInset(radius, centre) : 0;
-        double rightBottomInset = roundedCorners.HasFlag(RoundedCorners.BottomRight)
-            ? CornerInset(radius, height - centre) : 0;
-        leftInset = Math.Max(topInset, bottomInset);
-        rightInset = Math.Max(rightTopInset, rightBottomInset);
+        return new LogicalBounds(bounds.X, bounds.Y + top, bounds.Width, next - top);
     }
 
     private static void DrawRaster(IControlDrawingContext context, CssGradient gradient,
@@ -156,6 +202,8 @@ internal static class GradientPainter
 
         GradientGeometry geometry = new(gradient, anchor);
         bool cacheable = visibleWidth <= TileSize && visibleHeight <= TileSize;
+        Span<double> leftEdges = stackalloc double[4];
+        Span<double> rightEdges = stackalloc double[4];
         for (long tileY = 0; tileY < visibleHeight; tileY += TileSize)
         for (long tileX = 0; tileX < visibleWidth; tileX += TileSize)
         {
@@ -182,22 +230,80 @@ internal static class GradientPainter
             for (int row = 0; row < tileHeight; row++)
             {
                 double sampleY = visibleBounds.Y + (tileY + row + .5) / scale;
-                if (!TryGetVisibleHorizontalSpan(contour, visibleBounds, sampleY, out double left, out double right))
-                    continue;
+                int fullStart = 0;
+                int fullEnd = 0;
+                int edgeStart = 0;
+                int edgeEnd = 0;
+                double squareLeft = 0;
+                double squareRight = 0;
+                bool hasRoundedSpan = false;
+                if (contour.IsRounded)
+                {
+                    double rowTop = visibleBounds.Y + (tileY + row) / scale;
+                    double rowBottom = rowTop + 1 / scale;
+                    double topCurveEnd = contour.Bounds.Y +
+                        Math.Max(contour.TopLeft.Vertical, contour.TopRight.Vertical);
+                    double bottomCurveStart = contour.Bounds.Bottom -
+                        Math.Max(contour.BottomLeft.Vertical, contour.BottomRight.Vertical);
+                    bool straightRow = rowTop >= topCurveEnd && rowBottom <= bottomCurveStart;
+
+                    if (straightRow && TryGetVisibleHorizontalSpan(contour, visibleBounds, sampleY,
+                            out double left, out double right))
+                    {
+                        leftEdges.Fill((left - visibleBounds.X) * scale);
+                        rightEdges.Fill((right - visibleBounds.X) * scale);
+                    }
+                    else
+                    {
+                        for (int sample = 0; sample < 4; sample++)
+                        {
+                            double coverageY = rowTop + (sample + .5) / (4 * scale);
+                            if (!TryGetVisibleHorizontalSpan(contour, visibleBounds, coverageY,
+                                    out double sampleLeft, out double sampleRight))
+                            {
+                                leftEdges[sample] = double.PositiveInfinity;
+                                rightEdges[sample] = double.NegativeInfinity;
+                                continue;
+                            }
+
+                            leftEdges[sample] = (sampleLeft - visibleBounds.X) * scale;
+                            rightEdges[sample] = (sampleRight - visibleBounds.X) * scale;
+                        }
+                    }
+
+                    hasRoundedSpan = RoundedBoxPainter.TryGetHorizontalSpanExtents(leftEdges, rightEdges,
+                        out edgeStart, out edgeEnd, out fullStart, out fullEnd, requireEverySample: true);
+                    if (!hasRoundedSpan) continue;
+                }
+                else if (!TryGetVisibleHorizontalSpan(contour, visibleBounds, sampleY,
+                             out squareLeft, out squareRight)) continue;
 
                 for (int column = 0; column < tileWidth; column++)
                 {
                     double sampleX = visibleBounds.X + (tileX + column + .5) / scale;
-                    if (sampleX < left || sampleX >= right) continue;
+                    int devicePixelX = (int)tileX + column;
+                    double coverage;
+                    if (hasRoundedSpan)
+                    {
+                        if (devicePixelX >= fullStart && devicePixelX < fullEnd)
+                            coverage = 1;
+                        else if (devicePixelX >= edgeStart && devicePixelX < edgeEnd)
+                            coverage = RoundedBoxPainter.HorizontalCoverage(devicePixelX, leftEdges, rightEdges);
+                        else continue;
+                    }
+                    else if (sampleX < squareLeft || sampleX >= squareRight) continue;
+                    else coverage = 1;
+                    if (coverage <= 0) continue;
 
                     RgbaColor colour = Sample(gradient.Stops, geometry.Position(sampleX, sampleY));
-                    if (colour.A == 0) continue;
+                    byte alpha = (byte)Math.Round(colour.A * coverage);
+                    if (alpha == 0) continue;
 
                     int pixel = (row * tileWidth + column) * 4;
                     pixels[pixel] = colour.R;
                     pixels[pixel + 1] = colour.G;
                     pixels[pixel + 2] = colour.B;
-                    pixels[pixel + 3] = colour.A;
+                    pixels[pixel + 3] = alpha;
                     hasVisiblePixels = true;
                 }
             }

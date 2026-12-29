@@ -7,6 +7,12 @@ namespace Gubb.Hosting;
 
 public sealed partial class UiWindow
 {
+    private void SetPopupInputCueModality(bool show)
+    {
+        _coordinator?.SetShowFocusCues(show);
+        _popupSession?.Controls?.SetShowFocusCues(show);
+    }
+
     private AnchoredPopupSession? ActivePublicPopup =>
         _popupSession is AnchoredPopupSession { IsModal: true } session ? session : null;
 
@@ -408,6 +414,9 @@ public sealed partial class UiWindow
                 AbandonPopupActivation(session);
                 throw;
             }
+            if (result == PopupOpenResult.Opened && ReferenceEquals(_popupSession, session) &&
+                ReferenceEquals(_coordinator, coordinator) && session.Controls is { } popupCoordinator)
+                popupCoordinator.SetShowFocusCues(coordinator.ShowFocusCues);
             if (result != PopupOpenResult.Opened) AbandonPopupActivation(session);
         }
         finally
@@ -444,6 +453,8 @@ public sealed partial class UiWindow
         if (session?.IsModal == true)
         {
             if (_state != UiWindowState.Open || _interactionsStopped || _coordinator is null || _geometry is null) return true;
+            SetPopupInputCueModality(show: true);
+            if (!ReferenceEquals(_popupSession, session)) return true;
             long captureGeneration = _nativePointerCaptureGeneration;
             PopupRouteResult route = session.RouteKey(CreatePopupOperationContext(session), key, repeat,
                 (modifiers & UiKeyModifiers.Shift) != 0, (modifiers & UiKeyModifiers.Control) != 0,
@@ -553,6 +564,11 @@ public sealed partial class UiWindow
         }
         if (session?.IsModal != true) return capturedOwner is not null;
         if (_state != UiWindowState.Open || _interactionsStopped) return true;
+        if (input == PopupPointerEvent.Press)
+        {
+            SetPopupInputCueModality(show: false);
+            if (!ReferenceEquals(_popupSession, session)) return true;
+        }
         bool canContinueNativeInput = input == PopupPointerEvent.Press && _nativePointerCaptureOwner is null &&
             !session.HasConsumedReleases && !session.HasTrackedPointerPress;
         PopupRouteResult route = session.RoutePointer(CreatePopupOperationContext(session), input, button, x, y,

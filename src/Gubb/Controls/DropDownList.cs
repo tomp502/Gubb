@@ -1012,7 +1012,7 @@ public class DropDownList : Control
                     new(1, EffectiveBorderColour(LayoutProperties.BorderTopColor, foreground)),
                     new(1, EffectiveBorderColour(LayoutProperties.BorderBottomColor, foreground)), radii);
             }
-            if (context.HasFocus && TryGetEffectiveStyle(StyleProperties.Outline, out EffectiveStyle<OutlineStyle?> outline))
+            if (IsFocused && TryGetEffectiveStyle(StyleProperties.Outline, out EffectiveStyle<OutlineStyle?> outline))
             {
                 if (outline.Value is { Width: > 0 } focus)
                 {
@@ -1021,14 +1021,14 @@ public class DropDownList : Control
                         new(focus.Width, focusColour), new(focus.Width, focusColour),
                         new(focus.Width, focusColour), new(focus.Width, focusColour), radii);
                 }
-                else if (outline.Value is null && outline.Source.Origin == StyleOrigin.Initial)
+                else if (IsFocusVisible && outline.Value is null && outline.Source.Origin == StyleOrigin.Initial)
                 {
                     RgbaColor focusColour = FrameworkStyleDefaults.FocusMarkColorFor(this);
                     directBorder = new CapturedBoxDecoration(null,
                         new(1, focusColour), new(1, focusColour), new(1, focusColour), new(1, focusColour), radii);
                 }
             }
-            else if (context.HasFocus)
+            else if (IsFocusVisible)
             {
                 RgbaColor focusColour = FrameworkStyleDefaults.FocusMarkColorFor(this);
                 directBorder = new CapturedBoxDecoration(null,

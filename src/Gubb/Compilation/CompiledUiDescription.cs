@@ -631,7 +631,8 @@ public sealed class CompiledUiRegistry
         "visibility" => (CompiledValueKind.String, typeof(VisibilityMode)),
         "aspect-ratio" => (CompiledValueKind.String, typeof(double?)),
         "appearance" => (CompiledValueKind.String, typeof(ControlAppearance)),
-        "box-shadow" => (CompiledValueKind.String, typeof(BoxShadow?)),
+        "box-shadow" => (CompiledValueKind.String, typeof(BoxShadowList)),
+        "-gubb-progress-fill-shadow" or "-gubb-progress-overlay-shadow" => (CompiledValueKind.String, typeof(BoxShadowList)),
         "outline" => (CompiledValueKind.String, typeof(OutlineStyle?)),
         "position" => (CompiledValueKind.String, typeof(PositionMode)),
         "order" => (CompiledValueKind.String, typeof(int)),
@@ -1565,6 +1566,18 @@ public sealed class CompiledUiRegistry
                 try { return CssSelectedValueParser.ParseBackgroundImageCanonical((string)v.Value!); }
                 catch (FormatException error) { throw new InvalidDataException("The compiled progress fill image is invalid.", error); }
             });
+        registry.RegisterStyleProperty(StyleProperties.ProgressFillShadow.Name, StyleProperties.ProgressFillShadow,
+            CompiledValueKind.String, static v =>
+            {
+                try { return CssSelectedValueParser.ParseProgressInsetShadows((string)v.Value!); }
+                catch (FormatException error) { throw new InvalidDataException("The compiled progress fill shadow is invalid.", error); }
+            });
+        registry.RegisterStyleProperty(StyleProperties.ProgressOverlayShadow.Name, StyleProperties.ProgressOverlayShadow,
+            CompiledValueKind.String, static v =>
+            {
+                try { return CssSelectedValueParser.ParseProgressInsetShadows((string)v.Value!); }
+                catch (FormatException error) { throw new InvalidDataException("The compiled progress overlay shadow is invalid.", error); }
+            });
         registry.RegisterStyleProperty(StyleProperties.MenuCheckColor.Name, StyleProperties.MenuCheckColor, CompiledValueKind.NullableRgbColor,
             static v => (RgbColor?)v.Value);
         registry.RegisterStyleProperty(StyleProperties.CompiledRangeFace.Name, StyleProperties.CompiledRangeFace,
@@ -1750,7 +1763,7 @@ public sealed class CompiledUiRegistry
             static v => string.IsNullOrEmpty((string)v.Value!) ? (BackgroundColorKeyframeAnimation?)null :
                 BackgroundColorKeyframeAnimation.ParseCanonical((string)v.Value!));
         registry.RegisterStyleProperty("box-shadow", StyleProperties.BoxShadow, CompiledValueKind.String,
-            static v => BoxShadow.Parse((string)v.Value!));
+            static v => BoxShadowList.Parse((string)v.Value!));
         registry.RegisterStyleProperty("outline", StyleProperties.Outline, CompiledValueKind.String,
             static v =>
             {

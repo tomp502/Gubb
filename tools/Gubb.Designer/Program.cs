@@ -9685,7 +9685,8 @@ internal static partial class Program
             "filter" or "backdrop-filter" => (string)declaration.Value.Value!,
             "transition" => (string)declaration.Value.Value!,
             "-gubb-background-animation" => throw new InvalidDataException("Finite CSS animations preserve authored source and cannot be written from compiled styles."),
-            "box-shadow" => BoxShadow.Parse((string)declaration.Value.Value!)?.ToString() ?? "none",
+            "box-shadow" or "-gubb-progress-fill-shadow" or "-gubb-progress-overlay-shadow" =>
+                BoxShadowList.Parse((string)declaration.Value.Value!)?.ToString() ?? "none",
             "outline" => CssSelectedValueParser.ParseOutline((string)declaration.Value.Value!)?.ToString() ?? "none",
             "position" or "top" or "right" or "bottom" or "left" => (string)declaration.Value.Value!,
             "order" => int.Parse((string)declaration.Value.Value!, CultureInfo.InvariantCulture).ToString(CultureInfo.InvariantCulture),

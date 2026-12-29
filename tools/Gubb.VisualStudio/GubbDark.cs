@@ -8,16 +8,16 @@ namespace Gubb.VisualStudio;
 internal static class GubbDark
 {
     // WPF bridge for the Gubb Dark values in src/Gubb/Themes/Assets/GubbDark.html.
-    public static readonly Brush SurfaceBrush = BrushFor("#202124");
-    public static readonly Brush TextBrush = BrushFor("#f1f3f4");
-    public static readonly Brush ButtonBrush = BrushFor("#303238");
-    public static readonly Brush ButtonFaceBrush = BrushFor("#3b414d");
-    public static readonly Brush EdgeBrush = BrushFor("#555a64");
-    public static readonly Brush SplitterBrush = BrushFor("#30343c");
-    public static readonly Brush FocusBrush = BrushFor("#60a5fa");
-    private static readonly Brush HoverBrush = BrushFor("#343d4b");
-    private static readonly Brush PressedBrush = BrushFor("#26364d");
-    private static readonly Brush DisabledTextBrush = BrushFor("#858b96");
+    public static readonly Brush SurfaceBrush = BrushFor("#111e2b");
+    public static readonly Brush TextBrush = BrushFor("#e7f0f7");
+    public static readonly Brush ButtonBrush = BrushFor("#263c50");
+    public static readonly Brush ButtonFaceBrush = BrushFor("#2d4960");
+    public static readonly Brush EdgeBrush = BrushFor("#496980");
+    public static readonly Brush SplitterBrush = BrushFor("#23394c");
+    public static readonly Brush FocusBrush = BrushFor("#e9b99e");
+    private static readonly Brush HoverBrush = BrushFor("#3a5c73");
+    private static readonly Brush PressedBrush = BrushFor("#20384b");
+    private static readonly Brush DisabledTextBrush = BrushFor("#8197a8");
     private static readonly Style ButtonStyle = CreateButtonStyleCore();
     private static readonly Style ResizeThumbStyle = CreateResizeThumbStyleCore();
 

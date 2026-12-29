@@ -1199,13 +1199,13 @@ internal sealed record PreviewDrawing(ControlFrame Frame, LogicalBounds Viewport
 
 internal readonly record struct CapturedBorderEdge(double Width, RgbaColor? Colour);
 internal sealed record CapturedBoxDecoration(RgbaColor? Background, CapturedBorderEdge Left, CapturedBorderEdge Right,
-    CapturedBorderEdge Top, CapturedBorderEdge Bottom, BorderRadii Radii, BoxShadow? Shadow = null,
+    CapturedBorderEdge Top, CapturedBorderEdge Bottom, BorderRadii Radii, BoxShadowList? Shadow = null,
     CssGradient? BackgroundImage = null,
     GradientPainter.RoundedCorners RoundedCorners = GradientPainter.RoundedCorners.All,
     LogicalBounds? TopBorderOpening = null, bool AlignRoundedContourToPixels = false)
 {
     internal CapturedBoxDecoration(RgbaColor? Background, CapturedBorderEdge Left, CapturedBorderEdge Right,
-        CapturedBorderEdge Top, CapturedBorderEdge Bottom, double Radius = 0, BoxShadow? Shadow = null,
+        CapturedBorderEdge Top, CapturedBorderEdge Bottom, double Radius = 0, BoxShadowList? Shadow = null,
         CssGradient? BackgroundImage = null,
         GradientPainter.RoundedCorners RoundedCorners = GradientPainter.RoundedCorners.All,
         LogicalBounds? TopBorderOpening = null, bool AlignRoundedContourToPixels = false)
@@ -1640,15 +1640,14 @@ internal sealed class ControlFrame : ICapturedDrawingFrame
                     : control.Bounds;
                 if (decorationBounds.Width > 0 && decorationBounds.Height > 0)
                 {
-                    if (decoration.Shadow is { Inset: false })
-                        DrawShadow(drawingContext, decorationBounds, decoration, control.Clip, drawViewport);
+                    if (decoration.Shadow is { } shadows && shadows.Any(shadow => !shadow.Inset))
+                        DrawShadow(drawingContext, decorationBounds, decoration, control.Clip, drawViewport, inset: false);
                     using (BeginScope(drawingContext, decorationBounds, control.Clip))
                         DrawDecoration(drawingContext, new LogicalBounds(0, 0, decorationBounds.Width, decorationBounds.Height),
                             decoration);
-                    if (decoration.Shadow is { Inset: true } shadow &&
-                        !(shadow.OffsetX == 0 && shadow.OffsetY == 0 && shadow.Blur == 0 &&
-                            shadow.Colour.A == byte.MaxValue && shadow.Spread >= 0))
-                        DrawShadow(drawingContext, decorationBounds, decoration, control.Clip, drawViewport);
+                    if (decoration.Shadow is { } insetShadows && insetShadows.Any(shadow => shadow.Inset) &&
+                        !BoxShadowPainter.TryGetSingleHardInset(insetShadows, out _))
+                        DrawShadow(drawingContext, decorationBounds, decoration, control.Clip, drawViewport, inset: true);
                 }
             }
             if (control.Drawing is { } drawing)
@@ -1731,13 +1730,13 @@ internal sealed class ControlFrame : ICapturedDrawingFrame
     }
 
     private static void DrawShadow(IControlDrawingContext context, LogicalBounds bounds,
-        CapturedBoxDecoration decoration, LogicalBounds controlClip, LogicalBounds viewport)
+        CapturedBoxDecoration decoration, LogicalBounds controlClip, LogicalBounds viewport, bool inset)
     {
         LogicalBounds clip = controlClip.Intersect(viewport);
-        LogicalBounds shadowScope = BoxShadowPainter.InkBounds(bounds, decoration).Intersect(clip);
+        LogicalBounds shadowScope = BoxShadowPainter.InkBounds(bounds, decoration.Shadow, inset).Intersect(clip);
         if (shadowScope.Width <= 0 || shadowScope.Height <= 0) return;
         using (BeginScope(context, shadowScope, clip))
-            BoxShadowPainter.Draw(context, bounds, decoration, clip, shadowScope.X, shadowScope.Y);
+            BoxShadowPainter.Draw(context, bounds, decoration, clip, inset, shadowScope.X, shadowScope.Y);
     }
 
     internal static void DrawDecoration(IControlDrawingContext context, LogicalBounds bounds,
@@ -1749,8 +1748,7 @@ internal sealed class ControlFrame : ICapturedDrawingFrame
             (decoration.RoundedCorners != GradientPainter.RoundedCorners.All ||
              HasTranslucentBorder(decoration) ||
             (decoration.Left != decoration.Right || decoration.Left != decoration.Top ||
-             decoration.Left != decoration.Bottom || decoration.Shadow is { Inset: true, Spread: > 0,
-                 OffsetX: 0, OffsetY: 0, Blur: 0, Colour.A: byte.MaxValue })))
+             decoration.Left != decoration.Bottom || BoxShadowPainter.TryGetSingleHardInset(decoration.Shadow, out _))))
         {
             double? pixelScale = decoration.TopBorderOpening is null &&
                 (decoration.AlignRoundedContourToPixels || !decoration.Radii.IsUniform)
@@ -1803,8 +1801,8 @@ internal sealed class ControlFrame : ICapturedDrawingFrame
 
         // An inset shadow starts at the padding edge and paints above the background, below content.
         double innerWidth = Math.Max(0, width - left - right);
-        if (decoration.Shadow is not { Inset: true, OffsetX: 0, OffsetY: 0, Blur: 0, Spread: > 0,
-            Colour.A: byte.MaxValue } shadow || innerWidth == 0 || middleHeight == 0) return;
+        if (!BoxShadowPainter.TryGetSingleHardInset(decoration.Shadow, out BoxShadow shadow) ||
+            innerWidth == 0 || middleHeight == 0) return;
         double shadowTop = Math.Min(middleHeight, shadow.Spread);
         double shadowBottom = Math.Min(middleHeight - shadowTop, shadow.Spread);
         double shadowLeft = Math.Min(innerWidth, shadow.Spread);

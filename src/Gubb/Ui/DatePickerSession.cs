@@ -247,6 +247,8 @@ internal sealed class DatePickerSession : IPopupSession
             OverlayHostFacts facts = context.ReadHostFacts();
             if (!facts.KeyboardFocused || facts.NativeGestureActive || !facts.MainCoordinatorCurrent || facts.NativeInputBlocked)
                 return new(PopupRoute.Consumed);
+            _controls?.SetShowFocusCues(show: true);
+            if (_disposed || _controls is null) return new(PopupRoute.Consumed);
             if (key == PopupKey.Escape && !repeat)
             {
                 if (!shift && !control && !alt && !super && _calendar is { } calendar && calendar.TryGoBack())

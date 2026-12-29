@@ -727,7 +727,7 @@ public sealed class PopupSessionTests
     }
 
     [Test]
-    public void GubbDarkModernSelectedMenuRowKeepsRoundedSheenAndCheckArtwork()
+    public void GubbDarkSelectedMenuRowUsesSteelSelectionAndKeepsCheckArtwork()
     {
         MenuAction[] actions =
         [
@@ -735,7 +735,7 @@ public sealed class PopupSessionTests
             new MenuAction("Ordinary", true, static () => { }),
             new MenuAction("Unavailable", false, static () => { })
         ];
-        using var fixture = new MenuHarness(actions, themes: [SuppliedThemes.GubbDarkModern]);
+        using var fixture = new MenuHarness(actions, themes: [SuppliedThemes.GubbDark]);
 
         Assert.That(fixture.Session.TryOpen(fixture.Context()), Is.EqualTo(MenuOpenResult.Opened));
         Assert.That(fixture.Session.Observe(fixture.Context()), Is.True);
@@ -762,12 +762,19 @@ public sealed class PopupSessionTests
         (CapturedControl Entry, CapturedBoxDecoration Decoration) disabled = Row("Unavailable");
         Assert.That(((Button)selected.Entry.Origin!).HasClass("menu-selected"), Is.True);
         Assert.That(((Button)selected.Entry.Origin!).CheckState, Is.True);
+        Assert.That(selected.Decoration.Background, Is.EqualTo(new RgbaColor(53, 83, 106, 255)),
+            "The selected row under the pointer uses the lighter steel hover face.");
         Assert.That(((Button)disabled.Entry.Origin!).IsEnabled, Is.False);
-        Assert.That(selected.Decoration.Radius, Is.EqualTo(4));
-        Assert.That(selected.Decoration.BackgroundImage, Is.Not.Null,
-            "The selected Modern row keeps its translucent sheen over the captured face.");
+        Assert.That(selected.Decoration.Radius, Is.EqualTo(3));
+        Assert.That(selected.Decoration.BackgroundImage, Is.Null,
+            "The selected Dark row uses a quiet steel face instead of a glossy copper fill.");
+        Assert.That(selected.Decoration.Shadow, Is.EqualTo(new BoxShadowList(
+            new BoxShadow(0, 0, 0, 1, new RgbaColor(183, 123, 92, 255), inset: true))),
+            "Hover keeps one continuous 1px copper outline on all four sides.");
         Assert.That(ordinary.Decoration.BackgroundImage, Is.Null);
         Assert.That(disabled.Decoration.BackgroundImage, Is.Null);
+        Assert.That(disabled.Decoration.Shadow, Is.Null,
+            "Disabled rows lose the selected copper outline.");
 
         var checkedRow = (ContextMenuSession.MenuItemDrawing)selected.Entry.Drawing!;
         Assert.That(checkedRow.HasCheckArtwork, Is.True);
@@ -778,6 +785,26 @@ public sealed class PopupSessionTests
         Assert.That(markerContext.Images, Has.Count.EqualTo(1));
         Assert.That(markerContext.Images[0].Source.RgbaPixels.ToArray().Where((_, index) => index % 4 == 3)
             .Any(alpha => alpha > 0), Is.True, "The selected checked row retains visible check ink.");
+    }
+
+    [Test]
+    public void GubbDarkContextMenuAndSubmenuShadowsStayWithinTheirContentClip()
+    {
+        using var fixture = new MenuHarness([
+            new MenuAction("More", true, null, [new MenuAction("Nested", true, static () => { })])
+        ], themes: [SuppliedThemes.GubbDark]);
+        Assert.That(fixture.Session.TryOpen(fixture.Context()), Is.EqualTo(MenuOpenResult.Opened));
+        Assert.That(fixture.Session.Observe(fixture.Context()), Is.True);
+        var facts = new OverlayHostFacts(true, true, true, false, false, true, 1);
+        Assert.That(fixture.Session.RouteKey(MenuKeyInput.Down, false, facts).Route, Is.EqualTo(MenuRoute.Consumed));
+        Assert.That(fixture.Session.RouteKey(MenuKeyInput.Right, false, facts).Route, Is.EqualTo(MenuRoute.SubmenuOpened));
+        Assert.That(fixture.Session.Observe(fixture.Context()), Is.True);
+        using ControlFrame frame = fixture.Session.Capture()!;
+        CapturedControl[] panes = frame.DrawOrder.Where(item => item.Decoration?.Shadow?.Any(shadow => !shadow.Inset) == true)
+            .ToArray();
+        Assert.That(panes, Has.Length.EqualTo(2), "The open root menu and submenu each capture an outer shadow.");
+        Assert.That(panes.Select(item => item.Clip), Is.All.EqualTo(Content),
+            "Both actual popup panes retain the content clip, so outer shadow ink stops at the host edge.");
     }
 
     [Test]
@@ -1008,6 +1035,32 @@ public sealed class PopupSessionTests
     }
 
     [Test]
+    public void ContextMenuCueFollowsTheActiveSubmenuAndPointerHoverKeepsItHidden()
+    {
+        using var fixture = new MenuHarness([
+            new MenuAction("More", true, null, [new MenuAction("Nested", true, static () => { })])
+        ]);
+        Assert.That(fixture.Session.TryOpen(fixture.Context(MenuInvocation.Pointer)), Is.EqualTo(MenuOpenResult.Opened));
+        Assert.That(fixture.Session.Controls?.FocusedControl?.IsFocusVisible, Is.False);
+        Assert.That(fixture.Session.Observe(fixture.Context()), Is.True);
+
+        fixture.Session.PointerMoved(fixture.Session.Bounds.X + 40, fixture.Session.Bounds.Y + 23);
+
+        Assert.That(fixture.Session.HasOpenSubmenu, Is.True);
+        Assert.That(fixture.Session.Controls?.FocusedControl?.IsFocusVisible, Is.False);
+        Assert.That(fixture.Session.ChildControls?.FocusedControl?.IsFocusVisible, Is.False);
+        var facts = new OverlayHostFacts(true, true, true, false, false, true, 1);
+        fixture.Session.RouteKey(MenuKeyInput.Down, false, facts);
+        Assert.That(fixture.Session.Controls?.FocusedControl?.IsFocusVisible, Is.False);
+        Assert.That(fixture.Session.ChildControls?.FocusedControl?.IsFocusVisible, Is.True);
+
+        fixture.Session.RouteKey(MenuKeyInput.Left, false, facts);
+
+        Assert.That(fixture.Session.HasOpenSubmenu, Is.False);
+        Assert.That(fixture.Session.Controls?.FocusedControl?.IsFocusVisible, Is.True);
+    }
+
+    [Test]
     public void ContextMenuSubmenuKeyboardSkipsDisabledChildAndInvokesSelectedAction()
     {
         int disabledCalls = 0;
@@ -1075,6 +1128,41 @@ public sealed class PopupSessionTests
         Assert.That(fixture.Session.Observe(fixture.Context()), Is.True);
         var facts = new OverlayHostFacts(true, true, true, false, false, true, 1);
         Assert.That(fixture.Session.RouteKey(MenuKeyInput.Escape, false, facts).Route, Is.EqualTo(MenuRoute.Dismissed));
+    }
+
+    [Test]
+    public void ContextMenuEscapeRestoresFocusCueForKeyboardAndPointerInvocation()
+    {
+        using (var keyboard = new MenuHarness(menuBar: true))
+        {
+            keyboard.Coordinator.SetKeyboardFocus(true);
+            Assert.That(keyboard.Coordinator.SetKeyboardTarget(keyboard.Target), Is.True);
+            Assert.That(keyboard.Session.TryOpen(keyboard.Context(MenuInvocation.Keyboard)), Is.EqualTo(MenuOpenResult.Opened));
+            Assert.That(keyboard.Session.Observe(keyboard.Context(MenuInvocation.Keyboard)), Is.True);
+            var facts = new OverlayHostFacts(true, true, true, false, false, true, 1);
+            Assert.That(keyboard.Session.RouteKey(MenuKeyInput.Escape, false, facts).Route, Is.EqualTo(MenuRoute.Dismissed));
+
+            Assert.That(keyboard.Session.Dismiss(keyboard.Context(MenuInvocation.Keyboard), restoreSavedControl: true), Is.True);
+
+            Assert.That(keyboard.Coordinator.FocusedControl, Is.SameAs(keyboard.Target));
+            Assert.That(keyboard.Target.IsFocusVisible, Is.True);
+        }
+
+        using (var pointer = new MenuHarness())
+        {
+            pointer.Coordinator.SetKeyboardFocus(true);
+            Assert.That(pointer.Coordinator.SetKeyboardTarget(pointer.Target), Is.True);
+            Assert.That(pointer.Session.TryOpen(pointer.Context(MenuInvocation.Pointer)), Is.EqualTo(MenuOpenResult.Opened));
+            Assert.That(pointer.Session.Observe(pointer.Context(MenuInvocation.Pointer)), Is.True);
+            var right = new MenuPointerButton(MenuPointerButtonKind.Right);
+            Assert.That(pointer.Session.RoutePointerPress(pointer.Context(MenuInvocation.Pointer), right, 480, 380).Route,
+                Is.EqualTo(MenuRoute.Dismissed));
+
+            Assert.That(pointer.Session.Dismiss(pointer.Context(MenuInvocation.Pointer), restoreSavedControl: true), Is.True);
+
+            Assert.That(pointer.Coordinator.FocusedControl, Is.SameAs(pointer.Target));
+            Assert.That(pointer.Target.IsFocusVisible, Is.False);
+        }
     }
 
     [Test]

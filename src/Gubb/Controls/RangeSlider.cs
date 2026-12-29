@@ -66,7 +66,7 @@ public class RangeSlider : Control
         contribution.Discover(StyleProperties.SliderTrackThickness);
         contribution.Add(FrameworkStyleDefaults.SliderThumbSize);
         contribution.Add(FrameworkStyleDefaults.SliderTrackThickness);
-        if (IsFocused)
+        if (IsFocusVisible)
         {
             contribution.Add(FrameworkStyleDefaults.SliderFocusOutline);
             contribution.Add(FrameworkStyleDefaults.SliderFocusOutlineOffset);
@@ -198,7 +198,7 @@ public class RangeSlider : Control
         return new RangeSliderDrawing(_lowerValue, _upperValue, _minimum, _maximum, (int)_activeEnd,
             foreground, track, focus, DrawingStyleCapture.CaptureRangeThumbImage(this, StyleProperties.RangeThumbImage),
             top, bottom, EffectiveThumbSize,
-            EffectiveTrackThickness, IsFocused);
+            EffectiveTrackThickness, IsFocusVisible);
     }
 
     internal override bool BeginPointerGesture(long identity, InputPressRootStamp rootStamp, double x, double y,

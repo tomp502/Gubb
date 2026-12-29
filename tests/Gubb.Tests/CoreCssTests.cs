@@ -55,6 +55,41 @@ public sealed class CoreCssValueParserTests
     public void Box_shadow_rejects_negative_blur_multiple_shadows_and_malformed_colour(string source) =>
         Assert.Throws<FormatException>(() => BoxShadow.Parse(source));
 
+    [Test]
+    public void Box_shadow_list_round_trips_function_commas_and_compares_layers_by_value()
+    {
+        const string source = "inset 0 2px 4px rgba(3, 8, 13, 0.48), inset 0 -1px 0 rgba(229, 243, 246, 0.30)";
+
+        BoxShadowList parsed = BoxShadowList.Parse(source)!;
+        BoxShadowList reparsed = BoxShadowList.Parse(parsed.ToString())!;
+
+        Assert.That(parsed.Count, Is.EqualTo(2));
+        Assert.That(parsed[0].Inset, Is.True);
+        Assert.That(parsed[0].OffsetY, Is.EqualTo(2));
+        Assert.That(parsed[1].OffsetY, Is.EqualTo(-1));
+        Assert.That(parsed, Is.EqualTo(reparsed));
+        Assert.That(parsed.GetHashCode(), Is.EqualTo(reparsed.GetHashCode()));
+        Assert.That(CssSelectedValueParser.Parse("box-shadow", source).Value, Is.EqualTo(parsed.ToString()));
+    }
+
+    [TestCase("")]
+    [TestCase(", 0 1px #000")]
+    [TestCase("0 1px #000,")]
+    [TestCase("0 1px #000,, 0 2px #fff")]
+    [TestCase("0 1px #000, none")]
+    [TestCase("0 1px #000, 0 0 -1px #fff")]
+    [TestCase("0 1px rgba(0, 0, invalid, 0.5), 0 2px #fff")]
+    public void Box_shadow_list_rejects_malformed_layers_atomically(string source) =>
+        Assert.Throws<FormatException>(() => BoxShadowList.Parse(source));
+
+    [Test]
+    public void Box_shadow_list_none_is_null_and_single_layers_keep_their_value()
+    {
+        Assert.That(BoxShadowList.Parse("none"), Is.Null);
+        BoxShadow shadow = BoxShadow.Parse("inset 0 0 0 6px #b92d91")!.Value;
+        Assert.That(new BoxShadowList(shadow)[0], Is.EqualTo(shadow));
+    }
+
     [TestCase("calc(12px + 3px * 2)", 18)]
     [TestCase("clamp(4px, 2px + 3px, 9px)", 5)]
     [TestCase("min(18px, max(7px, 11px))", 11)]

@@ -519,7 +519,7 @@ public class RadioButton : Control
             ? colour.Value : FrameworkStyleDefaults.Foreground;
         RgbaColor? background = TryGetEffectiveStyle(StyleProperties.BackgroundColor, out EffectiveStyle<RgbaColor?> fill)
             ? fill.Value : null;
-        return new RadioButtonDrawing(IsChecked, IsInputPressPressed, context.HasFocus, foreground,
+        return new RadioButtonDrawing(IsChecked, IsInputPressPressed, IsFocusVisible, foreground,
             context.SeparateBlockDecoration ? null : background,
             DrawingStyleCapture.CaptureChoiceArtwork(this,
                 explicitChoiceGeometry: true, radioMarkUsesFaceSlot: true),

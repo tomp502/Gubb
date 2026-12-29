@@ -101,6 +101,22 @@ public sealed class CalculatorThemeAcceptanceTests
         Assert.That(Contrast(RgbColor.White, RgbColor.White), Is.EqualTo(1).Within(.001));
     }
 
+    [Test]
+    public void Caption_gradient_sampling_includes_an_interior_stripe_under_button_text()
+    {
+        var black = new RgbaColor(0, 0, 0, 255);
+        var white = new RgbaColor(255, 255, 255, 255);
+        var gradient = new CssGradient([new(.64, black), new(.65, white), new(.66, black)]);
+        var bounds = new LogicalBounds(0, 0, 100, 40);
+        var decoration = new CapturedBoxDecoration(null, default, default, default, default, BackgroundImage: gradient);
+        var button = new ButtonDrawing("A", white, 16, null, Alignment: TextAlignment.Center);
+        var visual = new CapturedVisual(bounds, bounds, bounds, null, decoration, button, white, null, gradient);
+
+        Assert.That(TryGetCaptionGradientRange(visual, gradient, out var range), Is.True);
+        Assert.That(CompositeGradientSamples(gradient, [new RgbColor(0, 0, 0)], range), Does.Contain(RgbColor.White),
+            "Checking only the centre of the caption would miss white text on white.");
+    }
+
     [TestCase("xaml")]
     [TestCase("qt")]
     public void Authored_calculators_match_html_controls_layout_drawing_and_input(string ui)
@@ -414,9 +430,66 @@ public sealed class CalculatorThemeAcceptanceTests
         {
             if (!captures.TryGet(node, out CapturedVisual visual)) continue;
             if (visual.Background is { } colour) backgrounds = backgrounds.Select(background => Composite(colour, background)).ToList();
-            if (visual.Gradient is { } gradient) backgrounds = GradientSamples(gradient).ToList();
+            if (visual.Gradient is { } gradient)
+            {
+                (double Minimum, double Maximum)? range = ReferenceEquals(node, element) &&
+                    TryGetCaptionGradientRange(visual, gradient, out var captionRange) ? captionRange : null;
+                backgrounds = CompositeGradientSamples(gradient, backgrounds, range).ToList();
+            }
         }
         return backgrounds.ToArray();
+    }
+
+    private static bool TryGetCaptionGradientRange(CapturedVisual visual, CssGradient gradient,
+        out (double Minimum, double Maximum) range)
+    {
+        range = default;
+        if (gradient.Kind != CssGradientKind.Linear || visual.Drawing is not ButtonDrawing
+            {
+                Alignment: TextAlignment.Center,
+                CheckState: null,
+                LeadingArtwork: null,
+                IconSlotReserved: false,
+                UsesButtonArtwork: false,
+                SuppressCaptionText: false
+            } button || string.IsNullOrEmpty(button.Caption) || visual.Decoration is not { } decoration)
+            return false;
+
+        // Both the content and the gradient's padding box are relative to the button.
+        LogicalBounds contentBounds = visual.ContentBounds;
+        double width = visual.Bounds.Width - decoration.Left.Width - decoration.Right.Width;
+        double height = visual.Bounds.Height - decoration.Top.Width - decoration.Bottom.Width;
+        if (contentBounds.Width <= 0 || contentBounds.Height <= 0 || width <= 0 || height <= 0) return false;
+
+        TextContentMetrics metrics = MeasureHeadlessText(button.Caption, button.FontFamily, button.FontSize,
+            wrap: false, button.Weight, spacing: button.Spacing);
+        if (metrics.LineHeight <= 0) return false;
+        double captionWidth = Math.Min(contentBounds.Width,
+            metrics.MaxContentWidth + Math.Max(0, button.Caption.EnumerateRunes().Count() - 1) * button.Spacing.LetterSpacing);
+
+        // Project the full measured line box onto the gradient axis, including space around the ink.
+        double radians = gradient.AngleDegrees * Math.PI / 180;
+        double directionX = Math.Sin(radians);
+        double directionY = -Math.Cos(radians);
+        double projectionExtent = width * Math.Abs(directionX) + height * Math.Abs(directionY);
+        double centreOffset = (contentBounds.X + contentBounds.Width / 2 - decoration.Left.Width - width / 2) * directionX +
+            (contentBounds.Y + contentBounds.Height / 2 - decoration.Top.Width - height / 2) * directionY;
+        double halfCaptionExtent = (captionWidth * Math.Abs(directionX) + metrics.LineHeight * Math.Abs(directionY)) / 2;
+        range = (Math.Clamp(.5 + (centreOffset - halfCaptionExtent) / projectionExtent, 0, 1),
+            Math.Clamp(.5 + (centreOffset + halfCaptionExtent) / projectionExtent, 0, 1));
+        return true;
+    }
+
+    private static TextContentMetrics MeasureHeadlessText(string text, string? fontFamily, double fontSize, bool wrap,
+        FontWeight weight = default, object? fontFamilyRequestIdentity = null, bool includeBaseline = false,
+        TextSpacing spacing = default)
+    {
+        double advance = fontSize * .56;
+        double line = fontSize * 1.2;
+        double max = text.EnumerateRunes().Count() * advance;
+        double min = text.Split([' ', '\t', '\r', '\n'], StringSplitOptions.RemoveEmptyEntries)
+            .Select(word => word.EnumerateRunes().Count() * advance).DefaultIfEmpty(0).Max();
+        return new TextContentMetrics(min, max, line);
     }
 
     private static RgbColor[] CompositeBackground(UiElement element)
@@ -429,25 +502,49 @@ public sealed class CalculatorThemeAcceptanceTests
             if (current.TryGetEffectiveStyle(StyleProperties.BackgroundColor, out EffectiveStyle<RgbaColor?> background) && background.Value is { } colour)
                 result = result.Select(background => Composite(colour, background)).ToList();
             if (current.TryGetEffectiveStyle(StyleProperties.BackgroundImage, out EffectiveStyle<CssGradient?> gradient) && gradient.Value is { } image)
-                result = GradientSamples(image).ToList();
+                result = CompositeGradientSamples(image, result).ToList();
         }
         return result.ToArray();
     }
 
-    private static IEnumerable<RgbColor> GradientSamples(CssGradient gradient)
+    private static IEnumerable<RgbColor> CompositeGradientSamples(CssGradient gradient, IReadOnlyList<RgbColor> backgrounds,
+        (double Minimum, double Maximum)? range = null)
     {
-        foreach (CssGradientStop stop in gradient.Stops)
-        {
-            Assert.That(stop.Colour.A, Is.EqualTo(byte.MaxValue),
-                "The Calculator contrast proof samples opaque gradient stops before projecting RGB colours.");
-            yield return new RgbColor(stop.Colour.R, stop.Colour.G, stop.Colour.B);
-        }
+        double minimum = range?.Minimum ?? 0;
+        double maximum = range?.Maximum ?? 1;
+        if (minimum <= gradient.Stops[0].Offset)
+            foreach (RgbColor background in backgrounds)
+                yield return Composite(gradient.Stops[0].Colour, background);
+
         for (int index = 1; index < gradient.Stops.Count; index++)
         {
             CssGradientStop from = gradient.Stops[index - 1], to = gradient.Stops[index];
-            yield return new RgbColor(Mid(from.Colour.R, to.Colour.R), Mid(from.Colour.G, to.Colour.G), Mid(from.Colour.B, to.Colour.B));
+            if (to.Offset == from.Offset)
+            {
+                if (from.Offset >= minimum && from.Offset <= maximum)
+                    foreach (RgbColor background in backgrounds)
+                    {
+                        yield return Composite(from.Colour, background);
+                        yield return Composite(to.Colour, background);
+                    }
+                continue;
+            }
+
+            double clippedStart = Math.Max(minimum, from.Offset);
+            double clippedEnd = Math.Min(maximum, to.Offset);
+            if (clippedEnd < clippedStart) continue;
+            foreach (double position in new[] { clippedStart, (clippedStart + clippedEnd) / 2, clippedEnd })
+            {
+                double amount = (position - from.Offset) / (to.Offset - from.Offset);
+                RgbaColor colour = ColourInterpolation.InterpolatePremultipliedSrgb(from.Colour, to.Colour, amount);
+                foreach (RgbColor background in backgrounds)
+                    yield return Composite(colour, background);
+            }
         }
-        static byte Mid(byte first, byte second) => (byte)Math.Round((first + second) / 2d, MidpointRounding.AwayFromZero);
+
+        if (maximum >= gradient.Stops[^1].Offset)
+            foreach (RgbColor background in backgrounds)
+                yield return Composite(gradient.Stops[^1].Colour, background);
     }
 
     private static string BackgroundDiagnostic(UiElement element)
@@ -636,15 +733,7 @@ public sealed class CalculatorThemeAcceptanceTests
         public InlineTextPreparer? PrepareInline => null;
         public TextEditorGeometryPreparer? PrepareEditor => null;
         public TextBoxGeometryPreparer? PrepareTextBox => null;
-        public TextContentMeasurer? MeasureText => static (text, _, size, _, _, _, _, _) =>
-        {
-            double advance = size * .56;
-            double line = size * 1.2;
-            double max = text.EnumerateRunes().Count() * advance;
-            double min = text.Split([' ', '\t', '\r', '\n'], StringSplitOptions.RemoveEmptyEntries)
-                .Select(word => word.EnumerateRunes().Count() * advance).DefaultIfEmpty(0).Max();
-            return new TextContentMetrics(min, max, line);
-        };
+        public TextContentMeasurer? MeasureText => MeasureHeadlessText;
         public InlineTextMaxContentMeasurer? MeasureInlineMaxContent => null;
         public InlineTextIntrinsicMeasurer? MeasureInlineIntrinsic => null;
         public bool Draw(ICapturedDrawingFrame frame, ICapturedDrawingFrame? overlay, UiGeometrySnapshot geometry, UiNativePaintTarget? paintTarget)

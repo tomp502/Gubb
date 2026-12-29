@@ -1778,7 +1778,6 @@ public sealed class SubtreeLayoutCoverageTests
         [
             Gubb.Themes.SuppliedThemes.GubbLight,
             Gubb.Themes.SuppliedThemes.GubbDark,
-            Gubb.Themes.SuppliedThemes.GubbDarkModern,
             Gubb.Themes.SuppliedThemes.WindowsXpBlue,
             Gubb.Themes.SuppliedThemes.Windows7
         ];

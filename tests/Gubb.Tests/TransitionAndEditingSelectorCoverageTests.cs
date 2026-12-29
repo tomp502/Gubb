@@ -482,7 +482,7 @@ public sealed class TransitionPresentationCoverageTests
         Assert.That(middleBorder.Value, Is.EqualTo(new RgbaColor(128, 0, 128, 255)));
         Assert.That(middleBorder.Source.Origin, Is.EqualTo(StyleOrigin.Inherited));
         Assert.That(child.TryGetEffectiveStyle(StyleProperties.BoxShadow, out var middleShadow), Is.True);
-        Assert.That(middleShadow.Value!.Value.OffsetX, Is.EqualTo(5).Within(1e-9));
+        Assert.That(middleShadow.Value![0].OffsetX, Is.EqualTo(5).Within(1e-9));
         Assert.That(middleShadow.Source.Origin, Is.EqualTo(StyleOrigin.Inherited));
 
         transitions.Commit(At(0.5));
@@ -497,7 +497,7 @@ public sealed class TransitionPresentationCoverageTests
         Assert.That(endBorder.Value, Is.EqualTo(new RgbaColor(255, 0, 0, 255)));
         Assert.That(endBorder.Source.Origin, Is.EqualTo(StyleOrigin.Inherited));
         Assert.That(child.TryGetEffectiveStyle(StyleProperties.BoxShadow, out var endShadow), Is.True);
-        Assert.That(endShadow.Value, Is.EqualTo(targetShadow));
+        Assert.That(endShadow.Value, Is.EqualTo(new BoxShadowList(targetShadow)));
         Assert.That(endShadow.Source.Origin, Is.EqualTo(StyleOrigin.Inherited));
 
         resolver.Update(root);
@@ -587,7 +587,7 @@ public sealed class TransitionPresentationCoverageTests
         Assert.That(beforeReverseTransform.Value.Resolve(100, 40).TranslateX,
             Is.EqualTo(advanceAfterChildExpired ? 8 : 10).Within(1e-9));
         Assert.That(child.TryGetEffectiveStyle(StyleProperties.BoxShadow, out var beforeReverseShadow), Is.True);
-        Assert.That(beforeReverseShadow.Value!.Value.OffsetX,
+        Assert.That(beforeReverseShadow.Value![0].OffsetX,
             Is.EqualTo(advanceAfterChildExpired ? 4 : 5).Within(1e-9));
 
         parent.SetClasses(["parent", "from"]);
@@ -604,7 +604,7 @@ public sealed class TransitionPresentationCoverageTests
         Assert.That(reverseBorder.Value, Is.EqualTo(new RgbaColor(128, 0, 128, 255)));
         Assert.That(reverseBorder.Source.Origin, Is.EqualTo(StyleOrigin.Transition));
         Assert.That(child.TryGetEffectiveStyle(StyleProperties.BoxShadow, out var reverseShadow), Is.True);
-        Assert.That(reverseShadow.Value!.Value.OffsetX, Is.EqualTo(5).Within(1e-9));
+        Assert.That(reverseShadow.Value![0].OffsetX, Is.EqualTo(5).Within(1e-9));
         Assert.That(reverseShadow.Source.Origin, Is.EqualTo(StyleOrigin.Transition));
 
         transitions.Advance(At(0.625));
@@ -619,7 +619,7 @@ public sealed class TransitionPresentationCoverageTests
         Assert.That(continuedBorder.Value, Is.EqualTo(new RgbaColor(64, 0, 192, 255)));
         Assert.That(continuedBorder.Source.Origin, Is.EqualTo(StyleOrigin.Transition));
         Assert.That(child.TryGetEffectiveStyle(StyleProperties.BoxShadow, out var continuedShadow), Is.True);
-        Assert.That(continuedShadow.Value!.Value.OffsetX, Is.EqualTo(2.5).Within(1e-9));
+        Assert.That(continuedShadow.Value![0].OffsetX, Is.EqualTo(2.5).Within(1e-9));
         Assert.That(continuedShadow.Source.Origin, Is.EqualTo(StyleOrigin.Transition));
     }
 
@@ -948,9 +948,9 @@ public sealed class TransitionPresentationCoverageTests
         BoxShadow shadow = new(8, 4, 12, 2, new RgbaColor(200, 40, 20, 255));
         BoxShadow insetShadow = new(8, 4, 12, 2, new RgbaColor(200, 40, 20, 255), inset: true);
         root.SetStyleSheets([new StyleSheet([
-            Rule(".to", StyleProperties.BoxShadow, (BoxShadow?)shadow),
-            Rule(".inset", StyleProperties.BoxShadow, (BoxShadow?)insetShadow),
-            Rule(".none", StyleProperties.BoxShadow, (BoxShadow?)null),
+            Rule(".to", StyleProperties.BoxShadow, (BoxShadowList?)new BoxShadowList(shadow)),
+            Rule(".inset", StyleProperties.BoxShadow, (BoxShadowList?)new BoxShadowList(insetShadow)),
+            Rule(".none", StyleProperties.BoxShadow, (BoxShadowList?)null),
             Rule("div", StyleProperties.Transition, new TransitionList(
                 new TransitionEntry(TransitionProperty.BoxShadow, 1, TransitionEasing.Linear)))
         ])]);
@@ -968,8 +968,8 @@ public sealed class TransitionPresentationCoverageTests
         transitions.Advance(At(0.5));
         Assert.That(element.TryGetEffectiveStyle(StyleProperties.BoxShadow, out var middle), Is.True);
         Assert.That(middle.Value, Is.Not.Null);
-        Assert.That(middle.Value!.Value.OffsetX, Is.EqualTo(4).Within(1e-9));
-        Assert.That(middle.Value.Value.Blur, Is.EqualTo(6).Within(1e-9));
+        Assert.That(middle.Value![0].OffsetX, Is.EqualTo(4).Within(1e-9));
+        Assert.That(middle.Value[0].Blur, Is.EqualTo(6).Within(1e-9));
         Assert.That(middle.Source.Origin, Is.EqualTo(StyleOrigin.Transition));
 
         element.SetClasses(["inset"]);
@@ -977,7 +977,7 @@ public sealed class TransitionPresentationCoverageTests
         transitions.Commit(At(0.6));
 
         Assert.That(element.TryGetEffectiveStyle(StyleProperties.BoxShadow, out var discrete), Is.True);
-        Assert.That(discrete.Value, Is.EqualTo(insetShadow));
+        Assert.That(discrete.Value, Is.EqualTo(new BoxShadowList(insetShadow)));
         Assert.That(discrete.Source.Origin, Is.EqualTo(StyleOrigin.Author));
         Assert.That(element.HasActiveBoxShadowTransition, Is.False);
 
@@ -988,9 +988,65 @@ public sealed class TransitionPresentationCoverageTests
         transitions.Advance(At(0.9));
         Assert.That(element.TryGetEffectiveStyle(StyleProperties.BoxShadow, out var insetFade), Is.True);
         Assert.That(insetFade.Value, Is.Not.Null);
-        Assert.That(insetFade.Value!.Value.Inset, Is.True);
-        Assert.That(insetFade.Value.Value.OffsetX, Is.EqualTo(6.4).Within(1e-9));
+        Assert.That(insetFade.Value![0].Inset, Is.True);
+        Assert.That(insetFade.Value[0].OffsetX, Is.EqualTo(6.4).Within(1e-9));
         Assert.That(insetFade.Source.Origin, Is.EqualTo(StyleOrigin.Transition));
+    }
+
+    [Test]
+    public void BoxShadowListTransitionsPairByIndexPadMissingLayersAndReverseByValue()
+    {
+        using var root = new UiRoot();
+        root.SetThemeStyleSheets([]);
+        var element = new UiElement { Tag = "div" };
+        element.AddClass("from");
+        root.AddChild(element);
+        var original = new BoxShadow(10, 0, 0, 0, new RgbaColor(0, 0, 0, 255));
+        var firstTarget = new BoxShadow(20, 0, 0, 0, new RgbaColor(0, 0, 0, 255));
+        var added = new BoxShadow(0, 8, 0, 0, new RgbaColor(20, 40, 60, 200));
+        var from = new BoxShadowList(original);
+        var oneLayerTarget = new BoxShadowList(firstTarget);
+        var to = new BoxShadowList([firstTarget, added]);
+        root.SetStyleSheets([new StyleSheet([
+            Rule(".from", StyleProperties.BoxShadow, from),
+            Rule(".one-layer", StyleProperties.BoxShadow, oneLayerTarget),
+            Rule(".to", StyleProperties.BoxShadow, to),
+            Rule(".reverse", StyleProperties.BoxShadow,
+                new BoxShadowList(new BoxShadow(12.5, 0, 0, 0, new RgbaColor(0, 0, 0, 255)))),
+            Rule("div", StyleProperties.Transition, new TransitionList(
+                new TransitionEntry(TransitionProperty.BoxShadow, 1, TransitionEasing.Linear)))
+        ])]);
+        var resolver = new StyleResolver();
+        resolver.Update(root);
+        var transitions = new RootPresentationTransitions(root);
+        transitions.Commit(At(0));
+
+        element.SetClasses(["one-layer"]);
+        resolver.Update(root);
+        transitions.Commit(At(0));
+        transitions.Advance(At(0.25));
+
+        element.SetClasses(["to"]);
+        resolver.Update(root);
+        transitions.Commit(At(0.25));
+        transitions.Advance(At(0.5));
+
+        Assert.That(element.TryGetEffectiveStyle(StyleProperties.BoxShadow, out var middle), Is.True);
+        Assert.That(middle.Value, Is.Not.Null);
+        Assert.That(middle.Value!.Count, Is.EqualTo(2));
+        Assert.That(middle.Value[0].OffsetX, Is.EqualTo(14.375).Within(1e-9));
+        Assert.That(middle.Value[1].OffsetY, Is.EqualTo(2).Within(1e-9));
+        Assert.That(middle.Value[1].Colour.A, Is.EqualTo(50));
+
+        element.SetClasses(["reverse"]);
+        resolver.Update(root);
+        transitions.Commit(At(0.6));
+        transitions.Advance(At(1.0));
+
+        Assert.That(element.TryGetEffectiveStyle(StyleProperties.BoxShadow, out var reversed), Is.True);
+        Assert.That(reversed.Value, Is.EqualTo(new BoxShadowList(new BoxShadow(12.5, 0, 0, 0,
+            new RgbaColor(0, 0, 0, 255)))));
+        Assert.That(element.HasActiveBoxShadowTransition, Is.False);
     }
 
     [Test]
@@ -1005,11 +1061,11 @@ public sealed class TransitionPresentationCoverageTests
         root.SetStyleSheets([new StyleSheet([
             Rule(".from", StyleProperties.Color, new RgbaColor(0, 0, 255, 255)),
             Rule(".from", StyleProperties.Opacity, 0.2),
-            Rule(".from", StyleProperties.BoxShadow, (BoxShadow?)null),
+            Rule(".from", StyleProperties.BoxShadow, (BoxShadowList?)null),
             Rule(".to", StyleProperties.Color, new RgbaColor(255, 0, 0, 255)),
             Rule(".to", LayoutProperties.BorderTopColor, (RgbaColor?)new RgbaColor(255, 0, 0, 255)),
             Rule(".to", StyleProperties.Opacity, 0.8),
-            Rule(".to", StyleProperties.BoxShadow, (BoxShadow?)shadow),
+            Rule(".to", StyleProperties.BoxShadow, (BoxShadowList?)new BoxShadowList(shadow)),
             Rule("div", StyleProperties.Transition, new TransitionList(
                 new TransitionEntry(TransitionProperty.BorderColor, 1, TransitionEasing.Linear),
                 new TransitionEntry(TransitionProperty.BoxShadow, 1, TransitionEasing.Linear),
@@ -1029,7 +1085,7 @@ public sealed class TransitionPresentationCoverageTests
         Assert.That(element.TryGetEffectiveStyle(LayoutProperties.BorderTopColor, out var border), Is.True);
         Assert.That(border.Value, Is.EqualTo(new RgbaColor(128, 0, 128, 255)));
         Assert.That(element.TryGetEffectiveStyle(StyleProperties.BoxShadow, out var boxShadow), Is.True);
-        Assert.That(boxShadow.Value!.Value.OffsetX, Is.EqualTo(5).Within(1e-9));
+        Assert.That(boxShadow.Value![0].OffsetX, Is.EqualTo(5).Within(1e-9));
         Assert.That(element.TryGetEffectiveStyle(StyleProperties.Opacity, out var opacity), Is.True);
         Assert.That(opacity.Value, Is.EqualTo(0.5).Within(1e-9));
         Assert.That(element.HasActiveBorderColorTransition, Is.True);
@@ -1039,7 +1095,7 @@ public sealed class TransitionPresentationCoverageTests
             Rule(".to", StyleProperties.Color, new RgbaColor(255, 0, 0, 255)),
             Rule(".to", LayoutProperties.BorderTopColor, (RgbaColor?)new RgbaColor(255, 0, 0, 255)),
             Rule(".to", StyleProperties.Opacity, 0.8),
-            Rule(".to", StyleProperties.BoxShadow, (BoxShadow?)shadow)
+            Rule(".to", StyleProperties.BoxShadow, (BoxShadowList?)new BoxShadowList(shadow))
         ])]);
         resolver.Update(root);
         transitions.Commit(At(0.6));
@@ -1062,12 +1118,12 @@ public sealed class TransitionPresentationCoverageTests
             Rule(".from", StyleProperties.Color, new RgbaColor(0, 0, 255, 255)),
             Rule(".from", LayoutProperties.BorderTopColor, (RgbaColor?)new RgbaColor(0, 0, 255, 255)),
             Rule(".from", StyleProperties.Opacity, 0.2),
-            Rule(".from", StyleProperties.BoxShadow, (BoxShadow?)null),
+            Rule(".from", StyleProperties.BoxShadow, (BoxShadowList?)null),
             Rule(".from", StyleProperties.Transform, TransformList.None),
             Rule(".to", StyleProperties.Color, new RgbaColor(255, 0, 0, 255)),
             Rule(".to", LayoutProperties.BorderTopColor, (RgbaColor?)new RgbaColor(255, 0, 0, 255)),
             Rule(".to", StyleProperties.Opacity, 0.8),
-            Rule(".to", StyleProperties.BoxShadow, (BoxShadow?)shadow),
+            Rule(".to", StyleProperties.BoxShadow, (BoxShadowList?)new BoxShadowList(shadow)),
             Rule(".to", StyleProperties.Transform, transform),
             Rule("div", StyleProperties.Transition, new TransitionList(
                 new TransitionEntry(TransitionProperty.BorderColor, 0.25, TransitionEasing.Linear),
@@ -1685,11 +1741,11 @@ public sealed class TransitionPresentationCoverageTests
             Rule(".from", StyleProperties.Opacity, 1d),
             Rule(".from", StyleProperties.Transform, TransformList.None),
             Rule(".from", LayoutProperties.BorderTopColor, (RgbaColor?)new RgbaColor(0, 0, 255, 255)),
-            Rule(".from", StyleProperties.BoxShadow, (BoxShadow?)null),
+            Rule(".from", StyleProperties.BoxShadow, (BoxShadowList?)null),
             Rule(".to", StyleProperties.Opacity, 0.5d),
             Rule(".to", StyleProperties.Transform, targetTransform),
             Rule(".to", LayoutProperties.BorderTopColor, (RgbaColor?)new RgbaColor(255, 0, 0, 255)),
-            Rule(".to", StyleProperties.BoxShadow, (BoxShadow?)targetShadow),
+            Rule(".to", StyleProperties.BoxShadow, (BoxShadowList?)new BoxShadowList(targetShadow)),
             Rule(".parent", StyleProperties.Transition, new TransitionList(
                 new TransitionEntry(TransitionProperty.Opacity, 1, TransitionEasing.Linear),
                 new TransitionEntry(TransitionProperty.Transform, 1, TransitionEasing.Linear),
@@ -1699,7 +1755,7 @@ public sealed class TransitionPresentationCoverageTests
                 new StyleDeclaration<double>(StyleProperties.Opacity, StyleValue<double>.Inherit),
                 new StyleDeclaration<TransformList>(StyleProperties.Transform, StyleValue<TransformList>.Inherit),
                 new StyleDeclaration<RgbaColor?>(LayoutProperties.BorderTopColor, StyleValue<RgbaColor?>.Inherit),
-                new StyleDeclaration<BoxShadow?>(StyleProperties.BoxShadow, StyleValue<BoxShadow?>.Inherit))
+                new StyleDeclaration<BoxShadowList?>(StyleProperties.BoxShadow, StyleValue<BoxShadowList?>.Inherit))
         ];
         if (childDuration is double duration)
             rules.Add(Rule(".child", StyleProperties.Transition, new TransitionList(

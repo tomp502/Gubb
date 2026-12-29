@@ -25,6 +25,8 @@ public class ProgressBar : Control
         contribution.Discover(StyleProperties.BorderRadius);
         contribution.Discover(StyleProperties.ProgressFillColor);
         contribution.Discover(StyleProperties.ProgressFillImage);
+        contribution.Discover(StyleProperties.ProgressFillShadow);
+        contribution.Discover(StyleProperties.ProgressOverlayShadow);
         contribution.Add(FrameworkStyleDefaults.ProgressBarRadius);
         contribution.Add(FrameworkStyleDefaults.ProgressBarFillColor);
         return false;
@@ -89,12 +91,20 @@ public class ProgressBar : Control
         BorderRadii radii = DrawingStyleCapture.GetBorderRadii(this, fallbackRadii);
         CssGradient? gradient = TryGetEffectiveStyle(StyleProperties.ProgressFillImage,
             out EffectiveStyle<CssGradient?> fillImage) ? fillImage.Value : null;
-        if (gradient is not null && fillImage.Source.Origin == StyleOrigin.Theme &&
-            (DrawingStyleCapture.IsAuthored(this, StyleProperties.ProgressFillColor) ||
-             DrawingStyleCapture.HasAuthoredColourReset(this, StyleProperties.ProgressFillColor) ||
-             fillStyle.Value is null && (DrawingStyleCapture.IsAuthored(this, StyleProperties.Color) ||
-                 DrawingStyleCapture.HasAuthoredColourReset(this, StyleProperties.Color))))
-            gradient = null;
+        bool suppressThemeFill = DrawingStyleCapture.IsAuthored(this, StyleProperties.ProgressFillColor) ||
+            DrawingStyleCapture.HasAuthoredColourReset(this, StyleProperties.ProgressFillColor) ||
+            fillStyle.Value is null && (DrawingStyleCapture.IsAuthored(this, StyleProperties.Color) ||
+                DrawingStyleCapture.HasAuthoredColourReset(this, StyleProperties.Color));
+        bool SuppressesThemeFill(StyleSource source) => suppressThemeFill && source.Origin == StyleOrigin.Theme;
+        if (gradient is not null && SuppressesThemeFill(fillImage.Source)) gradient = null;
+        BoxShadowList? GetShadow(StyleProperty<BoxShadowList?> property)
+        {
+            if (!TryGetEffectiveStyle(property, out EffectiveStyle<BoxShadowList?> shadow)) return null;
+            if (SuppressesThemeFill(shadow.Source)) return null;
+            return shadow.Value;
+        }
+        BoxShadowList? fillShadows = GetShadow(StyleProperties.ProgressFillShadow);
+        BoxShadowList? overlayShadows = GetShadow(StyleProperties.ProgressOverlayShadow);
         double? segmentPosition = null;
         if (_mode == ProgressBarMode.Indeterminate && ControlEnabledState.IsEnabled(this) &&
             context.PresentationTimestamp is long timestamp)
@@ -109,12 +119,13 @@ public class ProgressBar : Control
         }
 
         return new ProgressBarDrawing(_value, _mode == ProgressBarMode.Indeterminate, segmentPosition,
-            context.SeparateBlockDecoration ? null : track, radii, fill, gradient);
+            context.SeparateBlockDecoration ? null : track, radii, fill, gradient, fillShadows, overlayShadows);
     }
 }
 
 internal sealed record ProgressBarDrawing(int Value, bool IsIndeterminate, double? SegmentPosition,
-    RgbaColor? TrackColour, BorderRadii Radii, RgbaColor FillColour, CssGradient? FillGradient) : ControlDrawing
+    RgbaColor? TrackColour, BorderRadii Radii, RgbaColor FillColour, CssGradient? FillGradient,
+    BoxShadowList? FillShadows, BoxShadowList? OverlayShadows) : ControlDrawing
 {
     internal override bool RequestsNextFrame => SegmentPosition is not null;
     internal double Radius => Radii.IsUniform ? Radii.TopLeft : 0;
@@ -135,23 +146,32 @@ internal sealed record ProgressBarDrawing(int Value, bool IsIndeterminate, doubl
         {
             fillWidth = width * (Math.Clamp(Value, 0, 100) / 100d);
         }
-        if (fillWidth <= 0) return;
-        var fillBounds = new LogicalBounds(fillX, 0, fillWidth, height);
-        if (Radii.IsUniform)
+        if (fillWidth > 0)
         {
-            double radius = Math.Min(Radii.TopLeft, Math.Min(width, height) / 2);
-            double fillRadius = Math.Min(radius, Math.Min(fillWidth, height) / 2);
-            if (FillGradient is { } uniformGradient)
-                GradientPainter.Draw(context, uniformGradient, fillX, 0, fillWidth, height, fillRadius);
+            var fillBounds = new LogicalBounds(fillX, 0, fillWidth, height);
+            BorderRadii fillRadii = Radii;
+            if (Radii.IsUniform)
+            {
+                double radius = Math.Min(Radii.TopLeft, Math.Min(width, height) / 2);
+                fillRadii = new BorderRadii(Math.Min(radius, Math.Min(fillWidth, height) / 2));
+            }
+
+            RoundedBoxContour fillContour = RoundedBoxContour.FromRadii(fillBounds, fillRadii);
+            if (FillGradient is { } gradient)
+                GradientPainter.Draw(context, gradient, fillContour);
+            else if (fillRadii.IsUniform)
+                context.DrawRoundedBox(fillBounds, fillRadii.TopLeft, FillColour, 0, null, null);
             else
-                context.DrawRoundedBox(fillBounds, fillRadius, FillColour, 0, null, null);
-            return;
+                RoundedBoxPainter.FillContour(context, fillContour, FillColour, context.PixelScale);
+
+            if (FillShadows is { } fillShadows)
+                BoxShadowPainter.DrawInsets(context, fillContour, fillShadows);
         }
 
-        RoundedBoxContour fillContour = RoundedBoxContour.FromRadii(fillBounds, Radii);
-        if (FillGradient is { } gradient)
-            GradientPainter.Draw(context, gradient, fillContour);
-        else
-            RoundedBoxPainter.FillContour(context, fillContour, FillColour, context.PixelScale);
+        if (OverlayShadows is { } overlayShadows)
+        {
+            RoundedBoxContour overlayContour = RoundedBoxContour.FromRadii(new LogicalBounds(0, 0, width, height), Radii);
+            BoxShadowPainter.DrawInsets(context, overlayContour, overlayShadows);
+        }
     }
 }

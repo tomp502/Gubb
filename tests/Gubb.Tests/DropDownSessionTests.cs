@@ -2,6 +2,7 @@ using Gubb.Controls;
 using Gubb.Drawing;
 using Gubb.Layout;
 using Gubb.Styling;
+using Gubb.Themes;
 using Gubb.Ui;
 using NUnit.Framework;
 
@@ -22,17 +23,19 @@ public sealed class DropDownSessionTests
         internal PopupOpenRequest Request { get; }
         internal DropDownListSession Session { get; }
 
-        internal Harness(StyleSheet[]? authors = null, IReadOnlyList<DropDownOption>? options = null)
+        internal Harness(StyleSheet[]? authors = null, IReadOnlyList<DropDownOption>? options = null,
+            StyleSheet[]? themes = null)
         {
             Owner = new(options ?? [
                 new DropDownOption("Alpha", "alpha"),
                 new DropDownOption("Beta", "beta"),
                 new DropDownOption("Gamma", "gamma")
             ], 0);
-            _usesRootLayout = authors is not null;
+            _usesRootLayout = authors is not null || themes is not null;
             if (_usesRootLayout)
             {
-                Root.SetStyleSheets(authors!);
+                Root.SetThemeStyleSheets(themes ?? []);
+                Root.SetStyleSheets(authors ?? []);
                 Owner.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
                 Owner.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(160));
                 Owner.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(36));
@@ -198,6 +201,85 @@ public sealed class DropDownSessionTests
             "The row column begins after the 6px pane inset and 1px border.");
         Assert.That(row.Bounds.Y, Is.EqualTo(fixture.Session.Bounds.Y + 5),
             "The row column begins after the 4px top inset and 1px border.");
+    }
+
+    [Test]
+    public void GubbDarkDropdownShadowDrawsOutsidePaneAndDoesNotExpandItsHitBounds()
+    {
+        using var fixture = new Harness(themes: [SuppliedThemes.GubbDark]);
+        fixture.Open();
+        AssertShadowOutsideList(fixture.Session, fixture.Context());
+        Assert.That(fixture.Owner.SelectedIndex, Is.Zero);
+    }
+
+    [Test]
+    public void GubbDarkComboBoxPopupShadowDrawsOutsidePaneWithoutChangingSelection()
+    {
+        using var root = new UiRoot();
+        root.SetThemeStyleSheets([SuppliedThemes.GubbDark]);
+        var combo = new ComboBox(["Alpha", "Beta"]);
+        combo.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(180));
+        combo.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(36));
+        combo.SelectedIndex = 0;
+        root.AddChild(combo);
+        TextContentMeasurer measureText = static (text, _, size, _, _, _, _, _) =>
+            new(text.Length * size * 0.5, text.Length * size * 0.5, size * 1.2);
+        using var coordinator = new ControlCoordinator(root, static () => { }, measureText: measureText);
+        coordinator.Update(Content);
+        Assert.That(coordinator.SetKeyboardTarget(combo.Editor), Is.True);
+        coordinator.SetKeyboardFocus(true);
+        Assert.That(coordinator.TryGetPopupOwnerPlacement(combo, out LogicalBounds bounds, out LogicalBounds clip), Is.True);
+
+        using var request = new PopupOpenRequest(combo, combo.Editor, coordinator, PopupInvocation.Keyboard,
+            bounds, clip, coordinator.KeyboardFocusRevision);
+        using var session = (DropDownListSession)combo.CreatePopupSession(request, null, measureText, static () => { });
+        PopupOperationContext operation = new(coordinator, Content, 1,
+            static () => new(true, true, true, false, false, true, 1),
+            () => coordinator.Update(Content), static () => { }, static () => { }, static () => { });
+        Assert.That(session.TryOpen(operation), Is.EqualTo(PopupOpenResult.Opened));
+        AssertShadowOutsideList(session, operation);
+        Assert.That(combo.SelectedIndex, Is.Zero);
+    }
+
+    [Test]
+    public void TranslatedDropdownFaceStaysClippedToTheInteractivePane()
+    {
+        var shift = new TransformList(TransformOperation.TranslateX(TransformLength.Pixels(12)));
+        StyleSheet authored = new([
+            new StyleRule(".gubb-dropdown-pane",
+                new StyleDeclaration<TransformList>(StyleProperties.Transform, StyleValue<TransformList>.From(shift)))
+        ]);
+        using var fixture = new Harness([authored], themes: [SuppliedThemes.GubbDark]);
+        fixture.Open();
+        Assert.That(fixture.Session.Observe(fixture.Context()), Is.True);
+        using ControlFrame frame = fixture.Session.Capture(static () => true)!;
+        CapturedControl pane = frame.DrawOrder.Single(item => item.Bounds == fixture.Session.Bounds &&
+            item.Decoration?.Shadow is not null);
+        Assert.That(pane.Transform, Is.Not.Null);
+        Assert.That(pane.Transform!.Value.Map(pane.Clip).Right, Is.EqualTo(fixture.Session.Bounds.Right));
+    }
+
+    private static void AssertShadowOutsideList(DropDownListSession session, PopupOperationContext operation)
+    {
+        Assert.That(session.Observe(operation), Is.True);
+        using ControlFrame frame = session.Capture(static () => true)!;
+        CapturedControl pane = frame.DrawOrder.Single(item => item.Bounds == session.Bounds &&
+            item.Decoration?.Shadow is not null);
+
+        // Replay the pane alone so the sample can only come from its shadow.
+        using var paneFrame = new ControlFrame([pane]);
+        var paint = new ControlDrawingReplayTests.RecordingContext { SupportsRasterImages = true };
+        paneFrame.Draw(paint, Content);
+        double x = pane.Bounds.X + pane.Bounds.Width / 2;
+        double y = pane.Bounds.Bottom + 1;
+        LogicalBounds shadowScope = paint.Scopes[0].Bounds;
+        Assert.That(shadowScope.Contains(x, y), Is.True, "The shadow must reach below the last edge of the list.");
+        Assert.That(ControlDrawingReplayTests.RasterAlphaAt(paint.Images, shadowScope, x, y), Is.GreaterThan(0));
+
+        PopupRouteResult press = session.RoutePointer(operation, PopupPointerEvent.Press,
+            new MenuPointerButton(MenuPointerButtonKind.Left), x, y);
+        Assert.That(press.Route, Is.EqualTo(PopupRoute.Cancel), "A press in the visible shadow is an outside click.");
+        Assert.That(session.Dismiss(operation, restoreFocus: false), Is.True);
     }
 
     [Test]

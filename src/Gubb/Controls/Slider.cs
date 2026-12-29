@@ -32,7 +32,7 @@ public class Slider : Control
         contribution.Discover(StyleProperties.SliderTrackThickness);
         contribution.Add(FrameworkStyleDefaults.SliderThumbSize);
         contribution.Add(FrameworkStyleDefaults.SliderTrackThickness);
-        if (IsFocused)
+        if (IsFocusVisible)
         {
             contribution.Add(FrameworkStyleDefaults.SliderFocusOutline);
             contribution.Add(FrameworkStyleDefaults.SliderFocusOutlineOffset);

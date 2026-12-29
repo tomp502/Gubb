@@ -20,6 +20,7 @@ public enum ScrollBarOrientation
 public class ScrollBar : Control
 {
     internal override string TestingControlKind => "ScrollBar";
+    internal override bool CanDrawFocusOutline => true;
     internal override bool HandlesDocumentPageNavigation => true;
     private sealed record PointerAdmission(ControlCoordinator.PointerOwnerGeometry OwnerGeometry,
         long InputRevision, long FocusRevision, long InteractionGeneration, long AttachmentVersion,

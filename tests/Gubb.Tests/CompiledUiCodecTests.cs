@@ -432,8 +432,8 @@ public sealed class CompiledUiCodecTests
         };
         var rules = new[]
         {
-            new CompiledStyleRule(Selector.Parse("panel.card > label#title, .card :hover"),
-                [new CompiledStyleValue("font-size", StyleKeyword.Value, CompiledValue.From(13.5))], "panel.card > label#title, .card :hover")
+            new CompiledStyleRule(Selector.Parse("panel.card > label#title, .card :focus-visible"),
+                [new CompiledStyleValue("font-size", StyleKeyword.Value, CompiledValue.From(13.5))], "panel.card > label#title, .card :focus-visible")
         };
         var nodes = new[]
         {

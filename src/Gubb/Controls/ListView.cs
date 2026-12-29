@@ -1699,7 +1699,7 @@ internal sealed class ListViewRow : Control
         RgbaColor checkFocus = FrameworkStyleDefaults.FocusMarkColorFor(this, FrameworkStyleDefaults.ListViewCheckFocusInkValue);
         ListViewCellInsets insets = CaptureCellInsets();
         ListViewColumnWidths widths = _owner.ColumnWidths;
-        return new ListViewRowDrawing(_columns, widths.Widths, _cells, !_header && _item is not null && _owner.CheckBoxes ? _item.RawIsChecked : null, _selected, IsFocused, foreground,
+        return new ListViewRowDrawing(_columns, widths.Widths, _cells, !_header && _item is not null && _owner.CheckBoxes ? _item.RawIsChecked : null, _selected, IsFocusVisible, foreground,
             context.SeparateBlockDecoration ? null : background, font, focus,
             TryGetEffectiveStyle(StyleProperties.FontFamily, out EffectiveStyle<string?> family) ? family.Value : null,
             TryGetEffectiveStyle(StyleProperties.FontWeight, out EffectiveStyle<FontWeight> weight) ? weight.Value : FontWeight.Normal,

@@ -96,7 +96,7 @@ public sealed class IconImageRenderingAcceptanceTests
     }
 
     [Test]
-    public void Compiled_html_checkbox_uses_current_colour_svg_and_can_reset_modern_marker_radius()
+    public void Compiled_html_checkbox_uses_current_colour_svg_and_can_reset_dark_marker_radius()
     {
         const string svg = "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 16 16\"><path fill=\"currentColor\" d=\"M4 4h8v8H4z\"/></svg>";
         string data = Convert.ToBase64String(Encoding.UTF8.GetBytes(svg));
@@ -115,7 +115,7 @@ public sealed class IconImageRenderingAcceptanceTests
         CompiledUiDescription roundTripped = CompiledUiCodec.Read(encoded);
         using PreparedUi prepared = CompiledUiLoader.Prepare(roundTripped);
         using var root = new UiRoot();
-        root.SetThemeStyleSheets([SuppliedThemes.GubbDarkModern]);
+        root.SetThemeStyleSheets([SuppliedThemes.GubbDark]);
         root.AddChild(prepared.Instance);
         var resolver = new StyleResolver();
         resolver.Update(root);

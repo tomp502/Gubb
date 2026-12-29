@@ -142,6 +142,75 @@ public sealed class DataGridRetainedRowStyleParityTests
     }
 
     [Test]
+    public void DatagridCellClassStylesDisplaysAndDraftEditorsAcrossReuse()
+    {
+        using var root = new UiRoot();
+        var grid = new DataGrid([
+            new DataGridColumn("Name", 120),
+            DataGridColumn.CheckBox("Enabled", 80),
+            DataGridColumn.FixedChoice("State", 120, ["New", "Ready"])
+        ], []);
+        Assert.That(grid.TrySetKeyedRows([new DataGridKeyedRow("row", ["Ada", "true", "Ready"])]), Is.True);
+        var authoredColour = new RgbaColor(24, 48, 72, 255);
+        root.AddChild(grid);
+        root.SetStyleSheets([new StyleSheet([
+            new StyleRule(".datagrid-cell",
+                new StyleDeclaration<RgbaColor>(StyleProperties.Color,
+                    StyleValue<RgbaColor>.From(authoredColour)))
+        ])]);
+
+        using var coordinator = new ControlCoordinator(root, static () => { },
+            prepareText: MeasureText, measureText: MeasureMetrics);
+        var viewport = new LogicalBounds(0, 0, 600, 240);
+        coordinator.Update(viewport);
+
+        UiElement header = (UiElement)grid.Children[0];
+        Assert.That(header.Children.OfType<UiElement>().All(child => !child.HasClass("datagrid-cell")), Is.True);
+        Assert.That(grid.TryGetTestingRowElement(0, out _, out _), Is.True);
+
+        for (int column = 0; column < 3; column++)
+        {
+            Assert.That(grid.TryGetTestingCell(0, column, out Control? display, out _), Is.True);
+            Assert.That(display!.HasClass("datagrid-cell"), Is.True);
+            AssertAuthorCellColour(display);
+
+            Assert.That(grid.SelectCell(0, column, beginEdit: true), Is.True);
+            Control? editor = grid.GetFocusCellTarget(0, column);
+            coordinator.Update(viewport);
+            Assert.That(editor, Is.Not.Null);
+            Assert.That(editor!.HasClass("datagrid-cell"), Is.True);
+            Assert.That(editor.HasClass("datagrid-cell-selected"), Is.True);
+            Assert.That(editor.HasClass("datagrid-cell-draft"), Is.True);
+            AssertAuthorCellColour(editor);
+
+            grid.CancelEdit();
+            Assert.That(grid.TryGetTestingCell(0, column, out Control? restoredDisplay, out _), Is.True);
+            Assert.That(restoredDisplay, Is.SameAs(display));
+            Assert.That(restoredDisplay!.HasClass("datagrid-cell"), Is.True);
+            Assert.That(restoredDisplay.HasClass("datagrid-cell-selected"), Is.True);
+            Assert.That(restoredDisplay.HasClass("datagrid-cell-draft"), Is.False);
+            AssertAuthorCellColour(restoredDisplay);
+        }
+
+        Assert.That(grid.TrySetKeyedRows([new DataGridKeyedRow("row", ["Grace", "false", "New"])]), Is.True);
+        coordinator.Update(viewport);
+        for (int column = 0; column < 3; column++)
+        {
+            Assert.That(grid.TryGetTestingCell(0, column, out Control? reusedDisplay, out _), Is.True);
+            Assert.That(reusedDisplay!.HasClass("datagrid-cell"), Is.True);
+            AssertAuthorCellColour(reusedDisplay);
+        }
+
+        void AssertAuthorCellColour(UiElement cell)
+        {
+            Assert.That(cell.TryGetEffectiveStyle(StyleProperties.Color, out EffectiveStyle<RgbaColor> colour), Is.True);
+            Assert.That(colour.Value, Is.EqualTo(authoredColour));
+            Assert.That(colour.Source.Origin, Is.EqualTo(StyleOrigin.Author));
+            Assert.That(colour.Source.Selector, Is.EqualTo(".datagrid-cell"));
+        }
+    }
+
+    [Test]
     public void Keyed_reorder_retains_rows_in_model_order_and_recomputes_position_sensitive_style()
     {
         using var root = new UiRoot();

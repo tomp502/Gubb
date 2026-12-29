@@ -14,12 +14,55 @@ internal static class BoxShadowPainter
     private readonly record struct RasterKey(BoxShadow Shadow, double Scale, RoundedBoxContour CoverageContour,
         int X, int Y, int Width, int Height);
 
+    internal static bool TryGetSingleHardInset(BoxShadowList? shadows, out BoxShadow shadow)
+    {
+        if (shadows is { Count: 1 } && shadows[0] is
+            { Inset: true, OffsetX: 0, OffsetY: 0, Blur: 0, Spread: > 0, Colour.A: byte.MaxValue } single)
+        {
+            shadow = single;
+            return true;
+        }
+
+        shadow = default;
+        return false;
+    }
+
     internal static LogicalBounds InkBounds(LogicalBounds bounds, CapturedBoxDecoration? decoration)
         => InkBounds(bounds, decoration?.Shadow);
 
-    internal static LogicalBounds InkBounds(LogicalBounds bounds, BoxShadow? shadowValue)
+    internal static LogicalBounds InkBounds(LogicalBounds bounds, BoxShadowList? shadows)
     {
-        if (shadowValue is not { Inset: false } shadow) return bounds;
+        if (shadows is null) return bounds;
+        double left = 0;
+        double top = 0;
+        double right = 0;
+        double bottom = 0;
+        foreach (BoxShadow shadow in shadows)
+        {
+            if (shadow.Inset) continue;
+            LogicalBounds shadowBounds = InkBounds(bounds, shadow);
+            left = Math.Min(left, shadowBounds.X - bounds.X);
+            top = Math.Min(top, shadowBounds.Y - bounds.Y);
+            right = Math.Max(right, shadowBounds.Right - bounds.Right);
+            bottom = Math.Max(bottom, shadowBounds.Bottom - bounds.Bottom);
+        }
+        if (left == 0 && top == 0 && right == 0 && bottom == 0) return bounds;
+        double x = bounds.X + left;
+        double y = bounds.Y + top;
+        double width = bounds.Width + right - left;
+        double height = bounds.Height + bottom - top;
+        if (!double.IsFinite(x) || !double.IsFinite(y) || !double.IsFinite(width) || !double.IsFinite(height) ||
+            !double.IsFinite(x + width) || !double.IsFinite(y + height) || width < 0 || height < 0) return bounds;
+        return new LogicalBounds(x, y,
+            width, height);
+    }
+
+    internal static LogicalBounds InkBounds(LogicalBounds bounds, BoxShadowList? shadows, bool inset) =>
+        inset || shadows is null ? bounds : InkBounds(bounds, shadows);
+
+    private static LogicalBounds InkBounds(LogicalBounds bounds, BoxShadow shadow)
+    {
+        if (shadow.Inset) return bounds;
         double blurSupport = shadow.Blur * 1.5;
         double left = shadow.OffsetX - shadow.Spread - blurSupport;
         double top = shadow.OffsetY - shadow.Spread - blurSupport;
@@ -33,23 +76,50 @@ internal static class BoxShadowPainter
         double height = bounds.Height + Math.Max(0, bottom) - Math.Min(0, top);
         if (!double.IsFinite(x) || !double.IsFinite(y) || !double.IsFinite(width) || !double.IsFinite(height) ||
             !double.IsFinite(x + width) || !double.IsFinite(y + height) || width < 0 || height < 0) return bounds;
-        return new LogicalBounds(x, y,
-            width, height);
+        return new LogicalBounds(x, y, width, height);
     }
 
     internal static void Draw(IControlDrawingContext context, LogicalBounds bounds,
-        CapturedBoxDecoration decoration, LogicalBounds clip, double outputOriginX = 0, double outputOriginY = 0)
+        CapturedBoxDecoration decoration, LogicalBounds clip, bool inset,
+        double outputOriginX = 0, double outputOriginY = 0)
     {
-        if (decoration.Shadow is not { } shadow ||
-            shadow.Inset && shadow.OffsetX == 0 && shadow.OffsetY == 0 && shadow.Blur == 0 && shadow.Spread == 0) return;
+        if (decoration.Shadow is not { } shadows) return;
+        RoundedBoxContour border = CreateBorderContour(bounds, decoration);
+        RoundedBoxContour padding = border.Inset(decoration.Left.Width, decoration.Top.Width,
+            decoration.Right.Width, decoration.Bottom.Width);
+        DrawLayers(context, border, padding, clip, shadows, inset, outputOriginX, outputOriginY);
+    }
+
+    internal static void DrawInsets(IControlDrawingContext context, RoundedBoxContour contour, BoxShadowList shadows)
+    {
+        ArgumentNullException.ThrowIfNull(shadows);
+        LogicalBounds clip = context.GetVisiblePixelBounds(contour.Bounds);
+        DrawLayers(context, contour, contour, clip, shadows, inset: true,
+            outputOriginX: 0, outputOriginY: 0);
+    }
+
+    private static void DrawLayers(IControlDrawingContext context, RoundedBoxContour border,
+        RoundedBoxContour padding, LogicalBounds clip, BoxShadowList shadows, bool inset,
+        double outputOriginX, double outputOriginY)
+    {
+        for (int index = shadows.Count - 1; index >= 0; index--)
+        {
+            BoxShadow shadow = shadows[index];
+            if (shadow.Inset != inset) continue;
+            DrawLayer(context, border, padding, clip, shadow, outputOriginX, outputOriginY);
+        }
+    }
+
+    private static void DrawLayer(IControlDrawingContext context, RoundedBoxContour border,
+        RoundedBoxContour padding, LogicalBounds clip, BoxShadow shadow,
+        double outputOriginX, double outputOriginY)
+    {
+        if (shadow.Inset && shadow.OffsetX == 0 && shadow.OffsetY == 0 && shadow.Blur == 0 && shadow.Spread == 0) return;
         if (shadow.Colour.A == 0) return;
         if (!double.IsFinite(shadow.Blur * 1.5)) return;
 
         double scale = context.PixelScale.GetValueOrDefault(1);
         if (!double.IsFinite(scale) || scale <= 0) scale = 1;
-        RoundedBoxContour border = CreateBorderContour(bounds, decoration);
-        RoundedBoxContour padding = border.Inset(decoration.Left.Width, decoration.Top.Width,
-            decoration.Right.Width, decoration.Bottom.Width);
         RoundedBoxContour unshiftedSource = shadow.Inset
             ? (shadow.Spread >= 0
                 ? padding.Inset(shadow.Spread, shadow.Spread, shadow.Spread, shadow.Spread)
@@ -61,7 +131,7 @@ internal static class BoxShadowPainter
             !double.IsFinite(sourceX + unshiftedSource.Bounds.Width) ||
             !double.IsFinite(sourceY + unshiftedSource.Bounds.Height)) return;
         RoundedBoxContour source = unshiftedSource.Translate(shadow.OffsetX, shadow.OffsetY);
-        LogicalBounds support = shadow.Inset ? padding.Bounds : InkBounds(bounds, decoration);
+        LogicalBounds support = shadow.Inset ? padding.Bounds : InkBounds(border.Bounds, shadow);
         LogicalBounds visible = support.Intersect(clip);
         if (visible.Width <= 0 || visible.Height <= 0) return;
         if (!TryPixelFloor(visible.X * scale, out int firstX) || !TryPixelFloor(visible.Y * scale, out int firstY) ||

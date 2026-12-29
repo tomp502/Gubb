@@ -1724,6 +1724,31 @@ public sealed partial class HeadlessToolCliTests
         Assert.That(AssertEmbeddedHtmlForm(secondPng), Is.EqualTo(afterPngHtml));
     }
 
+    [Test]
+    public async Task QuoteFormSourceBuildUsesTheSharedCompilerCommand()
+    {
+        string repositoryRoot = FindRepositoryRoot();
+        string project = Path.Combine(repositoryRoot, "samples", "QuoteForm.Direct", "Gubb.QuoteForm.Direct.csproj");
+        string hostPath = Path.Combine(Path.GetTempPath(), "dotnet host", "dotnet.exe");
+        string assembly = Path.Combine(repositoryRoot, "tools", "Gubb.Build", "bin", "Debug", "net10.0", "Gubb.Build.dll");
+
+        ProcessResult fallback = await RunMsbuildAsync(project,
+            "-getProperty:GubbBuildCommand", "-p:GubbQuotePlatform=Linux", "-p:DOTNET_HOST_PATH=");
+        Assert.That(fallback.ExitCode, Is.Zero, fallback.Output);
+        Assert.That(fallback.Output.Trim(), Is.EqualTo($"dotnet \"{assembly}\""));
+
+        ProcessResult hostPathCommand = await RunMsbuildAsync(project,
+            "-getProperty:GubbBuildCommand", "-p:GubbQuotePlatform=Linux", $"-p:DOTNET_HOST_PATH={hostPath}");
+        Assert.That(hostPathCommand.ExitCode, Is.Zero, hostPathCommand.Output);
+        Assert.That(hostPathCommand.Output.Trim(), Is.EqualTo($"\"{hostPath}\" \"{assembly}\""));
+
+        ProcessResult explicitCommand = await RunMsbuildAsync(project,
+            "-getProperty:GubbBuildCommand", "-p:GubbQuotePlatform=Linux",
+            "-p:DOTNET_HOST_PATH=", "-p:GubbBuildCommand=custom compiler command");
+        Assert.That(explicitCommand.ExitCode, Is.Zero, explicitCommand.Output);
+        Assert.That(explicitCommand.Output.Trim(), Is.EqualTo("custom compiler command"));
+    }
+
     [TestCase("root-html")]
     [TestCase("linked-css")]
     [TestCase("imported-css")]
@@ -2066,7 +2091,10 @@ public sealed partial class HeadlessToolCliTests
         return projectFile;
     }
 
-    private static async Task<ProcessResult> RunMsbuildAsync(string projectFile)
+    private static Task<ProcessResult> RunMsbuildAsync(string projectFile) =>
+        RunMsbuildAsync(projectFile, "-t:CheckStarterFormValidation");
+
+    private static async Task<ProcessResult> RunMsbuildAsync(string projectFile, params string[] arguments)
     {
         var start = new ProcessStartInfo("dotnet")
         {
@@ -2079,7 +2107,8 @@ public sealed partial class HeadlessToolCliTests
         start.ArgumentList.Add(projectFile);
         start.ArgumentList.Add("-nologo");
         start.ArgumentList.Add("-v:minimal");
-        start.ArgumentList.Add("-t:CheckStarterFormValidation");
+        foreach (string argument in arguments)
+            start.ArgumentList.Add(argument);
         using Process process = Process.Start(start) ?? throw new InvalidOperationException("Could not start dotnet msbuild.");
         Task<string> standardOutput = process.StandardOutput.ReadToEndAsync();
         Task<string> standardError = process.StandardError.ReadToEndAsync();
