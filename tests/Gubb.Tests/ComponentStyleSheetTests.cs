@@ -1,4 +1,6 @@
+using System.Globalization;
 using Gubb.Controls;
+using Gubb.FrameworkOperations;
 using Gubb.Layout;
 using Gubb.Styling;
 using Gubb.Ui;
@@ -155,6 +157,156 @@ public sealed class ComponentStyleSheetTests
 
         coordinator.Update(new LogicalBounds(0, 0, 200, 100));
         AssertWidth(target, 80);
+    }
+
+    [Test]
+    [Explicit("Measures safe local geometry preparation for direct and hosted style resolution.")]
+    public void Safe_local_geometry_preparation_is_measured_for_direct_and_hosted_component_and_author_routes()
+    {
+        const int count = 201;
+        const int warmup = 100;
+        const int repeats = 7;
+        const double viewportWidth = 400;
+        const double viewportHeight = 120;
+
+        foreach (bool hosted in new[] { false, true })
+        foreach (bool componentRules in new[] { true, false })
+        {
+            string caseName = $"{(hosted ? "hosted" : "direct")}-{(componentRules ? "component" : "author")}";
+            (UiRoot root, UiElement panel, Label label, Button button) =
+                CreateGeometryMeasurementFixture(componentRules);
+            var resolver = new StyleResolver();
+
+            IReadOnlyList<BatchResult> batches = MeasurementLoop.Run(count, warmup, repeats,
+                apply: _ => Resolve(resolver, root, hosted, viewportWidth, viewportHeight),
+                verify: index => VerifyGeometryMeasurement(root, panel, label, button, hosted,
+                    componentRules, resolver, WidthFor(index), viewportWidth, viewportHeight),
+                result: static () => "verified",
+                setup: index => panel.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(WidthFor(index))));
+
+            foreach (BatchResult batch in batches)
+                TestContext.Out.WriteLine(FormatMeasurementBatch(caseName, batch));
+        }
+    }
+
+    private static (UiRoot Root, UiElement Panel, Label Label, Button Button) CreateGeometryMeasurementFixture(
+        bool componentRules)
+    {
+        var root = new UiRoot();
+        root.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        root.SetThemeStyleSheets([]);
+        var owner = new StyleOwner();
+        owner.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        var panel = new UiElement { Tag = "section", Id = "panel" };
+        panel.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        panel.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(60));
+
+        var label = new Label { Text = "Measured label" };
+        label.AddClass("measured");
+        label.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        label.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(24));
+        var button = new Button("Measured button");
+        button.AddClass("measured");
+        button.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        button.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(24));
+        panel.AddChild(label);
+        panel.AddChild(button);
+        owner.AddChild(panel);
+        root.AddChild(owner);
+
+        var sheet = new StyleSheet([
+            new StyleRule(".measured", new StyleDeclaration<LayoutLength>(LayoutProperties.Width,
+                StyleValue<LayoutLength>.From(LayoutLength.Percentage(50))),
+                new StyleDeclaration<LayoutBoxSizing>(LayoutProperties.BoxSizing,
+                    StyleValue<LayoutBoxSizing>.From(LayoutBoxSizing.ContentBox))),
+            new StyleRule("#panel", new StyleDeclaration<RgbaColor>(StyleProperties.Color,
+                StyleValue<RgbaColor>.From(new RgbaColor(40, 80, 120, 255))))
+        ]);
+        if (componentRules) owner.SetDefaults(sheet);
+        else root.SetStyleSheets([sheet]);
+
+        return (root, panel, label, button);
+    }
+
+    private static void Resolve(StyleResolver resolver, UiRoot root, bool hosted,
+        double viewportWidth, double viewportHeight)
+    {
+        if (hosted) _ = resolver.UpdateHosted(root, viewportWidth, viewportHeight,
+            layoutViewportWidth: viewportWidth);
+        else _ = resolver.Update(root, viewportWidth, viewportHeight);
+    }
+
+    private static void VerifyGeometryMeasurement(UiRoot root, UiElement panel, Label label, Button button,
+        bool hosted, bool componentRules, StyleResolver resolver, double panelWidth,
+        double viewportWidth, double viewportHeight)
+    {
+        AssertParticipatingSnapshot(root, resolver, hosted, componentRules, viewportWidth, viewportHeight);
+        BlockLayoutResult measuredLayout = BlockLayout.Calculate(root,
+            new LogicalBounds(0, 0, viewportWidth, viewportHeight));
+        var measured = AssertFixtureResult(panel, label, button, panelWidth, measuredLayout);
+
+        (UiRoot freshRoot, UiElement freshPanel, Label freshLabel, Button freshButton) =
+            CreateGeometryMeasurementFixture(componentRules);
+        freshPanel.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(panelWidth));
+        var freshResolver = new StyleResolver();
+        Resolve(freshResolver, freshRoot, hosted, viewportWidth, viewportHeight);
+        AssertParticipatingSnapshot(freshRoot, freshResolver, hosted, componentRules, viewportWidth, viewportHeight);
+
+        BlockLayoutResult freshLayout = BlockLayout.Calculate(freshRoot,
+            new LogicalBounds(0, 0, viewportWidth, viewportHeight));
+        var fresh = AssertFixtureResult(freshPanel, freshLabel, freshButton, panelWidth, freshLayout);
+        Assert.That(measured, Is.EqualTo(fresh));
+    }
+
+    private static void AssertParticipatingSnapshot(UiRoot root, StyleResolver resolver, bool hosted,
+        bool componentRules, double viewportWidth, double viewportHeight)
+    {
+        bool expected = hosted && !componentRules;
+        Assert.That(resolver.HasCurrentParticipatingSnapshot(root, viewportWidth, viewportHeight), Is.EqualTo(expected));
+    }
+
+    private static (LogicalBounds Label, LogicalBounds Button) AssertFixtureResult(UiElement panel, Label label, Button button, double panelWidth,
+        BlockLayoutResult layout)
+    {
+        Assert.That(panel.TryGetEffectiveStyle(LayoutProperties.Width, out EffectiveStyle<LayoutLength> parentWidth), Is.True);
+        Assert.That(parentWidth.Value, Is.EqualTo(LayoutLength.Pixels(panelWidth)));
+        Assert.That(parentWidth.Source.Origin, Is.EqualTo(StyleOrigin.Local));
+
+        LogicalBounds labelBounds = AssertChild(label, panelWidth, layout);
+        LogicalBounds buttonBounds = AssertChild(button, panelWidth, layout);
+        Assert.That(label.TryGetEffectiveStyle(StyleProperties.Color, out EffectiveStyle<RgbaColor> inherited), Is.True);
+        Assert.That(inherited.Value, Is.EqualTo(new RgbaColor(40, 80, 120, 255)));
+        Assert.That(inherited.Source.Origin, Is.EqualTo(StyleOrigin.Inherited));
+        Assert.That(inherited.Source.InheritedFrom, Is.SameAs(panel));
+        return (labelBounds, buttonBounds);
+    }
+
+    private static LogicalBounds AssertChild(UiElement child, double panelWidth, BlockLayoutResult layout)
+    {
+        Assert.That(child.TryGetEffectiveStyle(LayoutProperties.Width, out EffectiveStyle<LayoutLength> width), Is.True);
+        Assert.That(width.Value, Is.EqualTo(LayoutLength.Percentage(50)));
+        Assert.That(width.Source.Origin, Is.EqualTo(StyleOrigin.Author));
+        Assert.That(width.Source.Selector, Is.EqualTo(".measured"));
+        Assert.That(child.TryGetEffectiveStyle(LayoutProperties.BoxSizing, out EffectiveStyle<LayoutBoxSizing> boxSizing), Is.True);
+        Assert.That(boxSizing.Value, Is.EqualTo(LayoutBoxSizing.ContentBox));
+        Assert.That(layout.TryGetBounds(child, out LayoutBox bounds), Is.True);
+        Assert.That(bounds.ContentBox.Width, Is.EqualTo(panelWidth / 2));
+        return bounds.BorderBox;
+    }
+
+    private static double WidthFor(int index) => (index & 1) == 0 ? 160 : 240;
+
+    private static string FormatMeasurementBatch(string caseName, BatchResult batch)
+    {
+        CultureInfo invariant = CultureInfo.InvariantCulture;
+        return string.Join(", ", caseName,
+            $"batch={batch.Repeat.ToString(invariant)}",
+            $"operations={batch.AppliedWork.ToString(invariant)}",
+            $"allocated-bytes={batch.ThreadAllocatedBytes.ToString(invariant)}",
+            $"ticks={batch.ElapsedTicks.ToString(invariant)}",
+            $"elapsed-ms={batch.ElapsedMilliseconds.ToString("F3", invariant)}",
+            $"bytes-per-operation={batch.ThreadAllocatedBytesPerOperation.ToString("F2", invariant)}",
+            batch.Result);
     }
 
     private static StyleRule Rule(string selector, double width, bool important = false) =>

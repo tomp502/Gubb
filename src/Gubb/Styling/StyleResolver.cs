@@ -172,8 +172,7 @@ public sealed class StyleResolver
         bool HasInlineAuthoredDeclarations, bool PreviousWasParticipating,
         IReadOnlyList<UiElement> BoundariesToClear, bool RegionScoped, UiElement? Region,
         bool PendingShortcut,
-        ResolutionProperty[] ResolutionProperties,
-        HashSet<IStyleProperty> SafeLocalGeometryProperties);
+        ResolutionProperty[] ResolutionProperties);
     private StyleReuseSnapshot? _previousSuccessfulSnapshot;
     private sealed record ShorthandResolution(bool Valid, Dictionary<string, (StyleKeyword Keyword, object? Value)> Values, string? Reason);
     private sealed class CascadeWinners
@@ -434,8 +433,7 @@ public sealed class StyleResolver
         var input = new HostedPassInput(properties, frameworkRules, themeRules, authorRules, componentRules, appearance,
             works, budgets, hasInlineAuthoredDeclarations, previousWasParticipating,
             boundariesToClear, useRegion, useRegion ? requestedRegion : null,
-            pendingShortcut, resolutionProperties,
-            pendingShortcut ? previousSnapshot!.SafeLocalGeometryProperties : GetSafeLocalGeometryProperties(authorSheets, themeSheets, works.Select(work => work.Node)));
+            pendingShortcut, resolutionProperties);
         return UpdateCore(root, viewportWidth, viewportHeight,
             useRegion ? requestedRegion : null, useRegion ? reuseCandidates : null,
             pendingShortcut ? pendingElements : null, input, hasContainerWidthConditions: false);
@@ -681,8 +679,6 @@ public sealed class StyleResolver
 
         var resolutionProperties = hostedInput?.ResolutionProperties ?? GetResolutionProperties(properties);
         passTiming?.SetStage(UiBenchmarkTrace.StylePassStage.SnapshotProof);
-        HashSet<IStyleProperty> safeLocalGeometryProperties = hostedInput?.SafeLocalGeometryProperties ??
-            GetSafeLocalGeometryProperties(authorSheets, themeSheets, nodes);
         StyleSheet[] authorSheetSnapshot = authorSheets.ToArray();
         StyleSheet[] themeSheetSnapshot = themeSheets.ToArray();
         bool participatingPass = hostedInput is not null || participatingOverride == true;
@@ -692,6 +688,15 @@ public sealed class StyleResolver
             !root.HasOrdinaryStyleDiagnostics &&
             resolutionProperties.All(item => item.FixedEffect.HasValue) &&
             !HasAuthoredDeclarations(authorSheetSnapshot) && !HasAuthoredDeclarations(themeSheetSnapshot);
+
+        HashSet<IStyleProperty>? safeLocalGeometryProperties = null;
+        if (cacheEligible && hostedInput?.RegionScoped != true)
+        {
+            safeLocalGeometryProperties = hostedInput?.PendingShortcut == true
+                ? previousSnapshot!.SafeLocalGeometryProperties
+                : GetSafeLocalGeometryProperties(authorSheets, themeSheets, nodes);
+        }
+
         if (participatingPass)
         {
             if (!previousWasParticipating || hostedInput?.RegionScoped == true || previousSnapshot is null ||
@@ -931,7 +936,7 @@ public sealed class StyleResolver
             foreach (UiElement boundary in hostedInput.BoundariesToClear) boundary.ClearStoredStylesBelow();
         if (containerBoundariesToClear is not null)
             foreach (UiElement boundary in containerBoundariesToClear) boundary.ClearStoredStylesBelow();
-        if (cacheEligible && hostedInput?.RegionScoped != true && diagnostics.Count == 0 && !diagnosticsTruncated)
+        if (safeLocalGeometryProperties is not null && diagnostics.Count == 0 && !diagnosticsTruncated)
         {
             stagedNodeSnapshots ??= previousSnapshot!.Nodes;
             if (hostedInput?.PendingShortcut != true && (nodeSetChanged || stagedNodeSnapshots.Count != (hostedInput?.Works.Count ?? ordinaryNodes!.Count)))
