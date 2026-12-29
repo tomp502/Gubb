@@ -348,18 +348,46 @@ public sealed class ContainerWidthStyleCoverageTests
         Assert.Throws<ArgumentNullException>(() => resolver.Update(null!));
 
         var root = new UiRoot();
-        root.AddChild(MakeTarget());
+        var container = MakeContainer("pane");
+        var target = MakeTarget();
+        container.AddChild(target);
+        root.AddChild(container);
+        var baseColour = new RgbaColor(10, 20, 30, 255);
+        var queryColour = new RgbaColor(20, 40, 60, 255);
         root.SetStyleSheets([new StyleSheet([
+            new StyleRule(".target", new StyleDeclaration<RgbaColor>(StyleProperties.Color,
+                StyleValue<RgbaColor>.From(baseColour))),
             StyleRule.ForContainerWidth(".target", Selector.Parse(".target"), [
                 new StyleDeclaration<RgbaColor>(StyleProperties.Color,
-                    StyleValue<RgbaColor>.From(new RgbaColor(20, 40, 60, 255)))
+                    StyleValue<RgbaColor>.From(queryColour))
             ], new ContainerWidthCondition(minWidth: 100))
         ])]);
 
         InvalidOperationException error = Assert.Throws<InvalidOperationException>(() => resolver.Update(root))!;
         StringAssert.Contains("actual viewport width", error.Message);
-        Assert.DoesNotThrow(() => resolver.UpdateHosted(root, null, null));
-        Assert.DoesNotThrow(() => resolver.Update(root, 600));
+
+        using (var coordinator = new ControlCoordinator(root, static () => { }))
+        {
+            coordinator.Update(new LogicalBounds(0, 0, 99, 100));
+            Assert.That(target.TryGetEffectiveStyle(StyleProperties.Color, out EffectiveStyle<RgbaColor> hostedBelowThreshold),
+                Is.True);
+            Assert.That(hostedBelowThreshold.Value, Is.EqualTo(baseColour));
+
+            coordinator.Update(new LogicalBounds(0, 0, 100, 100));
+            Assert.That(target.TryGetEffectiveStyle(StyleProperties.Color, out EffectiveStyle<RgbaColor> hostedAtThreshold),
+                Is.True);
+            Assert.That(hostedAtThreshold.Value, Is.EqualTo(queryColour));
+        }
+
+        resolver.Update(root, 99);
+        Assert.That(target.TryGetEffectiveStyle(StyleProperties.Color, out EffectiveStyle<RgbaColor> directBelowThreshold),
+            Is.True);
+        Assert.That(directBelowThreshold.Value, Is.EqualTo(baseColour));
+
+        resolver.Update(root, 100);
+        Assert.That(target.TryGetEffectiveStyle(StyleProperties.Color, out EffectiveStyle<RgbaColor> directAtThreshold),
+            Is.True);
+        Assert.That(directAtThreshold.Value, Is.EqualTo(queryColour));
     }
 
     [Test]
