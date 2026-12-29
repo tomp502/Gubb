@@ -21,6 +21,7 @@ public sealed class QuoteMvvmBindingAcceptanceTests
     private CheckBox _giftWrap = null!;
     private Label _total = null!;
     private Label _validation = null!;
+    private Button _reset = null!;
 
     [SetUp]
     public void SetUp()
@@ -34,6 +35,7 @@ public sealed class QuoteMvvmBindingAcceptanceTests
         _giftWrap = fields.Find<CheckBox>("gift-wrap")!;
         _total = fields.Find<Label>("total")!;
         _validation = fields.Find<Label>("validation")!;
+        _reset = fields.Find<Button>("reset")!;
         Type modelType = _assembly.GetType("Gubb.QuoteForm.Mvvm.QuoteViewModel", throwOnError: true)!;
         _model = Activator.CreateInstance(modelType, nonPublic: true)!;
         Type bindingsType = _assembly.GetType("Gubb.QuoteForm.Mvvm.QuoteFormView", throwOnError: true)!;
@@ -122,6 +124,20 @@ public sealed class QuoteMvvmBindingAcceptanceTests
             Assert.That(total.Text, Is.EqualTo("Total: £10.00"));
             Assert.That(validation.Text, Is.Empty);
         });
+    }
+
+    [Test]
+    public void CompiledHtmlResetCommandResetsTheBoundModel()
+    {
+        _quantity.Text = "abc";
+        _giftWrap.IsChecked = true;
+
+        _reset.DispatchClick();
+
+        Assert.That(_quantity.Text, Is.EqualTo("1"));
+        Assert.That(_giftWrap.IsChecked, Is.False);
+        Assert.That(_total.Text, Is.EqualTo("Total: £10.00"));
+        Assert.That(_validation.Text, Is.Empty);
     }
 
     [Test]

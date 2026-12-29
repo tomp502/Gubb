@@ -1,9 +1,9 @@
 # Quote form in Qt Designer
 
 Compare the quantity binding in [QuoteForm.Qt.ui](../Shared/QuoteForm/QuoteForm.Qt.ui)
-with the Reset button's `gubbClick`. [Program.cs](Program.cs) attaches the
-generated `QuoteFormView` to the model and supplies the Reset handler
-through `GetEventHandlers`.
+with the Reset button's `gubbBindCommand`. [Program.cs](Program.cs) attaches the
+generated `QuoteFormView` to the model; the form binding connects Reset to the
+model's generated `ResetCommand`.
 
 [![Qt Quote form with gift wrap selected and a £33 total](../../docs/assets/screenshots/81-quote-qt.png)](../../docs/assets/screenshots/81-quote-qt.png)
 

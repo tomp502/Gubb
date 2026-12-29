@@ -8,5 +8,5 @@
   </Panel>
   <Label x:Name="total" Class="quote-total" BindText="TotalText" Text="Total: £10.00" />
   <Label x:Name="validation" Class="quote-validation" BindText="ValidationMessage" Text="" />
-  <Button x:Name="reset" Class="quote-reset" Text="Reset" />
+  <Button x:Name="reset" Class="quote-reset" Text="Reset" BindCommand="ResetCommand" />
 </Panel>

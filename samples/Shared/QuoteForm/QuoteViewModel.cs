@@ -1,52 +1,34 @@
-using System.ComponentModel;
+using Gubb.Notifications;
 
 namespace Gubb.QuoteForm.Mvvm;
 
-internal sealed class QuoteViewModel : INotifyPropertyChanged
+[NotifyChanges]
+internal sealed partial class QuoteViewModel
 {
-    private string _quantityDraft = "1";
-    private bool _addGiftWrap;
+    [Notify]
+    public partial string QuantityDraft { get; set; } = "1";
 
-    public event PropertyChangedEventHandler? PropertyChanged;
+    [Notify]
+    public partial bool AddGiftWrap { get; set; }
 
-    public string QuantityDraft
-    {
-        get => _quantityDraft;
-        set
-        {
-            if (StringComparer.Ordinal.Equals(_quantityDraft, value)) return;
-            _quantityDraft = value;
-            Changed(nameof(QuantityDraft));
-            Changed(nameof(Result));
-            Changed(nameof(TotalText));
-            Changed(nameof(ValidationMessage));
-        }
-    }
-
-    public bool AddGiftWrap
-    {
-        get => _addGiftWrap;
-        set
-        {
-            if (_addGiftWrap == value) return;
-            _addGiftWrap = value;
-            Changed(nameof(AddGiftWrap));
-            Changed(nameof(Result));
-            Changed(nameof(TotalText));
-            Changed(nameof(ValidationMessage));
-        }
-    }
-
+    [DependsOn(nameof(QuantityDraft), nameof(AddGiftWrap))]
     public QuoteResult Result => QuotePricing.Calculate(QuantityDraft, AddGiftWrap);
+
+    [DependsOn(nameof(Result))]
     public string TotalText => Result.TotalText;
+
+    [DependsOn(nameof(Result))]
     public string ValidationMessage => Result.ValidationMessage;
+
     public QuoteViewModel Self => this;
 
-    internal void Reset()
+    [Command]
+    private void Reset()
     {
         QuantityDraft = "1";
         AddGiftWrap = false;
     }
-
-    private void Changed(string propertyName) => PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(propertyName));
 }
+
+[GubbBindingsFor(typeof(QuoteViewModel))]
+internal static partial class QuoteViewModelBindings { }

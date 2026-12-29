@@ -22,16 +22,14 @@ internal sealed class QuoteForm : UiForm
         Label validation = GetControl<Label>("validation");
         Button reset = GetControl<Button>("reset");
 
-        Own(UiBinding.BindText(quantity, viewModel, nameof(QuoteViewModel.QuantityDraft),
-            model => model.QuantityDraft, (model, value) => model.QuantityDraft = value));
-        Own(UiBinding.BindChecked(giftWrap, viewModel, nameof(QuoteViewModel.AddGiftWrap),
-            model => model.AddGiftWrap, (model, value) => model.AddGiftWrap = value));
-        Own(UiBinding.BindOneWay(total, viewModel, nameof(QuoteViewModel.TotalText),
-            model => model.TotalText, (target, value) => target.Text = value));
-        Own(UiBinding.BindOneWay(validation, viewModel, nameof(QuoteViewModel.ValidationMessage),
-            model => model.ValidationMessage, (target, value) => target.Text = value));
+        Own(UiBinding.BindText(quantity, viewModel, QuoteViewModelBindings.QuantityDraft));
+        Own(UiBinding.BindChecked(giftWrap, viewModel, QuoteViewModelBindings.AddGiftWrap));
+        Own(UiBinding.BindOneWay(total, viewModel, QuoteViewModelBindings.TotalText,
+            static (target, value) => target.Text = value));
+        Own(UiBinding.BindOneWay(validation, viewModel, QuoteViewModelBindings.ValidationMessage,
+            static (target, value) => target.Text = value));
 
-        reset.Click += (_, _) => viewModel.Reset();
+        reset.Click += (_, _) => viewModel.ResetCommand.Execute(null);
 
         IDisposable? testing = GubbTestHost.ConnectIfRequested(window);
         if (testing is not null)

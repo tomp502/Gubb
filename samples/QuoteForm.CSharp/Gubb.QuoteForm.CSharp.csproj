@@ -25,6 +25,7 @@
     <Compile Include="../Shared/QuoteForm/QuoteViewModel.cs" Link="QuoteViewModel.cs" Condition="Exists('../Shared/QuoteForm/QuoteViewModel.cs')" />
     <ProjectReference Include="../../src/Gubb.Hosting.Desktop.Win32/Gubb.Hosting.Desktop.Win32.csproj" Condition="'$(GubbUsePackages)' != 'true' and '$(GubbQuotePlatform)' == 'Win32'" />
     <ProjectReference Include="../../src/Gubb.Hosting.Desktop.Linux/Gubb.Hosting.Desktop.Linux.csproj" Condition="'$(GubbUsePackages)' != 'true' and '$(GubbQuotePlatform)' == 'Linux'" />
+    <ProjectReference Include="../../tools/Gubb.Notifications.Generator/Gubb.Notifications.Generator.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" PrivateAssets="all" GlobalPropertiesToRemove="RuntimeIdentifier;RuntimeIdentifiers" Condition="'$(GubbUsePackages)' != 'true'" />
     <PackageReference Include="Gubb.Windows" Version="[$(GubbPackageVersion)]" Condition="'$(GubbUsePackages)' == 'true' and '$(GubbQuotePlatform)' == 'Win32'" />
     <PackageReference Include="Gubb.Linux" Version="[$(GubbPackageVersion)]" Condition="'$(GubbUsePackages)' == 'true' and '$(GubbQuotePlatform)' == 'Linux'" />
   </ItemGroup>

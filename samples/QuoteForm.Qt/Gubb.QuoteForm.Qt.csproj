@@ -36,6 +36,7 @@
     <ProjectReference Include="../../src/Gubb.Hosting.Desktop.Linux/Gubb.Hosting.Desktop.Linux.csproj" Condition="'$(GubbQuotePlatform)' == 'Linux' and '$(GubbPackageVersion)' == ''" />
     <ProjectReference Include="../../tools/Gubb.Qt.Compiler/Gubb.Qt.Compiler.csproj" ReferenceOutputAssembly="false" Private="false"
                       Condition="'$(GubbPackageVersion)' == ''" GlobalPropertiesToRemove="RuntimeIdentifier;RuntimeIdentifiers;GubbQuotePlatform;GubbPackageVersion" />
+    <ProjectReference Include="../../tools/Gubb.Notifications.Generator/Gubb.Notifications.Generator.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" PrivateAssets="all" GlobalPropertiesToRemove="RuntimeIdentifier;RuntimeIdentifiers" Condition="'$(GubbPackageVersion)' == ''" />
     <PackageReference Include="Gubb.Windows" Version="[$(GubbPackageVersion)]" Condition="'$(GubbQuotePlatform)' == 'Win32' and '$(GubbPackageVersion)' != ''" />
     <PackageReference Include="Gubb.Linux" Version="[$(GubbPackageVersion)]" Condition="'$(GubbQuotePlatform)' == 'Linux' and '$(GubbPackageVersion)' != ''" />
     <PackageReference Include="Gubb.Qt.Compiler" Version="[$(GubbPackageVersion)]" PrivateAssets="all" Condition="'$(GubbPackageVersion)' != ''" />

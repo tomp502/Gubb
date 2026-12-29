@@ -27,8 +27,7 @@ public sealed class QuoteQtBindingAcceptanceTests
         _assembly = Assembly.Load("Gubb.QuoteForm.Qt");
         using Stream stream = _assembly.GetManifestResourceStream("Gubb.QuoteForm.Qt.QuoteForm.gubb")
             ?? throw new AssertionException("The Qt Quote form did not embed its compiled form.");
-        _prepared = CompiledUiLoader.Prepare(CompiledUiCodec.Read(stream),
-            new Dictionary<string, EventHandler> { ["reset"] = static (_, _) => { } });
+        _prepared = CompiledUiLoader.Prepare(CompiledUiCodec.Read(stream));
         _quantity = _prepared.Instance.Find<TextBox>("quantity")!;
         _giftWrap = _prepared.Instance.Find<CheckBox>("giftWrap")!;
         _total = _prepared.Instance.Find<Label>("total")!;
@@ -74,7 +73,7 @@ public sealed class QuoteQtBindingAcceptanceTests
     }
 
     [Test]
-    public void QtResetHandlerRestoresTheSharedModelDefaults()
+    public void QtBoundResetCommandRestoresTheSharedModelDefaults()
     {
         Type formType = _assembly.GetType("Gubb.QuoteForm.Qt.QuoteForm", throwOnError: true)!;
         var form = (UiForm)Activator.CreateInstance(formType, InstanceMembers, binder: null, args: [], culture: null)!;

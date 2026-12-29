@@ -1,4 +1,3 @@
-using Gubb.Controls;
 using Gubb.Hosting;
 using Gubb.Ui;
 
@@ -11,13 +10,6 @@ internal sealed class QuoteForm : UiForm
     protected override void OnLoad(UiWindow window)
     {
         var viewModel = new QuoteViewModel();
-        IReadOnlyList<UiInstance> scopes = Instance.FindAll<UiInstance>("quote-fields");
-        if (scopes.Count != 1)
-            throw new InvalidOperationException($"Expected exactly one quote-fields partial instance, found {scopes.Count}.");
-        UiInstance fields = scopes[0];
-        Button reset = fields.Find<Button>("reset") ?? throw new InvalidOperationException("The quote Reset button is missing.");
-        EventHandler resetHandler = (_, _) => viewModel.Reset();
-        reset.Click += resetHandler;
         Own(QuoteFormView.Bind(Instance, viewModel));
         IDisposable? testing = GubbTestHost.ConnectIfRequested(window);
         if (testing is not null) Own(testing);
