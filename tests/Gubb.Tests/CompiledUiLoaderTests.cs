@@ -1,6 +1,7 @@
 using Gubb.Compilation;
 using Gubb.Contracts;
 using Gubb.Controls;
+using Gubb.Styling;
 using Gubb.Ui;
 using NUnit.Framework;
 
@@ -340,6 +341,13 @@ public sealed class CompiledUiLoaderTests
             new("element", content: [CompiledContent.Child(1)]),
             new("button", id: "empty", content: [CompiledContent.TextRun(string.Empty)])
         ]);
+
+        using PreparedUi stockUi = CompiledUiLoader.Prepare(authored);
+        using PreparedUi blankUi = CompiledUiLoader.Prepare(omitted);
+        Button stock = stockUi.Instance.Find<Button>("save")!;
+        Assert.That(stock.Caption, Is.EqualTo("Save draft"));
+        Assert.That(stock.Children, Has.Count.EqualTo(1));
+        Assert.That(blankUi.Instance.Find<Button>("factory")!.Caption, Is.Empty);
 
         using PreparedUi authoredUi = CompiledUiLoader.Prepare(authored, registry: registry);
         using PreparedUi omittedUi = CompiledUiLoader.Prepare(omitted, registry: registry);

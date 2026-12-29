@@ -103,7 +103,7 @@ public sealed class AuthoredControlConformanceTests
         CompiledUiDescription html = HtmlUiCompiler.Compile("""
             <div>
               <gubb-toggle-button id="implicit">Implicit</gubb-toggle-button>
-              <gubb-toggle-button id="explicit" is-checked="true" is-enabled="false" is-tab-stop="false">Explicit</gubb-toggle-button>
+              <gubb-toggle-button id="explicit" is-checked="true" disabled tabindex="-1">Explicit</gubb-toggle-button>
             </div>
             """);
         CompiledNodeDefinition htmlImplicit = html.Nodes.Single(node => node.Id == "implicit");
