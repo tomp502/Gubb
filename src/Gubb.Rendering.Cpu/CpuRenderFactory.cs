@@ -100,6 +100,7 @@ internal sealed class CpuRenderSession : IUiRenderSession, IUiDirectRenderSessio
     private readonly PortableTextPreparation _text;
     private readonly ICpuPresenter _presenter;
     private bool _disposed;
+    private Dictionary<(uint Glyph, int Size, int Face, bool Italic), GlyphBitmap>? _glyphMasks;
     private SurfaceCapture? _surfaceCapture;
 
     private sealed class SurfaceCapture
@@ -183,6 +184,7 @@ internal sealed class CpuRenderSession : IUiRenderSession, IUiDirectRenderSessio
         int width = checked((int)geometry.PixelWidth);
         int height = checked((int)geometry.PixelHeight);
         if (width < 1 || height < 1) return true;
+        int glyphCountBeforeDraw = _glyphMasks?.Count ?? 0;
         SurfaceCapture? capture = Volatile.Read(ref _surfaceCapture);
         try
         {
@@ -199,6 +201,7 @@ internal sealed class CpuRenderSession : IUiRenderSession, IUiDirectRenderSessio
                 geometry.ContentOffsetY, scale);
             var content = new CpuDrawingContext(pixels, width, height, checked(width * 4), _text.TextProvider, scale,
                 geometry.ContentOffsetX, geometry.ContentOffsetY, contentClip);
+            content.UseGlyphMasks(_glyphMasks ??= []);
             if (drawing is not null) content.ShareGlyphCacheWith(drawing);
             CpuDrawingContext? footer = overlay is UiDiagnosticsOverlayFrame
                 ? new CpuDrawingContext(pixels, width, height, checked(width * 4), _text.TextProvider, scale,
@@ -237,6 +240,11 @@ internal sealed class CpuRenderSession : IUiRenderSession, IUiDirectRenderSessio
                 CompleteSurfaceCapture(capture, null, error);
             throw;
         }
+        finally
+        {
+            if (_glyphMasks is { } masks && GlyphMaskRetention.ExceedsLimit(masks, glyphCountBeforeDraw))
+                _glyphMasks = null;
+        }
     }
 
     private TestingSurfacePixels CopySurfacePixels(Memory<byte> pixels, int width, int height,
@@ -268,6 +276,7 @@ internal sealed class CpuRenderSession : IUiRenderSession, IUiDirectRenderSessio
         if (_ownerThread != Environment.CurrentManagedThreadId)
             throw new InvalidOperationException("The software renderer is owner-thread-only.");
         _disposed = true;
+        _glyphMasks = null;
         Exception? failure = null;
         if (Volatile.Read(ref _surfaceCapture) is { } capture)
             CompleteSurfaceCapture(capture, null,

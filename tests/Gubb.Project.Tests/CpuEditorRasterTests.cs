@@ -12,6 +12,7 @@ using Gubb.Styling;
 using Gubb.TextLayout;
 using NUnit.Framework;
 using Gubb.UiPilot.Protocol;
+using GlyphMasks = System.Collections.Generic.Dictionary<(uint Glyph, int Size, int Face, bool Italic), Gubb.Rendering.Text.GlyphBitmap>;
 
 namespace Gubb.Project.Tests;
 
@@ -452,6 +453,95 @@ public sealed partial class CpuEditorRasterTests
     }
 
     [Test]
+    public void SoftwareSessionReusesGlyphMasksAcrossDrawsWithoutChangingPixels()
+    {
+        var presenter = new TestCpuPresenter();
+        using var session = new CpuRenderSession(presenter);
+        var viewport = new LogicalBounds(0, 0, 320, 80);
+        var title = new UiFrameSnapshot(UiNativeTargetKind.Win32, "T", true, false, 0, 0, 0, 20);
+        var geometry = new UiGeometrySnapshot(new WindowGeometry(viewport, 1), 320, 100, ContentOffsetY: 20, Frame: title);
+        var families = session.GetSupportedTextEditorFontFamilies();
+
+        var baseline = new GlyphBatchDrawing([
+            ("A", families[0], 18d, false, new RgbaColor(220, 30, 40, 255)),
+            (" ", families[0], 18d, false, new RgbaColor(220, 30, 40, 255))]);
+        Assert.That(session.Draw(baseline, geometry, null), Is.True);
+        var glyphMasks = GetSessionGlyphMasks(session)!;
+        int baselineCount = glyphMasks.Count;
+        TestContext.Out.WriteLine($"Warmed Software glyph masks include {baselineCount} entries and {CoverageBytes(glyphMasks)} coverage bytes.");
+        Assert.That(baselineCount, Is.EqualTo(3), "the title, content and empty space share one table");
+        var warmedGlyph = glyphMasks.Single(pair => pair.Key.Size == 18 * 64 && pair.Value.Coverage.Length > 0);
+
+        Assert.That(session.Draw(baseline, geometry, null), Is.True);
+        Assert.That(GetSessionGlyphMasks(session), Is.SameAs(glyphMasks), "a repeated Software draw keeps the same table");
+        Assert.That(glyphMasks[warmedGlyph.Key], Is.SameAs(warmedGlyph.Value), "the repeated draw uses the retained bitmap instance");
+        byte[] warmPixels = presenter.Pixels.ToArray();
+
+        var coldPresenter = new TestCpuPresenter();
+        using var coldSession = new CpuRenderSession(coldPresenter);
+        Assert.That(coldSession.Draw(baseline, geometry, null), Is.True);
+        Assert.That(warmPixels, Is.EqualTo(coldPresenter.Pixels), "warm and cold draws produce identical pixels");
+
+        var changedInk = new GlyphBatchDrawing([("A", families[0], 18d, false, new RgbaColor(20, 80, 210, 255))]);
+        Assert.That(session.Draw(changedInk, geometry, null), Is.True);
+        Assert.That(glyphMasks.Count, Is.EqualTo(baselineCount), "foreground colour does not change the glyph-mask key");
+        Assert.That(presenter.Pixels, Is.Not.EqualTo(warmPixels), "the new colour is still used when a mask is reused");
+
+        var changedInputs = new GlyphBatchDrawing([
+            ("A", families[1], 18d, false, new RgbaColor(20, 80, 210, 255)),
+            ("A", families[0], 22d, false, new RgbaColor(20, 80, 210, 255)),
+            ("A", families[0], 18d, true, new RgbaColor(20, 80, 210, 255))]);
+        Assert.That(session.Draw(changedInputs, geometry, null), Is.True);
+        Assert.That(glyphMasks.Count, Is.EqualTo(baselineCount + 3), "face, physical size and italic each keep distinct masks");
+
+        var scaledGeometry = new UiGeometrySnapshot(new WindowGeometry(viewport, 1.5), 480, 120);
+        Assert.That(session.Draw(baseline, scaledGeometry, null), Is.True);
+        Assert.That(glyphMasks.Count, Is.EqualTo(baselineCount + 5), "a changed scale uses a different physical glyph size");
+
+        Assert.That(session.Retire().State, Is.EqualTo(UiRetirementState.Retired));
+        Assert.That(GetSessionGlyphMasks(session), Is.Null, "retirement drops the session's glyph-mask reference before disposal");
+    }
+
+    [TestCase(false)]
+    [TestCase(true)]
+    public void SoftwareSessionDropsWholeGlyphTableWhenEitherRetentionLimitIsExceeded(bool exceedCoverageBytes)
+    {
+        var presenter = new TestCpuPresenter();
+        using var session = new CpuRenderSession(presenter);
+        var viewport = new LogicalBounds(0, 0, 600, 600);
+        var geometry = new UiGeometrySnapshot(new WindowGeometry(viewport, 1), 600, 600);
+        (string Text, string Family, double Size, bool Italic, RgbaColor Colour)[] batch = exceedCoverageBytes
+            ? [("ABCDEFGHIJKLMNOPQRSTUVWXYZ", "Noto Sans", 240, false, new RgbaColor(255, 255, 255, 255))]
+            : Enumerable.Range(0, 257).Select(index => (" ", "Noto Sans", 4d + index * 0.5, false,
+                new RgbaColor(255, 255, 255, 255))).ToArray();
+
+        var warmDraw = exceedCoverageBytes
+            ? new GlyphBatchDrawing([("A", "Noto Sans", 240, false, new RgbaColor(255, 255, 255, 255))])
+            : new GlyphBatchDrawing([(" ", "Noto Sans", 4, false, new RgbaColor(255, 255, 255, 255))]);
+        Assert.That(session.Draw(warmDraw, geometry, null), Is.True);
+        var glyphMasks = GetSessionGlyphMasks(session)!;
+
+        var overBudgetDraw = new GlyphBatchDrawing(batch);
+        Assert.That(session.Draw(overBudgetDraw, geometry, null), Is.True);
+        Assert.That(glyphMasks.Count, Is.EqualTo(exceedCoverageBytes ? 26 : 257));
+        long coverageBytes = CoverageBytes(glyphMasks);
+        TestContext.Out.WriteLine($"Oversized draw used {glyphMasks.Count} entries and {coverageBytes} coverage bytes.");
+        if (exceedCoverageBytes)
+            Assert.That(coverageBytes, Is.GreaterThan(256 * 1024));
+        else
+            Assert.That(coverageBytes, Is.Zero,
+                "the 257 distinct space masks isolate the entry-count limit with no coverage bytes");
+        Assert.That(GetSessionGlyphMasks(session), Is.Null, "the session drops the table and its backing capacity after an over-budget draw");
+
+        Assert.That(session.Draw(warmDraw, geometry, null), Is.True);
+        Assert.That(GetSessionGlyphMasks(session)!.Count, Is.GreaterThan(0), "a later draw starts a fresh retained table");
+
+        presenter.FailPresent = true;
+        Assert.Throws<InvalidOperationException>(() => session.Draw(overBudgetDraw, geometry, null));
+        Assert.That(GetSessionGlyphMasks(session), Is.Null, "a failing draw also drops an over-budget table");
+    }
+
+    [Test]
     public void DirectDrawingKeepsTheGubbFrameWithAnOpaquePresenter()
     {
         const int width = 400;
@@ -667,6 +757,27 @@ public sealed partial class CpuEditorRasterTests
     }
 
     [Test]
+    public void Rounded_frame_border_keeps_cpu_antialiased_curve_coverage()
+    {
+        using var provider = new HarfBuzzFreeTypeTextProvider();
+        const double scale = 1.25;
+        const int surfaceSize = 50;
+        byte[] pixels = new byte[surfaceSize * surfaceSize * 4];
+        var context = new CpuDrawingContext(pixels, surfaceSize, surfaceSize, surfaceSize * 4, provider, scale);
+        var colour = new RgbaColor(23, 61, 97, byte.MaxValue);
+        var edge = new CapturedBorderEdge(2, colour);
+        var decoration = new CapturedBoxDecoration(null, edge, edge, edge, edge, 8);
+        var bounds = new LogicalBounds(4, 4, 24, 24);
+
+        using (context.BeginControl(new LogicalBounds(0, 0, surfaceSize / scale, surfaceSize / scale)))
+            RoundedBoxPainter.DrawFrameBorder(context, bounds, decoration, scale);
+
+        // At 125% scale the outer arc is centred at (15, 15) with a 10-pixel radius.
+        byte cornerAlpha = Pixel(pixels, surfaceSize, 8, 7)[3];
+        Assert.That(cornerAlpha, Is.InRange(1, 254));
+    }
+
+    [Test]
     public void ResolvesCapturedIconsOnlyWhenVisibleAndKeepsTheFullDestinationForPartialDraws()
     {
         using var provider = new HarfBuzzFreeTypeTextProvider();
@@ -864,6 +975,30 @@ public sealed partial class CpuEditorRasterTests
         }
 
         public void Dispose() => DisposeCount++;
+    }
+
+    private static GlyphMasks? GetSessionGlyphMasks(CpuRenderSession session) =>
+        (GlyphMasks?)typeof(CpuRenderSession).GetField("_glyphMasks",
+            System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.GetValue(session);
+
+    private static long CoverageBytes(GlyphMasks glyphMasks) =>
+        glyphMasks.Values.Sum(bitmap => (long)bitmap.Coverage.Length);
+
+    private sealed class GlyphBatchDrawing(
+        (string Text, string Family, double Size, bool Italic, RgbaColor Colour)[] glyphs) : IUiDirectDrawing
+    {
+        public void Draw(IControlDrawingContext drawing, LogicalBounds viewport)
+        {
+            using var control = drawing.BeginControl(viewport, viewport);
+            foreach (var (text, family, size, italic, colour) in glyphs)
+            {
+                var bounds = new LogicalBounds(viewport.X, viewport.Y, viewport.Width, Math.Max(size * 1.5, 24));
+                if (italic)
+                    drawing.DrawItalicText(text, family, size, colour, bounds);
+                else
+                    drawing.DrawText(text, family, size, colour, bounds);
+            }
+        }
     }
 
     private sealed class WindowBoundTestControl : Control, IUiWindowBoundControl

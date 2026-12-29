@@ -2820,12 +2820,6 @@ public class TextEditor : Control
         return index >= boundaries.Length ? textLength : boundaries[index];
     }
 
-    private void NotifyPlaceholderAwareChange(UiChangeKind kind, bool wasPlaceholderShown)
-    {
-        if (wasPlaceholderShown != IsPlaceholderShown) kind |= UiChangeKind.Style;
-        NotifyChanged(kind);
-    }
-
     private void PublishCommittedHistoryChange(UndoHistory history, long generation, bool wasPlaceholderShown,
         bool contentChanged)
     {

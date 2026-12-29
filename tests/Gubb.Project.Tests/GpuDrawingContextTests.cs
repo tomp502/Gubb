@@ -13,12 +13,36 @@ using Gubb.Styling;
 using Gubb.TextLayout;
 using Gubb.UiPilot.Protocol;
 using NUnit.Framework;
+using GlyphMasks = System.Collections.Generic.Dictionary<(uint Glyph, int Size, int Face, bool Italic), Gubb.Rendering.Text.GlyphBitmap>;
 
 namespace Gubb.Project.Tests;
 
 [TestFixture]
 public sealed class GpuDrawingContextTests
 {
+    [Test]
+    public void DrawsUniformRoundedFrameBorderThroughTheSharedGpuRoundedBox()
+    {
+        using var provider = new HarfBuzzFreeTypeTextProvider();
+        var surface = new RecordingSurface();
+        const double scale = 1.25;
+        var bounds = new LogicalBounds(0, 0, 40, 30);
+        var context = CreateContext(surface, provider, scale, bounds);
+        var colour = new RgbaColor(23, 61, 97, byte.MaxValue);
+        var edge = new CapturedBorderEdge(2, colour);
+        var decoration = new CapturedBoxDecoration(null, edge, edge, edge, edge, 8);
+
+        using (context.BeginControl(bounds))
+            RoundedBoxPainter.DrawFrameBorder(context, bounds, decoration, scale);
+
+        GpuDrawParameters draw = surface.Draws.Single().Parameters;
+        var rgb = new Vector4(colour.R / 255f, colour.G / 255f, colour.B / 255f, 1);
+        Assert.That(draw.Shape, Is.EqualTo(new Vector4(10, 2.5f, 0, 0)));
+        Assert.That(draw.Border, Is.EqualTo(rgb));
+        Assert.That(draw.BorderBottom, Is.EqualTo(rgb));
+        Assert.That(draw.Colour, Is.EqualTo(Vector4.Zero), "The frame border remains unfilled.");
+    }
+
     [Test]
     public void TranslationDrawsDirectlyAndClipsTheOffsetOutput()
     {
@@ -233,6 +257,8 @@ public sealed class GpuDrawingContextTests
         Assert.That(replayedGlyphs, Has.Length.GreaterThan(1));
         Assert.That(replayedGlyphs.All(glyph => ReferenceEquals(glyph, replayedGlyphs[0])), Is.True,
             "repeated letters use the same glyph mask before replay aborts");
+        Assert.That(GetSessionGlyphMasks(session), Is.Not.Null,
+            "a small mask table stays retained after a failed replay");
 
         UiRetirementResult firstRetirement = session.Retire();
         UiRetirementResult repeatedRetirement = session.Retire();
@@ -241,6 +267,8 @@ public sealed class GpuDrawingContextTests
         Assert.That(firstRetirement.Error, Is.SameAs(surfaceFailure));
         Assert.That(repeatedRetirement, Is.EqualTo(firstRetirement), "retirement returns its recorded outcome");
         Assert.That(surface.DisposeCount, Is.EqualTo(1), "the surface is disposed once even when completion is unconfirmed");
+        Assert.That(GetSessionGlyphMasks(session), Is.Null,
+            "retirement drops the mask table even when surface disposal fails");
     }
 
     [Test]
@@ -948,7 +976,7 @@ public sealed class GpuDrawingContextTests
     }
 
     [Test]
-    public void DrawingContextsInOneFrameShareGlyphMasksButNextFrameDoesNot()
+    public void GpuSessionSharesMasksAcrossContextsAndDraws()
     {
         var surface = new RecordingSurface();
         using var session = new GpuRenderSession("test GPU renderer", surface);
@@ -965,8 +993,81 @@ public sealed class GpuDrawingContextTests
             "title and content reuse the frame's glyph mask instance");
         Assert.That(glyphs[3], Is.SameAs(glyphs[2]),
             "title and content share the next frame's glyph mask instance");
-        Assert.That(glyphs[2], Is.Not.SameAs(glyphs[0]),
-            "a fresh frame rasterises into its own glyph mask dictionary");
+        Assert.That(glyphs[2], Is.SameAs(glyphs[0]),
+            "the session reuses the same mask instance on the next draw");
+        Assert.That(GetSessionGlyphMasks(session), Is.Not.Null,
+            "the session retains the shared mask table between draws");
+    }
+
+    [Test]
+    public void GpuSessionReusesMaskAcrossColourChangesAndSeparatesFaceSizeAndItalic()
+    {
+        var surface = new RecordingSurface();
+        using var session = new GpuRenderSession("test GPU renderer", surface);
+        IReadOnlyList<string> families = session.GetSupportedTextEditorFontFamilies();
+        var viewport = new LogicalBounds(0, 0, 500, 100);
+        var geometry = new UiGeometrySnapshot(new WindowGeometry(viewport, 1), 500, 100);
+        var initial = new GlyphBatchFrame([("A", families[0], 18d, false, new RgbaColor(220, 30, 40, 255))]);
+
+        Assert.That(session.Draw(initial, null, geometry, null), Is.True);
+        GlyphMasks masks = GetSessionGlyphMasks(session)!;
+        int initialCount = masks.Count;
+        long initialBytes = CoverageBytes(masks);
+        TestContext.Out.WriteLine($"GPU warm glyph masks include {initialCount} entries and {initialBytes} coverage bytes.");
+        Assert.That(initialCount, Is.EqualTo(1));
+        Assert.That(initialBytes, Is.GreaterThan(0));
+
+        Assert.That(session.Draw(new GlyphBatchFrame([("A", families[0], 18d, false,
+            new RgbaColor(20, 80, 210, 255))]), null, geometry, null), Is.True);
+        Assert.That(GetSessionGlyphMasks(session), Is.SameAs(masks), "a colour change keeps the session table");
+        Assert.That(masks.Count, Is.EqualTo(initialCount), "foreground colour does not change the mask key");
+        Assert.That(surface.Draws[0].Glyph, Is.SameAs(surface.Draws[1].Glyph),
+            "a colour change reuses the same coverage mask");
+        Assert.That(surface.Draws[0].Parameters.Colour, Is.Not.EqualTo(surface.Draws[1].Parameters.Colour),
+            "the GPU draw still receives the changed foreground colour");
+
+        Assert.That(session.Draw(new GlyphBatchFrame([
+            ("A", families[1], 18d, false, new RgbaColor(20, 80, 210, 255)),
+            ("A", families[0], 22d, false, new RgbaColor(20, 80, 210, 255)),
+            ("A", families[0], 18d, true, new RgbaColor(20, 80, 210, 255))]), null, geometry, null), Is.True);
+        Assert.That(masks.Count, Is.EqualTo(initialCount + 3), "face, physical size and italic keep distinct masks");
+        Assert.That(CoverageBytes(masks), Is.GreaterThan(initialBytes));
+    }
+
+    [Test]
+    public void GpuSessionDropsWholeGlyphTableAfterLargeAndFailedDraws()
+    {
+        var surface = new RecordingSurface();
+        using var session = new GpuRenderSession("test GPU renderer", surface);
+        var viewport = new LogicalBounds(0, 0, 600, 600);
+        var geometry = new UiGeometrySnapshot(new WindowGeometry(viewport, 1), 600, 600);
+        var warmDraw = new GlyphBatchFrame([("A", "Noto Sans", 16d, false,
+            new RgbaColor(255, 255, 255, 255))]);
+        var overBudgetDraw = new GlyphBatchFrame([("ABCDEFGHIJKLMNOPQRSTUVWXYZ", "Noto Sans", 240d, false,
+            new RgbaColor(255, 255, 255, 255))]);
+
+        Assert.That(session.Draw(warmDraw, null, geometry, null), Is.True);
+        GlyphMasks masks = GetSessionGlyphMasks(session)!;
+        Assert.That(session.Draw(overBudgetDraw, null, geometry, null), Is.True);
+        Assert.That(masks.Count, Is.GreaterThan(1));
+        long coverageBytes = CoverageBytes(masks);
+        TestContext.Out.WriteLine($"GPU oversized draw used {masks.Count} entries and {coverageBytes} coverage bytes.");
+        Assert.That(coverageBytes, Is.GreaterThan(256 * 1024));
+        Assert.That(GetSessionGlyphMasks(session), Is.Null,
+            "an over-budget draw drops the table and its backing capacity");
+
+        Assert.That(session.Draw(warmDraw, null, geometry, null), Is.True);
+        Assert.That(GetSessionGlyphMasks(session), Is.Not.Null, "the next draw starts a fresh retained table");
+        var replayFailure = new InvalidOperationException("Large replay failed.");
+        var failedLargeDraw = new GlyphBatchFrame(overBudgetDraw.Glyphs) { Failure = replayFailure };
+        Assert.That(Assert.Throws<InvalidOperationException>(() =>
+            session.Draw(failedLargeDraw, null, geometry, null)), Is.SameAs(replayFailure));
+        Assert.That(GetSessionGlyphMasks(session), Is.Null,
+            "an over-budget replay drops the table after aborting the draw");
+        Assert.That(session.Draw(warmDraw, null, geometry, null), Is.True,
+            "a fresh draw succeeds after the over-budget replay abort");
+        Assert.That(GetSessionGlyphMasks(session), Is.Not.Null,
+            "the retry retains its new small mask table");
     }
 
     [Test]
@@ -1129,6 +1230,14 @@ public sealed class GpuDrawingContextTests
         double scale, LogicalBounds viewport) => new(surface, provider, scale, 0, 0, viewport,
             checked((int)Math.Round(viewport.Width * scale)), checked((int)Math.Round(viewport.Height * scale)));
 
+    private static GlyphMasks? GetSessionGlyphMasks(GpuRenderSession session) =>
+        (GlyphMasks?)typeof(GpuRenderSession).GetField(
+            "_glyphMasks", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
+            .GetValue(session);
+
+    private static long CoverageBytes(GlyphMasks glyphMasks) =>
+        glyphMasks.Values.Sum(bitmap => (long)bitmap.Coverage.Length);
+
     private sealed class RecordingSurface : IGpuSurface
     {
         internal List<RecordedDraw> Draws { get; } = [];
@@ -1190,6 +1299,31 @@ public sealed class GpuDrawingContextTests
         {
             using IDisposable scope = context.BeginControl(viewport);
             context.DrawText("A", null, 16, new RgbaColor(255, 255, 255, 255), viewport);
+        }
+
+        public void Dispose() { }
+    }
+
+    private sealed class GlyphBatchFrame(
+        (string Text, string Family, double Size, bool Italic, RgbaColor Colour)[] glyphs) : ICapturedDrawingFrame
+    {
+        internal (string Text, string Family, double Size, bool Italic, RgbaColor Colour)[] Glyphs { get; } = glyphs;
+        internal Exception? Failure { get; init; }
+
+        public void Draw(IControlDrawingContext drawing, LogicalBounds viewport)
+        {
+            using IDisposable scope = drawing.BeginControl(viewport);
+            foreach (var (text, family, size, italic, colour) in Glyphs)
+            {
+                var bounds = new LogicalBounds(viewport.X, viewport.Y, viewport.Width, Math.Max(size * 1.5, 24));
+                if (italic)
+                    drawing.DrawItalicText(text, family, size, colour, bounds);
+                else
+                    drawing.DrawText(text, family, size, colour, bounds);
+            }
+
+            if (Failure is not null)
+                throw Failure;
         }
 
         public void Dispose() { }

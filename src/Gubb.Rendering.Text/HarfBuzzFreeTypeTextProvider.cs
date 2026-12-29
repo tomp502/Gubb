@@ -205,8 +205,8 @@ internal sealed unsafe class HarfBuzzFreeTypeTextProvider : ITextProvider
         buffer.GuessSegmentProperties();
         if (forceLeftToRight) buffer.Direction = Direction.LeftToRight;
         _font.Shape(buffer);
-        var infos = buffer.GlyphInfos;
-        var positions = buffer.GlyphPositions;
+        var infos = buffer.GetGlyphInfoSpan();
+        var positions = buffer.GetGlyphPositionSpan();
         var glyphs = new ShapedGlyph[infos.Length];
         for (int i = 0; i < glyphs.Length; i++)
             glyphs[i] = new(infos[i].Codepoint, positions[i].XAdvance / 64f, positions[i].YAdvance / 64f,

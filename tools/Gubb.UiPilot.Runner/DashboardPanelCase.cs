@@ -217,12 +217,10 @@ internal sealed class DashboardPanelCase
             SampleActionsCase.RequireDashboardText(await typing.ReadTextStateAsync(captureToken), expectedInput,
                 "after typing");
             await ScrollPriceTableAsync(owner, captureToken);
+
             TimeSpan remainingBurstWindow = RemainingBurstWindow(burstWindow.Elapsed);
             _completedPanelReceipt = await WaitForCompletedReceiptAsync(panel, expectedSummary,
                 remainingBurstWindow, captureToken);
-            await typing.ExpectFocusedAsync(captureToken);
-            SampleActionsCase.RequireDashboardText(await typing.ReadTextStateAsync(captureToken), expectedInput,
-                "after the benchmark and owner activity");
         }
 
         if (performanceOptions is null)
@@ -238,9 +236,11 @@ internal sealed class DashboardPanelCase
                     expectedInput));
         }
 
+        // A final text read also records focus, which can change after the last input.
+        SampleActionsCase.RequireDashboardText(await typing.ReadTextStateAsync(token), expectedInput,
+            "after the benchmark and owner activity");
         await owner.ById("status").ExpectTextAsync("Ready · quiet feed active", token);
         await WaitForQuietPriceChangeAsync(owner.ById("dashboard-first-price"), token);
-
     }
 
     private static async Task ScrollPriceTableAsync(GubbTestWindow owner, CancellationToken token)

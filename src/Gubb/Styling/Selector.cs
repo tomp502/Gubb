@@ -111,15 +111,16 @@ public sealed class Selector
         CanUseDirectStateFilter = CanRestrictStateChangesCore(branches, null);
     }
 
-    internal bool CanRestrictStateChanges(IReadOnlySet<UiElement> pendingElements)
+    internal bool CanRestrictStateChanges(IReadOnlySet<UiElement> pendingElements,
+        bool includesPlaceholderChange = false)
     {
-        if (CanUseDirectStateFilter) return true;
+        if (CanUseDirectStateFilter && !includesPlaceholderChange) return true;
 
-        return CanRestrictStateChangesCore(_branches, pendingElements);
+        return CanRestrictStateChangesCore(_branches, pendingElements, includesPlaceholderChange);
     }
 
     private static bool CanRestrictStateChangesCore(SelectorBranch[] branches,
-        IReadOnlySet<UiElement>? pendingElements)
+        IReadOnlySet<UiElement>? pendingElements, bool includesPlaceholderChange = false)
     {
         foreach (SelectorBranch branch in branches)
         {
@@ -154,7 +155,8 @@ public sealed class Selector
                     if (test.Kind == SelectorTestKind.FocusWithin) return false;
 
                     bool isSensitiveState = test.Kind is
-                        SelectorTestKind.Hover or SelectorTestKind.Active or SelectorTestKind.Focus;
+                        SelectorTestKind.Hover or SelectorTestKind.Active or SelectorTestKind.Focus ||
+                        test.Kind == SelectorTestKind.PlaceholderShown && includesPlaceholderChange;
                     if (isSensitiveState)
                     {
                         hasSensitiveState = true;
@@ -172,7 +174,7 @@ public sealed class Selector
                 if (pendingElements is null) return false;
                 if (outerClass is not { } classTest) return false;
 
-                // Hover exits are pending too; an absent guard class rules out the changed element as a source.
+                // A pending element may have just left the state. Its class still tells us if the rule could apply.
                 foreach (UiElement element in pendingElements)
                 {
                     if (MatchesTest(classTest, element)) return false;

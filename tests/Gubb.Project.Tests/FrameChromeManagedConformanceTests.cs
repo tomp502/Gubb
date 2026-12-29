@@ -15,6 +15,75 @@ namespace Gubb.Project.Tests;
 public sealed class FrameChromeManagedConformanceTests
 {
     [Test]
+    public void Uniform_opaque_rounded_frame_border_uses_one_renderer_rounded_box()
+    {
+        const double width = 80, height = 60, border = 2, titleHeight = 20, scale = 1.25;
+        var colour = new RgbaColor(23, 61, 97, 255);
+        var edge = new FrameThemeEdge(colour, border);
+        var palette = FramePalette(new FrameThemeBorder(edge, edge, edge, edge)) with
+        {
+            SurfacePart = new FrameThemePartPalette(null, false, null, false, null, false, 8, null)
+        };
+        UiGeometrySnapshot geometry = FrameGeometry(width, height, scale, border, titleHeight, palette, maximised: false);
+        using var drawing = new VulkanDrawingContext(scale, 0, 0, new LogicalBounds(0, 0, width, height));
+
+        UiFrameDrawing.DrawFinalFrameBorder(drawing, geometry, geometry.Frame!);
+
+        VulkanRoundedBox borderDraw = drawing.Operations.OfType<VulkanRoundedBox>().Single();
+        var rgb = new RgbColor(colour.R, colour.G, colour.B);
+        Assert.That(borderDraw.Background, Is.Null, "The frame border must not add a fill.");
+        Assert.That(borderDraw.BorderColour, Is.EqualTo(rgb));
+        Assert.That(borderDraw.BottomBorderColour, Is.EqualTo(rgb));
+        Assert.That(borderDraw.Bounds, Is.EqualTo(new PixelBounds(0, 0, 100, 75)));
+        Assert.That(borderDraw.Radius, Is.EqualTo(8 * scale).Within(.001));
+        Assert.That(borderDraw.BorderWidth, Is.EqualTo(border * scale).Within(.001));
+        Assert.That(drawing.Operations.OfType<VulkanFill>(), Is.Empty,
+            "The rounded border operation must replace the CPU border strips and curves.");
+
+        UiFrameSnapshot squareFrame = geometry.Frame! with { NativeCornerRadius = 0 };
+        using var squareDrawing = new VulkanDrawingContext(scale, 0, 0, new LogicalBounds(0, 0, width, height));
+        UiFrameDrawing.DrawFinalFrameBorder(squareDrawing, geometry, squareFrame);
+
+        Assert.That(squareDrawing.Operations.OfType<VulkanRoundedBox>(), Is.Empty,
+            "A host-selected square corner must not draw the palette's rounded border.");
+        Assert.That(squareDrawing.Operations.OfType<VulkanFill>(), Is.Not.Empty,
+            "Square corners should keep the ordinary frame border drawing path.");
+        Assert.That(geometry.Frame!.CornerRadius, Is.EqualTo(8),
+            "Applying a square host override must leave the original rounded frame capture unchanged.");
+    }
+
+    [Test]
+    public void Unsupported_rounded_frame_borders_keep_the_existing_cpu_path()
+    {
+        var opaque = new RgbaColor(23, 61, 97, 255);
+        var translucent = new RgbaColor(23, 61, 97, 200);
+        var uniform = new FrameThemeEdge(opaque, 2);
+        var translucentEdge = new FrameThemeEdge(translucent, 2);
+        FrameThemeBorder[] unsupported =
+        [
+            new(translucentEdge, translucentEdge, translucentEdge, translucentEdge),
+            new(uniform, new FrameThemeEdge(new RgbaColor(70, 80, 90, 255), 2), uniform, uniform),
+            new(uniform, new FrameThemeEdge(opaque, 3), uniform, uniform)
+        ];
+
+        foreach (FrameThemeBorder border in unsupported)
+        {
+            var palette = FramePalette(border) with
+            {
+                SurfacePart = new FrameThemePartPalette(null, false, null, false, null, false, 8, null)
+            };
+            UiGeometrySnapshot geometry = FrameGeometry(80, 60, 1.25, 4, 20, palette, maximised: false);
+            using var drawing = new VulkanDrawingContext(1.25, 0, 0, new LogicalBounds(0, 0, 80, 60));
+
+            UiFrameDrawing.DrawFinalFrameBorder(drawing, geometry, geometry.Frame!);
+
+            Assert.That(drawing.Operations.OfType<VulkanRoundedBox>(), Is.Empty);
+            Assert.That(drawing.Operations.OfType<VulkanFill>(), Is.Not.Empty,
+                "Unsupported edges should still draw through the existing border path.");
+        }
+    }
+
+    [Test]
     public void Standard_caption_places_three_buttons_and_reserves_their_span()
     {
         LogicalBounds close = UiFrameChromeLayout.ButtonBounds(3, 1000, 1, 32, CaptionLayout.Ordinary);

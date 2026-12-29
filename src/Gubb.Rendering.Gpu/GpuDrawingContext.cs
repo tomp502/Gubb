@@ -46,6 +46,7 @@ internal sealed class GpuDrawingContext : GlyphDrawingContext, IControlDrawingCo
     }
 
     public bool SupportsRasterImages => true;
+    public bool SupportsAntialiasedRoundedBoxes => true;
     public double? PixelScale => _scale;
     public LogicalBounds AlignToPixels(LogicalBounds bounds) => DrawingPixelEdge.Align(bounds, _offsetX, _offsetY, _scale);
 

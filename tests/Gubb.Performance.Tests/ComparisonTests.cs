@@ -1098,7 +1098,14 @@ public sealed class ComparisonTests
             {
                 SetJourneyFacts(run!.AsObject(), "Application", "1000");
                 SetReceiptWork(run.AsObject(), "increment", includeRetry: false, successfulPolls: 1, includeScreenshot: false, boundaries: true);
-                run["receipt"]!["Steps"]!.AsArray().Insert(0, new JsonObject { ["Action"] = "open setup dialog", ["Status"] = "complete" });
+                JsonArray steps = run["receipt"]!["Steps"]!.AsArray();
+                steps.Insert(0, new JsonObject { ["Action"] = "open setup dialog", ["Status"] = "complete" });
+                steps.Add(new JsonObject
+                {
+                    ["Action"] = "read text state",
+                    ["Status"] = "ok",
+                    ["ElementFocused"] = false
+                });
             }
             await File.WriteAllTextAsync(before, beforeResult.ToJsonString());
             await File.WriteAllTextAsync(after, afterResult.ToJsonString());

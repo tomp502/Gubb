@@ -6,6 +6,29 @@ using Gubb.TextLayout;
 
 namespace Gubb.Rendering.Text;
 
+internal static class GlyphMaskRetention
+{
+    internal static bool ExceedsLimit(
+        Dictionary<(uint Glyph, int Size, int Face, bool Italic), GlyphBitmap> glyphMasks, int countBeforeDraw)
+    {
+        if (glyphMasks.Count == countBeforeDraw)
+            return false;
+
+        if (glyphMasks.Count > 256)
+            return true;
+
+        long coverageBytes = 0;
+        foreach (var pair in glyphMasks)
+        {
+            coverageBytes += pair.Value.Coverage.Length;
+            if (coverageBytes > 256 * 1024)
+                return true;
+        }
+
+        return false;
+    }
+}
+
 internal abstract class GlyphDrawingContext
 {
     private readonly ITextProvider _provider;
@@ -23,6 +46,9 @@ internal abstract class GlyphDrawingContext
         var shared = _glyphMasks ??= [];
         child._glyphMasks = shared;
     }
+
+    internal void UseGlyphMasks(Dictionary<(uint Glyph, int Size, int Face, bool Italic), GlyphBitmap> glyphMasks) =>
+        _glyphMasks = glyphMasks;
 
     protected abstract LogicalBounds TextArea(LogicalBounds bounds);
     protected abstract LogicalBounds TextClip { get; }

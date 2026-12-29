@@ -216,7 +216,7 @@ internal static class UiFrameDrawing
         double titleHeight = frame.TitleHeight;
         using (drawing.BeginControl(surface))
         {
-            if (frame.Palette?.SurfacePart is { Radius: > 0 } surfacePart)
+            if (frame.CornerRadius > 0)
             {
                 static CapturedBorderEdge Edge(FrameThemeEdge? edge, double width) =>
                     new(width, edge?.Color);
@@ -228,7 +228,7 @@ internal static class UiFrameDrawing
                 double right = Math.Min(Math.Max(0, width - left), Math.Min(frameBorder, themedBorder.Right?.Width ?? 0));
                 var decoration = new CapturedBoxDecoration(null,
                     Edge(themedBorder.Left, left), Edge(themedBorder.Right, right),
-                    Edge(themedBorder.Top, top), Edge(themedBorder.Bottom, bottom), surfacePart.Radius);
+                    Edge(themedBorder.Top, top), Edge(themedBorder.Bottom, bottom), frame.CornerRadius);
                 RoundedBoxPainter.DrawFrameBorder(drawing, new LogicalBounds(0, 0, width, height),
                     decoration, geometry.Public.Scale);
             }

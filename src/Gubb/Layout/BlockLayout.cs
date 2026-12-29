@@ -127,8 +127,7 @@ public sealed class BlockLayoutResult
 {
     private readonly IReadOnlyDictionary<UiElement, LayoutBox> _boxes;
     private readonly IReadOnlyList<ControlPlacement> _placements;
-    private readonly IReadOnlyDictionary<Control, PreparedTextLayout> _preparedText;
-    private readonly IReadOnlyDictionary<Control, PreparedTextLayout>? _preparedTextReplacements;
+    private readonly Dictionary<Control, PreparedTextLayout> _preparedText;
     private readonly IReadOnlyDictionary<UiElement, IReadOnlyList<LogicalBounds>> _fragments;
     private readonly IReadOnlyDictionary<UiElement, PreparedInlineParagraph> _preparedInline;
     private IReadOnlyList<UiElement> _drawOrder;
@@ -151,7 +150,7 @@ public sealed class BlockLayoutResult
         IReadOnlyList<LayoutPaintEntry> unstackedPaintOrder, IReadOnlyDictionary<UiElement, int> visualOrder)
     {
         _boxes = new ReadOnlyDictionary<UiElement, LayoutBox>(boxes); _placements = Array.AsReadOnly(placements.ToArray());
-        _preparedText = new ReadOnlyDictionary<Control, PreparedTextLayout>(text);
+        _preparedText = text;
         _fragments = new ReadOnlyDictionary<UiElement, IReadOnlyList<LogicalBounds>>(fragments);
         _preparedInline = new ReadOnlyDictionary<UiElement, PreparedInlineParagraph>(inline);
         _drawOrder = Array.AsReadOnly(drawOrder.ToArray());
@@ -170,19 +169,7 @@ public sealed class BlockLayoutResult
         _ownerClipEntries = new ReadOnlyDictionary<UiElement, LayoutPaintEntry>(ownerClipEntries);
         _scrollStates = new ReadOnlyDictionary<UiElement, (OverflowMode ModeX, double ExtentX, double Width, double OffsetX, OverflowMode ModeY, double ExtentY, double Height, double OffsetY)>(scrollStates);
     }
-    private BlockLayoutResult(BlockLayoutResult source,
-        IReadOnlyDictionary<Control, PreparedTextLayout> replacements)
-    {
-        _boxes = source._boxes; _placements = source._placements; _preparedText = source._preparedText;
-        _fragments = source._fragments; _preparedInline = source._preparedInline; _drawOrder = source._drawOrder;
-        _paintOrder = source._paintOrder; _displayBoxes = source._displayBoxes; _clips = source._clips;
-        _ownerClipEntries = source._ownerClipEntries;
-        _scrollStates = source._scrollStates; _thread = source._thread;
-        _preparedTextReplacements = replacements;
-        _unstackedPaintOrder = source._unstackedPaintOrder; _visualOrder = source._visualOrder;
-        _stackingContextCandidates = source._stackingContextCandidates;
-        _drawingGroupContexts = source._drawingGroupContexts; _stackingContexts = source._stackingContexts;
-    }
+
     private void Verify(UiElement element)
     {
         if (Environment.CurrentManagedThreadId != _thread) throw new InvalidOperationException("Layout snapshots must be queried on their owner thread.");
@@ -555,19 +542,14 @@ public sealed class BlockLayoutResult
     }
     internal bool TryGetPreparedText(Control control, out PreparedTextLayout text)
     {
-        if (_preparedTextReplacements is not null && _preparedTextReplacements.TryGetValue(control, out text!)) return true;
         return _preparedText.TryGetValue(control, out text!);
     }
-    internal BlockLayoutResult WithPreparedText(Dictionary<Control, PreparedTextLayout> replacements)
-    {
-        if (_preparedTextReplacements is null)
-            return new BlockLayoutResult(this, replacements);
 
-        // The caller transfers this fresh map; prior replacements fill only missing entries.
-        replacements.EnsureCapacity(_preparedTextReplacements.Count + replacements.Count);
-        foreach (var replacement in _preparedTextReplacements)
-            replacements.TryAdd(replacement.Key, replacement.Value);
-        return new BlockLayoutResult(this, replacements);
+    internal void ApplyPreparedText((Control Control, PreparedTextLayout Text)[] replacements)
+    {
+        // Local preparation only stages controls found in this completed layout.
+        foreach ((Control control, PreparedTextLayout text) in replacements)
+            _preparedText[control] = text;
     }
 }
 
@@ -950,6 +932,7 @@ public static class BlockLayout
     }
 
     private sealed record MixedFlowPart(IReadOnlyList<UiNode>? Inline, UiElement? Block);
+    private enum NormalFlowKind { BlockOnly, Paragraph, Mixed }
     private const int MaximumDepth = 256, MaximumElements = 100_000, MaximumLayoutWork = 1_000_000;
     internal const int MaximumGridColumns = MaximumElements;
     /// <summary>Calculates layout for the root in the supplied viewport.</summary>
@@ -1485,24 +1468,32 @@ public static class BlockLayout
     {
         void Walk(UiElement element)
         {
-            IReadOnlyList<UiNode> children = element.InternalChildren;
             LayoutDisplay display = element.StoredDisplay;
             if (display == LayoutDisplay.None) return;
-            if (element is not Control && display is not (LayoutDisplay.Flex or LayoutDisplay.Grid) && GetMixedFlowParts(element) is { } parts)
+
+            if (element is not Control && display is not (LayoutDisplay.Flex or LayoutDisplay.Grid))
             {
-                foreach (var part in parts)
+                NormalFlowKind normalFlow = ClassifyNormalFlow(element);
+                if (normalFlow == NormalFlowKind.Mixed)
                 {
-                    if (part.Inline is { } inline) _ = CollectInline(element, inline, collect: false);
-                    else if (part.Block is { } block) Walk(block);
+                    foreach (MixedFlowPart part in BuildMixedFlowParts(element))
+                    {
+                        if (part.Inline is { } inline)
+                            _ = CollectInline(element, inline, collect: false);
+                        else if (part.Block is { } block)
+                            Walk(block);
+                    }
+                    return;
                 }
-                return;
-            }
-            if (element is not Control && display is not (LayoutDisplay.Flex or LayoutDisplay.Grid) && IsParagraph(element))
-            {
-                _ = CollectInline(element, collect: false);
-                return;
+
+                if (normalFlow == NormalFlowKind.Paragraph)
+                {
+                    _ = CollectInline(element, collect: false);
+                    return;
+                }
             }
 
+            IReadOnlyList<UiNode> children = element.InternalChildren;
             for (int index = 0; index < children.Count; index++)
                 if (children[index] is UiElement child) Walk(child);
         }
@@ -1544,6 +1535,27 @@ public static class BlockLayout
         display is LayoutDisplay.TableHeaderGroup or LayoutDisplay.TableRowGroup or LayoutDisplay.TableFooterGroup or
             LayoutDisplay.TableRow or LayoutDisplay.TableColumnGroup or LayoutDisplay.TableColumn;
 
+    private static void ValidateTableStructureDecoration(UiElement element)
+    {
+        // Style validation runs before presentation transitions commit their targets for this frame.
+        bool hasBackgroundColour = element.TryGetBackgroundColorTarget(out EffectiveStyle<RgbaColor?> background) &&
+            background.Value is { A: > 0 };
+        bool hasRoundedCorners = false;
+        for (int index = 0; index < StyleProperties.BorderRadiusCorners.Count; index++)
+        {
+            StyleProperty<double> corner = StyleProperties.BorderRadiusCorners[index];
+            if (element.TryGetBorderRadiusTarget(corner, out EffectiveStyle<double> radius) && radius.Value != 0)
+            {
+                hasRoundedCorners = true;
+                break;
+            }
+        }
+        bool hasShadow = element.TryGetBoxShadowTarget(out EffectiveStyle<BoxShadow?> shadow) && shadow.Value is not null;
+
+        if (hasBackgroundColour || hasRoundedCorners || hasShadow)
+            throw Error(element, "background-color", "Table structures do not support backgrounds, rounded corners or shadows.");
+    }
+
     internal static void ValidateTableStyles(UiRoot root)
     {
         ArgumentNullException.ThrowIfNull(root);
@@ -1556,10 +1568,13 @@ public static class BlockLayout
             if (node is not UiElement element) return;
             LayoutDisplay display = element.StoredDisplay;
             if (display == LayoutDisplay.None) return;
-            if (Get(element, StyleProperties.Visibility) != VisibilityMode.Hidden &&
-                IsTableStructureWithoutDecoration(display) &&
-                Get(element, StyleProperties.BackgroundImage) is not null)
-                throw Error(element, "background-image", "Table groups, rows and columns do not support background images.");
+            if (IsTableStructureWithoutDecoration(display))
+            {
+                if (Get(element, StyleProperties.Visibility) != VisibilityMode.Hidden &&
+                    Get(element, StyleProperties.BackgroundImage) is not null)
+                    throw Error(element, "background-image", "Table groups, rows and columns do not support background images.");
+                ValidateTableStructureDecoration(element);
+            }
             if (element is not Control && IsListTag(element, "th") && display == LayoutDisplay.TableCell)
                 ValidateTableHeaderStyle(element);
             foreach (UiNode child in element.InternalChildren) Walk(child, depth + 1);
@@ -2007,51 +2022,39 @@ public static class BlockLayout
                         stock = (measured.MinContentWidth, measured.MaxContentWidth);
                     }
                 }
-                else if (GetMixedFlowParts(element) is { } parts)
-                {
-                    double min = 0, max = 0;
-                    foreach (var part in parts)
-                    {
-                        ChargeIntrinsicWork();
-                        if (part.Inline is { } inline)
-                        {
-                            var widths = MeasureInlineIntrinsic(element, CollectInline(element, inline).Runs);
-                            min = Math.Max(min, widths.Min); max = Math.Max(max, widths.Max); continue;
-                        }
-                        UiElement item = part.Block!;
-                        LayoutLength itemWidth = Get(item, LayoutProperties.Width);
-                        var inner = IsDefiniteNumericLength(itemWidth)
-                            ? (Min: 0d, Max: 0d)
-                            : Intrinsic(item);
-                        var edges = Padding(item) + Border(item);
-                        var margins = Margin(item);
-                        var contribution = IntrinsicBlockOuterWidthContributions(item, inner, edges, margins);
-                        min = Math.Max(min, contribution.Min);
-                        max = Math.Max(max, contribution.Max);
-                    }
-                    stock = (min, max);
-                }
-                else if (IsParagraph(element))
-                {
-                    stock = MeasureInlineIntrinsic(element, CollectInline(element).Runs);
-                }
                 else
                 {
-                    double min = 0, max = 0;
-                    foreach (var child in BlockChildren(element))
+                    NormalFlowKind normalFlow = ClassifyNormalFlow(element);
+                    if (normalFlow == NormalFlowKind.Mixed)
                     {
-                        ChargeIntrinsicWork();
-                        LayoutLength childWidth = Get(child, LayoutProperties.Width);
-                        var inner = IsDefiniteNumericLength(childWidth)
-                            ? (Min: 0d, Max: 0d)
-                            : Intrinsic(child);
-                        var edges = Padding(child) + Border(child);
-                        var margins = Margin(child);
-                        var contribution = IntrinsicBlockOuterWidthContributions(child, inner, edges, margins);
-                        min = Math.Max(min, contribution.Min);
-                        max = Math.Max(max, contribution.Max);
+                        double min = 0, max = 0;
+                        foreach (MixedFlowPart part in BuildMixedFlowParts(element))
+                        {
+                            ChargeIntrinsicWork();
+                            var contribution = part.Inline is { } inline
+                                ? MeasureInlineIntrinsic(element, CollectInline(element, inline).Runs)
+                                : MeasureBlockIntrinsicContribution(part.Block!);
+                            min = Math.Max(min, contribution.Min);
+                            max = Math.Max(max, contribution.Max);
+                        }
+                        stock = (min, max);
                     }
-                    stock = (min, max);
+                    else if (normalFlow == NormalFlowKind.Paragraph)
+                    {
+                        stock = MeasureInlineIntrinsic(element, CollectInline(element).Runs);
+                    }
+                    else
+                    {
+                        double min = 0, max = 0;
+                        foreach (UiElement child in BlockChildren(element))
+                        {
+                            ChargeIntrinsicWork();
+                            var contribution = MeasureBlockIntrinsicContribution(child);
+                            min = Math.Max(min, contribution.Min);
+                            max = Math.Max(max, contribution.Max);
+                        }
+                        stock = (min, max);
+                    }
                 }
                 if (!double.IsFinite(stock.Min) || !double.IsFinite(stock.Max) || stock.Min < 0 || stock.Max < stock.Min)
                     throw new InvalidOperationException("Intrinsic sizing produced invalid dimensions.");
@@ -2287,6 +2290,18 @@ public static class BlockLayout
                 return Finite(constrained + edges.Horizontal + margins.Horizontal);
             }
         }
+
+        private (double Min, double Max) MeasureBlockIntrinsicContribution(UiElement child)
+        {
+            LayoutLength childWidth = Get(child, LayoutProperties.Width);
+            (double Min, double Max) intrinsic = IsDefiniteNumericLength(childWidth)
+                ? (0, 0)
+                : Intrinsic(child);
+            Edges edges = Padding(child) + Border(child);
+            Edges margins = Margin(child);
+            return IntrinsicBlockOuterWidthContributions(child, intrinsic, edges, margins);
+        }
+
         private double? ResolveIndependentAspectWidth(UiElement element, Edges edges) =>
             BlockLayout.ResolveIndependentAspectWidth(element, edges,
                 (property, basis, itemEdges, automatic, floor) =>
@@ -2513,23 +2528,29 @@ public static class BlockLayout
                     _pendingTableColumnGeometry);
             else if (display is LayoutDisplay.TableHeaderGroup or LayoutDisplay.TableRowGroup or LayoutDisplay.TableFooterGroup or LayoutDisplay.TableRow)
                 throw Error(element, "display", "Table row and group displays are supported only in their matching table structure.");
-            else if (GetMixedFlowParts(element) is { } parts)
-                naturalHeight = BuildMixedFlow(node, parts, fixedHeight, containingHeight, childHeightBasis, boundary, activeListItem,
-                    activeHeightOwner, element.HasCustomContentMeasurement, out collapseEmptyBlockAfterIntrinsic);
-            else if (IsParagraph(element))
-            {
-                var source = CollectInline(element);
-                double fontSize = Get(element, StyleProperties.FontSize);
-                var prepared = (measurement.PrepareInline ?? throw Error(element, "display", "Inline paragraph layout requires a text provider."))(
-                    source.Runs, Get(element, StyleProperties.FontFamily), fontSize, node.Width,
-                    Get(element, StyleProperties.TextAlign), Get(element, StyleProperties.WhiteSpace), Get(element, StyleProperties.FontWeight),
-                    element.GetEffectiveTextSpacing(fontSize));
-                if (prepared.Text.Width != node.Width) throw new InvalidOperationException("Inline preparation returned the wrong width.");
-                node.Inline = new(prepared, source.Owners); naturalHeight = prepared.Text.Height;
-            }
             else
-                naturalHeight = BuildBlockChildren(node, containingHeight, childHeightBasis, fixedHeight, boundary, activeListItem,
-                    activeHeightOwner, out collapseEmptyBlockAfterIntrinsic);
+            {
+                NormalFlowKind normalFlow = ClassifyNormalFlow(element);
+                if (normalFlow == NormalFlowKind.Mixed)
+                    naturalHeight = BuildMixedFlow(node, BuildMixedFlowParts(element), fixedHeight, containingHeight,
+                        childHeightBasis, boundary, activeListItem, activeHeightOwner,
+                        element.HasCustomContentMeasurement, out collapseEmptyBlockAfterIntrinsic);
+                else if (normalFlow == NormalFlowKind.Paragraph)
+                {
+                    var source = CollectInline(element);
+                    double fontSize = Get(element, StyleProperties.FontSize);
+                    var prepared = (measurement.PrepareInline ?? throw Error(element, "display", "Inline paragraph layout requires a text provider."))(
+                        source.Runs, Get(element, StyleProperties.FontFamily), fontSize, node.Width,
+                        Get(element, StyleProperties.TextAlign), Get(element, StyleProperties.WhiteSpace), Get(element, StyleProperties.FontWeight),
+                        element.GetEffectiveTextSpacing(fontSize));
+                    if (prepared.Text.Width != node.Width) throw new InvalidOperationException("Inline preparation returned the wrong width.");
+                    node.Inline = new(prepared, source.Owners);
+                    naturalHeight = prepared.Text.Height;
+                }
+                else
+                    naturalHeight = BuildBlockChildren(node, containingHeight, childHeightBasis, fixedHeight, boundary, activeListItem,
+                        activeHeightOwner, out collapseEmptyBlockAfterIntrinsic);
+            }
             if (activeListItem && _listOrdinals.TryGetValue(element, out int ordinal))
             {
                 ListStyleType markerType = Get(element, LayoutProperties.ListStyleType);
@@ -5059,11 +5080,12 @@ public static class BlockLayout
             if (element is Control || Get(element, LayoutProperties.Position) != PositionMode.Static ||
                 Get(element, LayoutProperties.OverflowX) != OverflowMode.Visible || Get(element, LayoutProperties.OverflowY) != OverflowMode.Visible)
                 throw Error(element, "display", "Table structures require ordinary static elements with visible overflow.");
-            if (!allowBoxDecoration && Get(element, StyleProperties.BackgroundImage) is not null)
-                throw Error(element, "background-image", "Table structures do not support background images.");
-            if (!allowBoxDecoration && (Get(element, StyleProperties.BackgroundColor) is { A: > 0 } ||
-                HasRoundedCorners(element) || Get(element, StyleProperties.BoxShadow) is not null))
-                throw Error(element, "background-color", "Table structures do not support backgrounds, rounded corners or shadows.");
+            if (!allowBoxDecoration)
+            {
+                if (Get(element, StyleProperties.BackgroundImage) is not null)
+                    throw Error(element, "background-image", "Table structures do not support background images.");
+                ValidateTableStructureDecoration(element);
+            }
             LayoutLength width = Get(element, LayoutProperties.Width);
             if (!(allowWidthHint || width.IsAuto) || !Get(element, LayoutProperties.Height).IsAuto ||
                 !Get(element, LayoutProperties.MinWidth).IsAuto || !Get(element, LayoutProperties.MinHeight).IsAuto ||
@@ -5811,7 +5833,16 @@ public static class BlockLayout
         return alignment == FlexAlignItems.Baseline && !row ? FlexAlignItems.FlexStart : alignment;
     }
 
-    private static bool Whitespace(string text) => text.All(c => c is ' ' or '\t' or '\r' or '\n' or '\f');
+    private static bool Whitespace(string text)
+    {
+        foreach (char character in text.AsSpan())
+        {
+            if (character is not (' ' or '\t' or '\r' or '\n' or '\f'))
+                return false;
+        }
+
+        return true;
+    }
     private static bool IsListTag(UiElement element, string tag) => string.Equals(element.Tag, tag, StringComparison.OrdinalIgnoreCase);
     private static bool IsHtmlListContainer(UiElement element) =>
         element is not ListBox && (IsListTag(element, "ul") || IsListTag(element, "ol"));
@@ -5825,56 +5856,93 @@ public static class BlockLayout
     private static bool IsStrictInlineContainer(UiElement element) => element.Tag is string tag &&
         (tag.Equals("p", StringComparison.OrdinalIgnoreCase) || tag.Equals("span", StringComparison.OrdinalIgnoreCase) ||
          tag.Equals("pre", StringComparison.OrdinalIgnoreCase) || tag.Equals("code", StringComparison.OrdinalIgnoreCase));
-    private static bool IsInlineTopLevelChild(UiElement element, UiNode node) =>
-        node is not UiElement child || child.StoredDisplay != LayoutDisplay.None &&
-        (IsStrictInlineContainer(element) || Get(child, LayoutProperties.Position) != PositionMode.Absolute);
-    private static bool IsParagraph(UiElement element)
+
+    private static NormalFlowKind ClassifyNormalFlow(UiElement element)
     {
         if (string.Equals(element.Tag, "pre", StringComparison.OrdinalIgnoreCase) ||
-            string.Equals(element.Tag, "code", StringComparison.OrdinalIgnoreCase)) return true;
+            string.Equals(element.Tag, "code", StringComparison.OrdinalIgnoreCase))
+            return NormalFlowKind.Paragraph;
 
+        bool strictInlineContainer = IsStrictInlineContainer(element);
         bool preservesWhitespace = Get(element, StyleProperties.WhiteSpace) is WhiteSpaceMode.Pre or WhiteSpaceMode.PreWrap;
-        bool hasChild = false;
-        bool allText = true;
+        bool hasText = false;
+        bool hasInlineContent = false;
+        bool hasBlock = false;
+
         IReadOnlyList<UiNode> children = element.InternalChildren;
         for (int index = 0; index < children.Count; index++)
         {
             UiNode child = children[index];
-            if (!IsInlineTopLevelChild(element, child)) continue;
-            hasChild = true;
+            if (!IsFlowChild(child, strictInlineContainer))
+                continue;
+
             if (child is UiText text)
             {
-                if (preservesWhitespace || !Whitespace(text.Text)) return true;
+                hasText = true;
+                if (preservesWhitespace || !Whitespace(text.Text))
+                    hasInlineContent = true;
+
                 continue;
             }
 
-            allText = false;
-            if (child is UiElement inline && inline is not Control && inline.StoredDisplay == LayoutDisplay.Inline) return true;
+            if (child is UiElement item && IsInlineElement(item))
+            {
+                hasInlineContent = true;
+                continue;
+            }
+
+            if (child is not UiElement && !strictInlineContainer)
+                throw Error(element, "display", "Normal flow admits only text and elements.");
+
+            hasBlock = true;
         }
 
-        return hasChild && allText;
+        // Formatting whitespace alone forms a paragraph, but does not split a run of blocks.
+        if (!hasInlineContent)
+            return hasText && !hasBlock ? NormalFlowKind.Paragraph : NormalFlowKind.BlockOnly;
+
+        // Keep strict paragraphs intact so inline validation reports invalid block children.
+        return hasBlock && !strictInlineContainer ? NormalFlowKind.Mixed : NormalFlowKind.Paragraph;
     }
-    private static IReadOnlyList<MixedFlowPart>? GetMixedFlowParts(UiElement element)
+
+    private static bool IsFlowChild(UiNode node, bool strictInlineContainer) =>
+        node is not UiElement child || child.StoredDisplay != LayoutDisplay.None &&
+        (strictInlineContainer || Get(child, LayoutProperties.Position) != PositionMode.Absolute);
+
+    private static bool IsInlineElement(UiElement element) =>
+        element is not Control && element.StoredDisplay == LayoutDisplay.Inline;
+
+    private static List<MixedFlowPart> BuildMixedFlowParts(UiElement element)
     {
-        if (element is Control || IsStrictInlineContainer(element)) return null;
         var parts = new List<MixedFlowPart>();
         List<UiNode>? inline = null;
-        foreach (UiNode child in element.InternalChildren)
+        IReadOnlyList<UiNode> children = element.InternalChildren;
+        for (int index = 0; index < children.Count; index++)
         {
-            if (child is UiText) { (inline ??= []).Add(child); continue; }
-            if (child is not UiElement item) throw Error(element, "display", "Normal flow admits only text and elements.");
-            LayoutDisplay display = item.StoredDisplay;
-            if (display == LayoutDisplay.None) continue;
-            if (Get(item, LayoutProperties.Position) == PositionMode.Absolute) continue;
-            if (display == LayoutDisplay.Inline && item is not Control) { (inline ??= []).Add(item); continue; }
-            if (inline is not null) { parts.Add(new(inline, null)); inline = null; }
-            parts.Add(new(null, item));
+            UiNode child = children[index];
+            if (!IsFlowChild(child, strictInlineContainer: false))
+                continue;
+
+            if (child is not UiElement block || IsInlineElement(block))
+            {
+                (inline ??= []).Add(child);
+                continue;
+            }
+
+            if (inline is not null)
+            {
+                parts.Add(new(inline, null));
+                inline = null;
+            }
+            parts.Add(new(null, block));
         }
-        if (inline is not null) parts.Add(new(inline, null));
-        return parts.Any(part => part.Block is not null) && parts.Any(part => part.Inline is { } run && run.Any(node =>
-            node is UiText text && (!Whitespace(text.Text) || Get(element, StyleProperties.WhiteSpace) is WhiteSpaceMode.Pre or WhiteSpaceMode.PreWrap) || node is UiElement))
-            ? parts : null;
+
+        if (inline is not null)
+            parts.Add(new(inline, null));
+
+        return parts;
     }
+
     private static IEnumerable<UiElement> BlockChildren(UiElement element)
     {
         foreach (var child in element.InternalChildren)
@@ -5887,6 +5955,7 @@ public static class BlockLayout
     private static (IReadOnlyList<InlineTextRun> Runs, IReadOnlyList<UiElement> Owners) CollectInline(
         UiElement paragraph, IReadOnlyList<UiNode>? topLevel = null, bool collect = true)
     {
+        bool strictInlineContainer = IsStrictInlineContainer(paragraph);
         List<UiElement>? owners = collect ? new List<UiElement> { paragraph } : null;
         List<InlineTextRun>? runs = collect ? new List<InlineTextRun>() : null;
         string? Family(UiElement element) => Get(element, StyleProperties.FontFamily);
@@ -5950,7 +6019,10 @@ public static class BlockLayout
             for (int index = 0; index < children.Count; index++)
             {
                 UiNode child = children[index];
-                if (isParagraph && !IsInlineTopLevelChild(paragraph, child)) continue;
+                if (isParagraph && !IsFlowChild(child, strictInlineContainer))
+                {
+                    continue;
+                }
                 AddChild(element, child, slot, ancestors);
             }
         }

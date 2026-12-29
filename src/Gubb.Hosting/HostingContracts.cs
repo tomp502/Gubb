@@ -3056,35 +3056,33 @@ public sealed partial class UiWindow : IDisposable
         {
             IReadOnlyList<StyleSheet> sheets = EffectiveFrameStyleSheets;
             _frameThemeSampler ??= new FrameThemeSampler();
-            geometry = geometry with { Frame = frame with
-            {
-                Palette = _frameThemeSampler.Sample(sheets, frame.Kind, frame.Active, frame.HoveredButton,
-                    frame.PressedButton, geometry.Public.ContentBounds.Width, geometry.Public.ContentBounds.Height, _captionLayout,
-                    frame.Maximised),
-                Icon = _creationOptions.DecodedIcon
-            } };
-            if (_native is { } native && geometry.Frame is { } sampledFrame &&
-                sampledFrame.Palette is { } palette && palette.SurfacePart is { } surfacePart)
+            FrameThemePalette palette = _frameThemeSampler.Sample(sheets, frame.Kind, frame.Active, frame.HoveredButton,
+                frame.PressedButton, geometry.Public.ContentBounds.Width, geometry.Public.ContentBounds.Height, _captionLayout,
+                frame.Maximised);
+            double? nativeCornerRadius = null;
+            RoundedBoxContour? frameCornerContour = null;
+
+            if (_native is { } native && palette.SurfacePart is { } surfacePart)
             {
                 double radius = native.ResolveFrameCornerRadius(surfacePart.Radius);
-                if (sampledFrame.Kind == UiNativeTargetKind.Wayland &&
+                if (frame.Kind == UiNativeTargetKind.Wayland &&
                     _renderSession?.SupportsTransparentFrameCorners != true)
                     radius = 0;
-
-                if (radius != surfacePart.Radius)
-                {
-                    geometry = geometry with { Frame = sampledFrame with
-                    {
-                        Palette = palette with { SurfacePart = surfacePart with { Radius = radius } }
-                    } };
-                }
-
-                if (sampledFrame.Kind == UiNativeTargetKind.Wayland && radius > 0 && native.SupportsRoundedFrameCorners)
-                {
-                    RoundedBoxContour contour = RoundedBoxContour.FromUniformRadius(geometry.SurfaceBounds, radius);
-                    geometry = geometry with { FrameCornerContour = contour };
-                }
+                nativeCornerRadius = radius;
+                if (frame.Kind == UiNativeTargetKind.Wayland && radius > 0 && native.SupportsRoundedFrameCorners)
+                    frameCornerContour = RoundedBoxContour.FromUniformRadius(geometry.SurfaceBounds, radius);
             }
+
+            geometry = geometry with
+            {
+                Frame = frame with
+                {
+                    Palette = palette,
+                    Icon = _creationOptions.DecodedIcon,
+                    NativeCornerRadius = nativeCornerRadius
+                },
+                FrameCornerContour = frameCornerContour
+            };
         }
         if (geometry is not null && (_creationOptions.ShowDiagnostics || _creationOptions.ShowTimingDiagnostics ||
             _statusBar is not null || geometry.DiagnosticsFooter is not null || geometry.StatusBarHeight != 0))

@@ -37,7 +37,7 @@ public sealed class TableColumnAndRowSpanCoverageTests
 
         PlainTextPreparer prepareText = (text, _, fontSize, width, _, _) =>
             new PreparedTextLayout(fontSize, width, 14,
-                [new PreparedTextLine(10, [new PreparedGlyph(1, 4, 0, 0, 0)], 14)]);
+                [new PreparedTextLine(10, text.Select(c => new PreparedGlyph(c, 4, 0, 0, 0)).ToArray(), 14)]);
         using var coordinator = new ControlCoordinator(root, static () => { }, prepareText);
         var viewport = new LogicalBounds(0, 0, 240, 80);
         coordinator.Update(viewport);
@@ -67,6 +67,26 @@ public sealed class TableColumnAndRowSpanCoverageTests
         Assert.That(root.TryGetLayoutBounds(column, out LayoutBox recoveredColumn), Is.True);
         Assert.That(recoveredColumn, Is.EqualTo(previousColumn));
         Assert.That(root.TryGetLayoutBounds(cell, out _), Is.True);
+
+        CapturedControl recovered = coordinator.Capture().Controls.Single(control => ReferenceEquals(control.Origin, label));
+        var drawing = (PreparedLabelDrawing)recovered.Drawing!;
+        Assert.That(drawing.Layout.Lines.Single().Glyphs.Select(glyph => glyph.Index),
+            Is.EqualTo("fits again".Select(c => (uint)c)));
+    }
+
+    [Test]
+    public void Direct_layout_rejects_a_decorated_table_row()
+    {
+        var root = new UiRoot();
+        UiElement table = Table(100);
+        UiElement row = Role(LayoutDisplay.TableRow);
+        row.LocalStyle.Set(StyleProperties.BorderRadius, 4d);
+        row.AddChild(Cell(10));
+        table.AddChild(row);
+        root.AddChild(table);
+
+        NotSupportedException error = Assert.Catch<NotSupportedException>(() => Layout(root, 120, 80))!;
+        Assert.That(error.Message, Does.Contain("rounded corners"));
     }
 
     [Test]
@@ -128,6 +148,31 @@ public sealed class TableColumnAndRowSpanCoverageTests
         Assert.That(coordinator.FullBlockCalculationCount, Is.EqualTo(fullBeforeHover));
         Assert.That(error.Message, Does.Contain("prices-row"));
         Assert.That(error.Message, Does.Contain("property 'background-image'"));
+    }
+
+    [Test]
+    public void Hover_background_on_table_row_is_rejected_by_style_validation()
+    {
+        var root = new UiRoot();
+        UiElement table = Table(200);
+        root.AddChild(table);
+
+        UiElement row = Role(LayoutDisplay.TableRow);
+        row.Id = "row";
+        row.AddChild(Cell(10));
+        table.AddChild(row);
+        root.SetStyleSheets([new StyleSheet([new StyleRule("#row:hover",
+            new StyleDeclaration<RgbaColor?>(StyleProperties.BackgroundColor,
+                StyleValue<RgbaColor?>.From(new RgbaColor(40, 80, 120, 255))))])]);
+
+        using var coordinator = new ControlCoordinator(root, static () => { });
+        var viewport = new LogicalBounds(0, 0, 240, 80);
+        coordinator.Update(viewport);
+        coordinator.PointerMoved(5, 5);
+
+        Assert.That(row.IsHovered, Is.True);
+        NotSupportedException error = Assert.Catch<NotSupportedException>(() => coordinator.Update(viewport))!;
+        Assert.That(error.Message, Does.Contain("background-color"));
     }
 
     [Test]

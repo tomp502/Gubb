@@ -57,17 +57,37 @@ internal static class RoundedBoxPainter
         CapturedBoxDecoration decoration, double scale)
     {
         RoundedBoxContour outer = CreateOuterContour(bounds, decoration.Radii, decoration.RoundedCorners);
-        RoundedBoxContour inner = Inset(outer, decoration.Left, decoration.Top, decoration.Right, decoration.Bottom);
-        if (!outer.IsRounded || scale <= 0 || !double.IsFinite(scale))
-        {
-            DrawBorderRing(context, outer, inner, decoration.Left, decoration.Top, decoration.Right, decoration.Bottom);
+        bool antialias = outer.IsRounded && scale > 0 && double.IsFinite(scale);
+        if (antialias && TryDrawUniformRoundedFrameBorder(context, outer, decoration))
             return;
-        }
 
+        RoundedBoxContour inner = Inset(outer, decoration.Left, decoration.Top, decoration.Right, decoration.Bottom);
         DrawBorderRing(context, outer, inner, decoration.Left, decoration.Top, decoration.Right, decoration.Bottom,
-            drawCurves: false);
-        DrawAntialiasedFrameCurves(context, outer, inner, decoration.Left, decoration.Top,
-            decoration.Right, decoration.Bottom, scale);
+            drawCurves: !antialias);
+        if (antialias)
+            DrawAntialiasedFrameCurves(context, outer, inner, decoration.Left, decoration.Top,
+                decoration.Right, decoration.Bottom, scale);
+    }
+
+    private static bool TryDrawUniformRoundedFrameBorder(IControlDrawingContext context, RoundedBoxContour outer,
+        CapturedBoxDecoration decoration)
+    {
+        if (!context.SupportsAntialiasedRoundedBoxes)
+            return false;
+
+        if (!decoration.Radii.IsUniform || decoration.RoundedCorners != GradientPainter.RoundedCorners.All)
+            return false;
+
+        CapturedBorderEdge edge = decoration.Left;
+        if (edge.Width <= 0 || edge.Colour is not { A: byte.MaxValue } colour)
+            return false;
+
+        if (decoration.Top != edge || decoration.Right != edge || decoration.Bottom != edge)
+            return false;
+
+        var rgb = new RgbColor(colour.R, colour.G, colour.B);
+        context.DrawRoundedBox(outer.Bounds, outer.TopLeft.Horizontal, null, edge.Width, rgb, rgb);
+        return true;
     }
 
     internal static void DrawEditorFrame(IControlDrawingContext context, RoundedBoxContour contour,

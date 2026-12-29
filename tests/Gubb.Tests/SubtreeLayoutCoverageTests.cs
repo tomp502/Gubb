@@ -295,6 +295,227 @@ public sealed class SubtreeLayoutCoverageTests
         AssertSettledLabelParity(local, localCoordinator.Capture(), combinedLocal, combinedCoordinator.Capture());
     }
 
+    [TestCase(false)]
+    [TestCase(true)]
+    public void Fitting_label_text_and_background_after_paint_only_hover_reuse_local_layout(bool backgroundBeforeText)
+    {
+        var local = CreateFixture();
+        var oracle = CreateFixture();
+        var flash = new RgbaColor(180, 40, 20, 255);
+        var finalFlash = new RgbaColor(170, 30, 20, 255);
+        var hover = new RgbaColor(20, 80, 140, 255);
+        foreach (var fixture in new[] { local, oracle })
+        {
+            fixture.HitTarget.Id = "mixed-update-hover";
+            fixture.Root.SetStyleSheets([new StyleSheet([
+                new StyleRule("#mixed-update-hover:hover", new StyleDeclaration<RgbaColor?>(StyleProperties.BackgroundColor,
+                    StyleValue<RgbaColor?>.From(hover)))])]);
+        }
+
+        using var localCoordinator = new ControlCoordinator(local.Root, static () => { }, PrepareText);
+        using var oracleCoordinator = new ControlCoordinator(oracle.Root, static () => { }, PrepareText);
+        var viewport = new LogicalBounds(0, 0, 200, 120);
+        localCoordinator.Update(viewport);
+        oracleCoordinator.Update(viewport);
+
+        LogicalBounds localHoverBounds = Layout(local.Root, local.HitTarget).BorderBox;
+        LogicalBounds oracleHoverBounds = Layout(oracle.Root, oracle.HitTarget).BorderBox;
+        localCoordinator.PointerMoved(localHoverBounds.X + 2, localHoverBounds.Y + 2);
+        oracleCoordinator.PointerMoved(oracleHoverBounds.X + 2, oracleHoverBounds.Y + 2);
+        if (backgroundBeforeText)
+        {
+            local.Sibling.IsEnabled = false;
+            local.Sibling.LocalStyle.Set(StyleProperties.BackgroundColor, (RgbaColor?)flash);
+            local.Sibling.LocalStyle.Set(StyleProperties.BackgroundColor, (RgbaColor?)finalFlash);
+            local.Label.Text = "label A";
+            oracle.Sibling.IsEnabled = false;
+            oracle.Sibling.LocalStyle.Set(StyleProperties.BackgroundColor, (RgbaColor?)flash);
+            oracle.Sibling.LocalStyle.Set(StyleProperties.BackgroundColor, (RgbaColor?)finalFlash);
+            oracle.Label.Text = "label A";
+        }
+        else
+        {
+            local.Label.Text = "label A";
+            local.Label.LocalStyle.Set(StyleProperties.BackgroundColor, (RgbaColor?)flash);
+            oracle.Label.Text = "label A";
+            oracle.Label.LocalStyle.Set(StyleProperties.BackgroundColor, (RgbaColor?)flash);
+        }
+
+        long fullBeforeMixedUpdate = localCoordinator.FullBlockCalculationCount;
+        localCoordinator.Update(viewport);
+        oracle.Root.UpdateLayout();
+
+        Assert.That(localCoordinator.FullBlockCalculationCount, Is.EqualTo(fullBeforeMixedUpdate));
+        Assert.That(localCoordinator.LocalLabelPrepareCount, Is.EqualTo(1));
+        Assert.That(local.HitTarget.IsHovered, Is.True);
+        AssertBackground(local.HitTarget, hover);
+        AssertBackground(backgroundBeforeText ? local.Sibling : local.Label,
+            backgroundBeforeText ? finalFlash : flash);
+        AssertSettledLabelParity(local, localCoordinator.Capture(), oracle, oracleCoordinator.Capture());
+
+        local.Label.Text = "label B";
+        local.Sibling.IsEnabled = false;
+        local.Label.LocalStyle.Set(StyleProperties.BackgroundColor,
+            (RgbaColor?)new RgbaColor(170, 30, 20, 255));
+        local.Sibling.Text = "sibling B";
+        oracle.Label.Text = "label B";
+        oracle.Sibling.IsEnabled = false;
+        oracle.Label.LocalStyle.Set(StyleProperties.BackgroundColor,
+            (RgbaColor?)new RgbaColor(170, 30, 20, 255));
+        oracle.Sibling.Text = "sibling B";
+        localCoordinator.Update(viewport);
+        oracle.Root.UpdateLayout();
+        Assert.That(localCoordinator.FullBlockCalculationCount, Is.EqualTo(fullBeforeMixedUpdate));
+        Assert.That(localCoordinator.LocalLabelPrepareCount, Is.EqualTo(3));
+        AssertSettledLabelParity(local, localCoordinator.Capture(), oracle, oracleCoordinator.Capture());
+    }
+
+    [TestCase(false, true)]
+    [TestCase(true, true)]
+    [TestCase(false, false)]
+    public void Tracked_interaction_and_local_background_reuse_unrelated_styles(
+        bool backgroundBeforeText, bool changeLabelText)
+    {
+        var local = CreateFixture();
+        var oracle = CreateFixture();
+        var hover = new RgbaColor(20, 80, 140, 255);
+        var flash = new RgbaColor(180, 40, 20, 255);
+        StyleResolutionTrackingLabel localUnrelated = AddTrackingLabel(local.Root);
+        _ = AddTrackingLabel(oracle.Root);
+        foreach (var fixture in new[] { local, oracle })
+        {
+            fixture.HitTarget.Id = "tracked-mixed-update-hover";
+            fixture.Root.SetStyleSheets([new StyleSheet([
+                new StyleRule("#tracked-mixed-update-hover:hover",
+                    new StyleDeclaration<RgbaColor?>(StyleProperties.BackgroundColor,
+                        StyleValue<RgbaColor?>.From(hover)))])]);
+        }
+
+        using var localCoordinator = new ControlCoordinator(local.Root, static () => { }, PrepareText);
+        using var oracleCoordinator = new ControlCoordinator(oracle.Root, static () => { }, PrepareText);
+        var viewport = new LogicalBounds(0, 0, 200, 120);
+        localCoordinator.Update(viewport);
+        oracleCoordinator.Update(viewport);
+
+        LogicalBounds localHoverBounds = Layout(local.Root, local.HitTarget).BorderBox;
+        LogicalBounds oracleHoverBounds = Layout(oracle.Root, oracle.HitTarget).BorderBox;
+        localCoordinator.PointerMoved(localHoverBounds.X + 2, localHoverBounds.Y + 2);
+        oracleCoordinator.PointerMoved(oracleHoverBounds.X + 2, oracleHoverBounds.Y + 2);
+        long unrelatedContributions = localUnrelated.FrameworkContributionCount;
+
+        // Force full CSS matching on the reference form as well as fresh layout.
+        oracle.Root.SetStyleSheets(oracle.Root.StyleSheets);
+
+        foreach (var fixture in new[] { local, oracle })
+        {
+            if (changeLabelText && !backgroundBeforeText)
+                fixture.Label.Text = "fitting";
+
+            fixture.Sibling.LocalStyle.Set(StyleProperties.BackgroundColor, (RgbaColor?)flash);
+
+            if (changeLabelText && backgroundBeforeText)
+                fixture.Label.Text = "fitting";
+        }
+
+        long fullBeforeMixedUpdate = localCoordinator.FullBlockCalculationCount;
+        localCoordinator.Update(viewport);
+        oracle.Root.UpdateLayout();
+
+        Assert.That(localCoordinator.FullBlockCalculationCount, Is.EqualTo(fullBeforeMixedUpdate));
+        Assert.That(localCoordinator.LocalLabelPrepareCount, Is.EqualTo(changeLabelText ? 1 : 0));
+        Assert.That(localUnrelated.FrameworkContributionCount, Is.EqualTo(unrelatedContributions));
+        Assert.That(local.HitTarget.IsHovered, Is.True);
+        AssertBackground(local.HitTarget, hover);
+
+        Assert.That(local.Sibling.TryGetBackgroundColorTarget(out var target), Is.True);
+        Assert.That(target.Value, Is.EqualTo(flash));
+        Assert.That(target.Source.Origin, Is.EqualTo(StyleOrigin.Local));
+
+        AssertSettledLabelParity(local, localCoordinator.Capture(), oracle, oracleCoordinator.Capture());
+    }
+
+    [TestCase(false)]
+    [TestCase(true)]
+    public void Untracked_style_or_control_text_before_background_keeps_full_layout(bool captionFirst)
+    {
+        var local = CreateFixture();
+        var oracle = CreateFixture();
+        var flash = new RgbaColor(180, 40, 20, 255);
+        foreach (var fixture in new[] { local, oracle })
+        {
+            fixture.HitTarget.Id = "untracked-change-hover";
+            fixture.Root.SetStyleSheets([new StyleSheet([new StyleRule(
+                "#untracked-change-hover:hover",
+                new StyleDeclaration<RgbaColor?>(StyleProperties.BackgroundColor,
+                    StyleValue<RgbaColor?>.From(new RgbaColor(20, 80, 140, 255))))])]);
+        }
+
+        using var localCoordinator = new ControlCoordinator(local.Root, static () => { }, PrepareText);
+        using var oracleCoordinator = new ControlCoordinator(oracle.Root, static () => { }, PrepareText);
+        var viewport = new LogicalBounds(0, 0, 200, 120);
+        localCoordinator.Update(viewport);
+        oracleCoordinator.Update(viewport);
+
+        LogicalBounds localHoverBounds = Layout(local.Root, local.HitTarget).BorderBox;
+        LogicalBounds oracleHoverBounds = Layout(oracle.Root, oracle.HitTarget).BorderBox;
+        localCoordinator.PointerMoved(localHoverBounds.X + 2, localHoverBounds.Y + 2);
+        oracleCoordinator.PointerMoved(oracleHoverBounds.X + 2, oracleHoverBounds.Y + 2);
+        local.Sibling.IsEnabled = false;
+        oracle.Sibling.IsEnabled = false;
+        if (captionFirst)
+        {
+            local.HitTarget.Caption = "caption";
+            oracle.HitTarget.Caption = "caption";
+        }
+        else
+        {
+            local.HitTarget.Tag = "tag";
+            oracle.HitTarget.Tag = "tag";
+        }
+        local.Sibling.LocalStyle.Set(StyleProperties.BackgroundColor, (RgbaColor?)flash);
+        local.Label.Text = "label A";
+        oracle.Sibling.LocalStyle.Set(StyleProperties.BackgroundColor, (RgbaColor?)flash);
+        oracle.Label.Text = "label A";
+
+        long fullBefore = localCoordinator.FullBlockCalculationCount;
+        localCoordinator.Update(viewport);
+        oracle.Root.UpdateLayout();
+
+        Assert.That(localCoordinator.FullBlockCalculationCount, Is.EqualTo(fullBefore + 1));
+        Assert.That(localCoordinator.LocalLabelPrepareCount, Is.Zero);
+        Assert.That(local.HitTarget.Caption, Is.EqualTo(captionFirst ? "caption" : "hit"));
+        AssertBackground(local.Sibling, flash);
+        AssertSettledLabelParity(local, localCoordinator.Capture(), oracle, oracleCoordinator.Capture());
+    }
+
+    [Test]
+    public void Fitting_label_text_and_background_after_geometry_changing_hover_use_full_layout()
+    {
+        var fixture = CreateFixture();
+        fixture.HitTarget.Id = "mixed-update-hover-layout";
+        fixture.Root.SetStyleSheets([new StyleSheet([
+            new StyleRule("#mixed-update-hover-layout", new StyleDeclaration<LayoutLength>(LayoutProperties.Height,
+                StyleValue<LayoutLength>.From(LayoutLength.Pixels(24)))),
+            new StyleRule("#mixed-update-hover-layout:hover", new StyleDeclaration<LayoutLength>(LayoutProperties.Height,
+                StyleValue<LayoutLength>.From(LayoutLength.Pixels(40))))])]);
+        fixture.HitTarget.LocalStyle.Clear(LayoutProperties.Height);
+        using var coordinator = new ControlCoordinator(fixture.Root, static () => { }, PrepareText);
+        var viewport = new LogicalBounds(0, 0, 200, 120);
+        coordinator.Update(viewport);
+
+        LayoutBox targetBeforeHover = Layout(fixture.Root, fixture.HitTarget);
+        coordinator.PointerMoved(targetBeforeHover.BorderBox.X + 2, targetBeforeHover.BorderBox.Y + 2);
+        fixture.Label.Text = "label A";
+        fixture.Label.LocalStyle.Set(StyleProperties.BackgroundColor, (RgbaColor?)new RgbaColor(180, 40, 20, 255));
+        long fullBeforeMixedUpdate = coordinator.FullBlockCalculationCount;
+        coordinator.Update(viewport);
+
+        Assert.That(fixture.HitTarget.IsHovered, Is.True);
+        Assert.That(Layout(fixture.Root, fixture.HitTarget).BorderBox.Height, Is.EqualTo(40));
+        Assert.That(coordinator.FullBlockCalculationCount, Is.GreaterThan(fullBeforeMixedUpdate));
+        Assert.That(coordinator.LocalLabelPrepareCount, Is.Zero);
+    }
+
     [Test]
     public void Repeated_fitting_label_edits_with_background_and_sibling_replacement_use_local_prepare()
     {
@@ -1337,6 +1558,142 @@ public sealed class SubtreeLayoutCoverageTests
         Assert.That(editor.HasActiveOpacityTransition, Is.True);
     }
 
+    [TestCase("input:placeholder-shown")]
+    [TestCase("textarea:placeholder-shown")]
+    [TestCase(null)]
+    public void Placeholder_edits_only_rematch_the_editor_for_direct_or_absent_rules(string? selector)
+    {
+        using var root = new UiRoot();
+        Control editor;
+        if (selector == "textarea:placeholder-shown")
+        {
+            editor = new TextEditor { Placeholder = "Name" };
+            root.SetStyleSheets([new StyleSheet([new StyleRule(selector,
+                new StyleDeclaration<RgbColor?>(StyleProperties.TextEditorPlaceholderColor,
+                    StyleValue<RgbColor?>.From(new RgbColor(12, 34, 56))))])]);
+        }
+        else
+        {
+            editor = new TextBox { Placeholder = "Name" };
+            if (selector is not null)
+                root.SetThemeStyleSheets([Gubb.Themes.SuppliedThemes.GubbLight]);
+        }
+
+        editor.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        editor.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(24));
+        root.AddChild(editor);
+        var unrelated = AddTrackingLabel(root);
+
+        using var coordinator = new ControlCoordinator(root, static () => { }, PrepareText,
+            measureText: MeasureFixtureText);
+        var viewport = new LogicalBounds(0, 0, 200, 100);
+        coordinator.Update(viewport);
+        coordinator.SetKeyboardFocus(true);
+        Assert.That(coordinator.SetKeyboardTarget(editor), Is.True);
+        coordinator.Update(viewport);
+
+        EffectiveStyle<RgbColor?> PlaceholderColour()
+        {
+            Assert.That(editor.TryGetEffectiveStyle(StyleProperties.TextEditorPlaceholderColor,
+                out EffectiveStyle<RgbColor?> colour), Is.True);
+            return colour;
+        }
+
+        var shown = PlaceholderColour();
+        if (selector is not null)
+            Assert.That(shown.Source.Selector, Is.EqualTo(selector));
+
+        int contributions = unrelated.FrameworkContributionCount;
+        coordinator.InputText("A");
+        coordinator.Update(viewport);
+        Assert.That(unrelated.FrameworkContributionCount, Is.EqualTo(contributions));
+        var hidden = PlaceholderColour();
+        if (selector is not null)
+            Assert.That(hidden.Source.Selector, Is.Not.EqualTo(selector));
+
+        // Reapplying the sheets forces matching on the whole form.
+        root.SetStyleSheets(root.StyleSheets);
+        coordinator.Update(viewport);
+        Assert.That(PlaceholderColour(), Is.EqualTo(hidden));
+
+        contributions = unrelated.FrameworkContributionCount;
+        Assert.That(coordinator.EditorKeyPressed(EditorKey.Backspace, shift: false, control: false), Is.True);
+        coordinator.Update(viewport);
+        Assert.That(unrelated.FrameworkContributionCount, Is.EqualTo(contributions));
+        Assert.That(PlaceholderColour(), Is.EqualTo(shown));
+    }
+
+    [Test]
+    public void Placeholder_sibling_rule_updates_the_hint_without_broadening_ordinary_hover()
+    {
+        using var root = new UiRoot();
+        var editor = new TextBox { Placeholder = "Name" };
+        editor.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        editor.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(24));
+        root.AddChild(editor);
+        var hint = AddTrackingLabel(root);
+        hint.Id = "hint";
+        var button = CreateHoverButton("hover");
+        root.AddChild(button);
+
+        var shown = new RgbaColor(12, 34, 56, 255);
+        var hidden = new RgbaColor(80, 90, 100, 255);
+        var hover = new RgbaColor(40, 50, 60, 255);
+        root.SetStyleSheets([new StyleSheet([
+            new StyleRule("#hint", new StyleDeclaration<RgbaColor?>(StyleProperties.BackgroundColor,
+                StyleValue<RgbaColor?>.From(hidden))),
+            new StyleRule("input:placeholder-shown + #hint", new StyleDeclaration<RgbaColor?>(
+                StyleProperties.BackgroundColor, StyleValue<RgbaColor?>.From(shown))),
+            new StyleRule("button:hover", new StyleDeclaration<RgbaColor?>(StyleProperties.BackgroundColor,
+                StyleValue<RgbaColor?>.From(hover)))])]);
+
+        using var coordinator = new ControlCoordinator(root, static () => { }, PrepareText,
+            measureText: MeasureFixtureText);
+        var viewport = new LogicalBounds(0, 0, 200, 100);
+        coordinator.Update(viewport);
+        AssertBackground(hint, shown);
+
+        int hoverContributions = hint.FrameworkContributionCount;
+        LayoutBox buttonBounds = Layout(root, button);
+        coordinator.PointerMoved(buttonBounds.BorderBox.X + 2, buttonBounds.BorderBox.Y + 2);
+        coordinator.Update(viewport);
+        AssertBackground(button, hover);
+        Assert.That(hint.FrameworkContributionCount, Is.EqualTo(hoverContributions));
+
+        editor.Placeholder = string.Empty;
+        coordinator.Update(viewport);
+        AssertBackground(hint, hidden);
+
+        editor.Placeholder = "Name";
+        coordinator.Update(viewport);
+        AssertBackground(hint, shown);
+    }
+
+    [Test]
+    public void Placeholder_change_does_not_hide_an_unrelated_class_change()
+    {
+        using var root = new UiRoot();
+        var editor = new TextBox { Placeholder = "Name" };
+        editor.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        editor.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(24));
+        root.AddChild(editor);
+        var hint = AddTrackingLabel(root);
+        var colour = new RgbaColor(20, 40, 60, 255);
+        root.SetStyleSheets([new StyleSheet([new StyleRule(".notice",
+            new StyleDeclaration<RgbaColor?>(StyleProperties.BackgroundColor,
+                StyleValue<RgbaColor?>.From(colour)))])]);
+
+        using var coordinator = new ControlCoordinator(root, static () => { }, PrepareText,
+            measureText: MeasureFixtureText);
+        var viewport = new LogicalBounds(0, 0, 200, 100);
+        coordinator.Update(viewport);
+
+        hint.AddClass("notice");
+        editor.Text = "A";
+        coordinator.Update(viewport);
+        AssertBackground(hint, colour);
+    }
+
     [TestCase(false)]
     [TestCase(true)]
     public void Textbox_focus_capture_preserves_pending_label_work_without_resolving_unaffected_framework_styles(
@@ -1431,10 +1788,12 @@ public sealed class SubtreeLayoutCoverageTests
             using var root = new UiRoot();
             var first = new Button("first") { Id = "first" };
             var second = new Button("second") { Id = "second" };
+            var assigned = new UiElement { Id = "assigned" };
             var hoverParent = new UiElement { Id = "hover-parent" };
             var hoverChild = new StyleResolutionTrackingLabel { Text = "child" };
             var unaffectedChild = new StyleResolutionTrackingLabel { Text = "unaffected" };
-            foreach (UiElement element in new UiElement[] { first, second })
+
+            foreach (UiElement element in new UiElement[] { first, second, assigned })
             {
                 element.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
                 element.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(100));
@@ -1456,6 +1815,7 @@ public sealed class SubtreeLayoutCoverageTests
             hoverParent.AddChild(unaffectedChild);
             root.AddChild(first);
             root.AddChild(second);
+            root.AddChild(assigned);
             root.AddChild(hoverParent);
             root.SetThemeStyleSheets([theme]);
             root.SetStyleSheets([new StyleSheet([
@@ -1467,6 +1827,8 @@ public sealed class SubtreeLayoutCoverageTests
                     StyleValue<RgbaColor?>.From(new RgbaColor(70, 80, 90, 255)))),
                 new StyleRule("#second:hover", new StyleDeclaration<RgbaColor?>(StyleProperties.BackgroundColor,
                     StyleValue<RgbaColor?>.From(new RgbaColor(100, 110, 120, 255)))),
+                new StyleRule("#assigned:hover", new StyleDeclaration<RgbaColor?>(StyleProperties.BackgroundColor,
+                    StyleValue<RgbaColor?>.From(new RgbaColor(130, 140, 150, 255)))),
                 new StyleRule("#hover-parent", new StyleDeclaration<RgbaColor>(StyleProperties.Color,
                     StyleValue<RgbaColor>.From(new RgbaColor(4, 5, 6, 255)))),
                 new StyleRule(".hover-child:hover",
@@ -1535,6 +1897,32 @@ public sealed class SubtreeLayoutCoverageTests
             coordinator.Update(viewport);
             Assert.That(hoverChild.IsHovered, Is.False);
             Assert.That(unaffectedChild.FrameworkContributionCount, Is.EqualTo(unaffectedContributions));
+
+            LogicalBounds assignedBounds = Layout(root, assigned).BorderBox;
+            RgbaColor firstLocal = new(170, 180, 190, 255);
+            RgbaColor latestLocal = new(200, 210, 220, 255);
+            assigned.LocalStyle.Set(StyleProperties.BackgroundColor, (RgbaColor?)firstLocal);
+            assigned.LocalStyle.Set(StyleProperties.BackgroundColor, (RgbaColor?)latestLocal);
+            Assert.That(assigned.TryGetUnanimatedStyleBoxed(StyleProperties.BackgroundColor,
+                out IEffectiveStyle localOutputBeforeHover), Is.True);
+
+            coordinator.PointerMoved(assignedBounds.X + assignedBounds.Width / 2,
+                assignedBounds.Y + assignedBounds.Height / 2);
+            coordinator.Update(viewport);
+            Assert.That(assigned.IsHovered, Is.True);
+            Assert.That(assigned.TryGetUnanimatedStyleBoxed(StyleProperties.BackgroundColor,
+                out IEffectiveStyle localOutputAfterHover), Is.True);
+            Assert.That(localOutputAfterHover.ValueUntyped, Is.EqualTo(latestLocal));
+            Assert.That(localOutputAfterHover.Source.Origin, Is.EqualTo(StyleOrigin.Local));
+            Assert.That(localOutputAfterHover, Is.SameAs(localOutputBeforeHover));
+            Assert.That(unaffectedChild.FrameworkContributionCount, Is.EqualTo(unaffectedContributions));
+
+            var freshResolver = new StyleResolver();
+            freshResolver.Update(root, viewport.Width, viewport.Height);
+            Assert.That(assigned.TryGetUnanimatedStyleBoxed(StyleProperties.BackgroundColor,
+                out IEffectiveStyle freshOutput), Is.True);
+            Assert.That(freshOutput.ValueUntyped, Is.EqualTo(localOutputAfterHover.ValueUntyped));
+            Assert.That(freshOutput.Source, Is.EqualTo(localOutputAfterHover.Source));
         }
     }
 
@@ -1744,8 +2132,10 @@ public sealed class SubtreeLayoutCoverageTests
         }
         else
         {
-            label.Text = "label!";
+            label.Text = "again";
             toggle.Caption = "another long toggle caption";
+            toggle.IsEnabled = false;
+            label.Text = "label!";
         }
         coordinator.Update(viewport);
 
@@ -2283,6 +2673,85 @@ public sealed class SubtreeLayoutCoverageTests
         Assert.That(afterLeave.Value, Is.EqualTo(idleBackground));
     }
 
+    [Test]
+    public void Scroll_changed_callback_can_update_labels_around_nested_capture()
+    {
+        var root = new UiRoot();
+
+        Label CreateLabel(string text)
+        {
+            var label = new Label { Text = text };
+            label.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+            label.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(100));
+            label.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(24));
+            return label;
+        }
+
+        var first = CreateLabel("oldA");
+        var drawingCallback = new EnsureCurrentOnDrawControl();
+        drawingCallback.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        drawingCallback.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(12));
+        drawingCallback.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(24));
+        var second = CreateLabel("oldB");
+        var viewport = new ScrollViewport();
+        viewport.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        viewport.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(80));
+        var content = new UiElement();
+        content.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        var spacer = new UiElement();
+        spacer.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        spacer.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(160));
+        content.AddChild(spacer);
+        viewport.AddChild(content);
+        root.AddChild(first);
+        root.AddChild(drawingCallback);
+        root.AddChild(second);
+        root.AddChild(viewport);
+        using var coordinator = new ControlCoordinator(root, static () => { }, PrepareText);
+        var bounds = new LogicalBounds(0, 0, 160, 80);
+        coordinator.Update(bounds);
+        drawingCallback.OnDraw = () => _ = coordinator.CaptureKeyboardFocus();
+        int callbackCount = 0;
+        viewport.ScrollChanged += (_, _) =>
+        {
+            callbackCount++;
+            first.Text = "newA";
+            second.Text = "newB";
+        };
+
+        viewport.ScrollTo(0, 12);
+        using ControlFrame outerFrame = coordinator.Capture();
+
+        Assert.That(callbackCount, Is.EqualTo(1));
+        Assert.That(drawingCallback.DrawCallbackCount, Is.EqualTo(1));
+        Assert.That(coordinator.LocalLabelPrepareCount, Is.EqualTo(2),
+            "The nested EnsureCurrent should prepare both fitting Labels before the capture revision check.");
+        Assert.That(CapturedGlyphs(outerFrame, first), Is.EqualTo(Glyphs("oldA")));
+        Assert.That(CapturedGlyphs(outerFrame, second), Is.EqualTo(Glyphs("oldB")));
+        using ControlFrame nextFrame = coordinator.Capture();
+        Assert.That(CapturedGlyphs(nextFrame, first), Is.EqualTo(Glyphs("newA")));
+        Assert.That(CapturedGlyphs(nextFrame, second), Is.EqualTo(Glyphs("newB")));
+
+        static uint[] CapturedGlyphs(ControlFrame frame, Label label) => PreparedLabel(frame, label).Layout.Lines
+            .SelectMany(line => line.Glyphs).Select(glyph => glyph.Index).ToArray();
+        static uint[] Glyphs(string text) => text.Select(character => (uint)character).ToArray();
+    }
+
+    private sealed class EnsureCurrentOnDrawControl : CustomControl
+    {
+        internal Action? OnDraw { get; set; }
+        internal int DrawCallbackCount { get; private set; }
+
+        protected override CustomContentMeasurement MeasureIntrinsicContent(CustomControlMeasureInput input) =>
+            new(0, 0, 24);
+
+        protected override void BuildContentDrawing(CustomControlPaintInput input, CustomDrawingBuilder drawing)
+        {
+            DrawCallbackCount++;
+            OnDraw?.Invoke();
+        }
+    }
+
     private static (UiRoot Root, Label Label, Label Sibling, UiElement Scroll, Button HitTarget) CreateFixture(
         double labelHeight = 40, bool inPlainInstance = false)
     {
@@ -2326,6 +2795,16 @@ public sealed class SubtreeLayoutCoverageTests
         root.AddChild(scroll);
         root.AddChild(hitTarget);
         return (root, label, sibling, scroll, hitTarget);
+    }
+
+    private static StyleResolutionTrackingLabel AddTrackingLabel(UiRoot root)
+    {
+        var label = new StyleResolutionTrackingLabel { Text = "unrelated" };
+        label.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        label.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(60));
+        label.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(18));
+        root.AddChild(label);
+        return label;
     }
 
     private static (UiRoot Root, Label Label) CreateAlignedLabelFixture(string text, FlexJustifyContent alignment)

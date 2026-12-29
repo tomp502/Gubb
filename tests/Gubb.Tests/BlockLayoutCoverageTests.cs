@@ -208,6 +208,41 @@ public sealed class BlockLayoutCoverageTests
     }
 
     [Test]
+    public void Inline_style_validation_does_not_allocate_per_ordinary_block_child()
+    {
+        const int smallTreeChildren = 16;
+        const int largeTreeChildren = 64;
+        const int validationPasses = 8;
+
+        long MeasureValidationAllocations(int childCount)
+        {
+            using var root = new UiRoot();
+            for (int index = 0; index < childCount; index++)
+                root.AddChild(Block());
+
+            new StyleResolver().Update(root);
+            for (int index = 0; index < 4; index++)
+                BlockLayout.ValidateInlineStyles(root);
+
+            long before = GC.GetAllocatedBytesForCurrentThread();
+            for (int index = 0; index < validationPasses; index++)
+                BlockLayout.ValidateInlineStyles(root);
+
+            return GC.GetAllocatedBytesForCurrentThread() - before;
+        }
+
+        long smallTreeBytes = MeasureValidationAllocations(smallTreeChildren);
+        long largeTreeBytes = MeasureValidationAllocations(largeTreeChildren);
+        TestContext.Out.WriteLine($"{validationPasses} passes allocated {smallTreeBytes} bytes for {smallTreeChildren} blocks " +
+            $"and {largeTreeBytes} bytes for {largeTreeChildren} blocks.");
+
+        // Allow one reference per extra child per pass, well below the cost of a flow record.
+        long toleratedGrowthBytes = (largeTreeChildren - smallTreeChildren) * validationPasses * IntPtr.Size;
+        Assert.That(largeTreeBytes, Is.LessThanOrEqualTo(smallTreeBytes + toleratedGrowthBytes),
+            "Final inline-style validation should not allocate a temporary flow group for each ordinary block.");
+    }
+
+    [Test]
     public void Max_content_column_places_auto_width_ratio_child_and_preserves_edges()
     {
         var root = new UiRoot();

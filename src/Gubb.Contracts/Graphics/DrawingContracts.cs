@@ -7,6 +7,7 @@ namespace Gubb.Drawing;
 internal interface IControlDrawingContext
 {
     bool SupportsRasterImages => false;
+    bool SupportsAntialiasedRoundedBoxes => false;
     double? PixelScale => null;
     LogicalBounds AlignToPixels(LogicalBounds bounds) => bounds;
     LogicalBounds GetVisiblePixelBounds(LogicalBounds bounds) => AlignToPixels(bounds);

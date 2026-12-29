@@ -4418,6 +4418,36 @@ public sealed class StatusBarTransitionClockTests
     }
 
     [Test]
+    public void Frame_corner_radius_tracks_native_resolution_without_cloning_cached_palette_or_old_captures()
+    {
+        var native = new FakeNativeWindow();
+        using var fixture = new ManagedWindowFixture(nativeWindow: native);
+        native.SetFrameGeometry(new UiFrameSnapshot(UiNativeTargetKind.Win32, "frame", true, false, 0, 0, 1, 24));
+        fixture.Window.SetFrameThemeStyleSheets(Array.Empty<StyleSheet>());
+        fixture.Window.OnGeometryChanged();
+
+        UiFrameSnapshot roundedFrame = native.LastAppliedFrame!;
+        FrameThemePalette palette = roundedFrame.Palette!;
+        Assert.That(roundedFrame.CornerRadius, Is.EqualTo(8));
+
+        native.FrameCornerRadiusOverride = 0;
+        fixture.Window.OnGeometryChanged();
+        UiFrameSnapshot squareFrame = native.LastAppliedFrame!;
+
+        Assert.That(squareFrame.CornerRadius, Is.Zero);
+        Assert.That(squareFrame.Palette, Is.SameAs(palette));
+        Assert.That(roundedFrame.CornerRadius, Is.EqualTo(8), "A prior captured frame keeps its sampled radius.");
+
+        native.FrameCornerRadiusOverride = null;
+        fixture.Window.OnGeometryChanged();
+        UiFrameSnapshot restoredFrame = native.LastAppliedFrame!;
+
+        Assert.That(restoredFrame.CornerRadius, Is.EqualTo(8));
+        Assert.That(restoredFrame.Palette, Is.SameAs(palette));
+        Assert.That(squareFrame.CornerRadius, Is.Zero, "Restoring the native radius does not change an earlier capture.");
+    }
+
+    [Test]
     public void Frame_theme_setter_rejects_invalid_sheet_repeatedly_without_publishing_caption_state()
     {
         using var fixture = new ManagedWindowFixture(openThroughContext: true);
@@ -8427,6 +8457,8 @@ public sealed class StatusBarTransitionClockTests
         internal Exception? NextTitleFailure { get; set; }
         internal Action<string>? AfterTitleWrite { get; set; }
         internal bool LastContinuousRendering { get; private set; }
+        internal double? FrameCornerRadiusOverride { get; set; }
+        internal UiFrameSnapshot? LastAppliedFrame { get; private set; }
         internal bool NativeInputBlocked { get; set; }
         internal Exception? NextInvalidateFailure { get; set; }
         public WindowPostQueue Posts { get; init; } = new(() => true);
@@ -8441,6 +8473,9 @@ public sealed class StatusBarTransitionClockTests
         public UiGeometrySnapshot? ReadGeometry() => _geometry;
         internal void SetGeometry(WindowGeometry geometry) => _geometry = CreateGeometry((int)geometry.ContentBounds.Width,
             _noStatusBar, geometry);
+        internal void SetFrameGeometry(UiFrameSnapshot frame) => _geometry = _geometry with { Frame = frame };
+        public double ResolveFrameCornerRadius(double radius) => FrameCornerRadiusOverride ?? radius;
+        public void ApplyFrameWindowRegion(UiGeometrySnapshot? geometry) => LastAppliedFrame = geometry?.Frame;
         private static UiGeometrySnapshot CreateGeometry(int width, bool noStatusBar, WindowGeometry? geometry = null) => new(
             geometry ?? new WindowGeometry(new LogicalBounds(0, 0, width, 240), 1), (uint)width, 268,
             ContentPixelWidth: (uint)width, ContentPixelHeight: 240, StatusBarHeight: noStatusBar ? 0 : 28);

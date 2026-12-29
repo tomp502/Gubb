@@ -869,6 +869,8 @@ public sealed class CssExtendedSelectorCoverageTests
 [TestFixture]
 public sealed class StyleReuseParityCoverageTests
 {
+    private sealed record UnsupportedInitialValue(int Value);
+
     [Test]
     public void Hosted_leaf_local_background_assignment_masks_invalid_variable_diagnostic_until_cleared()
     {
@@ -1231,6 +1233,69 @@ public sealed class StyleReuseParityCoverageTests
         Assert.That(text.TryGetEffectiveStyle(StyleProperties.Color,
             out EffectiveStyle<RgbaColor> freshText), Is.True);
         Assert.That(inlineText, Is.EqualTo(freshText));
+    }
+
+    [Test]
+    public void Non_inherited_defaults_reuse_the_current_output_and_respect_local_edits()
+    {
+        using var root = new UiRoot();
+        var target = new UiElement();
+        root.AddChild(target);
+
+        IEffectiveStyle ResolveOpacity(StyleResolver resolver)
+        {
+            resolver.Update(root, 320, 200);
+            Assert.That(target.TryGetUnanimatedStyleBoxed(StyleProperties.Opacity, out var output), Is.True);
+            return output;
+        }
+
+        var first = new StyleResolver();
+        var second = new StyleResolver();
+        var initial = ResolveOpacity(first);
+        Assert.That(initial, Is.EqualTo(new EffectiveStyle<double>(1d, new StyleSource(StyleOrigin.Initial))));
+        Assert.That(ResolveOpacity(first), Is.SameAs(initial));
+
+        var refreshed = ResolveOpacity(second);
+        Assert.That(refreshed, Is.Not.SameAs(initial));
+        Assert.That(ResolveOpacity(first), Is.SameAs(refreshed));
+
+        // The first resolver sees no declaration on either pass, but the second has changed the stored result.
+        target.LocalStyle.Set(StyleProperties.Opacity, 0.4);
+        var local = ResolveOpacity(second);
+        Assert.That(local, Is.EqualTo(new EffectiveStyle<double>(0.4, new StyleSource(StyleOrigin.Local))));
+
+        target.LocalStyle.Clear(StyleProperties.Opacity);
+        Assert.That(ResolveOpacity(first), Is.EqualTo(initial));
+
+        target.LocalStyle.Set(StyleProperties.Opacity, 0.7);
+        Assert.That(ResolveOpacity(first), Is.EqualTo(new EffectiveStyle<double>(0.7, new StyleSource(StyleOrigin.Local))));
+
+        target.LocalStyle.Clear(StyleProperties.Opacity);
+        var restored = ResolveOpacity(first);
+        Assert.That(restored, Is.EqualTo(initial));
+        Assert.That(ResolveOpacity(first), Is.SameAs(restored));
+    }
+
+    [Test]
+    public void Unmatched_unsupported_custom_initial_does_not_use_the_omitted_default_reuse_path()
+    {
+        using var root = new UiRoot();
+        var target = new UiElement();
+        root.AddChild(target);
+        var property = new StyleProperty<UnsupportedInitialValue>("custom-unsupported",
+            new UnsupportedInitialValue(1), inherited: false, StyleEffect.Paint);
+        var declaration = new StyleDeclaration<UnsupportedInitialValue>(property,
+            StyleValue<UnsupportedInitialValue>.From(new UnsupportedInitialValue(2)));
+        root.SetStyleSheets([new StyleSheet([new StyleRule("#other", declaration)])]);
+
+        var resolver = new StyleResolver();
+        resolver.Update(root, 320, 200);
+        Assert.That(target.TryGetUnanimatedStyleBoxed(property, out IEffectiveStyle first), Is.True);
+        Assert.That(first.Source, Is.EqualTo(new StyleSource(StyleOrigin.Initial)));
+
+        resolver.Update(root, 320, 200);
+        Assert.That(target.TryGetUnanimatedStyleBoxed(property, out IEffectiveStyle second), Is.True);
+        Assert.That(second, Is.Not.SameAs(first));
     }
 
     [Test]

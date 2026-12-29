@@ -904,6 +904,41 @@ public sealed class TextPreparationTests
     }
 
     [Test]
+    public void Formatting_whitespace_around_a_block_is_ignored_unless_preserved()
+    {
+        using var preparation = Create();
+        using var root = new UiRoot();
+        var container = new UiElement();
+        container.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        container.LocalStyle.Set(StyleProperties.WhiteSpace, WhiteSpaceMode.Normal);
+        container.AddChild(new UiText("\n  "));
+
+        var block = new UiElement();
+        block.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        block.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(10));
+        container.AddChild(block);
+        root.AddChild(container);
+
+        using var coordinator = new ControlCoordinator(root, static () => { },
+            prepareText: preparation.Prepare,
+            prepareInline: preparation.PrepareInline,
+            measureText: preparation.MeasureText,
+            measureInlineIntrinsic: preparation.MeasureInlineIntrinsic);
+        var viewport = new LogicalBounds(0, 0, 40, 40);
+        coordinator.Update(viewport);
+
+        Assert.That(root.TryGetLayoutBounds(block, out LayoutBox ordinaryBox), Is.True);
+        Assert.That(ordinaryBox.BorderBox.Y, Is.EqualTo(0));
+
+        container.LocalStyle.Set(StyleProperties.WhiteSpace, WhiteSpaceMode.Pre);
+        coordinator.Update(viewport);
+
+        Assert.That(root.TryGetLayoutBounds(block, out LayoutBox preservedBox), Is.True);
+        Assert.That(preservedBox.BorderBox.Y, Is.GreaterThan(ordinaryBox.BorderBox.Y),
+            "Preserved whitespace before the block occupies a line and moves the block down.");
+    }
+
+    [Test]
     public void PlainLabelEllipsisUsesPreparedFitBoundsAndKeepsFullSourceAcrossResizeAndIconOffset()
     {
         using var preparation = Create();

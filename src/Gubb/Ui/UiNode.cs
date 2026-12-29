@@ -20,6 +20,7 @@ internal enum UiChangeKind
     InlineContent = 512,
     Caret = 1024,
     InteractionState = 2048,
+    PlaceholderState = 4096,
 }
 
 /// <summary>Base for elements and text runs in an ordered UI tree.</summary>

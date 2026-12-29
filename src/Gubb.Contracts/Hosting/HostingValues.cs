@@ -107,7 +107,10 @@ internal sealed record UiGeometrySnapshot(WindowGeometry Public, uint PixelWidth
 internal sealed record UiFrameSnapshot(UiNativeTargetKind Kind, string Title, bool Active, bool Maximised,
     int HoveredButton, int PressedButton, double Border, double TitleHeight, FrameThemePalette? Palette = null,
     UiFrameCaptionPolicy CaptionPolicy = UiFrameCaptionPolicy.Standard, DecodedRasterImage? Icon = null,
-    CaptionLayout CaptionLayout = CaptionLayout.Ordinary);
+    CaptionLayout CaptionLayout = CaptionLayout.Ordinary, double? NativeCornerRadius = null)
+{
+    internal double CornerRadius => NativeCornerRadius ?? Palette?.SurfacePart?.Radius ?? 0;
+}
 
 internal readonly record struct UiNativeGeometryObservation(bool Known, LogicalBounds SurfaceBounds,
     LogicalBounds ContentBounds, double ContentOffsetX, double ContentOffsetY, double Scale,
@@ -125,7 +128,7 @@ internal readonly record struct FrameThemePartPalette(string? Artwork, bool Artw
 internal readonly record struct FrameThemeEdge(RgbaColor Color, double Width);
 internal readonly record struct FrameThemeBorder(FrameThemeEdge? Top, FrameThemeEdge? Right,
     FrameThemeEdge? Bottom, FrameThemeEdge? Left);
-internal readonly record struct FrameThemePalette(RgbaColor? Surface, RgbaColor Title,
+internal sealed record FrameThemePalette(RgbaColor? Surface, RgbaColor Title,
     FrameThemeButtonPalette Minimise, FrameThemeButtonPalette Maximise, FrameThemeButtonPalette Close,
     FrameThemeTreatment Treatment = FrameThemeTreatment.Generic, FrameThemeBorder? Border = null,
     FrameThemePartPalette? SurfacePart = null, FrameThemePartPalette? CaptionBand = null,

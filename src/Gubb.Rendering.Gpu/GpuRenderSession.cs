@@ -17,6 +17,7 @@ internal sealed class GpuRenderSession : IUiRenderSession
     private readonly string _rendererName;
     private readonly PortableTextPreparation _text;
     private readonly IGpuSurface _surface;
+    private Dictionary<(uint Glyph, int Size, int Face, bool Italic), GlyphBitmap>? _glyphMasks;
     private bool _disposed;
     private UiRetirementResult? _retirement;
 
@@ -77,6 +78,9 @@ internal sealed class GpuRenderSession : IUiRenderSession
 
         var drawing = new GpuDrawingContext(_surface, _text.TextProvider, scale,
             geometry.ContentOffsetX, geometry.ContentOffsetY, geometry.DrawingContentBounds, width, height);
+        var glyphMasks = _glyphMasks ??= [];
+        int glyphCountBeforeDraw = glyphMasks.Count;
+        drawing.UseGlyphMasks(glyphMasks);
         if (frameDrawing is not null) drawing.ShareGlyphCacheWith(frameDrawing);
         GpuDrawingContext? footer = overlay is UiDiagnosticsOverlayFrame
             ? new GpuDrawingContext(_surface, _text.TextProvider, scale,
@@ -98,6 +102,11 @@ internal sealed class GpuRenderSession : IUiRenderSession
             }
             throw;
         }
+        finally
+        {
+            if (GlyphMaskRetention.ExceedsLimit(glyphMasks, glyphCountBeforeDraw))
+                _glyphMasks = null;
+        }
 
         _surface.EndDrawAndPresent();
         return true;
@@ -112,6 +121,7 @@ internal sealed class GpuRenderSession : IUiRenderSession
         if (Environment.CurrentManagedThreadId != _ownerThread)
             throw new InvalidOperationException($"{_rendererName} rendering is owner-thread-only.");
         _disposed = true;
+        _glyphMasks = null;
         Exception? failure = null;
         try { _text.Dispose(); }
         catch (Exception error) { failure = error; }

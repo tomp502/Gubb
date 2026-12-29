@@ -114,6 +114,7 @@ internal sealed class VulkanDrawingContext : IControlDrawingContext, IDisposable
         return new VulkanDrawingContext(_publicScale, offsetX, offsetY, viewport, parentClip, _operations);
     }
     public bool SupportsRasterImages => true;
+    public bool SupportsAntialiasedRoundedBoxes => true;
     public double? PixelScale => _publicScale;
 
     public LogicalBounds AlignToPixels(LogicalBounds bounds) =>

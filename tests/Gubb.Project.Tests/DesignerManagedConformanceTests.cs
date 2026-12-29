@@ -1946,7 +1946,7 @@ public sealed class DesignerManagedConformanceTests
         var prepared = preview.PrepareConfiguration(UiFrameMode.GubbDrawn, [SuppliedThemes.GubbDark], [sheet],
             new LogicalBounds(0, 0, 480, 300), 1, "Reader proof", active: true, hoveredButton: 0, pressedButton: 0);
         preview.PublishConfiguration(prepared);
-        Assert.That(prepared.Frame!.Palette!.Value.Title, Is.EqualTo(new RgbaColor(0x13, 0x57, 0x9b, 255)));
+        Assert.That(prepared.Frame!.Palette!.Title, Is.EqualTo(new RgbaColor(0x13, 0x57, 0x9b, 255)));
 
         File.Delete(path);
         FileNotFoundException error = Assert.Throws<FileNotFoundException>(
@@ -1971,7 +1971,7 @@ public sealed class DesignerManagedConformanceTests
         preview.PublishConfiguration(overridden);
         Assert.That(preview.Mode, Is.EqualTo(UiFrameMode.GubbDrawn));
         Assert.That(overridden.Frame!.Title, Is.EqualTo("Theme fallback"));
-        Assert.That(overridden.Frame.Palette!.Value.Title, Is.EqualTo(new RgbaColor(0xc0, 0x4d, 0x5e, 255)));
+        Assert.That(overridden.Frame.Palette!.Title, Is.EqualTo(new RgbaColor(0xc0, 0x4d, 0x5e, 255)));
         Assert.That(preview.ClientBounds.Width, Is.EqualTo(480));
         Assert.That(preview.ClientBounds.Height, Is.EqualTo(300));
 
@@ -1982,7 +1982,7 @@ public sealed class DesignerManagedConformanceTests
 
         Assert.That(preview.Mode, Is.EqualTo(UiFrameMode.GubbDrawn));
         Assert.That(fallback.Frame!.Title, Is.EqualTo("Theme fallback"));
-        Assert.That(fallback.Frame.Palette!.Value.Title, Is.EqualTo(new RgbaColor(0x24, 0x68, 0xac, 255)));
+        Assert.That(fallback.Frame.Palette!.Title, Is.EqualTo(new RgbaColor(0x24, 0x68, 0xac, 255)));
         Assert.That(preview.ClientBounds.Width, Is.EqualTo(480));
         Assert.That(preview.ClientBounds.Height, Is.EqualTo(300));
     }

@@ -110,6 +110,14 @@ public abstract class Control : UiElement
         out ControlCoordinator.PhysicalPointerCaptureState continued) =>
         root.RefreshOwnedPhysicalPointerCapture(label, token, label, capture, out continued);
 
+    internal void NotifyPlaceholderAwareChange(UiChangeKind kind, bool wasPlaceholderShown)
+    {
+        if (wasPlaceholderShown != PlaceholderShownSelectorState)
+            kind |= UiChangeKind.Style | UiChangeKind.PlaceholderState;
+
+        NotifyChanged(kind);
+    }
+
     internal virtual bool HandleTextKeyCommand(ControlCoordinator coordinator, EditorKey key, bool shift, bool control,
         Func<string?>? readClipboard, Action<string>? writeClipboard, NativeTextBoxSubmitIntent? submitIntent,
         bool allowSelectAllFallback, TextCommandRoute route) => false;

@@ -891,7 +891,7 @@ internal sealed class Win32NativeWindow : IUiNativeWindow, IUiNativeClipboard, I
                 throw Win32NativeContext.LastError("GetClientRect failed while applying the Gubb-drawn frame corners.");
             int clientWidth = client.Right - client.Left, clientHeight = client.Bottom - client.Top;
             if (clientWidth <= 0 || clientHeight <= 0) return;
-            double radius = frame.Palette?.SurfacePart?.Radius ?? 0;
+            double radius = frame.CornerRadius;
             bool useDwmCorners = CanUseDwmFrameCorners && IsStandardDwmCornerRadius(radius) &&
                 TryApplyDwmFrameCornerPreference(DwmCornerPreference(radius));
             if (!useDwmCorners)

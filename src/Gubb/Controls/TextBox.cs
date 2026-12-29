@@ -1562,12 +1562,6 @@ public class TextBox : Control
 
     private bool IsPlaceholderShown => _text.Length == 0 && _placeholder.Length != 0;
 
-    private void NotifyPlaceholderAwareChange(UiChangeKind kind, bool wasPlaceholderShown)
-    {
-        if (wasPlaceholderShown != IsPlaceholderShown) kind |= UiChangeKind.Style;
-        NotifyChanged(kind);
-    }
-
     /// <summary>Checks whether text is well-formed single-line UTF-16 accepted by a <see cref="TextBox"/>.</summary>
     /// <remarks>This checks text shape only. It does not apply a particular control's <see cref="MaxLength"/> or fixed mask. Empty text is valid.</remarks>
     /// <param name="value">The text to check.</param>

@@ -311,7 +311,9 @@ public sealed class FrameGradientClipTests
                 new LogicalBounds(0, titleHeight, width - 2 * border, height - titleHeight - border), 1),
                 (uint)width, (uint)height, Frame: frame);
             using var drawing = new VulkanDrawingContext(1, 0, 0, new LogicalBounds(0, 0, width, height));
-            UiFrameDrawing.DrawFrame(drawing, geometry, frame);
+
+            // Count the caption faces before the outer frame adds its own rounded box.
+            UiFrameDrawing.DrawFrame(drawing, geometry, frame, deferBorder: true);
             return (palette, drawing.Operations.ToArray());
         }
 
