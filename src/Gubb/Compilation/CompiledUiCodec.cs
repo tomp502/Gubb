@@ -857,14 +857,14 @@ public static class CompiledUiCodec
                 }
             }
             if (iconProperty is not null) ValidateIconNode(node, iconProperty, properties);
-            if (node.Kind == "textarea" && registry.Kinds[node.Kind].BuiltInTextEditor &&
+            if (node.Kind == "textarea" && registry.Kinds[node.Kind].UsesBuiltInRules &&
                 node.Properties.Any(property => property.Key == "highlight-palette") &&
                 !node.Properties.Any(property => property.Key == "highlight-language"))
                 throw new InvalidDataException("A compiled textarea highlight-palette requires highlight-language.");
-            if (node.Kind == "slider" && registry.Kinds["slider"].BuiltInSlider &&
+            if (node.Kind == "slider" && registry.Kinds["slider"].UsesBuiltInRules &&
                 node.Properties.Any(property => property.Key is "minimum" or "maximum"))
                 _ = ReadSliderBounds(node);
-            if (node.Kind == "rangeslider" && registry.Kinds["rangeslider"].BuiltInRangeSlider)
+            if (node.Kind == "rangeslider" && registry.Kinds["rangeslider"].UsesBuiltInRules)
                 _ = ReadRangeSliderSelection(node);
             var inlineKeys = new HashSet<string>(StringComparer.Ordinal);
             foreach (var declaration in node.InlineStyle)

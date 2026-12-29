@@ -404,7 +404,7 @@ public static partial class CompiledUiLoader
         bool hasRadioButtons = !radioButtonIndexes.IsEmpty;
         if (hasRadioButtons && radioOwner is null)
             throw new InvalidOperationException("Compiled RadioButtons require PrepareForRoot so their selection groups have an owner.");
-        if (hasRadioButtons && !registry.Kinds["radiobutton"].BuiltInRadioButton)
+        if (hasRadioButtons && !registry.Kinds["radiobutton"].UsesBuiltInRules)
             throw new InvalidOperationException("Compiled RadioButtons require the built-in RadioButton factory.");
 
         var styleSources = IndexStyleSources(description.SourceMap);
@@ -581,7 +581,7 @@ public static partial class CompiledUiLoader
                 created[i] = element;
                 createdSet.Add(element);
 
-                if (definition.Kind == "button" && registry.Kinds["button"].BuiltInButton)
+                if (definition.Kind == "button" && registry.Kinds["button"].UsesBuiltInRules)
                 {
                     if (definition.Content.Count != 0)
                     {
@@ -688,7 +688,7 @@ public static partial class CompiledUiLoader
                         throw new InvalidDataException($"Element '{definition.Id}' requires unresolved item template resource '{resourceName}'.");
                     AuthoredTemplates.Add(element, authoredTemplate);
                 }
-                if (definition.Kind == "slider" && registry.Kinds["slider"].BuiltInSlider &&
+                if (definition.Kind == "slider" && registry.Kinds["slider"].UsesBuiltInRules &&
                     definition.Properties.Any(property => property.Key is "minimum" or "maximum"))
                 {
                     if (element is not Slider slider)
@@ -696,7 +696,7 @@ public static partial class CompiledUiLoader
                     (int minimum, int maximum) = CompiledUiCodec.ReadSliderBounds(definition);
                     ApplyFactoryMetadataChange(slider, () => slider.SetRange(minimum, maximum));
                 }
-                if (definition.Kind == "rangeslider" && registry.Kinds["rangeslider"].BuiltInRangeSlider)
+                if (definition.Kind == "rangeslider" && registry.Kinds["rangeslider"].UsesBuiltInRules)
                 {
                     if (element is not RangeSlider rangeSlider)
                         throw new InvalidDataException("A range slider requires a RangeSlider control.");
@@ -707,7 +707,7 @@ public static partial class CompiledUiLoader
                 List<object>? expectedInline = CapturesInlineDeclarations(definition.Kind) ? [] : null;
                 string? authoredHighlightLanguage = null;
                 string? authoredHighlightPalette = null;
-                bool isBuiltInRating = definition.Kind == "rating" && registry.Kinds["rating"].BuiltInRating;
+                bool isBuiltInRating = definition.Kind == "rating" && registry.Kinds["rating"].UsesBuiltInRules;
                 CompiledPropertyValue? ratingMaximum = isBuiltInRating
                     ? definition.Properties.FirstOrDefault(property => property.Key == "maximum")
                     : null;
@@ -724,12 +724,12 @@ public static partial class CompiledUiLoader
                     if (definition.Kind == "listbox" && property.Key == "model") continue;
                     if (definition.Kind == "listbox" && property.Key is "item-template" or "item-template-resource" or "item-text") continue;
                     if (definition.Kind == "element" && property.Key == "item-template-resource") continue;
-                    if (definition.Kind == "slider" && registry.Kinds["slider"].BuiltInSlider && (property.Key is "minimum" or "maximum")) continue;
-                    if (definition.Kind == "rangeslider" && registry.Kinds["rangeslider"].BuiltInRangeSlider &&
+                    if (definition.Kind == "slider" && registry.Kinds["slider"].UsesBuiltInRules && (property.Key is "minimum" or "maximum")) continue;
+                    if (definition.Kind == "rangeslider" && registry.Kinds["rangeslider"].UsesBuiltInRules &&
                         property.Key is "minimum" or "maximum" or "lower-value" or "upper-value") continue;
                     // The built-in TimePicker constructor already consumed these codec values.
-                    if (definition.Kind == "timepicker" && registry.Kinds[definition.Kind].BuiltInTimePicker) continue;
-                    if (definition.Kind == "textarea" && registry.Kinds[definition.Kind].BuiltInTextEditor)
+                    if (definition.Kind == "timepicker" && registry.Kinds[definition.Kind].UsesBuiltInRules) continue;
+                    if (definition.Kind == "textarea" && registry.Kinds[definition.Kind].UsesBuiltInRules)
                     {
                         if (property.Key == "highlight-language") { authoredHighlightLanguage = (string)property.Value.Value!; continue; }
                         if (property.Key == "highlight-palette") { authoredHighlightPalette = (string)property.Value.Value!; continue; }
@@ -823,7 +823,7 @@ public static partial class CompiledUiLoader
                 ScrollBarOrientation orientation = (string)definition.Properties.Single(property => property.Key == "orientation").Value.Value! == "vertical"
                     ? ScrollBarOrientation.Vertical : ScrollBarOrientation.Horizontal;
                 var kind = registry.Kinds["scrollbar"];
-                UiElement returned = kind.BuiltInScrollBar && kind.DerivedFactory is null
+                UiElement returned = kind.UsesBuiltInRules && kind.DerivedFactory is null
                     ? new ScrollBar(viewport, orientation)
                     : kind.Create(new CompiledControlConstruction(definition.Kind, definition.Id,
                         new CompiledControlConstructionData.ScrollBar(viewport, orientation))) ?? throw new InvalidOperationException("Kind 'scrollbar' returned null.");
@@ -898,7 +898,7 @@ public static partial class CompiledUiLoader
                     else if (content is CompiledContent.Text text)
                     {
                         if (definition.Kind == "togglebutton" ||
-                            definition.Kind == "button" && registry.Kinds["button"].BuiltInButton) continue;
+                            definition.Kind == "button" && registry.Kinds["button"].UsesBuiltInRules) continue;
                         var textNode = new UiText(text.Value);
                         contentParent.AddChild(textNode);
                     }
@@ -1301,26 +1301,22 @@ public static partial class CompiledUiLoader
                         new CompiledControlConstructionData.RadioButton(radioGroups[key], key))) ??
                         throw new InvalidOperationException("Kind 'radiobutton' returned null.");
             }
-            else if (kind.IsBuiltInComboBox && kind.DerivedFactory is null)
+            else if (kindKey == "combobox" && kind.UsesBuiltInRules)
             {
                 string modelJson = (string)definition.Properties.Single(property => property.Key == "model").Value.Value!;
                 var model = ComboBox.ParseCompiledSourceModel(modelJson);
-                candidate = new ComboBox(model.Items.Select(ComboBox.CollapseHtmlWhitespaceForCompiled), model.Text, model.SuggestionsEnabled);
-            }
-            else if (kind.IsBuiltInComboBox)
-            {
-                string modelJson = (string)definition.Properties.Single(property => property.Key == "model").Value.Value!;
-                var model = ComboBox.ParseCompiledSourceModel(modelJson);
-                candidate = kind.Create(new CompiledControlConstruction(kindKey, definition.Id,
-                    new CompiledControlConstructionData.ComboBox(
-                        model.Items.Select(ComboBox.CollapseHtmlWhitespaceForCompiled).ToArray(), model.Text, model.SuggestionsEnabled)))
-                    ?? throw new InvalidOperationException("Kind 'combobox' returned null.");
+                candidate = kind.DerivedFactory is null
+                    ? new ComboBox(model.Items.Select(ComboBox.CollapseHtmlWhitespaceForCompiled), model.Text, model.SuggestionsEnabled)
+                    : kind.Create(new CompiledControlConstruction(kindKey, definition.Id,
+                        new CompiledControlConstructionData.ComboBox(
+                            model.Items.Select(ComboBox.CollapseHtmlWhitespaceForCompiled).ToArray(), model.Text, model.SuggestionsEnabled)))
+                        ?? throw new InvalidOperationException("Kind 'combobox' returned null.");
             }
             else if (definition.Kind == "scrollpanel")
             {
                 double? height = ReadScrollPanelHeight(definition);
                 bool horizontalScrollBar = ReadScrollPanelHorizontalScrollBar(definition);
-                UiElement returned = kind.BuiltInScrollPanel && kind.DerivedFactory is null
+                UiElement returned = kind.UsesBuiltInRules && kind.DerivedFactory is null
                     ? height is double fixedHeight ? new ScrollPanel(fixedHeight, horizontalScrollBar) : new ScrollPanel(horizontalScrollBar)
                     : kind.Create(new CompiledControlConstruction(kindKey, definition.Id,
                         new CompiledControlConstructionData.ScrollPanel(height, horizontalScrollBar))) ?? throw new InvalidOperationException("Kind 'scrollpanel' returned null.");
@@ -1368,7 +1364,7 @@ public static partial class CompiledUiLoader
                 candidate = kind.Create(new CompiledControlConstruction(kindKey, definition.Id, CultureInfo.CurrentCulture))
                     ?? throw new InvalidOperationException("Kind 'numericupdown' returned null.");
             }
-            else if (kind.BuiltInComponent)
+            else if (kindKey == "component" && kind.UsesBuiltInRules)
             {
                 (CompiledComponentRegistration registration, IReadOnlyDictionary<string, string> parameters) = loadingMetadata.GetComponent(nodeIndex);
                 UiElement? returned = registration.Create(parameters, definition.Content.Count != 0);
@@ -1391,7 +1387,7 @@ public static partial class CompiledUiLoader
                     throw new InvalidDataException("The compiled DatePicker selected date is invalid.");
                 bool masked = definition.Properties.Any(property => property.Key == "picker-mode");
                 var construction = new CompiledControlConstructionData.DatePicker(initialDate, masked);
-                UiElement returned = kind.BuiltInDatePicker && kind.DerivedFactory is null
+                UiElement returned = kind.UsesBuiltInRules && kind.DerivedFactory is null
                     ? new DatePicker(initialDate, masked)
                     : kind.Create(new CompiledControlConstruction(kindKey, definition.Id, construction)) ?? throw new InvalidOperationException("Kind 'datepicker' returned null.");
                 if (returned is not DatePicker)
@@ -1429,7 +1425,7 @@ public static partial class CompiledUiLoader
                     out TimePickerPrecision precision, out _))
                     throw new InvalidDataException("The compiled TimePicker selected time is invalid.");
                 timePickerConstruction = new CompiledControlConstructionData.TimePicker(initialTime, masked, precision);
-                UiElement returned = kind.BuiltInTimePicker && kind.DerivedFactory is null
+                UiElement returned = kind.UsesBuiltInRules && kind.DerivedFactory is null
                     ? new TimePicker(initialTime, masked, precision)
                     : kind.Create(new CompiledControlConstruction(kindKey, definition.Id, timePickerConstruction))
                         ?? throw new InvalidOperationException("Kind 'timepicker' returned null.");
@@ -1572,7 +1568,7 @@ public static partial class CompiledUiLoader
         {
             var kind = registry.Kinds[definition.Kind];
             ListView candidate;
-            if (kind.BuiltInListView && kind.DerivedFactory is null)
+            if (kind.UsesBuiltInRules && kind.DerivedFactory is null)
             {
                 candidate = ListView.CreateCompiled(model);
             }
@@ -1614,7 +1610,7 @@ public static partial class CompiledUiLoader
         {
             var kind = registry.Kinds[definition.Kind];
             BarChartCompiledModel model = BarChartCompiledModel.Parse((string)definition.Properties.Single(property => property.Key == "model").Value.Value!);
-            bool usesBuiltInFactory = kind.BuiltInBarChart && kind.DerivedFactory is null;
+            bool usesBuiltInFactory = kind.UsesBuiltInRules && kind.DerivedFactory is null;
             BarChart candidate;
             if (usesBuiltInFactory)
             {
@@ -1643,7 +1639,7 @@ public static partial class CompiledUiLoader
             }
             created[nodeIndex] = candidate;
             createdSet.Add(candidate);
-            if (kind.BuiltInBarChart || kind.DerivedFactory is not null)
+            if (kind.UsesBuiltInRules || kind.DerivedFactory is not null)
                 candidate.SetBars(model.Bars);
             if (!HasCurrentFactoryOwnership(candidate))
                 throw new InvalidOperationException("A BarChart changed its ownership while applying the compiled model.");
@@ -1661,10 +1657,10 @@ public static partial class CompiledUiLoader
             DataGridCompiledModel? dataGridModel = null;
             StatusBarCompiledModel? statusBarModel = null;
             bool verifyFactoryModel;
+            bool useBuiltInFactory = kind.UsesBuiltInRules && kind.DerivedFactory is null;
             if (definition.Kind == "propertygrid")
             {
                 propertyGridModel = PropertyGridCompiledModel.Parse(json);
-                bool useBuiltInFactory = kind.BuiltInPropertyGrid && kind.DerivedFactory is null;
                 verifyFactoryModel = !useBuiltInFactory;
                 candidate = useBuiltInFactory
                     ? new PropertyGrid(propertyGridModel.Items.Select(item =>
@@ -1674,7 +1670,6 @@ public static partial class CompiledUiLoader
             else if (definition.Kind == "datagrid")
             {
                 dataGridModel = DataGridCompiledModel.Parse(json);
-                bool useBuiltInFactory = kind.BuiltInDataGrid && kind.DerivedFactory is null;
                 verifyFactoryModel = !useBuiltInFactory;
                 candidate = useBuiltInFactory
                     ? new DataGrid(dataGridModel.Columns, dataGridModel.Rows.Select(row => (IReadOnlyList<string>)row))
@@ -1683,7 +1678,6 @@ public static partial class CompiledUiLoader
             else
             {
                 statusBarModel = StatusBarCompiledModel.Parse(json);
-                bool useBuiltInFactory = kind.BuiltInStatusBar && kind.DerivedFactory is null;
                 verifyFactoryModel = !useBuiltInFactory;
                 candidate = useBuiltInFactory
                     ? new StatusBar(statusBarModel.Panels.Select(panel => new StatusBarPanel(panel.Text, panel.Width)))
@@ -1732,7 +1726,7 @@ public static partial class CompiledUiLoader
             string json = (string)definition.Properties.Single(property => property.Key == "model").Value.Value!;
             CalendarCompiledModel model = CalendarCompiledModel.Parse(json);
             Calendar candidate;
-            if (kind.BuiltInCalendar && kind.DerivedFactory is null)
+            if (kind.UsesBuiltInRules && kind.DerivedFactory is null)
                 candidate = new Calendar(model.DisplayMonth);
             else
             {

@@ -130,7 +130,7 @@ internal static class ControlsClassEmitter
         }
 
         if (registry.Kinds.TryGetValue(node.Kind, out CompiledUiRegistry.KindDefinition? kind) &&
-            kind.ElementType is { } elementType && elementType.FullName is { } fullName &&
+            kind.ElementType.FullName is { } fullName &&
             HtmlBindingPlan.IsQualifiedType(fullName))
             return QualifyType(fullName);
 

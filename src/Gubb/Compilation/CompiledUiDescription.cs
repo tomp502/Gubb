@@ -534,14 +534,12 @@ public sealed class CompiledUiDescription
 /// <summary>Explicit property, element-kind, and event registrations used by the binary reader and loader.</summary>
 public sealed class CompiledUiRegistry
 {
-    internal sealed record KindDefinition(Func<UiElement> Factory, Func<UiElement, bool> Matches,
-        bool IsBuiltInComboBox = false, bool BuiltInListView = false, bool BuiltInScrollPanel = false,
-        bool BuiltInDatePicker = false, bool BuiltInTimePicker = false, bool BuiltInBarChart = false, bool BuiltInCalendar = false,
-        bool BuiltInPropertyGrid = false, bool BuiltInDataGrid = false, bool BuiltInStatusBar = false,
-        bool BuiltInRadioButton = false, bool BuiltInScrollBar = false, bool BuiltInSlider = false, bool BuiltInRating = false, bool BuiltInRangeSlider = false,
-        bool BuiltInTextEditor = false, bool BuiltInButton = false, bool BuiltInComponent = false,
-        Type? ElementType = null, Func<CompiledControlConstruction, UiElement>? DerivedFactory = null, Type? DerivedType = null)
+    internal sealed record KindDefinition(Type ElementType, Func<UiElement> Factory,
+        bool UsesBuiltInRules = false,
+        Func<CompiledControlConstruction, UiElement>? DerivedFactory = null, Type? DerivedType = null)
     {
+        internal bool Matches(UiElement? element) => ElementType.IsInstanceOfType(element);
+
         internal UiElement Create(CompiledControlConstruction construction) =>
             DerivedFactory is { } derived ? derived(construction) : Factory();
     }
@@ -728,8 +726,10 @@ public sealed class CompiledUiRegistry
     /// <exception cref="ArgumentNullException"><paramref name="factory"/> is null.</exception>
     public CompiledUiRegistry RegisterKind<TElement>(string key, Func<TElement> factory) where TElement : UiElement
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(key); ArgumentNullException.ThrowIfNull(factory);
-        if (!Kinds.TryAdd(key, new KindDefinition(() => factory(), static element => element is TElement, ElementType: typeof(TElement)))) throw new ArgumentException($"Kind '{key}' is already registered.", nameof(key));
+        ArgumentException.ThrowIfNullOrWhiteSpace(key);
+        ArgumentNullException.ThrowIfNull(factory);
+        if (!Kinds.TryAdd(key, new KindDefinition(typeof(TElement), factory)))
+            throw new ArgumentException($"Kind '{key}' is already registered.", nameof(key));
         return this;
     }
 
@@ -752,14 +752,15 @@ public sealed class CompiledUiRegistry
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(existingKind);
         ArgumentNullException.ThrowIfNull(factory);
-        if (!Kinds.TryGetValue(existingKind, out KindDefinition? kind) || kind.BuiltInComponent)
+        if (!Kinds.TryGetValue(existingKind, out KindDefinition? kind) ||
+            (string.Equals(existingKind, "component", StringComparison.Ordinal) && kind.UsesBuiltInRules))
             throw new ArgumentException($"Compiled control kind '{existingKind}' is not registered for control replacement.", nameof(existingKind));
-        if (kind.ElementType is not { } elementType || !elementType.IsAssignableFrom(typeof(TElement)))
+        if (!kind.ElementType.IsAssignableFrom(typeof(TElement)))
             throw new ArgumentException($"Factory type '{typeof(TElement).Name}' must derive from the registered '{existingKind}' control type.", nameof(factory));
 
         Kinds[existingKind] = kind with
         {
-            DerivedFactory = construction => factory(construction),
+            DerivedFactory = factory,
             DerivedType = typeof(TElement)
         };
         return this;
@@ -774,151 +775,24 @@ public sealed class CompiledUiRegistry
             throw new InvalidOperationException($"Factory for compiled kind '{kindKey}' must create '{requiredBaseType.Name}' or a subclass.");
     }
 
-    private CompiledUiRegistry RegisterBuiltInComboBox()
+    private CompiledUiRegistry RegisterBuiltInKind<TElement>(string key, Func<TElement> factory)
+        where TElement : UiElement
     {
-        if (!Kinds.TryAdd("combobox", new KindDefinition(static () => new ComboBox(Array.Empty<string>()), static element => element is ComboBox, IsBuiltInComboBox: true, ElementType: typeof(ComboBox))))
-            throw new ArgumentException("Kind 'combobox' is already registered.");
-        return this;
-    }
-
-    private CompiledUiRegistry RegisterBuiltInListViewKind()
-    {
-        if (!Kinds.TryAdd("listview", new KindDefinition(static () => throw new InvalidOperationException("The built-in ListView is constructed from its compiled model."),
-            static element => element is ListView, BuiltInListView: true, ElementType: typeof(ListView))))
-            throw new InvalidOperationException("The built-in ListView kind is already registered.");
-        return this;
-    }
-
-    private CompiledUiRegistry RegisterBuiltInBarChartKind()
-    {
-        if (!Kinds.TryAdd("barchart", new KindDefinition(static () => throw new InvalidOperationException("The built-in BarChart is constructed from its compiled model."),
-            static element => element is BarChart, BuiltInBarChart: true, ElementType: typeof(BarChart))))
-            throw new InvalidOperationException("The built-in BarChart kind is already registered.");
-        return this;
-    }
-
-    private CompiledUiRegistry RegisterBuiltInPropertyGridKind()
-    {
-        if (!Kinds.TryAdd("propertygrid", new KindDefinition(static () => throw new InvalidOperationException("PropertyGrid is constructed from its compiled model."), static e => e is PropertyGrid, BuiltInPropertyGrid: true, ElementType: typeof(PropertyGrid))))
-            throw new InvalidOperationException("The built-in PropertyGrid kind is already registered.");
-        return this;
-    }
-
-    private CompiledUiRegistry RegisterBuiltInDataGridKind()
-    {
-        if (!Kinds.TryAdd("datagrid", new KindDefinition(static () => throw new InvalidOperationException("DataGrid is constructed from its compiled model."), static e => e is DataGrid, BuiltInDataGrid: true, ElementType: typeof(DataGrid))))
-            throw new InvalidOperationException("The built-in DataGrid kind is already registered.");
-        return this;
-    }
-
-    private CompiledUiRegistry RegisterBuiltInStatusBarKind()
-    {
-        if (!Kinds.TryAdd("statusbar", new KindDefinition(static () => throw new InvalidOperationException("StatusBar is constructed from its compiled model."), static e => e is StatusBar, BuiltInStatusBar: true, ElementType: typeof(StatusBar))))
-            throw new InvalidOperationException("The built-in StatusBar kind is already registered.");
-        return this;
-    }
-
-    private CompiledUiRegistry RegisterBuiltInScrollPanelKind()
-    {
-        if (!Kinds.TryAdd("scrollpanel", new KindDefinition(static () => throw new InvalidOperationException("The built-in ScrollPanel is constructed from its compiled viewport height."),
-            static element => element is ScrollPanel, BuiltInScrollPanel: true, ElementType: typeof(ScrollPanel))))
-            throw new InvalidOperationException("Kind 'scrollpanel' is already registered.");
+        if (!Kinds.TryAdd(key, new KindDefinition(typeof(TElement), factory, UsesBuiltInRules: true)))
+            throw new InvalidOperationException($"The built-in '{key}' kind is already registered.");
         return this;
     }
 
     private void RegisterBuiltInAuthoredScrollKinds()
     {
-        Kinds.Add("scrollviewport", new KindDefinition(static () => new ScrollViewport(), static element => element is ScrollViewport, ElementType: typeof(ScrollViewport)));
-        Kinds.Add("scrollbar", new KindDefinition(static () => throw new InvalidOperationException("The built-in ScrollBar is constructed from its compiled viewport reference."),
-            static element => element is ScrollBar, BuiltInScrollBar: true, ElementType: typeof(ScrollBar)));
+        RegisterKind("scrollviewport", static () => new ScrollViewport());
+        RegisterBuiltInKind<ScrollBar>("scrollbar", static () => throw new InvalidOperationException("The built-in ScrollBar is constructed from its compiled viewport reference."));
         RegisterProperty("scrollbar", "viewport-id", CompiledValueKind.String,
             static (element, value) => { if (element is not ScrollBar bar || bar.Viewport.Id != (string)value.Value!) throw new InvalidDataException("The ScrollBar target does not match its compiled viewport id."); },
             static value => value.Kind == CompiledValueKind.String && value.Value is string id && !string.IsNullOrWhiteSpace(id));
         RegisterProperty("scrollbar", "orientation", CompiledValueKind.String,
             static (element, value) => { if (element is not ScrollBar bar || bar.Orientation != ((string)value.Value! == "vertical" ? ScrollBarOrientation.Vertical : ScrollBarOrientation.Horizontal)) throw new InvalidDataException("The ScrollBar orientation does not match its compiled value."); },
             static value => value.Kind == CompiledValueKind.String && value.Value is "vertical" or "horizontal");
-    }
-
-    private CompiledUiRegistry RegisterBuiltInDatePickerKind()
-    {
-        if (!Kinds.TryAdd("datepicker", new KindDefinition(static () => throw new InvalidOperationException("The built-in DatePicker is constructed from its compiled selected date."),
-            static element => element is DatePicker, BuiltInDatePicker: true, ElementType: typeof(DatePicker))))
-            throw new InvalidOperationException("Kind 'datepicker' is already registered.");
-        return this;
-    }
-
-    private CompiledUiRegistry RegisterBuiltInTimePickerKind()
-    {
-        if (!Kinds.TryAdd("timepicker", new KindDefinition(static () => new TimePicker(TimeOnly.MinValue),
-            static element => element is TimePicker, BuiltInTimePicker: true, ElementType: typeof(TimePicker))))
-            throw new InvalidOperationException("Kind 'timepicker' is already registered.");
-        return this;
-    }
-
-    private CompiledUiRegistry RegisterBuiltInCalendarKind()
-    {
-        if (!Kinds.TryAdd("calendar", new KindDefinition(static () => throw new InvalidOperationException("The built-in Calendar is constructed from its compiled model."),
-            static element => element is Calendar, BuiltInCalendar: true, ElementType: typeof(Calendar))))
-            throw new InvalidOperationException("The built-in Calendar kind is already registered.");
-        return this;
-    }
-
-    private CompiledUiRegistry RegisterBuiltInRadioButtonKind()
-    {
-        if (!Kinds.TryAdd("radiobutton", new KindDefinition(static () => throw new InvalidOperationException("RadioButton is constructed from its compiled group."),
-            static element => element is RadioButton, BuiltInRadioButton: true, ElementType: typeof(RadioButton))))
-            throw new InvalidOperationException("The built-in RadioButton kind is already registered.");
-        return this;
-    }
-
-    private CompiledUiRegistry RegisterBuiltInSliderKind()
-    {
-        if (!Kinds.TryAdd("slider", new KindDefinition(static () => new Slider(), static e => e is Slider, BuiltInSlider: true, ElementType: typeof(Slider))))
-            throw new ArgumentException("Kind 'slider' is already registered.");
-        return this;
-    }
-
-    private CompiledUiRegistry RegisterBuiltInRangeSliderKind()
-    {
-        if (!Kinds.TryAdd("rangeslider", new KindDefinition(static () => new RangeSlider(), static e => e is RangeSlider,
-            BuiltInRangeSlider: true, ElementType: typeof(RangeSlider))))
-            throw new ArgumentException("Kind 'rangeslider' is already registered.");
-        return this;
-    }
-
-    private CompiledUiRegistry RegisterBuiltInRatingKind()
-    {
-        if (!Kinds.TryAdd("rating", new KindDefinition(static () => new Rating(), static element => element is Rating,
-            BuiltInRating: true, ElementType: typeof(Rating))))
-            throw new ArgumentException("Kind 'rating' is already registered.");
-        return this;
-    }
-
-    private CompiledUiRegistry RegisterBuiltInButtonKind()
-    {
-        if (!Kinds.TryAdd("button", new KindDefinition(static () => new Button(string.Empty),
-            static element => element is Button, BuiltInButton: true, ElementType: typeof(Button))))
-            throw new InvalidOperationException("The built-in Button kind is already registered.");
-        return this;
-    }
-
-    private CompiledUiRegistry RegisterBuiltInTextEditorKind()
-    {
-        if (!Kinds.TryAdd("textarea", new KindDefinition(static () => new TextEditor(), static e => e is TextEditor, BuiltInTextEditor: true, ElementType: typeof(TextEditor))))
-            throw new ArgumentException("Kind 'textarea' is already registered.");
-        return this;
-    }
-
-    private CompiledUiRegistry RegisterBuiltInComponentKind()
-    {
-        if (!Kinds.TryAdd("component", new KindDefinition(static () => throw new InvalidOperationException("Compiled components require an explicit form registration."),
-            static element => element is not null, BuiltInComponent: true, ElementType: typeof(UiElement))))
-            throw new InvalidOperationException("The built-in component kind is already registered.");
-        RegisterProperty("component", "component-key", CompiledValueKind.String, static (_, _) => { },
-            static value => value.Kind == CompiledValueKind.String && value.Value is string);
-        RegisterProperty("component", "component-parameters", CompiledValueKind.String, static (_, _) => { },
-            static value => value.Kind == CompiledValueKind.String && value.Value is string);
-        return this;
     }
 
     /// <summary>Registers a component definition for compiled component references.</summary>
@@ -929,7 +803,7 @@ public sealed class CompiledUiRegistry
     public CompiledUiRegistry RegisterComponent(CompiledComponentRegistration registration)
     {
         ArgumentNullException.ThrowIfNull(registration);
-        if (!Kinds.TryGetValue("component", out KindDefinition? kind) || !kind.BuiltInComponent)
+        if (!Kinds.TryGetValue("component", out KindDefinition? kind) || !kind.UsesBuiltInRules)
             throw new InvalidOperationException("The built-in component kind is not registered.");
         if (!Components.TryAdd(registration.Key, registration))
             throw new ArgumentException($"Component key '{registration.Key}' is already registered.", nameof(registration));
@@ -1111,7 +985,11 @@ public sealed class CompiledUiRegistry
 
         var registry = new CompiledUiRegistry();
         registry.RegisterKind("element", static () => new UiElement());
-        registry.RegisterBuiltInComponentKind();
+        registry.RegisterBuiltInKind<UiElement>("component", static () => throw new InvalidOperationException("Compiled components require an explicit form registration."));
+        registry.RegisterProperty("component", "component-key", CompiledValueKind.String, static (_, _) => { },
+            static value => value.Kind == CompiledValueKind.String && value.Value is string);
+        registry.RegisterProperty("component", "component-parameters", CompiledValueKind.String, static (_, _) => { },
+            static value => value.Kind == CompiledValueKind.String && value.Value is string);
         registry.RegisterProperty("element", "authored-menu-layout", CompiledValueKind.String,
             static (element, value) => ((UiElement)element).AuthoredMenuLayoutRole = (string)value.Value!,
             static value => value.Kind == CompiledValueKind.String && value.Value is string role && role is "bar" or "item");
@@ -1138,7 +1016,7 @@ public sealed class CompiledUiRegistry
             static (element, value) => ((Expander)element).IsExpanded = (bool)value.Value!,
             static value => value.Kind == CompiledValueKind.Boolean && value.Value is bool);
         registry.RegisterKind("label", static () => new Label());
-        registry.RegisterBuiltInButtonKind();
+        registry.RegisterBuiltInKind("button", static () => new Button(string.Empty));
         registry.RegisterProperty("button", "component-action-click", CompiledValueKind.String,
             static (_, _) => { },
             static value => value.Kind == CompiledValueKind.String && value.Value is string name && CompiledUiCodec.IsValidTemplateFieldName(name));
@@ -1162,7 +1040,7 @@ public sealed class CompiledUiRegistry
             static (element, value) => ((Image)element).Source = CanonicalPngPayload.DecodeImage((string)value.Value!),
             static value => value.Kind == CompiledValueKind.String && value.Value is string payload && CanonicalPngPayload.IsValid(payload));
         registry.RegisterKind<UiElement>("filebrowser", static () => throw new InvalidOperationException("The authored FileBrowser requires an ordinary hosted UiForm."));
-        registry.RegisterBuiltInTimePickerKind();
+        registry.RegisterBuiltInKind("timepicker", static () => new TimePicker(TimeOnly.MinValue));
         registry.RegisterProperty("timepicker", "selected-time", CompiledValueKind.String,
             static (_, _) => { },
             static value => value.Kind == CompiledValueKind.String && value.Value is string text && CompiledUiCodec.TryParseCanonicalTime(text, out _));
@@ -1176,14 +1054,14 @@ public sealed class CompiledUiRegistry
         registry.RegisterProperty("colourpicker", "selected-colour", CompiledValueKind.RgbColor,
             static (element, value) => ((ColourPicker)element).SelectedColour = (RgbColor)value.Value!,
             static value => value.Kind == CompiledValueKind.RgbColor && value.Value is RgbColor);
-        registry.RegisterBuiltInDatePickerKind();
+        registry.RegisterBuiltInKind<DatePicker>("datepicker", static () => throw new InvalidOperationException("The built-in DatePicker is constructed from its compiled selected date."));
         registry.RegisterProperty("datepicker", "selected-date", CompiledValueKind.String,
             static (element, value) => ((DatePicker)element).SelectedDate = DateOnly.ParseExact((string)value.Value!, "yyyy-MM-dd", CultureInfo.InvariantCulture),
             static value => value.Kind == CompiledValueKind.String && value.Value is string date && CompiledUiCodec.TryParseCanonicalDate(date, out _));
         registry.RegisterProperty("datepicker", "picker-mode", CompiledValueKind.String,
             static (_, _) => { },
             static value => value.Kind == CompiledValueKind.String && value.Value is "masked");
-        registry.RegisterBuiltInCalendarKind();
+        registry.RegisterBuiltInKind<Calendar>("calendar", static () => throw new InvalidOperationException("The built-in Calendar is constructed from its compiled model."));
         registry.RegisterProperty("calendar", "model", CompiledValueKind.String,
             static (element, value) =>
             {
@@ -1194,7 +1072,7 @@ public sealed class CompiledUiRegistry
             },
             static value => value.Kind == CompiledValueKind.String && value.Value is string json && CalendarCompiledModel.IsValidJson(json));
         registry.RegisterKind("checkbox", static () => new CheckBox());
-        registry.RegisterBuiltInRadioButtonKind();
+        registry.RegisterBuiltInKind<RadioButton>("radiobutton", static () => throw new InvalidOperationException("RadioButton is constructed from its compiled group."));
         registry.RegisterProperty("radiobutton", "group-key", CompiledValueKind.String,
             static (element, value) => ((RadioButton)element).VerifyCompiledGroupKey((string)value.Value!),
             static value => value.Kind == CompiledValueKind.String && value.Value is string key && !string.IsNullOrWhiteSpace(key));
@@ -1208,14 +1086,13 @@ public sealed class CompiledUiRegistry
             static (element, value) => ((RadioButton)element).IsTabStop = (bool)value.Value!,
             static value => value.Kind == CompiledValueKind.Boolean && value.Value is bool);
         registry.RegisterKind("textbox", static () => new TextBox());
-        registry.RegisterBuiltInTextEditorKind();
-        if (registry.Kinds["textarea"].BuiltInTextEditor)
-            registry.RegisterProperty("textarea", "word-wrap", CompiledValueKind.Boolean,
-                static (element, value) => ((TextEditor)element).WordWrap = (bool)value.Value!,
-                static value => value.Kind == CompiledValueKind.Boolean && value.Value is bool);
+        registry.RegisterBuiltInKind("textarea", static () => new TextEditor());
+        registry.RegisterProperty("textarea", "word-wrap", CompiledValueKind.Boolean,
+            static (element, value) => ((TextEditor)element).WordWrap = (bool)value.Value!,
+            static value => value.Kind == CompiledValueKind.Boolean && value.Value is bool);
         registry.RegisterKind("progress", static () => new ProgressBar());
-        registry.RegisterBuiltInSliderKind();
-        registry.RegisterBuiltInRatingKind();
+        registry.RegisterBuiltInKind("slider", static () => new Slider());
+        registry.RegisterBuiltInKind("rating", static () => new Rating());
         registry.RegisterProperty("rating", "maximum", CompiledValueKind.Number,
             static (element, value) => ((Rating)element).Maximum = (int)(double)value.Value!,
             static value => value.Value is double maximum && double.IsFinite(maximum) && maximum > 0 && maximum <= int.MaxValue && Math.Truncate(maximum) == maximum);
@@ -1228,7 +1105,7 @@ public sealed class CompiledUiRegistry
         registry.RegisterProperty("rating", "is-tab-stop", CompiledValueKind.Boolean,
             static (element, value) => ((Rating)element).IsTabStop = (bool)value.Value!,
             static value => value.Kind == CompiledValueKind.Boolean && value.Value is bool);
-        registry.RegisterBuiltInRangeSliderKind();
+        registry.RegisterBuiltInKind("rangeslider", static () => new RangeSlider());
         registry.RegisterKind("numericupdown", static () => NumericUpDown.CreatePendingCompiled(CultureInfo.CurrentCulture));
         registry.RegisterKind("splitcontainer", static () => new SplitContainer());
         registry.RegisterProperty("splitcontainer", "orientation", CompiledValueKind.String,
@@ -1295,7 +1172,7 @@ public sealed class CompiledUiRegistry
             static (element, handler) => ((DropDownList)element).SelectionChanged += (sender, args) => handler(sender, args));
         foreach (string kind in new[] { "textbox", "textarea", "button", "splitbutton", "checkbox", "radiobutton", "slider", "rating", "rangeslider", "select", "component" })
             registry.RegisterAutofocusMarker(kind);
-        registry.RegisterBuiltInComboBox();
+        registry.RegisterBuiltInKind("combobox", static () => new ComboBox(Array.Empty<string>()));
         registry.RegisterProperty("combobox", "model", CompiledValueKind.String,
             static (element, value) => ((ComboBox)element).VerifyCompiledSourceModel((string)value.Value!),
             static value => value.Kind == CompiledValueKind.String && value.Value is string json && ComboBox.IsValidCompiledSourceModel(json));
@@ -1338,10 +1215,10 @@ public sealed class CompiledUiRegistry
                 DomainUpDownCompiledModel model = DomainUpDownCompiledModel.Parse((string)value.Value!);
                 ((DomainUpDown)element).SetItems(model.Items, model.SelectedIndex);
             });
-        registry.RegisterBuiltInBarChartKind();
+        registry.RegisterBuiltInKind<BarChart>("barchart", static () => throw new InvalidOperationException("The built-in BarChart is constructed from its compiled model."));
         registry.RegisterProperty("barchart", "model", CompiledValueKind.String,
             static (_, _) => { });
-        registry.RegisterBuiltInListViewKind();
+        registry.RegisterBuiltInKind<ListView>("listview", static () => throw new InvalidOperationException("The built-in ListView is constructed from its compiled model."));
         registry.RegisterProperty("listview", "model", CompiledValueKind.String,
             static (_, _) => { },
             static value => value.Kind == CompiledValueKind.String && value.Value is string json && ListViewCompiledModel.IsValid(json));
@@ -1351,19 +1228,19 @@ public sealed class CompiledUiRegistry
         registry.RegisterProperty("listview", "is-tab-stop", CompiledValueKind.Boolean,
             static (element, value) => ((ListView)element).IsTabStop = (bool)value.Value!,
             static value => value.Kind == CompiledValueKind.Boolean && value.Value is bool);
-        registry.RegisterBuiltInPropertyGridKind();
+        registry.RegisterBuiltInKind<PropertyGrid>("propertygrid", static () => throw new InvalidOperationException("PropertyGrid is constructed from its compiled model."));
         registry.RegisterProperty("propertygrid", "model", CompiledValueKind.String,
             static (_, _) => { });
-        registry.RegisterBuiltInDataGridKind();
+        registry.RegisterBuiltInKind<DataGrid>("datagrid", static () => throw new InvalidOperationException("DataGrid is constructed from its compiled model."));
         registry.RegisterProperty("datagrid", "model", CompiledValueKind.String,
             static (_, _) => { });
-        registry.RegisterBuiltInStatusBarKind();
+        registry.RegisterBuiltInKind<StatusBar>("statusbar", static () => throw new InvalidOperationException("StatusBar is constructed from its compiled model."));
         registry.RegisterProperty("statusbar", "model", CompiledValueKind.String,
             static (_, _) => { });
         registry.RegisterKind("richtextview", static () => new RichTextView(Array.Empty<RichTextRun>()));
         registry.RegisterProperty("richtextview", "model", CompiledValueKind.String,
             static (element, value) => ((RichTextView)element).SetRuns(RichTextViewCompiledModel.Parse((string)value.Value!).Runs));
-        registry.RegisterBuiltInScrollPanelKind();
+        registry.RegisterBuiltInKind<ScrollPanel>("scrollpanel", static () => throw new InvalidOperationException("The built-in ScrollPanel is constructed from its compiled viewport height."));
         registry.RegisterProperty("scrollpanel", "viewport-height", CompiledValueKind.Number,
             static (element, value) => ((ScrollPanel)element).VerifyCompiledViewportHeight((double)value.Value!),
             static value => value.Kind == CompiledValueKind.Number && value.Value is double height && double.IsFinite(height) && height > 0);
