@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
+using System.Text;
 using Calendar = Gubb.Controls.Calendar;
 using Gubb.Controls;
 using Gubb.Layout;
@@ -452,6 +453,13 @@ public static partial class CompiledUiLoader
             }
             RequireCurrentFactoryOwnership(element);
         }
+        bool HasReplaceablePlainCaption(UiElement element)
+        {
+            if (element.InternalChildren.Count == 0) return true;
+            if (element.InternalChildren.Count != 1 || element.InternalChildren[0] is not UiText text) return false;
+            return !text.IsDisposed && !text.OwnerThreadId.HasValue && ReferenceEquals(text.Parent, element) &&
+                !createdSet.Contains(text);
+        }
         bool IsFreshIndependentFactoryReturn(UiNode root)
         {
             if (root.IsDisposed || root.OwnerThreadId.HasValue || root.Parent is not null || root.ParentLinkRevision != 0 ||
@@ -573,6 +581,32 @@ public static partial class CompiledUiLoader
                 }
                 created[i] = element;
                 createdSet.Add(element);
+
+                if (definition.Kind == "button" && registry.Kinds["button"].BuiltInButton)
+                {
+                    string? caption = null;
+                    StringBuilder? joinedCaption = null;
+                    foreach (CompiledContent content in definition.Content)
+                    {
+                        if (content is not CompiledContent.Text text) continue;
+                        if (caption is null)
+                        {
+                            caption = text.Value;
+                            continue;
+                        }
+                        joinedCaption ??= new StringBuilder(caption);
+                        joinedCaption.Append(text.Value);
+                    }
+                    if (joinedCaption is not null) caption = joinedCaption.ToString();
+                    if (caption is not null)
+                    {
+                        Button button = (Button)element;
+                        if (!HasReplaceablePlainCaption(button))
+                            throw new InvalidDataException("The loaded Button caption can replace only an empty control or one live owned UiText child.");
+
+                        ApplyFactoryMetadataChange(button, () => button.Caption = caption);
+                    }
+                }
 
                 if (definition.Kind == "togglebutton")
                 {
@@ -873,7 +907,8 @@ public static partial class CompiledUiLoader
                     }
                     else if (content is CompiledContent.Text text)
                     {
-                        if (definition.Kind == "togglebutton") continue;
+                        if (definition.Kind == "togglebutton" ||
+                            definition.Kind == "button" && registry.Kinds["button"].BuiltInButton) continue;
                         var textNode = new UiText(text.Value);
                         contentParent.AddChild(textNode);
                     }
@@ -1434,11 +1469,7 @@ public static partial class CompiledUiLoader
                     TryDisposeRejectedFactoryReturn(candidate);
                     throw new InvalidOperationException("The reserved 'togglebutton' factory must create a ToggleButton or subclass.");
                 }
-                bool hasValidTextContent = toggleButton.InternalChildren.Count == 0;
-                if (toggleButton.InternalChildren.Count == 1 && toggleButton.InternalChildren[0] is UiText existingText &&
-                    !existingText.IsDisposed && !existingText.OwnerThreadId.HasValue &&
-                    ReferenceEquals(existingText.Parent, toggleButton) && !createdSet.Contains(existingText))
-                    hasValidTextContent = true;
+                bool hasValidTextContent = HasReplaceablePlainCaption(toggleButton);
                 bool hasDefaultState = toggleButton.Tag == "button" && toggleButton.Id is null &&
                     toggleButton.InlineStyle.Declarations.Count == 0 && toggleButton.LocalStyle.Entries.Count() == 0 &&
                     !toggleButton.IsChecked && toggleButton.HasDefaultInteractionStateForCompiledLoading() &&

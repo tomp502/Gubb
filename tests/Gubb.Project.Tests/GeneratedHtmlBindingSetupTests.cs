@@ -19,6 +19,35 @@ namespace Gubb.Project.Tests;
 public sealed class GeneratedHtmlBindingSetupTests
 {
     [Test]
+    public void Html_and_xaml_button_captions_replace_the_factory_caption()
+    {
+        CompiledUiDescription html = HtmlUiCompiler.Compile("""
+            <div id="form">
+              <button id="save">Save</button>
+              <input id="apply" type="button" value="Apply" />
+              <input id="empty" type="button" />
+            </div>
+            """);
+        CompiledUiDescription xaml = XamlUiCompiler.Compile("""
+            <View xmlns="urn:gubb" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+              <Button x:Name="save" Text="Save" />
+              <Button x:Name="empty" />
+            </View>
+            """);
+        CompiledUiRegistry registry = CompiledUiRegistry.CreateDefault()
+            .UseControlFactory<Button>("button", static _ => new Button("Factory caption"));
+
+        using PreparedUi htmlUi = CompiledUiLoader.Prepare(html, registry: registry);
+        using PreparedUi xamlUi = CompiledUiLoader.Prepare(xaml, registry: registry);
+
+        Assert.That(htmlUi.Instance.Find<Button>("save")!.Caption, Is.EqualTo("Save"));
+        Assert.That(htmlUi.Instance.Find<Button>("apply")!.Caption, Is.EqualTo("Apply"));
+        Assert.That(htmlUi.Instance.Find<Button>("empty")!.Caption, Is.Empty);
+        Assert.That(xamlUi.Instance.Find<Button>("save")!.Caption, Is.EqualTo("Save"));
+        Assert.That(xamlUi.Instance.Find<Button>("empty")!.Caption, Is.Empty);
+    }
+
+    [Test]
     public void Embedded_prepare_uses_the_selected_assembly_and_keeps_registered_controls_and_events()
     {
         const string resourceName = "Forms/Customer.gubb";
@@ -37,7 +66,7 @@ public sealed class GeneratedHtmlBindingSetupTests
         var registry = CompiledUiRegistry.CreateDefault().UseControlFactory<Button>("button", _ =>
         {
             factoryCalls++;
-            return new Button(string.Empty);
+            return new Button();
         });
         int clicks = 0;
         IReadOnlyDictionary<string, EventHandler> handlers = new Dictionary<string, EventHandler>

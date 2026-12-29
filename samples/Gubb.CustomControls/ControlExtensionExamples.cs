@@ -10,8 +10,12 @@ using Gubb.Ui;
 namespace Gubb.CustomControls;
 
 /// <summary>A Button subclass that preserves Click and then publishes its own notification.</summary>
-public sealed class NotifyingButton(string caption) : Button(caption)
+public sealed class NotifyingButton : Button
 {
+    public NotifyingButton() { }
+
+    public NotifyingButton(string caption) : base(caption) { }
+
     public event EventHandler? AfterClick;
 
     protected override void OnClick(EventArgs args)
@@ -113,7 +117,7 @@ public static class ControlExtensionFactories
     public static CompiledUiRegistry Register(CompiledUiRegistry registry)
     {
         ArgumentNullException.ThrowIfNull(registry);
-        registry.UseControlFactory<NotifyingButton>("button", static _ => new NotifyingButton(""));
+        registry.UseControlFactory<NotifyingButton>("button", static _ => new NotifyingButton());
         registry.UseControlFactory<ViewportLabelEditor>("textarea", static _ => new ViewportLabelEditor());
         return registry;
     }

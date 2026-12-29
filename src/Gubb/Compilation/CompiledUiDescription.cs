@@ -532,7 +532,7 @@ public sealed class CompiledUiRegistry
         bool BuiltInDatePicker = false, bool BuiltInTimePicker = false, bool BuiltInBarChart = false, bool BuiltInCalendar = false,
         bool BuiltInPropertyGrid = false, bool BuiltInDataGrid = false, bool BuiltInStatusBar = false,
         bool BuiltInRadioButton = false, bool BuiltInScrollBar = false, bool BuiltInSlider = false, bool BuiltInRating = false, bool BuiltInRangeSlider = false,
-        bool BuiltInTextEditor = false, bool BuiltInComponent = false,
+        bool BuiltInTextEditor = false, bool BuiltInButton = false, bool BuiltInComponent = false,
         Type? ElementType = null, Func<CompiledControlConstruction, UiElement>? DerivedFactory = null, Type? DerivedType = null)
     {
         internal UiElement Create(CompiledControlConstruction construction) =>
@@ -887,6 +887,14 @@ public sealed class CompiledUiRegistry
         return this;
     }
 
+    private CompiledUiRegistry RegisterBuiltInButtonKind()
+    {
+        if (!Kinds.TryAdd("button", new KindDefinition(static () => new Button(string.Empty),
+            static element => element is Button, BuiltInButton: true, ElementType: typeof(Button))))
+            throw new InvalidOperationException("The built-in Button kind is already registered.");
+        return this;
+    }
+
     private CompiledUiRegistry RegisterBuiltInTextEditorKind()
     {
         if (!Kinds.TryAdd("textarea", new KindDefinition(static () => new TextEditor(), static e => e is TextEditor, BuiltInTextEditor: true, ElementType: typeof(TextEditor))))
@@ -1123,7 +1131,7 @@ public sealed class CompiledUiRegistry
             static (element, value) => ((Expander)element).IsExpanded = (bool)value.Value!,
             static value => value.Kind == CompiledValueKind.Boolean && value.Value is bool);
         registry.RegisterKind("label", static () => new Label());
-        registry.RegisterKind("button", static () => new Button(string.Empty));
+        registry.RegisterBuiltInButtonKind();
         registry.RegisterProperty("button", "component-action-click", CompiledValueKind.String,
             static (_, _) => { },
             static value => value.Kind == CompiledValueKind.String && value.Value is string name && CompiledUiCodec.IsValidTemplateFieldName(name));

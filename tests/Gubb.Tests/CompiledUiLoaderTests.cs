@@ -253,6 +253,81 @@ public sealed class CompiledUiLoaderTests
     }
 
     [Test]
+    public void Prepare_sets_a_stock_button_caption_once_and_keeps_factory_caption_when_absent()
+    {
+        CompiledUiRegistry registry = CompiledUiRegistry.CreateDefault()
+            .UseControlFactory<Button>("button", _ => new Button("Factory caption"));
+        var authored = new CompiledUiDescription(
+        [
+            new("element", content: [CompiledContent.Child(1)]),
+            new("button", id: "save", content:
+                [CompiledContent.TextRun("Save"), CompiledContent.TextRun(" "), CompiledContent.TextRun("draft")])
+        ]);
+        var omitted = new CompiledUiDescription(
+        [
+            new("element", content: [CompiledContent.Child(1)]),
+            new("button", id: "factory", content: [])
+        ]);
+        var empty = new CompiledUiDescription(
+        [
+            new("element", content: [CompiledContent.Child(1)]),
+            new("button", id: "empty", content: [CompiledContent.TextRun(string.Empty)])
+        ]);
+
+        using PreparedUi authoredUi = CompiledUiLoader.Prepare(authored, registry: registry);
+        using PreparedUi omittedUi = CompiledUiLoader.Prepare(omitted, registry: registry);
+        using PreparedUi emptyUi = CompiledUiLoader.Prepare(empty, registry: registry);
+
+        Button save = authoredUi.Instance.Find<Button>("save")!;
+        Button factoryDefault = omittedUi.Instance.Find<Button>("factory")!;
+        Button emptyCaption = emptyUi.Instance.Find<Button>("empty")!;
+        Assert.That(save.Caption, Is.EqualTo("Save draft"));
+        Assert.That(save.Children, Has.Count.EqualTo(1));
+        Assert.That(save.Children[0], Is.TypeOf<UiText>());
+        Assert.That(factoryDefault.Caption, Is.EqualTo("Factory caption"));
+        Assert.That(emptyCaption.Caption, Is.Empty);
+        Assert.That(emptyCaption.Children, Is.Empty);
+    }
+
+    [Test]
+    public void Prepare_rejects_an_incompatible_button_child_before_replacing_it_with_caption_text()
+    {
+        CompositeCaptionButton? button = null;
+        CompiledUiRegistry registry = CompiledUiRegistry.CreateDefault()
+            .UseControlFactory<CompositeCaptionButton>("button", _ => button = new CompositeCaptionButton());
+        var description = new CompiledUiDescription(
+        [
+            new("element", content: [CompiledContent.Child(1)]),
+            new("button", content: [CompiledContent.TextRun("Save")])
+        ]);
+
+        Assert.Throws<InvalidDataException>(() => CompiledUiLoader.Prepare(description, registry: registry));
+
+        Assert.That(button, Is.Not.Null);
+        Assert.That(button!.IsDisposed, Is.True);
+        Assert.That(button.PrivateChild.IsDisposed, Is.True);
+    }
+
+    [Test]
+    public void Prepare_keeps_independently_registered_button_content_rules()
+    {
+        var registry = new CompiledUiRegistry()
+            .RegisterKind("element", static () => new UiInstance())
+            .RegisterKind("button", static () => new Button("Factory"));
+        var description = new CompiledUiDescription(
+        [
+            new("element", content: [CompiledContent.Child(1)]),
+            new("button", id: "custom", content: [CompiledContent.TextRun(" caption")])
+        ]);
+
+        using PreparedUi prepared = CompiledUiLoader.Prepare(description, registry: registry);
+
+        Button button = prepared.Instance.Find<Button>("custom")!;
+        Assert.That(button.Caption, Is.EqualTo("Factory caption"));
+        Assert.That(button.Children, Has.Count.EqualTo(2));
+    }
+
+    [Test]
     public void Prepare_does_not_dispose_toggle_text_adopted_during_a_checked_callback()
     {
         var externalOwner = new UiElement();
@@ -395,6 +470,12 @@ public sealed class CompiledUiLoaderTests
             AddChild(new UiText("First"));
             AddChild(new UiText("Second"));
         }
+    }
+    private sealed class CompositeCaptionButton : Button
+    {
+        internal UiElement PrivateChild { get; } = new Label { Text = "Private" };
+
+        internal CompositeCaptionButton() : base("Factory") => AddChild(PrivateChild);
     }
     private sealed class AdoptingToggleButton : ToggleButton
     {

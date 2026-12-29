@@ -1328,7 +1328,7 @@ public sealed class SampleComponentAcceptanceTests
 
     private sealed class SupersededButton : Button
     {
-        public SupersededButton() : base(string.Empty) { }
+        public SupersededButton() { }
     }
 
     private static long TransformStartTimestamp(UiElement element)
