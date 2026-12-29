@@ -9,6 +9,7 @@
   <ItemGroup>
     <EmbeddedResource Include="Themes\Assets\GubbLight.gubb" LogicalName="Gubb.Themes.GubbLight.gubb" />
     <EmbeddedResource Include="Themes\Assets\GubbDark.gubb" LogicalName="Gubb.Themes.GubbDark.gubb" />
+    <EmbeddedResource Include="Themes\Assets\GubbVivid.gubb" LogicalName="Gubb.Themes.GubbVivid.gubb" />
     <EmbeddedResource Include="Themes\Assets\WindowsXpBlue.gubb" LogicalName="Gubb.Themes.WindowsXpBlue.gubb" />
     <EmbeddedResource Include="Themes\Assets\Windows7.gubb" LogicalName="Gubb.Themes.Windows7.gubb" />
     <EmbeddedResource Include="Themes\Assets\ContextMenuFallback.gubb" LogicalName="Gubb.Themes.ContextMenuFallback.gubb" />

@@ -13,6 +13,64 @@ namespace Gubb.Tests;
 public sealed class SubtreeLayoutCoverageTests
 {
     [Test]
+    public void Settled_scroll_reuses_layout_only_for_one_offset_owner()
+    {
+        var root = new UiRoot();
+        var viewportElement = new UiElement { Tag = "div", Id = "scroll-owner" };
+        viewportElement.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        viewportElement.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(80));
+        viewportElement.LocalStyle.Set(LayoutProperties.OverflowY, OverflowMode.Auto);
+        var content = new UiElement { Tag = "div" };
+        content.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        var label = new Label { Text = "before" };
+        label.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        label.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(120));
+        label.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(360));
+        var paragraph = new UiElement { Tag = "p" };
+        paragraph.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        paragraph.AddChild(new UiText("two lines"));
+        content.AddChild(paragraph);
+        content.AddChild(label);
+        viewportElement.AddChild(content);
+        root.AddChild(viewportElement);
+        root.SetStyleSheets([new StyleSheet([
+            new StyleRule("div", new StyleDeclaration<RgbaColor?>(StyleProperties.BackgroundColor,
+                StyleValue<RgbaColor?>.From(new RgbaColor(20, 30, 40, 255))))])]);
+        InlineTextPreparer wrap = (_, _, size, width, _, _, _, _) =>
+            new PreparedInlineTextLayout(new PreparedTextLayout(size, width, 24, []),
+                new Dictionary<int, IReadOnlyList<LogicalBounds>> { [0] = [new(0, 0, 24, 12), new(0, 12, 40, 12)] });
+        using var coordinator = new ControlCoordinator(root, static () => { }, PrepareText, wrap);
+        var hostViewport = new LogicalBounds(0, 0, 240, 180);
+        coordinator.Update(hostViewport);
+        Assert.That(root.TryGetLayoutFragments(paragraph, out var fragments), Is.True);
+        Assert.That(fragments, Has.Count.EqualTo(2));
+
+        long fullCalculations = coordinator.FullBlockCalculationCount;
+        viewportElement.ScrollTo(0, 32);
+        viewportElement.ScrollBy(0, 16);
+        coordinator.Update(hostViewport);
+
+        Assert.That(viewportElement.ScrollOffsetY, Is.EqualTo(48));
+        Assert.That(coordinator.FullBlockCalculationCount, Is.EqualTo(fullCalculations),
+            "Repeated requests for one settled viewport should reuse its previous layout.");
+
+        viewportElement.ScrollTo(0, 64);
+        label.Text = "mixed layout invalidation";
+        coordinator.Update(hostViewport);
+
+        Assert.That(viewportElement.ScrollOffsetY, Is.EqualTo(64));
+        Assert.That(coordinator.FullBlockCalculationCount, Is.EqualTo(fullCalculations + 1),
+            "A content change must send the combined update through normal block layout.");
+
+        fullCalculations = coordinator.FullBlockCalculationCount;
+        viewportElement.ScrollTo(0, 80);
+        coordinator.InvalidateTextGeometry();
+        coordinator.Update(hostViewport);
+        Assert.That(coordinator.FullBlockCalculationCount, Is.EqualTo(fullCalculations + 1),
+            "Text geometry invalidation must clear a pending scroll-only hint.");
+    }
+
+    [Test]
     public void Clearing_local_width_restores_authored_width_and_provenance()
     {
         var root = new UiRoot();
@@ -432,6 +490,74 @@ public sealed class SubtreeLayoutCoverageTests
         Assert.That(target.Source.Origin, Is.EqualTo(StyleOrigin.Local));
 
         AssertSettledLabelParity(local, localCoordinator.Capture(), oracle, oracleCoordinator.Capture());
+    }
+
+    [Test]
+    public void Hover_style_update_reuses_unrelated_auto_margin_style()
+    {
+        var fixture = CreateFixture();
+        fixture.HitTarget.Id = "auto-margin-hover-target";
+        StyleResolutionTrackingLabel unrelated = AddTrackingLabel(fixture.Root);
+        unrelated.Id = "auto-margin-unrelated";
+        var hoverBackground = new RgbaColor(20, 80, 140, 255);
+        fixture.Root.SetStyleSheets([new StyleSheet([
+            new StyleRule("#auto-margin-unrelated",
+                new SpacingDeclaration(LayoutProperties.MarginLeft, LayoutLength.Auto)),
+            new StyleRule("#auto-margin-hover-target:hover",
+                new StyleDeclaration<RgbaColor?>(StyleProperties.BackgroundColor,
+                    StyleValue<RgbaColor?>.From(hoverBackground)))])]);
+
+        using var coordinator = new ControlCoordinator(fixture.Root, static () => { }, PrepareText);
+        var viewport = new LogicalBounds(0, 0, 200, 120);
+        coordinator.Update(viewport);
+        long unrelatedContributions = unrelated.FrameworkContributionCount;
+
+        LogicalBounds targetBounds = Layout(fixture.Root, fixture.HitTarget).BorderBox;
+        coordinator.PointerMoved(targetBounds.X + 2, targetBounds.Y + 2);
+        coordinator.Update(viewport);
+
+        Assert.That(fixture.HitTarget.IsHovered, Is.True);
+        AssertBackground(fixture.HitTarget, hoverBackground);
+        Assert.That(unrelated.FrameworkContributionCount, Is.EqualTo(unrelatedContributions));
+    }
+
+    [Test]
+    public void State_change_between_auto_and_zero_margin_updates_flex_position()
+    {
+        var root = new UiRoot();
+        var row = new UiElement();
+        row.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Flex);
+        row.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(200));
+        row.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(32));
+        var item = new UiElement { Id = "stateful-auto-margin" };
+        item.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        item.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(120));
+        item.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(20));
+        row.AddChild(item);
+        root.AddChild(row);
+        root.SetStyleSheets([new StyleSheet([
+            new StyleRule("#stateful-auto-margin",
+                new SpacingDeclaration(LayoutProperties.MarginLeft, LayoutLength.Auto)),
+            new StyleRule("#stateful-auto-margin:hover",
+                new StyleDeclaration<double>(LayoutProperties.MarginLeft, StyleValue<double>.From(0)))])]);
+
+        using var coordinator = new ControlCoordinator(root, static () => { }, PrepareText);
+        var viewport = new LogicalBounds(0, 0, 200, 80);
+        coordinator.Update(viewport);
+        Assert.That(Layout(root, item).BorderBox.X, Is.EqualTo(80));
+
+        // Keep the pointer inside both positions so the move cannot undo the hover.
+        coordinator.PointerMoved(100, 10);
+        coordinator.Update(viewport);
+        Assert.That(item.IsHovered, Is.True);
+        Assert.That(Layout(root, item).BorderBox.X, Is.Zero,
+            "The winning zero margin must replace auto distribution while hovered.");
+
+        coordinator.PointerLeft();
+        coordinator.Update(viewport);
+        Assert.That(item.IsHovered, Is.False);
+        Assert.That(Layout(root, item).BorderBox.X, Is.EqualTo(80),
+            "Restoring auto must redistribute the remaining flex space.");
     }
 
     [TestCase(false)]

@@ -152,7 +152,8 @@ public static class HtmlUiCompiler
         IReadOnlyList<string>? projectOutputs = null,
         Func<string, string, (string ResourceName, CompiledUiDescription Description)>? resolveAsset = null,
         WrapperCatalogue? wrappers = null, bool wrapperDefinition = false,
-        Func<string, string, HtmlBindingPlan.Card>? resolveCard = null)
+        Func<string, string, HtmlBindingPlan.Card>? resolveCard = null,
+        Func<string, string, string>? resolveForm = null)
     {
         if (!File.Exists(htmlPath)) throw new FileNotFoundException("Input file was not found.", htmlPath);
         var reader = new CssCatalogueFileReader(totalLimitMessage: RelativeCssSource.InputByteLimitMessage);
@@ -163,7 +164,8 @@ public static class HtmlUiCompiler
         };
         var description = new Parser(source, cssSource.HtmlPath, includeSourceMap, relativeCssSource: cssSource, bindings: bindings,
             allowHtmlPartials: true, componentDeclarations: componentDeclarations, projectOutputs: projectOutputs,
-            resolveAsset: resolveAsset, resolveCard: resolveCard).Parse(wrappers, wrapperDefinition);
+            resolveAsset: resolveAsset, resolveCard: resolveCard, resolveForm: resolveForm)
+            .Parse(wrappers, wrapperDefinition);
         imageInputsRead?.Invoke(cssSource.Images);
         return (description, cssSource.Inputs, cssSource.HtmlPartials);
     }
@@ -302,6 +304,7 @@ public static class HtmlUiCompiler
         readonly HashSet<Element> authoredMenuBars = new(ReferenceEqualityComparer.Instance);
         readonly HashSet<Element> authoredMenuTopItems = new(ReferenceEqualityComparer.Instance);
         readonly Dictionary<Element, AuthoredMenuModel> authoredMenuHeaders = new(ReferenceEqualityComparer.Instance);
+        readonly List<(Element Element, Attribute Attribute, string Target)> fragmentLinks = [];
 
         private sealed record TreeViewNode(string key, string text, bool expanded, TreeViewNode[] children);
         private sealed record TreeViewModel(TreeViewNode[] nodes, string? selected);
@@ -321,6 +324,7 @@ public static class HtmlUiCompiler
         readonly IReadOnlyList<string>? projectOutputs;
         readonly Func<string, string, (string ResourceName, CompiledUiDescription Description)>? resolveAsset;
         readonly Func<string, string, HtmlBindingPlan.Card>? resolveCard;
+        readonly Func<string, string, string>? resolveForm;
 
         public Parser(string source, string file, bool includeMap, string? documentIdentity = null,
             Dictionary<string, string>? catalogue = null, List<HtmlCompilationWarning>? warningCollector = null,
@@ -329,7 +333,8 @@ public static class HtmlUiCompiler
             Action<HtmlBindingPlan>? bindings = null, GubbComponentDeclarations? componentDeclarations = null,
             IReadOnlyList<string>? projectOutputs = null,
             Func<string, string, (string ResourceName, CompiledUiDescription Description)>? resolveAsset = null,
-            Func<string, string, HtmlBindingPlan.Card>? resolveCard = null)
+            Func<string, string, HtmlBindingPlan.Card>? resolveCard = null,
+            Func<string, string, string>? resolveForm = null)
         {
             this.source = source; this.file = file; this.documentIdentity = documentIdentity; locations = includeMap ? [] : null;
             this.relativeCssSource = relativeCssSource;
@@ -337,6 +342,7 @@ public static class HtmlUiCompiler
             this.projectOutputs = projectOutputs;
             this.resolveAsset = resolveAsset;
             this.resolveCard = resolveCard;
+            this.resolveForm = resolveForm;
             int[] sourceStarts = SourceLineMap.BuildLineStarts(source);
             sourceLineStarts.Add(source, sourceStarts);
             css = new CssCompiler(source, documentIdentity ?? file, documentIdentity, catalogue,
@@ -388,7 +394,9 @@ public static class HtmlUiCompiler
             HtmlBindingPlan? bindingPlan = isTemplate ? null : CreateBindingPlan(document.Root);
             ValidateTableStructure(document.Root);
             PrepareAuthoredMenu(document.Root);
-            var rootIndex = MakeNode(document.Root, 0);
+            ValidateFormResetAndAssociations(document.Root);
+            var rootIds = new HashSet<string>(StringComparer.Ordinal);
+            var rootIndex = MakeNode(document.Root, 0, rootIds);
             if (rootIndex != 0) throw new InvalidOperationException("Root must be the first compiled node.");
             if (partialNodeSources is { Count: > 0 })
             {
@@ -399,6 +407,9 @@ public static class HtmlUiCompiler
                     item.Placement.IncludeSite, placementRoots[item.Placement])).ToArray());
             }
             ValidateScrollBarTargets(rootIndex);
+            foreach ((Element element, Attribute attribute, string target) in fragmentLinks)
+                if (!rootIds.Contains(target))
+                    FailAtAttribute(element, attribute, $"Anchor target '#{target}' does not identify an element in this form.");
             if (duplicateFileBrowserLocation is { } duplicateFileBrowser)
             {
                 string message = "An authored form can contain at most one FileBrowser.";
@@ -1635,14 +1646,43 @@ public static class HtmlUiCompiler
                 ? kind : throw Error(element.Offset, $"Unsupported element <{element.Name}>.");
         }
 
+        void ValidateFormResetAndAssociations(Element root)
+        {
+            var forms = new HashSet<string>(StringComparer.Ordinal);
+            foreach (Element element in DescendantsAndSelf(root))
+            {
+                if (element.Name != "form") continue;
+
+                string? id = GetNullable(element, "id");
+                if (string.IsNullOrWhiteSpace(id))
+                    FailAt(element, element.Offset, "An authored form requires a non-blank id.");
+                forms.Add(id!);
+            }
+
+            foreach (Element element in DescendantsAndSelf(root))
+            {
+                if (element.Name == "button" && element.Attributes.TryGetValue("type", out Attribute? type) &&
+                    string.Equals(type.Value, "reset", StringComparison.OrdinalIgnoreCase) &&
+                    !element.Attributes.ContainsKey("on-click"))
+                    FailAt(element, type.Offset, "A reset button requires an explicit on-click handler.");
+
+                if (element.Name != "input" || !element.Attributes.TryGetValue("form", out Attribute? target)) continue;
+                if (!string.Equals(InputType(element), "range", StringComparison.OrdinalIgnoreCase))
+                    FailAt(element, target.Offset, "The form attribute is supported only on range inputs.");
+                if (string.IsNullOrWhiteSpace(target.Value) || !forms.Contains(target.Value))
+                    FailAt(element, target.Offset, $"Range input form target '{target.Value}' must name an authored form in this UI.");
+            }
+        }
+
         int MakeNodeCore(Element e, int depth, HashSet<string>? inheritedIds = null, bool tabViewPage = false)
         {
             if (depth >= MaxDepth) Fail(e.Offset, "Nesting exceeds 32 elements.");
             if (nodes.Count >= MaxNodes) Fail(e.Offset, "The document exceeds 512 elements.");
             string tag = e.Name;
             if (tag == "button" && e.Attributes.TryGetValue("type", out var buttonTypeAttribute) &&
-                !string.Equals(buttonTypeAttribute.Value, "button", StringComparison.OrdinalIgnoreCase))
-                Fail(buttonTypeAttribute.Offset, "Only <button type=\"button\"> is supported; submit and reset buttons are not supported.");
+                !string.Equals(buttonTypeAttribute.Value, "button", StringComparison.OrdinalIgnoreCase) &&
+                !string.Equals(buttonTypeAttribute.Value, "reset", StringComparison.OrdinalIgnoreCase))
+                Fail(buttonTypeAttribute.Offset, "Only <button type=\"button\"> and reset buttons with an explicit on-click handler are supported; submit buttons are not supported.");
             string kind = ControlKind(e);
             bool rangeInput = kind == "slider";
             bool buttonInput = tag == "input" && kind == "button";
@@ -1751,6 +1791,7 @@ public static class HtmlUiCompiler
             bool isExpander = kind == "expander";
             bool isToolBar = kind == "toolbar";
             bool? toolBarOverflowEnabled = isToolBar ? ParseBooleanAttribute(e, "overflow") : null;
+            bool isAnchorLink = tag == "a";
             bool isLinkLabel = kind == "linklabel";
             bool isSplitButton = kind == "splitbutton";
             bool isComboBox = kind == "combobox";
@@ -1766,6 +1807,7 @@ public static class HtmlUiCompiler
             bool isScrollBar = kind == "scrollbar";
             bool isImage = tag == "img";
             string? imagePayload = null;
+            string? imageAlternativeText = null;
             if (isImage)
             {
                 var sourceAttribute = e.Attributes.GetValueOrDefault("src");
@@ -1785,6 +1827,16 @@ public static class HtmlUiCompiler
                 }
                 else if (decoded is null && path is null)
                     Fail(e.Offset, "An Image requires src, bind-source or bind-source-path.");
+
+                imageAlternativeText = GetNullable(e, "alt");
+            }
+            Attribute? anchorHref = null;
+            string? anchorHandler = null;
+            if (isAnchorLink)
+            {
+                if (!e.Attributes.TryGetValue("href", out anchorHref) || anchorHref.Value.Length == 0)
+                    Fail(e.Offset, "An anchor requires a non-empty href.");
+                anchorHandler = ResolveAnchorHref(e, anchorHref!);
             }
             string? authoredModel = null;
             if (isPropertyGrid || isDataGrid || isRichTextView || isStatusBar)
@@ -1951,7 +2003,7 @@ public static class HtmlUiCompiler
                 Fail(e.Offset, "A LinkLabel cannot be a direct TabView page.");
             if (isLinkLabel && HasAttribute(e, "gubb-instance"))
                 Fail(GetAttribute(e, "gubb-instance").Offset, "A LinkLabel cannot be an instance boundary.");
-            if (isLinkLabel && string.IsNullOrWhiteSpace(GetNullable(e, "id")))
+            if (isLinkLabel && !isAnchorLink && string.IsNullOrWhiteSpace(GetNullable(e, "id")))
                 Fail(e.Attributes.GetValueOrDefault("id")?.Offset ?? e.Offset, "A LinkLabel requires a non-blank id.");
             if (isColourField && depth == 0)
                 Fail(e.Offset, "A ColourField must be nested, not the root element.");
@@ -2406,7 +2458,7 @@ public static class HtmlUiCompiler
             var scopeIds = instanceBoundary || inheritedIds is null ? new HashSet<string>(StringComparer.Ordinal) : inheritedIds;
             string? id = GetNullable(e, "id");
             bool anonymousLabel = kind == "label" && id is null;
-            if (kind != "element" && !anonymousLabel && string.IsNullOrWhiteSpace(id))
+            if (kind != "element" && !anonymousLabel && !isAnchorLink && string.IsNullOrWhiteSpace(id))
                 Fail(e.Offset, $"<{tag}> requires an id.");
             if (id is not null && !scopeIds.Add(id)) Fail(e.Attributes["id"].Offset, $"Duplicate id '{id}' within this UI instance.");
             Element? buttonIconElement = null;
@@ -2447,11 +2499,21 @@ public static class HtmlUiCompiler
                 }
             }
             string? linkLabelText = null;
+            string? linkIconKey = null, linkIconPayload = null;
             if (isLinkLabel)
             {
-                if (e.Content.Any(part => part is not TextPart))
-                    Fail(e.Offset, "A LinkLabel span can contain decoded text only, without child elements or comments.");
-                linkLabelText = string.Concat(e.Content.Cast<TextPart>().Select(part => part.Value));
+                if (isAnchorLink && e.Content.OfType<Element>().FirstOrDefault() is { Name: "img" } icon)
+                {
+                    (linkIconKey, linkIconPayload) = ParseIconImage(icon, "LinkLabel");
+                    linkLabelText = ParseIconCaption(e, icon, "LinkLabel");
+                }
+                else
+                {
+                    if (e.Content.Any(part => part is not TextPart))
+                        Fail(e.Offset, "A LinkLabel can contain decoded text only, except for an optional leading image on an anchor.");
+                    linkLabelText = string.Concat(e.Content.Cast<TextPart>().Select(part => part.Value));
+                }
+
                 if (!LinkLabel.IsValidText(linkLabelText))
                     Fail(e.Offset, "LinkLabel text must be a single line without control characters and contain well-formed UTF-16.");
             }
@@ -2494,6 +2556,7 @@ public static class HtmlUiCompiler
             if (authoredCancelButton == true) properties.Add(new("cancel-button", CompiledValue.From(true)));
             List<int>? eventOffsets = locations is null ? null : [];
             if (imagePayload is not null) properties.Add(new("png-base64", CompiledValue.From(imagePayload)));
+            if (imageAlternativeText is not null) properties.Add(new("alt", CompiledValue.From(imageAlternativeText)));
             if (buttonIconKey is not null) properties.Add(new(buttonIconKey, CompiledValue.From(buttonIconPayload!)));
             if (labelIconKey is not null) properties.Add(new(labelIconKey, CompiledValue.From(labelIconPayload!)));
             if (isScrollPanel)
@@ -2643,7 +2706,12 @@ public static class HtmlUiCompiler
                     properties.Add(new("item-template-resource", CompiledValue.From(detailAsset.ResourceName)));
                 else properties.Add(new("component-resource", CompiledValue.From(detailAsset.ResourceName)));
             }
-            if (isLinkLabel) properties.Add(new("text", CompiledValue.From(linkLabelText!)));
+            if (isLinkLabel)
+            {
+                properties.Add(new("text", CompiledValue.From(linkLabelText!)));
+                if (linkIconKey is not null)
+                    properties.Add(new(linkIconKey, CompiledValue.From(linkIconPayload!)));
+            }
             if (isColourField && TryGetAttribute(e, "text", out var colourFieldTextAttribute))
             {
                 if (!IsValidTextBoxText(colourFieldTextAttribute.Value))
@@ -2728,7 +2796,12 @@ public static class HtmlUiCompiler
             if (kind is "button" or "splitbutton" or "linklabel")
             {
                 var clickAttribute = e.Attributes.GetValueOrDefault("on-click");
-                if (kind == "linklabel" || buttonInput)
+                if (isAnchorLink)
+                {
+                    events.Add(new("Click", anchorHandler!));
+                    eventOffsets?.Add(anchorHref!.Offset);
+                }
+                else if (kind == "linklabel" || buttonInput)
                 {
                     bool commandOwnsClick = buttonInput && clickAttribute is null &&
                         e.Binding("command") is not null;
@@ -3472,6 +3545,47 @@ public static class HtmlUiCompiler
                 throw Error(e.Offset, $"<{e.Name}> requires {key}='handler-key'.");
             return item.Value;
         }
+        string ResolveAnchorHref(Element element, Attribute href)
+        {
+            string value = href.Value;
+            if (value.StartsWith("#", StringComparison.Ordinal))
+            {
+                string target = value[1..];
+                if (target.Length == 0 || target.Any(char.IsWhiteSpace) || target.Contains('#'))
+                    FailAtAttribute(element, href, "A same-page href must name one non-blank element id.");
+                fragmentLinks.Add((element, href, target));
+                return value;
+            }
+
+            if (Uri.TryCreate(value, UriKind.Absolute, out Uri? external) &&
+                external.Scheme.Equals(Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase) &&
+                external.Host.Length != 0 && external.UserInfo.Length == 0)
+                return value;
+
+            int fragmentIndex = value.IndexOf('#');
+            string page = fragmentIndex < 0 ? value : value[..fragmentIndex];
+            string? fragment = fragmentIndex < 0 ? null : value[(fragmentIndex + 1)..];
+            bool isSiblingForm = page.EndsWith(".html", StringComparison.OrdinalIgnoreCase) &&
+                !page.Contains('/') && !page.Contains('\\') && !page.Contains(':') && !page.Contains('?');
+            if (!isSiblingForm || fragment is not null &&
+                (fragment.Length == 0 || fragment.Any(char.IsWhiteSpace) || fragment.Contains('#')))
+                FailAtAttribute(element, href, "href must be a same-page #id, a declared sibling .html form with an optional #id, or an absolute HTTPS URL.");
+            if (resolveForm is null)
+                FailAtAttribute(element, href, "Relative form links require project compilation with a declared GubbStarterForm target.");
+            try
+            {
+                string resourceName = resolveForm!(SourceFile(element), page);
+                if (resourceName.Contains('#'))
+                    FailAtAttribute(element, href, "Sibling form resource names cannot contain '#' because it marks the optional href fragment.");
+                return "form:" + resourceName + (fragment is null ? string.Empty : "#" + fragment);
+            }
+            catch (Exception error) when (error is InvalidOperationException or ArgumentException)
+            {
+                FailAtAttribute(element, href, error.Message);
+                throw;
+            }
+        }
+
         (string Key, string Payload) ParseIconImage(Element icon, string displayName)
         {
             foreach (var (name, attribute) in icon.Attributes)

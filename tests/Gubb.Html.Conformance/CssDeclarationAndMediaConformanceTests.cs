@@ -73,6 +73,43 @@ public sealed class CssDeclarationAndMediaConformanceTests
     }
 
     [Test]
+    public void Unknown_property_supports_block_is_skipped_and_following_styles_are_compiled()
+    {
+        const string html = """
+            <style>
+            @supports (animation-timeline: --thumb) {
+              @supports (scroll-timeline-name: --panel) {
+                #browser-only { display: grid; }
+              }
+            }
+            #after { width: 12px; }
+            </style>
+            <div><div id="browser-only"></div><div id="after"></div></div>
+            """;
+
+        CompiledUiDescription compiled = HtmlUiCompiler.Compile(html, "browser-supports.html");
+
+        Assert.That(compiled.Rules.Select(rule => rule.DiagnosticSelectorText), Is.EqualTo(new[] { "#after" }));
+        Assert.That(compiled.Rules.Single().Declarations.Single().Key, Is.EqualTo("width"));
+    }
+
+    [TestCase("@supports (width: 12px) { #target { display: block; } }")]
+    [TestCase("@supports (WIDTH: 12px) { #target { display: block; } }")]
+    [TestCase("@supports (padding: 1px) { #target { display: block; } }")]
+    [TestCase("@supports (gap: 1px) { #target { display: block; } }")]
+    [TestCase("@supports (animation: none) { #target { display: block; } }")]
+    [TestCase("@supports (text-decoration: none) { #target { display: block; } }")]
+    [TestCase("@supports (not (animation-timeline: --thumb)) { #target { display: block; } }")]
+    [TestCase("@supports (animation-timeline: --thumb) and (display: block) { #target { display: block; } }")]
+    [TestCase("@supports (--timeline: --thumb) { #target { display: block; } }")]
+    [TestCase("@supports (animation-timeline: --thumb) { #target { display: block; }")]
+    public void Supports_rejects_known_custom_complex_and_unbalanced_conditions(string query)
+    {
+        Assert.Throws<HtmlCompilationException>(() => HtmlUiCompiler.Compile(
+            $"<style>{query}</style><div id=\"target\"></div>", "invalid-supports.html"));
+    }
+
+    [Test]
     public void Background_shorthand_resets_image_and_obeys_order_and_importance_after_codec_round_trip()
     {
         CompiledUiDescription ordered = RoundTrip(HtmlUiCompiler.Compile(

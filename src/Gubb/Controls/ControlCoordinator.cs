@@ -623,7 +623,7 @@ internal sealed class ControlCoordinator : IDisposable
                 if (UiElement.IsPassiveInputDescendant(candidate) ||
                     !TryGetProjectedGeometry(layout, candidate, out LayoutBox box, out LogicalBounds candidateClip) ||
                     !box.BorderBox.Contains(x, y) || !candidateClip.Contains(x, y) ||
-                    !IsCurrentDragElementEligible(candidate)) continue;
+                    !layout.IsInsideShapeClips(candidate, x, y) || !IsCurrentDragElementEligible(candidate)) continue;
                 element = candidate; bounds = box.BorderBox; clip = candidateClip; return true;
             }
         }
@@ -2708,7 +2708,7 @@ internal sealed class ControlCoordinator : IDisposable
                         fallbackBounds: placement.Bounds, fallbackClip: placement.Clip);
                     hasBlurSampling |= opacityGroups.Any(group => group.HasBlurSampling);
                     if (opacityGroups.Any(group => group.RequiresIsolation) && !placement.Control.SupportsOpacityGroups)
-                        throw new NotSupportedException("This control cannot be drawn inside a CSS opacity, filter, or backdrop-filter group.");
+                        throw new NotSupportedException("This control cannot be drawn inside an isolated CSS drawing group.");
                     CapturedBoxDecoration? decoration = visible
                         ? compiledButtonFace ? DrawingStyleCapture.CaptureBoxDecoration(placement.Control, suppressThemeFace: true)
                             : null
@@ -2740,14 +2740,17 @@ internal sealed class ControlCoordinator : IDisposable
         try
         {
             preservedPreparedText = PreservePendingLocalLabelText(layoutSnapshot);
-            foreach (LayoutPaintEntry entry in GetCurrentPaintOrder(layoutSnapshot))
+            IReadOnlyList<CapturedOpacityGroup> opacityGroups = Array.Empty<CapturedOpacityGroup>();
+            IReadOnlyList<LayoutPaintEntry> paintOrder = GetCurrentPaintOrder(layoutSnapshot,
+                out bool hasActiveTransforms);
+            foreach (LayoutPaintEntry entry in paintOrder)
             {
                 int firstDrawOrderIndex = drawOrder.Count;
                 int firstCapturedControlIndex = capturedControls?.Count ?? 0;
                 var paint = DrawingStyleCapture.PreparePaintEntry(layoutSnapshot, entry,
-                    _hasHostViewport, _viewport, rootHasDrawingGroup);
+                    _hasHostViewport, _viewport, rootHasDrawingGroup, hasActiveTransforms, opacityGroups);
                 DisplayTransform displayTransform = paint.Transform;
-                IReadOnlyList<CapturedOpacityGroup> opacityGroups = paint.OpacityGroups;
+                opacityGroups = paint.OpacityGroups;
                 LayoutPaintEntry captureEntry = paint.Entry;
                 if (entry.Marker is { } marker)
                     DrawingStyleCapture.CaptureMarker(drawOrder, marker, captureEntry.Clip, presentationCapture);
@@ -2759,7 +2762,7 @@ internal sealed class ControlCoordinator : IDisposable
                     firstDrawOrderIndex, firstCapturedControlIndex, displayTransform, opacityGroups);
                 if (entry.Owner is Control opacityControl &&
                     opacityGroups.Any(group => group.RequiresIsolation) && !opacityControl.SupportsOpacityGroups)
-                    throw new NotSupportedException("This control cannot be drawn inside a CSS opacity, filter, or backdrop-filter group.");
+                    throw new NotSupportedException("This control cannot be drawn inside an isolated CSS drawing group.");
             }
             if (ActiveTabTransferTarget is { IsDisposed: false } transferTarget &&
                 transferTarget.CaptureTransferCue(this, layoutSnapshot, _hasHostViewport, _viewport,
@@ -3287,6 +3290,7 @@ internal sealed class ControlCoordinator : IDisposable
         _plainTextCache?.Clear();
         foreach (TextEditor editor in _controls.OfType<TextEditor>()) editor.InvalidateTextGeometry();
         foreach (TextBox textBox in _controls.OfType<TextBox>()) textBox.InvalidateTextGeometry();
+        _pendingSettledScrollViewport = null;
         _blockInvalidation |= UiChangeKind.Layout;
         _modelDirty = true;
     }
@@ -6918,8 +6922,25 @@ internal sealed class ControlCoordinator : IDisposable
 
     private long _modelRevision;
     private long _inputTreeChangeRevision;
+    private UiElement? _pendingSettledScrollViewport;
     private void OnRootChangedFromOrigin(UiNode origin, UiChangeKind kind)
     {
+        bool scrollOffsetRequest = (kind & UiChangeKind.ScrollOffsetRequest) != 0;
+        kind &= ~UiChangeKind.ScrollOffsetRequest;
+        if (!_updating && !_processingClassifiedChange && scrollOffsetRequest &&
+            kind == UiChangeKind.Layout && origin is UiElement scrollViewport &&
+            scrollViewport.HasCommittedAutoOverflow &&
+            (_blockInvalidation == UiChangeKind.None ||
+                _blockInvalidation == UiChangeKind.Layout &&
+                ReferenceEquals(_pendingSettledScrollViewport, scrollViewport)))
+        {
+            _pendingSettledScrollViewport = scrollViewport;
+        }
+        else
+        {
+            _pendingSettledScrollViewport = null;
+        }
+
         // Only the pending CSS pass needs this detail. Other observers still receive Style with Content or Paint.
         UiChangeKind placeholderChange = kind & UiChangeKind.PlaceholderState;
         kind &= ~UiChangeKind.PlaceholderState;
@@ -7395,6 +7416,10 @@ internal sealed class ControlCoordinator : IDisposable
     private void UpdateBlockLayout(LogicalBounds viewport, bool forceLayout)
     {
         using var trace = UiBenchmarkTrace.Begin(_traceIdentity, "layout.block.update");
+        UiElement? settledScrollViewport = _pendingSettledScrollViewport;
+        _pendingSettledScrollViewport = null;
+        bool firstCandidateCalculation = true;
+        bool settledScrollStylesAreCurrent = false;
         bool needsInitialHostedStylePass = _usesBlockLayout && !_root.ResolveAllStyles && !_root.HasParticipatingStyles;
         // The forced root route already checked before its viewport error; ordinary host updates still need this guard.
         if (!forceLayout && IsTabPageMutationInProgress()) return;
@@ -7804,6 +7829,20 @@ internal sealed class ControlCoordinator : IDisposable
             {
                 RefreshMembershipIfNeeded();
                 ClearStagedLayoutCandidateAdjustments();
+                bool trySettledScroll = firstCandidateCalculation && !forceLayout &&
+                    settledScrollViewport is not null && settledScrollStylesAreCurrent &&
+                    !viewportChanged && !needsInitialHostedStylePass &&
+                    _blockInvalidation == UiChangeKind.Layout && invalidation == UiChangeKind.Layout &&
+                    _modelRevision == initialModelRevision && _blockChangeVersion == initialChangeVersion &&
+                    initialMembership is not null && ReferenceEquals(GetRootMembershipIndex(), initialMembership) &&
+                    !_stateChanged && _inputOwner == InputOwner.None && _activeControl is null &&
+                    _activePhysicalPointerOwner is null && _activePhysicalPointerToken is null &&
+                    _dragDrop?.HasInputOperation != true && !_root.PresentationInputsUnsettled &&
+                    _pendingStyleStateElements is not { Count: > 0 } &&
+                    !preparationsChanged && changedLayoutOwners.Count == 0 && _activeLayoutPreparationOwner is null &&
+                    initialMembership.LayoutPreparationOwners.All(owner =>
+                        owner.CanReuseSettledScrollLayout(_focusedControl, _focusedAttachmentVersion));
+                firstCandidateCalculation = false;
                 BlockLayoutResult CalculateCurrentCandidate()
                 {
                     if (_modelRevision != revision)
@@ -7824,7 +7863,16 @@ internal sealed class ControlCoordinator : IDisposable
                     return CalculateBlockLayout(viewport, CompleteCurrentGrid);
                 }
 
-                BlockLayoutResult fresh = CalculateCurrentCandidate();
+                BlockLayoutResult fresh;
+                if (trySettledScroll && previousLayout is not null &&
+                    previousLayout.TryScroll(settledScrollViewport!, out BlockLayoutResult scrolled))
+                {
+                    fresh = scrolled;
+                }
+                else
+                {
+                    fresh = CalculateCurrentCandidate();
+                }
                 if (_inputOwner != InputOwner.None || _modelRevision != revision) return fresh;
 
                 bool reconcilePreparationStyles = false;
@@ -7938,6 +7986,8 @@ internal sealed class ControlCoordinator : IDisposable
                 invalidation |= UiChangeKind.Layout;
                 _blockInvalidation |= UiChangeKind.Layout;
             }
+
+            settledScrollStylesAreCurrent = !resolveStyles && !styleLayoutChanged;
 
             bool needsLayout = forceLayout || previousLayout is null || viewportChanged || styleLayoutChanged ||
                 (invalidation & (UiChangeKind.Structure | UiChangeKind.InlineContent | UiChangeKind.ControlText | UiChangeKind.Viewport | UiChangeKind.Layout | UiChangeKind.Unknown)) != 0;
@@ -8954,20 +9004,21 @@ internal sealed class ControlCoordinator : IDisposable
         return hovered;
     }
 
-    private IReadOnlyList<LayoutPaintEntry> GetCurrentPaintOrder(BlockLayoutResult layout) =>
-        layout.GetCurrentPaintOrder(_root);
+    private IReadOnlyList<LayoutPaintEntry> GetCurrentPaintOrder(BlockLayoutResult layout, out bool hasActiveTransforms) =>
+        layout.GetCurrentPaintOrder(_root, out hasActiveTransforms);
 
     private IReadOnlyList<UiElement> GetCurrentDrawOrder(BlockLayoutResult layout) =>
         layout.GetCurrentDrawOrder(_root);
 
     private UiElement? FindHoverTarget(BlockLayoutResult layout, double x, double y)
     {
-        IReadOnlyList<LayoutPaintEntry> paintOrder = GetCurrentPaintOrder(layout);
+        IReadOnlyList<LayoutPaintEntry> paintOrder = GetCurrentPaintOrder(layout, out bool hasActiveTransforms);
         for (int index = paintOrder.Count - 1; index >= 0; index--)
         {
             LayoutPaintEntry sourceEntry = paintOrder[index];
-            LayoutPaintEntry entry = layout.ProjectEntry(sourceEntry);
-            if (!entry.Bounds.Contains(x, y) || !entry.Clip.Contains(x, y)) continue;
+            LayoutPaintEntry entry = hasActiveTransforms ? layout.ProjectEntry(sourceEntry) : sourceEntry;
+            if (!entry.Bounds.Contains(x, y) || !entry.Clip.Contains(x, y) ||
+                !layout.IsInsideShapeClips(entry.Owner, x, y)) continue;
 
             if (entry.Marker is { } marker && IsCurrentHoverElement(marker.Owner) && IsVisible(marker.Owner))
                 return marker.Owner;
@@ -9440,13 +9491,15 @@ internal sealed class ControlCoordinator : IDisposable
         if (_hasHostViewport && !_viewport.Contains(x, y)) return null;
         if (_usesBlockLayout && _completedBlockLayout is { } layout)
         {
-            IReadOnlyList<LayoutPaintEntry> paintOrder = GetCurrentPaintOrder(layout);
+            IReadOnlyList<LayoutPaintEntry> paintOrder = GetCurrentPaintOrder(layout, out bool hasActiveTransforms);
             for (int index = paintOrder.Count - 1; index >= 0; index--)
             {
-                LayoutPaintEntry entry = layout.ProjectEntry(paintOrder[index]);
+                LayoutPaintEntry sourceEntry = paintOrder[index];
+                LayoutPaintEntry entry = hasActiveTransforms ? layout.ProjectEntry(sourceEntry) : sourceEntry;
                 if (!entry.ContentOnly || entry.Element is not Control control ||
                     !entry.Bounds.Contains(x, y) || !entry.Clip.Contains(x, y) ||
                     !layout.TryGetProjectedClip(control, out LogicalBounds clip) || !clip.Contains(x, y) ||
+                    !layout.IsInsideShapeClips(control, x, y) ||
                     UiElement.IsPassiveInputDescendant(control) ||
                     control.IsDisposed || control.IsDetaching || !control.IsAttached ||
                     !IsVisibleForInput(control) || pointerAction && !control.IsPrimaryActionHitTarget ||
@@ -9477,15 +9530,17 @@ internal sealed class ControlCoordinator : IDisposable
         {
             bool completedPlacementsAreCurrent = ReferenceEquals(GetCompletedBlockLayout(), layout) &&
                 ReferenceEquals(_placements, layout.Placements) && _blockPlacementMembers is not null;
-            IReadOnlyList<LayoutPaintEntry> paintOrder = GetCurrentPaintOrder(layout);
+            IReadOnlyList<LayoutPaintEntry> paintOrder = GetCurrentPaintOrder(layout, out bool hasActiveTransforms);
             for (int index = paintOrder.Count - 1; index >= 0; index--)
             {
-                LayoutPaintEntry entry = layout.ProjectEntry(paintOrder[index]);
+                LayoutPaintEntry sourceEntry = paintOrder[index];
+                LayoutPaintEntry entry = hasActiveTransforms ? layout.ProjectEntry(sourceEntry) : sourceEntry;
                 if (entry.Element is not { } candidate || ReferenceEquals(candidate, _root) ||
                     UiElement.IsPassiveInputDescendant(candidate) ||
                     entry.ContentOnly && candidate is not Control ||
                     !entry.Bounds.Contains(x, y) || !entry.Clip.Contains(x, y) || !IsVisible(candidate) ||
-                    !layout.TryGetProjectedClip(candidate, out LogicalBounds clip) || !clip.Contains(x, y)) continue;
+                    !layout.TryGetProjectedClip(candidate, out LogicalBounds clip) || !clip.Contains(x, y) ||
+                    !layout.IsInsideShapeClips(candidate, x, y)) continue;
                 if (candidate is Control control)
                 {
                     if (!control.IsPrimaryActionHitTarget) continue;
@@ -9605,13 +9660,14 @@ internal sealed class ControlCoordinator : IDisposable
         if (!double.IsFinite(x) || !double.IsFinite(y) || !viewport.Contains(x, y) || _updating || _modelDirty || _stateChanged ||
             !_usesBlockLayout || _completedBlockLayout is not { } layout)
         { target = null; return false; }
-        IReadOnlyList<LayoutPaintEntry> paintOrder = GetCurrentPaintOrder(layout);
+        IReadOnlyList<LayoutPaintEntry> paintOrder = GetCurrentPaintOrder(layout, out bool hasActiveTransforms);
         for (int i = paintOrder.Count - 1; i >= 0; i--)
         {
-            LayoutPaintEntry entry = layout.ProjectEntry(paintOrder[i]);
+            LayoutPaintEntry sourceEntry = paintOrder[i];
+            LayoutPaintEntry entry = hasActiveTransforms ? layout.ProjectEntry(sourceEntry) : sourceEntry;
             UiElement? element = entry.Element;
             if (element is null || (entry.ContentOnly && element is not Control) || ReferenceEquals(element, _root) || !IsVisible(element) ||
-                !entry.Bounds.Contains(x, y) || !entry.Clip.Contains(x, y) || !viewport.Contains(x, y)) continue;
+                !entry.Bounds.Contains(x, y) || !entry.Clip.Contains(x, y) || !layout.IsInsideShapeClips(element, x, y)) continue;
             target = element;
             return true;
         }
@@ -9905,7 +9961,7 @@ internal sealed class ControlCoordinator : IDisposable
         if (_usesBlockLayout && _completedBlockLayout is { } layout)
             return HasPlacement(control) && TryGetProjectedGeometry(layout, control,
                 out LayoutBox bounds, out LogicalBounds clip) &&
-                bounds.BorderBox.Contains(x, y) && clip.Contains(x, y);
+                bounds.BorderBox.Contains(x, y) && clip.Contains(x, y) && layout.IsInsideShapeClips(control, x, y);
 
         foreach (var placement in _placements)
             if (ReferenceEquals(placement.Control, control) && placement.Bounds.Contains(x, y) && placement.Clip.Contains(x, y))

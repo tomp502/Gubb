@@ -1344,8 +1344,7 @@ public class TextBox : Control
         VerifyOwnerThread();
         RgbaColor foreground = TryGetEffectiveStyle(StyleProperties.Color, out EffectiveStyle<RgbaColor> color) ? color.Value : FrameworkStyleDefaults.Foreground;
         double fontSize = TryGetEffectiveStyle(StyleProperties.FontSize, out EffectiveStyle<double> font) ? font.Value : FrameworkFontSizeDeclaration.Value.Value;
-        RgbaColor? background = TryGetEffectiveStyle(StyleProperties.BackgroundColor, out EffectiveStyle<RgbaColor?> effectiveBackground)
-            ? effectiveBackground.Value : GetUnresolvedFrameworkBackground();
+        RgbaColor? background = CaptureBackgroundColor(context.SeparateBlockDecoration);
         bool drawFrame = DrawFrame;
         RgbColor selectionBackground = TryGetEffectiveStyle(StyleProperties.TextEditorSelectionBackgroundColor,
             out EffectiveStyle<RgbColor> effectiveSelectionBackground)
@@ -1368,26 +1367,20 @@ public class TextBox : Control
             ? effectiveInset.Value : FrameworkStyleDefaults.TextBoxTextInsetValue) : 0;
         string displayedText = DisplayText;
         return new TextBoxDrawing(displayedText, _placeholder, context.HasFocus, foreground, fontSize,
-            context.SeparateBlockDecoration ? null : background, selectionBackground, EffectiveFontFamily, EffectiveFontWeight,
+            background, selectionBackground, EffectiveFontFamily, EffectiveFontWeight,
             drawFrame, _anchor, _caret, _horizontalScroll, _geometry ?? TextEditorGeometry.Empty, Alignment,
             context.RoundedEditorContour, frameColor, FrameWidth, textInset, caretColor, CaretWidth, placeholderColor,
-            selectionColor, context.RoundedEditorTextClip, placeholderItalic, spacing);
+            selectionColor, placeholderItalic, spacing);
     }
 
     internal override DrawingSurfaceCapture? CaptureDrawingSurface(in LayoutBox layoutBox)
-    {
-        DrawingSurfaceCapture capture = DrawingStyleCapture.CaptureDrawingSurface(this, layoutBox);
-        return capture with { EditorTextClip = DrawingStyleCapture.CaptureEditorTextClip(
-            capture.ContentContour, DrawFrame ? FrameWidth : 0) };
-    }
+        => DrawingStyleCapture.CaptureDrawingSurface(this, layoutBox);
 
     internal override (ControlDrawing Drawing, CapturedBoxDecoration? Decoration, RoundedBoxContour? RoundedClip)
         CaptureDragRepresentation(LogicalBounds bounds, TextContentMeasurer? measureText)
     {
         RoundedBoxContour? roundedClip = DrawingStyleCapture.CaptureEditorDragClip(this, bounds);
-        RoundedBoxContour? textClip = DrawingStyleCapture.CaptureEditorTextClip(roundedClip, DrawFrame ? FrameWidth : 0);
-        var context = new ControlDrawingCaptureContext(MeasureText: measureText,
-            RoundedEditorContour: roundedClip, RoundedEditorTextClip: textClip);
+        var context = new ControlDrawingCaptureContext(MeasureText: measureText, RoundedEditorContour: roundedClip);
         return (CaptureDrawing(context), DrawingStyleCapture.CaptureBoxDecoration(this), roundedClip);
     }
 
@@ -1610,8 +1603,11 @@ internal sealed record TextBoxDrawing(string Text, string Placeholder, bool HasF
     TextAlignment Alignment = TextAlignment.Left, RoundedBoxContour? RoundedFrameContour = null,
     RgbColor? FrameColor = null, double FrameWidth = 0, double TextInset = 0, RgbaColor? CaretColor = null,
     double CaretWidth = 0, RgbaColor? PlaceholderColor = null, RgbColor? SelectionForegroundColor = null,
-    RoundedBoxContour? RoundedContentClip = null, bool PlaceholderItalic = false, TextSpacing Spacing = default) : ControlDrawing
+    bool PlaceholderItalic = false, TextSpacing Spacing = default) : ControlDrawing
 {
+    internal RoundedBoxContour? RoundedContentClip =>
+        DrawingStyleCapture.CaptureEditorTextClip(RoundedFrameContour, DrawFrame ? FrameWidth : 0);
+
     internal TextBoxDrawing(string Text, string Placeholder, bool HasFocus, RgbaColor Foreground, double FontSize, RgbaColor? BackgroundColor)
         : this(Text, Placeholder, HasFocus, Foreground, FontSize, BackgroundColor,
             FrameworkStyleDefaults.TextEditorSelectionBackgroundColorValue,
@@ -1710,7 +1706,7 @@ internal sealed record TextBoxDrawing(string Text, string Placeholder, bool HasF
         RoundedFrameContour == other.RoundedFrameContour && FrameColor == other.FrameColor &&
         FrameWidth == other.FrameWidth && TextInset == other.TextInset && CaretColor == other.CaretColor &&
         CaretWidth == other.CaretWidth && PlaceholderColor == other.PlaceholderColor &&
-        SelectionForegroundColor == other.SelectionForegroundColor && RoundedContentClip == other.RoundedContentClip &&
+        SelectionForegroundColor == other.SelectionForegroundColor &&
         PlaceholderItalic == other.PlaceholderItalic && Spacing == other.Spacing;
 
     internal override void Draw(IControlDrawingContext context, double width, double height)

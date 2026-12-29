@@ -473,6 +473,35 @@ public sealed class ContainerWidthStyleCoverageTests
 public sealed class CssCustomPropertyCoverageTests
 {
     [Test]
+    public void Deferred_variables_resolve_in_shape_coordinates_opacity_and_layout_math()
+    {
+        var root = new UiRoot();
+        var target = Element("target");
+        root.AddChild(target);
+        root.SetStyleSheets([new StyleSheet([Rule(".target",
+            Custom("--reveal", "0.4"),
+            Deferred("clip-path", "shape(from calc(var(--reveal) * -1.75%) calc((10% + 20%) * 2), line to 100% 50%, line to 50% 100%, close)"),
+            Deferred("opacity", "clamp(0, var(--reveal) * 1.5 - 0.23, 1)"),
+            Deferred("left", "calc(30.2% + var(--reveal) * 32.8%)"),
+            Deferred("top", "calc(6% + var(--reveal) * 1.7%)"),
+            Deferred("width", "calc(35.8% + var(--reveal) * -1.8%)"),
+            Deferred("height", "calc(8% + 10% * clamp(0, var(--reveal) * 4 - 3, 1))"))])]);
+
+        var resolver = new StyleResolver();
+        resolver.Update(root);
+
+        ClipShape clip = resolver.GetEffective(target, StyleProperties.ClipPath);
+        Assert.That(clip.Segments[0].X, Is.EqualTo(-0.007).Within(1e-9));
+        Assert.That(clip.Segments[0].Y, Is.EqualTo(0.6));
+        Assert.That(resolver.GetEffective(target, StyleProperties.Opacity), Is.EqualTo(0.37).Within(1e-9));
+        Assert.That(resolver.GetEffective(target, LayoutProperties.Left), Is.EqualTo(LayoutInset.Percentage(43.32)));
+        Assert.That(resolver.GetEffective(target, LayoutProperties.Top), Is.EqualTo(LayoutInset.Percentage(6.68)));
+        Assert.That(resolver.GetEffective(target, LayoutProperties.Width), Is.EqualTo(LayoutLength.Percentage(35.08)));
+        Assert.That(resolver.GetEffective(target, LayoutProperties.Height), Is.EqualTo(LayoutLength.Percentage(8)));
+        Assert.That(root.StyleDiagnostics, Is.Empty);
+    }
+
+    [Test]
     public void CustomPropertyInheritsThroughTreeAndSubstitutesIntoDeferredColour()
     {
         var root = new UiRoot();
@@ -737,6 +766,48 @@ public sealed class CssCustomPropertyCoverageTests
 
         Assert.That(resolver.GetEffective(child, LayoutProperties.RowGap), Is.EqualTo(3));
         Assert.That(resolver.GetEffective(child, LayoutProperties.ColumnGap), Is.EqualTo(9));
+        Assert.That(root.StyleDiagnostics, Is.Empty);
+    }
+
+    [Test]
+    public void Authored_variable_winners_resolve_again_while_unchanged_typed_values_reuse_their_snapshot()
+    {
+        using var root = new UiRoot { ResolveAllStyles = false };
+        var parent = Element("parent");
+        var target = Element("target");
+        parent.AddChild(target);
+        root.AddChild(parent);
+        root.SetStyleSheets([new StyleSheet([
+            Rule(".parent:hover", Custom("--reveal", "5px"), Custom("--space", "5px 11px")),
+            Rule(".target",
+                new StyleDeclaration<double>(StyleProperties.Opacity, StyleValue<double>.From(0.6)),
+                Deferred("color", "var(--missing, #123456)"),
+                Deferred("width", "calc(10px + var(--reveal, 2px))"),
+                DeferredShorthand("gap", "var(--space, 3px 9px)"))
+        ])]);
+        var resolver = new StyleResolver();
+
+        resolver.UpdateHosted(root, 320, 200);
+
+        Assert.That(resolver.GetEffective(target, StyleProperties.Color), Is.EqualTo(new RgbaColor(18, 52, 86, 255)));
+        Assert.That(resolver.GetEffective(target, LayoutProperties.RowGap), Is.EqualTo(3));
+        Assert.That(resolver.GetEffective(target, LayoutProperties.ColumnGap), Is.EqualTo(9));
+        Assert.That(resolver.GetEffective(target, LayoutProperties.Width), Is.EqualTo(LayoutLength.Pixels(12)));
+        Assert.That(target.TryGetUnanimatedStyleBoxed(StyleProperties.Opacity, out IEffectiveStyle initialOpacity), Is.True);
+
+        resolver.UpdateHosted(root, 320, 200);
+        Assert.That(target.TryGetUnanimatedStyleBoxed(StyleProperties.Opacity, out IEffectiveStyle repeatedOpacity), Is.True);
+        Assert.That(repeatedOpacity, Is.SameAs(initialOpacity), "An unchanged typed winner should reuse its effective-style snapshot.");
+
+        parent.SetInteractionState(hovered: true);
+        resolver.UpdateHosted(root, 320, 200, new HashSet<UiElement> { parent });
+
+        Assert.That(resolver.GetEffective(target, StyleProperties.Color), Is.EqualTo(new RgbaColor(18, 52, 86, 255)));
+        Assert.That(resolver.GetEffective(target, LayoutProperties.RowGap), Is.EqualTo(5));
+        Assert.That(resolver.GetEffective(target, LayoutProperties.ColumnGap), Is.EqualTo(11));
+        Assert.That(resolver.GetEffective(target, LayoutProperties.Width), Is.EqualTo(LayoutLength.Pixels(15)));
+        Assert.That(target.TryGetUnanimatedStyleBoxed(StyleProperties.Opacity, out IEffectiveStyle hoveredOpacity), Is.True);
+        Assert.That(hoveredOpacity, Is.SameAs(initialOpacity), "A hover custom-property change must not invalidate unrelated typed winners.");
         Assert.That(root.StyleDiagnostics, Is.Empty);
     }
 

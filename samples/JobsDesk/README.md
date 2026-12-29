@@ -11,9 +11,8 @@ assembly containing the view.
 
 [![Jobs Desk quote with selected values and total](../../docs/assets/screenshots/61-jobs-desk.png)](../../docs/assets/screenshots/61-jobs-desk.png)
 
-From the repository root, use the .NET 10 SDK and make `glslc` available
-through `VULKAN_SDK` or `PATH`. Choose HTML or XAML on Windows or in a Linux
-Wayland session with Vulkan.
+From the repository root, use the .NET 10 SDK. Choose HTML or XAML on
+Windows or in a Linux Wayland session with Vulkan and a working driver.
 
 ```sh
 dotnet run --project samples/JobsDesk
@@ -36,8 +35,7 @@ is still open before applying its result.
 
 ## Try the experimental Qt form
 
-From the same checkout, build and run the XML example with the same SDK
-and shader compiler.
+From the same checkout, build and run the XML example with the same SDK.
 
 ```sh
 dotnet build samples/JobsDesk.Qt

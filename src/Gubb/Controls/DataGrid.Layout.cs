@@ -273,6 +273,7 @@ public partial class DataGrid
             _preparedLayoutMetrics = null;
         }
         _preparedAllocation = null;
+        _pendingRowStyleReuse = null;
         ClearPreparedRowStyleReuse();
     }
 

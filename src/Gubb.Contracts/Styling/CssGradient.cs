@@ -151,7 +151,9 @@ public sealed class CssGradient : IEquatable<CssGradient>
         hash.Add(AngleDegrees);
         hash.Add(CentreX);
         hash.Add(CentreY);
-        foreach (CssGradientStop stop in _stops) hash.Add(stop);
+        for (int i = 0; i < _stops.Count; i++)
+            hash.Add(_stops[i]);
+
         return hash.ToHashCode();
     }
 

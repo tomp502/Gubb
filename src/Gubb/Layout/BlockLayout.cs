@@ -134,14 +134,44 @@ public sealed class BlockLayoutResult
     private IReadOnlyList<LayoutPaintEntry> _paintOrder;
     private readonly IReadOnlyDictionary<UiElement, LayoutBox> _displayBoxes;
     private readonly IReadOnlyDictionary<UiElement, LogicalBounds> _clips;
-    private readonly IReadOnlyDictionary<UiElement, LayoutPaintEntry> _ownerClipEntries;
+    private IReadOnlyDictionary<UiElement, OwnerPaintIndices> _ownerPaintIndices;
     private readonly IReadOnlyDictionary<UiElement, (OverflowMode ModeX, double ExtentX, double Width, double OffsetX, OverflowMode ModeY, double ExtentY, double Height, double OffsetY)> _scrollStates;
     private IReadOnlyList<LayoutPaintEntry> _unstackedPaintOrder;
     private readonly IReadOnlyDictionary<UiElement, int> _visualOrder;
     private UiElement[] _stackingContextCandidates;
+    private readonly Dictionary<UiElement, ShapeClip>? _shapeClips;
     private HashSet<UiElement> _drawingGroupContexts;
     private HashSet<UiElement> _stackingContexts;
     private readonly int _thread = Environment.CurrentManagedThreadId;
+
+    private BlockLayoutResult(BlockLayoutResult source, List<ControlPlacement> placements,
+        LayoutPaintEntry[] paintOrder, Dictionary<UiElement, LayoutBox> displayBoxes,
+        Dictionary<UiElement, LogicalBounds> clips,
+        Dictionary<UiElement, (OverflowMode ModeX, double ExtentX, double Width, double OffsetX,
+            OverflowMode ModeY, double ExtentY, double Height, double OffsetY)> scrollStates,
+        LayoutPaintEntry[] unstackedPaintOrder)
+    {
+        _boxes = source._boxes;
+        _placements = placements.AsReadOnly();
+        _preparedText = new Dictionary<Control, PreparedTextLayout>(source._preparedText, ReferenceEqualityComparer.Instance);
+        _fragments = source._fragments;
+        _preparedInline = source._preparedInline;
+        _drawOrder = source._drawOrder;
+        _paintOrder = Array.AsReadOnly(paintOrder);
+        _unstackedPaintOrder = Array.AsReadOnly(unstackedPaintOrder);
+        _visualOrder = source._visualOrder;
+        _stackingContextCandidates = source._stackingContextCandidates;
+        _drawingGroupContexts = source._drawingGroupContexts;
+        _stackingContexts = source._stackingContexts;
+        _displayBoxes = new ReadOnlyDictionary<UiElement, LayoutBox>(displayBoxes);
+        _shapeClips = CreateShapeClips(_drawingGroupContexts, displayBoxes);
+        _clips = new ReadOnlyDictionary<UiElement, LogicalBounds>(clips);
+        _ownerPaintIndices = source._ownerPaintIndices;
+        _scrollStates = new ReadOnlyDictionary<UiElement,
+            (OverflowMode ModeX, double ExtentX, double Width, double OffsetX, OverflowMode ModeY,
+                double ExtentY, double Height, double OffsetY)>(scrollStates);
+    }
+
     internal BlockLayoutResult(Dictionary<UiElement, LayoutBox> boxes, List<ControlPlacement> placements,
         Dictionary<Control, PreparedTextLayout> text, Dictionary<UiElement, IReadOnlyList<LogicalBounds>> fragments,
         Dictionary<UiElement, PreparedInlineParagraph> inline, List<UiElement> drawOrder, List<LayoutPaintEntry> paintOrder,
@@ -161,14 +191,61 @@ public sealed class BlockLayoutResult
         _drawingGroupContexts = LayoutPaintOrder.GetDrawingGroupContexts(unstackedPaintOrder);
         _stackingContexts = LayoutPaintOrder.GetStackingContexts(unstackedPaintOrder);
         _displayBoxes = new ReadOnlyDictionary<UiElement, LayoutBox>(displayBoxes);
+        _shapeClips = CreateShapeClips(_drawingGroupContexts, displayBoxes);
         _clips = new ReadOnlyDictionary<UiElement, LogicalBounds>(clips);
-        var ownerClipEntries = new Dictionary<UiElement, LayoutPaintEntry>(ReferenceEqualityComparer.Instance);
-        foreach (LayoutPaintEntry entry in unstackedPaintOrder)
-            if (entry.ContentOnly || !ownerClipEntries.ContainsKey(entry.Owner))
-                ownerClipEntries[entry.Owner] = entry;
-        _ownerClipEntries = new ReadOnlyDictionary<UiElement, LayoutPaintEntry>(ownerClipEntries);
+        _ownerPaintIndices = CreateOwnerPaintIndices(unstackedPaintOrder);
         _scrollStates = new ReadOnlyDictionary<UiElement, (OverflowMode ModeX, double ExtentX, double Width, double OffsetX, OverflowMode ModeY, double ExtentY, double Height, double OffsetY)>(scrollStates);
     }
+
+    private static Dictionary<UiElement, ShapeClip>? CreateShapeClips(HashSet<UiElement> drawingGroups,
+        IReadOnlyDictionary<UiElement, LayoutBox> displayBoxes)
+    {
+        Dictionary<UiElement, ShapeClip>? shapeClips = null;
+        foreach (UiElement owner in drawingGroups)
+        {
+            ClipShape shape = BlockLayout.Get(owner, StyleProperties.ClipPath);
+            if (shape == ClipShape.None || !displayBoxes.TryGetValue(owner, out LayoutBox box)) continue;
+
+            // The isolated shape group has no image of the content behind its owner to sample.
+            if (BlockLayout.Get(owner, StyleProperties.BackdropFilterBlur) > 0)
+                throw BlockLayout.Error(owner, "backdrop-filter",
+                    "A shape clip and backdrop blur on the same element are unsupported.");
+
+            shapeClips ??= new(ReferenceEqualityComparer.Instance);
+            shapeClips.Add(owner, new ShapeClip(shape, box.BorderBox));
+        }
+
+        return shapeClips;
+    }
+
+    // Scrolling moves entries but preserves their positions before stacking.
+    private readonly record struct OwnerPaintIndices(int DecorationIndex, int ContentIndex);
+
+    private static IReadOnlyDictionary<UiElement, OwnerPaintIndices> CreateOwnerPaintIndices(
+        IReadOnlyList<LayoutPaintEntry> unstackedPaintOrder)
+    {
+        var entries = new Dictionary<UiElement, OwnerPaintIndices>(unstackedPaintOrder.Count, ReferenceEqualityComparer.Instance);
+        for (int index = 0; index < unstackedPaintOrder.Count; index++)
+        {
+            LayoutPaintEntry entry = unstackedPaintOrder[index];
+            // Owners without a separate content entry use their first entry for clipping.
+            if (!entries.TryGetValue(entry.Owner, out OwnerPaintIndices indices))
+                indices = new(index, index);
+
+            if (entry.ContentOnly)
+                indices = indices with { ContentIndex = index };
+            else if (entry.DecorationOnly)
+                indices = indices with { DecorationIndex = index };
+
+            entries[entry.Owner] = indices;
+        }
+        return new ReadOnlyDictionary<UiElement, OwnerPaintIndices>(entries);
+    }
+
+    private LayoutPaintEntry? GetOwnerClipEntry(UiElement owner) =>
+        _ownerPaintIndices.TryGetValue(owner, out OwnerPaintIndices indices)
+            ? _unstackedPaintOrder[indices.ContentIndex]
+            : null;
 
     private void Verify(UiElement element)
     {
@@ -219,7 +296,11 @@ public sealed class BlockLayoutResult
     internal IReadOnlyList<LayoutPaintEntry> PaintOrder => _paintOrder;
     internal bool HasDrawingGroupContexts => _drawingGroupContexts.Count != 0;
     internal IReadOnlyList<LayoutPaintEntry> GetCurrentPaintOrder(UiRoot root)
+        => GetCurrentPaintOrder(root, out _);
+
+    internal IReadOnlyList<LayoutPaintEntry> GetCurrentPaintOrder(UiRoot root, out bool hasActiveTransforms)
     {
+        hasActiveTransforms = !BlockLayout.Get(root, StyleProperties.Transform).IsNone;
         bool retiredOwnersFound = false;
         bool drawingGroupsChanged = false;
         bool stackingChanged = false;
@@ -232,7 +313,9 @@ public sealed class BlockLayoutResult
             }
 
             bool drawingGroup = BlockLayout.HasDrawingGroup(element);
-            bool stackingContext = drawingGroup || !BlockLayout.Get(element, StyleProperties.Transform).IsNone;
+            bool hasTransform = !BlockLayout.Get(element, StyleProperties.Transform).IsNone;
+            hasActiveTransforms |= hasTransform;
+            bool stackingContext = drawingGroup || hasTransform;
             drawingGroupsChanged |= drawingGroup != _drawingGroupContexts.Contains(element);
             stackingChanged |= stackingContext != _stackingContexts.Contains(element);
         }
@@ -244,6 +327,7 @@ public sealed class BlockLayoutResult
             _unstackedPaintOrder = _unstackedPaintOrder
                 .Where(entry => IsCurrentLayoutOwner(entry.Owner, root))
                 .ToArray();
+            _ownerPaintIndices = CreateOwnerPaintIndices(_unstackedPaintOrder);
             _stackingContextCandidates = GetStackingContextCandidates(_unstackedPaintOrder);
             drawingGroupsChanged = true;
             stackingChanged = true;
@@ -286,6 +370,20 @@ public sealed class BlockLayoutResult
     }
     internal bool TryGetDisplayBounds(UiElement element, out LayoutBox box) => _displayBoxes.TryGetValue(element, out box);
     internal bool TryGetClip(UiElement element, out LogicalBounds clip) => _clips.TryGetValue(element, out clip);
+
+    internal ShapeContour? GetShapeContour(UiElement owner)
+    {
+        if (_shapeClips is null || !_shapeClips.TryGetValue(owner, out ShapeClip? clip)) return null;
+        return clip.Project(GetDisplayTransform(owner));
+    }
+
+    internal bool IsInsideShapeClips(UiElement element, double x, double y)
+    {
+        if (_shapeClips is null) return true;
+        for (UiElement? current = element; current is not null; current = current.Parent)
+            if (GetShapeContour(current) is { } contour && !contour.Contains(x, y)) return false;
+        return true;
+    }
 
     internal DisplayTransform GetDisplayTransform(UiElement element)
     {
@@ -338,7 +436,7 @@ public sealed class BlockLayoutResult
             return false;
         }
 
-        if (_ownerClipEntries.TryGetValue(element, out LayoutPaintEntry? entry))
+        if (GetOwnerClipEntry(element) is { } entry)
         {
             if (!HasTransformedClipOwner(entry))
             {
@@ -357,7 +455,7 @@ public sealed class BlockLayoutResult
         for (UiElement? ancestor = element.Parent as UiElement; ancestor is not null;
             ancestor = ancestor.Parent as UiElement)
         {
-            if (!_ownerClipEntries.TryGetValue(ancestor, out LayoutPaintEntry? ancestorEntry)) continue;
+            if (GetOwnerClipEntry(ancestor) is not { } ancestorEntry) continue;
             if (!HasTransformedClipOwner(ancestorEntry) && GetDisplayTransform(element).IsIdentity)
             {
                 clip = existingClip;
@@ -379,7 +477,7 @@ public sealed class BlockLayoutResult
     internal bool TryGetProjectedAncestorClip(UiElement element, out LogicalBounds clip)
     {
         Verify(element);
-        if (_ownerClipEntries.TryGetValue(element, out LayoutPaintEntry? entry))
+        if (GetOwnerClipEntry(element) is { } entry)
         {
             clip = ProjectAncestorClip(entry);
             return true;
@@ -392,7 +490,7 @@ public sealed class BlockLayoutResult
     internal bool TryGetProjectedFilterClip(UiElement element, out LogicalBounds clip)
     {
         Verify(element);
-        if (!_ownerClipEntries.TryGetValue(element, out LayoutPaintEntry? entry))
+        if (GetOwnerClipEntry(element) is not { } entry)
         {
             clip = default;
             return false;
@@ -504,6 +602,178 @@ public sealed class BlockLayoutResult
 
     internal bool TryGetScrollState(UiElement viewport, out (OverflowMode ModeX, double ExtentX, double Width, double OffsetX, OverflowMode ModeY, double ExtentY, double Height, double OffsetY) state) =>
         _scrollStates.TryGetValue(viewport, out state);
+
+    internal bool TryScroll(UiElement viewport, out BlockLayoutResult candidate)
+    {
+        Verify(viewport);
+        candidate = null!;
+
+        if (!_scrollStates.TryGetValue(viewport, out var previousScroll)) return false;
+        // Wrapped paragraphs keep their logical line fragments. Inline children with
+        // separate geometry have no corresponding block paint entry.
+        if (_boxes.Count != _ownerPaintIndices.Count) return false;
+        if (_unstackedPaintOrder.Any(entry => entry.Marker is not null || entry.Element is null)) return false;
+        if (_displayBoxes.Keys.Any(element => element.StoredDisplay is LayoutDisplay.Table or LayoutDisplay.TableHeaderGroup or
+            LayoutDisplay.TableRowGroup or LayoutDisplay.TableFooterGroup or LayoutDisplay.TableRow or LayoutDisplay.TableCell or
+            LayoutDisplay.TableColumnGroup or LayoutDisplay.TableColumn)) return false;
+
+        double requestedX = Math.Clamp(viewport.ScrollOffsetXForLayout, 0, Math.Max(0, previousScroll.ExtentX - previousScroll.Width));
+        double requestedY = Math.Clamp(viewport.ScrollOffsetForLayout, 0, Math.Max(0, previousScroll.ExtentY - previousScroll.Height));
+        if (requestedX == previousScroll.OffsetX && requestedY == previousScroll.OffsetY) return false;
+
+        foreach (var pair in _scrollStates)
+        {
+            if (ReferenceEquals(pair.Key, viewport)) continue;
+            if (pair.Key.ScrollOffsetXForLayout != pair.Value.OffsetX || pair.Key.ScrollOffsetForLayout != pair.Value.OffsetY)
+                return false;
+        }
+
+        var nextScrollStates = new Dictionary<UiElement,
+            (OverflowMode ModeX, double ExtentX, double Width, double OffsetX, OverflowMode ModeY, double ExtentY, double Height, double OffsetY)>(
+                _scrollStates.Count, ReferenceEqualityComparer.Instance);
+        foreach (var pair in _scrollStates) nextScrollStates.Add(pair.Key, pair.Value);
+        nextScrollStates[viewport] = previousScroll with { OffsetX = requestedX, OffsetY = requestedY };
+
+        var displayBoxes = new Dictionary<UiElement, LayoutBox>(_displayBoxes.Count, ReferenceEqualityComparer.Instance);
+        foreach (var pair in _displayBoxes)
+        {
+            if (GetOwnerClipEntry(pair.Key) is not { } ownerEntry || !_boxes.TryGetValue(pair.Key, out LayoutBox logicalBox))
+                return false;
+
+            (double offsetX, double offsetY) = GetScrollOffset(ownerEntry.ClipOwners, nextScrollStates);
+            displayBoxes[pair.Key] = logicalBox.Offset(-offsetX, -offsetY);
+        }
+
+        var unstackedPaintOrder = new LayoutPaintEntry[_unstackedPaintOrder.Count];
+        var clips = new Dictionary<UiElement, LogicalBounds>(_ownerPaintIndices.Count, ReferenceEqualityComparer.Instance);
+        var projectedClipOwners = new Dictionary<IReadOnlyList<LayoutClip>, (LayoutClip[] Owners, LogicalBounds Clip)>(
+            _scrollStates.Count, ReferenceEqualityComparer.Instance);
+        for (int index = 0; index < _unstackedPaintOrder.Count; index++)
+        {
+            LayoutPaintEntry entry = _unstackedPaintOrder[index];
+            IReadOnlyList<LayoutClip>? clipOwners = entry.ClipOwners;
+            if (clipOwners is not { Count: > 0 } || !ClipOwnersContainViewport(clipOwners))
+            {
+                unstackedPaintOrder[index] = entry;
+                if (entry.DecorationOnly)
+                    clips[entry.Owner] = _clips[entry.Owner];
+
+                continue;
+            }
+
+            LogicalBounds ancestorClip;
+            if (projectedClipOwners.TryGetValue(clipOwners, out var cached))
+            {
+                clipOwners = cached.Owners;
+                ancestorClip = cached.Clip;
+            }
+            else
+            {
+                var movedClipOwners = new LayoutClip[clipOwners.Count];
+                for (int clipIndex = 0; clipIndex < clipOwners.Count; clipIndex++)
+                {
+                    LayoutClip source = clipOwners[clipIndex];
+                    if (source.Owner is not { } owner || !ClipOwnerMovesWithViewport(owner))
+                    {
+                        movedClipOwners[clipIndex] = source;
+                        continue;
+                    }
+
+                    LayoutBox clipOwnerBox = displayBoxes[owner];
+                    LayoutBox previousClipOwnerBox = _displayBoxes[owner];
+                    bool scrollClip = source.Bounds == previousClipOwnerBox.ContentBox &&
+                        (BlockLayout.Get(owner, LayoutProperties.OverflowX) == OverflowMode.Auto ||
+                         BlockLayout.Get(owner, LayoutProperties.OverflowY) == OverflowMode.Auto);
+                    bool hiddenClip = source.Bounds == previousClipOwnerBox.PaddingBox && BlockLayout.IsClippingOverflow(owner);
+                    LogicalBounds bounds = scrollClip
+                        ? clipOwnerBox.ContentBox
+                        : hiddenClip ? clipOwnerBox.PaddingBox
+                        : owner.GetOwnedLayoutChildClip(clipOwnerBox.ContentBox) ?? source.Bounds;
+                    movedClipOwners[clipIndex] = source with { Bounds = bounds };
+                }
+                ancestorClip = IntersectClips(movedClipOwners, entry.AncestorClip);
+                projectedClipOwners.Add(clipOwners, (movedClipOwners, ancestorClip));
+                clipOwners = movedClipOwners;
+            }
+
+            LayoutBox ownerBox = displayBoxes[entry.Owner];
+            LogicalBounds? ownerClip = entry.OwnerClip is null
+                ? null
+                : entry.ContentOnly && BlockLayout.IsClippingOverflow(entry.Owner)
+                    ? ownerBox.PaddingBox
+                    : ownerBox.BorderBox;
+            LogicalBounds clip = ownerClip is { } ownClip ? ancestorClip.Intersect(ownClip) : ancestorClip;
+            unstackedPaintOrder[index] = entry with
+            {
+                Bounds = ownerBox.BorderBox,
+                Clip = clip,
+                AncestorClip = ancestorClip,
+                ClipOwners = clipOwners,
+                OwnerClip = ownerClip
+            };
+
+            if (entry.DecorationOnly)
+                clips[entry.Owner] = ancestorClip.Intersect(ownerBox.BorderBox);
+        }
+
+        var paintOrder = new LayoutPaintEntry[_paintOrder.Count];
+        for (int index = 0; index < _paintOrder.Count; index++)
+        {
+            LayoutPaintEntry entry = _paintOrder[index];
+            OwnerPaintIndices indices = _ownerPaintIndices[entry.Owner];
+            int unstackedIndex = entry.ContentOnly ? indices.ContentIndex : indices.DecorationIndex;
+            paintOrder[index] = unstackedPaintOrder[unstackedIndex];
+        }
+
+        var placements = new List<ControlPlacement>(_placements.Count);
+        foreach (LayoutPaintEntry entry in paintOrder)
+            if (entry is { ContentOnly: true, Element: Control control } && clips.TryGetValue(control, out LogicalBounds controlClip))
+                placements.Add(new(control, entry.Bounds, controlClip));
+
+        candidate = new BlockLayoutResult(this, placements, paintOrder, displayBoxes, clips, nextScrollStates, unstackedPaintOrder);
+        return true;
+
+        bool ClipOwnersContainViewport(IReadOnlyList<LayoutClip> clipOwners)
+        {
+            for (int index = 0; index < clipOwners.Count; index++)
+                if (ReferenceEquals(clipOwners[index].Owner, viewport)) return true;
+            return false;
+        }
+
+        bool ClipOwnerMovesWithViewport(UiElement owner) => ReferenceEquals(owner, viewport) ||
+            GetOwnerClipEntry(owner) is { ClipOwners: { } ownerClips } && ClipOwnersContainViewport(ownerClips);
+    }
+
+    private static (double X, double Y) GetScrollOffset(
+        IReadOnlyList<LayoutClip>? clipOwners,
+        IReadOnlyDictionary<UiElement, (OverflowMode ModeX, double ExtentX, double Width, double OffsetX,
+            OverflowMode ModeY, double ExtentY, double Height, double OffsetY)> scrollStates)
+    {
+        double x = 0;
+        double y = 0;
+        if (clipOwners is null) return (x, y);
+
+        for (int index = 0; index < clipOwners.Count; index++)
+        {
+            LayoutClip clip = clipOwners[index];
+            if (clip.Owner is not { } owner || !scrollStates.TryGetValue(owner, out var scroll)) continue;
+            x += scroll.OffsetX;
+            y += scroll.OffsetY;
+        }
+
+        return (x, y);
+    }
+
+    private static LogicalBounds IntersectClips(IReadOnlyList<LayoutClip>? clips, LogicalBounds fallback)
+    {
+        if (clips is not { Count: > 0 }) return fallback;
+
+        LogicalBounds result = clips[0].Bounds;
+        for (int index = 1; index < clips.Count; index++)
+            result = result.Intersect(clips[index].Bounds);
+        return result;
+    }
+
     internal bool HasOnlyScrollOffsetChangesFrom(BlockLayoutResult candidate)
     {
         if (_scrollStates.Count != candidate._scrollStates.Count) return false;
@@ -734,7 +1004,8 @@ public static class BlockLayout
         Get(element, StyleProperties.BackdropFilterBlur) is not null;
 
     internal static bool HasDrawingGroup(UiElement element) =>
-        Get(element, StyleProperties.Opacity) < 1 || HasFilterContext(element);
+        Get(element, StyleProperties.Opacity) < 1 || HasFilterContext(element) ||
+        Get(element, StyleProperties.ClipPath) != ClipShape.None;
 
     internal static bool EstablishesContainingBlock(UiElement element) =>
         Get(element, LayoutProperties.Position) != PositionMode.Static ||
@@ -1279,6 +1550,9 @@ public static class BlockLayout
         Func<DataGrid, double, bool>? completeDataGridLayout)
     {
         ArgumentNullException.ThrowIfNull(root); root.VerifyOwnerThread(); int count = 0, layoutWork = 0;
+        if (Get(root, StyleProperties.ClipPath) != ClipShape.None)
+            throw Error(root, "clip-path", "The UI root does not support shape clipping.");
+
         void ChargeLayoutWork(int amount)
         {
             if (amount > MaximumLayoutWork - layoutWork)
@@ -1521,6 +1795,8 @@ public static class BlockLayout
                 ? $"winning selector '{selector}'" : $"winning origin '{image.Source.Origin}'";
             throw Error(owner, "background-image", $"Inline text-run owners do not support background images ({source}).");
         }
+        if (Get(owner, StyleProperties.ClipPath) != ClipShape.None)
+            throw Error(owner, "clip-path", "Inline text-run owners do not support shape clipping.");
         if (owner.TryGetEffectiveStyle(StyleProperties.Opacity, out EffectiveStyle<double> opacity) &&
             opacity.Value < 1)
             throw Error(owner, "opacity", "Inline text-run owners do not support opacity.");
@@ -5794,7 +6070,7 @@ public static class BlockLayout
             if (current.StoredDisplay == LayoutDisplay.None) return true;
         return false;
     }
-    private static bool IsClippingOverflow(UiElement element) =>
+    internal static bool IsClippingOverflow(UiElement element) =>
         Get(element, LayoutProperties.OverflowX) == Get(element, LayoutProperties.OverflowY) &&
         Get(element, LayoutProperties.OverflowX) is OverflowMode.Clip or OverflowMode.Hidden;
     private static bool IsActualInFlowItem(UiElement child, LayoutDisplay display, LayoutDisplay parentDisplay, PositionMode position)

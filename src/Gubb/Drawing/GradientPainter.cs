@@ -7,11 +7,54 @@ namespace Gubb.Drawing;
 internal static class GradientPainter
 {
     private const int MaximumBands = 256;
-    private const int TileSize = 256;
-    [ThreadStatic] private static DecodedRasterImageCache<RasterKey>? _rasterCache;
+    // A full RGBA tile fits below the large object heap threshold.
+    private const int TileSize = 128;
+    private const int MaximumCachedPixels = 1024 * 1024;
+    private const int MaximumCachedEntries = 256;
+    [ThreadStatic] private static GradientRasterCache? _rasterCache;
 
     private readonly record struct RasterKey(CssGradient Gradient, LogicalBounds Anchor,
-        RoundedBoxContour Contour, double Scale, LogicalBounds VisibleBounds, int Width, int Height);
+        RoundedBoxContour Contour, double Scale, LogicalBounds TileBounds);
+
+    private sealed class GradientRasterCache
+    {
+        private readonly record struct Entry(RasterKey Key, DecodedRasterImage Image);
+
+        private readonly Dictionary<RasterKey, LinkedListNode<Entry>> _entries = new();
+        private readonly LinkedList<Entry> _recent = new();
+        private int _cachedPixels;
+
+        internal bool TryGet(RasterKey key, out DecodedRasterImage image)
+        {
+            if (!_entries.TryGetValue(key, out var node))
+            {
+                image = null!;
+                return false;
+            }
+
+            _recent.Remove(node);
+            _recent.AddFirst(node);
+            image = node.Value.Image;
+            return true;
+        }
+
+        internal void Add(RasterKey key, DecodedRasterImage image)
+        {
+            int pixelCount = image.Width * image.Height;
+
+            while (_cachedPixels + pixelCount > MaximumCachedPixels || _entries.Count >= MaximumCachedEntries)
+            {
+                Entry oldest = _recent.Last!.Value;
+
+                _cachedPixels -= oldest.Image.Width * oldest.Image.Height;
+                _entries.Remove(oldest.Key);
+                _recent.RemoveLast();
+            }
+
+            _entries.Add(key, _recent.AddFirst(new Entry(key, image)));
+            _cachedPixels += pixelCount;
+        }
+    }
 
     [Flags]
     internal enum RoundedCorners { None = 0, TopLeft = 1, TopRight = 2, BottomLeft = 4, BottomRight = 8, All = 15 }
@@ -200,23 +243,34 @@ internal static class GradientPainter
             !TryGetPixelCount(visibleBounds.Width, scale, out int visibleWidth) ||
             !TryGetPixelCount(visibleBounds.Height, scale, out int visibleHeight)) return;
 
+        // Keep tile boundaries fixed to the gradient as the viewport moves.
+        // A clipped first tile still starts at the first visible pixel.
+        bool smallGradient = anchor.Width * scale <= TileSize && anchor.Height * scale <= TileSize;
+        int insetX = smallGradient ? 0 : TileInset(visibleBounds.X - anchor.X, scale);
+        int insetY = smallGradient ? 0 : TileInset(visibleBounds.Y - anchor.Y, scale);
         GradientGeometry geometry = new(gradient, anchor);
-        bool cacheable = visibleWidth <= TileSize && visibleHeight <= TileSize;
         Span<double> leftEdges = stackalloc double[4];
         Span<double> rightEdges = stackalloc double[4];
-        for (long tileY = 0; tileY < visibleHeight; tileY += TileSize)
-        for (long tileX = 0; tileX < visibleWidth; tileX += TileSize)
+        for (long tileY = -insetY; tileY < visibleHeight; tileY += TileSize)
+        for (long tileX = -insetX; tileX < visibleWidth; tileX += TileSize)
         {
-            int tileWidth = (int)Math.Min(TileSize, visibleWidth - tileX);
-            int tileHeight = (int)Math.Min(TileSize, visibleHeight - tileY);
-            LogicalBounds destination = new(visibleBounds.X + tileX / scale,
-                visibleBounds.Y + tileY / scale, tileWidth / scale, tileHeight / scale);
+            long x = Math.Max(0, tileX);
+            long y = Math.Max(0, tileY);
+            int tileWidth = (int)(Math.Min(tileX + TileSize, visibleWidth) - x);
+            int tileHeight = (int)(Math.Min(tileY + TileSize, visibleHeight) - y);
+            LogicalBounds destination = new(visibleBounds.X + x / scale,
+                visibleBounds.Y + y / scale, tileWidth / scale, tileHeight / scale);
+
+            // Avoid evicting reusable tiles for a different strip on every scroll.
+            bool cacheable = smallGradient ||
+                (IsCompleteTile(tileX, tileWidth, anchor.Right - destination.Right, scale) &&
+                 IsCompleteTile(tileY, tileHeight, anchor.Bottom - destination.Bottom, scale));
             RasterKey key = default;
-            DecodedRasterImageCache<RasterKey>? cache = null;
+            GradientRasterCache? cache = null;
             if (cacheable)
             {
-                key = new RasterKey(gradient, anchor, contour, scale, visibleBounds, tileWidth, tileHeight);
-                cache = _rasterCache ??= new DecodedRasterImageCache<RasterKey>();
+                key = new RasterKey(gradient, anchor, contour, scale, destination.Intersect(visibleBounds));
+                cache = _rasterCache ??= new GradientRasterCache();
                 if (cache.TryGet(key, out DecodedRasterImage cachedImage))
                 {
                     context.DrawImage(cachedImage, destination);
@@ -227,9 +281,13 @@ internal static class GradientPainter
             byte[] pixels = new byte[checked(tileWidth * tileHeight * 4)];
             bool hasVisiblePixels = false;
 
+            // Divide once per pixel centre. Adding two rounded logical distances
+            // can move a sample across a hard colour stop when the clip changes.
+            double pixelX = destination.X * scale;
+            double pixelY = destination.Y * scale;
             for (int row = 0; row < tileHeight; row++)
             {
-                double sampleY = visibleBounds.Y + (tileY + row + .5) / scale;
+                double sampleY = (pixelY + (row + .5)) / scale;
                 int fullStart = 0;
                 int fullEnd = 0;
                 int edgeStart = 0;
@@ -239,7 +297,7 @@ internal static class GradientPainter
                 bool hasRoundedSpan = false;
                 if (contour.IsRounded)
                 {
-                    double rowTop = visibleBounds.Y + (tileY + row) / scale;
+                    double rowTop = (pixelY + row) / scale;
                     double rowBottom = rowTop + 1 / scale;
                     double topCurveEnd = contour.Bounds.Y +
                         Math.Max(contour.TopLeft.Vertical, contour.TopRight.Vertical);
@@ -280,8 +338,8 @@ internal static class GradientPainter
 
                 for (int column = 0; column < tileWidth; column++)
                 {
-                    double sampleX = visibleBounds.X + (tileX + column + .5) / scale;
-                    int devicePixelX = (int)tileX + column;
+                    double sampleX = (pixelX + (column + .5)) / scale;
+                    int devicePixelX = (int)x + column;
                     double coverage;
                     if (hasRoundedSpan)
                     {
@@ -315,6 +373,15 @@ internal static class GradientPainter
             context.DrawImage(image, destination);
         }
     }
+
+    private static int TileInset(double distance, double scale)
+    {
+        double offset = Math.Round(distance * scale) % TileSize;
+        return offset > 0 ? (int)offset : 0;
+    }
+
+    private static bool IsCompleteTile(long start, int length, double remaining, double scale) =>
+        start >= 0 && (length == TileSize || remaining * scale <= .5);
 
     private static bool TryGetVisibleHorizontalSpan(RoundedBoxContour contour, LogicalBounds visibleBounds,
         double sampleY, out double left, out double right)

@@ -1,9 +1,11 @@
 using System.Numerics;
 using System.Reflection;
+using System.Runtime.CompilerServices;
 using Gubb.Assets;
 using Gubb.Controls;
 using Gubb.Contracts.Hosting;
 using Gubb.Drawing;
+using Gubb.Hosting.Vulkan;
 using Gubb.Hosting.Win32;
 using Gubb.Layout;
 using Gubb.Platform.Win32;
@@ -401,6 +403,46 @@ public sealed class VulkanDrawingContextContractTests
 
     [Test]
     [Platform("Win")]
+    public void GdiClippedGroupUsesCoverageMaskAndRestoresTheDeviceContext()
+    {
+        using var surface = new GdiTextProofSurface("Arial", 12, FontWeight.Normal, 96, 40, 40);
+        const uint background = 0x00ff0000;
+        surface.FillPixels(0, 0, surface.Width, surface.Height, background);
+        using var renderer = new GdiRenderSession(0);
+        using GdiDrawingContext context = CreateGdiContourContext(surface, renderer, 96, 0, 0);
+        var contour = new ShapeContour([(0, 0), (20, 0), (0, 20)]);
+        var bounds = new LogicalBounds(0, 0, 24, 24);
+
+        context.DrawClippedGroup(bounds, contour, () =>
+        {
+            using var scope = context.BeginControl(bounds);
+            context.FillRectangle(new LogicalBounds(0, 0, 16, 16), new RgbaColor(0, 255, 0, 255));
+            context.FillRectangle(new LogicalBounds(8, 8, 16, 16), new RgbaColor(0, 0, 255, 255));
+        });
+
+        uint[] pixels = surface.ReadPixels();
+        Assert.That(pixels[5 * surface.Width + 5] & 0x00ffffff, Is.EqualTo(0x0000ff00),
+            "The interior side of the contour should show the first child.");
+        Assert.That(pixels[9 * surface.Width + 9] & 0x00ffffff, Is.EqualTo(0x000000ff),
+            "The overlapping children should keep the last child's colour away from the contour edge.");
+        uint edgePixel = pixels[10 * surface.Width + 9] & 0x00ffffff;
+        Assert.That((edgePixel >> 16) & 0xff, Is.InRange(126, 129),
+            "The partially covered edge should retain part of the red backdrop.");
+        Assert.That(edgePixel & 0xff, Is.InRange(126, 129),
+            "The partially covered edge should blend the last child's blue channel with the backdrop.");
+        Assert.That(edgePixel & 0x00ff00, Is.Zero, "The first control must not show through the second.");
+        Assert.That(pixels[20 * surface.Width + 20] & 0x00ffffff, Is.EqualTo(background),
+            "The exterior side of the contour should restore the coloured backdrop.");
+
+        using (context.BeginControl(new LogicalBounds(0, 0, 40, 40)))
+            context.FillRectangle(new LogicalBounds(26, 26, 4, 4), new RgbaColor(255, 255, 0, 255));
+        pixels = surface.ReadPixels();
+        Assert.That(pixels[27 * surface.Width + 27] & 0x00ffffff, Is.EqualTo(0x00ffff00),
+            "The clipped group must restore the previous device context clip.");
+    }
+
+    [Test]
+    [Platform("Win")]
     public void SharedRadialGradientKeepsFullAreaSamplingAndRasterisesOnlyVisibleTiles()
     {
         const uint opaqueFillPixel = 0x00204060;
@@ -471,6 +513,80 @@ public sealed class VulkanDrawingContextContractTests
             Assert.That(partialImage.Source.RgbaPixels.Slice(partialRowOffset, rowLength).ToArray(),
                 Is.EqualTo(wholeImage.Source.RgbaPixels.Slice(wholeRowOffset, rowLength).ToArray()),
                 $"Vulkan tile row {row} should preserve the whole-area gradient samples.");
+        }
+    }
+
+    [Test]
+    public void GradientHardStopKeepsTheSameColumnWhenTheClipMovesAcrossATile()
+    {
+        var bounds = new LogicalBounds(0, 0, 204, 4);
+        var red = new RgbaColor(255, 0, 0, 255);
+        var blue = new RgbaColor(0, 0, 255, 255);
+        var gradient = CssGradient.Linear(90, [new(0, red), new(.9, red), new(.9, blue), new(1, blue)]);
+
+        byte RedAtStop(LogicalBounds clip)
+        {
+            using var context = new VulkanDrawingContext(1.25, 0, 0, bounds);
+            using (context.BeginControl(bounds, clip))
+                GradientPainter.Draw(context, gradient, 0, 0, bounds.Width, bounds.Height, 0);
+
+            const int column = 229;
+            var tile = context.Operations.OfType<VulkanImageDraw>().Single(image =>
+                image.Bounds.X <= column && column < image.Bounds.X + image.Source.Width);
+            return tile.Source.RgbaPixels[(column - (int)tile.Bounds.X) * 4];
+        }
+
+        Assert.That(RedAtStop(bounds), Is.EqualTo(RedAtStop(new LogicalBounds(180, 0, 24, 4))));
+    }
+
+    [Test]
+    public void LargeGradientReusesStableTilesAcrossFractionalScaleScrollClips()
+    {
+        var anchor = new LogicalBounds(0, 0, 600, 322);
+        var gradient = new CssGradient(CssGradientKind.Ellipse, .25, .3,
+        [
+            new(0, new RgbaColor(255, 255, 255, 255)),
+            new(1, new RgbaColor(10, 40, 80, 255))
+        ]);
+
+        VulkanImageDraw[] Render(LogicalBounds viewport)
+        {
+            using var context = new VulkanDrawingContext(1.25, 0, 0, viewport);
+            using (context.BeginControl(anchor))
+                GradientPainter.Draw(context, gradient, 0, 0, anchor.Width, anchor.Height, 0);
+
+            return context.Operations.OfType<VulkanImageDraw>().ToArray();
+        }
+
+        VulkanImageDraw[] whole = Render(anchor);
+        VulkanImageDraw[] moved = Render(new LogicalBounds(100, 20, 500, 302));
+
+        // Pixel edges at 125% are (125, 25) to (750, 403), including the rounded final row.
+        Assert.That(moved.Sum(tile => tile.Source.Width * tile.Source.Height), Is.EqualTo(625 * 378));
+        Assert.That(moved.Any(tile => whole.Any(original =>
+            original.Bounds == tile.Bounds && ReferenceEquals(original.Source, tile.Source))), Is.True,
+            "Scrolling should reuse at least one fully visible tile.");
+
+        foreach (VulkanImageDraw tile in moved)
+        {
+            Assert.That(tile.Bounds.X, Is.GreaterThanOrEqualTo(125));
+            Assert.That(tile.Bounds.Y, Is.GreaterThanOrEqualTo(25));
+
+            VulkanImageDraw original = whole.Single(candidate =>
+                tile.Bounds.X >= candidate.Bounds.X && tile.Bounds.Y >= candidate.Bounds.Y &&
+                tile.Bounds.X + tile.Source.Width <= candidate.Bounds.X + candidate.Source.Width &&
+                tile.Bounds.Y + tile.Source.Height <= candidate.Bounds.Y + candidate.Source.Height);
+            int x = (int)(tile.Bounds.X - original.Bounds.X);
+            int y = (int)(tile.Bounds.Y - original.Bounds.Y);
+            int rowBytes = tile.Source.Width * 4;
+            for (int row = 0; row < tile.Source.Height; row++)
+            {
+                int offset = ((y + row) * original.Source.Width + x) * 4;
+                var expected = original.Source.RgbaPixels.Slice(offset, rowBytes);
+                var actual = tile.Source.RgbaPixels.Slice(row * rowBytes, rowBytes);
+                Assert.That(actual.SequenceEqual(expected), Is.True,
+                    $"Scrolled tile {tile.Bounds} differs from the full gradient at row {row}.");
+            }
         }
     }
 
@@ -822,6 +938,68 @@ public sealed class VulkanDrawingContextContractTests
     }
 
     [Test]
+    public void SessionOperationListShrinksSparseFramesAndReleasesRecordedPayloads()
+    {
+        var operations = new List<VulkanDrawOperation>();
+        RecordFills(operations, 100);
+        int grownCapacity = operations.Capacity;
+        Assert.That(grownCapacity, Is.GreaterThanOrEqualTo(100));
+        VulkanRenderSession.ClearRecordedOperations(operations);
+        Assert.That(operations.Capacity, Is.EqualTo(grownCapacity),
+            "A full frame keeps its backing array for the next frame.");
+
+        RecordFills(operations, 20);
+        Assert.That(operations.Capacity, Is.EqualTo(grownCapacity));
+        VulkanRenderSession.ClearRecordedOperations(operations);
+        Assert.That(operations, Is.Empty);
+        Assert.That(operations.Capacity, Is.Zero,
+            "A frame using at most one quarter of the retained capacity releases the oversized array.");
+
+        WeakReference imageReference = RecordImage(operations);
+        Assert.That(operations, Has.Count.EqualTo(1));
+        VulkanRenderSession.ClearRecordedOperations(operations);
+        CollectGarbage();
+        Assert.That(imageReference.IsAlive, Is.False,
+            "Clearing the live session list releases image payloads from the previous frame.");
+
+        RecordFills(operations, 5);
+        VulkanRenderSession.ClearRecordedOperations(operations, releaseStorage: true);
+        Assert.That(operations, Is.Empty);
+        Assert.That(operations.Capacity, Is.Zero,
+            "Retirement releases even a small backing array.");
+    }
+
+    private static void RecordFills(List<VulkanDrawOperation> operations, int count)
+    {
+        using var context = new VulkanDrawingContext(1, 0, 0,
+            new LogicalBounds(0, 0, 100, 100), null, operations);
+        using (context.BeginControl(new LogicalBounds(0, 0, 100, 100)))
+        {
+            for (int index = 0; index < count; index++)
+                context.FillRectangle(new LogicalBounds(index, 0, 1, 1), RgbColor.White);
+        }
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static WeakReference RecordImage(List<VulkanDrawOperation> operations)
+    {
+        var image = new DecodedRasterImage(1, 1, [1, 2, 3, 255]);
+        using var context = new VulkanDrawingContext(1, 0, 0,
+            new LogicalBounds(0, 0, 10, 10), null, operations);
+        using (context.BeginControl(new LogicalBounds(0, 0, 10, 10)))
+            context.DrawImage(image, new LogicalBounds(0, 0, 1, 1));
+        return new WeakReference(image);
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static void CollectGarbage()
+    {
+        GC.Collect();
+        GC.WaitForPendingFinalizers();
+        GC.Collect();
+    }
+
+    [Test]
     public void PreviewFrameTransformUsesPreviewOriginAndKeepsHostClip()
     {
         using var context = new VulkanDrawingContext(1, 0, 0, new LogicalBounds(0, 0, 500, 150));
@@ -924,6 +1102,45 @@ public sealed class VulkanDrawingContextContractTests
         Assert.That(projected, Is.EqualTo(new PixelBounds(118, 33, 40, 24)));
         Assert.That(VulkanPaintResources.GetProjectedClip(transformedFill),
             Is.EqualTo(new PixelBounds(6, 24, 160, 120)));
+    }
+
+    [Test]
+    public void CancellingTransformsShareTheirRestrictiveHostClipWithoutAffectingOrdinaryDraws()
+    {
+        using var context = new VulkanDrawingContext(1, 0, 0, new LogicalBounds(0, 0, 100, 100));
+        var layout = new PreparedTextLayout(10, 20, 10,
+            [new PreparedTextLine(8, [new PreparedGlyph('P', 8, 0, 0, 0)])]);
+
+        context.DrawTransformed(new LogicalBounds(0, 0, 100, 100), new DisplayTransform(2, 2, 0, 0),
+            new LogicalBounds(30, 30, 20, 20), outer =>
+            {
+                outer.DrawTransformed(new LogicalBounds(0, 0, 100, 100), new DisplayTransform(0.5, 0.5, 0, 0),
+                    new LogicalBounds(10, 10, 20, 20), inner =>
+                    {
+                        using (inner.BeginControl(new LogicalBounds(0, 0, 100, 100)))
+                        {
+                            inner.FillRectangle(new LogicalBounds(0, 0, 100, 100), RgbColor.White);
+                            inner.DrawPreparedText(layout, new RgbaColor(255, 255, 255, 255),
+                                new LogicalBounds(0, 0, 100, 100));
+                        }
+                    });
+            });
+
+        using (context.BeginControl(new LogicalBounds(0, 0, 100, 100)))
+            context.FillRectangle(new LogicalBounds(0, 0, 100, 100), RgbColor.White);
+
+        Assert.That(context.Operations, Has.Count.EqualTo(3));
+        VulkanFill transformedFill = (VulkanFill)context.Operations[0];
+        VulkanPreparedText transformedText = (VulkanPreparedText)context.Operations[1];
+        VulkanFill ordinaryFill = (VulkanFill)context.Operations[2];
+        Assert.That(transformedFill.ReplayTransform, Is.Not.Null);
+        Assert.That(transformedFill.ReplayTransform, Is.SameAs(transformedText.ReplayTransform));
+        Assert.That(transformedFill.DisplayTransform, Is.EqualTo(DisplayTransform.Identity));
+        Assert.That(VulkanPaintResources.GetProjectedClip(transformedFill), Is.EqualTo(new PixelBounds(30, 30, 20, 20)));
+        Assert.That(ordinaryFill.ReplayTransform, Is.Null);
+        Assert.That(ordinaryFill.DisplayTransform, Is.EqualTo(DisplayTransform.Identity));
+        Assert.That(VulkanPaintResources.GetProjectedClip(ordinaryFill),
+            Is.EqualTo(new PixelBounds(0, 0, 100, 100)));
     }
 
     [Test]

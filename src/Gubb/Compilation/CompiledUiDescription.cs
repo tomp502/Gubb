@@ -619,6 +619,7 @@ public sealed class CompiledUiRegistry
         "-gubb-splitter-grip-visible" => (CompiledValueKind.Boolean, typeof(bool)),
         "font-weight" => (CompiledValueKind.String, typeof(FontWeight)),
         "transform" => (CompiledValueKind.String, typeof(TransformList)),
+        "clip-path" => (CompiledValueKind.String, typeof(ClipShape)),
         "filter" or "backdrop-filter" => (CompiledValueKind.String, typeof(double?)),
         "line-height" => (CompiledValueKind.String, typeof(LineHeight)),
         "letter-spacing" => (CompiledValueKind.String, typeof(double?)),
@@ -1039,6 +1040,9 @@ public sealed class CompiledUiRegistry
         registry.RegisterProperty("image", "png-base64", CompiledValueKind.String,
             static (element, value) => ((Image)element).Source = CanonicalPngPayload.DecodeImage((string)value.Value!),
             static value => value.Kind == CompiledValueKind.String && value.Value is string payload && CanonicalPngPayload.IsValid(payload));
+        registry.RegisterProperty("image", "alt", CompiledValueKind.String,
+            static (_, _) => { },
+            static value => value.Kind == CompiledValueKind.String && value.Value is string);
         registry.RegisterKind<UiElement>("filebrowser", static () => throw new InvalidOperationException("The authored FileBrowser requires an ordinary hosted UiForm."));
         registry.RegisterBuiltInKind("timepicker", static () => new TimePicker(TimeOnly.MinValue));
         registry.RegisterProperty("timepicker", "selected-time", CompiledValueKind.String,
@@ -1354,6 +1358,12 @@ public sealed class CompiledUiRegistry
         registry.RegisterProperty("label", "icon-svg", CompiledValueKind.String,
             static (element, value) => ((Label)element).Icon = CanonicalSvgPayload.DecodeImage((string)value.Value!),
             static value => value.Kind == CompiledValueKind.String && value.Value is string);
+        registry.RegisterProperty("linklabel", "icon-png", CompiledValueKind.String,
+            static (element, value) => ((LinkLabel)element).Icon = CanonicalPngPayload.DecodeImage((string)value.Value!),
+            static value => value.Kind == CompiledValueKind.String && value.Value is string);
+        registry.RegisterProperty("linklabel", "icon-svg", CompiledValueKind.String,
+            static (element, value) => ((LinkLabel)element).Icon = CanonicalSvgPayload.DecodeImage((string)value.Value!),
+            static value => value.Kind == CompiledValueKind.String && value.Value is string);
         registry.RegisterProperty("checkbox", "is-tab-stop", CompiledValueKind.Boolean,
             static (e, v) => ((CheckBox)e).IsTabStop = (bool)v.Value!,
             static v => v.Kind == CompiledValueKind.Boolean && v.Value is bool);
@@ -1462,6 +1472,18 @@ public sealed class CompiledUiRegistry
                 catch (Exception error) when (error is FormatException or ArgumentException or OverflowException)
                 {
                     throw new InvalidDataException("The compiled transform value is invalid.", error);
+                }
+            });
+        registry.RegisterStyleProperty("clip-path", StyleProperties.ClipPath, CompiledValueKind.String,
+            static v =>
+            {
+                try
+                {
+                    return ClipShape.ParseCss((string)v.Value!);
+                }
+                catch (Exception error) when (error is FormatException or CssSelectedValueParser.CssMathLimitException)
+                {
+                    throw new InvalidDataException("The compiled clip-path value is invalid.", error);
                 }
             });
         registry.RegisterStyleProperty("filter", StyleProperties.FilterBlur, CompiledValueKind.String,
@@ -2058,7 +2080,8 @@ public sealed class CompiledUiRegistry
     private static LayoutInset ParseInsetValue(string value)
     {
         try { return CssSelectedValueParser.ParseInsetValue(value); }
-        catch (FormatException error) { throw new InvalidDataException("The inset value is unsupported.", error); }
+        catch (Exception error) when (error is FormatException or CssSelectedValueParser.CssMathLimitException)
+        { throw new InvalidDataException("The inset value is unsupported.", error); }
     }
 
     private static double? ParseAspectRatio(string value)

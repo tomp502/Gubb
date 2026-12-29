@@ -82,6 +82,63 @@ public sealed partial class CpuEditorRasterTests
     }
 
     [Test]
+    public void CpuClippedGroupMasksReplayedPixelsAtScaledNonzeroOrigin()
+    {
+        using var provider = new HarfBuzzFreeTypeTextProvider();
+        const int width = 12;
+        const int height = 12;
+        byte[] pixels = new byte[width * height * 4];
+        var context = new CpuDrawingContext(pixels, width, height, width * 4, provider,
+            scale: 2, offsetX: 1, offsetY: 1);
+        var bounds = new LogicalBounds(0, 0, 4, 4);
+        var triangle = new ShapeContour([(0, 0), (4, 0), (0, 4)]);
+
+        context.DrawClippedGroup(bounds, triangle, () =>
+        {
+            using (context.BeginControl(bounds))
+                context.FillRectangle(bounds, new RgbaColor(220, 40, 20, 255));
+        });
+
+        Assert.That(pixels[(5 * width + 5) * 4 + 3], Is.EqualTo(255),
+            "the pixel inside the scaled triangle keeps the replayed colour");
+        Assert.That(pixels[(6 * width + 6) * 4 + 3], Is.Zero,
+            "the pixel outside the scaled triangle is masked");
+        Assert.That(pixels[(1 * width + 1) * 4 + 3], Is.Zero,
+            "the nonzero drawing origin is preserved when mapping the contour");
+    }
+
+    [Test]
+    public void CpuClippedGroupCompositesFractionalMaskOverExistingPixels()
+    {
+        using var provider = new HarfBuzzFreeTypeTextProvider();
+        const int width = 4;
+        const int height = 1;
+        byte[] pixels = new byte[width * height * 4];
+        var context = new CpuDrawingContext(pixels, width, height, width * 4, provider);
+        var bounds = new LogicalBounds(0, 0, width, height);
+        var contour = new ShapeContour([(0.25, 0), (2.25, 0), (2.25, 1), (0.25, 1)]);
+        using (context.BeginControl(bounds))
+            context.FillRectangle(bounds, new RgbaColor(0, 0, 255, 255));
+
+        context.DrawClippedGroup(bounds, contour, () =>
+        {
+            using (context.BeginControl(bounds))
+                context.FillRectangle(bounds, new RgbaColor(0, 255, 0, 255));
+            using (context.BeginControl(bounds))
+                context.FillRectangle(bounds, new RgbaColor(255, 0, 0, 255));
+        });
+
+        // BGRA. Clipping each child separately would let the green control show through.
+        Assert.That(pixels, Is.EqualTo(new byte[]
+        {
+            64, 0, 191, 255,
+            0, 0, 255, 255,
+            191, 0, 64, 255,
+            255, 0, 0, 255
+        }));
+    }
+
+    [Test]
     public void CpuTransformMapsSignedScaleAndTranslationWithinDestinationClip()
     {
         using var provider = new HarfBuzzFreeTypeTextProvider();

@@ -109,7 +109,7 @@ public sealed class HtmlBindingPlanConformanceTests
             <div id="line" gubb-model="Shop.Line">
               <input id="count" type="number" min="1" bind-value="Count">
               <label id="amount" bind-class.late="IsLate" bind-text="Total"></label>
-              <img id="photo" bind-source-path="Photo">
+              <img id="photo" bind-source-path="Photo" alt="Product photo">
               <button id="edit" bind-command="EditCommand" bind-command-parameter="$item">Edit</button>
               <button id="remove" bind-command="$parent.RemoveCommand" bind-command-parameter="Key">Remove</button>
             </div>
@@ -120,6 +120,9 @@ public sealed class HtmlBindingPlanConformanceTests
         string contents = System.Text.Encoding.UTF8.GetString(bytes);
         Assert.That(contents, Does.Not.Contain("private/path").And.Not.Contain("BindIntegerOwned"));
         var (description, data) = CardBuildData.Read(new MemoryStream(bytes));
+        var photo = description.Nodes.Single(node => node.Id == "photo");
+        var alternative = photo.Properties.Single(property => property.Key == "alt");
+        Assert.That(alternative.Value.Value, Is.EqualTo("Product photo"));
         Assert.That(data!.BindingClass, Is.EqualTo("Shop.LineView"));
         var imported = data.Validate(description, "Items/Line.gubb", null);
         Assert.That(imported.Declarations, Is.EqualTo(plan!.Declarations.Select(item => item with { File = "Line.html" })));

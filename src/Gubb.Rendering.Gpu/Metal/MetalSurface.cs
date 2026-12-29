@@ -159,12 +159,20 @@ internal sealed unsafe class MetalSurface : IGpuSurface
         }
         fragment float4 fragmentLayer(LayerOut i [[stage_in]], constant LayerPass& d [[buffer(0)]],
             texture2d<float> source [[texture(0)]], texture2d<float> original [[texture(1)]],
-            texture2d<float> backdrop [[texture(2)]]) {
+            texture2d<float> backdrop [[texture(2)]], texture2d<float> coverageMask [[texture(3)]]) {
             float2 p = i.position.xy;
             if (p.x < d.clip.x || p.y < d.clip.y || p.x >= d.clip.x + d.clip.z ||
                 p.y >= d.clip.y + d.clip.w || layerOutsideRoundedClip(p, d)) discard_fragment();
             float2 centre = i.uv * d.viewport.zw - 0.5;
-            if (d.effect.x == 0) return layerSample(source, centre, d.viewport.zw, false) * saturate(d.effect.y);
+            if (d.effect.x == 0) {
+                float4 foreground = layerSample(source, centre, d.viewport.zw, false);
+                if (d.effect.z > 0.5) {
+                    uint2 size = uint2(d.viewport.zw);
+                    uint2 texel = min(uint2(i.uv * d.viewport.zw), size - 1u);
+                    foreground *= coverageMask.read(texel).r;
+                }
+                return foreground * saturate(d.effect.y);
+            }
             if (d.effect.x == 3) {
                 float4 before = layerSample(original, centre, d.viewport.zw, false);
                 float4 fore = layerSample(source, centre, d.viewport.zw, false);
@@ -435,21 +443,36 @@ internal sealed unsafe class MetalSurface : IGpuSurface
     }
 
     public void DrawLayer(in GpuLayerPass pass, IGpuLayer source, IGpuLayer? original = null,
-        IGpuLayer? backdrop = null)
+        IGpuLayer? backdrop = null, ReadOnlyMemory<byte>? coverageMask = null)
     {
         VerifyDrawing();
         MetalLayer sourceLayer = RequireLayer(source);
         MetalLayer? originalLayer = original is null ? null : RequireLayer(original);
         MetalLayer? backdropLayer = backdrop is null ? null : RequireLayer(backdrop);
-        GpuLayerPass constants = pass;
-        SendVoid(_encoder, "setRenderPipelineState:", pass.Effect.X == 0 ? _layerBlendPipeline : _layerPipeline);
-        SendVoid(_encoder, "setVertexBytes:length:atIndex:", &constants, (nuint)sizeof(GpuLayerPass), (nuint)0);
-        SendVoid(_encoder, "setFragmentBytes:length:atIndex:", &constants, (nuint)sizeof(GpuLayerPass), (nuint)0);
-        SendVoid(_encoder, "setFragmentTexture:atIndex:", sourceLayer.Texture, (nuint)0);
-        SendVoid(_encoder, "setFragmentTexture:atIndex:", originalLayer?.Texture ?? sourceLayer.Texture, (nuint)1);
-        SendVoid(_encoder, "setFragmentTexture:atIndex:", backdropLayer?.Texture ?? sourceLayer.Texture, (nuint)2);
-        SendVoid(_encoder, "drawPrimitives:vertexStart:vertexCount:", (nuint)PrimitiveTypeTriangle, (nuint)0, (nuint)6);
-        SendVoid(_encoder, "setRenderPipelineState:", _pipeline);
+        nint maskTexture = 0;
+        try
+        {
+            if (coverageMask is { } mask)
+            {
+                if (mask.Length != checked(sourceLayer.Width * sourceLayer.Height))
+                    throw new ArgumentException("A layer coverage mask must match the source layer dimensions.", nameof(coverageMask));
+                maskTexture = CreateTexture(sourceLayer.Width, sourceLayer.Height, mask.Span, true);
+            }
+            GpuLayerPass constants = pass;
+            SendVoid(_encoder, "setRenderPipelineState:", pass.Effect.X == 0 ? _layerBlendPipeline : _layerPipeline);
+            SendVoid(_encoder, "setVertexBytes:length:atIndex:", &constants, (nuint)sizeof(GpuLayerPass), (nuint)0);
+            SendVoid(_encoder, "setFragmentBytes:length:atIndex:", &constants, (nuint)sizeof(GpuLayerPass), (nuint)0);
+            SendVoid(_encoder, "setFragmentTexture:atIndex:", sourceLayer.Texture, (nuint)0);
+            SendVoid(_encoder, "setFragmentTexture:atIndex:", originalLayer?.Texture ?? sourceLayer.Texture, (nuint)1);
+            SendVoid(_encoder, "setFragmentTexture:atIndex:", backdropLayer?.Texture ?? sourceLayer.Texture, (nuint)2);
+            SendVoid(_encoder, "setFragmentTexture:atIndex:", maskTexture != 0 ? maskTexture : sourceLayer.Texture, (nuint)3);
+            SendVoid(_encoder, "drawPrimitives:vertexStart:vertexCount:", (nuint)PrimitiveTypeTriangle, (nuint)0, (nuint)6);
+            SendVoid(_encoder, "setRenderPipelineState:", _pipeline);
+        }
+        finally
+        {
+            Release(maskTexture);
+        }
     }
 
     public void Draw(in GpuDrawParameters draw, GlyphBitmap? glyph, DecodedRasterImage? image)

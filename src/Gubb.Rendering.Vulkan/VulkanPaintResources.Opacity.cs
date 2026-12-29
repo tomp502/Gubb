@@ -13,6 +13,8 @@ internal sealed unsafe partial class VulkanPaintResources
     private Pipeline _recordingPremultipliedRectanglePipeline;
     private Pipeline _recordingBlurPipeline;
     private Pipeline _recordingBackdropGroupPipeline;
+    private Pipeline _recordingShapeClipPipeline;
+    private PipelineLayout _recordingShapeClipPipelineLayout;
 
     internal sealed class VulkanOpacityTarget
     {
@@ -27,6 +29,9 @@ internal sealed unsafe partial class VulkanPaintResources
         internal DescriptorSet DescriptorSet;
         internal DescriptorPool BackdropDescriptorPool;
         internal DescriptorSet BackdropDescriptorSet;
+        internal bool IsShapeMask;
+        internal Silk.NET.Vulkan.Buffer MaskStaging;
+        internal DeviceMemory MaskStagingMemory;
     }
 
     internal void PrepareOpacityTargets(IReadOnlyList<VulkanOpacityGroupPlan.Group> groups, Format format)
@@ -57,6 +62,20 @@ internal sealed unsafe partial class VulkanPaintResources
                 _opacityTargets.Add(target);
                 CreateOpacityImage(target, format);
                 group.Target = target;
+
+                if (group.ShapeClip is { } shape)
+                {
+                    var maskTarget = new VulkanOpacityTarget
+                    {
+                        Bounds = target.Bounds,
+                        Opacity = 1,
+                        Extent = target.Extent,
+                        IsShapeMask = true
+                    };
+                    _opacityTargets.Add(maskTarget);
+                    CreateShapeMask(maskTarget, shape);
+                    group.ShapeMaskTarget = maskTarget;
+                }
 
                 VulkanBlurGroupBegin? blur = group.Blur;
                 if (blur is not null && blur.FilterX > 0)
@@ -92,13 +111,15 @@ internal sealed unsafe partial class VulkanPaintResources
                 VulkanOpacityTarget target = _opacityTargets[index];
                 VulkanRenderer.Check(_vk.BindImageMemory(_device, target.Image, _opacityMemory, layout.Offsets[index]),
                     "bind opacity group image memory");
-                CreateOpacityView(target, format);
-                CreateOpacityFramebuffer(target);
+                CreateOpacityView(target, target.IsShapeMask ? Format.R8Unorm : format);
+                if (!target.IsShapeMask) CreateOpacityFramebuffer(target);
                 CreateOpacityDescriptor(target);
             }
             foreach (VulkanOpacityGroupPlan.Group group in groups)
+            {
                 if (group.BackdropTarget is { } backdropTarget)
                     CreateBackdropCompositeDescriptor(group, backdropTarget);
+            }
         }
         catch
         {
@@ -191,17 +212,22 @@ internal sealed unsafe partial class VulkanPaintResources
     internal void RecordOpacityComposite(VulkanOpacityGroupPlan.Group group)
     {
         VulkanOpacityTarget target = group.CompositeTarget;
-        if (!SetClip(group.VisibleBounds, out _)) return;
+        PixelBounds visible = group.VisibleBounds;
+        if (!SetClip(visible, out _)) return;
         RoundedBoxContour? previousRoundedClip = _activeRoundedClip;
         _activeRoundedClip = null;
         try
         {
-            _vk.CmdBindPipeline(_recordingCommandBuffer, PipelineBindPoint.Graphics, _recordingPremultipliedRectanglePipeline);
-            DescriptorSet set = target.DescriptorSet;
+            VulkanOpacityTarget? mask = group.ShapeMaskTarget;
+            Pipeline pipeline = mask is null ? _recordingPremultipliedRectanglePipeline : _recordingShapeClipPipeline;
+            PipelineLayout layout = mask is null ? _recordingPipelineLayout : _recordingShapeClipPipelineLayout;
+            DescriptorSet* sets = stackalloc DescriptorSet[2] { target.DescriptorSet, mask?.DescriptorSet ?? default };
+
+            _vk.CmdBindPipeline(_recordingCommandBuffer, PipelineBindPoint.Graphics, pipeline);
             _vk.CmdBindDescriptorSets(_recordingCommandBuffer, PipelineBindPoint.Graphics,
-                _recordingPipelineLayout, 0, 1, &set, 0, null);
-            DrawQuad(target.Bounds, new Vector4(1, 1, 1, target.Opacity), new Vector4(0, 0, 1, 1), true,
-                modeOverride: 3);
+                layout, 0, mask is null ? 1u : 2u, sets, 0, null);
+            DrawQuad(target.Bounds, new Vector4(1, 1, 1, target.Opacity),
+                new Vector4(0, 0, 1, 1), true, modeOverride: 3, pipelineLayout: layout);
         }
         finally
         {
@@ -336,7 +362,8 @@ internal sealed unsafe partial class VulkanPaintResources
             ArrayLayers = 1,
             Samples = SampleCountFlags.Count1Bit,
             Tiling = ImageTiling.Optimal,
-            Usage = ImageUsageFlags.ColorAttachmentBit | ImageUsageFlags.SampledBit,
+            Usage = ImageUsageFlags.SampledBit | (target.IsShapeMask
+                ? ImageUsageFlags.TransferDstBit : ImageUsageFlags.ColorAttachmentBit),
             SharingMode = SharingMode.Exclusive,
             InitialLayout = ImageLayout.Undefined
         };
@@ -345,6 +372,36 @@ internal sealed unsafe partial class VulkanPaintResources
         target.Image = image;
         _vk.GetImageMemoryRequirements(_device, image, out MemoryRequirements requirements);
         target.MemoryRequirements = requirements;
+    }
+
+    private void CreateShapeMask(VulkanOpacityTarget target, ShapeContour shape)
+    {
+        int width = checked((int)target.Extent.Width);
+        int height = checked((int)target.Extent.Height);
+        ReadOnlyMemory<byte> coverage = shape.GetCoverageMask(checked((int)target.Bounds.X),
+            checked((int)target.Bounds.Y), width, height);
+
+        CreateOpacityImage(target, Format.R8Unorm);
+        var staging = new BufferCreateInfo
+        {
+            SType = StructureType.BufferCreateInfo,
+            Size = (ulong)coverage.Length,
+            Usage = BufferUsageFlags.TransferSrcBit,
+            SharingMode = SharingMode.Exclusive
+        };
+        VulkanRenderer.Check(_vk.CreateBuffer(_device, &staging, null, out Silk.NET.Vulkan.Buffer buffer),
+            "create shape coverage staging buffer");
+        target.MaskStaging = buffer;
+        _vk.GetBufferMemoryRequirements(_device, target.MaskStaging, out MemoryRequirements stagingMemory);
+        target.MaskStagingMemory = AllocateMemory(stagingMemory,
+            MemoryPropertyFlags.HostVisibleBit | MemoryPropertyFlags.HostCoherentBit);
+        VulkanRenderer.Check(_vk.BindBufferMemory(_device, target.MaskStaging, target.MaskStagingMemory, 0),
+            "bind shape coverage staging memory");
+        void* mapped;
+        VulkanRenderer.Check(_vk.MapMemory(_device, target.MaskStagingMemory, 0, (ulong)coverage.Length, 0, &mapped),
+            "map shape coverage staging memory");
+        try { coverage.Span.CopyTo(new Span<byte>(mapped, coverage.Length)); }
+        finally { _vk.UnmapMemory(_device, target.MaskStagingMemory); }
     }
 
     private void CreateOpacityView(VulkanOpacityTarget target, Format format)
@@ -479,6 +536,8 @@ internal sealed unsafe partial class VulkanPaintResources
 
     private void DestroyOpacityTarget(VulkanOpacityTarget target)
     {
+        if (target.MaskStaging.Handle != 0) _vk.DestroyBuffer(_device, target.MaskStaging, null);
+        if (target.MaskStagingMemory.Handle != 0) _vk.FreeMemory(_device, target.MaskStagingMemory, null);
         if (target.DescriptorPool.Handle != 0) _vk.DestroyDescriptorPool(_device, target.DescriptorPool, null);
         if (target.Framebuffer.Handle != 0) _vk.DestroyFramebuffer(_device, target.Framebuffer, null);
         if (target.View.Handle != 0) _vk.DestroyImageView(_device, target.View, null);

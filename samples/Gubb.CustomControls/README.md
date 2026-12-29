@@ -7,8 +7,8 @@ add a popup to an existing control. This library supplies examples to
 [![Independent Rating and component controls](../../docs/assets/screenshots/69-independent-controls.png)](../../docs/assets/screenshots/69-independent-controls.png)
 
 Run the [component layout](../SearchField.Consumer/ComponentLayoutForm.html)
-from the repository root. Use the .NET 10 SDK, `glslc` on `PATH` or via
-`VULKAN_SDK`, and a Windows or Wayland desktop with Vulkan.
+from the repository root. Use the .NET 10 SDK and a Windows or Wayland
+desktop with Vulkan. Vulkan runs need a working driver.
 
 ```sh
 dotnet run --project samples/SearchField.Consumer -- --component-layout

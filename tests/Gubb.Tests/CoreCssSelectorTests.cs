@@ -96,6 +96,35 @@ public sealed class CoreCssSelectorTests
     }
 
     [Test]
+    public void Final_ancestor_search_matches_without_allocating()
+    {
+        const string source = ".histogram .row > div";
+        Selector authored = Selector.Parse(source);
+        Selector compiled = Selector.FromCompiledParts(source, authored.ExportCompiledParts());
+
+        var root = Element("section", "histogram");
+        var wrapper = Element("section");
+        var row = Element("div", "row");
+        var target = Element("div");
+        row.AddChild(target);
+        wrapper.AddChild(row);
+        root.AddChild(wrapper);
+
+        foreach (Selector selector in new[] { authored, compiled })
+        {
+            Assert.That(selector.TryMatch(target, out _), Is.True);
+
+            long before = GC.GetAllocatedBytesForCurrentThread();
+            bool matched = selector.TryMatch(target, out var specificity);
+            long bytes = GC.GetAllocatedBytesForCurrentThread() - before;
+
+            Assert.That(matched, Is.True);
+            Assert.That(specificity, Is.EqualTo(new Specificity(0, 2, 1)));
+            Assert.That(bytes, Is.Zero);
+        }
+    }
+
+    [Test]
     public void FocusVisible_matches_only_the_focus_visible_state_and_has_pseudo_class_specificity()
     {
         var target = Element("button", "action");

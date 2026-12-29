@@ -24,11 +24,23 @@ internal sealed partial class CpuDrawingContext
             return;
         }
 
-        LogicalBounds destination = ToPixels(bounds).Intersect(_viewportClip);
-        if (!TryGetPixelRectangle(destination, out PixelRectangle rectangle)) return;
-        byte[] layer = new byte[checked(rectangle.Width * rectangle.Height * 4)];
-        ReplayIntoLayer(layer, rectangle, replay);
+        if (!TryReplayIntoGroupLayer(bounds, replay, out byte[] layer, out PixelRectangle rectangle)) return;
         Composite(layer, rectangle, opacity);
+    }
+
+    public void DrawClippedGroup(LogicalBounds bounds, ShapeContour contour, Action replay)
+    {
+        VerifyAccess();
+        ArgumentNullException.ThrowIfNull(contour);
+        ArgumentNullException.ThrowIfNull(replay);
+        if (_insideControl)
+            throw new InvalidOperationException("Clipped groups must wrap complete control replays.");
+        if (bounds.Width <= 0 || bounds.Height <= 0) return;
+
+        if (!TryReplayIntoGroupLayer(bounds, replay, out byte[] layer, out PixelRectangle rectangle)) return;
+
+        ShapeContour pixelContour = contour.Map(_scale, _scale, _offsetX * _scale, _offsetY * _scale);
+        Composite(layer, rectangle, 1, pixelContour);
     }
 
     public void DrawBlurGroup(BlurGroup group, Action<IControlDrawingContext> replay)
@@ -225,6 +237,21 @@ internal sealed partial class CpuDrawingContext
         }
     }
 
+    private bool TryReplayIntoGroupLayer(LogicalBounds bounds, Action replay, out byte[] layer,
+        out PixelRectangle rectangle)
+    {
+        LogicalBounds destination = ToPixels(bounds).Intersect(_viewportClip);
+        if (!TryGetPixelRectangle(destination, out rectangle))
+        {
+            layer = [];
+            return false;
+        }
+
+        layer = new byte[checked(rectangle.Width * rectangle.Height * 4)];
+        ReplayIntoLayer(layer, rectangle, replay);
+        return true;
+    }
+
     private void ApplyBackdropBlur(byte[] targetPixels, PixelRectangle destination, BlurGroup group,
         byte[] capturedBackdrop)
     {
@@ -298,20 +325,27 @@ internal sealed partial class CpuDrawingContext
         return TryGetPixelRectangle(ToPixels(visibleBounds).Intersect(_viewportClip), out rectangle);
     }
 
-    private void Composite(byte[] source, PixelRectangle rectangle, double opacity)
+    private void Composite(byte[] source, PixelRectangle rectangle, double opacity, ShapeContour? contour = null)
     {
         Span<byte> destination = _pixels.Span;
-        for (int y = 0; y < rectangle.Height; y++)
+        ReadOnlySpan<byte> mask = contour is null ? [] : contour.GetCoverageMask(
+            rectangle.X, rectangle.Y, rectangle.Width, rectangle.Height).Span;
+
+        for (int row = 0; row < rectangle.Height; row++)
         {
-            int pixelY = rectangle.Y + y;
+            int pixelY = rectangle.Y + row;
             if (!TryGetRoundedRowSpans(pixelY, rectangle.X, rectangle.X + rectangle.Width,
                     out RoundedRowSpans spans)) continue;
+
             for (int x = 0; x < rectangle.Width; x++)
             {
+                int pixel = row * rectangle.Width + x;
                 double coverage = spans.Coverage(rectangle.X + x);
+                if (!mask.IsEmpty) coverage *= mask[pixel] / 255d;
                 if (coverage <= 0) continue;
+
                 double sourceOpacity = opacity * coverage;
-                int from = (y * rectangle.Width + x) * 4;
+                int from = pixel * 4;
                 int to = pixelY * _stride + (rectangle.X + x) * 4;
                 int alpha = (int)Math.Round(source[from + 3] * sourceOpacity);
                 int inverse = 255 - alpha;

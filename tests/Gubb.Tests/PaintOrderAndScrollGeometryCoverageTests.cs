@@ -84,6 +84,89 @@ public sealed class PositionedPaintAndHitOrderCoverageTests
     }
 
     [Test]
+    public void AConcaveClipKeepsBothSidesAndLeavesTheCentreOpen()
+    {
+        var contour = new ShapeContour([(0, 0), (10, 0), (10, 10), (7, 10), (7, 3), (3, 3), (3, 10), (0, 10)]);
+        ReadOnlyMemory<byte> row = contour.GetCoverageMask(1, 5, 8, 1);
+        Assert.That(row.ToArray(), Is.EqualTo(new byte[] { 255, 255, 0, 0, 0, 0, 255, 255 }));
+        Assert.That(contour.Contains(5, 5), Is.False);
+        Assert.That(contour.Contains(5, 2), Is.True);
+    }
+
+    [Test]
+    public void ShapeCoverageMaskAntialiasesDiagonalAndFractionalEdgesAndCachesArea()
+    {
+        var diagonal = new ShapeContour([(0, 0), (4, 0), (0, 4)]);
+        ReadOnlyMemory<byte> coverage = diagonal.GetCoverageMask(0, 0, 4, 4);
+
+        Assert.That(coverage.Length, Is.EqualTo(16));
+        Assert.That(coverage.Span[0], Is.EqualTo(255));
+        Assert.That(coverage.Span[3], Is.EqualTo(128));
+        Assert.That(coverage.Span[15], Is.Zero);
+        Assert.That(diagonal.GetCoverageMask(0, 0, 4, 4).Equals(coverage), Is.True);
+        ShapeContour mapped = diagonal.Map(1.25, 1.25, 0.25, 0.5);
+        ReadOnlyMemory<byte> scaled = mapped.GetCoverageMask(0, 0, 6, 6);
+        Assert.That(scaled.Span[0], Is.EqualTo(96));
+        Assert.That(diagonal.Map(1.25, 1.25, 0.25, 0.5).GetCoverageMask(0, 0, 6, 6), Is.EqualTo(scaled));
+
+        var fractional = new ShapeContour([(0.25, 0), (1.25, 0), (1.25, 1), (0.25, 1)]);
+        ReadOnlyMemory<byte> clipped = fractional.GetCoverageMask(1, 0, 1, 1);
+        Assert.That(clipped.Span[0], Is.EqualTo(64));
+    }
+
+    [Test]
+    public void ShapeCannotSampleAnEmptyBackdropInsteadOfTheContentBehindIt()
+    {
+        using var root = new UiRoot();
+        UiElement panel = Block(80, 50);
+        panel.LocalStyle.Set(StyleProperties.ClipPath, ClipShape.ParseCss(
+            "shape(from 0 0, line to 100% 0, line to 0 100%, close)"));
+        panel.LocalStyle.Set(StyleProperties.BackdropFilterBlur, 4);
+        root.AddChild(panel);
+
+        var error = Assert.Throws<LayoutValidationException>(() => Layout(root, 100, 60));
+        Assert.That(error!.Message, Does.Contain("shape clip and backdrop blur"));
+    }
+
+    [Test]
+    public void ACurvedParentClipsItsTranslatedButtonAndLetsClicksThroughTheCutout()
+    {
+        using var root = new UiRoot();
+        root.SetThemeStyleSheets([]);
+        Button behind = PositionedButton("behind", 0);
+        UiElement panel = Block(80, 50);
+        panel.LocalStyle.Set(LayoutProperties.Position, PositionMode.Relative);
+        panel.LocalStyle.Set(LayoutProperties.ZIndex, 1);
+        panel.LocalStyle.Set(StyleProperties.Transform,
+            new TransformList(TransformOperation.Translate(TransformLength.Pixels(10), TransformLength.Pixels(0))));
+        panel.LocalStyle.Set(StyleProperties.ClipPath, ClipShape.ParseCss(
+            "shape(from 0 0, line to 50% 0, curve to 50% 100% with 75% 0 / 75% 100%, line to 0 100%, close)"));
+        Button front = PositionedButton("front", 0);
+        panel.AddChild(front);
+        root.AddChild(behind);
+        root.AddChild(panel);
+        using var coordinator = Coordinator(root, 100, 60);
+        coordinator.SetKeyboardFocus(true);
+        var clicks = new List<string>();
+        behind.Click += (_, _) => clicks.Add("behind");
+        front.Click += (_, _) => clicks.Add("front");
+
+        // At the midpoint the cubic reaches x = 55, then the panel translates by 10.
+        coordinator.PointerPressed(63, 25);
+        coordinator.PointerReleased(63, 25);
+        coordinator.PointerPressed(67, 25);
+        coordinator.PointerReleased(67, 25);
+        Assert.That(clicks, Is.EqualTo(new[] { "front", "behind" }));
+
+        using ControlFrame frame = coordinator.Capture();
+        ShapeContour contour = frame.DrawOrder.SelectMany(entry => entry.OpacityGroups ?? [])
+            .First(group => group.Owner == panel).Shape!;
+        ReadOnlySpan<byte> row = contour.GetCoverageMask(0, 25, 100, 1).Span;
+        Assert.That(row[63], Is.EqualTo(255));
+        Assert.That(row[67], Is.Zero);
+    }
+
+    [Test]
     public void PointerActivationUsesTopmostPositionedControlFromPaintOrder()
     {
         var root = new UiRoot(); root.SetThemeStyleSheets([]);
@@ -101,6 +184,36 @@ public sealed class PositionedPaintAndHitOrderCoverageTests
 
         Assert.That(lowerClicks, Is.Zero);
         Assert.That(upperClicks, Is.EqualTo(1));
+    }
+
+    [TestCase(false)]
+    [TestCase(true)]
+    public void WheelAndPreviewFollowLiveTransformsOnAnOpacityGroupOrItsRoot(bool transformRoot)
+    {
+        using var root = new UiRoot();
+        root.SetThemeStyleSheets([]);
+        root.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        UiElement panel = Block(30, 30);
+        panel.LocalStyle.Set(StyleProperties.Opacity, 0.5);
+        root.AddChild(panel);
+        using var coordinator = Coordinator(root, 100, 60);
+        UiElement owner = transformRoot ? root : panel;
+        int received = 0;
+        panel.PointerWheel += (_, _) => received++;
+
+        coordinator.PointerWheelDistance(50, 10, 0, -6);
+        Assert.That(received, Is.Zero);
+
+        owner.LocalStyle.Set(StyleProperties.Transform, TransformList.ParseCss("translate(40px, 0px)"));
+        coordinator.PointerWheelDistance(50, 10, 0, -6);
+        Assert.That(received, Is.EqualTo(1));
+        var viewport = new LogicalBounds(0, 0, 100, 60);
+        Assert.That(coordinator.TryHitTestPreviewElement(50, 10, viewport, out UiElement? hit), Is.True);
+        Assert.That(hit, Is.SameAs(panel));
+
+        owner.LocalStyle.Clear(StyleProperties.Transform);
+        coordinator.PointerWheelDistance(50, 10, 0, -6);
+        Assert.That(received, Is.EqualTo(1));
     }
 
     [Test]
@@ -174,6 +287,41 @@ public sealed class PositionedPaintAndHitOrderCoverageTests
 
         Assert.That(externalClicks, Is.EqualTo(1));
         Assert.That(nestedClicks, Is.EqualTo(1));
+    }
+
+    [Test]
+    public void BlockCaptureSharesOpacityGroupsWithinNestedBoundaries()
+    {
+        using var root = new UiRoot();
+        root.SetThemeStyleSheets([]);
+
+        UiElement outer = Block(90, 55);
+        outer.LocalStyle.Set(StyleProperties.Opacity, 0.8);
+        UiElement inner = Block(70, 40);
+        inner.LocalStyle.Set(StyleProperties.Opacity, 0.6);
+        Button first = PositionedButton("first", 0);
+        Button second = PositionedButton("second", 0);
+        Button outerSibling = PositionedButton("outer-sibling", 0);
+        inner.AddChild(first);
+        inner.AddChild(second);
+        outer.AddChild(inner);
+        outer.AddChild(outerSibling);
+        root.AddChild(outer);
+        using var coordinator = Coordinator(root, 100, 60);
+
+        using ControlFrame frame = coordinator.Capture();
+        IReadOnlyList<CapturedOpacityGroup> GroupsFor(string caption) => frame.DrawOrder
+            .Where(entry => entry.Drawing is ButtonDrawing drawing && drawing.Caption == caption)
+            .Select(entry => entry.OpacityGroups!)
+            .Single();
+
+        IReadOnlyList<CapturedOpacityGroup> firstGroups = GroupsFor("first");
+        IReadOnlyList<CapturedOpacityGroup> secondGroups = GroupsFor("second");
+        IReadOnlyList<CapturedOpacityGroup> outerSiblingGroups = GroupsFor("outer-sibling");
+
+        Assert.That(firstGroups, Is.SameAs(secondGroups));
+        Assert.That(firstGroups.Select(group => group.Owner), Is.EqualTo(new UiElement[] { outer, inner }));
+        Assert.That(outerSiblingGroups.Select(group => group.Owner), Is.EqualTo(new UiElement[] { outer }));
     }
 
     [Test]
@@ -601,7 +749,8 @@ public sealed class PositionedPaintAndHitOrderCoverageTests
         int overflowContentIndex = frame.DrawOrder.Select((entry, index) => (entry, index))
             .Single(item => ReferenceEquals(item.entry.Origin, overflowingButton) && item.entry.Drawing is ButtonDrawing).index;
         int siblingBackgroundIndex = frame.DrawOrder.Select((entry, index) => (entry, index))
-            .Single(item => item.entry.Bounds == siblingBounds && item.entry.Decoration?.Background is not null).index;
+            .Single(item => item.entry.Bounds == siblingBounds &&
+                item.entry.Decoration?.Background == new RgbaColor(210, 220, 230, 255)).index;
         Assert.That(overflowContentIndex, Is.LessThan(siblingBackgroundIndex));
 
         int overflowClicks = 0;
@@ -693,6 +842,152 @@ public sealed class PositionedPaintAndHitOrderCoverageTests
 public sealed class ScrollSnapshotGeometryCoverageTests
 {
     [Test]
+    public void ScrollCandidateMatchesFullLayoutAndKeepsTheSourceSnapshotUsable()
+    {
+        var root = new UiRoot();
+        UiElement header = Block(100, 20);
+        header.LocalStyle.Set(LayoutProperties.OverflowX, OverflowMode.Clip);
+        header.LocalStyle.Set(LayoutProperties.OverflowY, OverflowMode.Clip);
+        var viewport = Block(100, 40);
+        viewport.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Auto);
+        viewport.LocalStyle.Set(LayoutProperties.OverflowY, OverflowMode.Auto);
+        UiElement content = Block(100, 0);
+        content.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Auto);
+        UiElement first = Block(100, 30);
+        UiElement second = Block(100, 30);
+        UiElement third = Block(100, 30);
+        third.LocalStyle.Set(StyleProperties.ClipPath, ClipShape.ParseCss(
+            "shape(from 0 0, line to 50% 0, curve to 50% 100% with 75% 0 / 75% 100%, line to 0 100%, close)"));
+        var button = new Button("Prepared label");
+        button.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        button.LocalStyle.Set(LayoutProperties.Position, PositionMode.Absolute);
+        button.LocalStyle.Set(LayoutProperties.Left, LayoutInset.Pixels(0));
+        button.LocalStyle.Set(LayoutProperties.Top, LayoutInset.Pixels(0));
+        button.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(100));
+        button.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(30));
+        content.AddChild(first);
+        content.AddChild(second);
+        content.AddChild(third);
+        viewport.AddChild(content);
+        root.AddChild(header);
+        root.AddChild(viewport);
+        root.AddChild(button);
+        BlockLayoutResult original = FullLayout(root, 100, 60);
+        Assert.That(original.TryGetDisplayBounds(third, out LayoutBox originalThird), Is.True);
+        PreparedTextLayout originalText = new(12, 80, 16, Array.Empty<PreparedTextLine>());
+        original.ApplyPreparedText([(button, originalText)]);
+        original.CommitScrollState();
+        viewport.ScrollTo(0, 50);
+
+        Assert.That(original.TryScroll(viewport, out BlockLayoutResult scrolled), Is.True);
+        Assert.That(scrolled.TryGetPreparedText(button, out PreparedTextLayout copiedText), Is.True);
+        Assert.That(copiedText, Is.SameAs(originalText));
+        PreparedTextLayout updatedText = new(12, 90, 16, Array.Empty<PreparedTextLine>());
+        scrolled.ApplyPreparedText([(button, updatedText)]);
+        Assert.That(original.TryGetPreparedText(button, out PreparedTextLayout retainedText), Is.True);
+        Assert.That(retainedText, Is.SameAs(originalText));
+        BlockLayoutResult full = FullLayout(root, 100, 60);
+
+        Assert.That(scrolled.TryGetClip(header, out LogicalBounds headerClip), Is.True);
+        Assert.That(full.TryGetClip(header, out LogicalBounds fullHeaderClip), Is.True);
+        Assert.That(headerClip, Is.EqualTo(fullHeaderClip));
+        Assert.That(scrolled.TryGetDisplayBounds(third, out LayoutBox scrolledThird), Is.True);
+        Assert.That(full.TryGetDisplayBounds(third, out LayoutBox fullThird), Is.True);
+        Assert.That(scrolledThird, Is.EqualTo(fullThird));
+
+        // A retained scroll must move the mask and its hit area together.
+        var scrolledMask = scrolled.GetShapeContour(third)!.GetCoverageMask(0, 20, 100, 40);
+        var fullMask = full.GetShapeContour(third)!.GetCoverageMask(0, 20, 100, 40);
+        Assert.That(scrolledMask.ToArray(), Is.EqualTo(fullMask.ToArray()));
+        Assert.That(scrolled.IsInsideShapeClips(third, 65, 45), Is.True);
+        Assert.That(scrolled.IsInsideShapeClips(third, 72, 45), Is.False);
+
+        Assert.That(scrolled.TryGetClip(third, out LogicalBounds thirdClip), Is.True);
+        Assert.That(full.TryGetClip(third, out LogicalBounds fullThirdClip), Is.True);
+        Assert.That(thirdClip, Is.EqualTo(fullThirdClip));
+        Assert.That(scrolled.TryGetScrollState(viewport, out var scrolledState), Is.True);
+        Assert.That(scrolledState.OffsetY, Is.EqualTo(50));
+        Assert.That(thirdClip.Height, Is.GreaterThan(0));
+        Assert.That(scrolled.TryGetClip(first, out LogicalBounds firstClip), Is.True);
+        Assert.That(full.TryGetClip(first, out LogicalBounds fullFirstClip), Is.True);
+        Assert.That(firstClip, Is.EqualTo(fullFirstClip));
+        Assert.That(scrolled.TryGetDisplayBounds(header, out LayoutBox scrolledHeader), Is.True);
+        Assert.That(full.TryGetDisplayBounds(header, out LayoutBox fullHeader), Is.True);
+        Assert.That(scrolledHeader, Is.EqualTo(fullHeader));
+        Assert.That(scrolled.PaintOrder.Select(EntryGeometry), Is.EqualTo(full.PaintOrder.Select(EntryGeometry)));
+
+        Assert.That(original.TryGetDisplayBounds(third, out LayoutBox retainedThird), Is.True);
+        Assert.That(retainedThird, Is.EqualTo(originalThird));
+        Assert.That(original.TryGetClip(third, out LogicalBounds originalThirdClip), Is.True);
+        Assert.That(originalThirdClip.Height, Is.Zero);
+        Assert.That(original.TryGetClip(first, out LogicalBounds originalFirstClip), Is.True);
+        Assert.That(originalFirstClip, Is.Not.EqualTo(firstClip));
+
+        viewport.ScrollTo(0, 0);
+        Assert.That(scrolled.TryScroll(viewport, out BlockLayoutResult returned), Is.True);
+        BlockLayoutResult returnedFull = FullLayout(root, 100, 60);
+        Assert.That(returned.TryGetDisplayBounds(third, out LayoutBox returnedThird), Is.True);
+        Assert.That(returnedFull.TryGetDisplayBounds(third, out LayoutBox returnedFullThird), Is.True);
+        Assert.That(returnedThird, Is.EqualTo(returnedFullThird));
+
+        // Removing an earlier paint owner shifts the remaining entries in this snapshot only.
+        Assert.That(returned.TryGetProjectedAncestorClip(third, out LogicalBounds beforeRemoval), Is.True);
+        Assert.That(original.TryGetProjectedAncestorClip(content, out LogicalBounds contentClip), Is.True);
+        root.RemoveChild(header);
+        header.Dispose();
+        returned.GetCurrentPaintOrder(root);
+        Assert.That(returned.TryGetProjectedAncestorClip(third, out LogicalBounds afterRemoval), Is.True);
+        Assert.That(afterRemoval, Is.EqualTo(beforeRemoval));
+        Assert.That(original.TryGetProjectedAncestorClip(content, out LogicalBounds retainedClip), Is.True);
+        Assert.That(retainedClip, Is.EqualTo(contentClip));
+    }
+
+    [Test]
+    public void ScrollCandidateRebuildsNestedHorizontalAndVerticalClipOwners()
+    {
+        var root = new UiRoot();
+        var outer = Block(100, 40);
+        outer.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Auto);
+        outer.LocalStyle.Set(LayoutProperties.OverflowY, OverflowMode.Auto);
+        UiElement outerContent = Block(100, 0);
+        outerContent.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Auto);
+        var inner = Block(100, 25);
+        inner.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Auto);
+        inner.LocalStyle.Set(LayoutProperties.OverflowX, OverflowMode.Auto);
+        inner.LocalStyle.Set(LayoutProperties.OverflowY, OverflowMode.Auto);
+        UiElement wide = Block(160, 0);
+        inner.AddChild(wide);
+        UiElement spacer = Block(100, 30);
+        outerContent.AddChild(inner);
+        outerContent.AddChild(spacer);
+        outer.AddChild(outerContent);
+        root.AddChild(outer);
+
+        BlockLayoutResult original = FullLayout(root, 100, 40);
+        original.CommitScrollState();
+        inner.ScrollTo(30, 0);
+        Assert.That(original.TryScroll(inner, out BlockLayoutResult horizontal), Is.True);
+        inner.LocalStyle.Set(StyleProperties.Opacity, 0.5);
+        new StyleResolver().Update(root);
+        horizontal.GetCurrentPaintOrder(root);
+        outer.ScrollTo(0, 10);
+
+        Assert.That(horizontal.TryScroll(outer, out BlockLayoutResult nested), Is.True);
+        BlockLayoutResult full = FullLayout(root, 100, 40);
+
+        Assert.That(nested.TryGetDisplayBounds(wide, out LayoutBox nestedWide), Is.True);
+        Assert.That(full.TryGetDisplayBounds(wide, out LayoutBox fullWide), Is.True);
+        Assert.That(nestedWide, Is.EqualTo(fullWide));
+        Assert.That(nested.TryGetClip(wide, out LogicalBounds nestedClip), Is.True);
+        Assert.That(full.TryGetClip(wide, out LogicalBounds fullClip), Is.True);
+        Assert.That(nestedClip, Is.EqualTo(fullClip));
+        Assert.That(nested.TryGetDisplayBounds(spacer, out LayoutBox nestedSpacer), Is.True);
+        Assert.That(full.TryGetDisplayBounds(spacer, out LayoutBox fullSpacer), Is.True);
+        Assert.That(nestedSpacer, Is.EqualTo(fullSpacer));
+        Assert.That(nested.PaintOrder.Select(EntryGeometry), Is.EqualTo(full.PaintOrder.Select(EntryGeometry)));
+    }
+
+    [Test]
     public void ScrolledSnapshotKeepsLogicalBoundsAndPublishesTranslatedDisplayBoundsAndClip()
     {
         var root = new UiRoot(); root.SetThemeStyleSheets([]);
@@ -753,6 +1048,16 @@ public sealed class ScrollSnapshotGeometryCoverageTests
         if (height > 0) element.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(height));
         return element;
     }
+
+    private static BlockLayoutResult FullLayout(UiRoot root, double width, double height)
+    {
+        new StyleResolver().Update(root);
+        return BlockLayout.Calculate(root, new LogicalBounds(0, 0, width, height));
+    }
+
+    private static (UiElement Owner, UiElement? Element, LogicalBounds Bounds, LogicalBounds Clip,
+        bool DecorationOnly, bool ContentOnly) EntryGeometry(LayoutPaintEntry entry) =>
+        (entry.Owner, entry.Element, entry.Bounds, entry.Clip, entry.DecorationOnly, entry.ContentOnly);
 }
 
 [TestFixture]

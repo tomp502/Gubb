@@ -197,6 +197,7 @@ public class UiElement : UiNode
         Control? focusedControl, UiElement? physicalOwner, object? physicalToken) => null;
     internal virtual void ClearLayoutCandidateAdjustment(object token) { }
     internal virtual bool PrepareLayout(Control? focusedControl, long focusedAttachment, bool allowStyleReuse) => false;
+    internal virtual bool CanReuseSettledScrollLayout(Control? focusedControl, long focusedAttachment) => false;
     internal virtual bool HasPendingLayoutStyleReuse => false;
     internal virtual bool AllowsAllocatedViewportHeight(UiElement child) => false;
     internal virtual bool TryGetAllocatedLength(StyleProperty<LayoutLength> property, out LayoutLength value)
@@ -964,7 +965,7 @@ public class UiElement : UiNode
         next = Math.Clamp(next, 0, Math.Max(0, _scrollExtentY - _scrollViewportHeight));
         if (next == _candidateScrollOffsetY) return;
         _candidateScrollOffsetY = next;
-        NotifyChanged(UiChangeKind.Layout);
+        NotifyChanged(UiChangeKind.Layout | UiChangeKind.ScrollOffsetRequest);
     }
 
     private void SetTwoAxisScrollOffsets(bool hasX, double nextX, bool hasY, double nextY)
@@ -981,7 +982,7 @@ public class UiElement : UiNode
             _pendingHorizontalScrollOffsetToken = null;
         }
         if (changedY) _candidateScrollOffsetY = nextY;
-        NotifyChanged(UiChangeKind.Layout);
+        NotifyChanged(UiChangeKind.Layout | UiChangeKind.ScrollOffsetRequest);
     }
 
     internal bool HasCommittedAutoOverflow => _committedOverflowX == OverflowMode.Auto || _committedOverflowY == OverflowMode.Auto;

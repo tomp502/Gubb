@@ -141,7 +141,7 @@ internal sealed unsafe class Direct3D12Device : IDisposable
 
     internal void DrawLayer(Direct3D12Layer source, Direct3D12Layer? original, Direct3D12Layer? backdrop,
         in Gubb.Rendering.Gpu.GpuLayerPass pass, nint pipeline, nint rootSignature,
-        nint descriptorHeap, uint descriptorIncrement, uint descriptorIndex)
+        nint descriptorHeap, uint descriptorIncrement, uint descriptorIndex, ulong coverageAddress)
     {
         VerifyRecording();
         source.VerifyOwner(this);
@@ -173,6 +173,8 @@ internal sealed unsafe class Direct3D12Device : IDisposable
         table.Pointer += (ulong)descriptorIndex * descriptorIncrement;
         ((delegate* unmanaged[Stdcall]<nint, uint, GpuDescriptorHandle, void>)VTable(_commands, 32))(
             _commands, 1, table);
+        ((delegate* unmanaged[Stdcall]<nint, uint, ulong, void>)VTable(_commands, 40))(
+            _commands, 2, coverageAddress);
         ((delegate* unmanaged[Stdcall]<nint, uint, void>)VTable(_commands, 20))(_commands, 4);
         ((delegate* unmanaged[Stdcall]<nint, uint, uint, uint, uint, void>)VTable(_commands, 12))(
             _commands, 6, 1, 0, 0);

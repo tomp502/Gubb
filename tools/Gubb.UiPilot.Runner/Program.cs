@@ -1,5 +1,4 @@
 using System.Text.Json;
-using Microsoft.Win32;
 using Gubb.Playground.Shared;
 using Gubb.UiPilot;
 using Gubb.UiPilot.Protocol;
@@ -527,6 +526,7 @@ else if (OperatingSystem.IsLinux() && !sharedDesignerCase)
         run = async token =>
         {
             GubbTestReceipt receipt = await GubbTest.RunAsync(runnerArguments[2], RunCalculatorThemeAsync, options, token);
+            VerifyCalculatorStartup(receipt);
             if (receipt.Window is not { Host: "Wayland", Handle: 0, Renderer: "Vulkan" } window ||
                 childArguments.Contains("--frame", StringComparer.Ordinal) &&
                 !window.Frame.StartsWith("Gubb-drawn", StringComparison.Ordinal))
@@ -548,13 +548,12 @@ else if (OperatingSystem.IsLinux() && !sharedDesignerCase)
                 if (geometry.Host != "Wayland" ||
                     !geometry.Frame.StartsWith("Gubb-drawn", StringComparison.Ordinal) || geometry.Handle != 0 ||
                     geometry.Renderer != "Vulkan" || geometry.ProcessId == 0 ||
-                    geometry.ThemeAppearance is not ("Light" or "Dark"))
-                    throw new InvalidOperationException($"Expected the authenticated Wayland Calculator's current Light or Dark appearance; observed host={geometry.Host}, frame={geometry.Frame}, renderer={geometry.Renderer}, handle={geometry.Handle}, appearance={geometry.ThemeAppearance ?? "unreported"}.");
+                    geometry.ThemeAppearance != "Dark")
+                    throw new InvalidOperationException($"Expected the authenticated Wayland Calculator's Gubb Vivid dark appearance; observed host={geometry.Host}, frame={geometry.Frame}, renderer={geometry.Renderer}, handle={geometry.Handle}, appearance={geometry.ThemeAppearance ?? "unreported"}.");
                 initialGeometry = geometry;
-                int pressesToXp = geometry.ThemeAppearance == "Light" ? 3 : 2;
-                await CalculatorXpCaptionCase.RunAsync(app, pressesToXp, caseToken,
-                    requireXpCaptionGeometry: true);
+                await CalculatorXpCaptionCase.RunAsync(app, caseToken, requireXpCaptionGeometry: true);
             }, options, token);
+            VerifyCalculatorStartup(receipt);
             GubbTestStep? close = receipt.Steps.LastOrDefault(step => step.Action == "physically activate Gubb-drawn Close button");
             if (receipt.Outcome != "passed" || receipt.Window is not { Host: "Wayland", Handle: 0, Renderer: "Vulkan" } window ||
                 !window.Frame.StartsWith("Gubb-drawn", StringComparison.Ordinal) ||
@@ -1051,18 +1050,18 @@ else if (runnerArguments is [_, "--app", var executable])
         var options = new GubbTestOptions { Arguments = childArguments, AllowInitialCaptionClick = true };
         run = async token =>
         {
-            bool expectedLight = ReadCalculatorLightPreference();
             GubbTestWindowGeometry? initialGeometry = null;
             GubbTestReceipt receipt = await GubbTest.RunAsync(executable, async (app, caseToken) =>
             {
                 var window = app.MainWindow;
                 GubbTestWindowGeometry geometry = await window.ReadGeometryAsync(caseToken);
-                if (geometry.Host != "Win32" || geometry.Frame != "Gubb-drawn" || geometry.Renderer != expectedRenderer || geometry.Handle == 0)
-                    throw new InvalidOperationException($"Expected Win32/Gubb-drawn Calculator on {expectedRenderer}; observed host={geometry.Host}, frame={geometry.Frame}, renderer={geometry.Renderer}.");
+                if (geometry.Host != "Win32" || geometry.Frame != "Gubb-drawn" || geometry.Renderer != expectedRenderer ||
+                    geometry.Handle == 0 || geometry.ThemeAppearance != "Dark")
+                    throw new InvalidOperationException($"Expected Win32/Gubb-drawn Calculator in Gubb Vivid's dark appearance on {expectedRenderer}; observed host={geometry.Host}, frame={geometry.Frame}, renderer={geometry.Renderer}, appearance={geometry.ThemeAppearance ?? "unreported"}.");
                 initialGeometry = geometry;
-                await CalculatorXpCaptionCase.RunAsync(app, expectedLight ? 3 : 2, caseToken);
+                await CalculatorXpCaptionCase.RunAsync(app, caseToken);
             }, options, token);
-            VerifyCalculatorStartup(receipt, expectedLight);
+            VerifyCalculatorStartup(receipt);
             GubbTestStep? close = receipt.Steps.LastOrDefault(step => step.Action == "physically activate Gubb-drawn Close button");
             if (receipt.Outcome != "passed" || receipt.Window is not { Host: "Win32", Frame: "Gubb-drawn" } observed ||
                 observed.Renderer != expectedRenderer || observed.Id != initialGeometry?.Id || observed.Handle != initialGeometry?.Handle ||
@@ -1083,15 +1082,15 @@ else if (runnerArguments is [_, "--app", var executable])
         var options = new GubbTestOptions { Arguments = childArguments, AllowInitialCaptionClick = true };
         run = async token =>
         {
-            bool expectedLight = ReadCalculatorLightPreference();
             GubbTestReceipt receipt = await GubbTest.RunAsync(executable, async (app, caseToken) =>
             {
                 GubbTestWindowGeometry geometry = await app.MainWindow.ReadGeometryAsync(caseToken);
-                if (geometry.Host != "Win32" || geometry.Frame != "Gubb-drawn" || geometry.Renderer != expectedRenderer || geometry.Handle == 0)
-                    throw new InvalidOperationException($"Expected Win32/Gubb-drawn Calculator on {expectedRenderer}; observed host={geometry.Host}, frame={geometry.Frame}, renderer={geometry.Renderer}.");
+                if (geometry.Host != "Win32" || geometry.Frame != "Gubb-drawn" || geometry.Renderer != expectedRenderer ||
+                    geometry.Handle == 0 || geometry.ThemeAppearance != "Dark")
+                    throw new InvalidOperationException($"Expected Win32/Gubb-drawn Calculator in Gubb Vivid's dark appearance on {expectedRenderer}; observed host={geometry.Host}, frame={geometry.Frame}, renderer={geometry.Renderer}, appearance={geometry.ThemeAppearance ?? "unreported"}.");
                 await RunCalculatorThemeAsync(app, caseToken);
             }, options, token);
-            VerifyCalculatorStartup(receipt, expectedLight);
+            VerifyCalculatorStartup(receipt);
             return receipt;
         };
     }
@@ -1497,6 +1496,7 @@ static async Task RunCalculatorThemeAsync(GubbTestApp app, CancellationToken tok
 
     await display.ExpectTextAsync("0", token);
     await digit1.ClickAsync(token);
+    await display.ExpectTextAsync("1", token);
     await digit2.ClickAsync(token);
     await display.ExpectTextAsync("12", token);
     await add.ClickAsync(token);
@@ -1515,8 +1515,8 @@ static async Task RunCalculatorThemeAsync(GubbTestApp app, CancellationToken tok
     await equals.ClickAsync(token);
     await display.ExpectTextAsync("19", token);
 
-    // Five F6 presses return to the startup composition.
-    for (int i = 0; i < 4; i++)
+    // Six F6 presses return to Gubb Vivid after the first move to Gubb Light.
+    for (int i = 0; i < 5; i++)
     {
         await window.PressAsync(GubbTestKey.F6, token);
         await display.ExpectTextAsync("19", token);
@@ -1639,38 +1639,16 @@ static string GetCalculatorRenderer(string[] arguments)
     return index >= 0 && arguments[index + 1] == "gdi" ? "GDI" : "Vulkan";
 }
 
-static bool ReadCalculatorLightPreference()
-{
-    if (!OperatingSystem.IsWindows())
-        throw new PlatformNotSupportedException("Calculator startup preference validation is qualified for Win32 only.");
-    const string subKey = @"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize";
-    const string valueName = "AppsUseLightTheme";
-    try
-    {
-        using RegistryKey? key = Registry.CurrentUser.OpenSubKey(subKey, writable: false);
-        if (key is null || !key.GetValueNames().Contains(valueName, StringComparer.OrdinalIgnoreCase) ||
-            key.GetValueKind(valueName) != RegistryValueKind.DWord ||
-            key.GetValue(valueName, null, RegistryValueOptions.DoNotExpandEnvironmentNames) is not int value || value is not (0 or 1))
-            throw new InvalidOperationException("AppsUseLightTheme must be a readable DWORD with value 0 or 1 before Calculator can be launched.");
-        return value == 1;
-    }
-    catch (Exception error) when (error is IOException or UnauthorizedAccessException or System.Security.SecurityException)
-    {
-        throw new InvalidOperationException("AppsUseLightTheme could not be read before Calculator launch; refusing to guess the startup theme.", error);
-    }
-}
-
-static void VerifyCalculatorStartup(GubbTestReceipt receipt, bool expectedLight)
+static void VerifyCalculatorStartup(GubbTestReceipt receipt)
 {
     try
     {
-        bool actualLight = ReadCalculatorLightPreference();
-        string expected = expectedLight ? "Calculator starting theme: Gubb Light" : "Calculator starting theme: Gubb Dark";
+        const string expected = "Calculator starting theme: Gubb Vivid";
         string[] diagnostics = receipt.StandardOutput.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries)
             .Where(line => line.StartsWith("Calculator starting theme:", StringComparison.Ordinal)).ToArray();
-        if (actualLight == expectedLight && diagnostics.Length == 1 && diagnostics[0] == expected)
+        if (diagnostics.Length == 1 && diagnostics[0] == expected)
             return;
-        throw new InvalidDataException($"Calculator startup theme did not match the stable AppsUseLightTheme preference. Expected one '{expected}' diagnostic; observed {diagnostics.Length} startup diagnostic(s), preference stable={actualLight == expectedLight}.");
+        throw new InvalidDataException($"Calculator did not report its Gubb Vivid startup theme. Expected one '{expected}' diagnostic; observed {diagnostics.Length} startup diagnostic(s).");
     }
     catch (Exception error)
     {

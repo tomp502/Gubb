@@ -76,6 +76,105 @@ public sealed class HtmlDocumentWrapperConformanceTests
     }
 
     [Test]
+    public void Description_metadata_and_image_alt_are_accepted_and_alt_survives_compiled_round_trip()
+    {
+        string source = $"""
+            <!doctype html>
+            <html>
+            <head>
+              <meta charset="utf-8">
+              <meta name="description" content="Search description">
+              <meta name="viewport" content="width=device-width,initial-scale=1">
+            </head>
+            <body><div>
+              <img id="picture" src="data:image/png;base64,{RetainedPickerAndLayoutConformanceTests.OnePixelPng}" alt="A &amp; B">
+              <img id="decoration" src="data:image/png;base64,{RetainedPickerAndLayoutConformanceTests.OnePixelPng}" alt="">
+            </div></body>
+            </html>
+            """;
+
+        CompiledUiDescription description = RoundTrip(HtmlUiCompiler.Compile(source, "description.html"));
+        var alternatives = description.Nodes.Where(node => node.Kind == "image")
+            .Select(node => node.Properties.Single(property => property.Key == "alt").Value.Value);
+
+        Assert.That(alternatives, Is.EqualTo(new[] { "A & B", "" }));
+        using PreparedUi prepared = CompiledUiLoader.Prepare(description);
+        Assert.That(prepared.Instance.Find<Image>("picture")!.Source, Is.Not.Null);
+    }
+
+    [TestCase("<meta name=\"description\" content=\"one\"><meta name=\"description\" content=\"two\">", "at most one description")]
+    [TestCase("<meta name=\"keywords\" content=\"one\">", "Only viewport and description")]
+    [TestCase("<meta name=\"description\" content=\"one\" charset=\"utf-8\">", "charset")]
+    public void Document_wrapper_rejects_duplicate_or_unrelated_description_metadata(string metadata, string diagnostic)
+    {
+        string source = $"<!doctype html><html><head>{metadata}</head><body><div></div></body></html>";
+
+        HtmlCompilationException error = Assert.Throws<HtmlCompilationException>(() => HtmlUiCompiler.Compile(source, "metadata.html"))!;
+
+        Assert.That(error.Message, Does.Contain(diagnostic));
+    }
+
+    [Test]
+    public void Text_decoration_none_clears_idle_and_pressed_link_underlines()
+    {
+        const string source = """
+            <style>a { text-decoration: none; }</style>
+            <div><a href="https://example.test/">Example</a></div>
+            """;
+        CompiledUiDescription description = RoundTrip(HtmlUiCompiler.Compile(source));
+        var rules = description.Rules.Single().Declarations;
+        Assert.That(rules.Select(rule => (rule.Key, rule.Value.Value)), Is.EquivalentTo(new[]
+        {
+            ("-gubb-link-label-idle-underline-thickness", (object)0d),
+            ("-gubb-link-label-pressed-underline-thickness", (object)0d)
+        }));
+    }
+
+    [Test]
+    public void Unsupported_text_decoration_still_reports_a_diagnostic()
+    {
+        const string source = """
+            <style>a { text-decoration: underline; }</style>
+            <div><a href="https://example.test/">Example</a></div>
+            """;
+        Assert.That(() => HtmlUiCompiler.Compile(source), Throws.TypeOf<HtmlCompilationException>());
+    }
+
+    [Test]
+    public void Anchors_and_stock_link_labels_keep_their_tags_and_click_destinations()
+    {
+        const string source = """
+            <div>
+              <a href="#target">Jump</a>
+              <a href="https://example.test/docs">Docs</a>
+              <gubb-link-label id="help" on-click="show.help">Help</gubb-link-label>
+              <label id="target">Target</label>
+            </div>
+            """;
+        CompiledUiDescription description = RoundTrip(HtmlUiCompiler.Compile(source));
+        var keys = description.Nodes.Where(node => node.Kind == "linklabel")
+            .Select(node => node.Events.Single().HandlerKey);
+        Assert.That(keys, Is.EqualTo(new[] { "#target", "https://example.test/docs", "show.help" }));
+
+        using PreparedUi prepared = CompiledUiLoader.Prepare(description,
+            keys.ToDictionary(key => key, _ => new EventHandler((_, _) => Assert.Fail("Unexpected activation"))));
+        var links = prepared.Instance.Children.OfType<LinkLabel>().Select(link => (link.Tag, link.Text));
+        Assert.That(links, Is.EqualTo(new[] { ("a", "Jump"), ("a", "Docs"), ("gubb-link-label", "Help") }));
+    }
+
+    [TestCase("<a href=\"#private\">Private</a><div gubb-instance=\"true\"><div id=\"private\"></div></div>")]
+    [TestCase("<a>Missing href</a>")]
+    [TestCase("<a href=\"javascript:alert(1)\">Script</a>")]
+    [TestCase("<a href=\"mailto:test@example.test\">Mail</a>")]
+    [TestCase("<a href=\"#missing\">Unknown id</a>")]
+    [TestCase("<a href=\"#target\"><span>Child</span></a>")]
+    public void Anchors_reject_missing_or_unsupported_href_values_and_child_markup(string anchor)
+    {
+        HtmlCompilationException error = Assert.Throws<HtmlCompilationException>(() => HtmlUiCompiler.Compile($"<div>{anchor}<label id=\"target\">Target</label></div>"))!;
+        Assert.That(error.Message, Does.Contain("href").Or.Contain("decoded text only").Or.Contain("Anchor target"));
+    }
+
+    [Test]
     public void Missing_required_div_root_reports_the_root_diagnostic_at_non_div_body_child()
     {
         const string source = """

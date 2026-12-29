@@ -20,7 +20,7 @@ internal interface IGpuSurface : IDisposable
     // Copies a destination-sized rectangle from the current target at source-local (x, y) to destination (0, 0).
     void CopyTarget(IGpuLayer destination, int x, int y);
     void DrawLayer(in GpuLayerPass pass, IGpuLayer source, IGpuLayer? original = null,
-        IGpuLayer? backdrop = null);
+        IGpuLayer? backdrop = null, ReadOnlyMemory<byte>? coverageMask = null);
     Task<TestingSurfacePixels> CaptureSurfacePixelsAsync(CancellationToken token) =>
         throw new NotSupportedException("The current renderer does not expose native surface pixels.");
 }

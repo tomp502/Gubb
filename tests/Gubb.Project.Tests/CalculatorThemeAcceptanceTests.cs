@@ -22,7 +22,8 @@ public sealed class CalculatorThemeAcceptanceTests
     [
         ("GubbLight", SuppliedThemes.GubbLight), ("GubbDark", SuppliedThemes.GubbDark),
         ("WindowsXpBlue", SuppliedThemes.WindowsXpBlue),
-        ("Windows7", SuppliedThemes.Windows7)
+        ("Windows7", SuppliedThemes.Windows7),
+        ("Gubb Vivid", SuppliedThemes.GubbVivid)
     ];
 
     [TestCase("html", "Light")]
@@ -33,61 +34,55 @@ public sealed class CalculatorThemeAcceptanceTests
     [TestCase("xaml", "Dark")]
     [TestCase("qt", "Light")]
     [TestCase("qt", "Dark")]
-    public void Calculator_startup_follows_system_appearance_and_keeps_label_and_button_text_readable(string ui, string appearance)
+    public void Calculator_starts_in_Gubb_Vivid_regardless_of_system_appearance(string ui, string appearance)
     {
         using var fixture = CalculatorFixture.Open(ui, appearance == "Dark" ? UiSystemAppearance.Dark : UiSystemAppearance.Light);
-        StyleSheet expected = appearance == "Dark" ? SuppliedThemes.GubbDark : SuppliedThemes.GubbLight;
         Assert.That(fixture.Root.ThemeStyleSheets, Has.Count.EqualTo(1));
-        Assert.That(fixture.Root.ThemeStyleSheets[0], Is.SameAs(expected), "The default context must select the OS appearance at first window open.");
+        Assert.That(fixture.Root.ThemeStyleSheets[0], Is.SameAs(SuppliedThemes.GubbVivid));
+        Assert.That(fixture.Root.StyleSheets, Has.Count.EqualTo(1));
         AssertReadable(fixture.Root, fixture.Display, fixture.Buttons, 420, 500, fixture.Window, fixture.Captures);
     }
 
-    [TestCase("html", "Light")]
-    [TestCase("html", "Dark")]
-    [TestCase("csharp", "Light")]
-    [TestCase("csharp", "Dark")]
-    [TestCase("xaml", "Light")]
-    [TestCase("xaml", "Dark")]
-    [TestCase("qt", "Light")]
-    [TestCase("qt", "Dark")]
-    public void Registered_F6_cycles_all_five_appearances_and_preserves_the_live_calculation(string ui, string appearance)
+    [TestCase("html")]
+    [TestCase("csharp")]
+    [TestCase("xaml")]
+    [TestCase("qt")]
+    public void Registered_F6_cycles_all_six_appearances_and_preserves_the_live_calculation(string ui)
     {
-        using var fixture = CalculatorFixture.Open(ui, appearance == "Dark" ? UiSystemAppearance.Dark : UiSystemAppearance.Light);
-        bool dark = appearance == "Dark";
-        StyleSheet[] themes = dark
-            ? [SuppliedThemes.GubbDark, SuppliedThemes.WindowsXpBlue, SuppliedThemes.Windows7,
-                SuppliedThemes.GubbLight, SuppliedThemes.GubbDark]
-            : [SuppliedThemes.GubbDark, SuppliedThemes.GubbDark, SuppliedThemes.WindowsXpBlue,
-                SuppliedThemes.Windows7, SuppliedThemes.GubbLight];
-        int[] indices = dark ? [2, 3, 4, 0, 1] : [1, 2, 3, 4, 0];
-        bool[] instrument = dark ? [true, false, false, false, false] : [false, true, false, false, false];
+        using var fixture = CalculatorFixture.Open(ui, UiSystemAppearance.Light);
+        (StyleSheet Theme, StyleSheet? Overlay)[] cycle =
+        [
+            (SuppliedThemes.GubbLight, null),
+            (SuppliedThemes.GubbDark, null),
+            (SuppliedThemes.GubbDark, fixture.InstrumentStyleSheet),
+            (SuppliedThemes.WindowsXpBlue, null),
+            (SuppliedThemes.Windows7, null),
+            (SuppliedThemes.GubbVivid, null)
+        ];
         Button[] originalButtons = fixture.Buttons.ToArray();
         foreach (char digit in "12") Assert.That(fixture.Window.DispatchCharacterShortcut(digit, UiKeyModifiers.None, repeat: false), Is.True);
         Assert.That(fixture.Window.DispatchCharacterShortcut('+', UiKeyModifiers.None, repeat: false), Is.True);
         Assert.That(fixture.Display.Text, Is.EqualTo("12"));
 
-        for (int stop = 0; stop < 10; stop++)
+        for (int stop = 0; stop < 2 * cycle.Length; stop++)
         {
             Assert.That(fixture.Window.DispatchFunctionKey((int)Hotkey.F6, UiKeyModifiers.None, repeat: false), Is.True,
                 $"F6 must be registered at cycle stop {stop + 1}.");
-            int appearanceIndex = indices[stop % 5];
+            int appearanceIndex = stop % cycle.Length;
+            var (theme, overlay) = cycle[appearanceIndex];
             Assert.That(fixture.Root.ThemeStyleSheets, Has.Count.EqualTo(1));
-            Assert.That(fixture.Root.ThemeStyleSheets[0], Is.SameAs(themes[stop % 5]), $"Wrong framework theme at stop {stop + 1}.");
-            Assert.That(CalculatorFixture.ReadAppearanceIndex(fixture.Root, fixture.InstrumentStyleSheet), Is.EqualTo(appearanceIndex));
-            Assert.That(fixture.Root.StyleSheets, Has.Count.EqualTo(instrument[stop % 5] ? 2 : 1));
+            Assert.That(fixture.Root.ThemeStyleSheets[0], Is.SameAs(theme), $"Wrong framework theme at stop {stop + 1}.");
+            Assert.That(fixture.ReadAppearanceIndex(), Is.EqualTo(appearanceIndex));
+            Assert.That(fixture.Root.StyleSheets, Has.Count.EqualTo(overlay is null ? 1 : 2));
             Assert.That(fixture.Root.StyleSheets[0], Is.SameAs(fixture.CalculatorStyleSheet));
-            if (instrument[stop % 5]) Assert.That(fixture.Root.StyleSheets[1], Is.SameAs(fixture.InstrumentStyleSheet));
+            if (overlay is not null)
+                Assert.That(fixture.Root.StyleSheets[1], Is.SameAs(overlay));
             Assert.That(fixture.Display.Text, Is.EqualTo("12"), "Theme changes must preserve the pending calculation.");
             Assert.That(fixture.LiveDisplay, Is.SameAs(fixture.Display), "Theme changes must preserve the display control instance.");
             Button[] liveButtons = fixture.LiveButtons.ToArray();
             Assert.That(liveButtons.Length, Is.EqualTo(originalButtons.Length));
             for (int index = 0; index < liveButtons.Length; index++) Assert.That(liveButtons[index], Is.SameAs(originalButtons[index]));
             AssertReadable(fixture.Root, fixture.Display, fixture.Buttons, 420, 500, fixture.Window, fixture.Captures);
-            if (stop % 5 == 4)
-            {
-                Assert.That(fixture.Root.ThemeStyleSheets[0], Is.SameAs(dark ? SuppliedThemes.GubbDark : SuppliedThemes.GubbLight));
-                Assert.That(fixture.Root.StyleSheets, Has.Count.EqualTo(1), "A full cycle must restore the starting author composition.");
-            }
         }
         Assert.That(fixture.Window.DispatchCharacterShortcut('7', UiKeyModifiers.None, repeat: false), Is.True);
         Assert.That(fixture.Window.DispatchFunctionKey((int)Hotkey.Enter, UiKeyModifiers.None, repeat: false), Is.True);
@@ -143,8 +138,8 @@ public sealed class CalculatorThemeAcceptanceTests
             using var candidate = CalculatorFixture.Open(ui, UiSystemAppearance.Light, width, height);
             AssertCalculatorDefinition(html, expected);
             AssertCalculatorDefinition(candidate, expected);
-            html.Root.SetThemeStyleSheets([theme]);
-            candidate.Root.SetThemeStyleSheets([theme]);
+            Gubb.Calculator.Program.SetTheme(html.Root, theme);
+            Gubb.Calculator.Program.SetTheme(candidate.Root, theme);
             PaintFresh(html.Window, html.Captures);
             PaintFresh(candidate.Window, candidate.Captures);
 
@@ -312,6 +307,33 @@ public sealed class CalculatorThemeAcceptanceTests
         coordinator.PointerReleased(x, y);
     }
 
+    [Test]
+    public void Gubb_Vivid_distinguishes_enabled_buttons_and_mutes_disabled_accents()
+    {
+        using var root = new UiRoot();
+        var ordinary = new Button("Next");
+        var accent = new Button("Save");
+        accent.AddClass("vivid-lime");
+        root.AddChild(ordinary);
+        root.AddChild(accent);
+        root.SetThemeStyleSheets([SuppliedThemes.GubbVivid]);
+
+        var resolver = new StyleResolver();
+        resolver.Update(root, 420, 500);
+        Assert.That(CompositeBackground(ordinary).Single(), Is.Not.EqualTo(CompositeBackground(accent).Single()));
+        foreach (Button button in new[] { ordinary, accent })
+        {
+            Assert.That(button.TryGetEffectiveStyle(StyleProperties.BackgroundColor, out EffectiveStyle<RgbaColor?> fill), Is.True);
+            Assert.That(fill.Value?.A, Is.InRange((byte)1, (byte)254), "Enabled Vivid faces must let the surface show through.");
+        }
+
+        ordinary.IsEnabled = false;
+        accent.IsEnabled = false;
+        resolver.Update(root, 420, 500);
+        RgbColor disabled = CompositeBackground(ordinary).Single();
+        Assert.That(CompositeBackground(accent), Is.EqualTo(new[] { disabled }));
+    }
+
     [TestCaseSource(nameof(CoreThemes))]
     public void Supplied_theme_has_readable_plain_label_and_button_text((string Name, StyleSheet Sheet) theme)
     {
@@ -397,8 +419,8 @@ public sealed class CalculatorThemeAcceptanceTests
             Assert.That(actual.Foreground, Is.Not.Null, $"{description} has no captured text drawing.");
             foreground = actual.Foreground!.Value;
             Assert.That(actual.Background is not null || actual.Gradient is not null,
-                $"{description} has no captured opaque face decoration; failing closed instead of assuming a white canvas. {captures.Describe(element)}");
-            backgrounds = CompositeCapturedBackgrounds(element, captures);
+                $"{description} has no captured face decoration; failing closed instead of assuming a white canvas. {captures.Describe(element)}");
+            backgrounds = CompositeCapturedBackgrounds(root, element, captures);
             diagnostics = captures.Describe(element);
         }
         else
@@ -421,14 +443,23 @@ public sealed class CalculatorThemeAcceptanceTests
         Assert.That(captures.Generation, Is.GreaterThan(previous), "The host must publish a fresh captured drawing frame before colour assertions.");
     }
 
-    private static RgbColor[] CompositeCapturedBackgrounds(UiElement element, CaptureState captures)
+    private static RgbColor[] CompositeCapturedBackgrounds(UiRoot root, UiElement element, CaptureState captures)
     {
         var chain = new Stack<UiNode>();
         for (UiNode? node = element; node is not null; node = node.Parent) chain.Push(node);
         List<RgbColor> backgrounds = [RgbColor.White];
         while (chain.TryPop(out UiNode? node))
         {
-            if (!captures.TryGet(node, out CapturedVisual visual)) continue;
+            // The Calculator panel paints a box without a control origin beneath the translucent keys.
+            if (!captures.TryGet(node, out CapturedVisual visual))
+            {
+                if (node is UiInstance panel && root.TryGetLayoutBounds(panel, out var layout) &&
+                    captures.Faces.TryGetValue(layout.BorderBox, out var face) &&
+                    (face.Decoration?.Background ?? (face.Drawing as RectangleDrawing)?.Colour) is { } fill)
+                    backgrounds = backgrounds.Select(background => Composite(fill, background)).ToList();
+
+                continue;
+            }
             if (visual.Background is { } colour) backgrounds = backgrounds.Select(background => Composite(colour, background)).ToList();
             if (visual.Gradient is { } gradient)
             {
@@ -615,16 +646,12 @@ public sealed class CalculatorThemeAcceptanceTests
                 Assert.That(icon.Width, Is.GreaterThan(0), "Calculator icon width must be positive.");
                 Assert.That(icon.Height, Is.GreaterThan(0), "Calculator icon height must be positive.");
             }
-            StyleSheet instrument;
-            using (Stream stream = formAssembly.GetManifestResourceStream("Gubb.Calculator.calculator-instrument.gubb")
-                ?? throw new InvalidOperationException("Missing embedded compiled Calculator Instrument sheet."))
-                instrument = CompiledUiLoader.LoadStyleSheet(CompiledUiCodec.Read(stream));
+            InstrumentStyleSheet = Gubb.Calculator.Program.LoadAppearanceSheet(formAssembly, "calculator-instrument.gubb");
             State = new CalculatorState();
             Label? display = null;
             Action<Action> perform = action => { action(); if (display is not null) InvokeVoid("RefreshDisplay", State, display); };
             var handlers = Invoke<IReadOnlyDictionary<string, EventHandler>>("CreateHandlers", State, perform);
             StyleSheet calculatorSheet = CompiledUiLoader.LoadStyleSheet(Description);
-            InstrumentStyleSheet = instrument;
             _root = new UiRoot();
             UiInstance instance;
             if (ui == "csharp")
@@ -640,7 +667,7 @@ public sealed class CalculatorThemeAcceptanceTests
             ContentInstance = instance;
             _root.AddChild(instance);
             CalculatorStyleSheet = calculatorSheet;
-            InvokeVoid("ApplyAppearance", _root, CalculatorStyleSheet, InstrumentStyleSheet, null);
+            Gubb.Calculator.Program.SetInitialAppearance(_root, new CalculatorControls(instance), CalculatorStyleSheet);
             Display = instance.Find<Label>("display") ?? throw new InvalidOperationException("Calculator display is missing.");
             display = Display;
             InvokeVoid("RefreshDisplay", State, Display);
@@ -661,7 +688,9 @@ public sealed class CalculatorThemeAcceptanceTests
         internal IReadOnlyList<Button> LiveButtons => FindControls<Button>(_root).ToArray();
         internal UiElement[] OrderedElements() => [ContentInstance, Display, .. Buttons];
         internal static CalculatorFixture Open(string ui, UiSystemAppearance appearance, int width = 420, int height = 500) => new(ui, appearance, width, height);
-        internal static int ReadAppearanceIndex(UiRoot root, StyleSheet instrument) => Invoke<int>("ReadAppearanceIndex", root, instrument);
+        internal int ReadAppearanceIndex() => Invoke<int>("ReadAppearanceIndex", Root, InstrumentStyleSheet);
+
+
         private static T Invoke<T>(string name, params object[] args)
         {
             MethodInfo method = typeof(Gubb.Calculator.Program).GetMethod(name, BindingFlags.Static | BindingFlags.NonPublic)!;
@@ -752,23 +781,24 @@ public sealed class CalculatorThemeAcceptanceTests
     private sealed class CaptureState
     {
         private Dictionary<UiNode, CapturedVisual> _visuals = new(ReferenceEqualityComparer.Instance);
+        internal Dictionary<LogicalBounds, CapturedControl> Faces { get; } = new();
         internal long Generation { get; private set; }
 
         internal void Publish(ICapturedDrawingFrame frame)
         {
             if (frame is not ControlFrame controls) return;
             var next = new Dictionary<UiNode, CapturedVisual>(ReferenceEqualityComparer.Instance);
-            var decorations = new Dictionary<LogicalBounds, CapturedBoxDecoration>();
+            Faces.Clear();
             foreach (CapturedControl control in controls.DrawOrder)
             {
                 if (control.Origin is not { } origin)
                 {
-                    if (control.Decoration is { } decoration) decorations[control.Bounds] = decoration;
+                    if (control.Decoration is not null || control.Drawing is RectangleDrawing)
+                        Faces[control.Bounds] = control;
                     continue;
                 }
-                CapturedBoxDecoration? box = control.Decoration;
-                if (box is null && decorations.TryGetValue(control.Bounds, out CapturedBoxDecoration? priorDecoration))
-                    box = priorDecoration;
+                Faces.TryGetValue(control.Bounds, out CapturedControl face);
+                CapturedBoxDecoration? box = control.Decoration ?? face.Decoration;
                 RgbaColor? foreground = control.Drawing switch
                 {
                     LabelDrawing label => label.Foreground,
@@ -783,7 +813,8 @@ public sealed class CalculatorThemeAcceptanceTests
                     ButtonDrawing button => button.BackgroundColor,
                     _ => null
                 };
-                RgbaColor? background = drawingBackground ?? box?.Background;
+                RgbaColor? background = drawingBackground ?? box?.Background ??
+                    (face.Drawing as RectangleDrawing)?.Colour;
                 CssGradient? gradient = box?.BackgroundImage;
                 if (next.TryGetValue(origin, out CapturedVisual? previous))
                 {

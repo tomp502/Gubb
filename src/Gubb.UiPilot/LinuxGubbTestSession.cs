@@ -786,14 +786,23 @@ internal sealed partial class LinuxGubbTestSession(Stream pipe, uint processId, 
                 throw new InvalidOperationException("The authenticated Wayland window is not focused; no local pointer input was sent.");
             await Task.Delay(ObservationInterval, token).ConfigureAwait(false);
         }
-        var acquisitionPoints = new[]
+        // After a right-edge resize the surface may no longer cover the desktop centre.
+        // Move just left of the last point. Sending the same coordinate can give no motion receipt.
+        (int X, int Y)? nearPointer = _lastPointer is { } last
+            ? (last.X >= 256 ? last.X - 256 : last.X + 256, last.Y)
+            : null;
+        var acquisitionPoints = new (int X, int Y)?[]
         {
-            (32768, 32768), (34816, 32768), (30720, 32768), (32768, 30720), (32768, 34816)
+            nearPointer, (32768, 32768), (34816, 32768), (30720, 32768), (32768, 30720), (32768, 34816)
         };
         (TestingObservation Observation, TestingWaylandInputReceipt Motion, int X, int Y)? first = null;
         long cursor = wayland.InputSequence;
-        foreach ((int x, int y) in acquisitionPoints)
+        foreach (var point in acquisitionPoints)
         {
+            if (point is not { } candidate)
+                continue;
+
+            (int x, int y) = candidate;
             token.ThrowIfCancellationRequested();
             lock (InputGate)
             {
@@ -818,7 +827,7 @@ internal sealed partial class LinuxGubbTestSession(Stream pipe, uint processId, 
             origin.Observation.Wayland is not { } originWayland ||
             originContentX - originWayland.Geometry.ViewportX != originX ||
             originContentY - originWayland.Geometry.ViewportY != originY)
-            throw new InvalidOperationException("Bounded movement-only probes near the desktop centre did not enter the authenticated Wayland surface.");
+            throw new InvalidOperationException("Bounded movement-only probes did not enter the authenticated Wayland surface.");
 
         int xDelta = originX < originWindow.ContentWidth / 2 ? 256 : -256;
         int yDelta = originY < originWindow.ContentHeight / 2 ? 256 : -256;

@@ -6,9 +6,9 @@ Five projects show the same quote calculation through event handling, an MVC-sty
 
 ## Run from the repository root
 
-Use the .NET 10 SDK on Windows or in a Linux Wayland session with Vulkan.
-The source build needs `glslc` on `PATH` or via `VULKAN_SDK`. Choose
-one command below. Direct and MVVM each offer HTML and XAML.
+Use the .NET 10 SDK on Windows or in a Linux Wayland session with Vulkan
+and a working driver. Choose one command below. Direct and MVVM each offer
+HTML and XAML.
 
 ```sh
 dotnet run --project samples/QuoteForm.Direct

@@ -7,15 +7,26 @@ internal sealed unsafe partial class OpenGLSurface
     private const string LayerVertexSource = """
         #version 330 core
         uniform vec4 bounds;
+        uniform vec4 clipBounds;
         uniform vec4 viewport;
         out vec2 uv;
         void main() {
-            vec2 point = vec2((gl_VertexID == 1 || gl_VertexID == 3) ? 1.0 : 0.0,
+            vec2 corner = vec2((gl_VertexID == 1 || gl_VertexID == 3) ? 1.0 : 0.0,
                               (gl_VertexID >= 2) ? 1.0 : 0.0);
-            vec2 pixel = bounds.xy + point * bounds.zw;
+            vec2 boundsEnd = bounds.xy + bounds.zw;
+            vec2 visibleStart = max(min(bounds.xy, boundsEnd), clipBounds.xy);
+            vec2 visibleEnd = min(max(bounds.xy, boundsEnd), clipBounds.xy + clipBounds.zw);
+            if (any(lessThanEqual(visibleEnd, visibleStart)) || any(equal(bounds.zw, vec2(0.0)))) {
+                gl_Position = vec4(-2.0, -2.0, 0.0, 1.0);
+                uv = vec2(0.0);
+                return;
+            }
+            vec2 uvStart = (visibleStart - bounds.xy) / bounds.zw;
+            vec2 uvEnd = (visibleEnd - bounds.xy) / bounds.zw;
+            vec2 pixel = mix(visibleStart, visibleEnd, corner);
             gl_Position = vec4(pixel.x / viewport.x * 2.0 - 1.0,
                                1.0 - pixel.y / viewport.y * 2.0, 0.0, 1.0);
-            uv = point;
+            uv = mix(uvStart, uvEnd, corner);
         }
         """;
 
@@ -32,6 +43,7 @@ internal sealed unsafe partial class OpenGLSurface
         uniform sampler2D sourceTexture;
         uniform sampler2D originalTexture;
         uniform sampler2D backdropTexture;
+        uniform sampler2D coverageMaskTexture;
         in vec2 uv;
         out vec4 fragmentColour;
         bool outsideEllipse(vec2 p, vec2 centre, vec2 radii) {
@@ -94,6 +106,8 @@ internal sealed unsafe partial class OpenGLSurface
             int mode = int(effect.x + 0.5);
             if (mode == 0) {
                 fragmentColour = texture(sourceTexture, vec2(uv.x, 1.0 - uv.y)) * clamp(effect.y, 0.0, 1.0);
+                if (effect.z > 0.5)
+                    fragmentColour *= texture(coverageMaskTexture, uv).r;
                 return;
             }
             if (mode == 1 || mode == 2) {
@@ -140,6 +154,7 @@ internal sealed unsafe partial class OpenGLSurface
     private int _layerSourceLocation;
     private int _layerOriginalLocation;
     private int _layerBackdropLocation;
+    private int _layerMaskLocation;
 
     private sealed class OpenGLLayer(uint texture, uint framebuffer, int width, int height) : IGpuLayer
     {
@@ -177,6 +192,7 @@ internal sealed unsafe partial class OpenGLSurface
             _layerSourceLocation = LayerLocation(program, "sourceTexture");
             _layerOriginalLocation = LayerLocation(program, "originalTexture");
             _layerBackdropLocation = LayerLocation(program, "backdropTexture");
+            _layerMaskLocation = LayerLocation(program, "coverageMaskTexture");
             return program;
         }
         catch
@@ -286,7 +302,7 @@ internal sealed unsafe partial class OpenGLSurface
     }
 
     public void DrawLayer(in GpuLayerPass pass, IGpuLayer source, IGpuLayer? original = null,
-        IGpuLayer? backdrop = null)
+        IGpuLayer? backdrop = null, ReadOnlyMemory<byte>? coverageMask = null)
     {
         VerifyDrawing();
         OpenGLLayer sourceLayer = RequireLayer(source, nameof(source));
@@ -295,44 +311,57 @@ internal sealed unsafe partial class OpenGLSurface
         if (ReferenceEquals(sourceLayer, _boundLayer) ||
             (originalLayer is not null && ReferenceEquals(originalLayer, _boundLayer)) ||
             (backdropLayer is not null && ReferenceEquals(backdropLayer, _boundLayer)))
+        {
             throw new InvalidOperationException("An OpenGL layer cannot be sampled while it is the current target.");
+        }
+
+        uint maskTexture = 0;
+        if (coverageMask is { } mask)
+        {
+            if (mask.Length != checked(sourceLayer.Width * sourceLayer.Height))
+                throw new ArgumentException("A layer coverage mask must match the source layer dimensions.", nameof(coverageMask));
+            maskTexture = CreateTexture(sourceLayer.Width, sourceLayer.Height, mask.Span, true);
+        }
 
         int targetWidth = _boundLayer?.Width ?? _width;
         int targetHeight = _boundLayer?.Height ?? _height;
-        _gl.Viewport(0, 0, targetWidth, targetHeight);
-        _gl.BindVertexArray(_vertexArray);
-        _gl.UseProgram(_layerProgram);
-        Set4(_layerBoundsLocation, pass.Bounds);
-        Set4(_layerClipLocation, pass.Clip);
-        Set4(_layerRoundedClipLocation, pass.RoundedClip);
-        Set4(_layerClipTopLocation, pass.ClipTop);
-        Set4(_layerClipBottomLocation, pass.ClipBottom);
-        Set4(_layerViewportLocation, pass.Viewport);
-        Set4(_layerEffectLocation, pass.Effect);
-        Set4(_layerMirrorBoundsLocation, pass.MirrorBounds);
-        _gl.Uniform1(_layerSourceLocation, 0);
-        _gl.Uniform1(_layerOriginalLocation, 1);
-        _gl.Uniform1(_layerBackdropLocation, 2);
-        BindLayerTexture(0, sourceLayer);
-        BindLayerTexture(1, originalLayer);
-        BindLayerTexture(2, backdropLayer);
-        bool composite = pass.Effect.X < 0.5f;
-        if (composite)
-        {
-            _gl.Enable(Blend);
-            _gl.BlendFuncSeparate(One, OneMinusSrcAlpha, One, OneMinusSrcAlpha);
-        }
-        else
-        {
-            _gl.Disable(Blend);
-        }
         try
         {
+            _gl.Viewport(0, 0, targetWidth, targetHeight);
+            _gl.BindVertexArray(_vertexArray);
+            _gl.UseProgram(_layerProgram);
+            Set4(_layerBoundsLocation, pass.Bounds);
+            Set4(_layerClipLocation, pass.Clip);
+            Set4(_layerRoundedClipLocation, pass.RoundedClip);
+            Set4(_layerClipTopLocation, pass.ClipTop);
+            Set4(_layerClipBottomLocation, pass.ClipBottom);
+            Set4(_layerViewportLocation, pass.Viewport);
+            Set4(_layerEffectLocation, pass.Effect);
+            Set4(_layerMirrorBoundsLocation, pass.MirrorBounds);
+            _gl.Uniform1(_layerSourceLocation, 0);
+            _gl.Uniform1(_layerOriginalLocation, 1);
+            _gl.Uniform1(_layerBackdropLocation, 2);
+            _gl.Uniform1(_layerMaskLocation, 3);
+            BindLayerTexture(0, sourceLayer);
+            BindLayerTexture(1, originalLayer);
+            BindLayerTexture(2, backdropLayer);
+            _gl.ActiveTexture(Texture0 + 3);
+            _gl.BindTexture(Texture2D, maskTexture);
+            bool composite = pass.Effect.X < 0.5f;
+            if (composite)
+            {
+                _gl.Enable(Blend);
+                _gl.BlendFuncSeparate(One, OneMinusSrcAlpha, One, OneMinusSrcAlpha);
+            }
+            else
+            {
+                _gl.Disable(Blend);
+            }
             _gl.DrawArrays(TriStrip, 0, 4);
         }
         finally
         {
-            for (uint unit = 0; unit < 3; unit++)
+            for (uint unit = 0; unit < 4; unit++)
             {
                 _gl.ActiveTexture(Texture0 + unit);
                 _gl.BindTexture(Texture2D, 0);
@@ -344,6 +373,7 @@ internal sealed unsafe partial class OpenGLSurface
             _gl.BindVertexArray(_vertexArray);
             _gl.Viewport(0, 0, targetWidth, targetHeight);
             Set2(_viewportLocation, new(targetWidth, targetHeight));
+            DeleteTexture(maskTexture);
         }
     }
 

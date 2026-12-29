@@ -788,23 +788,32 @@ internal static partial class DesignerSourceEdits
         IReadOnlyDictionary<(int Line, int Column), int> ElementOffsetsByLocation);
     private sealed record InlineDeclarationSpan(string Property, int Start, int SegmentEnd, int Terminator);
 
-    internal static IReadOnlyDictionary<int, string?> ReadButtonTypes(string source, CompiledUiDescription description)
+    internal sealed record AuthoredSourceAttributes(int RootOffset, bool IsEnvelope,
+        IReadOnlyDictionary<int, IReadOnlyDictionary<string, string?>> Nodes);
+
+    internal static AuthoredSourceAttributes ReadAuthoredAttributes(string source, CompiledUiDescription description)
     {
         ArgumentNullException.ThrowIfNull(description);
-        if (description.SourceMap is null) return new Dictionary<int, string?>();
         ParsedDocument document = Parse(source);
-        var result = new Dictionary<int, string?>();
-        foreach (CompiledSourceLocation location in description.SourceMap.Locations)
+        var result = new Dictionary<int, IReadOnlyDictionary<string, string?>>();
+        if (description.SourceMap is not null)
         {
-            if (location.Kind != CompiledSourceRecordKind.Node ||
-                (uint)location.OwnerIndex >= (uint)description.Nodes.Count) continue;
-            CompiledNodeDefinition node = description.Nodes[location.OwnerIndex];
-            if (node.Kind is not ("button" or "splitbutton") ||
-                !document.ElementOffsetsByLocation.TryGetValue((location.Line, location.Column), out int offset) ||
-                !document.ElementsByOffset.TryGetValue(offset, out HtmlUiCompiler.Element? element)) continue;
-            result[location.OwnerIndex] = element.Attributes.GetValueOrDefault("type")?.Value;
+            foreach (CompiledSourceLocation location in description.SourceMap.Locations)
+            {
+                if (location.Kind != CompiledSourceRecordKind.Node ||
+                    (uint)location.OwnerIndex >= (uint)description.Nodes.Count ||
+                    !document.ElementOffsetsByLocation.TryGetValue((location.Line, location.Column), out int offset) ||
+                    !document.ElementsByOffset.TryGetValue(offset, out HtmlUiCompiler.Element? element)) continue;
+                CompiledNodeDefinition node = description.Nodes[location.OwnerIndex];
+                if (node.Kind is not ("button" or "splitbutton" or "slider")) continue;
+                string attributeName = node.Kind == "slider" ? "form" : "type";
+                var attributes = new Dictionary<string, string?>(StringComparer.Ordinal);
+                if (element.Attributes.TryGetValue(attributeName, out HtmlUiCompiler.Attribute? attribute))
+                    attributes[attributeName] = attribute.Value;
+                result[location.OwnerIndex] = attributes;
+            }
         }
-        return result;
+        return new(document.Root.Offset, document.IsEnvelope, result);
     }
 
     internal static string SetEventHandler(string source, CompiledUiDescription description, int nodeIndex,

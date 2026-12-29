@@ -6,9 +6,8 @@ and screen presentation are outside that measurement.
 
 [![Live Dashboard with its price table](../../docs/assets/screenshots/72-live-dashboard.png)](../../docs/assets/screenshots/72-live-dashboard.png)
 
-From the repository root, use the .NET 10 SDK and make `glslc` available
-through `VULKAN_SDK` or `PATH`. Choose HTML or XAML. Both use Vulkan by
-default on Windows and Linux Wayland.
+From the repository root, use the .NET 10 SDK. Choose HTML or XAML. Both
+use Vulkan by default on Windows and Linux Wayland, so need a working driver.
 
 ```sh
 dotnet run --project samples/LiveDashboard

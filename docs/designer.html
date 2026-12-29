@@ -127,7 +127,7 @@
 <figure><a class="screenshot-link" href="assets/screenshots/73-visual-studio-designer.png"><img src="assets/screenshots/73-visual-studio-designer.png" alt="Visual Studio Gubb Designer extension in Split view, with the Calculator preview above its HTML source."></a><figcaption>The Visual Studio extension is in Split view, with the Calculator preview above its HTML source and the toolbox, document tree and properties panels open.</figcaption></figure>
 </div>
 <h2>Open a copy of Counter</h2>
-<p>Use a source checkout with the .NET 10 SDK and a Vulkan-capable system. The source build also needs <code>glslc</code>, available through <code>VULKAN_SDK</code> or <code>PATH</code>, even when running with GDI. The standalone Designer runs on Windows and in a Linux Wayland session. Follow the <a href="build-and-distribute.html#source-heading">source build prerequisites</a>. The Designer is a source tool and is not part of the starter ZIP.</p>
+<p>Use a source checkout with the .NET 10 SDK. The standalone Designer runs on Windows and in a Linux Wayland session. Vulkan runs need a working driver; GDI runs do not. Follow the <a href="build-and-distribute.html#source-heading">source build prerequisites</a>. The Designer is a source tool and is not part of the starter ZIP.</p>
 <pre><code class="language-shell">$root = (Resolve-Path samples/Shared).Path
 $form = Join-Path $root Counter/CounterForm.html
 dotnet run --project tools/Gubb.Designer -- $form --project-root $root</code></pre>

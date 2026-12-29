@@ -2,8 +2,8 @@
 
 Compare three ways to lay out the same button and label without changing
 the C# click handler. From the repository root with the .NET 10 SDK,
-choose the command for your desktop. The source build compiles shaders
-with `glslc` from `VULKAN_SDK` or `PATH`, even if you run with GDI.
+choose the command for your desktop. Vulkan runs need a working driver;
+GDI runs do not.
 
 [![Counter showing 8](../../../docs/assets/screenshots/25-counter-count-8.png)](../../../docs/assets/screenshots/25-counter-count-8.png)
 

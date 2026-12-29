@@ -4,9 +4,8 @@ Project Workbench opens a writable sample project and can inspect another folder
 
 [![Project Workbench with its file tree and editor](../../docs/assets/screenshots/11-workbench-overview.png)](../../docs/assets/screenshots/11-workbench-overview.png)
 
-From the repository root, use the .NET 10 SDK and make `glslc` available
-through `VULKAN_SDK` or `PATH`. Run on Windows or in a Linux Wayland
-session with Vulkan.
+From the repository root, use the .NET 10 SDK. Run on Windows or in a Linux
+Wayland session with Vulkan and a working driver.
 
 ```sh
 dotnet run --project samples/ProjectWorkbench

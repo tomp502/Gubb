@@ -224,8 +224,8 @@ public sealed class CustomControlInheritanceCoverageTests
         Assert.That(child.TryGetEffectiveStyle(LayoutProperties.Display, out EffectiveStyle<LayoutDisplay> display), Is.True);
         Assert.That(display.Value, Is.EqualTo(LayoutDisplay.Block));
         Assert.That(display.Source.Origin, Is.EqualTo(StyleOrigin.Framework));
-        Assert.That(frame.DrawOrder.Any(item => item.Decoration?.Background ==
-            new RgbaColor(12, 34, 56, 255)), Is.True,
+        Assert.That(frame.DrawOrder.Any(item => item.Drawing is RectangleDrawing drawing &&
+            drawing.Colour == new RgbaColor(12, 34, 56, 255)), Is.True,
             "The composite's CSS background is captured separately from its replaceable content drawing.");
     }
 
@@ -253,7 +253,8 @@ public sealed class CustomControlInheritanceCoverageTests
             "The custom command is an actual paint entry in DrawOrder; Controls retains the logical origin record.");
         Assert.That(frame.Controls.Any(control => ReferenceEquals(control.Origin, child)), Is.True,
             "Replacing a composite's content drawing does not replace layout and drawing of its children.");
-        Assert.That(frame.DrawOrder.Any(item => item.Decoration?.Background == new RgbaColor(32, 48, 64, 255)), Is.True,
+        Assert.That(frame.DrawOrder.Any(item => item.Drawing is RectangleDrawing drawing &&
+            drawing.Colour == new RgbaColor(32, 48, 64, 255)), Is.True,
             "CSS box decoration remains captured when the override omits base content.");
     }
 

@@ -339,6 +339,7 @@ internal static class CssSelectedValueParser
                 CompiledValue.From(ParseProgressInsetShadows(value)?.ToString() ?? "none"),
             "opacity" => CompiledValue.From(ParseOpacity(value)),
             "transform" => CompiledValue.From(ParseTransformList(value).ToCssString()),
+            "clip-path" => ParseClipPath(value),
             "filter" or "backdrop-filter" => CompiledValue.From(FormatBlur(ParseBlur(value))),
             "-gubb-range-thumb-image" or "-gubb-text-editor-scrollbar-thumb-image" or "-gubb-progress-fill-image" => CompiledValue.From(ParseBackgroundImage(value)),
             "-gubb-caption-close-artwork" when lower is "none" or "xp-blue" => CompiledValue.From(lower),
@@ -892,6 +893,17 @@ internal static class CssSelectedValueParser
     {
         ArgumentNullException.ThrowIfNull(value);
         string trimmed = TrimCssWhitespace(value);
+        if (StartsWithMathFunction(trimmed))
+        {
+            CssMathValue expression = ParseMathExpression(trimmed, CssMathMode.ColourComponent);
+            if (expression.Kind is not (CssMathKind.Scalar or CssMathKind.Percentage))
+                throw new FormatException("opacity math must resolve to a number or percentage.");
+            double calculatedOpacity = expression.Kind == CssMathKind.Percentage
+                ? expression.Value / 100d
+                : expression.Value;
+            return Math.Clamp(calculatedOpacity, 0d, 1d);
+        }
+
         bool isPercentage = trimmed.EndsWith('%');
         double opacity = isPercentage
             ? Number(trimmed, "%", signed: true) / 100d
@@ -1589,6 +1601,12 @@ internal static class CssSelectedValueParser
         _ => throw new ArgumentOutOfRangeException(nameof(track))
     };
 
+    private static CompiledValue ParseClipPath(string value)
+    {
+        _ = ClipShape.ParseCss(value);
+        return CompiledValue.From(value.Trim());
+    }
+
     private static (GridTrack Track, int TokenCount) ReadGridTrack(IReadOnlyList<CssAuthoredToken> tokens, ref int index)
     {
         var token = tokens[index++];
@@ -1719,7 +1737,19 @@ internal static class CssSelectedValueParser
     internal static LayoutInset ParseInsetValue(string value)
     {
         if (CssMathExpressionParser.StartsWithFunction(value))
-            throw new FormatException("Inset CSS math expressions are unsupported.");
+        {
+            CssMathValue expression = ParseMathExpression(value);
+            return expression.Kind switch
+            {
+                CssMathKind.Scalar when expression.Value == 0 => LayoutInset.Pixels(0),
+                CssMathKind.Pixels => LayoutInset.Pixels(expression.Value),
+                CssMathKind.Percentage => LayoutInset.Percentage(expression.Value),
+                CssMathKind.Em => LayoutInset.Em(expression.Value),
+                CssMathKind.Rem => LayoutInset.Rem(expression.Value),
+                _ => throw new FormatException("Inset math must resolve to one supported length unit.")
+            };
+        }
+
         value = NormalizeEscapedDimensionUnit(value, allowRelativeUnits: true);
         string lower = value.ToLowerInvariant();
         lower = NormalizeEscapedKeyword(lower, "auto");

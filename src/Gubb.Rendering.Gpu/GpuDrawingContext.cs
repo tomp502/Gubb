@@ -120,6 +120,28 @@ internal sealed class GpuDrawingContext : GlyphDrawingContext, IControlDrawingCo
         DrawComposite(source, null, null, region, opacity, null);
     }
 
+    public void DrawClippedGroup(LogicalBounds bounds, ShapeContour contour, Action replay)
+    {
+        VerifyAccess();
+        ArgumentNullException.ThrowIfNull(contour);
+        ArgumentNullException.ThrowIfNull(replay);
+        if (_insideControl)
+            throw new InvalidOperationException("Clipped groups must wrap complete control replays.");
+
+        LogicalBounds area = ToLocalPixels(bounds).Intersect(_clip);
+        if (area.Width <= 0 || area.Height <= 0) return;
+
+        ShapeContour pixelContour = contour.Map(_scale, _scale,
+            _offsetX * _scale, _offsetY * _scale);
+        LayerRegion region = CreateRegion(area);
+        ReadOnlyMemory<byte> coverageMask = pixelContour.GetCoverageMask(
+            region.X, region.Y, region.Width, region.Height);
+        if (coverageMask.Span.IndexOfAnyExcept((byte)0) < 0) return;
+        IGpuLayer source = _surface.CreateLayer(region.Width, region.Height);
+        ReplayToLayer(source, region, replay);
+        DrawComposite(source, null, null, region, 1, null, coverageMask: coverageMask);
+    }
+
     public void DrawBlurGroup(BlurGroup group, Action<IControlDrawingContext> replay)
     {
         VerifyAccess();
@@ -469,37 +491,28 @@ internal sealed class GpuDrawingContext : GlyphDrawingContext, IControlDrawingCo
 
     private void DrawComposite(IGpuLayer source, IGpuLayer? original, IGpuLayer? backdrop,
         LayerRegion region, double opacity, RoundedBoxContour? roundedClip,
-        LogicalBounds? mirrorBoundsSource = null, LogicalBounds? clipOverride = null)
+        LogicalBounds? mirrorBoundsSource = null, LogicalBounds? clipOverride = null,
+        ReadOnlyMemory<byte>? coverageMask = null)
     {
         LogicalBounds bounds = new(region.X, region.Y, region.Width, region.Height);
         LogicalBounds clip = _clip.Intersect(clipOverride ?? bounds);
         Vector4 mirrorBounds = mirrorBoundsSource is { } sourceBounds ? ToVector(sourceBounds) : Vector4.Zero;
-        var pass = CreatePass(bounds, clip, roundedClip, region.Width, region.Height,
-            backdrop is null ? 0 : 3, opacity, 0, false, mirrorBounds,
-            _targetWidth, _targetHeight);
-        _surface.DrawLayer(in pass, source, original, backdrop);
-    }
-
-    private GpuLayerPass CreatePass(LogicalBounds bounds, LogicalBounds clip,
-        RoundedBoxContour? rounded, int sourceWidth, int sourceHeight,
-        int mode, double opacity, double sigma, bool mirror, Vector4 mirrorBounds,
-        int targetWidth, int targetHeight)
-    {
-        Vector4 roundedBounds = rounded is { } value
+        Vector4 roundedBounds = roundedClip is { } value
             ? ToVector(Offset(value.Bounds, -_targetOriginX, -_targetOriginY))
             : new Vector4(0, 0, -1, -1);
-        Vector4 clipTop = rounded is { } top
+        Vector4 clipTop = roundedClip is { } top
             ? new Vector4((float)top.TopLeft.Horizontal, (float)top.TopLeft.Vertical,
                 (float)top.TopRight.Horizontal, (float)top.TopRight.Vertical)
             : Vector4.Zero;
-        Vector4 clipBottom = rounded is { } bottom
+        Vector4 clipBottom = roundedClip is { } bottom
             ? new Vector4((float)bottom.BottomRight.Horizontal, (float)bottom.BottomRight.Vertical,
                 (float)bottom.BottomLeft.Horizontal, (float)bottom.BottomLeft.Vertical)
             : Vector4.Zero;
-        return new GpuLayerPass(ToVector(Offset(bounds, -_targetOriginX, -_targetOriginY)),
+        var pass = new GpuLayerPass(ToVector(Offset(bounds, -_targetOriginX, -_targetOriginY)),
             ToVector(Offset(clip, -_targetOriginX, -_targetOriginY)), roundedBounds, clipTop, clipBottom,
-            new Vector4(targetWidth, targetHeight, sourceWidth, sourceHeight),
-            new Vector4(mode, (float)opacity, (float)sigma, mirror ? 1 : 0), mirrorBounds);
+            new Vector4(_targetWidth, _targetHeight, region.Width, region.Height),
+            new Vector4(backdrop is null ? 0 : 3, (float)opacity, coverageMask is null ? 0 : 1, 0), mirrorBounds);
+        _surface.DrawLayer(in pass, source, original, backdrop, coverageMask);
     }
 
     private static LogicalBounds Offset(LogicalBounds bounds, double x, double y) =>

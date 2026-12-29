@@ -31,8 +31,9 @@ dotnet run --project samples/Gallery -p:GubbPackageVersion=VERSION
 
 ## Gallery in Playground
 
-To build against the framework source, make `glslc` available through
-`VULKAN_SDK` or `PATH`. Choose the Playground for your desktop.
+To build against the framework source, use the .NET 10 SDK. The Playground
+also compiles its hosted triangle shaders and needs `glslc` on `PATH` or
+via `VULKAN_SDK`. Vulkan runs need a working driver.
 
 [![Playground Inspector showing the Alternate target button](../../docs/assets/screenshots/79-playground.png)](../../docs/assets/screenshots/79-playground.png)
 

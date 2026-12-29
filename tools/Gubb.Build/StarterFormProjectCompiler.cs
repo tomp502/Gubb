@@ -219,7 +219,8 @@ internal sealed partial class StarterFormProjectCompiler
                 componentDeclarations: _componentDeclarations, projectOutputs: _requestsByOutput.Keys.ToArray(),
                 wrappers: _wrappers,
                 resolveCard: (file, reference) => ResolveCard(file, reference, assetInputs),
-                resolveAsset: (containingFile, reference) => ResolveAsset(containingFile, reference, assetInputs));
+                resolveAsset: (containingFile, reference) => ResolveAsset(containingFile, reference, assetInputs),
+                resolveForm: ResolveDeclaredForm);
         }
         else if (extension.Equals(".xaml", StringComparison.OrdinalIgnoreCase))
         {
@@ -285,6 +286,24 @@ internal sealed partial class StarterFormProjectCompiler
         if (asset.Plan is null || asset.BindingClass is null)
             throw new InvalidDataException($"Card '{reference}' needs a model and BindingClass.");
         return asset.Plan.ToCard(asset.ResourceName, asset.BindingClass);
+    }
+
+    private string ResolveDeclaredForm(string containingFile, string relativeReference)
+    {
+        if (Path.GetFileName(relativeReference) != relativeReference)
+            throw new InvalidOperationException("A relative form link must name a sibling HTML file.");
+
+        string candidatePath = Path.GetFullPath(Path.Combine(Path.GetDirectoryName(containingFile)!, relativeReference));
+        StarterFormRequest[] matches = _requests.Where(request =>
+        {
+            string declaredPath = Path.GetFullPath(request.DeclaredInput, _projectRoot);
+            return _pathComparer.Equals(declaredPath, candidatePath);
+        }).ToArray();
+        if (matches.Length == 0)
+            throw new InvalidOperationException($"Relative form link '{relativeReference}' does not name a declared GubbStarterForm input.");
+        if (matches.Length > 1)
+            throw new InvalidOperationException($"Relative form link '{relativeReference}' matches more than one declared GubbStarterForm input.");
+        return matches[0].ResourceName;
     }
 
     private (string ResourceName, CompiledUiDescription Description) ResolveAsset(string containingFile,

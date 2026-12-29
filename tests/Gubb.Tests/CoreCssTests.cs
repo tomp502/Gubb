@@ -219,8 +219,9 @@ public sealed class CoreCssValueParserTests
         Assert.That(CssSelectedValueParser.ParseInsetValue("-1.5em"), Is.EqualTo(LayoutInset.Em(-1.5)));
         Assert.That(CssSelectedValueParser.ParseInsetValue("-4%"), Is.EqualTo(LayoutInset.Percentage(-4)));
         Assert.That(CssSelectedValueParser.ParseInsetValue("auto"), Is.EqualTo(LayoutInset.Auto));
+        Assert.That(CssSelectedValueParser.ParseInsetValue("calc(1px + 2px)"), Is.EqualTo(LayoutInset.Pixels(3)));
         Assert.Throws<FormatException>(() => CssSelectedValueParser.Parse("width", "-1px"));
-        Assert.Throws<FormatException>(() => CssSelectedValueParser.ParseInsetValue("calc(1px + 2px)"));
+        Assert.Throws<FormatException>(() => CssSelectedValueParser.ParseInsetValue("calc(1px + 2%)"));
     }
 
     [Test]

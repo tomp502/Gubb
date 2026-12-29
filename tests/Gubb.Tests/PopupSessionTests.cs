@@ -609,17 +609,18 @@ public sealed class PopupSessionTests
             Assert.That(item.Index, Is.GreaterThan(0));
             CapturedControl background = drawOrder[item.Index - 1];
             Assert.That(background.Bounds, Is.EqualTo(row.Bounds), "The separate row background uses the same border bounds.");
-            Assert.That(background.Decoration, Is.Not.Null, "The row face is captured in the preceding decoration entry.");
-            CapturedBoxDecoration decoration = background.Decoration!;
+            Assert.That(background.Decoration is not null || background.Drawing is RectangleDrawing, Is.True,
+                "The row face is captured in the preceding paint entry.");
             bool selected = button.HasClass("menu-selected");
             bool disabled = !button.IsEnabled;
             Assert.That(button.IsHovered, Is.EqualTo(selected && !disabled),
                 "The selected enabled row keeps its highlight under the pointer.");
-            Assert.That(decoration.BackgroundImage, Is.EqualTo(selected ? selectedGradient : null));
-            Assert.That(decoration.Radius, Is.EqualTo(selected ? expectedSelectedRadius : 0));
+            Assert.That(background.Decoration?.BackgroundImage, Is.EqualTo(selected ? selectedGradient : null));
+            Assert.That(background.Decoration?.Radius ?? 0, Is.EqualTo(selected ? expectedSelectedRadius : 0));
             Assert.That(row.Bounds.Height, Is.EqualTo(expectedRowHeight));
             Assert.That(buttonDrawing.Foreground, Is.EqualTo(disabled ? disabledText : selected ? selectedText : ordinaryText));
-            Assert.That(decoration.Background, Is.EqualTo(disabled || !selected ? ordinaryBackground : selectedBackground));
+            Assert.That(background.Decoration?.Background ?? (background.Drawing as RectangleDrawing)?.Colour,
+                Is.EqualTo(disabled || !selected ? ordinaryBackground : selectedBackground));
             if (button.CheckState == true)
             {
                 ChoiceArtworkState artwork = drawing.ChoiceArtwork!.Value;

@@ -337,6 +337,32 @@ public sealed class LinkLabelInputCoverageTests
     }
 
     [Test]
+    public void OnlyAnIdleAnchorActivatesOnPlainEnter()
+    {
+        using var fixture = new Fixture();
+        int clicks = 0;
+        fixture.Link.Click += (_, _) => clicks++;
+        fixture.Link.Tag = "span";
+        Assert.That(fixture.Coordinator.SetKeyboardTarget(fixture.Link), Is.True);
+        Assert.That(Enter(), Is.False);
+
+        fixture.Link.Tag = "a";
+        Assert.That(Enter(), Is.True);
+        Assert.That(Enter(repeat: true), Is.False);
+        Assert.That(Enter(shift: true), Is.False);
+        Assert.That(clicks, Is.EqualTo(1));
+
+        fixture.Coordinator.SpacePressed(false);
+        Assert.That(Enter(), Is.False);
+        fixture.Coordinator.SpaceReleased();
+        Assert.That(clicks, Is.EqualTo(2));
+
+        bool Enter(bool repeat = false, bool shift = false) =>
+            fixture.Coordinator.HandleFocusedKey(EditorKey.Enter, repeat, shift,
+                control: false, alt: false, super: false, shortcut: false);
+    }
+
+    [Test]
     public void SpaceActivationDispatchesClickForFocusedLinkLabel()
     {
         using var fixture = new Fixture();

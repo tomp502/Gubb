@@ -774,6 +774,67 @@ public sealed partial class HeadlessToolCliTests
     }
 
     [Test]
+    public async Task RelativePageLinksUseDeclaredResourcesAndAllowNavigationInBothDirections()
+    {
+        using var temporary = new TemporaryDirectory();
+        string root = temporary.Path;
+        string output = Path.Combine(root, "obj");
+        Directory.CreateDirectory(Path.Combine(root, "site"));
+        File.WriteAllText(Path.Combine(root, "site", "index.html"),
+            """<div><a href="samples.html">Samples</a><div id="controls"></div></div>""");
+        File.WriteAllText(Path.Combine(root, "site", "samples.html"),
+            """<div><a href="index.html#controls">Controls</a></div>""");
+
+        string home = Path.Combine(output, "home.gubb");
+        string samples = Path.Combine(output, "catalogue.gubb");
+        string[] forms = ["preflight-html", "--project-root", root, "--intermediate-root", output,
+            "--write-outputs", "--loose-assets-manifest", Path.Combine(output, "loose.txt"),
+            "--form", "site/index.html", home, "--resource-name", "App.Home"];
+
+        CliResult undeclared = await InvokeEntryPointAsync("Gubb.Build", forms);
+        Assert.That(undeclared.ExitCode, Is.Not.Zero);
+        Assert.That(undeclared.StandardError, Does.Contain("samples.html").And.Contain("declared"));
+        Assert.That(File.Exists(home), Is.False);
+
+        CliResult linked = await InvokeEntryPointAsync("Gubb.Build",
+            [.. forms, "--form", "site/samples.html", samples, "--resource-name", "App.Examples"]);
+        Assert.That(linked.ExitCode, Is.Zero, linked.StandardError);
+        Assert.That(ReadDestination(home), Is.EqualTo("form:App.Examples"));
+        Assert.That(ReadDestination(samples), Is.EqualTo("form:App.Home#controls"));
+
+        static string ReadDestination(string path)
+        {
+            using var stream = File.OpenRead(path);
+            return CompiledUiCodec.Read(stream).Nodes.Single(node => node.Tag == "a").Events.Single().HandlerKey;
+        }
+    }
+
+    [Test]
+    public async Task RelativePageLinkRejectsSiblingResourceNameContainingFragmentDelimiter()
+    {
+        using var temporary = new TemporaryDirectory();
+        string root = temporary.Path;
+        string output = Path.Combine(root, "obj");
+        Directory.CreateDirectory(Path.Combine(root, "site"));
+        File.WriteAllText(Path.Combine(root, "site", "index.html"),
+            "<div><a href=\"samples.html\">Samples</a></div>");
+        File.WriteAllText(Path.Combine(root, "site", "samples.html"), "<div></div>");
+
+        CliResult result = await InvokeEntryPointAsync("Gubb.Build", "preflight-html",
+            "--project-root", root,
+            "--intermediate-root", output,
+            "--write-outputs",
+            "--loose-assets-manifest", Path.Combine(output, "loose.txt"),
+            "--form", "site/index.html", Path.Combine(output, "home.gubb"), "--resource-name", "App.Home",
+            "--form", "site/samples.html", Path.Combine(output, "samples.gubb"), "--resource-name", "App.Examples#notes");
+
+        Assert.That(result.ExitCode, Is.Not.Zero);
+        Assert.That(result.StandardError, Does.Contain("index.html(1,").And.Contain("href")
+            .And.Contain("resource names cannot contain '#'"));
+        Assert.That(File.Exists(Path.Combine(output, "home.gubb")), Is.False);
+    }
+
+    [Test]
     public async Task BuildPreflightReportsInputOutputAliasWithoutWritingFiles()
     {
         using var temporary = new TemporaryDirectory();

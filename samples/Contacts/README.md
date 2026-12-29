@@ -5,9 +5,8 @@ same name. The list builds each row from a template. The editor works on a draft
 
 [![Contacts list and selected contact](../../docs/assets/screenshots/64-contacts.png)](../../docs/assets/screenshots/64-contacts.png)
 
-From the repository root, use the .NET 10 SDK and make `glslc` available
-through `VULKAN_SDK` or `PATH`. Windows uses GDI. On Linux run in a Wayland
-session with Vulkan.
+From the repository root, use the .NET 10 SDK. Windows uses GDI. On Linux
+run in a Wayland session with Vulkan and a working driver.
 
 ```sh
 dotnet run --project samples/Contacts

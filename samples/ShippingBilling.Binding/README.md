@@ -8,7 +8,7 @@ Compare the generated bindings with the manual postcode field below them.
 | [![Shipping and billing in HTML](../../docs/assets/screenshots/13-shipping-billing.png)](../../docs/assets/screenshots/13-shipping-billing.png) | [![Shipping and billing in XAML](../../docs/assets/screenshots/13-shipping-billing-xaml.png)](../../docs/assets/screenshots/13-shipping-billing-xaml.png) |
 
 From the repository root with the .NET 10 SDK, choose HTML, XAML or
-Qt Designer. The source build needs `glslc` via `VULKAN_SDK` or `PATH`.
+Qt Designer. Vulkan runs need a working driver.
 
 ```sh
 dotnet run --project samples/ShippingBilling.Binding

@@ -78,6 +78,14 @@ public abstract class Control : UiElement
         return declaration?.Keyword == StyleKeyword.Value ? (RgbaColor?)declaration.ValueUntyped : null;
     }
 
+    internal RgbaColor? CaptureBackgroundColor(bool separateBlockDecoration)
+    {
+        if (separateBlockDecoration) return null;
+
+        return TryGetEffectiveStyle(StyleProperties.BackgroundColor, out EffectiveStyle<RgbaColor?> background)
+            ? background.Value : GetUnresolvedFrameworkBackground();
+    }
+
     internal RgbaColor GetUnresolvedFrameworkForeground()
     {
         IStyleDeclaration? declaration = GetFrameworkStateStyle(StyleProperties.Color);

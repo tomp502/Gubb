@@ -48,9 +48,8 @@ internal static class Program
         {
             root = new UiRoot();
             Assembly calculatorAssembly = typeof(Program).Assembly;
-            using Stream instrumentStyleStream = calculatorAssembly.GetManifestResourceStream("Gubb.Calculator.calculator-instrument.gubb")
-                ?? throw new InvalidOperationException("The embedded compiled Calculator instrument style resource is missing.");
-            StyleSheet instrumentStyleSheet = CompiledUiLoader.LoadStyleSheet(CompiledUiCodec.Read(instrumentStyleStream));
+            StyleSheet instrumentStyleSheet = LoadAppearanceSheet(calculatorAssembly, "calculator-instrument.gubb");
+
             RasterImage windowIcon;
             using (Stream iconStream = calculatorAssembly.GetManifestResourceStream("Gubb.Calculator.calculator-icon.png")
                 ?? throw new InvalidOperationException("The embedded Calculator window icon resource is missing."))
@@ -87,7 +86,7 @@ internal static class Program
             Refresh();
             root.AddChild(calculatorInstance);
             unattachedCSharpInstance = null;
-            ApplyAppearance(root, calculatorStyleSheet, instrumentStyleSheet);
+            SetInitialAppearance(root, calculatorControls, calculatorStyleSheet);
 
             Renderer renderer = rendererSelection switch
             {
@@ -143,6 +142,13 @@ internal static class Program
             if (cleanupFailed) exitCode = 1;
         }
         return exitCode;
+    }
+
+    internal static StyleSheet LoadAppearanceSheet(Assembly assembly, string name)
+    {
+        using Stream stream = assembly.GetManifestResourceStream("Gubb.Calculator." + name)
+            ?? throw new InvalidOperationException($"Missing embedded Calculator stylesheet {name}.");
+        return CompiledUiLoader.LoadStyleSheet(CompiledUiCodec.Read(stream));
     }
 
     internal static void RefreshDisplay(CalculatorState state, Label display)
@@ -230,39 +236,46 @@ internal static class Program
         return handlers;
     }
 
-    private static void ApplyAppearance(UiRoot root, StyleSheet calculatorStyleSheet, StyleSheet instrumentStyleSheet, int? appearanceIndex = null)
+    internal static void SetInitialAppearance(UiRoot root, CalculatorControls controls, StyleSheet calculatorStyleSheet)
     {
-        if (appearanceIndex is null)
-        {
-            root.SetStyleSheets([calculatorStyleSheet]);
-            return;
-        }
+        controls.Clear.AddClass("vivid-amber");
+        controls.Backspace.AddClass("vivid-amber");
+        controls.Sign.AddClass("vivid-amber");
 
-        switch (appearanceIndex.Value)
+        controls.Divide.AddClass("vivid-violet");
+        controls.Multiply.AddClass("vivid-violet");
+        controls.Subtract.AddClass("vivid-violet");
+        controls.Add.AddClass("vivid-violet");
+        controls.Equals.AddClass("vivid-lime");
+
+        SetTheme(root, SuppliedThemes.GubbVivid);
+        root.SetStyleSheets([calculatorStyleSheet]);
+    }
+
+    private static void CycleAppearance(UiRoot root, StyleSheet calculatorStyleSheet, StyleSheet instrumentStyleSheet)
+    {
+        int next = (ReadAppearanceIndex(root, instrumentStyleSheet) + 1) % 6;
+        StyleSheet theme = next switch
         {
-            case 0:
-                root.SetThemeStyleSheets([SuppliedThemes.GubbLight]);
-                root.SetStyleSheets([calculatorStyleSheet]);
-                break;
-            case 1:
-                root.SetThemeStyleSheets([SuppliedThemes.GubbDark]);
-                root.SetStyleSheets([calculatorStyleSheet]);
-                break;
-            case 2:
-                root.SetThemeStyleSheets([SuppliedThemes.GubbDark]);
-                root.SetStyleSheets([calculatorStyleSheet, instrumentStyleSheet]);
-                break;
-            case 3:
-                root.SetThemeStyleSheets([SuppliedThemes.WindowsXpBlue]);
-                root.SetStyleSheets([calculatorStyleSheet]);
-                break;
-            case 4:
-                root.SetThemeStyleSheets([SuppliedThemes.Windows7]);
-                root.SetStyleSheets([calculatorStyleSheet]);
-                break;
-            default:
-                throw new ArgumentOutOfRangeException(nameof(appearanceIndex));
-        }
+            0 => SuppliedThemes.GubbLight,
+            1 or 2 => SuppliedThemes.GubbDark,
+            3 => SuppliedThemes.WindowsXpBlue,
+            4 => SuppliedThemes.Windows7,
+            5 => SuppliedThemes.GubbVivid,
+            _ => throw new InvalidOperationException("Unknown Calculator appearance.")
+        };
+
+        SetTheme(root, theme);
+        root.SetStyleSheets(next == 2 ? [calculatorStyleSheet, instrumentStyleSheet] : [calculatorStyleSheet]);
+    }
+
+    internal static void SetTheme(UiRoot root, StyleSheet theme)
+    {
+        root.SetThemeStyleSheets([theme]);
+        if (ReferenceEquals(theme, SuppliedThemes.GubbVivid))
+            root.AddClass("vivid");
+        else
+            root.RemoveClass("vivid");
     }
 
     private static int ReadAppearanceIndex(UiRoot root, StyleSheet instrumentStyleSheet)
@@ -272,9 +285,14 @@ internal static class Program
             ? throw new InvalidOperationException("Calculator has no effective theme stylesheet.")
             : themes[^1];
 
+        if (ReferenceEquals(currentTheme, SuppliedThemes.GubbVivid)) return 5;
         if (ReferenceEquals(currentTheme, SuppliedThemes.GubbLight)) return 0;
         if (ReferenceEquals(currentTheme, SuppliedThemes.GubbDark))
-            return root.StyleSheets.Count > 0 && ReferenceEquals(root.StyleSheets[^1], instrumentStyleSheet) ? 2 : 1;
+        {
+            StyleSheet? overlay = root.StyleSheets.LastOrDefault();
+            if (ReferenceEquals(overlay, instrumentStyleSheet)) return 2;
+            return 1;
+        }
         if (ReferenceEquals(currentTheme, SuppliedThemes.WindowsXpBlue)) return 3;
         if (ReferenceEquals(currentTheme, SuppliedThemes.Windows7)) return 4;
         throw new InvalidOperationException("Calculator's effective theme is not in its appearance cycle.");
@@ -287,6 +305,7 @@ internal static class Program
         2 => "Dark Instrument",
         3 => "Windows XP Blue",
         4 => "Windows 7",
+        5 => "Gubb Vivid",
         _ => throw new ArgumentOutOfRangeException(nameof(appearanceIndex))
     };
 
@@ -309,10 +328,7 @@ internal static class Program
         Hotkeys.Register(window, new KeyChord(Hotkey.Escape), () => perform(state.Clear));
         Hotkeys.Register(window, new KeyChord(Hotkey.Backspace), () => perform(state.Backspace));
         Hotkeys.Register(window, new KeyChord(Hotkey.F6), () =>
-        {
-            int nextIndex = (ReadAppearanceIndex(root, instrumentStyleSheet) + 1) % 5;
-            ApplyAppearance(root, calculatorStyleSheet, instrumentStyleSheet, nextIndex);
-        });
+            CycleAppearance(root, calculatorStyleSheet, instrumentStyleSheet));
         Hotkeys.Register(window, new KeyChord(Hotkey.F9), () => perform(state.ToggleSign));
     }
 }

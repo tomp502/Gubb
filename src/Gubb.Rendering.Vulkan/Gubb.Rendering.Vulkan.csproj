@@ -13,20 +13,37 @@
     <ProjectReference Include="..\Gubb.Rendering.Text\Gubb.Rendering.Text.csproj" />
     <PackageReference Include="Silk.NET.Vulkan" />
     <PackageReference Include="Silk.NET.Vulkan.Extensions.KHR" />
-    <EmbeddedResource Include="$(GubbShaderOutputDirectory)/rectangle.vert.spv" LogicalName="Gubb.Rendering.Vulkan.rectangle.vert.spv" />
-    <EmbeddedResource Include="$(GubbShaderOutputDirectory)/glyph.vert.spv" LogicalName="Gubb.Rendering.Vulkan.glyph.vert.spv" />
-    <EmbeddedResource Include="$(GubbShaderOutputDirectory)/rectangle.frag.spv" LogicalName="Gubb.Rendering.Vulkan.rectangle.frag.spv" />
-    <EmbeddedResource Include="$(GubbShaderOutputDirectory)/blur.frag.spv" LogicalName="Gubb.Rendering.Vulkan.blur.frag.spv" />
-    <EmbeddedResource Include="$(GubbShaderOutputDirectory)/backdrop.frag.spv" LogicalName="Gubb.Rendering.Vulkan.backdrop.frag.spv" />
+    <GubbShaderSource Include="Shaders/rectangle.vert" />
+    <GubbShaderSource Include="Shaders/glyph.vert" />
+    <GubbShaderSource Include="Shaders/rectangle.frag" />
+    <GubbShaderSource Include="Shaders/blur.frag" />
+    <GubbShaderSource Include="Shaders/backdrop.frag" />
+    <GubbShaderSource Include="Shaders/shape-clip.frag" />
+    <_GubbCommittedShader Include="@(GubbShaderSource->'%(Identity).spv')" />
+    <EmbeddedResource Include="@(_GubbCommittedShader)"
+                      LogicalName="Gubb.Rendering.Vulkan.%(Filename)%(Extension)" />
   </ItemGroup>
-  <Target Name="CompileGubbRectangleShaders" BeforeTargets="BeforeBuild"
-          Inputs="$(MSBuildProjectDirectory)/Shaders/rectangle.vert;$(MSBuildProjectDirectory)/Shaders/glyph.vert;$(MSBuildProjectDirectory)/Shaders/rectangle.frag;$(MSBuildProjectDirectory)/Shaders/blur.frag;$(MSBuildProjectDirectory)/Shaders/backdrop.frag;$(MSBuildProjectFullPath)"
-          Outputs="$(GubbShaderOutputDirectory)/rectangle.vert.spv;$(GubbShaderOutputDirectory)/glyph.vert.spv;$(GubbShaderOutputDirectory)/rectangle.frag.spv;$(GubbShaderOutputDirectory)/blur.frag.spv;$(GubbShaderOutputDirectory)/backdrop.frag.spv">
+
+  <Target Name="_CompileGubbShaders">
     <MakeDir Directories="$(GubbShaderOutputDirectory)" />
-    <Exec Command="&quot;$(GubbShaderCompiler)&quot; --target-env=vulkan1.0 -O &quot;$(MSBuildProjectDirectory)/Shaders/rectangle.vert&quot; -o &quot;$(GubbShaderOutputDirectory)/rectangle.vert.spv&quot;" />
-    <Exec Command="&quot;$(GubbShaderCompiler)&quot; --target-env=vulkan1.0 -O &quot;$(MSBuildProjectDirectory)/Shaders/glyph.vert&quot; -o &quot;$(GubbShaderOutputDirectory)/glyph.vert.spv&quot;" />
-    <Exec Command="&quot;$(GubbShaderCompiler)&quot; --target-env=vulkan1.0 -O &quot;$(MSBuildProjectDirectory)/Shaders/rectangle.frag&quot; -o &quot;$(GubbShaderOutputDirectory)/rectangle.frag.spv&quot;" />
-    <Exec Command="&quot;$(GubbShaderCompiler)&quot; --target-env=vulkan1.0 -O &quot;$(MSBuildProjectDirectory)/Shaders/blur.frag&quot; -o &quot;$(GubbShaderOutputDirectory)/blur.frag.spv&quot;" />
-    <Exec Command="&quot;$(GubbShaderCompiler)&quot; --target-env=vulkan1.0 -O &quot;$(MSBuildProjectDirectory)/Shaders/backdrop.frag&quot; -o &quot;$(GubbShaderOutputDirectory)/backdrop.frag.spv&quot;" />
+    <Exec Command="&quot;$(GubbShaderCompiler)&quot; --target-env=vulkan1.0 -O &quot;%(GubbShaderSource.FullPath)&quot; -o &quot;$(GubbShaderOutputDirectory)/%(GubbShaderSource.Filename)%(GubbShaderSource.Extension).spv&quot;" />
+    <ItemGroup>
+      <_GubbCompiledShader Include="@(_GubbCommittedShader->'$(GubbShaderOutputDirectory)/%(Filename)%(Extension)')" />
+    </ItemGroup>
+  </Target>
+
+  <Target Name="RegenerateGubbShaders" DependsOnTargets="_CompileGubbShaders">
+    <Copy SourceFiles="@(_GubbCompiledShader)" DestinationFiles="@(_GubbCommittedShader)" />
+  </Target>
+
+  <Target Name="VerifyGubbShaders" DependsOnTargets="_CompileGubbShaders">
+    <GetFileHash Files="@(_GubbCompiledShader)" Algorithm="SHA256">
+      <Output TaskParameter="Items" ItemName="_GubbCompiledShaderHash" />
+    </GetFileHash>
+    <GetFileHash Files="@(_GubbCommittedShader)" Algorithm="SHA256">
+      <Output TaskParameter="Items" ItemName="_GubbCommittedShaderHash" />
+    </GetFileHash>
+    <Error Condition="'@(_GubbCompiledShaderHash->'%(FileHash)')' != '@(_GubbCommittedShaderHash->'%(FileHash)')'"
+           Text="Committed Vulkan renderer shaders are stale. Run dotnet msbuild src/Gubb.Rendering.Vulkan/Gubb.Rendering.Vulkan.csproj -t:RegenerateGubbShaders." />
   </Target>
 </Project>

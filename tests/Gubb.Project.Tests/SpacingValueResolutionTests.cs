@@ -277,6 +277,45 @@ internal sealed class SpacingValueResolutionTests
     }
 
     [Test]
+    public void Numeric_inline_custom_property_updates_inherited_variable_geometry()
+    {
+        const string source = """
+            <style>
+              #parent { --reveal: 8; }
+              #child { padding-left: calc(var(--reveal) * 1px); }
+            </style>
+            <div id="parent"><div id="child"></div></div>
+            """;
+        using PreparedUi prepared = CompiledUiLoader.Prepare(HtmlUiCompiler.Compile(source));
+        using var root = new UiRoot();
+        root.AddChild(prepared.Instance);
+        root.SetStyleSheets([prepared.StyleSheet]);
+        var resolver = new StyleResolver();
+        resolver.Update(root);
+
+        UiElement parent = prepared.Instance.Find<UiElement>("parent")!;
+        UiElement child = prepared.Instance.Find<UiElement>("child")!;
+        Assert.That(child.TryGetEffectiveStyle(LayoutProperties.PaddingLeft, out EffectiveStyle<double> initialPadding), Is.True);
+        Assert.That(initialPadding.Value, Is.EqualTo(8));
+
+        parent.InlineStyle.SetCustomProperty("--reveal", 24);
+        resolver.Update(root);
+
+        Assert.That(child.TryGetEffectiveStyle(LayoutProperties.PaddingLeft, out EffectiveStyle<double> updatedPadding), Is.True);
+        Assert.That(updatedPadding.Value, Is.EqualTo(24));
+
+        parent.InlineStyle.SetCustomProperty("--reveal", 0.75);
+        resolver.Update(root);
+
+        Assert.That(parent.InlineStyle.AuthoredCssDeclarations, Has.Count.EqualTo(1));
+        Assert.That(child.TryGetEffectiveStyle(LayoutProperties.PaddingLeft, out updatedPadding), Is.True);
+        Assert.That(updatedPadding.Value, Is.EqualTo(0.75));
+        Assert.That(root.StyleDiagnostics, Is.Empty);
+        Assert.Throws<ArgumentException>(() => parent.InlineStyle.SetCustomProperty("reveal", 2));
+        Assert.Throws<ArgumentOutOfRangeException>(() => parent.InlineStyle.SetCustomProperty("--reveal", double.NaN));
+    }
+
+    [Test]
     public void Typed_spacing_keeps_its_narrow_compiled_kind_and_signed_margin_value()
     {
         CompiledUiDescription basis = HtmlUiCompiler.Compile("<div id=\"target\"></div>", "typed-spacing.html");

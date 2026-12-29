@@ -119,6 +119,7 @@ internal sealed unsafe class VulkanRenderSession : IUiRenderSession, IUiDirectRe
 {
     private readonly PortableTextPreparation _text = new();
     private readonly VulkanRenderer _renderer;
+    private readonly List<VulkanDrawOperation> _operations = [];
     private bool _disposed;
     private UiRetirementResult? _retirement;
 
@@ -252,33 +253,49 @@ internal sealed unsafe class VulkanRenderSession : IUiRenderSession, IUiDirectRe
         ObjectDisposedException.ThrowIf(_disposed, this);
         LastFrameMetrics = default;
         if ((frame is null) == (direct is null) || (direct is not null && overlay is not null)) throw new ArgumentException("Exactly one drawing source is required.");
-        WindowGeometry observed = geometry.Public;
-        var viewport = geometry.DrawingContentBounds;
-        bool needsSurfaceOperations = geometry.Frame is not null;
-        using VulkanDrawingContext? surface = needsSurfaceOperations
-            ? new VulkanDrawingContext(observed.Scale, 0, 0, geometry.SurfaceBounds)
-            : null;
-        using var content = surface?.CreateSibling(geometry.ContentOffsetX, geometry.ContentOffsetY, viewport) ??
-            new VulkanDrawingContext(observed.Scale, geometry.ContentOffsetX, geometry.ContentOffsetY, viewport);
-        using VulkanDrawingContext? footer = overlay is UiDiagnosticsOverlayFrame
-            ? (surface ?? content).CreateSibling(geometry.ContentOffsetX, geometry.ContentOffsetY,
-                geometry.FullContentBounds)
-            : null;
-        UiFrameDrawing.DrawImmediateFrame(surface, content, footer, frame, overlay, direct, geometry);
+        try
+        {
+            WindowGeometry observed = geometry.Public;
+            var viewport = geometry.DrawingContentBounds;
+            bool needsSurfaceOperations = geometry.Frame is not null;
+            using VulkanDrawingContext? surface = needsSurfaceOperations
+                ? new VulkanDrawingContext(observed.Scale, 0, 0, geometry.SurfaceBounds, null, _operations)
+                : null;
+            using var content = surface?.CreateSibling(geometry.ContentOffsetX, geometry.ContentOffsetY, viewport) ??
+                new VulkanDrawingContext(observed.Scale, geometry.ContentOffsetX, geometry.ContentOffsetY, viewport,
+                    null, _operations);
+            using VulkanDrawingContext? footer = overlay is UiDiagnosticsOverlayFrame
+                ? (surface ?? content).CreateSibling(geometry.ContentOffsetX, geometry.ContentOffsetY,
+                    geometry.FullContentBounds)
+                : null;
+            UiFrameDrawing.DrawImmediateFrame(surface, content, footer, frame, overlay, direct, geometry);
 
-        IReadOnlyList<VulkanDrawOperation> operations = surface?.Operations ?? content.Operations;
+            _renderer.CollectFrameMetrics = CollectFrameMetrics;
+            bool drawn = _renderer.TryDraw(geometry.PixelWidth, geometry.PixelHeight, _operations,
+                geometry.FrameCornerContour, geometry.Public.Scale);
+            LastFrameMetrics = _renderer.LastFrameMetrics;
+            return drawn;
+        }
+        finally
+        {
+            ClearRecordedOperations(_operations);
+        }
+    }
 
-        _renderer.CollectFrameMetrics = CollectFrameMetrics;
-        bool drawn = _renderer.TryDraw(geometry.PixelWidth, geometry.PixelHeight, operations,
-            geometry.FrameCornerContour, geometry.Public.Scale);
-        LastFrameMetrics = _renderer.LastFrameMetrics;
-        return drawn;
+    internal static void ClearRecordedOperations(List<VulkanDrawOperation> operations, bool releaseStorage = false)
+    {
+        int count = operations.Count;
+        operations.Clear();
+        // Keep capacity across small frame changes; only shrink after a fourfold drop.
+        if (releaseStorage || (operations.Capacity > 4 && count <= operations.Capacity / 4))
+            operations.Capacity = 0;
     }
 
     public UiRetirementResult Retire()
     {
         if (_retirement is { } known) return known;
         _disposed = true;
+        ClearRecordedOperations(_operations, releaseStorage: true);
         VulkanRetirementResult rendererRetirement = _renderer.Retire();
         _retirement = new(rendererRetirement.State == VulkanRetirementState.Retired ? UiRetirementState.Retired : UiRetirementState.Retained,
             rendererRetirement.Error);

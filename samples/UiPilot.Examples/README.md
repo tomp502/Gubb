@@ -12,8 +12,8 @@ until it exits.
 
 Use the .NET 10 SDK and add the matching Gubb SDK's `packages` folder
 as a NuGet source alongside NuGet.org for `Gubb.UiPilot`. Build the two
-apps from the same source release with `glslc` on `PATH` or via
-`VULKAN_SDK`. The component sample also needs a working Vulkan driver.
+apps from the same source release. The component sample also needs a
+working Vulkan driver.
 
 From the repository root in PowerShell, publish into two separate folders
 and pass the full paths to the executables in this order.

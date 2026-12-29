@@ -7502,18 +7502,25 @@ internal static partial class Program
             IReadOnlyDictionary<int, int>? authoredNodeIndexMap = null)
         {
             ValidateScrollReferences(description);
-            Dictionary<int, string?> authoredButtonTypes = authoredSource is not null && authoredDescription is not null
-                ? ReadAuthoredButtonTypes(description, authoredDescription, authoredSource, authoredNodeIndexMap)
+            DesignerSourceEdits.AuthoredSourceAttributes? sourceAttributes = authoredSource is not null && authoredDescription is not null
+                ? DesignerSourceEdits.ReadAuthoredAttributes(authoredSource, authoredDescription)
+                : null;
+            Dictionary<int, IReadOnlyDictionary<string, string?>> authoredAttributes = sourceAttributes is not null && authoredDescription is not null
+                ? MapAuthoredAttributes(description, authoredDescription, sourceAttributes.Nodes, authoredNodeIndexMap)
                 : [];
             var output = new StringBuilder();
             if (subtreeRootIndex is int subtreeIndex)
             {
                 if ((uint)subtreeIndex >= (uint)description.Nodes.Count)
                     throw new InvalidDataException("The requested subtree root is outside the compiled description.");
+                if (subtreeIndex == description.RootNodeIndex && sourceAttributes is { IsEnvelope: false })
+                    output.Append(authoredSource![..sourceAttributes.RootOffset]);
                 WriteNode(subtreeIndex, 0, inlineContext: false);
                 return output.ToString();
             }
-            if (description.Rules.Count != 0)
+            if (sourceAttributes is { IsEnvelope: false })
+                output.Append(authoredSource![..sourceAttributes.RootOffset]);
+            if (sourceAttributes is null && description.Rules.Count != 0)
             {
                 output.AppendLine("<style>");
                 foreach (var rule in description.Rules)
@@ -8098,6 +8105,8 @@ internal static partial class Program
                     }
                     Attribute("type", "range");
                     Attribute("value", rangeValue.ToString(CultureInfo.InvariantCulture));
+                    if (authoredAttributes.TryGetValue(index, out IReadOnlyDictionary<string, string?>? rangeAttributes) &&
+                        rangeAttributes.TryGetValue("form", out string? formId)) Attribute("form", formId);
                     foreach (string key in new[] { "minimum", "maximum" })
                     {
                         CompiledPropertyValue? bound = node.Properties.FirstOrDefault(value => value.Key == key);
@@ -8130,7 +8139,9 @@ internal static partial class Program
                     else if (IsTag(node.Tag, "button"))
                     {
                         // Preserve omission and spelling when saving an existing HTML button.
-                        if (!authoredButtonTypes.TryGetValue(index, out string? type)) type = "button";
+                        string? type = "button";
+                        if (authoredAttributes.TryGetValue(index, out IReadOnlyDictionary<string, string?>? buttonAttributes))
+                            type = buttonAttributes.GetValueOrDefault("type");
                         if (type is not null) Attribute("type", type);
                     }
                     if (binding is not null)
@@ -8605,6 +8616,8 @@ internal static partial class Program
 
             void WriteLinkLabel(CompiledNodeDefinition node, int index, int depth, bool inlineContext, string? pageTitle)
             {
+                if (IsTag(node.Tag, "a"))
+                    throw new InvalidDataException("The Designer cannot write authored anchors because the compiled LinkLabel does not retain the original href.");
                 if (index == description.RootNodeIndex || !IsTag(node.Tag, "span") || string.IsNullOrWhiteSpace(node.Id) ||
                     node.IsInstanceBoundary || pageTitle is not null || node.Content.Count != 0)
                     throw new InvalidDataException("A LinkLabel requires a nested span with a non-blank id, no instance boundary, no TabView page placement, and no UI content.");
@@ -9278,12 +9291,18 @@ internal static partial class Program
 
             void WriteImage(CompiledNodeDefinition node, int index, int depth, bool inlineContext)
             {
+                CompiledPropertyValue[] payloadProperties = node.Properties.Where(property => property.Key == "png-base64").ToArray();
+                CompiledPropertyValue[] altProperties = node.Properties.Where(property => property.Key == "alt").ToArray();
+                bool hasValidAlt = altProperties.Length == 1 &&
+                    altProperties[0].Value is { Kind: CompiledValueKind.String, Value: string };
                 if (index == description.RootNodeIndex || node.Tag != "img" || string.IsNullOrWhiteSpace(node.Id) ||
                     node.IsInstanceBoundary || node.Content.Count != 0 || node.Events.Count != 0 ||
-                    TryGetSelectedTabViewPage(description, index, out _, out _, out _) || node.Properties.Count != 1 ||
-                    node.Properties[0] is not { Key: "png-base64", Value: { Kind: CompiledValueKind.String, Value: string payload } } ||
+                    TryGetSelectedTabViewPage(description, index, out _, out _, out _) ||
+                    payloadProperties.Length != 1 || altProperties.Length > 1 || altProperties.Length == 1 && !hasValidAlt ||
+                    node.Properties.Count != payloadProperties.Length + altProperties.Length ||
+                    payloadProperties[0].Value is not { Kind: CompiledValueKind.String, Value: string payload } ||
                     !IsCanonicalPngPayload(payload))
-                    throw new InvalidDataException("An Image requires a nested img, non-blank id, one canonical png-base64 String, and no content, events or instance boundary.");
+                    throw new InvalidDataException("An Image requires a nested img, non-blank id, one canonical png-base64 String, optional String alt text, and no content, events or instance boundary.");
 
                 string indent = new(' ', depth * 2);
                 if (!inlineContext) output.Append(indent);
@@ -9291,6 +9310,7 @@ internal static partial class Program
                 Attribute("id", node.Id);
                 if (node.Classes.Count != 0) Attribute("class", string.Join(" ", node.Classes));
                 WritePickerStyle(node, index);
+                if (altProperties.Length == 1) Attribute("alt", (string)altProperties[0].Value.Value!);
                 Attribute("src", "data:image/png;base64," + payload);
                 output.Append(" />");
             }
@@ -9483,12 +9503,12 @@ internal static partial class Program
                     .Replace("\t", "&#9;", StringComparison.Ordinal).Replace("\f", "&#12;", StringComparison.Ordinal)).Append('"');
         }
 
-        private static Dictionary<int, string?> ReadAuthoredButtonTypes(
-            CompiledUiDescription description, CompiledUiDescription authoredDescription, string source,
+        private static Dictionary<int, IReadOnlyDictionary<string, string?>> MapAuthoredAttributes(
+            CompiledUiDescription description, CompiledUiDescription authoredDescription,
+            IReadOnlyDictionary<int, IReadOnlyDictionary<string, string?>> sourceAttributes,
             IReadOnlyDictionary<int, int>? authoredNodeIndexMap)
         {
-            var sourceTypes = DesignerSourceEdits.ReadButtonTypes(source, authoredDescription);
-            var result = new Dictionary<int, string?>();
+            var result = new Dictionary<int, IReadOnlyDictionary<string, string?>>();
             IEnumerable<KeyValuePair<int, int>> placements;
             if (authoredNodeIndexMap is not null)
                 placements = authoredNodeIndexMap;
@@ -9505,11 +9525,13 @@ internal static partial class Program
             foreach ((int sourceIndex, int targetIndex) in placements)
             {
                 if ((uint)sourceIndex >= (uint)authoredDescription.Nodes.Count ||
-                    (uint)targetIndex >= (uint)description.Nodes.Count || !usedTargetIndexes.Add(targetIndex)) continue;
+                    (uint)targetIndex >= (uint)description.Nodes.Count || !usedTargetIndexes.Add(targetIndex) ||
+                    authoredDescription.Nodes[sourceIndex].Kind != description.Nodes[targetIndex].Kind ||
+                    !sourceAttributes.TryGetValue(sourceIndex, out IReadOnlyDictionary<string, string?>? attributes)) continue;
                 CompiledNodeDefinition sourceNode = authoredDescription.Nodes[sourceIndex];
                 CompiledNodeDefinition targetNode = description.Nodes[targetIndex];
-                if (SameButtonKindAndTag(sourceNode, targetNode) && sourceTypes.TryGetValue(sourceIndex, out string? type))
-                    result[targetIndex] = type;
+                if (SameButtonKindAndTag(sourceNode, targetNode) || sourceNode.Kind == "slider")
+                    result[targetIndex] = attributes;
             }
             return result;
         }

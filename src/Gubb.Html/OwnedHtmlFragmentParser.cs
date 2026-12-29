@@ -74,7 +74,7 @@ internal sealed class OwnedHtmlFragmentParser(string source, Action<int, string>
 
         SkipEnvelopeTrivia();
         ReadEnvelopeContainerTag("head");
-        bool sawTitle = false, sawCharset = false, sawViewport = false;
+        bool sawTitle = false, sawCharset = false, sawViewport = false, sawDescription = false;
         while (true)
         {
             SkipEnvelopeTrivia();
@@ -100,16 +100,24 @@ internal sealed class OwnedHtmlFragmentParser(string source, Action<int, string>
                 Dictionary<string, HtmlUiCompiler.Attribute> attributes = ReadEnvelopeStartTag("meta", out _);
                 if (!attributes.TryGetValue("charset", out HtmlUiCompiler.Attribute? charset))
                 {
-                    if (!attributes.TryGetValue("name", out HtmlUiCompiler.Attribute? metaName) ||
-                        !metaName.Value.Equals("viewport", StringComparison.OrdinalIgnoreCase))
-                        FailAt(offset, "Only UTF-8 charset and the common viewport metadata are supported in head.");
-                    HtmlUiCompiler.Attribute? viewport = attributes.GetValueOrDefault("content");
-                    if (viewport is null) FailAt(offset, "Viewport metadata requires a content attribute.");
+                    if (!attributes.TryGetValue("name", out HtmlUiCompiler.Attribute? metaName))
+                        FailAt(offset, "Only UTF-8 charset, viewport and description metadata are supported in head.");
+                    HtmlUiCompiler.Attribute? content = attributes.GetValueOrDefault("content");
+                    if (content is null) FailAt(offset, "Named metadata requires a content attribute.");
                     if (attributes.Keys.Any(key => key is not ("name" or "content")))
-                        FailAt(attributes.First(pair => pair.Key is not ("name" or "content")).Value.TokenOffset, "Unsupported viewport metadata attribute.");
-                    if (sawViewport) FailAt(offset, "The document envelope accepts at most one viewport meta element.");
-                    if (!IsCommonViewport(viewport!.Value)) FailAt(viewport.Offset, "The viewport meta content is unsupported.");
-                    sawViewport = true;
+                        FailAt(attributes.First(pair => pair.Key is not ("name" or "content")).Value.TokenOffset, "Unsupported named metadata attribute.");
+                    if (metaName!.Value.Equals("viewport", StringComparison.OrdinalIgnoreCase))
+                    {
+                        if (sawViewport) FailAt(offset, "The document envelope accepts at most one viewport meta element.");
+                        if (!IsCommonViewport(content!.Value)) FailAt(content.Offset, "The viewport meta content is unsupported.");
+                        sawViewport = true;
+                    }
+                    else if (metaName.Value.Equals("description", StringComparison.OrdinalIgnoreCase))
+                    {
+                        if (sawDescription) FailAt(offset, "The document envelope accepts at most one description meta element.");
+                        sawDescription = true;
+                    }
+                    else FailAt(metaName.Offset, "Only viewport and description named metadata are supported in head.");
                 }
                 else
                 {
@@ -698,7 +706,7 @@ internal sealed class OwnedHtmlFragmentParser(string source, Action<int, string>
         }
         return result.ToString();
     }
-    static bool Supported(string name) => name is "div" or "section" or "article" or "main" or "header" or "footer" or "nav" or "aside" or "blockquote" or "ul" or "ol" or "li" or "p" or "pre" or "code" or "span" or "br" or "hr" or "img" or "label" or "h1" or "h2" or "h3" or "h4" or "h5" or "h6" or "input" or "button" or "progress" or "textarea" or "select" or "option" or "kbd" or "samp" or "dl" or "dt" or "dd" or "figure" or "figcaption" or "table" or "colgroup" or "col" or "thead" or "tbody" or "tfoot" or "tr" or "td" or "th" or "details" or "summary" or "fieldset" or "legend";
+    static bool Supported(string name) => name is "div" or "section" or "article" or "main" or "header" or "footer" or "nav" or "aside" or "blockquote" or "ul" or "ol" or "li" or "p" or "pre" or "code" or "span" or "a" or "br" or "hr" or "img" or "label" or "h1" or "h2" or "h3" or "h4" or "h5" or "h6" or "input" or "button" or "progress" or "textarea" or "select" or "option" or "form" or "kbd" or "samp" or "dl" or "dt" or "dd" or "figure" or "figcaption" or "table" or "colgroup" or "col" or "thead" or "tbody" or "tfoot" or "tr" or "td" or "th" or "details" or "summary" or "fieldset" or "legend";
     static bool IsAsciiAlpha(char c) => c is >= 'A' and <= 'Z' or >= 'a' and <= 'z';
     static bool Space(char c) => c is ' ' or '\t' or '\r' or '\n' or '\f';
     static string Fold(string value) => string.Create(value.Length, value, (chars, text) => { for (int i = 0; i < chars.Length; i++) chars[i] = text[i] is >= 'A' and <= 'Z' ? (char)(text[i] + 32) : text[i]; });

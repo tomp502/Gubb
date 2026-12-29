@@ -7,8 +7,7 @@ Follow a list selection into an image preview in `UpdatePreview`. The app starts
 The project compiles [PictureChooser.ui](../Shared/PictureChooser/PictureChooser.ui) and [PictureChooser.css](../Shared/PictureChooser/PictureChooser.css) from the shared sample folder. The form uses a Qt Designer grid, list items, image paths and scaled image properties. `Gubb.Qt.Compiler` runs at build time. You can edit the grid visually in Qt Widgets Designer.
 
 From the repository root with the .NET 10 SDK, run on Windows or in a Linux
-Wayland session with Vulkan. The source build needs `glslc` on `PATH` or
-via `VULKAN_SDK`.
+Wayland session with Vulkan and a working driver.
 
 ```sh
 dotnet run --project samples/PictureChooser.Qt

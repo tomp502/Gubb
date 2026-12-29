@@ -17,19 +17,19 @@ internal static class DrawingStyleCapture
         List<CapturedControl>? controls, int firstDrawOrderIndex, int firstControlIndex,
         DisplayTransform transform, IReadOnlyList<CapturedOpacityGroup> opacityGroups)
     {
-        if (!transform.IsIdentity)
+        if (transform.IsIdentity && opacityGroups.Count == 0) return false;
+
+        DisplayTransform? capturedTransform = transform.IsIdentity ? null : transform;
+        for (int index = firstDrawOrderIndex; index < drawOrder.Count; index++)
+            drawOrder[index] = drawOrder[index] with { Transform = capturedTransform, OpacityGroups = opacityGroups };
+
+        if (capturedTransform is not null && controls is not null)
         {
-            for (int index = firstDrawOrderIndex; index < drawOrder.Count; index++)
-                drawOrder[index] = drawOrder[index] with { Transform = transform };
-            if (controls is not null)
-                for (int index = firstControlIndex; index < controls.Count; index++)
-                    controls[index] = controls[index] with { Transform = transform };
+            for (int index = firstControlIndex; index < controls.Count; index++)
+                controls[index] = controls[index] with { Transform = capturedTransform };
         }
 
-        bool hasBlurSampling = opacityGroups.Any(group => group.HasBlurSampling);
-        for (int index = firstDrawOrderIndex; index < drawOrder.Count; index++)
-            drawOrder[index] = drawOrder[index] with { OpacityGroups = opacityGroups };
-        return hasBlurSampling;
+        return opacityGroups.Any(group => group.HasBlurSampling);
     }
 
     internal static CapturedControl CaptureSurface(UiElement root, LogicalBounds bounds,
@@ -44,23 +44,31 @@ internal static class DrawingStyleCapture
     internal static (LayoutPaintEntry Entry, DisplayTransform Transform,
         IReadOnlyList<CapturedOpacityGroup> OpacityGroups) PreparePaintEntry(
         BlockLayoutResult layout, LayoutPaintEntry entry, bool hasHostViewport,
-        LogicalBounds viewport, bool rootHasDrawingGroup)
+        LogicalBounds viewport, bool rootHasDrawingGroup, bool hasActiveTransforms,
+        IReadOnlyList<CapturedOpacityGroup> previousOpacityGroups)
     {
-        DisplayTransform transform = layout.GetDisplayTransform(entry.Owner);
+        DisplayTransform transform = hasActiveTransforms
+            ? layout.GetDisplayTransform(entry.Owner)
+            : DisplayTransform.Identity;
         IReadOnlyList<CapturedOpacityGroup> groups = layout.HasDrawingGroupContexts || rootHasDrawingGroup
             ? CaptureOpacityGroups(entry.Owner, layout,
-                hasHostViewport ? viewport : null, hasHostViewport ? viewport : null)
+                hasHostViewport ? viewport : null, hasHostViewport ? viewport : null,
+                previousOpacityGroups)
             : Array.Empty<CapturedOpacityGroup>();
+
         double supportX = FilterSupport(groups, horizontal: true);
         double supportY = FilterSupport(groups, horizontal: false);
-        LayoutPaintEntry projected = supportX > 0 || supportY > 0
+        bool hasFilterSupport = supportX > 0 || supportY > 0;
+        if (!hasActiveTransforms && !hasFilterSupport) return (entry, transform, groups);
+
+        LayoutPaintEntry projected = hasFilterSupport
             ? layout.ProjectFilterPaintEntry(entry, hasHostViewport ? viewport : entry.Clip, supportX, supportY)
             : layout.ProjectEntry(entry, transform);
         if (ReferenceEquals(projected, entry)) return (entry, transform, groups);
 
         LogicalBounds clip = projected.Clip;
         LogicalBounds ancestorClip = projected.AncestorClip;
-        if (hasHostViewport && supportX <= 0 && supportY <= 0)
+        if (hasHostViewport && !hasFilterSupport)
         {
             clip = clip.Intersect(viewport);
             ancestorClip = ancestorClip.Intersect(viewport);
@@ -73,7 +81,8 @@ internal static class DrawingStyleCapture
 
     internal static IReadOnlyList<CapturedOpacityGroup> CaptureOpacityGroups(UiElement owner,
         BlockLayoutResult? layout = null, LogicalBounds? fallbackBounds = null,
-        LogicalBounds? fallbackClip = null)
+        LogicalBounds? fallbackClip = null,
+        IReadOnlyList<CapturedOpacityGroup>? previousGroups = null)
     {
         List<CapturedOpacityGroup>? groups = null;
         for (UiElement? current = owner; current is not null; current = current.Parent as UiElement)
@@ -84,7 +93,13 @@ internal static class DrawingStyleCapture
                 out EffectiveStyle<double?> filterStyle) ? filterStyle.Value : null;
             double? backdrop = current.TryGetEffectiveStyle(StyleProperties.BackdropFilterBlur,
                 out EffectiveStyle<double?> backdropStyle) ? backdropStyle.Value : null;
-            if (opacity >= 1 && filter is null && backdrop is null) continue;
+            ShapeContour? shape = layout?.GetShapeContour(current);
+            if (opacity >= 1 && filter is null && backdrop is null && shape is null) continue;
+
+            // Captured groups are outermost-first, so the last owner is the nearest shared ancestor.
+            if (groups is null && previousGroups is { Count: > 0 } &&
+                ReferenceEquals(current, previousGroups[^1].Owner))
+                return previousGroups;
 
             DisplayTransform transform = layout?.GetDisplayTransform(current) ?? DisplayTransform.Identity;
             bool hasFallbackGeometry = current is UiRoot || layout is null && ReferenceEquals(current, owner);
@@ -106,10 +121,14 @@ internal static class DrawingStyleCapture
             if (clip is null && filter is null && fallbackClip is { } defaultClip && hasFallbackGeometry)
                 clip = defaultClip;
             groups ??= [];
-            groups.Add(new CapturedOpacityGroup(current, opacity,
-                ScaleBlur(filter, Math.Abs(transform.ScaleX)), ScaleBlur(filter, Math.Abs(transform.ScaleY)),
-                ScaleBlur(backdrop, Math.Abs(transform.ScaleX)), ScaleBlur(backdrop, Math.Abs(transform.ScaleY)),
-                panel, clip));
+            if (opacity < 1 || filter is not null || backdrop is not null)
+                groups.Add(new CapturedOpacityGroup(current, opacity,
+                    ScaleBlur(filter, Math.Abs(transform.ScaleX)), ScaleBlur(filter, Math.Abs(transform.ScaleY)),
+                    ScaleBlur(backdrop, Math.Abs(transform.ScaleX)), ScaleBlur(backdrop, Math.Abs(transform.ScaleY)),
+                    panel, clip));
+
+            // The list is reversed below. Clip the whole filtered result, including descendants.
+            if (shape is not null) groups.Add(new CapturedOpacityGroup(current, 1, Shape: shape));
         }
         if (groups is null) return Array.Empty<CapturedOpacityGroup>();
         groups.Reverse();
@@ -127,8 +146,9 @@ internal static class DrawingStyleCapture
     private static double FilterSupport(IReadOnlyList<CapturedOpacityGroup> groups, bool horizontal)
     {
         double support = 0;
-        foreach (CapturedOpacityGroup group in groups)
+        for (int index = 0; index < groups.Count; index++)
         {
+            CapturedOpacityGroup group = groups[index];
             double amount = horizontal ? group.FilterX : group.FilterY;
             double next = support + amount * 3;
             support = double.IsFinite(next) ? next : double.MaxValue;
@@ -173,23 +193,36 @@ internal static class DrawingStyleCapture
         LayoutPaintEntry entry, bool visible, bool presentationCapture, BlockLayoutResult layout,
         UiElement root, LogicalBounds? popupContentBounds)
     {
+        if (!visible)
+            return;
+
         BoxShadowList? shadow = GetEffective(element, StyleProperties.BoxShadow);
-        bool faceIntersects = !presentationCapture || (shadow is { }
-            ? BoxShadowPainter.InkBounds(entry.Bounds, shadow).Intersects(entry.AncestorClip)
-            : entry.Bounds.Intersects(entry.Clip));
-        CapturedBoxDecoration? decoration = visible && faceIntersects
-            ? CaptureBoxDecoration(element, suppressThemeFace: UsesCompiledButtonFace(element),
-                layoutSnapshot: layout, borderBounds: entry.Bounds)
-            : null;
-        if (decoration is not null)
+        bool faceIntersects = true;
+        if (presentationCapture)
+        {
+            faceIntersects = shadow is { } capturedShadow
+                ? BoxShadowPainter.InkBounds(entry.Bounds, capturedShadow).Intersects(entry.AncestorClip)
+                : entry.Bounds.Intersects(entry.Clip);
+        }
+
+        RgbaColor? simpleFill = null;
+        CapturedBoxDecoration? decoration = null;
+        if (faceIntersects)
+            decoration = CaptureBoxDecoration(element, UsesCompiledButtonFace(element), layout, entry.Bounds,
+                shadow, allowSimpleFill: true, out simpleFill);
+
+        if (simpleFill is { } fill)
+            destination.Add(new CapturedControl(new RectangleDrawing(fill), entry.Bounds,
+                new LogicalBounds(0, 0, entry.Bounds.Width, entry.Bounds.Height), null, false, entry.AncestorClip));
+        else if (decoration is not null)
         {
             LogicalBounds clip = PopupDecorationClip(element, entry, decoration, layout, root, popupContentBounds);
             destination.Add(new CapturedControl(null, entry.Bounds, default, decoration, false, clip));
         }
-        else if (visible && HasBlur(element))
+        else if (HasBlur(element))
             destination.Add(new CapturedControl(null, entry.Bounds, default, null, false, entry.AncestorClip));
 
-        if (!visible || !element.CanDrawFocusOutline ||
+        if (!element.CanDrawFocusOutline ||
             !element.TryGetEffectiveStyle(StyleProperties.Outline, out EffectiveStyle<OutlineStyle?> outlineStyle) ||
             element.ResolveFocusOutline(outlineStyle.Value, outlineStyle.Source) is not { Width: > 0 } outline) return;
         if (outline.Colour is null)
@@ -494,9 +527,19 @@ internal static class DrawingStyleCapture
         throw new NotSupportedException($"CSS background-image is unsupported for a {role} ({source}).");
     }
 
-    internal static CapturedBoxDecoration? CaptureBoxDecoration(UiElement element, bool suppressThemeFace = false,
-        BlockLayoutResult? layoutSnapshot = null, LogicalBounds? borderBounds = null)
+    internal static CapturedBoxDecoration? CaptureBoxDecoration(UiElement element, bool suppressThemeFace = false)
     {
+        // A combined draw already uses its drawing slot for content.
+        BoxShadowList? shadow = GetEffective(element, StyleProperties.BoxShadow);
+        return CaptureBoxDecoration(element, suppressThemeFace, layoutSnapshot: null, borderBounds: null, shadow,
+            allowSimpleFill: false, out _);
+    }
+
+    private static CapturedBoxDecoration? CaptureBoxDecoration(UiElement element, bool suppressThemeFace,
+        BlockLayoutResult? layoutSnapshot, LogicalBounds? borderBounds, BoxShadowList? shadow,
+        bool allowSimpleFill, out RgbaColor? simpleFill)
+    {
+        simpleFill = null;
         RgbaColor? background = GetEffective(element, StyleProperties.BackgroundColor);
         bool hasBackgroundImage = element.TryGetEffectiveStyle(StyleProperties.BackgroundImage,
             out EffectiveStyle<CssGradient?> image);
@@ -512,29 +555,39 @@ internal static class DrawingStyleCapture
         {
             backgroundImage = null;
         }
-        RgbaColor foreground = GetEffective(element, StyleProperties.Color);
-        BorderRadii radii = GetBorderRadii(element);
-        CapturedBorderEdge left = CaptureEdge(element, foreground, LayoutProperties.BorderLeftWidth,
+
+        RgbaColor? foreground = null;
+        CapturedBorderEdge left = CaptureEdge(element, ref foreground, LayoutProperties.BorderLeftWidth,
             LayoutProperties.BorderLeftStyle, LayoutProperties.BorderLeftColor);
-        CapturedBorderEdge right = CaptureEdge(element, foreground, LayoutProperties.BorderRightWidth,
+        CapturedBorderEdge right = CaptureEdge(element, ref foreground, LayoutProperties.BorderRightWidth,
             LayoutProperties.BorderRightStyle, LayoutProperties.BorderRightColor);
-        CapturedBorderEdge top = CaptureEdge(element, foreground, LayoutProperties.BorderTopWidth,
+        CapturedBorderEdge top = CaptureEdge(element, ref foreground, LayoutProperties.BorderTopWidth,
             LayoutProperties.BorderTopStyle, LayoutProperties.BorderTopColor);
-        CapturedBorderEdge bottom = CaptureEdge(element, foreground, LayoutProperties.BorderBottomWidth,
+        CapturedBorderEdge bottom = CaptureEdge(element, ref foreground, LayoutProperties.BorderBottomWidth,
             LayoutProperties.BorderBottomStyle, LayoutProperties.BorderBottomColor);
-        BoxShadowList? shadow = GetEffective(element, StyleProperties.BoxShadow);
         bool hasBorder = left.Width > 0 || right.Width > 0 || top.Width > 0 || bottom.Width > 0;
-        if (element is not Button && background is null && backgroundImage is null && !hasBorder && shadow is null)
+        bool hasOtherPaint = hasBorder || backgroundImage is not null || shadow is not null;
+        if (background is null && !hasOtherPaint)
             return null;
+
+        BorderRadii radii = GetBorderRadii(element);
+        if (allowSimpleFill && !hasOtherPaint && !radii.IsRounded)
+        {
+            simpleFill = background;
+            return null;
+        }
+
         CapturedBoxDecoration decoration = new CapturedBoxDecoration(background, left, right, top, bottom,
             radii, shadow, backgroundImage);
-        if (element.Parent is UiElement parent)
-            decoration = parent.AdjustChildBoxDecoration(element, decoration, layoutSnapshot, borderBounds);
+        if (element.Parent is not UiElement parent)
+            return decoration;
+
+        // Joining a selected tab to its page can remove the last painted edge.
+        decoration = parent.AdjustChildBoxDecoration(element, decoration, layoutSnapshot, borderBounds);
         hasBorder = decoration.Left.Width > 0 || decoration.Right.Width > 0 ||
             decoration.Top.Width > 0 || decoration.Bottom.Width > 0;
         return decoration.Background is null && decoration.BackgroundImage is null && !hasBorder && decoration.Shadow is null
             ? null : decoration;
-
     }
 
     internal static DrawingSurfaceCapture CaptureDrawingSurface(UiElement element, in LayoutBox layoutBox)
@@ -593,12 +646,28 @@ internal static class DrawingStyleCapture
         StyleProperty<LayoutLength> widthProperty, StyleProperty<LayoutBorderStyle> styleProperty,
         StyleProperty<RgbaColor?> colourProperty)
     {
+        RgbaColor? resolvedForeground = foreground;
+        return CaptureEdge(element, ref resolvedForeground, widthProperty, styleProperty, colourProperty);
+    }
+
+    private static CapturedBorderEdge CaptureEdge(UiElement element, ref RgbaColor? foreground,
+        StyleProperty<LayoutLength> widthProperty, StyleProperty<LayoutBorderStyle> styleProperty,
+        StyleProperty<RgbaColor?> colourProperty)
+    {
         if (GetEffective(element, styleProperty) != LayoutBorderStyle.Solid)
             return new CapturedBorderEdge(0, null);
+
         LayoutLength width = GetEffective(element, widthProperty);
         if (width.Kind != LayoutLengthKind.Pixels)
             throw new InvalidOperationException($"Resolved '{widthProperty.Name}' must be an explicit pixel width for a solid border.");
-        RgbaColor colour = GetEffective(element, colourProperty) ?? foreground;
+
+        RgbaColor? colour = GetEffective(element, colourProperty);
+        if (colour is null)
+        {
+            foreground ??= GetEffective(element, StyleProperties.Color);
+            colour = foreground;
+        }
+
         return new CapturedBorderEdge(width.Value, colour);
     }
 

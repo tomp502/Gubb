@@ -12,6 +12,10 @@ internal static class VulkanOpacityGroupPlan
     {
         internal VulkanDrawOperation Marker { get; } = marker;
         internal VulkanBlurGroupBegin? Blur => Marker as VulkanBlurGroupBegin;
+        internal ShapeContour? ShapeClip => Marker is VulkanOpacityGroupBegin { ShapeContour: { } contour }
+            ? contour.Map(Marker.DisplayTransform.ScaleX, Marker.DisplayTransform.ScaleY,
+                Marker.DisplayTransform.TranslateX, Marker.DisplayTransform.TranslateY)
+            : null;
         internal float Opacity => Marker is VulkanOpacityGroupBegin opacity ? opacity.Opacity : Blur!.Opacity;
         internal PixelBounds VisibleBounds { get; } = visibleBounds;
         internal PixelBounds SourceBounds { get; } = sourceBounds;
@@ -20,6 +24,7 @@ internal static class VulkanOpacityGroupPlan
         internal List<Item>? BackdropItems { get; set; }
         internal int BackdropPrefixCount { get; set; }
         internal VulkanPaintResources.VulkanOpacityTarget? Target { get; set; }
+        internal VulkanPaintResources.VulkanOpacityTarget? ShapeMaskTarget { get; set; }
         internal VulkanPaintResources.VulkanOpacityTarget? FilterXTarget { get; set; }
         internal VulkanPaintResources.VulkanOpacityTarget? FilterYTarget { get; set; }
         internal VulkanPaintResources.VulkanOpacityTarget? BackdropTarget { get; set; }

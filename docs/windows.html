@@ -217,7 +217,7 @@ var options = new UiWindowOptions(
 <table>
   <thead><tr><th>Host and renderer</th><th>Frames and ordinary controls</th><th>Use it when</th></tr></thead>
   <tbody>
-    <tr><td>Win32 GDI</td><td>Native, Gubb-drawn and frameless windows; ordinary Gubb controls and compact Gubb-drawn tool windows.</td><td>You want the Windows GDI route without a Vulkan runtime driver. Building the source still compiles Vulkan shaders and needs <code>glslc</code>.</td></tr>
+    <tr><td>Win32 GDI</td><td>Native, Gubb-drawn and frameless windows; ordinary Gubb controls and compact Gubb-drawn tool windows.</td><td>You want the Windows GDI route without a Vulkan runtime driver.</td></tr>
     <tr><td>Win32 Vulkan</td><td>Native, Gubb-drawn and frameless windows; ordinary controls, previews and application-owned Vulkan content.</td><td>You need Vulkan rendering or the current Designer-style preview.</td></tr>
     <tr><td>Wayland Vulkan</td><td>Wayland top-level windows and Gubb-drawn client content. Decoration, grouping and focus are compositor decisions.</td><td>You are running in a Wayland session. Selected GNOME Wayland checks use the source-built runner and software Vulkan; this does not establish native GPU performance, KDE behaviour or broad compositor support.</td></tr>
   </tbody>

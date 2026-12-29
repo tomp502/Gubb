@@ -12,6 +12,19 @@ namespace Gubb.Tests;
 public sealed class BlockLayoutCoverageTests
 {
     [Test]
+    public void Root_shape_clipping_is_rejected_by_layout_diagnostics()
+    {
+        var root = new UiRoot();
+        root.LocalStyle.Set(StyleProperties.ClipPath, ClipShape.ParseCss(
+            "shape(from 0% 0%, line to 100% 0%, line to 100% 100%, close)"));
+
+        LayoutValidationException error = Assert.Throws<LayoutValidationException>(() => Layout(root, 100))!;
+
+        Assert.That(error.Message, Does.Contain("property 'clip-path'"));
+        Assert.That(error.Message, Does.Contain("The UI root does not support shape clipping."));
+    }
+
+    [Test]
     public void Calculated_width_uses_the_current_parent_width_without_relayouting_the_viewport()
     {
         var root = new UiRoot();

@@ -101,6 +101,69 @@ public sealed class SampleComponentAcceptanceTests
     }
 
     [Test]
+    public void Rating_hover_and_click_follow_horizontal_scroll_under_stationary_pointer()
+    {
+        using var root = new UiRoot();
+        var viewport = new UiElement { Tag = "div" };
+        viewport.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        viewport.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(24));
+        viewport.LocalStyle.Set(LayoutProperties.OverflowX, OverflowMode.Auto);
+        viewport.LocalStyle.Set(LayoutProperties.OverflowY, OverflowMode.Auto);
+        var content = new UiElement { Tag = "div" };
+        content.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        content.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(136));
+        var rating = new RatingControl { Maximum = 5, Score = 1 };
+        rating.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        rating.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(136));
+        rating.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(24));
+        content.AddChild(rating);
+        viewport.AddChild(content);
+        root.AddChild(viewport);
+        root.SetStyleSheets([new StyleSheet([
+            new StyleRule("div", new StyleDeclaration<RgbaColor?>(StyleProperties.BackgroundColor,
+                StyleValue<RgbaColor?>.From(new RgbaColor(20, 30, 40, 255))))])]);
+        using var coordinator = new ControlCoordinator(root, static () => { });
+        var hostViewport = new LogicalBounds(0, 0, 64, 40);
+        coordinator.SetKeyboardFocus(true);
+        coordinator.Update(hostViewport);
+        Assert.That(coordinator.SetKeyboardTarget(rating), Is.True);
+
+        const double pointerX = 40;
+        const double pointerY = 12;
+        int FilledStars()
+        {
+            var context = new ControlDrawingCaptureContext(ContentBounds: new LogicalBounds(0, 0, 136, 24));
+            var drawing = (CustomControlDrawing)rating.CaptureDrawing(context);
+            return drawing.Commands.OfType<CustomDrawImage>()
+                .Count(star => star.Image.Foreground == new RgbaColor(183, 121, 31, 255));
+        }
+
+        coordinator.PointerMoved(pointerX, pointerY);
+        coordinator.Update(hostViewport);
+        Assert.That(rating.IsHovered, Is.True);
+        Assert.That(FilledStars(), Is.EqualTo(2),
+            "The initial stationary point previews the second star.");
+
+        long fullCalculations = coordinator.FullBlockCalculationCount;
+        viewport.ScrollTo(24, 0);
+        coordinator.Update(hostViewport);
+
+        Assert.That(viewport.ScrollOffsetX, Is.EqualTo(24));
+        Assert.That(coordinator.FullBlockCalculationCount, Is.EqualTo(fullCalculations),
+            "A settled horizontal scroll should reuse the prior layout.");
+        Assert.That(rating.IsHovered, Is.True, "The pointer stays over the same Rating control while its content moves beneath it.");
+        Assert.That(FilledStars(), Is.EqualTo(3),
+            "The unchanged pointer previews the third star after horizontal scrolling.");
+        int scoreChanges = 0;
+        rating.ScoreChanged += (_, _) => scoreChanges++;
+        Assert.That(coordinator.PointerPressed(pointerX, pointerY), Is.True);
+        coordinator.PointerReleased(pointerX, pointerY);
+
+        Assert.That(rating.Score, Is.EqualTo(3), "The click uses the star under the stationary pointer after scrolling.");
+        Assert.That(scoreChanges, Is.EqualTo(1));
+    }
+
+    [Test]
     public void SettingsSection_components_apply_each_default_and_override_in_source_order()
     {
         const string source = """

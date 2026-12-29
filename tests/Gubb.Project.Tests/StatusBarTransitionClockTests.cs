@@ -19,6 +19,7 @@ using Gubb.Ui;
 using Gubb.Hosting.Vulkan;
 using Gubb.Hosting.Win32;
 using Gubb.Hosting.Wayland;
+using Gubb.Rendering.Vulkan;
 using Gubb.Platform.Win32;
 using Gubb.UiPilot;
 using Gubb.UiPilot.Protocol;
@@ -7471,6 +7472,7 @@ public sealed class StatusBarTransitionClockTests
             "A zero-width Win32 target declines the frame without submitting it.");
         Assert.That(declinedDrawing.DrawCount, Is.EqualTo(1),
             "The direct drawing callback runs once even when Vulkan declines the zero-extent frame.");
+        AssertRecordedFrameWasCleared(declinedDrawing);
 
         var drawingFailure = new InvalidOperationException("Direct Vulkan drawing failed.");
         var throwingDrawing = new DirectVulkanDrawing(drawingFailure);
@@ -7479,11 +7481,13 @@ public sealed class StatusBarTransitionClockTests
         Assert.That(observedFailure, Is.SameAs(drawingFailure),
             "The direct drawing failure must propagate without replacement or retry.");
         Assert.That(throwingDrawing.DrawCount, Is.EqualTo(1));
+        AssertRecordedFrameWasCleared(throwingDrawing);
 
         var submittedDrawing = new DirectVulkanDrawing();
         Assert.That(session.Draw(submittedDrawing, geometry, null), Is.True,
             "A valid target can submit a direct frame after the declined and throwing calls.");
         Assert.That(submittedDrawing.DrawCount, Is.EqualTo(1));
+        AssertRecordedFrameWasCleared(submittedDrawing);
 
         UiRetirementResult retirement = session.Retire();
         Assert.That(retirement.State, Is.EqualTo(UiRetirementState.Retired),
@@ -7494,17 +7498,31 @@ public sealed class StatusBarTransitionClockTests
     private sealed class DirectVulkanDrawing(Exception? failure = null) : IUiDirectDrawing
     {
         internal int DrawCount { get; private set; }
+        internal IReadOnlyList<VulkanDrawOperation>? OperationsView { get; private set; }
 
         public void Draw(IControlDrawingContext drawing, LogicalBounds viewport)
         {
             DrawCount++;
-            if (failure is not null) throw failure;
-
             using (drawing.BeginControl(viewport))
             {
                 drawing.FillRectangle(new LogicalBounds(8, 8, 24, 24), new RgbColor(32, 144, 208));
             }
+
+            var context = (VulkanDrawingContext)drawing;
+            IReadOnlyList<VulkanDrawOperation> operations = context.Operations;
+            OperationsView = operations;
+            Assert.That(operations.OfType<VulkanFill>().Any(fill =>
+                fill.R == 32 / 255f && fill.G == 144 / 255f && fill.B == 208 / 255f), Is.True,
+                "The callback's live view contains the fill recorded for this frame.");
+            if (failure is not null) throw failure;
         }
+    }
+
+    private static void AssertRecordedFrameWasCleared(DirectVulkanDrawing drawing)
+    {
+        Assert.That(drawing.OperationsView, Is.Not.Null);
+        Assert.That(drawing.OperationsView, Is.Empty,
+            "The session clears its live command list on every draw exit.");
     }
 
     private static void AssertTabSeamPixels(Win32NativeMessageFixture fixture, LogicalBounds pageBounds,
@@ -8315,8 +8333,8 @@ public sealed class StatusBarTransitionClockTests
         using (frame)
         {
             CapturedControl labelBackground = frame.DrawOrder.Single(item => item.Bounds == targetBounds
-                && item.Decoration?.Background is not null);
-            RgbaColor colour = labelBackground.Decoration!.Background
+                && CapturedBackground(item) is not null);
+            RgbaColor colour = CapturedBackground(labelBackground)
                 ?? throw new InvalidOperationException("The prepared tooltip frame has no captured background.");
             return (colour, frame.HasActiveTransitions);
         }
@@ -8345,13 +8363,13 @@ public sealed class StatusBarTransitionClockTests
         ControlFrame band = (ControlFrame)(bandField.GetValue(frame)
             ?? throw new InvalidOperationException("The window frame contains no status band."));
         CapturedControl[] backgrounds = band.DrawOrder.Where(item => item.Bounds == targetBounds
-            && item.Decoration?.Background is not null).ToArray();
+            && CapturedBackground(item) is not null).ToArray();
         Assert.That(backgrounds, Is.Not.Empty, "The captured status band must contain a background at its committed bounds.");
         // The composite draws content first, then replays the band in draw-order. Its final matching opaque background is visible.
         CapturedControl captured = backgrounds[^1];
         Assert.That(captured.Clip.Intersect(targetBounds), Is.EqualTo(targetBounds),
             "The selected background must cover the committed status-bar bounds after clipping.");
-        RgbaColor colour = captured.Decoration!.Background
+        RgbaColor colour = CapturedBackground(captured)
             ?? throw new InvalidOperationException("The prepared status-band frame has no captured background.");
         Assert.That(colour.A, Is.EqualTo(byte.MaxValue));
         return colour;
@@ -8364,9 +8382,13 @@ public sealed class StatusBarTransitionClockTests
         coordinator.AdvanceTransitions(timestamp);
         using ControlFrame frame = coordinator.CaptureForPresentation(timestamp);
         CapturedControl captured = frame.DrawOrder.Single(item => item.Bounds == bounds
-            && item.Decoration?.Background is not null);
-        return captured.Decoration!.Background!.Value;
+            && CapturedBackground(item) is not null);
+        return CapturedBackground(captured)
+            ?? throw new InvalidOperationException("The captured transition has no background colour.");
     }
+
+    private static RgbaColor? CapturedBackground(CapturedControl item) =>
+        item.Decoration?.Background ?? (item.Drawing as RectangleDrawing)?.Colour;
 
     private static Label CurrentToolTipLabel(UiWindow window)
     {

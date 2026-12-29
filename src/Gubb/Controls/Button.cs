@@ -1132,8 +1132,7 @@ public class Button : Control
         RgbaColor foreground = TryGetEffectiveStyle(StyleProperties.Color, out EffectiveStyle<RgbaColor> color) ? color.Value : FrameworkStyleDefaults.Foreground;
         double fontSize = TryGetEffectiveStyle(StyleProperties.FontSize, out EffectiveStyle<double> font) ? font.Value : FrameworkFontSizeDeclaration.Value.Value;
         TextSpacing spacing = GetEffectiveTextSpacing(fontSize);
-        RgbaColor? background = TryGetEffectiveStyle(StyleProperties.BackgroundColor, out EffectiveStyle<RgbaColor?> effectiveBackground)
-            ? effectiveBackground.Value : GetUnresolvedFrameworkBackground();
+        RgbaColor? background = CaptureBackgroundColor(context.SeparateBlockDecoration);
         string fullCaption = DisplayCaption(GetPlainTextContent());
         string caption = SuppressCaptionDrawing ? string.Empty : fullCaption;
         ButtonLeadingArtwork? leadingArtwork = GetLeadingArtwork(foreground);
@@ -1151,19 +1150,17 @@ public class Button : Control
         bool usesButtonArtwork = UsesButtonArtwork(out EffectiveStyle<CssArtworkImage?> buttonArtworkStyle);
         if (usesButtonArtwork && buttonArtworkStyle.Value is { } artwork)
             buttonArtworkImage = artwork.Capture(foreground);
-        return new ButtonDrawing(caption, foreground, fontSize,
-            context.SeparateBlockDecoration ? null : background, EffectiveFontFamily,
-            alignment, CheckState,
-            EffectiveFontWeight,
-            icon, captionAdvance, reserveIconSlot,
-            captureChoiceArtwork && CheckState.HasValue
-                ? DrawingStyleCapture.CaptureChoiceArtwork(this, explicitChoiceGeometry: false,
-                    markImageUsesForeground: false) : null,
-            iconSlotWidth, iconSlotHeight,
-            leadingArtwork, buttonArtworkImage, usesButtonArtwork,
-            UseButtonArtworkSlot ? (iconSlotWidth, iconSlotHeight) : null,
-            Spacing: spacing,
-            SuppressCaptionText: _suppressLabelEditText);
+
+        ChoiceArtworkState? choiceArtwork = captureChoiceArtwork && CheckState.HasValue
+            ? DrawingStyleCapture.CaptureChoiceArtwork(this, explicitChoiceGeometry: false,
+                markImageUsesForeground: false) : null;
+
+        var features = ButtonDrawingFeatures.Create(icon, captionAdvance, choiceArtwork, leadingArtwork,
+            buttonArtworkImage, UseButtonArtworkSlot ? (iconSlotWidth, iconSlotHeight) : null);
+
+        return new ButtonDrawing(caption, foreground, fontSize, background, EffectiveFontFamily,
+            alignment, CheckState, EffectiveFontWeight, reserveIconSlot, iconSlotWidth, iconSlotHeight,
+            usesButtonArtwork, spacing, _suppressLabelEditText, features);
     }
 
     internal double LabelEditTextOffset(double contentWidth, TextContentMeasurer? measureText)

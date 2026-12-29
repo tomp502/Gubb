@@ -22,6 +22,8 @@ internal interface IControlDrawingContext
     }
     IDisposable BeginRoundedClip(RoundedBoxContour roundedClip) =>
         throw new NotSupportedException("This drawing context does not implement nested rounded clipping.");
+    void DrawClippedGroup(LogicalBounds bounds, ShapeContour contour, Action replay) =>
+        throw new NotSupportedException("This drawing context does not support CSS shape clipping.");
     void DrawOpacityGroup(LogicalBounds bounds, double opacity, Action replay) =>
         throw new NotSupportedException("This drawing context does not support opacity groups.");
     void DrawBlurGroup(BlurGroup group, Action<IControlDrawingContext> replay) =>

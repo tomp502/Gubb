@@ -1,3 +1,4 @@
+using Gubb.Assets;
 using Gubb.Drawing;
 using Gubb.Layout;
 using Gubb.Styling;
@@ -13,6 +14,10 @@ public class LinkLabel : Control
     internal override bool AddFrameworkStyleContribution(UiElement element, StyleResolver.FrameworkStyleContribution contribution)
     {
         if (!ReferenceEquals(element, this)) return false;
+        contribution.Discover(StyleProperties.IconSlotWidth);
+        contribution.Discover(StyleProperties.IconSlotHeight);
+        contribution.Add(FrameworkStyleDefaults.IconSlotWidth);
+        contribution.Add(FrameworkStyleDefaults.IconSlotHeight);
         contribution.Discover(StyleProperties.ControlFocusMarkColor);
         contribution.Discover(StyleProperties.LinkLabelIdleUnderlineThickness);
         contribution.Discover(StyleProperties.LinkLabelPressedUnderlineThickness);
@@ -32,6 +37,20 @@ public class LinkLabel : Control
 
     private readonly UiText _text;
     private EventHandler? _click;
+    private IconImage? _icon;
+
+    internal IconImage? Icon
+    {
+        get { VerifyOwnerThread(); return _icon; }
+        set
+        {
+            VerifyOwnerThread();
+            if (ReferenceEquals(_icon, value)) return;
+            bool slotChanged = (_icon is null) != (value is null);
+            _icon = value;
+            NotifyChanged(slotChanged ? UiChangeKind.Layout : UiChangeKind.Paint);
+        }
+    }
 
     /// <summary>Creates a link-style action with the specified text.</summary>
     /// <param name="text">Single-line text with well-formed UTF-16 and no control characters.</param>
@@ -128,8 +147,9 @@ public class LinkLabel : Control
             TryGetEffectiveStyle(StyleProperties.FontFamily, out EffectiveStyle<string?> family) ? family.Value : null,
             fontSize, wrap: false, TryGetEffectiveStyle(StyleProperties.FontWeight, out EffectiveStyle<FontWeight> measuredWeight) ? measuredWeight.Value : FontWeight.Normal,
             spacing: spacing);
-        double width = Text.Length == 0 ? 0 : metrics.MaxContentWidth;
-        return new ContentMeasurement(width, width, metrics.LineHeight);
+        var (iconSlotHeight, textOffset) = GetIconLayout();
+        double width = (Text.Length == 0 ? 0 : metrics.MaxContentWidth) + textOffset;
+        return new ContentMeasurement(width, width, Math.Max(metrics.LineHeight, iconSlotHeight));
     }
 
     internal override void ValidateLayoutContent()
@@ -150,6 +170,7 @@ public class LinkLabel : Control
         TextSpacing spacing = GetEffectiveTextSpacing(fontSize);
         RgbaColor? background = TryGetEffectiveStyle(StyleProperties.BackgroundColor, out EffectiveStyle<RgbaColor?> effectiveBackground)
             ? effectiveBackground.Value : null;
+        var (iconSlotHeight, textOffset) = GetIconLayout();
         return new LinkLabelDrawing(Text, foreground, fontSize,
             context.SeparateBlockDecoration ? null : background,
             TryGetEffectiveStyle(StyleProperties.FontFamily, out EffectiveStyle<string?> family) ? family.Value : null,
@@ -163,7 +184,30 @@ public class LinkLabel : Control
             FrameworkStyleDefaults.FocusMarkColorFor(this),
             TryGetEffectiveStyle(StyleProperties.LinkFocusInset, out EffectiveStyle<double> focusInset) ? focusInset.Value : FrameworkStyleDefaults.LinkFocusInsetValue,
             TryGetEffectiveStyle(StyleProperties.LinkFocusEdge, out EffectiveStyle<double> focusEdge) ? focusEdge.Value : FrameworkStyleDefaults.LinkFocusEdgeValue,
-            spacing);
+            spacing, _icon?.Capture(foreground), textOffset, iconSlotHeight);
+    }
+
+    private (double Size, double TextOffset) GetIconLayout()
+    {
+        if (_icon is null)
+            return default;
+
+        double size = TryGetEffectiveStyle(StyleProperties.IconSlotHeight, out EffectiveStyle<double> height)
+            ? height.Value : FrameworkStyleDefaults.IconSlotHeightValue;
+        double slot = TryGetEffectiveStyle(StyleProperties.IconSlotWidth, out EffectiveStyle<double> width)
+            ? width.Value : FrameworkStyleDefaults.IconSlotWidthValue;
+        return (size, Text.Length == 0 ? size : Math.Max(size, slot));
+    }
+
+    internal override bool HandleFocusedKey(ControlCoordinator root, Control focusedPart, EditorKey key, bool repeat,
+        bool shift, bool control, bool alt, bool super, bool shortcut)
+    {
+        if (Tag != "a" || key != EditorKey.Enter || repeat || shift || control || alt || super || shortcut)
+            return false;
+        if (root.HasInputOwner || !root.IsFocusedControlForOwner(this)) return false;
+
+        DispatchClick();
+        return true;
     }
 
     internal void DispatchClick() => OnClick(EventArgs.Empty);
@@ -183,6 +227,7 @@ public class LinkLabel : Control
     internal override void ReleaseOwnedResources()
     {
         _click = null;
+        _icon = null;
         ResetInputPressStateForDisposal();
     }
 

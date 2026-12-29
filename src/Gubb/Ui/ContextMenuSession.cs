@@ -202,9 +202,7 @@ internal sealed class ContextMenuSession : IDisposable
             CapturedIcon? submenuArtwork = isSubmenu && button.UsesButtonArtwork
                 ? button.ButtonArtworkImage
                 : null;
-            ButtonDrawing textButton = isSubmenu
-                ? button with { ButtonArtworkImage = null, UsesButtonArtwork = false }
-                : button;
+            ButtonDrawing textButton = isSubmenu ? button with { UsesButtonArtwork = false } : button;
             return new MenuItemDrawing(textButton, hasCheckArtwork, isSubmenu, DividerPosition,
                 choiceArtwork, submenuArtwork);
         }

@@ -334,6 +334,7 @@ internal sealed class CssCompiler
                 "overflow-wrap" => ["normal", "anywhere"],
                 "object-fit" => ["contain", "cover", "fill"],
                 "white-space" => ["normal", "nowrap", "pre", "pre-wrap"],
+                "text-decoration" => ["none"],
                 "appearance" => ["auto", "none"],
                 "display" => ["inline", "block", "flex", "list-item", "none", "grid", "table", "table-header-group", "table-row-group", "table-footer-group", "table-row", "table-cell", "table-column-group", "table-column"],
                 "container-type" => ["normal", "inline-size"],
@@ -798,6 +799,59 @@ internal sealed class CssCompiler
             }
             return i;
         }
+        static bool IsSupportedStyleKey(string key) => key is
+            "-gubb-choice-marker-size" or "-gubb-choice-marker-inset" or "-gubb-choice-marker-edge" or
+            "-gubb-checkbox-mark-extent" or "-gubb-checkbox-marker-radius" or "-gubb-checkbox-focus-edge" or "-gubb-checkbox-focus-fallback-color" or
+            "-gubb-radiobutton-mark-extent" or "-gubb-radiobutton-focus-inset" or "-gubb-radiobutton-focus-edge" or "-gubb-radiobutton-focus-fallback-color" or
+            "-gubb-toggle-pressed-strip-thickness" or "-gubb-toggle-focus-inset" or "-gubb-toggle-focus-edge" or
+            "-gubb-link-focus-inset" or "-gubb-link-focus-edge" or "-gubb-dropdown-arrow-width" or
+            "-gubb-dropdown-text-leading-inset" or "-gubb-dropdown-text-trailing-reserve" or
+            "-gubb-slider-thumb-size" or "-gubb-slider-track-thickness" or "-gubb-slider-focus-edge" or
+            "-gubb-data-grid-row-height" or "-gubb-data-grid-header-height" or "-gubb-data-grid-scrollbar-thickness" or
+            "-gubb-data-grid-baseline-rows-viewport-height" or "-gubb-data-grid-validation-band-height" or
+            "-gubb-text-box-frame-color" or "-gubb-text-box-focus-frame-color" or
+            "-gubb-listbox-file-image" or "-gubb-listbox-folder-image" or "-gubb-listbox-row-icon-leading" or "-gubb-listbox-row-icon-size" or "-gubb-listbox-row-text-offset" or
+            "-gubb-listview-cell-inset-left" or "-gubb-listview-cell-inset-right" or "-gubb-listview-cell-inset-top" or "-gubb-listview-cell-inset-bottom" or
+            "-gubb-tree-view-branch-line-color" or "-gubb-tree-view-branch-line-width" or "-gubb-tree-view-branch-halo-color" or "-gubb-tree-view-branch-halo-extra-width" or
+            "-gubb-caption-artwork-image" or "-gubb-button-artwork-image" or "-gubb-rating-filled-image" or "-gubb-rating-empty-image" or "-gubb-rating-star-size" or "-gubb-rating-star-gap" or
+            "-gubb-slider-track-top-edge-color" or "-gubb-slider-track-bottom-edge-color" or "-gubb-choice-mark-image" or "-gubb-compiled-range-face" or "-gubb-range-thumb-image" or "-gubb-text-editor-scrollbar-face" or "-gubb-text-editor-scrollbar-thumb-image" or "-gubb-progress-fill-image" or "-gubb-progress-fill-shadow" or "-gubb-progress-overlay-shadow" or "-gubb-scrollbar-thumb-width" or "-gubb-scrollbar-thumb-radius" or "-gubb-scrollbar-thumb-color" or "-gubb-scrollbar-track-color" or "-gubb-scrollbar-min-thumb-length-px" or "-gubb-text-editor-scrollbar-gutter-width-px" or "-gubb-text-editor-scrollbar-separator-width-px" or
+            "-gubb-text-editor-frame-width-px" or "-gubb-text-editor-caret-width-px" or "-gubb-text-box-frame-width-px" or "-gubb-text-box-text-inset-px" or
+            "-gubb-control-focus-mark-color" or "-gubb-toggle-checked-dark-mark-ink" or "-gubb-toggle-checked-light-mark-ink" or "-gubb-toggle-checked-mark-height" or "-gubb-toggle-pressed-mark-factor" or
+            "-gubb-text-editor-caret-color" or "-gubb-text-editor-placeholder-color" or "-gubb-text-editor-selection-color" or
+            "-gubb-text-editor-highlight-comment-color" or "-gubb-text-editor-highlight-string-color" or
+            "-gubb-text-editor-highlight-keyword-color" or "-gubb-text-editor-highlight-number-color" or
+            "-gubb-text-editor-highlight-tag-color" or "-gubb-text-editor-highlight-entity-color" or
+            "-gubb-text-editor-highlight-property-color" or "-gubb-text-editor-highlight-length-color" or
+            "-gubb-text-editor-highlight-punctuation-color" or "-gubb-text-editor-highlight-attribute-color" or
+            "-gubb-text-editor-highlight-value-color" or
+            "-gubb-link-label-idle-underline-thickness" or "-gubb-link-label-pressed-underline-thickness" or "-gubb-icon-slot-width" or "-gubb-icon-slot-height" or "-gubb-progress-fill-color" or
+            "-gubb-splitter-grip-ink" or "-gubb-splitter-grip-visible" or "-gubb-splitter-grip-mark-length" or "-gubb-splitter-grip-mark-thickness" or "-gubb-splitter-grip-mark-gap" or
+            "-gubb-bar-chart-axis-ink" or "-gubb-bar-chart-label-ink" or "-gubb-bar-chart-series-ink" or "-gubb-bar-chart-axis-thickness-px" or "-gubb-bar-chart-value-band-px" or "-gubb-bar-chart-label-band-px" or "-gubb-bar-chart-band-gap-px" or "-gubb-bar-chart-bar-inset-px" or
+            "color" or "-gubb-slider-track-color" or "-gubb-slider-focus-outline-color" or "-gubb-choice-face-color" or "-gubb-choice-edge-color" or "-gubb-choice-far-edge-color" or "-gubb-choice-mark-color" or "-gubb-menu-check-color" or "-gubb-text-editor-frame-color" or "-gubb-text-editor-focus-frame-color" or "-gubb-text-editor-selection-background-color" or "-gubb-caption-close-artwork" or "-gubb-caption-frame-artwork" or "-gubb-caption-artwork-image" or "-gubb-rating-filled-image" or "-gubb-rating-empty-image" or "-gubb-rating-star-size" or "-gubb-rating-star-gap" or "-gubb-tree-view-branch-line-color" or "-gubb-tree-view-branch-line-width" or "-gubb-tree-view-branch-halo-color" or "-gubb-caption-layout" or "background-color" or "background-image" or "opacity" or "transform" or "clip-path" or "filter" or "backdrop-filter" or "border-radius" or "border-top-left-radius" or "border-top-right-radius" or "border-bottom-right-radius" or "border-bottom-left-radius" or "transition" or "box-shadow" or "outline" or "outline-offset" or "font-size" or "font-weight" or "line-height" or "letter-spacing" or "font-family" or "text-align" or "white-space" or "overflow-wrap" or "object-fit" or "aspect-ratio" or "appearance" or "display" or "visibility" or "container-type" or "grid-template-columns" or "grid-column-start" or "grid-column-end" or "justify-items" or "justify-self" or "list-style-type" or "overflow-y" or "overflow-x" or "box-sizing" or "position" or "z-index" or "order" or "table-layout" or "border-collapse" or "border-spacing" or "vertical-align" or "top" or "right" or "bottom" or "left" or "width" or "height" or
+            "min-width" or "min-height" or "max-width" or "max-height" or "flex-basis" or "row-gap" or "column-gap" or
+            "padding-left" or "padding-right" or "padding-top" or "padding-bottom" or
+            "margin-left" or "margin-right" or "margin-top" or "margin-bottom" or
+            "flex-grow" or "flex-shrink" or "align-items" or "align-self" or "flex-direction" or "flex-wrap" or "justify-content" or "align-content" or
+            "border-left-width" or "border-right-width" or "border-top-width" or "border-bottom-width" or
+            "border-left-style" or "border-right-style" or "border-top-style" or "border-bottom-style" or
+            "border-left-color" or "border-right-color" or "border-top-color" or "border-bottom-color";
+
+        static bool IsResetSupportedStyleKey(string key) => IsSupportedStyleKey(key) || key is
+            "text-overflow" or "-gubb-text-editor-far-edge-color" or "-gubb-file-chooser-row-far-edge-color" or
+            "-gubb-text-box-placeholder-italic" or "-gubb-button-face" or
+            "-gubb-preview-selection-color" or "-gubb-preview-selection-thickness" or
+            "-gubb-preview-insertion-color" or "-gubb-preview-insertion-thickness" or
+            "-gubb-preview-insertion-arm-length" or "-gubb-preview-insertion-bracket-height" or
+            "-gubb-preview-designer-contrast-color" or "-gubb-preview-designer-outline-thickness" or
+            "-gubb-preview-designer-inset" or "-gubb-preview-designer-line-inset";
+
+        static bool IsVariableCapableLonghand(string key) => key != "border-radius" && IsSupportedStyleKey(key) &&
+            CompiledUiRegistry.GetDeferredLonghandValueType(key) is not null;
+
+        static bool IsVariableCapableShorthand(string key) => key is "background" or "padding" or "margin" or "border-width" or
+            "border-style" or "border-color" or "border" or "border-top" or "border-right" or "border-bottom" or
+            "border-left" or "flex" or "flex-flow" or "gap" or "grid-column" or "overflow" or "inset" or "border-radius";
+
         void ParseStyle(InlineStyleSource style) => ParseStyleRange(style.Text, 0, style.Text.Length, style.ContentOffset, null, false);
 
         void ParseLinkedStyle(LinkedStyleSource style)
@@ -860,6 +914,13 @@ internal sealed class CssCompiler
                         q = containerEnd;
                         continue;
                     }
+                    if (IsSupportsAtRule(text, q, end, out int supportsNameEnd))
+                    {
+                        if (insideMedia || containerWidth is not null) Fail(baseOffset + q, "At-rules inside CSS conditions are unsupported.");
+                        q = SkipUnsupportedSupportsRule(text, q, supportsNameEnd, end, baseOffset);
+                        sawRule = true;
+                        continue;
+                    }
                     if (insideMedia || containerWidth is not null) Fail(baseOffset + q, "At-rules inside CSS conditions are unsupported.");
                     if (!TryReadCssValueIdentifier(text, q + 1, out int atRuleNameEnd, out string atRuleName))
                         Fail(baseOffset + q, "Unsupported CSS at-rule.");
@@ -881,6 +942,54 @@ internal sealed class CssCompiler
                 q = bodyEnd + 1;
                 sawRule = true;
             }
+        }
+
+        int SkipUnsupportedSupportsRule(string text, int at, int nameEnd, int end, int baseOffset)
+        {
+            int conditionStart = SkipImportTrivia(text, nameEnd, end, baseOffset);
+            if (conditionStart >= end || text[conditionStart] != '(')
+                Fail(baseOffset + at, "@supports accepts only one positive CSS property test for an unknown property.");
+
+            int conditionEnd = ScanCss(text, conditionStart + 1, end, ")", baseOffset);
+            if (conditionEnd < 0 || conditionEnd >= end || text[conditionEnd] != ')')
+                Fail(baseOffset + conditionStart, "Unclosed @supports property test.");
+
+            string condition = text[(conditionStart + 1)..conditionEnd];
+            int propertyStart = SkipImportTrivia(condition, 0, condition.Length, baseOffset + conditionStart + 1);
+            if (!TryReadCssValueIdentifier(condition, propertyStart, out int propertyEnd, out string property))
+                Fail(baseOffset + conditionStart + 1 + propertyStart, "@supports requires one CSS property name.");
+
+            propertyEnd = SkipImportTrivia(condition, propertyEnd, condition.Length, baseOffset + conditionStart + 1);
+            if (property.StartsWith("--", StringComparison.Ordinal) || propertyEnd >= condition.Length || condition[propertyEnd] != ':')
+                Fail(baseOffset + conditionStart, "@supports accepts only one positive CSS property test for an unknown property.");
+
+            int valueStart = SkipImportTrivia(condition, propertyEnd + 1, condition.Length, baseOffset + conditionStart + 1);
+            int valueEnd = condition.Length;
+            while (valueEnd > valueStart && CssSelectedValueParser.IsCssWhitespace(condition[valueEnd - 1])) valueEnd--;
+            if (valueStart >= valueEnd || IsKnownSupportsProperty(property))
+                Fail(baseOffset + conditionStart, "@supports accepts only one positive CSS property test for an unknown property.");
+
+            int brace = SkipImportTrivia(text, conditionEnd + 1, end, baseOffset);
+            if (brace >= end || text[brace] != '{')
+                Fail(baseOffset + conditionEnd + 1, "Expected '{' after the @supports property test.");
+            int bodyEnd = ScanCss(text, brace + 1, end, "}", baseOffset);
+            if (bodyEnd < 0 || text[bodyEnd] != '}')
+                Fail(baseOffset + brace, "Unclosed @supports block.");
+            return bodyEnd + 1;
+        }
+
+        static bool IsSupportsAtRule(string text, int at, int end, out int nameEnd)
+        {
+            nameEnd = at + 1;
+            return TryReadCssValueIdentifier(text, at + 1, out nameEnd, out string name) &&
+                name.Equals("supports", StringComparison.OrdinalIgnoreCase) && nameEnd <= end;
+        }
+
+        static bool IsKnownSupportsProperty(string property)
+        {
+            string key = property.ToLowerInvariant();
+            return IsResetSupportedStyleKey(key) || IsVariableCapableShorthand(key) ||
+                IsVariableCapableLonghand(key) || key is "animation" or "text-decoration";
         }
 
         static bool IsKeyframesAtRule(string text, int at, int end, out int nameEnd)
@@ -1670,6 +1779,13 @@ internal sealed class CssCompiler
                         (int line, int column) = SourcePosition(activeSource, mappedOffset);
                         animationUses.Add(animation, new AnimationUse(request, activeFile, line, column));
                     }
+                    else if (key == "text-decoration" && keyword == StyleKeyword.Value && lower == "none")
+                    {
+                        stagedValues.Add(new("-gubb-link-label-idle-underline-thickness", StyleKeyword.Value,
+                            CompiledValue.From(0d), important));
+                        stagedValues.Add(new("-gubb-link-label-pressed-underline-thickness", StyleKeyword.Value,
+                            CompiledValue.From(0d), important));
+                    }
                     else if (customProperty)
                     {
                         stagedValues.Add(new(key, keyword, keyword == StyleKeyword.Value ? CompiledValue.From(value) : default,
@@ -1943,64 +2059,13 @@ internal sealed class CssCompiler
                 return char.IsSurrogate(first) || first == '\0' ? 0xFFFD : first;
             }
 
-            static bool IsVariableCapableLonghand(string key) => key != "border-radius" && IsSupportedStyleKey(key) &&
-                CompiledUiRegistry.GetDeferredLonghandValueType(key) is not null;
-
-            static bool IsVariableCapableShorthand(string key) => key is "background" or "padding" or "margin" or "border-width" or
-                "border-style" or "border-color" or "border" or "border-top" or "border-right" or "border-bottom" or
-                "border-left" or "flex" or "flex-flow" or "gap" or "grid-column" or "overflow" or "inset" or "border-radius";
-
             static bool IsBorderShorthand(string key) => key is "border" or "border-top" or "border-right" or "border-bottom" or "border-left";
             static bool IsFlexShorthand(string key) => key == "flex";
             static bool IsFlexFlowShorthand(string key) => key == "flex-flow";
             static bool IsGridColumnShorthand(string key) => key == "grid-column";
             static bool IsEdgeShorthand(string key) => key is "padding" or "margin" or "border-width" or "border-style" or "border-color" or "inset" or "border-radius";
 
-            static bool IsSupportedStyleKey(string key) => key is
-                "-gubb-choice-marker-size" or "-gubb-choice-marker-inset" or "-gubb-choice-marker-edge" or
-                "-gubb-checkbox-mark-extent" or "-gubb-checkbox-marker-radius" or "-gubb-checkbox-focus-edge" or "-gubb-checkbox-focus-fallback-color" or
-                "-gubb-radiobutton-mark-extent" or "-gubb-radiobutton-focus-inset" or "-gubb-radiobutton-focus-edge" or "-gubb-radiobutton-focus-fallback-color" or
-                "-gubb-toggle-pressed-strip-thickness" or "-gubb-toggle-focus-inset" or "-gubb-toggle-focus-edge" or
-                "-gubb-link-focus-inset" or "-gubb-link-focus-edge" or "-gubb-dropdown-arrow-width" or
-                "-gubb-dropdown-text-leading-inset" or "-gubb-dropdown-text-trailing-reserve" or
-                "-gubb-slider-thumb-size" or "-gubb-slider-track-thickness" or "-gubb-slider-focus-edge" or
-                "-gubb-data-grid-row-height" or "-gubb-data-grid-header-height" or "-gubb-data-grid-scrollbar-thickness" or
-                "-gubb-data-grid-baseline-rows-viewport-height" or "-gubb-data-grid-validation-band-height" or
-                "-gubb-text-box-frame-color" or "-gubb-text-box-focus-frame-color" or
-                "-gubb-listbox-file-image" or "-gubb-listbox-folder-image" or "-gubb-listbox-row-icon-leading" or "-gubb-listbox-row-icon-size" or "-gubb-listbox-row-text-offset" or
-                "-gubb-listview-cell-inset-left" or "-gubb-listview-cell-inset-right" or "-gubb-listview-cell-inset-top" or "-gubb-listview-cell-inset-bottom" or
-                "-gubb-tree-view-branch-line-color" or "-gubb-tree-view-branch-line-width" or "-gubb-tree-view-branch-halo-color" or "-gubb-tree-view-branch-halo-extra-width" or
-                "-gubb-caption-artwork-image" or "-gubb-button-artwork-image" or "-gubb-rating-filled-image" or "-gubb-rating-empty-image" or "-gubb-rating-star-size" or "-gubb-rating-star-gap" or
-                "-gubb-slider-track-top-edge-color" or "-gubb-slider-track-bottom-edge-color" or "-gubb-choice-mark-image" or "-gubb-compiled-range-face" or "-gubb-range-thumb-image" or "-gubb-text-editor-scrollbar-face" or "-gubb-text-editor-scrollbar-thumb-image" or "-gubb-progress-fill-image" or "-gubb-progress-fill-shadow" or "-gubb-progress-overlay-shadow" or "-gubb-scrollbar-thumb-width" or "-gubb-scrollbar-thumb-radius" or "-gubb-scrollbar-thumb-color" or "-gubb-scrollbar-track-color" or "-gubb-scrollbar-min-thumb-length-px" or "-gubb-text-editor-scrollbar-gutter-width-px" or "-gubb-text-editor-scrollbar-separator-width-px" or
-                "-gubb-text-editor-frame-width-px" or "-gubb-text-editor-caret-width-px" or "-gubb-text-box-frame-width-px" or "-gubb-text-box-text-inset-px" or
-                "-gubb-control-focus-mark-color" or "-gubb-toggle-checked-dark-mark-ink" or "-gubb-toggle-checked-light-mark-ink" or "-gubb-toggle-checked-mark-height" or "-gubb-toggle-pressed-mark-factor" or
-                "-gubb-text-editor-caret-color" or "-gubb-text-editor-placeholder-color" or "-gubb-text-editor-selection-color" or
-                "-gubb-text-editor-highlight-comment-color" or "-gubb-text-editor-highlight-string-color" or
-                "-gubb-text-editor-highlight-keyword-color" or "-gubb-text-editor-highlight-number-color" or
-                "-gubb-text-editor-highlight-tag-color" or "-gubb-text-editor-highlight-entity-color" or
-                "-gubb-text-editor-highlight-property-color" or "-gubb-text-editor-highlight-length-color" or
-                "-gubb-text-editor-highlight-punctuation-color" or "-gubb-text-editor-highlight-attribute-color" or
-                "-gubb-text-editor-highlight-value-color" or
-                "-gubb-link-label-idle-underline-thickness" or "-gubb-link-label-pressed-underline-thickness" or "-gubb-icon-slot-width" or "-gubb-icon-slot-height" or "-gubb-progress-fill-color" or
-                "-gubb-splitter-grip-ink" or "-gubb-splitter-grip-visible" or "-gubb-splitter-grip-mark-length" or "-gubb-splitter-grip-mark-thickness" or "-gubb-splitter-grip-mark-gap" or
-                "-gubb-bar-chart-axis-ink" or "-gubb-bar-chart-label-ink" or "-gubb-bar-chart-series-ink" or "-gubb-bar-chart-axis-thickness-px" or "-gubb-bar-chart-value-band-px" or "-gubb-bar-chart-label-band-px" or "-gubb-bar-chart-band-gap-px" or "-gubb-bar-chart-bar-inset-px" or
-                "color" or "-gubb-slider-track-color" or "-gubb-slider-focus-outline-color" or "-gubb-choice-face-color" or "-gubb-choice-edge-color" or "-gubb-choice-far-edge-color" or "-gubb-choice-mark-color" or "-gubb-menu-check-color" or "-gubb-text-editor-frame-color" or "-gubb-text-editor-focus-frame-color" or "-gubb-text-editor-selection-background-color" or "-gubb-caption-close-artwork" or "-gubb-caption-frame-artwork" or "-gubb-caption-artwork-image" or "-gubb-rating-filled-image" or "-gubb-rating-empty-image" or "-gubb-rating-star-size" or "-gubb-rating-star-gap" or "-gubb-tree-view-branch-line-color" or "-gubb-tree-view-branch-line-width" or "-gubb-tree-view-branch-halo-color" or "-gubb-caption-layout" or "background-color" or "background-image" or "opacity" or "transform" or "filter" or "backdrop-filter" or "border-radius" or "border-top-left-radius" or "border-top-right-radius" or "border-bottom-right-radius" or "border-bottom-left-radius" or "transition" or "box-shadow" or "outline" or "outline-offset" or "font-size" or "font-weight" or "line-height" or "letter-spacing" or "font-family" or "text-align" or "white-space" or "overflow-wrap" or "object-fit" or "aspect-ratio" or "appearance" or "display" or "visibility" or "container-type" or "grid-template-columns" or "grid-column-start" or "grid-column-end" or "justify-items" or "justify-self" or "list-style-type" or "overflow-y" or "overflow-x" or "box-sizing" or "position" or "z-index" or "order" or "table-layout" or "border-collapse" or "border-spacing" or "vertical-align" or "top" or "right" or "bottom" or "left" or "width" or "height" or
-                "min-width" or "min-height" or "max-width" or "max-height" or "flex-basis" or "row-gap" or "column-gap" or
-                "padding-left" or "padding-right" or "padding-top" or "padding-bottom" or
-                "margin-left" or "margin-right" or "margin-top" or "margin-bottom" or
-                "flex-grow" or "flex-shrink" or "align-items" or "align-self" or "flex-direction" or "flex-wrap" or "justify-content" or "align-content" or
-                "border-left-width" or "border-right-width" or "border-top-width" or "border-bottom-width" or
-                "border-left-style" or "border-right-style" or "border-top-style" or "border-bottom-style" or
-                "border-left-color" or "border-right-color" or "border-top-color" or "border-bottom-color";
 
-            static bool IsResetSupportedStyleKey(string key) => IsSupportedStyleKey(key) || key is
-                "text-overflow" or "-gubb-text-editor-far-edge-color" or "-gubb-file-chooser-row-far-edge-color" or
-                "-gubb-text-box-placeholder-italic" or "-gubb-button-face" or
-                "-gubb-preview-selection-color" or "-gubb-preview-selection-thickness" or
-                "-gubb-preview-insertion-color" or "-gubb-preview-insertion-thickness" or
-                "-gubb-preview-insertion-arm-length" or "-gubb-preview-insertion-bracket-height" or
-                "-gubb-preview-designer-contrast-color" or "-gubb-preview-designer-outline-thickness" or
-                "-gubb-preview-designer-inset" or "-gubb-preview-designer-line-inset";
         }
 
         bool StripImportant(ref string value, int bang, string rawValue, int rawBang, int rawOffset)

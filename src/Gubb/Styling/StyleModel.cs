@@ -388,6 +388,10 @@ public static class StyleProperties
     /// <summary>Sets the element's ordered, axis-aligned transform; transforms do not inherit.</summary>
     public static StyleProperty<TransformList> Transform { get; } = new("transform", TransformList.None, false, StyleEffect.Layout,
         value => value is not null);
+
+    internal static StyleProperty<ClipShape> ClipPath { get; } = new("clip-path", ClipShape.None, false, StyleEffect.Layout,
+        value => value is not null);
+
     /// <summary>Sets the element's Gaussian blur standard deviation in logical pixels; null disables the filter and does not inherit.</summary>
     public static StyleProperty<double?> FilterBlur { get; } = new("filter", null, false, StyleEffect.Layout,
         value => value is null || double.IsFinite(value.Value) && value.Value >= 0);
@@ -1091,6 +1095,28 @@ public sealed class InlineStyle
     {
         get { _verify?.Invoke(); return Array.AsReadOnly(_declarations.OfType<AuthoredCssDeclaration>().ToArray()); }
     }
+
+    /// <summary>Sets or replaces a numeric CSS custom property on this element.</summary>
+    /// <param name="name">A valid CSS custom-property name beginning with <c>--</c>.</param>
+    /// <param name="value">A finite, unitless number available to supported <c>var()</c> consumers.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="name"/> is null.</exception>
+    /// <exception cref="ArgumentException"><paramref name="name"/> is not a valid CSS custom-property name.</exception>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="value"/> is not finite.</exception>
+    public void SetCustomProperty(string name, double value)
+    {
+        _verify?.Invoke();
+        ArgumentNullException.ThrowIfNull(name);
+        if (!CssAuthoredTokens.IsCustomPropertyName(name))
+            throw new ArgumentException("A custom property name must be a valid CSS identifier beginning with '--'.", nameof(name));
+        if (!double.IsFinite(value))
+            throw new ArgumentOutOfRangeException(nameof(value), "A custom property value must be finite.");
+
+        string authoredValue = value.ToString("R", System.Globalization.CultureInfo.InvariantCulture);
+        AddAuthored(new AuthoredCssDeclaration(name, authoredValue, important: false,
+            AuthoredCssDeclarationKind.CustomProperty));
+        _changed?.Invoke();
+    }
+
     internal IReadOnlyList<object> InternalDeclarations
     {
         get { _verify?.Invoke(); return _declarations; }

@@ -45,6 +45,38 @@ public sealed class SvgIconAuthoringTests
     }
 
     [Test]
+    public void Anchor_icons_keep_plain_link_text_and_round_trip()
+    {
+        const string png = RetainedPickerAndLayoutConformanceTests.OnePixelPng;
+        string svg = Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes(IconSvg));
+        var description = HtmlUiCompiler.Compile($$"""
+            <style>#home { -gubb-icon-slot-width: 22px; -gubb-icon-slot-height: 12px; }</style>
+            <div>
+              <a id="home" href="https://example.test/"><img src="data:image/png;base64,{{png}}" alt="">Home</a>
+              <a id="guide" href="https://example.test/guide"><img src="data:image/svg+xml;base64,{{svg}}" alt=""> Guide </a>
+            </div>
+            """);
+        CompiledUiDescription roundTripped = RoundTrip(description);
+        using PreparedUi prepared = CompiledUiLoader.Prepare(roundTripped,
+            new Dictionary<string, EventHandler>
+            {
+                ["https://example.test/"] = static (_, _) => { },
+                ["https://example.test/guide"] = static (_, _) => { }
+            });
+
+        LinkLabel home = prepared.Instance.Find<LinkLabel>("home")!;
+        LinkLabel guide = prepared.Instance.Find<LinkLabel>("guide")!;
+        Assert.That(home.Text, Is.EqualTo("Home"));
+        Assert.That(guide.Text, Is.EqualTo("Guide"));
+        Assert.That(roundTripped.Nodes.Single(node => node.Id == "home").Properties.Any(property => property.Key == "icon-png"), Is.True);
+        Assert.That(roundTripped.Nodes.Single(node => node.Id == "guide").Properties.Any(property => property.Key == "icon-svg"), Is.True);
+        Assert.That(roundTripped.Nodes.Single(node => node.Id == "home").Events.Single().HandlerKey,
+            Is.EqualTo("https://example.test/"));
+        Assert.That(roundTripped.Rules.Single().Declarations.Select(declaration => declaration.Key),
+            Is.EquivalentTo(new[] { "-gubb-icon-slot-width", "-gubb-icon-slot-height" }));
+    }
+
+    [Test]
     public void Css_svg_mask_and_legacy_png_decode_to_their_distinct_image_types()
     {
         const string png = RetainedPickerAndLayoutConformanceTests.OnePixelPng;

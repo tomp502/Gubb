@@ -94,7 +94,7 @@ internal sealed unsafe partial class Direct3D11Surface
     }
 
     public void DrawLayer(in GpuLayerPass pass, IGpuLayer source, IGpuLayer? original = null,
-        IGpuLayer? backdrop = null)
+        IGpuLayer? backdrop = null, ReadOnlyMemory<byte>? coverageMask = null)
     {
         VerifyDrawing();
         D3D11Layer foreground = RequireLayer(source);
@@ -106,39 +106,50 @@ internal sealed unsafe partial class Direct3D11Surface
             throw new InvalidOperationException("A Direct3D11 layer pass cannot sample its active render target.");
 
         EnsureLayerPipeline();
-        BindActiveTarget();
-        GpuLayerPass constants = pass;
-        ((delegate* unmanaged[Stdcall]<nint, nint, uint, void*, void*, uint, uint, void>)VTable(_context, 48))(
-            _context, _layerConstants, 0, null, &constants, 0, 0);
-        nint constantBuffer = _layerConstants;
-        ((delegate* unmanaged[Stdcall]<nint, uint, uint, nint*, void>)VTable(_context, 7))(
-            _context, 0, 1, &constantBuffer);
-        ((delegate* unmanaged[Stdcall]<nint, uint, uint, nint*, void>)VTable(_context, 16))(
-            _context, 0, 1, &constantBuffer);
-        nint vertexShader = _layerVertexShader;
-        nint pixelShader = _layerPixelShader;
-        ((delegate* unmanaged[Stdcall]<nint, nint, nint*, uint, void>)VTable(_context, 11))(
-            _context, vertexShader, null, 0);
-        ((delegate* unmanaged[Stdcall]<nint, nint, nint*, uint, void>)VTable(_context, 9))(
-            _context, pixelShader, null, 0);
-        nint* views = stackalloc nint[3]
-        {
-            foreground.View,
-            originalLayer?.View ?? foreground.View,
-            backdropLayer?.View ?? foreground.View
-        };
-        ((delegate* unmanaged[Stdcall]<nint, uint, uint, nint*, void>)VTable(_context, 8))(_context, 0, 3, views);
-        nint blend = pass.Effect.X == 0 ? _layerCompositeBlend : _layerOverwriteBlend;
-        ((delegate* unmanaged[Stdcall]<nint, nint, float*, uint, void>)VTable(_context, 35))(
-            _context, blend, null, uint.MaxValue);
-        ((delegate* unmanaged[Stdcall]<nint, uint, void>)VTable(_context, 24))(_context, 4);
+        nint maskView = 0;
         try
         {
+            if (coverageMask is { } mask)
+            {
+                if (mask.Length != checked(foreground.Width * foreground.Height))
+                    throw new ArgumentException("A layer coverage mask must match the source layer dimensions.", nameof(coverageMask));
+                maskView = CreateTextureView(foreground.Width, foreground.Height, mask.Span,
+                    (uint)foreground.Width, 61);
+            }
+
+            BindActiveTarget();
+            GpuLayerPass constants = pass;
+            ((delegate* unmanaged[Stdcall]<nint, nint, uint, void*, void*, uint, uint, void>)VTable(_context, 48))(
+                _context, _layerConstants, 0, null, &constants, 0, 0);
+            nint constantBuffer = _layerConstants;
+            ((delegate* unmanaged[Stdcall]<nint, uint, uint, nint*, void>)VTable(_context, 7))(
+                _context, 0, 1, &constantBuffer);
+            ((delegate* unmanaged[Stdcall]<nint, uint, uint, nint*, void>)VTable(_context, 16))(
+                _context, 0, 1, &constantBuffer);
+            nint vertexShader = _layerVertexShader;
+            nint pixelShader = _layerPixelShader;
+            ((delegate* unmanaged[Stdcall]<nint, nint, nint*, uint, void>)VTable(_context, 11))(
+                _context, vertexShader, null, 0);
+            ((delegate* unmanaged[Stdcall]<nint, nint, nint*, uint, void>)VTable(_context, 9))(
+                _context, pixelShader, null, 0);
+            nint* views = stackalloc nint[4]
+            {
+                foreground.View,
+                originalLayer?.View ?? foreground.View,
+                backdropLayer?.View ?? foreground.View,
+                maskView != 0 ? maskView : foreground.View
+            };
+            ((delegate* unmanaged[Stdcall]<nint, uint, uint, nint*, void>)VTable(_context, 8))(_context, 0, 4, views);
+            nint blend = pass.Effect.X == 0 ? _layerCompositeBlend : _layerOverwriteBlend;
+            ((delegate* unmanaged[Stdcall]<nint, nint, float*, uint, void>)VTable(_context, 35))(
+                _context, blend, null, uint.MaxValue);
+            ((delegate* unmanaged[Stdcall]<nint, uint, void>)VTable(_context, 24))(_context, 4);
             ((delegate* unmanaged[Stdcall]<nint, uint, uint, void>)VTable(_context, 13))(_context, 6, 0);
         }
         finally
         {
             UnbindLayerViews();
+            Release(ref maskView);
             RestoreOrdinaryPipeline();
         }
     }
@@ -241,8 +252,8 @@ internal sealed unsafe partial class Direct3D11Surface
 
     private void UnbindLayerViews()
     {
-        nint* nullViews = stackalloc nint[3] { 0, 0, 0 };
-        ((delegate* unmanaged[Stdcall]<nint, uint, uint, nint*, void>)VTable(_context, 8))(_context, 0, 3, nullViews);
+        nint* nullViews = stackalloc nint[4] { 0, 0, 0, 0 };
+        ((delegate* unmanaged[Stdcall]<nint, uint, uint, nint*, void>)VTable(_context, 8))(_context, 0, 4, nullViews);
     }
 
     private D3D11Layer RequireLayer(IGpuLayer layer)

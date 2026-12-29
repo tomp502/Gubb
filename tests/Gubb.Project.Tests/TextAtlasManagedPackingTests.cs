@@ -2,6 +2,7 @@ using Gubb.Rendering.Vulkan;
 using Gubb.Rendering.Text;
 using Gubb.Styling;
 using Gubb.TextLayout;
+using Gubb.Drawing;
 using NUnit.Framework;
 
 namespace Gubb.Project.Tests;
@@ -14,7 +15,7 @@ public sealed class TextAtlasManagedPackingTests
     {
         var provider = new FixtureTextProvider();
         GlyphKey[] keys = [new(0, 10, 16), new(0, 11, 16)];
-        var atlas = new TextAtlas(keys, null, 8, provider);
+        var atlas = CreateAtlas(keys, null, 8, provider);
         byte[] pixels = atlas.PackPixels();
 
         Assert.Multiple(() =>
@@ -35,8 +36,8 @@ public sealed class TextAtlasManagedPackingTests
     {
         var provider = new FixtureTextProvider();
         GlyphKey[] keys = [new(0, 10, 16), new(0, 11, 16)];
-        var initial = new TextAtlas(keys, null, 8, provider);
-        var rebuilt = new TextAtlas(keys, initial, 8, provider);
+        var initial = CreateAtlas(keys, null, 8, provider);
+        var rebuilt = CreateAtlas(keys, initial, 8, provider);
 
         Assert.That(provider.RasterizeCalls, Is.EqualTo(2));
         Assert.That(rebuilt.PackPixels(), Is.EqualTo(initial.PackPixels()));
@@ -48,12 +49,12 @@ public sealed class TextAtlasManagedPackingTests
         var provider = new FixtureTextProvider();
         GlyphKey firstKey = new(0, 10, 16);
         GlyphKey secondKey = new(0, 11, 16);
-        var initial = new TextAtlas([firstKey, secondKey], null, 8, provider);
+        var initial = CreateAtlas([firstKey, secondKey], null, 8, provider);
         GlyphBitmap reusedBitmap = initial.Glyphs[firstKey].Bitmap;
 
         GlyphKey newIndex = new(0, 12, 16);
         GlyphKey newSize = new(0, 11, 24);
-        var extended = new TextAtlas([firstKey, secondKey, newIndex, newSize], initial, 8, provider);
+        var extended = CreateAtlas([firstKey, secondKey, newIndex, newSize], initial, 8, provider);
 
         Assert.That(provider.RasterizeCalls, Is.EqualTo(4),
             "only the new glyph index and size are rasterised with the same provider");
@@ -62,7 +63,7 @@ public sealed class TextAtlasManagedPackingTests
         Assert.That(extended.Glyphs[newSize].Bitmap, Is.Not.SameAs(initial.Glyphs[secondKey].Bitmap));
 
         var changedProvider = new FixtureTextProvider { Marker = 9 };
-        var changed = new TextAtlas([firstKey, secondKey, newIndex, newSize], extended, 8, changedProvider);
+        var changed = CreateAtlas([firstKey, secondKey, newIndex, newSize], extended, 8, changedProvider);
 
         Assert.That(changedProvider.RasterizeCalls, Is.EqualTo(4),
             "a changed provider cannot reuse bitmaps from the previous provider");
@@ -71,11 +72,116 @@ public sealed class TextAtlasManagedPackingTests
     }
 
     [Test]
+    public void PreparedCoverageChecksResidentDigitsAndRebuildsAllKeysAfterALateMiss()
+    {
+        var provider = new FixtureTextProvider();
+        PreparedTextLayout layout = Layout(10, 10, 11);
+        GlyphKey[] residentKeys = [new(0, 10, 16 * 64), new(0, 11, 16 * 64), new(0, 99, 16 * 64)];
+        var atlas = CreateAtlas(residentKeys, null, 8, provider);
+
+        var residentCheck = new VulkanPaintResources.PreparedGlyphRequirements(atlas);
+        residentCheck.Visit(layout, 1);
+        Assert.That(residentCheck.Missing, Is.False,
+            "Repeated resident digits keep the current atlas; no prepared-key collection is needed.");
+
+        PreparedTextLayout lateMiss = Layout(10, 11, 12);
+        var lateCheck = new VulkanPaintResources.PreparedGlyphRequirements(atlas);
+        lateCheck.Visit(lateMiss, 1);
+        Assert.That(lateCheck.Missing, Is.True);
+        var required = new TextAtlas.RequiredGlyphs(atlas, 8, provider, null);
+        var rebuilding = new VulkanPaintResources.PreparedGlyphRequirements(null, required);
+        rebuilding.Visit(lateMiss, 1);
+        TextAtlas rebuilt = required.Build();
+
+        var rebuiltCheck = new VulkanPaintResources.PreparedGlyphRequirements(rebuilt);
+        rebuiltCheck.Visit(lateMiss, 1);
+        Assert.That(rebuiltCheck.Missing, Is.False);
+        Assert.That(rebuilt.Glyphs.Keys, Is.EquivalentTo([new GlyphKey(0, 10, 16 * 64), new GlyphKey(0, 11, 16 * 64),
+            new GlyphKey(0, 12, 16 * 64)]));
+        Assert.That(provider.RasterizeCalls, Is.EqualTo(4), "Three initial glyphs and only the late new key are rasterised.");
+
+        static PreparedTextLayout Layout(params uint[] glyphIndices) => new(16, glyphIndices.Length * 8, 18,
+        [new PreparedTextLine(14, glyphIndices.Select(index =>
+            new PreparedGlyph(index, 8, 0, 0, 0, FaceId: 0, LogicalFontSize: 16)).ToArray())]);
+    }
+
+    [Test]
+    public void InlineCoverageSkipsHiddenGlyphsButRechecksOwnersAndVisibleKeys()
+    {
+        PreparedTextLayout layout = new(16, 16, 18,
+        [new PreparedTextLine(14,
+        [
+            new PreparedGlyph(10, 8, 0, 0, 0, OwnerSlot: 0, FaceId: 0, LogicalFontSize: 16),
+            new PreparedGlyph(99, 8, 0, 0, 0, OwnerSlot: 1, FaceId: 0, LogicalFontSize: 16)
+        ])]);
+        var hidden = new VulkanPreparedInlineText(default, default, layout, 1,
+            [new RgbaColor(0, 0, 0, 255), new RgbaColor(0, 0, 0, 255)], [false, true]);
+        var provider = new FixtureTextProvider();
+        var atlas = CreateAtlas([new GlyphKey(0, 99, 16 * 64)], null, 8, provider);
+        var hiddenCheck = new VulkanPaintResources.PreparedGlyphRequirements(atlas);
+        hiddenCheck.Visit(hidden.Layout, hidden.Scale, hidden);
+        Assert.That(hiddenCheck.Missing, Is.False,
+            "A hidden inline glyph advances during drawing but has no atlas lookup.");
+
+        VulkanPreparedInlineText revealed = hidden with { VisibleOwners = [true, true] };
+        var revealedCheck = new VulkanPaintResources.PreparedGlyphRequirements(atlas);
+        revealedCheck.Visit(revealed.Layout, revealed.Scale, revealed);
+        Assert.That(revealedCheck.Missing, Is.True);
+        var required = new TextAtlas.RequiredGlyphs(atlas, 8, provider, null);
+        var rebuilding = new VulkanPaintResources.PreparedGlyphRequirements(null, required);
+        rebuilding.Visit(revealed.Layout, revealed.Scale, revealed);
+        TextAtlas rebuilt = required.Build();
+        Assert.That(rebuilt.Glyphs.Keys, Is.EquivalentTo([new GlyphKey(0, 10, 16 * 64), new GlyphKey(0, 99, 16 * 64)]));
+        var revealedAfterRebuild = new VulkanPaintResources.PreparedGlyphRequirements(rebuilt);
+        revealedAfterRebuild.Visit(revealed.Layout, revealed.Scale, revealed);
+        Assert.That(revealedAfterRebuild.Missing, Is.False);
+
+        VulkanPreparedInlineText invalidColourOwner = hidden with { Palette = Array.Empty<RgbaColor>() };
+        Assert.Throws<InvalidOperationException>(() =>
+        {
+            var invalid = new VulkanPaintResources.PreparedGlyphRequirements(atlas);
+            invalid.Visit(invalidColourOwner.Layout, invalidColourOwner.Scale, invalidColourOwner);
+        });
+        VulkanPreparedInlineText invalidVisibilityOwner = hidden with { VisibleOwners = Array.Empty<bool>() };
+        Assert.Throws<InvalidOperationException>(() =>
+        {
+            var invalid = new VulkanPaintResources.PreparedGlyphRequirements(atlas);
+            invalid.Visit(invalidVisibilityOwner.Layout, invalidVisibilityOwner.Scale, invalidVisibilityOwner);
+        });
+    }
+
+    [Test]
+    public void EditorCoverageKeepsEveryVisibleRangeKeyEvenWhenGlyphHasNoInk()
+    {
+        var provider = new FixtureTextProvider();
+        var atlas = CreateAtlas([new GlyphKey(0, 99, 16 * 64)], null, 8, provider);
+        var line = new TextEditorLineGeometry(0, 1, 1, 14, 8, [0, 1], [0, 8],
+            [new PreparedGlyph(11, 8, 0, 0, 0, FaceId: 0, LogicalFontSize: 16, HasGlyph: false)]);
+        var geometry = new TextEditorGeometry(16, 18, 14, [line]);
+        var editor = new VulkanTextEditor(new PixelBounds(0, 0, 20, 20), new PixelBounds(0, 0, 20, 20),
+            geometry, 0, 0, 0, 0, new RgbaColor(0, 0, 0, 255), new RgbColor(0, 0, 0), true, 1);
+        var check = new VulkanPaintResources.PreparedGlyphRequirements(atlas);
+
+        check.Visit(editor);
+
+        Assert.That(check.Missing, Is.True,
+            "Editor drawing looks up each visible range key even when the glyph has no ink.");
+    }
+
+    [Test]
     public void AtlasRejectsGlyphBitmapThatCannotFitTheDeviceLimit()
     {
         var provider = new FixtureTextProvider { Oversized = true };
-        Assert.Throws<NotSupportedException>(() => new TextAtlas([new GlyphKey(0, 12, 16)], null, 8, provider));
-        Assert.Throws<ArgumentOutOfRangeException>(() => new TextAtlas([], null, 0, provider));
+        Assert.Throws<NotSupportedException>(() => CreateAtlas([new GlyphKey(0, 12, 16)], null, 8, provider));
+        Assert.Throws<ArgumentOutOfRangeException>(() => CreateAtlas([], null, 0, provider));
+    }
+
+    private static TextAtlas CreateAtlas(IEnumerable<GlyphKey> keys, TextAtlas? previous, int maximumDimension,
+        ITextProvider provider, ITextProvider? editorProvider = null)
+    {
+        var required = new TextAtlas.RequiredGlyphs(previous, maximumDimension, provider, editorProvider);
+        foreach (GlyphKey key in keys) required.Add(key);
+        return required.Build();
     }
 
     private sealed class FixtureTextProvider : ITextProvider

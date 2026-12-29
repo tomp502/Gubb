@@ -1286,14 +1286,25 @@ public static class CompiledUiCodec
 
     private static void ValidateLinkLabelNode(CompiledNodeDefinition node, int index, int rootIndex)
     {
-        if (index == rootIndex || node.IsInstanceBoundary || !HasEffectiveHostTag(node, "span") ||
-            string.IsNullOrWhiteSpace(node.Id) || node.Content.Count != 0 || node.Properties.Count != 1 || node.Events.Count != 1)
-            throw new InvalidDataException("A compiled LinkLabel requires a nested span with an id, one valid String text property, no content or instance boundary, and exactly one Click binding.");
+        bool isAnchor = node.Tag == "a";
+        if (!isAnchor && (!HasEffectiveHostTag(node, "span") || string.IsNullOrWhiteSpace(node.Id)))
+            throw new InvalidDataException("A compiled LinkLabel requires a span with an id or an anchor.");
+
+        if (index == rootIndex || node.IsInstanceBoundary || node.Content.Count != 0 ||
+            node.Properties.Count is < 1 or > 2 || node.Events.Count != 1)
+            throw new InvalidDataException("A compiled LinkLabel requires a nested element with one text property, an optional icon property, one Click binding and no content or instance boundary.");
         if (node.Properties[0] is not { Key: "text", Value: { Kind: CompiledValueKind.String, Value: string text } } ||
             !LinkLabel.IsValidText(text) || node.Events[0] is not { EventKey: "Click" })
-            throw new InvalidDataException("A compiled LinkLabel requires a nested span with an id, one valid String text property, no content or instance boundary, and exactly one Click binding.");
-    }
+            throw new InvalidDataException("A compiled LinkLabel requires one valid String text property and exactly one Click binding.");
 
+        if (node.Properties.Count == 2)
+        {
+            if (!isAnchor || node.Properties[1].Key is not ("icon-png" or "icon-svg"))
+                throw new InvalidDataException("Only an anchor can have an icon after its text property.");
+            if (string.IsNullOrWhiteSpace(text))
+                throw new InvalidDataException("An anchor with an icon requires a non-blank caption.");
+        }
+    }
     private static void ValidateColourFieldNode(CompiledNodeDefinition node, bool isRootOrDirectTabViewPage)
     {
         if (isRootOrDirectTabViewPage || node.IsInstanceBoundary ||
@@ -1413,12 +1424,16 @@ public static class CompiledUiCodec
             string.IsNullOrWhiteSpace(node.Id) || node.Content.Count != 0 || node.Events.Count != 0)
             throw new InvalidDataException("A compiled Image requires a nested img with a non-blank id and no content or events.");
 
-        // A bound Image starts empty. Fixed artwork still requires one canonical PNG.
-        if (node.Properties.Count == 0) return;
-        if (node.Properties.Count != 1 ||
-            node.Properties[0] is not { Key: "png-base64", Value: { Kind: CompiledValueKind.String, Value: string payload } } ||
-            !CanonicalPngPayload.IsValid(payload))
-            throw new InvalidDataException("A fixed Image requires one valid png-base64 String.");
+        // Bound images have no PNG until the binding supplies it. Both routes can carry alt text.
+        foreach (var property in node.Properties)
+        {
+            if (property is { Key: "alt", Value: { Kind: CompiledValueKind.String, Value: string } })
+                continue;
+
+            if (property is not { Key: "png-base64", Value: { Kind: CompiledValueKind.String, Value: string payload } } ||
+                !CanonicalPngPayload.IsValid(payload))
+                throw new InvalidDataException("A compiled Image accepts a valid png-base64 String and optional alt text.");
+        }
     }
 
     private static void ValidateIconNode(CompiledNodeDefinition node, CompiledPropertyValue iconProperty,
@@ -1427,13 +1442,17 @@ public static class CompiledUiCodec
         bool svg = iconProperty.Key == "icon-svg";
         bool button = node.Kind == "button" && string.Equals(node.Tag, "button", StringComparison.Ordinal) && !propertyKeys.Contains("authored-menu");
         bool label = node.Kind == "label" && string.Equals(node.Tag, "label", StringComparison.Ordinal);
-        if (!button && !label)
-            throw new InvalidDataException("Icon images are supported only on an ordinary Button or Label element.");
+        bool link = node.Kind == "linklabel";
+        if (!button && !label && !link)
+            throw new InvalidDataException("Only an ordinary Button, Label or anchor can have an icon.");
         if (iconProperty.Value is not { Kind: CompiledValueKind.String, Value: string payload })
             throw new InvalidDataException($"A compiled icon-{(svg ? "svg" : "png")} must be one canonical image String.");
-        if (node.Content.Count != 1 || node.Content[0] is not CompiledContent.Text { Value: string caption } ||
-            string.IsNullOrWhiteSpace(caption) || !CompiledUiRegistry.IsValidTextBoxText(caption))
+
+        // ValidateLinkLabelNode checks the anchor caption in its text property.
+        if (!link && (node.Content.Count != 1 || node.Content[0] is not CompiledContent.Text { Value: string caption } ||
+            string.IsNullOrWhiteSpace(caption) || !CompiledUiRegistry.IsValidTextBoxText(caption)))
             throw new InvalidDataException("A compiled Button or Label with an icon requires one non-blank plain-text caption and no child records.");
+
         try
         {
             if (svg) _ = CanonicalSvgPayload.DecodeImage(payload);

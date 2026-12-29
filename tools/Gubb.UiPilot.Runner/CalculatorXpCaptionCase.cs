@@ -9,8 +9,8 @@ internal static class CalculatorXpCaptionCase
         GubbTestWindowGeometry initial = await window.ReadGeometryAsync(token);
         if (initial.Host != "Win32" || initial.Renderer != "Vulkan" || initial.Frame != "Gubb-drawn")
             throw new InvalidOperationException($"The Calculator navigation case requires Win32 Vulkan with a Gubb-drawn frame; observed {initial.Host}/{initial.Renderer}/{initial.Frame}.");
-        if (initial.ThemeAppearance is not ("Light" or "Dark") || initial.ContentWidth <= 352)
-            throw new InvalidOperationException($"The Calculator did not start with a supported theme and room to resize above its 320-unit minimum; observed {initial.ThemeAppearance}/{initial.ContentWidth:0.##}.");
+        if (initial.ThemeAppearance != "Dark" || initial.ContentWidth <= 352)
+            throw new InvalidOperationException($"The Calculator did not start with Gubb Vivid's dark appearance and room to resize above its 320-unit minimum; observed {initial.ThemeAppearance}/{initial.ContentWidth:0.##}.");
 
         GubbTestElement digit7 = window.ById("digit7");
         await digit7.ClickAsync(token);
@@ -44,8 +44,7 @@ internal static class CalculatorXpCaptionCase
         await display.ExpectTextAsync("70", token);
         await equals.ExpectFocusedAsync(token);
 
-        int pressesToInstrument = initial.ThemeAppearance == "Light" ? 2 : 1;
-        for (int press = 0; press < pressesToInstrument; press++)
+        for (int press = 0; press < 3; press++)
             await window.PressAsync(GubbTestKey.F6, token);
         await display.ExpectTextAsync("70", token);
         await equals.ExpectFocusedAsync(token);
@@ -88,7 +87,7 @@ internal static class CalculatorXpCaptionCase
             }, "Dark Instrument display", token);
     }
 
-    internal static async Task RunAsync(GubbTestApp app, int pressesToXp, CancellationToken token,
+    internal static async Task RunAsync(GubbTestApp app, CancellationToken token,
         bool requireXpCaptionGeometry = false)
     {
         GubbTestWindow window = app.MainWindow;
@@ -99,7 +98,7 @@ internal static class CalculatorXpCaptionCase
         await window.ById("digit2").ClickAsync(token);
         await display.ExpectTextAsync("12", token);
 
-        for (int i = 0; i < pressesToXp; i++)
+        for (int i = 0; i < 4; i++)
         {
             await window.PressAsync(GubbTestKey.F6, token);
             await display.ExpectTextAsync("12", token);

@@ -1035,8 +1035,8 @@ public sealed class InteractionLifetimeTests
 
         CapturedControl InspectCue(ControlFrame frame, RgbaColor expectedColour, double expectedHeight)
         {
-            CapturedControl[] matches = frame.DrawOrder.Where(item => item.Origin is null && item.Drawing is null &&
-                item.Decoration?.Background == expectedColour).ToArray();
+            CapturedControl[] matches = frame.DrawOrder.Where(item => item.Origin is null &&
+                HasCapturedBackground(item, expectedColour)).ToArray();
             Assert.That(matches, Has.Length.EqualTo(1));
             CapturedControl cue = matches[0];
             Assert.That(cue.Bounds.Height, Is.EqualTo(expectedHeight));
@@ -1073,11 +1073,11 @@ public sealed class InteractionLifetimeTests
         using ControlFrame stockFrame = coordinator.Capture();
         InspectCue(stockFrame, new RgbaColor(230, 168, 23, 255), 2);
 
-        CapturedControl retainedAuthoredCue = authoredFrame.DrawOrder.Single(item => item.Origin is null && item.Drawing is null &&
-            item.Decoration?.Background == new RgbaColor(18, 52, 86, 128));
+        CapturedControl retainedAuthoredCue = authoredFrame.DrawOrder.Single(item => item.Origin is null &&
+            HasCapturedBackground(item, new RgbaColor(18, 52, 86, 128)));
         Assert.That(retainedAuthoredCue, Is.EqualTo(authoredCue));
         Assert.That(retainedAuthoredCue.Bounds.Height, Is.EqualTo(5));
-        Assert.That(retainedAuthoredCue.Decoration!.Background, Is.EqualTo(new RgbaColor(18, 52, 86, 128)));
+        Assert.That(HasCapturedBackground(retainedAuthoredCue, new RgbaColor(18, 52, 86, 128)), Is.True);
         coordinator.CancelInput();
     }
 
@@ -1353,7 +1353,10 @@ public sealed class InteractionLifetimeTests
     }
 
     private static bool HasTabTransferCue(ControlFrame frame) => frame.DrawOrder.Any(item => item.Origin is null &&
-        item.Decoration?.Background == new RgbaColor(230, 168, 23, 255));
+        HasCapturedBackground(item, new RgbaColor(230, 168, 23, 255)));
+
+    private static bool HasCapturedBackground(CapturedControl item, RgbaColor colour) =>
+        item.Decoration?.Background == colour || item.Drawing is RectangleDrawing rectangle && rectangle.Colour == colour;
 
     private static void Click(ControlCoordinator coordinator, LogicalBounds bounds)
     {

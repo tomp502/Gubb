@@ -181,12 +181,19 @@ internal sealed unsafe class Direct3D12Surface : IGpuSurface
     }
 
     public void DrawLayer(in GpuLayerPass pass, IGpuLayer source, IGpuLayer? original = null,
-        IGpuLayer? backdrop = null)
+        IGpuLayer? backdrop = null, ReadOnlyMemory<byte>? coverageMask = null)
     {
         Direct3D12Layer layerSource = GetLayer(source)
             ?? throw new ArgumentException("A Direct3D 12 source must be a layer.", nameof(source));
         Direct3D12Layer? layerOriginal = GetLayer(original);
         Direct3D12Layer? layerBackdrop = GetLayer(backdrop);
+        ulong coverageAddress = _emptyAddress;
+        if (coverageMask is { } mask)
+        {
+            if (mask.Length != checked(layerSource.Width * layerSource.Height))
+                throw new ArgumentException("A layer coverage mask must match the source layer dimensions.", nameof(coverageMask));
+            coverageAddress = CreatePackedCoverageUpload(layerSource.Width, layerSource.Height, mask.Span);
+        }
         EnsureLayerPipelines();
         LayerDescriptorPage page = GetAvailableLayerDescriptorPage();
 
@@ -200,7 +207,7 @@ internal sealed unsafe class Direct3D12Surface : IGpuSurface
 
         nint pipeline = pass.Effect.X == 0 ? _layerCompositePipeline : _layerOverwritePipeline;
         _device.DrawLayer(layerSource, layerOriginal, layerBackdrop, in pass, pipeline, _layerRootSignature,
-            page.Heap, page.DescriptorIncrement, descriptorIndex);
+            page.Heap, page.DescriptorIncrement, descriptorIndex, coverageAddress);
         BindOrdinaryPipeline(_device.Commands);
     }
 
@@ -490,7 +497,7 @@ internal sealed unsafe class Direct3D12Surface : IGpuSurface
     private void CreateLayerRootSignature()
     {
         var range = new DescriptorRange { Type = 0, DescriptorCount = 3, BaseShaderRegister = 0, Offset = uint.MaxValue };
-        var parameters = stackalloc RootParameter[2];
+        var parameters = stackalloc RootParameter[3];
         parameters[0] = new RootParameter
         {
             Type = 1,
@@ -503,7 +510,13 @@ internal sealed unsafe class Direct3D12Surface : IGpuSurface
             Table = new RootDescriptorTable { RangeCount = 1, Ranges = &range },
             Visibility = 0
         };
-        var description = new RootSignatureDescription { ParameterCount = 2, Parameters = parameters };
+        parameters[2] = new RootParameter
+        {
+            Type = 3,
+            Descriptor = new RootDescriptor { ShaderRegister = 3 },
+            Visibility = 5
+        };
+        var description = new RootSignatureDescription { ParameterCount = 3, Parameters = parameters };
         nint blob = 0;
         nint errors = 0;
         int result = D3D12SerializeRootSignature(&description, 1, out blob, out errors);
@@ -533,7 +546,7 @@ internal sealed unsafe class Direct3D12Surface : IGpuSurface
     private void CreateLayerPipelines()
     {
         byte[] vertex = ReadShader("Gubb.Hosting.Win32.Direct3DLayerVS.cso");
-        byte[] pixel = ReadShader("Gubb.Hosting.Win32.Direct3DLayerPS.cso");
+        byte[] pixel = ReadShader("Gubb.Hosting.Win32.Direct3D12LayerPS.cso");
         fixed (byte* vertexBytes = vertex)
         fixed (byte* pixelBytes = pixel)
         {

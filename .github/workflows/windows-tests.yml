@@ -48,6 +48,9 @@ jobs:
           "VULKAN_SDK=$sdkRoot" >> $env:GITHUB_ENV
           "$sdkRoot/Bin" >> $env:GITHUB_PATH
 
+      - name: Verify committed Vulkan renderer shaders
+        run: dotnet msbuild src/Gubb.Rendering.Vulkan/Gubb.Rendering.Vulkan.csproj -t:VerifyGubbShaders
+
       - name: Test Gubb.Project.Tests
         run: dotnet test tests/Gubb.Project.Tests/Gubb.Project.Tests.csproj --configuration Release --logger "trx;LogFileName=Gubb.Project.Tests.trx" --results-directory "TestResults/Gubb.Project.Tests"
 

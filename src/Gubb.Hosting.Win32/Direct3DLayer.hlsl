@@ -13,6 +13,11 @@ cbuffer LayerPass : register(b0)
 Texture2D layerSource : register(t0);
 Texture2D layerOriginal : register(t1);
 Texture2D layerBackdrop : register(t2);
+#ifdef DIRECT3D12
+ByteAddressBuffer layerCoverage : register(t3);
+#else
+Texture2D layerCoverage : register(t3);
+#endif
 
 struct LayerVertexOutput
 {
@@ -22,17 +27,29 @@ struct LayerVertexOutput
 
 LayerVertexOutput VSLayer(uint vertexId : SV_VertexID)
 {
-    float2 uv;
-    if (vertexId == 0 || vertexId == 3) uv = float2(0, 0);
-    else if (vertexId == 1) uv = float2(1, 0);
-    else if (vertexId == 2 || vertexId == 4) uv = float2(1, 1);
-    else uv = float2(0, 1);
+    float2 corner;
+    if (vertexId == 0 || vertexId == 3) corner = float2(0, 0);
+    else if (vertexId == 1) corner = float2(1, 0);
+    else if (vertexId == 2 || vertexId == 4) corner = float2(1, 1);
+    else corner = float2(0, 1);
 
-    float2 pixel = layerBounds.xy + uv * layerBounds.zw;
+    float2 boundsEnd = layerBounds.xy + layerBounds.zw;
+    float2 visibleStart = max(min(layerBounds.xy, boundsEnd), layerClip.xy);
+    float2 visibleEnd = min(max(layerBounds.xy, boundsEnd), layerClip.xy + layerClip.zw);
     LayerVertexOutput output;
+    if (any(visibleEnd <= visibleStart) || any(layerBounds.zw == 0))
+    {
+        output.position = float4(-2, -2, 0, 1);
+        output.uv = 0;
+        return output;
+    }
+
+    float2 uvStart = (visibleStart - layerBounds.xy) / layerBounds.zw;
+    float2 uvEnd = (visibleEnd - layerBounds.xy) / layerBounds.zw;
+    float2 pixel = lerp(visibleStart, visibleEnd, corner);
     output.position = float4(pixel.x / layerViewport.x * 2.0 - 1.0,
         1.0 - pixel.y / layerViewport.y * 2.0, 0, 1);
-    output.uv = uv;
+    output.uv = lerp(uvStart, uvEnd, corner);
     return output;
 }
 
@@ -157,6 +174,19 @@ float4 PSLayer(LayerVertexOutput input) : SV_Target
     if (layerEffect.x == 0)
     {
         float4 foreground = layerClampedSample(input.uv * layerViewport.zw - 0.5);
+        if (layerEffect.z > 0.5)
+        {
+            uint2 size = uint2(layerViewport.zw);
+            uint2 texel = min(uint2(input.uv * size), size - 1);
+#ifdef DIRECT3D12
+            uint byteOffset = texel.y * size.x + texel.x;
+            uint packed = layerCoverage.Load(byteOffset & ~3);
+            float coverage = ((packed >> ((byteOffset & 3) * 8)) & 255) / 255.0;
+#else
+            float coverage = layerCoverage.Load(int3(texel, 0)).r;
+#endif
+            foreground *= coverage;
+        }
         return foreground * saturate(layerEffect.y);
     }
 

@@ -4,7 +4,7 @@ Builds and verifies a local Gubb SDK package set and optional SDK ZIP.
 
 .DESCRIPTION
 Requires PowerShell 7.4 or later on Windows, the .NET 10 SDK selected by
-global.json, Git, and Vulkan SDK glslc. NuGet.org is used for dependencies.
+global.json, and Git. NuGet.org is used for dependencies.
 Building Gubb.Hosting.Win32 from source also requires the Windows SDK Desktop
 C++ x64 tools, including fxc.exe; packaged consumers use the embedded shaders.
 The builder packages local main by default. Use -SourceCommit to select an

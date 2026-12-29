@@ -3200,16 +3200,7 @@ public partial class DataGrid : UiElement
                 else _draftFocusHandoff = null;
             }
 
-            Control? pinnedControl = _preparedLayoutMetrics.HasValue ? focusedControl : null;
-            if (focusedControl is CellDisplay { IsDisposed: false } focusedDisplay &&
-                focusedDisplay.AttachmentVersion == focusedAttachment &&
-                OwnsEditor(focusedDisplay, out int focusedRow, out _) &&
-                (uint)focusedRow < (uint)_rows.Count &&
-                (_pendingCellReveal is not null ||
-                    ReferenceEquals(_lastPinnedRealisedRow, _rows[focusedRow])))
-            {
-                pinnedControl = focusedDisplay;
-            }
+            Control? pinnedControl = GetPinnedRealisedControl(focusedControl, focusedAttachment);
 
             RealisedRowRange range = CalculateRealisedRowRange(_rowsViewport.ScrollOffsetForLayout, pinnedControl);
             bool sameTopology = IsPublishedRealisedTopologyCurrent(range);
@@ -3261,6 +3252,32 @@ public partial class DataGrid : UiElement
             _preparedRowStyleReuseEligible = false;
         }
         return !hadDraftFocusHandoff && !rowsUpdated;
+    }
+
+    private Control? GetPinnedRealisedControl(Control? focusedControl, long focusedAttachment)
+    {
+        Control? pinnedControl = _preparedLayoutMetrics.HasValue ? focusedControl : null;
+        if (focusedControl is CellDisplay { IsDisposed: false } focusedDisplay &&
+            focusedDisplay.AttachmentVersion == focusedAttachment &&
+            OwnsEditor(focusedDisplay, out int focusedRow, out _) &&
+            (uint)focusedRow < (uint)_rows.Count &&
+            (_pendingCellReveal is not null || ReferenceEquals(_lastPinnedRealisedRow, _rows[focusedRow])))
+        {
+            pinnedControl = focusedDisplay;
+        }
+
+        return pinnedControl;
+    }
+
+    internal override bool CanReuseSettledScrollLayout(Control? focusedControl, long focusedAttachment)
+    {
+        if (!_hasLayoutAllocation || _pendingCellReveal is not null || _draftFocusHandoff is not null ||
+            !_layoutMetricsAllocationCurrent)
+            return false;
+
+        RealisedRowRange range = CalculateRealisedRowRange(_rowsViewport.ScrollOffsetForLayout,
+            GetPinnedRealisedControl(focusedControl, focusedAttachment));
+        return IsPublishedRealisedTopologyCurrent(range) && IsPublishedRealisedTabStateCurrent(range);
     }
 
     private RowStyleReuseCandidate? CaptureRowStyleReuseCandidate(RowState row)

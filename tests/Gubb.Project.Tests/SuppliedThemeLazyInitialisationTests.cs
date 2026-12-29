@@ -9,7 +9,7 @@ public sealed class SuppliedThemeLazyInitialisationTests
 {
     private static readonly string[] SuppliedThemeFields =
     [
-        "GubbLightSheet", "GubbDarkSheet", "WindowsXpBlueSheet", "Windows7Sheet"
+        "GubbLightSheet", "GubbDarkSheet", "GubbVividSheet", "WindowsXpBlueSheet", "Windows7Sheet"
     ];
 
     [Test]
@@ -38,6 +38,12 @@ public sealed class SuppliedThemeLazyInitialisationTests
             "A separately constructed sheet must not acquire the supplied singleton identity.");
         foreach (string field in SuppliedThemeFields.Where(field => field != "WindowsXpBlueSheet"))
             Assert.That(first.IsValueCreated(field), Is.False, $"{field} must remain cold after XP classification.");
+
+        object vivid = first.GetTheme("GubbVivid");
+        Assert.That(first.GetTheme("GubbVivid"), Is.SameAs(vivid));
+        Assert.That(first.GetIdentityName(vivid), Is.EqualTo("Gubb Vivid"));
+        Assert.That(first.GetThemeAppearance(vivid), Is.EqualTo("Dark"));
+        Assert.That(first.IsValueCreated("GubbDarkSheet"), Is.False);
 
         object firstDark = first.GetTheme("GubbDark");
         Assert.That(first.GetTheme("GubbDark"), Is.SameAs(firstDark));

@@ -1055,7 +1055,7 @@ public sealed class DesignerManagedConformanceTests
         using (var png = new MemoryStream(pngBytes))
             expectedPixels = RasterImage.LoadPng(png).Decoded.RgbaPixels.ToArray();
 
-        const string source = "<div id=\"form\"><img id=\"photo\" src=\"photo.png\" style=\"object-fit: cover\"></div>";
+        const string source = "<div id=\"form\"><img id=\"photo\" alt=\"Photo description\" src=\"photo.png\" style=\"object-fit: cover\"></div>";
         File.WriteAllBytes(pngPath, pngBytes);
         File.WriteAllText(htmlPath, source, new UTF8Encoding(false));
 
@@ -1076,6 +1076,8 @@ public sealed class DesignerManagedConformanceTests
             string savedSource = File.ReadAllText(htmlPath, Encoding.UTF8);
             Assert.That(savedSource, Does.Contain($"src=\"data:image/png;base64,{Convert.ToBase64String(pngBytes)}\""),
                 "Designer writes the exact PNG payload back to the Image source.");
+            Assert.That(savedSource, Does.Contain("alt=\"Photo description\""),
+                "Source-preserving edits retain the Image alt text.");
 
             CompiledUiDescription reopened = Compile(savedSource);
             string embeddedPng = (string)reopened.Nodes.Single(node => node.Id == "photo").Properties
@@ -1119,6 +1121,72 @@ public sealed class DesignerManagedConformanceTests
         SaveThroughDesigner(cleared, clearedDescription);
         AssertSavedImage(hasAuthoredCover: false);
         Assert.That(File.ReadAllBytes(pngPath), Is.EqualTo(pngBytes));
+    }
+
+    [Test]
+    public void Compiled_only_designer_writer_refuses_content_it_cannot_preserve()
+    {
+        const string anchorSource = "<div><a id=\"target-link\" href=\"https://example.org/\">Example</a></div>";
+        CompiledUiDescription anchor = HtmlUiCompiler.Compile(anchorSource, "anchor.html");
+        InvalidDataException anchorError = Assert.Throws<InvalidDataException>(() =>
+            Program.HtmlSourceWriter.Write(anchor))!;
+        Assert.That(anchorError.Message, Does.Contain("does not retain the original href"));
+
+        const string linkLabelSource = "<div><gubb-link-label id=\"action\" on-click=\"Show\">Show</gubb-link-label></div>";
+        CompiledUiDescription linkLabel = HtmlUiCompiler.Compile(linkLabelSource, "link-label.html");
+        string linkLabelOutput = Program.HtmlSourceWriter.Write(linkLabel);
+        Assert.That(linkLabelOutput, Does.Contain("<gubb-link-label id=\"action\" on-click=\"Show\">Show</gubb-link-label>"));
+
+        const string imageSource = "<div><img id=\"photo\" alt=\"Photo description\" src=\"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/sXcAAAAASUVORK5CYII=\"></div>";
+        CompiledUiDescription image = HtmlUiCompiler.Compile(imageSource, "image.html");
+        string imageOutput = Program.HtmlSourceWriter.Write(image);
+        Assert.That(imageOutput, Does.Contain("alt=\"Photo description\""));
+    }
+
+    [Test]
+    public void Designer_preserves_source_backed_css_and_range_form_associations()
+    {
+        const string formSource = "<style>\n#earlier { color: #123456; }\n@su\\70 ports (animation-timeline: --thumb) { #target { color: red; } }\n</style>\n<div><form id=\"sliders\"></form><input type=\"range\" id=\"level\" form=\"sliders\" /><label id=\"target\">Level</label><button id=\"run\">Run</button></div>";
+        CompiledUiDescription form = HtmlUiCompiler.Compile(formSource, "form.html");
+        string writtenForm = Program.HtmlSourceWriter.Write(form, authoredSource: formSource, authoredDescription: form);
+        string stylesheetPrefix = formSource[..formSource.IndexOf("<div", StringComparison.Ordinal)];
+        Assert.That(writtenForm.StartsWith(stylesheetPrefix, StringComparison.Ordinal), Is.True,
+            "Source-backed writes retain the exact stylesheet prefix, including CSS the compiler skips.");
+        Assert.That(writtenForm.IndexOf("#earlier", StringComparison.Ordinal),
+            Is.EqualTo(writtenForm.LastIndexOf("#earlier", StringComparison.Ordinal)),
+            "The original stylesheet prefix is written once.");
+        Assert.That(writtenForm, Does.Contain("id=\"level\""));
+        Assert.That(writtenForm, Does.Contain("form=\"sliders\""));
+        Assert.That(writtenForm, Does.Contain("@su\\70 ports"));
+        Assert.That(writtenForm, Does.Contain("<button id=\"run\">Run</button>"),
+            "A source-backed button without a type keeps that omission.");
+
+        CompiledUiDescription reopened = HtmlUiCompiler.Compile(writtenForm, "form.html");
+        Assert.That(reopened.Rules, Has.Count.EqualTo(form.Rules.Count));
+
+        int levelIndex = IndexOf(form, "level");
+        string visualWrite = Program.HtmlSourceWriter.Write(form, levelIndex, "width: 60px",
+            subtreeRootIndex: form.RootNodeIndex, authoredSource: formSource, authoredDescription: form);
+        Assert.That(visualWrite.StartsWith(stylesheetPrefix, StringComparison.Ordinal), Is.True);
+        Assert.That(visualWrite, Does.Contain("form=\"sliders\""));
+        Assert.That(visualWrite, Does.Contain("width: 60px"));
+        Assert.That(visualWrite, Does.Contain("#earlier { color: #123456; }"));
+
+        const string twoRanges = "<div><form id=\"sliders\"></form><input type=\"range\" id=\"linked\" form=\"sliders\" /><input type=\"range\" id=\"plain\" /></div>";
+        CompiledUiDescription original = HtmlUiCompiler.Compile(twoRanges, "ranges.html");
+        int rootIndex = original.RootNodeIndex;
+        CompiledNodeDefinition root = original.Nodes[rootIndex];
+        CompiledNodeDefinition reorderedRoot = new(root.Kind, root.Id, root.Tag, root.Classes, root.Properties,
+            root.InlineStyle, root.Content.Reverse().ToArray(), root.Events, root.IsInstanceBoundary);
+        CompiledNodeDefinition[] reorderedNodes = original.Nodes.ToArray();
+        reorderedNodes[rootIndex] = reorderedRoot;
+        var reordered = new CompiledUiDescription(reorderedNodes, original.Rules, rootIndex, original.SourceMap);
+        string reorderedOutput = Program.HtmlSourceWriter.Write(reordered,
+            authoredSource: twoRanges, authoredDescription: original);
+        Assert.That(reorderedOutput.IndexOf("id=\"plain\"", StringComparison.Ordinal),
+            Is.LessThan(reorderedOutput.IndexOf("id=\"linked\"", StringComparison.Ordinal)));
+        Assert.That(reorderedOutput, Does.Contain("form=\"sliders\""));
+
     }
 
     [Test]

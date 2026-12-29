@@ -8,8 +8,8 @@ in [Program.cs](Program.cs). Try `8 + 2`, then press Enter to see `10`.
 
 ## Run from the repository root
 
-Use the .NET 10 SDK on Windows or in a Linux Wayland session. The source
-build needs `glslc` via `VULKAN_SDK` or `PATH`, even when running with GDI.
+Use the .NET 10 SDK on Windows or in a Linux Wayland session. Vulkan runs
+need a working driver; GDI runs do not.
 Windows builds that compile Direct3D shaders also need `fxc` from the Windows SDK.
 Pick one command. The examples below use HTML, C#, XAML and Qt Designer
 respectively.
@@ -26,8 +26,10 @@ or `--ui csharp`. The C# option calls `CalculatorForm.Create` in
 [CalculatorForm.cs](CalculatorForm.cs).
 
 `dotnet run` forwards everything after `--` to the app. Without options, the
-app uses Vulkan with a Gubb-drawn frame. F6 cycles appearances, F9 toggles the
-sign, Escape clears and Backspace deletes the last digit.
+app uses Vulkan with a Gubb-drawn frame and starts in Gubb Vivid. F6 cycles
+through Gubb Light, Gubb Dark, Dark Instrument, Windows XP Blue and Windows 7
+before returning to Gubb Vivid. The current calculation stays in place.
+F9 toggles the sign, Escape clears and Backspace deletes the last digit.
 
 Both Win32 and Wayland hosts accept `--renderer software`, `opengl` and
 `vulkan`. Windows also accepts `gdi`, `d3d11` and `d3d12`. An unsupported
@@ -67,6 +69,11 @@ dotnet run --project samples/Calculator -- --renderer gdi
 | C# | [CalculatorForm.cs](CalculatorForm.cs) | `--ui csharp` creates the display and buttons in C#. It uses the selected project's compiled stylesheet and the same state and handlers. |
 | XAML | [calculator.xaml](calculator.xaml) | The separate XAML project links this file from the Calculator folder. `Gubb.Build` compiles it with the same CSS, state and handlers. |
 | Qt `.ui` | [calculator.ui](calculator.ui) | The Qt project runs `Gubb.Qt.Compiler` at build time. The form supplies the grid and tab order and uses `calculator-appearance.css` directly. |
+
+All four forms use the [Gubb Vivid theme](../../docs/supplied-themes.md)
+from the Gubb assembly. Ordinary keys are cyan. Calculator gives editing
+keys the `vivid-amber` class, operators `vivid-violet` and equals `vivid-lime`.
+Dark Instrument still uses a Calculator stylesheet over Gubb Dark.
 
 The projects build the Gubb form compilers automatically. You can edit the
 [Qt form](../Calculator.Qt/README.md) visually with Qt Widgets Designer.

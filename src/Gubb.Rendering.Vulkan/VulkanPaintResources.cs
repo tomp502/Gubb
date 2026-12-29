@@ -83,6 +83,8 @@ internal sealed unsafe partial class VulkanPaintResources
         _recordingPremultipliedRectanglePipeline = pipelines.PremultipliedRectanglePipeline;
         _recordingBlurPipeline = pipelines.BlurPipeline;
         _recordingBackdropGroupPipeline = pipelines.BackdropGroupPipeline;
+        _recordingShapeClipPipeline = pipelines.ShapeClipPipeline;
+        _recordingShapeClipPipelineLayout = pipelines.ShapeClipPipelineLayout;
         _collectFrameMetrics = collectMetrics;
         _glyphInstanceCursor = 0;
     }
@@ -108,6 +110,11 @@ internal sealed unsafe partial class VulkanPaintResources
         _submittedStaging.EnsureCapacity(_submittedStaging.Count + _pendingImageUploads.Count + (_atlasNeedsUpload ? 1 : 0));
         RecordAtlasUpload();
         RecordImageUploads();
+        foreach (VulkanOpacityTarget target in _opacityTargets)
+        {
+            if (target.IsShapeMask)
+                RecordImageUpload(target.Image, target.MaskStaging, target.Extent.Width, target.Extent.Height);
+        }
         WriteStagingReceipt("record");
     }
 
@@ -610,11 +617,7 @@ internal sealed unsafe partial class VulkanPaintResources
         var keys = new List<TextKey>();
         var keySet = new HashSet<TextKey>();
         List<VulkanEditableLine>? editableLines = null;
-        List<GlyphKey>? preparedKeys = null;
-        HashSet<GlyphKey>? preparedKeySet = null;
-        List<VulkanPreparedInlineText>? inlineOperations = null;
-        List<VulkanTextEditor>? editorOperations = null;
-        bool hasJetBrainsGlyph = false, hasOtherGlyph = false;
+        var preparedGlyphs = new PreparedGlyphRequirements(_textAtlas);
         foreach (VulkanDrawOperation operation in operations)
         {
             switch (operation)
@@ -626,13 +629,13 @@ internal sealed unsafe partial class VulkanPaintResources
                     (editableLines ??= []).Add(editable);
                     break;
                 case VulkanPreparedText prepared:
-                    CollectPreparedGlyphs(prepared.Layout, prepared.Scale);
+                    preparedGlyphs.Visit(prepared.Layout, prepared.Scale);
                     break;
                 case VulkanPreparedInlineText inline:
-                    (inlineOperations ??= []).Add(inline);
+                    preparedGlyphs.Visit(inline.Layout, inline.Scale, inline);
                     break;
                 case VulkanTextEditor editor:
-                    (editorOperations ??= []).Add(editor);
+                    preparedGlyphs.Visit(editor);
                     break;
             }
         }
@@ -640,28 +643,7 @@ internal sealed unsafe partial class VulkanPaintResources
             foreach (VulkanEditableLine line in editableLines)
                 AddTextKey(TextKey.From(line));
 
-        if (inlineOperations is not null)
-            foreach (VulkanPreparedInlineText inline in inlineOperations)
-                CollectPreparedGlyphs(inline.Layout, inline.Scale);
-
-        if (editorOperations is not null)
-            foreach (VulkanTextEditor editor in editorOperations)
-            {
-                (int firstLine, int endLine) = VisibleEditorRows(editor);
-                int size = PhysicalSize(editor.Geometry.FontSize, editor.Scale);
-                for (int lineIndex = firstLine; lineIndex < endLine; lineIndex++)
-                {
-                    TextEditorLineGeometry line = editor.Geometry.Lines[lineIndex];
-                    var glyphRange = VisibleEditorGlyphRange(editor, line);
-                    for (int glyphIndex = glyphRange.FirstGlyph; glyphIndex < glyphRange.EndGlyph; glyphIndex++)
-                    {
-                        PreparedGlyph glyph = line.Glyphs[glyphIndex];
-                        AddPreparedKey(new GlyphKey(glyph.FaceId, glyph.Index, size));
-                    }
-                }
-            }
-
-        if (keys.Count > 0 || hasOtherGlyph)
+        if (keys.Count > 0 || preparedGlyphs.HasOtherGlyph)
             _textProvider ??= new HarfBuzzFreeTypeTextProvider();
         bool needsBundledFace = false;
         foreach (TextKey key in keys)
@@ -670,7 +652,7 @@ internal sealed unsafe partial class VulkanPaintResources
                 needsBundledFace = true;
                 break;
             }
-        if (needsBundledFace || hasJetBrainsGlyph)
+        if (needsBundledFace || preparedGlyphs.HasJetBrainsGlyph)
             _editorTextProvider ??= new HarfBuzzFreeTypeTextProvider(1, "Gubb.Rendering.Text.JetBrainsMonoNL-Regular.ttf");
         if (!ReferenceEquals(_shapedRunProvider, _textProvider))
         {
@@ -693,9 +675,11 @@ internal sealed unsafe partial class VulkanPaintResources
                 _shapedRuns.Add(key, new ShapedTextRun(shaped, spacedLine));
             }
 
-        bool missingGlyph = _textAtlas is null || !ReferenceEquals(_textAtlas.Provider, _textProvider) ||
+        bool atlasIncompatible = _textAtlas is null ||
+            !ReferenceEquals(_textAtlas.Provider, _textProvider) ||
             !ReferenceEquals(_textAtlas.EditorProvider, _editorTextProvider) ||
             _textAtlas.MaximumDimension != _maxAtlasDimension;
+        bool missingGlyph = preparedGlyphs.Missing || atlasIncompatible;
         if (!missingGlyph)
         {
             foreach (var pair in _shapedRuns)
@@ -708,17 +692,31 @@ internal sealed unsafe partial class VulkanPaintResources
                     }
                 if (missingGlyph) break;
             }
-            if (!missingGlyph && preparedKeys is not null)
-                foreach (GlyphKey key in preparedKeys)
-                    if (!_textAtlas!.Glyphs.ContainsKey(key))
-                    {
-                        missingGlyph = true;
-                        break;
-                    }
         }
         if (!missingGlyph && _atlasImage.Handle != 0) return;
 
-        TextAtlas atlas = new(EnumerateRequiredKeys(preparedKeys), _textAtlas, _maxAtlasDimension, _textProvider, _editorTextProvider);
+        var requiredGlyphs = new TextAtlas.RequiredGlyphs(_textAtlas, _maxAtlasDimension, _textProvider,
+            _editorTextProvider);
+
+        foreach (var pair in _shapedRuns)
+            foreach (ShapedGlyph glyph in pair.Value.Shape.Glyphs)
+                requiredGlyphs.Add(new GlyphKey(glyph.FaceId, glyph.Index, pair.Key.Size, pair.Key.Italic));
+
+        var rebuildingGlyphs = new PreparedGlyphRequirements(null, requiredGlyphs);
+        // Preserve first occurrence order by source; atlas packing follows dictionary insertion order.
+        foreach (VulkanDrawOperation operation in operations)
+            if (operation is VulkanPreparedText prepared)
+                rebuildingGlyphs.Visit(prepared.Layout, prepared.Scale);
+
+        foreach (VulkanDrawOperation operation in operations)
+            if (operation is VulkanPreparedInlineText inline)
+                rebuildingGlyphs.Visit(inline.Layout, inline.Scale, inline);
+
+        foreach (VulkanDrawOperation operation in operations)
+            if (operation is VulkanTextEditor editor)
+                rebuildingGlyphs.Visit(editor);
+
+        TextAtlas atlas = requiredGlyphs.Build();
         byte[] pixels = atlas.PackPixels();
         DestroyAtlasImage();
         _textAtlas = atlas;
@@ -771,36 +769,80 @@ internal sealed unsafe partial class VulkanPaintResources
         {
             if (keySet.Add(key)) keys.Add(key);
         }
+    }
 
-        void AddPreparedKey(GlyphKey key)
+    private static bool IsVisibleInlineGlyph(VulkanPreparedInlineText text, PreparedGlyph glyph)
+    {
+        if ((uint)glyph.OwnerSlot >= (uint)text.Palette.Count)
+            throw new InvalidOperationException("Prepared text refers to an invalid colour owner slot.");
+        if ((uint)glyph.OwnerSlot >= (uint)text.VisibleOwners.Count)
+            throw new InvalidOperationException("Prepared text refers to an invalid visibility owner slot.");
+        return glyph.HasGlyph && text.VisibleOwners[glyph.OwnerSlot];
+    }
+
+    private static bool TryGetPreparedGlyphKey(PreparedGlyph glyph, float scale,
+        VulkanPreparedInlineText? inline, out GlyphKey key)
+    {
+        bool shouldPrepare = inline is null ? glyph.HasGlyph : IsVisibleInlineGlyph(inline, glyph);
+        if (!shouldPrepare)
         {
-            if (!(preparedKeySet ??= []).Add(key)) return;
-            (preparedKeys ??= []).Add(key);
-            if (HarfBuzzFreeTypeTextProvider.IsJetBrainsMonoFaceId(key.FaceId)) hasJetBrainsGlyph = true;
-            else hasOtherGlyph = true;
+            key = default;
+            return false;
         }
 
-        void CollectPreparedGlyphs(PreparedTextLayout layout, float scale)
+        key = new GlyphKey(glyph.FaceId, glyph.Index, PhysicalSize(glyph.LogicalFontSize, scale));
+        return true;
+    }
+
+    internal struct PreparedGlyphRequirements
+    {
+        private readonly TextAtlas? _atlas;
+        private readonly TextAtlas.RequiredGlyphs? _requiredGlyphs;
+        internal PreparedGlyphRequirements(TextAtlas? atlas, TextAtlas.RequiredGlyphs? requiredGlyphs = null)
+        {
+            _atlas = atlas;
+            _requiredGlyphs = requiredGlyphs;
+        }
+        internal bool Missing { get; private set; }
+        internal bool HasJetBrainsGlyph { get; private set; }
+        internal bool HasOtherGlyph { get; private set; }
+
+        internal void Visit(PreparedTextLayout layout, float scale, VulkanPreparedInlineText? inline = null)
         {
             for (int lineIndex = 0; lineIndex < layout.Lines.Count; lineIndex++)
+                foreach (PreparedGlyph glyph in layout.Lines[lineIndex].GlyphSpan)
+                    if (TryGetPreparedGlyphKey(glyph, scale, inline, out GlyphKey key)) Visit(key);
+        }
+
+        internal void Visit(VulkanTextEditor editor)
+        {
+            (int firstLine, int endLine) = VisibleEditorRows(editor);
+            int size = PhysicalSize(editor.Geometry.FontSize, editor.Scale);
+            for (int lineIndex = firstLine; lineIndex < endLine; lineIndex++)
             {
-                ReadOnlySpan<PreparedGlyph> glyphs = layout.Lines[lineIndex].GlyphSpan;
-                foreach (PreparedGlyph glyph in glyphs)
+                TextEditorLineGeometry line = editor.Geometry.Lines[lineIndex];
+                var range = VisibleEditorGlyphRange(editor, line);
+                for (int glyphIndex = range.FirstGlyph; glyphIndex < range.EndGlyph; glyphIndex++)
                 {
-                    if (glyph.HasGlyph)
-                        AddPreparedKey(new GlyphKey(glyph.FaceId, glyph.Index, PhysicalSize(glyph.LogicalFontSize, scale)));
+                    PreparedGlyph glyph = line.Glyphs[glyphIndex];
+                    Visit(new GlyphKey(glyph.FaceId, glyph.Index, size));
                 }
             }
         }
-    }
 
-    private IEnumerable<GlyphKey> EnumerateRequiredKeys(List<GlyphKey>? preparedKeys)
-    {
-        foreach (var pair in _shapedRuns)
-            foreach (ShapedGlyph glyph in pair.Value.Shape.Glyphs)
-                yield return new GlyphKey(glyph.FaceId, glyph.Index, pair.Key.Size, pair.Key.Italic);
-        if (preparedKeys is not null)
-            foreach (GlyphKey key in preparedKeys) yield return key;
+        private void Visit(GlyphKey key)
+        {
+            if (_requiredGlyphs is not null)
+            {
+                _requiredGlyphs.Add(key);
+                return;
+            }
+
+            if (HarfBuzzFreeTypeTextProvider.IsJetBrainsMonoFaceId(key.FaceId)) HasJetBrainsGlyph = true;
+            else HasOtherGlyph = true;
+
+            if (!Missing && (_atlas is null || !_atlas.Glyphs.ContainsKey(key))) Missing = true;
+        }
     }
 
     private void PrepareImages(IReadOnlyList<VulkanDrawOperation> operations)
@@ -1202,9 +1244,7 @@ internal sealed unsafe partial class VulkanPaintResources
             double baseline = text.Bounds.Y + line.Baseline * scale;
             foreach (PreparedGlyph shaped in glyphs)
             {
-                if ((uint)shaped.OwnerSlot >= (uint)text.Palette.Count) throw new InvalidOperationException("Prepared text refers to an invalid colour owner slot.");
-                if ((uint)shaped.OwnerSlot >= (uint)text.VisibleOwners.Count) throw new InvalidOperationException("Prepared text refers to an invalid visibility owner slot.");
-                if (!shaped.HasGlyph || !text.VisibleOwners[shaped.OwnerSlot])
+                if (!IsVisibleInlineGlyph(text, shaped))
                 {
                     x += shaped.XAdvance * scale;
                     baseline -= shaped.YAdvance * scale;
@@ -1567,6 +1607,8 @@ internal sealed unsafe partial class VulkanPaintResources
         _recordingPremultipliedRectanglePipeline = default;
         _recordingBlurPipeline = default;
         _recordingBackdropGroupPipeline = default;
+        _recordingShapeClipPipeline = default;
+        _recordingShapeClipPipelineLayout = default;
         _recordingOriginX = 0;
         _recordingOriginY = 0;
         _recordingClipBounds = null;

@@ -2162,8 +2162,17 @@ public sealed class GridToolbarKeyboardCoverageTests
         Assert.That(secondAt31.IsTabStop, Is.False);
         int realisedAt31 = grid.TestingRealisedRowCount;
 
+        long calculations = coordinator.FullBlockCalculationCount;
+        grid.TestingRowsViewport.ScrollTo(30);
+        coordinator.Update(viewport);
+        Assert.That(grid.TestingVerticalOffset, Is.EqualTo(30));
+        Assert.That(coordinator.FullBlockCalculationCount, Is.EqualTo(calculations),
+            "The same rows and tab target can move without another full layout.");
+
         grid.TestingRowsViewport.ScrollTo(33);
         coordinator.Update(viewport);
+        Assert.That(coordinator.FullBlockCalculationCount, Is.GreaterThan(calculations),
+            "Crossing the row boundary requires a new tab target even with the same row count.");
         Control firstAt33 = grid.GetFocusCellTarget(0, 0)!;
         Control secondAt33 = grid.GetFocusCellTarget(1, 0)!;
 

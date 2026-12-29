@@ -120,7 +120,7 @@ public sealed class StyleResolver
 
     private sealed record NodeStyleSnapshot(int? OwnerThreadId, long Attachment, UiElement? Parent,
         long ParentLinkRevision, long ChildStructureRevision, long LocalStyleRevision,
-        Dictionary<IStyleProperty, PropertyStyleSnapshot> Properties)
+        Dictionary<IStyleProperty, PropertyStyleSnapshot> Properties, int TypedWinnerCount)
     {
         internal long LocalStyleRevision { get; set; } = LocalStyleRevision;
     }
@@ -375,8 +375,10 @@ public sealed class StyleResolver
                 continue;
             }
 
+            NodeStyleSnapshot? priorNode = previousSnapshot?.Nodes.GetValueOrDefault(node);
             CascadeWinners winners = BuildWinners(element, frameworkRules, themeRules, authorRules,
-                properties, componentRules: componentRules);
+                properties, componentRules: componentRules,
+                previousTypedWinnerCount: priorNode?.TypedWinnerCount ?? 0);
             if (isPendingElement && ancestorNeedingPreparation is null &&
                 !CanReusePendingAncestor(element, winners, previousSnapshot!))
                 ancestorNeedingPreparation = element;
@@ -686,8 +688,7 @@ public sealed class StyleResolver
         bool cacheEligible = componentRules.Count == 0 && !containerQueryPass &&
             (requestedRegion is null || participatingPass && hostedInput?.RegionScoped == true) && !hasInlineAuthoredDeclarations &&
             !root.HasOrdinaryStyleDiagnostics &&
-            resolutionProperties.All(item => item.FixedEffect.HasValue) &&
-            !HasAuthoredDeclarations(authorSheetSnapshot) && !HasAuthoredDeclarations(themeSheetSnapshot);
+            resolutionProperties.All(item => item.FixedEffect.HasValue);
 
         HashSet<IStyleProperty>? safeLocalGeometryProperties = null;
         if (cacheEligible && hostedInput?.RegionScoped != true)
@@ -774,10 +775,14 @@ public sealed class StyleResolver
             if (node is UiElement currentElement && reusableRows is { Count: > 0 } && regionInputsStable && reusableRows.Contains(currentElement))
             { skippedRow = currentElement; continue; }
             passTiming?.SetStage(UiBenchmarkTrace.StylePassStage.Matching);
-            var winners = hostedInput is null
-                ? node is UiElement element ? BuildWinners(element, frameworkRules, themeRules, authorRules,
-                    containerWidthLookup: containerWidthLookup, componentRules: componentRules) : null
-                : hostedWork!.Winners;
+            NodeStyleSnapshot? previousNode = null;
+            bool hasPreviousNode = cacheEligible && previousSnapshot is not null && previousSnapshot.Nodes.TryGetValue(node, out previousNode);
+            CascadeWinners? winners = hostedWork?.Winners;
+            if (hostedInput is null && node is UiElement element)
+                winners = BuildWinners(element, frameworkRules, themeRules, authorRules,
+                    containerWidthLookup: containerWidthLookup, componentRules: componentRules,
+                    previousTypedWinnerCount: previousNode?.TypedWinnerCount ?? 0);
+
             Dictionary<string, ComputedCustomValue>? customValues = null;
             if (hostedInput is not null) customValues = hostedWork!.CustomValues;
             else if (node is UiElement customElement)
@@ -789,8 +794,6 @@ public sealed class StyleResolver
             }
             passTiming?.SetStage(UiBenchmarkTrace.StylePassStage.SnapshotProof);
             Dictionary<AuthoredCssDeclaration, ShorthandResolution>? shorthandResults = hostedWork?.ShorthandResults;
-            NodeStyleSnapshot? previousNode = null;
-            bool hasPreviousNode = cacheEligible && previousSnapshot is not null && previousSnapshot.Nodes.TryGetValue(node, out previousNode);
             if (cacheEligible && !hasPreviousNode) nodeSetChanged = true;
             bool nodeCanReuse = hasPreviousNode && HasSameNodeStamp(node, previousNode!);
             bool effectiveStyleChanged = false;
@@ -820,6 +823,7 @@ public sealed class StyleResolver
                     marginElementBefore.IsMarginAuto((StyleProperty<double>)property);
                 Candidate currentCandidate = default;
                 bool hasCandidate = winners is not null && winners.Typed.TryGetValue(property, out currentCandidate);
+                bool hasDeferredCandidate = winners is not null && winners.Deferred.ContainsKey(property);
                 IEffectiveStyle? previous = null;
                 if (fixedEffect is null or StyleEffect.Layout || resolvePendingElements)
                 {
@@ -828,7 +832,7 @@ public sealed class StyleResolver
                 }
                 var hadPrevious = previous is not null;
                 IEffectiveStyle reusedStyle = default!;
-                bool reused = !isCssVariableProperty && nodeCanReuse && fixedEffect.HasValue &&
+                bool reused = !isCssVariableProperty && !hasDeferredCandidate && nodeCanReuse && fixedEffect.HasValue &&
                     TryReuseEffective(node, resolutionProperty, currentCandidate, hasCandidate, previousNode!,
                         out reusedStyle);
                 object? previousValue = reused ? null : previous?.ValueUntyped;
@@ -869,7 +873,7 @@ public sealed class StyleResolver
                 if (resolvePendingElements && (!hadPrevious || autoMarginChanged || !reused && (!IsSafeReuseValue(previous!.ValueUntyped) ||
                     !IsSafeReuseValue(resolved.ValueUntyped) || !Equals(previous.ValueUntyped, resolved.ValueUntyped) ||
                     previous.Source != resolved.Source))) effectiveStyleChanged = true;
-                if (cacheEligible && !reused && !isCssVariableProperty)
+                if (cacheEligible && !reused && !isCssVariableProperty && !hasDeferredCandidate)
                 {
                     bool omitInitialDefault = IsOmittableInitialDefault(resolutionProperty.CanOmitInitialDefault,
                         hasCandidate, resolved);
@@ -927,7 +931,7 @@ public sealed class StyleResolver
                     ? new Dictionary<UiNode, NodeStyleSnapshot>(ReferenceEqualityComparer.Instance)
                     : new Dictionary<UiNode, NodeStyleSnapshot>(previousSnapshot.Nodes, ReferenceEqualityComparer.Instance);
                 stagedNodeSnapshots[node] = CaptureNodeSnapshot(node, stagedProperties ??
-                    (hasPreviousNode ? previousNode!.Properties : EmptyPropertySnapshots));
+                    (hasPreviousNode ? previousNode!.Properties : EmptyPropertySnapshots), winners?.Typed.Count ?? 0);
             }
         }
         passTiming?.SetStage(UiBenchmarkTrace.StylePassStage.SnapshotProof);
@@ -955,9 +959,6 @@ public sealed class StyleResolver
         if (participatingPass) root.HasParticipatingStyles = true;
         return layoutChanged;
     }
-
-    private static bool HasAuthoredDeclarations(IEnumerable<StyleSheet> sheets) =>
-        sheets.SelectMany(sheet => sheet.Rules).Any(rule => rule.Declarations.Any(declaration => declaration is AuthoredCssDeclaration));
 
     private static void AddResolutionProperty(HashSet<IStyleProperty> properties, IStyleProperty property)
     {
@@ -1016,6 +1017,7 @@ public sealed class StyleResolver
         StyleProperties.Visibility,
         StyleProperties.Appearance,
         StyleProperties.Opacity,
+        StyleProperties.ClipPath,
         StyleProperties.Transform,
         StyleProperties.FilterBlur,
         StyleProperties.BackdropFilterBlur,
@@ -1279,9 +1281,14 @@ public sealed class StyleResolver
         return true;
     }
 
-    private static bool IsSupportedTypedDeclaration(object declaration) =>
-        declaration.GetType().IsConstructedGenericType &&
-        declaration.GetType().GetGenericTypeDefinition() == typeof(StyleDeclaration<>);
+    private static bool IsSupportedTypedDeclaration(object declaration)
+    {
+        // Only margins accept auto. The snapshot tracks it separately from the resolved zero pixels.
+        if (declaration is SpacingDeclaration { Value.Kind: LayoutLengthKind.Auto }) return true;
+
+        Type type = declaration.GetType();
+        return type.IsConstructedGenericType && type.GetGenericTypeDefinition() == typeof(StyleDeclaration<>);
+    }
 
     private static bool InlineDeclarationsAreSupported(InlineStyle inlineStyle)
     {
@@ -1340,9 +1347,10 @@ public sealed class StyleResolver
         node.ChildStructureRevision == snapshot.ChildStructureRevision;
 
     private static NodeStyleSnapshot CaptureNodeSnapshot(UiNode node,
-        Dictionary<IStyleProperty, PropertyStyleSnapshot> properties) =>
+        Dictionary<IStyleProperty, PropertyStyleSnapshot> properties, int typedWinnerCount) =>
         new(node.OwnerThreadId, node.AttachmentVersion, node.Parent, node.ParentLinkRevision,
-            node.ChildStructureRevision, node is UiElement element ? element.LocalStyle.Revision : 0, properties);
+            node.ChildStructureRevision, node is UiElement element ? element.LocalStyle.Revision : 0, properties,
+            typedWinnerCount);
 
     private static bool CanReusePendingAncestor(UiElement element, CascadeWinners winners,
         StyleReuseSnapshot snapshot)
@@ -1452,7 +1460,7 @@ public sealed class StyleResolver
         Type type = value.GetType();
         if (type.IsPrimitive || type.IsEnum || type == typeof(string)) return true;
         return type == typeof(RgbColor) || type == typeof(RgbaColor) || type == typeof(TransformList) ||
-            type == typeof(LayoutLength) || type == typeof(LayoutInset) || type == typeof(GridPlacement) ||
+            type == typeof(ClipShape) || type == typeof(LayoutLength) || type == typeof(LayoutInset) || type == typeof(GridPlacement) ||
             type == typeof(TableBorderSpacing) || type == typeof(TransitionList) ||
             type == typeof(FontWeight) || type == typeof(LineHeight) ||
             type == typeof(BoxShadowList) || type == typeof(OutlineStyle) ||
@@ -1723,9 +1731,10 @@ public sealed class StyleResolver
     private static CascadeWinners BuildWinners(UiElement element, List<ActiveRule> frameworkRules,
         List<ActiveRule> themeRules, List<ActiveRule> authorRules, HashSet<IStyleProperty>? discovery = null,
         Func<UiElement, double?>? containerWidthLookup = null,
-        Dictionary<StyleSheet, List<ActiveRule>>? componentRules = null)
+        Dictionary<StyleSheet, List<ActiveRule>>? componentRules = null,
+        int previousTypedWinnerCount = 0)
     {
-        var winners = new CascadeWinners(element.LocalStyle.ValueCount);
+        var winners = new CascadeWinners(Math.Max(element.LocalStyle.ValueCount, previousTypedWinnerCount));
         bool ownerAnsweredState = AddFrameworkOwnerContributions(element, discovery, winners.Typed);
         AddFrameworkDefaults(element, winners.Typed, includeElementStateDefaults: !ownerAnsweredState);
         AddRuleCandidates(element, winners, frameworkRules, StyleOrigin.Framework, containerWidthLookup);

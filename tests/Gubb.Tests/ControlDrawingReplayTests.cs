@@ -372,13 +372,14 @@ public sealed class ControlDrawingReplayTests
         frame.Draw(context, viewport);
 
         Assert.That(context.BlurGroups, Has.Count.EqualTo(1));
-        Assert.That(frame.DrawOrder.Any(entry => ReferenceEquals(entry.Origin, child) &&
-            entry.Bounds.Right > viewport.Right), Is.True,
-            "The filter capture must retain child pixels outside the host viewport when the filter can bring them back into view.");
+        CapturedControl content = frame.DrawOrder.Single(entry => ReferenceEquals(entry.Origin, child));
+        Assert.That(content.Bounds.Right, Is.GreaterThan(viewport.Right));
         BlurGroup group = context.BlurGroups.Single();
         Assert.That(group.Bounds.Right, Is.EqualTo(viewport.Right));
         Assert.That(group.SourceBounds, Is.Not.Null);
         Assert.That(group.SourceBounds!.Value.Right, Is.EqualTo(42));
+        Assert.That(content.Clip.Right, Is.EqualTo(group.SourceBounds.Value.Right),
+            "The child must supply pixels up to the blur sampling edge beyond the viewport.");
     }
 
     [Test]
@@ -653,6 +654,66 @@ public sealed class ControlDrawingReplayTests
         var singularContext = new RecordingContext();
         singular.Draw(singularContext, viewport);
         Assert.That(singularContext.Transforms, Is.Empty, "A zero scale has no inverse and must not replay ink.");
+    }
+
+    [Test]
+    public void Plain_block_fill_keeps_padded_bounds_transform_clip_opacity_and_captured_colour()
+    {
+        using var root = new UiRoot();
+        root.SetThemeStyleSheets([]);
+        root.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        var parent = new UiElement();
+        parent.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        parent.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(30));
+        parent.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(24));
+        parent.LocalStyle.Set(LayoutProperties.OverflowX, OverflowMode.Clip);
+        parent.LocalStyle.Set(LayoutProperties.OverflowY, OverflowMode.Clip);
+        parent.LocalStyle.Set(StyleProperties.Opacity, 0.5);
+        var fill = new UiElement();
+        fill.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        fill.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(40));
+        fill.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(20));
+        fill.LocalStyle.Set(LayoutProperties.PaddingLeft, 6d);
+        fill.LocalStyle.Set(LayoutProperties.PaddingRight, 6d);
+        fill.LocalStyle.Set(StyleProperties.BackgroundColor, new RgbaColor(18, 52, 86, 128));
+        fill.LocalStyle.Set(StyleProperties.Transform,
+            new TransformList(TransformOperation.TranslateX(TransformLength.Pixels(-10))));
+        parent.AddChild(fill);
+        root.AddChild(parent);
+
+        using var coordinator = new ControlCoordinator(root, static () => { });
+        LogicalBounds viewport = new(0, 0, 100, 60);
+        coordinator.Update(viewport);
+        using ControlFrame originalFrame = coordinator.Capture();
+        CapturedControl original = originalFrame.DrawOrder.Single(item =>
+            item.Drawing is RectangleDrawing drawing && drawing.Colour == new RgbaColor(18, 52, 86, 128));
+        Assert.That(root.TryGetLayoutBounds(fill, out LayoutBox layout), Is.True);
+        Assert.That(original.Bounds, Is.EqualTo(layout.BorderBox));
+        Assert.That(original.ContentBounds, Is.EqualTo(new LogicalBounds(0, 0, layout.BorderBox.Width, layout.BorderBox.Height)));
+        Assert.That(original.Decoration, Is.Null);
+        Assert.That(original.Transform, Is.Not.Null);
+        Assert.That(original.Transform!.Value.Map(original.Clip).Right, Is.LessThanOrEqualTo(30));
+        Assert.That(original.OpacityGroups, Has.Count.EqualTo(1));
+
+        fill.LocalStyle.Set(StyleProperties.BackgroundColor, new RgbaColor(180, 120, 60, 255));
+        coordinator.Update(viewport);
+        using ControlFrame changedFrame = coordinator.Capture();
+        Assert.That(changedFrame.DrawOrder.Any(item => item.Drawing is RectangleDrawing drawing &&
+            drawing.Colour == new RgbaColor(180, 120, 60, 255)), Is.True);
+        Assert.That(original.Drawing, Is.EqualTo(new RectangleDrawing(new RgbaColor(18, 52, 86, 128))));
+
+        var context = new RecordingContext();
+        originalFrame.Draw(context, viewport);
+        Assert.That(context.RgbaFills.Count(item => item.Colour == new RgbaColor(18, 52, 86, 128)), Is.EqualTo(1),
+            "An already captured frame replays its original fill after the element changes colour.");
+    }
+
+    [Test]
+    public void Empty_button_does_not_keep_an_empty_box_decoration()
+    {
+        var button = new Button();
+
+        Assert.That(DrawingStyleCapture.CaptureBoxDecoration(button), Is.Null);
     }
 
     [Test]
@@ -1468,7 +1529,7 @@ public sealed class ControlDrawingReplayTests
         CapturedControl zeroTrack = zeroFrame.DrawOrder.Single(entry => entry.Decoration?.Background ==
             new RgbaColor(223, 227, 233, 255) && entry.Bounds == new LogicalBounds(0, 0, 120, 16));
         Assert.That(zeroTrack.Decoration!.Background, Is.EqualTo(new RgbaColor(223, 227, 233, 255)),
-            "The Gubb Light track remains in the separate control decoration.");
+            "The Gubb Light rounded track remains in the separate control decoration.");
 
         using ControlFrame middleFrame = CaptureAt(50);
         ProgressBarDrawing middle = (ProgressBarDrawing)middleFrame.DrawOrder.Single(entry =>
@@ -1817,7 +1878,12 @@ public sealed class ControlDrawingReplayTests
         {
             using ControlFrame frame = coordinator.Capture();
             SliderDrawing drawing = (SliderDrawing)frame.DrawOrder.Single(entry => ReferenceEquals(entry.Origin, slider)).Drawing!;
-            CapturedControl[] outlines = frame.DrawOrder.Where(entry => entry.Drawing is RoundedOutlineDrawing or RectangleDrawing).ToArray();
+            Assert.That(coordinator.TryGetDisplayBounds(slider, out LogicalBounds sliderBounds), Is.True);
+            // Full background fills cover the slider centre. The rectangular outline strips leave it clear.
+            double centreX = sliderBounds.X + sliderBounds.Width / 2;
+            double centreY = sliderBounds.Y + sliderBounds.Height / 2;
+            CapturedControl[] outlines = frame.DrawOrder.Where(entry => entry.Drawing is RoundedOutlineDrawing ||
+                entry.Drawing is RectangleDrawing && !entry.Bounds.Contains(centreX, centreY)).ToArray();
             RgbaColor[] colours = outlines.Select(entry => entry.Drawing switch
             {
                 RoundedOutlineDrawing rounded => rounded.Colour,
@@ -1908,6 +1974,34 @@ public sealed class ControlDrawingReplayTests
 
         coordinator.PointerReleased(10, 10);
         Assert.That(checkBox.IsChecked, Is.False);
+    }
+
+    [TestCase(true)]
+    [TestCase(false)]
+    public void VividThemeKeepsButtonAndSliderOutlinesForKeyboardFocusOnly(bool focusVisible)
+    {
+        using var root = new UiRoot();
+        root.SetThemeStyleSheets([SuppliedThemes.GubbVivid]);
+        var button = new Button("Run");
+        var slider = new Slider();
+        root.AddChild(button);
+        root.AddChild(slider);
+
+        button.SetInteractionState(focused: true, focusVisible: focusVisible);
+        slider.SetInteractionState(focused: true, focusVisible: focusVisible);
+        new StyleResolver().Update(root);
+
+        RgbaColor? buttonCue = focusVisible ? new RgbaColor(255, 229, 90, 255) : null;
+        RgbaColor? sliderCue = focusVisible ? new RgbaColor(164, 244, 252, 255) : null;
+        Assert.That(OutlineColour(button), Is.EqualTo(buttonCue));
+        Assert.That(OutlineColour(slider), Is.EqualTo(sliderCue));
+
+        static RgbaColor? OutlineColour(Control control)
+        {
+            Assert.That(control.TryGetEffectiveStyle(StyleProperties.Outline,
+                out EffectiveStyle<OutlineStyle?> outline), Is.True);
+            return control.ResolveFocusOutline(outline.Value, outline.Source)?.Colour;
+        }
     }
 
     [Test]
@@ -3443,9 +3537,9 @@ public sealed class ControlDrawingReplayTests
         using ControlFrame frame = coordinator.Capture();
         CapturedControl capture = frame.DrawOrder.Single(control => ReferenceEquals(control.Origin, row));
         Assert.That(((ListViewRowDrawing)capture.Drawing!).Background, Is.Null);
-        Assert.That(frame.DrawOrder.Count(control => control.Drawing is null && control.Bounds == capture.Bounds &&
-            control.Decoration?.Background == background), Is.EqualTo(1),
-            "The row background is emitted once as a separate shared decoration.");
+        Assert.That(frame.DrawOrder.Count(control => control.Bounds == capture.Bounds &&
+            control.Drawing is RectangleDrawing fill && fill.Colour == background), Is.EqualTo(1),
+            "The square row background is emitted once as a rectangle drawing.");
         var shared = new RecordingContext(allowPreparedText: true);
         frame.Draw(shared, viewport);
         Assert.That(shared.RgbaFills.Count(fill => fill.Colour == background), Is.EqualTo(1),
@@ -4038,7 +4132,10 @@ public sealed class ControlDrawingReplayTests
         LogicalBounds bounds = new(0, 0, 100, 28);
         new ControlFrame([
             new CapturedControl(new ButtonDrawing("Open", ForegroundInk, 12, null, Alignment: TextAlignment.Right,
-                Icon: RasterImage.FromDecoded(new DecodedRasterImage(1, 1, [1, 2, 3, 255])).Capture(ForegroundInk), CaptionAdvance: 24, IconSlotReserved: true),
+                IconSlotReserved: true,
+                Features: new ButtonDrawingFeatures(
+                    RasterImage.FromDecoded(new DecodedRasterImage(1, 1, [1, 2, 3, 255])).Capture(ForegroundInk),
+                    CaptionAdvance: 24)),
                 bounds, bounds, null, false, bounds)
         ]).Draw(context, bounds);
 
@@ -4047,6 +4144,16 @@ public sealed class ControlDrawingReplayTests
         Assert.That(context.Texts.Single().Bounds.Width, Is.EqualTo(24));
         Assert.That(context.Texts.Single().Alignment, Is.EqualTo(TextAlignment.Left));
         Assert.That(context.Texts.Single().VerticalCenter, Is.True);
+    }
+
+    [Test]
+    public void PlainButtonDrawingHasNoOptionalArtworkFeatures()
+    {
+        var button = new Button("Plain");
+
+        ButtonDrawing drawing = (ButtonDrawing)button.CaptureDrawing();
+
+        Assert.That(drawing.Features, Is.Null);
     }
 
     [Test]
@@ -6206,6 +6313,46 @@ public sealed class ControlDrawingReplayTests
     }
 
     [Test]
+    public void LinkLabelIconUsesItsSharedLeadingSlotWithoutTinting()
+    {
+        using var root = new UiRoot();
+        root.SetThemeStyleSheets([]);
+        var link = new LinkLabel("Home")
+        {
+            Icon = RasterImage.FromDecoded(new DecodedRasterImage(1, 1, [12, 34, 56, 255]))
+        };
+        link.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        link.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(100));
+        link.LocalStyle.Set(StyleProperties.FontSize, 16d);
+        link.LocalStyle.Set(StyleProperties.IconSlotWidth, 45d);
+        link.LocalStyle.Set(StyleProperties.IconSlotHeight, 36d);
+        root.AddChild(link);
+
+        using var coordinator = new ControlCoordinator(root, static () => { }, prepareInline: MeasureInline,
+            measureText: MeasureText);
+        coordinator.Update(new LogicalBounds(0, 0, 120, 40));
+        ContentMeasurement measured = link.MeasureContent(new ContentMeasurementContext(null, MeasureText), 100);
+        Assert.That(measured.MaxContentWidth, Is.EqualTo(32 + 45));
+        Assert.That(measured.Height, Is.EqualTo(36));
+
+        using ControlFrame frame = coordinator.Capture();
+        LinkLabelDrawing drawing = frame.DrawOrder.Single(entry => ReferenceEquals(entry.Origin, link)).Drawing as LinkLabelDrawing
+            ?? throw new InvalidOperationException("Expected a LinkLabel drawing.");
+
+        Assert.That(drawing.Icon, Is.Not.Null);
+        Assert.That(drawing.Icon!.Value.TintWithCurrentColor, Is.False);
+        Assert.That(drawing.TextOffset, Is.EqualTo(45));
+        Assert.That(drawing.IconSlotHeight, Is.EqualTo(36));
+
+        var context = new RecordingContext { SupportsRasterImages = true };
+        drawing.Draw(context, 100, 36);
+        Assert.That(context.Images, Has.Count.EqualTo(1));
+        var caption = context.Texts.Single();
+        Assert.That(caption.Bounds.X, Is.EqualTo(45));
+        Assert.That(caption.VerticalCenter, Is.True);
+    }
+
+    [Test]
     public void UnthemedFrameworkKeepsLegacyButtonDrawing()
     {
         var root = new UiRoot();
@@ -6995,7 +7142,7 @@ public sealed class ControlDrawingReplayTests
 
         Assert.That(context.Rounded.Count(item => item.Background == background), Is.EqualTo(2));
         Assert.That(context.Fills.Count(item => item.Colour == new RgbColor(background.R, background.G, background.B)), Is.Zero,
-            "The shared block decoration owns each translucent face; content must not paint it again.");
+            "The shared rounded decoration owns each translucent face; content must not paint it again.");
         Assert.That(context.Texts.Select(item => item.Text), Does.Contain("Series"));
         Assert.That(context.Texts.Select(item => item.Text), Does.Contain("Choice"));
         BarChartDrawing chartDrawing = (BarChartDrawing)chartCapture.Drawing!;

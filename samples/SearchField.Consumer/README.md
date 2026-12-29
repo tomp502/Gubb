@@ -2,8 +2,7 @@
 
 Use a library component twice in one form and handle its events separately.
 From the repository root with the .NET 10 SDK, run on Windows or in a Linux
-Wayland session with Vulkan. The source build needs `glslc` on `PATH` or
-via `VULKAN_SDK`.
+Wayland session with Vulkan and a working driver.
 
 [![SearchField in use](../../docs/assets/screenshots/14-searchfield-lit.png)](../../docs/assets/screenshots/14-searchfield-lit.png)
 

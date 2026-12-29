@@ -31,10 +31,42 @@ internal sealed class TextAtlas
     internal ITextProvider? Provider { get; }
     internal ITextProvider? EditorProvider { get; }
 
-    internal TextAtlas(IEnumerable<GlyphKey> requiredKeys, TextAtlas? previous, int maximumDimension,
-        ITextProvider? provider = null, ITextProvider? editorProvider = null)
-        : this(RasterizeMissing(requiredKeys, previous, provider, editorProvider), maximumDimension, provider, editorProvider)
+    internal sealed class RequiredGlyphs
     {
+        private readonly Dictionary<GlyphKey, GlyphBitmap> _bitmaps = [];
+        private readonly TextAtlas? _previous;
+        private readonly int _maximumDimension;
+        private readonly ITextProvider? _provider;
+        private readonly ITextProvider? _editorProvider;
+
+        internal RequiredGlyphs(TextAtlas? previous, int maximumDimension, ITextProvider? provider,
+            ITextProvider? editorProvider)
+        {
+            _previous = previous;
+            _maximumDimension = maximumDimension;
+            _provider = provider;
+            _editorProvider = editorProvider;
+        }
+
+        internal void Add(GlyphKey key)
+        {
+            if (_bitmaps.ContainsKey(key)) return;
+            if (_previous is not null && ReferenceEquals(_previous.Provider, _provider) &&
+                ReferenceEquals(_previous.EditorProvider, _editorProvider) &&
+                _previous.Glyphs.TryGetValue(key, out AtlasGlyph? glyph))
+            {
+                _bitmaps.Add(key, glyph.Bitmap);
+                return;
+            }
+
+            ITextProvider? provider = HarfBuzzFreeTypeTextProvider.IsJetBrainsMonoFaceId(key.FaceId)
+                ? _editorProvider
+                : _provider;
+            _bitmaps.Add(key, provider?.Rasterize(key.Index, key.Size, key.FaceId, key.Italic)
+                ?? throw new NotSupportedException($"Text font face {key.FaceId} is unavailable."));
+        }
+
+        internal TextAtlas Build() => new(_bitmaps, _maximumDimension, _provider, _editorProvider);
     }
 
     private TextAtlas(Dictionary<GlyphKey, GlyphBitmap> bitmaps, int maximumDimension,
@@ -92,22 +124,6 @@ internal sealed class TextAtlas
                     .CopyTo(pixels.AsSpan((glyph.Y + row) * Width + glyph.X, glyph.Bitmap.Width));
         }
         return pixels;
-    }
-
-    private static Dictionary<GlyphKey, GlyphBitmap> RasterizeMissing(IEnumerable<GlyphKey> requiredKeys,
-        TextAtlas? previous, ITextProvider? provider, ITextProvider? editorProvider)
-    {
-        var bitmaps = new Dictionary<GlyphKey, GlyphBitmap>();
-        foreach (GlyphKey key in requiredKeys.Distinct())
-        {
-            if (previous is not null && ReferenceEquals(previous.Provider, provider) && ReferenceEquals(previous.EditorProvider, editorProvider) &&
-                previous.Glyphs.TryGetValue(key, out AtlasGlyph? glyph))
-                bitmaps.Add(key, glyph.Bitmap);
-            else
-                bitmaps.Add(key, (HarfBuzzFreeTypeTextProvider.IsJetBrainsMonoFaceId(key.FaceId) ? editorProvider : provider)?.Rasterize(key.Index, key.Size, key.FaceId, key.Italic)
-                    ?? throw new NotSupportedException($"Text font face {key.FaceId} is unavailable."));
-        }
-        return bitmaps;
     }
 
 }

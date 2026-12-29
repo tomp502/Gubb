@@ -55,6 +55,19 @@ internal sealed partial class GdiDrawingContext(nint deviceContext, uint dpi, Na
             (right - left) / scale, (bottom - top) / scale);
     }
 
+    public void DrawClippedGroup(LogicalBounds bounds, ShapeContour contour, Action replay)
+    {
+        VerifyAccess();
+        ArgumentNullException.ThrowIfNull(contour);
+        ArgumentNullException.ThrowIfNull(replay);
+        if (_insideControl)
+            throw new InvalidOperationException("Clipped groups must wrap complete control replays.");
+
+        double scale = _dpi / 96d;
+        ShapeContour pixels = contour.Map(scale, scale, _offsetX * scale, _offsetY * scale);
+        DrawGroupOverBackdrop(bounds, 1, pixels, replay);
+    }
+
     public IDisposable BeginControl(LogicalBounds bounds)
         => BeginControl(bounds, bounds);
 

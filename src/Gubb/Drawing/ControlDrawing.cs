@@ -327,14 +327,17 @@ internal readonly record struct ButtonLeadingArtwork(DecodedRasterImage? Image, 
 
 internal sealed record ButtonDrawing(string Caption, RgbaColor Foreground, double FontSize, RgbaColor? BackgroundColor,
     string? FontFamily = null, TextAlignment Alignment = TextAlignment.Left, bool? CheckState = null,
-    FontWeight Weight = default,
-    CapturedIcon? Icon = null, double? CaptionAdvance = null, bool IconSlotReserved = false,
-    ChoiceArtworkState? ChoiceArtwork = null, double IconSlotWidth = 20, double IconSlotHeight = 16,
-    ButtonLeadingArtwork? LeadingArtwork = null,
-    CapturedIcon? ButtonArtworkImage = null, bool UsesButtonArtwork = false,
-    (double Width, double Height)? ButtonArtworkExtent = null, TextSpacing Spacing = default,
-    bool SuppressCaptionText = false) : ControlDrawing
+    FontWeight Weight = default, bool IconSlotReserved = false, double IconSlotWidth = 20,
+    double IconSlotHeight = 16, bool UsesButtonArtwork = false, TextSpacing Spacing = default,
+    bool SuppressCaptionText = false, ButtonDrawingFeatures? Features = null) : ControlDrawing
 {
+    internal CapturedIcon? Icon => Features?.Icon;
+    internal double? CaptionAdvance => Features?.CaptionAdvance;
+    internal ChoiceArtworkState? ChoiceArtwork => Features?.ChoiceArtwork;
+    internal ButtonLeadingArtwork? LeadingArtwork => Features?.LeadingArtwork;
+    internal CapturedIcon? ButtonArtworkImage => Features?.ButtonArtworkImage;
+    internal (double Width, double Height)? ButtonArtworkExtent => Features?.ButtonArtworkExtent;
+
     internal double GetCaptionTextOffset(double width) =>
         GetCaptionTextOffset(width, CheckState.HasValue, LeadingArtwork, IconSlotReserved,
             Alignment, CaptionAdvance, IconSlotWidth);
@@ -434,6 +437,26 @@ internal sealed record ButtonDrawing(string Caption, RgbaColor Foreground, doubl
 
 }
 
+internal sealed record ButtonDrawingFeatures(CapturedIcon? Icon = null, double? CaptionAdvance = null,
+    ChoiceArtworkState? ChoiceArtwork = null, ButtonLeadingArtwork? LeadingArtwork = null,
+    CapturedIcon? ButtonArtworkImage = null, (double Width, double Height)? ButtonArtworkExtent = null)
+{
+    internal static ButtonDrawingFeatures? Create(CapturedIcon? icon, double? captionAdvance,
+        ChoiceArtworkState? choiceArtwork, ButtonLeadingArtwork? leadingArtwork,
+        CapturedIcon? buttonArtworkImage, (double Width, double Height)? buttonArtworkExtent)
+    {
+        bool hasIconSlotContent = icon is not null || captionAdvance.HasValue;
+        bool hasRowArtwork = choiceArtwork.HasValue || leadingArtwork.HasValue;
+        bool hasButtonArtwork = buttonArtworkImage is not null || buttonArtworkExtent.HasValue;
+
+        if (!hasIconSlotContent && !hasRowArtwork && !hasButtonArtwork)
+            return null;
+
+        return new ButtonDrawingFeatures(icon, captionAdvance, choiceArtwork, leadingArtwork,
+            buttonArtworkImage, buttonArtworkExtent);
+    }
+}
+
 internal sealed record ToggleButtonDrawing(string Caption, RgbaColor Foreground, double FontSize, RgbaColor? BackgroundColor,
     string? FontFamily, TextAlignment Alignment, bool IsChecked, bool IsPressed, bool HasFocus, FontWeight Weight,
     RgbaColor PressedMarkColor, RgbaColor FocusMarkColor, RgbColor CheckedDarkMarkInk, RgbColor CheckedLightMarkInk, double CheckedMarkHeight,
@@ -479,13 +502,17 @@ internal sealed record ToggleButtonDrawing(string Caption, RgbaColor Foreground,
 internal sealed record LinkLabelDrawing(string Text, RgbaColor Foreground, double FontSize, RgbaColor? BackgroundColor,
     string? FontFamily, bool IsPressed, bool HasFocus, TextAlignment Alignment, FontWeight Weight,
     double IdleUnderlineThickness, double PressedUnderlineThickness, RgbaColor FocusMarkColor,
-    double FocusInset = 1, double FocusEdge = 1, TextSpacing Spacing = default) : ControlDrawing
+    double FocusInset = 1, double FocusEdge = 1, TextSpacing Spacing = default,
+    CapturedIcon? Icon = null, double TextOffset = 0, double IconSlotHeight = 16) : ControlDrawing
 {
     internal override void Draw(IControlDrawingContext context, double width, double height)
     {
         var bounds = new LogicalBounds(0, 0, width, height);
         if (BackgroundColor is { } background) context.FillRectangle(bounds, background);
-        context.DrawText(Text, FontFamily, FontSize, Foreground, bounds, alignment: Alignment, fontWeight: Weight, spacing: Spacing);
+        LabelDrawingGeometry.DrawIcon(context, Icon, 0, (height - IconSlotHeight) / 2, IconSlotHeight);
+        context.DrawText(Text, FontFamily, FontSize, Foreground,
+            new LogicalBounds(TextOffset, 0, Math.Max(0, width - TextOffset), height),
+            alignment: Alignment, fontWeight: Weight, verticalCenter: Icon is not null, spacing: Spacing);
         if (width > 0 && height > 0)
         {
             double edge = IsPressed ? PressedUnderlineThickness : IdleUnderlineThickness;
@@ -1230,12 +1257,12 @@ internal readonly record struct CapturedControl(ControlDrawing? Drawing, Logical
 
 internal readonly record struct CapturedOpacityGroup(UiElement Owner, double Opacity,
     double FilterX = 0, double FilterY = 0, double BackdropX = 0, double BackdropY = 0,
-    RoundedBoxContour Panel = default, LogicalBounds? Clip = null)
+    RoundedBoxContour Panel = default, LogicalBounds? Clip = null, ShapeContour? Shape = null)
 {
     internal bool HasFilterSampling => FilterX > 0 || FilterY > 0;
     internal bool HasBackdropSampling => BackdropX > 0 || BackdropY > 0;
     internal bool HasBlurSampling => HasFilterSampling || HasBackdropSampling;
-    internal bool RequiresIsolation => Opacity < 1 || HasBlurSampling;
+    internal bool RequiresIsolation => Opacity < 1 || HasBlurSampling || Shape is not null;
 }
 
 internal readonly record struct CaretDamageCandidate(ControlCoordinator Owner, TextBox Control, long AttachmentVersion,
@@ -1410,6 +1437,15 @@ internal sealed class ControlFrame : ICapturedDrawingFrame
                     {
                         for (int memberIndex = index; memberIndex < groupEnd; memberIndex++)
                             ReplayControl(_drawOrder[memberIndex], drawingContext, paintViewport);
+                        index = groupEnd;
+                        continue;
+                    }
+                    if (opacityGroup.Shape is { } shape)
+                    {
+                        int replayStart = index;
+                        if (hasBounds)
+                            drawingContext.DrawClippedGroup(bounds, shape.Map(1, 1, offsetX, offsetY),
+                                () => ReplayRange(replayStart, groupEnd, groupDepth + 1, drawingContext, paintViewport));
                         index = groupEnd;
                         continue;
                     }

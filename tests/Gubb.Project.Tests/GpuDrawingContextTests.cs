@@ -118,6 +118,39 @@ public sealed class GpuDrawingContextTests
     }
 
     [Test]
+    public void ClippedGroupReplaysOnceAndCompositesThroughAnAntialiasedCoverageMask()
+    {
+        using var preparation = new PortableTextPreparation();
+        var surface = new RecordingSurface();
+        var context = CreateContext(surface, preparation.TextProvider, 1,
+            new LogicalBounds(0, 0, 12, 12));
+        var contour = new ShapeContour([(1.25, 1.25), (7.5, 1.25), (7.5, 3.25), (4.25, 3.25), (4.25, 7.5), (1.25, 7.5)]);
+        int replayCount = 0;
+
+        context.DrawClippedGroup(new LogicalBounds(0, 0, 8, 8), contour, () =>
+        {
+            replayCount++;
+            using IDisposable scope = context.BeginControl(new LogicalBounds(0, 0, 8, 8));
+            context.FillRectangle(new LogicalBounds(0, 0, 8, 8), new RgbColor(20, 30, 40));
+        });
+
+        Assert.That(replayCount, Is.EqualTo(1), "the controls are replayed once into a shared layer");
+        Assert.That(surface.Layers, Is.EqualTo(new[] { (8, 8) }));
+        Assert.That(surface.Draws, Has.Count.EqualTo(1), "the shape is applied during compositing, not by replaying controls per row");
+        LayerDraw composite = surface.LayerDraws.Single();
+        Assert.That(composite.Pass.Clip, Is.EqualTo(new Vector4(0, 0, 8, 8)));
+        Assert.That(composite.Pass.Effect.Z, Is.EqualTo(1), "the layer shader applies coverage to the group composite");
+        Assert.That(composite.CoverageMask, Is.Not.Null);
+        ReadOnlySpan<byte> coverage = composite.CoverageMask!.Value.Span;
+        Assert.That(coverage[0], Is.Zero, "the mask is row-major from the clipped region's top-left");
+        Assert.That(coverage[1 * 8 + 1], Is.InRange(1, 254), "fractional top-left edges retain partial coverage");
+        Assert.That(coverage[6 * 8 + 3], Is.EqualTo(255));
+        Assert.That(coverage[6 * 8 + 4], Is.InRange(1, 254), "fractional concave edges retain partial coverage");
+        Assert.That(coverage[6 * 8 + 5], Is.Zero, "the concave edge excludes pixels beyond the polygon");
+        Assert.That(composite.Target, Is.Null, "the group is composited back into the original target");
+    }
+
+    [Test]
     public void BlurGroupUsesAxisPassesAndCopiesParentOnlyForRoundedBackdrop()
     {
         using var preparation = new PortableTextPreparation();
@@ -1274,7 +1307,8 @@ public sealed class GpuDrawingContextTests
         public void SetTarget(IGpuLayer? target, bool clear) => _target = target;
         public void CopyTarget(IGpuLayer destination, int x, int y) => CopyCalls.Add((x, y));
         public void DrawLayer(in GpuLayerPass pass, IGpuLayer source, IGpuLayer? original = null,
-            IGpuLayer? backdrop = null) => LayerDraws.Add(new LayerDraw(pass, _target, source, original, backdrop));
+            IGpuLayer? backdrop = null, ReadOnlyMemory<byte>? coverageMask = null) =>
+            LayerDraws.Add(new LayerDraw(pass, _target, source, original, backdrop, coverageMask));
         public void Dispose()
         {
             DisposeCount++;
@@ -1343,5 +1377,5 @@ public sealed class GpuDrawingContextTests
 
     private sealed record RecordedLayer(int Width, int Height) : IGpuLayer;
     private readonly record struct LayerDraw(GpuLayerPass Pass, IGpuLayer? Target, IGpuLayer Source,
-        IGpuLayer? Original, IGpuLayer? Backdrop);
+        IGpuLayer? Original, IGpuLayer? Backdrop, ReadOnlyMemory<byte>? CoverageMask);
 }

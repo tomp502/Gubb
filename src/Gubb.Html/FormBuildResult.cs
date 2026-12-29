@@ -485,7 +485,8 @@ public sealed record FormBuildResult(IReadOnlyList<string> Inputs, FormBindings?
                 throw error(declaration.Source, $"Binding slot '{slot}' is not supported for control kind '{kind}' and mode '{declaration.Mode}'.");
             if (targetKind is "listbox-items" or "listbox-selection" or "template-item")
                 throw error(declaration.Source, "Compiled template bindings require template field metadata from the built-in HTML compiler.");
-            if (targetKind is "image-source" or "image-path" && target.Properties.Count != 0)
+            if (targetKind is "image-source" or "image-path" &&
+                target.Properties.Any(static property => property.Key == "png-base64"))
                 throw error(declaration.Source, "An Image with a fixed source cannot also bind its source.");
             if (declaration.Integer is not null)
                 targetKind = "integer";

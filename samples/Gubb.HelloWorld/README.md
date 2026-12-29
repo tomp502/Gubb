@@ -2,8 +2,7 @@
 
 See what it takes to open a Gubb window with a compiled form. From the
 repository root, use the .NET 10 SDK on Windows or in a Linux Wayland
-session with Vulkan available. The source build needs `glslc` on `PATH`
-or via `VULKAN_SDK`.
+session with Vulkan available. Vulkan runs need a working driver.
 
 [![Hello World blank window](../../docs/assets/screenshots/74-hello-world.png)](../../docs/assets/screenshots/74-hello-world.png)
 

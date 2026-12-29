@@ -40,6 +40,13 @@ internal sealed partial class GdiDrawingContext
             return;
         }
 
+        DrawGroupOverBackdrop(bounds, opacity, null, replay);
+    }
+
+    // GDI draws straight onto the destination. Restore the saved pixels in proportion
+    // to the part of the finished group that should be transparent.
+    private void DrawGroupOverBackdrop(LogicalBounds bounds, double opacity, ShapeContour? contour, Action replay)
+    {
         double left = Math.Max(bounds.X, _viewport.X);
         double top = Math.Max(bounds.Y, _viewport.Y);
         double right = Math.Min(bounds.Right, _viewport.Right);
@@ -66,15 +73,21 @@ internal sealed partial class GdiDrawingContext
                     deviceContext, destination.Left, destination.Top, NativeMethods.SrcCopy))
                 throw new Win32Exception(Marshal.GetLastPInvokeError(), "BitBlt failed while saving the opacity group backdrop.");
 
-            replay();
-
-            var blend = new NativeMethods.BlendFunction
+            var blend = new NativeMethods.BlendFunction();
+            if (contour is null)
             {
-                Operation = 0,
-                Flags = 0,
-                SourceConstantAlpha = (byte)Math.Clamp(Math.Round((1 - opacity) * 255), 0, 255),
-                AlphaFormat = 0
-            };
+                replay();
+                blend.SourceConstantAlpha = (byte)Math.Round((1 - opacity) * 255);
+            }
+            else
+            {
+                ReadOnlyMemory<byte> mask = contour.GetCoverageMask(destination.Left, destination.Top, width, height);
+                ReplayInside(destination, replay);
+                backdrop.ApplyInvertedCoverage(mask.Span);
+                blend.SourceConstantAlpha = byte.MaxValue;
+                blend.AlphaFormat = 1;
+            }
+
             if (!NativeMethods.AlphaBlend(deviceContext, destination.Left, destination.Top, width, height,
                     backdrop.DeviceContext, 0, 0, width, height, blend))
                 throw new Win32Exception(Marshal.GetLastPInvokeError(), "AlphaBlend failed while applying an opacity group.");
@@ -94,6 +107,35 @@ internal sealed partial class GdiDrawingContext
         {
             if (!backdrop.IsReleased) _retirementOwner.RetainAlphaSurface(backdrop, error);
             throw;
+        }
+    }
+
+    private void ReplayInside(NativeMethods.Rect area, Action replay)
+    {
+        int saved = NativeMethods.SaveDC(deviceContext);
+        if (saved == 0)
+            throw new Win32Exception(Marshal.GetLastPInvokeError(), "SaveDC failed before drawing a clipped group.");
+
+        Exception? failure = null;
+        try
+        {
+            if (NativeMethods.IntersectClipRect(deviceContext, area.Left, area.Top, area.Right, area.Bottom) == 0)
+                throw new Win32Exception(Marshal.GetLastPInvokeError(), "IntersectClipRect failed for a clipped group.");
+            replay();
+        }
+        catch (Exception error)
+        {
+            failure = error;
+            throw;
+        }
+        finally
+        {
+            if (!NativeMethods.RestoreDC(deviceContext, saved))
+            {
+                var restore = new Win32Exception(Marshal.GetLastPInvokeError(), "RestoreDC failed after drawing a clipped group.");
+                if (failure is not null) throw new AggregateException(failure, restore);
+                throw restore;
+            }
         }
     }
 
@@ -283,6 +325,25 @@ internal sealed partial class GdiDrawingContext
             {
                 fixed (byte* source = pixels)
                     Buffer.MemoryCopy(source, (void*)_bits, pixels.Length, pixels.Length);
+            }
+        }
+
+        internal void ApplyInvertedCoverage(ReadOnlySpan<byte> coverage)
+        {
+            if (!_native.GdiFlush())
+                throw new Win32Exception(Marshal.GetLastPInvokeError(), "GdiFlush failed before updating a clipped group backdrop.");
+            unsafe
+            {
+                byte* pixel = (byte*)_bits;
+                foreach (byte covered in coverage)
+                {
+                    byte alpha = (byte)(byte.MaxValue - covered);
+                    pixel[0] = Premultiply(pixel[0], alpha);
+                    pixel[1] = Premultiply(pixel[1], alpha);
+                    pixel[2] = Premultiply(pixel[2], alpha);
+                    pixel[3] = alpha;
+                    pixel += 4;
+                }
             }
         }
     }

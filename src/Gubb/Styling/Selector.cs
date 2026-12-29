@@ -32,8 +32,9 @@ internal sealed record SelectorBranch(IReadOnlyList<SelectorPart> Parts, Specifi
 
     private static bool HasConvergingTraversal(IReadOnlyList<SelectorPart> parts)
     {
-        if (parts.Count <= 2) return false;
-        for (var index = 1; index < parts.Count; index++)
+        // Matching walks right to left. If only the final step can branch,
+        // each candidate for the leftmost compound is visited just once.
+        for (var index = 2; index < parts.Count; index++)
             if (parts[index].RelationToPrevious is SelectorRelation.Descendant or SelectorRelation.SubsequentSibling)
                 return true;
         return false;
