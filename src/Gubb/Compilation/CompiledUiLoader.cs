@@ -672,7 +672,7 @@ public static partial class CompiledUiLoader
                     if (element is not Slider slider)
                         throw new InvalidDataException("A slider with authored bounds requires a Slider control.");
                     (int minimum, int maximum) = CompiledUiCodec.ReadSliderBounds(definition);
-                    slider.SetRange(minimum, maximum);
+                    ApplyFactoryMetadataChange(slider, () => slider.SetRange(minimum, maximum));
                 }
                 if (definition.Kind == "rangeslider" && registry.Kinds["rangeslider"].BuiltInRangeSlider)
                 {

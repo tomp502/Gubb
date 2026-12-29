@@ -159,6 +159,55 @@ public sealed class CompiledUiFactoryRollbackCoverageTests
     }
 
     [Test]
+    public void Derived_slider_that_is_adopted_during_range_notification_keeps_the_clamped_value()
+    {
+        var foreignOwner = new UiElement();
+        AdoptedSlider? adoptedSlider = null;
+        try
+        {
+            CompiledUiRegistry registry = CompiledUiRegistry.CreateDefault()
+                .UseControlFactory<AdoptedSlider>("slider", _ =>
+                {
+                    adoptedSlider = new AdoptedSlider(foreignOwner);
+                    return adoptedSlider;
+                });
+
+            Assert.Throws<InvalidOperationException>(() => CompiledUiLoader.Prepare(SliderDescription(), registry: registry));
+
+            Assert.That(adoptedSlider, Is.Not.Null);
+            Assert.That(adoptedSlider!.Parent, Is.SameAs(foreignOwner));
+            Assert.That(adoptedSlider.IsDisposed, Is.False);
+            Assert.That(adoptedSlider.Value, Is.EqualTo(20));
+            Assert.That(adoptedSlider.Values, Is.EqualTo(new[] { 20 }),
+                "The loader must stop after the range clamp notifies the new owner, before assigning 7.");
+
+            var detachedRegistry = CompiledUiRegistry.CreateDefault()
+                .UseControlFactory<AdoptedSlider>("slider", _ => new AdoptedSlider());
+            using PreparedUi prepared = CompiledUiLoader.Prepare(SliderDescription(), registry: detachedRegistry);
+
+            AdoptedSlider detachedSlider = prepared.Instance.Find<AdoptedSlider>("score")!;
+            Assert.That(detachedSlider.Value, Is.EqualTo(7));
+            Assert.That(detachedSlider.Values, Is.EqualTo(new[] { 20, 7 }),
+                "A factory result that remains detached must receive its authored value after the range is applied.");
+        }
+        finally
+        {
+            foreignOwner.Dispose();
+        }
+    }
+
+    private static CompiledUiDescription SliderDescription() => new(
+    [
+        new CompiledNodeDefinition("element", tag: "form", content: [CompiledContent.Child(1)]),
+        new CompiledNodeDefinition("slider", id: "score", tag: "input", properties:
+        [
+            new CompiledPropertyValue("minimum", CompiledValue.From(0d)),
+            new CompiledPropertyValue("maximum", CompiledValue.From(20d)),
+            new CompiledPropertyValue("value", CompiledValue.From(7d))
+        ])
+    ]);
+
+    [Test]
     public void Incompatible_registered_toggle_factory_is_rejected_and_retires_its_fresh_result()
     {
         UiElement? invalidCandidate = null;
@@ -1431,6 +1480,23 @@ public sealed class CompiledUiFactoryRollbackCoverageTests
             {
                 Selections.Add((args.LowerValue, args.UpperValue));
                 _foreignOwner.AddChild(this);
+            };
+        }
+    }
+
+    private sealed class AdoptedSlider : Slider
+    {
+        private readonly UiElement? _foreignOwner;
+
+        internal List<int> Values { get; } = [];
+
+        internal AdoptedSlider(UiElement? foreignOwner = null)
+        {
+            _foreignOwner = foreignOwner;
+            ValueChanged += (_, args) =>
+            {
+                Values.Add(args.Value);
+                if (Values.Count == 1 && _foreignOwner is not null) _foreignOwner.AddChild(this);
             };
         }
     }
