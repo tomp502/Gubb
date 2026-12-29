@@ -502,7 +502,9 @@ public static partial class CompiledUiLoader
                 component.ParentLinkRevision != 0 || component.AttachmentVersion != 0)
                 throw new InvalidOperationException($"{ComponentReference(nodeIndex)} must return a fresh unattached root for each reference.");
             var pending = new Stack<(UiNode Node, UiElement Parent)>();
-            foreach (UiNode child in component.InternalChildren.Reverse()) pending.Push((child, component));
+            IReadOnlyList<UiNode> rootChildren = component.InternalChildren;
+            for (int childIndex = rootChildren.Count - 1; childIndex >= 0; childIndex--)
+                pending.Push((rootChildren[childIndex], component));
             var visited = new HashSet<UiNode>(ReferenceEqualityComparer.Instance) { component };
             while (pending.TryPop(out (UiNode Node, UiElement Parent) entry))
             {
@@ -510,9 +512,12 @@ public static partial class CompiledUiLoader
                 if (!visited.Add(node) || createdSet.Contains(node) || node.IsDisposed || node.OwnerThreadId.HasValue ||
                     node.AttachmentVersion != 0 || node.ParentLinkRevision == 0 || !ReferenceEquals(node.Parent, entry.Parent))
                     throw new InvalidOperationException($"{ComponentReference(nodeIndex)} must return an unattached, internally owned private subtree.");
-                UiNode[] children = node is UiElement element ? element.InternalChildren.ToArray() : [];
                 if (node is UiElement parent)
-                    foreach (UiNode child in children.Reverse()) pending.Push((child, parent));
+                {
+                    IReadOnlyList<UiNode> children = parent.InternalChildren;
+                    for (int childIndex = children.Count - 1; childIndex >= 0; childIndex--)
+                        pending.Push((children[childIndex], parent));
+                }
             }
             UiElement? leakedName = UiNode.EnumerateScopeElements(component).Skip(1).FirstOrDefault(element => element.Id is not null);
             if (leakedName is not null && visited.Any(node => !ReferenceEquals(node, component) && node.ParentLinkRevision != 1))
@@ -1852,9 +1857,9 @@ public static partial class CompiledUiLoader
 
     private static bool HasCompiledClasses(UiElement element, CompiledNodeDefinition definition)
     {
-        if (definition.Classes.Any(@class => !element.Classes.Contains(@class, StringComparer.Ordinal))) return false;
+        if (definition.Classes.Any(@class => !element.HasClass(@class))) return false;
         string? requiredClass = RequiredCompiledClass(definition.Kind);
-        return requiredClass is null || element.Classes.Contains(requiredClass, StringComparer.Ordinal);
+        return requiredClass is null || element.HasClass(requiredClass);
     }
 
     private static string? RequiredCompiledClass(string kind) => kind switch
