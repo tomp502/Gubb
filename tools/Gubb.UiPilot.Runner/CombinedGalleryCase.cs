@@ -354,10 +354,10 @@ internal static class CombinedGalleryCase
         await editor.TypeTextAsync("2026-12-05", token);
         await window.PressAsync(GubbTestKey.Enter, token);
         await TypedTextBoxObservation.RequireAsync(editor, "2026-12-05", token);
+        await window.ById("gallery-date-masked-committed").ExpectTextAsync("Committed date: 2026-12-05", token);
         GubbTestCalendarDateState committed = await picker.ReadStateAsync(token);
         if (committed.SelectedDate != committedDate)
             throw new InvalidOperationException($"The masked DatePicker committed {committed.SelectedDate}, expected {committedDate:yyyy-MM-dd}.");
-        await window.ById("gallery-date-masked-committed").ExpectTextAsync("Committed date: 2026-12-05", token);
 
         await editor.ClickAsync(token);
         await window.PressChordAsync(GubbTestChord.ControlA, token);

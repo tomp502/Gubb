@@ -164,9 +164,10 @@ internal static class ContactsCase
             await window.ById("edit").ExpectFocusedAsync(token);
             await window.PressAsync(GubbTestKey.Enter, token);
             GubbTestDialog dialog = await window.WaitForDialogAsync(GubbTestDialogRole.UiForm, "Edit contact", token);
-            await dialog.ById("email").ClickAsync(token);
-            await dialog.Window.PressChordAsync(GubbTestChord.ControlA, token);
-            await dialog.ById("email").TypeTextAsync("cancelled@example.test", token);
+            await ReplaceAsync(dialog, "name", "Cancelled Morgan", token);
+            await ReplaceAsync(dialog, "email", "cancelled@example.test", token);
+            await ReplaceAsync(dialog, "telephone", "12345", token);
+            await TypedTextBoxObservation.RequireAsync(dialog.ById("telephone"), "12345", token);
             await dialog.PressAsync(GubbTestKey.Escape, token);
             await dialog.WaitForRetirementAsync(token);
             await ExpectScopedTextAsync(window, "email", "alex.second@example.test", token);
@@ -182,6 +183,9 @@ internal static class ContactsCase
             await window.ById("edit").ExpectFocusedAsync(token);
             await window.PressAsync(GubbTestKey.Enter, token);
             GubbTestDialog dialog = await window.WaitForDialogAsync(GubbTestDialogRole.UiForm, "Edit contact", token);
+            await TypedTextBoxObservation.RequireAsync(dialog.ById("name"), "Alex Morgan", token);
+            await TypedTextBoxObservation.RequireAsync(dialog.ById("email"), "alex.second@example.test", token);
+            await TypedTextBoxObservation.RequireAsync(dialog.ById("telephone"), "020 5550 0102", token);
             await ReplaceAsync(dialog, "name", "Zoe Morgan", token);
             await ReplaceAsync(dialog, "email", "zoe.morgan@example.test", token);
             await dialog.PressAsync(GubbTestKey.Enter, token);

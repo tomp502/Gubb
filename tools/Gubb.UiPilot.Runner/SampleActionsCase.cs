@@ -74,10 +74,10 @@ internal static class SampleActionsCase
             await RunViewportEditorAsync(window, token);
 
         await SearchAsync(window, "shipping-search", 1, "Shipping search submitted.", token);
-        await RequireSearchQueryAsync(window, "shipping-search", "7", token);
         await window.PressAsync(GubbTestKey.Tab, token);
         await SearchAsync(window, "orders-search", 2, "Order search submitted.", token);
         await RequireSearchQueryAsync(window, "shipping-search", "7", token);
+        await RequireSearchQueryAsync(window, "orders-search", "77", token);
 
         await window.ById("indicator").ClickAsync(token);
         await window.ById("indicator-state").ExpectTextAsync("Indicator is off", token);
@@ -533,9 +533,7 @@ internal static class SampleActionsCase
         IReadOnlyList<GubbTestInspectionElement> component = await window.InspectAsync(componentId, token);
         GubbTestInspectionElement query = component.Single(element =>
             element.Id == "query" && element.Kind == "TextBox" && element.Visible && element.Enabled);
-        GubbTestTextState state = await window.Target(query).ReadTextStateAsync(token);
-        Require(state.Text == expected,
-            $"The {componentId} SearchField query was '{state.Text}' after the independent search; expected '{expected}'.");
+        await TypedTextBoxObservation.RequireAsync(window.Target(query), expected, token);
     }
 
     internal static async Task RunPaintAsync(GubbTestApp app, CancellationToken token)
