@@ -1334,16 +1334,7 @@ internal sealed partial class LinuxGubbTestSession(Stream pipe, uint processId, 
                         throw new InvalidOperationException("The text target changed kind during input; no further character was sent.");
 
                     if (textTargetKind == "TextBox")
-                    {
-                        if (observation.ControlStateProtocol != TestingProtocol.ControlStateProtocolName ||
-                            observation.ControlState is not { } state || state.WindowId != observation.Window?.Id ||
-                            !state.Enabled || !state.Visible || !state.Focused || state.TextReadOnly != false ||
-                            state.Identity <= 0 || state.Attachment <= 0)
-                            throw new InvalidOperationException("The exact TextBox is not writable and focused with its current Wayland identity.");
-                        if (expectedControlState is { } expected &&
-                            (state.Identity != expected.Identity || state.Attachment != expected.Attachment))
-                            throw new InvalidOperationException("The TextBox was replaced during input; no further character was sent.");
-                    }
+                        RequireCurrentWritableTextBoxState(observation, id, expectedControlState);
                     else if (textTargetKind == "TextEditor")
                     {
                         if (observation.TextEditorScrollProtocol != TestingProtocol.TextEditorScrollDriverProtocolName ||
@@ -1362,6 +1353,27 @@ internal sealed partial class LinuxGubbTestSession(Stream pipe, uint processId, 
                 throw new InvalidOperationException($"Keyboard focus observation returned '{observation.Status}'. {observation.Detail}");
             await Task.Delay(ObservationInterval, token).ConfigureAwait(false);
         }
+    }
+
+    internal static void RequireCurrentWritableTextBoxState(TestingObservation observation, string? expectedId,
+        TestingControlState? expectedState)
+    {
+        if (observation is not
+            {
+                Status: "ok",
+                Window: { } window,
+                Element: { Kind: "TextBox", Enabled: true, Visible: true, Focused: true } element,
+                ControlStateProtocol: TestingProtocol.ControlStateProtocolName,
+                ControlState: { } state
+            } || expectedId is not null && element.Id != expectedId ||
+            state.WindowId != window.Id || state.WindowRevision != window.Revision ||
+            !state.Enabled || !state.Visible || !state.Focused || state.TextReadOnly != false ||
+            state.Identity <= 0 || state.Attachment <= 0)
+            throw new InvalidOperationException("The exact TextBox is not writable and focused with its current Wayland identity.");
+
+        if (expectedState is { } expected &&
+            (state.Identity != expected.Identity || state.Attachment != expected.Attachment))
+            throw new InvalidOperationException("The TextBox was replaced during input; no further character was sent.");
     }
 
     private static uint ResolveKey(GubbTestKey key, TestingWaylandKeyboardState keyboard)
@@ -2172,8 +2184,9 @@ internal sealed partial class LinuxGubbTestSession(Stream pipe, uint processId, 
             throw new InvalidOperationException("Typing is supported only for a focused TextBox or TextEditor.");
 
         string? targetKind = dialogPart is null ? initial.Element.Kind : null;
-        if (dialogToken is not null && targetKind == "TextBox")
-            throw new NotSupportedException("Wayland typing into a scoped dialog TextBox has no typed identity admission.");
+        bool scopedDialogTextBox = dialogToken is not null && id is not null && dialogPart is null && targetKind == "TextBox";
+        if (scopedDialogTextBox && !MatchesDialogRole(dialogToken!, GubbTestDialogRole.UiForm.ToString()))
+            throw new NotSupportedException("Wayland typing into a scoped dialog TextBox requires an authenticated UiForm identity.");
 
         string? partIdentity = dialogPart is null || initial.Element is not { } initialPart
             ? null
@@ -2196,7 +2209,7 @@ internal sealed partial class LinuxGubbTestSession(Stream pipe, uint processId, 
         var confirmedEvents = new List<GubbTestWaylandEvent>();
         for (int index = 0; index < strokes.Length; index++)
         {
-            TestingObservation before = index == 0
+            TestingObservation before = index == 0 && !scopedDialogTextBox
                 ? firstInput
                 : await ObserveKeyboardReadyAsync(id, attempt, token, dialogToken, dialogPart, dialogLabel,
                     partIdentity, targetKind, expectedControlState, expectedEditorFocus,

@@ -2542,6 +2542,66 @@ Frames: frames 3.30s, 14 successful host draws (4.2/s), 0 host draw retries, 0 t
     }
 
     [Test]
+    public void WaylandTextBoxTypingAdmissionRequiresTheCurrentWritableChildAndPinsReplacementIdentity()
+    {
+        const string id = "quote-quantity";
+        var window = new TestingWindow("ui-form-child", 0, "Wayland", "Software", "None", "Quote", 1,
+            0, 0, 400, 300, 400, 300, 42, true);
+        var element = new TestingElement(id, "TextBox", null, true, true, true, null, false,
+            null, null, null, null, null, null);
+        var state = new TestingControlState(73, 2, 42, window.Id, true, true, true, false, null, null)
+        {
+            TextReadOnly = false
+        };
+
+        TestingObservation Observation(TestingControlState current, TestingElement? currentElement = null,
+            TestingWindow? currentWindow = null, string? protocol = TestingProtocol.ControlStateProtocolName) =>
+            new("ok", currentWindow ?? window, currentElement ?? element)
+            {
+                ControlStateProtocol = protocol,
+                ControlState = current
+            };
+
+        Assert.DoesNotThrow(() => LinuxGubbTestSession.RequireCurrentWritableTextBoxState(
+            Observation(state), id, null));
+        Assert.DoesNotThrow(() => LinuxGubbTestSession.RequireCurrentWritableTextBoxState(
+            Observation(state), id, state));
+        Assert.DoesNotThrow(() => LinuxGubbTestSession.RequireCurrentWritableTextBoxState(
+            Observation(state with { WindowRevision = 43 }, currentWindow: window with { Revision = 43 }), id, state),
+            "The state must match this observation's revision; the first admitted revision may advance while typing.");
+
+        var sameIdReplacement = new TestingControlState(state.Identity + 1, state.Attachment, state.WindowRevision,
+            state.WindowId, true, true, true, false, null, null) { TextReadOnly = false };
+        InvalidOperationException replaced = Assert.Throws<InvalidOperationException>(() =>
+            LinuxGubbTestSession.RequireCurrentWritableTextBoxState(Observation(sameIdReplacement), id, state))!;
+        Assert.That(replaced.Message, Does.Contain("replaced"));
+
+        var reattached = state with { Attachment = state.Attachment + 1 };
+        InvalidOperationException reattachedFailure = Assert.Throws<InvalidOperationException>(() =>
+            LinuxGubbTestSession.RequireCurrentWritableTextBoxState(Observation(reattached), id, state))!;
+        Assert.That(reattachedFailure.Message, Does.Contain("replaced"));
+
+        Assert.Throws<InvalidOperationException>(() => LinuxGubbTestSession.RequireCurrentWritableTextBoxState(
+            Observation(state, currentElement: element with { Id = "other-id" }), id, state));
+        Assert.Throws<InvalidOperationException>(() => LinuxGubbTestSession.RequireCurrentWritableTextBoxState(
+            Observation(state with { WindowId = "another-child" }), id, state));
+        Assert.Throws<InvalidOperationException>(() => LinuxGubbTestSession.RequireCurrentWritableTextBoxState(
+            Observation(state with { WindowRevision = state.WindowRevision - 1 }), id, state));
+        Assert.Throws<InvalidOperationException>(() => LinuxGubbTestSession.RequireCurrentWritableTextBoxState(
+            Observation(state, currentElement: element with { Focused = false }), id, state));
+        Assert.Throws<InvalidOperationException>(() => LinuxGubbTestSession.RequireCurrentWritableTextBoxState(
+            Observation(state with { Focused = false }), id, state));
+        Assert.Throws<InvalidOperationException>(() => LinuxGubbTestSession.RequireCurrentWritableTextBoxState(
+            Observation(state with { Enabled = false }), id, state));
+        Assert.Throws<InvalidOperationException>(() => LinuxGubbTestSession.RequireCurrentWritableTextBoxState(
+            Observation(state with { Visible = false }), id, state));
+        Assert.Throws<InvalidOperationException>(() => LinuxGubbTestSession.RequireCurrentWritableTextBoxState(
+            Observation(state with { TextReadOnly = true }), id, state));
+        Assert.Throws<InvalidOperationException>(() => LinuxGubbTestSession.RequireCurrentWritableTextBoxState(
+            Observation(state, protocol: null), id, state));
+    }
+
+    [Test]
     public async Task ScopedDialogRejectsMismatchedTitleAndRecordsFailure()
     {
         var session = new ScriptedSession(new TestingObservation("ok", Window("dialog-1", 41, "Save"))

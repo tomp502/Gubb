@@ -1101,7 +1101,9 @@ public sealed partial class GubbTestElement
     /// <param name="cancellationToken">Cancels the input still to be sent.</param>
     /// <remarks>On Linux the active Wayland keymap must provide each character. Turn off Caps Lock, Num Lock and Scroll Lock.
     /// On Wayland, use <see cref="GubbTestDialog.ByFileName"/> or <see cref="GubbTestDialog.ByLocation"/> to type in the Gubb file picker.
-    /// Wayland cannot type into an owned dialogue's ordinary TextBox selected by ID.
+    /// Wayland types into a scoped UiForm TextBox selected by ID only after the current child, revision,
+    /// writability, focus, identity and attachment are confirmed before each key. Other dialog TextBoxes
+    /// selected by ID remain unsupported; generated file-picker parts use their own authenticated locator.
     /// Check the receipt for any text entered before a refusal or cancellation.</remarks>
     /// <exception cref="ArgumentNullException"><paramref name="text"/> is <see langword="null"/>.</exception>
     /// <exception cref="ArgumentOutOfRangeException">The text exceeds 2,048 characters.</exception>
