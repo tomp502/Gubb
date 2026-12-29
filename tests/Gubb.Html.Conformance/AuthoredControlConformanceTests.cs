@@ -1,6 +1,7 @@
 using Gubb.Compilation;
 using Gubb.Controls;
 using Gubb.Html;
+using Gubb.Xaml;
 using NUnit.Framework;
 
 namespace Gubb.Html.Conformance;
@@ -94,5 +95,35 @@ public sealed class AuthoredControlConformanceTests
         Assert.That(entry.Properties.Single(property => property.Key == "is-tab-stop").Value, Is.EqualTo(CompiledValue.From(false)));
         Assert.That(notes.Properties.Single(property => property.Key == "is-read-only").Value, Is.EqualTo(CompiledValue.From(true)));
         Assert.That(notes.Properties.Single(property => property.Key == "is-tab-stop").Value, Is.EqualTo(CompiledValue.From(true)));
+    }
+
+    [Test]
+    public void ToggleButton_compilers_preserve_omission_and_emit_explicit_choices()
+    {
+        CompiledUiDescription html = HtmlUiCompiler.Compile("""
+            <div>
+              <gubb-toggle-button id="implicit">Implicit</gubb-toggle-button>
+              <gubb-toggle-button id="explicit" is-checked="true" is-enabled="false" is-tab-stop="false">Explicit</gubb-toggle-button>
+            </div>
+            """);
+        CompiledNodeDefinition htmlImplicit = html.Nodes.Single(node => node.Id == "implicit");
+        CompiledNodeDefinition htmlExplicit = html.Nodes.Single(node => node.Id == "explicit");
+        Assert.That(htmlImplicit.Properties.Any(property => property.Key is "is-checked" or "is-enabled" or "is-tab-stop"), Is.False);
+        Assert.That(htmlExplicit.Properties.Single(property => property.Key == "is-checked").Value.Value, Is.True);
+        Assert.That(htmlExplicit.Properties.Single(property => property.Key == "is-enabled").Value.Value, Is.False);
+        Assert.That(htmlExplicit.Properties.Single(property => property.Key == "is-tab-stop").Value.Value, Is.False);
+
+        CompiledUiDescription xaml = XamlUiCompiler.Compile("""
+            <View xmlns="urn:gubb" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+              <ToggleButton x:Name="implicit" Text="Implicit" />
+              <ToggleButton x:Name="explicit" Text="Explicit" IsChecked="true" IsEnabled="false" IsTabStop="false" />
+            </View>
+            """);
+        CompiledNodeDefinition xamlImplicit = xaml.Nodes.Single(node => node.Id == "implicit");
+        CompiledNodeDefinition xamlExplicit = xaml.Nodes.Single(node => node.Id == "explicit");
+        Assert.That(xamlImplicit.Properties.Any(property => property.Key is "is-checked" or "is-enabled" or "is-tab-stop"), Is.False);
+        Assert.That(xamlExplicit.Properties.Single(property => property.Key == "is-checked").Value.Value, Is.True);
+        Assert.That(xamlExplicit.Properties.Single(property => property.Key == "is-enabled").Value.Value, Is.False);
+        Assert.That(xamlExplicit.Properties.Single(property => property.Key == "is-tab-stop").Value.Value, Is.False);
     }
 }

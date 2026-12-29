@@ -1,4 +1,5 @@
 using Gubb.Compilation;
+using Gubb.Contracts;
 using Gubb.Controls;
 using Gubb.Ui;
 using NUnit.Framework;
@@ -212,6 +213,72 @@ public sealed class CompiledUiLoaderTests
         Assert.That(loaded.IsChecked, Is.True);
         Assert.That(loaded.Children, Has.Count.EqualTo(1));
         Assert.That(loaded.Children[0], Is.TypeOf<UiText>());
+    }
+
+    [Test]
+    public void Prepare_preserves_factory_toggle_choices_and_local_style_when_omitted()
+    {
+        ConfiguredToggleButton? toggle = null;
+        int checkedChanges = 0;
+        CompiledUiRegistry registry = CompiledUiRegistry.CreateDefault()
+            .UseControlFactory<ConfiguredToggleButton>("togglebutton", _ =>
+            {
+                toggle = new ConfiguredToggleButton();
+                toggle.CheckedChanged += (_, _) => checkedChanges++;
+                return toggle;
+            });
+        var description = new CompiledUiDescription(
+        [
+            new("element", content: [CompiledContent.Child(1)]),
+            new("togglebutton", id: "mode", tag: "button", content: [CompiledContent.TextRun("Mode")])
+        ]);
+
+        using PreparedUi prepared = CompiledUiLoader.Prepare(description, registry: registry);
+
+        ToggleButton loaded = prepared.Instance.Find<ToggleButton>("mode")!;
+        Assert.That(loaded, Is.SameAs(toggle));
+        Assert.That(loaded.Caption, Is.EqualTo("Mode"));
+        Assert.That(loaded.IsChecked, Is.True);
+        Assert.That(loaded.IsEnabled, Is.False);
+        Assert.That(loaded.IsTabStop, Is.False);
+        Assert.That(loaded.LocalStyle.TryGet(StyleProperties.BorderRadius, out double radius), Is.True);
+        Assert.That(radius, Is.EqualTo(4d));
+        Assert.That(checkedChanges, Is.Zero);
+    }
+
+    [Test]
+    public void Prepare_applies_explicit_toggle_choices_over_factory_values()
+    {
+        ConfiguredToggleButton? toggle = null;
+        var changedStates = new List<bool>();
+        CompiledUiRegistry registry = CompiledUiRegistry.CreateDefault()
+            .UseControlFactory<ConfiguredToggleButton>("togglebutton", _ =>
+            {
+                toggle = new ConfiguredToggleButton();
+                toggle.CheckedChanged += (_, args) => changedStates.Add(args.IsChecked);
+                return toggle;
+            });
+        var description = new CompiledUiDescription(
+        [
+            new("element", content: [CompiledContent.Child(1)]),
+            new("togglebutton", id: "mode", tag: "button", content: [CompiledContent.TextRun("Mode")], properties:
+            [
+                new("is-checked", CompiledValue.From(false)),
+                new("is-enabled", CompiledValue.From(true)),
+                new("is-tab-stop", CompiledValue.From(true))
+            ])
+        ]);
+
+        using PreparedUi prepared = CompiledUiLoader.Prepare(description, registry: registry);
+
+        ToggleButton loaded = prepared.Instance.Find<ToggleButton>("mode")!;
+        Assert.That(loaded, Is.SameAs(toggle));
+        Assert.That(loaded.IsChecked, Is.False);
+        Assert.That(loaded.IsEnabled, Is.True);
+        Assert.That(loaded.IsTabStop, Is.True);
+        Assert.That(changedStates, Is.EqualTo(new[] { false }));
+        Assert.That(loaded.LocalStyle.TryGet(StyleProperties.BorderRadius, out double radius), Is.True);
+        Assert.That(radius, Is.EqualTo(4d));
     }
 
     [Test]
@@ -463,6 +530,16 @@ public sealed class CompiledUiLoaderTests
         internal WrongScaleBarChart() : base(5) { }
     }
     private sealed class FactoryToggleButton(string caption) : ToggleButton(caption) { }
+    private sealed class ConfiguredToggleButton : ToggleButton
+    {
+        internal ConfiguredToggleButton() : base("Before")
+        {
+            IsChecked = true;
+            IsEnabled = false;
+            IsTabStop = false;
+            LocalStyle.Set(StyleProperties.BorderRadius, 4d);
+        }
+    }
     private sealed class CompositeToggleButton : ToggleButton
     {
         internal CompositeToggleButton() : base(string.Empty)

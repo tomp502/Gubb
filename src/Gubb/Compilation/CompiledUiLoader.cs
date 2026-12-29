@@ -1247,9 +1247,8 @@ public static partial class CompiledUiLoader
                 var definition = description.Nodes[i];
                 var toggleButton = created[i] as ToggleButton;
                 var checkedProperty = definition.Properties.FirstOrDefault(property => property.Key == "is-checked");
-                bool expectedChecked = checkedProperty is null ? false : (bool)checkedProperty.Value.Value!;
-                bool expectedEnabled = definition.Properties.FirstOrDefault(property => property.Key == "is-enabled")?.Value.Value is not false;
-                bool expectedTabStop = definition.Properties.FirstOrDefault(property => property.Key == "is-tab-stop")?.Value.Value is not false;
+                var enabledProperty = definition.Properties.FirstOrDefault(property => property.Key == "is-enabled");
+                var tabStopProperty = definition.Properties.FirstOrDefault(property => property.Key == "is-tab-stop");
                 string expectedCaption = ((CompiledContent.Text)definition.Content[0]).Value;
                 UiElement? expectedParent = ExpectedParent(i);
                 UiText? textNode = toggleButtonTextNodes[i];
@@ -1262,11 +1261,16 @@ public static partial class CompiledUiLoader
                     toggleButton.IsDisposed || toggleButton.OwnerThreadId.HasValue || !ReferenceEquals(toggleButton.Parent, expectedParent) ||
                     toggleButton.Tag != definition.Tag || toggleButton.Id != definition.Id ||
                     !HasCompiledClasses(toggleButton, definition) ||
-                    !string.Equals(toggleButton.Caption, expectedCaption, StringComparison.Ordinal) || toggleButton.IsChecked != expectedChecked ||
+                    !string.Equals(toggleButton.Caption, expectedCaption, StringComparison.Ordinal) ||
                     !toggleButton.HasDefaultInteractionStateForCompiledLoading() ||
-                    toggleButton.IsEnabled != expectedEnabled || toggleButton.IsTabStop != expectedTabStop ||
-                    toggleButton.LocalStyle.Entries.Count() != 0 || !captionChildMatches)
-                    throw new InvalidDataException("The loaded ToggleButton metadata, caption text, default state, or authored parent changed during preparation.");
+                    !captionChildMatches)
+                    throw new InvalidDataException("The loaded ToggleButton metadata, caption text, interaction state, or parent changed during preparation.");
+
+                bool checkedValueMatches = checkedProperty is null || toggleButton.IsChecked == (bool)checkedProperty.Value.Value!;
+                bool enabledValueMatches = enabledProperty is null || toggleButton.IsEnabled == (bool)enabledProperty.Value.Value!;
+                bool tabStopValueMatches = tabStopProperty is null || toggleButton.IsTabStop == (bool)tabStopProperty.Value.Value!;
+                if (!checkedValueMatches || !enabledValueMatches || !tabStopValueMatches)
+                    throw new InvalidDataException("The loaded ToggleButton did not preserve an authored IsChecked, IsEnabled or IsTabStop value.");
             }
         }
 
@@ -1469,15 +1473,13 @@ public static partial class CompiledUiLoader
                     TryDisposeRejectedFactoryReturn(candidate);
                     throw new InvalidOperationException("The reserved 'togglebutton' factory must create a ToggleButton or subclass.");
                 }
-                bool hasValidTextContent = HasReplaceablePlainCaption(toggleButton);
-                bool hasDefaultState = toggleButton.Tag == "button" && toggleButton.Id is null &&
-                    toggleButton.InlineStyle.Declarations.Count == 0 && toggleButton.LocalStyle.Entries.Count() == 0 &&
-                    !toggleButton.IsChecked && toggleButton.HasDefaultInteractionStateForCompiledLoading() &&
-                    toggleButton.IsEnabled && toggleButton.IsTabStop;
-                if (!hasValidTextContent || !hasDefaultState)
+                bool hasExpectedFactoryScaffold = toggleButton.Tag == "button" && toggleButton.Id is null &&
+                    toggleButton.InlineStyle.Declarations.Count == 0 &&
+                    toggleButton.HasDefaultInteractionStateForCompiledLoading();
+                if (!hasExpectedFactoryScaffold || !HasReplaceablePlainCaption(toggleButton))
                 {
                     TryDisposeRejectedFactoryReturn(toggleButton);
-                    throw new InvalidOperationException("The reserved 'togglebutton' factory must create a fresh ToggleButton with no child or one live owned UiText child, and its constructor defaults.");
+                    throw new InvalidOperationException("The reserved 'togglebutton' factory must create a fresh ToggleButton with no child or one live owned UiText child, its default tag, id and inline style, and no active interaction state.");
                 }
 
             }
