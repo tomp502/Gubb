@@ -3825,7 +3825,7 @@ public sealed partial class ShippingBillingBindingAcceptanceTests
                     Assert.That(owner.IsOwnerModalInputBlocked, Is.True);
                 });
 
-                ChooseSaveDestination(owner, directory.FullName, savedPath);
+                ChooseSaveDestination(owner, savedPath);
                 DrainPickerUntil(owner, () => status.Text == $"Saved {draft.Customer.Name} to {savedPath}.");
                 JobsDeskView.QuoteFile saved = JobsDeskView.ReadQuote(savedPath);
                 Assert.Multiple(() =>
@@ -3864,21 +3864,7 @@ public sealed partial class ShippingBillingBindingAcceptanceTests
                     "Cancelling Save leaves the current quote draft dirty.");
 
                 Assert.That(owner.TryInvoke(openQuote), Is.True);
-                (UiWindow openChild, long openRevision) = GetCurrentPickerChild(owner);
-                UiFileBrowser browser = UiNode.EnumerateAllElements(openChild.Content.Root)
-                    .OfType<UiFileBrowser>().Single();
-                DrainPickerUntil(openChild, () => browser.CurrentDirectory is not null && !browser.NavigationPending);
-                TextBox location = PickerPart<TextBox>(owner, openChild, openRevision, "FilePickerLocation", null);
-                location.Text = directory.FullName;
-                Assert.That(openChild.TryInvoke(PickerPart<Button>(owner, openChild, openRevision,
-                    "ButtonLabel", "Go")), Is.True);
-                ListBox files = UiNode.EnumerateAllElements(openChild.Content.Root).OfType<ListBox>().Single();
-                DrainPickerUntil(openChild, () => browser.CurrentDirectory == directory.FullName &&
-                    !browser.NavigationPending && files.Items.Any(item => item.Text == Path.GetFileName(savedPath)));
-                ClickPickerRow(openChild, files, files.Items.Single(item => item.Text == Path.GetFileName(savedPath)));
-                Assert.That(openChild.TryInvoke(PickerPart<Button>(owner, openChild, openRevision,
-                    "ButtonLabel", "Open")), Is.True);
-                DrainPickerUntil(openChild, () => openChild.State == UiWindowState.Closed);
+                OpenPickerPath(owner, savedPath);
 
                 DrainPickerUntil(owner, () => UiNode.EnumerateAllElements(owner.Content.Root)
                     .OfType<Button>().Any(button => button.IsAttached && button.Caption == "Cancel"));
@@ -3936,7 +3922,7 @@ public sealed partial class ShippingBillingBindingAcceptanceTests
 
                 quantity.Text = "7";
                 Assert.That(owner.TryInvoke(save), Is.True);
-                ChooseSaveDestination(owner, directory.FullName, savedPath);
+                ChooseSaveDestination(owner, savedPath);
                 DrainPickerUntil(owner, () => status.Text.StartsWith("Saved ", StringComparison.Ordinal));
                 Assert.That(route.ReadSavedQuantity(savedPath), Is.EqualTo(7));
 
@@ -3946,7 +3932,7 @@ public sealed partial class ShippingBillingBindingAcceptanceTests
                 Assert.That(route.Quantity(), Is.EqualTo(3));
 
                 Assert.That(owner.TryInvoke(open), Is.True);
-                OpenPickerPath(owner, directory.FullName, Path.GetFileName(savedPath));
+                OpenPickerPath(owner, savedPath);
                 DrainPickerUntil(owner, () => UiNode.EnumerateAllElements(owner.Content.Root)
                     .OfType<Button>().Any(button => button.IsAttached && button.Caption == "Discard"));
                 Button discard = UiNode.EnumerateAllElements(owner.Content.Root).OfType<Button>()
@@ -3959,6 +3945,7 @@ public sealed partial class ShippingBillingBindingAcceptanceTests
                     Assert.That(grid.GetCellText(0, 1), Is.EqualTo("7"));
                     Assert.That(grid.GetCellText(0, 3), Is.EqualTo("£87.50"));
                     Assert.That(total.Text, Is.EqualTo("£127.45"));
+                    Assert.That(route.Quantity(), Is.EqualTo(7));
                 });
 
                 Close(owner);
@@ -4000,25 +3987,13 @@ public sealed partial class ShippingBillingBindingAcceptanceTests
             }
         }
 
-        void OpenPickerPath(UiWindow owner, string directoryPath, string fileName)
-        {
-            (UiWindow child, long revision) = GetCurrentPickerChild(owner);
-            UiFileBrowser browser = UiNode.EnumerateAllElements(child.Content.Root).OfType<UiFileBrowser>().Single();
-            DrainPickerUntil(child, () => browser.CurrentDirectory is not null && !browser.NavigationPending);
-            TextBox location = PickerPart<TextBox>(owner, child, revision, "FilePickerLocation", null);
-            location.Text = directoryPath;
-            Assert.That(child.TryInvoke(PickerPart<Button>(owner, child, revision, "ButtonLabel", "Go")), Is.True);
-            DrainPickerUntil(child, () => browser.CurrentDirectory == directoryPath && !browser.NavigationPending);
-            ListBox files = UiNode.EnumerateAllElements(child.Content.Root).OfType<ListBox>().Single();
-            DrainPickerUntil(child, () => files.Items.Any(item => item.Text == fileName));
-            ClickPickerRow(child, files, files.Items.Single(item => item.Text == fileName));
-            Assert.That(child.TryInvoke(PickerPart<Button>(owner, child, revision, "ButtonLabel", "Open")), Is.True);
-            DrainPickerUntil(child, () => child.State == UiWindowState.Closed);
-        }
     }
 
-    private static void ChooseSaveDestination(UiWindow owner, string directoryPath, string path)
+    private static void ChooseSaveDestination(UiWindow owner, string path)
     {
+        string directoryPath = Path.GetDirectoryName(path)
+            ?? throw new ArgumentException("The save path must have a parent directory.", nameof(path));
+        string selectedFileName = Path.GetFileName(path);
         (UiWindow child, long revision) = GetCurrentPickerChild(owner);
         UiFileBrowser browser = UiNode.EnumerateAllElements(child.Content.Root).OfType<UiFileBrowser>().Single();
         DrainPickerUntil(child, () => browser.CurrentDirectory is not null && !browser.NavigationPending);
@@ -4027,8 +4002,27 @@ public sealed partial class ShippingBillingBindingAcceptanceTests
         Assert.That(child.TryInvoke(PickerPart<Button>(owner, child, revision, "ButtonLabel", "Go")), Is.True);
         DrainPickerUntil(child, () => browser.CurrentDirectory == directoryPath && !browser.NavigationPending);
         TextBox fileName = PickerPart<TextBox>(owner, child, revision, "FileName", null);
-        fileName.Text = Path.GetFileName(path);
+        fileName.Text = selectedFileName;
         Assert.That(child.TryInvoke(PickerPart<Button>(owner, child, revision, "ButtonLabel", "Save")), Is.True);
+        DrainPickerUntil(child, () => child.State == UiWindowState.Closed);
+    }
+
+    private static void OpenPickerPath(UiWindow owner, string path)
+    {
+        string directoryPath = Path.GetDirectoryName(path)
+            ?? throw new ArgumentException("The open path must have a parent directory.", nameof(path));
+        string fileName = Path.GetFileName(path);
+        (UiWindow child, long revision) = GetCurrentPickerChild(owner);
+        UiFileBrowser browser = UiNode.EnumerateAllElements(child.Content.Root).OfType<UiFileBrowser>().Single();
+        DrainPickerUntil(child, () => browser.CurrentDirectory is not null && !browser.NavigationPending);
+        TextBox location = PickerPart<TextBox>(owner, child, revision, "FilePickerLocation", null);
+        location.Text = directoryPath;
+        Assert.That(child.TryInvoke(PickerPart<Button>(owner, child, revision, "ButtonLabel", "Go")), Is.True);
+        DrainPickerUntil(child, () => browser.CurrentDirectory == directoryPath && !browser.NavigationPending);
+        ListBox files = UiNode.EnumerateAllElements(child.Content.Root).OfType<ListBox>().Single();
+        DrainPickerUntil(child, () => files.Items.Any(item => item.Text == fileName));
+        ClickPickerRow(child, files, files.Items.Single(item => item.Text == fileName));
+        Assert.That(child.TryInvoke(PickerPart<Button>(owner, child, revision, "ButtonLabel", "Open")), Is.True);
         DrainPickerUntil(child, () => child.State == UiWindowState.Closed);
     }
 
