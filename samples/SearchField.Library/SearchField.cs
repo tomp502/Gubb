@@ -10,7 +10,7 @@ public sealed class SearchField : UiElement
 {
     private sealed record CompiledAsset(CompiledUiDescription Tree, IReadOnlyList<StyleSheet> DefaultStyleSheets);
 
-    private static readonly CompiledAsset Asset = LoadAsset();
+    private static readonly Lazy<CompiledAsset> Asset = new(LoadAsset);
     private readonly TextBox _query;
     private readonly Button _submit;
     private readonly Button _previous;
@@ -18,10 +18,12 @@ public sealed class SearchField : UiElement
 
     public SearchField()
     {
+        CompiledAsset asset = Asset.Value;
+        SetComponentStyleSheets(asset.DefaultStyleSheets);
         DisablesChildrenWhenDisabled = true;
         AddClass("search-field-host");
         CompiledUiRegistry registry = CompiledUiRegistry.CreateDefault();
-        PreparedUi prepared = CompiledUiLoader.Prepare(Asset.Tree, registry: registry);
+        PreparedUi prepared = CompiledUiLoader.Prepare(asset.Tree, registry: registry);
         try
         {
             var controls = new SearchFieldControls(prepared.Instance);
@@ -55,9 +57,9 @@ public sealed class SearchField : UiElement
     public event EventHandler? Previous;
     public event EventHandler? Next;
 
-    public static IReadOnlyList<StyleSheet> DefaultStyleSheets => Asset.DefaultStyleSheets;
+    public static IReadOnlyList<StyleSheet> DefaultStyleSheets => Asset.Value.DefaultStyleSheets;
     public static CompiledComponentRegistration ComponentRegistration { get; } = new(
-        "example.search-field", static () => new SearchField(), DefaultStyleSheets);
+        "example.search-field", static () => new SearchField());
 
     protected override Control GetFocusTarget() => _query;
 

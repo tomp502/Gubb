@@ -1541,16 +1541,17 @@ public sealed class TransitionPresentationCoverageTests
         Assert.That(element.HasActiveBackgroundColorTransition, Is.False);
     }
 
-    [TestCase(false, StyleOrigin.Author)]
-    [TestCase(true, StyleOrigin.Inline)]
+    [TestCase(false, false, StyleOrigin.Author)]
+    [TestCase(false, true, StyleOrigin.Author)]
+    [TestCase(true, false, StyleOrigin.Inline)]
     public void ImportantBackgroundMasksActiveKeyframesThenRemovalRevealsProgressedColour(bool inlineImportant,
-        StyleOrigin importantOrigin)
+        bool componentImportant, StyleOrigin importantOrigin)
     {
         RgbaColor baseColour = new(30, 90, 150, 255);
         RgbaColor importantColour = new(220, 180, 40, 255);
         var root = new UiRoot();
         root.SetThemeStyleSheets([]);
-        var element = new UiElement { Tag = "div" };
+        var element = new ComponentStyleElement { Tag = "div" };
         var animation = new BackgroundColorKeyframeAnimation("important-mask", 1,
             TransitionEasing.Linear, new RgbaColor(0, 0, 0, 255), new RgbaColor(255, 255, 255, 255));
         IReadOnlyList<object> baseDeclarations = [
@@ -1562,14 +1563,19 @@ public sealed class TransitionPresentationCoverageTests
             new StyleDeclaration<RgbaColor?>(StyleProperties.BackgroundColor,
                 StyleValue<RgbaColor?>.From(importantColour), important: true)
         ];
-        root.SetStyleSheets([StyleSheetParser.Parse([
-            ("div", baseDeclarations), (".important", importantDeclarations)
-        ]).StyleSheet]);
+        IReadOnlyList<(string Selector, IReadOnlyList<object> Declarations)> appRules = componentImportant || inlineImportant
+            ? [("div", baseDeclarations)]
+            : [("div", baseDeclarations), (".important", importantDeclarations)];
+        root.SetStyleSheets([StyleSheetParser.Parse(appRules).StyleSheet]);
         if (inlineImportant)
             element.InlineStyle.Set(StyleProperties.BackgroundColor,
                 StyleValue<RgbaColor?>.From(importantColour), important: true);
-        else
+        else if (componentImportant)
+        {
+            element.SetDefaults(new StyleSheet([new StyleRule(".important", importantDeclarations.ToArray())]));
             element.AddClass("important");
+        }
+        else element.AddClass("important");
         root.AddChild(element);
         var resolver = new StyleResolver();
         resolver.Update(root);
@@ -1752,6 +1758,11 @@ public sealed class TransitionPresentationCoverageTests
         Assert.That(actualBottomRight.Value, Is.EqualTo(bottomRight));
         Assert.That(element.TryGetEffectiveStyle(StyleProperties.BorderBottomLeftRadius, out EffectiveStyle<double> actualBottomLeft), Is.True);
         Assert.That(actualBottomLeft.Value, Is.EqualTo(bottomLeft));
+    }
+
+    private sealed class ComponentStyleElement : UiElement
+    {
+        internal void SetDefaults(StyleSheet sheet) => SetComponentStyleSheets([sheet]);
     }
 }
 

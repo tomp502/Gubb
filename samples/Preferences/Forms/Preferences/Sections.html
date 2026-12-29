@@ -1,0 +1,18 @@
+<link rel="stylesheet" href="../styles/preferences.css">
+<div id="preferences-dialog" class="preferences-dialog preferences-sections" gubb-model="Gubb.Preferences.PreferencesDraft">
+  <settings-section id="account" caption="Account">
+    <label id="greeting-label" for="greeting" class="preferences-caption">Greeting</label>
+    <input id="greeting" class="preferences-input" bind-value="Greeting">
+  </settings-section>
+  <settings-section id="editor" caption="Editor">
+    <label for="hints-enabled" class="preferences-caption">Show hints</label>
+    <input id="hints-enabled" type="checkbox" bind-checked="HintsEnabled">
+    <label id="page-size-label" for="page-size" class="preferences-caption">Page size (1–500)</label>
+    <input id="page-size" class="preferences-input" type="number" min="1" max="500" bind-value="PageSize">
+  </settings-section>
+  <label id="status" class="preferences-status">Edit settings, then apply.</label>
+  <div class="preferences-actions">
+    <button id="apply" class="preferences-button">Apply</button>
+    <button id="cancel" class="preferences-button">Cancel</button>
+  </div>
+</div>

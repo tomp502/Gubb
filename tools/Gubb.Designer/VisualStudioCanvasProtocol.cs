@@ -32,6 +32,7 @@ internal sealed class CanvasRequest
     [DataMember(Order = 17)] public CanvasStructureEdit? StructureEdit { get; set; }
     [DataMember(Order = 18)] public CanvasSharedCssEdit? SharedCssEdit { get; set; }
     [DataMember(Order = 19)] public CanvasEventEdit? EventEdit { get; set; }
+    [DataMember(Order = 20)] public DesignerProject? Project { get; set; }
 }
 
 [DataContract]

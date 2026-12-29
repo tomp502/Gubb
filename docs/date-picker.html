@@ -129,8 +129,8 @@
   <pre><code class="language-html">&lt;link rel="stylesheet" href="Form.css"&gt;
 &lt;div class="form"&gt;
   &lt;label id="heading"&gt;Appointment date&lt;/label&gt;
-  &lt;div id="date" data-gubb-datepicker="true"
-       data-gubb-selected-date="2026-11-04"&gt;&lt;/div&gt;
+  &lt;gubb-date-picker id="date"
+       selected-date="2026-11-04"&gt;&lt;/gubb-date-picker&gt;
   &lt;label id="status"&gt;Choose a day in November&lt;/label&gt;
 &lt;/div&gt;</code></pre>
   <pre><code class="language-css">.form {
@@ -162,9 +162,9 @@ date.SelectionChanged += (_, e) =&gt;
 
   <p>See <a href="https://github.com/tomp502/Gubb/blob/main/samples/Shared/AuthoredDatePicker/authored-datepicker.html">the sample markup</a> and the <a href="api/Gubb.Controls.DatePicker.html">DatePicker API reference</a>.</p>
 </section>
-    <section aria-labelledby="gallery-source-heading"><h2 id="gallery-source-heading">In the Gallery</h2><p>The DatePicker sits beside a committed-date readout.</p><details><summary>View Gallery HTML and C# example</summary><pre><code class="language-html" data-example="date-picker.html">&lt;div id=&quot;gallery-date&quot; data-gubb-datepicker=&quot;true&quot; data-gubb-selected-date=&quot;2026-11-22&quot;&gt;&lt;/div&gt;
+    <section aria-labelledby="gallery-source-heading"><h2 id="gallery-source-heading">In the Gallery</h2><p>The DatePicker sits beside a committed-date readout.</p><details><summary>View Gallery HTML and C# example</summary><pre><code class="language-html" data-example="date-picker.html">&lt;gubb-date-picker id=&quot;gallery-date&quot; selected-date=&quot;2026-11-22&quot;&gt;&lt;/gubb-date-picker&gt;
 &lt;label id=&quot;gallery-date-masked-label&quot; class=&quot;combined-gallery-caption&quot;&gt;Masked date (yyyy-MM-dd)&lt;/label&gt;
-&lt;div id=&quot;gallery-date-masked&quot; data-gubb-datepicker=&quot;true&quot; data-gubb-picker-mode=&quot;masked&quot; data-gubb-selected-date=&quot;2026-11-22&quot;&gt;&lt;/div&gt;
+&lt;gubb-date-picker id=&quot;gallery-date-masked&quot; picker-mode=&quot;masked&quot; selected-date=&quot;2026-11-22&quot;&gt;&lt;/gubb-date-picker&gt;
 &lt;label id=&quot;gallery-date-masked-committed&quot; class=&quot;combined-gallery-caption&quot;&gt;Committed date: 2026-11-22&lt;/label&gt;</code></pre><pre><code class="language-csharp" data-example="date-picker.usage">internal static void DatePicker(GalleryControls controls)
 {
     DatePicker picker = controls.GalleryDateMasked;

@@ -129,8 +129,8 @@
   <pre><code class="language-html">&lt;link rel="stylesheet" href="Form.css"&gt;
 &lt;div class="form"&gt;
   &lt;label id="heading"&gt;Accent colour&lt;/label&gt;
-  &lt;div id="accent" data-gubb-colourfield="true"
-       data-gubb-text="#315d92"&gt;&lt;/div&gt;
+  &lt;gubb-colour-field id="accent"
+       text="#315d92"&gt;&lt;/gubb-colour-field&gt;
   &lt;label id="status"&gt;Accent: #315d92&lt;/label&gt;
 &lt;/div&gt;</code></pre>
   <pre><code class="language-css">.form {
@@ -159,7 +159,7 @@ field.Editor.TextChanged += (_, _) =&gt;
 
   <p>See <a href="https://github.com/tomp502/Gubb/blob/main/samples/Shared/CombinedThemes/CustomCombined.html">the sample markup</a> and the <a href="api/Gubb.Controls.ColourField.html">ColourField API reference</a>.</p>
 </section>
-    <section aria-labelledby="gallery-source-heading"><h2 id="gallery-source-heading">In the Gallery</h2><p>Editing the hex field updates the adjacent swatch readout.</p><details><summary>View Gallery HTML and C# example</summary><pre><code class="language-html" data-example="colour-field.html">&lt;div id=&quot;gallery-colour-field&quot; data-gubb-colourfield=&quot;true&quot; data-gubb-text=&quot;#315d92&quot;&gt;&lt;/div&gt;
+    <section aria-labelledby="gallery-source-heading"><h2 id="gallery-source-heading">In the Gallery</h2><p>Editing the hex field updates the adjacent swatch readout.</p><details><summary>View Gallery HTML and C# example</summary><pre><code class="language-html" data-example="colour-field.html">&lt;gubb-colour-field id=&quot;gallery-colour-field&quot; text=&quot;#315d92&quot;&gt;&lt;/gubb-colour-field&gt;
 &lt;label id=&quot;gallery-colour-field-swatch&quot; class=&quot;combined-gallery-caption&quot;&gt;Swatch: #315d92&lt;/label&gt;</code></pre><pre><code class="language-csharp" data-example="colour-field.usage">internal static void ColourField(GalleryControls controls)
 {
     ColourField field = controls.GalleryColourField;

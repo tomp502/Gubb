@@ -128,8 +128,8 @@
   <p>In the <a href="first-application.html">starter project</a>, replace <code>Form.html</code> and <code>Form.css</code> with the following. Set the window size in <code>StarterForm.cs</code> to 400 by 400. The model opens November 2026 with no selection. Use the first day of the month in <code>displayMonth</code>. Allocate space for the month header, weekdays and six weeks of dates.</p>
   <pre><code class="language-html">&lt;link rel="stylesheet" href="Form.css"&gt;
 &lt;div class="form"&gt;
-  &lt;div id="month" data-gubb-calendar="true"
-       data-gubb-calendar-model='{"displayMonth":"2026-11-01","selectedDate":null}'&gt;&lt;/div&gt;
+  &lt;gubb-calendar id="month"
+       model='{"displayMonth":"2026-11-01","selectedDate":null}'&gt;&lt;/gubb-calendar&gt;
   &lt;label id="status"&gt;Choose an appointment&lt;/label&gt;
 &lt;/div&gt;</code></pre>
   <pre><code class="language-css">.form {
@@ -161,7 +161,7 @@ month.SelectionChanged += (_, e) =&gt;
   <p>See <a href="https://github.com/tomp502/Gubb/blob/main/samples/Shared/AuthoredCalendar/authored-calendar.html">the sample markup</a> and the <a href="api/Gubb.Controls.Calendar.html">Calendar API reference</a>.</p>
 </section>
     <section aria-labelledby="gallery-source-heading"><h2 id="gallery-source-heading">In the Gallery</h2><p>The Calendar keeps the selected date beside its month view.</p><details><summary>View Gallery HTML and C# example</summary><pre><code class="language-html" data-example="calendar.html">&lt;div id=&quot;gallery-calendar-frame&quot; class=&quot;combined-picker-calendar&quot;&gt;
-  &lt;div id=&quot;gallery-calendar&quot; data-gubb-calendar=&quot;true&quot; data-gubb-calendar-model=&quot;{&amp;quot;displayMonth&amp;quot;:&amp;quot;2026-11-01&amp;quot;,&amp;quot;selectedDate&amp;quot;:null}&quot;&gt;&lt;/div&gt;
+  &lt;gubb-calendar id=&quot;gallery-calendar&quot; model=&quot;{&amp;quot;displayMonth&amp;quot;:&amp;quot;2026-11-01&amp;quot;,&amp;quot;selectedDate&amp;quot;:null}&quot;&gt;&lt;/gubb-calendar&gt;
 &lt;/div&gt;</code></pre><pre><code class="language-csharp" data-example="calendar.usage">internal static void Calendar(GalleryControls controls)
 {
     var selectedDate = controls.GalleryCalendar.SelectedDate;

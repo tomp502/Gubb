@@ -6,6 +6,9 @@ public sealed class UiInstance : UiElement
     /// <summary>Creates a named lookup scope that keeps style resolution connected to its parent tree.</summary>
     public UiInstance() { }
 
+    // A separately bound view can reuse an ID from the form that hosts it.
+    internal bool IsOwnedView { get; set; }
+
     /// <summary>Finds the first element of the requested type by its case-sensitive ID in this instance's own scope.</summary>
     /// <remarks>The search includes this instance and skips nested instances and their contents. Use <see cref="FindAll{T}(string)"/> to search across scopes.</remarks>
     /// <typeparam name="T">The element type to return.</typeparam>

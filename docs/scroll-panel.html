@@ -120,17 +120,17 @@
 
     <main id="content" tabindex="-1"><article>
 <h1>Scroll a long form inside a fixed area</h1>
-<p class="lede">A <code>ScrollPanel</code> gives its content a clipped view and a vertical scroll bar. Put actions that should stay visible outside the panel. In a column with a definite height, <code>new ScrollPanel()</code> or an HTML marker without <code>data-gubb-viewport-height</code> takes the height assigned by layout.</p>
+<p class="lede">A <code>ScrollPanel</code> gives its content a clipped view and a vertical scroll bar. Put actions that should stay visible outside the panel. In a column with a definite height, <code>new ScrollPanel()</code> or a <code>gubb-scroll-panel</code> without <code>viewport-height</code> takes the height assigned by layout.</p>
 <p>These snippets assume the form item sets <code>ControlsClass="MyApp.FormControls"</code>; generated properties follow IDs in the form root. See <a href="events.html#generated-controls">generated controls</a> for setup and nested partials.</p>
 
 <h2>Make the content taller than the view</h2>
 <p>Add the following to a form with room for an 80-pixel viewport. The three field rows need 120 logical pixels altogether.</p>
 <pre><code class="language-html">&lt;div&gt;
-  &lt;div id="options" data-gubb-scrollpanel="true" data-gubb-viewport-height="80"&gt;
+  &lt;gubb-scroll-panel id="options" viewport-height="80"&gt;
     &lt;div class="option"&gt;&lt;label for="host"&gt;Host&lt;/label&gt;&lt;input id="host" type="text"&gt;&lt;/div&gt;
     &lt;div class="option"&gt;&lt;label for="port"&gt;Port&lt;/label&gt;&lt;input id="port" type="text"&gt;&lt;/div&gt;
     &lt;div class="option"&gt;&lt;label for="user"&gt;User&lt;/label&gt;&lt;input id="user" type="text"&gt;&lt;/div&gt;
-  &lt;/div&gt;
+  &lt;/gubb-scroll-panel&gt;
   &lt;button id="top"&gt;Back to top&lt;/button&gt;
 &lt;/div&gt;</code></pre>
 <pre><code class="language-css">#options { display: flex; width: 360px; min-height: 0; }
@@ -157,9 +157,9 @@ root.AddChild(panel);</code></pre>
 <h2>Related reading</h2>
 <p>See the <a href="https://github.com/tomp502/Gubb/blob/main/samples/Shared/CombinedThemes/CustomCombined.html">Control Gallery markup</a>. For separate bars, use a <a href="scroll-viewport.html">ScrollViewport</a>. See the <a href="api/Gubb.Controls.ScrollPanel.html">ScrollPanel API</a> for member details.</p>
     <section aria-labelledby="gallery-source-heading"><h2 id="gallery-source-heading">In the Gallery</h2><p>The ScrollPanel scrolls a fixed area of content.</p><details><summary>View Gallery HTML and C# example</summary><pre><code class="language-html" data-example="scroll-panel.html">&lt;div class=&quot;combined-gallery-natural-row&quot;&gt;
-  &lt;button id=&quot;scrollbar-button&quot; onclick=&quot;disable-scroll&quot;&gt;Disable scrolling&lt;/button&gt;
+  &lt;button id=&quot;scrollbar-button&quot; on-click=&quot;disable-scroll&quot;&gt;Disable scrolling&lt;/button&gt;
 &lt;/div&gt;
-&lt;div id=&quot;gallery-scroll&quot; data-gubb-scrollpanel=&quot;true&quot; data-gubb-viewport-height=&quot;150&quot; class=&quot;combined-demo-scroll&quot;&gt;
+&lt;gubb-scroll-panel id=&quot;gallery-scroll&quot; viewport-height=&quot;150&quot; class=&quot;combined-demo-scroll&quot;&gt;
   &lt;div class=&quot;combined-demo-scroll-content&quot;&gt;
     &lt;label id=&quot;gallery-static-label-062&quot; class=&quot;combined-demo-scroll-line&quot;&gt;Build output: 4 tasks&lt;/label&gt;
     &lt;label id=&quot;gallery-static-label-063&quot; class=&quot;combined-demo-scroll-line&quot;&gt;2 tasks completed&lt;/label&gt;
@@ -167,7 +167,7 @@ root.AddChild(panel);</code></pre>
     &lt;label id=&quot;gallery-static-label-065&quot; class=&quot;combined-demo-scroll-line&quot;&gt;Verification pending&lt;/label&gt;
     &lt;label id=&quot;gallery-static-label-066&quot; class=&quot;combined-demo-scroll-line&quot;&gt;Ready to continue&lt;/label&gt;
   &lt;/div&gt;
-&lt;/div&gt;</code></pre><pre><code class="language-csharp" data-example="scroll-panel.usage">handlers[&quot;disable-scroll&quot;] = (_, _) =&gt;
+&lt;/gubb-scroll-panel&gt;</code></pre><pre><code class="language-csharp" data-example="scroll-panel.usage">handlers[&quot;disable-scroll&quot;] = (_, _) =&gt;
 {
     bool enabled = !_controls.GalleryScroll.Viewport.IsEnabled;
     _controls.GalleryScroll.Viewport.IsEnabled = enabled;

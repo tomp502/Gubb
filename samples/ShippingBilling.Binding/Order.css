@@ -1,0 +1,8 @@
+.order-card { display: flex; flex-direction: column; box-sizing: border-box; width: 410px; min-width: 390px; max-width: 100%; gap: 10px; padding: 12px; border: 1px solid #8792a2; border-radius: 6px; }
+.order-heading, .order-total { display: flex; flex-direction: row; align-items: center; gap: 8px; }
+.order-name { margin: 0; font-size: 18px; flex: 1 1 auto; }
+.late-flag.overdue { padding: 3px 7px; border-radius: 4px; color: #7a210e; background-color: #ffddd3; }
+.order-lines { display: flex; flex-direction: column; gap: 8px; }
+.order-total { flex-wrap: wrap; }
+.order-total #total { font-weight: 700; }
+.discount-note.discount { color: #176331; }

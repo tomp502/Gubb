@@ -1,5 +1,6 @@
 using Gubb.Compilation;
 using Gubb.Html;
+using Gubb.Designer.CanvasProtocol;
 
 namespace Gubb.Designer;
 
@@ -7,7 +8,7 @@ internal static partial class DesignerSourceEdits
 {
     internal static string InsertSubtree(string source, CompiledUiDescription original,
         int originalParentIndex, int? originalAnchorIndex, CompiledUiDescription edited, int subtreeRootIndex,
-        int? originalBeforeIndex = null)
+        int? originalBeforeIndex = null, DesignerProject? project = null)
     {
         ArgumentNullException.ThrowIfNull(original);
         if (originalAnchorIndex is not null && originalBeforeIndex is not null)
@@ -19,6 +20,7 @@ internal static partial class DesignerSourceEdits
         int insertionOffset = ResolveInsertionOffset(source, original, originalParentIndex,
             originalAnchorIndex, originalBeforeIndex);
         string markup = Program.HtmlSourceWriter.WriteSubtree(edited, subtreeRootIndex);
+        CheckInsertion(project, markup);
         return Replace(source, insertionOffset, 0, markup);
     }
 
@@ -33,7 +35,10 @@ internal static partial class DesignerSourceEdits
         if (originalBeforeIndex is int menuBefore) RejectAuthoredMenuEdit(original, menuBefore);
 
         var document = Parse(source);
-        var (originalParent, parent) = GetNode(document, original, originalParentIndex);
+        int placementIndex = DesignerFormCompiler.PlacementIndex(original, originalParentIndex);
+        var (_, parent) = GetNode(document, original, placementIndex);
+        originalParentIndex = DesignerFormCompiler.ContentIndex(original, placementIndex);
+        CompiledNodeDefinition originalParent = original.Nodes[originalParentIndex];
         if (originalAnchorIndex is int anchorIndex)
         {
             var (_, anchor) = GetNode(document, original, anchorIndex);
@@ -77,7 +82,7 @@ internal static partial class DesignerSourceEdits
         int parentIndex = FindParent(model, index);
         if (parentIndex < 0 || !model.Nodes[parentIndex].Content.OfType<CompiledContent.Node>().Any(child => child.Index == index))
             throw Unsupported("The compiled node has no unique parent ownership.");
-        var (_, parent) = GetNode(document, model, parentIndex);
+        var (_, parent) = GetNode(document, model, DesignerFormCompiler.PlacementIndex(model, parentIndex));
         if (!ContainsDirectChild(parent, element) || element.EndOffset <= element.Offset ||
             element.Offset < parent.StartTagEndOffset || element.EndOffset > parent.EndOffset ||
             element.EndBoundary == HtmlUiCompiler.EndBoundaryKind.OmittedEndTag)
@@ -121,14 +126,14 @@ internal static partial class DesignerSourceEdits
             if (element.Attributes.TryGetValue("for", out var labelFor) && idMap.TryGetValue(labelFor.Value, out string? clonedTarget))
                 edits.Add((labelFor.RawValueOffset - root.Offset, labelFor.RawValueLength,
                     EncodeAttribute(clonedTarget, labelFor.QuoteCharacter)));
-            if (element.Attributes.TryGetValue("data-gubb-group", out var radioGroup))
+            if (element.Attributes.TryGetValue("name", out var radioGroup))
             {
                 if (!radioGroupMap.TryGetValue(radioGroup.Value, out string? clonedGroup))
                     throw Unsupported("A radio group in the copied subtree cannot be remapped unambiguously.");
                 edits.Add((radioGroup.RawValueOffset - root.Offset, radioGroup.RawValueLength,
                     EncodeAttribute(clonedGroup, radioGroup.QuoteCharacter)));
             }
-            if (element.Attributes.TryGetValue("data-gubb-viewport", out var viewport) &&
+            if (element.Attributes.TryGetValue("viewport", out var viewport) &&
                 idMap.TryGetValue(viewport.Value, out string? clonedViewport))
                 edits.Add((viewport.RawValueOffset - root.Offset, viewport.RawValueLength,
                     EncodeAttribute(clonedViewport, viewport.QuoteCharacter)));
@@ -168,9 +173,9 @@ internal static partial class DesignerSourceEdits
         int parentIndex = FindParent(model, firstIndex);
         if (parentIndex < 0 || FindParent(model, secondIndex) != parentIndex)
             throw Unsupported("Both nodes must be children of the same compiled parent.");
-        var (_, parent) = GetNode(document, model, parentIndex);
-        var (firstNode, first) = GetNode(document, model, firstIndex);
-        var (secondNode, second) = GetNode(document, model, secondIndex);
+        var (_, parent) = GetNode(document, model, DesignerFormCompiler.PlacementIndex(model, parentIndex));
+        var (_, first) = GetNode(document, model, firstIndex);
+        var (_, second) = GetNode(document, model, secondIndex);
         CompiledContent.Node[] compiledChildren = model.Nodes[parentIndex].Content
             .OfType<CompiledContent.Node>().ToArray();
         int firstCompiledPosition = Array.FindIndex(compiledChildren, child => child.Index == firstIndex);
@@ -189,7 +194,7 @@ internal static partial class DesignerSourceEdits
         if (earlier.EndBoundary == HtmlUiCompiler.EndBoundaryKind.OmittedEndTag ||
             later.EndBoundary == HtmlUiCompiler.EndBoundaryKind.OmittedEndTag ||
             earlier.EndOffset <= earlier.Offset || later.EndOffset <= later.Offset ||
-            earlier.EndOffset > later.Offset || firstNode.Tag != first.Name || secondNode.Tag != second.Name)
+            earlier.EndOffset > later.Offset)
             throw Unsupported("The adjacent source sibling ranges are missing, overlapping or stale.");
 
         string earlierText = source.Substring(earlier.Offset, earlier.EndOffset - earlier.Offset);

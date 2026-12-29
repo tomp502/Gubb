@@ -24,7 +24,6 @@
      <property name="sizePolicy"><sizepolicy hsizetype="Expanding" vsizetype="Expanding"/></property>
      <property name="text"><string>SW1A 2AA</string></property>
      <property name="gubbBindValue"><string>Postcode</string></property>
-     <property name="gubbBindMode"><string>two-way</string></property>
     </widget>
    </item>
   </layout>

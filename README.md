@@ -51,7 +51,7 @@ The repository also contains the framework source, samples, development tools an
 
 A small utility might need nothing more than a form and a few event handlers.
 
-For larger applications, Gubb supports data binding, commands, reusable components, custom controls and typed references to controls defined in markup.
+The [binding guide](https://tomp502.github.io/Gubb/binding.html) follows two address editors and a list of editable orders. The [form guide](https://tomp502.github.io/Gubb/form-authoring.html#editor) explains how to find HTML names in your selected SDK. Build these examples with the SDK that matches the source. The 0.8.2 download predates the named control tags and binding syntax in this checkout.
 
 You can mix these approaches within the same application.
 

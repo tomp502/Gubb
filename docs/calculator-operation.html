@@ -142,7 +142,7 @@
 <h2>Wire the form and inputs</h2>
 <p>Add a <code>rem</code> button after Equals in HTML and XAML. Give it the ID <code>rem</code>. In the shared CSS, reduce Equals to one column to make room for it. The instrument form only overrides appearance, so leave its layout alone.</p>
 <pre><code class="language-css">#equals { grid-column-start: 3; grid-column-end: span 1; }</code></pre>
-<pre><code class="language-html">&lt;button id="rem" onclick="rem"&gt;rem&lt;/button&gt;</code></pre>
+<pre><code class="language-html">&lt;button id="rem" on-click="rem"&gt;rem&lt;/button&gt;</code></pre>
 <p>In <a href="https://github.com/tomp502/Gubb/blob/main/samples/Calculator/CalculatorForm.cs"><code>CalculatorForm.Create</code></a>, add the matching tuple after Equals in the button array.</p>
 <pre><code class="language-csharp">("rem", "rem"),</code></pre>
 <p>Then add the shared handler in <code>CreateHandlers</code>.</p>

@@ -2392,7 +2392,7 @@ public static class BlockLayout
             if (element is ToolBar { IsOverflowEnabled: true } &&
                 display is not (LayoutDisplay.None or LayoutDisplay.Flex))
             {
-                throw Error(element, "data-gubb-overflow", "ToolBar overflow requires a horizontal, non-wrapping row.");
+                throw Error(element, "overflow", "ToolBar overflow requires a horizontal, non-wrapping row.");
             }
 
             bool activeListItem = display == LayoutDisplay.ListItem && _listOrdinals.ContainsKey(element);
@@ -2874,9 +2874,9 @@ public static class BlockLayout
             bool wrap = Get(element, LayoutProperties.Wrap) == FlexWrap.Wrap;
             ToolBar? overflowToolbar = element is ToolBar toolbar && toolbar.IsOverflowEnabled ? toolbar : null;
             if (overflowToolbar is not null && (direction != FlexDirection.Row || wrap))
-                throw Error(element, "data-gubb-overflow", "ToolBar overflow requires a horizontal, non-wrapping row.");
+                throw Error(element, "overflow", "ToolBar overflow requires a horizontal, non-wrapping row.");
             if (overflowToolbar is not null && !overflowToolbar.HasOnlyButtonChildren)
-                throw Error(element, "data-gubb-overflow", "ToolBar overflow requires direct Button children.");
+                throw Error(element, "overflow", "ToolBar overflow requires direct Button children.");
             if (overflowToolbar is not null)
             {
                 foreach (UiElement child in overflowToolbar.InternalChildren)
@@ -2884,7 +2884,7 @@ public static class BlockLayout
                     if (Get(child, LayoutProperties.Display) == LayoutDisplay.None) continue;
                     if (Get(child, LayoutProperties.Position) != PositionMode.Static ||
                         Get(child, LayoutProperties.Order) != 0)
-                        throw Error(child, "data-gubb-overflow",
+                        throw Error(child, "overflow",
                             "ToolBar overflow requires visible Buttons in source order and normal flow.");
                 }
             }
@@ -3087,7 +3087,7 @@ public static class BlockLayout
                     Finite(item.Hypothetical + item.Edge.Horizontal + item.Margin.Horizontal))).ToArray();
                 List<int>? selectedIndices = overflowToolbar.SelectOverflowItemIndices(measuredItems, main, mainGap);
                 if (selectedIndices is null)
-                    throw Error(overflowToolbar, "data-gubb-overflow", "ToolBar overflow needs its More button to participate in layout.");
+                    throw Error(overflowToolbar, "overflow", "ToolBar overflow needs its More button to participate in layout.");
 
                 var selectedItems = new List<FlexItem>(selectedIndices.Count);
                 foreach (int selectedIndex in selectedIndices) selectedItems.Add(items[selectedIndex]);

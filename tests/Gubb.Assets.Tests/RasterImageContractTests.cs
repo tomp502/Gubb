@@ -12,6 +12,69 @@ public sealed class RasterImageContractTests
         "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/nWQAAAAASUVORK5CYII=");
 
     [Test]
+    public async Task Preview_uses_the_content_and_preserves_colour_at_transparent_edges()
+    {
+        // Two 1024 by 2 strips. The PNG alternates opaque red and fully transparent blue.
+        byte[] jpeg = Convert.FromBase64String(
+            "/9j/4AAQSkZJRgABAQEAYABgAAD/2wBDAAMCAgMCAgMDAwMEAwMEBQgFBQQEBQoHBwYIDAoMDAsKCwsNDhIQDQ4RDgsLEBYQERMU" +
+            "FRUVDA8XGBYUGBIUFRT/2wBDAQMEBAUEBQkFBQkUDQsNFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQU" +
+            "FBQUFBQUFBT/wAARCAACBAADASIAAhEBAxEB/8QAHwAAAQUBAQEBAQEAAAAAAAAAAAECAwQFBgcICQoL/8QAtRAAAgEDAwIEAwUF" +
+            "BAQAAAF9AQIDAAQRBRIhMUEGE1FhByJxFDKBkaEII0KxwRVS0fAkM2JyggkKFhcYGRolJicoKSo0NTY3ODk6Q0RFRkdISUpTVFVW" +
+            "V1hZWmNkZWZnaGlqc3R1dnd4eXqDhIWGh4iJipKTlJWWl5iZmqKjpKWmp6ipqrKztLW2t7i5usLDxMXGx8jJytLT1NXW19jZ2uHi" +
+            "4+Tl5ufo6erx8vP09fb3+Pn6/8QAHwEAAwEBAQEBAQEBAQAAAAAAAAECAwQFBgcICQoL/8QAtREAAgECBAQDBAcFBAQAAQJ3AAEC" +
+            "AxEEBSExBhJBUQdhcRMiMoEIFEKRobHBCSMzUvAVYnLRChYkNOEl8RcYGRomJygpKjU2Nzg5OkNERUZHSElKU1RVVldYWVpjZGVm" +
+            "Z2hpanN0dXZ3eHl6goOEhYaHiImKkpOUlZaXmJmaoqOkpaanqKmqsrO0tba3uLm6wsPExcbHyMnK0tPU1dbX2Nna4uPk5ebn6Onq" +
+            "8vP09fb3+Pn6/9oADAMBAAIRAxEAPwD50ooor8MP9UwooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKK" +
+            "ACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACii" +
+            "igAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAo" +
+            "oooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigD/2Q==");
+        byte[] png = Convert.FromBase64String(
+            "iVBORw0KGgoAAAANSUhEUgAABAAAAAACCAYAAADGmq6bAAAAAXNSR0IArs4c6QAAAARnQU1BAACxjwv8YQUAAAAJcEhZcwAADsMA" +
+            "AA7DAcdvqGQAAAArSURBVGhD7cjBBQAADATB67/phHzTwRmWYTPJRZIkSZIke32DJEmSJEn2uUR19Kb+CP4+AAAAAElFTkSuQmCC");
+        var photo = await Preview(jpeg);
+        Assert.That((photo.Width, photo.Height), Is.EqualTo((512, 1)));
+        var strip = await Preview(png);
+        Assert.That((strip.Width, strip.Height), Is.EqualTo((512, 1)));
+        Assert.That(strip.Decoded.RgbaPixels[..4].ToArray(), Is.EqualTo(new byte[] { 255, 0, 0, 128 }));
+        Assert.That((await Preview(OnePixelPng)).Width, Is.EqualTo(1));
+    }
+
+    [TestCase(8193, 1)]
+    [TestCase(4001, 4000)]
+    public async Task Preview_checks_dimensions_before_decoding(int width, int height)
+    {
+        byte[] oversized = (byte[])OnePixelPng.Clone();
+        WriteUInt32BigEndian(oversized, 16, (uint)width);
+        WriteUInt32BigEndian(oversized, 20, (uint)height);
+        WriteUInt32BigEndian(oversized, 29, PngChunkCrc(oversized.AsSpan(12, 17)));
+        var error = await Assert.ThrowsAsync<InvalidDataException>(() => Preview(oversized));
+        Assert.That(error!.Message, Does.Contain("dimensions"));
+    }
+
+    [Test]
+    public async Task Invalid_and_cancelled_previews_release_the_decode_slot()
+    {
+        await Assert.CatchAsync<OperationCanceledException>(() => RasterImage.LoadPreviewAsync("missing", new CancellationToken(true)));
+        await Assert.ThrowsAsync<InvalidDataException>(() => Preview("GIF89a........"u8.ToArray()));
+        await Assert.CatchAsync(() => Preview(OnePixelPng[..8]));
+        Assert.That((await Preview(OnePixelPng)).Height, Is.EqualTo(1));
+    }
+
+    private static async Task<RasterImage> Preview(byte[] bytes)
+    {
+        string path = Path.GetTempFileName();
+        try
+        {
+            File.WriteAllBytes(path, bytes);
+            return await RasterImage.LoadPreviewAsync(path, CancellationToken.None);
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    [Test]
     public void LoadPngDecodesFromCurrentPositionAndLeavesStreamOpen()
     {
         using var stream = new MemoryStream([0x42, 0x43, .. OnePixelPng]);

@@ -132,7 +132,7 @@
 &lt;/style&gt;
 &lt;div class="capture-root"&gt;
   &lt;label id="result" class="result"&gt;Ready&lt;/label&gt;
-  &lt;ul id="people" data-gubb-listbox="true"&gt;&lt;/ul&gt;
+  &lt;gubb-list-box id="people"&gt;&lt;/gubb-list-box&gt;
 &lt;/div&gt;</code></pre>
 
 <h2>Show the selected name</h2>
@@ -168,20 +168,20 @@ people.SetSelectedItems([ada, grace]);</code></pre>
 <p>Both names start selected. If you also show checkboxes, read <code>ListItem.IsChecked</code> on <code>ItemCheckedChanged</code>. Highlighting a row and ticking it are separate choices.</p>
 <h2>Bind a selected contact</h2>
 <p>The <a href="https://github.com/tomp502/Gubb/blob/main/samples/Contacts/Form.html">Contacts form</a> binds its ListBox to <code>Contacts</code> and <code>SelectedContact</code>. It uses the <a href="https://github.com/tomp502/Gubb/blob/main/samples/Contacts/ContactCard.html">ContactCard template</a> to show each person's name, email and telephone. Two rows are both named Alex Morgan; selection keeps the actual <code>Contact</code> object, so the second person remains distinct. The <a href="https://github.com/tomp502/Gubb/blob/main/samples/Contacts/ContactsForm.cs">ContactsForm.cs</a> file contains the model and selected-contact command logic.</p>
-<pre><code class="language-html">&lt;ul id="contacts" data-gubb-listbox="true"
-    data-gubb-item-template="ContactCard.gubb"
-    data-gubb-item-text="Name"
-    data-gubb-bind-items="Contacts"
-    data-gubb-bind-selected-item="SelectedContact"&gt;&lt;/ul&gt;</code></pre>
+<pre><code class="language-html">&lt;gubb-list-box id="contacts"
+    item-template="ContactCard.gubb"
+    item-text="Name"
+    bind-items="Contacts"
+    bind-selected-item="SelectedContact"&gt;&lt;/gubb-list-box&gt;</code></pre>
 <p>Use the <a href="binding.html#contacts-heading">Contacts binding example</a> to see how the Edit command receives that selected object.</p>
 
 <p>See the <a href="https://github.com/tomp502/Gubb/blob/main/samples/Shared/ListBox/list-box.html">list-box.html</a> and <a href="https://github.com/tomp502/Gubb/blob/main/samples/Shared/ListBoxFormSample.cs">ListBoxFormSample.cs</a> examples and the <a href="api/Gubb.Controls.ListBox.html">ListBox API</a>.</p>
-    <section aria-labelledby="gallery-source-heading"><h2 id="gallery-source-heading">In the Gallery</h2><p>The ListBox exposes its selected item.</p><details><summary>View Gallery HTML and C# example</summary><pre><code class="language-html" data-example="list-box.html">&lt;ul id=&quot;gallery-list-box&quot; data-gubb-listbox=&quot;true&quot; class=&quot;combined-gallery-list&quot;&gt;
+    <section aria-labelledby="gallery-source-heading"><h2 id="gallery-source-heading">In the Gallery</h2><p>The ListBox exposes its selected item.</p><details><summary>View Gallery HTML and C# example</summary><pre><code class="language-html" data-example="list-box.html">&lt;gubb-list-box id=&quot;gallery-list-box&quot; class=&quot;combined-gallery-list&quot;&gt;
   &lt;li&gt;Compile&lt;/li&gt;
   &lt;li&gt;Review&lt;/li&gt;
   &lt;li&gt;Package&lt;/li&gt;
   &lt;li&gt;Verify&lt;/li&gt;
-&lt;/ul&gt;</code></pre><pre><code class="language-csharp" data-example="list-box.usage">internal static void ListBox(GalleryControls controls)
+&lt;/gubb-list-box&gt;</code></pre><pre><code class="language-csharp" data-example="list-box.usage">internal static void ListBox(GalleryControls controls)
 {
     var selectedItem = controls.GalleryListBox.SelectedItem;
 }</code></pre></details><p>The same Gallery control has authoring examples in <a href="https://github.com/tomp502/Gubb/blob/main/samples/Shared/CombinedThemes/ListBox.xaml">ListBox.xaml</a> and the <a href="https://github.com/tomp502/Gubb/blob/main/samples/Shared/CombinedThemes/ListBox.ui">ListBox.ui Qt Designer subset form</a>.</p></section>

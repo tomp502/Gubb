@@ -76,8 +76,8 @@ internal sealed class StatusBarBandSample : IDisposable
 
         const string source = """
             <div>
-              <footer id="compiled-status-band" data-gubb-statusbar="true" data-gubb-statusbar-model='{"panels":[{"text":"Compiled StatusBar","width":180},{"text":"Ready","width":null}]}'>
-              </footer>
+              <gubb-status-bar id="compiled-status-band" model='{"panels":[{"text":"Compiled StatusBar","width":180},{"text":"Ready","width":null}]}'>
+              </gubb-status-bar>
             </div>
             """;
         _compiled = CompiledUiLoader.Prepare(HtmlUiCompiler.Compile(source));

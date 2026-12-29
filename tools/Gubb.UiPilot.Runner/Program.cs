@@ -107,6 +107,7 @@ var cases = new Dictionary<string, Func<GubbTestApp, CancellationToken, Task>>(S
     ["collections-acceptance"] = CollectionsAcceptanceCase.RunAsync,
     ["collections-keyboard"] = CollectionsAcceptanceCase.RunKeyboardAsync,
     ["contacts"] = ContactsCase.RunAsync,
+    ["preferences-sections"] = PreferencesSectionsCase.RunAsync,
     ["contacts-appearance"] = ContactsCase.RunAppearanceAsync,
     ["progress-bar-form"] = ProgressBarFormCase.RunAsync,
     ["slider-values"] = SliderValueCase.RunAsync,
@@ -125,7 +126,7 @@ var cases = new Dictionary<string, Func<GubbTestApp, CancellationToken, Task>>(S
     ["clipboard-form"] = ClipboardFormCase.RunAsync,
     ["clipboard-shortcuts"] = (app, token) => ClipboardShortcutsCase.RunAsync(app, token,
         seedSentinel: childArguments.Contains("--seed-sentinel", StringComparer.Ordinal)),
-    ["jobs-desk-quantity"] = JobsDeskQuantityCase.RunAsync,
+    ["jobs-desk-quantity"] = (app, token) => JobsDeskQuantityCase.RunAsync(app, runnerArguments[2], token),
     ["textarea"] = TextAreaCase.RunAsync,
     ["textarea-key"] = TextAreaCase.RunKeyAsync,
     ["text-editor-keyboard"] = TextAreaCase.RunX11KeyboardAsync,
@@ -141,6 +142,7 @@ var cases = new Dictionary<string, Func<GubbTestApp, CancellationToken, Task>>(S
     ["retained-tab-command"] = RetainedTabCommandCase.RunAsync,
     ["retained-tab-drag"] = RetainedTabCommandCase.RunDragAsync,
     ["shipping-billing-keyboard"] = ShippingBillingKeyboardCase.RunAsync,
+    ["shipping-billing-orders"] = ShippingBillingKeyboardCase.RunOrdersAsync,
     ["shipping-billing-replace"] = ShippingBillingKeyboardCase.RunReplacementAsync,
     ["quote-actions"] = SampleActionsCase.RunQuoteAsync,
     ["places-rename"] = (app, token) => PlacesRenameCase.RunAsync(app, token, placesScreenshotPath),
@@ -1302,7 +1304,7 @@ else
 if (performanceOptions is not null)
 {
     if (!sharedTestCaseRun || caseName is "counter-inspect" or "calendar-date" or "data-grid-binding" or
-        "data-grid-double-click" or "shipping-billing-keyboard" or "search-field-tag-retirement" or
+        "data-grid-double-click" or "shipping-billing-keyboard" or "shipping-billing-orders" or "search-field-tag-retirement" or
         "dashboard-window-isolation")
         return UsageError($"The {caseName} route does not support --performance because it closes the app during measurement, runs until cancelled, converts an expected failure to success, or uses a bespoke dispatch.");
 
@@ -1712,7 +1714,9 @@ static string? ValidateSharedArguments(string caseName, string[] childArguments)
             "The retained-tab-command case requires the opted-in --retained-tab-transfer-form --retained-tab-transfer-proof fixture.",
         "retained-tab-drag" when childArguments is not ["--retained-tab-transfer-form"] =>
             "The retained-tab-drag case requires the ordinary --retained-tab-transfer-form fixture.",
-        "shipping-billing-keyboard" or "shipping-billing-replace" or "quote-actions" when childArguments.Length != 0 =>
+        "shipping-billing-orders" when childArguments is not ["--orders"] =>
+            "The shipping-billing-orders case requires -- --orders.",
+        "shipping-billing-keyboard" or "shipping-billing-replace" or "preferences-sections" or "quote-actions" when childArguments.Length != 0 =>
             $"The {caseName} case does not accept child arguments.",
         "places-rename" when childArguments.Length != 0 =>
             "The places-rename case does not accept child arguments.",
@@ -1769,7 +1773,7 @@ void WriteUsage(TextWriter output)
     output.WriteLine("popup-controls-x11 --app <Gubb.Playground.Wayland apphost> -- --popup-controls --short-initial checks popup TextBox spaces and replacement, Apply Space, and Escape on X11.");
     output.WriteLine("status-bar-band --app <Gubb.Playground.Wayland apphost> -- --status-bar-band-form --min height keeps the existing window width on X11; --min both remains available on Linux.");
     output.WriteLine($"Usage: Gubb.UiPilot.Runner <case> --app <absolute-linux-apphost> [-- <child-arguments...>] (Linux: {string.Join(", ", linuxCaseNames)}; special routes: designer-linked-css, designer-model-reopen, designer-source-models, designer-source-models-invalid-checkbox, designer-source-models-invalid-combobox, designer-calculator-startup, designer-document-startup, designer-startup-recovery, designer-partial-source-save, designer-partial-placement-refresh, designer-shipping-properties, designer-id-rename, designer-workspace, designer-workspace-controls, designer-workspace-toolbox-enter, designer-workspace-toolbox-rating, designer-run-compiled, designer-run-autofocus, window-screenshot, rounded-renderer-pixels)");
-    output.WriteLine("Usage: Gubb.UiPilot.Runner <case> --app <published-exe> [-- <child-arguments...>] (Win32: controls-visuals, notify-save, calculator, counter, calculator-theme, calculator-navigation, quote-actions, places-rename, controls-periods, search-field-actions, shipping-billing-replace, calendar-date, picker-fields, colour-picker-channel, status-bar-band, tabs-themes, tabs-close, combined-gallery, popup-controls, popup-grid-tab, gallery-themes, gallery-link, xp-caption-actions, win7-caption-actions, win32-caption-held-theme, win7-caption-minimise, xp-win7-controls, collections-acceptance, contacts, progress-bar-form, slider-values, list-view-resize, drag-scroll, button-semantics, button-space, data-grid-editing, data-grid-binding, data-grid-wheel, data-grid-double-click, data-grid-locks, data-grid-state, data-grid-virtualised-editing, clipboard-form, clipboard-shortcuts, jobs-desk-quantity, jobs-desk-picker, textarea, textarea-key, text-editor-themes, text-editor-caret-clip, text-editor-middle-scroll, retained-tab-command, retained-tab-drag, shipping-billing-keyboard, quote-tooltip, css-effects, window-screenshot, rounded-renderer-pixels, calculator-xp-caption, designer-linked-css, designer-model-reopen, designer-source-models, designer-source-models-invalid-checkbox, designer-source-models-invalid-combobox, designer-calculator-startup, designer-document-startup, designer-startup-recovery, designer-partial-source-save, designer-partial-placement-refresh, designer-shipping-properties, designer-workspace, designer-workspace-controls, designer-workspace-toolbox-enter, designer-workspace-toolbox-rating, designer-id-rename, designer-run-compiled, workbench, text-editor-shared-picker, text-editor-multiple-picker, text-editor-csharp-startup, message-box, tool-window-caption, combo-box-popup, context-menu-overflow, property-grid-form, sample-startup, catalogue-startup, paint-actions, live-dashboard-actions, dashboard-panel, dashboard-panel-close-owner, dashboard-panel-bounded-inbox-flashes-off, dashboard-panel-bounded-inbox-flashes-on, dashboard-panel-bounded-inbox-motion-flashes-on, dashboard-window-isolation)");
+    output.WriteLine("Usage: Gubb.UiPilot.Runner <case> --app <published-exe> [-- <child-arguments...>] (Win32: controls-visuals, notify-save, calculator, counter, calculator-theme, calculator-navigation, quote-actions, places-rename, controls-periods, search-field-actions, shipping-billing-replace, shipping-billing-orders, calendar-date, picker-fields, colour-picker-channel, status-bar-band, tabs-themes, tabs-close, combined-gallery, popup-controls, popup-grid-tab, gallery-themes, gallery-link, xp-caption-actions, win7-caption-actions, win32-caption-held-theme, win7-caption-minimise, xp-win7-controls, collections-acceptance, contacts, preferences-sections, progress-bar-form, slider-values, list-view-resize, drag-scroll, button-semantics, button-space, data-grid-editing, data-grid-binding, data-grid-wheel, data-grid-double-click, data-grid-locks, data-grid-state, data-grid-virtualised-editing, clipboard-form, clipboard-shortcuts, jobs-desk-quantity, jobs-desk-picker, textarea, textarea-key, text-editor-themes, text-editor-caret-clip, text-editor-middle-scroll, retained-tab-command, retained-tab-drag, shipping-billing-keyboard, quote-tooltip, css-effects, window-screenshot, rounded-renderer-pixels, calculator-xp-caption, designer-linked-css, designer-model-reopen, designer-source-models, designer-source-models-invalid-checkbox, designer-source-models-invalid-combobox, designer-calculator-startup, designer-document-startup, designer-startup-recovery, designer-partial-source-save, designer-partial-placement-refresh, designer-shipping-properties, designer-workspace, designer-workspace-controls, designer-workspace-toolbox-enter, designer-workspace-toolbox-rating, designer-id-rename, designer-run-compiled, workbench, text-editor-shared-picker, text-editor-multiple-picker, text-editor-csharp-startup, message-box, tool-window-caption, combo-box-popup, context-menu-overflow, property-grid-form, sample-startup, catalogue-startup, paint-actions, live-dashboard-actions, dashboard-panel, dashboard-panel-close-owner, dashboard-panel-bounded-inbox-flashes-off, dashboard-panel-bounded-inbox-flashes-on, dashboard-panel-bounded-inbox-motion-flashes-on, dashboard-window-isolation)");
     output.WriteLine("places-rename runs the rejected-save, Revert and valid Olive Yard rename/tag journey and requires --output <tag-instruction.png>. controls-periods accepts -- --registry or -- --csharp to select the matching Consumer construction route.");
     output.WriteLine("       places-rename --app <published-exe> --output <tag-instruction.png> captures the visible tag instruction before the edit journey.");
     output.WriteLine("search-field-actions also accepts -- --viewport-editor, --component-layout or --component-layout-csharp; designer-run-autofocus creates a temporary compiled form with an authored second-field focus target.");

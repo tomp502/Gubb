@@ -14,24 +14,24 @@
 
 <div id="app">
   <label id="heading">Authored data and status</label>
-  <div id="scroll" data-gubb-scrollpanel="true" data-gubb-viewport-height="400">
+  <gubb-scroll-panel id="scroll" viewport-height="400">
     <div id="content">
       <div id="property-section" class="section">
         <label id="property-caption" class="caption">Properties</label>
-        <div id="properties" data-gubb-propertygrid="true" data-gubb-propertygrid-model='{"items":[{"key":"name","name":"Name","value":"Example","isReadOnly":false},{"key":"version","name":"Version","value":"1.0","isReadOnly":true}]}'></div>
+        <gubb-property-grid id="properties" model='{"items":[{"key":"name","name":"Name","value":"Example","isReadOnly":false},{"key":"version","name":"Version","value":"1.0","isReadOnly":true}]}'></gubb-property-grid>
       </div>
       <div id="data-section" class="section">
         <label id="data-caption" class="caption">Rows</label>
-        <div id="data" data-gubb-datagrid="true" data-gubb-datagrid-model='{"columns":[{"header":"Name","width":180},{"header":"Enabled","width":80,"editor":"checkbox"},{"header":"State","width":140,"editor":"fixed-choice","choices":["Ready","Draft"]}],"rows":[["Example","true","Ready"],["Preview","false","Draft"]]}'></div>
+        <gubb-data-grid id="data" model='{"columns":[{"header":"Name","width":180},{"header":"Enabled","width":80,"editor":"checkbox"},{"header":"State","width":140,"editor":"fixed-choice","choices":["Ready","Draft"]}],"rows":[["Example","true","Ready"],["Preview","false","Draft"]]}'></gubb-data-grid>
       </div>
       <div id="notes-section" class="section">
         <label id="notes-caption" class="caption">Notes</label>
-        <div id="notes" data-gubb-richtextview="true" data-gubb-richtextview-model='{"runs":[{"text":"Hello ","foreground":null,"fontSize":null},{"text":"world","foreground":"#205080","fontSize":18}]}'></div>
+        <gubb-rich-text-view id="notes" model='{"runs":[{"text":"Hello ","foreground":null,"fontSize":null},{"text":"world","foreground":"#205080","fontSize":18}]}'></gubb-rich-text-view>
       </div>
       <div id="status-section" class="section">
         <label id="status-caption" class="caption">Status</label>
-        <footer id="status" data-gubb-statusbar="true" data-gubb-statusbar-model='{"panels":[{"text":"Ready","width":100},{"text":"","width":null}]}'></footer>
+        <gubb-status-bar id="status" model='{"panels":[{"text":"Ready","width":100},{"text":"","width":null}]}'></gubb-status-bar>
       </div>
     </div>
-  </div>
+  </gubb-scroll-panel>
 </div>

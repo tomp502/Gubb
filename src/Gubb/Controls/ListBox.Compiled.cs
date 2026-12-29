@@ -1,4 +1,5 @@
 using System.Text;
+using Gubb.Compilation;
 using System.Text.Json;
 using Gubb.Layout;
 using Gubb.Styling;
@@ -33,7 +34,7 @@ public partial class ListBox
     internal void SetCompiledModel(string json)
     {
         VerifyOwnerThread();
-        if (_compiledSeedApplied || !string.Equals(Tag, "ul", StringComparison.OrdinalIgnoreCase) ||
+        if (_compiledSeedApplied || !string.Equals(StockControlTags.GetEffectiveHostTag(Tag, "listbox"), "ul", StringComparison.OrdinalIgnoreCase) ||
             string.IsNullOrWhiteSpace(Id) || !HasOriginalEmptyScaffold())
             throw new InvalidOperationException("A compiled ListBox model can be applied once to a fresh ListBox.");
         ListBoxCompiledModel model = ListBoxCompiledModel.Parse(json);
@@ -44,10 +45,10 @@ public partial class ListBox
         if (model.SelectedIndex is int selectedIndex) SelectedItem = _items[selectedIndex];
     }
 
-    internal bool CompiledModelMatches(string json, bool? isEnabled = null, bool? isTabStop = null)
+    internal bool CompiledModelMatches(string json, string? expectedTag, bool? isEnabled = null, bool? isTabStop = null)
     {
         if (!_compiledSeedApplied || IsDisposed || string.IsNullOrWhiteSpace(Id) ||
-            !string.Equals(Tag, "ul", StringComparison.OrdinalIgnoreCase)) return false;
+            Tag != expectedTag) return false;
         ListBoxCompiledModel expected;
         try { expected = ListBoxCompiledModel.Parse(json); }
         catch (InvalidDataException) { return false; }

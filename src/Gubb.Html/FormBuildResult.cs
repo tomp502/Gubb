@@ -1,6 +1,8 @@
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using Gubb.Compilation;
+using Gubb.Controls;
 using Gubb.Html;
 
 namespace Gubb.Compilation;
@@ -8,8 +10,38 @@ namespace Gubb.Compilation;
 /// <summary>A one-based source location in a form or reported input.</summary>
 public sealed record FormSourceLocation(string File, int Line, int Column);
 
+internal sealed record FormCardChoice(string ResourceName, FormSourceLocation Source);
+
+/// <summary>Column and row-key members used by an external DataGrid binding.</summary>
+public sealed record FormDataGridProjection(string ColumnsMember, string? RowKeyMember, string?[] ColumnBindings)
+{
+    /// <summary>Location of the member supplying the column list. Defaults to the items declaration.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public FormSourceLocation? ColumnsSource { get; init; }
+
+    /// <summary>Locations of individual overrides in column order. Omit when the compiler has no source map.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public FormSourceLocation?[]? ColumnSources { get; init; }
+}
+
+/// <summary>Text, value or selector member used to project a DropDownList items binding.</summary>
+public sealed record FormOptionProjection(string? TextMember, string? ValueMember, string? SelectorMember);
+
 /// <summary>A binding from a compiled control slot to a model member.</summary>
-public sealed record FormBinding(string TargetId, string Slot, string PropertyName, string Mode, FormSourceLocation Source);
+public sealed record FormBinding(string TargetId, string Slot, string PropertyName, string Mode, FormSourceLocation Source)
+{
+    /// <summary>Column and row-key members used by a DataGrid items binding.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public FormDataGridProjection? Grid { get; init; }
+    /// <summary>Text, value or selector member used by a DropDownList items binding.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public FormOptionProjection? Options { get; init; }
+    [JsonInclude, JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    internal HtmlBindingPlan.IntegerBounds? Integer { get; init; }
+
+    [JsonInclude, JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    internal FormCardChoice[]? Choices { get; init; }
+}
 
 /// <summary>Bindings for a named model instance placed inside the root form.</summary>
 public sealed record FormBindingPlacement(string InstanceId, string ModelMember, FormSourceLocation SelectorSource,
@@ -138,7 +170,8 @@ public sealed record FormBuildResult(IReadOnlyList<string> Inputs, FormBindings?
     internal static HtmlBindingPlan CreateBindingPlan(CompiledUiDescription description, FormBindings bindings,
         string? sourceRoot = null, GubbComponentDeclarations? componentDeclarations = null,
         Func<string, CompiledUiDescription?>? resolveComponentResource = null,
-        bool allowUnresolvedStandaloneResourceBindings = false)
+        bool allowUnresolvedStandaloneResourceBindings = false,
+        Func<string, HtmlBindingPlan.Card>? resolveCard = null, bool compiledCard = false)
     {
         ValidateLocation(bindings.Source);
         HtmlCompilationException Error(FormSourceLocation source, string message) =>
@@ -184,10 +217,10 @@ public sealed record FormBuildResult(IReadOnlyList<string> Inputs, FormBindings?
             if (placement is null) throw new InvalidDataException("Binding placements cannot be null.");
             ValidateLocation(placement.SelectorSource);
             ValidateLocation(placement.ModelSource);
-            if (!HtmlBindingPlan.IsIdentifier(placement.InstanceId) || !placementIds.Add(placement.InstanceId))
+            if (string.IsNullOrEmpty(placement.InstanceId) || !HtmlBindingPlan.IsIdentifier(placement.InstanceId) || !placementIds.Add(placement.InstanceId))
                 throw Error(placement.SelectorSource, "A binding placement must name one unique component instance.");
-            if (!HtmlBindingPlan.IsIdentifier(placement.ModelMember)) throw Error(placement.SelectorSource, "A binding placement must name one parent model property.");
-            if (!HtmlBindingPlan.IsQualifiedType(placement.ModelType)) throw Error(placement.ModelSource, "A qualified C# model type is required.");
+            if (string.IsNullOrEmpty(placement.ModelMember) || !HtmlBindingPlan.IsIdentifier(placement.ModelMember)) throw Error(placement.SelectorSource, "A binding placement must name one parent model property.");
+            if (string.IsNullOrEmpty(placement.ModelType) || !HtmlBindingPlan.IsQualifiedType(placement.ModelType)) throw Error(placement.ModelSource, "A qualified C# model type is required.");
             (int Index, CompiledNodeDefinition Node)[] reachableMatches = reachableInstances.Where(item => item.Node.Id == placement.InstanceId).ToArray();
             int globalMatches = description.Nodes.Count(node =>
                 node.Id == placement.InstanceId && (node == description.Nodes[description.RootNodeIndex] || node.IsInstanceBoundary));
@@ -208,14 +241,14 @@ public sealed record FormBuildResult(IReadOnlyList<string> Inputs, FormBindings?
             RecordComponentHostSources(scopedNodes, placement.SelectorSource);
             List<HtmlBindingPlan.Declaration> placementDeclarations = CheckDeclarations(placement.Declarations, scopedNodes, Error,
                 sourceRoot, "placement instance '" + placement.InstanceId + "'", componentDeclarations, resolveComponentResource,
-                allowUnresolvedStandaloneResourceBindings, suppliedComponentSlots);
+                allowUnresolvedStandaloneResourceBindings, suppliedComponentSlots, resolveCard, compiledCard);
             partials.Add(new HtmlBindingPlan.Partial(placement.InstanceId, placement.ModelMember, placement.ModelType,
                 ResolveSourceFile(placement.ModelSource.File, sourceRoot), placement.ModelSource.Line, placement.ModelSource.Column,
                 ResolveSourceFile(placement.SelectorSource.File, sourceRoot), placement.SelectorSource.Line, placement.SelectorSource.Column,
                 placementDeclarations));
         }
         var rootDeclarations = CheckDeclarations(bindings.Declarations, nodes, Error, sourceRoot, "form root scope", componentDeclarations,
-            resolveComponentResource, allowUnresolvedStandaloneResourceBindings, suppliedComponentSlots);
+            resolveComponentResource, allowUnresolvedStandaloneResourceBindings, suppliedComponentSlots, resolveCard, compiledCard);
         if (resolveComponentResource is not null)
             ValidateRequiredTemplateActions(description, resolveComponentResource, suppliedComponentSlots,
                 (hostIndex, message) => Error(componentHostSources.TryGetValue(hostIndex, out FormSourceLocation? source)
@@ -230,10 +263,13 @@ public sealed record FormBuildResult(IReadOnlyList<string> Inputs, FormBindings?
         Func<FormSourceLocation, string, HtmlCompilationException> error,
         string? sourceRoot, string scope, GubbComponentDeclarations? componentDeclarations,
         Func<string, CompiledUiDescription?>? resolveComponentResource,
-        bool allowUnresolvedStandaloneResourceBindings, Dictionary<int, HashSet<string>> suppliedComponentSlots)
+        bool allowUnresolvedStandaloneResourceBindings, Dictionary<int, HashSet<string>> suppliedComponentSlots,
+        Func<string, HtmlBindingPlan.Card>? resolveCard, bool compiledCard)
     {
         var declarations = new List<HtmlBindingPlan.Declaration>();
         var used = new HashSet<string>(StringComparer.Ordinal);
+        var itemsBindings = new Dictionary<string, FormBinding>();
+        var selectionBindings = new Dictionary<string, FormBinding>();
         var usedComponentProperties = new HashSet<string>(StringComparer.Ordinal);
 
         void RecordSuppliedSlot(int nodeIndex, string slot)
@@ -244,22 +280,147 @@ public sealed record FormBuildResult(IReadOnlyList<string> Inputs, FormBindings?
             slots.Add(slot);
         }
 
+        FormSourceLocation? ResolveLocation(FormSourceLocation? location)
+        {
+            if (location is null) return null;
+            ValidateLocation(location);
+            return location with { File = ResolveSourceFile(location.File, sourceRoot) };
+        }
+
         foreach (FormBinding declaration in sourceDeclarations ?? throw new InvalidDataException("Binding declarations are required."))
         {
             if (declaration is null) throw new InvalidDataException("Binding declarations cannot be null.");
             ValidateLocation(declaration.Source);
             if (string.IsNullOrWhiteSpace(declaration.TargetId)) throw error(declaration.Source, "A binding target id is required.");
-            if (!HtmlBindingPlan.IsIdentifier(declaration.PropertyName)) throw error(declaration.Source, "A binding must name one C# property.");
-            string slot = HtmlBindingPlan.CanonicalBindingSlot(declaration.Slot);
+            if (string.IsNullOrWhiteSpace(declaration.Slot))
+                throw error(declaration.Source, "A binding requires a slot.");
+            bool hostVisibility = compiledCard && declaration.Slot == CardBuildData.HostVisibilitySlot;
+            string slot = hostVisibility ? "visible" : HtmlBindingPlan.CanonicalBindingSlot(declaration.Slot);
             if (declaration.Mode is not ("one-way" or "two-way" or "default")) throw error(declaration.Source, "Binding mode must be 'one-way', 'two-way' or 'default'.");
-            if (!used.Add(declaration.TargetId + "\0" + slot)) throw error(declaration.Source, "A binding target slot is declared more than once.");
             var matches = nodes.Where(item => string.Equals(item.Node.Id, declaration.TargetId, StringComparison.Ordinal)).ToArray();
             if (matches.Length != 1) throw error(declaration.Source, $"Binding target '{declaration.TargetId}' is absent or ambiguous in the {scope}.");
             (int nodeIndex, CompiledNodeDefinition target) = matches[0];
-            CompiledPropertyValue? resourceProperty = target.Properties.SingleOrDefault(property => property.Key == "component-resource");
-            if (resourceProperty?.Value.Value is string resourceName && slot != "enabled")
+            if (string.IsNullOrEmpty(declaration.PropertyName) || !HtmlBindingPlan.IsBindingOperand(target.Kind, slot, declaration.PropertyName))
+                throw error(declaration.Source, "A binding must name one C# property.");
+            if (declaration.Grid is not null && declaration.Options is not null)
+                throw error(declaration.Source, "A binding cannot contain both DataGrid and DropDownList projection metadata.");
+            if (declaration.Options is not null && (target.Kind != "select" || slot != "items"))
+                throw error(declaration.Source, "DropDownList projection metadata is only valid on a DropDownList items binding.");
+            if (declaration.Grid is not null && (target.Kind != "datagrid" || slot != "items"))
+                throw error(declaration.Source, "DataGrid projection metadata is only valid on a DataGrid items binding.");
+            string occupiedSlot = target.Kind == "image" && slot == "source-path" ? "source" : slot;
+            if (!used.Add(declaration.TargetId + "\0" + occupiedSlot))
+                throw error(declaration.Source, "A binding target slot is declared more than once.");
+
+            if (slot == "items" && target.Kind is "select" or "datagrid")
+                itemsBindings.Add(declaration.TargetId, declaration);
+            bool isSelection = (target.Kind, slot) is ("select", "selected-item" or "selected-value")
+                or ("datagrid", "selected-item" or "selected-row-key");
+            if (isSelection && !selectionBindings.TryAdd(declaration.TargetId, declaration))
+                throw error(declaration.Source, "A control may bind only one selection slot.");
+
+            if (target.Kind == "select" && slot == "items")
             {
-                if (resolveComponentResource is null && slot != "visible")
+                FormOptionProjection options = declaration.Options
+                    ?? throw error(declaration.Source, "A DropDownList items binding requires option projection metadata.");
+                bool byMembers = options.TextMember is not null && options.SelectorMember is null;
+                bool bySelector = options is { SelectorMember: not null, TextMember: null, ValueMember: null };
+                if (!byMembers && !bySelector)
+                    throw error(declaration.Source, "A DropDownList projection requires text with optional value, or only a selector.");
+                if (options.TextMember is { } text && !HtmlBindingPlan.IsIdentifier(text) ||
+                    options.ValueMember is { } value && !HtmlBindingPlan.IsIdentifier(value) ||
+                    options.SelectorMember is { } selector && !HtmlBindingPlan.IsIdentifier(selector))
+                    throw error(declaration.Source, "DropDownList projection members must be valid C# members.");
+
+                CompiledPropertyValue? initial = target.Properties.SingleOrDefault(property => property.Key == "options");
+                if (initial?.Value.Value is not string json)
+                    throw error(declaration.Source, "A DropDownList items binding requires compiled options.");
+                using JsonDocument document = JsonDocument.Parse(json);
+                if (document.RootElement.ValueKind != JsonValueKind.Array || document.RootElement.GetArrayLength() != 0)
+                    throw error(declaration.Source, "A DropDownList with bound items requires an empty initial options array.");
+            }
+            FormDataGridProjection? projection = declaration.Grid;
+            if (target.Kind == "datagrid" && slot == "items")
+            {
+                FormDataGridProjection grid = projection
+                    ?? throw error(declaration.Source, "A DataGrid items binding requires column and row-key metadata.");
+                if (grid.ColumnsMember is null || !HtmlBindingPlan.IsIdentifier(grid.ColumnsMember) ||
+                    grid.RowKeyMember is not null && !HtmlBindingPlan.IsIdentifier(grid.RowKeyMember) ||
+                    grid.ColumnBindings is null || grid.ColumnBindings.Any(member => member is not null && !HtmlBindingPlan.IsIdentifier(member)))
+                    throw error(declaration.Source, "A DataGrid projection must name valid C# members.");
+                CompiledPropertyValue? modelProperty = target.Properties.SingleOrDefault(property => property.Key == "model");
+                if (modelProperty?.Value.Value is not string modelJson)
+                    throw error(declaration.Source, "A DataGrid items binding requires compiled column definitions.");
+                DataGridCompiledModel model = DataGridCompiledModel.Parse(modelJson);
+                if (model.Rows.Length != 0 || model.Columns.Length != grid.ColumnBindings.Length)
+                    throw error(declaration.Source, "DataGrid projection column count must match the compiled empty grid.");
+                if (grid.ColumnSources is { } sources && sources.Length != grid.ColumnBindings.Length)
+                    throw error(declaration.Source, "DataGrid source locations must match the number of columns.");
+                projection = grid with
+                {
+                    ColumnsSource = ResolveLocation(grid.ColumnsSource),
+                    ColumnSources = grid.ColumnSources?.Select(ResolveLocation).ToArray()
+                };
+            }
+            if (declaration.Choices is { } choices)
+            {
+                if (resolveCard is null || choices.Length == 0 || slot != "items" || declaration.Mode != "one-way" ||
+                    declaration.Integer is not null || !target.Properties.Any(item => item.Key == "card-selector"))
+                    throw error(declaration.Source, "Card choices require a repeated panel with one-way items.");
+
+                var cards = new List<HtmlBindingPlan.CardChoice>();
+                var models = new HashSet<string>(StringComparer.Ordinal);
+                foreach (var choice in choices)
+                {
+                    if (choice is null || string.IsNullOrWhiteSpace(choice.ResourceName))
+                        throw error(declaration.Source, "A card choice needs a resource name.");
+                    ValidateLocation(choice.Source);
+                    var card = resolveCard(choice.ResourceName);
+                    if (!models.Add(card.ModelName))
+                        throw error(choice.Source, $"A card for model '{card.ModelType}' is already declared.");
+                    cards.Add(new(card, choice.Source with { File = ResolveSourceFile(choice.Source.File, sourceRoot) }));
+                }
+
+                declarations.Add(new(declaration.TargetId, "repeat", declaration.PropertyName, "one-way",
+                    ResolveSourceFile(declaration.Source.File, sourceRoot), declaration.Source.Line, declaration.Source.Column,
+                    Choices: cards));
+                continue;
+            }
+            if (slot == "items" && target.Kind == "element" &&
+                target.Properties.FirstOrDefault(item => item.Key == "card-resource")?.Value.Value is string resource)
+            {
+                if (resolveCard is null || declaration.Mode != "one-way" || declaration.Integer is not null)
+                    throw error(declaration.Source, "A repeat needs one-way items and a compiled card on the panel.");
+                declarations.Add(new(declaration.TargetId, "repeat", declaration.PropertyName, "one-way",
+                    ResolveSourceFile(declaration.Source.File, sourceRoot), declaration.Source.Line, declaration.Source.Column,
+                    RepeatedCard: resolveCard(resource)));
+                continue;
+            }
+            if (declaration.Integer is { } range)
+            {
+                if (slot != "value" || target.Kind != "textbox" || range.Minimum > range.Maximum ||
+                    target.Properties.Any(property => property.Key is "max-length" or "is-password" ||
+                        property.Key == "text" && property.Value.Value is not ""))
+                    throw error(declaration.Source, "Invalid integer binding or bounds for this TextBox.");
+            }
+            if (slot.StartsWith("class.", StringComparison.Ordinal))
+            {
+                string token = slot["class.".Length..];
+                if (declaration.Mode != "one-way")
+                    throw error(declaration.Source, "A class binding must be one-way.");
+                if (HtmlBindingPlan.ClassBindingError(token, string.Join(" ", target.Classes)) is { } problem)
+                    throw error(declaration.Source, problem);
+                declarations.Add(new(declaration.TargetId, "class", declaration.PropertyName, "one-way",
+                    ResolveSourceFile(declaration.Source.File, sourceRoot), declaration.Source.Line, declaration.Source.Column,
+                    ClassToken: token));
+                continue;
+            }
+            string resolvedMode = declaration.Mode;
+            CompiledPropertyValue? resourceProperty = target.Properties.SingleOrDefault(property => property.Key == "component-resource");
+            bool hostProperty = hostVisibility || slot == "enabled";
+            if (!hostProperty && resourceProperty?.Value.Value is string resourceName)
+            {
+                if (resolveComponentResource is null && (slot != "visible" || declaration.Mode != "one-way"))
                 {
                     if (!allowUnresolvedStandaloneResourceBindings)
                         throw error(declaration.Source, "Binding a standalone compiled component requires the build-time component resource resolver.");
@@ -284,12 +445,16 @@ public sealed record FormBuildResult(IReadOnlyList<string> Inputs, FormBindings?
                     }
                     if (slot != "visible")
                         throw error(declaration.Source, $"Compiled component resource '{resourceName}': {exportError}");
+
+                    // Without an export named Visible the binding controls the host itself.
+                    if (resolvedMode == "default")
+                        resolvedMode = "one-way";
                 }
             }
-            if (declaration.Mode == "default")
+            if (resolvedMode == "default")
                 throw error(declaration.Source, "Mode 'default' is only valid for a binding to a compiled component resource.");
             string kind = target.Kind;
-            if (kind == "component" && slot != "enabled")
+            if (!hostProperty && kind == "component")
             {
                 if (componentDeclarations is null)
                     throw error(declaration.Source, "Library component property bindings require component declarations.");
@@ -316,20 +481,36 @@ public sealed record FormBuildResult(IReadOnlyList<string> Inputs, FormBindings?
             bool bindsElementVisibility = slot == "visible" && (kind == "component" || resourceProperty is not null);
             bool bindsElementProperty = kind == "component" && slot == "enabled";
             string bindingKind = bindsElementProperty || bindsElementVisibility ? "element" : kind;
-            if (!HtmlBindingPlan.TryResolveTargetKind(slot, bindingKind, declaration.Mode, out string targetKind))
+            if (!HtmlBindingPlan.TryResolveTargetKind(slot, bindingKind, resolvedMode, out string targetKind))
                 throw error(declaration.Source, $"Binding slot '{slot}' is not supported for control kind '{kind}' and mode '{declaration.Mode}'.");
-            if (targetKind is "dropdown-items" or "dropdown-selection-item" or "dropdown-selection-value")
-                throw error(declaration.Source, "DropDownList bindings require option projection metadata from the built-in HTML or XAML compiler.");
-            if (targetKind is "datagrid-items" or "datagrid-selection-item" or "datagrid-selection-row-key")
-                throw error(declaration.Source, "DataGrid bindings require column and row-key metadata from the built-in HTML or XAML compiler.");
             if (targetKind is "listbox-items" or "listbox-selection" or "template-item")
                 throw error(declaration.Source, "Compiled template bindings require template field metadata from the built-in HTML compiler.");
+            if (targetKind is "image-source" or "image-path" && target.Properties.Count != 0)
+                throw error(declaration.Source, "An Image with a fixed source cannot also bind its source.");
+            if (declaration.Integer is not null)
+                targetKind = "integer";
             if (targetKind == "button-command" && target.Events.Any(static binding => binding.EventKey == "Click"))
                 throw error(declaration.Source, "A Button cannot declare both a Click handler and a bound command.");
             if (targetKind == "label" && target.Content.Any(content => content is CompiledContent.Node))
                 throw error(declaration.Source, "A bound label cannot contain child-node content.");
             declarations.Add(new HtmlBindingPlan.Declaration(declaration.TargetId, targetKind, declaration.PropertyName,
-                declaration.Mode, ResolveSourceFile(declaration.Source.File, sourceRoot), declaration.Source.Line, declaration.Source.Column));
+                resolvedMode, ResolveSourceFile(declaration.Source.File, sourceRoot), declaration.Source.Line,
+                declaration.Source.Column, Options: declaration.Options, Grid: projection, Integer: declaration.Integer));
+        }
+        foreach (var selectionEntry in selectionBindings)
+        {
+            string targetId = selectionEntry.Key;
+            FormBinding selection = selectionEntry.Value;
+            if (!itemsBindings.TryGetValue(targetId, out FormBinding? items))
+                throw error(selection.Source, $"Control '{targetId}' selection bindings require one items binding in the same scope.");
+            if (selection.Slot == "selected-row-key" && items.Grid?.RowKeyMember is null)
+                throw error(selection.Source, $"DataGrid '{targetId}' selected-row-key requires a row-key member on its items binding.");
+        }
+        foreach (var (_, node) in nodes)
+        {
+            if (node.Properties.Any(property => property.Key is "card-resource" or "card-selector") &&
+                !used.Contains(node.Id + "\0items"))
+                throw new InvalidDataException($"Panel '{node.Id}' has a compiled card without an items binding.");
         }
         return declarations;
     }
@@ -407,10 +588,46 @@ public sealed record FormBuildResult(IReadOnlyList<string> Inputs, FormBindings?
         if (declarations.ValueKind != JsonValueKind.Array) throw new InvalidDataException("Binding declarations must be an array.");
         foreach (JsonElement declaration in declarations.EnumerateArray())
         {
-            CheckObject(declaration, ["targetId", "slot", "propertyName", "mode", "source"], []);
+            CheckObject(declaration, ["targetId", "slot", "propertyName", "mode", "source"], ["grid", "options"]);
             foreach (string name in new[] { "targetId", "slot", "propertyName", "mode" }) CheckString(declaration, name);
             CheckLocation(declaration.GetProperty("source"));
+            if (declaration.TryGetProperty("grid", out JsonElement grid))
+                CheckGridProjection(grid);
+            if (declaration.TryGetProperty("options", out JsonElement options))
+                CheckOptionProjection(options);
         }
+    }
+
+    private static void CheckOptionProjection(JsonElement options)
+    {
+        CheckObject(options, [], ["textMember", "valueMember", "selectorMember"]);
+        foreach (string name in new[] { "textMember", "valueMember", "selectorMember" })
+            if (options.TryGetProperty(name, out JsonElement member) && member.ValueKind is not (JsonValueKind.String or JsonValueKind.Null))
+                throw new InvalidDataException("DropDownList projection members must be strings or null.");
+    }
+
+    private static void CheckGridProjection(JsonElement grid)
+    {
+        CheckObject(grid, ["columnsMember", "columnBindings"], ["rowKeyMember", "columnsSource", "columnSources"]);
+        CheckString(grid, "columnsMember");
+        if (grid.TryGetProperty("columnsSource", out JsonElement source) && source.ValueKind != JsonValueKind.Null)
+            CheckLocation(source);
+        if (grid.TryGetProperty("columnSources", out JsonElement locations) && locations.ValueKind != JsonValueKind.Null)
+        {
+            if (locations.ValueKind != JsonValueKind.Array)
+                throw new InvalidDataException("DataGrid column locations must be an array.");
+            foreach (JsonElement location in locations.EnumerateArray())
+                if (location.ValueKind != JsonValueKind.Null)
+                    CheckLocation(location);
+        }
+        if (grid.TryGetProperty("rowKeyMember", out JsonElement rowKey) && rowKey.ValueKind is not (JsonValueKind.String or JsonValueKind.Null))
+            throw new InvalidDataException("DataGrid row-key member must be a string or null.");
+        JsonElement bindings = grid.GetProperty("columnBindings");
+        if (bindings.ValueKind != JsonValueKind.Array)
+            throw new InvalidDataException("DataGrid column bindings must be an array.");
+        foreach (JsonElement binding in bindings.EnumerateArray())
+            if (binding.ValueKind is not (JsonValueKind.String or JsonValueKind.Null))
+                throw new InvalidDataException("DataGrid column bindings must contain strings or null entries.");
     }
 
     private static void CheckPlacements(JsonElement placements)

@@ -7,16 +7,16 @@
   }
 </style>
 <div id="layout">
-  <div class="scope" data-gubb-instance="true">
+  <div class="scope" gubb-instance="true">
     <p>First scope <span>keeps ordered inline text</span></p>
     <input id="shared-slider" class="numeric" type="range" value="150" disabled>
     <progress id="shared-progress" class="numeric" value="150" max="100"></progress>
-    <button id="shared-action" class="numeric" onclick="designer-noop">First action</button>
+    <button id="shared-action" class="numeric" on-click="designer-noop">First action</button>
   </div>
-  <div class="scope" data-gubb-instance="true">
+  <div class="scope" gubb-instance="true">
     <p>Second scope <span>keeps its own text</span></p>
     <input id="shared-slider" class="numeric" type="range" value="-2147483648">
     <progress id="shared-progress" class="numeric" value="2147483647" max="100"></progress>
-    <button id="shared-action" class="numeric" onclick="designer-noop">Second action</button>
+    <button id="shared-action" class="numeric" on-click="designer-noop">Second action</button>
   </div>
 </div>

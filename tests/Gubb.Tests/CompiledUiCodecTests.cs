@@ -72,6 +72,35 @@ public sealed class CompiledUiCodecTests
     }
 
     [Test]
+    public void A_panel_cannot_request_both_a_fixed_card_and_a_selector()
+    {
+        var tree = new CompiledUiDescription([
+            new("element", "root", "div", content: [CompiledContent.Child(1)]),
+            new("element", "feed", "div", properties: [
+                new("card-selector", CompiledValue.From(true)),
+                new("card-resource", CompiledValue.From("Line.gubb"))])
+        ], []);
+        var error = Assert.Throws<InvalidDataException>(() => CompiledUiCodec.Write(Stream.Null, tree))!;
+        Assert.That(error.Message, Does.Contain("repeat"));
+    }
+
+    [Test]
+    public void Runtime_skips_framed_binding_data_and_rejects_a_false_length()
+    {
+        byte[] card = [.. Minimal, 2, 0, 0, 0, 0xff, 0xfe];
+        card[6] = 1;
+        CompiledUiDescription view = CompiledUiCodec.Read(new MemoryStream(card));
+        using var output = new MemoryStream();
+        CompiledUiCodec.Write(output, view);
+        Assert.That(output.ToArray(), Is.EqualTo(Minimal));
+
+        card[Minimal.Length] = 3;
+        Assert.Throws<InvalidDataException>(() => CompiledUiCodec.Read(new MemoryStream(card)));
+        card[Minimal.Length] = 1;
+        Assert.Throws<InvalidDataException>(() => CompiledUiCodec.Read(new MemoryStream(card)));
+    }
+
+    [Test]
     public void Reader_refuses_schema3()
     {
         var previousSchema = (byte[])Minimal.Clone();
@@ -131,7 +160,7 @@ public sealed class CompiledUiCodecTests
     {
         var bytes = (byte[])Minimal.Clone();
         if (mutation == 0) bytes[0] = 0;
-        else if (mutation == 6) bytes[6] = 1;
+        else if (mutation == 6) bytes[6] = 2;
         else bytes = [.. bytes, 0];
         var error = Assert.Throws<InvalidDataException>(() => CompiledUiCodec.Read(new MemoryStream(bytes)));
         Assert.That(error!.Message, Is.EqualTo(expectedMessage));

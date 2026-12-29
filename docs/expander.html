@@ -126,11 +126,11 @@
 <h2>Start with the section closed</h2>
 <p>Place this in a <a href="layout.html">form column</a>. Leave the height automatic so the next control moves down when the section opens.</p>
 <pre><code class="language-html">&lt;div&gt;
-  &lt;div id="advanced" class="advanced" data-gubb-expander="true"
-       data-gubb-caption="Advanced" data-gubb-is-expanded="false"&gt;
+  &lt;gubb-expander id="advanced" class="advanced"
+       caption="Advanced" is-expanded="false"&gt;
     &lt;label for="options"&gt;Extra build options&lt;/label&gt;
     &lt;input id="options" type="text"&gt;
-  &lt;/div&gt;
+  &lt;/gubb-expander&gt;
   &lt;label id="summary"&gt;Options hidden&lt;/label&gt;
 &lt;/div&gt;</code></pre>
 <pre><code class="language-css">.advanced { display: block; width: 320px; }
@@ -152,7 +152,7 @@ root.AddChild(advanced);</code></pre>
 
 <h2>Related reading</h2>
 <p>See the <a href="https://github.com/tomp502/Gubb/blob/main/samples/Shared/CombinedThemes/CustomCombined.html">Control Gallery markup</a> or use a <a href="group-box.html">GroupBox</a> for an always-visible section. See the <a href="api/Gubb.Controls.Expander.html">Expander API</a> for member details.</p>
-    <section aria-labelledby="gallery-source-heading"><h2 id="gallery-source-heading">In the Gallery</h2><p>The Expander reveals its optional build settings.</p><details><summary>View Gallery HTML and C# example</summary><pre><code class="language-html" data-example="expander.html">&lt;div id=&quot;gallery-expander&quot; data-gubb-expander=&quot;true&quot; data-gubb-caption=&quot;Advanced&quot;&gt;
+    <section aria-labelledby="gallery-source-heading"><h2 id="gallery-source-heading">In the Gallery</h2><p>The Expander reveals its optional build settings.</p><details><summary>View Gallery HTML and C# example</summary><pre><code class="language-html" data-example="expander.html">&lt;gubb-expander id=&quot;gallery-expander&quot; caption=&quot;Advanced&quot;&gt;
   &lt;label id=&quot;gallery-expander-label&quot; class=&quot;combined-gallery-caption&quot;&gt;Additional settings&lt;/label&gt;
   &lt;div class=&quot;combined-expander-options&quot;&gt;
     &lt;div class=&quot;combined-expander-setting&quot;&gt;
@@ -164,7 +164,7 @@ root.AddChild(advanced);</code></pre>
       &lt;input id=&quot;gallery-expander-verify&quot; type=&quot;checkbox&quot;&gt;
     &lt;/div&gt;
   &lt;/div&gt;
-&lt;/div&gt;</code></pre><pre><code class="language-csharp" data-example="expander.usage">internal static void Expander(GalleryControls controls)
+&lt;/gubb-expander&gt;</code></pre><pre><code class="language-csharp" data-example="expander.usage">internal static void Expander(GalleryControls controls)
 {
     controls.GalleryExpander.IsExpanded = true;
 }</code></pre></details><p>The same Gallery control has authoring examples in <a href="https://github.com/tomp502/Gubb/blob/main/samples/Shared/CombinedThemes/Expander.xaml">Expander.xaml</a> and the <a href="https://github.com/tomp502/Gubb/blob/main/samples/Shared/CombinedThemes/Expander.ui">Expander.ui Qt Designer subset form</a>.</p></section>

@@ -123,19 +123,19 @@
 <p class="lede">Use <code>Gubb.Ui.ScrollViewport</code> when the scroll bar needs its own place in the layout. For a bar already attached to a panel, use <a href="scroll-panel.html">ScrollPanel</a>.</p>
 
 <h2>Link the bar to the clipped element</h2>
-<p>The bar can come first. Set <code>data-gubb-viewport</code> to the viewport’s ID. Keep the fixed-width wrapper separate from the block that clips its child.</p>
+<p>The bar can come first. Set <code>viewport</code> to the viewport’s ID. Keep the fixed-width wrapper separate from the block that clips its child.</p>
 <pre><code class="language-html">&lt;div style="display:flex;gap:4px;height:160px"&gt;
-  &lt;div data-gubb-scrollbar="true" data-gubb-viewport="log"
-       data-gubb-orientation="vertical" style="width:14px;min-width:14px;height:160px" id="bar"&gt;&lt;/div&gt;
+  &lt;gubb-scroll-bar viewport="log"
+       orientation="vertical" style="width:14px;min-width:14px;height:160px" id="bar"&gt;&lt;/gubb-scroll-bar&gt;
   &lt;div style="display:block;width:280px;min-width:280px;height:160px"&gt;
-    &lt;div id="log" data-gubb-scrollviewport="true"
+    &lt;gubb-scroll-viewport id="log"
          style="display:block;width:auto;height:160px;overflow-y:auto;overflow-x:auto"&gt;
       &lt;div style="display:block;width:auto;height:auto"&gt;
         &lt;div style="display:block;width:360px;height:360px"&gt;
           &lt;label id="log-line" style="display:block"&gt;Build log&lt;/label&gt;
         &lt;/div&gt;
       &lt;/div&gt;
-    &lt;/div&gt;
+    &lt;/gubb-scroll-viewport&gt;
   &lt;/div&gt;
 &lt;/div&gt;</code></pre>
 <p>The viewport needs one direct block child with auto height. Put the fixed document dimensions on a nested block and make labels block-level; replace these with your log entries. This 360px document in a 280px by 160px viewport has an 80px horizontal range and a 200px vertical range.</p>

@@ -161,22 +161,22 @@ internal static class CompiledControlConstructionData
     internal sealed record ScrollBar(ScrollViewport Viewport, ScrollBarOrientation Orientation);
 }
 
-/// <summary>Describes a component factory, parameter defaults and shared form style sheets.</summary>
+/// <summary>Describes a component factory, parameter defaults and optional component style sheets.</summary>
 public sealed class CompiledComponentRegistration
 {
     /// <summary>Gets the component key used by compiled component references.</summary>
     public string Key { get; }
     /// <summary>Gets the factory that creates a fresh component tree.</summary>
     public Func<UiElement> Factory { get; }
-    /// <summary>Gets style sheets added to the form before its author sheet when this component is registered.</summary>
+    /// <summary>Gets shared style sheets attached to each component produced by this registration.</summary>
     public IReadOnlyList<StyleSheet> DefaultStyleSheets { get; }
     internal IReadOnlyDictionary<string, string> ParameterDefaults { get; }
-    internal Func<IReadOnlyDictionary<string, string>, UiElement>? ParameterizedFactory { get; }
+    internal Func<IReadOnlyDictionary<string, string>, bool, UiElement>? ParameterizedFactory { get; }
 
     /// <summary>Registers a component factory without string parameters.</summary>
     /// <param name="key">A dotted lowercase key such as <c>example.search-field</c>.</param>
     /// <param name="factory">Creates a new component root for each instance.</param>
-    /// <param name="defaultStyleSheets">Style sheets added to the form before its author sheet; defaults to none.</param>
+    /// <param name="defaultStyleSheets">Shared style sheets attached to each factory result; defaults to none.</param>
     /// <exception cref="ArgumentException">The key is invalid or a style sheet is null.</exception>
     /// <exception cref="ArgumentNullException"><paramref name="factory"/> is null.</exception>
     public CompiledComponentRegistration(string key, Func<UiElement> factory, IReadOnlyList<StyleSheet>? defaultStyleSheets = null)
@@ -193,11 +193,19 @@ public sealed class CompiledComponentRegistration
     /// <param name="key">A dotted lowercase component key.</param>
     /// <param name="parameterDefaults">The defaults for declared component parameters.</param>
     /// <param name="factory">Creates a fresh component root from the resolved parameter map.</param>
-    /// <param name="defaultStyleSheets">Style sheets added to the form before its author sheet; defaults to none.</param>
+    /// <param name="defaultStyleSheets">Shared style sheets attached to each factory result; defaults to none.</param>
     /// <exception cref="ArgumentException">The key, parameter map or style sheets are invalid.</exception>
     /// <exception cref="ArgumentNullException"><paramref name="parameterDefaults"/> or <paramref name="factory"/> is null.</exception>
     public CompiledComponentRegistration(string key, IReadOnlyDictionary<string, string> parameterDefaults,
         Func<IReadOnlyDictionary<string, string>, UiElement> factory, IReadOnlyList<StyleSheet>? defaultStyleSheets = null)
+        : this(key, parameterDefaults, defaultStyleSheets, (parameters, _) => factory(parameters))
+    {
+        ArgumentNullException.ThrowIfNull(factory);
+    }
+
+    // A passive preview needs its content destination in place before the loader captures the tree.
+    internal CompiledComponentRegistration(string key, IReadOnlyDictionary<string, string> parameterDefaults,
+        IReadOnlyList<StyleSheet>? defaultStyleSheets, Func<IReadOnlyDictionary<string, string>, bool, UiElement> factory)
     {
         if (!IsValidKey(key)) throw new ArgumentException("A component key must be a namespaced lowercase key such as 'example.search-field'.", nameof(key));
         ArgumentNullException.ThrowIfNull(parameterDefaults);
@@ -205,7 +213,7 @@ public sealed class CompiledComponentRegistration
         Key = key;
         ParameterDefaults = CompiledComponentParameters.CopyAndValidate(parameterDefaults);
         ParameterizedFactory = factory;
-        Factory = () => factory(CompiledComponentParameters.CopyAndValidate(ParameterDefaults));
+        Factory = () => factory(CompiledComponentParameters.CopyAndValidate(ParameterDefaults), false);
         DefaultStyleSheets = Array.AsReadOnly(defaultStyleSheets?.ToArray() ?? []);
         if (DefaultStyleSheets.Any(sheet => sheet is null)) throw new ArgumentException("Component default style sheets cannot contain null.", nameof(defaultStyleSheets));
     }
@@ -914,7 +922,19 @@ public sealed class CompiledUiRegistry
     }
 
     private readonly Dictionary<string, CompiledUiTemplate> _templates = new(StringComparer.Ordinal);
-    private readonly Dictionary<string, CompiledUiTemplate> _templateResources = new(StringComparer.Ordinal);
+    private Dictionary<string, CompiledUiTemplate> _templateResources = new(StringComparer.Ordinal);
+
+    internal Dictionary<string, CompiledUiDescription> CardResources { get; private set; } = new(StringComparer.Ordinal);
+
+    // Embedded names belong to one assembly. Share the caller's factories and declarations,
+    // but keep newly resolved resources out of the registry used by other views.
+    internal CompiledUiRegistry ForEmbeddedView()
+    {
+        var view = (CompiledUiRegistry)MemberwiseClone();
+        view._templateResources = new(StringComparer.Ordinal);
+        view.CardResources = new(StringComparer.Ordinal);
+        return view;
+    }
 
     internal IReadOnlyDictionary<string, CompiledUiTemplate> Templates => _templates;
     internal IReadOnlyDictionary<string, CompiledUiTemplate> TemplateResources => _templateResources;
@@ -1080,6 +1100,11 @@ public sealed class CompiledUiRegistry
         registry.RegisterProperty("element", "authored-menu-layout", CompiledValueKind.String,
             static (element, value) => ((UiElement)element).AuthoredMenuLayoutRole = (string)value.Value!,
             static value => value.Kind == CompiledValueKind.String && value.Value is string role && role is "bar" or "item");
+        registry.RegisterProperty("element", "card-resource", CompiledValueKind.String,
+            static (_, _) => { },
+            static value => value.Value is string name && !string.IsNullOrWhiteSpace(name));
+        registry.RegisterProperty("element", "card-selector", CompiledValueKind.Boolean,
+            static (_, _) => { }, static value => value.Value is true);
         registry.RegisterProperty("element", "item-template-resource", CompiledValueKind.String,
             static (_, _) => { },
             static value => value.Kind == CompiledValueKind.String && value.Value is string resourceName && !string.IsNullOrWhiteSpace(resourceName));

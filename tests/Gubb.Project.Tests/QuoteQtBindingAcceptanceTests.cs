@@ -35,8 +35,8 @@ public sealed class QuoteQtBindingAcceptanceTests
         _validation = _prepared.Instance.Find<Label>("validation")!;
         Type modelType = _assembly.GetType("Gubb.QuoteForm.Mvvm.QuoteViewModel", throwOnError: true)!;
         _model = Activator.CreateInstance(modelType, nonPublic: true)!;
-        Type bindingsType = _assembly.GetType("Gubb.QuoteForm.Qt.QuoteFormBindings", throwOnError: true)!;
-        MethodInfo attach = bindingsType.GetMethod("Attach", BindingFlags.Static | BindingFlags.NonPublic,
+        Type bindingsType = _assembly.GetType("Gubb.QuoteForm.Qt.QuoteFormView", throwOnError: true)!;
+        MethodInfo attach = bindingsType.GetMethod("Bind", BindingFlags.Static | BindingFlags.NonPublic,
             binder: null, types: [typeof(UiInstance), modelType], modifiers: null)!;
         _bindings = (IDisposable)attach.Invoke(null, [_prepared.Instance, _model])!;
     }

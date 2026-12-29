@@ -214,7 +214,7 @@ public sealed class CssAndPartialSourceConformanceTests
     public void Relative_pngs_are_embedded_once_for_root_and_partial_icons_before_loading()
     {
         using var project = new TemporaryProject();
-        const string html = "<div><img id=\"image\" src=\"../assets/pixel.png\"><button id=\"root-button\" type=\"button\"><img src=\"../assets/pixel.png\" alt=\"\">Root</button><div id=\"card\" data-gubb-include=\"../parts/card.html\"></div></div>";
+        const string html = "<div><img id=\"image\" src=\"../assets/pixel.png\"><button id=\"root-button\" type=\"button\"><img src=\"../assets/pixel.png\" alt=\"\">Root</button><div id=\"card\" gubb-include=\"../parts/card.html\"></div></div>";
         string htmlPath = project.Write("forms/page.html", html);
         const string partial = "<div><button id=\"partial-button\" type=\"button\"><img src=\"../assets/pixel.png\" alt=\"\">Partial button</button><label id=\"partial-label\"><img src=\"../assets/pixel.png\" alt=\"\">Partial label</label></div>";
         string partialPath = project.Write("parts/card.html", partial);
@@ -318,14 +318,14 @@ public sealed class CssAndPartialSourceConformanceTests
     {
         using var project = new TemporaryProject();
         project.Write("address.html", """
-            <div data-gubb-model="Samples.Address">
-              <input id="postcode" type="text" data-gubb-bind-value="Postcode">
+            <div gubb-model="Samples.Address">
+              <input id="postcode" type="text" bind-value="Postcode">
             </div>
             """);
         const string source = """
-            <div id="form" data-gubb-model="Samples.Order">
-              <div id="shipping" data-gubb-include="address.html" data-gubb-bind-model="Shipping"></div>
-              <div id="billing" data-gubb-include="address.html" data-gubb-bind-model="Billing"></div>
+            <div id="form" gubb-model="Samples.Order">
+              <div id="shipping" gubb-include="address.html" gubb-bind-model="Shipping"></div>
+              <div id="billing" gubb-include="address.html" gubb-bind-model="Billing"></div>
             </div>
             """;
         string path = project.Write("order.html", source);
@@ -351,7 +351,7 @@ public sealed class CssAndPartialSourceConformanceTests
     public void Nested_partial_placements_keep_caller_identity_and_partial_source_locations()
     {
         using var project = new TemporaryProject();
-        const string source = "<div><section><div id=\"mount\" data-gubb-include=\"../parts/card.html\"></div></section></div>";
+        const string source = "<div><section><div id=\"mount\" gubb-include=\"../parts/card.html\"></div></section></div>";
         string htmlPath = project.Write("forms/page.html", source);
         string partialPath = project.Write("parts/card.html", "<div><span id=\"caption\">Card</span></div>");
         var result = CompileRelative(htmlPath, project.Root);
@@ -371,9 +371,9 @@ public sealed class CssAndPartialSourceConformanceTests
     public void Reusing_a_filebrowser_partial_twice_reports_the_second_include_site()
     {
         using var project = new TemporaryProject();
-        const string source = "<div>\n  <div id=\"first\" data-gubb-include=\"../parts/browser.html\"></div>\n  <div id=\"second\" data-gubb-include=\"../parts/browser.html\"></div>\n</div>";
+        const string source = "<div>\n  <div id=\"first\" gubb-include=\"../parts/browser.html\"></div>\n  <div id=\"second\" gubb-include=\"../parts/browser.html\"></div>\n</div>";
         string htmlPath = project.Write("forms/page.html", source);
-        project.Write("parts/browser.html", "<div><div id=\"files\" data-gubb-filebrowser=\"true\"></div></div>");
+        project.Write("parts/browser.html", "<div><gubb-file-browser id=\"files\"></gubb-file-browser></div>");
 
         HtmlCompilationException error = Assert.Throws<HtmlCompilationException>(() => CompileRelative(htmlPath, project.Root))!;
 
@@ -390,7 +390,7 @@ public sealed class CssAndPartialSourceConformanceTests
     public void Partial_placement_ids_must_be_unique()
     {
         using var project = new TemporaryProject();
-        const string source = "<div><div id=\"same\" data-gubb-include=\"part.html\"></div><div id=\"same\" data-gubb-include=\"part.html\"></div></div>";
+        const string source = "<div><div id=\"same\" gubb-include=\"part.html\"></div><div id=\"same\" gubb-include=\"part.html\"></div></div>";
         string htmlPath = project.Write("page.html", source);
         project.Write("part.html", "<div></div>");
         var error = Assert.Throws<HtmlCompilationException>(() => CompileRelative(htmlPath, project.Root));
@@ -402,16 +402,16 @@ public sealed class CssAndPartialSourceConformanceTests
     {
         using var project = new TemporaryProject();
         string htmlPath = project.Write("forms/page.html", """
-            <div id="form" data-gubb-model="Samples.FormModel">
-              <div id="shipping" data-gubb-include="../parts/address.html" data-gubb-bind-model="ShippingAddress"></div>
-              <div id="billing" data-gubb-include="../parts/address.html" data-gubb-bind-model="BillingAddress"></div>
-              <div id="manual" data-gubb-include="../parts/address.html"></div>
+            <div id="form" gubb-model="Samples.FormModel">
+              <div id="shipping" gubb-include="../parts/address.html" gubb-bind-model="ShippingAddress"></div>
+              <div id="billing" gubb-include="../parts/address.html" gubb-bind-model="BillingAddress"></div>
+              <div id="manual" gubb-include="../parts/address.html"></div>
             </div>
             """);
         string partialPath = project.Write("parts/address.html", """
-            <div data-gubb-model="Samples.AddressModel">
-              <label id="city" data-gubb-bind-text="City">City</label>
-              <input id="street" type="text" data-gubb-bind-value="Street" data-gubb-bind-mode="two-way" />
+            <div gubb-model="Samples.AddressModel">
+              <label id="city" bind-text="City">City</label>
+              <input id="street" type="text" bind-value.two-way="Street" />
             </div>
             """);
         HtmlBindingPlan? plan = null;
@@ -440,17 +440,17 @@ public sealed class CssAndPartialSourceConformanceTests
         Assert.That(noMapResult.Description.SourceMap, Is.Null);
         Assert.That(withoutMap!.Partials.Select(item => (item.RootId, item.SelectorFile, item.SelectorLine, item.SelectorColumn)),
             Is.EqualTo(plan.Partials.Select(item => (item.RootId, item.SelectorFile, item.SelectorLine, item.SelectorColumn))));
-        Assert.That(withoutMap.GenerateCSharp("Example.__GubbNearestInstance"), Does.Contain("__GubbNearestInstance2"));
+        Assert.That(withoutMap.GenerateCSharp("Example.__GubbEnsureBindingScope"), Does.Contain("__GubbEnsureBindingScope2"));
     }
 
-    [TestCase("<div id=\"form\"><div id=\"shipping\" data-gubb-include=\"part.html\" data-gubb-bind-model=\"Address\"></div></div>", "HTML binding declarations require data-gubb-model on the form root.")]
-    [TestCase("<div id=\"form\" data-gubb-model=\"Samples.FormModel\"><div id=\"shipping\" data-gubb-include=\"part.html\" data-gubb-bind-model=\"Address.City\"></div></div>", "data-gubb-bind-model must name one parent model property.")]
-    [TestCase("<div id=\"form\" data-gubb-model=\"Samples.FormModel\"><div id=\"shipping\" data-gubb-include=\"part.html\" data-gubb-bind-model=\"Address\"></div></div>", "An opted-in partial must declare data-gubb-model on its root.")]
+    [TestCase("<div id=\"form\"><div id=\"shipping\" gubb-include=\"part.html\" gubb-bind-model=\"Address\"></div></div>", "HTML binding declarations require gubb-model on the form root.")]
+    [TestCase("<div id=\"form\" gubb-model=\"Samples.FormModel\"><div id=\"shipping\" gubb-include=\"part.html\" gubb-bind-model=\"Address.City\"></div></div>", "gubb-bind-model must name one parent model property.")]
+    [TestCase("<div id=\"form\" gubb-model=\"Samples.FormModel\"><div id=\"shipping\" gubb-include=\"part.html\" gubb-bind-model=\"Address\"></div></div>", "An opted-in partial must declare gubb-model on its root.")]
     public void Malformed_partial_binding_scopes_fail_at_the_include_selector(string html, string message)
     {
         using var project = new TemporaryProject();
         string htmlPath = project.Write("page.html", html);
-        project.Write("part.html", "<div><input id=\"city\" type=\"text\" data-gubb-bind-value=\"City\" /></div>");
+        project.Write("part.html", "<div><input id=\"city\" type=\"text\" bind-value=\"City\" /></div>");
         var error = Assert.Throws<HtmlCompilationException>(() => CompileRelative(htmlPath, project.Root));
         Assert.That(error!.Message, Does.Contain(message));
         Assert.That(error.File, Is.EqualTo(htmlPath));
@@ -460,8 +460,8 @@ public sealed class CssAndPartialSourceConformanceTests
     public void Opted_in_partial_rejects_nested_instances_before_lowering_bindings()
     {
         using var project = new TemporaryProject();
-        string htmlPath = project.Write("page.html", "<div id=\"form\" data-gubb-model=\"Samples.FormModel\"><div id=\"shipping\" data-gubb-include=\"part.html\" data-gubb-bind-model=\"Address\"></div></div>");
-        project.Write("part.html", "<div data-gubb-model=\"Samples.AddressModel\"><section data-gubb-instance=\"true\"><input id=\"city\" type=\"text\" data-gubb-bind-value=\"City\" /></section></div>");
+        string htmlPath = project.Write("page.html", "<div id=\"form\" gubb-model=\"Samples.FormModel\"><div id=\"shipping\" gubb-include=\"part.html\" gubb-bind-model=\"Address\"></div></div>");
+        project.Write("part.html", "<div gubb-model=\"Samples.AddressModel\"><section gubb-instance=\"true\"><input id=\"city\" type=\"text\" bind-value=\"City\" /></section></div>");
         var error = Assert.Throws<HtmlCompilationException>(() => CompileRelative(htmlPath, project.Root));
         Assert.That(error!.Message, Does.Contain("cannot contain a nested UiInstance scope"));
     }
@@ -470,21 +470,57 @@ public sealed class CssAndPartialSourceConformanceTests
     public void Opted_in_partial_must_be_a_direct_child_scope_of_the_form()
     {
         using var project = new TemporaryProject();
-        string htmlPath = project.Write("page.html", "<div id=\"form\" data-gubb-model=\"Samples.FormModel\"><section data-gubb-instance=\"true\"><div id=\"shipping\" data-gubb-include=\"part.html\" data-gubb-bind-model=\"Address\"></div></section></div>");
-        project.Write("part.html", "<div data-gubb-model=\"Samples.AddressModel\"><label id=\"city\" data-gubb-bind-text=\"City\">City</label></div>");
+        string htmlPath = project.Write("page.html", "<div id=\"form\" gubb-model=\"Samples.FormModel\"><section gubb-instance=\"true\"><div id=\"shipping\" gubb-include=\"part.html\" gubb-bind-model=\"Address\"></div></section></div>");
+        project.Write("part.html", "<div gubb-model=\"Samples.AddressModel\"><label id=\"city\" bind-text=\"City\">City</label></div>");
         var error = Assert.Throws<HtmlCompilationException>(() => CompileRelative(htmlPath, project.Root));
         Assert.That(error!.Message, Does.Contain("must be a direct child scope"));
         Assert.That(error.File, Is.EqualTo(htmlPath));
     }
 
     [Test]
+    public void Unknown_named_element_points_to_the_included_file()
+    {
+        using var project = new TemporaryProject();
+        string page = project.Write("page.html", """
+            <div>
+              <div id="shipping" gubb-include="Address.html"></div>
+              <div id="billing" gubb-include="Address.html"></div>
+            </div>
+            """);
+        string address = project.Write("Address.html", "<div>\n\n\n\n    <shop-missing></shop-missing>\n</div>");
+
+        var error = Assert.Throws<HtmlCompilationException>(() => CompileRelative(page, project.Root))!;
+        Assert.That((error.File, error.Line, error.Column), Is.EqualTo((address, 5, 5)));
+        Assert.That(error.Message, Does.Contain("shop-missing"));
+    }
+
+    [Test]
     public void Missing_partial_reports_the_requested_reference_and_path()
     {
         using var project = new TemporaryProject();
-        string htmlPath = project.Write("page.html", "<div><div id=\"mount\" data-gubb-include=\"missing.html\"></div></div>");
+        string htmlPath = project.Write("page.html", "<div><div id=\"mount\" gubb-include=\"missing.html\"></div></div>");
         var error = Assert.Throws<HtmlCompilationException>(() => CompileRelative(htmlPath, project.Root));
         Assert.That(error!.Message, Does.Contain("missing.html"));
         Assert.That(error.Message, Does.Contain("Could not find file"));
+    }
+
+    [Test]
+    public void Malformed_stock_control_in_a_partial_reports_the_partial_source_location()
+    {
+        using var project = new TemporaryProject();
+        const string html = "<div><div id=\"mount\" gubb-include=\"../parts/list.html\"></div></div>";
+        string htmlPath = project.Write("forms/page.html", html);
+        const string partial = "<div><gubb-list-box id=\"choices\"></div>";
+        string partialPath = project.Write("parts/list.html", partial);
+
+        HtmlCompilationException error = Assert.Throws<HtmlCompilationException>(() =>
+            CompileRelative(htmlPath, project.Root))!;
+
+        Assert.That(error.Message, Does.Contain("does not match open <gubb-list-box>"));
+        Assert.That((error.File, error.Line, error.Column),
+            Is.EqualTo((partialPath, 1, partial.IndexOf("</div>", StringComparison.Ordinal) + 1)));
+        int includeColumn = html.IndexOf("<div id=", StringComparison.Ordinal) + 1;
+        Assert.That(error.Message, Does.Contain($"included from {htmlPath}(1,{includeColumn})"));
     }
 
     [Test]
@@ -492,7 +528,7 @@ public sealed class CssAndPartialSourceConformanceTests
     {
         string htmlPath = Path.Combine(Path.GetTempPath(), "form.html");
         var error = Assert.Throws<HtmlCompilationException>(() => HtmlUiCompiler.CompileWithRelativeCss(
-            "<div><div id=\"mount\" data-gubb-include=\"part.html\"></div></div>", htmlPath, true));
+            "<div><div id=\"mount\" gubb-include=\"part.html\"></div></div>", htmlPath, true));
         Assert.That(error!.Message, Does.Contain("HTML partials require relative project-root compilation."));
     }
 

@@ -3,8 +3,14 @@ using ShippingBilling.Binding;
 
 #if WINDOWS
 using Gubb.Hosting.Win32;
+#endif
 
-GubbApplication.Run(new ShippingBillingForm(), Win32Hosting.CreateGdiRendering());
+UiForm form = args is ["--orders", ..]
+    ? new OrdersForm(args.ElementAtOrDefault(1), args.ElementAtOrDefault(2))
+    : new ShippingBillingForm();
+
+#if WINDOWS
+GubbApplication.Run(form, Win32Hosting.CreateGdiRendering());
 #else
-GubbApplication.Run(new ShippingBillingForm());
+GubbApplication.Run(form);
 #endif

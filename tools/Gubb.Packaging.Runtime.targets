@@ -61,6 +61,7 @@
              RemoveProperties="TargetFramework;RuntimeIdentifier;RuntimeIdentifiers" />
     <Error Condition="!Exists('$(_GubbBuildToolPublishDir)Gubb.Build.dll') or !Exists('$(_GubbBuildToolPublishDir)Gubb.Build.deps.json') or !Exists('$(_GubbBuildToolPublishDir)Gubb.Build.runtimeconfig.json')"
            Text="The RID-neutral framework-dependent Gubb.Build publish is incomplete at '$(_GubbBuildToolPublishDir)'." />
+    <Exec Command="dotnet &quot;$(_GubbBuildToolPublishDir)Gubb.Build.dll&quot; html-custom-data &quot;$(_GubbBuildToolPublishDir)gubb-html.json&quot;" />
     <ItemGroup>
       <_GubbBuildToolFile Include="$(_GubbBuildToolPublishDir)**\*" />
       <TfmSpecificPackageFile Include="@(_GubbBuildToolFile)">

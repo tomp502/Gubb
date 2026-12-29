@@ -129,8 +129,8 @@
   <pre><code class="language-html">&lt;link rel="stylesheet" href="Form.css"&gt;
 &lt;div class="form"&gt;
   &lt;label id="heading"&gt;Accent colour&lt;/label&gt;
-  &lt;div id="accent" data-gubb-colourpicker="true"
-       data-gubb-selected-colour="#4a91cf"&gt;&lt;/div&gt;
+  &lt;gubb-colour-picker id="accent"
+       selected-colour="#4a91cf"&gt;&lt;/gubb-colour-picker&gt;
   &lt;label id="preview"&gt;&lt;/label&gt;
 &lt;/div&gt;</code></pre>
   <pre><code class="language-css">.form {
@@ -166,7 +166,7 @@ accent.SelectedColourChanged += (_, e) =&gt; Show(e.NewColour);</code></pre>
 
   <p>See <a href="https://github.com/tomp502/Gubb/blob/main/samples/Shared/AuthoredPickers/authored-pickers.html">the sample markup</a> and the <a href="api/Gubb.Controls.ColourPicker.html">ColourPicker API reference</a>.</p>
 </section>
-    <section aria-labelledby="gallery-source-heading"><h2 id="gallery-source-heading">In the Gallery</h2><p>The ColourPicker preview follows the selected RGB channels.</p><details><summary>View Gallery HTML and C# example</summary><pre><code class="language-html" data-example="colour-picker.html">&lt;div id=&quot;gallery-colour-picker&quot; data-gubb-colourpicker=&quot;true&quot; data-gubb-selected-colour=&quot;#315D92&quot;&gt;&lt;/div&gt;</code></pre><pre><code class="language-csharp" data-example="colour-picker.usage">internal static void ColourPicker(GalleryControls controls)
+    <section aria-labelledby="gallery-source-heading"><h2 id="gallery-source-heading">In the Gallery</h2><p>The ColourPicker preview follows the selected RGB channels.</p><details><summary>View Gallery HTML and C# example</summary><pre><code class="language-html" data-example="colour-picker.html">&lt;gubb-colour-picker id=&quot;gallery-colour-picker&quot; selected-colour=&quot;#315D92&quot;&gt;&lt;/gubb-colour-picker&gt;</code></pre><pre><code class="language-csharp" data-example="colour-picker.usage">internal static void ColourPicker(GalleryControls controls)
 {
     var selectedColour = controls.GalleryColourPicker.SelectedColour;
 }</code></pre></details><p>The same Gallery control has authoring examples in <a href="https://github.com/tomp502/Gubb/blob/main/samples/Shared/CombinedThemes/ColourPicker.xaml">ColourPicker.xaml</a> and the <a href="https://github.com/tomp502/Gubb/blob/main/samples/Shared/CombinedThemes/ColourPicker.ui">ColourPicker.ui Qt Designer subset form</a>.</p></section>

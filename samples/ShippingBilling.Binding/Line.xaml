@@ -1,0 +1,8 @@
+<View xmlns="urn:gubb" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+      x:Name="line" Class="order-line" Css="Line.css" Model="ShippingBilling.Binding.OrderLine">
+  <Image x:Name="photo" BindSourcePath="PhotoPath" />
+  <Label x:Name="product" For="quantity" BindText="Product" Text="Tea" />
+  <TextBox x:Name="quantity" ValueType="Int32" Minimum="1" Maximum="99" BindValue="Quantity" />
+  <Label x:Name="amount" BindText="AmountText" Text="£10.00" />
+  <Button x:Name="remove" BindCommand="$parent.RemoveCommand" BindCommandParameter="$item" Text="Remove" />
+</View>

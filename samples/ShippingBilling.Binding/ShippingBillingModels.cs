@@ -1,12 +1,14 @@
-using System.ComponentModel;
+using Gubb.Notifications;
 
 namespace ShippingBilling.Binding;
 
-internal sealed class AddressModel(string postcode) : INotifyPropertyChanged
+[NotifyChanges]
+internal sealed partial class AddressModel(string postcode)
 {
     internal const int MaximumLabelTextLength = 4096;
 
-    private string _postcode = postcode;
+    [Notify]
+    public partial string Postcode { get; set; } = postcode;
 
     internal static string FormatPostcode(string postcode, int maximumLabelTextLength = MaximumLabelTextLength)
     {
@@ -19,20 +21,10 @@ internal sealed class AddressModel(string postcode) : INotifyPropertyChanged
 
         return postcode[..prefixLength] + "…";
     }
-
-    public event PropertyChangedEventHandler? PropertyChanged;
-
-    public string Postcode
-    {
-        get => _postcode;
-        set { if (_postcode == value) return; _postcode = value; Notify(); }
-    }
-
-    private void Notify([System.Runtime.CompilerServices.CallerMemberName] string? propertyName = null) =>
-        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(propertyName));
 }
 
-internal sealed class OrderModel : INotifyPropertyChanged, IDisposable
+[NotifyChanges]
+internal sealed partial class OrderModel
 {
     private const string ShippingPrefix = "Shipping: ";
     private const string BillingPrefix = "    Billing: ";
@@ -41,15 +33,15 @@ internal sealed class OrderModel : INotifyPropertyChanged, IDisposable
     {
         ShippingAddress = shippingAddress;
         BillingAddress = billingAddress;
-        ShippingAddress.PropertyChanged += OnAddressChanged;
-        BillingAddress.PropertyChanged += OnAddressChanged;
     }
 
-    public AddressModel ShippingAddress { get; private set; }
-    public AddressModel BillingAddress { get; private set; }
+    [Notify]
+    public partial AddressModel ShippingAddress { get; private set; }
+    [Notify]
+    public partial AddressModel BillingAddress { get; private set; }
 
-    public event PropertyChangedEventHandler? PropertyChanged;
-
+    [DependsOnChild(nameof(ShippingAddress), nameof(AddressModel.Postcode))]
+    [DependsOnChild(nameof(BillingAddress), nameof(AddressModel.Postcode))]
     public string Summary => FormatAddressSummary(ShippingAddress.Postcode, BillingAddress.Postcode);
 
     private static string FormatAddressSummary(string shippingPostcode, string billingPostcode)
@@ -65,27 +57,15 @@ internal sealed class OrderModel : INotifyPropertyChanged, IDisposable
         return $"{ShippingPrefix}{shippingDisplay}{BillingPrefix}{billingDisplay}";
     }
 
-    internal void ReplaceShippingAddress(AddressModel replacement) => ReplaceAddress(replacement, shipping: true);
-
-    internal void ReplaceBillingAddress(AddressModel replacement) => ReplaceAddress(replacement, shipping: false);
-
-    public void Dispose()
-    {
-        ShippingAddress.PropertyChanged -= OnAddressChanged;
-        BillingAddress.PropertyChanged -= OnAddressChanged;
-    }
-
-    private void ReplaceAddress(AddressModel replacement, bool shipping)
+    internal void ReplaceShippingAddress(AddressModel replacement)
     {
         ArgumentNullException.ThrowIfNull(replacement);
-        AddressModel previous = shipping ? ShippingAddress : BillingAddress;
-        previous.PropertyChanged -= OnAddressChanged;
-        if (shipping) ShippingAddress = replacement;
-        else BillingAddress = replacement;
-        replacement.PropertyChanged += OnAddressChanged;
-        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Summary)));
+        ShippingAddress = replacement;
     }
 
-    private void OnAddressChanged(object? sender, PropertyChangedEventArgs args) =>
-        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Summary)));
+    internal void ReplaceBillingAddress(AddressModel replacement)
+    {
+        ArgumentNullException.ThrowIfNull(replacement);
+        BillingAddress = replacement;
+    }
 }

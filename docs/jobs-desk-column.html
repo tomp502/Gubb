@@ -132,37 +132,21 @@ DataGridColumnBinding&lt;QuoteLine&gt;.ReadOnly(
     new UiSourceProperty&lt;QuoteLine, decimal&gt;(
         nameof(QuoteLine.Amount), line =&gt; line.Amount),
     static amount =&gt; QuoteDraft.FormatAmount(amount * 0.10m))</code></pre>
-<p>In the HTML form, replace the <code>data-gubb-datagrid-model</code> value with this multiline JSON. The single quotes still enclose the whole JSON value.</p>
-<pre><code class="language-html">&lt;div id="line-grid"
-     data-gubb-datagrid="true"
-     data-gubb-datagrid-model='{
-  "columns": [
-    { "header": "Description", "width": 244 },
-    { "header": "Qty", "width": 62 },
-    { "header": "Unit price", "width": 118 },
-    { "header": "Amount", "width": 144 },
-    { "header": "Potential saving", "width": 182 }
-  ],
-  "rows": []
-}'
-     data-gubb-bind-items="Lines"
-     data-gubb-bind-columns="Columns"
-     data-gubb-bind-selected-item="SelectedLine"
-     data-gubb-bind-visible="HasLines"
-     data-gubb-bind-enabled="CanChangeLines"&gt;&lt;/div&gt;</code></pre>
-<p>In the XAML form, put the same JSON inside the <code>Model</code> element.</p>
-<pre><code class="language-xml">&lt;Model&gt;
-{
-  "columns": [
-    { "header": "Description", "width": 244 },
-    { "header": "Qty", "width": 62 },
-    { "header": "Unit price", "width": 118 },
-    { "header": "Amount", "width": 144 },
-    { "header": "Potential saving", "width": 182 }
-  ],
-  "rows": []
-}
-&lt;/Model&gt;</code></pre>
+<p>Keep the grid in <code>jobs-desk.html</code> bound to the same items, selection and column definitions. Give each C# column one heading and a width, in the same order. Here the five widths share the space the previous four occupied.</p>
+<pre><code class="language-html">&lt;gubb-data-grid id="line-grid" bind-items="Lines" bind-columns="Columns"
+    bind-selected-item="SelectedLine" bind-visible="HasLines" bind-enabled="CanChangeLines"&gt;
+  &lt;gubb-column header="Description" width="244"&gt;&lt;/gubb-column&gt;
+  &lt;gubb-column header="Qty" width="62"&gt;&lt;/gubb-column&gt;
+  &lt;gubb-column header="Unit price" width="118"&gt;&lt;/gubb-column&gt;
+  &lt;gubb-column header="Amount" width="144"&gt;&lt;/gubb-column&gt;
+  &lt;gubb-column header="Potential saving" width="182"&gt;&lt;/gubb-column&gt;
+&lt;/gubb-data-grid&gt;</code></pre>
+<p>In <code>jobs-desk.xaml</code>, replace the four children of the same <code>DataGrid</code> with these five.</p>
+<pre><code class="language-xml">&lt;Column Header="Description" Width="244" /&gt;
+&lt;Column Header="Qty" Width="62" /&gt;
+&lt;Column Header="Unit price" Width="118" /&gt;
+&lt;Column Header="Amount" Width="144" /&gt;
+&lt;Column Header="Potential saving" Width="182" /&gt;</code></pre>
 <p>Run the HTML project <code>samples/JobsDesk</code> and the XAML project <code>samples/XAMpLes/JobsDesk</code>.</p>
 <h2>Keep save and total behaviour intact</h2>
 <p>Do not add a field to <code>QuoteFileLine</code>. The JSON still contains its top-level customer ID and each line’s description, quantity and unit price. Save and Open already preserve everything needed to recalculate the display.</p>

@@ -133,9 +133,9 @@
 &lt;div class="capture-root"&gt;
   &lt;label id="result" class="result"&gt;Ready&lt;/label&gt;
   &lt;button id="check" style="display: block; width: 140px; height: 34px; margin-bottom: 8px;"&gt;Check project&lt;/button&gt;
-  &lt;footer id="status" data-gubb-statusbar="true" data-gubb-statusbar-model='{
+  &lt;gubb-status-bar id="status" model='{
     "panels":[{"text":"Ready","width":90},{"text":"","width":null}]
-  }'&gt;&lt;/footer&gt;
+  }'&gt;&lt;/gubb-status-bar&gt;
 &lt;/div&gt;</code></pre>
 
 <h2>Update the second panel</h2>
@@ -164,8 +164,8 @@ window.SetStatusBar(status);</code></pre>
 <p>The window reserves a bottom band by default. Supply an unattached bar. <code>SetStatusBar</code> returns the previous bar, or null. Call <code>window.SetStatusBar(null)</code> to detach it. The application owns the bar, so this form registers it with <code>Own</code> for disposal.</p>
 
 <p>See the <a href="https://github.com/tomp502/Gubb/blob/main/samples/Shared/AuthoredDataStatus/authored-data-status.html">authored-data-status.html</a> and <a href="https://github.com/tomp502/Gubb/blob/main/samples/Shared/StatusBarBandSample.cs">StatusBarBandSample.cs</a> examples and the <a href="api/Gubb.Controls.StatusBar.html">StatusBar API</a>.</p>
-    <section aria-labelledby="gallery-source-heading"><h2 id="gallery-source-heading">In the Gallery</h2><p>The StatusBar shows the current operation at the bottom of the form.</p><details><summary>View Gallery HTML and C# example</summary><pre><code class="language-html" data-example="status-bar.html">&lt;footer id=&quot;gallery-status&quot; data-gubb-statusbar=&quot;true&quot; data-gubb-statusbar-model=&#39;{&quot;panels&quot;:[{&quot;text&quot;:&quot;Ready&quot;,&quot;width&quot;:120},{&quot;text&quot;:&quot;3 views&quot;,&quot;width&quot;:90}]}&#39;
-  class=&quot;combined-gallery-status&quot;&gt;&lt;/footer&gt;</code></pre><pre><code class="language-csharp" data-example="status-bar.usage">internal static void StatusBar(GalleryControls controls)
+    <section aria-labelledby="gallery-source-heading"><h2 id="gallery-source-heading">In the Gallery</h2><p>The StatusBar shows the current operation at the bottom of the form.</p><details><summary>View Gallery HTML and C# example</summary><pre><code class="language-html" data-example="status-bar.html">&lt;gubb-status-bar id=&quot;gallery-status&quot; model=&#39;{&quot;panels&quot;:[{&quot;text&quot;:&quot;Ready&quot;,&quot;width&quot;:120},{&quot;text&quot;:&quot;3 views&quot;,&quot;width&quot;:90}]}&#39;
+  class=&quot;combined-gallery-status&quot;&gt;&lt;/gubb-status-bar&gt;</code></pre><pre><code class="language-csharp" data-example="status-bar.usage">internal static void StatusBar(GalleryControls controls)
 {
     controls.GalleryStatus.Panels[0].Text = &quot;Ready&quot;;
 }</code></pre></details><p>The same Gallery control has authoring examples in <a href="https://github.com/tomp502/Gubb/blob/main/samples/Shared/CombinedThemes/StatusBar.xaml">StatusBar.xaml</a> and the <a href="https://github.com/tomp502/Gubb/blob/main/samples/Shared/CombinedThemes/StatusBar.ui">StatusBar.ui Qt Designer subset form</a>.</p></section>

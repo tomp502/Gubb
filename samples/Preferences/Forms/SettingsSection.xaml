@@ -1,0 +1,5 @@
+<View xmlns="urn:gubb" Css="SettingsSection.css">
+  <Expander Class="settings-section" Caption="Settings" CaptionFrom="caption" IsExpanded="true">
+    <Panel Class="settings-section-content" GubbContent="true" />
+  </Expander>
+</View>

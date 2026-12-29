@@ -124,7 +124,7 @@ internal static partial class Program
                     throw new InvalidOperationException("The HTML or resolved CSS changed after this canvas frame. Render it again before editing an event.");
 
                 string updated = DesignerSourceEdits.SetEventHandler(request.Html, current.Description, index,
-                    edit.EventName, edit.HandlerKey);
+                    edit.EventName, edit.HandlerKey, request.Project);
                 Dictionary<string, RelativeCssDraft> cssDrafts = FreshDrafts(fresh.Inputs);
                 CompileResult candidate = CompileCandidate(request, updated, cssDrafts);
                 if (!SameCss(fresh.Inputs, candidate.Inputs))
@@ -457,8 +457,8 @@ internal static partial class Program
                     if (!DesignerSourceEdits.InspectorCandidateMatches(current.Description, candidate.Description, index,
                             updated, current.Description.Nodes[index].Id ?? string.Empty,
                             DesignerSourceEdits.ReadAuthoredClassText(request.Html, current.Description, index),
-                            DesignerSourceEdits.InlineDimensionText(candidate.Description.Nodes[index], "width"),
-                            DesignerSourceEdits.InlineDimensionText(candidate.Description.Nodes[index], "height")))
+                            DesignerSourceEdits.InlineDimensionText(candidate.Description, index, "width"),
+                            DesignerSourceEdits.InlineDimensionText(candidate.Description, index, "height")))
                         throw new InvalidOperationException("The compiler produced an unexpected resized control.");
                 }
                 else if (edit.Kind == "delete")
@@ -541,9 +541,9 @@ internal static partial class Program
             string classes = DesignerSourceEdits.ReadAuthoredClassText(request.Html, current.Description, index);
             return DesignerSourceEdits.ApplyIdentitySizeFields(request.Html, current.Description, index,
                 node.Id ?? string.Empty, classes,
-                edit.ChangeWidth == 0 ? DesignerSourceEdits.InlineDimensionText(node, "width") :
+                edit.ChangeWidth == 0 ? DesignerSourceEdits.InlineDimensionText(current.Description, index, "width") :
                     Math.Max(1, currentWidth + edit.ChangeWidth).ToString("0.###", CultureInfo.InvariantCulture) + "px",
-                edit.ChangeHeight == 0 ? DesignerSourceEdits.InlineDimensionText(node, "height") :
+                edit.ChangeHeight == 0 ? DesignerSourceEdits.InlineDimensionText(current.Description, index, "height") :
                     Math.Max(1, currentHeight + edit.ChangeHeight).ToString("0.###", CultureInfo.InvariantCulture) + "px",
                 _ => current.Description);
         }
@@ -944,9 +944,9 @@ internal static partial class Program
                     }
                     break;
                 case "colour":
-                    CompiledStyleValue[] colours = after.InlineStyle.Where(item => item.Key == "color").ToArray();
-                    if (colours.Length > 1 || (edit.Colour.Length == 0) != (colours.Length == 0) ||
-                        edit.Colour.Length != 0 && (colours[0].Value.Value is not RgbaColor actual || actual != ParseColour(edit.Colour)) ||
+                    var colour = DesignerSourceEdits.AuthoredInline(candidate, index, "color");
+                    if ((edit.Colour.Length == 0) != (colour is null) ||
+                        colour is not null && (colour.Value.Value is not RgbaColor actual || actual != ParseColour(edit.Colour)) ||
                         !before.InlineStyle.Where(item => item.Key != "color")
                             .SequenceEqual(after.InlineStyle.Where(item => item.Key != "color"))) return false;
                     expected = new CompiledNodeDefinition(before.Kind, before.Id, before.Tag, before.Classes,
@@ -1021,6 +1021,7 @@ internal static partial class Program
                         ? compiled.Description.RootNodeIndex
                         : FindStarterParent(compiled.Description, request.ControlKind),
                     out string expectedKind, out string expectedTag, out string? expectedId);
+                DesignerSourceEdits.CheckInsertion(request.Project, markup);
                 string updated = InsertAtSourceOffset(request.Html, offset, markup);
                 Dictionary<string, RelativeCssDraft> cssDrafts = FreshDrafts(compiled.Inputs);
                 CompileResult candidate = CompileCandidate(request, updated, cssDrafts);
@@ -1112,11 +1113,11 @@ internal static partial class Program
                     out string expectedKind, out string expectedTag, out string? expectedId);
                 int offset = DesignerSourceEdits.ResolveInsertionOffset(request.Html, current.Description,
                     parentIndex, afterIndex, beforeIndex);
+                DesignerSourceEdits.CheckInsertion(request.Project, markup);
                 string updated = request.Html.Insert(offset, markup);
                 Dictionary<string, RelativeCssDraft> cssDrafts = FreshDrafts(fresh.Inputs);
-                var candidate = HtmlUiCompiler.CompileWithRelativeCss(updated, request.FormPath, includeSourceMap: true,
-                    resolvedCssDrafts: cssDrafts, requireResolvedCssDrafts: true, projectRoot: request.ProjectRoot);
-                if (!SameCss(fresh.Inputs, candidate.Inputs) || candidate.HtmlPartials.Count != 0 ||
+                CompileResult candidate = CompileCandidate(request, updated, cssDrafts);
+                if (!SameCss(fresh.Inputs, candidate.Inputs) || candidate.Partials.Count != 0 ||
                     !TryFindInsertedNode(candidate.Description, request.FormPath, updated, offset,
                         expectedKind, expectedTag, expectedId, out int insertedIndex))
                     throw new InvalidOperationException("The compiler did not produce one intended direct child at the selected source position.");
@@ -1169,17 +1170,16 @@ internal static partial class Program
         private static CompileResult Compile(CanvasRequest request, List<RelativeCssInput> observedOnFailure)
         {
             Dictionary<string, RelativeCssDraft> drafts = RequestDrafts(request);
-            var result = HtmlUiCompiler.CompileWithRelativeCss(request.Html, request.FormPath,
-                includeSourceMap: true, resolvedCssDrafts: drafts, projectRoot: request.ProjectRoot,
-                relativeCssInputsReadOnFailure: inputs => observedOnFailure.AddRange(inputs));
+            var result = DesignerFormCompiler.Compile(request.Html, request.FormPath, request.ProjectRoot,
+                request.Project, drafts, onFailure: inputs => observedOnFailure.AddRange(inputs));
             return new CompileResult(result.Description, result.Inputs, result.HtmlPartials, result.PartialNodes);
         }
 
         private static CompileResult CompileCandidate(CanvasRequest request, string html,
             Dictionary<string, RelativeCssDraft> cssDrafts)
         {
-            var result = HtmlUiCompiler.CompileWithRelativeCss(html, request.FormPath, includeSourceMap: true,
-                resolvedCssDrafts: cssDrafts, requireResolvedCssDrafts: true, projectRoot: request.ProjectRoot);
+            var result = DesignerFormCompiler.Compile(html, request.FormPath, request.ProjectRoot,
+                request.Project, cssDrafts, freezeCss: true);
             return new CompileResult(result.Description, result.Inputs, result.HtmlPartials, result.PartialNodes);
         }
 
@@ -1647,17 +1647,17 @@ internal static partial class Program
                     }
                 }
             }
-            CompiledStyleValue? colour = node.InlineStyle.FirstOrDefault(value => value.Key == "color");
+            CompiledStyleValue? colour = DesignerSourceEdits.AuthoredInline(Description, index, "color");
             string colourText = colour?.Value.Value is RgbaColor rgba ? FormatColour(rgba) : string.Empty;
-            List<CanvasAuthoredEvent> events = ReadAuthoredEvents(node);
+            List<CanvasAuthoredEvent> events = ReadAuthoredEvents(_html, Description, index, node);
             properties = new CanvasControlProperties
             {
                 NodeIndex = index,
                 ControlType = node.Kind,
                 Id = node.Id ?? string.Empty,
                 Classes = DesignerSourceEdits.ReadAuthoredClassText(_html, Description, index),
-                Width = DesignerSourceEdits.InlineDimensionText(node, "width"),
-                Height = DesignerSourceEdits.InlineDimensionText(node, "height"),
+                Width = DesignerSourceEdits.InlineDimensionText(Description, index, "width"),
+                Height = DesignerSourceEdits.InlineDimensionText(Description, index, "height"),
                 Text = text,
                 Colour = colourText,
                 MeasuredWidth = hasPlacement ? layoutBox.BorderBox.Width : 0,
@@ -1780,10 +1780,12 @@ internal static partial class Program
                 _ => string.Empty
             };
         }
-        private static List<CanvasAuthoredEvent> ReadAuthoredEvents(CompiledNodeDefinition node)
+        private static List<CanvasAuthoredEvent> ReadAuthoredEvents(string source,
+            CompiledUiDescription description, int nodeIndex, CompiledNodeDefinition node)
         {
             var events = new List<CanvasAuthoredEvent>();
-            IReadOnlyList<string> supportedEvents = DesignerSourceEdits.GetVisualStudioAuthoredEvents(node.Kind);
+            IReadOnlyList<string> supportedEvents =
+                DesignerSourceEdits.GetVisualStudioAuthoredEvents(source, description, nodeIndex);
             foreach (string supportedEvent in supportedEvents)
             {
                 string handlerKey = node.Events.FirstOrDefault(binding => binding.EventKey == supportedEvent)?.HandlerKey ?? string.Empty;
@@ -1863,7 +1865,7 @@ internal static partial class Program
                     ? expansionKeys[parent] + "/" + keySegment
                     : "root/" + keySegment;
                 expansionKeys[index] = expansionKey;
-                string caption = $"<{node.Tag ?? node.Kind}>";
+                string caption = $"<{DesignerFormCompiler.SourceTag(Description, index) ?? node.Kind}>";
                 if (node.Id is { Length: > 0 } authoredId)
                     caption += "  #" + authoredId;
                 else if (node.Classes.Count > 0)

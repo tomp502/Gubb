@@ -150,7 +150,7 @@
 <h2>Name the action in HTML</h2>
 <p>For declarative event wiring, a supported authored click key can refer to an entry in <code>GetEventHandlers</code>. The application supplies <code>SaveRecord()</code> and maps its own name to that action.</p>
 
-<pre><code class="language-html">&lt;button id="save" data-gubb-on-click="save-record"&gt;Save&lt;/button&gt;
+<pre><code class="language-html">&lt;button id="save" on-click="save-record"&gt;Save&lt;/button&gt;
 </code></pre>
 <pre><code class="language-csharp">protected override IReadOnlyDictionary&lt;string, EventHandler&gt; GetEventHandlers() =&gt;
     new Dictionary&lt;string, EventHandler&gt;
@@ -161,6 +161,22 @@
 
 <p>The handler key in the compiled form must be present in the map. A missing or misspelt key is a form preparation error. Adding a map entry alone does not attach an event to markup. Use <code>OnLoad</code> when an action needs typed controls or form state, and use authored wiring when the compiled event key is part of the form definition. See <a href="first-application.html">First application</a>, <a href="binding.html">Binding</a> and <a href="windows.html">Windows</a>.</p>
 
+<h2>Choose an event or a command</h2>
+<p>In Calculator, <code>on-click</code> names a handler in the application map. A contact’s Edit button uses <code>bind-command="EditCommand"</code> to follow a command on the model, with <code>bind-command-parameter="SelectedContact"</code> supplying its argument. Choose one owner for the click.</p>
+<p>A menu row uses a stable action key. Put one menu bar directly under the form root. Override <code>UiForm.GetMenuCommands</code> to supply the actions. The form registers the bar with its window.</p>
+<pre><code class="language-html">&lt;gubb-menu-bar id="app-menu" role="menubar" aria-label="Application"&gt;
+  &lt;li role="none"&gt;
+    &lt;button type="button" id="file-menu" role="menuitem" aria-haspopup="menu" aria-expanded="false"&gt;File&lt;/button&gt;
+    &lt;ul role="menu" aria-labelledby="file-menu" hidden&gt;
+      &lt;li role="none"&gt;&lt;button type="button" role="menuitem" gubb-command="file.new"&gt;New&lt;/button&gt;&lt;/li&gt;
+    &lt;/ul&gt;
+  &lt;/li&gt;
+&lt;/gubb-menu-bar&gt;</code></pre>
+<pre><code class="language-csharp">protected override IReadOnlyDictionary&lt;string, UiMenuCommand&gt; GetMenuCommands() =&gt;
+    new Dictionary&lt;string, UiMenuCommand&gt;(StringComparer.Ordinal)
+    {
+        ["file.new"] = new(_ =&gt; NewDocument())
+    };</code></pre>
 <p>Partial forms create a lookup boundary. <code>GetControl&lt;T&gt;</code> searches from the form instance and does not return nested <code>UiInstance</code> boundaries. Find the partial boundary with <code>Instance.FindAll&lt;UiInstance&gt;("quote-fields")</code>, require exactly one match, then call <code>fields.Find&lt;TextBox&gt;("price")</code> for its local controls. This explicit step prevents accidentally binding a control from a different repeated partial.</p>
 
 <h2>Choose the event that describes the change</h2>

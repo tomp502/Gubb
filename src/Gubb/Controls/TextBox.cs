@@ -85,6 +85,7 @@ public class TextBox : Control
     private UndoHistory? _history;
     private EditOwnerParticipant? _editOwner;
     private EventHandler? _textChanged;
+    internal Func<EditorKey, bool>? DraftCommandHandler { get; set; }
     private EventHandler<TextSelectionChangedEventArgs>? _selectionChanged;
     internal event EventHandler? OwnerTextChanged;
     private EventHandler<TextBoxOperationFailedEventArgs>? _operationFailed;
@@ -123,7 +124,10 @@ public class TextBox : Control
         if (!ReferenceEquals(focusedPart, this)) return false;
 
         UiElement? owner = PrivateInputOwner ?? Parent as UiElement;
-        return owner?.HandlePriorityCommandKey(this, key, repeat, shift, control, alt, super) == true;
+        if (owner?.HandlePriorityCommandKey(this, key, repeat, shift, control, alt, super) == true) return true;
+
+        return !repeat && !shift && !control && !alt && !super &&
+            key is (EditorKey.Enter or EditorKey.Escape) && DraftCommandHandler?.Invoke(key) == true;
     }
 
     internal override object? CapturePrivateInputState(Control part) => ReferenceEquals(part, this) &&

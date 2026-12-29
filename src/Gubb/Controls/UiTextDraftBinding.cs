@@ -85,10 +85,11 @@ public sealed class UiTextDraftBinding : IDisposable
     private bool _active = true, _reserved, _sourceSubscriptionAttempted, _sourceSubscriptionInProgress;
     private bool _deferredSourceUnsubscribe, _writingModel, _initializingTargetSubscription;
     private bool _faultReportingEnabled;
+    private readonly bool _applyValidEdits;
 
     internal UiTextDraftBinding(TextBox target, INotifyPropertyChanged source, string propertyName,
         Func<string> getValue, Action<string> setValue, UiTextDraftPolicy policy, Func<bool>? ownerCurrent = null,
-        UiBindingFaultReporter? faultReporter = null)
+        UiBindingFaultReporter? faultReporter = null, bool applyValidEdits = false)
     {
         _target = target;
         _source = source;
@@ -98,6 +99,7 @@ public sealed class UiTextDraftBinding : IDisposable
         _policy = policy;
         _ownerCurrent = ownerCurrent;
         _faultReporter = faultReporter;
+        _applyValidEdits = applyValidEdits;
     }
 
     /// <summary>Gets the current editor text, including uncommitted input.</summary>
@@ -126,6 +128,8 @@ public sealed class UiTextDraftBinding : IDisposable
         _targetDisposalRegistration = target.RegisterBeforeDisposeCallback(Disconnect);
         _initializingTargetSubscription = true;
         _textChanged = OnTextChanged;
+        if (_applyValidEdits)
+            target.DraftCommandHandler = HandlePriorityCommand;
         target.TextChanged += _textChanged;
         _lastTextRevision = target.TextRevision;
         _initializingTargetSubscription = false;
@@ -202,7 +206,7 @@ public sealed class UiTextDraftBinding : IDisposable
         }
     }
 
-    private bool TryCommitCore()
+    private bool TryCommitCore(bool whileTyping = false)
     {
         if (HasConflict) return false;
         if (!_isDirty) return true;
@@ -210,8 +214,17 @@ public sealed class UiTextDraftBinding : IDisposable
         string draft = _draft;
         UiTextDraftResult result = ValidateResult(_policy!.ParseAndValidate(draft));
         if (!IsCurrent(draftRevision, modelRevision)) return false;
-        SetValidationError(result.IsAccepted ? null : result.ValidationError);
-        if (!IsCurrent(draftRevision, modelRevision) || !result.IsAccepted || HasConflict) return false;
+        if (!whileTyping)
+            SetValidationError(result.IsAccepted ? null : result.ValidationError);
+        if (!IsCurrent(draftRevision, modelRevision) || !result.IsAccepted || HasConflict)
+            return false;
+
+        if (_applyValidEdits && result.Value == _acceptedRawValue)
+        {
+            _isDirty = false;
+            PublishState();
+            return true;
+        }
 
         INotifyPropertyChanged source = _source!;
         TextBox target = _target!;
@@ -222,6 +235,9 @@ public sealed class UiTextDraftBinding : IDisposable
 
         string accepted = ReadFormattedModel(source, target, draftRevision, modelRevision, out string rawValue);
         if (!IsCurrent(draftRevision, modelRevision)) return false;
+        // Keep the spelling, caret and undo history unless the setter chose a different number.
+        if (_applyValidEdits && rawValue == result.Value)
+            accepted = draft;
         _acceptedDisplay = accepted;
         _acceptedRawValue = rawValue;
         _draft = accepted;
@@ -287,11 +303,32 @@ public sealed class UiTextDraftBinding : IDisposable
         long revision = target.TextRevision;
         if (revision == _lastTextRevision) return;
         _lastTextRevision = revision;
+        // A model write sets the accepted display before assigning Text. Even a value outside
+        // the input range must remain clean until the user edits it.
+        bool modelWrite = _applyValidEdits && !_isDirty && _draft == target.Text;
         _draft = target.Text;
         _draftRevision++;
-        _isDirty = !StringComparer.Ordinal.Equals(_draft, _acceptedDisplay);
         _validationError = null;
-        PublishState();
+        if (!_applyValidEdits || modelWrite)
+        {
+            _isDirty = !StringComparer.Ordinal.Equals(_draft, _acceptedDisplay);
+            PublishState();
+            return;
+        }
+
+        _isDirty = true;
+        long edit = _draftRevision;
+        try
+        {
+            if (!TryCommitCore(whileTyping: true) && _active && _draftRevision == edit && OwnerCurrent)
+                PublishState();
+        }
+        catch (Exception error)
+        {
+            if (_faultReportingEnabled)
+                _faultReporter?.Rethrow(error, UiBindingFaultDirection.TargetToModel);
+            throw;
+        }
     }
 
     private void OnSourceChanged(object? sender, PropertyChangedEventArgs args)
@@ -393,6 +430,17 @@ public sealed class UiTextDraftBinding : IDisposable
         return formatted;
     }
 
+    private bool HandlePriorityCommand(EditorKey key)
+    {
+        if (!_isDirty && !HasConflict)
+            return false;
+        if (key == EditorKey.Escape)
+            Cancel();
+        else
+            TryCommit();
+        return true;
+    }
+
     private void SetValidationError(string? value)
     {
         if (StringComparer.Ordinal.Equals(_validationError, value)) return;
@@ -460,6 +508,8 @@ public sealed class UiTextDraftBinding : IDisposable
         List<Exception>? errors = null;
         Attempt(() => disposalRegistration?.Dispose());
         if (target is not null && textChanged is not null) Attempt(() => target.TextChanged -= textChanged);
+        if (_applyValidEdits && target is not null && target.DraftCommandHandler == HandlePriorityCommand)
+            target.DraftCommandHandler = null;
         if (source is INotifyPropertyChanged notifications && sourceChanged is not null && unsubscribeSource && !deferSourceUnsubscribe)
             Attempt(() => notifications.PropertyChanged -= sourceChanged);
         if (target is not null && releaseReservation)

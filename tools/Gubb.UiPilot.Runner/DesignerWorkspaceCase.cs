@@ -151,7 +151,7 @@ internal static class DesignerWorkspaceCase
                     CountOccurrences(addedHtml, $"id=\"{ratingId}\"") != 1 ||
                     CountOccurrences(addedHtml, "id=\"workspace-button\"") != 1 ||
                     addedHtml.IndexOf("id=\"workspace-button\"", StringComparison.Ordinal) >=
-                        addedHtml.IndexOf("data-gubb-rating=\"true\"", StringComparison.Ordinal) ||
+                        addedHtml.IndexOf("<gubb-rating", StringComparison.Ordinal) ||
                     initialMarkup.Value != "0" || initialMarkup.Maximum != "5")
                     throw new InvalidDataException("Enter on the focused Toolbox Rating did not add one uniquely identified Rating with its default 0 of 5 values.");
 
@@ -169,8 +169,8 @@ internal static class DesignerWorkspaceCase
                 RequireBytes(htmlPath, htmlBytes, "Toolbox Enter changed the Rating workspace on disk before Save.");
 
                 string editedHtml = addedHtml
-                    .Replace("data-gubb-value=\"0\"", "data-gubb-value=\"4\"", StringComparison.Ordinal)
-                    .Replace("data-gubb-maximum=\"5\"", "data-gubb-maximum=\"7\"", StringComparison.Ordinal);
+                    .Replace("value=\"0\"", "value=\"4\"", StringComparison.Ordinal)
+                    .Replace("maximum=\"5\"", "maximum=\"7\"", StringComparison.Ordinal);
                 if (editedHtml == addedHtml)
                     throw new InvalidDataException("The inserted Rating source did not expose its score and maximum for an ordinary source edit.");
                 await ReplaceSourceTextAsync(window, source, editedHtml, caseToken);
@@ -769,7 +769,7 @@ internal static class DesignerWorkspaceCase
     private static (string Id, string Value, string Maximum) ReadRatingMarkup(string html)
     {
         MatchCollection ratingTags = Regex.Matches(html,
-            "<div\\b(?=[^>]*\\bdata-gubb-rating=\"true\")[^>]*>", RegexOptions.CultureInvariant);
+            "<gubb-rating\\b[^>]*>", RegexOptions.CultureInvariant);
         if (ratingTags.Count != 1)
             throw new InvalidDataException($"Expected one authored Rating element; found {ratingTags.Count}.");
 
@@ -782,8 +782,8 @@ internal static class DesignerWorkspaceCase
         }
 
         string? id = ReadAttribute("id");
-        string? value = ReadAttribute("data-gubb-value");
-        string? maximum = ReadAttribute("data-gubb-maximum");
+        string? value = ReadAttribute("value");
+        string? maximum = ReadAttribute("maximum");
         if (string.IsNullOrWhiteSpace(id) || value is null || maximum is null)
             throw new InvalidDataException("The authored Rating did not include its ID, score and maximum attributes.");
 

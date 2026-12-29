@@ -1,6 +1,6 @@
 <link rel="stylesheet" href="ComponentLayoutForm.css" />
-<div id="app" class="component-layout" data-gubb-model="Gubb.SearchField.Consumer.ComponentLayoutFormModel">
-  <div id="component-scroll" data-gubb-scrollpanel="true" class="component-scroll">
+<div id="app" class="component-layout" gubb-model="Gubb.SearchField.Consumer.ComponentLayoutFormModel">
+  <gubb-scroll-panel id="component-scroll" class="component-scroll">
     <div id="component-content" class="component-content">
       <div id="header" class="component-header">
         <h1 id="heading">Work item</h1>
@@ -9,17 +9,17 @@
       <div id="sample-grid" class="component-grid">
         <section id="settings" class="component-column">
           <label id="indicator-label" for="indicator">Indicator preference</label>
-          <example-indicator-button id="indicator" data-gubb-bind-is-on="IsOn"></example-indicator-button>
+          <example-indicator-button id="indicator" bind-is-on="IsOn"></example-indicator-button>
           <label id="rating-label" for="rating">Work item rating</label>
-          <example-rating id="rating" class="rating-emphasis" data-gubb-param-maximum="5" data-gubb-bind-score="Score"></example-rating>
+          <example-rating id="rating" class="rating-emphasis" maximum="5" bind-score="Score"></example-rating>
           <label for="rating-disabled">Unreviewed</label>
-          <example-rating id="rating-disabled" data-gubb-param-maximum="7" data-gubb-param-score="0"></example-rating>
+          <example-rating id="rating-disabled" maximum="7" score="0"></example-rating>
         </section>
         <section id="details" class="component-column">
           <label id="combo-label" for="team">Editable team</label>
-          <div id="team" data-gubb-combobox="true" data-gubb-text="Design" data-gubb-suggestions="true">
+          <gubb-combo-box id="team" text="Design" suggestions="true">
             <option>Design</option><option>Delivery</option><option>Research</option>
-          </div>
+          </gubb-combo-box>
           <label id="address-label" for="address-editor">Address</label>
           <example-address-editor id="address-editor"></example-address-editor>
         </section>
@@ -28,5 +28,5 @@
       <example-tag-editor id="tag-editor"></example-tag-editor>
       <label id="status">The tag editor keeps each Remove button with its tag.</label>
     </div>
-  </div>
+  </gubb-scroll-panel>
 </div>

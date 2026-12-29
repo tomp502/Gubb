@@ -1,0 +1,13 @@
+<link rel="stylesheet" href="Order.css">
+<div id="order" class="order-card" gubb-model="ShippingBilling.Binding.Order">
+  <header class="order-heading">
+    <h2 id="name" class="order-name" bind-text="Name">Order</h2>
+    <label id="late" class="late-flag" bind-class.overdue="IsLate" bind-visible="IsLate">Overdue</label>
+  </header>
+  <div id="lines" class="order-lines" bind-items="Lines" gubb-item-template="Line.gubb"></div>
+  <footer class="order-total">
+    <label>Order total</label>
+    <label id="total" bind-text="TotalText">£10.00</label>
+    <label id="discount" class="discount-note" bind-class.discount="HasDiscount" bind-visible="HasDiscount">10% discount</label>
+  </footer>
+</div>

@@ -3,6 +3,7 @@ using System.Reflection;
 using System.Runtime.Loader;
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.Json;
 using Gubb.Styling;
 using Gubb.Controls;
 using Gubb.Compilation;
@@ -24,6 +25,35 @@ public sealed partial class HeadlessToolCliTests
         ("LiveDashboard", "benchmark-panel.html", "benchmark-panel.css", "benchmark-panel.gubb", "Gubb.LiveDashboard", "Gubb.LiveDashboard.benchmark-panel.gubb"),
         ("LiveDashboard", "timing-monitor.html", "timing-monitor.css", "timing-monitor.gubb", "Gubb.LiveDashboard", "Gubb.LiveDashboard.timing-monitor.gubb")
     ];
+
+    [Test]
+    public async Task Html_custom_data_cli_emits_compiler_tags_attributes_and_binding_names()
+    {
+        using var temporary = new TemporaryDirectory();
+        string output = Path.Combine(temporary.Path, "gubb-html.json");
+
+        CliResult result = await InvokeEntryPointAsync("Gubb.Build", "html-custom-data", output);
+
+        Assert.That(result.ExitCode, Is.Zero, result.StandardError);
+        using JsonDocument document = JsonDocument.Parse(File.ReadAllText(output));
+        JsonElement root = document.RootElement;
+        Assert.That(root.GetProperty("version").GetDouble(), Is.EqualTo(1.1));
+        JsonElement scrollPanel = root.GetProperty("tags").EnumerateArray()
+            .Single(tag => tag.GetProperty("name").GetString() == "gubb-scroll-panel");
+        JsonElement viewportHeight = scrollPanel.GetProperty("attributes").EnumerateArray()
+            .Single(attribute => attribute.GetProperty("name").GetString() == "viewport-height");
+        Assert.That(viewportHeight.GetProperty("description").GetString(), Does.Contain("Omit this attribute"));
+
+        JsonElement input = root.GetProperty("tags").EnumerateArray()
+            .Single(tag => tag.GetProperty("name").GetString() == "input");
+        string[] bindingNames = input.GetProperty("attributes").EnumerateArray()
+            .Select(attribute => attribute.GetProperty("name").GetString()!).ToArray();
+        Assert.That(bindingNames, Does.Contain("bind-value").And.Contain("bind-value.one-way")
+            .And.Contain("bind-value.two-way").And.Contain("bind-checked.two-way").And.Contain("bind-enabled"));
+        Assert.That(bindingNames, Does.Not.Contain("bind-is-enabled").And.Not.Contain("bind-class.<class-name>"));
+        Assert.That(root.GetProperty("tags").EnumerateArray()
+            .Any(tag => tag.GetProperty("name").GetString() == "gubb-column"), Is.True);
+    }
 
     [Test]
     public async Task Component_declaration_cli_warns_for_only_the_final_unsupported_html_name()
@@ -66,7 +96,7 @@ public sealed partial class HeadlessToolCliTests
         string fullKeyHtml = Path.Combine(temporary.Path, "FullKey.html");
         string fullKeyOutput = Path.Combine(temporary.Path, "FullKey.gubb");
         File.WriteAllText(fullKeyHtml,
-            "<div id=\"form\"><div id=\"rating\" data-gubb-component=\"records.rating\"></div></div>");
+            "<div id=\"form\"><div id=\"rating\" gubb-component=\"records.rating\"></div></div>");
         CliResult fullKey = await InvokeEntryPointAsync("Gubb.Build", "compile-html", fullKeyHtml, fullKeyOutput,
             "--project-root", temporary.Path, "--component-declarations", declarationsFile, "--no-source-map");
         Assert.That(fullKey.ExitCode, Is.Zero, fullKey.StandardError);
@@ -296,7 +326,7 @@ public sealed partial class HeadlessToolCliTests
         Assert.That(File.Exists(output), Is.True);
         string generated = File.ReadAllText(helper);
         Assert.That(generated, Does.Contain("UiBinding.BindText"));
-        Assert.That(generated, Does.Contain("AttachPartial_shipping"));
+        Assert.That(generated, Does.Contain("BindPartial_shipping"));
         Assert.That(generated, Does.Contain(Path.GetFullPath(input).Replace('\\', '/')));
 
         byte[] previousForm = File.ReadAllBytes(output);
@@ -427,9 +457,9 @@ public sealed partial class HeadlessToolCliTests
         File.WriteAllText(embeddedResources, "");
         using (FileStream stream = File.Create(declarationsPath)) new GubbComponentDeclarations([]).Write(stream);
         File.WriteAllText(Path.Combine(root, "SearchBox.html"), """
-            <div data-gubb-template="true" class="search-box">
-              <input id="query" type="text" data-gubb-property-value="QueryText" data-gubb-property-placeholder="Hint" />
-              <button id="submit" data-gubb-action-click="Submit">Search</button>
+            <div gubb-template="true" class="search-box">
+              <input id="query" type="text" gubb-property-value="QueryText" gubb-property-placeholder="Hint" />
+              <button id="submit" gubb-action-click="Submit">Search</button>
             </div>
             """);
         File.WriteAllText(Path.Combine(root, "Form.ui"), """
@@ -547,9 +577,9 @@ public sealed partial class HeadlessToolCliTests
         string outerCard = Path.Combine(root, "Card.gubb");
         string innerCard = Path.Combine(parts, "Card.gubb");
         WriteCompiledCard(outerCard,
-            "<div id=\"outer-card\" data-gubb-template=\"true\"><label id=\"caption\">Outer card</label></div>");
+            "<div id=\"outer-card\" gubb-template=\"true\"><label id=\"caption\">Outer card</label></div>");
         WriteCompiledCard(innerCard,
-            "<div id=\"inner-card\" data-gubb-template=\"true\"><input id=\"query\" type=\"text\" data-gubb-property-value=\"QueryText\" /></div>");
+            "<div id=\"inner-card\" gubb-template=\"true\"><input id=\"query\" type=\"text\" gubb-property-value=\"QueryText\" /></div>");
         const string childForm = """
             <ui version="4.0">
              <class>Details</class>
@@ -643,7 +673,7 @@ public sealed partial class HeadlessToolCliTests
         Assert.That(File.Exists(malformedOutput), Is.False);
 
         string missingCard = Path.Combine(root, "MissingCard.gubb");
-        WriteCompiledCard(missingCard, "<div id=\"missing-card\" data-gubb-template=\"true\"></div>");
+        WriteCompiledCard(missingCard, "<div id=\"missing-card\" gubb-template=\"true\"></div>");
         const string missingChildForm = """
             <ui version="4.0">
              <class>MissingDetails</class>
@@ -764,7 +794,7 @@ public sealed partial class HeadlessToolCliTests
             string resource = Path.Combine(root, "resource.bin");
             File.WriteAllBytes(resource, [0x47, 0x55, 0x42, 0x42]);
             string formSource = collision == "bindings"
-                ? "<div id=\"form\" data-gubb-model=\"Example.Model\"><label id=\"message\" data-gubb-bind-text=\"Message\">Safe preflight</label></div>"
+                ? "<div id=\"form\" gubb-model=\"Example.Model\"><label id=\"message\" bind-text=\"Message\">Safe preflight</label></div>"
                 : content;
             File.WriteAllText(input, formSource);
 
@@ -1036,7 +1066,7 @@ public sealed partial class HeadlessToolCliTests
         string html = Path.Combine(temporary.Path, "forms", "page.html");
         string partial = Path.Combine(temporary.Path, "forms", "parts", "menu.html");
         Directory.CreateDirectory(Path.GetDirectoryName(partial)!);
-        File.WriteAllText(html, "<div>\n  <div id=\"menu\" data-gubb-include=\"parts/menu.html\"></div>\n</div>");
+        File.WriteAllText(html, "<div>\n  <div id=\"menu\" gubb-include=\"parts/menu.html\"></div>\n</div>");
         File.WriteAllText(partial, "<div class=\"menu\"><span>Ready</span></div>");
         string output = Path.Combine(temporary.Path, "obj", "form.gubb");
         string expectation = Path.Combine(temporary.Path, "obj", "form.g.cs");
@@ -1047,12 +1077,12 @@ public sealed partial class HeadlessToolCliTests
         byte[] lastGoodOutput = File.ReadAllBytes(output);
         byte[] lastGoodExpectation = File.ReadAllBytes(expectation);
 
-        File.WriteAllText(partial, "<div>\n  <ul data-gubb-menubar></ul>\n</div>");
+        File.WriteAllText(partial, "<div>\n  <gubb-menu-bar></gubb-menu-bar>\n</div>");
         CliResult failed = await InvokeEntryPointAsync("Gubb.Build", "compile-html", html, output,
             "--expectation", expectation, "--project-root", temporary.Path);
 
         Assert.That(failed.ExitCode, Is.EqualTo(1));
-        AssertGubb1001(failed.StandardError, partial, 2, 7, "authored menu bar");
+        AssertGubb1001(failed.StandardError, partial, 2, 3, "authored menu bar");
         Assert.That(File.ReadAllBytes(output), Is.EqualTo(lastGoodOutput));
         Assert.That(File.ReadAllBytes(expectation), Is.EqualTo(lastGoodExpectation));
     }
@@ -1205,6 +1235,84 @@ public sealed partial class HeadlessToolCliTests
     }
 
     [Test]
+    public async Task PreflightResolvesBindingCardsAndPreservesOutputsWhenCardValidationFails()
+    {
+        using var temporary = new TemporaryDirectory();
+        string root = temporary.Path;
+        string forms = Directory.CreateDirectory(Path.Combine(root, "Forms")).FullName;
+        string intermediate = Path.Combine(root, "obj", "Release", "net10.0");
+        string order = Path.Combine(forms, "Order.html");
+        string line = Path.Combine(forms, "Line.html");
+        string orderOutput = Path.Combine(intermediate, "Order.gubb");
+        string orderBindings = Path.Combine(intermediate, "OrderBindings.g.cs");
+        string lineOutput = Path.Combine(intermediate, "Line.gubb");
+        string lineBindings = Path.Combine(intermediate, "LineBindings.g.cs");
+        string manifest = Path.Combine(intermediate, "loose-assets.txt");
+        string[] commonArguments = ["preflight-html", "--project-root", root, "--intermediate-root", intermediate,
+            "--write-outputs", "--loose-assets-manifest", manifest];
+        const string orderMarkup = "<div id=\"order\" gubb-model=\"Shop.Order\"><div id=\"lines\" bind-items=\"Lines\" gubb-item-template=\"Line.gubb\"></div></div>";
+        File.WriteAllText(order, orderMarkup);
+        File.WriteAllText(line, "<div id=\"line\" gubb-model=\"Shop.Line\"><label id=\"name\" bind-text=\"Name\"></label></div>");
+
+        CliResult successful = await InvokeEntryPointAsync("Gubb.Build", [.. commonArguments,
+            "--form", order, orderOutput, "--resource-name", "Shop.Order.gubb",
+            "--bindings", "Shop.OrderBindings", orderBindings,
+            "--form", line, lineOutput, "--resource-name", "Shop.CustomLine.gubb",
+            "--bindings", "Shop.LineBindings", lineBindings]);
+        Assert.That(successful.ExitCode, Is.Zero, successful.StandardError);
+        using (var stream = File.OpenRead(orderOutput))
+        {
+            CompiledUiDescription description = CompiledUiCodec.Read(stream);
+            Assert.That(description.Nodes.SelectMany(node => node.Properties)
+                .Any(property => property.Key == "card-resource" &&
+                    Equals(property.Value.Value, "Shop.CustomLine.gubb")), Is.True);
+        }
+        byte[] goodOrder = File.ReadAllBytes(orderOutput);
+        byte[] goodOrderBindings = File.ReadAllBytes(orderBindings);
+        byte[] goodLine = File.ReadAllBytes(lineOutput);
+        byte[] goodManifest = File.ReadAllBytes(manifest);
+
+        File.WriteAllText(order, orderMarkup.Replace("Line.gubb", "Missing.gubb", StringComparison.Ordinal));
+        CliResult missingCard = await InvokeEntryPointAsync("Gubb.Build", [.. commonArguments,
+            "--form", order, orderOutput, "--bindings", "Shop.OrderBindings", orderBindings,
+            "--form", line, lineOutput, "--resource-name", "Shop.CustomLine.gubb",
+            "--bindings", "Shop.LineBindings", lineBindings]);
+        Assert.That(missingCard.ExitCode, Is.EqualTo(1));
+        Assert.That(missingCard.StandardError, Does.Contain("Missing.gubb"));
+        Assert.That(File.ReadAllBytes(orderOutput), Is.EqualTo(goodOrder));
+        Assert.That(File.ReadAllBytes(orderBindings), Is.EqualTo(goodOrderBindings));
+        Assert.That(File.ReadAllBytes(lineOutput), Is.EqualTo(goodLine));
+        Assert.That(File.ReadAllBytes(manifest), Is.EqualTo(goodManifest));
+
+        File.WriteAllText(order, orderMarkup);
+        File.WriteAllText(line, """
+            <div id="line" gubb-model="Shop.Line">
+              <div id="orders" bind-items="Orders" gubb-item-template="Order.gubb"></div>
+            </div>
+            """);
+        CliResult cycle = await InvokeEntryPointAsync("Gubb.Build", [.. commonArguments,
+            "--form", order, orderOutput, "--bindings", "Shop.OrderBindings", orderBindings,
+            "--form", line, lineOutput, "--bindings", "Shop.LineBindings", lineBindings]);
+        Assert.That(cycle.ExitCode, Is.EqualTo(1));
+        Assert.That(cycle.StandardError, Does.Contain("cycle"));
+
+        File.Delete(line);
+        string embeddedResources = Path.Combine(intermediate, "embedded-resources.txt");
+        File.WriteAllText(embeddedResources, lineOutput + "\tShop.CustomLine.gubb" + Environment.NewLine);
+        File.WriteAllText(order, orderMarkup.Replace("Line.gubb", "Shop.CustomLine.gubb", StringComparison.Ordinal));
+        CliResult helperCollision = await InvokeEntryPointAsync("Gubb.Build", [.. commonArguments,
+            "--embedded-resources-file", embeddedResources,
+            "--form", order, orderOutput, "--resource-name", "Shop.Order.gubb",
+            "--bindings", "Shop.LineBindings", orderBindings]);
+        Assert.That(helperCollision.ExitCode, Is.EqualTo(1));
+        Assert.That(helperCollision.StandardError, Does.Contain("Shop.LineBindings"));
+        Assert.That(File.ReadAllBytes(orderOutput), Is.EqualTo(goodOrder));
+        Assert.That(File.ReadAllBytes(orderBindings), Is.EqualTo(goodOrderBindings));
+        Assert.That(File.ReadAllBytes(lineOutput), Is.EqualTo(goodLine));
+        Assert.That(File.ReadAllBytes(manifest), Is.EqualTo(goodManifest));
+    }
+
+    [Test]
     public async Task StarterProjectCompilesLaterProjectAssetsAndReportsLooseAssets()
     {
         using var temporary = new TemporaryDirectory();
@@ -1216,9 +1324,9 @@ public sealed partial class HeadlessToolCliTests
         string producer = Path.Combine(forms, "ContactCard.html");
         string looseConsumer = Path.Combine(forms, "LooseConsumer.html");
         string looseAsset = Path.Combine(assets, "LooseCard.gubb");
-        File.WriteAllText(consumer, "<div><div id=\"details\" data-gubb-src=\"ContactCard.gubb\"></div></div>");
+        File.WriteAllText(consumer, "<div><div id=\"details\" gubb-src=\"ContactCard.gubb\"></div></div>");
         File.WriteAllText(producer, "<div><label id=\"name\">Contact card</label></div>");
-        File.WriteAllText(looseConsumer, "<div><div id=\"details\" data-gubb-src=\"../Assets/LooseCard.gubb\"></div></div>");
+        File.WriteAllText(looseConsumer, "<div><div id=\"details\" gubb-src=\"../Assets/LooseCard.gubb\"></div></div>");
         using (var stream = File.Create(looseAsset))
             CompiledUiCodec.Write(stream, new CompiledUiDescription(
                 [new CompiledNodeDefinition("element", tag: "div")]));
@@ -1642,7 +1750,7 @@ public sealed partial class HeadlessToolCliTests
         if (sourceKind == "imported-css")
             File.WriteAllText(linkedCss, "@import \"details.css\";\n#message { width: 80px; }");
         if (sourceKind == "included-partial")
-            File.WriteAllText(html, "<div>\n  <div id=\"menu\" data-gubb-include=\"menu.html\"></div>\n</div>");
+            File.WriteAllText(html, "<div>\n  <div id=\"menu\" gubb-include=\"menu.html\"></div>\n</div>");
 
         string projectPath = Path.Combine(projectDirectory, "SourceDiagnosticFixture.csproj");
         File.WriteAllText(projectPath, $"""
@@ -1733,14 +1841,14 @@ public sealed partial class HeadlessToolCliTests
 
         (string SourcePath, string Malformed, int Line, int Column, string Diagnostic) failure = sourceKind switch
         {
-            "root-html" => (html, "<div>\n  <ul data-gubb-menubar></ul>\n</div>", 2, 7,
-                "data-gubb-menubar must be exactly \"true\"."),
+            "root-html" => (html, "<div>\n  <gubb-menu-bar></gubb-menu-bar>\n</div>", 2, 3,
+                "An authored menu bar requires at least one top-level menu."),
             "linked-css" => (linkedCss, "div {\n  not-a-property: 1px;\n}", 2, 3,
                 "Unsupported or invalid CSS value '1px' for 'not-a-property'"),
             "imported-css" => (importedCss, "div {\n  not-a-property: 1px;\n}", 2, 3,
                 "Unsupported or invalid CSS value '1px' for 'not-a-property'"),
-            "included-partial" => (partial, "<div>\n  <ul data-gubb-menubar></ul>\n</div>", 2, 7,
-                "An authored menu bar must be the single direct-child ul of the form root"),
+            "included-partial" => (partial, "<div>\n  <gubb-menu-bar></gubb-menu-bar>\n</div>", 2, 3,
+                "An authored menu bar must be the single direct-child gubb-menu-bar of the form root"),
             _ => throw new ArgumentOutOfRangeException(nameof(sourceKind))
         };
 
@@ -1865,7 +1973,7 @@ public sealed partial class HeadlessToolCliTests
                 ? ["--css", "samples/Calculator/calculator-appearance.css", Path.Combine(project, "calculator-appearance.css")]
                 : [];
             string[] bindings = asset.Project == "JobsDesk"
-                ? ["--bindings", "Gubb.JobsDesk.JobsDeskFormBindings", Path.Combine(temporary.Path, "jobs-desk.bindings.g.cs")]
+                ? ["--bindings", "Gubb.JobsDesk.JobsDeskFormView", Path.Combine(temporary.Path, "jobs-desk.bindings.g.cs")]
                 : [];
             CliResult compile = await InvokeEntryPointAsync("Gubb.Build", ["compile-html", html, generated, "--no-source-map",
                 "--document-id", "samples/" + asset.Project + "/" + asset.Html,

@@ -1,6 +1,7 @@
 <Project>
   <PropertyGroup>
     <GubbFormsPackageIntegration>true</GubbFormsPackageIntegration>
+    <GubbHtmlCustomData>$(MSBuildThisFileDirectory)../tools/Gubb.Build/gubb-html.json</GubbHtmlCustomData>
   </PropertyGroup>
 
   <Import Project="$(MSBuildThisFileDirectory)Gubb.Starter.Build.targets"
@@ -18,7 +19,7 @@
   </ItemGroup>
 
   <Target Name="AdaptGubbFormsToStarterForms" BeforeTargets="CompileStarterForms;IncludeExistingGubbStarterBindingsForDesignTime"
-          Condition="'@(GubbForm)' != '' and '$(IsCrossTargetingBuild)' != 'true'">
+          Condition="('@(GubbForm)' != '' or '@(GubbWrapper)' != '' or '@(_GubbNamedCard)' != '') and '$(IsCrossTargetingBuild)' != 'true'">
     <PropertyGroup>
       <GubbBuildCommand>dotnet &quot;$(MSBuildThisFileDirectory)../tools/Gubb.Build/Gubb.Build.dll&quot;</GubbBuildCommand>
     </PropertyGroup>

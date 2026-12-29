@@ -33,10 +33,12 @@
     <PackageReference Include="Gubb.Windows" Version="[$(GubbPackageVersion)]" Condition="'$(TargetFramework)' == 'net10.0-windows' and '$(GubbPackageVersion)' != ''" />
     <PackageReference Include="Gubb.Linux" Version="[$(GubbPackageVersion)]" Condition="'$(TargetFramework)' == 'net10.0' and '$(GubbPackageVersion)' != ''" />
     <GubbForm Include="IndicatorButton.html" OutputFile="IndicatorButton.gubb" ResourceName="Gubb.CustomControls.IndicatorButton.gubb" Condition="'$(GubbPackageVersion)' != ''" />
+    <GubbForm Include="IndicatorButton.preview.html" Condition="'$(GubbPackageVersion)' != ''" />
     <GubbForm Include="TagEditor.html" OutputFile="TagEditor.gubb" ResourceName="Gubb.CustomControls.TagEditor.gubb" Condition="'$(GubbPackageVersion)' != ''" />
     <GubbForm Include="RatingControl.html" OutputFile="RatingControl.gubb" ResourceName="Gubb.CustomControls.RatingControl.gubb" Condition="'$(GubbPackageVersion)' != ''" />
     <GubbForm Include="AddressEditor.html" OutputFile="AddressEditor.gubb" ResourceName="Gubb.CustomControls.AddressEditor.gubb" Condition="'$(GubbPackageVersion)' != ''" />
     <GubbStarterForm Include="IndicatorButton.html" OutputFile="IndicatorButton.gubb" ResourceName="Gubb.CustomControls.IndicatorButton.gubb" Condition="'$(GubbPackageVersion)' == ''" />
+    <GubbStarterForm Include="IndicatorButton.preview.html" OutputFile="IndicatorButton.preview.gubb" ResourceName="Gubb.CustomControls.IndicatorButton.preview.gubb" Condition="'$(GubbPackageVersion)' == ''" />
     <GubbStarterForm Include="TagEditor.html" OutputFile="TagEditor.gubb" ResourceName="Gubb.CustomControls.TagEditor.gubb" Condition="'$(GubbPackageVersion)' == ''" />
     <GubbStarterForm Include="RatingControl.html" OutputFile="RatingControl.gubb" ResourceName="Gubb.CustomControls.RatingControl.gubb" Condition="'$(GubbPackageVersion)' == ''" />
     <GubbStarterForm Include="AddressEditor.html" OutputFile="AddressEditor.gubb" ResourceName="Gubb.CustomControls.AddressEditor.gubb" Condition="'$(GubbPackageVersion)' == ''" />

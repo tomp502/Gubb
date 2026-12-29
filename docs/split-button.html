@@ -127,7 +127,7 @@
       <section aria-labelledby="markup-heading">
         <h2 id="markup-heading">Add the control to the form</h2>
         <p>Give the authored button a stable ID and mark it as a SplitButton. Its text is authored here; attach the primary handler in <code>OnLoad</code>.</p>
-        <pre><code class="language-html">&lt;button id="save" data-gubb-splitbutton="true"&gt;Save&lt;/button&gt;
+        <pre><code class="language-html">&lt;gubb-split-button id="save"&gt;Save&lt;/gubb-split-button&gt;
 &lt;label id="save-result"&gt;No command run&lt;/label&gt;</code></pre>
       </section>
 
@@ -153,7 +153,7 @@ IDisposable menu = window.RegisterSplitButton(save, () =&gt;
         <p>Clicking the main face raises <code>Click</code> once. Clicking the arrow opens its menu without invoking the main action. With the main face focused, <kbd>Down</kbd> or <kbd>Alt</kbd>+<kbd>Down</kbd> opens the same menu. The existing menu supports keyboard selection, <kbd>Escape</kbd> and outside-click dismissal, then returns focus to the button unless an action deliberately moved it.</p>
         <p>The Gallery example is in <a href="https://github.com/tomp502/Gubb/blob/main/samples/Shared/CombinedThemes/CustomCombined.html"><code>CustomCombined.html</code></a> and <a href="https://github.com/tomp502/Gubb/blob/main/samples/Shared/CombinedThemesFormSample.cs"><code>CombinedThemesFormSample.cs</code></a>. See the <a href="button.html">Button guide</a> and <a href="api/Gubb.Hosting.UiWindow.html">UiWindow API</a> for related details.</p>
       </section>
-    <section aria-labelledby="gallery-source-heading"><h2 id="gallery-source-heading">In the Gallery</h2><p>The main face runs one command and the arrow opens related commands.</p><details><summary>View Gallery HTML, construction and menu handler</summary><pre><code class="language-html" data-example="split-button.html">&lt;button id=&quot;gallery-split-save&quot; data-gubb-splitbutton=&quot;true&quot; data-gubb-on-click=&quot;gallery-split-save&quot;&gt;Save&lt;/button&gt;
+    <section aria-labelledby="gallery-source-heading"><h2 id="gallery-source-heading">In the Gallery</h2><p>The main face runs one command and the arrow opens related commands.</p><details><summary>View Gallery HTML, construction and menu handler</summary><pre><code class="language-html" data-example="split-button.html">&lt;gubb-split-button id=&quot;gallery-split-save&quot; on-click=&quot;gallery-split-save&quot;&gt;Save&lt;/gubb-split-button&gt;
 &lt;div class=&quot;gallery-live-row gallery-split-readouts&quot;&gt;
   &lt;label id=&quot;gallery-split-status&quot; class=&quot;combined-gallery-caption&quot;&gt;No command run&lt;/label&gt;
   &lt;label id=&quot;gallery-split-command-count&quot; class=&quot;combined-gallery-caption&quot;&gt;Commands: 0&lt;/label&gt;

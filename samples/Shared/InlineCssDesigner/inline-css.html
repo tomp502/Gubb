@@ -12,13 +12,13 @@
 </style>
 <div id="app">
   <label id="heading" class="title" style="font-family: 'Café Nouveau', sans-serif; color: #70d6ff !important;">Inline CSS for selected elements</label>
-  <div class="scope" data-gubb-instance="true">
+  <div class="scope" gubb-instance="true">
     <label id="shared-note" class="reading" style="color: unset;">First scoped group: edit authored CSS, then clear it to restore stylesheet values.</label>
     <input id="shared-slider" class="slider" type="range" value="50" min="0" max="100" step="1">
     <progress id="shared-progress" value="0" max="100"></progress>
   </div>
   <div class="scroll">
-    <div class="scope" data-gubb-instance="true">
+    <div class="scope" gubb-instance="true">
       <label id="shared-note" class="reading">Second scoped group contains anonymous elements and retains the guarded overflow rule.</label>
       <input id="shared-slider" class="slider" type="range" value="50" min="0" max="100" step="1">
       <progress id="shared-progress" value="0" max="100"></progress>

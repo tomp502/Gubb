@@ -1,7 +1,10 @@
+extern alias JobsDeskQt;
+
 using Gubb.Controls;
 using Gubb.Drawing;
 using Gubb.Hosting;
 using Gubb.Hosting.Win32;
+using Gubb.Layout;
 using Gubb.JobsDesk;
 using Gubb.Platform.Win32;
 using Gubb.Proofs.Win32;
@@ -102,6 +105,7 @@ public sealed class JobsDeskRetainedViewContractTests
         {
             DataGrid grid = Find<DataGrid>(window.Content.Root, "line-grid");
             Label total = Find<Label>(window.Content.Root, "quote-total");
+            AssertQuoteColumns(grid);
             Assert.Multiple(() =>
             {
                 Assert.That(grid.RowCount, Is.EqualTo(drafts[0].Lines.Count));
@@ -511,8 +515,13 @@ public sealed class JobsDeskRetainedViewContractTests
     {
         IReadOnlyList<QuoteDraft> drafts = QuoteDraft.CreateSamples();
         QuoteLine oldInactiveLine = drafts[1].Lines[0];
-        using var model = new JobsDeskModel(drafts, static () => true, static () => { }, static () => { });
+        var model = new JobsDeskModel(drafts, static () => true, static () => { }, static () => { });
         model.SelectedLine = drafts[0].Lines[0];
+        int retiredDraftTotalChanges = 0;
+        drafts[1].PropertyChanged += (_, args) =>
+        {
+            if (args.PropertyName == nameof(QuoteDraft.Total)) retiredDraftTotalChanges++;
+        };
         int lineSourceChanges = 0;
         int totalChanges = 0;
         model.PropertyChanged += (_, args) =>
@@ -537,15 +546,21 @@ public sealed class JobsDeskRetainedViewContractTests
         });
 
         decimal total = drafts[1].Total;
+        int totalChangesAfterReplacement = retiredDraftTotalChanges;
         oldInactiveLine.Quantity = 9;
-        Assert.That(drafts[1].Total, Is.EqualTo(total));
+        Assert.Multiple(() =>
+        {
+            Assert.That(drafts[1].Total, Is.EqualTo(total));
+            Assert.That(retiredDraftTotalChanges, Is.EqualTo(totalChangesAfterReplacement),
+                "An item retired by replacing its collection no longer raises draft dependants.");
+        });
     }
 
     [Test]
     public void ReplacingTheCurrentCustomerPublishesItsGridSourceAndCapacityOnce()
     {
         IReadOnlyList<QuoteDraft> drafts = QuoteDraft.CreateSamples();
-        using var model = new JobsDeskModel(drafts, static () => true, static () => { }, static () => { });
+        var model = new JobsDeskModel(drafts, static () => true, static () => { }, static () => { });
         int lineSourceChanges = 0;
         int capacityChanges = 0;
         model.PropertyChanged += (_, args) =>
@@ -566,6 +581,85 @@ public sealed class JobsDeskRetainedViewContractTests
             Assert.That(lineSourceChanges, Is.EqualTo(1));
             Assert.That(capacityChanges, Is.EqualTo(1));
         });
+    }
+
+    private static void AssertQuoteColumns(DataGrid grid)
+    {
+        string[] expectedHeaders = ["Description", "Qty", "Unit price", "Amount"];
+        double[] expectedWidths = [304, 82, 150, 214];
+        Assert.That(grid.TestingHeaders, Is.EqualTo(expectedHeaders));
+        for (int column = 0; column < expectedHeaders.Length; column++)
+        {
+            Assert.That(grid.TryGetTestingHeader(column, out Label? header), Is.True);
+            Assert.That(header!.IsTabStop, Is.False);
+            Assert.That(header.TryGetEffectiveStyle(LayoutProperties.Width, out EffectiveStyle<LayoutLength> width), Is.True);
+            Assert.That(width.Value, Is.EqualTo(LayoutLength.Pixels(expectedWidths[column])));
+        }
+    }
+
+    [Test]
+    public void Qt_quote_uses_the_compiled_grid_and_picker_and_preserves_the_other_customers_draft()
+    {
+        var drafts = JobsDeskQt::Gubb.JobsDesk.QuoteDraft.CreateSamples();
+        var view = new JobsDeskQt::Gubb.JobsDesk.JobsDeskView(drafts);
+        DataGrid? closedGrid = null;
+        ShippingBillingBindingAcceptanceTests.RunActualForm(view, window =>
+        {
+            var root = window.Content.Root;
+            var customer = Find<DropDownList>(root, "customer");
+            var grid = Find<DataGrid>(root, "line_grid");
+            var total = Find<Label>(root, "quote_total");
+            var remove = Find<Button>(root, "remove_line");
+            var empty = Find<Label>(root, "empty_state");
+            closedGrid = grid;
+            AssertQuoteColumns(grid);
+            Assert.That(grid.RowCount, Is.EqualTo(9));
+            Assert.That(empty.HasBindingVisibilityHide, Is.True);
+
+            Assert.That(grid.SelectCell(0, 2, beginEdit: true), Is.True);
+            Assert.That(remove.IsEnabled, Is.True);
+            var price = grid.GetFocusCellEditor(0, 2)!;
+            price.Text = "12.345";
+            Assert.That(grid.TryCommitEdit(), Is.False);
+            Assert.That(grid.TestingDraftText, Is.EqualTo("12.345"));
+            Assert.That(drafts[0].Lines[0].UnitPrice, Is.EqualTo(12.50m));
+            Assert.That(total.Text, Is.EqualTo("£64.95"));
+
+            price.Text = "12.50";
+            Assert.That(grid.TryCommitEdit(), Is.True);
+            SetQuantity("7");
+            Assert.That(grid.GetCellText(0, 3), Is.EqualTo("£87.50"));
+            Assert.That(total.Text, Is.EqualTo("£127.45"));
+
+            customer.SelectedIndex = 2;
+            Assert.That(customer.SelectedValue, Is.EqualTo(drafts[2].Customer.Id));
+            Assert.That(remove.IsEnabled, Is.False);
+            Assert.That(grid.GetCellText(0, 0), Is.EqualTo("Survey"));
+            SetQuantity("2");
+            Assert.That(total.Text, Is.EqualTo("£64.00"));
+            remove.DispatchClick();
+            Assert.That(grid.HasBindingVisibilityHide, Is.True);
+            Assert.That(empty.HasBindingVisibilityHide, Is.False);
+            Assert.That(window.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
+            Assert.That(root.TryGetLayoutBounds(empty, out var bounds), Is.True);
+            Assert.That(bounds.BorderBox.Height, Is.GreaterThan(0));
+            Find<Button>(root, "add_line").DispatchClick();
+            Assert.That(grid.HasBindingVisibilityHide, Is.False);
+            Assert.That(grid.RowCount, Is.EqualTo(1));
+
+            customer.SelectedIndex = 0;
+            Assert.That(grid.GetCellText(0, 1), Is.EqualTo("7"));
+            Assert.That(total.Text, Is.EqualTo("£127.45"));
+
+            void SetQuantity(string value)
+            {
+                Assert.That(grid.SelectCell(0, 1, beginEdit: true), Is.True);
+                grid.GetFocusCellEditor(0, 1)!.Text = value;
+                Assert.That(grid.TryCommitEdit(), Is.True);
+            }
+        });
+        Assert.That(closedGrid!.IsDisposed, Is.True);
+        drafts[0].AddLine();
     }
 
     private static void Run(IReadOnlyList<QuoteDraft> drafts, Action<UiWindow> exercise) =>

@@ -54,6 +54,11 @@
       <Private>false</Private>
       <SpecificVersion>true</SpecificVersion>
     </Reference>
+    <Reference Include="System.Memory, Version=4.0.5.0, Culture=neutral, PublicKeyToken=cc7b13ffcd2ddd51">
+      <HintPath>$(GubbRoslynHostDirectory)\InteractiveHost\Desktop\System.Memory.dll</HintPath>
+      <Private>false</Private>
+      <SpecificVersion>true</SpecificVersion>
+    </Reference>
     <Reference Include="System.Collections.Immutable, Version=10.0.0.10, Culture=neutral, PublicKeyToken=b03f5f7f11d50a3a">
       <HintPath>$(GubbRoslynHostDirectory)\InteractiveHost\Desktop\System.Collections.Immutable.dll</HintPath>
       <Private>false</Private>
@@ -107,6 +112,9 @@
   </ItemGroup>
 
   <ItemGroup>
+    <Compile Include="..\..\src\Gubb.Html\HtmlElementName.cs" Link="HtmlElementName.cs" />
+    <Compile Include="..\..\src\Gubb.Html\ComponentBindingSpelling.cs" Link="ComponentBindingSpelling.cs" />
+    <Compile Include="..\Gubb.Designer\DesignerProject.cs" Link="DesignerProject.cs" />
     <Compile Include="..\Gubb.Designer\VisualStudioCanvasProtocol.cs" Link="VisualStudioCanvasProtocol.cs" />
     <Compile Include="..\Gubb.Designer\DesignerToolboxCatalogue.cs" Link="DesignerToolboxCatalogue.cs" />
   </ItemGroup>

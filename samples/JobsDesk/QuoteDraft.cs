@@ -1,5 +1,4 @@
 using System.Collections.ObjectModel;
-using System.Collections.Specialized;
 using System.ComponentModel;
 using System.Globalization;
 using Gubb.Controls;
@@ -8,53 +7,75 @@ using Gubb.Notifications;
 namespace Gubb.JobsDesk;
 
 [NotifyChanges]
-internal sealed partial class QuoteLine(string description, int quantity, decimal unitPrice)
+internal sealed partial class QuoteLine
 {
-    [Notify]
-    public partial string Description { get; set; } = description;
+    private bool _isDirty;
+
+    internal QuoteLine(string description, int quantity, decimal unitPrice)
+    {
+        Description = description;
+        Quantity = quantity;
+        UnitPrice = unitPrice;
+        PropertyChanged += MarkChanged;
+    }
 
     [Notify]
-    public partial int Quantity { get; set; } = quantity;
+    public partial string Description { get; set; }
 
     [Notify]
-    public partial decimal UnitPrice { get; set; } = unitPrice;
+    public partial int Quantity { get; set; }
+
+    [Notify]
+    public partial decimal UnitPrice { get; set; }
 
     [DependsOn(nameof(Quantity), nameof(UnitPrice))]
     public decimal Amount => Quantity * UnitPrice;
+
+    internal bool IsDirty => _isDirty;
+
+    internal void MarkSaved() => _isDirty = false;
+
+    private void MarkChanged(object? sender, PropertyChangedEventArgs args)
+    {
+        if (args.PropertyName is nameof(Description) or nameof(Quantity) or nameof(UnitPrice))
+            _isDirty = true;
+    }
 }
 
 [NotifyChanges]
-internal sealed partial class QuoteDraft : IDisposable
+internal sealed partial class QuoteDraft
 {
     internal const int MaximumLineCount = 10_000;
 
-    private ObservableCollection<QuoteLine> _lines;
+    private bool _hasCollectionChanges;
 
     internal QuoteCustomer Customer { get; }
     public string CustomerId => Customer.Id;
     public string CustomerName => Customer.Name;
-    internal IReadOnlyList<QuoteLine> Lines => _lines;
-
     [Notify]
-    public partial string TotalText { get; set; }
+    private partial ObservableCollection<QuoteLine> EditableLines { get; set; } = [];
 
-    [Notify]
-    public partial bool IsEmpty { get; set; }
+    [DependsOn(nameof(EditableLines))]
+    internal IReadOnlyList<QuoteLine> Lines => EditableLines;
 
-    [Notify]
-    public partial bool IsDirty { get; set; }
+    [DependsOnItems(nameof(EditableLines), nameof(QuoteLine.Amount))]
+    internal decimal Total => EditableLines.Sum(line => line.Amount);
 
-    internal decimal Total => _lines.Sum(line => line.Amount);
-    internal bool CanAddLine => _lines.Count < MaximumLineCount;
+    [DependsOn(nameof(Total))]
+    public string TotalText => FormatAmount(Total);
+
+    [DependsOnItems(nameof(EditableLines))]
+    public bool IsEmpty => EditableLines.Count == 0;
+
+    [DependsOnItems(nameof(EditableLines))]
+    internal bool CanAddLine => EditableLines.Count < MaximumLineCount;
+
+    internal bool IsDirty => _hasCollectionChanges || EditableLines.Any(line => line.IsDirty);
 
     private QuoteDraft(QuoteCustomer customer, IEnumerable<QuoteLine> lines)
     {
         Customer = customer;
-        _lines = new ObservableCollection<QuoteLine>(lines);
-        foreach (QuoteLine line in _lines) line.PropertyChanged += OnLineChanged;
-        _lines.CollectionChanged += OnLinesChanged;
-        TotalText = FormatAmount(Total);
-        IsEmpty = _lines.Count == 0;
+        EditableLines = new ObservableCollection<QuoteLine>(lines);
     }
 
     internal static IReadOnlyList<QuoteDraft> CreateSamples() => Array.AsReadOnly(new[]
@@ -80,59 +101,32 @@ internal sealed partial class QuoteDraft : IDisposable
     internal void AddLine()
     {
         if (!CanAddLine) return;
-        _lines.Add(new QuoteLine(string.Empty, 1, 0m));
+        EditableLines.Add(new QuoteLine(string.Empty, 1, 0m));
+        _hasCollectionChanges = true;
     }
 
-    internal bool RemoveLine(QuoteLine line) => _lines.Remove(line);
-
-    internal void MarkSaved() => IsDirty = false;
-
-    public void Dispose()
+    internal bool RemoveLine(QuoteLine line)
     {
-        _lines.CollectionChanged -= OnLinesChanged;
-        foreach (QuoteLine line in _lines) line.PropertyChanged -= OnLineChanged;
+        bool removed = EditableLines.Remove(line);
+        if (removed) _hasCollectionChanges = true;
+        return removed;
+    }
+
+    internal void MarkSaved()
+    {
+        _hasCollectionChanges = false;
+        foreach (QuoteLine line in EditableLines) line.MarkSaved();
     }
 
     internal void ReplaceLines(IEnumerable<QuoteLine> lines)
     {
-        var replacement = new ObservableCollection<QuoteLine>(lines);
-        _lines.CollectionChanged -= OnLinesChanged;
-        foreach (QuoteLine line in _lines) line.PropertyChanged -= OnLineChanged;
-        _lines = replacement;
-        foreach (QuoteLine line in _lines) line.PropertyChanged += OnLineChanged;
-        _lines.CollectionChanged += OnLinesChanged;
-        IsEmpty = _lines.Count == 0;
-        TotalText = FormatAmount(Total);
-        IsDirty = false;
-        RaisePropertyChanged(nameof(Lines));
+        EditableLines = new ObservableCollection<QuoteLine>(lines);
+        MarkSaved();
     }
 
     internal static string FormatAmount(decimal amount) =>
         amount.ToString("C2", CultureInfo.GetCultureInfo("en-GB"));
 
-    private void OnLinesChanged(object? sender, NotifyCollectionChangedEventArgs args)
-    {
-        if (args.OldItems is not null)
-            foreach (QuoteLine line in args.OldItems.Cast<QuoteLine>()) line.PropertyChanged -= OnLineChanged;
-        if (args.NewItems is not null)
-            foreach (QuoteLine line in args.NewItems.Cast<QuoteLine>()) line.PropertyChanged += OnLineChanged;
-
-        IsEmpty = _lines.Count == 0;
-        TotalText = FormatAmount(Total);
-        IsDirty = true;
-        RaisePropertyChanged(nameof(CanAddLine));
-    }
-
-    private void OnLineChanged(object? sender, PropertyChangedEventArgs args)
-    {
-        if (args.PropertyName == nameof(QuoteLine.Amount))
-            TotalText = FormatAmount(Total);
-
-        IsDirty = true;
-    }
-
-    private void RaisePropertyChanged(string propertyName) =>
-        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(propertyName));
 }
 
 internal sealed class QuoteCustomer(string id, string name)
@@ -142,13 +136,13 @@ internal sealed class QuoteCustomer(string id, string name)
 }
 
 [NotifyChanges]
-internal sealed partial class JobsDeskModel : IDisposable
+internal sealed partial class JobsDeskModel
 {
     private readonly IReadOnlyList<QuoteDraft> _drafts;
     private readonly Func<bool> _commitEdit;
     private readonly Action _save;
     private readonly Action _open;
-    private QuoteDraft _current;
+
 
     public JobsDeskModel(IReadOnlyList<QuoteDraft> drafts, Func<bool> commitEdit, Action save, Action open)
     {
@@ -159,35 +153,37 @@ internal sealed partial class JobsDeskModel : IDisposable
         ArgumentNullException.ThrowIfNull(open);
 
         _drafts = drafts;
-        _current = drafts[0];
+        CurrentDraft = drafts[0];
         _commitEdit = commitEdit;
         _save = save;
         _open = open;
-        _current.PropertyChanged += OnCurrentDraftChanged;
     }
 
     public IReadOnlyList<QuoteDraft> Customers => _drafts;
     public IReadOnlyList<DataGridColumnBinding<QuoteLine>> Columns { get; } = CreateColumns();
-    public IReadOnlyList<QuoteLine> Lines => _current.Lines;
-    public string TotalText => _current.TotalText;
-    public bool IsEmpty => _current.IsEmpty;
-    public bool HasLines => !_current.IsEmpty;
-    internal QuoteDraft CurrentDraft => _current;
+    [Notify]
+    internal partial QuoteDraft CurrentDraft { get; private set; }
 
-    public void Dispose()
-    {
-        _current.PropertyChanged -= OnCurrentDraftChanged;
-        foreach (QuoteDraft draft in _drafts) draft.Dispose();
-    }
+    [DependsOnChild(nameof(CurrentDraft), nameof(QuoteDraft.Lines))]
+    public IReadOnlyList<QuoteLine> Lines => CurrentDraft.Lines;
+
+    [DependsOnChild(nameof(CurrentDraft), nameof(QuoteDraft.TotalText))]
+    public string TotalText => CurrentDraft.TotalText;
+
+    [DependsOnChild(nameof(CurrentDraft), nameof(QuoteDraft.IsEmpty))]
+    public bool IsEmpty => CurrentDraft.IsEmpty;
+
+    [DependsOn(nameof(IsEmpty))]
+    public bool HasLines => !IsEmpty;
 
     public string? CustomerId
     {
-        get => _current.Customer.Id;
+        get => CurrentDraft.Customer.Id;
         set
         {
             if (IsFileActionPending) return;
             if (value is null) return;
-            if (string.Equals(value, _current.Customer.Id, StringComparison.Ordinal)) return;
+            if (string.Equals(value, CurrentDraft.Customer.Id, StringComparison.Ordinal)) return;
             QuoteDraft? next = FindDraft(value);
             if (next is null || !_commitEdit()) return;
             ShowDraft(next);
@@ -203,8 +199,9 @@ internal sealed partial class JobsDeskModel : IDisposable
     [DependsOn(nameof(SelectedLine), nameof(IsFileActionPending))]
     public bool CanRemoveLine => SelectedLine is not null && !IsFileActionPending;
 
+    [DependsOnChild(nameof(CurrentDraft), nameof(QuoteDraft.CanAddLine))]
     [DependsOn(nameof(IsFileActionPending))]
-    public bool CanAddLine => !IsFileActionPending && _current.CanAddLine;
+    public bool CanAddLine => !IsFileActionPending && CurrentDraft.CanAddLine;
 
     [DependsOn(nameof(IsFileActionPending))]
     public bool CanChangeLines => !IsFileActionPending;
@@ -213,7 +210,7 @@ internal sealed partial class JobsDeskModel : IDisposable
     private void AddLine()
     {
         if (!CommitPendingEdit()) return;
-        _current.AddLine();
+        CurrentDraft.AddLine();
     }
 
     [Command(CanExecute = nameof(CanRemoveLine))]
@@ -221,8 +218,8 @@ internal sealed partial class JobsDeskModel : IDisposable
     {
         if (!CommitPendingEdit()) return;
         QuoteLine? line = SelectedLine;
-        if (line is null || !_current.Lines.Contains(line)) return;
-        _current.RemoveLine(line);
+        if (line is null || !CurrentDraft.Lines.Contains(line)) return;
+        CurrentDraft.RemoveLine(line);
         SelectedLine = null;
     }
 
@@ -244,39 +241,12 @@ internal sealed partial class JobsDeskModel : IDisposable
         ArgumentNullException.ThrowIfNull(draft);
         SelectedLine = null;
         if (replacementLines is not null) draft.ReplaceLines(replacementLines);
-        if (ReferenceEquals(draft, _current))
+        if (ReferenceEquals(draft, CurrentDraft))
             return;
 
-        _current.PropertyChanged -= OnCurrentDraftChanged;
-        _current = draft;
-        _current.PropertyChanged += OnCurrentDraftChanged;
-        RaisePropertyChanged(nameof(CustomerId));
-        RaisePropertyChanged(nameof(Lines));
-        RaisePropertyChanged(nameof(TotalText));
-        RaisePropertyChanged(nameof(IsEmpty));
-        RaisePropertyChanged(nameof(HasLines));
-        RaisePropertyChanged(nameof(CanAddLine));
+        CurrentDraft = draft;
+        __RaisePropertyChanged(nameof(CustomerId));
     }
-
-    private void OnCurrentDraftChanged(object? sender, PropertyChangedEventArgs args)
-    {
-        if (args.PropertyName == nameof(QuoteDraft.Lines))
-        {
-            RaisePropertyChanged(nameof(Lines));
-            RaisePropertyChanged(nameof(CanAddLine));
-        }
-        if (args.PropertyName == nameof(QuoteDraft.CanAddLine)) RaisePropertyChanged(nameof(CanAddLine));
-        if (args.PropertyName == nameof(QuoteDraft.IsEmpty))
-        {
-            RaisePropertyChanged(nameof(IsEmpty));
-            RaisePropertyChanged(nameof(HasLines));
-        }
-        if (args.PropertyName == nameof(QuoteDraft.TotalText))
-            RaisePropertyChanged(args.PropertyName);
-    }
-
-    private void RaisePropertyChanged(string propertyName) =>
-        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(propertyName));
 
     private static IReadOnlyList<DataGridColumnBinding<QuoteLine>> CreateColumns()
     {

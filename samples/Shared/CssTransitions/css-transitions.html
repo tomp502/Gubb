@@ -50,16 +50,16 @@
       <label id="save-status">Ready</label>
     </div>
     <label id="save-instructions">Hover Play save status to turn it pink. Hold it down to shrink it.</label>
-    <div id="save-panel" data-gubb-scrollpanel="true" data-gubb-viewport-height="96">
+    <gubb-scroll-panel id="save-panel" viewport-height="96">
       <div id="save-content">
         <div id="save-row">
-          <div id="save-origin"><div id="save-slot-area"><label id="save-slot">Original slot</label></div><button id="save-action" type="button" onclick="toggle-save">Play save status</button></div>
+          <div id="save-origin"><div id="save-slot-area"><label id="save-slot">Original slot</label></div><button id="save-action" type="button" on-click="toggle-save">Play save status</button></div>
           <button id="steady-action" type="button">Stay put</button>
         </div>
         <div id="save-caption-line"><div id="save-caption-mark"></div><label id="save-caption">The button sits 175px to the right of its original slot. Scroll here to test clipping.</label></div>
         <label id="save-details">Scroll down to reveal this note.</label>
       </div>
-    </div>
+    </gubb-scroll-panel>
   </div>
   <div id="lower-panels">
     <div id="hover-panel">

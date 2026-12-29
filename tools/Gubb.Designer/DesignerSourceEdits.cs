@@ -4,6 +4,7 @@ using System.Globalization;
 using Gubb.Controls;
 using Gubb.Compilation;
 using Gubb.Html;
+using Gubb.Designer.CanvasProtocol;
 
 namespace Gubb.Designer;
 
@@ -12,19 +13,35 @@ internal static partial class DesignerSourceEdits
 {
     private static readonly (string Kind, string EventName, string AttributeName)[] VisualStudioAuthoredEvents =
     [
-        ("button", "Click", "data-gubb-on-click"),
-        ("splitbutton", "Click", "data-gubb-on-click"),
-        ("linklabel", "Click", "data-gubb-on-click"),
-        ("textbox", "TextChanged", "data-gubb-on-text-changed"),
-        ("textarea", "TextChanged", "data-gubb-on-text-changed"),
-        ("select", "SelectionChanged", "data-gubb-on-selection-changed"),
-        ("rangeslider", "SelectionChanged", "data-gubb-on-selection-changed"),
-        ("numericupdown", "ValueChanged", "data-gubb-on-value-changed"),
-        ("combobox", "ValueChanged", "data-gubb-on-value-changed")
+        ("button", "Click", "on-click"),
+        ("splitbutton", "Click", "on-click"),
+        ("linklabel", "Click", "on-click"),
+        ("textbox", "TextChanged", "on-text-changed"),
+        ("textarea", "TextChanged", "on-text-changed"),
+        ("select", "SelectionChanged", "on-selection-changed"),
+        ("rangeslider", "SelectionChanged", "on-selection-changed"),
+        ("numericupdown", "ValueChanged", "on-value-changed"),
+        ("combobox", "ValueChanged", "on-value-changed")
     ];
 
-    internal static IReadOnlyList<string> GetVisualStudioAuthoredEvents(string kind) =>
-        VisualStudioAuthoredEvents.Where(item => item.Kind == kind).Select(item => item.EventName).ToArray();
+    internal static IReadOnlyList<string> GetVisualStudioAuthoredEvents(string source,
+        CompiledUiDescription description, int nodeIndex)
+    {
+        ArgumentNullException.ThrowIfNull(description);
+        if ((uint)nodeIndex >= (uint)description.Nodes.Count)
+            throw new ArgumentOutOfRangeException(nameof(nodeIndex));
+
+        CompiledNodeDefinition node = description.Nodes[nodeIndex];
+        if (node.Kind == "button")
+        {
+            var (_, element) = GetNode(Parse(source), description, nodeIndex);
+            if (element.Attributes.ContainsKey("bind-command")) return [];
+        }
+        return VisualStudioAuthoredEvents
+            .Where(item => item.Kind == node.Kind)
+            .Select(item => item.EventName)
+            .ToArray();
+    }
 
     internal static bool TryGetVisualStudioEventAttribute(string kind, string eventName, out string attributeName)
     {
@@ -77,12 +94,13 @@ internal static partial class DesignerSourceEdits
             "scrollbar" => ["gubb-scrollbar"],
             _ => Array.Empty<string>()
         }).Distinct(StringComparer.Ordinal).ToArray();
-        if (!expectedClasses.SequenceEqual(after.Classes, StringComparer.Ordinal)) return false;
+        var allClasses = DesignerFormCompiler.WrapperClasses(original, index).Union(expectedClasses, StringComparer.Ordinal);
+        if (!allClasses.SequenceEqual(after.Classes, StringComparer.Ordinal)) return false;
 
         foreach ((string property, string requested) in new[] { ("width", width), ("height", height) })
         {
-            int count = after.InlineStyle.Count(declaration => declaration.Key == property);
-            if (count > 1 || (!string.IsNullOrWhiteSpace(requested)) != (count == 1)) return false;
+            bool authored = AuthoredInlineIndex(candidate, index, property) is not null;
+            if (authored != !string.IsNullOrWhiteSpace(requested)) return false;
         }
         if (!before.InlineStyle.Where(declaration => declaration.Key is not ("width" or "height"))
                 .SequenceEqual(after.InlineStyle.Where(declaration => declaration.Key is not ("width" or "height")))) return false;
@@ -105,9 +123,33 @@ internal static partial class DesignerSourceEdits
         return SameCompiledNodes(expected, candidate);
     }
 
-    internal static string InlineDimensionText(CompiledNodeDefinition node, string property)
+    private static int? AuthoredInlineIndex(CompiledUiDescription form, int index, string property)
     {
-        CompiledStyleValue? declaration = node.InlineStyle.FirstOrDefault(value => value.Key == property);
+        var declarations = form.Nodes[index].InlineStyle;
+        var caller = DesignerFormCompiler.CallerInlineIndexes(form, index);
+        int? found = null;
+        for (int i = 0; i < declarations.Count; i++)
+        {
+            if (declarations[i].Key != property || caller?.Contains(i) == false)
+                continue;
+            if (found is not null)
+                throw Unsupported("The compiled inline declaration is ambiguous.");
+            found = i;
+        }
+        return found;
+    }
+
+    internal static CompiledStyleValue? AuthoredInline(CompiledUiDescription form, int index, string property) =>
+        AuthoredInlineIndex(form, index, property) is int position ? form.Nodes[index].InlineStyle[position] : null;
+
+    internal static string InlineDimensionText(CompiledNodeDefinition node, string property) =>
+        FormatDimension(node.InlineStyle.FirstOrDefault(value => value.Key == property));
+
+    internal static string InlineDimensionText(CompiledUiDescription form, int index, string property) =>
+        FormatDimension(AuthoredInline(form, index, property));
+
+    private static string FormatDimension(CompiledStyleValue? declaration)
+    {
         if (declaration is null) return string.Empty;
         string formatted = Program.HtmlSourceWriter.FormatDeclarations([declaration]);
         int separator = formatted.IndexOf(':');
@@ -126,10 +168,12 @@ internal static partial class DesignerSourceEdits
         string existingId = node.Id ?? string.Empty;
         string existingClasses = ReadAuthoredClassText(source, model, index);
         (string Property, CompiledSourceLocation Location)[] existingDimensions = new[] { "width", "height" }
-            .Where(property => node.InlineStyle.Any(value => value.Key == property))
-            .Select(property =>
+            .Select(property => (Property: property, Index: AuthoredInlineIndex(model, index, property)))
+            .Where(item => item.Index.HasValue)
+            .Select(item =>
             {
-                int itemIndex = Array.FindIndex(node.InlineStyle.ToArray(), value => value.Key == property);
+                string property = item.Property;
+                int itemIndex = item.Index!.Value;
                 CompiledSourceLocation[] locations = model.SourceMap?.Locations.Where(location =>
                     location.Kind == CompiledSourceRecordKind.InlineDeclaration && location.OwnerIndex == index &&
                     location.ItemIndex == itemIndex).ToArray() ?? [];
@@ -142,12 +186,12 @@ internal static partial class DesignerSourceEdits
         foreach (var item in existingDimensions)
         {
             string requested = item.Property == "width" ? width : height;
-            if (string.Equals(InlineDimensionText(node, item.Property), requested, StringComparison.Ordinal)) continue;
+            if (string.Equals(InlineDimensionText(model, index, item.Property), requested, StringComparison.Ordinal)) continue;
             source = SetInlineStyleProperty(source, model, index, item.Property, requested);
         }
         foreach (string property in new[] { "width", "height" })
         {
-            if (node.InlineStyle.Any(value => value.Key == property)) continue;
+            if (AuthoredInlineIndex(model, index, property) is not null) continue;
             string requested = property == "width" ? width : height;
             if (!string.IsNullOrWhiteSpace(requested))
                 source = SetInlineStyleProperty(source, model, index, property, requested);
@@ -196,13 +240,13 @@ internal static partial class DesignerSourceEdits
         var document = Parse(source);
         var (_, element) = GetNode(document, model, index);
         if (requestedHeight is not double fixedHeight)
-            return element.Attributes.TryGetValue("data-gubb-viewport-height", out var existing)
+            return element.Attributes.TryGetValue("viewport-height", out var existing)
                 ? RemoveAttribute(source, existing)
                 : source;
         string formatted = fixedHeight.ToString("R", CultureInfo.InvariantCulture);
-        return element.Attributes.TryGetValue("data-gubb-viewport-height", out var attribute)
+        return element.Attributes.TryGetValue("viewport-height", out var attribute)
             ? ReplaceAttributeValue(source, attribute, formatted)
-            : SetAttribute(source, element, "data-gubb-viewport-height", formatted);
+            : SetAttribute(source, element, "viewport-height", formatted);
     }
 
     private static bool SameCompiledProperties(IReadOnlyList<CompiledPropertyValue> expected,
@@ -270,7 +314,7 @@ internal static partial class DesignerSourceEdits
                 iconProperty = property;
             }
         if (iconProperty is null) return null;
-        bool button = node.Kind == "button" && string.Equals(node.Tag, "button", StringComparison.Ordinal);
+        bool button = node.Kind == "button" && string.Equals(node.Tag, "button", StringComparison.OrdinalIgnoreCase);
         bool label = node.Kind == "label" && string.Equals(node.Tag, "label", StringComparison.Ordinal);
         if ((!button && !label) ||
             iconProperty.Value is not { Kind: CompiledValueKind.String, Value: string expectedPayload })
@@ -331,9 +375,7 @@ internal static partial class DesignerSourceEdits
         var document = Parse(source);
         RejectAuthoredMenuEdit(model, index);
         var (node, element) = GetNode(document, model, index);
-        bool rating = node.Kind == "rating" && element.Name == "div" &&
-            element.Attributes.TryGetValue("data-gubb-rating", out HtmlUiCompiler.Attribute? ratingMarker) &&
-            ratingMarker.Value.Equals("true", StringComparison.OrdinalIgnoreCase);
+        bool rating = node.Kind == "rating" && element.Name == "gubb-rating";
         if (!rating && !((element.Name == "input" && node.Kind == "slider") || (element.Name == "progress" && node.Kind == "progress")))
             throw Unsupported("Numeric value edits require a Slider, ProgressBar or Rating element.");
         CompiledPropertyValue[] compiled = node.Properties.Where(property => property.Key == "value").ToArray();
@@ -356,7 +398,7 @@ internal static partial class DesignerSourceEdits
             }
             else if (maximumProperties.Length != 0)
                 throw Unsupported("The compiled Rating maximum is duplicated.");
-            if (element.Attributes.TryGetValue("data-gubb-maximum", out HtmlUiCompiler.Attribute? authoredMaximum))
+            if (element.Attributes.TryGetValue("maximum", out HtmlUiCompiler.Attribute? authoredMaximum))
             {
                 if (authoredMaximum.HasEntities || !int.TryParse(authoredMaximum.Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out int parsedMaximum) ||
                     maximumProperties.Length != 1 || parsedMaximum != maximum)
@@ -366,7 +408,7 @@ internal static partial class DesignerSourceEdits
                 throw Unsupported("The authored Rating maximum no longer matches the compiled control.");
             if (expected < int.MinValue || expected > int.MaxValue)
                 throw Unsupported("The compiled Rating value is outside the Int32 range.");
-            if (element.Attributes.TryGetValue("data-gubb-value", out HtmlUiCompiler.Attribute? authoredValue))
+            if (element.Attributes.TryGetValue("value", out HtmlUiCompiler.Attribute? authoredValue))
             {
                 if (authoredValue.HasEntities || !int.TryParse(authoredValue.Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out int parsedValue) ||
                     compiled.Length != 1 || parsedValue != expected)
@@ -409,33 +451,32 @@ internal static partial class DesignerSourceEdits
                     double.IsFinite(actual) && actual == expected;
             }
         }
-        string valueAttributeName = rating ? "data-gubb-value" : "value";
         int defaultValue = 0;
-        if (element.Attributes.TryGetValue(valueAttributeName, out var attribute))
+        if (element.Attributes.TryGetValue("value", out var attribute))
         {
             if (attribute.HasEntities || !int.TryParse(attribute.Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out defaultValue))
                 throw Unsupported("The authored numeric value is not a plain invariant integer.");
         }
         if (defaultValue != expected) throw Unsupported("The authored numeric value no longer matches the compiled control.");
-        return SetAttribute(source, element, valueAttributeName, value.ToString(CultureInfo.InvariantCulture));
+        return SetAttribute(source, element, "value", value.ToString(CultureInfo.InvariantCulture));
     }
 
     internal static string SetRangeSliderSelection(string source, CompiledUiDescription model, int index, int lower, int upper)
     {
         if (lower > upper) throw new ArgumentOutOfRangeException(nameof(lower), "The lower value cannot exceed the upper value.");
         var (node, element) = GetNode(Parse(source), model, index);
-        if (node.Kind != "rangeslider" || element.Name != "div" ||
-            !element.Attributes.TryGetValue("data-gubb-rangeslider", out var marker) || marker.Value != "true")
-            throw Unsupported("RangeSlider edits require the original marked div.");
+        if (node.Kind != "rangeslider" || element.Name != "gubb-range-slider" ||
+            node.Tag != "gubb-range-slider")
+            throw Unsupported("RangeSlider edits require the original gubb-range-slider.");
         (int minimum, int maximum, int compiledLower, int compiledUpper) = CompiledUiCodec.ReadRangeSliderSelection(node);
         if (lower < minimum || upper > maximum)
             throw Unsupported("The RangeSlider ends must remain within the authored bounds.");
-        int authoredMinimum = ReadAuthored("data-gubb-minimum", 0);
-        int authoredMaximum = ReadAuthored("data-gubb-maximum", 100);
+        int authoredMinimum = ReadAuthored("minimum", 0);
+        int authoredMaximum = ReadAuthored("maximum", 100);
         if (authoredMinimum > authoredMaximum)
             throw Unsupported("The authored RangeSlider bounds no longer match the compiled node.");
-        int rawAuthoredLower = ReadAuthored("data-gubb-lower-value", authoredMinimum);
-        int rawAuthoredUpper = ReadAuthored("data-gubb-upper-value", authoredMaximum);
+        int rawAuthoredLower = ReadAuthored("lower-value", authoredMinimum);
+        int rawAuthoredUpper = ReadAuthored("upper-value", authoredMaximum);
         if (rawAuthoredLower > rawAuthoredUpper)
             throw Unsupported("The authored RangeSlider ends no longer match the compiled node.");
         int authoredLower = Math.Clamp(rawAuthoredLower, authoredMinimum, authoredMaximum);
@@ -443,10 +484,10 @@ internal static partial class DesignerSourceEdits
         if (minimum != authoredMinimum || maximum != authoredMaximum ||
             compiledLower != authoredLower || compiledUpper != authoredUpper)
             throw Unsupported("The authored RangeSlider bounds or values no longer match the compiled node.");
-        source = SetAttribute(source, element, "data-gubb-lower-value", lower.ToString(CultureInfo.InvariantCulture));
+        source = SetAttribute(source, element, "lower-value", lower.ToString(CultureInfo.InvariantCulture));
         // Reparse after changing the first attribute so the second edit uses current source offsets.
         element = GetNode(Parse(source), model, index).Element;
-        return SetAttribute(source, element, "data-gubb-upper-value", upper.ToString(CultureInfo.InvariantCulture));
+        return SetAttribute(source, element, "upper-value", upper.ToString(CultureInfo.InvariantCulture));
 
         int ReadAuthored(string name, int fallback)
         {
@@ -501,30 +542,30 @@ internal static partial class DesignerSourceEdits
         CheckBoxMode mode = ReadCheckBoxMode(node);
         bool threeState = mode.ThreeState;
         bool authoredChecked = element.Attributes.ContainsKey("checked");
-        bool authoredIndeterminate = element.Attributes.TryGetValue("data-gubb-indeterminate", out var indeterminateAttribute) &&
+        bool authoredIndeterminate = element.Attributes.TryGetValue("gubb-indeterminate", out var indeterminateAttribute) &&
             string.Equals(indeterminateAttribute.Value, "true", StringComparison.OrdinalIgnoreCase);
         bool compiledIndeterminate = mode.Indeterminate;
         bool compiledChecked = node.Properties.Any(property => property.Key == "is-checked" && property.Value.Value is true);
-        bool sourceThreeState = element.Attributes.TryGetValue("data-gubb-three-state", out var threeStateAttribute) &&
+        bool sourceThreeState = element.Attributes.TryGetValue("gubb-three-state", out var threeStateAttribute) &&
             string.Equals(threeStateAttribute.Value, "true", StringComparison.OrdinalIgnoreCase);
-        bool sourceSwitch = element.Attributes.TryGetValue("data-gubb-appearance", out var appearanceAttribute) &&
+        bool sourceSwitch = element.Attributes.TryGetValue("gubb-appearance", out var appearanceAttribute) &&
             string.Equals(appearanceAttribute.Value, "switch", StringComparison.Ordinal);
         if (sourceThreeState != threeState ||
             sourceSwitch != mode.SwitchAppearance ||
-            element.Attributes.ContainsKey("data-gubb-appearance") && !sourceSwitch ||
+            element.Attributes.ContainsKey("gubb-appearance") && !sourceSwitch ||
             authoredIndeterminate != compiledIndeterminate || authoredChecked != compiledChecked)
             throw Unsupported("The source checkbox state no longer matches the compiled CheckBox.");
         if (state == CheckBoxCheckState.Indeterminate && !threeState)
-            throw Unsupported("An indeterminate CheckBox requires data-gubb-three-state=true.");
+            throw Unsupported("An indeterminate CheckBox requires three-state=true.");
 
         bool wantChecked = state == CheckBoxCheckState.Checked;
         bool wantIndeterminate = state == CheckBoxCheckState.Indeterminate;
         var edits = new List<(int Offset, int Length, string Value)>();
         AddRemoval("checked", wantChecked);
-        AddRemoval("data-gubb-indeterminate", wantIndeterminate);
+        AddRemoval("gubb-indeterminate", wantIndeterminate);
         var additions = new List<string>(2);
         if (wantChecked && !element.Attributes.ContainsKey("checked")) additions.Add("checked=\"\"");
-        if (wantIndeterminate && !element.Attributes.ContainsKey("data-gubb-indeterminate")) additions.Add("data-gubb-indeterminate=\"true\"");
+        if (wantIndeterminate && !element.Attributes.ContainsKey("gubb-indeterminate")) additions.Add("gubb-indeterminate=\"true\"");
         if (additions.Count != 0)
         {
             int insertion = element.StartTagEndOffset - 1;
@@ -541,8 +582,8 @@ internal static partial class DesignerSourceEdits
         {
             if (!element.Attributes.TryGetValue(name, out var attribute)) return;
             if (!keep) edits.Add((attribute.TokenOffset, attribute.TokenLength, string.Empty));
-            else if (name == "data-gubb-indeterminate" && !string.Equals(attribute.Value, "true", StringComparison.OrdinalIgnoreCase))
-                edits.Add((attribute.TokenOffset, attribute.TokenLength, "data-gubb-indeterminate=\"true\""));
+            else if (name == "gubb-indeterminate" && !string.Equals(attribute.Value, "true", StringComparison.OrdinalIgnoreCase))
+                edits.Add((attribute.TokenOffset, attribute.TokenLength, "gubb-indeterminate=\"true\""));
         }
     }
 
@@ -556,7 +597,7 @@ internal static partial class DesignerSourceEdits
         int parentIndex = FindParent(model, pageIndex);
         if (element.Name != "div" || page.Tag != "div" || parentIndex < 0 || model.Nodes[parentIndex].Kind != "tabview" ||
             !model.Nodes[parentIndex].Content.OfType<CompiledContent.Node>().Any(child => child.Index == pageIndex) ||
-            !element.Attributes.TryGetValue("data-gubb-tab-title", out var attribute))
+            !element.Attributes.TryGetValue("gubb-tab-title", out var attribute))
             throw Unsupported("A page title edit requires a direct authored TabView page.");
         if (string.IsNullOrWhiteSpace(title)) throw Unsupported("A TabView page title must not be blank.");
         string[] titles = ReadTabViewTitles(model.Nodes[parentIndex]);
@@ -605,11 +646,10 @@ internal static partial class DesignerSourceEdits
         var document = Parse(source);
         RejectAuthoredMenuEdit(model, index);
         var (node, element) = GetNode(document, model, index);
-        CompiledStyleValue[] compiled = node.InlineStyle.Where(declaration => declaration.Key == property).ToArray();
-        if (compiled.Length > 1) throw Unsupported("The compiled inline declaration is ambiguous.");
+        int? declarationIndex = AuthoredInlineIndex(model, index, property);
         if (!element.Attributes.TryGetValue("style", out var styleAttribute))
         {
-            if (compiled.Length != 0) throw Unsupported("The compiled inline declaration has no authored style attribute.");
+            if (declarationIndex is not null) throw Unsupported("The compiled inline declaration has no authored style attribute.");
             if (string.IsNullOrWhiteSpace(value)) return source;
             return SetAttribute(source, element, "style", $"{property}: {value}");
         }
@@ -619,7 +659,7 @@ internal static partial class DesignerSourceEdits
         if (matches.Length > 1)
             throw Unsupported($"Cannot edit '{property}' because the style attribute contains duplicate declarations.");
         bool clear = string.IsNullOrWhiteSpace(value);
-        if (compiled.Length == 0)
+        if (declarationIndex is null)
         {
             if (clear && matches.Length == 0) return source;
             if (matches.Length != 0)
@@ -630,12 +670,9 @@ internal static partial class DesignerSourceEdits
         if (matches.Length != 1)
             throw Unsupported($"The compiled '{property}' declaration has no unique authored declaration.");
 
-        CompiledSourceLocation[] locations = model.SourceMap!.Locations
-            .Where(location => location.Kind == CompiledSourceRecordKind.InlineDeclaration && location.OwnerIndex == index).ToArray();
-        if (locations.Length != node.InlineStyle.Count || compiled.Length != 1)
-            throw Unsupported("The inline declaration source map is incomplete or ambiguous.");
-        int declarationIndex = Enumerable.Range(0, node.InlineStyle.Count).Single(candidate => node.InlineStyle[candidate].Key == property);
-        CompiledSourceLocation[] declarationLocations = locations.Where(location => location.ItemIndex == declarationIndex).ToArray();
+        CompiledSourceLocation[] declarationLocations = model.SourceMap!.Locations.Where(location =>
+            location.Kind == CompiledSourceRecordKind.InlineDeclaration && location.OwnerIndex == index &&
+            location.ItemIndex == declarationIndex).ToArray();
         if (declarationLocations.Length != 1) throw Unsupported("The inline declaration source map is ambiguous.");
         int declarationOffset = SourceOffsetFromLocation(document, declarationLocations[0]);
         if (styleAttribute.StyleSourceOffsets is not null)
@@ -652,7 +689,7 @@ internal static partial class DesignerSourceEdits
             int removeEnd = matches[0].Terminator >= 0 ? matches[0].Terminator + 1 : matches[0].SegmentEnd;
             return Replace(source, declarationOffset, removeEnd - relativeStart, string.Empty);
         }
-        string important = compiled[0].Important ? " !important" : string.Empty;
+        string important = node.InlineStyle[declarationIndex.Value].Important ? " !important" : string.Empty;
         return Replace(source, declarationOffset, relativeEnd - relativeStart, property + ": " + value + important);
     }
 
@@ -670,8 +707,7 @@ internal static partial class DesignerSourceEdits
             element.Name != "button" || targetElement.Name != "button")
             throw Unsupported("Only ordinary Button children of the same ToolBar can be moved.");
         var parentElement = GetNode(document, model, parentIndex).Element;
-        if (parentElement.Name != "div" || !parentElement.Attributes.TryGetValue("data-gubb-toolbar", out var toolbarFlag) ||
-            !toolbarFlag.Value.Equals("true", StringComparison.OrdinalIgnoreCase) ||
+        if (parentElement.Name != "gubb-tool-bar" ||
             !ContainsDirectChild(parentElement, element) || !ContainsDirectChild(parentElement, targetElement))
             throw Unsupported("The source elements are not direct children of the compiled ToolBar.");
 
@@ -752,45 +788,73 @@ internal static partial class DesignerSourceEdits
         IReadOnlyDictionary<(int Line, int Column), int> ElementOffsetsByLocation);
     private sealed record InlineDeclarationSpan(string Property, int Start, int SegmentEnd, int Terminator);
 
-    internal static IReadOnlyDictionary<int, (string? ClickAttribute, bool HasExplicitType, string? TypeValue)>
-        ReadButtonSourceAttributes(string source, CompiledUiDescription description)
+    internal static IReadOnlyDictionary<int, string?> ReadButtonTypes(string source, CompiledUiDescription description)
     {
         ArgumentNullException.ThrowIfNull(description);
-        if (description.SourceMap is null) return new Dictionary<int, (string?, bool, string?)>();
+        if (description.SourceMap is null) return new Dictionary<int, string?>();
         ParsedDocument document = Parse(source);
-        var result = new Dictionary<int, (string?, bool, string?)>();
+        var result = new Dictionary<int, string?>();
         foreach (CompiledSourceLocation location in description.SourceMap.Locations)
         {
             if (location.Kind != CompiledSourceRecordKind.Node ||
                 (uint)location.OwnerIndex >= (uint)description.Nodes.Count) continue;
             CompiledNodeDefinition node = description.Nodes[location.OwnerIndex];
-            if (node.Kind is not ("button" or "splitbutton" or "linklabel") ||
+            if (node.Kind is not ("button" or "splitbutton") ||
                 !document.ElementOffsetsByLocation.TryGetValue((location.Line, location.Column), out int offset) ||
                 !document.ElementsByOffset.TryGetValue(offset, out HtmlUiCompiler.Element? element)) continue;
-            string? clickAttribute = element.Attributes.ContainsKey("data-gubb-on-click") ? "data-gubb-on-click" :
-                element.Attributes.ContainsKey("onclick") ? "onclick" : null;
-            bool hasExplicitType = (node.Kind is "button" or "splitbutton") &&
-                string.Equals(node.Tag, "button", StringComparison.OrdinalIgnoreCase) &&
-                element.Attributes.TryGetValue("type", out _);
-            string? typeValue = hasExplicitType ? element.Attributes["type"].Value : null;
-            result[location.OwnerIndex] = (clickAttribute, hasExplicitType, typeValue);
+            result[location.OwnerIndex] = element.Attributes.GetValueOrDefault("type")?.Value;
         }
         return result;
     }
 
     internal static string SetEventHandler(string source, CompiledUiDescription description, int nodeIndex,
-        string eventName, string handlerKey)
+        string eventName, string handlerKey, DesignerProject? project = null)
     {
         ArgumentNullException.ThrowIfNull(description);
         ArgumentNullException.ThrowIfNull(eventName);
         ArgumentNullException.ThrowIfNull(handlerKey);
         ParsedDocument document = Parse(source);
         (CompiledNodeDefinition node, HtmlUiCompiler.Element element) = GetNode(document, description, nodeIndex);
-        if (!TryGetVisualStudioEventAttribute(node.Kind, eventName, out string attributeName))
+        if (!TryGetVisualStudioEventAttribute(node.Kind, eventName, out string attributeName) ||
+            node.Kind == "button" && eventName == "Click" && element.Attributes.ContainsKey("bind-command"))
             throw Unsupported($"Event '{eventName}' is not supported for kind '{node.Kind}'.");
-        if (eventName == "Click" && element.Attributes.ContainsKey("onclick"))
-            attributeName = "onclick";
+        if (project?.PackagedSdk == true)
+            CheckSdkNames(project, [(element.Name, attributeName)]);
         return SetAttribute(source, element, attributeName, handlerKey);
+    }
+
+    internal static void CheckInsertion(DesignerProject? project, string markup)
+    {
+        if (project?.PackagedSdk != true) return;
+        var names = new List<(string Tag, string? Attribute)>();
+        foreach (var element in Parse("<div>" + markup + "</div>").ElementsByOffset.Values)
+        {
+            if (element.StockTag is not null) names.Add((element.Name, null));
+            foreach (string name in element.Attributes.Keys)
+            {
+                if (name.StartsWith("gubb-", StringComparison.Ordinal) || name.StartsWith("on-", StringComparison.Ordinal))
+                    names.Add((element.Name, name));
+            }
+        }
+        if (names.Count != 0) CheckSdkNames(project, names);
+    }
+
+    private static void CheckSdkNames(DesignerProject project, List<(string Tag, string? Attribute)> names)
+    {
+        if (!File.Exists(project.HtmlCustomData))
+            throw Unsupported("The selected SDK does not provide HTML names for this insertion.");
+
+        using var file = File.OpenRead(project.HtmlCustomData);
+        using var data = JsonDocument.Parse(file);
+        var tags = data.RootElement.GetProperty("tags").EnumerateArray();
+        foreach (var (tag, attribute) in names)
+        {
+            bool supported = tags.Any(entry => entry.GetProperty("name").GetString() == tag &&
+                (attribute is null || entry.GetProperty("attributes").EnumerateArray().Any(
+                    item => item.GetProperty("name").GetString() == attribute)));
+            if (!supported)
+                throw Unsupported($"The selected SDK does not declare {attribute ?? tag} for <{tag}>.");
+        }
     }
 
     private static ParsedDocument Parse(string source)
@@ -861,7 +925,8 @@ internal static partial class DesignerSourceEdits
                 !document.ElementsByOffset.TryGetValue(offset, out HtmlUiCompiler.Element? element)) continue;
 
             CompiledNodeDefinition node = description.Nodes[nodeLocations.Key];
-            if (!string.Equals(element.Name, node.Tag, StringComparison.Ordinal)) continue;
+            if (DesignerFormCompiler.IsInterior(description, nodeLocations.Key) ||
+                element.Name != DesignerFormCompiler.SourceTag(description, nodeLocations.Key)) continue;
             bool hasId = element.Attributes.TryGetValue("id", out HtmlUiCompiler.Attribute? id);
             bool idMatches = node.Id is null ? !hasId : hasId && id!.Value == node.Id;
             if (!idMatches) continue;
@@ -934,7 +999,8 @@ internal static partial class DesignerSourceEdits
         if (!document.ElementsByOffset.TryGetValue(offset, out var element))
             throw Unsupported("The compiled node source location no longer names an element.");
         var node = model.Nodes[index];
-        if (!string.Equals(element.Name, node.Tag, StringComparison.Ordinal) ||
+        if (DesignerFormCompiler.IsInterior(model, index) ||
+            element.Name != DesignerFormCompiler.SourceTag(model, index) ||
             node.Id is not null && (!element.Attributes.TryGetValue("id", out var id) || id.Value != node.Id))
             throw Unsupported("The compiled node no longer matches its source element.");
         if (element.EndOffset <= element.Offset)

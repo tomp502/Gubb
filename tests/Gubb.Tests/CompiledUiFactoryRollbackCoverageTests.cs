@@ -202,6 +202,231 @@ public sealed class CompiledUiFactoryRollbackCoverageTests
     }
 
     [Test]
+    public void Composed_hosts_read_the_destination_once_and_keep_their_private_sibling_names()
+    {
+        CompiledUiRegistry registry = ComponentRegistry().RegisterComponent(
+            new CompiledComponentRegistration("test.panel", static () => new PanelHost()));
+        var description = new CompiledUiDescription(
+        [
+            new CompiledNodeDefinition("element", content: [CompiledContent.Child(1), CompiledContent.Child(3)]),
+            new CompiledNodeDefinition("component", id: "one", content: [CompiledContent.Child(2)],
+                properties: [new CompiledPropertyValue("component-key", CompiledValue.From("test.panel"))]),
+            new CompiledNodeDefinition("label", id: "first"),
+            new CompiledNodeDefinition("component", id: "two", content: [CompiledContent.Child(4)],
+                properties: [new CompiledPropertyValue("component-key", CompiledValue.From("test.panel"))]),
+            new CompiledNodeDefinition("label", id: "second")
+        ]);
+
+        using PreparedUi prepared = CompiledUiLoader.Prepare(description, registry: registry);
+        PanelHost first = prepared.Instance.GetControl<PanelHost>("one");
+        PanelHost second = prepared.Instance.GetControl<PanelHost>("two");
+        Assert.That(prepared.Instance.GetControl<Label>("first").Parent, Is.SameAs(first.Body));
+        Assert.That(prepared.Instance.GetControl<Label>("second").Parent, Is.SameAs(second.Body));
+        Assert.That(prepared.Instance.Find<Label>("heading"), Is.Null);
+        Assert.That((first.ReadCount, second.ReadCount), Is.EqualTo((1, 1)));
+    }
+
+    [Test]
+    public void Component_content_getter_failure_retires_the_captured_component()
+    {
+        var primary = new InvalidOperationException("content destination failed");
+        ThrowingContentHost? component = null;
+        CompiledUiRegistry registry = ComponentRegistry().RegisterComponent(
+            new CompiledComponentRegistration("test.throwing-host", () => component = new ThrowingContentHost(primary)));
+        CompiledUiDescription description = ComponentWithCallerChild("test.throwing-host");
+
+        InvalidOperationException error = Assert.Throws<InvalidOperationException>(
+            () => CompiledUiLoader.Prepare(description, registry: registry))!;
+
+        Assert.That(error, Is.SameAs(primary));
+        Assert.That(component, Is.Not.Null);
+        Assert.That(component!.IsDisposed, Is.True);
+    }
+
+    [Test]
+    public void Component_caller_nodes_reject_text_at_codec_boundary()
+    {
+        CompiledUiRegistry registry = ComponentRegistry().RegisterComponent(
+            new CompiledComponentRegistration("test.host", static () => new SettingsSection()));
+        var description = new CompiledUiDescription(
+        [
+            new CompiledNodeDefinition("element", content: [CompiledContent.Child(1)]),
+            new CompiledNodeDefinition("component", content: [CompiledContent.TextRun("invalid")],
+                properties: [new CompiledPropertyValue("component-key", CompiledValue.From("test.host"))])
+        ]);
+
+        Assert.Throws<InvalidDataException>(() => CompiledUiLoader.Prepare(description, registry: registry));
+    }
+
+    [Test]
+    public void Expander_must_opt_in_to_hosting_component_caller_nodes()
+    {
+        CompiledUiRegistry registry = ComponentRegistry().RegisterComponent(
+            new CompiledComponentRegistration("test.expander", static () => new Expander("Section")));
+
+        InvalidOperationException error = Assert.Throws<InvalidOperationException>(
+            () => CompiledUiLoader.Prepare(ComponentWithCallerChild("test.expander"), registry: registry))!;
+
+        Assert.That(error.Message, Does.Contain("test.expander").And.Contain("ICompiledContentHost"));
+    }
+
+    [Test]
+    public void Component_caller_destination_cannot_cross_a_nested_instance()
+    {
+        CompiledUiRegistry registry = ComponentRegistry().RegisterComponent(
+            new CompiledComponentRegistration("test.nested-host", static () => new NestedContentHost()));
+
+        InvalidOperationException error = Assert.Throws<InvalidOperationException>(
+            () => CompiledUiLoader.Prepare(ComponentWithCallerChild("test.nested-host"), registry: registry))!;
+
+        Assert.That(error.Message, Does.Contain("test.nested-host").And.Contain("UiInstance"));
+    }
+
+    [TestCase("detached")]
+    [TestCase("nonempty")]
+    public void Component_caller_nodes_reject_detached_or_nonempty_destinations(string invalidDestination)
+    {
+        using UiElement? foreign = invalidDestination == "detached" ? new UiElement() : null;
+        InvalidDestinationHost? component = null;
+        CompiledUiRegistry registry = ComponentRegistry().RegisterComponent(
+            new CompiledComponentRegistration("test.invalid-host", () =>
+                component = new InvalidDestinationHost(foreign, invalidDestination == "nonempty")));
+
+        InvalidOperationException error = Assert.Throws<InvalidOperationException>(
+            () => CompiledUiLoader.Prepare(ComponentWithCallerChild("test.invalid-host"), registry: registry))!;
+
+        Assert.That(error.Message, Does.Contain("test.invalid-host").And.Contain("content destination"));
+        Assert.That(component!.IsDisposed, Is.True);
+        if (foreign is not null)
+            Assert.That(foreign.IsDisposed, Is.False);
+    }
+
+    [Test]
+    public void Component_without_caller_nodes_does_not_read_content()
+    {
+        PanelHost? component = null;
+        CompiledUiRegistry registry = ComponentRegistry().RegisterComponent(
+            new CompiledComponentRegistration("test.no-read", () => component = new PanelHost()));
+        var description = new CompiledUiDescription(
+        [
+            new CompiledNodeDefinition("element", content: [CompiledContent.Child(1)]),
+            new CompiledNodeDefinition("component", properties:
+                [new CompiledPropertyValue("component-key", CompiledValue.From("test.no-read"))])
+        ]);
+
+        using PreparedUi prepared = CompiledUiLoader.Prepare(description, registry: registry);
+
+        Assert.That(component!.ReadCount, Is.Zero);
+        Assert.That(prepared.Instance.Children, Has.Count.EqualTo(1));
+    }
+
+    [Test]
+    public void Component_content_destination_moved_by_later_factory_is_left_with_foreign_owner()
+    {
+        SettingsSection? component = null;
+        UiElement? movedTarget = null;
+        UiElement? foreignOwner = null;
+        CompiledUiRegistry registry = ComponentRegistry()
+            .RegisterComponent(new CompiledComponentRegistration("test.host", () => component = new SettingsSection()))
+            .RegisterKind("adopter", () =>
+            {
+                foreignOwner = new UiElement();
+                movedTarget = component!.Content;
+                movedTarget.Parent!.RemoveChild(movedTarget);
+                foreignOwner.AddChild(movedTarget);
+                return new UiElement();
+            });
+        var description = new CompiledUiDescription(
+        [
+            new CompiledNodeDefinition("element", content: [CompiledContent.Child(1), CompiledContent.Child(2)]),
+            new CompiledNodeDefinition("component", content: [CompiledContent.Child(3)],
+                properties: [new CompiledPropertyValue("component-key", CompiledValue.From("test.host"))]),
+            new CompiledNodeDefinition("adopter"),
+            new CompiledNodeDefinition("label", content: [CompiledContent.TextRun("Caller text")])
+        ]);
+
+        Assert.Throws<InvalidOperationException>(() => CompiledUiLoader.Prepare(description, registry: registry));
+
+        Assert.That(component, Is.Not.Null);
+        Assert.That(component!.IsDisposed, Is.True);
+        Assert.That(movedTarget, Is.Not.Null);
+        Assert.That(movedTarget!.IsDisposed, Is.False);
+        Assert.That(movedTarget.Parent, Is.SameAs(foreignOwner));
+        Assert.That(foreignOwner!.IsDisposed, Is.False);
+        foreignOwner.Dispose();
+    }
+
+    private sealed class ThrowingContentHost(Exception error) : UiElement, ICompiledContentHost
+    {
+        public UiElement Content => throw error;
+    }
+
+    private sealed class SettingsSection : Expander, ICompiledContentHost
+    {
+        public SettingsSection() : base("Section") { }
+    }
+
+    private sealed class PanelHost : UiElement, ICompiledContentHost
+    {
+        public UiElement Body { get; } = new();
+
+        public PanelHost()
+        {
+            var header = new UiInstance();
+            header.AddChild(new Label { Id = "heading" });
+            AddChild(header);
+            AddChild(Body);
+        }
+
+        public int ReadCount { get; private set; }
+
+        public UiElement Content
+        {
+            get
+            {
+                ReadCount++;
+                return Body;
+            }
+        }
+    }
+
+    private sealed class InvalidDestinationHost : UiElement, ICompiledContentHost
+    {
+        public InvalidDestinationHost(UiElement? foreign, bool nonempty)
+        {
+            Content = foreign ?? new UiElement();
+            if (foreign is null)
+            {
+                AddChild(Content);
+                if (nonempty) Content.AddChild(new UiElement());
+            }
+        }
+
+        public UiElement Content { get; }
+    }
+
+    private sealed class NestedContentHost : UiElement, ICompiledContentHost
+    {
+        public NestedContentHost()
+        {
+            var scope = new UiInstance();
+            Content = new UiElement();
+            scope.AddChild(Content);
+            AddChild(scope);
+        }
+
+        public UiElement Content { get; }
+    }
+
+    private static CompiledUiDescription ComponentWithCallerChild(string key) => new(
+    [
+        new CompiledNodeDefinition("element", content: [CompiledContent.Child(1)]),
+        new CompiledNodeDefinition("component", id: "host", content: [CompiledContent.Child(2)],
+            properties: [new CompiledPropertyValue("component-key", CompiledValue.From(key))]),
+        new CompiledNodeDefinition("label", id: "caller", content: [CompiledContent.TextRun("Caller text")])
+    ]);
+
+    [Test]
     public void Failed_component_load_preserves_adopted_component_and_private_subtree()
     {
         UiElement? component = null;

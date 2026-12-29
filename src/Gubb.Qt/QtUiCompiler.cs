@@ -64,12 +64,7 @@ public static partial class QtUiCompiler
         var properties = Properties(root, "geometry", "gubbClass", "gubbModelType");
         properties.TryGetValue("gubbModelType", out XElement? modelType);
         if (properties.TryGetValue("geometry", out var rect))
-        {
-            // Geometry sizes the Designer preview. The application owns the running window.
-            Check(rect, [], ["x", "y", "width", "height"]);
-            foreach (string part in new[] { "x", "y", "width", "height" })
-                Number(One(rect, part), part is "x" or "y" ? int.MinValue : 1);
-        }
+            CheckPreviewGeometry(rect);
 
         XElement layout = One(root, "layout");
         Check(layout, ["class", "name"], ["item", "property"]);
@@ -99,7 +94,12 @@ public static partial class QtUiCompiler
             throw Error(visual[^1].Source, "The final row of the grid is incomplete.");
 
         // Gubb traverses children in logical order. CSS order above only changes grid placement.
-        if (Optional(ui, "tabstops") is { } stops) ApplyTabOrder(stops, items);
+        if (Optional(ui, "tabstops") is { } stops)
+        {
+            if (items.Any(item => item.Node.Kind == "element" && item.Children is { Count: > 0 }))
+                throw Error(stops, "Omit tabstops for QWidget groups. Gubb follows the document order.");
+            ApplyTabOrder(stops, items);
+        }
         var content = Enumerable.Range(1, items.Length).Select(CompiledContent.Child).ToArray();
         var container = new CompiledNodeDefinition("element", rootName, "div", Classes(properties), content: content);
         List<CompiledSourceLocation>? locations = includeSourceMap ? [] : null;
@@ -215,13 +215,16 @@ public static partial class QtUiCompiler
                 bindings.Any(binding => binding.TargetId == node.Id));
     }
 
+    private sealed record GridSetup(string Member, XElement Source, string? RowKey, XElement?[] Overrides);
+
     private sealed record Item(XElement Source, XElement Widget, int Row, int Column, int Span,
         CompiledNodeDefinition Node, XElement? Click, string? Buddy, XElement? BuddySource,
         IReadOnlyList<(string Slot, string Property, string Mode, XElement Source)> Bindings,
         CompiledUiDescription? Included = null, FormBindings? IncludedBindings = null,
         XElement? ModelMember = null, string? IncludedFile = null,
         IReadOnlyList<string>? InputFiles = null, string? ImageInput = null,
-        IReadOnlyList<Item>? Children = null)
+        IReadOnlyList<Item>? Children = null, GridSetup? Grid = null,
+        FormOptionProjection? Options = null)
     {
         public IReadOnlyList<string> IncludedInputs => InputFiles ?? [];
     }
@@ -248,10 +251,8 @@ public static partial class QtUiCompiler
         Dictionary<string, (CompiledUiDescription Description, FormBuildResult BuildResult)> includeCache,
         ImageReadContext imageReader, GubbComponentDeclarations? componentDeclarations, int includeDepth)
     {
-        string[] authoredBindingProperties = widget.Elements("property")
-            .Select(property => Required(property, "name").Value)
-            .Where(property => property.StartsWith("gubbBind", StringComparison.Ordinal)).ToArray();
-        var properties = Properties(widget, ["sizePolicy", "gubbClass", "gubbSource", "gubbBindModel", .. authoredBindingProperties]);
+        var properties = WidgetProperties(widget, ["sizePolicy", "gubbClass", "gubbSource"],
+            out List<WidgetBinding> widgetBindings);
         XElement source = properties.GetValueOrDefault("gubbSource")!;
         if (string.IsNullOrWhiteSpace(source.Value))
             throw Error(source, "gubbSource requires a non-blank relative .ui or .gubb path.");
@@ -260,13 +261,20 @@ public static partial class QtUiCompiler
 
         string extension = Path.GetExtension(source.Value);
         if (extension.Equals(".gubb", StringComparison.OrdinalIgnoreCase))
-            return ReadCompiledAsset(item, widget, name, row, column, span, source, properties, componentDeclarations);
+            return ReadCompiledAsset(item, widget, name, row, column, span, source, properties, widgetBindings, componentDeclarations);
         if (!extension.Equals(".ui", StringComparison.OrdinalIgnoreCase))
             throw Error(source, "gubbSource must name a relative .ui or .gubb file.");
         if (includeDepth != 0)
             throw Error(widget, "A .ui file cannot include another .ui file.");
-        if (properties.Keys.Any(key => key.StartsWith("gubbBind", StringComparison.Ordinal) && key != "gubbBindModel"))
-            throw Error(source, "The gubbBindText, gubbBindPlaceholder and gubbBindSearch properties require a compiled .gubb asset.");
+        XElement? modelMember = null;
+        foreach (var binding in widgetBindings)
+        {
+            if (binding.PropertyName != "gubbBindModel")
+                throw Error(binding.Source, "A .ui include accepts only gubbBindModel.");
+            if (modelMember is not null)
+                throw Error(binding.Source, "Duplicate property 'gubbBindModel'.");
+            modelMember = binding.Source;
+        }
 
         ValidateExpandingSizePolicy(widget, properties, name);
 
@@ -310,9 +318,6 @@ public static partial class QtUiCompiler
             }
         }
 
-        XElement? modelMember = properties.GetValueOrDefault("gubbBindModel");
-        if (modelMember is not null && string.IsNullOrWhiteSpace(modelMember.Value))
-            throw Error(modelMember, "gubbBindModel requires a non-blank model member name.");
         if (modelMember is not null && child.BuildResult.Bindings is null)
             throw Error(modelMember, "gubbBindModel requires gubbModelType and at least one binding declaration in the included form.");
 
@@ -322,70 +327,17 @@ public static partial class QtUiCompiler
     }
 
     private static Item ReadCompiledAsset(XElement item, XElement widget, string name, int row, int column, int span,
-        XElement source, Dictionary<string, XElement> properties, GubbComponentDeclarations? componentDeclarations)
+        XElement source, Dictionary<string, XElement> properties, IReadOnlyList<WidgetBinding> widgetBindings,
+        GubbComponentDeclarations? componentDeclarations)
     {
         if (componentDeclarations is null)
             throw Error(source, "A .gubb gubbSource requires Gubb.Build project asset resolution. Register the Qt compiler with AcceptsComponentDeclarations=\"true\" and build through the Gubb starter target.");
         if (Path.IsPathRooted(source.Value))
             throw Error(source, "A compiled .gubb reference must be relative to the .ui file.");
-        if (properties.ContainsKey("gubbBindModel"))
-            throw Error(properties["gubbBindModel"], "gubbBindModel applies only to an included .ui form.");
 
         ValidateExpandingSizePolicy(widget, properties, name);
 
-        var bindings = new List<(string Slot, string Property, string Mode, XElement Source)>();
-        XElement? legacyMode = properties.GetValueOrDefault("gubbBindMode");
-        var bindingKeys = new List<string>();
-        foreach (string key in properties.Keys)
-        {
-            if (!key.StartsWith("gubbBind", StringComparison.Ordinal) || key == "gubbBindMode") continue;
-            if (IsPropertyMode(key))
-            {
-                string bindingKey = key[..^"Mode".Length];
-                if (IsPropertyMode(bindingKey))
-                    throw Error(properties[key], $"{key} cannot modify another binding mode.");
-                continue;
-            }
-            bindingKeys.Add(key);
-        }
-        if (legacyMode is not null)
-        {
-            foreach (string bindingKey in bindingKeys)
-            {
-                string modeKey = bindingKey + "Mode";
-                if (properties.ContainsKey(modeKey))
-                    throw Error(properties[modeKey], $"{modeKey} cannot be combined with gubbBindMode.");
-            }
-        }
-        foreach (string key in bindingKeys)
-        {
-            XElement binding = properties[key];
-            string bindingMemberName = key["gubbBind".Length..];
-            if (bindingMemberName.Length == 0) throw Error(binding, "A gubbBind property must name one exported member.");
-            if (string.IsNullOrWhiteSpace(binding.Value))
-                throw Error(binding, $"{key} requires a non-blank model property name.");
-            string modeKey = key + "Mode";
-            XElement? mode = properties.GetValueOrDefault(modeKey);
-            string selectedMode = mode?.Value ?? legacyMode?.Value ?? "default";
-            if (bindingMemberName == "IsEnabled" && mode is null && legacyMode is null)
-                selectedMode = "one-way";
-            if ((mode is not null || legacyMode is not null) && selectedMode == "default")
-                throw Error(mode ?? legacyMode ?? binding,
-                    "An explicit binding mode must be 'one-way' or 'two-way'; 'default' is reported only when no mode is supplied.");
-            if (selectedMode is not ("default" or "one-way" or "two-way"))
-                throw Error(mode ?? legacyMode ?? binding, $"{(mode is null ? "gubbBindMode" : modeKey)} must be 'one-way' or 'two-way'.");
-            bindings.Add((ComponentBindingSpelling.ToBindingName(bindingMemberName), binding.Value, selectedMode, binding));
-        }
-        if (legacyMode is not null && bindings.Count == 0)
-            throw Error(legacyMode, "gubbBindMode requires a component binding.");
-        if (legacyMode is not null && bindings.Count > 1)
-            throw Error(legacyMode, "gubbBindMode is ambiguous when a component declares multiple properties; use a per-property mode.");
-
-        bool IsPropertyMode(string key) => key != "gubbBindMode" &&
-            key.EndsWith("Mode", StringComparison.Ordinal) &&
-            key[..^"Mode".Length] != "gubbBindMode" &&
-            properties.ContainsKey(key[..^"Mode".Length]);
-
+        var bindings = ResolveBindings("component-resource", widgetBindings);
         var host = new CompiledNodeDefinition("element", name, "div", Classes(properties), properties:
             [new("component-resource", CompiledValue.From(source.Value))]);
         return new Item(item, widget, row, column, span, host, null, null, null, bindings);
@@ -416,40 +368,74 @@ public static partial class QtUiCompiler
             throw Error(widget, $"Widget nesting cannot exceed {MaximumWidgetNesting} levels.");
 
         string widgetClass = Required(widget, "class").Value;
-        GubbComponentDeclaration? componentDeclaration = ResolveAppComponentBeforeStock(
-            widget, widgetClass, componentDeclarations);
-        string? modelKind = componentDeclaration is null ? ModelWidgetKind(widgetClass) : null;
-        string? containerKind = componentDeclaration is null ? ContainerWidgetKind(widgetClass) : null;
-        if (containerKind is null)
-        {
-            Check(widget, ["class", "name"], widgetClass == "QListWidget" || modelKind == "qcombobox"
-                ? ["property", "item"]
-                : ["property"]);
-        }
         string name = ObjectName(widget, names);
         if (widgetClass == "QWidget" && widget.Elements("property").Any(property => (string?)property.Attribute("name") == "gubbSource"))
+        {
+            // The included grid's scoped rules address a placement directly below the root.
+            if (widgetNesting != 0)
+                throw Error(widget, "Put gubbSource on a direct item in the root grid.");
+            Check(widget, ["class", "name"], ["property"]);
             return ReadInclude(item, widget, name, row, column, span, file, projectRoot, includeCache, imageReader,
                 componentDeclarations, includeDepth);
+        }
 
-        if (containerKind is not null)
-            return ReadContainerWidget(item, widget, name, row, column, span, containerKind, names,
-                child => ReadWidget(child, child, names, file, projectRoot, includeCache, imageReader,
-                    componentDeclarations, includeDepth, 0, 0, 1, widgetNesting + 1));
+        Item ReadChild(XElement child) => ReadWidget(child, child, names, file, projectRoot, includeCache,
+            imageReader, componentDeclarations, includeDepth, 0, 0, 1, widgetNesting + 1);
 
+        Item ReadPositionedChild(XElement child)
+        {
+            RemovePreviewGeometry(child);
+            return ReadChild(child);
+        }
+
+        if (ResolveAppComponentBeforeStock(widget, widgetClass, componentDeclarations) is { } component)
+        {
+            Check(widget, ["class", "name"], ["property", "widget"]);
+            var settings = WidgetProperties(widget, ["gubbClass", "sizePolicy"], out var authored, allowParameters: true);
+            ValidateExpandingSizePolicy(widget, settings, name);
+            var fields = new List<CompiledPropertyValue> { new("component-key", CompiledValue.From(component.Key)) };
+            var parameters = ReadComponentParameters(settings);
+            if (parameters.Count != 0)
+            {
+                try { fields.Add(FormControlModels.ComponentParameters(parameters)); }
+                catch (ArgumentException error) { throw Error(widget, error.Message); }
+            }
+
+            var host = new CompiledNodeDefinition("component", name, "div", Classes(settings), properties: fields);
+            return new Item(item, widget, row, column, span, host, null, null, null,
+                ResolveBindings("component", authored, component), Children: ReadDirectChildren(widget, ReadPositionedChild));
+        }
+
+        if (widgetClass == "QWidget")
+        {
+            Check(widget, ["class", "name"], ["property", "widget"]);
+            var settings = Properties(widget, "gubbClass", "sizePolicy");
+            ValidateExpandingSizePolicy(widget, settings, name);
+            var group = new CompiledNodeDefinition("element", name, "div", Classes(settings));
+            Item[] members = widget.Elements("widget").Select(ReadPositionedChild).ToArray();
+            return new Item(item, widget, row, column, span, group, null, null, null, [], Children: members);
+        }
+
+        if (ContainerWidgetKind(widgetClass) is { } containerKind)
+            return ReadContainerWidget(item, widget, name, row, column, span, containerKind, names, ReadChild);
+
+        string? modelKind = ModelWidgetKind(widgetClass);
+        string[] children = (modelKind, widgetClass) switch
+        {
+            ("qtablewidget", _) => ["property", "column"],
+            ("qcombobox", _) or (_, "QListWidget") => ["property", "item"],
+            _ => ["property"]
+        };
+        Check(widget, ["class", "name"], children);
         if (modelKind is not null)
             return ReadModelWidget(item, widget, name, row, column, span, modelKind);
 
-        string? stockKind = componentDeclaration is null ? StockKind(widgetClass) : null;
-        string kind = componentDeclaration is not null
-            ? "component"
-            : stockKind ?? throw Error(widget, $"Unsupported grid widget '{widgetClass}'. Expected a supported Qt widget or a component declared for the qt compiler.");
+        string kind = StockKind(widgetClass) ?? throw Error(widget, $"Unsupported grid widget '{widgetClass}'. Expected a supported Qt widget or a component declared for the qt compiler.");
         string[] allowedProperties = kind switch
         {
             "label" => ["text", "buddy", "pixmap", "scaledContents", "gubbClass", "sizePolicy"],
             "listbox" => ["currentRow", "selectionMode", "sortingEnabled", "gubbClass", "sizePolicy"],
-            "button" => ["text", "checkable", "checked", "gubbClass", "gubbClick", "sizePolicy", "gubbBindCaption", "gubbBindCaptionMode",
-                "gubbBindCommand", "gubbBindCommandMode", "gubbBindCommandParameter", "gubbBindCommandParameterMode"],
-            "component" => ["gubbClass", "sizePolicy", "gubbBindIsEnabled", "gubbBindIsEnabledMode"],
+            "button" => ["text", "checkable", "checked", "gubbClass", "gubbClick", "sizePolicy"],
             "textbox" => ["text", "gubbClass", "sizePolicy"],
             "checkbox" => ["text", "checked", "tristate", "gubbClass", "sizePolicy"],
             "radiobutton" => ["text", "checked", "gubbGroup", "gubbClass", "sizePolicy"],
@@ -468,28 +454,11 @@ public static partial class QtUiCompiler
             "rating" => ["gubbMaximum", "gubbValue", "gubbClass", "sizePolicy"],
             _ => throw new InvalidOperationException($"No property list for '{kind}'.")
         };
-        var bindingSlots = kind switch
-        {
-            "label" => new[] { ("gubbBindText", "text", "gubbBindTextMode") },
-            "textbox" => new[] { ("gubbBindValue", "value", "gubbBindValueMode") },
-            "checkbox" => new[] { ("gubbBindChecked", "checked", "gubbBindCheckedMode") },
-            "component" => componentDeclaration!.Properties.Where(property => property.Name != "IsEnabled").Select(property =>
-                ("gubbBind" + property.Name, ComponentBindingSpelling.ToBindingName(property.Name), "gubbBind" + property.Name + "Mode")).ToArray(),
-            "button" => new[]
-            {
-                ("gubbBindCaption", "caption", "gubbBindCaptionMode"),
-                ("gubbBindCommand", "command", "gubbBindCommandMode"),
-                ("gubbBindCommandParameter", "command-parameter", "gubbBindCommandParameterMode")
-            },
-            _ => Array.Empty<(string, string, string)>()
-        };
-        bindingSlots = bindingSlots.Append(("gubbBindIsEnabled", "enabled", "gubbBindIsEnabledMode")).ToArray();
-        string[] bindingPropertyNames = bindingSlots.SelectMany(binding => new[] { binding.Item1, binding.Item3 }).ToArray();
-        allowedProperties = allowedProperties.Concat(bindingPropertyNames).Append("gubbBindMode").ToArray();
-        var properties = Properties(widget, allowedProperties);
+        var properties = WidgetProperties(widget, allowedProperties, out var widgetBindings);
+        var bindingDeclarations = ResolveBindings(kind, widgetBindings);
         if (kind == "button" && properties.TryGetValue("checkable", out XElement? checkable) && Boolean(checkable))
         {
-            if (properties.ContainsKey("gubbClick") || bindingSlots.Any(binding => binding.Item2 != "enabled" && properties.ContainsKey(binding.Item1)))
+            if (properties.ContainsKey("gubbClick") || bindingDeclarations.Any(binding => binding.Slot is "command" or "command-parameter" or "caption"))
                 throw Error(checkable, "A checkable QPushButton cannot declare button click or caption bindings.");
             kind = "togglebutton";
         }
@@ -497,42 +466,6 @@ public static partial class QtUiCompiler
         {
             throw Error(checkedButton, "A QPushButton can be checked only when checkable is true.");
         }
-        XElement? mode = properties.GetValueOrDefault("gubbBindMode");
-        var bindingDeclarations = new List<(string Slot, string Property, string Mode, XElement Source)>();
-        foreach ((string key, string slot, string modeKey) in bindingSlots)
-        {
-            XElement? binding = properties.GetValueOrDefault(key);
-            XElement? propertyMode = properties.GetValueOrDefault(modeKey);
-            if (binding is null)
-            {
-                if (propertyMode is not null) throw Error(propertyMode, $"{modeKey} requires {key}.");
-                continue;
-            }
-            if (string.IsNullOrWhiteSpace(binding.Value))
-                throw Error(binding, $"{key} requires a non-blank model property name.");
-            if (propertyMode is not null && mode is not null)
-                throw Error(propertyMode, $"{modeKey} cannot be combined with gubbBindMode.");
-            string? requestedMode = propertyMode?.Value ?? mode?.Value;
-            string bindingMode;
-            if (kind == "component" && slot != "enabled")
-            {
-                if (!GubbComponentDeclarations.TryResolveBinding(componentDeclaration!, slot, requestedMode,
-                    out _, out bindingMode, out string? componentError))
-                    throw Error(propertyMode ?? mode ?? binding, componentError!);
-            }
-            else
-            {
-                bindingMode = requestedMode ?? (slot is "value" or "checked" ? "two-way" : "one-way");
-            }
-            XElement? modeSource = propertyMode ?? mode;
-            if (bindingMode is not ("one-way" or "two-way"))
-                throw Error(modeSource ?? binding, $"{(propertyMode is null ? "gubbBindMode" : modeKey)} must be 'one-way' or 'two-way'.");
-            bindingDeclarations.Add((slot, binding.Value, bindingMode, binding));
-        }
-        if (mode is not null && bindingDeclarations.Count == 0)
-            throw Error(mode, "gubbBindMode requires a binding property on this widget.");
-        if (mode is not null && bindingDeclarations.Count > 1)
-            throw Error(mode, "gubbBindMode is ambiguous when a widget declares multiple properties; use a per-property mode.");
         ValidateExpandingSizePolicy(widget, properties, name);
 
         if (kind == "listbox")
@@ -584,8 +517,8 @@ public static partial class QtUiCompiler
                 throw Error(text, "Pixmap QLabel text must be absent or empty.");
             if (properties.TryGetValue("buddy", out XElement? buddyForImage))
                 throw Error(buddyForImage, "Pixmap QLabel buddy is unsupported.");
-            if (properties.TryGetValue("gubbBindText", out XElement? bindingForImage))
-                throw Error(bindingForImage, "Pixmap QLabel text binding is unsupported.");
+            if (bindingDeclarations.FirstOrDefault(binding => binding.Slot == "text").Source is { } textSource)
+                throw Error(textSource, "Pixmap QLabel text binding is unsupported.");
             if (!properties.TryGetValue("scaledContents", out XElement? scaledContents) || !Boolean(scaledContents))
                 throw Error(properties.GetValueOrDefault("scaledContents") ?? widget, "Pixmap QLabel requires scaledContents=true.");
         }
@@ -617,6 +550,8 @@ public static partial class QtUiCompiler
             throw Error(click, "gubbClick requires a non-blank handler key on a clickable stock widget.");
         if (kind == "linklabel" && click is null)
             throw Error(widget, "GubbLinkLabel requires a gubbClick handler.");
+        if (click is not null && bindingDeclarations.Any(binding => binding.Slot == "command"))
+            throw Error(click, "A button cannot declare both a Click handler and a bound command.");
         var nodeProperties = new List<CompiledPropertyValue>();
         if (kind == "textbox" && text is not null) nodeProperties.Add(new("text", CompiledValue.From(text.Value)));
         if (kind == "checkbox" && properties.TryGetValue("checked", out var checkedValue))
@@ -715,14 +650,10 @@ public static partial class QtUiCompiler
             "linklabel" => "span",
             "progress" => "progress",
             "textarea" => "textarea",
-            "rating" or "component" or "numericupdown" or "rangeslider" => "div",
+            "rating" or "numericupdown" or "rangeslider" => "div",
             "datepicker" or "timepicker" or "calendar" or "colourfield" or "colourpicker" => "div",
             _ => kind
         };
-        if (kind == "component")
-        {
-            nodeProperties.Add(new("component-key", CompiledValue.From(componentDeclaration!.Key)));
-        }
         string[] classes = Classes(properties);
         if (kind == "rating") classes = classes.Append("gubb-rating").Distinct(StringComparer.Ordinal).ToArray();
         if (kind == "progress" && !classes.Contains("gubb-progress", StringComparer.Ordinal)) classes = classes.Append("gubb-progress").ToArray();
@@ -736,7 +667,8 @@ public static partial class QtUiCompiler
             events: click is null ? [] : [new CompiledEventBinding("Click", click.Value)]);
         string? buddy = properties.TryGetValue("buddy", out var buddyProperty) ? buddyProperty.Value : null;
         XElement? buddySource = properties.GetValueOrDefault("buddy");
-        return new Item(item, widget, row, column, span, node, click, buddy, buddySource, bindingDeclarations, ImageInput: imageInput);
+        return new Item(item, widget, row, column, span, node, click, buddy, buddySource, bindingDeclarations,
+            ImageInput: imageInput);
     }
 
     private static FormBindings? CreateBindings(XElement? modelType, IReadOnlyList<Item> items, string sourceFile)
@@ -757,6 +689,16 @@ public static partial class QtUiCompiler
             var line = (IXmlLineInfo)element;
             return new FormSourceLocation(sourceFile.Replace(Path.DirectorySeparatorChar, '/'), line.LineNumber, line.LinePosition);
         }
+        FormDataGridProjection? Projection(GridSetup? grid)
+        {
+            if (grid is null) return null;
+            return new(grid.Member, grid.RowKey, grid.Overrides.Select(item => item?.Value).ToArray())
+            {
+                ColumnsSource = Source(grid.Source),
+                ColumnSources = grid.Overrides.Select(item => item is null ? null : Source(item)).ToArray()
+            };
+        }
+
         var placements = new List<FormBindingPlacement>();
         foreach (Item item in items.Where(item => item.ModelMember is not null))
         {
@@ -765,7 +707,11 @@ public static partial class QtUiCompiler
                 child.ModelType, child.Source, child.Declarations));
         }
         return new FormBindings(modelType.Value, Source(modelType), items.SelectMany(item => item.Bindings.Select(binding =>
-            new FormBinding(item.Node.Id!, binding.Slot, binding.Property, binding.Mode, Source(binding.Source)))).ToArray())
+            new FormBinding(item.Node.Id!, binding.Slot, binding.Property, binding.Mode, Source(binding.Source))
+            {
+                Grid = binding.Slot == "items" ? Projection(item.Grid) : null,
+                Options = binding.Slot == "items" ? item.Options : null
+            })).ToArray())
         { Placements = placements };
     }
 
@@ -809,13 +755,36 @@ public static partial class QtUiCompiler
         return branches;
     }
 
+    private static void RemovePreviewGeometry(XElement child)
+    {
+        // Designer saves local rectangles on widgets without a layout. CSS positions these children.
+        XElement? geometry = null;
+        foreach (XElement property in child.Elements("property"))
+        {
+            if ((string?)property.Attribute("name") != "geometry") continue;
+            if (geometry is not null)
+                throw Error(property, "Duplicate property 'geometry'.");
+            Check(property, ["name", "stdset"], ["rect"]);
+            CheckPreviewGeometry(One(property, "rect"));
+            geometry = property;
+        }
+        geometry?.Remove();
+    }
+
+    private static void CheckPreviewGeometry(XElement rect)
+    {
+        Check(rect, [], ["x", "y", "width", "height"]);
+        foreach (string part in new[] { "x", "y", "width", "height" })
+            Number(One(rect, part), part is "x" or "y" ? int.MinValue : 1);
+    }
+
     private static void ResolveBuddies(IReadOnlyList<Item> items)
     {
-        var fields = items.Where(item => item.Node.Kind is "textbox" or "checkbox" or "radiobutton")
+        var fields = items.Where(item => item.Node.Kind is "textbox" or "checkbox" or "radiobutton" or "select")
             .Select(item => item.Node.Id!).ToHashSet(StringComparer.Ordinal);
         foreach (Item item in items.Where(item => item.Buddy is not null))
             if (!fields.Contains(item.Buddy!))
-                throw Error(item.BuddySource!, $"QLabel buddy '{item.Buddy}' must name a QLineEdit, QCheckBox or QRadioButton in this form.");
+                throw Error(item.BuddySource!, $"QLabel buddy '{item.Buddy}' must name a QLineEdit, QCheckBox, QRadioButton or non-editable QComboBox in this form.");
     }
 
     private static void ValidateRadioSelections(IReadOnlyList<Item> items)
@@ -880,6 +849,21 @@ public static partial class QtUiCompiler
         _ => null
     };
 
+    private static Dictionary<string, string> ReadComponentParameters(Dictionary<string, XElement> properties)
+    {
+        var parameters = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach ((string name, XElement value) in properties)
+        {
+            if (!name.StartsWith("gubbParam", StringComparison.Ordinal)) continue;
+            string parameterName = ComponentBindingSpelling.ToBindingName(name["gubbParam".Length..]);
+            if (parameterName.Length == 0)
+                throw Error(value, "A gubbParam property requires a parameter name.");
+            if (!parameters.TryAdd(parameterName, value.Value))
+                throw Error(value, $"Duplicate component parameter '{parameterName}'.");
+        }
+        return parameters;
+    }
+
     private static void ValidateCustomWidgets(XElement ui, GubbComponentDeclarations? componentDeclarations)
     {
         XElement? customWidgets = Optional(ui, "customwidgets");
@@ -889,12 +873,15 @@ public static partial class QtUiCompiler
         var declaredClasses = new HashSet<string>(StringComparer.Ordinal);
         foreach (XElement customWidget in customWidgets.Elements("customwidget"))
         {
-            Check(customWidget, [], ["class", "extends", "header"]);
+            Check(customWidget, [], ["class", "extends", "header", "container"]);
             string widgetClass = Text(One(customWidget, "class"));
             if (string.IsNullOrWhiteSpace(widgetClass))
                 throw Error(customWidget, "A custom widget requires a non-blank class.");
             if (!declaredClasses.Add(widgetClass))
                 throw Error(customWidget, $"Duplicate custom widget class '{widgetClass}'.");
+
+            if (Optional(customWidget, "container") is { } container)
+                _ = Boolean(container);
 
             string baseClass = Text(One(customWidget, "extends"));
             if (string.IsNullOrWhiteSpace(baseClass))
@@ -1051,15 +1038,103 @@ public static partial class QtUiCompiler
         return new RgbColor(red, green, blue);
     }
 
-    private static Dictionary<string, XElement> Properties(XElement owner, params string[] allowed)
+    private sealed record WidgetBinding(string Member, string? RequestedMode, XElement Source, string PropertyName);
+
+    private static List<(string Slot, string Property, string Mode, XElement Source)> ResolveBindings(
+        string kind, IReadOnlyList<WidgetBinding> authored, GubbComponentDeclaration? component = null)
+    {
+        var result = new List<(string Slot, string Property, string Mode, XElement Source)>();
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        foreach (WidgetBinding binding in authored)
+        {
+            string slot = ComponentBindingSpelling.ToBindingName(binding.Member);
+            if (slot == "is-enabled") slot = "enabled";
+
+            string mode;
+            if (component is not null && slot != "enabled" &&
+                (slot != "visible" || component.Properties.Any(property => property.Name == "Visible")))
+            {
+                if (!GubbComponentDeclarations.TryResolveBinding(component, binding.Member, binding.RequestedMode,
+                    out var property, out mode, out string? error))
+                    throw Error(binding.Source, error!);
+                slot = ComponentBindingSpelling.ToBindingName(property!.Name);
+            }
+            else if (kind == "component-resource" && slot != "enabled")
+            {
+                // Only the project build can resolve an export's default direction.
+                mode = binding.RequestedMode ?? "default";
+            }
+            else
+            {
+                string defaultMode = (kind, slot) switch
+                {
+                    (_, "enabled" or "visible") => "one-way",
+                    ("label", "text") => "one-way",
+                    ("button", "caption" or "command" or "command-parameter") => "one-way",
+                    ("textbox", "value") or ("checkbox", "checked") => "two-way",
+                    ("select", "items") => "one-way",
+                    ("select", "selected-item" or "selected-value") => "two-way",
+                    ("datagrid", "items" or "columns") => "one-way",
+                    ("datagrid", "selected-item" or "selected-row-key") => "two-way",
+                    _ => throw Error(binding.Source, $"Unsupported {kind} binding '{binding.PropertyName}'.")
+                };
+                mode = binding.RequestedMode ?? defaultMode;
+                if (mode != defaultMode && slot is not ("value" or "checked"))
+                    throw Error(binding.Source, $"Binding '{binding.Member}' does not support {mode} updates.");
+            }
+
+            if (!seen.Add(slot))
+                throw Error(binding.Source, $"Binding member '{binding.Member}' is declared more than once.");
+            result.Add((slot, binding.Source.Value, mode, binding.Source));
+        }
+        return result;
+    }
+
+    private static (string Member, string? Mode)? BindingName(string name)
+    {
+        if (name.StartsWith("gubbBind", StringComparison.Ordinal)) return (name["gubbBind".Length..], null);
+        if (name.StartsWith("gubbOneWay", StringComparison.Ordinal)) return (name["gubbOneWay".Length..], "one-way");
+        if (name.StartsWith("gubbTwoWay", StringComparison.Ordinal)) return (name["gubbTwoWay".Length..], "two-way");
+        return null;
+    }
+
+    private static Dictionary<string, XElement> WidgetProperties(XElement owner, string[] allowed,
+        out List<WidgetBinding> bindings, bool allowParameters = false)
+    {
+        bindings = [];
+        return Properties(owner, allowed, bindings, allowParameters);
+    }
+
+    private static Dictionary<string, XElement> Properties(XElement owner, params string[] allowed) =>
+        Properties(owner, allowed, bindings: null, allowParameters: false);
+
+    private static Dictionary<string, XElement> Properties(XElement owner, string[] allowed,
+        List<WidgetBinding>? bindings, bool allowParameters)
     {
         var result = new Dictionary<string, XElement>(StringComparer.Ordinal);
-        foreach (var property in owner.Elements("property"))
+        foreach (XElement property in owner.Elements("property"))
         {
             string name = Required(property, "name").Value;
-            if (!allowed.Contains(name)) throw Error(property, $"Unsupported {owner.Attribute("class")?.Value} property '{name}'.");
-            string type = name.StartsWith("gubbBind", StringComparison.Ordinal) ? "string" : name switch
+            if (bindings is not null && BindingName(name) is { } binding)
             {
+                if (binding.Member.Length == 0)
+                    throw Error(property, $"{name} requires a member name.");
+                Check(property, ["name", "stdset"], ["string"]);
+                XElement operand = One(property, "string");
+                if (string.IsNullOrWhiteSpace(Text(operand, "notr")))
+                    throw Error(operand, $"{name} requires a non-blank model property name.");
+                bindings.Add(new WidgetBinding(binding.Member, binding.Mode, operand, name));
+                continue;
+            }
+
+            bool parameter = allowParameters && name.StartsWith("gubbParam", StringComparison.Ordinal);
+            if (!parameter && !allowed.Contains(name))
+                throw Error(property, $"Unsupported {owner.Attribute("class")?.Value} property '{name}'.");
+            string type = name switch
+            {
+                "gubbRowKey" or "gubbOptionText" or "gubbOptionValue" or "gubbOptionSelector" => "string",
+                _ when parameter => "string",
+                _ when name.StartsWith("gubbColumn", StringComparison.Ordinal) => ColumnPropertyType(property, name),
                 "title" or "gubbCaption" or "gubbViewportId" or "gubbOrientation" or "gubbModel" => "string",
                 "widgetResizable" or "gubbIsExpanded" or "editable" => "bool",
                 "horizontalScrollBarPolicy" or "verticalScrollBarPolicy" or "orientation" => "enum",
@@ -1069,11 +1144,7 @@ public static partial class QtUiCompiler
                 "selectedColour" => "color",
                 "date" or "selectedDate" => "date",
                 "time" => "time",
-                "text" or "plainText" or "placeholderText" or "gubbGroup" or "gubbClass" or "gubbClick" or "gubbModelType" or "gubbSource" or "gubbBindModel" or
-                    "gubbBindValue" or "gubbBindChecked" or "gubbBindText" or "gubbBindCaption" or "gubbBindIsEnabled" or
-                    "gubbBindCommand" or "gubbBindCommandParameter" or "gubbBindMode" or "gubbBindValueMode" or
-                    "gubbBindCheckedMode" or "gubbBindTextMode" or "gubbBindCaptionMode" or "gubbBindIsEnabledMode" or
-                    "gubbBindCommandMode" or "gubbBindCommandParameterMode" => "string",
+                "text" or "plainText" or "placeholderText" or "gubbGroup" or "gubbClass" or "gubbClick" or "gubbModelType" or "gubbSource" => "string",
                 "buddy" => "cstring",
                 "checked" or "checkable" or "readOnly" or "tristate" or "scaledContents" or "sortingEnabled" => "bool",
                 "selectionMode" or "lineWrapMode" => "enum",

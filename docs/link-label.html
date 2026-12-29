@@ -125,13 +125,13 @@
 
 <section aria-labelledby="place">
   <h2 id="place">Place the LinkLabel</h2>
-  <p>In the <a href="first-application.html">starter project</a>, replace <code>Form.html</code> and <code>Form.css</code> with the following. Use a nested <code>span</code> with an ID, a single line of text and a handler name. The row sets the spacing between the name and the action.</p>
+  <p>In the <a href="first-application.html">starter project</a>, replace <code>Form.html</code> and <code>Form.css</code> with the following. Use <code>gubb-link-label</code> with an ID, a single line of text and a handler name. The row sets the spacing between the name and the action.</p>
   <pre><code class="language-html">&lt;link rel="stylesheet" href="Form.css"&gt;
 &lt;div class="form"&gt;
   &lt;div class="row"&gt;
     &lt;label id="project"&gt;North Pier&lt;/label&gt;
-    &lt;span id="open" data-gubb-linklabel="true"
-          onclick="show-details"&gt;Open details&lt;/span&gt;
+    &lt;gubb-link-label id="open"
+          on-click="show-details"&gt;Open details&lt;/gubb-link-label&gt;
   &lt;/div&gt;
   &lt;label id="details"&gt;Details hidden&lt;/label&gt;
 &lt;/div&gt;</code></pre>
@@ -167,7 +167,7 @@
 </section>
     <section aria-labelledby="gallery-source-heading"><h2 id="gallery-source-heading">In the Gallery</h2><p>Activating the LinkLabel changes the status text.</p><details><summary>View Gallery HTML and C# example</summary><pre><code class="language-html" data-example="link-label.html">&lt;label id=&quot;gallery-link-label&quot; class=&quot;combined-gallery-caption&quot;&gt;Project details&lt;/label&gt;
 &lt;div class=&quot;combined-gallery-natural-row&quot;&gt;
-  &lt;span id=&quot;gallery-link&quot; data-gubb-linklabel=&quot;true&quot; onclick=&quot;gallery-link&quot;&gt;Open details&lt;/span&gt;
+  &lt;gubb-link-label id=&quot;gallery-link&quot; on-click=&quot;gallery-link&quot;&gt;Open details&lt;/gubb-link-label&gt;
 &lt;/div&gt;</code></pre><pre><code class="language-csharp" data-example="link-label.usage">handlers[&quot;gallery-link&quot;] = (_, _) =&gt; SetStatus(&quot;Gallery LinkLabel activated.&quot;);</code></pre></details><p>The same Gallery control has authoring examples in <a href="https://github.com/tomp502/Gubb/blob/main/samples/Shared/CombinedThemes/LinkLabel.xaml">LinkLabel.xaml</a> and the <a href="https://github.com/tomp502/Gubb/blob/main/samples/Shared/CombinedThemes/LinkLabel.ui">LinkLabel.ui Qt Designer subset form</a>.</p></section>
 </article></main>
     <footer>Gubb 0.8.2 · APIs and compiled form formats may change.</footer>

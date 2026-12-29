@@ -1,5 +1,5 @@
 .search-field-host,
-.search-field-host .search-field {
+.search-field {
   height: 52px;
   min-height: 52px;
 }
@@ -17,11 +17,11 @@
   border-color: #8796a8;
 }
 
-.search-field-host .search-field input {
+.search-field input {
   flex-grow: 1;
   min-width: 0px;
 }
 
-.search-field-host .search-field button {
+.search-field button {
   min-width: 52px;
 }

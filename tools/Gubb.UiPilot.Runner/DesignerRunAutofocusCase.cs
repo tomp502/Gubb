@@ -11,7 +11,7 @@ internal static class DesignerRunAutofocusCase
         <div id="order" style="display: block">
           <input id="first" type="text" style="display: block">
           <input id="field" type="text" style="display: block" autofocus>
-          <button id="read" style="display: block" onclick="read-field">Read</button>
+          <button id="read" style="display: block" on-click="read-field">Read</button>
           <label id="echo" style="display: block">Waiting</label>
         </div>
         """;

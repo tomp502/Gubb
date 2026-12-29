@@ -1,3 +1,5 @@
+extern alias JobsDeskQt;
+
 using System.Text;
 using Gubb.Controls;
 using Gubb.Drawing;
@@ -161,22 +163,27 @@ public sealed class StandaloneSampleLayoutAcceptanceTests
         host.CloseNormally();
     }
 
-    [Test]
-    public void JobsDesk_compiled_grid_uses_the_authored_viewport_and_stays_inside_the_default_window()
+    [TestCase(false)]
+    [TestCase(true)]
+    public void JobsDesk_compiled_grid_uses_the_authored_viewport_and_stays_inside_the_default_window(bool qt)
     {
         const int width = 800, height = 550;
-        IReadOnlyList<QuoteDraft> drafts = QuoteDraft.CreateSamples();
-        ShippingBillingBindingAcceptanceTests.RunActualForm(new JobsDeskView(drafts), window =>
+        UiForm view = qt
+            ? new JobsDeskQt::Gubb.JobsDesk.JobsDeskView(JobsDeskQt::Gubb.JobsDesk.QuoteDraft.CreateSamples())
+            : new JobsDeskView(QuoteDraft.CreateSamples());
+        ShippingBillingBindingAcceptanceTests.RunActualForm(view, window =>
         {
             Assert.That(window.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
-            UiElement slot = Find<UiElement>(window.Content.Root, "line-slot");
-            UiElement customerRow = Find<UiElement>(window.Content.Root, "customer-row");
-            DataGrid grid = Find<DataGrid>(window.Content.Root, "line-grid");
+            UiElement slot = Find<UiElement>(window.Content.Root, qt ? "line_slot" : "line-slot");
+            UiElement customerRow = Find<UiElement>(window.Content.Root, qt ? "customer_row" : "customer-row");
+            DataGrid grid = Find<DataGrid>(window.Content.Root, qt ? "line_grid" : "line-grid");
             UiElement footer = Find<UiElement>(window.Content.Root, "footer");
-            UiElement open = Find<UiElement>(window.Content.Root, "open-quote");
-            UiElement totalGroup = Find<UiElement>(window.Content.Root, "total-group");
-            Label totalLabel = Find<Label>(window.Content.Root, "total-label");
-            Label quoteTotal = Find<Label>(window.Content.Root, "quote-total");
+            Button[] actions = footer.Children.OfType<Button>().ToArray();
+            Assert.That(actions, Has.Length.EqualTo(4));
+            UiElement open = Find<UiElement>(window.Content.Root, qt ? "open_quote" : "open-quote");
+            UiElement totalGroup = Find<UiElement>(window.Content.Root, qt ? "total_group" : "total-group");
+            Label totalLabel = Find<Label>(window.Content.Root, qt ? "total_label" : "total-label");
+            Label quoteTotal = Find<Label>(window.Content.Root, qt ? "quote_total" : "quote-total");
             LayoutBox slotBox = Layout(window, slot);
             LayoutBox customerRowBox = Layout(window, customerRow);
             LayoutBox gridBox = Layout(window, grid);
@@ -187,9 +194,20 @@ public sealed class StandaloneSampleLayoutAcceptanceTests
             LayoutBox verticalBarBox = Layout(window, verticalBar);
             LayoutBox horizontalBarBox = Layout(window, horizontalBar);
 
-            void AssertFooterFits()
+            void AssertFooterFits(bool totalBelowActions = false)
             {
                 LayoutBox footerBox = Layout(window, footer);
+                foreach (Button action in actions)
+                {
+                    var button = Layout(window, action).BorderBox;
+                    Assert.That(button.Width, Is.GreaterThan(0), action.Id);
+                    Assert.That(button.Height, Is.GreaterThan(0), action.Id);
+                    Assert.That(button.X, Is.GreaterThanOrEqualTo(footerBox.ContentBox.X), action.Id);
+                    Assert.That(button.Right, Is.LessThanOrEqualTo(footerBox.ContentBox.Right), action.Id);
+                    Assert.That(button.Y, Is.GreaterThanOrEqualTo(footerBox.ContentBox.Y), action.Id);
+                    Assert.That(button.Bottom, Is.LessThanOrEqualTo(footerBox.ContentBox.Bottom), action.Id);
+                }
+
                 LayoutBox openBox = Layout(window, open);
                 LayoutBox totalGroupBox = Layout(window, totalGroup);
                 LayoutBox totalLabelBox = Layout(window, totalLabel);
@@ -201,15 +219,22 @@ public sealed class StandaloneSampleLayoutAcceptanceTests
                     Assert.That(openBox.BorderBox.Intersects(totalGroupBox.BorderBox), Is.False);
                     Assert.That(totalGroupBox.BorderBox.X, Is.GreaterThanOrEqualTo(footerBox.ContentBox.X));
                     Assert.That(totalGroupBox.BorderBox.Right, Is.EqualTo(footerBox.ContentBox.Right));
+                    Assert.That(totalGroupBox.BorderBox.Bottom, Is.LessThanOrEqualTo(footerBox.ContentBox.Bottom));
                     Assert.That(quoteTotalBox.BorderBox.X - totalLabelBox.BorderBox.Right, Is.InRange(6, 10));
                     Assert.That(totalLabelBox.BorderBox.Y + totalLabelBox.BorderBox.Height / 2,
                         Is.EqualTo(quoteTotalBox.BorderBox.Y + quoteTotalBox.BorderBox.Height / 2).Within(0.01));
                 });
+
+                if (totalBelowActions)
+                {
+                    Assert.That(totalGroupBox.BorderBox.Y,
+                        Is.GreaterThanOrEqualTo(actions.Max(action => Layout(window, action).BorderBox.Bottom)));
+                }
             }
 
             Assert.Multiple(() =>
             {
-                Assert.That(grid.RowCount, Is.EqualTo(drafts[0].Lines.Count));
+                Assert.That(grid.RowCount, Is.EqualTo(9));
                 Assert.That(slotBox.ContentBox.Height, Is.GreaterThan(0));
                 Assert.That(gridBox.ContentBox.Height, Is.EqualTo(slotBox.ContentBox.Height));
                 Assert.That(gridBox.ContentBox.Width, Is.EqualTo(slotBox.ContentBox.Width));
@@ -246,6 +271,10 @@ public sealed class StandaloneSampleLayoutAcceptanceTests
 
             AssertFooterFits();
 
+            ShippingBillingBindingAcceptanceTests.ResizeHostedTestWindow(window, 720, 440);
+            Assert.That(window.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
+            AssertFooterFits(totalBelowActions: true);
+
             ShippingBillingBindingAcceptanceTests.ResizeHostedTestWindow(window, 600, 440);
             Assert.That(window.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
             LayoutBox narrowGridBox = Layout(window, grid);
@@ -258,7 +287,28 @@ public sealed class StandaloneSampleLayoutAcceptanceTests
                 Assert.That(narrowUnitPriceCellBox.BorderBox.Right,
                     Is.LessThanOrEqualTo(narrowGridBox.ContentBox.X + horizontalBar.ViewportLength));
             });
-            AssertFooterFits();
+            AssertFooterFits(totalBelowActions: true);
+
+            ShippingBillingBindingAcceptanceTests.ResizeHostedTestWindow(window, 480, 440);
+            Assert.That(window.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
+            AssertFooterFits(totalBelowActions: true);
+        });
+    }
+
+    [Test]
+    public void JobsDesk_Qt_grid_grows_with_the_window()
+    {
+        var drafts = JobsDeskQt::Gubb.JobsDesk.QuoteDraft.CreateSamples();
+        ShippingBillingBindingAcceptanceTests.RunActualForm(new JobsDeskQt::Gubb.JobsDesk.JobsDeskView(drafts), window =>
+        {
+            Assert.That(window.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
+            var grid = Find<DataGrid>(window.Content.Root, "line_grid");
+            LayoutBox gridBox = Layout(window, grid);
+            ShippingBillingBindingAcceptanceTests.ResizeHostedTestWindow(window, 920, 640);
+            Assert.That(window.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
+            LayoutBox larger = Layout(window, grid);
+            Assert.That(larger.BorderBox.Height, Is.GreaterThan(gridBox.BorderBox.Height));
+            Assert.That(larger.BorderBox.Width, Is.GreaterThan(gridBox.BorderBox.Width));
         });
     }
 

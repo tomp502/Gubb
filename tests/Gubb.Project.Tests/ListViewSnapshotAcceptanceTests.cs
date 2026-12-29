@@ -218,7 +218,7 @@ public sealed class ListViewSnapshotAcceptanceTests
     [Test]
     public void AuthoredListViewResizeKeepsHeaderAndRowsOnThePublishedWidths()
     {
-        const string html = "<div><div id=\"rows\" data-gubb-listview=\"true\" data-gubb-listview-model='{&quot;columns&quot;:[{&quot;caption&quot;:&quot;Name&quot;,&quot;width&quot;:70},{&quot;caption&quot;:&quot;Value&quot;,&quot;width&quot;:100}],&quot;rows&quot;:[[&quot;Alpha&quot;,&quot;one&quot;],[&quot;Beta&quot;,&quot;two&quot;]],&quot;selectedIndex&quot;:0}'></div></div>";
+        const string html = "<div><gubb-list-view id=\"rows\" model='{&quot;columns&quot;:[{&quot;caption&quot;:&quot;Name&quot;,&quot;width&quot;:70},{&quot;caption&quot;:&quot;Value&quot;,&quot;width&quot;:100}],&quot;rows&quot;:[[&quot;Alpha&quot;,&quot;one&quot;],[&quot;Beta&quot;,&quot;two&quot;]],&quot;selectedIndex&quot;:0}'></gubb-list-view></div>";
         using PreparedUi prepared = CompiledUiLoader.Prepare(HtmlUiCompiler.Compile(html));
         using var root = new UiRoot();
         root.AddChild(prepared.Instance);

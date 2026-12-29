@@ -1,14 +1,14 @@
 <link rel="stylesheet" href="Form.css">
-<div id="edit-contact-form" class="edit-contact" data-gubb-model="Gubb.Contacts.EditContactViewModel">
+<div id="edit-contact-form" class="edit-contact" gubb-model="Gubb.Contacts.EditContactViewModel">
   <h2 id="title">Edit contact</h2>
   <button id="appearance" type="button">Toggle compact design (F6)</button>
   <label id="name-label" for="name">Name</label>
-  <input id="name" type="text" maxlength="4096" data-gubb-bind-value="Name">
-  <label id="validation" class="validation" data-gubb-bind-text="ValidationError"></label>
+  <input id="name" type="text" maxlength="4096" bind-value="Name">
+  <label id="validation" class="validation" bind-text="ValidationError"></label>
   <label id="email-label" for="email">Email</label>
-  <input id="email" type="text" maxlength="4096" data-gubb-bind-value="Email">
+  <input id="email" type="text" maxlength="4096" bind-value="Email">
   <label id="telephone-label" for="telephone">Telephone</label>
-  <input id="telephone" type="text" maxlength="4096" data-gubb-bind-value="Telephone">
-  <button id="save" data-gubb-bind-command="SaveCommand" data-gubb-default="true">Save</button>
-  <button id="cancel" data-gubb-bind-command="CancelCommand" data-gubb-cancel="true">Cancel</button>
+  <input id="telephone" type="text" maxlength="4096" bind-value="Telephone">
+  <button id="save" bind-command="SaveCommand" gubb-default="true">Save</button>
+  <button id="cancel" bind-command="CancelCommand" gubb-cancel="true">Cancel</button>
 </div>

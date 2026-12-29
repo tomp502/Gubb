@@ -31,7 +31,6 @@
      <property name="text"><string>1</string></property>
      <property name="gubbClass"><string>quote-quantity</string></property>
      <property name="gubbBindValue"><string>QuantityDraft</string></property>
-     <property name="gubbBindMode"><string>two-way</string></property>
     </widget>
    </item>
    <item row="2" column="0">
@@ -39,7 +38,6 @@
      <property name="sizePolicy"><sizepolicy hsizetype="Expanding" vsizetype="Expanding"/></property>
      <property name="text"><string/></property>
      <property name="gubbBindChecked"><string>AddGiftWrap</string></property>
-     <property name="gubbBindMode"><string>two-way</string></property>
     </widget>
    </item>
    <item row="2" column="1" colspan="2">

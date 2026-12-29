@@ -14,7 +14,8 @@ public sealed class TagEditor : UiElement
 
     private sealed record TagEntry(string Value, UiInstance Group);
 
-    private static readonly IReadOnlyList<StyleSheet> StyleSheets = ComponentLibraryStyleSheets.Load(nameof(TagEditor));
+    private static readonly Lazy<IReadOnlyList<StyleSheet>> StyleSheets =
+        new(() => ComponentLibraryStyleSheets.Load(nameof(TagEditor)));
     private readonly TextBox _entry = new() { Id = "tag-entry" };
     private readonly Button _add = new("Add") { Id = "add-tag" };
     private readonly UiInstance _tags = new() { Tag = "div", Id = "tag-list" };
@@ -23,6 +24,7 @@ public sealed class TagEditor : UiElement
 
     public TagEditor()
     {
+        SetComponentStyleSheets(StyleSheets.Value);
         Tag = "section";
         AddClass("tag-editor");
         DisablesChildrenWhenDisabled = true;
@@ -77,11 +79,11 @@ public sealed class TagEditor : UiElement
     public event EventHandler? TagsChanged;
 
     /// <summary>Gets the stylesheet used by this component's private layout.</summary>
-    public static IReadOnlyList<StyleSheet> DefaultStyleSheets => StyleSheets;
+    public static IReadOnlyList<StyleSheet> DefaultStyleSheets => StyleSheets.Value;
 
     /// <summary>Registers the component for compiled HTML forms.</summary>
     public static CompiledComponentRegistration ComponentRegistration { get; } = new(
-        "example.tag-editor", static () => new TagEditor(), DefaultStyleSheets);
+        "example.tag-editor", static () => new TagEditor());
 
     private void OnAddClicked(object? sender, EventArgs args)
     {

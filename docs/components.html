@@ -158,9 +158,9 @@ toggle.Click += (_, _) =&gt;
 <h2>Compile a component asset</h2>
 <p>The SearchField sample keeps its component markup and stylesheet in a library project. Its build target invokes the Gubb HTML compiler, then embeds <code>SearchField.gubb</code> as <code>Gubb.SearchField.SearchField.gubb</code>. The public <code>SearchField</code> class loads that compiled tree, adds its private instance as a child, and exposes a small C# API such as <code>Query</code> and <code>Submitted</code>. <code>IndicatorButton</code> similarly loads <code>Gubb.CustomControls.IndicatorButton.gubb</code>. This keeps each reusable tree internal while callers use ordinary properties and events.</p>
 
-<p><code>[GubbComponent("example.search-field")]</code> declares the component type and key to the compiler. A consuming form must also return <code>SearchField.ComponentRegistration</code> from <code>GetCompiledComponents</code> at runtime. That registration supplies the key, factory and default styles, and creates a fresh component for each authored occurrence.</p>
+<p><code>[GubbComponent("example.search-field")]</code> declares the component type and key to the compiler. A consuming form must also return <code>SearchField.ComponentRegistration</code> from <code>GetCompiledComponents</code> at runtime. The registration supplies the key and factory. Each occurrence creates its own control, which attaches its default styles in its constructor.</p>
 
-<p>The following is a form-class excerpt. The component types and their stylesheet lists come from the referenced library projects.</p>
+<p>This form registers two components from the referenced libraries.</p>
 <pre><code class="language-csharp">using System;
 using System.Collections.Generic;
 using Gubb.Compilation;
@@ -204,24 +204,24 @@ public sealed partial class IndicatorButton : CustomControl
 <p>The consumer attaches the generated helper to the same form instance and owns its lifetime:</p>
 <pre><code class="language-csharp">protected override void OnLoad(UiWindow window)
 {
-    Own(SearchFieldFormBindings.Attach(Instance, new IndicatorModel()));
+    Own(SearchFieldFormView.Bind(Instance, new IndicatorModel()));
 }
 </code></pre>
 
 <p>The compiled form uses the registered key:</p>
 <pre><code class="language-html">&lt;div id="shipping-search"
-     data-gubb-component="example.search-field"&gt;&lt;/div&gt;
+     gubb-component="example.search-field"&gt;&lt;/div&gt;
 </code></pre>
 <p><code>IndicatorButton</code> also advertises the HTML tag <code>example-indicator-button</code> for its existing key <code>example.indicator-button</code>. The form compiler reads the component name and the two-way <code>IsOnProperty</code> descriptor from the library assembly. The consuming form registers <code>IndicatorButton.ComponentRegistration</code> and attaches its generated helper:</p>
-<pre><code class="language-html">&lt;div id="form" data-gubb-model="MyApp.IndicatorModel"&gt;
+<pre><code class="language-html">&lt;div id="form" gubb-model="MyApp.IndicatorModel"&gt;
   &lt;example-indicator-button id="indicator"
-      data-gubb-bind-is-on="IsOn" data-gubb-bind-is-on-mode="two-way"&gt;&lt;/example-indicator-button&gt;
+      bind-is-on="IsOn"&gt;&lt;/example-indicator-button&gt;
 &lt;/div&gt;
 </code></pre>
 <p>The explicit-key form uses the same model scope and property binding:</p>
-<pre><code class="language-html">&lt;div id="form" data-gubb-model="MyApp.IndicatorModel"&gt;
-  &lt;div id="indicator" data-gubb-component="example.indicator-button"
-       data-gubb-bind-is-on="IsOn" data-gubb-bind-is-on-mode="two-way"&gt;&lt;/div&gt;
+<pre><code class="language-html">&lt;div id="form" gubb-model="MyApp.IndicatorModel"&gt;
+  &lt;div id="indicator" gubb-component="example.indicator-button"
+       bind-is-on="IsOn"&gt;&lt;/div&gt;
 &lt;/div&gt;
 </code></pre>
 <p>The build warns if an exported HTML name does not start with a lowercase ASCII letter, is shorter than three characters, lacks a hyphen or contains other characters. An unused bad name does not fail the library build. A form using it still gets the compiler's source-located unknown-tag error. XAML and Qt names use their own rules.</p>
@@ -251,6 +251,19 @@ public sealed partial class IndicatorButton : CustomControl
 <p>Put the library and consumer in separate projects: the library owns the compiled asset and C# component type. The consuming form owns the registration and its authored usage. This boundary lets another application register the same public component without copying its internal tree. A factory that returns a shared instance cannot safely represent multiple occurrences.</p>
 <p>A component factory may return captions and anonymous controls or groups. Put a named private child inside a <code>UiInstance</code>: ordinary <code>Find</code> lookup stays within its instance scope, while <code>FindAll</code> deliberately searches across those boundaries and can return repeated private names.</p>
 
+<h2>Put the caller’s fields in a section</h2>
+<p>The <a href="https://github.com/tomp502/Gubb/tree/main/samples/Preferences">Preferences sample</a> opens a plain dialog by default. To group the same settings into Account and Editor, choose a matching SDK and set <code>GubbPreferencesSections=Forms/SettingsSection.html</code>. The project uses <code>Forms/Preferences/Sections.html</code> for both wrapper and registered versions. Apply, Cancel and storage share the same code.</p>
+<pre><code class="language-xml">&lt;ItemGroup&gt;
+  &lt;GubbWrapper Include="Forms/SettingsSection.html" /&gt;
+&lt;/ItemGroup&gt;</code></pre>
+<pre><code class="language-html">&lt;settings-section id="account" caption="Account"&gt;
+  &lt;label id="greeting-label" for="greeting" class="preferences-caption"&gt;Greeting&lt;/label&gt;
+  &lt;input id="greeting" class="preferences-input" bind-value="Greeting"&gt;
+&lt;/settings-section&gt;</code></pre>
+<p>The project item defines the name from the file stem. The build can read the local HTML and linked CSS, a <code>SettingsSection.xaml</code> definition or just the library’s <code>SettingsSection.gubb</code>. Choose one. A library can pack the files in <code>@(GubbCompiledWrapper)</code> after the build and expose a <code>GubbWrapper</code> item from its package targets. Declare the item during evaluation so the editor can find it. The caller can look up <code>account</code>, <code>greeting-label</code> and <code>greeting</code>. The wrapper’s internal identifiers stay private.</p>
+<p>Use <code>GubbPreferencesSections=Registered</code> with the matching <code>Gubb.CustomControls</code> package when the library owns behaviour in C#. Its <code>SettingsSection</code> exposes <code>ICompiledContentHost.Content</code> for the caller’s children. The app must register the factory. A file wrapper needs no factory.</p>
+<p>For a control with both a fixed parameter and a live value, see <code>ComponentLayoutForm.html</code> in SearchField.Consumer. The factory reads <code>maximum</code> when creating the rating. The binding keeps <code>Score</code> and the control in step.</p>
+<pre><code class="language-html">&lt;example-rating id="rating" class="rating-emphasis" maximum="5" bind-score="Score"&gt;&lt;/example-rating&gt;</code></pre>
 <h2>Draw one leaf control</h2>
 <p><code>CustomControl</code> is a leaf with an activation event, style snapshot, measurement callback and bounded drawing builder. The following excerpt shows the measured size and a rounded outline using the resolved foreground colour:</p>
 
@@ -299,7 +312,7 @@ protected override void BuildContentDrawing(CustomControlPaintInput input,
 <h2>Place a populated library control</h2>
 <p>The separate <code>RatingControl</code> in <a href="https://github.com/tomp502/Gubb/blob/main/samples/Gubb.CustomControls/README.md">Gubb.CustomControls</a> draws its own stars and is not the stock Gallery <code>Rating</code>. Its generated <code>ScoreProperty</code> descriptor listens to <code>ScoreChanged</code> and returns its unsubscribe action. It does not need a revision counter for this event-driven binding. See <a href="custom-control.html">CustomControl</a> for per-instance style keys and drawing.</p>
 <p><a href="https://github.com/tomp502/Gubb/blob/main/samples/SearchField.Consumer/ComponentLayoutForm.html">ComponentLayoutForm.html</a> and <a href="https://github.com/tomp502/Gubb/blob/main/samples/SearchField.Consumer/ComponentLayoutForm.cs">its C# form</a> use the same <code>ComponentLayoutForm.css</code>. The form lays out a wrapping header above a two-column grid. The first track is 190px, the second fills the remaining width, and the columns stack at 650px. A Label and measured IndicatorButton sit directly in a plain block without an app display or size rule. The library-owned TagEditor keeps its entry controls and each tag's Remove button together, while its tag list wraps the naturally measured groups. The consumer addresses the component root and does not select its private children:</p>
-<pre><code class="language-html">&lt;example-indicator-button id="indicator" data-gubb-bind-is-on="IsOn"&gt;&lt;/example-indicator-button&gt;
+<pre><code class="language-html">&lt;example-indicator-button id="indicator" bind-is-on="IsOn"&gt;&lt;/example-indicator-button&gt;
 &lt;example-tag-editor id="tag-editor"&gt;&lt;/example-tag-editor&gt;</code></pre>
 <p>Run either source form from the repository root:</p>
 <pre><code class="language-powershell">dotnet run --project samples/SearchField.Consumer/Gubb.SearchField.Consumer.csproj -c Release -r win-x64 -- --component-layout
@@ -309,7 +322,7 @@ dotnet run --project samples/SearchField.Consumer/Gubb.SearchField.Consumer.cspr
 <p>See <a href="build-and-distribute.html">Build and distribute</a>, <a href="designer.html">Designer</a> and <a href="recipes.html">Recipes</a> for consumer project structure and packaging.</p>
 
 <h2>Build the sample against matched packages</h2>
-<p>The SearchField sample defaults to source project references. Its package configurations use <code>Gubb.Windows</code> or <code>Gubb.Wayland</code> from a configured feed. The platform SDK packages do not contain the sample’s SearchField or CustomControls libraries. Keep the runtime and any separately packaged component libraries on versions built from the same source revision. You can use the SDK package with both sample libraries still built from source. To use packages for all three, set their versions explicitly:</p>
+<p>The SearchField sample defaults to source project references. Its package configurations use <code>Gubb.Windows</code> or <code>Gubb.Linux</code> from a configured feed. The platform SDK packages do not contain the sample’s SearchField or CustomControls libraries. Keep the runtime and any separately packaged component libraries on versions built from the same source revision. You can use the SDK package with both sample libraries still built from source. To use packages for all three, set their versions explicitly:</p>
 <pre><code class="language-powershell">$env:GUBB_PACKAGE_FEED = '&lt;path-to-matched-feed&gt;'
 $matchedVersion = '&lt;matched-version&gt;'
 $customControlsVersion = $matchedVersion
@@ -317,7 +330,7 @@ dotnet build samples/SearchField.Consumer/Gubb.SearchField.Consumer.csproj -c Pa
   "-p:GubbPackageVersion=$matchedVersion" `
   "-p:GubbSearchFieldLibraryVersion=$matchedVersion" `
   "-p:GubbCustomControlsLibraryVersion=$matchedVersion"</code></pre>
-<p>The library project can also pack <code>Gubb.CustomControls</code> once with both target frameworks. Its <code>net10.0-windows</code> target references <code>Gubb.Windows</code>, while its <code>net10.0</code> target references <code>Gubb.Wayland</code>. This sample chooses plain <code>net10.0</code> for its Wayland build. That framework does not imply Wayland for every library.</p>
+<p>The library project can also pack <code>Gubb.CustomControls</code> once with both target frameworks. Its <code>net10.0-windows</code> target references <code>Gubb.Windows</code>, while its <code>net10.0</code> target references <code>Gubb.Linux</code>. This sample chooses plain <code>net10.0</code> for its Wayland build. That framework does not imply Wayland for every library.</p>
 <pre><code class="language-powershell">dotnet pack samples/Gubb.CustomControls/Gubb.CustomControls.csproj -c PackageDebug `
   -p:GubbCustomControlsMultiTarget=true `
   -p:GubbPackageVersion=$matchedVersion `
@@ -334,12 +347,12 @@ dotnet build samples/SearchField.Consumer/Gubb.SearchField.Consumer.csproj -c Pa
   &lt;PackageReference Include="Gubb.CustomControls" Version="[$(GubbCustomControlsLibraryVersion)]" /&gt;
   &lt;PackageReference Include="Gubb.Windows" Version="[$(GubbPackageVersion)]"
                     Condition="'$(TargetFramework)' == 'net10.0-windows'" /&gt;
-  &lt;PackageReference Include="Gubb.Wayland" Version="[$(GubbPackageVersion)]"
+  &lt;PackageReference Include="Gubb.Linux" Version="[$(GubbPackageVersion)]"
                     Condition="'$(TargetFramework)' == 'net10.0'" /&gt;
 &lt;/ItemGroup&gt;
 </code></pre>
 <p>Replace the package versions with values actually available in the matched feed. Both application builds use the same <code>Gubb.CustomControls</code> version. Only the host package changes with the target framework.</p>
-<p>Replace the placeholders with versions available in the configured feed. Use <code>WaylandPackageDebug</code> for the Wayland package route. This route requires the matching runtime and both component libraries to be packaged. A runtime package combined with project references for the component libraries is still a source build for those libraries.</p>
+<p>Replace the placeholders with versions available in the configured feed. Use <code>LinuxPackageDebug</code> for the Wayland package route. This route requires the matching runtime and both component libraries to be packaged. A runtime package combined with project references for the component libraries is still a source build for those libraries.</p>
 
 <h2>Extend a supplied control</h2>
 <p>Derive from an existing control when its normal layout, drawing, focus and input behaviour are still useful. Override the protected hook for the one behaviour you need, and call <code>base</code> when the supplied behaviour should run too. This example keeps Button's Click publication, then adds a second notification:</p>
@@ -381,16 +394,17 @@ protected override void OnLoad(UiWindow window)
 <p><code>ConfigureCompiledControls</code> runs before Gubb loads the form resource, and each factory runs during construction for every matching authored node. <code>UseControlFactory</code> immediately replaces the current factory for that kind for future loads through the same registry. If it is called twice for one kind, only the last factory is used. The authored kind remains <code>button</code> or <code>textarea</code>, and the GUI driver reports the control as a Button or TextEditor. <code>RegisterKind</code> adds a new kind and still rejects duplicate keys. If a new type is a composite made from ordinary controls, derive from <code>UiElement</code> and add children with <code>AddChild</code>. Use <code>CustomControl</code> for a new drawn leaf instead of inheriting a composite's private child structure.</p>
 <p>This example uses <code>GetControl&lt;NotifyingButton&gt;</code> because the compiled markup declares only a <code>button</code>; <code>UseControlFactory</code> supplies the more specific runtime type.</p>
 
-<p>Registered component sheets are ordinary form CSS, loaded once in registration order before the form sheet. They are not isolated to component instances. The SearchField library qualifies its rules with its own classes: <code>.search-field-host .search-field button</code> sets the button minimum width. A broad <code>button</code> rule cannot beat that more-specific selector. A later rule with the same selector can override it. The library sets both the component host and inner row to 52px high. An app changing one instance should override both boxes. For the complete package and consumer setup, see <a href="reuse-search-field.html">Reuse SearchField</a>.</p>
+<p>SearchField’s stylesheet applies to the component and its descendants. It leaves buttons elsewhere on the form alone. Inside SearchField, <code>.search-field button</code> sets the minimum width. Ordinary form rules override component defaults even when the form selector is less specific. When both rules use <code>!important</code>, specificity matters and the form wins a tie. To change one instance’s height, override both the host and the inner row. The same HTML and CSS supply the <a href="designer.html#library-previews">Designer preview</a>. For the package and consumer setup, see <a href="reuse-search-field.html">Reuse SearchField</a>.</p>
 <pre><code class="language-css">/* SearchField.css */
-.search-field-host .search-field button { min-width: 52px; }
+.search-field button { min-width: 52px; }
 
-/* Later form rule, loaded after the component sheet */
-button { min-width: 40px; }             /* lower specificity: component still wins */
-.search-field-host .search-field button { min-width: 64px; } /* equal specificity: later form rule wins */
+/* Form rules */
+button { min-width: 40px; }             /* overrides the component default */
+.search-field button { min-width: 64px; } /* more specific form rule */
 
 .search-field--shipping { height: 60px; min-height: 60px; }
 .search-field--shipping .search-field { height: 60px; min-height: 60px; }</code></pre>
+<p>Wrapper CSS joins the form stylesheet and can match siblings outside the wrapper. Give the wrapper a distinctive class such as <code>.account-section</code> and qualify its rules with that class.</p>
 <p>An explicit local C# style is above both author rules. Preserve existing sheets when appending one, and keep the original collection if you will later remove the override:</p>
 <pre><code class="language-csharp">using Gubb.Styling;
 

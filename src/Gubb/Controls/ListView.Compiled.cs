@@ -190,13 +190,13 @@ public partial class ListView
             model.SelectedIndex ?? (capture.Rows.Length == 0 ? null : 0), isEnabled ?? IsEnabled, isTabStop ?? IsTabStop);
     }
 
-    internal bool CompiledStateMatches(CompiledCapture capture, string? authoredId,
+    internal bool CompiledStateMatches(CompiledCapture capture, string? expectedTag, string? authoredId,
         IReadOnlyList<string> authoredClasses, IReadOnlyList<object> authoredInlineStyles,
         int? expectedParentIndex, UiElement? expectedParent, bool? isEnabled, bool? isTabStop)
     {
         if (IsDisposed || OwnerThreadId.HasValue || !ReferenceEquals(this, capture.View) ||
             !ReferenceEquals(Parent, expectedParent) || capture.ExpectedParentIndex != expectedParentIndex ||
-            Tag != "div" || Id != authoredId || authoredClasses.Any(@class => !Classes.Contains(@class, StringComparer.Ordinal)) ||
+            Tag != expectedTag || Id != authoredId || authoredClasses.Any(@class => !Classes.Contains(@class, StringComparer.Ordinal)) ||
             !InlineStyle.Declarations.SequenceEqual(authoredInlineStyles, ReferenceEqualityComparer.Instance) ||
             !CompiledTupleMatches(capture, isEnabled, isTabStop))
             return false;

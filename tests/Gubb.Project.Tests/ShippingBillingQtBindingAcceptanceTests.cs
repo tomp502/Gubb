@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using System.Reflection;
 using Gubb.Compilation;
 using Gubb.Controls;
@@ -51,8 +52,8 @@ public sealed class ShippingBillingQtBindingAcceptanceTests
         object shippingModel = Activator.CreateInstance(addressType, InstanceMembers, null, ["SW1A 2AA"], null)!;
         object billingModel = Activator.CreateInstance(addressType, InstanceMembers, null, ["EH1 1YZ"], null)!;
         object order = Activator.CreateInstance(modelType, InstanceMembers, null, [shippingModel, billingModel], null)!;
-        Type bindingsType = assembly.GetType("ShippingBilling.Qt.FormBindings", true)!;
-        MethodInfo attach = bindingsType.GetMethod("AttachReplaceable", BindingFlags.Static | BindingFlags.NonPublic,
+        Type bindingsType = assembly.GetType("ShippingBilling.Qt.FormView", true)!;
+        MethodInfo attach = bindingsType.GetMethod("BindReplaceable", BindingFlags.Static | BindingFlags.NonPublic,
             null, [typeof(UiInstance), modelType], null)!;
         IDisposable attachment = (IDisposable)attach.Invoke(null, [form, order])!;
         try
@@ -79,28 +80,48 @@ public sealed class ShippingBillingQtBindingAcceptanceTests
             Assert.That(summary.Text, Does.Not.Contain("stale owner update"));
 
             object nextBilling = Activator.CreateInstance(addressType, InstanceMembers, null, ["EH2 2YZ"], null)!;
+            Set(nextBilling, "Postcode", Get(billingModel, "Postcode"));
             Assert.That(InvokeBool(attachment, "TryReplacePartial_BillingAddress", nextBilling), Is.True);
             modelType.GetMethod("ReplaceBillingAddress", InstanceMembers)!.Invoke(order, [nextBilling]);
             Set(billingModel, "Postcode", "retired billing");
             Set(nextBilling, "Postcode", "EH2 3YZ");
             Assert.That(billingBox.Text, Is.EqualTo("EH2 3YZ"));
-            Assert.That(summary.Text, Does.Contain("EH2 3YZ"));
+            Assert.That(summary.Text, Does.Contain("EH2 3YZ").And.Not.Contain("retired billing"));
 
-            object previousOrder = order;
             object nextOrder = Activator.CreateInstance(modelType, InstanceMembers,
                 null, [Activator.CreateInstance(addressType, InstanceMembers, null, ["PO1 1AA"], null)!,
                     Activator.CreateInstance(addressType, InstanceMembers, null, ["PO2 2BB"], null)!], null)!;
             Assert.That(InvokeBool(attachment, "TryReplaceModel", nextOrder), Is.True);
-            ((IDisposable)previousOrder).Dispose();
             order = nextOrder;
             Assert.That(shippingBox.Text, Is.EqualTo("PO1 1AA"));
             Assert.That(billingBox.Text, Is.EqualTo("PO2 2BB"));
             Assert.That(summary.Text, Does.Contain("PO1 1AA").And.Contain("PO2 2BB"));
+
+            attachment.Dispose();
+            attachment = (IDisposable)attach.Invoke(null, [form, order])!;
+            int summaryChanges = 0;
+            PropertyChangedEventHandler summaryListener = (_, args) =>
+            {
+                if (args.PropertyName == "Summary") summaryChanges++;
+            };
+            ((INotifyPropertyChanged)order).PropertyChanged += summaryListener;
+            try
+            {
+                object currentShipping = Get(order, "ShippingAddress")!;
+                Set(currentShipping, "Postcode", "PO1 2AA");
+                Assert.That(shippingBox.Text, Is.EqualTo("PO1 2AA"));
+                Assert.That(summary.Text, Does.Contain("PO1 2AA"));
+                Assert.That(summaryChanges, Is.EqualTo(1),
+                    "Reattaching the custom form binding must not retain duplicate model listeners.");
+            }
+            finally
+            {
+                ((INotifyPropertyChanged)order).PropertyChanged -= summaryListener;
+            }
         }
         finally
         {
             attachment.Dispose();
-            ((IDisposable)order).Dispose();
         }
     }
 
@@ -116,14 +137,14 @@ public sealed class ShippingBillingQtBindingAcceptanceTests
         object shipping = Activator.CreateInstance(addressType, InstanceMembers, null, ["SW1A 2AA"], null)!;
         object billing = Activator.CreateInstance(addressType, InstanceMembers, null, ["EH1 1YZ"], null)!;
         object order = Activator.CreateInstance(modelType, InstanceMembers, null, [shipping, billing], null)!;
-        Type bindingsType = assembly.GetType("ShippingBilling.Qt.FormBindings", true)!;
+        Type bindingsType = assembly.GetType("ShippingBilling.Qt.FormView", true)!;
         Type optionsType = bindingsType.GetNestedType("DraftOptions", BindingFlags.NonPublic)!;
         object options = Activator.CreateInstance(optionsType, nonPublic: true)!;
         var rejectUnfinished = new UiTextDraftPolicy(parseAndValidate: static value => value == "unfinished"
             ? UiTextDraftResult.Reject("Finish the shipping postcode first.")
             : UiTextDraftResult.Accept(value));
         optionsType.GetProperty("Draft_shipping_postcode", InstanceMembers)!.SetValue(options, rejectUnfinished);
-        MethodInfo attach = bindingsType.GetMethod("AttachReplaceable", BindingFlags.Static | BindingFlags.NonPublic,
+        MethodInfo attach = bindingsType.GetMethod("BindReplaceable", BindingFlags.Static | BindingFlags.NonPublic,
             null, [typeof(UiInstance), modelType, optionsType], null)!;
         IDisposable attachment = (IDisposable)attach.Invoke(null, [form, order, options])!;
         try
@@ -148,6 +169,10 @@ public sealed class ShippingBillingQtBindingAcceptanceTests
             Assert.That(InvokeBool(attachment, "TryReplacePartial_BillingAddress", replacementBilling), Is.True);
             modelType.GetMethod("ReplaceBillingAddress", InstanceMembers)!.Invoke(order, [replacementBilling]);
             Assert.That(InvokeBool(attachment, "TryReplacePartial_ShippingAddress", replacementShipping), Is.False);
+            Set(shipping, "Postcode", "SW1A 4AA");
+            Assert.That(Get(shipping, "Postcode"), Is.EqualTo("SW1A 4AA"));
+            Assert.That(form.Find<Label>("summary")!.Text, Does.Contain("SW1A 4AA"),
+                "A refused partial replacement leaves the original shipping dependency active.");
             object replacementOrder = Activator.CreateInstance(modelType, InstanceMembers,
                 null, [Activator.CreateInstance(addressType, InstanceMembers, null, ["PO1 1AA"], null)!,
                     Activator.CreateInstance(addressType, InstanceMembers, null, ["PO2 2BB"], null)!], null)!;
@@ -161,7 +186,6 @@ public sealed class ShippingBillingQtBindingAcceptanceTests
         finally
         {
             attachment.Dispose();
-            ((IDisposable)order).Dispose();
         }
     }
 

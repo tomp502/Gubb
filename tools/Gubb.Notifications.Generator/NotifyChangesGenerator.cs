@@ -17,6 +17,8 @@ public sealed class NotifyChangesGenerator : IIncrementalGenerator
     private const string ClassAttributeName = "Gubb.Notifications.NotifyChangesAttribute";
     private const string PropertyAttributeName = "Gubb.Notifications.NotifyAttribute";
     private const string DependsOnAttributeName = "Gubb.Notifications.DependsOnAttribute";
+    private const string DependsOnItemsAttributeName = "Gubb.Notifications.DependsOnItemsAttribute";
+    private const string DependsOnChildAttributeName = "Gubb.Notifications.DependsOnChildAttribute";
     private const string CommandAttributeName = "Gubb.Notifications.CommandAttribute";
 
     private static readonly DiagnosticDescriptor InvalidClass = new(
@@ -25,7 +27,7 @@ public sealed class NotifyChangesGenerator : IIncrementalGenerator
         "Gubb.Notifications", DiagnosticSeverity.Error, true);
     private static readonly DiagnosticDescriptor ClassConflict = new(
         "GUBBNTF002", "Notification member conflict",
-        "[NotifyChanges] cannot generate notification infrastructure because '{0}' already declares a member named PropertyChanged",
+        "[NotifyChanges] cannot generate notification infrastructure because '{0}' already declares a member named {1}",
         "Gubb.Notifications", DiagnosticSeverity.Error, true);
     private static readonly DiagnosticDescriptor InvalidProperty = new(
         "GUBBNTF003", "Unsupported notified property",
@@ -66,6 +68,14 @@ public sealed class NotifyChangesGenerator : IIncrementalGenerator
         "[Command] Task method '{0}' requires a reference to Gubb.Contracts containing Gubb.Notifications.IAsyncCommand",
         "Gubb.Notifications", DiagnosticSeverity.Error, true);
 
+    private sealed class DynamicSourceGroup(IPropertySymbol source, bool isCollection)
+    {
+        internal IPropertySymbol Source { get; } = source;
+        internal bool IsCollection { get; } = isCollection;
+        internal HashSet<string> MembershipDependants { get; } = new(StringComparer.Ordinal);
+        internal Dictionary<string, HashSet<string>> MemberDependants { get; } = new(StringComparer.Ordinal);
+    }
+
     public void Initialize(IncrementalGeneratorInitializationContext context)
     {
         context.RegisterPostInitializationOutput(static output => output.AddSource(
@@ -89,20 +99,36 @@ public sealed class NotifyChangesGenerator : IIncrementalGenerator
             static (attributeContext, _) => (IPropertySymbol)attributeContext.TargetSymbol)
             .Collect();
 
+        var itemDependentProperties = context.SyntaxProvider.ForAttributeWithMetadataName(
+            DependsOnItemsAttributeName,
+            static (node, _) => node is PropertyDeclarationSyntax or IndexerDeclarationSyntax,
+            static (attributeContext, _) => (IPropertySymbol)attributeContext.TargetSymbol)
+            .Collect();
+
+        var childDependentProperties = context.SyntaxProvider.ForAttributeWithMetadataName(
+            DependsOnChildAttributeName,
+            static (node, _) => node is PropertyDeclarationSyntax or IndexerDeclarationSyntax,
+            static (attributeContext, _) => (IPropertySymbol)attributeContext.TargetSymbol)
+            .Collect();
+
         var commandMethods = context.SyntaxProvider.ForAttributeWithMetadataName(
             CommandAttributeName,
             static (node, _) => node is MethodDeclarationSyntax,
             static (attributeContext, _) => (IMethodSymbol)attributeContext.TargetSymbol)
             .Collect();
 
-        var inputs = classes.Combine(annotatedProperties).Combine(dependentProperties).Combine(commandMethods);
+        var inputs = classes.Combine(annotatedProperties).Combine(dependentProperties)
+            .Combine(itemDependentProperties).Combine(childDependentProperties).Combine(commandMethods);
         context.RegisterSourceOutput(inputs.Combine(context.CompilationProvider), static (production, pair) =>
         {
             var (commandInputs, compilation) = pair;
-            var (classAndDependentInputs, commandMethods) = commandInputs;
-            var (classAndPropertyInputs, dependentProperties) = classAndDependentInputs;
-            var (markedClasses, annotatedProperties) = classAndPropertyInputs;
-            Emit(production, compilation, markedClasses, annotatedProperties, dependentProperties, commandMethods);
+            var (childInputs, commandMethods) = commandInputs;
+            var (classAndDependencies, childDependencies) = childInputs;
+            var (classAndItems, itemDependencies) = classAndDependencies;
+            var (classAndProperties, dependencies) = classAndItems;
+            var (markedClasses, annotatedProperties) = classAndProperties;
+            Emit(production, compilation, markedClasses, annotatedProperties,
+                dependencies.AddRange(itemDependencies).AddRange(childDependencies), commandMethods);
         });
     }
 
@@ -118,7 +144,7 @@ public sealed class NotifyChangesGenerator : IIncrementalGenerator
         foreach (var type in markedClasses)
         {
             if (!seen.Add(type)) continue;
-            GenerateClass(context, type, taskType, asyncCommandContract is not null,
+            GenerateClass(context, compilation, type, taskType, asyncCommandContract is not null,
                 dependentProperties, commandMethods);
         }
 
@@ -141,9 +167,27 @@ public sealed class NotifyChangesGenerator : IIncrementalGenerator
             context.AddSource("NotifyChangesCommand.g.cs", SourceText.From(CommandHelperSource, Encoding.UTF8));
         if (commandMethods.Any(method => IsTaskCommand(method, taskType)) && asyncCommandContract is not null)
             context.AddSource("NotifyChangesAsyncCommand.g.cs", SourceText.From(AsyncCommandHelperSource, Encoding.UTF8));
+
+        bool Uses(string attributeName) => dependentProperties.Any(property =>
+            property.GetAttributes().Any(attribute => attribute.AttributeClass?.ToDisplayString() == attributeName));
+
+        bool usesItems = Uses(DependsOnItemsAttributeName);
+        if (usesItems || Uses(DependsOnChildAttributeName))
+        {
+            // Standalone synchronous models can share a private contract within one compilation.
+            var contract = compilation.GetTypeByMetadataName("Gubb.Notifications.IGeneratedNotificationSource");
+            if (contract?.DeclaredAccessibility != Accessibility.Public)
+                context.AddSource("GeneratedNotificationSource.g.cs", SourceText.From(LocalContractSource, Encoding.UTF8));
+
+            context.AddSource("ObservedMembers.g.cs", SourceText.From(ObservedMembersSource, Encoding.UTF8));
+        }
+
+        if (usesItems)
+            context.AddSource("NotifyChangesCollectionDependency.g.cs",
+                SourceText.From(CollectionDependencySource, Encoding.UTF8));
     }
 
-    private static void GenerateClass(SourceProductionContext context, INamedTypeSymbol type,
+    private static void GenerateClass(SourceProductionContext context, Compilation compilation, INamedTypeSymbol type,
         INamedTypeSymbol? taskType, bool hasAsyncCommandContract,
         ImmutableArray<IPropertySymbol> allDependentProperties, ImmutableArray<IMethodSymbol> allCommandMethods)
     {
@@ -154,19 +198,18 @@ public sealed class NotifyChangesGenerator : IIncrementalGenerator
         var declaration = declarations.FirstOrDefault(node => node.AttributeLists.Count > 0);
         var location = declaration?.Identifier.GetLocation() ?? type.Locations.FirstOrDefault();
 
-        bool partial = declarations.Length > 0 && declarations.All(node =>
-            node is ClassDeclarationSyntax && node.Modifiers.Any(SyntaxKind.PartialKeyword) &&
-            !node.Modifiers.Any(SyntaxKind.FileKeyword));
-        if (type.TypeKind != TypeKind.Class || type.ContainingType is not null || type.Arity != 0 ||
-            !partial || type.IsStatic || type.BaseType?.SpecialType != SpecialType.System_Object)
+        if (!IsSupportedNotificationClass(type, declarations))
         {
             context.ReportDiagnostic(Diagnostic.Create(InvalidClass, location));
             return;
         }
 
-        if (type.GetMembers("PropertyChanged").Length != 0)
+        foreach (string reserved in new[] { "PropertyChanged", "__RaisePropertyChanged" })
         {
-            context.ReportDiagnostic(Diagnostic.Create(ClassConflict, location, type.Name));
+            if (type.GetMembers(reserved).Length == 0)
+                continue;
+
+            context.ReportDiagnostic(Diagnostic.Create(ClassConflict, location, type.Name, reserved));
             return;
         }
 
@@ -174,8 +217,10 @@ public sealed class NotifyChangesGenerator : IIncrementalGenerator
         var computedProperties = new List<IPropertySymbol>();
         var commandMethods = allCommandMethods.Where(method =>
             SymbolEqualityComparer.Default.Equals(method.ContainingType, type)).ToArray();
+        var seenComputedProperties = new HashSet<IPropertySymbol>(SymbolEqualityComparer.Default);
         var dependentInClass = allDependentProperties.Where(property =>
-            SymbolEqualityComparer.Default.Equals(property.ContainingType, type)).ToArray();
+            SymbolEqualityComparer.Default.Equals(property.ContainingType, type) && seenComputedProperties.Add(property)).ToArray();
+        var dynamicSources = new List<DynamicSourceGroup>();
         bool hasInvalidProperty = false;
         var commands = new List<(IMethodSymbol Method, IPropertySymbol? Predicate, bool IsAsync)>();
         var generatedCommandMemberNames = new HashSet<string>(StringComparer.Ordinal);
@@ -338,6 +383,8 @@ public sealed class NotifyChangesGenerator : IIncrementalGenerator
                 }
                 if (!dependencies.Contains(dependency.Name, StringComparer.Ordinal)) dependencies.Add(dependency.Name);
             }
+            if (!AddDynamicDependencies(context, compilation, type, property, dynamicSources, dependencies))
+                hasInvalidProperty = true;
             graph[property] = dependencies;
         }
         var computedByName = new Dictionary<string, IPropertySymbol>(StringComparer.Ordinal);
@@ -351,6 +398,50 @@ public sealed class NotifyChangesGenerator : IIncrementalGenerator
             hasInvalidProperty = true;
         }
 
+        var dynamicDependantNames = new HashSet<string>(StringComparer.Ordinal);
+        if (dynamicSources.Count > 0)
+        {
+            var dynamicRoots = dynamicSources.SelectMany(group => group.MembershipDependants.Concat(
+                group.MemberDependants.Values.SelectMany(names => names)));
+            foreach (var property in ReachableComputedProperties(dynamicRoots, orderedComputed, graph))
+                dynamicDependantNames.Add(property.Name);
+
+            var generatedNames = new HashSet<string>(StringComparer.Ordinal)
+            {
+                "_propertyChanged",
+                "_localPropertyChanged",
+                "_dependencyListenerCount",
+                "_dependencyConnectionInProgress",
+                "__ChangeDependencyListener",
+                "__RequiresActiveObservation",
+                "__ConnectDynamicSources",
+                "__DisconnectDynamicSources"
+            };
+            for (int index = 0; index < dynamicSources.Count; index++)
+            {
+                generatedNames.Add("_dependency" + index);
+                generatedNames.Add("__DisconnectDependency" + index);
+                generatedNames.Add("__ReplaceDependency" + index);
+                if (dynamicSources[index].MemberDependants.Count > 0)
+                {
+                    generatedNames.Add("__members" + index);
+                    generatedNames.Add("__DependencyItemChanged" + index);
+                }
+                if (dynamicSources[index].IsCollection)
+                    generatedNames.Add("__DependencyCollectionChanged" + index);
+            }
+            var conflictName = generatedNames.FirstOrDefault(name => type.GetMembers(name).Length != 0);
+            if (conflictName is not null)
+            {
+                var property = computedProperties.First(item => item.GetAttributes().Any(attribute =>
+                    attribute.AttributeClass?.ToDisplayString() is DependsOnItemsAttributeName or DependsOnChildAttributeName));
+                var attribute = property.GetAttributes().First(item =>
+                    item.AttributeClass?.ToDisplayString() is DependsOnItemsAttributeName or DependsOnChildAttributeName);
+                ReportInvalidDynamicDependency(context, property, conflictName,
+                    "conflicts with a member generated for dependency tracking", attribute);
+                hasInvalidProperty = true;
+            }
+        }
         if (hasInvalidProperty) return;
 
         var source = new StringBuilder();
@@ -360,20 +451,38 @@ public sealed class NotifyChangesGenerator : IIncrementalGenerator
             source.Append("namespace ").Append(type.ContainingNamespace.ToDisplayString()).AppendLine(";");
         }
 
+        bool hasDynamicDependencies = dynamicSources.Count > 0;
         if (type.DeclaredAccessibility == Accessibility.Public) source.Append("public ");
         source.Append("partial class ").Append(Escape(type.Name))
-            .AppendLine(" : global::System.ComponentModel.INotifyPropertyChanged")
+            .Append(" : global::System.ComponentModel.INotifyPropertyChanged")
+            .AppendLine(hasDynamicDependencies ? ", global::Gubb.Notifications.IGeneratedNotificationSource" : string.Empty)
             .AppendLine("{")
-            .AppendLine("    /// <summary>Raised after a generated property value changes.</summary>")
-            .AppendLine("    public event global::System.ComponentModel.PropertyChangedEventHandler? PropertyChanged;");
+            .AppendLine("    /// <summary>Raised after a generated property value changes.</summary>");
+        if (hasDynamicDependencies)
+            AppendLazyPropertyChangedEvent(source);
+        else
+            source.AppendLine("    public event global::System.ComponentModel.PropertyChangedEventHandler? PropertyChanged;");
+        AppendPropertyChangedRaiser(source, hasDynamicDependencies, dynamicDependantNames);
         foreach (var property in notifiedProperties)
-            AppendProperty(source, property, ReachableDependants(property, orderedComputed, graph), commands);
+        {
+            var sourceIndices = dynamicSources.Select((group, index) => (group, index))
+                .Where(item => SymbolEqualityComparer.Default.Equals(item.group.Source, property))
+                .Select(item => item.index).ToArray();
+            var dependants = ReachableComputedProperties(new[] { property.Name }, orderedComputed, graph);
+            AppendProperty(source, property, dependants, commands, sourceIndices, dynamicSources);
+        }
         foreach (var command in commands.Where(command => command.IsAsync))
             AppendRunningProperty(source, command.Method,
-                ReachableDependants("Is" + command.Method.Name + "Running", orderedComputed, graph),
-                commands);
+                ReachableComputedProperties(new[] { "Is" + command.Method.Name + "Running" }, orderedComputed, graph),
+                commands, dynamicSources);
         foreach (var (method, predicate, isAsync) in commands)
-            AppendCommand(source, method, predicate, isAsync);
+        {
+            bool usesDynamicDependency = hasDynamicDependencies && predicate is not null &&
+                dynamicDependantNames.Contains(predicate.Name);
+            AppendCommand(source, method, predicate, isAsync, usesDynamicDependency);
+        }
+        if (hasDynamicDependencies)
+            AppendDynamicDependencyRuntime(source, dynamicSources, orderedComputed, graph, commands);
         source.AppendLine("}");
         context.AddSource(HintName(type), SourceText.From(source.ToString(), Encoding.UTF8));
     }
@@ -437,7 +546,9 @@ public sealed class NotifyChangesGenerator : IIncrementalGenerator
 
     private static void AppendProperty(StringBuilder source, IPropertySymbol property,
         IReadOnlyList<IPropertySymbol> dependants,
-        IReadOnlyList<(IMethodSymbol Method, IPropertySymbol? Predicate, bool IsAsync)> commands)
+        IReadOnlyList<(IMethodSymbol Method, IPropertySymbol? Predicate, bool IsAsync)> commands,
+        IReadOnlyList<int> sourceIndices,
+        List<DynamicSourceGroup> dynamicSources)
     {
         var syntax = property.DeclaringSyntaxReferences.Select(reference => reference.GetSyntax())
             .OfType<PropertyDeclarationSyntax>().First();
@@ -452,10 +563,56 @@ public sealed class NotifyChangesGenerator : IIncrementalGenerator
             .Append("        ").Append(string.Join(" ", setAccessor.Modifiers.Select(modifier => modifier.ValueText)))
             .AppendLine(" set")
             .AppendLine("        {")
-            .Append("            if (global::System.Collections.Generic.EqualityComparer<")
-            .Append(TypeName(property.Type)).AppendLine(">.Default.Equals(field, value)) return;")
-            .AppendLine("            field = value;");
-        AppendPropertyNotifications(source, property.Name, dependants, commands, null, "            ");
+            .Append("            if (");
+        if (sourceIndices.Count > 0)
+            source.Append("global::System.Object.ReferenceEquals(field, value)");
+        else
+            source.Append("global::System.Collections.Generic.EqualityComparer<")
+                .Append(TypeName(property.Type)).Append(">.Default.Equals(field, value)");
+        source.AppendLine(") return;");
+        // A computed source may read the new field. Publish events only once every affected subscription is current.
+        var observed = ObservedDependants(dependants, dynamicSources).ToArray();
+        if (observed.Length == 0 && sourceIndices.Count <= 1)
+        {
+            if (sourceIndices.Count == 1)
+                source.Append("            if (_dependencyListenerCount > 0) __ReplaceDependency").Append(sourceIndices[0]).AppendLine("(value);");
+            source.AppendLine("            field = value;");
+        }
+        else
+        {
+            source.AppendLine("""
+                            var previousValue = field;
+                            field = value;
+                            if (_dependencyListenerCount > 0)
+                            {
+                                try
+                                {
+                                    RefreshSources();
+                                }
+                                catch (global::System.Exception error)
+                                {
+                                    field = previousValue;
+                                    try
+                                    {
+                                        RefreshSources();
+                                    }
+                                    catch (global::System.Exception cleanup)
+                                    {
+                                        throw new global::System.AggregateException("Dependency replacement and rollback both failed.", error, cleanup);
+                                    }
+                                    throw;
+                                }
+                            }
+
+                            void RefreshSources()
+                            {
+                """);
+            foreach (int index in sourceIndices.Concat(observed))
+                AppendRefresh(source, index, dynamicSources[index], "                ");
+            source.AppendLine("            }");
+        }
+
+        AppendPropertyNotifications(source, new[] { property.Name }, dependants, commands, null, "            ", []);
         source
             .AppendLine("        }")
             .Append("    }");
@@ -464,7 +621,8 @@ public sealed class NotifyChangesGenerator : IIncrementalGenerator
 
     private static void AppendRunningProperty(StringBuilder source, IMethodSymbol method,
         IReadOnlyList<IPropertySymbol> dependants,
-        IReadOnlyList<(IMethodSymbol Method, IPropertySymbol? Predicate, bool IsAsync)> commands)
+        IReadOnlyList<(IMethodSymbol Method, IPropertySymbol? Predicate, bool IsAsync)> commands,
+        List<DynamicSourceGroup> dynamicSources)
     {
         string fieldName = "_" + method.Name + "Running";
         string propertyName = "Is" + method.Name + "Running";
@@ -477,31 +635,330 @@ public sealed class NotifyChangesGenerator : IIncrementalGenerator
             .AppendLine("        {")
             .Append("            if (").Append(fieldName).AppendLine(" == value) return;")
             .Append("            ").Append(fieldName).AppendLine(" = value;");
-        AppendPropertyNotifications(source, propertyName, dependants, commands, method, "            ");
+        AppendPropertyNotifications(source, new[] { propertyName }, dependants, commands, method,
+            "            ", dynamicSources);
         source.AppendLine("        }")
             .AppendLine("    }");
     }
 
-    private static void AppendPropertyNotifications(StringBuilder source, string propertyName,
+    private static void AppendLazyPropertyChangedEvent(StringBuilder source)
+    {
+        source.AppendLine("    private global::System.ComponentModel.PropertyChangedEventHandler? _propertyChanged;")
+            .AppendLine("    public event global::System.ComponentModel.PropertyChangedEventHandler? PropertyChanged")
+            .AppendLine("    {")
+            .AppendLine("        add")
+            .AppendLine("        {")
+            .AppendLine("            if (value is null) return;")
+            .AppendLine("            if (_propertyChanged is null) __ChangeDependencyListener(true);")
+            .AppendLine("            _propertyChanged += value;")
+            .AppendLine("        }")
+            .AppendLine("        remove")
+            .AppendLine("        {")
+            .AppendLine("            if (value is null || _propertyChanged is null) return;")
+            .AppendLine("            _propertyChanged -= value;")
+            .AppendLine("            if (_propertyChanged is null) __ChangeDependencyListener(false);")
+            .AppendLine("        }")
+            .AppendLine("    }");
+    }
+
+    private static void AppendPropertyChangedRaiser(StringBuilder source, bool hasDynamicDependencies,
+        HashSet<string> dynamicDependantNames)
+    {
+        if (!hasDynamicDependencies)
+        {
+            source.AppendLine("    private void __RaisePropertyChanged(string propertyName) => PropertyChanged?.Invoke(this, new global::System.ComponentModel.PropertyChangedEventArgs(propertyName));");
+            return;
+        }
+
+        string names = string.Join(" or ", dynamicDependantNames.OrderBy(name => name, StringComparer.Ordinal)
+            .Select(name => SymbolDisplay.FormatLiteral(name, true)));
+        source.AppendLine($$"""
+                private global::System.ComponentModel.PropertyChangedEventHandler? _localPropertyChanged;
+
+                event global::System.ComponentModel.PropertyChangedEventHandler? global::Gubb.Notifications.IGeneratedNotificationSource.LocalPropertyChanged
+                {
+                    add => _localPropertyChanged += value;
+                    remove => _localPropertyChanged -= value;
+                }
+
+                bool global::Gubb.Notifications.IGeneratedNotificationSource.RequiresActiveObservation(string propertyName) =>
+                    __RequiresActiveObservation(propertyName);
+
+                private static bool __RequiresActiveObservation(string propertyName) =>
+                    propertyName is {{names}};
+
+                private void __RaisePropertyChanged(string propertyName)
+                {
+                    var active = _propertyChanged;
+                    var local = _localPropertyChanged;
+                    if (local is not null && __RequiresActiveObservation(propertyName))
+                        local = null;
+
+                    if (active is null && local is null)
+                        return;
+
+                    var args = new global::System.ComponentModel.PropertyChangedEventArgs(propertyName);
+                    active?.Invoke(this, args);
+                    local?.Invoke(this, args);
+                }
+            """);
+    }
+
+    private static void AppendDynamicDependencyRuntime(StringBuilder source,
+        List<DynamicSourceGroup> groups, List<IPropertySymbol> orderedComputed,
+        Dictionary<IPropertySymbol, List<string>> graph,
+        IReadOnlyList<(IMethodSymbol Method, IPropertySymbol? Predicate, bool IsAsync)> commands)
+    {
+        source.AppendLine("    private int _dependencyListenerCount;")
+            .AppendLine("    private bool _dependencyConnectionInProgress;")
+            .AppendLine("    private void __ChangeDependencyListener(bool adding)")
+            .AppendLine("    {")
+            .AppendLine("        if (adding)")
+            .AppendLine("        {")
+            .AppendLine("            if (_dependencyListenerCount == 0)")
+            .AppendLine("            {")
+            .AppendLine("                if (_dependencyConnectionInProgress) throw new global::System.InvalidOperationException(\"Circular notification dependency attachment is not supported.\");")
+            .AppendLine("                _dependencyConnectionInProgress = true;")
+            .AppendLine("                try { __ConnectDynamicSources(); }")
+            .AppendLine("                finally { _dependencyConnectionInProgress = false; }")
+            .AppendLine("            }")
+            .AppendLine("            _dependencyListenerCount++;")
+            .AppendLine("            return;")
+            .AppendLine("        }")
+            .AppendLine("        if (_dependencyListenerCount == 0) return;")
+            .AppendLine("        _dependencyListenerCount--;")
+            .AppendLine("        if (_dependencyListenerCount == 0) __DisconnectDynamicSources();")
+            .AppendLine("    }");
+
+        source.AppendLine("    private void __ConnectDynamicSources()")
+            .AppendLine("    {")
+            .AppendLine("        try")
+            .AppendLine("        {");
+        for (int index = 0; index < groups.Count; index++)
+            source.Append("            __ReplaceDependency").Append(index).Append("(this.")
+                .Append(Escape(groups[index].Source.Name)).AppendLine(");");
+        source.AppendLine("        }")
+            .AppendLine("        catch (global::System.Exception setupError)")
+            .AppendLine("        {")
+            .AppendLine("            try { __DisconnectDynamicSources(); }")
+            .AppendLine("            catch (global::System.Exception cleanupError)")
+            .AppendLine("            {")
+            .AppendLine("                throw new global::System.AggregateException(\"Dependency subscription and cleanup both failed.\", setupError, cleanupError);")
+            .AppendLine("            }")
+            .AppendLine("            throw;")
+            .AppendLine("        }")
+            .AppendLine("    }");
+
+        source.AppendLine("    private void __DisconnectDynamicSources()")
+            .AppendLine("    {")
+            .AppendLine("        global::System.Collections.Generic.List<global::System.Exception>? errors = null;");
+        for (int index = 0; index < groups.Count; index++)
+            source.Append("        try { __DisconnectDependency").Append(index).Append("(); } catch (global::System.Exception error) { (errors ??= new()).Add(error); }").AppendLine();
+        source.AppendLine("        if (errors is { Count: 1 }) global::System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(errors[0]).Throw();")
+            .AppendLine("        if (errors is { Count: > 1 }) throw new global::System.AggregateException(\"Dependency subscriptions could not all be removed.\", errors);")
+            .AppendLine("    }");
+
+        for (int index = 0; index < groups.Count; index++)
+            AppendDynamicSourceGroupHelpers(source, groups[index], index, groups, orderedComputed, graph, commands);
+    }
+
+    private static void AppendDynamicSourceGroupHelpers(StringBuilder source, DynamicSourceGroup group, int index,
+        List<DynamicSourceGroup> groups,
+        List<IPropertySymbol> orderedComputed, Dictionary<IPropertySymbol, List<string>> graph,
+        IReadOnlyList<(IMethodSymbol Method, IPropertySymbol? Predicate, bool IsAsync)> commands)
+    {
+        string fieldName = "_dependency" + index;
+        string sourceType = TypeName(group.Source.Type);
+        bool observesMembers = group.MemberDependants.Count > 0;
+        if (observesMembers)
+        {
+            string members = string.Join(", ", group.MemberDependants.Keys.OrderBy(name => name, StringComparer.Ordinal)
+                .Select(name => SymbolDisplay.FormatLiteral(name, true)));
+            source.AppendLine($"    private static readonly global::Gubb.Notifications.__GubbObservedMembers __members{index} = new({members});");
+        }
+
+        if (group.IsCollection)
+        {
+            string itemArguments = observesMembers ? $", __members{index}, __DependencyItemChanged{index}" : string.Empty;
+            source.AppendLine($$"""
+                    private global::Gubb.Notifications.__GubbCollectionDependency? {{fieldName}};
+
+                    private void __ReplaceDependency{{index}}({{sourceType}} source)
+                    {
+                        var collection = source as global::System.Collections.Specialized.INotifyCollectionChanged;
+                        var previous = {{fieldName}};
+                        if (previous is null ? collection is null : previous.Matches(collection))
+                            return;
+
+                        global::Gubb.Notifications.__GubbCollectionDependency? next = null;
+                        if (collection is not null)
+                        {
+                            next = new(collection, __DependencyCollectionChanged{{index}}{{itemArguments}});
+                            next.Connect();
+                        }
+
+                        try
+                        {
+                            previous?.Dispose();
+                        }
+                        catch (global::System.Exception error)
+                        {
+                            try
+                            {
+                                next?.Dispose();
+                            }
+                            catch (global::System.Exception cleanup)
+                            {
+                                throw new global::System.AggregateException("Dependency replacement and cleanup both failed.", error, cleanup);
+                            }
+                            throw;
+                        }
+
+                        {{fieldName}} = next;
+                    }
+
+                    private void __DisconnectDependency{{index}}()
+                    {
+                        var dependency = {{fieldName}};
+                        {{fieldName}} = null;
+                        dependency?.Dispose();
+                    }
+                """);
+        }
+        else
+        {
+            source.AppendLine($$"""
+                    private global::System.ComponentModel.INotifyPropertyChanged? {{fieldName}};
+
+                    private void __ReplaceDependency{{index}}({{sourceType}} source)
+                    {
+                        var child = source as global::System.ComponentModel.INotifyPropertyChanged;
+                        var previous = {{fieldName}};
+                        if (global::System.Object.ReferenceEquals(previous, child))
+                            return;
+
+                        try
+                        {
+                            if (child is not null)
+                                __members{{index}}.Add(child, __DependencyItemChanged{{index}});
+                            if (previous is not null)
+                                __members{{index}}.Remove(previous, __DependencyItemChanged{{index}});
+                        }
+                        catch (global::System.Exception error)
+                        {
+                            // An event accessor can attach the handler before throwing.
+                            try
+                            {
+                                if (child is not null)
+                                    __members{{index}}.Remove(child, __DependencyItemChanged{{index}});
+                            }
+                            catch (global::System.Exception cleanup)
+                            {
+                                throw new global::System.AggregateException("Dependency replacement and cleanup both failed.", error, cleanup);
+                            }
+                            throw;
+                        }
+
+                        {{fieldName}} = child;
+                    }
+
+                    private void __DisconnectDependency{{index}}()
+                    {
+                        var child = {{fieldName}};
+                        {{fieldName}} = null;
+                        if (child is not null)
+                            __members{{index}}.Remove(child, __DependencyItemChanged{{index}});
+                    }
+                """);
+        }
+
+        AppendDynamicSourceCallbacks(source, group, index, groups, orderedComputed, graph, commands);
+    }
+
+    private static void AppendDynamicSourceCallbacks(StringBuilder source, DynamicSourceGroup group, int index,
+        List<DynamicSourceGroup> groups,
+        List<IPropertySymbol> orderedComputed, Dictionary<IPropertySymbol, List<string>> graph,
+        IReadOnlyList<(IMethodSymbol Method, IPropertySymbol? Predicate, bool IsAsync)> commands)
+    {
+        if (group.MemberDependants.Count > 0)
+        {
+            source.Append("    private void __DependencyItemChanged").Append(index)
+                .AppendLine("(object? sender, global::System.ComponentModel.PropertyChangedEventArgs args)")
+                .AppendLine("    {");
+            if (!group.IsCollection)
+                source.Append("        if (!global::System.Object.ReferenceEquals(sender, _dependency").Append(index).AppendLine(")) return;");
+            source.AppendLine("        if (global::System.String.IsNullOrEmpty(args.PropertyName))")
+                .AppendLine("        {");
+            AppendPropertyNotifications(source, Array.Empty<string>(),
+                ReachableComputedProperties(group.MemberDependants.Values.SelectMany(names => names), orderedComputed, graph),
+                commands, null, "            ", groups);
+            source.AppendLine("            return;")
+                .AppendLine("        }")
+                .AppendLine("        switch (args.PropertyName)")
+                .AppendLine("        {");
+            foreach (var member in group.MemberDependants)
+            {
+                source.Append("            case ").Append(SymbolDisplay.FormatLiteral(member.Key, true)).AppendLine(":");
+                AppendPropertyNotifications(source, Array.Empty<string>(),
+                    ReachableComputedProperties(member.Value, orderedComputed, graph), commands, null, "                ", groups);
+                source.AppendLine("                break;");
+            }
+            source.AppendLine("        }")
+                .AppendLine("    }");
+        }
+
+        if (!group.IsCollection) return;
+        source.Append("    private void __DependencyCollectionChanged").Append(index).AppendLine("()")
+            .AppendLine("    {");
+        AppendPropertyNotifications(source, Array.Empty<string>(),
+            ReachableComputedProperties(group.MemberDependants.Values.SelectMany(names => names)
+                .Concat(group.MembershipDependants), orderedComputed, graph), commands, null, "        ", groups);
+        source.AppendLine("    }");
+    }
+
+    private static IEnumerable<int> ObservedDependants(IReadOnlyList<IPropertySymbol> dependants,
+        IReadOnlyList<DynamicSourceGroup> groups)
+    {
+        foreach (var dependant in dependants)
+            for (int index = 0; index < groups.Count; index++)
+                if (SymbolEqualityComparer.Default.Equals(groups[index].Source, dependant))
+                    yield return index;
+    }
+
+    private static void AppendRefresh(StringBuilder source, int index, DynamicSourceGroup group, string indent) =>
+        source.Append(indent).Append("__ReplaceDependency").Append(index)
+            .Append("(this.").Append(Escape(group.Source.Name)).AppendLine(");");
+
+    private static void AppendPropertyNotifications(StringBuilder source, IReadOnlyList<string> rootProperties,
         IReadOnlyList<IPropertySymbol> dependants,
         IReadOnlyList<(IMethodSymbol Method, IPropertySymbol? Predicate, bool IsAsync)> commands,
-        IMethodSymbol? runningCommand, string indent)
+        IMethodSymbol? runningCommand, string indent, IReadOnlyList<DynamicSourceGroup> dynamicSources)
     {
-        source.Append(indent).Append("PropertyChanged?.Invoke(this, new global::System.ComponentModel.PropertyChangedEventArgs(")
-            .Append(SymbolDisplay.FormatLiteral(propertyName, true)).AppendLine("));");
+        foreach (int index in ObservedDependants(dependants, dynamicSources))
+        {
+            source.Append(indent).AppendLine("if (_dependencyListenerCount > 0)");
+            AppendRefresh(source, index, dynamicSources[index], indent + "    ");
+        }
+
+        foreach (string propertyName in rootProperties)
+            AppendPropertyRaise(source, propertyName, indent);
         foreach (var dependant in dependants)
-            source.Append(indent).Append("PropertyChanged?.Invoke(this, new global::System.ComponentModel.PropertyChangedEventArgs(")
-                .Append(SymbolDisplay.FormatLiteral(dependant.Name, true)).AppendLine("));");
+            AppendPropertyRaise(source, dependant.Name, indent);
 
         foreach (var command in commands.Where(command =>
                      SymbolEqualityComparer.Default.Equals(command.Method, runningCommand) ||
                      (command.Predicate is not null &&
-                      (command.Predicate.Name == propertyName ||
+                      (rootProperties.Contains(command.Predicate.Name, StringComparer.Ordinal) ||
                        dependants.Contains(command.Predicate, SymbolEqualityComparer.Default)))))
             source.Append(indent).Append('_').Append(command.Method.Name).AppendLine("Command?.RaiseCanExecuteChanged();");
     }
 
-    private static void AppendCommand(StringBuilder source, IMethodSymbol method, IPropertySymbol? predicate, bool isAsync)
+    private static void AppendPropertyRaise(StringBuilder source, string propertyName, string indent) =>
+        source.Append(indent).Append("__RaisePropertyChanged(")
+            .Append(SymbolDisplay.FormatLiteral(propertyName, true)).AppendLine(");");
+
+    private static void AppendCommand(StringBuilder source, IMethodSymbol method, IPropertySymbol? predicate,
+        bool isAsync, bool usesDynamicDependency)
     {
         string fieldName = "_" + method.Name + "Command";
         string propertyName = Escape(method.Name) + "Command";
@@ -545,6 +1002,7 @@ public sealed class NotifyChangesGenerator : IIncrementalGenerator
             source.AppendLine(",")
                 .Append("            value => this.Is").Append(method.Name).Append("Running = value");
 
+        source.Append(", ").Append(usesDynamicDependency ? "this.__ChangeDependencyListener" : "null");
         source.AppendLine(");")
             .AppendLine("    }");
     }
@@ -611,8 +1069,225 @@ public sealed class NotifyChangesGenerator : IIncrementalGenerator
                 names.Add(name);
             }
         }
-        return names.Count > 0;
+        return names.Count > 0 || property.GetAttributes().Any(attribute =>
+            attribute.AttributeClass?.ToDisplayString() is DependsOnItemsAttributeName or DependsOnChildAttributeName);
     }
+
+    private static bool AddDynamicDependencies(SourceProductionContext context, Compilation compilation, INamedTypeSymbol owner,
+        IPropertySymbol computedProperty, List<DynamicSourceGroup> groups, List<string> dependencies)
+    {
+        bool valid = true;
+        foreach (var attribute in computedProperty.GetAttributes())
+        {
+            string? attributeName = attribute.AttributeClass?.ToDisplayString();
+            bool followsItems = attributeName == DependsOnItemsAttributeName;
+            bool followsChild = attributeName == DependsOnChildAttributeName;
+            if (!followsItems && !followsChild) continue;
+
+            string? sourceName = attribute.ConstructorArguments.Length > 0
+                ? attribute.ConstructorArguments[0].Value as string
+                : null;
+            var sourceMatches = sourceName is null
+                ? Array.Empty<IPropertySymbol>()
+                : owner.GetMembers(sourceName).OfType<IPropertySymbol>().ToArray();
+            if (sourceMatches.Length != 1 || !IsReadableSource(sourceMatches[0]))
+            {
+                ReportInvalidDynamicDependency(context, computedProperty, sourceName ?? "(missing)",
+                    "must name one readable instance property on the same class", attribute);
+                valid = false;
+                continue;
+            }
+
+            IPropertySymbol source = sourceMatches[0];
+            if (source.SetMethod is not null && !source.GetAttributes().Any(item =>
+                    item.AttributeClass?.ToDisplayString() == PropertyAttributeName))
+            {
+                ReportInvalidDynamicDependency(context, computedProperty, source.Name,
+                    "a replaceable source must be marked [Notify]");
+                valid = false;
+                continue;
+            }
+
+            if (!dependencies.Contains(source.Name, StringComparer.Ordinal))
+                dependencies.Add(source.Name);
+
+            string? memberName = null;
+            if (followsChild)
+            {
+                memberName = attribute.ConstructorArguments.Length == 2
+                    ? attribute.ConstructorArguments[1].Value as string
+                    : null;
+                if (!source.Type.IsReferenceType || !IsNotifyingMemberType(source.Type))
+                {
+                    ReportInvalidDynamicDependency(context, computedProperty, source.Name,
+                        "the child must be a reference type that implements INotifyPropertyChanged or uses [NotifyChanges]", attribute);
+                    valid = false;
+                    continue;
+                }
+                if (!TryReadableMember(context, compilation, owner, computedProperty, source.Type, memberName, attribute, out memberName))
+                {
+                    valid = false;
+                    continue;
+                }
+                AddMemberDependency(groups, source, false, memberName, computedProperty.Name);
+                continue;
+            }
+
+            if (!source.Type.IsReferenceType || !Implements(source.Type, "System.Collections.Specialized.INotifyCollectionChanged"))
+            {
+                ReportInvalidDynamicDependency(context, computedProperty, source.Name,
+                    "the collection must be a reference type that implements INotifyCollectionChanged", attribute);
+                valid = false;
+                continue;
+            }
+
+            bool followsItem = attribute.ConstructorArguments.Length == 2;
+            if (followsItem && attribute.ConstructorArguments[1].Value is not string)
+            {
+                ReportInvalidDynamicDependency(context, computedProperty, source.Name,
+                    "must name an item property; an explicit null member is invalid", attribute);
+                valid = false;
+                continue;
+            }
+            if (followsItem)
+            {
+                memberName = (string)attribute.ConstructorArguments[1].Value!;
+                if (!TryEnumerableItemType(source.Type, out var itemType))
+                {
+                    ReportInvalidDynamicDependency(context, computedProperty, source.Name,
+                        "the collection must expose one unambiguous IEnumerable<T> item type", attribute);
+                    valid = false;
+                    continue;
+                }
+                if (itemType is null || !itemType.IsReferenceType || !IsNotifyingMemberType(itemType))
+                {
+                    ReportInvalidDynamicDependency(context, computedProperty, source.Name,
+                        "the item must be a reference type that implements INotifyPropertyChanged or uses [NotifyChanges]", attribute);
+                    valid = false;
+                    continue;
+                }
+                if (!TryReadableMember(context, compilation, owner, computedProperty, itemType, memberName, attribute, out memberName))
+                {
+                    valid = false;
+                    continue;
+                }
+                AddMemberDependency(groups, source, true, memberName, computedProperty.Name);
+            }
+            else
+            {
+                AddMembershipDependency(groups, source, computedProperty.Name);
+            }
+        }
+
+        return valid;
+    }
+
+    private static bool IsReadableSource(IPropertySymbol property) =>
+        !property.IsStatic && !property.IsIndexer && property.GetMethod is { IsStatic: false } &&
+        property.ExplicitInterfaceImplementations.Length == 0;
+
+    private static bool IsNotifyingMemberType(ITypeSymbol type) =>
+        Implements(type, "System.ComponentModel.INotifyPropertyChanged") ||
+        (type is INamedTypeSymbol named && HasClassAttribute(named) &&
+            named.GetMembers("PropertyChanged").Length == 0 &&
+            IsSupportedNotificationClass(named, named.DeclaringSyntaxReferences.Select(reference => reference.GetSyntax())
+                .OfType<TypeDeclarationSyntax>().ToArray()));
+
+    private static bool IsSupportedNotificationClass(INamedTypeSymbol type, TypeDeclarationSyntax[] declarations) =>
+        type.TypeKind == TypeKind.Class && type.ContainingType is null && type.Arity == 0 &&
+        !type.IsStatic && type.BaseType?.SpecialType == SpecialType.System_Object &&
+        declarations.Length > 0 && declarations.All(node => node is ClassDeclarationSyntax &&
+            node.Modifiers.Any(SyntaxKind.PartialKeyword) && !node.Modifiers.Any(SyntaxKind.FileKeyword));
+
+    private static bool Implements(ITypeSymbol type, string metadataName)
+    {
+        if (type.ToDisplayString() == metadataName) return true;
+        return type is INamedTypeSymbol named && named.AllInterfaces.Any(item => item.ToDisplayString() == metadataName);
+    }
+
+    private static bool TryEnumerableItemType(ITypeSymbol type, out ITypeSymbol? itemType)
+    {
+        var candidates = new List<ITypeSymbol>();
+        if (type is INamedTypeSymbol named)
+        {
+            IEnumerable<INamedTypeSymbol> interfaces = named.AllInterfaces;
+            if (named.OriginalDefinition.ToDisplayString() == "System.Collections.Generic.IEnumerable<T>")
+                candidates.Add(named.TypeArguments[0]);
+            candidates.AddRange(interfaces.Where(item =>
+                item.OriginalDefinition.ToDisplayString() == "System.Collections.Generic.IEnumerable<T>")
+                .Select(item => item.TypeArguments[0]));
+        }
+        var distinct = new List<ITypeSymbol>();
+        foreach (var candidate in candidates)
+            if (!distinct.Any(item => SymbolEqualityComparer.Default.Equals(item, candidate))) distinct.Add(candidate);
+        itemType = distinct.Count == 1 ? distinct[0] : null;
+        return itemType is not null;
+    }
+
+    private static bool TryReadableMember(SourceProductionContext context, Compilation compilation,
+        INamedTypeSymbol owner, IPropertySymbol computedProperty, ITypeSymbol sourceType,
+        string? memberName, AttributeData attribute, out string readableName)
+    {
+        readableName = memberName ?? string.Empty;
+        var matches = FindProperties(sourceType, memberName);
+        if (matches.Length == 1 && !matches[0].IsStatic && !matches[0].IsIndexer &&
+            matches[0].GetMethod is { IsStatic: false } getter && matches[0].ExplicitInterfaceImplementations.Length == 0 &&
+            compilation.IsSymbolAccessibleWithin(getter, owner))
+            return true;
+
+        ReportInvalidDynamicDependency(context, computedProperty, memberName ?? "(missing)",
+            "must name one readable instance property on the declared type", attribute);
+        return false;
+    }
+
+    private static void AddMembershipDependency(List<DynamicSourceGroup> groups,
+        IPropertySymbol source, string dependant)
+    {
+        GetGroup(groups, source, true).MembershipDependants.Add(dependant);
+    }
+
+    private static void AddMemberDependency(List<DynamicSourceGroup> groups, IPropertySymbol source,
+        bool isCollection, string memberName, string dependant)
+    {
+        var group = GetGroup(groups, source, isCollection);
+        if (!group.MemberDependants.TryGetValue(memberName, out var dependants))
+            group.MemberDependants.Add(memberName, dependants = new HashSet<string>(StringComparer.Ordinal));
+        dependants.Add(dependant);
+    }
+
+    private static DynamicSourceGroup GetGroup(List<DynamicSourceGroup> groups,
+        IPropertySymbol source, bool isCollection)
+    {
+        var existing = groups.FirstOrDefault(group => group.IsCollection == isCollection &&
+            SymbolEqualityComparer.Default.Equals(group.Source, source));
+        if (existing is not null) return existing;
+        var created = new DynamicSourceGroup(source, isCollection);
+        groups.Add(created);
+        return created;
+    }
+
+    private static IPropertySymbol[] FindProperties(ITypeSymbol type, string? propertyName)
+    {
+        if (propertyName is null || type is not INamedTypeSymbol named) return Array.Empty<IPropertySymbol>();
+        if (named.TypeKind == TypeKind.Interface)
+        {
+            return named.GetMembers(propertyName).OfType<IPropertySymbol>()
+                .Concat(named.AllInterfaces.SelectMany(item => item.GetMembers(propertyName).OfType<IPropertySymbol>()))
+                .ToArray();
+        }
+        for (INamedTypeSymbol? current = named; current is not null; current = current.BaseType)
+        {
+            var matches = current.GetMembers(propertyName).OfType<IPropertySymbol>().ToArray();
+            if (matches.Length != 0) return matches;
+        }
+        return Array.Empty<IPropertySymbol>();
+    }
+
+    private static void ReportInvalidDynamicDependency(SourceProductionContext context,
+        IPropertySymbol property, string sourceName, string reason, AttributeData? attribute = null) =>
+        context.ReportDiagnostic(Diagnostic.Create(InvalidDependency,
+            attribute?.ApplicationSyntaxReference?.GetSyntax().GetLocation() ?? AttributeLocation(property),
+            property.Name, $"'{sourceName}' {reason}"));
 
     private static List<IPropertySymbol> TopologicalOrder(List<IPropertySymbol> nodes,
         Dictionary<IPropertySymbol, List<string>> graph,
@@ -650,17 +1325,13 @@ public sealed class NotifyChangesGenerator : IIncrementalGenerator
         return result;
     }
 
-    private static IReadOnlyList<IPropertySymbol> ReachableDependants(IPropertySymbol root,
-        List<IPropertySymbol> ordered, Dictionary<IPropertySymbol, List<string>> graph) =>
-        ReachableDependants(root.Name, ordered, graph);
-
-    private static IReadOnlyList<IPropertySymbol> ReachableDependants(string rootName,
+    private static List<IPropertySymbol> ReachableComputedProperties(IEnumerable<string> roots,
         List<IPropertySymbol> ordered, Dictionary<IPropertySymbol, List<string>> graph)
     {
-        var reachable = new HashSet<string>(StringComparer.Ordinal) { rootName };
-        foreach (var node in ordered)
-            if (graph[node].Any(reachable.Contains)) reachable.Add(node.Name);
-        return ordered.Where(node => reachable.Contains(node.Name) && node.Name != rootName).ToArray();
+        var reachable = new HashSet<string>(roots, StringComparer.Ordinal);
+        foreach (var property in ordered)
+            if (graph[property].Any(reachable.Contains)) reachable.Add(property.Name);
+        return ordered.Where(property => reachable.Contains(property.Name)).ToList();
     }
 
     private static string TypeName(ITypeSymbol type)
@@ -693,6 +1364,19 @@ public sealed class NotifyChangesGenerator : IIncrementalGenerator
                 public DependsOnAttribute(params string[] propertyNames) { }
             }
 
+            [global::System.AttributeUsage(global::System.AttributeTargets.Property, Inherited = false, AllowMultiple = true)]
+            internal sealed class DependsOnItemsAttribute : global::System.Attribute
+            {
+                public DependsOnItemsAttribute(string collectionProperty) { }
+                public DependsOnItemsAttribute(string collectionProperty, string itemPropertyName) { }
+            }
+
+            [global::System.AttributeUsage(global::System.AttributeTargets.Property, Inherited = false, AllowMultiple = true)]
+            internal sealed class DependsOnChildAttribute : global::System.Attribute
+            {
+                public DependsOnChildAttribute(string childProperty, string childMemberName) { }
+            }
+
             [global::System.AttributeUsage(global::System.AttributeTargets.Method, Inherited = false, AllowMultiple = false)]
             internal sealed class CommandAttribute : global::System.Attribute
             {
@@ -710,15 +1394,33 @@ public sealed class NotifyChangesGenerator : IIncrementalGenerator
             {
                 private readonly global::System.Action<object?> _execute;
                 private readonly global::System.Predicate<object?> _canExecute;
+                private readonly global::System.Action<bool>? _listenerChanged;
+                private global::System.EventHandler? _canExecuteChanged;
 
                 public __GubbNotifyCommand(global::System.Action<object?> execute,
-                    global::System.Predicate<object?> canExecute)
+                    global::System.Predicate<object?> canExecute,
+                    global::System.Action<bool>? listenerChanged)
                 {
                     _execute = execute;
                     _canExecute = canExecute;
+                    _listenerChanged = listenerChanged;
                 }
 
-                public event global::System.EventHandler? CanExecuteChanged;
+                public event global::System.EventHandler? CanExecuteChanged
+                {
+                    add
+                    {
+                        if (value is null) return;
+                        if (_canExecuteChanged is null) _listenerChanged?.Invoke(true);
+                        _canExecuteChanged += value;
+                    }
+                    remove
+                    {
+                        if (value is null || _canExecuteChanged is null) return;
+                        _canExecuteChanged -= value;
+                        if (_canExecuteChanged is null) _listenerChanged?.Invoke(false);
+                    }
+                }
 
                 public bool CanExecute(object? parameter) => _canExecute(parameter);
 
@@ -727,7 +1429,223 @@ public sealed class NotifyChangesGenerator : IIncrementalGenerator
                     if (_canExecute(parameter)) _execute(parameter);
                 }
 
-                public void RaiseCanExecuteChanged() => CanExecuteChanged?.Invoke(this, global::System.EventArgs.Empty);
+                public void RaiseCanExecuteChanged() => _canExecuteChanged?.Invoke(this, global::System.EventArgs.Empty);
+            }
+        }
+        """;
+
+    private const string CollectionDependencySource = """
+        #nullable enable
+        namespace Gubb.Notifications
+        {
+            internal sealed class __GubbCollectionDependency : global::System.IDisposable
+            {
+                private readonly global::System.Collections.Specialized.INotifyCollectionChanged _collection;
+                private readonly global::System.Action _collectionChanged;
+                private readonly global::System.Action<object?, global::System.ComponentModel.PropertyChangedEventArgs>? _itemChanged;
+                private readonly __GubbObservedMembers? _members;
+                private readonly global::System.Collections.Generic.Dictionary<global::System.ComponentModel.INotifyPropertyChanged, int> _items =
+                    new(global::System.Collections.Generic.ReferenceEqualityComparer.Instance);
+                private bool _connected;
+
+                public __GubbCollectionDependency(
+                    global::System.Collections.Specialized.INotifyCollectionChanged collection,
+                    global::System.Action collectionChanged,
+                    __GubbObservedMembers? members = null,
+                    global::System.Action<object?, global::System.ComponentModel.PropertyChangedEventArgs>? itemChanged = null)
+                {
+                    _collection = collection;
+                    _collectionChanged = collectionChanged;
+                    _itemChanged = itemChanged;
+                    _members = members;
+                }
+
+                public void Connect()
+                {
+                    if (_connected) return;
+                    _connected = true;
+                    try
+                    {
+                        _collection.CollectionChanged += OnCollectionChanged;
+                        ReconcileItems();
+                    }
+                    catch (global::System.Exception setupError)
+                    {
+                        try { Dispose(); }
+                        catch (global::System.Exception cleanupError)
+                        {
+                            throw new global::System.AggregateException("Collection subscription and cleanup both failed.", setupError, cleanupError);
+                        }
+                        throw;
+                    }
+                }
+
+                public bool Matches(global::System.Collections.Specialized.INotifyCollectionChanged? collection) =>
+                    global::System.Object.ReferenceEquals(_collection, collection);
+
+                public void Dispose()
+                {
+                    if (!_connected) return;
+                    _connected = false;
+                    global::System.Collections.Generic.List<global::System.Exception>? errors = null;
+                    try { _collection.CollectionChanged -= OnCollectionChanged; }
+                    catch (global::System.Exception error) { (errors ??= new()).Add(error); }
+                    var items = new global::System.Collections.Generic.List<global::System.ComponentModel.INotifyPropertyChanged>(_items.Keys);
+                    foreach (var item in items)
+                    {
+                        _items.Remove(item);
+                        try { _members!.Remove(item, OnItemChanged); }
+                        catch (global::System.Exception error) { (errors ??= new()).Add(error); }
+                    }
+                    if (errors is { Count: 1 }) global::System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(errors[0]).Throw();
+                    if (errors is { Count: > 1 }) throw new global::System.AggregateException("Collection dependency cleanup failed.", errors);
+                }
+
+                private void OnCollectionChanged(object? sender, global::System.Collections.Specialized.NotifyCollectionChangedEventArgs args)
+                {
+                    if (!_connected || !global::System.Object.ReferenceEquals(sender, _collection)) return;
+                    if (_itemChanged is not null)
+                    {
+                        if (args.Action == global::System.Collections.Specialized.NotifyCollectionChangedAction.Reset)
+                        {
+                            ReconcileItems();
+                        }
+                        else if (args.Action != global::System.Collections.Specialized.NotifyCollectionChangedAction.Move)
+                        {
+                            ApplyItems(args.OldItems, args.NewItems);
+                        }
+                    }
+                    _collectionChanged();
+                }
+
+                private void OnItemChanged(object? sender, global::System.ComponentModel.PropertyChangedEventArgs args)
+                {
+                    if (!_connected || sender is not global::System.ComponentModel.INotifyPropertyChanged item) return;
+                    if (_items.ContainsKey(item)) _itemChanged?.Invoke(sender, args);
+                }
+
+                private void ApplyItems(global::System.Collections.IList? oldItems, global::System.Collections.IList? newItems)
+                {
+                    var deltas = new global::System.Collections.Generic.Dictionary<global::System.ComponentModel.INotifyPropertyChanged, int>(
+                        global::System.Collections.Generic.ReferenceEqualityComparer.Instance);
+                    if (oldItems is not null)
+                    {
+                        foreach (object? item in oldItems)
+                        {
+                            if (item is global::System.ComponentModel.INotifyPropertyChanged notifyingItem)
+                                deltas[notifyingItem] = Count(deltas, notifyingItem) - 1;
+                        }
+                    }
+                    if (newItems is not null)
+                    {
+                        foreach (object? item in newItems)
+                        {
+                            if (item is global::System.ComponentModel.INotifyPropertyChanged notifyingItem)
+                                deltas[notifyingItem] = Count(deltas, notifyingItem) + 1;
+                        }
+                    }
+                    foreach (var delta in deltas)
+                    {
+                        ChangeCount(delta.Key, delta.Value);
+                    }
+                }
+
+                private void ReconcileItems()
+                {
+                    if (_itemChanged is null || _collection is not global::System.Collections.IEnumerable items) return;
+                    var current = new global::System.Collections.Generic.Dictionary<global::System.ComponentModel.INotifyPropertyChanged, int>(
+                        global::System.Collections.Generic.ReferenceEqualityComparer.Instance);
+                    foreach (object? item in items)
+                    {
+                        if (item is global::System.ComponentModel.INotifyPropertyChanged notifyingItem)
+                            current[notifyingItem] = Count(current, notifyingItem) + 1;
+                    }
+                    var existing = new global::System.Collections.Generic.List<global::System.ComponentModel.INotifyPropertyChanged>(_items.Keys);
+                    foreach (var item in existing)
+                    {
+                        ChangeCount(item, Count(current, item) - _items[item]);
+                    }
+                    foreach (var item in current)
+                    {
+                        if (!_items.ContainsKey(item.Key)) ChangeCount(item.Key, item.Value);
+                    }
+                }
+
+                private void ChangeCount(global::System.ComponentModel.INotifyPropertyChanged item, int delta)
+                {
+                    if (delta == 0) return;
+                    if (_items.TryGetValue(item, out int count))
+                    {
+                        int nextCount = count + delta;
+                        if (nextCount > 0)
+                        {
+                            _items[item] = nextCount;
+                            return;
+                        }
+                        _items.Remove(item);
+                        _members!.Remove(item, OnItemChanged);
+                        return;
+                    }
+                    if (delta < 1) return;
+                    _items.Add(item, delta);
+                    _members!.Add(item, OnItemChanged);
+                }
+
+                private static int Count(global::System.Collections.Generic.Dictionary<global::System.ComponentModel.INotifyPropertyChanged, int> counts,
+                    global::System.ComponentModel.INotifyPropertyChanged item) => counts.TryGetValue(item, out int count) ? count : 0;
+            }
+        }
+        """;
+
+    private const string LocalContractSource = """
+        #nullable enable
+        namespace Gubb.Notifications
+        {
+            internal interface IGeneratedNotificationSource
+            {
+                event global::System.ComponentModel.PropertyChangedEventHandler? LocalPropertyChanged;
+                bool RequiresActiveObservation(string propertyName);
+            }
+        }
+        """;
+
+    private const string ObservedMembersSource = """
+        #nullable enable
+        namespace Gubb.Notifications
+        {
+            using global::System.ComponentModel;
+
+            internal sealed class __GubbObservedMembers(params string[] names)
+            {
+                // The source type and these names determine the same event for attachment and removal.
+                private IGeneratedNotificationSource? LocalSource(INotifyPropertyChanged source)
+                {
+                    if (source is not IGeneratedNotificationSource generated)
+                        return null;
+
+                    foreach (string name in names)
+                    {
+                        if (generated.RequiresActiveObservation(name))
+                            return null;
+                    }
+                    return generated;
+                }
+
+                internal void Add(INotifyPropertyChanged source, PropertyChangedEventHandler handler)
+                {
+                    if (LocalSource(source) is { } local)
+                        local.LocalPropertyChanged += handler;
+                    else
+                        source.PropertyChanged += handler;
+                }
+
+                internal void Remove(INotifyPropertyChanged source, PropertyChangedEventHandler handler)
+                {
+                    if (LocalSource(source) is { } local)
+                        local.LocalPropertyChanged -= handler;
+                    else
+                        source.PropertyChanged -= handler;
+                }
             }
         }
         """;
@@ -741,18 +1659,36 @@ public sealed class NotifyChangesGenerator : IIncrementalGenerator
                 private readonly global::System.Func<object?, global::System.Threading.Tasks.Task> _execute;
                 private readonly global::System.Predicate<object?> _canExecute;
                 private readonly global::System.Action<bool> _setRunning;
+                private readonly global::System.Action<bool>? _listenerChanged;
+                private global::System.EventHandler? _canExecuteChanged;
 
                 public __GubbNotifyAsyncCommand(
                     global::System.Func<object?, global::System.Threading.Tasks.Task> execute,
                     global::System.Predicate<object?> canExecute,
-                    global::System.Action<bool> setRunning)
+                    global::System.Action<bool> setRunning,
+                    global::System.Action<bool>? listenerChanged)
                 {
                     _execute = execute;
                     _canExecute = canExecute;
                     _setRunning = setRunning;
+                    _listenerChanged = listenerChanged;
                 }
 
-                public event global::System.EventHandler? CanExecuteChanged;
+                public event global::System.EventHandler? CanExecuteChanged
+                {
+                    add
+                    {
+                        if (value is null) return;
+                        if (_canExecuteChanged is null) _listenerChanged?.Invoke(true);
+                        _canExecuteChanged += value;
+                    }
+                    remove
+                    {
+                        if (value is null || _canExecuteChanged is null) return;
+                        _canExecuteChanged -= value;
+                        if (_canExecuteChanged is null) _listenerChanged?.Invoke(false);
+                    }
+                }
 
                 public bool CanExecute(object? parameter) => _canExecute(parameter);
 
@@ -808,7 +1744,7 @@ public sealed class NotifyChangesGenerator : IIncrementalGenerator
                         global::System.Threading.Tasks.TaskScheduler.Default);
                 }
 
-                public void RaiseCanExecuteChanged() => CanExecuteChanged?.Invoke(this, global::System.EventArgs.Empty);
+                public void RaiseCanExecuteChanged() => _canExecuteChanged?.Invoke(this, global::System.EventArgs.Empty);
 
                 private async global::System.Threading.Tasks.Task<bool> ExecuteCoreAsync(object? parameter)
                 {

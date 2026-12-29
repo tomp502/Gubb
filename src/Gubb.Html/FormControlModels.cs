@@ -35,6 +35,38 @@ public static class FormControlModels
         return new CompiledPropertyValue("model", CompiledValue.From(model));
     }
 
+    /// <summary>Creates the compiled model property for a DataGrid with no initial rows.</summary>
+    /// <param name="columns">The complete column definitions.</param>
+    public static CompiledPropertyValue DataGrid(IReadOnlyList<DataGridColumn> columns)
+    {
+        ArgumentNullException.ThrowIfNull(columns);
+        if (columns.Count == 0)
+            throw new InvalidDataException("A DataGrid model requires at least one column.");
+
+        var snapshot = new DataGridColumn[columns.Count];
+        double totalWidth = 0;
+        for (int index = 0; index < snapshot.Length; index++)
+        {
+            DataGridColumn? column = columns[index];
+            if (column is null)
+                throw new InvalidDataException("A DataGrid model contains a null column.");
+
+            DataGridCompiledModel.ValidateColumn(column, ref totalWidth);
+            snapshot[index] = column;
+        }
+
+        string model = new DataGridCompiledModel(snapshot, []).ToCanonicalJson();
+        return new CompiledPropertyValue("model", CompiledValue.From(model));
+    }
+
+    /// <summary>Creates the compiled component-parameters property from named string values.</summary>
+    public static CompiledPropertyValue ComponentParameters(IReadOnlyDictionary<string, string> parameters)
+    {
+        ArgumentNullException.ThrowIfNull(parameters);
+        string json = CompiledComponentParameters.Serialize(parameters);
+        return new CompiledPropertyValue("component-parameters", CompiledValue.From(json));
+    }
+
     internal static string WriteListBoxModel(string[] items, int? selectedIndex) =>
         JsonSerializer.Serialize(new { items, selectedIndex });
 }

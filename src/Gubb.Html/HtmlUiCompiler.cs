@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Diagnostics.CodeAnalysis;
 using System.Text;
 using System.Text.Json;
 using Gubb.Controls;
@@ -61,8 +62,8 @@ public sealed class HtmlCompilationResult
 /// </remarks>
 public static class HtmlUiCompiler
 {
-    internal static bool IsNamedElementName(string name) => name.Length >= 3 && name.Contains('-') &&
-        name[0] is >= 'a' and <= 'z' && name.All(character => character is >= 'a' and <= 'z' or >= '0' and <= '9' or '-');
+    internal static bool IsNamedElementName(string name) => HtmlElementName.IsNamedElementName(name);
+
     internal const int MaximumSourceCharacters = 256_000;
     internal const int MaximumNodes = 512;
     internal const int MaximumNestingDepth = 32;
@@ -117,19 +118,31 @@ public static class HtmlUiCompiler
         return new Parser(source, documentIdentity, includeSourceMap, documentIdentity, snapshot, bindings: bindings).Parse();
     }
 
+    internal sealed record WrapperSource(int Body, IReadOnlyList<string> Classes, IReadOnlyList<int> CallerInlineIndexes);
+
+    internal sealed record DraftProject(GubbComponentDeclarations? Components, IReadOnlyList<string> Outputs, WrapperCatalogue? Wrappers,
+        Func<string, string, (string ResourceName, CompiledUiDescription Description)> ResolveAsset,
+        Func<string, string, HtmlBindingPlan.Card> ResolveCard)
+    {
+        internal Dictionary<int, string> PlacementTags { get; } = [];
+        internal Dictionary<int, WrapperSource> WrapperBodies { get; } = [];
+        internal HashSet<int> WrapperInteriors { get; } = [];
+    }
+
     internal static (CompiledUiDescription Description, IReadOnlyList<RelativeCssInput> Inputs,
         IReadOnlyList<RelativeHtmlPartialInput> HtmlPartials, IReadOnlyList<HtmlPartialNodeMetadata> PartialNodes) CompileWithRelativeCss(
         string source, string htmlPath, bool includeSourceMap, Action? relativeCssReferenceObserved = null,
         IReadOnlyDictionary<string, RelativeCssDraft>? resolvedCssDrafts = null, bool requireResolvedCssDrafts = false,
         Action<IReadOnlyList<RelativeCssInput>>? relativeCssInputsReadOnFailure = null, string? projectRoot = null,
-        Action<HtmlBindingPlan>? bindings = null, Action<IReadOnlyList<RelativeImageInput>>? imageInputsRead = null)
+        Action<HtmlBindingPlan>? bindings = null, Action<IReadOnlyList<RelativeImageInput>>? imageInputsRead = null,
+        DraftProject? project = null)
     {
         ArgumentNullException.ThrowIfNull(source);
         ArgumentNullException.ThrowIfNull(htmlPath);
         var cssSource = new RelativeCssSource(htmlPath, source, resolvedCssDrafts, requireResolvedCssDrafts, projectRoot);
         return CompileRelativeCss(source, cssSource, includeSourceMap, relativeCssReferenceObserved,
             relativeCssInputsReadOnFailure, allowHtmlPartials: projectRoot is not null, capturePartialNodeMetadata: projectRoot is not null,
-            bindings: bindings, imageInputsRead: imageInputsRead);
+            bindings: bindings, imageInputsRead: imageInputsRead, project: project);
     }
 
     internal static (CompiledUiDescription Description, IReadOnlyList<RelativeCssInput> Inputs, IReadOnlyList<RelativeHtmlPartialInput> HtmlPartials) CompileRelativeHtmlFile(
@@ -137,15 +150,20 @@ public static class HtmlUiCompiler
         Action<IReadOnlyList<RelativeImageInput>>? imageInputsRead = null,
         GubbComponentDeclarations? componentDeclarations = null,
         IReadOnlyList<string>? projectOutputs = null,
-        Func<string, string, (string ResourceName, CompiledUiDescription Description)>? resolveAsset = null)
+        Func<string, string, (string ResourceName, CompiledUiDescription Description)>? resolveAsset = null,
+        WrapperCatalogue? wrappers = null, bool wrapperDefinition = false,
+        Func<string, string, HtmlBindingPlan.Card>? resolveCard = null)
     {
         if (!File.Exists(htmlPath)) throw new FileNotFoundException("Input file was not found.", htmlPath);
         var reader = new CssCatalogueFileReader(totalLimitMessage: RelativeCssSource.InputByteLimitMessage);
         string source = reader.Read(htmlPath, label);
-        var cssSource = new RelativeCssSource(htmlPath, source, null, false, projectRoot, reader, captureProvenance: false);
+        var cssSource = new RelativeCssSource(htmlPath, source, null, false, projectRoot, reader, captureProvenance: false)
+        {
+            WrapperDefinition = wrapperDefinition
+        };
         var description = new Parser(source, cssSource.HtmlPath, includeSourceMap, relativeCssSource: cssSource, bindings: bindings,
             allowHtmlPartials: true, componentDeclarations: componentDeclarations, projectOutputs: projectOutputs,
-            resolveAsset: resolveAsset).Parse();
+            resolveAsset: resolveAsset, resolveCard: resolveCard).Parse(wrappers, wrapperDefinition);
         imageInputsRead?.Invoke(cssSource.Images);
         return (description, cssSource.Inputs, cssSource.HtmlPartials);
     }
@@ -155,14 +173,16 @@ public static class HtmlUiCompiler
         string source, RelativeCssSource cssSource, bool includeSourceMap, Action? relativeCssReferenceObserved = null,
         Action<IReadOnlyList<RelativeCssInput>>? relativeCssInputsReadOnFailure = null, bool allowHtmlPartials = false,
         bool capturePartialNodeMetadata = false, Action<HtmlBindingPlan>? bindings = null,
-        Action<IReadOnlyList<RelativeImageInput>>? imageInputsRead = null)
+        Action<IReadOnlyList<RelativeImageInput>>? imageInputsRead = null, DraftProject? project = null)
     {
         try
         {
             var parser = new Parser(source, cssSource.HtmlPath, includeSourceMap, relativeCssSource: cssSource,
                 relativeCssReferenceObserved: relativeCssReferenceObserved, allowHtmlPartials: allowHtmlPartials,
-                capturePartialNodeMetadata: capturePartialNodeMetadata, bindings: bindings);
-            CompiledUiDescription description = parser.Parse();
+                capturePartialNodeMetadata: capturePartialNodeMetadata, bindings: bindings,
+                componentDeclarations: project?.Components, projectOutputs: project?.Outputs,
+                resolveAsset: project?.ResolveAsset, resolveCard: project?.ResolveCard);
+            CompiledUiDescription description = parser.Parse(project?.Wrappers, draft: project);
             imageInputsRead?.Invoke(cssSource.Images);
             return (description, cssSource.Inputs, cssSource.HtmlPartials, parser.HtmlPartialNodes);
         }
@@ -215,6 +235,7 @@ public static class HtmlUiCompiler
     internal sealed record Attribute(string Value, string RawValue, int Offset, int TokenOffset, int TokenLength,
         int RawValueOffset, int RawValueLength, char QuoteCharacter, bool HasEntities, bool WasQuoted, int[]? StyleSourceOffsets,
         SourceOrigin? Owner = null);
+    internal sealed record BindingAttribute(string Name, Attribute Source, string? Direction, string? ClassToken = null);
     internal sealed record TextPart(string Value, int Offset, int Length);
     internal sealed record SourceOrigin(string Text, string File, string? Identity);
     internal sealed record HtmlPartialPlacement(string CallerPath, int IncludeOffset, string IncludeSite);
@@ -222,6 +243,7 @@ public static class HtmlUiCompiler
     internal sealed class Element(string name, int offset)
     {
         public string Name = name;
+        public string? PlacementTag;
         public int Offset = offset;
         public int EndOffset;
         public int StartTagEndOffset;
@@ -232,14 +254,28 @@ public static class HtmlUiCompiler
         public Dictionary<string, Attribute> Attributes = new(StringComparer.Ordinal);
         public List<object> Content = [];
         public Element? Summary;
+        public WrapperPlacement? Wrapper;
         public Element? Legend;
         public SourceOrigin? Origin;
         public string? IncludeSite;
         public HtmlPartialPlacement? PartialPlacement;
         public bool IsHtmlPartialPlacementRoot;
+        public StockControlTag? StockTag;
+        public Dictionary<string, BindingAttribute>? Bindings;
+        public HtmlBindingPlan.Card? RepeatedCard;
+        public List<HtmlBindingPlan.CardChoice>? CardChoices;
+
+        public BindingAttribute? Binding(string slot) => Bindings?.GetValueOrDefault(slot);
     }
 
     internal enum EndBoundaryKind { ExplicitEndTag, OmittedEndTag, VoidElement }
+
+    internal static string MarkupName(string stem) => HtmlElementName.MarkupName(stem);
+
+    internal static bool MatchesName(GubbComponentDeclaration component, string name) =>
+        component.MarkupNames.Any(markup => markup.Compiler == "html" && markup.Name == name);
+
+    internal sealed record WrapperPlacement(FormWrapper Definition, IReadOnlyDictionary<string, string> Parameters);
 
     private sealed class Parser
     {
@@ -261,7 +297,7 @@ public static class HtmlUiCompiler
         readonly HashSet<Element> authoredMenuElements = new(ReferenceEqualityComparer.Instance);
         readonly Dictionary<Element, string> templateTextFields = new(ReferenceEqualityComparer.Instance);
         readonly Dictionary<Element, (string ResourceName, CompiledUiDescription Description)> templateAssets = new(ReferenceEqualityComparer.Instance);
-        readonly Dictionary<Element, (string Canonical, string?[] ColumnBindings)> boundDataGridModels = new(ReferenceEqualityComparer.Instance);
+        readonly Dictionary<Element, (DataGridCompiledModel Model, Attribute?[] ColumnBindings)> boundDataGridModels = new(ReferenceEqualityComparer.Instance);
         bool isTemplate;
         readonly HashSet<Element> authoredMenuBars = new(ReferenceEqualityComparer.Instance);
         readonly HashSet<Element> authoredMenuTopItems = new(ReferenceEqualityComparer.Instance);
@@ -284,6 +320,7 @@ public static class HtmlUiCompiler
         internal GubbComponentDeclarations? ComponentDeclarations { get; }
         readonly IReadOnlyList<string>? projectOutputs;
         readonly Func<string, string, (string ResourceName, CompiledUiDescription Description)>? resolveAsset;
+        readonly Func<string, string, HtmlBindingPlan.Card>? resolveCard;
 
         public Parser(string source, string file, bool includeMap, string? documentIdentity = null,
             Dictionary<string, string>? catalogue = null, List<HtmlCompilationWarning>? warningCollector = null,
@@ -291,13 +328,15 @@ public static class HtmlUiCompiler
             bool allowHtmlPartials = false, bool capturePartialNodeMetadata = false,
             Action<HtmlBindingPlan>? bindings = null, GubbComponentDeclarations? componentDeclarations = null,
             IReadOnlyList<string>? projectOutputs = null,
-            Func<string, string, (string ResourceName, CompiledUiDescription Description)>? resolveAsset = null)
+            Func<string, string, (string ResourceName, CompiledUiDescription Description)>? resolveAsset = null,
+            Func<string, string, HtmlBindingPlan.Card>? resolveCard = null)
         {
             this.source = source; this.file = file; this.documentIdentity = documentIdentity; locations = includeMap ? [] : null;
             this.relativeCssSource = relativeCssSource;
             ComponentDeclarations = componentDeclarations;
             this.projectOutputs = projectOutputs;
             this.resolveAsset = resolveAsset;
+            this.resolveCard = resolveCard;
             int[] sourceStarts = SourceLineMap.BuildLineStarts(source);
             sourceLineStarts.Add(source, sourceStarts);
             css = new CssCompiler(source, documentIdentity ?? file, documentIdentity, catalogue,
@@ -309,26 +348,31 @@ public static class HtmlUiCompiler
             activeSource = source; activeFile = documentIdentity ?? file; activeIdentity = documentIdentity;
         }
 
-        public CompiledUiDescription Parse()
+        List<FormWrapper>? usedWrappers;
+        DraftProject? draftProject;
+
+        public CompiledUiDescription Parse(WrapperCatalogue? wrappers = null, bool wrapperDefinition = false, DraftProject? draft = null)
         {
+            draftProject = draft;
             var document = new OwnedHtmlFragmentParser(
                 source,
                 (offset, message) => throw Error(offset, $"HTML parse error: {message}"),
-                (offset, message) => Fail(offset, message)).Parse();
-            if (document.Root is not null && source.Contains("data-gubb-include", StringComparison.OrdinalIgnoreCase) &&
-                FindFirstHtmlPartial(document.Root) is Element firstHtmlPartial)
+                (offset, message) => Fail(offset, message), wrapperDefinition: wrapperDefinition).Parse();
+            if (wrapperDefinition && document.Root is { } visual)
+                document = document with { Root = PrepareWrapper(visual) };
+            if (document.Root is not null && FindFirstHtmlPartial(document.Root) is Element firstHtmlPartial)
             {
                 if (!allowHtmlPartials)
-                    Fail(firstHtmlPartial.Attributes["data-gubb-include"].Offset,
+                    Fail(GetAttribute(firstHtmlPartial, "gubb-include").Offset,
                         "HTML partials require relative project-root compilation.");
                 ExpandHtmlPartials(document.Root);
             }
-            if (document.Root is not null) ResolveNamedElements(document.Root);
+            if (document.Root is not null) ResolveNamedElements(document.Root, wrappers);
             int observedReferences = relativeCssSource is not null &&
                 document.Styles.Any(style => style is CssCompiler.LinkedStyleSource) ? 1 : 0;
             if (observedReferences != 0) relativeCssReferenceObserved?.Invoke();
             int topLevelReferenceCount = observedReferences;
-            try { css.ParseStyleSources(document.Styles); }
+            try { css.ParseStyleSources(document.Styles, css.WrapperDefaults(usedWrappers)); }
             finally
             {
                 int totalReferences = topLevelReferenceCount + css.RelativeCssReferenceCount;
@@ -339,7 +383,7 @@ public static class HtmlUiCompiler
                 }
             }
             if (document.Root is null) throw Error(0, "The root element must be div.");
-            ValidatePropertyBindingModes(document.Root);
+            ReadBindings(document.Root);
             isTemplate = PrepareTemplate(document.Root);
             HtmlBindingPlan? bindingPlan = isTemplate ? null : CreateBindingPlan(document.Root);
             ValidateTableStructure(document.Root);
@@ -367,26 +411,125 @@ public static class HtmlUiCompiler
             return compiled;
         }
 
-        void ResolveNamedElements(Element root)
+        Element PrepareWrapper(Element visual)
         {
+            foreach (Element element in DescendantsAndSelf(visual))
+            {
+                if (element != visual && element.Name == "details")
+                    Fail(element.Offset, "A wrapper can use details only as its visual root.");
+                if (HtmlUiCompiler.IsNamedElementName(element.Name))
+                    Fail(element.Offset, "A wrapper definition cannot contain another named component or wrapper.");
+                if (element.StockTag is not null || ControlKind(element) is not ("expander" or "element" or "label"))
+                    Fail(element.Offset, "Wrapper definitions accept only anonymous presentation elements.");
+
+                foreach (var (name, attribute) in element.Attributes)
+                {
+                    if (name is "class" or "style" or "gubb-content" or "gubb-param")
+                        continue;
+                    if (name == "open" && element.Name == "details")
+                        continue;
+                    Fail(attribute.TokenOffset, $"A wrapper definition cannot declare '{name}'. Put application fields and behaviour in the calling form.");
+                }
+
+                string? id = element == visual ? FormWrapper.VisualId : null;
+                if (element.Attributes.Remove("gubb-content", out Attribute? body))
+                {
+                    if (element == visual || element.Name != "div" || body.Value.Length != 0 ||
+                        element.Attributes.ContainsKey("gubb-param"))
+                        Fail(body.TokenOffset, "Use gubb-content on one nested, empty div.");
+                    if (ElementChildren(element, "The wrapper body").Any())
+                        Fail(body.TokenOffset, "The gubb-content body must be empty.");
+
+                    element.Content.Clear();
+                    id = FormWrapper.BodyId;
+                }
+
+                if (element.Attributes.Remove("gubb-param", out Attribute? parameter))
+                {
+                    if (element.Name == "details" || element.Content.Any(part => part is Element))
+                        Fail(parameter.TokenOffset, "gubb-param requires plain literal text or the leading summary.");
+                    id = ParameterId(parameter);
+                }
+                if (element.Summary is { } summary && summary.Attributes.Remove("gubb-param", out Attribute? caption))
+                    id = ParameterId(caption);
+                if (id is not null)
+                    element.Attributes.Add("id", SyntheticAttribute(id, element.Offset));
+            }
+            return new Element("div", visual.Offset) { Content = [visual] };
+
+            string ParameterId(Attribute attribute)
+            {
+                if (!CompiledComponentParameters.IsValidName(attribute.Value))
+                    Fail(attribute.Offset, "gubb-param requires a lowercase parameter name.");
+                return FormWrapper.ParameterId(attribute.Value);
+            }
+        }
+
+        void ResolveWrapper(Element element, FormWrapper wrapper)
+        {
+            var parameters = new Dictionary<string, string>(StringComparer.Ordinal);
+            foreach (var (name, attribute) in element.Attributes)
+            {
+                if (name is "id" or "class" or "style" || IsClassFlag(name))
+                    continue;
+
+                string parameter = name.StartsWith("gubb-param-", StringComparison.Ordinal) ? name["gubb-param-".Length..] : name;
+                if (!wrapper.Accepts(parameter))
+                    FailAtAttribute(element, attribute, $"Wrapper <{element.Name}> has no parameter '{parameter}'.");
+                if (!parameters.TryAdd(parameter, attribute.Value))
+                    FailAtAttribute(element, attribute, $"Wrapper parameter '{parameter}' is repeated.");
+                element.Attributes.Remove(name);
+            }
+
+            element.Name = "div";
+            element.Wrapper = new(wrapper, parameters);
+            (usedWrappers ??= []).Add(wrapper);
+        }
+
+        void ResolveNamedElements(Element root, WrapperCatalogue? wrappers)
+        {
+            foreach (string output in projectOutputs ?? [])
+            {
+                string alias = MarkupName(Path.GetFileNameWithoutExtension(output));
+                if (alias.StartsWith("gubb-", StringComparison.Ordinal))
+                    Fail(root.Offset, $"Project output '{output}' would publish reserved HTML name '{alias}'. Rename it to use a prefix such as 'example-'.");
+            }
+
             foreach (Element element in DescendantsAndAuxiliary(root))
             {
-                bool hasItemTemplate = element.Attributes.ContainsKey("data-gubb-item-template");
-                bool hasItemText = element.Attributes.ContainsKey("data-gubb-item-text");
-                if (hasItemTemplate != hasItemText)
-                    FailAtAttribute(element, element.Attributes[hasItemTemplate ? "data-gubb-item-template" : "data-gubb-item-text"],
-                        "data-gubb-item-template and data-gubb-item-text must be declared together.");
-
                 string name = element.Name;
+                if (element.StockTag is StockControlTag stockTag)
+                {
+                    if (element.EndBoundary != EndBoundaryKind.ExplicitEndTag)
+                        FailAt(element, element.Offset, $"Named element <{name}> requires an explicit closing tag.");
+                    if (stockTag.Kind == "listbox")
+                    {
+                        bool hasTemplate = element.Attributes.ContainsKey("item-template");
+                        bool hasText = element.Attributes.ContainsKey("item-text");
+                        if (hasTemplate != hasText)
+                            FailAtAttribute(element, element.Attributes[hasTemplate ? "item-template" : "item-text"],
+                                "item-template and item-text must be declared together.");
+                    }
+                    element.Name = stockTag.HostTag;
+                    continue;
+                }
+                if (name is "gubb-column" or "gubb-item-template") continue;
                 if (!HtmlUiCompiler.IsNamedElementName(name)) continue;
+
+                if (element.EndBoundary != EndBoundaryKind.ExplicitEndTag)
+                    FailAt(element, element.Offset, $"Named element <{name}> requires an explicit closing tag.");
+                element.PlacementTag = name;
+                if (wrappers?.FindHtml(name) is { } wrapper)
+                {
+                    ResolveWrapper(element, wrapper);
+                    continue;
+                }
 
                 string[] localCandidates = (projectOutputs ?? []).Where(output =>
                     StringComparer.Ordinal.Equals(MarkupName(Path.GetFileNameWithoutExtension(output)), name))
                     .Distinct(StringComparer.Ordinal).ToArray();
                 GubbComponentDeclaration[] libraryCandidates = (ComponentDeclarations?.Components ?? [])
-                    .Where(component => component.MarkupNames.Any(markup =>
-                        StringComparer.Ordinal.Equals(markup.Compiler, "html") &&
-                        StringComparer.Ordinal.Equals(markup.Name, name)))
+                    .Where(component => MatchesName(component, name))
                     .ToArray();
 
                 if (localCandidates.Length > 1 || libraryCandidates.Length > 1 ||
@@ -394,26 +537,23 @@ public static class HtmlUiCompiler
                 {
                     string candidates = string.Join(", ", localCandidates.Select(value => $"file '{value}'")
                         .Concat(libraryCandidates.Select(value => $"component '{value.Key}'")));
-                    Fail(element.Offset, $"Named element <{name}> is ambiguous; candidates are {candidates}.");
+                    FailAt(element, element.Offset, $"Named element <{name}> is ambiguous; candidates are {candidates}.");
                 }
 
-                if (element.EndBoundary != EndBoundaryKind.ExplicitEndTag)
-                    Fail(element.Offset, $"Named element <{name}> requires an explicit closing tag.");
-
-                if (element.Attributes.ContainsKey("data-gubb-src") || element.Attributes.ContainsKey("data-gubb-component"))
-                    Fail(element.Offset, $"Named element <{name}> cannot be combined with data-gubb-src or data-gubb-component.");
+                if (HasAttribute(element, "gubb-src") || HasAttribute(element, "gubb-component"))
+                    FailAt(element, element.Offset, $"Named element <{name}> cannot be combined with gubb-src or gubb-component.");
 
                 if (localCandidates.Length == 1)
                 {
                     element.Name = "div";
-                    element.Attributes["data-gubb-src"] = SyntheticAttribute(localCandidates[0], element.Offset);
+                    element.Attributes["gubb-src"] = SyntheticAttribute(localCandidates[0], element.Offset);
                     continue;
                 }
 
                 if (libraryCandidates.Length == 1)
                 {
                     element.Name = "div";
-                    element.Attributes["data-gubb-component"] = SyntheticAttribute(libraryCandidates[0].Key, element.Offset);
+                    element.Attributes["gubb-component"] = SyntheticAttribute(libraryCandidates[0].Key, element.Offset);
                     continue;
                 }
 
@@ -421,7 +561,7 @@ public static class HtmlUiCompiler
                     .Concat((ComponentDeclarations?.Components ?? []).Select(value => $"component '{value.Key}'"))
                     .Take(5).ToArray();
                 string fallbacks = string.Join(", ", fallbackCandidates);
-                Fail(element.Offset, fallbacks.Length == 0
+                FailAt(element, element.Offset, fallbacks.Length == 0
                     ? $"Unknown named element <{name}>; no project output or declared component candidates are available."
                     : $"Unknown named element <{name}>; candidate file/key fallbacks include {fallbacks}.");
             }
@@ -435,107 +575,76 @@ public static class HtmlUiCompiler
                     foreach (Element descendant in DescendantsAndSelf(nested)) yield return descendant;
         }
 
-        static string MarkupName(string stem)
-        {
-            var result = new System.Text.StringBuilder(stem.Length + 8);
-            for (int index = 0; index < stem.Length; index++)
-            {
-                char character = stem[index];
-                if (char.IsUpper(character))
-                {
-                    if (index != 0 && result.Length != 0 && result[^1] != '-') result.Append('-');
-                    result.Append(char.ToLowerInvariant(character));
-                }
-                else if (char.IsLetterOrDigit(character)) result.Append(char.ToLowerInvariant(character));
-                else if (result.Length != 0 && result[^1] != '-') result.Append('-');
-            }
-            return result.ToString().Trim('-');
-        }
-
         static Attribute SyntheticAttribute(string value, int offset) =>
             new(value, value, offset, offset, 0, offset, 0, '\0', false, false, null);
-
-        Attribute? BindingModeAttribute(Element element, string propertyModeName, Attribute? legacyMode)
-        {
-            element.Attributes.TryGetValue(propertyModeName, out Attribute? propertyMode);
-            if (propertyMode is not null && legacyMode is not null)
-                FailAt(element, propertyMode.Offset, $"{propertyModeName} cannot be combined with data-gubb-bind-mode.");
-
-            return propertyMode ?? legacyMode;
-        }
 
         bool PrepareTemplate(Element root)
         {
             Element[] elements = DescendantsAndAuxiliary(root).ToArray();
-            bool hasMarker = root.Attributes.TryGetValue("data-gubb-template", out Attribute? rootMarker);
+            bool hasMarker = TryGetAttribute(root, "gubb-template", out Attribute? rootMarker);
             foreach (Element element in elements)
             {
                 if (ReferenceEquals(element, root)) continue;
-                if (element.Attributes.TryGetValue("data-gubb-template", out Attribute? nestedMarker))
-                    FailAtAttribute(element, nestedMarker, "data-gubb-template is only valid on the outer div.");
+                if (TryGetAttribute(element, "gubb-template", out Attribute? nestedMarker))
+                    FailAtAttribute(element, nestedMarker, "gubb-template is only valid on the outer div.");
             }
             if (!hasMarker) return false;
             if (root.Name != "div")
-                FailAtAttribute(root, rootMarker!, "data-gubb-template is supported only on the outer div.");
+                FailAtAttribute(root, rootMarker!, "gubb-template is supported only on the outer div.");
             if (!string.Equals(rootMarker!.Value, "true", StringComparison.Ordinal))
-                FailAtAttribute(root, rootMarker, "data-gubb-template must be exactly \"true\".");
+                FailAtAttribute(root, rootMarker, "gubb-template must be exactly \"true\".");
 
             var componentExportNames = new HashSet<string>(StringComparer.Ordinal);
             foreach (Element element in elements)
             {
-                if (element.Attributes.ContainsKey("data-gubb-instance") || element.PartialPlacement is not null || element.IsHtmlPartialPlacementRoot)
+                if (HasAttribute(element, "gubb-instance") || element.PartialPlacement is not null || element.IsHtmlPartialPlacementRoot)
                     Fail(element.Offset, "A compiled template cannot cross a nested UiInstance or HTML partial scope.");
-                if (element.Attributes.ContainsKey("data-gubb-model") || element.Attributes.ContainsKey("data-gubb-bind-model") ||
-                    element.Attributes.Any(pair => HtmlBindingPlan.TryGetBindingSlot(pair.Key, out string slot) && slot != "text"))
+                if (element.Attributes.TryGetValue("gubb-model", out Attribute? templateModel))
+                    FailAtAttribute(element, templateModel, "Compiled templates support only one-way bind-text fields.");
+                if (element.Bindings is { } bindings)
                 {
-                    var attribute = element.Attributes.First(pair => pair.Key is "data-gubb-model" or "data-gubb-bind-model" ||
-                        HtmlBindingPlan.TryGetBindingSlot(pair.Key, out string slot) && slot != "text");
-                    FailAtAttribute(element, attribute.Value, "Compiled templates support only one-way data-gubb-bind-text fields.");
+                    foreach (var (slot, binding) in bindings)
+                    {
+                        if (slot != "text")
+                            FailAtAttribute(element, binding.Source, "Compiled templates support only one-way bind-text fields.");
+                    }
                 }
+
                 foreach (string exportAttribute in new[]
-                    { "data-gubb-property-value", "data-gubb-property-placeholder", "data-gubb-action-click" })
+                    { "gubb-property-value", "gubb-property-placeholder", "gubb-action-click" })
                 {
                     if (!element.Attributes.TryGetValue(exportAttribute, out Attribute? export)) continue;
-                    bool isTextBoxExport = exportAttribute is "data-gubb-property-value" or "data-gubb-property-placeholder";
+                    bool isTextBoxExport = exportAttribute is "gubb-property-value" or "gubb-property-placeholder";
                     bool validTarget = isTextBoxExport
                         ? element.Name == "input" && (InputType(element).Equals("text", StringComparison.OrdinalIgnoreCase) ||
                             InputType(element).Equals("password", StringComparison.OrdinalIgnoreCase))
-                        : element.Name == "button";
+                        : element.Name == "button" && element.StockTag is null;
                     if (!validTarget)
                         FailAtAttribute(element, export, $"{exportAttribute} is supported only on a {(isTextBoxExport ? "text input" : "Button")}.");
                     if (!HtmlBindingPlan.IsIdentifier(export.Value))
                         FailAtAttribute(element, export, $"{exportAttribute} must name one exported member.");
-                    if (HtmlBindingPlan.TemplateExportNameConflict(export.Value) is string exportConflict)
+                    if (HtmlBindingPlan.TemplateExportNameConflict(export.Value, html: true) is string exportConflict)
                         FailAtAttribute(element, export, exportConflict);
                     if (!componentExportNames.Add(export.Value))
                         FailAtAttribute(element, export, $"Compiled component export '{export.Value}' is declared more than once.");
                     if (!element.Attributes.TryGetValue("id", out Attribute? exportId) || string.IsNullOrWhiteSpace(exportId.Value))
                         FailAtAttribute(element, export, "An exported component member requires a non-blank private id.");
-                    if (exportAttribute == "data-gubb-action-click" &&
-                        (element.Attributes.ContainsKey("onclick") || element.Attributes.ContainsKey("data-gubb-on-click")))
+                    if (exportAttribute == "gubb-action-click" && element.Attributes.ContainsKey("on-click"))
                         FailAtAttribute(element, export, "An exported Click action cannot also declare an HTML Click handler.");
                 }
-                if (element == root && (element.Attributes.ContainsKey("data-gubb-bind-text") || element.Attributes.ContainsKey("data-gubb-bind-mode") || element.Attributes.ContainsKey("data-gubb-bind-text-mode")))
-                {
-                    var attribute = element.Attributes.First(pair => pair.Key is "data-gubb-bind-text" or "data-gubb-bind-mode" or "data-gubb-bind-text-mode");
-                    FailAtAttribute(element, attribute.Value, "Template fields must be declared on descendant Labels.");
-                }
-                if (!element.Attributes.TryGetValue("data-gubb-bind-text", out Attribute? fieldAttribute))
-                {
-                    if (element.Attributes.TryGetValue("data-gubb-bind-mode", out Attribute? orphanMode))
-                        FailAtAttribute(element, orphanMode, "data-gubb-bind-mode requires a template field declaration.");
-                    continue;
-                }
+                if (element.Binding("text") is not { } field) continue;
+
+                Attribute fieldAttribute = field.Source;
+                if (element == root)
+                    FailAtAttribute(element, fieldAttribute, "Template fields must be declared on descendant Labels.");
                 if (element.Name != "label")
                     FailAtAttribute(element, fieldAttribute, "A compiled template text field requires a plain Label target.");
                 if (!element.Attributes.TryGetValue("id", out Attribute? idAttribute) || string.IsNullOrWhiteSpace(idAttribute.Value))
                     FailAtAttribute(element, fieldAttribute, "A compiled template Label requires a non-blank id.");
                 if (!HtmlBindingPlan.IsIdentifier(fieldAttribute.Value))
                     FailAtAttribute(element, fieldAttribute, "A template field name must be one identifier.");
-                Attribute? legacyMode = element.Attributes.GetValueOrDefault("data-gubb-bind-mode");
-                Attribute? modeAttribute = BindingModeAttribute(element, "data-gubb-bind-text-mode", legacyMode);
-                if (modeAttribute is not null && modeAttribute.Value != "one-way")
-                    FailAtAttribute(element, modeAttribute, "Template text fields support only the one-way binding mode.");
+                if (field.Direction == "two-way")
+                    FailAtAttribute(element, fieldAttribute, "Template text fields support only .one-way.");
                 if (element.Content.Count != 0)
                     FailAtAttribute(element, fieldAttribute, "A template field Label must be empty and cannot contain literal or child content.");
                 if (!templateTextFields.TryAdd(element, fieldAttribute.Value))
@@ -546,29 +655,29 @@ public static class HtmlUiCompiler
 
         HtmlBindingPlan? CreateBindingPlan(Element root)
         {
-            if (!CouldContainBindingDeclarations(source) && !source.Contains("data-gubb-include", StringComparison.OrdinalIgnoreCase) &&
-                !DescendantsAndAuxiliary(root).Any(element => element.Attributes.ContainsKey("data-gubb-src")))
-                return null;
             (Element Element, Attribute Attribute)? firstBinding = null;
             void Inspect(Element element, bool inBoundary)
             {
                 if (element.IsHtmlPartialPlacementRoot)
                 {
-                    if (inBoundary && element.Attributes.TryGetValue("data-gubb-bind-model", out Attribute? scopedSelector))
+                    if (inBoundary && TryGetAttribute(element, "gubb-bind-model", out Attribute? scopedSelector))
                         FailAtAttribute(element, scopedSelector, "An opted-in HTML partial must be a direct child scope of the named form.");
                     return;
                 }
-                if (element.Attributes.TryGetValue("data-gubb-bind-model", out Attribute? selectorOutsideInclude))
-                    FailAtAttribute(element, selectorOutsideInclude, "data-gubb-bind-model is only valid on an HTML partial include.");
-                bool boundary = inBoundary || element.Attributes.ContainsKey("data-gubb-instance") || element.IsHtmlPartialPlacementRoot || element.PartialPlacement is not null;
-                foreach (var pair in element.Attributes.Where(pair => pair.Key == "data-gubb-bind-mode" || HtmlBindingPlan.TryGetBindingSlot(pair.Key, out _)))
+                if (TryGetAttribute(element, "gubb-bind-model", out Attribute? selectorOutsideInclude))
+                    FailAtAttribute(element, selectorOutsideInclude, "gubb-bind-model is only valid on an HTML partial include.");
+                bool boundary = inBoundary || HasAttribute(element, "gubb-instance") || element.IsHtmlPartialPlacementRoot || element.PartialPlacement is not null;
+                if (element.Bindings is { } bindings)
                 {
-                    firstBinding ??= (element, pair.Value);
-                    if (element == root) FailAt(element, pair.Value.Offset, "Binding declarations are only valid on descendants of the named form root.");
-                    if (boundary) FailAt(element, pair.Value.Offset, "HTML bindings cannot cross a UiInstance or HTML partial boundary.");
+                    Attribute first = bindings.Values.First().Source;
+                    firstBinding ??= (element, first);
+                    if (element == root)
+                        FailAtAttribute(element, first, "Binding declarations are only valid on descendants of the named form root.");
+                    if (boundary)
+                        FailAtAttribute(element, first, "HTML bindings cannot cross a UiInstance or HTML partial boundary.");
                 }
-                if (element != root && element.Attributes.TryGetValue("data-gubb-model", out Attribute? nestedModel))
-                    FailAt(element, nestedModel.Offset, "data-gubb-model is only valid on the named form root.");
+                if (element != root && TryGetAttribute(element, "gubb-model", out Attribute? nestedModel))
+                    FailAt(element, nestedModel.Offset, "gubb-model is only valid on the named form root.");
                 foreach (Element child in element.Content.OfType<Element>()) Inspect(child, boundary);
                 if (element.Summary is not null) Inspect(element.Summary, boundary);
                 if (element.Legend is not null) Inspect(element.Legend, boundary);
@@ -576,154 +685,124 @@ public static class HtmlUiCompiler
             Inspect(root, false);
             foreach (Element componentHost in DescendantsAndAuxiliary(root))
             {
-                if (!componentHost.Attributes.TryGetValue("data-gubb-src", out Attribute? componentSource)) continue;
+                if (!TryGetAttribute(componentHost, "gubb-src", out Attribute? componentSource)) continue;
                 if (!templateAssets.TryGetValue(componentHost, out var componentAsset))
                     componentAsset = templateAssets[componentHost] = ResolveTemplateAsset(componentHost, componentSource);
-                if (!HtmlBindingPlan.TryValidateTemplateExportNames(componentAsset.Description, out string? exportError))
+                if (!HtmlBindingPlan.TryValidateTemplateExportNames(componentAsset.Description, out string? exportError, html: true))
                     FailAtAttribute(componentHost, componentSource, $"Compiled component '{componentSource.Value}': {exportError}");
-                var providedSlots = new HashSet<string>(StringComparer.Ordinal);
-                foreach (string attributeName in componentHost.Attributes.Keys)
-                    if (HtmlBindingPlan.TryGetBindingSlot(attributeName, out string slot)) providedSlots.Add(slot);
+                var providedSlots = componentHost.Bindings?.Keys.ToHashSet(StringComparer.Ordinal) ?? [];
                 string[] missingActions = HtmlBindingPlan.MissingTemplateActionSlots(componentAsset.Description, providedSlots)
-                    .Select(slot => "data-gubb-bind-" + slot).ToArray();
+                    .Select(slot => "bind-" + slot).ToArray();
                 if (missingActions.Length != 0)
                     FailAtAttribute(componentHost, componentSource, $"Compiled component actions require {string.Join(", ", missingActions)}.");
             }
             if (firstBinding is null)
                 foreach (Element placement in DescendantsAndAuxiliary(root).Where(element => element.IsHtmlPartialPlacementRoot))
-                    if (placement.Attributes.TryGetValue("data-gubb-bind-model", out Attribute? selector))
+                    if (TryGetAttribute(placement, "gubb-bind-model", out Attribute? selector))
                     { firstBinding = (placement, selector); break; }
-            if (!root.Attributes.TryGetValue("data-gubb-model", out Attribute? modelAttribute))
+            if (!TryGetAttribute(root, "gubb-model", out Attribute? modelAttribute))
             {
-                if (firstBinding is { } first) FailAtAttribute(first.Element, first.Attribute, "HTML binding declarations require data-gubb-model on the form root.");
+                if (firstBinding is { } first) FailAtAttribute(first.Element, first.Attribute, "HTML binding declarations require gubb-model on the form root.");
                 return null;
             }
             if (string.IsNullOrWhiteSpace(GetNullable(root, "id")))
-                FailAt(root, modelAttribute.Offset, "data-gubb-model is only valid on a named form root.");
+                FailAt(root, modelAttribute.Offset, "gubb-model is only valid on a named form root.");
             string modelType = modelAttribute.Value;
-            if (!HtmlBindingPlan.IsQualifiedType(modelType)) FailAt(root, modelAttribute.Offset, "data-gubb-model must be a qualified C# model type.");
+            if (!HtmlBindingPlan.IsQualifiedType(modelType)) FailAt(root, modelAttribute.Offset, "gubb-model must be a qualified C# model type.");
             List<HtmlBindingPlan.Declaration> ParseTargets(IEnumerable<Element> targets)
             {
                 var parsed = new List<HtmlBindingPlan.Declaration>();
 
-                HtmlBindingPlan.OptionProjection ParseOptionProjection(Element element, Attribute binding)
+                FormOptionProjection ParseOptionProjection(Element element, Attribute binding)
                 {
-                    Attribute? text = element.Attributes.GetValueOrDefault("data-gubb-option-text");
-                    Attribute? value = element.Attributes.GetValueOrDefault("data-gubb-option-value");
-                    Attribute? selector = element.Attributes.GetValueOrDefault("data-gubb-option-selector");
+                    Attribute? text = element.Attributes.GetValueOrDefault("gubb-option-text");
+                    Attribute? value = element.Attributes.GetValueOrDefault("gubb-option-value");
+                    Attribute? selector = element.Attributes.GetValueOrDefault("gubb-option-selector");
                     if (selector is not null && (text is not null || value is not null))
-                        FailAt(element, selector.Offset, "data-gubb-option-selector cannot be combined with data-gubb-option-text or data-gubb-option-value.");
+                        FailAt(element, selector.Offset, "gubb-option-selector cannot be combined with gubb-option-text or gubb-option-value.");
                     if (selector is not null)
                     {
                         if (!HtmlBindingPlan.IsIdentifier(selector.Value))
-                            FailAt(element, selector.Offset, "data-gubb-option-selector must name one C# property.");
+                            FailAt(element, selector.Offset, "gubb-option-selector must name one C# property.");
                         return new(null, null, selector.Value);
                     }
                     if (text is null)
-                        FailAt(element, binding.Offset, "A bound DropDownList requires data-gubb-option-selector or data-gubb-option-text.");
+                        FailAt(element, binding.Offset, "A bound DropDownList requires gubb-option-selector or gubb-option-text.");
                     if (!HtmlBindingPlan.IsIdentifier(text!.Value))
-                        FailAt(element, text.Offset, "data-gubb-option-text must name one C# property.");
+                        FailAt(element, text.Offset, "gubb-option-text must name one C# property.");
                     if (value is not null && !HtmlBindingPlan.IsIdentifier(value.Value))
-                        FailAt(element, value.Offset, "data-gubb-option-value must name one C# property.");
+                        FailAt(element, value.Offset, "gubb-option-value must name one C# property.");
                     return new(text.Value, value?.Value, null);
                 }
 
-                HtmlBindingPlan.DataGridProjection ParseDataGridProjection(Element element, Attribute binding)
+                FormDataGridProjection ParseDataGridProjection(Element element, Attribute columns)
                 {
-                    if (!element.Attributes.TryGetValue("data-gubb-bind-columns", out Attribute? columns))
-                        FailAt(element, binding.Offset, "A bound DataGrid requires data-gubb-bind-columns.");
-                    if (!element.Attributes.TryGetValue("data-gubb-datagrid-model", out Attribute? model))
-                        FailAt(element, binding.Offset, "A bound DataGrid requires data-gubb-datagrid-model.");
-                    if (!HtmlBindingPlan.IsIdentifier(columns!.Value))
-                        FailAt(element, columns!.Offset, "data-gubb-bind-columns must name one C# property.");
-                    Attribute? rowKey = element.Attributes.GetValueOrDefault("data-gubb-row-key");
+                    if (!HtmlBindingPlan.IsIdentifier(columns.Value))
+                        FailAt(element, columns.Offset, "bind-columns must name one C# property.");
+                    Attribute? rowKey = element.Attributes.GetValueOrDefault("row-key");
                     if (rowKey is not null && !HtmlBindingPlan.IsIdentifier(rowKey.Value))
-                        FailAt(element, rowKey.Offset, "data-gubb-row-key must name one C# property.");
-                    var parsedModel = ReadBoundDataGridModel(element, model!);
-                    for (int index = 0; index < parsedModel.ColumnBindings.Length; index++)
-                        if (parsedModel.ColumnBindings[index] is { } replacement && !HtmlBindingPlan.IsIdentifier(replacement))
-                            FailAt(element, model!.Offset, $"DataGrid column {index + 1} binding must name one C# property.");
-                    return new(columns.Value, rowKey?.Value, parsedModel.ColumnBindings);
-                }
+                        FailAt(element, rowKey.Offset, "row-key must name one C# property.");
+                    var overrides = boundDataGridModels[element].ColumnBindings;
+                    return new(columns.Value, rowKey?.Value, overrides.Select(binding => binding?.Value).ToArray())
+                    {
+                        ColumnsSource = Location(columns),
+                        ColumnSources = overrides.Select(binding => binding is null ? null : Location(binding)).ToArray()
+                    };
 
-                (string Canonical, string?[] ColumnBindings) ReadBoundDataGridModel(Element element, Attribute model)
-                {
-                    if (boundDataGridModels.TryGetValue(element, out var cached)) return cached;
-                    try
+                    FormSourceLocation Location(Attribute attribute)
                     {
-                        var parsed = DataGridCompiledModel.ParseBoundAuthoring(model.Value);
-                        var result = (parsed.Model.ToCanonicalJson(), parsed.ColumnBindings);
-                        boundDataGridModels.Add(element, result);
-                        return result;
-                    }
-                    catch (InvalidDataException error)
-                    {
-                        FailAt(element, model.Offset, error.Message);
-                        throw;
+                        var (line, column) = SourcePosition(attribute.Owner?.Text ?? element.Origin?.Text ?? source, attribute.Offset);
+                        return new(attribute.Owner?.File ?? SourceFile(element), line, column);
                     }
                 }
 
                 foreach (Element element in targets)
                 {
-                    if (element.Attributes.TryGetValue("data-gubb-bind-columns-mode", out Attribute? columnsMode))
-                        FailAt(element, columnsMode.Offset, "data-gubb-bind-columns is setup metadata and does not take a binding mode.");
-                    var bindingAttributes = element.Attributes.Where(pair =>
-                        HtmlBindingPlan.TryGetBindingSlot(pair.Key, out string slot) && slot != "columns").ToArray();
-                    bool hasItemsBinding = bindingAttributes.Any(pair =>
-                        HtmlBindingPlan.TryGetBindingSlot(pair.Key, out string slot) && slot == "items");
-                    bool isDataGrid = element.Attributes.TryGetValue("data-gubb-datagrid", out Attribute? gridMarker) && gridMarker.Value == "true";
-                    if (element.Attributes.ContainsKey("data-gubb-bind-columns") && !isDataGrid)
-                        FailAt(element, element.Attributes["data-gubb-bind-columns"].Offset, "data-gubb-bind-columns is supported only on a DataGrid.");
-                    if (element.Attributes.ContainsKey("data-gubb-bind-columns") && !hasItemsBinding)
-                        FailAt(element, element.Attributes["data-gubb-bind-columns"].Offset, "data-gubb-bind-columns requires data-gubb-bind-items.");
-                    if (isDataGrid && hasItemsBinding && !element.Attributes.ContainsKey("data-gubb-bind-columns"))
-                        FailAt(element, bindingAttributes.First(pair =>
-                            HtmlBindingPlan.TryGetBindingSlot(pair.Key, out string slot) && slot == "items").Value.Offset,
-                            "A bound DataGrid requires data-gubb-bind-columns.");
+                    BindingAttribute? items = element.Binding("items");
+                    BindingAttribute? columns = element.Binding("columns");
+                    bool isDataGrid = element.StockTag?.Kind == "datagrid";
+                    if (columns is not null && !isDataGrid)
+                        FailAtAttribute(element, columns.Source, "bind-columns is supported only on a DataGrid.");
+                    if (columns is not null && items is null)
+                        FailAtAttribute(element, columns.Source, "bind-columns requires bind-items.");
+                    if (isDataGrid && items is not null && columns is null)
+                        FailAtAttribute(element, items.Source, "A bound DataGrid requires bind-columns.");
+
                     if (element.Name == "select")
                     {
-                        foreach (string name in new[] { "data-gubb-option-text", "data-gubb-option-value", "data-gubb-option-selector" })
-                            if (!hasItemsBinding && element.Attributes.TryGetValue(name, out Attribute? optionAttribute))
-                                FailAt(element, optionAttribute.Offset, $"{name} requires data-gubb-bind-items.");
-                        if (hasItemsBinding && element.Content.Any(part =>
+                        foreach (string name in new[] { "gubb-option-text", "gubb-option-value", "gubb-option-selector" })
+                            if (items is null && element.Attributes.TryGetValue(name, out Attribute? optionAttribute))
+                                FailAt(element, optionAttribute.Offset, $"{name} requires bind-items.");
+                        if (items is not null && element.Content.Any(part =>
                                 part is Element || part is not TextPart text || !IsHtmlWhitespaceOnly(text.Value)))
-                            FailAt(element, bindingAttributes.First(pair =>
-                                HtmlBindingPlan.TryGetBindingSlot(pair.Key, out string slot) && slot == "items").Value.Offset,
+                            FailAtAttribute(element, items.Source,
                                 "A DropDownList with bound items cannot contain authored option elements or text.");
                     }
-                    Attribute? legacyMode = element.Attributes.GetValueOrDefault("data-gubb-bind-mode");
-                    var bindingModes = bindingAttributes.Select(pair =>
-                        (pair.Key, pair.Value, Mode: BindingModeAttribute(element, pair.Key + "-mode", legacyMode))).ToArray();
-                    if (bindingAttributes.Length == 0)
-                    {
-                        if (legacyMode is not null) FailAt(element, legacyMode.Offset, "data-gubb-bind-mode requires a binding declaration.");
-                        continue;
-                    }
-                    if (legacyMode is not null && bindingAttributes.Length != 1)
-                        FailAt(element, legacyMode.Offset, "data-gubb-bind-mode is ambiguous when a target declares multiple properties; use a per-property mode.");
+
+                    if (element.Bindings is not { } bindings) continue;
                     if (!element.Attributes.TryGetValue("id", out Attribute? idAttribute) || string.IsNullOrWhiteSpace(idAttribute.Value))
-                        FailAt(element, bindingAttributes[0].Value.Offset, "A bound target requires a non-blank id.");
+                        FailAtAttribute(element, bindings.Values.First().Source, "A bound target requires a non-blank id.");
+
                     GubbComponentDeclaration? componentDeclaration = null;
-                    if (bindingAttributes.Any(pair => HtmlBindingPlan.TryGetBindingSlot(pair.Key, out string slot) && slot != "enabled") &&
-                        element.Attributes.TryGetValue("data-gubb-component", out Attribute? componentKey))
+                    if (bindings.Any(pair => pair.Value.ClassToken is null && pair.Key is not ("enabled" or "visible")) &&
+                        TryGetAttribute(element, "gubb-component", out Attribute? componentKey))
                     {
                         if (ComponentDeclarations is null)
-                            FailAt(element, bindingAttributes[0].Value.Offset, "Library component property bindings require component declarations.");
+                            FailAtAttribute(element, bindings.Values.First().Source, "Library component property bindings require component declarations.");
                         try { componentDeclaration = ComponentDeclarations!.Resolve(componentKey.Value, "html"); }
                         catch (Exception error) when (error is KeyNotFoundException or InvalidOperationException)
                         {
                             FailAt(element, componentKey.Offset, error.Message);
                         }
                     }
+                    string controlKind = BindingControlKind(element);
                     var usedComponentProperties = new HashSet<string>(StringComparer.Ordinal);
-                    var usedBindingSlots = new HashSet<string>(StringComparer.Ordinal);
                     bool hasDropDownSelection = false;
                     bool hasGridSelection = false;
-                    foreach (var (name, attribute, modeAttribute) in bindingModes)
+                    foreach (var (slot, binding) in bindings)
                     {
-                        _ = HtmlBindingPlan.TryGetBindingSlot(name, out string slot);
-                        if (!usedBindingSlots.Add(slot) && (componentDeclaration is null || slot == "enabled"))
-                            FailAt(element, attribute.Offset, $"Binding slot '{slot}' is declared more than once through different aliases.");
+                        if (slot == "columns") continue;
+                        var (name, attribute, direction, classToken) = binding;
                         if (element.Name == "select" && slot is ("selected-item" or "selected-value"))
                         {
                             if (hasDropDownSelection)
@@ -736,108 +815,117 @@ public static class HtmlUiCompiler
                                 FailAt(element, attribute.Offset, "A DataGrid can bind either selected item or selected row key, not both.");
                             hasGridSelection = true;
                         }
-                        string modeName = name + "-mode";
-                        string mode = modeAttribute?.Value ?? HtmlBindingPlan.DefaultModeForSlot(slot);
-                        if (mode is not ("one-way" or "two-way")) FailAt(element, modeAttribute!.Offset, $"{modeName} must be exactly \"one-way\" or \"two-way\".");
-                        if (!HtmlBindingPlan.IsIdentifier(attribute.Value)) FailAt(element, attribute.Offset, "A binding value must be a single C# property identifier.");
-                        bool isExportedComponent = false;
-                        if (slot != "enabled" && element.Attributes.TryGetValue("data-gubb-src", out Attribute? componentReference))
+                        string mode = direction ?? HtmlBindingPlan.DefaultModeForSlot(slot);
+                        if (!HtmlBindingPlan.IsBindingOperand(controlKind, slot, attribute.Value))
+                            FailAt(element, attribute.Offset, "A binding value must be a single C# property identifier.");
+
+                        if (classToken is not null)
                         {
-                            if (!templateAssets.TryGetValue(element, out var componentAsset))
-                                componentAsset = templateAssets[element] = ResolveTemplateAsset(element, componentReference);
-                            bool hasExports = componentAsset.Description.Nodes.Any(node => node.Properties.Any(property =>
+                            var (classLine, classColumn) = SourcePosition(element, attribute.Offset);
+                            parsed.Add(new(idAttribute!.Value, "class", attribute.Value, "one-way", SourceFile(element),
+                                classLine, classColumn, ClassToken: classToken));
+                            continue;
+                        }
+
+                        if (slot == "items" && element.Name == "div" && controlKind == "element")
+                        {
+                            if (mode != "one-way")
+                                FailAtAttribute(element, attribute, "A panel supports only one-way bind-items.");
+                            if (element.CardChoices is null)
+                            {
+                                if (!element.Attributes.TryGetValue("gubb-item-template", out Attribute? reference))
+                                    FailAtAttribute(element, attribute, "A repeated panel needs gubb-item-template.");
+                                if (element.Content.Any(part => part is not TextPart text || !IsHtmlWhitespaceOnly(text.Value)))
+                                    FailAtAttribute(element, reference!, "A repeated panel must be empty. Put headings outside it.");
+                                element.RepeatedCard = ResolveCard(element, reference!);
+                                element.Content.Clear();
+                            }
+                            var (repeatLine, repeatColumn) = SourcePosition(element, attribute.Offset);
+                            parsed.Add(new(idAttribute!.Value, "repeat", attribute.Value, mode, SourceFile(element),
+                                repeatLine, repeatColumn, RepeatedCard: element.RepeatedCard, Choices: element.CardChoices));
+                            continue;
+                        }
+
+                        bool inherited = ComponentBindingSpelling.IsHtmlHostSlot(slot);
+                        if (!inherited && element.Attributes.TryGetValue("gubb-src", out Attribute? componentReference))
+                        {
+                            CompiledUiDescription definition = templateAssets[element].Description;
+                            bool hasExports = definition.Nodes.Any(node => node.Properties.Any(property =>
                                 property.Key is "component-property-value" or "component-property-placeholder" or "component-action-click"));
                             if (hasExports)
                             {
-                                bool hasExport = HtmlBindingPlan.TryResolveTemplateExport(componentAsset.Description, slot,
-                                    out HtmlBindingPlan.TemplateExport? export, out string? exportError, out bool exportDeclared);
-                                bool tryExport = slot != "visible" || hasExport || exportDeclared;
-                                if (tryExport && !hasExport)
-                                    FailAtAttribute(element, attribute, $"Compiled component '{componentReference.Value}': {exportError}");
-                                if (hasExport)
-                                {
-                                    string? requestedExportMode = modeAttribute?.Value;
-                                    if (!HtmlBindingPlan.TryResolveTemplateBindingMode(export!, requestedExportMode, out mode, out string? modeError))
-                                        FailAt(element, modeAttribute?.Offset ?? attribute.Offset, modeError!);
-                                    var (exportLine, exportColumn) = SourcePosition(element, attribute.Offset);
-                                    parsed.Add(new(idAttribute!.Value, export!.TargetKind, attribute.Value, mode, SourceFile(element), exportLine, exportColumn,
-                                        null, export));
-                                    isExportedComponent = true;
-                                }
-                            }
-                        }
-                        if (isExportedComponent)
-                        {
-                            continue;
-                        }
-                        if (componentDeclaration is not null && slot != "enabled")
-                        {
-                            string? requestedMode = modeAttribute?.Value;
-                            bool hasBinding = HtmlBindingPlan.TryResolveComponentBinding(componentDeclaration, slot, requestedMode,
-                                out GubbBindableProperty? bindable, out string componentMode, out string? modeError, out bool propertyDeclared);
-                            if (hasBinding)
-                            {
-                                if (!usedComponentProperties.Add(bindable!.Name))
-                                    FailAt(element, attribute.Offset, $"Component property '{bindable.Name}' is bound more than once through different aliases.");
-                                var (componentLine, componentColumn) = SourcePosition(element, attribute.Offset);
-                                parsed.Add(new(idAttribute!.Value, "component-property", attribute.Value, componentMode,
-                                    SourceFile(element), componentLine, componentColumn, ComponentPropertyName: bindable!.Name,
-                                    ComponentTypeName: componentDeclaration.TypeName, ComponentDescriptorName: bindable.PropertyDescriptorName));
+                                if (!HtmlBindingPlan.TryResolveTemplateExport(definition, slot,
+                                    out HtmlBindingPlan.TemplateExport? export, out string? exportError))
+                                    FailAtAttribute(element, attribute, $"Compiled component '{componentReference.Value}' could not bind '{name}'. {exportError}");
+                                if (!HtmlBindingPlan.TryResolveTemplateBindingMode(export!, direction, out mode, out string? modeError))
+                                    FailAtAttribute(element, attribute, $"Invalid direction on '{name}'. {modeError}");
+
+                                var (exportLine, exportColumn) = SourcePosition(element, attribute.Offset);
+                                parsed.Add(new(idAttribute!.Value, export!.TargetKind, attribute.Value, mode,
+                                    SourceFile(element), exportLine, exportColumn, Export: export));
                                 continue;
                             }
-                            if (slot != "visible" || propertyDeclared)
-                                FailAt(element, modeAttribute?.Offset ?? attribute.Offset, modeError!);
                         }
-                        string controlKind = (slot, element.Name) switch
+
+                        if (!inherited && componentDeclaration is not null)
                         {
-                            ("text", "label" or "h1" or "h2" or "h3" or "h4" or "h5" or "h6") => "label",
-                            ("caption" or "command" or "command-parameter", "button") when
-                                (!element.Attributes.TryGetValue("data-gubb-splitbutton", out Attribute? splitMarker) || splitMarker.Value != "true") &&
-                                (!element.Attributes.TryGetValue("data-gubb-togglebutton", out Attribute? toggleMarker) || toggleMarker.Value != "true") => "button",
-                            ("caption" or "command" or "command-parameter", "input") when InputType(element).Equals("button", StringComparison.OrdinalIgnoreCase) => "button",
-                            ("items" or "selected-item", "ul") when element.Attributes.TryGetValue("data-gubb-listbox", out Attribute? listMarker) && listMarker.Value == "true" => "listbox",
-                            ("items" or "selected-item" or "selected-value", "select") => "select",
-                            ("items" or "selected-item" or "selected-row-key", "div") when isDataGrid => "datagrid",
-                            ("item", "div") when element.Attributes.ContainsKey("data-gubb-src") => "template",
-                            ("value", "input") when InputType(element).Equals("text", StringComparison.OrdinalIgnoreCase) || InputType(element).Equals("password", StringComparison.OrdinalIgnoreCase) => "textbox",
-                            ("checked", "input") when InputType(element).Equals("checkbox", StringComparison.OrdinalIgnoreCase) => "checkbox",
-                            ("value", "input") when InputType(element).Equals("range", StringComparison.OrdinalIgnoreCase) => "slider",
-                            ("value", "div") when element.Attributes.TryGetValue("data-gubb-rating", out Attribute? ratingMarker) && ratingMarker.Value == "true" => "rating",
-                            ("value", "textarea") => "textarea",
-                            ("value", "div") when element.Attributes.TryGetValue("data-gubb-datepicker", out Attribute? marker) && marker.Value == "true" => "datepicker",
-                            ("enabled", _) => "element",
-                            ("visible", _) => "element",
-                            _ => ""
-                        };
-                        string kind = "";
-                        if (controlKind.Length == 0)
-                            FailAt(element, attribute.Offset, "The binding declaration is unsupported for this element or property.");
-                        if ((slot is "text" or "caption" or "enabled" or "visible" or "items" or "item") && mode != "one-way")
-                            FailAt(element, modeAttribute?.Offset ?? attribute.Offset, "This binding property supports only the one-way mode.");
-                        if (slot == "command" && (element.Attributes.ContainsKey("onclick") || element.Attributes.ContainsKey("data-gubb-on-click")))
-                            FailAt(element, attribute.Offset, "A Button cannot declare both a Click handler and a bound command.");
-                        if (!HtmlBindingPlan.TryResolveTargetKind(slot, controlKind, mode, out kind))
-                            FailAt(element, attribute.Offset, "The binding declaration is unsupported for this element or property.");
-                        if (kind == "label" && element.Content.Any(part => part is not TextPart)) FailAt(element, attribute.Offset, "Bound Label and heading text must be authored as literal text only.");
-                        if (kind == "listbox-selection" && !element.Attributes.ContainsKey("data-gubb-bind-items"))
-                            FailAt(element, attribute.Offset, "A selected-item binding requires data-gubb-bind-items on the same ListBox.");
-                        if (kind is ("dropdown-selection-item" or "dropdown-selection-value") && !element.Attributes.ContainsKey("data-gubb-bind-items"))
-                            FailAt(element, attribute.Offset, "A DropDownList selection binding requires data-gubb-bind-items on the same control.");
-                        if (kind is ("datagrid-selection-item" or "datagrid-selection-row-key") && !element.Attributes.ContainsKey("data-gubb-bind-items"))
-                            FailAt(element, attribute.Offset, "A DataGrid selection binding requires data-gubb-bind-items on the same control.");
+                            if (!HtmlBindingPlan.TryResolveComponentBinding(componentDeclaration, slot, direction,
+                                out GubbBindableProperty? bindable, out string componentMode, out string? modeError, out _))
+                                FailAtAttribute(element, attribute, $"Cannot bind '{name}'. {modeError}");
+                            if (!usedComponentProperties.Add(bindable!.Name))
+                                FailAtAttribute(element, attribute, $"Component property '{bindable.Name}' is bound more than once through different aliases.");
+
+                            var (componentLine, componentColumn) = SourcePosition(element, attribute.Offset);
+                            parsed.Add(new(idAttribute!.Value, "component-property", attribute.Value, componentMode,
+                                SourceFile(element), componentLine, componentColumn, ComponentPropertyName: bindable.Name,
+                                ComponentTypeName: componentDeclaration.TypeName, ComponentDescriptorName: bindable.PropertyDescriptorName));
+                            continue;
+                        }
+
+                        if (!HtmlBindingPlan.TryResolveTargetKind(slot, controlKind, mode, out string kind))
+                        {
+                            string defaultMode = HtmlBindingPlan.DefaultModeForSlot(slot);
+                            string target = element.StockTag?.Name ?? element.Name;
+                            if (HtmlBindingPlan.TryResolveTargetKind(slot, controlKind, defaultMode, out _))
+                                FailAtAttribute(element, attribute, $"'{name}' on <{target}> supports only .{defaultMode}.");
+                            FailAtAttribute(element, attribute, $"The binding declaration is unsupported for this element or property. Check '{name}' on <{target}>.");
+                        }
+                        if (kind == "button-command" && element.Attributes.ContainsKey("on-click"))
+                            FailAtAttribute(element, attribute, "A Button cannot declare both a Click handler and a bound command.");
+                        if (kind == "label" && element.Content.Any(part => part is not TextPart))
+                            FailAt(element, attribute.Offset, "Bound Label and heading text must be authored as literal text only.");
+                        if (kind == "listbox-selection" && items is null)
+                            FailAt(element, attribute.Offset, "A selected-item binding requires bind-items on the same ListBox.");
+                        if (kind is ("dropdown-selection-item" or "dropdown-selection-value") && items is null)
+                            FailAt(element, attribute.Offset, "A DropDownList selection binding requires bind-items on the same control.");
+                        if (kind is ("datagrid-selection-item" or "datagrid-selection-row-key") && items is null)
+                            FailAt(element, attribute.Offset, "A DataGrid selection binding requires bind-items on the same control.");
                         var (line, column) = SourcePosition(element, attribute.Offset);
                         HtmlBindingPlan.TemplateProjection? projection = kind is "listbox-items" or "template-item"
-                            ? CreateTemplateProjection(element, kind == "listbox-items" ? "data-gubb-item-template" : "data-gubb-src",
-                                kind == "listbox-items" ? "data-gubb-item-text" : null)
+                            ? CreateTemplateProjection(element, kind == "listbox-items" ? "item-template" : "gubb-src",
+                                kind == "listbox-items" ? "item-text" : null)
                             : null;
-                        HtmlBindingPlan.OptionProjection? optionProjection = kind == "dropdown-items"
+                        FormOptionProjection? optionProjection = kind == "dropdown-items"
                             ? ParseOptionProjection(element, attribute)
                             : null;
-                        HtmlBindingPlan.DataGridProjection? gridProjection = kind == "datagrid-items"
-                            ? ParseDataGridProjection(element, attribute)
+                        FormDataGridProjection? gridProjection = kind == "datagrid-items"
+                            ? ParseDataGridProjection(element, columns!.Source)
                             : null;
+                        HtmlBindingPlan.IntegerBounds? integer = null;
+                        if (kind == "textbox" && IsIntegerInput(element))
+                        {
+                            try
+                            {
+                                integer = HtmlBindingPlan.IntegerBounds.Parse(GetNullable(element, "min"), GetNullable(element, "max"));
+                            }
+                            catch (InvalidDataException error)
+                            {
+                                FailAtAttribute(element, attribute, error.Message);
+                            }
+                            kind = "integer";
+                        }
                         parsed.Add(new(idAttribute!.Value, kind, attribute.Value, mode, SourceFile(element), line, column,
-                            projection, Options: optionProjection, Grid: gridProjection));
+                            projection, Options: optionProjection, Grid: gridProjection, Integer: integer));
                     }
                 }
                 return parsed;
@@ -845,22 +933,22 @@ public static class HtmlUiCompiler
             var declarations = ParseTargets(DescendantsAndAuxiliary(root).Skip(1).Where(element => element.PartialPlacement is null));
             var partials = new List<HtmlBindingPlan.Partial>();
             foreach (Element placement in DescendantsAndAuxiliary(root).Where(element => element.IsHtmlPartialPlacementRoot &&
-                element.Attributes.ContainsKey("data-gubb-bind-model")))
+                HasAttribute(element, "gubb-bind-model")))
             {
-                Attribute selector = placement.Attributes["data-gubb-bind-model"];
-                if (!HtmlBindingPlan.IsIdentifier(selector.Value)) FailAtAttribute(placement, selector, "data-gubb-bind-model must name one parent model property.");
-                if (!placement.Attributes.TryGetValue("data-gubb-model", out Attribute? childModel))
-                    FailAtAttribute(placement, selector, "An opted-in partial must declare data-gubb-model on its root.");
-                if (!HtmlBindingPlan.IsQualifiedType(childModel!.Value)) FailAt(placement, childModel.Offset, "The partial root data-gubb-model must be a qualified C# model type.");
+                Attribute selector = GetAttribute(placement, "gubb-bind-model");
+                if (!HtmlBindingPlan.IsIdentifier(selector.Value)) FailAtAttribute(placement, selector, "gubb-bind-model must name one parent model property.");
+                if (!TryGetAttribute(placement, "gubb-model", out Attribute? childModel))
+                    FailAtAttribute(placement, selector, "An opted-in partial must declare gubb-model on its root.");
+                if (!HtmlBindingPlan.IsQualifiedType(childModel!.Value)) FailAt(placement, childModel.Offset, "The partial root gubb-model must be a qualified C# model type.");
                 Element[] localTargets = DescendantsAndAuxiliary(placement).Skip(1).ToArray();
                 foreach (Element element in localTargets)
                 {
-                    if (element.Attributes.TryGetValue("data-gubb-instance", out Attribute? nestedScope))
+                    if (TryGetAttribute(element, "gubb-instance", out Attribute? nestedScope))
                         FailAt(element, nestedScope.Offset, "An opted-in HTML partial cannot contain a nested UiInstance scope.");
-                    if (element.Attributes.TryGetValue("data-gubb-model", out Attribute? nestedModel))
-                        FailAt(element, nestedModel.Offset, "data-gubb-model is only valid on the opted-in partial root.");
-                    if (element.Attributes.TryGetValue("data-gubb-bind-model", out Attribute? nestedSelector))
-                        FailAtAttribute(element, nestedSelector, "data-gubb-bind-model is only valid on an HTML partial include.");
+                    if (TryGetAttribute(element, "gubb-model", out Attribute? nestedModel))
+                        FailAt(element, nestedModel.Offset, "gubb-model is only valid on the opted-in partial root.");
+                    if (TryGetAttribute(element, "gubb-bind-model", out Attribute? nestedSelector))
+                        FailAtAttribute(element, nestedSelector, "gubb-bind-model is only valid on an HTML partial include.");
                 }
                 List<HtmlBindingPlan.Declaration> localDeclarations = ParseTargets(localTargets);
                 var (partialModelLine, partialModelColumn) = SourcePosition(placement, childModel.Offset);
@@ -872,17 +960,186 @@ public static class HtmlUiCompiler
             return new HtmlBindingPlan(GetNullable(root, "id")!, modelType, SourceFile(root), modelLine, modelColumn, declarations, partials);
         }
 
-        void ValidatePropertyBindingModes(Element root)
+        static bool IsClassFlag(string name) =>
+            name.StartsWith("bind-class.", StringComparison.Ordinal) && name is not ("bind-class.one-way" or "bind-class.two-way");
+
+        string BindingControlKind(Element element) =>
+            element.Attributes.ContainsKey("gubb-src") ? "template" : ControlKind(element);
+
+        void ReadBindings(Element root)
         {
             foreach (Element element in DescendantsAndAuxiliary(root))
             {
                 foreach ((string name, Attribute attribute) in element.Attributes)
                 {
-                    if (!HtmlBindingPlan.IsBindingModeAttribute(name)) continue;
-                    string bindingName = name[..^"-mode".Length];
-                    if (!element.Attributes.ContainsKey(bindingName))
-                        FailAtAttribute(element, attribute, $"{name} requires {bindingName}.");
+                    if (!name.StartsWith("bind-", StringComparison.Ordinal)) continue;
+                    if (IsClassFlag(name))
+                    {
+                        // HTML folds attribute names. Class selectors use the spelling in the declaring file.
+                        int prefix = "bind-class.".Length;
+                        string text = attribute.Owner?.Text ?? element.Origin?.Text ?? source;
+                        string token = text.Substring(attribute.TokenOffset + prefix, name.Length - prefix);
+                        string? problem = HtmlBindingPlan.ClassBindingError(token, GetNullable(element, "class"),
+                            element.Wrapper?.Definition, GetNullable(element, "id") ?? element.PlacementTag);
+                        if (problem is not null)
+                            FailAtAttribute(element, attribute with { Offset = attribute.TokenOffset }, problem);
+                        element.Bindings ??= new(StringComparer.Ordinal);
+                        element.Bindings.Add(name, new BindingAttribute(name, attribute, null, token));
+                        continue;
+                    }
+                    if (!HtmlBindingPlan.TryParseBindingAttribute(name, out string slot, out string? direction, out string? error))
+                        FailAt(element, attribute.TokenOffset, $"Invalid binding attribute '{name}'. {error}");
+                    if (slot == "columns" && direction is not null)
+                        FailAt(element, attribute.TokenOffset, $"'{name}' describes setup. Use bind-columns without a direction.");
+
+                    element.Bindings ??= new(StringComparer.Ordinal);
+                    if (!element.Bindings.TryAdd(slot, new BindingAttribute(name, attribute, direction)))
+                        FailAt(element, attribute.TokenOffset, $"'{name}' and '{element.Bindings[slot].Name}' both bind '{slot}'. Use one declaration.");
                 }
+
+                if (element.Name == "div" && element.Binding("items") is not null && BindingControlKind(element) == "element" &&
+                    element.Content.OfType<Element>().Any(child => child.Name == "gubb-item-template"))
+                    ReadCardChoices(element);
+                else if (element.Name == "gubb-item-template")
+                    FailAt(element, element.Offset, "A gubb-item-template must be a direct child of a panel with bind-items.");
+                else if (element.StockTag?.Kind == "datagrid" && element.Binding("items") is not null)
+                    ReadBoundDataGridColumns(element);
+                else if (element.Name == "gubb-column")
+                    FailAt(element, element.Offset, "gubb-column must be a direct child of a DataGrid with bind-items and bind-columns.");
+            }
+        }
+
+        void ReadCardChoices(Element panel)
+        {
+            if (panel.Attributes.TryGetValue("gubb-item-template", out Attribute? fixedCard))
+                FailAtAttribute(panel, fixedCard, "Use either one gubb-item-template attribute or child declarations.");
+
+            var choices = new List<HtmlBindingPlan.CardChoice>();
+            var models = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var child in ElementChildren(panel, "A repeated panel"))
+            {
+                if (child.Name != "gubb-item-template")
+                    FailAt(child, child.Offset, "A repeated panel accepts only gubb-item-template declarations.");
+                if (child.Attributes.Count != 1 || !child.Attributes.ContainsKey("src"))
+                    FailAt(child, child.Offset, "A gubb-item-template needs just a src attribute.");
+                if (ElementChildren(child, "A gubb-item-template").Any())
+                    FailAt(child, child.Offset, "A gubb-item-template cannot have a body.");
+
+                Attribute src = child.Attributes["src"];
+                var card = ResolveCard(child, src);
+                if (!models.Add(card.ModelName))
+                    FailAtAttribute(child, src, $"A card for model '{card.ModelType}' is already declared.");
+                var (line, column) = SourcePosition(child, src.Offset);
+                choices.Add(new(card, new(SourceFile(child), line, column)));
+            }
+
+            panel.CardChoices = choices;
+            panel.Content.Clear();
+        }
+
+        HtmlBindingPlan.Card ResolveCard(Element element, Attribute reference)
+        {
+            try { return HtmlBindingPlan.Card.Resolve(SourceFile(element), reference.Value, resolveCard); }
+            catch (Exception error) when (error is not HtmlCompilationException)
+            {
+                FailAtAttribute(element, reference, $"Cannot resolve card '{reference.Value}': {error.Message}");
+                throw;
+            }
+        }
+
+        void ReadBoundDataGridColumns(Element grid)
+        {
+            if (grid.Attributes.TryGetValue("model", out Attribute? model))
+                FailAtAttribute(grid, model, "A bound DataGrid uses gubb-column children and cannot have a model attribute.");
+
+            var columns = new List<DataGridColumn>();
+            var bindings = new List<Attribute?>();
+            double totalWidth = 0;
+            foreach (Element child in ElementChildren(grid, "A bound DataGrid"))
+            {
+                if (child.Name != "gubb-column")
+                    FailAt(child, child.Offset, "A bound DataGrid accepts only direct gubb-column children.");
+
+                foreach ((string name, Attribute attribute) in child.Attributes)
+                    if (name is not ("header" or "width" or "binding" or "editor"))
+                        FailAtAttribute(child, attribute, $"Unsupported gubb-column attribute '{name}'.");
+
+                if (!child.Attributes.TryGetValue("header", out Attribute? header))
+                    FailAt(child, child.Offset, "A gubb-column requires header.");
+                if (!child.Attributes.TryGetValue("width", out Attribute? widthAttribute))
+                    FailAt(child, child.Offset, "A gubb-column requires width.");
+                if (!double.TryParse(widthAttribute.Value, NumberStyles.Float, CultureInfo.InvariantCulture, out double width))
+                    FailAtAttribute(child, widthAttribute, "A gubb-column width must be a finite positive number.");
+
+                Attribute? binding = child.Attributes.GetValueOrDefault("binding");
+                if (binding is not null && !HtmlBindingPlan.IsIdentifier(binding.Value))
+                    FailAtAttribute(child, binding, "A gubb-column binding must name one C# property.");
+
+                DataGridColumn column = ReadColumnEditor(child, header.Value, width);
+                try
+                {
+                    DataGridCompiledModel.ValidateColumn(column, ref totalWidth);
+                }
+                catch (InvalidDataException error)
+                {
+                    FailAt(child, child.Offset, error.Message);
+                }
+
+                columns.Add(column);
+                bindings.Add(binding);
+            }
+
+            if (columns.Count == 0)
+                FailAt(grid, grid.Offset, "A bound DataGrid requires at least one gubb-column child.");
+
+            boundDataGridModels.Add(grid, (new DataGridCompiledModel(columns.ToArray(), []), bindings.ToArray()));
+            grid.Content.Clear();
+        }
+
+        DataGridColumn ReadColumnEditor(Element column, string header, double width)
+        {
+            string editor = GetNullable(column, "editor") ?? "text";
+            if (editor is "text" or "checkbox")
+            {
+                if (ElementChildren(column, "A gubb-column").FirstOrDefault() is { } child)
+                    FailAt(child, child.Offset, $"A {editor} gubb-column cannot contain children.");
+                return editor == "text" ? new DataGridColumn(header, width) : DataGridColumn.CheckBox(header, width);
+            }
+
+            if (editor != "fixed-choice")
+                FailAtAttribute(column, column.Attributes["editor"], "A gubb-column editor must be text, checkbox or fixed-choice.");
+
+            var choices = new List<string>();
+            foreach (Element option in ElementChildren(column, "A fixed-choice gubb-column"))
+            {
+                if (option.Name != "option")
+                    FailAt(option, option.Offset, "A fixed-choice gubb-column accepts direct option elements only.");
+                if (option.Attributes.Count != 0)
+                    FailAtAttribute(option, option.Attributes.Values.First(), "A fixed-choice option cannot have attributes.");
+                if (option.Content.OfType<Element>().FirstOrDefault() is { } child)
+                    FailAt(child, child.Offset, "A fixed-choice option accepts text only.");
+
+                choices.Add(string.Concat(option.Content.OfType<TextPart>().Select(text => text.Value)));
+            }
+
+            try
+            {
+                return DataGridColumn.FixedChoice(header, width, choices);
+            }
+            catch (ArgumentException error)
+            {
+                throw SourceError(SourceFile(column), column.Origin?.Text ?? source, column.Offset, error.Message);
+            }
+        }
+
+        IEnumerable<Element> ElementChildren(Element parent, string context)
+        {
+            foreach (object part in parent.Content)
+            {
+                if (part is Element child)
+                    yield return child;
+                else if (part is TextPart text && !IsHtmlWhitespaceOnly(text.Value))
+                    FailAt(parent, text.Offset, $"{context} accepts only elements and formatting whitespace.");
             }
         }
 
@@ -920,7 +1177,7 @@ public static class HtmlUiCompiler
             foreach (string field in fields)
             {
                 string property = field;
-                string mapName = "data-gubb-map-" + field.ToLowerInvariant();
+                string mapName = "gubb-map-" + field.ToLowerInvariant();
                 if (element.Attributes.TryGetValue(mapName, out Attribute? mapping))
                 {
                     if (!HtmlBindingPlan.IsIdentifier(mapping.Value))
@@ -929,9 +1186,9 @@ public static class HtmlUiCompiler
                 }
                 mappings.Add(new(field, property));
             }
-            foreach (var mapping in element.Attributes.Where(pair => pair.Key.StartsWith("data-gubb-map-", StringComparison.Ordinal)))
+            foreach (var mapping in element.Attributes.Where(pair => pair.Key.StartsWith("gubb-map-", StringComparison.Ordinal)))
             {
-                string field = mapping.Key["data-gubb-map-".Length..];
+                string field = mapping.Key["gubb-map-".Length..];
                 string[] matchingFields = fields.Where(name => name.Equals(field, StringComparison.OrdinalIgnoreCase)).ToArray();
                 if (matchingFields.Length == 0)
                     FailAt(element, mapping.Value.Offset, $"Template field mapping '{mapping.Key}' does not match a declared field.");
@@ -941,34 +1198,17 @@ public static class HtmlUiCompiler
             return new HtmlBindingPlan.TemplateProjection(primary, mappings);
         }
 
-        static bool CouldContainBindingDeclarations(string text)
-        {
-            int offset = 0;
-            while ((offset = text.IndexOf("data-gubb-", offset, StringComparison.OrdinalIgnoreCase)) >= 0)
-            {
-                ReadOnlySpan<char> candidate = text.AsSpan(offset);
-                if (HasAttributeName(candidate, "data-gubb-model") || HasAttributeName(candidate, "data-gubb-src") ||
-                    candidate.StartsWith("data-gubb-bind-", StringComparison.OrdinalIgnoreCase)) return true;
-                offset += "data-gubb-".Length;
-            }
-            return false;
-        }
-
-        static bool HasAttributeName(ReadOnlySpan<char> candidate, string name)
-        {
-            if (!candidate.StartsWith(name, StringComparison.OrdinalIgnoreCase)) return false;
-            if (candidate.Length == name.Length) return true;
-            char next = candidate[name.Length];
-            return next is '=' or ' ' or '\t' or '\r' or '\n' or '\f' or '/' or '>';
-        }
-
         string SourceFile(Element element) => element.Origin?.File ?? file;
+
+        [DoesNotReturn]
         void FailAtAttribute(Element element, Attribute attribute, string message)
         {
             string text = attribute.Owner?.Text ?? element.Origin?.Text ?? source;
             (int line, int column) = SourcePosition(text, attribute.Offset);
             throw new HtmlCompilationException(attribute.Owner?.File ?? SourceFile(element), line, column, message);
         }
+
+        [DoesNotReturn]
         void FailAt(Element element, int offset, string message)
         {
             string text = element.Origin?.Text ?? source;
@@ -992,7 +1232,7 @@ public static class HtmlUiCompiler
             return SourceLineMap.Position(text, offset, starts);
         }
 
-        static bool ContainsHtmlPartial(Element element) => element.Attributes.ContainsKey("data-gubb-include") ||
+        bool ContainsHtmlPartial(Element element) => HasAttribute(element, "gubb-include") ||
             element.Content.OfType<Element>().Any(ContainsHtmlPartial) ||
             element.Summary is not null && ContainsHtmlPartial(element.Summary) ||
             element.Legend is not null && ContainsHtmlPartial(element.Legend);
@@ -1004,9 +1244,9 @@ public static class HtmlUiCompiler
                 foreach (Element descendant in Descendants(child)) yield return descendant;
         }
 
-        static Element? FindFirstHtmlPartial(Element element)
+        Element? FindFirstHtmlPartial(Element element)
         {
-            if (element.Attributes.ContainsKey("data-gubb-include")) return element;
+            if (HasAttribute(element, "gubb-include")) return element;
             foreach (Element child in element.Content.OfType<Element>())
                 if (FindFirstHtmlPartial(child) is Element found) return found;
             if (element.Summary is not null && FindFirstHtmlPartial(element.Summary) is Element summary) return summary;
@@ -1018,12 +1258,12 @@ public static class HtmlUiCompiler
         {
             var seenIds = new HashSet<string>(StringComparer.Ordinal);
             var usedInstanceIds = new HashSet<string>(DescendantsAndAuxiliary(root)
-                .Where(element => element.Attributes.ContainsKey("data-gubb-instance"))
+                .Where(element => HasAttribute(element, "gubb-instance"))
                 .Select(element => GetNullable(element, "id"))
                 .OfType<string>(), StringComparer.Ordinal);
             int expandedElements = CountElements(root);
-            if (root.Attributes.ContainsKey("data-gubb-include"))
-                Fail(root.Attributes["data-gubb-include"].Offset, "An HTML partial reference cannot replace the form root.");
+            if (HasAttribute(root, "gubb-include"))
+                Fail(GetAttribute(root, "gubb-include").Offset, "An HTML partial reference cannot replace the form root.");
             ExpandChildren(root, 0);
 
             void ExpandChildren(Element parent, int parentDepth)
@@ -1032,7 +1272,7 @@ public static class HtmlUiCompiler
                 {
                     if (parent.Content[i] is not Element child) continue;
                     int childDepth = parentDepth + 1;
-                    if (child.Attributes.ContainsKey("data-gubb-include")) parent.Content[i] = ExpandReference(child, childDepth);
+                    if (HasAttribute(child, "gubb-include")) parent.Content[i] = ExpandReference(child, childDepth);
                     else ExpandChildren(child, childDepth);
                 }
                 if (parent.Summary is Element summary)
@@ -1050,62 +1290,55 @@ public static class HtmlUiCompiler
             Element ExpandReference(Element reference, int depth)
             {
                 if (ReferenceEquals(reference, root) || reference.Name != "div" || !reference.Attributes.ContainsKey("id") ||
-                    reference.Attributes.Keys.Any(name => name is not ("id" or "data-gubb-include" or "data-gubb-bind-model")))
-                    Fail(reference.Offset, "An HTML partial reference must be a nested div with only id, data-gubb-include and optional data-gubb-bind-model attributes.");
+                    reference.Attributes.Keys.Any(name => name is not ("id" or "gubb-include" or "gubb-bind-model")))
+                    Fail(reference.Offset, "An HTML partial reference must be a nested div with only id, gubb-include and optional gubb-bind-model attributes.");
                 string id = reference.Attributes["id"].Value;
                 if (string.IsNullOrWhiteSpace(id) || !seenIds.Add(id))
                     Fail(reference.Attributes["id"].Offset, "Each HTML partial placement requires a unique non-blank id.");
-                if (reference.Attributes.ContainsKey("data-gubb-bind-model") && id == GetNullable(root, "id"))
+                if (HasAttribute(reference, "gubb-bind-model") && id == GetNullable(root, "id"))
                     Fail(reference.Attributes["id"].TokenOffset, $"Bound HTML partial placement id '{id}' duplicates the form root id.");
-                string requested = reference.Attributes["data-gubb-include"].Value;
-                if (reference.Attributes["data-gubb-include"].HasEntities || requested.Length == 0 || requested.Contains('\\') || requested.StartsWith('/') ||
+                string requested = GetAttribute(reference, "gubb-include").Value;
+                if (GetAttribute(reference, "gubb-include").HasEntities || requested.Length == 0 || requested.Contains('\\') || requested.StartsWith('/') ||
                     requested.Contains(':') || requested.Contains('?') || requested.Contains('#') ||
                     requested.Split('/').Any(segment => segment.Length == 0) || !requested.EndsWith(".html", StringComparison.Ordinal))
-                    Fail(reference.Attributes["data-gubb-include"].Offset, "data-gubb-include must be a literal relative .html path using forward slashes.");
+                    Fail(GetAttribute(reference, "gubb-include").Offset, "gubb-include must be a literal relative .html path using forward slashes.");
                 if (reference.Content.Any(part => part is not TextPart text || !IsHtmlWhitespaceOnly(text.Value)))
                     Fail(reference.Offset, "An HTML partial reference accepts ASCII formatting whitespace only.");
 
                 RelativeHtmlPartialInput input;
                 try { input = relativeCssSource!.ReadHtmlPartialReference(file, requested); }
                 catch (Exception error) when (error is not OutOfMemoryException and not StackOverflowException)
-                { Fail(reference.Attributes["data-gubb-include"].Offset, error.Message); throw; }
+                { Fail(GetAttribute(reference, "gubb-include").Offset, error.Message); throw; }
+                (int includeLine, int includeColumn) = SourcePosition(source, reference.Offset);
+                string site = $"included from {file}({includeLine},{includeColumn})";
                 if (htmlPartialTemplates is null || !htmlPartialTemplates.TryGetValue(input.Identity, out Element? template))
                 {
-                    OwnedHtmlFragmentParser.Result parsed;
-                    try
-                    {
-                        parsed = new OwnedHtmlFragmentParser(input.Text,
-                            (offset, message) => throw SourceError(input.Path, input.Text, offset, $"HTML parse error: {message}"),
-                            (offset, message) => throw SourceError(input.Path, input.Text, offset, message),
-                            allowEnvelope: false).Parse();
-                    }
-                    catch (HtmlCompilationException error)
-                    { Fail(reference.Attributes["data-gubb-include"].Offset, $"HTML partial '{requested}' at {error.File}({error.Line},{error.Column}): {error.Message}"); throw; }
+                    var parsed = new OwnedHtmlFragmentParser(input.Text,
+                        (offset, message) => throw SourceError(input.Path, input.Text, offset, $"HTML parse error: {message} ({site})."),
+                        (offset, message) => throw SourceError(input.Path, input.Text, offset, $"{message} ({site})."),
+                        allowEnvelope: false).Parse();
                     if (parsed.Styles.Count != 0)
-                        Fail(reference.Attributes["data-gubb-include"].Offset, $"HTML partial '{requested}' cannot contain style blocks or linked stylesheets.");
+                        Fail(GetAttribute(reference, "gubb-include").Offset, $"HTML partial '{requested}' cannot contain style blocks or linked stylesheets.");
                     template = parsed.Root!;
                     template.Origin = new(input.Text, input.Path, input.Identity);
-                    if (template.Name != "div" || template.Attributes.Keys.Any(name => name is not ("class" or "style" or "data-gubb-model")))
-                        Fail(reference.Attributes["data-gubb-include"].Offset, $"HTML partial '{requested}' must have one generic id-less div root with only class, style and optional data-gubb-model attributes.");
-                    if (DescendantsAndAuxiliary(template).Any(element => element.Attributes.ContainsKey("data-gubb-include")))
-                        Fail(reference.Attributes["data-gubb-include"].Offset, $"HTML partial '{requested}' cannot contain nested partial references.");
+                    if (template.Name != "div" || template.Attributes.Keys.Any(name => name is not ("class" or "style" or "gubb-model")))
+                        Fail(GetAttribute(reference, "gubb-include").Offset, $"HTML partial '{requested}' must have one generic id-less div root with only class, style and optional gubb-model attributes.");
+                    if (DescendantsAndAuxiliary(template).Any(element => HasAttribute(element, "gubb-include")))
+                        Fail(GetAttribute(reference, "gubb-include").Offset, $"HTML partial '{requested}' cannot contain nested partial references.");
                     if (DescendantsAndAuxiliary(template).Any(element => element.Name == "input" &&
                         element.Attributes.TryGetValue("type", out Attribute? type) && type.Value.Equals("radio", StringComparison.OrdinalIgnoreCase)))
-                        Fail(reference.Attributes["data-gubb-include"].Offset, $"HTML partial '{requested}' cannot contain radio inputs.");
-                    if (DescendantsAndAuxiliary(template).FirstOrDefault(element => element.Attributes.ContainsKey("data-gubb-menubar")) is Element partialMenuBar)
+                        Fail(GetAttribute(reference, "gubb-include").Offset, $"HTML partial '{requested}' cannot contain radio inputs.");
+                    if (DescendantsAndAuxiliary(template).FirstOrDefault(element => element.Name == "gubb-menu-bar") is Element partialMenuBar)
                     {
-                        (int placementLine, int placementColumn) = SourcePosition(source, reference.Offset);
-                        throw SourceError(input.Path, input.Text, partialMenuBar.Attributes["data-gubb-menubar"].Offset,
-                            $"An authored menu bar must be the single direct-child ul of the form root (included from {file}({placementLine},{placementColumn})).");
+                        throw SourceError(input.Path, input.Text, partialMenuBar.Offset,
+                            $"An authored menu bar must be the single direct-child gubb-menu-bar of the form root ({site}).");
                     }
                     (htmlPartialTemplates ??= new(OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal))
                         .Add(input.Identity, template);
                 }
-                (int includeLine, int includeColumn) = SourcePosition(source, reference.Offset);
-                string site = $"included from {file}({includeLine},{includeColumn})";
                 if (!usedInstanceIds.Add(id))
                     Fail(reference.Attributes["id"].Offset, $"HTML partial placement id '{id}' duplicates an authored instance id.");
-                foreach (Element boundary in DescendantsAndAuxiliary(template).Where(element => element.Attributes.ContainsKey("data-gubb-instance")))
+                foreach (Element boundary in DescendantsAndAuxiliary(template).Where(element => HasAttribute(element, "gubb-instance")))
                 {
                     string? boundaryId = GetNullable(boundary, "id");
                     if (boundaryId is null) continue;
@@ -1121,13 +1354,13 @@ public static class HtmlUiCompiler
                 if (depth + templateDepth >= MaxDepth)
                     Fail(reference.Offset, "Expanded HTML partial placement nesting exceeds 32 elements.");
                 expandedElements += templateElements - 1;
-                var placement = new HtmlPartialPlacement(file, reference.Attributes["data-gubb-include"].Offset, site);
+                var placement = new HtmlPartialPlacement(file, GetAttribute(reference, "gubb-include").Offset, site);
                 Element expanded = CloneElement(template, site, template.Origin, placement, placementRoot: placement is not null);
                 Attribute callerId = reference.Attributes["id"];
                 expanded.Attributes["id"] = callerId with { Offset = expanded.Offset, TokenOffset = expanded.Offset, RawValueOffset = expanded.Offset };
-                if (reference.Attributes.TryGetValue("data-gubb-bind-model", out Attribute? bindModel))
-                    expanded.Attributes["data-gubb-bind-model"] = bindModel with { Owner = new(source, file, null) };
-                expanded.Attributes["data-gubb-instance"] = new("true", "true", expanded.Offset, expanded.Offset, 0,
+                if (TryGetAttribute(reference, "gubb-bind-model", out Attribute? bindModel))
+                    expanded.Attributes["gubb-bind-model"] = bindModel with { Owner = new(source, file, null) };
+                expanded.Attributes["gubb-instance"] = new("true", "true", expanded.Offset, expanded.Offset, 0,
                     expanded.Offset, 0, '\0', false, false, null);
                 return expanded;
             }
@@ -1162,6 +1395,7 @@ public static class HtmlUiCompiler
         {
             var clone = new Element(source.Name, source.Offset)
             {
+                StockTag = source.StockTag,
                 EndOffset = source.EndOffset, StartTagEndOffset = source.StartTagEndOffset,
                 EndTagOffset = source.EndTagOffset, EndTagLength = source.EndTagLength,
                 EndBoundary = source.EndBoundary, EndBoundaryOffset = source.EndBoundaryOffset,
@@ -1179,14 +1413,12 @@ public static class HtmlUiCompiler
 
         void PrepareAuthoredMenu(Element root)
         {
-            Element[] marked = Descendants(root).Where(element => element.Attributes.ContainsKey("data-gubb-menubar")).ToArray();
+            Element[] marked = Descendants(root).Where(element => element.StockTag?.Name == "gubb-menu-bar").ToArray();
             if (marked.Length == 0) return;
             if (marked.Length != 1 || marked[0].Name != "ul" || !root.Content.OfType<Element>().Any(child => ReferenceEquals(child, marked[0])))
-                Fail(marked[0].Attributes["data-gubb-menubar"].Offset, "An authored menu bar must be the single direct-child ul of the form root.");
+                Fail(marked[0].Offset, "An authored menu bar must be the single direct-child gubb-menu-bar of the form root.");
             Element bar = marked[0];
-            var marker = bar.Attributes["data-gubb-menubar"];
-            if (marker.Value != "true") Fail(marker.Offset, "data-gubb-menubar must be exactly \"true\".");
-            EnsureAttributes(bar, "id", "class", "style", "data-gubb-menubar", "role", "aria-label", "aria-labelledby");
+            EnsureAttributes(bar, "id", "class", "style", "role", "aria-label", "aria-labelledby");
             CheckRole(bar, "menubar");
             string? barLabel = GetNullable(bar, "aria-label");
             string? barLabelledBy = GetNullable(bar, "aria-labelledby");
@@ -1204,7 +1436,8 @@ public static class HtmlUiCompiler
                 EnsureAttributes(topItem, "id", "class", "style", "role");
                 CheckRole(topItem, "none");
                 Element[] children = MenuElements(topItem);
-                if (children.Length != 2 || children[0].Name != "button" || children[1].Name != "ul")
+                if (children.Length != 2 || children[0].Name != "button" || children[1].Name != "ul" ||
+                    children.Any(child => child.StockTag is not null))
                     Fail(topItem.Offset, "A menu header li must contain one header button followed by one popup ul.");
                 Element header = children[0], popup = children[1];
                 EnsureAttributes(header, "id", "class", "style", "disabled", "tabindex", "type", "role", "aria-haspopup", "aria-expanded");
@@ -1215,7 +1448,7 @@ public static class HtmlUiCompiler
                 CheckRole(header, "menuitem");
                 CheckAttributeValue(header, "aria-haspopup", "menu");
                 CheckAttributeValue(header, "aria-expanded", "false");
-                if (GetNullable(header, "onclick") is not null) Fail(header.Attributes["onclick"].Offset, "A menu header cannot declare onclick.");
+                if (GetNullable(header, "on-click") is not null) Fail(header.Attributes["on-click"].Offset, "A menu header cannot declare on-click.");
                 string? label = MenuButtonLabel(header);
                 CheckRole(popup, "menu");
                 if (GetNullable(popup, "aria-labelledby") is string labelledBy && labelledBy != id)
@@ -1254,27 +1487,27 @@ public static class HtmlUiCompiler
                     if (row.Content.OfType<TextPart>().Any(text => !IsHtmlWhitespaceOnly(text.Value)))
                         Fail(row.Offset, "A menu row accepts only ASCII formatting whitespace outside its button.");
                     Element[] rowChildren = MenuElements(row);
-                    if (rowChildren.Length is 1 or 2 && rowChildren[0].Name == "button")
+                    if (rowChildren.Length is 1 or 2 && rowChildren[0].Name == "button" && rowChildren[0].StockTag is null)
                     {
                         Element button = rowChildren[0];
                         CheckRole(button, "menuitem");
-                        if (button.Attributes.TryGetValue("data-gubb-command", out var commandAttribute))
+                        if (TryGetAttribute(button, "gubb-command", out var commandAttribute))
                         {
-                            EnsureAttributes(button, "type", "role", "data-gubb-command");
+                            EnsureAttributes(button, "type", "role", "gubb-command");
                             CheckAttributeValue(button, "type", "button");
                             if (rowChildren.Length != 1) Fail(row.Offset, "A command row cannot also contain a submenu list.");
                             if (button.Attributes.Keys.Any(key => key is "aria-haspopup" or "aria-expanded"))
                                 Fail(button.Offset, "A command button cannot be a submenu trigger.");
                             string command = commandAttribute.Value;
-                            if (!AuthoredMenuModel.IsValidCommandKey(command)) Fail(commandAttribute.Offset, "data-gubb-command must be 1–64 ASCII letters, digits, dots, underscores or hyphens.");
+                            if (!AuthoredMenuModel.IsValidCommandKey(command)) Fail(commandAttribute.Offset, "gubb-command must be 1–64 ASCII letters, digits, dots, underscores or hyphens.");
                             parsed.Add(new AuthoredMenuAction(MenuButtonLabel(button), command));
                         }
                         else
                         {
                             EnsureAttributes(button, "type", "role", "aria-haspopup", "aria-expanded");
                             CheckAttributeValue(button, "type", "button");
-                            if (rowChildren.Length == 1) Fail(button.Offset, "A menu leaf button requires data-gubb-command.");
-                            if (rowChildren.Length != 2 || rowChildren[1].Name != "ul")
+                            if (rowChildren.Length == 1) Fail(button.Offset, "A menu leaf button requires gubb-command.");
+                            if (rowChildren.Length != 2 || rowChildren[1].Name != "ul" || rowChildren[1].StockTag is not null)
                                 Fail(row.Offset, "A submenu row requires one trigger button followed by one nested ul.");
                             if (!allowSubmenu) Fail(button.Offset, "Authored menus support only one submenu level.");
                             CheckAttributeValue(button, "aria-haspopup", "menu");
@@ -1392,6 +1625,16 @@ public static class HtmlUiCompiler
             }
         }
 
+        string ControlKind(Element element)
+        {
+            if (element.StockTag is { } stock) return stock.Kind;
+
+            if (element.Name == "div" && element.Attributes.ContainsKey("gubb-component")) return "component";
+            if (element.Name == "input") return HtmlControlSettings.InputKind(InputType(element));
+            return HtmlControlSettings.HtmlTags.TryGetValue(element.Name, out string? kind)
+                ? kind : throw Error(element.Offset, $"Unsupported element <{element.Name}>.");
+        }
+
         int MakeNodeCore(Element e, int depth, HashSet<string>? inheritedIds = null, bool tabViewPage = false)
         {
             if (depth >= MaxDepth) Fail(e.Offset, "Nesting exceeds 32 elements.");
@@ -1400,80 +1643,54 @@ public static class HtmlUiCompiler
             if (tag == "button" && e.Attributes.TryGetValue("type", out var buttonTypeAttribute) &&
                 !string.Equals(buttonTypeAttribute.Value, "button", StringComparison.OrdinalIgnoreCase))
                 Fail(buttonTypeAttribute.Offset, "Only <button type=\"button\"> is supported; submit and reset buttons are not supported.");
-            string inputType = InputType(e);
-            bool rangeInput = tag == "input" && inputType.Equals("range", StringComparison.OrdinalIgnoreCase);
-            bool buttonInput = tag == "input" && inputType.Equals("button", StringComparison.OrdinalIgnoreCase);
-            bool checkboxInput = tag == "input" && inputType.Equals("checkbox", StringComparison.OrdinalIgnoreCase);
-            bool radioInput = tag == "input" && inputType.Equals("radio", StringComparison.OrdinalIgnoreCase);
-            bool passwordInput = tag == "input" && inputType.Equals("password", StringComparison.OrdinalIgnoreCase);
+            string kind = ControlKind(e);
+            bool rangeInput = kind == "slider";
+            bool buttonInput = tag == "input" && kind == "button";
+            bool checkboxInput = kind == "checkbox";
+            bool radioInput = kind == "radiobutton";
+            bool integerInput = IsIntegerInput(e);
+            if (integerInput)
+            {
+                if (e.Binding("value") is null)
+                    FailAtAttribute(e, e.Attributes["type"], "An integer input requires bind-value on a named TextBox.");
+                if (e.Attributes.TryGetValue("step", out Attribute? step) && step.Value != "1")
+                    FailAtAttribute(e, step, "An integer input accepts only step=1.");
+            }
+            bool passwordInput = kind == "textbox" && InputType(e).Equals("password", StringComparison.OrdinalIgnoreCase);
             string? radioGroupKey = null;
             if (radioInput)
             {
-                if (!e.Attributes.TryGetValue("data-gubb-group", out var groupAttribute))
-                    Fail(e.Attributes["type"].Offset, "A radio input requires data-gubb-group.");
+                if (!TryGetAttribute(e, "name", out var groupAttribute))
+                    Fail(e.Attributes["type"].Offset, "A radio input requires name.");
                 if (string.IsNullOrWhiteSpace(groupAttribute!.Value))
-                    Fail(groupAttribute.Offset, "data-gubb-group must be non-blank.");
+                    Fail(groupAttribute.Offset, "name must be non-blank.");
                 radioGroupKey = groupAttribute.Value;
                 if (string.IsNullOrWhiteSpace(GetNullable(e, "id")))
                     Fail(e.Attributes.GetValueOrDefault("id")?.Offset ?? e.Attributes["type"].Offset, "A radio input requires a non-blank id.");
             }
-            (string Name, string Kind, Attribute Attribute)? explicitKind = null;
-            (string Name, string Kind, Attribute Attribute)? conflictingKind = null;
-            foreach (var (name, attribute) in e.Attributes)
-            {
-                if (!TryGetExplicitControlKind(name, out string controlKind)) continue;
-                var candidate = (Name: name, Kind: controlKind, Attribute: attribute);
-                if (explicitKind is null || attribute.TokenOffset < explicitKind.Value.Attribute.TokenOffset)
-                {
-                    conflictingKind = explicitKind;
-                    explicitKind = candidate;
-                }
-                else if (conflictingKind is null || attribute.TokenOffset < conflictingKind.Value.Attribute.TokenOffset)
-                {
-                    conflictingKind = candidate;
-                }
-            }
-            if (conflictingKind is { } conflict)
-            {
-                Fail(conflict.Attribute.TokenOffset,
-                    $"Compiled control markers '{explicitKind!.Value.Name}' and '{conflict.Name}' cannot be used together.");
-            }
-            bool HasExplicitKind(string kind, out Attribute? attribute)
-            {
-                if (explicitKind is { } marker && marker.Kind == kind)
-                {
-                    attribute = marker.Attribute;
-                    return true;
-                }
-                attribute = null;
-                return false;
-            }
-            bool isTreeView = HasExplicitKind("treeview", out var treeViewAttribute);
-            bool isListBox = HasExplicitKind("listbox", out var listBoxAttribute);
-            bool isListView = HasExplicitKind("listview", out var listViewAttribute);
-            bool isDomainUpDown = HasExplicitKind("domainupdown", out var domainUpDownAttribute);
-            bool isBarChart = HasExplicitKind("barchart", out var barChartAttribute);
-            bool isPropertyGrid = HasExplicitKind("propertygrid", out var propertyGridAttribute);
-            bool isDataGrid = HasExplicitKind("datagrid", out var dataGridAttribute);
-            bool isRichTextView = HasExplicitKind("richtextview", out var richTextViewAttribute);
-            bool isStatusBar = HasExplicitKind("statusbar", out var statusBarAttribute);
-            bool isNumericUpDown = HasExplicitKind("numericupdown", out var numericUpDownAttribute);
-            bool isRating = HasExplicitKind("rating", out var ratingAttribute);
-            bool isRangeSlider = HasExplicitKind("rangeslider", out var rangeSliderAttribute);
-            if (isRangeSlider && (tag != "div" || rangeSliderAttribute!.Value != "true"))
-                Fail(rangeSliderAttribute!.Offset, "data-gubb-rangeslider is supported only on div elements and must be exactly \"true\".");
-            if (isRangeSlider && (depth == 0 || tabViewPage || e.Attributes.ContainsKey("data-gubb-instance")))
-                Fail(rangeSliderAttribute!.Offset, "A RangeSlider must be a nested div outside a UiInstance or direct TabView page.");
-            bool hasGroupBoxMarker = HasExplicitKind("groupbox", out var groupBoxAttribute);
-            bool isFileBrowser = HasExplicitKind("filebrowser", out var fileBrowserAttribute);
-            bool isComponent = HasExplicitKind("component", out var componentAttribute);
+            bool isTreeView = kind == "treeview";
+            bool isListBox = kind == "listbox";
+            bool isListView = kind == "listview";
+            bool isDomainUpDown = kind == "domainupdown";
+            bool isBarChart = kind == "barchart";
+            bool isPropertyGrid = kind == "propertygrid";
+            bool isDataGrid = kind == "datagrid";
+            bool isRichTextView = kind == "richtextview";
+            bool isStatusBar = kind == "statusbar";
+            bool isNumericUpDown = kind == "numericupdown";
+            bool isRating = kind == "rating";
+            bool isRangeSlider = kind == "rangeslider";
+            if (isRangeSlider && (depth == 0 || tabViewPage || HasAttribute(e, "gubb-instance")))
+                Fail(e.Offset, "A RangeSlider must be nested outside a UiInstance or direct TabView page.");
+            bool isFileBrowser = kind == "filebrowser";
+            bool isComponent = TryGetAttribute(e, "gubb-component", out Attribute? componentAttribute);
             Dictionary<string, string>? componentParameters = null;
             GubbComponentDeclaration? declaredComponent = null;
             string componentKeyValue = componentAttribute?.Value ?? "";
             if (isComponent)
             {
-                if (tag != "div" || depth == 0 || tabViewPage || e.Attributes.ContainsKey("data-gubb-instance"))
-                    Fail(componentAttribute!.Offset, "data-gubb-component is supported only on a nested div outside a UiInstance or direct TabView page.");
+                if (e.StockTag is not null || tag != "div" || depth == 0 || tabViewPage || HasAttribute(e, "gubb-instance"))
+                    Fail(componentAttribute!.Offset, "gubb-component is supported only on a nested div outside a UiInstance or direct TabView page.");
                 if (ComponentDeclarations is not null)
                 {
                     try
@@ -1489,69 +1706,64 @@ public static class HtmlUiCompiler
                     }
                 }
                 if (declaredComponent is null && !CompiledComponentRegistration.IsValidKey(componentKeyValue))
-                    Fail(componentAttribute!.Offset, "data-gubb-component must be a valid namespaced lowercase component key or a declared component short name.");
+                    Fail(componentAttribute!.Offset, "gubb-component must be a valid namespaced lowercase component key or a declared component short name.");
                 if (string.IsNullOrWhiteSpace(GetNullable(e, "id")))
                     Fail(e.Attributes.GetValueOrDefault("id")?.Offset ?? componentAttribute!.Offset, "A compiled component requires a non-blank id.");
                 foreach (var (name, attribute) in e.Attributes)
                 {
-                    if (!name.StartsWith("data-gubb-param-", StringComparison.OrdinalIgnoreCase)) continue;
-                    string parameterName = name["data-gubb-param-".Length..];
-                    if (!name.StartsWith("data-gubb-param-", StringComparison.Ordinal) || !CompiledComponentParameters.IsValidName(parameterName))
-                        Fail(attribute.Offset, "Component parameter attributes use data-gubb-param-{lowercase-name} with a valid name.");
+                    if (name is "id" or "class" or "style" or "autofocus" or "gubb-component") continue;
+                    if (name.StartsWith("bind-", StringComparison.Ordinal)) continue;
+
+                    string parameterName = name;
+                    if (name.StartsWith("gubb-param-", StringComparison.Ordinal))
+                        parameterName = name["gubb-param-".Length..];
+                    else if (name.StartsWith("gubb-", StringComparison.Ordinal) ||
+                        name.StartsWith("on-", StringComparison.Ordinal) ||
+                        name.StartsWith("data-", StringComparison.Ordinal) ||
+                        name.StartsWith("aria-", StringComparison.Ordinal) ||
+                        name is "role" or "for" or "onclick" or "tabindex" or "disabled")
+                        FailAt(e, attribute.TokenOffset, $"Reserved component attribute '{name}'. Use 'gubb-param-{name}' for a literal parameter.");
+
+                    if (!CompiledComponentParameters.IsValidName(parameterName))
+                        FailAt(e, attribute.TokenOffset, $"Invalid component parameter '{parameterName}'. Use a lowercase hyphenated name.");
                     componentParameters ??= new Dictionary<string, string>(StringComparer.Ordinal);
                     if (!componentParameters.TryAdd(parameterName, attribute.Value))
                         Fail(attribute.Offset, $"Component parameter '{parameterName}' is repeated.");
                 }
                 if (componentParameters?.Count > CompiledComponentParameters.MaximumCount)
                     Fail(componentAttribute!.Offset, $"A component reference supports at most {CompiledComponentParameters.MaximumCount} parameters.");
-                if (e.Attributes.Keys.Any(name => name.StartsWith("data-gubb-", StringComparison.OrdinalIgnoreCase) &&
-                    name != "data-gubb-component" && name != "data-gubb-bind-mode" &&
-                    !HtmlBindingPlan.TryGetBindingSlot(name, out _) && !HtmlBindingPlan.IsBindingModeAttribute(name) &&
-                    !name.StartsWith("data-gubb-param-", StringComparison.OrdinalIgnoreCase)))
-                    Fail(componentAttribute!.Offset, "A compiled component cannot also declare another compiled control marker.");
-                foreach (object part in e.Content)
-                    if (part is not TextPart text || !IsHtmlWhitespaceOnly(text.Value))
-                        Fail(part is TextPart textPart ? textPart.Offset : part is Element child ? child.Offset : e.Offset,
-                            "A compiled component reference accepts formatting whitespace only and cannot contain authored children or comments.");
             }
-            else if (e.Attributes.Keys.Any(name => name.StartsWith("data-gubb-param-", StringComparison.OrdinalIgnoreCase)))
-                Fail(e.Attributes.First(pair => pair.Key.StartsWith("data-gubb-param-", StringComparison.OrdinalIgnoreCase)).Value.Offset,
-                    "data-gubb-param-* attributes are supported only on compiled component references.");
+            else if (e.Attributes.Keys.Any(name => name.StartsWith("gubb-param-", StringComparison.OrdinalIgnoreCase)))
+                Fail(e.Attributes.First(pair => pair.Key.StartsWith("gubb-param-", StringComparison.OrdinalIgnoreCase)).Value.Offset,
+                    "gubb-param-* attributes are supported only on compiled component references.");
             if (isFileBrowser)
             {
-                if (tag != "div" || fileBrowserAttribute!.Value != "true")
-                    Fail(fileBrowserAttribute!.Offset, "data-gubb-filebrowser is supported only on div elements and must be exactly \"true\".");
-                if (depth == 0) Fail(fileBrowserAttribute!.Offset, "A FileBrowser must be nested, not the root element.");
-                if (tabViewPage) Fail(fileBrowserAttribute!.Offset, "A FileBrowser cannot be a direct TabView page.");
-                if (e.Attributes.TryGetValue("data-gubb-instance", out var instanceAttribute))
-                    Fail(instanceAttribute.Offset, "A FileBrowser cannot also declare data-gubb-instance.");
+                if (depth == 0) Fail(e.Offset, "A FileBrowser must be nested, not the root element.");
+                if (tabViewPage) Fail(e.Offset, "A FileBrowser cannot be a direct TabView page.");
+                if (TryGetAttribute(e, "gubb-instance", out var instanceAttribute))
+                    Fail(instanceAttribute.Offset, "A FileBrowser cannot also declare gubb-instance.");
                 if (string.IsNullOrWhiteSpace(GetNullable(e, "id")))
-                    Fail(e.Attributes.GetValueOrDefault("id")?.Offset ?? fileBrowserAttribute!.Offset, "A FileBrowser requires a non-blank id.");
-                foreach (var (name, attribute) in e.Attributes)
-                    if (name is not ("id" or "class" or "style" or "data-gubb-filebrowser"))
-                        Fail(attribute.Offset, $"Unsupported attribute '{name}' on FileBrowser.");
+                    Fail(e.Attributes.GetValueOrDefault("id")?.Offset ?? e.Offset, "A FileBrowser requires a non-blank id.");
             }
             bool isFieldsetGroupBox = tag == "fieldset";
-            bool isGroupBox = isFieldsetGroupBox || hasGroupBoxMarker;
+            bool isGroupBox = kind == "groupbox";
             bool isDetails = tag == "details";
-            var expanderAttribute = e.Attributes.GetValueOrDefault("data-gubb-expander");
-            bool isExpander = isDetails || expanderAttribute is not null;
-            bool isToolBar = HasExplicitKind("toolbar", out var toolBarAttribute);
-            bool? toolBarOverflowEnabled = ParseBooleanAttribute(e, "data-gubb-overflow");
-            bool isLinkLabel = HasExplicitKind("linklabel", out var linkLabelAttribute);
-            bool isSplitButton = HasExplicitKind("splitbutton", out var splitButtonAttribute);
-            bool isComboBox = HasExplicitKind("combobox", out var comboBoxAttribute);
-            bool isColourField = HasExplicitKind("colourfield", out var colourFieldAttribute);
-            bool isTimePicker = HasExplicitKind("timepicker", out var timePickerAttribute);
-            bool isColourPicker = HasExplicitKind("colourpicker", out var colourPickerAttribute);
-            bool isDatePicker = HasExplicitKind("datepicker", out var datePickerAttribute);
-            Attribute? pickerModeAttribute = e.Attributes.GetValueOrDefault("data-gubb-picker-mode");
-            if (pickerModeAttribute is not null &&
-                (!(isDatePicker || isTimePicker) || pickerModeAttribute.Value != "masked"))
-                Fail(pickerModeAttribute.Offset, "data-gubb-picker-mode is supported only on DatePicker or TimePicker elements and must be exactly \"masked\".");
-            bool isCalendar = HasExplicitKind("calendar", out var calendarAttribute);
-            bool isScrollViewport = HasExplicitKind("scrollviewport", out var scrollViewportAttribute);
-            bool isScrollBar = HasExplicitKind("scrollbar", out var scrollBarAttribute);
+            bool isExpander = kind == "expander";
+            bool isToolBar = kind == "toolbar";
+            bool? toolBarOverflowEnabled = isToolBar ? ParseBooleanAttribute(e, "overflow") : null;
+            bool isLinkLabel = kind == "linklabel";
+            bool isSplitButton = kind == "splitbutton";
+            bool isComboBox = kind == "combobox";
+            bool isColourField = kind == "colourfield";
+            bool isTimePicker = kind == "timepicker";
+            bool isColourPicker = kind == "colourpicker";
+            bool isDatePicker = kind == "datepicker";
+            Attribute? pickerModeAttribute = isDatePicker || isTimePicker ? e.Attributes.GetValueOrDefault("picker-mode") : null;
+            if (pickerModeAttribute is not null && pickerModeAttribute.Value != "masked")
+                Fail(pickerModeAttribute.Offset, "picker-mode is supported only on DatePicker or TimePicker elements and must be exactly \"masked\".");
+            bool isCalendar = kind == "calendar";
+            bool isScrollViewport = kind == "scrollviewport";
+            bool isScrollBar = kind == "scrollbar";
             bool isImage = tag == "img";
             string? imagePayload = null;
             if (isImage)
@@ -1559,50 +1771,54 @@ public static class HtmlUiCompiler
                 var sourceAttribute = e.Attributes.GetValueOrDefault("src");
                 if (depth == 0 || string.IsNullOrWhiteSpace(GetNullable(e, "id")))
                     Fail(e.Attributes.GetValueOrDefault("id")?.Offset ?? e.Offset, "An authored Image must be nested and requires a non-blank id.");
-                if (tabViewPage || e.Attributes.ContainsKey("data-gubb-instance"))
+                if (tabViewPage || HasAttribute(e, "gubb-instance"))
                     Fail(e.Offset, "An Image cannot be a direct TabView page or an instance boundary.");
-                if (sourceAttribute is null) Fail(e.Offset, "An Image requires src with a canonical PNG data URI or relative .png path.");
-                imagePayload = ParsePngSource(e, sourceAttribute!, "Image");
+                BindingAttribute? decoded = e.Binding("source");
+                BindingAttribute? path = e.Binding("source-path");
+                if (decoded is not null && path is not null)
+                    FailAtAttribute(e, path.Source, "Choose bind-source or bind-source-path for one Image.");
+                if (sourceAttribute is not null)
+                {
+                    if (decoded is not null || path is not null)
+                        FailAtAttribute(e, sourceAttribute, "Choose a fixed src or an Image binding.");
+                    imagePayload = ParsePngSource(e, sourceAttribute, "Image");
+                }
+                else if (decoded is null && path is null)
+                    Fail(e.Offset, "An Image requires src, bind-source or bind-source-path.");
             }
             string? authoredModel = null;
             if (isPropertyGrid || isDataGrid || isRichTextView || isStatusBar)
             {
-                var marker = isPropertyGrid ? propertyGridAttribute! : isDataGrid ? dataGridAttribute! : isRichTextView ? richTextViewAttribute! : statusBarAttribute!;
                 string kindName = isPropertyGrid ? "PropertyGrid" : isDataGrid ? "DataGrid" : isRichTextView ? "RichTextView" : "StatusBar";
-                string markerName = isPropertyGrid ? "data-gubb-propertygrid" : isDataGrid ? "data-gubb-datagrid" : isRichTextView ? "data-gubb-richtextview" : "data-gubb-statusbar";
-                string modelName = markerName + "-model";
-                string expectedTag = isStatusBar ? "footer" : "div";
-                if (tag != expectedTag || marker.Value != "true") Fail(marker.Offset, $"{markerName} is supported only on {expectedTag} elements and must be exactly \"true\".");
-                if (depth == 0 || tabViewPage || e.Attributes.ContainsKey("data-gubb-instance")) Fail(marker.Offset, $"A {kindName} must be nested and cannot be a direct TabView page or instance boundary.");
+                if (depth == 0 || tabViewPage || HasAttribute(e, "gubb-instance")) Fail(e.Offset, $"A {kindName} must be nested and cannot be a direct TabView page or instance boundary.");
                 if (string.IsNullOrWhiteSpace(GetNullable(e, "id"))) Fail(e.Attributes.GetValueOrDefault("id")?.Offset ?? e.Offset, $"A {kindName} requires a non-blank id.");
-                if (!e.Attributes.TryGetValue(modelName, out var modelAttribute)) Fail(marker.Offset, $"A {kindName} requires {modelName} JSON.");
+                bool isBoundDataGrid = isDataGrid && e.Binding("items") is not null;
+                Attribute? modelAttribute = e.Attributes.GetValueOrDefault("model");
+                if (modelAttribute is null && !isBoundDataGrid) Fail(e.Offset, $"A {kindName} requires model JSON.");
                 try
                 {
-                    authoredModel = isPropertyGrid ? PropertyGridCompiledModel.Parse(modelAttribute!.Value).ToCanonicalJson()
-                        : isDataGrid && e.Attributes.ContainsKey("data-gubb-bind-items")
-                            ? boundDataGridModels[e].Canonical
+                    authoredModel = isBoundDataGrid
+                        ? boundDataGridModels[e].Model.ToCanonicalJson()
+                        : isPropertyGrid ? PropertyGridCompiledModel.Parse(modelAttribute!.Value).ToCanonicalJson()
                         : isDataGrid ? DataGridCompiledModel.Parse(modelAttribute!.Value).ToCanonicalJson()
                         : isRichTextView ? RichTextViewCompiledModel.Parse(modelAttribute!.Value).ToCanonicalJson()
                         : StatusBarCompiledModel.Parse(modelAttribute!.Value).ToCanonicalJson();
                 }
-                catch (InvalidDataException error) { Fail(modelAttribute!.Offset, error.Message); }
-                if (System.Text.Encoding.UTF8.GetByteCount(authoredModel!) > 1024 * 1024) Fail(modelAttribute!.Offset, $"{kindName} model exceeds the compiled String byte limit.");
+                catch (InvalidDataException error) { Fail(modelAttribute?.Offset ?? e.Offset, error.Message); }
+                if (System.Text.Encoding.UTF8.GetByteCount(authoredModel!) > 1024 * 1024) Fail(modelAttribute?.Offset ?? e.Offset, $"{kindName} model exceeds the compiled String byte limit.");
             }
             if (isDomainUpDown || isBarChart)
             {
-                var marker = isDomainUpDown ? domainUpDownAttribute! : barChartAttribute!;
                 string kindName = isDomainUpDown ? "DomainUpDown" : "BarChart";
-                string modelName = isDomainUpDown ? "data-gubb-domainupdown-model" : "data-gubb-barchart-model";
-                if (tag != "div" || marker.Value != "true") Fail(marker.Offset, $"{(isDomainUpDown ? "data-gubb-domainupdown" : "data-gubb-barchart")} is supported only on div elements and must be exactly \"true\".");
-                if (depth == 0 || tabViewPage || e.Attributes.ContainsKey("data-gubb-instance")) Fail(marker.Offset, $"A {kindName} must be nested and cannot be a direct TabView page or instance boundary.");
+                if (depth == 0 || tabViewPage || HasAttribute(e, "gubb-instance")) Fail(e.Offset, $"A {kindName} must be nested and cannot be a direct TabView page or instance boundary.");
                 if (string.IsNullOrWhiteSpace(GetNullable(e, "id"))) Fail(e.Attributes.GetValueOrDefault("id")?.Offset ?? e.Offset, $"A {kindName} requires a non-blank id.");
-                if (!e.Attributes.TryGetValue(modelName, out var modelAttribute)) Fail(marker.Offset, $"A {kindName} requires {modelName} JSON.");
+                if (!TryGetAttribute(e, "model", out var modelAttribute)) Fail(e.Offset, $"A {kindName} requires model JSON.");
                 try { authoredModel = isDomainUpDown ? DomainUpDownCompiledModel.Parse(modelAttribute!.Value).ToCanonicalJson() : BarChartCompiledModel.Parse(modelAttribute!.Value).ToCanonicalJson(); }
                 catch (InvalidDataException error) { Fail(modelAttribute!.Offset, error.Message); }
                 if (System.Text.Encoding.UTF8.GetByteCount(authoredModel!) > 1024 * 1024)
                     Fail(modelAttribute!.Offset, $"{kindName} model exceeds the compiled String byte limit.");
             }
-            bool isScrollPanel = HasExplicitKind("scrollpanel", out var scrollPanelAttribute);
+            bool isScrollPanel = kind == "scrollpanel";
             string? selectedTime = null;
             string? timePrecision = null;
             RgbColor? selectedColour = null;
@@ -1610,28 +1826,24 @@ public static class HtmlUiCompiler
             string? calendarModel = null;
             if (isDatePicker)
             {
-                var marker = datePickerAttribute!;
-                if (tag != "div" || marker.Value != "true") Fail(marker.Offset, "data-gubb-datepicker is supported only on div elements and must be exactly \"true\".");
-                if (depth == 0) Fail(marker.Offset, "A DatePicker must be nested, not the root div.");
-                if (tabViewPage) Fail(marker.Offset, "A DatePicker cannot be a direct TabView page.");
-                if (e.Attributes.TryGetValue("data-gubb-instance", out var pickerInstance)) Fail(pickerInstance.Offset, "A DatePicker cannot be an instance boundary.");
-                if (!e.Attributes.TryGetValue("data-gubb-selected-date", out var selectedDateAttribute)) Fail(marker.Offset, "A DatePicker requires data-gubb-selected-date.");
+                if (depth == 0) Fail(e.Offset, "A DatePicker must be nested, not the root element.");
+                if (tabViewPage) Fail(e.Offset, "A DatePicker cannot be a direct TabView page.");
+                if (TryGetAttribute(e, "gubb-instance", out var pickerInstance)) Fail(pickerInstance.Offset, "A DatePicker cannot be an instance boundary.");
+                if (!TryGetAttribute(e, "selected-date", out var selectedDateAttribute)) Fail(e.Offset, "A DatePicker requires selected-date.");
                 if (!CompiledUiCodec.TryParseCanonicalDate(selectedDateAttribute!.Value, out DateOnly parsedDate))
-                    Fail(selectedDateAttribute!.Offset, "data-gubb-selected-date must use exact yyyy-MM-dd form and name a valid date.");
+                    Fail(selectedDateAttribute!.Offset, "selected-date must use exact yyyy-MM-dd form and name a valid date.");
                 selectedDate = parsedDate;
                 if (string.IsNullOrWhiteSpace(GetNullable(e, "id")))
                     Fail(e.Attributes.GetValueOrDefault("id")?.Offset ?? e.Offset, "A DatePicker requires a non-blank id.");
             }
             if (isCalendar)
             {
-                var marker = calendarAttribute!;
-                if (tag != "div" || marker.Value != "true") Fail(marker.Offset, "data-gubb-calendar is supported only on div elements and must be exactly \"true\".");
-                if (depth == 0 || tabViewPage || e.Attributes.ContainsKey("data-gubb-instance"))
-                    Fail(marker.Offset, "A Calendar must be nested and cannot be a direct TabView page or instance boundary.");
+                if (depth == 0 || tabViewPage || HasAttribute(e, "gubb-instance"))
+                    Fail(e.Offset, "A Calendar must be nested and cannot be a direct TabView page or instance boundary.");
                 if (string.IsNullOrWhiteSpace(GetNullable(e, "id")))
                     Fail(e.Attributes.GetValueOrDefault("id")?.Offset ?? e.Offset, "A Calendar requires a non-blank id.");
-                if (!e.Attributes.TryGetValue("data-gubb-calendar-model", out var modelAttribute))
-                    Fail(marker.Offset, "A Calendar requires data-gubb-calendar-model JSON.");
+                if (!TryGetAttribute(e, "model", out var modelAttribute))
+                    Fail(e.Offset, "A Calendar requires model JSON.");
                 try { calendarModel = CalendarCompiledModel.Parse(modelAttribute!.Value).ToCanonicalJson(); }
                 catch (InvalidDataException error) { Fail(modelAttribute!.Offset, error.Message); }
                 if (System.Text.Encoding.UTF8.GetByteCount(calendarModel!) > 1024 * 1024)
@@ -1639,35 +1851,32 @@ public static class HtmlUiCompiler
             }
             if (isTimePicker || isColourPicker)
             {
-                var marker = isTimePicker ? timePickerAttribute! : colourPickerAttribute!;
-                if (tag != "div" || marker.Value != "true")
-                    Fail(marker.Offset, $"{(isTimePicker ? "data-gubb-timepicker" : "data-gubb-colourpicker")} is supported only on div elements and must be exactly \"true\".");
-                if (depth == 0) Fail(marker.Offset, "A TimePicker or ColourPicker must be nested, not the root div.");
-                if (tabViewPage) Fail(marker.Offset, "A TimePicker or ColourPicker cannot be a direct TabView page.");
-                if (e.Attributes.TryGetValue("data-gubb-instance", out var pickerInstance))
+                if (depth == 0) Fail(e.Offset, "A TimePicker or ColourPicker must be nested, not the root element.");
+                if (tabViewPage) Fail(e.Offset, "A TimePicker or ColourPicker cannot be a direct TabView page.");
+                if (TryGetAttribute(e, "gubb-instance", out var pickerInstance))
                     Fail(pickerInstance.Offset, "A TimePicker or ColourPicker cannot be an instance boundary.");
                 if (isTimePicker)
                 {
-                    if (!e.Attributes.TryGetValue("data-gubb-selected-time", out var selectedTimeAttribute))
-                        Fail(marker.Offset, "A TimePicker requires data-gubb-selected-time.");
+                    if (!TryGetAttribute(e, "selected-time", out var selectedTimeAttribute))
+                        Fail(e.Offset, "A TimePicker requires selected-time.");
                     if (!CompiledUiCodec.TryParseCanonicalTime(selectedTimeAttribute!.Value, out TimeOnly parsedTime))
-                        Fail(selectedTimeAttribute!.Offset, "data-gubb-selected-time must use exact 24-hour HH:mm:ss form.");
+                        Fail(selectedTimeAttribute!.Offset, "selected-time must use exact 24-hour HH:mm:ss form.");
                     selectedTime = selectedTimeAttribute!.Value;
-                    if (e.Attributes.TryGetValue("data-gubb-time-precision", out Attribute? precisionAttribute))
+                    if (TryGetAttribute(e, "time-precision", out Attribute? precisionAttribute))
                     {
                         if (precisionAttribute.Value is not ("minutes" or "seconds"))
-                            Fail(precisionAttribute.Offset, "data-gubb-time-precision must be exactly \"minutes\" or \"seconds\".");
+                            Fail(precisionAttribute.Offset, "time-precision must be exactly \"minutes\" or \"seconds\".");
                         timePrecision = precisionAttribute.Value;
                         if (timePrecision == "minutes" && parsedTime.Second != 0)
-                            Fail(selectedTimeAttribute!.Offset, "A TimePicker with minutes precision requires zero seconds in data-gubb-selected-time.");
+                            Fail(selectedTimeAttribute!.Offset, "A TimePicker with minutes precision requires zero seconds in selected-time.");
                     }
                 }
                 else
                 {
-                    if (!e.Attributes.TryGetValue("data-gubb-selected-colour", out var selectedColourAttribute))
-                        Fail(marker.Offset, "A ColourPicker requires data-gubb-selected-colour.");
+                    if (!TryGetAttribute(e, "selected-colour", out var selectedColourAttribute))
+                        Fail(e.Offset, "A ColourPicker requires selected-colour.");
                     if (!RgbHexParser.TryParse(selectedColourAttribute!.Value, out RgbColor colour))
-                        Fail(selectedColourAttribute!.Offset, "data-gubb-selected-colour must be exactly #RRGGBB.");
+                        Fail(selectedColourAttribute!.Offset, "selected-colour must be exactly #RRGGBB.");
                     selectedColour = colour;
                 }
                 string? pickerId = GetNullable(e, "id");
@@ -1680,31 +1889,27 @@ public static class HtmlUiCompiler
             string? scrollBarOrientation = null;
             if (isScrollViewport || isScrollBar)
             {
-                var marker = isScrollViewport ? scrollViewportAttribute! : scrollBarAttribute!;
                 string kindName = isScrollViewport ? "ScrollViewport" : "ScrollBar";
-                if (tag != "div" || marker.Value != "true") Fail(marker.Offset, "ScrollViewport and ScrollBar markers are supported only on div elements and must be exactly \"true\".");
-                if (depth == 0 || tabViewPage || e.Attributes.ContainsKey("data-gubb-instance")) Fail(marker.Offset, $"A {kindName} must be nested and cannot be a direct TabView page or instance boundary.");
+                if (depth == 0 || tabViewPage || HasAttribute(e, "gubb-instance")) Fail(e.Offset, $"A {kindName} must be nested and cannot be a direct TabView page or instance boundary.");
                 if (string.IsNullOrWhiteSpace(GetNullable(e, "id"))) Fail(e.Attributes.GetValueOrDefault("id")?.Offset ?? e.Offset, $"A {kindName} requires a non-blank id.");
-                if (e.Attributes.Keys.Any(name => name.StartsWith("data-gubb-on-", StringComparison.Ordinal))) Fail(marker.Offset, $"A {kindName} does not support events.");
+                if (e.Attributes.Keys.Any(name => name.StartsWith("on-", StringComparison.Ordinal))) Fail(e.Offset, $"A {kindName} does not support events.");
                 if (isScrollBar)
                 {
-                    if (!e.Attributes.TryGetValue("data-gubb-viewport", out var targetAttribute) || string.IsNullOrWhiteSpace(targetAttribute.Value)) Fail(marker.Offset, "A ScrollBar requires a non-blank data-gubb-viewport id.");
-                    if (targetAttribute!.Value.Any(char.IsWhiteSpace) || targetAttribute.Value.StartsWith('#')) Fail(targetAttribute.Offset, "data-gubb-viewport must be a bare viewport id, not a selector.");
-                    if (!e.Attributes.TryGetValue("data-gubb-orientation", out var orientationAttribute) || orientationAttribute!.Value is not ("vertical" or "horizontal")) Fail(orientationAttribute?.Offset ?? marker.Offset, "A ScrollBar requires data-gubb-orientation exactly \"vertical\" or \"horizontal\".");
+                    if (!TryGetAttribute(e, "viewport", out var targetAttribute) || string.IsNullOrWhiteSpace(targetAttribute.Value)) Fail(e.Offset, "A ScrollBar requires a non-blank viewport id.");
+                    if (targetAttribute!.Value.Any(char.IsWhiteSpace) || targetAttribute.Value.StartsWith('#')) Fail(targetAttribute.Offset, "viewport must be a bare viewport id, not a selector.");
+                    if (!TryGetAttribute(e, "orientation", out var orientationAttribute) || orientationAttribute!.Value is not ("vertical" or "horizontal")) Fail(orientationAttribute?.Offset ?? e.Offset, "A ScrollBar requires orientation exactly \"vertical\" or \"horizontal\".");
                     scrollBarTarget = targetAttribute.Value; scrollBarOrientation = orientationAttribute!.Value;
                 }
             }
-            bool isToggleButton = HasExplicitKind("togglebutton", out var toggleButtonAttribute);
+            bool isToggleButton = kind == "togglebutton";
             bool? toggleButtonIsChecked = null;
-            if (isToggleButton && (tag != "button" || toggleButtonAttribute!.Value != "true"))
-                Fail(toggleButtonAttribute!.Offset, "data-gubb-togglebutton is supported only on button elements and must be exactly \"true\".");
             if (isToggleButton && depth == 0)
-                Fail(toggleButtonAttribute!.Offset, "A ToggleButton must be nested, not the root element.");
+                Fail(e.Offset, "A ToggleButton must be nested, not the root element.");
             if (isToggleButton && tabViewPage)
-                Fail(toggleButtonAttribute!.Offset, "A ToggleButton cannot be a direct TabView page.");
-            if (isToggleButton && e.Attributes.ContainsKey("data-gubb-instance"))
-                Fail(e.Attributes["data-gubb-instance"].Offset, "A ToggleButton cannot be an instance boundary.");
-            if (isToggleButton && e.Attributes.TryGetValue("data-gubb-is-checked", out var toggleCheckedAttribute))
+                Fail(e.Offset, "A ToggleButton cannot be a direct TabView page.");
+            if (isToggleButton && HasAttribute(e, "gubb-instance"))
+                Fail(GetAttribute(e, "gubb-instance").Offset, "A ToggleButton cannot be an instance boundary.");
+            if (isToggleButton && TryGetAttribute(e, "is-checked", out var toggleCheckedAttribute))
             {
                 toggleButtonIsChecked = toggleCheckedAttribute.Value switch
                 {
@@ -1713,91 +1918,74 @@ public static class HtmlUiCompiler
                     _ => null
                 };
                 if (toggleButtonIsChecked is null)
-                    Fail(toggleCheckedAttribute.Offset, "data-gubb-is-checked must be exactly \"true\" or \"false\".");
+                    Fail(toggleCheckedAttribute.Offset, "is-checked must be exactly \"true\" or \"false\".");
             }
             if (isScrollPanel)
             {
-                if (tag != "div" || scrollPanelAttribute!.Value != "true") Fail(scrollPanelAttribute!.Offset, "data-gubb-scrollpanel is supported only on div elements and must be exactly \"true\".");
-                if (depth == 0) Fail(scrollPanelAttribute!.Offset, "A ScrollPanel must be a nested div, not the root.");
-                if (tabViewPage || e.Attributes.ContainsKey("data-gubb-instance")) Fail(scrollPanelAttribute!.Offset, "A ScrollPanel cannot be a direct TabView page or an instance boundary.");
+                if (depth == 0) Fail(e.Offset, "A ScrollPanel must be nested, not the root element.");
+                if (tabViewPage || HasAttribute(e, "gubb-instance")) Fail(e.Offset, "A ScrollPanel cannot be a direct TabView page or an instance boundary.");
                 if (string.IsNullOrWhiteSpace(GetNullable(e, "id"))) Fail(e.Attributes.GetValueOrDefault("id")?.Offset ?? e.Offset, "A ScrollPanel requires a non-blank id.");
-                if (e.Attributes.TryGetValue("data-gubb-viewport-height", out var heightAttribute))
+                if (TryGetAttribute(e, "viewport-height", out var heightAttribute))
                 {
                     if (!double.TryParse(heightAttribute.Value, NumberStyles.Float, CultureInfo.InvariantCulture, out double height) || !double.IsFinite(height) || height <= 0)
-                        Fail(heightAttribute.Offset, "A ScrollPanel data-gubb-viewport-height must be a finite positive Number.");
+                        Fail(heightAttribute.Offset, "A ScrollPanel viewport-height must be a finite positive Number.");
                     scrollPanelHeight = height;
                 }
-                scrollPanelHorizontalScrollBar = ParseBooleanAttribute(e, "data-gubb-horizontal-scroll-bar") == true;
+                scrollPanelHorizontalScrollBar = ParseBooleanAttribute(e, "horizontal-scroll-bar") == true;
             }
-            if (isListView && (tag != "div" || listViewAttribute!.Value != "true"))
-                Fail(listViewAttribute!.Offset, "data-gubb-listview is supported only on div elements and must be exactly \"true\".");
             if (isListView && depth == 0)
-                Fail(listViewAttribute!.Offset, "A ListView must be a nested div, not the root.");
-            if (isListView && (tabViewPage || e.Attributes.ContainsKey("data-gubb-instance")))
-                Fail(listViewAttribute!.Offset, "A ListView cannot be a direct TabView page or an instance boundary.");
+                Fail(e.Offset, "A ListView must be nested, not the root element.");
+            if (isListView && (tabViewPage || HasAttribute(e, "gubb-instance")))
+                Fail(e.Offset, "A ListView cannot be a direct TabView page or an instance boundary.");
             if (isListView && string.IsNullOrWhiteSpace(GetNullable(e, "id")))
                 Fail(e.Attributes.GetValueOrDefault("id")?.Offset ?? e.Offset, "A ListView requires a non-blank id.");
-            if (isToolBar && (tag != "div" || toolBarAttribute!.Value != "true"))
-                Fail(toolBarAttribute!.Offset, "data-gubb-toolbar is supported only on div elements and must be exactly \"true\".");
             if (isToolBar && depth == 0)
-                Fail(toolBarAttribute!.Offset, "A ToolBar must be a nested div, not the root div.");
-            if (isToolBar && (tabViewPage || e.Attributes.ContainsKey("data-gubb-instance")))
-                Fail(toolBarAttribute!.Offset, "A ToolBar cannot be a direct TabView page or an instance boundary.");
+                Fail(e.Offset, "A ToolBar must be nested, not the root element.");
+            if (isToolBar && (tabViewPage || HasAttribute(e, "gubb-instance")))
+                Fail(e.Offset, "A ToolBar cannot be a direct TabView page or an instance boundary.");
             if (isToolBar && string.IsNullOrWhiteSpace(GetNullable(e, "id")))
                 Fail(e.Attributes.GetValueOrDefault("id")?.Offset ?? e.Offset, "A ToolBar requires a non-blank id.");
-            if (isLinkLabel && (tag != "span" || linkLabelAttribute!.Value != "true"))
-                Fail(linkLabelAttribute!.Offset, "data-gubb-linklabel is supported only on span elements and must be exactly \"true\".");
             if (isLinkLabel && depth == 0)
-                Fail(linkLabelAttribute!.Offset, "A LinkLabel must be a nested span, not the root.");
+                Fail(e.Offset, "A LinkLabel must be nested, not the root element.");
             if (isLinkLabel && tabViewPage)
-                Fail(linkLabelAttribute!.Offset, "A LinkLabel cannot be a direct TabView page.");
-            if (isLinkLabel && e.Attributes.ContainsKey("data-gubb-instance"))
-                Fail(e.Attributes["data-gubb-instance"].Offset, "A LinkLabel cannot be an instance boundary.");
+                Fail(e.Offset, "A LinkLabel cannot be a direct TabView page.");
+            if (isLinkLabel && HasAttribute(e, "gubb-instance"))
+                Fail(GetAttribute(e, "gubb-instance").Offset, "A LinkLabel cannot be an instance boundary.");
             if (isLinkLabel && string.IsNullOrWhiteSpace(GetNullable(e, "id")))
                 Fail(e.Attributes.GetValueOrDefault("id")?.Offset ?? e.Offset, "A LinkLabel requires a non-blank id.");
-            if (isColourField && (tag != "div" || colourFieldAttribute!.Value != "true"))
-                Fail(colourFieldAttribute!.Offset, "data-gubb-colourfield is supported only on div elements and must be exactly \"true\".");
             if (isColourField && depth == 0)
-                Fail(colourFieldAttribute!.Offset, "A ColourField must be a nested div, not the root div.");
-            if (isColourField && (tabViewPage || e.Attributes.ContainsKey("data-gubb-instance")))
-                Fail(colourFieldAttribute!.Offset, "A ColourField cannot be a direct TabView page or an instance boundary.");
+                Fail(e.Offset, "A ColourField must be nested, not the root element.");
+            if (isColourField && (tabViewPage || HasAttribute(e, "gubb-instance")))
+                Fail(e.Offset, "A ColourField cannot be a direct TabView page or an instance boundary.");
             if (isColourField && string.IsNullOrWhiteSpace(GetNullable(e, "id")))
                 Fail(e.Attributes.GetValueOrDefault("id")?.Offset ?? e.Offset, "A ColourField requires a non-blank id.");
-            if (isComboBox && (tag != "div" || comboBoxAttribute!.Value != "true"))
-                Fail(comboBoxAttribute!.Offset, "data-gubb-combobox is supported only on div elements and must be exactly \"true\".");
-            if (isComboBox && depth == 0) Fail(comboBoxAttribute!.Offset, "A ComboBox must be a nested div, not the root div.");
-            if (isComboBox && (tabViewPage || e.Attributes.ContainsKey("data-gubb-instance")))
-                Fail(comboBoxAttribute!.Offset, "A ComboBox cannot be a direct TabView page or an instance boundary.");
+            if (isComboBox && depth == 0) Fail(e.Offset, "A ComboBox must be nested, not the root element.");
+            if (isComboBox && (tabViewPage || HasAttribute(e, "gubb-instance")))
+                Fail(e.Offset, "A ComboBox cannot be a direct TabView page or an instance boundary.");
             if (isComboBox && string.IsNullOrWhiteSpace(GetNullable(e, "id")))
                 Fail(e.Attributes.GetValueOrDefault("id")?.Offset ?? e.Offset, "A ComboBox requires a non-blank id.");
-            if (isGroupBox && !isFieldsetGroupBox && (tag != "div" || groupBoxAttribute!.Value != "true"))
-                Fail(groupBoxAttribute!.Offset, "data-gubb-groupbox is supported only on div elements and must be exactly \"true\".");
             if (isGroupBox && depth == 0)
-                Fail(groupBoxAttribute?.Offset ?? e.Offset, "A GroupBox must be nested, not the root element.");
-            if (isGroupBox && (tabViewPage || e.Attributes.ContainsKey("data-gubb-instance")))
-                Fail(groupBoxAttribute?.Offset ?? e.Offset, "A GroupBox cannot be a direct TabView page or an instance boundary.");
+                Fail(e.Offset, "A GroupBox must be nested, not the root element.");
+            if (isGroupBox && (tabViewPage || HasAttribute(e, "gubb-instance")))
+                Fail(e.Offset, "A GroupBox cannot be a direct TabView page or an instance boundary.");
             if (isGroupBox && string.IsNullOrWhiteSpace(GetNullable(e, "id")))
                 Fail(e.Attributes.GetValueOrDefault("id")?.Offset ?? e.Offset, "A GroupBox requires a non-blank id.");
-            if (isGroupBox && e.Attributes.TryGetValue("data-gubb-caption", out var groupBoxCaptionAttribute) &&
+            if (isGroupBox && TryGetAttribute(e, "caption", out var groupBoxCaptionAttribute) &&
                 !GroupBox.IsValidCompiledCaption(groupBoxCaptionAttribute.Value))
                 Fail(groupBoxCaptionAttribute.Offset, "GroupBox caption must contain well-formed text without disallowed controls or mixed whitespace graphemes.");
             string? fieldsetCaption = null;
             if (isFieldsetGroupBox && e.Legend is { } legend)
             {
-                if (legend.Attributes.TryGetValue("data-gubb-filebrowser", out var fileBrowserMarker))
-                    Fail(fileBrowserMarker.Offset, "data-gubb-filebrowser is supported only on a div element.");
                 if (legend.Content.Any(part => part is not TextPart))
                     Fail(legend.Offset, "A GroupBox legend can contain plain text only.");
                 fieldsetCaption = string.Concat(legend.Content.OfType<TextPart>().Select(part => part.Value));
                 if (!GroupBox.IsValidCompiledCaption(fieldsetCaption))
                     Fail(legend.Offset, "GroupBox legend must contain well-formed text without disallowed controls or mixed whitespace graphemes.");
             }
-            if (expanderAttribute is not null && (tag != "div" || expanderAttribute.Value != "true"))
-                Fail(expanderAttribute.Offset, "data-gubb-expander is supported only on div elements and must be exactly \"true\".");
             if (isExpander && depth == 0)
-                Fail(expanderAttribute?.Offset ?? e.Offset, "An Expander must be nested.");
-            if (isExpander && (tabViewPage || e.Attributes.ContainsKey("data-gubb-instance")))
-                Fail(expanderAttribute?.Offset ?? e.Offset, "An Expander cannot be a direct TabView page or an instance boundary.");
+                Fail(e.Offset, "An Expander must be nested.");
+            if (isExpander && (tabViewPage || HasAttribute(e, "gubb-instance")))
+                Fail(e.Offset, "An Expander cannot be a direct TabView page or an instance boundary.");
             if (isExpander && string.IsNullOrWhiteSpace(GetNullable(e, "id")))
                 Fail(e.Attributes.GetValueOrDefault("id")?.Offset ?? e.Offset, "An Expander requires a non-blank id.");
             string? expanderCaption = null;
@@ -1805,11 +1993,6 @@ public static class HtmlUiCompiler
             if (isDetails)
             {
                 Element summary = e.Summary ?? throw Error(e.Offset, "A <details> requires one leading <summary>.");
-                if (summary.Attributes.TryGetValue("data-gubb-filebrowser", out var fileBrowserMarker))
-                    Fail(fileBrowserMarker.Offset, "data-gubb-filebrowser is supported only on a div element.");
-                if (summary.Content.OfType<Element>().Any() &&
-                    DescendantsAndAuxiliary(summary).FirstOrDefault(element => element.Attributes.ContainsKey("data-gubb-filebrowser")) is Element markedSummaryElement)
-                    Fail(markedSummaryElement.Attributes["data-gubb-filebrowser"].Offset, "A FileBrowser cannot be nested in details summary metadata.");
                 expanderCaption = string.Concat(summary.Content.OfType<TextPart>().Select(text => text.Value));
                 if (!GroupBox.IsValidCompiledCaption(expanderCaption))
                     Fail(summary.Offset, "Summary text must be well-formed without disallowed controls or mixed whitespace graphemes.");
@@ -1820,135 +2003,69 @@ public static class HtmlUiCompiler
             }
             else if (isExpander)
             {
-                if (e.Attributes.TryGetValue("data-gubb-caption", out var expanderCaptionAttribute))
+                if (TryGetAttribute(e, "caption", out var expanderCaptionAttribute))
                 {
                     expanderCaption = expanderCaptionAttribute.Value;
                     if (!GroupBox.IsValidCompiledCaption(expanderCaption))
                         Fail(expanderCaptionAttribute.Offset, "Expander caption must contain well-formed text without disallowed controls or mixed whitespace graphemes.");
                 }
-                expanderIsExpanded = ParseBooleanAttribute(e, "data-gubb-is-expanded");
+                expanderIsExpanded = ParseBooleanAttribute(e, "is-expanded");
             }
-            bool isSplitContainer = HasExplicitKind("splitcontainer", out var splitContainerAttribute);
-            if (isSplitContainer && (tag != "div" || splitContainerAttribute!.Value != "true"))
-                Fail(splitContainerAttribute!.Offset, "data-gubb-splitcontainer is supported only on div elements and must be exactly \"true\".");
+            bool isSplitContainer = kind == "splitcontainer";
             if (isSplitContainer && depth == 0)
-                Fail(splitContainerAttribute!.Offset, "A SplitContainer must be a nested div, not the root div.");
+                Fail(e.Offset, "A SplitContainer must be a nested div, not the root div.");
             if (isSplitContainer && tabViewPage)
-                Fail(splitContainerAttribute!.Offset, "A SplitContainer cannot be a direct TabView page.");
-            if (isSplitContainer && e.Attributes.ContainsKey("data-gubb-instance"))
-                Fail(e.Attributes["data-gubb-instance"].Offset, "A SplitContainer cannot also declare data-gubb-instance.");
+                Fail(e.Offset, "A SplitContainer cannot be a direct TabView page.");
+            if (isSplitContainer && HasAttribute(e, "gubb-instance"))
+                Fail(GetAttribute(e, "gubb-instance").Offset, "A SplitContainer cannot also declare gubb-instance.");
             if (isSplitContainer && string.IsNullOrWhiteSpace(GetNullable(e, "id")))
                 Fail(e.Attributes.GetValueOrDefault("id")?.Offset ?? e.Offset, "A SplitContainer requires a non-blank id.");
-            if (isSplitButton && (tag != "button" || splitButtonAttribute!.Value != "true"))
-                Fail(splitButtonAttribute!.Offset, "data-gubb-splitbutton is supported only on button elements and must be exactly \"true\".");
             if (isSplitButton && depth == 0)
-                Fail(splitButtonAttribute!.Offset, "A SplitButton must be a nested button, not the root element.");
-            if (isSplitButton && (tabViewPage || e.Attributes.ContainsKey("data-gubb-instance")))
-                Fail(splitButtonAttribute!.Offset, "A SplitButton cannot be a direct TabView page or an instance boundary.");
-            if (isNumericUpDown && (tag != "div" || numericUpDownAttribute!.Value != "true"))
-                Fail(numericUpDownAttribute!.Offset, "data-gubb-numericupdown is supported only on div elements and must be exactly \"true\".");
+                Fail(e.Offset, "A SplitButton must be nested, not the root element.");
+            if (isSplitButton && (tabViewPage || HasAttribute(e, "gubb-instance")))
+                Fail(e.Offset, "A SplitButton cannot be a direct TabView page or an instance boundary.");
             if (isNumericUpDown && depth == 0)
-                Fail(numericUpDownAttribute!.Offset, "A NumericUpDown must be a nested div, not the root div.");
-            if (isNumericUpDown && (tabViewPage || e.Attributes.ContainsKey("data-gubb-instance")))
-                Fail(numericUpDownAttribute!.Offset, "A NumericUpDown cannot be a direct TabView page or an instance boundary.");
+                Fail(e.Offset, "A NumericUpDown must be nested, not the root element.");
+            if (isNumericUpDown && (tabViewPage || HasAttribute(e, "gubb-instance")))
+                Fail(e.Offset, "A NumericUpDown cannot be a direct TabView page or an instance boundary.");
             if (isNumericUpDown && string.IsNullOrWhiteSpace(GetNullable(e, "id")))
                 Fail(e.Attributes.GetValueOrDefault("id")?.Offset ?? e.Offset, "A NumericUpDown requires a non-blank id.");
-            if (isRating && (tag != "div" || ratingAttribute!.Value != "true"))
-                Fail(ratingAttribute!.Offset, "data-gubb-rating is supported only on a div element and must be exactly \"true\".");
             if (isRating && depth == 0)
-                Fail(ratingAttribute!.Offset, "A Rating must be a nested div, not the root div.");
-            if (isRating && (tabViewPage || e.Attributes.ContainsKey("data-gubb-instance")))
-                Fail(ratingAttribute!.Offset, "A Rating cannot be a direct TabView page or an instance boundary.");
-            if (isTreeView && (tag != "div" || treeViewAttribute!.Value != "true"))
-                Fail(treeViewAttribute!.Offset, "data-gubb-treeview is supported only on div elements and must be exactly \"true\".");
+                Fail(e.Offset, "A Rating must be nested, not the root element.");
+            if (isRating && (tabViewPage || HasAttribute(e, "gubb-instance")))
+                Fail(e.Offset, "A Rating cannot be a direct TabView page or an instance boundary.");
             if (isTreeView && depth == 0)
-                Fail(treeViewAttribute!.Offset, "A TreeView must be a nested div, not the root div.");
+                Fail(e.Offset, "A TreeView must be nested, not the root element.");
             if (isTreeView && tabViewPage)
-                Fail(treeViewAttribute!.Offset, "A TreeView cannot be a direct TabView page.");
-            if (isTreeView && e.Attributes.ContainsKey("data-gubb-instance"))
-                Fail(e.Attributes["data-gubb-instance"].Offset, "A TreeView cannot also declare data-gubb-instance.");
-            if (isListBox && (tag != "ul" || listBoxAttribute!.Value != "true"))
-                Fail(listBoxAttribute!.Offset, "data-gubb-listbox is supported only on ul elements and must be exactly \"true\".");
+                Fail(e.Offset, "A TreeView cannot be a direct TabView page.");
+            if (isTreeView && HasAttribute(e, "gubb-instance"))
+                Fail(GetAttribute(e, "gubb-instance").Offset, "A TreeView cannot also declare gubb-instance.");
             if (isListBox && depth == 0)
-                Fail(listBoxAttribute!.Offset, "A ListBox must be a nested ul, not the root element.");
+                Fail(e.Offset, "A ListBox must be nested, not the root element.");
             if (isListBox && tabViewPage)
-                Fail(listBoxAttribute!.Offset, "A ListBox cannot be a direct TabView page.");
-            if (isListBox && e.Attributes.ContainsKey("data-gubb-instance"))
-                Fail(e.Attributes["data-gubb-instance"].Offset, "A ListBox cannot also declare data-gubb-instance.");
-            bool hasItemTemplate = e.Attributes.ContainsKey("data-gubb-item-template");
-            bool hasItemText = e.Attributes.ContainsKey("data-gubb-item-text");
-            if ((hasItemTemplate || hasItemText) && !isListBox)
-                FailAtAttribute(e, e.Attributes[hasItemTemplate ? "data-gubb-item-template" : "data-gubb-item-text"],
-                    "Item template attributes are supported only on a compiled ListBox.");
+                Fail(e.Offset, "A ListBox cannot be a direct TabView page.");
+            if (isListBox && HasAttribute(e, "gubb-instance"))
+                Fail(GetAttribute(e, "gubb-instance").Offset, "A ListBox cannot also declare gubb-instance.");
+            bool hasItemTemplate = isListBox && HasAttribute(e, "item-template");
             if (isListBox && string.IsNullOrWhiteSpace(GetNullable(e, "id")))
                 Fail(e.Attributes.GetValueOrDefault("id")?.Offset ?? e.Offset, "A ListBox requires a non-blank id.");
-            if (hasItemTemplate && e.Attributes["data-gubb-item-template"].Value.EndsWith(".gubb", StringComparison.OrdinalIgnoreCase))
+            if (hasItemTemplate && GetAttribute(e, "item-template").Value.EndsWith(".gubb", StringComparison.OrdinalIgnoreCase))
             {
                 if (!templateAssets.ContainsKey(e))
-                    templateAssets[e] = ResolveTemplateAsset(e, e.Attributes["data-gubb-item-template"]);
+                    templateAssets[e] = ResolveTemplateAsset(e, GetAttribute(e, "item-template"));
             }
-            if (tag == "div" && e.Attributes.TryGetValue("data-gubb-src", out Attribute? templateSource))
+            if (tag == "div" && TryGetAttribute(e, "gubb-src", out Attribute? templateSource))
             {
                 if (!templateAssets.ContainsKey(e))
                     templateAssets[e] = ResolveTemplateAsset(e, templateSource);
             }
-            bool isTabView = HasExplicitKind("tabview", out var tabViewAttribute);
-            if (isTabView && (tag != "div" || tabViewAttribute!.Value != "true"))
-                Fail(tabViewAttribute!.Offset, "data-gubb-tabview is supported only on div elements and must be exactly \"true\".");
+            bool isTabView = kind == "tabview";
             if (isTabView && depth == 0)
-                Fail(tabViewAttribute!.Offset, "A TabView must be a nested div, not the root div.");
-            if (isTabView && e.Attributes.ContainsKey("data-gubb-instance"))
-                Fail(e.Attributes["data-gubb-instance"].Offset, "A TabView cannot also declare data-gubb-instance.");
+                Fail(e.Offset, "A TabView must be nested, not the root element.");
+            if (isTabView && HasAttribute(e, "gubb-instance"))
+                Fail(GetAttribute(e, "gubb-instance").Offset, "A TabView cannot also declare gubb-instance.");
             if (isTabView && (string.IsNullOrWhiteSpace(GetNullable(e, "id"))))
                 Fail(e.Attributes.GetValueOrDefault("id")?.Offset ?? e.Offset, "A TabView requires a non-blank id.");
-            string kind = explicitKind?.Kind ?? (isFieldsetGroupBox ? "groupbox" : isDetails ? "expander" : tag switch { "img" => "image", "div" or "section" or "article" or "main" or "header" or "footer" or "nav" or "aside" or "blockquote" or "ul" or "ol" or "li" or "p" or "pre" or "code" or "span" or "br" or "hr" or "kbd" or "samp" or "dl" or "dt" or "dd" or "figure" or "figcaption" or "table" or "colgroup" or "col" or "thead" or "tbody" or "tfoot" or "tr" or "td" or "th" => "element", "label" or "h1" or "h2" or "h3" or "h4" or "h5" or "h6" => "label", "input" => rangeInput ? "slider" : buttonInput ? "button" : checkboxInput ? "checkbox" : radioInput ? "radiobutton" : "textbox", "textarea" => "textarea", "button" => "button", "progress" => "progress", "select" => "select", _ => throw Error(e.Offset, $"Unsupported element <{tag}>.") });
-            var allowed = isSplitButton ? new[] { "id", "class", "style", "data-gubb-splitbutton", "onclick", "data-gubb-on-click", "disabled", "tabindex", "autofocus" } : isComponent ? new[] { "id", "class", "style", "data-gubb-component" } : isFileBrowser ? new[] { "id", "class", "style", "data-gubb-filebrowser" } : (isPropertyGrid || isDataGrid || isRichTextView || isStatusBar) ? new[] { "id", "class", "style", isPropertyGrid ? "data-gubb-propertygrid" : isDataGrid ? "data-gubb-datagrid" : isRichTextView ? "data-gubb-richtextview" : "data-gubb-statusbar", (isPropertyGrid ? "data-gubb-propertygrid" : isDataGrid ? "data-gubb-datagrid" : isRichTextView ? "data-gubb-richtextview" : "data-gubb-statusbar") + "-model" } : isDomainUpDown ? new[] { "id", "class", "style", "data-gubb-domainupdown", "data-gubb-domainupdown-model" } : isBarChart ? new[] { "id", "class", "style", "data-gubb-barchart", "data-gubb-barchart-model" } : isColourField ? new[] { "id", "class", "style", "data-gubb-colourfield", "data-gubb-text" } : isScrollPanel ? new[] { "id", "class", "style", "data-gubb-scrollpanel", "data-gubb-viewport-height" } : isListView ? new[] { "id", "class", "style", "data-gubb-listview", "data-gubb-listview-model", "data-gubb-is-enabled", "data-gubb-is-tab-stop" } : isLinkLabel ? new[] { "id", "class", "style", "data-gubb-linklabel", "onclick", "data-gubb-on-click" } : isComboBox ? new[] { "id", "class", "style", "data-gubb-combobox", "data-gubb-text", "data-gubb-suggestions", "data-gubb-on-value-changed" } : isToolBar ? new[] { "id", "class", "style", "data-gubb-toolbar", "data-gubb-overflow" } : tag switch { "input" when rangeInput => new[] { "id", "class", "type", "value", "min", "max", "step", "style", "disabled", "tabindex" }, "input" when buttonInput => new[] { "id", "class", "type", "value", "onclick", "data-gubb-on-click", "style", "disabled", "tabindex", "data-gubb-default", "data-gubb-cancel" }, "input" when checkboxInput => new[] { "id", "class", "type", "checked", "style", "disabled", "tabindex" }, "input" when radioInput => new[] { "id", "class", "type", "data-gubb-group", "checked", "style", "disabled", "tabindex" }, "input" => new[] { "id", "class", "type", "value", "placeholder", "maxlength", "size", "data-gubb-on-text-changed", "style", "disabled", "readonly", "tabindex" }, "textarea" => new[] { "id", "class", "wrap", "placeholder", "maxlength", "style", "disabled", "readonly", "tabindex" }, "button" => new[] { "id", "class", "type", "onclick", "data-gubb-on-click", "style", "disabled", "tabindex", "data-gubb-default", "data-gubb-cancel" }, "progress" => new[] { "id", "class", "value", "max", "style", "data-gubb-is-enabled" }, "select" => new[] { "id", "class", "style", "disabled", "tabindex", "data-gubb-on-selection-changed" }, "div" when isSplitContainer => new[] { "id", "class", "style", "data-gubb-splitcontainer", "data-gubb-orientation", "data-gubb-collapsed-pane", "data-gubb-preferred-first-size", "data-gubb-first-pane-minimum", "data-gubb-second-pane-minimum", "data-gubb-divider-thickness" }, "ul" when isListBox => new[] { "id", "class", "style", "data-gubb-listbox", "data-gubb-selected-index", "data-gubb-is-enabled", "data-gubb-is-tab-stop" }, "div" when isTreeView => new[] { "id", "class", "style", "data-gubb-treeview", "data-gubb-selected-node", "data-gubb-is-enabled", "data-gubb-is-tab-stop" }, "div" when isNumericUpDown => new[] { "id", "class", "style", "data-gubb-numericupdown", "data-gubb-value", "data-gubb-minimum", "data-gubb-maximum", "data-gubb-increment", "data-gubb-is-enabled", "data-gubb-is-tab-stop", "data-gubb-on-value-changed" }, "div" when isTabView => new[] { "id", "class", "style", "data-gubb-tabview", "data-gubb-selected-index", "data-gubb-show-close-buttons", "data-gubb-allow-reordering" }, "div" when isExpander => new[] { "id", "class", "style", "data-gubb-expander", "data-gubb-caption", "data-gubb-is-expanded" }, "fieldset" when isFieldsetGroupBox => new[] { "id", "class", "style" }, "div" when isGroupBox => new[] { "id", "class", "style", "data-gubb-groupbox", "data-gubb-caption" }, "div" when tabViewPage => new[] { "id", "class", "style", "data-gubb-instance", "data-gubb-tab-title" }, "div" => new[] { "id", "class", "style", "data-gubb-instance" }, "label" => new[] { "id", "class", "style", "for", "data-gubb-is-enabled" }, "td" or "th" => new[] { "id", "class", "style", "colspan", "rowspan" }, "colgroup" or "col" => new[] { "id", "class", "style", "span" }, _ => new[] { "id", "class", "style" } };
-            if (isDataGrid) allowed = allowed.Concat(["data-gubb-row-key"]).ToArray();
-            if (tag == "select") allowed = allowed.Concat(["data-gubb-option-text", "data-gubb-option-value", "data-gubb-option-selector"]).ToArray();
-            if (isScrollPanel) allowed = [.. allowed, "data-gubb-horizontal-scroll-bar"];
-            if (isTemplate && depth == 0)
-                allowed = allowed.Append("data-gubb-template").ToArray();
-            if (isTemplate)
-                allowed = allowed.Concat(["data-gubb-property-value", "data-gubb-property-placeholder", "data-gubb-action-click"]).ToArray();
-            if (templateTextFields.ContainsKey(e))
-                allowed = allowed.Concat(["data-gubb-bind-text", "data-gubb-bind-mode"]).ToArray();
-            if (isListBox)
-                allowed = allowed.Concat(["data-gubb-item-template", "data-gubb-item-text", "data-gubb-check-boxes"]).ToArray();
-            if (tag == "div" && e.Attributes.ContainsKey("data-gubb-src"))
-                allowed = allowed.Concat(["data-gubb-src"]).ToArray();
-            if (isListBox || e.Attributes.ContainsKey("data-gubb-src"))
-                allowed = allowed.Concat(e.Attributes.Keys.Where(name => name.StartsWith("data-gubb-map-", StringComparison.Ordinal))).ToArray();
-            if (isSplitButton) allowed = allowed.Append("type").ToArray();
-            if (isComponent && componentParameters is not null)
-                allowed = allowed.Concat(e.Attributes.Keys.Where(name => name.StartsWith("data-gubb-param-", StringComparison.Ordinal))).ToArray();
-            if (isRating)
-                allowed = ["id", "class", "style", "data-gubb-rating", "data-gubb-value", "data-gubb-maximum", "data-gubb-is-enabled", "data-gubb-is-tab-stop", "autofocus"];
-            if (isRangeSlider)
-                allowed = ["id", "class", "style", "data-gubb-rangeslider", "data-gubb-minimum", "data-gubb-maximum", "data-gubb-lower-value", "data-gubb-upper-value", "data-gubb-is-enabled", "data-gubb-is-tab-stop", "data-gubb-on-selection-changed"];
-            if (checkboxInput)
-                allowed = allowed.Concat(["data-gubb-three-state", "data-gubb-indeterminate", "data-gubb-appearance"]).ToArray();
-            if (tag == "textarea") allowed = allowed.Concat(["data-gubb-on-text-changed", "data-gubb-highlight", "data-gubb-highlight-palette"]).ToArray();
-            if (isScrollViewport) allowed = ["id", "class", "style", "data-gubb-scrollviewport"];
-            if (isScrollBar) allowed = ["id", "class", "style", "data-gubb-scrollbar", "data-gubb-viewport", "data-gubb-orientation"];
-            if (isToggleButton) allowed = ["id", "class", "style", "data-gubb-togglebutton", "data-gubb-is-checked", "disabled", "tabindex"];
-            if (isTimePicker)
-            {
-                allowed = ["id", "class", "style", "data-gubb-timepicker", "data-gubb-selected-time", "data-gubb-picker-mode", "data-gubb-time-precision"];
-            }
-            if (isColourPicker)
-            {
-                allowed = ["id", "class", "style", "data-gubb-colourpicker", "data-gubb-selected-colour"];
-            }
-            if (isDatePicker)
-            {
-                allowed = ["id", "class", "style", "data-gubb-datepicker", "data-gubb-selected-date", "data-gubb-picker-mode"];
-            }
-            if (isCalendar)
-            {
-                allowed = ["id", "class", "style", "data-gubb-calendar", "data-gubb-calendar-model"];
-            }
-            if (isImage) allowed = ["id", "class", "style", "src"];
-            if (isDetails) allowed = ["id", "class", "style", "open"];
             bool authoredAutofocus = e.Attributes.TryGetValue("autofocus", out var autofocusAttribute);
             if (authoredAutofocus)
             {
@@ -1956,60 +2073,72 @@ public static class HtmlUiCompiler
                     Fail(autofocusAttribute.Offset, "autofocus must be bare, empty, or exactly \"autofocus\".");
                 if (kind is not ("textbox" or "textarea" or "button" or "splitbutton" or "checkbox" or "radiobutton" or "slider" or "rating" or "rangeslider" or "select" or "component"))
                     Fail(autofocusAttribute.Offset, $"autofocus is unsupported for control kind '{kind}'.");
-                allowed = allowed.Append("autofocus").ToArray();
                 if (++autofocusCount > 1) Fail(autofocusAttribute.Offset, "A form can have only one autofocus control.");
             }
-            bool? authoredDefaultButton = ParseBooleanAttribute(e, "data-gubb-default");
-            bool? authoredCancelButton = ParseBooleanAttribute(e, "data-gubb-cancel");
+            bool? authoredDefaultButton = ParseBooleanAttribute(e, "gubb-default");
+            bool? authoredCancelButton = ParseBooleanAttribute(e, "gubb-cancel");
             if (authoredDefaultButton == true || authoredCancelButton == true)
             {
                 if (kind != "button")
-                    Fail(e.Offset, "data-gubb-default and data-gubb-cancel are supported only on ordinary Button controls.");
+                    Fail(e.Offset, "gubb-default and gubb-cancel are supported only on ordinary Button controls.");
                 if (isTemplate)
                     Fail(e.Offset, "Form button roles cannot be declared in a reusable compiled template.");
                 if (authoredDefaultButton == true && ++defaultButtonCount > 1)
-                    Fail(e.Attributes["data-gubb-default"].Offset, "A form can have only one default button.");
+                    Fail(GetAttribute(e, "gubb-default").Offset, "A form can have only one default button.");
                 if (authoredCancelButton == true && ++cancelButtonCount > 1)
-                    Fail(e.Attributes["data-gubb-cancel"].Offset, "A form can have only one Cancel button.");
+                    Fail(GetAttribute(e, "gubb-cancel").Offset, "A form can have only one Cancel button.");
             }
-            if (authoredMenuElements.Contains(e))
+
+            // Menu elements have already been checked against their particular role.
+            if (!authoredMenuElements.Contains(e))
             {
-                if (authoredMenuBars.Contains(e)) allowed = allowed.Concat(["data-gubb-menubar", "role", "aria-label", "aria-labelledby"]).ToArray();
-                else if (authoredMenuHeaders.ContainsKey(e)) allowed = allowed.Concat(["type", "role", "aria-haspopup", "aria-expanded"]).ToArray();
-                else if (e.Name == "button") allowed = allowed.Concat(["type", "role", "aria-haspopup", "aria-expanded", "data-gubb-command"]).ToArray();
-                else if (e.Name == "ul") allowed = allowed.Concat(["role", "aria-label", "aria-labelledby", "hidden"]).ToArray();
-                else if (e.Name == "li") allowed = allowed.Concat(["role"]).ToArray();
+                foreach (var (name, attribute) in e.Attributes)
+                {
+                    if (name is "id" or "class" or "style" or "autofocus") continue;
+                    if (name.StartsWith("bind-", StringComparison.Ordinal)) continue;
+                    if (name == "gubb-model" && (depth == 0 || e.IsHtmlPartialPlacementRoot)) continue;
+                    if (name == "gubb-bind-model" && e.IsHtmlPartialPlacementRoot) continue;
+                    if (name == "gubb-item-template" && e.RepeatedCard is not null) continue;
+                    if (name == "gubb-tab-title" && tabViewPage) continue;
+                    if (isTemplate && depth == 0 && name == "gubb-template") continue;
+                    if (isTemplate && name is "gubb-property-value" or "gubb-property-placeholder" or "gubb-action-click")
+                        continue;
+                    if (name.StartsWith("gubb-map-", StringComparison.Ordinal) &&
+                        (isListBox || e.Attributes.ContainsKey("gubb-src"))) continue;
+
+                    if (isComponent)
+                    {
+                        if (name == "gubb-component" || name.StartsWith("gubb-param-", StringComparison.Ordinal) ||
+                            componentParameters?.ContainsKey(name) == true) continue;
+                    }
+                    else if (e.StockTag is not null
+                        ? HtmlControlSettings.Stock(kind).Contains(name)
+                        : HtmlControlSettings.Html(tag, integerInput ? "integer" : kind).Contains(name)) continue;
+
+                    FailAt(e, attribute.TokenOffset, $"Unsupported attribute '{name}' on <{e.StockTag?.Name ?? tag}>.");
+                }
             }
-            if (depth == 0) allowed = allowed.Append("data-gubb-model").ToArray();
-            if (e.IsHtmlPartialPlacementRoot) allowed = allowed.Concat(["data-gubb-model", "data-gubb-bind-model"]).ToArray();
-            allowed = allowed.Concat(e.Attributes.Keys.Where(name => HtmlBindingPlan.TryGetBindingSlot(name, out _) || HtmlBindingPlan.IsBindingModeAttribute(name) || name == "data-gubb-bind-mode")).ToArray();
-            foreach (var (name, value) in e.Attributes)
-            {
-                if (name.StartsWith("data-gubb-bind-", StringComparison.Ordinal) && name is not ("data-gubb-bind-model" or "data-gubb-bind-mode") &&
-                    !HtmlBindingPlan.TryGetBindingSlot(name, out _) && !HtmlBindingPlan.IsBindingModeAttribute(name))
-                    Fail(value.Offset, $"Unsupported binding attribute '{name}'.");
-                if (!allowed.Contains(name, StringComparer.OrdinalIgnoreCase)) Fail(value.Offset, $"Unsupported attribute '{name}' on <{tag}>.");
-            }
+
             if (authoredMenuElements.Contains(e) && e.Name == "ul" && !authoredMenuBars.Contains(e) &&
                 (e.Attributes.ContainsKey("id") || e.Attributes.ContainsKey("class") || e.Attributes.ContainsKey("style")))
                 Fail(e.Offset, "Authored menu popups do not accept IDs, classes or CSS.");
             if (tabViewPage)
             {
-                if (!e.Attributes.TryGetValue("data-gubb-tab-title", out var titleAttribute))
-                    Fail(e.Offset, "A direct TabView page div requires a non-blank data-gubb-tab-title.");
+                if (!TryGetAttribute(e, "gubb-tab-title", out var titleAttribute))
+                    Fail(e.Offset, "A direct TabView page div requires a non-blank gubb-tab-title.");
                 if (string.IsNullOrWhiteSpace(titleAttribute!.Value))
-                    Fail(titleAttribute.Offset, "A direct TabView page div requires a non-blank data-gubb-tab-title.");
+                    Fail(titleAttribute.Offset, "A direct TabView page div requires a non-blank gubb-tab-title.");
             }
             string[] tabViewTitles = [];
             int selectedTabViewIndex = 0;
             if (isTabView)
             {
-                if (e.Attributes.TryGetValue("data-gubb-selected-index", out var selectedAttribute))
+                if (TryGetAttribute(e, "selected-index", out var selectedAttribute))
                 {
                     string value = selectedAttribute.Value;
                     if (value.Length == 0 || value.Any(character => character is < '0' or > '9') ||
                         !int.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out selectedTabViewIndex))
-                        Fail(selectedAttribute.Offset, "data-gubb-selected-index must be a non-negative decimal Int32 value.");
+                        Fail(selectedAttribute.Offset, "selected-index must be a non-negative decimal Int32 value.");
                 }
                 var directText = e.Content.OfType<TextPart>().Where(text => !IsHtmlWhitespaceOnly(text.Value)).ToArray();
                 if (directText.Length != 0) Fail(directText[0].Offset, "A TabView accepts only direct page div elements and ASCII formatting whitespace.");
@@ -2017,33 +2146,33 @@ public static class HtmlUiCompiler
                 foreach (var page in pages)
                 {
                     if (page.Name != "div") Fail(page.Offset, "A TabView accepts only direct page div elements.");
-                    if (page.Attributes.TryGetValue("data-gubb-tabview", out var nestedTabViewAttribute))
-                        Fail(nestedTabViewAttribute.Offset, "A TabView page must be an ordinary div; place nested TabViews inside its body.");
-                    if (!page.Attributes.TryGetValue("data-gubb-tab-title", out var title))
-                        Fail(page.Offset, "A direct TabView page div requires a non-blank data-gubb-tab-title.");
+                    if (page.StockTag is not null)
+                        Fail(page.Offset, "A TabView page must be an ordinary div; place nested TabViews inside its body.");
+                    if (!TryGetAttribute(page, "gubb-tab-title", out var title))
+                        Fail(page.Offset, "A direct TabView page div requires a non-blank gubb-tab-title.");
                     if (string.IsNullOrWhiteSpace(title!.Value))
-                        Fail(title.Offset, "A direct TabView page div requires a non-blank data-gubb-tab-title.");
+                        Fail(title.Offset, "A direct TabView page div requires a non-blank gubb-tab-title.");
                 }
-                if (e.Attributes.ContainsKey("data-gubb-selected-index") && selectedTabViewIndex >= pages.Length)
-                    Fail(e.Attributes.GetValueOrDefault("data-gubb-selected-index")?.Offset ?? e.Offset, "data-gubb-selected-index must identify an existing TabView page.");
-                tabViewTitles = pages.Select(page => page.Attributes["data-gubb-tab-title"].Value).ToArray();
+                if (HasAttribute(e, "selected-index") && selectedTabViewIndex >= pages.Length)
+                    Fail(e.Attributes.GetValueOrDefault("selected-index")?.Offset ?? e.Offset, "selected-index must identify an existing TabView page.");
+                tabViewTitles = pages.Select(page => GetAttribute(page, "gubb-tab-title").Value).ToArray();
             }
             decimal numericValue = 0m, numericMinimum = 0m, numericMaximum = 100m, numericIncrement = 1m;
             bool? numericIsEnabled = null, numericIsTabStop = null;
             bool? treeViewIsEnabled = null, treeViewIsTabStop = null;
             bool? progressIsEnabled = null, labelIsEnabled = null;
-            if (tag == "progress") progressIsEnabled = ParseBooleanAttribute(e, "data-gubb-is-enabled");
-            if (tag == "label") labelIsEnabled = ParseBooleanAttribute(e, "data-gubb-is-enabled");
-            bool? ratingIsEnabled = isRating ? ParseBooleanAttribute(e, "data-gubb-is-enabled") : null;
-            bool? ratingIsTabStop = isRating ? ParseBooleanAttribute(e, "data-gubb-is-tab-stop") : null;
+            if (tag == "progress") progressIsEnabled = ParseBooleanAttribute(e, "gubb-is-enabled");
+            if (tag == "label") labelIsEnabled = ParseBooleanAttribute(e, "gubb-is-enabled");
+            bool? ratingIsEnabled = isRating ? ParseBooleanAttribute(e, "is-enabled") : null;
+            bool? ratingIsTabStop = isRating ? ParseBooleanAttribute(e, "is-tab-stop") : null;
             if (isNumericUpDown)
             {
-                numericValue = ParseNumericAttribute(e, "data-gubb-value", 0m);
-                numericMinimum = ParseNumericAttribute(e, "data-gubb-minimum", 0m);
-                numericMaximum = ParseNumericAttribute(e, "data-gubb-maximum", 100m);
-                numericIncrement = ParseNumericAttribute(e, "data-gubb-increment", 1m);
-                numericIsEnabled = ParseBooleanAttribute(e, "data-gubb-is-enabled");
-                numericIsTabStop = ParseBooleanAttribute(e, "data-gubb-is-tab-stop");
+                numericValue = ParseNumericAttribute(e, "value", 0m);
+                numericMinimum = ParseNumericAttribute(e, "minimum", 0m);
+                numericMaximum = ParseNumericAttribute(e, "maximum", 100m);
+                numericIncrement = ParseNumericAttribute(e, "increment", 1m);
+                numericIsEnabled = ParseBooleanAttribute(e, "is-enabled");
+                numericIsTabStop = ParseBooleanAttribute(e, "is-tab-stop");
                 if (numericMinimum > numericMaximum || numericValue < numericMinimum || numericValue > numericMaximum || numericIncrement <= 0)
                     Fail(e.Offset, "NumericUpDown bounds must be ordered, value must be in range, and increment must be positive.");
             }
@@ -2052,32 +2181,32 @@ public static class HtmlUiCompiler
             double? splitPreferredFirstSize = null, splitFirstMinimum = null, splitSecondMinimum = null, splitDividerThickness = null;
             if (isSplitContainer)
             {
-                if (e.Attributes.TryGetValue("data-gubb-orientation", out var orientationAttribute))
+                if (TryGetAttribute(e, "orientation", out var orientationAttribute))
                 {
                     splitOrientation = orientationAttribute.Value;
                     if (splitOrientation is not ("left-right" or "top-bottom"))
-                        Fail(orientationAttribute.Offset, "data-gubb-orientation must be exactly \"left-right\" or \"top-bottom\".");
+                        Fail(orientationAttribute.Offset, "orientation must be exactly \"left-right\" or \"top-bottom\".");
                 }
-                splitPreferredFirstSize = ParseSplitNumber(e, "data-gubb-preferred-first-size", positive: false);
-                splitFirstMinimum = ParseSplitNumber(e, "data-gubb-first-pane-minimum", positive: false);
-                splitSecondMinimum = ParseSplitNumber(e, "data-gubb-second-pane-minimum", positive: false);
-                splitDividerThickness = ParseSplitNumber(e, "data-gubb-divider-thickness", positive: true);
-                if (e.Attributes.TryGetValue("data-gubb-collapsed-pane", out var collapsedPaneAttribute))
+                splitPreferredFirstSize = ParseSplitNumber(e, "preferred-first-size", positive: false);
+                splitFirstMinimum = ParseSplitNumber(e, "first-pane-minimum", positive: false);
+                splitSecondMinimum = ParseSplitNumber(e, "second-pane-minimum", positive: false);
+                splitDividerThickness = ParseSplitNumber(e, "divider-thickness", positive: true);
+                if (TryGetAttribute(e, "collapsed-pane", out var collapsedPaneAttribute))
                 {
                     splitCollapsedPane = collapsedPaneAttribute.Value;
                     if (splitCollapsedPane is not ("none" or "first" or "second"))
-                        Fail(collapsedPaneAttribute.Offset, "data-gubb-collapsed-pane must be exactly \"none\", \"first\", or \"second\".");
+                        Fail(collapsedPaneAttribute.Offset, "collapsed-pane must be exactly \"none\", \"first\", or \"second\".");
                 }
                 var directText = e.Content.OfType<TextPart>().Where(text => !IsHtmlWhitespaceOnly(text.Value)).ToArray();
                 if (directText.Length != 0) Fail(directText[0].Offset, "A SplitContainer accepts only two direct div panes and ASCII formatting whitespace.");
                 var panes = e.Content.OfType<Element>().ToArray();
-                if (panes.Length != 2 || panes.Any(pane => pane.Name != "div"))
+                if (panes.Length != 2 || panes.Any(pane => pane.Name != "div" || pane.StockTag is not null))
                     Fail(e.Offset, "A SplitContainer requires exactly two direct ordinary div panes.");
             }
             if (isTreeView)
             {
-                treeViewIsEnabled = ParseBooleanAttribute(e, "data-gubb-is-enabled");
-                treeViewIsTabStop = ParseBooleanAttribute(e, "data-gubb-is-tab-stop");
+                treeViewIsEnabled = ParseBooleanAttribute(e, "is-enabled");
+                treeViewIsTabStop = ParseBooleanAttribute(e, "is-tab-stop");
             }
             bool textareaSoftWrap = false;
             if (tag == "textarea")
@@ -2088,18 +2217,18 @@ public static class HtmlUiCompiler
                     else if (!EqualsAsciiIgnoreCase(wrapAttribute.Value, "off"))
                         Fail(wrapAttribute.Offset, "textarea wrap must be \"soft\" or \"off\".");
                 }
-                if (e.Attributes.TryGetValue("data-gubb-highlight", out var highlightAttribute) && highlightAttribute.Value is not ("csharp" or "html" or "css"))
-                    Fail(highlightAttribute.Offset, "data-gubb-highlight must be exactly \"csharp\", \"html\", or \"css\".");
-                if (e.Attributes.TryGetValue("data-gubb-highlight-palette", out var highlightPaletteAttribute))
+                if (TryGetAttribute(e, "gubb-highlight", out var highlightAttribute) && highlightAttribute.Value is not ("csharp" or "html" or "css"))
+                    Fail(highlightAttribute.Offset, "gubb-highlight must be exactly \"csharp\", \"html\", or \"css\".");
+                if (TryGetAttribute(e, "gubb-highlight-palette", out var highlightPaletteAttribute))
                 {
-                    if (!e.Attributes.ContainsKey("data-gubb-highlight"))
-                        Fail(highlightPaletteAttribute.Offset, "data-gubb-highlight-palette requires data-gubb-highlight.");
+                    if (!HasAttribute(e, "gubb-highlight"))
+                        Fail(highlightPaletteAttribute.Offset, "gubb-highlight-palette requires gubb-highlight.");
                     if (highlightPaletteAttribute.Value is not ("theme" or "light" or "dark"))
-                        Fail(highlightPaletteAttribute.Offset, "data-gubb-highlight-palette must be exactly \"theme\", \"light\", or \"dark\".");
+                        Fail(highlightPaletteAttribute.Offset, "gubb-highlight-palette must be exactly \"theme\", \"light\", or \"dark\".");
                 }
             }
-            if (tag == "input" && !rangeInput && !buttonInput && !checkboxInput && !radioInput && !passwordInput && !inputType.Equals("text", StringComparison.OrdinalIgnoreCase))
-                Fail(e.Attributes["type"].Offset, "Only input type=text, type=password, type=range, type=button, type=checkbox, or type=radio is supported.");
+            if (kind == "textbox" && !passwordInput && !integerInput && !InputType(e).Equals("text", StringComparison.OrdinalIgnoreCase))
+                Fail(e.Attributes["type"].Offset, "Only input type=text, type=password, type=number, type=range, type=button, type=checkbox, or type=radio is supported.");
             bool isDisabled = e.Attributes.TryGetValue("disabled", out var disabledAttribute);
             if (isDisabled && disabledAttribute!.Value.Length != 0 && !EqualsAsciiIgnoreCase(disabledAttribute.Value, "disabled"))
                 Fail(disabledAttribute.Offset, "disabled must be bare, empty, or exactly \"disabled\".");
@@ -2110,19 +2239,19 @@ public static class HtmlUiCompiler
                 if (checkedAttribute.Value.Length != 0 && !EqualsAsciiIgnoreCase(checkedAttribute.Value, "checked"))
                     Fail(checkedAttribute.Offset, "checked must be bare, empty, or exactly \"checked\".");
             }
-            bool checkBoxThreeState = checkboxInput && ParseBooleanAttribute(e, "data-gubb-three-state") == true;
-            bool checkBoxIndeterminate = checkboxInput && ParseBooleanAttribute(e, "data-gubb-indeterminate") == true;
+            bool checkBoxThreeState = checkboxInput && ParseBooleanAttribute(e, "gubb-three-state") == true;
+            bool checkBoxIndeterminate = checkboxInput && ParseBooleanAttribute(e, "gubb-indeterminate") == true;
             bool checkBoxSwitch = false;
-            if (checkboxInput && e.Attributes.TryGetValue("data-gubb-appearance", out Attribute? checkBoxAppearanceAttribute))
+            if (checkboxInput && TryGetAttribute(e, "gubb-appearance", out Attribute? checkBoxAppearanceAttribute))
             {
                 if (checkBoxAppearanceAttribute.Value != "switch")
-                    Fail(checkBoxAppearanceAttribute.Offset, "data-gubb-appearance must be exactly \"switch\" when used on a checkbox.");
+                    Fail(checkBoxAppearanceAttribute.Offset, "gubb-appearance must be exactly \"switch\" when used on a checkbox.");
                 checkBoxSwitch = true;
             }
             if (checkBoxIndeterminate && !checkBoxThreeState)
-                Fail(e.Attributes["data-gubb-indeterminate"].Offset, "data-gubb-indeterminate=true requires data-gubb-three-state=true.");
+                Fail(GetAttribute(e, "gubb-indeterminate").Offset, "gubb-indeterminate=true requires gubb-three-state=true.");
             if (checkBoxIndeterminate && isChecked)
-                Fail(e.Attributes["data-gubb-indeterminate"].Offset, "An indeterminate checkbox cannot also use checked.");
+                Fail(GetAttribute(e, "gubb-indeterminate").Offset, "An indeterminate checkbox cannot also use checked.");
             bool isReadOnly = e.Attributes.TryGetValue("readonly", out var readOnlyAttribute);
             if (isReadOnly && readOnlyAttribute!.Value.Length != 0 && !EqualsAsciiIgnoreCase(readOnlyAttribute.Value, "readonly"))
                 Fail(readOnlyAttribute.Offset, "readonly must be bare, empty, or exactly \"readonly\".");
@@ -2168,13 +2297,13 @@ public static class HtmlUiCompiler
             bool hasRatingValue = false, hasRatingMaximum = false;
             if (isRating)
             {
-                if (e.Attributes.TryGetValue("data-gubb-maximum", out var ratingMaximumAttribute))
+                if (TryGetAttribute(e, "maximum", out var ratingMaximumAttribute))
                 {
                     if (!int.TryParse(ratingMaximumAttribute.Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out ratingMaximum) || ratingMaximum <= 0)
                         Fail(ratingMaximumAttribute.Offset, "Rating maximum must be a positive integral Int32 value.");
                     hasRatingMaximum = true;
                 }
-                if (e.Attributes.TryGetValue("data-gubb-value", out var ratingValueAttribute))
+                if (TryGetAttribute(e, "value", out var ratingValueAttribute))
                 {
                     if (!int.TryParse(ratingValueAttribute.Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out ratingValue))
                         Fail(ratingValueAttribute.Offset, "Rating value must be an integral Int32 value.");
@@ -2219,15 +2348,15 @@ public static class HtmlUiCompiler
                         Fail(attribute.Offset, $"{name} must be an integral Int32 value.");
                     return value;
                 }
-                rangeSliderMinimum = ReadRangeValue("data-gubb-minimum", 0);
-                rangeSliderMaximum = ReadRangeValue("data-gubb-maximum", 100);
-                rangeSliderLower = ReadRangeValue("data-gubb-lower-value", rangeSliderMinimum);
-                rangeSliderUpper = ReadRangeValue("data-gubb-upper-value", rangeSliderMaximum);
+                rangeSliderMinimum = ReadRangeValue("minimum", 0);
+                rangeSliderMaximum = ReadRangeValue("maximum", 100);
+                rangeSliderLower = ReadRangeValue("lower-value", rangeSliderMinimum);
+                rangeSliderUpper = ReadRangeValue("upper-value", rangeSliderMaximum);
                 if (rangeSliderMinimum > rangeSliderMaximum)
-                    Fail(e.Attributes.GetValueOrDefault("data-gubb-maximum")?.Offset ?? rangeSliderAttribute!.Offset,
+                    Fail(e.Attributes.GetValueOrDefault("maximum")?.Offset ?? e.Offset,
                         "RangeSlider minimum must not exceed maximum.");
                 if (rangeSliderLower > rangeSliderUpper)
-                    Fail(e.Attributes.GetValueOrDefault("data-gubb-upper-value")?.Offset ?? e.Offset,
+                    Fail(e.Attributes.GetValueOrDefault("upper-value")?.Offset ?? e.Offset,
                         "RangeSlider lower value must not exceed upper value.");
                 rangeSliderLower = Math.Clamp(rangeSliderLower, rangeSliderMinimum, rangeSliderMaximum);
                 rangeSliderUpper = Math.Clamp(rangeSliderUpper, rangeSliderMinimum, rangeSliderMaximum);
@@ -2253,24 +2382,24 @@ public static class HtmlUiCompiler
             if (isComboBox)
             {
                 comboBoxItems = ParseComboBoxItems(e);
-                comboBoxText = e.Attributes.GetValueOrDefault("data-gubb-text")?.Value ?? "";
-                comboBoxSuggestionsEnabled = ParseBooleanAttribute(e, "data-gubb-suggestions") ?? false;
-                if (!IsValidTextBoxText(comboBoxText)) Fail(e.Attributes.GetValueOrDefault("data-gubb-text")?.Offset ?? e.Offset, "data-gubb-text must be well-formed single-line text without control characters or Unicode line separators.");
+                comboBoxText = e.Attributes.GetValueOrDefault("text")?.Value ?? "";
+                comboBoxSuggestionsEnabled = ParseBooleanAttribute(e, "suggestions") ?? false;
+                if (!IsValidTextBoxText(comboBoxText)) Fail(e.Attributes.GetValueOrDefault("text")?.Offset ?? e.Offset, "text must be well-formed single-line text without control characters or Unicode line separators.");
             }
             if (tag == "select")
             {
                 if (e.Attributes.ContainsKey("multiple")) Fail(e.Attributes["multiple"].Offset, "DropDownList does not support multiple selection.");
                 if (e.Attributes.ContainsKey("size")) Fail(e.Attributes["size"].Offset, "DropDownList does not support listbox size.");
-                if (e.Attributes.ContainsKey("data-gubb-bind-items"))
+                if (e.Binding("items") is not null)
                     dropDownOptions = [];
                 else
                     dropDownOptions = ParseDropDownOptions(e);
             }
             bool instanceBoundary = false;
-            if (e.Attributes.TryGetValue("data-gubb-instance", out var boundaryAttribute))
+            if (TryGetAttribute(e, "gubb-instance", out var boundaryAttribute))
             {
-                if (tag != "div") Fail(boundaryAttribute.Offset, "data-gubb-instance is supported only on nested div elements.");
-                if (boundaryAttribute.Value != "true") Fail(boundaryAttribute.Offset, "data-gubb-instance must be exactly \"true\".");
+                if (tag != "div") Fail(boundaryAttribute.Offset, "gubb-instance is supported only on nested div elements.");
+                if (boundaryAttribute.Value != "true") Fail(boundaryAttribute.Offset, "gubb-instance must be exactly \"true\".");
                 if (depth == 0) Fail(boundaryAttribute.Offset, "The root div already establishes the UI instance scope.");
                 instanceBoundary = true;
             }
@@ -2340,10 +2469,26 @@ public static class HtmlUiCompiler
             nodeSourceOffsets.Add((e.Offset, activeSource, activeFile, activeIncludeSite));
             if (partialNodeSources is not null && e.PartialPlacement is { } placement)
                 partialNodeSources.Add((index, e.Offset, activeFile, placement, e.IsHtmlPartialPlacementRoot));
-            var properties = new List<CompiledPropertyValue>(); var content = new List<CompiledContent>(); var events = new List<CompiledEventBinding>();
+            var properties = new List<CompiledPropertyValue>();
+            if (e.RepeatedCard is { } card)
+                properties.Add(new("card-resource", CompiledValue.From(card.ResourceName)));
+            else if (e.CardChoices is not null)
+                properties.Add(new("card-selector", CompiledValue.From(true)));
+            var content = new List<CompiledContent>();
+            var events = new List<CompiledEventBinding>();
             if (isComponent) properties.Add(new("component-key", CompiledValue.From(componentKeyValue)));
             if (componentParameters is { Count: > 0 })
-                properties.Add(new("component-parameters", CompiledValue.From(CompiledComponentParameters.Serialize(componentParameters))));
+            {
+                try
+                {
+                    string values = CompiledComponentParameters.Serialize(componentParameters);
+                    properties.Add(new("component-parameters", CompiledValue.From(values)));
+                }
+                catch (Exception error) when (error is ArgumentException or InvalidDataException)
+                {
+                    FailAtAttribute(e, componentAttribute!, error.Message);
+                }
+            }
             if (authoredAutofocus) properties.Add(new("autofocus", CompiledValue.From("autofocus")));
             if (authoredDefaultButton == true) properties.Add(new("default-button", CompiledValue.From(true)));
             if (authoredCancelButton == true) properties.Add(new("cancel-button", CompiledValue.From(true)));
@@ -2367,7 +2512,7 @@ public static class HtmlUiCompiler
                 properties.Add(new("overflow-enabled", CompiledValue.From(overflowEnabled)));
             if (isFieldsetGroupBox && e.Legend is not null)
                 properties.Add(new("caption", CompiledValue.From(fieldsetCaption!)));
-            else if (isGroupBox && e.Attributes.TryGetValue("data-gubb-caption", out var captionAttribute))
+            else if (isGroupBox && TryGetAttribute(e, "caption", out var captionAttribute))
                 properties.Add(new("caption", CompiledValue.From(captionAttribute.Value)));
             if (expanderCaption is not null)
                 properties.Add(new("caption", CompiledValue.From(expanderCaption)));
@@ -2416,11 +2561,11 @@ public static class HtmlUiCompiler
             if (isTabView)
             {
                 properties.Add(new("page-titles", CompiledValue.From(JsonSerializer.Serialize(tabViewTitles))));
-                if (e.Attributes.ContainsKey("data-gubb-selected-index"))
+                if (HasAttribute(e, "selected-index"))
                     properties.Add(new("selected-index", CompiledValue.From((double)selectedTabViewIndex)));
-                if (ParseBooleanAttribute(e, "data-gubb-show-close-buttons") is bool showCloseButtons)
+                if (ParseBooleanAttribute(e, "show-close-buttons") is bool showCloseButtons)
                     properties.Add(new("show-close-buttons", CompiledValue.From(showCloseButtons)));
-                if (ParseBooleanAttribute(e, "data-gubb-allow-reordering") is bool allowReordering)
+                if (ParseBooleanAttribute(e, "allow-reordering") is bool allowReordering)
                     properties.Add(new("allow-reordering", CompiledValue.From(allowReordering)));
             }
             if (dropDownOptions is not null)
@@ -2449,49 +2594,49 @@ public static class HtmlUiCompiler
                 if (System.Text.Encoding.UTF8.GetByteCount(model) > 1024 * 1024)
                     Fail(e.Offset, "ListBox model exceeds the compiled String byte limit.");
                 properties.Add(new("model", CompiledValue.From(model)));
-                if (e.Attributes.TryGetValue("data-gubb-item-template", out Attribute? templateKey))
+                if (TryGetAttribute(e, "item-template", out Attribute? templateKey))
                 {
                     string key = templateAssets.TryGetValue(e, out var asset) ? asset.ResourceName : templateKey.Value;
                     properties.Add(new(templateAssets.ContainsKey(e) ? "item-template-resource" : "item-template", CompiledValue.From(key)));
-                    properties.Add(new("item-text", CompiledValue.From(e.Attributes["data-gubb-item-text"].Value)));
-                    if (ParseBooleanAttribute(e, "data-gubb-check-boxes") is bool checkBoxes)
+                    properties.Add(new("item-text", CompiledValue.From(GetAttribute(e, "item-text").Value)));
+                    if (ParseBooleanAttribute(e, "check-boxes") is bool checkBoxes)
                         properties.Add(new("check-boxes", CompiledValue.From(checkBoxes)));
                 }
-                if (ParseBooleanAttribute(e, "data-gubb-is-enabled") is bool listBoxIsEnabled)
+                if (ParseBooleanAttribute(e, "is-enabled") is bool listBoxIsEnabled)
                     properties.Add(new("is-enabled", CompiledValue.From(listBoxIsEnabled)));
-                if (ParseBooleanAttribute(e, "data-gubb-is-tab-stop") is bool listBoxIsTabStop)
+                if (ParseBooleanAttribute(e, "is-tab-stop") is bool listBoxIsTabStop)
                     properties.Add(new("is-tab-stop", CompiledValue.From(listBoxIsTabStop)));
             }
             if (listViewModel is not null)
             {
                 string model = listViewModel.ToCanonicalJson();
                 if (System.Text.Encoding.UTF8.GetByteCount(model) > 1024 * 1024)
-                    Fail(e.Attributes["data-gubb-listview-model"].Offset, "ListView model exceeds the compiled String byte limit.");
+                    Fail(GetAttribute(e, "model").Offset, "ListView model exceeds the compiled String byte limit.");
                 properties.Add(new("model", CompiledValue.From(model)));
-                if (ParseBooleanAttribute(e, "data-gubb-is-enabled") is bool enabled)
+                if (ParseBooleanAttribute(e, "is-enabled") is bool enabled)
                     properties.Add(new("is-enabled", CompiledValue.From(enabled)));
-                if (ParseBooleanAttribute(e, "data-gubb-is-tab-stop") is bool tabStop)
+                if (ParseBooleanAttribute(e, "is-tab-stop") is bool tabStop)
                     properties.Add(new("is-tab-stop", CompiledValue.From(tabStop)));
             }
             if (progressIsEnabled is bool progressEnabled) properties.Add(new("is-enabled", CompiledValue.From(progressEnabled)));
             if (labelIsEnabled is bool authoredLabelEnabled) properties.Add(new("is-enabled", CompiledValue.From(authoredLabelEnabled)));
             if (templateTextFields.TryGetValue(e, out string? templateField))
                 properties.Add(new("text-field", CompiledValue.From(templateField)));
-            if (e.Attributes.TryGetValue("data-gubb-property-value", out Attribute? valueExport))
+            if (TryGetAttribute(e, "gubb-property-value", out Attribute? valueExport))
                 properties.Add(new("component-property-value", CompiledValue.From(valueExport.Value)));
-            if (e.Attributes.TryGetValue("data-gubb-property-placeholder", out Attribute? placeholderExport))
+            if (TryGetAttribute(e, "gubb-property-placeholder", out Attribute? placeholderExport))
                 properties.Add(new("component-property-placeholder", CompiledValue.From(placeholderExport.Value)));
-            if (e.Attributes.TryGetValue("data-gubb-action-click", out Attribute? clickExport))
+            if (TryGetAttribute(e, "gubb-action-click", out Attribute? clickExport))
                 properties.Add(new("component-action-click", CompiledValue.From(clickExport.Value)));
-            if (e.Attributes.ContainsKey("data-gubb-src") && templateAssets.TryGetValue(e, out var detailAsset))
+            if (HasAttribute(e, "gubb-src") && templateAssets.TryGetValue(e, out var detailAsset))
             {
                 bool hasTextFields = detailAsset.Description.Nodes.Any(node => node.Properties.Any(property => property.Key == "text-field"));
                 bool hasExports = detailAsset.Description.Nodes.Any(node => node.Properties.Any(property =>
                     property.Key is "component-property-value" or "component-property-placeholder" or "component-action-click"));
                 if (hasExports)
                 {
-                    if (hasTextFields || e.Attributes.ContainsKey("data-gubb-bind-item"))
-                        FailAtAttribute(e, e.Attributes["data-gubb-src"], "A compiled item template cannot also export component properties or actions.");
+                    if (hasTextFields || e.Binding("item") is not null)
+                        FailAtAttribute(e, GetAttribute(e, "gubb-src"), "A compiled item template cannot also export component properties or actions.");
                     properties.Add(new("component-resource", CompiledValue.From(detailAsset.ResourceName)));
                 }
                 else if (hasTextFields)
@@ -2499,10 +2644,10 @@ public static class HtmlUiCompiler
                 else properties.Add(new("component-resource", CompiledValue.From(detailAsset.ResourceName)));
             }
             if (isLinkLabel) properties.Add(new("text", CompiledValue.From(linkLabelText!)));
-            if (isColourField && e.Attributes.TryGetValue("data-gubb-text", out var colourFieldTextAttribute))
+            if (isColourField && TryGetAttribute(e, "text", out var colourFieldTextAttribute))
             {
                 if (!IsValidTextBoxText(colourFieldTextAttribute.Value))
-                    Fail(colourFieldTextAttribute.Offset, "data-gubb-text must be well-formed single-line text without control characters or Unicode line separators.");
+                    Fail(colourFieldTextAttribute.Offset, "text must be well-formed single-line text without control characters or Unicode line separators.");
                 properties.Add(new("text", CompiledValue.From(colourFieldTextAttribute.Value)));
             }
             if (timePrecision is not null) properties.Add(new("time-precision", CompiledValue.From(timePrecision)));
@@ -2523,10 +2668,10 @@ public static class HtmlUiCompiler
             {
                 properties.Add(new("text", CompiledValue.From(string.Concat(e.Content.OfType<TextPart>().Select(text => text.Value)))));
                 if (textareaSoftWrap) properties.Add(new("word-wrap", CompiledValue.From(true)));
-                if (e.Attributes.TryGetValue("data-gubb-highlight", out var highlightAttribute))
+                if (TryGetAttribute(e, "gubb-highlight", out var highlightAttribute))
                 {
                     properties.Add(new("highlight-language", CompiledValue.From(highlightAttribute.Value)));
-                    if (e.Attributes.TryGetValue("data-gubb-highlight-palette", out var paletteAttribute))
+                    if (TryGetAttribute(e, "gubb-highlight-palette", out var paletteAttribute))
                         properties.Add(new("highlight-palette", CompiledValue.From(paletteAttribute.Value)));
                 }
             }
@@ -2562,12 +2707,12 @@ public static class HtmlUiCompiler
                 properties.Add(new("maximum", CompiledValue.From((double)rangeSliderMaximum)));
                 properties.Add(new("lower-value", CompiledValue.From((double)rangeSliderLower)));
                 properties.Add(new("upper-value", CompiledValue.From((double)rangeSliderUpper)));
-                if (ParseBooleanAttribute(e, "data-gubb-is-enabled") is bool enabled)
+                if (ParseBooleanAttribute(e, "is-enabled") is bool enabled)
                     properties.Add(new("is-enabled", CompiledValue.From(enabled)));
-                if (ParseBooleanAttribute(e, "data-gubb-is-tab-stop") is bool tabStop)
+                if (ParseBooleanAttribute(e, "is-tab-stop") is bool tabStop)
                     properties.Add(new("is-tab-stop", CompiledValue.From(tabStop)));
             }
-            if (tag == "input" && !rangeInput && !buttonInput && !checkboxInput && !radioInput)
+            if (kind == "textbox")
             {
                 string input = Get(e, "value", "");
                 if (!IsValidTextBoxText(input)) Fail(e.Attributes.GetValueOrDefault("value")?.Offset ?? e.Offset, "TextBox value must contain well-formed UTF-16 without control characters or Unicode line separators.");
@@ -2582,63 +2727,58 @@ public static class HtmlUiCompiler
             }
             if (kind is "button" or "splitbutton" or "linklabel")
             {
-                bool hasLegacyClick = e.Attributes.TryGetValue("onclick", out var legacyClickAttribute);
-                bool hasGubbClick = e.Attributes.TryGetValue("data-gubb-on-click", out var gubbClickAttribute);
-                if (hasLegacyClick && hasGubbClick)
-                    Fail(gubbClickAttribute!.Offset, "Declare either onclick or data-gubb-on-click, not both.");
-                var clickAttribute = hasGubbClick ? gubbClickAttribute : legacyClickAttribute;
-                string clickAttributeName = hasGubbClick ? "data-gubb-on-click" : "onclick";
+                var clickAttribute = e.Attributes.GetValueOrDefault("on-click");
                 if (kind == "linklabel" || buttonInput)
                 {
                     bool commandOwnsClick = buttonInput && clickAttribute is null &&
-                        e.Attributes.ContainsKey("data-gubb-bind-command");
+                        e.Binding("command") is not null;
                     if (!commandOwnsClick)
                     {
-                        string handler = clickAttribute is null ? Required(e, "onclick") : Required(e, clickAttributeName);
+                        string handler = Required(e, "on-click");
                         events.Add(new("Click", handler));
                         eventOffsets?.Add(clickAttribute!.Offset);
                     }
                 }
                 else if (clickAttribute is not null)
                 {
-                    events.Add(new("Click", Required(e, clickAttributeName)));
+                    events.Add(new("Click", Required(e, "on-click")));
                     eventOffsets?.Add(clickAttribute.Offset);
                 }
             }
-            if ((kind is "textbox" or "textarea") && e.Attributes.TryGetValue("data-gubb-on-text-changed", out var textChangedAttribute))
+            if ((kind is "textbox" or "textarea") && e.Attributes.TryGetValue("on-text-changed", out var textChangedAttribute))
             {
                 if (string.IsNullOrWhiteSpace(textChangedAttribute.Value))
-                    Fail(textChangedAttribute.Offset, "data-gubb-on-text-changed requires a non-blank handler key.");
+                    Fail(textChangedAttribute.Offset, "on-text-changed requires a non-blank handler key.");
                 events.Add(new("TextChanged", textChangedAttribute.Value));
                 eventOffsets?.Add(textChangedAttribute.Offset);
             }
-            if (tag == "select" && e.Attributes.TryGetValue("data-gubb-on-selection-changed", out var selectionChangedAttribute))
+            if (tag == "select" && e.Attributes.TryGetValue("on-selection-changed", out var selectionChangedAttribute))
             {
                 if (string.IsNullOrWhiteSpace(selectionChangedAttribute.Value))
-                    Fail(selectionChangedAttribute.Offset, "data-gubb-on-selection-changed requires a non-blank handler key.");
+                    Fail(selectionChangedAttribute.Offset, "on-selection-changed requires a non-blank handler key.");
                 events.Add(new("SelectionChanged", selectionChangedAttribute.Value));
                 eventOffsets?.Add(selectionChangedAttribute.Offset);
             }
-            if (isNumericUpDown && e.Attributes.TryGetValue("data-gubb-on-value-changed", out var numericValueChangedAttribute))
+            if (isNumericUpDown && e.Attributes.TryGetValue("on-value-changed", out var numericValueChangedAttribute))
             {
                 if (string.IsNullOrWhiteSpace(numericValueChangedAttribute.Value))
-                    Fail(numericValueChangedAttribute.Offset, "data-gubb-on-value-changed requires a non-blank handler key.");
+                    Fail(numericValueChangedAttribute.Offset, "on-value-changed requires a non-blank handler key.");
                 events.Add(new("ValueChanged", numericValueChangedAttribute.Value));
                 eventOffsets?.Add(numericValueChangedAttribute.Offset);
             }
-            if (isRangeSlider && e.Attributes.TryGetValue("data-gubb-on-selection-changed", out var rangeSelectionChangedAttribute))
+            if (isRangeSlider && e.Attributes.TryGetValue("on-selection-changed", out var rangeSelectionChangedAttribute))
             {
                 if (string.IsNullOrWhiteSpace(rangeSelectionChangedAttribute.Value))
-                    Fail(rangeSelectionChangedAttribute.Offset, "data-gubb-on-selection-changed requires a non-blank handler key.");
+                    Fail(rangeSelectionChangedAttribute.Offset, "on-selection-changed requires a non-blank handler key.");
                 events.Add(new("SelectionChanged", rangeSelectionChangedAttribute.Value));
                 eventOffsets?.Add(rangeSelectionChangedAttribute.Offset);
             }
-            if (isComboBox && e.Attributes.TryGetValue("data-gubb-on-value-changed", out var comboBoxValueChangedAttribute))
+            if (isComboBox && e.Attributes.TryGetValue("on-value-changed", out var comboBoxValueChangedAttribute))
             {
                 if (string.IsNullOrWhiteSpace(comboBoxValueChangedAttribute.Value))
-                    Fail(comboBoxValueChangedAttribute.Offset, "data-gubb-on-value-changed requires a non-blank handler key.");
+                    Fail(comboBoxValueChangedAttribute.Offset, "on-value-changed requires a non-blank handler key.");
                 if (!CompiledUiCodec.IsRepresentableSymbolicHandlerKey(comboBoxValueChangedAttribute.Value))
-                    Fail(comboBoxValueChangedAttribute.Offset, "data-gubb-on-value-changed requires a representable handler key.");
+                    Fail(comboBoxValueChangedAttribute.Offset, "on-value-changed requires a representable handler key.");
                 events.Add(new("ValueChanged", comboBoxValueChangedAttribute.Value));
                 eventOffsets?.Add(comboBoxValueChangedAttribute.Offset);
             }
@@ -2649,8 +2789,51 @@ public static class HtmlUiCompiler
                     styleAttribute.Owner?.File ?? activeFile, styleAttribute.Owner?.Identity ?? activeIdentity,
                     activeIncludeSite, out inlineOffsets)
                 : [];
+            if (e.PlacementTag is { } authoredName)
+                draftProject?.PlacementTags.Add(index, authoredName);
+            if (e.Wrapper is { } wrapperPlacement)
+            {
+                if (tabViewPage)
+                    Fail(e.Offset, "A wrapper cannot be a direct TabView page.");
+
+                FormWrapper wrapper = wrapperPlacement.Definition;
+                var callerInlineIndexes = new List<int>();
+                try
+                {
+                    wrapper.Place(index, depth, id, classes, inline, wrapperPlacement.Parameters, nodes, locations,
+                        ReserveWrapperNode, childDepth => ElementChildren(e, "A wrapper placement")
+                            .Select(child => CompiledContent.Child(MakeNode(child, childDepth, scopeIds))).ToArray(),
+                        (before, after) =>
+                        {
+                            callerInlineIndexes.Add(after);
+                            AddSourceLocation(CompiledSourceRecordKind.InlineDeclaration, index, after, inlineOffsets![before]);
+                        },
+                        body => draftProject?.WrapperBodies.Add(index,
+                            new WrapperSource(body, wrapper.VisualClasses, callerInlineIndexes)));
+                }
+                catch (InvalidDataException error)
+                {
+                    Fail(e.Offset, error.Message);
+                }
+
+                if (locations is not null)
+                    AddSourceLocation(CompiledSourceRecordKind.Node, index, 0, e.Offset);
+                return index;
+
+                int ReserveWrapperNode()
+                {
+                    int next = nodes.Count;
+                    draftProject?.WrapperInteriors.Add(next);
+                    nodes.Add(null!);
+                    nodeSourceOffsets.Add((e.Offset, activeSource, activeFile, activeIncludeSite));
+                    return next;
+                }
+            }
+
             if (isComponent)
             {
+                foreach (Element child in ElementChildren(e, "A registered component"))
+                    content.Add(CompiledContent.Child(MakeNode(child, depth + 1, scopeIds)));
             }
             else if (isImage)
             {
@@ -2855,12 +3038,12 @@ public static class HtmlUiCompiler
                     if (part is Element child) content.Add(CompiledContent.Child(MakeNode(child, depth + 1, scopeIds, tabViewPage: isTabView)));
                     else if (part is TextPart text && !isTabView) content.Add(CompiledContent.TextRun(text.Value));
             }
-            nodes[index] = new(kind, id, tag, classes, properties, inline, content, events, instanceBoundary);
+            nodes[index] = new(kind, id, e.StockTag?.Name ?? tag, classes, properties, inline, content, events, instanceBoundary);
             if (isFileBrowser && ++fileBrowserCount == 2)
             {
                 duplicateFileBrowserLocation = e.PartialPlacement is { } browserPlacement
                     ? (browserPlacement.CallerPath, source, browserPlacement.IncludeOffset, browserPlacement.IncludeSite)
-                    : (activeFile, activeSource, fileBrowserAttribute!.Offset, activeIncludeSite);
+                    : (activeFile, activeSource, e.Offset, activeIncludeSite);
             }
             if (locations is not null)
             {
@@ -2876,9 +3059,9 @@ public static class HtmlUiCompiler
             var keys = new HashSet<string>(StringComparer.Ordinal);
             int entryCount = 0;
             TreeViewNode[] roots = ParseEntries(treeView, 1);
-            string? selected = treeView.Attributes.GetValueOrDefault("data-gubb-selected-node")?.Value;
+            string? selected = treeView.Attributes.GetValueOrDefault("selected-node")?.Value;
             if (selected is not null && (!ValidTreeKey(selected) || !keys.Contains(selected)))
-                Fail(treeView.Attributes["data-gubb-selected-node"].Offset, "data-gubb-selected-node must name an existing TreeView node key.");
+                Fail(GetAttribute(treeView, "selected-node").Offset, "selected-node must name an existing TreeView node key.");
             return new(roots, selected);
 
             TreeViewNode[] ParseEntries(Element parent, int level)
@@ -2897,7 +3080,7 @@ public static class HtmlUiCompiler
                         Fail(parent.Offset, "A TreeView accepts only model div elements and ASCII formatting whitespace.");
                         continue;
                     }
-                    if (entry.Name != "div")
+                    if (entry.Name != "div" || entry.StockTag is not null)
                     {
                         Fail(entry.Offset, "A TreeView accepts only model div elements and ASCII formatting whitespace.");
                         continue;
@@ -2906,25 +3089,25 @@ public static class HtmlUiCompiler
                     entryCount++;
                     if (entryCount > 256) Fail(entry.Offset, "A TreeView model cannot exceed 256 entries.");
                     foreach (var (attributeName, attribute) in entry.Attributes)
-                        if (attributeName is not ("data-gubb-tree-node" or "data-gubb-text" or "data-gubb-expanded"))
+                        if (attributeName is not ("gubb-tree-node" or "gubb-text" or "gubb-expanded"))
                             Fail(attribute.Offset, $"Unsupported attribute '{attributeName}' on a TreeView model div.");
-                    if (!entry.Attributes.TryGetValue("data-gubb-tree-node", out var keyAttribute))
-                        Fail(entry.Offset, "A TreeView model div requires data-gubb-tree-node.");
+                    if (!TryGetAttribute(entry, "gubb-tree-node", out var keyAttribute))
+                        Fail(entry.Offset, "A TreeView model div requires gubb-tree-node.");
                     var keySource = keyAttribute!;
                     string key = keySource.Value;
                     if (!ValidTreeKey(key)) Fail(keySource.Offset, "TreeView node keys must be non-blank, well-formed single-line text.");
                     if (!keys.Add(key)) Fail(keySource.Offset, $"Duplicate TreeView node key '{key}'.");
-                    if (!entry.Attributes.TryGetValue("data-gubb-text", out var textAttribute))
-                        Fail(entry.Offset, "A TreeView model div requires data-gubb-text.");
+                    if (!TryGetAttribute(entry, "gubb-text", out var textAttribute))
+                        Fail(entry.Offset, "A TreeView model div requires gubb-text.");
                     var captionSource = textAttribute!;
                     string caption = captionSource.Value;
                     if (!IsValidTextBoxText(caption)) Fail(captionSource.Offset, "TreeView node text must be well-formed single-line text without control characters or Unicode line separators.");
                     bool expanded = false;
-                    if (entry.Attributes.TryGetValue("data-gubb-expanded", out var expandedAttribute))
+                    if (TryGetAttribute(entry, "gubb-expanded", out var expandedAttribute))
                     {
                         var expandedSource = expandedAttribute!;
                         if (expandedSource.Value == "true") expanded = true;
-                        else if (expandedSource.Value != "false") Fail(expandedSource.Offset, "data-gubb-expanded must be exactly \"true\" or \"false\".");
+                        else if (expandedSource.Value != "false") Fail(expandedSource.Offset, "gubb-expanded must be exactly \"true\" or \"false\".");
                     }
                     TreeViewNode[] children = ParseEntries(entry, level + 1);
                     entries.Add(new(key, caption, expanded, children));
@@ -2935,16 +3118,16 @@ public static class HtmlUiCompiler
 
         ListBoxModel ParseListBoxModel(Element listBox)
         {
-            bool hasTemplate = listBox.Attributes.ContainsKey("data-gubb-item-template");
+            bool hasTemplate = HasAttribute(listBox, "item-template");
             if (hasTemplate)
             {
-                Attribute key = listBox.Attributes["data-gubb-item-template"];
-                Attribute field = listBox.Attributes["data-gubb-item-text"];
+                Attribute key = GetAttribute(listBox, "item-template");
+                Attribute field = GetAttribute(listBox, "item-text");
                 if (!key.Value.EndsWith(".gubb", StringComparison.OrdinalIgnoreCase) && !CompiledComponentRegistration.IsValidKey(key.Value))
-                    FailAtAttribute(listBox, key, "data-gubb-item-template must be a valid namespaced lowercase key or a relative .gubb filename.");
+                    FailAtAttribute(listBox, key, "item-template must be a valid namespaced lowercase key or a relative .gubb filename.");
                 if (!HtmlBindingPlan.IsIdentifier(field.Value))
-                    FailAtAttribute(listBox, field, "data-gubb-item-text must be one field identifier.");
-                if (listBox.Attributes.TryGetValue("data-gubb-selected-index", out Attribute? selected))
+                    FailAtAttribute(listBox, field, "item-text must be one field identifier.");
+                if (TryGetAttribute(listBox, "selected-index", out Attribute? selected))
                     FailAtAttribute(listBox, selected, "A data-driven ListBox cannot declare an initial selected index.");
                 if (listBox.Content.OfType<Element>().FirstOrDefault() is Element item)
                     Fail(item.Offset, "A data-driven ListBox cannot contain li seed items.");
@@ -2982,15 +3165,15 @@ public static class HtmlUiCompiler
                 items.Add(caption);
             }
             int? selectedIndex = null;
-            if (listBox.Attributes.TryGetValue("data-gubb-selected-index", out var selectedAttribute))
+            if (TryGetAttribute(listBox, "selected-index", out var selectedAttribute))
             {
                 string value = selectedAttribute.Value;
                 int parsed = -1;
                 if (value.Length == 0 || value.Any(character => character is < '0' or > '9') ||
                     !int.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out parsed))
-                    Fail(selectedAttribute.Offset, "data-gubb-selected-index must be a non-negative decimal Int32 value.");
+                    Fail(selectedAttribute.Offset, "selected-index must be a non-negative decimal Int32 value.");
                 if (parsed >= items.Count)
-                    Fail(selectedAttribute.Offset, "data-gubb-selected-index must identify an existing ListBox item.");
+                    Fail(selectedAttribute.Offset, "selected-index must identify an existing ListBox item.");
                 selectedIndex = parsed;
             }
             return new(items.ToArray(), selectedIndex);
@@ -2998,8 +3181,8 @@ public static class HtmlUiCompiler
 
         ListViewCompiledModel ParseListViewModel(Element listView)
         {
-            if (!listView.Attributes.TryGetValue("data-gubb-listview-model", out var modelAttribute))
-                Fail(listView.Offset, "A ListView requires data-gubb-listview-model JSON.");
+            if (!TryGetAttribute(listView, "model", out var modelAttribute))
+                Fail(listView.Offset, "A ListView requires model JSON.");
             try { return ListViewCompiledModel.Parse(modelAttribute!.Value); }
             catch (InvalidDataException error) { Fail(modelAttribute!.Offset, error.Message); throw; }
         }
@@ -3267,8 +3450,21 @@ public static class HtmlUiCompiler
         static bool IsTechnicalPhrasingTag(string name) => name is "span" or "code" or "kbd" or "samp" or "br";
 
         string Get(Element e, string key, string fallback) => e.Attributes.TryGetValue(key, out var item) ? item.Value : fallback;
+        bool IsIntegerInput(Element element) =>
+            element.Name == "input" && InputType(element).Equals("number", StringComparison.OrdinalIgnoreCase);
+
         string InputType(Element e) => Get(e, "type", "text");
-        string? GetNullable(Element e, string key) => e.Attributes.TryGetValue(key, out var item) ? item.Value : null;
+        static bool TryGetAttribute(Element element, string name, [NotNullWhen(true)] out Attribute? attribute)
+            => element.Attributes.TryGetValue(name, out attribute);
+
+        bool HasAttribute(Element element, string name) => TryGetAttribute(element, name, out _);
+
+        Attribute GetAttribute(Element element, string name) => TryGetAttribute(element, name, out Attribute? attribute)
+            ? attribute!
+            : throw new InvalidOperationException("Required parsed attribute is missing: " + name);
+
+        string? GetNullable(Element element, string name) =>
+            TryGetAttribute(element, name, out Attribute? attribute) ? attribute!.Value : null;
         string? GetRawNullable(Element e, string key) => e.Attributes.TryGetValue(key, out var item) ? item.RawValue : null;
         string Required(Element e, string key)
         {
@@ -3424,46 +3620,6 @@ public static class HtmlUiCompiler
             }
             return true;
         }
-        static bool TryGetExplicitControlKind(string name, out string kind)
-        {
-            kind = name switch
-            {
-                "data-gubb-treeview" => "treeview",
-                "data-gubb-listbox" => "listbox",
-                "data-gubb-listview" => "listview",
-                "data-gubb-domainupdown" => "domainupdown",
-                "data-gubb-barchart" => "barchart",
-                "data-gubb-propertygrid" => "propertygrid",
-                "data-gubb-datagrid" => "datagrid",
-                "data-gubb-richtextview" => "richtextview",
-                "data-gubb-statusbar" => "statusbar",
-                "data-gubb-numericupdown" => "numericupdown",
-                "data-gubb-rating" => "rating",
-                "data-gubb-groupbox" => "groupbox",
-                "data-gubb-filebrowser" => "filebrowser",
-                "data-gubb-component" => "component",
-                "data-gubb-expander" => "expander",
-                "data-gubb-toolbar" => "toolbar",
-                "data-gubb-splitbutton" => "splitbutton",
-                "data-gubb-linklabel" => "linklabel",
-                "data-gubb-combobox" => "combobox",
-                "data-gubb-colourfield" => "colourfield",
-                "data-gubb-timepicker" => "timepicker",
-                "data-gubb-colourpicker" => "colourpicker",
-                "data-gubb-datepicker" => "datepicker",
-                "data-gubb-calendar" => "calendar",
-                "data-gubb-scrollviewport" => "scrollviewport",
-                "data-gubb-scrollbar" => "scrollbar",
-                "data-gubb-scrollpanel" => "scrollpanel",
-                "data-gubb-togglebutton" => "togglebutton",
-                "data-gubb-splitcontainer" => "splitcontainer",
-                "data-gubb-tabview" => "tabview",
-                "data-gubb-rangeslider" => "rangeslider",
-                _ => ""
-            };
-            return kind.Length != 0;
-        }
-
         void Fail(int offset, string message) => throw Error(offset, message);
         HtmlCompilationException Error(int offset, string message)
         {

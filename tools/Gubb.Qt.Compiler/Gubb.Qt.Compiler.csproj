@@ -11,7 +11,7 @@
     <SuppressDependenciesWhenPacking>true</SuppressDependenciesWhenPacking>
     <PackageLicenseExpression>GPL-3.0-only</PackageLicenseExpression>
     <Authors>Gubb</Authors>
-    <Description>Build-time compiler for a flat Qt Widgets Designer grid.</Description>
+    <Description>Experimental build-time compiler for Qt Widgets Designer forms.</Description>
     <PackageReadmeFile>README.md</PackageReadmeFile>
     <TargetsForTfmSpecificContentInPackage>$(TargetsForTfmSpecificContentInPackage);PackQtCompiler</TargetsForTfmSpecificContentInPackage>
   </PropertyGroup>

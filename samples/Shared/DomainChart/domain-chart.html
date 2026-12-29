@@ -6,6 +6,6 @@
 
 <div id="app">
   <label>Choice</label>
-  <div id="domain" class="domain-choice" data-gubb-domainupdown="true" data-gubb-domainupdown-model='{"items":["Same","Same","Later"],"selectedIndex":1}'></div>
-  <div id="chart" class="summary-chart" data-gubb-barchart="true" data-gubb-barchart-model='{"maximum":100,"bars":[{"label":"A","value":35},{"label":"B","value":68}]}'></div>
+  <gubb-domain-up-down id="domain" class="domain-choice" model='{"items":["Same","Same","Later"],"selectedIndex":1}'></gubb-domain-up-down>
+  <gubb-bar-chart id="chart" class="summary-chart" model='{"maximum":100,"bars":[{"label":"A","value":35},{"label":"B","value":68}]}'></gubb-bar-chart>
 </div>

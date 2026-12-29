@@ -15,15 +15,15 @@ namespace Gubb.Project.Tests;
 public sealed class FilePickerPlacesLayoutRegressionTests
 {
     [Test]
-    public void EmptyAuthoredUlListBoxLaysOutThenReflowsAfterStockRowsAreAdded()
+    public void EmptyAuthoredListBoxLaysOutThenReflowsAfterStockRowsAreAdded()
     {
-        const string html = "<style>#surface { display: block; width: 240px; height: 160px; box-sizing: border-box; } #choices { display: block; width: 200px; height: 120px; box-sizing: border-box; }</style><div id=\"surface\"><ul id=\"choices\" data-gubb-listbox=\"true\"></ul></div>";
+        const string html = "<style>#surface { display: block; width: 240px; height: 160px; box-sizing: border-box; } #choices { display: block; width: 200px; height: 120px; box-sizing: border-box; }</style><div id=\"surface\"><gubb-list-box id=\"choices\"></gubb-list-box></div>";
         using var stream = new MemoryStream();
         CompiledUiCodec.Write(stream, HtmlUiCompiler.Compile(html, "empty-authored-listbox-layout.html"));
         stream.Position = 0;
         CompiledUiDescription decoded = CompiledUiCodec.Read(stream);
         CompiledNodeDefinition authored = decoded.Nodes.Single(node => node.Id == "choices");
-        Assert.That(authored.Tag, Is.EqualTo("ul"));
+        Assert.That(authored.Tag, Is.EqualTo("gubb-list-box"));
         Assert.That(authored.Kind, Is.EqualTo("listbox"));
 
         using PreparedUi prepared = CompiledUiLoader.Prepare(decoded);
@@ -37,7 +37,7 @@ public sealed class FilePickerPlacesLayoutRegressionTests
             prepareInline: MeasureInline, measureText: measureText, measureInlineIntrinsic: MeasureInlineIntrinsic);
         var viewport = new LogicalBounds(0, 0, 240, 160);
 
-        Assert.That(list.Tag, Is.EqualTo("ul"));
+        Assert.That(list.Tag, Is.EqualTo("gubb-list-box"));
         Assert.That(list.Items, Is.Empty);
         coordinator.Update(viewport);
         using ControlFrame initialFrame = coordinator.Capture();
@@ -54,7 +54,7 @@ public sealed class FilePickerPlacesLayoutRegressionTests
 
         coordinator.Update(viewport);
         using ControlFrame populatedFrame = coordinator.Capture();
-        Assert.That(list.Tag, Is.EqualTo("ul"));
+        Assert.That(list.Tag, Is.EqualTo("gubb-list-box"));
         Assert.That(list.Items, Is.EqualTo(new[] { first, selected }));
         Assert.That(list.SelectedItem, Is.SameAs(selected));
         Assert.That(root.TryGetLayoutBounds(list, out LayoutBox populatedBox), Is.True);

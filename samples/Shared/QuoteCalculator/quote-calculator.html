@@ -25,29 +25,30 @@
   <label id="title">Quote calculator</label>
   <label id="preset">Current quote: Preset A</label>
   <div id="presets">
-    <button id="select-a" class="preset-button" onclick="select-a">Preset A</button>
-    <button id="select-b" class="preset-button" onclick="select-b">Preset B</button>
+    <button id="select-a" class="preset-button" on-click="select-a">Preset A</button>
+    <button id="select-b" class="preset-button" on-click="select-b">Preset B</button>
   </div>
   <div id="content">
-    <div id="quote-split" data-gubb-splitcontainer="true" data-gubb-orientation="left-right" data-gubb-preferred-first-size="360" data-gubb-first-pane-minimum="340" data-gubb-second-pane-minimum="200" data-gubb-divider-thickness="8">
+    <gubb-split-container id="quote-split" orientation="left-right" preferred-first-size="360" first-pane-minimum="340" second-pane-minimum="200" divider-thickness="8">
       <div id="fields-pane">
-        <div id="fields" data-gubb-groupbox="true" data-gubb-caption="Quote entries">
+        <fieldset id="fields">
+          <legend>Quote entries</legend>
           <div id="fields-body">
             <div class="field-row">
               <label id="quantity-label" class="field-label" for="quantity">Quantity</label>
-              <div id="quantity" class="numeric" data-gubb-numericupdown="true" data-gubb-value="2" data-gubb-minimum="1" data-gubb-maximum="10000" data-gubb-increment="1" data-gubb-is-enabled="true" data-gubb-is-tab-stop="true" data-gubb-on-value-changed="clear-rejected-commit"></div>
+              <gubb-numeric-up-down id="quantity" class="numeric" value="2" minimum="1" maximum="10000" on-value-changed="clear-rejected-commit"></gubb-numeric-up-down>
             </div>
             <div class="field-row">
               <label id="price-label" class="field-label" for="price">Unit price (£)</label>
-              <div id="price" class="numeric" data-gubb-numericupdown="true" data-gubb-value="12.5" data-gubb-minimum="0" data-gubb-maximum="1000000" data-gubb-increment="0.01" data-gubb-is-enabled="true" data-gubb-is-tab-stop="true" data-gubb-on-value-changed="clear-rejected-commit"></div>
+              <gubb-numeric-up-down id="price" class="numeric" value="12.5" minimum="0" maximum="1000000" increment="0.01" on-value-changed="clear-rejected-commit"></gubb-numeric-up-down>
             </div>
             <div id="actions">
-              <button id="apply" onclick="apply">Apply</button>
-              <button id="change-inactive" onclick="change-inactive">Change inactive quote</button>
+              <button id="apply" on-click="apply">Apply</button>
+              <button id="change-inactive" on-click="change-inactive">Change inactive quote</button>
             </div>
             <label id="validation">Whole quantities and prices with at most two decimal places are accepted on Apply.</label>
           </div>
-        </div>
+        </fieldset>
       </div>
       <div id="preview">
         <label id="subtotal-caption" class="preview-caption">Subtotal</label>
@@ -57,6 +58,6 @@
         <label id="total-caption" class="preview-caption">Total</label>
         <label id="total" class="preview-value">£30.00</label>
       </div>
-    </div>
+    </gubb-split-container>
   </div>
 </div>

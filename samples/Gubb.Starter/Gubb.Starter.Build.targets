@@ -293,6 +293,7 @@
     <ParameterGroup>
       <FileName ParameterType="System.String" Required="true" />
       <Assets ParameterType="Microsoft.Build.Framework.ITaskItem[]" Output="true" />
+      <Bindings ParameterType="Microsoft.Build.Framework.ITaskItem[]" Output="true" />
     </ParameterGroup>
     <Task>
       <Using Namespace="System" />
@@ -302,6 +303,7 @@
       <Using Namespace="Microsoft.Build.Utilities" />
       <Code Type="Fragment" Language="cs"><![CDATA[
         var assets = new List<ITaskItem>();
+        var bindings = new List<ITaskItem>();
         foreach (string line in File.ReadLines(FileName))
         {
             string[] fields = line.Split(new[] { '\t' }, 2);
@@ -310,11 +312,17 @@
                 Log.LogError("Gubb.Build wrote an invalid loose asset row to '" + FileName + "'.");
                 return false;
             }
+            if (fields[0] == "binding")
+            {
+                bindings.Add(new TaskItem(fields[1]));
+                continue;
+            }
             var item = new TaskItem(fields[0]);
             item.SetMetadata("ResourceName", fields[1]);
             assets.Add(item);
         }
         Assets = assets.ToArray();
+        Bindings = bindings.ToArray();
       ]]></Code>
     </Task>
   </UsingTask>
@@ -323,8 +331,21 @@
     <UpToDateCheckInput Include="@(GubbFormCompiler->'%(ToolPath)')" />
   </ItemGroup>
 
+  <ItemGroup Condition="'@(GubbWrapper)' != ''">
+    <UpToDateCheckInput Include="@(GubbWrapper)" />
+    <UpToDateCheckInput Include="@(None->WithMetadataValue('Extension', '.css'))" />
+  </ItemGroup>
+
+  <!-- Packages can import resources after this targets file. Check their logical names at build time. -->
+  <Target Name="CollectGubbCardInputs" BeforeTargets="PrepareForBuild">
+    <ItemGroup>
+      <_GubbNamedCard Include="@(EmbeddedResource)"
+                      Condition="$([System.String]::Copy('%(EmbeddedResource.LogicalName)').ToLowerInvariant().EndsWith('.gubb'))" />
+    </ItemGroup>
+  </Target>
+
   <Target Name="CompileStarterForms" BeforeTargets="AssignTargetPaths"
-          Condition="'$(DesignTimeBuild)' != 'true' and '$(IsCrossTargetingBuild)' != 'true' and ('@(GubbStarterForm)' != '' or ('$(GubbFormsPackageIntegration)' == 'true' and '@(GubbForm)' != ''))">
+          Condition="'$(DesignTimeBuild)' != 'true' and '$(IsCrossTargetingBuild)' != 'true' and ('@(GubbWrapper)' != '' or '@(GubbStarterForm)' != '' or '@(_GubbNamedCard)' != '' or ('$(GubbFormsPackageIntegration)' == 'true' and '@(GubbForm)' != ''))">
     <ItemGroup>
       <GubbStarterForm Update="@(GubbStarterForm)">
         <InputPath>$([MSBuild]::NormalizePath('$(_GubbStarterFormAuthoringRoot)', '%(GubbStarterForm.Identity)'))</InputPath>
@@ -347,6 +368,7 @@
           Command="$(GubbBuildCommand) prepare-component-declarations &quot;$(_GubbStarterComponentDeclarationsFile)&quot; --assemblies-file &quot;$(_GubbStarterComponentAssembliesFile)&quot; --aliases-file &quot;$(_GubbStarterComponentAliasesFile)&quot;" />
 
     <ValidateGubbStarterForms Forms="@(GubbStarterForm)" Compilers="@(GubbFormCompiler)"
+                              Condition="'@(GubbStarterForm)' != ''"
                               ComponentDeclarationsFile="$(_GubbStarterComponentDeclarationsFile)"
                               IntermediateOutputPath="$(IntermediateOutputPath)"
                               IntermediateRoot="$([MSBuild]::NormalizePath('$(MSBuildProjectDirectory)', '$(IntermediateOutputPath)'))">
@@ -355,21 +377,35 @@
       <Output TaskParameter="ControlledForms" ItemName="_GubbStarterControlledForm" />
     </ValidateGubbStarterForms>
 
+    <PropertyGroup>
+      <_GubbWrapperArgs>--component-declarations &quot;$(_GubbStarterComponentDeclarationsFile)&quot; @(GubbWrapper->'--wrapper &quot;%(FullPath)&quot;', ' ')</_GubbWrapperArgs>
+    </PropertyGroup>
     <Exec WorkingDirectory="$(MSBuildProjectDirectory)"
-          Command="$(GubbBuildCommand) preflight-html --project-root &quot;$(_GubbStarterFormAuthoringRoot)&quot; --intermediate-root &quot;$([MSBuild]::NormalizeDirectory('$(MSBuildProjectDirectory)', '$(IntermediateOutputPath)')).&quot; --write-outputs --loose-assets-manifest &quot;$(_GubbStarterLooseAssetsManifest)&quot; --embedded-resources-file &quot;$(_GubbStarterEmbeddedResourcesFile)&quot; --root-namespace &quot;$(RootNamespace)&quot; @(_GubbStarterFormValidated->'%(PreflightArgs)', ' ')" />
+          Command="$(GubbBuildCommand) preflight-html --project-root &quot;$(_GubbStarterFormAuthoringRoot)&quot; --intermediate-root &quot;$([MSBuild]::NormalizeDirectory('$(MSBuildProjectDirectory)', '$(IntermediateOutputPath)')).&quot; --write-outputs --loose-assets-manifest &quot;$(_GubbStarterLooseAssetsManifest)&quot; --embedded-resources-file &quot;$(_GubbStarterEmbeddedResourcesFile)&quot; --root-namespace &quot;$(RootNamespace)&quot; $(_GubbWrapperArgs) @(_GubbStarterFormValidated->'%(PreflightArgs)', ' ')" />
 
     <ReadGubbLooseAssetManifest FileName="$(_GubbStarterLooseAssetsManifest)">
       <Output TaskParameter="Assets" ItemName="_GubbResolvedLooseAsset" />
+      <Output TaskParameter="Bindings" ItemName="_GubbImportedBinding" />
     </ReadGubbLooseAssetManifest>
 
     <ItemGroup>
       <UpToDateCheckInput Include="$(_GubbStarterComponentDeclarationsFile);$(_GubbStarterComponentAssembliesFile);$(_GubbStarterComponentAliasesFile);$(_GubbStarterEmbeddedResourcesFile);$(_GubbStarterLooseAssetsManifest);@(ReferencePath);@(EmbeddedResource)" />
+      <!-- Pack targets consume these definitions directly. A supplied binary is already a build input. -->
+      <_GubbWrapperSources Include="@(GubbWrapper)" Condition="'%(GubbWrapper.Extension)' != '.gubb'" />
+      <_GubbWrapperOutputs Include="@(_GubbWrapperSources->'$(IntermediateOutputPath)%(Filename).gubb')" />
+      <GubbCompiledWrapper Include="@(_GubbWrapperOutputs->'%(FullPath)')" />
+      <GubbCompiledWrapper Include="%(GubbWrapper.FullPath)" Condition="'%(GubbWrapper.Extension)' == '.gubb'" />
+      <FileWrites Include="@(_GubbWrapperOutputs)" />
+      <UpToDateCheckBuilt Include="@(_GubbWrapperOutputs)" />
       <EmbeddedResource Include="@(_GubbStarterFormValidated->'%(OutputPath)')">
         <LogicalName>%(_GubbStarterFormValidated.ResourceName)</LogicalName>
       </EmbeddedResource>
       <EmbeddedResource Include="@(_GubbResolvedLooseAsset)">
         <LogicalName>%(_GubbResolvedLooseAsset.ResourceName)</LogicalName>
       </EmbeddedResource>
+      <UpToDateCheckInput Include="@(_GubbResolvedLooseAsset)" />
+      <Compile Include="@(_GubbImportedBinding)" />
+      <FileWrites Include="@(_GubbImportedBinding)" />
       <Compile Include="@(_GubbStarterBoundForm->'%(BindingOutputPath)')" />
       <Compile Include="@(_GubbStarterControlledForm->'%(ControlsOutputPath)')" />
       <FileWrites Include="@(_GubbStarterFormValidated->'%(OutputPath)')" />
@@ -380,7 +416,7 @@
   </Target>
 
   <Target Name="IncludeExistingGubbStarterBindingsForDesignTime" BeforeTargets="CoreCompile"
-          Condition="'$(DesignTimeBuild)' == 'true' and '$(IsCrossTargetingBuild)' != 'true' and ('@(GubbStarterForm)' != '' or ('$(GubbFormsPackageIntegration)' == 'true' and '@(GubbForm)' != ''))">
+          Condition="'$(DesignTimeBuild)' == 'true' and '$(IsCrossTargetingBuild)' != 'true' and ('@(GubbStarterForm)' != '' or '@(_GubbNamedCard)' != '' or ('$(GubbFormsPackageIntegration)' == 'true' and '@(GubbForm)' != ''))">
     <ItemGroup>
       <_GubbStarterFormForDesignTime Include="@(GubbStarterForm)"
                                      Condition="'%(GubbStarterForm.BindingClass)' != '' or '%(GubbStarterForm.ControlsClass)' != ''"
@@ -398,7 +434,12 @@
       <Output TaskParameter="ControlledForms" ItemName="_GubbStarterControlledFormForDesignTime" />
     </ValidateGubbStarterForms>
 
+    <ReadGubbLooseAssetManifest FileName="$(IntermediateOutputPath)gubb-loose-assets.txt"
+                                Condition="Exists('$(IntermediateOutputPath)gubb-loose-assets.txt')">
+      <Output TaskParameter="Bindings" ItemName="_GubbDesignTimeCard" />
+    </ReadGubbLooseAssetManifest>
     <ItemGroup>
+      <Compile Include="@(_GubbDesignTimeCard)" Condition="Exists('%(_GubbDesignTimeCard.Identity)')" />
       <_GubbStarterExistingBinding Include="@(_GubbStarterBoundFormForDesignTime)"
                                    Condition="$([System.IO.File]::Exists('%(_GubbStarterBoundFormForDesignTime.BindingOutputPath)'))" />
       <_GubbStarterExistingControls Include="@(_GubbStarterControlledFormForDesignTime)"

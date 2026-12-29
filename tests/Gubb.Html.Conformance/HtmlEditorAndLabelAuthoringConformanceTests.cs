@@ -19,7 +19,7 @@ public sealed class HtmlEditorAndLabelAuthoringConformanceTests
         string source = $"""
             <div>
               <label id="caption" for="editor"><img src="data:image/png;base64,{OnePixelPng}" alt="">Editor</label>
-              <textarea id="editor" autofocus wrap="soft" data-gubb-highlight="csharp" data-gubb-highlight-palette="dark">class C</textarea>
+              <textarea id="editor" autofocus wrap="soft" gubb-highlight="csharp" gubb-highlight-palette="dark">class C</textarea>
             </div>
             """;
         CompiledUiDescription compiled = HtmlUiCompiler.Compile(source, "editor.html");
@@ -50,7 +50,7 @@ public sealed class HtmlEditorAndLabelAuthoringConformanceTests
     [Test]
     public void Authored_label_for_targets_loaded_combo_box_composite()
     {
-        const string source = "<div><label id=\"caption\" for=\"combo\">Choose</label><div id=\"combo\" data-gubb-combobox=\"true\" data-gubb-text=\"draft\"><option>One</option><option>Two</option></div></div>";
+        const string source = "<div><label id=\"caption\" for=\"combo\">Choose</label><gubb-combo-box id=\"combo\" text=\"draft\"><option>One</option><option>Two</option></gubb-combo-box></div>";
         CompiledUiDescription decoded = RoundTrip(HtmlUiCompiler.Compile(source, "label-combo.html"));
         CompiledNodeDefinition comboDefinition = decoded.Nodes.Single(node => node.Id == "combo");
         CompiledNodeDefinition labelDefinition = decoded.Nodes.Single(node => node.Id == "caption");
@@ -121,18 +121,18 @@ public sealed class HtmlEditorAndLabelAuthoringConformanceTests
     {
         const string source = """
             <div>
-              <div id="root-combo" data-gubb-combobox="true" data-gubb-text="root"><option>Root</option></div>
-              <div id="left" data-gubb-instance="true">
+              <gubb-combo-box id="root-combo" text="root"><option>Root</option></gubb-combo-box>
+              <div id="left" gubb-instance="true">
                 <label id="left-caption" for="combo">Left</label>
-                <div id="combo" data-gubb-combobox="true" data-gubb-text="left"><option>Left</option></div>
+                <gubb-combo-box id="combo" text="left"><option>Left</option></gubb-combo-box>
                 <label id="missing-caption" for="missing">Missing</label>
                 <label id="root-caption" for="root-combo">Root is outside</label>
                 <label id="sibling-caption" for="right-only">Sibling is outside</label>
               </div>
-              <div id="right" data-gubb-instance="true">
+              <div id="right" gubb-instance="true">
                 <label id="right-caption" for="combo">Right</label>
-                <div id="combo" data-gubb-combobox="true" data-gubb-text="right"><option>Right</option></div>
-                <div id="right-only" data-gubb-combobox="true" data-gubb-text="other"><option>Other</option></div>
+                <gubb-combo-box id="combo" text="right"><option>Right</option></gubb-combo-box>
+                <gubb-combo-box id="right-only" text="other"><option>Other</option></gubb-combo-box>
               </div>
             </div>
             """;

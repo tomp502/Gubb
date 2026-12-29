@@ -11,32 +11,15 @@ namespace Gubb.Tests;
 public sealed class CompiledAuthoringContractTests
 {
     [Test]
-    public void Bound_data_grid_authoring_preserves_optional_column_positions_and_emits_compiled_model()
+    public void Data_grid_compiled_models_reject_authoring_metadata_and_keep_rows()
     {
-        const string json =
-            "{\"columns\":[{\"header\":\"Name\",\"width\":80},{\"header\":\"Price\",\"width\":90,\"binding\":\"TradePrice\"}],\"rows\":[]}";
-
-        (DataGridCompiledModel model, string?[] bindings) = DataGridCompiledModel.ParseBoundAuthoring(json);
-
-        Assert.That(bindings, Is.EqualTo(new string?[] { null, "TradePrice" }));
-        Assert.That(model.Columns.Select(column => (column.Header, column.Width)),
-            Is.EqualTo(new[] { ("Name", 80d), ("Price", 90d) }));
-        Assert.That(model.ToCanonicalJson(), Is.EqualTo(
-            "{\"columns\":[{\"header\":\"Name\",\"width\":80},{\"header\":\"Price\",\"width\":90}],\"rows\":[]}"));
-        Assert.That(() => DataGridCompiledModel.Parse(json), Throws.TypeOf<InvalidDataException>());
+        Assert.That(() => DataGridCompiledModel.Parse(
+            "{\"columns\":[{\"header\":\"Price\",\"width\":90,\"binding\":\"TradePrice\"}],\"rows\":[]}"),
+            Throws.TypeOf<InvalidDataException>());
 
         DataGridCompiledModel compiled = DataGridCompiledModel.Parse(
             "{\"columns\":[{\"header\":\"Name\",\"width\":80}],\"rows\":[[\"Ada\"]]}");
         Assert.That(compiled.Rows, Is.EqualTo(new[] { new[] { "Ada" } }));
-    }
-
-    [TestCase("{\"columns\":[{\"header\":\"Price\",\"width\":90,\"binding\":1}],\"rows\":[]}")]
-    [TestCase("{\"columns\":[{\"header\":\"Price\",\"width\":90,\"binding\":\"A\",\"binding\":\"B\"}],\"rows\":[]}")]
-    [TestCase("{\"columns\":[{\"header\":\"Price\",\"width\":90,\"other\":true}],\"rows\":[]}")]
-    [TestCase("{\"columns\":[{\"header\":\"Price\",\"width\":90}],\"rows\":[[\"value\"]]}")]
-    public void Bound_data_grid_authoring_rejects_invalid_binding_shapes_and_rows(string json)
-    {
-        Assert.That(() => DataGridCompiledModel.ParseBoundAuthoring(json), Throws.TypeOf<InvalidDataException>());
     }
 
     [Test]

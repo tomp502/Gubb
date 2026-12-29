@@ -1454,6 +1454,27 @@ public sealed class StyleReuseParityCoverageTests
 public sealed class LibraryCssVariableCoverageTests
 {
     [Test]
+    public void Component_custom_property_is_available_inside_its_scope_only()
+    {
+        using var root = new UiRoot();
+        var component = new VariableProbe();
+        component.AddClass("palette");
+        component.SetComponentDefaults(new StyleSheet([
+            new StyleRule(".palette", Custom("--probe-ink", "#405060"))
+        ]));
+        var unrelated = new VariableProbe();
+        unrelated.AddClass("palette");
+        root.AddChild(component);
+        root.AddChild(unrelated);
+
+        _ = new StyleResolver().Update(root);
+        Assert.That(component.TryGetEffectiveStyle(VariableProbe.Ink, out EffectiveStyle<RgbColor> ink), Is.True);
+        Assert.That(ink.Value, Is.EqualTo(new RgbColor(64, 80, 96)));
+        Assert.That(unrelated.TryGetEffectiveStyle(VariableProbe.Ink, out EffectiveStyle<RgbColor> outsideInk), Is.True);
+        Assert.That(outsideInk.Value, Is.EqualTo(VariableProbe.Ink.InitialValue));
+    }
+
+    [Test]
     public void Consuming_control_uses_inherited_and_local_variables_without_discovering_its_keys_on_neighbours()
     {
         using var root = new UiRoot();
@@ -1614,6 +1635,8 @@ public sealed class LibraryCssVariableCoverageTests
             UseCssVariable(Ink);
             UseCssVariable(Size);
         }
+
+        internal void SetComponentDefaults(StyleSheet sheet) => SetComponentStyleSheets([sheet]);
     }
 
     private static AuthoredCssDeclaration Custom(string key, string value, string identity = "") =>

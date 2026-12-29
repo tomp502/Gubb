@@ -36,10 +36,10 @@ public sealed class PublishedApplicationAssetAcceptanceTests
         string candidateCssPath = Path.Combine(temporary.Path, "workbench.css");
         File.Copy(cssSourcePath, candidateCssPath);
         string candidateSource = File.ReadAllText(htmlSourcePath);
-        const string buttonAnchor = "<button id=\"open-folder\" onclick=\"open-folder\">Open Folder</button>";
+        const string buttonAnchor = "<button id=\"open-folder\" on-click=\"open-folder\">Open Folder</button>";
         Assert.That(candidateSource, Does.Contain(buttonAnchor));
         candidateSource = candidateSource.Replace(buttonAnchor,
-            "<button id=\"open-folder\" onclick=\"open-folder\">Open Folder Candidate</button>", StringComparison.Ordinal);
+            "<button id=\"open-folder\" on-click=\"open-folder\">Open Folder Candidate</button>", StringComparison.Ordinal);
         string candidateCss = File.ReadAllText(candidateCssPath);
         const string cssAnchor = "min-width: 520px;";
         Assert.That(candidateCss, Does.Contain(cssAnchor));

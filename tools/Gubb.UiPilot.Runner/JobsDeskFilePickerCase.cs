@@ -26,14 +26,15 @@ internal static class JobsDeskFilePickerCase
             GubbTestReceipt receipt = await GubbTest.RunAsync(executable, async (app, caseToken) =>
             {
                 GubbTestWindow window = app.MainWindow;
-                GubbTestDataGrid grid = window.DataGrid("line-grid");
-                GubbTestElement total = window.ById("quote-total");
+                bool qt = Path.GetFileName(executable) is "Gubb.JobsDesk.Qt" or "Gubb.JobsDesk.Qt.exe";
+                GubbTestDataGrid grid = window.DataGrid(qt ? "line_grid" : "line-grid");
+                GubbTestElement total = window.ById(qt ? "quote_total" : "quote-total");
                 GubbTestElement status = window.ById("status");
 
                 await SetQuantityAsync(window, grid, "Call-out", caseToken);
                 await total.ExpectTextAsync("£127.45", caseToken);
 
-                GubbTestDialog save = await OpenPickerAsync(window, "save-quote", "Save as", wayland, caseToken);
+                GubbTestDialog save = await OpenPickerAsync(window, qt ? "save_quote" : "save-quote", "Save as", wayland, caseToken);
                 await NavigateToFixtureAsync(save, root, caseToken);
                 GubbTestElement saveName = save.ByFileName();
                 await saveName.ClickAsync(caseToken);
@@ -60,7 +61,8 @@ internal static class JobsDeskFilePickerCase
                     "Save quote changed the unrelated seed file in the temporary directory.");
 
                 GubbTestElement customer = window.ById("customer");
-                await window.ById("customer-label").ClickAsync(caseToken);
+                GubbTestElement label = window.ById(qt ? "customer_label" : "customer-label");
+                await label.ClickAsync(caseToken);
                 await customer.ExpectFocusedAsync(caseToken);
                 await window.PressAsync(GubbTestKey.Down, caseToken);
                 await total.ExpectTextAsync("£62.00", caseToken);
@@ -69,11 +71,8 @@ internal static class JobsDeskFilePickerCase
                 Require(secondCustomer.RowCount == 2 &&
                     secondCustomer.Cells.Any(cell => cell.Row == 0 && cell.Column == 0 && cell.CommittedText == "Site visit"),
                     "Selecting the second customer did not replace the grid with its draft.");
-                GubbTestDialog open = await OpenPickerAsync(window, "open-quote", "Open file", wayland, caseToken);
-                await NavigateToFixtureAsync(open, root, caseToken);
-                await open.FileRow(SavedFileName).ClickAsync(caseToken);
-                await open.ByButtonLabel("Open").ClickAsync(caseToken);
-                await open.WaitForRetirementAsync(caseToken);
+
+                await OpenQuoteAsync(SavedFileName);
                 await status.ExpectTextAsync($"Opened Alder & Finch from {savedPath}.", caseToken);
                 await total.ExpectTextAsync("£127.45", caseToken);
 
@@ -91,6 +90,48 @@ internal static class JobsDeskFilePickerCase
                     CellText(reopened, 0, 2) == "12.5" && CellText(reopened, 8, 0) == "Frame clips" &&
                     CellText(reopened, 8, 1) == "3" && CellText(reopened, 8, 2) == "0.55",
                     "Opening the saved quote did not restore the edited Call-out and final Frame clips rows.");
+
+                // Dirty the destination, then open its saved file from a different customer.
+                await grid.ClickAsync(await grid.FindUniqueCellAsync("Description", "Call-out", "Qty", caseToken), caseToken);
+                await window.ById(qt ? "remove_line" : "remove-line").ClickAsync(caseToken);
+                await total.ExpectTextAsync("£39.95", caseToken);
+
+                const string survey = "morrow.json";
+                await File.WriteAllTextAsync(Path.Combine(root, survey),
+                    """{"customerId":"customer-003","lines":[{"description":"Survey","quantity":2,"unitPrice":32}]}""", caseToken);
+                await OpenQuoteAsync(survey);
+                await status.ExpectTextAsync($"Opened Morrow & Co from {Path.Combine(root, survey)}.", caseToken);
+                var surveyLine = await grid.ReadStateAsync(
+                    [new GubbTestDataGridCellAddress(0, 0), new GubbTestDataGridCellAddress(0, 1)], caseToken);
+                Require(surveyLine.RowCount == 1 && CellText(surveyLine, 0, 0) == "Survey" && CellText(surveyLine, 0, 1) == "2",
+                    "Opening Morrow & Co did not select its two-unit Survey.");
+                await total.ExpectTextAsync("£64.00", caseToken);
+                await OpenQuoteAsync(SavedFileName);
+                var cancel = await window.ObservePromptActionAsync("cancel", "Cancel", caseToken);
+                await cancel.ClickAsync(caseToken);
+                await status.ExpectTextAsync("Opening the quote was cancelled; its existing draft remains.", caseToken);
+                await total.ExpectTextAsync("£64.00", caseToken);
+
+                await label.ClickAsync(caseToken);
+                await window.PressAsync(GubbTestKey.Up, caseToken);
+                await window.PressAsync(GubbTestKey.Up, caseToken);
+                await total.ExpectTextAsync("£39.95", caseToken);
+                await OpenQuoteAsync(SavedFileName);
+                var discard = await window.ObservePromptActionAsync("discard", "Discard", caseToken);
+                await discard.ClickAsync(caseToken);
+                await status.ExpectTextAsync($"Opened Alder & Finch from {savedPath}; its previous draft was discarded.", caseToken);
+                await total.ExpectTextAsync("£127.45", caseToken);
+                Require((await File.ReadAllBytesAsync(savedPath, caseToken)).AsSpan().SequenceEqual(savedBytes),
+                    "Opening or declining to replace the quote changed its saved file.");
+
+                async Task OpenQuoteAsync(string fileName)
+                {
+                    var open = await OpenPickerAsync(window, qt ? "open_quote" : "open-quote", "Open file", wayland, caseToken);
+                    await NavigateToFixtureAsync(open, root, caseToken);
+                    await open.FileRow(fileName).ClickAsync(caseToken);
+                    await open.ByButtonLabel("Open").ClickAsync(caseToken);
+                    await open.WaitForRetirementAsync(caseToken);
+                }
             }, options, token);
 
             if (wayland && receipt.Window is not { Host: "Wayland", Handle: 0 })

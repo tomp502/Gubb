@@ -8,7 +8,7 @@ internal sealed class ShippingBillingForm : UiForm
 {
     private OrderModel? _order;
     private AddressModel? _manualAddress;
-    private FormBindings.ReplacementAttachment? _replacementBindings;
+    private FormView.ReplacementAttachment? _replacementBindings;
 
     internal ShippingBillingForm()
         : base("ShippingBilling.Binding.Form.gubb", new UiWindowOptions("Shipping and billing", 640, 420))
@@ -24,9 +24,8 @@ internal sealed class ShippingBillingForm : UiForm
         _manualAddress = manualAddress;
         var order = new OrderModel(shipping, billing);
         _order = order;
-        Own(() => _order?.Dispose());
 
-        _replacementBindings = Own(FormBindings.AttachReplaceable(Instance, order));
+        _replacementBindings = Own(FormView.BindReplaceable(Instance, order));
         Own(UiBinding.BindText(controls.ManualPostcode, manualAddress,
             AddressModelBindings.Postcode));
         Own(UiBinding.BindOneWay(controls.ManualValue, manualAddress,
@@ -50,22 +49,11 @@ internal sealed class ShippingBillingForm : UiForm
         EventHandler replaceOrderHandler = (_, _) =>
         {
             var replacement = new OrderModel(new AddressModel("BN1 1AA"), new AddressModel("EH3 3YZ"));
-            bool replaced;
-            try { replaced = _replacementBindings!.TryReplaceModel(replacement); }
-            catch
-            {
-                replacement.Dispose();
-                throw;
-            }
+            bool replaced = _replacementBindings!.TryReplaceModel(replacement);
             if (!replaced)
-            {
-                replacement.Dispose();
                 return;
-            }
 
-            OrderModel previous = _order!;
             _order = replacement;
-            previous.Dispose();
         };
         replaceOrder.Click += replaceOrderHandler;
 

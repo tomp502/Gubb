@@ -9,8 +9,8 @@ internal static class DesignerPartialPlacementRefreshCase
     private const string OriginalTitle = "Order";
     private const string EditedTitle = "Order review";
     private const string CallerHtml = "<link rel=\"stylesheet\" href=\"Form.css\">\n" +
-        "<div id=\"form\"><h1 id=\"title\">Order</h1><div id=\"shipping\" data-gubb-include=\"Address.html\"></div>" +
-        "<div id=\"billing\" data-gubb-include=\"Address.html\"></div></div>\n";
+        "<div id=\"form\"><h1 id=\"title\">Order</h1><div id=\"shipping\" gubb-include=\"Address.html\"></div>" +
+        "<div id=\"billing\" gubb-include=\"Address.html\"></div></div>\n";
 
     internal static bool TryValidateArguments(string executable, string[] arguments, out string? error)
     {

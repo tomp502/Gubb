@@ -129,7 +129,7 @@
 <pre><code class="language-html">&lt;link rel="stylesheet" href="SearchFieldForm.css" /&gt;
 &lt;div id="customer-form" class="search-demo"&gt;
   &lt;p&gt;Customer lookup&lt;/p&gt;
-  &lt;div id="customer-search" data-gubb-component="example.search-field"&gt;&lt;/div&gt;
+  &lt;div id="customer-search" gubb-component="example.search-field"&gt;&lt;/div&gt;
   &lt;label id="result"&gt;Submit a search.&lt;/label&gt;
 &lt;/div&gt;</code></pre>
 <p>Add both entries alongside the other forms in <code>Gubb.SearchField.Consumer.csproj</code>. The build uses the first when you supply a package version and the second when you build from source. Either way, the generated <code>CustomerSearch</code> property has type <code>Gubb.SearchField.SearchField</code>.</p>

@@ -125,7 +125,7 @@
 
 <h2>Place the ToolBar</h2>
 <p>In the <a href="first-application.html">starter project</a>, replace <code>Form.html</code> with this markup. Put the Buttons directly inside the ToolBar. The filter after the row gives Tab somewhere to go.</p>
-<p>Overflow is opt-in. Add <code>data-gubb-toolbar="true"</code> to compile a button row as an overflowing ToolBar; omit it for an ordinary row.</p>
+<p>Put the buttons in <code>gubb-tool-bar</code>. Set <code>overflow="true"</code> to move buttons that no longer fit into the overflow menu.</p>
 <pre><code class="language-html">&lt;style&gt;
   .capture-root { display: block; padding: 16px; }
   .result { display: block; height: 26px; margin-bottom: 8px; }
@@ -135,10 +135,10 @@
 &lt;/style&gt;
 &lt;div class="capture-root"&gt;
   &lt;label id="result" class="result"&gt;Ready&lt;/label&gt;
-  &lt;div id="actions" class="actions" data-gubb-toolbar="true"&gt;
+  &lt;gubb-tool-bar id="actions" class="actions" overflow="true"&gt;
     &lt;button id="refresh"&gt;Refresh&lt;/button&gt;
     &lt;button id="clear"&gt;Clear&lt;/button&gt;
-  &lt;/div&gt;
+  &lt;/gubb-tool-bar&gt;
   &lt;input id="filter" type="text" placeholder="Filter"&gt;
 &lt;/div&gt;</code></pre>
 
@@ -174,11 +174,11 @@ parent.AddChild(actions);</code></pre>
 
 
 <p>See the <a href="https://github.com/tomp502/Gubb/blob/main/samples/Shared/CombinedThemes/CustomCombined.html">CustomCombined.html</a> example and the <a href="api/Gubb.Controls.ToolBar.html">ToolBar API</a>.</p>
-    <section aria-labelledby="gallery-source-heading"><h2 id="gallery-source-heading">In the Gallery</h2><p>The ToolBar groups actions above the form content.</p><details><summary>View Gallery HTML and C# example</summary><pre><code class="language-html" data-example="tool-bar.html">&lt;div id=&quot;gallery-toolbar&quot; data-gubb-toolbar=&quot;true&quot;&gt;
-  &lt;button id=&quot;gallery-toolbar-action&quot; onclick=&quot;gallery-toolbar-refresh&quot;&gt;Refresh&lt;/button&gt;
-  &lt;button id=&quot;gallery-toolbar-open&quot; onclick=&quot;gallery-toolbar-open&quot;&gt;Open&lt;/button&gt;
-  &lt;button id=&quot;gallery-toolbar-save&quot; onclick=&quot;gallery-toolbar-save&quot;&gt;Save&lt;/button&gt;
-&lt;/div&gt;</code></pre><pre><code class="language-csharp" data-example="tool-bar.usage">handlers[&quot;gallery-toolbar-refresh&quot;] = (_, _) =&gt; SetStatus(&quot;Preview toolbar: Refreshed.&quot;);
+    <section aria-labelledby="gallery-source-heading"><h2 id="gallery-source-heading">In the Gallery</h2><p>The ToolBar groups actions above the form content.</p><details><summary>View Gallery HTML and C# example</summary><pre><code class="language-html" data-example="tool-bar.html">&lt;gubb-tool-bar id=&quot;gallery-toolbar&quot;&gt;
+  &lt;button id=&quot;gallery-toolbar-action&quot; on-click=&quot;gallery-toolbar-refresh&quot;&gt;Refresh&lt;/button&gt;
+  &lt;button id=&quot;gallery-toolbar-open&quot; on-click=&quot;gallery-toolbar-open&quot;&gt;Open&lt;/button&gt;
+  &lt;button id=&quot;gallery-toolbar-save&quot; on-click=&quot;gallery-toolbar-save&quot;&gt;Save&lt;/button&gt;
+&lt;/gubb-tool-bar&gt;</code></pre><pre><code class="language-csharp" data-example="tool-bar.usage">handlers[&quot;gallery-toolbar-refresh&quot;] = (_, _) =&gt; SetStatus(&quot;Preview toolbar: Refreshed.&quot;);
 handlers[&quot;gallery-toolbar-open&quot;] = (_, _) =&gt; SetStatus(&quot;Preview toolbar: Open selected.&quot;);
 handlers[&quot;gallery-toolbar-save&quot;] = (_, _) =&gt; SetStatus(&quot;Preview toolbar: Saved.&quot;);</code></pre></details><p>The same Gallery control has authoring examples in <a href="https://github.com/tomp502/Gubb/blob/main/samples/Shared/CombinedThemes/ToolBar.xaml">ToolBar.xaml</a> and the <a href="https://github.com/tomp502/Gubb/blob/main/samples/Shared/CombinedThemes/ToolBar.ui">ToolBar.ui Qt Designer subset form</a>.</p></section>
 </article></main>

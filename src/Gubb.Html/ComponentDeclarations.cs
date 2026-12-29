@@ -67,6 +67,11 @@ public sealed class GubbComponentDeclarations
                     (property.PropertyDescriptorName.Length > 256 || !Gubb.Html.HtmlBindingPlan.IsIdentifier(property.PropertyDescriptorName))) ||
                 component.ShortNameOverrides is not null && component.ShortNameOverrides.Any(value => string.IsNullOrWhiteSpace(value) || value.Length > 128))
                 throw new ArgumentException($"Component declaration '{component.Key}' has an invalid markup name, property or descriptor member.", nameof(components));
+            ComponentMarkupName? stockCollision = component.MarkupNames.FirstOrDefault(markup =>
+                StringComparer.Ordinal.Equals(markup.Compiler, "html") &&
+                markup.Name.StartsWith("gubb-", StringComparison.OrdinalIgnoreCase));
+            if (stockCollision is not null)
+                throw new ArgumentException($"Component declaration '{component.Key}' uses reserved HTML stock control name '{stockCollision.Name}'. Choose a name outside gubb-, such as example-rating.", nameof(components));
         }
         GubbComponentDeclaration[] copy = supplied.Select(component => component! with
         {

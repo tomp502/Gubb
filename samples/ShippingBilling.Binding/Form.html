@@ -1,16 +1,16 @@
 <link rel="stylesheet" href="Form.css">
-<div id="order" class="order-form" data-gubb-model="ShippingBilling.Binding.OrderModel">
+<div id="order" class="order-form" gubb-model="ShippingBilling.Binding.OrderModel">
   <h1 id="title">Shipping and billing</h1>
   <p class="binding-explanation">HTML binds both addresses; the summary is one-way.</p>
-  <label id="summary" class="summary" data-gubb-bind-text="Summary">Address summary appears here.</label>
+  <label id="summary" class="summary" bind-text="Summary">Address summary appears here.</label>
   <div class="addresses">
     <section class="address-section">
       <h2 id="shipping-title">Shipping</h2>
-      <div id="shipping" data-gubb-include="Address.html" data-gubb-bind-model="ShippingAddress"></div>
+      <div id="shipping" gubb-include="Address.html" gubb-bind-model="ShippingAddress"></div>
     </section>
     <section class="address-section">
       <h2 id="billing-title">Billing</h2>
-      <div id="billing" data-gubb-include="Address.html" data-gubb-bind-model="BillingAddress"></div>
+      <div id="billing" gubb-include="Address.html" gubb-bind-model="BillingAddress"></div>
     </section>
   </div>
   <div class="order-actions">

@@ -1,28 +1,32 @@
 <link rel="stylesheet" href="jobs-desk.css">
-<div id="jobs-root" data-gubb-model="Gubb.JobsDesk.JobsDeskModel">
+<div id="jobs-root" gubb-model="Gubb.JobsDesk.JobsDeskModel">
   <div id="header">
     <label id="title">New quote</label>
     <div id="customer-row">
       <label id="customer-label" for="customer">Customer</label>
-      <select id="customer" data-gubb-bind-items="Customers" data-gubb-option-text="CustomerName"
-          data-gubb-option-value="CustomerId" data-gubb-bind-selected-value="CustomerId"
-          data-gubb-bind-enabled="CanChangeLines"></select>
+      <select id="customer" bind-items="Customers" gubb-option-text="CustomerName"
+          gubb-option-value="CustomerId" bind-selected-value="CustomerId"
+          bind-enabled="CanChangeLines"></select>
     </div>
   </div>
   <div id="line-slot">
-    <div id="line-grid" data-gubb-datagrid="true" data-gubb-datagrid-model='{"columns":[{"header":"Description","width":304},{"header":"Qty","width":82},{"header":"Unit price","width":150},{"header":"Amount","width":214}],"rows":[]}'
-        data-gubb-bind-items="Lines" data-gubb-bind-columns="Columns" data-gubb-bind-selected-item="SelectedLine"
-        data-gubb-bind-visible="HasLines" data-gubb-bind-enabled="CanChangeLines"></div>
-    <label id="empty-state" data-gubb-bind-visible="IsEmpty">No quote lines yet. Add a line to start this quote.</label>
+    <gubb-data-grid id="line-grid" bind-items="Lines" bind-columns="Columns" bind-selected-item="SelectedLine"
+        bind-visible="HasLines" bind-enabled="CanChangeLines">
+      <gubb-column header="Description" width="304"></gubb-column>
+      <gubb-column header="Qty" width="82"></gubb-column>
+      <gubb-column header="Unit price" width="150"></gubb-column>
+      <gubb-column header="Amount" width="214"></gubb-column>
+    </gubb-data-grid>
+    <label id="empty-state" bind-visible="IsEmpty">No quote lines yet. Add a line to start this quote.</label>
   </div>
   <div id="footer">
-    <button id="remove-line" data-gubb-bind-enabled="CanRemoveLine" data-gubb-bind-command="RemoveLineCommand">Remove selected line</button>
-    <button id="add-line" data-gubb-bind-enabled="CanAddLine" data-gubb-bind-command="AddLineCommand">Add line</button>
-    <button id="save-quote" data-gubb-bind-enabled="CanChangeLines" data-gubb-bind-command="SaveCommand">Save quote</button>
-    <button id="open-quote" data-gubb-bind-enabled="CanChangeLines" data-gubb-bind-command="OpenCommand">Open quote</button>
+    <button id="remove-line" bind-enabled="CanRemoveLine" bind-command="RemoveLineCommand">Remove selected line</button>
+    <button id="add-line" bind-enabled="CanAddLine" bind-command="AddLineCommand">Add line</button>
+    <button id="save-quote" bind-enabled="CanChangeLines" bind-command="SaveCommand">Save quote</button>
+    <button id="open-quote" bind-enabled="CanChangeLines" bind-command="OpenCommand">Open quote</button>
     <div id="total-group">
       <label id="total-label">Quote total</label>
-      <label id="quote-total" data-gubb-bind-text="TotalText"></label>
+      <label id="quote-total" bind-text="TotalText"></label>
     </div>
   </div>
   <label id="status"></label>

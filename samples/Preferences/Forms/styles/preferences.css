@@ -6,7 +6,9 @@ body { margin: 0; }
 .preferences-item { padding-left: 12px; }
 .preferences-open { width: 220px; }
 .preferences-dialog { gap: 8px; }
+.preferences-sections { gap: 6px; padding: 16px; }
 .preferences-caption { margin-top: 4px; }
+.preferences-sections .preferences-caption { margin-top: 2px; }
 .preferences-input { width: 100%; }
 .preferences-actions { display: flex; gap: 10px; margin-top: 8px; }
 .preferences-button { width: 100px; }

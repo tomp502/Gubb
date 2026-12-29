@@ -43,11 +43,11 @@
     <ProjectReference Include="../../src/Gubb.Hosting.Desktop.Linux/Gubb.Hosting.Desktop.Linux.csproj" Condition="'$(GubbJobsDeskPlatform)' == 'Linux'" />
     <ProjectReference Include="../../tools/Gubb.Notifications.Generator/Gubb.Notifications.Generator.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
     <GubbStarterForm Include="jobs-desk.html" OutputFile="jobs-desk.gubb" ResourceName="Gubb.JobsDesk.jobs-desk.gubb"
-                     BindingClass="Gubb.JobsDesk.JobsDeskFormBindings" ControlsClass="Gubb.JobsDesk.JobsDeskControls" />
+                     BindingClass="Gubb.JobsDesk.JobsDeskFormView" ControlsClass="Gubb.JobsDesk.JobsDeskControls" />
   </ItemGroup>
   <ItemGroup Condition="'$(GubbUsePackages)' == 'true'">
     <GubbForm Include="jobs-desk.html" OutputFile="jobs-desk.gubb" ResourceName="Gubb.JobsDesk.jobs-desk.gubb"
-              BindingClass="Gubb.JobsDesk.JobsDeskFormBindings" ControlsClass="Gubb.JobsDesk.JobsDeskControls" />
+              BindingClass="Gubb.JobsDesk.JobsDeskFormView" ControlsClass="Gubb.JobsDesk.JobsDeskControls" />
   </ItemGroup>
   <Import Project="../Shared/Gubb.SourceForms.targets" Condition="'$(GubbUsePackages)' != 'true'" />
 </Project>

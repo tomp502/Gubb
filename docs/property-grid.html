@@ -132,12 +132,12 @@
 &lt;/style&gt;
 &lt;div class="capture-root"&gt;
   &lt;label id="result" class="result"&gt;Ready&lt;/label&gt;
-  &lt;div id="settings" data-gubb-propertygrid="true" data-gubb-propertygrid-model='{
+  &lt;gubb-property-grid id="settings" model='{
     "items":[
       {"key":"name","name":"Project","value":"Notes","isReadOnly":false},
       {"key":"version","name":"Version","value":"1.0","isReadOnly":true}
     ]
-  }'&gt;&lt;/div&gt;
+  }'&gt;&lt;/gubb-property-grid&gt;
 &lt;/div&gt;</code></pre>
 
 <h2>Update the project by key</h2>
@@ -167,8 +167,8 @@ parent.AddChild(settings);</code></pre>
 <p>Use the handler to update your model. Persist the values when the user chooses Save. A <a href="data-grid.html">DataGrid</a> is a better fit for many records with the same columns.</p>
 
 <p>See the <a href="https://github.com/tomp502/Gubb/blob/main/samples/Shared/AuthoredDataStatus/authored-data-status.html">authored-data-status.html</a> and <a href="https://github.com/tomp502/Gubb/blob/main/samples/Shared/PropertyGridFormSample.cs">PropertyGridFormSample.cs</a> examples and the <a href="api/Gubb.Controls.PropertyGrid.html">PropertyGrid API</a>.</p>
-    <section aria-labelledby="gallery-source-heading"><h2 id="gallery-source-heading">In the Gallery</h2><p>The PropertyGrid displays the sample object properties.</p><details><summary>View Gallery HTML and C# example</summary><pre><code class="language-html" data-example="property-grid.html">&lt;div id=&quot;gallery-property-grid&quot; data-gubb-propertygrid=&quot;true&quot; data-gubb-propertygrid-model=&#39;{&quot;items&quot;:[{&quot;key&quot;:&quot;theme&quot;,&quot;name&quot;:&quot;Theme&quot;,&quot;value&quot;:&quot;Gubb Dark&quot;,&quot;isReadOnly&quot;:false},{&quot;key&quot;:&quot;renderer&quot;,&quot;name&quot;:&quot;Renderer&quot;,&quot;value&quot;:&quot;Vulkan&quot;,&quot;isReadOnly&quot;:false}]}&#39;
-  class=&quot;combined-gallery-property-grid&quot;&gt;&lt;/div&gt;</code></pre><pre><code class="language-csharp" data-example="property-grid.usage">internal static void PropertyGrid(GalleryControls controls)
+    <section aria-labelledby="gallery-source-heading"><h2 id="gallery-source-heading">In the Gallery</h2><p>The PropertyGrid displays the sample object properties.</p><details><summary>View Gallery HTML and C# example</summary><pre><code class="language-html" data-example="property-grid.html">&lt;gubb-property-grid id=&quot;gallery-property-grid&quot; model=&#39;{&quot;items&quot;:[{&quot;key&quot;:&quot;theme&quot;,&quot;name&quot;:&quot;Theme&quot;,&quot;value&quot;:&quot;Gubb Dark&quot;,&quot;isReadOnly&quot;:false},{&quot;key&quot;:&quot;renderer&quot;,&quot;name&quot;:&quot;Renderer&quot;,&quot;value&quot;:&quot;Vulkan&quot;,&quot;isReadOnly&quot;:false}]}&#39;
+  class=&quot;combined-gallery-property-grid&quot;&gt;&lt;/gubb-property-grid&gt;</code></pre><pre><code class="language-csharp" data-example="property-grid.usage">internal static void PropertyGrid(GalleryControls controls)
 {
     var items = controls.GalleryPropertyGrid.Items;
 }</code></pre></details><p>The same Gallery control has authoring examples in <a href="https://github.com/tomp502/Gubb/blob/main/samples/Shared/CombinedThemes/PropertyGrid.xaml">PropertyGrid.xaml</a> and the <a href="https://github.com/tomp502/Gubb/blob/main/samples/Shared/CombinedThemes/PropertyGrid.ui">PropertyGrid.ui Qt Designer subset form</a>.</p></section>

@@ -4,11 +4,12 @@ namespace Gubb.Project.Tests;
 
 internal static class PackageTestNuGetConfig
 {
-    internal static string Write(string directory, string matchedSdkFeed, string? customControlsFeed = null)
+    internal static string Write(string directory, string matchedSdkFeed, string? sampleFeed = null,
+        string samplePackage = "Gubb.CustomControls")
     {
         matchedSdkFeed = Path.GetFullPath(matchedSdkFeed);
-        if (customControlsFeed is not null)
-            customControlsFeed = Path.GetFullPath(customControlsFeed);
+        if (sampleFeed is not null)
+            sampleFeed = Path.GetFullPath(sampleFeed);
 
         var sources = new XElement("packageSources",
             new XElement("clear"),
@@ -17,12 +18,12 @@ internal static class PackageTestNuGetConfig
             new XElement("packageSource", new XAttribute("key", "matched-sdk"),
                 new XElement("package", new XAttribute("pattern", "Gubb.*"))));
 
-        if (customControlsFeed is not null)
+        if (sampleFeed is not null)
         {
             sources.Add(new XElement("add", new XAttribute("key", "sample-library"),
-                new XAttribute("value", customControlsFeed)));
+                new XAttribute("value", sampleFeed)));
             mappings.Add(new XElement("packageSource", new XAttribute("key", "sample-library"),
-                new XElement("package", new XAttribute("pattern", "Gubb.CustomControls"))));
+                new XElement("package", new XAttribute("pattern", samplePackage))));
         }
 
         sources.Add(new XElement("add", new XAttribute("key", "nuget.org"),

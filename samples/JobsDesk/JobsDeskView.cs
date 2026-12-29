@@ -31,8 +31,7 @@ internal sealed class JobsDeskView(IReadOnlyList<QuoteDraft> drafts)
         _grid.CommitOnCellClick = true;
 
         _model = new JobsDeskModel(drafts, CommitPendingEdit, SaveQuote, OpenQuote);
-        Own(_model);
-        Own(JobsDeskFormBindings.Attach(Instance, _model));
+        Own(JobsDeskFormView.Bind(Instance, _model));
 
         IDisposable? testing = GubbTestHost.ConnectIfRequested(window);
         if (testing is not null) Own(testing);

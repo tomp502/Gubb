@@ -93,7 +93,7 @@ internal sealed class CollectionsAcceptanceFormSample : IDisposable
 
         var listReadout = Readout("listbox-readout", "ListBox: none");
         string itemsMarkup = string.Concat(Enumerable.Range(1, 18).Select(i => $"<li>Entry {i:00}</li>"));
-        _authoredList = CompiledUiLoader.Prepare(HtmlUiCompiler.Compile($"<div id=\"acceptance-listbox-host\"><ul id=\"acceptance-listbox\" data-gubb-listbox=\"true\" data-gubb-selected-index=\"0\">{itemsMarkup}</ul></div>"));
+        _authoredList = CompiledUiLoader.Prepare(HtmlUiCompiler.Compile($"<div id=\"acceptance-listbox-host\"><gubb-list-box id=\"acceptance-listbox\" selected-index=\"0\">{itemsMarkup}</gubb-list-box></div>"));
         var list = _authoredList.Instance.Find<ListBox>("acceptance-listbox")!;
         list.Tag = "list-box";
         list.SelectionMode = ListBoxSelectionMode.Single;

@@ -1,6 +1,28 @@
 using Gubb.Compilation;
 using Gubb.Html;
 
+if (args.Length > 0 && args[0] == "html-custom-data")
+{
+    if (args.Length != 2)
+    {
+        Console.Error.WriteLine("Usage: Gubb.Build html-custom-data <output-path>");
+        return 2;
+    }
+    try
+    {
+        string outputPath = Path.GetFullPath(args[1]);
+        Directory.CreateDirectory(Path.GetDirectoryName(outputPath)!);
+        File.WriteAllText(outputPath, HtmlCustomDataGenerator.GenerateJson(), new System.Text.UTF8Encoding(false));
+        Console.WriteLine($"Generated HTML custom data at {outputPath}.");
+        return 0;
+    }
+    catch (Exception error) when (error is not OutOfMemoryException and not StackOverflowException)
+    {
+        Console.Error.WriteLine(CliDiagnosticFormatter.FormatToolError(error.Message));
+        return 1;
+    }
+}
+
 if (args.Length > 0 && args[0] == "generate-raster-expectations")
 {
     if (args.Length != 3)
@@ -79,7 +101,7 @@ if (args.Length > 0 && args[0] == "prepare-component-declarations")
 
                 string exampleName = component.Key.Replace('.', '-');
                 Console.Error.WriteLine(
-                    $"Gubb.Build: warning GUBB1002: HTML name '{markupName.Name}' on {component.TypeName} (component key '{component.Key}') is not a supported named element. A tag must start with a lowercase ASCII letter, have at least three characters, contain a hyphen, and use only lowercase ASCII letters, digits, and hyphens. Try '{exampleName}', add a valid HTML alias, or reference the full key with data-gubb-component=\"{component.Key}\".");
+                    $"Gubb.Build: warning GUBB1002: HTML name '{markupName.Name}' on {component.TypeName} (component key '{component.Key}') is not a supported named element. A tag must start with a lowercase ASCII letter, have at least three characters, contain a hyphen, and use only lowercase ASCII letters, digits, and hyphens. Try '{exampleName}', add a valid HTML alias, or reference the full key with gubb-component=\"{component.Key}\".");
             }
         }
         string? outputDirectory = Path.GetDirectoryName(outputPath);
@@ -102,8 +124,8 @@ if (args.Length > 0 && args[0] == "prepare-component-declarations")
 
 if (args.Length > 0 && args[0] == "preflight-html")
 {
-    const string usage = "Usage: Gubb.Build preflight-html --project-root <directory> --intermediate-root <directory> [--write-outputs --loose-assets-manifest <file> --embedded-resources-file <file> --root-namespace <name>] --form <input> <output.gubb> [--resource-name <name>] [--bindings <fully-qualified-helper-class> <output.g.cs>] [--controls <fully-qualified-controls-class> <output.g.cs>] [--compiler <tool.dll> [--reports-build-result] [--style-sheet <relative.css>] [--component-declarations <file.json>]] [--form ...]";
-    if (args.Length < 8 || args[1] != "--project-root" || args[3] != "--intermediate-root")
+    const string usage = "Usage: Gubb.Build preflight-html --project-root <directory> --intermediate-root <directory> [--write-outputs --loose-assets-manifest <file> --embedded-resources-file <file> --root-namespace <name>] [--wrapper <input>] [--component-declarations <catalogue>] [--form <input> <output.gubb> [--resource-name <name>] [--bindings <fully-qualified-helper-class> <output.g.cs>] [--controls <fully-qualified-controls-class> <output.g.cs>] [--compiler <tool.dll> [--reports-build-result] [--style-sheet <relative.css>] [--component-declarations <file.json>]] [--form ...]]";
+    if (args.Length < 7 || args[1] != "--project-root" || args[3] != "--intermediate-root")
     {
         Console.Error.WriteLine(CliDiagnosticFormatter.FormatToolError(usage));
         return 2;
@@ -118,10 +140,22 @@ if (args.Length > 0 && args[0] == "preflight-html")
         string? looseAssetsManifest = null;
         string? embeddedResourcesFile = null;
         string rootNamespace = "";
+        var wrapperInputs = new List<string>();
+        string? componentCatalogue = null;
         int index = 5;
         while (index < args.Length && args[index] != "--form")
         {
-            if (args[index] == "--write-outputs") { writeOutputs = true; index++; }
+            if (args[index] == "--wrapper" && index + 1 < args.Length)
+            {
+                wrapperInputs.Add(args[index + 1]);
+                index += 2;
+            }
+            else if (args[index] == "--component-declarations" && index + 1 < args.Length)
+            {
+                componentCatalogue = Path.GetFullPath(args[index + 1]);
+                index += 2;
+            }
+            else if (args[index] == "--write-outputs") { writeOutputs = true; index++; }
             else if (args[index] == "--loose-assets-manifest" && index + 1 < args.Length) { looseAssetsManifest = args[index + 1]; index += 2; }
             else if (args[index] == "--embedded-resources-file" && index + 1 < args.Length) { embeddedResourcesFile = args[index + 1]; index += 2; }
             else if (args[index] == "--root-namespace" && index + 1 < args.Length) { rootNamespace = args[index + 1]; index += 2; }
@@ -178,9 +212,10 @@ if (args.Length > 0 && args[0] == "preflight-html")
                 controlsClass, controlsPath));
         }
 
-        if (requests.Count == 0) throw new ArgumentException(usage);
+        if (requests.Count == 0 && wrapperInputs.Count == 0 && embeddedResourcesFile is null) throw new ArgumentException(usage);
         string[] declarationPaths = requests.Where(request => request.ComponentDeclarationsPath is not null)
             .Select(request => Path.GetFullPath(request.ComponentDeclarationsPath!))
+            .Concat(componentCatalogue is null ? [] : new[] { componentCatalogue })
             .Distinct(OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal).ToArray();
         if (declarationPaths.Length > 1) throw new ArgumentException("All forms in one preflight must use the same component declaration catalogue.");
         GubbComponentDeclarations? componentDeclarations = null;
@@ -195,12 +230,19 @@ if (args.Length > 0 && args[0] == "preflight-html")
             : Path.GetFullPath(embeddedResourcesFile);
         var embeddedResources = ReadEmbeddedResourceMap(fullEmbeddedResourcesFile);
         var projectCompiler = new StarterFormProjectCompiler(preflightProjectRoot, intermediateRoot, rootNamespace,
-            requests, embeddedResources, componentDeclarations);
+            requests, embeddedResources, componentDeclarations, wrapperInputs, ExternalFormCompiler.Compile);
         IReadOnlyList<StarterFormCompiled> compiledForms = projectCompiler.CompileAll();
-        var forms = compiledForms.Select(compiled => (compiled.Request.DeclaredInput, compiled.Request.OutputPath,
+        var forms = compiledForms.Select(compiled => (compiled.Request.DeclaredInput, OutputPath: (string?)compiled.Request.OutputPath,
             compiled.Request.BindingClass, compiled.Request.BindingPath, compiled.Request.ControlsClass,
             compiled.Request.ControlsPath, Inputs: compiled.Inputs,
             ReadsRelativeInputs: compiled.ReadsRelativeInputs)).ToList();
+        foreach (StarterWrapper wrapper in projectCompiler.Wrappers)
+            forms.Add((wrapper.Definition.SourcePath, wrapper.OutputPath, null, null, null, null, wrapper.Inputs, wrapper.Inputs.Count > 1));
+
+        var cards = projectCompiler.ImportedCards.Select((card, index) => (Card: card,
+            BindingPath: Path.Combine(intermediateRoot, $"Gubb.Card.{index}.g.cs"))).ToArray();
+        foreach (var (card, bindingPath) in cards)
+            forms.Add((card.Path, null, card.BindingClass, bindingPath, null, null, card.Inputs, true));
 
         var conflicts = new List<string>();
         string? fullLooseAssetsManifest = looseAssetsManifest is null ? null : Path.GetFullPath(looseAssetsManifest);
@@ -289,13 +331,17 @@ if (args.Length > 0 && args[0] == "preflight-html")
             var staged = new List<(string Temporary, string Destination)>();
             try
             {
+                foreach (StarterWrapper wrapper in projectCompiler.Wrappers)
+                    if (wrapper.OutputPath is { } output)
+                        staged.Add((Stage(output, wrapper.Encoded!), output));
+
                 foreach (StarterFormCompiled form in compiledForms)
                 {
                     staged.Add((Stage(form.Request.OutputPath, form.Encoded), form.Request.OutputPath));
                     if (form.Request.BindingPath is not null && form.BindingPlan is not null)
                     {
                         byte[] bindingBytes = new System.Text.UTF8Encoding(false).GetBytes(
-                            form.BindingPlan.GenerateCSharp(form.Request.BindingClass!));
+                            form.BindingPlan.GenerateCSharp(form.Request.BindingClass!, form.Request.ResourceName));
                         staged.Add((Stage(form.Request.BindingPath, bindingBytes), form.Request.BindingPath));
                     }
                     if (form.Request.ControlsPath is not null && form.ControlsSource is not null)
@@ -304,8 +350,14 @@ if (args.Length > 0 && args[0] == "preflight-html")
                         staged.Add((Stage(form.Request.ControlsPath, controlsBytes), form.Request.ControlsPath));
                     }
                 }
+                foreach (var (card, bindingPath) in cards)
+                {
+                    string source = card.Plan.GenerateCSharp(card.BindingClass, card.ResourceName);
+                    staged.Add((Stage(bindingPath, System.Text.Encoding.UTF8.GetBytes(source)), bindingPath));
+                }
                 string[] manifestLines = projectCompiler.LooseAssets.Where(asset => !asset.IsEmbedded)
-                    .Select(asset => asset.Path + "\t" + asset.ResourceName).ToArray();
+                    .Select(asset => asset.Path + "\t" + asset.ResourceName)
+                    .Concat(cards.Select(item => "binding\t" + item.BindingPath)).ToArray();
                 string manifestText = string.Join(Environment.NewLine, manifestLines);
                 if (manifestLines.Length != 0) manifestText += Environment.NewLine;
                 byte[] manifestBytes = new System.Text.UTF8Encoding(false).GetBytes(manifestText);
@@ -328,9 +380,9 @@ if (args.Length > 0 && args[0] == "preflight-html")
         return 1;
     }
 
-    static IEnumerable<string> FormOutputs(string outputPath, string? bindingPath, string? controlsPath)
+    static IEnumerable<string> FormOutputs(string? outputPath, string? bindingPath, string? controlsPath)
     {
-        yield return outputPath;
+        if (outputPath is not null) yield return outputPath;
         if (bindingPath is not null) yield return bindingPath;
         if (controlsPath is not null) yield return controlsPath;
     }
@@ -537,7 +589,7 @@ try
     long compiledLength = 0;
     try
     {
-        string compiledTemporary = StageCompiled(outputPath, description);
+        string compiledTemporary = Stage(outputPath, CardBuildData.Encode(description, bindingPlan, bindingClassName));
         staged.Add((compiledTemporary, outputPath));
         compiledLength = new FileInfo(compiledTemporary).Length;
         if (fullExpectationPath is not null)
@@ -581,24 +633,6 @@ static string Stage(string destination, ReadOnlySpan<byte> bytes)
     try
     {
         using (stream) stream.Write(bytes);
-        keepTemporary = true;
-        return temporary;
-    }
-    finally
-    {
-        if (!keepTemporary) try { File.Delete(temporary); } catch { }
-    }
-}
-
-static string StageCompiled(string destination, CompiledUiDescription description)
-{
-    Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
-    string temporary = Path.Combine(Path.GetDirectoryName(destination)!, $".{Path.GetFileName(destination)}.{Guid.NewGuid():N}.tmp");
-    bool keepTemporary = false;
-    try
-    {
-        using (var stream = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None))
-            CompiledUiCodec.Write(stream, description);
         keepTemporary = true;
         return temporary;
     }

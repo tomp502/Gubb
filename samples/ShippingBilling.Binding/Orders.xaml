@@ -1,0 +1,14 @@
+<View xmlns="urn:gubb" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+      x:Name="orders-form" Class="orders-form" Css="Orders.css" Model="ShippingBilling.Binding.OrdersModel">
+  <Panel Tag="header" Class="orders-header">
+    <Label x:Name="title" Class="orders-title" Text="Orders" />
+    <Panel Tag="p">Enter 4 or more for 10% off. Press F6 to move the second order first.</Panel>
+  </Panel>
+  <Panel x:Name="orders" Class="orders" BindItems="Orders" ItemTemplate="Order.gubb" />
+  <Panel Tag="footer" Class="orders-actions">
+    <Label x:Name="status" Class="status" BindText="Status" Text="Ready" />
+    <Button x:Name="save" Text="Save" />
+    <Button x:Name="replace" BindCommand="ReplaceCommand" Text="Replace orders" />
+    <Button x:Name="close" Text="Close" />
+  </Panel>
+</View>

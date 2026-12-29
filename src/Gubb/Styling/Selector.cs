@@ -54,6 +54,7 @@ public sealed class Selector
 
         internal Dictionary<LogicalGroupKey, LogicalGroup> Groups => _groups ??= new(LogicalGroupKeyComparer.Instance);
         internal Dictionary<LogicalPartKey, bool> Results => _results ??= new(LogicalPartKeyComparer.Instance);
+        internal UiElement? ScopeRoot;
 
         internal UiElement? PreviousElementSibling(UiElement node)
         {
@@ -228,11 +229,13 @@ public sealed class Selector
         return new Selector(text, branches);
     }
 
-    internal bool TryMatch(UiElement element, out Specificity specificity)
+    internal bool TryMatch(UiElement element, out Specificity specificity) => TryMatch(element, null, out specificity);
+
+    internal bool TryMatch(UiElement element, UiElement? scopeRoot, out Specificity specificity)
     {
         var best = default(Specificity);
         var matched = false;
-        var logicalContext = default(LogicalMatchContext);
+        var logicalContext = new LogicalMatchContext { ScopeRoot = scopeRoot };
         foreach (var branch in _branches)
         {
             if (branch.RequiredDirectState is { } requiredState && !MatchesTest(requiredState, element)) continue;
@@ -450,15 +453,17 @@ public sealed class Selector
 
     private static UiElement? FirstCandidate(UiElement node, SelectorRelation relation, ref LogicalMatchContext logicalContext) => relation switch
     {
-        SelectorRelation.Child or SelectorRelation.Descendant => node.Parent as UiElement,
-        SelectorRelation.AdjacentSibling or SelectorRelation.SubsequentSibling => logicalContext.PreviousElementSibling(node),
+        SelectorRelation.Child or SelectorRelation.Descendant => ReferenceEquals(node, logicalContext.ScopeRoot) ? null : node.Parent as UiElement,
+        SelectorRelation.AdjacentSibling or SelectorRelation.SubsequentSibling =>
+            ReferenceEquals(node, logicalContext.ScopeRoot) ? null : logicalContext.PreviousElementSibling(node),
         _ => null
     };
 
     private static UiElement? NextCandidate(UiElement candidate, SelectorRelation relation, ref LogicalMatchContext logicalContext) => relation switch
     {
-        SelectorRelation.Descendant => candidate.Parent as UiElement,
-        SelectorRelation.SubsequentSibling => logicalContext.PreviousElementSibling(candidate),
+        SelectorRelation.Descendant => ReferenceEquals(candidate, logicalContext.ScopeRoot) ? null : candidate.Parent as UiElement,
+        SelectorRelation.SubsequentSibling =>
+            ReferenceEquals(candidate, logicalContext.ScopeRoot) ? null : logicalContext.PreviousElementSibling(candidate),
         _ => null
     };
 
@@ -500,7 +505,8 @@ public sealed class Selector
                 var groupMatches = MatchLogicalGroup(tests, ref index, node, depth, ref logicalContext);
                 if (!groupMatches) return false;
             }
-            else if (IsGroupEnd(test.Kind) || IsGroupBranch(test.Kind) || !MatchesTest(test, node)) return false;
+            else if (IsGroupEnd(test.Kind) || IsGroupBranch(test.Kind) ||
+                !(ReferenceEquals(node, logicalContext.ScopeRoot) ? MatchesScopeRootTest(test, node) : MatchesTest(test, node))) return false;
             index++;
         }
         return true;
@@ -574,7 +580,7 @@ public sealed class Selector
 
     private static bool MatchesNthFilteredPosition(IReadOnlyList<SelectorTest> tests, int startIndex, LogicalGroup group, UiElement node, int depth, ref LogicalMatchContext logicalContext)
     {
-        var parent = node.Parent as UiElement;
+        var parent = ReferenceEquals(node, logicalContext.ScopeRoot) ? null : node.Parent as UiElement;
         long position = 0;
         long total = 0;
         var found = false;
@@ -595,6 +601,23 @@ public sealed class Selector
         if (!found) return false;
         if (group.Kind == SelectorTestKind.NthLastChildOfStart) position = total - position + 1;
         return MatchesNthFormula(position, group.A, group.B);
+    }
+
+    private static bool MatchesScopeRootTest(SelectorTest test, UiElement node) => test.Kind switch
+    {
+        SelectorTestKind.FirstChild or SelectorTestKind.LastChild or SelectorTestKind.OnlyChild => true,
+        SelectorTestKind.FirstOfType or SelectorTestKind.LastOfType or SelectorTestKind.OnlyOfType =>
+            !string.IsNullOrEmpty(node.Tag),
+        SelectorTestKind.NthChild or SelectorTestKind.NthLastChild => MatchesFirstPosition(test.Value!),
+        SelectorTestKind.NthOfType or SelectorTestKind.NthLastOfType =>
+            !string.IsNullOrEmpty(node.Tag) && MatchesFirstPosition(test.Value!),
+        _ => MatchesTest(test, node)
+    };
+
+    private static bool MatchesFirstPosition(string value)
+    {
+        var (a, b) = ParseCanonicalNthValue(value);
+        return MatchesNthFormula(1, a, b);
     }
 
     private static bool MatchesLogicalFilter(IReadOnlyList<SelectorTest> tests, int startIndex, LogicalGroup group, UiElement candidate, int depth, ref LogicalMatchContext logicalContext)

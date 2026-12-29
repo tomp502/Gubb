@@ -43,13 +43,16 @@ internal sealed class UiBindingFaultReporter
         _callback = callback ?? throw new ArgumentNullException(nameof(callback));
     }
 
+    internal void Report(Exception error, UiBindingFaultDirection direction) =>
+        _callback(new UiBindingFault(error, _targetId, _targetType, _memberName, direction));
+
     internal void Rethrow(Exception error, UiBindingFaultDirection direction,
         IReadOnlyList<Exception>? cleanupErrors = null)
     {
         Exception? callbackError = null;
         try
         {
-            _callback(new UiBindingFault(error, _targetId, _targetType, _memberName, direction));
+            Report(error, direction);
         }
         catch (Exception failure)
         {

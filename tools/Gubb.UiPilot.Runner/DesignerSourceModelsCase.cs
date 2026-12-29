@@ -5,23 +5,23 @@ internal static class DesignerSourceModelsCase
 {
     private const string InvalidCheckboxHtml = """
         <div id="form" style="display:block;width:300px;height:100px">
-          <input id="box" type="checkbox" data-gubb-three-state="true" data-gubb-indeterminate="true" style="display:block">
+          <input id="box" type="checkbox" gubb-three-state="true" gubb-indeterminate="true" style="display:block">
         </div>
         """;
 
     private const string InvalidComboBoxHtml =
         "<div id=\"form\" style=\"display:block;width:300px;height:100px\">\n" +
-        "  <div id=\"combo\" data-gubb-combobox=\"true\" data-gubb-text=\"Alpha\">\n" +
+        "  <gubb-combo-box id=\"combo\" text=\"Alpha\">\n" +
         "<option>Alpha</option>\n" +
-        "  </div>\n" +
+        "  </gubb-combo-box>\n" +
         "</div>\n";
 
     private const string InitialHtml = """
         <div id="form" style="display: block; width: 620px; height: 360px">
-          <input id="mixed-switch" type="checkbox" data-gubb-appearance="switch" data-gubb-three-state="true" data-gubb-indeterminate="true" tabindex="-1" style="display: block; height: 28px">
+          <input id="mixed-switch" type="checkbox" gubb-appearance="switch" gubb-three-state="true" gubb-indeterminate="true" tabindex="-1" style="display: block; height: 28px">
           <input id="binary-check" type="checkbox" checked tabindex="0" style="display: block; height: 28px">
-          <div id="suggestions-on" data-gubb-combobox="true" data-gubb-text="South &amp; Bay" data-gubb-suggestions="true" data-gubb-on-value-changed="selection-changed"><option>North &amp; West</option><option> South &amp; West </option><option>South &amp; Bay</option></div>
-          <div id="suggestions-off" data-gubb-combobox="true" data-gubb-text="Plain"><option>Plain</option><option>Other</option></div>
+          <gubb-combo-box id="suggestions-on" text="South &amp; Bay" suggestions="true" on-value-changed="selection-changed"><option>North &amp; West</option><option> South &amp; West </option><option>South &amp; Bay</option></gubb-combo-box>
+          <gubb-combo-box id="suggestions-off" text="Plain"><option>Plain</option><option>Other</option></gubb-combo-box>
         </div>
         """;
 
@@ -231,7 +231,7 @@ internal static class DesignerSourceModelsCase
                 }
 
                 string invalidHtml = isCheckbox
-                    ? initialHtml.Replace("data-gubb-indeterminate=\"true\" style=\"display:block\">", "data-gubb-indeterminate=\"true\" style=\"display:block\" checked>", StringComparison.Ordinal)
+                    ? initialHtml.Replace("gubb-indeterminate=\"true\" style=\"display:block\">", "gubb-indeterminate=\"true\" style=\"display:block\" checked>", StringComparison.Ordinal)
                     : initialHtml.Replace("<option>Alpha</option>", "<option selected>Alpha</option>", StringComparison.Ordinal);
                 await RequireSourceAsync(window, invalidHtml, caseToken, "The ordinary keyboard edit did not produce the exact conflicting markup.");
                 await window.ById("designer-apply").ClickAsync(caseToken);
@@ -330,28 +330,28 @@ internal static class DesignerSourceModelsCase
     {
         RequireContains(source, "width: 164px", "first Inspector Width edit");
         string mixed = FindElement(source, "mixed-switch", ">");
-        RequireContains(mixed, "data-gubb-appearance=\"switch\"", "switch appearance");
-        RequireContains(mixed, "data-gubb-three-state=\"true\"", "three-state mode");
-        RequireContains(mixed, "data-gubb-indeterminate=\"true\"", "mixed initial state");
+        RequireContains(mixed, "gubb-appearance=\"switch\"", "switch appearance");
+        RequireContains(mixed, "gubb-three-state=\"true\"", "three-state mode");
+        RequireContains(mixed, "gubb-indeterminate=\"true\"", "mixed initial state");
         RequireContains(mixed, "tabindex=\"-1\"", "mixed switch tab marker");
         string binary = FindElement(source, "binary-check", ">");
         RequireContains(binary, "type=\"checkbox\"", "binary CheckBox mode");
         bool actualBinaryChecked = binary.Contains(" checked", StringComparison.Ordinal);
         if (actualBinaryChecked != binaryChecked ||
-            binary.Contains("data-gubb-three-state", StringComparison.Ordinal) ||
-            binary.Contains("data-gubb-indeterminate", StringComparison.Ordinal) ||
-            binary.Contains("data-gubb-appearance", StringComparison.Ordinal))
+            binary.Contains("gubb-three-state", StringComparison.Ordinal) ||
+            binary.Contains("gubb-indeterminate", StringComparison.Ordinal) ||
+            binary.Contains("gubb-appearance", StringComparison.Ordinal))
             throw new InvalidDataException($"The binary CheckBox was not serialised in the expected {(binaryChecked ? "checked" : "unchecked")} binary mode.");
         RequireContains(binary, "tabindex=\"0\"", "binary CheckBox tab marker");
-        string onElement = FindElement(source, "suggestions-on", "</div>");
-        RequireContains(onElement, "data-gubb-suggestions=\"true\"", "enabled suggestions setting");
-        RequireContains(onElement, "data-gubb-text=\"South &amp; Bay\"", "escaped initial ComboBox text");
-        RequireContains(onElement, "data-gubb-on-value-changed=\"selection-changed\"", "selection handler");
+        string onElement = FindElement(source, "suggestions-on", "</gubb-combo-box>");
+        RequireContains(onElement, "suggestions=\"true\"", "enabled suggestions setting");
+        RequireContains(onElement, "text=\"South &amp; Bay\"", "escaped initial ComboBox text");
+        RequireContains(onElement, "on-value-changed=\"selection-changed\"", "selection handler");
         RequireInOrder(onElement, "<option>North &amp; West</option>", "<option> South &amp; West </option>", "enabled ComboBox option order");
         RequireInOrder(onElement, "<option> South &amp; West </option>", "<option>South &amp; Bay</option>", "enabled ComboBox option order");
-        string offElement = FindElement(source, "suggestions-off", "</div>");
-        RequireContains(offElement, "data-gubb-text=\"Plain\"", "default suggestions-off text");
-        if (offElement.Contains("data-gubb-suggestions", StringComparison.Ordinal))
+        string offElement = FindElement(source, "suggestions-off", "</gubb-combo-box>");
+        RequireContains(offElement, "text=\"Plain\"", "default suggestions-off text");
+        if (offElement.Contains(" suggestions=", StringComparison.Ordinal))
             throw new InvalidDataException("The suggestions-off ComboBox was serialised with suggestions enabled.");
         RequireInOrder(offElement, "<option>Plain</option>", "<option>Other</option>", "default suggestions-off option order");
     }

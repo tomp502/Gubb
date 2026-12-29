@@ -133,11 +133,11 @@
 &lt;/style&gt;
 &lt;div class="capture-root"&gt;
   &lt;label id="result" class="result"&gt;Ready&lt;/label&gt;
-  &lt;div id="files" data-gubb-listview="true" data-gubb-listview-model='{
+  &lt;gubb-list-view id="files" model='{
     "columns":[{"caption":"Name","width":210},{"caption":"Size","width":110}],
     "rows":[["notes.txt","2 KB"],["map.png","42 KB"]],
     "selectedIndex":null
-  }'&gt;&lt;/div&gt;
+  }'&gt;&lt;/gubb-list-view&gt;
 &lt;/div&gt;</code></pre>
 
 <h2>Read the selected row</h2>
@@ -164,8 +164,8 @@ parent.AddChild(files);</code></pre>
 <p>To sort, handle <code>ColumnClicked</code> and call <code>SortItems</code> with your comparison. For sizes, compare byte counts from your file records so that “10 KB” follows “2 KB”.</p>
 
 <p>See the <a href="https://github.com/tomp502/Gubb/blob/main/samples/Shared/ListView/list-view.html">list-view.html</a> and <a href="https://github.com/tomp502/Gubb/blob/main/samples/Shared/ListViewFormSample.cs">ListViewFormSample.cs</a> examples and the <a href="api/Gubb.Controls.ListView.html">ListView API</a>.</p>
-    <section aria-labelledby="gallery-source-heading"><h2 id="gallery-source-heading">In the Gallery</h2><p>The ListView exposes the selected row.</p><details><summary>View Gallery HTML and C# example</summary><pre><code class="language-html" data-example="list-view.html">&lt;div id=&quot;gallery-list-view&quot; data-gubb-listview=&quot;true&quot; data-gubb-listview-model=&#39;{&quot;columns&quot;:[{&quot;caption&quot;:&quot;Stage&quot;,&quot;width&quot;:170},{&quot;caption&quot;:&quot;State&quot;,&quot;width&quot;:140}],&quot;rows&quot;:[[&quot;Compile&quot;,&quot;Ready&quot;],[&quot;Review&quot;,&quot;In progress&quot;],[&quot;Package&quot;,&quot;Pending&quot;],[&quot;Verify&quot;,&quot;Pending&quot;]],&quot;selectedIndex&quot;:null}&#39;
-  class=&quot;combined-gallery-list&quot;&gt;&lt;/div&gt;</code></pre><pre><code class="language-csharp" data-example="list-view.usage">internal static void ListView(GalleryControls controls)
+    <section aria-labelledby="gallery-source-heading"><h2 id="gallery-source-heading">In the Gallery</h2><p>The ListView exposes the selected row.</p><details><summary>View Gallery HTML and C# example</summary><pre><code class="language-html" data-example="list-view.html">&lt;gubb-list-view id=&quot;gallery-list-view&quot; model=&#39;{&quot;columns&quot;:[{&quot;caption&quot;:&quot;Stage&quot;,&quot;width&quot;:170},{&quot;caption&quot;:&quot;State&quot;,&quot;width&quot;:140}],&quot;rows&quot;:[[&quot;Compile&quot;,&quot;Ready&quot;],[&quot;Review&quot;,&quot;In progress&quot;],[&quot;Package&quot;,&quot;Pending&quot;],[&quot;Verify&quot;,&quot;Pending&quot;]],&quot;selectedIndex&quot;:null}&#39;
+  class=&quot;combined-gallery-list&quot;&gt;&lt;/gubb-list-view&gt;</code></pre><pre><code class="language-csharp" data-example="list-view.usage">internal static void ListView(GalleryControls controls)
 {
     var selectedRow = controls.GalleryListView.SelectedItem;
 }</code></pre></details><p>The same Gallery control has authoring examples in <a href="https://github.com/tomp502/Gubb/blob/main/samples/Shared/CombinedThemes/ListView.xaml">ListView.xaml</a> and the <a href="https://github.com/tomp502/Gubb/blob/main/samples/Shared/CombinedThemes/ListView.ui">ListView.ui Qt Designer subset form</a>.</p></section>

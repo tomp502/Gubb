@@ -1,9 +1,9 @@
 <Panel xmlns="urn:gubb" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" Model="Gubb.QuoteForm.Mvvm.QuoteViewModel" Class="quote">
   <Label x:Name="title" Class="quote-title" Text="Quote" />
   <Label x:Name="quantity-label" For="quantity" Text="Quantity" />
-  <TextBox x:Name="quantity" Class="quote-quantity" Value="1" BindValue="QuantityDraft" BindMode="two-way" />
+  <TextBox x:Name="quantity" Class="quote-quantity" Value="1" BindValue="QuantityDraft" />
   <Panel Class="quote-wrap">
-    <CheckBox x:Name="gift-wrap" BindChecked="AddGiftWrap" BindMode="two-way" />
+    <CheckBox x:Name="gift-wrap" BindChecked="AddGiftWrap" />
     <Label x:Name="gift-wrap-label" For="gift-wrap" Text="Add gift wrap (£3)" />
   </Panel>
   <Label x:Name="total" Class="quote-total" BindText="TotalText" Text="Total: £10.00" />

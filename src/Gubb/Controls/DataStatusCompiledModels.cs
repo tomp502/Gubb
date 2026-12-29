@@ -72,13 +72,7 @@ internal sealed record PropertyGridCompiledModel(PropertyGridCompiledItem[] Item
 
 internal sealed record DataGridCompiledModel(DataGridColumn[] Columns, string[][] Rows)
 {
-    internal static DataGridCompiledModel Parse(string json) => ParseCore(json, allowBoundAuthoring: false).Model;
-
-    internal static (DataGridCompiledModel Model, string?[] ColumnBindings) ParseBoundAuthoring(string json) =>
-        ParseCore(json, allowBoundAuthoring: true);
-
-    private static (DataGridCompiledModel Model, string?[] ColumnBindings) ParseCore(string json, bool allowBoundAuthoring) =>
-        CompiledModelJson.ParseModel(json, root =>
+    internal static DataGridCompiledModel Parse(string json) => CompiledModelJson.ParseModel(json, root =>
     {
         CompiledModelJson.RequireKeys(root, "columns", "rows");
         JsonElement columnArray = root.GetProperty("columns");
@@ -87,35 +81,22 @@ internal sealed record DataGridCompiledModel(DataGridColumn[] Columns, string[][
             throw CompiledModelJson.InvalidModel();
 
         var columns = new List<DataGridColumn>();
-        List<string?>? columnBindings = allowBoundAuthoring ? [] : null;
         double totalWidth = 0;
         foreach (JsonElement column in columnArray.EnumerateArray())
         {
-            bool hasBinding = allowBoundAuthoring && column.ValueKind == JsonValueKind.Object &&
-                column.TryGetProperty("binding", out _);
-            string? binding = hasBinding ? CompiledModelJson.ReadString(column, "binding") : null;
             string editor = column.ValueKind == JsonValueKind.Object && column.TryGetProperty("editor", out _)
                 ? CompiledModelJson.ReadString(column, "editor") : "text";
             DataGridColumn parsedColumn = editor switch
             {
-                "text" => ParseTextColumn(column, hasBinding),
-                "checkbox" => ParseCheckBoxColumn(column, hasBinding),
-                "fixed-choice" => ParseFixedChoiceColumn(column, hasBinding),
+                "text" => ParseTextColumn(column),
+                "checkbox" => ParseCheckBoxColumn(column),
+                "fixed-choice" => ParseFixedChoiceColumn(column),
                 _ => throw CompiledModelJson.InvalidModel()
             };
-            try { TextBox.ValidateSingleLineText(parsedColumn.Header); }
-            catch (ArgumentException error) { throw new InvalidDataException("Invalid DataGrid header.", error); }
-            double width = parsedColumn.Width;
-            if (width <= 0 || !double.IsFinite(totalWidth + width))
-                throw CompiledModelJson.InvalidModel();
-            totalWidth += width;
+            ValidateColumn(parsedColumn, ref totalWidth);
             columns.Add(parsedColumn);
-            columnBindings?.Add(binding);
         }
         if (columns.Count == 0)
-            throw CompiledModelJson.InvalidModel();
-
-        if (allowBoundAuthoring && rowArray.GetArrayLength() != 0)
             throw CompiledModelJson.InvalidModel();
 
         var rows = new List<string[]>();
@@ -140,9 +121,25 @@ internal sealed record DataGridCompiledModel(DataGridColumn[] Columns, string[][
             rows.Add(cells);
         }
 
-        var model = new DataGridCompiledModel(columns.ToArray(), rows.ToArray());
-        return (model, columnBindings?.ToArray() ?? []);
+        return new DataGridCompiledModel(columns.ToArray(), rows.ToArray());
     });
+
+    internal static void ValidateColumn(DataGridColumn column, ref double totalWidth)
+    {
+        try
+        {
+            TextBox.ValidateSingleLineText(column.Header);
+        }
+        catch (ArgumentException error)
+        {
+            throw new InvalidDataException("Invalid DataGrid header.", error);
+        }
+
+        if (column.Width <= 0 || !double.IsFinite(totalWidth + column.Width))
+            throw new InvalidDataException("DataGrid column widths must be positive and their sum must be finite.");
+
+        totalWidth += column.Width;
+    }
 
     internal static bool IsValid(string json)
     {
@@ -163,32 +160,23 @@ internal sealed record DataGridCompiledModel(DataGridColumn[] Columns, string[][
         rows = Rows
     });
 
-    private static DataGridColumn ParseTextColumn(JsonElement column, bool hasBinding)
+    private static DataGridColumn ParseTextColumn(JsonElement column)
     {
-        if (hasBinding)
-            CompiledModelJson.RequireKeys(column, "header", "width", "binding");
-        else
-            CompiledModelJson.RequireKeys(column, "header", "width");
+        CompiledModelJson.RequireKeys(column, "header", "width");
         return new DataGridColumn(CompiledModelJson.ReadString(column, "header"),
             CompiledModelJson.ReadFiniteNumber(column.GetProperty("width")));
     }
 
-    private static DataGridColumn ParseCheckBoxColumn(JsonElement column, bool hasBinding)
+    private static DataGridColumn ParseCheckBoxColumn(JsonElement column)
     {
-        if (hasBinding)
-            CompiledModelJson.RequireKeys(column, "header", "width", "editor", "binding");
-        else
-            CompiledModelJson.RequireKeys(column, "header", "width", "editor");
+        CompiledModelJson.RequireKeys(column, "header", "width", "editor");
         return DataGridColumn.CheckBox(CompiledModelJson.ReadString(column, "header"),
             CompiledModelJson.ReadFiniteNumber(column.GetProperty("width")));
     }
 
-    private static DataGridColumn ParseFixedChoiceColumn(JsonElement column, bool hasBinding)
+    private static DataGridColumn ParseFixedChoiceColumn(JsonElement column)
     {
-        if (hasBinding)
-            CompiledModelJson.RequireKeys(column, "header", "width", "editor", "choices", "binding");
-        else
-            CompiledModelJson.RequireKeys(column, "header", "width", "editor", "choices");
+        CompiledModelJson.RequireKeys(column, "header", "width", "editor", "choices");
         JsonElement choicesElement = column.GetProperty("choices");
         if (choicesElement.ValueKind != JsonValueKind.Array)
             throw CompiledModelJson.InvalidModel();

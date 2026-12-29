@@ -125,14 +125,14 @@
 
 <section aria-labelledby="place">
   <h2 id="place">Place the NumericUpDown</h2>
-  <p>In the <a href="first-application.html">starter project</a>, replace <code>Form.html</code> and <code>Form.css</code> with the following. Use a marked <code>div</code> for the whole field. Give the editor and spinner room together. The increment controls the buttons, so a typed quantity can lie between steps.</p>
+  <p>In the <a href="first-application.html">starter project</a>, replace <code>Form.html</code> and <code>Form.css</code> with the following. Use <code>gubb-numeric-up-down</code> for the whole field. Give the editor and spinner room together. The increment controls the buttons, so a typed quantity can lie between steps.</p>
   <pre><code class="language-html">&lt;link rel="stylesheet" href="Form.css"&gt;
 &lt;div class="form"&gt;
   &lt;label id="heading"&gt;Quantity&lt;/label&gt;
   &lt;div class="quantity-result"&gt;
-    &lt;div id="quantity" data-gubb-numericupdown="true"
-       data-gubb-minimum="1" data-gubb-maximum="20"
-       data-gubb-increment="0.5" data-gubb-value="2"&gt;&lt;/div&gt;
+    &lt;gubb-numeric-up-down id="quantity"
+       minimum="1" maximum="20"
+       increment="0.5" value="2"&gt;&lt;/gubb-numeric-up-down&gt;
     &lt;label id="status"&gt;Quantity: 2&lt;/label&gt;
   &lt;/div&gt;
 &lt;/div&gt;</code></pre>
@@ -166,7 +166,7 @@ quantity.CommitRejected += (_, e) =&gt;
   <p>See <a href="https://github.com/tomp502/Gubb/blob/main/samples/Shared/QuoteCalculator/quote-calculator.html">the sample markup</a> and the <a href="api/Gubb.Controls.NumericUpDown.html">NumericUpDown API reference</a>.</p>
 </section>
     <section aria-labelledby="gallery-source-heading"><h2 id="gallery-source-heading">In the Gallery</h2><p>The NumericUpDown starts at a sample quantity.</p><details><summary>View Gallery HTML and C# example</summary><pre><code class="language-html" data-example="numeric-up-down.html">&lt;label id=&quot;gallery-number-label&quot; class=&quot;combined-gallery-caption&quot;&gt;Count&lt;/label&gt;
-&lt;div id=&quot;gallery-number&quot; data-gubb-numericupdown=&quot;true&quot; data-gubb-value=&quot;4&quot;&gt;&lt;/div&gt;</code></pre><pre><code class="language-csharp" data-example="numeric-up-down.usage">internal static void NumericUpDown(GalleryControls controls)
+&lt;gubb-numeric-up-down id=&quot;gallery-number&quot; value=&quot;4&quot;&gt;&lt;/gubb-numeric-up-down&gt;</code></pre><pre><code class="language-csharp" data-example="numeric-up-down.usage">internal static void NumericUpDown(GalleryControls controls)
 {
     controls.GalleryNumber.Value = 4;
 }</code></pre></details><p>The same Gallery control has authoring examples in <a href="https://github.com/tomp502/Gubb/blob/main/samples/Shared/CombinedThemes/NumericUpDown.xaml">NumericUpDown.xaml</a> and the <a href="https://github.com/tomp502/Gubb/blob/main/samples/Shared/CombinedThemes/NumericUpDown.ui">NumericUpDown.ui Qt Designer subset form</a>.</p></section>

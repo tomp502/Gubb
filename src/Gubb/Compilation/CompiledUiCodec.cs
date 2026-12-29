@@ -11,7 +11,9 @@ namespace Gubb.Compilation;
 public static class CompiledUiCodec
 {
     private const ushort SchemaVersion = 8;
-    private const int MaximumFileBytes = 16 * 1024 * 1024;
+    private const ushort HasBindingDeclarations = 1;
+    private const int MaximumBindingBytes = 1_048_576;
+    internal const int MaximumFileBytes = 16 * 1024 * 1024;
 
     internal static bool IsValidTemplateFieldName(string value) => value.Length > 0 && IsTemplateIdentifierStart(value[0]) &&
         value.Skip(1).All(IsTemplateIdentifierPart);
@@ -153,14 +155,18 @@ public static class CompiledUiCodec
         encoded.CopyTo(destination);
     }
 
-    internal static MemoryStream Encode(CompiledUiDescription description, CompiledUiRegistry? registry = null)
+    internal static MemoryStream Encode(CompiledUiDescription description, CompiledUiRegistry? registry = null,
+        ReadOnlySpan<byte> bindingDeclarations = default)
     {
         registry ??= CompiledUiRegistry.CreateDefault();
         ValidateDescription(description, registry);
         var strings = StringTable.Create(description);
         var output = new MemoryStream();
         output.Write(Magic);
-        WriteUInt16(output, SchemaVersion); WriteUInt16(output, 0);
+        if (bindingDeclarations.Length > MaximumBindingBytes)
+            throw new InvalidDataException("The binding declarations exceed the byte limit.");
+        WriteUInt16(output, SchemaVersion);
+        WriteUInt16(output, bindingDeclarations.IsEmpty ? (ushort)0 : HasBindingDeclarations);
         WriteCount(output, strings.Values.Count);
         foreach (var value in strings.Values)
         {
@@ -236,6 +242,11 @@ public static class CompiledUiCodec
                 WriteIndex(output, strings, location.File); WriteInt32(output, location.Line); WriteInt32(output, location.Column);
             }
         }
+        if (!bindingDeclarations.IsEmpty)
+        {
+            WriteInt32(output, bindingDeclarations.Length);
+            output.Write(bindingDeclarations);
+        }
         CheckSize(output);
         output.Position = 0;
         return output;
@@ -254,8 +265,11 @@ public static class CompiledUiCodec
     internal static CompiledUiDescription ReadForHostedForm(Stream source, CompiledUiRegistry registry,
         string formName, string resourceName) => ReadCore(source, registry, formName, resourceName);
 
+    internal static CompiledUiDescription ReadForBuild(Stream source, Action<ReadOnlyMemory<byte>> readDeclarations) =>
+        ReadCore(source, null, null, null, readDeclarations);
+
     private static CompiledUiDescription ReadCore(Stream source, CompiledUiRegistry? registry,
-        string? formName, string? resourceName)
+        string? formName, string? resourceName, Action<ReadOnlyMemory<byte>>? readDeclarations = null)
     {
         ArgumentNullException.ThrowIfNull(source);
         if (!source.CanRead) throw new ArgumentException("The source stream must be readable.", nameof(source));
@@ -271,7 +285,9 @@ public static class CompiledUiCodec
         var input = buffer;
         for (var i = 0; i < Magic.Length; i++) if (ReadByte(input) != Magic[i]) throw new InvalidDataException("The file is not a Gubb compiled UI.");
         if (ReadUInt16(input) != SchemaVersion) throw new InvalidDataException("Unsupported Gubb compiled UI schema version; recompile the UI source.");
-        if (ReadUInt16(input) != 0) throw new InvalidDataException("Unsupported compiled UI header flags.");
+        ushort flags = ReadUInt16(input);
+        if ((flags & ~HasBindingDeclarations) != 0)
+            throw new InvalidDataException("Unsupported compiled UI header flags.");
         var stringCount = ReadCount(input); var strings = new string[stringCount]; var stringSet = new HashSet<string>(StringComparer.Ordinal);
         var fileBytes = input.GetBuffer();
         for (var i = 0; i < stringCount; i++)
@@ -353,6 +369,16 @@ public static class CompiledUiCodec
         var sourceLocations = new CompiledSourceLocation[ReadCount(input)];
         for (var i = 0; i < sourceLocations.Length; i++) sourceLocations[i] = new((CompiledSourceRecordKind)ReadByte(input), ReadInt32(input), ReadInt32(input), GetString(strings, ReadIndex(input)), ReadInt32(input), ReadInt32(input));
         var sourceMap = sourceLocations.Length == 0 ? null : new CompiledSourceMap(sourceLocations);
+        if ((flags & HasBindingDeclarations) != 0)
+        {
+            int length = ReadInt32(input);
+            if (length is <= 0 or > MaximumBindingBytes || length != input.Length - input.Position)
+                throw new InvalidDataException("Invalid compiled binding section length.");
+
+            // Only the form compiler needs this data. Runtime loading just checks the frame.
+            readDeclarations?.Invoke(fileBytes.AsMemory((int)input.Position, length));
+            input.Position += length;
+        }
         if (input.Position != input.Length) throw new InvalidDataException("Trailing bytes follow the compiled UI records.");
         var description = new CompiledUiDescription(nodes, rules, rootIndex, sourceMap);
         ValidateDescription(description, registry, formName: formName, resourceName: resourceName);
@@ -427,6 +453,9 @@ public static class CompiledUiCodec
         ValidateDescription(description, registry);
     }
 
+    private static bool HasEffectiveHostTag(CompiledNodeDefinition node, string hostTag,
+        StringComparison comparison = StringComparison.Ordinal) =>
+        string.Equals(StockControlTags.GetEffectiveHostTag(node.Tag, node.Kind), hostTag, comparison);
     private static void ValidateTabViewNode(CompiledUiDescription description, int index, CompiledNodeDefinition node)
     {
         if (index == description.RootNodeIndex || node.IsInstanceBoundary)
@@ -466,7 +495,7 @@ public static class CompiledUiCodec
 
     private static void ValidateTreeViewNode(CompiledNodeDefinition node, int index, int rootIndex)
     {
-        if (index == rootIndex || node.IsInstanceBoundary || !string.Equals(node.Tag, "div", StringComparison.OrdinalIgnoreCase) ||
+        if (index == rootIndex || node.IsInstanceBoundary || !HasEffectiveHostTag(node, "div", StringComparison.OrdinalIgnoreCase) ||
             string.IsNullOrWhiteSpace(node.Id) || node.Content.Count != 0 || node.Events.Count != 0 || node.Properties.Count is < 1 or > 3)
             throw new InvalidDataException("A compiled TreeView requires a nested div, an id, a valid model, and no content, events, or instance boundary.");
         int models = 0;
@@ -502,7 +531,7 @@ public static class CompiledUiCodec
 
     private static void ValidateListBoxNode(CompiledNodeDefinition node, int index, int rootIndex)
     {
-        if (index == rootIndex || node.IsInstanceBoundary || !string.Equals(node.Tag, "ul", StringComparison.OrdinalIgnoreCase) ||
+        if (index == rootIndex || node.IsInstanceBoundary || !HasEffectiveHostTag(node, "ul", StringComparison.OrdinalIgnoreCase) ||
             string.IsNullOrWhiteSpace(node.Id) || node.Content.Count != 0 || node.Events.Count != 0)
             throw new InvalidDataException("A compiled ListBox requires a nested ul, a non-blank id, one valid model, and no content, events, or instance boundary.");
         CompiledPropertyValue[] models = node.Properties.Where(property => property?.Key == "model").ToArray();
@@ -545,7 +574,7 @@ public static class CompiledUiCodec
 
     private static void ValidateComboBoxNode(CompiledNodeDefinition node, int index, int rootIndex)
     {
-        if (index == rootIndex || node.IsInstanceBoundary || node.Tag != "div" || string.IsNullOrWhiteSpace(node.Id) ||
+        if (index == rootIndex || node.IsInstanceBoundary || !HasEffectiveHostTag(node, "div") || string.IsNullOrWhiteSpace(node.Id) ||
             node.Content.Count != 0 || node.Events.Count > 1 ||
             node.Events.Any(binding => binding is null || !string.Equals(binding.EventKey, "ValueChanged", StringComparison.Ordinal) ||
                 string.IsNullOrWhiteSpace(binding.HandlerKey) || !IsRepresentableSymbolicHandlerKey(binding.HandlerKey)) ||
@@ -557,7 +586,7 @@ public static class CompiledUiCodec
 
     private static void ValidateListViewNode(CompiledNodeDefinition node, int index, int rootIndex, CompiledUiRegistry registry)
     {
-        if (index == rootIndex || node.IsInstanceBoundary || !string.Equals(node.Tag, "div", StringComparison.Ordinal) ||
+        if (index == rootIndex || node.IsInstanceBoundary || !HasEffectiveHostTag(node, "div") ||
             string.IsNullOrWhiteSpace(node.Id) || node.Content.Count != 0 || node.Events.Count != 0)
             throw new InvalidDataException("A compiled ListView requires a nested div, a non-blank id, and no content, events, or instance boundary.");
         if (!registry.Properties.TryGetValue(("listview", "model"), out var modelProperty) || modelProperty.Kind != CompiledValueKind.String ||
@@ -571,7 +600,7 @@ public static class CompiledUiCodec
 
     private static void ValidateAuthoredModelLeaf(CompiledNodeDefinition node, int index, int rootIndex, string kind, string tag, Func<string, bool> valid)
     {
-        if (index == rootIndex || node.IsInstanceBoundary || node.Tag != tag || string.IsNullOrWhiteSpace(node.Id) ||
+        if (index == rootIndex || node.IsInstanceBoundary || !HasEffectiveHostTag(node, tag) || string.IsNullOrWhiteSpace(node.Id) ||
             node.Content.Count != 0 || node.Events.Count != 0 || node.Properties.Count != 1 ||
             node.Properties[0] is not { Key: "model", Value: { Kind: CompiledValueKind.String, Value: string json } } || !valid(json))
             throw new InvalidDataException($"A compiled {kind} requires a nested {tag} with a non-blank id, one valid model, and no content, events, or instance boundary.");
@@ -579,7 +608,7 @@ public static class CompiledUiCodec
 
     private static void ValidateFileBrowserNode(CompiledNodeDefinition node, bool isRootOrDirectTabViewPage)
     {
-        if (isRootOrDirectTabViewPage || node.IsInstanceBoundary || node.Tag != "div" || string.IsNullOrWhiteSpace(node.Id) ||
+        if (isRootOrDirectTabViewPage || node.IsInstanceBoundary || !HasEffectiveHostTag(node, "div") || string.IsNullOrWhiteSpace(node.Id) ||
             node.Properties.Count != 0 || node.Events.Count != 0 || node.Content.Count != 0)
             throw new InvalidDataException("A compiled FileBrowser requires a nested div with a non-blank id and no properties, content, events, or instance boundary.");
     }
@@ -618,7 +647,26 @@ public static class CompiledUiCodec
         {
             var node = description.Nodes[i] ?? throw new InvalidDataException("A node record is null.");
             if (!registry.Kinds.ContainsKey(node.Kind)) throw new InvalidDataException($"Unknown compiled element kind '{node.Kind}'.");
+            if (node.Tag is string stockName && StockControlTags.TryGet(stockName, out StockControlTag stock))
+            {
+                if (stock.Kind != node.Kind)
+                    throw new InvalidDataException($"Stock control tag '{stockName}' does not match kind '{node.Kind}'.");
+
+                if (stock.Kind == "element" && stock.Name == "gubb-menu-bar")
+                {
+                    CompiledPropertyValue? menuRole = node.Properties.FirstOrDefault(property => property?.Key == "authored-menu-layout");
+                    if (menuRole?.Value is not { Kind: CompiledValueKind.String, Value: "bar" })
+                        throw new InvalidDataException("The gubb-menu-bar tag requires the authored bar role.");
+                }
+            }
             if (node.IsInstanceBoundary && (i == description.RootNodeIndex || node.Kind != "element")) throw new InvalidDataException("Only a nested generic element can establish a compiled UI instance boundary.");
+            int repeats = node.Properties.Count(property => property?.Key is "card-resource" or "card-selector");
+            if (repeats != 0 &&
+                (repeats != 1 || node.Kind != "element" || node.Tag != "div" || string.IsNullOrWhiteSpace(node.Id) ||
+                 node.Content.Count != 0 || node.IsInstanceBoundary || i == description.RootNodeIndex ||
+                 node.Properties.Any(property => property?.Key is "component-resource" or "item-template-resource")))
+                throw new InvalidDataException("A repeat needs a named, empty, nested panel without another template.");
+
             CompiledPropertyValue[] componentResources = node.Properties.Where(property => property?.Key == "component-resource").ToArray();
             if (componentResources.Length != 0 && (componentResources.Length != 1 || node.Kind != "element" ||
                 i == description.RootNodeIndex || node.IsInstanceBoundary || node.Events.Count != 0 ||
@@ -635,8 +683,9 @@ public static class CompiledUiCodec
                 if (componentKeys.Length != 1 || componentKeys[0]?.Value.Value is not string key || !CompiledComponentRegistration.IsValidKey(key))
                     throw new InvalidDataException($"Compiled component at node {i} requires one valid namespaced 'component-key'.");
                 string Reference() => FormatComponentReference(description, i, key, node.Id, formName, resourceName);
-                if (i == description.RootNodeIndex || node.IsInstanceBoundary || node.Content.Count != 0 || node.Events.Count != 0)
-                    throw new InvalidDataException($"{Reference()} must be a nested, empty component reference without event bindings.");
+                if (i == description.RootNodeIndex || node.IsInstanceBoundary ||
+                    node.Content.Any(content => content is not CompiledContent.Node) || node.Events.Count != 0)
+                    throw new InvalidDataException($"{Reference()} must be a nested component reference with only caller nodes and no event bindings.");
                 CompiledPropertyValue[] parameterMaps = node.Properties.Where(property => property?.Key == "component-parameters").ToArray();
                 int autofocusMarkers = node.Properties.Count(property => property?.Key == "autofocus");
                 if (parameterMaps.Length > 1 || autofocusMarkers > 1 ||
@@ -971,7 +1020,7 @@ public static class CompiledUiCodec
         int barIndex = bars[0];
         CompiledNodeDefinition bar = description.Nodes[barIndex];
         if (!description.Nodes[description.RootNodeIndex].Content.OfType<CompiledContent.Node>().Any(child => child.Index == barIndex) ||
-            !string.Equals(bar.Tag, "ul", StringComparison.OrdinalIgnoreCase) || bar.Kind != "element" ||
+            !HasEffectiveHostTag(bar, "ul", StringComparison.OrdinalIgnoreCase) || bar.Kind != "element" ||
             bar.Properties.Count != 1 || bar.Events.Count != 0 || !OnlyWhitespaceText(bar.Content))
             throw new InvalidDataException("An authored menu bar must be a direct ul child of the form root.");
         CompiledContent.Node[] barItems = bar.Content.OfType<CompiledContent.Node>().ToArray();
@@ -1031,7 +1080,7 @@ public static class CompiledUiCodec
         if (!registry.Properties.TryGetValue(("scrollpanel", "horizontal-scroll-bar"), out var horizontalDefinition) || horizontalDefinition.Kind != CompiledValueKind.Boolean)
             throw new InvalidDataException("The reserved ScrollPanel horizontal-scroll-bar property must be registered as a Boolean.");
         _ = ReadScrollPanelProperties(node);
-        if (index == rootIndex || node.IsInstanceBoundary || !string.Equals(node.Tag, "div", StringComparison.Ordinal) ||
+        if (index == rootIndex || node.IsInstanceBoundary || !HasEffectiveHostTag(node, "div") ||
             string.IsNullOrWhiteSpace(node.Id) || node.Events.Count != 0 ||
             node.Content.Any(content => content is not CompiledContent.Node))
             throw new InvalidDataException("A compiled ScrollPanel requires a nested div, id, an optional finite positive viewport-height Number and horizontal-scroll-bar Boolean, no events or instance boundary, and node-only content.");
@@ -1039,7 +1088,7 @@ public static class CompiledUiCodec
 
     private static void ValidateScrollViewportNode(CompiledNodeDefinition node, bool isRootOrDirectTabViewPage)
     {
-        if (isRootOrDirectTabViewPage || node.IsInstanceBoundary || !string.Equals(node.Tag, "div", StringComparison.Ordinal) ||
+        if (isRootOrDirectTabViewPage || node.IsInstanceBoundary || !HasEffectiveHostTag(node, "div") ||
             string.IsNullOrWhiteSpace(node.Id) || node.Properties.Count != 0 || node.Events.Count != 0 ||
             node.Content.Count != 1 || node.Content[0] is not CompiledContent.Node)
             throw new InvalidDataException("A compiled ScrollViewport requires a nested div with an id and exactly one element child, with no properties, events, or instance boundary.");
@@ -1052,7 +1101,7 @@ public static class CompiledUiCodec
             throw new InvalidDataException("The reserved ScrollBar properties must be registered as Strings.");
         var targets = node.Properties.Where(property => property?.Key == "viewport-id").ToArray();
         var orientations = node.Properties.Where(property => property?.Key == "orientation").ToArray();
-        if (isRootOrDirectTabViewPage || node.IsInstanceBoundary || !string.Equals(node.Tag, "div", StringComparison.Ordinal) ||
+        if (isRootOrDirectTabViewPage || node.IsInstanceBoundary || !HasEffectiveHostTag(node, "div") ||
             string.IsNullOrWhiteSpace(node.Id) || node.Properties.Count != 2 || targets.Length != 1 || orientations.Length != 1 ||
             targets[0]?.Value is not { Kind: CompiledValueKind.String, Value: string targetId } || string.IsNullOrWhiteSpace(targetId) ||
             targetId.Any(char.IsWhiteSpace) || targetId.StartsWith('#') ||
@@ -1066,7 +1115,7 @@ public static class CompiledUiCodec
         bool validOverflowProperty = node.Properties.Count == 0 || node.Properties.Count == 1 &&
             node.Properties[0] is { Key: "overflow-enabled", Value.Kind: CompiledValueKind.Boolean, Value.Value: bool };
         if (index == description.RootNodeIndex || node.IsInstanceBoundary ||
-            !string.Equals(node.Tag, "div", StringComparison.Ordinal) || string.IsNullOrWhiteSpace(node.Id) ||
+            !HasEffectiveHostTag(node, "div") || string.IsNullOrWhiteSpace(node.Id) ||
             !validOverflowProperty || node.Events.Count != 0 || node.Content.Count > 256 ||
             node.Content.Any(item => item is not CompiledContent.Node))
             throw new InvalidDataException("A compiled ToolBar requires a nested div with a non-blank id, an optional Boolean overflow-enabled property, no events, and at most 256 direct Button children.");
@@ -1084,7 +1133,7 @@ public static class CompiledUiCodec
     private static void ValidateToggleButtonNode(CompiledNodeDefinition node, bool isRootOrDirectTabViewPage)
     {
         if (isRootOrDirectTabViewPage || node.IsInstanceBoundary ||
-            !string.Equals(node.Tag, "button", StringComparison.Ordinal) || string.IsNullOrWhiteSpace(node.Id) ||
+            !HasEffectiveHostTag(node, "button") || string.IsNullOrWhiteSpace(node.Id) ||
             node.Events.Count != 0 || node.Content.Count != 1 || node.Content[0] is not CompiledContent.Text { Value: not null })
             throw new InvalidDataException("A compiled ToggleButton requires a nested button with a non-blank id, one text record, no events or instance boundary, and cannot be a direct TabView page.");
 
@@ -1158,7 +1207,7 @@ public static class CompiledUiCodec
 
     private static void ValidateExpanderNode(CompiledNodeDefinition node, int index, int rootIndex)
     {
-        if (index == rootIndex || node.IsInstanceBoundary || node.Tag is not ("div" or "details") ||
+        if (index == rootIndex || node.IsInstanceBoundary || !HasEffectiveHostTag(node, "div") && !HasEffectiveHostTag(node, "details") ||
             string.IsNullOrWhiteSpace(node.Id) || node.Events.Count != 0 || node.Content.Any(item => item is not CompiledContent.Node))
             throw new InvalidDataException("A compiled Expander requires a nested div or details with a non-blank id, no instance boundary or events, and node-only content.");
 
@@ -1190,7 +1239,7 @@ public static class CompiledUiCodec
     private static void ValidateSplitContainerNode(CompiledUiDescription description, int index, CompiledNodeDefinition node)
     {
         if (index == description.RootNodeIndex || node.IsInstanceBoundary ||
-            !string.Equals(node.Tag, "div", StringComparison.OrdinalIgnoreCase) || string.IsNullOrWhiteSpace(node.Id) ||
+            !HasEffectiveHostTag(node, "div", StringComparison.OrdinalIgnoreCase) || string.IsNullOrWhiteSpace(node.Id) ||
             node.Events.Count != 0 || node.Content.Count != 2 || node.Content.Any(item => item is not CompiledContent.Node))
             throw new InvalidDataException("A compiled SplitContainer requires a nested div with an id, two direct div panes, and no events or instance boundary.");
 
@@ -1237,7 +1286,7 @@ public static class CompiledUiCodec
 
     private static void ValidateLinkLabelNode(CompiledNodeDefinition node, int index, int rootIndex)
     {
-        if (index == rootIndex || node.IsInstanceBoundary || !string.Equals(node.Tag, "span", StringComparison.Ordinal) ||
+        if (index == rootIndex || node.IsInstanceBoundary || !HasEffectiveHostTag(node, "span") ||
             string.IsNullOrWhiteSpace(node.Id) || node.Content.Count != 0 || node.Properties.Count != 1 || node.Events.Count != 1)
             throw new InvalidDataException("A compiled LinkLabel requires a nested span with an id, one valid String text property, no content or instance boundary, and exactly one Click binding.");
         if (node.Properties[0] is not { Key: "text", Value: { Kind: CompiledValueKind.String, Value: string text } } ||
@@ -1248,7 +1297,7 @@ public static class CompiledUiCodec
     private static void ValidateColourFieldNode(CompiledNodeDefinition node, bool isRootOrDirectTabViewPage)
     {
         if (isRootOrDirectTabViewPage || node.IsInstanceBoundary ||
-            !string.Equals(node.Tag, "div", StringComparison.Ordinal) || string.IsNullOrWhiteSpace(node.Id) ||
+            !HasEffectiveHostTag(node, "div") || string.IsNullOrWhiteSpace(node.Id) ||
             node.Content.Count != 0 || node.Events.Count != 0 || node.Properties.Count > 1)
             throw new InvalidDataException("A compiled ColourField requires a nested div with an id, optional valid String text, no content or events, and no instance boundary or direct TabView page placement.");
         if (node.Properties.Count == 1 &&
@@ -1273,7 +1322,7 @@ public static class CompiledUiCodec
     private static void ValidateTimePickerNode(CompiledNodeDefinition node, bool isRootOrDirectTabViewPage)
     {
         if (isRootOrDirectTabViewPage || node.IsInstanceBoundary ||
-            node.Tag != "div" || string.IsNullOrWhiteSpace(node.Id) || node.Content.Count != 0 || node.Events.Count != 0 ||
+            !HasEffectiveHostTag(node, "div") || string.IsNullOrWhiteSpace(node.Id) || node.Content.Count != 0 || node.Events.Count != 0 ||
             !TryReadTimePicker(node, out _, out _, out _, out _))
             throw new InvalidDataException("A compiled TimePicker requires a nested div with a non-blank id, a canonical selected-time String, and optional masked mode and seconds/minutes precision, with no content, events, instance boundary, or direct TabView page placement.");
     }
@@ -1321,7 +1370,7 @@ public static class CompiledUiCodec
     private static void ValidateColourPickerNode(CompiledNodeDefinition node, bool isRootOrDirectTabViewPage)
     {
         if (isRootOrDirectTabViewPage || node.IsInstanceBoundary ||
-            node.Tag != "div" || string.IsNullOrWhiteSpace(node.Id) || node.Content.Count != 0 || node.Events.Count != 0 ||
+            !HasEffectiveHostTag(node, "div") || string.IsNullOrWhiteSpace(node.Id) || node.Content.Count != 0 || node.Events.Count != 0 ||
             node.Properties.Count != 1 ||
             node.Properties[0] is not { Key: "selected-colour", Value: { Kind: CompiledValueKind.RgbColor, Value: RgbColor _ } })
             throw new InvalidDataException("A compiled ColourPicker requires a nested div with a non-blank id, one selected-colour RgbColor property, and no content, events, instance boundary, or direct TabView page placement.");
@@ -1330,10 +1379,10 @@ public static class CompiledUiCodec
     private static void ValidateDatePickerNode(CompiledNodeDefinition node, bool isRootOrDirectTabViewPage)
     {
         if (isRootOrDirectTabViewPage || node.IsInstanceBoundary ||
-            node.Tag != "div" || string.IsNullOrWhiteSpace(node.Id) || node.Content.Count != 0 || node.Events.Count != 0 ||
+            !HasEffectiveHostTag(node, "div") || string.IsNullOrWhiteSpace(node.Id) || node.Content.Count != 0 || node.Events.Count != 0 ||
             !HasOnlySelectedValueAndOptionalMask(node, "selected-date", out string date) ||
             !TryParseCanonicalDate(date, out _))
-            throw new InvalidDataException("A compiled DatePicker requires a nested div with a non-blank id, one canonical selected-date String, and at most data-gubb-picker-mode=masked, with no content, events, instance boundary, or direct TabView page placement.");
+            throw new InvalidDataException("A compiled DatePicker requires a nested div with a non-blank id, one canonical selected-date String, and at most picker-mode=masked, with no content, events, instance boundary, or direct TabView page placement.");
     }
 
     internal static bool HasOnlySelectedValueAndOptionalMask(CompiledNodeDefinition node, string selectedKey, out string selected)
@@ -1352,7 +1401,7 @@ public static class CompiledUiCodec
     private static void ValidateCalendarNode(CompiledNodeDefinition node, bool isRootOrDirectTabViewPage)
     {
         if (isRootOrDirectTabViewPage || node.IsInstanceBoundary ||
-            node.Tag != "div" || string.IsNullOrWhiteSpace(node.Id) || node.Content.Count != 0 || node.Events.Count != 0 || node.Properties.Count != 1 ||
+            !HasEffectiveHostTag(node, "div") || string.IsNullOrWhiteSpace(node.Id) || node.Content.Count != 0 || node.Events.Count != 0 || node.Properties.Count != 1 ||
             node.Properties[0] is not { Key: "model", Value: { Kind: CompiledValueKind.String, Value: string json } } ||
             !CalendarCompiledModel.IsValidJson(json))
             throw new InvalidDataException("A compiled Calendar requires a nested div with a non-blank id, one valid model String, and no content, events, instance boundary, or direct TabView page placement.");
@@ -1360,12 +1409,16 @@ public static class CompiledUiCodec
 
     private static void ValidateImageNode(CompiledNodeDefinition node, bool isRootOrDirectTabViewPage)
     {
-        if (isRootOrDirectTabViewPage || node.IsInstanceBoundary ||
-            node.Tag != "img" || string.IsNullOrWhiteSpace(node.Id) || node.Content.Count != 0 || node.Events.Count != 0 ||
-            node.Properties.Count != 1 ||
+        if (isRootOrDirectTabViewPage || node.IsInstanceBoundary || node.Tag != "img" ||
+            string.IsNullOrWhiteSpace(node.Id) || node.Content.Count != 0 || node.Events.Count != 0)
+            throw new InvalidDataException("A compiled Image requires a nested img with a non-blank id and no content or events.");
+
+        // A bound Image starts empty. Fixed artwork still requires one canonical PNG.
+        if (node.Properties.Count == 0) return;
+        if (node.Properties.Count != 1 ||
             node.Properties[0] is not { Key: "png-base64", Value: { Kind: CompiledValueKind.String, Value: string payload } } ||
             !CanonicalPngPayload.IsValid(payload))
-            throw new InvalidDataException("A compiled Image requires a nested img with a non-blank id, one valid png-base64 String, and no content, events, instance boundary, or direct TabView page placement.");
+            throw new InvalidDataException("A fixed Image requires one valid png-base64 String.");
     }
 
     private static void ValidateIconNode(CompiledNodeDefinition node, CompiledPropertyValue iconProperty,
@@ -1394,7 +1447,7 @@ public static class CompiledUiCodec
     {
         string[] decimalNames = ["value", "minimum", "maximum", "increment"];
         string[] booleanNames = ["is-enabled", "is-tab-stop"];
-        if (index == rootIndex || node.IsInstanceBoundary || !string.Equals(node.Tag, "div", StringComparison.OrdinalIgnoreCase) ||
+        if (index == rootIndex || node.IsInstanceBoundary || !HasEffectiveHostTag(node, "div", StringComparison.OrdinalIgnoreCase) ||
             string.IsNullOrWhiteSpace(node.Id) || node.Content.Count != 0 || node.Events.Count > 1 ||
             node.Events.Any(binding => binding is null || !string.Equals(binding.EventKey, "ValueChanged", StringComparison.Ordinal) || string.IsNullOrWhiteSpace(binding.HandlerKey)) ||
             node.Properties.Count < decimalNames.Length || node.Properties.Count > decimalNames.Length + booleanNames.Length ||

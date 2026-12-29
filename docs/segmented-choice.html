@@ -126,17 +126,17 @@
 <p>The Gallery starts with Week selected. Each RadioButton shares the same group; <code>SelectionChanged</code> maps the selected instance to the readout.</p>
 <details><summary>View the Gallery HTML and C# code</summary>
 <pre><code class="language-html" data-example="segmented-choice.html">&lt;div id=&quot;gallery-segmented-choice&quot; class=&quot;gallery-segmented-choice&quot;&gt;
-  &lt;input id=&quot;gallery-segment-day&quot; type=&quot;radio&quot; data-gubb-group=&quot;gallery-segment-period&quot;&gt;
+  &lt;input id=&quot;gallery-segment-day&quot; type=&quot;radio&quot; name=&quot;gallery-segment-period&quot;&gt;
   &lt;label id=&quot;gallery-segment-day-label&quot; for=&quot;gallery-segment-day&quot;&gt;Day&lt;/label&gt;
-  &lt;input id=&quot;gallery-segment-week&quot; type=&quot;radio&quot; data-gubb-group=&quot;gallery-segment-period&quot; checked&gt;
+  &lt;input id=&quot;gallery-segment-week&quot; type=&quot;radio&quot; name=&quot;gallery-segment-period&quot; checked&gt;
   &lt;label id=&quot;gallery-segment-week-label&quot; for=&quot;gallery-segment-week&quot;&gt;Week&lt;/label&gt;
-  &lt;input id=&quot;gallery-segment-month&quot; type=&quot;radio&quot; data-gubb-group=&quot;gallery-segment-period&quot;&gt;
+  &lt;input id=&quot;gallery-segment-month&quot; type=&quot;radio&quot; name=&quot;gallery-segment-period&quot;&gt;
   &lt;label id=&quot;gallery-segment-month-label&quot; for=&quot;gallery-segment-month&quot;&gt;Month&lt;/label&gt;
 &lt;/div&gt;
 &lt;label id=&quot;gallery-segment-readout&quot; class=&quot;combined-gallery-caption&quot;&gt;Period: Week&lt;/label&gt;
 &lt;label id=&quot;gallery-segment-disabled-caption&quot; class=&quot;combined-gallery-caption&quot;&gt;Disabled option styling&lt;/label&gt;
 &lt;div class=&quot;gallery-segmented-choice gallery-segmented-disabled&quot;&gt;
-  &lt;input id=&quot;gallery-segment-unavailable&quot; type=&quot;radio&quot; data-gubb-group=&quot;gallery-segment-disabled&quot; disabled&gt;
+  &lt;input id=&quot;gallery-segment-unavailable&quot; type=&quot;radio&quot; name=&quot;gallery-segment-disabled&quot; disabled&gt;
   &lt;label id=&quot;gallery-segment-unavailable-label&quot; for=&quot;gallery-segment-unavailable&quot;&gt;Unavailable&lt;/label&gt;
 &lt;/div&gt;</code></pre>
 <p><strong>C# construction</strong></p>

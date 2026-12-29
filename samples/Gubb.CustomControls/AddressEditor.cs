@@ -13,7 +13,8 @@ public readonly record struct PostalAddress(string Street, string Town);
 [GubbMarkupName("html", "example-address-editor")]
 public sealed class AddressEditor : UiElement
 {
-    private static readonly IReadOnlyList<StyleSheet> StyleSheets = ComponentLibraryStyleSheets.Load(nameof(AddressEditor));
+    private static readonly Lazy<IReadOnlyList<StyleSheet>> StyleSheets =
+        new(() => ComponentLibraryStyleSheets.Load(nameof(AddressEditor)));
 
     private readonly TextBox _street = new();
     private readonly TextBox _town = new();
@@ -21,6 +22,7 @@ public sealed class AddressEditor : UiElement
 
     public AddressEditor()
     {
+        SetComponentStyleSheets(StyleSheets.Value);
         Tag = "section";
         AddClass("address-editor");
         DisablesChildrenWhenDisabled = true;
@@ -68,11 +70,11 @@ public sealed class AddressEditor : UiElement
     public event EventHandler? AddressChanged;
 
     /// <summary>Gets the compiled default stylesheet for this component.</summary>
-    public static IReadOnlyList<StyleSheet> DefaultStyleSheets => StyleSheets;
+    public static IReadOnlyList<StyleSheet> DefaultStyleSheets => StyleSheets.Value;
 
     /// <summary>Registers this composite for compiled HTML forms.</summary>
     public static CompiledComponentRegistration ComponentRegistration { get; } = new(
-        "example.address-editor", static () => new AddressEditor(), DefaultStyleSheets);
+        "example.address-editor", static () => new AddressEditor());
 
     protected override Control? GetFocusTarget() => _street;
 

@@ -1,5 +1,7 @@
 using Gubb.Compilation;
 using Gubb.Html;
+using Gubb.Layout;
+using Gubb.Styling;
 using Gubb.Ui;
 using NUnit.Framework;
 
@@ -10,10 +12,10 @@ public sealed class CompiledTemplateConformanceTests
 {
     private const string ContactCard = """
         <style>.contact-card { padding: 8px; }</style>
-        <div class="contact-card" data-gubb-template="true">
-          <label id="name-short" data-gubb-bind-text="Name"></label>
-          <label id="name-heading" data-gubb-bind-text="Name"></label>
-          <label id="email" data-gubb-bind-text="Email"></label>
+        <div class="contact-card" gubb-template="true">
+          <label id="name-short" bind-text="Name"></label>
+          <label id="name-heading" bind-text="Name"></label>
+          <label id="email" bind-text="Email"></label>
         </div>
         """;
 
@@ -91,9 +93,24 @@ public sealed class CompiledTemplateConformanceTests
         Assert.That(instance.Find<Gubb.Controls.Label>("name-short")!.Text, Is.EqualTo("Before"));
 
         CompiledUiTemplate staticTemplate = CompiledUiLoader.LoadTemplate(
-            HtmlUiCompiler.Compile("<div data-gubb-template=\"true\"><label id=\"static\">Static text</label></div>"));
+            HtmlUiCompiler.Compile("<div gubb-template=\"true\"><label id=\"static\">Static text</label></div>"));
         using UiInstance staticInstance = staticTemplate.Create(new Dictionary<string, string>());
         Assert.That(staticInstance.Find<Gubb.Controls.Label>("static")!.Text, Is.EqualTo("Static text"));
+    }
+
+    [Test]
+    public void Template_instance_applies_its_styles_without_reading_or_installing_the_template_sheet()
+    {
+        CompiledUiTemplate template = CompiledUiLoader.LoadTemplate(HtmlUiCompiler.Compile(
+            "<style>.card { padding: 8px; }</style><div class='card' gubb-template='true'></div>"));
+        using UiInstance instance = template.Create(new Dictionary<string, string>());
+        using var root = new UiRoot();
+        root.AddChild(instance);
+
+        Assert.That(new StyleResolver().Update(root, 320), Is.True);
+        Assert.That(instance.TryGetEffectiveStyle(LayoutProperties.PaddingTop,
+            out EffectiveStyle<double> paddingTop), Is.True);
+        Assert.That(paddingTop.Value, Is.EqualTo(8));
     }
 
     [Test]
@@ -101,19 +118,19 @@ public sealed class CompiledTemplateConformanceTests
     {
         string[] invalidTemplates =
         [
-            "<div data-gubb-template=\"yes\"><label id=\"name\" data-gubb-bind-text=\"Name\"></label></div>",
-            "<div data-gubb-template=\"true\"><label data-gubb-bind-text=\"Name\"></label></div>",
-            "<div data-gubb-template=\"true\"><label id=\"name\" data-gubb-bind-text=\"Name\">literal</label></div>",
-            "<div data-gubb-template=\"true\"><label id=\"name\" data-gubb-bind-text=\"Name\" data-gubb-bind-mode=\"two-way\"></label></div>",
-            "<div data-gubb-template=\"true\"><input id=\"name\" data-gubb-bind-text=\"Name\"></div>",
-            "<div data-gubb-template=\"true\"><div data-gubb-instance=\"true\"><label id=\"name\" data-gubb-bind-text=\"Name\"></label></div></div>"
+            "<div gubb-template=\"yes\"><label id=\"name\" bind-text=\"Name\"></label></div>",
+            "<div gubb-template=\"true\"><label bind-text=\"Name\"></label></div>",
+            "<div gubb-template=\"true\"><label id=\"name\" bind-text=\"Name\">literal</label></div>",
+            "<div gubb-template=\"true\"><label id=\"name\" bind-text.two-way=\"Name\"></label></div>",
+            "<div gubb-template=\"true\"><input id=\"name\" bind-text=\"Name\"></div>",
+            "<div gubb-template=\"true\"><div gubb-instance=\"true\"><label id=\"name\" bind-text=\"Name\"></label></div></div>"
         ];
         foreach (string source in invalidTemplates)
             Assert.Throws<HtmlCompilationException>(() => HtmlUiCompiler.Compile(source));
 
         HtmlCompilationException missingModel = Assert.Throws<HtmlCompilationException>(() =>
-            HtmlUiCompiler.Compile("<div><label id=\"name\" data-gubb-bind-text=\"Name\"></label></div>"))!;
-        Assert.That(missingModel.Message, Does.Contain("require data-gubb-model"));
+            HtmlUiCompiler.Compile("<div><label id=\"name\" bind-text=\"Name\"></label></div>"))!;
+        Assert.That(missingModel.Message, Does.Contain("require gubb-model"));
     }
 
     [Test]

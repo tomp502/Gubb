@@ -36,14 +36,14 @@ public partial class ColourField
             HasSwatchBackground(swatch, null);
     }
 
-    internal bool CompiledStateMatches(CompiledCapture capture, CompiledModel model,
+    internal bool CompiledStateMatches(CompiledCapture capture, CompiledModel model, string? expectedTag,
         string? authoredId, IReadOnlyList<string> authoredClasses, UiElement? expectedParent)
     {
         TextBox editor = capture.Editor!;
         Label swatch = capture.Swatch!;
         var children = InternalChildren;
         return !IsDisposed && OwnerThreadId is null && ReferenceEquals(Parent, expectedParent) &&
-            Tag == "div" && Id == authoredId &&
+            Tag == expectedTag && Id == authoredId &&
             authoredClasses.All(Classes.Contains) &&
             IsEnabled && children.Count == 2 && ReferenceEquals(children[0], editor) && ReferenceEquals(children[1], swatch) &&
             !editor.IsDisposed && editor.OwnerThreadId is null && ReferenceEquals(editor.Parent, this) &&

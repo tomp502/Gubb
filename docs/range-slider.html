@@ -126,9 +126,9 @@
 <p>The Gallery starts the interval at 20–80 on a 0–100 range. The selection handler reads both values from one event and updates its Label.</p>
 <details><summary>View the Gallery HTML and C# code</summary>
 <pre><code class="language-html" data-example="range-slider.html">&lt;label id=&quot;gallery-range-slider-label&quot; class=&quot;combined-gallery-caption&quot;&gt;Price interval&lt;/label&gt;
-&lt;div id=&quot;gallery-range-slider&quot; data-gubb-rangeslider=&quot;true&quot; data-gubb-minimum=&quot;0&quot; data-gubb-maximum=&quot;100&quot;
-  data-gubb-lower-value=&quot;20&quot; data-gubb-upper-value=&quot;80&quot; data-gubb-on-selection-changed=&quot;range-slider-readout&quot;
-  class=&quot;combined-demo-slider&quot;&gt;&lt;/div&gt;
+&lt;gubb-range-slider id=&quot;gallery-range-slider&quot; minimum=&quot;0&quot; maximum=&quot;100&quot;
+  lower-value=&quot;20&quot; upper-value=&quot;80&quot; on-selection-changed=&quot;range-slider-readout&quot;
+  class=&quot;combined-demo-slider&quot;&gt;&lt;/gubb-range-slider&gt;
 &lt;label id=&quot;gallery-range-slider-readout&quot; class=&quot;combined-gallery-caption&quot;&gt;20–80&lt;/label&gt;</code></pre>
 <p><strong>C# construction</strong></p>
 <p>Add <code>using Gubb.Controls;</code> in the file containing this code. Keep <code>using Gubb.Hosting;</code> if that file declares or loads a Gubb form.</p><pre><code class="language-csharp" data-example="range-slider.cs">internal static RangeSlider CreateRangeSlider() =&gt; new();</code></pre>

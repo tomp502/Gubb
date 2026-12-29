@@ -41,17 +41,17 @@ public sealed class PlaygroundHostedSampleAcceptanceTests
     {
         const string html = """
             <div style="display:flex;gap:4px;height:160px">
-              <div data-gubb-scrollbar="true" data-gubb-viewport="log"
-                   data-gubb-orientation="vertical" style="width:14px;min-width:14px;height:160px" id="bar"></div>
+              <gubb-scroll-bar viewport="log"
+                   orientation="vertical" style="width:14px;min-width:14px;height:160px" id="bar"></gubb-scroll-bar>
               <div style="display:block;width:280px;min-width:280px;height:160px">
-                <div id="log" data-gubb-scrollviewport="true"
+                <gubb-scroll-viewport id="log"
                      style="display:block;width:auto;height:160px;overflow-y:auto;overflow-x:auto">
                   <div style="display:block;width:auto;height:auto">
                     <div style="display:block;width:360px;height:360px">
                       <label id="log-line" style="display:block">Build log</label>
                     </div>
                   </div>
-                </div>
+                </gubb-scroll-viewport>
               </div>
             </div>
             """;
@@ -2242,10 +2242,10 @@ public sealed class PlaygroundHostedSampleAcceptanceTests
                 Assert.That(initialPageLayout.BorderBox.Height, Is.GreaterThan(0));
                 Assert.That(setupEditor.IsReadOnly, Is.True);
                 Assert.That(usageEditor.IsReadOnly, Is.True);
-                Assert.That(setupEditor.Text, Does.Contain("data-gubb-rating=\"true\""));
+                Assert.That(setupEditor.Text, Does.Contain("<gubb-rating"));
                 Assert.That(setupEditor.TestingHighlightingProfile, Is.EqualTo("built-in"));
                 Assert.That(setupEditor.TryGetTestingHighlightingForeground(
-                    setupEditor.Text.IndexOf("data-gubb-rating", StringComparison.Ordinal), out _), Is.True,
+                    setupEditor.Text.IndexOf("<gubb-rating", StringComparison.Ordinal), out _), Is.True,
                     $"{backend} the HTML attribute receives syntax colouring.");
                 Assert.That(usageEditor.Text, Does.Contain("ValueChanged"));
                 Assert.That(usageEditor.Text, Does.Contain("UpdateRatingValue(rating.Value)"));
@@ -2398,7 +2398,7 @@ public sealed class PlaygroundHostedSampleAcceptanceTests
 
                 ClickAt(htmlSourceLabel, Bounds(htmlSourceLabel).X + 8, Bounds(htmlSourceLabel).Y + 8);
                 Assert.That(htmlSource.Group.SelectedButton, Is.SameAs(htmlSource));
-                Assert.That(setupEditor.Text, Does.Contain("data-gubb-rating=\"true\""));
+                Assert.That(setupEditor.Text, Does.Contain("<gubb-rating"));
                 Assert.That((rating.Value, ratingReadout.Text), Is.EqualTo((4, "4 of 5")));
 
                 SelectPage("button");

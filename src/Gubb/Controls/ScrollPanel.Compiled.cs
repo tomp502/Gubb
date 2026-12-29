@@ -83,9 +83,9 @@ public partial class ScrollPanel
         }
     }
 
-    internal bool HasCompiledScaffold(CompiledCapture capture, double? height, bool horizontalScrollBar, bool requireFresh)
+    internal bool HasCompiledScaffold(CompiledCapture capture, double? height, bool horizontalScrollBar, bool requireFresh, string? expectedTag = "div")
     {
-        if (IsDisposed || OwnerThreadId.HasValue || requireFresh && Parent is not null || Tag != "div" ||
+        if (IsDisposed || OwnerThreadId.HasValue || requireFresh && Parent is not null || Tag != expectedTag ||
             requireFresh && (Id is not null || InlineStyle.Declarations.Count != 0)) return false;
         UiElement content = capture.Content ?? throw new InvalidOperationException("ScrollPanel has no captured content root.");
         ScrollViewport viewport = capture.Viewport ?? throw new InvalidOperationException("ScrollPanel has no captured viewport.");
@@ -141,7 +141,7 @@ public partial class ScrollPanel
             (!requireFresh || content.InternalChildren.Count == 0) &&
             !content.IsDisposed && !viewport.IsDisposed && !wrapper.IsDisposed && !verticalBar.IsDisposed &&
             !content.OwnerThreadId.HasValue && !viewport.OwnerThreadId.HasValue && !wrapper.OwnerThreadId.HasValue && !verticalBar.OwnerThreadId.HasValue &&
-            Tag == "div" && wrapper.Tag == "div" && viewport.Tag == "div" && content.Tag == "div" && verticalBar.Tag is null &&
+            Tag == expectedTag && wrapper.Tag == "div" && viewport.Tag == "div" && content.Tag == "div" && verticalBar.Tag is null &&
             LocalStyle.Entries.Count() == 0 &&
             wrapper.LocalStyle.Entries.Count() == 0 &&
             sizingMatches &&

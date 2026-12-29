@@ -39,15 +39,15 @@
   <label id="blur-title">CSS blur: control and backdrop</label>
   <label id="blur-help">Choose what blurs, then move the rounded panel over the coloured build log.</label>
   <div id="blur-toolbar">
-    <button id="control-blur" type="button" onclick="control-blur">Control blur</button>
-    <button id="backdrop-blur" type="button" onclick="backdrop-blur">Backdrop blur</button>
-    <button id="blur-off" type="button" onclick="blur-off">Off</button>
-    <button id="move-edge" type="button" onclick="move-edge">Move edge</button>
-    <button id="resize-panel" type="button" onclick="resize-panel">Resize</button>
+    <button id="control-blur" type="button" on-click="control-blur">Control blur</button>
+    <button id="backdrop-blur" type="button" on-click="backdrop-blur">Backdrop blur</button>
+    <button id="blur-off" type="button" on-click="blur-off">Off</button>
+    <button id="move-edge" type="button" on-click="move-edge">Move edge</button>
+    <button id="resize-panel" type="button" on-click="resize-panel">Resize</button>
     <label id="blur-status">Backdrop blur: text sharp.</label>
   </div>
   <div id="demo-host">
-    <div id="build-output" data-gubb-scrollpanel="true" data-gubb-viewport-height="344">
+    <gubb-scroll-panel id="build-output" viewport-height="344">
       <div id="build-log">
         <div class="log-row log-row-blue"><label id="css-blur-scroll-witness">Build output: 4 tasks</label></div>
         <div class="log-row log-row-amber"><label>2 tasks completed</label></div>
@@ -67,7 +67,7 @@
         <div class="log-row log-row-blue"><label>Compile shared controls</label></div>
         <div class="log-row log-row-amber"><label>Check generated resources</label></div>
       </div>
-    </div>
+    </gubb-scroll-panel>
     <div id="blur-art"><div id="blur-art-back"></div><div id="blur-art-front"></div></div>
     <div id="blur-panel" class="backdrop-mode">
       <label id="panel-heading">Rounded translucent panel</label>

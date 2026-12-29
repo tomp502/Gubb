@@ -147,7 +147,7 @@
     <button id="combined-file-header">File</button>
     <button id="combined-help">Help</button>
   </div>
-  <div id="gallery-shell-toolbar" data-gubb-toolbar="true" class="combined-shell-toolbar"><button id="gallery-shell-open" onclick="open-dialog">Open dialog</button><button id="gallery-shell-menus" onclick="show-menus">Menus &amp; dialogs</button></div>
+  <gubb-tool-bar id="gallery-shell-toolbar" class="combined-shell-toolbar"><button id="gallery-shell-open" on-click="open-dialog">Open dialog</button><button id="gallery-shell-menus" on-click="show-menus">Menus &amp; dialogs</button></gubb-tool-bar>
   <div class="combined-header">
     <div class="combined-brand">
       <label id="combined-brand-name" class="combined-brand-name">Gubb controls</label>
@@ -157,7 +157,7 @@
   <div class="combined-main">
     <div class="combined-rail">
       <input type="text" id="gallery-control-search" class="combined-search" value="" placeholder="Find a control">
-      <div id="gallery-control-tree" data-gubb-treeview="true" class="combined-control-tree"></div>
+      <gubb-tree-view id="gallery-control-tree" class="combined-control-tree"></gubb-tree-view>
     </div>
     <div id="combined-content-slot" class="combined-content-slot">
       <div id="combined-preview" class="combined-preview gubb-surface">
@@ -166,14 +166,14 @@
           <label id="gallery-static-label-001" class="combined-preview-theme-label">Theme</label>
           <select id="gallery-theme-select" class="combined-theme-select"><option>Gubb Light</option><option>Gubb Dark</option><option>Windows XP Blue</option><option>Windows 7</option></select>
         </div>
-        <div id="combined-scroll-panel" data-gubb-scrollpanel="true" class="combined-gallery-scroll">
+        <gubb-scroll-panel id="combined-scroll-panel" class="combined-gallery-scroll">
           <div id="combined-gallery-column" class="combined-gallery-column">
             <div class="combined-gallery-pages">
             <div id="gallery-page-rating" class="gallery-control-page gallery-page-inactive gallery-compact-page">
               <label id="gallery-static-label-rating" class="combined-page-intro">Hover to preview a score. Click a star or use the arrow keys to set it.</label>
               <div id="gallery-rating-live" class="gallery-live gallery-live-row">
                 <!-- gallery-source:rating.html:start -->
-                <div id="gallery-rating" data-gubb-rating="true" data-gubb-value="3" data-gubb-maximum="5"></div>
+                <gubb-rating id="gallery-rating" value="3" maximum="5"></gubb-rating>
                 <label id="gallery-rating-value" class="combined-gallery-caption">3 of 5</label>
                 <!-- gallery-source:rating.html:end -->
               </div>
@@ -196,7 +196,7 @@
             <div id="gallery-page-split-button" class="gallery-control-page gallery-page-inactive gallery-compact-page"><label id="gallery-static-label-split-button" class="combined-page-intro">Save uses the main face; the arrow opens Save As and Save All.</label>
             <div class="gallery-live gallery-split-preview">
             <!-- gallery-source:split-button.html:start -->
-              <button id="gallery-split-save" data-gubb-splitbutton="true" data-gubb-on-click="gallery-split-save">Save</button>
+              <gubb-split-button id="gallery-split-save" on-click="gallery-split-save">Save</gubb-split-button>
               <div class="gallery-live-row gallery-split-readouts">
                 <label id="gallery-split-status" class="combined-gallery-caption">No command run</label>
                 <label id="gallery-split-command-count" class="combined-gallery-caption">Commands: 0</label>
@@ -206,7 +206,7 @@
             <div id="gallery-page-toggle-button" class="gallery-control-page gallery-page-inactive gallery-compact-page"><label id="gallery-static-label-006" class="combined-page-intro">ToggleButton keeps its selected state.</label>
             <div class="gallery-live gallery-live-row">
             <!-- gallery-source:toggle-button.html:start -->
-              <button id="gallery-toggle" data-gubb-togglebutton="true">Pin</button>
+              <gubb-toggle-button id="gallery-toggle">Pin</gubb-toggle-button>
             <!-- gallery-source:toggle-button.html:end -->
             </div></div>
             <div id="gallery-page-check-box" class="gallery-control-page gallery-page-inactive"><label id="gallery-static-label-008" class="combined-page-intro">Checkboxes are binary by default; mixed state and switch appearance are explicit options.</label>
@@ -221,15 +221,15 @@
                 <label id="gallery-check-caption" class="combined-choice-caption" for="gallery-check">Checked</label>
               </div>
               <div class="combined-choice-row">
-                <input id="gallery-check-three-state" type="checkbox" data-gubb-three-state="true" data-gubb-indeterminate="true" class="combined-check-choice">
+                <input id="gallery-check-three-state" type="checkbox" gubb-three-state="true" gubb-indeterminate="true" class="combined-check-choice">
                 <label id="gallery-check-three-state-caption" class="combined-choice-caption" for="gallery-check-three-state">Mixed (three-state enabled)</label>
               </div>
               <div class="combined-choice-row">
-                <input id="gallery-check-switch" type="checkbox" data-gubb-appearance="switch" checked>
+                <input id="gallery-check-switch" type="checkbox" gubb-appearance="switch" checked>
                 <label id="gallery-check-switch-caption" class="combined-choice-caption" for="gallery-check-switch">Switch (binary)</label>
               </div>
               <div class="combined-choice-row">
-                <input id="gallery-check-switch-mixed" type="checkbox" data-gubb-appearance="switch" data-gubb-three-state="true" data-gubb-indeterminate="true">
+                <input id="gallery-check-switch-mixed" type="checkbox" gubb-appearance="switch" gubb-three-state="true" gubb-indeterminate="true">
                 <label id="gallery-check-switch-mixed-caption" class="combined-choice-caption" for="gallery-check-switch-mixed">Switch (mixed)</label>
               </div>
             <!-- gallery-source:check-box.html:end -->
@@ -237,9 +237,9 @@
             <div id="gallery-page-radio-button" class="gallery-control-page gallery-page-inactive gallery-compact-page"><label id="gallery-static-label-010" class="combined-page-intro">Select one option from this group.</label>
             <div class="gallery-live gallery-live-row">
             <!-- gallery-source:radio-button.html:start -->
-              <input id="gallery-radio" type="radio" data-gubb-group="gallery-mode" class="combined-radio-choice" checked>
+              <input id="gallery-radio" type="radio" name="gallery-mode" class="combined-radio-choice" checked>
               <label id="gallery-static-label-011" class="combined-radio-label" for="gallery-radio">Standard</label>
-              <input id="gallery-radio-alternate" type="radio" data-gubb-group="gallery-mode" class="combined-radio-choice">
+              <input id="gallery-radio-alternate" type="radio" name="gallery-mode" class="combined-radio-choice">
               <label id="gallery-static-label-012" class="combined-radio-label" for="gallery-radio-alternate">Compact</label>
             <!-- gallery-source:radio-button.html:end -->
             </div></div>
@@ -247,17 +247,17 @@
             <div class="gallery-live gallery-live-wide">
             <!-- gallery-source:segmented-choice.html:start -->
               <div id="gallery-segmented-choice" class="gallery-segmented-choice">
-                <input id="gallery-segment-day" type="radio" data-gubb-group="gallery-segment-period">
+                <input id="gallery-segment-day" type="radio" name="gallery-segment-period">
                 <label id="gallery-segment-day-label" for="gallery-segment-day">Day</label>
-                <input id="gallery-segment-week" type="radio" data-gubb-group="gallery-segment-period" checked>
+                <input id="gallery-segment-week" type="radio" name="gallery-segment-period" checked>
                 <label id="gallery-segment-week-label" for="gallery-segment-week">Week</label>
-                <input id="gallery-segment-month" type="radio" data-gubb-group="gallery-segment-period">
+                <input id="gallery-segment-month" type="radio" name="gallery-segment-period">
                 <label id="gallery-segment-month-label" for="gallery-segment-month">Month</label>
               </div>
               <label id="gallery-segment-readout" class="combined-gallery-caption">Period: Week</label>
               <label id="gallery-segment-disabled-caption" class="combined-gallery-caption">Disabled option styling</label>
               <div class="gallery-segmented-choice gallery-segmented-disabled">
-                <input id="gallery-segment-unavailable" type="radio" data-gubb-group="gallery-segment-disabled" disabled>
+                <input id="gallery-segment-unavailable" type="radio" name="gallery-segment-disabled" disabled>
                 <label id="gallery-segment-unavailable-label" for="gallery-segment-unavailable">Unavailable</label>
               </div>
             <!-- gallery-source:segmented-choice.html:end -->
@@ -273,9 +273,9 @@
             <div class="gallery-live gallery-live-wide">
             <!-- gallery-source:range-slider.html:start -->
               <label id="gallery-range-slider-label" class="combined-gallery-caption">Price interval</label>
-              <div id="gallery-range-slider" data-gubb-rangeslider="true" data-gubb-minimum="0" data-gubb-maximum="100"
-                data-gubb-lower-value="20" data-gubb-upper-value="80" data-gubb-on-selection-changed="range-slider-readout"
-                class="combined-demo-slider"></div>
+              <gubb-range-slider id="gallery-range-slider" minimum="0" maximum="100"
+                lower-value="20" upper-value="80" on-selection-changed="range-slider-readout"
+                class="combined-demo-slider"></gubb-range-slider>
               <label id="gallery-range-slider-readout" class="combined-gallery-caption">20–80</label>
             <!-- gallery-source:range-slider.html:end -->
             </div></div>
@@ -283,25 +283,25 @@
             <div class="gallery-live gallery-live-narrow">
             <!-- gallery-source:numeric-up-down.html:start -->
               <label id="gallery-number-label" class="combined-gallery-caption">Count</label>
-              <div id="gallery-number" data-gubb-numericupdown="true" data-gubb-value="4"></div>
+              <gubb-numeric-up-down id="gallery-number" value="4"></gubb-numeric-up-down>
             <!-- gallery-source:numeric-up-down.html:end -->
             </div></div>
             <div id="gallery-page-domain-up-down" class="gallery-control-page gallery-page-inactive"><label id="gallery-static-label-018" class="combined-page-intro">Move through a fixed set of values.</label>
             <div class="gallery-live gallery-live-narrow">
             <!-- gallery-source:domain-up-down.html:start -->
               <label id="gallery-domain-label" class="combined-gallery-caption">Target</label>
-              <div id="gallery-domain" data-gubb-domainupdown="true" data-gubb-domainupdown-model='{"items":["Local","Remote"],"selectedIndex":0}'></div>
+              <gubb-domain-up-down id="gallery-domain" model='{"items":["Local","Remote"],"selectedIndex":0}'></gubb-domain-up-down>
             <!-- gallery-source:domain-up-down.html:end -->
             </div></div>
             <div id="gallery-page-combo-box" class="gallery-control-page gallery-page-inactive"><label id="gallery-static-label-020" class="combined-page-intro">Choose a host or renderer name from the suggestions.</label>
             <div class="gallery-live gallery-live-medium">
             <!-- gallery-source:combo-box.html:start -->
               <label id="gallery-choice-label" class="combined-gallery-caption" for="gallery-choice">Host or renderer</label>
-              <div id="gallery-choice" data-gubb-combobox="true" data-gubb-text="Win32" data-gubb-suggestions="true">
+              <gubb-combo-box id="gallery-choice" text="Win32" suggestions="true">
                 <option>Win32</option>
                 <option>Wayland</option>
                 <option>Vulkan</option>
-              </div>
+              </gubb-combo-box>
             <!-- gallery-source:combo-box.html:end -->
             </div></div>
             <div id="gallery-page-drop-down-list" class="gallery-control-page gallery-page-inactive"><label id="gallery-static-label-022" class="combined-page-intro">Choose one of the available values.</label>
@@ -378,46 +378,46 @@ var button = new Button("Save");</textarea>
             <div id="gallery-page-tree-view" class="gallery-control-page gallery-page-inactive"><label id="gallery-static-label-031" class="combined-page-intro">Expand the host and renderer branch and select an option.</label>
             <div class="gallery-live">
             <!-- gallery-source:tree-view.html:start -->
-              <div id="gallery-tree" data-gubb-treeview="true" data-gubb-is-tab-stop="true" class="combined-gallery-tree">
-                <div data-gubb-tree-node="platforms" data-gubb-text="Hosts and renderers" data-gubb-expanded="true">
-                  <div data-gubb-tree-node="win32" data-gubb-text="Win32"></div>
-                  <div data-gubb-tree-node="wayland" data-gubb-text="Wayland"></div>
-                  <div data-gubb-tree-node="vulkan" data-gubb-text="Vulkan"></div>
+              <gubb-tree-view id="gallery-tree" is-tab-stop="true" class="combined-gallery-tree">
+                <div gubb-tree-node="platforms" gubb-text="Hosts and renderers" gubb-expanded="true">
+                  <div gubb-tree-node="win32" gubb-text="Win32"></div>
+                  <div gubb-tree-node="wayland" gubb-text="Wayland"></div>
+                  <div gubb-tree-node="vulkan" gubb-text="Vulkan"></div>
                 </div>
-              </div>
+              </gubb-tree-view>
             <!-- gallery-source:tree-view.html:end -->
             </div></div>
             <div id="gallery-page-list-box" class="gallery-control-page gallery-page-inactive"><label id="gallery-static-label-033" class="combined-page-intro">Select a build step from the list.</label>
             <div class="gallery-live">
             <!-- gallery-source:list-box.html:start -->
-              <ul id="gallery-list-box" data-gubb-listbox="true" class="combined-gallery-list">
+              <gubb-list-box id="gallery-list-box" class="combined-gallery-list">
                 <li>Compile</li>
                 <li>Review</li>
                 <li>Package</li>
                 <li>Verify</li>
-              </ul>
+              </gubb-list-box>
             <!-- gallery-source:list-box.html:end -->
             </div></div>
             <div id="gallery-page-list-view" class="gallery-control-page gallery-page-inactive"><label id="gallery-static-label-035" class="combined-page-intro">Select a row in a multi-column view.</label>
             <div class="gallery-live">
             <!-- gallery-source:list-view.html:start -->
-              <div id="gallery-list-view" data-gubb-listview="true" data-gubb-listview-model='{"columns":[{"caption":"Stage","width":170},{"caption":"State","width":140}],"rows":[["Compile","Ready"],["Review","In progress"],["Package","Pending"],["Verify","Pending"]],"selectedIndex":null}'
-                class="combined-gallery-list"></div>
+              <gubb-list-view id="gallery-list-view" model='{"columns":[{"caption":"Stage","width":170},{"caption":"State","width":140}],"rows":[["Compile","Ready"],["Review","In progress"],["Package","Pending"],["Verify","Pending"]],"selectedIndex":null}'
+                class="combined-gallery-list"></gubb-list-view>
             <!-- gallery-source:list-view.html:end -->
             </div></div>
             <div id="gallery-page-data-grid" class="gallery-control-page gallery-page-inactive"><label id="gallery-static-label-037" class="combined-page-intro">Edit a small set of work items.</label>
             <div class="gallery-live">
             <!-- gallery-source:data-grid.html:start -->
-              <div id="gallery-grid" data-gubb-datagrid="true" data-gubb-datagrid-model='{"columns":[{"header":"Work item","width":190},{"header":"State","width":150}],"rows":[["Window","Ready"],["Renderer","Draft"],["Input","Review"]]}'
-                class="combined-gallery-grid"></div>
+              <gubb-data-grid id="gallery-grid" model='{"columns":[{"header":"Work item","width":190},{"header":"State","width":150}],"rows":[["Window","Ready"],["Renderer","Draft"],["Input","Review"]]}'
+                class="combined-gallery-grid"></gubb-data-grid>
             <!-- gallery-source:data-grid.html:end -->
             </div></div>
             <div id="gallery-page-date-picker" class="gallery-control-page gallery-page-inactive"><label id="gallery-static-label-039" class="combined-page-intro">Choose a date from the calendar or type it in the masked field.</label>
             <div class="gallery-live gallery-live-medium">
             <!-- gallery-source:date-picker.html:start -->
-              <div id="gallery-date" data-gubb-datepicker="true" data-gubb-selected-date="2026-11-22"></div>
+              <gubb-date-picker id="gallery-date" selected-date="2026-11-22"></gubb-date-picker>
               <label id="gallery-date-masked-label" class="combined-gallery-caption">Masked date (yyyy-MM-dd)</label>
-              <div id="gallery-date-masked" data-gubb-datepicker="true" data-gubb-picker-mode="masked" data-gubb-selected-date="2026-11-22"></div>
+              <gubb-date-picker id="gallery-date-masked" picker-mode="masked" selected-date="2026-11-22"></gubb-date-picker>
               <label id="gallery-date-masked-committed" class="combined-gallery-caption">Committed date: 2026-11-22</label>
             <!-- gallery-source:date-picker.html:end -->
             </div></div>
@@ -425,29 +425,29 @@ var button = new Button("Save");</textarea>
             <div class="gallery-live gallery-live-medium">
             <!-- gallery-source:calendar.html:start -->
               <div id="gallery-calendar-frame" class="combined-picker-calendar">
-                <div id="gallery-calendar" data-gubb-calendar="true" data-gubb-calendar-model="{&quot;displayMonth&quot;:&quot;2026-11-01&quot;,&quot;selectedDate&quot;:null}"></div>
+                <gubb-calendar id="gallery-calendar" model="{&quot;displayMonth&quot;:&quot;2026-11-01&quot;,&quot;selectedDate&quot;:null}"></gubb-calendar>
               </div>
             <!-- gallery-source:calendar.html:end -->
             </div></div>
             <div id="gallery-page-time-picker" class="gallery-control-page gallery-page-inactive"><label id="gallery-static-label-043" class="combined-page-intro">Choose a time in separate fields or type it in the masked field.</label>
             <div class="gallery-live gallery-live-time-picker">
             <!-- gallery-source:time-picker.html:start -->
-              <div id="gallery-time" data-gubb-timepicker="true" data-gubb-selected-time="09:30:00"></div>
+              <gubb-time-picker id="gallery-time" selected-time="09:30:00"></gubb-time-picker>
               <label id="gallery-time-masked-label" class="combined-gallery-caption">Masked time (HH:mm:ss)</label>
-              <div id="gallery-time-masked" data-gubb-timepicker="true" data-gubb-picker-mode="masked" data-gubb-selected-time="09:30:00"></div>
+              <gubb-time-picker id="gallery-time-masked" picker-mode="masked" selected-time="09:30:00"></gubb-time-picker>
               <label id="gallery-time-masked-committed" class="combined-gallery-caption">Committed time: 09:30:00</label>
             <!-- gallery-source:time-picker.html:end -->
             </div></div>
             <div id="gallery-page-colour-picker" class="gallery-control-page gallery-page-inactive"><label id="gallery-static-label-045" class="combined-page-intro">Choose a colour and inspect its channels.</label>
             <div class="gallery-live gallery-live-medium">
             <!-- gallery-source:colour-picker.html:start -->
-              <div id="gallery-colour-picker" data-gubb-colourpicker="true" data-gubb-selected-colour="#315D92"></div>
+              <gubb-colour-picker id="gallery-colour-picker" selected-colour="#315D92"></gubb-colour-picker>
             <!-- gallery-source:colour-picker.html:end -->
             </div></div>
             <div id="gallery-page-colour-field" class="gallery-control-page gallery-page-inactive"><label id="gallery-static-label-047" class="combined-page-intro">Edit a colour as a text value.</label>
             <div class="gallery-live gallery-live-narrow">
             <!-- gallery-source:colour-field.html:start -->
-              <div id="gallery-colour-field" data-gubb-colourfield="true" data-gubb-text="#315d92"></div>
+              <gubb-colour-field id="gallery-colour-field" text="#315d92"></gubb-colour-field>
               <label id="gallery-colour-field-swatch" class="combined-gallery-caption">Swatch: #315d92</label>
             <!-- gallery-source:colour-field.html:end -->
             </div></div>
@@ -466,7 +466,7 @@ var button = new Button("Save");</textarea>
             <div id="gallery-page-expander" class="gallery-control-page gallery-page-inactive"><label id="gallery-static-label-051" class="combined-page-intro">Show and hide additional settings.</label>
             <div class="gallery-live gallery-live-medium">
             <!-- gallery-source:expander.html:start -->
-              <div id="gallery-expander" data-gubb-expander="true" data-gubb-caption="Advanced">
+              <gubb-expander id="gallery-expander" caption="Advanced">
                 <label id="gallery-expander-label" class="combined-gallery-caption">Additional settings</label>
                 <div class="combined-expander-options">
                   <div class="combined-expander-setting">
@@ -478,30 +478,30 @@ var button = new Button("Save");</textarea>
                     <input id="gallery-expander-verify" type="checkbox">
                   </div>
                 </div>
-              </div>
+              </gubb-expander>
             <!-- gallery-source:expander.html:end -->
             </div></div>
             <div id="gallery-page-tab-view" class="gallery-control-page gallery-page-inactive"><label id="gallery-static-label-053" class="combined-page-intro">Edit the first tab, visit the second and return.</label>
             <div class="gallery-live">
             <!-- gallery-source:tab-view.html:start -->
-              <div id="combined-tabs" data-gubb-tabview="true" class="combined-demo-tabs">
-                <div data-gubb-tab-title="First" class="combined-demo-tab-page">
+              <gubb-tab-view id="combined-tabs" class="combined-demo-tabs">
+                <div gubb-tab-title="First" class="combined-demo-tab-page">
                   <label id="first-tab-label">First tab. Edits stay when you visit Second.</label>
                   <input type="text" id="first-tab-field" class="combined-demo-field" value="First tab: editable">
                   <input type="range" id="first-tab-slider" class="combined-demo-slider" value="62">
                 </div>
-                <div data-gubb-tab-title="Second" class="combined-demo-tab-page">
+                <div gubb-tab-title="Second" class="combined-demo-tab-page">
                   <label id="second-tab-label">Second tab. The first tab remains attached.</label>
                   <input type="text" id="second-tab-field" class="combined-demo-field" value="Second tab: editable">
                   <input type="range" id="second-tab-slider" class="combined-demo-slider" value="62">
                 </div>
-              </div>
+              </gubb-tab-view>
             <!-- gallery-source:tab-view.html:end -->
             </div></div>
             <div id="gallery-page-split-container" class="gallery-control-page gallery-page-inactive"><label id="gallery-static-label-055" class="combined-page-intro">Resize the two panes with the splitter.</label>
             <div class="gallery-live">
             <!-- gallery-source:split-container.html:start -->
-              <div id="gallery-split" data-gubb-splitcontainer="true" data-gubb-orientation="left-right" class="combined-split">
+              <gubb-split-container id="gallery-split" orientation="left-right" class="combined-split">
                 <div class="combined-gallery-pane">
                   <label id="gallery-split-left" class="combined-gallery-caption">Preview</label>
                   <label id="gallery-static-label-056" class="combined-layout-pane-copy">A live control preview.</label>
@@ -510,23 +510,23 @@ var button = new Button("Save");</textarea>
                   <label id="gallery-split-right" class="combined-gallery-caption">Details</label>
                   <label id="gallery-static-label-057" class="combined-layout-pane-copy">Selection and theme stay available here.</label>
                 </div>
-              </div>
+              </gubb-split-container>
             <!-- gallery-source:split-container.html:end -->
             </div></div>
             <div id="gallery-page-property-grid" class="gallery-control-page gallery-page-inactive"><label id="gallery-static-label-059" class="combined-page-intro">Inspect and edit a small set of named properties.</label>
             <div class="gallery-live">
             <!-- gallery-source:property-grid.html:start -->
-              <div id="gallery-property-grid" data-gubb-propertygrid="true" data-gubb-propertygrid-model='{"items":[{"key":"theme","name":"Theme","value":"Gubb Dark","isReadOnly":false},{"key":"renderer","name":"Renderer","value":"Vulkan","isReadOnly":false}]}'
-                class="combined-gallery-property-grid"></div>
+              <gubb-property-grid id="gallery-property-grid" model='{"items":[{"key":"theme","name":"Theme","value":"Gubb Dark","isReadOnly":false},{"key":"renderer","name":"Renderer","value":"Vulkan","isReadOnly":false}]}'
+                class="combined-gallery-property-grid"></gubb-property-grid>
             <!-- gallery-source:property-grid.html:end -->
             </div></div>
             <div id="gallery-page-scroll-panel" class="gallery-control-page gallery-page-inactive"><label id="gallery-static-label-061" class="combined-page-intro">Scroll a real content region with its own scrollbar.</label>
             <div class="gallery-live gallery-live-wide">
             <!-- gallery-source:scroll-panel.html:start -->
               <div class="combined-gallery-natural-row">
-                <button id="scrollbar-button" onclick="disable-scroll">Disable scrolling</button>
+                <button id="scrollbar-button" on-click="disable-scroll">Disable scrolling</button>
               </div>
-              <div id="gallery-scroll" data-gubb-scrollpanel="true" data-gubb-viewport-height="150" class="combined-demo-scroll">
+              <gubb-scroll-panel id="gallery-scroll" viewport-height="150" class="combined-demo-scroll">
                 <div class="combined-demo-scroll-content">
                   <label id="gallery-static-label-062" class="combined-demo-scroll-line">Build output: 4 tasks</label>
                   <label id="gallery-static-label-063" class="combined-demo-scroll-line">2 tasks completed</label>
@@ -534,7 +534,7 @@ var button = new Button("Save");</textarea>
                   <label id="gallery-static-label-065" class="combined-demo-scroll-line">Verification pending</label>
                   <label id="gallery-static-label-066" class="combined-demo-scroll-line">Ready to continue</label>
                 </div>
-              </div>
+              </gubb-scroll-panel>
             <!-- gallery-source:scroll-panel.html:end -->
             </div></div>
             <div id="gallery-page-scroll-bar" class="gallery-control-page gallery-page-inactive"><label id="gallery-static-label-068" class="combined-page-intro">Drag either bar or scroll the attached content area.</label>
@@ -542,10 +542,10 @@ var button = new Button("Save");</textarea>
             <!-- gallery-source:scroll-bar.html:start -->
               <div class="combined-scrollbar-layout">
                 <div class="combined-scrollbar-row">
-                  <div id="gallery-scrollbar" data-gubb-scrollbar="true" data-gubb-viewport="gallery-scroll-viewport" data-gubb-orientation="vertical"
-                    style="height:220px;min-width:0px;min-height:220px;flex-shrink:0"></div>
+                  <gubb-scroll-bar id="gallery-scrollbar" viewport="gallery-scroll-viewport" orientation="vertical"
+                    style="height:220px;min-width:0px;min-height:220px;flex-shrink:0"></gubb-scroll-bar>
                   <div class="combined-scrollbar-viewport-host">
-                    <div id="gallery-scroll-viewport" data-gubb-scrollviewport="true" class="combined-scrollbar-viewport">
+                    <gubb-scroll-viewport id="gallery-scroll-viewport" class="combined-scrollbar-viewport">
                       <div class="combined-scrollbar-content">
                         <div class="combined-scrollbar-data-row">
                           <label id="gallery-scroll-cell-01" class="combined-scrollbar-data-cell">Compile</label>
@@ -608,11 +608,11 @@ var button = new Button("Save");</textarea>
                           <label id="gallery-scroll-cell-36" class="combined-scrollbar-data-cell">Current target</label>
                         </div>
                       </div>
-                    </div>
+                    </gubb-scroll-viewport>
                   </div>
                 </div>
-                <div id="gallery-scrollbar-horizontal" data-gubb-scrollbar="true" data-gubb-viewport="gallery-scroll-viewport"
-                  data-gubb-orientation="horizontal" class="combined-scrollbar-horizontal"></div>
+                <gubb-scroll-bar id="gallery-scrollbar-horizontal" viewport="gallery-scroll-viewport"
+                  orientation="horizontal" class="combined-scrollbar-horizontal"></gubb-scroll-bar>
               </div>
             <!-- gallery-source:scroll-bar.html:end -->
             </div></div>
@@ -658,32 +658,32 @@ var button = new Button("Save");</textarea>
             <div id="gallery-page-bar-chart" class="gallery-control-page gallery-page-inactive"><label id="gallery-static-label-072" class="combined-page-intro">A small chart compares named values.</label>
             <div class="gallery-live">
             <!-- gallery-source:bar-chart.html:start -->
-              <div id="gallery-chart" data-gubb-barchart="true" data-gubb-barchart-model='{"maximum":100,"bars":[{"label":"Build","value":72},{"label":"Docs","value":48},{"label":"Review","value":86}]}'
-                class="combined-gallery-chart"></div>
+              <gubb-bar-chart id="gallery-chart" model='{"maximum":100,"bars":[{"label":"Build","value":72},{"label":"Docs","value":48},{"label":"Review","value":86}]}'
+                class="combined-gallery-chart"></gubb-bar-chart>
             <!-- gallery-source:bar-chart.html:end -->
             </div></div>
             <div id="gallery-page-rich-text-view" class="gallery-control-page gallery-page-inactive"><label id="gallery-static-label-074" class="combined-page-intro">Draw styled runs within a read-only text view.</label>
             <div class="gallery-live">
             <!-- gallery-source:rich-text-view.html:start -->
-              <div id="gallery-rich-text" data-gubb-richtextview="true" data-gubb-richtextview-model='{"runs":[{"text":"Release notes: ","foreground":"#a8c7fa","fontSize":14},{"text":"Controls keep their own drawing.","foreground":"#f1c75b","fontSize":18}]}'
-                class="combined-gallery-richtext"></div>
+              <gubb-rich-text-view id="gallery-rich-text" model='{"runs":[{"text":"Release notes: ","foreground":"#a8c7fa","fontSize":14},{"text":"Controls keep their own drawing.","foreground":"#f1c75b","fontSize":18}]}'
+                class="combined-gallery-richtext"></gubb-rich-text-view>
             <!-- gallery-source:rich-text-view.html:end -->
             </div></div>
             <div id="gallery-page-status-bar" class="gallery-control-page gallery-page-inactive"><label id="gallery-static-label-076" class="combined-page-intro">Status panels display the current operation and selection.</label>
             <div class="gallery-live">
             <!-- gallery-source:status-bar.html:start -->
-              <footer id="gallery-status" data-gubb-statusbar="true" data-gubb-statusbar-model='{"panels":[{"text":"Ready","width":120},{"text":"3 views","width":90}]}'
-                class="combined-gallery-status"></footer>
+              <gubb-status-bar id="gallery-status" model='{"panels":[{"text":"Ready","width":120},{"text":"3 views","width":90}]}'
+                class="combined-gallery-status"></gubb-status-bar>
             <!-- gallery-source:status-bar.html:end -->
             </div></div>
             <div id="gallery-page-tool-bar" class="gallery-control-page gallery-page-inactive"><label id="gallery-static-label-078" class="combined-page-intro">A ToolBar groups direct actions in a compact row.</label>
             <div class="gallery-live">
             <!-- gallery-source:tool-bar.html:start -->
-              <div id="gallery-toolbar" data-gubb-toolbar="true">
-                <button id="gallery-toolbar-action" onclick="gallery-toolbar-refresh">Refresh</button>
-                <button id="gallery-toolbar-open" onclick="gallery-toolbar-open">Open</button>
-                <button id="gallery-toolbar-save" onclick="gallery-toolbar-save">Save</button>
-              </div>
+              <gubb-tool-bar id="gallery-toolbar">
+                <button id="gallery-toolbar-action" on-click="gallery-toolbar-refresh">Refresh</button>
+                <button id="gallery-toolbar-open" on-click="gallery-toolbar-open">Open</button>
+                <button id="gallery-toolbar-save" on-click="gallery-toolbar-save">Save</button>
+              </gubb-tool-bar>
             <!-- gallery-source:tool-bar.html:end -->
             </div></div>
             <div id="gallery-page-link-label" class="gallery-control-page gallery-page-inactive"><label id="gallery-static-label-080" class="combined-page-intro">A LinkLabel invokes its supplied action.</label>
@@ -691,7 +691,7 @@ var button = new Button("Save");</textarea>
             <!-- gallery-source:link-label.html:start -->
               <label id="gallery-link-label" class="combined-gallery-caption">Project details</label>
               <div class="combined-gallery-natural-row">
-                <span id="gallery-link" data-gubb-linklabel="true" onclick="gallery-link">Open details</span>
+                <gubb-link-label id="gallery-link" on-click="gallery-link">Open details</gubb-link-label>
               </div>
             <!-- gallery-source:link-label.html:end -->
             </div></div>
@@ -728,13 +728,13 @@ var button = new Button("Save");</textarea>
             <div id="gallery-page-menus" class="gallery-control-page gallery-page-inactive"><label id="gallery-static-label-088" class="combined-page-intro">Open a context menu or an owned dialog from the normal application actions.</label>
             <div id="gallery-menus-live" class="gallery-live">
             <!-- gallery-source:menus.html:start -->
-              <div id="combined-toolbar" data-gubb-toolbar="true" class="combined-header-actions">
-                <button id="open-dialog-button" onclick="open-dialog">Open dialog</button>
-                <button id="gallery-menu-about" onclick="about-dialog">About Gubb</button>
-              </div>
+              <gubb-tool-bar id="combined-toolbar" class="combined-header-actions">
+                <button id="open-dialog-button" on-click="open-dialog">Open dialog</button>
+                <button id="gallery-menu-about" on-click="about-dialog">About Gubb</button>
+              </gubb-tool-bar>
               <div id="gallery-menu-actions" class="combined-menu-actions"></div>
               <div class="combined-gallery-natural-row">
-                <button id="gallery-counter" onclick="counter">Clicks: 0</button>
+                <button id="gallery-counter" on-click="counter">Clicks: 0</button>
               </div>
             <!-- gallery-source:menus.html:end -->
             </div></div>
@@ -744,13 +744,13 @@ var button = new Button("Save");</textarea>
             <div class="gallery-source-bar">
               <label id="gallery-rating-setup-caption" class="combined-gallery-caption">Setup</label>
               <div class="gallery-source-tabs">
-                <input id="gallery-rating-source-html" type="radio" data-gubb-group="gallery-source" checked><label id="gallery-rating-source-html-label" for="gallery-rating-source-html">HTML</label>
-                <input id="gallery-rating-source-css" type="radio" data-gubb-group="gallery-source"><label id="gallery-rating-source-css-label" for="gallery-rating-source-css">CSS</label>
-                <input id="gallery-rating-source-xaml" type="radio" data-gubb-group="gallery-source"><label id="gallery-rating-source-xaml-label" for="gallery-rating-source-xaml">XAML</label>
-                <input id="gallery-rating-source-qt" type="radio" data-gubb-group="gallery-source"><label id="gallery-rating-source-qt-label" for="gallery-rating-source-qt">Qt</label>
-                <input id="gallery-rating-source-cs" type="radio" data-gubb-group="gallery-source"><label id="gallery-rating-source-cs-label" for="gallery-rating-source-cs">C#</label>
+                <input id="gallery-rating-source-html" type="radio" name="gallery-source" checked><label id="gallery-rating-source-html-label" for="gallery-rating-source-html">HTML</label>
+                <input id="gallery-rating-source-css" type="radio" name="gallery-source"><label id="gallery-rating-source-css-label" for="gallery-rating-source-css">CSS</label>
+                <input id="gallery-rating-source-xaml" type="radio" name="gallery-source"><label id="gallery-rating-source-xaml-label" for="gallery-rating-source-xaml">XAML</label>
+                <input id="gallery-rating-source-qt" type="radio" name="gallery-source"><label id="gallery-rating-source-qt-label" for="gallery-rating-source-qt">Qt</label>
+                <input id="gallery-rating-source-cs" type="radio" name="gallery-source"><label id="gallery-rating-source-cs-label" for="gallery-rating-source-cs">C#</label>
               </div>
-              <button id="gallery-rating-setup-copy" class="gallery-source-copy" onclick="gallery-rating-setup-copy">Copy</button>
+              <button id="gallery-rating-setup-copy" class="gallery-source-copy" on-click="gallery-rating-setup-copy">Copy</button>
             </div>
             <div class="combined-editor-slot"><textarea id="gallery-rating-setup-source" readonly></textarea></div>
             <label id="gallery-rating-setup-source-status" class="combined-gallery-caption gallery-source-status"></label>
@@ -758,16 +758,16 @@ var button = new Button("Save");</textarea>
           <div id="gallery-source-usage" class="gallery-source-usage">
             <div class="gallery-source-bar">
               <label id="gallery-rating-usage-caption" class="combined-gallery-caption">Using in C#</label>
-              <button id="gallery-rating-usage-copy" class="gallery-source-copy" onclick="gallery-rating-usage-copy">Copy</button>
+              <button id="gallery-rating-usage-copy" class="gallery-source-copy" on-click="gallery-rating-usage-copy">Copy</button>
             </div>
             <div class="combined-editor-slot"><textarea id="gallery-rating-usage-source" readonly></textarea></div>
             <label id="gallery-rating-usage-source-status" class="combined-gallery-caption gallery-source-status"></label>
           </div>
         </div>
           </div>
-        </div>
+        </gubb-scroll-panel>
       </div>
     </div>
   </div>
-  <footer id="combined-status-bar" data-gubb-statusbar="true" data-gubb-statusbar-model='{"panels":[{"text":"Ready. Choose a control to interact with its live preview.","width":null}]}' class="combined-status"></footer>
+  <gubb-status-bar id="combined-status-bar" model='{"panels":[{"text":"Ready. Choose a control to interact with its live preview.","width":null}]}' class="combined-status"></gubb-status-bar>
 </div>

@@ -1,4 +1,5 @@
 using System.ComponentModel;
+using System.Globalization;
 using System.Collections.Specialized;
 using System.Runtime.ExceptionServices;
 using Gubb.Compilation;
@@ -141,6 +142,53 @@ public static partial class UiBinding
         var binding = new UiTextDraftBinding(target, source, propertyName,
             () => getValue(source), value => setValue(source, value), policy ?? UiTextDraftPolicy.Identity);
         return (UiTextDraftBinding)Start(binding, binding.Connect);
+    }
+
+    /// <summary>Binds an integer model property to a TextBox, applying valid edits immediately and retaining invalid input for correction.</summary>
+    public static UiTextDraftBinding BindInteger<TSource>(TextBox target, TSource source, string propertyName,
+        Func<TSource, int> getValue, Action<TSource, int> setValue, int? minimum = null, int? maximum = null)
+        where TSource : class, INotifyPropertyChanged =>
+        BindIntegerOwned(target, source, propertyName, getValue, setValue, static () => true, null, minimum, maximum);
+
+    /// <summary>Connects an integer binding under the current generated owner and reports operational faults.</summary>
+    [System.ComponentModel.EditorBrowsable(System.ComponentModel.EditorBrowsableState.Never)]
+    public static UiTextDraftBinding BindIntegerOwned<TSource>(TextBox target, TSource source, string propertyName,
+        Func<TSource, int> getValue, Action<TSource, int> setValue, Func<bool> ownerCurrent,
+        Action<UiBindingFault>? onFault, int? minimum = null, int? maximum = null)
+        where TSource : class, INotifyPropertyChanged
+    {
+        ArgumentNullException.ThrowIfNull(target);
+        ArgumentNullException.ThrowIfNull(source);
+        ArgumentException.ThrowIfNullOrEmpty(propertyName);
+        ArgumentNullException.ThrowIfNull(getValue);
+        ArgumentNullException.ThrowIfNull(setValue);
+        ArgumentNullException.ThrowIfNull(ownerCurrent);
+        if (minimum > maximum)
+            throw new ArgumentException("The minimum cannot be greater than the maximum.", nameof(minimum));
+
+        target.VerifyOwnerThread();
+        var reporter = onFault is null ? null : new UiBindingFaultReporter(target, propertyName, onFault);
+        var policy = new UiTextDraftPolicy(parseAndValidate: ParseDraft);
+        var binding = new UiTextDraftBinding(target, source, propertyName,
+            () => getValue(source).ToString(CultureInfo.InvariantCulture),
+            value => setValue(source, int.Parse(value, CultureInfo.InvariantCulture)),
+            policy, ownerCurrent, reporter, applyValidEdits: true);
+        return (UiTextDraftBinding)Start(binding, binding.Connect, reporter);
+
+        UiTextDraftResult ParseDraft(string text)
+        {
+            if (!int.TryParse(text, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out int value))
+                return UiTextDraftResult.Reject("Enter a whole number.");
+            if (value < minimum || value > maximum)
+            {
+                if (minimum is not null && maximum is not null)
+                    return UiTextDraftResult.Reject($"Enter a whole number from {minimum} to {maximum}.");
+                if (minimum is not null)
+                    return UiTextDraftResult.Reject($"Enter a whole number of at least {minimum}.");
+                return UiTextDraftResult.Reject($"Enter a whole number no greater than {maximum}.");
+            }
+            return UiTextDraftResult.Accept(value.ToString(CultureInfo.InvariantCulture));
+        }
     }
 
     /// <summary>Creates a staged text binding whose source can be explicitly replaced.</summary>

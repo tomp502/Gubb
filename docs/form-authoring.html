@@ -132,9 +132,9 @@
       <p class="lede">If you started with Counter, you can carry on with HTML and CSS. The choice of form changes how you lay out the controls and connect them to C#. Here’s the same = key from Calculator in all four versions.</p>
       <div class="form-grid">
         <section class="form-card" id="html"><h2>HTML and CSS</h2>
-          <p>Choose HTML if you like keeping the layout in CSS. In <a href="https://github.com/tomp502/Gubb/blob/main/samples/Calculator/calculator.html">calculator.html</a>, <code>id</code> names the button and <code>onclick</code> names a C# handler.</p>
+          <p>Choose HTML if you like keeping the layout in CSS. In <a href="https://github.com/tomp502/Gubb/blob/main/samples/Calculator/calculator.html">calculator.html</a>, <code>id</code> names the button and <code>on-click</code> names a C# handler.</p>
           <pre><code class="language-html">&lt;button id="equals"
-        onclick="equals"&gt;=&lt;/button&gt;</code></pre>
+        on-click="equals"&gt;=&lt;/button&gt;</code></pre>
         </section>
         <section class="form-card" id="xaml"><h2>Gubb XAML</h2>
           <p>If you prefer writing control names and properties directly, <a href="https://github.com/tomp502/Gubb/blob/main/samples/Calculator/calculator.xaml">calculator.xaml</a> uses <code>Button</code>, <code>x:Name</code> and <code>Click</code>. You can still lay out the keypad in CSS.</p>
@@ -157,6 +157,17 @@ button.Click += handlers[id];
 calculator.AddChild(button);</code></pre>
         </section>
       </div>
+      <section id="editor" aria-labelledby="editor-heading">
+        <h2 id="editor-heading">Find the HTML names for your SDK</h2>
+        <p>Restore your project, then run <code>dotnet msbuild MyApp.csproj -getProperty:GubbHtmlCustomData</code>. The matching SDK supplies <code>tools/Gubb.Build/gubb-html.json</code>. An empty result means the project has no selected data file. Choose a package with this property before trying these examples.</p>
+        <p>For VS Code, copy the reported file into the workspace as <code>.vscode/gubb-html.json</code>. Add this entry to your workspace settings and replace the copy whenever you switch SDKs. Alternatively, point the entry at the selected file directly and update the path on each switch.</p>
+        <pre><code class="language-json">{
+  "html.customData": [".vscode/gubb-html.json"]
+}</code></pre>
+        <p>Keep the file in HTML mode. Try completing <code>gubb-scroll-panel</code> and looking up <code>viewport-height</code>. Its value is a positive height in pixels. Omit it for automatic sizing. The stock data includes complete names such as <code>bind-value.one-way</code>. Invoke completion on the whole attribute if typing a dot does not open suggestions. All input types share one list here. The file cannot inspect a project’s libraries, model or existing attributes.</p>
+        <p>In Visual Studio, build the active configuration, choose <strong>Open in Gubb Designer</strong> on the project’s HTML form and use Source or Split. Try <code>gubb-</code>, <code>bind-</code> or <code>on-</code> inside the appropriate tag. The Gubb extension reads the selected SDK and evaluated project. It can add wrapper names and library aliases with declared properties. Rebuild after changing a library. Its factory never runs to supply suggestions.</p>
+        <p>Standard HTML help comes from the editor. The compiler checks Gubb names and directions. Your C# model supplies property and command names. The data does not generate handlers or infer literal parameters from property bindings. See <a href="events.html">Events</a> and <a href="binding.html">Binding</a>.</p>
+      </section>
       <section id="compiled" aria-labelledby="compiled-heading">
         <h2 id="compiled-heading">What gets built</h2>
         <p>Gubb compiles the supported HTML, XAML or Qt markup and styles into a <code>.gubb</code> resource embedded in the app. The running app uses Gubb controls and needs no browser or Qt runtime. For a compiled form with fixed IDs, set <code>ControlsClass</code> on its project item to generate typed C# properties; this does not add model bindings. See <a href="events.html#generated-controls">generated controls and events</a>.</p>

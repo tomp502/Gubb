@@ -2,9 +2,9 @@
   /* Shared control geometry based on Gubb Dark. Theme rules still supply colour and artwork. */
   .gubb-surface { box-sizing: border-box; font-size: 14px; }
   .gubb-rating { -gubb-rating-filled-image: url("rating-star-filled.svg") currentColor; -gubb-rating-empty-image: url("rating-star-empty.svg") currentColor; -gubb-rating-star-size: 24px; -gubb-rating-star-gap: 4px; }
-  label, button, input { font-size: inherit; }
+  label, button, gubb-toggle-button, gubb-split-button, input { font-size: inherit; }
 
-  button:where(:not(.stepper-button)) {
+  :is(button, gubb-toggle-button, gubb-split-button):where(:not(.stepper-button)) {
     box-sizing: border-box;
     height: 30px;
     padding-top: 4px;
@@ -21,11 +21,11 @@
   button:where(.listbox-template-row) {
     height: auto;
   }
-  button:where(:not(.stepper-button)):where(:not(.calendar-day)):where(:not(.expander-header-caption)) {
+  :is(button, gubb-toggle-button, gubb-split-button):where(:not(.stepper-button)):where(:not(.calendar-day)):where(:not(.expander-header-caption)) {
     padding-left: 12px;
     padding-right: 12px;
   }
-  button.gubb-split-button {
+  :is(button, gubb-split-button).gubb-split-button {
     display: flex;
     flex-direction: row;
     align-items: stretch;
@@ -38,14 +38,14 @@
     background-color: transparent;
     border-radius: 4px;
   }
-  button.gubb-split-button > .split-button-primary {
+  :is(button, gubb-split-button).gubb-split-button > .split-button-primary {
     height: auto;
     flex-grow: 1;
     flex-shrink: 1;
     min-width: 0;
     border-radius: 0px;
   }
-  button.gubb-split-button > .split-button-arrow {
+  :is(button, gubb-split-button).gubb-split-button > .split-button-arrow {
     height: auto;
     width: 28px;
     min-width: 28px;

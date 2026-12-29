@@ -5,6 +5,7 @@ using System.Globalization;
 using System.Runtime.CompilerServices;
 using Gubb.Compilation;
 using Gubb.Controls;
+using Gubb.Notifications;
 using Gubb.Ui;
 using NUnit.Framework;
 
@@ -366,6 +367,82 @@ public sealed class UiBindingTests
         Assert.That(second.ListenerCount, Is.Zero);
         Assert.That(first.DisposeCount, Is.Zero);
         Assert.That(second.DisposeCount, Is.Zero);
+    }
+
+    [Test]
+    public void Integer_binding_accepts_valid_typing_without_replacing_the_text_or_moving_the_caret()
+    {
+        var model = new IntModel(2);
+        using var target = new TextBox();
+        using var binding = UiBinding.BindInteger(target, model, nameof(model.Value),
+            source => source.Value, (source, value) => source.Value = value, minimum: 1);
+
+        target.Text = "";
+        target.Text = "05";
+        target.Select(0, 0);
+        target.ReplaceSelection("0");
+        Assert.That((target.Text, target.CaretIndex, model.Value, model.SetCount), Is.EqualTo(("005", 1, 5, 1)));
+        Assert.That(binding.IsDirty, Is.False);
+        Assert.That(binding.TryCommit(), Is.True);
+        Assert.That(model.SetCount, Is.EqualTo(1));
+
+        foreach (string invalid in new[] { "005x", "", "-", " 3", "3 ", "3.5", "1e2", "2147483648", "0" })
+        {
+            target.Text = invalid;
+            Assert.That(binding.Validate(), Is.False, invalid);
+            Assert.That(binding.TryCommit(), Is.False);
+            Assert.That((target.Text, model.Value, model.SetCount, binding.IsDirty), Is.EqualTo((invalid, 5, 1, true)));
+        }
+        Assert.That(binding.ValidationError, Does.Contain("at least 1"));
+        binding.Cancel();
+        Assert.That((target.Text, binding.IsDirty, binding.HasConflict), Is.EqualTo(("5", false, false)));
+    }
+
+    [Test]
+    public void Integer_binding_conflicts_on_external_raw_change_and_clears_when_original_returns()
+    {
+        var model = new IntModel(5);
+        using var target = new TextBox();
+        using var binding = UiBinding.BindInteger(target, model, nameof(model.Value),
+            source => source.Value, (source, value) => source.Value = value);
+
+        target.Text = "unfinished";
+        model.Value = 6;
+        target.Text = "7";
+        Assert.That((model.Value, model.SetCount, binding.HasConflict), Is.EqualTo((6, 1, true)));
+        Assert.That(binding.TryCommit(), Is.False);
+
+        model.Value = 5;
+        Assert.That(binding.HasConflict, Is.False);
+        Assert.That(binding.TryCommit(), Is.True);
+        Assert.That((model.Value, model.SetCount, binding.IsDirty), Is.EqualTo((7, 3, false)));
+    }
+
+    [Test]
+    public void Live_integer_edits_read_back_setter_changes_and_stop_when_the_binding_is_retired()
+    {
+        var model = new IntModel(2);
+        using var target = new TextBox();
+        var failure = new InvalidOperationException("Order closed");
+        var faults = new List<UiBindingFault>();
+        using var binding = UiBinding.BindIntegerOwned(target, model, nameof(model.Value),
+            source => source.Value,
+            (source, value) => source.Value = value == 7 ? throw failure : Math.Min(value, 5),
+            static () => true, faults.Add);
+
+        target.Text = "+8";
+        Assert.That((target.Text, model.Value), Is.EqualTo(("5", 5)));
+        Assert.That(Assert.Throws<InvalidOperationException>(() => target.Text = "7"), Is.SameAs(failure));
+        Assert.That(faults.Single().Error, Is.SameAs(failure));
+        Assert.That(binding.ValidationError, Is.Null);
+
+        model.PropertyChanged += (_, _) =>
+        {
+            binding.Dispose();
+            target.Text = "new owner";
+        };
+        target.Text = "9";
+        Assert.That(target.Text, Is.EqualTo("new owner"));
     }
 
     [Test]
@@ -870,6 +947,70 @@ public sealed class UiBindingTests
         Assert.That(label.Text, Is.EqualTo("replacement"));
         replacement.Value = "new";
         Assert.That(label.Text, Is.EqualTo("new"));
+    }
+
+    [Test]
+    public void Collection_total_works_without_a_view_and_custom_bindings_detach_and_reattach_once()
+    {
+        var basket = new ToteBasket();
+        Assert.That(basket.Total, Is.Zero, "The getter works before any view listens for notifications.");
+
+        var firstDisplay = new BasketTotalDisplay();
+        var secondDisplay = new BasketTotalDisplay();
+        IDisposable firstBinding = BindTotal(firstDisplay, basket);
+        IDisposable secondBinding = BindTotal(secondDisplay, basket);
+        var tote = new BasketLine(12.50m);
+        var notebook = new BasketLine(5.95m);
+        var totals = new List<decimal>();
+
+        basket.Lines.Add(tote);
+        totals.Add(basket.Total);
+
+        basket.Lines.Add(notebook);
+        totals.Add(basket.Total);
+
+        tote.Quantity = 3;
+        totals.Add(basket.Total);
+
+        tote.Quantity = 5;
+        totals.Add(basket.Total);
+
+        basket.Lines.Remove(notebook);
+        totals.Add(basket.Total);
+
+        basket.Lines.Clear();
+        totals.Add(basket.Total);
+
+        string[] expectedPrices = ["£12.50", "£18.45", "£43.45", "£62.20", "£56.25", "£0.00"];
+        Assert.That(totals.Select(FormatTotal), Is.EqualTo(expectedPrices));
+        Assert.That(firstDisplay.Writes.Skip(1).Select(FormatTotal), Is.EqualTo(expectedPrices));
+        Assert.That(secondDisplay.Writes.Skip(1).Select(FormatTotal), Is.EqualTo(expectedPrices));
+
+        firstBinding.Dispose();
+        var boundTote = new BasketLine(12.50m);
+        basket.Lines.Add(boundTote);
+
+        Assert.That(firstDisplay.Writes, Has.Count.EqualTo(expectedPrices.Length + 1));
+        Assert.That(secondDisplay.Writes.Last(), Is.EqualTo(12.50m));
+        Assert.That(secondDisplay.Writes, Has.Count.EqualTo(expectedPrices.Length + 2));
+
+        secondBinding.Dispose();
+        int firstUpdatesWhileDetached = firstDisplay.Writes.Count;
+        int secondUpdatesWhileDetached = secondDisplay.Writes.Count;
+        boundTote.Quantity = 2;
+        Assert.That(basket.Total, Is.EqualTo(25.00m), "The getter reads the current value after the last view detaches.");
+        Assert.That(firstDisplay.Writes, Has.Count.EqualTo(firstUpdatesWhileDetached));
+        Assert.That(secondDisplay.Writes, Has.Count.EqualTo(secondUpdatesWhileDetached));
+
+        firstBinding = BindTotal(firstDisplay, basket);
+        Assert.That(firstDisplay.Writes.Last(), Is.EqualTo(25.00m));
+        int updatesAfterReattach = firstDisplay.Writes.Count;
+
+        boundTote.Quantity = 3;
+
+        Assert.That(firstDisplay.Writes.Last(), Is.EqualTo(37.50m));
+        Assert.That(firstDisplay.Writes.Count, Is.EqualTo(updatesAfterReattach + 1));
+        firstBinding.Dispose();
     }
 
     [Test]
@@ -2507,6 +2648,13 @@ public sealed class UiBindingTests
         return (new WeakReference(source), binding);
     }
 
+    private static IDisposable BindTotal(BasketTotalDisplay target, ToteBasket basket) =>
+        UiBinding.BindOneWay(target, basket, nameof(ToteBasket.Total), source => source.Total,
+            (display, total) => display.Record(total));
+
+    private static string FormatTotal(decimal total) =>
+        total.ToString("C2", CultureInfo.GetCultureInfo("en-GB"));
+
     private static IDisposable BindText(TextBox target, TextModel model) =>
         UiBinding.BindText(target, model, nameof(model.Value), source => source.Value, (source, value) => source.Value = value);
 
@@ -2514,6 +2662,159 @@ public sealed class UiBindingTests
         UiTextDraftPolicy? policy = null, Action<TextModel, string>? setValue = null) =>
         UiBinding.BindDraftText(target, model, nameof(model.Value), source => source.Value,
             setValue ?? ((source, value) => source.Value = value), policy);
+
+    private static CompiledUiDescription EditorCard() => new(
+    [
+        new("element", id: "line", tag: "div", content: [CompiledContent.Child(1)]),
+        new("textbox", id: "name", tag: "input")
+    ]);
+
+    private static IDisposable BindEditor(UiInstance view, TextModel model) =>
+        BindText(view.GetControl<TextBox>("name"), model);
+
+    private sealed class EditableLines : ObservableCollection<TextModel>
+    {
+        internal void Reset(params TextModel[] items)
+        {
+            Items.Clear();
+            foreach (TextModel item in items)
+                Items.Add(item);
+            OnCollectionChanged(new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Reset));
+        }
+    }
+
+    [Test]
+    public void A_repeated_view_with_the_same_root_id_does_not_replace_a_partial()
+    {
+        using var form = new UiInstance();
+        var partial = new UiInstance { Id = "line" };
+        var panel = new UiElement();
+        form.AddChild(partial);
+        form.AddChild(panel);
+        var capture = GeneratedBindingCapture.CapturePartial(form, "line", "Expected one line partial.", out var target);
+
+        var lines = new EditableLines { new TextModel("first") };
+        using var repeat = UiBinding.BindRepeated(panel, lines, EditorCard(), BindEditor);
+        Assert.That(form.FindAll<UiInstance>("line"), Has.Count.EqualTo(2));
+        Assert.That(capture.IsCurrent(form, target), Is.True);
+
+        form.RemoveChild(partial);
+        Assert.That(capture.IsCurrent(form, target), Is.False);
+        Assert.Throws<InvalidOperationException>(() =>
+            GeneratedBindingCapture.CapturePartial(form, "line", "Missing line partial.", out _));
+        partial.Dispose();
+    }
+
+    [Test]
+    public void Repeated_editors_follow_occurrences_through_move_reset_and_replacement()
+    {
+        using var panel = new UiElement();
+        var first = new TextModel("same");
+        var second = new TextModel("same");
+        var lines = new EditableLines { first, second, first };
+        using var repeat = UiBinding.BindRepeated(panel, lines, EditorCard(), BindEditor);
+        var left = (UiInstance)panel.Children[0];
+        var middle = (UiInstance)panel.Children[1];
+        var right = (UiInstance)panel.Children[2];
+        middle.GetControl<TextBox>("name").Text = "changed";
+        Assert.That(first.Value, Is.EqualTo("same"));
+        Assert.That(second.Value, Is.EqualTo("changed"));
+
+        lines.Move(2, 0);
+        Assert.That(panel.Children, Is.EqualTo(new[] { right, left, middle }));
+        lines.Reset(second, first, first);
+        Assert.That(panel.Children, Is.EqualTo(new[] { middle, right, left }));
+
+        lines.Insert(1, first);
+        var added = (UiInstance)panel.Children[1];
+        Assert.That(panel.Children, Is.EqualTo(new[] { middle, added, right, left }));
+        lines.RemoveAt(2);
+        Assert.That(right.IsDisposed, Is.True);
+        Assert.That(left.IsDisposed, Is.False);
+        lines[0] = new TextModel("changed");
+        Assert.That(middle.IsDisposed, Is.True);
+        Assert.That(second.ListenerCount, Is.Zero);
+        Assert.That(RunOnWorker(repeat.Dispose), Is.TypeOf<InvalidOperationException>());
+
+        repeat.Dispose();
+        Assert.That(panel.Children, Is.Empty);
+        Assert.That(first.ListenerCount, Is.Zero);
+        Assert.That(first.DisposeCount, Is.Zero);
+        lines.Add(first);
+        Assert.That(panel.Children, Is.Empty);
+    }
+
+    [Test]
+    public void Failed_repeated_additions_keep_working_editors_and_allow_recovery()
+    {
+        using var panel = new UiElement();
+        var current = new TextModel("kept");
+        var failing = new TextModel("retry") { ReadFailure = new InvalidOperationException("bad field") };
+        var lines = new EditableLines { current };
+        using var repeat = UiBinding.BindRepeated(panel, lines, EditorCard(), BindEditor);
+        var original = (UiInstance)panel.Children.Single();
+        var extra = new TextModel("extra");
+        Assert.Throws<InvalidOperationException>(() => lines.Reset(extra, current, failing));
+        Assert.That(extra.ListenerCount, Is.Zero);
+        Assert.That(failing.ListenerCount, Is.Zero);
+        Assert.That(panel.Children.Single(), Is.SameAs(original));
+
+        Assert.That(repeat.TryCommitEdits(out var error), Is.False);
+        Assert.That(error!.Control, Is.SameAs(panel));
+        failing.ReadFailure = null;
+        lines.Add(current);
+        Assert.That(repeat.TryCommitEdits(out _), Is.True);
+        Assert.That(panel.Children, Has.Count.EqualTo(4));
+        Assert.That(panel.Children[1], Is.SameAs(original));
+        failing.Value = "ok";
+        Assert.That(((UiInstance)panel.Children[2]).GetControl<TextBox>("name").Text, Is.EqualTo("ok"));
+
+        panel.Dispose();
+        Assert.That(current.ListenerCount, Is.Zero);
+        Assert.That(failing.ListenerCount, Is.Zero);
+        lines.Clear();
+    }
+
+    [Test]
+    public void Repeated_items_refresh_from_current_membership_after_a_removal_callback()
+    {
+        using var panel = new UiElement();
+        var shared = new TextModel("same");
+        var lines = new EditableLines { new("one"), shared, shared };
+        using var repeat = UiBinding.BindRepeated(panel, lines, EditorCard(), BindEditor);
+        var last = panel.Children[2];
+        using var callback = panel.Children[0].RegisterBeforeDisposeCallback(() => lines.RemoveAt(0));
+        lines.RemoveAt(0);
+        Assert.That(panel.Children.Single(), Is.SameAs(last));
+
+        using var other = new UiElement();
+        panel.RemoveChild(last);
+        other.AddChild(last);
+        Assert.That(repeat.TryCommitEdits(out _), Is.False);
+        lines.Add(new TextModel("next"));
+        Assert.That(panel.Children, Has.Count.EqualTo(2));
+        Assert.That(shared.ListenerCount, Is.EqualTo(1));
+        repeat.Dispose();
+        Assert.That(last.IsDisposed, Is.False);
+        Assert.That(shared.ListenerCount, Is.Zero);
+    }
+
+    [Test]
+    public void Repeating_requires_an_empty_unreserved_panel_and_a_notifying_list()
+    {
+        using var panel = new UiElement();
+        var lines = new EditableLines();
+        var card = EditorCard();
+        Assert.Throws<ArgumentException>(() => UiBinding.BindRepeated(panel, new List<TextModel>(), card, BindEditor));
+        using var first = UiBinding.BindRepeated(panel, lines, card, BindEditor);
+        Assert.Throws<InvalidOperationException>(() => UiBinding.BindRepeated(panel, lines, card, BindEditor));
+        first.Dispose();
+
+        var heading = new Label { Text = "Existing" };
+        panel.AddChild(heading);
+        Assert.Throws<InvalidOperationException>(() => UiBinding.BindRepeated(panel, lines, card, BindEditor));
+        Assert.That(panel.Children.Single(), Is.SameAs(heading));
+    }
 
     private static CompiledUiTemplate CreateContactTemplate() => CompiledUiLoader.LoadTemplate(new CompiledUiDescription(
     [
@@ -2875,4 +3176,32 @@ public sealed class UiBindingTests
 
     private static int CountAttachedRow(ListBox list, Button row) =>
         AttachedRows(list).Count(candidate => ReferenceEquals(candidate, row));
+}
+
+[NotifyChanges]
+internal sealed partial class ToteBasket
+{
+    internal ObservableCollection<BasketLine> Lines { get; } = [];
+
+    [DependsOnItems(nameof(Lines), nameof(BasketLine.Amount))]
+    internal decimal Total => Lines.Sum(line => line.Amount);
+}
+
+[NotifyChanges]
+internal sealed partial class BasketLine(decimal unitPrice)
+{
+    private decimal UnitPrice { get; } = unitPrice;
+
+    [Notify]
+    public partial int Quantity { get; set; } = 1;
+
+    [DependsOn(nameof(Quantity))]
+    internal decimal Amount => decimal.Round(Quantity * UnitPrice * (Quantity >= 5 ? 0.9m : 1m), 2);
+}
+
+internal sealed class BasketTotalDisplay : UiElement
+{
+    internal List<decimal> Writes { get; } = [];
+
+    internal void Record(decimal total) => Writes.Add(total);
 }

@@ -99,29 +99,30 @@ public sealed class QuoteDraftTests
     public void Draft_edits_are_independent_and_totals_follow_line_changes()
     {
         IReadOnlyList<QuoteDraft> drafts = QuoteDraft.CreateSamples();
-        try
-        {
-            QuoteDraft first = drafts[0], second = drafts[1];
-            decimal secondTotal = second.Total;
-            first.Lines[0].Description = "Edited visit";
-            first.Lines[0].Quantity = 3;
-            first.Lines[0].UnitPrice = 10.25m;
-            Assert.That(first.Total, Is.EqualTo(3 * 10.25m + 5 * 7.99m));
-            Assert.That(second.Total, Is.EqualTo(secondTotal));
+        QuoteDraft first = drafts[0], second = drafts[1];
+        first.ReplaceLines(
+        [
+            new QuoteLine("Call-out", 2, 12.50m),
+            new QuoteLine("Parts", 5, 7.99m)
+        ]);
+        decimal secondTotal = second.Total;
+        second.Lines[0].Description = "Edited description only";
+        Assert.That(second.IsDirty, Is.True,
+            "A description-only edit to an inactive customer's draft still needs saving.");
+        first.Lines[0].Description = "Edited visit";
+        first.Lines[0].Quantity = 3;
+        first.Lines[0].UnitPrice = 10.25m;
+        Assert.That(first.Total, Is.EqualTo(3 * 10.25m + 5 * 7.99m));
+        Assert.That(second.Total, Is.EqualTo(secondTotal));
 
-            first.AddLine();
-            QuoteLine added = first.Lines[^1];
-            added.Description = "Fee";
-            added.Quantity = 2;
-            added.UnitPrice = 1.15m;
-            Assert.That(first.Total, Is.EqualTo(3 * 10.25m + 5 * 7.99m + 2.30m));
-            first.RemoveLine(added);
-            Assert.That(first.Total, Is.EqualTo(3 * 10.25m + 5 * 7.99m));
-        }
-        finally
-        {
-            foreach (QuoteDraft draft in drafts) draft.Dispose();
-        }
+        first.AddLine();
+        QuoteLine added = first.Lines[^1];
+        added.Description = "Fee";
+        added.Quantity = 2;
+        added.UnitPrice = 1.15m;
+        Assert.That(first.Total, Is.EqualTo(3 * 10.25m + 5 * 7.99m + 2.30m));
+        first.RemoveLine(added);
+        Assert.That(first.Total, Is.EqualTo(3 * 10.25m + 5 * 7.99m));
     }
 }
 

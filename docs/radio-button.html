@@ -125,15 +125,15 @@
 
 <section aria-labelledby="place">
   <h2 id="place">Place the RadioButton</h2>
-  <p>In the <a href="first-application.html">starter project</a>, replace <code>Form.html</code> and <code>Form.css</code> with the following. Use the same <code>data-gubb-group</code> key on both inputs. Each has its own ID and Label. Start with just one <code>checked</code> member. Gubb uses the group key for this relationship, rather than an HTML <code>name</code>.</p>
+  <p>In the <a href="first-application.html">starter project</a>, replace <code>Form.html</code> and <code>Form.css</code> with the following. Use the same <code>name</code> on both inputs. Each has its own ID and Label. Start with just one <code>checked</code> member.</p>
   <pre><code class="language-html">&lt;link rel="stylesheet" href="Form.css"&gt;
 &lt;div class="form"&gt;
   &lt;div class="row"&gt;
-    &lt;input id="normal" type="radio" data-gubb-group="speed" checked&gt;
+    &lt;input id="normal" type="radio" name="speed" checked&gt;
     &lt;label id="normal-caption" for="normal"&gt;Normal&lt;/label&gt;
   &lt;/div&gt;
   &lt;div class="row"&gt;
-    &lt;input id="fast" type="radio" data-gubb-group="speed"&gt;
+    &lt;input id="fast" type="radio" name="speed"&gt;
     &lt;label id="fast-caption" for="fast"&gt;Fast&lt;/label&gt;
   &lt;/div&gt;
   &lt;label id="status"&gt;Normal speed&lt;/label&gt;
@@ -169,9 +169,9 @@ normal.Group.SelectionChanged += (_, e) =&gt;
 
   <p>See <a href="https://github.com/tomp502/Gubb/blob/main/samples/Shared/AuthoredRadio/authored-radio.html">the sample markup</a> and the <a href="api/Gubb.Controls.RadioButton.html">RadioButton API reference</a>.</p>
 </section>
-    <section aria-labelledby="gallery-source-heading"><h2 id="gallery-source-heading">In the Gallery</h2><p>The RadioButton belongs to a named choice group.</p><details><summary>View Gallery HTML and C# example</summary><pre><code class="language-html" data-example="radio-button.html">&lt;input id=&quot;gallery-radio&quot; type=&quot;radio&quot; data-gubb-group=&quot;gallery-mode&quot; class=&quot;combined-radio-choice&quot; checked&gt;
+    <section aria-labelledby="gallery-source-heading"><h2 id="gallery-source-heading">In the Gallery</h2><p>The RadioButton belongs to a named choice group.</p><details><summary>View Gallery HTML and C# example</summary><pre><code class="language-html" data-example="radio-button.html">&lt;input id=&quot;gallery-radio&quot; type=&quot;radio&quot; name=&quot;gallery-mode&quot; class=&quot;combined-radio-choice&quot; checked&gt;
 &lt;label id=&quot;gallery-static-label-011&quot; class=&quot;combined-radio-label&quot; for=&quot;gallery-radio&quot;&gt;Standard&lt;/label&gt;
-&lt;input id=&quot;gallery-radio-alternate&quot; type=&quot;radio&quot; data-gubb-group=&quot;gallery-mode&quot; class=&quot;combined-radio-choice&quot;&gt;
+&lt;input id=&quot;gallery-radio-alternate&quot; type=&quot;radio&quot; name=&quot;gallery-mode&quot; class=&quot;combined-radio-choice&quot;&gt;
 &lt;label id=&quot;gallery-static-label-012&quot; class=&quot;combined-radio-label&quot; for=&quot;gallery-radio-alternate&quot;&gt;Compact&lt;/label&gt;</code></pre><pre><code class="language-csharp" data-example="radio-button.usage">internal static void RadioButton(GalleryControls controls)
 {
     var selectedMode = controls.GalleryRadio.Group.SelectedButton;

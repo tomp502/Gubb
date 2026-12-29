@@ -27,9 +27,9 @@
   <ItemGroup>
     <GubbFormCompiler Include=".ui" ToolPath="$(GubbQtCompilerPath)" ReportsBuildResult="true" />
     <GubbForm Include="$(GubbQuoteFormEntry)" OutputFile="QuoteForm.gubb" ResourceName="Gubb.QuoteForm.Qt.QuoteForm.gubb"
-              BindingClass="Gubb.QuoteForm.Qt.QuoteFormBindings" StyleSheet="QuoteForm.css" Condition="'$(GubbPackageVersion)' != ''" />
+              BindingClass="Gubb.QuoteForm.Qt.QuoteFormView" StyleSheet="QuoteForm.css" Condition="'$(GubbPackageVersion)' != ''" />
     <GubbStarterForm Include="QuoteForm.Qt.ui" OutputFile="QuoteForm.gubb" ResourceName="Gubb.QuoteForm.Qt.QuoteForm.gubb"
-                     BindingClass="Gubb.QuoteForm.Qt.QuoteFormBindings" StyleSheet="QuoteForm.css" Condition="'$(GubbPackageVersion)' == ''" />
+                     BindingClass="Gubb.QuoteForm.Qt.QuoteFormView" StyleSheet="QuoteForm.css" Condition="'$(GubbPackageVersion)' == ''" />
     <Compile Include="../Shared/QuoteForm/QuotePricing.cs" Link="QuotePricing.cs" Condition="'$(GubbPackageVersion)' == ''" />
     <Compile Include="../Shared/QuoteForm/QuoteViewModel.cs" Link="QuoteViewModel.cs" Condition="'$(GubbPackageVersion)' == ''" />
     <ProjectReference Include="../../src/Gubb.Hosting.Desktop.Win32/Gubb.Hosting.Desktop.Win32.csproj" Condition="'$(GubbQuotePlatform)' == 'Win32' and '$(GubbPackageVersion)' == ''" />

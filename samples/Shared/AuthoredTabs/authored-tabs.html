@@ -12,50 +12,50 @@
   #navigation { width: 420px; height: 240px; flex-basis: 240px; min-height: 0px; }
 </style>
 <div id="app">
-  <div id="settings" data-gubb-tabview="true" data-gubb-selected-index="1">
-    <div id="first-page" class="page-body" data-gubb-instance="true" data-gubb-tab-title="First">
+  <gubb-tab-view id="settings" selected-index="1">
+    <div id="first-page" class="page-body" gubb-instance="true" gubb-tab-title="First">
       <label id="title" class="page-title">First page</label>
       <input id="field" class="field" type="text" value="First page: type here">
       <label id="status" class="status">First page state is retained while hidden.</label>
       <input id="slider" class="slider" type="range" value="50" min="0" max="100" step="1">
-      <button id="update" class="update" onclick="update-page">Update First page</button>
+      <button id="update" class="update" on-click="update-page">Update First page</button>
     </div>
-    <div id="second-page" class="page-body" data-gubb-instance="true" data-gubb-tab-title="Second">
+    <div id="second-page" class="page-body" gubb-instance="true" gubb-tab-title="Second">
       <label id="title" class="page-title">Second page</label>
       <input id="field" class="field" type="text" value="Second page: type here">
       <label id="status" class="status">Second page state is retained while hidden.</label>
       <input id="slider" class="slider" type="range" value="50" min="0" max="100" step="1">
-      <button id="update" class="update" onclick="update-page">Update Second page</button>
+      <button id="update" class="update" on-click="update-page">Update Second page</button>
     </div>
-    <div id="tree-page" class="page-body" data-gubb-instance="true" data-gubb-tab-title="Tree">
+    <div id="tree-page" class="page-body" gubb-instance="true" gubb-tab-title="Tree">
       <div id="tree-slot">
-        <div id="navigation" data-gubb-treeview="true" data-gubb-selected-node="desktop" data-gubb-is-enabled="true" data-gubb-is-tab-stop="true">
-          <div data-gubb-tree-node="projects" data-gubb-text="Projects" data-gubb-expanded="true">
-            <div data-gubb-tree-node="gubb" data-gubb-text="Gubb" data-gubb-expanded="true">
-              <div data-gubb-tree-node="controls" data-gubb-text="Controls" data-gubb-expanded="true">
-                <div data-gubb-tree-node="tree-view" data-gubb-text="Tree view"></div>
-                <div data-gubb-tree-node="text-box" data-gubb-text="Text box"></div>
-                <div data-gubb-tree-node="slider" data-gubb-text="Slider"></div>
-                <div data-gubb-tree-node="button" data-gubb-text="Button"></div>
+        <gubb-tree-view id="navigation" selected-node="desktop" is-enabled="true" is-tab-stop="true">
+          <div gubb-tree-node="projects" gubb-text="Projects" gubb-expanded="true">
+            <div gubb-tree-node="gubb" gubb-text="Gubb" gubb-expanded="true">
+              <div gubb-tree-node="controls" gubb-text="Controls" gubb-expanded="true">
+                <div gubb-tree-node="tree-view" gubb-text="Tree view"></div>
+                <div gubb-tree-node="text-box" gubb-text="Text box"></div>
+                <div gubb-tree-node="slider" gubb-text="Slider"></div>
+                <div gubb-tree-node="button" gubb-text="Button"></div>
               </div>
-              <div data-gubb-tree-node="layout" data-gubb-text="Layout"></div>
-              <div data-gubb-tree-node="styling" data-gubb-text="Styling"></div>
+              <div gubb-tree-node="layout" gubb-text="Layout"></div>
+              <div gubb-tree-node="styling" gubb-text="Styling"></div>
             </div>
-            <div data-gubb-tree-node="samples" data-gubb-text="Samples"></div>
-            <div data-gubb-tree-node="documentation" data-gubb-text="Documentation"></div>
+            <div gubb-tree-node="samples" gubb-text="Samples"></div>
+            <div gubb-tree-node="documentation" gubb-text="Documentation"></div>
           </div>
-          <div data-gubb-tree-node="ideas" data-gubb-text="Ideas">
-            <div data-gubb-tree-node="desktop" data-gubb-text="Desktop toolkit">
-              <div data-gubb-tree-node="graphs" data-gubb-text="Graphs"></div>
-              <div data-gubb-tree-node="input-controls" data-gubb-text="Input controls"></div>
+          <div gubb-tree-node="ideas" gubb-text="Ideas">
+            <div gubb-tree-node="desktop" gubb-text="Desktop toolkit">
+              <div gubb-tree-node="graphs" gubb-text="Graphs"></div>
+              <div gubb-tree-node="input-controls" gubb-text="Input controls"></div>
             </div>
           </div>
-        </div>
+        </gubb-tree-view>
       </div>
     </div>
-    <div id="list-detail-page" class="page-body" data-gubb-instance="true" data-gubb-tab-title="List + detail">
+    <div id="list-detail-page" class="page-body" gubb-instance="true" gubb-tab-title="List + detail">
       <div id="list-detail-slot">
-        <div id="records-list" data-gubb-listview="true" data-gubb-listview-model="{
+        <gubb-list-view id="records-list" model="{
           &quot;columns&quot;: [
             { &quot;caption&quot;: &quot;Name&quot;, &quot;width&quot;: 100 },
             { &quot;caption&quot;: &quot;Description&quot;, &quot;width&quot;: 260 }
@@ -79,8 +79,8 @@
             [&quot;Limits&quot;, &quot;This sample retains rows; it does not virtualise them.&quot;]
           ],
           &quot;selectedIndex&quot;: null
-        }"></div>
+        }"></gubb-list-view>
       </div>
     </div>
-  </div>
+  </gubb-tab-view>
 </div>

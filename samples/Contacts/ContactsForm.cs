@@ -31,7 +31,7 @@ internal sealed class ContactsForm : UiForm
         var appearance = new ContactsAppearance(compact => SetCompactAppearance(Instance, compact));
         var model = new ContactsViewModel(contact =>
             window.OpenModalForm(new ContactEditForm(contact, appearance), _ => { }));
-        Own(ContactsFormBindings.Attach(Instance, model));
+        Own(ContactsFormView.Bind(Instance, model));
         controls.Appearance.Click += (_, _) => appearance.Toggle();
         Own(Hotkeys.Register(window, new KeyChord(Hotkey.F6), appearance.Toggle));
         IDisposable? testing = GubbTestHost.ConnectIfRequested(window);
@@ -120,7 +120,7 @@ internal sealed class ContactEditForm(Contact contact, ContactsAppearance appear
     {
         var controls = new EditFormControls(Instance);
         var model = new EditContactViewModel(contact, RequestAccept, RequestCancel);
-        Own(EditFormBindings.Attach(Instance, model));
+        Own(EditFormView.Bind(Instance, model));
         ContactsForm.SetCompactAppearance(Instance, appearance.IsCompact);
         controls.Appearance.Click += (_, _) => ToggleAppearance();
         Own(Hotkeys.Register(window, new KeyChord(Hotkey.F6), ToggleAppearance));

@@ -14,6 +14,7 @@
     <Nullable>enable</Nullable>
     <RootNamespace>ShippingBilling.Qt</RootNamespace>
     <GubbPackageVersion Condition="'$(GubbPackageVersion)' == '' and !Exists('$(MSBuildThisFileDirectory)..\Shared\ShippingBilling\Form.ui')">0.8.2</GubbPackageVersion>
+    <GubbGenerateBindings Condition="'$(GubbPackageVersion)' != ''">true</GubbGenerateBindings>
     <_GubbStarterFormAuthoringRoot Condition="'$(GubbPackageVersion)' == ''">$([MSBuild]::NormalizePath('$(MSBuildThisFileDirectory)', '../Shared/ShippingBilling'))/</_GubbStarterFormAuthoringRoot>
     <GubbQtCompilerPath Condition="'$(GubbPackageVersion)' == ''">$([MSBuild]::NormalizePath('$(MSBuildProjectDirectory)', '../../tools/Gubb.Qt.Compiler/bin/$(Configuration)/net10.0/Gubb.Qt.Compiler.dll'))</GubbQtCompilerPath>
   </PropertyGroup>
@@ -23,12 +24,13 @@
   <ItemGroup>
     <GubbFormCompiler Include=".ui" ToolPath="$(GubbQtCompilerPath)" ReportsBuildResult="true" />
     <GubbForm Include="Form.ui" OutputFile="Form.gubb" ResourceName="ShippingBilling.Qt.Form.gubb"
-              BindingClass="ShippingBilling.Qt.FormBindings" ControlsClass="ShippingBilling.Binding.ShippingBillingControls"
+              BindingClass="ShippingBilling.Qt.FormView" ControlsClass="ShippingBilling.Binding.ShippingBillingControls"
               StyleSheet="Form.css" Condition="'$(GubbPackageVersion)' != ''" />
     <GubbStarterForm Include="Form.ui" OutputFile="Form.gubb" ResourceName="ShippingBilling.Qt.Form.gubb"
-                     BindingClass="ShippingBilling.Qt.FormBindings" ControlsClass="ShippingBilling.Binding.ShippingBillingControls"
+                     BindingClass="ShippingBilling.Qt.FormView" ControlsClass="ShippingBilling.Binding.ShippingBillingControls"
                      StyleSheet="Form.css" Condition="'$(GubbPackageVersion)' == ''" />
     <Compile Include="../ShippingBilling.Binding/ShippingBillingModels.cs" Link="ShippingBillingModels.cs" Condition="'$(GubbPackageVersion)' == ''" />
+    <ProjectReference Include="../../tools/Gubb.Notifications.Generator/Gubb.Notifications.Generator.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" PrivateAssets="all" Condition="'$(GubbPackageVersion)' == ''" />
     <ProjectReference Include="../../src/Gubb.Hosting.Desktop.Win32/Gubb.Hosting.Desktop.Win32.csproj" Condition="'$(GubbShippingPlatform)' == 'Win32' and '$(GubbPackageVersion)' == ''" />
     <ProjectReference Include="../../src/Gubb.Hosting.Desktop.Linux/Gubb.Hosting.Desktop.Linux.csproj" Condition="'$(GubbShippingPlatform)' == 'Linux' and '$(GubbPackageVersion)' == ''" />
     <ProjectReference Include="../../tools/Gubb.Qt.Compiler/Gubb.Qt.Compiler.csproj" ReferenceOutputAssembly="false" Private="false" Condition="'$(GubbPackageVersion)' == ''" GlobalPropertiesToRemove="RuntimeIdentifier;RuntimeIdentifiers;GubbShippingPlatform;GubbPackageVersion" />

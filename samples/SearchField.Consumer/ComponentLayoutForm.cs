@@ -29,7 +29,7 @@ internal abstract class ComponentLayoutFormBase : UiForm
 
     protected ComponentLayoutFormBase(bool createInCSharp)
         : base(new UiWindowOptions("Responsive component form (C#)", 840, 560), CreateContent,
-            [.. Components.SelectMany(component => component.DefaultStyleSheets), LoadApplicationStyleSheet()])
+            [LoadApplicationStyleSheet()])
     {
         _usesCompiledForm = !createInCSharp;
     }
@@ -46,7 +46,7 @@ internal abstract class ComponentLayoutFormBase : UiForm
         IndicatorButton indicator = controls.Indicator;
         controls.RatingDisabled.IsEnabled = false;
         if (_usesCompiledForm)
-            Own(ComponentLayoutFormBindings.Attach(Instance, model));
+            Own(ComponentLayoutFormView.Bind(Instance, model));
         else
         {
             Own(UiBinding.BindTwoWay(indicator, IndicatorButton.IsOnProperty, model,

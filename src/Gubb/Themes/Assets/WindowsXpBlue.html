@@ -25,15 +25,15 @@
   .gubb-progress:disabled { background-color: #d4d0c8; color: #716f64; -gubb-progress-fill-image: linear-gradient(to bottom, #817f74 0%, #716f64 100%); }
   input.datagrid-cell-selected:enabled { color: #ffffff; background-color: #316ac5; }
   input.datagrid-cell-draft:enabled { color: #ffffff; background-color: #6d3a00; }
-  button { background-color: #ece9d8; border-left-color: #aca899; border-right-color: #aca899; border-top-color: #aca899; border-bottom-color: #716f64; border-radius: 4px; }
-  button:hover { background-color: #fff4cc; border-left-color: #ffbd69; border-right-color: #ffbd69; border-top-color: #ffbd69; border-bottom-color: #e59700; }
-  button:focus { border-left-color: #316ac5; border-right-color: #316ac5; border-top-color: #316ac5; border-bottom-color: #1c4ca0; }
-  button:active { background-color: #f5d998; border-left-color: #e59700; border-right-color: #e59700; border-top-color: #e59700; border-bottom-color: #ffffff; }
-  button:disabled { color: #808080; background-color: #ece9d8; border-left-color: #aca899; border-right-color: #aca899; border-top-color: #aca899; border-bottom-color: #aca899; }
-  button.gubb-button-face { -gubb-button-face: true; background-image: linear-gradient(to bottom, #fffdf4 0%, #f2eddc 50%, #e5dfcc 100%); }
-  button.gubb-button-face:hover { background-image: linear-gradient(to bottom, #fffdf6 0%, #fff4d7 50%, #f1dcaa 100%); }
-  button.gubb-button-face:active { background-image: linear-gradient(to bottom, #e8c77d 0%, #f1dca5 50%, #f7e6bd 100%); }
-  button.gubb-button-face:disabled { background-image: linear-gradient(to bottom, #f3f0e4 0%, #ece9d8 50%, #e4e1d4 100%); }
+  :is(button, gubb-toggle-button, gubb-split-button) { background-color: #ece9d8; border-left-color: #aca899; border-right-color: #aca899; border-top-color: #aca899; border-bottom-color: #716f64; border-radius: 4px; }
+  :is(button, gubb-toggle-button, gubb-split-button):hover { background-color: #fff4cc; border-left-color: #ffbd69; border-right-color: #ffbd69; border-top-color: #ffbd69; border-bottom-color: #e59700; }
+  :is(button, gubb-toggle-button, gubb-split-button):focus { border-left-color: #316ac5; border-right-color: #316ac5; border-top-color: #316ac5; border-bottom-color: #1c4ca0; }
+  :is(button, gubb-toggle-button, gubb-split-button):active { background-color: #f5d998; border-left-color: #e59700; border-right-color: #e59700; border-top-color: #e59700; border-bottom-color: #ffffff; }
+  :is(button, gubb-toggle-button, gubb-split-button):disabled { color: #808080; background-color: #ece9d8; border-left-color: #aca899; border-right-color: #aca899; border-top-color: #aca899; border-bottom-color: #aca899; }
+  :is(button, gubb-toggle-button).gubb-button-face { -gubb-button-face: true; background-image: linear-gradient(to bottom, #fffdf4 0%, #f2eddc 50%, #e5dfcc 100%); }
+  :is(button, gubb-toggle-button).gubb-button-face:hover { background-image: linear-gradient(to bottom, #fffdf6 0%, #fff4d7 50%, #f1dcaa 100%); }
+  :is(button, gubb-toggle-button).gubb-button-face:active { background-image: linear-gradient(to bottom, #e8c77d 0%, #f1dca5 50%, #f7e6bd 100%); }
+  :is(button, gubb-toggle-button).gubb-button-face:disabled { background-image: linear-gradient(to bottom, #f3f0e4 0%, #ece9d8 50%, #e4e1d4 100%); }
   .gubb-toolbar > button { -gubb-button-face: false; background-image: none; }
   .gubb-toolbar > button:hover, .gubb-toolbar > button:active, .gubb-toolbar > button:disabled { background-image: none; }
   input:not(.gubb-choice) { background-color: #ffffff; -gubb-text-editor-selection-color: #ffffff; -gubb-text-editor-selection-background-color: #316ac5; border-left-color: #7f9db9; border-right-color: #ffffff; border-top-color: #7f9db9; border-bottom-color: #ffffff; }

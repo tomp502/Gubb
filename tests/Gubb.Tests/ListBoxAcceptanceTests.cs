@@ -219,7 +219,7 @@ public sealed class ListBoxAcceptanceTests
         Button row = list.Row(item)!;
         row.Caption = "tampered";
 
-        Assert.That(list.CompiledModelMatches("{\"items\":[\"same\",\"same\"],\"selectedIndex\":null}"), Is.False);
+        Assert.That(list.CompiledModelMatches("{\"items\":[\"same\",\"same\"],\"selectedIndex\":null}", "ul"), Is.False);
         list.Dispose();
 
         Assert.That(item.ListBox, Is.Null);
@@ -635,7 +635,7 @@ public sealed class ListBoxAcceptanceTests
     public void Compiled_seed_validation_rejects_passive_content_changed_after_row_creation()
     {
         const string model = "{\"items\":[\"person\"],\"selectedIndex\":null}";
-        var list = new ListBox { Tag = "ul", Id = "choices" };
+        var list = new ListBox { Tag = "gubb-list-box", Id = "choices" };
         UiInstance? created = null;
         list.SetItemTemplate(_ =>
         {
@@ -649,7 +649,7 @@ public sealed class ListBoxAcceptanceTests
         var nestedButton = new Button("Edit");
         created!.AddChild(nestedButton);
 
-        Assert.That(list.CompiledModelMatches(model), Is.False);
+        Assert.That(list.CompiledModelMatches(model, "gubb-list-box"), Is.False);
 
         list.Dispose();
         Assert.That(nestedButton.IsDisposed, Is.True);

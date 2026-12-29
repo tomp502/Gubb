@@ -374,8 +374,8 @@ public sealed class DesignerManagedConformanceTests
     {
         using var directory = new TemporaryDirectory();
         string partialPath = Path.Combine(directory.Path, "part.html");
-        const string source = "<div id=\"form\"><div id=\"left-part\" data-gubb-include=\"part.html\"></div><div id=\"right-part\" data-gubb-include=\"part.html\"></div></div>";
-        const string partial = "<div><button id=\"local-action\">Run</button><div id=\"local-combo\" data-gubb-combobox=\"true\" data-gubb-text=\"Alpha\"><option>Alpha</option></div></div>";
+        const string source = "<div id=\"form\"><div id=\"left-part\" gubb-include=\"part.html\"></div><div id=\"right-part\" gubb-include=\"part.html\"></div></div>";
+        const string partial = "<div><button id=\"local-action\">Run</button><gubb-combo-box id=\"local-combo\" text=\"Alpha\"><option>Alpha</option></gubb-combo-box></div>";
         File.WriteAllText(partialPath, partial, new UTF8Encoding(false));
         string htmlPath = Path.Combine(directory.Path, "form.html");
         File.WriteAllText(htmlPath, source, new UTF8Encoding(false));
@@ -430,15 +430,15 @@ public sealed class DesignerManagedConformanceTests
         double secondExpectedSecondWidth, double secondExpectedSecondHeight)
     {
         string orientationName = orientation == SplitOrientation.LeftRight ? "left-right" : "top-bottom";
-        string source = $"<div id=\"form\" style=\"width:100%;height:100%\"><div id=\"split\" " +
-            $"data-gubb-splitcontainer=\"true\" data-gubb-orientation=\"{orientationName}\" " +
-            $"data-gubb-preferred-first-size=\"{preferredFirstSize}\" " +
-            $"data-gubb-first-pane-minimum=\"{firstMinimum}\" " +
-            $"data-gubb-second-pane-minimum=\"{secondMinimum}\" " +
-            $"data-gubb-divider-thickness=\"{dividerThickness}\" style=\"width:100%;height:100%\">" +
+        string source = $"<div id=\"form\" style=\"width:100%;height:100%\"><gubb-split-container id=\"split\" " +
+            $"orientation=\"{orientationName}\" " +
+            $"preferred-first-size=\"{preferredFirstSize}\" " +
+            $"first-pane-minimum=\"{firstMinimum}\" " +
+            $"second-pane-minimum=\"{secondMinimum}\" " +
+            $"divider-thickness=\"{dividerThickness}\" style=\"width:100%;height:100%\">" +
             "<div id=\"first-pane\" style=\"width:100%;height:100%\"></div>" +
             "<div id=\"second-pane\" style=\"width:100%;height:100%\"></div>" +
-            "</div></div>";
+            "</gubb-split-container></div>";
         CompiledUiDescription model = HtmlUiCompiler.Compile(source, "split.html");
         using IDisposable document = CreateDesignerApplicationDocument(model);
         UiRoot root = (UiRoot)document.GetType().GetProperty("Root", BindingFlags.Instance | BindingFlags.NonPublic)!
@@ -505,7 +505,7 @@ public sealed class DesignerManagedConformanceTests
     [Test]
     public void Designer_compiled_split_wrapper_height_can_override_its_framework_default()
     {
-        const string source = "<div id=\"form\" style=\"width:100%;height:100%\"><div id=\"split\" data-gubb-splitcontainer=\"true\" data-gubb-orientation=\"left-right\" data-gubb-preferred-first-size=\"180\" data-gubb-first-pane-minimum=\"70\" data-gubb-second-pane-minimum=\"110\" data-gubb-divider-thickness=\"10\" style=\"width:100%;height:100%\"><div id=\"first-pane\" style=\"width:100%;height:100%\"></div><div id=\"second-pane\" style=\"width:100%;height:100%\"></div></div></div>";
+        const string source = "<div id=\"form\" style=\"width:100%;height:100%\"><gubb-split-container id=\"split\" orientation=\"left-right\" preferred-first-size=\"180\" first-pane-minimum=\"70\" second-pane-minimum=\"110\" divider-thickness=\"10\" style=\"width:100%;height:100%\"><div id=\"first-pane\" style=\"width:100%;height:100%\"></div><div id=\"second-pane\" style=\"width:100%;height:100%\"></div></gubb-split-container></div>";
         CompiledUiDescription model = HtmlUiCompiler.Compile(source, "split.html");
         using IDisposable document = CreateDesignerApplicationDocument(model);
         UiRoot root = (UiRoot)document.GetType().GetProperty("Root", BindingFlags.Instance | BindingFlags.NonPublic)!
@@ -542,7 +542,7 @@ public sealed class DesignerManagedConformanceTests
     [Test]
     public void Authored_menu_model_keeps_live_actions_once_and_designer_projection_inert()
     {
-        const string source = "<div id=\"root\"><ul id=\"menu\" data-gubb-menubar=\"true\" role=\"menubar\" aria-label=\"Application\"><li role=\"none\"><button type=\"button\" id=\"file\" role=\"menuitem\" aria-haspopup=\"menu\" aria-expanded=\"false\">File</button><ul role=\"menu\" aria-labelledby=\"file\" hidden><li role=\"none\"><button type=\"button\" role=\"menuitem\" data-gubb-command=\"open\">Open</button></li><li role=\"separator\"></li><li role=\"none\"><button type=\"button\" role=\"menuitem\" aria-haspopup=\"menu\" aria-expanded=\"false\">Recent</button><ul role=\"menu\" aria-label=\"Recent\" hidden><li role=\"none\"><button type=\"button\" role=\"menuitem\" data-gubb-command=\"recent.open\">Earlier file</button></li></ul></li></ul></li><li role=\"none\"><button type=\"button\" id=\"edit\" role=\"menuitem\" aria-haspopup=\"menu\" aria-expanded=\"false\">Edit</button><ul role=\"menu\" aria-labelledby=\"edit\" hidden><li role=\"none\"><button type=\"button\" role=\"menuitem\" data-gubb-command=\"copy\">Copy</button></li></ul></li></ul></div>";
+        const string source = "<div id=\"root\"><gubb-menu-bar id=\"menu\" role=\"menubar\" aria-label=\"Application\"><li role=\"none\"><button type=\"button\" id=\"file\" role=\"menuitem\" aria-haspopup=\"menu\" aria-expanded=\"false\">File</button><ul role=\"menu\" aria-labelledby=\"file\" hidden><li role=\"none\"><button type=\"button\" role=\"menuitem\" gubb-command=\"open\">Open</button></li><li role=\"separator\"></li><li role=\"none\"><button type=\"button\" role=\"menuitem\" aria-haspopup=\"menu\" aria-expanded=\"false\">Recent</button><ul role=\"menu\" aria-label=\"Recent\" hidden><li role=\"none\"><button type=\"button\" role=\"menuitem\" gubb-command=\"recent.open\">Earlier file</button></li></ul></li></ul></li><li role=\"none\"><button type=\"button\" id=\"edit\" role=\"menuitem\" aria-haspopup=\"menu\" aria-expanded=\"false\">Edit</button><ul role=\"menu\" aria-labelledby=\"edit\" hidden><li role=\"none\"><button type=\"button\" role=\"menuitem\" gubb-command=\"copy\">Copy</button></li></ul></li></gubb-menu-bar></div>";
         CompiledUiDescription description = HtmlUiCompiler.Compile(source, "menus.html");
         using var root = new UiRoot();
         using PreparedUi prepared = CompiledUiLoader.PrepareForDesignerForRoot(root, description);
@@ -1153,7 +1153,7 @@ public sealed class DesignerManagedConformanceTests
     [Test]
     public void Move_sibling_reorders_only_toolbar_buttons_and_keeps_their_authored_spans()
     {
-        const string source = "<div><div id=\"tools\" data-gubb-toolbar=\"true\">\n  <button id=\"one\" class=\"first\">One</button>\n  <button id=\"two\" class=\"second\">Two</button>\n</div><p>keep</p></div>";
+        const string source = "<div><gubb-tool-bar id=\"tools\">\n  <button id=\"one\" class=\"first\">One</button>\n  <button id=\"two\" class=\"second\">Two</button>\n</gubb-tool-bar><p>keep</p></div>";
         CompiledUiDescription model = HtmlUiCompiler.Compile(source, "toolbar.html");
         string edited = DesignerSourceEdits.MoveSibling(source, model, IndexOf(model, "one"), IndexOf(model, "two"), before: false);
         CompiledUiDescription updated = HtmlUiCompiler.Compile(edited, "toolbar.html");
@@ -1210,11 +1210,11 @@ public sealed class DesignerManagedConformanceTests
         string path = Path.Combine(directory.Path, "form.html");
         const string source = """
             <div id="form" style="display:block;width:500px;height:300px">
-              <div id="external-viewport" data-gubb-scrollviewport="true" style="display:block;height:100px"><div style="display:block"><div style="display:block;height:200px">External content</div></div></div>
+              <gubb-scroll-viewport id="external-viewport" style="display:block;height:100px"><div style="display:block"><div style="display:block;height:200px">External content</div></div></gubb-scroll-viewport>
               <div id="pair" style="display:block;width:280px;height:180px">
-                <div id="local-viewport" data-gubb-scrollviewport="true" style="display:block;height:120px"><div style="display:block"><div style="display:block;height:240px">Local content</div></div></div>
-                <div id="local-bar" data-gubb-scrollbar="true" data-gubb-viewport="local-viewport" data-gubb-orientation="vertical" style="display:block;width:14px;height:120px"></div>
-                <div id="external-bar" data-gubb-scrollbar="true" data-gubb-viewport="external-viewport" data-gubb-orientation="vertical" style="display:block;width:14px;height:100px"></div>
+                <gubb-scroll-viewport id="local-viewport" style="display:block;height:120px"><div style="display:block"><div style="display:block;height:240px">Local content</div></div></gubb-scroll-viewport>
+                <gubb-scroll-bar id="local-bar" viewport="local-viewport" orientation="vertical" style="display:block;width:14px;height:120px"></gubb-scroll-bar>
+                <gubb-scroll-bar id="external-bar" viewport="external-viewport" orientation="vertical" style="display:block;width:14px;height:100px"></gubb-scroll-bar>
               </div>
             </div>
             """;
@@ -1590,8 +1590,8 @@ public sealed class DesignerManagedConformanceTests
         }
     }
 
-    [TestCase("<div id=\"structure\" data-gubb-splitcontainer=\"true\" data-gubb-orientation=\"left-right\" style=\"display:block;width:160px;height:100px\"><div style=\"display:block;width:70px;height:100px\"></div><div style=\"display:block;width:70px;height:100px\"></div></div>")]
-    [TestCase("<div id=\"structure\" data-gubb-tabview=\"true\" data-gubb-selected-index=\"0\" style=\"display:block;width:160px;height:100px\"><div data-gubb-tab-title=\"First\" style=\"display:block;width:160px;height:100px\"><div style=\"display:block;width:150px;height:80px\">First</div></div></div>")]
+    [TestCase("<gubb-split-container id=\"structure\" orientation=\"left-right\" style=\"display:block;width:160px;height:100px\"><div style=\"display:block;width:70px;height:100px\"></div><div style=\"display:block;width:70px;height:100px\"></div></gubb-split-container>")]
+    [TestCase("<gubb-tab-view id=\"structure\" selected-index=\"0\" style=\"display:block;width:160px;height:100px\"><div gubb-tab-title=\"First\" style=\"display:block;width:160px;height:100px\"><div style=\"display:block;width:150px;height:80px\">First</div></div></gubb-tab-view>")]
     public void Designer_canvas_structural_move_probe_and_edit_refuse_the_same_target(string structureMarkup)
     {
         using var directory = new TemporaryDirectory();
@@ -1777,7 +1777,7 @@ public sealed class DesignerManagedConformanceTests
         Assert.Throws<InvalidDataException>(() => DesignerSourceEdits.InsertSubtree(source, original, parent, child, addition, newNode));
         Assert.Throws<InvalidDataException>(() => DesignerSourceEdits.InsertSubtree(source.Replace("id=\"sibling\"", "id=\"changed\"", StringComparison.Ordinal), original, parent, sibling, addition, newNode));
 
-        const string validMenu = "<div id=\"parent\"><ul id=\"menu\" data-gubb-menubar=\"true\" role=\"menubar\" aria-label=\"Application\"><li role=\"none\"><button type=\"button\" id=\"head\" role=\"menuitem\" aria-haspopup=\"menu\" aria-expanded=\"false\">Menu</button><ul role=\"menu\" aria-labelledby=\"head\" hidden><li role=\"none\"><button type=\"button\" role=\"menuitem\" data-gubb-command=\"run\">Run</button></li></ul></li></ul></div>";
+        const string validMenu = "<div id=\"parent\"><gubb-menu-bar id=\"menu\" role=\"menubar\" aria-label=\"Application\"><li role=\"none\"><button type=\"button\" id=\"head\" role=\"menuitem\" aria-haspopup=\"menu\" aria-expanded=\"false\">Menu</button><ul role=\"menu\" aria-labelledby=\"head\" hidden><li role=\"none\"><button type=\"button\" role=\"menuitem\" gubb-command=\"run\">Run</button></li></ul></li></gubb-menu-bar></div>";
         const string menuAdditionSource = "<div id=\"parent\"><button id=\"new\">New</button></div>";
         CompiledUiDescription menuModel = HtmlUiCompiler.Compile(validMenu, "menu.html");
         CompiledUiDescription menuAddition = HtmlUiCompiler.Compile(menuAdditionSource, "new.html");
@@ -2042,9 +2042,417 @@ public sealed class DesignerManagedConformanceTests
     }
 
     [Test]
+    public void Form_completion_replaces_the_whole_name_and_leaves_values_and_other_attributes_alone()
+    {
+        using var directory = new TemporaryDirectory();
+        var project = new DesignerProject
+        {
+            IntermediateDirectory = directory.Path,
+            HtmlCustomData = Path.Combine(directory.Path, "gubb-html.json")
+        };
+        Assert.That(Gubb.VisualStudio.GubbHtmlSuggestions.Read(project), Is.Null);
+        File.WriteAllText(project.HtmlCustomData, HtmlCustomDataGenerator.GenerateJson());
+        var declarations = new GubbComponentDeclarations([
+            new("example.rating", "Example", "Example.Rating",
+                [new ComponentMarkupName("html", "star-rating")],
+                [new GubbBindableProperty("DisplayMode", null), new GubbBindableProperty("Score", "ScoreProperty"),
+                 new GubbBindableProperty("Visible", "VisibilityProperty"), new GubbBindableProperty("IsEnabled", "EnabledProperty")])
+        ]);
+        using (var stream = File.Create(project.ComponentCatalogue))
+            declarations.Write(stream);
+        var data = Gubb.VisualStudio.GubbHtmlSuggestions.Read(project)!;
+        string[] At(string source) => data.At(source.Replace("|", ""), source.IndexOf('|'))?
+            .Choices.Select(item => item.Name).ToArray() ?? [];
+
+        Assert.That(At("<gubb-|"), Does.Contain("gubb-scroll-panel"));
+        Assert.That(At("<gubb-scroll-panel view|"), Does.Contain("viewport-height"));
+        Assert.That(At("<button on-|"), Does.Contain("on-click").And.Not.Contain("on-text-changed"));
+        Assert.That(At("<button bind-command='Remove' on-|"), Is.Empty);
+        Assert.That(At("<input bind-value='Name' bind-|"), Does.Not.Contain("bind-value.one-way"));
+        Assert.That(At("<input bind-|"), Does.Not.Contain("bind-checked").And.Not.Contain("bind-command"));
+        Assert.That(At("<input type='checkbox' bind-|"), Does.Contain("bind-checked").And.Not.Contain("bind-value"));
+        Assert.That(At("<input type='number' max|"), Is.EquivalentTo(new[] { "max" }));
+        Assert.That(At("<input type='button' on-|"), Does.Contain("on-click"));
+        Assert.That(At("<input type='button' on-click='Handle' bind-com|"), Does.Not.Contain("bind-command"));
+        Assert.That(At("<input type='checkbox' gubb-|"), Does.Contain("gubb-three-state"));
+        Assert.That(At("<img src='fixed.png' bind-source|"), Is.Empty);
+        Assert.That(At("<gubb-data-grid bind-items='Rows' model|"), Is.Empty);
+        Assert.That(At("<input placeholder='bind-|'>"), Is.Empty);
+        Assert.That(At("<!-- <input bind-| -->"), Is.Empty);
+        Assert.That(At("<star-rating bind-display-|"), Is.EquivalentTo(new[] { "bind-display-mode", "bind-display-mode.one-way" }));
+        Assert.That(At("<star-rating bind-is-enabled.|"), Is.EqualTo(new[] { "bind-is-enabled.one-way" }));
+        string visible = At("<star-rating bind-visible.|").Single();
+        string score = At("<star-rating bind-score.two-|").Single();
+        string form = Path.Combine(directory.Path, "Rating.html");
+        File.WriteAllText(form, $"""
+            <div id="form" gubb-model="Sample.Model">
+              <star-rating id="rating" {visible}="Shown" {score}="Stars"></star-rating>
+            </div>
+            """);
+        HtmlBindingPlan? componentPlan = null;
+        HtmlUiCompiler.CompileRelativeHtmlFile(form, form, includeSourceMap: true, projectRoot: directory.Path,
+            bindings: value => componentPlan = value, componentDeclarations: declarations);
+        Assert.That(componentPlan!.Declarations.Select(binding => (binding.TargetKind, binding.Mode)),
+            Is.EquivalentTo(new[] { ("visible", "one-way"), ("component-property", "two-way") }));
+        Assert.That(At("<star-rating score|"), Is.Empty, "A binding descriptor does not declare a literal parameter.");
+
+        const string draft = "<div id='form' gubb-model='App.Model'><input id='name'\n  bind-value.wrong='Name'></div>";
+        int caret = draft.IndexOf(".wrong", StringComparison.Ordinal) + 1;
+        var result = data.At(draft, caret)!;
+        string attribute = result.Choices.Single(item => item.Name == "bind-value.one-way").Name;
+        string completed = draft.Remove(result.Start, result.Length).Insert(result.Start, attribute);
+        Assert.That(completed, Is.EqualTo(draft.Replace(".wrong", ".one-way")));
+        HtmlBindingPlan? plan = null;
+        HtmlUiCompiler.CompileWithBindings(completed, "form.html", true, value => plan = value);
+        Assert.That(plan!.Declarations.Single().Mode, Is.EqualTo("one-way"));
+
+        project.Forms.Add(new DesignerProject.Item { FullPath = project.HtmlCustomData, OutputFile = "StarRating.gubb" });
+        Assert.That(Gubb.VisualStudio.GubbHtmlSuggestions.Read(project, project.HtmlCustomData)!.At("<star-", 6), Is.Null);
+        project.Forms.Clear();
+        File.Delete(project.ComponentCatalogue);
+        var refreshed = Gubb.VisualStudio.GubbHtmlSuggestions.Read(project)!;
+        Assert.That(refreshed.At("<star-", 6), Is.Null);
+        Assert.That(refreshed.At("<gubb-", 6), Is.Not.Null);
+
+        project.PackagedSdk = true;
+        const string panel = "<gubb-scroll-panel></gubb-scroll-panel>";
+        DesignerSourceEdits.CheckInsertion(project, panel);
+        File.WriteAllText(project.HtmlCustomData, """{"tags":[]}""");
+        Assert.Throws<InvalidDataException>(() => DesignerSourceEdits.CheckInsertion(project, panel));
+        DesignerSourceEdits.CheckInsertion(project, "<button>OK</button>");
+    }
+
+    private static string SampleDirectory(string name)
+    {
+        for (DirectoryInfo? folder = new(AppContext.BaseDirectory); folder is not null; folder = folder.Parent)
+        {
+            string path = Path.Combine(folder.FullName, "samples", name);
+            if (Directory.Exists(path)) return path;
+        }
+        throw new DirectoryNotFoundException(name);
+    }
+
+    [Test]
+    public async Task Designer_search_field_preview_keeps_component_styles_private_and_application_overrides()
+    {
+        string root = SampleDirectory("SearchField.Consumer");
+        string path = Path.Combine(root, "SearchFieldForm.html");
+        string configuration = typeof(DesignerSourceEdits).Assembly
+            .GetCustomAttribute<AssemblyConfigurationAttribute>()?.Configuration ?? "Debug";
+        DesignerProject project = await DesignerProject.ReadAsync(
+            Path.Combine(root, "Gubb.SearchField.Consumer.csproj"), configuration, "Any CPU");
+        string source = File.ReadAllText(path);
+        var draft = DesignerFormCompiler.Compile(source, path, root, project, null);
+        using IDisposable document = CreateDesignerApplicationDocument(draft.Description);
+        using IDisposable worker = CreateDesignerCanvasWorker();
+
+        CanvasResponse rendered = RunDesignerCanvas(worker, new CanvasRequest
+        {
+            Operation = "render",
+            RequestId = 1,
+            ProjectRoot = root,
+            Project = project,
+            FormPath = path,
+            Html = source,
+            Width = 640,
+            Height = 480,
+            Scale = 1
+        });
+        Assert.That(rendered.Success, Is.True, rendered.Error);
+
+        int shippingIndex = IndexOf(draft.Description, "shipping-search");
+        int ordersIndex = IndexOf(draft.Description, "orders-search");
+        UiElement shipping = GetDesignerDocumentElement(document, shippingIndex);
+        UiElement orders = GetDesignerDocumentElement(document, ordersIndex);
+        Assert.That(shipping.Children.Single(), Is.InstanceOf<UiInstance>());
+        UiElement shippingPrivateRoot = UiNode.EnumerateAllElements(shipping)
+            .Single(element => element.HasClass("search-field"));
+        UiElement ordersPrivateRoot = UiNode.EnumerateAllElements(orders)
+            .Single(element => element.HasClass("search-field"));
+
+        Assert.That(shippingPrivateRoot.TryGetEffectiveStyle(StyleProperties.BackgroundColor,
+            out EffectiveStyle<RgbaColor?> shippingBackground), Is.True);
+        Assert.That(shippingBackground.Value, Is.EqualTo(new RgbaColor(0x25, 0x37, 0x46, 255)));
+        Assert.That(ordersPrivateRoot.TryGetEffectiveStyle(StyleProperties.BackgroundColor,
+            out EffectiveStyle<RgbaColor?> ordersBackground), Is.True);
+        Assert.That(ordersBackground.Value, Is.EqualTo(new RgbaColor(0x3d, 0x34, 0x2a, 255)));
+        Assert.That(rendered.SourceControls.Single(control => control.NodeIndex == shippingIndex).Height, Is.EqualTo(52));
+        Assert.That(rendered.SourceControls.Single(control => control.NodeIndex == ordersIndex).Height, Is.EqualTo(52));
+
+        TextBox shippingQuery = UiNode.EnumerateAllElements(shipping).OfType<TextBox>()
+            .Single(element => element.Id == "query");
+        TextBox ordersQuery = UiNode.EnumerateAllElements(orders).OfType<TextBox>()
+            .Single(element => element.Id == "query");
+        Assert.That(shippingQuery, Is.Not.SameAs(ordersQuery));
+        Assert.That(draft.Description.Nodes.Select(node => node.Id), Does.Not.Contain("query"));
+
+        UiElement indicator = GetDesignerDocumentElement(document, IndexOf(draft.Description, "indicator"));
+        UiElement indicatorPreview = UiNode.EnumerateAllElements(indicator)
+            .Single(element => element.HasClass("indicator-button"));
+        Assert.That(UiNode.EnumerateAllElements(indicatorPreview).SingleOrDefault(
+            element => element.HasClass("indicator-button-preview-ring")), Is.Not.Null);
+
+        const string addressSource = "<div><example-address-editor id=\"address\"></example-address-editor></div>";
+        var addressDraft = DesignerFormCompiler.Compile(addressSource, path, root, project, null);
+        using IDisposable addressDocument = CreateDesignerApplicationDocument(addressDraft.Description);
+        UiElement address = GetDesignerDocumentElement(addressDocument, IndexOf(addressDraft.Description, "address"));
+        Assert.That(UiNode.EnumerateAllElements(address).OfType<Label>()
+            .Any(label => label.Text == "Preview · example.address-editor"), Is.True);
+    }
+
+    [Test]
+    public async Task Contacts_draft_keeps_template_selection_and_command_through_source_edits()
+    {
+        string root = SampleDirectory("Contacts");
+        string path = Path.Combine(root, "Form.html");
+        DesignerProject project = await DesignerProject.ReadAsync(Path.Combine(root, "Gubb.Contacts.csproj"));
+        string template = Path.Combine(root, "ContactCard.html");
+        var cardDraft = DesignerFormCompiler.Compile(File.ReadAllText(template), template, root, project, null);
+        using var cardPreview = CreateDesignerApplicationDocument(cardDraft.Description);
+        string original = File.ReadAllText(path);
+        var draft = DesignerFormCompiler.Compile(original, path, root, project, null);
+        using var preview = CreateDesignerApplicationDocument(draft.Description);
+        var spans = DesignerSourceEdits.ReadSourceSpans(original, draft.Description, path);
+        int list = IndexOf(draft.Description, "contacts");
+        int card = IndexOf(draft.Description, "selected-contact");
+        Assert.That(original[spans[card].StartOffset..spans[card].EndOffset], Does.StartWith("<contact-card "));
+        string edited = DesignerSourceEdits.SetInlineStyleProperty(original, draft.Description, list, "width", "240px");
+        var changed = DesignerFormCompiler.Compile(edited, path, root, project, null);
+        int button = IndexOf(changed.Description, "edit");
+        edited = DesignerSourceEdits.SetInlineStyleProperty(edited, changed.Description, button, "width", "112px");
+        var reopened = DesignerFormCompiler.Compile(edited, path, root, project, null);
+        using var worker = CreateDesignerCanvasWorker();
+        var response = RunDesignerCanvas(worker, new CanvasRequest
+        {
+            Operation = "render", RequestId = 1, ProjectRoot = root, Project = project, FormPath = path,
+            Html = edited, Width = 840, Height = 500, Scale = 1
+        });
+        Assert.That(response.Success, Is.True, response.Error);
+        Assert.That(response.SourceControls.Select(control => control.NodeIndex), Does.Contain(list).And.Contain(card));
+        Assert.That(response.SourceControls.Single(control => control.NodeIndex == card).Caption, Does.StartWith("<contact-card>"));
+        Assert.That(edited, Does.Contain("item-template=\"ContactCard.gubb\"").And.Contain("bind-selected-item=\"SelectedContact\""));
+        Assert.That(edited, Does.Contain("bind-command-parameter=\"SelectedContact\"").And.Contain("bind-item=\"SelectedContact\""));
+        Assert.That(reopened.BindingPlan!.Declarations.Select(item => (item.TargetId, item.PropertyName, item.Mode)),
+            Is.EqualTo(draft.BindingPlan!.Declarations.Select(item => (item.TargetId, item.PropertyName, item.Mode))));
+    }
+
+    [TestCase("html")]
+    [TestCase("xaml")]
+    [TestCase("gubb")]
+    public void Preferences_edits_belong_to_the_caller_of_each_wrapper_format(string extension)
+    {
+        using var directory = new TemporaryDirectory();
+        string sample = Path.Combine(SampleDirectory("Preferences"), "Forms");
+        string path = Path.Combine(sample, "Preferences", "Sections.html");
+        string root = sample;
+        string source = File.ReadAllText(path);
+        string wrapper = Path.Combine(sample, "SettingsSection." + extension);
+        if (extension == "gubb")
+        {
+            // The consumer has neither the producer's source nor its CSS.
+            var definition = HtmlUiCompiler.CompileRelativeHtmlFile(Path.Combine(sample, "SettingsSection.html"),
+                "SettingsSection", includeSourceMap: false, projectRoot: sample, wrapperDefinition: true);
+            root = directory.Path;
+            wrapper = Path.Combine(root, "SettingsSection.gubb");
+            using (FileStream stream = File.Create(wrapper))
+                CompiledUiCodec.Write(stream, definition.Description);
+            Directory.CreateDirectory(Path.Combine(root, "Preferences"));
+            Directory.CreateDirectory(Path.Combine(root, "styles"));
+            File.Copy(Path.Combine(sample, "styles", "preferences.css"), Path.Combine(root, "styles", "preferences.css"));
+            path = Path.Combine(root, "Preferences", "Sections.html");
+            File.WriteAllText(path, source);
+        }
+        DesignerProject project = new()
+        {
+            IntermediateDirectory = directory.Path,
+            Wrappers = [wrapper],
+            Forms = [new DesignerProject.Item { FullPath = path, OutputFile = "Form.gubb", ResourceName = "Form.gubb" }]
+        };
+        var initial = DesignerFormCompiler.Compile(source, path, root, project, null);
+        using var preview = CreateDesignerApplicationDocument(initial.Description);
+        int account = IndexOf(initial.Description, "account");
+        int greeting = IndexOf(initial.Description, "greeting");
+        int body = DesignerFormCompiler.ContentIndex(initial.Description, account);
+        var spans = DesignerSourceEdits.ReadSourceSpans(source, initial.Description, path);
+        Assert.That(spans.ContainsKey(body), Is.False);
+        Assert.That(source[spans[account].StartOffset..spans[account].EndOffset], Does.StartWith("<settings-section "));
+        Assert.That(source[spans[greeting].StartOffset..spans[greeting].EndOffset], Does.Contain("bind-value=\"Greeting\""));
+        string edited = DesignerSourceEdits.SetInlineStyleProperty(source, initial.Description, account, "width", "350px");
+        var next = DesignerFormCompiler.Compile(edited, path, root, project, null);
+        Assert.That(DesignerSourceEdits.InspectorCandidateMatches(initial.Description, next.Description,
+            account, edited, "account", "", "350px", ""), Is.True);
+        int offset = DesignerSourceEdits.ResolveInsertionOffset(edited, next.Description, account, greeting);
+        string inserted = edited.Insert(offset, "<label id=\"note\">Details</label>");
+        var candidate = DesignerFormCompiler.Compile(inserted, path, root, project, null);
+        string restored = DesignerSourceEdits.RemoveSubtree(inserted, candidate.Description, IndexOf(candidate.Description, "note"));
+        Assert.That(restored, Is.EqualTo(edited));
+        Assert.That(edited, Does.Contain("caption=\"Account\"").And.Contain("caption=\"Editor\""));
+    }
+
+    [TestCase("html")]
+    [TestCase("xaml")]
+    [TestCase("gubb")]
+    public void Wrapper_default_width_stays_inherited_when_the_caller_edits_its_class(string extension)
+    {
+        using var directory = new TemporaryDirectory();
+        string root = directory.Path;
+        string path = Path.Combine(root, "Form.html");
+        string wrapperPath = Path.Combine(root, "SettingsSection." + extension);
+        const string markup = "<div><settings-section id=\"account\"></settings-section></div>";
+        if (extension == "html")
+            File.WriteAllText(wrapperPath, "<div class=\"section\" style=\"width: 200px\"><div gubb-content></div></div>");
+        else if (extension == "xaml")
+            File.WriteAllText(wrapperPath, "<View xmlns=\"urn:gubb\"><Panel Class=\"section\" Style=\"width: 200px\"><Panel GubbContent=\"true\"/></Panel></View>");
+        else
+        {
+            string definitionPath = Path.Combine(root, "SettingsSection.html");
+            File.WriteAllText(definitionPath, "<div class=\"section\" style=\"width: 200px\"><div gubb-content></div></div>");
+            CompiledUiDescription definition = HtmlUiCompiler.CompileRelativeHtmlFile(definitionPath,
+                definitionPath, includeSourceMap: false, projectRoot: root, wrapperDefinition: true).Description;
+            using var output = File.Create(wrapperPath);
+            CompiledUiCodec.Write(output, definition);
+        }
+        File.WriteAllText(path, markup);
+        var project = new DesignerProject
+        {
+            IntermediateDirectory = root,
+            Wrappers = [wrapperPath],
+            Forms = [new DesignerProject.Item { FullPath = path, OutputFile = "Form.gubb", ResourceName = "Form.gubb" }]
+        };
+
+        var initial = DesignerFormCompiler.Compile(markup, path, root, project, null);
+        int account = IndexOf(initial.Description, "account");
+        Assert.That(DesignerSourceEdits.InlineDimensionText(initial.Description, account, "width"), Is.Empty);
+        Assert.That(DesignerSourceEdits.InlineDimensionText(initial.Description.Nodes[account], "width"), Is.EqualTo("200px"));
+
+        string sized = DesignerSourceEdits.SetInlineStyleProperty(markup, initial.Description, account, "width", "240px");
+        var sizedResult = DesignerFormCompiler.Compile(sized, path, root, project, null);
+        Assert.That(DesignerSourceEdits.InlineDimensionText(sizedResult.Description, account, "width"), Is.EqualTo("240px"));
+
+        string cleared = DesignerSourceEdits.SetInlineStyleProperty(sized, sizedResult.Description, account, "width", "");
+        var clearedResult = DesignerFormCompiler.Compile(cleared, path, root, project, null);
+        Assert.That(DesignerSourceEdits.InlineDimensionText(clearedResult.Description, account, "width"), Is.Empty);
+        Assert.That(DesignerSourceEdits.InlineDimensionText(clearedResult.Description.Nodes[account], "width"), Is.EqualTo("200px"));
+
+        string classChanged = DesignerSourceEdits.ApplyIdentitySizeFields(cleared, clearedResult.Description,
+            account, "account", "caller", "", "",
+            text => DesignerFormCompiler.Compile(text, path, root, project, null).Description);
+        var classChangedResult = DesignerFormCompiler.Compile(classChanged, path, root, project, null);
+        Assert.That(DesignerSourceEdits.InspectorCandidateMatches(clearedResult.Description,
+            classChangedResult.Description, account, classChanged, "account", "caller", "", ""), Is.True);
+        Assert.That(classChangedResult.Description.Nodes[account].Classes, Is.EqualTo(new[] { "section", "caller" }));
+        Assert.That(DesignerSourceEdits.InlineDimensionText(classChangedResult.Description, account, "width"), Is.Empty);
+    }
+
+    [Test]
+    public async Task Declared_component_has_a_passive_preview_and_keeps_literal_and_live_properties()
+    {
+        using var directory = new TemporaryDirectory();
+        string path = Path.Combine(directory.Path, "Form.html");
+        string projectPath = Path.Combine(directory.Path, "ComponentPreview.csproj");
+        const string source = """
+            <div id="form" gubb-model="App.Model" style="display: flex; flex-direction: row; align-items: center">
+              <example-rating id="rating" gubb-param-caption="Score" bind-value.one-way="Score">
+                <div id="caller">Caller content</div>
+              </example-rating>
+            </div>
+            """;
+        File.WriteAllText(path, source);
+        File.WriteAllText(projectPath, """
+            <Project Sdk="Microsoft.NET.Sdk">
+              <PropertyGroup>
+                <TargetFramework>net10.0-windows</TargetFramework>
+              </PropertyGroup>
+              <ItemGroup>
+                <GubbForm Include="Form.html" />
+              </ItemGroup>
+            </Project>
+            """);
+        string intermediateDirectory = Path.Combine(directory.Path, "obj", "Debug", "net10.0-windows");
+        Directory.CreateDirectory(intermediateDirectory);
+        var declarations = new GubbComponentDeclarations([
+            new("example.rating", "NotLoaded", "Example.Rating", [new ComponentMarkupName("html", "example-rating")],
+                [new GubbBindableProperty("Value", "ValueProperty")])
+        ]);
+        using (var stream = File.Create(Path.Combine(intermediateDirectory, "gubb-component-declarations.json")))
+            declarations.Write(stream);
+
+        DesignerProject project = await DesignerProject.ReadAsync(projectPath, "Debug", "Any CPU");
+        var result = DesignerFormCompiler.Compile(source, path, directory.Path, project, null);
+        using var preview = CreateDesignerApplicationDocument(result.Description);
+        using var worker = CreateDesignerCanvasWorker();
+        CanvasResponse rendered = RunDesignerCanvas(worker, new CanvasRequest
+        {
+            Operation = "render", RequestId = 1, ProjectRoot = directory.Path, Project = project, FormPath = path,
+            Html = source, Width = 640, Height = 360, Scale = 1
+        });
+        Assert.That(rendered.Success, Is.True, rendered.Error);
+        CanvasSourceControl caller = rendered.SourceControls.Single(control =>
+            control.NodeIndex == IndexOf(result.Description, "caller"));
+        Assert.That(caller.HasPlacement, Is.True);
+
+        string edited = DesignerSourceEdits.SetInlineStyleProperty(source, result.Description,
+            IndexOf(result.Description, "rating"), "width", "160px");
+        var reopened = DesignerFormCompiler.Compile(edited, path, directory.Path, project, null);
+        Assert.That(edited, Does.Contain("gubb-param-caption=\"Score\" bind-value.one-way=\"Score\""));
+        Assert.That(reopened.BindingPlan!.Declarations.Single().ComponentPropertyName, Is.EqualTo("Value"));
+        var error = Assert.Throws<HtmlCompilationException>(() => DesignerFormCompiler.Compile(
+            edited.Replace("example-rating", "unknown-rating"), path, directory.Path, project, null));
+        Assert.That(error!.Message, Does.Contain("unknown-rating"));
+        Assert.That(File.ReadAllText(path), Is.EqualTo(source));
+    }
+
+    [Test]
+    public void Designer_hides_click_edits_for_command_buttons_and_preserves_bound_grid_source()
+    {
+        const string source = """
+            <div id="form" gubb-model="JobsDesk.Model">
+              <button id="open" bind-command="OpenJob" bind-command-parameter="SelectedJob">Open</button>
+              <button id="refresh" on-click="OldRefresh">Refresh</button>
+              <gubb-data-grid id="jobs" bind-items="Jobs" bind-columns="JobColumns">
+                <gubb-column header="Name" width="180"></gubb-column>
+                <gubb-column header="Owner" width="120"></gubb-column>
+              </gubb-data-grid>
+            </div>
+            """;
+        CompiledUiDescription original = HtmlUiCompiler.CompileWithBindings(source, "jobs.html", includeSourceMap: true,
+            bindings: _ => { });
+        int buttonIndex = IndexOf(original, "open");
+
+        Assert.That(DesignerSourceEdits.GetVisualStudioAuthoredEvents(source, original, buttonIndex), Is.Empty);
+        Assert.Throws<InvalidDataException>(() => DesignerSourceEdits.SetEventHandler(
+            source, original, buttonIndex, "Click", "OpenJobFromClick"));
+        string replacedClick = DesignerSourceEdits.SetEventHandler(source, original,
+            IndexOf(original, "refresh"), "Click", "RefreshJobs");
+        Assert.That(replacedClick, Does.Contain("on-click=\"RefreshJobs\""));
+        Assert.That(replacedClick, Does.Not.Contain("OldRefresh"));
+        Assert.That(replacedClick, Does.Contain("bind-command=\"OpenJob\" bind-command-parameter=\"SelectedJob\""));
+
+        CompiledUiDescription afterClickEdit = HtmlUiCompiler.CompileWithBindings(replacedClick, "jobs.html",
+            includeSourceMap: true, bindings: _ => { });
+        string edited = DesignerSourceEdits.SetInlineStyleProperty(replacedClick, afterClickEdit,
+            IndexOf(afterClickEdit, "open"), "width", "96px");
+        CompiledUiDescription candidate = HtmlUiCompiler.CompileWithBindings(edited, "jobs.html", includeSourceMap: true,
+            bindings: _ => { });
+        using var directory = new TemporaryDirectory();
+        string path = Path.Combine(directory.Path, "jobs.html");
+        using (DesignerSourceFile.StagedFile staged = DesignerSourceFile.Stage(path, edited, hasBom: false, 1_000_000))
+            staged.Replace();
+        DesignerSourceFile.Snapshot reopenedSource = DesignerSourceFile.Capture(path, 1_000_000);
+        CompiledUiDescription reopened = HtmlUiCompiler.CompileWithBindings(reopenedSource.Source!, path,
+            includeSourceMap: true, bindings: _ => { });
+
+        Assert.That(reopenedSource.Source, Is.EqualTo(edited));
+        Assert.That(edited, Does.Contain("bind-command=\"OpenJob\" bind-command-parameter=\"SelectedJob\""));
+        Assert.That(edited, Does.Contain("<gubb-column header=\"Name\" width=\"180\"></gubb-column>"));
+        Assert.That(edited, Does.Contain("<gubb-column header=\"Owner\" width=\"120\"></gubb-column>"));
+        Assert.That(DesignerSourceEdits.SameCompiledNodes(candidate, reopened), Is.True);
+    }
+
+    [Test]
     public void Bound_source_edits_retain_declarations_and_literal_defaults()
     {
-        const string source = "<div id=\"form\" data-gubb-model=\"Example.Model\"><label id=\"name\" data-gubb-bind-text=\"Name\">Default name</label><input id=\"entry\" type=\"text\" value=\"Initial value\" data-gubb-bind-value=\"Name\"></div>";
+        const string source = "<div id=\"form\" gubb-model=\"Example.Model\"><label id=\"name\" bind-text=\"Name\">Default name</label><input id=\"entry\" type=\"text\" value=\"Initial value\" bind-value=\"Name\"></div>";
         HtmlBindingPlan? plan = null;
         CompiledUiDescription model = HtmlUiCompiler.CompileWithBindings(source, "form.html", includeSourceMap: true,
             bindings: observed => plan = observed);
@@ -2052,18 +2460,18 @@ public sealed class DesignerManagedConformanceTests
         Assert.That(plan!.Declarations.Select(declaration => declaration.TargetId), Is.EqualTo(new[] { "name", "entry" }));
 
         string captionEdit = DesignerSourceEdits.ReplaceCaption(source, model, IndexOf(model, "name"), "Edited default");
-        Assert.That(captionEdit, Does.Contain("data-gubb-bind-text=\"Name\">Edited default</label>"));
+        Assert.That(captionEdit, Does.Contain("bind-text=\"Name\">Edited default</label>"));
         Assert.That(HtmlUiCompiler.CompileWithBindings(captionEdit, "form.html", true, _ => { }).Nodes
             .Single(node => node.Id == "name").Content.OfType<CompiledContent.Text>().Single().Value, Is.EqualTo("Edited default"));
 
         CompiledUiDescription captionModel = HtmlUiCompiler.CompileWithBindings(captionEdit, "form.html", true, _ => { });
         string renamed = DesignerSourceEdits.SetAuthoredIdOrClass(captionEdit, captionModel, IndexOf(captionModel, "entry"), "id", "renamed-entry");
-        Assert.That(renamed, Does.Contain("id=\"renamed-entry\" type=\"text\" value=\"Initial value\" data-gubb-bind-value=\"Name\""));
+        Assert.That(renamed, Does.Contain("id=\"renamed-entry\" type=\"text\" value=\"Initial value\" bind-value=\"Name\""));
 
         CompiledUiDescription renamedModel = HtmlUiCompiler.CompileWithBindings(renamed, "form.html", true, _ => { });
         string removed = DesignerSourceEdits.RemoveSubtree(renamed, renamedModel, IndexOf(renamedModel, "renamed-entry"));
-        Assert.That(removed, Does.Not.Contain("data-gubb-bind-value"));
-        Assert.That(removed, Does.Contain("data-gubb-model=\"Example.Model\""));
+        Assert.That(removed, Does.Not.Contain("bind-value"));
+        Assert.That(removed, Does.Contain("gubb-model=\"Example.Model\""));
         Assert.That(HtmlUiCompiler.CompileWithBindings(removed, "form.html", true, _ => { }).Nodes
             .Single(node => node.Id == "name").Content.OfType<CompiledContent.Text>().Single().Value, Is.EqualTo("Edited default"));
     }
@@ -2076,8 +2484,8 @@ public sealed class DesignerManagedConformanceTests
         Directory.CreateDirectory(partialDirectory);
         string mainPath = Path.Combine(directory.Path, "order.html");
         string partialPath = Path.Combine(partialDirectory, "address.html");
-        const string source = "<div id=\"order\" data-gubb-model=\"Example.OrderModel\"><label id=\"heading\">Order default</label><div id=\"address\" data-gubb-include=\"partials/address.html\" data-gubb-bind-model=\"ShippingAddress\"></div></div>";
-        const string partial = "<div data-gubb-model=\"Example.AddressModel\"><input id=\"street\" type=\"text\" value=\"Street default\" data-gubb-bind-value=\"Street\"></div>";
+        const string source = "<div id=\"order\" gubb-model=\"Example.OrderModel\"><label id=\"heading\">Order default</label><div id=\"address\" gubb-include=\"partials/address.html\" gubb-bind-model=\"ShippingAddress\"></div></div>";
+        const string partial = "<div gubb-model=\"Example.AddressModel\"><input id=\"street\" type=\"text\" value=\"Street default\" bind-value=\"Street\"></div>";
         File.WriteAllText(mainPath, source, new UTF8Encoding(false));
         File.WriteAllText(partialPath, partial, new UTF8Encoding(false));
         byte[] originalPartialBytes = File.ReadAllBytes(partialPath);
@@ -2098,8 +2506,8 @@ public sealed class DesignerManagedConformanceTests
 
         DesignerSourceFile.Snapshot reopened = DesignerSourceFile.Capture(mainPath, 1_000_000);
         Assert.That(reopened.Source, Is.EqualTo(edited));
-        Assert.That(reopened.Source, Does.Contain("id=\"order\" data-gubb-model=\"Example.OrderModel\""));
-        Assert.That(reopened.Source, Does.Contain("data-gubb-include=\"partials/address.html\" data-gubb-bind-model=\"ShippingAddress\""));
+        Assert.That(reopened.Source, Does.Contain("id=\"order\" gubb-model=\"Example.OrderModel\""));
+        Assert.That(reopened.Source, Does.Contain("gubb-include=\"partials/address.html\" gubb-bind-model=\"ShippingAddress\""));
         Assert.That(reopened.Source, Does.Contain("Edited order</label>"));
         Assert.That(File.ReadAllBytes(partialPath), Is.EqualTo(originalPartialBytes));
 
@@ -2124,22 +2532,22 @@ public sealed class DesignerManagedConformanceTests
     {
         const string source = """
             <div id="form">
-              <div id="date-standard" data-gubb-datepicker="true" data-gubb-selected-date="2026-11-23"></div>
-              <div id="date-masked" data-gubb-datepicker="true" data-gubb-picker-mode="masked" data-gubb-selected-date="2026-11-24"></div>
-              <div id="time-standard" data-gubb-timepicker="true" data-gubb-selected-time="13:14:15"></div>
-              <div id="time-masked" data-gubb-timepicker="true" data-gubb-picker-mode="masked" data-gubb-selected-time="13:14:16"></div>
-              <div id="time-minutes" data-gubb-timepicker="true" data-gubb-time-precision="minutes" data-gubb-selected-time="13:14:00"></div>
-              <div id="time-seconds" data-gubb-timepicker="true" data-gubb-time-precision="seconds" data-gubb-selected-time="13:14:17"></div>
+              <gubb-date-picker id="date-standard" selected-date="2026-11-23"></gubb-date-picker>
+              <gubb-date-picker id="date-masked" picker-mode="masked" selected-date="2026-11-24"></gubb-date-picker>
+              <gubb-time-picker id="time-standard" selected-time="13:14:15"></gubb-time-picker>
+              <gubb-time-picker id="time-masked" picker-mode="masked" selected-time="13:14:16"></gubb-time-picker>
+              <gubb-time-picker id="time-minutes" time-precision="minutes" selected-time="13:14:00"></gubb-time-picker>
+              <gubb-time-picker id="time-seconds" time-precision="seconds" selected-time="13:14:17"></gubb-time-picker>
             </div>
             """;
         var (_, saved, reopened) = DesignerModelRoundTrip(source);
 
-        Assert.That(saved, Does.Contain("data-gubb-selected-date=\"2026-11-23\""));
-        Assert.That(saved, Does.Contain("data-gubb-selected-date=\"2026-11-24\" data-gubb-picker-mode=\"masked\""));
-        Assert.That(saved, Does.Contain("data-gubb-selected-time=\"13:14:15\""));
-        Assert.That(saved, Does.Contain("data-gubb-selected-time=\"13:14:16\" data-gubb-picker-mode=\"masked\""));
-        Assert.That(saved, Does.Contain("data-gubb-selected-time=\"13:14:00\" data-gubb-time-precision=\"minutes\""));
-        Assert.That(saved, Does.Contain("data-gubb-selected-time=\"13:14:17\" data-gubb-time-precision=\"seconds\""));
+        Assert.That(saved, Does.Contain("selected-date=\"2026-11-23\""));
+        Assert.That(saved, Does.Contain("selected-date=\"2026-11-24\" picker-mode=\"masked\""));
+        Assert.That(saved, Does.Contain("selected-time=\"13:14:15\""));
+        Assert.That(saved, Does.Contain("selected-time=\"13:14:16\" picker-mode=\"masked\""));
+        Assert.That(saved, Does.Contain("selected-time=\"13:14:00\" time-precision=\"minutes\""));
+        Assert.That(saved, Does.Contain("selected-time=\"13:14:17\" time-precision=\"seconds\""));
 
         using PreparedUi prepared = CompiledUiLoader.Prepare(reopened);
         DatePicker standardDate = prepared.Instance.Find<DatePicker>("date-standard")!;
@@ -2167,18 +2575,18 @@ public sealed class DesignerManagedConformanceTests
     {
         const string source = """
             <div id="form">
-              <div id="domain-empty" data-gubb-domainupdown="true" data-gubb-domainupdown-model='{"items":[],"selectedIndex":-1}'></div>
-              <div id="domain-selected" data-gubb-domainupdown="true" data-gubb-domainupdown-model='{"items":["North","South"],"selectedIndex":1}'></div>
-              <ul id="list-empty" data-gubb-listbox="true"></ul>
-              <ul id="list-selected" data-gubb-listbox="true" data-gubb-selected-index="1"><li>North</li><li>South</li></ul>
+              <gubb-domain-up-down id="domain-empty" model='{"items":[],"selectedIndex":-1}'></gubb-domain-up-down>
+              <gubb-domain-up-down id="domain-selected" model='{"items":["North","South"],"selectedIndex":1}'></gubb-domain-up-down>
+              <gubb-list-box id="list-empty"></gubb-list-box>
+              <gubb-list-box id="list-selected" selected-index="1"><li>North</li><li>South</li></gubb-list-box>
             </div>
             """;
         var (_, saved, reopened) = DesignerModelRoundTrip(source);
 
-        Assert.That(saved, Does.Contain("data-gubb-domainupdown-model=\"{&quot;items&quot;:[],&quot;selectedIndex&quot;:-1}\""));
-        Assert.That(saved, Does.Contain("data-gubb-domainupdown-model=\"{&quot;items&quot;:[&quot;North&quot;,&quot;South&quot;],&quot;selectedIndex&quot;:1}\""));
-        Assert.That(saved, Does.Contain("id=\"list-empty\" data-gubb-listbox=\"true\""));
-        Assert.That(saved, Does.Contain("id=\"list-selected\" data-gubb-listbox=\"true\" data-gubb-selected-index=\"1\""));
+        Assert.That(saved, Does.Contain("model=\"{&quot;items&quot;:[],&quot;selectedIndex&quot;:-1}\""));
+        Assert.That(saved, Does.Contain("model=\"{&quot;items&quot;:[&quot;North&quot;,&quot;South&quot;],&quot;selectedIndex&quot;:1}\""));
+        Assert.That(saved, Does.Contain("<gubb-list-box id=\"list-empty\""));
+        Assert.That(saved, Does.Contain("<gubb-list-box id=\"list-selected\" selected-index=\"1\""));
 
         using PreparedUi prepared = CompiledUiLoader.Prepare(reopened);
         DomainUpDown emptyDomain = prepared.Instance.Find<DomainUpDown>("domain-empty")!;
@@ -2198,7 +2606,7 @@ public sealed class DesignerManagedConformanceTests
     [Test]
     public void Designer_range_slider_inspector_edit_uses_clamped_source_and_rejects_stale_pairs()
     {
-        const string source = "<div id=\"form\"><div id=\"range\" data-gubb-rangeslider=\"true\" data-gubb-minimum=\"0\" data-gubb-maximum=\"100\" data-gubb-lower-value=\"-5\" data-gubb-upper-value=\"80\"></div></div>";
+        const string source = "<div id=\"form\"><gubb-range-slider id=\"range\" minimum=\"0\" maximum=\"100\" lower-value=\"-5\" upper-value=\"80\"></gubb-range-slider></div>";
         CompiledUiDescription model = HtmlUiCompiler.Compile(source, "designer-range.html");
         int index = IndexOf(model, "range");
 
@@ -2209,27 +2617,27 @@ public sealed class DesignerManagedConformanceTests
         Assert.That((minimum, maximum, lower, upper), Is.EqualTo((0, 100, 20, 90)));
 
         Assert.Throws<InvalidDataException>(() => DesignerSourceEdits.SetRangeSliderSelection(
-            source.Replace("data-gubb-maximum=\"100\"", "data-gubb-maximum=\"120\"", StringComparison.Ordinal),
+            source.Replace("maximum=\"100\"", "maximum=\"120\"", StringComparison.Ordinal),
             model, index, 20, 90));
         Assert.Throws<InvalidDataException>(() => DesignerSourceEdits.SetRangeSliderSelection(
-            source.Replace("data-gubb-upper-value=\"80\"", "data-gubb-upper-value=\"85\"", StringComparison.Ordinal),
+            source.Replace("upper-value=\"80\"", "upper-value=\"85\"", StringComparison.Ordinal),
             model, index, 20, 90));
         Assert.Throws<InvalidDataException>(() => DesignerSourceEdits.SetRangeSliderSelection(
-            source.Replace("data-gubb-lower-value=\"-5\"", "data-gubb-lower-value=\"101\"", StringComparison.Ordinal),
+            source.Replace("lower-value=\"-5\"", "lower-value=\"101\"", StringComparison.Ordinal),
             model, index, 20, 90));
-        Assert.That(source, Does.Contain("data-gubb-lower-value=\"-5\""));
-        Assert.That(source, Does.Contain("data-gubb-upper-value=\"80\""));
+        Assert.That(source, Does.Contain("lower-value=\"-5\""));
+        Assert.That(source, Does.Contain("upper-value=\"80\""));
     }
 
     [Test]
     public void Designer_writer_round_trips_disabled_range_slider_and_split_button_autofocus()
     {
-        const string rangeSource = "<div id=\"form\"><div id=\"range\" data-gubb-rangeslider=\"true\" data-gubb-is-enabled=\"false\" data-gubb-is-tab-stop=\"true\" autofocus></div></div>";
+        const string rangeSource = "<div id=\"form\"><gubb-range-slider id=\"range\" is-enabled=\"false\" is-tab-stop=\"true\" autofocus></gubb-range-slider></div>";
         CompiledUiDescription initialRange = HtmlUiCompiler.Compile(rangeSource, "designer-range.html");
         string savedRange = Program.HtmlSourceWriter.Write(initialRange);
         CompiledUiDescription reopenedRange = HtmlUiCompiler.Compile(savedRange, "designer-range.html");
 
-        Assert.That(savedRange, Does.Contain("data-gubb-is-enabled=\"false\""));
+        Assert.That(savedRange, Does.Contain("is-enabled=\"false\""));
         Assert.That(savedRange, Does.Not.Contain(" disabled"));
         Assert.That(savedRange, Does.Contain("id=\"range\"").And.Contains("autofocus"));
 
@@ -2238,11 +2646,11 @@ public sealed class DesignerManagedConformanceTests
         Assert.That(rangeNode.Properties.Single(property => property.Key == "is-enabled").Value.Value, Is.EqualTo(false));
         Assert.That(rangeNode.Properties.Any(property => property.Key == "autofocus"), Is.True);
 
-        const string splitSource = "<div id=\"form\"><button id=\"save\" data-gubb-splitbutton=\"true\" autofocus>Save</button></div>";
+        const string splitSource = "<div id=\"form\"><gubb-split-button id=\"save\" autofocus>Save</gubb-split-button></div>";
         CompiledUiDescription initialSplit = HtmlUiCompiler.Compile(splitSource, "designer-split.html");
         string savedSplit = Program.HtmlSourceWriter.Write(initialSplit);
         CompiledUiDescription reopenedSplit = HtmlUiCompiler.Compile(savedSplit, "designer-split.html");
-        Assert.That(savedSplit, Does.Contain("data-gubb-splitbutton=\"true\"").And.Contains("autofocus"));
+        Assert.That(savedSplit, Does.Contain("<gubb-split-button").And.Contains("autofocus"));
         CompiledNodeDefinition splitNode = reopenedSplit.Nodes.Single(node => node.Id == "save");
         Assert.That(splitNode.Properties.Any(property => property.Key == "autofocus"), Is.True);
         using PreparedUi prepared = CompiledUiLoader.Prepare(reopenedRange);
@@ -2253,20 +2661,20 @@ public sealed class DesignerManagedConformanceTests
 
         const string splitContainerSource = """
             <div id="form">
-              <div id="split" data-gubb-splitcontainer="true" data-gubb-collapsed-pane="second">
+              <gubb-split-container id="split" collapsed-pane="second">
                 <div id="first-pane"></div>
                 <div id="second-pane"></div>
-              </div>
+              </gubb-split-container>
             </div>
             """;
         CompiledUiDescription initialSplitContainer = HtmlUiCompiler.Compile(splitContainerSource, "designer-split-container.html");
         string savedSplitContainer = Program.HtmlSourceWriter.Write(initialSplitContainer);
         CompiledUiDescription reopenedSplitContainer = HtmlUiCompiler.Compile(savedSplitContainer, "designer-split-container.html");
-        Assert.That(savedSplitContainer, Does.Contain("data-gubb-collapsed-pane=\"second\""));
+        Assert.That(savedSplitContainer, Does.Contain("collapsed-pane=\"second\""));
         Assert.That(reopenedSplitContainer.Nodes.Single(node => node.Id == "split").Properties
             .Single(property => property.Key == "collapsed-pane").Value.Value, Is.EqualTo("second"));
         CompiledUiDescription omittedSplitContainer = HtmlUiCompiler.Compile(
-            "<div id=\"form\"><div id=\"split\" data-gubb-splitcontainer=\"true\"><div></div><div></div></div></div>",
+            "<div id=\"form\"><gubb-split-container id=\"split\"><div></div><div></div></gubb-split-container></div>",
             "designer-split-container.html");
         string savedOmittedSplitContainer = Program.HtmlSourceWriter.Write(omittedSplitContainer);
         CompiledUiDescription reopenedOmittedSplitContainer = HtmlUiCompiler.Compile(savedOmittedSplitContainer, "designer-split-container.html");
@@ -2287,16 +2695,16 @@ public sealed class DesignerManagedConformanceTests
     {
         const string source = """
             <div id="form">
-              <div id="chart" data-gubb-barchart="true" data-gubb-barchart-model='{"maximum":100,"bars":[{"label":"At limit","value":100}]}'></div>
-              <div id="properties" data-gubb-propertygrid="true" data-gubb-propertygrid-model='{"items":[{"key":"version","name":"Version","value":"1.2","isReadOnly":true}]}'></div>
-              <div id="rich" data-gubb-richtextview="true" data-gubb-richtextview-model='{"runs":[{"text":"Default style","foreground":null,"fontSize":null},{"text":"Sized","foreground":"#205080","fontSize":18}]}'></div>
-              <footer id="status" data-gubb-statusbar="true" data-gubb-statusbar-model='{"panels":[{"text":"Ready","width":72},{"text":"Fills remaining width","width":null}]}'></footer>
+              <gubb-bar-chart id="chart" model='{"maximum":100,"bars":[{"label":"At limit","value":100}]}'></gubb-bar-chart>
+              <gubb-property-grid id="properties" model='{"items":[{"key":"version","name":"Version","value":"1.2","isReadOnly":true}]}'></gubb-property-grid>
+              <gubb-rich-text-view id="rich" model='{"runs":[{"text":"Default style","foreground":null,"fontSize":null},{"text":"Sized","foreground":"#205080","fontSize":18}]}'></gubb-rich-text-view>
+              <gubb-status-bar id="status" model='{"panels":[{"text":"Ready","width":72},{"text":"Fills remaining width","width":null}]}'></gubb-status-bar>
             </div>
             """;
         var (_, saved, reopened) = DesignerModelRoundTrip(source);
 
-        Assert.That(saved, Does.Contain("data-gubb-barchart-model=\"{&quot;maximum&quot;:100,&quot;bars&quot;:[{&quot;label&quot;:&quot;At limit&quot;,&quot;value&quot;:100}]}\""));
-        Assert.That(saved, Does.Contain("data-gubb-propertygrid-model=\"{&quot;items&quot;:[{&quot;key&quot;:&quot;version&quot;,&quot;name&quot;:&quot;Version&quot;,&quot;value&quot;:&quot;1.2&quot;,&quot;isReadOnly&quot;:true}]}\""));
+        Assert.That(saved, Does.Contain("model=\"{&quot;maximum&quot;:100,&quot;bars&quot;:[{&quot;label&quot;:&quot;At limit&quot;,&quot;value&quot;:100}]}\""));
+        Assert.That(saved, Does.Contain("model=\"{&quot;items&quot;:[{&quot;key&quot;:&quot;version&quot;,&quot;name&quot;:&quot;Version&quot;,&quot;value&quot;:&quot;1.2&quot;,&quot;isReadOnly&quot;:true}]}\""));
         Assert.That(saved, Does.Contain("&quot;foreground&quot;:null,&quot;fontSize&quot;:null"));
         Assert.That(saved, Does.Contain("&quot;text&quot;:&quot;Fills remaining width&quot;,&quot;width&quot;:null"));
 
@@ -2400,7 +2808,7 @@ public sealed class DesignerManagedConformanceTests
                 Program.HtmlSourceWriter.Write(invalidDescription))!;
 
             if (modelIndex == invalidModels.Length - 1)
-                Assert.That(error.Message, Is.EqualTo("A compiled DataGrid requires a nested div, id, one model string, and no content, events or instance boundary."));
+                Assert.That(error.Message, Is.EqualTo("A compiled DataGrid requires a nested gubb-data-grid, id, one model string, and no content, events or instance boundary."));
             else
                 Assert.That(error.Message, Is.EqualTo("The compiled DataGrid model for 'grid' is invalid."));
         }
@@ -2456,7 +2864,7 @@ public sealed class DesignerManagedConformanceTests
     [Test]
     public void ScrollPanel_viewport_inspector_edits_fixed_and_automatic_without_changing_css_height()
     {
-        const string source = "<div><div id=\"panel\" class=\"custom\" data-gubb-scrollpanel=\"true\" style=\"height: 300px\"><div></div></div></div>";
+        const string source = "<div><gubb-scroll-panel id=\"panel\" class=\"custom\" style=\"height: 300px\"><div></div></gubb-scroll-panel></div>";
         CompiledUiDescription original = HtmlUiCompiler.Compile(source);
         int index = IndexOf(original, "panel");
         string fixedSource = DesignerSourceEdits.ApplyIdentitySizeFields(source, original, index,
@@ -2472,25 +2880,25 @@ public sealed class DesignerManagedConformanceTests
             "panel", "custom", string.Empty, "300px", _ => throw new AssertionException("Identity did not change."), "Automatic");
         CompiledUiDescription automatic = HtmlUiCompiler.Compile(automaticSource);
         Assert.That(automatic.Nodes[IndexOf(automatic, "panel")].Properties, Is.Empty);
-        Assert.That(automaticSource, Does.Not.Contain("data-gubb-viewport-height"));
+        Assert.That(automaticSource, Does.Not.Contain("viewport-height"));
         Assert.That(DesignerSourceEdits.InspectorCandidateMatches(fixedDescription, automatic,
             index, automaticSource, "panel", "custom", string.Empty, "300px", "Automatic"), Is.True);
 
-        string horizontalSource = source.Replace("data-gubb-scrollpanel=\"true\"",
-            "data-gubb-scrollpanel=\"true\" data-gubb-viewport-height=\"200\" data-gubb-horizontal-scroll-bar=\"true\"", StringComparison.Ordinal);
+        string horizontalSource = source.Replace("<gubb-scroll-panel",
+            "<gubb-scroll-panel viewport-height=\"200\" horizontal-scroll-bar=\"true\"", StringComparison.Ordinal);
         CompiledUiDescription horizontal = HtmlUiCompiler.Compile(horizontalSource);
         string allocatedSource = DesignerSourceEdits.ApplyIdentitySizeFields(horizontalSource,
             horizontal, IndexOf(horizontal, "panel"), "panel", "custom", string.Empty, "300px",
             _ => throw new AssertionException("Identity did not change."), "Automatic");
-        Assert.That(allocatedSource, Does.Not.Contain("data-gubb-viewport-height"));
+        Assert.That(allocatedSource, Does.Not.Contain("viewport-height"));
         CompiledUiDescription allocatedHorizontal = HtmlUiCompiler.Compile(allocatedSource);
         Assert.That(allocatedHorizontal.Nodes[IndexOf(allocatedHorizontal, "panel")].Properties
             .Select(property => property.Key), Is.EqualTo(new[] { "horizontal-scroll-bar" }));
         Assert.That(Program.HtmlSourceWriter.Write(allocatedHorizontal),
-            Does.Contain("data-gubb-horizontal-scroll-bar=\"true\""));
+            Does.Contain("horizontal-scroll-bar=\"true\""));
 
         string saved = Program.HtmlSourceWriter.Write(fixedDescription);
-        Assert.That(saved, Does.Contain("data-gubb-viewport-height=\"120\""));
+        Assert.That(saved, Does.Contain("viewport-height=\"120\""));
     }
 
     [Test]
@@ -2567,7 +2975,7 @@ public sealed class DesignerManagedConformanceTests
     }
 
     private static string DataGridSource(string json) =>
-        "<div id=\"form\"><div id=\"grid\" data-gubb-datagrid=\"true\" data-gubb-datagrid-model=\"" + WebUtility.HtmlEncode(json) + "\"></div></div>";
+        "<div id=\"form\"><gubb-data-grid id=\"grid\" model=\"" + WebUtility.HtmlEncode(json) + "\"></gubb-data-grid></div>";
 
     private static string DataGridModel(CompiledUiDescription description) =>
         (string)description.Nodes.Single(node => node.Id == "grid").Properties.Single(property => property.Key == "model").Value.Value!;

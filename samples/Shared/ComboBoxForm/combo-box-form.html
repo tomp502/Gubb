@@ -10,15 +10,15 @@
 <div id="app">
   <label id="combo-box-heading">ComboBox picker type-ahead</label>
   <label id="combo-box-instructions">Type a prefix to see matching choices. Use the arrow or Alt+Down to browse the full list.</label>
-  <div id="combo-box-primary" data-gubb-combobox="true" data-gubb-suggestions="true" data-gubb-on-value-changed="selection-changed">
+  <gubb-combo-box id="combo-box-primary" suggestions="true" on-value-changed="selection-changed">
     <option>Alpha</option><option>Alpine</option><option>Amber</option><option>Beta</option><option>Bravo</option>
     <option>Cedar</option><option>Delta</option><option>Echo</option><option>Foxtrot</option><option>Garden</option>
     <option>Harbour</option><option>Island</option><option>Juniper</option><option>Kestrel</option><option>Lemon</option>
     <option>Maple</option><option>North</option><option>Olive</option><option>Pine</option><option>Quartz</option>
     <option>River</option><option>Silver</option><option>Willow</option><option>Zebra</option>
-  </div>
+  </gubb-combo-box>
   <label id="combo-box-selection">Text: ""; SelectedIndex: -1</label>
   <label id="combo-box-dependent-label">Routes refresh when the source choice changes:</label>
-  <div id="combo-box-dependent" data-gubb-combobox="true"><option>Choose a source first</option></div>
+  <gubb-combo-box id="combo-box-dependent"><option>Choose a source first</option></gubb-combo-box>
   <select id="combo-box-dependent-route"><option value="">Choose a source first</option></select>
 </div>

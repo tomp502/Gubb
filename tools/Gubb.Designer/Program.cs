@@ -41,7 +41,7 @@ internal static partial class Program
     private sealed record CssInput(string Identity, string Path);
     private sealed record StartupOptions(string? SourcePath, string? DocumentIdentity, IReadOnlyList<CssInput> CssInputs,
         bool PreserveSource = false, string? WorkbenchProjectPath = null, string? ProjectRoot = null,
-        bool OpenKnownPartialSource = false);
+        bool OpenKnownPartialSource = false, DesignerProject? Project = null);
     private sealed class RunHandlerContext
     {
         internal UiRoot Root { get; set; } = null!;
@@ -148,6 +148,14 @@ internal static partial class Program
     private static StartupOptions ParseStartupOptions(string[] args)
     {
         if (args.Length == 0) return new StartupOptions(null, null, []);
+        if (args.Length == 3 && args[1] == "--project" && File.Exists(args[2]))
+        {
+            string projectPath = Path.GetFullPath(args[2]);
+            DesignerProject project = DesignerProject.ReadAsync(projectPath).GetAwaiter().GetResult();
+            project.RequireForm(args[0]);
+            return new StartupOptions(Path.GetFullPath(args[0]), null, [],
+                ProjectRoot: Path.GetDirectoryName(projectPath), Project: project);
+        }
         if (args.Length == 3 && args[1] == "--project-root" &&
             !string.IsNullOrWhiteSpace(args[0]) && !string.IsNullOrWhiteSpace(args[2]))
             return new StartupOptions(args[0], null, [], ProjectRoot: Path.GetFullPath(args[2]));
@@ -160,7 +168,7 @@ internal static partial class Program
             !string.IsNullOrWhiteSpace(args[1]) && !string.IsNullOrWhiteSpace(args[3]))
             return new StartupOptions(Path.GetFullPath(args[1]), null, [], ProjectRoot: Path.GetFullPath(args[3]),
                 PreserveSource: true, OpenKnownPartialSource: true);
-        const string usage = "Usage: Gubb.Designer [<source.html> [--project-root <directory> | --document-id <logical-id> [--css <logical-id> <physical-file>]...]] | --preserve-source <html-path> [--project-root <directory>] | --preserve-source <html-path> --project-root <directory> --partial-source | --preserve-source <html-path> --document-id <logical-id> [--css <logical-id> <physical-file>]... | --run <compiled.gubb>";
+        const string usage = "Usage: Gubb.Designer [<source.html> [--project <project.csproj> | --project-root <directory> | --document-id <logical-id> [--css <logical-id> <physical-file>]...]] | --preserve-source <html-path> [--project-root <directory>] | --preserve-source <html-path> --project-root <directory> --partial-source | --preserve-source <html-path> --document-id <logical-id> [--css <logical-id> <physical-file>]... | --run <compiled.gubb>";
         bool preserveSource = args[0] == "--preserve-source";
         if (!preserveSource && args.Length == 1) return new StartupOptions(Path.GetFullPath(args[0]), null, []);
         int sourceIndex = preserveSource ? 1 : 0;
@@ -467,8 +475,14 @@ internal static partial class Program
         return CompiledUiCodec.Read(input);
     }
 
+    private static bool RequiresBuiltApp(CompiledUiDescription? description) =>
+        description?.Nodes.Any(node => node.Kind == "component" || node.Properties.Any(property =>
+            property.Key is "item-template-resource" or "component-resource" or "card-resource" or "text-field")) == true;
+
     private static string? UnsupportedRunHandlerMessage(CompiledUiDescription description)
     {
+        if (RequiresBuiltApp(description))
+            return "This preview uses a template or library control. Run the built application to supply its resources and registrations.";
         string? unknown = description.Nodes.SelectMany(node => node.Events)
             .Select(binding => binding.HandlerKey)
             .FirstOrDefault(key => !RunHandlerFactories.ContainsKey(key));
@@ -494,6 +508,7 @@ internal static partial class Program
         private readonly IReadOnlyList<CssInput> _cssInputs;
         private readonly string? _sourceSessionPath;
         private readonly string? _projectRoot;
+        private readonly DesignerProject? _project;
         private readonly bool _preserveSource;
         private readonly string? _knownPartialSourcePath;
         private bool _preserveSourceHasUtf8Bom;
@@ -522,7 +537,7 @@ internal static partial class Program
             PathEquals(_knownPartialSourcePath, _sourcePath);
         private bool IsKnownPartialPath(string path) => _knownPartialSourcePath is not null &&
             PathEquals(_knownPartialSourcePath, path);
-        private bool RequiresSourcePreservingEdits => _hasModelBindings || RelativeCssEditMode || _appliedHtmlPartials.Count != 0;
+        private bool RequiresSourcePreservingEdits => _project is not null || _hasModelBindings || RelativeCssEditMode || _appliedHtmlPartials.Count != 0;
         private bool LinkedPreserveSource => CatalogueMode && PreserveSource;
         private readonly UiRoot _chrome = new();
         private readonly UiElement _toolSurface = new() { Tag = "div" };
@@ -824,7 +839,7 @@ internal static partial class Program
 
         private static ColourField CreateColourField()
         {
-            const string source = "<div id=\"designer-colour-root\"><div id=\"designer-colour-field\" data-gubb-colourfield=\"true\"></div></div>";
+            const string source = "<div id=\"designer-colour-root\"><gubb-colour-field id=\"designer-colour-field\"></gubb-colour-field></div>";
             const string fieldId = "designer-colour-field";
             PreparedUi? prepared = null;
             ColourField? field = null;
@@ -837,7 +852,7 @@ internal static partial class Program
                 field = instance.Find<ColourField>(fieldId)
                     ?? throw new InvalidDataException("The inline Designer ColourField could not be prepared.");
                 if (authoredRootChildren.Length != 1 || !ReferenceEquals(authoredRootChildren[0], field) ||
-                    !ReferenceEquals(field.Parent, instance) || field.Id != fieldId || field.Tag != "div" || field.IsDisposed)
+                    !ReferenceEquals(field.Parent, instance) || field.Id != fieldId || field.Tag != "gubb-colour-field" || field.IsDisposed)
                     throw new InvalidDataException("The inline Designer source must prepare exactly one ordered ColourField under its authored root.");
                 if (!instance.RemoveChild(field))
                     throw new InvalidDataException("The inline Designer ColourField could not be detached from its authored root.");
@@ -879,6 +894,7 @@ internal static partial class Program
             _formFilesScrollBar = new(_formFiles.ScrollViewport);
             _documentIdentity = startup.DocumentIdentity;
             _projectRoot = startup.ProjectRoot;
+            _project = startup.Project;
             _cssInputs = startup.CssInputs;
             _preserveSource = startup.PreserveSource;
             _knownPartialSourcePath = startup.OpenKnownPartialSource && startup.SourcePath is not null
@@ -1433,7 +1449,7 @@ internal static partial class Program
         private void RefreshWorkbenchRunAvailability()
         {
             if (_workbenchProjectPath is null) return;
-            _runButton.IsEnabled = !_promptVisible && !_workbenchPublishInProgress && _workbenchProcess is null && !CatalogueMode && !PreserveSource;
+            _runButton.IsEnabled = !_promptVisible && !_workbenchPublishInProgress && _workbenchProcess is null && !CatalogueMode && !PreserveSource && !RequiresBuiltApp(_description);
         }
 
         private void SetPreserveSourceControls()
@@ -3035,14 +3051,12 @@ internal static partial class Program
             bool relativeCssObserved = false;
             try
             {
-                var result = HtmlUiCompiler.CompileWithRelativeCss(source, path, includeSourceMap: true,
-                    () => relativeCssObserved = true,
-                    resolvedCssDrafts: useCurrentCssDrafts ? _relativeCssSession.GetDirtyDrafts() : null,
-                    projectRoot: _projectRoot,
-                    relativeCssInputsReadOnFailure: relativeCssInputsReadOnFailure,
-                    bindings: plan => bindingPlan = plan);
+                var result = DesignerFormCompiler.Compile(source, path, _projectRoot, _project,
+                    useCurrentCssDrafts ? _relativeCssSession.GetDirtyDrafts() : null,
+                    relativeCssReferenceObserved: () => relativeCssObserved = true,
+                    onFailure: relativeCssInputsReadOnFailure);
                 _relativeCssSourceOnly = relativeCssObserved;
-                return new DesignerCompileResult(result.Description, result.Inputs, result.HtmlPartials, result.PartialNodes, bindingPlan);
+                return new DesignerCompileResult(result.Description, result.Inputs, result.HtmlPartials, result.PartialNodes, result.BindingPlan);
             }
             catch
             {
@@ -3058,11 +3072,8 @@ internal static partial class Program
             var frozenInputs = _relativeCssSession.AppliedInputs.ToDictionary(input => input.Path,
                 input => new RelativeCssDraft(input.Text, input.HasUtf8Bom),
                 OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
-            HtmlBindingPlan? bindingPlan = null;
-            var result = HtmlUiCompiler.CompileWithRelativeCss(source, path, includeSourceMap: true,
-                resolvedCssDrafts: frozenInputs, requireResolvedCssDrafts: true,
-                projectRoot: _projectRoot, bindings: plan => bindingPlan = plan);
-            return new DesignerCompileResult(result.Description, result.Inputs, result.HtmlPartials, result.PartialNodes, bindingPlan);
+            var result = DesignerFormCompiler.Compile(source, path, _projectRoot, _project, frozenInputs, freezeCss: true);
+            return new DesignerCompileResult(result.Description, result.Inputs, result.HtmlPartials, result.PartialNodes, result.BindingPlan);
         }
 
         private CompiledUiDescription CompileEditedHtml(string source, string path) =>
@@ -3101,7 +3112,7 @@ internal static partial class Program
                 cssInputsRead = compileResult.RelativeCssInputs;
                 parsed = compileResult.Description;
                 bool documentEnvelope = DesignerSourceEdits.IsHtmlEnvelope(source);
-                bool willNormalise = !SourceOnly && compileResult.BindingPlan is null && (!RelativeCssEditMode || !sameAppliedPath) &&
+                bool willNormalise = !SourceOnly && _project is null && compileResult.BindingPlan is null && (!RelativeCssEditMode || !sameAppliedPath) &&
                     compileResult.HtmlPartials.Count == 0 && compileResult.RelativeCssInputs.Count == 0 && !documentEnvelope;
                 bool prepareLinkedApplyOnLivePreview = (CatalogueMode || RelativeCssEditMode) && !willNormalise;
                 if (!prepareLinkedApplyOnLivePreview) ValidateWithTemporaryPreview(parsed);
@@ -3913,7 +3924,7 @@ internal static partial class Program
                     out int newIndex, out Dictionary<int, int> sourceIndexMap);
                 if (RequiresSourcePreservingEdits)
                 {
-                    string source = DesignerSourceEdits.InsertSubtree(_source.Text, model, parent, after, normalized, newIndex);
+                    string source = DesignerSourceEdits.InsertSubtree(_source.Text, model, parent, after, normalized, newIndex, project: _project);
                     CommitSourcePreservingEdit(source, CanonicalizeAddedSubtree(normalized, newIndex), newIndex,
                         $"Added {kind} '{normalized.Nodes[newIndex].Id}'.");
                     return;
@@ -3991,7 +4002,7 @@ internal static partial class Program
                 var secondBody = new CompiledNodeDefinition("element", ids[3], "div", inlineStyle: bodyStyles,
                     content: [CompiledContent.Child(rawIndex + 4)]);
                 CompiledNodeDefinition outer = isTabView
-                    ? new CompiledNodeDefinition("tabview", ids[0], "div",
+                    ? new CompiledNodeDefinition("tabview", ids[0], StockControlTags.NameForKind("tabview"),
                         properties:
                         [
                             new("page-titles", CompiledValue.From("[\"Page 1\",\"Page 2\"]")),
@@ -3999,7 +4010,7 @@ internal static partial class Program
                         ],
                         inlineStyle: outerStyles,
                         content: [CompiledContent.Child(rawIndex + 1), CompiledContent.Child(rawIndex + 3)])
-                    : new CompiledNodeDefinition("splitcontainer", ids[0], "div",
+                    : new CompiledNodeDefinition("splitcontainer", ids[0], StockControlTags.NameForKind("splitcontainer"),
                         properties:
                         [
                             new("orientation", CompiledValue.From("left-right")),
@@ -4206,11 +4217,11 @@ internal static partial class Program
                 var child = new CompiledNodeDefinition("label", childId, "label", inlineStyle: labelStyles, content: [CompiledContent.TextRun("Content")]);
                 CompiledNodeDefinition container = kind switch
                 {
-                    "groupbox" => new CompiledNodeDefinition("groupbox", id, "div",
+                    "groupbox" => new CompiledNodeDefinition("groupbox", id, StockControlTags.NameForKind("groupbox"),
                         properties: [new("caption", CompiledValue.From("New group"))], inlineStyle: outerStyles, content: [CompiledContent.Child(rawIndex + 1)]),
-                    "expander" => new CompiledNodeDefinition("expander", id, "div",
+                    "expander" => new CompiledNodeDefinition("expander", id, StockControlTags.NameForKind("expander"),
                         properties: [new("caption", CompiledValue.From("New section")), new("is-expanded", CompiledValue.From(true))], inlineStyle: outerStyles, content: [CompiledContent.Child(rawIndex + 1)]),
-                    _ => new CompiledNodeDefinition("scrollpanel", id, "div",
+                    _ => new CompiledNodeDefinition("scrollpanel", id, StockControlTags.NameForKind("scrollpanel"),
                         properties: [new("viewport-height", CompiledValue.From(200d))], inlineStyle: outerStyles, content: [CompiledContent.Child(rawIndex + 1)])
                 };
                 var nodesWithSubtree = model.Nodes.Concat([container, child]).ToArray();
@@ -4257,45 +4268,45 @@ internal static partial class Program
             var added = kind switch
             {
                 "label" => new CompiledNodeDefinition("label", id, "label", inlineStyle: styles, content: [CompiledContent.TextRun("New label")]),
-                "rating" => new CompiledNodeDefinition("rating", id, "div",
+                "rating" => new CompiledNodeDefinition("rating", id, StockControlTags.NameForKind("rating"),
                     properties: [new("maximum", CompiledValue.From(5)), new("value", CompiledValue.From(0))],
                     inlineStyle: styles),
                 "button" => new CompiledNodeDefinition("button", id, "button", content: [CompiledContent.TextRun("New button")], events: [new("Click", NoopHandler)]),
                 "textbox" => new CompiledNodeDefinition("textbox", id, "input", properties: [new("text", CompiledValue.From(""))], inlineStyle: styles),
                 "slider" => new CompiledNodeDefinition("slider", id, "input", properties: [new("value", CompiledValue.From(50d))], inlineStyle: styles),
-                "rangeslider" => new CompiledNodeDefinition("rangeslider", id, "div", properties:
+                "rangeslider" => new CompiledNodeDefinition("rangeslider", id, StockControlTags.NameForKind("rangeslider"), properties:
                     [new("minimum", CompiledValue.From(0d)), new("maximum", CompiledValue.From(100d)),
                      new("lower-value", CompiledValue.From(20d)), new("upper-value", CompiledValue.From(80d))], inlineStyle: styles),
                 "progress" => new CompiledNodeDefinition("progress", id, "progress", properties: [new("value", CompiledValue.From(0d))], inlineStyle: styles),
                 "checkbox" => new CompiledNodeDefinition("checkbox", id, "input", inlineStyle: styles),
                 "select" => new CompiledNodeDefinition("select", id, "select", properties: [new("options", CompiledValue.From(optionsModel))], inlineStyle: styles),
-                "listbox" => new CompiledNodeDefinition("listbox", id, "ul", properties: [new("model", CompiledValue.From(listBoxModel))], inlineStyle: styles),
-                "treeview" => new CompiledNodeDefinition("treeview", id, "div", properties: [new("model", CompiledValue.From(treeModel))], inlineStyle: styles),
-                "timepicker" => new CompiledNodeDefinition("timepicker", id, "div", properties: [new("selected-time", CompiledValue.From("13:24:05"))], inlineStyle: styles),
-                "colourpicker" => new CompiledNodeDefinition("colourpicker", id, "div", properties: [new("selected-colour", CompiledValue.From(new RgbColor(0x4A, 0x91, 0xCF)))], inlineStyle: styles),
-                "datepicker" => new CompiledNodeDefinition("datepicker", id, "div", properties: [new("selected-date", CompiledValue.From("2026-11-04"))], inlineStyle: styles),
-                "filebrowser" => new CompiledNodeDefinition("filebrowser", id, "div", inlineStyle: styles),
-                "domainupdown" => new CompiledNodeDefinition("domainupdown", id, "div", properties: [new("model", CompiledValue.From(domainModel))], inlineStyle: styles),
-                "barchart" => new CompiledNodeDefinition("barchart", id, "div", properties: [new("model", CompiledValue.From(chartModel))], inlineStyle: styles),
-                "numericupdown" => new CompiledNodeDefinition("numericupdown", id, "div", properties: [
+                "listbox" => new CompiledNodeDefinition("listbox", id, StockControlTags.NameForKind("listbox"), properties: [new("model", CompiledValue.From(listBoxModel))], inlineStyle: styles),
+                "treeview" => new CompiledNodeDefinition("treeview", id, StockControlTags.NameForKind("treeview"), properties: [new("model", CompiledValue.From(treeModel))], inlineStyle: styles),
+                "timepicker" => new CompiledNodeDefinition("timepicker", id, StockControlTags.NameForKind("timepicker"), properties: [new("selected-time", CompiledValue.From("13:24:05"))], inlineStyle: styles),
+                "colourpicker" => new CompiledNodeDefinition("colourpicker", id, StockControlTags.NameForKind("colourpicker"), properties: [new("selected-colour", CompiledValue.From(new RgbColor(0x4A, 0x91, 0xCF)))], inlineStyle: styles),
+                "datepicker" => new CompiledNodeDefinition("datepicker", id, StockControlTags.NameForKind("datepicker"), properties: [new("selected-date", CompiledValue.From("2026-11-04"))], inlineStyle: styles),
+                "filebrowser" => new CompiledNodeDefinition("filebrowser", id, StockControlTags.NameForKind("filebrowser"), inlineStyle: styles),
+                "domainupdown" => new CompiledNodeDefinition("domainupdown", id, StockControlTags.NameForKind("domainupdown"), properties: [new("model", CompiledValue.From(domainModel))], inlineStyle: styles),
+                "barchart" => new CompiledNodeDefinition("barchart", id, StockControlTags.NameForKind("barchart"), properties: [new("model", CompiledValue.From(chartModel))], inlineStyle: styles),
+                "numericupdown" => new CompiledNodeDefinition("numericupdown", id, StockControlTags.NameForKind("numericupdown"), properties: [
                     new("value", CompiledValue.FromDecimal(0m)), new("minimum", CompiledValue.FromDecimal(0m)),
                     new("maximum", CompiledValue.FromDecimal(100m)), new("increment", CompiledValue.FromDecimal(1m))], inlineStyle: styles),
-                "togglebutton" => new CompiledNodeDefinition("togglebutton", id, "button",
+                "togglebutton" => new CompiledNodeDefinition("togglebutton", id, StockControlTags.NameForKind("togglebutton"),
                     properties: [new("is-checked", CompiledValue.From(false))], inlineStyle: styles,
                     content: [CompiledContent.TextRun("New toggle")]),
-                "linklabel" => new CompiledNodeDefinition("linklabel", id, "span",
+                "linklabel" => new CompiledNodeDefinition("linklabel", id, StockControlTags.NameForKind("linklabel"),
                     properties: [new("text", CompiledValue.From("New link"))], inlineStyle: styles,
                     events: [new("Click", NoopHandler)]),
-                "combobox" => new CompiledNodeDefinition("combobox", id, "div",
+                "combobox" => new CompiledNodeDefinition("combobox", id, StockControlTags.NameForKind("combobox"),
                     properties: [new("model", CompiledValue.From(comboBoxModel))], inlineStyle: styles),
-                "listview" => new CompiledNodeDefinition("listview", id, "div", properties: [new("model", CompiledValue.From(listViewModel))], inlineStyle: styles),
-                "colourfield" => new CompiledNodeDefinition("colourfield", id, "div", properties: [new("text", CompiledValue.From("#4A91CF"))], inlineStyle: styles),
+                "listview" => new CompiledNodeDefinition("listview", id, StockControlTags.NameForKind("listview"), properties: [new("model", CompiledValue.From(listViewModel))], inlineStyle: styles),
+                "colourfield" => new CompiledNodeDefinition("colourfield", id, StockControlTags.NameForKind("colourfield"), properties: [new("text", CompiledValue.From("#4A91CF"))], inlineStyle: styles),
                 "textarea" => new CompiledNodeDefinition("textarea", id, "textarea", properties: [new("text", CompiledValue.From("First line\nSecond line"))], inlineStyle: styles),
-                "propertygrid" => new CompiledNodeDefinition("propertygrid", id, "div", properties: [new("model", CompiledValue.From(propertyGridModel))], inlineStyle: styles),
-                "datagrid" => new CompiledNodeDefinition("datagrid", id, "div", properties: [new("model", CompiledValue.From(dataGridModel))], inlineStyle: styles),
-                "richtextview" => new CompiledNodeDefinition("richtextview", id, "div", properties: [new("model", CompiledValue.From(richTextViewModel))], inlineStyle: styles),
-                "statusbar" => new CompiledNodeDefinition("statusbar", id, "footer", properties: [new("model", CompiledValue.From(statusBarModel))], inlineStyle: styles),
-                "calendar" => new CompiledNodeDefinition("calendar", id, "div", properties: [new("model", CompiledValue.From(calendarModel))], inlineStyle: styles),
+                "propertygrid" => new CompiledNodeDefinition("propertygrid", id, StockControlTags.NameForKind("propertygrid"), properties: [new("model", CompiledValue.From(propertyGridModel))], inlineStyle: styles),
+                "datagrid" => new CompiledNodeDefinition("datagrid", id, StockControlTags.NameForKind("datagrid"), properties: [new("model", CompiledValue.From(dataGridModel))], inlineStyle: styles),
+                "richtextview" => new CompiledNodeDefinition("richtextview", id, StockControlTags.NameForKind("richtextview"), properties: [new("model", CompiledValue.From(richTextViewModel))], inlineStyle: styles),
+                "statusbar" => new CompiledNodeDefinition("statusbar", id, StockControlTags.NameForKind("statusbar"), properties: [new("model", CompiledValue.From(statusBarModel))], inlineStyle: styles),
+                "calendar" => new CompiledNodeDefinition("calendar", id, StockControlTags.NameForKind("calendar"), properties: [new("model", CompiledValue.From(calendarModel))], inlineStyle: styles),
                 "image" => new CompiledNodeDefinition("image", id, "img", properties: [new("png-base64", CompiledValue.From(ImageStarterPayload))], inlineStyle: styles),
                 _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, "Unsupported designer palette kind.")
             };
@@ -4343,7 +4354,7 @@ internal static partial class Program
                     new("box-sizing", StyleKeyword.Value, CompiledValue.From("content-box")),
                     new("height", StyleKeyword.Value, CompiledValue.From(LayoutLength.Pixels(30)))],
                 content: [CompiledContent.TextRun(caption)], events: [new("Click", NoopHandler)]);
-            var toolbar = new CompiledNodeDefinition("toolbar", id, "div",
+            var toolbar = new CompiledNodeDefinition("toolbar", id, StockControlTags.NameForKind("toolbar"),
                 inlineStyle: [new("display", StyleKeyword.Value, CompiledValue.From("flex")),
                     new("box-sizing", StyleKeyword.Value, CompiledValue.From("content-box")),
                     new("width", StyleKeyword.Value, CompiledValue.From(LayoutLength.Pixels(280)))],
@@ -4497,9 +4508,9 @@ internal static partial class Program
         private bool AcceptEdit(CompiledUiDescription edited, int selectedIndex, string status,
             IReadOnlyDictionary<int, int>? authoredNodeIndexMap = null)
         {
-            if (_hasModelBindings)
+            if (_project is not null || _hasModelBindings)
             {
-                SetStatus("This edit has no source-span route that preserves model binding declarations.");
+                SetStatus("This edit has no source-span route that preserves project controls and binding declarations.");
                 return false;
             }
             if (PreserveSource)
@@ -5616,7 +5627,7 @@ internal static partial class Program
                 return (null, "Choose a control in Toolbox; Add places it inside the selected container or after the selected sibling.", false);
 
             const string viewportRestriction = "A ScrollViewport already has its one content element; select a content container to add inside it.";
-            int parentIndex = selected;
+            int parentIndex = DesignerFormCompiler.ContentIndex(model, selected);
             int? after = null;
             if (model.Nodes[selected].Kind == "scrollviewport")
             {
@@ -5668,7 +5679,7 @@ internal static partial class Program
                 return;
             }
 
-            int parentIndex = ParentOf(description, selectedIndex);
+            int parentIndex = DesignerFormCompiler.PlacementIndex(description, ParentOf(description, selectedIndex));
             if ((uint)parentIndex >= (uint)description.Nodes.Count)
             {
                 SetStatus("The selected element has no available parent.");
@@ -5704,7 +5715,12 @@ internal static partial class Program
             int? selected = null;
             if (args.Element is { } element && _document is { } document)
                 for (UiElement? current = element; current is not null; current = current.Parent)
-                    if (document.TryGetIndex(current, out int mappedIndex)) { selected = mappedIndex; break; }
+                    if (document.TryGetIndex(current, out int mappedIndex) &&
+                        _description is not null && !DesignerFormCompiler.IsInterior(_description, mappedIndex))
+                    {
+                        selected = mappedIndex;
+                        break;
+                    }
             _selectedNodeIndex = selected;
             if (_description is { } description && selected is int index)
             {
@@ -5766,14 +5782,15 @@ internal static partial class Program
                 else segment = "index:" + siblingIndex.ToString(CultureInfo.InvariantCulture);
 
                 string path = parentPath + "/" + segment;
-                string caption = $"<{definition.Tag ?? definition.Kind}>" + (definition.Id is { } nodeId ? $"  #{nodeId}" :
+                string caption = $"<{DesignerFormCompiler.SourceTag(description, index) ?? definition.Kind}>" + (definition.Id is { } nodeId ? $"  #{nodeId}" :
                     definition.Classes.Count > 0 ? $"  .{string.Join(".", definition.Classes)}" : "");
                 var node = new TreeNode(caption, path) { IsExpanded = expandedPaths.Contains(path) };
                 _outlineNodesByIndex[index] = node;
                 _outlineIndicesByNode[node] = index;
                 int childIndex = 0;
                 Dictionary<string, int>? childIdOccurrences = null;
-                foreach (CompiledContent.Node child in definition.Content.OfType<CompiledContent.Node>())
+                int contentIndex = DesignerFormCompiler.ContentIndex(description, index);
+                foreach (CompiledContent.Node child in description.Nodes[contentIndex].Content.OfType<CompiledContent.Node>())
                 {
                     childIdOccurrences ??= new(StringComparer.Ordinal);
                     node.AddNode(CreateNode(description, child.Index, path, childIndex++, childIdOccurrences));
@@ -5806,8 +5823,8 @@ internal static partial class Program
                 catch (ArgumentException) { }
             }
             _authoredClasses.Text = classes;
-            _inlineWidth.Text = DesignerSourceEdits.InlineDimensionText(node, "width");
-            _inlineHeight.Text = DesignerSourceEdits.InlineDimensionText(node, "height");
+            _inlineWidth.Text = DesignerSourceEdits.InlineDimensionText(_description!, index, "width");
+            _inlineHeight.Text = DesignerSourceEdits.InlineDimensionText(_description!, index, "height");
             bool isScrollPanel = node.Kind == "scrollpanel";
             SetIfChanged(_viewportHeightLabel.LocalStyle, LayoutProperties.Display, isScrollPanel ? LayoutDisplay.Block : LayoutDisplay.None);
             SetIfChanged(_viewportHeight.LocalStyle, LayoutProperties.Display, isScrollPanel ? LayoutDisplay.Block : LayoutDisplay.None);
@@ -5974,6 +5991,7 @@ internal static partial class Program
                 _measuredSize.Text = "Measured preview size: unavailable";
                 _propertyAvailability.Text = SourceOnly ? "Read-only: this preview is source-only." : "Select an element to inspect its properties.";
                 _previewHeading.Text = IsKnownPartialSource ? "Shared partial · preview in the containing form" :
+                    RequiresBuiltApp(_description) ? "Preview · run the built app for templates and library controls" :
                     _hasModelBindings ? "Preview and Run · literal defaults; bindings initialise in built apps" : SourceOnly ? "Preview · source-only" : LinkedPreserveSource ? "Preview · linked preserve-source" : PreserveSource ? "Preview · preserve-source" : "Preview · drop unavailable";
                 _text.Text = ""; _text.IsEnabled = !SourceOnly && !PreserveSource;
                 _valueHeading.Text = "Value";
@@ -6034,7 +6052,8 @@ internal static partial class Program
                 FindButton("Up").IsEnabled = !SourceOnly && !PreserveSource && CanMoveWithoutPartial(_description!, selectedNodeIndex, -1);
                 FindButton("Down").IsEnabled = !SourceOnly && !PreserveSource && CanMoveWithoutPartial(_description!, selectedNodeIndex, 1);
             }
-            _previewHeading.Text = _hasModelBindings ? "Preview and Run · literal defaults; bindings initialise in built apps" :
+            _previewHeading.Text = RequiresBuiltApp(_description) ? "Preview · run the built app for templates and library controls" :
+                    _hasModelBindings ? "Preview and Run · literal defaults; bindings initialise in built apps" :
                 SourceOnly ? "Preview · source-only" : LinkedPreserveSource ? "Preview · linked preserve-source" : PreserveSource ? "Preview · preserve-source" : TryGetSupportedDropRoot(out _, out _)
                     ? "Preview · drop at pointer"
                     : "Preview · drop unavailable";
@@ -6435,7 +6454,8 @@ internal static partial class Program
                 {
                     string source = DesignerSourceEdits.InsertSubtree(_source.Text, model, destination.ParentIndex,
                         destination.Position == PreviewInsertionPosition.After ? destination.ReferenceNodeIndex : null, edited, selectedIndex,
-                        originalBeforeIndex: destination.Position == PreviewInsertionPosition.Before ? destination.ReferenceNodeIndex : null);
+                        originalBeforeIndex: destination.Position == PreviewInsertionPosition.Before ? destination.ReferenceNodeIndex : null,
+                        project: _project);
                     return CommitSourcePreservingEdit(source, CanonicalizeAddedSubtree(edited, selectedIndex), selectedIndex,
                         $"Added {PaletteKinds.First(item => item.Kind == payload.Kind).Caption} by drag and drop.");
                 }
@@ -6756,7 +6776,8 @@ internal static partial class Program
                         ? "Source changed. Apply compiles the exact editor buffer without normalising it."
                         : "Source changed. Apply to update the preview.";
             _previewHeading.Text = IsKnownPartialSource ? "Shared partial · preview in the containing form" :
-                _hasModelBindings ? "Preview and Run · literal defaults; bindings initialise in built apps" :
+                RequiresBuiltApp(_description) ? "Preview · run the built app for templates and library controls" :
+                    _hasModelBindings ? "Preview and Run · literal defaults; bindings initialise in built apps" :
                 SourceOnly ? "Preview · source-only" : LinkedPreserveSource ? "Preview · linked preserve-source" : PreserveSource
                     ? "Preview · preserve-source; source unapplied"
                     : "Preview · source unapplied; drop unavailable";
@@ -7039,7 +7060,7 @@ internal static partial class Program
             ArgumentNullException.ThrowIfNull(fileBrowserFactory);
             return CreatePrepared(description, root => CompiledUiLoader.PrepareHostedForDesignerForRoot(root, description,
                 selectedFactory => UiForm.CreateHostedFileBrowser(selectedFactory ?? fileBrowserFactory),
-                CompiledUiRegistry.CreateDefault(), handlers));
+                DesignerFormCompiler.Registry(description), handlers));
         }
 
         private static ApplicationDocument CreatePrepared(CompiledUiDescription description,
@@ -7090,7 +7111,7 @@ internal static partial class Program
         }
     }
 
-    private static IReadOnlyDictionary<string, EventHandler> InertHandlers(CompiledUiDescription description) =>
+    internal static IReadOnlyDictionary<string, EventHandler> InertHandlers(CompiledUiDescription description) =>
         description.Nodes.SelectMany(node => node.Events).Select(binding => binding.HandlerKey).Distinct(StringComparer.Ordinal)
             .ToDictionary(key => key, static _ => (EventHandler)((_, _) => { }), StringComparer.Ordinal);
 
@@ -7108,7 +7129,8 @@ internal static partial class Program
     }
 
     private static IEnumerable<CompiledNodeDefinition> Selectable(CompiledUiDescription description) =>
-        description.Nodes.Where((node, index) => index == description.RootNodeIndex || node.Kind is "label" or "button" or "splitbutton" or "checkbox" or "radiobutton" or "togglebutton" or "textbox" or "textarea" or "slider" or "rangeslider" or "rating" or "numericupdown" or "image" or "timepicker" or "colourpicker" or "datepicker" or "filebrowser" or "calendar" or "domainupdown" or "barchart" or "propertygrid" or "datagrid" or "richtextview" or "statusbar" or "linklabel" or "progress" or "select" or "tabview" or "treeview" or "listbox" or "listview" or "groupbox" or "expander" or "scrollpanel" or "scrollviewport" or "scrollbar" or "colourfield" or "splitcontainer" or "combobox" or "toolbar" || node.Kind == "element");
+        description.Nodes.Where((node, index) => !DesignerFormCompiler.IsInterior(description, index) &&
+            (index == description.RootNodeIndex || node.Kind is "component" or "label" or "button" or "splitbutton" or "checkbox" or "radiobutton" or "togglebutton" or "textbox" or "textarea" or "slider" or "rangeslider" or "rating" or "numericupdown" or "image" or "timepicker" or "colourpicker" or "datepicker" or "filebrowser" or "calendar" or "domainupdown" or "barchart" or "propertygrid" or "datagrid" or "richtextview" or "statusbar" or "linklabel" or "progress" or "select" or "tabview" or "treeview" or "listbox" or "listview" or "groupbox" or "expander" or "scrollpanel" or "scrollviewport" or "scrollbar" or "colourfield" or "splitcontainer" or "combobox" or "toolbar" || node.Kind == "element"));
 
     private static CompiledNodeDefinition? FirstSelectable(CompiledUiDescription description)
     {
@@ -7427,6 +7449,7 @@ internal static partial class Program
 
         throw new InvalidDataException("Colour must use #RGB, #RGBA, #RRGGBB or #RRGGBBAA.");
     }
+
     private static string FormatColour(RgbColor color) => $"#{color.R:X2}{color.G:X2}{color.B:X2}";
     private static string FormatColour(RgbaColor color) => FormatBackground(color);
     private static string FormatBackground(RgbaColor color) => color.A == byte.MaxValue
@@ -7435,7 +7458,6 @@ internal static partial class Program
 
     internal static class HtmlSourceWriter
     {
-        private sealed record AuthoredButtonAttributes(string? ClickAttribute, bool HasExplicitType, string? TypeValue);
         private sealed record DropDownOption(string RawText, string? Value, bool Selected);
         private sealed record DropDownSourceModel(DropDownOption[] Options, string? SelectionChangedHandlerKey);
         private sealed record ComboBoxModel(string[] Items, string Text, bool SuggestionsEnabled, string? ValueChangedHandlerKey);
@@ -7480,8 +7502,8 @@ internal static partial class Program
             IReadOnlyDictionary<int, int>? authoredNodeIndexMap = null)
         {
             ValidateScrollReferences(description);
-            Dictionary<int, AuthoredButtonAttributes> authoredButtonAttributes = authoredSource is not null && authoredDescription is not null
-                ? ReadAuthoredButtonAttributes(description, authoredDescription, authoredSource, authoredNodeIndexMap)
+            Dictionary<int, string?> authoredButtonTypes = authoredSource is not null && authoredDescription is not null
+                ? ReadAuthoredButtonTypes(description, authoredDescription, authoredSource, authoredNodeIndexMap)
                 : [];
             var output = new StringBuilder();
             if (subtreeRootIndex is int subtreeIndex)
@@ -7538,7 +7560,9 @@ internal static partial class Program
             void WriteNode(int index, int depth, bool inlineContext, string? pageTitle = null)
             {
                 var node = description.Nodes[index];
-                authoredButtonAttributes.TryGetValue(index, out AuthoredButtonAttributes? authoredButton);
+                if (node.Tag is { } name && StockControlTags.TryGet(name, out StockControlTag stock) && stock.Kind != node.Kind)
+                    throw new InvalidDataException($"Node kind '{node.Kind}' cannot be written as '{name}'.");
+
                 if (node.Kind == "toolbar")
                 {
                     WriteToolBar(node, index, depth, inlineContext, pageTitle);
@@ -7643,7 +7667,7 @@ internal static partial class Program
                 }
                 if (node.Kind == "linklabel")
                 {
-                    WriteLinkLabel(node, index, depth, inlineContext, pageTitle, authoredButton);
+                    WriteLinkLabel(node, index, depth, inlineContext, pageTitle);
                     return;
                 }
                 string[]? tabViewTitles = null;
@@ -7931,14 +7955,12 @@ internal static partial class Program
                 if (node.Classes.Count != 0) Attribute("class", string.Join(" ", node.Classes));
                 if (node.Kind == "rating")
                 {
-                    Attribute("data-gubb-rating", "true");
-                    if (hasRatingValue) Attribute("data-gubb-value", ratingValue.ToString(CultureInfo.InvariantCulture));
-                    if (hasRatingMaximum) Attribute("data-gubb-maximum", ratingMaximum.ToString(CultureInfo.InvariantCulture));
+                    if (hasRatingValue) Attribute("value", ratingValue.ToString(CultureInfo.InvariantCulture));
+                    if (hasRatingMaximum) Attribute("maximum", ratingMaximum.ToString(CultureInfo.InvariantCulture));
                 }
                 string? authoredMenuLayout = node.Properties.FirstOrDefault(property => property.Key == "authored-menu-layout")?.Value.Value as string;
                 if (authoredMenuLayout == "bar")
                 {
-                    Attribute("data-gubb-menubar", "true");
                     Attribute("role", "menubar");
                 }
                 else if (authoredMenuLayout == "item") Attribute("role", "none");
@@ -7961,50 +7983,45 @@ internal static partial class Program
                     if (barMetadata.BarLabel is string barLabel) Attribute("aria-label", barLabel);
                     if (barMetadata.BarLabelledBy is string barLabelledBy) Attribute("aria-labelledby", barLabelledBy);
                 }
-                if (node.Kind == "scrollviewport") Attribute("data-gubb-scrollviewport", "true");
                 if (node.Kind == "scrollbar")
                 {
                     string targetId = node.Properties.Single(property => property.Key == "viewport-id").Value.Value as string
                         ?? throw new InvalidDataException("A ScrollBar requires a compiled viewport-id String.");
                     string orientation = node.Properties.Single(property => property.Key == "orientation").Value.Value as string
                         ?? throw new InvalidDataException("A ScrollBar requires a compiled orientation String.");
-                    Attribute("data-gubb-scrollbar", "true");
-                    Attribute("data-gubb-viewport", targetId);
-                    Attribute("data-gubb-orientation", orientation);
+                    Attribute("viewport", targetId);
+                    Attribute("orientation", orientation);
                 }
                 if (node.Kind == "rangeslider")
                 {
                     (int minimum, int maximum, int lower, int upper) = CompiledUiCodec.ReadRangeSliderSelection(node);
-                    Attribute("data-gubb-rangeslider", "true");
-                    Attribute("data-gubb-minimum", minimum.ToString(CultureInfo.InvariantCulture));
-                    Attribute("data-gubb-maximum", maximum.ToString(CultureInfo.InvariantCulture));
-                    Attribute("data-gubb-lower-value", lower.ToString(CultureInfo.InvariantCulture));
-                    Attribute("data-gubb-upper-value", upper.ToString(CultureInfo.InvariantCulture));
+                    Attribute("minimum", minimum.ToString(CultureInfo.InvariantCulture));
+                    Attribute("maximum", maximum.ToString(CultureInfo.InvariantCulture));
+                    Attribute("lower-value", lower.ToString(CultureInfo.InvariantCulture));
+                    Attribute("upper-value", upper.ToString(CultureInfo.InvariantCulture));
                 }
                 if (node.Kind == "tabview")
                 {
-                    Attribute("data-gubb-tabview", "true");
                     if (tabViewSelectedIndex is int selectedIndex)
-                        Attribute("data-gubb-selected-index", selectedIndex.ToString(CultureInfo.InvariantCulture));
+                        Attribute("selected-index", selectedIndex.ToString(CultureInfo.InvariantCulture));
                     if (tabViewShowCloseButtons is bool showCloseButtons)
-                        Attribute("data-gubb-show-close-buttons", showCloseButtons ? "true" : "false");
+                        Attribute("show-close-buttons", showCloseButtons ? "true" : "false");
                     if (tabViewAllowReordering is bool allowReordering)
-                        Attribute("data-gubb-allow-reordering", allowReordering ? "true" : "false");
+                        Attribute("allow-reordering", allowReordering ? "true" : "false");
                 }
                 if (splitContainerMetadata is not null)
                 {
-                    Attribute("data-gubb-splitcontainer", "true");
-                    if (splitContainerMetadata.Orientation is string orientation) Attribute("data-gubb-orientation", orientation);
-                    if (splitContainerMetadata.CollapsedPane is string collapsedPane) Attribute("data-gubb-collapsed-pane", collapsedPane);
-                    if (splitContainerMetadata.PreferredFirstSize is double preferredFirstSize) Attribute("data-gubb-preferred-first-size", Number(preferredFirstSize));
-                    if (splitContainerMetadata.FirstPaneMinimum is double firstPaneMinimum) Attribute("data-gubb-first-pane-minimum", Number(firstPaneMinimum));
-                    if (splitContainerMetadata.SecondPaneMinimum is double secondPaneMinimum) Attribute("data-gubb-second-pane-minimum", Number(secondPaneMinimum));
-                    if (splitContainerMetadata.DividerThickness is double dividerThickness) Attribute("data-gubb-divider-thickness", Number(dividerThickness));
+                    if (splitContainerMetadata.Orientation is string orientation) Attribute("orientation", orientation);
+                    if (splitContainerMetadata.CollapsedPane is string collapsedPane) Attribute("collapsed-pane", collapsedPane);
+                    if (splitContainerMetadata.PreferredFirstSize is double preferredFirstSize) Attribute("preferred-first-size", Number(preferredFirstSize));
+                    if (splitContainerMetadata.FirstPaneMinimum is double firstPaneMinimum) Attribute("first-pane-minimum", Number(firstPaneMinimum));
+                    if (splitContainerMetadata.SecondPaneMinimum is double secondPaneMinimum) Attribute("second-pane-minimum", Number(secondPaneMinimum));
+                    if (splitContainerMetadata.DividerThickness is double dividerThickness) Attribute("divider-thickness", Number(dividerThickness));
                 }
-                if (pageTitle is not null) Attribute("data-gubb-tab-title", pageTitle);
+                if (pageTitle is not null) Attribute("gubb-tab-title", pageTitle);
                 if (hasLabelFor) Attribute("for", labelFor);
-                if ((node.Kind is "label" or "rating" or "rangeslider") && enabledProperties.Length == 1)
-                    Attribute("data-gubb-is-enabled", (bool)enabledProperties[0].Value.Value! ? "true" : "false");
+                if (node.Kind is ("label" or "rating" or "rangeslider") && enabledProperties.Length == 1)
+                    Attribute(node.Kind == "label" ? "gubb-is-enabled" : "is-enabled", (bool)enabledProperties[0].Value.Value! ? "true" : "false");
                 if (tableColumnSpan is int span)
                 {
                     bool tableCell = IsTag(tag, "td") || IsTag(tag, "th");
@@ -8026,22 +8043,22 @@ internal static partial class Program
                     else if (requestedRowSpan != 1)
                         throw new InvalidDataException("A non-default table-row-span can be written only on td or th.");
                 }
-                if (node.IsInstanceBoundary) Attribute("data-gubb-instance", "true");
+                if (node.IsInstanceBoundary) Attribute("gubb-instance", "true");
                 if (autofocusProperties.Length == 1) Attribute("autofocus", "");
                 if (disabled && node.Kind is not ("progress" or "label" or "rating" or "rangeslider")) Attribute("disabled", "");
                 if (node.Kind == "checkbox")
                 {
                     Attribute("type", "checkbox");
                     DesignerSourceEdits.CheckBoxMode mode = DesignerSourceEdits.ReadCheckBoxMode(node);
-                    if (mode.SwitchAppearance) Attribute("data-gubb-appearance", "switch");
-                    if (mode.ThreeState) Attribute("data-gubb-three-state", "true");
-                    if (mode.Indeterminate) Attribute("data-gubb-indeterminate", "true");
+                    if (mode.SwitchAppearance) Attribute("gubb-appearance", "switch");
+                    if (mode.ThreeState) Attribute("gubb-three-state", "true");
+                    if (mode.Indeterminate) Attribute("gubb-indeterminate", "true");
                     else if (checkedState) Attribute("checked", "");
                 }
                 if (readOnly) Attribute("readonly", "");
                 if (tabStop is bool isTabStop)
                 {
-                    if (node.Kind is "rating" or "rangeslider") Attribute("data-gubb-is-tab-stop", isTabStop ? "true" : "false");
+                    if (node.Kind is "rating" or "rangeslider") Attribute("is-tab-stop", isTabStop ? "true" : "false");
                     else Attribute("tabindex", isTabStop ? "0" : "-1");
                 }
                 if (node.Kind == "textbox")
@@ -8052,7 +8069,7 @@ internal static partial class Program
                         string.IsNullOrWhiteSpace(binding.HandlerKey) || !IsRepresentableTextChangedHandlerKey(binding.HandlerKey)))
                         throw new InvalidDataException("A TextBox can be written only with zero or one TextChanged handler whose key is representable in HTML source.");
                     Attribute("type", isPassword ? "password" : "text");
-                    if (node.Events.Count == 1) Attribute("data-gubb-on-text-changed", node.Events[0].HandlerKey);
+                    if (node.Events.Count == 1) Attribute("on-text-changed", node.Events[0].HandlerKey);
                     var property = node.Properties.FirstOrDefault(value => value.Key == "text");
                     string text = "";
                     if (property is not null)
@@ -8103,7 +8120,6 @@ internal static partial class Program
                         throw new InvalidDataException("A SplitButton requires a nested button with an id, a plain-text caption and no TabView page role.");
                     if (node.Events.Count > 1 || (binding is not null && binding.EventKey != "Click"))
                         throw new InvalidDataException($"{(node.Kind == "splitbutton" ? "SplitButton" : "Button")} '{node.Id}' can be written only with zero or one Click handler key.");
-                    if (node.Kind == "splitbutton") Attribute("data-gubb-splitbutton", "true");
                     if (buttonInput && binding is null)
                         throw new InvalidDataException($"Input button '{node.Id}' requires a Click handler key.");
                     if (buttonInput)
@@ -8111,10 +8127,14 @@ internal static partial class Program
                         Attribute("type", "button");
                         Attribute("value", buttonInputCaption);
                     }
-                    else if (IsTag(node.Tag, "button") && (authoredButton is null || authoredButton.HasExplicitType))
-                        Attribute("type", authoredButton?.TypeValue ?? "button");
+                    else if (IsTag(node.Tag, "button"))
+                    {
+                        // Preserve omission and spelling when saving an existing HTML button.
+                        if (!authoredButtonTypes.TryGetValue(index, out string? type)) type = "button";
+                        if (type is not null) Attribute("type", type);
+                    }
                     if (binding is not null)
-                        Attribute(authoredButton?.ClickAttribute ?? "data-gubb-on-click", binding.HandlerKey);
+                        Attribute("on-click", binding.HandlerKey);
                 }
                 if (dropDown?.SelectionChangedHandlerKey is string selectionChangedHandlerKey)
                     EncodedSelectionChangedAttribute(selectionChangedHandlerKey);
@@ -8123,7 +8143,7 @@ internal static partial class Program
                     if (node.Events.Count > 1 || node.Events.Any(binding => binding is null || binding.EventKey != "SelectionChanged" ||
                         string.IsNullOrWhiteSpace(binding.HandlerKey) || !IsRepresentableSelectionChangedHandlerKey(binding.HandlerKey)))
                         throw new InvalidDataException("A RangeSlider can contain only one SelectionChanged event with a representable non-blank handler key.");
-                    if (node.Events.Count == 1) Attribute("data-gubb-on-selection-changed", node.Events[0].HandlerKey);
+                    if (node.Events.Count == 1) Attribute("on-selection-changed", node.Events[0].HandlerKey);
                 }
                 if (inlineStyleOverrideIndex == index)
                 {
@@ -8174,7 +8194,7 @@ internal static partial class Program
                     if (!indeterminate) Attribute("value", progressValue.ToString(CultureInfo.InvariantCulture));
                     Attribute("max", "100");
                     if (enabledProperties.Length == 1)
-                        Attribute("data-gubb-is-enabled", (bool)enabledProperties[0].Value.Value! ? "true" : "false");
+                        Attribute("gubb-is-enabled", (bool)enabledProperties[0].Value.Value! ? "true" : "false");
                     output.Append("></progress>");
                     return;
                 }
@@ -8197,15 +8217,15 @@ internal static partial class Program
                     {
                         if (highlightLanguage.Value.Kind != CompiledValueKind.String || highlightLanguage.Value.Value is not string highlightLanguageValue || highlightLanguageValue is not ("csharp" or "html" or "css"))
                             throw new InvalidDataException("Textarea highlight-language is invalid.");
-                        Attribute("data-gubb-highlight", highlightLanguageValue);
+                        Attribute("highlight", highlightLanguageValue);
                     }
                     if (highlightPalette is not null)
                     {
                         if (highlightPalette.Value.Kind != CompiledValueKind.String || highlightPalette.Value.Value is not string highlightPaletteValue || highlightPaletteValue is not ("theme" or "light" or "dark"))
                             throw new InvalidDataException("Textarea highlight-palette is invalid.");
-                        Attribute("data-gubb-highlight-palette", highlightPaletteValue);
+                        Attribute("highlight-palette", highlightPaletteValue);
                     }
-                    if (node.Events.Count == 1) Attribute("data-gubb-on-text-changed", node.Events[0].HandlerKey);
+                    if (node.Events.Count == 1) Attribute("on-text-changed", node.Events[0].HandlerKey);
                     Attribute("wrap", wordWrap ? "soft" : "off");
                     if (hasPlaceholder) Attribute("placeholder", placeholder);
                     if (maxLength is int textAreaMaxLength) Attribute("maxlength", textAreaMaxLength.ToString(CultureInfo.InvariantCulture));
@@ -8316,7 +8336,7 @@ internal static partial class Program
                             output.Append("<li role=\"separator\"></li>");
                             break;
                         case AuthoredMenuAction action:
-                            output.Append("<li role=\"none\"><button type=\"button\" role=\"menuitem\" data-gubb-command=\"")
+                            output.Append("<li role=\"none\"><button type=\"button\" role=\"menuitem\" gubb-command=\"")
                                 .Append(WebUtility.HtmlEncode(action.CommandKey)).Append("\">")
                                 .Append(WebUtility.HtmlEncode(action.Label)).Append("</button></li>");
                             break;
@@ -8337,7 +8357,7 @@ internal static partial class Program
 
             void WriteToolBar(CompiledNodeDefinition node, int index, int depth, bool inlineContext, string? pageTitle)
             {
-                if (index == description.RootNodeIndex || !string.Equals(node.Tag, "div", StringComparison.Ordinal) ||
+                if (index == description.RootNodeIndex || !IsTag(node.Tag, "div") ||
                     string.IsNullOrWhiteSpace(node.Id) || node.IsInstanceBoundary || pageTitle is not null ||
                     node.Properties.Count > 1 || node.Properties.Any(property => property.Key != "overflow-enabled" ||
                         property.Value is not { Kind: CompiledValueKind.Boolean, Value: bool }) ||
@@ -8353,7 +8373,8 @@ internal static partial class Program
 
                 string indent = new(' ', depth * 2);
                 if (!inlineContext) output.Append(indent);
-                output.Append("<div");
+                string tag = AuthoredTag(node, "div");
+                output.Append('<').Append(tag);
                 Attribute("id", node.Id);
                 if (node.Classes.Count != 0) Attribute("class", string.Join(" ", node.Classes));
                 if (inlineStyleOverrideIndex == index)
@@ -8361,17 +8382,16 @@ internal static partial class Program
                     if (!string.IsNullOrWhiteSpace(inlineStyleOverride)) Attribute("style", inlineStyleOverride);
                 }
                 else if (node.InlineStyle.Count != 0) Attribute("style", string.Join("; ", node.InlineStyle.Select(Declaration)));
-                Attribute("data-gubb-toolbar", "true");
                 if (node.Properties.SingleOrDefault(property => property.Key == "overflow-enabled") is { } overflow)
-                    Attribute("data-gubb-overflow", ((bool)overflow.Value.Value!).ToString().ToLowerInvariant());
+                    Attribute("overflow", ((bool)overflow.Value.Value!).ToString().ToLowerInvariant());
                 output.Append('>');
                 foreach (var child in children) WriteNode(child.Index, depth + 1, inlineContext: true);
-                output.Append("</div>");
+                output.Append("</").Append(tag).Append('>');
             }
 
             void WriteColourField(CompiledNodeDefinition node, int index, int depth, bool inlineContext, string? pageTitle)
             {
-                if (index == description.RootNodeIndex || !string.Equals(node.Tag, "div", StringComparison.Ordinal) || string.IsNullOrWhiteSpace(node.Id) ||
+                if (index == description.RootNodeIndex || !IsTag(node.Tag, "div") || string.IsNullOrWhiteSpace(node.Id) ||
                     node.IsInstanceBoundary || node.Events.Count != 0 || pageTitle is not null || node.Content.Count != 0)
                     throw new InvalidDataException("A ColourField requires a nested div with a non-blank id, no instance boundary, page placement, events or compiled content.");
                 if (node.Properties.Any(property => property is null || property.Key != "text") ||
@@ -8388,7 +8408,8 @@ internal static partial class Program
 
                 string indent = new(' ', depth * 2);
                 if (!inlineContext) output.Append(indent);
-                output.Append("<div");
+                string tag = AuthoredTag(node, "div");
+                output.Append('<').Append(tag);
                 Attribute("id", node.Id);
                 if (node.Classes.Count != 0) Attribute("class", string.Join(" ", node.Classes));
                 if (inlineStyleOverrideIndex == index)
@@ -8396,9 +8417,8 @@ internal static partial class Program
                     if (!string.IsNullOrWhiteSpace(inlineStyleOverride)) Attribute("style", inlineStyleOverride);
                 }
                 else if (node.InlineStyle.Count != 0) Attribute("style", string.Join("; ", node.InlineStyle.Select(Declaration)));
-                Attribute("data-gubb-colourfield", "true");
-                if (text is not null) Attribute("data-gubb-text", text);
-                output.Append("></div>");
+                if (text is not null) Attribute("text", text);
+                output.Append("></").Append(tag).Append('>');
             }
 
             void WriteGroupBox(CompiledNodeDefinition node, int index, int depth, bool inlineContext, string? pageTitle)
@@ -8429,7 +8449,7 @@ internal static partial class Program
                     throw new InvalidDataException("A GroupBox can contain only authored child elements and whitespace text.");
                 string indent = new(' ', depth * 2);
                 if (!inlineContext) output.Append(indent);
-                string tag = fieldset ? "fieldset" : "div";
+                string tag = fieldset ? "fieldset" : AuthoredTag(node, "div");
                 output.Append('<').Append(tag);
                 Attribute("id", node.Id);
                 if (node.Classes.Count != 0) Attribute("class", string.Join(" ", node.Classes));
@@ -8445,7 +8465,6 @@ internal static partial class Program
                 }
                 else
                 {
-                    Attribute("data-gubb-groupbox", "true");
                     if (caption is not null) EncodedGroupBoxCaptionAttribute(caption);
                     output.Append('>');
                 }
@@ -8487,7 +8506,8 @@ internal static partial class Program
                     throw new InvalidDataException("An Expander can contain only authored child elements.");
                 string indent = new(' ', depth * 2);
                 if (!inlineContext) output.Append(indent);
-                output.Append(isDetails ? "<details" : "<div");
+                string tag = isDetails ? "details" : AuthoredTag(node, "div");
+                output.Append('<').Append(tag);
                 Attribute("id", node.Id);
                 if (node.Classes.Count != 0) Attribute("class", string.Join(" ", node.Classes));
                 if (inlineStyleOverrideIndex == index)
@@ -8501,21 +8521,20 @@ internal static partial class Program
                 }
                 else
                 {
-                    Attribute("data-gubb-expander", "true");
                     if (caption is not null) EncodedGroupBoxCaptionAttribute(caption);
-                    if (isExpanded is bool expanded) Attribute("data-gubb-is-expanded", expanded ? "true" : "false");
+                    if (isExpanded is bool expanded) Attribute("is-expanded", expanded ? "true" : "false");
                 }
                 output.Append('>');
                 if (isDetails)
                     output.Append("<summary>").Append(WebUtility.HtmlEncode(caption)).Append("</summary>");
                 foreach (var child in node.Content.OfType<CompiledContent.Node>())
                     WriteNode(child.Index, depth + 1, inlineContext: true);
-                output.Append(isDetails ? "</details>" : "</div>");
+                output.Append("</").Append(tag).Append('>');
             }
 
             void WriteToggleButton(CompiledNodeDefinition node, int index, int depth, bool inlineContext, string? pageTitle)
             {
-                if (index == description.RootNodeIndex || !string.Equals(node.Tag, "button", StringComparison.Ordinal) ||
+                if (index == description.RootNodeIndex || !IsTag(node.Tag, "button") ||
                     string.IsNullOrWhiteSpace(node.Id) || node.IsInstanceBoundary || node.Events.Count != 0 || pageTitle is not null)
                     throw new InvalidDataException("A ToggleButton requires a nested button with a non-blank id, no instance boundary, events, or TabView page role.");
                 if (node.Properties.Any(property => property is null || property.Key is not ("is-checked" or "is-enabled" or "is-tab-stop")) ||
@@ -8540,7 +8559,8 @@ internal static partial class Program
 
                 string indent = new(' ', depth * 2);
                 if (!inlineContext) output.Append(indent);
-                output.Append("<button");
+                string tag = AuthoredTag(node, "button");
+                output.Append('<').Append(tag);
                 Attribute("id", node.Id);
                 if (node.Classes.Count != 0) Attribute("class", string.Join(" ", node.Classes));
                 if (inlineStyleOverrideIndex == index)
@@ -8548,16 +8568,15 @@ internal static partial class Program
                     if (!string.IsNullOrWhiteSpace(inlineStyleOverride)) Attribute("style", inlineStyleOverride);
                 }
                 else if (node.InlineStyle.Count != 0) Attribute("style", string.Join("; ", node.InlineStyle.Select(Declaration)));
-                Attribute("data-gubb-togglebutton", "true");
-                if (isChecked is bool checkedValue) Attribute("data-gubb-is-checked", checkedValue ? "true" : "false");
+                if (isChecked is bool checkedValue) Attribute("is-checked", checkedValue ? "true" : "false");
                 if (isEnabled is false) Attribute("disabled", "");
                 if (isTabStop is bool tabStop) Attribute("tabindex", tabStop ? "0" : "-1");
-                output.Append('>').Append(WebUtility.HtmlEncode(caption)).Append("</button>");
+                output.Append('>').Append(WebUtility.HtmlEncode(caption)).Append("</").Append(tag).Append('>');
             }
 
             void WriteScrollPanel(CompiledNodeDefinition node, int index, int depth, bool inlineContext, string? pageTitle)
             {
-                if (index == description.RootNodeIndex || !string.Equals(node.Tag, "div", StringComparison.Ordinal) || string.IsNullOrWhiteSpace(node.Id) ||
+                if (index == description.RootNodeIndex || !IsTag(node.Tag, "div") || string.IsNullOrWhiteSpace(node.Id) ||
                     node.IsInstanceBoundary || node.Events.Count != 0 || pageTitle is not null)
                     throw new InvalidDataException("A ScrollPanel requires a nested div with a non-blank id, no instance boundary, events or TabView page placement.");
                 (double? height, bool horizontalScrollBar) = CompiledUiCodec.ReadScrollPanelProperties(node);
@@ -8565,7 +8584,8 @@ internal static partial class Program
                     throw new InvalidDataException("A ScrollPanel can contain only authored child elements.");
                 string indent = new(' ', depth * 2);
                 if (!inlineContext) output.Append(indent);
-                output.Append("<div");
+                string tag = AuthoredTag(node, "div");
+                output.Append('<').Append(tag);
                 Attribute("id", node.Id);
                 if (node.Classes.Count != 0) Attribute("class", string.Join(" ", node.Classes));
                 if (inlineStyleOverrideIndex == index)
@@ -8573,21 +8593,19 @@ internal static partial class Program
                     if (!string.IsNullOrWhiteSpace(inlineStyleOverride)) Attribute("style", inlineStyleOverride);
                 }
                 else if (node.InlineStyle.Count != 0) Attribute("style", string.Join("; ", node.InlineStyle.Select(Declaration)));
-                Attribute("data-gubb-scrollpanel", "true");
                 if (height is double fixedViewportHeight)
-                    Attribute("data-gubb-viewport-height", fixedViewportHeight.ToString("R", CultureInfo.InvariantCulture));
+                    Attribute("viewport-height", fixedViewportHeight.ToString("R", CultureInfo.InvariantCulture));
                 if (horizontalScrollBar)
-                    Attribute("data-gubb-horizontal-scroll-bar", "true");
+                    Attribute("horizontal-scroll-bar", "true");
                 output.Append('>');
                 foreach (var child in node.Content.OfType<CompiledContent.Node>())
                     WriteNode(child.Index, depth + 1, inlineContext: true);
-                output.Append("</div>");
+                output.Append("</").Append(tag).Append('>');
             }
 
-            void WriteLinkLabel(CompiledNodeDefinition node, int index, int depth, bool inlineContext, string? pageTitle,
-                AuthoredButtonAttributes? authoredButton)
+            void WriteLinkLabel(CompiledNodeDefinition node, int index, int depth, bool inlineContext, string? pageTitle)
             {
-                if (index == description.RootNodeIndex || node.Tag != "span" || string.IsNullOrWhiteSpace(node.Id) ||
+                if (index == description.RootNodeIndex || !IsTag(node.Tag, "span") || string.IsNullOrWhiteSpace(node.Id) ||
                     node.IsInstanceBoundary || pageTitle is not null || node.Content.Count != 0)
                     throw new InvalidDataException("A LinkLabel requires a nested span with a non-blank id, no instance boundary, no TabView page placement, and no UI content.");
                 if (node.Properties.Count != 1 || node.Properties.Any(property => property is not { Key: "text" }))
@@ -8600,17 +8618,17 @@ internal static partial class Program
 
                 string indent = new(' ', depth * 2);
                 if (!inlineContext) output.Append(indent);
-                output.Append("<span");
+                string tag = AuthoredTag(node, "span");
+                output.Append('<').Append(tag);
                 Attribute("id", node.Id);
                 if (node.Classes.Count != 0) Attribute("class", string.Join(" ", node.Classes));
-                Attribute("data-gubb-linklabel", "true");
-                Attribute(authoredButton?.ClickAttribute ?? "data-gubb-on-click", handler);
+                Attribute("on-click", handler);
                 if (inlineStyleOverrideIndex == index)
                 {
                     if (!string.IsNullOrWhiteSpace(inlineStyleOverride)) Attribute("style", inlineStyleOverride);
                 }
                 else if (node.InlineStyle.Count != 0) Attribute("style", string.Join("; ", node.InlineStyle.Select(Declaration)));
-                output.Append('>').Append(WebUtility.HtmlEncode(text)).Append("</span>");
+                output.Append('>').Append(WebUtility.HtmlEncode(text)).Append("</").Append(tag).Append('>');
             }
 
             void WriteTreeView(CompiledNodeDefinition node, int index, int depth, bool inlineContext)
@@ -8633,7 +8651,8 @@ internal static partial class Program
                 TreeViewModel model = ParseTreeViewModel(json);
                 string indent = new(' ', depth * 2);
                 if (!inlineContext) output.Append(indent);
-                output.Append("<div");
+                string tag = AuthoredTag(node, "div");
+                output.Append('<').Append(tag);
                 Attribute("id", node.Id);
                 if (node.Classes.Count != 0) Attribute("class", string.Join(" ", node.Classes));
                 if (inlineStyleOverrideIndex == index)
@@ -8641,22 +8660,21 @@ internal static partial class Program
                     if (!string.IsNullOrWhiteSpace(inlineStyleOverride)) Attribute("style", inlineStyleOverride);
                 }
                 else if (node.InlineStyle.Count != 0) Attribute("style", string.Join("; ", node.InlineStyle.Select(Declaration)));
-                Attribute("data-gubb-treeview", "true");
-                if (model.Selected is not null) Attribute("data-gubb-selected-node", model.Selected);
+                if (model.Selected is not null) Attribute("selected-node", model.Selected);
                 if (node.Properties.FirstOrDefault(value => value.Key == "is-enabled") is { } isEnabledProperty)
-                    Attribute("data-gubb-is-enabled", (bool)isEnabledProperty.Value.Value! ? "true" : "false");
+                    Attribute("is-enabled", (bool)isEnabledProperty.Value.Value! ? "true" : "false");
                 if (node.Properties.FirstOrDefault(value => value.Key == "is-tab-stop") is { } isTabStopProperty)
-                    Attribute("data-gubb-is-tab-stop", (bool)isTabStopProperty.Value.Value! ? "true" : "false");
+                    Attribute("is-tab-stop", (bool)isTabStopProperty.Value.Value! ? "true" : "false");
                 output.Append('>');
                 foreach (TreeViewNode entry in model.Nodes) WriteEntry(entry, depth + 1);
-                output.Append("</div>");
+                output.Append("</").Append(tag).Append('>');
 
                 void WriteEntry(TreeViewNode entry, int entryDepth)
                 {
                     output.AppendLine();
-                    output.Append(' ', entryDepth * 2).Append("<div data-gubb-tree-node=\"").Append(WebUtility.HtmlEncode(entry.Key))
-                        .Append("\" data-gubb-text=\"").Append(WebUtility.HtmlEncode(entry.Text)).Append('"');
-                    if (entry.Expanded) output.Append(" data-gubb-expanded=\"true\"");
+                    output.Append(' ', entryDepth * 2).Append("<div gubb-tree-node=\"").Append(WebUtility.HtmlEncode(entry.Key))
+                        .Append("\" gubb-text=\"").Append(WebUtility.HtmlEncode(entry.Text)).Append('"');
+                    if (entry.Expanded) output.Append(" gubb-expanded=\"true\"");
                     output.Append('>');
                     foreach (TreeViewNode child in entry.Children) WriteEntry(child, entryDepth + 1);
                     if (entry.Children.Length != 0) output.AppendLine().Append(' ', entryDepth * 2);
@@ -8700,7 +8718,8 @@ internal static partial class Program
                     throw new InvalidDataException("A ListBox with an item template must have an empty model.");
                 string indent = new(' ', depth * 2);
                 if (!inlineContext) output.Append(indent);
-                output.Append("<ul");
+                string tag = AuthoredTag(node, "ul");
+                output.Append('<').Append(tag);
                 Attribute("id", node.Id);
                 if (node.Classes.Count != 0) Attribute("class", string.Join(" ", node.Classes));
                 if (inlineStyleOverrideIndex == index)
@@ -8708,18 +8727,17 @@ internal static partial class Program
                     if (!string.IsNullOrWhiteSpace(inlineStyleOverride)) Attribute("style", inlineStyleOverride);
                 }
                 else if (node.InlineStyle.Count != 0) Attribute("style", string.Join("; ", node.InlineStyle.Select(Declaration)));
-                Attribute("data-gubb-listbox", "true");
                 if (templateProperties.Length == 1)
                 {
-                    Attribute("data-gubb-item-template", (string)templateProperties[0].Value.Value!);
-                    Attribute("data-gubb-item-text", (string)textProperties[0].Value.Value!);
+                    Attribute("item-template", (string)templateProperties[0].Value.Value!);
+                    Attribute("item-text", (string)textProperties[0].Value.Value!);
                 }
                 if (model.SelectedIndex is int selectedIndex)
-                    Attribute("data-gubb-selected-index", selectedIndex.ToString(CultureInfo.InvariantCulture));
+                    Attribute("selected-index", selectedIndex.ToString(CultureInfo.InvariantCulture));
                 if (node.Properties.FirstOrDefault(property => property.Key == "is-enabled") is { } isEnabledProperty)
-                    Attribute("data-gubb-is-enabled", (bool)isEnabledProperty.Value.Value! ? "true" : "false");
+                    Attribute("is-enabled", (bool)isEnabledProperty.Value.Value! ? "true" : "false");
                 if (node.Properties.FirstOrDefault(property => property.Key == "is-tab-stop") is { } isTabStopProperty)
-                    Attribute("data-gubb-is-tab-stop", (bool)isTabStopProperty.Value.Value! ? "true" : "false");
+                    Attribute("is-tab-stop", (bool)isTabStopProperty.Value.Value! ? "true" : "false");
                 output.Append('>');
                 foreach (string item in model.Items)
                 {
@@ -8727,14 +8745,14 @@ internal static partial class Program
                     output.Append(' ', (depth + 1) * 2).Append("<li>").Append(WebUtility.HtmlEncode(item)).Append("</li>");
                 }
                 if (model.Items.Length != 0) output.AppendLine().Append(indent);
-                output.Append("</ul>");
+                output.Append("</").Append(tag).Append('>');
             }
 
             void WriteModelLeaf(CompiledNodeDefinition node, int index, int depth, bool inlineContext, string? pageTitle)
             {
                 bool domain = node.Kind == "domainupdown";
                 string kindName = domain ? "DomainUpDown" : "BarChart";
-                if (index == description.RootNodeIndex || node.Tag != "div" || string.IsNullOrWhiteSpace(node.Id) || node.IsInstanceBoundary ||
+                if (index == description.RootNodeIndex || !IsTag(node.Tag, "div") || string.IsNullOrWhiteSpace(node.Id) || node.IsInstanceBoundary ||
                     node.Content.Count != 0 || node.Events.Count != 0 || pageTitle is not null || node.Properties.Count != 1 ||
                     node.Properties[0] is not { Key: "model", Value: { Kind: CompiledValueKind.String, Value: string json } } || !IsWellFormedUtf16(json) || Encoding.UTF8.GetByteCount(json) > 1024 * 1024)
                     throw new InvalidDataException($"A compiled {kindName} requires a nested div, id, one model string, and no content, events or instance boundary.");
@@ -8750,22 +8768,23 @@ internal static partial class Program
                 if (Encoding.UTF8.GetByteCount(canonical) > 1024 * 1024) throw new InvalidDataException($"{kindName} model for '{node.Id}' exceeds the compiled String byte limit.");
                 string indent = new(' ', depth * 2);
                 if (!inlineContext) output.Append(indent);
-                output.Append("<div");
+                string tag = AuthoredTag(node, "div");
+                output.Append('<').Append(tag);
                 Attribute("id", node.Id);
                 if (node.Classes.Count != 0) Attribute("class", string.Join(" ", node.Classes));
                 WritePickerStyle(node, index);
-                Attribute(domain ? "data-gubb-domainupdown" : "data-gubb-barchart", "true");
-                EncodedAttribute(domain ? "data-gubb-domainupdown-model" : "data-gubb-barchart-model", canonical);
-                output.Append("></div>");
+                EncodedAttribute("model", canonical);
+                output.Append("></").Append(tag).Append('>');
             }
 
             void WriteDataStatusLeaf(CompiledNodeDefinition node, int index, int depth, bool inlineContext, string? pageTitle)
             {
                 bool propertyGrid = node.Kind == "propertygrid", dataGrid = node.Kind == "datagrid", richText = node.Kind == "richtextview";
                 string kindName = propertyGrid ? "PropertyGrid" : dataGrid ? "DataGrid" : richText ? "RichTextView" : "StatusBar";
-                string marker = propertyGrid ? "data-gubb-propertygrid" : dataGrid ? "data-gubb-datagrid" : richText ? "data-gubb-richtextview" : "data-gubb-statusbar";
-                string tag = node.Kind == "statusbar" ? "footer" : "div";
-                if (index == description.RootNodeIndex || node.Tag != tag || string.IsNullOrWhiteSpace(node.Id) || node.IsInstanceBoundary ||
+
+                string hostTag = node.Kind == "statusbar" ? "footer" : "div";
+                string tag = AuthoredTag(node, hostTag);
+                if (index == description.RootNodeIndex || !IsTag(node.Tag, hostTag) || string.IsNullOrWhiteSpace(node.Id) || node.IsInstanceBoundary ||
                     node.Content.Count != 0 || node.Events.Count != 0 || pageTitle is not null || node.Properties.Count != 1 ||
                     node.Properties[0] is not { Key: "model", Value: { Kind: CompiledValueKind.String, Value: string json } } ||
                     !IsWellFormedUtf16(json) || Encoding.UTF8.GetByteCount(json) > 1024 * 1024)
@@ -8786,8 +8805,8 @@ internal static partial class Program
                         if (!string.IsNullOrWhiteSpace(inlineStyleOverride)) Attribute("style", inlineStyleOverride);
                     }
                     else if (node.InlineStyle.Count != 0) Attribute("style", string.Join("; ", node.InlineStyle.Select(Declaration)));
-                    Attribute(marker, "true");
-                    EncodedAttribute(marker + "-model", canonical);
+
+                    EncodedAttribute("model", canonical);
                     output.Append("></").Append(tag).Append('>');
                 }
                 string canonical;
@@ -8812,7 +8831,7 @@ internal static partial class Program
 
             void WriteListView(CompiledNodeDefinition node, int index, int depth, bool inlineContext, string? pageTitle)
             {
-                if (index == description.RootNodeIndex || node.Tag != "div" || string.IsNullOrWhiteSpace(node.Id) ||
+                if (index == description.RootNodeIndex || !IsTag(node.Tag, "div") || string.IsNullOrWhiteSpace(node.Id) ||
                     node.IsInstanceBoundary || node.Content.Count != 0 || node.Events.Count != 0 || pageTitle is not null)
                     throw new InvalidDataException("A ListView requires a nested div with a non-blank id, no instance boundary, content, events or TabView page marker.");
                 if (node.Properties.Any(property => property is not { Key: "model" } and not
@@ -8832,7 +8851,8 @@ internal static partial class Program
                     throw new InvalidDataException("ListView model exceeds the compiled String byte limit.");
                 string indent = new(' ', depth * 2);
                 if (!inlineContext) output.Append(indent);
-                output.Append("<div");
+                string tag = AuthoredTag(node, "div");
+                output.Append('<').Append(tag);
                 Attribute("id", node.Id);
                 if (node.Classes.Count != 0) Attribute("class", string.Join(" ", node.Classes));
                 if (inlineStyleOverrideIndex == index)
@@ -8840,13 +8860,12 @@ internal static partial class Program
                     if (!string.IsNullOrWhiteSpace(inlineStyleOverride)) Attribute("style", inlineStyleOverride);
                 }
                 else if (node.InlineStyle.Count != 0) Attribute("style", string.Join("; ", node.InlineStyle.Select(Declaration)));
-                Attribute("data-gubb-listview", "true");
-                EncodedAttribute("data-gubb-listview-model", canonicalModel);
+                EncodedAttribute("model", canonicalModel);
                 if (node.Properties.FirstOrDefault(property => property.Key == "is-enabled")?.Value.Value is bool isEnabled)
-                    Attribute("data-gubb-is-enabled", isEnabled ? "true" : "false");
+                    Attribute("is-enabled", isEnabled ? "true" : "false");
                 if (node.Properties.FirstOrDefault(property => property.Key == "is-tab-stop")?.Value.Value is bool isTabStop)
-                    Attribute("data-gubb-is-tab-stop", isTabStop ? "true" : "false");
-                output.Append("></div>");
+                    Attribute("is-tab-stop", isTabStop ? "true" : "false");
+                output.Append("></").Append(tag).Append('>');
             }
 
             static ListViewModel ParseListViewModel(string json)
@@ -8975,7 +8994,8 @@ internal static partial class Program
             {
                 string indent = new(' ', depth * 2);
                 if (!inlineContext) output.Append(indent);
-                output.Append("<div");
+                string tag = AuthoredTag(node, "div");
+                output.Append('<').Append(tag);
                 Attribute("id", node.Id);
                 if (node.Classes.Count != 0) Attribute("class", string.Join(" ", node.Classes));
                 if (inlineStyleOverrideIndex == index)
@@ -8983,14 +9003,13 @@ internal static partial class Program
                     if (!string.IsNullOrWhiteSpace(inlineStyleOverride)) Attribute("style", inlineStyleOverride);
                 }
                 else if (node.InlineStyle.Count != 0) Attribute("style", string.Join("; ", node.InlineStyle.Select(Declaration)));
-                Attribute("data-gubb-combobox", "true");
-                Attribute("data-gubb-text", model.Text);
-                if (model.SuggestionsEnabled) Attribute("data-gubb-suggestions", "true");
+                Attribute("text", model.Text);
+                if (model.SuggestionsEnabled) Attribute("suggestions", "true");
                 if (model.ValueChangedHandlerKey is string handlerKey) EncodedValueChangedAttribute(handlerKey);
                 output.Append('>');
                 foreach (string item in model.Items)
                     output.Append("<option>").Append(WebUtility.HtmlEncode(item)).Append("</option>");
-                output.Append("</div>");
+                output.Append("</").Append(tag).Append('>');
             }
 
             static ComboBoxModel ParseComboBoxModel(CompiledNodeDefinition node, int index, CompiledUiDescription description)
@@ -9059,7 +9078,8 @@ internal static partial class Program
                 }
                 string indent = new(' ', depth * 2);
                 if (!inlineContext) output.Append(indent);
-                output.Append("<div");
+                string tag = AuthoredTag(node, "div");
+                output.Append('<').Append(tag);
                 Attribute("id", node.Id);
                 if (node.Classes.Count != 0) Attribute("class", string.Join(" ", node.Classes));
                 if (inlineStyleOverrideIndex == index)
@@ -9067,15 +9087,14 @@ internal static partial class Program
                     if (!string.IsNullOrWhiteSpace(inlineStyleOverride)) Attribute("style", inlineStyleOverride);
                 }
                 else if (node.InlineStyle.Count != 0) Attribute("style", string.Join("; ", node.InlineStyle.Select(Declaration)));
-                Attribute("data-gubb-numericupdown", "true");
-                Attribute("data-gubb-value", FormatDecimal(value));
-                Attribute("data-gubb-minimum", FormatDecimal(minimum));
-                Attribute("data-gubb-maximum", FormatDecimal(maximum));
-                Attribute("data-gubb-increment", FormatDecimal(increment));
-                if (isEnabled is bool enabled) Attribute("data-gubb-is-enabled", enabled ? "true" : "false");
-                if (isTabStop is bool tabStop) Attribute("data-gubb-is-tab-stop", tabStop ? "true" : "false");
+                Attribute("value", FormatDecimal(value));
+                Attribute("minimum", FormatDecimal(minimum));
+                Attribute("maximum", FormatDecimal(maximum));
+                Attribute("increment", FormatDecimal(increment));
+                if (isEnabled is bool enabled) Attribute("is-enabled", enabled ? "true" : "false");
+                if (isTabStop is bool tabStop) Attribute("is-tab-stop", tabStop ? "true" : "false");
                 if (node.Events.Count == 1) EncodedValueChangedAttribute(node.Events[0].HandlerKey);
-                output.Append("></div>");
+                output.Append("></").Append(tag).Append('>');
             }
 
             void WriteTimePicker(CompiledNodeDefinition node, int index, int depth, bool inlineContext)
@@ -9087,15 +9106,15 @@ internal static partial class Program
 
                 string indent = new(' ', depth * 2);
                 if (!inlineContext) output.Append(indent);
-                output.Append("<div");
+                string tag = AuthoredTag(node, "div");
+                output.Append('<').Append(tag);
                 Attribute("id", node.Id);
                 if (node.Classes.Count != 0) Attribute("class", string.Join(" ", node.Classes));
                 WritePickerStyle(node, index);
-                Attribute("data-gubb-timepicker", "true");
-                Attribute("data-gubb-selected-time", selectedTime.ToString("HH:mm:ss", CultureInfo.InvariantCulture));
-                if (masked) Attribute("data-gubb-picker-mode", "masked");
-                if (precisionAuthored) Attribute("data-gubb-time-precision", precision == TimePickerPrecision.Minutes ? "minutes" : "seconds");
-                output.Append("></div>");
+                Attribute("selected-time", selectedTime.ToString("HH:mm:ss", CultureInfo.InvariantCulture));
+                if (masked) Attribute("picker-mode", "masked");
+                if (precisionAuthored) Attribute("time-precision", precision == TimePickerPrecision.Minutes ? "minutes" : "seconds");
+                output.Append("></").Append(tag).Append('>');
             }
 
             void WriteColourPicker(CompiledNodeDefinition node, int index, int depth, bool inlineContext)
@@ -9106,13 +9125,13 @@ internal static partial class Program
 
                 string indent = new(' ', depth * 2);
                 if (!inlineContext) output.Append(indent);
-                output.Append("<div");
+                string tag = AuthoredTag(node, "div");
+                output.Append('<').Append(tag);
                 Attribute("id", node.Id);
                 if (node.Classes.Count != 0) Attribute("class", string.Join(" ", node.Classes));
                 WritePickerStyle(node, index);
-                Attribute("data-gubb-colourpicker", "true");
-                Attribute("data-gubb-selected-colour", FormatColour(selectedColour));
-                output.Append("></div>");
+                Attribute("selected-colour", FormatColour(selectedColour));
+                output.Append("></").Append(tag).Append('>');
             }
 
             void WriteDatePicker(CompiledNodeDefinition node, int index, int depth, bool inlineContext)
@@ -9125,14 +9144,14 @@ internal static partial class Program
 
                 string indent = new(' ', depth * 2);
                 if (!inlineContext) output.Append(indent);
-                output.Append("<div");
+                string tag = AuthoredTag(node, "div");
+                output.Append('<').Append(tag);
                 Attribute("id", node.Id);
                 if (node.Classes.Count != 0) Attribute("class", string.Join(" ", node.Classes));
                 WritePickerStyle(node, index);
-                Attribute("data-gubb-datepicker", "true");
-                Attribute("data-gubb-selected-date", selectedDate);
-                if (masked) Attribute("data-gubb-picker-mode", "masked");
-                output.Append("></div>");
+                Attribute("selected-date", selectedDate);
+                if (masked) Attribute("picker-mode", "masked");
+                output.Append("></").Append(tag).Append('>');
             }
 
             void WriteRadioButton(CompiledNodeDefinition node, int index, int depth, bool inlineContext)
@@ -9229,13 +9248,13 @@ internal static partial class Program
 
                 string indent = new(' ', depth * 2);
                 if (!inlineContext) output.Append(indent);
-                output.Append("<div");
+                string tag = AuthoredTag(node, "div");
+                output.Append('<').Append(tag);
                 Attribute("id", node.Id);
                 if (node.Classes.Count != 0) Attribute("class", string.Join(" ", node.Classes));
                 WritePickerStyle(node, index);
-                Attribute("data-gubb-calendar", "true");
-                EncodedAttribute("data-gubb-calendar-model", canonical);
-                output.Append("></div>");
+                EncodedAttribute("model", canonical);
+                output.Append("></").Append(tag).Append('>');
             }
 
             void WriteFileBrowser(CompiledNodeDefinition node, int index, int depth, bool inlineContext)
@@ -9249,12 +9268,12 @@ internal static partial class Program
 
                 string indent = new(' ', depth * 2);
                 if (!inlineContext) output.Append(indent);
-                output.Append("<div");
+                string tag = AuthoredTag(node, "div");
+                output.Append('<').Append(tag);
                 Attribute("id", node.Id);
                 if (node.Classes.Count != 0) Attribute("class", string.Join(" ", node.Classes));
                 WritePickerStyle(node, index);
-                Attribute("data-gubb-filebrowser", "true");
-                output.Append("></div>");
+                output.Append("></").Append(tag).Append('>');
             }
 
             void WriteImage(CompiledNodeDefinition node, int index, int depth, bool inlineContext)
@@ -9407,13 +9426,13 @@ internal static partial class Program
                 for (int i = 0; i < description.Nodes.Count; i++)
                 {
                     CompiledNodeDefinition node = description.Nodes[i];
-                    if (node.Kind == "scrollviewport" && (i == description.RootNodeIndex || IsDirectTabViewPage(i) || node.IsInstanceBoundary || node.Tag != "div" || string.IsNullOrWhiteSpace(node.Id) ||
+                    if (node.Kind == "scrollviewport" && (i == description.RootNodeIndex || IsDirectTabViewPage(i) || node.IsInstanceBoundary || !IsTag(node.Tag, "div") || string.IsNullOrWhiteSpace(node.Id) ||
                         node.Properties.Count != 0 || node.Events.Count != 0 || node.Content.Count != 1 || node.Content[0] is not CompiledContent.Node))
                         throw new InvalidDataException("A ScrollViewport requires exactly one authored element child and no properties, events, or instance boundary.");
                     if (node.Kind != "scrollbar") continue;
                     CompiledPropertyValue[] targets = node.Properties.Where(property => property?.Key == "viewport-id").ToArray();
                     CompiledPropertyValue[] orientations = node.Properties.Where(property => property?.Key == "orientation").ToArray();
-                    if (i == description.RootNodeIndex || IsDirectTabViewPage(i) || node.IsInstanceBoundary || node.Tag != "div" || string.IsNullOrWhiteSpace(node.Id) || targets.Length != 1 || orientations.Length != 1 ||
+                    if (i == description.RootNodeIndex || IsDirectTabViewPage(i) || node.IsInstanceBoundary || !IsTag(node.Tag, "div") || string.IsNullOrWhiteSpace(node.Id) || targets.Length != 1 || orientations.Length != 1 ||
                         node.Properties.Count != 2 || node.Events.Count != 0 || node.Content.Count != 0 ||
                         targets[0].Value is not { Kind: CompiledValueKind.String, Value: string targetId } || string.IsNullOrWhiteSpace(targetId) ||
                         targetId.Any(char.IsWhiteSpace) || targetId.StartsWith('#') ||
@@ -9427,17 +9446,26 @@ internal static partial class Program
                     throw new InvalidDataException("The compiled authored tree contains unreachable nodes while validating ScrollBar references.");
             }
 
-            static bool IsTag(string? value, string expected) => string.Equals(value, expected, StringComparison.OrdinalIgnoreCase);
+            static bool IsTag(string? value, string expected) =>
+                string.Equals(StockControlTags.GetFrameworkHostTag(value), expected, StringComparison.OrdinalIgnoreCase);
+
+            static string AuthoredTag(CompiledNodeDefinition node, string hostTag)
+            {
+                if (node.Tag is not string tag || !IsTag(tag, hostTag))
+                    throw new InvalidDataException($"Node kind '{node.Kind}' requires host tag '{hostTag}'.");
+                return tag;
+            }
+
             void Attribute(string name, string? value) => output.Append(' ').Append(name).Append("=\"").Append(WebUtility.HtmlEncode(value ?? "")).Append('"');
             void EncodedAttribute(string name, string value) => output.Append(' ').Append(name).Append("=\"")
                 .Append(WebUtility.HtmlEncode(value).Replace("\n", "&#10;", StringComparison.Ordinal)
                     .Replace("\t", "&#9;", StringComparison.Ordinal)).Append('"');
-            void EncodedSelectionChangedAttribute(string value) => output.Append(" data-gubb-on-selection-changed=\"")
+            void EncodedSelectionChangedAttribute(string value) => output.Append(" on-selection-changed=\"")
                 .Append(WebUtility.HtmlEncode(value).Replace("\n", "&#10;", StringComparison.Ordinal)
                     .Replace("\t", "&#9;", StringComparison.Ordinal).Replace("\f", "&#12;", StringComparison.Ordinal)).Append('"');
             void EncodedRadioGroupAttribute(string value)
             {
-                output.Append(" data-gubb-group=\"");
+                output.Append(" name=\"");
                 int start = 0;
                 for (int index = 0; index < value.Length; index++)
                 {
@@ -9447,21 +9475,20 @@ internal static partial class Program
                 }
                 output.Append(WebUtility.HtmlEncode(value[start..])).Append('"');
             }
-            void EncodedValueChangedAttribute(string value) => output.Append(" data-gubb-on-value-changed=\"")
+            void EncodedValueChangedAttribute(string value) => output.Append(" on-value-changed=\"")
                 .Append(WebUtility.HtmlEncode(value).Replace("\n", "&#10;", StringComparison.Ordinal)
                     .Replace("\t", "&#9;", StringComparison.Ordinal).Replace("\f", "&#12;", StringComparison.Ordinal)).Append('"');
-            void EncodedGroupBoxCaptionAttribute(string value) => output.Append(" data-gubb-caption=\"")
+            void EncodedGroupBoxCaptionAttribute(string value) => output.Append(" caption=\"")
                 .Append(WebUtility.HtmlEncode(value).Replace("\n", "&#10;", StringComparison.Ordinal)
                     .Replace("\t", "&#9;", StringComparison.Ordinal).Replace("\f", "&#12;", StringComparison.Ordinal)).Append('"');
         }
 
-        private static Dictionary<int, AuthoredButtonAttributes> ReadAuthoredButtonAttributes(
+        private static Dictionary<int, string?> ReadAuthoredButtonTypes(
             CompiledUiDescription description, CompiledUiDescription authoredDescription, string source,
             IReadOnlyDictionary<int, int>? authoredNodeIndexMap)
         {
-            IReadOnlyDictionary<int, (string? ClickAttribute, bool HasExplicitType, string? TypeValue)> sourceMetadata =
-                DesignerSourceEdits.ReadButtonSourceAttributes(source, authoredDescription);
-            var result = new Dictionary<int, AuthoredButtonAttributes>();
+            var sourceTypes = DesignerSourceEdits.ReadButtonTypes(source, authoredDescription);
+            var result = new Dictionary<int, string?>();
             IEnumerable<KeyValuePair<int, int>> placements;
             if (authoredNodeIndexMap is not null)
                 placements = authoredNodeIndexMap;
@@ -9481,11 +9508,8 @@ internal static partial class Program
                     (uint)targetIndex >= (uint)description.Nodes.Count || !usedTargetIndexes.Add(targetIndex)) continue;
                 CompiledNodeDefinition sourceNode = authoredDescription.Nodes[sourceIndex];
                 CompiledNodeDefinition targetNode = description.Nodes[targetIndex];
-                if (sourceNode.Kind is not ("button" or "splitbutton" or "linklabel") ||
-                    !SameButtonKindAndTag(sourceNode, targetNode) ||
-                    !sourceMetadata.TryGetValue(sourceIndex, out var metadata)) continue;
-                result[targetIndex] = new AuthoredButtonAttributes(metadata.ClickAttribute,
-                    metadata.HasExplicitType, metadata.TypeValue);
+                if (SameButtonKindAndTag(sourceNode, targetNode) && sourceTypes.TryGetValue(sourceIndex, out string? type))
+                    result[targetIndex] = type;
             }
             return result;
         }

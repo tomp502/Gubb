@@ -47,7 +47,7 @@ public sealed class ComponentDeclarationTests
         GubbComponentDeclaration component = declarations.Resolve("library-control", "html");
         Assert.That(component.Key, Is.EqualTo("tests.library-control"));
         Assert.That(component.TypeName, Is.EqualTo("Gubb.Html.Conformance.LibraryControl"));
-        Assert.That(component.MarkupNames, Has.Member(new ComponentMarkupName("html", "data-gubb-library-control")));
+        Assert.That(component.MarkupNames, Has.Member(new ComponentMarkupName("html", "example-library-control")));
         Assert.That(component.Properties, Has.Member(new GubbBindableProperty("Description", null)));
         Assert.That(component.Properties, Has.Member(new GubbBindableProperty("Caption", "CaptionProperty")));
         Assert.That(component.Properties, Has.Member(new GubbBindableProperty("Value", "ValueProperty")));
@@ -136,7 +136,7 @@ internal sealed class BindingModel(int value) : INotifyPropertyChanged
 }
 
 [GubbComponent("tests.library-control")]
-[GubbMarkupName("html", "data-gubb-library-control")]
+[GubbMarkupName("html", "example-library-control")]
 public partial class LibraryControl : UiElement
 {
     private string _caption = "";

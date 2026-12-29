@@ -10,9 +10,9 @@
       <Panel x:Name="sample-grid" Tag="div" Class="component-grid">
         <Panel x:Name="settings" Tag="section" Class="component-column">
           <Label x:Name="indicator-label" For="indicator" Text="Indicator preference" />
-          <Component x:Name="indicator" Key="example.indicator-button" BindIsOn="IsOn" BindIsOnMode="two-way" />
+          <Component x:Name="indicator" Key="example.indicator-button" BindIsOn="IsOn" />
           <Label x:Name="rating-label" For="rating" Text="Work item rating" />
-          <Component x:Name="rating" Key="example.rating" Class="rating-emphasis" BindScore="Score" BindScoreMode="two-way">
+          <Component x:Name="rating" Key="example.rating" Class="rating-emphasis" BindScore="Score">
             <Parameter Name="maximum" Value="5" />
           </Component>
           <Label For="rating-disabled" Text="Unreviewed" />

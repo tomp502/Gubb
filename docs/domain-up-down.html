@@ -129,8 +129,8 @@
   <pre><code class="language-html">&lt;link rel="stylesheet" href="Form.css"&gt;
 &lt;div class="form"&gt;
   &lt;label id="heading"&gt;Parcel size&lt;/label&gt;
-  &lt;div id="size" data-gubb-domainupdown="true"
-       data-gubb-domainupdown-model='{"items":["Small","Medium","Large"],"selectedIndex":1}'&gt;&lt;/div&gt;
+  &lt;gubb-domain-up-down id="size"
+       model='{"items":["Small","Medium","Large"],"selectedIndex":1}'&gt;&lt;/gubb-domain-up-down&gt;
   &lt;label id="status"&gt;Size: Medium&lt;/label&gt;
 &lt;/div&gt;</code></pre>
   <pre><code class="language-css">.form {
@@ -160,7 +160,7 @@ size.SelectionChanged += (_, _) =&gt;
   <p>See <a href="https://github.com/tomp502/Gubb/blob/main/samples/Shared/DomainChart/domain-chart.html">the sample markup</a> and the <a href="api/Gubb.Controls.DomainUpDown.html">DomainUpDown API reference</a>.</p>
 </section>
     <section aria-labelledby="gallery-source-heading"><h2 id="gallery-source-heading">In the Gallery</h2><p>The DomainUpDown changes one named size at a time.</p><details><summary>View Gallery HTML and C# example</summary><pre><code class="language-html" data-example="domain-up-down.html">&lt;label id=&quot;gallery-domain-label&quot; class=&quot;combined-gallery-caption&quot;&gt;Target&lt;/label&gt;
-&lt;div id=&quot;gallery-domain&quot; data-gubb-domainupdown=&quot;true&quot; data-gubb-domainupdown-model=&#39;{&quot;items&quot;:[&quot;Local&quot;,&quot;Remote&quot;],&quot;selectedIndex&quot;:0}&#39;&gt;&lt;/div&gt;</code></pre><pre><code class="language-csharp" data-example="domain-up-down.usage">internal static void DomainUpDown(GalleryControls controls)
+&lt;gubb-domain-up-down id=&quot;gallery-domain&quot; model=&#39;{&quot;items&quot;:[&quot;Local&quot;,&quot;Remote&quot;],&quot;selectedIndex&quot;:0}&#39;&gt;&lt;/gubb-domain-up-down&gt;</code></pre><pre><code class="language-csharp" data-example="domain-up-down.usage">internal static void DomainUpDown(GalleryControls controls)
 {
     controls.GalleryDomain.SelectedIndex = 0;
 }</code></pre></details><p>The same Gallery control has authoring examples in <a href="https://github.com/tomp502/Gubb/blob/main/samples/Shared/CombinedThemes/DomainUpDown.xaml">DomainUpDown.xaml</a> and the <a href="https://github.com/tomp502/Gubb/blob/main/samples/Shared/CombinedThemes/DomainUpDown.ui">DomainUpDown.ui Qt Designer subset form</a>.</p></section>

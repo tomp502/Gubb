@@ -8,7 +8,10 @@
   </Panel>
   <Panel x:Name="line-slot">
     <DataGrid x:Name="line-grid" BindItems="Lines" BindColumns="Columns" BindSelectedItem="SelectedLine" BindVisible="HasLines" BindIsEnabled="CanChangeLines">
-      <Model>{"columns":[{"header":"Description","width":304},{"header":"Qty","width":82},{"header":"Unit price","width":150},{"header":"Amount","width":214}],"rows":[]}</Model>
+      <Column Header="Description" Width="304" />
+      <Column Header="Qty" Width="82" />
+      <Column Header="Unit price" Width="150" />
+      <Column Header="Amount" Width="214" />
     </DataGrid>
     <Label x:Name="empty-state" BindVisible="IsEmpty" Text="No quote lines yet. Add a line to start this quote." />
   </Panel>

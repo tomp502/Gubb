@@ -125,10 +125,10 @@
 
 <h2>Author a Rating in HTML</h2>
 <p>Place a Rating as a nested <code>div</code> with an ID. The defaults draw five stars; these attributes start at three out of five.</p>
-<pre><code class="language-html">&lt;div id="quality" data-gubb-rating="true"
-     data-gubb-value="3" data-gubb-maximum="5"&gt;&lt;/div&gt;
+<pre><code class="language-html">&lt;gubb-rating id="quality"
+     value="3" maximum="5"&gt;&lt;/gubb-rating&gt;
 &lt;label id="result"&gt;Rating: 3 of 5&lt;/label&gt;</code></pre>
-<p><code>Maximum</code> must be positive. <code>Value</code> is an integer and clamps to zero through the maximum, as it does when assigned in C#. Set the same property through <code>data-gubb-bind-value</code> to use the ordinary typed value binding.</p>
+<p><code>Maximum</code> must be positive. <code>Value</code> is an integer and clamps to zero through the maximum, as it does when assigned in C#. Set the same property through <code>bind-value</code> to use the ordinary typed value binding.</p>
 
 <h2>Build it in C#</h2>
 <p>Add the control to an existing parent. Setting the maximum first makes the value range clear; the initializer also starts at three out of five.</p>
@@ -162,7 +162,7 @@ root.SetStyleSheets([styles]);</code></pre>
 
 
 <p>See <a href="https://github.com/tomp502/Gubb/blob/main/samples/Shared/CombinedThemes/CustomCombined.html">CustomCombined.html</a> and <a href="https://github.com/tomp502/Gubb/blob/main/samples/Shared/CombinedThemesFormSample.cs">CombinedThemesFormSample.cs</a> for the live Gallery example. See the <a href="styling.html">control artwork guide</a> for the shared PNG and SVG loading patterns.</p>
-    <section aria-labelledby="gallery-source-heading"><h2 id="gallery-source-heading">In the Gallery</h2><p>The stock Rating starts at three of five and updates its readout after selection.</p><details><summary>View Gallery HTML, C# construction, event usage and XAML</summary><pre><code class="language-html" data-example="rating.html">&lt;div id=&quot;gallery-rating&quot; data-gubb-rating=&quot;true&quot; data-gubb-value=&quot;3&quot; data-gubb-maximum=&quot;5&quot;&gt;&lt;/div&gt;
+    <section aria-labelledby="gallery-source-heading"><h2 id="gallery-source-heading">In the Gallery</h2><p>The stock Rating starts at three of five and updates its readout after selection.</p><details><summary>View Gallery HTML, C# construction, event usage and XAML</summary><pre><code class="language-html" data-example="rating.html">&lt;gubb-rating id=&quot;gallery-rating&quot; value=&quot;3&quot; maximum=&quot;5&quot;&gt;&lt;/gubb-rating&gt;
 &lt;label id=&quot;gallery-rating-value&quot; class=&quot;combined-gallery-caption&quot;&gt;3 of 5&lt;/label&gt;</code></pre><p><strong>C# construction</strong></p><pre><code class="language-csharp" data-example="rating.cs">var rating = new Rating { Maximum = 5, Value = 3 };</code></pre><p><strong>C# event usage</strong></p><pre><code class="language-csharp" data-example="rating.usage">var rating = controls.GalleryRating;
 
 void UpdateRatingValue(int value) =&gt; controls.GalleryRatingValue.Text = $&quot;{value} of {rating.Maximum}&quot;;

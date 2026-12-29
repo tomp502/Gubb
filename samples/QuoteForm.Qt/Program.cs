@@ -19,7 +19,7 @@ internal sealed class QuoteForm : UiForm
 
     protected override void OnLoad(UiWindow window)
     {
-        Own(QuoteFormBindings.Attach(Instance, viewModel));
+        Own(QuoteFormView.Bind(Instance, viewModel));
         IDisposable? testing = GubbTestHost.ConnectIfRequested(window);
         if (testing is not null) Own(testing);
     }

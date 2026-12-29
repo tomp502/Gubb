@@ -1,0 +1,110 @@
+<ui version="4.0">
+ <class>JobsDesk</class>
+ <widget class="QWidget" name="jobs_root">
+  <property name="gubbModelType" stdset="0"><string>Gubb.JobsDesk.JobsDeskModel</string></property>
+  <property name="gubbClass" stdset="0"><string>jobs-root</string></property>
+  <layout class="QGridLayout" name="layout">
+   <item row="0" column="0">
+    <widget class="QWidget" name="header">
+     <property name="sizePolicy"><sizepolicy hsizetype="Expanding" vsizetype="Expanding"/></property>
+     <widget class="QLabel" name="title">
+      <property name="sizePolicy"><sizepolicy hsizetype="Expanding" vsizetype="Expanding"/></property>
+      <property name="text"><string>New quote</string></property>
+     </widget>
+     <widget class="QWidget" name="customer_row">
+      <property name="sizePolicy"><sizepolicy hsizetype="Expanding" vsizetype="Expanding"/></property>
+      <widget class="QLabel" name="customer_label">
+       <property name="sizePolicy"><sizepolicy hsizetype="Expanding" vsizetype="Expanding"/></property>
+       <property name="text"><string>Customer</string></property>
+       <property name="buddy"><cstring>customer</cstring></property>
+      </widget>
+      <widget class="QComboBox" name="customer">
+       <property name="sizePolicy"><sizepolicy hsizetype="Expanding" vsizetype="Expanding"/></property>
+       <property name="gubbBindItems" stdset="0"><string>Customers</string></property>
+       <property name="gubbOptionText" stdset="0"><string>CustomerName</string></property>
+       <property name="gubbOptionValue" stdset="0"><string>CustomerId</string></property>
+       <property name="gubbBindSelectedValue" stdset="0"><string>CustomerId</string></property>
+       <property name="gubbBindIsEnabled" stdset="0"><string>CanChangeLines</string></property>
+      </widget>
+     </widget>
+    </widget>
+   </item>
+   <item row="1" column="0">
+    <widget class="QWidget" name="line_slot">
+     <property name="sizePolicy"><sizepolicy hsizetype="Expanding" vsizetype="Expanding"/></property>
+     <widget class="QTableWidget" name="line_grid">
+      <property name="sizePolicy"><sizepolicy hsizetype="Expanding" vsizetype="Expanding"/></property>
+      <property name="rowCount"><number>0</number></property>
+      <property name="columnCount"><number>4</number></property>
+      <property name="gubbBindItems" stdset="0"><string>Lines</string></property>
+      <property name="gubbBindColumns" stdset="0"><string>Columns</string></property>
+      <property name="gubbBindSelectedItem" stdset="0"><string>SelectedLine</string></property>
+      <property name="gubbBindVisible" stdset="0"><string>HasLines</string></property>
+      <property name="gubbBindIsEnabled" stdset="0"><string>CanChangeLines</string></property>
+      <property name="gubbColumn1Width" stdset="0"><number>304</number></property>
+      <property name="gubbColumn2Width" stdset="0"><number>82</number></property>
+      <property name="gubbColumn3Width" stdset="0"><number>150</number></property>
+      <property name="gubbColumn4Width" stdset="0"><number>214</number></property>
+      <column><property name="text"><string>Description</string></property></column>
+      <column><property name="text"><string>Qty</string></property></column>
+      <column><property name="text"><string>Unit price</string></property></column>
+      <column><property name="text"><string>Amount</string></property></column>
+     </widget>
+     <widget class="QLabel" name="empty_state">
+      <property name="sizePolicy"><sizepolicy hsizetype="Expanding" vsizetype="Expanding"/></property>
+      <property name="text"><string>No quote lines yet. Add a line to start this quote.</string></property>
+      <property name="gubbBindVisible" stdset="0"><string>IsEmpty</string></property>
+     </widget>
+    </widget>
+   </item>
+   <item row="2" column="0">
+    <widget class="QWidget" name="footer">
+     <property name="sizePolicy"><sizepolicy hsizetype="Expanding" vsizetype="Expanding"/></property>
+     <widget class="QPushButton" name="remove_line">
+      <property name="sizePolicy"><sizepolicy hsizetype="Expanding" vsizetype="Expanding"/></property>
+      <property name="text"><string>Remove selected line</string></property>
+      <property name="gubbBindIsEnabled" stdset="0"><string>CanRemoveLine</string></property>
+      <property name="gubbBindCommand" stdset="0"><string>RemoveLineCommand</string></property>
+     </widget>
+     <widget class="QPushButton" name="add_line">
+      <property name="sizePolicy"><sizepolicy hsizetype="Expanding" vsizetype="Expanding"/></property>
+      <property name="text"><string>Add line</string></property>
+      <property name="gubbBindIsEnabled" stdset="0"><string>CanAddLine</string></property>
+      <property name="gubbBindCommand" stdset="0"><string>AddLineCommand</string></property>
+     </widget>
+     <widget class="QPushButton" name="save_quote">
+      <property name="sizePolicy"><sizepolicy hsizetype="Expanding" vsizetype="Expanding"/></property>
+      <property name="text"><string>Save quote</string></property>
+      <property name="gubbBindIsEnabled" stdset="0"><string>CanChangeLines</string></property>
+      <property name="gubbBindCommand" stdset="0"><string>SaveCommand</string></property>
+     </widget>
+     <widget class="QPushButton" name="open_quote">
+      <property name="sizePolicy"><sizepolicy hsizetype="Expanding" vsizetype="Expanding"/></property>
+      <property name="text"><string>Open quote</string></property>
+      <property name="gubbBindIsEnabled" stdset="0"><string>CanChangeLines</string></property>
+      <property name="gubbBindCommand" stdset="0"><string>OpenCommand</string></property>
+     </widget>
+     <widget class="QWidget" name="total_group">
+      <property name="sizePolicy"><sizepolicy hsizetype="Expanding" vsizetype="Expanding"/></property>
+      <widget class="QLabel" name="total_label">
+       <property name="sizePolicy"><sizepolicy hsizetype="Expanding" vsizetype="Expanding"/></property>
+       <property name="text"><string>Quote total</string></property>
+      </widget>
+      <widget class="QLabel" name="quote_total">
+       <property name="sizePolicy"><sizepolicy hsizetype="Expanding" vsizetype="Expanding"/></property>
+       <property name="text"><string></string></property>
+       <property name="gubbBindText" stdset="0"><string>TotalText</string></property>
+      </widget>
+     </widget>
+    </widget>
+   </item>
+   <item row="3" column="0">
+    <widget class="QLabel" name="status">
+     <property name="sizePolicy"><sizepolicy hsizetype="Expanding" vsizetype="Expanding"/></property>
+     <property name="text"><string></string></property>
+     <property name="gubbClass" stdset="0"><string>status</string></property>
+    </widget>
+   </item>
+  </layout>
+ </widget>
+</ui>

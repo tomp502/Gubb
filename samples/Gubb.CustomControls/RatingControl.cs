@@ -37,7 +37,8 @@ public sealed partial class RatingControl : CustomControl
 
     private static readonly IconImage FilledStar = LoadStar("rating-star.svg");
     private static readonly IconImage EmptyStar = LoadStar("rating-star-outline.svg");
-    private static readonly IReadOnlyList<StyleSheet> StyleSheets = ComponentLibraryStyleSheets.Load(nameof(RatingControl));
+    private static readonly Lazy<IReadOnlyList<StyleSheet>> StyleSheets =
+        new(() => ComponentLibraryStyleSheets.Load(nameof(RatingControl)));
 
     private int _maximum = DefaultMaximum;
     private int _score;
@@ -45,6 +46,7 @@ public sealed partial class RatingControl : CustomControl
 
     public RatingControl()
     {
+        SetComponentStyleSheets(StyleSheets.Value);
         Tag = "div";
         AddClass("rating-control");
         UseCssVariable(FilledColour);
@@ -116,7 +118,7 @@ public sealed partial class RatingControl : CustomControl
     }
 
     /// <summary>Gets the compiled default stylesheet for this component.</summary>
-    public static IReadOnlyList<StyleSheet> DefaultStyleSheets => StyleSheets;
+    public static IReadOnlyList<StyleSheet> DefaultStyleSheets => StyleSheets.Value;
 
     /// <summary>Registers this control for compiled HTML forms.</summary>
     public static CompiledComponentRegistration ComponentRegistration { get; } = new(
@@ -126,7 +128,7 @@ public sealed partial class RatingControl : CustomControl
             ["maximum"] = "5",
             ["score"] = "0"
         },
-        static parameters => new RatingControl(parameters), DefaultStyleSheets);
+        static parameters => new RatingControl(parameters));
 
     protected override CustomContentMeasurement MeasureIntrinsicContent(CustomControlMeasureInput input)
     {

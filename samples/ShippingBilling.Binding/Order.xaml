@@ -1,0 +1,13 @@
+<View xmlns="urn:gubb" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+      x:Name="order" Class="order-card" Css="Order.css" Model="ShippingBilling.Binding.Order">
+  <Panel Tag="header" Class="order-heading">
+    <Label x:Name="name" Class="order-name" BindText="Name" Text="Order" />
+    <Label x:Name="late" Class="late-flag" BindClass.overdue="IsLate" BindVisible="IsLate" Text="Overdue" />
+  </Panel>
+  <Panel x:Name="lines" Class="order-lines" BindItems="Lines" ItemTemplate="Line.gubb" />
+  <Panel Tag="footer" Class="order-total">
+    <Label Text="Order total" />
+    <Label x:Name="total" BindText="TotalText" Text="£10.00" />
+    <Label x:Name="discount" Class="discount-note" BindClass.discount="HasDiscount" BindVisible="HasDiscount" Text="10% discount" />
+  </Panel>
+</View>

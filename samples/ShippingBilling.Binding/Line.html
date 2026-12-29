@@ -1,0 +1,8 @@
+<link rel="stylesheet" href="Line.css">
+<div id="line" class="order-line" gubb-model="ShippingBilling.Binding.OrderLine">
+  <img id="photo" bind-source-path="PhotoPath">
+  <label id="product" for="quantity" bind-text="Product">Tea</label>
+  <input id="quantity" type="number" min="1" max="99" bind-value="Quantity">
+  <label id="amount" bind-text="AmountText">£10.00</label>
+  <button id="remove" bind-command="$parent.RemoveCommand" bind-command-parameter="$item">Remove</button>
+</div>

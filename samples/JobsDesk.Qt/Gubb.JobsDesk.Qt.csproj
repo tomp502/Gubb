@@ -1,0 +1,68 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <Configurations>Debug;Release;LinuxDebug</Configurations>
+    <GubbJobsDeskPlatform Condition="'$(GubbJobsDeskPlatform)' == '' and '$(RuntimeIdentifier)' == 'win-x64'">Win32</GubbJobsDeskPlatform>
+    <GubbJobsDeskPlatform Condition="'$(GubbJobsDeskPlatform)' == '' and '$(RuntimeIdentifier)' == 'linux-x64'">Linux</GubbJobsDeskPlatform>
+    <GubbJobsDeskPlatform Condition="'$(GubbJobsDeskPlatform)' == '' and '$(Configuration)' == 'LinuxDebug'">Linux</GubbJobsDeskPlatform>
+    <GubbJobsDeskPlatform Condition="'$(GubbJobsDeskPlatform)' == '' and '$(OS)' == 'Windows_NT'">Win32</GubbJobsDeskPlatform>
+    <GubbJobsDeskPlatform Condition="'$(GubbJobsDeskPlatform)' == ''">Linux</GubbJobsDeskPlatform>
+    <RuntimeIdentifier Condition="'$(Configuration)' == 'LinuxDebug' and '$(GubbJobsDeskPlatform)' == 'Linux' and '$(RuntimeIdentifier)' == ''">linux-x64</RuntimeIdentifier>
+    <TargetFramework Condition="'$(GubbJobsDeskPlatform)' == 'Win32'">net10.0-windows</TargetFramework>
+    <TargetFramework Condition="'$(GubbJobsDeskPlatform)' == 'Linux'">net10.0</TargetFramework>
+    <RootNamespace>Gubb.JobsDesk</RootNamespace>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <_JobsDeskSheet>obj/$(Configuration)/$(TargetFramework)/jobs-desk.css</_JobsDeskSheet>
+    <GubbQtCompilerPath Condition="'$(GubbPackageVersion)' == ''">$([MSBuild]::NormalizePath('$(MSBuildProjectDirectory)', '../../tools/Gubb.Qt.Compiler/bin/$(Configuration)/net10.0/Gubb.Qt.Compiler.dll'))</GubbQtCompilerPath>
+    <GubbGenerateBindings Condition="'$(GubbPackageVersion)' != ''">true</GubbGenerateBindings>
+    <ManagePackageVersionsCentrally>false</ManagePackageVersionsCentrally>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(GUBB_PACKAGE_FEED)' != ''">
+    <RestoreAdditionalProjectSources>$(RestoreAdditionalProjectSources);$(GUBB_PACKAGE_FEED)</RestoreAdditionalProjectSources>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(TargetFramework)' == 'net10.0-windows'">
+    <OutputType>WinExe</OutputType>
+    <ApplicationManifest Condition="'$(GubbPackageVersion)' == ''">../JobsDesk/app.manifest</ApplicationManifest>
+    <ApplicationManifest Condition="'$(GubbPackageVersion)' != ''">app.manifest</ApplicationManifest>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(TargetFramework)' == 'net10.0'">
+    <OutputType>Exe</OutputType>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(GubbPackageVersion)' != '' and '$(GubbJobsDeskPlatform)' == 'Win32'">
+    <PackageReference Include="Gubb.Windows" Version="[$(GubbPackageVersion)]" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(GubbPackageVersion)' != '' and '$(GubbJobsDeskPlatform)' == 'Linux'">
+    <PackageReference Include="Gubb.Linux" Version="[$(GubbPackageVersion)]" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(GubbPackageVersion)' == ''">
+    <ProjectReference Include="../../src/Gubb/Gubb.csproj" />
+    <ProjectReference Include="../../src/Gubb.Hosting/Gubb.Hosting.csproj" />
+    <ProjectReference Include="../../src/Gubb.Hosting.Desktop.Win32/Gubb.Hosting.Desktop.Win32.csproj" Condition="'$(GubbJobsDeskPlatform)' == 'Win32'" />
+    <ProjectReference Include="../../src/Gubb.Hosting.Desktop.Linux/Gubb.Hosting.Desktop.Linux.csproj" Condition="'$(GubbJobsDeskPlatform)' == 'Linux'" />
+    <ProjectReference Include="../../tools/Gubb.Notifications.Generator/Gubb.Notifications.Generator.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
+    <ProjectReference Include="../../tools/Gubb.Qt.Compiler/Gubb.Qt.Compiler.csproj" ReferenceOutputAssembly="false" Private="false"
+                      GlobalPropertiesToRemove="RuntimeIdentifier;RuntimeIdentifiers;GubbJobsDeskPlatform;GubbPackageVersion" />
+    <GubbStarterForm Include="jobs-desk.ui" StyleSheet="$(_JobsDeskSheet)" OutputFile="jobs-desk.gubb" ResourceName="Gubb.JobsDesk.jobs-desk.gubb"
+                     BindingClass="Gubb.JobsDesk.JobsDeskFormView" ControlsClass="Gubb.JobsDesk.JobsDeskControls" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(GubbPackageVersion)' != ''">
+    <PackageReference Include="Gubb.Qt.Compiler" Version="[$(GubbPackageVersion)]" PrivateAssets="all" />
+    <GubbForm Include="jobs-desk.ui" StyleSheet="jobs-desk.css" OutputFile="jobs-desk.gubb" ResourceName="Gubb.JobsDesk.jobs-desk.gubb"
+              BindingClass="Gubb.JobsDesk.JobsDeskFormView" ControlsClass="Gubb.JobsDesk.JobsDeskControls" />
+  </ItemGroup>
+  <ItemGroup>
+    <GubbFormCompiler Include=".ui" ToolPath="$(GubbQtCompilerPath)" ReportsBuildResult="true" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(GubbPackageVersion)' == ''">
+    <Compile Include="../JobsDesk/Program.cs;../JobsDesk/JobsDeskView.cs;../JobsDesk/QuoteDraft.cs;../JobsDesk/AssemblyInfo.cs" Link="%(Filename)%(Extension)" />
+    <None Include="../JobsDesk/jobs-desk.css" Link="jobs-desk.css" />
+    <UpToDateCheckInput Include="../JobsDesk/jobs-desk.css" />
+  </ItemGroup>
+
+  <!-- Gubb.Build resolves the sheet beside the .ui file, within the project. -->
+  <Target Name="StageJobsDeskStyleSheet" BeforeTargets="CompileStarterForms" Condition="'$(GubbPackageVersion)' == ''">
+    <Copy SourceFiles="../JobsDesk/jobs-desk.css" DestinationFiles="$(_JobsDeskSheet)" SkipUnchangedFiles="true" />
+  </Target>
+  <Import Project="../Shared/Gubb.SourceForms.targets" Condition="'$(GubbPackageVersion)' == ''" />
+  <Import Project="../../tools/Gubb.Qt.Compiler/Gubb.Qt.Compiler.targets" Condition="'$(GubbPackageVersion)' == ''" />
+</Project>

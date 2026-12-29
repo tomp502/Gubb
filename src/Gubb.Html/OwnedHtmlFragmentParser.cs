@@ -1,10 +1,11 @@
 using System.Text;
+using Gubb.Compilation;
 
 namespace Gubb.Html;
 
 /// <summary>Small owned HTML tokenizer and bounded one-root fragment or document-envelope tree builder.</summary>
 internal sealed class OwnedHtmlFragmentParser(string source, Action<int, string> parseError, Action<int, string> fail,
-    bool allowEnvelope = true)
+    bool allowEnvelope = true, bool wrapperDefinition = false)
 {
     enum TokenizerState { Data, TagOpen, EndTagOpen, TagName, BeforeAttributeName, AttributeName, AfterAttributeName, BeforeAttributeValue, AttributeValueDoubleQuoted, AttributeValueSingleQuoted, AttributeValueUnquoted, AfterAttributeValueQuoted, SelfClosingStartTag, MarkupDeclarationOpen, CommentStart, CommentStartDash, Comment, CommentLessThan, CommentLessThanBang, CommentLessThanBangDash, CommentLessThanBangDashDash, CommentEndDash, CommentEnd, CommentEndBang, RawText }
     internal sealed record Result(HtmlUiCompiler.Element? Root, IReadOnlyList<CssCompiler.StyleSource> Styles, bool IsEnvelope);
@@ -360,7 +361,7 @@ internal sealed class OwnedHtmlFragmentParser(string source, Action<int, string>
             if (details.Content.Any(part => part is HtmlUiCompiler.Element ||
                 part is HtmlUiCompiler.TextPart text && !text.Value.All(Space)))
                 FailAt(start, "A <summary> must precede the body of <details>.");
-            if (attrs.Count != 0)
+            if (attrs.Count != 0 && !(wrapperDefinition && attrs.Count == 1 && attrs.ContainsKey("gubb-param")))
                 FailAt(attrs.Values.First().TokenOffset, "A <summary> cannot have attributes.");
         }
         if (name == "legend")
@@ -379,20 +380,31 @@ internal sealed class OwnedHtmlFragmentParser(string source, Action<int, string>
             FailAt(start, $"<{name}> must be a direct child of dl.");
         if (name == "figcaption" && (stack.Count == 0 || stack[^1].Name != "figure"))
             FailAt(start, "<figcaption> must be a direct child of figure.");
+        StockControlTag? stock = null;
+        if (name.StartsWith("gubb-", StringComparison.Ordinal) && name is not ("gubb-column" or "gubb-item-template"))
+        {
+            if (!StockControlTags.TryGet(name, out var control))
+                FailAt(start, $"Unknown reserved Gubb control <{name}>.");
+            stock = control;
+        }
+        string host = stock?.HostTag ?? name;
+
         if (++elementCount > 512) FailAt(start, "The document exceeds 512 elements.");
-        if (stack.Count >= 2 && stack[^1].Name == "p" && IsParagraphContainer(stack[^2].Name) &&
-            name is "p" or "div" or "section" or "article" or "main" or "header" or "footer" or "nav" or "aside" or "h1" or "h2" or "h3" or "h4" or "h5" or "h6" or "hr")
+        if (stack.Count >= 2 && stack[^1].Name == "p" && IsParagraphContainer(stack[^2].StockTag?.HostTag ?? stack[^2].Name) &&
+            host is "p" or "div" or "section" or "article" or "main" or "header" or "footer" or "nav" or "aside" or "h1" or "h2" or "h3" or "h4" or "h5" or "h6" or "hr")
         {
             stack[^1].EndOffset = start;
             stack[^1].EndBoundary = HtmlUiCompiler.EndBoundaryKind.OmittedEndTag;
             stack[^1].EndBoundaryOffset = start;
             stack.RemoveAt(stack.Count - 1);
         }
-        if (name == "button" && stack.Any(item => item.Name == "button")) ErrorAt(start, "A button cannot be nested in a button.");
+        if (host == "button" && stack.Any(item => (item.StockTag?.HostTag ?? item.Name) == "button"))
+            ErrorAt(start, "A button cannot be nested in a button.");
         if (IsHeading(name) && stack.Any(item => IsHeading(item.Name))) ErrorAt(start, "A heading cannot be nested in an open heading.");
         if (root is null)
         {
-            if (name != "div") FailAt(start, "The root element must be div.");
+            if (name != "div" && !(wrapperDefinition && name == "details"))
+                FailAt(start, "The root element must be div.");
             root = new(name, start);
         }
         else if (stack.Count == 0 || rootClosed) FailAt(start, "Only one root div is supported.");
@@ -403,6 +415,7 @@ internal sealed class OwnedHtmlFragmentParser(string source, Action<int, string>
         }
         else if (selfClosing) ErrorAt(start, $"Self-closing syntax is not acknowledged for <{name}>.");
         var element = root is not null && root.Offset == start ? root : new(name, start);
+        element.StockTag = stock;
         if (name == "summary")
             stack[^1].Summary = element; // Keep the header out of the authored body child list, including for Designer edits.
         else if (name == "legend")
@@ -458,7 +471,7 @@ internal sealed class OwnedHtmlFragmentParser(string source, Action<int, string>
         if (source[position] != '>') ErrorAt(position, "Malformed end tag.");
         position++;
         if (name is "input" or "br" or "hr" or "col" or "img" or "link") ErrorAt(start, $"Void element {name} must not have an end tag.");
-        if (stack.Count >= 2 && stack[^1].Name == "p" && IsParagraphContainer(stack[^2].Name) && stack[^2].Name == name)
+        if (stack.Count >= 2 && stack[^1].Name == "p" && IsParagraphContainer(stack[^2].StockTag?.HostTag ?? stack[^2].Name) && stack[^2].Name == name)
         {
             stack[^1].EndOffset = start;
             stack[^1].EndBoundary = HtmlUiCompiler.EndBoundaryKind.OmittedEndTag;

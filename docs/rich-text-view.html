@@ -131,12 +131,12 @@
 &lt;/style&gt;
 &lt;div class="capture-root"&gt;
   &lt;label id="result" class="result"&gt;Ready&lt;/label&gt;
-  &lt;button id="update"&gt;Show changes&lt;/button&gt;&lt;div id="notice" data-gubb-richtextview="true" data-gubb-richtextview-model='{
+  &lt;button id="update"&gt;Show changes&lt;/button&gt;&lt;gubb-rich-text-view id="notice" model='{
     "runs":[
       {"text":"Release notes: ","foreground":"#428ac2","fontSize":14},
       {"text":"Open a project to see its changes.","foreground":"#bd7725","fontSize":18}
     ]
-  }'&gt;&lt;/div&gt;
+  }'&gt;&lt;/gubb-rich-text-view&gt;
 
 &lt;/div&gt;</code></pre>
 
@@ -170,8 +170,8 @@ parent.AddChild(notice);</code></pre>
 
 
 <p>See the <a href="https://github.com/tomp502/Gubb/blob/main/samples/Shared/RichTextViewFormSample.cs">RichTextViewFormSample.cs</a> and <a href="https://github.com/tomp502/Gubb/blob/main/samples/Shared/CombinedThemes/CustomCombined.html">CustomCombined.html</a> examples and the <a href="api/Gubb.Controls.RichTextView.html">RichTextView API</a>.</p>
-    <section aria-labelledby="gallery-source-heading"><h2 id="gallery-source-heading">In the Gallery</h2><p>The RichTextView displays several styled text runs.</p><details><summary>View Gallery HTML and C# example</summary><pre><code class="language-html" data-example="rich-text-view.html">&lt;div id=&quot;gallery-rich-text&quot; data-gubb-richtextview=&quot;true&quot; data-gubb-richtextview-model=&#39;{&quot;runs&quot;:[{&quot;text&quot;:&quot;Release notes: &quot;,&quot;foreground&quot;:&quot;#a8c7fa&quot;,&quot;fontSize&quot;:14},{&quot;text&quot;:&quot;Controls keep their own drawing.&quot;,&quot;foreground&quot;:&quot;#f1c75b&quot;,&quot;fontSize&quot;:18}]}&#39;
-  class=&quot;combined-gallery-richtext&quot;&gt;&lt;/div&gt;</code></pre><pre><code class="language-csharp" data-example="rich-text-view.usage">internal static void RichTextView(GalleryControls controls)
+    <section aria-labelledby="gallery-source-heading"><h2 id="gallery-source-heading">In the Gallery</h2><p>The RichTextView displays several styled text runs.</p><details><summary>View Gallery HTML and C# example</summary><pre><code class="language-html" data-example="rich-text-view.html">&lt;gubb-rich-text-view id=&quot;gallery-rich-text&quot; model=&#39;{&quot;runs&quot;:[{&quot;text&quot;:&quot;Release notes: &quot;,&quot;foreground&quot;:&quot;#a8c7fa&quot;,&quot;fontSize&quot;:14},{&quot;text&quot;:&quot;Controls keep their own drawing.&quot;,&quot;foreground&quot;:&quot;#f1c75b&quot;,&quot;fontSize&quot;:18}]}&#39;
+  class=&quot;combined-gallery-richtext&quot;&gt;&lt;/gubb-rich-text-view&gt;</code></pre><pre><code class="language-csharp" data-example="rich-text-view.usage">internal static void RichTextView(GalleryControls controls)
 {
     var runs = controls.GalleryRichText.Runs;
 }</code></pre></details><p>The same Gallery control has authoring examples in <a href="https://github.com/tomp502/Gubb/blob/main/samples/Shared/CombinedThemes/RichTextView.xaml">RichTextView.xaml</a> and the <a href="https://github.com/tomp502/Gubb/blob/main/samples/Shared/CombinedThemes/RichTextView.ui">RichTextView.ui Qt Designer subset form</a>.</p></section>

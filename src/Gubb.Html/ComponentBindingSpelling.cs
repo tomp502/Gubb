@@ -2,6 +2,10 @@ namespace Gubb.Compilation;
 
 internal static class ComponentBindingSpelling
 {
+    internal static string CanonicalSlot(string slot) => slot == "is-enabled" ? "enabled" : slot;
+
+    internal static bool IsHtmlHostSlot(string slot) => CanonicalSlot(slot) is "enabled" or "visible";
+
     internal static string ToBindingName(string propertyName)
     {
         var result = new System.Text.StringBuilder(propertyName.Length + 8);

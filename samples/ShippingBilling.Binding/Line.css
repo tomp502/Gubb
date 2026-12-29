@@ -1,0 +1,5 @@
+.order-line { display: flex; flex-direction: row; align-items: center; min-width: 0; gap: 8px; }
+#photo { width: 36px; height: 36px; }
+#product { width: 48px; }
+#quantity { width: 64px; min-width: 64px; }
+#amount { width: 72px; text-align: right; }

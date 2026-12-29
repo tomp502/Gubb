@@ -17,36 +17,36 @@
     <button id="tabs-clear-header-override" class="tabs-action">Clear header override</button>
   </div>
   <label id="tabs-theme-state">Gubb Light</label>
-  <div id="tabs-theme-view" data-gubb-tabview="true" data-gubb-selected-index="0" data-gubb-show-close-buttons="true">
-    <div id="tabs-general-preferences" class="tabs-page gubb-surface" data-gubb-instance="true" data-gubb-tab-title="General preferences">
+  <gubb-tab-view id="tabs-theme-view" selected-index="0" show-close-buttons="true">
+    <div id="tabs-general-preferences" class="tabs-page gubb-surface" gubb-instance="true" gubb-tab-title="General preferences">
       <input id="tabs-general-preferences-field" class="tabs-page-field" type="text" value="First page: type here">
       <label id="tabs-general-preferences-state" class="tabs-page-state">First page state is retained while hidden</label>
       <input id="tabs-general-preferences-slider" class="tabs-page-slider" type="range" value="50" min="0" max="100" step="1">
-      <button id="tabs-general-preferences-update" class="tabs-page-update" onclick="update-page">Update First page</button>
+      <button id="tabs-general-preferences-update" class="tabs-page-update" on-click="update-page">Update First page</button>
     </div>
-    <div id="tabs-build-configuration" class="tabs-page gubb-surface" data-gubb-instance="true" data-gubb-tab-title="Build configuration">
+    <div id="tabs-build-configuration" class="tabs-page gubb-surface" gubb-instance="true" gubb-tab-title="Build configuration">
       <input id="tabs-build-configuration-field" class="tabs-page-field" type="text" value="Second page: type here">
       <label id="tabs-build-configuration-state" class="tabs-page-state">Second page state is retained while hidden</label>
       <input id="tabs-build-configuration-slider" class="tabs-page-slider" type="range" value="50" min="0" max="100" step="1">
-      <button id="tabs-build-configuration-update" class="tabs-page-update" onclick="update-page">Update Second page</button>
+      <button id="tabs-build-configuration-update" class="tabs-page-update" on-click="update-page">Update Second page</button>
     </div>
-    <div id="tabs-source-control-history-page" class="tabs-page gubb-surface" data-gubb-instance="true" data-gubb-tab-title="Source control history">
+    <div id="tabs-source-control-history-page" class="tabs-page gubb-surface" gubb-instance="true" gubb-tab-title="Source control history">
       <label id="tabs-source-control-history" class="tabs-information">Recent changes and repository activity.</label>
     </div>
-    <div id="tabs-editor-formatting-page" class="tabs-page gubb-surface" data-gubb-instance="true" data-gubb-tab-title="Editor and formatting">
+    <div id="tabs-editor-formatting-page" class="tabs-page gubb-surface" gubb-instance="true" gubb-tab-title="Editor and formatting">
       <label id="tabs-editor-formatting" class="tabs-information">Editor behaviour and formatting preferences.</label>
     </div>
-    <div id="tabs-keyboard-shortcuts-page" class="tabs-page gubb-surface" data-gubb-instance="true" data-gubb-tab-title="Keyboard shortcuts">
+    <div id="tabs-keyboard-shortcuts-page" class="tabs-page gubb-surface" gubb-instance="true" gubb-tab-title="Keyboard shortcuts">
       <label id="tabs-keyboard-shortcuts" class="tabs-information">Application keyboard shortcuts.</label>
     </div>
-    <div id="tabs-application-appearance-page" class="tabs-page gubb-surface" data-gubb-instance="true" data-gubb-tab-title="Application appearance">
+    <div id="tabs-application-appearance-page" class="tabs-page gubb-surface" gubb-instance="true" gubb-tab-title="Application appearance">
       <label id="tabs-application-appearance" class="tabs-information">Colours, themes, and display preferences.</label>
     </div>
-    <div id="tabs-files-and-directories-page" class="tabs-page gubb-surface" data-gubb-instance="true" data-gubb-tab-title="Files and directories">
+    <div id="tabs-files-and-directories-page" class="tabs-page gubb-surface" gubb-instance="true" gubb-tab-title="Files and directories">
       <label id="tabs-files-and-directories" class="tabs-information">Default folders and file handling.</label>
     </div>
-    <div id="tabs-diagnostics-and-logging-page" class="tabs-page gubb-surface" data-gubb-instance="true" data-gubb-tab-title="Diagnostics and logging">
+    <div id="tabs-diagnostics-and-logging-page" class="tabs-page gubb-surface" gubb-instance="true" gubb-tab-title="Diagnostics and logging">
       <label id="tabs-diagnostics-and-logging" class="tabs-information">Diagnostic output and logging preferences.</label>
     </div>
-  </div>
+  </gubb-tab-view>
 </div>

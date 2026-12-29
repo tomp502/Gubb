@@ -9,7 +9,7 @@
 
   <ItemGroup>
     <ProjectReference Include="$(GubbSourceRepositoryRoot)tools/Gubb.Build/Gubb.Build.csproj"
-                      ReferenceOutputAssembly="false"
+                      ReferenceOutputAssembly="false" Private="false"
                       GlobalPropertiesToRemove="RuntimeIdentifier;RuntimeIdentifiers;GubbStarterPlatform;GubbPackageVersion" />
     <UpToDateCheckInput Include="@(GubbStarterForm)" />
     <UpToDateCheckInput Include="$(_GubbStarterFormAuthoringRoot)/**/*.html;$(_GubbStarterFormAuthoringRoot)/**/*.xaml;$(_GubbStarterFormAuthoringRoot)/**/*.css;$(_GubbStarterFormAuthoringRoot)/**/*.png;$(_GubbStarterFormAuthoringRoot)/**/*.svg"

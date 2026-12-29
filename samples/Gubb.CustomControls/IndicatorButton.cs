@@ -8,13 +8,15 @@ namespace Gubb.CustomControls;
 [GubbMarkupName("html", "example-indicator-button")]
 public sealed partial class IndicatorButton : CustomControl
 {
-    private static readonly IReadOnlyList<StyleSheet> StyleSheets = ComponentLibraryStyleSheets.Load(nameof(IndicatorButton));
+    private static readonly Lazy<IReadOnlyList<StyleSheet>> StyleSheets =
+        new(() => ComponentLibraryStyleSheets.Load(nameof(IndicatorButton)));
     private bool _isOn;
 
     private event Action? IsOnChanged;
 
     public IndicatorButton()
     {
+        SetComponentStyleSheets(StyleSheets.Value);
         Tag = "button";
         AddClass("indicator-button");
         Activated += (_, _) => IsOn = !IsOn;
@@ -34,9 +36,9 @@ public sealed partial class IndicatorButton : CustomControl
         }
     }
 
-    public static IReadOnlyList<StyleSheet> DefaultStyleSheets => StyleSheets;
+    public static IReadOnlyList<StyleSheet> DefaultStyleSheets => StyleSheets.Value;
     public static CompiledComponentRegistration ComponentRegistration { get; } = new(
-        "example.indicator-button", static () => new IndicatorButton(), DefaultStyleSheets);
+        "example.indicator-button", static () => new IndicatorButton());
 
     protected override void DescribeInspection(ControlInspection inspection)
     {

@@ -35,15 +35,15 @@
   <div id="transition-box"><label id="transition-hit">CSS hover transition</label></div>
   <div id="layout">
     <div id="panels">
-      <div id="left" class="panel" data-gubb-instance="true">
+      <div id="left" class="panel" gubb-instance="true">
         <label id="title" class="panel-title">First instance</label>
         <div id="row" class="row">
           <label id="field-label" class="field-label">Field</label>
-          <input id="field" class="field" type="text" data-gubb-on-text-changed="field-changed" value="First value">
-          <button id="read" class="read" onclick="read-field">Read</button>
+          <input id="field" class="field" type="text" on-text-changed="field-changed" value="First value">
+          <button id="read" class="read" on-click="read-field">Read</button>
         </div>
-        <label id="choice-label" class="choice-label" for="choice" data-gubb-is-enabled="false">Display scheme</label>
-        <select id="choice" class="choice" data-gubb-on-selection-changed="selection-changed">
+        <label id="choice-label" class="choice-label" for="choice" gubb-is-enabled="false">Display scheme</label>
+        <select id="choice" class="choice" on-selection-changed="selection-changed">
           <option value="">System default (empty value)</option>
           <option value="light">Light</option>
           <option value="shared">Shared value, first</option>
@@ -63,15 +63,15 @@
           <label id="natural-column-detail" class="echo">This column keeps its children's natural height.</label>
         </div>
       </div>
-      <div id="right" class="panel" data-gubb-instance="true">
+      <div id="right" class="panel" gubb-instance="true">
         <label id="title" class="panel-title">Second instance</label>
         <div id="row" class="row">
           <label id="field-label" class="field-label">Field</label>
-          <input id="field" class="field" type="text" data-gubb-on-text-changed="field-changed" value="Second value">
-          <button id="read" class="read" onclick="read-field">Read</button>
+          <input id="field" class="field" type="text" on-text-changed="field-changed" value="Second value">
+          <button id="read" class="read" on-click="read-field">Read</button>
         </div>
         <label id="choice-label" class="choice-label" for="choice">Display scheme</label>
-        <select id="choice" class="choice" data-gubb-on-selection-changed="selection-changed">
+        <select id="choice" class="choice" on-selection-changed="selection-changed">
           <option value="">System default (empty value)</option>
           <option value="light">Light</option>
           <option value="shared">Shared value, first</option>
@@ -90,11 +90,11 @@
       </div>
     </div>
     <div id="paragraph">One measured paragraph has <span id="outer-span" class="warm">two <span id="inner-span" class="cool">nested colour</span> spans</span> and <span id="last-span" class="cool">another span</span>. Use the horizontal scrollbar to read the full line, then change the layout to wrap it.</div>
-    <button id="change" onclick="change-layout">Change font, width and alignment / restore authored values</button>
+    <button id="change" on-click="change-layout">Change font, width and alignment / restore authored values</button>
     <div id="progress-row" class="progress-row">
       <label id="progress-label" class="progress-label">Progress</label>
-      <progress id="progress" class="progress-value" data-gubb-is-enabled="false" value="25" max="100"></progress>
-      <button id="advance-progress" class="progress-action" onclick="advance-progress">Advance 25%</button>
+      <progress id="progress" class="progress-value" gubb-is-enabled="false" value="25" max="100"></progress>
+      <button id="advance-progress" class="progress-action" on-click="advance-progress">Advance 25%</button>
     </div>
     <label id="status">Read either field to report its scoped geometry, then change the font, width and paragraph alignment.</label>
   </div>

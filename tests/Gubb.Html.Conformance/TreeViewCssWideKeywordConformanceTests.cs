@@ -12,7 +12,7 @@ public sealed class TreeViewCssWideKeywordConformanceTests
     [Test]
     public void Tree_branch_colour_keywords_survive_codec_and_resolve_by_css_inheritance_rules()
     {
-        const string source = "<style>#parent { -gubb-tree-view-branch-line-color: #123456; } #inherited { -gubb-tree-view-branch-line-color: inherit; } #initial { -gubb-tree-view-branch-line-color: initial; } #unset { -gubb-tree-view-branch-line-color: unset; }</style><div><div id=\"parent\"><div id=\"inherited\" data-gubb-treeview=\"true\"></div></div><div id=\"initial\" data-gubb-treeview=\"true\"></div><div id=\"unset\" data-gubb-treeview=\"true\"></div></div>";
+        const string source = "<style>#parent { -gubb-tree-view-branch-line-color: #123456; } #inherited { -gubb-tree-view-branch-line-color: inherit; } #initial { -gubb-tree-view-branch-line-color: initial; } #unset { -gubb-tree-view-branch-line-color: unset; }</style><div><div id=\"parent\"><gubb-tree-view id=\"inherited\"></gubb-tree-view></div><gubb-tree-view id=\"initial\"></gubb-tree-view><gubb-tree-view id=\"unset\"></gubb-tree-view></div>";
         CompiledUiDescription compiled = HtmlUiCompiler.Compile(source, "tree-keywords.html");
         using var stream = new MemoryStream();
         CompiledUiCodec.Write(stream, compiled);

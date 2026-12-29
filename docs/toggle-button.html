@@ -129,8 +129,8 @@
   <pre><code class="language-html">&lt;link rel="stylesheet" href="Form.css"&gt;
 &lt;div class="form"&gt;
   &lt;div class="actions"&gt;
-    &lt;button id="wrap" data-gubb-togglebutton="true"
-            data-gubb-is-checked="true"&gt;Wrap&lt;/button&gt;
+    &lt;gubb-toggle-button id="wrap"
+            is-checked="true"&gt;Wrap&lt;/gubb-toggle-button&gt;
   &lt;/div&gt;
   &lt;textarea id="notes" wrap="soft"&gt;A long line of notes that will wrap when the window is narrow.&lt;/textarea&gt;
 &lt;/div&gt;</code></pre>
@@ -163,7 +163,7 @@ wrap.CheckedChanged += (_, e) =&gt; notes.WordWrap = e.IsChecked;</code></pre>
 
   <p>See <a href="https://github.com/tomp502/Gubb/blob/main/samples/Shared/CombinedThemes/CustomCombined.html">the sample markup</a> and the <a href="api/Gubb.Controls.ToggleButton.html">ToggleButton API reference</a>.</p>
 </section>
-    <section aria-labelledby="gallery-source-heading"><h2 id="gallery-source-heading">In the Gallery</h2><p>The ToggleButton changes the sample wrap state.</p><details><summary>View Gallery HTML and C# example</summary><pre><code class="language-html" data-example="toggle-button.html">&lt;button id=&quot;gallery-toggle&quot; data-gubb-togglebutton=&quot;true&quot;&gt;Pin&lt;/button&gt;</code></pre><pre><code class="language-csharp" data-example="toggle-button.usage">internal static void ToggleButton(GalleryControls controls)
+    <section aria-labelledby="gallery-source-heading"><h2 id="gallery-source-heading">In the Gallery</h2><p>The ToggleButton changes the sample wrap state.</p><details><summary>View Gallery HTML and C# example</summary><pre><code class="language-html" data-example="toggle-button.html">&lt;gubb-toggle-button id=&quot;gallery-toggle&quot;&gt;Pin&lt;/gubb-toggle-button&gt;</code></pre><pre><code class="language-csharp" data-example="toggle-button.usage">internal static void ToggleButton(GalleryControls controls)
 {
     controls.GalleryToggle.IsChecked = true;
 }</code></pre></details><p>The same Gallery control has authoring examples in <a href="https://github.com/tomp502/Gubb/blob/main/samples/Shared/CombinedThemes/ToggleButton.xaml">ToggleButton.xaml</a> and the <a href="https://github.com/tomp502/Gubb/blob/main/samples/Shared/CombinedThemes/ToggleButton.ui">ToggleButton.ui Qt Designer subset form</a>.</p></section>

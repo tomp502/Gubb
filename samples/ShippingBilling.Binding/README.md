@@ -29,8 +29,34 @@ address and binds the summary to `OrderModel.Summary`. Compare
 [Form.xaml](Form.xaml) and [Address.xaml](Address.xaml).
 
 In [ShippingBillingForm.cs](ShippingBillingForm.cs), the generated
-`FormBindings.AttachReplaceable` connects both addresses to the order.
+`FormView.BindReplaceable` connects both addresses to the order.
 Follow `TryReplacePartial_BillingAddress` to see how the form switches
 one of them. The manual field uses `UiBinding.BindText` and
 `UiBinding.BindOneWay` with the generated `AddressModelBindings.Postcode`
 descriptor.
+
+## Repeated orders
+
+Run the original address binding example with the commands above. Add `--orders`
+to run the separate editable order form. Build the XAML variant by setting
+`GubbSampleMarkup` to `xaml`. Both builds need a matching SDK.
+
+```sh
+dotnet run --project samples/ShippingBilling.Binding -- --orders
+dotnet run --project samples/ShippingBilling.Binding -p:GubbSampleMarkup=xaml -- --orders
+```
+
+Each order contains a repeated line card. Change Tea from quantity 2 to 4 to
+see the line amount change from £10.00 to £18.00 and the 10% discount appear.
+The North and South cards begin side by side and wrap at a narrow window width.
+F6 moves South before North. Save commits the active quantity editor and reports
+`Check quantity` if its value is outside 1–99. Replace orders creates two fresh
+orders and reports `Replaced`.
+
+[Orders.html](Orders.html) and [Orders.xaml](Orders.xaml) are the form roots.
+[Order.html](Order.html) and [Order.xaml](Order.xaml) define each order card.
+[Line.html](Line.html) and [Line.xaml](Line.xaml) define repeated editable lines.
+Each form supplies its own CSS. Pass two local JPEG or PNG file paths after
+`--orders` to show a product photo on each order. Without paths the photo
+boxes stay empty. Save checks the current edits in memory. Closing the
+sample discards the orders.

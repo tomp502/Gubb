@@ -4,7 +4,7 @@ using Gubb.UiPilot;
 
 internal static class DesignerModelReopenCase
 {
-    private const string InitialHtml = "<!doctype html><html><head></head><body><div id=\"form\" style=\"display: block; width: 420px; height: 180px\"><div id=\"gallery-date-masked\" style=\"width: 280px\" data-gubb-datepicker=\"true\" data-gubb-picker-mode=\"masked\" data-gubb-selected-date=\"2026-11-23\"></div></div></body></html>";
+    private const string InitialHtml = "<!doctype html><html><head></head><body><div id=\"form\" style=\"display: block; width: 420px; height: 180px\"><gubb-date-picker id=\"gallery-date-masked\" style=\"width: 280px\" picker-mode=\"masked\" selected-date=\"2026-11-23\"></gubb-date-picker></div></body></html>";
 
     internal static async Task<GubbTestReceipt> RunAsync(string executable,
         Action<GubbTestReceipt> emitReceipt, CancellationToken token, bool boundGrid = false)
@@ -14,11 +14,17 @@ internal static class DesignerModelReopenCase
 
         if (boundGrid)
         {
-            const string gridModel = "{\"columns\":[{\"header\":\"Name\",\"width\":100,\"binding\":\"EditableName\"},{\"header\":\"Code\",\"width\":80}],\"rows\":[]}";
-            string escapedGridModel = gridModel.Replace("\"", "&quot;", StringComparison.Ordinal);
-            string html = "<!doctype html><html><head></head><body><div id=\"form\" data-gubb-model=\"Samples.Model\" style=\"display: block; width: 420px; height: 180px\"><div id=\"grid\" style=\"display: block; width: 280px; height: 130px\" data-gubb-datagrid=\"true\" data-gubb-datagrid-model=\"" + escapedGridModel + "\" data-gubb-bind-items=\"Rows\" data-gubb-bind-columns=\"Columns\" data-gubb-row-key=\"Id\" data-gubb-bind-selected-row-key=\"SelectedRow\"></div></div></body></html>";
+            const string html = """
+                <!doctype html><html><head></head><body><div id="form" gubb-model="Samples.Model" style="display: block; width: 420px; height: 180px">
+                  <gubb-data-grid id="grid" style="display: block; width: 280px; height: 130px" bind-items="Rows"
+                      bind-columns="Columns" row-key="Id" bind-selected-row-key="SelectedRow">
+                    <gubb-column header="Name" width="100" binding="EditableName"></gubb-column>
+                    <gubb-column header="Code" width="80"></gubb-column>
+                  </gubb-data-grid>
+                </div></body></html>
+                """;
             return await RunWidthEditAndReopenAsync(executable, emitReceipt, token, html,
-                "grid", "DataGrid", "280px", "320px", "bound-grid");
+                "grid", "DataGrid", "280px", "320px", "bound-grid", useProject: true);
         }
 
         _ = await RunWidthEditAndReopenAsync(executable, emitReceipt, token, InitialHtml,
@@ -28,7 +34,7 @@ internal static class DesignerModelReopenCase
 
     private static async Task<GubbTestReceipt> RunWidthEditAndReopenAsync(string executable,
         Action<GubbTestReceipt> emitReceipt, CancellationToken token, string initialHtml,
-        string controlId, string controlType, string initialWidth, string editedWidth, string caseName)
+        string controlId, string controlType, string initialWidth, string editedWidth, string caseName, bool useProject = false)
     {
         DirectoryInfo fixture = Directory.CreateTempSubdirectory("Gubb.UiPilot.Runner-designer-model-reopen-");
         string root = fixture.FullName;
@@ -38,14 +44,24 @@ internal static class DesignerModelReopenCase
         byte[] expectedBytes = new UTF8Encoding(false).GetBytes(expectedHtml);
         if (expectedHtml == initialHtml)
             throw new InvalidOperationException($"The {caseName} fixture did not contain its expected initial width.");
+        string projectPath = Path.Combine(root, "Workspace.csproj");
         GubbTestOptions options = new()
         {
-            Arguments = [htmlPath, "--project-root", root],
+            Arguments = useProject ? [htmlPath, "--project", projectPath] : [htmlPath, "--project-root", root],
             AllowInitialCaptionClick = true
         };
 
         try
         {
+            if (useProject)
+            {
+                await File.WriteAllTextAsync(projectPath, """
+                    <Project Sdk="Microsoft.NET.Sdk">
+                      <PropertyGroup><TargetFramework>net10.0</TargetFramework></PropertyGroup>
+                      <ItemGroup><GubbForm Include="workspace.html" BindingClass="Samples.GridView" /></ItemGroup>
+                    </Project>
+                    """, token);
+            }
             await File.WriteAllBytesAsync(htmlPath, initialBytes, token);
             GubbTestWindowGeometry? firstGeometry = null;
             GubbTestReceipt first = await GubbTest.RunAsync(executable, async (app, caseToken) =>

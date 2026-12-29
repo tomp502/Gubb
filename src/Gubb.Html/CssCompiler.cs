@@ -98,6 +98,31 @@ internal sealed class CssCompiler
         finally { activeSource = oldSource; activeFile = oldFile; }
     }
 
+    internal IReadOnlyList<CompiledStyleRule>? WrapperDefaults(IReadOnlyList<FormWrapper>? used)
+    {
+        if (used is null)
+            return null;
+
+        var defaults = new List<CompiledStyleRule>();
+        foreach (FormWrapper wrapper in used.Distinct())
+        {
+            int start = defaults.Count;
+            if (wrapper.Description.Rules.Count > MaxRules - start)
+                Fail(0, "The document exceeds 256 style rules including wrapper defaults.");
+
+            defaults.AddRange(wrapper.Description.Rules);
+            if (locations is null || wrapper.Description.SourceMap is not { } map)
+                continue;
+
+            foreach (CompiledSourceLocation item in map.Locations)
+            {
+                if (item.Kind is CompiledSourceRecordKind.Rule or CompiledSourceRecordKind.RuleDeclaration)
+                    locations.Add(item with { OwnerIndex = start + item.OwnerIndex });
+            }
+        }
+        return defaults;
+    }
+
     internal void ParseStyleSources(IReadOnlyList<StyleSource> styles, IReadOnlyList<CompiledStyleRule>? precedingRules = null)
     {
         // Start at the existing rule count so new source locations identify the combined sheet.
@@ -139,6 +164,18 @@ internal sealed class CssCompiler
             if (close < 0 || close + 2 > end) Fail(baseOffset + start, "Unclosed CSS comment.");
             return close + 2;
         }
+
+    internal static int[] WinningInlineIndexes(IReadOnlyList<CompiledStyleValue> declarations)
+    {
+        var winners = new Dictionary<string, int>(StringComparer.Ordinal);
+        for (int i = 0; i < declarations.Count; i++)
+        {
+            CompiledStyleValue current = declarations[i];
+            if (!winners.TryGetValue(current.Key, out int previous) || current.Important || !declarations[previous].Important)
+                winners[current.Key] = i;
+        }
+        return winners.Values.Order().ToArray();
+    }
 
     internal List<CompiledStyleValue> ParseInlineDeclarations(string value, int attributeOffset, int rawLength,
         int[]? sourceOffsets, string sourceText, string sourceFile, string? identity, string? includeSite,
@@ -200,6 +237,9 @@ internal sealed class CssCompiler
             consumed = 1;
             return char.IsSurrogate(first) || first == '\0' ? 0xFFFD : first;
         }
+
+        internal static bool IsLiteralClassName(string name) =>
+            TryReadCssValueIdentifier(name, 0, out int end, out string decoded) && end == name.Length && decoded == name;
 
         private static bool TryReadCssValueIdentifier(string text, int start, out int end, out string decoded)
         {
@@ -1707,11 +1747,7 @@ internal sealed class CssCompiler
             }
             if (resolveInlineDuplicates)
             {
-                var winners = new Dictionary<string, int>(StringComparer.Ordinal);
-                for (int i = 0; i < result.Count; i++)
-                    if (!winners.TryGetValue(result[i].Key, out int previous) || result[i].Important || !result[previous].Important)
-                        winners[result[i].Key] = i;
-                var ordered = winners.Values.OrderBy(i => i).ToArray();
+                int[] ordered = WinningInlineIndexes(result);
                 if (offsets is not null) offsets = ordered.Select(i => offsets[i]).ToList();
                 result = ordered.Select(i => result[i]).ToList();
             }

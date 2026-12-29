@@ -26,10 +26,10 @@ internal sealed class RetainedTabTransferSample : IDisposable
         _emptyRightGroup = emptyRightGroup;
         const string source = """
             <div id="authored-scope">
-              <div id="dock-left-tabs" data-gubb-tabview="true" data-gubb-show-close-buttons="true" data-gubb-allow-reordering="true">
-                <div id="page-editor-one" data-gubb-tab-title="Editor one"><textarea id="dock-editor-one">alpha beta gamma</textarea></div>
-                <div id="page-notes" data-gubb-tab-title="Notes"><textarea id="dock-editor-notes">Notes stay in the authored group.</textarea></div>
-              </div>
+              <gubb-tab-view id="dock-left-tabs" show-close-buttons="true" allow-reordering="true">
+                <div id="page-editor-one" gubb-tab-title="Editor one"><textarea id="dock-editor-one">alpha beta gamma</textarea></div>
+                <div id="page-notes" gubb-tab-title="Notes"><textarea id="dock-editor-notes">Notes stay in the authored group.</textarea></div>
+              </gubb-tab-view>
             </div>
             """;
         _authored = CompiledUiLoader.Prepare(HtmlUiCompiler.Compile(source));

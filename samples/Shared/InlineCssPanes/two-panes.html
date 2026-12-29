@@ -25,7 +25,7 @@
     <div id="content-a" class="content">
       <p id="reading-a" class="reading">Pane A keeps this first long paragraph inside its own vertical viewport. Ordinary text wraps to the available width, and the panel clips the lower lines while scrolling. This second sentence adds more reading content so the initial 120 pixel height has a useful scroll range. The retained paragraph remains in the same tree as the field and button below it.</p>
       <input id="field-a" class="field" type="text" value="Edit Pane A near its lower edge">
-      <button id="action-a" class="action" onclick="designer-noop">Pane A button</button>
+      <button id="action-a" class="action" on-click="designer-noop">Pane A button</button>
     </div>
   </div>
   <label id="note-b" class="note">Pane B is a separate authored scroll pane with its own content and offset.</label>
@@ -33,7 +33,7 @@
     <div id="content-b" class="content">
       <p id="reading-b" class="reading">Pane B has its own paragraph, scroll range and lower controls. Its contrasting purple border makes the second viewport easy to identify. At narrower widths its content wraps further, while the fixed viewport lets you scroll down to the field and button. At wider widths this pane uses visible overflow and natural height, so the footer stays below its full content.</p>
       <input id="field-b" class="field" type="text" value="Edit Pane B near its lower edge">
-      <button id="action-b" class="action" onclick="designer-noop">Pane B button</button>
+      <button id="action-b" class="action" on-click="designer-noop">Pane B button</button>
     </div>
   </div>
   <label id="footer">Both panes and their controls are ordinary HTML elements. The buttons have no side effect.</label>

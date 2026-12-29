@@ -31,7 +31,7 @@ internal sealed class SearchFieldForm : UiForm
 
     protected override void OnLoad(UiWindow window)
     {
-        Own(SearchFieldFormBindings.Attach(Instance, new IndicatorModel()));
+        Own(SearchFieldFormView.Bind(Instance, new IndicatorModel()));
         var controls = new SearchFieldFormControls(Instance);
         SearchField shipping = controls.ShippingSearch;
         SearchField orders = controls.OrdersSearch;

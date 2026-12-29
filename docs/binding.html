@@ -126,13 +126,11 @@
 <h2 id="quote-heading">Start with a £33 quote</h2>
 <p>From the repository root, run <code>dotnet run --project samples/QuoteForm.Mvvm</code>. Set quantity to <code>3</code> and tick <strong>Add gift wrap</strong>. The total becomes £33.00. Quantity and gift wrap are two-way inputs. Total and validation are model-to-control outputs.</p>
 <figure><a class="screenshot-link" href="assets/screenshots/63-quote-bound.png"><img src="assets/screenshots/63-quote-bound.png" alt="The Direct Quote form shows three items and gift wrap for a total of £33.00."></a><figcaption>The Direct version shows the same result: three items and gift wrap come to £33.00.</figcaption></figure>
-<p>The HTML declarations make each direction clear. HTML <code>value</code> and <code>checked</code> bindings default to two-way mode. The sample spells that out. A text binding defaults to one-way, so the total leaves mode unset.</p>
-<pre><code class="language-html">&lt;input id="quantity" class="quote-quantity" type="text" value="1"
-  data-gubb-bind-value="QuantityDraft" data-gubb-bind-mode="two-way"&gt;
-&lt;input id="gift-wrap" type="checkbox"
-  data-gubb-bind-checked="AddGiftWrap" data-gubb-bind-mode="two-way"&gt;
-&lt;label id="total" class="quote-total"
-  data-gubb-bind-text="TotalText"&gt;Total: £10.00&lt;/label&gt;</code></pre>
+<p>Use an ordinary <code>input</code> for text. Here <code>bind-value</code> and <code>bind-checked</code> write changes back to the model. The label reads its text from the model.</p>
+<pre><code class="language-html">&lt;input id="quantity" class="quote-quantity" bind-value="QuantityDraft"&gt;
+&lt;input id="gift-wrap" type="checkbox" bind-checked="AddGiftWrap"&gt;
+&lt;label id="total" class="quote-total" bind-text="TotalText"&gt;Total: £10.00&lt;/label&gt;</code></pre>
+<p>To try a local edit, change just the first binding to <code>bind-value.one-way="QuantityDraft"</code> and rebuild. Type 3. The field displays your edit while the model keeps the previous quantity, so the edit leaves the total unchanged. The next model update can replace the draft. Add <code>readonly</code> if you also want to prevent typing. Restore <code>bind-value</code> for the rest of the example.</p>
 <p>The <a href="https://github.com/tomp502/Gubb/blob/main/samples/Shared/QuoteForm/QuotePricing.cs">QuotePricing</a> code owns the price and validation rules. The <a href="https://github.com/tomp502/Gubb/blob/main/samples/QuoteForm/README.md">Quote forms README</a> gives commands for five routes: direct events, MVC, MVVM, a C# control tree and Qt Designer. MVVM uses generated bindings. The C# tree uses typed <code>UiBinding</code>. MVC places a controller between form events and its plain C# order. These examples share calculation code without requiring one app structure.</p>
 <p>Generated binding types are produced during the form project build. They transfer values between controls and a model; generated control wrappers provide typed access to controls and do not bind values. A model library can generate its own public descriptors, then the app references those descriptors and attaches its bindings. The application owns each binding lifetime. Use <code>Own</code> for returned disposables. For discrete actions such as Reset, ordinary events remain simpler. See <a href="events.html#generated-controls">generated controls and events</a>.</p>
 <details id="address-binding-reference">
@@ -141,106 +139,91 @@
 <figure><a class="screenshot-link" href="assets/screenshots/13-shipping-billing.png"><img src="assets/screenshots/13-shipping-billing.png" alt="Billing changes to EH2 2YZ while Shipping remains SW1A 2AA."></a><figcaption>Billing changes to EH2 2YZ while Shipping remains SW1A 2AA.</figcaption></figure>
 <h2>Give each address its own model</h2>
 <p>These are the relevant declarations from <a href="https://github.com/tomp502/Gubb/blob/main/samples/ShippingBilling.Binding/Form.html">Form.html</a> and <a href="https://github.com/tomp502/Gubb/blob/main/samples/ShippingBilling.Binding/Address.html">Address.html</a>. Keep the partial in its own file.</p>
-<pre><code class="language-html">&lt;div id="order" data-gubb-model="ShippingBilling.Binding.OrderModel"&gt;
-  &lt;label id="summary" data-gubb-bind-text="Summary"&gt;&lt;/label&gt;
-  &lt;div id="shipping" data-gubb-include="Address.html"
-       data-gubb-bind-model="ShippingAddress"&gt;&lt;/div&gt;
-  &lt;div id="billing" data-gubb-include="Address.html"
-       data-gubb-bind-model="BillingAddress"&gt;&lt;/div&gt;
+<pre><code class="language-html">&lt;div id="order" gubb-model="ShippingBilling.Binding.OrderModel"&gt;
+  &lt;label id="summary" bind-text="Summary"&gt;&lt;/label&gt;
+  &lt;div id="shipping" gubb-include="Address.html"
+       gubb-bind-model="ShippingAddress"&gt;&lt;/div&gt;
+  &lt;div id="billing" gubb-include="Address.html"
+       gubb-bind-model="BillingAddress"&gt;&lt;/div&gt;
 &lt;/div&gt;
 
 &lt;!-- Address.html --&gt;
-&lt;div data-gubb-model="ShippingBilling.Binding.AddressModel"&gt;
-  &lt;input id="postcode" type="text" data-gubb-bind-value="Postcode"
-         data-gubb-bind-mode="two-way"&gt;
+&lt;div gubb-model="ShippingBilling.Binding.AddressModel"&gt;
+  &lt;label id="postcode-label" for="postcode"&gt;Postcode&lt;/label&gt;
+  &lt;input id="postcode" bind-value="Postcode"&gt;
 &lt;/div&gt;
 </code></pre>
 
-<p>The root <code>data-gubb-model</code> identifies the model shape to the compiler. <code>data-gubb-include</code> adds a reusable partial, and <code>data-gubb-bind-model</code> selects the parent property supplied to that partial. <code>data-gubb-bind-text</code> is one-way: model changes update the label. <code>data-gubb-bind-value</code> with <code>data-gubb-bind-mode="two-way"</code> also sends accepted editor values back to the model.</p>
-<p>Use either the general <code>data-gubb-bind-mode</code> or a matching property mode such as <code>data-gubb-bind-value-mode</code>, not both. The compiler rejects both attributes even when their values match. Remove the general mode or keep only the property mode.</p>
+<p>The root <code>gubb-model</code> names the C# type. Each <code>gubb-include</code> compiles the same partial into a separate instance. <code>gubb-bind-model</code> chooses its address. Look up <code>postcode</code> inside the shipping or billing instance. The same ID can occur in each.</p>
+<p>Declare each target once. For example, put the direction in <code>bind-value.one-way</code> and remove any second <code>bind-value</code> on that input.</p>
 <h2 id="contacts-heading">Keep same-name contacts distinct</h2>
 <p>One element can declare several independent bindings. The <a href="https://github.com/tomp502/Gubb/blob/main/samples/Contacts/Form.html">Contacts form</a> binds the Edit button's caption, enabled state, command and command parameter separately. The ListBox displays <code>Name</code>, but its selected value is the <code>Contact</code> object. The sample includes two people called Alex Morgan with different email addresses and telephone numbers. The selected <code>Contact</code> feeds the <a href="https://github.com/tomp502/Gubb/blob/main/samples/Contacts/ContactCard.html">ContactCard template</a>, which shows all three fields, and the Edit command parameter. The command opens an edit form only for that same selected object. Matching the display text alone would target the wrong person.</p>
-<pre><code class="language-html">&lt;ul id="contacts" data-gubb-listbox="true"
-    data-gubb-item-template="ContactCard.gubb"
-    data-gubb-item-text="Name"
-    data-gubb-bind-items="Contacts"
-    data-gubb-bind-selected-item="SelectedContact"&gt;&lt;/ul&gt;
+<pre><code class="language-html">&lt;gubb-list-box id="contacts"
+    item-template="ContactCard.gubb"
+    item-text="Name"
+    bind-items="Contacts"
+    bind-selected-item="SelectedContact"&gt;&lt;/gubb-list-box&gt;
 
 &lt;contact-card id="selected-contact"
-              data-gubb-bind-item="SelectedContact"&gt;&lt;/contact-card&gt;
-&lt;button id="edit" data-gubb-bind-caption="EditCaption"
-        data-gubb-bind-enabled="CanEdit"
-        data-gubb-bind-command="EditCommand"
-        data-gubb-bind-command-parameter="SelectedContact"&gt;&lt;/button&gt;</code></pre>
-<p>In <a href="https://github.com/tomp502/Gubb/blob/main/samples/Contacts/ContactsForm.cs">ContactsForm.cs</a>, <code>CanEdit</code> checks whether a contact is selected. <code>EditCaption</code> is a separate property. The generated binding helper connects the button's command to the view model, and the command receives the object from <code>SelectedContact</code>. The generated <code>ContactsFormBindings</code> is created during the normal project build. It is not a second runtime binding layer.</p>
+              bind-item="SelectedContact"&gt;&lt;/contact-card&gt;
+&lt;button id="edit" bind-caption="EditCaption"
+        bind-enabled="CanEdit"
+        bind-command="EditCommand"
+        bind-command-parameter="SelectedContact"&gt;&lt;/button&gt;</code></pre>
+<p>In <a href="https://github.com/tomp502/Gubb/blob/main/samples/Contacts/ContactsForm.cs">ContactsForm.cs</a>, <code>CanEdit</code> checks whether a contact is selected. <code>EditCaption</code> is a separate property. The generated binding helper connects the button's command to the view model, and the command receives the object from <code>SelectedContact</code>. The generated <code>ContactsFormView</code> is created during the normal project build. It is not a second runtime binding layer.</p>
 
 <h2>Hide a section without replacing its layout</h2>
-<p>Bind a Boolean property to <code>data-gubb-bind-visible</code> when a section should leave layout temporarily:</p>
+<p>Bind a Boolean property to <code>bind-visible</code> when a section should leave layout temporarily:</p>
 <pre><code class="language-html">&lt;div id="billing" class="billing-panel"
-     data-gubb-bind-visible="ShowBilling"&gt;
-  &lt;label id="billing-summary" data-gubb-bind-text="BillingSummary"&gt;&lt;/label&gt;
+     bind-visible="ShowBilling"&gt;
+  &lt;label id="billing-summary" bind-text="BillingSummary"&gt;&lt;/label&gt;
 &lt;/div&gt;</code></pre>
 <p>False removes the section from layout but keeps its controls and bindings attached. True releases this binding's hide, so the current CSS display and ancestor visibility take effect again. Disposal also releases the hide. The binding does not save or restore a previous display value. Changing CSS while hidden still determines what appears when shown. A component's explicitly exported property named <code>Visible</code> takes precedence over the ordinary element visibility binding.</p>
 
 <h2>Notify the summary when a postcode changes</h2>
-<p>The model remains ordinary .NET code. This excerpt uses <code>using System.ComponentModel;</code> and the <code>ShippingBilling.Binding</code> namespace required by the markup model names. Each address notifies when its postcode changes. The order relays either address change as a summary change.</p>
+<p>Set <code>&lt;GubbGenerateBindings&gt;true&lt;/GubbGenerateBindings&gt;</code> in the project property group. These partial types use the notification generator. A child dependency names the property to observe on the current address. Replacing an address transfers the subscription, so editing the old one no longer refreshes the summary.</p>
+<pre><code class="language-csharp">using Gubb.Notifications;
 
-<pre><code class="language-csharp">using System.ComponentModel;
 namespace ShippingBilling.Binding;
 
-public sealed class AddressModel(string postcode) : INotifyPropertyChanged
+[NotifyChanges]
+internal sealed partial class AddressModel(string postcode)
 {
-    private string _postcode = postcode;
-    public event PropertyChangedEventHandler? PropertyChanged;
-    public string Postcode
-    {
-        get =&gt; _postcode;
-        set
-        {
-            if (_postcode == value) return;
-            _postcode = value;
-            PropertyChanged?.Invoke(this, new(nameof(Postcode)));
-        }
-    }
+    [Notify]
+    public partial string Postcode { get; set; } = postcode;
 }
 
-public sealed class OrderModel : INotifyPropertyChanged, IDisposable
+[NotifyChanges]
+internal sealed partial class OrderModel
 {
-    public OrderModel(AddressModel shipping, AddressModel billing)
+    internal OrderModel(AddressModel shipping, AddressModel billing)
     {
         ShippingAddress = shipping;
         BillingAddress = billing;
-        shipping.PropertyChanged += OnAddressChanged;
-        billing.PropertyChanged += OnAddressChanged;
     }
-    public AddressModel ShippingAddress { get; }
-    public AddressModel BillingAddress { get; }
-    public string Summary =&gt; $"Shipping: {ShippingAddress.Postcode}    Billing: {BillingAddress.Postcode}";
-    public event PropertyChangedEventHandler? PropertyChanged;
-    public void Dispose()
-    {
-        ShippingAddress.PropertyChanged -= OnAddressChanged;
-        BillingAddress.PropertyChanged -= OnAddressChanged;
-    }
-    private void OnAddressChanged(object? sender, PropertyChangedEventArgs args) =&gt;
-        PropertyChanged?.Invoke(this, new(nameof(Summary)));
-}
-</code></pre>
 
-<p>For this form, the generated helper subscribes to these notifications and connects the declared controls. The C# form must create that helper:</p>
+    [Notify]
+    public partial AddressModel ShippingAddress { get; private set; }
 
-<p>For a minimal <code>ShippingBillingForm</code>, use this <code>OnLoad</code> with <code>Gubb.Controls</code> and <code>Gubb.Hosting</code>.</p>
+    [Notify]
+    public partial AddressModel BillingAddress { get; private set; }
+
+    [DependsOnChild(nameof(ShippingAddress), nameof(AddressModel.Postcode))]
+    [DependsOnChild(nameof(BillingAddress), nameof(AddressModel.Postcode))]
+    public string Summary =&gt; $"Shipping {ShippingAddress.Postcode}    Billing {BillingAddress.Postcode}";
+}</code></pre>
+<p>This shorter version omits the sample’s length limit for the summary. In a form with a fixed model, connect the existing controls from <code>OnLoad</code>.</p>
 <pre><code class="language-csharp">protected override void OnLoad(UiWindow window)
 {
     var shipping = new AddressModel("SW1A 2AA");
     var billing = new AddressModel("EH1 1YZ");
-    var order = Own(new OrderModel(shipping, billing));
-    Own(FormBindings.Attach(Instance, order));
+    var order = new OrderModel(shipping, billing);
+    Own(FormView.Bind(Instance, order));
 }
 </code></pre>
-<p><code>FormBindings.Attach</code> performs its initial read and connection before returning. <a href="api/Gubb.Hosting.UiForm.html">UiForm.Own</a> registers the returned token for form cleanup and returns that same token. It does not delay connection. Use this when the model stays fixed for the form.</p>
+<p><code>FormView.Bind</code> performs its initial read and connection before returning. <a href="api/Gubb.Hosting.UiForm.html">UiForm.Own</a> registers the returned token for form cleanup and returns that same token. It does not delay connection. Use this when the model stays fixed for the form.</p>
 
-<p>This minimal example attaches once. In <a href="https://github.com/tomp502/Gubb/blob/main/samples/ShippingBilling.Binding/ShippingBillingForm.cs">the complete sample</a>, both the source and matched package routes use <code>AttachReplaceable</code>. “Set billing from C#” replaces the Billing model only after its binding accepts the replacement. “Replace order model” replaces the complete order. The manual postcode remains an independent C# binding.</p>
+<p>This minimal example attaches once. In <a href="https://github.com/tomp502/Gubb/blob/main/samples/ShippingBilling.Binding/ShippingBillingForm.cs">the complete sample</a>, both the source and matched package routes use <code>BindReplaceable</code>. “Set billing from C#” replaces the Billing model only after its binding accepts the replacement. “Replace order model” replaces the complete order. The manual postcode remains an independent C# binding.</p>
 <h2>Generate the helper when building</h2>
 <p>The Shipping/Billing sample defaults to source project references in the checkout. Its Windows startup uses the existing GDI rendering selection:</p>
 <pre><code class="language-csharp">GubbApplication.Run(new ShippingBillingForm(), Win32Hosting.CreateGdiRendering());</code></pre>
@@ -250,27 +233,65 @@ public sealed class OrderModel : INotifyPropertyChanged, IDisposable
   &lt;GubbStarterForm Include="Form.html"
                    OutputFile="Form.gubb"
                    ResourceName="ShippingBilling.Binding.Form.gubb"
-                   BindingClass="ShippingBilling.Binding.FormBindings" /&gt;
+                   BindingClass="ShippingBilling.Binding.FormView" /&gt;
 &lt;/ItemGroup&gt;</code></pre>
 <p>For an explicit package-only copy, set <code>GubbUsePackages=true</code>. This replaces the source references and shared import with the platform package and its form item:</p>
-<pre><code class="language-xml">&lt;ItemGroup&gt;
+<pre><code class="language-xml">&lt;PropertyGroup&gt;
+  &lt;GubbGenerateBindings&gt;true&lt;/GubbGenerateBindings&gt;
+&lt;/PropertyGroup&gt;
+&lt;ItemGroup&gt;
   &lt;PackageReference Include="Gubb.Windows" Version="[$(GubbPackageVersion)]" /&gt;
   &lt;GubbForm Include="Form.html"
              OutputFile="Form.gubb"
              ResourceName="ShippingBilling.Binding.Form.gubb"
-             BindingClass="ShippingBilling.Binding.FormBindings" /&gt;
+             BindingClass="ShippingBilling.Binding.FormView" /&gt;
 &lt;/ItemGroup&gt;</code></pre>
-<p>Use <code>Gubb.Wayland</code> instead of <code>Gubb.Windows</code> when selecting the Wayland target.</p>
-<p>The source and package build routes compile the binding declarations into that helper class. The root model attribute alone does not attach anything at runtime: application code must create the model and call <code>FormBindings.Attach</code>. Otherwise the controls remain unbound. The blank <code>Gubb.HelloWorld</code> sample has no bindings until you add them. The package route needs the exact selected package version in a configured feed. Package availability varies by release.</p>
+<p>For Linux use <code>Gubb.Linux</code>. The feed must contain the selected SDK version. Choose a version that supports these declarations. Build the form and the generated helper together. Until the app calls <code>FormView.Bind</code> or <code>FormView.BindReplaceable</code>, the controls have no connection to the model.</p>
 
-<h2>Build after changing a generated binding class</h2>
-<p>Declare the HTML resource and generated helper on the same form item. The source target uses <code>GubbStarterForm</code>. A package consumer uses <code>GubbForm</code>:</p>
-<pre><code class="language-xml">&lt;GubbForm Include="Form.html"
-          OutputFile="Form.gubb"
-          ResourceName="MyApp.Form.gubb"
-          BindingClass="MyApp.FormBindings" /&gt;</code></pre>
-<p>Build once after adding a model or changing <code>BindingClass</code>, then build after later declaration changes. The form target includes an existing generated helper in its design-time compile, but does not create a new helper just to update editor suggestions. The default resource name follows the project-relative input path with a <code>.gubb</code> suffix. Changing <code>OutputFile</code> alone does not change that manifest name. If the form loads a different resource name, set <code>ResourceName</code> to match its <code>UiForm</code> constructor.</p>
+<h2>Choose who owns the controls</h2>
+<p><code>FormView.Bind(Instance, order)</code> connects controls the form already owns. Disposing the result disconnects them and leaves the controls in place. For an additional view, <code>Own(FormView.CreateIn(parent, order))</code> creates and attaches the child. Disposing this handle also removes the child. Build after changing <code>BindingClass</code> so the editor sees the current generated methods.</p>
+<p>To handle a missing or unreadable photo in a card, bind its image with <code>bind-source-path="PhotoPath"</code> and pass a callback that takes a <code>UiBindingFault</code>. A failed read leaves the image empty. Once you remove the card, the binding ignores late results.</p>
+<pre><code class="language-csharp">void Report(UiBindingFault fault) =&gt; System.Diagnostics.Trace.TraceError($"{fault.MemberName} {fault.Error.Message}");
 
+Own(PhotoView.CreateIn(parent, photo, onFault: Report));
+Own(UiBinding.BindRepeated(panel, photos, PhotoView.For, onFault: Report));</code></pre>
+<h2>Commit edits across repeated cards</h2>
+<p>In <a href="https://github.com/tomp502/Gubb/tree/main/samples/ShippingBilling.Binding">ShippingBilling.Binding</a>, run with <code>--orders</code>. The outer panel repeats <code>Order.gubb</code>. Each order repeats <code>Line.gubb</code>. The form owns one binding handle for the whole tree.</p>
+<pre><code class="language-html">&lt;div id="orders" class="orders" bind-items="Orders" gubb-item-template="Order.gubb"&gt;&lt;/div&gt;</code></pre>
+<p>Inside the line card, quantity writes valid whole numbers to the line. The command belongs to the parent order and receives this line. The equivalent XAML uses the same model and command.</p>
+<pre><code class="language-html">&lt;input id="quantity" type="number" min="1" max="99" bind-value="Quantity"&gt;
+&lt;button id="remove" bind-command="$parent.RemoveCommand" bind-command-parameter="$item"&gt;Remove&lt;/button&gt;</code></pre>
+<pre><code class="language-xml">&lt;TextBox x:Name="quantity" ValueType="Int32" Minimum="1" Maximum="99" BindValue="Quantity" /&gt;
+&lt;Button x:Name="remove" BindCommand="$parent.RemoveCommand" BindCommandParameter="$item" Text="Remove" /&gt;</code></pre>
+<p>Use <code>placeholder</code> for a loading hint before binding. The number comes from the model. An empty or invalid draft stays visible without replacing the last valid quantity. Escape restores it. Save checks the current visual order and can focus the first invalid control.</p>
+<pre><code class="language-csharp">var bindings = Own(OrdersView.Bind(Instance, model));
+controls.Save.Click += (_, _) =&gt;
+{
+    if (!bindings.TryCommitEdits(out var error))
+    {
+        window.TryFocus(error.Control);
+        return;
+    }
+
+    model.Status = "Saved";
+};</code></pre>
+<p>Run this check even when <code>HasPendingEdits</code> is false. A row that failed to bind can leave a panel out of date without making an editor dirty. If a later edit changes an earlier field during Save, the check refuses to save and leaves the accepted edits in place. Show <code>error.Message</code> if the affected panel cannot take focus.</p>
+<p>The sample changes the status only. Put your own storage operation after the check. On each order, <code>bind-class.discount="HasDiscount"</code> toggles one CSS class and preserves the others. Leave <code>discount</code> out of the literal class list. The template’s CSS applies when its first instance appears, including after an initially empty collection gains an item.</p>
+
+<h2>Apply an invoice discount to each line</h2>
+<p>A reusable line library can declare an <code>IDiscount</code> interface that extends <code>INotifyPropertyChanged</code> and exposes <code>decimal DiscountRate { get; }</code>. The app references the library and implements that interface on <code>Invoice</code>. Both classes use <code>[NotifyChanges]</code>.</p>
+<pre><code class="language-csharp">// In Line, with a Parent of type IDiscount and a [Notify] Price
+[DependsOn(nameof(Price))]
+[DependsOnChild(nameof(Parent), nameof(IDiscount.DiscountRate))]
+public decimal Amount =&gt; Price * (1 - Parent.DiscountRate);
+
+// In Invoice, with an ObservableCollection&lt;Line&gt; called Lines
+[Notify] public partial decimal DiscountRate { get; set; }
+
+[DependsOnItems(nameof(Lines), nameof(Line.Amount))]
+public decimal Total =&gt; Lines.Sum(line =&gt; line.Amount);</code></pre>
+<p>Build both projects with the same SDK and enable <code>GubbGenerateBindings</code> in each. The packages supply the shared contract. Each line follows the discount without keeping the invoice subscribed to its lines. A change from 10% to 20% on lines priced at £100 and £50 takes the total from £135 to £120. The invoice can raise a total notification for each affected line.</p>
+<p>Keep the discount independent of the line amounts. A calculation that reads its own result through another model is unsupported.</p>
 <h2>Link a project-local stylesheet</h2>
 <p>Keep a generated stylesheet under the project and link it from the form:</p>
 <pre><code class="language-html">&lt;link rel="stylesheet" href="Form.css"&gt;

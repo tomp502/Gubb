@@ -10,6 +10,8 @@
     <TargetFramework Condition="'$(GubbBindingPlatform)' == 'Linux'">net10.0</TargetFramework>
     <GubbUsePackages Condition="'$(GubbUsePackages)' == ''">false</GubbUsePackages>
     <GubbGenerateBindings>true</GubbGenerateBindings>
+    <OrdersExtension>html</OrdersExtension>
+    <OrdersExtension Condition="'$(GubbSampleMarkup)' == 'xaml'">xaml</OrdersExtension>
     <GubbAddressFormEntry>Form.html</GubbAddressFormEntry>
     <GubbAddressFormEntry Condition="'$(GubbSampleMarkup)' == 'xaml'">Form.xaml</GubbAddressFormEntry>
     <ImplicitUsings>enable</ImplicitUsings>
@@ -37,8 +39,11 @@
   </ItemGroup>
   <ItemGroup Condition="'$(GubbUsePackages)' == 'true'">
     <GubbForm Include="$(GubbAddressFormEntry)" OutputFile="Form.gubb"
-              ResourceName="ShippingBilling.Binding.Form.gubb" BindingClass="ShippingBilling.Binding.FormBindings"
+              ResourceName="ShippingBilling.Binding.Form.gubb" BindingClass="ShippingBilling.Binding.FormView"
               ControlsClass="ShippingBilling.Binding.ShippingBillingControls" />
+    <GubbForm Include="Orders.$(OrdersExtension)" OutputFile="Orders.gubb" ResourceName="ShippingBilling.Binding.Orders.gubb" BindingClass="ShippingBilling.Binding.OrdersView" ControlsClass="ShippingBilling.Binding.OrdersControls" />
+    <GubbForm Include="Order.$(OrdersExtension)" OutputFile="Order.gubb" ResourceName="ShippingBilling.Binding.Order.gubb" BindingClass="ShippingBilling.Binding.OrderView" />
+    <GubbForm Include="Line.$(OrdersExtension)" OutputFile="Line.gubb" ResourceName="ShippingBilling.Binding.Line.gubb" BindingClass="ShippingBilling.Binding.LineView" />
   </ItemGroup>
 
   <ItemGroup Condition="'$(GubbUsePackages)' != 'true' and '$(GubbBindingPlatform)' == 'Win32'">
@@ -52,8 +57,11 @@
   </ItemGroup>
   <ItemGroup Condition="'$(GubbUsePackages)' != 'true'">
     <GubbStarterForm Include="$(GubbAddressFormEntry)" OutputFile="Form.gubb"
-                     ResourceName="ShippingBilling.Binding.Form.gubb" BindingClass="ShippingBilling.Binding.FormBindings"
+                     ResourceName="ShippingBilling.Binding.Form.gubb" BindingClass="ShippingBilling.Binding.FormView"
                      ControlsClass="ShippingBilling.Binding.ShippingBillingControls" />
+    <GubbStarterForm Include="Orders.$(OrdersExtension)" OutputFile="Orders.gubb" ResourceName="ShippingBilling.Binding.Orders.gubb" BindingClass="ShippingBilling.Binding.OrdersView" ControlsClass="ShippingBilling.Binding.OrdersControls" />
+    <GubbStarterForm Include="Order.$(OrdersExtension)" OutputFile="Order.gubb" ResourceName="ShippingBilling.Binding.Order.gubb" BindingClass="ShippingBilling.Binding.OrderView" />
+    <GubbStarterForm Include="Line.$(OrdersExtension)" OutputFile="Line.gubb" ResourceName="ShippingBilling.Binding.Line.gubb" BindingClass="ShippingBilling.Binding.LineView" />
   </ItemGroup>
 
   <Import Project="../Shared/Gubb.SourceForms.targets" Condition="'$(GubbUsePackages)' != 'true'" />

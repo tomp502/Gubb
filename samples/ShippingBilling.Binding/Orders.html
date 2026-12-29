@@ -1,0 +1,14 @@
+<link rel="stylesheet" href="Orders.css">
+<div id="orders-form" class="orders-form" gubb-model="ShippingBilling.Binding.OrdersModel">
+  <header class="orders-header">
+    <h1 id="title" class="orders-title">Orders</h1>
+    <p>Enter 4 or more for 10% off. Press F6 to move the second order first.</p>
+  </header>
+  <div id="orders" class="orders" bind-items="Orders" gubb-item-template="Order.gubb"></div>
+  <footer class="orders-actions">
+    <label id="status" class="status" bind-text="Status">Ready</label>
+    <button id="save">Save</button>
+    <button id="replace" bind-command="ReplaceCommand">Replace orders</button>
+    <button id="close">Close</button>
+  </footer>
+</div>

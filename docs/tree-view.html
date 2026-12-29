@@ -132,7 +132,7 @@
 &lt;/style&gt;
 &lt;div class="capture-root"&gt;
   &lt;label id="result" class="result"&gt;Ready&lt;/label&gt;
-  &lt;div id="folders" data-gubb-treeview="true"&gt;&lt;/div&gt;
+  &lt;gubb-tree-view id="folders"&gt;&lt;/gubb-tree-view&gt;
 &lt;/div&gt;</code></pre>
 
 <h2>Open the project branch</h2>
@@ -171,13 +171,13 @@ folders.LabelEditRequested += (_, e) =&gt;
 };</code></pre>
 <p>See the <a href="https://github.com/tomp502/Gubb/blob/main/docs/tree-view-label-editing.md">TreeView label-editing guide</a> for the full example and cancellation behaviour.</p>
 <p>See the <a href="https://github.com/tomp502/Gubb/blob/main/samples/Shared/TreeView/tree-view.html">tree-view.html</a> and <a href="https://github.com/tomp502/Gubb/blob/main/samples/Shared/TreeViewFormSample.cs">TreeViewFormSample.cs</a> examples and the <a href="api/Gubb.Controls.TreeView.html">TreeView API</a>.</p>
-    <section aria-labelledby="gallery-source-heading"><h2 id="gallery-source-heading">In the Gallery</h2><p>The TreeView shows a selected node in a small hierarchy.</p><details><summary>View Gallery HTML and C# example</summary><pre><code class="language-html" data-example="tree-view.html">&lt;div id=&quot;gallery-tree&quot; data-gubb-treeview=&quot;true&quot; data-gubb-is-tab-stop=&quot;true&quot; class=&quot;combined-gallery-tree&quot;&gt;
-  &lt;div data-gubb-tree-node=&quot;platforms&quot; data-gubb-text=&quot;Hosts and renderers&quot; data-gubb-expanded=&quot;true&quot;&gt;
-    &lt;div data-gubb-tree-node=&quot;win32&quot; data-gubb-text=&quot;Win32&quot;&gt;&lt;/div&gt;
-    &lt;div data-gubb-tree-node=&quot;wayland&quot; data-gubb-text=&quot;Wayland&quot;&gt;&lt;/div&gt;
-    &lt;div data-gubb-tree-node=&quot;vulkan&quot; data-gubb-text=&quot;Vulkan&quot;&gt;&lt;/div&gt;
+    <section aria-labelledby="gallery-source-heading"><h2 id="gallery-source-heading">In the Gallery</h2><p>The TreeView shows a selected node in a small hierarchy.</p><details><summary>View Gallery HTML and C# example</summary><pre><code class="language-html" data-example="tree-view.html">&lt;gubb-tree-view id=&quot;gallery-tree&quot; is-tab-stop=&quot;true&quot; class=&quot;combined-gallery-tree&quot;&gt;
+  &lt;div gubb-tree-node=&quot;platforms&quot; gubb-text=&quot;Hosts and renderers&quot; gubb-expanded=&quot;true&quot;&gt;
+    &lt;div gubb-tree-node=&quot;win32&quot; gubb-text=&quot;Win32&quot;&gt;&lt;/div&gt;
+    &lt;div gubb-tree-node=&quot;wayland&quot; gubb-text=&quot;Wayland&quot;&gt;&lt;/div&gt;
+    &lt;div gubb-tree-node=&quot;vulkan&quot; gubb-text=&quot;Vulkan&quot;&gt;&lt;/div&gt;
   &lt;/div&gt;
-&lt;/div&gt;</code></pre><pre><code class="language-csharp" data-example="tree-view.usage">internal static void TreeView(GalleryControls controls)
+&lt;/gubb-tree-view&gt;</code></pre><pre><code class="language-csharp" data-example="tree-view.usage">internal static void TreeView(GalleryControls controls)
 {
     var selectedNode = controls.GalleryTree.SelectedNode;
 }</code></pre></details><p>The same Gallery control has authoring examples in <a href="https://github.com/tomp502/Gubb/blob/main/samples/Shared/CombinedThemes/TreeView.xaml">TreeView.xaml</a> and the <a href="https://github.com/tomp502/Gubb/blob/main/samples/Shared/CombinedThemes/TreeView.ui">TreeView.ui Qt Designer subset form</a>.</p></section>

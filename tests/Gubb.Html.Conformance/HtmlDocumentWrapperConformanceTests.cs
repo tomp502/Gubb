@@ -10,9 +10,9 @@ namespace Gubb.Html.Conformance;
 [TestFixture]
 public sealed class HtmlDocumentWrapperConformanceTests
 {
-    private const string LegacyFragment = """
+    private const string Fragment = """
         <div>
-          <button id="action" onclick="activate">Go</button>
+          <button id="action" on-click="activate">Go</button>
         </div>
         """;
 
@@ -22,39 +22,39 @@ public sealed class HtmlDocumentWrapperConformanceTests
         <head><title>Equivalent</title></head>
         <body>
         <div>
-          <button id="action" data-gubb-on-click="activate">Go</button>
+          <button id="action" on-click="activate">Go</button>
         </div>
         </body>
         </html>
         """;
 
     [Test]
-    public void Document_wrapper_and_data_click_compile_load_and_invoke_like_legacy_fragment()
+    public void Document_wrapper_and_fragment_invoke_the_same_handler()
     {
-        CompiledUiDescription legacy = RoundTrip(HtmlUiCompiler.Compile(LegacyFragment, "legacy.html"));
+        CompiledUiDescription fragment = RoundTrip(HtmlUiCompiler.Compile(Fragment, "fragment.html"));
         CompiledUiDescription wrapped = RoundTrip(HtmlUiCompiler.Compile(DocumentWrapper, "wrapped.html"));
 
-        Assert.That(legacy.RootNodeIndex, Is.EqualTo(wrapped.RootNodeIndex));
-        AssertEquivalentRoot(legacy.Nodes[legacy.RootNodeIndex], wrapped.Nodes[wrapped.RootNodeIndex]);
+        Assert.That(fragment.RootNodeIndex, Is.EqualTo(wrapped.RootNodeIndex));
+        AssertEquivalentRoot(fragment.Nodes[fragment.RootNodeIndex], wrapped.Nodes[wrapped.RootNodeIndex]);
 
-        CompiledNodeDefinition legacyButtonNode = legacy.Nodes.Single(node => node.Id == "action");
+        CompiledNodeDefinition fragmentButtonNode = fragment.Nodes.Single(node => node.Id == "action");
         CompiledNodeDefinition wrappedButtonNode = wrapped.Nodes.Single(node => node.Id == "action");
-        Assert.That(legacyButtonNode.Kind, Is.EqualTo("button"));
-        Assert.That(wrappedButtonNode.Kind, Is.EqualTo(legacyButtonNode.Kind));
-        Assert.That(legacyButtonNode.Events, Is.EqualTo(new[] { new CompiledEventBinding("Click", "activate") }));
-        Assert.That(wrappedButtonNode.Events, Is.EqualTo(legacyButtonNode.Events));
+        Assert.That(fragmentButtonNode.Kind, Is.EqualTo("button"));
+        Assert.That(wrappedButtonNode.Kind, Is.EqualTo(fragmentButtonNode.Kind));
+        Assert.That(fragmentButtonNode.Events, Is.EqualTo(new[] { new CompiledEventBinding("Click", "activate") }));
+        Assert.That(wrappedButtonNode.Events, Is.EqualTo(fragmentButtonNode.Events));
 
-        AssertEventLocation(legacy, "legacy.html", 2, 32);
-        AssertEventLocation(wrapped, "wrapped.html", 6, 43);
+        AssertEventLocation(fragment, "fragment.html", 2, 33);
+        AssertEventLocation(wrapped, "wrapped.html", 6, 33);
 
-        int legacyClicks = LoadAndInvoke(legacy);
+        int fragmentClicks = LoadAndInvoke(fragment);
         int wrappedClicks = LoadAndInvoke(wrapped);
-        Assert.That(legacyClicks, Is.EqualTo(1));
-        Assert.That(wrappedClicks, Is.EqualTo(legacyClicks));
+        Assert.That(fragmentClicks, Is.EqualTo(1));
+        Assert.That(wrappedClicks, Is.EqualTo(fragmentClicks));
     }
 
     [Test]
-    public void Declaring_both_click_spellings_reports_the_conflict_at_data_handler_value()
+    public void Retired_click_spelling_is_rejected_at_the_attribute()
     {
         const string source = """
             <!doctype html>
@@ -62,7 +62,7 @@ public sealed class HtmlDocumentWrapperConformanceTests
             <head></head>
             <body>
             <div>
-              <button id="action" onclick="activate" data-gubb-on-click="activate">Go</button>
+              <button id="action" onclick="activate" on-click="activate">Go</button>
             </div>
             </body>
             </html>
@@ -71,8 +71,8 @@ public sealed class HtmlDocumentWrapperConformanceTests
         var error = Assert.Throws<HtmlCompilationException>(() => HtmlUiCompiler.Compile(source, "conflict.html"));
         Assert.That(error!.File, Is.EqualTo("conflict.html"));
         Assert.That(error.Line, Is.EqualTo(6));
-        Assert.That(error.Column, Is.EqualTo(62));
-        Assert.That(error.Message, Is.EqualTo("conflict.html(6,62): Declare either onclick or data-gubb-on-click, not both."));
+        Assert.That(error.Column, Is.EqualTo(23));
+        Assert.That(error.Message, Does.Contain("Unsupported attribute 'onclick'"));
     }
 
     [Test]
@@ -83,7 +83,7 @@ public sealed class HtmlDocumentWrapperConformanceTests
             <html>
             <head></head>
             <body>
-            <button id="action" data-gubb-on-click="activate">Go</button>
+            <button id="action" on-click="activate">Go</button>
             </body>
             </html>
             """;
@@ -103,12 +103,12 @@ public sealed class HtmlDocumentWrapperConformanceTests
         return CompiledUiCodec.Read(stream);
     }
 
-    private static void AssertEquivalentRoot(CompiledNodeDefinition legacy, CompiledNodeDefinition wrapped)
+    private static void AssertEquivalentRoot(CompiledNodeDefinition fragment, CompiledNodeDefinition wrapped)
     {
-        Assert.That(legacy.Kind, Is.EqualTo(wrapped.Kind));
-        Assert.That(legacy.Tag, Is.EqualTo(wrapped.Tag));
-        Assert.That(legacy.Id, Is.EqualTo(wrapped.Id));
-        Assert.That(legacy.Content.Count, Is.EqualTo(wrapped.Content.Count));
+        Assert.That(fragment.Kind, Is.EqualTo(wrapped.Kind));
+        Assert.That(fragment.Tag, Is.EqualTo(wrapped.Tag));
+        Assert.That(fragment.Id, Is.EqualTo(wrapped.Id));
+        Assert.That(fragment.Content.Count, Is.EqualTo(wrapped.Content.Count));
     }
 
     private static void AssertEventLocation(CompiledUiDescription description, string file, int line, int column)

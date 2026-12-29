@@ -41,15 +41,34 @@ public static class XamlUiCompiler
         IReadOnlyList<RelativeImageInput> Images) CompileRelativeXamlFile(string xamlPath, string label,
         bool includeSourceMap, string? projectRoot, Action<IReadOnlyList<RelativeFragmentInput>>? fragmentsRead = null,
         Action<HtmlBindingPlan>? bindings = null, GubbComponentDeclarations? componentDeclarations = null,
-        Func<string, string, (string ResourceName, CompiledUiDescription Description)>? resolveAsset = null)
+        Func<string, string, (string ResourceName, CompiledUiDescription Description)>? resolveAsset = null,
+        WrapperCatalogue? wrappers = null, bool wrapperDefinition = false,
+        Func<string, string, HtmlBindingPlan.Card>? resolveCard = null)
     {
         if (!File.Exists(xamlPath)) throw new FileNotFoundException("Input file was not found.", xamlPath);
         var reader = new CssCatalogueFileReader(totalLimitMessage: RelativeCssSource.InputByteLimitMessage);
         string source = reader.Read(xamlPath, label);
-        var cssSource = new RelativeCssSource(xamlPath, source, null, false, projectRoot, reader, captureProvenance: false);
-        var description = new Parser(source, cssSource.HtmlPath, includeSourceMap, cssSource, componentDeclarations, resolveAsset).Parse(bindings);
+        var cssSource = new RelativeCssSource(xamlPath, source, null, false, projectRoot, reader, captureProvenance: false)
+        {
+            WrapperDefinition = wrapperDefinition
+        };
+        var description = new Parser(source, cssSource.HtmlPath, includeSourceMap, cssSource, componentDeclarations, resolveAsset, wrappers, resolveCard).Parse(bindings);
         fragmentsRead?.Invoke(cssSource.XamlFragments);
         return (description, cssSource.Inputs, cssSource.Images);
+    }
+
+    internal static bool IsReservedName(string name) =>
+        Parser.IsVisualName(name) || name is "View.Resources" or "View.Stylesheet" or "Style" or "Setter" or "Include" or "Parameter";
+
+    internal static bool MatchesName(GubbComponentDeclaration component, string name, string shortName)
+    {
+        if (component.MarkupNames.Any(markup => markup.Compiler == "xaml" && markup.Name == name))
+            return true;
+        if ((component.ShortNameOverrides ?? []).Contains("xaml", StringComparer.Ordinal))
+            return false;
+
+        string keySuffix = component.Key[(component.Key.LastIndexOf('.') + 1)..];
+        return keySuffix == shortName;
     }
 
     private sealed class Parser
@@ -65,6 +84,9 @@ public static class XamlUiCompiler
         private readonly RelativeCssSource? relativeCssSource;
         internal GubbComponentDeclarations? ComponentDeclarations { get; }
         private readonly Func<string, string, (string ResourceName, CompiledUiDescription Description)>? resolveAsset;
+        private readonly Func<string, string, HtmlBindingPlan.Card>? resolveCard;
+        private readonly WrapperCatalogue? wrappers;
+        private List<FormWrapper>? usedWrappers;
         private readonly List<CompiledNodeDefinition> nodes = [];
         private readonly List<CompiledSourceLocation>? locations;
         private readonly HashSet<string> checkedRadioGroups = new(StringComparer.Ordinal);
@@ -79,11 +101,12 @@ public static class XamlUiCompiler
         private readonly Dictionary<XElement, (string ResourceName, CompiledUiDescription Description)> componentAssets = [];
         private readonly Dictionary<XElement, GubbComponentDeclaration?> declaredComponents = [];
         private readonly Dictionary<XElement, bool> panelParagraphContent = [];
-        private readonly Dictionary<XElement, (DataGridCompiledModel Model, string?[] ColumnBindings)> boundDataGridModels = [];
+        private readonly Dictionary<XElement, (DataGridCompiledModel Model, XAttribute?[] ColumnBindings)> boundDataGridModels = [];
 
         internal Parser(string source, string file, bool includeSourceMap, RelativeCssSource? relativeCssSource,
             GubbComponentDeclarations? componentDeclarations = null,
-            Func<string, string, (string ResourceName, CompiledUiDescription Description)>? resolveAsset = null)
+            Func<string, string, (string ResourceName, CompiledUiDescription Description)>? resolveAsset = null,
+            WrapperCatalogue? wrappers = null, Func<string, string, HtmlBindingPlan.Card>? resolveCard = null)
         {
             this.source = source;
             this.file = file;
@@ -91,6 +114,8 @@ public static class XamlUiCompiler
             this.relativeCssSource = relativeCssSource;
             ComponentDeclarations = componentDeclarations;
             this.resolveAsset = resolveAsset;
+            this.resolveCard = resolveCard;
+            this.wrappers = wrappers;
             lineStarts = BuildLineStarts(source);
             css = new CssCompiler(source, file, null, null, null, relativeCssSource, locations, lineStarts);
         }
@@ -111,6 +136,8 @@ public static class XamlUiCompiler
             CheckXmlDepth(root, 0);
             if (root.Name != GubbNamespace + "View") Fail(root, "The root element must be View in namespace urn:gubb.");
             ValidateDocumentNodes(document, root);
+            if (relativeCssSource?.WrapperDefinition == true)
+                PrepareWrapper(root);
 
             XAttribute? model = root.Attribute("Model");
             if (model is not null)
@@ -185,7 +212,7 @@ public static class XamlUiCompiler
                     ? XamlTextOffset(textNode) : Offset(embeddedStylesheet);
                 styleSources.Add(new CssCompiler.InlineStyleSource(textOffset, text));
             }
-            css.ParseStyleSources(styleSources);
+            css.ParseStyleSources(styleSources, css.WrapperDefaults(usedWrappers));
 
             foreach (ImplicitStyle style in implicitStyles)
             {
@@ -288,13 +315,66 @@ public static class XamlUiCompiler
             }
         }
 
+        private void PrepareWrapper(XElement view)
+        {
+            ValidatePropertyElementAttributes(view, allowedXName: false, allowed: ["Css"]);
+            XElement[] roots = view.Elements().ToArray();
+            if (roots.Length != 1 || roots[0].Name.LocalName is not ("Panel" or "Expander"))
+                Fail(view, "A wrapper View requires one anonymous Panel or Expander.");
+
+            XElement visual = roots[0];
+            foreach (XElement element in visual.DescendantsAndSelf())
+            {
+                string type = element.Name.LocalName;
+                if (element.Name.Namespace != GubbNamespace ||
+                    type is not ("Panel" or "Label") && element != visual)
+                    Fail(element, "A wrapper accepts only presentation panels and labels inside its visual root.");
+                string[] allowed = type switch
+                {
+                    "Expander" => ["Caption", "CaptionFrom", "IsExpanded", "Class", "Style"],
+                    "Label" => ["Text", "TextFrom", "Class", "Style"],
+                    _ => ["GubbContent", "Class", "Style"]
+                };
+                ValidatePropertyElementAttributes(element, allowedXName: false, allowed, allowStyleAliases: true);
+
+                string? id = element == visual ? FormWrapper.VisualId : null;
+                if (element.Attribute("GubbContent") is { } body)
+                {
+                    if (element == visual || body.Value != "true" ||
+                        element.Nodes().Any(node => node is not XText text || !IsFormattingWhitespace(text.Value)))
+                        Fail(body, "Use GubbContent=\"true\" on an empty nested Panel.");
+                    element.RemoveNodes();
+                    id = FormWrapper.BodyId;
+                    body.Remove();
+                }
+
+                string target = type == "Expander" ? "Caption" : "Text";
+                if (element.Attribute(target + "From") is { } parameter)
+                {
+                    if (!CompiledComponentParameters.IsValidName(parameter.Value))
+                        Fail(parameter, "Use a lowercase wrapper parameter name.");
+                    if (element.Attribute(target) is null)
+                        Fail(parameter, $"{parameter.Name} requires literal {target}.");
+                    id = FormWrapper.ParameterId(parameter.Value);
+                    parameter.Remove();
+                }
+                if (id is not null)
+                    element.SetAttributeValue(XamlNamespace + "Name", id);
+            }
+        }
+
         private void NormalizeNamedComponent(XElement element)
         {
-            if (element.Name == GubbNamespace + "Component" ||
-                element.Name.Namespace == GubbNamespace &&
-                (VisualKinds.ContainsKey(element.Name.LocalName) || element.Name.LocalName is
-                    "View" or "View.Resources" or "View.Stylesheet" or "Style" or "Setter" or "Include" or "Parameter"))
+            if (element.Name.Namespace == GubbNamespace && IsReservedName(element.Name.LocalName))
                 return;
+
+            if (element.Name.Namespace == GubbNamespace && wrappers?.FindXaml(element.Name.LocalName) is { } wrapper)
+            {
+                element.AddAnnotation(wrapper);
+                element.Name = GubbNamespace + "Component";
+                (usedWrappers ??= []).Add(wrapper);
+                return;
+            }
 
             if (ComponentDeclarations is null)
             {
@@ -311,15 +391,8 @@ public static class XamlUiCompiler
             if (prefix is not null && !IsComponentKeyPrefix(prefix))
                 Fail(element, $"Component namespace '{element.Name.NamespaceName}' must end in one lowercase key prefix.");
             GubbComponentDeclaration[] matches = ComponentDeclarations!.Components.Where(component =>
-            {
-                bool keyMatch = !(component.ShortNameOverrides ?? []).Contains("xaml", StringComparer.Ordinal) &&
-                    component.Key[(component.Key.LastIndexOf('.') + 1)..] == shortName;
-                bool markupMatch = component.MarkupNames.Any(markup =>
-                    StringComparer.Ordinal.Equals(markup.Compiler, "xaml") &&
-                    StringComparer.Ordinal.Equals(markup.Name, element.Name.LocalName));
-                bool prefixMatch = prefix is null || component.Key.StartsWith(prefix + ".", StringComparison.Ordinal);
-                return prefixMatch && (keyMatch || markupMatch);
-            }).ToArray();
+                (prefix is null || component.Key.StartsWith(prefix + ".", StringComparison.Ordinal)) &&
+                MatchesName(component, element.Name.LocalName, shortName)).ToArray();
             if (matches.Length == 0)
                 Fail(element, prefix is null
                     ? $"No declared XAML component matches element '{element.Name.LocalName}'."
@@ -385,6 +458,8 @@ public static class XamlUiCompiler
             }
             return styles;
         }
+
+        internal static bool IsVisualName(string name) => VisualKinds.ContainsKey(name);
 
         private static readonly Dictionary<string, (string Kind, string Tag)> VisualKinds = new(StringComparer.Ordinal)
         {
@@ -660,15 +735,15 @@ public static class XamlUiCompiler
 
         private void ValidateComponent(XElement element)
         {
-            string[] allowed = ["Key", "Source", "Class", "Style"];
-            allowed = allowed.Concat(element.Attributes().Where(attribute =>
-                IsComponentBindingAttribute(attribute.Name) || IsComponentBindingModeAttribute(attribute.Name))
-                .Select(attribute => attribute.Name.LocalName)).ToArray();
+            FormWrapper? wrapper = element.Annotation<FormWrapper>();
+            string[] allowed = wrapper is null ? ["Key", "Source", "Class", "Style"] : ["Class", "Style"];
             ValidatePropertyElementAttributes(element, allowedXName: true, allowed, allowStyleAliases: true);
-            RequireNamedElement(element, "Component");
+            if (wrapper is null || wrapper.VisualKind == "expander")
+                RequireNamedElement(element, "Component");
+
             XAttribute? key = element.Attribute("Key");
             XAttribute? source = element.Attribute("Source");
-            if ((key is null) == (source is null))
+            if (wrapper is null && (key is null) == (source is null))
                 Fail(element, "Component must declare exactly one of Key or Source.");
             if (source is not null)
             {
@@ -685,8 +760,9 @@ public static class XamlUiCompiler
                 }
                 if (!HtmlBindingPlan.TryValidateTemplateExportNames(componentAssets[element].Description, out string? exportError))
                     Fail(source, $"Compiled component '{source.Value}': {exportError}");
-                var providedBindings = element.Attributes().Where(attribute => IsComponentBindingAttribute(attribute.Name))
-                    .Select(attribute => ComponentBindingSpelling.ToBindingName(attribute.Name.LocalName["Bind".Length..]))
+                var providedBindings = element.Attributes().Select(ReadBinding).OfType<VisualBinding>()
+                    .Where(binding => binding.ClassToken is null)
+                    .Select(binding => ComponentBindingSpelling.ToBindingName(binding.Member))
                     .ToHashSet(StringComparer.Ordinal);
                 string[] missingActions = HtmlBindingPlan.MissingTemplateActionSlots(componentAssets[element].Description, providedBindings).ToArray();
                 if (missingActions.Length != 0)
@@ -697,55 +773,103 @@ public static class XamlUiCompiler
                 }
                 return;
             }
-            XAttribute keyAttribute = key!;
-            if (ComponentDeclarations is null)
+            if (key is not null)
             {
-                if (!CompiledComponentRegistration.IsValidKey(keyAttribute.Value)) Fail(keyAttribute, "Component Key must be a valid namespaced lowercase key or a declared short name.");
-                return;
+                if (ComponentDeclarations is null && !CompiledComponentRegistration.IsValidKey(key.Value))
+                    Fail(key, "Component Key must be a valid namespaced lowercase key or a declared short name.");
+                GetDeclaredComponent(element, key);
             }
-            if (!declaredComponents.ContainsKey(element))
-                declaredComponents.Add(element, ResolveDeclaredComponent(keyAttribute));
+
+            foreach (XNode child in element.Nodes())
+            {
+                if (child is XText whitespace && IsFormattingWhitespace(whitespace.Value))
+                    continue;
+                if (child is not XElement visual)
+                    Fail(child, "A component accepts only Parameter, visual elements and formatting whitespace.");
+                else if (visual.Name != GubbNamespace + "Parameter")
+                    ValidateVisualElement(visual, parentTag: "div");
+            }
         }
 
         private static bool IsRelativeGubbPath(string value) => value.Length > 5 && value[0] != '/' && !value.Contains('\\') &&
             !Path.IsPathRooted(value) && value.EndsWith(".gubb", StringComparison.OrdinalIgnoreCase) &&
             value.Split('/').All(part => part.Length != 0 && part is not ("." or ".."));
 
-        private static bool IsComponentBindingAttribute(XName name)
+        private sealed record VisualBinding(XAttribute Source, string Member, string? Direction, string? ClassToken = null);
+
+        private VisualBinding? ReadBinding(XAttribute attribute)
         {
-            if (name.NamespaceName.Length != 0 || !name.LocalName.StartsWith("Bind", StringComparison.Ordinal) ||
-                name.LocalName is "BindMode" || name.LocalName.EndsWith("Mode", StringComparison.Ordinal)) return false;
-            return HtmlBindingPlan.IsIdentifier(name.LocalName["Bind".Length..]);
+            if (attribute.Annotation<VisualBinding>() is { } parsed)
+                return parsed;
+
+            string name = attribute.Name.LocalName;
+            if (attribute.Name.NamespaceName.Length != 0 || !name.StartsWith("Bind", StringComparison.Ordinal))
+                return null;
+            if (attribute.Parent is not { } element || element.Name.Namespace != GubbNamespace ||
+                !VisualKinds.ContainsKey(element.Name.LocalName))
+                return null;
+            if (relativeCssSource?.WrapperDefinition == true)
+                return null;
+            if (name.StartsWith("BindClass.", StringComparison.Ordinal) && name is not ("BindClass.OneWay" or "BindClass.TwoWay"))
+            {
+                string token = name["BindClass.".Length..];
+                FormWrapper? wrapper = element.Annotation<FormWrapper>();
+                string? problem = HtmlBindingPlan.ClassBindingError(token, element.Attribute("Class")?.Value,
+                    wrapper, element.Attribute(XamlNamespace + "Name")?.Value ?? element.Name.LocalName);
+                if (problem is not null)
+                    Fail(attribute, problem);
+                var flag = new VisualBinding(attribute, "Class", null, token);
+                attribute.AddAnnotation(flag);
+                return flag;
+            }
+            if (element.Annotation<FormWrapper>() is not null)
+                return null;
+            if (element.Name.LocalName == "DataGrid" && name == "BindColumns")
+                return null;
+
+            int dot = name.IndexOf('.');
+            string member = dot < 0 ? name["Bind".Length..] : name["Bind".Length..dot];
+            string? direction = null;
+            if (dot >= 0)
+            {
+                direction = name[dot..] switch
+                {
+                    ".OneWay" => "one-way",
+                    ".TwoWay" => "two-way",
+                    _ => throw Error(Offset(attribute), $"Invalid binding direction in '{name}'. Use .OneWay or .TwoWay.")
+                };
+            }
+            if (!HtmlBindingPlan.IsIdentifier(member))
+                Fail(attribute, $"'{name}' must name one binding target.");
+            if (element.Name.LocalName != "Component" && BindingSlot(member) is null)
+                Fail(attribute, $"Attribute '{name}' is not supported on {element.Name.LocalName}.");
+
+            var binding = new VisualBinding(attribute, member, direction);
+            attribute.AddAnnotation(binding);
+            return binding;
         }
 
-        private static bool IsComponentBindingModeAttribute(XName name)
+        private XAttribute? FindBinding(XElement element, string member) =>
+            element.Attributes().FirstOrDefault(attribute => ReadBinding(attribute)?.Member == member);
+
+        private static string? BindingSlot(string member) => member switch
         {
-            if (name.NamespaceName.Length != 0 || !name.LocalName.StartsWith("Bind", StringComparison.Ordinal) ||
-                !name.LocalName.EndsWith("Mode", StringComparison.Ordinal) || name.LocalName == "BindMode") return false;
-            return HtmlBindingPlan.IsIdentifier(name.LocalName["Bind".Length..^"Mode".Length]);
-        }
-
-        private static bool IsVisualBindingAttribute(XElement element, XName name)
-        {
-            if (element.Name.Namespace != GubbNamespace ||
-                !VisualKinds.ContainsKey(element.Name.LocalName) ||
-                name.NamespaceName.Length != 0)
-                return false;
-
-            return name.LocalName == "BindMode" || IsBuiltInBindingAttribute(name) || IsBuiltInBindingModeAttribute(name);
-        }
-
-        private static bool IsBuiltInBindingAttribute(XName name) =>
-            name.NamespaceName.Length == 0 && name.LocalName is
-                "BindText" or "BindValue" or "BindChecked" or "BindCaption" or "BindIsEnabled" or
-                "BindCommand" or "BindCommandParameter" or "BindVisible" or "BindItems" or
-                "BindSelectedItem" or "BindSelectedValue" or "BindSelectedRowKey";
-
-        private static bool IsBuiltInBindingModeAttribute(XName name) =>
-            name.NamespaceName.Length == 0 && name.LocalName is
-                "BindTextMode" or "BindValueMode" or "BindCheckedMode" or "BindCaptionMode" or
-                "BindIsEnabledMode" or "BindCommandMode" or "BindCommandParameterMode" or "BindVisibleMode" or
-                "BindItemsMode" or "BindSelectedItemMode" or "BindSelectedValueMode" or "BindSelectedRowKeyMode";
+            "Text" => "text",
+            "Value" => "value",
+            "Checked" => "checked",
+            "Caption" => "caption",
+            "IsEnabled" => "enabled",
+            "Command" => "command",
+            "CommandParameter" => "command-parameter",
+            "Visible" => "visible",
+            "Source" => "source",
+            "SourcePath" => "source-path",
+            "Items" => "items",
+            "SelectedItem" => "selected-item",
+            "SelectedValue" => "selected-value",
+            "SelectedRowKey" => "selected-row-key",
+            _ => null
+        };
 
         private GubbComponentDeclaration? ResolveDeclaredComponent(XAttribute key)
         {
@@ -770,35 +894,23 @@ public static class XamlUiCompiler
             return component;
         }
 
-        private void AddComponentParameters(XElement element, List<CompiledPropertyValue> properties)
+        private Dictionary<string, string> ReadComponentParameters(XElement element, FormWrapper? wrapper)
         {
             var parameters = new Dictionary<string, string>(StringComparer.Ordinal);
-            foreach (XNode child in element.Nodes())
+            foreach (XElement parameter in element.Elements(GubbNamespace + "Parameter"))
             {
-                if (child is XText whitespace && IsFormattingWhitespace(whitespace.Value)) continue;
-                if (child is not XElement parameter)
-                {
-                    Fail(child, "Component accepts only Parameter elements and formatting whitespace.");
-                    continue;
-                }
-                if (parameter.Name != GubbNamespace + "Parameter") Fail(parameter, "Component accepts only Parameter elements and formatting whitespace.");
                 ValidatePropertyElementAttributes(parameter, allowedXName: false, allowed: ["Name", "Value"]);
                 XAttribute name = RequiredAttribute(parameter, "Name");
                 XAttribute value = RequiredAttribute(parameter, "Value");
                 if (!CompiledComponentParameters.IsValidName(name.Value)) Fail(name, "Parameter Name is invalid.");
+                if (wrapper is not null && !wrapper.Accepts(name.Value))
+                    Fail(name, $"Wrapper has no parameter '{name.Value}'.");
                 if (!parameters.TryAdd(name.Value, value.Value)) Fail(name, $"Parameter '{name.Value}' is repeated.");
                 if (parameters.Count > CompiledComponentParameters.MaximumCount) Fail(name, $"A Component supports at most {CompiledComponentParameters.MaximumCount} parameters.");
                 if (parameter.Nodes().Any(node => node is not XText text || !IsFormattingWhitespace(text.Value)))
                     Fail(parameter, "Parameter does not accept content.");
             }
-            if (parameters.Count == 0) return;
-
-            try
-            {
-                string json = CompiledComponentParameters.Serialize(parameters);
-                properties.Add(new("component-parameters", CompiledValue.From(json)));
-            }
-            catch (Exception error) when (error is ArgumentException or InvalidDataException) { Fail(element, error.Message); }
+            return parameters;
         }
 
         private void ValidateInclude(XElement include)
@@ -946,6 +1058,26 @@ public static class XamlUiCompiler
                 : supportsState ? ["Class", "Style", "IsEnabled", "IsTabStop"] : ["Class", "Style"];
             ValidatePropertyElementAttributes(element, allowedXName: true, allowed, allowStyleAliases: true);
             RequireNamedElement(element, type);
+
+            if (type == "DataGrid")
+            {
+                XAttribute? columns = element.Attribute("BindColumns");
+                if (FindBinding(element, "Items") is { } items)
+                {
+                    if (columns is null)
+                        Fail(items, "A bound DataGrid requires BindColumns.");
+                    if (!HtmlBindingPlan.IsIdentifier(columns.Value))
+                        Fail(columns, "BindColumns must name one C# property.");
+                    if (element.Attribute("RowKey") is { } rowKey && !HtmlBindingPlan.IsIdentifier(rowKey.Value))
+                        Fail(rowKey, "RowKey must name one C# property.");
+
+                    ValidateBoundDataGridColumns(element);
+                    return;
+                }
+                if (columns is not null)
+                    Fail(columns, "BindColumns requires BindItems.");
+            }
+
             XElement[] models = element.Elements(GubbNamespace + "Model").ToArray();
             if (models.Length != 1) Fail(element, $"{type} requires exactly one Model child.");
             foreach (XNode child in element.Nodes())
@@ -958,8 +1090,84 @@ public static class XamlUiCompiler
             if (models[0].Nodes().Any(node => node is not XText)) Fail(models[0], "Model accepts text or CDATA only.");
         }
 
+        private void ValidateBoundDataGridColumns(XElement element)
+        {
+            if (element.Element(GubbNamespace + "Model") is { } model)
+                Fail(model, "A bound DataGrid uses Column children and cannot have a Model child.");
+
+            var columns = new List<DataGridColumn>();
+            var bindings = new List<XAttribute?>();
+            double totalWidth = 0;
+            foreach (XNode child in element.Nodes())
+            {
+                if (child is XText whitespace && IsFormattingWhitespace(whitespace.Value)) continue;
+                if (child is not XElement column || column.Name != GubbNamespace + "Column")
+                    throw Error(Offset(child), "A bound DataGrid accepts only direct Column children and formatting whitespace.");
+
+                ValidatePropertyElementAttributes(column, allowedXName: false, allowed: ["Header", "Width", "Binding", "Editor"]);
+
+                XAttribute? header = column.Attribute("Header");
+                XAttribute? widthAttribute = column.Attribute("Width");
+                if (header is null) Fail(column, "A bound DataGrid Column requires Header.");
+                if (widthAttribute is null) Fail(column, "A bound DataGrid Column requires Width.");
+                if (!double.TryParse(widthAttribute.Value, NumberStyles.Float, CultureInfo.InvariantCulture, out double width) ||
+                    !double.IsFinite(width) || width <= 0)
+                    Fail(widthAttribute, "A bound DataGrid Column Width must be a finite positive number.");
+
+                XAttribute? binding = column.Attribute("Binding");
+                if (binding is not null && !HtmlBindingPlan.IsIdentifier(binding.Value))
+                    Fail(binding, "A bound DataGrid Column Binding must name one C# property.");
+
+                DataGridColumn definition = ReadBoundDataGridColumnEditor(column, header.Value, width);
+                try { DataGridCompiledModel.ValidateColumn(definition, ref totalWidth); }
+                catch (InvalidDataException error) { Fail(column, error.Message); }
+                columns.Add(definition);
+                bindings.Add(binding);
+            }
+
+            if (columns.Count == 0) Fail(element, "A bound DataGrid requires at least one Column child.");
+            boundDataGridModels.Add(element, (new DataGridCompiledModel(columns.ToArray(), []), bindings.ToArray()));
+        }
+
+        private DataGridColumn ReadBoundDataGridColumnEditor(XElement column, string header, double width)
+        {
+            string editor = column.Attribute("Editor")?.Value ?? "text";
+            if (editor is "text" or "checkbox")
+            {
+                if (column.Elements().Any()) Fail(column.Elements().First(), $"A {editor} DataGrid Column cannot contain children.");
+                if (column.Nodes().OfType<XText>().Any(text => !IsFormattingWhitespace(text.Value)))
+                    Fail(column, $"A {editor} DataGrid Column cannot contain text.");
+                return editor == "text" ? new DataGridColumn(header, width) : DataGridColumn.CheckBox(header, width);
+            }
+
+            if (editor != "fixed-choice")
+                Fail(column.Attribute("Editor")!, "A DataGrid Column Editor must be text, checkbox or fixed-choice.");
+
+            var choices = new List<string>();
+            foreach (XNode child in column.Nodes())
+            {
+                if (child is XText whitespace && IsFormattingWhitespace(whitespace.Value)) continue;
+                if (child is not XElement choice || choice.Name != GubbNamespace + "Choice")
+                    throw Error(Offset(child), "A fixed-choice DataGrid Column accepts direct Choice children and formatting whitespace only.");
+                ValidatePropertyElementAttributes(choice, allowedXName: false);
+                if (choice.Elements().Any()) Fail(choice.Elements().First(), "A DataGrid Choice accepts text only.");
+                choices.Add(string.Concat(choice.Nodes().OfType<XText>().Select(text => text.Value)));
+            }
+
+            try
+            {
+                return DataGridColumn.FixedChoice(header, width, choices);
+            }
+            catch (ArgumentException error)
+            {
+                throw Error(Offset(column), error.Message);
+            }
+        }
+
         private string ParseModel(XElement element)
         {
+            if (boundDataGridModels.TryGetValue(element, out var grid))
+                return grid.Model.ToCanonicalJson();
             XElement model = element.Elements(GubbNamespace + "Model").Single();
             string json = string.Concat(model.Nodes().OfType<XText>().Select(text => text.Value));
             try
@@ -967,7 +1175,6 @@ public static class XamlUiCompiler
                 return element.Name.LocalName switch
                 {
                     "PropertyGrid" => PropertyGridCompiledModel.Parse(json).ToCanonicalJson(),
-                    "DataGrid" when element.Attribute("BindItems") is not null => ReadBoundDataGridModel(element, model).Model.ToCanonicalJson(),
                     "DataGrid" => DataGridCompiledModel.Parse(json).ToCanonicalJson(),
                     "RichTextView" => RichTextViewCompiledModel.Parse(json).ToCanonicalJson(),
                     "StatusBar" => StatusBarCompiledModel.Parse(json).ToCanonicalJson(),
@@ -979,27 +1186,6 @@ public static class XamlUiCompiler
             catch (InvalidDataException error)
             {
                 Fail(model, error.Message);
-                throw;
-            }
-        }
-
-        private (DataGridCompiledModel Model, string?[] ColumnBindings) ReadBoundDataGridModel(XElement element, XElement modelElement)
-        {
-            if (boundDataGridModels.TryGetValue(element, out var cached)) return cached;
-            string json = string.Concat(modelElement.Nodes().OfType<XText>().Select(text => text.Value));
-            try
-            {
-                var parsed = DataGridCompiledModel.ParseBoundAuthoring(json);
-                var result = (parsed.Model, parsed.ColumnBindings);
-                boundDataGridModels.Add(element, result);
-                for (int index = 0; index < result.ColumnBindings.Length; index++)
-                    if (result.ColumnBindings[index] is { } replacement && !HtmlBindingPlan.IsIdentifier(replacement))
-                        Fail(modelElement, $"DataGrid column {index + 1} binding must name one C# property.");
-                return result;
-            }
-            catch (InvalidDataException error)
-            {
-                Fail(modelElement, error.Message);
                 throw;
             }
         }
@@ -1057,6 +1243,9 @@ public static class XamlUiCompiler
             string type = element.Name.LocalName;
             (string kind, string defaultTag) = VisualKinds.TryGetValue(type, out var visualKind)
                 ? visualKind : throw new InvalidOperationException("Unvalidated XAML element.");
+            FormWrapper? wrapper = element.Annotation<FormWrapper>();
+            if (wrapper is not null)
+                kind = wrapper.VisualKind;
             bool compiledComponentSource = type == "Component" && componentAssets.ContainsKey(element);
             if (compiledComponentSource) kind = "element";
             bool explicitInstance = type == "Panel" && element.Attribute("Instance")?.Value == "true";
@@ -1085,9 +1274,15 @@ public static class XamlUiCompiler
             bool hasWrapping = false;
             bool checkBoxThreeState = false, checkBoxIndeterminate = false, checkBoxSwitch = false;
             XAttribute? checkBoxIsChecked = null, checkedRadio = null;
-            XAttribute? legacyBindingMode = null;
-            var bindings = new List<XAttribute>();
-            var bindingModes = new Dictionary<string, XAttribute>(StringComparer.Ordinal);
+            var bindings = new List<VisualBinding>();
+            XAttribute? valueType = kind == "textbox" ? element.Attribute("ValueType") : null;
+            if (valueType is not null)
+            {
+                if (valueType.Value != "Int32")
+                    Fail(valueType, "TextBox ValueType must be Int32.");
+                if (FindBinding(element, "Value") is null)
+                    Fail(valueType, "An integer TextBox requires BindValue.");
+            }
             bool? numericEnabled = null, numericTabStop = null;
             DateOnly? selectedDate = null, displayMonth = null;
             foreach (XAttribute attribute in element.Attributes())
@@ -1100,15 +1295,18 @@ public static class XamlUiCompiler
                     id = attribute.Value;
                 }
                 else if (attribute.Name == "Model" && (isRoot || placementId is not null)) continue;
-                else if (attribute.Name == "BindMode") legacyBindingMode = attribute;
-                else if (IsBuiltInBindingAttribute(attribute.Name) ||
-                    type == "Component" && IsComponentBindingAttribute(attribute.Name))
+                else if (ReadBinding(attribute) is { } binding)
                 {
-                    bindings.Add(attribute);
+                    if (bindings.Any(previous => previous.Member == binding.Member && previous.ClassToken == binding.ClassToken))
+                        Fail(attribute, $"Binding target '{binding.Member}' is declared more than once.");
+                    bindings.Add(binding);
                 }
-                else if (IsBuiltInBindingModeAttribute(attribute.Name) ||
-                    type == "Component" && IsComponentBindingModeAttribute(attribute.Name))
-                    bindingModes.Add(attribute.Name.LocalName[..^"Mode".Length], attribute);
+                else if (valueType is not null && attribute.Name.NamespaceName.Length == 0 &&
+                    attribute.Name.LocalName is "ValueType" or "Minimum" or "Maximum")
+                    continue;
+                else if (valueType is not null && attribute.Name.NamespaceName.Length == 0 &&
+                    attribute.Name.LocalName is "Text" or "Value" or "MaxLength" or "IsPassword")
+                    Fail(attribute, $"{attribute.Name} is not supported on an integer TextBox.");
                 else if (attribute.Name == "Class")
                 {
                     classes = attribute.Value.Split([' ', '\t', '\r', '\n', '\f'], StringSplitOptions.RemoveEmptyEntries)
@@ -1131,6 +1329,10 @@ public static class XamlUiCompiler
                     AddString("component-resource", componentAsset.ResourceName, attribute);
                 else if (type == "MenuBar" && attribute.Name.NamespaceName.Length == 0 && attribute.Name.LocalName is "Label" or "LabelledBy")
                 {
+                }
+                else if (attribute.Name == "ItemTemplate" && type == "Panel")
+                {
+                    // Resolve after reading BindItems. Attribute order does not matter.
                 }
                 else if (attribute.Name == "ViewportHeight" && kind == "scrollpanel")
                     AddFiniteNumber(attribute, "viewport-height", positive: true);
@@ -1369,8 +1571,14 @@ public static class XamlUiCompiler
             }
             inline.AddRange(styleDeclarations);
             if (styleDeclarationOffsets is not null) (inlineOffsets ??= []).AddRange(styleDeclarationOffsets);
-            if (kind == "image" && !properties.Any(property => property.Key == "png-base64"))
-                Fail(element, "Image requires a PNG Source.");
+            if (kind == "image")
+            {
+                int sources = bindings.Count(binding => binding.Member is "Source" or "SourcePath");
+                if (element.Attribute("Source") is not null)
+                    sources++;
+                if (sources != 1)
+                    Fail(element, "An Image requires exactly one of Source, BindSource or BindSourcePath.");
+            }
             if (kind is "label" or "button") AddIconProperty(element, kind, text, properties);
             if (kind == "radiobutton")
             {
@@ -1427,9 +1635,9 @@ public static class XamlUiCompiler
             }
             if (kind == "select")
             {
-                XAttribute? itemsBinding = bindings.FirstOrDefault(binding => binding.Name.LocalName == "BindItems");
-                XAttribute? selectedItemBinding = bindings.FirstOrDefault(binding => binding.Name.LocalName == "BindSelectedItem");
-                XAttribute? selectedValueBinding = bindings.FirstOrDefault(binding => binding.Name.LocalName == "BindSelectedValue");
+                XAttribute? itemsBinding = bindings.FirstOrDefault(binding => binding.Member == "Items")?.Source;
+                XAttribute? selectedItemBinding = bindings.FirstOrDefault(binding => binding.Member == "SelectedItem")?.Source;
+                XAttribute? selectedValueBinding = bindings.FirstOrDefault(binding => binding.Member == "SelectedValue")?.Source;
                 if (selectedItemBinding is not null && selectedValueBinding is not null)
                     Fail(selectedValueBinding, "A DropDownList can bind either selected item or selected value, not both.");
                 XAttribute? selectionBinding = selectedItemBinding ?? selectedValueBinding;
@@ -1441,22 +1649,16 @@ public static class XamlUiCompiler
             }
             if (kind == "datagrid")
             {
-                XAttribute? itemsBinding = bindings.FirstOrDefault(binding => binding.Name.LocalName == "BindItems");
-                XAttribute? selectedItemBinding = bindings.FirstOrDefault(binding => binding.Name.LocalName == "BindSelectedItem");
-                XAttribute? selectedKeyBinding = bindings.FirstOrDefault(binding => binding.Name.LocalName == "BindSelectedRowKey");
+                XAttribute? itemsBinding = bindings.FirstOrDefault(binding => binding.Member == "Items")?.Source;
+                XAttribute? selectedItemBinding = bindings.FirstOrDefault(binding => binding.Member == "SelectedItem")?.Source;
+                XAttribute? selectedKeyBinding = bindings.FirstOrDefault(binding => binding.Member == "SelectedRowKey")?.Source;
                 if (selectedItemBinding is not null && selectedKeyBinding is not null)
                     Fail(selectedKeyBinding, "A DataGrid can bind either selected item or selected row key, not both.");
                 XAttribute? selectionBinding = selectedItemBinding ?? selectedKeyBinding;
                 if (selectionBinding is not null && itemsBinding is null)
                     Fail(selectionBinding, "A DataGrid selection binding requires BindItems on the same control.");
-                if (itemsBinding is not null && element.Attribute("BindColumns") is null)
-                    Fail(itemsBinding, "A bound DataGrid requires BindColumns.");
-                if (element.Attribute("BindColumns") is { } columns && itemsBinding is null)
-                    Fail(columns, "BindColumns requires BindItems.");
-                if (element.Attribute("BindColumns") is { } columnsMember && !HtmlBindingPlan.IsIdentifier(columnsMember.Value))
-                    Fail(columnsMember, "BindColumns must name one C# property.");
-                if (element.Attribute("RowKey") is { } rowKey && !HtmlBindingPlan.IsIdentifier(rowKey.Value))
-                    Fail(rowKey, "RowKey must name one C# property.");
+                if (selectedKeyBinding is not null && element.Attribute("RowKey") is null)
+                    Fail(selectedKeyBinding, "BindSelectedRowKey requires RowKey.");
             }
             AddItemModel(element, kind, properties);
             if (kind == "progress" && !classes.Contains("gubb-progress", StringComparer.Ordinal)) classes.Add("gubb-progress");
@@ -1518,7 +1720,23 @@ public static class XamlUiCompiler
             }
             if (type == "MenuBar") properties.Add(new("authored-menu-layout", CompiledValue.From("bar")));
             if (type == "ScrollBar" && !classes.Contains("gubb-scrollbar", StringComparer.Ordinal)) classes.Add("gubb-scrollbar");
-            if (type == "Component") AddComponentParameters(element, properties);
+            Dictionary<string, string>? parameters = null;
+            if (type == "Component" && !compiledComponentSource)
+            {
+                parameters = ReadComponentParameters(element, wrapper);
+                if (wrapper is null && parameters.Count != 0)
+                {
+                    try
+                    {
+                        string json = CompiledComponentParameters.Serialize(parameters);
+                        properties.Add(new("component-parameters", CompiledValue.From(json)));
+                    }
+                    catch (Exception error) when (error is ArgumentException or InvalidDataException)
+                    {
+                        Fail(element, error.Message);
+                    }
+                }
+            }
             if (IsJsonModelControl(type))
                 properties.Add(new("model", CompiledValue.From(ParseModel(element))));
             if (type is "ListBox" or "TreeView")
@@ -1526,30 +1744,69 @@ public static class XamlUiCompiler
             if (kind == "textbox" && properties.FirstOrDefault(property => property.Key == "text") is { } textboxText &&
                 !IsValidTextBoxText((string)textboxText.Value.Value!))
                 Fail(element, "TextBox value must contain well-formed UTF-16 without control characters or Unicode line separators.");
-            if (legacyBindingMode is not null)
+            if (type == "Panel" && element.Attribute("ItemTemplate") is { } reference)
             {
-                foreach (XAttribute binding in bindings)
+                var items = bindings.SingleOrDefault(item => item.Member == "Items");
+                if (items is null || items.Direction == "two-way")
+                    Fail(reference, "ItemTemplate requires a one-way BindItems on this Panel.");
+                if (tag != "div" || element.Nodes().Any(node => node is not XComment &&
+                    (node is not XText textNode || !IsFormattingWhitespace(textNode.Value))))
+                    Fail(reference, "A repeated Panel must be empty and use the default div tag.");
+
+                HtmlBindingPlan.Card card;
+                try { card = HtmlBindingPlan.Card.Resolve(file, reference.Value, resolveCard); }
+                catch (Exception error) when (error is not HtmlCompilationException)
                 {
-                    if (bindingModes.TryGetValue(binding.Name.LocalName, out XAttribute? propertyMode))
-                        Fail(propertyMode, $"{propertyMode.Name} cannot be combined with BindMode.");
+                    Fail(reference, $"Cannot resolve card '{reference.Value}': {error.Message}");
+                    throw;
                 }
+                properties.Add(new("card-resource", CompiledValue.From(card.ResourceName)));
+                AddBinding(scope, element, kind, id, items!, card);
+                bindings.Remove(items!);
             }
-            if (bindings.Count == 0 && legacyBindingMode is not null)
-                Fail(legacyBindingMode, "BindMode requires a binding declaration.");
-            if (legacyBindingMode is not null && bindings.Count > 1)
-                Fail(legacyBindingMode, "BindMode is ambiguous when a target declares multiple properties; use a per-property mode.");
-            foreach (XAttribute binding in bindings)
-            {
-                bindingModes.TryGetValue(binding.Name.LocalName, out XAttribute? propertyMode);
-                AddBinding(scope, element, kind, id, binding, propertyMode ?? legacyBindingMode);
-            }
-            foreach (var (name, propertyMode) in bindingModes)
-                if (!bindings.Any(binding => binding.Name.LocalName == name)) Fail(propertyMode, $"{propertyMode.Name} requires its matching binding declaration.");
+            foreach (VisualBinding binding in bindings)
+                AddBinding(scope, element, kind, id, binding);
+
             int index = nodes.Count;
             nodes.Add(null!);
             locations?.Add(Location(CompiledSourceRecordKind.Node, index, 0, Offset(element)));
+            if (wrapper is not null)
+            {
+                try
+                {
+                    wrapper.Place(index, depth, id, classes, inline, parameters!, nodes, locations,
+                        ReserveNode, MakeCallerChildren, (before, after) =>
+                            locations!.Add(Location(CompiledSourceRecordKind.InlineDeclaration, index, after, inlineOffsets![before])));
+                }
+                catch (InvalidDataException error)
+                {
+                    Fail(element, error.Message);
+                }
+                return index;
+            }
+
+            int ReserveNode()
+            {
+                int next = nodes.Count;
+                nodes.Add(null!);
+                return next;
+            }
+
+            IReadOnlyList<CompiledContent> MakeCallerChildren(int childDepth)
+            {
+                var children = new List<CompiledContent>();
+                foreach (XElement child in element.Elements())
+                {
+                    if (child.Name != GubbNamespace + "Parameter")
+                        children.Add(CompiledContent.Child(MakeNode(child, childDepth, scope)));
+                }
+                return children;
+            }
+
             bool paragraphContent = type == "Panel" && !IsVoidContentTag(tag) && panelParagraphContent[element];
-            if (kind == "tabview")
+            if (kind == "component")
+                content.AddRange(MakeCallerChildren(depth + 1));
+            else if (kind == "tabview")
             {
                 foreach (XElement page in element.Elements(GubbNamespace + "Page"))
                     content.Add(CompiledContent.Child(MakeTabPage(page, depth + 1, scope)));
@@ -1714,7 +1971,7 @@ public static class XamlUiCompiler
             void AddItemModel(XElement owner, string controlKind, List<CompiledPropertyValue> values)
             {
                 if (controlKind is not ("select" or "combobox" or "domainupdown")) return;
-                if (controlKind == "select" && owner.Attribute("BindItems") is { } itemsBinding)
+                if (controlKind == "select" && FindBinding(owner, "Items") is { } itemsBinding)
                 {
                     if (owner.Elements().Any() || owner.Nodes().OfType<XText>().Any(text => !IsFormattingWhitespace(text.Value)))
                         Fail(itemsBinding, "A DropDownList with bound items cannot contain authored Item elements or text.");
@@ -1814,15 +2071,31 @@ public static class XamlUiCompiler
                 Fail(model, "Model must be a qualified C# type.");
         }
 
-        private void AddBinding(Scope scope, XElement element, string kind, string? id, XAttribute binding, XAttribute? mode)
+        private void AddBinding(Scope scope, XElement element, string kind, string? id, VisualBinding declaration,
+            HtmlBindingPlan.Card? card = null)
         {
+            XAttribute binding = declaration.Source;
+            string propertyName = declaration.Member;
+            string? direction = declaration.Direction;
             if (scope.Bindings is null) Fail(binding, "Bindings require Model on the enclosing View or fragment root and cannot cross an instance boundary.");
             if (id is null) Fail(binding, "A bound control requires x:Name.");
-            if (!HtmlBindingPlan.IsIdentifier(binding.Value)) Fail(binding, "A binding must name one C# property.");
-            string propertyName = binding.Name.LocalName["Bind".Length..];
+            if (!HtmlBindingPlan.IsBindingOperand(kind, BindingSlot(propertyName), binding.Value))
+                Fail(binding, "A binding must name one C# property.");
+            if (card is not null)
+            {
+                var (repeatLine, repeatColumn) = Position(Offset(binding));
+                scope.Bindings.Add(new(id, "repeat", binding.Value, "one-way", file,
+                    repeatLine, repeatColumn, RepeatedCard: card));
+                return;
+            }
+            if (declaration.ClassToken is { } token)
+            {
+                var (classLine, classColumn) = Position(Offset(binding));
+                scope.Bindings.Add(new(id, "class", binding.Value, "one-way", file, classLine, classColumn, ClassToken: token));
+                return;
+            }
+
             bool isCompiledComponentSource = componentAssets.TryGetValue(element, out var componentAsset);
-            if (mode is not null && mode.Value is not ("one-way" or "two-way"))
-                Fail(mode, "BindMode must be one-way or two-way.");
             if (isCompiledComponentSource && propertyName != "IsEnabled")
             {
                 string exportSlot = ComponentBindingSpelling.ToBindingName(propertyName);
@@ -1833,9 +2106,9 @@ public static class XamlUiCompiler
                     Fail(binding, $"Compiled component does not declare binding '{exportSlot}': {exportError}");
                 if (hasExport)
                 {
-                    if (!HtmlBindingPlan.TryResolveTemplateBindingMode(export!, mode?.Value,
+                    if (!HtmlBindingPlan.TryResolveTemplateBindingMode(export!, direction,
                         out string exportMode, out string? exportModeError))
-                        Fail(mode ?? (XObject)binding, exportModeError!);
+                        Fail(binding, exportModeError!);
                     if (scope.Bindings!.Any(existing => existing.TargetId == id &&
                         StringComparer.Ordinal.Equals(existing.Export?.Name, export!.Name)))
                         Fail(binding, $"Compiled component export '{export!.Name}' is bound more than once through different aliases.");
@@ -1855,11 +2128,11 @@ public static class XamlUiCompiler
                 string componentMode = "one-way";
                 string? modeError = null;
                 bool propertyDeclared = false;
-                bool hasBinding = component is not null && HtmlBindingPlan.TryResolveComponentBinding(component, propertyName, mode?.Value,
+                bool hasBinding = component is not null && HtmlBindingPlan.TryResolveComponentBinding(component, propertyName, direction,
                     out bindable, out componentMode, out modeError, out propertyDeclared);
                 bool missingVisibleProperty = propertyName == "Visible" && (component is null || !propertyDeclared);
                 if (!hasBinding && !missingVisibleProperty)
-                    Fail(mode ?? (XObject)binding, modeError!);
+                    Fail(binding, modeError!);
                 if (hasBinding)
                 {
                     if (scope.Bindings!.Any(existing => existing.TargetId == id &&
@@ -1872,58 +2145,59 @@ public static class XamlUiCompiler
                     return;
                 }
             }
-            string slot = binding.Name.LocalName switch
-            {
-                "BindText" => "text",
-                "BindValue" => "value",
-                "BindChecked" => "checked",
-                "BindCaption" => "caption",
-                "BindIsEnabled" => "enabled",
-                "BindCommand" => "command",
-                "BindCommandParameter" => "command-parameter",
-                "BindVisible" => "visible",
-                "BindItems" => "items",
-                "BindSelectedItem" => "selected-item",
-                "BindSelectedValue" => "selected-value",
-                "BindSelectedRowKey" => "selected-row-key",
-                _ => ""
-            };
-            string bindingMode = mode?.Value ?? HtmlBindingPlan.DefaultModeForSlot(slot);
+            string slot = BindingSlot(propertyName)!;
+            string bindingMode = direction ?? HtmlBindingPlan.DefaultModeForSlot(slot);
             if (slot == "command" && element.Attribute("Click") is { } click)
                 Fail(click, "A Button cannot declare both a Click handler and a bound command.");
             string bindingKind = kind == "component" && slot == "enabled" ? "element" : kind;
             if (slot == "enabled" && scope.Bindings!.Any(existing => existing.TargetId == id && existing.TargetKind == "enabled"))
                 Fail(binding, "The inherited IsEnabled property is bound more than once through different aliases.");
             if (!HtmlBindingPlan.TryResolveTargetKind(slot, bindingKind, bindingMode, out string targetKind))
-                Fail(slot == "visible" && mode is not null ? mode : binding,
+                Fail(binding,
                     $"{element.Name.LocalName} does not support {binding.Name} in {bindingMode} mode.");
             if (slot == "text" && element.HasElements) Fail(binding, "Bound Label text must be literal text only.");
-            HtmlBindingPlan.OptionProjection? optionProjection = targetKind == "dropdown-items"
+            FormOptionProjection? optionProjection = targetKind == "dropdown-items"
                 ? ParseOptionProjection(element, binding)
                 : null;
-            HtmlBindingPlan.DataGridProjection? gridProjection = targetKind == "datagrid-items"
-                ? ParseDataGridProjection(element, binding)
+            FormDataGridProjection? gridProjection = targetKind == "datagrid-items"
+                ? ParseDataGridProjection(element)
                 : null;
             var (line, column) = Position(Offset(binding));
+            HtmlBindingPlan.IntegerBounds? integer = null;
+            if (targetKind == "textbox" && element.Attribute("ValueType") is not null)
+            {
+                try
+                {
+                    integer = HtmlBindingPlan.IntegerBounds.Parse(element.Attribute("Minimum")?.Value, element.Attribute("Maximum")?.Value);
+                }
+                catch (InvalidDataException error)
+                {
+                    Fail(binding, error.Message);
+                }
+                targetKind = "integer";
+            }
             scope.Bindings.Add(new(id, targetKind, binding.Value, bindingMode, file, line, column,
-                Options: optionProjection, Grid: gridProjection));
+                Options: optionProjection, Grid: gridProjection, Integer: integer));
         }
 
-        private HtmlBindingPlan.DataGridProjection ParseDataGridProjection(XElement element, XAttribute binding)
+        private FormDataGridProjection ParseDataGridProjection(XElement element)
         {
-            XAttribute? columns = element.Attribute("BindColumns");
-            XElement? model = element.Element(GubbNamespace + "Model");
-            if (columns is null) Fail(binding, "A bound DataGrid requires BindColumns.");
-            if (model is null) Fail(binding, "A bound DataGrid requires a Model child.");
-            if (!HtmlBindingPlan.IsIdentifier(columns!.Value)) Fail(columns, "BindColumns must name one C# property.");
-            XAttribute? rowKey = element.Attribute("RowKey");
-            if (rowKey is not null && !HtmlBindingPlan.IsIdentifier(rowKey.Value))
-                Fail(rowKey, "RowKey must name one C# property.");
-            var parsed = ReadBoundDataGridModel(element, model!);
-            return new(columns.Value, rowKey?.Value, parsed.ColumnBindings);
+            XAttribute columns = element.Attribute("BindColumns")!;
+            var overrides = boundDataGridModels[element].ColumnBindings;
+            return new(columns.Value, element.Attribute("RowKey")?.Value, overrides.Select(binding => binding?.Value).ToArray())
+            {
+                ColumnsSource = Location(columns),
+                ColumnSources = overrides.Select(binding => binding is null ? null : Location(binding)).ToArray()
+            };
+
+            FormSourceLocation Location(XAttribute attribute)
+            {
+                var (line, column) = Position(Offset(attribute));
+                return new(file, line, column);
+            }
         }
 
-        private HtmlBindingPlan.OptionProjection ParseOptionProjection(XElement element, XAttribute binding)
+        private FormOptionProjection ParseOptionProjection(XElement element, XAttribute binding)
         {
             XAttribute? text = element.Attribute("OptionText");
             XAttribute? value = element.Attribute("OptionValue");
@@ -2177,7 +2451,7 @@ public static class XamlUiCompiler
                 if (allowedXName && attribute.Name == XamlNamespace + "Name") continue;
                 if (attribute.Name.NamespaceName.Length == 0 && allowed?.Contains(attribute.Name.LocalName, StringComparer.Ordinal) == true) continue;
                 if (allowStyleAliases && attribute.Name.NamespaceName.Length == 0 && StyleAliases.ContainsKey(attribute.Name.LocalName)) continue;
-                if (IsVisualBindingAttribute(element, attribute.Name)) continue;
+                if (ReadBinding(attribute) is not null) continue;
                 Fail(attribute, $"Attribute '{attribute.Name}' is not supported on {element.Name.LocalName}.");
             }
         }

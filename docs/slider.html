@@ -165,9 +165,9 @@ parent.AddChild(level);</code></pre>
 
 <h2 id="range-slider">Select an interval with RangeSlider</h2>
 <p>Use a RangeSlider when the user sets two ends of one whole-number range, such as a minimum and maximum price. The endpoints may meet; they do not cross. This is a separate control from the single-valued <code>Slider</code>.</p>
-<pre><code class="language-html">&lt;div id="price-range" data-gubb-rangeslider="true"
-     data-gubb-minimum="0" data-gubb-maximum="100"
-     data-gubb-lower-value="20" data-gubb-upper-value="80"&gt;&lt;/div&gt;
+<pre><code class="language-html">&lt;gubb-range-slider id="price-range"
+     minimum="0" maximum="100"
+     lower-value="20" upper-value="80"&gt;&lt;/gubb-range-slider&gt;
 &lt;label id="price-range-readout"&gt;20–80&lt;/label&gt;</code></pre>
 <p>In <code>OnLoad</code>, connect the selection event to the readout:</p>
 <pre><code class="language-csharp">var controls = new StarterControls(Instance);

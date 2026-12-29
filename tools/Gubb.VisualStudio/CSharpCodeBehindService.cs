@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Runtime.InteropServices;
@@ -23,7 +22,6 @@ using Microsoft.VisualStudio.TextManager.Interop;
 using RoslynProject = Microsoft.CodeAnalysis.Project;
 using RoslynDocument = Microsoft.CodeAnalysis.Document;
 using DteProject = EnvDTE.Project;
-using SystemProcess = System.Diagnostics.Process;
 
 namespace Gubb.VisualStudio;
 
@@ -76,12 +74,13 @@ internal sealed class CSharpCodeBehindService
             return "The selected form changed while the C# edit was being prepared. Retry the operation.";
 
         ProjectContext context = ResolveProject(hierarchy, itemId, htmlFormPath);
-        string metadata = await ReadFormMetadataAsync(context, htmlFormPath);
+        DesignerProject project = await DesignerProject.ReadAsync(context.ProjectPath, context.Configuration, context.Platform);
+        string metadata = project.RequireForm(htmlFormPath).ResourceName;
         await _package.JoinableTaskFactory.SwitchToMainThreadAsync();
         if (!stillCurrent() || !ReferenceEquals(htmlBuffer.CurrentSnapshot, htmlSnapshot))
             return "The selected form changed while the C# edit was being prepared. Retry the operation.";
 
-        Compilation compilation = await context.Project.GetCompilationAsync() ??
+        var compilation = await context.Project.GetCompilationAsync() ??
             throw new InvalidOperationException("Visual Studio did not provide the selected project compilation.");
         if (compilation is not CSharpCompilation csharp)
             throw new InvalidOperationException("Visual Studio did not provide a C# compilation for the selected project.");
@@ -226,76 +225,11 @@ internal sealed class CSharpCodeBehindService
         return new ProjectContext(project, projectPath, configuration, platform);
     }
 
-    private static async Task<string> ReadFormMetadataAsync(ProjectContext context, string selectedHtmlPath)
+    internal async Task<DesignerProject> ReadProjectAsync(IVsHierarchy hierarchy, uint itemId, string htmlFormPath)
     {
-        var start = new ProcessStartInfo("dotnet", QuoteArgument("msbuild") + " " + QuoteArgument(context.ProjectPath) +
-            " -getProperty:TargetFramework,TargetFrameworks -getItem:GubbForm,GubbStarterForm -nologo" +
-            " -property:Configuration=" + QuoteProperty(context.Configuration) +
-            " -property:Platform=" + QuoteProperty(context.Platform))
-        {
-            UseShellExecute = false,
-            CreateNoWindow = true,
-            RedirectStandardOutput = true,
-            RedirectStandardError = true,
-            WorkingDirectory = Path.GetDirectoryName(context.ProjectPath)!
-        };
-        using SystemProcess process = SystemProcess.Start(start) ?? throw new InvalidOperationException("MSBuild did not start.");
-        Task<string> outputRead = process.StandardOutput.ReadToEndAsync();
-        Task<string> errorRead = process.StandardError.ReadToEndAsync();
-        await Task.WhenAll(outputRead, errorRead, Task.Run(() => process.WaitForExit())).ConfigureAwait(false);
-        string output = await outputRead.ConfigureAwait(false);
-        string error = await errorRead.ConfigureAwait(false);
-        if (process.ExitCode != 0)
-            throw new InvalidOperationException("MSBuild could not evaluate the selected project's Gubb form items: " + error.Trim());
-
-        FormItemsResult? result;
-        using (var stream = new MemoryStream(System.Text.Encoding.UTF8.GetBytes(output)))
-            result = (FormItemsResult?)new System.Runtime.Serialization.Json.DataContractJsonSerializer(typeof(FormItemsResult),
-                new System.Runtime.Serialization.Json.DataContractJsonSerializerSettings { UseSimpleDictionaryFormat = true }).ReadObject(stream);
-        if (result?.Items is null)
-            throw new InvalidOperationException("MSBuild returned no evaluated Gubb form items.");
-
-        string targetFramework = string.Empty;
-        string targetFrameworks = string.Empty;
-        if (result.Properties is not null)
-        {
-            if (result.Properties.TryGetValue("TargetFramework", out string? activeFramework))
-                targetFramework = activeFramework ?? string.Empty;
-            if (result.Properties.TryGetValue("TargetFrameworks", out string? declaredFrameworks))
-                targetFrameworks = declaredFrameworks ?? string.Empty;
-        }
-
-        if (string.IsNullOrWhiteSpace(targetFramework) && !string.IsNullOrWhiteSpace(targetFrameworks))
-            throw new InvalidOperationException("MSBuild did not resolve one target framework for the active project configuration.");
-
-        var matches = new List<string>();
-        foreach (string itemType in new[] { "GubbForm", "GubbStarterForm" })
-        {
-            if (!result.Items.TryGetValue(itemType, out List<FormItem>? forms))
-                continue;
-            foreach (FormItem item in forms)
-            {
-                if (string.IsNullOrWhiteSpace(item.Identity))
-                    continue;
-                string candidate = Path.GetFullPath(Path.Combine(Path.GetDirectoryName(context.ProjectPath)!, item.Identity));
-                if (!SamePath(candidate, selectedHtmlPath))
-                    continue;
-                string resourceName = item.ResourceName;
-                if (string.IsNullOrWhiteSpace(resourceName))
-                {
-                    if (!string.Equals(itemType, "GubbForm", StringComparison.Ordinal))
-                        continue;
-                    string relative = GetRelativePath(Path.GetDirectoryName(context.ProjectPath)!, candidate);
-                    resourceName = Path.ChangeExtension(relative, ".gubb").Replace('\\', '/');
-                }
-                matches.Add(resourceName);
-            }
-        }
-        if (matches.Count != 1)
-            throw new InvalidOperationException(matches.Count == 0
-                ? "The selected HTML file is not an evaluated GubbForm or GubbStarterForm item in the active project configuration."
-                : "The selected HTML file has more than one evaluated Gubb resource identity in the active project configuration.");
-        return matches[0];
+        await _package.JoinableTaskFactory.SwitchToMainThreadAsync();
+        ProjectContext context = ResolveProject(hierarchy, itemId, htmlFormPath);
+        return await DesignerProject.ReadAsync(context.ProjectPath, context.Configuration, context.Platform).ConfigureAwait(false);
     }
 
     private static FormSource FindForm(CSharpCompilation compilation, RoslynProject project, string resourceName)
@@ -571,9 +505,6 @@ internal sealed class CSharpCodeBehindService
 
     private static bool SamePath(string left, string right) => string.Equals(Path.GetFullPath(left), Path.GetFullPath(right), StringComparison.OrdinalIgnoreCase);
 
-    private static string QuoteArgument(string value) => "\"" + value.Replace("\"", "\\\"") + "\"";
-    private static string QuoteProperty(string value) => QuoteArgument(value);
-
     private static string GetMetadataName(INamedTypeSymbol type)
     {
         var names = new Stack<string>();
@@ -581,14 +512,6 @@ internal sealed class CSharpCodeBehindService
             names.Push(current.MetadataName);
         string typeName = string.Join("+", names);
         return type.ContainingNamespace.IsGlobalNamespace ? typeName : type.ContainingNamespace.ToDisplayString() + "." + typeName;
-    }
-
-    private static string GetRelativePath(string root, string path)
-    {
-        string fullRoot = Path.GetFullPath(root).TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
-        var rootUri = new Uri(fullRoot);
-        var pathUri = new Uri(Path.GetFullPath(path));
-        return Uri.UnescapeDataString(rootUri.MakeRelativeUri(pathUri).ToString()).Replace('/', Path.DirectorySeparatorChar);
     }
 
     private static string FormatGenerationMessage(CodeBehindGeneration generation) => generation.Diagnostics.Count == 0
@@ -599,18 +522,4 @@ internal sealed class CSharpCodeBehindService
     private sealed record FormSource(string MetadataName, SyntaxTree Tree, string Text, string Path);
     private sealed record OpenedSource(ITextBuffer Buffer, IVsTextView? View, IVsWindowFrame Frame);
     private sealed record TextSpan(int Start, int Length, string Text);
-
-    [System.Runtime.Serialization.DataContract]
-    private sealed class FormItemsResult
-    {
-        [System.Runtime.Serialization.DataMember(Name = "Properties")] public Dictionary<string, string>? Properties { get; set; }
-        [System.Runtime.Serialization.DataMember(Name = "Items")] public Dictionary<string, List<FormItem>>? Items { get; set; }
-    }
-
-    [System.Runtime.Serialization.DataContract]
-    private sealed class FormItem
-    {
-        [System.Runtime.Serialization.DataMember(Name = "Identity")] public string Identity { get; set; } = string.Empty;
-        [System.Runtime.Serialization.DataMember(Name = "ResourceName")] public string ResourceName { get; set; } = string.Empty;
-    }
 }

@@ -129,8 +129,8 @@
   <pre><code class="language-html">&lt;link rel="stylesheet" href="Form.css"&gt;
 &lt;div class="form"&gt;
   &lt;label id="heading"&gt;Appointment time&lt;/label&gt;
-  &lt;div id="time" data-gubb-timepicker="true"
-       data-gubb-selected-time="13:24:05"&gt;&lt;/div&gt;
+  &lt;gubb-time-picker id="time"
+       selected-time="13:24:05"&gt;&lt;/gubb-time-picker&gt;
   &lt;label id="status"&gt;Starts at 13:24:05&lt;/label&gt;
 &lt;/div&gt;</code></pre>
   <pre><code class="language-css">.form {
@@ -159,9 +159,9 @@ time.SelectionChanged += (_, e) =&gt;
 
   <p>See <a href="https://github.com/tomp502/Gubb/blob/main/samples/Shared/AuthoredPickers/authored-pickers.html">the sample markup</a> and the <a href="api/Gubb.Controls.TimePicker.html">TimePicker API reference</a>.</p>
 </section>
-    <section aria-labelledby="gallery-source-heading"><h2 id="gallery-source-heading">In the Gallery</h2><p>The TimePicker reports a committed time after editing.</p><details><summary>View Gallery HTML and C# example</summary><pre><code class="language-html" data-example="time-picker.html">&lt;div id=&quot;gallery-time&quot; data-gubb-timepicker=&quot;true&quot; data-gubb-selected-time=&quot;09:30:00&quot;&gt;&lt;/div&gt;
+    <section aria-labelledby="gallery-source-heading"><h2 id="gallery-source-heading">In the Gallery</h2><p>The TimePicker reports a committed time after editing.</p><details><summary>View Gallery HTML and C# example</summary><pre><code class="language-html" data-example="time-picker.html">&lt;gubb-time-picker id=&quot;gallery-time&quot; selected-time=&quot;09:30:00&quot;&gt;&lt;/gubb-time-picker&gt;
 &lt;label id=&quot;gallery-time-masked-label&quot; class=&quot;combined-gallery-caption&quot;&gt;Masked time (HH:mm:ss)&lt;/label&gt;
-&lt;div id=&quot;gallery-time-masked&quot; data-gubb-timepicker=&quot;true&quot; data-gubb-picker-mode=&quot;masked&quot; data-gubb-selected-time=&quot;09:30:00&quot;&gt;&lt;/div&gt;
+&lt;gubb-time-picker id=&quot;gallery-time-masked&quot; picker-mode=&quot;masked&quot; selected-time=&quot;09:30:00&quot;&gt;&lt;/gubb-time-picker&gt;
 &lt;label id=&quot;gallery-time-masked-committed&quot; class=&quot;combined-gallery-caption&quot;&gt;Committed time: 09:30:00&lt;/label&gt;</code></pre><pre><code class="language-csharp" data-example="time-picker.usage">internal static void TimePicker(GalleryControls controls)
 {
     TimePicker picker = controls.GalleryTimeMasked;

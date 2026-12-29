@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Gubb.Compilation;
+using Gubb.Controls;
 using NUnit.Framework;
 
 namespace Gubb.Html.Conformance;
@@ -30,6 +31,28 @@ public sealed class FormCompilerPublicModelsTests
         InvalidDataException tooLong = Assert.Throws<InvalidDataException>(() =>
             FormControlModels.ListBox([new string('x', 1024 * 1024)]))!;
         Assert.That(tooLong.Message, Does.Contain("String limit"));
+    }
+
+    [Test]
+    public void DataGrid_factory_returns_a_valid_empty_compiled_model_and_component_parameters()
+    {
+        CompiledPropertyValue grid = FormControlModels.DataGrid(
+            [new DataGridColumn("Name", 120), DataGridColumn.CheckBox("Ready", 40)]);
+        Assert.That(grid.Key, Is.EqualTo("model"));
+        using JsonDocument model = JsonDocument.Parse((string)grid.Value.Value!);
+        Assert.That(model.RootElement.GetProperty("rows").GetArrayLength(), Is.Zero);
+        Assert.That(model.RootElement.GetProperty("columns").GetArrayLength(), Is.EqualTo(2));
+
+        CompiledPropertyValue parameters = FormControlModels.ComponentParameters(
+            new Dictionary<string, string> { ["caption"] = "Work" });
+        Assert.That(parameters.Key, Is.EqualTo("component-parameters"));
+        using JsonDocument values = JsonDocument.Parse((string)parameters.Value.Value!);
+        Assert.That(values.RootElement.GetProperty("caption").GetString(), Is.EqualTo("Work"));
+
+        Assert.Throws<InvalidDataException>(() => FormControlModels.DataGrid([]));
+        Assert.Throws<InvalidDataException>(() => FormControlModels.DataGrid([new DataGridColumn("Qty", double.NaN)]));
+        Assert.Throws<InvalidDataException>(() => FormControlModels.DataGrid([new DataGridColumn("\uD800", 10)]));
+        Assert.Throws<InvalidDataException>(() => FormControlModels.DataGrid([new DataGridColumn("bad\u2028header", 10)]));
     }
 
     [Test]

@@ -23,3 +23,12 @@ layout in [ComponentLayoutForm.cs](../SearchField.Consumer/ComponentLayoutForm.c
 - [TagEditor.cs](TagEditor.cs) keeps each caption beside its own Remove button as rows wrap.
 - [IndicatorButton.cs](IndicatorButton.cs) is a drawn state toggle with a change event.
 - [ControlExtensionExamples.cs](ControlExtensionExamples.cs) shows adding behaviour to an existing control and opening an anchored popup.
+
+## Preview a drawn control
+
+Designer reads the compiled form for
+[IndicatorButton.preview.html](IndicatorButton.preview.html) and shows the off state with the control’s
+[stylesheet](indicator-button.css). Only the running app draws the live
+indicator. For a control built from HTML and CSS, the
+[SearchField example](../SearchField.Library/SearchField.html) uses one
+form for both the app and Designer.

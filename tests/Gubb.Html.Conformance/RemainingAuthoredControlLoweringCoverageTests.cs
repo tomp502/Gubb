@@ -17,10 +17,10 @@ public sealed class RemainingAuthoredControlLoweringCoverageTests
     {
         const string html = """
             <div>
-              <div id="properties" data-gubb-propertygrid="true" data-gubb-propertygrid-model='{"items":[{"key":"","name":"Same","value":"first","isReadOnly":true},{"key":"second","name":"Same","value":"","isReadOnly":false}]}'></div>
-              <div id="data" data-gubb-datagrid="true" data-gubb-datagrid-model='{"columns":[{"header":"Name","width":120},{"header":"Value","width":80}],"rows":[["A","1"],["B",""]]}'>
-              </div>
-              <div id="rich" data-gubb-richtextview="true" data-gubb-richtextview-model='{"runs":[{"text":"Hello","foreground":"#aabbcc","fontSize":14},{"text":" world","foreground":null,"fontSize":null}]}'></div>
+              <gubb-property-grid id="properties" model='{"items":[{"key":"","name":"Same","value":"first","isReadOnly":true},{"key":"second","name":"Same","value":"","isReadOnly":false}]}'></gubb-property-grid>
+              <gubb-data-grid id="data" model='{"columns":[{"header":"Name","width":120},{"header":"Value","width":80}],"rows":[["A","1"],["B",""]]}'>
+              </gubb-data-grid>
+              <gubb-rich-text-view id="rich" model='{"runs":[{"text":"Hello","foreground":"#aabbcc","fontSize":14},{"text":" world","foreground":null,"fontSize":null}]}'></gubb-rich-text-view>
             </div>
             """;
 
@@ -54,11 +54,11 @@ public sealed class RemainingAuthoredControlLoweringCoverageTests
             <div>
               <input id="slider-default" type="range">
               <input id="slider-authored" type="range" min="5" max="95" value="27">
-              <progress id="progress" value="31" max="100" data-gubb-is-enabled="false"></progress>
+              <progress id="progress" value="31" max="100" gubb-is-enabled="false"></progress>
               <input id="check-default" type="checkbox">
               <input id="check-authored" type="checkbox" checked>
-              <input id="radio-standard" type="radio" data-gubb-group="speed" style="border-radius: 3px">
-              <input id="radio-fast" type="radio" data-gubb-group="speed" checked>
+              <input id="radio-standard" type="radio" name="speed" style="border-radius: 3px">
+              <input id="radio-fast" type="radio" name="speed" checked>
             </div>
             """;
 
@@ -138,7 +138,7 @@ public sealed class RemainingAuthoredControlLoweringCoverageTests
     [Test]
     public void Rating_accepts_formatting_whitespace_as_empty_content()
     {
-        const string html = "<div><div id=\"rating\" data-gubb-rating=\"true\"> \n\t </div></div>";
+        const string html = "<div><gubb-rating id=\"rating\"> \n\t </gubb-rating></div>";
 
         CompiledNodeDefinition rating = Node(HtmlUiCompiler.Compile(html), "rating");
 
@@ -149,7 +149,7 @@ public sealed class RemainingAuthoredControlLoweringCoverageTests
     [TestCase("<span id=\"child\">Review</span>")]
     public void Rating_rejects_authored_text_and_child_elements(string content)
     {
-        string html = $"<div><div id=\"rating\" data-gubb-rating=\"true\">{content}</div></div>";
+        string html = $"<div><gubb-rating id=\"rating\">{content}</gubb-rating></div>";
 
         HtmlCompilationException error = Assert.Throws<HtmlCompilationException>(() => HtmlUiCompiler.Compile(html))!;
 
@@ -159,7 +159,7 @@ public sealed class RemainingAuthoredControlLoweringCoverageTests
     [Test]
     public void RangeSlider_and_SplitButton_autofocus_share_the_single_control_rule()
     {
-        const string html = "<div><div id=\"range\" data-gubb-rangeslider=\"true\" autofocus></div><button id=\"save\" data-gubb-splitbutton=\"true\" autofocus>Save</button></div>";
+        const string html = "<div><gubb-range-slider id=\"range\" autofocus></gubb-range-slider><gubb-split-button id=\"save\" autofocus>Save</gubb-split-button></div>";
 
         HtmlCompilationException error = Assert.Throws<HtmlCompilationException>(() => HtmlUiCompiler.Compile(html))!;
 
@@ -170,9 +170,9 @@ public sealed class RemainingAuthoredControlLoweringCoverageTests
     public void RangeSlider_and_SplitButton_lower_their_autofocus_markers()
     {
         CompiledNodeDefinition range = Node(RoundTrip(HtmlUiCompiler.Compile(
-            "<div><div id=\"range\" data-gubb-rangeslider=\"true\" autofocus></div></div>")), "range");
+            "<div><gubb-range-slider id=\"range\" autofocus></gubb-range-slider></div>")), "range");
         CompiledNodeDefinition split = Node(RoundTrip(HtmlUiCompiler.Compile(
-            "<div><button id=\"save\" data-gubb-splitbutton=\"true\" autofocus>Save</button></div>")), "save");
+            "<div><gubb-split-button id=\"save\" autofocus>Save</gubb-split-button></div>")), "save");
 
         Assert.That(StringProperty(range, "autofocus"), Is.EqualTo("autofocus"));
         Assert.That(StringProperty(split, "autofocus"), Is.EqualTo("autofocus"));
@@ -183,9 +183,9 @@ public sealed class RemainingAuthoredControlLoweringCoverageTests
     {
         const string html = """
             <div>
-              <div id="date" data-gubb-datepicker="true" data-gubb-selected-date="2024-02-29"></div>
-              <div id="amount" data-gubb-numericupdown="true" data-gubb-value="12.50" data-gubb-minimum="0.25" data-gubb-maximum="30" data-gubb-increment="0.25"></div>
-              <div id="colour" data-gubb-colourfield="true" data-gubb-text="#12AB34"></div>
+              <gubb-date-picker id="date" selected-date="2024-02-29"></gubb-date-picker>
+              <gubb-numeric-up-down id="amount" value="12.50" minimum="0.25" maximum="30" increment="0.25"></gubb-numeric-up-down>
+              <gubb-colour-field id="colour" text="#12AB34"></gubb-colour-field>
             </div>
             """;
 
@@ -207,8 +207,8 @@ public sealed class RemainingAuthoredControlLoweringCoverageTests
     {
         const string html = """
             <div>
-              <div id="amount" data-gubb-numericupdown="true" data-gubb-value="12.5" data-gubb-minimum="0" data-gubb-maximum="30" data-gubb-increment="0.25" data-gubb-on-value-changed="amount.changed"></div>
-              <div id="disabled-amount" data-gubb-numericupdown="true" data-gubb-value="3" data-gubb-is-enabled="false" data-gubb-is-tab-stop="false"></div>
+              <gubb-numeric-up-down id="amount" value="12.5" minimum="0" maximum="30" increment="0.25" on-value-changed="amount.changed"></gubb-numeric-up-down>
+              <gubb-numeric-up-down id="disabled-amount" value="3" is-enabled="false" is-tab-stop="false"></gubb-numeric-up-down>
             </div>
             """;
         int calls = 0;
@@ -248,7 +248,7 @@ public sealed class RemainingAuthoredControlLoweringCoverageTests
     {
         const string html = """
             <div>
-              <input id="limited" type="text" value="start" maxlength="8" size="6" data-gubb-on-text-changed="text.changed">
+              <input id="limited" type="text" value="start" maxlength="8" size="6" on-text-changed="text.changed">
               <input id="defaulted" type="text">
             </div>
             """;
@@ -285,13 +285,13 @@ public sealed class RemainingAuthoredControlLoweringCoverageTests
     {
         const string html = """
             <div>
-              <div id="scroll" data-gubb-scrollpanel="true" data-gubb-viewport-height="84"><label id="scroll-content">Scrollable</label></div>
-              <div id="tabs" data-gubb-tabview="true" data-gubb-selected-index="1">
-                <div data-gubb-tab-title="First"><label id="first-page">First page</label></div>
-                <div data-gubb-tab-title="Second"><label id="second-page">Second page</label></div>
-              </div>
-              <button id="toggle" data-gubb-togglebutton="true" data-gubb-is-checked="true">Pinned</button>
-              <span id="link" data-gubb-linklabel="true" data-gubb-on-click="OpenHelp">Help</span>
+              <gubb-scroll-panel id="scroll" viewport-height="84"><label id="scroll-content">Scrollable</label></gubb-scroll-panel>
+              <gubb-tab-view id="tabs" selected-index="1">
+                <div gubb-tab-title="First"><label id="first-page">First page</label></div>
+                <div gubb-tab-title="Second"><label id="second-page">Second page</label></div>
+              </gubb-tab-view>
+              <gubb-toggle-button id="toggle" is-checked="true">Pinned</gubb-toggle-button>
+              <gubb-link-label id="link" on-click="OpenHelp">Help</gubb-link-label>
             </div>
             """;
         int openHelpCalls = 0;
@@ -323,12 +323,12 @@ public sealed class RemainingAuthoredControlLoweringCoverageTests
         Assert.That(openHelpCalls, Is.EqualTo(1), "The loaded LinkLabel dispatches its authored handler once.");
     }
 
-    [TestCase("data-gubb-propertygrid", "data-gubb-propertygrid-model", "{&quot;items&quot;:[{&quot;key&quot;:&quot;k&quot;,&quot;name&quot;:&quot;A&quot;,&quot;value&quot;:&quot;1&quot;,&quot;isReadOnly&quot;:false},{&quot;key&quot;:&quot;k&quot;,&quot;name&quot;:&quot;B&quot;,&quot;value&quot;:&quot;2&quot;,&quot;isReadOnly&quot;:true}]}", "Compiled model has invalid fields or values")]
-    [TestCase("data-gubb-datagrid", "data-gubb-datagrid-model", "{&quot;columns&quot;:[{&quot;header&quot;:&quot;A&quot;,&quot;width&quot;:10}],&quot;rows&quot;:[[&quot;one&quot;,&quot;extra&quot;]]}", "Compiled model has invalid fields or values")]
-    [TestCase("data-gubb-richtextview", "data-gubb-richtextview-model", "{&quot;runs&quot;:[{&quot;text&quot;:&quot;A&quot;,&quot;foreground&quot;:&quot;red&quot;,&quot;fontSize&quot;:12}]}", "Compiled model has invalid fields or values")]
-    public void Invalid_data_control_model_reports_its_single_defect(string marker, string modelAttribute, string model, string diagnostic)
+    [TestCase("gubb-property-grid", "{&quot;items&quot;:[{&quot;key&quot;:&quot;k&quot;,&quot;name&quot;:&quot;A&quot;,&quot;value&quot;:&quot;1&quot;,&quot;isReadOnly&quot;:false},{&quot;key&quot;:&quot;k&quot;,&quot;name&quot;:&quot;B&quot;,&quot;value&quot;:&quot;2&quot;,&quot;isReadOnly&quot;:true}]}", "Compiled model has invalid fields or values")]
+    [TestCase("gubb-data-grid", "{&quot;columns&quot;:[{&quot;header&quot;:&quot;A&quot;,&quot;width&quot;:10}],&quot;rows&quot;:[[&quot;one&quot;,&quot;extra&quot;]]}", "Compiled model has invalid fields or values")]
+    [TestCase("gubb-rich-text-view", "{&quot;runs&quot;:[{&quot;text&quot;:&quot;A&quot;,&quot;foreground&quot;:&quot;red&quot;,&quot;fontSize&quot;:12}]}", "Compiled model has invalid fields or values")]
+    public void Invalid_data_control_model_reports_its_single_defect(string tag, string model, string diagnostic)
     {
-        string html = $"<div><div id=\"control\" {marker}=\"true\" {modelAttribute}='{model}'></div></div>";
+        string html = $"<div><{tag} id=\"control\" model='{model}'></{tag}></div>";
         HtmlCompilationException error = Assert.Throws<HtmlCompilationException>(() => HtmlUiCompiler.Compile(html))!;
         Assert.That(error.Message, Does.Contain(diagnostic));
     }
@@ -337,7 +337,7 @@ public sealed class RemainingAuthoredControlLoweringCoverageTests
     public void DomainUpDownModelPreservesDuplicateCaptionsAndInitialIndex()
     {
         const string html = """
-            <div><div id="domain" data-gubb-domainupdown="true" data-gubb-domainupdown-model='{"items":["Same","Same",""],"selectedIndex":1}'></div></div>
+            <div><gubb-domain-up-down id="domain" model='{"items":["Same","Same",""],"selectedIndex":1}'></gubb-domain-up-down></div>
             """;
         CompiledNodeDefinition domain = Node(RoundTrip(HtmlUiCompiler.Compile(html)), "domain");
         Assert.That(domain.Kind, Is.EqualTo("domainupdown"));
@@ -351,7 +351,7 @@ public sealed class RemainingAuthoredControlLoweringCoverageTests
     [TestCase("{&quot;items&quot;:[&quot;A&quot;],&quot;selectedIndex&quot;:2}", "selectedIndex")]
     public void Invalid_domainupdown_selection_is_rejected(string model, string diagnostic)
     {
-        string html = $"<div><div id=\"domain\" data-gubb-domainupdown=\"true\" data-gubb-domainupdown-model='{model}'></div></div>";
+        string html = $"<div><gubb-domain-up-down id=\"domain\" model='{model}'></gubb-domain-up-down></div>";
         HtmlCompilationException error = Assert.Throws<HtmlCompilationException>(() => HtmlUiCompiler.Compile(html))!;
         Assert.That(error.Message, Does.Contain(diagnostic));
     }

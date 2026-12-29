@@ -84,6 +84,7 @@ internal enum FocusInputCancellationResult
 /// <remarks>Tree attachment assigns an owning thread. Read and change an attached element on that thread.</remarks>
 public class UiElement : UiNode
 {
+    private StyleSheet[] _componentStyleSheets = [];
     private static readonly StyleProperty<RgbaColor?>[] BorderColorProperties =
     [
         LayoutProperties.BorderLeftColor,
@@ -93,6 +94,51 @@ public class UiElement : UiNode
     ];
 
     internal virtual string TestingControlKind => GetType().Name;
+
+    /// <summary>Sets CSS defaults owned by this control and its descendants.</summary>
+    /// <remarks>Applications can override ordinary defaults with their own style sheets.</remarks>
+    /// <param name="styleSheets">The shared immutable sheets to apply within this element's subtree.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="styleSheets"/> is null.</exception>
+    /// <exception cref="ArgumentException">A sheet is null.</exception>
+    protected void SetComponentStyleSheets(IReadOnlyList<StyleSheet> styleSheets)
+    {
+        SetComponentStyleSheetsCore(styleSheets);
+    }
+
+    internal IReadOnlyList<StyleSheet> ComponentStyleSheets => _componentStyleSheets;
+
+    internal void SetComponentStyleSheetsCore(IReadOnlyList<StyleSheet> styleSheets)
+    {
+        VerifyOwnerThread();
+        ArgumentNullException.ThrowIfNull(styleSheets);
+        if (IsDisposed) throw new ObjectDisposedException(GetType().Name);
+
+        var sheets = new List<StyleSheet>(styleSheets.Count);
+        for (int index = 0; index < styleSheets.Count; index++)
+        {
+            StyleSheet sheet = styleSheets[index] ?? throw new ArgumentException(
+                "Component style sheets cannot contain null.", nameof(styleSheets));
+            if (sheet.Rules.Count != 0) sheets.Add(sheet);
+        }
+        StyleSheet[] snapshot = sheets.ToArray();
+
+        bool unchanged = _componentStyleSheets.Length == snapshot.Length;
+        for (int index = 0; unchanged && index < snapshot.Length; index++)
+            unchanged = ReferenceEquals(_componentStyleSheets[index], snapshot[index]);
+        if (unchanged) return;
+
+        _componentStyleSheets = snapshot;
+        if (!OwnerThreadId.HasValue) return;
+
+        MarkComponentStylesOnRoot();
+        NotifyChanged(UiChangeKind.Style);
+    }
+
+    private void MarkComponentStylesOnRoot()
+    {
+        if (_componentStyleSheets.Length != 0 && FindOwnerRoot(this) is { } root)
+            root.MayHaveComponentStyleSheets = true;
+    }
 
     internal sealed record LocalStyleMutationBatch(UiElement Element, int? StartOwnerThreadId, long StartAttachmentVersion,
         UiElement? StartParent, long StartParentLinkRevision, int? EndOwnerThreadId, long EndAttachmentVersion,
@@ -2485,6 +2531,7 @@ public class UiElement : UiNode
     }
     internal void OnOwnerAttached()
     {
+        MarkComponentStylesOnRoot();
         ClearStyleTransitionState();
         OnAttached();
         OnTreeAttached();
@@ -2932,6 +2979,10 @@ public sealed class UiRoot : UiElement
     private bool _styleDiagnosticsTruncated;
     internal bool ResolveAllStyles { get; set; }
     internal bool HasParticipatingStyles { get; set; }
+
+    // A hosted state change can skip whole branches. Only search for component sheets
+    // after an owner supplies one, then clear the hint when the last sheet has gone.
+    internal bool MayHaveComponentStyleSheets { get; set; }
     internal bool PresentationInputsUnsettled => _presentationInputsUnsettled;
     internal void ClearPresentationInputsUnsettled()
     {
@@ -3019,7 +3070,7 @@ public sealed class UiRoot : UiElement
             if (ReferenceEquals(current, this)) { belongsToThisRoot = true; break; }
         }
         if (!belongsToThisRoot || !beneathStoredNone ||
-            _styleViewport is null && StyleResolver.HasViewportConditions(StyleSheets, ThemeStyleSheets)) return false;
+            _styleViewport is null && StyleResolver.HasViewportConditions(this)) return false;
         value = _styleResolver.ResolveHiddenStyle(this, node, property, _styleViewport);
         return true;
     }

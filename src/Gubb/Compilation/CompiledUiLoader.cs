@@ -69,9 +69,10 @@ public sealed class CompiledUiTemplate
     private readonly CompiledUiRegistry? _registry;
     private readonly IReadOnlyList<CompiledTemplateFieldTarget> _targets;
     private readonly IReadOnlyList<string> _fieldNames;
+    private readonly Lazy<StyleSheet> _styleSheet;
 
     /// <summary>Gets the reusable style sheet compiled with this template.</summary>
-    public StyleSheet StyleSheet { get; }
+    public StyleSheet StyleSheet => _styleSheet.Value;
 
     internal IReadOnlyList<string> FieldNames => _fieldNames;
     internal bool HasTextFields => _fieldNames.Count != 0;
@@ -100,11 +101,11 @@ public sealed class CompiledUiTemplate
     }
 
     internal CompiledUiTemplate(CompiledUiDescription description, CompiledUiRegistry? registry,
-        StyleSheet styleSheet, IReadOnlyList<CompiledTemplateFieldTarget> targets)
+        Func<StyleSheet> createStyleSheet, IReadOnlyList<CompiledTemplateFieldTarget> targets)
     {
         _description = description;
         _registry = registry;
-        StyleSheet = styleSheet;
+        _styleSheet = new Lazy<StyleSheet>(createStyleSheet);
         _targets = Array.AsReadOnly(targets.ToArray());
         _fieldNames = Array.AsReadOnly(targets.Select(target => target.FieldName)
             .Distinct(StringComparer.Ordinal).ToArray());
@@ -126,9 +127,11 @@ public sealed class CompiledUiTemplate
     internal UiInstance CreateValidated(IReadOnlyList<CompiledTemplateValueTarget> validated,
         IReadOnlyDictionary<string, EventHandler>? handlers = null)
     {
-        PreparedUi prepared = CompiledUiLoader.PrepareTemplate(_description, handlers, _registry, StyleSheet);
+        StyleSheet styleSheet = StyleSheet;
+        PreparedUi prepared = CompiledUiLoader.PrepareTemplate(_description, handlers, _registry, styleSheet);
         try
         {
+            if (styleSheet.Rules.Count != 0) prepared.Instance.SetComponentStyleSheetsCore([styleSheet]);
             if (!ApplyValidated(prepared.Instance, validated))
                 throw new InvalidOperationException("A template Label target changed while its initial values were applied.");
             _ = ResolveTargets(prepared.Instance, validated);
@@ -239,9 +242,18 @@ public sealed class CompiledUiTemplate
 }
 
 /// <summary>Loads styles and builds compiled definitions into a fresh tree before the caller attaches it.</summary>
-public static class CompiledUiLoader
+public static partial class CompiledUiLoader
 {
     private static readonly ConditionalWeakTable<UiElement, CompiledUiTemplate> AuthoredTemplates = new();
+
+    internal sealed record RepeatHost(CompiledUiRegistry Registry, IReadOnlyDictionary<string, EventHandler> Handlers,
+        ViewDefinition? FixedCard);
+
+    private static readonly ConditionalWeakTable<UiElement, RepeatHost> AuthoredRepeats = new();
+
+    internal static RepeatHost GetAuthoredRepeat(UiElement panel) =>
+        AuthoredRepeats.TryGetValue(panel, out var host) ? host :
+            throw new InvalidOperationException($"Panel '{panel.Id}' has no compiled repeat.");
 
     internal static CompiledUiTemplate GetAuthoredTemplate(UiElement target)
     {
@@ -271,8 +283,8 @@ public static class CompiledUiLoader
                 .Where(property => property.Key == "text-field")
                 .Select(property => new CompiledTemplateFieldTarget((string)property.Value.Value!, node.Id!)))
             .ToArray();
-        StyleSheet styleSheet = CreateStyleSheet(description, registry, IndexStyleSources(description.SourceMap));
-        return new CompiledUiTemplate(description, registry, styleSheet, targets);
+        return new CompiledUiTemplate(description, registry,
+            () => CreateStyleSheet(description, registry, IndexStyleSources(description.SourceMap)), targets);
     }
 
     internal static PreparedUi PrepareTemplate(CompiledUiDescription description,
@@ -364,7 +376,7 @@ public static class CompiledUiLoader
         if (owner.OwnerThreadId.HasValue || owner.Parent is not null)
             throw new InvalidOperationException("PrepareHostedForDesignerForRoot requires a live, unattached UiRoot.");
         return PrepareCore(owner, description, handlers, registry, hostedFileBrowserFactory: fileBrowserFactory,
-            knownDefaultRegistry: true, includeDesignerNodeIndex: true);
+            knownDefaultRegistry: true, includeDesignerNodeIndex: true, allowTemplateFields: true);
     }
 
     private static PreparedUi PrepareCore(UiRoot? radioOwner, CompiledUiDescription description,
@@ -411,6 +423,7 @@ public static class CompiledUiLoader
 
         var toggleButtonTextNodes = CapturesFor<UiText?>("togglebutton");
         var createdSet = new HashSet<UiNode>(ReferenceEqualityComparer.Instance);
+        UiElement?[]? componentContentTargets = null;
         var radioGroups = new Dictionary<string, RadioButtonGroup>(StringComparer.Ordinal);
         bool HasCurrentFactoryOwnership(UiElement element)
             => !element.IsDisposed && !element.OwnerThreadId.HasValue && element.Parent is null;
@@ -471,39 +484,47 @@ public static class CompiledUiLoader
         }
         UiInstance? instance = null;
 
-        void CaptureComponentSubtree(UiElement component, string key, string? id, int nodeIndex)
+        void CaptureComponentSubtree(UiElement component, int nodeIndex)
         {
-            string Reference() => CompiledUiCodec.FormatComponentReference(description, nodeIndex, key, id,
-                formName, hostedResourceName);
             if (component.IsDisposed || component.OwnerThreadId.HasValue || component.Parent is not null || createdSet.Contains(component) ||
                 component.ParentLinkRevision != 0 || component.AttachmentVersion != 0)
-                throw new InvalidOperationException($"{Reference()} must return a fresh unattached root for each reference.");
+                throw new InvalidOperationException($"{ComponentReference(nodeIndex)} must return a fresh unattached root for each reference.");
             var pending = new Stack<(UiNode Node, UiElement Parent)>();
             foreach (UiNode child in component.InternalChildren.Reverse()) pending.Push((child, component));
             var visited = new HashSet<UiNode>(ReferenceEqualityComparer.Instance) { component };
-            var captured = new List<UiNode> { component };
             while (pending.TryPop(out (UiNode Node, UiElement Parent) entry))
             {
                 UiNode node = entry.Node;
                 if (!visited.Add(node) || createdSet.Contains(node) || node.IsDisposed || node.OwnerThreadId.HasValue ||
                     node.AttachmentVersion != 0 || node.ParentLinkRevision == 0 || !ReferenceEquals(node.Parent, entry.Parent))
-                    throw new InvalidOperationException($"{Reference()} must return an unattached, internally owned private subtree.");
+                    throw new InvalidOperationException($"{ComponentReference(nodeIndex)} must return an unattached, internally owned private subtree.");
                 UiNode[] children = node is UiElement element ? element.InternalChildren.ToArray() : [];
-                captured.Add(node);
                 if (node is UiElement parent)
                     foreach (UiNode child in children.Reverse()) pending.Push((child, parent));
             }
             UiElement? leakedName = UiNode.EnumerateScopeElements(component).Skip(1).FirstOrDefault(element => element.Id is not null);
-            if (leakedName is not null && captured.Any(node => !ReferenceEquals(node, component) && node.ParentLinkRevision != 1))
-                throw new InvalidOperationException($"{Reference()} exposes private ID '{leakedName.Id}' and has a descendant that cannot be proven fresh; its tree was left untouched.");
-            foreach (UiNode node in captured)
-            {
-                createdSet.Add(node);
-            }
+            if (leakedName is not null && visited.Any(node => !ReferenceEquals(node, component) && node.ParentLinkRevision != 1))
+                throw new InvalidOperationException($"{ComponentReference(nodeIndex)} exposes private ID '{leakedName.Id}' and has a descendant that cannot be proven fresh; its tree was left untouched.");
+            createdSet.UnionWith(visited);
             created[nodeIndex] = component;
             if (leakedName is not null)
-                throw new InvalidOperationException($"{Reference()} exposes private ID '{leakedName.Id}'. Private IDs must be placed inside a UiInstance.");
+                throw new InvalidOperationException($"{ComponentReference(nodeIndex)} exposes private ID '{leakedName.Id}'. Private IDs must be placed inside a UiInstance.");
+
+            if (description.Nodes[nodeIndex].Content.Count == 0)
+                return;
+
+            if (component is not ICompiledContentHost host)
+                throw new InvalidOperationException($"{ComponentReference(nodeIndex)} has caller content but does not implement ICompiledContentHost.");
+
+            // Read the library property once, after the component has entered normal failure cleanup.
+            UiElement target = host.Content;
+            if (target is null || !visited.Contains(target) || target.IsDisposed || target.InternalChildren.Count != 0)
+                throw new InvalidOperationException($"{ComponentReference(nodeIndex)} has an invalid caller content destination.");
+
+            componentContentTargets ??= new UiElement?[description.Nodes.Count];
+            componentContentTargets[nodeIndex] = target;
         }
+
         try
         {
             if (hasRadioButtons)
@@ -619,6 +640,18 @@ public static class CompiledUiLoader
                     }
                     var modelProperty = definition.Properties.Single(property => property.Key == "model");
                     registry.Properties[("listbox", "model")].Set(element, modelProperty.Value);
+                }
+                else if (definition.Kind == "element" && definition.Properties.FirstOrDefault(property =>
+                    property.Key is "card-resource" or "card-selector") is { } cardProperty)
+                {
+                    ViewDefinition? fixedCard = null;
+                    if (cardProperty.Value.Value is string name)
+                    {
+                        if (!registry.CardResources.TryGetValue(name, out var card))
+                            throw new InvalidOperationException($"Panel '{definition.Id}' requires the embedded card '{name}'.");
+                        fixedCard = new ViewDefinition(card, registry, handlerMap, name);
+                    }
+                    AuthoredRepeats.Add(element, new(registry, handlerMap, fixedCard));
                 }
                 else if (definition.Kind == "element" && definition.Properties.FirstOrDefault(property =>
                     property.Key == "item-template-resource") is { } templateResourceProperty)
@@ -817,6 +850,8 @@ public static class CompiledUiLoader
                     continue;
                 }
                 UiElement contentParent = ResolveContentParent(i, contentIndex: 0);
+                if (definition.Kind == "component" && definition.Content.Count != 0)
+                    VerifyComponentContentTarget(i);
                 if (definition.Kind == "label")
                 {
                     string labelText = string.Concat(definition.Content.OfType<CompiledContent.Text>().Select(text => text.Value));
@@ -919,7 +954,7 @@ public static class CompiledUiLoader
                     ? (bool)enabledProperty.Value.Value! : null;
                 bool? isTabStop = definition.Properties.FirstOrDefault(property => property.Key == "is-tab-stop") is { } tabStopProperty
                     ? (bool)tabStopProperty.Value.Value! : null;
-                if (!HasCompiledClasses(list, definition) || !list.CompiledModelMatches(model, isEnabled, isTabStop))
+                if (!HasCompiledClasses(list, definition) || !list.CompiledModelMatches(model, definition.Tag, isEnabled, isTabStop))
                     throw new InvalidDataException("The loaded ListBox model or generated visual scaffold changed during preparation.");
                 if (list.AuthoredTemplateBinding is { } authoredTemplate)
                 {
@@ -941,7 +976,7 @@ public static class CompiledUiLoader
                     ? (bool)enabledProperty.Value.Value! : null;
                 bool? isTabStop = definition.Properties.FirstOrDefault(property => property.Key == "is-tab-stop") is { } tabStopProperty
                     ? (bool)tabStopProperty.Value.Value! : null;
-                if (!view.CompiledStateMatches(listViewCaptures[i]!, definition.Id, definition.Classes, listViewInlineStyles[i]!,
+                if (!view.CompiledStateMatches(listViewCaptures[i]!, definition.Tag, definition.Id, definition.Classes, listViewInlineStyles[i]!,
                     ExpectedParentIndex(i), ExpectedParent(i), isEnabled, isTabStop))
                     throw new InvalidDataException("The loaded ListView tuple, interaction state, original private parts, or authored parent changed during preparation.");
             }
@@ -965,7 +1000,7 @@ public static class CompiledUiLoader
                 var model = new ColourField.CompiledModel(definition.Properties.Count == 0
                     ? string.Empty
                     : (string)definition.Properties[0].Value.Value!);
-                if (!colourField.CompiledStateMatches(colourFieldCaptures[i], model, definition.Id, definition.Classes, ExpectedParent(i)))
+                if (!colourField.CompiledStateMatches(colourFieldCaptures[i], model, definition.Tag, definition.Id, definition.Classes, ExpectedParent(i)))
                     throw new InvalidDataException("The loaded ColourField, its owned Editor and Swatch, or its passive preview changed during preparation.");
             }
             foreach (int i in NodesOfKind("scrollpanel"))
@@ -979,7 +1014,7 @@ public static class CompiledUiLoader
                 IReadOnlyList<object> expectedInline = expectedInlineDeclarations[i] ??
                     throw new InvalidDataException("A compiled ScrollPanel has no captured inline style declarations.");
                 UiElement contentRoot = panel.Content;
-                if (!panel.HasCompiledScaffold(scrollPanelParts[i], height, horizontalScrollBar, requireFresh: false) || !ReferenceEquals(panel.Parent, expectedParent) || panel.Id != definition.Id ||
+                if (!panel.HasCompiledScaffold(scrollPanelParts[i], height, horizontalScrollBar, requireFresh: false, expectedTag: definition.Tag) || !ReferenceEquals(panel.Parent, expectedParent) || panel.Id != definition.Id ||
                     !HasCompiledClasses(panel, definition) ||
                     panel.InlineStyle.Declarations.Count != expectedInline.Count ||
                     !panel.InlineStyle.Declarations.Zip(expectedInline).All(pair => ReferenceEquals(pair.First, pair.Second)) ||
@@ -1185,7 +1220,7 @@ public static class CompiledUiLoader
                         ReferenceEquals(textNode.Parent, toggleButton) && string.Equals(textNode.Text, expectedCaption, StringComparison.Ordinal);
                 if (toggleButton is null ||
                     toggleButton.IsDisposed || toggleButton.OwnerThreadId.HasValue || !ReferenceEquals(toggleButton.Parent, expectedParent) ||
-                    toggleButton.Tag != "button" || toggleButton.Id != definition.Id ||
+                    toggleButton.Tag != definition.Tag || toggleButton.Id != definition.Id ||
                     !HasCompiledClasses(toggleButton, definition) ||
                     !string.Equals(toggleButton.Caption, expectedCaption, StringComparison.Ordinal) || toggleButton.IsChecked != expectedChecked ||
                     !toggleButton.HasDefaultInteractionStateForCompiledLoading() ||
@@ -1209,7 +1244,7 @@ public static class CompiledUiLoader
                 var actualChildren = expander.Content.InternalChildren;
                 if (expander.IsDisposed || expander.OwnerThreadId.HasValue || !registry.Kinds[definition.Kind].Matches(expander) ||
                     !ReferenceEquals(expander.Parent, ExpectedParent(i)) ||
-                    (definition.Tag == "details" && (expander.Tag != "details" || expander.HeaderButton.Tag != "summary")) ||
+                    expander.Tag != definition.Tag || (definition.Tag == "details" && expander.HeaderButton.Tag != "summary") ||
                     !expander.MatchesCompiledPresentation(caption, expanded) || actualChildren.Count != expectedChildren.Length ||
                     expectedChildren.Where((child, childIndex) => !ReferenceEquals(actualChildren[childIndex], child) || !ReferenceEquals(child.Parent, expander.Content)).Any())
                     throw new InvalidDataException("The loaded Expander metadata, constructor-owned parts, presentation, or authored child order changed during preparation.");
@@ -1302,13 +1337,19 @@ public static class CompiledUiLoader
             else if (kind.BuiltInComponent)
             {
                 (CompiledComponentRegistration registration, IReadOnlyDictionary<string, string> parameters) = loadingMetadata.GetComponent(nodeIndex);
-                string key = registration.Key;
                 UiElement? returned = registration.ParameterizedFactory is { } parameterizedFactory
-                    ? parameterizedFactory(registration.ResolveParameters(parameters))
+                    ? parameterizedFactory(registration.ResolveParameters(parameters), definition.Content.Count != 0)
                     : registration.Factory();
-                candidate = returned ?? throw new InvalidOperationException($"{CompiledUiCodec.FormatComponentReference(description,
-                    nodeIndex, key, definition.Id, formName, hostedResourceName)} factory returned null.");
-                CaptureComponentSubtree(candidate, key, definition.Id, nodeIndex);
+                candidate = returned ?? throw new InvalidOperationException($"{ComponentReference(nodeIndex)} factory returned null.");
+                CaptureComponentSubtree(candidate, nodeIndex);
+
+                if (registration.DefaultStyleSheets.Count != 0)
+                {
+                    var componentStyleSheets = new List<StyleSheet>(candidate.ComponentStyleSheets);
+                    foreach (StyleSheet sheet in registration.DefaultStyleSheets)
+                        if (!componentStyleSheets.Any(existing => ReferenceEquals(existing, sheet))) componentStyleSheets.Add(sheet);
+                    candidate.SetComponentStyleSheetsCore(componentStyleSheets);
+                }
                 newlyCapturedComponent = candidate;
             }
             else if (definition.Kind == "datepicker")
@@ -1713,6 +1754,7 @@ public static class CompiledUiLoader
             UiElement parent = (UiElement)created[parentIndex]!;
             return description.Nodes[parentIndex].Kind switch
             {
+                "component" => componentContentTargets?[parentIndex] ?? parent,
                 "groupbox" => ((GroupBox)parent).Content,
                 "expander" => ((Expander)parent).Content,
                 "scrollpanel" => ((ScrollPanel)parent).Content,
@@ -1722,7 +1764,32 @@ public static class CompiledUiLoader
             };
         }
 
+        string ComponentReference(int nodeIndex)
+        {
+            string key = loadingMetadata.GetComponent(nodeIndex).Registration.Key;
+            return CompiledUiCodec.FormatComponentReference(description, nodeIndex, key, description.Nodes[nodeIndex].Id,
+                formName, hostedResourceName);
+        }
 
+        void VerifyComponentContentTarget(int parentIndex)
+        {
+            // Later factories may have moved the panel or added children before insertion.
+            UiElement target = componentContentTargets![parentIndex]!;
+            if (target.IsDisposed || target.InternalChildren.Count != 0)
+                throw new InvalidOperationException($"{ComponentReference(parentIndex)} has a caller content destination that is disposed or no longer empty.");
+
+            for (UiNode? current = target; current is not null; current = current.Parent)
+            {
+                if (current is UiInstance)
+                    throw new InvalidOperationException($"{ComponentReference(parentIndex)} has a caller content destination behind a nested UiInstance.");
+                if (current.IsDisposed || !createdSet.Contains(current))
+                    break;
+                if (ReferenceEquals(current, created[parentIndex]))
+                    return;
+            }
+
+            throw new InvalidOperationException($"{ComponentReference(parentIndex)} has a caller content destination detached from its component.");
+        }
     }
 
     internal static Dictionary<string, EventHandler> SnapshotEventHandlers(
@@ -1797,7 +1864,7 @@ public static class CompiledUiLoader
     {
         string modelJson = (string)definition.Properties.Single(property => property.Key == "model").Value.Value!;
         if (!combo.HasOriginalParts || !combo.HasDefaultCompiledState || combo.OwnerThreadId.HasValue ||
-            !ReferenceEquals(combo.Parent, expectedParent) || combo.Tag != "div" || combo.Id != definition.Id ||
+            !ReferenceEquals(combo.Parent, expectedParent) || combo.Tag != definition.Tag || combo.Id != definition.Id ||
             !HasCompiledClasses(combo, definition))
             throw new InvalidDataException("The loaded ComboBox or its private editor and arrow changed from the compiled descriptor and default state.");
         combo.VerifyCompiledSourceModel(modelJson);
@@ -1821,7 +1888,7 @@ public static class CompiledUiLoader
         bool expectedOverflowEnabled = definition.Properties.FirstOrDefault(property => property.Key == "overflow-enabled") is { } overflow &&
             (bool)overflow.Value.Value!;
         return !toolbar.IsDisposed && toolbar.OwnerThreadId is null && ReferenceEquals(toolbar.Parent, expectedParent) &&
-            toolbar.Tag == "div" && toolbar.Id == definition.Id &&
+            toolbar.Tag == definition.Tag && toolbar.Id == definition.Id &&
             toolbar.IsOverflowEnabled == expectedOverflowEnabled &&
             HasCompiledClasses(toolbar, definition) &&
             toolbar.HasDefaultInteractionStateForCompiledLoading() &&

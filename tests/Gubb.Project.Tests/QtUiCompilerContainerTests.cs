@@ -12,6 +12,85 @@ namespace Gubb.Project.Tests;
 [TestFixture]
 public sealed class QtUiCompilerContainerTests
 {
+    [Test]
+    public void Css_group_ignores_preview_rectangles_and_requires_document_order()
+    {
+        const string source = """
+            <ui version="4.0">
+             <class>Jobs</class>
+             <widget class="QWidget" name="jobs">
+              <layout class="QGridLayout" name="layout">
+               <item row="0" column="0">
+                <widget class="QWidget" name="header">
+                 <property name="sizePolicy"><sizepolicy hsizetype="Expanding" vsizetype="Expanding"/></property>
+                 <widget class="QLineEdit" name="name">
+                  <property name="geometry"><rect><x>80</x><y>10</y><width>120</width><height>20</height></rect></property>
+                  <property name="sizePolicy"><sizepolicy hsizetype="Expanding" vsizetype="Expanding"/></property>
+                 </widget>
+                </widget>
+               </item>
+              </layout>
+             </widget>
+            </ui>
+            """;
+        using var input = new MemoryStream(Encoding.UTF8.GetBytes(source));
+        CompiledUiDescription form = QtUiCompiler.Compile(input, "Jobs.ui");
+        Assert.That(form.Nodes.Single(node => node.Id == "name").InlineStyle, Is.Empty);
+
+        string nested = source.Replace("<widget class=\"QLineEdit\" name=\"name\">",
+            "<widget class='QWidget' name='name'><property name='gubbSource'><string>Child.ui</string></property>");
+        using var included = new MemoryStream(Encoding.UTF8.GetBytes(nested));
+        var placement = Assert.Throws<XmlException>(() => QtUiCompiler.Compile(included, "Jobs.ui"));
+        Assert.That(placement!.Message, Does.Contain("root grid"));
+
+        string customOrder = source.Replace("</ui>", "<tabstops><tabstop>name</tabstop></tabstops></ui>");
+        using var ordered = new MemoryStream(Encoding.UTF8.GetBytes(customOrder));
+        var error = Assert.Throws<XmlException>(() => QtUiCompiler.Compile(ordered, "Jobs.ui"));
+        Assert.That(error!.Message, Does.Contain("document order"));
+    }
+
+    [Test]
+    public void A_Designer_container_marker_does_not_make_a_factory_a_content_host()
+    {
+        const string source = """
+            <ui version="4.0">
+             <class>Sections</class>
+             <widget class="QWidget" name="form">
+              <layout class="QGridLayout" name="layout">
+               <item row="0" column="0">
+                <widget class="Section" name="group">
+                 <property name="sizePolicy"><sizepolicy hsizetype="Expanding" vsizetype="Expanding"/></property>
+                 <property name="gubbParamCaption"><string/></property>
+                 <widget class="QLineEdit" name="name">
+                  <property name="geometry"><rect><x>80</x><y>10</y><width>120</width><height>20</height></rect></property>
+                  <property name="sizePolicy"><sizepolicy hsizetype="Expanding" vsizetype="Expanding"/></property>
+                 </widget>
+                </widget>
+               </item>
+              </layout>
+             </widget>
+             <customwidgets>
+              <customwidget><class>Section</class><extends>QWidget</extends><container>1</container></customwidget>
+             </customwidgets>
+            </ui>
+            """;
+        var declarations = new GubbComponentDeclarations(
+            [new("test.section", "Example", "Example.Section", [new("qt", "Section")], [])]);
+        using var input = new MemoryStream(Encoding.UTF8.GetBytes(source));
+        var form = QtUiCompiler.CompileForBuild(input, "Sections.ui", null, componentDeclarations: declarations);
+        string? caption = null;
+        var registry = CompiledUiRegistry.CreateDefault().RegisterComponent(new CompiledComponentRegistration(
+            "test.section", new Dictionary<string, string> { ["caption"] = "Default" }, parameters =>
+            {
+                caption = parameters["caption"];
+                return new Expander(caption);
+            }));
+        var error = Assert.Throws<InvalidOperationException>(() =>
+            CompiledUiLoader.Prepare(form.Description, registry: registry));
+        Assert.That(caption, Is.Empty);
+        Assert.That(error!.Message, Does.Contain("ICompiledContentHost"));
+    }
+
     [TestCase("horizontalScrollBarPolicy", "ScrollBarAlwaysOn", true)]
     [TestCase("horizontalScrollBarPolicy", "Qt::ScrollBarAlwaysOff", false)]
     public void Scroll_area_compiles_explicit_horizontal_bar_allocation(string property, string policy, bool visible)

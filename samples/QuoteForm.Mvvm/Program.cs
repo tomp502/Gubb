@@ -18,7 +18,7 @@ internal sealed class QuoteForm : UiForm
         Button reset = fields.Find<Button>("reset") ?? throw new InvalidOperationException("The quote Reset button is missing.");
         EventHandler resetHandler = (_, _) => viewModel.Reset();
         reset.Click += resetHandler;
-        Own(QuoteFormBindings.Attach(Instance, viewModel));
+        Own(QuoteFormView.Bind(Instance, viewModel));
         IDisposable? testing = GubbTestHost.ConnectIfRequested(window);
         if (testing is not null) Own(testing);
     }

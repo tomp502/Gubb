@@ -124,7 +124,7 @@
 <p>The Gubb.Starter project already sets <code>ControlsClass="Gubb.Starter.StarterControls"</code>. These snippets use that wrapper for IDs in the form root. See <a href="events.html#generated-controls">generated controls</a> for setup and nested partials.</p>
 
 <h2>Place the ScrollBar</h2>
-<p>In the <a href="first-application.html">starter project</a>, replace <code>Form.html</code> with this markup. The bar’s <code>data-gubb-viewport</code> names the viewport inside the adjacent wrapper. The wrapper sets its width.</p>
+<p>In the <a href="first-application.html">starter project</a>, replace <code>Form.html</code> with this markup. The bar’s <code>viewport</code> names the viewport inside the adjacent wrapper. The wrapper sets its width.</p>
 <pre><code class="language-html">&lt;style&gt;
   .capture-root { display: block; padding: 16px; }
   .result { display: block; height: 26px; margin-bottom: 8px; }
@@ -138,16 +138,16 @@
 &lt;div class="capture-root"&gt;
   &lt;label id="result" class="result"&gt;Ready&lt;/label&gt;
   &lt;div class="row"&gt;
-    &lt;div id="track" data-gubb-scrollbar="true"
-         data-gubb-viewport="view" data-gubb-orientation="vertical"&gt;&lt;/div&gt;
+    &lt;gubb-scroll-bar id="track"
+         viewport="view" orientation="vertical"&gt;&lt;/gubb-scroll-bar&gt;
     &lt;div class="slot"&gt;
-      &lt;div id="view" data-gubb-scrollviewport="true"&gt;
+      &lt;gubb-scroll-viewport id="view"&gt;
         &lt;div class="page"&gt;
           &lt;label id="start" class="line"&gt;Introduction&lt;/label&gt;
           &lt;label id="middle" class="line"&gt;Methods&lt;/label&gt;
           &lt;label id="end" class="line"&gt;Results&lt;/label&gt;
         &lt;/div&gt;
-      &lt;/div&gt;
+      &lt;/gubb-scroll-viewport&gt;
     &lt;/div&gt;
   &lt;/div&gt;
   &lt;button id="top"&gt;Back to top&lt;/button&gt;
@@ -177,10 +177,10 @@ row.AddChild(track);</code></pre>
 <p>See the <a href="https://github.com/tomp502/Gubb/blob/main/samples/Shared/AuthoredScrollBar/authored-scrollbar.html">authored-scrollbar.html</a> example and the <a href="api/Gubb.Controls.ScrollBar.html">ScrollBar API</a>.</p>
     <section aria-labelledby="gallery-source-heading"><h2 id="gallery-source-heading">In the Gallery</h2><p>The ScrollBar controls a separate viewport.</p><details><summary>View Gallery HTML and C# example</summary><pre><code class="language-html" data-example="scroll-bar.html">&lt;div class=&quot;combined-scrollbar-layout&quot;&gt;
   &lt;div class=&quot;combined-scrollbar-row&quot;&gt;
-    &lt;div id=&quot;gallery-scrollbar&quot; data-gubb-scrollbar=&quot;true&quot; data-gubb-viewport=&quot;gallery-scroll-viewport&quot; data-gubb-orientation=&quot;vertical&quot;
-      style=&quot;height:220px;min-width:0px;min-height:220px;flex-shrink:0&quot;&gt;&lt;/div&gt;
+    &lt;gubb-scroll-bar id=&quot;gallery-scrollbar&quot; viewport=&quot;gallery-scroll-viewport&quot; orientation=&quot;vertical&quot;
+      style=&quot;height:220px;min-width:0px;min-height:220px;flex-shrink:0&quot;&gt;&lt;/gubb-scroll-bar&gt;
     &lt;div class=&quot;combined-scrollbar-viewport-host&quot;&gt;
-      &lt;div id=&quot;gallery-scroll-viewport&quot; data-gubb-scrollviewport=&quot;true&quot; class=&quot;combined-scrollbar-viewport&quot;&gt;
+      &lt;gubb-scroll-viewport id=&quot;gallery-scroll-viewport&quot; class=&quot;combined-scrollbar-viewport&quot;&gt;
         &lt;div class=&quot;combined-scrollbar-content&quot;&gt;
           &lt;div class=&quot;combined-scrollbar-data-row&quot;&gt;
             &lt;label id=&quot;gallery-scroll-cell-01&quot; class=&quot;combined-scrollbar-data-cell&quot;&gt;Compile&lt;/label&gt;
@@ -243,11 +243,11 @@ row.AddChild(track);</code></pre>
             &lt;label id=&quot;gallery-scroll-cell-36&quot; class=&quot;combined-scrollbar-data-cell&quot;&gt;Current target&lt;/label&gt;
           &lt;/div&gt;
         &lt;/div&gt;
-      &lt;/div&gt;
+      &lt;/gubb-scroll-viewport&gt;
     &lt;/div&gt;
   &lt;/div&gt;
-  &lt;div id=&quot;gallery-scrollbar-horizontal&quot; data-gubb-scrollbar=&quot;true&quot; data-gubb-viewport=&quot;gallery-scroll-viewport&quot;
-    data-gubb-orientation=&quot;horizontal&quot; class=&quot;combined-scrollbar-horizontal&quot;&gt;&lt;/div&gt;
+  &lt;gubb-scroll-bar id=&quot;gallery-scrollbar-horizontal&quot; viewport=&quot;gallery-scroll-viewport&quot;
+    orientation=&quot;horizontal&quot; class=&quot;combined-scrollbar-horizontal&quot;&gt;&lt;/gubb-scroll-bar&gt;
 &lt;/div&gt;</code></pre><pre><code class="language-csharp" data-example="scroll-bar.usage">internal static void ScrollBar(GalleryControls controls)
 {
     controls.GalleryScrollbar.IsEnabled = false;

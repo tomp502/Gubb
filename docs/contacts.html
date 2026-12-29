@@ -126,19 +126,19 @@
 <p>Select the second <strong>Alex Morgan</strong>. Its detail card shows <code>alex.second@example.test</code>. Choose <strong>Edit</strong>, change the name and save. The same contact row and detail card update. The ListBox item text is only a caption. Selection is the <code>Contact</code> object, so duplicate names do not make the command ambiguous.</p>
 <figure><a class="screenshot-link" href="assets/screenshots/64-contacts.png"><img src="assets/screenshots/64-contacts.png" alt="The second Alex Morgan is selected and the details show its distinct email address."></a><figcaption>The second Alex Morgan is selected and the details show its distinct email address.</figcaption></figure>
 <p>The form binds a template, list values and selected object. The selected item also feeds the details component and Edit command parameter:</p>
-<pre><code class="language-html">&lt;ul id="contacts" data-gubb-listbox="true" data-gubb-check-boxes="true"
-    data-gubb-item-template="ContactCard.gubb" data-gubb-item-text="Name"
-    data-gubb-bind-items="Contacts"
-    data-gubb-bind-selected-item="SelectedContact"&gt;&lt;/ul&gt;
+<pre><code class="language-html">&lt;gubb-list-box id="contacts" check-boxes="true"
+    item-template="ContactCard.gubb" item-text="Name"
+    bind-items="Contacts"
+    bind-selected-item="SelectedContact"&gt;&lt;/gubb-list-box&gt;
 &lt;contact-card id="selected-contact"
-              data-gubb-bind-item="SelectedContact"&gt;&lt;/contact-card&gt;
-&lt;button id="edit" data-gubb-bind-caption="EditCaption"
-        data-gubb-bind-enabled="CanEdit"
-        data-gubb-bind-command="EditCommand"
-        data-gubb-bind-command-parameter="SelectedContact"&gt;&lt;/button&gt;</code></pre>
+              bind-item="SelectedContact"&gt;&lt;/contact-card&gt;
+&lt;button id="edit" bind-caption="EditCaption"
+        bind-enabled="CanEdit"
+        bind-command="EditCommand"
+        bind-command-parameter="SelectedContact"&gt;&lt;/button&gt;</code></pre>
 <p>The template in <a href="https://github.com/tomp502/Gubb/blob/main/samples/Contacts/ContactCard.html">ContactCard.html</a> lays out one contact row. <a href="https://github.com/tomp502/Gubb/blob/main/samples/Contacts/ContactsForm.cs">ContactsForm.cs</a> owns the collection, selected object, edit draft and command handlers. Edit receives <code>SelectedContact</code> as its command parameter. Remove and Move use the current selection in the model. Add, Remove and Move update the collection through their generated command bindings.</p>
 <h2>Keep command availability explicit</h2>
-<p><code>data-gubb-bind-enabled</code> sets the control’s <code>IsEnabled</code> property. The Edit command also declares <code>CanExecute</code>. These answer different questions: <code>IsEnabled</code> controls the button state shown by the form, while <code>CanExecute</code> controls whether that command may run. Binding one does not silently supply the other. The model derives both from the current selection so they agree in this sample.</p>
+<p><code>bind-enabled</code> sets the control’s <code>IsEnabled</code> property. The Edit command also declares <code>CanExecute</code>. These answer different questions: <code>IsEnabled</code> controls the button state shown by the form, while <code>CanExecute</code> controls whether that command may run. Binding one does not silently supply the other. The model derives both from the current selection so they agree in this sample.</p>
 <h2>Change the compact style</h2>
 <p>Press F6 or choose <strong>Toggle compact design</strong>. The window size and selected contact stay the same while the app toggles the <code>compact-contacts</code> class on the current stylesheet set. This is a presentation change, not a replacement of the selected model.</p>
 <figure><a class="screenshot-link" href="assets/screenshots/65-contacts-compact.png"><img src="assets/screenshots/65-contacts-compact.png" alt="The same selected contact and window size with the compact style applied."></a><figcaption>The same selected contact and window size with the compact style applied.</figcaption></figure>

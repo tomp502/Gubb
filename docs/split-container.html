@@ -125,13 +125,13 @@
 <h2>Allocate space for both panes</h2>
 <p>Give the split exactly two pane elements. Here the parent provides a definite height, and the split takes the available width.</p>
 <pre><code class="language-html">&lt;div class="workspace"&gt;
-  &lt;div id="split" data-gubb-splitcontainer="true"
-       data-gubb-orientation="left-right" data-gubb-preferred-first-size="220"
-       data-gubb-first-pane-minimum="140" data-gubb-second-pane-minimum="200"
-       data-gubb-divider-thickness="8"&gt;
+  &lt;gubb-split-container id="split"
+       orientation="left-right" preferred-first-size="220"
+       first-pane-minimum="140" second-pane-minimum="200"
+       divider-thickness="8"&gt;
     &lt;div&gt;&lt;button id="build"&gt;Build&lt;/button&gt;&lt;/div&gt;
     &lt;div&gt;&lt;label id="details"&gt;Build settings&lt;/label&gt;&lt;/div&gt;
-  &lt;/div&gt;
+  &lt;/gubb-split-container&gt;
 &lt;/div&gt;</code></pre>
 <pre><code class="language-css">.workspace { display: flex; width: 100%; height: 320px; }
 #split { flex-grow: 1; flex-basis: 0px; min-width: 0; min-height: 0; height: 100%; }</code></pre>
@@ -160,11 +160,11 @@ workspace.AddChild(split);</code></pre>
 split.PreferredFirstSize = 260;
 split.Orientation = SplitOrientation.TopBottom;
 split.CollapsedPane = SplitPaneCollapse.None;</code></pre>
-<p>HTML can set the initial state with <code>data-gubb-collapsed-pane="first"</code> or <code>"second"</code>. Omit it, or use <code>"none"</code>, to start with both panes visible. The authored markup still contains both panes.</p>
+<p>HTML can set the initial state with <code>collapsed-pane="first"</code> or <code>"second"</code>. Omit it, or use <code>"none"</code>, to start with both panes visible. The authored markup still contains both panes.</p>
 <figure><a class="screenshot-link" href="assets/screenshots/11-workbench-overview.png"><img src="assets/screenshots/11-workbench-overview.png" alt="Project Workbench with the file pane widened and the editor still visible"></a><figcaption>Project Workbench with the file pane widened and the editor still visible</figcaption></figure>
 <h2>Related reading</h2>
 <p>See the <a href="https://github.com/tomp502/Gubb/blob/main/samples/ProjectWorkbench/workbench.html">Workbench panes</a> and <a href="layout.html">resizable layout</a>. See the <a href="api/Gubb.Controls.SplitContainer.html">SplitContainer API</a> for member details.</p>
-    <section aria-labelledby="gallery-source-heading"><h2 id="gallery-source-heading">In the Gallery</h2><p>The SplitContainer separates two resizable panes.</p><details><summary>View Gallery HTML and C# example</summary><pre><code class="language-html" data-example="split-container.html">&lt;div id=&quot;gallery-split&quot; data-gubb-splitcontainer=&quot;true&quot; data-gubb-orientation=&quot;left-right&quot; class=&quot;combined-split&quot;&gt;
+    <section aria-labelledby="gallery-source-heading"><h2 id="gallery-source-heading">In the Gallery</h2><p>The SplitContainer separates two resizable panes.</p><details><summary>View Gallery HTML and C# example</summary><pre><code class="language-html" data-example="split-container.html">&lt;gubb-split-container id=&quot;gallery-split&quot; orientation=&quot;left-right&quot; class=&quot;combined-split&quot;&gt;
   &lt;div class=&quot;combined-gallery-pane&quot;&gt;
     &lt;label id=&quot;gallery-split-left&quot; class=&quot;combined-gallery-caption&quot;&gt;Preview&lt;/label&gt;
     &lt;label id=&quot;gallery-static-label-056&quot; class=&quot;combined-layout-pane-copy&quot;&gt;A live control preview.&lt;/label&gt;
@@ -173,7 +173,7 @@ split.CollapsedPane = SplitPaneCollapse.None;</code></pre>
     &lt;label id=&quot;gallery-split-right&quot; class=&quot;combined-gallery-caption&quot;&gt;Details&lt;/label&gt;
     &lt;label id=&quot;gallery-static-label-057&quot; class=&quot;combined-layout-pane-copy&quot;&gt;Selection and theme stay available here.&lt;/label&gt;
   &lt;/div&gt;
-&lt;/div&gt;</code></pre><pre><code class="language-csharp" data-example="split-container.usage">internal static void SplitContainer(GalleryControls controls)
+&lt;/gubb-split-container&gt;</code></pre><pre><code class="language-csharp" data-example="split-container.usage">internal static void SplitContainer(GalleryControls controls)
 {
     var orientation = controls.GallerySplit.Orientation;
 }</code></pre></details><p>The same Gallery control has authoring examples in <a href="https://github.com/tomp502/Gubb/blob/main/samples/Shared/CombinedThemes/SplitContainer.xaml">SplitContainer.xaml</a> and the <a href="https://github.com/tomp502/Gubb/blob/main/samples/Shared/CombinedThemes/SplitContainer.ui">SplitContainer.ui Qt Designer subset form</a>.</p></section>

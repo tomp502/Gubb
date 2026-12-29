@@ -28,7 +28,7 @@ internal sealed class ColourPickerFormSample : IDisposable
     {
         const string authoredFieldHtml = """
             <div id="colour-field-sample">
-              <div id="raw-colour" data-gubb-colourfield="true" data-gubb-text="#4A91CF"></div>
+              <gubb-colour-field id="raw-colour" text="#4A91CF"></gubb-colour-field>
             </div>
             """;
         var registry = CompiledUiRegistry.CreateDefault();

@@ -132,10 +132,10 @@
 &lt;/style&gt;
 &lt;div class="form"&gt;
   &lt;label id="result" class="result"&gt;Ready&lt;/label&gt;
-  &lt;div id="staff" data-gubb-datagrid="true" data-gubb-datagrid-model='{
+  &lt;gubb-data-grid id="staff" model='{
     "columns":[{"header":"Name","width":120},{"header":"Department","width":170}],
     "rows":[["Ada","Design"],["Grace","Research"]]
-  }'&gt;&lt;/div&gt;
+  }'&gt;&lt;/gubb-data-grid&gt;
 &lt;/div&gt;</code></pre>
 
 <h2>Check the second column before commit</h2>
@@ -168,8 +168,8 @@ parent.AddChild(staff);</code></pre>
 <p>Before saving to a file, stop if an active edit fails <code>TryCommitEdit()</code>. <code>CellChanged</code> only tells you that the grid value changed. A Cancel action can call <code>CancelEdit()</code> to discard the current draft. For updates that need stable row identities, see <a href="api/Gubb.Controls.DataGridKeyedRow.html">DataGridKeyedRow</a>.</p>
 
 <p>See the <a href="https://github.com/tomp502/Gubb/blob/main/samples/Shared/DataGridForm/data-grid-form.html">data-grid-form.html</a> and <a href="https://github.com/tomp502/Gubb/blob/main/samples/Shared/DataGridFormSample.cs">DataGridFormSample.cs</a> examples and the <a href="api/Gubb.Controls.DataGrid.html">DataGrid API</a>.</p>
-    <section aria-labelledby="gallery-source-heading"><h2 id="gallery-source-heading">In the Gallery</h2><p>The DataGrid shows editable rows and a separate status readout.</p><details><summary>View Gallery HTML and C# example</summary><pre><code class="language-html" data-example="data-grid.html">&lt;div id=&quot;gallery-grid&quot; data-gubb-datagrid=&quot;true&quot; data-gubb-datagrid-model=&#39;{&quot;columns&quot;:[{&quot;header&quot;:&quot;Work item&quot;,&quot;width&quot;:190},{&quot;header&quot;:&quot;State&quot;,&quot;width&quot;:150}],&quot;rows&quot;:[[&quot;Window&quot;,&quot;Ready&quot;],[&quot;Renderer&quot;,&quot;Draft&quot;],[&quot;Input&quot;,&quot;Review&quot;]]}&#39;
-  class=&quot;combined-gallery-grid&quot;&gt;&lt;/div&gt;</code></pre><pre><code class="language-csharp" data-example="data-grid.usage">internal static void DataGrid(GalleryControls controls)
+    <section aria-labelledby="gallery-source-heading"><h2 id="gallery-source-heading">In the Gallery</h2><p>The DataGrid shows editable rows and a separate status readout.</p><details><summary>View Gallery HTML and C# example</summary><pre><code class="language-html" data-example="data-grid.html">&lt;gubb-data-grid id=&quot;gallery-grid&quot; model=&#39;{&quot;columns&quot;:[{&quot;header&quot;:&quot;Work item&quot;,&quot;width&quot;:190},{&quot;header&quot;:&quot;State&quot;,&quot;width&quot;:150}],&quot;rows&quot;:[[&quot;Window&quot;,&quot;Ready&quot;],[&quot;Renderer&quot;,&quot;Draft&quot;],[&quot;Input&quot;,&quot;Review&quot;]]}&#39;
+  class=&quot;combined-gallery-grid&quot;&gt;&lt;/gubb-data-grid&gt;</code></pre><pre><code class="language-csharp" data-example="data-grid.usage">internal static void DataGrid(GalleryControls controls)
 {
     string status = controls.GalleryGrid.GetCellText(0, 0);
 }</code></pre></details><p>The same Gallery control has authoring examples in <a href="https://github.com/tomp502/Gubb/blob/main/samples/Shared/CombinedThemes/DataGrid.xaml">DataGrid.xaml</a> and the <a href="https://github.com/tomp502/Gubb/blob/main/samples/Shared/CombinedThemes/DataGrid.ui">DataGrid.ui Qt Designer subset form</a>.</p></section>

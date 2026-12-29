@@ -85,8 +85,13 @@ internal sealed class RelativeCssSource
         .Where(fragment => fragment.Role == "XAML fragment").ToArray());
     internal IReadOnlyList<RelativeImageInput> Images => _imageView;
 
+    internal bool WrapperDefinition { get; init; }
+
     internal RelativeImageInput ReadImageReference(string containingFile, string requested)
     {
+        if (WrapperDefinition)
+            throw new InvalidDataException("A wrapper cannot load an external image. Use a self-contained style.");
+
         if (_projectRoot is null) throw new InvalidDataException("Relative image sources require an explicit project root.");
         string path = ResolveProjectReference(containingFile, requested, "image input");
         if (!IsContained(_projectRoot, path)) throw new InvalidDataException($"Image input '{requested}' escapes the project root.");

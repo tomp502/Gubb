@@ -2,7 +2,6 @@ using Gubb.UiPilot;
 
 internal static class JobsDeskQuantityCase
 {
-    private const string GridId = "line-grid";
     private const int InitialLineCount = 9;
     private const string LineDescription = "Call-out";
     private const string InitialQuantity = "2";
@@ -12,10 +11,14 @@ internal static class JobsDeskQuantityCase
     private const string UpdatedTotal = "£127.45";
     private const string InvalidQuantityDraft = "77777";
 
-    internal static async Task RunAsync(GubbTestApp app, CancellationToken token)
+    internal static async Task RunAsync(GubbTestApp app, string executable, CancellationToken token)
     {
         GubbTestWindow window = app.MainWindow;
-        GubbTestDataGrid grid = window.DataGrid(GridId);
+        bool qt = Path.GetFileName(executable) is "Gubb.JobsDesk.Qt" or "Gubb.JobsDesk.Qt.exe";
+        GubbTestDataGrid grid = window.DataGrid(qt ? "line_grid" : "line-grid");
+        GubbTestElement total = window.ById(qt ? "quote_total" : "quote-total");
+        GubbTestElement add = window.ById(qt ? "add_line" : "add-line");
+        GubbTestElement remove = window.ById(qt ? "remove_line" : "remove-line");
         GubbTestDataGridCellLocator quantity = await grid.FindUniqueCellAsync(
             "Description", LineDescription, "Qty", token);
         GubbTestDataGridState layout = await grid.ReadStateAsync(cancellationToken: token);
@@ -30,7 +33,7 @@ internal static class JobsDeskQuantityCase
             $"Expected the seeded '{LineDescription}' quantity to be {InitialQuantity}.");
         Require(ReadCell(initial, quantity.Row, amountColumn).CommittedText == InitialAmount,
             $"Expected the seeded '{LineDescription}' amount to be {InitialAmount}.");
-        await window.ById("quote-total").ExpectTextAsync("£64.95", token);
+        await total.ExpectTextAsync("£64.95", token);
 
         await grid.ClickAsync(quantity, token);
         await DataGridCaseAssertions.RequireSelectedCellAsync(grid, quantity, InitialQuantity, token, "quantity click");
@@ -76,12 +79,12 @@ internal static class JobsDeskQuantityCase
 
         await DataGridCaseAssertions.RequireDraftAsync(grid, quantity, InvalidQuantityDraft, InitialQuantity,
             token, "entering an out-of-range quantity before Add line");
-        await window.ById("add-line").ClickAsync(token);
-        await RequireRejectedQuantityStateAsync(window, grid, quantity, requestedCells, amountColumn,
+        await add.ClickAsync(token);
+        await RequireRejectedQuantityStateAsync(total, grid, quantity, requestedCells, amountColumn,
             token, "Add line");
 
-        await window.ById("remove-line").ClickAsync(token);
-        await RequireRejectedQuantityStateAsync(window, grid, quantity, requestedCells, amountColumn,
+        await remove.ClickAsync(token);
+        await RequireRejectedQuantityStateAsync(total, grid, quantity, requestedCells, amountColumn,
             token, "Remove selected line");
 
         await grid.ClickAsync(quantity, token);
@@ -98,16 +101,21 @@ internal static class JobsDeskQuantityCase
             $"Expected the committed quantity to be {UpdatedQuantity}.");
         Require(ReadCell(committed, quantity.Row, amountColumn).CommittedText == UpdatedAmount,
             $"Expected the calculated line amount to be {UpdatedAmount}.");
-        await window.ById("quote-total").ExpectTextAsync(UpdatedTotal, token);
+        await total.ExpectTextAsync(UpdatedTotal, token);
 
-        await window.ById("remove-line").ClickAsync(token);
+        await remove.ClickAsync(token);
         GubbTestDataGridState remaining = await grid.ReadStateAsync(cancellationToken: token);
         Require(remaining.RowCount == InitialLineCount - 1,
             $"Removing the selected Call-out line left {remaining.RowCount} rows instead of eight.");
-        await window.ById("quote-total").ExpectTextAsync("£39.95", token);
+        await total.ExpectTextAsync("£39.95", token);
+
+        await add.ClickAsync(token);
+        GubbTestDataGridState added = await grid.ReadStateAsync(cancellationToken: token);
+        Require(added.RowCount == InitialLineCount, "Add line did not append a new row.");
+        await total.ExpectTextAsync("£39.95", token);
     }
 
-    private static async Task RequireRejectedQuantityStateAsync(GubbTestWindow window, GubbTestDataGrid grid,
+    private static async Task RequireRejectedQuantityStateAsync(GubbTestElement total, GubbTestDataGrid grid,
         GubbTestDataGridCellLocator quantity, IReadOnlyList<GubbTestDataGridCellAddress> requestedCells,
         int amountColumn, CancellationToken token, string action)
     {
@@ -118,7 +126,7 @@ internal static class JobsDeskQuantityCase
             $"{action} changed the committed quantity while its draft was rejected.");
         Require(ReadCell(state, quantity.Row, amountColumn).CommittedText == InitialAmount,
             $"{action} changed the Call-out amount while its draft was rejected.");
-        await window.ById("quote-total").ExpectTextAsync("£64.95", token);
+        await total.ExpectTextAsync("£64.95", token);
     }
 
     private static GubbTestDataGridCell ReadCell(GubbTestDataGridState state, int row, int column) =>

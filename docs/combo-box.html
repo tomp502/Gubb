@@ -129,9 +129,9 @@
   <pre><code class="language-html">&lt;link rel="stylesheet" href="Form.css"&gt;
 &lt;div class="form"&gt;
   &lt;label id="heading"&gt;Destination&lt;/label&gt;
-  &lt;div id="destination" data-gubb-combobox="true" data-gubb-suggestions="true"&gt;
+  &lt;gubb-combo-box id="destination" suggestions="true"&gt;
     &lt;option&gt;Leeds&lt;/option&gt;&lt;option&gt;Leicester&lt;/option&gt;&lt;option&gt;York&lt;/option&gt;
-  &lt;/div&gt;
+  &lt;/gubb-combo-box&gt;
   &lt;label id="status"&gt;Type a destination&lt;/label&gt;
 &lt;/div&gt;</code></pre>
   <pre><code class="language-css">.form {
@@ -165,11 +165,11 @@ destination.ValueChanged += (_, e) =&gt;
   <p>See <a href="https://github.com/tomp502/Gubb/blob/main/samples/Shared/ComboBoxForm/combo-box-form.html">the sample markup</a> and the <a href="api/Gubb.Controls.ComboBox.html">ComboBox API reference</a>.</p>
 </section>
     <section aria-labelledby="gallery-source-heading"><h2 id="gallery-source-heading">In the Gallery</h2><p>The ComboBox filters destination suggestions as text changes.</p><details><summary>View Gallery HTML and C# example</summary><pre><code class="language-html" data-example="combo-box.html">&lt;label id=&quot;gallery-choice-label&quot; class=&quot;combined-gallery-caption&quot; for=&quot;gallery-choice&quot;&gt;Host or renderer&lt;/label&gt;
-&lt;div id=&quot;gallery-choice&quot; data-gubb-combobox=&quot;true&quot; data-gubb-text=&quot;Win32&quot; data-gubb-suggestions=&quot;true&quot;&gt;
+&lt;gubb-combo-box id=&quot;gallery-choice&quot; text=&quot;Win32&quot; suggestions=&quot;true&quot;&gt;
   &lt;option&gt;Win32&lt;/option&gt;
   &lt;option&gt;Wayland&lt;/option&gt;
   &lt;option&gt;Vulkan&lt;/option&gt;
-&lt;/div&gt;</code></pre><pre><code class="language-csharp" data-example="combo-box.usage">internal static void ComboBox(GalleryControls controls)
+&lt;/gubb-combo-box&gt;</code></pre><pre><code class="language-csharp" data-example="combo-box.usage">internal static void ComboBox(GalleryControls controls)
 {
     controls.GalleryChoice.Text = &quot;Wayland&quot;;
 }</code></pre></details><p>The same Gallery control has authoring examples in <a href="https://github.com/tomp502/Gubb/blob/main/samples/Shared/CombinedThemes/ComboBox.xaml">ComboBox.xaml</a> and the <a href="https://github.com/tomp502/Gubb/blob/main/samples/Shared/CombinedThemes/ComboBox.ui">ComboBox.ui Qt Designer subset form</a>.</p></section>

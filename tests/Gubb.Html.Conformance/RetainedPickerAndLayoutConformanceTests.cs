@@ -21,10 +21,10 @@ public sealed class RetainedPickerAndLayoutConformanceTests
     {
         const string html = """
             <div>
-              <div id="time" data-gubb-timepicker="true" data-gubb-selected-time="09:30:45"></div>
-              <div id="colour" data-gubb-colourpicker="true" data-gubb-selected-colour="#aBcDeF"></div>
-              <div id="calendar" data-gubb-calendar="true" data-gubb-calendar-model='{"displayMonth":"2024-02-01","selectedDate":"2024-02-29"}'></div>
-              <div id="empty-calendar" data-gubb-calendar="true" data-gubb-calendar-model='{"displayMonth":"2024-03-01","selectedDate":null}'></div>
+              <gubb-time-picker id="time" selected-time="09:30:45"></gubb-time-picker>
+              <gubb-colour-picker id="colour" selected-colour="#aBcDeF"></gubb-colour-picker>
+              <gubb-calendar id="calendar" model='{"displayMonth":"2024-02-01","selectedDate":"2024-02-29"}'></gubb-calendar>
+              <gubb-calendar id="empty-calendar" model='{"displayMonth":"2024-03-01","selectedDate":null}'></gubb-calendar>
             </div>
             """;
 
@@ -72,10 +72,10 @@ public sealed class RetainedPickerAndLayoutConformanceTests
     {
         const string html = """
             <div>
-              <div id="panel" data-gubb-scrollpanel="true" data-gubb-viewport-height="80"
-                   data-gubb-horizontal-scroll-bar="true">
+              <gubb-scroll-panel id="panel" viewport-height="80"
+                   horizontal-scroll-bar="true">
                 <div id="content" style="width: 600px; height: 240px"></div>
-              </div>
+              </gubb-scroll-panel>
             </div>
             """;
         CompiledUiDescription compiled = RoundTrip(HtmlUiCompiler.Compile(html));
@@ -92,9 +92,9 @@ public sealed class RetainedPickerAndLayoutConformanceTests
         using PreparedUi derived = CompiledUiLoader.Prepare(derivedDescription, registry: registry);
         Assert.That(derived.Instance.Find<DerivedScrollPanel>("panel")!.HorizontalScrollBar, Is.Not.Null);
 
-        const string allocatedHtml = "<div><div id=\"panel\" data-gubb-scrollpanel=\"true\" " +
-            "data-gubb-horizontal-scroll-bar=\"true\" style=\"width: 200px; height: 130px\">" +
-            "<div id=\"content\" style=\"width: 400px; height: 300px\"></div></div></div>";
+        const string allocatedHtml = "<div><gubb-scroll-panel id=\"panel\" " +
+            "horizontal-scroll-bar=\"true\" style=\"width: 200px; height: 130px\">" +
+            "<div id=\"content\" style=\"width: 400px; height: 300px\"></div></gubb-scroll-panel></div>";
         CompiledUiDescription allocatedDescription = RoundTrip(HtmlUiCompiler.Compile(allocatedHtml));
         Assert.That(Node(allocatedDescription, "panel").Properties.Select(property => property.Key),
             Is.EqualTo(new[] { "horizontal-scroll-bar" }));
@@ -146,15 +146,15 @@ public sealed class RetainedPickerAndLayoutConformanceTests
     public void Authored_scrollpanel_horizontal_option_keeps_false_and_rejects_invalid_combinations()
     {
         CompiledUiDescription vertical = HtmlUiCompiler.Compile("""
-            <div><div id="panel" data-gubb-scrollpanel="true" data-gubb-horizontal-scroll-bar="false">
+            <div><gubb-scroll-panel id="panel" horizontal-scroll-bar="false">
               <div></div>
-            </div></div>
+            </gubb-scroll-panel></div>
             """);
         Assert.That(Node(vertical, "panel").Properties, Is.Empty);
 
         HtmlCompilationException invalidBoolean = Assert.Throws<HtmlCompilationException>(() => HtmlUiCompiler.Compile("""
-            <div><div id="panel" data-gubb-scrollpanel="true" data-gubb-viewport-height="80"
-              data-gubb-horizontal-scroll-bar="yes"></div></div>
+            <div><gubb-scroll-panel id="panel" viewport-height="80"
+              horizontal-scroll-bar="yes"></gubb-scroll-panel></div>
             """))!;
         Assert.That(invalidBoolean.Message, Does.Contain("must be exactly \"true\" or \"false\""));
 
@@ -189,8 +189,8 @@ public sealed class RetainedPickerAndLayoutConformanceTests
     {
         const string html = """
             <div>
-              <div id="calendar" data-gubb-calendar="true"
-                   data-gubb-calendar-model='{"displayMonth":"2026-11-01","selectedDate":"2026-10-23"}'></div>
+              <gubb-calendar id="calendar"
+                   model='{"displayMonth":"2026-11-01","selectedDate":"2026-10-23"}'></gubb-calendar>
             </div>
             """;
 
@@ -208,8 +208,8 @@ public sealed class RetainedPickerAndLayoutConformanceTests
         const string key = "sample.caption";
         const string source = """
             <div>
-              <div id="caption-only" data-gubb-component="sample.caption" data-gubb-param-caption="First"></div>
-              <div id="empty-values" data-gubb-component="sample.caption" data-gubb-param-caption="" data-gubb-param-hint=""></div>
+              <div id="caption-only" gubb-component="sample.caption" caption="First"></div>
+              <div id="empty-values" gubb-component="sample.caption" caption="" hint=""></div>
             </div>
             """;
         var defaults = new Dictionary<string, string>(StringComparer.Ordinal)
@@ -282,8 +282,8 @@ public sealed class RetainedPickerAndLayoutConformanceTests
         const string key = "sample.caption";
         const string source = """
             <div>
-              <div id="valid-first" data-gubb-component="sample.caption" data-gubb-param-caption="Valid"></div>
-              <div id="invalid-second" data-gubb-component="sample.caption" data-gubb-param-caption="Also valid" data-gubb-param-undeclared="Rejected"></div>
+              <div id="valid-first" gubb-component="sample.caption" caption="Valid"></div>
+              <div id="invalid-second" gubb-component="sample.caption" caption="Also valid" undeclared="Rejected"></div>
             </div>
             """;
         int factoryCalls = 0;
@@ -313,7 +313,7 @@ public sealed class RetainedPickerAndLayoutConformanceTests
     [Test]
     public void Compiled_component_missing_registration_names_its_reference_before_any_factory_runs()
     {
-        const string source = "<div><div id=\"first\" data-gubb-component=\"sample.caption\"></div><div id=\"missing\" data-gubb-component=\"sample.unknown\"></div></div>";
+        const string source = "<div><div id=\"first\" gubb-component=\"sample.caption\"></div><div id=\"missing\" gubb-component=\"sample.unknown\"></div></div>";
         int factoryCalls = 0;
         var registration = new CompiledComponentRegistration("sample.caption", () =>
         {
@@ -337,7 +337,7 @@ public sealed class RetainedPickerAndLayoutConformanceTests
         UiElement? returned = null;
         Label? privateChild = null;
         CompiledUiDescription decoded = RoundTrip(HtmlUiCompiler.Compile(
-            "<div><div id=\"invalid-return\" data-gubb-component=\"sample.caption\"></div></div>",
+            "<div><div id=\"invalid-return\" gubb-component=\"sample.caption\"></div></div>",
             "component-return.html"));
         var registry = CompiledUiRegistry.CreateDefault().RegisterComponent(
             new CompiledComponentRegistration("sample.caption", () =>
@@ -363,7 +363,7 @@ public sealed class RetainedPickerAndLayoutConformanceTests
     public void Compiled_component_null_factory_result_names_its_reference()
     {
         CompiledUiDescription decoded = RoundTrip(HtmlUiCompiler.Compile(
-            "<div><div id=\"null-return\" data-gubb-component=\"sample.caption\"></div></div>",
+            "<div><div id=\"null-return\" gubb-component=\"sample.caption\"></div></div>",
             "component-null.html"));
         var registry = CompiledUiRegistry.CreateDefault().RegisterComponent(
             new CompiledComponentRegistration("sample.caption", static () => null!));
@@ -382,7 +382,7 @@ public sealed class RetainedPickerAndLayoutConformanceTests
     public void Compiled_component_uses_the_registry_supplied_for_preparation()
     {
         const string key = "sample.caption";
-        const string source = "<div><div id=\"caption\" data-gubb-component=\"sample.caption\"></div></div>";
+        const string source = "<div><div id=\"caption\" gubb-component=\"sample.caption\"></div></div>";
         static CompiledComponentRegistration Registration(string value) => new(key,
             new Dictionary<string, string>(StringComparer.Ordinal) { ["caption"] = value }, parameters =>
             {
@@ -478,20 +478,20 @@ public sealed class RetainedPickerAndLayoutConformanceTests
     [Test]
     public void Authored_component_parameter_attributes_reject_duplicate_names_and_more_than_32_parameters()
     {
-        const string duplicate = "<div><div id=\"duplicate\" data-gubb-component=\"sample.bounds\" data-gubb-param-name=\"first\" data-gubb-param-name=\"second\"></div></div>";
+        const string duplicate = "<div><div id=\"duplicate\" gubb-component=\"sample.bounds\" name=\"first\" gubb-param-name=\"second\"></div></div>";
         HtmlCompilationException duplicateError = Assert.Throws<HtmlCompilationException>(() => HtmlUiCompiler.Compile(duplicate))!;
-        Assert.That(duplicateError.Message, Does.Contain("duplicate").IgnoreCase);
-        Assert.That(duplicateError.Message, Does.Contain("data-gubb-param-name"));
+        Assert.That(duplicateError.Message, Does.Contain("repeated"));
+        Assert.That(duplicateError.Message, Does.Contain("name"));
 
-        string parameters = string.Join(" ", Enumerable.Range(0, 33).Select(index => $"data-gubb-param-p{index}=\"v\""));
-        string excessive = $"<div><div id=\"excessive\" data-gubb-component=\"sample.bounds\" {parameters}></div></div>";
+        string parameters = string.Join(" ", Enumerable.Range(0, 33).Select(index => $"p{index}=\"v\""));
+        string excessive = $"<div><div id=\"excessive\" gubb-component=\"sample.bounds\" {parameters}></div></div>";
         HtmlCompilationException countError = Assert.Throws<HtmlCompilationException>(() => HtmlUiCompiler.Compile(excessive))!;
         Assert.That(countError.Message, Does.Contain("32"));
     }
 
-    [TestCase("<div><div id=\"time\" data-gubb-timepicker=\"true\" data-gubb-selected-time=\"9:30:00\"></div></div>", "data-gubb-selected-time must use exact 24-hour HH:mm:ss form")]
-    [TestCase("<div><div id=\"colour\" data-gubb-colourpicker=\"true\" data-gubb-selected-colour=\"#abc\"></div></div>", "data-gubb-selected-colour must be exactly #RRGGBB")]
-    [TestCase("<div><div id=\"calendar\" data-gubb-calendar=\"true\" data-gubb-calendar-model='{&quot;displayMonth&quot;:&quot;2024-02-01&quot;,&quot;selectedDate&quot;:&quot;2024-02-30&quot;}'></div></div>", "Calendar selectedDate must be a canonical date or null")]
+    [TestCase("<div><gubb-time-picker id=\"time\" selected-time=\"9:30:00\"></gubb-time-picker></div>", "selected-time must use exact 24-hour HH:mm:ss form")]
+    [TestCase("<div><gubb-colour-picker id=\"colour\" selected-colour=\"#abc\"></gubb-colour-picker></div>", "selected-colour must be exactly #RRGGBB")]
+    [TestCase("<div><gubb-calendar id=\"calendar\" model='{&quot;displayMonth&quot;:&quot;2024-02-01&quot;,&quot;selectedDate&quot;:&quot;2024-02-30&quot;}'></gubb-calendar></div>", "Calendar selectedDate must be a canonical date or null")]
     public void InvalidPickerSelectionHasOneSpecificDiagnostic(string html, string diagnostic)
     {
         HtmlCompilationException error = Assert.Throws<HtmlCompilationException>(() => HtmlUiCompiler.Compile(html))!;
@@ -503,22 +503,22 @@ public sealed class RetainedPickerAndLayoutConformanceTests
     {
         const string html = """
             <div>
-              <div id="outer" data-gubb-splitcontainer="true" data-gubb-orientation="left-right" data-gubb-collapsed-pane="first"
-                   data-gubb-preferred-first-size="320" data-gubb-first-pane-minimum="120"
-                   data-gubb-second-pane-minimum="180" data-gubb-divider-thickness="9">
+              <gubb-split-container id="outer" orientation="left-right" collapsed-pane="first"
+                   preferred-first-size="320" first-pane-minimum="120"
+                   second-pane-minimum="180" divider-thickness="9">
                 <div id="first-pane">
-                  <div id="inner" data-gubb-splitcontainer="true" data-gubb-orientation="top-bottom"
-                       data-gubb-preferred-first-size="90" data-gubb-first-pane-minimum="30"
-                       data-gubb-second-pane-minimum="40" data-gubb-divider-thickness="6">
-                    <div id="inner-top"><div id="vertical-viewport" data-gubb-scrollviewport="true"><label id="vertical-content">Long vertical content</label></div></div>
-                    <div id="inner-bottom"><div id="horizontal-viewport" data-gubb-scrollviewport="true"><label id="horizontal-content">Long horizontal content</label></div></div>
-                  </div>
+                  <gubb-split-container id="inner" orientation="top-bottom"
+                       preferred-first-size="90" first-pane-minimum="30"
+                       second-pane-minimum="40" divider-thickness="6">
+                    <div id="inner-top"><gubb-scroll-viewport id="vertical-viewport"><label id="vertical-content">Long vertical content</label></gubb-scroll-viewport></div>
+                    <div id="inner-bottom"><gubb-scroll-viewport id="horizontal-viewport"><label id="horizontal-content">Long horizontal content</label></gubb-scroll-viewport></div>
+                  </gubb-split-container>
                 </div>
                 <div id="second-pane">
-                  <div id="vertical-bar" data-gubb-scrollbar="true" data-gubb-viewport="vertical-viewport" data-gubb-orientation="vertical"></div>
-                  <div id="horizontal-bar" data-gubb-scrollbar="true" data-gubb-viewport="horizontal-viewport" data-gubb-orientation="horizontal"></div>
+                  <gubb-scroll-bar id="vertical-bar" viewport="vertical-viewport" orientation="vertical"></gubb-scroll-bar>
+                  <gubb-scroll-bar id="horizontal-bar" viewport="horizontal-viewport" orientation="horizontal"></gubb-scroll-bar>
                 </div>
-              </div>
+              </gubb-split-container>
             </div>
             """;
 
@@ -566,10 +566,10 @@ public sealed class RetainedPickerAndLayoutConformanceTests
         Assert.That(prepared.Instance.Find<ScrollBar>("horizontal-bar"), Is.Not.Null);
     }
 
-    [TestCase("<div><div id=\"split\" data-gubb-splitcontainer=\"true\" data-gubb-orientation=\"diagonal\"><div></div><div></div></div></div>", "data-gubb-orientation must be exactly \"left-right\" or \"top-bottom\"")]
-    [TestCase("<div><div id=\"split\" data-gubb-splitcontainer=\"true\" data-gubb-collapsed-pane=\"other\"><div></div><div></div></div></div>", "data-gubb-collapsed-pane must be exactly")]
-    [TestCase("<div><div id=\"split\" data-gubb-splitcontainer=\"true\"><div></div></div></div>", "A SplitContainer requires exactly two direct ordinary div panes")]
-    [TestCase("<div><div id=\"bar\" data-gubb-scrollbar=\"true\" data-gubb-viewport=\"missing\" data-gubb-orientation=\"vertical\"></div></div>", "must name a ScrollViewport in the same instance scope")]
+    [TestCase("<div><gubb-split-container id=\"split\" orientation=\"diagonal\"><div></div><div></div></gubb-split-container></div>", "orientation must be exactly \"left-right\" or \"top-bottom\"")]
+    [TestCase("<div><gubb-split-container id=\"split\" collapsed-pane=\"other\"><div></div><div></div></gubb-split-container></div>", "collapsed-pane must be exactly")]
+    [TestCase("<div><gubb-split-container id=\"split\"><div></div></gubb-split-container></div>", "A SplitContainer requires exactly two direct ordinary div panes")]
+    [TestCase("<div><gubb-scroll-bar id=\"bar\" viewport=\"missing\" orientation=\"vertical\"></gubb-scroll-bar></div>", "must name a ScrollViewport in the same instance scope")]
     public void InvalidSplitOrScrollBarLinkReportsItsSpecificDiagnostic(string html, string diagnostic)
     {
         HtmlCompilationException error = Assert.Throws<HtmlCompilationException>(() => HtmlUiCompiler.Compile(html))!;
@@ -583,8 +583,8 @@ public sealed class RetainedPickerAndLayoutConformanceTests
             <div>
               <details id="details" open><summary>Advanced details</summary><label id="details-body">Details body</label></details>
               <fieldset id="fieldset"><legend>Account settings</legend><label id="fieldset-body">Fieldset body</label></fieldset>
-              <div id="marked-group" data-gubb-groupbox="true" data-gubb-caption="Marked group"><label id="marked-body">Marked body</label></div>
-              <div id="marked-expander" data-gubb-expander="true" data-gubb-caption="Marked expander" data-gubb-is-expanded="false"><label id="marked-details">Marked details</label></div>
+              <gubb-group-box id="marked-group" caption="Marked group"><label id="marked-body">Marked body</label></gubb-group-box>
+              <gubb-expander id="marked-expander" caption="Marked expander" is-expanded="false"><label id="marked-details">Marked details</label></gubb-expander>
             </div>
             """;
 

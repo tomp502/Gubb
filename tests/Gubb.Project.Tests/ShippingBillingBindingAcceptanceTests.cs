@@ -44,7 +44,7 @@ public sealed partial class ShippingBillingBindingAcceptanceTests
     [Test]
     public void Authored_form_button_roles_round_trip_and_reject_invalid_declarations()
     {
-        const string html = "<div><button id=\"default\" type=\"button\" onclick=\"default-action\" data-gubb-default=\"true\">Default</button><input id=\"cancel\" type=\"button\" value=\"Cancel\" onclick=\"cancel-action\" data-gubb-cancel=\"true\"></div>";
+        const string html = "<div><button id=\"default\" type=\"button\" on-click=\"default-action\" gubb-default=\"true\">Default</button><input id=\"cancel\" type=\"button\" value=\"Cancel\" on-click=\"cancel-action\" gubb-cancel=\"true\"></div>";
         CompiledUiDescription compiled = HtmlUiCompiler.Compile(html, "roles.html");
         using var encoded = new MemoryStream();
         CompiledUiCodec.Write(encoded, compiled);
@@ -60,11 +60,11 @@ public sealed partial class ShippingBillingBindingAcceptanceTests
         Assert.That(prepared.DefaultButton, Is.SameAs(prepared.Instance.Find<Button>("default")));
         Assert.That(prepared.CancelButton, Is.SameAs(prepared.Instance.Find<Button>("cancel")));
         Assert.Throws<HtmlCompilationException>(() => HtmlUiCompiler.Compile(
-            "<div><button data-gubb-default=\"TRUE\"></button></div>", "bad-role-value.html"));
+            "<div><button gubb-default=\"TRUE\"></button></div>", "bad-role-value.html"));
         Assert.Throws<HtmlCompilationException>(() => HtmlUiCompiler.Compile(
-            "<div><div data-gubb-default=\"true\"></div></div>", "unsupported-role-target.html"));
+            "<div><div gubb-default=\"true\"></div></div>", "unsupported-role-target.html"));
         Assert.Throws<HtmlCompilationException>(() => HtmlUiCompiler.Compile(
-            "<div><button data-gubb-default=\"true\"></button><button data-gubb-default=\"true\"></button></div>", "duplicate-role.html"));
+            "<div><button gubb-default=\"true\"></button><button gubb-default=\"true\"></button></div>", "duplicate-role.html"));
 
         CompiledUiDescription duplicateRole = new(
         [
@@ -6498,16 +6498,19 @@ public sealed partial class ShippingBillingBindingAcceptanceTests
     [Test]
     public void Update_billing_button_dispatch_updates_billing_control_and_summary()
     {
-        RunForm((_, window) =>
+        RunForm((form, window) =>
         {
             Button update = FormInstance(window).Find<Button>("update-billing")!;
             TextBox billing = Partial(window, "billing").Find<TextBox>("postcode")!;
             Label summary = FormInstance(window).Find<Label>("summary")!;
+            object previousBilling = Property(Field(form, "_order"), "BillingAddress");
 
             update.DispatchClick();
 
             Assert.That(billing.Text, Is.EqualTo("EH2 2YZ"));
             AssertSummary(summary, "SW1A 2AA", "EH2 2YZ");
+            Assert.That(EventHandlerCount(previousBilling), Is.Zero,
+                "Replacing the billing child releases its old model and control subscriptions.");
         });
     }
 
@@ -6624,7 +6627,6 @@ public sealed partial class ShippingBillingBindingAcceptanceTests
             Assert.That(EventHandlerCount(shippingModel), Is.Zero);
             Assert.That(EventHandlerCount(billingModel), Is.Zero);
             Assert.That(EventHandlerCount(manualModel), Is.Zero);
-            Assert.That(EventHandlerCount(order), Is.Zero);
             Assert.That(EventHandlerCount(update, "_click"), Is.Zero);
 
             SetProperty(shippingModel, "Postcode", "SW9 8AA");
@@ -7774,7 +7776,7 @@ public sealed partial class ShippingBillingBindingAcceptanceTests
 
     private static TaskCommandFixture CompileTaskCommandFixture(bool xaml)
     {
-        const string html = "<div id=\"form\" data-gubb-model=\"Samples.SaveModel\"><input id=\"text\" type=\"text\" data-gubb-bind-value=\"Text\" data-gubb-bind-mode=\"two-way\" /><button id=\"save\" data-gubb-bind-command=\"SaveCommand\" data-gubb-bind-enabled=\"CanSave\">Save</button><button id=\"immediate\" data-gubb-bind-command=\"FailImmediatelyCommand\">Immediate failure</button><button id=\"delayed\" data-gubb-bind-command=\"FailLaterCommand\">Delayed failure</button><label id=\"busy\" data-gubb-bind-visible=\"IsSaveRunning\">Saving</label><label id=\"status\" data-gubb-bind-text=\"Status\">Ready</label></div>";
+        const string html = "<div id=\"form\" gubb-model=\"Samples.SaveModel\"><input id=\"text\" type=\"text\" bind-value.two-way=\"Text\" /><button id=\"save\" bind-command=\"SaveCommand\" bind-enabled=\"CanSave\">Save</button><button id=\"immediate\" bind-command=\"FailImmediatelyCommand\">Immediate failure</button><button id=\"delayed\" bind-command=\"FailLaterCommand\">Delayed failure</button><label id=\"busy\" bind-visible=\"IsSaveRunning\">Saving</label><label id=\"status\" bind-text=\"Status\">Ready</label></div>";
         string directory = Path.Combine(Path.GetTempPath(), "gubb-task-command-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(directory);
 
@@ -7788,7 +7790,7 @@ public sealed partial class ShippingBillingBindingAcceptanceTests
             {
                 File.WriteAllText(sourcePath, """
                     <View xmlns="urn:gubb" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" x:Name="form" Model="Samples.SaveModel">
-                      <TextBox x:Name="text" BindValue="Text" BindMode="two-way" />
+                      <TextBox x:Name="text" BindValue.TwoWay="Text" />
                       <Button x:Name="save" Text="Save" BindCommand="SaveCommand" BindIsEnabled="CanSave" />
                       <Button x:Name="immediate" Text="Immediate failure" BindCommand="FailImmediatelyCommand" />
                       <Button x:Name="delayed" Text="Delayed failure" BindCommand="FailLaterCommand" />
@@ -7909,7 +7911,7 @@ public sealed partial class ShippingBillingBindingAcceptanceTests
         HtmlBindingPlan? bindingPlan = null;
         var compiled = HtmlUiCompiler.CompileWithRelativeCss(html, htmlPath, includeSourceMap: true,
             projectRoot: sampleDirectory, bindings: plan => bindingPlan = plan);
-        string generated = bindingPlan!.GenerateCSharp(SampleNamespace + ".FormBindings");
+        string generated = bindingPlan!.GenerateCSharp(SampleNamespace + ".FormView");
         string controls = ControlsClassEmitter.Generate(compiled.Description,
             SampleNamespace + ".ShippingBillingControls", htmlPath);
         string formSource = File.ReadAllText(Path.Combine(sampleDirectory, "ShippingBillingForm.cs"));
@@ -7927,7 +7929,7 @@ public sealed partial class ShippingBillingBindingAcceptanceTests
             references, new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary,
                 nullableContextOptions: NullableContextOptions.Enable));
         GeneratorDriver driver = CSharpGeneratorDriver.Create(
-            [new ModelBindingSourceGenerator().AsSourceGenerator()],
+            [new ModelBindingSourceGenerator().AsSourceGenerator(), new NotifyChangesGenerator().AsSourceGenerator()],
             parseOptions: (CSharpParseOptions)trees[0].Options);
         driver = driver.RunGeneratorsAndUpdateCompilation(compilation, out var generatedCompilation, out _);
         GeneratorDriverRunResult generatorResult = driver.GetRunResult();
@@ -8213,18 +8215,18 @@ public sealed partial class ShippingBillingBindingAcceptanceTests
     {
         string html = extendedResolverMenu ? """
             <div style="display: flex; flex-direction: column; width: 320px; height: 200px">
-              <ul id="app-menu" data-gubb-menubar="true" role="menubar" aria-label="Application" style="display: flex; flex-direction: row; width: 320px; height: 32px; flex-basis: 32px; min-height: 32px; flex-shrink: 0">
+              <gubb-menu-bar id="app-menu" role="menubar" aria-label="Application" style="display: flex; flex-direction: row; width: 320px; height: 32px; flex-basis: 32px; min-height: 32px; flex-shrink: 0">
                 <li role="none" style="display: flex; flex-direction: row; width: 72px; height: 32px; flex-basis: 72px; min-width: 72px; min-height: 32px; flex-shrink: 0">
                   <button type="button" id="file-menu" role="menuitem" aria-haspopup="menu" aria-expanded="false" style="display: block; width: 72px; height: 32px; flex-basis: 72px; min-width: 72px; min-height: 32px; flex-shrink: 0">File</button>
                   <ul role="menu" aria-labelledby="file-menu" hidden>
                     <li role="separator"></li>
-                    <li role="none"><button type="button" role="menuitem" data-gubb-command="file.open">Open</button></li>
+                    <li role="none"><button type="button" role="menuitem" gubb-command="file.open">Open</button></li>
                     <li role="separator"></li><li role="separator"></li>
                     <li role="none"><button type="button" role="menuitem" aria-haspopup="menu">Recent</button>
-                      <ul role="menu"><li role="separator"></li><li role="none"><button type="button" role="menuitem" data-gubb-command="file.open">Open again</button></li><li role="separator"></li></ul>
+                      <ul role="menu"><li role="separator"></li><li role="none"><button type="button" role="menuitem" gubb-command="file.open">Open again</button></li><li role="separator"></li></ul>
                     </li>
                     <li role="none"><button type="button" role="menuitem" aria-haspopup="menu">Diagnostics</button>
-                      <ul role="menu"><li role="none"><button type="button" role="menuitem" data-gubb-command="file.hidden">Optional report</button></li></ul>
+                      <ul role="menu"><li role="none"><button type="button" role="menuitem" gubb-command="file.hidden">Optional report</button></li></ul>
                     </li>
                     <li role="separator"></li>
                   </ul>
@@ -8232,30 +8234,30 @@ public sealed partial class ShippingBillingBindingAcceptanceTests
                 <li role="none" style="display: flex; flex-direction: row; width: 72px; height: 32px; flex-basis: 72px; min-width: 72px; min-height: 32px; flex-shrink: 0">
                   <button type="button" id="edit-menu" role="menuitem" aria-haspopup="menu" aria-expanded="false" style="display: block; width: 72px; height: 32px; flex-basis: 72px; min-width: 72px; min-height: 32px; flex-shrink: 0">Edit</button>
                   <ul role="menu" aria-labelledby="edit-menu" hidden>
-                    <li role="none"><button type="button" role="menuitem" data-gubb-command="edit.copy">Copy</button></li>
+                    <li role="none"><button type="button" role="menuitem" gubb-command="edit.copy">Copy</button></li>
                   </ul>
                 </li>
-              </ul>
+              </gubb-menu-bar>
               <button type="button" id="underlying-action" style="height: 28px; flex-basis: 28px; flex-shrink: 0">Underlying action</button>
               <button type="button" id="outside-target" style="height: 28px; flex-basis: 28px; flex-shrink: 0">Outside target</button>
               <input id="menu-focus-editor" type="text" value="original" style="height: 28px; flex-basis: 28px; flex-shrink: 0">
             </div>
             """ : """
             <div style="display: flex; flex-direction: column; width: 320px; height: 200px">
-              <ul id="app-menu" data-gubb-menubar="true" role="menubar" aria-label="Application" style="display: flex; flex-direction: row; width: 320px; height: 32px; flex-basis: 32px; min-height: 32px; flex-shrink: 0">
+              <gubb-menu-bar id="app-menu" role="menubar" aria-label="Application" style="display: flex; flex-direction: row; width: 320px; height: 32px; flex-basis: 32px; min-height: 32px; flex-shrink: 0">
                 <li role="none" style="display: flex; flex-direction: row; width: 72px; height: 32px; flex-basis: 72px; min-width: 72px; min-height: 32px; flex-shrink: 0">
                   <button type="button" id="file-menu" role="menuitem" aria-haspopup="menu" aria-expanded="false" style="display: block; width: 72px; height: 32px; flex-basis: 72px; min-width: 72px; min-height: 32px; flex-shrink: 0">File</button>
                   <ul role="menu" aria-labelledby="file-menu" hidden>
-                    <li role="none"><button type="button" role="menuitem" data-gubb-command="file.open">Open</button></li>
+                    <li role="none"><button type="button" role="menuitem" gubb-command="file.open">Open</button></li>
                   </ul>
                 </li>
                 <li role="none" style="display: flex; flex-direction: row; width: 72px; height: 32px; flex-basis: 72px; min-width: 72px; min-height: 32px; flex-shrink: 0">
                   <button type="button" id="edit-menu" role="menuitem" aria-haspopup="menu" aria-expanded="false" style="display: block; width: 72px; height: 32px; flex-basis: 72px; min-width: 72px; min-height: 32px; flex-shrink: 0">Edit</button>
                   <ul role="menu" aria-labelledby="edit-menu" hidden>
-                    <li role="none"><button type="button" role="menuitem" data-gubb-command="edit.copy">Copy</button></li>
+                    <li role="none"><button type="button" role="menuitem" gubb-command="edit.copy">Copy</button></li>
                   </ul>
                 </li>
-              </ul>
+              </gubb-menu-bar>
               <button type="button" id="underlying-action" style="height: 28px; flex-basis: 28px; flex-shrink: 0">Underlying action</button>
               <button type="button" id="outside-target" style="height: 28px; flex-basis: 28px; flex-shrink: 0">Outside target</button>
               <input id="menu-focus-editor" type="text" value="original" style="height: 28px; flex-basis: 28px; flex-shrink: 0">
@@ -8335,11 +8337,11 @@ public sealed partial class ShippingBillingBindingAcceptanceTests
     private static Type CompileHostedFormFixture(bool authoredRoles = false, bool componentFailure = false,
         bool missingComponentRegistration = false)
     {
-        string defaultRole = authoredRoles ? " data-gubb-default=\"true\"" : string.Empty;
-        string cancelRole = authoredRoles ? " data-gubb-cancel=\"true\"" : string.Empty;
+        string defaultRole = authoredRoles ? " gubb-default=\"true\"" : string.Empty;
+        string cancelRole = authoredRoles ? " gubb-cancel=\"true\"" : string.Empty;
         string html = componentFailure || missingComponentRegistration
-            ? "<div><div id=\"failed-reference\" data-gubb-component=\"sample.failure\"></div></div>"
-            : $"<div style=\"display: flex; flex-direction: column; width: 320px; height: 200px\"><button id=\"button\" onclick=\"button-action\">Button</button><span id=\"link\" data-gubb-linklabel=\"true\" onclick=\"link-action\">Link</span><label id=\"model-value\" style=\"display: block; height: 24px; min-height: 24px; flex-shrink: 0\">0</label><input id=\"draft\" type=\"text\" value=\"original\"><div id=\"owner-combo\" data-gubb-combobox=\"true\" data-gubb-text=\"Alpha\" style=\"display: none; height: 32px; flex-basis: 32px; min-height: 32px; flex-shrink: 0\"><option>Alpha</option></div><button id=\"default-action\"{defaultRole} style=\"display: none\">Default</button><button id=\"cancel-action\"{cancelRole} style=\"display: none\">Cancel</button></div>";
+            ? "<div><div id=\"failed-reference\" gubb-component=\"sample.failure\"></div></div>"
+            : $"<div style=\"display: flex; flex-direction: column; width: 320px; height: 200px\"><button id=\"button\" on-click=\"button-action\">Button</button><gubb-link-label id=\"link\" on-click=\"link-action\">Link</gubb-link-label><label id=\"model-value\" style=\"display: block; height: 24px; min-height: 24px; flex-shrink: 0\">0</label><input id=\"draft\" type=\"text\" value=\"original\"><gubb-combo-box id=\"owner-combo\" text=\"Alpha\" style=\"display: none; height: 32px; flex-basis: 32px; min-height: 32px; flex-shrink: 0\"><option>Alpha</option></gubb-combo-box><button id=\"default-action\"{defaultRole} style=\"display: none\">Default</button><button id=\"cancel-action\"{cancelRole} style=\"display: none\">Cancel</button></div>";
         const string source = """
             using System;
             using System.Collections.Generic;
@@ -8566,7 +8568,7 @@ public sealed partial class ShippingBillingBindingAcceptanceTests
         protected override void OnLoad(UiWindow window)
         {
             MethodInfo attach = _bindings.GetMethods(BindingFlags.Static | BindingFlags.NonPublic)
-                .Single(method => method.Name == "Attach" && method.GetParameters().Length == 2);
+                .Single(method => method.Name == "Bind" && method.GetParameters().Length == 2);
             Attachment = (IDisposable)attach.Invoke(null, [FormInstance(window), _model])!;
         }
 

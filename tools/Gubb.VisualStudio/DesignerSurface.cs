@@ -13,6 +13,7 @@ using Rectangle = System.Windows.Shapes.Rectangle;
 using System.Windows.Threading;
 using Gubb.Designer;
 using Gubb.Designer.CanvasProtocol;
+using Microsoft.VisualStudio;
 using Microsoft.VisualStudio.Editor;
 using Microsoft.VisualStudio.Shell;
 using Microsoft.VisualStudio.Shell.Interop;
@@ -24,7 +25,7 @@ namespace Gubb.VisualStudio;
 
 internal enum DesignerViewMode { Design, Split, Source }
 
-internal sealed class DesignerSurface : IDisposable
+internal sealed class DesignerSurface : IDisposable, IVsUpdateSolutionEvents
 {
     private const double InitialSplitHeight = 250;
     private const double MinimumSplitHeight = 130;
@@ -43,6 +44,11 @@ internal sealed class DesignerSurface : IDisposable
     private readonly uint _itemId;
     private string _formPath;
     private string _projectRoot;
+    private DesignerProject? _project;
+    private int _projectRequest;
+    private IVsSolutionBuildManager? _buildManager;
+    private uint _buildCookie;
+    private bool _readingProject;
     private CanvasCssDocumentCapture? _cssCapture;
     private string[] _resolvedCssPaths = Array.Empty<string>();
     private string _lastCssBufferStamp = string.Empty;
@@ -487,6 +493,7 @@ internal sealed class DesignerSurface : IDisposable
             RequestId = ++_requestId,
             Operation = operation,
             FormPath = operation == "properties" ? string.Empty : _formPath,
+            Project = _project,
             ProjectRoot = operation == "properties" ? string.Empty : _projectRoot,
             Html = operation == "properties" ? string.Empty : displayed.GetText(),
             CssDrafts = operation == "properties" ? new List<CanvasCssDraft>() : cssDrafts,
@@ -630,7 +637,7 @@ internal sealed class DesignerSurface : IDisposable
         int nodeIndex, string cssBufferStamp, string cssDiskStamp, bool allowNewlyOpenedCssBuffer = false)
     {
         ThreadHelper.ThrowIfNotOnUIThread();
-        if (_disposed || !_activated || _view.IsClosed ||
+        if (_disposed || !_activated || _view.IsClosed || !ReferenceEquals(request.Project, _project) ||
             _viewport is null || !ReferenceEquals(snapshot, _buffer.CurrentSnapshot) ||
             !ReferenceEquals(snapshot, _displayedSnapshot) || request.FrameId != _displayedFrameId ||
             _selectedNodeFrameId != frameId || _selectedNodeIndex != nodeIndex ||
@@ -672,6 +679,11 @@ internal sealed class DesignerSurface : IDisposable
         ClearSelectedControl();
         _formPath = Path.GetFullPath(formPath);
         _projectRoot = Path.GetFullPath(projectRoot);
+        ThreadHelper.ThrowIfNotOnUIThread();
+        if (_buildManager is null && Package.GetGlobalService(typeof(SVsSolutionBuildManager)) is IVsSolutionBuildManager manager &&
+            ErrorHandler.Succeeded(manager.AdviseUpdateSolutionEvents(this, out _buildCookie)))
+            _buildManager = manager;
+        _ = ReadProjectAsync();
         bool canCaptureOpenCss = runningDocuments is not null &&
             runningDocuments4 is not null &&
             adapters is not null &&
@@ -687,6 +699,58 @@ internal sealed class DesignerSurface : IDisposable
         _lastRequestedSnapshot = null;
         _displayedSnapshot = null;
     }
+
+    private async System.Threading.Tasks.Task ReadProjectAsync()
+    {
+        int request = ++_projectRequest;
+        _readingProject = true;
+        _project = null;
+        _displayedSnapshot = null;
+        _view.Properties.RemoveProperty(typeof(GubbHtmlSuggestions));
+        try
+        {
+            DesignerProject project = await _codeBehind.ReadProjectAsync(_hierarchy, _itemId, _formPath);
+            if (_disposed || _view.IsClosed || request != _projectRequest) return;
+            project.RequireForm(_formPath);
+            _project = project;
+
+            var suggestions = await System.Threading.Tasks.Task.Run(() => GubbHtmlSuggestions.Read(project, _formPath));
+            if (_disposed || _view.IsClosed || request != _projectRequest) return;
+            if (suggestions is not null)
+                _view.Properties.AddProperty(typeof(GubbHtmlSuggestions), suggestions);
+        }
+        catch (Exception error)
+        {
+            if (!_disposed && request == _projectRequest) SetStatus(error.Message);
+        }
+        finally
+        {
+            if (request == _projectRequest)
+            {
+                _readingProject = false;
+                _lastRequestedSnapshot = null;
+            }
+        }
+    }
+
+    int IVsUpdateSolutionEvents.OnActiveProjectCfgChange(IVsHierarchy hierarchy)
+    {
+        ThreadHelper.ThrowIfNotOnUIThread();
+        if (!_disposed && (hierarchy is null || ReferenceEquals(hierarchy, _hierarchy)))
+            _ = ReadProjectAsync();
+        return VSConstants.S_OK;
+    }
+
+    int IVsUpdateSolutionEvents.UpdateSolution_Done(int succeeded, int modified, int cancelled)
+    {
+        ThreadHelper.ThrowIfNotOnUIThread();
+        if (!_disposed && succeeded != 0 && cancelled == 0) _ = ReadProjectAsync();
+        return VSConstants.S_OK;
+    }
+
+    int IVsUpdateSolutionEvents.UpdateSolution_Begin(ref int cancel) => VSConstants.S_OK;
+    int IVsUpdateSolutionEvents.UpdateSolution_StartUpdate(ref int cancel) => VSConstants.S_OK;
+    int IVsUpdateSolutionEvents.UpdateSolution_Cancel() => VSConstants.S_OK;
 
     public void ShowDesigner()
     {
@@ -754,7 +818,7 @@ internal sealed class DesignerSurface : IDisposable
             return;
         }
 
-        if (_renderInFlight || _dropInFlight)
+        if (_readingProject || _renderInFlight || _dropInFlight)
         {
             reportStatus("Wait for the current canvas operation to finish, then try again.");
             return;
@@ -791,6 +855,7 @@ internal sealed class DesignerSurface : IDisposable
             RequestId = requestId,
             Operation = "snippet",
             FormPath = _formPath,
+            Project = _project,
             ProjectRoot = _projectRoot,
             Html = snapshot.GetText(),
             CssDrafts = cssDrafts,
@@ -801,7 +866,7 @@ internal sealed class DesignerSurface : IDisposable
         _dropInFlight = true;
             CanvasResponse response = await _worker.SendAsync(request);
             await ThreadHelper.JoinableTaskFactory.SwitchToMainThreadAsync();
-            bool requestIsNoLongerApplicable = _disposed ||
+            bool requestIsNoLongerApplicable = _disposed || !ReferenceEquals(request.Project, _project) ||
                 _view.IsClosed ||
                 mode != _mode ||
                 !_htmlSourceSelected ||
@@ -859,6 +924,9 @@ internal sealed class DesignerSurface : IDisposable
     {
         if (_disposed) return;
         _disposed = true;
+        ThreadHelper.ThrowIfNotOnUIThread();
+        _buildManager?.UnadviseUpdateSolutionEvents(_buildCookie);
+        _view.Properties.RemoveProperty(typeof(GubbHtmlSuggestions));
         FinishStructureDrag();
         CancelControlResize();
         InvalidateDropHint();
@@ -1172,7 +1240,7 @@ internal sealed class DesignerSurface : IDisposable
     private void RefreshTick(object? sender, EventArgs args)
     {
         ThreadHelper.ThrowIfNotOnUIThread();
-        if (!_activated || _disposed || _view.IsClosed)
+        if (_readingProject || !_activated || _disposed || _view.IsClosed)
             return;
 
         if (_canvas is null || _viewport is null || _preview is null)
@@ -1248,6 +1316,7 @@ internal sealed class DesignerSurface : IDisposable
             RequestId = requestId,
             Operation = "render",
             FormPath = _formPath,
+            Project = _project,
             ProjectRoot = _projectRoot,
             Html = html,
             CssDrafts = cssDrafts,
@@ -1285,6 +1354,7 @@ internal sealed class DesignerSurface : IDisposable
             if (_disposed || !_activated || _view.IsClosed)
                 return;
 
+            if (_readingProject || !ReferenceEquals(request.Project, _project)) return;
             if (request.RequestId != _latestRenderRequestId || response.RequestId != request.RequestId)
                 return;
 
@@ -2248,7 +2318,7 @@ internal sealed class DesignerSurface : IDisposable
             { _displayedSnapshot = null; _lastRequestedSnapshot = null; SetStatus("The form or its CSS changed. Wait for the preview to refresh, then place the control."); return; }
             long requestId = ++_requestId;
             _lastRequestedSnapshot = null;
-            var request = new CanvasRequest { RequestId = requestId, Operation = "drop", FormPath = _formPath, ProjectRoot = _projectRoot, Html = captured.GetText(), CssDrafts = _cssCapture!.Capture(out _, _resolvedCssPaths), Width = _viewport.ActualWidth, Height = _viewport.ActualHeight, Scale = scale, FrameId = frameId, DropX = point.X, DropY = point.Y, ControlKind = kind };
+            var request = new CanvasRequest { RequestId = requestId, Operation = "drop", FormPath = _formPath, Project = _project, ProjectRoot = _projectRoot, Html = captured.GetText(), CssDrafts = _cssCapture!.Capture(out _, _resolvedCssPaths), Width = _viewport.ActualWidth, Height = _viewport.ActualHeight, Scale = scale, FrameId = frameId, DropX = point.X, DropY = point.Y, ControlKind = kind };
             _dropInFlight = true;
             SetStatus("Placing control…");
             _ = PlaceDropAsync(request, captured, frameId);
@@ -2263,10 +2333,16 @@ internal sealed class DesignerSurface : IDisposable
         {
             CanvasResponse response = await _worker.SendAsync(request);
             await ThreadHelper.JoinableTaskFactory.SwitchToMainThreadAsync();
-            string currentCssBufferStamp = CaptureCurrentCssBufferStamp();
-            string currentCssDiskStamp = GetResolvedCssDiskStamp();
-            if (_disposed || _view.IsClosed || !response.Success || response.RequestId != request.RequestId || !ReferenceEquals(captured, _buffer.CurrentSnapshot) || response.FrameId != frameId || frameId != _displayedFrameId || !string.Equals(currentCssBufferStamp, _displayedCssBufferStamp, StringComparison.Ordinal) || !string.Equals(currentCssDiskStamp, _displayedCssDiskStamp, StringComparison.Ordinal) || Math.Abs(_viewport!.ActualWidth - _displayedWidth) > 1 || Math.Abs(_viewport.ActualHeight - _displayedHeight) > 1 || Math.Abs(VisualTreeHelper.GetDpi(_viewport).DpiScaleX - _displayedScale) > 0.001 || response.InsertionOffset is not int offset || offset < 0 || offset > captured.Length)
-            { SetStatus(response.Error.Length > 0 ? response.Error : "The form changed before the control could be placed. Render again and retry."); _lastRequestedSnapshot = null; return; }
+            if (_disposed || _view.IsClosed) return;
+            if (!response.Success || response.RequestId != request.RequestId ||
+                !ReferenceEquals(request.Project, _project) || !ReferenceEquals(captured, _displayedSnapshot) ||
+                response.FrameId != frameId || frameId != _displayedFrameId || !IsDisplayedFrameCurrent() ||
+                response.InsertionOffset is not int offset || offset < 0 || offset > captured.Length)
+            {
+                SetStatus(response.Error.Length > 0 ? response.Error : "The form changed before the control could be placed. Render again and retry.");
+                _lastRequestedSnapshot = null;
+                return;
+            }
             ApplyMarkup(captured, offset, response.InsertionMarkup, SetStatus);
         }
         catch (Exception ex) { await ThreadHelper.JoinableTaskFactory.SwitchToMainThreadAsync(); if (!_disposed) SetStatus($"Could not place control: {ex.Message}"); }
@@ -2430,5 +2506,10 @@ internal sealed class DesignerSurface : IDisposable
         }
         _lastRequestedSnapshot = null;
     }
-    private void OnViewClosed(object? sender, EventArgs args) => Dispose();
+
+    private void OnViewClosed(object? sender, EventArgs args)
+    {
+        ThreadHelper.ThrowIfNotOnUIThread();
+        Dispose();
+    }
 }

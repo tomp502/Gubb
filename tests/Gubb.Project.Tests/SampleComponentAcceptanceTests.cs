@@ -75,14 +75,14 @@ public sealed class SampleComponentAcceptanceTests
         CompiledUiRegistry registry = CompiledUiRegistry.CreateDefault().RegisterComponent(RatingControl.ComponentRegistration);
 
         using (PreparedUi defaults = CompiledUiLoader.Prepare(Gubb.Html.HtmlUiCompiler.Compile(
-                   "<div><div id=\"rating\" data-gubb-component=\"example.rating\"></div></div>"), registry: registry))
+                   "<div><div id=\"rating\" gubb-component=\"example.rating\"></div></div>"), registry: registry))
         {
             RatingControl rating = defaults.Instance.Find<RatingControl>("rating")!;
             Assert.That((rating.Maximum, rating.Score), Is.EqualTo((5, 0)));
         }
 
         using (PreparedUi authored = CompiledUiLoader.Prepare(Gubb.Html.HtmlUiCompiler.Compile(
-                   "<div><div id=\"rating\" data-gubb-component=\"example.rating\" data-gubb-param-maximum=\"7\" data-gubb-param-score=\"6\"></div></div>"),
+                   "<div><div id=\"rating\" gubb-component=\"example.rating\" maximum=\"7\" score=\"6\"></div></div>"),
                    registry: registry))
         {
             RatingControl rating = authored.Instance.Find<RatingControl>("rating")!;
@@ -90,14 +90,55 @@ public sealed class SampleComponentAcceptanceTests
         }
 
         Assert.Throws<ArgumentOutOfRangeException>(() => CompiledUiLoader.Prepare(Gubb.Html.HtmlUiCompiler.Compile(
-            "<div><div id=\"rating\" data-gubb-component=\"example.rating\" data-gubb-param-maximum=\"0\"></div></div>"),
+            "<div><div id=\"rating\" gubb-component=\"example.rating\" maximum=\"0\"></div></div>"),
             registry: registry));
         Assert.Throws<ArgumentOutOfRangeException>(() => CompiledUiLoader.Prepare(Gubb.Html.HtmlUiCompiler.Compile(
-            "<div><div id=\"rating\" data-gubb-component=\"example.rating\" data-gubb-param-maximum=\"7\" data-gubb-param-score=\"8\"></div></div>"),
+            "<div><div id=\"rating\" gubb-component=\"example.rating\" maximum=\"7\" score=\"8\"></div></div>"),
             registry: registry));
         Assert.Throws<InvalidDataException>(() => CompiledUiLoader.Prepare(Gubb.Html.HtmlUiCompiler.Compile(
-            "<div><div id=\"rating\" data-gubb-component=\"example.rating\" data-gubb-param-score=\"\"></div></div>"),
+            "<div><div id=\"rating\" gubb-component=\"example.rating\" score=\"\"></div></div>"),
             registry: registry));
+    }
+
+    [Test]
+    public void Registered_component_sheets_are_attached_only_when_the_factory_creates_a_component()
+    {
+        var sheet = new StyleSheet([new StyleRule(".registered-child",
+            new StyleDeclaration<LayoutLength>(LayoutProperties.Width,
+                StyleValue<LayoutLength>.From(LayoutLength.Pixels(44))))]);
+        var registry = CompiledUiRegistry.CreateDefault().RegisterComponent(
+            new CompiledComponentRegistration("test.registered-style", static () => CreateRegisteredStyleComponent(), [sheet, sheet]));
+        var resolver = new StyleResolver();
+
+        using (PreparedUi unused = CompiledUiLoader.Prepare(Gubb.Html.HtmlUiCompiler.Compile(
+                   "<div><label id='plain' class='registered-child'></label></div>"), registry: registry))
+        using (var root = new UiRoot())
+        {
+            root.AddChild(unused.Instance);
+            Assert.That(resolver.Update(root, 320), Is.True);
+            Assert.That(unused.Instance.Find<UiElement>("plain")!.TryGetEffectiveStyle(
+                LayoutProperties.Width, out EffectiveStyle<LayoutLength> width), Is.True);
+            Assert.That(width.Value.Kind, Is.EqualTo(LayoutLengthKind.Auto));
+        }
+
+        using (PreparedUi used = CompiledUiLoader.Prepare(Gubb.Html.HtmlUiCompiler.Compile(
+                   "<div><label id='outside' class='registered-child'></label><div id='registered' gubb-component='test.registered-style'></div></div>"), registry: registry))
+        using (var root = new UiRoot())
+        {
+            root.AddChild(used.Instance);
+            Assert.That(resolver.Update(root, 320), Is.True);
+            UiElement registeredChild = UiNode.EnumerateAllElements(used.Instance)
+                .Single(element => element.HasClass("registered-child") && element.Id is null);
+            Assert.That(registeredChild.TryGetEffectiveStyle(
+                LayoutProperties.Width, out EffectiveStyle<LayoutLength> width), Is.True);
+            Assert.That(width.Value.Kind, Is.EqualTo(LayoutLengthKind.Pixels));
+            Assert.That(width.Value.Value, Is.EqualTo(44));
+            Assert.That(width.Source.RuleOrder, Is.Zero,
+                "A repeated registration sheet must not add a second copy of its only rule.");
+            Assert.That(used.Instance.Find<UiElement>("outside")!.TryGetEffectiveStyle(
+                LayoutProperties.Width, out EffectiveStyle<LayoutLength> outsideWidth), Is.True);
+            Assert.That(outsideWidth.Value.Kind, Is.EqualTo(LayoutLengthKind.Auto));
+        }
     }
 
     [Test]
@@ -1317,5 +1358,14 @@ public sealed class SampleComponentAcceptanceTests
                 PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Score)));
             }
         }
+    }
+
+    private static UiElement CreateRegisteredStyleComponent()
+    {
+        var component = new UiElement { Tag = "section" };
+        var child = new UiElement { Tag = "label" };
+        child.AddClass("registered-child");
+        component.AddChild(child);
+        return component;
     }
 }

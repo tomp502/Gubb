@@ -38,13 +38,42 @@ public sealed class GeneratedBindingCapture
             !scope.IsDisposed && !target.IsDisposed && IsCapturedMember(scope, target, _id);
     }
 
+    /// <summary>Captures one partial belonging directly to this instance, without crossing into another view.</summary>
+    public static GeneratedBindingCapture CapturePartial(UiInstance owner, string id, string missingMessage,
+        out UiInstance partial)
+    {
+        ArgumentNullException.ThrowIfNull(owner);
+        ArgumentException.ThrowIfNullOrEmpty(id);
+        partial = FindPartial(owner, id) ?? throw new InvalidOperationException(missingMessage);
+        return new GeneratedBindingCapture(owner, partial, id);
+    }
+
+    private static UiInstance? FindPartial(UiInstance owner, string id)
+    {
+        UiInstance? match = null;
+        return Search(owner) ? match : null;
+
+        bool Search(UiNode node)
+        {
+            foreach (UiNode child in node.InternalChildren)
+            {
+                if (child is UiInstance instance)
+                {
+                    if (instance.IsOwnedView || instance.Id != id) continue;
+                    if (match is not null) return false;
+                    match = instance;
+                }
+                else if (!Search(child))
+                    return false;
+            }
+            return true;
+        }
+    }
+
     private static bool IsCapturedMember<T>(UiInstance scope, T target, string id) where T : UiElement
     {
-        if (target is UiInstance)
-        {
-            IReadOnlyList<T> matches = scope.FindAll<T>(id);
-            return matches.Count == 1 && ReferenceEquals(matches[0], target);
-        }
+        if (target is UiInstance && !ReferenceEquals(scope, target))
+            return ReferenceEquals(FindPartial(scope, id), target);
         return ReferenceEquals(scope.Find<T>(id), target);
     }
 }

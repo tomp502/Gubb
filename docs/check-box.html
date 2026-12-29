@@ -170,15 +170,15 @@ notify.CheckedChanged += (_, e) =&gt;
   &lt;label id=&quot;gallery-check-caption&quot; class=&quot;combined-choice-caption&quot; for=&quot;gallery-check&quot;&gt;Checked&lt;/label&gt;
 &lt;/div&gt;
 &lt;div class=&quot;combined-choice-row&quot;&gt;
-  &lt;input id=&quot;gallery-check-three-state&quot; type=&quot;checkbox&quot; data-gubb-three-state=&quot;true&quot; data-gubb-indeterminate=&quot;true&quot; class=&quot;combined-check-choice&quot;&gt;
+  &lt;input id=&quot;gallery-check-three-state&quot; type=&quot;checkbox&quot; gubb-three-state=&quot;true&quot; gubb-indeterminate=&quot;true&quot; class=&quot;combined-check-choice&quot;&gt;
   &lt;label id=&quot;gallery-check-three-state-caption&quot; class=&quot;combined-choice-caption&quot; for=&quot;gallery-check-three-state&quot;&gt;Mixed (three-state enabled)&lt;/label&gt;
 &lt;/div&gt;
 &lt;div class=&quot;combined-choice-row&quot;&gt;
-  &lt;input id=&quot;gallery-check-switch&quot; type=&quot;checkbox&quot; data-gubb-appearance=&quot;switch&quot; checked&gt;
+  &lt;input id=&quot;gallery-check-switch&quot; type=&quot;checkbox&quot; gubb-appearance=&quot;switch&quot; checked&gt;
   &lt;label id=&quot;gallery-check-switch-caption&quot; class=&quot;combined-choice-caption&quot; for=&quot;gallery-check-switch&quot;&gt;Switch (binary)&lt;/label&gt;
 &lt;/div&gt;
 &lt;div class=&quot;combined-choice-row&quot;&gt;
-  &lt;input id=&quot;gallery-check-switch-mixed&quot; type=&quot;checkbox&quot; data-gubb-appearance=&quot;switch&quot; data-gubb-three-state=&quot;true&quot; data-gubb-indeterminate=&quot;true&quot;&gt;
+  &lt;input id=&quot;gallery-check-switch-mixed&quot; type=&quot;checkbox&quot; gubb-appearance=&quot;switch&quot; gubb-three-state=&quot;true&quot; gubb-indeterminate=&quot;true&quot;&gt;
   &lt;label id=&quot;gallery-check-switch-mixed-caption&quot; class=&quot;combined-choice-caption&quot; for=&quot;gallery-check-switch-mixed&quot;&gt;Switch (mixed)&lt;/label&gt;
 &lt;/div&gt;</code></pre><pre><code class="language-csharp" data-example="check-box.usage">internal static void CheckBox(GalleryControls controls)
 {

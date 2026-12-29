@@ -3133,7 +3133,7 @@ internal sealed class ControlCoordinator : IDisposable
         bool stylesResolved = true;
         LogicalBounds? styleViewport = _styleViewport ?? (_hasHostViewport ? _viewport : null);
         double? layoutViewportWidth = _hasHostViewport ? _viewport.Width : styleViewport?.Width;
-        if (!styleViewport.HasValue && StyleResolver.HasViewportConditions(_root.StyleSheets, _root.ThemeStyleSheets))
+        if (!styleViewport.HasValue && StyleResolver.HasViewportConditions(_root))
         {
             stylesResolved = false;
             layoutChanged = false;
@@ -7629,7 +7629,7 @@ internal sealed class ControlCoordinator : IDisposable
             UiChangeKind invalidation = _blockInvalidation;
             bool viewportStylesReusable = !needsInitialHostedStylePass && previousLayout is not null && viewportChanged &&
                 invalidation == UiChangeKind.Viewport && !_stateChanged &&
-                !StyleResolver.HasViewportConditions(_root.StyleSheets, _root.ThemeStyleSheets);
+                !StyleResolver.HasViewportConditions(_root);
             bool resolveStyles = needsInitialHostedStylePass || !viewportStylesReusable &&
                 (invalidation & (UiChangeKind.Structure | UiChangeKind.Style | UiChangeKind.State | UiChangeKind.Viewport | UiChangeKind.Unknown)) != 0;
             bool styleLayoutChanged = false;

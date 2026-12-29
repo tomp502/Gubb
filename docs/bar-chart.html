@@ -126,9 +126,9 @@
 <h2>Set the scale and the starting values</h2>
 <p>In your form HTML, use short labels and allow enough height for both the values and the names. The model holds one series.</p>
 <pre><code class="language-html">&lt;div&gt;
-  &lt;div id="chart" data-gubb-barchart="true"
-       data-gubb-barchart-model='{"maximum":100,"bars":[{"label":"Build","value":72},{"label":"Docs","value":48}]}'&gt;
-  &lt;/div&gt;
+  &lt;gubb-bar-chart id="chart"
+       model='{"maximum":100,"bars":[{"label":"Build","value":72},{"label":"Docs","value":48}]}'&gt;
+  &lt;/gubb-bar-chart&gt;
   &lt;button id="update"&gt;Show latest&lt;/button&gt;
 &lt;/div&gt;</code></pre>
 <pre><code class="language-css">#chart {
@@ -146,8 +146,8 @@ controls.Update.Click += (_, _) =&gt;
 
 <h2>Related reading</h2>
 <p>See the <a href="https://github.com/tomp502/Gubb/blob/main/samples/Shared/CombinedThemes/CustomCombined.html">Control Gallery markup</a> and <a href="https://github.com/tomp502/Gubb/blob/main/samples/Shared/DomainChart/domain-chart.html">domain and chart sample</a>. See the <a href="api/Gubb.Controls.BarChart.html">BarChart API</a> for member details.</p>
-    <section aria-labelledby="gallery-source-heading"><h2 id="gallery-source-heading">In the Gallery</h2><p>The Gallery BarChart compares three labelled values.</p><details><summary>View Gallery HTML and C# example</summary><pre><code class="language-html" data-example="bar-chart.html">&lt;div id=&quot;gallery-chart&quot; data-gubb-barchart=&quot;true&quot; data-gubb-barchart-model=&#39;{&quot;maximum&quot;:100,&quot;bars&quot;:[{&quot;label&quot;:&quot;Build&quot;,&quot;value&quot;:72},{&quot;label&quot;:&quot;Docs&quot;,&quot;value&quot;:48},{&quot;label&quot;:&quot;Review&quot;,&quot;value&quot;:86}]}&#39;
-  class=&quot;combined-gallery-chart&quot;&gt;&lt;/div&gt;</code></pre><pre><code class="language-csharp" data-example="bar-chart.usage">internal static void BarChart(GalleryControls controls)
+    <section aria-labelledby="gallery-source-heading"><h2 id="gallery-source-heading">In the Gallery</h2><p>The Gallery BarChart compares three labelled values.</p><details><summary>View Gallery HTML and C# example</summary><pre><code class="language-html" data-example="bar-chart.html">&lt;gubb-bar-chart id=&quot;gallery-chart&quot; model=&#39;{&quot;maximum&quot;:100,&quot;bars&quot;:[{&quot;label&quot;:&quot;Build&quot;,&quot;value&quot;:72},{&quot;label&quot;:&quot;Docs&quot;,&quot;value&quot;:48},{&quot;label&quot;:&quot;Review&quot;,&quot;value&quot;:86}]}&#39;
+  class=&quot;combined-gallery-chart&quot;&gt;&lt;/gubb-bar-chart&gt;</code></pre><pre><code class="language-csharp" data-example="bar-chart.usage">internal static void BarChart(GalleryControls controls)
 {
     var bars = controls.GalleryChart.Bars;
 }</code></pre></details><p>The same Gallery control has authoring examples in <a href="https://github.com/tomp502/Gubb/blob/main/samples/Shared/CombinedThemes/BarChart.xaml">BarChart.xaml</a> and the <a href="https://github.com/tomp502/Gubb/blob/main/samples/Shared/CombinedThemes/BarChart.ui">BarChart.ui Qt Designer subset form</a>.</p></section>

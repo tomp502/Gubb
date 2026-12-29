@@ -14,16 +14,16 @@ public sealed class ListBoxAuthoredAcceptanceTests
     [Test]
     public void Authored_html_round_trips_and_loads_duplicate_empty_and_selected_rows()
     {
-        const string html = "<div><ul id=\"choices\" data-gubb-listbox=\"true\" data-gubb-selected-index=\"2\"><li>Same</li><li></li><li>Same</li></ul></div>";
+        const string html = "<div><gubb-list-box id=\"choices\" selected-index=\"2\"><li>Same</li><li></li><li>Same</li></gubb-list-box></div>";
 
         CompiledUiDescription compiled = RoundTrip(HtmlUiCompiler.Compile(html, "listbox.html"));
         CompiledNodeDefinition authored = compiled.Nodes.Single(node => node.Id == "choices");
-        Assert.That(authored.Tag, Is.EqualTo("ul"));
+        Assert.That(authored.Tag, Is.EqualTo("gubb-list-box"));
         Assert.That(authored.Kind, Is.EqualTo("listbox"));
 
         using PreparedUi prepared = CompiledUiLoader.Prepare(compiled);
         ListBox list = prepared.Instance.Find<ListBox>("choices")!;
-        Assert.That(list.Tag, Is.EqualTo("ul"));
+        Assert.That(list.Tag, Is.EqualTo("gubb-list-box"));
         Assert.That(list.Items.Select(item => item.Text), Is.EqualTo(new[] { "Same", "", "Same" }));
         Assert.That(list.SelectedItem, Is.SameAs(list.Items[2]));
     }
@@ -33,7 +33,7 @@ public sealed class ListBoxAuthoredAcceptanceTests
     {
         string items = string.Concat(Enumerable.Range(0, 256).Select(index => $"<li>row {index}</li>"));
         CompiledUiDescription compiled = RoundTrip(HtmlUiCompiler.Compile(
-            $"<div><ul id=\"choices\" data-gubb-listbox=\"true\" data-gubb-selected-index=\"127\">{items}</ul></div>", "listbox-near-limit.html"));
+            $"<div><gubb-list-box id=\"choices\" selected-index=\"127\">{items}</gubb-list-box></div>", "listbox-near-limit.html"));
         using PreparedUi prepared = CompiledUiLoader.Prepare(compiled);
         ListBox list = prepared.Instance.Find<ListBox>("choices")!;
         Assert.That(list.Items, Has.Count.EqualTo(256));

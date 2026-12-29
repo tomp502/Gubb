@@ -11,7 +11,7 @@ public sealed class AuthoredControlConformanceTests
     [Test]
     public void TimePicker_minutes_precision_is_compiled_and_validated_with_its_time()
     {
-        const string source = "<div id=\"form\"><div id=\"minutes\" data-gubb-timepicker=\"true\" data-gubb-selected-time=\"09:30:00\" data-gubb-time-precision=\"minutes\"></div></div>";
+        const string source = "<div id=\"form\"><gubb-time-picker id=\"minutes\" selected-time=\"09:30:00\" time-precision=\"minutes\"></gubb-time-picker></div>";
         CompiledUiDescription description = HtmlUiCompiler.Compile(source);
         using var stream = new MemoryStream();
         CompiledUiCodec.Write(stream, description);
@@ -23,50 +23,50 @@ public sealed class AuthoredControlConformanceTests
         Assert.That(picker.Precision, Is.EqualTo(TimePickerPrecision.Minutes));
         Assert.That(picker.SelectedTime, Is.EqualTo(new TimeOnly(9, 30)));
 
-        const string invalid = "<div id=\"form\"><div id=\"minutes\" data-gubb-timepicker=\"true\" data-gubb-time-precision=\"minutes\" data-gubb-selected-time=\"09:30:01\"></div></div>";
+        const string invalid = "<div id=\"form\"><gubb-time-picker id=\"minutes\" time-precision=\"minutes\" selected-time=\"09:30:01\"></gubb-time-picker></div>";
         Assert.That(() => HtmlUiCompiler.Compile(invalid), Throws.TypeOf<HtmlCompilationException>());
-        const string badPrecision = "<div id=\"form\"><div id=\"minutes\" data-gubb-timepicker=\"true\" data-gubb-time-precision=\"hour\" data-gubb-selected-time=\"09:30:00\"></div></div>";
+        const string badPrecision = "<div id=\"form\"><gubb-time-picker id=\"minutes\" time-precision=\"hour\" selected-time=\"09:30:00\"></gubb-time-picker></div>";
         Assert.That(() => HtmlUiCompiler.Compile(badPrecision), Throws.TypeOf<HtmlCompilationException>());
     }
 
     [Test]
-    public void FileBrowser_compiles_only_as_an_empty_marked_div()
+    public void FileBrowser_requires_one_empty_named_control()
     {
         CompiledUiDescription emptyForm = HtmlUiCompiler.Compile("<div></div>");
         Assert.That(emptyForm.Nodes.Any(node => node.Kind == "filebrowser"), Is.False);
 
-        CompiledUiDescription description = HtmlUiCompiler.Compile("<div><div id=\"files\" data-gubb-filebrowser=\"true\">\n</div></div>");
+        CompiledUiDescription description = HtmlUiCompiler.Compile("<div><gubb-file-browser id=\"files\">\n</gubb-file-browser></div>");
         CompiledNodeDefinition browser = description.Nodes.Single(node => node.Kind == "filebrowser");
         Assert.That(browser.Id, Is.EqualTo("files"));
         Assert.That(browser.Content, Is.Empty);
 
-        const string twoBrowsers = "<div><div id=\"files-a\" data-gubb-filebrowser=\"true\"></div><div id=\"files-b\" data-gubb-filebrowser=\"true\"></div></div>";
+        const string twoBrowsers = "<div><gubb-file-browser id=\"files-a\"></gubb-file-browser><gubb-file-browser id=\"files-b\"></gubb-file-browser></div>";
         const string file = "filebrowser-count.html";
         HtmlCompilationException duplicate = Assert.Throws<HtmlCompilationException>(() => HtmlUiCompiler.Compile(twoBrowsers, file))!;
         Assert.That(duplicate.Message, Does.Contain("at most one FileBrowser"));
         Assert.That(duplicate.File, Is.EqualTo(file));
         Assert.That((duplicate.Line, duplicate.Column), Is.EqualTo((1,
-            twoBrowsers.LastIndexOf("true", StringComparison.Ordinal) + 1)));
+            twoBrowsers.LastIndexOf("<gubb-file-browser", StringComparison.Ordinal) + 1)));
 
-        string invalidSecondBrowser = "<div><div id=\"files-a\" data-gubb-filebrowser=\"true\"></div><div id=\"files-b\" data-gubb-filebrowser=\"true\" title=\"bad\"></div></div>";
+        string invalidSecondBrowser = "<div><gubb-file-browser id=\"files-a\"></gubb-file-browser><gubb-file-browser id=\"files-b\" title=\"bad\"></gubb-file-browser></div>";
         HtmlCompilationException structuralError = Assert.Throws<HtmlCompilationException>(() => HtmlUiCompiler.Compile(invalidSecondBrowser))!;
-        Assert.That(structuralError.Message, Does.Contain("Unsupported attribute 'title' on FileBrowser."));
+        Assert.That(structuralError.Message, Does.Contain("Unsupported attribute 'title' on <gubb-file-browser>."));
         Assert.That(structuralError.Message, Does.Not.Contain("at most one FileBrowser"));
 
-        string invalidScrollBar = "<div><div id=\"files-a\" data-gubb-filebrowser=\"true\"></div><div id=\"files-b\" data-gubb-filebrowser=\"true\"></div><div id=\"bar\" data-gubb-scrollbar=\"true\" data-gubb-viewport=\"missing\" data-gubb-orientation=\"vertical\"></div></div>";
+        string invalidScrollBar = "<div><gubb-file-browser id=\"files-a\"></gubb-file-browser><gubb-file-browser id=\"files-b\"></gubb-file-browser><gubb-scroll-bar id=\"bar\" viewport=\"missing\" orientation=\"vertical\"></gubb-scroll-bar></div>";
         HtmlCompilationException scrollBarError = Assert.Throws<HtmlCompilationException>(() => HtmlUiCompiler.Compile(invalidScrollBar))!;
         Assert.That(scrollBarError.Message, Does.Contain("must name a ScrollViewport in the same instance scope"));
         Assert.That(scrollBarError.Message, Does.Not.Contain("at most one FileBrowser"));
 
-        CompiledUiDescription firstForm = HtmlUiCompiler.Compile("<div><div id=\"first\" data-gubb-filebrowser=\"true\"></div></div>");
-        CompiledUiDescription secondForm = HtmlUiCompiler.Compile("<div><div id=\"second\" data-gubb-filebrowser=\"true\"></div></div>");
+        CompiledUiDescription firstForm = HtmlUiCompiler.Compile("<div><gubb-file-browser id=\"first\"></gubb-file-browser></div>");
+        CompiledUiDescription secondForm = HtmlUiCompiler.Compile("<div><gubb-file-browser id=\"second\"></gubb-file-browser></div>");
         Assert.That(firstForm.Nodes.Count(node => node.Kind == "filebrowser"), Is.EqualTo(1));
         Assert.That(secondForm.Nodes.Count(node => node.Kind == "filebrowser"), Is.EqualTo(1));
 
         foreach (string invalid in new[]
         {
-            "<div><div id=\"files\" data-gubb-filebrowser=\"true\">authored</div></div>",
-            "<div><div id=\"files\" data-gubb-filebrowser=\"true\"><span>x</span></div></div>",
+            "<div><gubb-file-browser id=\"files\">authored</gubb-file-browser></div>",
+            "<div><gubb-file-browser id=\"files\"><span>x</span></gubb-file-browser></div>",
             "<div><span id=\"files\" data-gubb-filebrowser=\"true\"></span></div>",
             "<div><div id=\"files\" data-gubb-filebrowser=\"yes\"></div></div>"
         }) Assert.Throws<HtmlCompilationException>(() => HtmlUiCompiler.Compile(invalid));
@@ -75,7 +75,7 @@ public sealed class AuthoredControlConformanceTests
     [Test]
     public void FileBrowser_reports_hosted_only_load_requirement()
     {
-        CompiledUiDescription description = HtmlUiCompiler.Compile("<div><div id=\"files\" data-gubb-filebrowser=\"true\"></div></div>");
+        CompiledUiDescription description = HtmlUiCompiler.Compile("<div><gubb-file-browser id=\"files\"></gubb-file-browser></div>");
         InvalidOperationException error = Assert.Throws<InvalidOperationException>(() => CompiledUiLoader.Prepare(description))!;
         Assert.That(error.Message, Is.EqualTo("A compiled FileBrowser requires an ordinary hosted UiForm factory."));
     }

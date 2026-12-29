@@ -14,6 +14,36 @@ namespace Gubb.Project.Tests;
 public sealed class DesignerPreviewCacheTests
 {
     [Test]
+    public void First_preview_capture_resolves_search_field_component_styles_within_its_private_tree()
+    {
+        var session = new PreviewSession();
+        var rendering = new UiRendering(new PreviewFactory(session));
+        using var root = new UiRoot();
+        root.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        var searchField = new Gubb.SearchField.SearchField();
+        searchField.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        root.AddChild(searchField);
+        var sibling = new UiElement { Tag = "div" };
+        sibling.AddClass("search-field");
+        SetBoundedBlock(sibling);
+        root.AddChild(sibling);
+        using var preview = rendering.CreatePreview(root, new LogicalBounds(0, 0, 240, 100));
+
+        using PreviewDrawing first = Capture(preview);
+        UiElement privateRoot = UiNode.EnumerateAllElements(searchField)
+            .Single(element => element.HasClass("search-field"));
+        Assert.That(privateRoot.TryGetEffectiveStyle(StyleProperties.BackgroundColor,
+            out EffectiveStyle<RgbaColor?> background), Is.True);
+        Assert.That(background.Value, Is.EqualTo(new RgbaColor(0xed, 0xf2, 0xf7, 255)));
+        IReadOnlyDictionary<UiElement, (LogicalBounds Bounds, LogicalBounds Clip)> placements =
+            preview.GetDesignerInsertionPlacements(root)!;
+        Assert.That(placements[searchField].Bounds.Height, Is.EqualTo(52));
+        Assert.That(sibling.TryGetEffectiveStyle(StyleProperties.BackgroundColor,
+            out EffectiveStyle<RgbaColor?> siblingBackground), Is.True);
+        Assert.That(siblingBackground.Value, Is.Null);
+    }
+
+    [Test]
     public void Vulkan_preview_session_rejects_wrong_thread_disposal_and_stops_measurement_after_owner_disposal()
     {
         IUiPreviewRenderSession session = VulkanHosting.CreateRendering().Factory.CreatePreviewSession();

@@ -6,7 +6,7 @@ internal static class DesignerPartialSourceSaveCase
 {
     private const string OriginalCaption = "Shared address";
     private const string UpdatedCaption = "Shared delivery address";
-    private const string CallerHtml = "<div id=\"form\"><div id=\"shipping\" data-gubb-include=\"Address.html\"></div><div id=\"billing\" data-gubb-include=\"Address.html\"></div></div>";
+    private const string CallerHtml = "<div id=\"form\"><div id=\"shipping\" gubb-include=\"Address.html\"></div><div id=\"billing\" gubb-include=\"Address.html\"></div></div>";
 
     internal static bool TryValidateArguments(string executable, string[] arguments, out string? error)
     {

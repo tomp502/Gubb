@@ -15,37 +15,37 @@
   .gubb-slider:active { color: #bfdbfe; -gubb-slider-track-color: #a1a8b4; }
   .gubb-splitter:focus { -gubb-splitter-grip-ink: #f1f3f4; }
   .gubb-slider:focus { -gubb-slider-focus-outline-color: #bfdbfe; }
-  button:where(:not(.stepper-button, .tab-header, .tab-close-button)) {
+  :is(button, gubb-toggle-button, gubb-split-button):where(:not(.stepper-button, .tab-header, .tab-close-button)) {
     border-radius: 4px;
   }
-  button {
+  :is(button, gubb-toggle-button, gubb-split-button) {
     background-color: #303238;
     border-left-color: #555a64;
     border-right-color: #555a64;
     border-top-color: #555a64;
     border-bottom-color: #484d56;
   }
-  button.gubb-button-face {
+  :is(button, gubb-toggle-button).gubb-button-face {
     background-color: #3b414d;
     border-top-color: #697486;
     border-left-color: #555f70;
     border-right-color: #555f70;
     border-bottom-color: #555f70;
   }
-  button:where(:not(.gubb-button-face)):hover {
+  :is(button, gubb-toggle-button, gubb-split-button):where(:not(.gubb-button-face)):hover {
     background-color: #343d4b;
     border-left-color: #60a5fa;
     border-right-color: #60a5fa;
     border-top-color: #60a5fa;
     border-bottom-color: #3b82f6;
   }
-  button:focus {
+  :is(button, gubb-toggle-button, gubb-split-button):focus {
     border-left-color: #60a5fa;
     border-right-color: #60a5fa;
     border-top-color: #60a5fa;
     border-bottom-color: #3b82f6;
   }
-  button:where(:not(.gubb-button-face)):active {
+  :is(button, gubb-toggle-button, gubb-split-button):where(:not(.gubb-button-face)):active {
     background-color: #26364d;
     border-left-color: #3b82f6;
     border-right-color: #3b82f6;
@@ -60,15 +60,15 @@
   button.expander-header-caption:disabled:hover,
   button.expander-header-caption:disabled:active { background-color: transparent; outline: none; }
   .expander-body { border-left-color: #656b78; }
-  button.gubb-button-face:hover:enabled {
+  :is(button, gubb-toggle-button).gubb-button-face:hover:enabled {
     background-color: #454b57;
   }
-  button.gubb-button-face:active:enabled {
+  :is(button, gubb-toggle-button).gubb-button-face:active:enabled {
     background-color: #292e38;
   }
-  button.gubb-toggle-button:checked:enabled,
-  button.gubb-toggle-button:checked:hover:enabled,
-  button.gubb-toggle-button:checked:active:enabled {
+  :is(button, gubb-toggle-button).gubb-toggle-button:checked:enabled,
+  :is(button, gubb-toggle-button).gubb-toggle-button:checked:hover:enabled,
+  :is(button, gubb-toggle-button).gubb-toggle-button:checked:active:enabled {
     background-color: #303842;
   }
   input:not(.gubb-choice):where(:not(.stepper-editor)) {
@@ -95,7 +95,7 @@
   }
   select:active { border-color: #60a5fa; }
   select:focus { outline: 1px solid #82b3ff; outline-offset: -1px; }
-  button:disabled {
+  :is(button, gubb-toggle-button, gubb-split-button):disabled {
     color: #858b96;
     background-color: #292c32;
     border-left-color: #41454d;
@@ -103,7 +103,7 @@
     border-top-color: #41454d;
     border-bottom-color: #41454d;
   }
-  button.gubb-toggle-button:checked:disabled {
+  :is(button, gubb-toggle-button).gubb-toggle-button:checked:disabled {
     background-color: #30343b;
   }
   input:disabled {

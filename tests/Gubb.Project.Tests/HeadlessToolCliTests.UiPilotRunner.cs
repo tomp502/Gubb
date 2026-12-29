@@ -22,6 +22,14 @@ public sealed partial class HeadlessToolCliTests
         Assert.That(linuxUsage, Does.Not.Contain("quote-actions"));
         Assert.That(linuxUsage, Does.Not.Contain("places-rename"));
         Assert.That(linuxUsage, Does.Not.Contain("controls-periods"));
+        Assert.That(linuxUsage, Does.Not.Contain("shipping-billing-orders"));
+        Assert.That(linuxUsage, Does.Not.Contain("preferences-sections"));
+
+        string windowsUsage = help.StandardOutput.Split(Environment.NewLine)
+            .Single(line => line.StartsWith("Usage: Gubb.UiPilot.Runner <case> --app <published-exe>",
+                StringComparison.Ordinal));
+        Assert.That(windowsUsage, Does.Contain("shipping-billing-orders"));
+        Assert.That(windowsUsage, Does.Contain("preferences-sections"));
 
         CliResult unknown = await InvokeEntryPointAsync("Gubb.UiPilot.Runner", "unknown-case", "--app", "safe-nonexistent-target");
         Assert.That(unknown.ExitCode, Is.EqualTo(2));

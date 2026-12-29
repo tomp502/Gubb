@@ -133,14 +133,14 @@
 &lt;/style&gt;
 &lt;div class="capture-root"&gt;
   &lt;label id="result" class="result"&gt;Ready&lt;/label&gt;
-  &lt;div id="tabs" data-gubb-tabview="true"&gt;
-    &lt;div class="page" data-gubb-tab-title="Name"&gt;
+  &lt;gubb-tab-view id="tabs"&gt;
+    &lt;div class="page" gubb-tab-title="Name"&gt;
       &lt;input id="name" type="text" value="Notes"&gt;
     &lt;/div&gt;
-    &lt;div class="page" data-gubb-tab-title="Summary"&gt;
+    &lt;div class="page" gubb-tab-title="Summary"&gt;
       &lt;label id="summary"&gt;Project&lt;/label&gt;
     &lt;/div&gt;
-  &lt;/div&gt;
+  &lt;/gubb-tab-view&gt;
 &lt;/div&gt;</code></pre>
 
 <h2>Refresh the summary on selection</h2>
@@ -187,18 +187,18 @@ tabs.PageCloseRequested += (_, e) =&gt;
 <p>For editable pages, ask about unsaved work before calling <code>RemovePage</code>. Removing a page detaches it and leaves disposal to the application.</p>
 
 <p>See the <a href="https://github.com/tomp502/Gubb/blob/main/samples/Shared/AuthoredTabs/authored-tabs.html">authored-tabs.html</a> and <a href="https://github.com/tomp502/Gubb/blob/main/samples/Shared/CombinedThemes/CustomCombined.html">CustomCombined.html</a> examples and the <a href="api/Gubb.Controls.TabView.html">TabView API</a>.</p>
-    <section aria-labelledby="gallery-source-heading"><h2 id="gallery-source-heading">In the Gallery</h2><p>The TabView keeps each page control under its own tab.</p><details><summary>View Gallery HTML and C# example</summary><pre><code class="language-html" data-example="tab-view.html">&lt;div id=&quot;combined-tabs&quot; data-gubb-tabview=&quot;true&quot; class=&quot;combined-demo-tabs&quot;&gt;
-  &lt;div data-gubb-tab-title=&quot;First&quot; class=&quot;combined-demo-tab-page&quot;&gt;
+    <section aria-labelledby="gallery-source-heading"><h2 id="gallery-source-heading">In the Gallery</h2><p>The TabView keeps each page control under its own tab.</p><details><summary>View Gallery HTML and C# example</summary><pre><code class="language-html" data-example="tab-view.html">&lt;gubb-tab-view id=&quot;combined-tabs&quot; class=&quot;combined-demo-tabs&quot;&gt;
+  &lt;div gubb-tab-title=&quot;First&quot; class=&quot;combined-demo-tab-page&quot;&gt;
     &lt;label id=&quot;first-tab-label&quot;&gt;First tab. Edits stay when you visit Second.&lt;/label&gt;
     &lt;input type=&quot;text&quot; id=&quot;first-tab-field&quot; class=&quot;combined-demo-field&quot; value=&quot;First tab: editable&quot;&gt;
     &lt;input type=&quot;range&quot; id=&quot;first-tab-slider&quot; class=&quot;combined-demo-slider&quot; value=&quot;62&quot;&gt;
   &lt;/div&gt;
-  &lt;div data-gubb-tab-title=&quot;Second&quot; class=&quot;combined-demo-tab-page&quot;&gt;
+  &lt;div gubb-tab-title=&quot;Second&quot; class=&quot;combined-demo-tab-page&quot;&gt;
     &lt;label id=&quot;second-tab-label&quot;&gt;Second tab. The first tab remains attached.&lt;/label&gt;
     &lt;input type=&quot;text&quot; id=&quot;second-tab-field&quot; class=&quot;combined-demo-field&quot; value=&quot;Second tab: editable&quot;&gt;
     &lt;input type=&quot;range&quot; id=&quot;second-tab-slider&quot; class=&quot;combined-demo-slider&quot; value=&quot;62&quot;&gt;
   &lt;/div&gt;
-&lt;/div&gt;</code></pre><pre><code class="language-csharp" data-example="tab-view.usage">internal static void TabView(GalleryControls controls)
+&lt;/gubb-tab-view&gt;</code></pre><pre><code class="language-csharp" data-example="tab-view.usage">internal static void TabView(GalleryControls controls)
 {
     controls.CombinedTabs.SelectedIndex = 1;
 }</code></pre></details><p>The same Gallery control has authoring examples in <a href="https://github.com/tomp502/Gubb/blob/main/samples/Shared/CombinedThemes/TabView.xaml">TabView.xaml</a> and the <a href="https://github.com/tomp502/Gubb/blob/main/samples/Shared/CombinedThemes/TabView.ui">TabView.ui Qt Designer subset form</a>.</p></section>
