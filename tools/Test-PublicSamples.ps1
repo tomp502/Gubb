@@ -37,12 +37,39 @@ function Get-ExpectedFormResources([string] $projectPath) {
     [xml]$project = Get-Content -LiteralPath $projectPath -Raw
     $rootNode = $project.SelectSingleNode("//*[local-name()='RootNamespace']")
     $rootNamespace = if ($null -eq $rootNode) { [IO.Path]::GetFileNameWithoutExtension($projectPath) } else { $rootNode.InnerText.Trim() }
-    $forms = @($project.SelectNodes("//*[local-name()='GubbForm' or local-name()='GubbStarterForm']") |
-        ForEach-Object {
-            $name = $_.GetAttribute('ResourceName')
-            if ($name) { $name.Replace('$(RootNamespace)', $rootNamespace) }
-        } | Where-Object { $_ } | Sort-Object -Unique)
-    return $forms
+    $projectDirectory = Split-Path -Parent (Resolve-Path -LiteralPath $projectPath).Path
+    $forms = [Collections.Generic.List[string]]::new()
+
+    foreach ($form in $project.SelectNodes("//*[local-name()='GubbForm' or local-name()='GubbStarterForm']")) {
+        $resourceName = $form.GetAttribute('ResourceName')
+        if (-not [string]::IsNullOrWhiteSpace($resourceName)) {
+            $forms.Add($resourceName.Replace('$(RootNamespace)', $rootNamespace))
+            continue
+        }
+
+        if ($form.LocalName -cne 'GubbForm') { continue }
+
+        $inputPath = $form.GetAttribute('Include')
+        if ([string]::IsNullOrWhiteSpace($inputPath)) {
+            throw "$projectPath has a GubbForm without ResourceName or Include."
+        }
+        if ($inputPath -match '\$|@\(|%\(|[*?;]') {
+            # MSBuild resolves dynamic includes; their explicit starter-route names remain checked.
+            continue
+        }
+
+        $absoluteInputPath = if ([IO.Path]::IsPathRooted($inputPath)) {
+            [IO.Path]::GetFullPath($inputPath)
+        }
+        else {
+            [IO.Path]::GetFullPath((Join-Path $projectDirectory $inputPath))
+        }
+        $projectRelativePath = [IO.Path]::GetRelativePath($projectDirectory, $absoluteInputPath)
+        $resourceName = [IO.Path]::ChangeExtension($projectRelativePath, '.gubb').Replace('\', '/')
+        $forms.Add($resourceName)
+    }
+
+    return @($forms | Sort-Object -CaseSensitive -Unique)
 }
 
 function Write-SdkPackageConfig([string] $feedPath, [string] $configPath) {

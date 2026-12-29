@@ -229,10 +229,13 @@ try {
         }
     }
     $forms = @($project.SelectNodes("//*[local-name()='GubbForm']"))
-    if ($forms.Count -ne 1 -or [string]::IsNullOrWhiteSpace($forms[0].GetAttribute('ResourceName'))) {
-        throw 'Generated starter must declare exactly one GubbForm resource name.'
+    if ($forms.Count -ne 1 -or $forms[0].GetAttribute('Include') -cne 'Form.html') {
+        throw 'Generated starter must declare exactly one GubbForm for Form.html.'
     }
     $resourceName = $forms[0].GetAttribute('ResourceName')
+    if ([string]::IsNullOrWhiteSpace($resourceName)) {
+        $resourceName = [IO.Path]::ChangeExtension('Form.html', '.gubb')
+    }
 
     $toolManifestPath = Join-Path $generatedPath '.config/dotnet-tools.json'
     $toolManifest = Get-Content -LiteralPath $toolManifestPath -Raw | ConvertFrom-Json
