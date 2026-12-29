@@ -58,9 +58,18 @@ public sealed class GeneratedHtmlBindingSetupTests
         action.DispatchClick();
         Assert.That(clicks, Is.EqualTo(1));
 
-        InvalidOperationException missing = Assert.Throws<InvalidOperationException>(() =>
-            CompiledUiLoader.Prepare("Forms/Missing.gubb", assembly: firstAssembly))!;
-        Assert.That(missing.Message, Does.Contain("Forms/Missing.gubb").And.Contains(firstAssembly.GetName().Name!));
+        foreach (string unavailableName in new[]
+        {
+            "Forms/Missing.gubb",
+            "forms/Customer.gubb",
+            "Customer.gubb"
+        })
+        {
+            InvalidOperationException unavailable = Assert.Throws<InvalidOperationException>(() =>
+                CompiledUiLoader.Prepare(unavailableName, assembly: firstAssembly))!;
+            Assert.That(unavailable.Message,
+                Does.Contain(unavailableName).And.Contains(firstAssembly.GetName().Name!));
+        }
 
         Assembly invalidAssembly = CompileEmbeddedResource(new ResourceDescription(
             "Forms/Invalid.gubb", static () => new MemoryStream([0, 1, 2]), isPublic: false));
@@ -82,15 +91,59 @@ public sealed class GeneratedHtmlBindingSetupTests
         Assembly assembly = CompileEmbeddedResource(Resource(resourceName, description));
 
         using var owner = new UiRoot();
+        using var secondOwner = new UiRoot();
         using PreparedUi prepared = CompiledUiLoader.PrepareForRoot(owner, resourceName, assembly: assembly);
+        using PreparedUi secondPrepared = CompiledUiLoader.PrepareForRoot(secondOwner, resourceName, assembly: assembly);
         RadioButton standard = prepared.Instance.GetControl<RadioButton>("standard");
         RadioButton express = prepared.Instance.GetControl<RadioButton>("express");
+        RadioButton secondStandard = secondPrepared.Instance.GetControl<RadioButton>("standard");
+        RadioButton secondExpress = secondPrepared.Instance.GetControl<RadioButton>("express");
 
         Assert.That(standard.Group, Is.SameAs(express.Group));
+        Assert.That(secondStandard.Group, Is.SameAs(secondExpress.Group));
+        Assert.That(secondStandard.Group, Is.Not.SameAs(standard.Group));
         Assert.That(standard.IsChecked, Is.True);
+        Assert.That(secondStandard.IsChecked, Is.True);
+
+        secondStandard.Group.SelectedButton = secondExpress;
+        Assert.That(secondExpress.IsChecked, Is.True);
+        Assert.That(secondStandard.IsChecked, Is.False);
+        Assert.That(standard.IsChecked, Is.True);
+
         standard.Group.SelectedButton = express;
         Assert.That(express.IsChecked, Is.True);
         Assert.That(standard.IsChecked, Is.False);
+        Assert.That(secondExpress.IsChecked, Is.True);
+    }
+
+    [Test]
+    public void Embedded_prepare_resolves_same_named_child_resources_per_assembly_with_a_shared_registry()
+    {
+        const string parentResourceName = "Forms/Parent.gubb";
+        const string childResourceName = "Forms/Child.gubb";
+        const string parentHtml = "<div id=\"parent\"><div id=\"notice\" gubb-src=\"Child.gubb\"></div></div>";
+        CompiledUiDescription CompileChild(string text) => HtmlUiCompiler.Compile($$"""
+            <div><label id="status">{{text}}</label></div>
+            """);
+        CompiledUiDescription childA = CompileChild("Assembly A");
+        CompiledUiDescription childB = CompileChild("Assembly B");
+        CompiledUiDescription parent = HtmlUiCompiler.CompileWithBindings(parentHtml, "Parent.html", includeSourceMap: false,
+            bindings: null, resolveAsset: (_, _) => (childResourceName, childA));
+        Assembly assemblyA = CompileEmbeddedResource(
+            Resource(parentResourceName, parent), Resource(childResourceName, childA));
+        Assembly assemblyB = CompileEmbeddedResource(
+            Resource(parentResourceName, parent), Resource(childResourceName, childB));
+        var registry = CompiledUiRegistry.CreateDefault();
+
+        string ReadChildText(Assembly assembly)
+        {
+            using PreparedUi prepared = CompiledUiLoader.Prepare(parentResourceName, registry: registry, assembly: assembly);
+            return prepared.Instance.FindAll<Label>("status").Single().Text;
+        }
+
+        Assert.That(ReadChildText(assemblyA), Is.EqualTo("Assembly A"));
+        Assert.That(ReadChildText(assemblyB), Is.EqualTo("Assembly B"));
+        Assert.That(ReadChildText(assemblyA), Is.EqualTo("Assembly A"));
     }
 
     [TestCase("html")]
@@ -923,9 +976,9 @@ public sealed class GeneratedHtmlBindingSetupTests
         return new ResourceDescription(name, () => new MemoryStream(bytes), isPublic: false);
     }
 
-    private static Assembly CompileEmbeddedResource(ResourceDescription resource)
+    private static Assembly CompileEmbeddedResource(params ResourceDescription[] resources)
     {
-        return EmitAssembly(CreateCompilation("", ""), resource);
+        return EmitAssembly(CreateCompilation("", ""), resources);
     }
 
     [TestCase("html")]
