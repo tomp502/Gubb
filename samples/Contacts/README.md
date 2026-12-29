@@ -22,6 +22,17 @@ compact styles in the list and editor.
 
 The list and template names are in [Form.html](Form.html) and [ContactCard.html](ContactCard.html). The editor is [EditForm.html](EditForm.html). C# commands and shared F6 handling are in [ContactsForm.cs](ContactsForm.cs). The card and form styles are in [ContactCard.css](ContactCard.css) and [Form.css](Form.css).
 
+## Control access and binding
+
+In `OnLoad`, `new ContactsControls(Instance)` gives C# typed access to
+controls such as `controls.Appearance`. Its Click handler toggles the style.
+`Own(ContactsFormView.Bind(Instance, model))` connects the list, selection
+and commands declared in the HTML and disconnects them when the form closes.
+
+The editor uses `EditFormControls` and `EditFormView` in the same way.
+Change a field and choose **Cancel**. The editor discards its draft and the
+selected contact keeps its original details.
+
 ## Using the SDK packages
 
 Add the matching SDK's `packages` folder as a NuGet source alongside

@@ -123,14 +123,12 @@
 <p class="lede">Add a read-only calculated column to the existing quote grid.</p>
 <p>Start with the <a href="jobs-desk.html">Jobs Desk guide</a> for the edit and save flow. This example displays 10% of each line amount as a potential saving. It does not change the quote price.</p>
 <h2>Format an existing line value</h2>
-<p><code>QuoteLine.Amount</code> already recalculates when quantity or unit price changes. Replace the last Amount binding in <code>JobsDeskModel.CreateColumns</code> with these two bindings.</p>
+<p><code>QuoteLine.Amount</code> already recalculates when quantity or unit price changes. Replace the last Amount binding in <code>JobsDeskModel.CreateColumns</code> with these two bindings. The sample generates the typed property definitions in <code>QuoteLineBindings</code> from <code>QuoteLine</code>.</p>
 <pre><code class="language-csharp">DataGridColumnBinding&lt;QuoteLine&gt;.ReadOnly(
-    new UiSourceProperty&lt;QuoteLine, decimal&gt;(
-        nameof(QuoteLine.Amount), line =&gt; line.Amount),
+    QuoteLineBindings.Amount,
     QuoteDraft.FormatAmount),
 DataGridColumnBinding&lt;QuoteLine&gt;.ReadOnly(
-    new UiSourceProperty&lt;QuoteLine, decimal&gt;(
-        nameof(QuoteLine.Amount), line =&gt; line.Amount),
+    QuoteLineBindings.Amount,
     static amount =&gt; QuoteDraft.FormatAmount(amount * 0.10m))</code></pre>
 <p>Keep the grid in <code>jobs-desk.html</code> bound to the same items, selection and column definitions. Give each C# column one heading and a width, in the same order. Here the five widths share the space the previous four occupied.</p>
 <pre><code class="language-html">&lt;gubb-data-grid id="line-grid" bind-items="Lines" bind-columns="Columns"

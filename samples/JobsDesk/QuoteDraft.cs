@@ -42,6 +42,9 @@ internal sealed partial class QuoteLine
     }
 }
 
+[GubbBindingsFor(typeof(QuoteLine))]
+internal static partial class QuoteLineBindings { }
+
 [NotifyChanges]
 internal sealed partial class QuoteDraft
 {
@@ -256,20 +259,17 @@ internal sealed partial class JobsDeskModel
         return Array.AsReadOnly<DataGridColumnBinding<QuoteLine>>
         ([
             DataGridColumnBinding<QuoteLine>.Editable(
-                new UiWritableSourceProperty<QuoteLine, string>(nameof(QuoteLine.Description), line => line.Description,
-                    (line, value) => line.Description = value), static value => value,
+                QuoteLineBindings.Description, static value => value,
                 text => Accept(text)),
             DataGridColumnBinding<QuoteLine>.Editable(
-                new UiWritableSourceProperty<QuoteLine, int>(nameof(QuoteLine.Quantity), line => line.Quantity,
-                    (line, value) => line.Quantity = value), static value => value.ToString(CultureInfo.InvariantCulture),
+                QuoteLineBindings.Quantity, static value => value.ToString(CultureInfo.InvariantCulture),
                 text => TryParseQuantity(text, out int value) ? Accept(value) : Reject<int>("Use a whole quantity from 1 to 10,000.")),
             DataGridColumnBinding<QuoteLine>.Editable(
-                new UiWritableSourceProperty<QuoteLine, decimal>(nameof(QuoteLine.UnitPrice), line => line.UnitPrice,
-                    (line, value) => line.UnitPrice = value), static value => value.ToString("0.##", CultureInfo.InvariantCulture),
+                QuoteLineBindings.UnitPrice, static value => value.ToString("0.##", CultureInfo.InvariantCulture),
                 text => TryParsePrice(text, out decimal value) ? Accept(value) :
                     Reject<decimal>("Use a price from £0.00 to £1,000,000.00 with up to two decimal places.")),
             DataGridColumnBinding<QuoteLine>.ReadOnly(
-                new UiSourceProperty<QuoteLine, decimal>(nameof(QuoteLine.Amount), line => line.Amount), QuoteDraft.FormatAmount)
+                QuoteLineBindings.Amount, QuoteDraft.FormatAmount)
         ]);
     }
 

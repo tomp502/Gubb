@@ -3,12 +3,12 @@
   <h2 id="title">Edit contact</h2>
   <button id="appearance" type="button">Toggle compact design (F6)</button>
   <label id="name-label" for="name">Name</label>
-  <input id="name" type="text" maxlength="4096" bind-value="Name">
+  <input id="name" maxlength="4096" bind-value="Name">
   <label id="validation" class="validation" bind-text="ValidationError"></label>
   <label id="email-label" for="email">Email</label>
-  <input id="email" type="text" maxlength="4096" bind-value="Email">
+  <input id="email" maxlength="4096" bind-value="Email">
   <label id="telephone-label" for="telephone">Telephone</label>
-  <input id="telephone" type="text" maxlength="4096" bind-value="Telephone">
+  <input id="telephone" maxlength="4096" bind-value="Telephone">
   <button id="save" bind-command="SaveCommand" gubb-default="true">Save</button>
   <button id="cancel" bind-command="CancelCommand" gubb-cancel="true">Cancel</button>
 </div>

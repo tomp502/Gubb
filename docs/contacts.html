@@ -137,6 +137,9 @@
         bind-command="EditCommand"
         bind-command-parameter="SelectedContact"&gt;&lt;/button&gt;</code></pre>
 <p>The template in <a href="https://github.com/tomp502/Gubb/blob/main/samples/Contacts/ContactCard.html">ContactCard.html</a> lays out one contact row. <a href="https://github.com/tomp502/Gubb/blob/main/samples/Contacts/ContactsForm.cs">ContactsForm.cs</a> owns the collection, selected object, edit draft and command handlers. Edit receives <code>SelectedContact</code> as its command parameter. Remove and Move use the current selection in the model. Add, Remove and Move update the collection through their generated command bindings.</p>
+<h2>Access a control or bind a model</h2>
+<p><code>new ContactsControls(Instance)</code> gives the form typed access to the controls it loaded. For example, <code>controls.Appearance.Click</code> toggles the compact style. <code>Own(ContactsFormView.Bind(Instance, model))</code> connects the HTML bindings to the model for the lifetime of the form.</p>
+<p>The editor binds its three text fields to a draft. Try changing the second contact’s email address and choosing <strong>Cancel</strong>. Only Save copies a valid draft to the selected contact.</p>
 <h2>Keep command availability explicit</h2>
 <p><code>bind-enabled</code> sets the control’s <code>IsEnabled</code> property. The Edit command also declares <code>CanExecute</code>. These answer different questions: <code>IsEnabled</code> controls the button state shown by the form, while <code>CanExecute</code> controls whether that command may run. Binding one does not silently supply the other. The model derives both from the current selection so they agree in this sample.</p>
 <h2>Change the compact style</h2>

@@ -23,7 +23,9 @@ edit. **Discard** replaces that customer's draft with the saved quote.
 
 Compare the customer and grid bindings in [jobs-desk.html](jobs-desk.html)
 and [jobs-desk.xaml](jobs-desk.xaml). [QuoteDraft.cs](QuoteDraft.cs)
-defines the editable columns and totals. [JobsDeskView.cs](JobsDeskView.cs)
+defines the editable columns and totals. `QuoteLineBindings` is generated from
+the `QuoteLine` properties, so each column uses one typed definition for reading
+and writing instead of repeating its name and accessors. [JobsDeskView.cs](JobsDeskView.cs)
 attaches the generated bindings, validates the file and finds its customer by ID.
 Save and Open await the picker directly, then check that the originating window
 is still open before applying its result.

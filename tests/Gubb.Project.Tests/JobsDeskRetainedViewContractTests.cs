@@ -366,7 +366,7 @@ public sealed class JobsDeskRetainedViewContractTests
 
             Assert.That(grid.SelectCell(0, 1, beginEdit: true), Is.True);
             TextBox quantityEditor = grid.GetFocusCellEditor(0, 1)!;
-            quantityEditor.Text = "0";
+            quantityEditor.Text = "77777";
 
             customer.SelectedIndex = 1;
 
@@ -375,7 +375,7 @@ public sealed class JobsDeskRetainedViewContractTests
                 Assert.That(customer.SelectedIndex, Is.Zero);
                 Assert.That(grid.RowCount, Is.EqualTo(firstDraft.Lines.Count));
                 Assert.That(grid.GetCellText(0, 0), Is.EqualTo("Call-out"));
-                Assert.That(grid.TestingDraftText, Is.EqualTo("0"));
+                Assert.That(grid.TestingDraftText, Is.EqualTo("77777"));
                 Assert.That(grid.HasPendingEdit, Is.True);
                 Assert.That(firstDraft.Lines[0].Quantity, Is.EqualTo(2));
                 Assert.That(firstDraft.Total, Is.EqualTo(64.95m));
@@ -383,7 +383,7 @@ public sealed class JobsDeskRetainedViewContractTests
                 Assert.That(total.Text, Is.EqualTo("£64.95"));
             });
 
-            quantityEditor.Text = "3";
+            quantityEditor.Text = "7";
             customer.SelectedIndex = 1;
 
             Assert.Multiple(() =>
@@ -404,9 +404,9 @@ public sealed class JobsDeskRetainedViewContractTests
             customer.SelectedIndex = 0;
             Assert.Multiple(() =>
             {
-                Assert.That(grid.GetCellText(0, 1), Is.EqualTo("3"));
-                Assert.That(firstDraft.Total, Is.EqualTo(77.45m));
-                Assert.That(total.Text, Is.EqualTo("£77.45"));
+                Assert.That(grid.GetCellText(0, 1), Is.EqualTo("7"));
+                Assert.That(firstDraft.Total, Is.EqualTo(127.45m));
+                Assert.That(total.Text, Is.EqualTo("£127.45"));
             });
 
             customer.SelectedIndex = 1;
@@ -627,7 +627,14 @@ public sealed class JobsDeskRetainedViewContractTests
 
             price.Text = "12.50";
             Assert.That(grid.TryCommitEdit(), Is.True);
-            SetQuantity("7");
+            Assert.That(grid.SelectCell(0, 1, beginEdit: true), Is.True);
+            var quantity = grid.GetFocusCellEditor(0, 1)!;
+            quantity.Text = "77777";
+            Assert.That(grid.TryCommitEdit(), Is.False);
+            Assert.That(grid.TestingDraftText, Is.EqualTo("77777"));
+            Assert.That(drafts[0].Lines[0].Quantity, Is.EqualTo(2));
+            quantity.Text = "7";
+            Assert.That(grid.TryCommitEdit(), Is.True);
             Assert.That(grid.GetCellText(0, 3), Is.EqualTo("£87.50"));
             Assert.That(total.Text, Is.EqualTo("£127.45"));
 
