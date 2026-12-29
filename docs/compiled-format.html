@@ -168,7 +168,14 @@ dotnet tools/Gubb.Build/bin/Release/net10.0/Gubb.Build.dll compile-html `
 
       <section aria-labelledby="counter-load">
         <h2 id="counter-load">4. Load controls and resolve their styles</h2>
-        <p><code>UiForm</code> opens the embedded resource from the form's assembly using <code>Gubb.Counter.CounterForm.gubb</code>. <code>CompiledUiCodec.Read</code> checks the header, indices, node records and registered values. <code>CompiledUiLoader.PrepareHostedForRoot</code> creates the retained UI instance and its style sheet. <code>UiForm</code> attaches them to the window's root before calling <code>OnLoad</code>.</p>
+        <p><code>UiForm</code> opens the embedded resource from the form's assembly using <code>CounterForm.gubb</code>. <code>CompiledUiCodec.Read</code> checks the header, indices, node records and registered values. <code>CompiledUiLoader.PrepareHostedForRoot</code> creates the retained UI instance and its style sheet. <code>UiForm</code> attaches them to the window's root before calling <code>OnLoad</code>.</p>
+        <p>To prepare a separate tree in an application, declare <code>&lt;GubbForm Include="Forms/Customers.html" /&gt;</code> in the project. Use the exact embedded name in the managed entry assembly.</p>
+        <pre><code class="language-csharp">using var ui = CompiledUiLoader.Prepare("Forms/Customers.gubb");
+using var root = new UiRoot();
+root.SetStyleSheets([ui.StyleSheet]);
+root.AddChild(ui.Instance);</code></pre>
+        <p>Each call creates a new tree. Keep the <code>PreparedUi</code> alive while you use the tree and dispose it afterwards. For radio groups, create the root first and use <code>CompiledUiLoader.PrepareForRoot(root, "Forms/Customers.gubb")</code> before attaching it.</p>
+        <p>For a library or a test host, supply the assembly that embeds the form, for example <code>CompiledUiLoader.Prepare("CustomerCard.gubb", assembly: typeof(CustomerCard).Assembly)</code>. The loader reads the form and its embedded cards and templates from that assembly alone.</p>
         <p>The loader creates the Label and Button as ordinary Gubb controls. The authored CSS rules are resolved against those controls. The <code>.counter-increment</code> rule matches the Button's class, and its width participates in layout. The click handler is a C# delegate attached after loading. Delegates and the application's <code>_count</code> field are not stored in the <code>.gubb</code> resource.</p>
       </section>
 

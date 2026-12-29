@@ -132,11 +132,10 @@
 <p>The ZIP contains four packages. Use <code>Gubb.Windows</code> or <code>Gubb.Wayland</code> for the application. <code>Gubb.Build</code> lets you compile HTML explicitly. <code>Gubb.UiPilot</code> is for Windows test projects. Keep all four on the same version.</p>
 <p>Keep the platform package and version selected by the starter. Its build targets compile this project item:</p>
 <pre><code class="language-xml">&lt;ItemGroup&gt;
-  &lt;GubbForm Include="Form.html" OutputFile="Form.gubb"
-            ResourceName="GubbStarter.Form.gubb"
+  &lt;GubbForm Include="Form.html"
             ControlsClass="HelloGubb.StarterControls" /&gt;
 &lt;/ItemGroup&gt;</code></pre>
-<p><code>Include</code> names the input. The HTML links to CSS relative to the form file. <code>OutputFile</code> names the compiled file and <code>ResourceName</code> is the name passed to <code>UiForm</code>. If a form cannot load, compare that name with the constructor, including case. Change the input and rebuild to replace the embedded form.</p>
+<p><code>Include</code> names the input. The HTML links to CSS relative to the form file. The default embedded name is <code>Form.gubb</code>. A subfolder is part of the name, so <code>Forms/Customers.html</code> becomes <code>Forms/Customers.gubb</code>. Use forward slashes and match the case. <code>ResourceName</code> overrides this name. <code>OutputFile</code> changes only the file written during the build. See <a href="compiled-format.html#counter-load">loading an embedded form</a>. Change the input and rebuild to replace the embedded form.</p>
 <p>If restore cannot find the specified package version, check <code>dotnet nuget list source</code>. It should show the matching extracted <code>packages/</code> folder and NuGet.org. A package-only sample can pin a different version. Use packages and compiler tools from the same SDK kit. Do not mix a compiler from one version with a runtime from another.</p>
 
 <h2 id="source-heading">Build from a source checkout</h2>

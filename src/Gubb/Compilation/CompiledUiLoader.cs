@@ -341,10 +341,15 @@ public static partial class CompiledUiLoader
         IReadOnlyDictionary<string, EventHandler>? handlers = null, CompiledUiRegistry? registry = null)
     {
         ArgumentNullException.ThrowIfNull(owner);
+        ValidateRootOwner(owner, nameof(PrepareForRoot));
+        return PrepareCore(owner, description, handlers, registry, hostedFileBrowserFactory: null);
+    }
+
+    private static void ValidateRootOwner(UiRoot owner, string operationName)
+    {
         owner.VerifyOwnerThread();
         if (owner.OwnerThreadId.HasValue || owner.Parent is not null)
-            throw new InvalidOperationException("PrepareForRoot requires a live, unattached UiRoot.");
-        return PrepareCore(owner, description, handlers, registry, hostedFileBrowserFactory: null);
+            throw new InvalidOperationException($"{operationName} requires a live, unattached UiRoot.");
     }
 
     internal static PreparedUi PrepareHostedForRoot(UiRoot owner, CompiledUiDescription description,

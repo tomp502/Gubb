@@ -16,7 +16,11 @@ Click **Increment** twice. [Form.html](Form.html) starts at 0, but
 the first frame. You should see 7, then 8 and 9. Change the button
 caption in the HTML or its width in [Form.css](Form.css) and run again.
 
-The [project](Gubb.Starter.csproj) sets `ControlsClass` on `GubbForm`.
+The [project](Gubb.Starter.csproj) declares `Form.html` as a `GubbForm`.
+The build embeds `Form.gubb` by default. `StarterForm` passes that exact
+name to `UiForm`, which loads it from the assembly containing `StarterForm`.
+
+`ControlsClass` names the generated wrapper.
 Build once so Visual Studio can find `StarterControls`. Use **Go To
 Definition** on `controls.Increment` to see what the build generated
 from `id="increment"`. Keep the ID when changing the caption.

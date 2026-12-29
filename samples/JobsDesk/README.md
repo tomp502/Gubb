@@ -5,6 +5,10 @@ each customer's edits in memory until you close it. **Save quote** writes
 the current quote to a JSON file you choose. **Open quote** reads it back.
 The app starts with sample data each time.
 
+The HTML, XAML and Qt projects each embed `jobs-desk.gubb`. The shared
+`JobsDeskView` passes that name to `UiForm`, which opens the copy in the
+assembly containing the view.
+
 [![Jobs Desk quote with selected values and total](../../docs/assets/screenshots/61-jobs-desk.png)](../../docs/assets/screenshots/61-jobs-desk.png)
 
 From the repository root, use the .NET 10 SDK and make `glslc` available

@@ -138,7 +138,7 @@
 <section id="generated-controls" aria-labelledby="generated-controls-heading">
 <h2 id="generated-controls-heading">Generated controls and bindings are separate</h2>
 <p>The starter already sets <code>ControlsClass</code> on its <code>GubbForm</code> item. In another project, set it on the existing item using your own namespace and class name.</p>
-<pre><code class="language-xml">&lt;GubbForm Include="Form.html" OutputFile="Form.gubb" ResourceName="GubbStarter.Form.gubb"
+<pre><code class="language-xml">&lt;GubbForm Include="Form.html"
           ControlsClass="Gubb.Starter.StarterControls" /&gt;</code></pre>
 <p>The project build generates a typed property from each form ID. Construct the wrapper with the form’s <code>UiInstance</code>, then use properties such as <code>controls.Increment</code>. Each root control is looked up on first access and cached. This does not create model bindings.</p>
 <p>Generated bindings are a separate opt-in: the form must declare its binding model and the project item must name a <code>BindingClass</code>. Use them to transfer values between controls and a model. Keep ordinary events for actions such as Save, Reset and search submission. The wrapper does not cross a nested <code>UiInstance</code> boundary; find the nested instance first and look up its controls there. See <a href="binding.html">Binding</a> and <a href="reference.html#scopes-heading">IDs and partial scopes</a>.</p>

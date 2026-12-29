@@ -8,6 +8,57 @@ namespace Gubb.Compilation;
 
 public static partial class CompiledUiLoader
 {
+    /// <summary>Loads an embedded compiled UI resource and prepares a fresh, unattached tree.</summary>
+    /// <param name="resourceName">The exact, case-sensitive manifest resource name, such as <c>Forms/Customers.gubb</c>.</param>
+    /// <param name="handlers">Application callbacks keyed by the handler names in compiled event bindings.</param>
+    /// <param name="registry">The registrations used to resolve compiled controls, properties and styles; defaults to Gubb's built-in registry.</param>
+    /// <param name="assembly">The assembly containing the resource. Defaults to the managed entry assembly.</param>
+    /// <returns>The prepared tree, style sheet and owned instance container. Dispose it if the tree is discarded.</returns>
+    /// <exception cref="ArgumentException"><paramref name="resourceName"/> is null, empty or whitespace.</exception>
+    /// <exception cref="InvalidOperationException">No entry assembly is available and <paramref name="assembly"/> was not supplied, or the resource is missing from the selected assembly.</exception>
+    /// <exception cref="InvalidDataException">The compiled resource or one of its referenced resources is invalid, or a required handler is missing.</exception>
+    public static PreparedUi Prepare(string resourceName,
+        IReadOnlyDictionary<string, EventHandler>? handlers = null, CompiledUiRegistry? registry = null,
+        Assembly? assembly = null)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(resourceName);
+        assembly = ResolveResourceAssembly(assembly);
+        registry = registry?.ForEmbeddedView() ?? CompiledUiRegistry.CreateDefault();
+        CompiledUiDescription description = ReadView(assembly, resourceName, registry);
+        return Prepare(description, handlers, registry);
+    }
+
+    /// <summary>Loads an embedded compiled UI resource and prepares it for radio-button groups owned by <paramref name="owner"/>.</summary>
+    /// <param name="owner">A live, unattached root used to own compiled radio-button groups. The prepared tree remains unattached.</param>
+    /// <param name="resourceName">The exact, case-sensitive manifest resource name, such as <c>Forms/Customers.gubb</c>.</param>
+    /// <param name="handlers">Application callbacks keyed by the handler names in compiled event bindings.</param>
+    /// <param name="registry">The registrations used to resolve compiled controls, properties and styles; defaults to Gubb's built-in registry.</param>
+    /// <param name="assembly">The assembly containing the resource. Defaults to the managed entry assembly.</param>
+    /// <returns>The prepared tree and its reusable style sheet. This method does not attach the tree to <paramref name="owner"/>.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="owner"/> is null.</exception>
+    /// <exception cref="ArgumentException"><paramref name="resourceName"/> is null, empty or whitespace.</exception>
+    /// <exception cref="ObjectDisposedException"><paramref name="owner"/> has been disposed.</exception>
+    /// <exception cref="InvalidOperationException"><paramref name="owner"/> is attached, no entry assembly is available and <paramref name="assembly"/> was not supplied, or the resource is missing from the selected assembly.</exception>
+    /// <exception cref="InvalidDataException">The compiled resource or one of its referenced resources is invalid, or a required handler is missing.</exception>
+    public static PreparedUi PrepareForRoot(UiRoot owner, string resourceName,
+        IReadOnlyDictionary<string, EventHandler>? handlers = null, CompiledUiRegistry? registry = null,
+        Assembly? assembly = null)
+    {
+        ArgumentNullException.ThrowIfNull(owner);
+        ValidateRootOwner(owner, nameof(PrepareForRoot));
+        ArgumentException.ThrowIfNullOrWhiteSpace(resourceName);
+
+        assembly = ResolveResourceAssembly(assembly);
+        registry = registry?.ForEmbeddedView() ?? CompiledUiRegistry.CreateDefault();
+        CompiledUiDescription description = ReadView(assembly, resourceName, registry);
+        return PrepareCore(owner, description, handlers, registry, hostedFileBrowserFactory: null);
+    }
+
+    private static Assembly ResolveResourceAssembly(Assembly? assembly) =>
+        assembly ?? Assembly.GetEntryAssembly() ??
+        throw new InvalidOperationException(
+            "No managed entry assembly is available. Supply the assembly containing the compiled UI resource with assembly:.");
+
     /// <summary>Creates an embedded view using the resource and typed binding supplied by its generated helper.</summary>
     [EditorBrowsable(EditorBrowsableState.Never)]
     public static IUiEditBinding CreateIn<TModel>(UiElement parent, Assembly assembly, string resourceName,
