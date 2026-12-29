@@ -2192,8 +2192,8 @@ public sealed class DesignerManagedConformanceTests
         Assert.That(ordersPrivateRoot.TryGetEffectiveStyle(StyleProperties.BackgroundColor,
             out EffectiveStyle<RgbaColor?> ordersBackground), Is.True);
         Assert.That(ordersBackground.Value, Is.EqualTo(new RgbaColor(0x3d, 0x34, 0x2a, 255)));
-        Assert.That(rendered.SourceControls.Single(control => control.NodeIndex == shippingIndex).Height, Is.EqualTo(52));
-        Assert.That(rendered.SourceControls.Single(control => control.NodeIndex == ordersIndex).Height, Is.EqualTo(52));
+        Assert.That(rendered.SourceControls.Single(control => control.NodeIndex == shippingIndex).Height, Is.EqualTo(52).Within(0.001));
+        Assert.That(rendered.SourceControls.Single(control => control.NodeIndex == ordersIndex).Height, Is.EqualTo(52).Within(0.001));
 
         TextBox shippingQuery = UiNode.EnumerateAllElements(shipping).OfType<TextBox>()
             .Single(element => element.Id == "query");

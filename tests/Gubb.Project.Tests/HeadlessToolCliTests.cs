@@ -301,10 +301,16 @@ public sealed partial class HeadlessToolCliTests
 
         var fixture = CSharpSyntaxTree.ParseText("""
             using System.IO;
-            if (args.Length != 8 || args[1] != "--output" || args[3] != "--no-source-map" ||
-                args[4] != "--project-root" || args[6] != "--build-result") return 2;
+            string resultPath;
+            if (args.Length == 8 && args[1] == "--output" && args[3] == "--no-source-map" &&
+                args[4] == "--project-root" && args[6] == "--build-result")
+                resultPath = args[7];
+            else if (args.Length == 7 && args[1] == "--output" && args[3] == "--project-root" &&
+                args[5] == "--build-result")
+                resultPath = args[6];
+            else return 2;
             File.Copy(args[0], args[2]);
-            File.WriteAllText(args[7], File.ReadAllText(Path.ChangeExtension(args[0], ".result.json")));
+            File.WriteAllText(resultPath, File.ReadAllText(Path.ChangeExtension(args[0], ".result.json")));
             return 0;
             """);
         var compilation = CSharpCompilation.Create("ReportingFormCompiler", [fixture], TrustedPlatformReferences(),

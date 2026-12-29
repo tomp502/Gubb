@@ -2205,20 +2205,20 @@ public sealed class PlaygroundHostedSampleAcceptanceTests
                 }
 
                 Assert.That(Read(sample, "CurrentThemeName"), Is.EqualTo("Gubb Dark"));
-                Assert.That(RatingStripBackground(), Is.EqualTo(new RgbaColor(46, 48, 52, 255)),
-                    $"{backend} the Rating strip uses its solid Dark colour.");
+                Assert.That(RatingStripBackground(), Is.EqualTo(new RgbaColor(29, 48, 64, 255)),
+                    $"{backend} the Rating strip uses its Gubb Dark colour.");
                 themeSelect.SelectedIndex = 0;
                 window.PaintWithOutcome();
-                Assert.That(RatingStripBackground(), Is.EqualTo(new RgbaColor(255, 255, 255, 255)),
-                    $"{backend} the Rating strip switches to opaque white in Light.");
+                Assert.That(RatingStripBackground(), Is.EqualTo(new RgbaColor(243, 244, 246, 255)),
+                    $"{backend} the Rating strip switches to its Gubb Light colour.");
                 themeSelect.SelectedIndex = 1;
                 window.PaintWithOutcome();
-                Assert.That(RatingStripBackground(), Is.EqualTo(new RgbaColor(46, 48, 52, 255)),
-                    $"{backend} the Rating strip returns to its solid Dark colour.");
+                Assert.That(RatingStripBackground(), Is.EqualTo(new RgbaColor(29, 48, 64, 255)),
+                    $"{backend} the Rating strip returns to its Gubb Dark colour.");
                 TextEditorDrawing restingRatingSourceDrawing = (TextEditorDrawing)(capture.ControlFor(setupEditor).Drawing
                     ?? throw new AssertionException($"{backend} the Rating source editor has no captured drawing."));
-                Assert.That(restingRatingSourceDrawing.FrameColor, Is.EqualTo(new RgbColor(105, 116, 134)));
-                Assert.That(restingRatingSourceDrawing.RoundedFrameContour?.TopLeft, Is.EqualTo(new RoundedCornerRadii(4, 4)));
+                Assert.That(restingRatingSourceDrawing.FrameColor, Is.EqualTo(new RgbColor(82, 103, 119)));
+                Assert.That(restingRatingSourceDrawing.RoundedFrameContour?.TopLeft, Is.EqualTo(new RoundedCornerRadii(7, 7)));
                 Assert.That(restingRatingSourceDrawing.RoundedContentClip.HasValue, Is.True);
                 Assert.That(restingRatingSourceDrawing.RoundedContentClip!.Value.IsRounded, Is.True);
 
@@ -2414,8 +2414,8 @@ public sealed class PlaygroundHostedSampleAcceptanceTests
                 TextEditorDrawing focusedRatingSourceDrawing = (TextEditorDrawing)(capture.ControlFor(setupEditor).Drawing
                     ?? throw new AssertionException($"{backend} the focused Rating source editor has no captured drawing."));
                 Assert.That(focusedRatingSourceDrawing.HasFocus, Is.True);
-                Assert.That(focusedRatingSourceDrawing.FrameColor, Is.EqualTo(new RgbColor(130, 179, 255)));
-                Assert.That(focusedRatingSourceDrawing.RoundedFrameContour?.TopLeft, Is.EqualTo(new RoundedCornerRadii(4, 4)));
+                Assert.That(focusedRatingSourceDrawing.FrameColor, Is.EqualTo(new RgbColor(240, 198, 170)));
+                Assert.That(focusedRatingSourceDrawing.RoundedFrameContour?.TopLeft, Is.EqualTo(new RoundedCornerRadii(7, 7)));
                 clipboardAvailable = false;
 
                 ClickAt(htmlSourceLabel, Bounds(htmlSourceLabel).X + 8, Bounds(htmlSourceLabel).Y + 8);

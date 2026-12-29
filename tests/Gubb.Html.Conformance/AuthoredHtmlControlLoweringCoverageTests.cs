@@ -63,7 +63,8 @@ public sealed class AuthoredMenuLoweringCoverageTests
     }
 
     [TestCase("<gubb-menu-bar id=\"menu\"><li role=\"none\"><button id=\"head\">H</button><ul role=\"menu\"><li role=\"none\"><button role=\"menuitem\" gubb-command=\"bad key\">Run</button></li></ul></li></gubb-menu-bar>", "The root element must be div.")]
-    [TestCase("<div><section><gubb-menu-bar id=\"menu\"></gubb-menu-bar></section></div>", "single direct-child ul")]
+    [TestCase("<div><section><gubb-menu-bar id=\"menu\"></gubb-menu-bar></section></div>", "single direct-child gubb-menu-bar of the form root")]
+    [TestCase("<div><gubb-menu-bar id=\"menu\"><li role=\"none\"><button id=\"head\" role=\"menuitem\" aria-haspopup=\"menu\">H</button></li></gubb-menu-bar></div>", "one header button followed by one popup ul")]
     [TestCase("<div><gubb-menu-bar id=\"menu\"><li role=\"none\"><button id=\"head\" role=\"menuitem\">H</button><ul role=\"menu\"><li role=\"none\"><button role=\"menuitem\" gubb-command=\"bad key\">Run</button></li></ul></li></gubb-menu-bar></div>", "gubb-command must be")]
     [TestCase("<div><gubb-menu-bar id=\"menu\"><li role=\"none\"><button id=\"head\" role=\"menuitem\">H</button><ul role=\"menu\"><li role=\"none\"><button role=\"menuitem\" aria-haspopup=\"menu\">Sub</button><ul role=\"menu\"><li role=\"none\"><button role=\"menuitem\" aria-haspopup=\"menu\">Deep</button><ul role=\"menu\"><li role=\"none\"><button role=\"menuitem\" gubb-command=\"deep\">Run</button></li></ul></li></ul></li></ul></li></gubb-menu-bar></div>", "only one submenu level")]
     [TestCase("<div><gubb-menu-bar id=\"menu\"><li role=\"none\"><button id=\"head\" role=\"menuitem\">H</button><ul role=\"menu\"><li role=\"separator\">not empty</li><li role=\"none\"><button role=\"menuitem\" gubb-command=\"run\">Run</button></li></ul></li></gubb-menu-bar></div>", "separator li must be empty")]

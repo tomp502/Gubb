@@ -3475,7 +3475,7 @@ public sealed class StatusBarTransitionClockTests
             fixture.Window, expectedColour: null, expectedOuterWidth: 320);
         Assert.That(defaultLabel.Text, Is.EqualTo(text));
         Assert.That(CaptureToolTipLabelDrawing(fixture.Window, defaultLabel).Foreground,
-            Is.EqualTo(new RgbColor(24, 24, 24)), "The tooltip without owner styles keeps its fallback text colour.");
+            Is.EqualTo(new RgbaColor(24, 24, 24, 255)), "The tooltip without owner styles keeps its fallback text colour.");
         Assert.That(CaptureToolTipBackground(fixture.Window, defaultLabel, Stopwatch.GetTimestamp()).Colour,
             Is.EqualTo(new RgbaColor(255, 248, 220, 255)), "The tooltip without owner styles keeps its fallback background colour.");
 
