@@ -1,3 +1,6 @@
+extern alias JobsDeskQt;
+extern alias JobsDeskXaml;
+
 using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.Reflection;
@@ -3822,7 +3825,7 @@ public sealed partial class ShippingBillingBindingAcceptanceTests
                     Assert.That(owner.IsOwnerModalInputBlocked, Is.True);
                 });
 
-                ChooseSaveDestination(owner, savedPath);
+                ChooseSaveDestination(owner, directory.FullName, savedPath);
                 DrainPickerUntil(owner, () => status.Text == $"Saved {draft.Customer.Name} to {savedPath}.");
                 JobsDeskView.QuoteFile saved = JobsDeskView.ReadQuote(savedPath);
                 Assert.Multiple(() =>
@@ -3901,20 +3904,132 @@ public sealed partial class ShippingBillingBindingAcceptanceTests
             if (Directory.Exists(directory.FullName)) Directory.Delete(directory.FullName, recursive: true);
         }
 
-        void ChooseSaveDestination(UiWindow owner, string path)
+    }
+
+    [TestCase("HTML")]
+    [TestCase("Qt")]
+    [TestCase("XAML")]
+    public void JobsDesk_routes_save_and_reopen_a_corrected_quantity(string routeName)
+    {
+        DirectoryInfo directory = Directory.CreateTempSubdirectory("gubb-jobsdesk-roundtrip-");
+        string savedPath = Path.Combine(directory.FullName, "corrected-quote.json");
+        var route = CreateRoute(routeName);
+
+        try
+        {
+            RunActualForm(route.Form, owner =>
+            {
+                Assert.That(owner.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
+                UiInstance root = FormInstance(owner);
+                DataGrid grid = root.Find<DataGrid>(route.GridId)!;
+                Button save = root.Find<Button>(route.SaveId)!;
+                Button open = root.Find<Button>(route.OpenId)!;
+                Label total = root.Find<Label>(route.TotalId)!;
+                Label status = root.Find<Label>("status")!;
+
+                Assert.That(grid.SelectCell(0, 1, beginEdit: true), Is.True);
+                TextBox quantity = grid.GetFocusCellEditor(0, 1)!;
+                quantity.Text = "77777";
+                Assert.That(grid.TryCommitEdit(), Is.False);
+                Assert.That(grid.TestingDraftText, Is.EqualTo("77777"));
+                Assert.That(route.Quantity(), Is.EqualTo(2));
+
+                quantity.Text = "7";
+                Assert.That(owner.TryInvoke(save), Is.True);
+                ChooseSaveDestination(owner, directory.FullName, savedPath);
+                DrainPickerUntil(owner, () => status.Text.StartsWith("Saved ", StringComparison.Ordinal));
+                Assert.That(route.ReadSavedQuantity(savedPath), Is.EqualTo(7));
+
+                Assert.That(grid.SelectCell(0, 1, beginEdit: true), Is.True);
+                grid.GetFocusCellEditor(0, 1)!.Text = "3";
+                Assert.That(grid.TryCommitEdit(), Is.True);
+                Assert.That(route.Quantity(), Is.EqualTo(3));
+
+                Assert.That(owner.TryInvoke(open), Is.True);
+                OpenPickerPath(owner, directory.FullName, Path.GetFileName(savedPath));
+                DrainPickerUntil(owner, () => UiNode.EnumerateAllElements(owner.Content.Root)
+                    .OfType<Button>().Any(button => button.IsAttached && button.Caption == "Discard"));
+                Button discard = UiNode.EnumerateAllElements(owner.Content.Root).OfType<Button>()
+                    .Single(button => button.IsAttached && button.Caption == "Discard");
+                Assert.That(owner.TryInvoke(discard), Is.True);
+                DrainPickerUntil(owner, () => route.Quantity() == 7);
+
+                Assert.Multiple(() =>
+                {
+                    Assert.That(grid.GetCellText(0, 1), Is.EqualTo("7"));
+                    Assert.That(grid.GetCellText(0, 3), Is.EqualTo("£87.50"));
+                    Assert.That(total.Text, Is.EqualTo("£127.45"));
+                });
+
+                Close(owner);
+            });
+        }
+        finally
+        {
+            if (Directory.Exists(directory.FullName)) directory.Delete(recursive: true);
+        }
+
+        static (UiForm Form, string GridId, string SaveId, string OpenId, string TotalId,
+            Func<int> Quantity, Func<string, int> ReadSavedQuantity) CreateRoute(string name)
+        {
+            switch (name)
+            {
+                case "HTML":
+                {
+                    IReadOnlyList<QuoteDraft> drafts = QuoteDraft.CreateSamples();
+                    return (new JobsDeskView(drafts), "line-grid", "save-quote", "open-quote", "quote-total",
+                        () => drafts[0].Lines[0].Quantity,
+                        path => JobsDeskView.ReadQuote(path).Lines[0].Quantity);
+                }
+                case "Qt":
+                {
+                    var drafts = JobsDeskQt::Gubb.JobsDesk.QuoteDraft.CreateSamples();
+                    return (new JobsDeskQt::Gubb.JobsDesk.JobsDeskView(drafts), "line_grid", "save_quote", "open_quote", "quote_total",
+                        () => drafts[0].Lines[0].Quantity,
+                        path => JobsDeskQt::Gubb.JobsDesk.JobsDeskView.ReadQuote(path).Lines[0].Quantity);
+                }
+                case "XAML":
+                {
+                    var drafts = JobsDeskXaml::Gubb.JobsDesk.QuoteDraft.CreateSamples();
+                    return (new JobsDeskXaml::Gubb.JobsDesk.JobsDeskView(drafts), "line-grid", "save-quote", "open-quote", "quote-total",
+                        () => drafts[0].Lines[0].Quantity,
+                        path => JobsDeskXaml::Gubb.JobsDesk.JobsDeskView.ReadQuote(path).Lines[0].Quantity);
+                }
+                default:
+                    throw new ArgumentOutOfRangeException(nameof(name), name, "Unknown Jobs Desk route.");
+            }
+        }
+
+        void OpenPickerPath(UiWindow owner, string directoryPath, string fileName)
         {
             (UiWindow child, long revision) = GetCurrentPickerChild(owner);
             UiFileBrowser browser = UiNode.EnumerateAllElements(child.Content.Root).OfType<UiFileBrowser>().Single();
             DrainPickerUntil(child, () => browser.CurrentDirectory is not null && !browser.NavigationPending);
             TextBox location = PickerPart<TextBox>(owner, child, revision, "FilePickerLocation", null);
-            location.Text = directory.FullName;
+            location.Text = directoryPath;
             Assert.That(child.TryInvoke(PickerPart<Button>(owner, child, revision, "ButtonLabel", "Go")), Is.True);
-            DrainPickerUntil(child, () => browser.CurrentDirectory == directory.FullName && !browser.NavigationPending);
-            TextBox fileName = PickerPart<TextBox>(owner, child, revision, "FileName", null);
-            fileName.Text = Path.GetFileName(path);
-            Assert.That(child.TryInvoke(PickerPart<Button>(owner, child, revision, "ButtonLabel", "Save")), Is.True);
+            DrainPickerUntil(child, () => browser.CurrentDirectory == directoryPath && !browser.NavigationPending);
+            ListBox files = UiNode.EnumerateAllElements(child.Content.Root).OfType<ListBox>().Single();
+            DrainPickerUntil(child, () => files.Items.Any(item => item.Text == fileName));
+            ClickPickerRow(child, files, files.Items.Single(item => item.Text == fileName));
+            Assert.That(child.TryInvoke(PickerPart<Button>(owner, child, revision, "ButtonLabel", "Open")), Is.True);
             DrainPickerUntil(child, () => child.State == UiWindowState.Closed);
         }
+    }
+
+    private static void ChooseSaveDestination(UiWindow owner, string directoryPath, string path)
+    {
+        (UiWindow child, long revision) = GetCurrentPickerChild(owner);
+        UiFileBrowser browser = UiNode.EnumerateAllElements(child.Content.Root).OfType<UiFileBrowser>().Single();
+        DrainPickerUntil(child, () => browser.CurrentDirectory is not null && !browser.NavigationPending);
+        TextBox location = PickerPart<TextBox>(owner, child, revision, "FilePickerLocation", null);
+        location.Text = directoryPath;
+        Assert.That(child.TryInvoke(PickerPart<Button>(owner, child, revision, "ButtonLabel", "Go")), Is.True);
+        DrainPickerUntil(child, () => browser.CurrentDirectory == directoryPath && !browser.NavigationPending);
+        TextBox fileName = PickerPart<TextBox>(owner, child, revision, "FileName", null);
+        fileName.Text = Path.GetFileName(path);
+        Assert.That(child.TryInvoke(PickerPart<Button>(owner, child, revision, "ButtonLabel", "Save")), Is.True);
+        DrainPickerUntil(child, () => child.State == UiWindowState.Closed);
     }
 
     [Test]

@@ -55,6 +55,7 @@
     <Compile Include="../../JobsDesk/Program.cs" Link="Program.cs" Condition="'$(GubbUsePackages)' != 'true'" />
     <Compile Include="../../JobsDesk/JobsDeskView.cs" Link="JobsDeskView.cs" Condition="'$(GubbUsePackages)' != 'true'" />
     <Compile Include="../../JobsDesk/QuoteDraft.cs" Link="QuoteDraft.cs" Condition="'$(GubbUsePackages)' != 'true'" />
+    <Compile Include="../../JobsDesk/AssemblyInfo.cs" Link="AssemblyInfo.cs" Condition="'$(GubbUsePackages)' != 'true'" />
   </ItemGroup>
   <Import Project="../../Shared/Gubb.SourceForms.targets" Condition="'$(GubbUsePackages)' != 'true'" />
 </Project>

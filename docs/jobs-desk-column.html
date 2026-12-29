@@ -145,7 +145,8 @@ DataGridColumnBinding&lt;QuoteLine&gt;.ReadOnly(
 &lt;Column Header="Unit price" Width="118" /&gt;
 &lt;Column Header="Amount" Width="144" /&gt;
 &lt;Column Header="Potential saving" Width="182" /&gt;</code></pre>
-<p>Run the HTML project <code>samples/JobsDesk</code> and the XAML project <code>samples/XAMpLes/JobsDesk</code>.</p>
+<p>For the experimental Qt route, edit the <code>line_grid</code> <code>QTableWidget</code> in <code>samples/JobsDesk.Qt/jobs-desk.ui</code>. Keep the five headings in the same order and set <code>gubbColumn1Width</code> through <code>gubbColumn5Width</code> to <code>244</code>, <code>62</code>, <code>118</code>, <code>144</code> and <code>182</code>. Run it with <code>dotnet run --project samples/JobsDesk.Qt</code>.</p>
+<p>Run the HTML project <code>samples/JobsDesk</code> and the XAML project <code>samples/XAMpLes/JobsDesk</code>. The Qt project is <code>samples/JobsDesk.Qt/Gubb.JobsDesk.Qt.csproj</code>.</p>
 <h2>Keep save and total behaviour intact</h2>
 <p>Do not add a field to <code>QuoteFileLine</code>. The JSON still contains its top-level customer ID and each line’s description, quantity and unit price. Save and Open already preserve everything needed to recalculate the display.</p>
 <h2>Check the change</h2>
