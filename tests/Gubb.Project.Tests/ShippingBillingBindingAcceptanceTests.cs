@@ -3889,7 +3889,6 @@ public sealed partial class ShippingBillingBindingAcceptanceTests
         {
             if (Directory.Exists(directory.FullName)) Directory.Delete(directory.FullName, recursive: true);
         }
-
     }
 
     [TestCase("HTML")]
@@ -3897,9 +3896,9 @@ public sealed partial class ShippingBillingBindingAcceptanceTests
     [TestCase("XAML")]
     public void JobsDesk_routes_save_and_reopen_a_corrected_quantity(string routeName)
     {
+        var route = CreateRoute(routeName);
         DirectoryInfo directory = Directory.CreateTempSubdirectory("gubb-jobsdesk-roundtrip-");
         string savedPath = Path.Combine(directory.FullName, "corrected-quote.json");
-        var route = CreateRoute(routeName);
 
         try
         {
@@ -3925,6 +3924,12 @@ public sealed partial class ShippingBillingBindingAcceptanceTests
                 ChooseSaveDestination(owner, savedPath);
                 DrainPickerUntil(owner, () => status.Text.StartsWith("Saved ", StringComparison.Ordinal));
                 Assert.That(route.ReadSavedQuantity(savedPath), Is.EqualTo(7));
+                Assert.Multiple(() =>
+                {
+                    Assert.That(grid.GetCellText(0, 1), Is.EqualTo("7"));
+                    Assert.That(grid.GetCellText(0, 3), Is.EqualTo("£87.50"));
+                    Assert.That(total.Text, Is.EqualTo("£127.45"));
+                });
 
                 Assert.That(grid.SelectCell(0, 1, beginEdit: true), Is.True);
                 grid.GetFocusCellEditor(0, 1)!.Text = "3";
@@ -3938,7 +3943,7 @@ public sealed partial class ShippingBillingBindingAcceptanceTests
                 Button discard = UiNode.EnumerateAllElements(owner.Content.Root).OfType<Button>()
                     .Single(button => button.IsAttached && button.Caption == "Discard");
                 Assert.That(owner.TryInvoke(discard), Is.True);
-                DrainPickerUntil(owner, () => route.Quantity() == 7);
+                DrainPickerUntil(owner, () => status.Text.StartsWith("Opened ", StringComparison.Ordinal));
 
                 Assert.Multiple(() =>
                 {
@@ -3986,21 +3991,12 @@ public sealed partial class ShippingBillingBindingAcceptanceTests
                     throw new ArgumentOutOfRangeException(nameof(name), name, "Unknown Jobs Desk route.");
             }
         }
-
     }
 
     private static void ChooseSaveDestination(UiWindow owner, string path)
     {
-        string directoryPath = Path.GetDirectoryName(path)
-            ?? throw new ArgumentException("The save path must have a parent directory.", nameof(path));
+        (UiWindow child, long revision) = NavigatePickerToDirectory(owner, path);
         string selectedFileName = Path.GetFileName(path);
-        (UiWindow child, long revision) = GetCurrentPickerChild(owner);
-        UiFileBrowser browser = UiNode.EnumerateAllElements(child.Content.Root).OfType<UiFileBrowser>().Single();
-        DrainPickerUntil(child, () => browser.CurrentDirectory is not null && !browser.NavigationPending);
-        TextBox location = PickerPart<TextBox>(owner, child, revision, "FilePickerLocation", null);
-        location.Text = directoryPath;
-        Assert.That(child.TryInvoke(PickerPart<Button>(owner, child, revision, "ButtonLabel", "Go")), Is.True);
-        DrainPickerUntil(child, () => browser.CurrentDirectory == directoryPath && !browser.NavigationPending);
         TextBox fileName = PickerPart<TextBox>(owner, child, revision, "FileName", null);
         fileName.Text = selectedFileName;
         Assert.That(child.TryInvoke(PickerPart<Button>(owner, child, revision, "ButtonLabel", "Save")), Is.True);
@@ -4009,9 +4005,19 @@ public sealed partial class ShippingBillingBindingAcceptanceTests
 
     private static void OpenPickerPath(UiWindow owner, string path)
     {
-        string directoryPath = Path.GetDirectoryName(path)
-            ?? throw new ArgumentException("The open path must have a parent directory.", nameof(path));
+        (UiWindow child, long revision) = NavigatePickerToDirectory(owner, path);
         string fileName = Path.GetFileName(path);
+        ListBox files = UiNode.EnumerateAllElements(child.Content.Root).OfType<ListBox>().Single();
+        DrainPickerUntil(child, () => files.Items.Any(item => item.Text == fileName));
+        ClickPickerRow(child, files, files.Items.Single(item => item.Text == fileName));
+        Assert.That(child.TryInvoke(PickerPart<Button>(owner, child, revision, "ButtonLabel", "Open")), Is.True);
+        DrainPickerUntil(child, () => child.State == UiWindowState.Closed);
+    }
+
+    private static (UiWindow Child, long Revision) NavigatePickerToDirectory(UiWindow owner, string path)
+    {
+        string directoryPath = Path.GetDirectoryName(path)
+            ?? throw new ArgumentException("The picker path must have a parent directory.", nameof(path));
         (UiWindow child, long revision) = GetCurrentPickerChild(owner);
         UiFileBrowser browser = UiNode.EnumerateAllElements(child.Content.Root).OfType<UiFileBrowser>().Single();
         DrainPickerUntil(child, () => browser.CurrentDirectory is not null && !browser.NavigationPending);
@@ -4019,11 +4025,7 @@ public sealed partial class ShippingBillingBindingAcceptanceTests
         location.Text = directoryPath;
         Assert.That(child.TryInvoke(PickerPart<Button>(owner, child, revision, "ButtonLabel", "Go")), Is.True);
         DrainPickerUntil(child, () => browser.CurrentDirectory == directoryPath && !browser.NavigationPending);
-        ListBox files = UiNode.EnumerateAllElements(child.Content.Root).OfType<ListBox>().Single();
-        DrainPickerUntil(child, () => files.Items.Any(item => item.Text == fileName));
-        ClickPickerRow(child, files, files.Items.Single(item => item.Text == fileName));
-        Assert.That(child.TryInvoke(PickerPart<Button>(owner, child, revision, "ButtonLabel", "Open")), Is.True);
-        DrainPickerUntil(child, () => child.State == UiWindowState.Closed);
+        return (child, revision);
     }
 
     [Test]
