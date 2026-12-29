@@ -3,11 +3,15 @@ using Gubb.UiPilot;
 
 internal static class SampleActionsCase
 {
-    internal static async Task RunQuoteAsync(GubbTestApp app, CancellationToken token)
+    internal static async Task RunQuoteAsync(GubbTestApp app, string executable, CancellationToken token)
     {
         GubbTestWindow window = app.MainWindow;
         GubbTestElement quantity = window.ById("quantity");
-        GubbTestElement giftWrap = window.ById("gift-wrap");
+        string giftWrapId = string.Equals(Path.GetFileNameWithoutExtension(executable),
+            "Gubb.QuoteForm.Qt", StringComparison.OrdinalIgnoreCase)
+            ? "giftWrap"
+            : "gift-wrap";
+        GubbTestElement giftWrap = window.ById(giftWrapId);
         GubbTestElement total = window.ById("total");
         GubbTestElement validation = window.ById("validation");
         GubbTestElement reset = window.ById("reset");
@@ -34,6 +38,13 @@ internal static class SampleActionsCase
         await total.ExpectTextAsync(string.Empty, token);
         GubbTestTextState invalidQuantity = await quantity.ReadTextStateAsync(token);
         Require(invalidQuantity.Text == "2x", "The quote quantity did not retain its invalid draft.");
+
+        await window.PressChordAsync(GubbTestChord.ControlA, token);
+        await window.PressAsync(GubbTestKey.Backspace, token);
+        await validation.ExpectTextAsync("Enter a whole quantity from 1 to 99.", token);
+        await total.ExpectTextAsync(string.Empty, token);
+        GubbTestTextState emptyQuantity = await quantity.ReadTextStateAsync(token);
+        Require(emptyQuantity.Text == string.Empty, "The quote quantity did not retain its empty draft.");
 
         await reset.ClickAsync(token);
         GubbTestTextState resetQuantity = await quantity.ReadTextStateAsync(token);
@@ -63,8 +74,10 @@ internal static class SampleActionsCase
             await RunViewportEditorAsync(window, token);
 
         await SearchAsync(window, "shipping-search", 1, "Shipping search submitted.", token);
+        await RequireSearchQueryAsync(window, "shipping-search", "7", token);
         await window.PressAsync(GubbTestKey.Tab, token);
         await SearchAsync(window, "orders-search", 2, "Order search submitted.", token);
+        await RequireSearchQueryAsync(window, "shipping-search", "7", token);
 
         await window.ById("indicator").ClickAsync(token);
         await window.ById("indicator-state").ExpectTextAsync("Indicator is off", token);
@@ -512,6 +525,17 @@ internal static class SampleActionsCase
         await window.PressAsync(GubbTestKey.Tab, token);
         await window.PressAsync(GubbTestKey.Enter, token);
         await window.ById("result").ExpectTextAsync($"Next {resultPrefix} result", token);
+    }
+
+    private static async Task RequireSearchQueryAsync(GubbTestWindow window, string componentId,
+        string expected, CancellationToken token)
+    {
+        IReadOnlyList<GubbTestInspectionElement> component = await window.InspectAsync(componentId, token);
+        GubbTestInspectionElement query = component.Single(element =>
+            element.Id == "query" && element.Kind == "TextBox" && element.Visible && element.Enabled);
+        GubbTestTextState state = await window.Target(query).ReadTextStateAsync(token);
+        Require(state.Text == expected,
+            $"The {componentId} SearchField query was '{state.Text}' after the independent search; expected '{expected}'.");
     }
 
     internal static async Task RunPaintAsync(GubbTestApp app, CancellationToken token)

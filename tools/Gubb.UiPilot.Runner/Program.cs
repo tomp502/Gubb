@@ -144,7 +144,7 @@ var cases = new Dictionary<string, Func<GubbTestApp, CancellationToken, Task>>(S
     ["shipping-billing-keyboard"] = ShippingBillingKeyboardCase.RunAsync,
     ["shipping-billing-orders"] = ShippingBillingKeyboardCase.RunOrdersAsync,
     ["shipping-billing-replace"] = ShippingBillingKeyboardCase.RunReplacementAsync,
-    ["quote-actions"] = SampleActionsCase.RunQuoteAsync,
+    ["quote-actions"] = (app, token) => SampleActionsCase.RunQuoteAsync(app, runnerArguments[2], token),
     ["places-rename"] = (app, token) => PlacesRenameCase.RunAsync(app, token, placesScreenshotPath),
     ["controls-periods"] = IndependentControlPeriodsCase.RunAsync,
     ["image-fit"] = ImageFitCase.RunAsync,
