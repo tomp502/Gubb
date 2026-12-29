@@ -73,8 +73,8 @@ internal static partial class SliderSampleModelBindings { }
 internal sealed partial class SliderSampleModel
 {
     [Notify]
-    internal partial int Value { get; set; } = 50;
+    public partial int Value { get; set; } = 50;
 
     [DependsOn(nameof(Value))]
-    internal string Description => $"Value: {Value}";
+    public string Description => $"Value: {Value}";
 }

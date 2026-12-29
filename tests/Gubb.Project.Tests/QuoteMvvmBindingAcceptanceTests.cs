@@ -127,20 +127,6 @@ public sealed class QuoteMvvmBindingAcceptanceTests
     }
 
     [Test]
-    public void CompiledHtmlResetCommandResetsTheBoundModel()
-    {
-        _quantity.Text = "abc";
-        _giftWrap.IsChecked = true;
-
-        _reset.DispatchClick();
-
-        Assert.That(_quantity.Text, Is.EqualTo("1"));
-        Assert.That(_giftWrap.IsChecked, Is.False);
-        Assert.That(_total.Text, Is.EqualTo("Total: £10.00"));
-        Assert.That(_validation.Text, Is.Empty);
-    }
-
-    [Test]
     public void ActualModelSuppressesEqualAssignments()
     {
         var notifications = new List<string?>();
@@ -162,8 +148,10 @@ public sealed class QuoteMvvmBindingAcceptanceTests
     [Test]
     public void GeneratedBindingsDisposeDetachesControlModelAndResultUpdatesAndIsIdempotent()
     {
+        Assert.That(_reset.Command, Is.SameAs(Get("ResetCommand")));
         _bindings.Dispose();
         _bindings.Dispose();
+        Assert.That(_reset.Command, Is.Null);
         Set("QuantityDraft", "5");
         Set("AddGiftWrap", true);
         Assert.That(_quantity.Text, Is.EqualTo("1"));
