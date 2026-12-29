@@ -100,6 +100,11 @@ internal static class RetainedTabCommandCase
         ExpectText(await editor.ReadTextStateAsync(token), DraggedText, DraggedText.Length,
             DraggedText.Length, 0,
             "successful linked drag");
+        await editor.ExpectFocusedAsync(token);
+        await editor.TypeTextAsync("x", token);
+        ExpectText(await editor.ReadTextStateAsync(token), DraggedText + "x", DraggedText.Length + 1,
+            DraggedText.Length + 1, 0,
+            "typing after successful linked drag");
     }
 
     private static void RequireTabs(GubbTestTabState state, int? selectedIndex,

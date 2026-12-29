@@ -8,6 +8,14 @@ using Gubb.Ui;
 
 namespace Gubb.Controls;
 
+internal readonly record struct GeneratedButtonState(UiElement? InputOwner, bool ExcludesFormAndMenuActions,
+    bool IsTabTraversalCandidate);
+
+internal interface IGeneratedButtonParent
+{
+    bool TryGetGeneratedButtonState(Button button, out GeneratedButtonState state);
+}
+
 /// <summary>A control that invokes its click notification when an accepted activation completes.</summary>
 /// <remarks>The default caption is <c>Button</c>. The control's appearance is resolved through Gubb styles.</remarks>
 public class Button : Control
@@ -446,7 +454,7 @@ public class Button : Control
     internal bool IsKeyboardFocusCandidate => CollectionOwner is not { } owner ||
         owner.ResolveOwnedButtonLogicalFocusTarget(this) is null || owner.CanFocusOwnedButton(this);
     internal override bool IsTabTraversalCandidate => base.IsTabTraversalCandidate &&
-        (!TabView.TryGetOwnedHeaderIndex(this, out TabView tabs, out int index) || tabs.IsTabTraversalCandidate(index));
+        (!TryGetGeneratedButtonState(out GeneratedButtonState state) || state.IsTabTraversalCandidate);
     internal override bool TryGetOwnedPartInputEnabled(Control part, ControlCoordinator root, out bool enabled)
     {
         enabled = false;
@@ -458,21 +466,26 @@ public class Button : Control
         owner.ResolveOwnedButtonLogicalFocusTarget(this) is not null
             ? owner.ResolveOwnedButtonTabTarget(this)
             : this;
-    internal bool IsOrdinaryFormActionCandidate => IsCollectionPartActivatable && IsNotTabViewHeader &&
+    internal bool IsOrdinaryFormActionCandidate => IsCollectionPartActivatable && AllowsFormAndMenuActions &&
         (CollectionOwner is not { } owner || !owner.OwnsInputPart(this) || owner.IsOwnedButtonFormDefaultCandidate(this));
-    internal bool IsMenuBarHeaderCandidate => IsNotTabViewHeader &&
+    internal bool IsMenuBarHeaderCandidate => AllowsFormAndMenuActions &&
         Parent is not ToolBar { IsOverflowEnabled: true } &&
         (CollectionOwner is not { } owner || !owner.OwnsInputPart(this) || owner.IsOwnedButtonMenuBarHeaderCandidate(this));
-    private bool IsNotTabViewHeader => !TabView.TryGetOwnedHeaderIndex(this, out _, out _);
+    private bool AllowsFormAndMenuActions => !TryGetGeneratedButtonState(out GeneratedButtonState state) || !state.ExcludesFormAndMenuActions;
 
     internal bool IsCollectionPartActivatable => CollectionOwner is not { } owner ||
         owner.ResolveOwnedButtonLogicalFocusTarget(this) is null || owner.IsOwnedButtonSemanticallyActivatable(this);
     internal override bool IsCollectionActivationAllowed => IsCollectionPartActivatable;
 
-    internal override bool HasGeneratedTabChromeArtwork =>
-        (Parent?.HasClass("gubb-tab-header-row") == true &&
-         (HasClass("tab-header") || HasClass("tab-close-button"))) ||
-        (Parent?.HasClass("gubb-tab-header-strip") == true && HasClass("gubb-tab-overflow-button"));
+    internal override bool HasGeneratedTabChromeArtwork => TryGetGeneratedButtonState(out _);
+
+    private bool TryGetGeneratedButtonState(out GeneratedButtonState state)
+    {
+        if (Parent is IGeneratedButtonParent generatedParent &&
+            generatedParent.TryGetGeneratedButtonState(this, out state)) return true;
+        state = default;
+        return false;
+    }
 
     internal override bool? EnabledSelectorState => IsEnabledForSelector;
     internal override bool IsEnabledForSelector
@@ -801,13 +814,8 @@ public class Button : Control
     internal override bool HandleFocusedKey(ControlCoordinator root, Control focusedPart, EditorKey key, bool repeat,
         bool shift, bool control, bool alt, bool super, bool shortcut)
     {
-        if (CollectionOwner is { } owner && owner.OwnsInputPart(this))
-            return owner.HandleFocusedKey(root, this, key, repeat, shift, control, alt, super, shortcut);
-        if (TabView.TryGetHeaderGestureOwner(this, out TabView tabs))
-            return tabs.HandleFocusedKey(root, this, key, repeat, shift, control, alt, super, shortcut);
-        if (Parent is ToolBar toolbar && toolbar.OwnsDirectButton(this))
-            return toolbar.HandleFocusedKey(root, this, key, repeat, shift, control, alt, super, shortcut);
-        return false;
+        return GetOwnedButtonPressOwner() is { } owner &&
+            owner.HandleFocusedKey(root, this, key, repeat, shift, control, alt, super, shortcut);
     }
 
     internal override object? CaptureInputPressAdmission(ControlCoordinator root, bool pointer, double? x, double? y,
@@ -827,7 +835,7 @@ public class Button : Control
         CollectionOwner is { } collectionOwner && collectionOwner.OwnsInputPart(this)
             ? collectionOwner
             : Parent is ToolBar toolbar && toolbar.OwnsDirectButton(this) ? toolbar
-            : TabView.TryGetHeaderGestureOwner(this, out TabView tabs) ? tabs : null;
+            : TryGetGeneratedButtonState(out GeneratedButtonState state) ? state.InputOwner : null;
 
     internal override UiElement? ResolveTabTraversalGroupOwner() =>
         Parent is ToolBar toolbar && toolbar.OwnsDirectButton(this) ? toolbar : null;

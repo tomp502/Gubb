@@ -50,6 +50,20 @@ internal static class TabsThemesCase
         state = await tabs.ReadTabStateAsync(token);
         RequireTabs(state, 0);
         await RequireTextAsync(firstField, EditedValue, token);
+
+        GubbTestTabView actionableTabs = tabs.AsTabView();
+        GubbTestTabActionSnapshot actionState = await actionableTabs.ReadStateAsync(token);
+        await actionableTabs.SelectAsync(actionableTabs.PageAt(actionState, 0), token);
+        await RequireSelectedHeaderAsync(actionableTabs, 0, token);
+
+        for (int selectedIndex = 1; selectedIndex < PageTitles.Length; selectedIndex++)
+        {
+            await window.PressAsync(GubbTestKey.Right, token);
+            await RequireSelectedHeaderAsync(actionableTabs, selectedIndex, token);
+        }
+
+        await window.PressAsync(GubbTestKey.Left, token);
+        await RequireSelectedHeaderAsync(actionableTabs, PageTitles.Length - 2, token);
     }
 
     internal static async Task<GubbTestReceipt> RunCloseAsync(string executable, CancellationToken token)
@@ -183,5 +197,17 @@ internal static class TabsThemesCase
     {
         if (state.SelectedIndex != selectedIndex || !state.Pages.Select(page => page.Title).SequenceEqual(PageTitles))
             throw new InvalidOperationException($"Expected {PageTitles.Length} Tabs pages with selected index {selectedIndex} in fixture order.");
+    }
+
+    private static async Task RequireSelectedHeaderAsync(GubbTestTabView tabs, int selectedIndex, CancellationToken token)
+    {
+        GubbTestTabActionSnapshot state = await tabs.ReadStateAsync(token);
+        if (state.SelectedIndex != selectedIndex)
+            throw new InvalidOperationException($"Expected tab {selectedIndex}, observed {state.SelectedIndex}.");
+
+        GubbTestTabActionPage page = state.Pages[selectedIndex];
+        if (page.Title != PageTitles[selectedIndex] || !page.HeaderActionable)
+            throw new InvalidOperationException(
+                $"Expected a visible, actionable '{PageTitles[selectedIndex]}' header, observed '{page.Title}' with HeaderActionable={page.HeaderActionable}.");
     }
 }

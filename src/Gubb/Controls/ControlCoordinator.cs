@@ -533,10 +533,6 @@ internal sealed class ControlCoordinator : IDisposable
         _keyboardFocused == keyboardFocused && _inputRevision == inputRevision &&
         (int)_inputOwner == inputOwner && _interactionGeneration == interactionGeneration;
 
-    internal bool IsCurrentFocusOwnerBaseline(long focusRevision, bool keyboardFocused, long inputRevision,
-        int inputOwner, long interactionGeneration) => _keyboardFocusRevision == focusRevision &&
-        _keyboardFocused == keyboardFocused && _inputRevision == inputRevision && (int)_inputOwner == inputOwner &&
-        _interactionGeneration == interactionGeneration;
     internal void BindDragDrop(UiDragDrop service)
     {
         VerifyOwnerThread(); ArgumentNullException.ThrowIfNull(service);
@@ -7361,7 +7357,11 @@ internal sealed class ControlCoordinator : IDisposable
         _dragDrop?.DrainPending();
     }
 
-    private bool IsTabPageMutationInProgress() => _elements.OfType<TabView>().Any(owner => owner.IsPageMutationInProgress);
+    private bool IsTabPageMutationInProgress()
+    {
+        IEnumerable<UiElement> elements = GetRootMembershipIndex()?.Elements ?? UiNode.EnumerateAllElements(_root);
+        return elements.OfType<TabView>().Any(owner => owner.IsPageMutationInProgress);
+    }
 
     private void UpdateBlockLayout(LogicalBounds viewport)
         => UpdateBlockLayout(viewport, forceLayout: false);

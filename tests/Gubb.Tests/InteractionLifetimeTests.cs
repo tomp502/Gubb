@@ -853,8 +853,30 @@ public sealed class InteractionLifetimeTests
         var sourceKept = new UiElement();
         var transferPage = new UiElement();
         var destinationPage = new UiElement();
-        var source = new TabView([("Keep", sourceKept), ("Transfer", transferPage)]) { AllowReordering = false };
-        var destination = new TabView([("Destination", destinationPage)]);
+        var source = new TabView([("Keep", sourceKept), ("Transfer", transferPage)])
+        {
+            AllowReordering = false,
+            ShowCloseButtons = true
+        };
+        var destination = new TabView([("Destination", destinationPage)]) { ShowCloseButtons = true };
+        Button transferredHeader = source.Headers[1];
+        Button transferredCloseButton = source.HeaderRow.InternalChildren.OfType<Button>().Single(candidate =>
+            TabView.TryGetCloseButtonOwner(candidate, out TabView owner, out int index) &&
+            ReferenceEquals(owner, source) && index == 1);
+        var ordinaryRow = new UiElement();
+        ordinaryRow.AddClass("gubb-tab-header-row");
+        ordinaryRow.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        ordinaryRow.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(160));
+        ordinaryRow.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(40));
+        var ordinaryButton = new Button("Ordinary") { IsTabStop = true };
+        ordinaryButton.AddClass("tab-header");
+        ordinaryButton.AddClass("tab-selected");
+        ordinaryRow.AddChild(ordinaryButton);
+        ordinaryButton.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        ordinaryButton.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(120));
+        ordinaryButton.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(32));
+        int ordinaryButtonClicks = 0;
+        ordinaryButton.Click += (_, _) => ordinaryButtonClicks++;
         int sourceSelectionChanges = 0;
         int destinationSelectionChanges = 0;
         TabViewSelectionChangedEventArgs? lastDestinationSelection = null;
@@ -872,6 +894,7 @@ public sealed class InteractionLifetimeTests
         source.SelectedIndex = 1;
         root.AddChild(source);
         root.AddChild(destination);
+        root.AddChild(ordinaryRow);
         using var coordinator = new ControlCoordinator(root, () => { }, prepareInline: MeasureInline, measureText: MeasureText);
         LogicalBounds viewport = new(0, 0, 300, 400);
         coordinator.Update(viewport);
@@ -894,6 +917,32 @@ public sealed class InteractionLifetimeTests
         Assert.That(destination.GetPage(1), Is.SameAs(transferPage));
         Assert.That(destination.SelectedPage, Is.SameAs(transferPage));
         Assert.That(transferPage.IsDisposed, Is.False);
+        Assert.That(destination.Headers[1], Is.SameAs(transferredHeader));
+        Assert.That(transferredHeader.HasGeneratedTabChromeArtwork, Is.True);
+        Assert.That(transferredCloseButton.HasGeneratedTabChromeArtwork, Is.True);
+        Assert.That(transferredHeader.IsTabTraversalCandidate, Is.True);
+        Assert.That(destination.Headers[0].IsTabTraversalCandidate, Is.False);
+        Assert.That(transferredCloseButton.IsTabStop, Is.True);
+        Assert.That(destination.Headers[1].IsOrdinaryFormActionCandidate, Is.False);
+        Assert.That(destination.Headers[1].IsMenuBarHeaderCandidate, Is.False);
+        Assert.That(ordinaryButton.HasGeneratedTabChromeArtwork, Is.False);
+        Assert.That(ordinaryButton.IsOrdinaryFormActionCandidate, Is.True);
+        Assert.That(ordinaryButton.IsMenuBarHeaderCandidate, Is.True);
+
+        coordinator.SetKeyboardFocus(true);
+        Assert.That(coordinator.SetKeyboardTarget(transferredHeader), Is.True);
+        Assert.That(coordinator.HandleFocusedKey(EditorKey.Left, repeat: false, shift: false, control: false,
+            alt: false, super: false, shortcut: false), Is.True);
+        coordinator.Update(viewport);
+        Assert.That(destination.SelectedPage, Is.SameAs(destinationPage));
+        Assert.That(destination.Headers[0].IsTabTraversalCandidate, Is.True);
+        Assert.That(transferredHeader.IsTabTraversalCandidate, Is.False);
+
+        Assert.That(coordinator.HandleFocusedKey(EditorKey.Right, repeat: false, shift: false, control: false,
+            alt: false, super: false, shortcut: false), Is.True);
+        coordinator.Update(viewport);
+        Assert.That(destination.SelectedPage, Is.SameAs(transferPage));
+        Assert.That(coordinator.CaptureKeyboardFocus().Control, Is.SameAs(transferredHeader));
 
         destination.SelectedIndex = 0;
         coordinator.Update(viewport);
@@ -914,6 +963,33 @@ public sealed class InteractionLifetimeTests
         Assert.That(lastDestinationSelection.NewPage, Is.SameAs(transferPage));
         Assert.That(sourceSelectionChanges, Is.EqualTo(sourceChangesBeforeHeaderClick));
         Assert.That(source.SelectedPage, Is.SameAs(sourceKept));
+
+        int closeRequests = 0;
+        TabPageCloseRequestedEventArgs? closeRequest = null;
+        destination.PageCloseRequested += (_, args) =>
+        {
+            closeRequests++;
+            closeRequest = args;
+        };
+        source.PageCloseRequested += (_, _) => Assert.Fail("A moved close button must use its current owner.");
+        Assert.That(coordinator.TryGetDisplayPlacement(ordinaryButton, out LogicalBounds ordinaryBounds, out _), Is.True);
+        (double ordinaryX, double ordinaryY) = (ordinaryBounds.X + ordinaryBounds.Width / 2,
+            ordinaryBounds.Y + ordinaryBounds.Height / 2);
+        Assert.That(coordinator.PointerPressed(ordinaryX, ordinaryY), Is.True);
+        coordinator.PointerReleased(ordinaryX, ordinaryY);
+        coordinator.Update(viewport);
+        Assert.That(ordinaryButtonClicks, Is.EqualTo(1));
+
+        Assert.That(coordinator.TryGetDisplayPlacement(transferredCloseButton, out LogicalBounds closeBounds, out _), Is.True);
+        Assert.That(coordinator.PointerPressed(closeBounds.X + closeBounds.Width / 2,
+            closeBounds.Y + closeBounds.Height / 2), Is.True);
+        coordinator.PointerReleased(closeBounds.X + closeBounds.Width / 2,
+            closeBounds.Y + closeBounds.Height / 2);
+        Assert.That(closeRequests, Is.EqualTo(1));
+        Assert.That(closeRequest, Is.Not.Null);
+        Assert.That(closeRequest!.Page, Is.SameAs(transferPage));
+        Assert.That(closeRequest.PageIndex, Is.EqualTo(1));
+        Assert.That(destination.GetPage(1), Is.SameAs(transferPage));
     }
 
     [Test]
@@ -1107,16 +1183,26 @@ public sealed class InteractionLifetimeTests
         Assert.That(transferPage.IsDisposed, Is.False);
     }
 
-    [TestCase(false)]
-    [TestCase(true)]
-    public void Linked_tab_transfer_cue_removal_callback_cannot_reuse_retired_release(bool beginSuccessorDrag)
+    public enum CueRemovalAction
+    {
+        DisposeLink,
+        BeginSuccessorDrag,
+        EnableDestinationReordering,
+        ShrinkHostClip
+    }
+
+    [TestCase(CueRemovalAction.DisposeLink)]
+    [TestCase(CueRemovalAction.BeginSuccessorDrag)]
+    [TestCase(CueRemovalAction.EnableDestinationReordering)]
+    [TestCase(CueRemovalAction.ShrinkHostClip)]
+    public void Linked_tab_transfer_cue_removal_callback_cannot_reuse_retired_release(CueRemovalAction action)
     {
         using var root = new UiRoot();
         var sourceKept = new UiElement();
         var transferPage = new UiElement();
         var destinationPage = new UiElement();
         var source = new TabView([("Keep", sourceKept), ("Transfer", transferPage)]) { AllowReordering = false };
-        var destination = new TabView([("Destination", destinationPage)]);
+        var destination = new TabView([("Destination", destinationPage)]) { AllowReordering = false };
         foreach (TabView tabs in new[] { source, destination })
         {
             tabs.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(260));
@@ -1129,23 +1215,38 @@ public sealed class InteractionLifetimeTests
         ControlCoordinator coordinator = null!;
         TabViewDockLink? link = null;
         bool armed = false;
-        bool callbackHandled = false;
         bool observedCueRemoval = false;
         bool successorPressStarted = false;
         int captureReleases = 0;
+        int destinationSelectionChanges = 0;
+        destination.SelectionChanged += (_, _) => destinationSelectionChanges++;
         const double width = 300, height = 400;
         coordinator = new ControlCoordinator(root, static () => { }, prepareInline: MeasureInline, measureText: MeasureText,
             releaseContentPointerCapture: () => captureReleases++,
             classifiedChanged: (node, kind) =>
             {
-                if (!armed || callbackHandled || !ReferenceEquals(node, source) || kind != UiChangeKind.Paint) return;
+                if (!armed || observedCueRemoval || !ReferenceEquals(node, source) || kind != UiChangeKind.Paint) return;
                 using ControlFrame current = coordinator.Capture();
                 if (HasTabTransferCue(current)) return;
-                callbackHandled = true;
                 observedCueRemoval = true;
-                if (!beginSuccessorDrag)
+                if (action == CueRemovalAction.EnableDestinationReordering)
+                {
+                    destination.AllowReordering = true;
+                    return;
+                }
+
+                if (action == CueRemovalAction.DisposeLink)
                 {
                     link!.Dispose();
+                    return;
+                }
+
+                if (action == CueRemovalAction.ShrinkHostClip)
+                {
+                    Assert.That(coordinator.TryGetDisplayPlacement(destination.Headers[0],
+                        out LogicalBounds currentDestinationBounds, out _), Is.True);
+                    double clippedHeight = currentDestinationBounds.Y + currentDestinationBounds.Height / 4;
+                    coordinator.Update(new LogicalBounds(0, 0, width, clippedHeight));
                     return;
                 }
 
@@ -1164,11 +1265,14 @@ public sealed class InteractionLifetimeTests
             coordinator.Update(new LogicalBounds(0, 0, width, height));
             link = TabView.CreateDockLink(source, destination, coordinator, root);
             Assert.That(coordinator.TryGetDisplayPlacement(source.Headers[1], out LogicalBounds sourceBounds, out _), Is.True);
-            Assert.That(coordinator.TryGetDisplayPlacement(destination.Headers[0], out LogicalBounds destinationBounds, out _), Is.True);
+            Assert.That(coordinator.TryGetDisplayPlacement(destination.Headers[0], out LogicalBounds destinationBounds,
+                out LogicalBounds destinationClip), Is.True);
             double sourceX = sourceBounds.X + sourceBounds.Width / 2;
             double sourceY = sourceBounds.Y + sourceBounds.Height / 2;
             double destinationX = destinationBounds.X + destinationBounds.Width / 2;
             double destinationY = destinationBounds.Y + destinationBounds.Height / 2;
+            Assert.That(destinationClip.Contains(destinationX, destinationY), Is.True);
+            Assert.That(destinationBounds.Contains(destinationX, destinationY), Is.True);
 
             Assert.That(coordinator.PointerPressed(sourceX, sourceY), Is.True);
             coordinator.PointerMoved(destinationX, destinationY);
@@ -1177,17 +1281,32 @@ public sealed class InteractionLifetimeTests
             armed = true;
             coordinator.PointerReleased(destinationX, destinationY);
 
-            Assert.That(callbackHandled, Is.True);
             Assert.That(observedCueRemoval, Is.True);
-            Assert.That(source.PageCount, Is.EqualTo(2));
-            Assert.That(source.GetPage(1), Is.SameAs(transferPage));
-            Assert.That(destination.PageCount, Is.EqualTo(1));
+            bool destinationReorderingChanged = action == CueRemovalAction.EnableDestinationReordering;
+            bool successorDragStarted = action == CueRemovalAction.BeginSuccessorDrag;
+            Assert.That(source.PageCount, Is.EqualTo(destinationReorderingChanged ? 1 : 2));
+            Assert.That(destination.PageCount, Is.EqualTo(destinationReorderingChanged ? 2 : 1));
             Assert.That(captureReleases, Is.EqualTo(1));
 
-            using (ControlFrame afterRetiredRelease = coordinator.Capture())
-                Assert.That(HasTabTransferCue(afterRetiredRelease), Is.EqualTo(beginSuccessorDrag));
+            if (destinationReorderingChanged)
+            {
+                Assert.That(destination.AllowReordering, Is.True);
+                Assert.That(source.GetPage(0), Is.SameAs(sourceKept));
+                Assert.That(source.SelectedPage, Is.SameAs(sourceKept));
+                Assert.That(destination.GetPage(1), Is.SameAs(transferPage));
+                Assert.That(destination.SelectedPage, Is.SameAs(transferPage));
+                Assert.That(destinationSelectionChanges, Is.EqualTo(1));
+            }
+            else
+            {
+                Assert.That(source.GetPage(1), Is.SameAs(transferPage));
+                Assert.That(destinationSelectionChanges, Is.Zero);
+            }
 
-            if (beginSuccessorDrag)
+            using (ControlFrame afterRetiredRelease = coordinator.Capture())
+                Assert.That(HasTabTransferCue(afterRetiredRelease), Is.EqualTo(successorDragStarted));
+
+            if (successorDragStarted)
             {
                 Assert.That(successorPressStarted, Is.True);
                 coordinator.PointerReleased(destinationX, destinationY);
@@ -1198,15 +1317,36 @@ public sealed class InteractionLifetimeTests
                 Assert.That(destination.SelectedPage, Is.SameAs(transferPage));
                 Assert.That(captureReleases, Is.EqualTo(2));
             }
-            else
+            else if (action == CueRemovalAction.DisposeLink)
             {
                 Assert.That(source.DockLink, Is.Null);
                 Assert.That(destination.DockLink, Is.Null);
             }
 
+            if (action == CueRemovalAction.ShrinkHostClip)
+            {
+                Assert.That(source.DockLink, Is.SameAs(link));
+                Assert.That(destination.DockLink, Is.SameAs(link));
+                Assert.That(source.SelectedPage, Is.SameAs(transferPage));
+                Assert.That(destination.GetPage(0), Is.SameAs(destinationPage));
+                Assert.That(destination.SelectedPage, Is.SameAs(destinationPage));
+                Assert.That(transferPage.IsDisposed, Is.False);
+                Assert.That(coordinator.TryGetDisplayPlacement(destination.Headers[0], out LogicalBounds clippedBounds, out _), Is.True);
+                LogicalBounds clippedHostViewport = coordinator.HostViewportForOwner;
+                Assert.That(clippedHostViewport.Height, Is.LessThan(height));
+                Assert.That(clippedBounds.Contains(destinationX, destinationY), Is.True);
+                Assert.That(clippedHostViewport.Contains(destinationX, destinationY), Is.False);
+                Assert.That(clippedBounds.Intersects(clippedHostViewport), Is.True,
+                    "Part of the destination title remains visible after the host clip shrinks.");
+                Assert.That(coordinator.TryGetDisplayPlacement(source.Headers[1], out LogicalBounds clippedSourceBounds,
+                    out _), Is.True);
+                Assert.That(clippedSourceBounds.Bottom, Is.LessThanOrEqualTo(clippedHostViewport.Bottom),
+                    "Shrinking the height must not clip the source title.");
+            }
+
             coordinator.PointerReleased(destinationX, destinationY);
-            Assert.That(captureReleases, Is.EqualTo(beginSuccessorDrag ? 2 : 1));
-            Assert.That(destination.PageCount, Is.EqualTo(beginSuccessorDrag ? 2 : 1));
+            Assert.That(captureReleases, Is.EqualTo(successorDragStarted ? 2 : 1));
+            Assert.That(destination.PageCount, Is.EqualTo(successorDragStarted || destinationReorderingChanged ? 2 : 1));
             using ControlFrame finalFrame = coordinator.Capture();
             Assert.That(HasTabTransferCue(finalFrame), Is.False);
         }

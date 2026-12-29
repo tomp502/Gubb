@@ -7076,7 +7076,8 @@ public sealed class StatusBarTransitionClockTests
         Assert.That(targetHeader.TryGetEffectiveStyle(LayoutProperties.BorderTopColor,
             out EffectiveStyle<RgbaColor?> shiftedTitleTop), Is.True,
             $"{label}: the shifted title has a resolved top border.");
-        Assert.That(shiftedTitleTop.Value, Is.EqualTo(themeFacts.SelectedRim),
+        RgbColor rim = themeFacts.SelectedRim;
+        Assert.That(shiftedTitleTop.Value, Is.EqualTo(new RgbaColor(rim.R, rim.G, rim.B, 255)),
             $"{label}: the shifted title's resolved selected rim is still correct before pixel capture.");
         AssertTabTitleCloseTopEdge(fixture, targetHeader, targetClose,
             themeFacts.SelectedRim, label + " shifted selected title");

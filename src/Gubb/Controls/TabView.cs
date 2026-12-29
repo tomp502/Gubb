@@ -95,7 +95,7 @@ public partial class TabView : UiElement
         internal bool Dragged;
     }
     internal readonly record struct TransferDrop(TabView Target, long TargetAttachment, long TargetStructureRevision,
-        long TargetSelectionRevision, long TargetAllowReorderingGeneration, TabViewDockLink Link);
+        long TargetSelectionRevision, TabViewDockLink Link);
     internal sealed record PageRemovalFocusReceipt(long Identity, bool TransitionInProgress, TabView Owner, UiRoot Root, long OwnerAttachment,
         long RootAttachment, long SelectionRevision, long StructureRevision, UiElement Page, long PageAttachment, Button Header,
         long HeaderAttachment, Button CloseButton, long CloseButtonAttachment, Control PriorFocus, long PriorFocusAttachment, long FocusRevision,
@@ -159,7 +159,12 @@ public partial class TabView : UiElement
         part is Button stripButton && IsHeaderStripButton(stripButton);
     internal static bool TryGetHeaderGestureOwner(Button button, out TabView owner)
     {
-        if (TryGetOwnedHeaderIndex(button, out owner, out _) || TryGetCloseButtonOwner(button, out owner, out _)) return true;
+        if (button.Parent is TabHeaderRow row && row.TryGetOwnedPart(button, out _, out _))
+        {
+            owner = row.Owner;
+            return true;
+        }
+
         owner = null!;
         return false;
     }
@@ -326,13 +331,15 @@ public partial class TabView : UiElement
     }
     internal static bool TryGetCloseButtonOwner(Button button, out TabView owner, out int index)
     {
-        if (!button.IsDisposed && button.Parent is UiElement { IsDisposed: false } row &&
-            row.Parent is UiElement { IsDisposed: false } viewport && viewport.Parent is UiElement { IsDisposed: false } strip &&
-            strip.Parent is TabView { IsDisposed: false } tabs && ReferenceEquals(row, tabs._headers) &&
-            tabs.TryGetHeaderViewport(viewport, out _) && tabs.TryGetClosePageIndex(button, out index) &&
-            ReferenceEquals(button, tabs._closeButtonsByPage![index]))
-        { owner = tabs; return true; }
-        owner = null!; index = -1; return false;
+        if (!button.IsDisposed && button.Parent is TabHeaderRow row &&
+            row.TryGetOwnedPart(button, out index, out bool isTitle) && !isTitle)
+        {
+            owner = row.Owner;
+            return true;
+        }
+        owner = null!;
+        index = -1;
+        return false;
     }
     internal override void CollectDisableDependencies(UiElement dependent,
         DisableRevisionDependencyContext context, Action<UiElement> add)
@@ -368,53 +375,29 @@ public partial class TabView : UiElement
         viewport = null!;
         return false;
     }
-    internal bool TryGetOwnedHeaderLayoutParts(UiElement candidate, out UiElement strip, out UiElement viewport,
-        out UiElement row, out Button previous, out Button newTab, out Button next)
+    private bool TryGetOwnedHeaderLayoutParts(out UiElement strip, out UiElement viewport, out UiElement row)
     {
         strip = viewport = row = null!;
-        previous = newTab = next = null!;
-        if (IsPageMutationInProgress || IsDisposed || _headerStrip is not { IsDisposed: false } ownedStrip ||
-            _headerViewport is not { IsDisposed: false } ownedViewport || _headers is not { IsDisposed: false } ownedRow ||
-            _previousHeader is not { IsDisposed: false } ownedPrevious || _newTabButton is not { IsDisposed: false } ownedNewTab ||
-            _nextHeader is not { IsDisposed: false } ownedNext ||
-            !ReferenceEquals(candidate, ownedStrip) && !ReferenceEquals(candidate, ownedViewport) ||
-            !ReferenceEquals(ownedStrip.Parent, this) || !ReferenceEquals(ownedViewport.Parent, ownedStrip) ||
-            !ReferenceEquals(ownedRow.Parent, ownedViewport) || !ReferenceEquals(ownedPrevious.Parent, ownedStrip) ||
-            !ReferenceEquals(ownedNewTab.Parent, ownedStrip) || _headerSpacer is not { IsDisposed: false } ownedSpacer ||
-            !ReferenceEquals(ownedSpacer.Parent, ownedStrip) || !ReferenceEquals(ownedNext.Parent, ownedStrip) ||
-            _transferCueAppearance is not { IsDisposed: false } ownedCue || !ReferenceEquals(ownedCue.Parent, ownedStrip) ||
-            ownedStrip.InternalChildren.Count != 6 ||
-            !ReferenceEquals(ownedStrip.InternalChildren[0], ownedPrevious) ||
-            !ReferenceEquals(ownedStrip.InternalChildren[1], ownedViewport) ||
-            !ReferenceEquals(ownedStrip.InternalChildren[2], ownedNewTab) ||
-            !ReferenceEquals(ownedStrip.InternalChildren[3], ownedSpacer) ||
-            !ReferenceEquals(ownedStrip.InternalChildren[4], ownedNext) ||
-            !ReferenceEquals(ownedStrip.InternalChildren[5], ownedCue) ||
-            !ownedViewport.InternalChildren.SequenceEqual([ownedRow], ReferenceEqualityComparer.Instance) ||
-            _headersByPage is null || _closeButtonsByPage is null || _wrappers is null || _pages is null ||
-            _headersByPage.Length != _wrappers.Length || _closeButtonsByPage.Length != _pages.Length || _wrappers.Length != _pages.Length ||
-            !ownedRow.InternalChildren.SequenceEqual(ComposeHeaderChildren(_headersByPage, _closeButtonsByPage), ReferenceEqualityComparer.Instance) ||
-            _headersByPage.Any(header => header.IsDisposed || !ReferenceEquals(header.Parent, ownedRow)) ||
-            _closeButtonsByPage.Any(button => button.IsDisposed || !ReferenceEquals(button.Parent, ownedRow)) ||
-            _wrappers.Where((wrapper, index) => wrapper.IsDisposed || !ReferenceEquals(wrapper.Parent, this) ||
-                wrapper.InternalChildren.Count != 1 || !ReferenceEquals(wrapper.InternalChildren[0], _pages[index]) ||
-                !ReferenceEquals(_pages[index].Parent, wrapper)).Any())
+        if (IsPageMutationInProgress || IsDisposed) return false;
+        if (_headerStrip is not { IsDisposed: false } ownedStrip || !ReferenceEquals(ownedStrip.Parent, this)) return false;
+        if (_headerViewport is not { IsDisposed: false } ownedViewport || _headers is not { IsDisposed: false } ownedRow)
             return false;
-        strip = ownedStrip; viewport = ownedViewport; row = ownedRow;
-        previous = ownedPrevious; newTab = ownedNewTab; next = ownedNext;
+        if (ownedViewport.InternalChildren.Count != 1 || !ReferenceEquals(ownedViewport.InternalChildren[0], ownedRow))
+            return false;
+        if (!ReferenceEquals(ownedRow.Parent, ownedViewport)) return false;
+
+        var parts = ownedStrip.InternalChildren;
+        if (parts.Count != 6) return false;
+        if (!IsPart(0, _previousHeader) || !IsPart(1, ownedViewport) || !IsPart(2, _newTabButton)) return false;
+        if (!IsPart(3, _headerSpacer) || !IsPart(4, _nextHeader) || !IsPart(5, _transferCueAppearance)) return false;
+
+        strip = ownedStrip;
+        viewport = ownedViewport;
+        row = ownedRow;
         return true;
-    }
-    internal static bool TryGetOwnedHeaderLayoutParts(UiElement candidate, out TabView owner, out UiElement strip,
-        out UiElement viewport, out UiElement row, out Button previous, out Button newTab, out Button next)
-    {
-        if (candidate.Parent is UiElement parent && parent.Parent is TabView nested &&
-            nested.TryGetOwnedHeaderLayoutParts(candidate, out strip, out viewport, out row, out previous, out newTab, out next))
-        { owner = nested; return true; }
-        if (candidate.Parent is TabView direct &&
-            direct.TryGetOwnedHeaderLayoutParts(candidate, out strip, out viewport, out row, out previous, out newTab, out next))
-        { owner = direct; return true; }
-        owner = null!; strip = viewport = row = null!; previous = newTab = next = null!;
-        return false;
+
+        bool IsPart(int index, UiElement? part) =>
+            part is { IsDisposed: false } && ReferenceEquals(part.Parent, ownedStrip) && ReferenceEquals(parts[index], part);
     }
 
     internal bool IsHeaderGroupEmpty => PageCount == 0;
@@ -566,9 +549,10 @@ public partial class TabView : UiElement
             !double.IsFinite(scroll.OffsetX) || !double.IsFinite(scroll.ExtentY) || !double.IsFinite(scroll.Height) ||
             !double.IsFinite(scroll.OffsetY)) return false;
         double maximum = Math.Max(0, scroll.ExtentX - scroll.Width);
-        if (scroll.OffsetX < 0 || scroll.OffsetX > maximum ||
-            IntersectTabBounds(box.ContentBox, viewportClip).Width <= 0 || IntersectTabBounds(box.ContentBox, viewportClip).Height <= 0 ||
-            IntersectTabBounds(buttonBox.BorderBox, buttonClip).Width <= 0 || IntersectTabBounds(buttonBox.BorderBox, buttonClip).Height <= 0) return false;
+        LogicalBounds viewportVisible = IntersectTabBounds(box.ContentBox, viewportClip);
+        LogicalBounds buttonVisible = IntersectTabBounds(buttonBox.BorderBox, buttonClip);
+        if (scroll.OffsetX < 0 || scroll.OffsetX > maximum || !HasPositiveFiniteBounds(viewportVisible) ||
+            !HasPositiveFiniteBounds(buttonVisible)) return false;
         if (forward ? scroll.OffsetX >= maximum : scroll.OffsetX <= 0) return false;
         width = box.ContentBox.Width;
         return true;
@@ -656,9 +640,7 @@ public partial class TabView : UiElement
             contributed = true;
         }
 
-        if (_headerStrip is { IsDisposed: false } candidateStrip &&
-            TryGetOwnedHeaderLayoutParts(candidateStrip, out UiElement ownedStrip, out UiElement viewport,
-                out UiElement row, out _, out _, out _) &&
+        if (TryGetOwnedHeaderLayoutParts(out UiElement ownedStrip, out UiElement viewport, out UiElement row) &&
             (ReferenceEquals(element, ownedStrip) || ReferenceEquals(element, viewport) || ReferenceEquals(element, row) ||
                 ReferenceEquals(element, _headerSpacer)))
         {
@@ -1006,17 +988,26 @@ public partial class TabView : UiElement
     internal bool CanTransferPageTo(TabView destination, UiElement page, out int index)
     {
         index = -1;
-        if (ReferenceEquals(this, destination) || _loadingPhase != LoadingPhase.Ready || destination._loadingPhase != LoadingPhase.Ready ||
-            IsDisposed || IsDetaching || IsInDisposeDrain || HasDetachingNodeInSubtree() || HasBeforeDisposeCallbacksRunningInSubtree() ||
-            destination.IsDisposed || destination.IsDetaching || destination.IsInDisposeDrain ||
-            destination.HasDetachingNodeInSubtree() || destination.HasBeforeDisposeCallbacksRunningInSubtree() ||
-            !IsLinkedPage(page, out index)) return false;
+        if (ReferenceEquals(this, destination)) return false;
+        if (_loadingPhase != LoadingPhase.Ready || destination._loadingPhase != LoadingPhase.Ready) return false;
+        if (IsDisposed || IsDetaching || IsInDisposeDrain) return false;
+        if (HasDetachingNodeInSubtree() || HasBeforeDisposeCallbacksRunningInSubtree()) return false;
+        if (destination.IsDisposed || destination.IsDetaching || destination.IsInDisposeDrain) return false;
+        if (destination.HasDetachingNodeInSubtree() || destination.HasBeforeDisposeCallbacksRunningInSubtree()) return false;
+        if (!IsLinkedPage(page, out index)) return false;
+        if (_pageMutation || destination._pageMutation) return false;
+
         UiElement wrapper = _wrappers![index];
-        if (wrapper.IsDisposed || wrapper.IsDetaching || wrapper.IsInDisposeDrain || wrapper.HasBeforeDisposeCallbacksRunningInSubtree() ||
-            page.IsDisposed || page.IsInDisposeDrain || page.HasBeforeDisposeCallbacksRunningInSubtree() ||
-            !ReferenceEquals(wrapper.Parent, this) || wrapper.InternalChildren.Count != 1 ||
-            !ReferenceEquals(wrapper.InternalChildren[0], page) || !ReferenceEquals(page.Parent, wrapper) ||
-            !UiNode.ShareAttachedInstanceScope(this, destination)) return false;
+        Button header = _headersByPage![index];
+        Button closeButton = _closeButtonsByPage![index];
+        if (wrapper.IsDisposed || wrapper.IsDetaching || wrapper.IsInDisposeDrain) return false;
+        if (wrapper.HasBeforeDisposeCallbacksRunningInSubtree()) return false;
+        if (header.IsDisposed || header.IsInDisposeDrain || closeButton.IsDisposed || closeButton.IsInDisposeDrain) return false;
+        if (page.IsDisposed || page.IsInDisposeDrain || page.HasBeforeDisposeCallbacksRunningInSubtree()) return false;
+        if (!ReferenceEquals(wrapper.Parent, this) || wrapper.InternalChildren.Count != 1) return false;
+        if (!ReferenceEquals(wrapper.InternalChildren[0], page) || !ReferenceEquals(page.Parent, wrapper)) return false;
+        if (!UiNode.ShareAttachedInstanceScope(this, destination)) return false;
+
         for (UiNode? current = destination; current is not null; current = current.Parent)
             if (ReferenceEquals(current, wrapper)) return false;
         return true;
@@ -1049,7 +1040,14 @@ public partial class TabView : UiElement
         PageCloseRequested?.Invoke(this, args);
     }
 
-    /// <summary>Raised after the selected page changes and its visibility and reveal intent are committed.</summary>
+    /// <summary>Raised after a page selection change is committed.</summary>
+    /// <remarks>
+    /// Each invocation describes one change. If a handler selects another page, the nested change is raised immediately.
+    /// The remaining handlers then receive the original change.
+    /// A throwing handler stops later handlers for that invocation, following ordinary C# event behaviour.
+    /// Structural operations finish cleanup and any still-current linked destination notification before propagating callback errors.
+    /// A linked transfer remains committed.
+    /// </remarks>
     public event EventHandler<TabViewSelectionChangedEventArgs>? SelectionChanged
     {
         add { VerifyOwnerThread(); _selectionChanged += value; }
@@ -1058,11 +1056,12 @@ public partial class TabView : UiElement
 
     /// <summary>Raises <see cref="SelectionChanged"/>.</summary>
     /// <param name="args">The pages before and after the selection change.</param>
-    /// <remarks>Override to add behaviour; call <c>base.OnSelectionChanged(args)</c> to deliver the public event.</remarks>
+    /// <remarks>In an override, call <c>base.OnSelectionChanged(args)</c> to deliver the public event on the owner thread.</remarks>
     protected virtual void OnSelectionChanged(TabViewSelectionChangedEventArgs args)
     {
         ArgumentNullException.ThrowIfNull(args);
-        if (!TryDeliverEvent(args)) _selectionChanged?.Invoke(this, args);
+        VerifyOwnerThread();
+        _selectionChanged?.Invoke(this, args);
     }
 
     internal IReadOnlyList<Button> Headers { get { EnsureReady(); return _headersByPage!; } }
@@ -1728,20 +1727,6 @@ public partial class TabView : UiElement
     }
     internal bool IsCurrentHeaderSelectionRevealRequest(HeaderSelectionRequest request) =>
         request.Intent == HeaderRevealIntent.RevealOnly && IsCurrentHeaderSelectionRequest(request);
-    internal HeaderSelectionRequest? CaptureHeaderSelectionRequest(Button header, int index, long revision,
-        long identity, HeaderRevealIntent intent, UiRoot root, ControlCoordinator coordinator,
-        TypeAheadAncestorStamp[] ancestry, Control? priorFocus, long focusRevision, bool keyboardFocused,
-        long inputRevision, int inputOwner, long interactionGeneration)
-    {
-        if (IsDisposed || !ReferenceEquals(_selectionCoordinator, coordinator) || !ReferenceEquals(_selectionRoot, root) ||
-            !IsHeaderSelectionRequestCurrent(identity) || SelectionRevision != revision || SelectedIndex != index ||
-            (uint)index >= (uint)PageCount || !ReferenceEquals(_headersByPage![index], header) || header.IsDisposed ||
-            !header.IsAttached || !TryGetOwnedHeaderIndex(header, out TabView owner, out int currentIndex) ||
-            !ReferenceEquals(owner, this) || currentIndex != index) return null;
-        return new(identity, this, header, index, revision, AttachmentVersion, header.AttachmentVersion,
-            coordinator, root, root.AttachmentVersion, ancestry, priorFocus, priorFocus?.AttachmentVersion ?? 0,
-            focusRevision, keyboardFocused, inputRevision, inputOwner, interactionGeneration, intent, Ready: false);
-    }
     internal bool TryGetHeaderFocusAfterReveal(HeaderSelectionRequest request, out Button? header)
     {
         header = null;
@@ -1759,39 +1744,16 @@ public partial class TabView : UiElement
         ReferenceEquals(owner, this) && currentIndex == request.Index &&
         request.Coordinator.IsCurrentTabHeaderSelectionRequestRoot(request);
     internal static bool IsSameHeaderSelectionRequest(HeaderSelectionRequest original, HeaderSelectionRequest current) =>
-        ReferenceEquals(original.Owner, current.Owner) && original.Identity == current.Identity &&
-        ReferenceEquals(original.Header, current.Header) && original.Index == current.Index &&
-        original.SelectionRevision == current.SelectionRevision && original.OwnerAttachment == current.OwnerAttachment &&
-        original.HeaderAttachment == current.HeaderAttachment && ReferenceEquals(original.Coordinator, current.Coordinator) &&
-        ReferenceEquals(original.Root, current.Root) && original.RootAttachment == current.RootAttachment &&
-        ReferenceEquals(original.Ancestry, current.Ancestry) && ReferenceEquals(original.PriorFocus, current.PriorFocus) &&
-        original.PriorFocusAttachment == current.PriorFocusAttachment && original.KeyboardFocusRevision == current.KeyboardFocusRevision &&
-        original.KeyboardFocused == current.KeyboardFocused && original.InputRevision == current.InputRevision &&
-        original.InputOwner == current.InputOwner && original.InteractionGeneration == current.InteractionGeneration &&
-        original.Intent == current.Intent;
+        ReferenceEquals(original.Owner, current.Owner) && original.Identity == current.Identity;
     internal bool IsCurrentHeaderSelectionRepairReceipt(HeaderSelectionRepairReceipt receipt) =>
-        receipt.Complete && IsCurrentHeaderSelectionRequestStructure(receipt.Request) && !receipt.TransitionInProgress &&
-        ReferenceEquals(_headerSelectionRepairReceipt, receipt) &&
-        ReferenceEquals(receipt.Request.Coordinator.CurrentFocusedControl, receipt.FocusedControl) &&
-        (receipt.FocusedControl is null || !receipt.FocusedControl.IsDisposed && receipt.FocusedControl.IsAttached &&
-         receipt.FocusedControl.AttachmentVersion == receipt.FocusedAttachment) &&
-        receipt.Request.Coordinator.IsCurrentFocusOwnerState(receipt.FocusedControl, receipt.FocusedAttachment,
-            receipt.FocusRevision, receipt.KeyboardFocused, receipt.InputRevision, receipt.InputOwner,
-            receipt.InteractionGeneration);
+        receipt.Complete && !receipt.TransitionInProgress && IsCurrentHeaderSelectionRepairState(receipt);
     internal bool IsCurrentHeaderSelectionRepairBaseline(HeaderSelectionRepairReceipt receipt) =>
-        !receipt.Complete && !receipt.TransitionInProgress && IsCurrentHeaderSelectionRequestStructure(receipt.Request) &&
-        ReferenceEquals(_headerSelectionRepairReceipt, receipt) && IsHeaderSelectionRequestCurrent(receipt.Request.Identity) &&
+        !receipt.Complete && !receipt.TransitionInProgress && IsCurrentHeaderSelectionRepairState(receipt) &&
         ReferenceEquals(receipt.Request.PriorFocus, receipt.FocusedControl) &&
-        ReferenceEquals(receipt.Request.Coordinator.CurrentFocusedControl, receipt.FocusedControl) &&
-        receipt.FocusedAttachment == receipt.Request.PriorFocusAttachment &&
-        receipt.Request.Coordinator.IsCurrentFocusOwnerBaseline(receipt.FocusRevision, receipt.KeyboardFocused,
-            receipt.InputRevision, receipt.InputOwner, receipt.InteractionGeneration);
+        receipt.FocusedAttachment == receipt.Request.PriorFocusAttachment;
     internal bool IsCurrentHeaderSelectionRepairState(HeaderSelectionRepairReceipt receipt) =>
         IsCurrentHeaderSelectionRequestStructure(receipt.Request) &&
         ReferenceEquals(_headerSelectionRepairReceipt, receipt) &&
-        ReferenceEquals(receipt.Request.Coordinator.CurrentFocusedControl, receipt.FocusedControl) &&
-        (receipt.FocusedControl is null || !receipt.FocusedControl.IsDisposed && receipt.FocusedControl.IsAttached &&
-         receipt.FocusedControl.AttachmentVersion == receipt.FocusedAttachment) &&
         receipt.Request.Coordinator.IsCurrentFocusOwnerState(receipt.FocusedControl, receipt.FocusedAttachment,
             receipt.FocusRevision, receipt.KeyboardFocused, receipt.InputRevision, receipt.InputOwner,
             receipt.InteractionGeneration);
@@ -2281,27 +2243,6 @@ public partial class TabView : UiElement
         headerAttachment = header.AttachmentVersion;
         return true;
     }
-    internal bool TryCreateTransferDrop(TabView target, TabViewDockLink link, int sourceIndex, out TransferDrop drop)
-    {
-        drop = default;
-        if (IsDisposed || target.IsDisposed || !ReferenceEquals(_dockLink, link) || !ReferenceEquals(target._dockLink, link) ||
-            !ReferenceEquals(_linkedTransferPeer, target) || !IsLinkedTransferPairAttached(target) ||
-            (uint)sourceIndex >= (uint)PageCount || !CanTransferPageTo(target, GetPage(sourceIndex), out _)) return false;
-        drop = new(target, target.AttachmentVersion, target.StructureRevision, target.SelectionRevision,
-            target.AllowReorderingGeneration, link);
-        return true;
-    }
-    internal bool CompleteTransferDrop(TransferDrop drop, int sourceIndex)
-    {
-        TabView target = drop.Target;
-        if (IsDisposed || target.IsDisposed || !ReferenceEquals(drop.Link, _dockLink) || !ReferenceEquals(drop.Link, target._dockLink) ||
-            target.AttachmentVersion != drop.TargetAttachment || target.StructureRevision != drop.TargetStructureRevision ||
-            target.SelectionRevision != drop.TargetSelectionRevision || target.AllowReorderingGeneration != drop.TargetAllowReorderingGeneration ||
-            !ReferenceEquals(_linkedTransferPeer, target) || !IsLinkedTransferPairAttached(target) ||
-            (uint)sourceIndex >= (uint)PageCount || !CanTransferPageTo(target, GetPage(sourceIndex), out _)) return false;
-        TransferPageTo(target, sourceIndex);
-        return true;
-    }
     internal bool CompleteLocalReorder(ReorderPress press, int targetIndex, double x, LogicalBounds visibleHeader)
     {
         if (IsDisposed || press.Owner != this || !_allowReordering || _pageMutation ||
@@ -2390,21 +2331,13 @@ public partial class TabView : UiElement
             receipt.InteractionGeneration, out HeaderSelectionRepairReceipt expected) ||
             !AdvanceHeaderSelectionRepairReceipt(receipt, expected)) return false;
         bool TargetAuthorityCurrent() => ReferenceEquals(_headerSelectionRepairReceipt, expected) &&
-            expected.TransitionInProgress && IsCurrentHeaderSelectionRequestStructure(request) &&
-            IsHeaderSelectionRequestCurrent(request.Identity);
+            expected.TransitionInProgress && IsCurrentHeaderSelectionRequestStructure(request);
         try
         {
             bool focused = setFocus(header, TargetAuthorityCurrent);
-            if (!focused || !ReferenceEquals(_headerSelectionRepairReceipt, expected) ||
-                !IsCurrentHeaderSelectionRepairState(expected) || !IsCurrentHeaderSelectionRequestStructure(request)) return false;
+            if (!focused || !IsCurrentHeaderSelectionRepairState(expected)) return false;
             if (!TryFinishHeaderSelectionRepairTransition(expected, complete: true, out HeaderSelectionRepairReceipt completed)) return false;
-            ControlCoordinator? coordinator = _selectionCoordinator;
-            if (!ReferenceEquals(_headerSelectionRepairReceipt, expected) || coordinator is null ||
-                !ReferenceEquals(coordinator.CurrentFocusedControl, header) ||
-                coordinator.InputRevision != completed.InputRevision || coordinator.KeyboardFocusRevision != completed.FocusRevision ||
-                coordinator.InteractionGeneration != completed.InteractionGeneration ||
-                !AdvanceHeaderSelectionRepairReceipt(expected, completed)) return false;
-            return IsCurrentHeaderSelectionRepairReceipt(completed);
+            return AdvanceHeaderSelectionRepairReceipt(expected, completed);
         }
         finally
         {
@@ -2540,27 +2473,33 @@ public partial class TabView : UiElement
         out TransferDrop drop)
     {
         drop = default;
-        if (!double.IsFinite(x) || !double.IsFinite(y) || !ReferenceEquals(press.Owner, this) ||
-            press.Link is not { } link ||
-            !TryGetCurrentTransferPeer(press, out TabView target) || !coordinator.AreTabViewDockEndpointsEligible(this, target) ||
-            !coordinator.IsTabViewTransferEndpointEligible(this) || !coordinator.IsTabViewTransferEndpointEligible(target) ||
-            target._headerViewport is not { IsDisposed: false } viewport ||
-            target._headerStrip is not { IsDisposed: false } strip ||
-            !target.TryGetOwnedHeaderLayoutParts(strip, out _, out _, out _, out _, out _, out _) ||
-            !target.TryGetVisibleStripBounds(coordinator, candidate: null, out LogicalBounds visible) ||
-            !visible.Contains(x, y) || !coordinator.TryGetPointerHit(x, y, out Control? hit) ||
-            hit is not null && (!IsWithin(strip, hit) || !coordinator.IsTabViewTransferEndpointEligible(hit))) return false;
-        return TryCreateTransferDrop(target, link, press.SourceIndex, out drop);
+        if (!double.IsFinite(x) || !double.IsFinite(y) || !ReferenceEquals(press.Owner, this)) return false;
+        if (press.Link is not { } link || !TryGetCurrentTransferPeer(press, out TabView target)) return false;
+        if (!coordinator.AreTabViewDockEndpointsEligible(this, target)) return false;
+        if (!coordinator.IsTabViewTransferEndpointEligible(this) || !coordinator.IsTabViewTransferEndpointEligible(target))
+            return false;
+
+        if (!target.TryGetVisibleStripBounds(coordinator, candidate: null, out UiElement strip, out LogicalBounds visible))
+            return false;
+        if (!visible.Contains(x, y) || !coordinator.TryGetPointerHit(x, y, out Control? hit)) return false;
+        if (hit is not null && (!IsWithin(strip, hit) || !coordinator.IsTabViewTransferEndpointEligible(hit))) return false;
+
+        if ((uint)press.SourceIndex >= (uint)PageCount) return false;
+        if (!CanTransferPageTo(target, GetPage(press.SourceIndex), out _)) return false;
+
+        drop = new(target, target.AttachmentVersion, target.StructureRevision, target.SelectionRevision, link);
+        return true;
     }
 
     private bool TryGetVisibleStripBounds(ControlCoordinator coordinator, BlockLayoutResult? candidate,
-        out LogicalBounds visible)
+        out UiElement strip, out LogicalBounds visible)
     {
+        strip = null!;
         visible = default;
-        if (_headerStrip is not { IsDisposed: false } strip || _headerViewport is not { IsDisposed: false } viewport ||
-            !TryGetOwnedHeaderLayoutParts(strip, out _, out _, out _, out _, out _, out _) ||
-            !coordinator.TryGetLayoutPlacementForOwner(strip, candidate, out LayoutBox stripBox, out LogicalBounds stripClip) ||
+        if (!TryGetOwnedHeaderLayoutParts(out UiElement ownedStrip, out UiElement viewport, out _) ||
+            !coordinator.TryGetLayoutPlacementForOwner(ownedStrip, candidate, out LayoutBox stripBox, out LogicalBounds stripClip) ||
             !coordinator.TryGetLayoutPlacementForOwner(viewport, candidate, out LayoutBox viewportBox, out LogicalBounds viewportClip)) return false;
+        strip = ownedStrip;
         visible = IntersectTabBounds(stripBox.BorderBox, stripClip);
         visible = IntersectTabBounds(visible, viewportBox.BorderBox);
         visible = IntersectTabBounds(visible, viewportClip);
@@ -2583,20 +2522,19 @@ public partial class TabView : UiElement
     {
         VerifyOwnerThread();
         if (IsDisposed || _transferCueAppearance is not { IsDisposed: false } cueStyle ||
-            _headerStrip is not { IsDisposed: false } strip || _headerViewport is not { IsDisposed: false } viewport ||
-            !ReferenceEquals(cueStyle.Parent, strip) || !TryGetOwnedHeaderLayoutParts(strip, out _, out _, out _, out _, out _, out _) ||
+            !TryGetOwnedHeaderLayoutParts(out UiElement strip, out UiElement viewport, out _) ||
             !coordinator.TryGetLayoutPlacementForOwner(strip, layout, out LayoutBox stripBox, out LogicalBounds stripClip) ||
             !coordinator.TryGetLayoutPlacementForOwner(viewport, layout, out LayoutBox viewportBox, out LogicalBounds viewportClip) ||
             !pointerInside || !double.IsFinite(pointerX) || !double.IsFinite(pointerY) ||
             _linkedTransferPeer is not { IsDisposed: false } source || !source.IsCurrentTransferCue(coordinator, this)) return null;
 
-        LogicalBounds visible = IntersectTransferCueBounds(
-            IntersectTransferCueBounds(IntersectTransferCueBounds(stripBox.BorderBox, viewportBox.BorderBox), stripClip), viewportClip);
-        LogicalBounds clip = IntersectTransferCueBounds(stripClip, viewportClip);
+        LogicalBounds visible = IntersectTabBounds(
+            IntersectTabBounds(IntersectTabBounds(stripBox.BorderBox, viewportBox.BorderBox), stripClip), viewportClip);
+        LogicalBounds clip = IntersectTabBounds(stripClip, viewportClip);
         if (hasHostViewport)
         {
-            visible = IntersectTransferCueBounds(visible, hostViewport);
-            clip = IntersectTransferCueBounds(clip, hostViewport);
+            visible = IntersectTabBounds(visible, hostViewport);
+            clip = IntersectTabBounds(clip, hostViewport);
         }
         if (!HasPositiveFiniteBounds(visible) || !visible.Contains(pointerX, pointerY) ||
             !HasPositiveFiniteBounds(clip)) return null;
@@ -2615,19 +2553,12 @@ public partial class TabView : UiElement
         double thickness = Math.Min(width.Value, viewportBox.BorderBox.Height);
         LogicalBounds cue = new(viewportBox.BorderBox.X, viewportBox.BorderBox.Bottom - thickness,
             viewportBox.BorderBox.Width, thickness);
-        if (!HasPositiveFiniteBounds(cue) || !HasPositiveFiniteBounds(IntersectTransferCueBounds(cue, clip)) ||
+        if (!HasPositiveFiniteBounds(cue) || !HasPositiveFiniteBounds(IntersectTabBounds(cue, clip)) ||
             !source.IsCurrentTransferCue(coordinator, this)) return null;
         var decoration = new CapturedBoxDecoration(borderColour,
             new CapturedBorderEdge(0, null), new CapturedBorderEdge(0, null),
             new CapturedBorderEdge(0, null), new CapturedBorderEdge(0, null));
         return new CapturedControl(null, cue, default, decoration, false, clip);
-    }
-
-    private static LogicalBounds IntersectTransferCueBounds(LogicalBounds a, LogicalBounds b)
-    {
-        double left = Math.Max(a.X, b.X), top = Math.Max(a.Y, b.Y);
-        double right = Math.Min(a.Right, b.Right), bottom = Math.Min(a.Bottom, b.Bottom);
-        return new LogicalBounds(left, top, Math.Max(0, right - left), Math.Max(0, bottom - top));
     }
 
     internal void RetireStaleReorderPress(ReorderPress press)
@@ -2696,12 +2627,12 @@ public partial class TabView : UiElement
             TryGetCurrentTransferPeer(press, out TabView entryPeer) &&
             coordinator.AreTabViewDockEndpointsEligible(this, entryPeer))
             transferEndpointAtEntry = new(entryPeer, entryPeer.AttachmentVersion, entryPeer.StructureRevision,
-                entryPeer.SelectionRevision, entryPeer.AllowReorderingGeneration, entryLink);
+                entryPeer.SelectionRevision, entryLink);
 
         Button? dropHeader = null;
         int dropIndex = -1;
         ControlCoordinator.DisableRevisionStamp? dropHeaderDisableStamp = null;
-        if (IsOriginalReorderCapture(coordinator, press) && IsCurrentReorderPress(coordinator, press) &&
+        if (transferPressCurrentAtEntry &&
             coordinator.TryGetPointerHit(x, y, out Control? hit) && hit is Button target &&
             TryGetVisibleReorderHeader(coordinator, target, out int targetIndex, out LogicalBounds targetVisible) &&
             coordinator.IsPointerOperationOwnerEligible(this, target) && targetVisible.Contains(x, y))
@@ -2733,42 +2664,22 @@ public partial class TabView : UiElement
             if (!RetiredCleanupStillCurrent()) return;
         }
 
-        TransferDrop? transferDrop = null;
-        if (transferPressCurrentAtEntry && RetiredInputStillCurrent() && _transferTarget is null &&
-            _transferTargetLink is null && _transferTargetPress is null && press.Link is { } link &&
-            TryGetCurrentTransferPeer(press, out TabView peer) && !IsDisposed && !peer.IsDisposed &&
-            coordinator.AreTabViewDockEndpointsEligible(this, peer) &&
-            coordinator.IsTabViewTransferEndpointEligible(this) && coordinator.IsTabViewTransferEndpointEligible(peer) &&
-            press.OwnerDisableStamp.IsCurrent && AttachmentVersion == press.OwnerAttachment &&
-            StructureRevision == press.StructureRevision && CloseVisibilityGeneration == press.CloseVisibilityGeneration &&
-            AllowReorderingGeneration == press.AllowReorderingGeneration && HeaderViewport is { } sourceViewport &&
-            sourceViewport.ScrollOffsetXForLayout == press.ScrollOffset && !press.Header.IsDisposed &&
-            press.Header.AttachmentVersion == press.HeaderAttachment && coordinator.IsPointerOperationOwnerEligible(this, press.Header) &&
-            press.HeaderDisableStamp.IsCurrent && TryGetOwnedHeaderIndex(press.Header, out TabView currentSourceOwner, out int currentSourceIndex) &&
-            ReferenceEquals(currentSourceOwner, this) && currentSourceIndex == press.SourceIndex &&
-            TryGetTransferDropTarget(coordinator, press, x, y, out TransferDrop validatedTransferDrop) &&
-            transferEndpointAtEntry is { } expectedTransferEndpoint && validatedTransferDrop == expectedTransferEndpoint &&
-            ReferenceEquals(validatedTransferDrop.Target, peer) && ReferenceEquals(validatedTransferDrop.Link, link))
-            transferDrop = validatedTransferDrop;
+        if (!transferPressCurrentAtEntry || !RetiredInputStillCurrent()) return;
+        if (!IsCurrentReorderSource(press) || !coordinator.IsPointerOperationOwnerEligible(this, press.Header)) return;
 
-        if (RetiredInputStillCurrent() && transferDrop is { } transfer)
+        bool cueCleared = _transferTarget is null && _transferTargetLink is null && _transferTargetPress is null;
+        if (cueCleared && transferEndpointAtEntry is { } expected &&
+            TryGetTransferDropTarget(coordinator, press, x, y, out TransferDrop drop) && drop == expected)
         {
-            CompleteTransferDrop(transfer, press.SourceIndex);
+            TransferPageTo(drop.Target, press.SourceIndex);
             return;
         }
-        if (RetiredInputStillCurrent() && dropHeader is not null && !IsDisposed &&
-            _allowReordering && IsEnabled && press.OwnerDisableStamp.IsCurrent && !press.Header.IsDisposed &&
-            coordinator.IsPointerOperationOwnerEligible(this, press.Header) && press.HeaderDisableStamp.IsCurrent &&
-            !dropHeader.IsDisposed && coordinator.IsPointerOperationOwnerEligible(this, dropHeader) &&
-            dropHeaderDisableStamp is { IsCurrent: true } && AttachmentVersion == press.OwnerAttachment &&
-            StructureRevision == press.StructureRevision && CloseVisibilityGeneration == press.CloseVisibilityGeneration &&
-            AllowReorderingGeneration == press.AllowReorderingGeneration && HeaderViewport is { } viewport &&
-            viewport.ScrollOffsetXForLayout == press.ScrollOffset &&
-            TryGetOwnedHeaderIndex(press.Header, out TabView currentOwner, out int currentSource) &&
-            ReferenceEquals(currentOwner, this) && currentSource == press.SourceIndex &&
-            TryGetVisibleReorderHeader(coordinator, dropHeader, out int currentDropIndex, out LogicalBounds currentVisible) &&
-            currentDropIndex == dropIndex && currentVisible.Contains(x, y) && coordinator.IsPointerTargetHit(dropHeader, x, y))
-            CompleteLocalReorder(press, currentDropIndex, x, currentVisible);
+
+        if (!_allowReordering || dropHeader is null || dropHeader.IsDisposed) return;
+        if (!coordinator.IsPointerOperationOwnerEligible(this, dropHeader) || dropHeaderDisableStamp is not { IsCurrent: true }) return;
+        if (!TryGetVisibleReorderHeader(coordinator, dropHeader, out int currentDropIndex, out LogicalBounds currentVisible)) return;
+        if (currentDropIndex != dropIndex || !currentVisible.Contains(x, y) || !coordinator.IsPointerTargetHit(dropHeader, x, y)) return;
+        CompleteLocalReorder(press, currentDropIndex, x, currentVisible);
     }
 
     private static bool IsWithin(UiNode ancestor, UiNode node)
@@ -2778,14 +2689,21 @@ public partial class TabView : UiElement
         return false;
     }
 
-    internal bool IsCurrentReorderPress(ReorderPress press) => !IsDisposed && !press.Header.IsDisposed &&
-        ReferenceEquals(press.Owner, this) && ReferenceEquals(_reorderPress, press) &&
-        AttachmentVersion == press.OwnerAttachment && press.Header.AttachmentVersion == press.HeaderAttachment &&
-        _structureRevision == press.StructureRevision && _closeVisibilityGeneration == press.CloseVisibilityGeneration &&
-        _allowReorderingGeneration == press.AllowReorderingGeneration && IsEnabled && press.Header.IsEnabled &&
-        press.OwnerDisableStamp.IsCurrent && press.HeaderDisableStamp.IsCurrent && TryGetOwnedHeaderIndex(press.Header, out TabView owner, out int index) &&
-        ReferenceEquals(owner, this) && index == press.SourceIndex && _headerViewport is { } viewport &&
-        viewport.ScrollOffsetXForLayout == press.ScrollOffset;
+    internal bool IsCurrentReorderPress(ReorderPress press) => ReferenceEquals(_reorderPress, press) &&
+        IsCurrentReorderSource(press);
+
+    private bool IsCurrentReorderSource(ReorderPress press)
+    {
+        if (IsDisposed || press.Header.IsDisposed || !ReferenceEquals(press.Owner, this)) return false;
+        if (AttachmentVersion != press.OwnerAttachment || press.Header.AttachmentVersion != press.HeaderAttachment) return false;
+        if (_structureRevision != press.StructureRevision || _closeVisibilityGeneration != press.CloseVisibilityGeneration) return false;
+        if (_allowReorderingGeneration != press.AllowReorderingGeneration || !IsEnabled || !press.Header.IsEnabled) return false;
+        if (!press.OwnerDisableStamp.IsCurrent || !press.HeaderDisableStamp.IsCurrent) return false;
+
+        if (!TryGetOwnedHeaderIndex(press.Header, out TabView owner, out int index)) return false;
+        if (!ReferenceEquals(owner, this) || index != press.SourceIndex) return false;
+        return _headerViewport is { } viewport && viewport.ScrollOffsetXForLayout == press.ScrollOffset;
+    }
 
     internal bool IsCurrentTransferTarget(TabView target, ReorderPress press) =>
         ReferenceEquals(press.Owner, this) && TryGetCurrentTransferPeer(press, out TabView peer) &&
@@ -2994,9 +2912,8 @@ public partial class TabView : UiElement
     private bool TryGetHeaderOverflowFitWidth(BlockLayoutResult layout, out double width)
     {
         width = 0;
-        if (_headerStrip is not { IsDisposed: false } strip || _headerViewport is not { IsDisposed: false } viewport ||
-            !TryGetOwnedHeaderLayoutParts(strip, out _, out UiElement ownedViewport, out _, out _, out _, out _) ||
-            !ReferenceEquals(ownedViewport, viewport) || !layout.TryGetScrollState(viewport, out var scroll) ||
+        if (!TryGetOwnedHeaderLayoutParts(out UiElement strip, out UiElement viewport, out _)) return false;
+        if (!layout.TryGetScrollState(viewport, out var scroll) ||
             scroll.ModeX != OverflowMode.Auto || !double.IsFinite(scroll.Width) || scroll.Width <= 0 ||
             !double.IsFinite(scroll.ExtentX) || scroll.ExtentX < 0) return false;
 
@@ -3053,12 +2970,10 @@ public partial class TabView : UiElement
     }
     internal static bool TryGetOwnedHeaderIndex(UiElement element, out TabView owner, out int index)
     {
-        if (element is Button { IsDisposed: false } header && header.Parent is UiElement { IsDisposed: false } headerRow &&
-            headerRow.Parent is UiElement { IsDisposed: false } viewport && viewport.Parent is UiElement { IsDisposed: false } strip &&
-            strip.Parent is TabView { IsDisposed: false } tabs && tabs._loadingPhase == LoadingPhase.Ready && ReferenceEquals(headerRow, tabs._headers) &&
-            tabs.TryGetHeaderViewport(viewport, out _) && tabs.TryGetHeaderIndex(header, out index))
+        if (element is Button { IsDisposed: false } header && header.Parent is TabHeaderRow row &&
+            row.TryGetOwnedPart(header, out index, out bool isTitle) && isTitle)
         {
-            owner = tabs;
+            owner = row.Owner;
             return true;
         }
         owner = null!;
@@ -3147,7 +3062,6 @@ public partial class TabView : UiElement
             Button[] closeButtons = currentCloseButtons.Take(index).Append(closeButton).Concat(currentCloseButtons.Skip(index)).ToArray();
             UiElement[] wrappers = currentWrappers.Take(index).Append(wrapper).Concat(currentWrappers.Skip(index)).ToArray();
             UiElement[] pages = currentPages.Take(index).Append(page).Concat(currentPages.Skip(index)).ToArray();
-            Button[] oldHeaders = currentHeaders; UiElement[] oldWrappers = currentWrappers; UiElement[] oldPages = currentPages;
             int oldSelected = _selectedIndex;
             bool wasEmpty = oldSelected < 0;
             int selected = wasEmpty ? 0 : oldSelected >= index ? oldSelected + 1 : oldSelected;
@@ -3156,7 +3070,7 @@ public partial class TabView : UiElement
             committedStructureRevision = _structureRevision;
             try { _headers!.InsertChild(index * 2, header); } catch (Exception error) { (errors ??= []).Add(error); }
             try { _headers!.InsertChild(index * 2 + 1, closeButton); } catch (Exception error) { (errors ??= []).Add(error); }
-            try { InsertWrapper(index, wrapper); } catch (Exception error) { (errors ??= []).Add(error); }
+            try { InsertChild(index + 1, wrapper); } catch (Exception error) { (errors ??= []).Add(error); }
             bool physicallyComplete = !IsDisposed && !header.IsDisposed && !closeButton.IsDisposed && !wrapper.IsDisposed && !page.IsDisposed &&
                 ReferenceEquals(header.Parent, _headers) && ReferenceEquals(closeButton.Parent, _headers) && ReferenceEquals(wrapper.Parent, this) && ReferenceEquals(page.Parent, wrapper);
             if (!physicallyComplete)
@@ -3174,25 +3088,14 @@ public partial class TabView : UiElement
                     (closeButton.IsDisposed || !ReferenceEquals(closeButton.Parent, _headers)) &&
                     (wrapper.IsDisposed || !ReferenceEquals(wrapper.Parent, this)) &&
                     (wrapper.IsDisposed || wrapper.InternalChildren.Count == 0) &&
-                    _headers is { IsDisposed: false } ownedRow && ownedRow.InternalChildren.SequenceEqual(ComposeHeaderChildren(oldHeaders, currentCloseButtons), ReferenceEqualityComparer.Instance) &&
-                    InternalChildren.Skip(1).SequenceEqual(oldWrappers, ReferenceEqualityComparer.Instance) &&
-                    OldPageTopologyCurrent(oldPages, oldWrappers);
+                    _headers is { IsDisposed: false } ownedRow && HasInterleavedHeaderChildren(ownedRow, currentHeaders, currentCloseButtons) &&
+                    HasCurrentPageTopology(currentPages, currentWrappers);
                 if (restored)
-                    PublishStructure(oldPages, oldWrappers, oldHeaders, currentCloseButtons, oldSelected);
+                    PublishStructure(currentPages, currentWrappers, currentHeaders, currentCloseButtons, oldSelected);
                 else RetireUncommittablePageMutation(committedSelectionRevision, committedStructureRevision, intendedAttachment);
                 committedSelectionRevision = -1;
                 return;
             }
-            _pageMutation = false;
-            HeaderSelectionRequest? revealRequest = null;
-            if (IsCurrentPageMutation(committedSelectionRevision, committedStructureRevision, intendedAttachment))
-                try { revealRequest = CaptureStructuralReveal(committedStructureRevision); }
-                catch (Exception error) { (errors ??= []).Add(error); }
-            if (IsCurrentPageMutation(committedSelectionRevision, committedStructureRevision, intendedAttachment))
-                try { ApplyStructuralStyles(); } catch (Exception error) { (errors ??= []).Add(error); }
-            if (IsCurrentPageMutation(committedSelectionRevision, committedStructureRevision, intendedAttachment))
-                try { CompleteStructuralReveal(revealRequest, committedStructureRevision); }
-                catch (Exception error) { (errors ??= []).Add(error); }
         });
         CommitPageMutation(oldSelectedPage, committedSelectionRevision, committedStructureRevision,
             intendedAttachment, ref errors);
@@ -3258,16 +3161,10 @@ public partial class TabView : UiElement
         ArgumentNullException.ThrowIfNull(destination);
         destination.EnsureReady(); destination.VerifyOwnerThread();
         if (ReferenceEquals(this, destination)) throw new ArgumentException("A page transfer needs two different TabViews.", nameof(destination));
-        if (_pageMutation || destination._pageMutation) throw new InvalidOperationException("A TabView page mutation is already in progress.");
         if ((uint)sourceIndex >= (uint)_pages!.Length) throw new ArgumentOutOfRangeException(nameof(sourceIndex));
-        if (!OwnerThreadId.HasValue || OwnerThreadId != destination.OwnerThreadId || OwnerThreadId != Environment.CurrentManagedThreadId ||
-            !ReferenceEquals(_selectionCoordinator, destination._selectionCoordinator) || _selectionCoordinator is null ||
-            !ReferenceEquals(_selectionRoot, destination._selectionRoot) || _selectionRoot is null)
+        if (_selectionCoordinator is not { } coordinator || !ReferenceEquals(coordinator, destination._selectionCoordinator))
             throw new InvalidOperationException("A page transfer requires two TabViews in the same attached UI root and thread.");
-        if (IsDisposed || destination.IsDisposed || IsDetaching || destination.IsDetaching || IsInDisposeDrain || destination.IsInDisposeDrain ||
-            HasDetachingNodeInSubtree() || destination.HasDetachingNodeInSubtree() || HasBeforeDisposeCallbacksRunningInSubtree() || destination.HasBeforeDisposeCallbacksRunningInSubtree())
-            throw new InvalidOperationException("A page transfer cannot run while either TabView is being retired.");
-        if (_selectionCoordinator.HasActiveTabPageTransferGesture(this, destination))
+        if (coordinator.HasActiveTabPageTransferGesture(this, destination))
             throw new InvalidOperationException("Finish the active gesture in either TabView before transferring a page.");
 
         ValidateCurrentStructure();
@@ -3276,12 +3173,6 @@ public partial class TabView : UiElement
         UiElement wrapper = _wrappers![sourceIndex];
         Button header = _headersByPage![sourceIndex];
         Button closeButton = _closeButtonsByPage![sourceIndex];
-        if (page.IsDisposed || wrapper.IsDisposed || header.IsDisposed || closeButton.IsDisposed ||
-            page.IsInDisposeDrain || page.HasBeforeDisposeCallbacksRunningInSubtree() || wrapper.IsInDisposeDrain || header.IsInDisposeDrain || closeButton.IsInDisposeDrain ||
-            !ReferenceEquals(page.Parent, wrapper) || !ReferenceEquals(wrapper.Parent, this) ||
-            !ReferenceEquals(header.Parent, _headers) || !ReferenceEquals(closeButton.Parent, _headers))
-            throw new InvalidOperationException("The page and its generated header pair must still belong to the source TabView.");
-
         UiElement? oldSourcePage = _committedSelectedPage;
         UiElement? oldDestinationPage = destination._committedSelectedPage;
         UiElement[] sourcePages = _pages.Where((_, index) => index != sourceIndex).ToArray();
@@ -3363,15 +3254,10 @@ public partial class TabView : UiElement
         catch (Exception error) { (errors ??= []).Add(error); }
         finally { _pageMutation = false; destination._pageMutation = false; }
 
-        if (!ReferenceEquals(oldSourcePage, nextSourcePage) && !IsDisposed && _selectionRevision == sourceSelectionRevision &&
-            _structureRevision == sourceStructureRevision && AttachmentVersion == sourceAttachment)
-            RaiseStampedSelectionChanged(oldSourcePage, nextSourcePage, sourceSelectionRevision, sourceStructureRevision,
-                sourceAttachment, ref errors);
-        if (!ReferenceEquals(oldDestinationPage, nextDestinationPage) && !destination.IsDisposed &&
-            destination._selectionRevision == destinationSelectionRevision && destination._structureRevision == destinationStructureRevision &&
-            destination.AttachmentVersion == destinationAttachment)
-            destination.RaiseStampedSelectionChanged(oldDestinationPage, nextDestinationPage,
-                destinationSelectionRevision, destinationStructureRevision, destinationAttachment, ref errors);
+        RaiseStampedSelectionChanged(oldSourcePage, nextSourcePage, sourceSelectionRevision, sourceStructureRevision,
+            sourceAttachment, ref errors);
+        destination.RaiseStampedSelectionChanged(oldDestinationPage, nextDestinationPage,
+            destinationSelectionRevision, destinationStructureRevision, destinationAttachment, ref errors);
 
         ThrowCollected(errors, "Tab page transfer completed with callback errors.");
     }
@@ -3379,30 +3265,17 @@ public partial class TabView : UiElement
     private void RaiseStampedSelectionChanged(UiElement? oldPage, UiElement? newPage, long selectionRevision,
         long structureRevision, long attachmentVersion, ref List<Exception>? errors)
     {
-        EventHandler<TabViewSelectionChangedEventArgs>? handlers = _selectionChanged;
-        if (ReferenceEquals(oldPage, newPage)) return;
-        var args = new TabViewSelectionChangedEventArgs(oldPage, newPage);
-        bool IsCurrent() => !IsDisposed && AttachmentVersion == attachmentVersion && _selectionRevision == selectionRevision &&
-            _structureRevision == structureRevision && ReferenceEquals(_committedSelectedPage, newPage) &&
-            ReferenceEquals(SelectedPage, newPage);
-        if (!IsCurrent()) return;
-        List<Exception>? callbackErrors = errors;
+        if (IsDisposed || AttachmentVersion != attachmentVersion) return;
+        if (_selectionRevision != selectionRevision || _structureRevision != structureRevision) return;
+        if (!ReferenceEquals(_committedSelectedPage, newPage)) return;
+        if (!ReferenceEquals(SelectedPage, newPage)) return;
+
         try
         {
-            void Deliver()
-            {
-                if (handlers is null) return;
-                foreach (EventHandler<TabViewSelectionChangedEventArgs> handler in handlers.GetInvocationList())
-                {
-                    if (!IsCurrent()) break;
-                    try { handler(this, args); } catch (Exception error) { (callbackErrors ??= []).Add(error); }
-                }
-            }
-
-            try { DispatchEvent(args, OnSelectionChanged, Deliver); }
-            catch (Exception error) { (callbackErrors ??= []).Add(error); }
+            VerifyOwnerThread();
+            RaiseSelectionChanged(oldPage, newPage);
         }
-        finally { errors = callbackErrors; }
+        catch (Exception error) { (errors ??= []).Add(error); }
     }
 
     /// <summary>Removes a page from the tab view and detaches it without disposing it.</summary>
@@ -3423,9 +3296,8 @@ public partial class TabView : UiElement
         var headers = _headersByPage!.Where((_, i) => i != index).ToArray();
         var closeButtons = _closeButtonsByPage!.Where((_, i) => i != index).ToArray();
         int selected = pages.Length == 0 ? -1 : _selectedIndex > index ? _selectedIndex - 1 : _selectedIndex == index ? Math.Min(index, pages.Length - 1) : _selectedIndex;
-        UiElement[] currentWrappers = _wrappers!;
-        Button[] currentHeaders = _headersByPage!;
-        var wrapper = currentWrappers[index]; var header = currentHeaders[index];
+        var wrapper = _wrappers![index];
+        var header = _headersByPage![index];
         var closeButton = _closeButtonsByPage![index];
         UiElement? oldSelectedPage = _committedSelectedPage;
         long committedSelectionRevision = -1;
@@ -3449,16 +3321,6 @@ public partial class TabView : UiElement
                 try { closeButton.Dispose(); } catch (Exception error) { (errors ??= []).Add(error); }
             if (!wrapper.IsDisposed && wrapper.Parent is null && wrapper.InternalChildren.Count == 0)
                 try { wrapper.Dispose(); } catch (Exception error) { (errors ??= []).Add(error); }
-            _pageMutation = false;
-            HeaderSelectionRequest? revealRequest = null;
-            if (IsCurrentPageMutation(committedSelectionRevision, committedStructureRevision, intendedAttachment))
-                try { revealRequest = CaptureStructuralReveal(committedStructureRevision); }
-                catch (Exception error) { (errors ??= []).Add(error); }
-            if (IsCurrentPageMutation(committedSelectionRevision, committedStructureRevision, intendedAttachment))
-                try { ApplyStructuralStyles(); } catch (Exception error) { (errors ??= []).Add(error); }
-            if (IsCurrentPageMutation(committedSelectionRevision, committedStructureRevision, intendedAttachment))
-                try { CompleteStructuralReveal(revealRequest, committedStructureRevision); }
-                catch (Exception error) { (errors ??= []).Add(error); }
         });
         CommitPageMutation(oldSelectedPage, committedSelectionRevision, committedStructureRevision,
             intendedAttachment, ref errors);
@@ -3478,9 +3340,15 @@ public partial class TabView : UiElement
 
     private void ValidateCurrentStructure()
     {
-        if (_headerStrip is null || !TryGetOwnedHeaderLayoutParts(_headerStrip, out _, out _, out _, out _, out _, out _) ||
-            InternalChildren.Count != _wrappers!.Length + 1 || !ReferenceEquals(InternalChildren[0], _headerStrip) ||
-            !_wrappers.SequenceEqual(InternalChildren.Skip(1), ReferenceEqualityComparer.Instance))
+        if (!TryGetOwnedHeaderLayoutParts(out _, out _, out UiElement row))
+            throw new InvalidOperationException("The TabView's private page topology is inconsistent.");
+
+        if (_headersByPage is not { } headers || _closeButtonsByPage is not { } closeButtons ||
+            _wrappers is not { } wrappers || _pages is not { } pages)
+            throw new InvalidOperationException("The TabView's private page topology is inconsistent.");
+
+        if (headers.Length != pages.Length || !HasInterleavedHeaderChildren(row, headers, closeButtons) ||
+            !HasCurrentPageTopology(pages, wrappers))
             throw new InvalidOperationException("The TabView's private page topology is inconsistent.");
     }
 
@@ -3491,6 +3359,24 @@ public partial class TabView : UiElement
         finally { _pageMutation = false; }
     }
 
+    private void CompleteStructuralPageChange(long selectionRevision, long structureRevision,
+        long attachmentVersion, ref List<Exception>? errors)
+    {
+        if (!IsCurrentPageMutation(selectionRevision, structureRevision, attachmentVersion)) return;
+
+        HeaderSelectionRequest? revealRequest = null;
+        try { revealRequest = CaptureStructuralReveal(structureRevision); }
+        catch (Exception error) { (errors ??= []).Add(error); }
+
+        if (!IsCurrentPageMutation(selectionRevision, structureRevision, attachmentVersion)) return;
+        try { ApplyStructuralStyles(); }
+        catch (Exception error) { (errors ??= []).Add(error); }
+
+        if (!IsCurrentPageMutation(selectionRevision, structureRevision, attachmentVersion)) return;
+        try { CompleteStructuralReveal(revealRequest, structureRevision); }
+        catch (Exception error) { (errors ??= []).Add(error); }
+    }
+
     private bool IsCurrentPageMutation(long selectionRevision, long structureRevision, long attachmentVersion) =>
         !IsDisposed && _selectionRevision == selectionRevision && _structureRevision == structureRevision &&
         AttachmentVersion == attachmentVersion;
@@ -3498,6 +3384,7 @@ public partial class TabView : UiElement
     private void CommitPageMutation(UiElement? oldPage, long selectionRevision, long structureRevision,
         long intendedAttachment, ref List<Exception>? errors)
     {
+        CompleteStructuralPageChange(selectionRevision, structureRevision, intendedAttachment, ref errors);
         if (selectionRevision < 0 || IsDisposed || _selectionRevision != selectionRevision ||
             _structureRevision != structureRevision) return;
 
@@ -3603,20 +3490,29 @@ public partial class TabView : UiElement
     {
         ControlCoordinator? coordinator = _selectionCoordinator;
         UiRoot? root = _selectionRoot;
-        if (coordinator is null || root is null || IsDisposed || root.IsDisposed ||
-            OwnerThreadId != Environment.CurrentManagedThreadId || root.OwnerThreadId != Environment.CurrentManagedThreadId ||
-            root.HasDetachingNodeInSubtree() || !coordinator.IsTabViewInRoot(this) || header.IsDisposed ||
-            !header.IsAttached || header.OwnerThreadId != Environment.CurrentManagedThreadId)
-            return null;
+        if (coordinator is null || root is null || IsDisposed || root.IsDisposed) return null;
+        int thread = Environment.CurrentManagedThreadId;
+        if (OwnerThreadId != thread || root.OwnerThreadId != thread) return null;
+        if (root.HasDetachingNodeInSubtree() || !coordinator.IsTabViewInRoot(this)) return null;
+        if (header.IsDisposed || !header.IsAttached || header.OwnerThreadId != thread) return null;
+
+        if (!IsHeaderSelectionRequestCurrent(identity) || SelectionRevision != revision || SelectedIndex != index ||
+            (uint)index >= (uint)_pages!.Length) return null;
+        if (!ReferenceEquals(_headersByPage![index], header) ||
+            !TryGetOwnedHeaderIndex(header, out TabView owner, out int currentIndex) ||
+            !ReferenceEquals(owner, this) || currentIndex != index) return null;
 
         Control? priorFocus = coordinator.FocusedControlForOwner;
         TypeAheadAncestorStamp[] ancestry = coordinator.CaptureInputFocusAncestry(header);
         // Arrow navigation depends on the source sibling as well as the destination and their shared strip.
         if (intent == HeaderRevealIntent.RevealThenFocus && priorFocus is Button source)
             ancestry = [new(source, source.Parent, source.AttachmentVersion, source.DisableRevision, source.DragEligibilityRevision), .. ancestry];
-        return CaptureHeaderSelectionRequest(header, index, revision, identity, intent, root, coordinator, ancestry,
-            priorFocus, coordinator.KeyboardFocusRevisionForOwner, coordinator.IsKeyboardFocusedForOwner,
-            coordinator.InputRevisionForOwner, coordinator.InputOwnerForOwner, coordinator.InteractionGenerationForOwner);
+
+        return new(identity, this, header, index, revision, AttachmentVersion, header.AttachmentVersion,
+            coordinator, root, root.AttachmentVersion, ancestry, priorFocus, priorFocus?.AttachmentVersion ?? 0,
+            coordinator.KeyboardFocusRevisionForOwner, coordinator.IsKeyboardFocusedForOwner,
+            coordinator.InputRevisionForOwner, coordinator.InputOwnerForOwner,
+            coordinator.InteractionGenerationForOwner, intent, Ready: false);
     }
 
     private void CompleteStructuralReveal(HeaderSelectionRequest? request, long expectedStructureRevision)
@@ -3632,13 +3528,6 @@ public partial class TabView : UiElement
         _pendingHeaderReveal = request with { Ready = true };
     }
 
-    private void InsertWrapper(int pageIndex, UiElement wrapper)
-    {
-        int childIndex = 1;
-        for (int i = 0; i < pageIndex; i++) childIndex++;
-        InsertChild(childIndex, wrapper);
-    }
-
     private static T[] MoveItem<T>(T[] items, int oldIndex, int newIndex)
         => MoveItems(items, oldIndex, newIndex, 1);
 
@@ -3651,16 +3540,21 @@ public partial class TabView : UiElement
         return reordered.ToArray();
     }
 
-    private bool OldPageTopologyCurrent(UiElement[] pages, UiElement[] wrappers)
+    private bool HasCurrentPageTopology(UiElement[] pages, UiElement[] wrappers)
     {
-        if (pages.Length != wrappers.Length || IsDisposed) return false;
-        for (int i = 0; i < pages.Length; i++)
+        if (pages.Length != wrappers.Length || IsDisposed || InternalChildren.Count != wrappers.Length + 1 ||
+            !ReferenceEquals(InternalChildren[0], _headerStrip)) return false;
+
+        for (int index = 0; index < pages.Length; index++)
         {
-            UiElement page = pages[i], wrapper = wrappers[i];
+            UiElement page = pages[index];
+            UiElement wrapper = wrappers[index];
             if (page.IsDisposed || wrapper.IsDisposed || !ReferenceEquals(wrapper.Parent, this) ||
                 !ReferenceEquals(page.Parent, wrapper) || wrapper.InternalChildren.Count != 1 ||
-                !ReferenceEquals(wrapper.InternalChildren[0], page)) return false;
+                !ReferenceEquals(wrapper.InternalChildren[0], page) || !ReferenceEquals(InternalChildren[index + 1], wrapper))
+                return false;
         }
+
         return true;
     }
 
@@ -3683,7 +3577,7 @@ public partial class TabView : UiElement
         try
         {
             AddClass("gubb-tab-view");
-            var strip = new UiElement();
+            var strip = new TabHeaderStrip(this);
             _headerStrip = strip;
             strip.AddClass("gubb-tab-header-strip");
             strip.AddClass("gubb-tab-zero-edges");
@@ -3835,9 +3729,51 @@ public partial class TabView : UiElement
         }
     }
 
-    private sealed class TabHeaderRow(TabView owner) : UiElement
+    private sealed class TabHeaderStrip(TabView owner) : UiElement, IGeneratedButtonParent
     {
         internal override string TestingControlKind => nameof(UiElement);
+
+        public bool TryGetGeneratedButtonState(Button button, out GeneratedButtonState state)
+        {
+            state = default;
+            if (owner.IsDisposed || !ReferenceEquals(owner._headerStrip, this)) return false;
+            if (!ReferenceEquals(Parent, owner) || !ReferenceEquals(button.Parent, this)) return false;
+            if (!owner.IsHeaderStripButton(button) && !ReferenceEquals(button, owner._newTabButton)) return false;
+
+            state = new GeneratedButtonState(null, ExcludesFormAndMenuActions: false, IsTabTraversalCandidate: true);
+            return true;
+        }
+    }
+
+    private sealed class TabHeaderRow(TabView owner) : UiElement, IGeneratedButtonParent
+    {
+        internal TabView Owner => owner;
+        internal override string TestingControlKind => nameof(UiElement);
+
+        public bool TryGetGeneratedButtonState(Button button, out GeneratedButtonState state)
+        {
+            state = default;
+            if (!TryGetOwnedPart(button, out int index, out bool isTitle)) return false;
+            state = new GeneratedButtonState(owner, isTitle, !isTitle || owner.IsTabTraversalCandidate(index));
+            return true;
+        }
+
+        internal bool TryGetOwnedPart(Button button, out int index, out bool isTitle)
+        {
+            index = -1;
+            isTitle = false;
+            if (button.IsDisposed || owner.IsDisposed || owner._loadingPhase != LoadingPhase.Ready) return false;
+            if (!ReferenceEquals(owner._headers, this) || !ReferenceEquals(button.Parent, this)) return false;
+            if (owner._headerViewport is not { } viewport || !owner.TryGetHeaderViewport(viewport, out _)) return false;
+
+            if (owner.TryGetHeaderIndex(button, out index))
+            {
+                isTitle = true;
+                return true;
+            }
+
+            return owner.TryGetClosePageIndex(button, out index);
+        }
 
         internal override CapturedBoxDecoration AdjustChildBoxDecoration(UiElement child,
             CapturedBoxDecoration decoration, BlockLayoutResult? layoutSnapshot, LogicalBounds? borderBounds)
@@ -3933,6 +3869,23 @@ public partial class TabView : UiElement
         var children = new Button[headers.Length * 2];
         for (int i = 0; i < headers.Length; i++) { children[i * 2] = headers[i]; children[i * 2 + 1] = closeButtons[i]; }
         return children;
+    }
+
+    private static bool HasInterleavedHeaderChildren(UiElement row, Button[] headers, Button[] closeButtons)
+    {
+        if (headers.Length != closeButtons.Length || row.InternalChildren.Count != headers.Length * 2) return false;
+
+        for (int index = 0; index < headers.Length; index++)
+        {
+            Button header = headers[index];
+            Button closeButton = closeButtons[index];
+            if (header.IsDisposed || closeButton.IsDisposed) return false;
+            if (!ReferenceEquals(header.Parent, row) || !ReferenceEquals(closeButton.Parent, row)) return false;
+            if (!ReferenceEquals(row.InternalChildren[index * 2], header)) return false;
+            if (!ReferenceEquals(row.InternalChildren[index * 2 + 1], closeButton)) return false;
+        }
+
+        return true;
     }
 
     private static UiElement CreatePageWrapper(bool selected)
