@@ -719,18 +719,20 @@ public static partial class CompiledUiLoader
                 List<object>? expectedInline = CapturesInlineDeclarations(definition.Kind) ? [] : null;
                 string? authoredHighlightLanguage = null;
                 string? authoredHighlightPalette = null;
-                IEnumerable<CompiledPropertyValue> properties = definition.Properties;
-                if (definition.Kind == "rating" && registry.Kinds["rating"].BuiltInRating)
+                bool isBuiltInRating = definition.Kind == "rating" && registry.Kinds["rating"].BuiltInRating;
+                CompiledPropertyValue? ratingMaximum = isBuiltInRating
+                    ? definition.Properties.FirstOrDefault(property => property.Key == "maximum")
+                    : null;
+                foreach (CompiledPropertyValue property in definition.Properties)
                 {
-                    CompiledPropertyValue[] ratingProperties = definition.Properties.ToArray();
-                    int maximumIndex = Array.FindIndex(ratingProperties, property => property.Key == "maximum");
-                    int valueIndex = Array.FindIndex(ratingProperties, property => property.Key == "value");
-                    if (maximumIndex > valueIndex && valueIndex >= 0)
-                        properties = ratingProperties.Take(valueIndex).Append(ratingProperties[maximumIndex])
-                            .Concat(ratingProperties.Skip(valueIndex).Where((_, index) => index != maximumIndex - valueIndex));
-                }
-                foreach (var property in properties)
-                {
+                    if (isBuiltInRating && ratingMaximum is { } authoredMaximum &&
+                        (property.Key is "maximum" or "value"))
+                    {
+                        CompiledUiRegistry.PropertyDefinition maximumDefinition = registry.Properties[("rating", "maximum")];
+                        ApplyFactoryMetadataChange(element, () => maximumDefinition.Set(element, authoredMaximum.Value));
+                        ratingMaximum = null;
+                    }
+                    if (isBuiltInRating && property.Key == "maximum") continue;
                     if (definition.Kind == "listbox" && property.Key == "model") continue;
                     if (definition.Kind == "listbox" && property.Key is "item-template" or "item-template-resource" or "item-text") continue;
                     if (definition.Kind == "element" && property.Key == "item-template-resource") continue;

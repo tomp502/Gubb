@@ -307,18 +307,13 @@ public sealed class CompiledLeafControlCoverageTests
         ])
     ]);
 
-    [Test]
-    public void Compiled_rating_applies_maximum_before_value_for_stock_and_derived_factories()
+    [TestCase(true)]
+    [TestCase(false)]
+    public void Compiled_rating_applies_maximum_before_value_for_stock_and_derived_factories(bool valueFirst)
     {
-        CompiledUiDescription description = RoundTrip(new CompiledUiDescription(
-        [
-            new CompiledNodeDefinition("element", tag: "form", content: [CompiledContent.Child(1)]),
-            new CompiledNodeDefinition("rating", id: "score", tag: "div", properties:
-            [
-                new("value", CompiledValue.From(7d)),
-                new("maximum", CompiledValue.From(10d))
-            ])
-        ]));
+        CompiledUiDescription description = valueFirst
+            ? RatingDescription(new("value", CompiledValue.From(7d)), new("maximum", CompiledValue.From(10d)))
+            : RatingDescription(new("maximum", CompiledValue.From(10d)), new("value", CompiledValue.From(7d)));
 
         using (PreparedUi prepared = CompiledUiLoader.Prepare(description))
         {
@@ -332,6 +327,43 @@ public sealed class CompiledLeafControlCoverageTests
         DerivedRating derivedRating = derived.Instance.Find<DerivedRating>("score")!;
         Assert.That((derivedRating.Value, derivedRating.Maximum), Is.EqualTo((7, 10)));
     }
+
+    [Test]
+    public void Compiled_rating_preserves_factory_defaults_and_clamps_authored_values()
+    {
+        CompiledUiRegistry registry = CompiledUiRegistry.CreateDefault()
+            .UseControlFactory<DerivedRating>("rating", _ => new DerivedRating(10, 7));
+
+        using PreparedUi omitted = CompiledUiLoader.Prepare(RatingDescription(), registry: registry);
+        DerivedRating omittedRating = omitted.Instance.Find<DerivedRating>("score")!;
+        Assert.That((omittedRating.Value, omittedRating.Maximum), Is.EqualTo((7, 10)),
+            "Omitted metadata must leave the derived factory's own values alone.");
+
+        using PreparedUi maximumOnly = CompiledUiLoader.Prepare(RatingDescription(
+            new CompiledPropertyValue("maximum", CompiledValue.From(12d))), registry: registry);
+        DerivedRating maximumOnlyRating = maximumOnly.Instance.Find<DerivedRating>("score")!;
+        Assert.That((maximumOnlyRating.Value, maximumOnlyRating.Maximum), Is.EqualTo((7, 12)),
+            "An omitted score must retain the factory's score while applying the authored maximum.");
+
+        using PreparedUi explicitZero = CompiledUiLoader.Prepare(RatingDescription(
+            new CompiledPropertyValue("value", CompiledValue.From(0d))), registry: registry);
+        DerivedRating explicitZeroRating = explicitZero.Instance.Find<DerivedRating>("score")!;
+        Assert.That((explicitZeroRating.Value, explicitZeroRating.Maximum), Is.EqualTo((0, 10)),
+            "An explicit zero score must be applied without replacing the factory's maximum.");
+
+        using PreparedUi smallerMaximum = CompiledUiLoader.Prepare(RatingDescription(
+            new CompiledPropertyValue("maximum", CompiledValue.From(3d))), registry: registry);
+        DerivedRating smallerMaximumRating = smallerMaximum.Instance.Find<DerivedRating>("score")!;
+        Assert.That((smallerMaximumRating.Value, smallerMaximumRating.Maximum), Is.EqualTo((3, 3)),
+            "A maximum below the authored score must clamp through Rating's ordinary setters.");
+    }
+
+    private static CompiledUiDescription RatingDescription(params CompiledPropertyValue[] properties) => RoundTrip(
+        new CompiledUiDescription(
+        [
+            new CompiledNodeDefinition("element", tag: "form", content: [CompiledContent.Child(1)]),
+            new CompiledNodeDefinition("rating", id: "score", tag: "div", properties: properties)
+        ]));
 
     [Test]
     public void Compiled_label_for_can_target_a_rating()
@@ -803,7 +835,14 @@ public sealed class CompiledLeafControlCoverageTests
         return CompiledUiCodec.Read(stream);
     }
 
-    private sealed class DerivedRating : Rating { }
+    private sealed class DerivedRating : Rating
+    {
+        internal DerivedRating(int maximum = 5, int value = 0)
+        {
+            Maximum = maximum;
+            Value = value;
+        }
+    }
 
     private sealed class DerivedScrollPanel(CompiledControlConstruction construction) : ScrollPanel(construction)
     {
