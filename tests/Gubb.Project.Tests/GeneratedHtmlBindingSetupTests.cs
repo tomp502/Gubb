@@ -24,8 +24,8 @@ public sealed class GeneratedHtmlBindingSetupTests
         CompiledUiDescription html = HtmlUiCompiler.Compile("""
             <div id="form">
               <button id="save">Save</button>
-              <input id="apply" type="button" value="Apply" />
-              <input id="empty" type="button" />
+              <input id="apply" type="button" value="Apply" on-click="apply" />
+              <input id="empty" type="button" on-click="empty" />
             </div>
             """);
         CompiledUiDescription xaml = XamlUiCompiler.Compile("""
@@ -37,12 +37,20 @@ public sealed class GeneratedHtmlBindingSetupTests
         CompiledUiRegistry registry = CompiledUiRegistry.CreateDefault()
             .UseControlFactory<Button>("button", static _ => new Button("Factory caption"));
 
-        using PreparedUi htmlUi = CompiledUiLoader.Prepare(html, registry: registry);
+        int applyClicks = 0;
+        var handlers = new Dictionary<string, EventHandler>
+        {
+            ["apply"] = (_, _) => applyClicks++,
+            ["empty"] = static (_, _) => { }
+        };
+        using PreparedUi htmlUi = CompiledUiLoader.Prepare(html, handlers, registry);
         using PreparedUi xamlUi = CompiledUiLoader.Prepare(xaml, registry: registry);
 
         Assert.That(htmlUi.Instance.Find<Button>("save")!.Caption, Is.EqualTo("Save"));
         Assert.That(htmlUi.Instance.Find<Button>("apply")!.Caption, Is.EqualTo("Apply"));
         Assert.That(htmlUi.Instance.Find<Button>("empty")!.Caption, Is.Empty);
+        htmlUi.Instance.Find<Button>("apply")!.DispatchClick();
+        Assert.That(applyClicks, Is.EqualTo(1));
         Assert.That(xamlUi.Instance.Find<Button>("save")!.Caption, Is.EqualTo("Save"));
         Assert.That(xamlUi.Instance.Find<Button>("empty")!.Caption, Is.Empty);
     }

@@ -1,7 +1,6 @@
 using System.Globalization;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
-using System.Text;
 using Calendar = Gubb.Controls.Calendar;
 using Gubb.Controls;
 using Gubb.Layout;
@@ -584,26 +583,15 @@ public static partial class CompiledUiLoader
 
                 if (definition.Kind == "button" && registry.Kinds["button"].BuiltInButton)
                 {
-                    string? caption = null;
-                    StringBuilder? joinedCaption = null;
-                    foreach (CompiledContent content in definition.Content)
-                    {
-                        if (content is not CompiledContent.Text text) continue;
-                        if (caption is null)
-                        {
-                            caption = text.Value;
-                            continue;
-                        }
-                        joinedCaption ??= new StringBuilder(caption);
-                        joinedCaption.Append(text.Value);
-                    }
-                    if (joinedCaption is not null) caption = joinedCaption.ToString();
-                    if (caption is not null)
+                    if (definition.Content.Count != 0)
                     {
                         Button button = (Button)element;
                         if (!HasReplaceablePlainCaption(button))
                             throw new InvalidDataException("The loaded Button caption can replace only an empty control or one live owned UiText child.");
 
+                        string caption = definition.Content.Count == 1
+                            ? ((CompiledContent.Text)definition.Content[0]).Value
+                            : string.Concat(definition.Content.Cast<CompiledContent.Text>().Select(text => text.Value));
                         ApplyFactoryMetadataChange(button, () => button.Caption = caption);
                     }
                 }
