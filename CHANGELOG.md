@@ -4,6 +4,8 @@
 
 ### Samples and HTML authoring
 
+- `<fieldset>` now defaults to block layout like `<gubb-group-box>`. You can set its width and height without having to specify `display: block`. An explicit CSS display rule still takes precedence.
+
 - Use `CompiledUiLoader.Prepare("CustomerCard.gubb")` to load an embedded form from the entry assembly. Pass `assembly:` for a library or plug-in. `PrepareForRoot` accepts the same names for forms with radio groups.
 
 - When upgrading HTML forms, replace `data-gubb-model` with `gubb-model` and `data-gubb-bind-*` with `bind-*`. Use stock elements such as `gubb-tab-view`, `gubb-tree-view` and `gubb-numeric-up-down`. Use `on-click` for a handler key or `bind-command` for a model command.

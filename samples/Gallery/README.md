@@ -17,6 +17,10 @@ NuGet.org. The [project](Gubb.Gallery.csproj) selects the platform package
 and embeds the examples from `samples/Shared`. Keep those files alongside
 the project when building. The executable takes no arguments.
 
+Use a matching SDK build for the Gallery. The shared Gallery and dialog
+call `CompiledUiLoader.PrepareForRoot` with an embedded filename. The
+released 0.8.2 packages lack that overload.
+
 The binding example uses the generator from the matching SDK. Set
 `GubbGenerateBindings` to `true` in a project that copies that example.
 Replace `VERSION` below with the package version that matches these sources.

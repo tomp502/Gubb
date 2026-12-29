@@ -2631,6 +2631,7 @@ public sealed class StyleResolver
 
     private static bool IsFrameworkBlockTag(string tag) =>
         tag.Equals("div", StringComparison.OrdinalIgnoreCase)
+        || tag.Equals("fieldset", StringComparison.OrdinalIgnoreCase)
         || tag.Equals("section", StringComparison.OrdinalIgnoreCase)
         || tag.Equals("article", StringComparison.OrdinalIgnoreCase)
         || tag.Equals("main", StringComparison.OrdinalIgnoreCase)

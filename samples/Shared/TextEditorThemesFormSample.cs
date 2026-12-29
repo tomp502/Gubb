@@ -60,7 +60,9 @@ internal sealed class TextEditorThemesFormSample : IDisposable
         try
         {
             _themes = LoadThemes();
-            prepared = LoadPreparedApp();
+            prepared = CompiledUiLoader.Prepare(
+                "TextEditorThemes.gubb",
+                assembly: typeof(TextEditorThemesFormSample).Assembly);
             UiInstance instance = prepared.Instance;
             var controls = new TextEditorThemesControls(instance);
             _editor = controls.TextEditorThemeEditor;
@@ -563,13 +565,6 @@ internal sealed class TextEditorThemesFormSample : IDisposable
         {
             _status.Text = $"Syntax colours not loaded: {failure.Message}";
         }
-    }
-
-    private static PreparedUi LoadPreparedApp()
-    {
-        return CompiledUiLoader.Prepare(
-            "TextEditorThemes.gubb",
-            assembly: typeof(TextEditorThemesFormSample).Assembly);
     }
 
     private static (string Name, StyleSheet Sheet)[] LoadThemes()

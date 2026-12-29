@@ -58,12 +58,7 @@ function Get-ExpectedFormResources([string] $projectPath) {
             continue
         }
 
-        $absoluteInputPath = if ([IO.Path]::IsPathRooted($inputPath)) {
-            [IO.Path]::GetFullPath($inputPath)
-        }
-        else {
-            [IO.Path]::GetFullPath((Join-Path $projectDirectory $inputPath))
-        }
+        $absoluteInputPath = [IO.Path]::GetFullPath($inputPath, $projectDirectory)
         $projectRelativePath = [IO.Path]::GetRelativePath($projectDirectory, $absoluteInputPath)
         $resourceName = [IO.Path]::ChangeExtension($projectRelativePath, '.gubb').Replace('\', '/')
         $forms.Add($resourceName)
@@ -140,7 +135,7 @@ function Confirm-PublishedApplication([object] $project, [string] $outputPath) {
     if ($project.forms) {
         $expectedForms = @(Get-ExpectedFormResources $projectPath)
     }
-    if ($project.forms -and $expectedForms.Count -eq 0) { throw "$($project.path) has no explicit expected form resource names." }
+    if ($project.forms -and $expectedForms.Count -eq 0) { throw "$($project.path) has no expected form resource names." }
     foreach ($form in $expectedForms) {
         if ($form -cnotin $resourceNames) { throw "$($project.path) did not embed expected form resource $form." }
     }

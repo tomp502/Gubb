@@ -15,7 +15,7 @@ public static partial class CompiledUiLoader
     /// <param name="assembly">The assembly containing the resource. Defaults to the managed entry assembly.</param>
     /// <returns>The prepared tree, reusable style sheet and owned instance container. Dispose it when the tree is no longer used.</returns>
     /// <exception cref="ArgumentException"><paramref name="resourceName"/> is null, empty or whitespace.</exception>
-    /// <exception cref="InvalidOperationException">No entry assembly is available and <paramref name="assembly"/> was not supplied, or the resource is missing from the selected assembly.</exception>
+    /// <exception cref="InvalidOperationException">The resource or its assembly is unavailable, a factory returns a stale or incompatible element, or radio buttons require an owner root. For radio groups use <c>PrepareForRoot</c>.</exception>
     /// <exception cref="InvalidDataException">The compiled resource or one of its referenced resources is invalid, or a required handler is missing.</exception>
     public static PreparedUi Prepare(string resourceName,
         IReadOnlyDictionary<string, EventHandler>? handlers = null, CompiledUiRegistry? registry = null,
@@ -32,7 +32,7 @@ public static partial class CompiledUiLoader
     /// <exception cref="ArgumentNullException"><paramref name="owner"/> is null.</exception>
     /// <exception cref="ArgumentException"><paramref name="resourceName"/> is null, empty or whitespace.</exception>
     /// <exception cref="ObjectDisposedException"><paramref name="owner"/> has been disposed.</exception>
-    /// <exception cref="InvalidOperationException"><paramref name="owner"/> is attached, no entry assembly is available and <paramref name="assembly"/> was not supplied, or the resource is missing from the selected assembly.</exception>
+    /// <exception cref="InvalidOperationException"><paramref name="owner"/> is attached, the resource or its assembly is unavailable, a factory returns a stale or incompatible element, or a radio group uses a non-built-in factory.</exception>
     /// <exception cref="InvalidDataException">The compiled resource or one of its referenced resources is invalid, or a required handler is missing.</exception>
     public static PreparedUi PrepareForRoot(UiRoot owner, string resourceName,
         IReadOnlyDictionary<string, EventHandler>? handlers = null, CompiledUiRegistry? registry = null,

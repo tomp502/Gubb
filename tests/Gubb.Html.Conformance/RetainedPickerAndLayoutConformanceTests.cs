@@ -577,12 +577,16 @@ public sealed class RetainedPickerAndLayoutConformanceTests
     }
 
     [Test]
-    public void DetailsSummaryAndFieldsetLegendBecomeExpanderAndGroupBoxCaptions()
+    public void DetailsSummaryAndFieldsetLegendBecomeControlsWithDefaultAndAuthoredLayout()
     {
         const string html = """
+            <style>
+              fieldset.authored { display: none; }
+            </style>
             <div>
               <details id="details" open><summary>Advanced details</summary><label id="details-body">Details body</label></details>
               <fieldset id="fieldset"><legend>Account settings</legend><label id="fieldset-body">Fieldset body</label></fieldset>
+              <fieldset id="authored-fieldset" class="authored"><legend>Custom layout</legend></fieldset>
               <gubb-group-box id="marked-group" caption="Marked group"><label id="marked-body">Marked body</label></gubb-group-box>
               <gubb-expander id="marked-expander" caption="Marked expander" is-expanded="false"><label id="marked-details">Marked details</label></gubb-expander>
             </div>
@@ -599,13 +603,23 @@ public sealed class RetainedPickerAndLayoutConformanceTests
         Assert.That(BoolProperty(Node(compiled, "marked-expander"), "is-expanded"), Is.False);
 
         using PreparedUi prepared = CompiledUiLoader.Prepare(compiled);
+        using var root = new UiRoot();
+        root.AddChild(prepared.Instance);
+        root.SetStyleSheets([prepared.StyleSheet]);
+        new StyleResolver().Update(root);
+
         Expander expander = prepared.Instance.Find<Expander>("details")!;
         GroupBox fieldset = prepared.Instance.Find<GroupBox>("fieldset")!;
+        GroupBox authoredFieldset = prepared.Instance.Find<GroupBox>("authored-fieldset")!;
         Assert.That(expander.Caption, Is.EqualTo("Advanced details"));
         Assert.That(expander.IsExpanded, Is.True);
         Assert.That(expander.Content.Children.OfType<Label>().Single().Text, Is.EqualTo("Details body"));
         Assert.That(fieldset.Caption, Is.EqualTo("Account settings"));
         Assert.That(fieldset.Content.Children.OfType<Label>().Single().Text, Is.EqualTo("Fieldset body"));
+        Assert.That(fieldset.TryGetEffectiveStyle(LayoutProperties.Display, out EffectiveStyle<LayoutDisplay> defaultDisplay), Is.True);
+        Assert.That(defaultDisplay.Value, Is.EqualTo(LayoutDisplay.Block));
+        Assert.That(authoredFieldset.TryGetEffectiveStyle(LayoutProperties.Display, out EffectiveStyle<LayoutDisplay> authoredDisplay), Is.True);
+        Assert.That(authoredDisplay.Value, Is.EqualTo(LayoutDisplay.None));
     }
 
     [TestCase("<div><details id=\"details\"><label>Missing summary</label></details></div>", "A <details> requires one leading <summary>")]
