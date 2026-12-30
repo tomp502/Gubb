@@ -162,6 +162,35 @@ public sealed class CollectionInputTests
     }
 
     [Test]
+    public void SingleListBoxRapidDownKeysAdvanceSelectionBeforeLayoutSettles()
+    {
+        using var fixture = new ListBoxHarness(ListBoxSelectionMode.Single);
+        fixture.List.SelectedItem = fixture.Alpha;
+        fixture.Focus(fixture.Alpha);
+        fixture.Coordinator.Update(Viewport);
+
+        var changes = new List<(ListItem[] Old, ListItem[] New)>();
+        fixture.List.SelectionChanged += (_, args) =>
+            changes.Add((args.OldItems.ToArray(), args.NewItems.ToArray()));
+
+        Assert.That(fixture.Coordinator.HandleFocusedKey(EditorKey.Down, repeat: false, shift: false,
+            control: false, alt: false, super: false, shortcut: false), Is.True);
+        Assert.That(fixture.Coordinator.HandleFocusedKey(EditorKey.Down, repeat: false, shift: false,
+            control: false, alt: false, super: false, shortcut: false), Is.True);
+
+        Assert.That(changes, Has.Count.EqualTo(2));
+        Assert.That(changes[0].Old, Is.EqualTo(new[] { fixture.Alpha }));
+        Assert.That(changes[0].New, Is.EqualTo(new[] { fixture.Beta }));
+        Assert.That(changes[1].Old, Is.EqualTo(new[] { fixture.Beta }));
+        Assert.That(changes[1].New, Is.EqualTo(new[] { fixture.Gamma }));
+
+        fixture.Coordinator.Update(Viewport);
+
+        Assert.That(fixture.List.SelectedItem, Is.SameAs(fixture.Gamma));
+        Assert.That(fixture.Coordinator.CaptureKeyboardFocus().Control, Is.SameAs(fixture.Row(fixture.Gamma)));
+    }
+
+    [Test]
     public void ExtendedListBoxControlSpaceTogglesFocusedRowWithoutStartingButtonPress()
     {
         using var fixture = new ListBoxHarness(ListBoxSelectionMode.Extended);
