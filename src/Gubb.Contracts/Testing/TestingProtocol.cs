@@ -577,6 +577,7 @@ internal sealed record TestingElement(string? Id, string Kind, string? Scope, bo
     public bool MenuBarHeader { get; init; }
     public long? MenuBarRegistrationId { get; init; }
     public long? MenuBarAttachment { get; init; }
+    public bool MenuBarModeKeyAdmitted { get; init; }
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? DialogPartIdentity { get; init; }

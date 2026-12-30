@@ -3639,6 +3639,71 @@ internal sealed partial class Win32GubbTestSession(Stream pipe, uint processId, 
         }
     }
 
+    protected override async Task OpenMenuByKeyboardCoreAsync(string headerId, long registrationId, long attachment,
+        ActionAttempt attempt, CancellationToken token)
+    {
+        TestingObservation initial = await ObserveAsync(new TestingRequest(headerId), attempt, token,
+            allowBlocked: true, recordText: false).ConfigureAwait(false);
+        TestingWindow initialWindow = RequireRegisteredMenuBarHeader(initial, headerId, registrationId, attachment,
+            requireModeAdmission: false);
+        nint targetWindow = TargetWindow(null, attempt);
+        if (targetWindow == 0 || (long)targetWindow != initialWindow.Handle)
+            throw new InvalidOperationException("The registered menu header is not in the authenticated Win32 main window.");
+        await EnsureForegroundAsync(targetWindow, processId, attempt, token).ConfigureAwait(false);
+        TestingObservation exact = await ObserveAsync(new TestingRequest(headerId), attempt, token,
+            allowBlocked: true, recordText: false).ConfigureAwait(false);
+        TestingWindow exactWindow = RequireRegisteredMenuBarHeader(exact, headerId, registrationId, attachment,
+            requireModeAdmission: false);
+        if (exactWindow.Handle != initialWindow.Handle)
+            throw new InvalidOperationException("The registered menu header or Win32 window changed before F10 input.");
+
+        void SendKey(ushort virtualKey, string phase)
+        {
+            Update(attempt, step => step with { Phase = phase });
+            lock (InputGate)
+            {
+                VerifyCanSendInput(token);
+                if (TargetWindow(null, attempt) != targetWindow)
+                    throw new InvalidOperationException("The authenticated Win32 window changed before menu-bar key input.");
+                Win32TestDesktop.VerifyForeground(targetWindow, processId);
+                Win32TestDesktop.VerifyKeyboardTarget(targetWindow, processId);
+                Win32TestDesktop.Press(targetWindow, processId, virtualKey,
+                    (attempted, inserted) => RecordInsertion(attempt, attempted, inserted));
+            }
+        }
+
+        SendKey(0x79, "native unmodified menu-bar F10");
+
+        TestingWindow modeWindow;
+        while (true)
+        {
+            Win32TestDesktop.VerifyForeground(targetWindow, processId);
+            Win32TestDesktop.VerifyKeyboardTarget(targetWindow, processId);
+            TestingObservation observation = await ObserveAsync(new TestingRequest(headerId), attempt, token,
+                allowBlocked: true, recordText: false).ConfigureAwait(false);
+            if ((observation.Status is "ok" or "blocked") && observation.Element is { MenuBarModeKeyAdmitted: true })
+            {
+                modeWindow = RequireRegisteredMenuBarHeader(observation, headerId, registrationId, attachment,
+                    requireModeAdmission: true);
+                break;
+            }
+            if (observation.Status is not ("ok" or "not-ready"))
+                throw new InvalidOperationException($"F10 did not enter current menu-bar mode: {observation.Status}. {observation.Detail}");
+            await Task.Delay(ObservationInterval, token).ConfigureAwait(false);
+        }
+
+        Win32TestDesktop.VerifyForeground(targetWindow, processId);
+        Win32TestDesktop.VerifyKeyboardTarget(targetWindow, processId);
+        TestingObservation modeExact = await ObserveAsync(new TestingRequest(headerId), attempt, token,
+            allowBlocked: true, recordText: false).ConfigureAwait(false);
+        TestingWindow exactModeWindow = RequireRegisteredMenuBarHeader(modeExact, headerId, registrationId, attachment,
+            requireModeAdmission: true);
+        if (exactModeWindow.Handle != modeWindow.Handle || exactModeWindow.Handle != initialWindow.Handle)
+            throw new InvalidOperationException("The authenticated Win32 menu-bar mode changed before Down input.");
+
+        SendKey(0x28, "native registered menu-bar Down");
+    }
+
     protected override async Task PressMenuKeyCoreAsync(TestingMenuSnapshot expected, GubbTestKey key,
         string exactRowLabel, ActionAttempt attempt, CancellationToken token)
     {

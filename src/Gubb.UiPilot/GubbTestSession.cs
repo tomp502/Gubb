@@ -1065,6 +1065,7 @@ internal abstract partial class GubbTestSession(TimeSpan actionTimeout, Cancella
             GubbTestKey.F3 => 0x72,
             GubbTestKey.F6 => 0x75,
             GubbTestKey.F8 => 0x77,
+            GubbTestKey.F10 => 0x79,
             GubbTestKey.Space => 0x20,
             GubbTestKey.Home => 0x24,
             GubbTestKey.End => 0x23,
@@ -3103,11 +3104,44 @@ internal abstract partial class GubbTestSession(TimeSpan actionTimeout, Cancella
 
     internal Task<GubbTestMenuSnapshot> OpenMenuAsync(string id, CancellationToken token) => OpenMenuAsync(id, null, token);
 
+    internal Task<GubbTestMenuSnapshot> OpenMenuByKeyboardAsync(string id, string? dialogToken, CancellationToken token) =>
+        OpenMenuAsync(id, dialogToken, keyboard: true, token);
+
+    protected TestingWindow RequireRegisteredMenuBarHeader(TestingObservation observation, string headerId,
+        long registrationId, long attachment, bool requireModeAdmission)
+    {
+        TestingWindow? window = observation.Window;
+        TestingElement? element = observation.Element;
+        bool acceptedStatus = observation.Status == "ok" || requireModeAdmission && observation.Status == "blocked";
+        if (!acceptedStatus || window is not { KeyboardFocused: true } focusedWindow || element is not
+                { MenuBarHeader: true, Enabled: true, Visible: true,
+                    MenuBarRegistrationId: not null, MenuBarAttachment: not null } registeredElement)
+            throw new InvalidOperationException($"The exact registered menu header '{clean(headerId)}' is not admitted for this key.");
+
+        bool exactHeader = registeredElement.Id == headerId &&
+            registeredElement.MenuBarRegistrationId == registrationId &&
+            registeredElement.MenuBarAttachment == attachment;
+        if (!exactHeader)
+            throw new InvalidOperationException($"The exact registered menu header '{clean(headerId)}' is not admitted for this key.");
+
+        bool keyIsAdmitted = requireModeAdmission
+            ? registeredElement.MenuBarModeKeyAdmitted
+            : !focusedWindow.InputBlocked;
+        if (!keyIsAdmitted)
+            throw new InvalidOperationException($"The exact registered menu header '{clean(headerId)}' is not admitted for this key.");
+
+        return focusedWindow;
+    }
+
     internal Task<GubbTestMenuSnapshot> OpenMenuAsync(string id, string? dialogToken, CancellationToken token)
+        => OpenMenuAsync(id, dialogToken, keyboard: false, token);
+
+    private Task<GubbTestMenuSnapshot> OpenMenuAsync(string id, string? dialogToken, bool keyboard, CancellationToken token)
     {
         ThrowIfDialogMenuUnsupported(dialogToken);
         if (id.Length > 256) throw new ArgumentOutOfRangeException(nameof(id), "Menu header IDs are limited to 256 characters.");
-        return StartValueActionAsync(new GubbTestStep("open menu", clean(id)), async (attempt, deadline) =>
+        string stepName = keyboard ? "open menu with F10 and Down" : "open menu";
+        return StartValueActionAsync(new GubbTestStep(stepName, clean(id)), async (attempt, deadline) =>
         {
             TestingObservation initial;
             do
@@ -3121,9 +3155,17 @@ internal abstract partial class GubbTestSession(TimeSpan actionTimeout, Cancella
             if (header is not { Status: "ok", Element: { MenuBarHeader: true, MenuBarRegistrationId: not null,
                 MenuBarAttachment: not null, Enabled: true, Visible: true } } registeredHeader)
                 throw new InvalidOperationException("The requested ID is not a live registered menu-bar header.");
-            await ClickAsync(id, dialogToken, null, null, attempt, deadline, requireMenuHeader: true,
-                expectedMenuRegistrationId: registeredHeader.Element!.MenuBarRegistrationId,
-                expectedMenuAttachment: registeredHeader.Element.MenuBarAttachment).ConfigureAwait(false);
+            if (keyboard)
+            {
+                await OpenMenuByKeyboardCoreAsync(id, registeredHeader.Element!.MenuBarRegistrationId!.Value,
+                    registeredHeader.Element.MenuBarAttachment!.Value, attempt, deadline).ConfigureAwait(false);
+            }
+            else
+            {
+                await ClickAsync(id, dialogToken, null, null, attempt, deadline, requireMenuHeader: true,
+                    expectedMenuRegistrationId: registeredHeader.Element!.MenuBarRegistrationId,
+                    expectedMenuAttachment: registeredHeader.Element.MenuBarAttachment).ConfigureAwait(false);
+            }
             Update(attempt, step => step with { Phase = "wait for committed menu" });
             while (true)
             {
@@ -3135,7 +3177,8 @@ internal abstract partial class GubbTestSession(TimeSpan actionTimeout, Cancella
                         throw new InvalidOperationException("The opened menu belongs to a different header.");
                     if (menu.HeaderRegistrationId != registeredHeader.Element!.MenuBarRegistrationId ||
                         menu.HeaderAttachment != registeredHeader.Element.MenuBarAttachment)
-                        throw new InvalidOperationException("The registered menu header was replaced during the click.");
+                        throw new InvalidOperationException(
+                            "The registered menu header was replaced during the opening operation.");
                     return ToPublicMenu(menu, actionProtocol)!;
                 }
                 await Task.Delay(ObservationInterval, deadline).ConfigureAwait(false);
@@ -3605,6 +3648,9 @@ internal abstract partial class GubbTestSession(TimeSpan actionTimeout, Cancella
     protected abstract Task WheelFilePickerRowCoreAsync(string id, string dialogToken, string exactLabel,
         int detents, ActionAttempt attempt, CancellationToken token);
     protected abstract Task PressMenuEscapeAsync(TestingMenuSnapshot expected, string? dialogToken, ActionAttempt attempt, CancellationToken token);
+    protected virtual Task OpenMenuByKeyboardCoreAsync(string headerId, long registrationId, long attachment,
+        ActionAttempt attempt, CancellationToken token) =>
+        Task.FromException(new NotSupportedException("Authenticated menu-bar keyboard opening is not supported by this test session."));
     protected virtual Task PressMenuKeyCoreAsync(TestingMenuSnapshot expected, GubbTestKey key, string exactRowLabel,
         ActionAttempt attempt, CancellationToken token) =>
         throw new NotSupportedException("Headerless menu keyboard confirmation is not supported by this test session.");

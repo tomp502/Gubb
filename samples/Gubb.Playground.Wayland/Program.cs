@@ -1284,6 +1284,12 @@ if (args.Contains("--property-grid-form", StringComparer.Ordinal))
         opened: sample.AttachWindow, connectTesting: false);
     return 0;
 }
+if (args is ["--menu-opening-resolver-proof"])
+{
+    GubbApplication.Run(new MenuOpeningResolverForm());
+    return 0;
+}
+
 if (args.Contains("--context-menu-form", StringComparer.Ordinal))
 {
     bool xorgProof = args is ["--context-menu-form", "--short-initial", "--xorg-menu-proof"];

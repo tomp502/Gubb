@@ -17,12 +17,14 @@
     <Compile Include="../Shared/TreeViewFormSample.cs" Link="TreeViewFormSample.cs" />
     <Compile Include="../Shared/CollectionsAcceptanceFormSample.cs" Link="CollectionsAcceptanceFormSample.cs" />
     <Compile Include="../Shared/ContextMenuFormSample.cs" Link="ContextMenuFormSample.cs" />
+    <Compile Include="../Shared/MenuOpeningResolverForm.cs" Link="MenuOpeningResolverForm.cs" />
     <Compile Include="../Shared/CombinedThemesFormSample.cs" Link="CombinedThemesFormSample.cs" />
     <Compile Include="../Shared/CombinedThemesPlaygroundProof.cs" Link="CombinedThemesPlaygroundProof.cs" />
     <Compile Include="../Shared/GalleryExampleSource.cs" Link="GalleryExampleSource.cs" />
     <Compile Include="../Shared/PopupControlsSample.cs" Link="PopupControlsSample.cs" />
     <GubbStarterForm Include="CombinedThemes/CustomCombined.html" OutputFile="Forms/CombinedThemes/CustomCombined.gubb" ResourceName="CustomCombined.gubb" ControlsClass="Gubb.Playground.GalleryControls" />
     <GubbStarterForm Include="CombinedThemes/GalleryDialog.html" OutputFile="Forms/CombinedThemes/GalleryDialog.gubb" ResourceName="GalleryDialog.gubb" ControlsClass="Gubb.Playground.GalleryDialogControls" />
+    <GubbStarterForm Include="../Shared/MenuOpeningResolver/menu-opening-resolver.html" OutputFile="Forms/MenuOpeningResolver/menu-opening-resolver.gubb" ResourceName="Gubb.Playground.MenuOpeningResolver.menu-opening-resolver.gubb" />
     <EmbeddedResource Include="../Shared/CombinedThemes/CustomCombined.html" LogicalName="Gubb.Playground.Gallery.CustomCombined.html" />
     <EmbeddedResource Include="../Shared/CombinedThemesFormSample.cs" LogicalName="Gubb.Playground.Gallery.CombinedThemesFormSample.cs" />
     <Compile Include="../Shared/GalleryExamples.cs" Link="GalleryExamples.cs" />

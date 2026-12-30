@@ -6870,6 +6870,99 @@ public sealed class StatusBarTransitionClockTests
     [Explicit("Opens a real Win32 window; run only in a selected native acceptance session.")]
     [Category("NativeInput")]
     [NonParallelizable]
+    public void NativeSystemF10TracksHandledPressesAndKeepsShiftContextMenuSeparate()
+    {
+        using var fixture = new Win32NativeMessageFixture("native system F10 menu access");
+        var editor = new TextBox { Text = "Ready" };
+        editor.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(180));
+        editor.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(32));
+        var header = CreateNativeMessageButton("File");
+        var toolbar = new ToolBar();
+        toolbar.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(220));
+        toolbar.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(40));
+        toolbar.AddChild(header);
+        fixture.Root.AddChild(toolbar);
+        fixture.Root.AddChild(editor);
+        fixture.Paint();
+        Assert.That(fixture.Window.TryFocus(editor), Is.True);
+
+        using IDisposable menuBar = fixture.Window.RegisterMenuBar(header,
+            () => [new UiMenuAction("Open", true, static () => { })]);
+        using IDisposable contextMenu = fixture.Window.RegisterContextMenu(editor,
+            () => [new UiMenuAction("Edit", true, static () => { })]);
+
+        SendKey(fixture.Handle, WmSysKeyDown, VkF10, KeyDownLParam);
+        Assert.That(fixture.Window.Coordinator!.CaptureKeyboardFocus().Control, Is.SameAs(header));
+        Assert.That(ReadPrivateField(fixture.NativeWindow, "_menuBarF10KeyIdentity"), Is.EqualTo((uint?)0));
+
+        SendKey(fixture.Handle, WmSysKeyDown, VkF10, RepeatKeyDownLParam);
+        Assert.That(fixture.Window.Coordinator.CaptureKeyboardFocus().Control, Is.SameAs(header),
+            "A repeated system F10 press must not toggle menu-bar focus back to the editor.");
+
+        nint differentScanRelease = unchecked((nint)((long)KeyUpLParam | (0x25L << 16)));
+        SendKey(fixture.Handle, WmSysKeyUp, VkF10, differentScanRelease);
+        Assert.That(ReadPrivateField(fixture.NativeWindow, "_menuBarF10KeyIdentity"), Is.EqualTo((uint?)0),
+            "A release with a different key identity must leave the handled F10 press pending.");
+
+        SendKey(fixture.Handle, WmSysKeyUp, VkF10, KeyUpLParam);
+        Assert.That(ReadPrivateField(fixture.NativeWindow, "_menuBarF10KeyIdentity"), Is.Null,
+            "The matching system F10 release retires its pending identity.");
+
+        SendKey(fixture.Handle, WmSysKeyDown, VkF10, KeyDownLParam);
+        Assert.That(fixture.Window.Coordinator.CaptureKeyboardFocus().Control, Is.SameAs(editor),
+            "A new F10 press after release exits menu-bar mode and restores editor focus.");
+        SendKey(fixture.Handle, WmSysKeyUp, VkF10, KeyUpLParam);
+
+        SendKey(fixture.Handle, WmSysKeyDown, VkF10, KeyDownLParam);
+        Assert.That(fixture.Window.Coordinator.CaptureKeyboardFocus().Control, Is.SameAs(header));
+        SendKey(fixture.Handle, WmKillFocus, 0, 0);
+        Assert.That(ReadPrivateField(fixture.NativeWindow, "_menuBarF10KeyIdentity"), Is.Null,
+            "Losing keyboard focus clears the pending system F10 identity.");
+        Assert.That(fixture.Window.Coordinator.CaptureMenuInputState().KeyboardFocused, Is.False);
+        SendKey(fixture.Handle, WmSysKeyUp, VkF10, KeyUpLParam);
+
+        SendKey(fixture.Handle, WmSetFocus, 0, 0);
+        Assert.That(fixture.Window.TryFocus(editor), Is.True);
+        SendKey(fixture.Handle, WmSysKeyDown, VkF10, KeyDownLParam);
+        Assert.That(fixture.Window.Coordinator.CaptureKeyboardFocus().Control, Is.SameAs(header),
+            "The same key identity is admitted again after focus loss retires its previous press.");
+        SendKey(fixture.Handle, WmSysKeyUp, VkF10, KeyUpLParam);
+        SendKey(fixture.Handle, WmSysKeyDown, VkF10, KeyDownLParam);
+        Assert.That(fixture.Window.Coordinator.CaptureKeyboardFocus().Control, Is.SameAs(editor));
+        SendKey(fixture.Handle, WmSysKeyUp, VkF10, KeyUpLParam);
+
+        byte[] originalKeyboardState = new byte[256];
+        Assert.That(GetKeyboardState(originalKeyboardState), Is.True);
+        try
+        {
+            byte[] shiftedKeyboardState = (byte[])originalKeyboardState.Clone();
+            shiftedKeyboardState[(int)VkShift] |= 0x80;
+            Assert.That(SetKeyboardState(shiftedKeyboardState), Is.True);
+
+            SendKey(fixture.Handle, WmSysKeyDown, VkF10, KeyDownLParam);
+            Assert.That(fixture.Window.Coordinator.CaptureKeyboardFocus().Control, Is.SameAs(editor),
+                "Shift+F10 opens a context menu without entering menu-bar access mode.");
+            Assert.That(ReadActiveContentMenu(fixture.Window).Target, Is.SameAs(editor));
+
+            SendKey(fixture.Handle, WmSysKeyUp, VkF10, KeyUpLParam);
+            Assert.That(ReadPrivateField(fixture.NativeWindow, "_menuBarF10KeyIdentity"), Is.Null);
+        }
+        finally
+        {
+            Assert.That(SetKeyboardState(originalKeyboardState), Is.True);
+        }
+
+        SendKey(fixture.Handle, WmKeyDown, VkEscape, KeyDownLParam);
+        SendKey(fixture.Handle, WmKeyUp, VkEscape, KeyUpLParam);
+        Assert.That(fixture.Window.IsMenuInputBlocked, Is.False);
+    }
+
+    [Test]
+    [Platform("Win")]
+    [Apartment(ApartmentState.STA)]
+    [Explicit("Opens a real Win32 window; run only in a selected native acceptance session.")]
+    [Category("NativeInput")]
+    [NonParallelizable]
     public void NativeMenuHeaderOutsideReleaseAndCaptureLossRetireThePress()
     {
         using var fixture = new Win32NativeMessageFixture("native menu header release");
@@ -7932,12 +8025,18 @@ public sealed class StatusBarTransitionClockTests
     private const uint WmKeyDown = 0x0100;
     private const uint WmChar = 0x0102;
     private const uint WmKeyUp = 0x0101;
+    private const uint WmSetFocus = 0x0007;
+    private const uint WmKillFocus = 0x0008;
+    private const uint WmSysKeyDown = 0x0104;
+    private const uint WmSysKeyUp = 0x0105;
     private const nuint MkLeftButton = 0x0001;
     private const nuint MkRightButton = 0x0002;
     private const nuint VkA = 0x41;
     private const nuint VkReturn = 0x0D;
     private const nuint VkSpace = 0x20;
     private const nuint VkEscape = 0x1B;
+    private const nuint VkF10 = 0x79;
+    private const nuint VkShift = 0x10;
     private static readonly nint KeyDownLParam = (nint)1;
     private static readonly nint RepeatKeyDownLParam = (nint)(1L | (1L << 30));
     private static readonly nint KeyUpLParam = unchecked((nint)(1L | (1L << 30) | (1L << 31)));
@@ -7954,6 +8053,14 @@ public sealed class StatusBarTransitionClockTests
     [DllImport("user32.dll", EntryPoint = "ReleaseCapture", ExactSpelling = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool ReleaseCapture();
+
+    [DllImport("user32.dll", EntryPoint = "GetKeyboardState", ExactSpelling = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool GetKeyboardState([Out] byte[] keyboardState);
+
+    [DllImport("user32.dll", EntryPoint = "SetKeyboardState", ExactSpelling = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool SetKeyboardState([In] byte[] keyboardState);
 
     private sealed class RefusingFileBrowser(string directory) : UiFileBrowser(directory)
     {

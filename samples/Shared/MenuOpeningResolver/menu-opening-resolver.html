@@ -1,0 +1,12 @@
+<div style="display: flex; flex-direction: column; width: 480px; height: 240px">
+  <gubb-menu-bar id="application-menu" role="menubar" aria-label="Application" style="display: flex; flex-direction: row; width: 480px; height: 32px; flex-basis: 32px; min-height: 32px; flex-shrink: 0">
+    <li role="none" style="display: flex; flex-direction: row; width: 72px; height: 32px; flex-basis: 72px; min-width: 72px; min-height: 32px; flex-shrink: 0">
+      <button type="button" id="file-menu" role="menuitem" aria-haspopup="menu" aria-expanded="false" style="display: block; width: 72px; height: 32px; flex-basis: 72px; min-width: 72px; min-height: 32px; flex-shrink: 0">File</button>
+      <ul role="menu" aria-labelledby="file-menu" hidden>
+        <li role="none"><button type="button" role="menuitem" gubb-command="project.open">Open project</button></li>
+      </ul>
+    </li>
+  </gubb-menu-bar>
+  <label id="menu-diagnostic" style="display: block; height: 32px; flex-basis: 32px; min-height: 32px; flex-shrink: 0">Menu resolver ready.</label>
+  <input id="menu-focus-editor" type="text" value="Focus returns here after each menu action." style="display: block; height: 32px; flex-basis: 32px; min-height: 32px; flex-shrink: 0">
+</div>

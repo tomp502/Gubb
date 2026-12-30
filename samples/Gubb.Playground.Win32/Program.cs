@@ -375,6 +375,12 @@ if (args.Contains("--frame-proof", StringComparer.Ordinal))
     return 2;
 }
 
+if (args is ["--menu-opening-resolver-proof"])
+{
+    GubbApplication.Run(new MenuOpeningResolverForm());
+    return 0;
+}
+
 if (args.Contains("--context-menu-form", StringComparer.Ordinal))
 {
     if (!TryContextMenuFormArgs(args, out bool shortInitial, out StyleSheet? theme, out string? themeName,

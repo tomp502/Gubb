@@ -662,6 +662,11 @@ public sealed class GubbTestWindow
             ? throw new NotSupportedException("Menu state is not available in owned-window scopes.")
             : _session.ReadMenuAsync(_dialogToken, cancellationToken);
 
+    internal Task<GubbTestMenuSnapshot> OpenMenuByKeyboardAsync(string headerId,
+        CancellationToken cancellationToken = default) => _ownedWindowScope is not null
+            ? throw new NotSupportedException("Menu-bar keyboard input is available on the ordinary main window only.")
+            : _session.OpenMenuByKeyboardAsync(headerId, _dialogToken, cancellationToken);
+
     internal Task PressMenuKeyAsync(GubbTestMenuSnapshot expectedMenu, GubbTestKey key, string exactRowLabel,
         CancellationToken cancellationToken = default) => _ownedWindowScope is not null
             ? throw new NotSupportedException("Menu actions are not available in owned-window scopes.")
@@ -1698,7 +1703,9 @@ public enum GubbTestKey
     /// <summary>The Z key.</summary>
     Z,
     /// <summary>Backspace.</summary>
-    Backspace
+    Backspace,
+    /// <summary>F10.</summary>
+    F10
 }
 
 /// <summary>A bounded read-only snapshot of a live TextBox or TextEditor.</summary>

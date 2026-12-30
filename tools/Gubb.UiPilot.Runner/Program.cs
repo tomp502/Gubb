@@ -26,7 +26,7 @@ string[] linuxCaseNames =
     "paint-actions", "live-dashboard-actions", "dashboard-panel", "dashboard-panel-close-owner",
     "dashboard-panel-bounded-inbox-flashes-off", "dashboard-panel-bounded-inbox-flashes-on",
     "dashboard-panel-bounded-inbox-motion-flashes-on", "dashboard-window-isolation", "held-key-controls", "image-fit",
-    "junction-actions"
+    "junction-actions", "menu-opening-resolver"
 ];
 if (!PerformanceRunnerOptions.TryRead(runnerArguments, out runnerArguments,
         out PerformanceRunnerOptions? performanceOptions, out string? performanceOptionsError))
@@ -170,7 +170,8 @@ var cases = new Dictionary<string, Func<GubbTestApp, CancellationToken, Task>>(S
     ["dashboard-panel-bounded-inbox-flashes-off"] = (app, token) => dashboardPanelCase.RunAsync(app, caseName, performanceOptions, token),
     ["dashboard-panel-bounded-inbox-flashes-on"] = (app, token) => dashboardPanelCase.RunAsync(app, caseName, performanceOptions, token),
     ["dashboard-panel-bounded-inbox-motion-flashes-on"] = (app, token) => dashboardPanelCase.RunAsync(app, caseName, performanceOptions, token),
-    ["dashboard-window-isolation"] = (app, token) => dashboardPanelCase.RunAsync(app, caseName, performanceOptions, token)
+    ["dashboard-window-isolation"] = (app, token) => dashboardPanelCase.RunAsync(app, caseName, performanceOptions, token),
+    ["menu-opening-resolver"] = MenuOpeningResolverCase.RunCaseAsync
 };
 
 string? contextMenuScreenshotBasePath = null;
@@ -1696,6 +1697,8 @@ static string? ValidateSharedArguments(string caseName, string[] childArguments)
             "The list-view-resize case requires the opted-in --list-view fixture.",
         "drag-scroll" when childArguments is not ["--html-form"] =>
             "The drag-scroll case requires the ordinary --html-form fixture.",
+        "menu-opening-resolver" when childArguments is not ["--menu-opening-resolver-proof"] =>
+            "The menu-opening-resolver case requires the opted-in --menu-opening-resolver-proof route.",
         "win32-caption-held-theme" when !OperatingSystem.IsLinux() && childArguments is not
             (["--combined-themes", "--renderer", "gdi", "--frame", "gubb", "--caption-theme-switch-test-proof"] or
              ["--combined-themes", "--renderer", "vulkan", "--frame", "gubb", "--caption-theme-switch-test-proof"]) =>

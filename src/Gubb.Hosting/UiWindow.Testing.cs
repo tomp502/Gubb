@@ -664,6 +664,8 @@ public sealed partial class UiWindow
                 ? _menuBarRegistrationId : null,
             MenuBarAttachment = found is Button attachedHeader && coordinator.IsMenuBarHeaderControl(attachedHeader)
                 ? attachedHeader.AttachmentVersion : null,
+            MenuBarModeKeyAdmitted = found is Button modeHeader &&
+                CanAdmitTestingMenuBarModeKey(modeHeader, coordinator, facts, surfaceVisible),
             DialogPartIdentity = resolvedDialogPartIdentity,
             Selected = resolvedDialogPartSelected,
             PickerPromptActionCandidate = allowPickerOverwritePromptAction ? pickerPromptActionCandidate : null,
@@ -852,16 +854,46 @@ public sealed partial class UiWindow
     internal bool CanAdmitTestingMenuEscape(ControlCoordinator coordinator, UiNativeInputFacts facts, bool surfaceVisible,
         ContextMenuSession activeSession, bool allowOpenSubmenu = false) =>
         (ReferenceEquals(activeSession, _menuBarOpenSession) ? _menuSession?.IsModal != true : _menuBarSession?.IsModal != true) &&
+        CanAdmitTestingMenuKeyboardInput(coordinator, facts, surfaceVisible,
+            allowActiveMenuBarMode: IsCurrentTestingMenuBarModeSession(activeSession)) &&
+        (allowOpenSubmenu || !activeSession.HasOpenSubmenu);
+
+    private bool CanAdmitTestingMenuKeyboardInput(ControlCoordinator coordinator, UiNativeInputFacts facts,
+        bool surfaceVisible, bool allowActiveMenuBarMode) =>
         _state == UiWindowState.Open && !_checkingClose && !_interactionsStopped && _nativeClosing is null &&
         !_popupActivationInProgress && !IsOwnerModalInputBlocked && !IsPromptInputBlocked && !IsPopupInputBlocked &&
         _dropDownSession?.IsModal != true && _dropDownSession?.HasConsumedReleases != true &&
         _menuSession?.HasConsumedReleases != true && _menuBarSession?.HasConsumedReleases != true &&
-        _menuKeyDebt is null && !HasPendingMenuBarOpen && _popupKeyReleaseDebt.Count == 0 && !IsMenuBarModeActive &&
+        _menuKeyDebt is null && !HasPendingMenuBarOpen && _popupKeyReleaseDebt.Count == 0 &&
+        (!IsMenuBarModeActive || allowActiveMenuBarMode) &&
         _dragDrop?.HasInputOperation != true && !coordinator.HasInputOwner &&
         _toolTipAttempt is null && _toolTipOverlay is null &&
         _promptPointerReleaseDebt.Count == 0 && _promptActionPointerReleaseDebt.Count == 0 &&
         surfaceVisible && facts.HostAlive && facts.Active && facts.KeyboardFocused && !facts.NativeGestureActive &&
-        !facts.NativeInputBlocked && (allowOpenSubmenu || !activeSession.HasOpenSubmenu);
+        !facts.NativeInputBlocked;
+
+    private bool CanAdmitTestingMenuBarModeKey(Button header, ControlCoordinator coordinator,
+        UiNativeInputFacts facts, bool surfaceVisible)
+    {
+        if (!CanAdmitTestingMenuKeyboardInput(coordinator, facts, surfaceVisible, allowActiveMenuBarMode: true) ||
+            _menuBarSession?.IsModal == true || _menuSession?.IsModal == true || !_menuBarRegistrationAlive ||
+            _nativePointerCaptureOwner is not null ||
+            _menuBarRegistrationToken is not { IsModeActive: true } registration ||
+            !ReferenceEquals(registration.CurrentMenuBarHeader, header) ||
+            !registration.IsMenuBarModeCurrent(coordinator.CaptureMenuInputState(), coordinator)) return false;
+
+        return header.Id is not null &&
+            coordinator.IsMenuBarHeaderControl(header) && ControlEnabledState.IsEnabled(header) &&
+            _menuBarOpenSession?.IsOpen != true && _menuSession?.IsOpen != true && _popupSession?.IsOpen != true &&
+            coordinator.TryGetDisplayPlacement(header, out _, out _, completedLayoutOnly: true);
+    }
+
+    private bool IsCurrentTestingMenuBarModeSession(ContextMenuSession session) =>
+        IsMenuBarModeActive && _menuBarRegistrationAlive && _menuBarRegistrationToken is { } registration &&
+        session.Target is Button header &&
+        ReferenceEquals(session, _menuBarOpenSession) && session.TargetRegistrationId == _menuBarRegistrationId &&
+        session.TargetAttachment == header.AttachmentVersion &&
+        ReferenceEquals(registration.CurrentMenuBarHeader, header);
 
     private bool CanAdmitResizeInput(UiNativeInputFacts facts, bool surfaceVisible) =>
         _state == UiWindowState.Open && surfaceVisible && !_checkingClose && !_interactionsStopped &&

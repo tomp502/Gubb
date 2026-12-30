@@ -607,6 +607,7 @@ internal sealed class Win32NativeWindow : IUiNativeWindow, IUiNativeClipboard, I
     private bool _classRegistered, _created, _shown, _destroyPending, _destroyInProgress, _disposed, _paintRetryPending;
     private bool _pickerAltDReleasePending;
     private uint _pickerAltDKeyIdentity;
+    private uint? _menuBarF10KeyIdentity;
     private bool _paintActive, _paintPending;
     private bool _trackingMouse, _continuousDemand;
     private bool _trackingNonClient;
@@ -1638,6 +1639,7 @@ internal sealed class Win32NativeWindow : IUiNativeWindow, IUiNativeClipboard, I
             case NativeMethods.WmKillFocus:
                 _pickerAltDReleasePending = false;
                 _pickerAltDKeyIdentity = 0;
+                _menuBarF10KeyIdentity = null;
                 if (_created) _window.OrdinaryWindow?.CancelMiddleClickGesture();
                 if (_created) _window.OrdinaryWindow?.ClearMiddleClickAutoScrollEscapeKeyState();
                 DiscardPendingTextSurrogate();
@@ -2069,6 +2071,10 @@ internal sealed class Win32NativeWindow : IUiNativeWindow, IUiNativeClipboard, I
                         "WM_CAPTURECHANGED", route, null, null, null, null, "no-pointer-coordinates", null, traceBefore);
                 }
             }
+            case NativeMethods.WmSysKeyDown when _created && !FrameGestureActive &&
+                _window.OrdinaryWindow is not null &&
+                wParam == NativeMethods.VkF10:
+                goto case NativeMethods.WmKeyDown;
             case NativeMethods.WmSysKeyDown:
                 _window.OrdinaryWindow?.Coordinator?.InvalidateTextWordClickCandidate();
                 if (_created) _window.OrdinaryWindow?.NoteUserInput();
@@ -2120,6 +2126,10 @@ internal sealed class Win32NativeWindow : IUiNativeWindow, IUiNativeClipboard, I
                         NativeMethods.GetKeyState(NativeMethods.VkMenu) < 0));
                 }
                 return NativeMethods.DefWindowProcW(hwnd, message, wParam, lParam);
+            case NativeMethods.WmSysKeyUp when _created && wParam == NativeMethods.VkF10 &&
+                _menuBarF10KeyIdentity is { } keyIdentity && KeyMessageIdentity(lParam) == keyIdentity:
+                _menuBarF10KeyIdentity = null;
+                return 0;
             case NativeMethods.WmSysKeyUp when _created && wParam == (nuint)'D' && _pickerAltDReleasePending &&
                 KeyMessageIdentity(lParam) == _pickerAltDKeyIdentity:
                 _pickerAltDReleasePending = false;
@@ -2133,6 +2143,7 @@ internal sealed class Win32NativeWindow : IUiNativeWindow, IUiNativeClipboard, I
             {
                 _window.OrdinaryWindow?.Coordinator?.InvalidateTextWordClickCandidate();
                 bool repeat = (unchecked((long)lParam) & (1L << 30)) != 0;
+                bool systemF10 = message == NativeMethods.WmSysKeyDown && wParam == NativeMethods.VkF10;
                 UiWindow? keyWindow = _created ? _window.OrdinaryWindow : null;
                 bool autoScrollEscape = wParam == NativeMethods.VkEscape &&
                     keyWindow?.TryConsumeMiddleClickAutoScrollEscapeKeyDown() == true;
@@ -2145,6 +2156,16 @@ internal sealed class Win32NativeWindow : IUiNativeWindow, IUiNativeClipboard, I
                     bool control = NativeMethods.GetKeyState(NativeMethods.VkControl) < 0;
                     bool alt = NativeMethods.GetKeyState(NativeMethods.VkMenu) < 0;
                     bool super = NativeMethods.GetKeyState(NativeMethods.VkLWin) < 0 || NativeMethods.GetKeyState(NativeMethods.VkRWin) < 0;
+
+                    if (systemF10)
+                    {
+                        if (ordinary?.IsPromptInputBlocked == true) return 0;
+                        if (repeat && _menuBarF10KeyIdentity == KeyMessageIdentity(lParam)) return 0;
+                        if (!repeat) _menuBarF10KeyIdentity = null;
+                        if (control || alt || super)
+                            return NativeMethods.DefWindowProcW(hwnd, message, wParam, lParam);
+                    }
+
                     if (_window is Win32GameWindowClient gameClient && !repeat)
                         gameClient.QueueKeyPress(new Win32KeyPress((uint)wParam, shift, control, alt));
                     MenuKeyInput menuKey = wParam == NativeMethods.VkEscape ? MenuKeyInput.Escape :
@@ -2164,8 +2185,15 @@ internal sealed class Win32NativeWindow : IUiNativeWindow, IUiNativeClipboard, I
                         (control ? UiKeyModifiers.Control : UiKeyModifiers.None) | (alt ? UiKeyModifiers.Alt : UiKeyModifiers.None) |
                         (super ? UiKeyModifiers.Super : UiKeyModifiers.None);
                     if (ordinary?.RoutePromptKey(menuKey, repeat, dropDownModifiers, characterFollows: true) == true) return 0;
-                    if (wParam == NativeMethods.VkF10 && !shift && !control && !alt && !super &&
-                        ordinary?.HandleMenuBarAccess(repeat) == true) return 0;
+
+                    if (wParam == NativeMethods.VkF10 && dropDownModifiers == UiKeyModifiers.None)
+                    {
+                        // A menu callback can move focus and clear the pending release.
+                        if (systemF10) _menuBarF10KeyIdentity = KeyMessageIdentity(lParam);
+                        if (ordinary?.HandleMenuBarAccess(repeat) == true) return 0;
+                        if (systemF10) _menuBarF10KeyIdentity = null;
+                    }
+
                     if (ordinary?.RouteMenuKey(menuKey, repeat, dropDownModifiers) == true) return 0;
                     if (ordinary?.HandleMenuBarModeKey(menuKey, repeat, dropDownModifiers) == true) return 0;
                     if (ordinary?.IsModalInputBlocked == true)
@@ -2211,8 +2239,12 @@ internal sealed class Win32NativeWindow : IUiNativeWindow, IUiNativeClipboard, I
                     }
                     if (focusedKeyHandled || priorityCommandHandled) return 0;
                     if (focusedKeyOffer is not null && !DeclinedFocusOfferIsCurrent()) return 0;
-                    if (wParam == NativeMethods.VkF10 && shift && !control && !alt && !super)
-                    { if (!repeat) ordinary?.TryOpenContextMenu(keyboard: true, 0, 0); return 0; }
+                    if (wParam == NativeMethods.VkF10 && dropDownModifiers == UiKeyModifiers.Shift)
+                    {
+                        if (systemF10) _menuBarF10KeyIdentity = KeyMessageIdentity(lParam);
+                        if (!repeat) ordinary?.TryOpenContextMenu(keyboard: true, 0, 0);
+                        return 0;
+                    }
                     if (wParam == 0x5D && !control && !alt && !super)
                     { if (!repeat) ordinary?.TryOpenContextMenu(keyboard: true, 0, 0); return 0; }
                     if (wParam is >= 0x70 and <= 0x7B && ordinary is not null)
@@ -2251,7 +2283,7 @@ internal sealed class Win32NativeWindow : IUiNativeWindow, IUiNativeClipboard, I
                     }
                     HandleKey(wParam, focusedKeyOffer, repeat, shift, control, alt, super);
                 }
-                return 0;
+                return systemF10 ? NativeMethods.DefWindowProcW(hwnd, message, wParam, lParam) : 0;
             }
             case NativeMethods.WmCancelMode:
             {
@@ -2262,6 +2294,7 @@ internal sealed class Win32NativeWindow : IUiNativeWindow, IUiNativeClipboard, I
                 int traceCallbackDepth = _callbackDepth;
                 _pickerAltDReleasePending = false;
                 _pickerAltDKeyIdentity = 0;
+                _menuBarF10KeyIdentity = null;
                 ResetFrameButtons();
                 try { CancelWindowInput(hwnd); }
                 finally

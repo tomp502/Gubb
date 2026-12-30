@@ -1402,6 +1402,7 @@ internal sealed partial class LinuxGubbTestSession(Stream pipe, uint processId, 
             GubbTestKey.Backspace => (0xFF08, null),
             GubbTestKey.F3 => (0xFFC0, null), GubbTestKey.F6 => (0xFFC3, null),
             GubbTestKey.F8 => (0xFFC5, null),
+            GubbTestKey.F10 => (0xFFC7, null),
             _ => throw new NotSupportedException($"Local Linux key '{key}' is not supported; no key was sent.")
         };
         uint? keysym = resolved.Keysym;

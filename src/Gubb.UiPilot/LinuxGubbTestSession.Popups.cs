@@ -185,6 +185,37 @@ internal sealed partial class LinuxGubbTestSession
             verifyAfter: null, attempt, token).ConfigureAwait(false);
     }
 
+    protected override async Task OpenMenuByKeyboardCoreAsync(string headerId, long registrationId, long attachment,
+        ActionAttempt attempt, CancellationToken token)
+    {
+        TestingRequest request = new()
+        {
+            Id = headerId,
+            WaylandKeyboardProtocol = TestingProtocol.WaylandKeyboardProtocolName
+        };
+        string? ownerWindowId = null;
+        uint? ownerSurfaceId = null;
+        bool IsCurrent(TestingObservation observation, bool requireModeAdmission)
+        {
+            TestingWindow window = RequireRegisteredMenuBarHeader(observation, headerId, registrationId,
+                attachment, requireModeAdmission);
+
+            if (ownerWindowId is null)
+            {
+                ownerWindowId = window.Id;
+                ownerSurfaceId = observation.Wayland?.SurfaceId;
+            }
+            return window.Id == ownerWindowId && observation.Wayland?.SurfaceId == ownerSurfaceId;
+        }
+
+        await SendTypedKeyAsync(GubbTestKey.F10, request,
+            observation => IsCurrent(observation, requireModeAdmission: false),
+            allowBlockedAfterInput: true, verifyAfter: null, attempt, token).ConfigureAwait(false);
+        await SendTypedKeyAsync(GubbTestKey.Down, request,
+            observation => IsCurrent(observation, requireModeAdmission: true),
+            allowBlockedAfterInput: true, verifyAfter: null, attempt, token).ConfigureAwait(false);
+    }
+
     protected override async Task PressMenuKeyCoreAsync(TestingMenuSnapshot expected, GubbTestKey key,
         string exactRowLabel, ActionAttempt attempt, CancellationToken token)
     {
