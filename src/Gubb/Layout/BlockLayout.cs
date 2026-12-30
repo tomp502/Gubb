@@ -638,13 +638,18 @@ public sealed class BlockLayoutResult
 
         double requestedX = Math.Clamp(viewport.ScrollOffsetXForLayout, 0, Math.Max(0, previousScroll.ExtentX - previousScroll.Width));
         double requestedY = Math.Clamp(viewport.ScrollOffsetForLayout, 0, Math.Max(0, previousScroll.ExtentY - previousScroll.Height));
-        if (requestedX == previousScroll.OffsetX && requestedY == previousScroll.OffsetY) return false;
 
         foreach (var pair in _scrollStates)
         {
             if (ReferenceEquals(pair.Key, viewport)) continue;
             if (pair.Key.ScrollOffsetXForLayout != pair.Value.OffsetX || pair.Key.ScrollOffsetForLayout != pair.Value.OffsetY)
                 return false;
+        }
+
+        if (requestedX == previousScroll.OffsetX && requestedY == previousScroll.OffsetY)
+        {
+            candidate = this;
+            return true;
         }
 
         var nextScrollStates = new Dictionary<UiElement,
