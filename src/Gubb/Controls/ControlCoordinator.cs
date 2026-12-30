@@ -2559,15 +2559,17 @@ internal sealed class ControlCoordinator : IDisposable
         _keyboardFocusRevision == stamp.FocusRevision && _interactionGeneration == stamp.InteractionGeneration &&
         stamp.DisableStamp is not { IsCurrent: false } &&
         (requireFocusTarget ? IsCurrentFocusTarget(stamp.Focused) : IsCurrentKeyboardTarget(stamp.Focused));
-    internal Control? RefreshCollectionNavigationTarget(Control focused, Control? pendingDestination = null)
+    internal Control? RefreshCollectionNavigationTarget(Control focused, Control? pendingDestination = null,
+        bool captureDisable = false)
     {
-        FocusedKeyStamp stamp = CaptureFocusedKeyStampForOwner(focused, captureDisable: false);
+        FocusedKeyStamp stamp = CaptureFocusedKeyStampForOwner(focused, captureDisable);
         long pendingAttachment = pendingDestination?.AttachmentVersion ?? 0;
         EnsureCurrent();
 
         if (IsFocusedKeyStampCurrentForOwner(stamp)) return focused;
         // Only a distinct destination that was already pending may inherit a key after refresh.
         if (pendingDestination is null || ReferenceEquals(pendingDestination, focused) ||
+            stamp.DisableStamp is { IsCurrent: false } ||
             !IsCollectionNavigationEntryAvailableForOwner(pendingDestination) ||
             !IsCurrentKeyboardTargetForOwner(pendingDestination, pendingAttachment)) return null;
         return pendingDestination;

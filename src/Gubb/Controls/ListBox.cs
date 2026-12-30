@@ -1028,9 +1028,10 @@ public partial class ListBox : UiElement
         {
             if (_selectionMode != ListBoxSelectionMode.Extended && (shift || control)) return false;
             if (CaptureKeyboardState(button) is not { } state) return false;
-            ControlCoordinator.FocusedKeyStamp stamp = root.CaptureFocusedKeyStampForOwner(button, captureDisable: true);
-            root.EnsureCurrentForOwner();
-            if (!root.IsFocusedKeyStampCurrentForOwner(stamp) || !IsCurrentCollectionInputOwner(root, button) ||
+            Button? pendingFocusTarget = CapturePendingKeyboardNavigationTarget(root);
+            Control? selectionTarget = root.RefreshCollectionNavigationTarget(button, pendingFocusTarget,
+                captureDisable: true);
+            if (selectionTarget is not Button selectionRow || !IsCurrentCollectionInputOwner(root, selectionRow) ||
                 !IsCurrentKeyboardState(state)) return true;
             HandleKeyboardNavigation(state, key, shift, control);
             return true;
@@ -1042,6 +1043,18 @@ public partial class ListBox : UiElement
         if (!TryGetOwnedButton(navigationButton, out _, out _)) return true;
         Navigate(key);
         return true;
+    }
+
+    private Button? CapturePendingKeyboardNavigationTarget(ControlCoordinator root)
+    {
+        Func<bool>? authority = _focusIntentAuthority;
+        if (!_focusIntentPending || _focusIntentKind != FocusIntentKind.Selection ||
+            !_focusIntentRequiresListFocus || _focusIntentAttachment != AttachmentVersion ||
+            _focusIntentKeyboardRevision != root.KeyboardFocusRevisionForOwner ||
+            _focusIntentItem is not { } item || !root.IsLogicalFocusOwner(this)) return null;
+        if (authority is not null && !authority()) return null;
+
+        return Row(item);
     }
 
     private bool IsCurrentCollectionInputOwner(ControlCoordinator root, Button button) =>
