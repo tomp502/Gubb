@@ -13,6 +13,48 @@ public sealed class InteractionLifetimeTests
     private static readonly LogicalBounds Viewport = new(0, 0, 480, 260);
 
     [Test]
+    public void Failed_layout_preparation_discards_hidden_and_throwing_grids_once_and_retries()
+    {
+        using var root = new UiRoot();
+        var hiddenGrid = new LayoutPreparationGrid();
+        var throwingGrid = new LayoutPreparationGrid();
+        root.AddChild(hiddenGrid);
+        root.AddChild(throwingGrid);
+
+        using var coordinator = new ControlCoordinator(root, static () => { },
+            prepareInline: MeasureInline, measureText: MeasureText);
+        coordinator.Update(Viewport);
+
+        Assert.That(root.TryGetLayoutBounds(hiddenGrid, out LayoutBox previousHiddenGridLayout), Is.True);
+        Assert.That(root.TryGetLayoutBounds(throwingGrid, out LayoutBox previousThrowingGridLayout), Is.True);
+
+        int hiddenPreparesBeforeFailure = hiddenGrid.PrepareCount;
+        int hiddenDiscardsBeforeFailure = hiddenGrid.DiscardCount;
+        int throwingDiscardsBeforeFailure = throwingGrid.DiscardCount;
+        hiddenGrid.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.None);
+        throwingGrid.ThrowOnPrepare = true;
+
+        InvalidOperationException error = Assert.Throws<InvalidOperationException>(() => coordinator.Update(Viewport))!;
+        Assert.That(error.Message, Is.EqualTo("controlled layout preparation failure"));
+        Assert.That(hiddenGrid.PrepareCount, Is.EqualTo(hiddenPreparesBeforeFailure),
+            "The hidden grid is registered for cleanup without running preparation.");
+        Assert.That(hiddenGrid.DiscardCount - hiddenDiscardsBeforeFailure, Is.EqualTo(1));
+        Assert.That(throwingGrid.DiscardCount - throwingDiscardsBeforeFailure, Is.EqualTo(1));
+        Assert.That(root.TryGetLayoutBounds(hiddenGrid, out LayoutBox retainedHiddenGridLayout), Is.True);
+        Assert.That(retainedHiddenGridLayout, Is.EqualTo(previousHiddenGridLayout));
+        Assert.That(root.TryGetLayoutBounds(throwingGrid, out LayoutBox retainedThrowingGridLayout), Is.True);
+        Assert.That(retainedThrowingGridLayout, Is.EqualTo(previousThrowingGridLayout));
+
+        throwingGrid.ThrowOnPrepare = false;
+        coordinator.Update(Viewport);
+
+        Assert.That(root.TryGetLayoutBounds(hiddenGrid, out _), Is.False);
+        Assert.That(root.TryGetLayoutBounds(throwingGrid, out _), Is.True);
+        Assert.That(hiddenGrid.DiscardCount - hiddenDiscardsBeforeFailure, Is.EqualTo(1));
+        Assert.That(throwingGrid.DiscardCount - throwingDiscardsBeforeFailure, Is.EqualTo(1));
+    }
+
+    [Test]
     public void Matching_checkbox_pointer_down_and_up_toggles_once()
     {
         using var root = new UiRoot();
@@ -140,6 +182,32 @@ public sealed class InteractionLifetimeTests
         new(new PreparedTextLayout(size, width, 0, Array.Empty<PreparedTextLine>()),
             new Dictionary<int, IReadOnlyList<LogicalBounds>>());
 
+    private sealed class LayoutPreparationGrid : DataGrid
+    {
+        internal LayoutPreparationGrid() : base([new DataGridColumn("Value", 120)], [["kept"]])
+        {
+            LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(180));
+            SetAllocatedHeight(80);
+        }
+
+        internal bool ThrowOnPrepare { get; set; }
+        internal int PrepareCount { get; private set; }
+        internal int DiscardCount { get; private set; }
+
+        internal override bool PrepareLayout()
+        {
+            PrepareCount++;
+            bool changed = base.PrepareLayout();
+            if (ThrowOnPrepare) throw new InvalidOperationException("controlled layout preparation failure");
+            return changed;
+        }
+
+        internal override void DiscardPreparedLayout()
+        {
+            DiscardCount++;
+            base.DiscardPreparedLayout();
+        }
+    }
     private sealed class LayoutCandidateFailureProbe(UiElement viewport, Exception failure) : UiElement
     {
         internal bool Armed { get; set; }
@@ -846,6 +914,7 @@ public sealed class InteractionLifetimeTests
         Assert.That(headerViewport.ScrollOffsetX, Is.EqualTo(afterValidRelease));
         Assert.That(next.IsPressed, Is.False);
     }
+
     [Test]
     public void LinkedTabHeaderDragTransfersSelectedPageEvenWhenReorderingIsDisabled()
     {

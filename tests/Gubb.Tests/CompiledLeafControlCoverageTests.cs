@@ -817,6 +817,61 @@ public sealed class CompiledLeafControlCoverageTests
         Assert.That(changes, Has.Count.EqualTo(beforeFailedLayout), "A recovered layout with the same scroll facts does not notify.");
     }
 
+    [Test]
+    public void ScrollViewport_nested_layout_from_changed_callback_keeps_its_commit_after_callback_failure()
+    {
+        var root = new UiRoot();
+        var viewport = new ScrollViewport();
+        viewport.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        viewport.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(80));
+        var content = GuideBlock();
+        var document = GuideBlock(height: 200);
+        content.AddChild(document);
+        viewport.AddChild(content);
+        root.AddChild(viewport);
+        using var coordinator = new ControlCoordinator(root, static () => { });
+        var bounds = new LogicalBounds(0, 0, 320, 160);
+        coordinator.Update(bounds);
+        viewport.ScrollTo(viewport.MaximumScrollOffsetY);
+        coordinator.Update(bounds);
+
+        var changes = new List<ScrollViewportChangedEventArgs>();
+        var sentinel = new InvalidOperationException("Application listener failed after its nested layout.");
+        viewport.ScrollChanged += (_, args) =>
+        {
+            changes.Add(args);
+            if (changes.Count != 1) return;
+
+            viewport.ScrollTo(150);
+            root.UpdateLayout();
+            throw sentinel;
+        };
+
+        document.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(260));
+        InvalidOperationException thrown = Assert.Throws<InvalidOperationException>(() => coordinator.Update(bounds))!;
+
+        Assert.That(thrown, Is.SameAs(sentinel));
+        Assert.That(changes, Has.Count.EqualTo(2));
+        Assert.That(changes[0].Previous,
+            Is.EqualTo(new ScrollViewportState(0, 120, 320, 80, 0, 120)));
+        Assert.That(changes[0].Current,
+            Is.EqualTo(new ScrollViewportState(0, 120, 320, 80, 0, 180)));
+        Assert.That(changes[1].Previous, Is.EqualTo(changes[0].Current));
+        Assert.That(changes[1].Current,
+            Is.EqualTo(new ScrollViewportState(0, 150, 320, 80, 0, 180)));
+        Assert.That(viewport.ScrollOffsetY, Is.EqualTo(150));
+        Assert.That(viewport.MaximumScrollOffsetY, Is.EqualTo(180));
+
+        viewport.ScrollTo(160);
+        coordinator.Update(bounds);
+
+        Assert.That(changes, Has.Count.EqualTo(3));
+        Assert.That(changes[2].Previous, Is.EqualTo(changes[1].Current));
+        Assert.That(changes[2].Current,
+            Is.EqualTo(new ScrollViewportState(0, 160, 320, 80, 0, 180)));
+        Assert.That(viewport.ScrollOffsetY, Is.EqualTo(160));
+    }
+
     private static UiElement GuideBlock(double? width = null, double? height = null)
     {
         var element = new UiElement();

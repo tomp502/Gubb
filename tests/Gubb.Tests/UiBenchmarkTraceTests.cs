@@ -109,6 +109,63 @@ public sealed class UiBenchmarkTraceTests
     }
 
     [Test]
+    public void Geometry_hover_reversion_keeps_layout_and_hover_paired_before_followup_click()
+    {
+        using var listener = new BenchmarkTraceListener();
+        var root = new UiRoot();
+        var spacer = new Button("spacer");
+        spacer.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        spacer.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(80));
+        spacer.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(40));
+        var target = new Button("target") { Id = "hover-revert-target" };
+        target.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        target.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(80));
+        root.AddChild(spacer);
+        root.AddChild(target);
+        root.SetStyleSheets([new StyleSheet([
+            new StyleRule("#hover-revert-target", new StyleDeclaration<LayoutLength>(LayoutProperties.Height,
+                StyleValue<LayoutLength>.From(LayoutLength.Pixels(40)))),
+            new StyleRule("#hover-revert-target:hover", new StyleDeclaration<LayoutLength>(LayoutProperties.Height,
+                StyleValue<LayoutLength>.From(LayoutLength.Pixels(10))))
+        ])]);
+
+        using var coordinator = new ControlCoordinator(root, static () => { });
+        const int traceIdentity = 4402;
+        coordinator.SetBenchmarkTraceIdentity(traceIdentity);
+        var viewport = new LogicalBounds(0, 0, 120, 100);
+        coordinator.Update(viewport);
+        Assert.That(root.TryGetLayoutBounds(target, out LayoutBox initialTarget), Is.True);
+        Assert.That(initialTarget.BorderBox.Y, Is.EqualTo(40));
+        Assert.That(initialTarget.BorderBox.Height, Is.EqualTo(40));
+
+        coordinator.PointerMoved(10, 20);
+        coordinator.Update(viewport);
+        Assert.That(spacer.IsHovered, Is.True);
+        Assert.That(target.IsHovered, Is.False);
+
+        spacer.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.None);
+        coordinator.Update(viewport);
+
+        Assert.That(root.TryGetLayoutBounds(target, out LayoutBox revertedTarget), Is.True);
+        Assert.That(revertedTarget.BorderBox.Y, Is.Zero);
+        Assert.That(revertedTarget.BorderBox.Height, Is.EqualTo(40));
+        Assert.That(target.IsHovered, Is.False);
+
+        int clicks = 0;
+        target.Click += (_, _) => clicks++;
+        Assert.That(coordinator.PointerPressed(10, 5), Is.True);
+        coordinator.PointerReleased(10, 5);
+        coordinator.Update(viewport);
+
+        Assert.That(clicks, Is.EqualTo(1));
+        Assert.That(listener.PhaseEvents.Count(item => item.Window == traceIdentity && item.Phase == "layout.style.revert"),
+            Is.EqualTo(1));
+        Assert.That(target.IsHovered, Is.True);
+        Assert.That(root.TryGetLayoutBounds(target, out LayoutBox clickedTarget), Is.True);
+        Assert.That(clickedTarget.BorderBox.Height, Is.EqualTo(10));
+    }
+
+    [Test]
     public void StylePassTotalsReportBoundedStagesAndRestoreNestedAmbientIdentity()
     {
         using var listener = new BenchmarkTraceListener();

@@ -142,6 +142,69 @@ public sealed class DataGridRetainedRowStyleParityTests
     }
 
     [Test]
+    public void FocusedCellCanBeRetiredByScrollingAndRevealedWithCurrentFocusAndInput()
+    {
+        using var root = new UiRoot();
+        var grid = new DataGrid([new DataGridColumn("Value", 120)],
+            Enumerable.Range(0, 30).Select(index => (IReadOnlyList<string>)[$"row {index}"]));
+        var focusColour = new RgbaColor(18, 92, 164, 255);
+        root.AddChild(grid);
+        root.SetStyleSheets([new StyleSheet([
+            new StyleRule("input:focus", new StyleDeclaration<RgbaColor>(StyleProperties.Color,
+                StyleValue<RgbaColor>.From(focusColour)))
+        ])]);
+
+        using var coordinator = new ControlCoordinator(root, static () => { },
+            prepareText: MeasureText, measureText: MeasureMetrics);
+        var viewport = new LogicalBounds(0, 0, 600, 320);
+        coordinator.SetKeyboardFocus(true);
+        coordinator.Update(viewport);
+
+        const int selectedRow = 5;
+        Assert.That(grid.SelectCell(selectedRow, 0), Is.True);
+        Assert.That(grid.TryGetTestingCell(selectedRow, 0, out Control? initialCell, out _), Is.True);
+        Assert.That(initialCell, Is.Not.Null);
+        Control originalCell = grid.GetFocusCellTarget(selectedRow, 0)!;
+        Assert.That(originalCell, Is.SameAs(initialCell));
+        Assert.That(coordinator.SetKeyboardTarget(originalCell), Is.True);
+        coordinator.Update(viewport);
+
+        grid.TestingRowsViewport.ScrollTo(20 * 32d);
+        coordinator.Update(viewport);
+
+        Assert.That(grid.SelectedCell, Is.EqualTo((selectedRow, 0)));
+        Assert.That(grid.TryGetTestingRowElement(selectedRow, out _, out _), Is.False);
+        Assert.That(originalCell.IsDisposed, Is.True);
+
+        Assert.That(coordinator.TryRequestFocus(grid, static () => true), Is.True);
+        coordinator.Update(viewport);
+
+        Control revealedCell = grid.GetFocusCellTarget(selectedRow, 0)!;
+        Assert.That(revealedCell, Is.Not.SameAs(originalCell));
+        Assert.That(revealedCell.IsDisposed, Is.False);
+        Assert.That(coordinator.TestingFocusedControl, Is.SameAs(revealedCell));
+        Assert.That(revealedCell.TryGetEffectiveStyle(StyleProperties.Color, out EffectiveStyle<RgbaColor> focusedStyle), Is.True);
+        Assert.That(focusedStyle.Value, Is.EqualTo(focusColour));
+        Assert.That(focusedStyle.Source.Selector, Is.EqualTo("input:focus"));
+
+        Assert.That(coordinator.HandleFocusedKey(EditorKey.Down, repeat: false, shift: false, control: false,
+            alt: false, super: false, shortcut: false), Is.True);
+        Assert.That(grid.SelectedCell, Is.EqualTo((selectedRow + 1, 0)));
+        Assert.That(coordinator.TestingFocusedControl, Is.SameAs(grid.GetFocusCellTarget(selectedRow + 1, 0)));
+
+        Assert.That(coordinator.HandleFocusedKey(EditorKey.F2, repeat: false, shift: false, control: false,
+            alt: false, super: false, shortcut: false), Is.True);
+        TextBox editor = grid.GetFocusCellEditor(selectedRow + 1, 0)!;
+        coordinator.InputText("draft");
+
+        Assert.That(coordinator.TestingFocusedControl, Is.SameAs(editor));
+        Assert.That(editor.Text, Is.EqualTo("row 6draft"));
+        Assert.That(grid.TestingDraftText, Is.EqualTo("row 6draft"));
+        Assert.That(grid.GetCellText(selectedRow + 1, 0), Is.EqualTo("row 6"));
+        Assert.That(originalCell.IsDisposed, Is.True);
+    }
+
+    [Test]
     public void DatagridCellClassStylesDisplaysAndDraftEditorsAcrossReuse()
     {
         using var root = new UiRoot();

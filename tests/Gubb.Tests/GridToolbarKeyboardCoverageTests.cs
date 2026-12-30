@@ -1723,6 +1723,70 @@ public sealed class GridToolbarKeyboardCoverageTests
     }
 
     [Test]
+    public void DataGrid_pointer_click_after_resize_and_virtualisation_commits_the_pinned_draft_once()
+    {
+        const int rowCount = 100;
+        const int clickedRow = 40;
+        var root = new UiRoot();
+        var grid = new DataGrid([new DataGridColumn("First", 120), new DataGridColumn("Second", 120)],
+            Enumerable.Range(0, rowCount).Select(row => (IReadOnlyList<string>)[$"first-{row}", $"second-{row}"]));
+        grid.SetAllocatedHeight(320);
+        root.AddChild(grid);
+        using var coordinator = new ControlCoordinator(root, static () => { },
+            prepareText: MeasureText, measureText: MeasureMetrics);
+        var viewport = new LogicalBounds(0, 0, 600, 360);
+        var changes = new List<DataGridCellChangedEventArgs>();
+        grid.CommitOnCellClick = true;
+        grid.CellChanged += (_, args) => changes.Add(args);
+
+        coordinator.SetKeyboardFocus(true);
+        coordinator.Update(viewport);
+        Assert.That(grid.SelectCell(0, 0, beginEdit: true), Is.True);
+        coordinator.Update(viewport);
+        TextBox editor = grid.GetFocusCellEditor(0, 0)!;
+        editor.Text = "draft";
+        Focus(coordinator, editor);
+        Assert.That(grid.TryGetTestingRowElement(1, out _, out _), Is.True);
+
+        grid.SetAllocatedHeight(96);
+        coordinator.Update(viewport);
+        Assert.That(root.TryGetLayoutBounds(grid.TestingRowsViewport, out LayoutBox small), Is.True);
+        grid.SetAllocatedHeight(192);
+        coordinator.Update(viewport);
+        Assert.That(root.TryGetLayoutBounds(grid.TestingRowsViewport, out LayoutBox large), Is.True);
+        Assert.That(large.BorderBox.Height, Is.GreaterThan(small.BorderBox.Height));
+        grid.TestingRowsViewport.ScrollTo(clickedRow * 32d);
+        coordinator.Update(viewport);
+
+        Assert.That(grid.GetFocusCellEditor(0, 0), Is.SameAs(editor));
+        Assert.That(grid.TestingDraftText, Is.EqualTo("draft"));
+        Assert.That(grid.GetCellText(0, 0), Is.EqualTo("first-0"));
+        Assert.That(grid.TryGetTestingRowElement(1, out _, out _), Is.False);
+        Assert.That(grid.TryGetTestingRowElement(clickedRow, out _, out _), Is.True);
+
+        Control clickedCell = grid.GetFocusCellTarget(clickedRow, 1)!;
+        Assert.That(coordinator.TryGetDisplayPlacement(clickedCell, out LogicalBounds cellBounds,
+            out LogicalBounds clipBounds), Is.True);
+        LogicalBounds visible = cellBounds.Intersect(clipBounds);
+        Assert.That(visible.Width, Is.Positive);
+        Assert.That(visible.Height, Is.Positive);
+        double clickX = visible.X + visible.Width / 2;
+        double clickY = visible.Y + visible.Height / 2;
+
+        Assert.That(coordinator.PointerPressed(clickX, clickY), Is.True);
+        coordinator.PointerReleased(clickX, clickY);
+
+        Assert.That(grid.GetCellText(0, 0), Is.EqualTo("draft"));
+        Assert.That(grid.HasPendingEdit, Is.False);
+        Assert.That(changes, Has.Count.EqualTo(1));
+        Assert.That((changes[0].Row, changes[0].Column, changes[0].OldText, changes[0].NewText),
+            Is.EqualTo((0, 0, "first-0", "draft")));
+        Assert.That(grid.SelectedCell, Is.EqualTo((clickedRow, 1)));
+        Assert.That(coordinator.TestingFocusedControl, Is.SameAs(clickedCell));
+        Assert.That(coordinator.HasDataGridFocus, Is.True);
+    }
+
+    [Test]
     public void DataGrid_commit_on_cell_click_rejection_keeps_the_draft_and_focus()
     {
         var (root, grid, coordinator) = CreateGrid(["First", "Second"], ["a", "b"]);

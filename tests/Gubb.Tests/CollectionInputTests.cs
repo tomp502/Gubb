@@ -68,6 +68,24 @@ public sealed class CollectionInputTests
         }
     }
 
+    private sealed class LabelEditLayoutFailureProbe(TextBox editor, LayoutLength initialEditorWidth,
+        Exception failure) : UiElement
+    {
+        internal bool Armed { get; set; }
+        internal bool SawChangedEditorWidth { get; private set; }
+
+        internal override object? PrepareLayoutCandidateAdjustment(BlockLayoutResult? previous,
+            BlockLayoutResult candidate, Control? focusedControl, UiElement? physicalOwner, object? physicalToken)
+        {
+            if (!Armed || !editor.LocalStyle.TryGet(LayoutProperties.Width, out LayoutLength width) ||
+                width == initialEditorWidth) return null;
+
+            Armed = false;
+            SawChangedEditorWidth = true;
+            throw failure;
+        }
+    }
+
     private sealed class TreeHarness : IDisposable
     {
         internal UiRoot Root { get; } = new();
@@ -779,6 +797,60 @@ public sealed class CollectionInputTests
         Assert.That(node.Text, Is.EqualTo("Original"));
         Assert.That(fixture.Tree.ActiveLabelEditor, Is.Null);
         Assert.That(fixture.Coordinator.CaptureKeyboardFocus().Control, Is.SameAs(fixture.Tree.Caption(node)));
+    }
+
+    [Test]
+    public void TreeViewLabelEditGeometryRollsBackWhenLaterCandidatePreparationFails()
+    {
+        var node = new TreeNode("Original", "node");
+        using var fixture = new TreeHarness(node);
+        fixture.Tree.LabelEdit = true;
+        fixture.Tree.SelectedNode = node;
+        fixture.Focus(node);
+        Assert.That(fixture.Coordinator.HandleFocusedKey(EditorKey.F2, repeat: false, shift: false,
+            control: false, alt: false, super: false, shortcut: false), Is.True);
+
+        TextBox editor = fixture.Tree.ActiveLabelEditor!;
+        editor.ReplaceSelection("Renamed draft");
+        fixture.Update();
+        Button caption = fixture.Tree.Caption(node)!;
+        Assert.That(editor.LocalStyle.TryGet(LayoutProperties.Width, out LayoutLength originalEditorWidth), Is.True);
+        Assert.That(fixture.Root.TryGetLayoutBounds(editor, out LayoutBox originalEditorLayout), Is.True);
+        Assert.That(fixture.Root.TryGetLayoutBounds(caption, out LayoutBox originalCaptionLayout), Is.True);
+
+        var failure = new InvalidOperationException("controlled later candidate failure");
+        var probe = new LabelEditLayoutFailureProbe(editor, originalEditorWidth, failure) { Armed = true };
+        probe.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        fixture.Root.AddChild(probe);
+        double widenedCaption = originalCaptionLayout.ContentBox.Width + 40;
+        caption.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(widenedCaption));
+        LogicalBounds resizedViewport = new(0, 0, Viewport.Width + 40, Viewport.Height + 20);
+
+        InvalidOperationException observed = Assert.Throws<InvalidOperationException>(
+            () => fixture.Coordinator.Update(resizedViewport))!;
+        Assert.That(observed, Is.SameAs(failure));
+        Assert.That(probe.SawChangedEditorWidth, Is.True);
+        Assert.That(editor.LocalStyle.TryGet(LayoutProperties.Width, out LayoutLength retainedEditorWidth), Is.True);
+        Assert.That(retainedEditorWidth, Is.EqualTo(originalEditorWidth));
+        Assert.That(fixture.Root.TryGetLayoutBounds(editor, out LayoutBox retainedEditorLayout), Is.True);
+        Assert.That(retainedEditorLayout, Is.EqualTo(originalEditorLayout));
+        Assert.That(fixture.Root.TryGetLayoutBounds(caption, out LayoutBox retainedCaptionLayout), Is.True);
+        Assert.That(retainedCaptionLayout, Is.EqualTo(originalCaptionLayout));
+        Assert.That(editor.Text, Is.EqualTo("Renamed draft"));
+        Assert.That(fixture.Tree.ActiveLabelEditor, Is.SameAs(editor));
+        Assert.That(fixture.Coordinator.CaptureKeyboardFocus().Control, Is.SameAs(editor));
+
+        fixture.Coordinator.Update(resizedViewport);
+
+        Assert.That(editor.LocalStyle.TryGet(LayoutProperties.Width, out LayoutLength resizedEditorWidth), Is.True);
+        Assert.That(resizedEditorWidth, Is.Not.EqualTo(originalEditorWidth));
+        Assert.That(fixture.Root.TryGetLayoutBounds(editor, out LayoutBox resizedEditorLayout), Is.True);
+        Assert.That(resizedEditorLayout.ContentBox.Width, Is.GreaterThan(originalEditorLayout.ContentBox.Width));
+        Assert.That(fixture.Root.TryGetLayoutBounds(caption, out LayoutBox resizedCaptionLayout), Is.True);
+        Assert.That(resizedCaptionLayout.ContentBox.Width, Is.GreaterThan(originalCaptionLayout.ContentBox.Width));
+        Assert.That(editor.Text, Is.EqualTo("Renamed draft"));
+        Assert.That(fixture.Tree.ActiveLabelEditor, Is.SameAs(editor));
+        Assert.That(fixture.Coordinator.CaptureKeyboardFocus().Control, Is.SameAs(editor));
     }
 
     [Test]
