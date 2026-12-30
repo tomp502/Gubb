@@ -7420,8 +7420,6 @@ internal sealed class ControlCoordinator : IDisposable
         using var trace = UiBenchmarkTrace.Begin(_traceIdentity, "layout.block.update");
         UiElement? settledScrollViewport = _pendingSettledScrollViewport;
         _pendingSettledScrollViewport = null;
-        bool firstCandidateCalculation = true;
-        bool settledScrollStylesAreCurrent = false;
         bool needsInitialHostedStylePass = _usesBlockLayout && !_root.ResolveAllStyles && !_root.HasParticipatingStyles;
         // The forced root route already checked before its viewport error; ordinary host updates still need this guard.
         if (!forceLayout && IsTabPageMutationInProgress()) return;
@@ -7562,7 +7560,6 @@ internal sealed class ControlCoordinator : IDisposable
             ref UiChangeKind invalidation)
         {
             if (changedLayoutOwners is not { } changedOwners || changedOwners.Count == 0) return true;
-
             RefreshMembershipIfNeeded();
             if (!ReconcileDetachedState()) { _modelDirty = true; _blockInvalidation |= UiChangeKind.Unknown; return false; }
             RefreshActivePath();
@@ -7583,10 +7580,15 @@ internal sealed class ControlCoordinator : IDisposable
             return true;
         }
 
-        void CapturePlacementRollback(BlockLayoutResult candidate)
+        void InstallCandidate(BlockLayoutResult candidate, long expectedRevision, string failureMessage)
         {
+            if (_modelRevision != expectedRevision)
+                throw new InvalidOperationException(failureMessage);
+
             previousPlacements ??= _placements;
             candidateBeingPublished = candidate;
+            ReplacePlacements(candidate);
+            RefreshVisibilityCandidate();
         }
         void RestoreAbandonedLayoutAttempt(bool force)
         {
@@ -7721,6 +7723,22 @@ internal sealed class ControlCoordinator : IDisposable
             long changeVersion = _blockChangeVersion;
             UiBenchmarkTrace.InitialInvalidationMarker(_traceIdentity, (int)invalidation);
 
+            bool ResolveStylesAndPrepareLayoutOwners(string traceName, bool allowPendingLayoutChanges,
+                out bool layoutChanged)
+            {
+                layoutChanged = ResolveStyles(traceName, allowPendingStateChanges: true,
+                    allowPendingLayoutChanges: allowPendingLayoutChanges);
+                if (PrepareLayoutOwners())
+                {
+                    if (!ReconcileChangedLayoutPreparationOwners(ref revision, ref changeVersion, ref invalidation))
+                        return false;
+                    layoutChanged = true;
+                }
+
+                BlockLayout.ValidateTableStyles(_root);
+                return true;
+            }
+
             bool CompleteAllocatedDataGridLayout(DataGrid grid, double height,
                 long candidateRevision, long candidateChangeVersion)
             {
@@ -7767,24 +7785,30 @@ internal sealed class ControlCoordinator : IDisposable
                 return true;
             }
 
-            BlockLayoutResult CalculateCandidateWithLayoutAdjustments()
+            BlockLayoutResult CalculateCandidateWithLayoutAdjustments(UiElement? initialScrollViewport)
             {
                 RefreshMembershipIfNeeded();
                 ClearStagedLayoutCandidateAdjustments();
-                bool trySettledScroll = firstCandidateCalculation && !forceLayout &&
-                    settledScrollViewport is not null && settledScrollStylesAreCurrent &&
-                    !viewportChanged && !needsInitialHostedStylePass &&
-                    _blockInvalidation == UiChangeKind.Layout && invalidation == UiChangeKind.Layout &&
-                    _modelRevision == initialModelRevision && _blockChangeVersion == initialChangeVersion &&
-                    initialMembership is not null && ReferenceEquals(GetRootMembershipIndex(), initialMembership) &&
-                    !_stateChanged && _inputOwner == InputOwner.None && _activeControl is null &&
-                    _activePhysicalPointerOwner is null && _activePhysicalPointerToken is null &&
-                    _dragDrop?.HasInputOperation != true && !_root.PresentationInputsUnsettled &&
-                    _pendingStyleStateElements is not { Count: > 0 } &&
-                    !preparationsChanged && changedLayoutOwners is not { Count: > 0 } && _activeLayoutPreparationOwner is null &&
-                    initialMembership.LayoutPreparationOwners.All(owner =>
-                        owner.CanReuseSettledScrollLayout(_focusedControl, _focusedAttachmentVersion));
-                firstCandidateCalculation = false;
+                bool canReuseSettledScroll = false;
+                if (initialScrollViewport is not null)
+                {
+                    bool scrollLayoutInputsAreCurrent = _blockInvalidation == UiChangeKind.Layout &&
+                        invalidation == UiChangeKind.Layout && _modelRevision == initialModelRevision &&
+                        _blockChangeVersion == initialChangeVersion;
+                    bool scrollMembershipIsCurrent = initialMembership is not null &&
+                        ReferenceEquals(GetRootMembershipIndex(), initialMembership);
+                    bool scrollInputIsIdle = !_stateChanged && _inputOwner == InputOwner.None && _activeControl is null &&
+                        _activePhysicalPointerOwner is null && _activePhysicalPointerToken is null &&
+                        _dragDrop?.HasInputOperation != true && !_root.PresentationInputsUnsettled &&
+                        _pendingStyleStateElements is not { Count: > 0 } && _activeLayoutPreparationOwner is null;
+                    canReuseSettledScroll = !forceLayout && !viewportChanged && !needsInitialHostedStylePass &&
+                        scrollLayoutInputsAreCurrent && scrollMembershipIsCurrent && scrollInputIsIdle &&
+                        !preparationsChanged && changedLayoutOwners is not { Count: > 0 } &&
+                        initialMembership is { } currentMembership &&
+                        currentMembership.LayoutPreparationOwners.All(owner =>
+                            owner.CanReuseSettledScrollLayout(_focusedControl, _focusedAttachmentVersion));
+                }
+
                 BlockLayoutResult CalculateCurrentCandidate()
                 {
                     if (_modelRevision != revision)
@@ -7806,8 +7830,8 @@ internal sealed class ControlCoordinator : IDisposable
                 }
 
                 BlockLayoutResult fresh;
-                if (trySettledScroll && previousLayout is not null &&
-                    previousLayout.TryScroll(settledScrollViewport!, out BlockLayoutResult scrolled))
+                if (canReuseSettledScroll && initialScrollViewport is { } scrollViewport && previousLayout is not null &&
+                    previousLayout.TryScroll(scrollViewport, out BlockLayoutResult scrolled))
                 {
                     fresh = scrolled;
                 }
@@ -7919,8 +7943,6 @@ internal sealed class ControlCoordinator : IDisposable
                 _blockInvalidation |= UiChangeKind.Layout;
             }
 
-            settledScrollStylesAreCurrent = !resolveStyles && !styleLayoutChanged;
-
             bool needsLayout = forceLayout || previousLayout is null || viewportChanged || styleLayoutChanged ||
                 (invalidation & (UiChangeKind.Structure | UiChangeKind.InlineContent | UiChangeKind.ControlText | UiChangeKind.Viewport | UiChangeKind.Layout | UiChangeKind.Unknown)) != 0;
             BlockLayoutResult candidate = previousLayout!;
@@ -7935,20 +7957,16 @@ internal sealed class ControlCoordinator : IDisposable
                     IsLocalLabelLayoutInvalidation(invalidation) &&
                     IsLocalLabelLayoutInvalidation(_blockInvalidation) &&
                     TryCalculateLocalLabelLayout(previousLayout!, revision, out localPreparedText);
-                candidate = localLabelLayout ? previousLayout! : CalculateCandidateWithLayoutAdjustments();
-                if (_modelRevision != revision)
-                    throw new InvalidOperationException("The UI tree changed during layout preparation; the completed layout was retained and must be retried.");
+                candidate = localLabelLayout ? previousLayout! : CalculateCandidateWithLayoutAdjustments(
+                    !resolveStyles && !styleLayoutChanged ? settledScrollViewport : null);
                 bool placementSnapshotStillCurrent = localLabelLayout &&
                     _modelRevision == revision && _blockChangeVersion == placementProofChangeVersion &&
                     _root.AttachmentVersion == placementProofRootAttachment;
                 if (placementSnapshotStillCurrent)
                     _candidateVisibleControls = previousVisibleControls;
                 else
-                {
-                    CapturePlacementRollback(candidate);
-                    ReplacePlacements(candidate);
-                    RefreshVisibilityCandidate();
-                }
+                    InstallCandidate(candidate, revision,
+                        "The UI tree changed during layout preparation; the completed layout was retained and must be retried.");
             }
             RootMembershipIndex? membershipBeforeHover = GetRootMembershipIndex();
             bool offsetOnlyLayoutBeforeHover = !forceLayout && !needsInitialHostedStylePass &&
@@ -7960,7 +7978,7 @@ internal sealed class ControlCoordinator : IDisposable
                 _pendingStyleStateElements is not { Count: > 0 } &&
                 _styleResolver.HasCurrentParticipatingSnapshot(_root,
                     _styleViewport?.Width ?? _viewport.Width, _styleViewport?.Height ?? _viewport.Height) &&
-                previousLayout.HasOnlyScrollOffsetChangesFrom(candidate);
+                previousLayout.HasOneScrollOffsetChangeWithSameRangesFrom(candidate);
             if (offsetOnlyLayoutBeforeHover && _pendingStyleStateElements is null)
                 _pendingStyleStateElements = new HashSet<UiElement>(ReferenceEqualityComparer.Instance);
             UiChangeKind invalidationBeforeHover = _blockInvalidation;
@@ -7980,22 +7998,13 @@ internal sealed class ControlCoordinator : IDisposable
                     invalidationAfterHover == (invalidationBeforeHover | UiChangeKind.State) &&
                     _pendingStyleStateElements is { Count: > 0 };
                 _stateChanged = false;
-                bool hoverLayoutChanged = ResolveStyles("layout.style.first-hover", allowPendingStateChanges: true,
-                    allowPendingLayoutChanges: canResolveOffsetHoverState);
-                if (PrepareLayoutOwners())
-                {
-                    if (!ReconcileChangedLayoutPreparationOwners(ref revision, ref changeVersion, ref invalidation)) return;
-                    hoverLayoutChanged = true;
-                }
-                BlockLayout.ValidateTableStyles(_root);
+                if (!ResolveStylesAndPrepareLayoutOwners("layout.style.first-hover",
+                        allowPendingLayoutChanges: canResolveOffsetHoverState, out bool hoverLayoutChanged)) return;
                 if (hoverLayoutChanged)
                 {
-                    candidate = CalculateCandidateWithLayoutAdjustments();
-                    if (_modelRevision != revision)
-                        throw new InvalidOperationException("The UI tree changed during layout preparation; the completed layout was retained and must be retried.");
-                    CapturePlacementRollback(candidate);
-                    ReplacePlacements(candidate);
-                    RefreshVisibilityCandidate();
+                    candidate = CalculateCandidateWithLayoutAdjustments(null);
+                    InstallCandidate(candidate, revision,
+                        "The UI tree changed during layout preparation; the completed layout was retained and must be retried.");
                     RecomputeCandidateHover(candidate);
                 }
                 else if (canAcknowledgeFirstHover && hoverStateChanged &&
@@ -8011,29 +8020,19 @@ internal sealed class ControlCoordinator : IDisposable
                 }
             }
 
-            if (!ReconcileMouseButtonPressed()) return;
-            EnsurePlacementsBelongToTree(_placements, CurrentTreeMembers());
-            if (!ReconcileDetachedState(afterLayout: true, candidate: candidate)) { _modelDirty = true; _blockInvalidation |= UiChangeKind.Unknown; return; }
+            if (!ReconcilePressedAndDetachedInputAfterLayout(candidate)) return;
             if (_modelRevision != revision)
                 throw new InvalidOperationException("The UI tree changed during layout; the completed layout was retained and must be retried.");
             if (_stateChanged)
             {
                 _stateChanged = false;
-                bool settledLayoutChanged = ResolveStyles("layout.style.state-settled", allowPendingStateChanges: true);
-                if (PrepareLayoutOwners())
-                {
-                    if (!ReconcileChangedLayoutPreparationOwners(ref revision, ref changeVersion, ref invalidation)) return;
-                    settledLayoutChanged = true;
-                }
-                BlockLayout.ValidateTableStyles(_root);
+                if (!ResolveStylesAndPrepareLayoutOwners("layout.style.state-settled",
+                        allowPendingLayoutChanges: false, out bool settledLayoutChanged)) return;
                 if (settledLayoutChanged)
                 {
-                    candidate = CalculateCandidateWithLayoutAdjustments();
-                    if (_modelRevision != revision)
-                        throw new InvalidOperationException("The UI tree changed during state-settled layout; the completed layout was retained and must be retried.");
-                    CapturePlacementRollback(candidate);
-                    ReplacePlacements(candidate);
-                    RefreshVisibilityCandidate();
+                    candidate = CalculateCandidateWithLayoutAdjustments(null);
+                    InstallCandidate(candidate, revision,
+                        "The UI tree changed during state-settled layout; the completed layout was retained and must be retried.");
                 }
 
                 UiElement[] hoverElements = _elements;
@@ -8041,44 +8040,29 @@ internal sealed class ControlCoordinator : IDisposable
                 if (RecomputeCandidateHover(candidate))
                 {
                     _stateChanged = false;
-                    bool hoverLayoutChanged = ResolveStyles("layout.style.post-settle-hover", allowPendingStateChanges: true);
-                    if (PrepareLayoutOwners())
-                    {
-                        if (!ReconcileChangedLayoutPreparationOwners(ref revision, ref changeVersion, ref invalidation)) return;
-                        hoverLayoutChanged = true;
-                    }
-                    BlockLayout.ValidateTableStyles(_root);
+                    if (!ResolveStylesAndPrepareLayoutOwners("layout.style.post-settle-hover",
+                            allowPendingLayoutChanges: false, out bool hoverLayoutChanged)) return;
                     if (hoverLayoutChanged)
                     {
                         // Keep the retained candidate paired with the hover state it was laid out for.
                         for (int i = 0; i < hoverElements.Length; i++)
                             SetElementState(hoverElements[i], hovered: candidateHover[i]);
                         _stateChanged = false;
-                        bool revertLayoutChanged = ResolveStyles("layout.style.revert", allowPendingStateChanges: true);
-                        if (PrepareLayoutOwners())
-                        {
-                            if (!ReconcileChangedLayoutPreparationOwners(ref revision, ref changeVersion, ref invalidation)) return;
-                            revertLayoutChanged = true;
-                        }
-                        BlockLayout.ValidateTableStyles(_root);
-                        RefreshVisibilityCandidate();
+                        if (!ResolveStylesAndPrepareLayoutOwners("layout.style.revert",
+                                allowPendingLayoutChanges: false, out bool revertLayoutChanged)) return;
                         if (revertLayoutChanged)
                         {
-                            candidate = CalculateCandidateWithLayoutAdjustments();
-                            if (_modelRevision != revision)
-                                throw new InvalidOperationException("The UI tree changed during state-revert layout; the completed layout was retained and must be retried.");
-                            CapturePlacementRollback(candidate);
-                            ReplacePlacements(candidate);
-                            RefreshVisibilityCandidate();
+                            candidate = CalculateCandidateWithLayoutAdjustments(null);
+                            InstallCandidate(candidate, revision,
+                                "The UI tree changed during state-revert layout; the completed layout was retained and must be retried.");
                         }
+                        else
+                            RefreshVisibilityCandidate();
                     }
                     _stateChanged = false;
                 }
 
-                if (!ReconcileMouseButtonPressed()) return;
-
-                EnsurePlacementsBelongToTree(_placements, CurrentTreeMembers());
-                if (!ReconcileDetachedState(afterLayout: true, candidate: candidate)) { _modelDirty = true; _blockInvalidation |= UiChangeKind.Unknown; return; }
+                if (!ReconcilePressedAndDetachedInputAfterLayout(candidate)) return;
                 if (_stateChanged)
                     throw new InvalidOperationException("Control state did not settle after one shared-layout reconciliation pass; the completed layout was retained and must be retried.");
                 if (_modelRevision != revision)
@@ -9733,6 +9717,18 @@ internal sealed class ControlCoordinator : IDisposable
         }
         finally { _stateMutation = wasStateMutation; }
         return !_disposed;
+    }
+
+    private bool ReconcilePressedAndDetachedInputAfterLayout(BlockLayoutResult candidate)
+    {
+        if (!ReconcileMouseButtonPressed()) return false;
+
+        EnsurePlacementsBelongToTree(_placements, CurrentTreeMembers());
+        if (ReconcileDetachedState(afterLayout: true, candidate: candidate)) return true;
+
+        _modelDirty = true;
+        _blockInvalidation |= UiChangeKind.Unknown;
+        return false;
     }
 
     internal bool IsOwnedPointerOperationTargetCurrent(UiElement owner, Control target,

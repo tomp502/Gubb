@@ -774,7 +774,7 @@ public sealed class BlockLayoutResult
         return result;
     }
 
-    internal bool HasOnlyScrollOffsetChangesFrom(BlockLayoutResult candidate)
+    internal bool HasOneScrollOffsetChangeWithSameRangesFrom(BlockLayoutResult candidate)
     {
         if (_scrollStates.Count != candidate._scrollStates.Count) return false;
         bool changed = false;
