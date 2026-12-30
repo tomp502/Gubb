@@ -7452,9 +7452,8 @@ internal sealed class ControlCoordinator : IDisposable
         bool completedFieldsPublished = false, rollbackApplied = false;
         Exception? updateFailure = null;
         List<(ScrollViewport Viewport, ScrollViewportChangedEventArgs Args)>? scrollChanges = null;
-        var preparedLayoutOwners = new Dictionary<UiElement, long>(ReferenceEqualityComparer.Instance);
-        var changedLayoutOwners = new HashSet<UiElement>(ReferenceEqualityComparer.Instance);
-        var deferredLayoutStyleResolutionOwners = new HashSet<UiElement>(ReferenceEqualityComparer.Instance);
+        Dictionary<UiElement, long>? preparedLayoutOwners = null;
+        HashSet<UiElement>? changedLayoutOwners = null;
         bool detachedStateReconciled = false;
         UiElement? resolvedPointerTarget = null;
         BlockLayoutResult? resolvedPointerLayout = null;
@@ -7496,21 +7495,29 @@ internal sealed class ControlCoordinator : IDisposable
                 throw new InvalidOperationException("A layout preparation owner changed attachment during layout preparation; the completed layout was retained and must be retried.");
         }
 
+        long RegisterLayoutPreparationOwner(UiElement owner)
+        {
+            if (preparedLayoutOwners is { } prepared && prepared.TryGetValue(owner, out long existingAttachment))
+            {
+                EnsureLayoutPreparationOwnerIsCurrent(owner, existingAttachment);
+                return existingAttachment;
+            }
+
+            long attachment = owner.AttachmentVersion;
+            EnsureLayoutPreparationOwnerIsCurrent(owner, attachment);
+            (preparedLayoutOwners ??= new(ReferenceEqualityComparer.Instance)).Add(owner, attachment);
+            return attachment;
+        }
+
         bool PrepareLayoutOwners()
         {
             RefreshMembershipIfNeeded();
-            changedLayoutOwners.Clear();
-            bool changed = false;
-            UiElement[] owners = GetRootMembershipIndex()?.LayoutPreparationOwners ?? [];
+            changedLayoutOwners?.Clear();
+            UiElement[] owners = GetRootMembershipIndex()?.LayoutPreparationOwners ?? Array.Empty<UiElement>();
+
             foreach (UiElement owner in owners)
             {
-                if (!preparedLayoutOwners.TryGetValue(owner, out long attachment))
-                {
-                    attachment = owner.AttachmentVersion;
-                    EnsureLayoutPreparationOwnerIsCurrent(owner, attachment);
-                    preparedLayoutOwners.Add(owner, attachment);
-                }
-                else EnsureLayoutPreparationOwnerIsCurrent(owner, attachment);
+                long attachment = RegisterLayoutPreparationOwner(owner);
 
                 if (!IsDisplayParticipant(owner)) continue;
 
@@ -7523,10 +7530,10 @@ internal sealed class ControlCoordinator : IDisposable
                     if (ReferenceEquals(_activeLayoutPreparationOwner, owner)) _activeLayoutPreparationOwner = priorActiveOwner;
                 }
                 EnsureLayoutPreparationOwnerIsCurrent(owner, attachment);
-                changed |= ownerChanged;
-                if (ownerChanged) changedLayoutOwners.Add(owner);
+                if (ownerChanged)
+                    (changedLayoutOwners ??= new(ReferenceEqualityComparer.Instance)).Add(owner);
             }
-            return changed;
+            return changedLayoutOwners is { Count: > 0 };
         }
 
         bool ResolveLayoutPreparationStyles(UiElement owner)
@@ -7551,19 +7558,19 @@ internal sealed class ControlCoordinator : IDisposable
                 styles.Region, candidates, _hasHostViewport ? _viewport.Width : styleViewport.Width);
         }
 
-        bool ReconcileChangedLayoutPreparationOwners(ref bool layoutChanged, ref long revision,
-            ref long changeVersion, ref UiChangeKind invalidation)
+        bool ReconcileChangedLayoutPreparationOwners(ref long revision, ref long changeVersion,
+            ref UiChangeKind invalidation)
         {
-            if (changedLayoutOwners.Count == 0) return true;
-            layoutChanged = true;
+            if (changedLayoutOwners is not { } changedOwners || changedOwners.Count == 0) return true;
+
             RefreshMembershipIfNeeded();
             if (!ReconcileDetachedState()) { _modelDirty = true; _blockInvalidation |= UiChangeKind.Unknown; return false; }
             RefreshActivePath();
-            foreach (UiElement owner in changedLayoutOwners.ToArray())
+            foreach (UiElement owner in changedOwners)
             {
-                long attachment = preparedLayoutOwners[owner];
+                long attachment = preparedLayoutOwners![owner];
                 EnsureLayoutPreparationOwnerIsCurrent(owner, attachment);
-                layoutChanged |= ResolveLayoutPreparationStyles(owner);
+                ResolveLayoutPreparationStyles(owner);
                 EnsureLayoutPreparationOwnerIsCurrent(owner, attachment);
             }
             RefreshMembershipIfNeeded();
@@ -7572,7 +7579,7 @@ internal sealed class ControlCoordinator : IDisposable
             revision = _modelRevision;
             changeVersion = _blockChangeVersion;
             invalidation |= _blockInvalidation;
-            changedLayoutOwners.Clear();
+            changedOwners.Clear();
             return true;
         }
 
@@ -7688,8 +7695,6 @@ internal sealed class ControlCoordinator : IDisposable
             reconciliationRevision = _modelRevision;
             if (preparationsChanged)
             {
-                if (stylesResolvedBeforeRows)
-                    foreach (UiElement owner in changedLayoutOwners) deferredLayoutStyleResolutionOwners.Add(owner);
                 RefreshMembershipIfNeeded();
                 if (!ReconcileDetachedState()) { _modelDirty = true; _blockInvalidation |= UiChangeKind.Unknown; return; }
                 RefreshActivePath();
@@ -7725,16 +7730,7 @@ internal sealed class ControlCoordinator : IDisposable
                 long rootAttachment = _root.AttachmentVersion;
                 long revisionBefore = _modelRevision;
                 long changeVersionBefore = _blockChangeVersion;
-                if (!preparedLayoutOwners.TryGetValue(grid, out long attachment))
-                {
-                    attachment = grid.AttachmentVersion;
-                    EnsureLayoutPreparationOwnerIsCurrent(grid, attachment);
-                    preparedLayoutOwners.Add(grid, attachment);
-                }
-                else
-                {
-                    EnsureLayoutPreparationOwnerIsCurrent(grid, attachment);
-                }
+                long attachment = RegisterLayoutPreparationOwner(grid);
 
                 bool allowStyleReuse = !needsInitialHostedStylePass && grid.HasPendingLayoutStyleReuse &&
                     _blockInvalidation == UiChangeKind.Layout && HasLayoutPreparationReuseRootState() &&
@@ -7765,10 +7761,8 @@ internal sealed class ControlCoordinator : IDisposable
                     return false;
                 }
 
-                changedLayoutOwners.Add(grid);
-                bool reconciledLayoutChanged = false;
-                if (!ReconcileChangedLayoutPreparationOwners(ref reconciledLayoutChanged, ref revision,
-                        ref changeVersion, ref invalidation))
+                (changedLayoutOwners ??= new(ReferenceEqualityComparer.Instance)).Add(grid);
+                if (!ReconcileChangedLayoutPreparationOwners(ref revision, ref changeVersion, ref invalidation))
                     throw new LayoutPreparationDeferredException();
                 return true;
             }
@@ -7787,7 +7781,7 @@ internal sealed class ControlCoordinator : IDisposable
                     _activePhysicalPointerOwner is null && _activePhysicalPointerToken is null &&
                     _dragDrop?.HasInputOperation != true && !_root.PresentationInputsUnsettled &&
                     _pendingStyleStateElements is not { Count: > 0 } &&
-                    !preparationsChanged && changedLayoutOwners.Count == 0 && _activeLayoutPreparationOwner is null &&
+                    !preparationsChanged && changedLayoutOwners is not { Count: > 0 } && _activeLayoutPreparationOwner is null &&
                     initialMembership.LayoutPreparationOwners.All(owner =>
                         owner.CanReuseSettledScrollLayout(_focusedControl, _focusedAttachmentVersion));
                 firstCandidateCalculation = false;
@@ -7836,11 +7830,12 @@ internal sealed class ControlCoordinator : IDisposable
                     bool adjustmentChanged = _modelRevision != revisionBeforeAdjustment ||
                         _blockChangeVersion != changeVersionBeforeAdjustment;
                     if (!adjustmentChanged) continue;
-                    if (token is null || !preparedLayoutOwners.TryGetValue(owner, out long attachment))
+                    if (token is null || preparedLayoutOwners is not { } preparedOwners ||
+                        !preparedOwners.TryGetValue(owner, out long attachment))
                         throw new LayoutPreparationDeferredException();
 
                     EnsureLayoutPreparationOwnerIsCurrent(owner, attachment);
-                    changedLayoutOwners.Add(owner);
+                    (changedLayoutOwners ??= new(ReferenceEqualityComparer.Instance)).Add(owner);
                     reconcilePreparationStyles = true;
                 }
 
@@ -7848,9 +7843,7 @@ internal sealed class ControlCoordinator : IDisposable
 
                 if (reconcilePreparationStyles)
                 {
-                    bool layoutChanged = false;
-                    if (!ReconcileChangedLayoutPreparationOwners(ref layoutChanged, ref revision,
-                            ref changeVersion, ref invalidation))
+                    if (!ReconcileChangedLayoutPreparationOwners(ref revision, ref changeVersion, ref invalidation))
                         throw new LayoutPreparationDeferredException();
                 }
 
@@ -7868,14 +7861,16 @@ internal sealed class ControlCoordinator : IDisposable
                     styleLayoutChanged |= ResolveStyles("layout.style.initial");
                 else if (stylesResolvedBeforeRows)
                 {
-                    foreach (UiElement owner in deferredLayoutStyleResolutionOwners.ToArray())
+                    if (changedLayoutOwners is { } changedOwners)
                     {
-                        long attachment = preparedLayoutOwners[owner];
-                        EnsureLayoutPreparationOwnerIsCurrent(owner, attachment);
-                        styleLayoutChanged |= ResolveLayoutPreparationStyles(owner);
-                        EnsureLayoutPreparationOwnerIsCurrent(owner, attachment);
+                        foreach (UiElement owner in changedOwners)
+                        {
+                            long attachment = preparedLayoutOwners![owner];
+                            EnsureLayoutPreparationOwnerIsCurrent(owner, attachment);
+                            styleLayoutChanged |= ResolveLayoutPreparationStyles(owner);
+                            EnsureLayoutPreparationOwnerIsCurrent(owner, attachment);
+                        }
                     }
-                    deferredLayoutStyleResolutionOwners.Clear();
                 }
                 else
                 {
@@ -7888,6 +7883,7 @@ internal sealed class ControlCoordinator : IDisposable
                         styleLayoutChanged |= ResolveStyles("layout.style.initial", allowPendingStateChanges: true);
                 }
             }
+            if (stylesResolvedBeforeRows) changedLayoutOwners?.Clear();
 
             bool layoutPreparationsChanged = false;
             bool skipRepeatedPreparation = stylesResolvedBeforeRows && !preparationsChanged &&
@@ -7901,13 +7897,14 @@ internal sealed class ControlCoordinator : IDisposable
                 IsTrackedLayoutFocusStateCurrent(focusedControlBeforeFirstPreparation,
                     focusedAttachmentBeforeFirstPreparation, keyboardFocusRevisionBeforeFirstPreparation,
                     logicalFocusOwnerBeforeFirstPreparation, keyboardFocusedBeforeFirstPreparation) &&
-                preparedLayoutOwners.All(pair => pair.Key.AttachmentVersion == pair.Value &&
-                    !pair.Key.IsDisposed && !pair.Key.IsDetaching);
+                (preparedLayoutOwners is null || preparedLayoutOwners.All(pair => pair.Key.AttachmentVersion == pair.Value &&
+                    !pair.Key.IsDisposed && !pair.Key.IsDetaching));
             if (resolveStyles && !skipRepeatedPreparation)
                 layoutPreparationsChanged = PrepareLayoutOwners();
             if (layoutPreparationsChanged)
             {
-                if (!ReconcileChangedLayoutPreparationOwners(ref styleLayoutChanged, ref revision, ref changeVersion, ref invalidation)) return;
+                if (!ReconcileChangedLayoutPreparationOwners(ref revision, ref changeVersion, ref invalidation)) return;
+                styleLayoutChanged = true;
                 reconciliationRevision = revision;
             }
             long placementProofChangeVersion = _blockChangeVersion;
@@ -7985,8 +7982,11 @@ internal sealed class ControlCoordinator : IDisposable
                 _stateChanged = false;
                 bool hoverLayoutChanged = ResolveStyles("layout.style.first-hover", allowPendingStateChanges: true,
                     allowPendingLayoutChanges: canResolveOffsetHoverState);
-                if (PrepareLayoutOwners() &&
-                    !ReconcileChangedLayoutPreparationOwners(ref hoverLayoutChanged, ref revision, ref changeVersion, ref invalidation)) return;
+                if (PrepareLayoutOwners())
+                {
+                    if (!ReconcileChangedLayoutPreparationOwners(ref revision, ref changeVersion, ref invalidation)) return;
+                    hoverLayoutChanged = true;
+                }
                 BlockLayout.ValidateTableStyles(_root);
                 if (hoverLayoutChanged)
                 {
@@ -8020,8 +8020,11 @@ internal sealed class ControlCoordinator : IDisposable
             {
                 _stateChanged = false;
                 bool settledLayoutChanged = ResolveStyles("layout.style.state-settled", allowPendingStateChanges: true);
-                if (PrepareLayoutOwners() &&
-                    !ReconcileChangedLayoutPreparationOwners(ref settledLayoutChanged, ref revision, ref changeVersion, ref invalidation)) return;
+                if (PrepareLayoutOwners())
+                {
+                    if (!ReconcileChangedLayoutPreparationOwners(ref revision, ref changeVersion, ref invalidation)) return;
+                    settledLayoutChanged = true;
+                }
                 BlockLayout.ValidateTableStyles(_root);
                 if (settledLayoutChanged)
                 {
@@ -8039,8 +8042,11 @@ internal sealed class ControlCoordinator : IDisposable
                 {
                     _stateChanged = false;
                     bool hoverLayoutChanged = ResolveStyles("layout.style.post-settle-hover", allowPendingStateChanges: true);
-                    if (PrepareLayoutOwners() &&
-                        !ReconcileChangedLayoutPreparationOwners(ref hoverLayoutChanged, ref revision, ref changeVersion, ref invalidation)) return;
+                    if (PrepareLayoutOwners())
+                    {
+                        if (!ReconcileChangedLayoutPreparationOwners(ref revision, ref changeVersion, ref invalidation)) return;
+                        hoverLayoutChanged = true;
+                    }
                     BlockLayout.ValidateTableStyles(_root);
                     if (hoverLayoutChanged)
                     {
@@ -8049,8 +8055,11 @@ internal sealed class ControlCoordinator : IDisposable
                             SetElementState(hoverElements[i], hovered: candidateHover[i]);
                         _stateChanged = false;
                         bool revertLayoutChanged = ResolveStyles("layout.style.revert", allowPendingStateChanges: true);
-                        if (PrepareLayoutOwners() &&
-                            !ReconcileChangedLayoutPreparationOwners(ref revertLayoutChanged, ref revision, ref changeVersion, ref invalidation)) return;
+                        if (PrepareLayoutOwners())
+                        {
+                            if (!ReconcileChangedLayoutPreparationOwners(ref revision, ref changeVersion, ref invalidation)) return;
+                            revertLayoutChanged = true;
+                        }
                         BlockLayout.ValidateTableStyles(_root);
                         RefreshVisibilityCandidate();
                         if (revertLayoutChanged)
@@ -8083,8 +8092,11 @@ internal sealed class ControlCoordinator : IDisposable
                 !candidateOwner.IsOwnedPointerOperationCandidateCurrent(candidateToken, candidate, this))
                 CancelInput(reconciliation: true);
             if (_disposed) return;
-            foreach (KeyValuePair<UiElement, long> participant in preparedLayoutOwners)
-                EnsureLayoutPreparationOwnerIsCurrent(participant.Key, participant.Value);
+            if (preparedLayoutOwners is { } preparedOwners)
+            {
+                foreach (KeyValuePair<UiElement, long> participant in preparedOwners)
+                    EnsureLayoutPreparationOwnerIsCurrent(participant.Key, participant.Value);
+            }
             if (_prepareInline is not null) BlockLayout.ValidateInlineStyles(_root);
             candidateBeingPublished = candidate;
             HashSet<Control> committedVisibleControls = _candidateVisibleControls ?? CaptureVisibleControls();
@@ -8108,7 +8120,7 @@ internal sealed class ControlCoordinator : IDisposable
                 _root.AttachmentVersion == initiatingRootAttachment &&
                 _blockInvalidation == initialInvalidation && invalidation == initialInvalidation &&
                 !resolveStyles && !styleLayoutChanged && layoutAllowsTransitionReuse &&
-                !preparationsChanged && !layoutPreparationsChanged && preparedLayoutOwners.Count == 0 &&
+                !preparationsChanged && !layoutPreparationsChanged && preparedLayoutOwners is not { Count: > 0 } &&
                 stagedLayoutCandidateAdjustments is null;
             bool canSkipTransitionCommit = initialInvalidationAllowsTransitionReuse &&
                 currentInputAndCallbacksAreIdle && completedLayoutIsCurrent;
@@ -8120,7 +8132,8 @@ internal sealed class ControlCoordinator : IDisposable
             _completedBlockLayout = candidate;
             _committedVisibleControls = committedVisibleControls;
             _root.PublishSharedLayout(candidate, _styleViewport ?? viewport);
-            foreach (UiElement owner in preparedLayoutOwners.Keys) owner.AcceptPreparedLayout();
+            if (preparedLayoutOwners is { } acceptedOwners)
+                foreach (UiElement owner in acceptedOwners.Keys) owner.AcceptPreparedLayout();
             if (localPreparedText is not null && ReferenceEquals(candidate, previousLayout))
                 candidate.ApplyPreparedText(localPreparedText);
             _pendingLocalLabelChanges = null;
@@ -8149,10 +8162,13 @@ internal sealed class ControlCoordinator : IDisposable
             Exception? cleanupFailure = null;
             if (!completedFieldsPublished)
             {
-                foreach (UiElement owner in preparedLayoutOwners.Keys)
+                if (preparedLayoutOwners is { } discardedOwners)
                 {
-                    try { owner.DiscardPreparedLayout(); }
-                    catch (Exception error) { cleanupFailure = cleanupFailure is null ? error : new AggregateException(cleanupFailure, error); }
+                    foreach (UiElement owner in discardedOwners.Keys)
+                    {
+                        try { owner.DiscardPreparedLayout(); }
+                        catch (Exception error) { cleanupFailure = cleanupFailure is null ? error : new AggregateException(cleanupFailure, error); }
+                    }
                 }
             }
             try { RestoreAbandonedLayoutAttempt(force: false); }
