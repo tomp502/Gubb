@@ -19,6 +19,34 @@ public sealed class CustomControlInheritanceCoverageTests
     }
 
     [Test]
+    public void Extension_style_capture_reports_uniform_and_individual_corner_radii_from_effective_values()
+    {
+        var element = new UiElement();
+        CustomControlStyleSnapshot missing = element.CaptureExtensionStyles();
+        Assert.That(missing.HasUniformBorderRadius, Is.False);
+        Assert.That(missing.BorderRadius, Is.Zero);
+
+        element.LocalStyle.Set(StyleProperties.BorderRadius, 0d);
+        CustomControlStyleSnapshot explicitZeroStyles = element.CaptureExtensionStyles();
+        Assert.That(explicitZeroStyles.HasUniformBorderRadius, Is.True);
+        Assert.That(explicitZeroStyles.BorderRadius, Is.Zero);
+
+        element.LocalStyle.Set(StyleProperties.BorderTopLeftRadius, 3d);
+        element.LocalStyle.Set(StyleProperties.BorderTopRightRadius, 4d);
+        element.LocalStyle.Set(StyleProperties.BorderBottomRightRadius, 7d);
+        CustomControlStyleSnapshot mixedStyles = element.CaptureExtensionStyles();
+        Assert.That(mixedStyles.HasUniformBorderRadius, Is.False);
+        Assert.That(mixedStyles.BorderRadius, Is.Zero);
+        Assert.That((mixedStyles.BorderTopLeftRadius, mixedStyles.BorderTopRightRadius,
+            mixedStyles.BorderBottomRightRadius, mixedStyles.BorderBottomLeftRadius),
+            Is.EqualTo((3d, 4d, 7d, 0d)));
+
+        Assert.That((explicitZeroStyles.BorderTopLeftRadius, explicitZeroStyles.BorderTopRightRadius,
+            explicitZeroStyles.BorderBottomRightRadius, explicitZeroStyles.BorderBottomLeftRadius),
+            Is.EqualTo((0d, 0d, 0d, 0d)), "A later capture must leave the earlier snapshot intact.");
+    }
+
+    [Test]
     public void Derived_button_hook_controls_public_notification_order_without_suppressing_press_retirement()
     {
         var order = new List<string>();
@@ -95,7 +123,7 @@ public sealed class CustomControlInheritanceCoverageTests
             Is.EqualTo([typeof(CustomControlDrawing), typeof(ButtonDrawing), typeof(CustomControlDrawing)]),
             "The frozen frame keeps custom commands around the ordinary Button drawing.");
         CustomControlDrawing[] customDrawings = parts.OfType<CustomControlDrawing>().ToArray();
-        Assert.That(customDrawings.SelectMany(drawing => drawing.Commands)
+        Assert.That(customDrawings.SelectMany(drawing => drawing.Commands.ToArray())
             .OfType<CustomFillRectangle>().Select(fill => fill.Colour),
             Is.EqualTo([new RgbaColor(9, 8, 7, 255), new RgbaColor(6, 5, 4, 255)]));
 
@@ -128,6 +156,9 @@ public sealed class CustomControlInheritanceCoverageTests
         Assert.That(custom.LastInput!.ContentBounds, Is.EqualTo(new LogicalBounds(0, 0, 106, 52)));
         Assert.That(custom.LastInput.IsHovered, Is.True);
         Assert.That(custom.LastInput.PaddingBounds, Is.EqualTo(new LogicalBounds(-10, -6, 120, 60)));
+        Assert.That((custom.LastInput.Styles.PaddingLeft, custom.LastInput.Styles.PaddingRight,
+            custom.LastInput.Styles.PaddingTop, custom.LastInput.Styles.PaddingBottom),
+            Is.EqualTo((10d, 4d, 6d, 2d)));
         Assert.That(frame.DrawOrder.Single(item => ReferenceEquals(item.Origin, custom)).Bounds, Is.EqualTo(placement),
             "Drawing keeps the outer placement as its clip and box.");
 
@@ -182,16 +213,42 @@ public sealed class CustomControlInheritanceCoverageTests
     }
 
     [Test]
-    public void Custom_drawing_split_reuses_a_frozen_sequence_without_base_markers()
+    public void Custom_drawing_freezes_to_one_array_and_traverses_slices_in_order()
     {
-        IReadOnlyList<CustomDrawingCommand> frozen = Array.AsReadOnly<CustomDrawingCommand>(
-            [new CustomFillRectangle(new LogicalBounds(0, 0, 8, 8), new RgbaColor(9, 8, 7, 255))]);
+        var builder = new CustomDrawingBuilder(Environment.CurrentManagedThreadId);
+        builder.FillRectangle(new LogicalBounds(0, 0, 8, 8), new RgbaColor(9, 8, 7, 255));
+        builder.FillRectangle(new LogicalBounds(2, 2, 4, 4), new RgbaColor(8, 7, 6, 255));
+        builder.DrawBaseContent();
+        builder.DrawBaseContent();
+        builder.FillRectangle(new LogicalBounds(1, 1, 6, 6), new RgbaColor(6, 5, 4, 255));
+        ReadOnlyMemory<CustomDrawingCommand> frozen = builder.Freeze();
 
-        IReadOnlyList<IReadOnlyList<CustomDrawingCommand>?> parts = CustomContentDrawingParts.Split(frozen);
+        Assert.That(frozen.Length, Is.EqualTo(5));
 
-        Assert.That(parts, Has.Count.EqualTo(1));
-        Assert.That(parts[0], Is.SameAs(frozen), "The ordinary no-marker path reuses the builder's immutable snapshot.");
-        Assert.That(CustomContentDrawingParts.Split(Array.Empty<CustomDrawingCommand>()), Is.Empty);
+        ReadOnlyMemory<CustomDrawingCommand> remaining = frozen;
+        ReadOnlyMemory<CustomDrawingCommand>? firstRun = CustomContentDrawingCommands.TakeNext(ref remaining);
+        Assert.That(firstRun!.Value.Equals(frozen[..2]), Is.True,
+            "A run is a slice of the frozen command array.");
+        Assert.That(((CustomFillRectangle)firstRun!.Value.Span[0]).Bounds, Is.EqualTo(new LogicalBounds(0, 0, 8, 8)));
+        Assert.That(((CustomFillRectangle)firstRun.Value.Span[1]).Bounds, Is.EqualTo(new LogicalBounds(2, 2, 4, 4)));
+
+        Assert.That(CustomContentDrawingCommands.TakeNext(ref remaining), Is.Null);
+        Assert.That(CustomContentDrawingCommands.TakeNext(ref remaining), Is.Null);
+        ReadOnlyMemory<CustomDrawingCommand>? secondRun = CustomContentDrawingCommands.TakeNext(ref remaining);
+        Assert.That(secondRun!.Value.Equals(frozen[4..]), Is.True);
+        Assert.That(((CustomFillRectangle)secondRun!.Value.Span[0]).Bounds, Is.EqualTo(new LogicalBounds(1, 1, 6, 6)));
+        Assert.That(remaining.IsEmpty, Is.True);
+
+        var emptyBuilder = new CustomDrawingBuilder(Environment.CurrentManagedThreadId);
+        Assert.That(emptyBuilder.Freeze().IsEmpty, Is.True);
+
+        var baseOnlyBuilder = new CustomDrawingBuilder(Environment.CurrentManagedThreadId);
+        baseOnlyBuilder.DrawBaseContent();
+        ReadOnlyMemory<CustomDrawingCommand> baseOnly = baseOnlyBuilder.Freeze();
+        Assert.That(baseOnly.Length, Is.EqualTo(1));
+        ReadOnlyMemory<CustomDrawingCommand> baseOnlyRemaining = baseOnly;
+        Assert.That(CustomContentDrawingCommands.TakeNext(ref baseOnlyRemaining), Is.Null);
+        Assert.That(baseOnlyRemaining.IsEmpty, Is.True);
     }
 
     [Test]

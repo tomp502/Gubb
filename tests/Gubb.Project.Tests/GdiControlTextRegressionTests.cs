@@ -104,6 +104,38 @@ public sealed class GdiControlTextRegressionTests
 
     [Test]
     [Platform("Win")]
+    public void RoundedFrameBorderUsesTheGdiFallbackForDistinctEdgeColours()
+    {
+        const int width = 50, height = 50;
+        const double scale = 1.25;
+        using var surface = new GdiTextProofSurface("Arial", 12, FontWeight.Normal, 120, width, height);
+        using var renderer = new GdiRenderSession(0);
+        surface.FillPixels(0, 0, width, height, 0xff000000);
+        using var context = new GdiDrawingContext(surface.DeviceContext, 120,
+            new NativeMethods.Rect { Right = width, Bottom = height }, new GdiFontFamilyResolver(), renderer,
+            viewport: new LogicalBounds(0, 0, width / scale, height / scale));
+        var bounds = new LogicalBounds(4, 4, 24, 24);
+        var left = new CapturedBorderEdge(2, new RgbaColor(20, 40, 220, 128));
+        var top = new CapturedBorderEdge(2, new RgbaColor(220, 40, 20, 128));
+        var right = new CapturedBorderEdge(2, new RgbaColor(20, 180, 40, 128));
+        var bottom = new CapturedBorderEdge(2, new RgbaColor(200, 180, 20, 128));
+        var decoration = new CapturedBoxDecoration(null, left, right, top, bottom, 8);
+
+        using (context.BeginControl(new LogicalBounds(0, 0, width / scale, height / scale)))
+            RoundedBoxPainter.DrawFrameBorder(context, bounds, decoration, scale);
+
+        uint[] pixels = surface.ReadPixels();
+        Assert.That(pixels[5 * width + 20] & 0x00ffffffu,
+            Is.EqualTo(ToPixel(new RgbColor(110, 20, 10))), "top edge");
+        Assert.That(pixels[7 * width + 20] & 0x00ffffffu,
+            Is.EqualTo(ToPixel(new RgbColor(55, 10, 5))),
+            "the half-covered straight row blends at half the edge opacity");
+        Assert.That(pixels[20 * width + 5] & 0x00ffffffu,
+            Is.EqualTo(ToPixel(new RgbColor(10, 20, 110))), "left edge");
+    }
+
+    [Test]
+    [Platform("Win")]
     public void OpacityGroupBlendsTheSavedBackdropAndClampsToTheWindowlessViewport()
     {
         const int width = 32, height = 32;
@@ -858,6 +890,70 @@ public sealed class GdiControlTextRegressionTests
         InvalidOperationException visibilityError = Assert.Throws<InvalidOperationException>(() =>
             context.DrawInlinePreparedText(invalidVisibilityLayout, [red], [], new LogicalBounds(0, 0, 1, 1)))!;
         Assert.That(visibilityError.Message, Does.Contain("invalid visibility owner slot"));
+    }
+
+    [Test]
+    [Platform("Win")]
+    public void PreparedTextRestoresNarrowClipsAndReusesInheritedControlClips()
+    {
+        const int width = 180, height = 64;
+        const uint background = 0xffffffff;
+        using var surface = new GdiTextProofSurface("Arial", 24, FontWeight.Normal, 96, width, height);
+        var resolver = new GdiFontFamilyResolver();
+        var provider = new GdiTextShapingProvider(surface.DeviceContext, resolver);
+        using var preparation = new TextPreparation(provider);
+        using var renderer = new GdiRenderSession(0);
+        using var context = new GdiDrawingContext(surface.DeviceContext, 96,
+            new NativeMethods.Rect { Right = width, Bottom = height }, resolver, renderer, provider,
+            viewport: new LogicalBounds(0, 0, width, height), textPreparation: preparation);
+        PreparedTextLayout layout = preparation.Prepare("WWWWWW", "Arial", 24, 160);
+        var controlBounds = new LogicalBounds(0, 0, width, height);
+
+        surface.FillPixels(0, 0, width, height, background);
+        using (context.BeginControl(controlBounds))
+        {
+            context.DrawPreparedText(layout, new RgbaColor(0, 0, 0, 255), new LogicalBounds(4, 4, 8, 36));
+            context.DrawPreparedText(layout, new RgbaColor(0, 0, 0, 255), new LogicalBounds(30, 4, 140, 36));
+        }
+
+        uint[] afterNarrowThenWide = surface.ReadPixels();
+        bool HasInk(int left, int right) => afterNarrowThenWide
+            .Where((_, index) => index % width >= left && index % width < right)
+            .Any(pixel => pixel != background);
+
+        Assert.That(HasInk(4, 12), Is.True, "The narrow clip must show part of the first glyph.");
+        Assert.That(HasInk(12, 30), Is.False, "The narrow text must not spill into the gap.");
+        Assert.That(HasInk(30, width), Is.True, "The wider draw must not inherit the narrow clip.");
+
+        surface.FillPixels(0, 0, width, height, background);
+        int inheritedState = NativeMethods.SaveDC(surface.DeviceContext);
+        Assert.That(inheritedState, Is.GreaterThan(0));
+        try
+        {
+            Assert.That(NativeMethods.IntersectClipRect(surface.DeviceContext, 8, 8, 72, 42), Is.Not.Zero,
+                "The proof DC must establish one real inherited clip.");
+            using (context.BeginControl(controlBounds))
+                context.DrawPreparedText(layout, new RgbaColor(0, 0, 0, 255), controlBounds);
+
+            // An excluded control must skip replay. Reading a colour from the empty palette would throw.
+            using (context.BeginControl(new LogicalBounds(90, 20, 50, 30)))
+                context.DrawInlinePreparedText(layout, [], [], new LogicalBounds(0, 0, 50, 30));
+
+            uint[] inheritedClipPixels = surface.ReadPixels();
+            int inheritedInk = Enumerable.Range(8, 34)
+                .SelectMany(y => inheritedClipPixels.Skip(y * width + 8).Take(64))
+                .Count(pixel => pixel != background);
+            Assert.That(inheritedInk, Is.GreaterThan(0),
+                "Full-bounds text remains visible through a real inherited clip.");
+            int outsideInk = inheritedClipPixels.Where((_, index) =>
+                index % width < 8 || index % width >= 72 || index / width < 8 || index / width >= 42)
+                .Count(pixel => pixel != background);
+            Assert.That(outsideInk, Is.Zero, "Reusing the inherited clip must keep ink inside its region.");
+        }
+        finally
+        {
+            Assert.That(NativeMethods.RestoreDC(surface.DeviceContext, inheritedState), Is.True);
+        }
     }
 
     [Test]

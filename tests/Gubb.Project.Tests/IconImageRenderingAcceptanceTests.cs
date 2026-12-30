@@ -137,25 +137,25 @@ public sealed class IconImageRenderingAcceptanceTests
         Assert.That(marker.Source, Is.TypeOf<SvgImage>());
         Assert.That(marker.Foreground, Is.EqualTo(authorColour));
 
-        VulkanImageDraw themedImage = Render(themedDrawing);
-        VulkanImageDraw authoredImage = Render(checkDrawing);
+        var themedImage = Render(themedDrawing);
+        var authoredImage = Render(checkDrawing);
         Assert.That(authoredImage.Bounds, Is.EqualTo(themedImage.Bounds),
             "Resetting the radius keeps the checkbox tick in the same bounds.");
-        ReadOnlySpan<byte> pixels = authoredImage.Source.RgbaPixels;
-        int centrePixel = (authoredImage.Source.Height / 2 * authoredImage.Source.Width + authoredImage.Source.Width / 2) * 4;
+        ReadOnlySpan<byte> pixels = authoredImage.Payload.Source.RgbaPixels;
+        int centrePixel = (authoredImage.Payload.Source.Height / 2 * authoredImage.Payload.Source.Width + authoredImage.Payload.Source.Width / 2) * 4;
         Assert.That(pixels[centrePixel], Is.EqualTo(authorColour.R));
         Assert.That(pixels[centrePixel + 1], Is.EqualTo(authorColour.G));
         Assert.That(pixels[centrePixel + 2], Is.EqualTo(authorColour.B));
         Assert.That(pixels[centrePixel + 3], Is.GreaterThan(0),
             "The rendered currentColor SVG uses the author's checkbox colour.");
 
-        static VulkanImageDraw Render(CheckBoxDrawing drawing)
+        static VulkanDrawPayloadView<VulkanImageDraw> Render(CheckBoxDrawing drawing)
         {
             var bounds = new LogicalBounds(0, 0, 24, 24);
             using var context = new VulkanDrawingContext(1, 0, 0, bounds, new PixelBounds(0, 0, 24, 24));
             using (context.BeginControl(bounds, bounds))
                 drawing.Draw(context, bounds.Width, bounds.Height);
-            return context.Operations.OfType<VulkanImageDraw>().Single();
+            return context.Operations.Payloads<VulkanImageDraw>().Single();
         }
     }
 
@@ -202,15 +202,15 @@ public sealed class IconImageRenderingAcceptanceTests
         using (drawing.BeginControl(control, control))
             captured.Draw(drawing, control.Width, control.Height);
 
-        VulkanImageDraw image = drawing.Operations.OfType<VulkanImageDraw>().Single();
+        var image = drawing.Operations.Payloads<VulkanImageDraw>().Single();
         Assert.That(image.Bounds.Width, Is.EqualTo(24));
         Assert.That(image.Bounds.Height, Is.EqualTo(24));
         Assert.That(image.Clip, Is.EqualTo(new PixelBounds(4, 20, 12, 12)));
-        Assert.That(image.Source.Width, Is.EqualTo(24));
-        Assert.That(image.Source.Height, Is.EqualTo(24));
-        Assert.That(image.Source.RgbaPixels.ToArray().Chunk(4).All(pixel =>
+        Assert.That(image.Payload.Source.Width, Is.EqualTo(24));
+        Assert.That(image.Payload.Source.Height, Is.EqualTo(24));
+        Assert.That(image.Payload.Source.RgbaPixels.ToArray().Chunk(4).All(pixel =>
             pixel[0] == originalColour.R && pixel[1] == originalColour.G && pixel[2] == originalColour.B && pixel[3] == 255), Is.True);
-        Assert.That(capturedIcon.Resolve(24, 24), Is.SameAs(image.Source),
+        Assert.That(capturedIcon.Resolve(24, 24), Is.SameAs(image.Payload.Source),
             "The SVG should reuse its most recent raster at the same destination size.");
 
         var current = (ButtonDrawing)button.CaptureDrawing();

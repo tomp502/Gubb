@@ -98,14 +98,19 @@ internal sealed partial class GdiDrawingContext(nint deviceContext, uint dpi, Na
             int clippedLeft = Math.Clamp(clip.Left, client.Left, client.Right), clippedTop = Math.Clamp(clip.Top, client.Top, client.Bottom);
             int clippedRight = Math.Clamp(clip.Right, client.Left, client.Right), clippedBottom = Math.Clamp(clip.Bottom, client.Top, client.Bottom);
             _activeClip = new NativeMethods.Rect { Left = clippedLeft, Top = clippedTop, Right = clippedRight, Bottom = clippedBottom };
-            if (clip.Right <= clip.Left || clip.Bottom <= clip.Top)
+            if (clippedRight <= clippedLeft || clippedBottom <= clippedTop)
             {
                 _emptyClip = true;
             }
-            else if (NativeMethods.IntersectClipRect(deviceContext, clippedLeft, clippedTop, clippedRight, clippedBottom) == 0)
+            else
             {
-                if (clippedRight <= clippedLeft || clippedBottom <= clippedTop) _emptyClip = true;
-                else throw new InvalidOperationException("IntersectClipRect failed for a control drawing scope.");
+                int region = NativeMethods.IntersectClipRect(deviceContext, clippedLeft, clippedTop, clippedRight, clippedBottom);
+                if (region == 0)
+                {
+                    throw new InvalidOperationException("IntersectClipRect failed for a control drawing scope.");
+                }
+
+                _emptyClip = region == 1;
             }
             if (roundedClip is { } contour && !_emptyClip)
             {
@@ -537,7 +542,15 @@ internal sealed partial class GdiDrawingContext(nint deviceContext, uint dpi, Na
             GdiTextPainter.Draw(deviceContext, in pixels, _dpi, options, familyResolver, fontFamilyRequestIdentity);
             return;
         }
-        DrawAlphaText(pixels, foreground.A, default, (target, _) => GdiTextPainter.Draw(target, in pixels, _dpi, options, familyResolver, fontFamilyRequestIdentity));
+
+        DrawTranslucentText(pixels, foreground.A, options, fontFamilyRequestIdentity);
+    }
+
+    private void DrawTranslucentText(NativeMethods.Rect pixels, byte alpha, GdiTextOptions options,
+        object? fontFamilyRequestIdentity)
+    {
+        DrawAlphaText(pixels, alpha, default, (target, _) =>
+            GdiTextPainter.Draw(target, in pixels, _dpi, options, familyResolver, fontFamilyRequestIdentity));
     }
 
     private NativeMethods.Rect ToLocalPixels(LogicalBounds bounds) => ToPixels(new LogicalBounds(

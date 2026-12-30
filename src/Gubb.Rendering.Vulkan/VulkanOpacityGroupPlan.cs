@@ -6,17 +6,14 @@ namespace Gubb.Rendering.Vulkan;
 internal static class VulkanOpacityGroupPlan
 {
     internal readonly record struct MemoryLayout(ulong Size, uint MemoryTypeBits, ulong[] Offsets);
-    internal readonly record struct Item(VulkanDrawOperation? Operation, Group? Group);
+    internal readonly record struct Item(int OperationIndex, Group? Group);
 
-    internal sealed class Group(VulkanDrawOperation marker, PixelBounds visibleBounds, PixelBounds sourceBounds)
+    internal sealed class Group(VulkanBlurGroupBegin? blur, float opacity,
+        PixelBounds visibleBounds, PixelBounds sourceBounds)
     {
-        internal VulkanDrawOperation Marker { get; } = marker;
-        internal VulkanBlurGroupBegin? Blur => Marker as VulkanBlurGroupBegin;
-        internal ShapeContour? ShapeClip => Marker is VulkanOpacityGroupBegin { ShapeContour: { } contour }
-            ? contour.Map(Marker.DisplayTransform.ScaleX, Marker.DisplayTransform.ScaleY,
-                Marker.DisplayTransform.TranslateX, Marker.DisplayTransform.TranslateY)
-            : null;
-        internal float Opacity => Marker is VulkanOpacityGroupBegin opacity ? opacity.Opacity : Blur!.Opacity;
+        internal VulkanBlurGroupBegin? Blur { get; } = blur;
+        internal float Opacity { get; } = opacity;
+        internal ShapeContour? ShapeClip { get; init; }
         internal PixelBounds VisibleBounds { get; } = visibleBounds;
         internal PixelBounds SourceBounds { get; } = sourceBounds;
         internal bool IsRootLevel { get; set; }
@@ -42,58 +39,64 @@ internal static class VulkanOpacityGroupPlan
     {
         var roots = new List<Item>();
         var stack = new Stack<Group>();
-        foreach (VulkanDrawOperation operation in operations)
+        for (int operationIndex = 0; operationIndex < operations.Count; operationIndex++)
         {
-            if (operation is VulkanOpacityGroupBegin or VulkanBlurGroupBegin)
+            VulkanDrawOperation operation = operations[operationIndex];
+            if (operation.Payload is VulkanOpacityGroupBegin or VulkanBlurGroupBegin)
             {
                 Group? parent = stack.TryPeek(out Group? currentParent) ? currentParent : null;
                 PixelBounds parentBounds = parent?.SourceBounds ?? viewport;
-                PixelBounds bounds = VulkanPaintResources.MapPixelBounds(operation.Bounds, operation.DisplayTransform);
+                var transform = operation.DisplayTransform;
+                PixelBounds bounds = VulkanPaintResources.MapPixelBounds(operation.Bounds, transform);
                 PixelBounds clip = VulkanPaintResources.GetProjectedClip(operation);
                 PixelBounds visibleBounds = PixelBounds.Intersect(bounds, PixelBounds.Intersect(clip, parentBounds));
-                PixelBounds sourceBounds = operation is VulkanBlurGroupBegin { SourceBounds: { } requestedSource }
-                    ? VulkanPaintResources.MapPixelBounds(requestedSource, operation.DisplayTransform)
+                var blurMarker = operation.Payload as VulkanBlurGroupBegin;
+                var opacityMarker = operation.Payload as VulkanOpacityGroupBegin;
+                PixelBounds sourceBounds = blurMarker?.SourceBounds is { } requestedSource
+                    ? VulkanPaintResources.MapPixelBounds(requestedSource, transform)
                     : visibleBounds;
                 sourceBounds = Union(sourceBounds, visibleBounds);
-                var group = new Group(operation, visibleBounds, sourceBounds);
-                group.IsRootLevel = parent is null;
+
+                float opacity = opacityMarker?.Opacity ?? blurMarker!.Opacity;
+                var group = new Group(blurMarker, opacity, visibleBounds, sourceBounds)
+                {
+                    IsRootLevel = parent is null,
+                    ShapeClip = opacityMarker?.ShapeContour?.Map(transform.ScaleX, transform.ScaleY,
+                        transform.TranslateX, transform.TranslateY)
+                };
+
                 List<Item> siblings = parent?.Items ?? roots;
-                if (operation is VulkanBlurGroupBegin blur && (blur.BackdropX > 0 || blur.BackdropY > 0))
+                if (blurMarker is { } blur && (blur.BackdropX > 0 || blur.BackdropY > 0))
                 {
                     group.BackdropItems = siblings;
                     group.BackdropPrefixCount = siblings.Count;
-                    RoundedBoxContour panel = blur.Panel.Map(blur.DisplayTransform);
+                    RoundedBoxContour panel = blur.Panel.Map(transform);
+                    group.BackdropPanel = panel;
                     PixelBounds panelBounds = new((float)panel.Bounds.X, (float)panel.Bounds.Y,
                         (float)panel.Bounds.Width, (float)panel.Bounds.Height);
                     PixelBounds backdropClip = blur.BackdropClip is { } requestedBackdropClip
-                        ? VulkanPaintResources.MapPixelBounds(requestedBackdropClip, blur.DisplayTransform)
+                        ? VulkanPaintResources.MapPixelBounds(requestedBackdropClip, transform)
                         : viewport;
                     backdropClip = PixelBounds.Intersect(backdropClip, viewport);
                     PixelBounds backdropSample = PixelBounds.Intersect(RoundOut(panelBounds),
                         PixelBounds.Intersect(RoundOut(visibleBounds), RoundOut(backdropClip)));
                     group.BackdropSampleBounds = backdropSample;
-                    foreach (VulkanHostedCallback hosted in EnumerateOperations(siblings)
-                        .OfType<VulkanHostedCallback>())
-                    {
-                        PixelBounds hostedBounds = VulkanPaintResources.MapPixelBounds(hosted.Bounds, hosted.DisplayTransform);
-                        PixelBounds hostedClip = VulkanPaintResources.GetProjectedClip(hosted);
-                        if (!PixelBounds.Intersect(hostedBounds, PixelBounds.Intersect(hostedClip, backdropSample)).IsEmpty)
-                            throw new NotSupportedException("A hosted Vulkan control intersects a backdrop blur sample region.");
-                    }
+                    if (HasHostedCallbackIntersecting(operations, siblings, backdropSample))
+                        throw new NotSupportedException("A hosted Vulkan control intersects a backdrop blur sample region.");
                 }
-                AddItem(new Item(null, group));
+                AddItem(new Item(-1, group));
                 stack.Push(group);
                 continue;
             }
-            if (operation is VulkanOpacityGroupEnd or VulkanBlurGroupEnd)
+            if (operation.Payload is VulkanOpacityGroupEnd or VulkanBlurGroupEnd)
             {
                 if (!stack.TryPop(out _))
                     throw new InvalidOperationException("The Vulkan opacity group operation stream has an unmatched end marker.");
                 continue;
             }
-            if (stack.Count != 0 && operation is VulkanHostedCallback)
+            if (stack.Count != 0 && operation.Payload is VulkanHostedCallback)
                 throw new NotSupportedException("Hosted Vulkan controls cannot be rendered inside an opacity group.");
-            AddItem(new Item(operation, null));
+            AddItem(new Item(operationIndex, null));
         }
         if (stack.Count != 0)
             throw new InvalidOperationException("The Vulkan opacity group operation stream has an unmatched begin marker.");
@@ -108,18 +111,21 @@ internal static class VulkanOpacityGroupPlan
         }
     }
 
-    private static IEnumerable<VulkanDrawOperation> EnumerateOperations(IEnumerable<Item> items)
+    private static bool HasHostedCallbackIntersecting(IReadOnlyList<VulkanDrawOperation> operations,
+        IReadOnlyList<Item> items, PixelBounds sampleBounds)
     {
-        foreach (Item item in items)
+        for (int itemIndex = 0; itemIndex < items.Count; itemIndex++)
         {
-            if (item.Group is { } group)
-            {
-                foreach (VulkanDrawOperation operation in EnumerateOperations(group.Items))
-                    yield return operation;
-            }
-            else if (item.Operation is { } operation)
-                yield return operation;
+            Item item = items[itemIndex];
+            if (item.Group is not null) continue;
+            VulkanDrawOperation operation = operations[item.OperationIndex];
+            if (operation.Payload is not VulkanHostedCallback) continue;
+            PixelBounds hostedBounds = VulkanPaintResources.MapPixelBounds(operation.Bounds, operation.DisplayTransform);
+            PixelBounds hostedClip = VulkanPaintResources.GetProjectedClip(operation);
+            if (!PixelBounds.Intersect(hostedBounds, PixelBounds.Intersect(hostedClip, sampleBounds)).IsEmpty)
+                return true;
         }
+        return false;
     }
 
     private static PixelBounds RoundOut(PixelBounds bounds)

@@ -2301,7 +2301,7 @@ public sealed class PlaygroundHostedSampleAcceptanceTests
 
                 CustomDrawImage[] RatingImages() => ((CustomControlDrawing)(capture.ControlFor(rating).Drawing
                     ?? throw new AssertionException($"{backend} Rating has no captured custom drawing.")))
-                    .Commands.OfType<CustomDrawImage>().ToArray();
+                    .Commands.ToArray().OfType<CustomDrawImage>().ToArray();
 
                 (double X, double Y) RatingStarPoint(int index)
                 {
@@ -2577,7 +2577,7 @@ public sealed class PlaygroundHostedSampleAcceptanceTests
                     .Single(label => label.Id == "gallery-rating-value");
                 CustomDrawImage[] StarImages() => ((CustomControlDrawing)(capture.ControlFor(rating).Drawing
                     ?? throw new AssertionException($"{backend} Rating has no captured custom drawing.")))
-                    .Commands.OfType<CustomDrawImage>().ToArray();
+                    .Commands.ToArray().OfType<CustomDrawImage>().ToArray();
                 (double X, double Y) StarPoint(int index)
                 {
                     CustomDrawImage image = StarImages()[index];

@@ -92,7 +92,6 @@ internal sealed unsafe partial class VulkanPaintResources
                         group.BackdropXTarget = CreateBlurTarget(target.Bounds, target.Extent, format);
                     if (blur.BackdropY > 0)
                         group.BackdropYTarget = CreateBlurTarget(target.Bounds, target.Extent, format);
-                    group.BackdropPanel = blur.Panel.Map(blur.DisplayTransform);
                 }
             }
 

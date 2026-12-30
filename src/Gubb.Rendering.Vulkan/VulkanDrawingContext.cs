@@ -18,59 +18,92 @@ internal readonly record struct PixelBounds(float X, float Y, float Width, float
     }
 }
 
-internal abstract record VulkanDrawOperation(PixelBounds Bounds, PixelBounds Clip)
+internal enum VulkanDrawKind
 {
-    internal VulkanReplayTransform? ReplayTransform { get; init; }
+    Fill,
+    PreparedText,
+    Payload
+}
+
+internal readonly record struct VulkanDrawOperation
+{
+    private VulkanDrawOperation(PixelBounds bounds, PixelBounds clip,
+        VulkanRoundedClip? roundedClipReference, VulkanReplayTransform? replayTransform)
+    {
+        Bounds = bounds;
+        Clip = clip;
+        RoundedClipReference = roundedClipReference;
+        ReplayTransform = replayTransform;
+    }
+
+    internal VulkanDrawKind Kind => Payload is not null
+        ? VulkanDrawKind.Payload
+        : PreparedLayout is not null ? VulkanDrawKind.PreparedText : VulkanDrawKind.Fill;
+    internal PixelBounds Bounds { get; }
+    internal PixelBounds Clip { get; }
+    internal RgbaColor Colour { get; private init; }
+    internal PreparedTextLayout? PreparedLayout { get; private init; }
+    internal float Scale { get; private init; }
+    internal TextAlignment Alignment { get; private init; }
+    internal VulkanDrawPayload? Payload { get; private init; }
+    internal VulkanReplayTransform? ReplayTransform { get; private init; }
+    internal VulkanRoundedClip? RoundedClipReference { get; private init; }
     internal DisplayTransform DisplayTransform =>
         ReplayTransform?.DisplayTransform ?? Gubb.Controls.DisplayTransform.Identity;
     internal PixelBounds? ProjectedClip => ReplayTransform?.ProjectedClip;
-    internal VulkanRoundedClip? RoundedClipReference { get; init; }
     internal RoundedBoxContour? RoundedClip => RoundedClipReference?.Value;
     internal IReadOnlyList<LogicalBounds>? RoundedClipBands => RoundedClipReference?.Bands;
+
+    internal static VulkanDrawOperation Fill(PixelBounds bounds, PixelBounds clip, RgbaColor colour,
+        VulkanRoundedClip? roundedClipReference = null, VulkanReplayTransform? replayTransform = null) =>
+        new(bounds, clip, roundedClipReference, replayTransform) { Colour = colour };
+
+    internal static VulkanDrawOperation PreparedText(PixelBounds bounds, PixelBounds clip, PreparedTextLayout layout,
+        float scale, RgbaColor colour, TextAlignment alignment = TextAlignment.Left,
+        VulkanRoundedClip? roundedClipReference = null, VulkanReplayTransform? replayTransform = null) =>
+        new(bounds, clip, roundedClipReference, replayTransform)
+        {
+            PreparedLayout = layout,
+            Scale = scale,
+            Colour = colour,
+            Alignment = alignment
+        };
+
+    internal static VulkanDrawOperation WithPayload(PixelBounds bounds, PixelBounds clip, VulkanDrawPayload payload,
+        VulkanRoundedClip? roundedClipReference = null, VulkanReplayTransform? replayTransform = null) =>
+        new(bounds, clip, roundedClipReference, replayTransform)
+        {
+            Payload = payload ?? throw new ArgumentNullException(nameof(payload))
+        };
 }
+
+internal abstract record VulkanDrawPayload;
 internal sealed record VulkanReplayTransform(DisplayTransform DisplayTransform, PixelBounds? ProjectedClip);
 internal sealed record VulkanRoundedClip(RoundedBoxContour? Value, IReadOnlyList<LogicalBounds>? Bands = null);
-internal sealed record VulkanFill(PixelBounds Bounds, PixelBounds Clip, float R, float G, float B, float A = 1)
-    : VulkanDrawOperation(Bounds, Clip);
-internal sealed record VulkanImageDraw(PixelBounds Bounds, PixelBounds Clip, DecodedRasterImage Source)
-    : VulkanDrawOperation(Bounds, Clip);
-internal sealed record VulkanRoundedBox(PixelBounds Bounds, PixelBounds Clip, float Radius,
-    RgbaColor? Background, float BorderWidth, RgbColor? BorderColour, RgbColor? BottomBorderColour) : VulkanDrawOperation(Bounds, Clip);
-internal sealed record VulkanText(PixelBounds Bounds, PixelBounds Clip, string Text, float FontSize, RgbaColor Colour,
+internal sealed record VulkanImageDraw(DecodedRasterImage Source) : VulkanDrawPayload;
+internal sealed record VulkanRoundedBox(float Radius, RgbaColor? Background, float BorderWidth,
+    RgbColor? BorderColour, RgbColor? BottomBorderColour) : VulkanDrawPayload;
+internal sealed record VulkanText(string Text, float FontSize, RgbaColor Colour,
     string? FontFamily = null, TextAlignment Alignment = TextAlignment.Left, FontWeight Weight = default,
-    bool VerticalCenter = false, bool Italic = false, TextSpacing Spacing = default)
-    : VulkanDrawOperation(Bounds, Clip);
-internal sealed record VulkanPreparedText(PixelBounds Bounds, PixelBounds Clip, PreparedTextLayout Layout,
-    float Scale, RgbaColor Colour, TextAlignment Alignment = TextAlignment.Left) : VulkanDrawOperation(Bounds, Clip);
-internal sealed record VulkanPreparedInlineText(PixelBounds Bounds, PixelBounds Clip, PreparedTextLayout Layout,
-    float Scale, IReadOnlyList<RgbaColor> Palette, IReadOnlyList<bool> VisibleOwners) : VulkanDrawOperation(Bounds, Clip);
-internal sealed record VulkanEditableLine(PixelBounds Bounds, PixelBounds Clip, string Text, float FontSize,
+    bool VerticalCenter = false, bool Italic = false, TextSpacing Spacing = default) : VulkanDrawPayload;
+internal sealed record VulkanPreparedInlineText(PreparedTextLayout Layout,
+    float Scale, IReadOnlyList<RgbaColor> Palette, IReadOnlyList<bool> VisibleOwners) : VulkanDrawPayload;
+internal sealed record VulkanEditableLine(string Text, float FontSize,
     RgbaColor Colour, bool ShowCaret, string? FontFamily = null, FontWeight Weight = default,
-    RgbaColor? CaretColour = null, float CaretWidth = 1, TextSpacing Spacing = default)
-    : VulkanDrawOperation(Bounds, Clip);
-internal sealed record VulkanTextEditor(PixelBounds Bounds, PixelBounds Clip, TextEditorGeometry Geometry,
+    RgbaColor? CaretColour = null, float CaretWidth = 1, TextSpacing Spacing = default) : VulkanDrawPayload;
+internal sealed record VulkanTextEditor(TextEditorGeometry Geometry,
     int Anchor, int Caret, double ScrollX, double ScrollY, RgbaColor Colour, RgbColor SelectionBackground, bool ShowCaret,
     float Scale, TextEditorHighlightingSnapshot? HighlightingSnapshot = null, int CaretVisualLine = -1,
-    RgbColor? SelectedForeground = null, RgbaColor? CaretColour = null, float CaretWidth = 1)
-    : VulkanDrawOperation(Bounds, Clip);
-internal sealed record VulkanHostedCallback(PixelBounds Bounds, PixelBounds Clip, HostedVulkanRegistration Registration, double Scale)
-    : VulkanDrawOperation(Bounds, Clip);
-internal sealed record VulkanCanvasCallback(PixelBounds Bounds, PixelBounds Clip, VulkanCanvasRegistration Registration)
-    : VulkanDrawOperation(Bounds, Clip);
-internal sealed record VulkanOpacityGroupBegin(PixelBounds Bounds, PixelBounds Clip, float Opacity,
-    ShapeContour? ShapeContour = null)
-    : VulkanDrawOperation(Bounds, Clip);
-internal sealed record VulkanOpacityGroupEnd(PixelBounds Bounds, PixelBounds Clip)
-    : VulkanDrawOperation(Bounds, Clip);
-internal sealed record VulkanBlurGroupBegin(PixelBounds Bounds, PixelBounds Clip, BlurGroup Group,
-    RoundedBoxContour Panel, float FilterX, float FilterY, float BackdropX, float BackdropY, float Opacity)
-    : VulkanDrawOperation(Bounds, Clip)
-{
-    internal PixelBounds? SourceBounds { get; init; }
-    internal PixelBounds? BackdropClip { get; init; }
-}
-internal sealed record VulkanBlurGroupEnd(PixelBounds Bounds, PixelBounds Clip)
-    : VulkanDrawOperation(Bounds, Clip);
+    RgbColor? SelectedForeground = null, RgbaColor? CaretColour = null, float CaretWidth = 1) : VulkanDrawPayload;
+internal sealed record VulkanHostedCallback(HostedVulkanRegistration Registration, double Scale) : VulkanDrawPayload;
+internal sealed record VulkanCanvasCallback(VulkanCanvasRegistration Registration) : VulkanDrawPayload;
+internal sealed record VulkanOpacityGroupBegin(float Opacity, ShapeContour? ShapeContour = null) : VulkanDrawPayload;
+internal sealed record VulkanOpacityGroupEnd : VulkanDrawPayload;
+internal sealed record VulkanBlurGroupBegin(BlurGroup Group, RoundedBoxContour Panel,
+    float FilterX, float FilterY, float BackdropX, float BackdropY, float Opacity,
+    PixelBounds? SourceBounds = null, PixelBounds? BackdropClip = null) : VulkanDrawPayload;
+internal sealed record VulkanBlurGroupEnd : VulkanDrawPayload;
+
 // A paint-local adapter. Recorded values outlive the context; native state never enters it.
 internal sealed class VulkanDrawingContext : IControlDrawingContext, IDisposable
 {
@@ -89,6 +122,7 @@ internal sealed class VulkanDrawingContext : IControlDrawingContext, IDisposable
     private VulkanReplayTransform? _replayTransform;
     private PixelBounds _clip;
     private bool _insideControl, _disposed;
+    private Scope? _controlScope;
 
     internal VulkanDrawingContext(double scale, double offsetX, double offsetY, LogicalBounds viewport, PixelBounds? parentClip = null)
         : this(scale, offsetX, offsetY, viewport, parentClip, [])
@@ -109,6 +143,13 @@ internal sealed class VulkanDrawingContext : IControlDrawingContext, IDisposable
     }
 
     internal IReadOnlyList<VulkanDrawOperation> Operations => _readOnlyOperations ??= _operations.AsReadOnly();
+
+    internal bool Matches(double scale, double offsetX, double offsetY, LogicalBounds viewport)
+    {
+        VerifyAccess();
+        return _publicScale == scale && _offsetX == offsetX && _offsetY == offsetY &&
+            _logicalViewport == viewport;
+    }
 
     internal VulkanDrawingContext CreateSibling(double offsetX, double offsetY, LogicalBounds viewport,
         PixelBounds? parentClip = null)
@@ -145,13 +186,18 @@ internal sealed class VulkanDrawingContext : IControlDrawingContext, IDisposable
     {
         VerifyAccess();
         if (_insideControl) throw new InvalidOperationException("This proof has one flat drawing scope per control.");
-        _insideControl = true;
-        _origin = bounds;
-        _clip = PixelBounds.Intersect(_viewport, PixelBounds.Intersect(ToPixels(bounds), ToPixels(clip)));
-        _roundedClip = roundedClip is { } contour
+        PixelBounds controlClip = PixelBounds.Intersect(_viewport,
+            PixelBounds.Intersect(ToPixels(bounds), ToPixels(clip)));
+        VulkanRoundedClip? controlRoundedClip = roundedClip is { } contour
             ? new VulkanRoundedClip(ToPixelContour(contour, bounds))
             : null;
-        return new Scope(this);
+        Scope scope = _controlScope ??= new Scope(this);
+
+        _origin = bounds;
+        _clip = controlClip;
+        _roundedClip = controlRoundedClip;
+        _insideControl = true;
+        return scope;
     }
 
     public IDisposable BeginRoundedClip(RoundedBoxContour roundedClip)
@@ -174,8 +220,7 @@ internal sealed class VulkanDrawingContext : IControlDrawingContext, IDisposable
         PixelBounds area = ToLocalPixels(bounds);
         PixelBounds visible = PixelBounds.Intersect(area, _clip);
         if (!area.IsEmpty && !_clip.IsEmpty && !visible.IsEmpty)
-            Record(new VulkanFill(area, _clip, colour.R / 255f, colour.G / 255f, colour.B / 255f, colour.A / 255f)
-                { RoundedClipReference = _roundedClip, ReplayTransform = _replayTransform });
+            _operations.Add(VulkanDrawOperation.Fill(area, _clip, colour, _roundedClip, _replayTransform));
     }
 
     public void DrawImage(DecodedRasterImage source, LogicalBounds bounds)
@@ -185,7 +230,7 @@ internal sealed class VulkanDrawingContext : IControlDrawingContext, IDisposable
         PixelBounds area = ToLocalPixels(bounds);
         PixelBounds clip = PixelBounds.Intersect(_clip, area);
         if (!area.IsEmpty && !clip.IsEmpty)
-            Record(new VulkanImageDraw(area, clip, source) { RoundedClipReference = _roundedClip, ReplayTransform = _replayTransform });
+            RecordPayload(area, clip, new VulkanImageDraw(source));
     }
 
     public void DrawImage(CapturedIcon source, LogicalBounds bounds)
@@ -197,8 +242,8 @@ internal sealed class VulkanDrawingContext : IControlDrawingContext, IDisposable
         {
             double width = Math.Ceiling(area.Width), height = Math.Ceiling(area.Height);
             if (width <= int.MaxValue && height <= int.MaxValue)
-                Record(new VulkanImageDraw(area, clip, source.Resolve(Math.Max(1, (int)width), Math.Max(1, (int)height)))
-                    { RoundedClipReference = _roundedClip, ReplayTransform = _replayTransform });
+                RecordPayload(area, clip,
+                    new VulkanImageDraw(source.Resolve(Math.Max(1, (int)width), Math.Max(1, (int)height))));
         }
     }
 
@@ -209,9 +254,9 @@ internal sealed class VulkanDrawingContext : IControlDrawingContext, IDisposable
         PixelBounds area = ToLocalPixels(bounds);
         PixelBounds visible = PixelBounds.Intersect(area, _clip);
         if (!area.IsEmpty && !_clip.IsEmpty && !visible.IsEmpty)
-            Record(new VulkanRoundedBox(area, _clip, (float)(radius * _scale), background,
-                (float)(borderWidth * _scale), borderColour, bottomBorderColour)
-                { RoundedClipReference = _roundedClip, ReplayTransform = _replayTransform });
+            RecordPayload(area, _clip,
+                new VulkanRoundedBox((float)(radius * _scale), background, (float)(borderWidth * _scale),
+                    borderColour, bottomBorderColour));
     }
 
     public void DrawText(string text, string? fontFamily, double fontSize, RgbaColor foreground, LogicalBounds bounds,
@@ -238,9 +283,9 @@ internal sealed class VulkanDrawingContext : IControlDrawingContext, IDisposable
         {
             TextSpacing physicalSpacing = new(spacing.LineHeight is { } lineHeight ? lineHeight * _scale : null,
                 spacing.LetterSpacing * _scale);
-            Record(new VulkanText(area, clip, text, checked((float)(fontSize * _scale)), foreground, fontFamily,
-                alignment, fontWeight, verticalCenter, italic, physicalSpacing)
-                { RoundedClipReference = _roundedClip, ReplayTransform = _replayTransform });
+            RecordPayload(area, clip,
+                new VulkanText(text, checked((float)(fontSize * _scale)), foreground, fontFamily,
+                    alignment, fontWeight, verticalCenter, italic, physicalSpacing));
         }
     }
 
@@ -251,8 +296,8 @@ internal sealed class VulkanDrawingContext : IControlDrawingContext, IDisposable
         PixelBounds area = ToLocalPixels(bounds);
         PixelBounds clip = PixelBounds.Intersect(_clip, area);
         if (layout.Lines.Count != 0 && !clip.IsEmpty)
-            Record(new VulkanPreparedText(area, clip, layout, _scale, foreground, alignment)
-                { RoundedClipReference = _roundedClip, ReplayTransform = _replayTransform });
+            _operations.Add(VulkanDrawOperation.PreparedText(area, clip, layout, _scale, foreground, alignment,
+                _roundedClip, _replayTransform));
     }
 
     public void DrawInlinePreparedText(PreparedTextLayout layout, IReadOnlyList<RgbaColor> palette,
@@ -265,8 +310,7 @@ internal sealed class VulkanDrawingContext : IControlDrawingContext, IDisposable
         PixelBounds area = ToLocalPixels(bounds);
         PixelBounds clip = PixelBounds.Intersect(_clip, area);
         if (layout.Lines.Count != 0 && !clip.IsEmpty)
-            Record(new VulkanPreparedInlineText(area, clip, layout, _scale, palette, visibleOwners)
-                { RoundedClipReference = _roundedClip, ReplayTransform = _replayTransform });
+            RecordPayload(area, clip, new VulkanPreparedInlineText(layout, _scale, palette, visibleOwners));
     }
 
     public void DrawEditableTextLine(string text, double fontSize, RgbaColor foreground, LogicalBounds bounds,
@@ -284,10 +328,10 @@ internal sealed class VulkanDrawingContext : IControlDrawingContext, IDisposable
         {
             TextSpacing physicalSpacing = new(spacing.LineHeight is { } lineHeight ? lineHeight * _scale : null,
                 spacing.LetterSpacing * _scale);
-            Record(new VulkanEditableLine(area, clip, text, checked((float)(fontSize * _scale)), foreground,
-                showCaret, fontFamily, fontWeight, caretColour,
-                checked((float)(Math.Min(caretWidth, Math.Max(0, bounds.Width)) * _scale)), physicalSpacing)
-                { RoundedClipReference = _roundedClip, ReplayTransform = _replayTransform });
+            RecordPayload(area, clip,
+                new VulkanEditableLine(text, checked((float)(fontSize * _scale)), foreground,
+                    showCaret, fontFamily, fontWeight, caretColour,
+                    checked((float)(Math.Min(caretWidth, Math.Max(0, bounds.Width)) * _scale)), physicalSpacing));
         }
     }
 
@@ -301,21 +345,10 @@ internal sealed class VulkanDrawingContext : IControlDrawingContext, IDisposable
         PixelBounds area = ToLocalPixels(bounds);
         PixelBounds clip = PixelBounds.Intersect(_clip, area);
         if (!clip.IsEmpty)
-            Record(new VulkanTextEditor(area, clip, geometry, anchor, caret, scrollX, scrollY, foreground, selectionBackground,
-                hasFocus, _scale, highlightingSnapshot, caretVisualLine, selectedForeground, caretColour,
-                checked((float)(Math.Min(caretWidth, Math.Max(0, bounds.Width)) * _scale)))
-                { RoundedClipReference = _roundedClip, ReplayTransform = _replayTransform });
-    }
-
-    internal void AddRectangles(ReadOnlySpan<VulkanRectangle> rectangles)
-    {
-        VerifyAccess();
-        foreach (var rectangle in rectangles)
-        {
-            var area = new PixelBounds(rectangle.X, rectangle.Y, rectangle.Width, rectangle.Height);
-            if (!area.IsEmpty) Record(new VulkanFill(area, area, rectangle.R, rectangle.G, rectangle.B, rectangle.A)
-                { RoundedClipReference = _roundedClip, ReplayTransform = _replayTransform });
-        }
+            RecordPayload(area, clip,
+                new VulkanTextEditor(geometry, anchor, caret, scrollX, scrollY, foreground, selectionBackground,
+                    hasFocus, _scale, highlightingSnapshot, caretVisualLine, selectedForeground, caretColour,
+                    checked((float)(Math.Min(caretWidth, Math.Max(0, bounds.Width)) * _scale))));
     }
 
     internal void AddHostedCallback(HostedVulkanRegistration registration)
@@ -324,24 +357,15 @@ internal sealed class VulkanDrawingContext : IControlDrawingContext, IDisposable
         ArgumentNullException.ThrowIfNull(registration);
         if (_displayTransform.ScaleX < 0 || _displayTransform.ScaleY < 0)
             throw new NotSupportedException("Hosted Vulkan controls cannot be reflected by a display transform.");
-        if (!_clip.IsEmpty) Record(new VulkanHostedCallback(ToPixels(_origin), _clip, registration, _publicScale)
-            { RoundedClipReference = _roundedClip, ReplayTransform = _replayTransform });
+        if (!_clip.IsEmpty)
+            RecordPayload(ToPixels(_origin), _clip, new VulkanHostedCallback(registration, _publicScale));
     }
 
     internal void AddCanvas(VulkanCanvasRegistration registration)
     {
         VerifyDrawing();
         ArgumentNullException.ThrowIfNull(registration);
-        Record(new VulkanCanvasCallback(ToPixels(_origin), _clip, registration)
-            { RoundedClipReference = _roundedClip, ReplayTransform = _replayTransform });
-    }
-
-    internal void Append(VulkanDrawingContext other)
-    {
-        VerifyAccess();
-        ArgumentNullException.ThrowIfNull(other);
-        if (ReferenceEquals(this, other)) throw new ArgumentException("Cannot append a drawing context to itself.", nameof(other));
-        _operations.AddRange(other._operations);
+        RecordPayload(ToPixels(_origin), _clip, new VulkanCanvasCallback(registration));
     }
 
     public void DrawOpacityGroup(LogicalBounds bounds, double opacity, Action replay)
@@ -381,16 +405,16 @@ internal sealed class VulkanDrawingContext : IControlDrawingContext, IDisposable
 
         ShapeContour? pixelContour = contour?.Map(_publicScale, _publicScale,
             _offsetX * _publicScale, _offsetY * _publicScale);
-        var marker = new VulkanOpacityGroupBegin(area, area, opacity, pixelContour)
-            { ReplayTransform = _replayTransform };
-        Record(marker);
+        var marker = new VulkanOpacityGroupBegin(opacity, pixelContour);
+        _operations.Add(VulkanDrawOperation.WithPayload(area, area, marker, replayTransform: _replayTransform));
         try
         {
             replay();
         }
         finally
         {
-            Record(new VulkanOpacityGroupEnd(area, area) { ReplayTransform = _replayTransform });
+            _operations.Add(VulkanDrawOperation.WithPayload(area, area, new VulkanOpacityGroupEnd(),
+                replayTransform: _replayTransform));
         }
     }
 
@@ -431,18 +455,13 @@ internal sealed class VulkanDrawingContext : IControlDrawingContext, IDisposable
         PixelBounds? backdropClip = group.BackdropClip is { } requestedBackdropClip
             ? ToPixels(requestedBackdropClip)
             : null;
-        var marker = new VulkanBlurGroupBegin(area, clip, group, panel,
+        var marker = new VulkanBlurGroupBegin(group, panel,
             ToShaderSigma(group.FilterX), ToShaderSigma(group.FilterY),
             ToShaderSigma(group.BackdropX), ToShaderSigma(group.BackdropY),
-            checked((float)group.Opacity))
-        {
-            ReplayTransform = _replayTransform,
-            SourceBounds = sourceBounds,
-            BackdropClip = backdropClip
-        };
+            checked((float)group.Opacity), sourceBounds, backdropClip);
         PixelBounds previousViewport = _viewport;
         LogicalBounds previousLogicalViewport = _logicalViewport;
-        Record(marker);
+        _operations.Add(VulkanDrawOperation.WithPayload(area, clip, marker, replayTransform: _replayTransform));
         try
         {
             _viewport = sourceBounds is { } requestedViewport
@@ -457,7 +476,8 @@ internal sealed class VulkanDrawingContext : IControlDrawingContext, IDisposable
         {
             _viewport = previousViewport;
             _logicalViewport = previousLogicalViewport;
-            Record(new VulkanBlurGroupEnd(area, clip) { ReplayTransform = _replayTransform });
+            _operations.Add(VulkanDrawOperation.WithPayload(area, clip, new VulkanBlurGroupEnd(),
+                replayTransform: _replayTransform));
         }
     }
 
@@ -507,15 +527,23 @@ internal sealed class VulkanDrawingContext : IControlDrawingContext, IDisposable
             projectedHostClip = PixelBounds.Intersect(projectedHostClip, parentProjectedClip);
         DisplayTransform displayTransform = _displayTransform.Compose(transform);
         using var nested = new VulkanDrawingContext(_publicScale, _offsetX + _origin.X, _offsetY + _origin.Y,
-            sourceInk, clipPixels)
+            sourceInk, clipPixels, _operations)
         {
             _transformOffsetX = this._transformOffsetX,
             _transformOffsetY = this._transformOffsetY,
             _displayTransform = displayTransform
         };
         nested.SetReplayTransform(projectedHostClip);
-        replay(nested);
-        Append(nested);
+        int operationStart = _operations.Count;
+        try
+        {
+            replay(nested);
+        }
+        catch
+        {
+            _operations.RemoveRange(operationStart, _operations.Count - operationStart);
+            throw;
+        }
     }
 
     public void DrawPreviewFrame(ICapturedDrawingFrame frame, double width, double height)
@@ -527,13 +555,21 @@ internal sealed class VulkanDrawingContext : IControlDrawingContext, IDisposable
             _displayTransform.TranslateX + (_displayTransform.ScaleX - 1) * _origin.X,
             _displayTransform.TranslateY + (_displayTransform.ScaleY - 1) * _origin.Y);
         using var nested = new VulkanDrawingContext(_publicScale, _offsetX + _origin.X, _offsetY + _origin.Y,
-            viewport, _clip)
+            viewport, _clip, _operations)
         {
             _displayTransform = displayTransform
         };
         nested.SetReplayTransform(_replayTransform?.ProjectedClip);
-        frame.Draw(nested, viewport);
-        Append(nested);
+        int operationStart = _operations.Count;
+        try
+        {
+            frame.Draw(nested, viewport);
+        }
+        catch
+        {
+            _operations.RemoveRange(operationStart, _operations.Count - operationStart);
+            throw;
+        }
     }
 
     private PixelBounds ToLocalPixels(LogicalBounds bounds) => ToPixels(new LogicalBounds(
@@ -582,9 +618,9 @@ internal sealed class VulkanDrawingContext : IControlDrawingContext, IDisposable
             offsetY * (1 - displayTransform.ScaleY) + displayTransform.TranslateY * _publicScale);
     }
 
-    private void Record(VulkanDrawOperation operation)
+    private void RecordPayload(PixelBounds bounds, PixelBounds clip, VulkanDrawPayload payload)
     {
-        _operations.Add(operation);
+        _operations.Add(VulkanDrawOperation.WithPayload(bounds, clip, payload, _roundedClip, _replayTransform));
     }
 
     private float Edge(double value) => (float)DrawingPixelEdge.Round(value, _publicScale);

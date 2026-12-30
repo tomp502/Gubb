@@ -1,6 +1,7 @@
 using Gubb.Assets;
 using Gubb.Compilation;
 using Gubb.Controls;
+using Gubb.Drawing;
 using Gubb.Html;
 using Gubb.Hosting;
 using Gubb.Layout;
@@ -29,24 +30,24 @@ public sealed class FrameChromeManagedConformanceTests
 
         UiFrameDrawing.DrawFinalFrameBorder(drawing, geometry, geometry.Frame!);
 
-        VulkanRoundedBox borderDraw = drawing.Operations.OfType<VulkanRoundedBox>().Single();
+        var borderDraw = drawing.Operations.Payloads<VulkanRoundedBox>().Single();
         var rgb = new RgbColor(colour.R, colour.G, colour.B);
-        Assert.That(borderDraw.Background, Is.Null, "The frame border must not add a fill.");
-        Assert.That(borderDraw.BorderColour, Is.EqualTo(rgb));
-        Assert.That(borderDraw.BottomBorderColour, Is.EqualTo(rgb));
+        Assert.That(borderDraw.Payload.Background, Is.Null, "The frame border must not add a fill.");
+        Assert.That(borderDraw.Payload.BorderColour, Is.EqualTo(rgb));
+        Assert.That(borderDraw.Payload.BottomBorderColour, Is.EqualTo(rgb));
         Assert.That(borderDraw.Bounds, Is.EqualTo(new PixelBounds(0, 0, 100, 75)));
-        Assert.That(borderDraw.Radius, Is.EqualTo(8 * scale).Within(.001));
-        Assert.That(borderDraw.BorderWidth, Is.EqualTo(border * scale).Within(.001));
-        Assert.That(drawing.Operations.OfType<VulkanFill>(), Is.Empty,
+        Assert.That(borderDraw.Payload.Radius, Is.EqualTo(8 * scale).Within(.001));
+        Assert.That(borderDraw.Payload.BorderWidth, Is.EqualTo(border * scale).Within(.001));
+        Assert.That(drawing.Operations.Fills(), Is.Empty,
             "The rounded border operation must replace the CPU border strips and curves.");
 
         UiFrameSnapshot squareFrame = geometry.Frame! with { NativeCornerRadius = 0 };
         using var squareDrawing = new VulkanDrawingContext(scale, 0, 0, new LogicalBounds(0, 0, width, height));
         UiFrameDrawing.DrawFinalFrameBorder(squareDrawing, geometry, squareFrame);
 
-        Assert.That(squareDrawing.Operations.OfType<VulkanRoundedBox>(), Is.Empty,
+        Assert.That(squareDrawing.Operations.Payloads<VulkanRoundedBox>(), Is.Empty,
             "A host-selected square corner must not draw the palette's rounded border.");
-        Assert.That(squareDrawing.Operations.OfType<VulkanFill>(), Is.Not.Empty,
+        Assert.That(squareDrawing.Operations.Fills(), Is.Not.Empty,
             "Square corners should keep the ordinary frame border drawing path.");
         Assert.That(geometry.Frame!.CornerRadius, Is.EqualTo(8),
             "Applying a square host override must leave the original rounded frame capture unchanged.");
@@ -77,10 +78,34 @@ public sealed class FrameChromeManagedConformanceTests
 
             UiFrameDrawing.DrawFinalFrameBorder(drawing, geometry, geometry.Frame!);
 
-            Assert.That(drawing.Operations.OfType<VulkanRoundedBox>(), Is.Empty);
-            Assert.That(drawing.Operations.OfType<VulkanFill>(), Is.Not.Empty,
+            Assert.That(drawing.Operations.Payloads<VulkanRoundedBox>(), Is.Empty);
+            Assert.That(drawing.Operations.Fills(), Is.Not.Empty,
                 "Unsupported edges should still draw through the existing border path.");
         }
+    }
+
+    [Test]
+    public void Translucent_rounded_frame_border_emits_a_partial_straight_row_as_one_run()
+    {
+        const double scale = 1.25;
+        const double width = 120;
+        const double height = 48;
+        var colour = new RgbaColor(23, 61, 97, 128);
+        var edge = new CapturedBorderEdge(2, colour);
+        var decoration = new CapturedBoxDecoration(null, edge, edge, edge, edge, 10);
+        var bounds = new LogicalBounds(0, 0, width, height);
+        using var drawing = new VulkanDrawingContext(scale, 0, 0, bounds);
+
+        using (drawing.BeginControl(bounds))
+            RoundedBoxPainter.DrawFrameBorder(drawing, bounds, decoration, scale);
+
+        // The 2.5 pixel stroke covers half of row 2. Its straight section runs from 12.5 to 137.5.
+        var straightRow = drawing.Operations.Fills()
+            .Where(fill => fill.Bounds.Y == 2 && fill.Bounds.Height == 1)
+            .Where(fill => fill.Bounds.X < 137 && fill.Bounds.X + fill.Bounds.Width > 13);
+        var run = straightRow.Single();
+        Assert.That(run.Bounds.X, Is.LessThanOrEqualTo(13));
+        Assert.That(run.Bounds.X + run.Bounds.Width, Is.GreaterThanOrEqualTo(137));
     }
 
     [Test]
@@ -149,7 +174,7 @@ public sealed class FrameChromeManagedConformanceTests
             .Select(button => UiFrameChromeLayout.ButtonBounds(button, width, border, titleHeight, CaptionLayout.Ordinary))
             .ToArray();
         RgbaColor[] glyphs = [palette.Minimise.Glyph, palette.Maximise.Glyph, palette.Close.Glyph];
-        VulkanRoundedBox[] faces = drawing.Operations.OfType<VulkanRoundedBox>().ToArray();
+        VulkanDrawPayloadView<VulkanRoundedBox>[] faces = drawing.Operations.Payloads<VulkanRoundedBox>().ToArray();
         Assert.That(faces, Has.Length.EqualTo(3), "Each XP caption slot should have a separate rounded face.");
         for (int i = 0; i < slots.Length; i++)
         {
@@ -165,19 +190,19 @@ public sealed class FrameChromeManagedConformanceTests
             Assert.That(face.Right, Is.LessThan(slot.Right), "The face should leave a visible right gap in its hit slot.");
             Assert.That(face.Bottom, Is.LessThan(slot.Bottom), "The face should leave a visible bottom gap in its hit slot.");
             Assert.That(Math.Abs(face.Width - face.Height), Is.LessThanOrEqualTo(1), "The XP face should remain compact and near-square.");
-            Assert.That(faces[i].Radius, Is.GreaterThan(0), "The XP face should retain its softened corners.");
+            Assert.That(faces[i].Payload.Radius, Is.GreaterThan(0), "The XP face should retain its softened corners.");
             FrameThemePartPalette band = palette.CaptionBand!.Value;
             double availableTop = (palette.Border?.Top?.Width ?? 0) + (band.Border?.Top?.Width ?? 0) + Math.Max(band.PaddingTop, 1);
             double availableBottom = titleHeight - (band.Border?.Bottom?.Width ?? 0) - Math.Max(band.PaddingBottom, 1);
             Assert.That(face.Y - availableTop, Is.EqualTo(availableBottom - face.Bottom).Within(.1),
                 "The face should be centred within the painted caption band while preserving equal colour gaps.");
-            VulkanImageDraw artwork = ImagesWithin(drawing, slot).Single();
+            VulkanDrawPayloadView<VulkanImageDraw> artwork = ImagesWithin(drawing, slot).Single();
             CapturedIcon expectedArtwork = new[]
                 { palette.Minimise.GlyphImage!.Value, palette.Maximise.GlyphImage!.Value, palette.Close.GlyphImage!.Value }[i];
             AssertArtwork(artwork, expectedArtwork, glyphs[i]);
         }
 
-        VulkanImageDraw[] buttonArtwork = slots.Select(slot => ImagesWithin(drawing, slot).Single()).ToArray();
+        VulkanDrawPayloadView<VulkanImageDraw>[] buttonArtwork = slots.Select(slot => ImagesWithin(drawing, slot).Single()).ToArray();
         Assert.That(AlphaMask(buttonArtwork[0]), Is.Not.EqualTo(AlphaMask(buttonArtwork[1])),
             "Minimise and Maximise must retain distinct authored silhouettes.");
         Assert.That(AlphaMask(buttonArtwork[1]), Is.Not.EqualTo(AlphaMask(buttonArtwork[2])),
@@ -199,11 +224,11 @@ public sealed class FrameChromeManagedConformanceTests
         UiFrameDrawing.DrawFrame(maximisedDrawing, maximisedGeometry, maximisedGeometry.Frame!);
         LogicalBounds maximisedSlot = UiFrameChromeLayout.ButtonBounds(2, width, 0, titleHeight,
             CaptionLayout.Ordinary);
-        VulkanRoundedBox maximisedFace = maximisedDrawing.Operations.OfType<VulkanRoundedBox>().Single(box =>
+        VulkanDrawPayloadView<VulkanRoundedBox> maximisedFace = maximisedDrawing.Operations.Payloads<VulkanRoundedBox>().Single(box =>
             box.Bounds.X >= maximisedSlot.X && box.Bounds.X + box.Bounds.Width <= maximisedSlot.Right);
         Assert.That(maximisedFace.Bounds.Y - maximisedSlot.Y, Is.EqualTo(2).Within(.1),
             "A borderless caption should retain a two-pixel top rim.");
-        VulkanImageDraw restoreArtwork = ImagesWithin(maximisedDrawing, maximisedSlot).Single();
+        VulkanDrawPayloadView<VulkanImageDraw> restoreArtwork = ImagesWithin(maximisedDrawing, maximisedSlot).Single();
         AssertArtwork(restoreArtwork, maximisedPalette.Maximise.GlyphImage!.Value, maximisedPalette.Maximise.Glyph);
         Assert.That(AlphaMask(restoreArtwork), Is.Not.EqualTo(AlphaMask(buttonArtwork[1])),
             "Maximised state must select the distinct authored Restore silhouette.");
@@ -217,18 +242,18 @@ public sealed class FrameChromeManagedConformanceTests
         FrameThemePalette palette = sampler.Sample([SuppliedThemes.WindowsXpBlue], UiNativeTargetKind.Win32,
             active: true, hovered: 0, pressed: 0, contentWidth: width, contentHeight: height);
 
-        VulkanRoundedBox[] DrawFaces(double titleHeight, double scale, UiFrameCaptionPolicy policy)
+        VulkanDrawPayloadView<VulkanRoundedBox>[] DrawFaces(double titleHeight, double scale, UiFrameCaptionPolicy policy)
         {
             UiGeometrySnapshot geometry = FrameGeometry(width, height, scale, border, titleHeight, palette,
                 maximised: false, policy);
             using var drawing = new VulkanDrawingContext(scale, 0, 0, new LogicalBounds(0, 0, width, height));
             UiFrameDrawing.DrawFrame(drawing, geometry, geometry.Frame!);
-            return drawing.Operations.OfType<VulkanRoundedBox>().ToArray();
+            return drawing.Operations.Payloads<VulkanRoundedBox>().ToArray();
         }
 
-        VulkanRoundedBox[] standard = DrawFaces(32, 1, UiFrameCaptionPolicy.Standard);
-        VulkanRoundedBox[] closeOnly = DrawFaces(24, 1, UiFrameCaptionPolicy.CloseOnly);
-        VulkanRoundedBox[] scaled = DrawFaces(32, 1.5, UiFrameCaptionPolicy.Standard);
+        VulkanDrawPayloadView<VulkanRoundedBox>[] standard = DrawFaces(32, 1, UiFrameCaptionPolicy.Standard);
+        VulkanDrawPayloadView<VulkanRoundedBox>[] closeOnly = DrawFaces(24, 1, UiFrameCaptionPolicy.CloseOnly);
+        VulkanDrawPayloadView<VulkanRoundedBox>[] scaled = DrawFaces(32, 1.5, UiFrameCaptionPolicy.Standard);
         Assert.That(standard, Has.Length.EqualTo(3));
         Assert.That(closeOnly, Has.Length.EqualTo(1));
         Assert.That(scaled, Has.Length.EqualTo(3));
@@ -236,12 +261,12 @@ public sealed class FrameChromeManagedConformanceTests
             "Inward pixel snapping may trim a standard authored face by at most two logical pixels.");
         Assert.That(closeOnly[0].Bounds.Width, Is.EqualTo(20).Within(.1),
             "The compact Close-only face should use the available 20px while retaining its outer rim.");
-        Assert.That(standard[0].Radius, Is.GreaterThan(closeOnly[0].Radius),
+        Assert.That(standard[0].Payload.Radius, Is.GreaterThan(closeOnly[0].Payload.Radius),
             "The larger face should keep a proportionately rounded rim.");
 
         LogicalBounds standardSlot = UiFrameChromeLayout.ButtonBounds(1, width, border, 32,
             CaptionLayout.Ordinary);
-        void AssertBandGaps(VulkanRoundedBox face, double scale)
+        void AssertBandGaps(VulkanDrawPayloadView<VulkanRoundedBox> face, double scale)
         {
             FrameThemePartPalette band = palette.CaptionBand!.Value;
             double top = (palette.Border?.Top?.Width ?? 0) + (band.Border?.Top?.Width ?? 0) + Math.Max(band.PaddingTop, 1 / scale);
@@ -263,10 +288,10 @@ public sealed class FrameChromeManagedConformanceTests
             "CloseOnly faces should shrink to fit the 24px tool-window caption.");
         Assert.That(scaled[0].Bounds.Width / 1.5, Is.EqualTo(standard[0].Bounds.Width).Within(1),
             "The face should retain its logical size at a scaled display density.");
-        foreach ((VulkanRoundedBox face, double scale) in standard.Select(face => (face, 1d))
+        foreach ((VulkanDrawPayloadView<VulkanRoundedBox> face, double scale) in standard.Select(face => (face, 1d))
             .Concat(scaled.Select(face => (face, 1.5))))
         {
-            Assert.That(face.Radius / scale, Is.GreaterThan(0));
+            Assert.That(face.Payload.Radius / scale, Is.GreaterThan(0));
         }
     }
 
@@ -283,14 +308,14 @@ public sealed class FrameChromeManagedConformanceTests
 
         UiFrameDrawing.DrawFrame(drawing, geometry, geometry.Frame!);
 
-        VulkanRoundedBox[] faces = drawing.Operations.OfType<VulkanRoundedBox>().ToArray();
+        VulkanDrawPayloadView<VulkanRoundedBox>[] faces = drawing.Operations.Payloads<VulkanRoundedBox>().ToArray();
         Assert.That(faces, Has.Length.EqualTo(3));
         RgbaColor[] glyphs = [palette.Minimise.Glyph, palette.Maximise.Glyph, palette.Close.Glyph];
         for (int button = 1; button <= 3; button++)
         {
             LogicalBounds slot = UiFrameChromeLayout.ButtonBounds(button, width, border, titleHeight,
                 CaptionLayout.Ordinary);
-            VulkanRoundedBox face = faces.Single(candidate => candidate.Bounds.X >= slot.X * scale - 1 &&
+            VulkanDrawPayloadView<VulkanRoundedBox> face = faces.Single(candidate => candidate.Bounds.X >= slot.X * scale - 1 &&
                 candidate.Bounds.X + candidate.Bounds.Width <= slot.Right * scale + 1);
             Assert.That(face.Bounds.Y, Is.GreaterThanOrEqualTo(slot.Y * scale - 1));
             Assert.That(face.Bounds.Y + face.Bounds.Height, Is.LessThanOrEqualTo(slot.Bottom * scale + 1));
@@ -299,7 +324,7 @@ public sealed class FrameChromeManagedConformanceTests
             Assert.That(face.Bounds.Y + face.Bounds.Height, Is.LessThanOrEqualTo(titleHeight * scale + 1),
                 "The face must stay above the client content area.");
 
-            VulkanImageDraw artwork = ImagesWithin(drawing, slot, scale).Single();
+            VulkanDrawPayloadView<VulkanImageDraw> artwork = ImagesWithin(drawing, slot, scale).Single();
             CapturedIcon expectedArtwork = button switch
             {
                 1 => palette.Minimise.GlyphImage!.Value,
@@ -330,7 +355,7 @@ public sealed class FrameChromeManagedConformanceTests
         UiGeometrySnapshot narrowGeometry = FrameGeometry(width, height, scale, border, titleHeight, palette, maximised: false);
         using var narrowDrawing = new VulkanDrawingContext(scale, 0, 0, new LogicalBounds(0, 0, width, height));
         UiFrameDrawing.DrawFrame(narrowDrawing, narrowGeometry, narrowGeometry.Frame!);
-        VulkanRoundedBox[] narrowFaces = narrowDrawing.Operations.OfType<VulkanRoundedBox>().ToArray();
+        VulkanDrawPayloadView<VulkanRoundedBox>[] narrowFaces = narrowDrawing.Operations.Payloads<VulkanRoundedBox>().ToArray();
         Assert.That(narrowFaces, Has.Length.EqualTo(1), "Only the surviving Close slot is wide enough for a face.");
         LogicalBounds closeSlot = UiFrameChromeLayout.ButtonBounds(3, width, border, titleHeight, CaptionLayout.Ordinary);
         Assert.That(narrowFaces[0].Bounds.X, Is.GreaterThanOrEqualTo(closeSlot.X * scale));
@@ -343,7 +368,7 @@ public sealed class FrameChromeManagedConformanceTests
         UiGeometrySnapshot shortGeometry = FrameGeometry(500, height, scale, border, 12, palette, maximised: false);
         using var shortDrawing = new VulkanDrawingContext(scale, 0, 0, new LogicalBounds(0, 0, 500, height));
         UiFrameDrawing.DrawFrame(shortDrawing, shortGeometry, shortGeometry.Frame!);
-        Assert.That(shortDrawing.Operations.OfType<VulkanRoundedBox>(), Is.Empty,
+        Assert.That(shortDrawing.Operations.Payloads<VulkanRoundedBox>(), Is.Empty,
             "A caption too short to maintain the minimum face height should keep glyphs and faces off the band.");
         Assert.That(UiFrameChromeLayout.ButtonBounds(3, 500, border, 12, CaptionLayout.Ordinary),
             Is.EqualTo(new LogicalBounds(462, 6, 32, 6)), "The caption slot remains available to native input.");
@@ -373,10 +398,10 @@ public sealed class FrameChromeManagedConformanceTests
             UiFrameDrawing.DrawFrame(drawing, geometry, geometry.Frame! with
                 { Active = active, HoveredButton = hovered, PressedButton = down });
             LogicalBounds slot = UiFrameChromeLayout.ButtonBounds(3, width, border, titleHeight, CaptionLayout.Ordinary);
-            VulkanRoundedBox face = drawing.Operations.OfType<VulkanRoundedBox>().Single(box =>
+            VulkanDrawPayloadView<VulkanRoundedBox> face = drawing.Operations.Payloads<VulkanRoundedBox>().Single(box =>
                 box.Bounds.X >= slot.X && box.Bounds.Y >= slot.Y &&
                 box.Bounds.X + box.Bounds.Width <= slot.Right && box.Bounds.Y + box.Bounds.Height <= slot.Bottom);
-            return (face.Background, face.BorderColour, face.BottomBorderColour);
+            return (face.Payload.Background, face.Payload.BorderColour, face.Payload.BottomBorderColour);
         }
 
         var normalFace = DrawCloseFace(normal, true, 0, 0);
@@ -419,10 +444,10 @@ public sealed class FrameChromeManagedConformanceTests
         LogicalBounds slot = UiFrameChromeLayout.ButtonBounds(3, width, border, titleHeight, sampled.CaptionLayout);
         using var gradientDrawing = new VulkanDrawingContext(1, 0, 0, new LogicalBounds(0, 0, width, height));
         UiFrameDrawing.DrawFrame(gradientDrawing, geometry, geometry.Frame!);
-        VulkanRoundedBox gradientFace = gradientDrawing.Operations.OfType<VulkanRoundedBox>().Single(box =>
+        VulkanDrawPayloadView<VulkanRoundedBox> gradientFace = gradientDrawing.Operations.Payloads<VulkanRoundedBox>().Single(box =>
             box.Bounds.X >= slot.X && box.Bounds.Y >= slot.Y && box.Bounds.X + box.Bounds.Width <= slot.Right);
-        Assert.That(gradientFace.BorderColour, Is.EqualTo(rim));
-        Assert.That(gradientDrawing.Operations.OfType<VulkanFill>().Any(fill =>
+        Assert.That(gradientFace.Payload.BorderColour, Is.EqualTo(rim));
+        Assert.That(gradientDrawing.Operations.Fills().Any(fill =>
             fill.Bounds.X >= gradientFace.Bounds.X && fill.Bounds.X + fill.Bounds.Width <= gradientFace.Bounds.X + gradientFace.Bounds.Width &&
             (Matches(fill, gradientTop) || Matches(fill, gradientBottom))), Is.True);
 
@@ -435,10 +460,10 @@ public sealed class FrameChromeManagedConformanceTests
         UiGeometrySnapshot resetGeometry = FrameGeometry(width, height, 1, border, titleHeight, resetPalette, maximised: false);
         using var resetDrawing = new VulkanDrawingContext(1, 0, 0, new LogicalBounds(0, 0, width, height));
         UiFrameDrawing.DrawFrame(resetDrawing, resetGeometry, resetGeometry.Frame!);
-        VulkanRoundedBox resetFace = resetDrawing.Operations.OfType<VulkanRoundedBox>().Single(box =>
+        VulkanDrawPayloadView<VulkanRoundedBox> resetFace = resetDrawing.Operations.Payloads<VulkanRoundedBox>().Single(box =>
             box.Bounds.X >= slot.X && box.Bounds.Y >= slot.Y && box.Bounds.X + box.Bounds.Width <= slot.Right);
-        Assert.That(resetFace.Background, Is.EqualTo(solid));
-        Assert.That(resetDrawing.Operations.OfType<VulkanFill>().Any(fill =>
+        Assert.That(resetFace.Payload.Background, Is.EqualTo(solid));
+        Assert.That(resetDrawing.Operations.Fills().Any(fill =>
             fill.Bounds.X >= resetFace.Bounds.X && fill.Bounds.X + fill.Bounds.Width <= resetFace.Bounds.X + resetFace.Bounds.Width &&
             (Matches(fill, gradientTop) || Matches(fill, gradientBottom))), Is.False);
     }
@@ -483,10 +508,10 @@ public sealed class FrameChromeManagedConformanceTests
         UiGeometrySnapshot geometry = FrameGeometry(width, height, 1, border, titleHeight, palette, maximised: false);
         using var drawing = new VulkanDrawingContext(1, 0, 0, new LogicalBounds(0, 0, width, height));
         UiFrameDrawing.DrawFrame(drawing, geometry, geometry.Frame!);
-        Assert.That(drawing.Operations.OfType<VulkanRoundedBox>().ToArray(), Has.Length.EqualTo(3));
-        Assert.That(drawing.Operations.OfType<VulkanFill>().Any(fill => Matches(fill, top)), Is.True);
-        Assert.That(drawing.Operations.OfType<VulkanFill>().Any(fill => Matches(fill, bottom)), Is.True);
-        Assert.That(drawing.Operations.OfType<VulkanFill>().Any(fill => Matches(fill, rim)), Is.True);
+        Assert.That(drawing.Operations.Payloads<VulkanRoundedBox>().ToArray(), Has.Length.EqualTo(3));
+        Assert.That(drawing.Operations.Fills().Any(fill => Matches(fill, top)), Is.True);
+        Assert.That(drawing.Operations.Fills().Any(fill => Matches(fill, bottom)), Is.True);
+        Assert.That(drawing.Operations.Fills().Any(fill => Matches(fill, rim)), Is.True);
 
         StyleSheet reset = CompileStyleSheet("""
             .gubb-frame-title-band { background-image: none; background-color: #83592f; }
@@ -501,8 +526,8 @@ public sealed class FrameChromeManagedConformanceTests
         UiGeometrySnapshot resetGeometry = FrameGeometry(width, height, 1, border, titleHeight, resetPalette, maximised: false);
         using var resetDrawing = new VulkanDrawingContext(1, 0, 0, new LogicalBounds(0, 0, width, height));
         UiFrameDrawing.DrawFrame(resetDrawing, resetGeometry, resetGeometry.Frame!);
-        Assert.That(resetDrawing.Operations.OfType<VulkanRoundedBox>().All(box => box.Background == solid), Is.True);
-        Assert.That(resetDrawing.Operations.OfType<VulkanFill>().Any(fill => Matches(fill, top) || Matches(fill, bottom)), Is.False);
+        Assert.That(resetDrawing.Operations.Payloads<VulkanRoundedBox>().All(box => box.Payload.Background == solid), Is.True);
+        Assert.That(resetDrawing.Operations.Fills().Any(fill => Matches(fill, top) || Matches(fill, bottom)), Is.False);
     }
 
     private static StyleSheet CompileStyleSheet(string css)
@@ -599,12 +624,13 @@ public sealed class FrameChromeManagedConformanceTests
             (band.Border?.Top?.Width ?? 0));
         double bandHeight = Math.Max(0, titleHeight - bandY - Math.Min(titleHeight, band.Border?.Bottom?.Width ?? 0));
         var titleBandBounds = new LogicalBounds(0, bandY, width, bandHeight);
-        VulkanFill titleBandPaint = drawing.Operations.OfType<VulkanFill>().Single(fill =>
+        VulkanDrawOperation titleBandPaint = drawing.Operations.Fills().Single(fill =>
             fill.Bounds == new PixelBounds((int)titleBandBounds.X, (int)titleBandBounds.Y,
                 (int)titleBandBounds.Width, (int)titleBandBounds.Height));
         Assert.That(Matches(titleBandPaint, new RgbaColor(titleBandFill.R, titleBandFill.G, titleBandFill.B, titleBandFill.A)), Is.True,
             "The title band must paint the authored literal colour in its resolved band bounds.");
-        VulkanText title = drawing.Operations.OfType<VulkanText>().Single(operation => operation.Text == "frame");
+        VulkanText title = drawing.Operations.Payloads<VulkanText>()
+            .Single(operation => operation.Payload.Text == "frame").Payload;
         Assert.That(title.FontFamily, Is.EqualTo("Fixture Serif"));
         Assert.That(title.FontSize, Is.EqualTo(19));
         Assert.That(title.Weight, Is.EqualTo(FontWeight.Bold));
@@ -612,7 +638,7 @@ public sealed class FrameChromeManagedConformanceTests
         LogicalBounds[] buttonSlots = Enumerable.Range(1, 3)
             .Select(button => UiFrameChromeLayout.ButtonBounds(button, width, border, titleHeight, CaptionLayout.Ordinary))
             .ToArray();
-        VulkanImageDraw[] buttonGlyphs = buttonSlots.Select(slot => ImagesWithin(drawing, slot).Single()).ToArray();
+        VulkanDrawPayloadView<VulkanImageDraw>[] buttonGlyphs = buttonSlots.Select(slot => ImagesWithin(drawing, slot).Single()).ToArray();
         FrameThemeButtonPalette[] buttonPalettes = [customized.Minimise, customized.Maximise, customized.Close];
         for (int index = 0; index < buttonGlyphs.Length; index++)
             AssertArtwork(buttonGlyphs[index], buttonPalettes[index].GlyphImage!.Value, buttonPalettes[index].Glyph);
@@ -689,16 +715,16 @@ public sealed class FrameChromeManagedConformanceTests
         using var withIcon = new VulkanDrawingContext(1.5, 0, 0, new LogicalBounds(0, 0, 280, 400),
             new PixelBounds(18, 20, 15, 8));
         UiFrameDrawing.DrawFrame(withIcon, withIconGeometry, withIconGeometry.Frame!);
-        VulkanImageDraw imageDraw = withIcon.Operations.OfType<VulkanImageDraw>().Single();
+        var imageDraw = withIcon.Operations.Payloads<VulkanImageDraw>().Single();
 
         Assert.That(imageDraw.Bounds, Is.EqualTo(new PixelBounds(15, 18, 24, 12)));
         Assert.That(imageDraw.Clip, Is.EqualTo(new PixelBounds(18, 20, 15, 8)));
-        Assert.That(imageDraw.Source, Is.SameAs(image));
+        Assert.That(imageDraw.Payload.Source, Is.SameAs(image));
 
         UiGeometrySnapshot noIconGeometry = Geometry(null);
         using var withoutIcon = new VulkanDrawingContext(1.5, 0, 0, new LogicalBounds(0, 0, 280, 400));
         UiFrameDrawing.DrawFrame(withoutIcon, noIconGeometry, noIconGeometry.Frame!);
-        Assert.That(withoutIcon.Operations.OfType<VulkanImageDraw>(), Is.Empty);
+        Assert.That(withoutIcon.Operations.Payloads<VulkanImageDraw>(), Is.Empty);
     }
 
     [Test]
@@ -831,13 +857,13 @@ public sealed class FrameChromeManagedConformanceTests
             Assert.That(actual, Has.Length.EqualTo(expected.Length), message);
             for (int index = 0; index < expected.Length; index++)
             {
-                Assert.That(actual[index].GetType(), Is.EqualTo(expected[index].GetType()), $"{message} Operation {index} type.");
-                if (actual[index] is VulkanImageDraw actualImage && expected[index] is VulkanImageDraw expectedImage)
+                if (actual[index].Payload is VulkanImageDraw actualImage && expected[index].Payload is VulkanImageDraw expectedImage)
                 {
-                    Assert.That(actualImage.RoundedClip, Is.EqualTo(expectedImage.RoundedClip),
-                        $"{message} Image {index} rounded clip.");
-                    Assert.That(actualImage.Bounds, Is.EqualTo(expectedImage.Bounds), $"{message} Image {index} bounds.");
-                    Assert.That(actualImage.Clip, Is.EqualTo(expectedImage.Clip), $"{message} Image {index} clip.");
+                    Assert.That(actual[index].Bounds, Is.EqualTo(expected[index].Bounds), $"{message} Image {index} bounds.");
+                    Assert.That(actual[index].Clip, Is.EqualTo(expected[index].Clip), $"{message} Image {index} clip.");
+                    Assert.That(actual[index].RoundedClip, Is.EqualTo(expected[index].RoundedClip));
+                    Assert.That(actual[index].RoundedClipBands, Is.EqualTo(expected[index].RoundedClipBands));
+                    Assert.That(actual[index].ReplayTransform, Is.EqualTo(expected[index].ReplayTransform));
                     Assert.That(actualImage.Source.Width, Is.EqualTo(expectedImage.Source.Width));
                     Assert.That(actualImage.Source.Height, Is.EqualTo(expectedImage.Source.Height));
                     Assert.That(actualImage.Source.RgbaPixels.ToArray(), Is.EqualTo(expectedImage.Source.RgbaPixels.ToArray()),
@@ -895,7 +921,7 @@ public sealed class FrameChromeManagedConformanceTests
 
         UiFrameDrawing.DrawFrame(drawing, geometry, geometry.Frame!);
 
-        VulkanFill[] borderFills = drawing.Operations.OfType<VulkanFill>()
+        VulkanDrawOperation[] borderFills = drawing.Operations.Fills()
             .Where(fill => Matches(fill, top) || Matches(fill, right) || Matches(fill, bottom) || Matches(fill, left)).ToArray();
         Assert.That(borderFills, Has.Length.EqualTo(4), "Each authored edge is recorded once, including a present transparent edge.");
         AssertFrameEdge(drawing, top, new PixelBounds(0, 0, 30, 2));
@@ -937,7 +963,7 @@ public sealed class FrameChromeManagedConformanceTests
         LogicalBounds face = new(slot.X, border, 32, titleHeight - border);
         int cornerX = (int)face.X;
         int cornerY = (int)face.Y;
-        VulkanFill[] cornerPaint = drawing.Operations.OfType<VulkanFill>().Where(fill =>
+        VulkanDrawOperation[] cornerPaint = drawing.Operations.Fills().Where(fill =>
             edges.Any(edge => Matches(fill, edge)) &&
             fill.Bounds.X <= cornerX && fill.Bounds.X + fill.Bounds.Width > cornerX &&
             fill.Bounds.Y <= cornerY && fill.Bounds.Y + fill.Bounds.Height > cornerY).ToArray();
@@ -967,7 +993,7 @@ public sealed class FrameChromeManagedConformanceTests
 
         UiFrameDrawing.DrawFrame(drawing, geometry, geometry.Frame!);
 
-        VulkanFill[] edgeFills = drawing.Operations.OfType<VulkanFill>()
+        VulkanDrawOperation[] edgeFills = drawing.Operations.Fills()
             .Where(fill => Matches(fill, top) || Matches(fill, right) || Matches(fill, bottom) || Matches(fill, left)).ToArray();
         Assert.That(edgeFills, Is.Not.Empty);
         Assert.That(edgeFills.All(fill => fill.Bounds.X >= 0 && fill.Bounds.Y >= 0 &&
@@ -1010,7 +1036,7 @@ public sealed class FrameChromeManagedConformanceTests
     }
 
     private static void AssertFrameEdge(VulkanDrawingContext drawing, RgbaColor colour, PixelBounds bounds) =>
-        Assert.That(drawing.Operations.OfType<VulkanFill>().Any(fill => Matches(fill, colour) && fill.Bounds == bounds), Is.True,
+        Assert.That(drawing.Operations.Fills().Any(fill => Matches(fill, colour) && fill.Bounds == bounds), Is.True,
             $"Expected {colour} edge at {bounds}.");
 
     private static void AssertNoFrameEdgeIntersectsClient(VulkanDrawingContext drawing, RgbaColor[] colours,
@@ -1018,27 +1044,26 @@ public sealed class FrameChromeManagedConformanceTests
     {
         bool intersects(PixelBounds a, PixelBounds b) => a.X < b.X + b.Width && a.X + a.Width > b.X &&
             a.Y < b.Y + b.Height && a.Y + a.Height > b.Y;
-        Assert.That(drawing.Operations.OfType<VulkanFill>().Where(fill => colours.Any(colour => Matches(fill, colour)))
+        Assert.That(drawing.Operations.Fills().Where(fill => colours.Any(colour => Matches(fill, colour)))
             .Any(fill => intersects(fill.Bounds, client)), Is.False);
     }
 
-    private static bool Matches(VulkanFill fill, RgbaColor colour) =>
-        fill.R == colour.R / 255f && fill.G == colour.G / 255f && fill.B == colour.B / 255f && fill.A == colour.A / 255f;
+    private static bool Matches(VulkanDrawOperation fill, RgbaColor colour) => fill.Colour == colour;
 
-    private static VulkanImageDraw[] ImagesWithin(VulkanDrawingContext drawing, LogicalBounds bounds, double scale = 1) =>
-        drawing.Operations.OfType<VulkanImageDraw>().Where(image =>
+    private static VulkanDrawPayloadView<VulkanImageDraw>[] ImagesWithin(VulkanDrawingContext drawing, LogicalBounds bounds, double scale = 1) =>
+        drawing.Operations.Payloads<VulkanImageDraw>().Where(image =>
             image.Bounds.X >= bounds.X * scale - 1 && image.Bounds.Y >= bounds.Y * scale - 1 &&
             image.Bounds.X + image.Bounds.Width <= bounds.Right * scale + 1 &&
             image.Bounds.Y + image.Bounds.Height <= bounds.Bottom * scale + 1).ToArray();
 
-    private static void AssertArtwork(VulkanImageDraw actual, CapturedIcon expected, RgbaColor tint)
+    private static void AssertArtwork(VulkanDrawPayloadView<VulkanImageDraw> actual, CapturedIcon expected, RgbaColor tint)
     {
-        byte[] pixels = actual.Source.RgbaPixels.ToArray();
+        byte[] pixels = actual.Payload.Source.RgbaPixels.ToArray();
         int width = Math.Max(1, (int)Math.Ceiling(actual.Bounds.Width));
         int height = Math.Max(1, (int)Math.Ceiling(actual.Bounds.Height));
         DecodedRasterImage expectedPixels = expected.Resolve(width, height);
-        Assert.That(actual.Source.Width, Is.EqualTo(expectedPixels.Width));
-        Assert.That(actual.Source.Height, Is.EqualTo(expectedPixels.Height));
+        Assert.That(actual.Payload.Source.Width, Is.EqualTo(expectedPixels.Width));
+        Assert.That(actual.Payload.Source.Height, Is.EqualTo(expectedPixels.Height));
         Assert.That(pixels, Is.EqualTo(expectedPixels.RgbaPixels.ToArray()),
             "DrawImage should carry the resolved CaptionArtworkImage pixels.");
         int[] visible = Enumerable.Range(0, pixels.Length / 4).Where(index => pixels[index * 4 + 3] != 0).ToArray();
@@ -1047,9 +1072,9 @@ public sealed class FrameChromeManagedConformanceTests
             pixels[index * 4 + 2] == tint.B), Is.True, "Caption artwork should use the selected current-colour tint.");
     }
 
-    private static byte[] AlphaMask(VulkanImageDraw image)
+    private static byte[] AlphaMask(VulkanDrawPayloadView<VulkanImageDraw> image)
     {
-        byte[] pixels = image.Source.RgbaPixels.ToArray();
+        byte[] pixels = image.Payload.Source.RgbaPixels.ToArray();
         return Enumerable.Range(0, pixels.Length / 4).Select(index => pixels[index * 4 + 3]).ToArray();
     }
 

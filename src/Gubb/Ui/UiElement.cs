@@ -2831,12 +2831,20 @@ public class UiElement : UiNode
         return new TextSpacing(lineHeight.Resolve(fontSize), letterSpacing ?? 0);
     }
 
-    internal CustomControlStyleSnapshot CaptureExtensionStyles()
+    internal CustomControlStyleSnapshot CaptureExtensionStyles() =>
+        CaptureExtensionStyles(CaptureExtensionPadding());
+
+    private CustomControlStyleSnapshot CaptureExtensionStyles(CustomContentPadding padding)
     {
-        double fontSize = TryGetEffectiveStyle(StyleProperties.FontSize, out EffectiveStyle<double> size)
-            ? size.Value : StyleProperties.FontSize.InitialValue;
-        bool hasUniformBorderRadius = TryGetEffectiveStyle(StyleProperties.BorderRadius,
-            out EffectiveStyle<double> uniformBorderRadius);
+        double fontSize = GetExtensionStyle(StyleProperties.FontSize);
+
+        bool hasAllCorners = true;
+        var radii = new BorderRadii(
+            CaptureRadius(StyleProperties.BorderTopLeftRadius),
+            CaptureRadius(StyleProperties.BorderTopRightRadius),
+            CaptureRadius(StyleProperties.BorderBottomRightRadius),
+            CaptureRadius(StyleProperties.BorderBottomLeftRadius));
+        bool hasUniformRadius = hasAllCorners && radii.IsUniform;
 
         return new CustomControlStyleSnapshot(
             TryGetEffectiveStyle(StyleProperties.FontFamily, out EffectiveStyle<string?> family) ? family.Value : null,
@@ -2845,19 +2853,26 @@ public class UiElement : UiNode
             GetEffectiveTextSpacing(fontSize),
             TryGetEffectiveStyle(StyleProperties.Color, out EffectiveStyle<RgbaColor> colour) ? colour.Value : StyleProperties.Color.InitialValue,
             TryGetEffectiveStyle(StyleProperties.BackgroundColor, out EffectiveStyle<RgbaColor?> background) ? background.Value : null,
-            hasUniformBorderRadius ? uniformBorderRadius.Value : 0, hasUniformBorderRadius,
-            GetExtensionStyle(StyleProperties.BorderTopLeftRadius), GetExtensionStyle(StyleProperties.BorderTopRightRadius),
-            GetExtensionStyle(StyleProperties.BorderBottomRightRadius), GetExtensionStyle(StyleProperties.BorderBottomLeftRadius),
-            GetExtensionStyle(LayoutProperties.Width),
-            GetExtensionStyle(LayoutProperties.Height), GetExtensionStyle(LayoutProperties.MinWidth),
-            GetExtensionStyle(LayoutProperties.MaxWidth), GetExtensionStyle(LayoutProperties.MinHeight),
-            GetExtensionStyle(LayoutProperties.MaxHeight), GetExtensionStyle(LayoutProperties.PaddingLeft),
-            GetExtensionStyle(LayoutProperties.PaddingRight), GetExtensionStyle(LayoutProperties.PaddingTop),
-            GetExtensionStyle(LayoutProperties.PaddingBottom), GetExtensionStyle(LayoutProperties.BorderTopWidth),
-            GetExtensionStyle(LayoutProperties.BorderRightWidth), GetExtensionStyle(LayoutProperties.BorderBottomWidth),
-            GetExtensionStyle(LayoutProperties.BorderLeftWidth), GetExtensionStyle(LayoutProperties.BorderTopColor),
-            GetExtensionStyle(LayoutProperties.BorderRightColor), GetExtensionStyle(LayoutProperties.BorderBottomColor),
-            GetExtensionStyle(LayoutProperties.BorderLeftColor));
+            hasUniformRadius ? radii.TopLeft : 0, hasUniformRadius,
+            radii.TopLeft, radii.TopRight, radii.BottomRight, radii.BottomLeft,
+            GetExtensionStyle(LayoutProperties.Width), GetExtensionStyle(LayoutProperties.Height),
+            GetExtensionStyle(LayoutProperties.MinWidth), GetExtensionStyle(LayoutProperties.MaxWidth),
+            GetExtensionStyle(LayoutProperties.MinHeight), GetExtensionStyle(LayoutProperties.MaxHeight),
+            padding.Left, padding.Right, padding.Top, padding.Bottom,
+            GetExtensionStyle(LayoutProperties.BorderTopWidth), GetExtensionStyle(LayoutProperties.BorderRightWidth),
+            GetExtensionStyle(LayoutProperties.BorderBottomWidth), GetExtensionStyle(LayoutProperties.BorderLeftWidth),
+            GetExtensionStyle(LayoutProperties.BorderTopColor), GetExtensionStyle(LayoutProperties.BorderRightColor),
+            GetExtensionStyle(LayoutProperties.BorderBottomColor), GetExtensionStyle(LayoutProperties.BorderLeftColor));
+
+        double CaptureRadius(StyleProperty<double> property)
+        {
+            if (TryGetEffectiveStyle(property, out EffectiveStyle<double> radius))
+                return radius.Value;
+
+            // Missing corners fall back to zero but do not establish a uniform radius.
+            hasAllCorners = false;
+            return property.InitialValue;
+        }
     }
 
     internal CustomContentPadding CaptureExtensionPadding() => new(GetExtensionStyle(LayoutProperties.PaddingLeft),
@@ -2902,7 +2917,7 @@ public class UiElement : UiNode
         VerifyOwnerThread();
         VerifyExtensionLeaf();
         CustomContentPadding padding = capturedPadding ?? CaptureExtensionPadding();
-        CustomControlStyleSnapshot styles = CaptureExtensionStyles();
+        CustomControlStyleSnapshot styles = CaptureExtensionStyles(padding);
         var builder = new CustomDrawingBuilder(Environment.CurrentManagedThreadId, prepareTextBox, styles);
         var input = new CustomControlPaintInput(contentBounds, PaddingBounds(contentBounds, padding),
             padding.Left, padding.Top, IsHovered, isPressed, hasFocus, isEnabled, styles,

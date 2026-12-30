@@ -134,7 +134,7 @@ public sealed class SampleComponentAcceptanceTests
         {
             var context = new ControlDrawingCaptureContext(ContentBounds: new LogicalBounds(0, 0, 136, 24));
             var drawing = (CustomControlDrawing)rating.CaptureDrawing(context);
-            return drawing.Commands.OfType<CustomDrawImage>()
+            return drawing.Commands.ToArray().OfType<CustomDrawImage>()
                 .Count(star => star.Image.Foreground == new RgbaColor(183, 121, 31, 255));
         }
 
@@ -586,7 +586,7 @@ public sealed class SampleComponentAcceptanceTests
                 Assert.That(root.TryGetLayoutBounds(control, out LayoutBox bounds), Is.True);
                 var context = new ControlDrawingCaptureContext(ContentBounds:
                     new LogicalBounds(0, 0, bounds.ContentBox.Width, bounds.ContentBox.Height));
-                return ((CustomControlDrawing)control.CaptureDrawing(context)).Commands
+                return ((CustomControlDrawing)control.CaptureDrawing(context)).Commands.ToArray()
                     .OfType<CustomDrawImage>().ToArray();
             }
 

@@ -7495,14 +7495,97 @@ public sealed class StatusBarTransitionClockTests
         Assert.That(retirement.Error, Is.Null);
     }
 
+    [Test]
+    [Platform("Win")]
+    [Apartment(ApartmentState.STA)]
+    [Explicit("Exercises captured Vulkan frame submission on a real Win32 target; run only in a selected native acceptance session.")]
+    [Category("NativeRendering")]
+    [NonParallelizable]
+    public void NativeVulkanCapturedSessionReusesMatchingContextsAndDropsFailedReplayState()
+    {
+        using var fixture = new Win32NativeMessageFixture("native captured Vulkan submission",
+            frameMode: UiFrameMode.GubbDrawn);
+        UiNativeTarget target = fixture.Window.TestingNativeTarget
+            ?? throw new InvalidOperationException("The window has no native Vulkan target.");
+        UiGeometrySnapshot geometry = fixture.Window.CachedTestingGeometry
+            ?? throw new InvalidOperationException("The window has no completed geometry.");
+        using IUiRenderSession session = VulkanHosting.CreateRendering().Factory.Create(
+            target, EmptyUiContentBinding.Instance);
+
+        using var firstFrame = new CapturedVulkanDrawing(new RgbColor(48, 112, 176));
+        Assert.That(session.Draw(firstFrame, null, geometry, null), Is.True);
+        VulkanDrawingContext firstContext = firstFrame.Context!;
+        Assert.That(firstFrame.RecordedColour, Is.EqualTo(new RgbaColor(48, 112, 176, 255)));
+        Assert.That(firstFrame.RecordedBounds.Width, Is.GreaterThan(0));
+
+        using var equivalentFrame = new CapturedVulkanDrawing(new RgbColor(48, 112, 176));
+        UiGeometrySnapshot equivalentGeometry = geometry with
+        {
+            Public = new WindowGeometry(geometry.Public.ContentBounds, geometry.Public.Scale)
+        };
+        Assert.That(session.Draw(equivalentFrame, null, equivalentGeometry, null), Is.True);
+        Assert.That(equivalentFrame.Context, Is.SameAs(firstContext),
+            "Equivalent geometry reuses the session-owned content context.");
+
+        UiGeometrySnapshot changedScale = geometry with
+        {
+            Public = geometry.Public with { Scale = geometry.Public.Scale * 1.25 }
+        };
+        using var scaleFrame = new CapturedVulkanDrawing(new RgbColor(48, 112, 176));
+        Assert.That(session.Draw(scaleFrame, null, changedScale, null), Is.True);
+        Assert.That(scaleFrame.Context, Is.Not.SameAs(firstContext), "A scale change replaces the context.");
+
+        LogicalBounds bounds = changedScale.Public.ContentBounds;
+        var narrower = new LogicalBounds(bounds.X, bounds.Y, bounds.Width - 8, bounds.Height);
+        UiGeometrySnapshot changedViewport = changedScale with
+        {
+            Public = changedScale.Public with { ContentBounds = narrower }
+        };
+        using var viewportFrame = new CapturedVulkanDrawing(new RgbColor(48, 112, 176));
+        Assert.That(session.Draw(viewportFrame, null, changedViewport, null), Is.True);
+        Assert.That(viewportFrame.Context, Is.Not.SameAs(scaleFrame.Context), "A viewport change replaces the context.");
+
+        UiGeometrySnapshot changedOffset = changedViewport with
+        {
+            ContentOffsetX = geometry.ContentOffsetX + 3,
+            ContentOffsetY = geometry.ContentOffsetY + 4
+        };
+        using var offsetFrame = new CapturedVulkanDrawing(new RgbColor(48, 112, 176));
+        Assert.That(session.Draw(offsetFrame, null, changedOffset, null), Is.True);
+        Assert.That(offsetFrame.Context, Is.Not.SameAs(viewportFrame.Context), "An offset change replaces the context.");
+        Assert.That(offsetFrame.RecordedBounds.X, Is.Not.EqualTo(viewportFrame.RecordedBounds.X));
+        Assert.That(offsetFrame.RecordedBounds.Y, Is.Not.EqualTo(viewportFrame.RecordedBounds.Y));
+
+        var replayFailure = new InvalidOperationException("Captured Vulkan drawing failed.");
+        using var throwingFrame = new CapturedVulkanDrawing(new RgbColor(48, 112, 176), replayFailure);
+        InvalidOperationException capturedFailure = Assert.Throws<InvalidOperationException>(
+            () => session.Draw(throwingFrame, null, changedOffset, null))!;
+        Assert.That(capturedFailure, Is.SameAs(replayFailure));
+        Assert.That(throwingFrame.OperationsView, Is.Empty, "Recorded operations clear after failed replay.");
+
+        using var recoveredFrame = new CapturedVulkanDrawing(new RgbColor(80, 152, 216));
+        Assert.That(session.Draw(recoveredFrame, null, changedOffset, null), Is.True);
+        Assert.That(recoveredFrame.Context, Is.Not.SameAs(offsetFrame.Context),
+            "A failed replay drops its contexts before the next frame.");
+        Assert.That(recoveredFrame.RecordedColour, Is.EqualTo(new RgbaColor(80, 152, 216, 255)));
+
+        UiRetirementResult retirement = session.Retire();
+        Assert.That(retirement.State, Is.EqualTo(UiRetirementState.Retired));
+        Assert.That(retirement.Error, Is.Null);
+        Assert.Throws<InvalidOperationException>(() => recoveredFrame.Context!.BeginControl(geometry.DrawingContentBounds),
+            "Retirement disposes the retained context.");
+    }
+
     private sealed class DirectVulkanDrawing(Exception? failure = null) : IUiDirectDrawing
     {
         internal int DrawCount { get; private set; }
+        internal IControlDrawingContext? Context { get; private set; }
         internal IReadOnlyList<VulkanDrawOperation>? OperationsView { get; private set; }
 
         public void Draw(IControlDrawingContext drawing, LogicalBounds viewport)
         {
             DrawCount++;
+            Context = drawing;
             using (drawing.BeginControl(viewport))
             {
                 drawing.FillRectangle(new LogicalBounds(8, 8, 24, 24), new RgbColor(32, 144, 208));
@@ -7511,15 +7594,41 @@ public sealed class StatusBarTransitionClockTests
             var context = (VulkanDrawingContext)drawing;
             IReadOnlyList<VulkanDrawOperation> operations = context.Operations;
             OperationsView = operations;
-            Assert.That(operations.OfType<VulkanFill>().Any(fill =>
-                fill.R == 32 / 255f && fill.G == 144 / 255f && fill.B == 208 / 255f), Is.True,
+            Assert.That(operations.Fills().Any(fill => fill.Colour == new RgbaColor(32, 144, 208, 255)), Is.True,
                 "The callback's live view contains the fill recorded for this frame.");
             if (failure is not null) throw failure;
         }
     }
 
+    private sealed class CapturedVulkanDrawing(RgbColor colour, Exception? failure = null) : ICapturedDrawingFrame
+    {
+        internal VulkanDrawingContext? Context { get; private set; }
+        internal IReadOnlyList<VulkanDrawOperation>? OperationsView { get; private set; }
+        internal PixelBounds RecordedBounds { get; private set; }
+        internal RgbaColor RecordedColour { get; private set; }
+
+        public void Draw(IControlDrawingContext drawing, LogicalBounds viewport)
+        {
+            Context = (VulkanDrawingContext)drawing;
+            using (drawing.BeginControl(viewport))
+                drawing.FillRectangle(new LogicalBounds(0, 0, 16, 16), colour);
+
+            OperationsView = Context.Operations;
+            VulkanDrawOperation fill = OperationsView[^1];
+            Assert.That(fill.Kind, Is.EqualTo(VulkanDrawKind.Fill));
+            RecordedBounds = fill.Bounds;
+            RecordedColour = fill.Colour;
+            if (failure is not null)
+                throw failure;
+        }
+
+        public void Dispose() { }
+    }
+
     private static void AssertRecordedFrameWasCleared(DirectVulkanDrawing drawing)
     {
+        Assert.Throws<InvalidOperationException>(() => drawing.Context!.BeginControl(new LogicalBounds(0, 0, 1, 1)),
+            "A direct callback cannot draw into the session after its paint has finished.");
         Assert.That(drawing.OperationsView, Is.Not.Null);
         Assert.That(drawing.OperationsView, Is.Empty,
             "The session clears its live command list on every draw exit.");

@@ -446,168 +446,122 @@ internal static class RoundedBoxPainter
             int lastRow = FramePixelEdge.Round(end, scale);
             int firstPixel = FramePixelEdge.Round(Math.Max(outer.Bounds.X, visibleBounds.X), scale);
             int lastPixel = FramePixelEdge.Round(Math.Min(outer.Bounds.Right, visibleBounds.Right), scale);
-            Span<int> intervalStarts = stackalloc int[8];
-            Span<int> intervalEnds = stackalloc int[8];
+            Span<FrameCurveSample> samples = stackalloc FrameCurveSample[4];
             for (int row = firstRow; row < lastRow; row++)
             {
-                int intervalCount = 0;
-                for (int sample = 0; sample < 4; sample++)
+                double rowLeft = double.PositiveInfinity;
+                double rowRight = double.NegativeInfinity;
+                double interiorLeft = double.NegativeInfinity;
+                double interiorRight = double.PositiveInfinity;
+
+                for (int sample = 0; sample < samples.Length; sample++)
                 {
-                    double sampleY = (row + (sample + 0.5) / 4) / scale;
-                    if (!outer.TryGetHorizontalSpan(sampleY, out double outerLeft, out double outerRight)) continue;
+                    double sampleY = (row + (sample + 0.5) / samples.Length) / scale;
+                    if (!outer.TryGetHorizontalSpan(sampleY, out double outerLeft, out double outerRight))
+                    {
+                        samples[sample] = default;
+                        continue;
+                    }
+
                     bool hasInner = inner.TryGetHorizontalSpan(sampleY, out double innerLeft, out double innerRight);
-                    if (!hasInner)
-                        AddPixelInterval(intervalStarts, intervalEnds, ref intervalCount,
-                            outerLeft, outerRight, scale, firstPixel, lastPixel);
-                    else
+                    double topRatio = topWidth > 0 ? (sampleY - outer.Bounds.Y) / topWidth : double.PositiveInfinity;
+                    double bottomRatio = bottomWidth > 0 ? (outer.Bounds.Bottom - sampleY) / bottomWidth : double.PositiveInfinity;
+                    bool fromTop = topRatio <= bottomRatio;
+                    double joinRatio = Math.Min(topRatio, bottomRatio);
+                    double leftCut = outer.Bounds.X + leftWidth * joinRatio;
+                    double rightCut = outer.Bounds.Right - rightWidth * joinRatio;
+                    // A missing horizontal border can also leave a cut undefined (zero times infinity).
+                    if (!(leftCut <= rightCut))
                     {
-                        AddPixelInterval(intervalStarts, intervalEnds, ref intervalCount,
-                            outerLeft, Math.Min(innerLeft, outerRight), scale, firstPixel, lastPixel);
-                        AddPixelInterval(intervalStarts, intervalEnds, ref intervalCount,
-                            Math.Max(innerRight, outerLeft), outerRight, scale, firstPixel, lastPixel);
+                        double split = SideSplit(outer.Bounds.X, outer.Bounds.Width, leftWidth, rightWidth);
+                        leftCut = split;
+                        rightCut = split;
                     }
+
+                    samples[sample] = new FrameCurveSample(true, outerLeft, outerRight,
+                        hasInner, innerLeft, innerRight, leftCut, rightCut, fromTop);
+                    rowLeft = Math.Min(rowLeft, outerLeft);
+                    rowRight = Math.Max(rowRight, outerRight);
+
+                    // Across this span the sample is either inside the hole or on one horizontal edge.
+                    double sampleInteriorLeft = hasInner ? innerLeft : Math.Max(outerLeft, leftCut);
+                    double sampleInteriorRight = hasInner ? innerRight : Math.Min(outerRight, rightCut);
+                    interiorLeft = Math.Max(interiorLeft, sampleInteriorLeft);
+                    interiorRight = Math.Min(interiorRight, sampleInteriorRight);
                 }
 
-                intervalCount = MergePixelIntervals(intervalStarts, intervalEnds, intervalCount);
-                for (int interval = 0; interval < intervalCount; interval++)
+                if (rowLeft >= rowRight) continue;
+
+                int rowStart = (int)Math.Floor(Math.Clamp(rowLeft * scale, firstPixel, lastPixel));
+                int rowEnd = (int)Math.Ceiling(Math.Clamp(rowRight * scale, firstPixel, lastPixel));
+                int uniformStart = (int)Math.Ceiling(Math.Clamp(interiorLeft * scale, rowStart, rowEnd));
+                int uniformEnd = (int)Math.Floor(Math.Clamp(interiorRight * scale, uniformStart, rowEnd));
+
+                int runFrom = rowStart;
+                RgbaColor? runColour = null;
+                int pixel = rowStart;
+                while (pixel < rowEnd)
                 {
-                    int runStart = -1;
-                    RgbaColor runColour = default;
-                    for (int pixel = intervalStarts[interval]; pixel < intervalEnds[interval]; pixel++)
+                    var colour = PixelColour(samples, pixel, scale,
+                        leftEdge.Colour, topEdge.Colour, rightEdge.Colour, bottomEdge.Colour);
+                    if (colour != runColour)
                     {
-                        double coverage = 0, red = 0, green = 0, blue = 0;
-                        for (int sample = 0; sample < 4; sample++)
-                        {
-                            double sampleY = (row + (sample + 0.5) / 4) / scale;
-                            AccumulateSample(outer, inner, sampleY, pixel, scale,
-                                leftWidth, topWidth, rightWidth, bottomWidth,
-                                leftEdge.Colour, topEdge.Colour, rightEdge.Colour, bottomEdge.Colour,
-                                ref coverage, ref red, ref green, ref blue);
-                        }
-
-                        coverage /= 4;
-                        if (coverage >= 0.999999)
-                        {
-                            var colour = new RgbaColor(ToByte(red / (coverage * 4)),
-                                ToByte(green / (coverage * 4)), ToByte(blue / (coverage * 4)), byte.MaxValue);
-                            if (runStart < 0)
-                            {
-                                runStart = pixel;
-                                runColour = colour;
-                            }
-                            else if (runColour != colour)
-                            {
-                                FillSolidRun(runStart, pixel, row, runColour);
-                                runStart = pixel;
-                                runColour = colour;
-                            }
-                        }
-                        else
-                        {
-                            if (runStart >= 0)
-                            {
-                                FillSolidRun(runStart, pixel, row, runColour);
-                                runStart = -1;
-                            }
-                            if (coverage > 0)
-                            {
-                                var colour = new RgbaColor(ToByte(red / (coverage * 4)),
-                                    ToByte(green / (coverage * 4)), ToByte(blue / (coverage * 4)),
-                                    ToByte(coverage * 255));
-                                context.FillRectangle(new LogicalBounds(pixel / scale, row / scale,
-                                    1 / scale, 1 / scale), colour);
-                            }
-                        }
+                        FlushRun();
+                        runFrom = pixel;
+                        runColour = colour;
                     }
-                    if (runStart >= 0) FillSolidRun(runStart, intervalEnds[interval], row, runColour);
+
+                    pixel = pixel == uniformStart && uniformEnd > pixel ? uniformEnd : pixel + 1;
+                }
+                FlushRun();
+
+                void FlushRun()
+                {
+                    if (runColour is not { } colour) return;
+                    context.FillRectangle(new LogicalBounds(runFrom / scale, row / scale,
+                        (pixel - runFrom) / scale, 1 / scale), colour);
                 }
             }
         }
-
-        void FillSolidRun(int from, int to, int row, RgbaColor colour)
-        {
-            if (to <= from) return;
-            context.FillRectangle(new LogicalBounds(from / scale, row / scale,
-                (to - from) / scale, 1 / scale), colour);
-        }
     }
 
-    private static void AddPixelInterval(Span<int> starts, Span<int> ends, ref int count,
-        double left, double right, double scale, int minPixel, int maxPixel)
-    {
-        if (right <= left) return;
-        double startPosition = left * scale;
-        double endPosition = right * scale;
-        if (double.IsNaN(startPosition) || double.IsNaN(endPosition)) return;
-        int start = checked((int)Math.Floor(Math.Clamp(startPosition, minPixel, maxPixel)));
-        int end = checked((int)Math.Ceiling(Math.Clamp(endPosition, minPixel, maxPixel)));
-        if (end <= start) return;
-        starts[count] = start;
-        ends[count] = end;
-        count++;
-    }
-
-    private static int MergePixelIntervals(Span<int> starts, Span<int> ends, int count)
-    {
-        for (int i = 1; i < count; i++)
-        {
-            int start = starts[i], end = ends[i], j = i;
-            while (j > 0 && starts[j - 1] > start)
-            {
-                starts[j] = starts[j - 1];
-                ends[j] = ends[j - 1];
-                j--;
-            }
-            starts[j] = start;
-            ends[j] = end;
-        }
-
-        if (count == 0) return 0;
-        int merged = 0;
-        for (int i = 1; i < count; i++)
-        {
-            if (starts[i] <= ends[merged]) ends[merged] = Math.Max(ends[merged], ends[i]);
-            else
-            {
-                merged++;
-                starts[merged] = starts[i];
-                ends[merged] = ends[i];
-            }
-        }
-        return merged + 1;
-    }
-
-    private static void AccumulateSample(RoundedBoxContour outer, RoundedBoxContour inner,
-        double y, int pixel, double scale, double leftWidth, double topWidth,
-        double rightWidth, double bottomWidth, RgbaColor? leftColour, RgbaColor? topColour,
+    private static void AccumulateSample(FrameCurveSample sample, int pixel, double scale,
+        RgbaColor? leftColour, RgbaColor? topColour,
         RgbaColor? rightColour, RgbaColor? bottomColour,
         ref double coverage, ref double red, ref double green, ref double blue)
     {
-        if (!outer.TryGetHorizontalSpan(y, out double outerLeft, out double outerRight)) return;
-        bool hasInner = inner.TryGetHorizontalSpan(y, out double innerLeft, out double innerRight);
-        double topRatio = topWidth > 0 ? (y - outer.Bounds.Y) / topWidth : double.PositiveInfinity;
-        double bottomRatio = bottomWidth > 0 ? (outer.Bounds.Bottom - y) / bottomWidth : double.PositiveInfinity;
-        bool fromTop = topRatio <= bottomRatio;
-        double k = Math.Min(topRatio, bottomRatio);
-        double leftCut = outer.Bounds.X + leftWidth * k;
-        double rightCut = outer.Bounds.Right - rightWidth * k;
-        if (leftCut <= rightCut)
+        if (!sample.HasOuter) return;
+        AccumulateRingRange(sample.OuterLeft, sample.OuterRight, sample.HasInner,
+            sample.InnerLeft, sample.InnerRight, double.NegativeInfinity, sample.LeftCut,
+            leftColour, pixel, scale, ref coverage, ref red, ref green, ref blue);
+        AccumulateRingRange(sample.OuterLeft, sample.OuterRight, sample.HasInner,
+            sample.InnerLeft, sample.InnerRight, sample.LeftCut, sample.RightCut,
+            sample.FromTop ? topColour : bottomColour, pixel, scale,
+            ref coverage, ref red, ref green, ref blue);
+        AccumulateRingRange(sample.OuterLeft, sample.OuterRight, sample.HasInner,
+            sample.InnerLeft, sample.InnerRight, sample.RightCut, double.PositiveInfinity,
+            rightColour, pixel, scale, ref coverage, ref red, ref green, ref blue);
+    }
+
+    private readonly record struct FrameCurveSample(bool HasOuter, double OuterLeft, double OuterRight,
+        bool HasInner, double InnerLeft, double InnerRight, double LeftCut, double RightCut,
+        bool FromTop);
+
+    private static RgbaColor? PixelColour(ReadOnlySpan<FrameCurveSample> samples, int pixel, double scale,
+        RgbaColor? leftColour, RgbaColor? topColour, RgbaColor? rightColour, RgbaColor? bottomColour)
+    {
+        double coverage = 0, red = 0, green = 0, blue = 0;
+        for (int sample = 0; sample < samples.Length; sample++)
         {
-            AccumulateRingRange(outerLeft, outerRight, hasInner, innerLeft, innerRight,
-                double.NegativeInfinity, leftCut, leftColour, pixel, scale, ref coverage, ref red, ref green, ref blue);
-            AccumulateRingRange(outerLeft, outerRight, hasInner, innerLeft, innerRight,
-                leftCut, rightCut, fromTop ? topColour : bottomColour, pixel, scale, ref coverage, ref red, ref green, ref blue);
-            AccumulateRingRange(outerLeft, outerRight, hasInner, innerLeft, innerRight,
-                rightCut, double.PositiveInfinity, rightColour, pixel, scale, ref coverage, ref red, ref green, ref blue);
+            AccumulateSample(samples[sample], pixel, scale,
+                leftColour, topColour, rightColour, bottomColour,
+                ref coverage, ref red, ref green, ref blue);
         }
-        else
-        {
-            double split = SideSplit(outer.Bounds.X, outer.Bounds.Width, leftWidth, rightWidth);
-            AccumulateRingRange(outerLeft, outerRight, hasInner, innerLeft, innerRight,
-                double.NegativeInfinity, split, leftColour, pixel, scale, ref coverage, ref red, ref green, ref blue);
-            AccumulateRingRange(outerLeft, outerRight, hasInner, innerLeft, innerRight,
-                split, double.PositiveInfinity, rightColour, pixel, scale, ref coverage, ref red, ref green, ref blue);
-        }
+
+        if (coverage <= 0) return null;
+
+        byte alpha = ToByte(coverage / samples.Length * 255);
+        return new RgbaColor(ToByte(red / coverage), ToByte(green / coverage), ToByte(blue / coverage), alpha);
     }
 
     private static void AccumulateRingRange(double outerLeft, double outerRight, bool hasInner,

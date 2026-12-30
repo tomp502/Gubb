@@ -2914,33 +2914,35 @@ internal sealed class ControlCoordinator : IDisposable
             int firstDrawOrderIndex = drawOrder.Count;
             ControlDrawing? stockDrawing = null;
             (ControlDrawing Drawing, LogicalBounds Clip)? guide = null;
-            bool guideCaptured = false;
-            foreach (IReadOnlyList<CustomDrawingCommand>? part in CustomContentDrawingParts.Split(extension.Commands))
+            bool baseContentCaptured = false;
+            ReadOnlyMemory<CustomDrawingCommand> remaining = extension.Commands;
+            while (!remaining.IsEmpty)
             {
-                if (part is not null)
+                if (CustomContentDrawingCommands.TakeNext(ref remaining) is { } commands)
                 {
                     LogicalBounds paddingContent = new(contentBounds.X - extension.Padding.Left,
                         contentBounds.Y - extension.Padding.Top,
                         contentBounds.Width + extension.Padding.Left + extension.Padding.Right,
                         contentBounds.Height + extension.Padding.Top + extension.Padding.Bottom);
-                    var drawing = new CustomControlDrawing(part, extension.Padding.Left, extension.Padding.Top);
+                    var drawing = new CustomControlDrawing(commands, extension.Padding.Left, extension.Padding.Top);
                     drawOrder.Add(new CapturedControl(drawing, box.BorderBox, paddingContent, null,
                         control?.CaptureForceDrawWhenOffscreen ?? false, clip, element, roundedClipReference));
                     continue;
                 }
-                if (!guideCaptured)
+                bool firstBaseContent = !baseContentCaptured;
+                if (firstBaseContent)
                 {
                     if (element.CaptureCompletedLayoutDrawing(layoutSnapshot, box.ContentBox,
                             out LogicalBounds completedClip) is { } completedDrawing)
                         guide = (completedDrawing, completedClip);
-                    guideCaptured = true;
+                    baseContentCaptured = true;
                 }
                 if (guide is { } completedGuide)
                 {
                     drawOrder.Add(new CapturedControl(completedGuide.Drawing, box.BorderBox, contentBounds,
                         null, false, completedGuide.Clip, element));
                 }
-                if (stockDrawing is null)
+                if (firstBaseContent)
                 {
                     if (control is not null && control is not CustomControl)
                         stockDrawing = control.CaptureDrawing(baseContext);

@@ -120,6 +120,8 @@ internal sealed unsafe class VulkanRenderSession : IUiRenderSession, IUiDirectRe
     private readonly PortableTextPreparation _text = new();
     private readonly VulkanRenderer _renderer;
     private readonly List<VulkanDrawOperation> _operations = [];
+    private VulkanDrawingContext? _surfaceContext;
+    private VulkanDrawingContext? _contentContext;
     private bool _disposed;
     private UiRetirementResult? _retirement;
 
@@ -252,23 +254,15 @@ internal sealed unsafe class VulkanRenderSession : IUiRenderSession, IUiDirectRe
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         LastFrameMetrics = default;
-        if ((frame is null) == (direct is null) || (direct is not null && overlay is not null)) throw new ArgumentException("Exactly one drawing source is required.");
+        if ((frame is null) == (direct is null) || (direct is not null && overlay is not null))
+            throw new ArgumentException("Exactly one drawing source is required.");
+
         try
         {
-            WindowGeometry observed = geometry.Public;
-            var viewport = geometry.DrawingContentBounds;
-            bool needsSurfaceOperations = geometry.Frame is not null;
-            using VulkanDrawingContext? surface = needsSurfaceOperations
-                ? new VulkanDrawingContext(observed.Scale, 0, 0, geometry.SurfaceBounds, null, _operations)
-                : null;
-            using var content = surface?.CreateSibling(geometry.ContentOffsetX, geometry.ContentOffsetY, viewport) ??
-                new VulkanDrawingContext(observed.Scale, geometry.ContentOffsetX, geometry.ContentOffsetY, viewport,
-                    null, _operations);
-            using VulkanDrawingContext? footer = overlay is UiDiagnosticsOverlayFrame
-                ? (surface ?? content).CreateSibling(geometry.ContentOffsetX, geometry.ContentOffsetY,
-                    geometry.FullContentBounds)
-                : null;
-            UiFrameDrawing.DrawImmediateFrame(surface, content, footer, frame, overlay, direct, geometry);
+            if (frame is not null)
+                RecordCapturedFrame(frame, overlay, geometry);
+            else
+                RecordDirectFrame(direct!, geometry);
 
             _renderer.CollectFrameMetrics = CollectFrameMetrics;
             bool drawn = _renderer.TryDraw(geometry.PixelWidth, geometry.PixelHeight, _operations,
@@ -280,6 +274,63 @@ internal sealed unsafe class VulkanRenderSession : IUiRenderSession, IUiDirectRe
         {
             ClearRecordedOperations(_operations);
         }
+    }
+
+    private void RecordCapturedFrame(ICapturedDrawingFrame frame, ICapturedDrawingFrame? overlay,
+        UiGeometrySnapshot geometry)
+    {
+        try
+        {
+            double scale = geometry.Public.Scale;
+            if (geometry.Frame is null)
+                DropContext(ref _surfaceContext);
+            else
+                GetOrReplaceContext(ref _surfaceContext, scale, 0, 0, geometry.SurfaceBounds);
+
+            VulkanDrawingContext content = GetOrReplaceContext(ref _contentContext, scale,
+                geometry.ContentOffsetX, geometry.ContentOffsetY, geometry.DrawingContentBounds);
+
+            using VulkanDrawingContext? footer = overlay is UiDiagnosticsOverlayFrame
+                ? content.CreateSibling(geometry.ContentOffsetX, geometry.ContentOffsetY, geometry.FullContentBounds)
+                : null;
+            UiFrameDrawing.DrawImmediateFrame(_surfaceContext, content, footer, frame, overlay, null, geometry);
+        }
+        catch
+        {
+            DropContext(ref _surfaceContext);
+            DropContext(ref _contentContext);
+            throw;
+        }
+    }
+
+    private void RecordDirectFrame(IUiDirectDrawing direct, UiGeometrySnapshot geometry)
+    {
+        // A direct drawing callback borrows the context only for this paint.
+        using VulkanDrawingContext? surface = geometry.Frame is not null
+            ? new VulkanDrawingContext(geometry.Public.Scale, 0, 0, geometry.SurfaceBounds, null, _operations)
+            : null;
+        using var content = new VulkanDrawingContext(geometry.Public.Scale, geometry.ContentOffsetX,
+            geometry.ContentOffsetY, geometry.DrawingContentBounds, null, _operations);
+
+        UiFrameDrawing.DrawImmediateFrame(surface, content, null, null, null, direct, geometry);
+    }
+
+    private VulkanDrawingContext GetOrReplaceContext(ref VulkanDrawingContext? current,
+        double scale, double offsetX, double offsetY, LogicalBounds viewport)
+    {
+        if (current is not null && current.Matches(scale, offsetX, offsetY, viewport))
+            return current;
+
+        DropContext(ref current);
+        current = new VulkanDrawingContext(scale, offsetX, offsetY, viewport, null, _operations);
+        return current;
+    }
+
+    private static void DropContext(ref VulkanDrawingContext? current)
+    {
+        VulkanDrawingContext? previous = current;
+        current = null;
+        previous?.Dispose();
     }
 
     internal static void ClearRecordedOperations(List<VulkanDrawOperation> operations, bool releaseStorage = false)
@@ -297,6 +348,8 @@ internal sealed unsafe class VulkanRenderSession : IUiRenderSession, IUiDirectRe
         _disposed = true;
         ClearRecordedOperations(_operations, releaseStorage: true);
         VulkanRetirementResult rendererRetirement = _renderer.Retire();
+        DropContext(ref _surfaceContext);
+        DropContext(ref _contentContext);
         _retirement = new(rendererRetirement.State == VulkanRetirementState.Retired ? UiRetirementState.Retired : UiRetirementState.Retained,
             rendererRetirement.Error);
         if (_retirement.Value.State == UiRetirementState.Retired)

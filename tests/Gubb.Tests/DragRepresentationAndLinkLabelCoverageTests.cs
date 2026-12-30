@@ -185,7 +185,7 @@ public sealed class DragRepresentationCoverageTests
         Assert.That(decoration?.Background, Is.EqualTo(background));
         Assert.That(decoration?.Radius, Is.EqualTo(6));
         Assert.That(roundedClip, Is.Null);
-        Assert.That(sequence.Drawings.OfType<CustomControlDrawing>().Single().Commands,
+        Assert.That(sequence.Drawings.OfType<CustomControlDrawing>().Single().Commands.ToArray(),
             Has.Some.TypeOf<CustomFillRectangle>());
     }
 

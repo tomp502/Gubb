@@ -39,14 +39,14 @@ public sealed class GroupedCaptionPaintTests
         Assert.That(stockPalette.Close.Radius, Is.GreaterThan(0));
         Assert.That(stockPalette.Close.Border?.Top, Is.Not.Null);
 
-        (VulkanFill[] Fills, VulkanImageDraw[] Images) Render(FrameThemePalette palette, bool maximised = false)
+        (VulkanDrawOperation[] Fills, VulkanDrawPayloadView<VulkanImageDraw>[] Images) Render(FrameThemePalette palette, bool maximised = false)
         {
             UiGeometrySnapshot geometry = Geometry(width, height, maximised ? 0 : border, titleHeight, palette,
                 UiFrameCaptionPolicy.Standard, maximised);
             using var drawing = new VulkanDrawingContext(1, 0, 0, new LogicalBounds(0, 0, width, height));
             UiFrameDrawing.DrawFrame(drawing, geometry, geometry.Frame!);
-            return (drawing.Operations.OfType<VulkanFill>().ToArray(),
-                drawing.Operations.OfType<VulkanImageDraw>().ToArray());
+            return (drawing.Operations.Fills().ToArray(),
+                drawing.Operations.Payloads<VulkanImageDraw>().ToArray());
         }
 
         var stockPaint = Render(stockPalette);
@@ -65,8 +65,8 @@ public sealed class GroupedCaptionPaintTests
         {
             AssertArtwork(stockPaint.Images[index], stockArtwork[index], stockTints[index]);
             AssertArtwork(copiedPaint.Images[index], copiedArtwork[index], copiedTints[index]);
-            Assert.That(copiedPaint.Images[index].Source.RgbaPixels.ToArray(),
-                Is.EqualTo(stockPaint.Images[index].Source.RgbaPixels.ToArray()),
+            Assert.That(copiedPaint.Images[index].Payload.Source.RgbaPixels.ToArray(),
+                Is.EqualTo(stockPaint.Images[index].Payload.Source.RgbaPixels.ToArray()),
                 "Stock and copied sheets should emit the same caption artwork content.");
         }
         Assert.That(AlphaMask(stockPaint.Images[0]), Is.Not.EqualTo(AlphaMask(stockPaint.Images[1])));
@@ -83,8 +83,8 @@ public sealed class GroupedCaptionPaintTests
         var restorePaint = Render(restorePalette, maximised: true);
         LogicalBounds normalMaximise = UiFrameChromeLayout.ButtonBounds(2, width, border, titleHeight, CaptionLayout.Grouped);
         LogicalBounds restoreMaximise = UiFrameChromeLayout.ButtonBounds(2, width, 0, titleHeight, CaptionLayout.Grouped);
-        VulkanImageDraw normalMaximiseArtwork = ImagesWithin(stockPaint.Images, normalMaximise).Single();
-        VulkanImageDraw restoreArtwork = ImagesWithin(restorePaint.Images, restoreMaximise).Single();
+        VulkanDrawPayloadView<VulkanImageDraw> normalMaximiseArtwork = ImagesWithin(stockPaint.Images, normalMaximise).Single();
+        VulkanDrawPayloadView<VulkanImageDraw> restoreArtwork = ImagesWithin(restorePaint.Images, restoreMaximise).Single();
         AssertArtwork(restoreArtwork, restorePalette.Maximise.GlyphImage!.Value, restorePalette.Maximise.Glyph);
         Assert.That(AlphaMask(restoreArtwork), Is.Not.EqualTo(AlphaMask(normalMaximiseArtwork)),
             "The maximised state selects the authored Restore silhouette rather than Maximise.");
@@ -121,7 +121,7 @@ public sealed class GroupedCaptionPaintTests
         LogicalBounds close = UiFrameChromeLayout.ButtonBounds(3, width, border, titleHeight, CaptionLayout.Grouped);
         int secondSeamX = (int)close.X;
         int secondSeamY = (int)(close.Y + close.Height / 2);
-        VulkanFill[] secondSeamPaint = drawing.Operations.OfType<VulkanFill>().Where(fill =>
+        VulkanDrawOperation[] secondSeamPaint = drawing.Operations.Fills().Where(fill =>
             (Matches(fill, transparentNextLeft) || Matches(fill, previousRight)) &&
             fill.Bounds.X <= secondSeamX && fill.Bounds.X + fill.Bounds.Width > secondSeamX &&
             fill.Bounds.Y <= secondSeamY && fill.Bounds.Y + fill.Bounds.Height > secondSeamY).ToArray();
@@ -131,7 +131,7 @@ public sealed class GroupedCaptionPaintTests
 
         int cornerX = (int)close.X;
         int cornerY = (int)close.Y;
-        VulkanFill[] cornerPaint = drawing.Operations.OfType<VulkanFill>().Where(fill =>
+        VulkanDrawOperation[] cornerPaint = drawing.Operations.Fills().Where(fill =>
             (Matches(fill, ordinaryBorder) || Matches(fill, transparentNextLeft)) &&
             fill.Bounds.X <= cornerX && fill.Bounds.X + fill.Bounds.Width > cornerX &&
             fill.Bounds.Y <= cornerY && fill.Bounds.Y + fill.Bounds.Height > cornerY).ToArray();
@@ -180,7 +180,7 @@ public sealed class GroupedCaptionPaintTests
         int seamX = FramePixelEdge.Round(maximise.X, scale);
         int seamY = FramePixelEdge.Round(maximise.Y + maximise.Height / 2, scale);
         RgbaColor seamColour = palette.Maximise.Border!.Value.Left!.Value.Color;
-        VulkanFill[] seamPaint = drawing.Operations.OfType<VulkanFill>().Where(fill =>
+        VulkanDrawOperation[] seamPaint = drawing.Operations.Fills().Where(fill =>
             fill.Bounds.X == seamX && fill.Bounds.Y <= seamY && fill.Bounds.Y + fill.Bounds.Height > seamY &&
             Matches(fill, seamColour)).ToArray();
 
@@ -272,23 +272,21 @@ public sealed class GroupedCaptionPaintTests
             CaptionLayout: palette.CaptionLayout));
     }
 
-    private static bool Matches(VulkanFill fill, RgbaColor colour) =>
-        Math.Abs(fill.R - colour.R / 255f) < 1e-6f && Math.Abs(fill.G - colour.G / 255f) < 1e-6f &&
-        Math.Abs(fill.B - colour.B / 255f) < 1e-6f && Math.Abs(fill.A - colour.A / 255f) < 1e-6f;
+    private static bool Matches(VulkanDrawOperation fill, RgbaColor colour) => fill.Colour == colour;
 
-    private static VulkanImageDraw[] ImagesWithin(IEnumerable<VulkanImageDraw> images, LogicalBounds bounds) =>
+    private static VulkanDrawPayloadView<VulkanImageDraw>[] ImagesWithin(IEnumerable<VulkanDrawPayloadView<VulkanImageDraw>> images, LogicalBounds bounds) =>
         images.Where(image => image.Bounds.X >= bounds.X - 1 && image.Bounds.Y >= bounds.Y - 1 &&
             image.Bounds.X + image.Bounds.Width <= bounds.Right + 1 &&
             image.Bounds.Y + image.Bounds.Height <= bounds.Bottom + 1).ToArray();
 
-    private static void AssertArtwork(VulkanImageDraw actual, CapturedIcon expected, RgbaColor tint)
+    private static void AssertArtwork(VulkanDrawPayloadView<VulkanImageDraw> actual, CapturedIcon expected, RgbaColor tint)
     {
-        byte[] pixels = actual.Source.RgbaPixels.ToArray();
+        byte[] pixels = actual.Payload.Source.RgbaPixels.ToArray();
         int width = Math.Max(1, (int)Math.Ceiling(actual.Bounds.Width));
         int height = Math.Max(1, (int)Math.Ceiling(actual.Bounds.Height));
         DecodedRasterImage expectedPixels = expected.Resolve(width, height);
-        Assert.That(actual.Source.Width, Is.EqualTo(expectedPixels.Width));
-        Assert.That(actual.Source.Height, Is.EqualTo(expectedPixels.Height));
+        Assert.That(actual.Payload.Source.Width, Is.EqualTo(expectedPixels.Width));
+        Assert.That(actual.Payload.Source.Height, Is.EqualTo(expectedPixels.Height));
         Assert.That(pixels, Is.EqualTo(expectedPixels.RgbaPixels.ToArray()),
             "DrawImage should carry the resolved CaptionArtworkImage pixels.");
         int[] visible = Enumerable.Range(0, pixels.Length / 4).Where(index => pixels[index * 4 + 3] != 0).ToArray();
@@ -297,14 +295,14 @@ public sealed class GroupedCaptionPaintTests
             pixels[index * 4 + 2] == tint.B), Is.True, "Caption artwork should use the selected current-colour tint.");
     }
 
-    private static byte[] AlphaMask(VulkanImageDraw image)
+    private static byte[] AlphaMask(VulkanDrawPayloadView<VulkanImageDraw> image)
     {
-        byte[] pixels = image.Source.RgbaPixels.ToArray();
+        byte[] pixels = image.Payload.Source.RgbaPixels.ToArray();
         return Enumerable.Range(0, pixels.Length / 4).Select(index => pixels[index * 4 + 3]).ToArray();
     }
 
     private static bool HasButtonFillAt(VulkanDrawingContext drawing, LogicalBounds slot, int x, int y, double frameWidth) =>
-        drawing.Operations.OfType<VulkanFill>().Any(fill => fill.Bounds.Width < frameWidth &&
+        drawing.Operations.Fills().Any(fill => fill.Bounds.Width < frameWidth &&
             fill.Bounds.X >= slot.X && fill.Bounds.X + fill.Bounds.Width <= slot.Right &&
             x >= fill.Bounds.X && x < fill.Bounds.X + fill.Bounds.Width &&
             y >= fill.Bounds.Y && y < fill.Bounds.Y + fill.Bounds.Height);

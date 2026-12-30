@@ -218,9 +218,9 @@ public sealed class CustomControlStyleSnapshot
 /// <remarks>Gubb seals the builder when the drawing callback returns and paints the captured commands for that frame. Use it on the creating UI thread; do not retain it for a later paint.</remarks>
 public sealed class CustomDrawingBuilder
 {
-    private static readonly IReadOnlyList<CustomDrawingCommand> EmptyCommands = Array.Empty<CustomDrawingCommand>();
-    private static readonly IReadOnlyList<CustomDrawingCommand> BaseOnlyCommands = Array.AsReadOnly<CustomDrawingCommand>(
-        [new CustomBaseContentMarker()]);
+    private static readonly CustomBaseContentMarker BaseContentMarker = new();
+    private static readonly ReadOnlyMemory<CustomDrawingCommand> BaseOnlyCommands =
+        new CustomDrawingCommand[] { BaseContentMarker };
     private readonly int _ownerThreadId;
     private TextBoxGeometryPreparer? _prepareTextBox;
     private CustomControlStyleSnapshot? _styles;
@@ -352,10 +352,10 @@ public sealed class CustomDrawingBuilder
     {
         VerifyOpen();
         if (_commands is null) _baseMarkersBeforeFirstCommand++;
-        else Add(new CustomBaseContentMarker());
+        else Add(BaseContentMarker);
     }
 
-    internal IReadOnlyList<CustomDrawingCommand> Freeze()
+    internal ReadOnlyMemory<CustomDrawingCommand> Freeze()
     {
         VerifyOpen();
         if (_commands is null)
@@ -363,15 +363,21 @@ public sealed class CustomDrawingBuilder
             Seal();
             return _baseMarkersBeforeFirstCommand switch
             {
-                0 => EmptyCommands,
+                0 => ReadOnlyMemory<CustomDrawingCommand>.Empty,
                 1 => BaseOnlyCommands,
-                _ => Array.AsReadOnly(Enumerable.Repeat<CustomDrawingCommand>(
-                    new CustomBaseContentMarker(), _baseMarkersBeforeFirstCommand).ToArray())
+                _ => FreezeBaseMarkers()
             };
         }
         CustomDrawingCommand[] frozen = _commands.ToArray();
         Seal();
-        return Array.AsReadOnly(frozen);
+        return frozen;
+    }
+
+    private ReadOnlyMemory<CustomDrawingCommand> FreezeBaseMarkers()
+    {
+        CustomDrawingCommand[] markers = new CustomDrawingCommand[_baseMarkersBeforeFirstCommand];
+        Array.Fill(markers, BaseContentMarker);
+        return markers;
     }
 
     internal void Seal()
@@ -391,7 +397,7 @@ public sealed class CustomDrawingBuilder
         {
             _commands = [];
             for (int index = 0; index < _baseMarkersBeforeFirstCommand; index++)
-                _commands.Add(new CustomBaseContentMarker());
+                _commands.Add(BaseContentMarker);
             _baseMarkersBeforeFirstCommand = 0;
         }
         _commands.Add(command);
@@ -415,41 +421,27 @@ internal sealed record CustomDrawImage(CapturedIcon Image, LogicalBounds Bounds)
 internal sealed record CustomBaseContentMarker : CustomDrawingCommand;
 internal readonly record struct CustomContentPadding(double Left, double Right, double Top, double Bottom);
 internal sealed record CustomContentDrawingCapture(CustomContentPadding Padding,
-    IReadOnlyList<CustomDrawingCommand> Commands, bool RequestsNextFrame);
-internal static class CustomContentDrawingParts
+    ReadOnlyMemory<CustomDrawingCommand> Commands, bool RequestsNextFrame);
+internal static class CustomContentDrawingCommands
 {
-    internal static IReadOnlyList<IReadOnlyList<CustomDrawingCommand>?> Split(
-        IReadOnlyList<CustomDrawingCommand> commands)
+    // Callers invoke this only while remaining is non-empty; null represents one base-content marker.
+    internal static ReadOnlyMemory<CustomDrawingCommand>? TakeNext(
+        ref ReadOnlyMemory<CustomDrawingCommand> remaining)
     {
-        if (commands.Count == 0) return Array.Empty<IReadOnlyList<CustomDrawingCommand>?>();
-
-        int firstMarker = -1;
-        for (int index = 0; index < commands.Count; index++)
+        ReadOnlySpan<CustomDrawingCommand> span = remaining.Span;
+        if (span[0] is CustomBaseContentMarker)
         {
-            if (commands[index] is not CustomBaseContentMarker) continue;
-            firstMarker = index;
-            break;
+            remaining = remaining[1..];
+            return null;
         }
-        if (firstMarker < 0) return Array.AsReadOnly<IReadOnlyList<CustomDrawingCommand>?>([commands]);
 
-        var parts = new List<IReadOnlyList<CustomDrawingCommand>?>();
-        var segment = new List<CustomDrawingCommand>();
-        for (int index = 0; index < commands.Count; index++)
-        {
-            CustomDrawingCommand command = commands[index];
-            if (command is CustomBaseContentMarker)
-            {
-                if (segment.Count != 0)
-                {
-                    parts.Add(Array.AsReadOnly(segment.ToArray()));
-                    segment.Clear();
-                }
-                parts.Add(null);
-            }
-            else segment.Add(command);
-        }
-        if (segment.Count != 0) parts.Add(Array.AsReadOnly(segment.ToArray()));
-        return Array.AsReadOnly(parts.ToArray());
+        int length = 0;
+        while (length < span.Length && span[length] is not CustomBaseContentMarker)
+            length++;
+
+        ReadOnlyMemory<CustomDrawingCommand> commands = remaining[..length];
+        remaining = remaining[length..];
+        return commands;
     }
 }
 

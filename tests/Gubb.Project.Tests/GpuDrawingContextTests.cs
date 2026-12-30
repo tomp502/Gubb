@@ -363,9 +363,9 @@ public sealed class GpuDrawingContextTests
             vulkan.DrawTextEditor(geometry, "A", 0, 1, 0, 0, new RgbaColor(255, 255, 255, 255), selection, contentBounds, false,
                 null, -1, null, new RgbaColor(255, 255, 255, 255), 1);
 
-        VulkanTextEditor vulkanSelection = vulkan.Operations.OfType<VulkanTextEditor>().Single();
-        Assert.That((vulkanSelection.Anchor, vulkanSelection.Caret), Is.EqualTo((0, 1)));
-        Assert.That(vulkanSelection.SelectionBackground, Is.EqualTo(selection));
+        var vulkanSelection = vulkan.Operations.Payloads<VulkanTextEditor>().Single();
+        Assert.That((vulkanSelection.Payload.Anchor, vulkanSelection.Payload.Caret), Is.EqualTo((0, 1)));
+        Assert.That(vulkanSelection.Payload.SelectionBackground, Is.EqualTo(selection));
 
         Assert.That(outer.TryGetHorizontalSpan(0.5, out double outerLeft, out double outerRight), Is.True);
         Assert.That(0.5, Is.LessThan(outerLeft), "the parent rounded corner excludes the first pixel centre");
@@ -430,11 +430,11 @@ public sealed class GpuDrawingContextTests
             int nestedStart = vulkan.Operations.Count;
             using (vulkan.BeginRoundedClip(child))
                 vulkan.FillRectangle(bounds, fill);
-            VulkanFill[] nestedVulkanFills = vulkan.Operations.Skip(nestedStart).OfType<VulkanFill>().ToArray();
+            VulkanDrawOperation[] nestedVulkanFills = vulkan.Operations.Skip(nestedStart).Fills().ToArray();
 
             int restoredStart = vulkan.Operations.Count;
             vulkan.FillRectangle(bounds, restoredFill);
-            VulkanFill[] restoredVulkanFills = vulkan.Operations.Skip(restoredStart).OfType<VulkanFill>().ToArray();
+            VulkanDrawOperation[] restoredVulkanFills = vulkan.Operations.Skip(restoredStart).Fills().ToArray();
 
             Assert.That(nestedVulkanFills.All(draw => draw.Bounds == new PixelBounds(0, 0, 20, 20)), Is.True);
             Assert.That(restoredVulkanFills.All(draw => draw.Bounds == new PixelBounds(0, 0, 20, 20)), Is.True);
@@ -470,7 +470,7 @@ public sealed class GpuDrawingContextTests
     private static int CountSharedCoverage(RecordedDraw draw, double x, double y) =>
         CommandContains(draw.Parameters, x, y) ? 1 : 0;
 
-    private static int CountVulkanCoverage(VulkanFill draw, double x, double y)
+    private static int CountVulkanCoverage(VulkanDrawOperation draw, double x, double y)
     {
         if (!CommandContains(draw, x, y))
             return 0;
@@ -497,7 +497,7 @@ public sealed class GpuDrawingContextTests
     private static bool CommandContains(GpuDrawParameters draw, double x, double y) =>
         CommandContains(ToPixelBounds(draw.Bounds), ToPixelBounds(draw.Clip), GetRoundedClip(draw), x, y);
 
-    private static bool CommandContains(VulkanFill draw, double x, double y) =>
+    private static bool CommandContains(VulkanDrawOperation draw, double x, double y) =>
         CommandContains(draw.Bounds, draw.Clip, draw.RoundedClip, x, y);
 
     private static bool CommandContains(PixelBounds bounds, PixelBounds clip, RoundedBoxContour? roundedClip,
@@ -515,9 +515,7 @@ public sealed class GpuDrawingContextTests
     private static Vector4 ToVector(RgbaColor colour) =>
         new(colour.R / 255f, colour.G / 255f, colour.B / 255f, colour.A / 255f);
 
-    private static bool Matches(VulkanFill fill, RgbaColor colour) =>
-        fill.R == colour.R / 255f && fill.G == colour.G / 255f &&
-        fill.B == colour.B / 255f && fill.A == colour.A / 255f;
+    private static bool Matches(VulkanDrawOperation fill, RgbaColor colour) => fill.Colour == colour;
 
     [Test]
     public void EditorSelectionAddsHardBreakCellButNotSoftWrapCell()

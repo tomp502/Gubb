@@ -24,6 +24,7 @@ public sealed class VulkanChromeRecorder : IDisposable
     private readonly int _ownerThread = Environment.CurrentManagedThreadId;
     private readonly VulkanPaintResources _paintResources;
     private readonly VulkanDrawPipelines _pipelines;
+    private readonly List<VulkanDrawOperation> _operations = [];
     private Frame? _outstanding;
     private bool _disposed;
 
@@ -69,17 +70,15 @@ public sealed class VulkanChromeRecorder : IDisposable
         }
     }
 
-    /// <summary>An opaque, single-use token containing the prepared chrome operations.</summary>
+    /// <summary>An opaque, single-use token for one prepared chrome frame.</summary>
     public sealed class Frame
     {
-        internal Frame(Extent2D extent, IReadOnlyList<VulkanDrawOperation> operations)
+        internal Frame(Extent2D extent)
         {
             Extent = extent;
-            Operations = operations;
         }
 
         internal Extent2D Extent { get; }
-        internal IReadOnlyList<VulkanDrawOperation> Operations { get; }
         internal CommandBuffer CommandBuffer { get; set; }
         internal RecordingPhase Phase { get; set; }
     }
@@ -99,10 +98,10 @@ public sealed class VulkanChromeRecorder : IDisposable
             UiGeometrySnapshot geometry = frame.Geometry;
             UiFrameSnapshot chrome = geometry.Frame! with { Palette = null };
             var clip = new PixelBounds(0, 0, actualExtent.Width, actualExtent.Height);
-            using var drawing = new VulkanDrawingContext(frame.Scale, 0, 0, geometry.SurfaceBounds, clip);
+            using var drawing = new VulkanDrawingContext(frame.Scale, 0, 0, geometry.SurfaceBounds, clip, _operations);
             UiFrameDrawing.DrawFrame(drawing, geometry, chrome, clipTitleToCaption: true);
-            _paintResources.Prepare(drawing.Operations);
-            var token = new Frame(actualExtent, drawing.Operations);
+            _paintResources.Prepare(_operations);
+            var token = new Frame(actualExtent);
             _outstanding = token;
             return token;
         }
@@ -140,8 +139,8 @@ public sealed class VulkanChromeRecorder : IDisposable
             throw new ArgumentException("Chrome drawing must use the command buffer used for its uploads.", nameof(commands));
         frame.Phase = RecordingPhase.Failed;
         _paintResources.BindDrawState();
-        foreach (VulkanDrawOperation operation in frame.Operations)
-            _paintResources.RecordOperation(operation);
+        for (int operationIndex = 0; operationIndex < _operations.Count; operationIndex++)
+            _paintResources.RecordOperation(_operations[operationIndex]);
         frame.Phase = RecordingPhase.Recorded;
     }
 
@@ -157,17 +156,18 @@ public sealed class VulkanChromeRecorder : IDisposable
                 if (frame.Phase != RecordingPhase.Recorded)
                     throw new InvalidOperationException("Completed requires successful upload and chrome recording plus caller-attested GPU completion.");
                 _paintResources.CommitRecordedUploads();
-                _outstanding = null;
                 break;
             case VulkanChromeFrameRelease.DiscardedBeforeSubmission:
                 _paintResources.TraceDiscardedUploads();
-                _outstanding = null;
                 break;
             case VulkanChromeFrameRelease.DeviceLost:
                 _outstanding = null;
                 ThrowCleanupError(CleanupOwnedResources());
-                break;
+                return;
         }
+
+        _operations.Clear();
+        _outstanding = null;
     }
 
     /// <summary>Destroys owned painter resources. Borrowed Vulkan handles remain caller-owned.</summary>
@@ -253,6 +253,8 @@ public sealed class VulkanChromeRecorder : IDisposable
     {
         if (_disposed) return null;
         _disposed = true;
+        _operations.Clear();
+        _operations.Capacity = 0;
         return Cleanup(_paintResources, _pipelines);
     }
 

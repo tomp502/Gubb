@@ -454,16 +454,36 @@ internal static class DrawingStyleCapture
     internal static ControlDrawing CaptureExtensionDrawingSequence(CustomContentDrawingCapture extension,
         Func<ControlDrawing?>? captureBase)
     {
-        var drawings = new List<ControlDrawing>();
+        ControlDrawing? firstDrawing = null;
+        List<ControlDrawing>? drawings = null;
+
+        void AddDrawing(ControlDrawing drawing)
+        {
+            if (firstDrawing is null)
+            {
+                firstDrawing = drawing;
+                return;
+            }
+
+            if (drawings is null)
+            {
+                drawings = [firstDrawing, drawing];
+                return;
+            }
+
+            drawings.Add(drawing);
+        }
+
         ControlDrawing? stock = null;
         bool stockCaptured = false;
         try
         {
-            foreach (IReadOnlyList<CustomDrawingCommand>? part in CustomContentDrawingParts.Split(extension.Commands))
+            ReadOnlyMemory<CustomDrawingCommand> remaining = extension.Commands;
+            while (!remaining.IsEmpty)
             {
-                if (part is not null)
+                if (CustomContentDrawingCommands.TakeNext(ref remaining) is { } commands)
                 {
-                    drawings.Add(new CustomControlDrawing(part, extension.Padding.Left, extension.Padding.Top));
+                    AddDrawing(new CustomControlDrawing(commands, extension.Padding.Left, extension.Padding.Top));
                     continue;
                 }
 
@@ -473,16 +493,13 @@ internal static class DrawingStyleCapture
                     stockCaptured = true;
                 }
 
-                if (stock is not null) drawings.Add(stock);
+                if (stock is not null) AddDrawing(stock);
             }
 
-            return drawings.Count switch
-            {
-                0 => new CustomControlDrawing(Array.Empty<CustomDrawingCommand>(),
-                    extension.Padding.Left, extension.Padding.Top),
-                1 => drawings[0],
-                _ => new SequentialControlDrawing(Array.AsReadOnly(drawings.ToArray()))
-            };
+            return drawings is not null
+                ? new SequentialControlDrawing(Array.AsReadOnly(drawings.ToArray()))
+                : firstDrawing ?? new CustomControlDrawing(ReadOnlyMemory<CustomDrawingCommand>.Empty,
+                    extension.Padding.Left, extension.Padding.Top);
         }
         catch (Exception captureError)
         {

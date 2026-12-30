@@ -18,7 +18,7 @@ internal sealed unsafe partial class VulkanRenderer
         };
         Check(_vk.BeginCommandBuffer(_commandBuffer, &begin), "begin frame commands");
         _paintResources.RecordUploads();
-        if (opacityGroups is not null) RecordOpacityGroups(opacityGroups);
+        if (opacityGroups is not null) RecordOpacityGroups(operations, opacityGroups);
         var clear = new ClearValue { Color = new ClearColorValue(0f, 0f, 0f, 1f) };
         var pass = new RenderPassBeginInfo
         {
@@ -32,7 +32,7 @@ internal sealed unsafe partial class VulkanRenderer
         _vk.CmdBeginRenderPass(_commandBuffer, &pass, SubpassContents.Inline);
         _paintResources.BindDrawState();
         if (opacityGroups is null) RecordDrawingOperations(operations);
-        else RecordDrawingItems(opacityGroups);
+        else RecordDrawingItems(operations, opacityGroups);
         if (_supportsTransparentFrameCorners && frameCornerContour is { IsRounded: true } contour)
             ClearFrameCornerSpans(contour, scale);
         _vk.CmdEndRenderPass(_commandBuffer);
@@ -205,39 +205,43 @@ internal sealed unsafe partial class VulkanRenderer
 
     private void RecordDrawingOperations(IReadOnlyList<VulkanDrawOperation> operations)
     {
-        foreach (VulkanDrawOperation operation in operations)
+        for (int operationIndex = 0; operationIndex < operations.Count; operationIndex++)
         {
-            if (operation is VulkanOpacityGroupBegin or VulkanOpacityGroupEnd or VulkanBlurGroupBegin or VulkanBlurGroupEnd) continue;
+            VulkanDrawOperation operation = operations[operationIndex];
+            if (operation.Payload is VulkanOpacityGroupBegin or VulkanOpacityGroupEnd or VulkanBlurGroupBegin or VulkanBlurGroupEnd) continue;
             RecordDrawingOperation(operation);
         }
     }
 
-    private void PrepareOpacityGroups(IEnumerable<VulkanOpacityGroupPlan.Item> items)
+    private void PrepareOpacityGroups(IReadOnlyList<VulkanOpacityGroupPlan.Item> items)
     {
         var groups = new List<VulkanOpacityGroupPlan.Group>();
         CollectOpacityGroups(items, groups);
         _paintResources.PrepareOpacityTargets(groups, _colourFormat);
     }
 
-    private static void CollectOpacityGroups(IEnumerable<VulkanOpacityGroupPlan.Item> items,
+    private static void CollectOpacityGroups(IReadOnlyList<VulkanOpacityGroupPlan.Item> items,
         List<VulkanOpacityGroupPlan.Group> groups)
     {
-        foreach (VulkanOpacityGroupPlan.Item item in items)
+        for (int itemIndex = 0; itemIndex < items.Count; itemIndex++)
         {
+            VulkanOpacityGroupPlan.Item item = items[itemIndex];
             if (item.Group is not { } group) continue;
             CollectOpacityGroups(group.Items, groups);
             if (!group.VisibleBounds.IsEmpty) groups.Add(group);
         }
     }
 
-    private void RecordOpacityGroups(IEnumerable<VulkanOpacityGroupPlan.Item> items)
+    private void RecordOpacityGroups(IReadOnlyList<VulkanDrawOperation> operations,
+        IReadOnlyList<VulkanOpacityGroupPlan.Item> items)
     {
-        foreach (VulkanOpacityGroupPlan.Item item in items)
+        for (int itemIndex = 0; itemIndex < items.Count; itemIndex++)
         {
+            VulkanOpacityGroupPlan.Item item = items[itemIndex];
             if (item.Group is not { Target: { } target } group) continue;
-            RecordOpacityGroups(group.Items);
+            RecordOpacityGroups(operations, group.Items);
             _paintResources.BeginOpacityTarget(target);
-            try { RecordDrawingItems(group.Items); }
+            try { RecordDrawingItems(operations, group.Items); }
             finally { _paintResources.EndOpacityTarget(target); }
             if (group.Blur is { } blur)
             {
@@ -254,16 +258,17 @@ internal sealed unsafe partial class VulkanRenderer
                     try { _paintResources.RecordBlurPass(source, filterY, blur.FilterY, horizontal: false); }
                     finally { _paintResources.EndOpacityTarget(filterY); }
                 }
-                RecordBackdropTarget(group, blur);
+                RecordBackdropTarget(operations, group, blur);
             }
         }
     }
 
-    private void RecordBackdropTarget(VulkanOpacityGroupPlan.Group group, VulkanBlurGroupBegin blur)
+    private void RecordBackdropTarget(IReadOnlyList<VulkanDrawOperation> operations,
+        VulkanOpacityGroupPlan.Group group, VulkanBlurGroupBegin blur)
     {
         if (group.BackdropTarget is not { } backdropTarget) return;
         _paintResources.BeginBackdropTarget(backdropTarget, group.IsRootLevel, group.BackdropSampleBounds);
-        try { RecordDrawingItems(group.BackdropItems!.Take(group.BackdropPrefixCount), skipHosted: true); }
+        try { RecordDrawingItems(operations, group.BackdropItems!, group.BackdropPrefixCount, skipHosted: true); }
         finally { _paintResources.EndOpacityTarget(backdropTarget); }
 
         if (group.BackdropXTarget is { } filterX)
@@ -283,19 +288,23 @@ internal sealed unsafe partial class VulkanRenderer
         }
     }
 
-    private void RecordDrawingItems(IEnumerable<VulkanOpacityGroupPlan.Item> items, bool skipHosted = false)
+    private void RecordDrawingItems(IReadOnlyList<VulkanDrawOperation> operations,
+        IReadOnlyList<VulkanOpacityGroupPlan.Item> items, int count = -1, bool skipHosted = false)
     {
-        foreach (VulkanOpacityGroupPlan.Item item in items)
+        int itemCount = count < 0 ? items.Count : Math.Min(count, items.Count);
+        for (int itemIndex = 0; itemIndex < itemCount; itemIndex++)
         {
+            VulkanOpacityGroupPlan.Item item = items[itemIndex];
             if (item.Group is { } group)
             {
                 if (group.Target is not null) _paintResources.RecordOpacityComposite(group);
                 if (group.BackdropTarget is not null)
                     _paintResources.RecordBackdropComposite(group);
             }
-            else if (item.Operation is { } operation)
+            else if (item.OperationIndex >= 0)
             {
-                if (skipHosted && operation is VulkanHostedCallback) continue;
+                VulkanDrawOperation operation = operations[item.OperationIndex];
+                if (skipHosted && operation.Payload is VulkanHostedCallback) continue;
                 RecordDrawingOperation(operation);
             }
         }
@@ -303,12 +312,12 @@ internal sealed unsafe partial class VulkanRenderer
 
     private void RecordDrawingOperation(VulkanDrawOperation operation)
     {
-        if (operation is VulkanHostedCallback hosted)
+        if (operation.Payload is VulkanHostedCallback hosted)
         {
             if (!ReferenceEquals(hosted.Registration, _hostedRegistration) || !_hostedResourcesLive)
                 throw new VulkanHostedCallbackException(new InvalidOperationException("The hosted control must use this window's retained registration."));
-            PixelBounds projectedBounds = VulkanPaintResources.MapPixelBounds(hosted.Bounds, hosted.DisplayTransform);
-            PixelBounds projectedClip = VulkanPaintResources.GetProjectedClip(hosted);
+            PixelBounds projectedBounds = VulkanPaintResources.MapPixelBounds(operation.Bounds, operation.DisplayTransform);
+            PixelBounds projectedClip = VulkanPaintResources.GetProjectedClip(operation);
             if (!_paintResources.TryGetFramebufferRect(projectedClip, out Rect2D visible) || projectedBounds.IsEmpty) return;
             var viewport = new Viewport(projectedBounds.X, projectedBounds.Y,
                 projectedBounds.Width, projectedBounds.Height, 0, 1);
@@ -322,15 +331,15 @@ internal sealed unsafe partial class VulkanRenderer
             }
             _paintResources.BindDrawState();
         }
-        else if (operation is VulkanCanvasCallback canvas)
+        else if (operation.Payload is VulkanCanvasCallback canvas)
         {
             if (!ReferenceEquals(canvas.Registration, _canvasRegistration) || _canvasWorker is null)
                 throw new VulkanCanvasWorkerFailureException(new InvalidOperationException(
                     "The canvas control must use this window's offscreen registration."));
             VulkanCanvasImageLease? lease = _canvasRecordingLease;
-            PixelBounds projectedClip = VulkanPaintResources.GetProjectedClip(canvas);
+            PixelBounds projectedClip = VulkanPaintResources.GetProjectedClip(operation);
             if (lease is null && !_canvasRecordingLeaseResolved &&
-                _paintResources.TryGetFramebufferRect(projectedClip, out _) && !canvas.Bounds.IsEmpty)
+                _paintResources.TryGetFramebufferRect(projectedClip, out _) && !operation.Bounds.IsEmpty)
             {
                 _canvasRecordingLeaseResolved = true;
                 if (_canvasWorker.TryReserveForRecording(out VulkanCanvasImageLease reserved))
@@ -339,7 +348,7 @@ internal sealed unsafe partial class VulkanRenderer
                     _canvasRecordingLease = reserved;
                 }
             }
-            _paintResources.RecordCanvas(lease, canvas.Bounds, projectedClip, canvas.DisplayTransform, canvas.RoundedClip);
+            _paintResources.RecordCanvas(lease, operation.Bounds, projectedClip, operation.DisplayTransform, operation.RoundedClip);
         }
         else _paintResources.RecordOperation(operation);
     }

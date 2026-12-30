@@ -121,12 +121,12 @@ internal sealed record RectangleDrawing(RgbaColor Colour) : ControlDrawing
         context.FillRectangle(new LogicalBounds(0, 0, width, height), Colour);
 }
 
-internal sealed record CustomControlDrawing(IReadOnlyList<CustomDrawingCommand> Commands,
+internal sealed record CustomControlDrawing(ReadOnlyMemory<CustomDrawingCommand> Commands,
     double OffsetX = 0, double OffsetY = 0) : ControlDrawing
 {
     internal override void Draw(IControlDrawingContext context, double width, double height)
     {
-        foreach (CustomDrawingCommand command in Commands)
+        foreach (CustomDrawingCommand command in Commands.Span)
         {
             switch (command)
             {

@@ -89,11 +89,10 @@ internal sealed partial class GdiDrawingContext
             var options = new GdiTextOptions(text, fontFamily, fontSize, foreground.R, foreground.G, foreground.B,
                 TextAlignment.Left, fontWeight);
             options.Validate();
-            if (foreground.A != 0)
-            {
-                if (foreground.A == byte.MaxValue) GdiTextPainter.Draw(deviceContext, in pixels, _dpi, options, familyResolver, null);
-                else DrawAlphaText(pixels, foreground.A, default, (target, _) => GdiTextPainter.Draw(target, in pixels, _dpi, options, familyResolver, null));
-            }
+            if (foreground.A == byte.MaxValue)
+                GdiTextPainter.Draw(deviceContext, in pixels, _dpi, options, familyResolver, null);
+            else if (foreground.A != 0)
+                DrawTranslucentText(pixels, foreground.A, options, null);
         }
         if (!showCaret || pixels.Right <= pixels.Left || pixels.Bottom <= pixels.Top) return;
 
@@ -381,9 +380,17 @@ internal sealed partial class GdiDrawingContext
             provider.DrawGlyphs(deviceContext, _dpi, glyphs, x, baseline, new RgbColor(colour.R, colour.G, colour.B), italic);
             return;
         }
+
+        DrawTranslucentGlyphs(provider, glyphs, x, baseline, colour, fontSize, italic);
+    }
+
+    private void DrawTranslucentGlyphs(GdiTextShapingProvider provider, ReadOnlySpan<PreparedGlyph> glyphs,
+        double x, double baseline, RgbaColor colour, double fontSize, bool italic)
+    {
         NativeMethods.Rect candidate = PreparedTextCandidate(glyphs, x, baseline, fontSize);
-        DrawAlphaText(candidate, colour.A, glyphs, (target, replayGlyphs) => provider.DrawGlyphs(target, _dpi,
-            replayGlyphs, x, baseline, new RgbColor(colour.R, colour.G, colour.B), italic));
+        RgbColor ink = new(colour.R, colour.G, colour.B);
+        DrawAlphaText(candidate, colour.A, glyphs, (target, replayGlyphs) =>
+            provider.DrawGlyphs(target, _dpi, replayGlyphs, x, baseline, ink, italic));
     }
 
     private NativeMethods.Rect PreparedTextCandidate(ReadOnlySpan<PreparedGlyph> glyphs,
@@ -456,12 +463,26 @@ internal sealed partial class GdiDrawingContext
 
     private TextClipScope BeginTextClip(LogicalBounds bounds)
     {
+        NativeMethods.Rect pixels = ToLocalPixels(bounds);
+        // The native region may already be narrower than the control rectangle.
+        bool coversActiveClip = pixels.Left <= _activeClip.Left && pixels.Top <= _activeClip.Top &&
+            pixels.Right >= _activeClip.Right && pixels.Bottom >= _activeClip.Bottom;
+
+        if (coversActiveClip)
+        {
+            int clipType = NativeMethods.GetClipBox(deviceContext, out _);
+            if (clipType == 0)
+                throw new System.ComponentModel.Win32Exception(Marshal.GetLastPInvokeError(), "GetClipBox failed while reusing the prepared text clip.");
+
+            SetTextClipBounds(bounds);
+            return new TextClipScope(this, 0, isEmpty: clipType == 1);
+        }
+
         int saved = NativeMethods.SaveDC(deviceContext);
         if (saved == 0)
             throw new System.ComponentModel.Win32Exception(Marshal.GetLastPInvokeError(), "SaveDC failed while clipping prepared text.");
         try
         {
-            NativeMethods.Rect pixels = ToLocalPixels(bounds);
             int left = Math.Clamp(pixels.Left, client.Left, client.Right);
             int top = Math.Clamp(pixels.Top, client.Top, client.Bottom);
             int right = Math.Clamp(pixels.Right, client.Left, client.Right);
@@ -472,13 +493,7 @@ internal sealed partial class GdiDrawingContext
             if (region == 0)
                 throw new System.ComponentModel.Win32Exception(Marshal.GetLastPInvokeError(), "IntersectClipRect failed while clipping prepared text.");
 
-            LogicalBounds absolute = new(_origin.X + bounds.X, _origin.Y + bounds.Y, bounds.Width, bounds.Height);
-            double clipLeft = Math.Max(_origin.X, absolute.X);
-            double clipTop = Math.Max(_origin.Y, absolute.Y);
-            double clipRight = Math.Min(_origin.Right, absolute.Right);
-            double clipBottom = Math.Min(_origin.Bottom, absolute.Bottom);
-            _textClipBounds = new LogicalBounds(clipLeft, clipTop, Math.Max(0, clipRight - clipLeft), Math.Max(0, clipBottom - clipTop));
-            _hasTextClip = true;
+            SetTextClipBounds(bounds);
             return new TextClipScope(this, saved, region == 1);
         }
         catch
@@ -488,7 +503,14 @@ internal sealed partial class GdiDrawingContext
         }
     }
 
-    private sealed class TextClipScope(GdiDrawingContext owner, int saved, bool isEmpty) : IDisposable
+    private void SetTextClipBounds(LogicalBounds bounds)
+    {
+        LogicalBounds absolute = new(_origin.X + bounds.X, _origin.Y + bounds.Y, bounds.Width, bounds.Height);
+        _textClipBounds = absolute.Intersect(_origin);
+        _hasTextClip = true;
+    }
+
+    private readonly struct TextClipScope(GdiDrawingContext owner, int saved, bool isEmpty) : IDisposable
     {
         internal bool IsEmpty { get; } = isEmpty;
 
@@ -496,7 +518,7 @@ internal sealed partial class GdiDrawingContext
         {
             owner._hasTextClip = false;
             owner._textClipBounds = default;
-            if (!NativeMethods.RestoreDC(owner.GetDeviceContext(), saved))
+            if (saved != 0 && !NativeMethods.RestoreDC(owner.GetDeviceContext(), saved))
                 throw new System.ComponentModel.Win32Exception(Marshal.GetLastPInvokeError(), "RestoreDC failed after drawing prepared text.");
         }
     }

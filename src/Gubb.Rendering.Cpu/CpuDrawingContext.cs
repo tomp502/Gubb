@@ -20,6 +20,7 @@ internal sealed partial class CpuDrawingContext : GlyphDrawingContext, IControlD
     private LogicalBounds _origin, _clip;
     private readonly List<RoundedBoxContour> _roundedClips = [];
     private bool _insideControl;
+    private Scope? _controlScope;
 
     internal CpuDrawingContext(Memory<byte> pixels, int width, int height, int stride, ITextProvider textProvider,
         double scale = 1, double offsetX = 0, double offsetY = 0, LogicalBounds? parentClip = null)
@@ -100,11 +101,16 @@ internal sealed partial class CpuDrawingContext : GlyphDrawingContext, IControlD
         VerifyAccess();
         if (_insideControl) throw new InvalidOperationException("CPU drawing scopes cannot be nested.");
         int inheritedRoundedClipCount = _roundedClips.Count;
-        _insideControl = true;
+        LogicalBounds pixelClip = _viewportClip.Intersect(ToPixels(bounds).Intersect(ToPixels(clip)));
+        Scope scope = _controlScope ??= new Scope(this);
+        scope.SetInheritedRoundedClipCount(inheritedRoundedClipCount);
+        if (roundedClip is { } contour)
+            _roundedClips.Add(ToPixelContour(contour, bounds));
+
         _origin = bounds;
-        _clip = _viewportClip.Intersect(ToPixels(bounds).Intersect(ToPixels(clip)));
-        if (roundedClip is { } contour) _roundedClips.Add(ToPixelContour(contour, bounds));
-        return new Scope(this, inheritedRoundedClipCount);
+        _clip = pixelClip;
+        _insideControl = true;
+        return scope;
     }
 
     public IDisposable BeginRoundedClip(RoundedBoxContour roundedClip)
@@ -383,14 +389,19 @@ internal sealed partial class CpuDrawingContext : GlyphDrawingContext, IControlD
     private RoundedBoxContour ToPixelContour(RoundedBoxContour contour, LogicalBounds scopeBounds) =>
         DrawingPixelEdge.ToPixelContour(contour, scopeBounds, _offsetX, _offsetY, _scale);
 
-    private sealed class Scope(CpuDrawingContext owner, int inheritedRoundedClipCount) : IDisposable
+    private sealed class Scope(CpuDrawingContext owner) : IDisposable
     {
+        private int _inheritedRoundedClipCount;
+
+        internal void SetInheritedRoundedClipCount(int count) => _inheritedRoundedClipCount = count;
+
         public void Dispose()
         {
             owner.VerifyDrawing();
             owner._insideControl = false;
             owner._origin = default;
-            owner._roundedClips.RemoveRange(inheritedRoundedClipCount, owner._roundedClips.Count - inheritedRoundedClipCount);
+            owner._roundedClips.RemoveRange(_inheritedRoundedClipCount,
+                owner._roundedClips.Count - _inheritedRoundedClipCount);
         }
     }
 

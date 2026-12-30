@@ -51,8 +51,8 @@ public sealed class XpBlueCaptionEdgeStateRegressionTests
             { HoveredButton = button, PressedButton = pressed ? button : 0 });
         LogicalBounds slot = UiFrameChromeLayout.ButtonBounds(button, width, border, titleHeight,
             CaptionLayout.Ordinary);
-        VulkanRoundedBox[] boxes = drawing.Operations.OfType<VulkanRoundedBox>().ToArray();
-        VulkanRoundedBox face = boxes.First(box => box.Bounds.X >= slot.X && box.Bounds.Y >= slot.Y &&
+        var boxes = drawing.Operations.Payloads<VulkanRoundedBox>().ToArray();
+        var face = boxes.First(box => box.Bounds.X >= slot.X && box.Bounds.Y >= slot.Y &&
             box.Bounds.X + box.Bounds.Width <= slot.Right && box.Bounds.Y + box.Bounds.Height <= slot.Bottom);
 
         PixelBounds area = face.Bounds;
@@ -68,11 +68,10 @@ public sealed class XpBlueCaptionEdgeStateRegressionTests
 
         RgbaColor? LastEdgeColour(float x, float y)
         {
-            VulkanFill? fill = drawing.Operations.OfType<VulkanFill>().LastOrDefault(candidate =>
-                candidate.A == 1f && Contains(candidate.Bounds, x, y) && Contains(candidate.Clip, x, y));
-            return fill is null ? null : new RgbaColor(
-                (byte)Math.Round(fill.R * 255f), (byte)Math.Round(fill.G * 255f),
-                (byte)Math.Round(fill.B * 255f), byte.MaxValue);
+            return drawing.Operations.Fills().Where(candidate =>
+                    candidate.Colour.A == 255 && Contains(candidate.Bounds, x, y) && Contains(candidate.Clip, x, y))
+                .Select(static candidate => (RgbaColor?)candidate.Colour)
+                .LastOrDefault();
         }
 
         static bool Contains(PixelBounds rectangle, float x, float y) =>

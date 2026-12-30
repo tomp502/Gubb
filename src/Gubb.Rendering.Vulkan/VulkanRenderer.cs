@@ -136,20 +136,29 @@ internal sealed unsafe partial class VulkanRenderer : IDisposable
     private void UpdateCanvasRequest(IReadOnlyList<VulkanDrawOperation> operations, Extent2D framebuffer = default)
     {
         if (_canvasWorker is null) return;
-        VulkanCanvasCallback? canvas = operations.OfType<VulkanCanvasCallback>()
-            .FirstOrDefault(operation => ReferenceEquals(operation.Registration, _canvasRegistration));
-        if (canvas is null)
+        VulkanDrawOperation? canvasOperation = null;
+        for (int operationIndex = 0; operationIndex < operations.Count; operationIndex++)
+        {
+            VulkanDrawOperation operation = operations[operationIndex];
+            if (operation.Payload is VulkanCanvasCallback callback &&
+                ReferenceEquals(callback.Registration, _canvasRegistration))
+            {
+                canvasOperation = operation;
+                break;
+            }
+        }
+        if (canvasOperation is not { } entry)
         {
             _canvasWorker.SetSize(0, 0, false);
             return;
         }
-        uint width = canvas.Bounds.Width <= 0 ? 0 : checked((uint)Math.Ceiling(canvas.Bounds.Width));
-        uint height = canvas.Bounds.Height <= 0 ? 0 : checked((uint)Math.Ceiling(canvas.Bounds.Height));
-        bool active = width != 0 && height != 0 && !canvas.Clip.IsEmpty;
+        uint width = entry.Bounds.Width <= 0 ? 0 : checked((uint)Math.Ceiling(entry.Bounds.Width));
+        uint height = entry.Bounds.Height <= 0 ? 0 : checked((uint)Math.Ceiling(entry.Bounds.Height));
+        bool active = width != 0 && height != 0 && !entry.Clip.IsEmpty;
         if (framebuffer.Width != 0 && framebuffer.Height != 0)
         {
             var frame = new PixelBounds(0, 0, framebuffer.Width, framebuffer.Height);
-            active &= !PixelBounds.Intersect(VulkanPaintResources.GetProjectedClip(canvas), frame).IsEmpty;
+            active &= !PixelBounds.Intersect(VulkanPaintResources.GetProjectedClip(entry), frame).IsEmpty;
         }
         _canvasWorker.SetSize(width, height, active);
     }
@@ -247,18 +256,6 @@ internal sealed unsafe partial class VulkanRenderer : IDisposable
                 throw new AggregateException("Vulkan startup and safe retirement both failed.", error, retired.Error);
             throw;
         }
-    }
-
-    internal bool TryDraw(uint width, uint height, ReadOnlySpan<VulkanRectangle> rectangles)
-    {
-        var operations = new VulkanDrawOperation[rectangles.Length];
-        for (int i = 0; i < rectangles.Length; i++)
-        {
-            VulkanRectangle rectangle = rectangles[i];
-            var bounds = new PixelBounds(rectangle.X, rectangle.Y, rectangle.Width, rectangle.Height);
-            operations[i] = new VulkanFill(bounds, bounds, rectangle.R, rectangle.G, rectangle.B, rectangle.A);
-        }
-        return TryDraw(width, height, operations);
     }
 
     internal bool TryDraw(uint width, uint height, IReadOnlyList<VulkanDrawOperation> operations,
@@ -467,8 +464,15 @@ internal sealed unsafe partial class VulkanRenderer : IDisposable
 
         _paintResources.BeginDrawing(_commandBuffer, _extent, _drawPipelines!, CollectFrameMetrics);
         List<VulkanOpacityGroupPlan.Item>? opacityGroups = null;
-        if (operations.Any(operation => operation is VulkanOpacityGroupBegin or VulkanOpacityGroupEnd or
-            VulkanBlurGroupBegin or VulkanBlurGroupEnd))
+        bool hasOpacityGroups = false;
+        for (int operationIndex = 0; operationIndex < operations.Count; operationIndex++)
+        {
+            if (operations[operationIndex].Payload is not
+                (VulkanOpacityGroupBegin or VulkanOpacityGroupEnd or VulkanBlurGroupBegin or VulkanBlurGroupEnd)) continue;
+            hasOpacityGroups = true;
+            break;
+        }
+        if (hasOpacityGroups)
         {
             try
             {

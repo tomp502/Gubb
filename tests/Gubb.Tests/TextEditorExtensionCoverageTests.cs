@@ -230,11 +230,11 @@ public sealed class TextEditorExtensionCoverageTests
         CapturedControl[] editorDrawings = frame.DrawOrder
             .Where(item => ReferenceEquals(item.Origin, editor) && item.Drawing is not null).ToArray();
         var customItem = editorDrawings.Single(item => item.Drawing is CustomControlDrawing custom &&
-            custom.Commands.OfType<CustomDrawText>().Any());
+            custom.Commands.ToArray().OfType<CustomDrawText>().Any());
         var stockItem = editorDrawings.Single(item => item.Drawing is TextEditorDrawing);
         CapturedControl logicalItem = frame.Controls.Single(item => ReferenceEquals(item.Origin, editor));
         var customDrawing = (CustomControlDrawing)customItem.Drawing!;
-        CustomDrawText command = customDrawing.Commands.OfType<CustomDrawText>().Single();
+        CustomDrawText command = customDrawing.Commands.ToArray().OfType<CustomDrawText>().Single();
         TextEditorDrawing stock = (TextEditorDrawing)stockItem.Drawing!;
         Assert.That(editorDrawings.Select(item => item.Drawing!.GetType()),
             Is.EqualTo(new[] { typeof(CustomControlDrawing), typeof(TextEditorDrawing), typeof(CustomControlDrawing) }));
@@ -321,7 +321,7 @@ public sealed class TextEditorExtensionCoverageTests
         {
             CustomControlDrawing custom = frame.DrawOrder.Where(item => ReferenceEquals(item.Origin, editor))
                 .Select(item => item.Drawing).OfType<CustomControlDrawing>().Single();
-            Assert.That(custom.Commands.OfType<CustomDrawText>(), Is.Empty,
+            Assert.That(custom.Commands.ToArray().OfType<CustomDrawText>(), Is.Empty,
                 "Empty text records no command while base content remains available.");
         }
 

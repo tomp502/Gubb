@@ -171,14 +171,14 @@ public sealed partial class CpuEditorRasterTests
 
         using var operationContext = new VulkanDrawingContext(1, 0, 0, viewport);
         frame.Draw(operationContext, viewport);
-        VulkanTextEditor capturedEditor = operationContext.Operations.OfType<VulkanTextEditor>().Single();
+        var capturedEditor = operationContext.Operations.Payloads<VulkanTextEditor>().Single();
 
         byte[] pixels = new byte[140 * 64 * 4];
         var context = new CpuDrawingContext(pixels, 140, 64, 140 * 4, (ITextProvider)preparation.TextProvider);
         frame.Draw(context, viewport);
         AssertSelectionPixel(pixels, 140, capturedEditor);
-        Assert.That(capturedEditor.ShowCaret, Is.True);
-        Assert.That(capturedEditor.ScrollY, Is.GreaterThan(0), "the captured editor is scrolled");
+        Assert.That(capturedEditor.Payload.ShowCaret, Is.True);
+        Assert.That(capturedEditor.Payload.ScrollY, Is.GreaterThan(0), "the captured editor is scrolled");
         AssertCaretPixel(pixels, 140, capturedEditor);
 
         var presenter = new TestCpuPresenter();
@@ -203,11 +203,11 @@ public sealed partial class CpuEditorRasterTests
         byte[] glyphPixels = new byte[140 * 64 * 4];
         var glyphContext = new CpuDrawingContext(glyphPixels, 140, 64, 140 * 4, (ITextProvider)preparation.TextProvider);
         using (glyphContext.BeginControl(viewport, viewport))
-            glyphContext.DrawTextEditor(capturedEditor.Geometry, text, capturedEditor.Anchor, capturedEditor.Caret,
-                capturedEditor.ScrollX, capturedEditor.ScrollY, capturedEditor.Colour, capturedEditor.SelectionBackground,
+            glyphContext.DrawTextEditor(capturedEditor.Payload.Geometry, text, capturedEditor.Payload.Anchor, capturedEditor.Payload.Caret,
+                capturedEditor.Payload.ScrollX, capturedEditor.Payload.ScrollY, capturedEditor.Payload.Colour, capturedEditor.Payload.SelectionBackground,
                 new LogicalBounds(capturedEditor.Bounds.X, capturedEditor.Bounds.Y, capturedEditor.Bounds.Width, capturedEditor.Bounds.Height),
-                capturedEditor.ShowCaret, capturedEditor.HighlightingSnapshot, capturedEditor.CaretVisualLine,
-                capturedEditor.SelectedForeground, capturedEditor.CaretColour ?? capturedEditor.Colour, capturedEditor.CaretWidth);
+                capturedEditor.Payload.ShowCaret, capturedEditor.Payload.HighlightingSnapshot, capturedEditor.Payload.CaretVisualLine,
+                capturedEditor.Payload.SelectedForeground, capturedEditor.Payload.CaretColour ?? capturedEditor.Payload.Colour, capturedEditor.Payload.CaretWidth);
         Assert.That(CountPixels(glyphPixels, 140, static (b, g, r, a) => a > 0 && a < 255), Is.GreaterThan(0), "FreeType glyph coverage stays antialiased on transparency");
     }
 
@@ -378,6 +378,57 @@ public sealed partial class CpuEditorRasterTests
         Assert.That(Math.Abs(edge[0] - Math.Round(120d * edge[3] / 255d)), Is.LessThanOrEqualTo(1), "blue uses the edge coverage");
         Assert.That(Math.Abs(edge[1] - Math.Round(80d * edge[3] / 255d)), Is.LessThanOrEqualTo(1), "green uses the edge coverage");
         Assert.That(Math.Abs(edge[2] - Math.Round(40d * edge[3] / 255d)), Is.LessThanOrEqualTo(1), "red uses the edge coverage");
+    }
+
+    [Test]
+    public void FailedControlClipConversionLeavesReusableScopeAvailableForSibling()
+    {
+        using var provider = new HarfBuzzFreeTypeTextProvider();
+        byte[] pixels = new byte[20 * 20 * 4];
+        var context = new CpuDrawingContext(pixels, 20, 20, 20 * 4, provider, scale: 2);
+        var bounds = new LogicalBounds(0, 0, 10, 10);
+        var oversizedCorner = new RoundedCornerRadii(double.MaxValue, double.MaxValue);
+        var invalidClip = new RoundedBoxContour(bounds, oversizedCorner, oversizedCorner,
+            oversizedCorner, oversizedCorner);
+
+        Assert.Throws<ArgumentOutOfRangeException>(() => context.BeginControl(bounds, bounds, invalidClip));
+
+        IDisposable firstScope = context.BeginControl(bounds, bounds);
+        using (firstScope)
+            context.FillRectangle(bounds, new RgbColor(20, 40, 60));
+
+        IDisposable siblingScope = context.BeginControl(new LogicalBounds(5, 0, 5, 5));
+        Assert.That(siblingScope, Is.SameAs(firstScope), "the context reuses its control scope after a setup failure");
+        using (siblingScope)
+            context.FillRectangle(new LogicalBounds(0, 0, 5, 5), new RgbColor(80, 100, 120));
+
+        Assert.That(Pixel(pixels, 20, 2, 2), Is.EqualTo(new byte[] { 60, 40, 20, 255 }),
+            "the first control paints after failed clip conversion");
+        Assert.That(Pixel(pixels, 20, 12, 2), Is.EqualTo(new byte[] { 120, 100, 80, 255 }),
+            "the sibling paints at its own origin");
+        Assert.That(Pixel(pixels, 20, 19, 19), Is.EqualTo(new byte[] { 60, 40, 20, 255 }),
+            "the sibling does not overwrite the first control outside its own bounds");
+    }
+
+    [Test]
+    public void ThrowingPreviewReplayRestoresSiblingPositionAndRoundedClip()
+    {
+        using var provider = new HarfBuzzFreeTypeTextProvider();
+        byte[] pixels = new byte[24 * 12 * 4];
+        var context = new CpuDrawingContext(pixels, 24, 12, 24 * 4, provider);
+        var previewBounds = new LogicalBounds(12, 0, 8, 8);
+
+        // A four-pixel radius leaves the entire corner pixel outside the curve.
+        var contour = RoundedBoxContour.FromUniformRadius(new LogicalBounds(0, 0, 8, 8), 4);
+        using (context.BeginControl(previewBounds, previewBounds, contour))
+            context.DrawPreviewFrame(new RecoveringPreviewFrame(), 8, 8);
+
+        Assert.That(Pixel(pixels, 24, 12, 0), Is.EqualTo(new byte[] { 0, 0, 0, 0 }),
+            "the sibling preview inherits its rounded parent corner");
+        Assert.That(Pixel(pixels, 24, 16, 4), Is.EqualTo(new byte[] { 0, 255, 0, 255 }),
+            "the sibling paints outside the failed child's clip using the inherited parent contour");
+        Assert.That(Pixel(pixels, 24, 22, 4), Is.EqualTo(new byte[] { 0, 0, 0, 0 }),
+            "the sibling preview does not draw outside its bounds");
     }
 
     [Test]
@@ -778,6 +829,41 @@ public sealed partial class CpuEditorRasterTests
     }
 
     [Test]
+    public void Translucent_rounded_frame_border_keeps_coloured_edges_and_respects_clip()
+    {
+        using var provider = new HarfBuzzFreeTypeTextProvider();
+        const double scale = 1.25;
+        const int surfaceSize = 50;
+        byte[] pixels = new byte[surfaceSize * surfaceSize * 4];
+        var context = new CpuDrawingContext(pixels, surfaceSize, surfaceSize, surfaceSize * 4, provider, scale);
+        var bounds = new LogicalBounds(4, 4, 24, 24);
+        var left = new CapturedBorderEdge(2, new RgbaColor(20, 40, 220, 128));
+        var top = new CapturedBorderEdge(2, new RgbaColor(220, 40, 20, 128));
+        var right = new CapturedBorderEdge(2, new RgbaColor(20, 180, 40, 128));
+        var bottom = new CapturedBorderEdge(2, new RgbaColor(200, 180, 20, 128));
+        var decoration = new CapturedBoxDecoration(null, left, right, top, bottom, 8);
+        var clip = new LogicalBounds(7.2, 4, 20.8, 24);
+
+        using (context.BeginControl(new LogicalBounds(0, 0, surfaceSize / scale, surfaceSize / scale), clip))
+            RoundedBoxPainter.DrawFrameBorder(context, bounds, decoration, scale);
+
+        Assert.That(Pixel(pixels, surfaceSize, 20, 5), Is.EqualTo(new byte[] { 10, 20, 110, 128 }),
+            "the clipped top edge keeps its translucent colour");
+        Assert.That(Pixel(pixels, surfaceSize, 20, 7), Is.EqualTo(new byte[] { 5, 10, 55, 64 }),
+            "a half-covered straight row keeps half the edge alpha");
+        Assert.That(Pixel(pixels, surfaceSize, 9, 9), Is.EqualTo(new byte[] { 49, 16, 49, 105 }),
+            "the clipped corner mixes equal parts of the left and top edges at partial coverage");
+        Assert.That(Pixel(pixels, surfaceSize, 5, 20), Is.EqualTo(new byte[4]),
+            "the clip excludes the left edge");
+        Assert.That(Pixel(pixels, surfaceSize, 20, 20), Is.EqualTo(new byte[4]),
+            "the border does not fill its centre");
+        Assert.That(Pixel(pixels, surfaceSize, 35, 20), Is.EqualTo(new byte[4]),
+            "pixels beyond the right edge remain clear");
+        Assert.That(Pixel(pixels, surfaceSize, 33, 20), Is.EqualTo(new byte[] { 20, 90, 10, 128 }),
+            "the right edge keeps its own translucent colour");
+    }
+
+    [Test]
     public void ResolvesCapturedIconsOnlyWhenVisibleAndKeepsTheFullDestinationForPartialDraws()
     {
         using var provider = new HarfBuzzFreeTypeTextProvider();
@@ -916,6 +1002,30 @@ public sealed partial class CpuEditorRasterTests
         public void Dispose() { }
     }
 
+    private sealed class RecoveringPreviewFrame : ICapturedDrawingFrame
+    {
+        public void Draw(IControlDrawingContext context, LogicalBounds viewport)
+        {
+            var failedBounds = new LogicalBounds(2, 2, 2, 2);
+            var localBounds = new LogicalBounds(0, 0, 2, 2);
+            var failure = new InvalidOperationException("Preview replay failed.");
+
+            InvalidOperationException thrown = Assert.Throws<InvalidOperationException>(() =>
+            {
+                var contour = RoundedBoxContour.FromUniformRadius(localBounds, 1);
+                using IDisposable scope = context.BeginControl(failedBounds, failedBounds, contour);
+                context.FillRectangle(localBounds, new RgbColor(255, 0, 0));
+                throw failure;
+            })!;
+            Assert.That(thrown, Is.SameAs(failure));
+
+            using (context.BeginControl(viewport, viewport))
+                context.FillRectangle(viewport, new RgbColor(0, 255, 0));
+        }
+
+        public void Dispose() { }
+    }
+
     private sealed class ColourFrame(RgbColor colour) : ICapturedDrawingFrame
     {
         public void Draw(IControlDrawingContext context, LogicalBounds viewport)
@@ -1039,26 +1149,30 @@ public sealed partial class CpuEditorRasterTests
         }
     }
 
-    private static void AssertCaretPixel(byte[] pixels, int width, VulkanTextEditor editor)
+    private static void AssertCaretPixel(byte[] pixels, int width, VulkanDrawPayloadView<VulkanTextEditor> view)
     {
+        VulkanTextEditor editor = view.Payload;
+        PixelBounds bounds = view.Bounds;
         Assert.That(editor.Geometry.TryLocate(editor.Caret, out int line, out double x, out _, out _, editor.CaretVisualLine), Is.True);
-        int pixelX = (int)Math.Clamp(Math.Round(editor.Bounds.X - editor.ScrollX + x), editor.Bounds.X, editor.Bounds.X + editor.Bounds.Width - 1);
-        int pixelY = (int)Math.Round(editor.Bounds.Y - editor.ScrollY + line * editor.Geometry.LineHeight + 1);
+        int pixelX = (int)Math.Clamp(Math.Round(bounds.X - editor.ScrollX + x), bounds.X, bounds.X + bounds.Width - 1);
+        int pixelY = (int)Math.Round(bounds.Y - editor.ScrollY + line * editor.Geometry.LineHeight + 1);
         RgbaColor ink = editor.CaretColour ?? editor.Colour;
         Assert.That(Pixel(pixels, width, pixelX, pixelY), Is.EqualTo(new byte[] { ink.B, ink.G, ink.R, ink.A }), "caret ink is present at the captured caret position");
     }
 
-    private static void AssertSelectionPixel(byte[] pixels, int width, VulkanTextEditor editor)
+    private static void AssertSelectionPixel(byte[] pixels, int width, VulkanDrawPayloadView<VulkanTextEditor> view)
     {
+        VulkanTextEditor editor = view.Payload;
+        PixelBounds bounds = view.Bounds;
         int start = Math.Min(editor.Anchor, editor.Caret);
         int end = Math.Max(editor.Anchor, editor.Caret);
         int lineIndex = editor.Geometry.GetLineRange(start, end).First;
         TextEditorLineGeometry line = editor.Geometry.Lines[lineIndex];
         int boundary = 0;
         while (line.Boundaries[boundary] != start) boundary++;
-        double x = editor.Bounds.X - editor.ScrollX + (line.Positions[boundary] + line.Positions[boundary + 1]) / 2;
+        double x = bounds.X - editor.ScrollX + (line.Positions[boundary] + line.Positions[boundary + 1]) / 2;
         int pixelX = (int)Math.Round(x);
-        int pixelY = (int)Math.Round(editor.Bounds.Y - editor.ScrollY + lineIndex * editor.Geometry.LineHeight + editor.Geometry.LineHeight - 2);
+        int pixelY = (int)Math.Round(bounds.Y - editor.ScrollY + lineIndex * editor.Geometry.LineHeight + editor.Geometry.LineHeight - 2);
         Assert.That(Pixel(pixels, width, pixelX, pixelY), Is.EqualTo(new byte[] { 160, 72, 32, 255 }), "the selected cell background is drawn at its captured geometry");
     }
 

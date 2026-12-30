@@ -114,7 +114,7 @@ public sealed class TextAtlasManagedPackingTests
             new PreparedGlyph(10, 8, 0, 0, 0, OwnerSlot: 0, FaceId: 0, LogicalFontSize: 16),
             new PreparedGlyph(99, 8, 0, 0, 0, OwnerSlot: 1, FaceId: 0, LogicalFontSize: 16)
         ])]);
-        var hidden = new VulkanPreparedInlineText(default, default, layout, 1,
+        var hidden = new VulkanPreparedInlineText(layout, 1,
             [new RgbaColor(0, 0, 0, 255), new RgbaColor(0, 0, 0, 255)], [false, true]);
         var provider = new FixtureTextProvider();
         var atlas = CreateAtlas([new GlyphKey(0, 99, 16 * 64)], null, 8, provider);
@@ -158,11 +158,12 @@ public sealed class TextAtlasManagedPackingTests
         var line = new TextEditorLineGeometry(0, 1, 1, 14, 8, [0, 1], [0, 8],
             [new PreparedGlyph(11, 8, 0, 0, 0, FaceId: 0, LogicalFontSize: 16, HasGlyph: false)]);
         var geometry = new TextEditorGeometry(16, 18, 14, [line]);
-        var editor = new VulkanTextEditor(new PixelBounds(0, 0, 20, 20), new PixelBounds(0, 0, 20, 20),
-            geometry, 0, 0, 0, 0, new RgbaColor(0, 0, 0, 255), new RgbColor(0, 0, 0), true, 1);
+        var editor = new VulkanTextEditor(geometry, 0, 0, 0, 0, new RgbaColor(0, 0, 0, 255),
+            new RgbColor(0, 0, 0), true, 1);
         var check = new VulkanPaintResources.PreparedGlyphRequirements(atlas);
 
-        check.Visit(editor);
+        PixelBounds bounds = new(0, 0, 20, 20);
+        check.Visit(editor, bounds, bounds);
 
         Assert.That(check.Missing, Is.True,
             "Editor drawing looks up each visible range key even when the glyph has no ink.");

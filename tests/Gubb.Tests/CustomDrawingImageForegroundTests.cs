@@ -87,7 +87,7 @@ public sealed class CustomDrawingImageForegroundTests
 
     private static CustomDrawImage[] Images(ControlFrame frame, ImageDrawingControl control) =>
         ((CustomControlDrawing)frame.DrawOrder.Single(entry => ReferenceEquals(entry.Origin, control)).Drawing!)
-            .Commands.OfType<CustomDrawImage>().ToArray();
+            .Commands.ToArray().OfType<CustomDrawImage>().ToArray();
 
     private static void AssertSvgColours(CapturedIcon image, RgbaColor currentColour)
     {

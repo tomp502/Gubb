@@ -182,6 +182,10 @@ public sealed class TransitionPresentationCoverageTests
         AssertRadius(element, 0, StyleOrigin.Transition);
         CommitRadiusFrame(element, At(0.5));
         AssertRadius(element, 5, StyleOrigin.Transition);
+        CustomControlStyleSnapshot midpoint = element.CaptureExtensionStyles();
+        Assert.That(midpoint.HasUniformBorderRadius, Is.True);
+        Assert.That(midpoint.BorderRadius, Is.EqualTo(5d));
+
         CommitRadiusFrame(element, At(1));
         AssertRadius(element, 10, StyleOrigin.Author);
         Assert.That(element.HasActiveBorderRadiusTransition, Is.False);
