@@ -98,6 +98,7 @@ public sealed class ComponentStyleSheetTests
         Assert.That(Selector.Parse("div + section").TryMatch(scope, scope, out _), Is.False);
         Assert.That(Selector.Parse(":is(div section)").TryMatch(scope, scope, out _), Is.False);
         Assert.That(Selector.Parse(":is(div + section)").TryMatch(scope, scope, out _), Is.False);
+        Assert.That(Selector.Parse(":is(:first-child, .absent)").TryMatch(scope, scope, out _), Is.True);
         Assert.That(Selector.Parse("section label").TryMatch(target, scope, out _), Is.True);
         Assert.That(Selector.Parse(":is(div + label)").TryMatch(target, scope, out _), Is.True);
         Assert.That(Selector.Parse(":root").TryMatch(scope, scope, out _), Is.False);

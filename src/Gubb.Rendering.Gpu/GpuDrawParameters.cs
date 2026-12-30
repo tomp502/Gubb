@@ -24,12 +24,21 @@ internal readonly struct GpuDrawParameters
     internal GpuDrawParameters(LogicalBounds area, RgbaColor colour, LogicalBounds clip,
         RoundedBoxContour? roundedClip, int viewportWidth, int viewportHeight,
         float radius, float borderWidth, RgbColor? border, float mode, RgbColor? bottom,
-        int sourceWidth = 0, int sourceHeight = 0)
+        int sourceWidth = 0, int sourceHeight = 0, in GpuGradient gradient = default)
     {
         Bounds = ToVector(area);
-        Colour = new(colour.R / 255f, colour.G / 255f, colour.B / 255f, colour.A / 255f);
+        bool hasGradient = gradient.StopCount > 0;
+        Colour = hasGradient ? gradient.Colours :
+            new(colour.R / 255f, colour.G / 255f, colour.B / 255f, colour.A / 255f);
         Clip = ToVector(clip);
-        if (roundedClip is { } contour)
+        // Rounded gradients use the clip fields only when no parent contour needs them.
+        if (gradient.IsRounded)
+        {
+            RoundedClip = gradient.RoundedBounds;
+            ClipTop = new(gradient.RoundedRadius, 0, 0, 0);
+            ClipBottom = Vector4.Zero;
+        }
+        else if (roundedClip is { } contour)
         {
             RoundedClip = ToVector(contour.Bounds);
             ClipTop = new((float)contour.TopLeft.Horizontal, (float)contour.TopLeft.Vertical,
@@ -43,10 +52,11 @@ internal readonly struct GpuDrawParameters
             ClipTop = Vector4.Zero;
             ClipBottom = Vector4.Zero;
         }
+
         Viewport = new(viewportWidth, viewportHeight, sourceWidth, sourceHeight);
-        Shape = new(radius, borderWidth, mode, 0);
-        Border = ToVector(border);
-        BorderBottom = ToVector(bottom);
+        Shape = new(radius, borderWidth, mode, gradient.StopCount);
+        Border = hasGradient ? gradient.Offsets : ToVector(border);
+        BorderBottom = hasGradient ? gradient.Geometry : ToVector(bottom);
     }
 
     private static Vector4 ToVector(LogicalBounds bounds) =>

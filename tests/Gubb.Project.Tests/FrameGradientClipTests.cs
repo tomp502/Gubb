@@ -34,20 +34,23 @@ public sealed class FrameGradientClipTests
         using (wholeContext.BeginControl(bounds))
             GradientPainter.Draw(wholeContext, gradient, 0, 0, 10, 10, 0);
 
-        var whole = wholeContext.Operations.Payloads<VulkanImageDraw>().Single();
-        Assert.That((whole.Payload.Source.Width, whole.Payload.Source.Height), Is.EqualTo((13, 13)));
-        Assert.That(whole.Payload.Source.RgbaPixels[(12 * whole.Payload.Source.Width + 12) * 4 + 3], Is.EqualTo(255),
-            "The last snapped column and row include their device pixel centres at the logical edge.");
+        var whole = wholeContext.Operations.Payloads<VulkanGradientDraw>().Single();
+        Assert.That((whole.Bounds.Width, whole.Bounds.Height), Is.EqualTo((13, 13)));
+        Assert.That(whole.Payload.Paint.StopCount, Is.EqualTo(2));
 
         using var clippedContext = new VulkanDrawingContext(1.25, 0, 0, bounds);
         using (clippedContext.BeginControl(bounds))
             GradientPainter.Draw(clippedContext, gradient, 0, 0, 10, 10, 0,
                 clip: new LogicalBounds(9.6, 9.6, .4, .4));
 
-        var clipped = clippedContext.Operations.Payloads<VulkanImageDraw>().Single();
-        Assert.That((clipped.Payload.Source.Width, clipped.Payload.Source.Height), Is.EqualTo((1, 1)));
-        Assert.That(clipped.Payload.Source.RgbaPixels[3], Is.EqualTo(255),
-            "An explicit clip covering the final snapped pixel keeps its opaque gradient paint.");
+        var clipped = clippedContext.Operations.Payloads<VulkanGradientDraw>().Single();
+        Assert.That((clipped.Bounds.Width, clipped.Bounds.Height), Is.EqualTo((1, 1)));
+        Assert.That(clipped.Payload.Paint.Geometry.X + clipped.Bounds.X,
+            Is.EqualTo(whole.Payload.Paint.Geometry.X + whole.Bounds.X).Within(0.0001),
+            "The clipped quad keeps the full gradient's horizontal anchor.");
+        Assert.That(clipped.Payload.Paint.Geometry.Y + clipped.Bounds.Y,
+            Is.EqualTo(whole.Payload.Paint.Geometry.Y + whole.Bounds.Y).Within(0.0001),
+            "The clipped quad keeps the full gradient's vertical anchor.");
     }
 
     [TestCase(420, 260, 1)]
@@ -146,25 +149,21 @@ public sealed class FrameGradientClipTests
         UiFrameDrawing.DrawFrame(drawing, geometry, frame);
 
         LogicalBounds surfaceBounds = geometry.SurfaceBounds;
-        VulkanDrawPayloadView<VulkanImageDraw>[] images = drawing.Operations.Payloads<VulkanImageDraw>().ToArray();
-        Assert.That(images, Is.Not.Empty);
+        VulkanDrawPayloadView<VulkanGradientDraw>[] gradients = drawing.Operations.Payloads<VulkanGradientDraw>().ToArray();
+        Assert.That(gradients, Is.Not.Empty);
         float clientLeft = (float)Math.Ceiling(border * scale);
         float clientTop = (float)Math.Ceiling(titleHeight * scale);
         float clientRight = (float)Math.Floor((surfaceBounds.Width - border) * scale);
         float clientBottom = (float)Math.Floor((surfaceBounds.Height - border) * scale);
         PixelBounds client = new(clientLeft, clientTop, Math.Max(0, clientRight - clientLeft),
             Math.Max(0, clientBottom - clientTop));
-        Assert.That(images.Any(image => Intersects(image.Clip, client)), Is.False,
-            "The clipped frame image commands must stay outside the client area.");
+        Assert.That(gradients.Any(gradient => Intersects(gradient.Clip, client)), Is.False,
+            "The clipped frame gradient commands must stay outside the client area.");
 
         int sampleX = (int)Math.Round(width * scale / 2);
         int sampleY = (int)geometry.PixelHeight - 1;
-        VulkanDrawPayloadView<VulkanImageDraw> bottomRail = images.Single(image => sampleX >= image.Bounds.X && sampleX < image.Bounds.X + image.Bounds.Width &&
-            sampleY >= image.Bounds.Y && sampleY < image.Bounds.Y + image.Bounds.Height);
-        int sourceX = sampleX - (int)Math.Round(bottomRail.Bounds.X);
-        int sourceY = sampleY - (int)Math.Round(bottomRail.Bounds.Y);
-        int pixel = (sourceY * bottomRail.Payload.Source.Width + sourceX) * 4;
-        ReadOnlySpan<byte> pixels = bottomRail.Payload.Source.RgbaPixels;
+        VulkanDrawPayloadView<VulkanGradientDraw> bottomRail = gradients.Single(gradient => sampleX >= gradient.Bounds.X && sampleX < gradient.Bounds.X + gradient.Bounds.Width &&
+            sampleY >= gradient.Bounds.Y && sampleY < gradient.Bounds.Y + gradient.Bounds.Height);
 
         double logicalX = (sampleX + .5) / scale;
         double logicalY = (sampleY + .5) / scale;
@@ -172,10 +171,11 @@ public sealed class FrameGradientClipTests
         double position = .5 + ((logicalX - surfaceBounds.Width / 2) * direction -
             (logicalY - surfaceBounds.Height / 2) * direction) /
             (surfaceBounds.Width * direction + surfaceBounds.Height * direction);
-        var expected = new RgbaColor((byte)Math.Round(240 + (32 - 240) * position), 32,
-            (byte)Math.Round(32 + (240 - 32) * position), 255);
-        Assert.That(new RgbaColor(pixels[pixel], pixels[pixel + 1], pixels[pixel + 2], pixels[pixel + 3]),
-            Is.EqualTo(expected), "The bottom rail sample must use the full frame bounds as its gradient anchor.");
+        double packedPosition = .5 + ((sampleX + .5 - bottomRail.Bounds.X - bottomRail.Payload.Paint.Geometry.X) *
+            bottomRail.Payload.Paint.Geometry.Z + (sampleY + .5 - bottomRail.Bounds.Y - bottomRail.Payload.Paint.Geometry.Y) *
+            bottomRail.Payload.Paint.Geometry.W);
+        Assert.That(packedPosition, Is.EqualTo(position).Within(0.00001),
+            "The bottom rail shader parameters must use the full frame bounds as their gradient anchor.");
     }
 
     [Test]

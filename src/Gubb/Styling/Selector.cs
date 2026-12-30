@@ -504,20 +504,64 @@ public sealed class Selector
             var test = tests[index];
             if (IsGroupStart(test.Kind))
             {
-                var groupMatches = MatchLogicalGroup(tests, ref index, node, depth, ref logicalContext);
-                if (!groupMatches) return false;
+                if (!MatchLogicalGroup(tests, ref index, node, depth, ref logicalContext)) return false;
             }
             else if (IsGroupEnd(test.Kind) || IsGroupBranch(test.Kind) ||
-                !(ReferenceEquals(node, logicalContext.ScopeRoot) ? MatchesScopeRootTest(test, node) : MatchesTest(test, node))) return false;
+                !MatchesAtomicTest(test, node, logicalContext.ScopeRoot)) return false;
             index++;
         }
         return true;
     }
 
+    private static bool TryGetSimpleGroupEnd(IReadOnlyList<SelectorTest> tests, int startIndex,
+        out int endIndex)
+    {
+        endIndex = startIndex;
+        var kind = tests[startIndex].Kind;
+        if (kind is not (SelectorTestKind.NotStart or SelectorTestKind.IsStart or SelectorTestKind.WhereStart))
+            return false;
+
+        // Validation rules out empty alternatives, so in a simple group each test is followed by a separator or end.
+        for (int markerIndex = startIndex + 2; markerIndex < tests.Count; markerIndex += 2)
+        {
+            var marker = tests[markerIndex].Kind;
+            if (marker == GroupEnd(kind))
+            {
+                endIndex = markerIndex;
+                return true;
+            }
+
+            if (marker != GroupBranch(kind)) return false;
+        }
+
+        return false;
+    }
+
+    private static bool MatchesAtomicTest(SelectorTest test, UiElement node, UiElement? scopeRoot) =>
+        ReferenceEquals(node, scopeRoot)
+            ? MatchesScopeRootTest(test, node)
+            : MatchesTest(test, node);
+
     private static bool MatchLogicalGroup(IReadOnlyList<SelectorTest> tests, ref int index, UiElement node, int depth, ref LogicalMatchContext logicalContext)
     {
         if (depth > MaximumLogicalGroupDepth) throw new InvalidDataException($"Compiled selector nesting exceeds {MaximumLogicalGroupDepth} groups.");
         var startIndex = index;
+        if (TryGetSimpleGroupEnd(tests, startIndex, out int simpleEndIndex))
+        {
+            bool anyAlternativeMatches = false;
+            for (int testIndex = startIndex + 1; testIndex < simpleEndIndex; testIndex += 2)
+            {
+                if (!MatchesAtomicTest(tests[testIndex], node, logicalContext.ScopeRoot)) continue;
+                anyAlternativeMatches = true;
+                break;
+            }
+
+            index = simpleEndIndex;
+            return tests[startIndex].Kind == SelectorTestKind.NotStart
+                ? !anyAlternativeMatches
+                : anyAlternativeMatches;
+        }
+
         var key = new LogicalGroupKey(tests, startIndex);
         if (!logicalContext.Groups.TryGetValue(key, out var group))
         {

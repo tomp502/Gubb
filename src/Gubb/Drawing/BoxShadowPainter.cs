@@ -164,12 +164,14 @@ internal static class BoxShadowPainter
             }
 
             byte[] pixels = new byte[checked(width * height * 4)];
-            var rowSpans = new WeightedSpan[MaximumVerticalSamples];
+            WeightedSpan[]? rowSpans = sigma > 0 ? new WeightedSpan[MaximumVerticalSamples] : null;
             bool hasInk = false;
             for (int row = 0; row < height; row++)
             {
                 double sampleY = (y + row + 0.5) / scale;
-                int spanCount = BuildWeightedSpans(source, sampleY, sigma, scale, rowSpans);
+                int spanCount = rowSpans is null
+                    ? 0
+                    : BuildWeightedSpans(source, sampleY, sigma, scale, rowSpans);
                 for (int column = 0; column < width; column++)
                 {
                     double sampleX = (x + column + 0.5) / scale;
@@ -177,7 +179,7 @@ internal static class BoxShadowPainter
                     bool insideBorder = !shadow.Inset && IsInside(border, sampleX, sampleY);
                     if (shadow.Inset && !insidePadding || !shadow.Inset && insideBorder) continue;
                     double coverage;
-                    if (sigma <= 0)
+                    if (rowSpans is null)
                     {
                         coverage = SharpCoverage(source, border, padding, shadow.Inset,
                             (x + column) / scale, (y + row) / scale, scale);
@@ -242,12 +244,6 @@ internal static class BoxShadowPainter
         double scale, WeightedSpan[] spans)
     {
         if (contour.Bounds.Width <= 0 || contour.Bounds.Height <= 0) return 0;
-        if (sigma <= 0)
-        {
-            if (!contour.TryGetHorizontalSpan(y, out double directLeft, out double directRight)) return 0;
-            spans[0] = new WeightedSpan(directLeft, directRight, 1);
-            return 1;
-        }
         double support = sigma * 3;
         double start = Math.Max(contour.Bounds.Y, y - support);
         double end = Math.Min(contour.Bounds.Bottom, y + support);
@@ -284,7 +280,6 @@ internal static class BoxShadowPainter
     private static double GaussianCoverage(WeightedSpan[] spans, int count, double x, double sigma)
     {
         if (count == 0) return 0;
-        if (sigma <= 0) return x >= spans[0].Left && x <= spans[0].Right ? 1 : 0;
         double total = 0;
         for (int index = 0; index < count; index++)
         {

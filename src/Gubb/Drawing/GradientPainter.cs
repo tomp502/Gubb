@@ -243,12 +243,15 @@ internal static class GradientPainter
             !TryGetPixelCount(visibleBounds.Width, scale, out int visibleWidth) ||
             !TryGetPixelCount(visibleBounds.Height, scale, out int visibleHeight)) return;
 
+        GradientGeometry geometry = new(gradient, anchor);
+        if (context.TryDrawGradient(visibleBounds, gradient, in geometry,
+                contour.IsRounded ? contour : null)) return;
+
         // Keep tile boundaries fixed to the gradient as the viewport moves.
         // A clipped first tile still starts at the first visible pixel.
         bool smallGradient = anchor.Width * scale <= TileSize && anchor.Height * scale <= TileSize;
         int insetX = smallGradient ? 0 : TileInset(visibleBounds.X - anchor.X, scale);
         int insetY = smallGradient ? 0 : TileInset(visibleBounds.Y - anchor.Y, scale);
-        GradientGeometry geometry = new(gradient, anchor);
         Span<double> leftEdges = stackalloc double[4];
         Span<double> rightEdges = stackalloc double[4];
         for (long tileY = -insetY; tileY < visibleHeight; tileY += TileSize)
@@ -396,78 +399,6 @@ internal static class GradientPainter
         left = contourLeft > bounds.X ? Math.Max(visibleBounds.X, contourLeft) : visibleBounds.X;
         right = contourRight < bounds.Right ? Math.Min(visibleBounds.Right, contourRight) : visibleBounds.Right;
         return right > left;
-    }
-
-    private readonly struct GradientGeometry
-    {
-        private readonly CssGradientKind _kind;
-        private readonly double _centreX;
-        private readonly double _centreY;
-        private readonly double _directionX;
-        private readonly double _directionY;
-        private readonly double _projectionExtent;
-        private readonly double _radiusX;
-        private readonly double _radiusY;
-
-        internal GradientGeometry(CssGradient gradient, LogicalBounds bounds)
-        {
-            _kind = gradient.Kind;
-            _centreX = bounds.X + bounds.Width * (gradient.Kind is CssGradientKind.Circle or CssGradientKind.Ellipse
-                ? gradient.CentreX : .5);
-            _centreY = bounds.Y + bounds.Height * (gradient.Kind is CssGradientKind.Circle or CssGradientKind.Ellipse
-                ? gradient.CentreY : .5);
-
-            (_directionX, _directionY) = gradient.Kind switch
-            {
-                CssGradientKind.Linear => Direction(gradient.AngleDegrees),
-                CssGradientKind.ToTopLeft => (-bounds.Height, -bounds.Width),
-                CssGradientKind.ToTopRight => (bounds.Height, -bounds.Width),
-                CssGradientKind.ToBottomRight => (bounds.Height, bounds.Width),
-                CssGradientKind.ToBottomLeft => (-bounds.Height, bounds.Width),
-                _ => (0, 0)
-            };
-            _projectionExtent = bounds.Width * Math.Abs(_directionX) + bounds.Height * Math.Abs(_directionY);
-
-            double farthestX = Math.Max(Math.Abs(_centreX - bounds.X), Math.Abs(bounds.Right - _centreX));
-            double farthestY = Math.Max(Math.Abs(_centreY - bounds.Y), Math.Abs(bounds.Bottom - _centreY));
-            if (gradient.Kind == CssGradientKind.Circle)
-            {
-                _radiusX = _radiusY = Math.Sqrt(farthestX * farthestX + farthestY * farthestY);
-            }
-            else if (gradient.Kind == CssGradientKind.Ellipse)
-            {
-                _radiusX = Math.Sqrt(2) * farthestX;
-                _radiusY = Math.Sqrt(2) * farthestY;
-            }
-            else
-            {
-                _radiusX = _radiusY = 0;
-            }
-        }
-
-        internal double Position(double x, double y)
-        {
-            if (_kind is CssGradientKind.Circle or CssGradientKind.Ellipse)
-            {
-                if (_radiusX <= 0 || _radiusY <= 0) return 0;
-                double dx = (x - _centreX) / _radiusX;
-                double dy = (y - _centreY) / _radiusY;
-                return Math.Sqrt(dx * dx + dy * dy);
-            }
-
-            if (_projectionExtent <= 0 || !double.IsFinite(_projectionExtent)) return 0;
-            double projection = (x - _centreX) * _directionX + (y - _centreY) * _directionY;
-            return .5 + projection / _projectionExtent;
-        }
-
-        private static (double X, double Y) Direction(double angleDegrees)
-        {
-            if (angleDegrees == 90) return (1, 0);
-            if (angleDegrees == 270) return (-1, 0);
-
-            double angle = angleDegrees * Math.PI / 180;
-            return (Math.Sin(angle), -Math.Cos(angle));
-        }
     }
 
     private static bool TryGetPixelCount(double logicalLength, double scale, out int pixelCount)

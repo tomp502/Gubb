@@ -39,6 +39,8 @@ internal interface IControlDrawingContext
         Action<IControlDrawingContext> replay) =>
         throw new NotSupportedException("This drawing context does not support transformed drawing.");
     void FillRectangle(LogicalBounds bounds, RgbColor colour);
+    bool TryDrawGradient(LogicalBounds visibleBounds, CssGradient gradient, in GradientGeometry geometry,
+        RoundedBoxContour? roundedContour = null) => false;
     void FillRectangle(LogicalBounds bounds, RgbaColor colour)
     {
         if (colour.A == 0) return;

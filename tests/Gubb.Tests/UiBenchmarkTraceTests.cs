@@ -109,6 +109,69 @@ public sealed class UiBenchmarkTraceTests
     }
 
     [Test]
+    public void Block_layout_resize_skips_style_pass_until_viewport_condition_changes()
+    {
+        using var listener = new BenchmarkTraceListener();
+        var root = new UiRoot();
+        root.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        var target = new UiElement();
+        target.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        target.AddClass("target");
+        root.AddChild(target);
+        root.SetStyleSheets([new StyleSheet([
+            new StyleRule(".target",
+                new StyleDeclaration<LayoutLength>(LayoutProperties.Width,
+                    StyleValue<LayoutLength>.From(LayoutLength.Percentage(50))),
+                new StyleDeclaration<LayoutLength>(LayoutProperties.Height,
+                    StyleValue<LayoutLength>.From(LayoutLength.Percentage(50)))),
+            StyleRule.ForViewport(".target", [new ViewportRange(minWidth: 130)],
+                new StyleDeclaration<LayoutLength>(LayoutProperties.Width,
+                    StyleValue<LayoutLength>.From(LayoutLength.Percentage(25))))
+        ])]);
+        root.SetThemeStyleSheets([new StyleSheet([
+            StyleRule.ForViewport(".target", [new ViewportRange(minHeight: 121)],
+                new StyleDeclaration<double>(StyleProperties.Opacity, StyleValue<double>.From(0.5)))
+        ])]);
+
+        using var coordinator = new ControlCoordinator(root, static () => { });
+        const int traceIdentity = 4402;
+        coordinator.SetBenchmarkTraceIdentity(traceIdentity);
+
+        coordinator.Update(new LogicalBounds(0, 0, 120, 100));
+        int stylePassesAfterInitialLayout = BlockStylePassCount(listener, traceIdentity);
+        Assert.That(stylePassesAfterInitialLayout, Is.GreaterThan(0),
+            "The initial block layout resolves its styles.");
+        AssertLayout(root, target, expectedWidth: 60, expectedHeight: 50);
+
+        coordinator.Update(new LogicalBounds(0, 0, 125, 100));
+        Assert.That(BlockStylePassCount(listener, traceIdentity), Is.EqualTo(stylePassesAfterInitialLayout),
+            "A resize inside the same viewport-condition range does not change the resolved styles.");
+        AssertLayout(root, target, expectedWidth: 62.5, expectedHeight: 50);
+
+        coordinator.Update(new LogicalBounds(0, 0, 130, 100));
+        Assert.That(BlockStylePassCount(listener, traceIdentity), Is.EqualTo(stylePassesAfterInitialLayout + 1),
+            "Viewport minimums are inclusive, so crossing 130 changes the matching rule.");
+        AssertLayout(root, target, expectedWidth: 32.5, expectedHeight: 50);
+
+        coordinator.Update(new LogicalBounds(0, 0, 130, 120));
+        Assert.That(BlockStylePassCount(listener, traceIdentity), Is.EqualTo(stylePassesAfterInitialLayout + 1),
+            "A height resize below the theme minimum does not change either viewport condition.");
+        AssertLayout(root, target, expectedWidth: 32.5, expectedHeight: 60);
+        Assert.That(target.TryGetEffectiveStyle(StyleProperties.Opacity, out EffectiveStyle<double> opacityBeforeHeightRule), Is.True);
+        Assert.That(opacityBeforeHeightRule.Value, Is.EqualTo(1));
+
+        coordinator.Update(new LogicalBounds(0, 0, 129, 120));
+        Assert.That(BlockStylePassCount(listener, traceIdentity), Is.EqualTo(stylePassesAfterInitialLayout + 2));
+        AssertLayout(root, target, expectedWidth: 64.5, expectedHeight: 60);
+
+        coordinator.Update(new LogicalBounds(0, 0, 129, 121));
+        Assert.That(BlockStylePassCount(listener, traceIdentity), Is.EqualTo(stylePassesAfterInitialLayout + 3));
+        AssertLayout(root, target, expectedWidth: 64.5, expectedHeight: 60.5);
+        Assert.That(target.TryGetEffectiveStyle(StyleProperties.Opacity, out EffectiveStyle<double> themedOpacity), Is.True);
+        Assert.That(themedOpacity.Value, Is.EqualTo(0.5), "The theme rule applies at its minimum height.");
+    }
+
+    [Test]
     public void Geometry_hover_reversion_keeps_layout_and_hover_paired_before_followup_click()
     {
         using var listener = new BenchmarkTraceListener();
@@ -237,6 +300,16 @@ public sealed class UiBenchmarkTraceTests
 
     private static int StylePassCount(BenchmarkTraceListener listener, int identity) => listener.PhaseEvents.Count(item =>
         item.Window == identity && item.Phase == "style.resolve");
+
+    private static int BlockStylePassCount(BenchmarkTraceListener listener, int identity) => listener.PhaseEvents.Count(item =>
+        item.Window == identity && item.Phase == "layout.style.initial");
+
+    private static void AssertLayout(UiRoot root, UiElement element, double expectedWidth, double expectedHeight)
+    {
+        Assert.That(root.TryGetLayoutBounds(element, out LayoutBox bounds), Is.True);
+        Assert.That(bounds.BorderBox.Width, Is.EqualTo(expectedWidth));
+        Assert.That(bounds.BorderBox.Height, Is.EqualTo(expectedHeight));
+    }
 
     private readonly record struct BenchmarkStyleEvent(int Window, long TotalTicks, long DiscoveryTicks,
         long MatchingTicks, long ResolvePublishTicks, long SnapshotProofTicks, int Completed, int Depth);

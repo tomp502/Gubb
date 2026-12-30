@@ -62,6 +62,42 @@ public sealed class CoreCssSelectorTests
     }
 
     [Test]
+    public void Simple_logical_groups_match_live_authored_and_compiled_selectors_without_allocating()
+    {
+        const string source = "button:is(label, button):where(.chosen, #active):not(.disabled, #blocked)";
+        Selector authored = Selector.Parse(source);
+        Selector compiled = Selector.FromCompiledParts(null, authored.ExportCompiledParts());
+        var target = Element("button", "chosen");
+
+        foreach (Selector selector in new[] { authored, compiled })
+        {
+            Assert.That(selector.TryMatch(target, out _), Is.True, source);
+
+            long before = GC.GetAllocatedBytesForCurrentThread();
+            bool matched = selector.TryMatch(target, out _);
+            long bytes = GC.GetAllocatedBytesForCurrentThread() - before;
+
+            Assert.That(matched, Is.True, source);
+            Assert.That(bytes, Is.Zero, source);
+        }
+
+        target.AddClass("disabled");
+        Assert.That(authored.TryMatch(target, out _), Is.False, source);
+        Assert.That(compiled.TryMatch(target, out _), Is.False, source);
+    }
+
+    [Test]
+    public void Simple_matching_falls_back_when_a_later_alternative_uses_a_relation()
+    {
+        var root = Element("section");
+        var target = Element("button", "chosen");
+        root.AddChild(target);
+
+        Assert.That(Selector.Parse("button:is(.other, :is(section .chosen))").TryMatch(target, out _), Is.True);
+        Assert.That(Selector.Parse("button:is(.other, section .chosen.extra)").TryMatch(target, out _), Is.False);
+    }
+
+    [Test]
     public void Child_and_descendant_combinators_match_the_retained_parent_chain()
     {
         var root = new UiRoot();

@@ -69,12 +69,77 @@ internal sealed unsafe class MetalSurface : IGpuSurface
                 outsideEllipse(p, float2(d.roundedClipBounds.x + bl.x, d.roundedClipBounds.y + size.y - bl.y), bl)) return true;
             return false;
         }
+        float3 gradientStop(float packed) {
+            uint rgb = uint(packed);
+            return float3((rgb >> 16) & 255, (rgb >> 8) & 255, rgb & 255);
+        }
+        float3 gradientColour(float position, constant Draw& d) {
+            int stopCount = int(d.shape.w);
+            float3 result = gradientStop(d.colour.x) / 255.0;
+            if (position >= d.border[stopCount - 1]) {
+                result = gradientStop(d.colour[stopCount - 1]) / 255.0;
+            } else {
+                for (int stop = 1; stop < stopCount; stop++) {
+                    float startOffset = d.border[stop - 1];
+                    float endOffset = d.border[stop];
+                    if (position <= endOffset) {
+                        float amount = clamp((position - startOffset) / (endOffset - startOffset), 0.0, 1.0);
+                        float3 bytes = mix(gradientStop(d.colour[stop - 1]), gradientStop(d.colour[stop]), amount);
+                        result = floor(bytes + 0.5) / 255.0;
+                        break;
+                    }
+                }
+            }
+            return result;
+        }
+        float roundedGradientCoverage(float2 localPixel, constant Draw& d) {
+            float2 size = d.roundedClipBounds.zw;
+            float radius = d.clipTop.x;
+
+            float pixelTop = floor(localPixel.y);
+            float pixelLeft = floor(localPixel.x);
+            bool straightRow = pixelTop >= d.roundedClipBounds.y + radius &&
+                pixelTop + 1.0 <= d.roundedClipBounds.y + size.y - radius;
+            if (straightRow) return 1.0;
+
+            float coverage = 0.0;
+            for (int sampleIndex = 0; sampleIndex < 4; sampleIndex++) {
+                float sampleY = pixelTop + float(sampleIndex) * 0.25 + 0.125;
+                float edgeDistance = min(max(sampleY - d.roundedClipBounds.y, 0.0),
+                    max(d.roundedClipBounds.y + size.y - sampleY, 0.0));
+                if (edgeDistance >= radius) {
+                    // A straight sample covers the snapped row even when neighbouring samples curve.
+                    coverage += 0.25;
+                    continue;
+                }
+                float curveDistance = radius - edgeDistance;
+                float horizontalInset = radius - sqrt(max(0.0, radius * radius - curveDistance * curveDistance));
+                float left = d.roundedClipBounds.x + horizontalInset;
+                float right = d.roundedClipBounds.x + size.x - horizontalInset;
+                coverage += max(0.0, min(pixelLeft + 1.0, right) - max(pixelLeft, left)) * 0.25;
+            }
+
+            return clamp(coverage, 0.0, 1.0);
+        }
         fragment float4 fragmentMain(Out i [[stage_in]], constant Draw& d [[buffer(0)]],
             texture2d<float> source [[texture(0)]]) {
             float2 p = i.position.xy;
             if (p.x < d.clipBounds.x || p.y < d.clipBounds.y || p.x >= d.clipBounds.x + d.clipBounds.z ||
-                p.y >= d.clipBounds.y + d.clipBounds.w || outsideClip(p, d)) discard_fragment();
+                p.y >= d.clipBounds.y + d.clipBounds.w) discard_fragment();
+            // Modes 5 and 6 use the clip fields for the gradient's own contour.
+            bool roundedGradient = d.shape.z > 4.5 && d.shape.z < 6.5;
+            if (!roundedGradient && outsideClip(p, d)) discard_fragment();
             constexpr sampler s(coord::normalized, address::clamp_to_edge, filter::nearest);
+            if (d.shape.z > 2.5 && d.shape.z < 6.5) {
+                float2 relative = i.local - d.borderBottom.xy;
+                bool radial = (d.shape.z > 3.5 && d.shape.z < 4.5) || d.shape.z > 5.5;
+                float position = radial
+                    ? length(relative * d.borderBottom.zw)
+                    : 0.5 + dot(relative, d.borderBottom.zw);
+                float coverage = roundedGradient ? roundedGradientCoverage(i.local, d) : 1.0;
+                if (coverage <= 0.0) discard_fragment();
+                return float4(gradientColour(position, d), coverage);
+            }
             if (d.shape.z > 1.5) return source.sample(s, i.uv);
             if (d.shape.z > 0.5) { float a = source.sample(s, i.uv).r; return float4(d.colour.rgb, d.colour.a * a); }
             float2 halfSize = d.bounds.zw * 0.5, local = i.local - halfSize;

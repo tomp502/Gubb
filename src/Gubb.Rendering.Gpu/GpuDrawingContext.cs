@@ -12,6 +12,10 @@ namespace Gubb.Rendering.Gpu;
 // rounded independently so adjacent controls keep a shared edge at fractional DPI.
 internal sealed class GpuDrawingContext : GlyphDrawingContext, IControlDrawingContext
 {
+    private const float LinearGradientMode = 3;
+    private const float RadialGradientMode = 4;
+    private const float RoundedLinearGradientMode = 5;
+    private const float RoundedRadialGradientMode = 6;
     private const int MaximumTransformLayerEdge = 4096;
     private const long MaximumTransformLayerPixels = 16 * 1024 * 1024;
     private readonly int _ownerThread = Environment.CurrentManagedThreadId;
@@ -326,6 +330,22 @@ internal sealed class GpuDrawingContext : GlyphDrawingContext, IControlDrawingCo
         Submit(area, default, image: source.Resolve(width, height));
     }
 
+    public bool TryDrawGradient(LogicalBounds visibleBounds, CssGradient gradient, in GradientGeometry geometry,
+        RoundedBoxContour? roundedContour = null)
+    {
+        VerifyDrawing();
+        ArgumentNullException.ThrowIfNull(gradient);
+        LogicalBounds area = ToLocalPixels(visibleBounds);
+        if (!IsVisible(area)) return true;
+
+        if (!GpuGradient.TryCreate(visibleBounds, gradient, in geometry, _scale, out GpuGradient paint,
+                roundedContour, _roundedClip is not null || _roundedClipBands is not null))
+            return false;
+
+        Submit(area, default, gradient: in paint);
+        return true;
+    }
+
     public void DrawRoundedBox(LogicalBounds bounds, double radius, RgbaColor? background, double borderWidth,
         RgbColor? borderColour, RgbColor? bottomBorderColour)
     {
@@ -364,11 +384,21 @@ internal sealed class GpuDrawingContext : GlyphDrawingContext, IControlDrawingCo
 
     private void Submit(LogicalBounds area, RgbaColor colour, float radius = 0, float borderWidth = 0,
         RgbColor? border = null, RgbColor? bottom = null,
-        GlyphBitmap? glyph = null, DecodedRasterImage? image = null, LogicalBounds? clip = null)
+        GlyphBitmap? glyph = null, DecodedRasterImage? image = null, LogicalBounds? clip = null,
+        in GpuGradient gradient = default)
     {
         int sourceWidth = glyph?.Width ?? image?.Width ?? 0;
         int sourceHeight = glyph?.Height ?? image?.Height ?? 0;
-        float mode = image is not null ? 2 : glyph is not null ? 1 : 0;
+        float mode = 0;
+        if (gradient.IsRounded)
+            mode = gradient.IsRadial ? RoundedRadialGradientMode : RoundedLinearGradientMode;
+        else if (gradient.StopCount > 0)
+            mode = gradient.IsRadial ? RadialGradientMode : LinearGradientMode;
+        else if (image is not null)
+            mode = 2;
+        else if (glyph is not null)
+            mode = 1;
+
         LogicalBounds targetArea = Offset(area, -_targetOriginX, -_targetOriginY);
         LogicalBounds targetClip = Offset(clip ?? _clip, -_targetOriginX, -_targetOriginY);
         RoundedBoxContour? targetRoundedClip = _roundedClip is { } rounded
@@ -377,7 +407,7 @@ internal sealed class GpuDrawingContext : GlyphDrawingContext, IControlDrawingCo
         {
             var draw = new GpuDrawParameters(targetArea, colour, targetClip, targetRoundedClip,
                 _targetWidth, _targetHeight, radius, borderWidth, border, mode, bottom,
-                sourceWidth, sourceHeight);
+                sourceWidth, sourceHeight, in gradient);
             _surface.Draw(in draw, glyph, image);
             return;
         }
@@ -389,7 +419,7 @@ internal sealed class GpuDrawingContext : GlyphDrawingContext, IControlDrawingCo
             var bandDraw = new GpuDrawParameters(targetArea, colour,
                 Offset(bandClip, -_targetOriginX, -_targetOriginY), null,
                 _targetWidth, _targetHeight, radius, borderWidth, border, mode, bottom,
-                sourceWidth, sourceHeight);
+                sourceWidth, sourceHeight, in gradient);
             _surface.Draw(in bandDraw, glyph, image);
         }
     }

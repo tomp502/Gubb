@@ -7628,15 +7628,17 @@ internal sealed class ControlCoordinator : IDisposable
         {
             transitionTimestamp = System.Diagnostics.Stopwatch.GetTimestamp();
             _root.IsPreparingPresentation = true;
+            LogicalBounds previousStyleViewport = _styleViewport ?? _viewport;
             bool viewportChanged = !_hasViewport || _viewport != viewport;
             _viewport = viewport;
             _hasViewport = true;
             _hasHostViewport = true;
             if (viewportChanged) _blockInvalidation |= UiChangeKind.Viewport;
             UiChangeKind invalidation = _blockInvalidation;
+            LogicalBounds currentStyleViewport = _styleViewport ?? viewport;
             bool viewportStylesReusable = !needsInitialHostedStylePass && previousLayout is not null && viewportChanged &&
                 invalidation == UiChangeKind.Viewport && !_stateChanged &&
-                !StyleResolver.HasViewportConditions(_root);
+                StyleResolver.ViewportStylesUnchanged(_root, previousStyleViewport, currentStyleViewport);
             bool resolveStyles = needsInitialHostedStylePass || !viewportStylesReusable &&
                 (invalidation & (UiChangeKind.Structure | UiChangeKind.Style | UiChangeKind.State | UiChangeKind.Viewport | UiChangeKind.Unknown)) != 0;
             bool styleLayoutChanged = false;

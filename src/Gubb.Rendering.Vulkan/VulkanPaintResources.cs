@@ -16,6 +16,10 @@ namespace Gubb.Rendering.Vulkan;
 internal sealed unsafe partial class VulkanPaintResources
 {
     private const int GlyphInstanceCapacity = 16_384;
+    private const float LinearGradientMode = 5;
+    private const float RadialGradientMode = 6;
+    private const float RoundedLinearGradientMode = 7;
+    private const float RoundedRadialGradientMode = 8;
 
     private static Vector4 ToTint(RgbaColor colour) => new(colour.R / 255f, colour.G / 255f,
         colour.B / 255f, colour.A / 255f);
@@ -297,6 +301,10 @@ internal sealed unsafe partial class VulkanPaintResources
                 DescriptorSet atlas = _atlasSet;
                 _vk.CmdBindDescriptorSets(_recordingCommandBuffer, PipelineBindPoint.Graphics, _recordingPipelineLayout, 0, 1, &atlas, 0, null);
             }
+            else if (operation.Payload is VulkanGradientDraw gradient)
+            {
+                DrawGradient(operation.Bounds, gradient.Paint);
+            }
             else if (operation.Payload is VulkanText text)
                 DrawTextLine(text.Text, text.FontSize, text.Colour, operation.Bounds, operation.Clip, showCaret: false, editable: false,
                     text.FontFamily, text.Alignment, text.Weight, text.VerticalCenter, italic: text.Italic, spacing: text.Spacing);
@@ -379,11 +387,36 @@ internal sealed unsafe partial class VulkanPaintResources
     {
         if (bounds.IsEmpty) return;
         RectangleConstants constants = CreateRectangleConstants(bounds, colour, uv, textured, radius, bottomBorder, modeOverride);
+        IssueQuadDraw(constants, pipelineLayout);
+    }
+
+    private void IssueQuadDraw(RectangleConstants constants, PipelineLayout? pipelineLayout = null)
+    {
         _vk.CmdPushConstants(_recordingCommandBuffer, pipelineLayout ?? _recordingPipelineLayout,
             ShaderStageFlags.VertexBit | ShaderStageFlags.FragmentBit,
             0, (uint)sizeof(RectangleConstants), &constants);
         if (_collectFrameMetrics) _frameDrawCommands++;
         _vk.CmdDraw(_recordingCommandBuffer, 6, 1, 0, 0);
+    }
+
+    private void DrawGradient(PixelBounds bounds, GpuGradient paint)
+    {
+        if (bounds.IsEmpty) return;
+
+        float mode;
+        if (paint.IsRounded)
+            mode = paint.IsRadial ? RoundedRadialGradientMode : RoundedLinearGradientMode;
+        else
+            mode = paint.IsRadial ? RadialGradientMode : LinearGradientMode;
+        RectangleConstants constants = CreateRectangleConstants(bounds, paint.Colours, paint.Offsets,
+            textured: false, radius: paint.StopCount, bottomBorder: paint.Geometry, modeOverride: mode);
+        if (paint.IsRounded)
+        {
+            constants.ClipBounds = paint.RoundedBounds;
+            constants.ClipTopRadii = new Vector4(paint.RoundedRadius, 0, 0, 0);
+            constants.ClipBottomRadii = default;
+        }
+        IssueQuadDraw(constants);
     }
 
     private RectangleConstants CreateRectangleConstants(PixelBounds bounds, Vector4 colour, Vector4 uv,

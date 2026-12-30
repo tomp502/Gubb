@@ -102,6 +102,7 @@ internal static class RoundedRendererPixelsCase
         Rgb tightSideJoin = Read(515, 105, "radius 16 contrasting side join");
         Rgb tightBottomJoin = Read(515, 107, "radius 16 contrasting bottom join");
         string textClipSamples = CheckSelectedTextClip(renderer);
+        string gradientSamples = CheckGradientPixels();
         var rotatedCaption = FindBrightInk(522, 127, 24, 48, "rotated caption");
         if (rotatedCaption.Width >= rotatedCaption.Height || rotatedCaption.Height < 24)
             throw new InvalidOperationException($"The transformed GUB caption did not keep its vertical pixel orientation: {rotatedCaption.Width}×{rotatedCaption.Height} pixels.");
@@ -130,13 +131,15 @@ internal static class RoundedRendererPixelsCase
         {
             Rgb actual = Read(logicalX, logicalY, part);
             if (actual != colour)
-                throw new InvalidOperationException($"The {part} pixel was RGB({actual.R},{actual.G},{actual.B}); expected RGB({colour.R},{colour.G},{colour.B}) at client pixel ({checked((int)Math.Round(logicalX * scale, MidpointRounding.AwayFromZero))},{checked((int)Math.Round(logicalY * scale, MidpointRounding.AwayFromZero))}).");
+                throw new InvalidOperationException($"The {part} pixel was {Format(actual)}; expected {Format(colour)} at client pixel ({Pixel(logicalX)},{Pixel(logicalY)}).");
         }
+
+        int Pixel(double coordinate) => checked((int)Math.Round(coordinate * scale, MidpointRounding.AwayFromZero));
 
         Rgb Read(double logicalX, double logicalY, string part)
         {
-            int px = checked((int)Math.Round(logicalX * scale, MidpointRounding.AwayFromZero));
-            int py = checked((int)Math.Round(logicalY * scale, MidpointRounding.AwayFromZero));
+            int px = Pixel(logicalX);
+            int py = Pixel(logicalY);
             if ((uint)px >= (uint)screenshot.Width || (uint)py >= (uint)screenshot.Height)
                 throw new InvalidDataException($"The {part} sample ({px},{py}) falls outside the captured client pixels.");
             int offset = checked((py * screenshot.Width + px) * 4);
@@ -144,6 +147,154 @@ internal static class RoundedRendererPixelsCase
         }
 
         static string Format(Rgb colour) => $"RGB({colour.R},{colour.G},{colour.B})";
+
+        string CheckGradientPixels()
+        {
+            Rgb ellipseCentre = Read(94, 436, "ellipse centre plateau");
+            Rgb ellipsePlateau = Read(220, 436, "ellipse end plateau");
+            var ellipseRamp = ReadGradientAt(170, 436, "ellipse ramp");
+            var linearRamp = ReadGradientAt(410, 401, "angled linear ramp");
+
+            double ellipsePosition = EllipsePosition(ellipseRamp.X, ellipseRamp.Y);
+            double linearPosition = .5 + ((linearRamp.X - 380) - (linearRamp.Y - 426)) / 300;
+            Rgb expectedEllipseRamp = Interpolate(new Rgb(255, 255, 255), new Rgb(220, 50, 20),
+                (ellipsePosition - .15) / .5);
+            Rgb expectedLinearRamp = Interpolate(new Rgb(20, 40, 80), new Rgb(220, 180, 120),
+                (linearPosition - .5) / .5);
+
+            ExpectWithinOneChannel(ellipseCentre, new Rgb(255, 255, 255), "ellipse white plateau");
+            ExpectWithinOneChannel(ellipsePlateau, new Rgb(220, 50, 20), "ellipse end plateau");
+            ExpectWithinOneChannel(ellipseRamp.Colour, expectedEllipseRamp, "ellipse interpolation");
+            ExpectWithinOneChannel(linearRamp.Colour, expectedLinearRamp, "angled linear interpolation");
+            string linearPair = CompareGradientPair("horizontal linear", 376, centredRadial: false);
+            string radialPair = CompareGradientPair("centred radial", 440, centredRadial: true);
+            return $"ellipse white/end plateaux={Format(ellipseCentre)}/{Format(ellipsePlateau)}, " +
+                $"ellipse ramp p={ellipsePosition:F3} {Format(ellipseRamp.Colour)}, " +
+                $"angled linear ramp p={linearPosition:F3} {Format(linearRamp.Colour)}, " +
+                $"gradient fast-path/CPU pairs={linearPair}; {radialPair}";
+        }
+
+        string CompareGradientPair(string description, double top, bool centredRadial)
+        {
+            const double fastLeft = 512;
+            const double cpuLeft = 624;
+            const double swatchWidth = 96;
+            const double swatchHeight = 56;
+            const double centreX = 48;
+            const double comparisonX = 80;
+            const double centreY = 28;
+
+            int fastX = Pixel(fastLeft);
+            int cpuX = Pixel(cpuLeft);
+            int firstY = Pixel(top);
+            int pixelWidth = Pixel(fastLeft + swatchWidth) - fastX;
+            int pixelHeight = Pixel(top + swatchHeight) - firstY;
+            int cpuPixelWidth = Pixel(cpuLeft + swatchWidth) - cpuX;
+            double horizontalOffset = (cpuLeft - fastLeft) * scale;
+            int expectedHorizontalOffset = (int)Math.Round(horizontalOffset);
+            bool originsAlign = Math.Abs(horizontalOffset - expectedHorizontalOffset) <= 1e-8 &&
+                cpuX - fastX == expectedHorizontalOffset && pixelWidth == cpuPixelWidth &&
+                pixelHeight > 0;
+
+            Rgb fastFirst = Read(fastLeft + centreX, top + centreY, $"{description} fast centre");
+            Rgb fastSecond = Read(fastLeft + comparisonX, top + centreY, $"{description} fast comparison");
+            Rgb cpuFirst = Read(cpuLeft + centreX, top + centreY, $"{description} CPU centre");
+            Rgb cpuSecond = Read(cpuLeft + comparisonX, top + centreY, $"{description} CPU comparison");
+            RequireGradientVariation(fastFirst, fastSecond, $"{description} fast-path swatch");
+            RequireGradientVariation(cpuFirst, cpuSecond, $"{description} CPU swatch");
+
+            if (!centredRadial)
+            {
+                RequirePartialLinearCorner(fastLeft, top, description + " fast-path");
+                if (!originsAlign)
+                    RequirePartialLinearCorner(cpuLeft, top, description + " CPU");
+            }
+
+            if (!originsAlign)
+                return $"whole-swatch comparison skipped at non-pixel-aligned scale {scale:R}; both swatches vary";
+
+            int maximumDifference = 0;
+            for (int row = 0; row < pixelHeight; row++)
+            for (int column = 0; column < pixelWidth; column++)
+            {
+                int fastOffset = ((firstY + row) * screenshot.Width + fastX + column) * 4;
+                int cpuOffset = ((firstY + row) * screenshot.Width + cpuX + column) * 4;
+                for (int channel = 0; channel < 4; channel++)
+                {
+                    int difference = Math.Abs(screenshot.Pixels[fastOffset + channel] -
+                        screenshot.Pixels[cpuOffset + channel]);
+                    maximumDifference = Math.Max(maximumDifference, difference);
+                    if (difference > 1)
+                        throw new InvalidOperationException($"The {description} fast-path/CPU pixels differed by {difference} at swatch pixel ({column},{row}), channel {channel}; the allowed difference is one channel step.");
+                }
+            }
+
+            return $"{pixelWidth}x{pixelHeight}, max channel difference={maximumDifference}";
+        }
+
+        void RequirePartialLinearCorner(double left, double top, string description)
+        {
+            const double radius = 14.25;
+            int firstColumn = Math.Max(1, (int)Math.Ceiling(radius * .25 * scale));
+            int lastColumn = (int)Math.Floor(radius * .95 * scale);
+            int lastRow = (int)Math.Ceiling(radius * .75 * scale);
+            double fullRow = radius + 8;
+
+            for (int column = firstColumn; column <= lastColumn; column++)
+            {
+                double sampleX = left + column / scale;
+                Rgb outside = Read(sampleX, top - 1 / scale, $"{description} outside corner");
+                Rgb full = Read(sampleX, top + fullRow, $"{description} full corner interior");
+
+                for (int row = 0; row <= lastRow; row++)
+                {
+                    Rgb edge = Read(sampleX, top + row / scale, $"{description} rounded corner");
+                    if (IsBetween(edge.R, outside.R, full.R) || IsBetween(edge.G, outside.G, full.G) ||
+                        IsBetween(edge.B, outside.B, full.B))
+                        return;
+                }
+            }
+
+            throw new InvalidOperationException($"The {description} swatch has no partially covered top-left corner pixel at scale {scale:R}.");
+        }
+
+        static void RequireGradientVariation(Rgb first, Rgb second, string description)
+        {
+            if (Math.Max(Math.Abs(first.R - second.R), Math.Max(Math.Abs(first.G - second.G),
+                    Math.Abs(first.B - second.B))) < 32)
+                throw new InvalidOperationException($"The {description} is absent or has no visible gradient variation.");
+        }
+
+        static bool IsBetween(byte value, byte first, byte second)
+        {
+            int minimum = Math.Min(first, second);
+            int maximum = Math.Max(first, second);
+            return maximum - minimum >= 8 && value > minimum + 1 && value < maximum - 1;
+        }
+
+        (Rgb Colour, double X, double Y) ReadGradientAt(double logicalX, double logicalY, string part)
+        {
+            return (Read(logicalX, logicalY, part), (Pixel(logicalX) + .5) / scale, (Pixel(logicalY) + .5) / scale);
+        }
+
+        static double EllipsePosition(double x, double y)
+        {
+            double dx = (x - 94) / (Math.Sqrt(2) * 130);
+            double dy = (y - 436) / (Math.Sqrt(2) * 60);
+            return Math.Sqrt(dx * dx + dy * dy);
+        }
+
+        static Rgb Interpolate(Rgb start, Rgb end, double amount) => new(
+            (byte)Math.Round(start.R + (end.R - start.R) * amount, MidpointRounding.AwayFromZero),
+            (byte)Math.Round(start.G + (end.G - start.G) * amount, MidpointRounding.AwayFromZero),
+            (byte)Math.Round(start.B + (end.B - start.B) * amount, MidpointRounding.AwayFromZero));
+
+        static void ExpectWithinOneChannel(Rgb actual, Rgb expected, string part)
+        {
+            if (Math.Abs(actual.R - expected.R) > 1 || Math.Abs(actual.G - expected.G) > 1 ||
+                Math.Abs(actual.B - expected.B) > 1)
+                throw new InvalidOperationException($"The {part} pixel was {Format(actual)}; expected {Format(expected)} within one channel value.");
+        }
 
         string CheckSelectedTextClip(string rendererName)
         {
@@ -226,7 +377,7 @@ internal static class RoundedRendererPixelsCase
             $"{Format(Read(299, 175, "route bend"))}, highlight={Format(Read(400, 190, "route highlight"))}; " +
             $"transformed fill={Format(Read(328, 175, "transformed fill"))}, hole={Format(Read(338, 175, "fill hole"))}; " +
             $"dashes={Format(Read(386, 174, "painted dash"))}/{Format(Read(396, 174, "dash gap"))}; " +
-            $"nested text clip={textClipSamples}; affine text rotated={rotatedCaption.Width}×{rotatedCaption.Height}, upright={uprightCaption.Width}×{uprightCaption.Height}; " +
+            $"nested text clip={textClipSamples}; gradients={gradientSamples}; affine text rotated={rotatedCaption.Width}×{rotatedCaption.Height}, upright={uprightCaption.Width}×{uprightCaption.Height}; " +
             $"asymmetric image={Format(Read(534, 209, "rotated image top"))}/{Format(Read(534, 229, "rotated image bottom"))}, clipped fill boundary verified";
     }
 

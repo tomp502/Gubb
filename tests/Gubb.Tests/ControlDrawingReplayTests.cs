@@ -8339,6 +8339,8 @@ public sealed class ControlDrawingReplayTests
         internal List<(LogicalBounds SourceInk, DisplayTransform Transform, LogicalBounds HostClip)> Transforms { get; } = [];
         internal List<(LogicalBounds Bounds, bool HasExplicitClip)> BeginControlCalls { get; } = [];
         internal List<(string Kind, string? Text)> Operations { get; } = [];
+        internal List<(LogicalBounds VisibleBounds, CssGradient Gradient, RoundedBoxContour? RoundedContour)> GradientAttempts { get; } = [];
+        internal bool AcceptGradients { get; init; }
         internal List<(Polyline Line, double OffsetX, double OffsetY, double Width, RgbaColor Colour)> Polylines { get; } = [];
         internal List<(IRasterPath Path, double OffsetX, double OffsetY, DrawingTransform? Transform)> RasterPaths { get; } = [];
         internal List<(TextEditorGeometry Geometry, string Text, int Anchor, int Caret, RgbaColor Foreground, RgbColor SelectionBackground,
@@ -8393,6 +8395,12 @@ public sealed class ControlDrawingReplayTests
             Operations.Add(("Fill", null));
             Fills.Add((bounds, colour));
             if (_scopeDepth > 0) ScopedFills.Add((bounds, _currentScopeBounds, colour, _currentScopeIndex));
+        }
+        public bool TryDrawGradient(LogicalBounds visibleBounds, CssGradient gradient, in GradientGeometry geometry,
+            RoundedBoxContour? roundedContour = null)
+        {
+            GradientAttempts.Add((visibleBounds, gradient, roundedContour));
+            return AcceptGradients;
         }
         public void FillRectangle(LogicalBounds bounds, RgbaColor colour)
         {

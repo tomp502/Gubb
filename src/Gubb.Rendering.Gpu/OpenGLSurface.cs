@@ -101,10 +101,76 @@ internal sealed unsafe partial class OpenGLSurface : IGpuSurface
                 outsideEllipse(p, vec2(roundedClipBounds.x + bl.x, roundedClipBounds.y + size.y - bl.y), bl)) return true;
             return false;
         }
+        vec3 gradientStop(float packedRgb) {
+            uint rgb = uint(packedRgb);
+            return vec3((rgb >> 16) & 255u, (rgb >> 8) & 255u, rgb & 255u);
+        }
+        vec3 gradientColour(float position) {
+            int stopCount = int(shape.w);
+            vec3 result = gradientStop(colour.x) / 255.0;
+            if (position >= border[stopCount - 1]) {
+                result = gradientStop(colour[stopCount - 1]) / 255.0;
+            } else {
+                for (int stop = 1; stop < stopCount; stop++) {
+                    float startOffset = border[stop - 1];
+                    float endOffset = border[stop];
+                    if (position <= endOffset) {
+                        float amount = clamp((position - startOffset) / (endOffset - startOffset), 0.0, 1.0);
+                        vec3 bytes = mix(gradientStop(colour[stop - 1]), gradientStop(colour[stop]), amount);
+                        result = floor(bytes + 0.5) / 255.0;
+                        break;
+                    }
+                }
+            }
+            return result;
+        }
+        float roundedGradientCoverage(vec2 localPixel) {
+            vec2 size = roundedClipBounds.zw;
+            float radius = clipTop.x;
+
+            float pixelTop = floor(localPixel.y);
+            float pixelLeft = floor(localPixel.x);
+            bool straightRow = pixelTop >= roundedClipBounds.y + radius &&
+                pixelTop + 1.0 <= roundedClipBounds.y + size.y - radius;
+            if (straightRow) return 1.0;
+
+            float coverage = 0.0;
+            for (int sampleIndex = 0; sampleIndex < 4; sampleIndex++) {
+                float sampleY = pixelTop + float(sampleIndex) * 0.25 + 0.125;
+                float edgeDistance = min(max(sampleY - roundedClipBounds.y, 0.0),
+                    max(roundedClipBounds.y + size.y - sampleY, 0.0));
+                if (edgeDistance >= radius) {
+                    // A straight sample covers the snapped row even when neighbouring samples curve.
+                    coverage += 0.25;
+                    continue;
+                }
+                float curveDistance = radius - edgeDistance;
+                float horizontalInset = radius - sqrt(max(0.0, radius * radius - curveDistance * curveDistance));
+                float left = roundedClipBounds.x + horizontalInset;
+                float right = roundedClipBounds.x + size.x - horizontalInset;
+                coverage += max(0.0, min(pixelLeft + 1.0, right) - max(pixelLeft, left)) * 0.25;
+            }
+
+            return clamp(coverage, 0.0, 1.0);
+        }
         void main() {
             vec2 p = vec2(gl_FragCoord.x, viewport.y - gl_FragCoord.y);
             if (p.x < clipBounds.x || p.y < clipBounds.y || p.x >= clipBounds.x + clipBounds.z ||
-                p.y >= clipBounds.y + clipBounds.w || outsideClip(p)) discard;
+                p.y >= clipBounds.y + clipBounds.w) discard;
+            // Modes 5 and 6 use the clip fields for the gradient's own contour.
+            bool roundedGradient = shape.z > 4.5 && shape.z < 6.5;
+            if (!roundedGradient && outsideClip(p)) discard;
+            if (shape.z > 2.5 && shape.z < 6.5) {
+                vec2 relative = localPosition - borderBottom.xy;
+                bool radial = (shape.z > 3.5 && shape.z < 4.5) || shape.z > 5.5;
+                float position = radial
+                    ? length(relative * borderBottom.zw)
+                    : 0.5 + dot(relative, borderBottom.zw);
+                float coverage = roundedGradient ? roundedGradientCoverage(localPosition) : 1.0;
+                if (coverage <= 0.0) discard;
+                fragmentColour = vec4(gradientColour(position), coverage);
+                return;
+            }
             if (shape.z > 1.5) {
                 fragmentColour = texture(sourceTexture, textureUv);
                 return;

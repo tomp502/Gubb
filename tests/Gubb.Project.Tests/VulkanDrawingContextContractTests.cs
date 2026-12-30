@@ -580,6 +580,103 @@ public sealed class VulkanDrawingContextContractTests
     }
 
     [Test]
+    public void OpaqueGradientUsesOneShaderQuadWithFullAreaGeometryAfterClipping()
+    {
+        var bounds = new LogicalBounds(10, 5, 100, 40);
+        var clip = new LogicalBounds(30, 10, 20, 20);
+        var gradient = new CssGradient(CssGradientKind.Ellipse, .25, .75,
+        [
+            new(0, new RgbaColor(1, 2, 3, 255)),
+            new(.4, new RgbaColor(20, 40, 60, 255)),
+            new(1, new RgbaColor(200, 180, 160, 255))
+        ]);
+
+        using var context = new VulkanDrawingContext(1, 0, 0, new LogicalBounds(0, 0, 140, 60));
+        using (context.BeginControl(bounds, clip))
+            GradientPainter.Draw(context, gradient, 0, 0, bounds.Width, bounds.Height, 0);
+
+        var draw = context.Operations.Payloads<VulkanGradientDraw>().Single();
+        Assert.That(draw.Bounds, Is.EqualTo(new PixelBounds(30, 10, 20, 20)));
+        Assert.That(draw.Clip, Is.EqualTo(new PixelBounds(30, 10, 20, 20)));
+        Assert.That(draw.Payload.Paint.IsRadial, Is.True);
+        Assert.That(draw.Payload.Paint.StopCount, Is.EqualTo(3));
+        Assert.That(draw.Payload.Paint.Geometry.X, Is.EqualTo(5));
+        Assert.That(draw.Payload.Paint.Geometry.Y, Is.EqualTo(25));
+        Assert.That(draw.Payload.Paint.Colours.X, Is.EqualTo(1 * 65536 + 2 * 256 + 3));
+        Assert.That(draw.Payload.Paint.Offsets, Is.EqualTo(new Vector4(0, .4f, 1, 0)));
+    }
+
+    [Test]
+    public void VulkanRecordsUniformRoundedGradientBoundsRelativeToCroppedVisibleOrigin()
+    {
+        var bounds = new LogicalBounds(10.25, 5.5, 40, 30);
+        var clip = new LogicalBounds(13.5, 10, 20, 15);
+        var gradient = CssGradient.Linear(90,
+        [
+            new(0, new RgbaColor(1, 2, 3, 255)),
+            new(1, new RgbaColor(200, 180, 160, 255))
+        ]);
+        using var context = new VulkanDrawingContext(1.5, 0, 0,
+            new LogicalBounds(0, 0, 100, 80));
+
+        LogicalBounds visible;
+        using (context.BeginControl(bounds, clip))
+        {
+            visible = context.GetVisiblePixelBounds(new LogicalBounds(0, 0, bounds.Width, bounds.Height));
+            GradientPainter.Draw(context, gradient, 0, 0, bounds.Width, bounds.Height, 2.25);
+        }
+
+        VulkanGradientDraw draw = context.Operations.Payloads<VulkanGradientDraw>().Single().Payload;
+        Assert.That(draw.Paint.IsRounded, Is.True);
+        Assert.That(draw.Paint.IsRadial, Is.False);
+        Assert.That(draw.Paint.RoundedRadius, Is.EqualTo(3.375f));
+        Assert.That(draw.Paint.RoundedBounds.Z, Is.EqualTo((float)(bounds.Width * 1.5)));
+        Assert.That(draw.Paint.RoundedBounds.W, Is.EqualTo((float)(bounds.Height * 1.5)));
+        Assert.That(draw.Paint.RoundedBounds.X, Is.EqualTo(-visible.X * 1.5).Within(0.0001));
+        Assert.That(draw.Paint.RoundedBounds.Y, Is.EqualTo(-visible.Y * 1.5).Within(0.0001));
+    }
+
+    [Test]
+    public void TransformedGradientReplayKeepsRasterFallback()
+    {
+        var bounds = new LogicalBounds(0, 0, 32, 24);
+        var gradient = CssGradient.Linear(90,
+        [
+            new(0, new RgbaColor(0, 0, 0, 255)),
+            new(1, new RgbaColor(255, 255, 255, 255))
+        ]);
+        using var context = new VulkanDrawingContext(1, 0, 0, new LogicalBounds(0, 0, 100, 80));
+
+        context.DrawTransformed(bounds, new DisplayTransform(1.5, 1.5, 3, 4),
+            new LogicalBounds(0, 0, 100, 80), transformed =>
+            {
+                using (transformed.BeginControl(bounds))
+                    GradientPainter.Draw(transformed, gradient, 0, 0, bounds.Width, bounds.Height, 0);
+            });
+
+        Assert.That(context.Operations.Payloads<VulkanGradientDraw>(), Is.Empty);
+        Assert.That(context.Operations.Payloads<VulkanImageDraw>(), Is.Not.Empty);
+    }
+
+    [Test]
+    public void NarrowGradientKeepsItsGreyCentrePixel()
+    {
+        // These stops remain distinct as floats, but the white stop rounds to the centre.
+        var gradient = CssGradient.Linear(90,
+        [
+            new(.49999998, new RgbaColor(0, 0, 0, 255)),
+            new(.50000002, new RgbaColor(255, 255, 255, 255))
+        ]);
+        var bounds = new LogicalBounds(0, 0, 101, 1);
+        using var context = new VulkanDrawingContext(1, 0, 0, bounds);
+        using (context.BeginControl(bounds))
+            GradientPainter.Draw(context, gradient, 0, 0, bounds.Width, bounds.Height, 0);
+
+        var tile = context.Operations.Payloads<VulkanImageDraw>().Single().Payload.Source;
+        Assert.That(tile.RgbaPixels[50 * 4], Is.InRange(127, 128));
+    }
+
+    [Test]
     public void GradientHardStopKeepsTheSameColumnWhenTheClipMovesAcrossATile()
     {
         var bounds = new LogicalBounds(0, 0, 204, 4);
@@ -608,7 +705,7 @@ public sealed class VulkanDrawingContextContractTests
         var anchor = new LogicalBounds(0, 0, 600, 322);
         var gradient = new CssGradient(CssGradientKind.Ellipse, .25, .3,
         [
-            new(0, new RgbaColor(255, 255, 255, 255)),
+            new(0, new RgbaColor(255, 255, 255, 254)),
             new(1, new RgbaColor(10, 40, 80, 255))
         ]);
 

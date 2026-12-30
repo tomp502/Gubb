@@ -51,6 +51,59 @@ internal sealed class RoundedRendererProofSample
         Root.AddChild(Surface);
         Root.AddChild(RoundedSelection);
         Root.AddChild(SquareSelection);
+        Root.AddChild(CreateGradientSwatch("ellipse-gradient", 24,
+            new CssGradient(CssGradientKind.Ellipse, .35, .6,
+            [
+                new(0, new RgbaColor(255, 255, 255, 255)),
+                new(.15, new RgbaColor(255, 255, 255, 255)),
+                new(.65, new RgbaColor(220, 50, 20, 255))
+            ])));
+        Root.AddChild(CreateGradientSwatch("linear-gradient", 280,
+            CssGradient.Linear(45,
+            [
+                new(0, new RgbaColor(80, 160, 200, 255)),
+                new(.25, new RgbaColor(70, 90, 60, 255)),
+                new(.5, new RgbaColor(20, 40, 80, 255)),
+                new(1, new RgbaColor(220, 180, 120, 255))
+            ])));
+
+        RgbaColor linearStart = new(240, 72, 36, 255);
+        RgbaColor linearEnd = new(32, 128, 240, 255);
+        CssGradient linearGradient = CssGradient.Linear(90,
+        [
+            new(0, linearStart),
+            new(1, linearEnd)
+        ]);
+        // The repeated stop makes the matching reference decline GpuGradient and use CPU rasterisation.
+        CssGradient linearReference = CssGradient.Linear(90,
+        [
+            new(0, linearStart),
+            new(0, linearStart),
+            new(1, linearEnd)
+        ]);
+        Root.AddChild(CreateGradientSwatch("gradient-fast-linear", 512, linearGradient,
+            top: 376, width: 96, height: 56, radius: 14.25));
+        Root.AddChild(CreateGradientSwatch("gradient-cpu-linear", 624, linearReference,
+            top: 376, width: 96, height: 56, radius: 14.25));
+
+        RgbaColor radialStart = new(250, 208, 52, 255);
+        RgbaColor radialEnd = new(48, 64, 208, 255);
+        CssGradient radialGradient = new(CssGradientKind.Ellipse, .5, .5,
+        [
+            new(0, radialStart),
+            new(1, radialEnd)
+        ]);
+        // Keep the same fallback condition for the centred radial reference.
+        CssGradient radialReference = new(CssGradientKind.Ellipse, .5, .5,
+        [
+            new(0, radialStart),
+            new(0, radialStart),
+            new(1, radialEnd)
+        ]);
+        Root.AddChild(CreateGradientSwatch("gradient-fast-radial", 512, radialGradient,
+            top: 440, width: 96, height: 56, radius: 14.25));
+        Root.AddChild(CreateGradientSwatch("gradient-cpu-radial", 624, radialReference,
+            top: 440, width: 96, height: 56, radius: 14.25));
     }
 
     private static TextBox CreateSelectedTextBox(string id)
@@ -59,6 +112,21 @@ internal sealed class RoundedRendererProofSample
         var textBox = new TextBox { Id = id, Text = selectedSpaces };
         textBox.Select(0, selectedSpaces.Length);
         return textBox;
+    }
+
+    private static Label CreateGradientSwatch(string id, double left, CssGradient gradient,
+        double top = 376, double width = 200, double height = 100, double radius = 0)
+    {
+        var swatch = new Label { Id = id };
+        swatch.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        swatch.LocalStyle.Set(LayoutProperties.Position, PositionMode.Absolute);
+        swatch.LocalStyle.Set(LayoutProperties.Left, LayoutInset.Pixels(left));
+        swatch.LocalStyle.Set(LayoutProperties.Top, LayoutInset.Pixels(top));
+        swatch.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(width));
+        swatch.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(height));
+        swatch.LocalStyle.Set(StyleProperties.BackgroundImage, gradient);
+        if (radius != 0) swatch.LocalStyle.Set(StyleProperties.BorderRadius, radius);
+        return swatch;
     }
 
     private static StyleRule TextBoxRule(string selector, double left, bool rounded) =>

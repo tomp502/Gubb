@@ -82,6 +82,7 @@ internal abstract record VulkanDrawPayload;
 internal sealed record VulkanReplayTransform(DisplayTransform DisplayTransform, PixelBounds? ProjectedClip);
 internal sealed record VulkanRoundedClip(RoundedBoxContour? Value, IReadOnlyList<LogicalBounds>? Bands = null);
 internal sealed record VulkanImageDraw(DecodedRasterImage Source) : VulkanDrawPayload;
+internal sealed record VulkanGradientDraw(GpuGradient Paint) : VulkanDrawPayload;
 internal sealed record VulkanRoundedBox(float Radius, RgbaColor? Background, float BorderWidth,
     RgbColor? BorderColour, RgbColor? BottomBorderColour) : VulkanDrawPayload;
 internal sealed record VulkanText(string Text, float FontSize, RgbaColor Colour,
@@ -254,6 +255,25 @@ internal sealed class VulkanDrawingContext : IControlDrawingContext, IDisposable
         PixelBounds clip = PixelBounds.Intersect(_clip, area);
         if (!area.IsEmpty && !clip.IsEmpty)
             RecordPayload(area, clip, new VulkanImageDraw(source));
+    }
+
+    public bool TryDrawGradient(LogicalBounds visibleBounds, CssGradient gradient, in GradientGeometry geometry,
+        RoundedBoxContour? roundedContour = null)
+    {
+        VerifyDrawing();
+        ArgumentNullException.ThrowIfNull(gradient);
+
+        if (_replayTransform is { } replay && !replay.DisplayTransform.IsIdentity) return false;
+        if (!GpuGradient.TryCreate(visibleBounds, gradient, in geometry, _publicScale, out GpuGradient paint,
+                roundedContour, _roundedClip?.Value is not null || _roundedClip?.Bands is not null))
+            return false;
+
+        PixelBounds area = ToLocalPixels(visibleBounds);
+        PixelBounds clip = PixelBounds.Intersect(_clip, area);
+        if (area.IsEmpty || clip.IsEmpty) return true;
+
+        RecordPayload(area, clip, new VulkanGradientDraw(paint));
+        return true;
     }
 
     public void DrawImage(CapturedIcon source, LogicalBounds bounds)

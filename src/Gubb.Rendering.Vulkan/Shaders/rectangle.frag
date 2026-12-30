@@ -20,6 +20,11 @@ layout(push_constant) uniform Rectangle {
 layout(set = 0, binding = 0) uniform sampler2D glyphAtlas;
 layout(location = 0) out vec4 outputColour;
 
+const float linearGradientMode = 5.0;
+const float radialGradientMode = 6.0;
+const float roundedLinearGradientMode = 7.0;
+const float roundedRadialGradientMode = 8.0;
+
 float roundedDistance(vec2 point, vec2 halfSize, float radius) {
     vec2 q = abs(point) - halfSize + radius;
     return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - radius;
@@ -53,8 +58,75 @@ bool outsideRoundedClip(vec2 point) {
     return false;
 }
 
+vec3 decodeSrgb(float packed) {
+    uint colour = uint(packed);
+    return vec3((colour >> 16) & 255u, (colour >> 8) & 255u, colour & 255u);
+}
+
+vec4 sampleGradient(float position) {
+    int stopCount = int(rectangle.viewport.w + 0.5);
+    float firstOffset = rectangle.textureBounds[0];
+    if (position <= firstOffset)
+        return vec4(decodeSrgb(rectangle.colour[0]) / 255.0, 1.0);
+
+    for (int index = 1; index < stopCount; index++) {
+        float nextOffset = rectangle.textureBounds[index];
+        if (position > nextOffset) continue;
+
+        float previousOffset = rectangle.textureBounds[index - 1];
+        float amount = clamp((position - previousOffset) / (nextOffset - previousOffset), 0.0, 1.0);
+        vec3 previous = decodeSrgb(rectangle.colour[index - 1]);
+        vec3 next = decodeSrgb(rectangle.colour[index]);
+        vec3 channels = floor(mix(previous, next, amount) + vec3(0.5)) / 255.0;
+        return vec4(channels, 1.0);
+    }
+
+    return vec4(decodeSrgb(rectangle.colour[stopCount - 1]) / 255.0, 1.0);
+}
+
+float roundedGradientCoverage(vec2 localPixel) {
+    vec4 bounds = rectangle.clipBounds;
+    float radius = rectangle.clipTopRadii.x;
+
+    float pixelTop = floor(localPixel.y);
+    float pixelLeft = floor(localPixel.x);
+    bool straightRow = pixelTop >= bounds.y + radius && pixelTop + 1.0 <= bounds.y + bounds.w - radius;
+    if (straightRow) return 1.0;
+
+    float coverage = 0.0;
+    for (int sampleIndex = 0; sampleIndex < 4; sampleIndex++) {
+        float sampleY = pixelTop + float(sampleIndex) * 0.25 + 0.125;
+        float edgeDistance = min(max(sampleY - bounds.y, 0.0), max(bounds.y + bounds.w - sampleY, 0.0));
+        if (edgeDistance >= radius) {
+            // A straight sample covers the snapped row even when neighbouring samples curve.
+            coverage += 0.25;
+            continue;
+        }
+        float horizontalInset = radius - sqrt(max(0.0, radius * radius - (radius - edgeDistance) * (radius - edgeDistance)));
+        float left = bounds.x + horizontalInset;
+        float right = bounds.x + bounds.z - horizontalInset;
+        coverage += max(0.0, min(pixelLeft + 1.0, right) - max(pixelLeft, left)) * 0.25;
+    }
+
+    return clamp(coverage, 0.0, 1.0);
+}
+
 void main() {
-    if (outsideRoundedClip(gl_FragCoord.xy)) discard;
+    bool roundedGradient = textured > radialGradientMode + 0.5 && textured < roundedRadialGradientMode + 0.5;
+    if (!roundedGradient && outsideRoundedClip(gl_FragCoord.xy)) discard;
+    if (textured > linearGradientMode - 0.5 && textured < roundedRadialGradientMode + 0.5) {
+        vec2 localPixel = localPosition + roundedShape.xy;
+        vec2 fromCentre = localPixel - rectangle.bottomBorder.xy;
+        bool radial = (textured > linearGradientMode + 0.5 && textured < radialGradientMode + 0.5) ||
+            textured > roundedLinearGradientMode + 0.5;
+        float position = radial
+            ? length(fromCentre * rectangle.bottomBorder.zw)
+            : 0.5 + dot(fromCentre, rectangle.bottomBorder.zw);
+        float coverage = roundedGradient ? roundedGradientCoverage(localPixel) : 1.0;
+        if (coverage <= 0.0) discard;
+        outputColour = vec4(sampleGradient(position).rgb, coverage);
+        return;
+    }
     if (textured > 2.5) {
         outputColour = texture(glyphAtlas, textureCoordinate) * colour.a;
         return;

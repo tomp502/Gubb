@@ -21,6 +21,133 @@ namespace Gubb.Project.Tests;
 public sealed class GpuDrawingContextTests
 {
     [Test]
+    public void GradientPacksStopsAndUsesOriginalGeometryThroughAClip()
+    {
+        using var provider = new HarfBuzzFreeTypeTextProvider();
+        var surface = new RecordingSurface();
+        var context = CreateContext(surface, provider, 2, new LogicalBounds(0, 0, 80, 40));
+        var anchor = new LogicalBounds(0, 0, 40, 20);
+        var visible = new LogicalBounds(10, 0, 20, 20);
+        var gradient = CssGradient.Linear(90,
+        [
+            new CssGradientStop(0.1, new RgbaColor(12, 34, 56, 255)),
+            new CssGradientStop(0.9, new RgbaColor(200, 150, 100, 255))
+        ]);
+        var geometry = new GradientGeometry(gradient, anchor);
+
+        using (context.BeginControl(anchor, new LogicalBounds(0, 0, 25, 20)))
+            Assert.That(context.TryDrawGradient(visible, gradient, in geometry), Is.True);
+
+        RecordedDraw draw = surface.Draws.Single();
+        Assert.That(draw.Parameters.Bounds, Is.EqualTo(new Vector4(20, 0, 40, 40)),
+            "the gradient keeps its full visible quad when the clip cuts it down");
+        Assert.That(draw.Parameters.Clip, Is.EqualTo(new Vector4(0, 0, 50, 40)));
+        Assert.That(draw.Parameters.Colour, Is.EqualTo(new Vector4(12 * 65536f + 34 * 256f + 56,
+            200 * 65536f + 150 * 256f + 100, 0, 0)));
+        Assert.That(draw.Parameters.Border, Is.EqualTo(new Vector4(0.1f, 0.9f, 0, 0)));
+        Assert.That(draw.Parameters.BorderBottom, Is.EqualTo(new Vector4(20, 20, 0.0125f, 0)));
+        Assert.That(draw.Parameters.Shape.Z, Is.EqualTo(3), "linear gradients use their own mode before image sampling");
+        Assert.That(draw.Parameters.Shape.W, Is.EqualTo(2));
+        Assert.That(draw.Image, Is.Null);
+        Assert.That(draw.Glyph, Is.Null);
+    }
+
+    [Test]
+    public void GradientUsesTheCurrentLayerTargetAndRejectsUnsupportedPacking()
+    {
+        using var provider = new HarfBuzzFreeTypeTextProvider();
+        var surface = new RecordingSurface();
+        var context = CreateContext(surface, provider, 1, new LogicalBounds(0, 0, 80, 40));
+        var anchor = new LogicalBounds(10, 5, 20, 10);
+        var localGradientBounds = new LogicalBounds(0, 0, 20, 10);
+        var gradient = new CssGradient(CssGradientKind.Ellipse, 0.25, 0.75,
+        [
+            new CssGradientStop(0, new RgbaColor(10, 20, 30, 255)),
+            new CssGradientStop(1, new RgbaColor(40, 50, 60, 255))
+        ]);
+        var geometry = new GradientGeometry(gradient, localGradientBounds);
+        var unsupported = new CssGradient(
+        [
+            new CssGradientStop(0, new RgbaColor(1, 2, 3, 255)),
+            new CssGradientStop(0.2, new RgbaColor(4, 5, 6, 255)),
+            new CssGradientStop(0.4, new RgbaColor(7, 8, 9, 255)),
+            new CssGradientStop(0.6, new RgbaColor(10, 11, 12, 255)),
+            new CssGradientStop(1, new RgbaColor(13, 14, 15, 255))
+        ]);
+        var unsupportedGeometry = new GradientGeometry(unsupported, localGradientBounds);
+
+        context.DrawOpacityGroup(anchor, 0.5, () =>
+        {
+            using IDisposable scope = context.BeginControl(anchor);
+            Assert.That(context.TryDrawGradient(localGradientBounds, gradient, in geometry), Is.True);
+            Assert.That(context.TryDrawGradient(localGradientBounds, unsupported, in unsupportedGeometry), Is.False);
+        });
+
+        RecordedDraw draw = surface.Draws.Single();
+        Assert.That(draw.Parameters.Viewport, Is.EqualTo(new Vector4(20, 10, 0, 0)),
+            "the draw uses the active layer dimensions");
+        Assert.That(draw.Parameters.Shape.Z, Is.EqualTo(4), "radial gradients use their own mode before image sampling");
+        Assert.That(draw.Parameters.BorderBottom.X, Is.EqualTo(5));
+        Assert.That(draw.Parameters.BorderBottom.Y, Is.EqualTo(7.5f));
+        Assert.That(draw.Image, Is.Null);
+        Assert.That(surface.LayerDraws.Single().Target, Is.Null,
+            "the gradient is replayed into the opacity layer before it is composited to the parent");
+    }
+
+    [Test]
+    public void RoundedGradientUsesPackedContourAndDeclinesACompetingRoundedClip()
+    {
+        using var provider = new HarfBuzzFreeTypeTextProvider();
+        const double scale = 1.5;
+        var surface = new RecordingSurface();
+        var context = CreateContext(surface, provider, scale, new LogicalBounds(0, 0, 100, 60));
+        var bounds = new LogicalBounds(10.25, 5.5, 40, 30);
+        var clip = new LogicalBounds(13.5, 10, 20, 15);
+        var gradient = CssGradient.Linear(90,
+        [
+            new CssGradientStop(0, new RgbaColor(0, 0, 0, 255)),
+            new CssGradientStop(1, new RgbaColor(255, 255, 255, 255))
+        ]);
+
+        using (context.BeginControl(bounds, clip))
+        {
+            LogicalBounds visible = context.GetVisiblePixelBounds(new LogicalBounds(0, 0, bounds.Width, bounds.Height));
+            GradientPainter.Draw(context, gradient, 0, 0, bounds.Width, bounds.Height, 2.25);
+            Assert.That(surface.Draws, Has.Count.EqualTo(1));
+            Assert.That(surface.Draws[0].Parameters.RoundedClip,
+                Is.EqualTo(new Vector4((float)(-visible.X * scale), (float)(-visible.Y * scale),
+                    (float)(bounds.Width * scale), (float)(bounds.Height * scale))));
+        }
+
+        RecordedDraw draw = surface.Draws.Single();
+        Assert.That(draw.Parameters.Shape.Z, Is.EqualTo(5));
+        Assert.That(draw.Parameters.ClipTop.X, Is.EqualTo(3.375f));
+        Assert.That(draw.Parameters.ClipTop.Y, Is.Zero);
+
+        var radial = new CssGradient(CssGradientKind.Ellipse,
+        [
+            new CssGradientStop(0, new RgbaColor(0, 0, 0, 255)),
+            new CssGradientStop(1, new RgbaColor(255, 255, 255, 255))
+        ]);
+        using (context.BeginControl(bounds, clip))
+            GradientPainter.Draw(context, radial, 0, 0, bounds.Width, bounds.Height, 2.25);
+        Assert.That(surface.Draws[1].Parameters.Shape.Z, Is.EqualTo(6));
+
+        var parent = RoundedBoxContour.FromUniformRadius(new LogicalBounds(0, 0, bounds.Width, bounds.Height), 4);
+        using (context.BeginControl(bounds, bounds, parent))
+        {
+            GradientPainter.Draw(context, gradient, 0, 0, bounds.Width, bounds.Height, 2.25);
+            Assert.That(surface.Draws.Count(draw => draw.Image is not null), Is.EqualTo(1),
+                "the rounded child falls back once when a parent rounded clip is active");
+            GradientPainter.Draw(context, gradient, 0, 0, bounds.Width, bounds.Height, 0);
+        }
+
+        Assert.That(surface.Draws[^1].Parameters.Shape.Z, Is.EqualTo(3));
+        Assert.That(surface.Draws[^1].Parameters.RoundedClip.Z, Is.GreaterThan(0),
+            "square gradients retain their rounded parent clip");
+    }
+
+    [Test]
     public void DrawsUniformRoundedFrameBorderThroughTheSharedGpuRoundedBox()
     {
         using var provider = new HarfBuzzFreeTypeTextProvider();

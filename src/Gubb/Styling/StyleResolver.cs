@@ -290,8 +290,6 @@ public sealed class StyleResolver
         IReadOnlyList<StyleSheet> authorSheets = root.StyleSheets;
         IReadOnlyList<StyleSheet> themeSheets = root.ThemeStyleSheets;
         VerifyViewportDimensions(authorSheets.Concat(themeSheets), viewportWidth, viewportHeight);
-        StyleSheet[] authorSheetSnapshot = authorSheets.ToArray();
-        StyleSheet[] themeSheetSnapshot = themeSheets.ToArray();
         var properties = CreateResolutionPropertySet();
         List<ActiveRule> frameworkRules = CollectRules([FrameworkStyleDefaults.ControlDefaults], properties,
             viewportWidth, viewportHeight);
@@ -325,8 +323,7 @@ public sealed class StyleResolver
             previousSnapshot.Participating && ReferenceEquals(previousSnapshot.Root, root) &&
             previousSnapshot.RootOwnerThreadId == root.OwnerThreadId &&
             previousSnapshot.RootAttachment == root.AttachmentVersion &&
-            SameReferences(previousSnapshot.AuthorSheets, authorSheetSnapshot) &&
-            SameReferences(previousSnapshot.ThemeSheets, themeSheetSnapshot) &&
+            root.HasStyleSheetReferences(previousSnapshot.AuthorSheets, previousSnapshot.ThemeSheets) &&
             ViewportDimensionsCompatible(authorSheets, themeSheets, previousSnapshot.ViewportWidth,
                 previousSnapshot.ViewportHeight, viewportWidth, viewportHeight) &&
             !root.HasOrdinaryStyleDiagnostics;
@@ -413,12 +410,7 @@ public sealed class StyleResolver
             else if (!pendingShortcut) PushChildren(stack!, node);
         }
 
-        if (properties.Contains(LayoutProperties.Gap))
-        {
-            properties.Add(LayoutProperties.RowGap);
-            properties.Add(LayoutProperties.ColumnGap);
-        }
-        var resolutionProperties = GetResolutionProperties(properties);
+        ResolutionProperty[] resolutionProperties = FinaliseResolutionProperties(properties);
         if (pendingShortcut && previousSnapshot is not null &&
             !SamePropertySequence(previousSnapshot.Properties, resolutionProperties))
             return UpdateHostedCore(root, viewportWidth, viewportHeight, null,
@@ -520,7 +512,7 @@ public sealed class StyleResolver
             !ReferenceEquals(snapshot.Root, root) || snapshot.RootOwnerThreadId != root.OwnerThreadId ||
             snapshot.RootAttachment != root.AttachmentVersion ||
             snapshot.Participating != root.HasParticipatingStyles ||
-            !SameReferences(snapshot.AuthorSheets, root.StyleSheets.ToArray()) || !SameReferences(snapshot.ThemeSheets, root.ThemeStyleSheets.ToArray()) ||
+            !root.HasStyleSheetReferences(snapshot.AuthorSheets, snapshot.ThemeSheets) ||
             root.HasOrdinaryStyleDiagnostics || batches.Count == 0)
             return false;
         if (!ViewportDimensionsCompatible(snapshot.AuthorSheets, snapshot.ThemeSheets,
@@ -673,13 +665,8 @@ public sealed class StyleResolver
         ThemeAppearance appearance = hostedInput?.Appearance ?? (themeSheets.Count == 0 ? ThemeAppearance.Unspecified : themeSheets[^1].ThemeAppearance);
         if (hostedInput is not null) hasInlineAuthoredDeclarations = hostedInput.HasInlineAuthoredDeclarations;
 
-        if (properties.Contains(LayoutProperties.Gap))
-        {
-            properties.Add(LayoutProperties.RowGap);
-            properties.Add(LayoutProperties.ColumnGap);
-        }
-
-        var resolutionProperties = hostedInput?.ResolutionProperties ?? GetResolutionProperties(properties);
+        ResolutionProperty[] resolutionProperties = hostedInput?.ResolutionProperties ??
+            FinaliseResolutionProperties(properties);
         passTiming?.SetStage(UiBenchmarkTrace.StylePassStage.SnapshotProof);
         StyleSheet[] authorSheetSnapshot = authorSheets.ToArray();
         StyleSheet[] themeSheetSnapshot = themeSheets.ToArray();
@@ -701,12 +688,15 @@ public sealed class StyleResolver
         if (participatingPass)
         {
             if (!previousWasParticipating || hostedInput?.RegionScoped == true || previousSnapshot is null ||
-                !CanReuseSnapshot(previousSnapshot, root, viewportWidth, viewportHeight,
+                !CanReuseSnapshot(previousSnapshot, root,
                     authorSheetSnapshot, themeSheetSnapshot, resolutionProperties, cacheEligible, participating: true))
                 previousSnapshot = null;
         }
-        else if (previousSnapshot is not null && !CanReuseSnapshot(previousSnapshot, root, viewportWidth, viewportHeight,
-            authorSheetSnapshot, themeSheetSnapshot, resolutionProperties, cacheEligible, participating: false)) previousSnapshot = null;
+        else if (previousSnapshot is not null && !CanReuseSnapshot(previousSnapshot, root,
+            authorSheetSnapshot, themeSheetSnapshot, resolutionProperties, cacheEligible, participating: false))
+        {
+            previousSnapshot = null;
+        }
         bool resolvePendingElements = hostedInput?.PendingShortcut == true ||
             pendingElements is { Count: > 0 } && requestedRegion is null &&
             previousSnapshot is not null && CanResolvePendingElements(previousSnapshot, root,
@@ -1060,6 +1050,17 @@ public sealed class StyleResolver
         LayoutProperties.OverflowX
     };
 
+    private static ResolutionProperty[] FinaliseResolutionProperties(HashSet<IStyleProperty> properties)
+    {
+        if (properties.Contains(LayoutProperties.Gap))
+        {
+            properties.Add(LayoutProperties.RowGap);
+            properties.Add(LayoutProperties.ColumnGap);
+        }
+
+        return GetResolutionProperties(properties);
+    }
+
     private static ResolutionProperty[] GetResolutionProperties(
         HashSet<IStyleProperty> properties) => properties.Select(property =>
     {
@@ -1208,14 +1209,13 @@ public sealed class StyleResolver
         }
     }
 
-    private static bool CanReuseSnapshot(StyleReuseSnapshot snapshot, UiRoot root, double? viewportWidth,
-        double? viewportHeight, StyleSheet[] authorSheets, StyleSheet[] themeSheets,
-        ResolutionProperty[] properties, bool eligible, bool participating) => eligible && snapshot.Participating == participating &&
+    // Viewport rules are re-matched before their unchanged outputs can be reused.
+    private static bool CanReuseSnapshot(StyleReuseSnapshot snapshot, UiRoot root,
+        StyleSheet[] authorSheets, StyleSheet[] themeSheets, ResolutionProperty[] properties,
+        bool eligible, bool participating) => eligible && snapshot.Participating == participating &&
         ReferenceEquals(snapshot.Root, root) &&
         snapshot.RootOwnerThreadId == root.OwnerThreadId && snapshot.RootAttachment == root.AttachmentVersion &&
         SameReferences(snapshot.AuthorSheets, authorSheets) && SameReferences(snapshot.ThemeSheets, themeSheets) &&
-        ViewportDimensionsCompatible(snapshot.AuthorSheets, snapshot.ThemeSheets,
-            snapshot.ViewportWidth, snapshot.ViewportHeight, viewportWidth, viewportHeight) &&
         SamePropertySequence(snapshot.Properties, properties);
 
     private static bool CanResolvePendingElements(StyleReuseSnapshot snapshot, UiRoot root,
@@ -1308,17 +1308,46 @@ public sealed class StyleResolver
     {
         ArgumentNullException.ThrowIfNull(root);
         if (HasViewportConditions(root.StyleSheets, root.ThemeStyleSheets)) return true;
-        if (root.OwnerThreadId.HasValue && !root.MayHaveComponentStyleSheets) return false;
+        return HasComponentViewportConditions(root);
+    }
 
+    internal static bool ViewportStylesUnchanged(UiRoot root, LogicalBounds previousViewport,
+        LogicalBounds currentViewport)
+    {
+        if (HasComponentViewportConditions(root)) return false;
+
+        return AuthorThemeViewportRulesEquivalent(root.StyleSheets, root.ThemeStyleSheets,
+            previousViewport.Width, previousViewport.Height, currentViewport.Width, currentViewport.Height);
+    }
+
+    private static bool AuthorThemeViewportRulesEquivalent(IEnumerable<StyleSheet> authorSheets,
+        IEnumerable<StyleSheet> themeSheets, double? oldWidth, double? oldHeight,
+        double? newWidth, double? newHeight)
+    {
+        foreach (StyleSheet sheet in authorSheets.Concat(themeSheets))
+        foreach (StyleRule rule in sheet.Rules)
+        {
+            // A container can change width even when a preview fixes the style viewport.
+            if (rule.ContainerWidth is not null) return false;
+            if (rule.MinWidth is null && rule.ViewportRanges is null) continue;
+
+            if (RuleMatches(rule.MinWidth, rule.ViewportRanges, oldWidth, oldHeight) !=
+                RuleMatches(rule.MinWidth, rule.ViewportRanges, newWidth, newHeight)) return false;
+        }
+
+        return true;
+    }
+
+    private static bool HasComponentViewportConditions(UiRoot root)
+    {
+        if (root.OwnerThreadId.HasValue && !root.MayHaveComponentStyleSheets) return false;
         var checkedSheets = new HashSet<StyleSheet>(ReferenceEqualityComparer.Instance);
         foreach (UiElement element in Walk(root).OfType<UiElement>())
+        foreach (StyleSheet sheet in element.ComponentStyleSheets)
         {
-            foreach (StyleSheet sheet in element.ComponentStyleSheets)
-            {
-                if (!checkedSheets.Add(sheet)) continue;
-                if (sheet.Rules.Any(rule =>
-                    rule.MinWidth.HasValue || rule.ViewportRanges is not null || rule.ContainerWidth is not null)) return true;
-            }
+            if (!checkedSheets.Add(sheet)) continue;
+            if (sheet.Rules.Any(rule => rule.MinWidth.HasValue || rule.ViewportRanges is not null ||
+                rule.ContainerWidth is not null)) return true;
         }
 
         return false;
