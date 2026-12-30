@@ -2141,13 +2141,14 @@ public static class BlockLayout
                 // UiRoot is the host's initial containing block, not an authored auto-height div.
                 Node node = Build(root, viewport.Width, viewport.Height, viewport.Width, viewport.Height, boundary: true);
                 selectedRoot = node;
-                QueueAbsoluteChildren(node, node);
+                // Build has assigned each DataGrid its height; finish allocated grids while collecting absolute children.
+                CompleteAllocatedGridsAndQueueAbsoluteChildren(node, node);
                 for (int index = 0; index < _absoluteRequests.Count; index++)
                 {
                     var request = _absoluteRequests[index];
                     Node positioned = BuildAbsolute(request.Element, request.ContainingBlock);
                     request.ContainingBlock.PositionedChildren.Add(positioned);
-                    QueueAbsoluteChildren(positioned, positioned);
+                    CompleteAllocatedGridsAndQueueAbsoluteChildren(positioned, positioned);
                 }
                 if (_completedDataGridLayoutChanged)
                 {
@@ -2999,7 +3000,7 @@ public static class BlockLayout
             return collapseEmptyBlockAfterIntrinsic ? 0 : cursor;
         }
 
-        private void QueueAbsoluteChildren(Node node, Node containingBlock)
+        private void CompleteAllocatedGridsAndQueueAbsoluteChildren(Node node, Node containingBlock)
         {
             if (node.Element is DataGrid grid && completeDataGridLayout is not null)
             {
@@ -3016,9 +3017,12 @@ public static class BlockLayout
                     _absoluteRequests.Add((child, candidate));
             if (node.Flow.Count != 0)
             {
-                foreach (Node child in node.Flow.Where(entry => entry.Child is not null).Select(entry => entry.Child!)) QueueAbsoluteChildren(child, candidate);
+                foreach (Node child in node.Flow.Where(entry => entry.Child is not null).Select(entry => entry.Child!))
+                    CompleteAllocatedGridsAndQueueAbsoluteChildren(child, candidate);
             }
-            else foreach (Node child in node.Children) QueueAbsoluteChildren(child, candidate);
+            else
+                foreach (Node child in node.Children)
+                    CompleteAllocatedGridsAndQueueAbsoluteChildren(child, candidate);
         }
 
         private Node BuildAbsolute(UiElement element, Node containingBlock)
