@@ -880,13 +880,14 @@ public partial class TreeView : UiElement
             }
             return true;
         }
-        if ((key is EditorKey.Up or EditorKey.Down or EditorKey.Home or EditorKey.End or EditorKey.Left or EditorKey.Right) &&
-            !root.IsCollectionNavigationEntryAvailableForOwner(button)) return false;
         if (key is not (EditorKey.Up or EditorKey.Down or EditorKey.Home or EditorKey.End or EditorKey.Left or EditorKey.Right) ||
             shift || control || alt) return false;
-        root.EnsureCurrentForOwner();
-        if (!root.IsTreeInputCurrent(this, button)) return true;
-        HandleKeyboardNavigation(button, key);
+        if (!root.IsCollectionNavigationEntryAvailableForOwner(button)) return false;
+
+        Button? pendingFocusTarget = _focusIntentPending ? FocusIntentTarget(_focusIntentNode) as Button : null;
+        Control? navigationTarget = root.RefreshCollectionNavigationTarget(button, pendingFocusTarget);
+        if (!root.IsInputFocusOwnerEligible(this)) return true;
+        if (navigationTarget is Button navigationButton) HandleKeyboardNavigation(navigationButton, key);
         return true;
     }
     internal override bool HandleCollectionPageNavigation(ControlCoordinator root, Control focused, bool forward,

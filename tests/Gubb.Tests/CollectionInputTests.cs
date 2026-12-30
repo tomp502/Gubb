@@ -289,6 +289,41 @@ public sealed class CollectionInputTests
         Assert.That(fixture.Coordinator.TestingFocusedControl, Is.SameAs(row));
     }
 
+    [Test]
+    public void ListViewHorizontalKeyUsesApplicationSelectionBeforeFirstKey()
+    {
+        var root = new UiRoot();
+        var view = new ListView([new ListViewColumn("Name", 600)]);
+        var first = new ListViewItem(["First"]);
+        var second = new ListViewItem(["Second"]);
+        view.AddItem(first);
+        view.AddItem(second);
+        view.SelectedItem = first;
+        view.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        view.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(220));
+        view.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(100));
+        root.AddChild(view);
+        LogicalBounds viewport = new(0, 0, 220, 100);
+        using var coordinator = new ControlCoordinator(root, static () => { }, measureText: MeasureText);
+        coordinator.Update(viewport);
+
+        ListViewRow firstRow = view.Row(first)!;
+        Assert.That(coordinator.SetKeyboardTarget(firstRow), Is.True);
+        coordinator.SetKeyboardFocus(true);
+        var changes = new List<ListViewSelectionChangedEventArgs>();
+        view.SelectionChanged += (_, args) => changes.Add(args);
+        view.SelectedItem = second;
+
+        Assert.That(coordinator.HandleFocusedKey(EditorKey.Right, repeat: false, shift: false, control: false,
+            alt: false, super: false, shortcut: false), Is.True);
+        coordinator.Update(viewport);
+
+        Assert.That(view.SelectedItem, Is.SameAs(second));
+        Assert.That(coordinator.TestingFocusedControl, Is.SameAs(view.Row(second)));
+        Assert.That(view.HorizontalScrollBar.Offset, Is.GreaterThan(0));
+        Assert.That(changes.Select(args => (args.OldItem, args.NewItem)), Is.EqualTo(new[] { (first, second) }));
+    }
+
     [TestCase(8, 1)]
     [TestCase(9, 0)]
     public void SingleListBoxPointerMovementSuppressesOnlyCompletedPointerClickPastThreshold(int dx,
@@ -684,6 +719,116 @@ public sealed class CollectionInputTests
         Assert.That(fixture.Coordinator.HandleFocusedKey(EditorKey.Up, repeat: false, shift: false, control: false,
             alt: false, super: false, shortcut: false), Is.True);
         Assert.That(fixture.Tree.SelectedNode, Is.SameAs(branch));
+    }
+
+    [Test]
+    public void TreeViewDownDoesNotNavigateAfterScrollRefreshMovesFocus()
+    {
+        var tree = new TreeView();
+        var rootNode = new TreeNode("Root", "root") { IsExpanded = true };
+        rootNode.AddNode(new TreeNode("Child", "child"));
+        tree.AddNode(rootNode);
+        tree.SelectedNode = rootNode;
+        AssertScrollRefreshMovesFocusBeforeKey(tree, tree.Caption(rootNode)!, EditorKey.Down, () =>
+        {
+            string? selectedKey = tree.SelectedNode?.Key;
+            Assert.That(selectedKey, Is.EqualTo(rootNode.Key),
+                $"TreeView handled Down after ScrollChanged moved focus; selected key was '{selectedKey}'.");
+        });
+    }
+
+    [Test]
+    public void ListViewRightDoesNotScrollAfterScrollRefreshMovesFocus()
+    {
+        var view = new ListView([new ListViewColumn("Name", 600)]);
+        var item = new ListViewItem(["Row"]);
+        view.AddItem(item);
+        AssertScrollRefreshMovesFocusBeforeKey(view, view.Row(item)!, EditorKey.Right, () =>
+        {
+            double horizontalOffset = view.HorizontalScrollBar.Offset;
+            Assert.That(horizontalOffset, Is.Zero.Within(0.001),
+                $"ListView moved horizontally after ScrollChanged moved focus; offset is {horizontalOffset}.");
+        });
+    }
+
+    // Super bypasses extended selection even on a hosted ListBox. Win32 also sets the shortcut flag.
+    [TestCase(false, TestName = "ListBoxDownDoesNotSelectAfterScrollRefreshMovesFocus")]
+    [TestCase(true, TestName = "ListBoxSuperDownDoesNotSelectAfterScrollRefreshMovesFocus")]
+    public void ListBoxDownDoesNotSelectAfterScrollRefreshMovesFocus(bool super)
+    {
+        var list = new ListBox();
+        var firstItem = new ListItem("First");
+        list.AddItem(firstItem);
+        list.AddItem(new ListItem("Second"));
+        list.SelectedItem = firstItem;
+        AssertScrollRefreshMovesFocusBeforeKey(list, list.Row(firstItem)!, EditorKey.Down, () =>
+        {
+            string? selectedText = list.SelectedItem?.Text;
+            Assert.That(selectedText, Is.EqualTo(firstItem.Text),
+                $"ListBox handled Down after ScrollChanged moved focus; selected text was '{selectedText}'.");
+        }, super);
+    }
+
+    private static void AssertScrollRefreshMovesFocusBeforeKey(UiElement owner, Control originalTarget,
+        EditorKey staleKey, Action assertUnchanged, bool super = false)
+    {
+        using var root = new UiRoot();
+        var refreshViewport = new ScrollViewport();
+        refreshViewport.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        refreshViewport.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(10));
+        var refreshContent = new UiElement();
+        refreshContent.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        var spacer = new UiElement();
+        spacer.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        spacer.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(200));
+        refreshContent.AddChild(spacer);
+        refreshViewport.AddChild(refreshContent);
+        var successor = new TextBox { Text = "Search" };
+        root.AddChild(owner);
+        root.AddChild(refreshViewport);
+        root.AddChild(successor);
+
+        var hostViewport = new LogicalBounds(0, 0, 400, 600);
+        using var coordinator = new ControlCoordinator(root, static () => { }, measureText: MeasureText);
+        coordinator.Update(hostViewport);
+        Assert.That(refreshViewport.MaximumScrollOffsetY, Is.GreaterThan(0));
+        if (owner is ListView view)
+        {
+            Assert.That(view.HorizontalScrollBar.HasScrollableRange, Is.True);
+            Assert.That(view.HorizontalScrollBar.Offset, Is.Zero.Within(0.001));
+        }
+        Assert.That(coordinator.SetKeyboardTarget(originalTarget), Is.True);
+        coordinator.SetKeyboardFocus(true);
+        successor.Select(0, 0);
+        Assert.That(refreshViewport.Offset, Is.Zero.Within(0.001));
+
+        int scrollChanges = 0;
+        bool focusRequestAccepted = false;
+        refreshViewport.ScrollChanged += (_, _) =>
+        {
+            scrollChanges++;
+            focusRequestAccepted = coordinator.TryRequestFocus(successor, static () => true);
+        };
+
+        refreshViewport.ScrollTo(12);
+        Assert.That(coordinator.HandleFocusedKey(staleKey, repeat: false, shift: false, control: false,
+            alt: false, super: super, shortcut: super), Is.True);
+        coordinator.Update(hostViewport);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(scrollChanges, Is.EqualTo(1));
+            Assert.That(focusRequestAccepted, Is.True);
+            Assert.That(coordinator.CaptureKeyboardFocus().Control, Is.SameAs(successor));
+            Assert.That(refreshViewport.Offset, Is.EqualTo(12).Within(0.001));
+            Assert.That(coordinator.TryGetDisplayPlacement(originalTarget, out _, out _, requireEnabled: false), Is.True);
+            assertUnchanged();
+            Assert.That(successor.CaretIndex, Is.Zero, "The stale key must not also reach the successor field.");
+        });
+
+        Assert.That(coordinator.HandleFocusedKey(EditorKey.Right, repeat: false, shift: false, control: false,
+            alt: false, super: false, shortcut: false), Is.True);
+        Assert.That(successor.CaretIndex, Is.EqualTo(1), "A fresh key must reach the successor field.");
     }
 
     [Test]

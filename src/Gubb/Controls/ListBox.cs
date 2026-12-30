@@ -1036,9 +1036,10 @@ public partial class ListBox : UiElement
             return true;
         }
         if (shift || control || alt) return false;
-        root.EnsureCurrentForOwner();
-        if (!IsCurrentCollectionInputOwner(root, button)) return true;
-        if (!supportedKey || !TryGetOwnedButton(button, out _, out _)) return false;
+        Control? navigationTarget = root.RefreshCollectionNavigationTarget(button);
+        if (navigationTarget is not Button navigationButton || !root.IsInputFocusOwnerEligible(this)) return true;
+        if (!supportedKey) return false;
+        if (!TryGetOwnedButton(navigationButton, out _, out _)) return true;
         Navigate(key);
         return true;
     }

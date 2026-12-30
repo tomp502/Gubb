@@ -1325,15 +1325,18 @@ internal sealed class ControlCoordinator : IDisposable
     {
         VerifyOwnerThread();
         activationRequested = false;
-        if (_disposed || !_keyboardFocused || _focusedControl is not Control focused ||
-            !IsCurrentKeyboardTarget(focused)) return false;
-        if (offerFocusedNavigation && key == PopupKey.Down && alt)
+        if (_disposed || !_keyboardFocused || _focusedControl is not Control focused) return false;
+        bool offerNavigation = offerFocusedNavigation && key == PopupKey.Down && alt;
+        if (offerNavigation)
         {
+            long focusAttachment = focused.AttachmentVersion;
+            long focusRevision = _keyboardFocusRevision;
             var input = new ControlNavigationKeyInput(ControlNavigationKey.Down, shift, control, alt, super, repeat);
-            if (focused.OfferNavigationKey(this, input)) return true;
-            if (!_keyboardFocused || _inputOwner != InputOwner.None || _activeControl is not null ||
-                !ReferenceEquals(_focusedControl, focused) || !IsCurrentKeyboardTarget(focused)) return false;
+            NavigationKeyOfferResult offer = OfferNavigationKey(focused, input, focusAttachment, focusRevision);
+            if (offer is NavigationKeyOfferResult.Handled) return true;
+            if (offer is NavigationKeyOfferResult.Stale) return false;
         }
+        else if (!IsCurrentKeyboardTarget(focused)) return false;
         UiElement? owner = FindPopupKeyboardOwner(focused);
         return owner is not null && owner.HandleClosedPopupKey(focused, this, key, repeat,
             shift, control, alt, super, out activationRequested);
@@ -2338,21 +2341,22 @@ internal sealed class ControlCoordinator : IDisposable
         if (key is EditorKey.PageUp or EditorKey.PageDown)
         {
             Control? pageTarget = _focusedControl;
+            long focusAttachment = pageTarget?.AttachmentVersion ?? 0;
+            long focusRevision = _keyboardFocusRevision;
             if (pageTarget is not null)
             {
                 var input = new ControlNavigationKeyInput(key == EditorKey.PageDown
                     ? ControlNavigationKey.PageDown : ControlNavigationKey.PageUp,
                     shift, control, alt, super, isRepeat);
-                if (pageTarget.OfferNavigationKey(this, input)) return true;
-                if (!_keyboardFocused || _inputOwner != InputOwner.None || _activeControl is not null ||
-                    !ReferenceEquals(_focusedControl, pageTarget) || !IsCurrentKeyboardTarget(pageTarget)) return false;
+                NavigationKeyOfferResult offer = OfferNavigationKey(pageTarget, input, focusAttachment, focusRevision);
+                if (offer is NavigationKeyOfferResult.Handled) return true;
+                if (offer is NavigationKeyOfferResult.Stale) return false;
             }
             if (alt || super) return false;
             if (pageTarget?.HandlesDocumentPageNavigation == true)
             {
                 if (pageTarget.HandleDocumentPageNavigation(this, key, shift, control, alt, super)) return true;
-                if (!_keyboardFocused || _inputOwner != InputOwner.None || _activeControl is not null ||
-                    !ReferenceEquals(_focusedControl, pageTarget) || !IsCurrentKeyboardTarget(pageTarget)) return false;
+                if (!IsCurrentNavigationKeyOffer(pageTarget, focusAttachment, focusRevision)) return false;
             }
             return PageNavigationKey(key == EditorKey.PageDown, shift, control, alt, super);
         }
@@ -2405,8 +2409,6 @@ internal sealed class ControlCoordinator : IDisposable
         long focusAttachment = focused.AttachmentVersion;
         long focusRevision = _keyboardFocusRevision;
         bool OriginalFocusCurrent() => IsFocusedKeyOfferCurrent(focused, focusAttachment, focusRevision);
-        bool NavigationOfferCurrent() => OriginalFocusCurrent() && _keyboardFocused &&
-            _inputOwner == InputOwner.None && _activeControl is null && IsCurrentKeyboardTarget(focused);
         UiElement? inputOwner = focused.ResolveFocusedInputOwner();
         if (inputOwner is not null)
         {
@@ -2414,12 +2416,14 @@ internal sealed class ControlCoordinator : IDisposable
             if (!OriginalFocusCurrent()) return false;
         }
         if (focused.HandleFocusedKey(this, focused, key, repeat, shift, control, alt, super, shortcut)) return true;
-        if (!OriginalFocusCurrent()) return false;
         if (TryGetNavigationKey(key, out ControlNavigationKey navigationKey))
         {
-            if (focused.OfferNavigationKey(this, new(navigationKey, shift, control, alt, super, repeat))) return true;
-            if (!NavigationOfferCurrent()) return false;
+            NavigationKeyOfferResult offer = OfferNavigationKey(focused,
+                new(navigationKey, shift, control, alt, super, repeat), focusAttachment, focusRevision);
+            if (offer is NavigationKeyOfferResult.Handled) return true;
+            if (offer is NavigationKeyOfferResult.Stale) return false;
         }
+        else if (!OriginalFocusCurrent()) return false;
         if (ownerOnly || !HasTextFocus || key == EditorKey.SelectAll && !allowTextSelectAllFallback) return false;
         return HandleFocusedTextCommandFallback(focused, key, shift, control, nativeSubmitIntent,
             allowTextSelectAllFallback, OriginalFocusCurrent, out submitted, out textCommandHandled,
@@ -2451,6 +2455,34 @@ internal sealed class ControlCoordinator : IDisposable
             ReferenceEquals(_focusedControl, expectedFocus) && _focusedAttachmentVersion == expectedAttachment &&
             _keyboardFocusRevision == expectedFocusRevision;
     }
+
+    private enum NavigationKeyOfferResult
+    {
+        Handled,
+        Declined,
+        Stale
+    }
+
+    private NavigationKeyOfferResult OfferNavigationKey(Control target, ControlNavigationKeyInput input,
+        long targetAttachment, long focusRevision)
+    {
+        if (!IsCurrentNavigationKeyOffer(target, targetAttachment, focusRevision))
+            return NavigationKeyOfferResult.Stale;
+
+        EnsureCurrent();
+        if (!IsCurrentNavigationKeyOffer(target, targetAttachment, focusRevision))
+            return NavigationKeyOfferResult.Stale;
+
+        if (target.InvokeNavigationKey(input)) return NavigationKeyOfferResult.Handled;
+        return IsCurrentNavigationKeyOffer(target, targetAttachment, focusRevision)
+            ? NavigationKeyOfferResult.Declined
+            : NavigationKeyOfferResult.Stale;
+    }
+
+    private bool IsCurrentNavigationKeyOffer(Control target, long targetAttachment, long focusRevision) =>
+        _keyboardFocused && _inputOwner == InputOwner.None && _activeControl is null &&
+        IsFocusedKeyOfferCurrent(target, targetAttachment, focusRevision) &&
+        IsCurrentKeyboardTarget(target, targetAttachment);
 
     internal bool HandlePreviouslyOfferedTextCommandFallback(Control? expectedFocus, long expectedAttachment,
         long expectedFocusRevision, EditorKey key, bool shift, bool control,
@@ -2527,6 +2559,19 @@ internal sealed class ControlCoordinator : IDisposable
         _keyboardFocusRevision == stamp.FocusRevision && _interactionGeneration == stamp.InteractionGeneration &&
         stamp.DisableStamp is not { IsCurrent: false } &&
         (requireFocusTarget ? IsCurrentFocusTarget(stamp.Focused) : IsCurrentKeyboardTarget(stamp.Focused));
+    internal Control? RefreshCollectionNavigationTarget(Control focused, Control? pendingDestination = null)
+    {
+        FocusedKeyStamp stamp = CaptureFocusedKeyStampForOwner(focused, captureDisable: false);
+        long pendingAttachment = pendingDestination?.AttachmentVersion ?? 0;
+        EnsureCurrent();
+
+        if (IsFocusedKeyStampCurrentForOwner(stamp)) return focused;
+        // Only a distinct destination that was already pending may inherit a key after refresh.
+        if (pendingDestination is null || ReferenceEquals(pendingDestination, focused) ||
+            !IsCollectionNavigationEntryAvailableForOwner(pendingDestination) ||
+            !IsCurrentKeyboardTargetForOwner(pendingDestination, pendingAttachment)) return null;
+        return pendingDestination;
+    }
     internal bool IsOwnedEditorKeyStampCurrentForOwner(FocusedKeyStamp stamp, UiElement owner,
         long ownerAttachment) => IsFocusedKeyStampCurrentForOwner(stamp) &&
         _focusedAttachmentVersion == stamp.FocusedAttachment && !stamp.Focused.IsDetaching &&
@@ -5681,9 +5726,6 @@ internal sealed class ControlCoordinator : IDisposable
         return true;
     }
 
-    internal bool IsListViewInputCurrent(ListView view, ListViewRow row) => !_disposed && _keyboardFocused && !view.IsDisposed && !row.IsDisposed &&
-        IsInRoot(view) && IsListViewEnabled(view) && IsEnabled(row) && ContainsCurrentControl(row) &&
-        HasPlacement(row) && !TabView.IsNodeInHiddenPage(this, view);
     internal bool TryGetCompletedInputPlacement(UiElement element, out LogicalBounds borderBounds,
         out LogicalBounds contentBounds, out LogicalBounds clip)
     {
@@ -6114,10 +6156,6 @@ internal sealed class ControlCoordinator : IDisposable
         !_disposed && _inputOwner == InputOwner.Mouse && ReferenceEquals(_activeControl, target) &&
         _activeInputPressIdentity == identity && _activeAttachmentVersion == attachment &&
         target.AttachmentVersion == attachment && _interactionGeneration == identity;
-
-    internal bool IsTreeInputCurrent(TreeView tree, Button focused) => !_disposed && _keyboardFocused && !tree.IsDisposed && !focused.IsDisposed &&
-        IsInRoot(tree) && tree.IsEnabled && IsEnabled(focused) && ContainsCurrentControl(focused) &&
-        HasPlacement(focused) && !TabView.IsNodeInHiddenPage(this, tree);
 
     internal void PointerWheel(double x, double y, double horizontal, double vertical, bool shift = false,
         bool control = false, bool alt = false, bool super = false, bool offerPublic = true,

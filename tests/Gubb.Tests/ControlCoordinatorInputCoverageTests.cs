@@ -1,5 +1,6 @@
 using Gubb.Controls;
 using Gubb.Drawing;
+using Gubb.Hosting;
 using Gubb.Layout;
 using Gubb.Styling;
 using Gubb.Ui;
@@ -341,6 +342,86 @@ public sealed class ControlCoordinatorFocusAndSliderCoverageTests
 
         Assert.That((range.LowerValue, range.UpperValue), Is.EqualTo((5, 7)));
         Assert.That(changes, Is.EqualTo(new[] { (3, 5), (4, 5), (5, 5), (5, 6), (5, 7) }));
+    }
+
+    [Test]
+    public void ExternalNavigationOfferRunsOnceAndDeclineKeepsPageAndKeyFallbacks()
+    {
+        var root = new UiRoot();
+        ExternalNavigationSlider slider = FocusNavigationSlider();
+        root.AddChild(slider);
+        using var coordinator = CreateCoordinator(root, 100, 40);
+        coordinator.SetKeyboardFocus(true);
+        Assert.That(coordinator.SetKeyboardTarget(slider), Is.True);
+
+        slider.NavigationHandler = input => input.Key == ControlNavigationKey.Down && input.Alt;
+        Assert.That(coordinator.RouteClosedPopupKey(PopupKey.Down, repeat: false, shift: false, control: false,
+            alt: true, super: false, out _, offerFocusedNavigation: true), Is.True);
+        Assert.That(slider.Offers, Has.Count.EqualTo(1));
+        Assert.That(slider.Offers[0].Key, Is.EqualTo(ControlNavigationKey.Down));
+        Assert.That(slider.Offers[0].Alt, Is.True);
+
+        slider.NavigationHandler = static _ => false;
+        int beforeDeclinedAltDown = slider.Offers.Count;
+        Assert.That(coordinator.RouteClosedPopupKey(PopupKey.Down, repeat: false, shift: false, control: false,
+            alt: true, super: false, out _, offerFocusedNavigation: true), Is.False);
+        Assert.That(slider.Offers.Count, Is.EqualTo(beforeDeclinedAltDown + 1), "Alt+Down is offered once.");
+
+        int beforePage = slider.Value;
+        Assert.That(coordinator.KeyboardNavigationKeyPressed(EditorKey.PageDown, isRepeat: false, shift: false,
+            control: false, alt: false, super: false), Is.True);
+        Assert.That(slider.Value, Is.EqualTo(beforePage - slider.LargeChange),
+            "A current declined offer leaves the slider's ordinary PageDown action available.");
+
+        foreach ((EditorKey editorKey, ControlNavigationKey navigationKey) in new[]
+        {
+            (EditorKey.Left, ControlNavigationKey.Left),
+            (EditorKey.Right, ControlNavigationKey.Right),
+            (EditorKey.Home, ControlNavigationKey.Home),
+            (EditorKey.End, ControlNavigationKey.End)
+        })
+        {
+            int offersBeforeKey = slider.Offers.Count;
+            Assert.That(coordinator.HandleFocusedKey(editorKey, repeat: false, shift: false, control: false,
+                alt: false, super: false, shortcut: false), Is.False);
+            Assert.That(slider.Offers.Count, Is.EqualTo(offersBeforeKey + 1), $"{editorKey} is offered once.");
+            Assert.That(slider.Offers[^1].Key, Is.EqualTo(navigationKey));
+        }
+    }
+
+    [Test]
+    public void DeclinedNavigationOfferCannotUseFallbackAfterFocusLeavesAndReturns()
+    {
+        var root = new UiRoot();
+        ExternalNavigationSlider slider = FocusNavigationSlider();
+        Button other = FocusButton();
+        root.AddChild(slider);
+        root.AddChild(other);
+        using var coordinator = CreateCoordinator(root, 200, 40);
+        coordinator.SetKeyboardFocus(true);
+        Assert.That(coordinator.SetKeyboardTarget(slider), Is.True);
+
+        int beforePage = slider.Value;
+        slider.NavigationHandler = input =>
+        {
+            if (input.Key != ControlNavigationKey.PageDown) return false;
+            Assert.That(coordinator.TryRequestFocus(other, static () => true), Is.True);
+            Assert.That(coordinator.TryRequestFocus(slider, static () => true), Is.True);
+            return false;
+        };
+
+        bool handled = coordinator.KeyboardNavigationKeyPressed(EditorKey.PageDown, isRepeat: false, shift: false,
+            control: false, alt: false, super: false);
+        Assert.That(slider.Value, Is.EqualTo(beforePage), "The old offer cannot continue into the PageDown fallback.");
+        Assert.That(handled, Is.False);
+        Assert.That(Focused(coordinator), Is.SameAs(slider));
+        Assert.That(slider.Offers, Has.Count.EqualTo(1));
+
+        slider.NavigationHandler = static input => input.Key == ControlNavigationKey.Right;
+        Assert.That(coordinator.HandleFocusedKey(EditorKey.Right, repeat: false, shift: false, control: false,
+            alt: false, super: false, shortcut: false), Is.True);
+        Assert.That(slider.Offers[^1].Key, Is.EqualTo(ControlNavigationKey.Right));
+        Assert.That(slider.Offers.Count(offer => offer.Key == ControlNavigationKey.Right), Is.EqualTo(1));
     }
 
     [Test]
@@ -823,6 +904,27 @@ public sealed class ControlCoordinatorFocusAndSliderCoverageTests
             Value += input.IsRepeat ? 4 : 2;
             return true;
         }
+    }
+
+    private sealed class ExternalNavigationSlider : Slider
+    {
+        internal List<ControlNavigationKeyInput> Offers { get; } = [];
+        internal Func<ControlNavigationKeyInput, bool>? NavigationHandler { get; set; }
+
+        protected override bool OnNavigationKey(ControlNavigationKeyInput input)
+        {
+            Offers.Add(input);
+            return NavigationHandler?.Invoke(input) ?? false;
+        }
+    }
+
+    private static ExternalNavigationSlider FocusNavigationSlider()
+    {
+        var slider = new ExternalNavigationSlider { IsTabStop = true };
+        slider.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        slider.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(80));
+        slider.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(24));
+        return slider;
     }
 
     private static Button FocusButton()

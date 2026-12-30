@@ -955,8 +955,17 @@ public partial class ListView : UiElement
         if (key is EditorKey.Left or EditorKey.Right)
         {
             if (shift || control) return false;
-            root.EnsureCurrentForOwner();
-            if (!root.IsListViewInputCurrent(this, row)) return true;
+            ListViewRow? pendingFocusRow = null;
+            if (HasCurrentFocusIntent(out ListViewItem? pendingItem, out long generation, out long attachment,
+                out _, out bool structural) && !structural && pendingItem is not null &&
+                IsCurrentFocusSelectionAuthority(generation, attachment))
+                pendingFocusRow = Row(pendingItem);
+
+            Control? navigationTarget = root.RefreshCollectionNavigationTarget(row, pendingFocusRow);
+            if (navigationTarget is not ListViewRow navigationRow || !IsCurrentFocusRow(navigationRow, navigationRow.Item))
+                return true;
+            if (!root.IsInputListViewOwnerEligible(this)) return true;
+
             HorizontalScrollBar.KeyPressed(key == EditorKey.Left ? RangeControlKey.Left : RangeControlKey.Right);
             root.MarkCollectionOwnerChanged();
             return true;
@@ -967,8 +976,8 @@ public partial class ListView : UiElement
         ListViewRowGestureAdmission gesture = CaptureRowGesture(row, item);
         ControlCoordinator.FocusedKeyStamp stamp = root.CaptureFocusedKeyStampForOwner(row, captureDisable: true);
         root.EnsureCurrentForOwner();
-        if (!root.IsFocusedKeyStampCurrentForOwner(stamp) || !IsCurrentRowGesture(gesture) ||
-            !root.IsListViewInputCurrent(this, row)) return true;
+        if (!root.IsFocusedKeyStampCurrentForOwner(stamp) || !root.IsInputListViewOwnerEligible(this) ||
+            !IsCurrentRowGesture(gesture)) return true;
         Navigate(key, shift, control);
         return true;
     }

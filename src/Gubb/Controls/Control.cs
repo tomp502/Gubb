@@ -144,20 +144,7 @@ public abstract class Control : UiElement
     internal virtual bool HandleDocumentPageNavigation(ControlCoordinator coordinator, EditorKey key,
         bool shift, bool control, bool alt, bool super) => false;
 
-    internal bool OfferNavigationKey(ControlCoordinator coordinator, ControlNavigationKeyInput input)
-    {
-        VerifyOwnerThread();
-        coordinator.VerifyOwnerThreadForOwner();
-        if (!coordinator.IsCollectionNavigationEntryAvailableForOwner(this) ||
-            !coordinator.IsCurrentKeyboardTargetForOwner(this, AttachmentVersion)) return false;
-        long attachmentVersion = AttachmentVersion;
-        long focusRevision = coordinator.KeyboardFocusRevisionForOwner;
-        coordinator.EnsureCurrentForOwner();
-        if (IsDisposed || !IsAttached || AttachmentVersion != attachmentVersion ||
-            !coordinator.IsCurrentKeyboardTargetForOwner(this, attachmentVersion) ||
-            coordinator.KeyboardFocusRevisionForOwner != focusRevision) return false;
-        return OnNavigationKey(input);
-    }
+    internal bool InvokeNavigationKey(ControlNavigationKeyInput input) => OnNavigationKey(input);
 
     /// <summary>Handles a navigation key while this control owns keyboard focus.</summary>
     /// <param name="input">The key, its actual modifiers and whether the host marked it as a repeat.</param>
