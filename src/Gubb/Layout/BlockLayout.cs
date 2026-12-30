@@ -581,19 +581,38 @@ public sealed class BlockLayoutResult
         HasTransformedClipOwner(entry, GetDisplayTransform(entry.Owner));
 
     private LogicalBounds ProjectClipOwners(IReadOnlyList<LayoutClip> clips,
+        LogicalBounds? rootViewportOverride = null, bool skipRootViewport = false) =>
+        ProjectClipOwners(clips, _scrollStates, applyOwnerTransforms: true,
+            rootViewportOverride: rootViewportOverride, skipRootViewport: skipRootViewport);
+
+    private LogicalBounds ProjectClipOwners(IReadOnlyList<LayoutClip> clips,
+        IReadOnlyDictionary<UiElement, (OverflowMode ModeX, double ExtentX, double Width, double OffsetX,
+            OverflowMode ModeY, double ExtentY, double Height, double OffsetY)> scrollStates,
+        bool applyOwnerTransforms,
         LogicalBounds? rootViewportOverride = null, bool skipRootViewport = false)
     {
         LogicalBounds? projected = null;
+        UiElement? previousOwner = null;
+        double ancestorOffsetX = 0;
+        double ancestorOffsetY = 0;
         for (int index = 0; index < clips.Count; index++)
         {
             LayoutClip source = clips[index];
+            // An aperture moves with its ancestors. Its own offset starts after its last clip.
+            if (!ReferenceEquals(previousOwner, source.Owner))
+            {
+                (ancestorOffsetX, ancestorOffsetY) = AddScrollOffset(previousOwner, scrollStates,
+                    ancestorOffsetX, ancestorOffsetY);
+                previousOwner = source.Owner;
+            }
             if (source.Owner is null && skipRootViewport) continue;
-            DisplayTransform ownerTransform = source.Owner is null
+            DisplayTransform ownerTransform = source.Owner is null || !applyOwnerTransforms
                 ? DisplayTransform.Identity
                 : GetDisplayTransform(source.Owner);
             LogicalBounds sourceBounds = source.Owner is null && rootViewportOverride is { } replacement
-                ? replacement : source.Bounds;
-            LogicalBounds clip = ownerTransform.Map(sourceBounds);
+                ? replacement : source.OriginalBounds;
+            LogicalBounds translatedBounds = LayoutBox.Shift(sourceBounds, -ancestorOffsetX, -ancestorOffsetY);
+            LogicalBounds clip = ownerTransform.IsIdentity ? translatedBounds : ownerTransform.Map(translatedBounds);
             projected = projected is { } previous ? previous.Intersect(clip) : clip;
         }
 
@@ -646,7 +665,7 @@ public sealed class BlockLayoutResult
 
         var unstackedPaintOrder = new LayoutPaintEntry[_unstackedPaintOrder.Count];
         var clips = new Dictionary<UiElement, LogicalBounds>(_ownerPaintIndices.Count, ReferenceEqualityComparer.Instance);
-        var projectedClipOwners = new Dictionary<IReadOnlyList<LayoutClip>, (LayoutClip[] Owners, LogicalBounds Clip)>(
+        var projectedClipOwners = new Dictionary<IReadOnlyList<LayoutClip>, LogicalBounds>(
             _scrollStates.Count, ReferenceEqualityComparer.Instance);
         for (int index = 0; index < _unstackedPaintOrder.Count; index++)
         {
@@ -661,54 +680,23 @@ public sealed class BlockLayoutResult
                 continue;
             }
 
-            LogicalBounds ancestorClip;
-            if (projectedClipOwners.TryGetValue(clipOwners, out var cached))
+            if (!projectedClipOwners.TryGetValue(clipOwners, out LogicalBounds ancestorClip))
             {
-                clipOwners = cached.Owners;
-                ancestorClip = cached.Clip;
-            }
-            else
-            {
-                var movedClipOwners = new LayoutClip[clipOwners.Count];
-                for (int clipIndex = 0; clipIndex < clipOwners.Count; clipIndex++)
-                {
-                    LayoutClip source = clipOwners[clipIndex];
-                    if (source.Owner is not { } owner || !ClipOwnerMovesWithViewport(owner))
-                    {
-                        movedClipOwners[clipIndex] = source;
-                        continue;
-                    }
-
-                    LayoutBox clipOwnerBox = displayBoxes[owner];
-                    LayoutBox previousClipOwnerBox = _displayBoxes[owner];
-                    bool scrollClip = source.Bounds == previousClipOwnerBox.ContentBox &&
-                        (BlockLayout.Get(owner, LayoutProperties.OverflowX) == OverflowMode.Auto ||
-                         BlockLayout.Get(owner, LayoutProperties.OverflowY) == OverflowMode.Auto);
-                    bool hiddenClip = source.Bounds == previousClipOwnerBox.PaddingBox && BlockLayout.IsClippingOverflow(owner);
-                    LogicalBounds bounds = scrollClip
-                        ? clipOwnerBox.ContentBox
-                        : hiddenClip ? clipOwnerBox.PaddingBox
-                        : owner.GetOwnedLayoutChildClip(clipOwnerBox.ContentBox) ?? source.Bounds;
-                    movedClipOwners[clipIndex] = source with { Bounds = bounds };
-                }
-                ancestorClip = IntersectClips(movedClipOwners, entry.AncestorClip);
-                projectedClipOwners.Add(clipOwners, (movedClipOwners, ancestorClip));
-                clipOwners = movedClipOwners;
+                ancestorClip = ProjectClipOwners(clipOwners, nextScrollStates, applyOwnerTransforms: false);
+                projectedClipOwners.Add(clipOwners, ancestorClip);
             }
 
             LayoutBox ownerBox = displayBoxes[entry.Owner];
             LogicalBounds? ownerClip = entry.OwnerClip is null
                 ? null
-                : entry.ContentOnly && BlockLayout.IsClippingOverflow(entry.Owner)
-                    ? ownerBox.PaddingBox
-                    : ownerBox.BorderBox;
+                : BlockLayout.GetPaintOwnerClip(ownerBox, entry.ContentOnly,
+                    BlockLayout.IsClippingOverflow(entry.Owner));
             LogicalBounds clip = ownerClip is { } ownClip ? ancestorClip.Intersect(ownClip) : ancestorClip;
             unstackedPaintOrder[index] = entry with
             {
                 Bounds = ownerBox.BorderBox,
                 Clip = clip,
                 AncestorClip = ancestorClip,
-                ClipOwners = clipOwners,
                 OwnerClip = ownerClip
             };
 
@@ -727,8 +715,8 @@ public sealed class BlockLayoutResult
 
         var placements = new List<ControlPlacement>(_placements.Count);
         foreach (LayoutPaintEntry entry in paintOrder)
-            if (entry is { ContentOnly: true, Element: Control control } && clips.TryGetValue(control, out LogicalBounds controlClip))
-                placements.Add(new(control, entry.Bounds, controlClip));
+            if (entry.TryCreateControlPlacement(clips, out ControlPlacement placement))
+                placements.Add(placement);
 
         candidate = new BlockLayoutResult(this, placements, paintOrder, displayBoxes, clips, nextScrollStates, unstackedPaintOrder);
         return true;
@@ -739,9 +727,6 @@ public sealed class BlockLayoutResult
                 if (ReferenceEquals(clipOwners[index].Owner, viewport)) return true;
             return false;
         }
-
-        bool ClipOwnerMovesWithViewport(UiElement owner) => ReferenceEquals(owner, viewport) ||
-            GetOwnerClipEntry(owner) is { ClipOwners: { } ownerClips } && ClipOwnersContainViewport(ownerClips);
     }
 
     private static (double X, double Y) GetScrollOffset(
@@ -760,23 +745,21 @@ public sealed class BlockLayoutResult
             LayoutClip clip = clipOwners[index];
             if (ReferenceEquals(previousOwner, clip.Owner)) continue;
             previousOwner = clip.Owner;
-
-            if (clip.Owner is not { } owner || !scrollStates.TryGetValue(owner, out var scroll)) continue;
-            x += scroll.OffsetX;
-            y += scroll.OffsetY;
+            (x, y) = AddScrollOffset(clip.Owner, scrollStates, x, y);
         }
 
         return (x, y);
     }
 
-    private static LogicalBounds IntersectClips(IReadOnlyList<LayoutClip>? clips, LogicalBounds fallback)
+    private static (double X, double Y) AddScrollOffset(UiElement? owner,
+        IReadOnlyDictionary<UiElement, (OverflowMode ModeX, double ExtentX, double Width, double OffsetX,
+            OverflowMode ModeY, double ExtentY, double Height, double OffsetY)> scrollStates,
+        double x, double y)
     {
-        if (clips is not { Count: > 0 }) return fallback;
+        if (owner is not null && scrollStates.TryGetValue(owner, out var scroll))
+            return (x + scroll.OffsetX, y + scroll.OffsetY);
 
-        LogicalBounds result = clips[0].Bounds;
-        for (int index = 1; index < clips.Count; index++)
-            result = result.Intersect(clips[index].Bounds);
-        return result;
+        return (x, y);
     }
 
     internal bool HasOneScrollOffsetChangeWithSameRangesFrom(BlockLayoutResult candidate)
@@ -830,8 +813,22 @@ public sealed class BlockLayoutResult
 
 internal sealed record LayoutPaintEntry(UiElement Owner, UiElement? Element, PreparedInlineParagraph? Inline, LogicalBounds Bounds, LogicalBounds Clip,
     PreparedListMarker? Marker = null, bool DecorationOnly = false, bool ContentOnly = false, IReadOnlyList<UiElement>? AtomicGroups = null,
-    LogicalBounds AncestorClip = default, IReadOnlyList<LayoutClip>? ClipOwners = null, LogicalBounds? OwnerClip = null);
-internal readonly record struct LayoutClip(UiElement? Owner, LogicalBounds Bounds);
+    LogicalBounds AncestorClip = default, IReadOnlyList<LayoutClip>? ClipOwners = null, LogicalBounds? OwnerClip = null)
+{
+    internal bool TryCreateControlPlacement(IReadOnlyDictionary<UiElement, LogicalBounds> clips,
+        out ControlPlacement placement)
+    {
+        if (this is not { ContentOnly: true, Element: Control control })
+        {
+            placement = default;
+            return false;
+        }
+
+        placement = new(control, Bounds, clips[control]);
+        return true;
+    }
+}
+internal readonly record struct LayoutClip(UiElement? Owner, LogicalBounds OriginalBounds);
 internal sealed record PreparedListMarker(UiElement Owner, PreparedTextLayout Text, LogicalBounds Bounds);
 
 internal static class LayoutPaintOrder
@@ -3966,8 +3963,8 @@ public static class BlockLayout
             foreach (LayoutPaintEntry entry in _paintOrder)
             {
                 if (entry.DecorationOnly) _drawOrder.Add(entry.Owner);
-                if (entry is { ContentOnly: true, Element: Control control })
-                    _placements.Add(new(control, entry.Bounds, _clips[control]));
+                if (entry.TryCreateControlPlacement(_clips, out ControlPlacement placement))
+                    _placements.Add(placement);
             }
 
             return new(_boxes, _placements, _text, _fragments, _inline, _drawOrder, _paintOrder,
@@ -4009,12 +4006,13 @@ public static class BlockLayout
             var border = new LogicalBounds(x, y, node.BorderWidth, node.BorderHeight);
             var padding = new LogicalBounds(x + node.Border.Left, y + node.Border.Top, node.Width + node.Padding.Horizontal, node.Height + node.Padding.Vertical);
             var margin = CreateReportedMarginBox(node, x, y);
-            _boxes.Add(node.Element, new(border, content, padding, margin));
-            var displayBorder = LayoutBox.Shift(border, translateX, translateY);
-            var displayContent = LayoutBox.Shift(content, translateX, translateY);
-            var displayPadding = LayoutBox.Shift(padding, translateX, translateY);
-            var displayMargin = LayoutBox.Shift(margin, translateX, translateY);
-            _displayBoxes[node.Element] = new(displayBorder, displayContent, displayPadding, displayMargin);
+            var box = new LayoutBox(border, content, padding, margin);
+            _boxes.Add(node.Element, box);
+            LayoutBox displayBox = box.Offset(translateX, translateY);
+            var displayBorder = displayBox.BorderBox;
+            var displayContent = displayBox.ContentBox;
+            var displayPadding = displayBox.PaddingBox;
+            _displayBoxes[node.Element] = displayBox;
             bool clipsOverflow = IsClippingOverflow(node.Element);
             var effectiveClip = clip.Intersect(displayBorder);
             var contentClip = clipsOverflow ? clip.Intersect(displayPadding) : effectiveClip;
@@ -4023,11 +4021,11 @@ public static class BlockLayout
             bool splitInlineMarker = node.Marker is not null && node.Inline is not null;
             paint.Add(new LayoutPaintEntry(node.Element, node.Element, null, displayBorder, clipsOverflow ? clip : effectiveClip,
                 DecorationOnly: true, AtomicGroups: atomicGroups, AncestorClip: clip, ClipOwners: ancestorClipOwners,
-                OwnerClip: clipsOverflow ? null : displayBorder));
+                OwnerClip: GetPaintOwnerClip(displayBox, contentOnly: false, clipsOverflow: clipsOverflow)));
             if (!splitInlineMarker)
                 paint.Add(new LayoutPaintEntry(node.Element, node.Element, null, displayBorder, contentClip,
                     ContentOnly: true, AtomicGroups: atomicGroups, AncestorClip: clip, ClipOwners: ancestorClipOwners,
-                    OwnerClip: clipsOverflow ? displayPadding : displayBorder));
+                    OwnerClip: GetPaintOwnerClip(displayBox, contentOnly: true, clipsOverflow: clipsOverflow)));
             if (node.Marker is { } markerText)
             {
                 double fontSize = Get(node.Element, StyleProperties.FontSize);
@@ -4043,7 +4041,7 @@ public static class BlockLayout
             if (splitInlineMarker)
                 paint.Add(new LayoutPaintEntry(node.Element, null, node.Inline, displayContent, contentClip,
                     AtomicGroups: atomicGroups, ClipOwners: ancestorClipOwners,
-                    OwnerClip: clipsOverflow ? displayPadding : displayBorder));
+                    OwnerClip: GetPaintOwnerClip(displayBox, contentOnly: true, clipsOverflow: clipsOverflow)));
             _fragments[node.Element] = Array.AsReadOnly(border.Width > 0 && border.Height > 0 ? new[] { border } : Array.Empty<LogicalBounds>());
             if (node.Element is Control control && node.Text is { } text) _text[control] = text;
             if (node.Inline is { } paragraph)
@@ -4058,21 +4056,19 @@ public static class BlockLayout
             if (clipsOverflow)
             {
                 childClip = contentClip;
-                childClipOwners = [.. ancestorClipOwners, new LayoutClip(node.Element, displayPadding)];
+                childClipOwners = [.. ancestorClipOwners, new LayoutClip(node.Element, padding)];
             }
             else if (Get(node.Element, LayoutProperties.OverflowY) == OverflowMode.Auto || Get(node.Element, LayoutProperties.OverflowX) == OverflowMode.Auto)
             {
-                var scrollClip = LayoutBox.Shift(content, translateX, translateY);
-                var viewportClip = clip.Intersect(scrollClip);
-                childClip = viewportClip;
-                childClipOwners = [.. ancestorClipOwners, new LayoutClip(node.Element, scrollClip)];
+                childClip = clip.Intersect(displayContent);
+                childClipOwners = [.. ancestorClipOwners, new LayoutClip(node.Element, content)];
                 childTranslateX -= node.ScrollOffsetX;
                 childTranslateY -= node.ScrollOffset;
             }
             // Keep this clip next to the same element's overflow clip so GetScrollOffset counts its scroll only once.
-            if (node.Element.GetOwnedLayoutChildClip(displayContent) is { } ownedContentClip)
+            if (node.Element.GetOwnedLayoutChildClip(content) is { } ownedContentClip)
             {
-                childClip = childClip.Intersect(ownedContentClip);
+                childClip = childClip.Intersect(LayoutBox.Shift(ownedContentClip, translateX, translateY));
                 childClipOwners = [.. childClipOwners, new LayoutClip(node.Element, ownedContentClip)];
             }
             if (node.Flow.Count != 0)
@@ -6113,6 +6109,13 @@ public static class BlockLayout
     internal static bool IsClippingOverflow(UiElement element) =>
         Get(element, LayoutProperties.OverflowX) == Get(element, LayoutProperties.OverflowY) &&
         Get(element, LayoutProperties.OverflowX) is OverflowMode.Clip or OverflowMode.Hidden;
+
+    internal static LogicalBounds? GetPaintOwnerClip(LayoutBox box, bool contentOnly, bool clipsOverflow)
+    {
+        if (contentOnly && clipsOverflow) return box.PaddingBox;
+        return clipsOverflow ? null : box.BorderBox;
+    }
+
     private static bool IsActualInFlowItem(UiElement child, LayoutDisplay display, LayoutDisplay parentDisplay, PositionMode position)
     {
         if (display == LayoutDisplay.None || position == PositionMode.Absolute) return false;

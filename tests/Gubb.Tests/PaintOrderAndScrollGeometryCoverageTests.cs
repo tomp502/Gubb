@@ -1028,6 +1028,153 @@ public sealed class ScrollSnapshotGeometryCoverageTests
     }
 
     [Test]
+    public void FractionalNestedScrollRoundTripsKeepLogicalGeometryAndMatchFreshOutput()
+    {
+        var root = new UiRoot();
+        var outer = Block(100, 40);
+        outer.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Auto);
+        outer.LocalStyle.Set(LayoutProperties.OverflowY, OverflowMode.Auto);
+        UiElement outerContent = Block(100, 0);
+        outerContent.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Auto);
+        var inner = Block(100, 40);
+        inner.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Auto);
+        inner.LocalStyle.Set(LayoutProperties.OverflowX, OverflowMode.Auto);
+        inner.LocalStyle.Set(LayoutProperties.OverflowY, OverflowMode.Auto);
+        inner.LocalStyle.Set(StyleProperties.Transform,
+            new TransformList(TransformOperation.TranslateY(TransformLength.Pixels(-0.25))));
+        UiElement innerContent = Block(160, 0);
+        var button = new Button("fractional target");
+        button.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        button.LocalStyle.Set(LayoutProperties.BoxSizing, LayoutBoxSizing.BorderBox);
+        button.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(160));
+        button.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(70));
+        button.LocalStyle.Set(LayoutProperties.MarginTop, 0);
+        button.LocalStyle.Set(LayoutProperties.MarginRight, 0);
+        button.LocalStyle.Set(LayoutProperties.MarginBottom, 0);
+        button.LocalStyle.Set(LayoutProperties.MarginLeft, 0);
+        button.LocalStyle.Set(StyleProperties.Transform,
+            new TransformList(TransformOperation.TranslateX(TransformLength.Pixels(0.5))));
+        var trailing = new Button("newly exposed target");
+        trailing.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        trailing.LocalStyle.Set(LayoutProperties.BoxSizing, LayoutBoxSizing.BorderBox);
+        trailing.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(100));
+        trailing.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(30));
+        innerContent.AddChild(button);
+        inner.AddChild(innerContent);
+        outerContent.AddChild(inner);
+        outerContent.AddChild(trailing);
+        outer.AddChild(outerContent);
+        root.AddChild(outer);
+
+        BlockLayoutResult original = FullLayout(root, 100, 40);
+        Assert.That(original.TryGetBounds(outer, out LayoutBox outerBounds), Is.True);
+        Assert.That(outerBounds.ContentBox, Is.EqualTo(outerBounds.PaddingBox),
+            "The zero-padding scroll owner has coincident content and padding edges.");
+        Assert.That(original.TryGetBounds(inner, out LayoutBox innerBounds), Is.True);
+        Assert.That(innerBounds.ContentBox, Is.EqualTo(innerBounds.PaddingBox));
+        var originalPaintOrder = original.PaintOrder.Select(EntryGeometry).ToArray();
+        var originalPlacements = original.Placements.Select(placement =>
+            (placement.Control, placement.Bounds, placement.Clip)).ToArray();
+        original.CommitScrollState();
+
+        BlockLayoutResult current = original;
+        void Scroll(UiElement viewport, double x, double y)
+        {
+            viewport.ScrollTo(x, y);
+            Assert.That(current.TryScroll(viewport, out BlockLayoutResult candidate), Is.True,
+                $"The supported fractional move on {viewport.GetType().Name} should reuse the existing layout.");
+
+            BlockLayoutResult fresh = FullLayout(root, 100, 40);
+            AssertScrollGeometryMatches(candidate, fresh, outer, outerContent, inner, innerContent, button, trailing);
+            current = candidate;
+        }
+
+        Scroll(inner, 7.3, 5.7);
+        Scroll(outer, 0, 2.3);
+        Assert.That(current.TryGetProjectedAncestorClip(button, out LogicalBounds projectedAncestorClip), Is.True);
+        Assert.That(projectedAncestorClip.X, Is.EqualTo(0).Within(0.000001));
+        Assert.That(projectedAncestorClip.Right, Is.EqualTo(100).Within(0.000001));
+        Assert.That(projectedAncestorClip.Y, Is.EqualTo(0).Within(0.000001));
+        Assert.That(projectedAncestorClip.Bottom, Is.EqualTo(40 - 2.3 - 0.25).Within(0.000001),
+            "The outer scroll and the inner transform move the aperture once each.");
+        Assert.That(current.TryGetProjectedBounds(button, out LayoutBox projectedButton), Is.True);
+        Assert.That(projectedButton.BorderBox.X, Is.EqualTo(-6.8).Within(0.000001));
+        Scroll(inner, 2.6, 1.9);
+        Scroll(inner, 7.3, 5.7);
+        Scroll(outer, 0, 20);
+        Assert.That(current.TryGetClip(trailing, out LogicalBounds newlyExposedClip), Is.True);
+        Assert.That(newlyExposedClip.Height, Is.GreaterThan(0),
+            "The control below the inner pane becomes visible when its clipped owner moves.");
+        Scroll(outer, 0, 0);
+        Scroll(inner, 0, 0);
+
+        Assert.That(original.TryGetDisplayBounds(button, out LayoutBox retainedButton), Is.True);
+        Assert.That(retainedButton.BorderBox, Is.EqualTo(new LogicalBounds(0, 0, 160, 70)),
+            "Creating and returning through scroll candidates must not move the source snapshot.");
+        Assert.That(original.TryGetBounds(button, out LayoutBox retainedLogicalButton), Is.True);
+        Assert.That(retainedLogicalButton.BorderBox, Is.EqualTo(new LogicalBounds(0, 0, 160, 70)));
+        Assert.That(original.PaintOrder.Select(EntryGeometry), Is.EqualTo(originalPaintOrder));
+        Assert.That(original.Placements.Select(placement =>
+            (placement.Control, placement.Bounds, placement.Clip)), Is.EqualTo(originalPlacements));
+    }
+
+    [Test]
+    public void AllocatedScrollPanelScrollMatchesFreshGeometryWithTemplateCheckboxSpace()
+    {
+        var root = new UiRoot();
+        var parent = new UiElement { Tag = "div" };
+        parent.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Flex);
+        parent.LocalStyle.Set(LayoutProperties.Direction, FlexDirection.Column);
+        parent.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(200));
+        parent.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(150));
+
+        var panel = new ScrollPanel(horizontalScrollBar: true);
+        panel.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(200));
+        panel.LocalStyle.Set(LayoutProperties.FlexGrow, 1d);
+        panel.LocalStyle.Set(LayoutProperties.FlexShrink, 1d);
+        panel.LocalStyle.Set(LayoutProperties.FlexBasis, LayoutLength.Pixels(0));
+        panel.LocalStyle.Set(LayoutProperties.MinHeight, LayoutLength.Pixels(0));
+        var list = new ListBox { CheckBoxes = true };
+        list.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(400));
+        list.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(300));
+        list.SetItemTemplate(item =>
+        {
+            var content = new UiInstance();
+            var label = new Label { Text = item.Text };
+            label.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+            content.AddChild(label);
+            return content;
+        });
+        var first = new ListItem("first template row");
+        var second = new ListItem("second template row");
+        list.AddItem(first);
+        list.AddItem(second);
+        panel.Content.AddChild(list);
+        parent.AddChild(panel);
+        root.AddChild(parent);
+
+        BlockLayoutResult original = FullLayout(root, 200, 300, MeasureScrollTemplateText);
+        Assert.That(original.TryGetBounds(panel.Viewport, out LayoutBox viewportBounds), Is.True);
+        Assert.That(viewportBounds.BorderBox.Height, Is.GreaterThan(0));
+        Assert.That(original.TryGetScrollState(panel.Viewport, out var panelScroll), Is.True);
+        Assert.That(panelScroll.ExtentX, Is.GreaterThan(panelScroll.Width));
+        Assert.That(panelScroll.ExtentY, Is.GreaterThan(panelScroll.Height));
+        Assert.That(original.TryGetBounds(list.Row(second)!, out LayoutBox rowBounds), Is.True);
+        Label secondLabel = (Label)list.Row(second)!.InternalChildren.Single().InternalChildren.Single();
+        Assert.That(original.TryGetBounds(secondLabel, out LayoutBox labelBounds), Is.True);
+        Assert.That(labelBounds.ContentBox.X, Is.GreaterThanOrEqualTo(rowBounds.ContentBox.X + 24),
+            "The template checkbox reserves the leading marker slot before its content.");
+        original.CommitScrollState();
+
+        panel.Viewport.ScrollTo(12.3, 18.7);
+        Assert.That(original.TryScroll(panel.Viewport, out BlockLayoutResult reused), Is.True,
+            "An allocated two-axis ScrollPanel viewport should reuse the established layout.");
+        BlockLayoutResult full = FullLayout(root, 200, 300, MeasureScrollTemplateText);
+        AssertScrollGeometryMatches(reused, full, panel, panel.Viewport, panel.Content, list, list.Row(first)!,
+            list.Row(second)!, secondLabel);
+    }
+
+    [Test]
     public void SameOwnerToolbarClipReuseMatchesFreshLayoutAndPreservesItsSource()
     {
         var (root, toolbar, button) = CreateSameOwnerClipFixture();
@@ -1264,9 +1411,35 @@ public sealed class ScrollSnapshotGeometryCoverageTests
         return BlockLayout.Calculate(root, viewport, null, null, measureText);
     }
 
+    private static TextContentMetrics MeasureScrollTemplateText(string text, string? family, double size, bool wrap,
+        FontWeight weight, object? identity, bool includeBaseline, TextSpacing spacing) =>
+        new(text.Length * 7, text.Length * 7, 14);
+
     private static (UiElement Owner, UiElement? Element, LogicalBounds Bounds, LogicalBounds Clip,
         bool DecorationOnly, bool ContentOnly) EntryGeometry(LayoutPaintEntry entry) =>
         (entry.Owner, entry.Element, entry.Bounds, entry.Clip, entry.DecorationOnly, entry.ContentOnly);
+
+    private static void AssertScrollGeometryMatches(BlockLayoutResult candidate, BlockLayoutResult fresh,
+        params UiElement[] elements)
+    {
+        foreach (UiElement element in elements)
+        {
+            Assert.That(candidate.TryGetBounds(element, out LayoutBox logical), Is.True);
+            Assert.That(fresh.TryGetBounds(element, out LayoutBox freshLogical), Is.True);
+            Assert.That(logical, Is.EqualTo(freshLogical), $"Logical bounds differ for {element.GetType().Name}.");
+            Assert.That(candidate.TryGetDisplayBounds(element, out LayoutBox displayed), Is.True);
+            Assert.That(fresh.TryGetDisplayBounds(element, out LayoutBox freshDisplayed), Is.True);
+            Assert.That(displayed, Is.EqualTo(freshDisplayed), $"Displayed bounds differ for {element.GetType().Name}.");
+            Assert.That(candidate.TryGetClip(element, out LogicalBounds clip), Is.True);
+            Assert.That(fresh.TryGetClip(element, out LogicalBounds freshClip), Is.True);
+            Assert.That(clip, Is.EqualTo(freshClip), $"Clip differs for {element.GetType().Name}.");
+        }
+
+        Assert.That(candidate.PaintOrder.Select(EntryGeometry), Is.EqualTo(fresh.PaintOrder.Select(EntryGeometry)));
+        Assert.That(candidate.Placements.Select(placement =>
+            (placement.Control, placement.Bounds, placement.Clip)), Is.EqualTo(fresh.Placements.Select(placement =>
+                (placement.Control, placement.Bounds, placement.Clip))));
+    }
 }
 
 [TestFixture]
