@@ -237,6 +237,8 @@ public sealed class TableColumnAndRowSpanCoverageTests
         Assert.That(initialScroll.ExtentY, Is.EqualTo(40));
         initial.CommitScrollState();
         viewport.ScrollTo(10);
+        Assert.That(initial.TryScroll(viewport, out _), Is.False,
+            "Table geometry must use the existing full-layout fallback after a scroll.");
 
         BlockLayoutResult scrolled = Layout(root, 100, 30);
 

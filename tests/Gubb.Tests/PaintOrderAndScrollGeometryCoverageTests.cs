@@ -1176,6 +1176,73 @@ public sealed class ScrollSnapshotGeometryCoverageTests
             list.Row(second)!, secondLabel);
     }
 
+    [TestCase(false)]
+    [TestCase(true)]
+    public void Unsupported_scroll_geometry_refuses_reuse_and_matches_fresh_layout(bool listMarker)
+    {
+        var root = new UiRoot();
+        UiElement viewport = Block(100, 20);
+        viewport.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Auto);
+        viewport.LocalStyle.Set(LayoutProperties.OverflowY, OverflowMode.Auto);
+        UiElement content = Block(100, 0);
+        content.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Auto);
+
+        if (listMarker)
+        {
+            UiElement list = new() { Tag = "ul" };
+            list.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+            list.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Auto);
+            UiElement item = new() { Tag = "li" };
+            item.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.ListItem);
+            item.LocalStyle.Set(LayoutProperties.ListStyleType, ListStyleType.Decimal);
+            item.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(24));
+            list.AddChild(item);
+            content.AddChild(list);
+        }
+        else
+        {
+            content.AddChild(new UiText("mixed inline content"));
+            content.AddChild(Block(100, 20));
+        }
+
+        UiElement target = Block(100, 20);
+        content.AddChild(target);
+        viewport.AddChild(content);
+        root.AddChild(viewport);
+        new StyleResolver().Update(root);
+        var bounds = new LogicalBounds(0, 0, 100, 20);
+        PlainTextPreparer prepareText = static (text, _, fontSize, width, _, _) =>
+            new PreparedTextLayout(fontSize, width, fontSize,
+                [new PreparedTextLine(fontSize * 0.8, Array.Empty<PreparedGlyph>(), fontSize)]);
+        InlineTextPreparer prepareInline = static (_, _, fontSize, width, _, _, _, _) =>
+            new PreparedInlineTextLayout(
+                new PreparedTextLayout(fontSize, width, fontSize,
+                    [new PreparedTextLine(fontSize * 0.8, Array.Empty<PreparedGlyph>(), fontSize)]),
+                new Dictionary<int, IReadOnlyList<LogicalBounds>>());
+        BlockLayoutResult initial = BlockLayout.Calculate(root, bounds, prepareText, prepareInline, MeasureButtonText);
+        Assert.That(initial.TryGetScrollState(viewport, out var initialScroll), Is.True);
+        Assert.That(initialScroll.ExtentY, Is.GreaterThan(initialScroll.Height));
+        Assert.That(initial.TryGetBounds(target, out LayoutBox targetBox), Is.True);
+        Assert.That(targetBox.BorderBox.Y, Is.GreaterThan(bounds.Bottom));
+        Assert.That(initial.PaintOrder.Any(entry => listMarker
+            ? entry.Marker is not null
+            : ReferenceEquals(entry.Owner, content) && entry.Inline is not null), Is.True,
+            "The selected fixture must contain the marker or mixed-inline paint entry that prevents reuse.");
+        initial.CommitScrollState();
+
+        double offset = Math.Min(targetBox.BorderBox.Y, initialScroll.ExtentY - initialScroll.Height);
+        viewport.ScrollTo(0, offset);
+
+        Assert.That(initial.TryScroll(viewport, out _), Is.False,
+            "This content needs the full layout path to update its visible geometry.");
+        BlockLayoutResult fresh = BlockLayout.Calculate(root, bounds, prepareText, prepareInline, MeasureButtonText);
+
+        Assert.That(fresh.TryGetDisplayBounds(target, out LayoutBox displayed), Is.True);
+        Assert.That(displayed.BorderBox.Y, Is.EqualTo(targetBox.BorderBox.Y - offset));
+        Assert.That(fresh.TryGetClip(target, out LogicalBounds clip), Is.True);
+        Assert.That(clip, Is.EqualTo(bounds));
+    }
+
     [Test]
     public void SameOwnerToolbarClipReuseMatchesFreshLayoutAndPreservesItsSource()
     {
@@ -1264,7 +1331,12 @@ public sealed class ScrollSnapshotGeometryCoverageTests
         UiElement content = Block(120, 0);
         content.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Auto);
         content.AddChild(toolbar);
-        content.AddChild(Block(120, 10));
+
+        var nextButton = new Button("Next");
+        nextButton.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        nextButton.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(24));
+        nextButton.LocalStyle.Set(StyleProperties.Transform, TransformList.ParseCss("translate(0px, 1px)"));
+        content.AddChild(nextButton);
         outer.AddChild(content);
         root.AddChild(outer);
 
@@ -1274,6 +1346,11 @@ public sealed class ScrollSnapshotGeometryCoverageTests
         coordinator.SetKeyboardFocus(true);
         int clicks = 0;
         button.Click += (_, _) => clicks++;
+        int nextClicks = 0;
+        nextButton.Click += (_, _) => nextClicks++;
+
+        Assert.That(coordinator.TryHitTestPreviewElement(20, 29, viewport, out UiElement? initial), Is.True);
+        Assert.That(initial, Is.SameAs(button));
         long fullCalculations = coordinator.FullBlockCalculationCount;
 
         toolbar.ScrollTo(0, 10);
@@ -1291,17 +1368,31 @@ public sealed class ScrollSnapshotGeometryCoverageTests
         Assert.That(buttonClip.Bottom, Is.EqualTo(27.5));
 
         Assert.That(coordinator.TryHitTestPreviewElement(20, 29, viewport, out UiElement? outsideTarget), Is.True);
-        Assert.That(outsideTarget, Is.Not.SameAs(button));
+        Assert.That(outsideTarget, Is.SameAs(nextButton));
+
+        // The ToolBar ends at 27.5 and the translated button starts at 28.5.
+        Assert.That(coordinator.TryHitTestPreviewElement(20, 28, viewport, out UiElement? gap), Is.True);
+        Assert.That(gap, Is.Not.SameAs(button));
+        Assert.That(gap, Is.Not.SameAs(nextButton));
+
         Assert.That(coordinator.TryHitTestPreviewElement(20, 26, viewport, out UiElement? insideTarget), Is.True);
         Assert.That(insideTarget, Is.SameAs(button));
 
         coordinator.PointerPressed(20, 29);
         coordinator.PointerReleased(20, 29);
+        Assert.That(nextClicks, Is.EqualTo(1));
         Assert.That(clicks, Is.Zero, "The point outside the ToolBar clip must not activate its button.");
 
         coordinator.PointerPressed(20, 26);
         coordinator.PointerReleased(20, 26);
         Assert.That(clicks, Is.EqualTo(1));
+
+        outer.ScrollTo(0, 0);
+        coordinator.Update(viewport);
+        coordinator.PointerPressed(20, 29);
+        coordinator.PointerReleased(20, 29);
+        Assert.That(clicks, Is.EqualTo(2));
+        Assert.That(nextClicks, Is.EqualTo(1));
     }
 
     [Test]
