@@ -38,11 +38,11 @@
     <PackageReference Include="StbImageSharp" />
     <PackageReference Include="HarfBuzzSharp" />
     <PackageReference Include="HarfBuzzSharp.NativeAssets.Linux" />
-    <PackageReference Include="FreeTypeSharp" />
     <PackageReference Include="Silk.NET.Vulkan" />
     <PackageReference Include="Silk.NET.Vulkan.Extensions.KHR" />
 
     <None Include="PACKAGE.md" Pack="true" PackagePath="README.md" />
+    <None Include="../../src/Gubb.Rendering.Text/Native/linux-x64/libGubbFreeType.so" Pack="true" PackagePath="runtimes/linux-x64/native/libGubbFreeType.so" />
     <None Include="Gubb.Linux.targets" Pack="true" PackagePath="build/Gubb.Linux.targets" />
   </ItemGroup>
 

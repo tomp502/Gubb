@@ -36,11 +36,11 @@
     <PackageReference Include="StbImageSharp" />
     <PackageReference Include="HarfBuzzSharp" />
     <PackageReference Include="HarfBuzzSharp.NativeAssets.Win32" />
-    <PackageReference Include="FreeTypeSharp" />
     <PackageReference Include="Silk.NET.Vulkan" />
     <PackageReference Include="Silk.NET.Vulkan.Extensions.KHR" />
 
     <None Include="PACKAGE.md" Pack="true" PackagePath="README.md" />
+    <None Include="../../src/Gubb.Rendering.Text/Native/win-x64/GubbFreeType.dll" Pack="true" PackagePath="runtimes/win-x64/native/GubbFreeType.dll" />
     <None Include="Gubb.Windows.targets" Pack="true" PackagePath="build/Gubb.Windows.targets" />
   </ItemGroup>
 

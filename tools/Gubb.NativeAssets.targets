@@ -16,7 +16,7 @@
 
     <ItemGroup Condition="'$(GubbNativePackageRuntimeIdentifier)' != '' and '$(RuntimeIdentifier)' == '' and '$(RuntimeIdentifiers)' == '' and '$(PlatformTarget)' != 'x86' and '$(PlatformTarget)' != 'arm' and '$(PlatformTarget)' != 'arm64'">
       <RuntimeTargetsCopyLocalItems Remove="@(RuntimeTargetsCopyLocalItems)"
-                                    Condition="'%(RuntimeTargetsCopyLocalItems.AssetType)' == 'native' and ('%(RuntimeTargetsCopyLocalItems.NuGetPackageId)' == 'FreeTypeSharp' or $([System.String]::Copy('%(RuntimeTargetsCopyLocalItems.NuGetPackageId)').StartsWith('HarfBuzzSharp.NativeAssets.'))) and '%(RuntimeTargetsCopyLocalItems.RuntimeIdentifier)' != '$(GubbNativePackageRuntimeIdentifier)'" />
+                                    Condition="'%(RuntimeTargetsCopyLocalItems.AssetType)' == 'native' and $([System.String]::Copy('%(RuntimeTargetsCopyLocalItems.NuGetPackageId)').StartsWith('HarfBuzzSharp.NativeAssets.')) and '%(RuntimeTargetsCopyLocalItems.RuntimeIdentifier)' != '$(GubbNativePackageRuntimeIdentifier)'" />
     </ItemGroup>
   </Target>
 </Project>

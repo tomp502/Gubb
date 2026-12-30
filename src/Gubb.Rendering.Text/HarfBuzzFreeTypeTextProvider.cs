@@ -1,9 +1,7 @@
 using System.Runtime.InteropServices;
-using FreeTypeSharp;
 using Gubb.Styling;
 using HarfBuzzSharp;
 using Gubb.TextLayout;
-using static FreeTypeSharp.FT;
 
 namespace Gubb.Rendering.Text;
 
@@ -36,8 +34,8 @@ internal sealed unsafe class HarfBuzzFreeTypeTextProvider : ITextProvider
     ];
     private static readonly Lazy<(Dictionary<int, string?> Paths, Dictionary<int, FaceDefinition[]> Families)> AvailableFaces =
         new(FindAvailableFaces);
-    private FT_LibraryRec_* _library;
-    private FT_FaceRec_* _face;
+    private nint _library;
+    private nint _face;
     private nint _fontBytes;
     private Blob? _blob;
     private Face? _shapingFace;
@@ -69,18 +67,17 @@ internal sealed unsafe class HarfBuzzFreeTypeTextProvider : ITextProvider
             int fontByteCount = checked((int)stream.Length);
             _fontBytes = Marshal.AllocHGlobal(fontByteCount);
             stream.ReadExactly(new Span<byte>((void*)_fontBytes, fontByteCount));
-            FT_LibraryRec_* library;
-            Check(FT_Init_FreeType(&library), "initialize FreeType");
+            Check(FreeTypeNative.InitFreeType(out nint library), "initialize FreeType");
             _library = library;
-            FT_FaceRec_* face;
-            Check(FT_New_Memory_Face(_library, (byte*)_fontBytes, fontByteCount, 0, &face), "open font");
+            Check(FreeTypeNative.NewMemoryFace(_library, (byte*)_fontBytes,
+                new CLong(fontByteCount), new CLong(0), out nint face), "open font");
             _face = face;
             _blob = new Blob(_fontBytes, fontByteCount, MemoryMode.ReadOnly);
             _shapingFace = new Face(_blob, 0);
             _font = new Font(_shapingFace);
             _font.SetFunctionsOpenType();
             int major, minor, patch;
-            FT_Library_Version(_library, &major, &minor, &patch);
+            FreeTypeNative.LibraryVersion(_library, out major, out minor, out patch);
             Console.WriteLine($"Gubb text: HarfBuzz {Marshal.PtrToStringUTF8(HarfBuzzVersion())}; FreeType {major}.{minor}.{patch}; {filePath ?? resourceName}; grayscale glyphs.");
         }
         catch (Exception creationError)
@@ -149,7 +146,10 @@ internal sealed unsafe class HarfBuzzFreeTypeTextProvider : ITextProvider
     }
 
     public ShapedText ShapeLeftToRight(string text, int size26Dot6, string? fontFamily = "JetBrains Mono", FontWeight weight = default)
-        => Resolve(fontFamily, weight).Shape(text, size26Dot6, forceLeftToRight: true);
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        return Resolve(fontFamily, weight).Shape(text, size26Dot6, forceLeftToRight: true);
+    }
 
     private HarfBuzzFreeTypeTextProvider GetFace(int faceId)
     {
@@ -223,26 +223,31 @@ internal sealed unsafe class HarfBuzzFreeTypeTextProvider : ITextProvider
         {
             return GetFace(faceId).Rasterize(glyph, size26Dot6, faceId, italic);
         }
-        Check(FT_Set_Char_Size(_face, 0, size26Dot6, 72, 72), "set glyph size");
-        Check(FT_Load_Glyph(_face, glyph, FT_LOAD.FT_LOAD_DEFAULT), "load shaped glyph");
-        if (italic) FT_GlyphSlot_Oblique(_face->glyph);
-        Check(FT_Render_Glyph(_face->glyph, FT_Render_Mode_.FT_RENDER_MODE_NORMAL), "rasterize shaped glyph");
-        FT_Bitmap_ bitmap = _face->glyph->bitmap;
-        int width = checked((int)bitmap.width), height = checked((int)bitmap.rows);
+        Check(FreeTypeNative.SetCharSize(_face, new CLong(0), new CLong(size26Dot6), 72, 72),
+            "set glyph size");
+        Check(FreeTypeNative.LoadGlyph(_face, glyph, FreeTypeNative.LoadDefault), "load shaped glyph");
+        FreeTypeNative.FaceRecord* face = (FreeTypeNative.FaceRecord*)_face;
+        if (italic) FreeTypeNative.GlyphSlotOblique(face->Glyph);
+        Check(FreeTypeNative.RenderGlyph(face->Glyph, FreeTypeNative.RenderModeNormal), "rasterize shaped glyph");
+        FreeTypeNative.GlyphSlotRecord* slot = (FreeTypeNative.GlyphSlotRecord*)face->Glyph;
+        FreeTypeNative.Bitmap bitmap = slot->Bitmap;
+        int width = checked((int)bitmap.Width);
+        int height = checked((int)bitmap.Rows);
         var pixels = new byte[checked(width * height)];
         if (width > 0 && height > 0)
         {
-            if (bitmap.pixel_mode != FT_Pixel_Mode_.FT_PIXEL_MODE_GRAY || bitmap.num_grays != 256)
+            if (bitmap.PixelMode != FreeTypeNative.PixelModeGray || bitmap.NumberOfGrays != 256)
                 throw new NotSupportedException("The text renderer requires 256-level grayscale glyphs.");
-            if (Math.Abs((long)bitmap.pitch) < width) throw new InvalidOperationException("FreeType returned an invalid bitmap pitch.");
+            if (Math.Abs((long)bitmap.Pitch) < width)
+                throw new InvalidOperationException("FreeType returned an invalid bitmap pitch.");
             for (int y = 0; y < height; y++)
             {
                 // Signed pitch is the displacement to the next visual row.
-                byte* row = bitmap.buffer + (long)y * bitmap.pitch;
+                byte* row = bitmap.Buffer + (long)y * bitmap.Pitch;
                 new ReadOnlySpan<byte>(row, width).CopyTo(pixels.AsSpan(y * width, width));
             }
         }
-        return new(width, height, _face->glyph->bitmap_left, _face->glyph->bitmap_top, pixels);
+        return new(width, height, slot->BitmapLeft, slot->BitmapTop, pixels);
     }
 
     public void Dispose()
@@ -255,22 +260,36 @@ internal sealed unsafe class HarfBuzzFreeTypeTextProvider : ITextProvider
         try { _blob?.Dispose(); } catch (Exception error) { errors.Add(error); }
         foreach (HarfBuzzFreeTypeTextProvider face in _faces.Values)
             try { face.Dispose(); } catch (Exception error) { errors.Add(error); }
-        void Cleanup(FT_Error result, string operation)
+        void Cleanup(int result, string operation)
         {
-            if ((int)result == 0) return;
+            if (result == 0) return;
             var error = new InvalidOperationException($"FreeType {operation} failed: {result}.");
             Console.Error.WriteLine(error);
             errors.Add(error);
         }
-        if (_face != null) { Cleanup(FT_Done_Face(_face), "font cleanup"); _face = null; }
-        if (_library != null) { Cleanup(FT_Done_FreeType(_library), "library cleanup"); _library = null; }
-        if (_fontBytes != 0) { Marshal.FreeHGlobal(_fontBytes); _fontBytes = 0; }
+        if (_face != 0)
+        {
+            Cleanup(FreeTypeNative.DoneFace(_face), "font cleanup");
+            _face = 0;
+        }
+
+        if (_library != 0)
+        {
+            Cleanup(FreeTypeNative.DoneFreeType(_library), "library cleanup");
+            _library = 0;
+        }
+
+        if (_fontBytes != 0)
+        {
+            Marshal.FreeHGlobal(_fontBytes);
+            _fontBytes = 0;
+        }
         if (errors.Count != 0) throw new AggregateException("Text cleanup failed.", errors);
     }
 
-    private static void Check(FT_Error result, string operation)
+    private static void Check(int result, string operation)
     {
-        if ((int)result != 0) throw new InvalidOperationException($"FreeType failed to {operation}: {result}.");
+        if (result != 0) throw new InvalidOperationException($"FreeType failed to {operation}: {result}.");
     }
 
     [DllImport("libHarfBuzzSharp", CallingConvention = CallingConvention.Cdecl, EntryPoint = "hb_version_string")]

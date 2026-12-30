@@ -9,5 +9,8 @@
     <ProjectReference Include="..\Gubb.Platform.X11\Gubb.Platform.X11.csproj" />
     <ProjectReference Include="..\Gubb.Rendering.Cpu\Gubb.Rendering.Cpu.csproj" />
     <ProjectReference Include="..\Gubb.Rendering.Gpu\Gubb.Rendering.Gpu.csproj" />
+    <None Include="..\Gubb.Rendering.Text\Native\linux-x64\libGubbFreeType.so"
+          Link="libGubbFreeType.so" TargetPath="libGubbFreeType.so"
+          CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

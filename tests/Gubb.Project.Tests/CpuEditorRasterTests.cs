@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using Gubb.Assets;
 using Gubb.Controls;
 using Gubb.Contracts.Hosting;
@@ -19,6 +20,43 @@ namespace Gubb.Project.Tests;
 [TestFixture]
 public sealed partial class CpuEditorRasterTests
 {
+    [Test]
+    public void StockFreeTypeUsesNativeLayoutsAndRasterizesSyntheticItalicGlyphs()
+    {
+        int expectedFaceGlyphOffset = IntPtr.Size == 4 ? 84 : OperatingSystem.IsWindows() ? 120 : 152;
+        int expectedSlotBitmapOffset = IntPtr.Size == 4 ? 76 : OperatingSystem.IsWindows() ? 104 : 152;
+        Assert.That(Marshal.OffsetOf<FreeTypeNative.FaceRecord>(nameof(FreeTypeNative.FaceRecord.Glyph)).ToInt32(),
+            Is.EqualTo(expectedFaceGlyphOffset));
+        Assert.That(Marshal.OffsetOf<FreeTypeNative.GlyphSlotRecord>(nameof(FreeTypeNative.GlyphSlotRecord.Bitmap)).ToInt32(),
+            Is.EqualTo(expectedSlotBitmapOffset));
+
+        using var provider = new HarfBuzzFreeTypeTextProvider();
+        ShapedGlyph glyph = provider.Shape("A", 16 * 64, "Noto Sans").Glyphs[0];
+        GlyphBitmap upright = provider.Rasterize(glyph.Index, 16 * 64, glyph.FaceId);
+        GlyphBitmap italic = provider.Rasterize(glyph.Index, 16 * 64, glyph.FaceId, italic: true);
+
+        Assert.That(upright.Width, Is.GreaterThan(0));
+        Assert.That(upright.Height, Is.GreaterThan(0));
+        Assert.That(upright.Coverage, Has.Length.EqualTo(upright.Width * upright.Height));
+        Assert.That(upright.Coverage.Any(coverage => coverage is > 0 and < byte.MaxValue), Is.True);
+        Assert.That(italic.Coverage.Any(coverage => coverage > 0), Is.True);
+        Assert.That(italic.Coverage, Has.Length.EqualTo(italic.Width * italic.Height));
+
+        bool italicMatchesUpright = italic.Width == upright.Width && italic.Height == upright.Height
+            && italic.Left == upright.Left && italic.Top == upright.Top
+            && italic.Coverage.SequenceEqual(upright.Coverage);
+        Assert.That(italicMatchesUpright, Is.False);
+    }
+
+    [Test]
+    public void DisposedTextProviderRejectsAnotherFontBeforeOpeningItsFace()
+    {
+        var provider = new HarfBuzzFreeTypeTextProvider();
+        provider.Dispose();
+
+        Assert.Throws<ObjectDisposedException>(() => provider.ShapeLeftToRight("A", 16 * 64, "JetBrains Mono"));
+    }
+
     [TestCase(40d)]
     [TestCase(3d)]
     [TestCase(0d)]

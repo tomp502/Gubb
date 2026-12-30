@@ -18,12 +18,19 @@ use them:
 - src/Gubb.Html/THIRD-PARTY-NOTICES/WHATWG-ENTITIES-SOURCE.txt
 - src/Gubb.Rendering.Text/THIRD-PARTY-NOTICES/FreeType-FTL.txt
 - src/Gubb.Rendering.Text/THIRD-PARTY-NOTICES/FreeType-LICENSE.txt
-- src/Gubb.Rendering.Text/THIRD-PARTY-NOTICES/FreeTypeSharp-MIT.txt
 - src/Gubb.Rendering.Text/THIRD-PARTY-NOTICES/HarfBuzz-COPYING.txt
 - src/Gubb.Rendering.Text/THIRD-PARTY-NOTICES/HarfBuzzSharp-MIT.txt
 - src/Gubb.Rendering.Text/THIRD-PARTY-NOTICES/JetBrainsMono-OFL.txt
 - src/Gubb.Rendering.Text/THIRD-PARTY-NOTICES/NotoSans-OFL.txt
 - src/Gubb.Rendering.Text/THIRD-PARTY-NOTICES/SOURCE.txt
+
+Portions of this software are copyright © 2026 The FreeType Project
+(https://freetype.org). All rights reserved.
+
+The desktop SDK packages include stock FreeType 2.15.0 native binaries for
+Windows x64 and Linux x64. Their upstream source archive is
+https://download.savannah.gnu.org/releases/freetype/freetype-2.15.0.tar.xz
+(SHA256 93cd47eb719c325107f2d3cf087d06299e944c3b48a40b55537302304dea1dd5).
 
 For dependencies restored from NuGet, consult the licence and notice files in
 the corresponding package and preserve those terms when redistributing it.

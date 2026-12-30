@@ -289,16 +289,16 @@ try {
     }
 
     $nativeAssetPackages = if ($platform -eq 'Linux') {
-        @('FreeTypeSharp', 'HarfBuzzSharp.NativeAssets.Linux')
+        @('Gubb.Linux', 'HarfBuzzSharp.NativeAssets.Linux')
     }
     else {
-        @('FreeTypeSharp', 'HarfBuzzSharp.NativeAssets.Win32')
+        @('Gubb.Windows', 'HarfBuzzSharp.NativeAssets.Win32')
     }
     $expectedNativeFiles = if ($platform -eq 'Linux') {
-        @('libfreetype.so', 'libHarfBuzzSharp.so')
+        @('libGubbFreeType.so', 'libHarfBuzzSharp.so')
     }
     else {
-        @('freetype.dll', 'libHarfBuzzSharp.dll')
+        @('GubbFreeType.dll', 'libHarfBuzzSharp.dll')
     }
     $resolvedNativeFiles = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
     $resolvedPackageIds = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
