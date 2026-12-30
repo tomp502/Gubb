@@ -10097,42 +10097,43 @@ internal sealed class ControlCoordinator : IDisposable
         return !_disposed;
     }
 
-    internal bool IsOwnedButtonRetiredInputCurrent(InputOwner owner, Button button, long attachment,
-        long retiredInteraction, long retiredInput, long focusRevision, DisableRevisionStamp? disableStamp) =>
-        !_disposed && _inputOwner == InputOwner.None && _activeControl is null && _activeButton is null &&
-        _interactionGeneration == retiredInteraction && _inputRevision == retiredInput &&
-        _keyboardFocusRevision == focusRevision && disableStamp is { IsCurrent: true } &&
-        (owner != InputOwner.Space || _keyboardFocused && ReferenceEquals(_focusedControl, button) &&
-            IsCurrentKeyboardTarget(button, attachment));
+    internal bool IsOwnedButtonRetiredInputCurrent(OwnedControlInputRetirement retirement,
+        DisableRevisionStamp? disableStamp) =>
+        IsRetiredOwnedControlInputCurrent(retirement) && _activeButton is null &&
+        disableStamp is { IsCurrent: true } && retirement.Target.AttachmentVersion == retirement.TargetAttachment &&
+        (retirement.Owner != InputOwner.Space || _keyboardFocused && ReferenceEquals(_focusedControl, retirement.Target) &&
+            IsCurrentKeyboardTarget(retirement.Target, retirement.TargetAttachment));
 
     internal bool IsOwnedButtonControlEnabled(Button button) => IsEnabled(button);
 
     internal bool IsOwnedButtonSettledRowCurrent(Button button) => !_disposed && !_modelDirty &&
         IsVisibleForInput(button) && HasPlacement(button);
 
-    internal bool IsOwnedButtonReleaseHitCurrent(Button button, double x, double y, InputOwner owner,
-        long attachment, long retiredInteraction, long retiredInput, long focusRevision,
-        DisableRevisionStamp? disableStamp)
+    internal bool IsOwnedButtonReleaseHitCurrent(OwnedControlInputRetirement retirement,
+        double x, double y, DisableRevisionStamp? disableStamp)
     {
+        Control button = retirement.Target;
         if (_disposed) return false;
         try { EnsureCurrent(); }
         catch (ObjectDisposedException) when (_disposed) { return false; }
-        return !_disposed && _activeInputPressIdentity is null && _inputOwner == InputOwner.None &&
-            _activeControl is null && _inputRevision == retiredInput && _interactionGeneration == retiredInteraction &&
-            _keyboardFocusRevision == focusRevision && button.AttachmentVersion == attachment &&
-            owner == InputOwner.Mouse && disableStamp is { IsCurrent: true } && !button.IsDisposed &&
-            IsInRoot(button) && ContainsCurrentControl(button) && IsEnabled(button) &&
-            IsVisibleForInput(button) && HasPlacement(button) && IsPlacementHit(button, x, y) &&
-            ReferenceEquals(HitTest(x, y), button);
+        if (!IsOwnedButtonRetiredInputCurrent(retirement, disableStamp)) return false;
+        if (retirement.Owner != InputOwner.Mouse || button.IsDisposed || !IsInRoot(button) ||
+            !ContainsCurrentControl(button) || !IsEnabled(button)) return false;
+        if (!IsVisibleForInput(button) || !HasPlacement(button) || !IsPlacementHit(button, x, y)) return false;
+        return ReferenceEquals(HitTest(x, y), button);
     }
 
-    internal bool IsOwnedButtonCompletedClickCurrent(Button button, long attachment, long retiredInteraction,
-        DisableRevisionStamp? disableStamp, double x, double y) =>
-        !_disposed && disableStamp is { IsCurrent: true } && _inputOwner == InputOwner.None &&
-        _activeControl is null && _activeButton is null && _interactionGeneration == retiredInteraction &&
-        !button.IsDisposed && button.AttachmentVersion == attachment && IsEnabled(button) &&
-        IsVisibleForInput(button) && HasPlacement(button) && IsPlacementHit(button, x, y) &&
-        ReferenceEquals(HitTest(x, y), button) && ReferenceEquals(_focusedControl, button) && IsFocusedCurrent(button);
+    internal bool IsOwnedButtonCompletedClickCurrent(OwnedControlInputRetirement retirement,
+        DisableRevisionStamp? disableStamp, double x, double y)
+    {
+        Control button = retirement.Target;
+        if (_disposed || disableStamp is not { IsCurrent: true }) return false;
+        if (_inputOwner != InputOwner.None || _activeControl is not null || _activeButton is not null ||
+            _interactionGeneration != retirement.InteractionGeneration) return false;
+        if (button.IsDisposed || button.AttachmentVersion != retirement.TargetAttachment || !IsEnabled(button)) return false;
+        if (!IsVisibleForInput(button) || !HasPlacement(button) || !IsPlacementHit(button, x, y)) return false;
+        return ReferenceEquals(HitTest(x, y), button) && ReferenceEquals(_focusedControl, button) && IsFocusedCurrent(button);
+    }
 
     private bool IsCurrentKeyboardTarget(Control control) => IsCurrentKeyboardTarget(control, control.AttachmentVersion);
 

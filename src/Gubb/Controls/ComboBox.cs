@@ -69,7 +69,7 @@ public partial class ComboBox : UiElement
     private Action? _cancelPicker;
     private PendingSuggestions? _pendingSuggestions;
     private EventHandler<ComboBoxValueChangedEventArgs>? _valueChanged;
-    private ArrowPress? _activeArrowPress, _retiredArrowPress;
+    private ArrowPress? _activeArrowPress;
 
     /// <summary>Creates an editable field with the supplied items and initial text. Suggestions start disabled.</summary>
     /// <param name="items">Captions copied into the control; null entries and invalid single-line text are rejected.</param>
@@ -493,7 +493,6 @@ public partial class ComboBox : UiElement
     internal bool CanSetAccessibilityValue(long expectedValueRevision) =>
         !_editor.IsReadOnly && !_editor.IsPassword && _valueRevision == expectedValueRevision;
     internal ArrowPress? ActiveArrowPress => _activeArrowPress;
-    internal ArrowPress? ActiveOrRetiredArrowPress => _activeArrowPress ?? _retiredArrowPress;
     internal override long FocusModelRevision => ValueRevision;
     internal override bool IsFocusModelCurrent(long modelRevision, long lifecycleRevision) => ValueRevision == modelRevision;
     internal override bool IsCompositeFocusOwnerEnabled() =>
@@ -524,72 +523,50 @@ public partial class ComboBox : UiElement
         OwnsInputPart(button) && ReferenceEquals(button, _arrow) ? _editor : button;
     internal override object? BeginOwnedButtonPress(Button button, long identity, OwnedButtonPressStart start) =>
         start.Pointer && OwnsInputPart(button) && ReferenceEquals(button, _arrow) ? BeginArrowPress(button) : null;
-    internal override object? CaptureOwnedButtonReleaseState(Button button, long identity, object receipt) =>
-        ReferenceEquals(button, _arrow) && receipt is ArrowPress press && ReferenceEquals(press.Arrow, button) &&
-        IsCurrentArrowPress(press) ? press : null;
     internal override PopupOpenRequest? PrepareOwnedButtonPopupOpen(Button button, long identity, object receipt,
-        ControlCoordinator coordinator, LogicalBounds anchorBounds, LogicalBounds anchorClip, long focusRevision) =>
-        ReferenceEquals(button, _arrow) && receipt is ArrowPress press && ReferenceEquals(press.Arrow, button) &&
-        IsCurrentArrowPress(press) && ReferenceEquals(_activeArrowPress, press)
-            ? new PopupOpenRequest(this, _editor, coordinator, PopupInvocation.Pointer, anchorBounds, anchorClip, focusRevision)
-            : null;
+        ControlCoordinator coordinator, long focusRevision)
+    {
+        if (!ReferenceEquals(button, _arrow) || receipt is not ArrowPress press || !IsCurrentArrowPress(press)) return null;
+        if (!coordinator.TryGetPopupOwnerPlacement(this, out LogicalBounds anchorBounds, out LogicalBounds anchorClip)) return null;
+
+        return new PopupOpenRequest(this, _editor, coordinator, PopupInvocation.Pointer,
+            anchorBounds, anchorClip, focusRevision);
+    }
     internal override bool ReleaseOwnedButtonBeforePathCleanup(Button button, long identity, object receipt,
         ControlCoordinator root, ControlCoordinator.OwnedControlInputRetirement retirement)
     {
-        if (!ReferenceEquals(button, _arrow) || receipt is not ArrowPress press || !ReferenceEquals(press.Arrow, button) ||
+        if (!ReferenceEquals(button, _arrow) || receipt is not ArrowPress press ||
             !IsArrowPressCleanupCurrent(press) || !root.IsRetiredOwnedControlInputCurrent(retirement) ||
             !ReferenceEquals(retirement.Target, button) || retirement.TargetAttachment != button.AttachmentVersion) return false;
         button.Release(activate: false);
         return true;
     }
     internal override bool IsOwnedButtonPressCurrent(Button button, long identity, object receipt) =>
-        ReferenceEquals(button, _arrow) && receipt is ArrowPress press && ReferenceEquals(press.Arrow, button) && IsCurrentArrowPress(press);
+        ReferenceEquals(button, _arrow) && receipt is ArrowPress press && IsCurrentArrowPress(press);
     internal override void ClearOwnedButtonPress(Button button, long identity, object receipt)
     {
-        if (receipt is ArrowPress press && ReferenceEquals(press.Arrow, button) && IsArrowPressCleanupCurrent(press))
-            RetireArrowPress(press);
-    }
-    internal override void CompleteOwnedButtonPress(ControlCoordinator root, Button button, long identity,
-        object releaseSnapshot, object? releaseEligibility, bool activate, Func<bool> activationCurrent,
-        ControlCoordinator.InputOwner owner, long attachment, long focusRevision, long retiredInput,
-        long retiredInteraction, ControlCoordinator.DisableRevisionStamp? disableStamp,
-        double? releaseX, double? releaseY, bool checkMarkerReleased)
-    {
-        if (releaseSnapshot is ArrowPress press && ReferenceEquals(press.Arrow, button) && IsArrowPressCleanupCurrent(press))
+        if (ReferenceEquals(button, _arrow) && receipt is ArrowPress press && IsArrowPressCleanupCurrent(press))
             RetireArrowPress(press);
     }
     internal ArrowPress? BeginArrowPress(Button arrow)
     {
         if (!OwnsInputPart(arrow) || !ReferenceEquals(arrow, _arrow)) return null;
-        _retiredArrowPress = null;
         return _activeArrowPress = new(this, arrow, AttachmentVersion, arrow.AttachmentVersion, _valueRevision);
     }
-    internal bool IsCurrentArrowPress(ArrowPress press) => ReferenceEquals(press.Owner, this) && !press.Retired &&
-        (ReferenceEquals(_activeArrowPress, press) || ReferenceEquals(_retiredArrowPress, press)) &&
+    internal bool IsCurrentArrowPress(ArrowPress press) => ReferenceEquals(press.Owner, this) &&
+        ReferenceEquals(_activeArrowPress, press) &&
         !IsDisposed && !_partsReleased && PartsAlive && AttachmentVersion == press.OwnerAttachment &&
         press.Arrow.AttachmentVersion == press.ArrowAttachment && _valueRevision == press.ValueRevision &&
         ReferenceEquals(press.Arrow, _arrow) && OwnsInputPart(press.Arrow);
     internal bool IsArrowPressCleanupCurrent(ArrowPress press) => ReferenceEquals(press.Owner, this) &&
-        (ReferenceEquals(_activeArrowPress, press) || ReferenceEquals(_retiredArrowPress, press)) &&
+        ReferenceEquals(_activeArrowPress, press) &&
         !IsDisposed && !press.Arrow.IsDisposed &&
         AttachmentVersion == press.OwnerAttachment && press.Arrow.AttachmentVersion == press.ArrowAttachment &&
         ReferenceEquals(press.Arrow, _arrow);
     internal void RetireArrowPress(ArrowPress press)
     {
         if (ReferenceEquals(_activeArrowPress, press))
-        {
             _activeArrowPress = null;
-            _retiredArrowPress = press;
-        }
-        press.Retired = true;
-    }
-    internal void EndArrowPress()
-    {
-        if (_activeArrowPress is { } press)
-        {
-            _activeArrowPress = null;
-            _retiredArrowPress = press;
-        }
     }
 
     internal ArrowOpenIntent? CaptureArrowOpenIntent() => OwnsInputPart(_arrow)
@@ -606,7 +583,6 @@ public partial class ComboBox : UiElement
         internal long OwnerAttachment { get; } = ownerAttachment;
         internal long ArrowAttachment { get; } = arrowAttachment;
         internal long ValueRevision { get; } = valueRevision;
-        internal bool Retired { get; set; }
     }
     internal sealed class ArrowOpenIntent(ComboBox owner, long ownerAttachment, long arrowAttachment, long valueRevision)
     {

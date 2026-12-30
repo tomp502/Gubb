@@ -33,16 +33,14 @@ public class DomainUpDown : UiElement
         long EditorAttachment, long Revision);
 
     internal sealed class SpinnerPress(DomainUpDown owner, Button spinner, long ownerAttachment,
-        long spinnerAttachment, long revision, long focusRevision, long interactionGeneration)
+        long spinnerAttachment, long revision, long interactionGeneration)
     {
         internal DomainUpDown Owner { get; } = owner;
         internal Button Spinner { get; } = spinner;
         internal long OwnerAttachment { get; } = ownerAttachment;
         internal long SpinnerAttachment { get; } = spinnerAttachment;
         internal long Revision { get; } = revision;
-        internal long FocusRevision { get; } = focusRevision;
         internal long InteractionGeneration { get; } = interactionGeneration;
-        internal bool Retired { get; set; }
     }
 
     private readonly TextBox _editor;
@@ -53,7 +51,6 @@ public class DomainUpDown : UiElement
     private long _revision;
     private bool _partsReleased;
     private SpinnerPress? _activeSpinnerPress;
-    private SpinnerPress? _retiredSpinnerPress;
     private EventHandler<DomainUpDownSelectionChangedEventArgs>? _selectionChanged;
 
     /// <summary>Creates a control from a copied item sequence and optional selected index.</summary>
@@ -198,35 +195,29 @@ public class DomainUpDown : UiElement
     internal override object? BeginOwnedButtonPress(Button button, long identity, OwnedButtonPressStart start)
     {
         if (!start.Pointer || start.Admission is not SpinnerAdmission admission || !ReferenceEquals(admission.Spinner, button) ||
-            !IsCurrentSpinnerAdmission(admission) || !BeginSpinnerPress(admission, start.FocusRevision, start.InteractionGeneration)) return null;
+            !IsCurrentSpinnerAdmission(admission) || !BeginSpinnerPress(admission, start.InteractionGeneration)) return null;
         return _activeSpinnerPress;
     }
 
-    internal override object? CaptureOwnedButtonReleaseState(Button button, long identity, object receipt) =>
-        receipt is SpinnerPress press && press.InteractionGeneration == identity && ReferenceEquals(press.Spinner, button) &&
-        (ReferenceEquals(_activeSpinnerPress, press) || ReferenceEquals(_retiredSpinnerPress, press)) ? press : null;
-
     internal override bool IsOwnedButtonPressCurrent(Button button, long identity, object receipt) =>
-        receipt is SpinnerPress press && press.InteractionGeneration == identity && ReferenceEquals(press.Spinner, button) &&
-        ReferenceEquals(_activeSpinnerPress, press) && IsCurrentSpinnerPress(press, button);
+        receipt is SpinnerPress press && press.InteractionGeneration == identity && IsCurrentSpinnerPress(press, button);
 
     internal override void ClearOwnedButtonPress(Button button, long identity, object receipt)
     {
         if (receipt is SpinnerPress press && press.InteractionGeneration == identity && ReferenceEquals(press.Spinner, button)) RetireSpinnerPress(press);
     }
 
-    internal override void CompleteOwnedButtonPress(ControlCoordinator root, Button button, long identity,
-        object releaseSnapshot, object? releaseEligibility, bool activate, Func<bool> activationCurrent,
-        ControlCoordinator.InputOwner owner, long attachment, long focusRevision, long retiredInput,
-        long retiredInteraction, ControlCoordinator.DisableRevisionStamp? disableStamp,
-        double? releaseX, double? releaseY, bool checkMarkerReleased)
+    internal override void ActivateOwnedButton(ControlCoordinator root, object receipt,
+        ControlCoordinator.OwnedControlInputRetirement retirement,
+        ControlCoordinator.DisableRevisionStamp? disableStamp,
+        double? releaseX, double? releaseY)
     {
-        if (releaseSnapshot is not SpinnerPress press || press.InteractionGeneration != identity || !ReferenceEquals(press.Spinner, button) ||
-            !ReferenceEquals(_activeSpinnerPress, press) && !ReferenceEquals(_retiredSpinnerPress, press)) return;
-        bool dispatch = ReferenceEquals(_activeSpinnerPress, press) && activate && !press.Retired &&
-            IsCurrentSpinnerPress(press, button) && activationCurrent() && releaseX is double x && releaseY is double y &&
-            root.IsOwnedButtonReleaseHitCurrent(button, x, y, owner, attachment, retiredInteraction, retiredInput,
-                focusRevision, disableStamp) && IsCurrentSpinnerPress(press, button) && activationCurrent();
+        if (receipt is not SpinnerPress press ||
+            !ReferenceEquals(press.Spinner, retirement.Target)) return;
+        Button button = press.Spinner;
+        bool dispatch = releaseX is double x && releaseY is double y &&
+            IsCurrentSpinnerPress(press, button) && root.IsOwnedButtonReleaseHitCurrent(retirement, x, y, disableStamp) &&
+            IsCurrentSpinnerPress(press, button);
         RetireSpinnerPress(press);
         if (dispatch) button.DispatchClick();
     }
@@ -268,28 +259,21 @@ public class DomainUpDown : UiElement
         _revision == admission.Revision && !admission.Spinner.IsDisposed && IsSpinner(admission.Spinner) &&
         ReferenceEquals(admission.Spinner.Parent, this);
 
-    internal bool BeginSpinnerPress(SpinnerAdmission admission, long focusRevision, long interactionGeneration)
+    internal bool BeginSpinnerPress(SpinnerAdmission admission, long interactionGeneration)
     {
         if (!ReferenceEquals(admission.Owner, this) || !OwnsInputPart(admission.Spinner) || !IsSpinner(admission.Spinner)) return false;
-        if (_activeSpinnerPress is { } previous) RetireSpinnerPress(previous);
-        _retiredSpinnerPress = null;
         _activeSpinnerPress = new(this, admission.Spinner, AttachmentVersion, admission.Spinner.AttachmentVersion,
-            admission.Revision, focusRevision, interactionGeneration);
+            admission.Revision, interactionGeneration);
         return true;
     }
     internal bool IsCurrentSpinnerPress(SpinnerPress press, Button spinner) =>
-        !press.Retired && ReferenceEquals(press.Owner, this) &&
+        ReferenceEquals(press.Owner, this) && ReferenceEquals(_activeSpinnerPress, press) &&
         ReferenceEquals(press.Spinner, spinner) && !IsDisposed && PartsAlive &&
         AttachmentVersion == press.OwnerAttachment && spinner.AttachmentVersion == press.SpinnerAttachment &&
         _revision == press.Revision && IsSpinner(spinner) && ReferenceEquals(spinner.Parent, this);
     internal void RetireSpinnerPress(SpinnerPress press)
     {
-        if (ReferenceEquals(_activeSpinnerPress, press))
-        {
-            _activeSpinnerPress = null;
-            _retiredSpinnerPress = press;
-        }
-        press.Retired = true;
+        if (ReferenceEquals(_activeSpinnerPress, press)) _activeSpinnerPress = null;
     }
     internal bool HandleDomainKey(NumericKey key) => HandleDomainKey(key, out _, out _);
 

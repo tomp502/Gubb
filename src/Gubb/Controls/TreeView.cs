@@ -76,10 +76,6 @@ public partial class TreeView : UiElement
     private TreeNode? _selectedNode;
     private string _typeAheadPrefix = string.Empty;
     private long _typeAheadTimestamp;
-    private TreeNode[] _typeAheadCandidates = [];
-    private TypeAheadAncestorStamp[] _typeAheadAncestorStamp = [];
-    private long _typeAheadAttachment;
-    private long _typeAheadDisableRevision;
     private bool _isTabStop = true;
     private bool _checkBoxes;
     private PointerCapture? _pointerCapture;
@@ -1028,10 +1024,6 @@ public partial class TreeView : UiElement
     {
         _typeAheadPrefix = string.Empty;
         _typeAheadTimestamp = 0;
-        _typeAheadCandidates = [];
-        _typeAheadAncestorStamp = [];
-        _typeAheadAttachment = AttachmentVersion;
-        _typeAheadDisableRevision = DisableRevision;
     }
 
     internal void TypeAhead(string text)
@@ -1043,57 +1035,39 @@ public partial class TreeView : UiElement
             return;
         }
 
-        long now = Stopwatch.GetTimestamp();
-        if (!TryCaptureTypeAheadAncestors(out TypeAheadAncestorStamp[] ancestorStamp))
+        if (!IsEligibleElementPath(this))
         {
             ResetTypeAhead();
             return;
         }
+
+        long now = Stopwatch.GetTimestamp();
         List<TreeNode> visible = VisibleNodes();
-        ancestorStamp = CaptureVisibleCaptionStamps(visible, ancestorStamp);
         int selectedIndex = visible.FindIndex(node => ReferenceEquals(node, _selectedNode));
-        var eligibleCandidates = new List<TreeNode>();
-        int start = 0;
-        for (int index = 0; index < visible.Count; index++)
-        {
-            TreeNode node = visible[index];
-            if (!IsTypeAheadCandidateEligible(node)) continue;
-            eligibleCandidates.Add(node);
-            if (index <= selectedIndex) start++;
-        }
-        TreeNode[] candidates = eligibleCandidates.ToArray();
         bool continuing = _typeAheadPrefix.Length != 0 &&
-            now - _typeAheadTimestamp < Stopwatch.Frequency &&
-            _typeAheadAttachment == AttachmentVersion &&
-            _typeAheadDisableRevision == DisableRevision &&
-            HasSameTypeAheadAncestors(_typeAheadAncestorStamp, ancestorStamp) &&
-            _typeAheadCandidates.SequenceEqual(candidates, ReferenceEqualityComparer.Instance);
+            now - _typeAheadTimestamp < Stopwatch.Frequency;
         string nextPrefix = TypeAheadText.NextPrefix(_typeAheadPrefix, text, continuing);
 
         TreeNode? match = null;
-        for (int offset = 0; offset < candidates.Length; offset++)
+        for (int offset = 0; offset < visible.Count; offset++)
         {
-            TreeNode candidate = candidates[(start + offset) % candidates.Length];
-            if (candidate.RawText.StartsWith(nextPrefix, StringComparison.OrdinalIgnoreCase))
-            {
-                match = candidate;
-                break;
-            }
+            TreeNode candidate = visible[(selectedIndex + 1 + offset) % visible.Count];
+            if (!candidate.RawText.StartsWith(nextPrefix, StringComparison.OrdinalIgnoreCase)) continue;
+            if (!IsTypeAheadCandidateEligible(candidate)) continue;
+
+            match = candidate;
+            break;
         }
 
         _typeAheadPrefix = nextPrefix;
         _typeAheadTimestamp = now;
-        _typeAheadCandidates = candidates;
-        _typeAheadAncestorStamp = ancestorStamp;
-        _typeAheadAttachment = AttachmentVersion;
-        _typeAheadDisableRevision = DisableRevision;
         if (match is null) return;
         if (!ReferenceEquals(match, _selectedNode)) SelectedNode = match;
         else RevealSelectedNode();
     }
 
     private bool IsTypeAheadCandidateEligible(TreeNode node) =>
-        Owns(node) && _visuals.TryGetValue(node, out NodeVisuals? visual) && !visual.Caption.IsDisposed &&
+        _visuals.TryGetValue(node, out NodeVisuals? visual) && !visual.Caption.IsDisposed &&
         IsEligibleElementPath(visual.Caption);
 
     private bool IsEligibleElementPath(UiElement element)
@@ -1112,72 +1086,6 @@ public partial class TreeView : UiElement
         return false;
     }
 
-    private bool TryCaptureTypeAheadAncestors(out TypeAheadAncestorStamp[] stamps)
-    {
-        var result = new List<TypeAheadAncestorStamp>();
-        for (UiNode? current = this; current is not null;)
-        {
-            if (current.IsDisposed || current.IsDetaching || current is not UiElement item || !item.IsEnabled)
-            {
-                stamps = [];
-                return false;
-            }
-            bool hidden = item.StoredDisplay == LayoutDisplay.None || item.StoredVisibility != VisibilityMode.Visible;
-            if (hidden)
-            {
-                stamps = [];
-                return false;
-            }
-            result.Add(new(item, item.AttachmentVersion, item.DisableRevision, item.DragEligibilityRevision, false));
-            if (item is UiRoot)
-            {
-                TypeAheadAncestorStamp rootStamp = result[^1];
-                result[^1] = rootStamp with { IsPathEnd = true };
-                stamps = result.ToArray();
-                return true;
-            }
-            current = current.Parent;
-        }
-        stamps = [];
-        return false;
-    }
-
-    private TypeAheadAncestorStamp[] CaptureVisibleCaptionStamps(List<TreeNode> visible, TypeAheadAncestorStamp[] ownerStamps)
-    {
-        var result = new List<TypeAheadAncestorStamp>(ownerStamps);
-        foreach (TreeNode node in visible)
-        {
-            if (!_visuals.TryGetValue(node, out NodeVisuals? visual)) continue;
-            int pathStart = result.Count;
-            for (UiNode? current = visual.Caption; current is not null;)
-            {
-                if (current is not UiElement item) break;
-                result.Add(new(item, item.AttachmentVersion, item.DisableRevision, item.DragEligibilityRevision, false));
-                if (ReferenceEquals(item, this) || item.IsDisposed || item.IsDetaching) break;
-                current = item.Parent;
-            }
-            if (result.Count > pathStart)
-            {
-                TypeAheadAncestorStamp pathEnd = result[^1];
-                result[^1] = pathEnd with { IsPathEnd = true };
-            }
-        }
-        return result.ToArray();
-    }
-
-    private static bool HasSameTypeAheadAncestors(TypeAheadAncestorStamp[] previous, TypeAheadAncestorStamp[] current)
-    {
-        if (previous.Length != current.Length) return false;
-        for (int index = 0; index < previous.Length; index++)
-        {
-            TypeAheadAncestorStamp left = previous[index];
-            TypeAheadAncestorStamp right = current[index];
-            if (!ReferenceEquals(left.Element, right.Element) || left.AttachmentVersion != right.AttachmentVersion ||
-                left.DisableRevision != right.DisableRevision || left.DragEligibilityRevision != right.DragEligibilityRevision || left.IsPathEnd != right.IsPathEnd)
-                return false;
-        }
-        return true;
-    }
     internal bool Navigate(EditorKey key)
     {
         VerifyModelReady();
@@ -1334,12 +1242,12 @@ public partial class TreeView : UiElement
     {
         if (capture.PressIdentity == identity && ReferenceEquals(_pointerCapture, capture)) _pointerCapture = null;
     }
-    private bool IsCurrentPointerCapture(PointerCapture capture, Button? button, bool ownerInRoot, bool ownerEnabled)
+    private bool IsCurrentPointerCapture(PointerCapture capture, Button? button)
     {
-        if (IsDisposed || button is null || !ReferenceEquals(button, capture.Row) || button.IsDisposed ||
-            AttachmentVersion != capture.OwnerAttachment || _revision != capture.Revision || !ownerInRoot || !ownerEnabled ||
-            !TryGetOwnedButton(button, out TreeNode? node, out bool disclosure) ||
-            !ReferenceEquals(node, capture.Node) || disclosure != capture.Disclosure) return false;
+        if (IsDisposed || button is null || button.IsDisposed || !ReferenceEquals(button, capture.Row)) return false;
+        if (AttachmentVersion != capture.OwnerAttachment || (!capture.ToggleIntent && _revision != capture.Revision)) return false;
+        if (!IsEnabled || !TryGetOwnedButton(button, out TreeNode? node, out bool disclosure)) return false;
+        if (!ReferenceEquals(node, capture.Node) || disclosure != capture.Disclosure) return false;
         return capture.Node is null || capture.Disclosure ||
             button.AttachmentVersion == capture.RowAttachment && _checkBoxes == capture.CheckBoxes &&
             capture.Node.IsChecked == capture.Checked;
@@ -1347,19 +1255,23 @@ public partial class TreeView : UiElement
     private bool IsPointerCheckAdmissionCurrent(PointerCapture capture, Button row) =>
         ReferenceEquals(row, capture.Row) && capture.Node is { } node && !capture.Disclosure &&
         !IsDisposed && !row.IsDisposed && AttachmentVersion == capture.OwnerAttachment &&
-        _revision == capture.Revision && _checkBoxes == capture.CheckBoxes &&
+        _checkBoxes == capture.CheckBoxes &&
         ReferenceEquals(_selectedNode, capture.Selection) && Owns(node) && node.IsChecked == capture.Checked &&
         row.AttachmentVersion == capture.RowAttachment && TryGetOwnedButton(row, out TreeNode? mapped, out bool disclosure) &&
         ReferenceEquals(mapped, node) && !disclosure;
-    private bool CompletePointerCheckAfterSelection(PointerCapture capture)
+    private bool CompletePointerCheckAfterSelection(ControlCoordinator root, PointerCapture capture,
+        ControlCoordinator.OwnedControlInputRetirement retirement,
+        ControlCoordinator.DisableRevisionStamp? disableStamp)
     {
-        if (capture.Node is not { } node || capture.Disclosure || IsDisposed || capture.Row.IsDisposed ||
-            AttachmentVersion != capture.OwnerAttachment ||
-            _revision != unchecked(capture.Revision + (ReferenceEquals(capture.Selection, node) ? 0 : 1)) ||
-            !_checkBoxes || !ReferenceEquals(_selectedNode, node) || !Owns(node) || node.IsChecked != capture.Checked ||
-            capture.Row.AttachmentVersion != capture.RowAttachment ||
-            !TryGetOwnedButton(capture.Row, out TreeNode? mapped, out bool disclosure) ||
+        if (IsDisposed || capture.Row.IsDisposed) return false;
+        if (capture.Node is not { } node || capture.Disclosure || AttachmentVersion != capture.OwnerAttachment) return false;
+        if (!root.IsOwnedButtonRetiredInputCurrent(retirement, disableStamp) ||
+            !root.IsOwnedButtonControlEnabled(capture.Row) || !root.IsOwnedButtonSettledRowCurrent(capture.Row)) return false;
+        if (!_checkBoxes || !ReferenceEquals(_selectedNode, node)) return false;
+        if (!Owns(node) || node.IsChecked != capture.Checked || capture.Row.AttachmentVersion != capture.RowAttachment) return false;
+        if (!TryGetOwnedButton(capture.Row, out TreeNode? mapped, out bool disclosure) ||
             !ReferenceEquals(mapped, node) || disclosure) return false;
+
         node.IsChecked = !capture.Checked;
         return true;
     }
@@ -1369,44 +1281,39 @@ public partial class TreeView : UiElement
         BeginPointerCapture(identity, button, start);
         return _pointerCapture;
     }
-    internal override object? CaptureOwnedButtonReleaseState(Button button, long identity, object receipt) =>
-        receipt is PointerCapture original && original.PressIdentity == identity && ReferenceEquals(original.Row, button) &&
-        _pointerCapture is { } current && ReferenceEquals(current, original) && current.PressIdentity == identity && ReferenceEquals(current.Row, button)
-            ? current : null;
     internal override bool IsOwnedButtonPressCurrent(Button button, long identity, object receipt) =>
-        receipt is PointerCapture original && original.PressIdentity == identity && ReferenceEquals(original.Row, button) &&
-        _pointerCapture is { } current && ReferenceEquals(current, original) && current.PressIdentity == identity && ReferenceEquals(current.Row, button) &&
-        IsCurrentPointerCapture(current, button, ownerInRoot: true, ownerEnabled: IsEnabled);
-    internal override bool IsOwnedButtonCheckMarkerHit(Button button, long identity, object receipt,
-        ControlCoordinator coordinator, double x, double y) =>
-        receipt is PointerCapture capture && capture.PressIdentity == identity && ReferenceEquals(capture.Row, button) &&
-        capture.ToggleIntent && capture.CheckBoxes && !capture.Disclosure && capture.Node is not null &&
-        CheckMarkerGeometry.IsPointerOverMarker(coordinator, button, x, y);
+        receipt is PointerCapture capture && capture.PressIdentity == identity &&
+        ReferenceEquals(_pointerCapture, capture) && IsCurrentPointerCapture(capture, button);
     internal override void ClearOwnedButtonPress(Button button, long identity, object receipt)
     {
         if (receipt is PointerCapture original && ReferenceEquals(original.Row, button))
             RetirePointerCapture(identity, original);
     }
-    internal override void CompleteOwnedButtonPress(ControlCoordinator root, Button button, long identity,
-        object releaseSnapshot, object? releaseEligibility, bool activate, Func<bool> activationCurrent,
-        ControlCoordinator.InputOwner owner, long attachment, long focusRevision, long retiredInput,
-        long retiredInteraction, ControlCoordinator.DisableRevisionStamp? disableStamp,
-        double? releaseX, double? releaseY, bool checkMarkerReleased)
+    internal override void ActivateOwnedButton(ControlCoordinator root, object receipt,
+        ControlCoordinator.OwnedControlInputRetirement retirement,
+        ControlCoordinator.DisableRevisionStamp? disableStamp,
+        double? releaseX, double? releaseY)
     {
-        if (releaseSnapshot is not PointerCapture capture || capture.PressIdentity != identity || !ReferenceEquals(capture.Row, button)) return;
+        if (receipt is not PointerCapture capture) return;
+        Button button = capture.Row;
+        long identity = capture.PressIdentity;
+        if (!ReferenceEquals(button, retirement.Target)) return;
 
-        bool dispatch = activate && activationCurrent();
-        bool checkAdmitted = dispatch && capture.ToggleIntent && capture.CheckBoxes && !capture.Disclosure && capture.Node is not null &&
-            (!capture.Pointer || checkMarkerReleased) && IsPointerCheckAdmissionCurrent(capture, button);
+        if (!root.IsOwnedButtonRetiredInputCurrent(retirement, disableStamp)) return;
+        bool checkAdmitted = capture.ToggleIntent && capture.CheckBoxes && !capture.Disclosure && capture.Node is not null;
+        if (retirement.Owner == ControlCoordinator.InputOwner.Mouse)
+        {
+            if (releaseX is not double x || releaseY is not double y) return;
+            if (!root.IsOwnedButtonReleaseHitCurrent(retirement, x, y, disableStamp)) return;
+            if (!IsOwnedButtonPressCurrent(button, identity, capture)) return;
+            if (checkAdmitted && capture.Pointer)
+                checkAdmitted &= CheckMarkerGeometry.IsPointerOverMarker(root, button, x, y);
+        }
+        if (checkAdmitted) checkAdmitted &= IsPointerCheckAdmissionCurrent(capture, button);
         RetirePointerCapture(identity, capture);
-        if (!dispatch) return;
-
         button.DispatchClick();
-        if (checkAdmitted && root.RefreshOwnedButtonCheckboxCompletion(disableStamp) &&
-            root.IsOwnedButtonRetiredInputCurrent(owner, button, attachment, retiredInteraction, retiredInput,
-                focusRevision, disableStamp) && button.CollectionOwner is { IsDisposed: false } &&
-            root.IsOwnedButtonControlEnabled(button) && root.IsOwnedButtonSettledRowCurrent(button))
-            CompletePointerCheckAfterSelection(capture);
+        if (checkAdmitted && root.RefreshOwnedButtonCheckboxCompletion(disableStamp))
+            CompletePointerCheckAfterSelection(root, capture, retirement, disableStamp);
     }
     internal override UiElement? ResolveOwnedButtonLogicalFocusTarget(Button button) =>
         TryGetOwnedButton(button, out _, out _) ? this : null;
@@ -1885,7 +1792,6 @@ public partial class TreeView : UiElement
         }
     }
 
-    private readonly record struct TypeAheadAncestorStamp(UiElement Element, long AttachmentVersion, long DisableRevision, long DragEligibilityRevision, bool IsPathEnd);
     private sealed record NodeVisuals(UiElement Row, UiElement Buttons, Button Disclosure, Button Caption, UiElement Group);
     private sealed class TreeGroup(TreeView owner, TreeNode node) : UiElement
     {

@@ -504,9 +504,6 @@ public partial class Calendar : UiElement
         return GetActiveButtonSnapshot(receipt.Snapshot.CaptureId) is { } active && Nullable.Equals(active, receipt.Snapshot)
             ? receipt : null;
     }
-    internal override object? CaptureOwnedButtonReleaseState(Button button, long identity, object receipt) =>
-        receipt is ButtonInputReceipt capture && capture.PressIdentity == identity && ReferenceEquals(capture.Snapshot.Part, button) &&
-        IsOwnedButtonPressCurrent(button, identity, capture) ? capture : null;
     internal override bool IsOwnedButtonPressCurrent(Button button, long identity, object receipt) =>
         receipt is ButtonInputReceipt capture && capture.PressIdentity == identity && ReferenceEquals(capture.Snapshot.Part, button) &&
         IsCurrentButtonSnapshot(capture.Snapshot) && (capture.Retired
@@ -528,16 +525,23 @@ public partial class Calendar : UiElement
         RetireButtonSnapshot(capture.Snapshot);
         capture.Retired = true;
     }
-    internal override void CompleteOwnedButtonPress(ControlCoordinator root, Button button, long identity,
-        object releaseSnapshot, object? releaseEligibility, bool activate, Func<bool> activationCurrent,
-        ControlCoordinator.InputOwner owner, long attachment, long focusRevision, long retiredInput,
-        long retiredInteraction, ControlCoordinator.DisableRevisionStamp? disableStamp,
-        double? releaseX, double? releaseY, bool checkMarkerReleased)
+    internal override void ActivateOwnedButton(ControlCoordinator root, object receipt,
+        ControlCoordinator.OwnedControlInputRetirement retirement,
+        ControlCoordinator.DisableRevisionStamp? disableStamp,
+        double? releaseX, double? releaseY)
     {
-        if (releaseSnapshot is not ButtonInputReceipt capture || capture.PressIdentity != identity ||
-            !ReferenceEquals(capture.Snapshot.Part, button) || !capture.Retired || !capture.RetiredRootFactsCurrent) return;
-        bool dispatch = activate && IsCurrentButtonSnapshot(capture.Snapshot) && activationCurrent();
-        if (dispatch && !button.IsDisposed) button.DispatchClick();
+        if (receipt is not ButtonInputReceipt capture || !capture.Retired || !capture.RetiredRootFactsCurrent) return;
+        Button button = capture.Snapshot.Part;
+        if (!ReferenceEquals(button, retirement.Target)) return;
+        if (!root.IsOwnedButtonRetiredInputCurrent(retirement, disableStamp)) return;
+        if (retirement.Owner == ControlCoordinator.InputOwner.Mouse)
+        {
+            if (releaseX is not double x || releaseY is not double y) return;
+            if (!root.IsOwnedButtonReleaseHitCurrent(retirement, x, y, disableStamp)) return;
+            if (!IsOwnedButtonPressCurrent(button, capture.PressIdentity, capture)) return;
+        }
+        if (!IsCurrentButtonSnapshot(capture.Snapshot) || button.IsDisposed) return;
+        button.DispatchClick();
     }
 
     private static bool IsCurrentSpaceButtonRoot(ButtonInputReceipt capture, Button button, bool requireActivePress)

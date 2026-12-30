@@ -581,8 +581,7 @@ public class Button : Control
             if (!IsInputPressActive(identity) || IsInputPressCompletionConsumed(identity) ||
                 !owner.IsOwnedButtonPressCurrent(this, identity, receipt)) return true;
 
-            object? releaseSnapshot = owner.CaptureOwnedButtonReleaseState(this, identity, receipt);
-            if (releaseSnapshot is null || !root.TryCaptureInputPressReleaseState(this, identity, out var releaseState)) return true;
+            if (!root.TryCaptureInputPressReleaseState(this, identity, out var releaseState)) return true;
             if (!root.TryRefreshInputPressRelease(this, identity, releaseState, out _)) return true;
             if (!root.IsInputPressReleaseStateCurrent(this, identity, releaseState, releaseState.RootStamp) ||
                 !owner.IsOwnedButtonPressCurrent(this, identity, receipt))
@@ -591,13 +590,6 @@ public class Button : Control
                 return true;
             }
 
-            object? releaseEligibility = owner.CaptureOwnedButtonInputEligibility(this, identity, releaseSnapshot);
-            if (!root.IsInputPressReleaseStateCurrent(this, identity, releaseState, releaseState.RootStamp) ||
-                !owner.IsOwnedButtonPressCurrent(this, identity, receipt))
-            {
-                root.CancelInputForOwner(reconciliation: true);
-                return true;
-            }
             InputPressRootStamp completionRootStamp = releaseState.RootStamp;
             if (releaseState.Owner == ControlCoordinator.InputOwner.Mouse && x is double hoverX && y is double hoverY &&
                 !root.TryUpdateInputPressReleaseHover(this, identity, releaseState, hoverX, hoverY,
@@ -618,12 +610,10 @@ public class Button : Control
                 owner.IsOwnedButtonPressCurrent(this, identity, receipt);
             if (!ActivePressCurrent()) return true;
 
-            if (releaseState.Owner == ControlCoordinator.InputOwner.Mouse &&
-                root.TryGetPopupOwnerPlacement(owner, out LogicalBounds requestAnchor, out LogicalBounds requestClip) &&
-                ActivePressCurrent())
+            if (releaseState.Owner == ControlCoordinator.InputOwner.Mouse)
             {
                 preparedRequest = owner.PrepareOwnedButtonPopupOpen(this, identity, receipt, root,
-                    requestAnchor, requestClip, releaseState.FocusRevision);
+                    releaseState.FocusRevision);
                 if (preparedRequest is not null && (!ActivePressCurrent() ||
                     !root.IsPopupRequestCurrent(preparedRequest) || !ActivePressCurrent()))
                     CancelPreparedRequest();
@@ -642,7 +632,6 @@ public class Button : Control
             if (_ownedButtonPressIdentity == identity && ReferenceEquals(_ownedButtonPressReceipt, receipt))
                 ClearOwnedButtonPressBinding(identity, clearOwnerState: false);
 
-            InputPressRootStamp retiredRootStamp = completionRootStamp with { InputRevision = retirement.InputRevision };
             bool ButtonReleaseCleanupCurrent() => IsCurrentInputPressCompletion(identity) &&
                 !IsDisposed && AttachmentVersion == retirement.TargetAttachment &&
                 !root.IsDisposedForOwner && root.IsInRootForOwner(this);
@@ -674,48 +663,33 @@ public class Button : Control
                         root.IsKeyboardFocusedForOwner && ReferenceEquals(root.FocusedControlForOwner, this))
                     : SpaceFocusCurrent()) && IsCollectionActivationAllowed;
             bool activate = ActivationEligible();
-            bool RetiredPathCurrent() => RetiredPressCurrent();
-            bool pathCurrent = !root.IsDisposedForOwner && root.SetActivePathGuarded(null, RetiredPathCurrent);
-            bool ActivationCurrent() => pathCurrent && ActivationEligible() &&
-                CanContinueInputPress(identity, retiredRootStamp,
-                    new(root.InputRevisionForOwner, root.KeyboardFocusRevisionForOwner));
+            bool pathCurrent = !root.IsDisposedForOwner && root.SetActivePathGuarded(null, RetiredPressCurrent);
+            bool ActivationCurrent() => pathCurrent && ActivationEligible();
             activate &= ActivationCurrent();
-
-            bool checkMarkerReleased = false;
-            bool originalButtonAttached = RetiredPressCurrent();
-            if (originalButtonAttached && releaseHit && x is double markerX && y is double markerY && OriginalOwnerCurrent())
-                checkMarkerReleased = owner.IsOwnedButtonCheckMarkerHit(this, identity, receipt,
-                    root, markerX, markerY);
 
             bool QueuePreparedRequest()
             {
-                if (preparedRequest is null || !activate || !ActivationCurrent() || !OriginalOwnerCurrent() ||
+                if (preparedRequest is null || !activate || !ActivationCurrent() ||
                     !ReferenceEquals(root.FocusedControlForOwner, preparedRequest.FocusTarget) ||
                     root.KeyboardFocusRevisionForOwner != preparedRequest.FocusRevision) return false;
                 bool requestCurrent = root.IsPopupRequestCurrent(preparedRequest);
-                if (!RetiredPressCurrent() || !OriginalOwnerCurrent() || !ActivationCurrent() ||
+                if (!ActivationCurrent() ||
                     !ReferenceEquals(root.FocusedControlForOwner, preparedRequest.FocusTarget) ||
                     root.KeyboardFocusRevisionForOwner != preparedRequest.FocusRevision || !requestCurrent) return false;
                 root.QueueValidatedPopupRequest(preparedRequest, ref requestOwnershipTransferred);
                 return requestOwnershipTransferred;
             }
 
-            if (originalButtonAttached && preparedRequest is not null && releasedBeforePath)
+            if (preparedRequest is not null && releasedBeforePath)
                 QueuePreparedRequest();
 
             if (!ButtonReleaseCleanupCurrent()) return true;
             if (!releasedBeforePath) Release(activate: false);
             if (!ButtonReleaseCleanupCurrent()) return true;
-            if (!RetiredPressCurrent() || !OriginalOwnerCurrent()) return true;
-            if (originalButtonAttached && preparedRequest is not null && !releasedBeforePath)
+            if (preparedRequest is not null && !releasedBeforePath)
                 QueuePreparedRequest();
-            if (!IsCurrentInputPressCompletion(identity) ||
-                !RetiredPressCurrent() || !OriginalOwnerCurrent()) return true;
-            if (originalButtonAttached)
-                owner.CompleteOwnedButtonPress(root, this, identity, releaseSnapshot, releaseEligibility, activate,
-                    ActivationCurrent, releaseState.Owner, releaseState.Attachment, retirement.FocusRevision,
-                    retirement.InputRevision, retirement.InteractionGeneration, releaseState.DisableStamp,
-                    x, y, checkMarkerReleased);
+            if (activate && ActivationCurrent())
+                owner.ActivateOwnedButton(root, receipt, retirement, releaseState.DisableStamp, x, y);
         }
         finally
         {

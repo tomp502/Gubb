@@ -17,6 +17,25 @@ public sealed class CollectionInputTests
         FontWeight weight = default, object? identity = null, bool includeBaseline = false, TextSpacing spacing = default) =>
         new(text.Length * size * 0.5, text.Length * size * 0.5, size * 1.25);
 
+    private static void SetCollectionTransform(UiElement element, double scale, double translationX)
+    {
+        element.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        element.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(220));
+        element.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(84));
+        element.LocalStyle.Set(LayoutProperties.MarginLeft, 140d);
+        element.LocalStyle.Set(StyleProperties.Transform, new TransformList(
+            TransformOperation.Scale(scale),
+            TransformOperation.Translate(TransformLength.Pixels(translationX), TransformLength.Pixels(0))));
+    }
+
+    private static (double X, double Y) DisplayCollectionPoint(ControlCoordinator coordinator, Button row,
+        double sourceOffsetX)
+    {
+        LogicalBounds content = coordinator.GetContentBounds(row);
+        DisplayTransform transform = coordinator.GetDisplayTransform(row);
+        return transform.Map(content.X + sourceOffsetX, content.Y + content.Height / 2);
+    }
+
     private sealed class ListViewHarness : IDisposable
     {
         internal UiRoot Root { get; } = new();
@@ -285,12 +304,19 @@ public sealed class CollectionInputTests
         Assert.That(changes, Is.Empty);
         Assert.That(fixture.Coordinator.TestingFocusedControl, Is.SameAs(fixture.Row(fixture.Beta)));
 
+        fixture.Row(fixture.Gamma).IsEnabled = false;
         fixture.List.SelectionMode = ListBoxSelectionMode.Extended;
         Assert.That(fixture.Coordinator.HandleFocusedKey(EditorKey.SelectAll, repeat: false, shift: false,
             control: true, alt: false, super: false, shortcut: false), Is.True);
-        Assert.That(fixture.List.SelectedItems, Is.EqualTo(new[] { fixture.Alpha, fixture.Beta, fixture.Gamma }));
+        Assert.That(fixture.List.SelectedItems, Is.EqualTo(new[] { fixture.Alpha, fixture.Beta }));
         Assert.That(changes, Has.Count.EqualTo(1));
         Assert.That(fixture.Coordinator.TestingFocusedControl, Is.SameAs(fixture.Row(fixture.Beta)));
+
+        fixture.Row(fixture.Gamma).IsEnabled = true;
+        Assert.That(fixture.Coordinator.HandleFocusedKey(EditorKey.SelectAll, repeat: false, shift: false,
+            control: true, alt: false, super: false, shortcut: false), Is.True);
+        Assert.That(fixture.List.SelectedItems, Is.EqualTo(new[] { fixture.Alpha, fixture.Beta, fixture.Gamma }));
+        Assert.That(changes, Has.Count.EqualTo(2));
     }
 
     [Test]
@@ -310,12 +336,19 @@ public sealed class CollectionInputTests
         Assert.That(changes, Is.Empty);
         Assert.That(fixture.Coordinator.TestingFocusedControl, Is.SameAs(row));
 
+        fixture.View.Row(fixture.Alpha)!.IsEnabled = false;
         fixture.View.SelectionMode = ListViewSelectionMode.Extended;
         Assert.That(fixture.Coordinator.HandleFocusedKey(EditorKey.SelectAll, repeat: false, shift: false,
             control: true, alt: false, super: false, shortcut: false), Is.True);
-        Assert.That(fixture.View.SelectedItems, Is.EqualTo(new[] { fixture.Alpha, fixture.Beta }));
+        Assert.That(fixture.View.SelectedItems, Is.EqualTo(new[] { fixture.Beta }));
         Assert.That(changes, Has.Count.EqualTo(1));
         Assert.That(fixture.Coordinator.TestingFocusedControl, Is.SameAs(row));
+
+        fixture.View.Row(fixture.Alpha)!.IsEnabled = true;
+        Assert.That(fixture.Coordinator.HandleFocusedKey(EditorKey.SelectAll, repeat: false, shift: false,
+            control: true, alt: false, super: false, shortcut: false), Is.True);
+        Assert.That(fixture.View.SelectedItems, Is.EqualTo(new[] { fixture.Alpha, fixture.Beta }));
+        Assert.That(changes, Has.Count.EqualTo(2));
     }
 
     [Test]
@@ -401,6 +434,86 @@ public sealed class CollectionInputTests
         }
         Assert.That(fixture.Coordinator.HasInputOwner, Is.False);
         Assert.That(fixture.Coordinator.HasMouseInteraction, Is.False);
+    }
+
+    [Test]
+    public void ListBoxModifiedMarkerPressWithStaleRevisionDoesNotBecomeCaptionClick()
+    {
+        using (var fixture = new ListBoxHarness(ListBoxSelectionMode.Extended, checkBoxes: true))
+        {
+            fixture.List.SetSelectedItems([fixture.Alpha, fixture.Gamma]);
+            Button betaRow = fixture.Row(fixture.Beta);
+            int clicks = 0;
+            int checkedEvents = 0;
+            betaRow.Click += (_, _) => clicks++;
+            fixture.List.ItemCheckedChanged += (_, _) => checkedEvents++;
+
+            Assert.That(fixture.Root.TryGetLayoutBounds(betaRow, out LayoutBox rowBox), Is.True);
+            Assert.That(fixture.Coordinator.TryGetDisplayPlacement(betaRow, out _, out LogicalBounds clip), Is.True);
+            double markerSide = Math.Min(20, Math.Min(rowBox.ContentBox.Width, rowBox.ContentBox.Height));
+            (double markerX, double markerY) = DisplayCollectionPoint(fixture.Coordinator, betaRow, markerSide / 2);
+            (double captionX, double captionY) = DisplayCollectionPoint(fixture.Coordinator, betaRow, markerSide + 12);
+            Assert.That(CheckMarkerGeometry.IsPointerOverMarker(fixture.Coordinator, betaRow, markerX, markerY), Is.True);
+            Assert.That(CheckMarkerGeometry.IsPointerOverMarker(fixture.Coordinator, betaRow, captionX, captionY), Is.False);
+            Assert.That(clip.Contains(captionX, captionY), Is.True);
+            ListItem[] priorSelection = fixture.List.SelectedItems.ToArray();
+
+            Assert.That(fixture.Coordinator.PointerPressed(markerX, markerY, shift: true), Is.True);
+            Assert.That(fixture.Coordinator.HasMouseInteraction, Is.True);
+            Assert.That(betaRow.IsPressed, Is.True);
+            fixture.Gamma.Text = "gamma changed during press";
+            Assert.That(fixture.Coordinator.TryGetDisplayPlacement(betaRow, out _, out LogicalBounds releaseClip), Is.True);
+            Assert.That(releaseClip.Contains(captionX, captionY), Is.True);
+            fixture.Coordinator.PointerReleased(captionX, captionY, shift: true);
+
+            Assert.That(fixture.List.SelectedItems, Is.EqualTo(priorSelection));
+            Assert.That(clicks, Is.Zero);
+            Assert.That(fixture.Beta.IsChecked, Is.False);
+            Assert.That(checkedEvents, Is.Zero);
+            Assert.That(fixture.Coordinator.HasMouseInteraction, Is.False);
+            Assert.That(betaRow.IsPressed, Is.False);
+
+            Assert.That(fixture.Coordinator.PointerPressed(captionX, captionY, shift: true), Is.True);
+            fixture.Coordinator.PointerReleased(captionX, captionY, shift: true);
+
+            Assert.That(fixture.List.SelectedItems, Is.EqualTo(new[] { fixture.Alpha, fixture.Beta }));
+            Assert.That(clicks, Is.EqualTo(1));
+            Assert.That(fixture.Beta.IsChecked, Is.False);
+            Assert.That(checkedEvents, Is.Zero);
+            Assert.That(fixture.Coordinator.HasMouseInteraction, Is.False);
+
+            Assert.That(fixture.Coordinator.PointerPressed(markerX, markerY, control: true), Is.True);
+            fixture.Gamma.Text = "another change during press";
+            fixture.Coordinator.PointerReleased(captionX, captionY, control: true);
+
+            Assert.That(fixture.List.SelectedItems, Is.EqualTo(new[] { fixture.Alpha, fixture.Beta }));
+            Assert.That(clicks, Is.EqualTo(1));
+
+            Assert.That(fixture.Coordinator.PointerPressed(captionX, captionY, control: true), Is.True);
+            fixture.Coordinator.PointerReleased(captionX, captionY, control: true);
+
+            Assert.That(fixture.List.SelectedItems, Is.EqualTo(new[] { fixture.Alpha }),
+                "A fresh Ctrl-click removes just Beta from the range.");
+            Assert.That(clicks, Is.EqualTo(2));
+            Assert.That(checkedEvents, Is.Zero);
+            Assert.That(fixture.Coordinator.HasMouseInteraction, Is.False);
+        }
+
+        using var single = new ListBoxHarness(ListBoxSelectionMode.Single, checkBoxes: true);
+        single.List.SelectedItem = single.Alpha;
+        Button singleBetaRow = single.Row(single.Beta);
+        Assert.That(single.Root.TryGetLayoutBounds(singleBetaRow, out LayoutBox singleRowBox), Is.True);
+        double singleCaptionX = singleRowBox.ContentBox.X + 32;
+        double singleCaptionY = singleRowBox.ContentBox.Y + singleRowBox.ContentBox.Height / 2;
+        int singleClicks = 0;
+        singleBetaRow.Click += (_, _) => singleClicks++;
+
+        Assert.That(single.Coordinator.PointerPressed(singleCaptionX, singleCaptionY, shift: true), Is.True);
+        single.Coordinator.PointerReleased(singleCaptionX, singleCaptionY, shift: true);
+
+        Assert.That(single.List.SelectedItem, Is.SameAs(single.Beta));
+        Assert.That(singleClicks, Is.EqualTo(1));
+        Assert.That(single.Beta.IsChecked, Is.False);
     }
 
     [Test]
@@ -506,6 +619,180 @@ public sealed class CollectionInputTests
         Assert.That(completed, Is.Empty);
         Assert.That(fixture.Coordinator.HasInputOwner, Is.False);
         Assert.That(fixture.Coordinator.HasMouseInteraction, Is.False);
+    }
+
+    [TestCase(false)]
+    [TestCase(true)]
+    public void ListBoxCheckboxSelectionCallbackPreservesUnrelatedChangeOrApplicationPrecheck(bool appPrechecksClickedItem)
+    {
+        using var fixture = new ListBoxHarness(ListBoxSelectionMode.Single, checkBoxes: true);
+        fixture.List.SelectedItem = fixture.Alpha;
+        fixture.List.SelectionChanged += (_, args) =>
+        {
+            if (!ReferenceEquals(args.NewItems.SingleOrDefault(), fixture.Beta)) return;
+            if (appPrechecksClickedItem)
+                fixture.Beta.IsChecked = true;
+            else
+                fixture.Row(fixture.Gamma).IsEnabled = false;
+        };
+        var checkedItems = new List<(ListItem Item, bool OldValue, bool NewValue)>();
+        fixture.List.ItemCheckedChanged += (_, args) => checkedItems.Add((args.Item, args.OldValue, args.NewValue));
+        Assert.That(fixture.Root.TryGetLayoutBounds(fixture.Row(fixture.Beta), out LayoutBox row), Is.True);
+        double markerSide = Math.Min(20, Math.Min(row.ContentBox.Width, row.ContentBox.Height));
+        double markerX = row.ContentBox.X + markerSide / 2;
+        double markerY = row.ContentBox.Y + row.ContentBox.Height / 2;
+
+        Assert.That(fixture.Coordinator.PointerPressed(markerX, markerY), Is.True);
+        fixture.Coordinator.PointerReleased(markerX, markerY);
+
+        Assert.That(fixture.List.SelectedItem, Is.SameAs(fixture.Beta));
+        Assert.That(fixture.Beta.IsChecked, Is.True);
+        if (!appPrechecksClickedItem)
+            Assert.That(fixture.Row(fixture.Gamma).IsEnabled, Is.False);
+        Assert.That(checkedItems, Is.EqualTo(new[] { (fixture.Beta, false, true) }));
+    }
+
+    [Test]
+    public void ListBoxCheckboxSelectionCallbackCannotTransferPressToReplacementItem()
+    {
+        using var fixture = new ListBoxHarness(ListBoxSelectionMode.Single, checkBoxes: true);
+        fixture.List.SelectedItem = fixture.Alpha;
+        ListItem replacement = new("replacement");
+        bool replaced = false;
+        fixture.List.SelectionChanged += (_, args) =>
+        {
+            if (replaced || !ReferenceEquals(args.NewItems.SingleOrDefault(), fixture.Beta)) return;
+            replaced = true;
+            fixture.List.ClearItems();
+            fixture.List.AddItem(replacement);
+        };
+        int checkedEvents = 0;
+        fixture.List.ItemCheckedChanged += (_, _) => checkedEvents++;
+        Assert.That(fixture.Root.TryGetLayoutBounds(fixture.Row(fixture.Beta), out LayoutBox row), Is.True);
+        double markerSide = Math.Min(20, Math.Min(row.ContentBox.Width, row.ContentBox.Height));
+        double markerX = row.ContentBox.X + markerSide / 2;
+        double markerY = row.ContentBox.Y + row.ContentBox.Height / 2;
+
+        Assert.That(fixture.Coordinator.PointerPressed(markerX, markerY), Is.True);
+        fixture.Coordinator.PointerReleased(markerX, markerY);
+
+        Assert.That(replaced, Is.True);
+        Assert.That(fixture.List.Items, Is.EqualTo(new[] { replacement }));
+        Assert.That(fixture.Beta.IsChecked, Is.False);
+        Assert.That(replacement.IsChecked, Is.False);
+        Assert.That(checkedEvents, Is.Zero);
+    }
+
+    [TestCase(false)]
+    [TestCase(true)]
+    public void TreeViewCheckboxSelectionCallbackPreservesUnrelatedChangeOrApplicationPrecheck(bool appPrechecksClickedNode)
+    {
+        var clicked = new TreeNode("Clicked", "clicked");
+        var unrelated = new TreeNode("Unrelated", "unrelated");
+        using var fixture = new TreeHarness(clicked);
+        fixture.Tree.AddNode(unrelated);
+        fixture.Tree.CheckBoxes = true;
+        fixture.Update();
+        fixture.Tree.SelectionChanged += (_, args) =>
+        {
+            if (!ReferenceEquals(args.NewNode, clicked)) return;
+            if (appPrechecksClickedNode)
+                clicked.IsChecked = true;
+            else
+                unrelated.Text = "Updated elsewhere";
+        };
+        var checkedNodes = new List<(TreeNode Node, bool OldValue, bool NewValue)>();
+        fixture.Tree.NodeCheckedChanged += (_, args) => checkedNodes.Add((args.Node, args.OldValue, args.NewValue));
+        (double markerX, double markerY) = fixture.MarkerPoint(clicked);
+
+        Assert.That(fixture.Coordinator.PointerPressed(markerX, markerY), Is.True);
+        fixture.Coordinator.PointerReleased(markerX, markerY);
+
+        Assert.That(fixture.Tree.SelectedNode, Is.SameAs(clicked));
+        Assert.That(clicked.IsChecked, Is.True);
+        if (!appPrechecksClickedNode)
+            Assert.That(unrelated.Text, Is.EqualTo("Updated elsewhere"));
+        Assert.That(checkedNodes, Is.EqualTo(new[] { (clicked, false, true) }));
+    }
+
+    [Test]
+    public void TreeViewCheckboxSelectionCallbackCannotTransferPressToReplacementNode()
+    {
+        var clicked = new TreeNode("Clicked", "clicked");
+        var replacement = new TreeNode("Replacement", "replacement");
+        using var fixture = new TreeHarness(clicked);
+        fixture.Tree.CheckBoxes = true;
+        bool replaced = false;
+        fixture.Tree.SelectionChanged += (_, args) =>
+        {
+            if (replaced || !ReferenceEquals(args.NewNode, clicked)) return;
+            replaced = true;
+            fixture.Tree.RemoveNode(clicked);
+            fixture.Tree.AddNode(replacement);
+        };
+        int checkedEvents = 0;
+        fixture.Tree.NodeCheckedChanged += (_, _) => checkedEvents++;
+        (double markerX, double markerY) = fixture.MarkerPoint(clicked);
+
+        Assert.That(fixture.Coordinator.PointerPressed(markerX, markerY), Is.True);
+        fixture.Coordinator.PointerReleased(markerX, markerY);
+
+        Assert.That(replaced, Is.True);
+        Assert.That(fixture.Tree.Nodes, Does.Contain(replacement));
+        Assert.That(clicked.IsChecked, Is.False);
+        Assert.That(replacement.IsChecked, Is.False);
+        Assert.That(checkedEvents, Is.Zero);
+    }
+
+    [Test]
+    public void CollectionCheckReleaseUsesCurrentMarkerAfterPressedCleanupChangesLayout()
+    {
+        using var root = new UiRoot();
+        var list = new ListBox { CheckBoxes = true, SelectionMode = ListBoxSelectionMode.Single };
+        ListItem item = new("item");
+        list.AddItem(item);
+        SetCollectionTransform(list, 1.5, -66);
+        root.AddChild(list);
+        Button row = list.Row(item)!;
+        row.LocalStyle.Set(LayoutProperties.PaddingLeft, 0d);
+        bool watchPressedClear = false;
+        bool movedAfterPressCleanup = false;
+        using var coordinator = new ControlCoordinator(root, static () => { }, measureText: MeasureText,
+            classifiedChanged: (node, kind) =>
+            {
+                if (!watchPressedClear || movedAfterPressCleanup || !ReferenceEquals(node, row) ||
+                    kind != UiChangeKind.State || row.IsPressed)
+                    return;
+
+                movedAfterPressCleanup = true;
+                row.LocalStyle.Set(LayoutProperties.PaddingLeft, 32d);
+            });
+        coordinator.Update(Viewport);
+        LogicalBounds initialContent = coordinator.GetContentBounds(row);
+        double markerOffset = Math.Min(20, Math.Min(initialContent.Width, initialContent.Height)) / 2;
+        (double pointerX, double pointerY) = DisplayCollectionPoint(coordinator, row, markerOffset);
+        Assert.That(coordinator.TryGetDisplayPlacement(row, out LogicalBounds initialDisplay, out LogicalBounds initialClip), Is.True);
+        Assert.That(initialDisplay.Contains(pointerX, pointerY) && initialClip.Contains(pointerX, pointerY), Is.True);
+        int clicks = 0;
+        row.Click += (_, _) => clicks++;
+        int checkedEvents = 0;
+        list.ItemCheckedChanged += (_, _) => checkedEvents++;
+
+        Assert.That(coordinator.PointerPressed(pointerX, pointerY), Is.True);
+        watchPressedClear = true;
+        coordinator.PointerReleased(pointerX, pointerY);
+        coordinator.Update(Viewport);
+
+        Assert.That(movedAfterPressCleanup, Is.True);
+        Assert.That(coordinator.TryGetDisplayPlacement(row, out LogicalBounds releasedDisplay, out LogicalBounds releasedClip), Is.True);
+        Assert.That(releasedDisplay.Contains(pointerX, pointerY) && releasedClip.Contains(pointerX, pointerY), Is.True,
+            "The original point remains on the same row.");
+        (double currentMarkerX, double currentMarkerY) = DisplayCollectionPoint(coordinator, row, markerOffset);
+        Assert.That(Math.Abs(currentMarkerX - pointerX) + Math.Abs(currentMarkerY - pointerY), Is.GreaterThan(20),
+            "Pressed cleanup moves the displayed marker away before the check is committed.");
+        Assert.That(clicks, Is.EqualTo(1), "Marker movement does not cancel the row click.");
+        Assert.That(item.IsChecked, Is.False);
+        Assert.That(checkedEvents, Is.Zero);
     }
 
     [Test]
@@ -1496,30 +1783,12 @@ public sealed class CollectionInputTests
     [Test]
     public void TransformedCollectionCheckboxesUseDisplayedPointerForMarkerAndRelease()
     {
-        static void SetTransform(UiElement element, double scale, double translationX)
-        {
-            element.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
-            element.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(220));
-            element.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(84));
-            element.LocalStyle.Set(LayoutProperties.MarginLeft, 140d);
-            element.LocalStyle.Set(StyleProperties.Transform, new TransformList(
-                TransformOperation.Scale(scale),
-                TransformOperation.Translate(TransformLength.Pixels(translationX), TransformLength.Pixels(0))));
-        }
-
-        static (double X, double Y) DisplayPoint(ControlCoordinator coordinator, Button row, double sourceOffsetX)
-        {
-            LogicalBounds content = coordinator.GetContentBounds(row);
-            DisplayTransform transform = coordinator.GetDisplayTransform(row);
-            return transform.Map(content.X + sourceOffsetX, content.Y + content.Height / 2);
-        }
-
         using (var listRoot = new UiRoot())
         {
             ListBox list = new() { CheckBoxes = true };
             ListItem item = new("item");
             list.AddItem(item);
-            SetTransform(list, 1.5, -66);
+            SetCollectionTransform(list, 1.5, -66);
             listRoot.AddChild(list);
             using var coordinator = new ControlCoordinator(listRoot, static () => { }, measureText: MeasureText);
             coordinator.Update(Viewport);
@@ -1527,8 +1796,8 @@ public sealed class CollectionInputTests
             Assert.That(coordinator.TryGetDisplayPlacement(row, out LogicalBounds displayedRow, out LogicalBounds clip), Is.True);
             LogicalBounds rowContent = coordinator.GetContentBounds(row);
             double markerOffset = Math.Min(20, Math.Min(rowContent.Width, rowContent.Height)) / 2;
-            (double markerX, double markerY) = DisplayPoint(coordinator, row, markerOffset);
-            (double captionX, double captionY) = DisplayPoint(coordinator, row, 35);
+            (double markerX, double markerY) = DisplayCollectionPoint(coordinator, row, markerOffset);
+            (double captionX, double captionY) = DisplayCollectionPoint(coordinator, row, 35);
             double originalMarkerX = rowContent.X + markerOffset;
             int checkedChanges = 0;
             list.ItemCheckedChanged += (_, args) =>
@@ -1562,7 +1831,7 @@ public sealed class CollectionInputTests
         using var treeRoot = new UiRoot();
         TreeView tree = new() { CheckBoxes = true };
         tree.AddNode(rootNode);
-        SetTransform(tree, 1, -100);
+        SetCollectionTransform(tree, 1, -100);
         treeRoot.AddChild(tree);
         using var treeCoordinator = new ControlCoordinator(treeRoot, static () => { }, measureText: MeasureText);
         treeCoordinator.Update(Viewport);
@@ -1570,8 +1839,8 @@ public sealed class CollectionInputTests
         Assert.That(treeCoordinator.TryGetDisplayPlacement(caption, out _, out LogicalBounds treeClip), Is.True);
         LogicalBounds treeContent = treeCoordinator.GetContentBounds(caption);
         double treeMarkerOffset = Math.Min(20, Math.Min(treeContent.Width, treeContent.Height)) / 2;
-        (double treeMarkerX, double treeMarkerY) = DisplayPoint(treeCoordinator, caption, treeMarkerOffset);
-        (double treeCaptionX, double treeCaptionY) = DisplayPoint(treeCoordinator, caption, 35);
+        (double treeMarkerX, double treeMarkerY) = DisplayCollectionPoint(treeCoordinator, caption, treeMarkerOffset);
+        (double treeCaptionX, double treeCaptionY) = DisplayCollectionPoint(treeCoordinator, caption, 35);
         int treeCheckChanges = 0;
         tree.NodeCheckedChanged += (_, args) =>
         {

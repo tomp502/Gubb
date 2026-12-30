@@ -230,36 +230,11 @@ public partial class ListView
             double.IsFinite(marker.Height) && marker.Width >= 0 && marker.Height >= 0;
     }
 
-    private (IReadOnlyList<ListViewItem> EligibleItems, ListViewTypeAheadSnapshot Snapshot)? CaptureTypeAheadEligibility()
-    {
-        ControlCoordinator? root = _inputCoordinator;
-        if (root is null) return null;
-        ListViewItem[] items = Items.ToArray();
-        List<ListViewItem> eligible = [];
-        List<(UiElement Element, long Attachment, long Disable, long DragEligibility)> elements = [];
-        void CaptureAncestry(UiNode? node)
-        {
-            while (node is not null)
-            {
-                if (node is UiElement element)
-                    elements.Add((element, element.AttachmentVersion, element.DisableRevision, element.DragEligibilityRevision));
-                if (node.IsDisposed || node.IsDetaching) break;
-                node = node.Parent;
-            }
-        }
-        CaptureAncestry(this);
-        bool ownerEligible = root.IsTypeAheadOwnerEligible(this);
-        foreach (ListViewItem item in items)
-        {
-            ListViewRow? row = Row(item);
-            if (row is null) continue;
-            CaptureAncestry(row);
-            bool rowEligible = IsCurrentPrivateRow(row) && root.IsTypeAheadControlEligible(row);
-            if (ownerEligible && rowEligible) eligible.Add(item);
-        }
-        return (eligible, new ListViewTypeAheadSnapshot(elements.ToArray(), items,
-            items.Select(item => item.Cell(0)).ToArray()));
-    }
+    private bool IsCurrentInputItemEligible(ControlCoordinator root, ListViewItem item) =>
+        _rows.TryGetValue(item, out ListViewRow? row) && IsCurrentInputItemEligible(root, item, row);
+
+    private bool IsCurrentInputItemEligible(ControlCoordinator root, ListViewItem item, ListViewRow row) =>
+        IsCurrentPrivateRow(row) && ReferenceEquals(row.Item, item) && root.IsTypeAheadControlEligible(row);
 
     internal override bool ParticipatesInPendingInputProcessing => true;
     internal override void ApplyPendingInputFocus(ControlCoordinator root)

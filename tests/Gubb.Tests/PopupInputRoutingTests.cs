@@ -848,4 +848,52 @@ public sealed class PopupInputRoutingTests
         Assert.That(changes, Is.Empty);
     }
 
+    [Test]
+    public void ComboBoxValueChangeCancelsArrowPressAndFreshPressQueuesOnePopup()
+    {
+        using var root = new UiRoot();
+        var combo = new ComboBox(["Alpha", "Beta"], "Alpha");
+        combo.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        combo.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(180));
+        combo.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(36));
+        root.AddChild(combo);
+        using var coordinator = new ControlCoordinator(root, static () => { }, measureText: MeasureText);
+        coordinator.Update(Content);
+        coordinator.SetKeyboardFocus(true);
+        Assert.That(coordinator.SetKeyboardTarget(combo.Editor), Is.True);
+        Assert.That(coordinator.TryGetPopupOwnerPlacement(combo, out LogicalBounds expectedAnchor,
+            out LogicalBounds expectedClip), Is.True);
+        Assert.That(coordinator.TryGetDisplayPlacement(combo.Arrow, out LogicalBounds arrowBounds, out _), Is.True);
+        double x = arrowBounds.X + arrowBounds.Width / 2;
+        double y = arrowBounds.Y + arrowBounds.Height / 2;
+
+        Assert.That(coordinator.PointerPressed(x, y), Is.True);
+        Assert.That(combo.Arrow.IsPressed, Is.True);
+        combo.Text = "edited while pressed";
+        coordinator.PointerReleased(x, y);
+
+        Assert.That(combo.Arrow.IsPressed, Is.False);
+        Assert.That(coordinator.TakePopupOpenRequest(includePointer: true), Is.Null,
+            "A value change retires the old arrow receipt, so its release cannot open a popup.");
+
+        Assert.That(coordinator.PointerPressed(x, y), Is.True);
+        coordinator.PointerReleased(x + 200, y + 100);
+        Assert.That(coordinator.TakePopupOpenRequest(includePointer: true), Is.Null,
+            "A release outside the arrow cannot open a popup.");
+
+        Assert.That(coordinator.PointerPressed(x, y), Is.True);
+        coordinator.PointerReleased(x, y);
+
+        PopupOpenRequest? request = coordinator.TakePopupOpenRequest(includePointer: true);
+        Assert.That(request, Is.Not.Null);
+        Assert.That(coordinator.TakePopupOpenRequest(includePointer: true), Is.Null);
+        Assert.That(request!.Owner, Is.SameAs(combo));
+        Assert.That(request.FocusTarget, Is.SameAs(combo.Editor));
+        Assert.That(request.Invocation, Is.EqualTo(PopupInvocation.Pointer));
+        Assert.That(request.AnchorBounds, Is.EqualTo(expectedAnchor));
+        Assert.That(request.AnchorClip, Is.EqualTo(expectedClip));
+        Assert.That(coordinator.IsPopupRequestCurrent(request), Is.True);
+        request.Dispose();
+    }
+
 }

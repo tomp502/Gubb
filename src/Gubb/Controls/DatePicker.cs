@@ -277,9 +277,6 @@ public partial class DatePicker : UiElement
         return BeginPointerPress(admission, start.FocusRevision, start.InteractionGeneration);
     }
 
-    internal override object? CaptureOwnedButtonReleaseState(Button button, long identity, object receipt) =>
-        receipt is PointerPress press && press.InteractionGeneration == identity && ReferenceEquals(press.Part, button) &&
-        IsOwnedButtonPressCurrent(button, identity, press) ? press : null;
 
     internal override bool IsOwnedButtonPressCurrent(Button button, long identity, object receipt) =>
         receipt is PointerPress press && press.InteractionGeneration == identity && ReferenceEquals(press.Part, button) &&
@@ -336,7 +333,6 @@ public partial class DatePicker : UiElement
     internal PopupOpenRequest? PreparePointerOpenRequest(PointerPress press, ControlCoordinator coordinator,
         LogicalBounds bounds, LogicalBounds clip, long focusRevision)
     {
-        if (!IsCurrentPointerPress(press)) return null;
         PopupOpenRequest request = new(this, _button!, coordinator, PopupInvocation.Pointer, bounds, clip, focusRevision);
         bool transferred = false;
         try
@@ -360,10 +356,15 @@ public partial class DatePicker : UiElement
     }
 
     internal override PopupOpenRequest? PrepareOwnedButtonPopupOpen(Button button, long identity, object receipt,
-        ControlCoordinator coordinator, LogicalBounds anchorBounds, LogicalBounds anchorClip, long focusRevision) =>
-        receipt is PointerPress press && press.InteractionGeneration == identity && ReferenceEquals(press.Part, button) &&
-        ReferenceEquals(press.Coordinator, coordinator) && IsOwnedButtonPressCurrent(button, identity, press)
-            ? PreparePointerOpenRequest(press, coordinator, anchorBounds, anchorClip, focusRevision) : null;
+        ControlCoordinator coordinator, long focusRevision)
+    {
+        if (receipt is not PointerPress press || press.InteractionGeneration != identity ||
+            !ReferenceEquals(press.Part, button) || !ReferenceEquals(press.Coordinator, coordinator)) return null;
+        if (!IsOwnedButtonPressCurrent(button, identity, press) ||
+            !coordinator.TryGetPopupOwnerPlacement(this, out LogicalBounds anchorBounds, out LogicalBounds anchorClip)) return null;
+
+        return PreparePointerOpenRequest(press, coordinator, anchorBounds, anchorClip, focusRevision);
+    }
 
     internal bool CanReleasePointerPart(PointerPress press) => ReferenceEquals(press.Owner, this) &&
         !press.Part.IsDisposed && ReferenceEquals(press.Part, _button) && press.Part.AttachmentVersion == press.PartAttachment &&

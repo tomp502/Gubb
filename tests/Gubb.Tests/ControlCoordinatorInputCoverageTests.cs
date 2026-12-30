@@ -1851,6 +1851,81 @@ public sealed class NumericRepeatInputCoverageTests
     }
 
     [Test]
+    public void SpinnerReleaseRefreshKeepsANewPressOnTheSameButton()
+    {
+        using var root = new UiRoot();
+        var numeric = Numeric();
+        root.AddChild(numeric);
+
+        var viewport = new ScrollViewport();
+        viewport.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        viewport.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(40));
+        var content = new UiElement();
+        content.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        var spacer = new UiElement();
+        spacer.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        spacer.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(120));
+        content.AddChild(spacer);
+        viewport.AddChild(content);
+        root.AddChild(viewport);
+
+        Button increment = (Button)numeric.Children[1];
+        bool scrollOnRelease = false;
+        using var coordinator = new ControlCoordinator(root, static () => { },
+            measureText: static (text, family, size, wrap, weight, identity, _, _) => new TextContentMetrics(8, 8, 12),
+            classifiedChanged: (node, kind) =>
+            {
+                if (!scrollOnRelease || !ReferenceEquals(node, increment)) return;
+                if (kind != UiChangeKind.State || increment.IsPressed) return;
+
+                scrollOnRelease = false;
+                viewport.ScrollTo(10);
+            });
+        coordinator.Update(new LogicalBounds(0, 0, 220, 100));
+        coordinator.SetKeyboardFocus(true);
+        Assert.That(coordinator.SetKeyboardTarget(numeric.Editor), Is.True);
+
+        Assert.That(coordinator.TryGetDisplayPlacement(increment, out LogicalBounds placement, out _), Is.True);
+        double pressX = placement.X + placement.Width / 2;
+        double pressY = placement.Y + placement.Height / 2;
+        int scrollChanges = 0;
+        viewport.ScrollChanged += (_, args) =>
+        {
+            scrollChanges++;
+            Assert.That(args.Current.OffsetY, Is.EqualTo(10));
+            Assert.That(increment.IsPressed, Is.False,
+                "The old spinner press has been cleared before the refresh callback starts its successor.");
+            Assert.That(coordinator.HasInputOwner, Is.False,
+                "The scroll callback runs after the old input owner has retired.");
+            Assert.That(coordinator.PointerPressed(pressX, pressY), Is.True);
+        };
+
+        var changes = new List<(decimal OldValue, decimal NewValue)>();
+        numeric.ValueChanged += (_, args) => changes.Add((args.OldValue, args.NewValue));
+
+        Assert.That(coordinator.PointerPressed(pressX, pressY), Is.True);
+        Assert.That(increment.IsPressed, Is.True);
+
+        // Refresh during release lets a committed scroll handler press the same spinner again.
+        scrollOnRelease = true;
+        coordinator.PointerReleased(pressX, pressY);
+
+        Assert.That(scrollChanges, Is.EqualTo(1));
+        Assert.That(numeric.Value, Is.Zero, "The retiring press cannot dispatch after the callback starts its successor.");
+        Assert.That(changes, Is.Empty);
+        Assert.That(increment.IsPressed, Is.True);
+        Assert.That(coordinator.HasInputOwner, Is.True);
+
+        coordinator.PointerReleased(pressX, pressY);
+
+        Assert.That(numeric.Value, Is.EqualTo(numeric.Increment),
+            "Releasing the successor on the same spinner dispatches exactly once.");
+        Assert.That(changes, Is.EqualTo(new[] { (0m, numeric.Increment) }));
+        Assert.That(increment.IsPressed, Is.False);
+        Assert.That(coordinator.HasInputOwner, Is.False);
+    }
+
+    [Test]
     public void RepeatTickUsesValidDraftInsteadOfThePreviouslyCommittedValue()
     {
         var root = new UiRoot();
@@ -2306,6 +2381,105 @@ public sealed class NumericRepeatInputCoverageTests
 [TestFixture]
 public sealed class DomainUpDownInputCoverageTests
 {
+    [Test]
+    public void SpinnerReleaseOutsideDoesNotClickAndReturningInsideCanClick()
+    {
+        var root = new UiRoot();
+        var domain = new DomainUpDown(["one", "two", "three"], selectedIndex: 0);
+        domain.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(220));
+        domain.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(32));
+        root.AddChild(domain);
+        using var coordinator = CreateCoordinator(root, 220, 80);
+        Button next = (Button)domain.Children[2];
+        Assert.That(coordinator.TryGetDisplayPlacement(next, out LogicalBounds bounds, out _), Is.True);
+        double x = bounds.X + bounds.Width / 2;
+        double y = bounds.Y + bounds.Height / 2;
+
+        Assert.That(coordinator.PointerPressed(x, y), Is.True);
+        coordinator.PointerReleased(bounds.Right + 20, y);
+
+        Assert.That(domain.SelectedIndex, Is.Zero, "A release outside the spinner does not advance the selection.");
+        Assert.That(coordinator.HasInputOwner, Is.False);
+
+        Assert.That(coordinator.PointerPressed(x, y), Is.True);
+        coordinator.PointerMoved(bounds.Right + 20, y);
+        coordinator.PointerMoved(x, y);
+        coordinator.PointerReleased(x, y);
+
+        Assert.That(domain.SelectedIndex, Is.EqualTo(1), "Moving out and back before release is one valid click.");
+        Assert.That(domain.SelectedItem, Is.EqualTo("two"));
+        Assert.That(coordinator.HasInputOwner, Is.False);
+    }
+
+    [Test]
+    public void SpinnerSelectionCallbackCanStartANewPressOnTheSameButton()
+    {
+        var root = new UiRoot();
+        var domain = new DomainUpDown(["one", "two", "three"]);
+        domain.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(220));
+        domain.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(32));
+        root.AddChild(domain);
+        using var coordinator = CreateCoordinator(root, 220, 80);
+        Button next = (Button)domain.Children[2];
+        Assert.That(coordinator.TryGetDisplayPlacement(next, out LogicalBounds bounds, out _), Is.True);
+        double x = bounds.X + bounds.Width / 2;
+        double y = bounds.Y + bounds.Height / 2;
+        bool successorStarted = false;
+        domain.SelectionChanged += (_, _) =>
+        {
+            if (successorStarted) return;
+            successorStarted = true;
+            Assert.That(coordinator.PointerPressed(x, y), Is.True);
+        };
+
+        Assert.That(coordinator.PointerPressed(x, y), Is.True);
+        coordinator.PointerReleased(x, y);
+
+        Assert.That(successorStarted, Is.True);
+        Assert.That(domain.SelectedIndex, Is.EqualTo(0));
+        Assert.That(coordinator.HasInputOwner, Is.True,
+            "Cleanup for the completed press must not retire the new press started by its selection callback.");
+
+        coordinator.PointerReleased(x, y);
+
+        Assert.That(domain.SelectedIndex, Is.EqualTo(1));
+        Assert.That(coordinator.HasInputOwner, Is.False);
+    }
+
+    [Test]
+    public void ThrowingSpinnerClickHandlerStillAllowsANewPress()
+    {
+        var root = new UiRoot();
+        var domain = new DomainUpDown(["one", "two", "three"]);
+        domain.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(220));
+        domain.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(32));
+        root.AddChild(domain);
+        using var coordinator = CreateCoordinator(root, 220, 80);
+        Button next = (Button)domain.Children[2];
+        Assert.That(coordinator.TryGetDisplayPlacement(next, out LogicalBounds bounds, out _), Is.True);
+        double x = bounds.X + bounds.Width / 2;
+        double y = bounds.Y + bounds.Height / 2;
+        bool throwOnce = true;
+        next.Click += (_, _) =>
+        {
+            if (!throwOnce) return;
+            throwOnce = false;
+            throw new InvalidOperationException("spinner callback failed");
+        };
+
+        Assert.That(coordinator.PointerPressed(x, y), Is.True);
+        Assert.That(() => coordinator.PointerReleased(x, y),
+            Throws.InvalidOperationException.With.Message.EqualTo("spinner callback failed"));
+        Assert.That(domain.SelectedIndex, Is.EqualTo(0), "The owner's earlier click handler still applies once.");
+        Assert.That(coordinator.HasInputOwner, Is.False);
+
+        Assert.That(coordinator.PointerPressed(x, y), Is.True);
+        coordinator.PointerReleased(x, y);
+
+        Assert.That(domain.SelectedIndex, Is.EqualTo(1));
+        Assert.That(coordinator.HasInputOwner, Is.False);
+    }
+
     [Test]
     public void NewHigherOverlappingSiblingCancelsHeldSpinnerReleaseAndNextCleanPressWorks()
     {

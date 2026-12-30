@@ -281,10 +281,8 @@ public class UiElement : UiNode
     internal virtual void NotifyFocusTargetChanged(Control? target, bool replace) { }
     internal virtual void NotifyFocusTargetCommitted(Control? target) { }
     internal virtual object? BeginOwnedButtonPress(Button button, long identity, OwnedButtonPressStart start) => null;
-    internal virtual object? CaptureOwnedButtonReleaseState(Button button, long identity, object receipt) => null;
-    internal virtual object? CaptureOwnedButtonInputEligibility(Button button, long identity, object releaseSnapshot) => null;
     internal virtual PopupOpenRequest? PrepareOwnedButtonPopupOpen(Button button, long identity, object receipt,
-        ControlCoordinator coordinator, LogicalBounds anchorBounds, LogicalBounds anchorClip, long focusRevision) => null;
+        ControlCoordinator coordinator, long focusRevision) => null;
     internal virtual bool ReleaseOwnedButtonBeforePathCleanup(Button button, long identity, object receipt,
         ControlCoordinator root, ControlCoordinator.OwnedControlInputRetirement retirement) => false;
     internal virtual bool IsOwnedButtonPressCurrent(Button button, long identity, object receipt) => true;
@@ -296,11 +294,10 @@ public class UiElement : UiNode
         long previousRevision, long nextRevision) => true;
     internal virtual void NotifyOwnedButtonPressStarted(Button button, long identity, object receipt) { }
     internal virtual void ClearOwnedButtonPress(Button button, long identity, object receipt) { }
-    internal virtual void CompleteOwnedButtonPress(ControlCoordinator root, Button button, long identity,
-        object releaseSnapshot, object? releaseEligibility, bool activate, Func<bool> activationCurrent,
-        ControlCoordinator.InputOwner owner, long attachment, long focusRevision, long retiredInput,
-        long retiredInteraction, ControlCoordinator.DisableRevisionStamp? disableStamp,
-        double? releaseX, double? releaseY, bool checkMarkerReleased) { }
+    internal virtual void ActivateOwnedButton(ControlCoordinator root, object receipt,
+        ControlCoordinator.OwnedControlInputRetirement retirement,
+        ControlCoordinator.DisableRevisionStamp? disableStamp,
+        double? releaseX, double? releaseY) { }
     internal virtual bool TryCompleteOwnedButtonInputPress(ControlCoordinator root, Button button, long identity,
         object receipt, double? x, double? y) => false;
     internal virtual bool TryCancelOwnedButtonInputPress(ControlCoordinator root, Button button, long identity,
@@ -323,8 +320,6 @@ public class UiElement : UiNode
         long attachment, object ownerAdmission) { }
     internal virtual bool NeedsTabTraversalTargetPreparation(Control candidate) => false;
     internal virtual Control? PrepareTabTraversalTarget(ControlCoordinator root) => null;
-    internal virtual bool IsOwnedButtonCheckMarkerHit(Button button, long identity, object receipt,
-        ControlCoordinator coordinator, double x, double y) => false;
     internal virtual void EndOwnedButtonPress(Button button, long identity, object receipt) { }
     internal virtual bool TryChooseFocusPart(Control? current,
         Func<Control, Func<bool>, bool> choose)

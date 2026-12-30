@@ -259,8 +259,6 @@ public partial class ListView : UiElement
     private FocusIntentKind _focusIntentKind;
     private string _typeAheadPrefix = string.Empty;
     private long _typeAheadAt;
-    private long _typeAheadAttachment;
-    private ListViewTypeAheadSnapshot? _typeAheadSnapshot;
 
     /// <summary>Creates a list view with the supplied columns and their initial widths.</summary>
     /// <param name="columns">At least one non-null column definition.</param>
@@ -606,7 +604,6 @@ public partial class ListView : UiElement
         long insertionAttachment = AttachmentVersion; long insertionLifecycle = _lifecycleGeneration;
         long selectionSerial = _selectionCommitSerial;
         var row = new ListViewRow(this, item, header: false); row.AddClass("listview-item"); row.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block); row.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Percentage(100)); row.LocalStyle.Set(LayoutProperties.MinWidth, LayoutLength.Pixels(0)); row.IsTabStop = false; row.IsEnabled = IsEnabled;
-        ResetTypeAhead();
         _items.Insert(index, item); item.RawListView = this; _rows.Add(item, row); ++_tabCandidateRevision; long revision = ++_revision;
         long stagedFocusGeneration = transferFocus
             ? StageFocusIntent(item, FocusIntentKind.Structural, focusGuard, retiredRow: null)
@@ -646,7 +643,6 @@ public partial class ListView : UiElement
         bool shouldRequestFocus = focusedRemoved || pendingRemoved && pendingStructural;
         long mutationAttachment = focusGuard.AttachmentVersion;
         long mutationLifecycle = focusGuard.LifecycleGeneration;
-        ResetTypeAhead();
         ++_revision; ++_tabCandidateRevision; _items.RemoveAt(index); ListViewRow row = _rows[item]; _rows.Remove(item); item.RawListView = null;
         ListViewItem[] nextItems = _selectedItems.Where(candidate => !ReferenceEquals(candidate, item)).ToArray();
         if (selected && _selectionMode == ListViewSelectionMode.Single && pendingFallback is not null) nextItems = [pendingFallback];
@@ -764,35 +760,33 @@ public partial class ListView : UiElement
     {
         _typeAheadPrefix = string.Empty;
         _typeAheadAt = 0;
-        _typeAheadAttachment = 0;
-        _typeAheadSnapshot = null;
     }
 
     internal void TypeAhead(string text)
     {
         VerifyOwnerThread();
         if (!TypeAheadText.IsValidInput(text)) { ResetTypeAhead(); return; }
-        long modelRevision = _revision, attachment = AttachmentVersion; ListViewSelectionMode mode = _selectionMode; ListViewItem? anchor = _selectionAnchor;
-        if (CaptureTypeAheadEligibility() is not { } eligibility || IsDisposed || _revision != modelRevision || AttachmentVersion != attachment ||
-            _selectionMode != mode || !ReferenceEquals(_selectionAnchor, anchor)) { ResetTypeAhead(); return; }
+        if (_inputCoordinator is not { } root || !root.IsTypeAheadOwnerEligible(this))
+        {
+            ResetTypeAhead();
+            return;
+        }
 
         long now = Stopwatch.GetTimestamp();
         if (_typeAheadAt != 0 && (double)(now - _typeAheadAt) / Stopwatch.Frequency >= 1d) ResetTypeAhead();
-        if (_typeAheadAttachment != AttachmentVersion || _typeAheadSnapshot is not { } previous || !previous.Matches(eligibility.Snapshot)) ResetTypeAhead();
 
         string candidate = TypeAheadText.NextPrefix(_typeAheadPrefix, text, continuing: true);
         _typeAheadPrefix = candidate;
         _typeAheadAt = now;
-        _typeAheadAttachment = AttachmentVersion;
-        _typeAheadSnapshot = eligibility.Snapshot;
 
         int start = _selectedItem is null ? -1 : IndexOf(_items, _selectedItem);
         for (int step = 1; step <= _items.Count; step++)
         {
             ListViewItem item = _items[(start + step + _items.Count) % _items.Count];
-            if (!eligibility.EligibleItems.Contains(item, ReferenceEqualityComparer.Instance) ||
-                !item.Cell(0).StartsWith(candidate, StringComparison.OrdinalIgnoreCase)) continue;
-            CommitSelection([item], requestFocus: true, focusTarget: item, anchorAfterChange: item, setAnchor: true);
+            if (!item.Cell(0).StartsWith(candidate, StringComparison.OrdinalIgnoreCase)) continue;
+            if (!IsCurrentInputItemEligible(root, item)) continue;
+            CommitPreparedSelection([item], CaptureFocusGuard(), requestFocus: true,
+                focusTarget: item, anchorAfterChange: item, setAnchor: true);
             return;
         }
     }
@@ -803,47 +797,43 @@ public partial class ListView : UiElement
         ResetTypeAhead();
         if (layout is null || !layout.TryGetDisplayBounds(_viewport, out LayoutBox viewportBox)) return;
 
-        ListViewItem[] originalItems = _items.ToArray(); long modelRevision = _revision, attachment = AttachmentVersion;
-        ListViewSelectionMode mode = _selectionMode; ListViewItem? selectionAnchor = _selectionAnchor;
+        ControlCoordinator? root = _inputCoordinator;
+        if (root is null || !root.IsTypeAheadOwnerEligible(this)) return;
+
+        IReadOnlyList<ListViewItem> originalItems = _items;
         ListViewItem? logicalFocus = LogicalFocusedItem();
         ListViewItem? selectedItem = _selectedItem;
-        if (!double.IsFinite(viewportBox.ContentBox.Height) || viewportBox.ContentBox.Height <= 0 ||
-            CaptureTypeAheadEligibility() is not { } eligibility || IsDisposed || _revision != modelRevision || AttachmentVersion != attachment ||
-            _selectionMode != mode || !ReferenceEquals(_selectionAnchor, selectionAnchor)) return;
+        if (!double.IsFinite(viewportBox.ContentBox.Height) || viewportBox.ContentBox.Height <= 0) return;
 
-        HashSet<ListViewItem> eligibleIdentities = new(eligibility.EligibleItems, ReferenceEqualityComparer.Instance);
-        var rows = new List<(ListViewItem Item, int Index, double CentreY)>();
-        for (int index = 0; index < originalItems.Length; index++)
+        var rows = new List<(ListViewItem Item, double CentreY)>();
+        for (int index = 0; index < originalItems.Count; index++)
         {
             ListViewItem item = originalItems[index];
-            if (!eligibleIdentities.Contains(item) || Row(item) is not { } row || !IsCurrentPrivateRow(row) ||
+            if (!_rows.TryGetValue(item, out ListViewRow? row) || !IsCurrentInputItemEligible(root, item, row) ||
                 !layout.TryGetDisplayBounds(row, out LayoutBox rowBox)) continue;
             LogicalBounds border = rowBox.BorderBox;
             double centreY = border.Y + border.Height / 2;
             if (!double.IsFinite(border.Y) || !double.IsFinite(border.Height) || border.Height <= 0 || !double.IsFinite(centreY)) continue;
-            rows.Add((item, index, centreY));
+            rows.Add((item, centreY));
         }
         if (rows.Count == 0) return;
 
-        bool focusedIdentityCurrent = logicalFocus is not null && eligibleIdentities.Contains(logicalFocus) &&
-            Array.Exists(originalItems, item => ReferenceEquals(item, logicalFocus));
-        bool selectedIdentityCurrent = selectedItem is not null && eligibleIdentities.Contains(selectedItem) &&
-            Array.Exists(originalItems, item => ReferenceEquals(item, selectedItem));
+        bool focusedIdentityCurrent = logicalFocus is not null && IsCurrentInputItemEligible(root, logicalFocus);
+        bool selectedIdentityCurrent = selectedItem is not null && IsCurrentInputItemEligible(root, selectedItem);
         ListViewItem? anchorIdentity = focusedIdentityCurrent ? logicalFocus : selectedIdentityCurrent ? selectedItem :
-            originalItems.FirstOrDefault(eligibleIdentities.Contains);
+            originalItems.FirstOrDefault(item => IsCurrentInputItemEligible(root, item));
         int anchorPosition = rows.FindIndex(row => ReferenceEquals(row.Item, anchorIdentity));
         if (anchorPosition < 0) return;
         var anchor = rows[anchorPosition];
         double targetY = anchor.CentreY + (forward ? viewportBox.ContentBox.Height : -viewportBox.ContentBox.Height);
         if (!double.IsFinite(targetY)) return;
 
-        (ListViewItem Item, int Index, double CentreY)? destination = null;
+        (ListViewItem Item, double CentreY)? destination = null;
         double closestDistance = double.PositiveInfinity;
-        IEnumerable<(ListViewItem Item, int Index, double CentreY)> candidates = forward
-            ? rows.Where(row => row.Index > anchor.Index)
-            : rows.Where(row => row.Index < anchor.Index).Reverse();
-        foreach (var candidate in candidates)
+        for (int index = forward ? anchorPosition + 1 : anchorPosition - 1;
+             index >= 0 && index < rows.Count; index += forward ? 1 : -1)
         {
+            var candidate = rows[index];
             double distance = Math.Abs(candidate.CentreY - targetY);
             if (!double.IsFinite(distance) || distance >= closestDistance) continue;
             destination = candidate;
@@ -1248,7 +1238,6 @@ public partial class ListView : UiElement
     }
     internal void OnCellTextChanged(ListViewItem item)
     {
-        ResetTypeAhead();
         if (!ReferenceEquals(item.RawListView, this) || !_rows.TryGetValue(item, out ListViewRow? row)) return;
         ++_revision;
         if (!row.IsDisposed && IsCurrentPrivateRow(row)) { row.SetCells(item.CopyCells()); row.InvalidateCells(); }
@@ -1259,10 +1248,14 @@ public partial class ListView : UiElement
     {
         VerifyOwnerThread();
         if (_selectionMode != ListViewSelectionMode.Extended) return;
-        long revision = _revision, attachment = AttachmentVersion; ListViewSelectionMode mode = _selectionMode; ListViewItem? anchor = _selectionAnchor;
-        if (CaptureTypeAheadEligibility() is not { } eligibility || IsDisposed || _revision != revision || AttachmentVersion != attachment ||
-            _selectionMode != mode || !ReferenceEquals(_selectionAnchor, anchor)) return;
-        CommitSelection(eligibility.EligibleItems, false);
+        if (_inputCoordinator is not { } root || !root.IsTypeAheadOwnerEligible(this)) return;
+
+        List<ListViewItem> eligible = [];
+        foreach (ListViewItem item in _items)
+            if (_rows.TryGetValue(item, out ListViewRow? row) && IsCurrentInputItemEligible(root, item, row))
+                eligible.Add(item);
+
+        CommitPreparedSelection(eligible.ToArray(), default, requestFocus: false);
     }
     internal void ToggleFocusedSelection()
     {
@@ -1536,22 +1529,6 @@ public partial class ListView : UiElement
     private enum FocusIntentKind { Selection, Structural }
     private readonly record struct SelectionFocusAuthority(long Revision, long SelectionSerial, ListViewSelectionMode Mode,
         ListViewItem? Anchor, ListViewItem[] SelectedItems, long Attachment, long Lifecycle);
-}
-
-internal sealed class ListViewTypeAheadSnapshot((UiElement Element, long Attachment, long Disable, long DragEligibility)[] elements, ListViewItem[] items, string[] labels)
-{
-    private readonly (UiElement Element, long Attachment, long Disable, long DragEligibility)[] _elements = elements;
-    private readonly ListViewItem[] _items = items;
-    private readonly string[] _labels = labels;
-    internal bool Matches(ListViewTypeAheadSnapshot? other)
-    {
-        if (other is null || _elements.Length != other._elements.Length || _items.Length != other._items.Length || _labels.Length != other._labels.Length) return false;
-        for (int i = 0; i < _elements.Length; i++)
-            if (!ReferenceEquals(_elements[i].Element, other._elements[i].Element) || _elements[i].Attachment != other._elements[i].Attachment ||
-                _elements[i].Disable != other._elements[i].Disable || _elements[i].DragEligibility != other._elements[i].DragEligibility) return false;
-        for (int i = 0; i < _items.Length; i++) if (!ReferenceEquals(_items[i], other._items[i]) || !string.Equals(_labels[i], other._labels[i], StringComparison.Ordinal)) return false;
-        return true;
-    }
 }
 
 internal sealed class ListViewColumnWidths

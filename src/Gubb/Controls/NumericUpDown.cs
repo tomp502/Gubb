@@ -22,7 +22,6 @@ internal sealed class NumericRepeatPress(ControlCoordinator coordinator, Numeric
     internal bool KeyboardFocused { get; } = keyboardFocused;
     internal bool AttemptStarted { get; private set; }
     internal bool InitialWakeArmed { get; private set; }
-    internal bool CancelledForPress { get; private set; }
     internal bool Retired { get; private set; }
     internal int DelayMilliseconds => Owner.NumericRepeatDelayMilliseconds(this);
 
@@ -33,7 +32,6 @@ internal sealed class NumericRepeatPress(ControlCoordinator coordinator, Numeric
         InitialWakeArmed = true;
         return true;
     }
-    internal void CancelForPress() => CancelledForPress = true;
     internal void Retire() => Retired = true;
     internal void RetireFromOwner()
     {
@@ -411,11 +409,6 @@ public class NumericUpDown : UiElement
             NotifyNumericRepeatChanged(press, schedule: true);
     }
 
-    internal override object? CaptureOwnedButtonReleaseState(Button button, long identity, object receipt) =>
-        receipt is NumericRepeatPress press && press.InteractionGeneration == identity && ReferenceEquals(press.Spinner, button) &&
-        (ReferenceEquals(_numericRepeatPress, press) || ReferenceEquals(_retiredNumericRepeatPress, press))
-            ? press : null;
-
     internal override bool IsOwnedButtonPressCurrent(Button button, long identity, object receipt) =>
         receipt is NumericRepeatPress press && press.InteractionGeneration == identity && ReferenceEquals(press.Spinner, button) &&
         IsCurrentRepeatCapture(press);
@@ -427,7 +420,6 @@ public class NumericUpDown : UiElement
         if (!press.Coordinator.IsOwnedPointerPressHit(press.Spinner, press.InteractionGeneration,
                 press.SpinnerAttachment, x, y))
         {
-            press.CancelForPress();
             RetireNumericRepeatPress(press);
         }
         return false;
@@ -452,7 +444,6 @@ public class NumericUpDown : UiElement
             {
                 if (!press.Retired)
                 {
-                    press.CancelForPress();
                     RetireNumericRepeatPress(press);
                 }
             }
@@ -460,21 +451,25 @@ public class NumericUpDown : UiElement
         }
     }
 
-    internal override void CompleteOwnedButtonPress(ControlCoordinator root, Button button, long identity,
-        object releaseSnapshot, object? releaseEligibility, bool activate, Func<bool> activationCurrent,
-        ControlCoordinator.InputOwner owner, long attachment, long focusRevision, long retiredInput,
-        long retiredInteraction, ControlCoordinator.DisableRevisionStamp? disableStamp,
-        double? releaseX, double? releaseY, bool checkMarkerReleased)
+    internal override void ActivateOwnedButton(ControlCoordinator root, object receipt,
+        ControlCoordinator.OwnedControlInputRetirement retirement,
+        ControlCoordinator.DisableRevisionStamp? disableStamp,
+        double? releaseX, double? releaseY)
     {
-        if (releaseSnapshot is not NumericRepeatPress press || press.InteractionGeneration != identity || !ReferenceEquals(press.Spinner, button) ||
-            !ReferenceEquals(_numericRepeatPress, press) && !ReferenceEquals(_retiredNumericRepeatPress, press)) return;
-        bool dispatch = ReferenceEquals(_numericRepeatPress, press) && activate && !press.AttemptStarted && !press.CancelledForPress &&
-            IsCurrentRepeatCapture(press) && activationCurrent() && releaseX is double x && releaseY is double y &&
-            root.IsOwnedButtonReleaseHitCurrent(button, x, y, owner, attachment, retiredInteraction, retiredInput,
-                focusRevision, disableStamp) && IsCurrentRepeatCapture(press) && activationCurrent();
+        if (receipt is not NumericRepeatPress press ||
+            !ReferenceEquals(press.Spinner, retirement.Target)) return;
+        Button button = press.Spinner;
+        bool dispatch = !press.AttemptStarted;
+        if (dispatch)
+        {
+            if (releaseX is not double x || releaseY is not double y) dispatch = false;
+            else dispatch = root.IsOwnedButtonReleaseHitCurrent(retirement, x, y, disableStamp) &&
+                IsCurrentRepeatCapture(press);
+        }
         RetireNumericRepeatPress(press);
-        if (ReferenceEquals(_activeInputCapture?.Part, button)) _activeInputCapture = null;
-        if (dispatch) button.DispatchClick();
+        bool samePressRetired = ReferenceEquals(_retiredNumericRepeatPress, press);
+        ConsumeRetiredNumericRepeatPress(press);
+        if (dispatch && samePressRetired) button.DispatchClick();
     }
     internal override bool TryGetOwnedPartInputEnabled(Control part, ControlCoordinator root, out bool enabled)
     {

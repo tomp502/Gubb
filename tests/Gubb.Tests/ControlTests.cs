@@ -44,6 +44,7 @@ public sealed class ControlTests
             return true;
         }, _ => order.Add("old Execute"));
         button.CommandParameter = "before";
+        button.OwnerClick += (_, _) => order.Add("OwnerClick");
         button.Click += (_, _) =>
         {
             order.Add("Click");
@@ -53,7 +54,7 @@ public sealed class ControlTests
 
         button.DispatchClick();
 
-        Assert.That(order, Is.EqualTo(new[] { "Click", "CanExecute:current", "Execute:current" }));
+        Assert.That(order, Is.EqualTo(new[] { "OwnerClick", "Click", "CanExecute:current", "Execute:current" }));
     }
 
     [Test]
