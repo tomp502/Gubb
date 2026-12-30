@@ -18,6 +18,8 @@ internal sealed class TestDrawingRecorder : IControlDrawingContext
     public void DrawImage(DecodedRasterImage source, LogicalBounds bounds) { }
     public void DrawRoundedBox(LogicalBounds bounds, double radius, RgbaColor? background, double borderWidth,
         RgbColor? borderColour, RgbColor? bottomBorderColour) { }
+    public void DrawPath(IRasterPath path, double offsetX, double offsetY, DrawingTransform? transform = null) =>
+        throw new NotSupportedException("This project test recorder does not accept custom polyline drawing.");
     public void DrawText(string text, string? fontFamily, double fontSize, RgbaColor foreground, LogicalBounds bounds,
         object? fontFamilyRequestIdentity = null, TextAlignment alignment = TextAlignment.Left,
         FontWeight fontWeight = default, bool verticalCenter = false, TextSpacing spacing = default) => Texts.Add((text, bounds));

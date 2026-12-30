@@ -4,11 +4,18 @@ using Gubb.Styling;
 
 namespace Gubb.Drawing;
 
+internal interface IRasterPath
+{
+    void Rasterize(double originX, double originY, double scale, LogicalBounds pixelClip,
+        Action<DecodedRasterImage, int, int> draw, DrawingTransform? transform = null);
+}
+
 internal interface IControlDrawingContext
 {
     bool SupportsRasterImages => false;
     bool SupportsAntialiasedRoundedBoxes => false;
     double? PixelScale => null;
+    double GetPreparedTextMaskRasterScale(double requestedScale) => requestedScale;
     LogicalBounds AlignToPixels(LogicalBounds bounds) => bounds;
     LogicalBounds GetVisiblePixelBounds(LogicalBounds bounds) => AlignToPixels(bounds);
     IDisposable BeginControl(LogicalBounds bounds);
@@ -50,6 +57,7 @@ internal interface IControlDrawingContext
     void DrawRoundedBox(LogicalBounds bounds, double radius, RgbaColor? background, double borderWidth,
         RgbColor? borderColour, RgbColor? bottomBorderColour) =>
         throw new NotSupportedException("This drawing context does not support rounded box decorations.");
+    void DrawPath(IRasterPath path, double offsetX, double offsetY, DrawingTransform? transform = null);
     void DrawText(string text, string? fontFamily, double fontSize, RgbaColor foreground, LogicalBounds bounds,
         object? fontFamilyRequestIdentity = null, TextAlignment alignment = TextAlignment.Left, FontWeight fontWeight = default,
         bool verticalCenter = false, TextSpacing spacing = default);
@@ -59,6 +67,9 @@ internal interface IControlDrawingContext
         DrawText(text, fontFamily, fontSize, foreground, bounds, fontFamilyRequestIdentity, alignment, fontWeight, verticalCenter, spacing);
     void DrawPreparedText(PreparedTextLayout layout, RgbaColor foreground, LogicalBounds bounds,
         TextAlignment alignment = TextAlignment.Left);
+    DecodedRasterImage RenderPreparedTextMask(PreparedTextLayout layout, LogicalBounds bounds,
+        LogicalBounds visibleBounds, TextAlignment alignment, double rasterScale) =>
+        throw new NotSupportedException("This drawing context does not support transformed prepared text.");
     void DrawInlinePreparedText(PreparedTextLayout layout, IReadOnlyList<RgbaColor> palette,
         IReadOnlyList<bool> visibleOwners, LogicalBounds bounds) =>
         throw new NotSupportedException("This drawing context does not support inline prepared text.");

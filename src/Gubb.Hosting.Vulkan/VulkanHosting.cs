@@ -307,10 +307,11 @@ internal sealed unsafe class VulkanRenderSession : IUiRenderSession, IUiDirectRe
     {
         // A direct drawing callback borrows the context only for this paint.
         using VulkanDrawingContext? surface = geometry.Frame is not null
-            ? new VulkanDrawingContext(geometry.Public.Scale, 0, 0, geometry.SurfaceBounds, null, _operations)
+            ? new VulkanDrawingContext(geometry.Public.Scale, 0, 0, geometry.SurfaceBounds, null, _operations,
+                _text.TextProvider)
             : null;
         using var content = new VulkanDrawingContext(geometry.Public.Scale, geometry.ContentOffsetX,
-            geometry.ContentOffsetY, geometry.DrawingContentBounds, null, _operations);
+            geometry.ContentOffsetY, geometry.DrawingContentBounds, null, _operations, _text.TextProvider);
 
         UiFrameDrawing.DrawImmediateFrame(surface, content, null, null, null, direct, geometry);
     }
@@ -322,7 +323,8 @@ internal sealed unsafe class VulkanRenderSession : IUiRenderSession, IUiDirectRe
             return current;
 
         DropContext(ref current);
-        current = new VulkanDrawingContext(scale, offsetX, offsetY, viewport, null, _operations);
+        current = new VulkanDrawingContext(scale, offsetX, offsetY, viewport, null, _operations,
+            _text.TextProvider);
         return current;
     }
 

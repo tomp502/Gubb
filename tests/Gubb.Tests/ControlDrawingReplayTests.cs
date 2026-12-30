@@ -1112,6 +1112,146 @@ public sealed class ControlDrawingReplayTests
     }
 
     [Test]
+    public void CustomPolylineCaptureKeepsPreparedPointsStylesOrderPaddingAndOldFrame()
+    {
+        LogicalPoint[] source =
+        [
+            new(-1.25, 2.5), new(-1.25, 2.5), new(4.25, 9.75), new(8.75, 11.5)
+        ];
+        var route = new Polyline(source);
+        source[0] = new LogicalPoint(90, 90);
+        var branch = new Polyline([new LogicalPoint(5, 16), new LogicalPoint(12, 18)]);
+        var control = new PolylineControl(route, branch);
+        control.LocalStyle.Set(LayoutProperties.PaddingLeft, 6d);
+        control.LocalStyle.Set(LayoutProperties.PaddingTop, 9d);
+
+        using var root = new UiRoot();
+        root.AddChild(control);
+        using var coordinator = new ControlCoordinator(root, static () => { }, prepareTextBox: PrepareSelectionTextBox,
+            measureText: MeasureText);
+        var viewport = new LogicalBounds(0, 0, 120, 60);
+        coordinator.Update(viewport);
+        using ControlFrame firstFrame = coordinator.Capture();
+
+        control.LocalStyle.Set(LayoutProperties.PaddingLeft, 12d);
+        control.LocalStyle.Set(LayoutProperties.PaddingTop, 4d);
+        coordinator.Update(viewport);
+        using ControlFrame movedFrame = coordinator.Capture();
+
+        var replacement = new Polyline([new LogicalPoint(30, 31), new LogicalPoint(42, 43)]);
+        control.SetRoute(replacement);
+        using ControlFrame replacementFrame = coordinator.Capture();
+        coordinator.Dispose();
+        root.RemoveChild(control);
+        control.Dispose();
+
+        var firstReplay = new RecordingContext(allowPreparedText: true);
+        firstFrame.Draw(firstReplay, viewport);
+        var replacementReplay = new RecordingContext(allowPreparedText: true);
+        replacementFrame.Draw(replacementReplay, viewport);
+
+        Assert.That(firstReplay.Polylines, Has.Count.EqualTo(4));
+        Assert.That(firstReplay.Polylines[0].Line.Points.ToArray(), Is.EqualTo(new[]
+        {
+            new LogicalPoint(3, 5), new LogicalPoint(7, 11)
+        }));
+        Assert.That(firstReplay.Polylines[1].Line, Is.SameAs(route));
+        Assert.That(firstReplay.Polylines[2].Line, Is.SameAs(route));
+        Assert.That(firstReplay.Polylines[3].Line, Is.SameAs(branch));
+        Assert.That(firstReplay.Polylines[0].OffsetX, Is.EqualTo(6));
+        Assert.That(firstReplay.Polylines[0].OffsetY, Is.EqualTo(9));
+        Assert.That(firstReplay.Polylines[1].Line.Points.ToArray(), Is.EqualTo(new[]
+        {
+            new LogicalPoint(-1.25, 2.5), new LogicalPoint(4.25, 9.75), new LogicalPoint(8.75, 11.5)
+        }));
+        Assert.That(firstReplay.Polylines[1].Width, Is.EqualTo(5));
+        Assert.That(firstReplay.Polylines[2].Width, Is.EqualTo(2));
+        Assert.That(firstReplay.Polylines[1].Colour.A, Is.EqualTo(120));
+        var movedReplay = new RecordingContext(allowPreparedText: true);
+        movedFrame.Draw(movedReplay, viewport);
+        Assert.That(movedReplay.Polylines[1].Line, Is.SameAs(route));
+        Assert.That(movedReplay.Polylines[2].Line, Is.SameAs(route));
+        Assert.That(movedReplay.Polylines[1].OffsetX, Is.EqualTo(12));
+        Assert.That(movedReplay.Polylines[1].OffsetY, Is.EqualTo(4));
+        Assert.That(firstReplay.Operations.SkipWhile(operation => operation.Kind == "Fill")
+                .Select(operation => operation.Kind),
+            Is.EqualTo(new[] { "Polyline", "Polyline", "Polyline", "Polyline", "Rounded", "Rounded", "PreparedText" }));
+        Assert.That(firstReplay.Rounded, Has.Count.EqualTo(2), "The marker and selection ring use rounded-box commands.");
+        Assert.That(firstReplay.Rounded[0].Bounds, Is.EqualTo(new LogicalBounds(30, 17, 12, 12)));
+        Assert.That(firstReplay.Rounded[1].Bounds, Is.EqualTo(new LogicalBounds(28, 15, 16, 16)));
+        Assert.That(firstReplay.Texts.Select(text => text.Text), Is.EqualTo(new[] { "Station" }));
+        Assert.That(firstReplay.Texts.Single().Bounds, Is.EqualTo(new LogicalBounds(48, 13, 40, 20)));
+        Assert.That(replacementReplay.Polylines[1].Line, Is.SameAs(replacement));
+        Assert.That(replacementReplay.Polylines[2].Line, Is.SameAs(replacement));
+        Assert.That(replacementReplay.Polylines[3].Line, Is.SameAs(branch));
+    }
+
+    [Test]
+    public void CustomDrawingReplayPassesAffinePathsAndFoldsTranslationIntoOffsets()
+    {
+        var outer = DrawingTransform.Scale(-1, 1).Then(DrawingTransform.Translation(40, 20));
+        var contour = new Polyline([
+            new LogicalPoint(-5, -5), new LogicalPoint(5, -5), new LogicalPoint(5, 5), new LogicalPoint(-5, 5)
+        ]);
+        var route = new Polyline([new LogicalPoint(0, 0), new LogicalPoint(12, 0)]);
+        var builder = new CustomDrawingBuilder(Environment.CurrentManagedThreadId);
+
+        builder.WithTransform(outer, drawing =>
+        {
+            drawing.FillPolygon([contour], new RgbaColor(40, 50, 60, 180));
+            drawing.DrawDashedPolyline(route, 3, new RgbaColor(70, 80, 90, 255), 6, 4);
+        });
+        builder.WithTransform(DrawingTransform.Translation(2, 3), drawing =>
+            drawing.DrawLine(new LogicalPoint(1, 1), new LogicalPoint(4, 4), 1, new RgbaColor(10, 20, 30, 255)));
+
+        var context = new RecordingContext();
+        new CustomControlDrawing(builder.Freeze()).Draw(context, 80, 60);
+
+        Assert.That(context.RasterPaths, Has.Count.EqualTo(3));
+        Assert.That(context.RasterPaths[0].Path, Is.TypeOf<CustomDrawPolygon>());
+        Assert.That(context.RasterPaths[0].Transform, Is.EqualTo(outer));
+        Assert.That(context.RasterPaths[1].Path, Is.TypeOf<CustomDrawPolyline>());
+        Assert.That(context.RasterPaths[1].Transform, Is.EqualTo(outer));
+        Assert.That(context.RasterPaths[2].Path, Is.TypeOf<CustomDrawPolyline>());
+        Assert.That(context.RasterPaths[2].Transform, Is.Null);
+        Assert.That(context.RasterPaths[2].OffsetX, Is.EqualTo(2));
+        Assert.That(context.RasterPaths[2].OffsetY, Is.EqualTo(3));
+    }
+
+    [Test]
+    public void PolylineAndBuilderRejectInvalidStrokeInputAndSkipDegenerateLines()
+    {
+        Assert.That(() => new Polyline([new LogicalPoint(0, double.NaN)]),
+            Throws.TypeOf<ArgumentOutOfRangeException>());
+
+        var invalidWidthBuilder = new CustomDrawingBuilder(Environment.CurrentManagedThreadId);
+        Assert.That(() => invalidWidthBuilder.DrawLine(new LogicalPoint(0, 0), new LogicalPoint(1, 1), 0,
+            new RgbaColor(1, 2, 3, 4)), Throws.TypeOf<ArgumentOutOfRangeException>());
+
+        var validBuilder = new CustomDrawingBuilder(Environment.CurrentManagedThreadId);
+        LogicalPoint[] source = [new(1, 2), new(5, 8)];
+        validBuilder.DrawPolyline(source, 1, new RgbaColor(1, 2, 3, 4));
+        source[0] = new LogicalPoint(20, 30);
+        validBuilder.DrawLine(new LogicalPoint(1, 2), new LogicalPoint(5, 8), 2, new RgbaColor(5, 6, 7, 8));
+        CustomDrawPolyline[] captured = validBuilder.Freeze().ToArray().OfType<CustomDrawPolyline>().ToArray();
+        Assert.That(captured[0].Line.Points.ToArray(), Is.EqualTo(new[]
+        {
+            new LogicalPoint(1, 2), new LogicalPoint(5, 8)
+        }));
+        Assert.That(captured[1].Line.Points.ToArray(), Is.EqualTo(new[]
+        {
+            new LogicalPoint(1, 2), new LogicalPoint(5, 8)
+        }));
+        Assert.That(captured[1].Line.Points.ToArray(), Is.EqualTo(captured[0].Line.Points.ToArray()));
+
+        var degenerateBuilder = new CustomDrawingBuilder(Environment.CurrentManagedThreadId);
+        degenerateBuilder.DrawPolyline(new Polyline([new LogicalPoint(2, 3)]), 1, new RgbaColor(1, 2, 3, 4));
+        degenerateBuilder.DrawPolyline(new Polyline([new LogicalPoint(2, 3), new LogicalPoint(2, 3)]), 1,
+            new RgbaColor(1, 2, 3, 4));
+        Assert.That(degenerateBuilder.Freeze().IsEmpty, Is.True);
+    }
+
+    [Test]
     public void ImageFitKeepsContainCoverAndFillDestinationsCentred()
     {
         var landscape = RasterImage.FromDecoded(new DecodedRasterImage(2, 1, [1, 2, 3, 255, 4, 5, 6, 255]));
@@ -7047,6 +7187,34 @@ public sealed class ControlDrawingReplayTests
             Is.EqualTo(new RoundedCornerRadii(1.75, 2.75)));
     }
 
+    private sealed class PolylineControl(Polyline route, Polyline branch) : CustomControl
+    {
+        private Polyline _route = route;
+
+        protected override CustomContentMeasurement MeasureIntrinsicContent(CustomControlMeasureInput input) =>
+            new(40, 80, 40);
+
+        protected override void BuildContentDrawing(CustomControlPaintInput input, CustomDrawingBuilder drawing)
+        {
+            drawing.DrawLine(new LogicalPoint(3, 5), new LogicalPoint(7, 11), 1.5,
+                new RgbaColor(200, 100, 40, 255));
+            drawing.DrawPolyline(_route, 5, new RgbaColor(10, 20, 30, 120));
+            drawing.DrawPolyline(_route, 2, new RgbaColor(10, 20, 30, 255));
+            drawing.DrawPolyline(branch, 2, new RgbaColor(30, 20, 10, 255));
+            drawing.DrawRoundedBox(new LogicalBounds(24, 8, 12, 12), 6,
+                new RgbaColor(20, 30, 40, 255), 0, null, null);
+            drawing.DrawRoundedBox(new LogicalBounds(22, 6, 16, 16), 8,
+                null, 2, new RgbaColor(200, 100, 40, 255), null);
+            drawing.DrawText("Station", new LogicalBounds(42, 4, 40, 20));
+        }
+
+        internal void SetRoute(Polyline route)
+        {
+            _route = route;
+            InvalidatePaint();
+        }
+    }
+
     private sealed class CapturedCustomControl : CustomControl
     {
         protected override CustomContentMeasurement MeasureIntrinsicContent(CustomControlMeasureInput input) =>
@@ -8171,6 +8339,8 @@ public sealed class ControlDrawingReplayTests
         internal List<(LogicalBounds SourceInk, DisplayTransform Transform, LogicalBounds HostClip)> Transforms { get; } = [];
         internal List<(LogicalBounds Bounds, bool HasExplicitClip)> BeginControlCalls { get; } = [];
         internal List<(string Kind, string? Text)> Operations { get; } = [];
+        internal List<(Polyline Line, double OffsetX, double OffsetY, double Width, RgbaColor Colour)> Polylines { get; } = [];
+        internal List<(IRasterPath Path, double OffsetX, double OffsetY, DrawingTransform? Transform)> RasterPaths { get; } = [];
         internal List<(TextEditorGeometry Geometry, string Text, int Anchor, int Caret, RgbaColor Foreground, RgbColor SelectionBackground,
             RgbColor? SelectedForeground, RgbaColor CaretColour, double CaretWidth,
             TextEditorHighlightingSnapshot? HighlightingSnapshot)> TextEditorCalls { get; } = [];
@@ -8240,6 +8410,14 @@ public sealed class ControlDrawingReplayTests
         {
             Operations.Add(("Rounded", null));
             Rounded.Add((bounds, radius, background, borderWidth, borderColour));
+        }
+        public void DrawPath(IRasterPath path, double offsetX, double offsetY, DrawingTransform? transform = null)
+        {
+            RasterPaths.Add((path, offsetX, offsetY, transform));
+            if (path is not CustomDrawPolyline line)
+                return;
+            Operations.Add(("Polyline", null));
+            Polylines.Add((line.Line, offsetX, offsetY, line.Width, line.Colour));
         }
         public void DrawText(string text, string? fontFamily, double fontSize, RgbaColor foreground, LogicalBounds bounds,
             object? fontFamilyRequestIdentity = null, TextAlignment alignment = TextAlignment.Left, FontWeight fontWeight = default,

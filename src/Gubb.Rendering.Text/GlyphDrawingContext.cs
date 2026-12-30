@@ -1,4 +1,5 @@
 using Gubb.Contracts.Hosting;
+using Gubb.Assets;
 using Gubb.Controls;
 using Gubb.Drawing;
 using Gubb.Styling;
@@ -55,6 +56,7 @@ internal abstract class GlyphDrawingContext
     protected abstract void FillTextRectangle(LogicalBounds bounds, RgbaColor colour, LogicalBounds clip);
     protected abstract void DrawGlyph(GlyphBitmap bitmap, int left, int top, RgbaColor colour, LogicalBounds clip);
     protected ITextProvider TextProvider => _provider;
+    protected double Scale => _scale;
 
     public void DrawText(string text, string? fontFamily, double fontSize, RgbaColor foreground, LogicalBounds bounds,
         object? fontFamilyRequestIdentity = null, TextAlignment alignment = TextAlignment.Left,
@@ -144,6 +146,99 @@ internal abstract class GlyphDrawingContext
                 baseline -= glyph.YAdvance * _scale;
             }
         }
+    }
+
+    public DecodedRasterImage RenderPreparedTextMask(PreparedTextLayout layout, LogicalBounds bounds,
+        LogicalBounds visibleBounds, TextAlignment alignment, double rasterScale)
+    {
+        ArgumentNullException.ThrowIfNull(layout);
+        PreparedTextMaskContext target = CreateMaskTarget(TextProvider, visibleBounds, rasterScale);
+        ShareGlyphCacheWith(target);
+        target.DrawPreparedText(layout,
+            new RgbaColor(byte.MaxValue, byte.MaxValue, byte.MaxValue, byte.MaxValue), bounds, alignment);
+        return target.ToImage();
+    }
+
+    internal static DecodedRasterImage CreatePreparedTextMask(ITextProvider provider, PreparedTextLayout layout,
+        LogicalBounds bounds, LogicalBounds visibleBounds, TextAlignment alignment, double rasterScale)
+    {
+        ArgumentNullException.ThrowIfNull(provider);
+        PreparedTextMaskContext target = CreateMaskTarget(provider, visibleBounds, rasterScale);
+        target.DrawPreparedText(layout,
+            new RgbaColor(byte.MaxValue, byte.MaxValue, byte.MaxValue, byte.MaxValue), bounds, alignment);
+        return target.ToImage();
+    }
+
+    private static PreparedTextMaskContext CreateMaskTarget(ITextProvider provider,
+        LogicalBounds visibleBounds, double rasterScale)
+    {
+        ArgumentNullException.ThrowIfNull(provider);
+        if (!double.IsFinite(rasterScale) || rasterScale <= 0)
+            throw new ArgumentOutOfRangeException(nameof(rasterScale));
+        if (visibleBounds.Width <= 0 || visibleBounds.Height <= 0)
+            return new PreparedTextMaskContext(provider, 1, default, 1, 1);
+        double maximumScale = Math.Min(4096 / visibleBounds.Width,
+            Math.Min(4096 / visibleBounds.Height,
+                Math.Sqrt(16_777_216d / (visibleBounds.Width * visibleBounds.Height))));
+        rasterScale = Math.Min(rasterScale, maximumScale);
+        int width = Math.Max(1, checked((int)Math.Ceiling(visibleBounds.Width * rasterScale)));
+        int height = Math.Max(1, checked((int)Math.Ceiling(visibleBounds.Height * rasterScale)));
+        return new PreparedTextMaskContext(provider, rasterScale, visibleBounds, width, height);
+    }
+
+    private sealed class PreparedTextMaskContext : GlyphDrawingContext
+    {
+        private readonly LogicalBounds _sourceBounds;
+        private readonly int _width, _height;
+        private readonly byte[] _pixels;
+
+        internal PreparedTextMaskContext(ITextProvider provider, double scale, LogicalBounds sourceBounds,
+            int width, int height) : base(provider, scale)
+        {
+            _sourceBounds = sourceBounds;
+            _width = width;
+            _height = height;
+            _pixels = new byte[checked(width * height * 4)];
+        }
+
+        protected override LogicalBounds TextArea(LogicalBounds bounds) => new(
+            (bounds.X - _sourceBounds.X) * Scale,
+            (bounds.Y - _sourceBounds.Y) * Scale,
+            bounds.Width * Scale,
+            bounds.Height * Scale);
+
+        protected override LogicalBounds TextClip => new(0, 0, _width, _height);
+
+        protected override void FillTextRectangle(LogicalBounds bounds, RgbaColor colour, LogicalBounds clip)
+        {
+            int left = Math.Max(0, (int)Math.Floor(bounds.X));
+            int top = Math.Max(0, (int)Math.Floor(bounds.Y));
+            int right = Math.Min(_width, (int)Math.Ceiling(bounds.Right));
+            int bottom = Math.Min(_height, (int)Math.Ceiling(bounds.Bottom));
+            for (int y = top; y < bottom; y++)
+            for (int x = left; x < right; x++) Blend(x, y, colour.A);
+        }
+
+        protected override void DrawGlyph(GlyphBitmap bitmap, int left, int top, RgbaColor colour,
+            LogicalBounds clip)
+        {
+            int firstX = Math.Max(0, left);
+            int firstY = Math.Max(0, top);
+            int lastX = Math.Min(_width, left + bitmap.Width);
+            int lastY = Math.Min(_height, top + bitmap.Height);
+            for (int y = firstY; y < lastY; y++)
+            for (int x = firstX; x < lastX; x++)
+                Blend(x, y, bitmap.Coverage[(y - top) * bitmap.Width + x - left]);
+        }
+
+        private void Blend(int x, int y, byte coverage)
+        {
+            int pixel = (y * _width + x) * 4;
+            _pixels[pixel] = _pixels[pixel + 1] = _pixels[pixel + 2] = byte.MaxValue;
+            _pixels[pixel + 3] = (byte)(coverage + (_pixels[pixel + 3] * (255 - coverage) + 127) / 255);
+        }
+
+        internal DecodedRasterImage ToImage() => new(_width, _height, _pixels);
     }
 
     public void DrawInlinePreparedText(PreparedTextLayout layout, IReadOnlyList<RgbaColor> palette,
@@ -370,7 +465,10 @@ internal abstract class GlyphDrawingContext
         return bitmap;
     }
 
-    private int PhysicalSize(double fontSize) => checked((int)Math.Round(fontSize * _scale * 64d, MidpointRounding.AwayFromZero));
+    private int PhysicalSize(double fontSize) => PhysicalSize(fontSize, _scale);
+
+    private static int PhysicalSize(double fontSize, double scale) =>
+        checked((int)Math.Round(fontSize * scale * 64d, MidpointRounding.AwayFromZero));
 
     private static double AlignmentOffset(TextAlignment alignment, double availableWidth, double textWidth) => alignment switch
     {

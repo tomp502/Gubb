@@ -43,6 +43,7 @@
     <ProjectReference Include="..\..\samples\ShippingBilling.Qt\Gubb.ShippingBilling.Qt.csproj" Condition="'$(TargetFramework)' == 'net10.0-windows'" />
     <ProjectReference Include="..\..\samples\Gubb.Counter.Win32\Gubb.Counter.Win32.csproj" Condition="'$(TargetFramework)' == 'net10.0-windows'" />
     <ProjectReference Include="..\..\samples\SearchField.Consumer\Gubb.SearchField.Consumer.csproj" Condition="'$(TargetFramework)' == 'net10.0-windows'" />
+    <ProjectReference Include="..\..\samples\Junction\Gubb.Junction.csproj" Condition="'$(TargetFramework)' == 'net10.0-windows'" />
     <ProjectReference Include="..\..\samples\JobsDesk\Gubb.JobsDesk.csproj" Condition="'$(TargetFramework)' == 'net10.0-windows'" />
     <ProjectReference Include="..\..\samples\JobsDesk.Qt\Gubb.JobsDesk.Qt.csproj" Aliases="JobsDeskQt" Condition="'$(TargetFramework)' == 'net10.0-windows'" />
     <ProjectReference Include="..\..\samples\XAMpLes\JobsDesk\Gubb.JobsDesk.Xaml.csproj" Aliases="JobsDeskXaml" Condition="'$(TargetFramework)' == 'net10.0-windows'" />

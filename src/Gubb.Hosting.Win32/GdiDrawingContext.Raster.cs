@@ -2,7 +2,9 @@ using System.ComponentModel;
 using System.Runtime.InteropServices;
 using Gubb.Assets;
 using Gubb.Controls;
+using Gubb.Drawing;
 using Gubb.Platform.Win32;
+using Gubb.Styling;
 
 namespace Gubb.Hosting.Win32;
 
@@ -16,6 +18,30 @@ internal sealed partial class GdiDrawingContext
         ArgumentNullException.ThrowIfNull(source);
         if (_emptyClip || bounds.Width <= 0 || bounds.Height <= 0) return;
         NativeMethods.Rect destination = ToLocalPixels(bounds);
+        DrawImageAtPixels(source, destination);
+    }
+
+    public void DrawPath(IRasterPath path, double offsetX, double offsetY, DrawingTransform? transform = null)
+    {
+        VerifyDrawing();
+        ArgumentNullException.ThrowIfNull(path);
+        if (_emptyClip) return;
+
+        LogicalBounds clip = new(_activeClip.Left, _activeClip.Top,
+            _activeClip.Right - _activeClip.Left, _activeClip.Bottom - _activeClip.Top);
+        path.Rasterize(_origin.X + offsetX, _origin.Y + offsetY, _dpi / 96d, clip,
+            (image, left, top) => DrawImageAtPixels(image, new NativeMethods.Rect
+            {
+                Left = left,
+                Top = top,
+                Right = checked(left + image.Width),
+                Bottom = checked(top + image.Height)
+            }), transform);
+    }
+
+    private void DrawImageAtPixels(DecodedRasterImage source, NativeMethods.Rect destination)
+    {
+        if (_emptyClip || destination.Right <= destination.Left || destination.Bottom <= destination.Top) return;
         if (!Intersects(destination, _activeClip)) return;
         if (_captionRasterCache is not null)
         {

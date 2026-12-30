@@ -23,6 +23,66 @@ namespace Gubb.Project.Tests;
 [TestFixture]
 public sealed class VulkanDrawingContextContractTests
 {
+    [TestCase(1.0)]
+    [TestCase(1.5)]
+    public void PolylineRasterImagesKeepPhysicalGeometryClipAndFollowingDrawOrder(double scale)
+    {
+        var viewport = new LogicalBounds(7, 9, 80, 60);
+        var control = new LogicalBounds(10, 8, 40, 30);
+        var clip = new LogicalBounds(12, 9, 34, 26);
+        const double offsetX = 3;
+        const double offsetY = 5;
+        const double contentOffsetX = 2;
+        const double contentOffsetY = 1;
+        var line = new Polyline([new LogicalPoint(-150, 4), new LogicalPoint(8, 14), new LogicalPoint(250, 4)]);
+        RoundedBoxContour roundedClip = RoundedBoxContour.FromUniformRadius(new LogicalBounds(0, 0, 40, 30), 6);
+        using var context = new VulkanDrawingContext(scale, offsetX, offsetY, viewport);
+
+        using (context.BeginControl(control, clip, roundedClip))
+        {
+            context.DrawPath(new CustomDrawPolyline(line, 4, new RgbaColor(240, 20, 30, 128)), contentOffsetX, contentOffsetY);
+            var narrowProbeLine = new Polyline([new LogicalPoint(7, 14), new LogicalPoint(9, 14)]);
+            context.DrawPath(new CustomDrawPolyline(narrowProbeLine, 1, new RgbaColor(20, 120, 240, 255)), contentOffsetX, contentOffsetY);
+            context.DrawRoundedBox(new LogicalBounds(20, 16, 8, 8), 4,
+                new RgbaColor(20, 180, 40, 255), 0, null, null);
+            context.DrawText("caption", null, 10, new RgbaColor(255, 255, 255, 255), new LogicalBounds(23, 16, 18, 14));
+        }
+
+        VulkanDrawOperation[] operations = context.Operations.ToArray();
+        Assert.That(operations, Has.Length.EqualTo(4), "Both cropped paths, the marker and the caption are recorded in paint order.");
+        VulkanDrawOperation imageOperation = operations[0];
+        VulkanDrawOperation probeOperation = operations[1];
+        VulkanDrawOperation markerOperation = operations[2];
+        VulkanDrawOperation captionOperation = operations[3];
+        Assert.That(imageOperation.Payload, Is.TypeOf<VulkanImageDraw>());
+        Assert.That(probeOperation.Payload, Is.TypeOf<VulkanImageDraw>());
+        Assert.That(markerOperation.Payload, Is.TypeOf<VulkanRoundedBox>());
+        Assert.That(captionOperation.Payload, Is.TypeOf<VulkanText>());
+        var imageDraw = (VulkanImageDraw)imageOperation.Payload!;
+        LogicalBounds physicalClip = DrawingPixelEdge.ToPixelBounds(clip, offsetX, offsetY, scale);
+        double expectedX = (offsetX + control.X + contentOffsetX + 8) * scale;
+        double expectedY = (offsetY + control.Y + contentOffsetY + 14) * scale;
+
+        Assert.That(imageOperation.Bounds.Width, Is.EqualTo(imageDraw.Source.Width));
+        Assert.That(imageOperation.Bounds.Height, Is.EqualTo(imageDraw.Source.Height));
+        Assert.That(imageOperation.Clip.X, Is.GreaterThanOrEqualTo(physicalClip.X));
+        Assert.That(imageOperation.Clip.Y, Is.GreaterThanOrEqualTo(physicalClip.Y));
+        Assert.That(imageOperation.Clip.X + imageOperation.Clip.Width, Is.LessThanOrEqualTo(physicalClip.Right));
+        Assert.That(imageOperation.Clip.Y + imageOperation.Clip.Height, Is.LessThanOrEqualTo(physicalClip.Bottom));
+        Assert.That(imageOperation.RoundedClip, Is.Not.Null, "The cropped image operation keeps the rounded control clip.");
+        Assert.That(imageOperation.Bounds.X, Is.LessThanOrEqualTo(expectedX));
+        Assert.That(imageOperation.Bounds.X + imageOperation.Bounds.Width, Is.GreaterThan(expectedX));
+        Assert.That(imageOperation.Bounds.Y, Is.LessThanOrEqualTo(expectedY));
+        Assert.That(imageOperation.Bounds.Y + imageOperation.Bounds.Height, Is.GreaterThan(expectedY));
+        Assert.That(probeOperation.Bounds.X, Is.LessThanOrEqualTo(expectedX));
+        Assert.That(probeOperation.Bounds.X + probeOperation.Bounds.Width, Is.GreaterThan(expectedX));
+        Assert.That(probeOperation.Bounds.Y, Is.LessThanOrEqualTo(expectedY));
+        Assert.That(probeOperation.Bounds.Y + probeOperation.Bounds.Height, Is.GreaterThan(expectedY),
+            "A narrow stroke pins the non-zero viewport, control and padding offsets at fractional scale.");
+        Assert.That(((VulkanRoundedBox)markerOperation.Payload!).Radius, Is.EqualTo(4 * scale));
+        Assert.That(((VulkanText)captionOperation.Payload!).Text, Is.EqualTo("caption"));
+    }
+
     [Test]
     public void PortableTextPreparationSelectsCanonicalFamilyAndProbesBold()
     {

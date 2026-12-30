@@ -1264,6 +1264,8 @@ public sealed class ControlTests
         public IDisposable BeginControl(LogicalBounds bounds) => EmptyDisposable.Instance;
         public IDisposable BeginControl(LogicalBounds bounds, LogicalBounds clip) => EmptyDisposable.Instance;
         public void FillRectangle(LogicalBounds bounds, RgbColor colour) => Fills.Add(bounds);
+        public void DrawPath(IRasterPath path, double offsetX, double offsetY, DrawingTransform? transform = null) =>
+            throw new NotSupportedException("This control test recorder does not accept custom polyline drawing.");
         public void DrawText(string text, string? fontFamily, double fontSize, RgbaColor foreground, LogicalBounds bounds,
             object? fontFamilyRequestIdentity = null, TextAlignment alignment = TextAlignment.Left, FontWeight fontWeight = default,
             bool verticalCenter = false, TextSpacing spacing = default) => Texts.Add((text, spacing, false));

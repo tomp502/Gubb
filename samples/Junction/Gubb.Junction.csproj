@@ -1,0 +1,40 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <Configurations>Debug;Release;LinuxDebug;PackageDebug;LinuxPackageDebug</Configurations>
+    <GubbJunctionPlatform Condition="'$(Configuration)' == 'LinuxDebug' or '$(Configuration)' == 'LinuxPackageDebug'">Linux</GubbJunctionPlatform>
+    <RuntimeIdentifier Condition="('$(Configuration)' == 'LinuxDebug' or '$(Configuration)' == 'LinuxPackageDebug') and '$(GubbJunctionPlatform)' == 'Linux' and '$(RuntimeIdentifier)' == ''">linux-x64</RuntimeIdentifier>
+    <GubbJunctionPlatform Condition="'$(GubbJunctionPlatform)' == '' and '$(OS)' == 'Windows_NT'">Win32</GubbJunctionPlatform>
+    <GubbJunctionPlatform Condition="'$(GubbJunctionPlatform)' == ''">Linux</GubbJunctionPlatform>
+    <TargetFramework Condition="'$(GubbJunctionPlatform)' == 'Win32'">net10.0-windows</TargetFramework>
+    <TargetFramework Condition="'$(GubbJunctionPlatform)' == 'Linux'">net10.0</TargetFramework>
+    <OutputType>Exe</OutputType>
+    <RootNamespace>Gubb.Junction</RootNamespace>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <ManagePackageVersionsCentrally>false</ManagePackageVersionsCentrally>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(GUBB_PACKAGE_FEED)' != ''">
+    <RestoreAdditionalProjectSources>$(RestoreAdditionalProjectSources);$(GUBB_PACKAGE_FEED)</RestoreAdditionalProjectSources>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(Configuration)' == 'PackageDebug' or '$(Configuration)' == 'LinuxDebug' or '$(Configuration)' == 'LinuxPackageDebug'">
+    <DebugSymbols>true</DebugSymbols>
+    <DebugType>portable</DebugType>
+    <Optimize>false</Optimize>
+    <DefineConstants>$(DefineConstants);DEBUG;TRACE</DefineConstants>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(GubbPackageVersion)' == ''">
+    <ProjectReference Include="../../src/Gubb.Hosting.Desktop.Win32/Gubb.Hosting.Desktop.Win32.csproj" Condition="'$(GubbJunctionPlatform)' == 'Win32'" />
+    <ProjectReference Include="../../src/Gubb.Hosting.Desktop.Linux/Gubb.Hosting.Desktop.Linux.csproj" Condition="'$(GubbJunctionPlatform)' == 'Linux'" />
+    <GubbStarterForm Include="junction.html" OutputFile="junction.gubb" ResourceName="Gubb.Junction.junction.gubb" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(GubbPackageVersion)' != ''">
+    <PackageReference Include="Gubb.Windows" Version="[$(GubbPackageVersion)]" Condition="'$(GubbJunctionPlatform)' == 'Win32'" />
+    <PackageReference Include="Gubb.Linux" Version="[$(GubbPackageVersion)]" Condition="'$(GubbJunctionPlatform)' == 'Linux'" />
+    <GubbForm Include="junction.html" OutputFile="junction.gubb" ResourceName="Gubb.Junction.junction.gubb" />
+  </ItemGroup>
+  <Import Project="../Shared/Gubb.SourceForms.targets" Condition="'$(GubbPackageVersion)' == ''" />
+  <Target Name="RequireMatchedGubbPackageVersion" BeforeTargets="Restore;PrepareForBuild"
+          Condition="('$(Configuration)' == 'PackageDebug' or '$(Configuration)' == 'LinuxPackageDebug') and '$(GubbPackageVersion)' == ''">
+    <Error Text="Set GubbPackageVersion to the exact matched Gubb.Windows or Gubb.Linux package version. Configure its feed through NuGet or GUBB_PACKAGE_FEED." />
+  </Target>
+</Project>

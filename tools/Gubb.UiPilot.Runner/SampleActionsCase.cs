@@ -3,6 +3,8 @@ using Gubb.UiPilot;
 
 internal static class SampleActionsCase
 {
+    private const double JunctionPositionTolerance = 1.25;
+
     internal static async Task RunQuoteAsync(GubbTestApp app, string executable, CancellationToken token)
     {
         GubbTestWindow window = app.MainWindow;
@@ -53,6 +55,184 @@ internal static class SampleActionsCase
         await validation.ExpectTextAsync(string.Empty, token);
         GubbTestControlState resetGift = await giftWrap.ReadStateAsync(token);
         Require(resetGift.Value?.IsChecked == false, "Reset did not clear the quote gift-wrap choice.");
+    }
+
+    internal static async Task RunJunctionAsync(GubbTestApp app, CancellationToken token)
+    {
+        GubbTestWindow window = app.MainWindow;
+        GubbTestElement junction = window.ById("junction");
+        GubbTestElement pauseResume = window.ById("pause-resume");
+        GubbTestElement status = window.ById("selection-status");
+
+        await status.ExpectTextAsync("Selected: North service · Paused", token);
+        GubbTestControlDetails initial = await junction.ReadDetailsAsync(token);
+        RequireJunctionSelection(initial, 0, "at startup");
+        var initialCentres = ReadJunctionCentres(initial);
+
+        await initial.Target.ClickRegionAsync("train-south", token);
+        GubbTestControlDetails selectedSouth = await junction.ReadDetailsAsync(token);
+        RequireJunctionSelection(selectedSouth, 1, "after selecting South");
+        var southCentres = ReadJunctionCentres(selectedSouth);
+        RequireNear(southCentres.South, initialCentres.North,
+            "Selecting South did not centre the South train at the North train's previous position.");
+        RequireFar(southCentres.North, initialCentres.North,
+            "Selecting South left the North train at the centred position.");
+        RequireSameMovement(initialCentres, southCentres,
+            "Selecting South did not move both train markers by the same vector.");
+        await status.ExpectTextAsync("Selected: South service · Paused", token);
+
+        await selectedSouth.Target.ClickRegionAsync("train-north", token);
+        GubbTestControlDetails selectedNorth = await junction.ReadDetailsAsync(token);
+        RequireJunctionSelection(selectedNorth, 0, "after selecting North");
+        var northCentres = ReadJunctionCentres(selectedNorth);
+        RequireNear(northCentres.North, initialCentres.North,
+            "Selecting North did not centre the North train at its original position.");
+        RequireNear(northCentres.South, initialCentres.South,
+            "Selecting North did not restore the South train's original position.");
+        RequireSameMovement(southCentres, northCentres,
+            "Selecting North did not move both train markers by the same vector.");
+        await status.ExpectTextAsync("Selected: North service · Paused", token);
+
+        double initialSeparation = JunctionSeparation(northCentres);
+        double zoomInput = await junction.WheelAsync(GubbTestWheelAxis.Vertical, 2, token);
+        Require(zoomInput != 0, "The Junction did not receive its wheel input.");
+        var zoomedCentres = ReadJunctionCentres(await junction.ReadDetailsAsync(token));
+        Require(Math.Abs(JunctionSeparation(zoomedCentres) - initialSeparation) > JunctionPositionTolerance,
+            "The Junction wheel input did not change the paused train spacing.");
+
+        double restoreInput = await junction.WheelAsync(GubbTestWheelAxis.Vertical, -2, token);
+        Require(restoreInput != 0, "The Junction did not receive its zoom-restore wheel input.");
+        var restoredCentres = ReadJunctionCentres(await junction.ReadDetailsAsync(token));
+        RequireNear(restoredCentres.North, northCentres.North,
+            "The opposite wheel input did not restore the North train position.");
+        RequireNear(restoredCentres.South, northCentres.South,
+            "The opposite wheel input did not restore the South train position.");
+        await status.ExpectTextAsync("Selected: North service · Paused", token);
+
+        await pauseResume.ClickAsync(token);
+        await pauseResume.ExpectFocusedAsync(token);
+        await status.ExpectTextAsync("Selected: North service · Moving", token);
+        RequireButtonCaption(await pauseResume.ReadStateAsync(token), "Pause", "after resuming");
+        RequireJunctionTrainRegionsAbsent(await junction.ReadDetailsAsync(token), "while moving");
+
+        await Task.Delay(TimeSpan.FromMilliseconds(500), token);
+
+        await pauseResume.ClickAsync(token);
+        await pauseResume.ExpectFocusedAsync(token);
+        await status.ExpectTextAsync("Selected: North service · Paused", token);
+        RequireButtonCaption(await pauseResume.ReadStateAsync(token), "Resume", "after pausing");
+        GubbTestControlDetails pausedAfterMotion = await junction.ReadDetailsAsync(token);
+        RequireJunctionSelection(pausedAfterMotion, 0, "after pausing again");
+        var movedCentres = ReadJunctionCentres(pausedAfterMotion);
+        RequireJunctionRelativePositionChanged(restoredCentres, movedCentres,
+            "The train markers did not change relative position while the Junction was resumed.");
+
+        GubbTestWindowGeometry beforeResize = await window.ReadGeometryAsync(token);
+        GubbTestWindowGeometry resized = await window.ResizeRightEdgeAsync(beforeResize.ContentWidth - 96, token);
+        Require(resized.ContentWidth < beforeResize.ContentWidth,
+            $"The Junction sample did not shrink from {beforeResize.ContentWidth:0.##} logical pixels.");
+        var resizedCentres = ReadJunctionCentres(await junction.ReadDetailsAsync(token));
+        double halfWidthChange = (beforeResize.ContentWidth - resized.ContentWidth) / 2;
+        RequireNear(resizedCentres.North,
+            (movedCentres.North.X - halfWidthChange, movedCentres.North.Y),
+            "The North train did not remain centred after the Junction sample narrowed.");
+        RequireSameMovement(movedCentres, resizedCentres,
+            "The paused train markers did not move together after the Junction sample narrowed.");
+
+        GubbTestControlDetails resizedBeforePick = await junction.ReadDetailsAsync(token);
+        await resizedBeforePick.Target.ClickRegionAsync("train-south", token);
+        GubbTestControlDetails resizedAfterPick = await junction.ReadDetailsAsync(token);
+        RequireJunctionSelection(resizedAfterPick, 1, "after picking South at the resized width");
+        await status.ExpectTextAsync("Selected: South service · Paused", token);
+        var resizedAfterPickCentres = ReadJunctionCentres(resizedAfterPick);
+        RequireNear(resizedAfterPickCentres.South, resizedCentres.North,
+            "The resized Junction did not map the clicked South marker to the centred train.");
+        RequireFar(resizedAfterPickCentres.North, resizedCentres.North,
+            "The resized Junction selected South without moving its marker to the centre.");
+    }
+
+    private static void RequireButtonCaption(GubbTestControlState state, string expected, string operation)
+    {
+        Require(state.Status == GubbTestControlStateStatus.Present &&
+            state.CaptionStatus == GubbTestCaptionStatus.Exact && state.Caption == expected,
+            $"The Junction pause button did not show '{expected}' {operation}.");
+    }
+
+    private static void RequireJunctionSelection(GubbTestControlDetails details, int expected, string operation)
+    {
+        GubbTestInspectionLookup<int> selected = details.GetInteger("selected-service");
+        Require(selected.Status == GubbTestInspectionLookupStatus.Available && selected.Value == expected,
+            $"The Junction selected-service value was not {expected} {operation}.");
+    }
+
+    private static ((double X, double Y) North, (double X, double Y) South) ReadJunctionCentres(
+        GubbTestControlDetails details)
+    {
+        GubbTestControlDetailRegion north = details.Regions.SingleOrDefault(region => region.Name == "train-north")
+            ?? throw new InvalidOperationException("The paused Junction did not expose its North train region.");
+        GubbTestControlDetailRegion south = details.Regions.SingleOrDefault(region => region.Name == "train-south")
+            ?? throw new InvalidOperationException("The paused Junction did not expose its South train region.");
+        Require(north.ClippedBounds is { Width: > 0, Height: > 0 } &&
+            south.ClippedBounds is { Width: > 0, Height: > 0 },
+            "The paused Junction train regions were not visible.");
+
+        return (Centre(north.LocalBounds), Centre(south.LocalBounds));
+    }
+
+    private static (double X, double Y) Centre(GubbTestBounds bounds) =>
+        (bounds.Left + bounds.Width / 2, bounds.Top + bounds.Height / 2);
+
+    private static double JunctionSeparation(
+        ((double X, double Y) North, (double X, double Y) South) centres) =>
+        double.Hypot(centres.South.X - centres.North.X, centres.South.Y - centres.North.Y);
+
+    private static void RequireJunctionRelativePositionChanged(
+        ((double X, double Y) North, (double X, double Y) South) before,
+        ((double X, double Y) North, (double X, double Y) South) after,
+        string message)
+    {
+        double beforeX = before.South.X - before.North.X;
+        double beforeY = before.South.Y - before.North.Y;
+        double afterX = after.South.X - after.North.X;
+        double afterY = after.South.Y - after.North.Y;
+        Require(double.Hypot(afterX - beforeX, afterY - beforeY) > JunctionPositionTolerance, message);
+    }
+
+    private static void RequireJunctionTrainRegionsAbsent(GubbTestControlDetails details, string operation)
+    {
+        bool hasTrainRegion = details.Regions.Any(region =>
+            region.Name is "train-north" or "train-south");
+        Require(!hasTrainRegion, $"The Junction exposed paused train regions {operation}.");
+    }
+
+    private static void RequireNear((double X, double Y) actual, (double X, double Y) expected,
+        string message)
+    {
+        Require(Math.Abs(actual.X - expected.X) <= JunctionPositionTolerance &&
+            Math.Abs(actual.Y - expected.Y) <= JunctionPositionTolerance,
+            message);
+    }
+
+    private static void RequireFar((double X, double Y) actual, (double X, double Y) expected,
+        string message)
+    {
+        Require(Math.Abs(actual.X - expected.X) > JunctionPositionTolerance ||
+            Math.Abs(actual.Y - expected.Y) > JunctionPositionTolerance,
+            message);
+    }
+
+    private static void RequireSameMovement(
+        ((double X, double Y) North, (double X, double Y) South) before,
+        ((double X, double Y) North, (double X, double Y) South) after,
+        string message)
+    {
+        double northDeltaX = after.North.X - before.North.X;
+        double northDeltaY = after.North.Y - before.North.Y;
+        double southDeltaX = after.South.X - before.South.X;
+        double southDeltaY = after.South.Y - before.South.Y;
+
+        Require(Math.Abs(northDeltaX - southDeltaX) <= JunctionPositionTolerance &&
+            Math.Abs(northDeltaY - southDeltaY) <= JunctionPositionTolerance, message);
     }
 
     internal static async Task RunSearchFieldAsync(GubbTestApp app, CancellationToken token,

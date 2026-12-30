@@ -303,6 +303,19 @@ internal sealed class GpuDrawingContext : GlyphDrawingContext, IControlDrawingCo
             Submit(area, default, image: source);
     }
 
+    public void DrawPath(IRasterPath path, double offsetX, double offsetY, DrawingTransform? transform = null)
+    {
+        VerifyDrawing();
+        ArgumentNullException.ThrowIfNull(path);
+        path.Rasterize(_offsetX + _origin.X + offsetX, _offsetY + _origin.Y + offsetY,
+            _scale, _clip,
+            (image, left, top) =>
+            {
+                var area = new LogicalBounds(left, top, image.Width, image.Height);
+                if (IsVisible(area)) Submit(area, default, image: image);
+            }, transform);
+    }
+
     public void DrawImage(CapturedIcon source, LogicalBounds bounds)
     {
         VerifyDrawing();

@@ -25,7 +25,8 @@ string[] linuxCaseNames =
     "popup-controls-x11", "component-rating-navigation", "collections-keyboard", "file-browser-layout", "technical-table",
     "paint-actions", "live-dashboard-actions", "dashboard-panel", "dashboard-panel-close-owner",
     "dashboard-panel-bounded-inbox-flashes-off", "dashboard-panel-bounded-inbox-flashes-on",
-    "dashboard-panel-bounded-inbox-motion-flashes-on", "dashboard-window-isolation", "held-key-controls", "image-fit"
+    "dashboard-panel-bounded-inbox-motion-flashes-on", "dashboard-window-isolation", "held-key-controls", "image-fit",
+    "junction-actions"
 ];
 if (!PerformanceRunnerOptions.TryRead(runnerArguments, out runnerArguments,
         out PerformanceRunnerOptions? performanceOptions, out string? performanceOptionsError))
@@ -144,6 +145,7 @@ var cases = new Dictionary<string, Func<GubbTestApp, CancellationToken, Task>>(S
     ["shipping-billing-orders"] = ShippingBillingKeyboardCase.RunOrdersAsync,
     ["shipping-billing-replace"] = ShippingBillingKeyboardCase.RunReplacementAsync,
     ["quote-actions"] = (app, token) => SampleActionsCase.RunQuoteAsync(app, runnerArguments[2], token),
+    ["junction-actions"] = SampleActionsCase.RunJunctionAsync,
     ["places-rename"] = (app, token) => PlacesRenameCase.RunAsync(app, token, placesScreenshotPath),
     ["controls-periods"] = IndependentControlPeriodsCase.RunAsync,
     ["image-fit"] = ImageFitCase.RunAsync,
@@ -1709,6 +1711,8 @@ static string? ValidateSharedArguments(string caseName, string[] childArguments)
             "The shipping-billing-orders case requires -- --orders.",
         "shipping-billing-keyboard" or "shipping-billing-replace" or "preferences-sections" or "quote-actions" when childArguments.Length != 0 =>
             $"The {caseName} case does not accept child arguments.",
+        "junction-actions" when childArguments is not ["--junction"] and not ["--junction-csharp"] =>
+            "The junction-actions case requires -- --junction or --junction-csharp.",
         "places-rename" when childArguments.Length != 0 =>
             "The places-rename case does not accept child arguments.",
         "controls-periods" when childArguments is not [] and not ["--registry"] and not ["--csharp"] =>
@@ -1767,6 +1771,7 @@ void WriteUsage(TextWriter output)
     output.WriteLine($"Usage: Gubb.UiPilot.Runner <case> --app <absolute-linux-apphost> [-- <child-arguments...>] (Linux: {string.Join(", ", linuxCaseNames)}; special routes: designer-linked-css, designer-model-reopen, designer-source-models, designer-source-models-invalid-checkbox, designer-source-models-invalid-combobox, designer-calculator-startup, designer-document-startup, designer-startup-recovery, designer-partial-source-save, designer-partial-placement-refresh, designer-shipping-properties, designer-id-rename, designer-workspace, designer-workspace-controls, designer-workspace-toolbox-enter, designer-workspace-toolbox-rating, designer-run-compiled, designer-run-autofocus, window-screenshot, rounded-renderer-pixels)");
     output.WriteLine("Usage: Gubb.UiPilot.Runner <case> --app <published-exe> [-- <child-arguments...>] (Win32: controls-visuals, notify-save, calculator, counter, calculator-theme, calculator-navigation, quote-actions, places-rename, controls-periods, search-field-actions, shipping-billing-replace, shipping-billing-orders, calendar-date, picker-fields, colour-picker-channel, status-bar-band, tabs-themes, tabs-close, combined-gallery, popup-controls, popup-grid-tab, gallery-themes, gallery-link, xp-caption-actions, win7-caption-actions, win32-caption-held-theme, win7-caption-minimise, xp-win7-controls, collections-acceptance, contacts, preferences-sections, progress-bar-form, slider-values, list-view-resize, drag-scroll, button-semantics, button-space, data-grid-editing, data-grid-binding, data-grid-wheel, data-grid-double-click, data-grid-locks, data-grid-state, data-grid-virtualised-editing, clipboard-form, clipboard-shortcuts, jobs-desk-quantity, jobs-desk-picker, textarea, textarea-key, text-editor-themes, text-editor-caret-clip, text-editor-middle-scroll, retained-tab-command, retained-tab-drag, shipping-billing-keyboard, quote-tooltip, css-effects, window-screenshot, rounded-renderer-pixels, calculator-xp-caption, designer-linked-css, designer-model-reopen, designer-source-models, designer-source-models-invalid-checkbox, designer-source-models-invalid-combobox, designer-calculator-startup, designer-document-startup, designer-startup-recovery, designer-partial-source-save, designer-partial-placement-refresh, designer-shipping-properties, designer-workspace, designer-workspace-controls, designer-workspace-toolbox-enter, designer-workspace-toolbox-rating, designer-id-rename, designer-run-compiled, workbench, text-editor-shared-picker, text-editor-multiple-picker, text-editor-csharp-startup, message-box, tool-window-caption, combo-box-popup, context-menu-overflow, property-grid-form, sample-startup, catalogue-startup, paint-actions, live-dashboard-actions, dashboard-panel, dashboard-panel-close-owner, dashboard-panel-bounded-inbox-flashes-off, dashboard-panel-bounded-inbox-flashes-on, dashboard-panel-bounded-inbox-motion-flashes-on, dashboard-window-isolation)");
     output.WriteLine("places-rename runs the rejected-save, Revert and valid Olive Yard rename/tag journey and requires --output <tag-instruction.png>. controls-periods accepts -- --registry or -- --csharp to select the matching Consumer construction route.");
+    output.WriteLine("junction-actions --app <app> -- --junction|--junction-csharp (Linux and Win32).");
     output.WriteLine("       places-rename --app <published-exe> --output <tag-instruction.png> captures the visible tag instruction before the edit journey.");
     output.WriteLine("search-field-actions also accepts -- --viewport-editor, --component-layout or --component-layout-csharp; designer-run-autofocus creates a temporary compiled form with an authored second-field focus target.");
     output.WriteLine("       search-field-actions --app <published-exe> --output <rating-after-keys.png> -- --component-layout (also accepts --component-layout-csharp); also writes -wrapped-tags.png and -resized-rating.png, plus Win32-only -centre-hover.png and -hover-cleared.png.");

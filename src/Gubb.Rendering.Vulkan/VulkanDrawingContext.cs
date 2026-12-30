@@ -2,6 +2,7 @@ using Gubb.Controls;
 using Gubb.Assets;
 using Gubb.Contracts.Hosting;
 using Gubb.Drawing;
+using Gubb.Rendering.Text;
 using Gubb.Styling;
 using Silk.NET.Vulkan;
 
@@ -111,6 +112,7 @@ internal sealed class VulkanDrawingContext : IControlDrawingContext, IDisposable
     private readonly float _scale;
     private readonly double _publicScale;
     private readonly double _offsetX, _offsetY;
+    private readonly ITextProvider? _textProvider;
     private double _transformOffsetX, _transformOffsetY;
     private PixelBounds _viewport;
     private LogicalBounds _logicalViewport;
@@ -125,16 +127,17 @@ internal sealed class VulkanDrawingContext : IControlDrawingContext, IDisposable
     private Scope? _controlScope;
 
     internal VulkanDrawingContext(double scale, double offsetX, double offsetY, LogicalBounds viewport, PixelBounds? parentClip = null)
-        : this(scale, offsetX, offsetY, viewport, parentClip, [])
+        : this(scale, offsetX, offsetY, viewport, parentClip, [], null)
     {
     }
 
     internal VulkanDrawingContext(double scale, double offsetX, double offsetY, LogicalBounds viewport,
-        PixelBounds? parentClip, List<VulkanDrawOperation> operations)
+        PixelBounds? parentClip, List<VulkanDrawOperation> operations, ITextProvider? textProvider = null)
     {
         if (!double.IsFinite(scale) || scale <= 0) throw new ArgumentOutOfRangeException(nameof(scale));
         if (!double.IsFinite(offsetX) || !double.IsFinite(offsetY)) throw new ArgumentOutOfRangeException(nameof(offsetX));
         _scale = (float)scale; _publicScale = scale; _offsetX = offsetX; _offsetY = offsetY;
+        _textProvider = textProvider;
         _transformOffsetX = offsetX;
         _transformOffsetY = offsetY;
         _logicalViewport = viewport;
@@ -155,7 +158,8 @@ internal sealed class VulkanDrawingContext : IControlDrawingContext, IDisposable
         PixelBounds? parentClip = null)
     {
         VerifyAccess();
-        return new VulkanDrawingContext(_publicScale, offsetX, offsetY, viewport, parentClip, _operations);
+        return new VulkanDrawingContext(_publicScale, offsetX, offsetY, viewport, parentClip, _operations,
+            _textProvider);
     }
     public bool SupportsRasterImages => true;
     public bool SupportsAntialiasedRoundedBoxes => true;
@@ -228,6 +232,25 @@ internal sealed class VulkanDrawingContext : IControlDrawingContext, IDisposable
         VerifyDrawing();
         ArgumentNullException.ThrowIfNull(source);
         PixelBounds area = ToLocalPixels(bounds);
+        DrawImageAtPixels(source, area);
+    }
+
+    public void DrawPath(IRasterPath path, double offsetX, double offsetY, DrawingTransform? transform = null)
+    {
+        VerifyDrawing();
+        ArgumentNullException.ThrowIfNull(path);
+        var clip = new LogicalBounds(_clip.X, _clip.Y, _clip.Width, _clip.Height);
+        path.Rasterize(_offsetX + _origin.X + offsetX, _offsetY + _origin.Y + offsetY,
+            _publicScale, clip,
+            (image, left, top) =>
+            {
+                var area = new PixelBounds(left, top, image.Width, image.Height);
+                DrawImageAtPixels(image, area);
+            }, transform);
+    }
+
+    private void DrawImageAtPixels(DecodedRasterImage source, PixelBounds area)
+    {
         PixelBounds clip = PixelBounds.Intersect(_clip, area);
         if (!area.IsEmpty && !clip.IsEmpty)
             RecordPayload(area, clip, new VulkanImageDraw(source));
@@ -298,6 +321,16 @@ internal sealed class VulkanDrawingContext : IControlDrawingContext, IDisposable
         if (layout.Lines.Count != 0 && !clip.IsEmpty)
             _operations.Add(VulkanDrawOperation.PreparedText(area, clip, layout, _scale, foreground, alignment,
                 _roundedClip, _replayTransform));
+    }
+
+    public DecodedRasterImage RenderPreparedTextMask(PreparedTextLayout layout, LogicalBounds bounds,
+        LogicalBounds visibleBounds, TextAlignment alignment, double rasterScale)
+    {
+        VerifyDrawing();
+        ITextProvider provider = _textProvider ??
+            throw new NotSupportedException("This Vulkan recording context has no text provider for transformed text.");
+        return GlyphDrawingContext.CreatePreparedTextMask(provider, layout, bounds, visibleBounds,
+            alignment, rasterScale);
     }
 
     public void DrawInlinePreparedText(PreparedTextLayout layout, IReadOnlyList<RgbaColor> palette,
@@ -527,7 +560,7 @@ internal sealed class VulkanDrawingContext : IControlDrawingContext, IDisposable
             projectedHostClip = PixelBounds.Intersect(projectedHostClip, parentProjectedClip);
         DisplayTransform displayTransform = _displayTransform.Compose(transform);
         using var nested = new VulkanDrawingContext(_publicScale, _offsetX + _origin.X, _offsetY + _origin.Y,
-            sourceInk, clipPixels, _operations)
+            sourceInk, clipPixels, _operations, _textProvider)
         {
             _transformOffsetX = this._transformOffsetX,
             _transformOffsetY = this._transformOffsetY,
@@ -555,7 +588,7 @@ internal sealed class VulkanDrawingContext : IControlDrawingContext, IDisposable
             _displayTransform.TranslateX + (_displayTransform.ScaleX - 1) * _origin.X,
             _displayTransform.TranslateY + (_displayTransform.ScaleY - 1) * _origin.Y);
         using var nested = new VulkanDrawingContext(_publicScale, _offsetX + _origin.X, _offsetY + _origin.Y,
-            viewport, _clip, _operations)
+            viewport, _clip, _operations, _textProvider)
         {
             _displayTransform = displayTransform
         };

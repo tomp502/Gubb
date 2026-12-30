@@ -128,6 +128,9 @@
     <Project Path="samples/JobsDesk.Qt/Gubb.JobsDesk.Qt.csproj">
       <BuildType Solution="LinuxDebug|*" Project="Debug" />
     </Project>
+    <Project Path="samples/Junction/Gubb.Junction.csproj">
+      <BuildType Solution="LinuxDebug|*" Project="LinuxDebug" />
+    </Project>
     <Project Path="samples/LiveDashboard/Gubb.LiveDashboard.csproj">
       <BuildType Solution="LinuxDebug|*" Project="Debug" />
     </Project>

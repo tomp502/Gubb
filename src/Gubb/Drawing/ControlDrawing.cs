@@ -125,33 +125,72 @@ internal sealed record CustomControlDrawing(ReadOnlyMemory<CustomDrawingCommand>
     double OffsetX = 0, double OffsetY = 0) : ControlDrawing
 {
     internal override void Draw(IControlDrawingContext context, double width, double height)
+        => DrawCommands(context, Commands, null, OffsetX, OffsetY);
+
+    private static void DrawCommands(IControlDrawingContext context, ReadOnlyMemory<CustomDrawingCommand> commands,
+        DrawingTransform? transform, double offsetX, double offsetY)
     {
-        foreach (CustomDrawingCommand command in Commands.Span)
+        foreach (CustomDrawingCommand command in commands.Span)
         {
+            if (command is CustomDrawTransformed group)
+            {
+                DrawingTransform combinedTransform = transform is { } enclosing
+                    ? group.Transform.Then(enclosing)
+                    : group.Transform;
+                if (IsTranslationOnly(combinedTransform))
+                {
+                    DrawCommands(context, group.Commands, null, offsetX + combinedTransform.OffsetX,
+                        offsetY + combinedTransform.OffsetY);
+                }
+                else
+                {
+                    DrawCommands(context, group.Commands, combinedTransform, offsetX, offsetY);
+                }
+
+                continue;
+            }
+
+            if (command is CustomBaseContentMarker) continue;
+
+            if (command is IRasterPath path)
+            {
+                context.DrawPath(path, offsetX, offsetY, transform);
+                continue;
+            }
+
+            if (transform is { } activeTransform)
+            {
+                TransformedCustomDrawing.Draw(context, command, activeTransform, offsetX, offsetY);
+                continue;
+            }
+
             switch (command)
             {
                 case CustomFillRectangle fill:
-                    context.FillRectangle(Translate(fill.Bounds), fill.Colour);
+                    context.FillRectangle(Translate(fill.Bounds, offsetX, offsetY), fill.Colour);
                     break;
                 case CustomRoundedBox rounded:
-                    DrawRoundedBox(context, rounded, Translate(rounded.Bounds));
+                    DrawRoundedBox(context, rounded, Translate(rounded.Bounds, offsetX, offsetY));
                     break;
                 case CustomDrawText text:
-                    context.DrawPreparedText(text.Layout, text.Foreground, Translate(text.Bounds), text.Alignment);
+                    context.DrawPreparedText(text.Layout, text.Foreground,
+                        Translate(text.Bounds, offsetX, offsetY), text.Alignment);
                     break;
                 case CustomDrawImage image:
-                    if (context.SupportsRasterImages) context.DrawImage(image.Image, Translate(image.Bounds));
-                    break;
-                case CustomBaseContentMarker:
+                    if (context.SupportsRasterImages)
+                        context.DrawImage(image.Image, Translate(image.Bounds, offsetX, offsetY));
                     break;
                 default:
                     throw new InvalidOperationException("The captured custom drawing command is unsupported.");
             }
         }
-
-        LogicalBounds Translate(LogicalBounds bounds) => new(bounds.X + OffsetX, bounds.Y + OffsetY,
-            bounds.Width, bounds.Height);
     }
+
+    private static bool IsTranslationOnly(DrawingTransform transform) =>
+        transform.M11 == 1 && transform.M12 == 0 && transform.M21 == 0 && transform.M22 == 1;
+
+    private static LogicalBounds Translate(LogicalBounds bounds, double offsetX, double offsetY) =>
+        new(bounds.X + offsetX, bounds.Y + offsetY, bounds.Width, bounds.Height);
 
     private static void DrawRoundedBox(IControlDrawingContext context, CustomRoundedBox rounded,
         LogicalBounds bounds)

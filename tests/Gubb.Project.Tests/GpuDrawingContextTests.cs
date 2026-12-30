@@ -335,6 +335,85 @@ public sealed class GpuDrawingContextTests
             "a selected cell narrower than one physical pixel remains visible");
     }
 
+    [TestCase(1.0)]
+    [TestCase(1.5)]
+    public void PolylineSubmitsCroppedPhysicalImagesAtTheControlScaleAndInPaintOrder(double scale)
+    {
+        using var preparation = new PortableTextPreparation();
+        var viewport = new LogicalBounds(7, 9, 80, 60);
+        var control = new LogicalBounds(10, 8, 40, 30);
+        var clip = new LogicalBounds(12, 9, 34, 26);
+        const double offsetX = 3;
+        const double offsetY = 5;
+        const double contentOffsetX = 2;
+        const double contentOffsetY = 1;
+        var line = new Polyline([new LogicalPoint(-150, 4), new LogicalPoint(8, 14), new LogicalPoint(250, 4)]);
+        RoundedBoxContour roundedClip = RoundedBoxContour.FromUniformRadius(new LogicalBounds(0, 0, 40, 30), 6);
+        var surface = new RecordingSurface();
+        var context = new GpuDrawingContext(surface, preparation.TextProvider, scale,
+            offsetX, offsetY, viewport, 150, 120);
+
+        using (context.BeginControl(control, clip, roundedClip))
+        {
+            context.DrawPath(new CustomDrawPolyline(line, 4, new RgbaColor(240, 20, 30, 128)), contentOffsetX, contentOffsetY);
+            context.DrawPath(new CustomDrawPolyline(line, 4, new RgbaColor(240, 20, 30, 128)), contentOffsetX, contentOffsetY);
+            var offsetProbe = new Polyline([new LogicalPoint(7, 14), new LogicalPoint(9, 14)]);
+            context.DrawPath(new CustomDrawPolyline(offsetProbe, 1, new RgbaColor(20, 120, 240, 255)), contentOffsetX, contentOffsetY);
+            context.DrawRoundedBox(new LogicalBounds(20, 16, 8, 8), 4,
+                new RgbaColor(20, 180, 40, 255), 0, null, null);
+            context.DrawText("R", null, 10, new RgbaColor(255, 255, 255, 255), new LogicalBounds(23, 16, 8, 14));
+        }
+
+        RecordedDraw[] polylineDraws = surface.Draws.Where(draw => draw.Image is not null).ToArray();
+        long submittedBytes = polylineDraws.Sum(draw => (long)draw.Image!.Width * draw.Image.Height * 4);
+        TestContext.Progress.WriteLine(
+            $"Recorded shared-GPU polyline image submissions: {polylineDraws.Length}; cropped RGBA bytes: {submittedBytes}. " +
+            "The recording surface does not perform or measure device uploads.");
+
+        LogicalBounds physicalClip = DrawingPixelEdge.ToPixelBounds(clip, offsetX, offsetY, scale);
+        Assert.That(polylineDraws, Has.Length.EqualTo(3),
+            "Each connected stroke reaches the existing image submission path once, including same-size and short follow-up strokes.");
+        DecodedRasterImage firstStroke = polylineDraws[0].Image!;
+        DecodedRasterImage repeatedStroke = polylineDraws[1].Image!;
+        Assert.That((repeatedStroke.Width, repeatedStroke.Height),
+            Is.EqualTo((firstStroke.Width, firstStroke.Height)));
+        foreach (RecordedDraw draw in polylineDraws)
+        {
+            DecodedRasterImage image = draw.Image!;
+            GpuDrawParameters parameters = draw.Parameters;
+            Assert.That(image.Width, Is.EqualTo((int)parameters.Bounds.Z));
+            Assert.That(image.Height, Is.EqualTo((int)parameters.Bounds.W));
+            Assert.That(parameters.Clip.X, Is.GreaterThanOrEqualTo(physicalClip.X));
+            Assert.That(parameters.Clip.Y, Is.GreaterThanOrEqualTo(physicalClip.Y));
+            Assert.That(parameters.Clip.X + parameters.Clip.Z, Is.LessThanOrEqualTo(physicalClip.Right));
+            Assert.That(parameters.Clip.Y + parameters.Clip.W, Is.LessThanOrEqualTo(physicalClip.Bottom));
+            Assert.That(GetRoundedClip(parameters), Is.Not.Null,
+                "The cropped image submission keeps the current rounded control clip.");
+
+            double expectedX = (offsetX + control.X + contentOffsetX + 8) * scale;
+            double expectedY = (offsetY + control.Y + contentOffsetY + 14) * scale;
+            Assert.That(parameters.Bounds.X, Is.LessThanOrEqualTo(expectedX));
+            Assert.That(parameters.Bounds.X + parameters.Bounds.Z, Is.GreaterThan(expectedX));
+            Assert.That(parameters.Bounds.Y, Is.LessThanOrEqualTo(expectedY));
+            Assert.That(parameters.Bounds.Y + parameters.Bounds.W, Is.GreaterThan(expectedY));
+        }
+
+        Assert.That(surface.Draws[0].Image, Is.Not.Null, "Polyline images retain their position before markers and captions.");
+        Assert.That(surface.Draws[1].Image, Is.Not.Null);
+        Assert.That(surface.Draws[2].Image, Is.Not.Null, "The narrow offset witness uses the same image route.");
+        double probeX = (offsetX + control.X + contentOffsetX + 8) * scale;
+        double probeY = (offsetY + control.Y + contentOffsetY + 14) * scale;
+        GpuDrawParameters probe = surface.Draws[2].Parameters;
+        Assert.That(probe.Bounds.X, Is.LessThanOrEqualTo(probeX));
+        Assert.That(probe.Bounds.X + probe.Bounds.Z, Is.GreaterThan(probeX));
+        Assert.That(probe.Bounds.Y, Is.LessThanOrEqualTo(probeY));
+        Assert.That(probe.Bounds.Y + probe.Bounds.W, Is.GreaterThan(probeY),
+            "A narrow stroke pins the non-zero viewport, control and padding offsets at fractional scale.");
+        Assert.That(surface.Draws[3].Image, Is.Null);
+        Assert.That(surface.Draws.Skip(4).Any(draw => draw.Glyph is not null), Is.True,
+            "The caption is submitted after both connected strokes and the rounded marker.");
+    }
+
     [Test]
     public void RoundedTextSelectionCommandHonoursParentCornerForSharedAndVulkanDrawing()
     {

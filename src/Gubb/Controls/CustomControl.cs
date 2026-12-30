@@ -225,6 +225,7 @@ public sealed class CustomDrawingBuilder
     private TextBoxGeometryPreparer? _prepareTextBox;
     private CustomControlStyleSnapshot? _styles;
     private List<CustomDrawingCommand>? _commands;
+    private DrawingTransform? _currentTransform;
     private int _textLength;
     private int _baseMarkersBeforeFirstCommand;
     private bool _requestedNextFrame;
@@ -292,6 +293,146 @@ public sealed class CustomDrawingBuilder
     /// <param name="bounds">The rectangle in content-local logical coordinates.</param>
     /// <param name="colour">The rectangle's RGBA colour.</param>
     public void FillRectangle(LogicalBounds bounds, RgbaColor colour) => Add(new CustomFillRectangle(bounds, colour));
+
+    /// <summary>Records a straight line between two content-local logical points.</summary>
+    /// <param name="start">The start point in logical units relative to the control's content origin.</param>
+    /// <param name="end">The end point in logical units relative to the control's content origin.</param>
+    /// <param name="width">The positive stroke width in logical units.</param>
+    /// <param name="colour">The stroke colour, including alpha.</param>
+    /// <remarks>The stroke has round ends and joins. Equal endpoints produce no stroke.</remarks>
+    /// <exception cref="ArgumentOutOfRangeException">A point coordinate is not finite, or <paramref name="width"/> is not finite and positive.</exception>
+    /// <exception cref="InvalidOperationException">The drawing capture has ended or is used from another thread.</exception>
+    public void DrawLine(LogicalPoint start, LogicalPoint end, double width, RgbaColor colour) =>
+        DrawPolyline([start, end], width, colour);
+
+    /// <summary>Records drawing commands through an affine transform.</summary>
+    /// <param name="transform">The finite, invertible mapping applied to points and geometry in the scope.</param>
+    /// <param name="draw">The drawing commands to capture through the mapping.</param>
+    /// <remarks>Nested scopes apply their local mapping first, then the enclosing mapping. The scope ends when the callback returns or throws. Base content markers remain outside the transform.</remarks>
+    /// <exception cref="ArgumentNullException"><paramref name="draw"/> is <see langword="null"/>.</exception>
+    /// <exception cref="ArgumentException"><paramref name="transform"/> or its composition with the enclosing mapping is singular.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">Composition with the enclosing mapping produces a non-finite value.</exception>
+    /// <exception cref="InvalidOperationException">The drawing capture has ended or is used from another thread.</exception>
+    public void WithTransform(DrawingTransform transform, Action<CustomDrawingBuilder> draw)
+    {
+        VerifyOpen();
+        ArgumentNullException.ThrowIfNull(draw);
+
+        DrawingTransform? enclosingTransform = _currentTransform;
+        DrawingTransform combinedTransform = enclosingTransform is { } enclosing
+            ? transform.Then(enclosing)
+            : transform;
+        if (!combinedTransform.TryInverse(out _))
+            throw new ArgumentException("The composed drawing transform must be finite and invertible.", nameof(transform));
+
+        int firstCommand = _commands?.Count ?? 0;
+        _currentTransform = combinedTransform;
+        try
+        {
+            draw(this);
+        }
+        finally
+        {
+            _currentTransform = enclosingTransform;
+            if (transform != DrawingTransform.Identity)
+                CaptureTransformedCommands(firstCommand, transform);
+        }
+    }
+
+    /// <summary>Records a connected stroke through a snapshot of the supplied content-local points.</summary>
+    /// <param name="points">Points in logical units relative to the control's content origin. Adjacent repeats are ignored.</param>
+    /// <param name="width">The positive stroke width in logical units.</param>
+    /// <param name="colour">The stroke colour, including alpha.</param>
+    /// <remarks>The caller can change or reuse the source span after this method returns. The stroke has round ends and joins. Fewer than two distinct consecutive points produce no stroke.</remarks>
+    /// <exception cref="ArgumentOutOfRangeException">A point coordinate is not finite, or <paramref name="width"/> is not finite and positive.</exception>
+    /// <exception cref="InvalidOperationException">The drawing capture has ended or is used from another thread.</exception>
+    public void DrawPolyline(ReadOnlySpan<LogicalPoint> points, double width, RgbaColor colour)
+    {
+        VerifyOpen();
+        ValidateStrokeWidth(width);
+        Polyline line = new(points);
+        DrawPolylineCore(line, width, colour);
+    }
+
+    /// <summary>Records a connected stroke using an immutable polyline.</summary>
+    /// <param name="line">The immutable points to draw in logical units relative to the control's content origin.</param>
+    /// <param name="width">The positive stroke width in logical units.</param>
+    /// <param name="colour">The stroke colour, including alpha.</param>
+    /// <remarks>The stroke has round ends and joins. Fewer than two distinct consecutive points produce no stroke.</remarks>
+    /// <exception cref="ArgumentNullException"><paramref name="line"/> is <see langword="null"/>.</exception>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="width"/> is not finite and positive.</exception>
+    /// <exception cref="InvalidOperationException">The drawing capture has ended or is used from another thread.</exception>
+    public void DrawPolyline(Polyline line, double width, RgbaColor colour)
+    {
+        VerifyOpen();
+        ArgumentNullException.ThrowIfNull(line);
+        ValidateStrokeWidth(width);
+        DrawPolylineCore(line, width, colour);
+    }
+
+    /// <summary>Records one non-zero-winding fill made from closed point contours.</summary>
+    /// <param name="contours">Immutable contours whose direction determines whether they fill or cut a hole.</param>
+    /// <param name="colour">The fill colour, including alpha.</param>
+    /// <remarks>Each contour closes from its last point to its first. Contours with fewer than three distinct points are ignored.</remarks>
+    /// <exception cref="ArgumentNullException">A contour is <see langword="null"/>.</exception>
+    /// <exception cref="InvalidOperationException">The drawing capture has ended or is used from another thread.</exception>
+    public void FillPolygon(ReadOnlySpan<Polyline> contours, RgbaColor colour)
+    {
+        VerifyOpen();
+        if (contours.IsEmpty) return;
+
+        var snapshot = new Polyline[contours.Length];
+        int count = 0;
+        foreach (Polyline? contour in contours)
+        {
+            ArgumentNullException.ThrowIfNull(contour);
+            if (contour.Points.Length < 3) continue;
+            snapshot[count++] = contour;
+        }
+
+        if (count == 0) return;
+        if (count != snapshot.Length) Array.Resize(ref snapshot, count);
+        Add(new CustomDrawPolygon(Array.AsReadOnly(snapshot), colour));
+    }
+
+    /// <summary>Records a connected stroke with a repeated dash and gap measured along its points.</summary>
+    /// <param name="line">The immutable points to draw in logical units relative to the control's content origin.</param>
+    /// <param name="width">The positive stroke width in logical units.</param>
+    /// <param name="colour">The stroke colour, including alpha.</param>
+    /// <param name="dashLength">The positive length of each painted section in logical units.</param>
+    /// <param name="gapLength">The positive length of each unpainted section in logical units.</param>
+    /// <remarks>The pattern follows the connected line through bends. A separate call starts a new pattern.</remarks>
+    /// <exception cref="ArgumentNullException"><paramref name="line"/> is <see langword="null"/>.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">A width, dash length or gap length is not finite and positive.</exception>
+    /// <exception cref="InvalidOperationException">The drawing capture has ended or is used from another thread.</exception>
+    public void DrawDashedPolyline(Polyline line, double width, RgbaColor colour, double dashLength, double gapLength)
+    {
+        VerifyOpen();
+        ArgumentNullException.ThrowIfNull(line);
+        ValidateStrokeWidth(width);
+        ValidateDashLength(dashLength, nameof(dashLength));
+        ValidateDashLength(gapLength, nameof(gapLength));
+        if (line.Points.Length < 2) return;
+        Add(new CustomDrawPolyline(line, width, colour, dashLength, gapLength));
+    }
+
+    private static void ValidateStrokeWidth(double width)
+    {
+        if (!double.IsFinite(width) || width <= 0)
+            throw new ArgumentOutOfRangeException(nameof(width), "A stroke width must be finite and positive.");
+    }
+
+    private static void ValidateDashLength(double length, string parameterName)
+    {
+        if (!double.IsFinite(length) || length <= 0)
+            throw new ArgumentOutOfRangeException(parameterName, "A dash and gap length must be finite and positive.");
+    }
+
+    private void DrawPolylineCore(Polyline line, double width, RgbaColor colour)
+    {
+        if (line.Points.Length < 2) return;
+        Add(new CustomDrawPolyline(line, width, colour));
+    }
 
     /// <summary>Records a rounded rectangle.</summary>
     /// <param name="bounds">The shape bounds in content-local logical coordinates.</param>
@@ -403,6 +544,38 @@ public sealed class CustomDrawingBuilder
         _commands.Add(command);
     }
 
+    private void CaptureTransformedCommands(int firstCommand, DrawingTransform transform)
+    {
+        if (_commands is null || firstCommand >= _commands.Count) return;
+
+        var replacement = new List<CustomDrawingCommand>();
+        var segment = new List<CustomDrawingCommand>();
+        for (int index = firstCommand; index < _commands.Count; index++)
+        {
+            CustomDrawingCommand command = _commands[index];
+            if (command is CustomBaseContentMarker)
+            {
+                AddTransformedSegment();
+                replacement.Add(command);
+                continue;
+            }
+
+            segment.Add(command);
+        }
+
+        AddTransformedSegment();
+        _commands.RemoveRange(firstCommand, _commands.Count - firstCommand);
+        _commands.InsertRange(firstCommand, replacement);
+
+        void AddTransformedSegment()
+        {
+            if (segment.Count == 0) return;
+            CustomDrawingCommand[] commands = segment.ToArray();
+            replacement.Add(new CustomDrawTransformed(transform, commands));
+            segment.Clear();
+        }
+    }
+
     private void VerifyOpen()
     {
         if (Environment.CurrentManagedThreadId != _ownerThreadId)
@@ -418,6 +591,23 @@ internal sealed record CustomRoundedBox(LogicalBounds Bounds, double Radius, Rgb
 internal sealed record CustomDrawText(PreparedTextLayout Layout, RgbaColor Foreground, LogicalBounds Bounds,
     TextAlignment Alignment) : CustomDrawingCommand;
 internal sealed record CustomDrawImage(CapturedIcon Image, LogicalBounds Bounds) : CustomDrawingCommand;
+internal sealed record CustomDrawPolyline(Polyline Line, double Width, RgbaColor Colour, double DashLength = 0,
+    double GapLength = 0) : CustomDrawingCommand, IRasterPath
+{
+    void IRasterPath.Rasterize(double originX, double originY, double scale, LogicalBounds pixelClip,
+        Action<DecodedRasterImage, int, int> draw, DrawingTransform? transform) =>
+        PolylineRasterizer.Draw(Line, originX, originY, scale, Width, Colour, pixelClip, draw, transform,
+            DashLength, GapLength);
+}
+
+internal sealed record CustomDrawPolygon(IReadOnlyList<Polyline> Contours, RgbaColor Colour) : CustomDrawingCommand, IRasterPath
+{
+    void IRasterPath.Rasterize(double originX, double originY, double scale, LogicalBounds pixelClip,
+        Action<DecodedRasterImage, int, int> draw, DrawingTransform? transform) =>
+        PolylineRasterizer.Fill(Contours, originX, originY, scale, Colour, pixelClip, draw, transform);
+}
+internal sealed record CustomDrawTransformed(DrawingTransform Transform,
+    ReadOnlyMemory<CustomDrawingCommand> Commands) : CustomDrawingCommand;
 internal sealed record CustomBaseContentMarker : CustomDrawingCommand;
 internal readonly record struct CustomContentPadding(double Left, double Right, double Top, double Bottom);
 internal sealed record CustomContentDrawingCapture(CustomContentPadding Padding,

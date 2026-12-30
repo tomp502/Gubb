@@ -1,5 +1,6 @@
 using Gubb.Controls;
 using Gubb.Contracts.Hosting;
+using Gubb.Assets;
 using Gubb.Drawing;
 using Gubb.Layout;
 using Gubb.Styling;
@@ -37,6 +38,63 @@ internal sealed partial class GdiDrawingContext
                 foreground: foreground, palette: null, visibleOwners: null);
         }
     }
+
+    public DecodedRasterImage RenderPreparedTextMask(PreparedTextLayout layout, LogicalBounds bounds,
+        LogicalBounds visibleBounds, TextAlignment alignment, double rasterScale)
+    {
+        VerifyDrawing();
+        ArgumentNullException.ThrowIfNull(layout);
+        if (!double.IsFinite(rasterScale) || rasterScale <= 0)
+            throw new ArgumentOutOfRangeException(nameof(rasterScale));
+        if (_emptyClip || visibleBounds.Width <= 0 || visibleBounds.Height <= 0)
+            return new DecodedRasterImage(1, 1, new byte[4]);
+
+        double maximumScale = Math.Min(MaximumTransformSurfaceEdge / visibleBounds.Width,
+            Math.Min(MaximumTransformSurfaceEdge / visibleBounds.Height,
+                Math.Sqrt(MaximumTransformSurfacePixels / (visibleBounds.Width * visibleBounds.Height))));
+        uint dpi = ResolveTextMaskDpi(Math.Min(rasterScale, maximumScale));
+        double actualScale = dpi / 96d;
+        int width = Math.Max(1, checked((int)Math.Ceiling(visibleBounds.Width * actualScale)));
+        int height = Math.Max(1, checked((int)Math.Ceiling(visibleBounds.Height * actualScale)));
+
+        using var blackLease = new TransformSurfaceLease(
+            GdiAlphaSurface.CreateBlank(deviceContext, width, height, _retirementOwner), _retirementOwner);
+        LogicalBounds surfaceBounds = new(0, 0, width / actualScale, height / actualScale);
+        int cropX = checked((int)Math.Round((visibleBounds.X - bounds.X) * actualScale));
+        int cropY = checked((int)Math.Round((visibleBounds.Y - bounds.Y) * actualScale));
+        LogicalBounds captionBounds = new(0, 0, bounds.Width, bounds.Height);
+
+        void DrawMask(IControlDrawingContext drawing)
+        {
+            using IDisposable scope = drawing.BeginControl(captionBounds);
+            // Keep glyph rounding anchored to the full caption, then move its pixels into the cropped mask.
+            if (!NativeMethods.SetViewportOrgEx(blackLease.Surface.DeviceContext, -cropX, -cropY, 0))
+                throw new System.ComponentModel.Win32Exception(Marshal.GetLastPInvokeError(), "SetViewportOrgEx failed before rendering a prepared caption mask.");
+
+            drawing.DrawPreparedText(layout,
+                new RgbaColor(byte.MaxValue, byte.MaxValue, byte.MaxValue, byte.MaxValue),
+                captionBounds, alignment);
+        }
+
+        RenderSource(blackLease.Surface, 0x000000, surfaceBounds, width, height, dpi, DrawMask,
+            _blurReplaySequence, _blurReplayPassIndex);
+        byte[] black = blackLease.Surface.ReadPixels(width, height);
+        byte[] rgba = new byte[checked(width * height * 4)];
+        for (int pixel = 0; pixel < width * height; pixel++)
+        {
+            int index = pixel * 4;
+            int alpha = (black[index] + black[index + 1] + black[index + 2]) / 3;
+            rgba[index] = rgba[index + 1] = rgba[index + 2] = byte.MaxValue;
+            rgba[index + 3] = (byte)Math.Clamp(alpha, 0, 255);
+        }
+        return new DecodedRasterImage(width, height, rgba);
+    }
+
+    public double GetPreparedTextMaskRasterScale(double requestedScale) =>
+        ResolveTextMaskDpi(requestedScale) / 96d;
+
+    private static uint ResolveTextMaskDpi(double rasterScale) =>
+        (uint)Math.Clamp(Math.Floor(96 * rasterScale), 1, 49_152);
 
     public void DrawInlinePreparedText(PreparedTextLayout layout, IReadOnlyList<RgbaColor> palette,
         IReadOnlyList<bool> visibleOwners, LogicalBounds bounds)

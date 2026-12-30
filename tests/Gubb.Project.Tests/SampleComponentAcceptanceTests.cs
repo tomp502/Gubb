@@ -1,4 +1,5 @@
 using System.ComponentModel;
+using System.Diagnostics;
 using System.Reflection;
 using Gubb.Compilation;
 using Gubb.Controls;
@@ -6,6 +7,8 @@ using Gubb.CustomControls;
 using Gubb.Drawing;
 using Gubb.Hosting;
 using Gubb.Layout;
+using Gubb.Junction;
+using Gubb.Rendering.Text;
 using Gubb.Styling;
 using Gubb.Ui;
 using NUnit.Framework;
@@ -34,6 +37,225 @@ public sealed class SampleComponentAcceptanceTests
         Type formType = assembly.GetType("Gubb.SearchField.Consumer.ComponentLayoutCSharpForm", throwOnError: true)!;
         var form = (UiForm)Activator.CreateInstance(formType, InstanceMembers, binder: null, args: [], culture: null)!;
         AssertPopulatedComponentForm(form);
+    }
+
+    [TestCase(false)]
+    [TestCase(true)]
+    public void Junction_forms_keep_route_geometry_and_captured_input_on_the_displayed_view(bool useCSharp)
+    {
+        UiForm form = useCSharp ? new JunctionCSharpForm() : new JunctionForm();
+        using var textPreparation = new PortableTextPreparation();
+        ShippingBillingBindingAcceptanceTests.RunActualForm(form, window =>
+        {
+            Assert.That(window.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
+            UiRoot root = window.Content.Root;
+            UiInstance app = root.Children.OfType<UiInstance>().Single();
+            JunctionControl junction = app.Find<JunctionControl>("junction")!;
+            Button pause = app.Find<Button>("pause-resume")!;
+            Label status = app.Find<Label>("selection-status")!;
+            Assert.That(junction.IsPaused, Is.True);
+            Assert.That(junction.SelectedService, Is.EqualTo(JunctionService.North));
+            Assert.That(status.Text, Is.EqualTo("Selected: North service · Paused"));
+            Assert.That(root.TryGetLayoutBounds(junction, out LayoutBox plotBounds), Is.True);
+
+            CustomContentDrawingCapture initialCapture = CaptureJunctionContent(junction, plotBounds.ContentBox,
+                textPreparation.PrepareTextBox);
+            Assert.That(initialCapture.RequestsNextFrame, Is.False);
+            CustomDrawTransformed initialPlot = initialCapture.Commands.ToArray().OfType<CustomDrawTransformed>().Single();
+            CustomDrawPolyline[] initialRoutes = initialPlot.Commands.ToArray().OfType<CustomDrawPolyline>().ToArray();
+            Assert.That(initialRoutes, Has.Length.EqualTo(2), "Separate strokes leave no connecting chord between branches.");
+            LogicalPoint[] northPoints = initialRoutes[0].Line.Points.ToArray();
+            LogicalPoint[] southPoints = initialRoutes[1].Line.Points.ToArray();
+            Assert.That(northPoints, Has.Length.EqualTo(52));
+            Assert.That(northPoints[25], Is.EqualTo(new LogicalPoint(50, 50)));
+            Assert.That(northPoints[50], Is.EqualTo(new LogicalPoint(100, 0)));
+            Assert.That(northPoints[51], Is.EqualTo(new LogicalPoint(125, -50)),
+                "The adjoining straight segment leaves the quadratic along its tangent.");
+            Assert.That(southPoints, Is.EqualTo(new[]
+            {
+                new LogicalPoint(100, 0), new LogicalPoint(160, 65)
+            }));
+            Assert.That(initialRoutes[0].Colour, Is.EqualTo(new RgbaColor(210, 95, 35, 255)));
+            Assert.That(initialRoutes[1].Colour, Is.EqualTo(new RgbaColor(100, 115, 135, 230)));
+
+            LogicalBounds south = CaptureRegion(junction, plotBounds.ContentBox, "train-south");
+            double southX = plotBounds.ContentBox.X + south.X + south.Width / 2;
+            double southY = plotBounds.ContentBox.Y + south.Y + south.Height / 2;
+            window.HandleInput(coordinator => coordinator.PointerMoved(southX, southY));
+            window.HandleInput(coordinator => coordinator.PointerPressed(southX, southY));
+            window.HandleInput(coordinator => coordinator.CancelInput());
+            window.HandleInput(coordinator => coordinator.PointerReleased(southX + 20, southY + 9));
+            Assert.That(junction.SelectedService, Is.EqualTo(JunctionService.North),
+                "Releasing a cancelled press on the unselected South train does not select it.");
+            Assert.That(status.Text, Is.EqualTo("Selected: North service · Paused"));
+            Assert.That(window.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
+            LogicalBounds southAfterCancellation = CaptureRegion(junction, plotBounds.ContentBox, "train-south");
+            Assert.That(southAfterCancellation.X + southAfterCancellation.Width / 2,
+                Is.EqualTo(south.X + south.Width / 2).Within(0.01),
+                "Releasing a cancelled press does not pan the South train horizontally.");
+            Assert.That(southAfterCancellation.Y + southAfterCancellation.Height / 2,
+                Is.EqualTo(south.Y + south.Height / 2).Within(0.01),
+                "Releasing a cancelled press does not pan the South train vertically.");
+
+            window.HandleInput(coordinator => coordinator.PointerMoved(southX, southY));
+            window.HandleInput(coordinator => coordinator.PointerPressed(southX, southY));
+            window.HandleInput(coordinator => coordinator.CancelInput());
+            window.HandleInput(coordinator => coordinator.PointerReleased(southX, southY));
+            Assert.That(junction.SelectedService, Is.EqualTo(JunctionService.North),
+                "Releasing a cancelled click on the unselected South train does not select it.");
+            Assert.That(status.Text, Is.EqualTo("Selected: North service · Paused"));
+
+            window.HandleInput(coordinator => coordinator.PointerMoved(southX, southY));
+            window.HandleInput(coordinator => coordinator.PointerPressed(southX, southY));
+            window.HandleInput(coordinator => coordinator.PointerReleased(southX, southY));
+            Assert.That(junction.SelectedService, Is.EqualTo(JunctionService.South));
+            Assert.That(status.Text, Is.EqualTo("Selected: South service · Paused"));
+            Assert.That(window.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
+
+            CustomDrawTransformed selectedPlot = CaptureJunctionContent(junction, plotBounds.ContentBox,
+                textPreparation.PrepareTextBox).Commands.ToArray().OfType<CustomDrawTransformed>().Single();
+            CustomDrawPolyline[] selectedRoutes = selectedPlot.Commands.ToArray().OfType<CustomDrawPolyline>().ToArray();
+            Assert.That(selectedRoutes[0].Colour, Is.EqualTo(new RgbaColor(100, 115, 135, 230)));
+            Assert.That(selectedRoutes[1].Colour, Is.EqualTo(new RgbaColor(210, 95, 35, 255)));
+            Assert.That(initialPlot.Transform, Is.Not.EqualTo(selectedPlot.Transform));
+            Assert.That(initialRoutes[0].Colour, Is.EqualTo(new RgbaColor(210, 95, 35, 255)),
+                "Changing selection does not mutate an earlier drawing capture.");
+            DrawingTransform selectedTransform = selectedPlot.Transform;
+
+            LogicalPoint anchor = new(plotBounds.ContentBox.Width * 0.7, plotBounds.ContentBox.Height * 0.35);
+            Assert.That(selectedPlot.Transform.TryInverse(out DrawingTransform beforeZoomInverse), Is.True);
+            LogicalPoint worldAnchor = beforeZoomInverse.Map(anchor);
+            double anchorX = plotBounds.ContentBox.X + anchor.X;
+            double anchorY = plotBounds.ContentBox.Y + anchor.Y;
+            window.HandleInput(coordinator => coordinator.PointerWheel(anchorX, anchorY, 0, -1));
+            Assert.That(window.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
+            CustomDrawTransformed zoomedPlot = CaptureJunctionContent(junction, plotBounds.ContentBox,
+                textPreparation.PrepareTextBox).Commands.ToArray().OfType<CustomDrawTransformed>().Single();
+            Assert.That(zoomedPlot.Transform, Is.Not.EqualTo(selectedTransform));
+            Assert.That(zoomedPlot.Transform.TryInverse(out DrawingTransform afterZoomInverse), Is.True);
+            LogicalPoint worldAnchorAfterZoom = afterZoomInverse.Map(anchor);
+            Assert.That(worldAnchorAfterZoom.X, Is.EqualTo(worldAnchor.X).Within(0.001));
+            Assert.That(worldAnchorAfterZoom.Y, Is.EqualTo(worldAnchor.Y).Within(0.001));
+            Assert.That(selectedPlot.Transform, Is.EqualTo(selectedTransform),
+                "Zoom does not change the captured earlier transform.");
+
+            LogicalBounds currentSouth = CaptureRegion(junction, plotBounds.ContentBox, "train-south");
+            double pressX = plotBounds.ContentBox.X + currentSouth.X + currentSouth.Width / 2;
+            double pressY = plotBounds.ContentBox.Y + currentSouth.Y + currentSouth.Height / 2;
+            window.HandleInput(coordinator => coordinator.PointerMoved(pressX, pressY));
+            window.HandleInput(coordinator => coordinator.PointerPressed(pressX, pressY));
+            window.HandleInput(coordinator => coordinator.PointerMoved(pressX + 20, pressY + 9));
+            window.HandleInput(coordinator => coordinator.PointerReleased(pressX + 20, pressY + 9));
+            Assert.That(junction.SelectedService, Is.EqualTo(JunctionService.South),
+                "A captured pan does not select the train on release.");
+            Assert.That(window.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
+            LogicalBounds pannedSouth = CaptureRegion(junction, plotBounds.ContentBox, "train-south");
+            Assert.That(pannedSouth.X + pannedSouth.Width / 2 - (currentSouth.X + currentSouth.Width / 2),
+                Is.EqualTo(20).Within(0.01));
+            Assert.That(pannedSouth.Y + pannedSouth.Height / 2 - (currentSouth.Y + currentSouth.Height / 2),
+                Is.EqualTo(9).Within(0.01));
+
+            LogicalBounds currentNorth = CaptureRegion(junction, plotBounds.ContentBox, "train-north");
+            double northX = plotBounds.ContentBox.X + currentNorth.X + currentNorth.Width / 2;
+            double northY = plotBounds.ContentBox.Y + currentNorth.Y + currentNorth.Height / 2;
+            window.HandleInput(coordinator => coordinator.PointerMoved(northX, northY));
+            window.HandleInput(coordinator => coordinator.PointerPressed(northX, northY));
+            window.HandleInput(coordinator => coordinator.PointerReleased(northX, northY));
+            Assert.That(junction.SelectedService, Is.EqualTo(JunctionService.North));
+            Assert.That(window.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
+
+            LogicalBounds unselectedSouth = CaptureRegion(junction, plotBounds.ContentBox, "train-south");
+            double releaseStartX = plotBounds.ContentBox.X + unselectedSouth.X + unselectedSouth.Width / 2;
+            double releaseStartY = plotBounds.ContentBox.Y + unselectedSouth.Y + unselectedSouth.Height / 2;
+            window.HandleInput(coordinator => coordinator.PointerMoved(releaseStartX, releaseStartY));
+            window.HandleInput(coordinator => coordinator.PointerPressed(releaseStartX, releaseStartY));
+            window.HandleInput(coordinator => coordinator.PointerReleased(releaseStartX + 20, releaseStartY + 9));
+            Assert.That(junction.SelectedService, Is.EqualTo(JunctionService.North),
+                "A release beyond the pan threshold does not select the unselected train without a move event.");
+            Assert.That(window.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
+            LogicalBounds releasePannedSouth = CaptureRegion(junction, plotBounds.ContentBox, "train-south");
+            Assert.That(releasePannedSouth.X + releasePannedSouth.Width / 2 -
+                (unselectedSouth.X + unselectedSouth.Width / 2), Is.EqualTo(20).Within(0.01));
+            Assert.That(releasePannedSouth.Y + releasePannedSouth.Height / 2 -
+                (unselectedSouth.Y + unselectedSouth.Height / 2), Is.EqualTo(9).Within(0.01));
+
+            double followX = plotBounds.ContentBox.X + releasePannedSouth.X + releasePannedSouth.Width / 2;
+            double followY = plotBounds.ContentBox.Y + releasePannedSouth.Y + releasePannedSouth.Height / 2;
+            window.HandleInput(coordinator => coordinator.PointerMoved(followX, followY));
+            window.HandleInput(coordinator => coordinator.PointerPressed(followX, followY));
+            window.HandleInput(coordinator => coordinator.PointerReleased(followX, followY));
+            Assert.That(junction.SelectedService, Is.EqualTo(JunctionService.South));
+            Assert.That(window.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
+            LogicalBounds followingSouth = CaptureRegion(junction, plotBounds.ContentBox, "train-south");
+            Assert.That(followingSouth.X + followingSouth.Width / 2,
+                Is.EqualTo(plotBounds.ContentBox.Width / 2).Within(0.01));
+            Assert.That(followingSouth.Y + followingSouth.Height / 2,
+                Is.EqualTo(plotBounds.ContentBox.Height / 2).Within(0.01));
+
+            Assert.That(root.TryGetLayoutBounds(pause, out LayoutBox pauseBounds), Is.True);
+            double pauseX = pauseBounds.BorderBox.X + pauseBounds.BorderBox.Width / 2;
+            double pauseY = pauseBounds.BorderBox.Y + pauseBounds.BorderBox.Height / 2;
+            window.HandleInput(coordinator => coordinator.PointerMoved(pauseX, pauseY));
+            window.HandleInput(coordinator => coordinator.PointerPressed(pauseX, pauseY));
+            window.HandleInput(coordinator => coordinator.PointerReleased(pauseX, pauseY));
+            Assert.That(junction.IsPaused, Is.False);
+            Assert.That(pause.Caption, Is.EqualTo("Pause"));
+
+            long runningTimestamp = Stopwatch.GetTimestamp();
+            CustomContentDrawingCapture runningNow = CaptureJunctionContent(junction, plotBounds.ContentBox,
+                textPreparation.PrepareTextBox, runningTimestamp);
+            LogicalBounds widerPlot = new(0, 0, plotBounds.ContentBox.Width + 40, plotBounds.ContentBox.Height);
+            CustomContentDrawingCapture runningLater = CaptureJunctionContent(junction, widerPlot,
+                textPreparation.PrepareTextBox, runningTimestamp + Stopwatch.Frequency);
+            Assert.That(runningNow.RequestsNextFrame, Is.True);
+            Assert.That(runningLater.RequestsNextFrame, Is.True);
+            CustomDrawTransformed movingNow = runningNow.Commands.ToArray().OfType<CustomDrawTransformed>().Single();
+            CustomDrawTransformed movingLater = runningLater.Commands.ToArray().OfType<CustomDrawTransformed>().Single();
+            LogicalPoint trainNow = TrainCentre(movingNow, JunctionService.South);
+            LogicalPoint trainLater = TrainCentre(movingLater, JunctionService.South);
+            Assert.That(trainLater, Is.Not.EqualTo(trainNow), "The selected service advances over one second.");
+            AssertCentred(movingNow.Transform.Map(trainNow), plotBounds.ContentBox);
+            AssertCentred(movingLater.Transform.Map(trainLater), widerPlot);
+            Assert.That(window.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
+
+            window.HandleInput(coordinator => coordinator.PointerMoved(pauseX, pauseY));
+            window.HandleInput(coordinator => coordinator.PointerPressed(pauseX, pauseY));
+            window.HandleInput(coordinator => coordinator.PointerReleased(pauseX, pauseY));
+            Assert.That(junction.IsPaused, Is.True);
+            Assert.That(pause.Caption, Is.EqualTo("Resume"));
+            long pausedTimestamp = Stopwatch.GetTimestamp();
+            CustomContentDrawingCapture pausedNow = CaptureJunctionContent(junction, plotBounds.ContentBox,
+                textPreparation.PrepareTextBox, pausedTimestamp);
+            CustomContentDrawingCapture pausedLater = CaptureJunctionContent(junction, plotBounds.ContentBox,
+                textPreparation.PrepareTextBox, pausedTimestamp + Stopwatch.Frequency);
+            Assert.That(pausedNow.RequestsNextFrame, Is.False);
+            Assert.That(pausedLater.RequestsNextFrame, Is.False);
+            CustomDrawTransformed pausedPlot = pausedNow.Commands.ToArray().OfType<CustomDrawTransformed>().Single();
+            CustomDrawTransformed laterPausedPlot = pausedLater.Commands.ToArray().OfType<CustomDrawTransformed>().Single();
+            Assert.That(TrainCentre(laterPausedPlot, JunctionService.South), Is.EqualTo(TrainCentre(pausedPlot,
+                JunctionService.South)), "Pause freezes the position even at a later presentation timestamp.");
+            AssertCentred(pausedPlot.Transform.Map(TrainCentre(pausedPlot, JunctionService.South)), plotBounds.ContentBox);
+
+            window.HandleInput(coordinator => coordinator.PointerWheel(
+                plotBounds.ContentBox.X + plotBounds.ContentBox.Width / 2,
+                plotBounds.ContentBox.Y + plotBounds.ContentBox.Height / 2, 0, -4));
+            Assert.That(window.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
+            CustomDrawTransformed halfScalePlot = CaptureJunctionContent(junction, plotBounds.ContentBox,
+                textPreparation.PrepareTextBox).Commands.ToArray().OfType<CustomDrawTransformed>().Single();
+            Assert.That(TransformScale(halfScalePlot.Transform), Is.EqualTo(0.5).Within(0.001));
+            AssertCaptionsOutsideMarkers(junction, plotBounds.ContentBox, textPreparation.PrepareTextBox);
+
+            for (int step = 0; step < 4; step++)
+                window.HandleInput(coordinator => coordinator.PointerWheel(
+                    plotBounds.ContentBox.X + plotBounds.ContentBox.Width / 2,
+                    plotBounds.ContentBox.Y + plotBounds.ContentBox.Height / 2, 0, 4));
+            Assert.That(window.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
+            CustomDrawTransformed maxScalePlot = CaptureJunctionContent(junction, plotBounds.ContentBox,
+                textPreparation.PrepareTextBox).Commands.ToArray().OfType<CustomDrawTransformed>().Single();
+            Assert.That(TransformScale(maxScalePlot.Transform), Is.EqualTo(8).Within(0.001));
+            AssertCaptionsOutsideMarkers(junction, plotBounds.ContentBox, textPreparation.PrepareTextBox);
+            AssertNorthCurveChordDeviation(maxScalePlot, initialRoutes[0].Line);
+        }, prepareTextGeometry: true);
     }
 
     [Test]
@@ -511,6 +733,81 @@ public sealed class SampleComponentAcceptanceTests
     {
         ((CustomControl)component).DispatchActivated();
     }
+
+    private static CustomContentDrawingCapture CaptureJunctionContent(JunctionControl junction,
+        LogicalBounds contentBounds, TextBoxGeometryPreparer prepareTextBox, long? presentationTimestamp = null) =>
+        junction.CaptureContentDrawing(new LogicalBounds(0, 0, contentBounds.Width, contentBounds.Height),
+            prepareTextBox, hasFocus: false, isPressed: false, isEnabled: true,
+            paintTimestamp: presentationTimestamp);
+
+    private static void AssertCaptionsOutsideMarkers(JunctionControl junction, LogicalBounds contentBounds,
+        TextBoxGeometryPreparer prepareTextBox)
+    {
+        CustomDrawText[] captions = CaptureJunctionContent(junction, contentBounds, prepareTextBox)
+            .Commands.ToArray().OfType<CustomDrawText>().ToArray();
+        LogicalBounds north = CaptureRegion(junction, contentBounds, "train-north");
+        LogicalBounds south = CaptureRegion(junction, contentBounds, "train-south");
+        Assert.That(captions, Has.Length.EqualTo(2));
+        Assert.That(Overlaps(captions[0].Bounds, north), Is.False, "The North caption stays outside its scaled marker.");
+        Assert.That(Overlaps(captions[1].Bounds, south), Is.False, "The South caption stays outside its scaled marker.");
+    }
+
+    private static double TransformScale(DrawingTransform transform) =>
+        transform.Map(new LogicalPoint(1, 0)).X - transform.Map(new LogicalPoint(0, 0)).X;
+
+    private static void AssertNorthCurveChordDeviation(CustomDrawTransformed plot, Polyline northRoute)
+    {
+        const int sampledChordCount = 50;
+        const double displayScale = 1.5;
+        const double maximumPhysicalDeviation = 0.24;
+
+        ReadOnlySpan<LogicalPoint> points = northRoute.Points;
+        Assert.That(points.Length, Is.EqualTo(sampledChordCount + 2),
+            "The sampled quadratic and its adjoining tangent keep their captured points.");
+
+        double worstPhysicalDeviation = 0;
+        for (int chordIndex = 0; chordIndex < sampledChordCount; chordIndex++)
+        {
+            LogicalPoint start = points[chordIndex];
+            LogicalPoint end = points[chordIndex + 1];
+            double midpointParameter = (chordIndex + 0.5) / sampledChordCount;
+            var chordMidpoint = new LogicalPoint((start.X + end.X) / 2, (start.Y + end.Y) / 2);
+            var curveMidpoint = new LogicalPoint(100 * midpointParameter,
+                200 * midpointParameter * (1 - midpointParameter));
+            LogicalPoint paintedMidpoint = plot.Transform.Map(chordMidpoint);
+            LogicalPoint exactMidpoint = plot.Transform.Map(curveMidpoint);
+            double physicalDeviation = double.Hypot(paintedMidpoint.X - exactMidpoint.X,
+                paintedMidpoint.Y - exactMidpoint.Y) * displayScale;
+            worstPhysicalDeviation = Math.Max(worstPhysicalDeviation, physicalDeviation);
+        }
+
+        Assert.That(worstPhysicalDeviation, Is.LessThanOrEqualTo(maximumPhysicalDeviation + 1e-9),
+            "Each captured quadratic chord stays within 0.24 physical pixels of the curve at 8x zoom and 150% display scale.");
+    }
+
+    private static LogicalPoint TrainCentre(CustomDrawTransformed plot, JunctionService service)
+    {
+        RgbaColor colour = service == JunctionService.North
+            ? new RgbaColor(30, 125, 190, 255)
+            : new RgbaColor(45, 155, 95, 255);
+        CustomFillRectangle marker = plot.Commands.ToArray().OfType<CustomFillRectangle>()
+            .Single(command => command.Colour == colour);
+        return new LogicalPoint(marker.Bounds.X + marker.Bounds.Width / 2,
+            marker.Bounds.Y + marker.Bounds.Height / 2);
+    }
+
+    private static void AssertCentred(LogicalPoint screenPoint, LogicalBounds contentBounds)
+    {
+        Assert.That(screenPoint.X, Is.EqualTo(contentBounds.Width / 2).Within(0.001));
+        Assert.That(screenPoint.Y, Is.EqualTo(contentBounds.Height / 2).Within(0.001));
+    }
+
+    private static bool Overlaps(LogicalBounds left, LogicalBounds right) =>
+        left.X < right.Right && right.X < left.Right && left.Y < right.Bottom && right.Y < left.Bottom;
+
+    private static LogicalBounds CaptureRegion(JunctionControl junction, LogicalBounds contentBounds, string name) =>
+        junction.CaptureInspection(new LogicalBounds(0, 0, contentBounds.Width, contentBounds.Height))
+            .Regions.Single(region => region.Name == name).Bounds;
 
     private static void AssertPopulatedComponentForm(UiForm form)
     {
