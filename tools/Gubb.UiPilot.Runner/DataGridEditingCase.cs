@@ -15,6 +15,9 @@ internal static class DataGridEditingCase
     {
         GubbTestWindow window = app.MainWindow;
         GubbTestDataGrid grid = window.DataGrid(GridId);
+
+        // The state read waits for the first layout. The exact cell lookup requires it.
+        await grid.ReadStateAsync(cancellationToken: token);
         GubbTestDataGridCellLocator cell = await grid.FindUniqueCellAsync("Name", "Person 02", "Note", token);
         var address = new GubbTestDataGridCellAddress(cell.Row, cell.Column);
         GubbTestDataGridState initial = await grid.ReadStateAsync([address], token);

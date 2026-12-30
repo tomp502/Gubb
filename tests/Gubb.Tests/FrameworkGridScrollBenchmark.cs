@@ -34,14 +34,12 @@ internal static class FrameworkGridScrollBenchmark
         double lastInitialOffset = double.NaN;
         double lastScrolledOffset = double.NaN;
         int lastRealisedRows = 0;
-        bool lastFocused = false;
 
         void Setup(bool focused)
         {
             coordinator.SetKeyboardFocus(focused);
             grid.TestingRowsViewport.ScrollTo(InitialOffset);
             coordinator.Update(Viewport);
-            lastFocused = focused;
             lastInitialOffset = grid.TestingVerticalOffset;
         }
 
@@ -55,20 +53,23 @@ internal static class FrameworkGridScrollBenchmark
         {
             lastScrolledOffset = grid.TestingVerticalOffset;
             lastRealisedRows = grid.TestingRealisedRowCount;
-            if (lastFocused != focused || lastInitialOffset != InitialOffset || lastScrolledOffset != ScrolledOffset)
-                throw new InvalidOperationException($"DataGrid focused={lastFocused} scroll offsets were {lastInitialOffset} then {lastScrolledOffset}.");
+            if (coordinator.IsKeyboardFocused != focused || lastInitialOffset != InitialOffset || lastScrolledOffset != ScrolledOffset)
+            {
+                throw new InvalidOperationException($"DataGrid keyboard-focused={coordinator.IsKeyboardFocused} (expected {focused}) " +
+                    $"with scroll offsets {lastInitialOffset} then {lastScrolledOffset}.");
+            }
             if (grid.SelectedCell != (SelectedRow, SelectedColumn) || grid.HasPendingEdit)
                 throw new InvalidOperationException("DataGrid selection changed or entered edit mode while scrolling.");
             if (lastRealisedRows is < 1 or > 16)
                 throw new InvalidOperationException($"DataGrid realised {lastRealisedRows} rows for a 320-pixel viewport.");
             if (!grid.TryGetTestingRowElement(SelectedRow, out _, out _))
                 throw new InvalidOperationException("The remembered selected row was not realised after scrolling.");
+            if (!ReferenceEquals(grid.GetFocusCellTarget(SelectedRow, SelectedColumn), target))
+                throw new InvalidOperationException("Scrolling replaced the selected cell.");
+            if (target.IsFocused != focused)
+                throw new InvalidOperationException($"The selected cell should have IsFocused={focused} after scrolling.");
             if (!ReferenceEquals(coordinator.TestingFocusedControl, target))
                 throw new InvalidOperationException("DataGrid did not keep the same remembered keyboard target after scrolling.");
-            if (focused && !coordinator.HasDataGridFocus)
-                throw new InvalidOperationException("DataGrid keyboard focus was lost while scrolling.");
-            if (!focused && coordinator.HasDataGridFocus)
-                throw new InvalidOperationException("The unfocused DataGrid gained keyboard focus while scrolling.");
         }
 
         foreach (bool focused in new[] { true, false })

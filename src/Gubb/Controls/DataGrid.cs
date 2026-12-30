@@ -1884,7 +1884,7 @@ public partial class DataGrid : UiElement
             {
                 if (publish)
                 {
-                    bool published = root.PublishDataGridFocusStates(target, () =>
+                    bool published = root.RefreshFocusStates(() =>
                         ReferenceEquals(_pendingDraftFocusPublication, pending) &&
                         TryGetPendingDraftFocusTarget(pending.Receipt, out Control? currentTarget) &&
                         ReferenceEquals(target, currentTarget) &&
@@ -2401,10 +2401,7 @@ public partial class DataGrid : UiElement
                 if (!root.TrySetDataGridPointerFocus(selectedEditor)) return;
                 root.RevealFocusedControl(selectedEditor, selectedEditor.AttachmentVersion);
                 if (ReferenceEquals(root.FocusedControl, selectedEditor))
-                {
                     root.EnsureCurrentForOwner();
-                    root.RefreshDataGridPointerFocusStates();
-                }
             }
             Control? currentCellTarget = GetFocusCellTarget(row, column);
             if (!CurrentOwner() ||

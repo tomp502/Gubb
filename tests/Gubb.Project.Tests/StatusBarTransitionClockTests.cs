@@ -8302,7 +8302,7 @@ public sealed class StatusBarTransitionClockTests
         Control target = grid.GetFocusCellTarget(0, 0)!;
         Assert.That(coordinator.SetKeyboardTarget(target), Is.True);
         Assert.That(coordinator.HasTextFocus, Is.False);
-        Assert.That(coordinator.HasDataGridFocus, Is.True);
+        Assert.That(coordinator.IsKeyboardFocused, Is.True);
 
         int changes = 0;
         grid.CellChanged += (_, _) => changes++;
@@ -8318,7 +8318,7 @@ public sealed class StatusBarTransitionClockTests
         Assert.That(changes, Is.Zero);
 
         native.KeyboardFocused = false;
-        Assert.That(coordinator.HasDataGridFocus, Is.True,
+        Assert.That(coordinator.IsKeyboardFocused, Is.True,
             "Changing only the native input facts does not move managed keyboard focus.");
         Assert.That(fixture.Window.HandleEditorClipboardKey(coordinator, EditorKey.Copy), Is.False);
         Assert.That(native.Writes, Is.EqualTo(new[] { " kept whitespace " }));

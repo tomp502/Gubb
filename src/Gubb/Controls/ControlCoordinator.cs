@@ -2119,9 +2119,6 @@ internal sealed class ControlCoordinator : IDisposable
 
     internal bool HasEditorFocus => HasTextFocus && _focusedControl is TextEditor;
     internal bool HasTextBoxFocus => HasTextFocus && _focusedControl is TextBox;
-    internal bool HasDataGridFocus => _keyboardFocused && _focusedControl is { } focused &&
-        focused.AttachmentVersion == _focusedAttachmentVersion && focused.ResolveFocusedInputOwner() is DataGrid grid &&
-        grid.IsSelectedEditor(focused) && IsInRoot(focused) && IsEnabled(focused) && HasPlacement(focused);
     internal Control? TestingFocusedControl { get { VerifyOwnerThread(); return _focusedControl; } }
 
     internal bool TryCaptureOwnedInputAdmission(UiElement owner, Control source, out OwnedInputAdmission admission)
@@ -2178,7 +2175,6 @@ internal sealed class ControlCoordinator : IDisposable
 
     internal bool TrySetDataGridPointerFocus(Control target) =>
         !_disposed && SetFocusedControl(target, NumericFocusDisposition.Preserve);
-    internal bool RefreshDataGridPointerFocusStates() => !_disposed && RefreshFocusStates();
 
     internal bool TryCaptureOwnedClipboardRootCurrent(UiElement owner, Control source,
         out Func<bool> rootIsCurrent)
@@ -5607,9 +5603,6 @@ internal sealed class ControlCoordinator : IDisposable
     internal bool IsDataGridHandoffTargetEligible(DataGrid grid, Control target) => !_disposed &&
         IsEnabled(grid) && !target.IsDisposed && IsInRoot(target) &&
         IsEnabled(target);
-
-    internal bool PublishDataGridFocusStates(Control target, Func<bool> current) =>
-        !_disposed && target is not null && current() && RefreshFocusStates(current);
 
     internal bool TrySetFocusForPendingFocusRepair(UiElement owner, object operation, Control target,
         out MenuInputState completed)
@@ -9276,8 +9269,9 @@ internal sealed class ControlCoordinator : IDisposable
         return completed && ExplicitRequestCurrent();
     }
 
-    private bool RefreshFocusStates(Func<bool>? continuationCurrent = null)
+    internal bool RefreshFocusStates(Func<bool>? continuationCurrent = null)
     {
+        if (_disposed) return false;
         if (continuationCurrent is not null && !continuationCurrent()) return false;
         foreach (UiElement element in _elements)
         {
