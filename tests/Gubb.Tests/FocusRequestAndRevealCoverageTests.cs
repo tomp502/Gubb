@@ -95,6 +95,20 @@ public sealed class FocusRequestAndRevealCoverageTests
         Assert.That(layoutChanges, Is.EqualTo(7), "Only the first request to the bottom changes either offset.");
         coordinator.Update(new LogicalBounds(0, 0, 100, 100));
         Assert.That((viewport.ScrollOffsetX, viewport.ScrollOffsetY), Is.EqualTo((200d, 200d)));
+
+        BlockLayoutResult atLimit = coordinator.GetCompletedBlockLayout()!;
+        long calculations = coordinator.FullBlockCalculationCount;
+        viewport.ScrollBy(-12, -16);
+        viewport.ScrollBy(12, 16);
+        coordinator.Update(new LogicalBounds(0, 0, 100, 100));
+        Assert.That(coordinator.GetCompletedBlockLayout(), Is.SameAs(atLimit));
+        Assert.That(viewport.HasScrollOffsetXCandidate, Is.False);
+
+        viewport.ScrollBy(-12, -16);
+        viewport.ScrollBy(12, 16);
+        coordinator.Update(new LogicalBounds(0, 0, 150, 100));
+        Assert.That(coordinator.FullBlockCalculationCount, Is.EqualTo(calculations + 1));
+        Assert.That((viewport.ScrollOffsetX, viewport.ScrollOffsetY), Is.EqualTo((150d, 200d)));
     }
 
     [Test]
