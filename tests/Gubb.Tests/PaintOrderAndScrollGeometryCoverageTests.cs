@@ -1003,6 +1003,8 @@ public sealed class ScrollSnapshotGeometryCoverageTests
             "The inner and outer owners intentionally have coincident scroll apertures.");
         original.CommitScrollState();
         inner.ScrollTo(30.5, 0);
+        Assert.That(original.TryScroll(outer, out _), Is.False,
+            "The unchanged outer offset cannot reuse the result while the inner viewport has a pending move.");
         Assert.That(original.TryScroll(inner, out BlockLayoutResult horizontal), Is.True);
         inner.LocalStyle.Set(StyleProperties.Opacity, 0.5);
         new StyleResolver().Update(root);

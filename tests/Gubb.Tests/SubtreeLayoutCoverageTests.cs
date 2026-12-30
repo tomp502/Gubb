@@ -71,6 +71,107 @@ public sealed class SubtreeLayoutCoverageTests
     }
 
     [Test]
+    public void Cancelled_scroll_requests_keep_the_completed_layout_and_do_not_raise_scroll_changed()
+    {
+        var root = new UiRoot();
+        var viewportElement = new ScrollViewport();
+        viewportElement.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        viewportElement.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(80));
+        viewportElement.LocalStyle.Set(LayoutProperties.OverflowX, OverflowMode.Auto);
+        var content = new UiElement();
+        content.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        var button = new Button("hit");
+        button.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        button.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(60));
+        button.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(24));
+        var spacer = new UiElement();
+        spacer.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        spacer.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(360));
+        spacer.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(320));
+        content.AddChild(button);
+        content.AddChild(spacer);
+        viewportElement.AddChild(content);
+        root.AddChild(viewportElement);
+
+        int layoutNotifications = 0;
+        using var coordinator = new ControlCoordinator(root, static () => { }, PrepareText,
+            classifiedChanged: (node, kind) =>
+            {
+                if (ReferenceEquals(node, viewportElement) && kind == UiChangeKind.Layout)
+                    layoutNotifications++;
+            });
+        var hostViewport = new LogicalBounds(0, 0, 120, 80);
+        coordinator.Update(hostViewport);
+        coordinator.SetKeyboardFocus(true);
+        Assert.That(coordinator.SetKeyboardTarget(button), Is.True);
+        coordinator.Update(hostViewport);
+
+        int scrollChanged = 0;
+        viewportElement.ScrollChanged += (_, _) => scrollChanged++;
+        Assert.That(coordinator.TryGetDisplayPlacement(button, out LogicalBounds originalBounds,
+            out LogicalBounds originalClip), Is.True);
+        BlockLayoutResult originalLayout = coordinator.GetCompletedBlockLayout()!;
+        long fullCalculations = coordinator.FullBlockCalculationCount;
+
+        viewportElement.ScrollTo(32, 0);
+        viewportElement.ScrollTo(0, 0);
+        Assert.That(layoutNotifications, Is.EqualTo(2), "A horizontal reset reports both changed requests before layout.");
+
+        coordinator.Update(hostViewport);
+
+        Assert.That(coordinator.FullBlockCalculationCount, Is.EqualTo(fullCalculations));
+        Assert.That(coordinator.GetCompletedBlockLayout(), Is.SameAs(originalLayout));
+        Assert.That(viewportElement.ScrollOffsetX, Is.Zero);
+        Assert.That(viewportElement.ScrollOffsetY, Is.Zero);
+        Assert.That(scrollChanged, Is.Zero, "A cancelled request leaves the committed scroll state unchanged.");
+
+        viewportElement.ScrollTo(0, 32);
+        viewportElement.ScrollTo(0, 0);
+        Assert.That(layoutNotifications, Is.EqualTo(4), "A vertical reset reports both changed requests before layout.");
+        coordinator.Update(hostViewport);
+
+        Assert.That(coordinator.FullBlockCalculationCount, Is.EqualTo(fullCalculations));
+        Assert.That(coordinator.GetCompletedBlockLayout(), Is.SameAs(originalLayout));
+        Assert.That(scrollChanged, Is.Zero);
+        Assert.That(coordinator.CaptureKeyboardFocus().Control, Is.SameAs(button));
+        Assert.That(coordinator.TryGetDisplayPlacement(button, out LogicalBounds cancelledBounds,
+            out LogicalBounds cancelledClip), Is.True);
+        Assert.That(cancelledBounds, Is.EqualTo(originalBounds));
+        Assert.That(cancelledClip, Is.EqualTo(originalClip));
+        Assert.That(coordinator.TryHitTestPreviewElement(20, 10, hostViewport,
+            out UiElement? cancelledTarget), Is.True);
+        Assert.That(cancelledTarget, Is.SameAs(button));
+
+        viewportElement.ScrollTo(8, 0);
+        viewportElement.ScrollBy(4, 6);
+        viewportElement.ScrollBy(3, 5);
+        coordinator.Update(hostViewport);
+
+        Assert.That(coordinator.FullBlockCalculationCount, Is.EqualTo(fullCalculations));
+        Assert.That((viewportElement.ScrollOffsetX, viewportElement.ScrollOffsetY), Is.EqualTo((15d, 11d)));
+        Assert.That(scrollChanged, Is.EqualTo(1));
+        Assert.That(coordinator.CaptureKeyboardFocus().Control, Is.SameAs(button));
+        Assert.That(coordinator.TryHitTestPreviewElement(2, 2, hostViewport,
+            out UiElement? movedTarget), Is.True);
+        Assert.That(movedTarget, Is.SameAs(button));
+
+        int clicks = 0;
+        button.Click += (_, _) => clicks++;
+        Assert.That(coordinator.PointerPressed(2, 2), Is.True);
+        coordinator.PointerReleased(2, 2);
+        Assert.That(clicks, Is.EqualTo(1));
+
+        fullCalculations = coordinator.FullBlockCalculationCount;
+        viewportElement.ScrollTo(40, 11);
+        viewportElement.ScrollTo(15, 11);
+        coordinator.InvalidateTextGeometry();
+        coordinator.Update(hostViewport);
+        Assert.That(coordinator.FullBlockCalculationCount, Is.EqualTo(fullCalculations + 1),
+            "Text geometry invalidation must still calculate after both requested offsets return to their committed values.");
+        Assert.That(scrollChanged, Is.EqualTo(1), "Text invalidation must not publish a scroll that was cancelled.");
+    }
+
+    [Test]
     public void Clearing_local_width_restores_authored_width_and_provenance()
     {
         var root = new UiRoot();

@@ -126,6 +126,25 @@ public sealed class FocusRequestAndRevealCoverageTests
 
         Assert.That(layoutChanges, Is.EqualTo(1), "The matching explicit request replaces the pending reveal once.");
         Assert.That(viewport.ScrollOffsetX, Is.EqualTo(80));
+
+        BlockLayoutResult completedLayout = coordinator.GetCompletedBlockLayout()!;
+        long fullCalculations = coordinator.FullBlockCalculationCount;
+        var cancelledRevealOwner = new object();
+        viewport.SetPendingHorizontalScrollOffset(120, cancelledRevealOwner);
+        viewport.ScrollTo(80, viewport.ScrollOffsetForLayout);
+        viewport.ClearPendingHorizontalScrollOffset(cancelledRevealOwner);
+        coordinator.Update(new LogicalBounds(0, 0, 100, 100));
+
+        Assert.That(layoutChanges, Is.EqualTo(2), "The explicit reset replaces the pending reveal once.");
+        Assert.That(viewport.HasScrollOffsetXCandidate, Is.False);
+        Assert.That(viewport.ScrollOffsetX, Is.EqualTo(80));
+        Assert.That(coordinator.GetCompletedBlockLayout(), Is.SameAs(completedLayout));
+        Assert.That(coordinator.FullBlockCalculationCount, Is.EqualTo(fullCalculations));
+
+        viewport.ScrollBy(5, 0);
+        coordinator.Update(new LogicalBounds(0, 0, 100, 100));
+        Assert.That(viewport.ScrollOffsetX, Is.EqualTo(85),
+            "The next request starts at the committed offset, not the cancelled reveal.");
     }
 
     [Test]
