@@ -166,7 +166,7 @@ public partial class DataGrid
     internal override bool ParticipatesInLayoutPreparation => true;
     internal double NaturalLayoutHeight => LayoutMetrics.DefaultAllocatedHeight;
 
-    internal override bool PrepareLayout(Control? focusedControl, long focusedAttachment, bool allowStyleReuse)
+    internal override bool PrepareLayout()
     {
         VerifyOwnerThread();
         DataGridLayoutMetrics next = DataGridLayoutMetrics.Capture(this);

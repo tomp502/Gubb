@@ -196,7 +196,7 @@ public class UiElement : UiNode
     internal virtual object? PrepareLayoutCandidateAdjustment(BlockLayoutResult? previous, BlockLayoutResult candidate,
         Control? focusedControl, UiElement? physicalOwner, object? physicalToken) => null;
     internal virtual void ClearLayoutCandidateAdjustment(object token) { }
-    internal virtual bool PrepareLayout(Control? focusedControl, long focusedAttachment, bool allowStyleReuse) => false;
+    internal virtual bool PrepareLayout() => false;
     internal virtual bool CanReuseSettledScrollLayout(Control? focusedControl, long focusedAttachment) => false;
     internal virtual bool HasPendingLayoutStyleReuse => false;
     internal virtual bool AllowsAllocatedViewportHeight(UiElement child) => false;

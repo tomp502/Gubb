@@ -7455,17 +7455,6 @@ internal sealed class ControlCoordinator : IDisposable
         var preparedLayoutOwners = new Dictionary<UiElement, long>(ReferenceEqualityComparer.Instance);
         var changedLayoutOwners = new HashSet<UiElement>(ReferenceEqualityComparer.Instance);
         var deferredLayoutStyleResolutionOwners = new HashSet<UiElement>(ReferenceEqualityComparer.Instance);
-        UiElement? preparedReuseOwner = null;
-        LayoutPreparationStyles preparedReuseStyles = default;
-        long preparedReuseOwnerAttachment = 0, preparedReuseRegionAttachment = 0;
-        long preparedReuseRootAttachment = 0, preparedReuseModelRevision = 0, preparedReuseChangeVersion = 0;
-        long preparedReuseHoverRevision = 0;
-        Control? preparedReuseFocus = null;
-        long preparedReuseFocusAttachment = 0, preparedReuseFocusRevision = 0;
-        UiElement? preparedReuseLogicalFocusOwner = null;
-        bool preparedReuseKeyboardFocused = false;
-        LogicalBounds preparedReuseViewport = default;
-        BlockLayoutResult? preparedReuseCompletedLayout = null;
         bool detachedStateReconciled = false;
         UiElement? resolvedPointerTarget = null;
         BlockLayoutResult? resolvedPointerLayout = null;
@@ -7501,54 +7490,6 @@ internal sealed class ControlCoordinator : IDisposable
             _dragDrop?.HasInputOperation != true && !_stateChanged && _hasViewport &&
             _completedBlockLayout is not null;
 
-        void CapturePreparedLayoutReuseProof()
-        {
-            preparedReuseOwner = null;
-            preparedReuseStyles = default;
-            if (!HasLayoutPreparationReuseRootState()) return;
-            UiElement? owner = GetSoleLayoutPreparationOwner();
-            if (owner is null || !IsLayoutPreparationOwnerCurrent(owner, owner.AttachmentVersion) ||
-                !IsDisplayParticipant(owner)) return;
-            LayoutPreparationStyles styles = owner.GetPreparedLayoutStyles();
-            if (!styles.OwnerReuseEligible || styles.Region.IsDisposed || styles.Region.IsDetaching ||
-                styles.Region.OwnerThreadId != _ownerThreadId || !IsInRoot(styles.Region) ||
-                !IsDisplayParticipant(styles.Region)) return;
-            preparedReuseOwner = owner;
-            preparedReuseStyles = styles;
-            preparedReuseOwnerAttachment = owner.AttachmentVersion;
-            preparedReuseRegionAttachment = styles.Region.AttachmentVersion;
-            preparedReuseRootAttachment = _root.AttachmentVersion;
-            preparedReuseModelRevision = _modelRevision;
-            preparedReuseChangeVersion = _blockChangeVersion;
-            preparedReuseHoverRevision = _hoverRevision;
-            preparedReuseFocus = _focusedControl;
-            preparedReuseFocusAttachment = _focusedAttachmentVersion;
-            preparedReuseFocusRevision = _keyboardFocusRevision;
-            preparedReuseLogicalFocusOwner = _logicalFocusOwner;
-            preparedReuseKeyboardFocused = _keyboardFocused;
-            preparedReuseViewport = _viewport;
-            preparedReuseCompletedLayout = _completedBlockLayout;
-        }
-
-        bool IsPreparedLayoutReuseProofCurrent(UiElement owner)
-        {
-            if (!ReferenceEquals(preparedReuseOwner, owner) ||
-                !HasLayoutPreparationReuseRootState() ||
-                !IsLayoutPreparationOwnerCurrent(owner, preparedReuseOwnerAttachment) ||
-                _root.AttachmentVersion != preparedReuseRootAttachment || _modelRevision != preparedReuseModelRevision ||
-                _blockChangeVersion != preparedReuseChangeVersion || _hoverRevision != preparedReuseHoverRevision ||
-                !IsTrackedLayoutFocusStateCurrent(preparedReuseFocus, preparedReuseFocusAttachment,
-                    preparedReuseFocusRevision, preparedReuseLogicalFocusOwner, preparedReuseKeyboardFocused) ||
-                _viewport != preparedReuseViewport || !ReferenceEquals(_completedBlockLayout, preparedReuseCompletedLayout) ||
-                preparedReuseStyles.Region.IsDisposed || preparedReuseStyles.Region.IsDetaching ||
-                preparedReuseStyles.Region.OwnerThreadId != _ownerThreadId || !IsInRoot(preparedReuseStyles.Region) ||
-                !IsDisplayParticipant(owner) || !IsDisplayParticipant(preparedReuseStyles.Region) ||
-                preparedReuseStyles.Region.AttachmentVersion != preparedReuseRegionAttachment) return false;
-            LayoutPreparationStyles current = owner.GetPreparedLayoutStyles();
-            return current.OwnerReuseEligible && ReferenceEquals(current.Region, preparedReuseStyles.Region) &&
-                current.StructuralReuseCandidates.SequenceEqual(preparedReuseStyles.StructuralReuseCandidates);
-        }
-
         void EnsureLayoutPreparationOwnerIsCurrent(UiElement owner, long attachment)
         {
             if (!IsLayoutPreparationOwnerCurrent(owner, attachment))
@@ -7573,12 +7514,10 @@ internal sealed class ControlCoordinator : IDisposable
 
                 if (!IsDisplayParticipant(owner)) continue;
 
-                bool allowStyleReuse = !needsInitialHostedStylePass && owner.HasPendingLayoutStyleReuse && _blockInvalidation == UiChangeKind.Layout &&
-                    HasLayoutPreparationReuseRootState() && ReferenceEquals(GetSoleLayoutPreparationOwner(), owner);
                 bool ownerChanged;
                 UiElement? priorActiveOwner = _activeLayoutPreparationOwner;
                 _activeLayoutPreparationOwner = owner;
-                try { ownerChanged = owner.PrepareLayout(_focusedControl, _focusedAttachmentVersion, allowStyleReuse); }
+                try { ownerChanged = owner.PrepareLayout(); }
                 finally
                 {
                     if (ReferenceEquals(_activeLayoutPreparationOwner, owner)) _activeLayoutPreparationOwner = priorActiveOwner;
@@ -7595,9 +7534,18 @@ internal sealed class ControlCoordinator : IDisposable
             using var trace = UiBenchmarkTrace.Begin(_traceIdentity, "layout.style.preparation");
             LogicalBounds styleViewport = _styleViewport ?? _viewport;
             LayoutPreparationStyles styles = owner.GetPreparedLayoutStyles();
-            bool reuseProofCurrent = IsPreparedLayoutReuseProofCurrent(owner);
+            bool canReuseStyles = styles.OwnerReuseEligible && IsDisplayParticipant(owner);
+            if (canReuseStyles)
+            {
+                bool isSoleCurrentOwner = HasLayoutPreparationReuseRootState() &&
+                    ReferenceEquals(GetSoleLayoutPreparationOwner(), owner);
+                bool isCurrentRegion = !styles.Region.IsDisposed && !styles.Region.IsDetaching &&
+                    styles.Region.OwnerThreadId == _ownerThreadId && IsInRoot(styles.Region) &&
+                    IsDisplayParticipant(styles.Region);
+                canReuseStyles = isSoleCurrentOwner && isCurrentRegion;
+            }
             IReadOnlyList<StyleResolver.StructuralReuseCandidate> candidates =
-                reuseProofCurrent ? styles.StructuralReuseCandidates :
+                canReuseStyles ? styles.StructuralReuseCandidates :
                     Array.Empty<StyleResolver.StructuralReuseCandidate>();
             return _styleResolver.UpdateLayoutPreparationRegion(_root, styleViewport.Width, styleViewport.Height,
                 styles.Region, candidates, _hasHostViewport ? _viewport.Width : styleViewport.Width);
@@ -7611,7 +7559,6 @@ internal sealed class ControlCoordinator : IDisposable
             RefreshMembershipIfNeeded();
             if (!ReconcileDetachedState()) { _modelDirty = true; _blockInvalidation |= UiChangeKind.Unknown; return false; }
             RefreshActivePath();
-            CapturePreparedLayoutReuseProof();
             foreach (UiElement owner in changedLayoutOwners.ToArray())
             {
                 long attachment = preparedLayoutOwners[owner];
@@ -7765,7 +7712,6 @@ internal sealed class ControlCoordinator : IDisposable
             bool forceFullStyleResolve = viewportStylesReusable &&
                 (preparationsChanged || invalidation != UiChangeKind.Viewport || _stateChanged);
             if (forceFullStyleResolve) viewportStylesReusable = false;
-            if (!needsInitialHostedStylePass) CapturePreparedLayoutReuseProof();
             long revision = _modelRevision;
             long changeVersion = _blockChangeVersion;
             UiBenchmarkTrace.InitialInvalidationMarker(_traceIdentity, (int)invalidation);
@@ -7916,7 +7862,6 @@ internal sealed class ControlCoordinator : IDisposable
                 (invalidation & (UiChangeKind.Structure | UiChangeKind.Style | UiChangeKind.State | UiChangeKind.Viewport | UiChangeKind.Unknown)) != 0;
             bool preparationStateUnchanged = _stateChanged == stateChangedBeforeFirstPreparation;
             _stateChanged = false;
-            bool styleAppliedAfterFirstPreparation = false;
             if (resolveStyles)
             {
                 if (forceFullStyleResolve)
@@ -7925,32 +7870,20 @@ internal sealed class ControlCoordinator : IDisposable
                 {
                     foreach (UiElement owner in deferredLayoutStyleResolutionOwners.ToArray())
                     {
-                        styleAppliedAfterFirstPreparation = true;
                         long attachment = preparedLayoutOwners[owner];
                         EnsureLayoutPreparationOwnerIsCurrent(owner, attachment);
                         styleLayoutChanged |= ResolveLayoutPreparationStyles(owner);
                         EnsureLayoutPreparationOwnerIsCurrent(owner, attachment);
                     }
-                    if (preparedReuseOwner is { } reuseOwner && !deferredLayoutStyleResolutionOwners.Contains(reuseOwner) &&
-                        IsPreparedLayoutReuseProofCurrent(reuseOwner))
-                    {
-                        styleAppliedAfterFirstPreparation = true;
-                        styleLayoutChanged |= ResolveLayoutPreparationStyles(reuseOwner);
-                    }
                     deferredLayoutStyleResolutionOwners.Clear();
                 }
                 else
                 {
-                    bool hadLocalGeometryCandidate = _pendingLocalGeometryBatches is not null;
                     if (needsInitialHostedStylePass)
                     {
                         styleLayoutChanged |= ResolveStyles("layout.style.initial", allowPendingStateChanges: true);
                         if (_root.HasParticipatingStyles) ClearPendingLocalGeometryBatch();
                     }
-                    else if (preparedReuseOwner is { } reuseOwner && IsPreparedLayoutReuseProofCurrent(reuseOwner) && hadLocalGeometryCandidate)
-                        styleLayoutChanged |= ResolveStyles("layout.style.initial", allowPendingStateChanges: true);
-                    else if (preparedReuseOwner is { } eligibleReuseOwner && IsPreparedLayoutReuseProofCurrent(eligibleReuseOwner))
-                        styleLayoutChanged |= ResolveLayoutPreparationStyles(eligibleReuseOwner);
                     else if (!TryApplyLocalGeometryBatch(invalidation))
                         styleLayoutChanged |= ResolveStyles("layout.style.initial", allowPendingStateChanges: true);
                 }
@@ -7958,7 +7891,7 @@ internal sealed class ControlCoordinator : IDisposable
 
             bool layoutPreparationsChanged = false;
             bool skipRepeatedPreparation = stylesResolvedBeforeRows && !preparationsChanged &&
-                !forceFullStyleResolve && !styleAppliedAfterFirstPreparation && preparationStateUnchanged && !_stateChanged &&
+                !forceFullStyleResolve && preparationStateUnchanged && !_stateChanged &&
                 membershipBeforeFirstPreparation is { } originalMembership &&
                 ReferenceEquals(GetRootMembershipIndex(), originalMembership) &&
                 _root.AttachmentVersion == rootAttachmentBeforeFirstPreparation &&
