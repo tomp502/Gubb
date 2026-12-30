@@ -2108,8 +2108,9 @@ public class TextEditor : Control
 
     internal override bool HandleTextKeyCommand(ControlCoordinator coordinator, EditorKey key, bool shift, bool control,
         Func<string?>? readClipboard, Action<string>? writeClipboard, NativeTextBoxSubmitIntent? submitIntent,
-        bool allowSelectAllFallback, TextCommandRoute route)
+        bool allowSelectAllFallback, TextCommandRoute route, out bool defaultActionEligible)
     {
+        defaultActionEligible = false;
         if (key == EditorKey.SelectAll && !allowSelectAllFallback ||
             route == TextCommandRoute.FocusedFallback &&
                 key is (EditorKey.PageUp or EditorKey.PageDown or EditorKey.Tab or EditorKey.Copy or EditorKey.Cut or EditorKey.Paste) ||

@@ -303,7 +303,7 @@ public sealed partial class UiWindow
     internal void ClearFormActionKeyDebts() =>
         _formEnterReleaseDebt = _formEnterCharacterDebt = _formEscapeReleaseDebt = false;
 
-    internal bool TryHandleDefaultButtonAfterTextEnter(bool eligible) => eligible &&
+    internal bool TryHandleDefaultButtonAfterTextEnter() =>
         InvokeFormAction(_defaultButtonRegistration, characterFollows: false);
 
     internal bool TryHandleCancelButtonEscape(bool repeat)

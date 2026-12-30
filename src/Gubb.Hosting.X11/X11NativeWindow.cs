@@ -605,7 +605,6 @@ internal sealed class X11NativeWindow : IUiNativeWindow, IUiNativeClipboard, IUi
             if (focusedKeyOffer is { Key: EditorKey.Tab } currentOffer &&
                 !IsFocusedKeyOfferCurrent(window, currentOffer)) return;
 
-            bool originalFocusCurrent = true;
             _client.HandleInput(coordinator =>
             {
                 if (focusedKeyOffer is { } offer && offer.Key == key)
@@ -621,13 +620,11 @@ internal sealed class X11NativeWindow : IUiNativeWindow, IUiNativeClipboard, IUi
                     NativeTextBoxSubmitIntent? submitIntent = key == EditorKey.Enter
                         ? new NativeTextBoxSubmitIntent(repeat, shift, control, alt, super, levelThree)
                         : null;
-                    bool textCommandHandled;
-                    bool defaultActionEligible;
-                    focusedKeyHandled = coordinator.HandlePreviouslyOfferedTextCommandFallback(offer.Focus,
+                    coordinator.HandlePreviouslyOfferedTextCommandFallback(offer.Focus,
                         offer.Attachment, offer.FocusRevision, key, shift, control, submitIntent,
-                        out _, out textCommandHandled, out defaultActionEligible, out originalFocusCurrent);
-                    if (focusedKeyHandled && key == EditorKey.Enter && textCommandHandled && originalFocusCurrent)
-                        window.TryHandleDefaultButtonAfterTextEnter(defaultActionEligible);
+                        out bool defaultActionEligible, out _);
+                    if (defaultActionEligible)
+                        window.TryHandleDefaultButtonAfterTextEnter();
                 }
                 else if (key is EditorKey.PageUp or EditorKey.PageDown)
                     coordinator.KeyboardNavigationKeyPressed(key, repeat, shift, control, alt, super);

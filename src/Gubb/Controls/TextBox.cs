@@ -161,21 +161,8 @@ public class TextBox : Control
 
     internal override bool HandleTextKeyCommand(ControlCoordinator coordinator, EditorKey key, bool shift, bool control,
         Func<string?>? readClipboard, Action<string>? writeClipboard, NativeTextBoxSubmitIntent? submitIntent,
-        bool allowSelectAllFallback, TextCommandRoute route)
-        => HandleTextKeyCommand(coordinator, key, shift, control, readClipboard, writeClipboard, submitIntent,
-            allowSelectAllFallback, route, out _);
-
-    internal bool HandleTextKeyCommand(ControlCoordinator coordinator, EditorKey key, bool shift, bool control,
-        Func<string?>? readClipboard, Action<string>? writeClipboard, NativeTextBoxSubmitIntent? submitIntent,
-        bool allowSelectAllFallback, TextCommandRoute route, out bool submitted)
-        => HandleTextKeyCommand(coordinator, key, shift, control, readClipboard, writeClipboard, submitIntent,
-            allowSelectAllFallback, route, out submitted, out _);
-
-    internal bool HandleTextKeyCommand(ControlCoordinator coordinator, EditorKey key, bool shift, bool control,
-        Func<string?>? readClipboard, Action<string>? writeClipboard, NativeTextBoxSubmitIntent? submitIntent,
-        bool allowSelectAllFallback, TextCommandRoute route, out bool submitted, out bool defaultActionEligible)
+        bool allowSelectAllFallback, TextCommandRoute route, out bool defaultActionEligible)
     {
-        submitted = false;
         defaultActionEligible = false;
         if (key == EditorKey.SelectAll && !allowSelectAllFallback ||
             route == TextCommandRoute.FocusedFallback &&
@@ -195,13 +182,14 @@ public class TextBox : Control
         if (!Current()) return false;
         coordinator.PrepareTextCommandGeometry(this, Current);
         if (!Current()) return false;
+
         bool submitIntentIsEligible = IsSubmitIntent(key, shift, control, submitIntent);
-        if (submitIntentIsEligible && Current() && RaiseSubmitted(shift))
+        if (submitIntentIsEligible)
         {
-            submitted = true;
-            return true;
+            if (RaiseSubmitted(shift)) return true;
+            if (!Current()) return false;
         }
-        if (!Current()) return false;
+
         KeyApplicationResult result = ApplyKey(key, shift, control, readClipboard, writeClipboard, Current,
             deferSelectionPublication: true);
         if (!result.Handled) return false;
@@ -209,7 +197,7 @@ public class TextBox : Control
             NotifyCaretMoved(result.PreviousCaret);
         else coordinator.PublishTextCommandChanged(rootAdmission, reservedInputRevision);
         PublishSelectionChanged(result.SelectionChange);
-        defaultActionEligible = result.Handled && submitIntentIsEligible && !shift && !submitted;
+        defaultActionEligible = submitIntentIsEligible && !shift;
         return true;
     }
 

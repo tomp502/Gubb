@@ -128,7 +128,11 @@ public abstract class Control : UiElement
 
     internal virtual bool HandleTextKeyCommand(ControlCoordinator coordinator, EditorKey key, bool shift, bool control,
         Func<string?>? readClipboard, Action<string>? writeClipboard, NativeTextBoxSubmitIntent? submitIntent,
-        bool allowSelectAllFallback, TextCommandRoute route) => false;
+        bool allowSelectAllFallback, TextCommandRoute route, out bool defaultActionEligible)
+    {
+        defaultActionEligible = false;
+        return false;
+    }
     internal virtual bool HandleTextClipboardCommand(ControlCoordinator coordinator, EditorKey key,
         Action<Action<string?, string?>>? readClipboard, Func<string, string?>? writeClipboard,
         Control? expectedEditor, Func<bool>? stillAdmissible, Action? afterAcceptedEdit) => false;

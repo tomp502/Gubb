@@ -2377,32 +2377,17 @@ internal sealed class ControlCoordinator : IDisposable
     internal bool HandleFocusedKey(EditorKey key, bool repeat, bool shift, bool control, bool alt, bool super, bool shortcut,
         NativeTextBoxSubmitIntent? nativeSubmitIntent = null, bool ownerOnly = false,
         bool allowTextSelectAllFallback = false)
-        => HandleFocusedKey(key, out _, out _, repeat, shift, control, alt, super, shortcut, nativeSubmitIntent,
+        => HandleFocusedKey(key, out _, repeat, shift, control, alt, super, shortcut, nativeSubmitIntent,
             ownerOnly, allowTextSelectAllFallback);
 
-    internal bool HandleFocusedKey(EditorKey key, out bool submitted, bool repeat, bool shift, bool control,
-        bool alt, bool super, bool shortcut, NativeTextBoxSubmitIntent? nativeSubmitIntent = null,
-        bool ownerOnly = false, bool allowTextSelectAllFallback = false)
-        => HandleFocusedKey(key, out submitted, out _, repeat, shift, control, alt, super, shortcut,
-            nativeSubmitIntent, ownerOnly, allowTextSelectAllFallback);
-
-    internal bool HandleFocusedKey(EditorKey key, out bool submitted, out bool textCommandHandled,
-        bool repeat, bool shift, bool control, bool alt, bool super, bool shortcut,
-        NativeTextBoxSubmitIntent? nativeSubmitIntent = null, bool ownerOnly = false,
-        bool allowTextSelectAllFallback = false)
-        => HandleFocusedKey(key, out submitted, out textCommandHandled, out _, repeat, shift, control,
-            alt, super, shortcut, nativeSubmitIntent, ownerOnly, allowTextSelectAllFallback);
-
-    internal bool HandleFocusedKey(EditorKey key, out bool submitted, out bool textCommandHandled,
-        out bool defaultActionEligible, bool repeat, bool shift, bool control, bool alt, bool super, bool shortcut,
+    internal bool HandleFocusedKey(EditorKey key, out bool defaultActionEligible, bool repeat, bool shift,
+        bool control, bool alt, bool super, bool shortcut,
         NativeTextBoxSubmitIntent? nativeSubmitIntent = null, bool ownerOnly = false,
         bool allowTextSelectAllFallback = false)
     {
         VerifyOwnerThread();
         ThrowIfDisposed();
         if (key != EditorKey.SelectAll) SetShowFocusCues(show: true);
-        submitted = false;
-        textCommandHandled = false;
         defaultActionEligible = false;
         if (_focusedControl is not Control focused) return false;
         if (focused.TryGetTextInputRevision(out _)) InvalidateTextWordClickCandidate();
@@ -2425,9 +2410,11 @@ internal sealed class ControlCoordinator : IDisposable
         }
         else if (!OriginalFocusCurrent()) return false;
         if (ownerOnly || !HasTextFocus || key == EditorKey.SelectAll && !allowTextSelectAllFallback) return false;
-        return HandleFocusedTextCommandFallback(focused, key, shift, control, nativeSubmitIntent,
-            allowTextSelectAllFallback, OriginalFocusCurrent, out submitted, out textCommandHandled,
-            out defaultActionEligible);
+        bool handled = HandleFocusedTextCommandFallback(focused, key, shift, control, nativeSubmitIntent,
+            allowTextSelectAllFallback, out defaultActionEligible);
+        if (defaultActionEligible && !OriginalFocusCurrent())
+            defaultActionEligible = false;
+        return handled;
     }
 
     private static bool TryGetNavigationKey(EditorKey key, out ControlNavigationKey navigationKey)
@@ -2486,56 +2473,28 @@ internal sealed class ControlCoordinator : IDisposable
 
     internal bool HandlePreviouslyOfferedTextCommandFallback(Control? expectedFocus, long expectedAttachment,
         long expectedFocusRevision, EditorKey key, bool shift, bool control,
-        NativeTextBoxSubmitIntent? nativeSubmitIntent, out bool submitted, out bool textCommandHandled,
+        NativeTextBoxSubmitIntent? nativeSubmitIntent, out bool defaultActionEligible,
         out bool originalFocusCurrent)
-        => HandlePreviouslyOfferedTextCommandFallback(expectedFocus, expectedAttachment, expectedFocusRevision,
-            key, shift, control, nativeSubmitIntent, out submitted, out textCommandHandled,
-            out _, out originalFocusCurrent);
-
-    internal bool HandlePreviouslyOfferedTextCommandFallback(Control? expectedFocus, long expectedAttachment,
-        long expectedFocusRevision, EditorKey key, bool shift, bool control,
-        NativeTextBoxSubmitIntent? nativeSubmitIntent, out bool submitted, out bool textCommandHandled,
-        out bool defaultActionEligible, out bool originalFocusCurrent)
     {
         VerifyOwnerThread();
         ThrowIfDisposed();
-        submitted = false;
-        textCommandHandled = false;
         defaultActionEligible = false;
-        bool OriginalFocusCurrent() => IsFocusedKeyOfferCurrent(expectedFocus, expectedAttachment, expectedFocusRevision);
-        originalFocusCurrent = OriginalFocusCurrent();
+        originalFocusCurrent = IsFocusedKeyOfferCurrent(expectedFocus, expectedAttachment, expectedFocusRevision);
         if (!originalFocusCurrent || !HasTextFocus || expectedFocus is not Control focused ||
             key is not (EditorKey.Left or EditorKey.Right or EditorKey.Up or EditorKey.Down or EditorKey.Home or
                 EditorKey.End or EditorKey.Enter)) return false;
         bool handled = HandleFocusedTextCommandFallback(focused, key, shift, control,
-            nativeSubmitIntent, false, OriginalFocusCurrent,
-            out submitted, out textCommandHandled, out defaultActionEligible);
-        originalFocusCurrent = OriginalFocusCurrent();
+            nativeSubmitIntent, false, out defaultActionEligible);
+        originalFocusCurrent = IsFocusedKeyOfferCurrent(expectedFocus, expectedAttachment, expectedFocusRevision);
         if (!originalFocusCurrent) defaultActionEligible = false;
         return handled;
     }
 
     private bool HandleFocusedTextCommandFallback(Control focused, EditorKey key, bool shift, bool control,
         NativeTextBoxSubmitIntent? nativeSubmitIntent, bool allowTextSelectAllFallback,
-        Func<bool> originalFocusCurrent, out bool submitted, out bool textCommandHandled,
-        out bool defaultActionEligible)
-    {
-        submitted = false;
-        textCommandHandled = false;
-        defaultActionEligible = false;
-        if (!HasTextFocus || key == EditorKey.SelectAll && !allowTextSelectAllFallback) return false;
-        if (focused is TextBox textBox)
-        {
-            bool handled = textBox.HandleTextKeyCommand(this, key, shift, control, null, null, nativeSubmitIntent,
-                allowTextSelectAllFallback, TextCommandRoute.FocusedFallback, out submitted,
-                out defaultActionEligible);
-            textCommandHandled = handled && originalFocusCurrent();
-            if (!textCommandHandled) defaultActionEligible = false;
-            return handled;
-        }
-        return focused.HandleTextKeyCommand(this, key, shift, control, null, null, nativeSubmitIntent,
-            allowTextSelectAllFallback, TextCommandRoute.FocusedFallback);
-    }
+        out bool defaultActionEligible) =>
+        focused.HandleTextKeyCommand(this, key, shift, control, null, null, nativeSubmitIntent,
+            allowTextSelectAllFallback, TextCommandRoute.FocusedFallback, out defaultActionEligible);
 
     internal void VerifyOwnerThreadForOwner() => VerifyOwnerThread();
     internal void ThrowIfDisposedForOwner() => ThrowIfDisposed();
@@ -5192,7 +5151,7 @@ internal sealed class ControlCoordinator : IDisposable
         Control? destination = expectedTarget ?? (_focusedControl is { } focused && focused.TryGetTextInputRevision(out _) ? focused : null);
         if (destination is not null) InvalidateTextWordClickCandidate();
         return destination is not null && destination.HandleTextKeyCommand(this, key, shift, control,
-            readClipboard, writeClipboard, nativeSubmitIntent, true, TextCommandRoute.Direct);
+            readClipboard, writeClipboard, nativeSubmitIntent, true, TextCommandRoute.Direct, out _);
     }
 
     internal bool TryCaptureTextCommandAdmission(Control target, EditorKey key, bool clipboard, Control? expectedEditor,

@@ -3265,8 +3265,7 @@ internal sealed class Win32NativeWindow : IUiNativeWindow, IUiNativeClipboard, I
             ? new NativeTextBoxSubmitIntent(repeat, shift, ctrl, alt, super, ctrl && alt) : null;
         if (focusedOwnerKey is EditorKey ownerKey)
         {
-            bool textCommandHandled;
-            bool defaultActionEligible;
+            bool defaultActionEligible = false;
             bool previouslyOffered = false;
             bool originalFocusCurrent = true;
             bool handled;
@@ -3277,24 +3276,20 @@ internal sealed class Win32NativeWindow : IUiNativeWindow, IUiNativeClipboard, I
                     EditorKey.Home or EditorKey.End or EditorKey.Enter)
                     handled = coordinator.HandlePreviouslyOfferedTextCommandFallback(offer.Focus, offer.Attachment,
                         offer.FocusRevision, ownerKey, shift, ctrl, submitIntent,
-                        out _, out textCommandHandled, out defaultActionEligible, out originalFocusCurrent);
+                        out defaultActionEligible, out originalFocusCurrent);
                 else
                 {
-                    textCommandHandled = defaultActionEligible = false;
                     originalFocusCurrent = coordinator.IsFocusedKeyOfferCurrent(offer.Focus, offer.Attachment, offer.FocusRevision);
                     handled = false;
                 }
             }
             else
-                handled = coordinator.HandleFocusedKey(ownerKey, out _, out textCommandHandled,
-                    out defaultActionEligible, repeat, shift, ctrl, alt, super, ctrl || super, submitIntent);
+                handled = coordinator.HandleFocusedKey(ownerKey, out defaultActionEligible,
+                    repeat, shift, ctrl, alt, super, ctrl || super, submitIntent);
 
-            if (handled)
-            {
-                if (allowWindowActions && ownerKey == EditorKey.Enter && textCommandHandled && originalFocusCurrent)
-                    ordinary?.TryHandleDefaultButtonAfterTextEnter(defaultActionEligible);
-                return true;
-            }
+            if (allowWindowActions && defaultActionEligible)
+                ordinary?.TryHandleDefaultButtonAfterTextEnter();
+            if (handled) return true;
             if (previouslyOffered && !originalFocusCurrent) return true;
             if (allowWindowActions && previouslyOffered &&
                 ownerKey is (EditorKey.Enter or EditorKey.Escape)) return true;

@@ -961,8 +961,13 @@ public sealed class CollectionInputTests
 
         var proposals = new List<TreeViewLabelEditRequestedEventArgs>();
         fixture.Tree.LabelEditRequested += (_, args) => proposals.Add(args);
-        Assert.That(fixture.Coordinator.HandleFocusedKey(EditorKey.Enter, repeat: false, shift: false,
-            control: false, alt: false, super: false, shortcut: false), Is.True);
+        var plainSubmit = new NativeTextBoxSubmitIntent(IsRepeat: false, Shift: false, Control: false,
+            Alt: false, Super: false, LevelThree: false);
+        Assert.That(fixture.Coordinator.HandleFocusedKey(EditorKey.Enter, out bool defaultActionEligible,
+            repeat: false, shift: false, control: false, alt: false, super: false, shortcut: false,
+            nativeSubmitIntent: plainSubmit), Is.True);
+        Assert.That(defaultActionEligible, Is.False,
+            "TreeView consumes label-edit Enter before the form can offer its default action.");
 
         Assert.That(proposals, Has.Count.EqualTo(1));
         Assert.That(proposals[0].Node, Is.SameAs(node));

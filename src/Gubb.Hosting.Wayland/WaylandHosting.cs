@@ -2238,7 +2238,7 @@ internal sealed unsafe partial class WaylandNativeWindow : IUiNativeWindow, IUiN
                         if (offeredKey is { } controlOffer && controlOffer.Key == controlValue)
                             coordinator.HandlePreviouslyOfferedTextCommandFallback(controlOffer.Focus, controlOffer.Attachment,
                                 controlOffer.FocusRevision, controlValue, shift, control: true, nativeSubmitIntent: null,
-                                out _, out _, out _);
+                                out _, out _);
                         else
                             coordinator.HandleFocusedKey(controlValue, repeat: false, shift, control: true,
                                 alt: false, super: false, shortcut: true);
@@ -2282,21 +2282,19 @@ internal sealed unsafe partial class WaylandNativeWindow : IUiNativeWindow, IUiN
                         ? new NativeTextBoxSubmitIntent(false, shiftDown, controlDown, altDown, superDown,
                             context.Keymap.HasLevelThreeModifier)
                         : null;
-                    bool textCommandHandled;
                     bool defaultActionEligible;
-                    bool originalFocusCurrent = true;
                     bool handled;
                     if (offeredKey is { } textOffer && textOffer.Key == editingCommand)
                         handled = coordinator.HandlePreviouslyOfferedTextCommandFallback(textOffer.Focus,
                             textOffer.Attachment, textOffer.FocusRevision, editingCommand, shift, control: false,
-                            submitIntent, out _, out textCommandHandled, out defaultActionEligible, out originalFocusCurrent);
+                            submitIntent, out defaultActionEligible, out _);
                     else
-                        handled = coordinator.HandleFocusedKey(editingCommand, out _, out textCommandHandled,
-                            out defaultActionEligible, repeat: false, shift, control: false, altDown, super,
+                        handled = coordinator.HandleFocusedKey(editingCommand, out defaultActionEligible,
+                            repeat: false, shift, control: false, altDown, super,
                             context.Keymap.HasShortcutModifier, submitIntent);
                     if (!IsCurrent()) return true;
-                    if (!publicPopup && editingCommand == EditorKey.Enter && textCommandHandled && originalFocusCurrent)
-                        ordinary?.TryHandleDefaultButtonAfterTextEnter(defaultActionEligible);
+                    if (!publicPopup && defaultActionEligible)
+                        ordinary?.TryHandleDefaultButtonAfterTextEnter();
                     if (handled && editingCommand != EditorKey.Enter && !controlDown && !altDown && !superDown &&
                         !context.Keymap.HasLevelThreeModifier)
                         context.ArmTextRepeat(this, coordinator, repeatBefore, key, null, editingCommand, shiftDown);

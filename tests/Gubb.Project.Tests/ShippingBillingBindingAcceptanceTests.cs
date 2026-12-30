@@ -319,16 +319,48 @@ public sealed partial class ShippingBillingBindingAcceptanceTests
                 "A focused text editor keeps its first chance at Enter.");
             Assert.That(ReadFixtureInt(form, "DefaultCalls"), Is.EqualTo(1));
 
+            bool OfferEditorEnter(NativeTextBoxSubmitIntent intent, out bool defaultActionEligible)
+            {
+                bool handled = false;
+                bool eligible = false;
+                window.HandleInput(coordinator => handled = coordinator.HandleFocusedKey(EditorKey.Enter,
+                    out eligible, repeat: intent.IsRepeat, shift: intent.Shift, control: intent.Control,
+                    alt: intent.Alt, super: intent.Super, shortcut: false, nativeSubmitIntent: intent));
+                defaultActionEligible = eligible;
+                return handled;
+            }
+
+            var shiftSubmit = new NativeTextBoxSubmitIntent(IsRepeat: false, Shift: true, Control: false,
+                Alt: false, Super: false, LevelThree: false);
+            Assert.That(OfferEditorEnter(shiftSubmit, out bool defaultActionEligible), Is.True);
+            Assert.That(defaultActionEligible, Is.False, "Shift+Enter never grants the form default action.");
+            Assert.That(ReadFixtureInt(form, "DefaultCalls"), Is.EqualTo(1));
+
+            var repeatSubmit = new NativeTextBoxSubmitIntent(IsRepeat: true, Shift: false, Control: false,
+                Alt: false, Super: false, LevelThree: false);
+            Assert.That(OfferEditorEnter(repeatSubmit, out defaultActionEligible), Is.True);
+            Assert.That(defaultActionEligible, Is.False, "A repeated Enter never grants the form default action.");
+            Assert.That(ReadFixtureInt(form, "DefaultCalls"), Is.EqualTo(1));
+
+            var plainSubmit = new NativeTextBoxSubmitIntent(IsRepeat: false, Shift: false, Control: false,
+                Alt: false, Super: false, LevelThree: false);
+            Assert.That(OfferEditorEnter(plainSubmit, out defaultActionEligible), Is.True);
+            Assert.That(defaultActionEligible, Is.True,
+                "An unconsumed plain Enter from the focused editor grants one attempt at the form default.");
+            Assert.That(window.TryHandleDefaultButtonAfterTextEnter(), Is.True);
+            Assert.That(ReadFixtureInt(form, "DefaultCalls"), Is.EqualTo(2));
+            Assert.That(window.ConsumeFormActionKeyRelease(MenuKeyInput.Enter), Is.True);
+
             window.HandleInput(coordinator => Assert.That(coordinator.SetKeyboardTarget(defaultButton), Is.True));
             Assert.That(window.TryHandleDefaultButtonEnter(repeat: false, characterFollows: false), Is.True,
                 "A focused default button receives Enter through its existing host route.");
-            Assert.That(ReadFixtureInt(form, "DefaultCalls"), Is.EqualTo(2));
+            Assert.That(ReadFixtureInt(form, "DefaultCalls"), Is.EqualTo(3));
             Assert.That(window.ConsumeFormActionKeyRelease(MenuKeyInput.Enter), Is.True);
 
             LinkLabel link = instance.Find<LinkLabel>("link")!;
             window.HandleInput(coordinator => Assert.That(coordinator.SetKeyboardTarget(link), Is.True));
             Assert.That(window.TryHandleDefaultButtonEnter(repeat: false, characterFollows: false), Is.True);
-            Assert.That(ReadFixtureInt(form, "DefaultCalls"), Is.EqualTo(3));
+            Assert.That(ReadFixtureInt(form, "DefaultCalls"), Is.EqualTo(4));
             Assert.That(window.ConsumeFormActionKeyRelease(MenuKeyInput.Enter), Is.True);
 
             defaultButton.IsEnabled = false;
@@ -344,7 +376,7 @@ public sealed partial class ShippingBillingBindingAcceptanceTests
             oldDefault.Dispose();
             Assert.That(window.TryHandleDefaultButtonEnter(repeat: false, characterFollows: false), Is.True,
                 "Retiring an old token again must not remove its successor registration.");
-            Assert.That(ReadFixtureInt(form, "DefaultCalls"), Is.EqualTo(4));
+            Assert.That(ReadFixtureInt(form, "DefaultCalls"), Is.EqualTo(5));
             Assert.That(window.ConsumeFormActionKeyRelease(MenuKeyInput.Enter), Is.True);
             replacement.Dispose();
         });
@@ -6377,15 +6409,13 @@ public sealed partial class ShippingBillingBindingAcceptanceTests
                 Assert.That(coordinator.SetKeyboardTarget(draft), Is.True);
             });
             bool editorHandled = false;
-            bool editorSubmitted = false;
             var submit = new NativeTextBoxSubmitIntent(IsRepeat: false, Shift: false, Control: false,
                 Alt: false, Super: false, LevelThree: false);
             window.HandleInput(coordinator => editorHandled = coordinator.HandleFocusedKey(EditorKey.Enter,
-                out editorSubmitted, repeat: false, shift: false, control: false, alt: false, super: false,
+                repeat: false, shift: false, control: false, alt: false, super: false,
                 shortcut: false, nativeSubmitIntent: submit));
             Assert.That(editorHandled, Is.True,
                 "After all successors close, ordinary focused-editor Return reaches the existing TextBox route.");
-            Assert.That(editorSubmitted, Is.True);
             Assert.That(submitted, Is.EqualTo(1));
         });
     }

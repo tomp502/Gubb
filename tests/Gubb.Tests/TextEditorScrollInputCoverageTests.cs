@@ -1009,6 +1009,26 @@ public sealed class TextEditorScrollInputCoverageTests
     }
 
     [Test]
+    public void MultilineEditorEnterInsertsANewlineWithoutGrantingTheFormDefault()
+    {
+        var (editor, coordinator) = CreateEditor("before", seedPointerClick: false);
+        using (coordinator)
+        {
+            editor.Select(editor.Text.Length, 0);
+            var submit = new NativeTextBoxSubmitIntent(IsRepeat: false, Shift: false, Control: false,
+                Alt: false, Super: false, LevelThree: false);
+
+            Assert.That(coordinator.HandleFocusedKey(EditorKey.Enter, out bool defaultActionEligible,
+                repeat: false, shift: false, control: false, alt: false, super: false, shortcut: false,
+                nativeSubmitIntent: submit), Is.True);
+
+            Assert.That(editor.Text, Is.EqualTo("before\n"));
+            Assert.That(defaultActionEligible, Is.False,
+                "A multiline editor handles Enter as text rather than offering the form default.");
+        }
+    }
+
+    [Test]
     public void PageNavigationRejectsControlModifierWithoutChangingCaret()
     {
         var (editor, coordinator) = CreateEditor(LongDocument());

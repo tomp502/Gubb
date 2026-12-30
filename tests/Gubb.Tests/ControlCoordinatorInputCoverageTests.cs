@@ -1580,6 +1580,15 @@ public sealed class SplitContainerInputCoverageTests
 [TestFixture]
 public sealed class NumericRepeatInputCoverageTests
 {
+    private sealed class DecliningSubmittedTextBox : TextBox
+    {
+        protected override bool OnSubmitted(TextBoxSubmittedEventArgs args)
+        {
+            base.OnSubmitted(args);
+            return false;
+        }
+    }
+
     [Test]
     public void TextBoxSubmitThatMovesFocusDoesNotSubmitTheSuccessorUntilItsFreshEnter()
     {
@@ -1601,17 +1610,170 @@ public sealed class NumericRepeatInputCoverageTests
         var submit = new NativeTextBoxSubmitIntent(IsRepeat: false, Shift: false, Control: false,
             Alt: false, Super: false, LevelThree: false);
 
-        Assert.That(coordinator.HandleFocusedKey(EditorKey.Enter, repeat: false, shift: false, control: false,
-            alt: false, super: false, shortcut: false, nativeSubmitIntent: submit), Is.True);
+        Assert.That(coordinator.HandleFocusedKey(EditorKey.Enter, out bool defaultActionEligible,
+            repeat: false, shift: false, control: false, alt: false, super: false, shortcut: false,
+            nativeSubmitIntent: submit), Is.True);
+        Assert.That(defaultActionEligible, Is.False,
+            "A submission that changes focus is consumed and cannot grant the default action to the successor.");
         Assert.That(firstSubmits, Is.EqualTo(1));
         Assert.That(successorSubmits, Is.Zero);
         Assert.That(coordinator.TestingFocusedControl, Is.SameAs(successor));
 
-        Assert.That(coordinator.HandleFocusedKey(EditorKey.Enter, repeat: false, shift: false, control: false,
-            alt: false, super: false, shortcut: false, nativeSubmitIntent: submit), Is.True);
+        Assert.That(coordinator.HandleFocusedKey(EditorKey.Enter, out defaultActionEligible,
+            repeat: false, shift: false, control: false, alt: false, super: false, shortcut: false,
+            nativeSubmitIntent: submit), Is.True);
+        Assert.That(defaultActionEligible, Is.False,
+            "The successor's own consuming submission also blocks its form default.");
         Assert.That(firstSubmits, Is.EqualTo(1));
         Assert.That(successorSubmits, Is.EqualTo(1));
         Assert.That(coordinator.TestingFocusedControl, Is.SameAs(successor));
+    }
+
+    [Test]
+    public void PreviouslyOfferedTextEnterUsesTheDecliningSubmissionAndRejectsChangedFocus()
+    {
+        var root = new UiRoot();
+        var editor = new DecliningSubmittedTextBox();
+        var successor = FocusTextBox("successor");
+        root.AddChild(editor);
+        root.AddChild(successor);
+        editor.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        editor.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(120));
+        editor.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(24));
+        using var coordinator = CreateCoordinator(root, 240, 40);
+        coordinator.SetKeyboardFocus(true);
+        Assert.That(coordinator.SetKeyboardTarget(editor), Is.True);
+
+        var observedShift = new List<bool>();
+        editor.Submitted += (_, args) => observedShift.Add(args.Shift);
+        successor.Submitted += (_, _) => Assert.Fail("The stale offer must not submit the successor.");
+
+        long attachment = editor.AttachmentVersion;
+        long focusRevision = coordinator.KeyboardFocusRevision;
+        bool Offer(NativeTextBoxSubmitIntent intent,
+            out bool defaultActionEligible, out bool originalFocusCurrent) =>
+            coordinator.HandlePreviouslyOfferedTextCommandFallback(editor, attachment, focusRevision,
+                EditorKey.Enter, intent.Shift, intent.Control, intent, out defaultActionEligible, out originalFocusCurrent);
+
+        NativeTextBoxSubmitIntent plainSubmit = default;
+        Assert.That(Offer(plainSubmit, out bool defaultActionEligible,
+            out bool originalFocusCurrent), Is.True);
+        Assert.That(observedShift, Is.EqualTo(new[] { false }));
+        Assert.That(originalFocusCurrent, Is.True);
+        Assert.That(defaultActionEligible, Is.True,
+            "The override raises Submitted then declines, so the still-focused editor permits one default attempt.");
+
+        NativeTextBoxSubmitIntent repeatedSubmit = plainSubmit with { IsRepeat = true };
+        Assert.That(Offer(repeatedSubmit, out defaultActionEligible,
+            out originalFocusCurrent), Is.True);
+        Assert.That(defaultActionEligible, Is.False);
+        Assert.That(originalFocusCurrent, Is.True);
+        Assert.That(observedShift, Is.EqualTo(new[] { false }), "A repeated Enter does not raise Submitted again.");
+
+        Assert.That(Offer(plainSubmit with { Shift = true }, out defaultActionEligible, out originalFocusCurrent), Is.True);
+        Assert.That(observedShift, Is.EqualTo(new[] { false, true }));
+        Assert.That(defaultActionEligible, Is.False);
+        Assert.That(originalFocusCurrent, Is.True);
+
+        editor.Submitted += (_, _) => Assert.That(coordinator.SetKeyboardTarget(successor), Is.True);
+        Assert.That(Offer(plainSubmit, out defaultActionEligible, out originalFocusCurrent), Is.False);
+        Assert.That(observedShift, Is.EqualTo(new[] { false, true, false }));
+        Assert.That(defaultActionEligible, Is.False);
+        Assert.That(originalFocusCurrent, Is.False,
+            "A declining editor cannot grant the default after its subscriber moves focus.");
+        Assert.That(coordinator.TestingFocusedControl, Is.SameAs(successor));
+    }
+
+    [Test]
+    public void PreviouslyOfferedEnterCannotSubmitAnEditorAfterItIsRemovedAndReattached()
+    {
+        var root = new UiRoot();
+        var editor = FocusTextBox("editor");
+        root.AddChild(editor);
+        using var coordinator = CreateCoordinator(root, 240, 40);
+        coordinator.SetKeyboardFocus(true);
+        Assert.That(coordinator.SetKeyboardTarget(editor), Is.True);
+
+        int submits = 0;
+        editor.Submitted += (_, _) => submits++;
+        long offeredAttachment = editor.AttachmentVersion;
+        long offeredFocusRevision = coordinator.KeyboardFocusRevision;
+        var plainSubmit = new NativeTextBoxSubmitIntent(IsRepeat: false, Shift: false, Control: false,
+            Alt: false, Super: false, LevelThree: false);
+
+        Assert.That(root.RemoveChild(editor), Is.True);
+        root.AddChild(editor);
+        Assert.That(coordinator.SetKeyboardTarget(editor), Is.True);
+
+        Assert.That(coordinator.HandlePreviouslyOfferedTextCommandFallback(expectedFocus: editor,
+            expectedAttachment: offeredAttachment, expectedFocusRevision: offeredFocusRevision,
+            key: EditorKey.Enter, shift: false, control: false, nativeSubmitIntent: plainSubmit,
+            defaultActionEligible: out bool staleDefaultActionEligible,
+            originalFocusCurrent: out bool originalFocusCurrent), Is.False);
+        Assert.That(originalFocusCurrent, Is.False);
+        Assert.That(staleDefaultActionEligible, Is.False);
+        Assert.That(submits, Is.Zero);
+        Assert.That(coordinator.TestingFocusedControl, Is.SameAs(editor));
+
+        Assert.That(coordinator.HandleFocusedKey(EditorKey.Enter, out bool freshDefaultActionEligible,
+            repeat: false, shift: false, control: false, alt: false, super: false, shortcut: false,
+            nativeSubmitIntent: plainSubmit), Is.True);
+        Assert.That(submits, Is.EqualTo(1), "Only the fresh Enter submits the reattached editor.");
+        Assert.That(freshDefaultActionEligible, Is.False,
+            "The fresh submission has a subscriber, so the form default is not offered.");
+    }
+
+    [TestCase("Control")]
+    [TestCase("Alt")]
+    [TestCase("Super")]
+    [TestCase("LevelThree")]
+    public void ModifiedNativeEnterDoesNotSubmitOrPermitTheFormDefault(string modifier)
+    {
+        var root = new UiRoot();
+        var editor = FocusTextBox("editor");
+        root.AddChild(editor);
+        using var coordinator = CreateCoordinator(root, 240, 40);
+        coordinator.SetKeyboardFocus(true);
+        Assert.That(coordinator.SetKeyboardTarget(editor), Is.True);
+
+        int submits = 0;
+        editor.Submitted += (_, _) => submits++;
+        bool control = modifier == "Control";
+        bool alt = modifier == "Alt";
+        bool super = modifier == "Super";
+        bool levelThree = modifier == "LevelThree";
+        var modifiedSubmit = new NativeTextBoxSubmitIntent(IsRepeat: false, Shift: false,
+            Control: control, Alt: alt, Super: super, LevelThree: levelThree);
+
+        Assert.That(coordinator.HandleFocusedKey(EditorKey.Enter, out bool defaultActionEligible,
+            repeat: false, shift: false, control: control, alt: alt, super: super,
+            shortcut: control || alt || super,
+            nativeSubmitIntent: modifiedSubmit), Is.True);
+        Assert.That(submits, Is.Zero);
+        Assert.That(defaultActionEligible, Is.False);
+    }
+
+    [Test]
+    public void DirectEditorEnterSubmitsOnlyWhenItHasNativeSubmitIntent()
+    {
+        var root = new UiRoot();
+        var editor = FocusTextBox("editor");
+        root.AddChild(editor);
+        using var coordinator = CreateCoordinator(root, 240, 40);
+        coordinator.SetKeyboardFocus(true);
+        Assert.That(coordinator.SetKeyboardTarget(editor), Is.True);
+
+        int submits = 0;
+        editor.Submitted += (_, _) => submits++;
+        Assert.That(coordinator.EditorKeyPressed(EditorKey.Enter, shift: false, control: false,
+            expectedTarget: editor), Is.True);
+        Assert.That(submits, Is.Zero);
+
+        var plainSubmit = new NativeTextBoxSubmitIntent(IsRepeat: false, Shift: false, Control: false,
+            Alt: false, Super: false, LevelThree: false);
+        Assert.That(coordinator.EditorKeyPressed(EditorKey.Enter, shift: false, control: false,
+            expectedTarget: editor, nativeSubmitIntent: plainSubmit), Is.True);
+        Assert.That(submits, Is.EqualTo(1));
     }
 
     [TestCase("disable-next")]
