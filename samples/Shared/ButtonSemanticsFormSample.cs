@@ -1,5 +1,6 @@
 using Gubb.Controls;
 using Gubb.Hosting;
+using Gubb.Styling;
 using Gubb.Ui;
 
 namespace Gubb.Playground;
@@ -27,7 +28,17 @@ internal sealed class ButtonSemanticsFormSample
     {
         _description.FontSize = 14;
         List<ControlPlacement> placements = CreatePlacements().ToList();
-        foreach (ControlPlacement placement in placements) Root.AddChild(placement.Control);
+        foreach (ControlPlacement placement in placements)
+        {
+            if (placement.Control is Button button)
+            {
+                // Manual placements do not use shared gradient drawing.
+                button.LocalStyle.Set(StyleProperties.BackgroundImage, null);
+            }
+
+            Root.AddChild(placement.Control);
+        }
+
         if (inspectionProof)
         {
             (UiInstance first, IReadOnlyList<ControlPlacement> firstPlacements) =

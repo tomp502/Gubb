@@ -318,15 +318,6 @@ public class Label : Control
         IsAssociationOperationCurrent(root, token) &&
         root.PublishOwnedPointerOperationActiveState(this, token, this, press.Capture, active: true);
 
-    internal override bool IsCurrentInputTargetReservation(Control target)
-    {
-        VerifyOwnerThread();
-        return _associationPress is { } press && !press.Consumed && ReferenceEquals(press.Mapping.FocusTarget, target) &&
-            OwnsAssociationPress(press) && IsAssociationMappingCurrent(press.Mapping.Association,
-                press.Mapping.FocusTarget, press.Mapping.LabelAttachment, press.Mapping.AssociationAttachment,
-                press.Mapping.TargetAttachment, press.Mapping.AssociationGeneration, press.Mapping.FocusPartIsCurrent);
-    }
-
     private bool IsAssociationCurrent(ControlCoordinator root, AssociationMapping mapping) =>
         IsAssociationMappingCurrent(mapping.Association, mapping.FocusTarget, mapping.LabelAttachment,
             mapping.AssociationAttachment, mapping.TargetAttachment, mapping.AssociationGeneration, mapping.FocusPartIsCurrent) &&

@@ -288,7 +288,6 @@ public class UiElement : UiNode
     internal virtual bool ReleaseOwnedButtonBeforePathCleanup(Button button, long identity, object receipt,
         ControlCoordinator root, ControlCoordinator.OwnedControlInputRetirement retirement) => false;
     internal virtual bool IsOwnedButtonPressCurrent(Button button, long identity, object receipt) => true;
-    internal virtual bool IsCurrentInputTargetReservation(Control target) => false;
     internal virtual bool UpdateOwnedButtonPress(ControlCoordinator root, Button button, long identity,
         object receipt, double x, double y) => false;
     internal virtual bool TryUpdateOwnedButtonInputPress(ControlCoordinator root, Button button, long identity,

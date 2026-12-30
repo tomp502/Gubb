@@ -66,7 +66,6 @@ public class Button : Control
     private bool _menuBarHeaderRole;
     private bool _menuBarHeaderOpen;
     private MenuBarPressReceipt? _menuBarPressReceipt;
-    private object? _menuBarToolBarAdmission;
     private bool _frameworkThemeFace = true;
     private bool _frameworkDefaultActionCue;
     private bool _suppressLabelEditText;
@@ -142,51 +141,31 @@ public class Button : Control
     }
 
     internal bool BeginMenuBarButtonPress(ControlCoordinator coordinator, MenuBarPressAdmission admission,
-        object? toolbarOwnerAdmission, Control? focus, long focusRevision,
-        long interactionGeneration, ControlCoordinator.InputOwner inputOwner,
+        ControlCoordinator.DisableRevisionStamp? disableStamp,
         ControlCoordinator.MenuInputState activeState)
     {
-        ToolBar.InteractionCapture? toolbarCapture = null;
-        object? toolbarCaptureReceipt = null;
-        if (toolbarOwnerAdmission is OwnedButtonInputPressAdmission ownedAdmission &&
-            ownedAdmission.Receipt is ToolBar.InteractionCapture capturedAdmission &&
-            ReferenceEquals(ownedAdmission.Owner, capturedAdmission.Owner))
-        {
-            toolbarCapture = capturedAdmission;
-            toolbarCaptureReceipt = ownedAdmission.Receipt;
-        }
-        if (toolbarCapture is { } toolbar)
-        {
-            if (!toolbar.Owner.InstallPressCapture(coordinator, toolbar, focus, focusRevision,
-                interactionGeneration, inputOwner))
-            {
-                toolbar.Owner.RetireFailedPress(coordinator, toolbar);
-                return false;
-            }
-            _menuBarToolBarAdmission = toolbarCaptureReceipt;
-        }
-        else if (!coordinator.RegisterCompositeButtonPress(this, inputOwner)) return false;
+        ControlCoordinator.InputOwner inputOwner = (ControlCoordinator.InputOwner)activeState.InputOwnerValue;
+        if (disableStamp is not { IsCurrent: true } ||
+            !coordinator.RegisterCompositeButtonPress(this, inputOwner)) return false;
 
-        bool Fail()
+        if (!ActivateMenuBarPress(coordinator, admission, activeState, out MenuBarPressReceipt receipt)) return false;
+        bool Current() => disableStamp is { IsCurrent: true } &&
+            coordinator.IsMenuInputStateCurrent(activeState) &&
+            ReferenceEquals(coordinator.ActiveButtonForOwner, this) &&
+            IsCurrentMenuBarPress(receipt, activeState) &&
+            coordinator.IsRegisteredMenuBarHeader(this, receipt.RegistrationId);
+        if (!coordinator.SetActivePathGuarded(this, Current) ||
+            !coordinator.IsMenuBarHeaderEligible(this) || !Current())
         {
-            if (toolbarCapture is { } original)
-            {
-                ClearMenuBarHeaderToolBarStamp(toolbarCaptureReceipt);
-                original.Owner.RetireFailedPress(coordinator, original);
-            }
+            RetireMenuBarPress(receipt);
             return false;
         }
-        if (!ActivateMenuBarPress(coordinator, admission, activeState, out MenuBarPressReceipt receipt)) return Fail();
-        bool Current() => coordinator.IsMenuInputStateCurrent(activeState) &&
-            ReferenceEquals(coordinator.ActiveButtonForOwner, this) &&
-            IsCurrentMenuBarPress(receipt, activeState) && coordinator.IsMenuBarHeaderEligible(this) &&
-            (toolbarCapture is not { } captured || captured.Owner.IsCurrentCapture(coordinator, captured));
-        bool activePathCurrent = toolbarCapture is { } tool
-            ? tool.Owner.SetActivePath(coordinator, tool, this) && Current()
-            : coordinator.SetActivePathGuarded(this, () => coordinator.IsMenuInputStateCurrent(activeState)) && Current();
-        if (!activePathCurrent) return Fail();
         Press();
-        if (!Current()) return Fail();
+        if (!Current() || !coordinator.IsMenuBarHeaderEligible(this) || !Current())
+        {
+            RetireMenuBarPress(receipt);
+            return false;
+        }
         return true;
     }
 
@@ -277,7 +256,6 @@ public class Button : Control
             !coordinator.IsRegisteredMenuBarHeader(this, continuation.RegistrationId) &&
             !coordinator.IsMenuBarRegistrationCleared(continuation.RegistrationId)) return MenuBarCancellationResult.Superseded;
         if (_menuBarPressReceipt is { } current && current != continuation.Press) return MenuBarCancellationResult.Superseded;
-        ClearMenuBarHeaderToolBarStamp();
         if (_menuBarPressReceipt == continuation.Press) RetireMenuBarPress(continuation.Press);
         if (ReferenceEquals(_menuBarCancellationContinuation, continuation)) _menuBarCancellationContinuation = null;
         return MenuBarCancellationResult.Retired;
@@ -307,7 +285,6 @@ public class Button : Control
         ControlCoordinator.MenuInputState pressedState = press.Current;
         if (!IsCurrentMenuBarPress(press, pressedState) ||
             !coordinator.IsCurrentMenuBarPressRetirement(this, press)) return;
-        ClearMenuBarHeaderToolBarStamp();
         bool activate = coordinator.IsMenuBarPressReleaseEligible(this, press, inputOwner,
             attachmentVersion, x, y, disableStamp);
         if (!RetireAndReleaseMenuBarPress(coordinator, press, out MenuBarPressReceipt retiredPress)) return;
@@ -396,24 +373,10 @@ public class Button : Control
     internal void ClearMenuBarPress()
     {
         if (IsDisposed) return;
-        ClearMenuBarHeaderToolBarStamp();
         _menuBarPressReceipt = null;
         _menuBarPointerReturnFocusReceipt = null;
         _menuBarSpaceActivation = null;
         _menuBarCancellationContinuation = null;
-    }
-
-    internal void ClearMenuBarHeaderToolBarStamp()
-    {
-        ClearMenuBarHeaderToolBarStamp(_menuBarToolBarAdmission);
-    }
-
-    private void ClearMenuBarHeaderToolBarStamp(object? expectedAdmission)
-    {
-        if (!ReferenceEquals(_menuBarToolBarAdmission, expectedAdmission)) return;
-        _menuBarToolBarAdmission = null;
-        if (expectedAdmission is ToolBar.InteractionCapture capture)
-            capture.Owner.RetireInteractionCapture(capture.Identity);
     }
 
     private void ClearMenuBarPointerReturnFocus(MenuBarPressReceipt press)

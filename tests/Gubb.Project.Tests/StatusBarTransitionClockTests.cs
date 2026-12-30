@@ -872,6 +872,8 @@ public sealed class StatusBarTransitionClockTests
         fixture.Window.HandleInput(coordinator => coordinator.SetKeyboardFocus(true));
         fixture.Window.PaintWithOutcome();
 
+        int activated = 0;
+        rating.Activated += (_, _) => activated++;
         fixture.Window.HandleInput(coordinator =>
         {
             Assert.That(coordinator.PointerPressed(270, 16), Is.True);
@@ -879,6 +881,37 @@ public sealed class StatusBarTransitionClockTests
         });
 
         Assert.That(rating.Score, Is.EqualTo(5));
+        Assert.That(activated, Is.EqualTo(1));
+
+        fixture.Window.HandleInput(coordinator =>
+        {
+            Assert.That(coordinator.PointerPressed(270, 16), Is.True);
+            coordinator.PointerReleased(500, 16);
+        });
+        Assert.That((rating.Score, activated), Is.EqualTo((5, 1)),
+            "Releasing outside the clipped control must not dispatch any activation.");
+
+        fixture.Window.HandleInput(coordinator =>
+        {
+            Assert.That(coordinator.PointerPressed(270, 16), Is.True);
+            rating.LocalStyle.Set(StyleProperties.Transform,
+                new TransformList(TransformOperation.Scale(0, 1)));
+            coordinator.PointerReleased(270, 16);
+        });
+        Assert.That((rating.Score, activated), Is.EqualTo((5, 1)),
+            "A non-invertible transform installed while pressed must not turn release into keyboard activation.");
+
+        rating.LocalStyle.Set(StyleProperties.Transform, new TransformList(
+            TransformOperation.Translate(TransformLength.Pixels(40), TransformLength.Pixels(0)),
+            TransformOperation.Scale(2, 1)));
+        fixture.Window.PaintWithOutcome();
+        fixture.Window.HandleInput(coordinator =>
+        {
+            Assert.That(coordinator.PointerPressed(270, 16), Is.True);
+            coordinator.PointerReleased(270, 16);
+        });
+        Assert.That((rating.Score, activated), Is.EqualTo((5, 2)),
+            "A later valid pointer activation remains available after both refused releases.");
     }
 
     [Test]
@@ -1292,6 +1325,280 @@ public sealed class StatusBarTransitionClockTests
         Assert.That(successorHandle!.IsOpen, Is.True);
         Assert.That(fixture.Window.RoutePopupKey(PopupKey.Escape, repeat: false, UiKeyModifiers.None), Is.True);
         Assert.That(successorHandle.IsOpen, Is.False);
+    }
+
+    [TestCase(false, false)]
+    [TestCase(false, true)]
+    [TestCase(true, false)]
+    [TestCase(true, true)]
+    public void Pointer_button_click_releases_capture_before_focus_callback(bool inToolbar,
+        bool focusDuringCaptureRelease)
+    {
+        var native = new PointerCaptureNativeWindow();
+        using var fixture = new ManagedWindowFixture(syntheticMeasurement: true, nativeWindow: native);
+        PairedButton button = AddPairedButton(fixture, inToolbar);
+        var editor = new TextBox { Text = "edit" };
+        editor.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(100));
+        editor.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(32));
+        fixture.Root.AddChild(editor);
+        fixture.Window.PaintWithOutcome();
+        fixture.Window.HandleInput(coordinator => coordinator.SetKeyboardFocus(true));
+        Assert.That(fixture.Window.TryFocus(button), Is.True);
+
+        int releaseFocusRequests = 0;
+        bool releaseFocusAccepted = false;
+        if (focusDuringCaptureRelease)
+        {
+            native.AfterContentCaptureReleased = () =>
+            {
+                releaseFocusRequests++;
+                releaseFocusAccepted = fixture.Window.TryFocus(editor);
+            };
+        }
+
+        bool captureHeldAtClick = false;
+        bool editorFocusedAtClick = false;
+        int clickFocusRequests = 0;
+        bool clickFocusAccepted = false;
+        int clicks = 0;
+        button.Click += (_, _) =>
+        {
+            clicks++;
+            captureHeldAtClick = native.ContentCaptureHeld;
+            editorFocusedAtClick = fixture.Window.Coordinator!.CaptureKeyboardFocus().Control == editor;
+            if (editorFocusedAtClick) return;
+
+            clickFocusRequests++;
+            clickFocusAccepted = fixture.Window.TryFocus(editor);
+        };
+
+        LogicalBounds bounds = ButtonBounds(fixture, button);
+        double x = bounds.X + bounds.Width / 2;
+        double y = bounds.Y + bounds.Height / 2;
+        fixture.Window.HandleInput(coordinator => Assert.That(coordinator.PointerPressed(x, y), Is.True));
+        native.BeginContentCapture();
+        Assert.That(fixture.Window.TryFocus(editor), Is.False);
+        Assert.That(fixture.Window.Coordinator!.CaptureKeyboardFocus().Control, Is.SameAs(button));
+        fixture.Window.HandleInput(coordinator => coordinator.PointerReleased(x, y));
+        bool editorFocused = fixture.Window.Coordinator!.CaptureKeyboardFocus().Control == editor;
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(clicks, Is.EqualTo(1));
+            Assert.That(native.ContentCaptureReleaseCount, Is.EqualTo(1));
+            Assert.That(captureHeldAtClick, Is.False);
+            Assert.That(releaseFocusRequests, Is.EqualTo(focusDuringCaptureRelease ? 1 : 0));
+            if (focusDuringCaptureRelease)
+            {
+                Assert.That(releaseFocusAccepted, Is.True);
+                Assert.That(editorFocusedAtClick, Is.True,
+                    "The host release callback must finish the focus transfer before Click starts.");
+                Assert.That(clickFocusRequests, Is.Zero,
+                    "The Click handler must not repeat a focus request already completed by host release.");
+            }
+            else
+            {
+                Assert.That(editorFocusedAtClick, Is.False);
+                Assert.That(clickFocusRequests, Is.EqualTo(1));
+                Assert.That(clickFocusAccepted, Is.True);
+            }
+            Assert.That(editorFocused, Is.True);
+        });
+    }
+
+    [TestCase(false, false)]
+    [TestCase(false, true)]
+    [TestCase(true, false)]
+    [TestCase(true, true)]
+    public void Button_popup_factory_waits_for_pointer_release_but_runs_during_keyboard_click(bool inToolbar,
+        bool pointer)
+    {
+        var native = new PointerCaptureNativeWindow();
+        using var fixture = new ManagedWindowFixture(syntheticMeasurement: true, nativeWindow: native);
+        PairedButton button = AddPairedButton(fixture, inToolbar);
+        fixture.Window.PaintWithOutcome();
+        fixture.Window.HandleInput(coordinator => coordinator.SetKeyboardFocus(true));
+        Assert.That(fixture.Window.TryFocus(button), Is.True);
+
+        int clicks = 0;
+        int factoryCalls = 0;
+        int factoryCallsDuringClick = 0;
+        bool captureHeldAtClick = false;
+        bool openAccepted = false;
+        bool clickHandlerActive = false;
+        button.Click += (_, _) =>
+        {
+            clicks++;
+            captureHeldAtClick = native.ContentCaptureHeld;
+            clickHandlerActive = true;
+            openAccepted = fixture.Window.TryOpenPopup(button, 120, 72, _ =>
+            {
+                factoryCalls++;
+                if (clickHandlerActive) factoryCallsDuringClick++;
+                return CreateBlockPopupContent();
+            });
+            clickHandlerActive = false;
+        };
+
+        if (pointer)
+        {
+            LogicalBounds bounds = ButtonBounds(fixture, button);
+            double x = bounds.X + bounds.Width / 2;
+            double y = bounds.Y + bounds.Height / 2;
+            fixture.Window.HandleInput(coordinator => Assert.That(coordinator.PointerPressed(x, y), Is.True));
+            native.BeginContentCapture();
+            fixture.Window.HandleInput(coordinator => coordinator.PointerReleased(x, y));
+            fixture.Window.CompletePopupActivation(pointerReleaseCompleted: true);
+        }
+        else
+        {
+            fixture.Window.HandleInput(coordinator =>
+            {
+                coordinator.SpacePressed(isRepeat: false);
+                coordinator.SpaceReleased();
+            });
+        }
+
+        bool dismissed = factoryCalls == 1 &&
+            fixture.Window.RoutePopupKey(PopupKey.Escape, repeat: false, UiKeyModifiers.None);
+        bool returnedToAnchor = dismissed && fixture.Window.Coordinator!.CaptureKeyboardFocus().Control == button;
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(clicks, Is.EqualTo(1));
+            Assert.That(native.ContentCaptureHeld, Is.False);
+            Assert.That(native.ContentCaptureReleaseCount, Is.EqualTo(pointer ? 1 : 0));
+            Assert.That(captureHeldAtClick, Is.False);
+            Assert.That(openAccepted, Is.True);
+            Assert.That(factoryCallsDuringClick, Is.EqualTo(pointer ? 0 : 1));
+            Assert.That(factoryCalls, Is.EqualTo(1));
+            Assert.That(dismissed, Is.True);
+            Assert.That(returnedToAnchor, Is.True);
+        });
+    }
+
+    [TestCase(false)]
+    [TestCase(true)]
+    public void Registered_file_header_uses_one_menu_route_for_pointer_space_and_cancellation(bool inToolbar)
+    {
+        using var fixture = new ManagedWindowFixture(syntheticMeasurement: true);
+        PairedButton header = AddPairedButton(fixture, inToolbar);
+        var editor = new TextBox { Text = "edit" };
+        editor.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(120));
+        editor.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(32));
+        fixture.Root.AddChild(editor);
+        fixture.Window.PaintWithOutcome();
+
+        ControlCoordinator coordinator = fixture.Window.Coordinator!;
+        coordinator.SetKeyboardFocus(true);
+        Assert.That(fixture.Window.TryFocus(editor), Is.True);
+
+        int providerCalls = 0;
+        int headerClicks = 0;
+        header.Click += (_, _) => headerClicks++;
+        using IDisposable registration = fixture.Window.RegisterMenuBar(header, () =>
+        {
+            providerCalls++;
+            return [new UiMenuAction("Open", true, static () => { })];
+        });
+
+        LogicalBounds headerBounds = ButtonBounds(fixture, header);
+        double headerX = headerBounds.X + headerBounds.Width / 2;
+        double headerY = headerBounds.Y + headerBounds.Height / 2;
+        Assert.That(coordinator.TryGetDisplayBounds(editor, out LogicalBounds editorBounds), Is.True);
+        double outsideX = editorBounds.X + editorBounds.Width / 2;
+        double outsideY = editorBounds.Y + editorBounds.Height / 2;
+
+        Assert.That(coordinator.PointerPressed(headerX, headerY), Is.True);
+        coordinator.PointerReleased(outsideX, outsideY);
+        fixture.Window.CompleteMenuBarInput();
+        Assert.Multiple(() =>
+        {
+            Assert.That(providerCalls, Is.Zero, "An outside release cancels the registered header press.");
+            Assert.That(headerClicks, Is.Zero, "A recognised File press never falls through to Button.Click.");
+            Assert.That(fixture.Window.IsMenuInputBlocked, Is.False);
+        });
+
+        Assert.That(coordinator.PointerPressed(headerX, headerY), Is.True);
+        coordinator.CancelInput();
+        coordinator.PointerReleased(headerX, headerY);
+        fixture.Window.CompleteMenuBarInput();
+        Assert.Multiple(() =>
+        {
+            Assert.That(providerCalls, Is.Zero, "A late release after CancelInput cannot open the registration.");
+            Assert.That(headerClicks, Is.Zero, "A cancelled registered press cannot fall through to Button.Click.");
+            Assert.That(fixture.Window.IsMenuInputBlocked, Is.False);
+        });
+
+        Assert.That(fixture.Window.TryFocus(editor), Is.True,
+            "Pointer down focuses the header, so restore the editor before checking menu return focus.");
+        Assert.That(coordinator.PointerPressed(headerX, headerY), Is.True);
+        coordinator.PointerReleased(headerX, headerY);
+        fixture.Window.CompleteMenuBarInput();
+        Assert.That(providerCalls, Is.EqualTo(1), "The next inside release opens the provider once.");
+        Assert.That(headerClicks, Is.EqualTo(1), "The valid menu gesture dispatches its one Button.Click callback.");
+        Assert.That(fixture.Window.RouteMenuKey(MenuKeyInput.Escape, repeat: false), Is.True);
+        fixture.Window.CompleteMenuBarInput();
+        Assert.That(coordinator.CaptureKeyboardFocus().Control, Is.SameAs(editor),
+            "Dismissing a pointer-opened menu returns focus to the control focused before opening.");
+
+        Assert.That(coordinator.SetKeyboardTarget(header), Is.True);
+        coordinator.SpacePressed(isRepeat: false);
+        coordinator.SpaceReleased();
+        fixture.Window.CompleteMenuBarInput();
+        Assert.That(providerCalls, Is.EqualTo(2), "Space opens the same registration once.");
+        Assert.That(headerClicks, Is.EqualTo(2), "Space dispatches one Button.Click callback, not a second ordinary fallback.");
+        Assert.That(fixture.Window.RouteMenuKey(MenuKeyInput.Escape, repeat: false), Is.True);
+        fixture.Window.CompleteMenuBarInput();
+        Assert.That(coordinator.CaptureKeyboardFocus().Control, Is.SameAs(header),
+            "Dismissing a Space-opened menu returns focus to its header.");
+    }
+
+    private static PairedButton AddPairedButton(ManagedWindowFixture fixture, bool inToolbar)
+    {
+        var button = new PairedButton("Open");
+        button.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(120));
+        button.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(32));
+        if (!inToolbar)
+        {
+            fixture.Root.AddChild(button);
+            return button;
+        }
+
+        var toolbar = new ToolBar();
+        toolbar.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Flex);
+        toolbar.LocalStyle.Set(LayoutProperties.Direction, FlexDirection.Row);
+        toolbar.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(160));
+        toolbar.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(40));
+        toolbar.AddChild(button);
+        fixture.Root.AddChild(toolbar);
+        return button;
+    }
+
+    private static LogicalBounds ButtonBounds(ManagedWindowFixture fixture, Button button)
+    {
+        Assert.That(fixture.Window.Coordinator!.TryGetDisplayBounds(button, out LogicalBounds bounds), Is.True);
+        return bounds;
+    }
+
+    private sealed class PairedButton(string caption) : Button(caption);
+
+    private sealed class PointerCaptureNativeWindow : FakeNativeWindow, IUiNativeWindow
+    {
+        internal bool ContentCaptureHeld { get; private set; }
+        internal int ContentCaptureReleaseCount { get; private set; }
+        internal Action? AfterContentCaptureReleased { get; set; }
+        internal void BeginContentCapture() => ContentCaptureHeld = true;
+        UiNativeInputFacts IUiNativeWindow.ReadInputFacts() => new(true, true, true,
+            NativeGestureActive: ContentCaptureHeld, NativeInputBlocked: ContentCaptureHeld);
+        void IUiNativeWindow.ReleaseContentPointerCapture() => ReleaseContentPointerCapture();
+        void IUiNativeWindow.ReleaseHostedPointerCapture() => ReleaseContentPointerCapture();
+        private void ReleaseContentPointerCapture()
+        {
+            ContentCaptureReleaseCount++;
+            ContentCaptureHeld = false;
+            AfterContentCaptureReleased?.Invoke();
+        }
     }
 
     [Test]

@@ -3258,6 +3258,151 @@ public sealed class GridToolbarKeyboardCoverageTests
     }
 
     [Test]
+    public void Toolbar_semantic_invocation_checks_the_current_button_without_a_press()
+    {
+        var (_, toolbar, buttons, coordinator) = CreateToolbar("Target");
+        using (coordinator)
+        {
+            Button original = buttons[0];
+            int originalClicks = 0;
+            original.Click += (_, _) => originalClicks++;
+            coordinator.Update(new LogicalBounds(0, 0, 480, 80));
+
+            Assert.That(coordinator.TryInvoke(original), Is.True);
+            Assert.That(originalClicks, Is.EqualTo(1));
+            Assert.That(original.IsPressed, Is.False);
+            Assert.That(coordinator.HasMouseInteraction, Is.False);
+            Assert.That(coordinator.TestingFocusedControl, Is.Null);
+
+            original.IsEnabled = false;
+            Assert.That(coordinator.TryInvoke(original), Is.False);
+            Assert.That(originalClicks, Is.EqualTo(1));
+            Assert.That(coordinator.TestingFocusedControl, Is.Null);
+
+            original.IsEnabled = true;
+            var replacement = new Button("Replacement");
+            toolbar.RemoveChild(original);
+            toolbar.AddChild(replacement);
+            int replacementClicks = 0;
+            replacement.Click += (_, _) => replacementClicks++;
+
+            Assert.That(coordinator.TryInvoke(replacement), Is.True);
+            Assert.That(coordinator.TryInvoke(original), Is.False);
+            Assert.That(originalClicks, Is.EqualTo(1));
+            Assert.That(replacementClicks, Is.EqualTo(1));
+            Assert.That(replacement.IsPressed, Is.False);
+            Assert.That(coordinator.HasMouseInteraction, Is.False);
+            Assert.That(coordinator.TestingFocusedControl, Is.Null);
+        }
+    }
+
+    [TestCase(false)]
+    [TestCase(true)]
+    public void Toolbar_mouse_press_cancelled_by_disable_or_replacement_does_not_click(bool replaceButton)
+    {
+        var (_, toolbar, buttons, coordinator) = CreateToolbar("Target");
+        using (coordinator)
+        {
+            Button pressedButton = buttons[0];
+            Button currentButton = pressedButton;
+            int clicks = 0;
+            pressedButton.Click += (_, _) => clicks++;
+            coordinator.Update(new LogicalBounds(0, 0, 480, 80));
+            LogicalBounds bounds = Bounds(coordinator, pressedButton);
+            double x = bounds.X + bounds.Width / 2;
+            double y = bounds.Y + bounds.Height / 2;
+
+            Assert.That(coordinator.PointerPressed(x, y), Is.True);
+            Assert.That(coordinator.HasMouseInteraction, Is.True);
+
+            if (replaceButton)
+            {
+                var replacement = new Button("Replacement");
+                replacement.Click += (_, _) => clicks++;
+                toolbar.RemoveChild(pressedButton);
+                toolbar.AddChild(replacement);
+                currentButton = replacement;
+            }
+            else
+            {
+                toolbar.IsEnabled = false;
+                toolbar.IsEnabled = true;
+            }
+
+            coordinator.Update(new LogicalBounds(0, 0, 480, 80));
+            coordinator.PointerReleased(x, y);
+
+            Assert.That(clicks, Is.Zero);
+            Assert.That(pressedButton.IsPressed, Is.False);
+            Assert.That(currentButton.IsPressed, Is.False);
+            Assert.That(coordinator.HasMouseInteraction, Is.False);
+
+            LogicalBounds currentBounds = Bounds(coordinator, currentButton);
+            double currentX = currentBounds.X + currentBounds.Width / 2;
+            double currentY = currentBounds.Y + currentBounds.Height / 2;
+            Assert.That(coordinator.PointerPressed(currentX, currentY), Is.True);
+            coordinator.PointerReleased(currentX, currentY);
+
+            Assert.That(clicks, Is.EqualTo(1));
+            Assert.That(currentButton.IsPressed, Is.False);
+            Assert.That(coordinator.HasMouseInteraction, Is.False);
+        }
+    }
+
+    [Test]
+    public void Toolbar_navigation_remembers_live_button_when_target_is_removed_during_focus()
+    {
+        var fixture = CreateButtonReleaseParts(inToolbar: true);
+        var toolbar = (ToolBar)fixture.Button.Parent!;
+        var removedButton = new Button("Removed");
+        toolbar.AddChild(removedButton);
+
+        bool removeWhenFocused = false;
+        bool removedDuringFocus = false;
+        ControlCoordinator coordinator = null!;
+        coordinator = CreateButtonReleaseCoordinator(fixture,
+            (node, kind) =>
+            {
+                if (!removeWhenFocused || removedDuringFocus || !ReferenceEquals(node, removedButton) ||
+                    kind != UiChangeKind.State || !ReferenceEquals(coordinator.TestingFocusedControl, removedButton))
+                    return;
+
+                removedDuringFocus = true;
+                toolbar.RemoveChild(removedButton);
+            });
+        using (coordinator)
+        {
+            LogicalBounds viewport = new(0, 0, 400, 160);
+            coordinator.Update(viewport);
+            Focus(coordinator, fixture.Button);
+            int removedClicks = 0;
+            int liveClicks = 0;
+            removedButton.Click += (_, _) => removedClicks++;
+            fixture.Button.Click += (_, _) => liveClicks++;
+            removeWhenFocused = true;
+
+            coordinator.HandleFocusedKey(EditorKey.Right, repeat: false, shift: false, control: false,
+                alt: false, super: false, shortcut: false);
+
+            Assert.That(removedDuringFocus, Is.True);
+            Assert.That(removedButton.Parent, Is.Null);
+            Assert.That(coordinator.IsFocusedControlForOwner(removedButton), Is.False);
+            Assert.That(coordinator.TryInvoke(removedButton), Is.False);
+            Assert.That(removedClicks, Is.Zero);
+
+            Assert.That(coordinator.SetKeyboardTarget(fixture.Other), Is.True);
+            Assert.That(coordinator.TestingFocusedControl, Is.SameAs(fixture.Other));
+            Assert.That(coordinator.FocusNext(backwards: true), Is.True);
+            Assert.That(coordinator.TestingFocusedControl, Is.SameAs(fixture.Button));
+            coordinator.SpacePressed(isRepeat: false);
+            coordinator.SpaceReleased();
+
+            Assert.That(liveClicks, Is.EqualTo(1));
+            Assert.That(fixture.Button.IsPressed, Is.False);
+        }
+    }
+
+    [Test]
     public void Toolbar_overflow_keeps_original_buttons_and_moves_focus_with_the_committed_prefix()
     {
         var (_, toolbar, buttons, coordinator) = CreateToolbar("One", "Two", "Three");
@@ -3469,6 +3614,262 @@ public sealed class GridToolbarKeyboardCoverageTests
             Assert.That(coordinator.ActiveControlForOwner, Is.Null);
             Assert.That(coordinator.HasMouseInteraction, Is.False);
         }
+    }
+
+    [TestCase(false)]
+    [TestCase(true)]
+    public void Button_mouse_release_survives_same_window_focus_transfer(bool inToolbar)
+    {
+        var fixture = CreateButtonReleaseParts(inToolbar);
+        using var coordinator = CreateButtonReleaseCoordinator(fixture);
+        LogicalBounds viewport = new(0, 0, 400, 160);
+        coordinator.Update(viewport);
+        Focus(coordinator, fixture.Button);
+        LogicalBounds bounds = Bounds(coordinator, fixture.Button);
+        double x = bounds.X + bounds.Width / 2;
+        double y = bounds.Y + bounds.Height / 2;
+        int clicks = 0;
+        fixture.Button.Click += (_, _) => clicks++;
+
+        Assert.That(coordinator.PointerPressed(x, y), Is.True);
+        Assert.That(coordinator.FocusNext(backwards: false), Is.True);
+        coordinator.PointerReleased(x, y);
+
+        Assert.That(clicks, Is.EqualTo(1));
+        Assert.That(coordinator.TestingFocusedControl, Is.SameAs(fixture.Other),
+            "completing a mouse click must not take focus back from the control chosen by the application");
+        Assert.That(fixture.Button.IsPressed, Is.False);
+
+        Assert.That(coordinator.PointerPressed(x, y), Is.True);
+        coordinator.PointerReleased(x, y);
+        Assert.That(clicks, Is.EqualTo(2), "the next press remains available after focus moved during the first");
+    }
+
+    [TestCase(true)]
+    [TestCase(false)]
+    public void Registered_file_header_replacement_during_first_hover_or_active_publication_retires_only_the_old_press(
+        bool duringFirstHover)
+    {
+        var fixture = CreateButtonReleaseParts(inToolbar: true);
+        fixture.Button.Caption = "File";
+        ControlCoordinator coordinator = null!;
+        bool watchCallback = false;
+        bool replacementCallbackEntered = false;
+        bool oldRegistrationCleared = false;
+        bool successorRegistered = false;
+        coordinator = CreateButtonReleaseCoordinator(fixture, (node, kind) =>
+        {
+            if (!watchCallback || replacementCallbackEntered || !ReferenceEquals(node, fixture.Button) ||
+                kind != UiChangeKind.State ||
+                duringFirstHover && !fixture.Button.IsHovered || !duringFirstHover && !fixture.Button.IsActive)
+                return;
+
+            replacementCallbackEntered = true;
+            watchCallback = false;
+            oldRegistrationCleared = coordinator.ClearMenuBarHeader(fixture.Button, registrationId: 1);
+            successorRegistered = coordinator.SetMenuBarHeader(fixture.Button, registrationId: 2);
+        });
+        using (coordinator)
+        {
+            LogicalBounds viewport = new(0, 0, 400, 160);
+            coordinator.Update(viewport);
+            coordinator.SetKeyboardFocus(true);
+            Assert.That(coordinator.SetMenuBarHeader(fixture.Button, registrationId: 1), Is.True);
+            Focus(coordinator, fixture.Button);
+
+            LogicalBounds bounds = Bounds(coordinator, fixture.Button);
+            double x = bounds.X + bounds.Width / 2;
+            double y = bounds.Y + bounds.Height / 2;
+            int clicks = 0;
+            fixture.Button.Click += (_, _) => clicks++;
+            watchCallback = true;
+
+            Assert.That(coordinator.PointerPressed(x, y), Is.True);
+            Assert.That(replacementCallbackEntered, Is.True,
+                duringFirstHover
+                    ? "Replacing the header on the first hover runs before press admission."
+                    : "Replacing the header in its active-state notification runs during press admission.");
+            Assert.That(oldRegistrationCleared, Is.True);
+            Assert.That(successorRegistered, Is.True);
+            Assert.That(fixture.Button.IsPressed, Is.False,
+                "Clearing the original registration retires its in-progress press.");
+            coordinator.PointerReleased(x, y);
+            Assert.That(clicks, Is.Zero,
+                "The stale release cannot invoke a click, whether replacement happened on hover or active-path publication.");
+            Assert.That(coordinator.ClearMenuBarHeader(fixture.Button, registrationId: 1), Is.False,
+                "An old registration id cannot clear its successor.");
+
+            Assert.That(coordinator.PointerPressed(x, y), Is.True);
+            coordinator.PointerReleased(x, y);
+            Assert.That(clicks, Is.EqualTo(1), "A fresh press is handled by the successor registration once.");
+            Assert.That(fixture.Button.IsPressed, Is.False);
+            Assert.That(coordinator.ClearMenuBarHeader(fixture.Button, registrationId: 2), Is.True);
+        }
+    }
+
+    [Test]
+    public void Registered_file_header_disable_during_press_start_cancels_the_click()
+    {
+        var fixture = CreateButtonReleaseParts(inToolbar: true);
+        fixture.Button.Caption = "File";
+        ToolBar toolbar = (ToolBar)fixture.Button.Parent!;
+        bool disabledDuringFirstPress = false;
+        using var coordinator = CreateButtonReleaseCoordinator(fixture, (node, kind) =>
+        {
+            if (disabledDuringFirstPress || !ReferenceEquals(node, fixture.Button) ||
+                kind != UiChangeKind.State || !fixture.Button.IsActive)
+                return;
+
+            disabledDuringFirstPress = true;
+            toolbar.IsEnabled = false;
+            toolbar.IsEnabled = true;
+        });
+        LogicalBounds viewport = new(0, 0, 400, 160);
+        coordinator.Update(viewport);
+        coordinator.SetKeyboardFocus(true);
+        Assert.That(coordinator.SetMenuBarHeader(fixture.Button, registrationId: 1), Is.True);
+        Focus(coordinator, fixture.Button);
+
+        LogicalBounds bounds = Bounds(coordinator, fixture.Button);
+        double x = bounds.X + bounds.Width / 2;
+        double y = bounds.Y + bounds.Height / 2;
+        int clicks = 0;
+        fixture.Button.Click += (_, _) => clicks++;
+
+        Assert.That(coordinator.PointerPressed(x, y), Is.True);
+
+        Assert.That(disabledDuringFirstPress, Is.True,
+            "The ToolBar must disable and re-enable as the File header becomes active.");
+        Assert.That(fixture.Button.IsPressed, Is.False,
+            "The interrupted press must be retired before pointer-down returns.");
+        Assert.That(coordinator.HasMouseInteraction, Is.False);
+
+        coordinator.PointerReleased(x, y);
+
+        Assert.That(clicks, Is.Zero, "A release for the retired press cannot click the File header.");
+        Assert.That(coordinator.IsRegisteredMenuBarHeader(fixture.Button, registrationId: 1), Is.True);
+
+        Assert.That(coordinator.PointerPressed(x, y), Is.True);
+        coordinator.PointerReleased(x, y);
+
+        Assert.That(clicks, Is.EqualTo(1), "A fresh click uses the same registered File header once.");
+        Assert.That(fixture.Button.IsPressed, Is.False);
+    }
+
+    [TestCase(false)]
+    [TestCase(true)]
+    public void Button_mouse_release_keeps_focus_transfer_from_pressed_clear_callback(bool inToolbar)
+    {
+        var fixture = CreateButtonReleaseParts(inToolbar);
+        bool watchPressedClear = false;
+        bool callbackEntered = false;
+        bool focusTransferred = false;
+        ControlCoordinator coordinator = null!;
+        coordinator = CreateButtonReleaseCoordinator(fixture,
+            (node, kind) =>
+            {
+                if (!watchPressedClear || callbackEntered || !ReferenceEquals(node, fixture.Button) ||
+                    kind != UiChangeKind.State || fixture.Button.IsPressed)
+                    return;
+
+                callbackEntered = true;
+                focusTransferred = coordinator.SetKeyboardTarget(fixture.Other);
+            });
+        using (coordinator)
+        {
+            coordinator.Update(new LogicalBounds(0, 0, 400, 160));
+            Focus(coordinator, fixture.Button);
+            LogicalBounds bounds = Bounds(coordinator, fixture.Button);
+            double x = bounds.X + bounds.Width / 2;
+            double y = bounds.Y + bounds.Height / 2;
+            int clicks = 0;
+            fixture.Button.Click += (_, _) => clicks++;
+
+            Assert.That(coordinator.PointerPressed(x, y), Is.True);
+            watchPressedClear = true;
+            coordinator.PointerReleased(x, y);
+
+            Assert.That(callbackEntered, Is.True);
+            Assert.That(focusTransferred, Is.True);
+            Assert.That(clicks, Is.EqualTo(1));
+            Assert.That(coordinator.TestingFocusedControl, Is.SameAs(fixture.Other));
+            Assert.That(fixture.Button.IsPressed, Is.False);
+        }
+    }
+
+    [TestCase(false)]
+    [TestCase(true)]
+    public void Button_space_release_is_cancelled_after_same_window_focus_transfer(bool inToolbar)
+    {
+        var fixture = CreateButtonReleaseParts(inToolbar);
+        using var coordinator = CreateButtonReleaseCoordinator(fixture);
+        coordinator.Update(new LogicalBounds(0, 0, 400, 160));
+        Focus(coordinator, fixture.Button);
+        int clicks = 0;
+        fixture.Button.Click += (_, _) => clicks++;
+
+        coordinator.SpacePressed(isRepeat: false);
+        Assert.That(fixture.Button.IsPressed, Is.True);
+        Assert.That(coordinator.SetKeyboardTarget(fixture.Other), Is.True);
+        coordinator.SpaceReleased();
+
+        Assert.That(clicks, Is.Zero);
+        Assert.That(fixture.Button.IsPressed, Is.False);
+        Assert.That(coordinator.TestingFocusedControl, Is.SameAs(fixture.Other));
+
+        LogicalBounds bounds = Bounds(coordinator, fixture.Button);
+        double x = bounds.X + bounds.Width / 2;
+        double y = bounds.Y + bounds.Height / 2;
+        Assert.That(coordinator.PointerPressed(x, y), Is.True);
+        coordinator.PointerReleased(x, y);
+        Assert.That(clicks, Is.EqualTo(1), "a cancelled Space press does not poison the next pointer activation");
+    }
+
+    [TestCase(false, true)]
+    [TestCase(false, false)]
+    [TestCase(true, true)]
+    [TestCase(true, false)]
+    public void Button_mouse_release_rechecks_original_point_after_pressed_clear(bool inToolbar, bool releaseInitiallyHits)
+    {
+        var fixture = CreateButtonReleaseParts(inToolbar);
+        bool watchPressedClear = false;
+        bool moved = false;
+        double marginAfterClear = 0;
+        using var coordinator = CreateButtonReleaseCoordinator(fixture,
+            (node, kind) =>
+            {
+                if (!watchPressedClear || moved || !ReferenceEquals(node, fixture.Button) ||
+                    kind != UiChangeKind.State || fixture.Button.IsPressed)
+                    return;
+
+                moved = true;
+                fixture.Button.LocalStyle.Set(LayoutProperties.MarginLeft, marginAfterClear);
+            });
+        LogicalBounds viewport = new(0, 0, 400, 160);
+        coordinator.Update(viewport);
+        Focus(coordinator, fixture.Button);
+        LogicalBounds original = Bounds(coordinator, fixture.Button);
+        double releaseX = releaseInitiallyHits ? original.X + original.Width / 2 : original.Right + 40;
+        double y = original.Y + original.Height / 2;
+        marginAfterClear = releaseInitiallyHits ? 100 : releaseX - original.X - original.Width / 2;
+        int clicks = 0;
+        fixture.Button.Click += (_, _) => clicks++;
+
+        Assert.That(coordinator.PointerPressed(original.X + original.Width / 2, y), Is.True);
+        watchPressedClear = true;
+        coordinator.PointerReleased(releaseX, y);
+
+        Assert.That(moved, Is.True);
+        Assert.That(clicks, Is.Zero);
+        coordinator.Update(viewport);
+        LogicalBounds current = Bounds(coordinator, fixture.Button);
+        Assert.That(current.X, Is.GreaterThan(original.X));
+        Assert.That(current.Contains(releaseX, y), Is.EqualTo(!releaseInitiallyHits),
+            "a previously missed point cannot become a click when cleanup moves the command underneath it");
+        double currentX = current.X + current.Width / 2;
+        Assert.That(coordinator.PointerPressed(currentX, y), Is.True);
+        coordinator.PointerReleased(currentX, y);
+        Assert.That(clicks, Is.EqualTo(1));
     }
 
     [TestCase(false)]
@@ -3719,6 +4120,47 @@ public sealed class GridToolbarKeyboardCoverageTests
         }
         root.AddChild(toolbar);
         return (root, toolbar, buttons, new ControlCoordinator(root, static () => { }, prepareText: MeasureText, measureText: MeasureMetrics));
+    }
+
+    private static (UiRoot Root, Button Button, TextBox Other) CreateButtonReleaseParts(bool inToolbar)
+    {
+        var root = new UiRoot();
+        var button = new Button("Run") { IsTabStop = true };
+        button.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        button.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(80));
+        button.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(32));
+
+        if (inToolbar)
+        {
+            var toolbar = new ToolBar();
+            toolbar.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(300));
+            toolbar.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(40));
+            toolbar.AddChild(button);
+            root.AddChild(toolbar);
+        }
+        else
+        {
+            root.AddChild(button);
+        }
+
+        var other = new TextBox { IsTabStop = true };
+        other.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        other.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(100));
+        other.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(32));
+        root.AddChild(other);
+        return (root, button, other);
+    }
+
+    private static ControlCoordinator CreateButtonReleaseCoordinator(
+        (UiRoot Root, Button Button, TextBox Other) fixture,
+        Action<UiNode, UiChangeKind>? classifiedChanged = null) =>
+        new(fixture.Root, static () => { }, prepareText: MeasureText, measureText: MeasureMetrics,
+            classifiedChanged: classifiedChanged);
+
+    private static LogicalBounds Bounds(ControlCoordinator coordinator, UiElement element)
+    {
+        Assert.That(coordinator.TryGetDisplayPlacement(element, out LogicalBounds bounds, out _), Is.True);
+        return bounds;
     }
 
     private static PreparedTextLayout MeasureText(string text, string? fontFamily, double fontSize, double availableWidth, FontWeight weight = default, TextSpacing spacing = default)
