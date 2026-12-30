@@ -870,6 +870,9 @@ public sealed class PositionedPaintAndHitOrderCoverageTests
 [TestFixture]
 public sealed class ScrollSnapshotGeometryCoverageTests
 {
+    private static readonly TextContentMeasurer MeasureButtonText =
+        (text, family, size, wrap, weight, identity, _, _) => new TextContentMetrics(text.Length * 6, 6, 12);
+
     [Test]
     public void ScrollCandidateMatchesFullLayoutAndKeepsTheSourceSnapshotUsable()
     {
@@ -980,11 +983,12 @@ public sealed class ScrollSnapshotGeometryCoverageTests
         outer.LocalStyle.Set(LayoutProperties.OverflowY, OverflowMode.Auto);
         UiElement outerContent = Block(100, 0);
         outerContent.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Auto);
-        var inner = Block(100, 25);
+        var inner = Block(100, 40);
         inner.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Auto);
         inner.LocalStyle.Set(LayoutProperties.OverflowX, OverflowMode.Auto);
         inner.LocalStyle.Set(LayoutProperties.OverflowY, OverflowMode.Auto);
         UiElement wide = Block(160, 0);
+        wide.AddChild(Block(160, 50));
         inner.AddChild(wide);
         UiElement spacer = Block(100, 30);
         outerContent.AddChild(inner);
@@ -993,8 +997,12 @@ public sealed class ScrollSnapshotGeometryCoverageTests
         root.AddChild(outer);
 
         BlockLayoutResult original = FullLayout(root, 100, 40);
+        Assert.That(original.TryGetBounds(outer, out LayoutBox outerBox), Is.True);
+        Assert.That(original.TryGetBounds(inner, out LayoutBox innerBox), Is.True);
+        Assert.That(innerBox.ContentBox, Is.EqualTo(outerBox.ContentBox),
+            "The inner and outer owners intentionally have coincident scroll apertures.");
         original.CommitScrollState();
-        inner.ScrollTo(30, 0);
+        inner.ScrollTo(30.5, 0);
         Assert.That(original.TryScroll(inner, out BlockLayoutResult horizontal), Is.True);
         inner.LocalStyle.Set(StyleProperties.Opacity, 0.5);
         new StyleResolver().Update(root);
@@ -1007,13 +1015,144 @@ public sealed class ScrollSnapshotGeometryCoverageTests
         Assert.That(nested.TryGetDisplayBounds(wide, out LayoutBox nestedWide), Is.True);
         Assert.That(full.TryGetDisplayBounds(wide, out LayoutBox fullWide), Is.True);
         Assert.That(nestedWide, Is.EqualTo(fullWide));
+        Assert.That((nestedWide.BorderBox.X, nestedWide.BorderBox.Y), Is.EqualTo((-30.5d, -10d)));
+        Assert.That(nestedWide.BorderBox.Height, Is.EqualTo(50));
         Assert.That(nested.TryGetClip(wide, out LogicalBounds nestedClip), Is.True);
         Assert.That(full.TryGetClip(wide, out LogicalBounds fullClip), Is.True);
         Assert.That(nestedClip, Is.EqualTo(fullClip));
+        Assert.That(nestedClip.Height, Is.GreaterThan(0));
         Assert.That(nested.TryGetDisplayBounds(spacer, out LayoutBox nestedSpacer), Is.True);
         Assert.That(full.TryGetDisplayBounds(spacer, out LayoutBox fullSpacer), Is.True);
         Assert.That(nestedSpacer, Is.EqualTo(fullSpacer));
         Assert.That(nested.PaintOrder.Select(EntryGeometry), Is.EqualTo(full.PaintOrder.Select(EntryGeometry)));
+    }
+
+    [Test]
+    public void SameOwnerToolbarClipReuseMatchesFreshLayoutAndPreservesItsSource()
+    {
+        var (root, toolbar, button) = CreateSameOwnerClipFixture();
+        BlockLayoutResult original = FullLayout(root, 120, 32, MeasureButtonText);
+        Assert.That(original.TryGetScrollState(toolbar, out var initialScroll), Is.True);
+        Assert.That(initialScroll.ExtentY, Is.GreaterThan(initialScroll.Height));
+        original.CommitScrollState();
+
+        toolbar.ScrollTo(0, 10);
+        Assert.That(original.TryScroll(toolbar, out BlockLayoutResult reused), Is.True);
+        BlockLayoutResult full = FullLayout(root, 120, 32, MeasureButtonText);
+
+        Assert.That(reused.TryGetDisplayBounds(button, out LayoutBox reusedBounds), Is.True);
+        Assert.That(full.TryGetDisplayBounds(button, out LayoutBox fullBounds), Is.True);
+        Assert.That(reused.TryGetBounds(button, out LayoutBox reusedLogicalBounds), Is.True);
+        Assert.That(full.TryGetBounds(button, out LayoutBox fullLogicalBounds), Is.True);
+        Assert.That(reused.TryGetClip(button, out LogicalBounds reusedClip), Is.True);
+        Assert.That(full.TryGetClip(button, out LogicalBounds fullClip), Is.True);
+
+        toolbar.ScrollTo(0, 0);
+        Assert.That(reused.TryScroll(toolbar, out BlockLayoutResult returned), Is.True);
+        BlockLayoutResult returnedFull = FullLayout(root, 120, 32, MeasureButtonText);
+        Assert.Multiple(() =>
+        {
+            Assert.That(reusedBounds.BorderBox, Is.EqualTo(fullBounds.BorderBox),
+                $"Reused bounds {reusedBounds.BorderBox}; fresh bounds {fullBounds.BorderBox}.");
+            Assert.That(reusedLogicalBounds, Is.EqualTo(fullLogicalBounds));
+            Assert.That(reusedLogicalBounds.BorderBox, Is.EqualTo(new LogicalBounds(0, 0, 60, 48)));
+            Assert.That(original.TryGetDisplayBounds(button, out LayoutBox originalBounds), Is.True);
+            Assert.That(originalBounds.BorderBox, Is.EqualTo(new LogicalBounds(0, 0, 60, 48)),
+                "The source layout snapshot must remain unchanged when a scroll candidate is created.");
+            Assert.That(fullBounds.BorderBox, Is.EqualTo(new LogicalBounds(0, -10, 60, 48)));
+            Assert.That(reusedClip, Is.EqualTo(fullClip), $"Reused clip {reusedClip}; fresh clip {fullClip}.");
+            Assert.That(fullClip, Is.EqualTo(new LogicalBounds(0, 0, 60, 32)));
+            Assert.That(returned.TryGetDisplayBounds(button, out LayoutBox returnedBounds), Is.True);
+            Assert.That(returnedFull.TryGetDisplayBounds(button, out LayoutBox returnedFullBounds), Is.True);
+            Assert.That(returnedBounds, Is.EqualTo(returnedFullBounds));
+            Assert.That(returnedBounds.BorderBox, Is.EqualTo(new LogicalBounds(0, 0, 60, 48)));
+        });
+    }
+
+    [TestCase(121, 1)]
+    [TestCase(120, 0)]
+    public void CoordinatorScrollReuseKeepsVisibleHitAndClick(double initialViewportWidth, long expectedFullCalculationDelta)
+    {
+        var (root, toolbar, button) = CreateSameOwnerClipFixture();
+        using var coordinator = new ControlCoordinator(root, static () => { }, measureText: MeasureButtonText);
+        coordinator.Update(new LogicalBounds(0, 0, initialViewportWidth, 32));
+        coordinator.SetKeyboardFocus(true);
+        int clicks = 0;
+        button.Click += (_, _) => clicks++;
+        long calculationsBeforeScroll = coordinator.FullBlockCalculationCount;
+
+        toolbar.ScrollTo(0, 10);
+        coordinator.Update(new LogicalBounds(0, 0, 120, 32));
+        long calculationsAfterScroll = coordinator.FullBlockCalculationCount;
+        Assert.That(calculationsAfterScroll - calculationsBeforeScroll, Is.EqualTo(expectedFullCalculationDelta));
+        Assert.That(toolbar.ScrollOffsetY, Is.EqualTo(10));
+
+        bool hitAfterReuse = coordinator.TryHitTestPreviewElement(20, 30,
+            new LogicalBounds(0, 0, 120, 32), out UiElement? target);
+        coordinator.PointerPressed(20, 30);
+        coordinator.PointerReleased(20, 30);
+        Assert.That(hitAfterReuse, Is.True, $"Hit was {target?.GetType().Name ?? "none"}; clicks {clicks}.");
+        Assert.That(target, Is.SameAs(button));
+        Assert.That(clicks, Is.EqualTo(1), $"Hit was {target?.GetType().Name ?? "none"}; clicks {clicks}.");
+
+        toolbar.ScrollTo(0, 0);
+        coordinator.Update(new LogicalBounds(0, 0, 120, 32));
+        coordinator.PointerPressed(20, 30);
+        coordinator.PointerReleased(20, 30);
+        Assert.That(clicks, Is.EqualTo(2),
+            $"The next click after returning to origin should work; hit was {target?.GetType().Name ?? "none"}; clicks {clicks}.");
+    }
+
+    [Test]
+    public void CoordinatorScrollReuseAccumulatesDistinctNestedOwnersAndKeepsClippedHitTesting()
+    {
+        var (root, toolbar, button) = CreateSameOwnerClipFixture();
+        Assert.That(root.RemoveChild(toolbar), Is.True);
+
+        UiElement outer = Block(120, 32);
+        outer.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Auto);
+        outer.LocalStyle.Set(LayoutProperties.OverflowY, OverflowMode.Auto);
+        UiElement content = Block(120, 0);
+        content.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Auto);
+        content.AddChild(toolbar);
+        content.AddChild(Block(120, 10));
+        outer.AddChild(content);
+        root.AddChild(outer);
+
+        LogicalBounds viewport = new(0, 0, 120, 32);
+        using var coordinator = new ControlCoordinator(root, static () => { }, measureText: MeasureButtonText);
+        coordinator.Update(viewport);
+        coordinator.SetKeyboardFocus(true);
+        int clicks = 0;
+        button.Click += (_, _) => clicks++;
+        long fullCalculations = coordinator.FullBlockCalculationCount;
+
+        toolbar.ScrollTo(0, 10);
+        coordinator.Update(viewport);
+        outer.ScrollTo(0, 4.5);
+        coordinator.Update(viewport);
+
+        Assert.That(coordinator.FullBlockCalculationCount, Is.EqualTo(fullCalculations),
+            "Both settled scroll updates should reuse the existing layout before input is routed.");
+        Assert.That(toolbar.ScrollOffsetY, Is.EqualTo(10));
+        Assert.That(outer.ScrollOffsetY, Is.EqualTo(4.5));
+        Assert.That(coordinator.TryGetDisplayPlacement(button, out LogicalBounds buttonBounds,
+            out LogicalBounds buttonClip), Is.True);
+        Assert.That(buttonBounds.Y, Is.EqualTo(-14.5));
+        Assert.That(buttonClip.Bottom, Is.EqualTo(27.5));
+
+        Assert.That(coordinator.TryHitTestPreviewElement(20, 29, viewport, out UiElement? outsideTarget), Is.True);
+        Assert.That(outsideTarget, Is.Not.SameAs(button));
+        Assert.That(coordinator.TryHitTestPreviewElement(20, 26, viewport, out UiElement? insideTarget), Is.True);
+        Assert.That(insideTarget, Is.SameAs(button));
+
+        coordinator.PointerPressed(20, 29);
+        coordinator.PointerReleased(20, 29);
+        Assert.That(clicks, Is.Zero, "The point outside the ToolBar clip must not activate its button.");
+
+        coordinator.PointerPressed(20, 26);
+        coordinator.PointerReleased(20, 26);
+        Assert.That(clicks, Is.EqualTo(1));
     }
 
     [Test]
@@ -1078,10 +1217,51 @@ public sealed class ScrollSnapshotGeometryCoverageTests
         return element;
     }
 
-    private static BlockLayoutResult FullLayout(UiRoot root, double width, double height)
+    internal static (UiRoot Root, ToolBar Toolbar, Button Button) CreateSameOwnerClipFixture()
+    {
+        var root = new UiRoot();
+        root.SetThemeStyleSheets([]);
+
+        var toolbar = new ToolBar { IsOverflowEnabled = true };
+        toolbar.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Flex);
+        toolbar.LocalStyle.Set(LayoutProperties.Direction, FlexDirection.Row);
+        toolbar.LocalStyle.Set(LayoutProperties.Wrap, FlexWrap.NoWrap);
+        toolbar.LocalStyle.Set(LayoutProperties.BoxSizing, LayoutBoxSizing.BorderBox);
+        toolbar.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(120));
+        toolbar.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(32));
+        toolbar.LocalStyle.Set(LayoutProperties.OverflowX, OverflowMode.Auto);
+        toolbar.LocalStyle.Set(LayoutProperties.OverflowY, OverflowMode.Auto);
+        toolbar.LocalStyle.Set(LayoutProperties.PaddingLeft, 0);
+        toolbar.LocalStyle.Set(LayoutProperties.PaddingRight, 0);
+        toolbar.LocalStyle.Set(LayoutProperties.PaddingTop, 0);
+        toolbar.LocalStyle.Set(LayoutProperties.PaddingBottom, 0);
+        toolbar.LocalStyle.Set(LayoutProperties.BorderLeftStyle, LayoutBorderStyle.None);
+        toolbar.LocalStyle.Set(LayoutProperties.BorderRightStyle, LayoutBorderStyle.None);
+        toolbar.LocalStyle.Set(LayoutProperties.BorderTopStyle, LayoutBorderStyle.None);
+        toolbar.LocalStyle.Set(LayoutProperties.BorderBottomStyle, LayoutBorderStyle.None);
+        toolbar.LocalStyle.Set(StyleProperties.BorderRadius, 0);
+
+        var button = new Button("target");
+        button.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        button.LocalStyle.Set(LayoutProperties.BoxSizing, LayoutBoxSizing.BorderBox);
+        button.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(60));
+        button.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(48));
+        button.LocalStyle.Set(LayoutProperties.AlignSelf, FlexAlignSelf.FlexStart);
+        button.LocalStyle.Set(LayoutProperties.MarginLeft, 0);
+        button.LocalStyle.Set(LayoutProperties.MarginRight, 0);
+        button.LocalStyle.Set(LayoutProperties.MarginTop, 0);
+        button.LocalStyle.Set(LayoutProperties.MarginBottom, 0);
+        toolbar.AddChild(button);
+        root.AddChild(toolbar);
+        return (root, toolbar, button);
+    }
+
+    private static BlockLayoutResult FullLayout(UiRoot root, double width, double height,
+        TextContentMeasurer? measureText = null)
     {
         new StyleResolver().Update(root);
-        return BlockLayout.Calculate(root, new LogicalBounds(0, 0, width, height));
+        LogicalBounds viewport = new(0, 0, width, height);
+        return BlockLayout.Calculate(root, viewport, null, null, measureText);
     }
 
     private static (UiElement Owner, UiElement? Element, LogicalBounds Bounds, LogicalBounds Clip,

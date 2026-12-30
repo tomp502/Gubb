@@ -753,9 +753,14 @@ public sealed class BlockLayoutResult
         double y = 0;
         if (clipOwners is null) return (x, y);
 
+        // Emit appends each ancestor's clips together. They all clip the child, but its content moves only once.
+        UiElement? previousOwner = null;
         for (int index = 0; index < clipOwners.Count; index++)
         {
             LayoutClip clip = clipOwners[index];
+            if (ReferenceEquals(previousOwner, clip.Owner)) continue;
+            previousOwner = clip.Owner;
+
             if (clip.Owner is not { } owner || !scrollStates.TryGetValue(owner, out var scroll)) continue;
             x += scroll.OffsetX;
             y += scroll.OffsetY;
@@ -4064,6 +4069,7 @@ public static class BlockLayout
                 childTranslateX -= node.ScrollOffsetX;
                 childTranslateY -= node.ScrollOffset;
             }
+            // Keep this clip next to the same element's overflow clip so GetScrollOffset counts its scroll only once.
             if (node.Element.GetOwnedLayoutChildClip(displayContent) is { } ownedContentClip)
             {
                 childClip = childClip.Intersect(ownedContentClip);
