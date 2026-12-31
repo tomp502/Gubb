@@ -151,7 +151,11 @@
   <h2 id="click-heading">Connect one click handler</h2>
   <p>The Counter project sets <code>ControlsClass="Gubb.Counter.CounterControls"</code> on the form item. The <a href="events.html#generated-controls">generated wrapper</a> exposes <code>Count</code> and <code>Increment</code>.</p>
   <p>Find this handler in <code>CounterForm.cs</code>. Keep the rest of <code>OnLoad</code>, including the initial count and <code>GubbTestHost.ConnectIfRequested(window)</code>.</p>
-  <pre><code class="language-csharp">controls.Increment.Click += (_, _) =&gt; controls.Count.Text = $"Count: {++_count}";</code></pre>
+  <pre><code class="language-csharp">controls.Increment.Click += (_, _) =&gt;
+{
+    _count++;
+    controls.Count.Text = $"Count: {_count}";
+};</code></pre>
   <p>The form opens with <code>Count: 7</code>; an accepted activation of Increment raises <code>Click</code> and changes the Label to <code>Count: 8</code>. The shared implementation is in <a href="https://github.com/tomp502/Gubb/blob/main/samples/Shared/Counter/CounterForm.cs"><code>CounterForm.cs</code></a>.</p>
   <figure><a class="screenshot-link" href="assets/screenshots/25-counter-count-8.png"><img src="assets/screenshots/25-counter-count-8.png" alt="the Counter form after pressing Increment, showing Count: 8"></a><figcaption>the Counter form after pressing Increment, showing Count: 8</figcaption></figure>
 </section>

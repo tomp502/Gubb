@@ -8,6 +8,7 @@ The project compiles [PictureChooser.ui](../Shared/PictureChooser/PictureChooser
 
 From the repository root with the .NET 10 SDK, run on Windows or in a Linux
 Wayland session with Vulkan and a working driver.
+See the [source build prerequisites](https://tomp502.github.io/Gubb/build-and-distribute.html#source-heading) for Win32 build tools.
 
 ```sh
 dotnet run --project samples/PictureChooser.Qt

@@ -294,7 +294,7 @@ internal sealed class ProjectWorkbenchView : IDisposable
         {
             [_toolbar] = "Project actions",
             [_openFolder] = "Open Folder",
-            [_openSample] = "Open Sample",
+            [_openSample] = _openSample.Caption,
             [_cancelScan] = "Cancel Scan",
             [_save] = "Save",
             [_revert] = "Revert",

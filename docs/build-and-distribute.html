@@ -139,7 +139,8 @@
 <p>If restore cannot find the specified package version, check <code>dotnet nuget list source</code>. It should show the matching extracted <code>packages/</code> folder and NuGet.org. A package-only sample can pin a different version. Use packages and compiler tools from the same SDK kit. Do not mix a compiler from one version with a runtime from another.</p>
 
 <h2 id="source-heading">Build from a source checkout</h2>
-<p>For the <a href="first-application.html#source-heading">Counter source build</a>, install the .NET 10 SDK. Vulkan runs need a working driver; GDI runs do not. Package consumers already have the compiled shaders.</p>
+<p>Use the .NET 10 SDK for a source build. On Windows, building the Win32 host from source requires <code>fxc.exe</code> from the Windows SDK Desktop C++ x64 tools. The build embeds the Direct3D shaders even if you select GDI or another renderer at run time. SDK packages already contain those shaders.</p>
+<p>Run Linux Wayland samples in a Wayland desktop session. Vulkan runs on either platform need a working Vulkan driver. Check the sample README for any additional prerequisites.</p>
 <p>The <a href="https://github.com/tomp502/Gubb/blob/main/samples/Gubb.Counter.Win32/Gubb.Counter.Win32.csproj">Counter project</a> imports <code>samples/Shared/Gubb.SourceForms.targets</code> and uses <code>GubbStarterForm</code> for its shared HTML and XAML files. Leave its source references in place. From the repository root:</p>
 <pre><code class="language-powershell">dotnet publish samples/Gubb.Counter.Win32/Gubb.Counter.Win32.csproj -c Release -r win-x64 --self-contained true -o ./out/counter
 ./out/counter/Gubb.Counter.Win32.exe --renderer gdi</code></pre>

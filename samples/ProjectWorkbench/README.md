@@ -6,6 +6,7 @@ Project Workbench opens a writable sample project and can inspect another folder
 
 From the repository root, use the .NET 10 SDK. Run on Windows or in a Linux
 Wayland session with Vulkan and a working driver.
+See the [source build prerequisites](https://tomp502.github.io/Gubb/build-and-distribute.html#source-heading) for Win32 build tools.
 
 ```sh
 dotnet run --project samples/ProjectWorkbench

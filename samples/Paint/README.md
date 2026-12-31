@@ -5,7 +5,7 @@ Paint is a small drawing app with a fixed 512 × 384 CPU pixel canvas. The Win32
 [![Paint brush controls and pixel canvas](../../docs/assets/screenshots/78-paint.png)](../../docs/assets/screenshots/78-paint.png)
 
 From the repository root, use the .NET 10 SDK. Run on Windows or in a Linux
-Wayland session. Vulkan runs need a working driver.
+Wayland session. Vulkan runs need a working driver. See the [source build prerequisites](https://tomp502.github.io/Gubb/build-and-distribute.html#source-heading) for Win32 build tools.
 
 ```sh
 dotnet run --project samples/Paint

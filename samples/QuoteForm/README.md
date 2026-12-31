@@ -2,13 +2,27 @@
 
 Start with Direct and MVVM to see the same edit handled by C# events and by generated bindings. Both HTML forms include [QuoteFields.html](../Shared/QuoteForm/QuoteFields.html) and share [QuoteForm.css](../Shared/QuoteForm/QuoteForm.css).
 
+The two include sites are side by side:
+
+```html
+<!-- QuoteForm.Direct.html -->
+<div id="quote-fields" gubb-include="QuoteFields.html"></div>
+
+<!-- QuoteForm.Mvvm.html -->
+<div id="quote-fields" gubb-include="QuoteFields.html" gubb-bind-model="Self"></div>
+```
+
+`QuoteFields.html` declares the field and result bindings, including
+`ResetCommand`. Direct includes those bindings as markup but uses ordinary C#
+events and does not attach them. MVVM supplies `Self` as the included form's
+model and calls `QuoteFormView.Bind` to attach the generated bindings.
+
 [![Quote form with gift wrap selected and a £33 total](../../docs/assets/screenshots/63-quote-bound.png)](../../docs/assets/screenshots/63-quote-bound.png)
 
 ## Run from the repository root
 
 Use the .NET 10 SDK and a working Vulkan driver on Windows or in a Linux
-Wayland session. On Windows, source builds also need `fxc.exe` from the
-Windows SDK Desktop C++ x64 tools.
+Wayland session. See the [source build prerequisites](https://tomp502.github.io/Gubb/build-and-distribute.html#source-heading) for Win32 build tools.
 
 ```sh
 dotnet run --project samples/QuoteForm.Direct

@@ -8,18 +8,21 @@ the build. This folder works as a standalone project or a local template.
 Install the .NET 10 SDK. Add the matching Gubb SDK's `packages` directory
 as a NuGet source and keep NuGet.org enabled for dependencies. From this
 folder, run `dotnet run` on Windows or `dotnet run -c LinuxDebug` in a
-Linux desktop session with Vulkan. The package compiles the form during
+Linux Wayland session with Vulkan. If the matching SDK differs from the
+version pinned in `Gubb.Starter.csproj`, set the exact version on the
+platform `PackageReference` in your copy. The package compiles the form during
 the build. No separate tool restore is needed.
 
-Follow the first click from [Program.cs](Program.cs) to `OnLoad` in
+[Program.cs](Program.cs) opens `StarterForm` with `GubbApplication.Run`.
+Follow the first click to `OnLoad` in
 [StarterForm.cs](StarterForm.cs). By then `Instance` is the loaded form's
 control tree. `StarterControls` uses it to find the label and button.
 `OnLoad` replaces the `Count: 0` placeholder in [Form.html](Form.html)
 with `Count: 7` before the first frame. The `Click` handler increments
 `_count` and sets the label's `Text`. Two clicks show 8 and 9.
 
-Try changing the caption to **Add two** in `Form.html` and replacing
-`++_count` with `_count += 2` in the handler. Run again. The first click
+Try changing the caption to **Add two** in `Form.html` and replacing the
+`_count++;` line in the handler with `_count += 2;`. Run again. The first click
 now shows `Count: 9`. Keep `id="increment"` so the generated property
 still points to the same button.
 
@@ -40,8 +43,11 @@ if you don't use UiPilot.
 ## Start your own project
 
 In the original folder containing `.template.config`, install the template
-once. Choose an empty output directory. For Linux, add `--platform Linux`
-to the second command. Windows is the default.
+once. Choose an empty output directory. This source template uses
+`--platform Linux` and needs a matching SDK with `Gubb.Linux`. Windows
+is the default. The released 0.8.2 template uses `--platform Wayland`
+and `Gubb.Wayland`. Check the `PackageReference` version in the generated
+project before running it.
 
 ```sh
 dotnet new install .

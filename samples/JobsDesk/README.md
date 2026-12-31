@@ -12,8 +12,8 @@ opens `JobsDeskView`. The HTML, XAML and Qt projects each embed
 [![Jobs Desk quote with selected values and total](../../docs/assets/screenshots/61-jobs-desk.png)](../../docs/assets/screenshots/61-jobs-desk.png)
 
 From the repository root, use the .NET 10 SDK and a working Vulkan driver.
-Choose HTML or XAML on Windows or in a Linux Wayland session. Windows
-source builds also need `fxc.exe` from the Windows SDK Desktop C++ x64 tools.
+Choose HTML or XAML on Windows or in a Linux Wayland session.
+See the [source build prerequisites](https://tomp502.github.io/Gubb/build-and-distribute.html#source-heading) for Win32 build tools.
 
 ```sh
 dotnet run --project samples/JobsDesk
@@ -56,9 +56,13 @@ line's `Amount` and the draft's `TotalText`, which the form displays.
 its destination draft by customer ID. Both actions check that the window
 is still open when the file picker returns.
 
-Try renaming **Add line** to **Add quote line** in `jobs-desk.html`.
-Keep the ID and binding and run the HTML project again. The caption
-changes and the button still follows the same command.
+In a disposable source copy, change `QuoteDraft.MaximumLineCount` from
+`10_000` to `10`. All three seed quotes fit. Rebuild, select **Alder & Finch**
+and click **Add line** once. It has nine seeded lines, so the tenth row
+makes `CanAddLine` false and disables the button. Select the new row and
+remove it to enable the button again. Use the seeded data for this check.
+The limit also applies to JSON files opened by this build, so restore it
+to `10_000` before working with existing saved quotes.
 
 ## Try the experimental Qt form
 

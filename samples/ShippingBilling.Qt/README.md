@@ -6,7 +6,7 @@ uses `gubbBindModel` to pick a different address on the same order.
 
 [![Qt Shipping and Billing form](../../docs/assets/screenshots/82-shipping-billing-qt.png)](../../docs/assets/screenshots/82-shipping-billing-qt.png)
 
-Follow the [shared launch instructions](../ShippingBilling.Binding/README.md)
+Follow the [shared launch instructions and build prerequisites](../ShippingBilling.Binding/README.md)
 and choose **Replace shipping address**. Shipping changes to `BN1 1AA`
 and Billing stays at `EH1 1YZ`. Compare **Replace billing address**
 with **Replace order**.

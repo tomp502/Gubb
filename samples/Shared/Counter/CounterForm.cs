@@ -33,7 +33,11 @@ internal sealed class CounterForm : UiForm
         var controls = new CounterControls(Instance);
         _count = 7;
         controls.Count.Text = $"Count: {_count}";
-        controls.Increment.Click += (_, _) => controls.Count.Text = $"Count: {++_count}";
+        controls.Increment.Click += (_, _) =>
+        {
+            _count++;
+            controls.Count.Text = $"Count: {_count}";
+        };
 
         // The window closes the optional UiPilot connection with its test host.
         _ = GubbTestHost.ConnectIfRequested(window);

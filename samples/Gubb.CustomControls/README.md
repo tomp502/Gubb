@@ -8,17 +8,21 @@ add a popup to an existing control. This library supplies examples to
 
 Run the [component layout](../SearchField.Consumer/ComponentLayoutForm.html)
 from the repository root. Use the .NET 10 SDK and a Windows or Wayland
-desktop with Vulkan. Vulkan runs need a working driver.
+desktop with Vulkan and a working driver. See the [source build prerequisites](https://tomp502.github.io/Gubb/build-and-distribute.html#source-heading) for Win32 build tools.
 
 ```sh
 dotnet run --project samples/SearchField.Consumer -- --component-layout
 ```
 
-Change **Work item rating** and check that the disabled **Unreviewed**
-rating stays empty. To try an edit, change the **Work item rating** label
-in [ComponentLayoutForm.html](../SearchField.Consumer/ComponentLayoutForm.html).
-Rebuild and check the new label beside the same interactive rating. Compare the control registrations and the direct C#
-layout in [ComponentLayoutForm.cs](../SearchField.Consumer/ComponentLayoutForm.cs).
+Click a star in **Work item rating** and check that the disabled
+**Unreviewed** rating stays empty. In
+[ComponentLayoutForm.css](../SearchField.Consumer/ComponentLayoutForm.css),
+change `--rating-star-size` from `28px` to `32px` inside `.rating-emphasis`.
+Rebuild and look at **Work item rating**. Its stars and their click targets
+are larger. **Unreviewed** keeps its previous size because it lacks that
+class. `RatingControl` uses the styled size for drawing and hit testing.
+The [C# layout](../SearchField.Consumer/ComponentLayoutForm.cs) applies the
+same class. Restore `28px` to return to the original layout.
 
 - [RatingControl.cs](RatingControl.cs) draws a custom star rating with the SVG assets in this project. It is separate from the stock `Rating` shown in the [Gallery](../Gallery/README.md).
 - [AddressEditor.cs](AddressEditor.cs) composes associated Street and Town fields as one address value.

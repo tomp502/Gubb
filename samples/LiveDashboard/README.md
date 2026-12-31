@@ -8,6 +8,7 @@ and screen presentation are outside that measurement.
 
 From the repository root, use the .NET 10 SDK. Choose HTML or XAML. Both
 use Vulkan by default on Windows and Linux Wayland, so need a working driver.
+See the [source build prerequisites](https://tomp502.github.io/Gubb/build-and-distribute.html#source-heading) for Win32 build tools.
 
 ```sh
 dotnet run --project samples/LiveDashboard
@@ -25,8 +26,18 @@ Open **Benchmark Control Panel**, choose a workload and update mode, then press 
 - Closing the panel does not stop the run. Wait for it to finish or close the main application.
 - Results are not saved automatically. After the run, open or reopen the panel and copy the text from **Latest receipt** if you need to keep it.
 
-Change the **Start** caption in `benchmark-panel.html`, or in
-`benchmark-panel.xaml` for the XAML route. Keep its click handler name.
-Rebuild, open the panel and start a run with the renamed button.
+Run **One post per update** and **Bounded inbox (batch)** with the same
+workload. Look for **Inbox drain** in the batch receipt. It shows the
+number of slices, updates dequeued and updates abandoned.
+
+In a disposable copy, change `MaxInboxItemsPerWake` in [Program.cs](Program.cs)
+from `16` to `1`. Rebuild and repeat the batch run. `DrainInboxSlice` can
+now dequeue at most one update in each slice, so the dequeued count can
+never exceed the slice count. At the default of 16 it can process another
+update only while the queue has work and less than 4 ms has elapsed since
+the slice started. That time check happens between updates, so one update
+can take a slice past 4 ms. The one-post route bypasses the inbox. Compare
+these counts to understand the amount of work per callback, then restore
+`16`.
 
 The main layout is [dashboard.html](dashboard.html) with [dashboard.css](dashboard.css) and [dashboard.xaml](dashboard.xaml). Panel authoring is in [benchmark-panel.html](benchmark-panel.html) and [benchmark-panel.xaml](benchmark-panel.xaml). The timing tool is in [timing-monitor.html](timing-monitor.html) and [timing-monitor.xaml](timing-monitor.xaml). Host and renderer options are in [Program.cs](Program.cs). See [DashboardView.cs](DashboardView.cs) for the live updates and [PriceTable.cs](PriceTable.cs) for the table.

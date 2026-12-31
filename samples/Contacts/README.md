@@ -7,6 +7,7 @@ same name. The list builds each row from a template. The editor works on a draft
 
 From the repository root, use the .NET 10 SDK. Windows uses GDI. On Linux
 run in a Wayland session with Vulkan and a working driver.
+See the [source build prerequisites](https://tomp502.github.io/Gubb/build-and-distribute.html#source-heading) for Win32 build tools.
 
 ```sh
 dotnet run --project samples/Contacts
@@ -19,9 +20,11 @@ choose **Edit**, change the name and choose **Save**. Only that contact's
 row and details should update. Press F6 to switch between the default and
 compact styles in the list and editor.
 
-Try editing the text of the **Edit** button in [Form.html](Form.html).
-Keep its ID and command binding. Rebuild, select a contact and click the
-renamed button. It opens the same editor.
+Try changing `ContactsViewModel.EditCaption` in
+[ContactsForm.cs](ContactsForm.cs). The empty **Edit** button in
+[Form.html](Form.html) gets its visible text from `bind-caption="EditCaption"`.
+Keep the button ID and command binding. Rebuild, select the second Alex Morgan
+and click the renamed button. It still opens the editor for that contact.
 
 [Program.cs](Program.cs) starts the application. The list and template names are in [Form.html](Form.html) and [ContactCard.html](ContactCard.html). The editor is [EditForm.html](EditForm.html). C# commands and shared F6 handling are in [ContactsForm.cs](ContactsForm.cs). The card and form styles are in [ContactCard.css](ContactCard.css) and [Form.css](Form.css).
 

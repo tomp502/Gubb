@@ -146,9 +146,10 @@ cd HelloGubb
 dotnet run</code></pre>
   <p>Or open <code>HelloGubb.csproj</code> in Visual Studio and press F5.</p>
   <h3>Linux Wayland</h3>
-  <pre><code class="language-bash">dotnet new gubb-starter --name HelloGubb --output HelloGubb --platform Linux
+  <pre><code class="language-bash">dotnet new gubb-starter --name HelloGubb --output HelloGubb --platform Wayland
 cd HelloGubb
 dotnet run</code></pre>
+  <p>The 0.8.2 SDK uses <code>Gubb.Wayland</code>. The current source template uses <code>--platform Linux</code> with a matching SDK that includes <code>Gubb.Linux</code>.</p>
   <p>The window starts at <code>Count: 7</code>. Click <strong>Increment</strong> once to see <code>Count: 8</code>.</p>
   <figure><a class="screenshot-link" href="assets/screenshots/24-starter-count-8.png"><img src="assets/screenshots/24-starter-count-8.png" alt="The starter Counter after one click, showing Count: 8."></a><figcaption>The starter Counter after one click, showing <code>Count: 8</code>.</figcaption></figure>
   <p>Close the app before editing the files.</p>
@@ -158,8 +159,12 @@ dotnet run</code></pre>
   <h2 id="edit-heading">Change the button</h2>
   <p>In <code>Form.html</code>, replace the existing button line.</p>
   <pre><code class="language-html">&lt;button id="increment" class="starter-increment"&gt;Add two&lt;/button&gt;</code></pre>
-  <p>In <code>StarterForm.cs</code>, replace the existing click subscription in <code>OnLoad</code> with this line.</p>
-  <pre><code class="language-csharp">controls.Increment.Click += (_, _) =&gt; controls.Count.Text = $"Count: {_count += 2}";</code></pre>
+  <p><code>Program.cs</code> opens the form. In <code>StarterForm.cs</code>, find the <code>Click</code> subscription in <code>OnLoad</code>. The handler below adds two to the count on its own line, then writes the new value to the label. Use this block to replace the compact handler in the 0.8.2 template. In the current source template, change only <code>_count++;</code> to <code>_count += 2;</code>.</p>
+  <pre><code class="language-csharp">controls.Increment.Click += (_, _) =&gt;
+{
+    _count += 2;
+    controls.Count.Text = $"Count: {_count}";
+};</code></pre>
   <p>In <code>Form.css</code>, change the existing width from <code>140px</code> to <code>180px</code>.</p>
   <pre><code class="language-css">.starter-increment { width: 180px; }</code></pre>
   <p>Run <code>dotnet run</code> again from <code>HelloGubb</code>. The counter starts at 7, so the first click on <strong>Add two</strong> shows <code>Count: 9</code>.</p>

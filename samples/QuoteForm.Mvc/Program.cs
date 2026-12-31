@@ -11,9 +11,9 @@ internal sealed class QuoteView : IDisposable
     private readonly Label _total;
     private readonly Label _validation;
     private readonly Button _reset;
+    private bool _settingDraft;
 
     internal event EventHandler? DraftChanged;
-    internal event EventHandler? GiftWrapChanged;
     internal event EventHandler? ResetRequested;
 
     internal QuoteView(TextBox quantity, CheckBox giftWrap, Label total, Label validation, Button reset)
@@ -24,7 +24,7 @@ internal sealed class QuoteView : IDisposable
         _validation = validation;
         _reset = reset;
         _quantity.TextChanged += OnDraftChanged;
-        _giftWrap.CheckedChanged += OnGiftWrapChanged;
+        _giftWrap.CheckedChanged += OnDraftChanged;
         _reset.Click += OnReset;
     }
 
@@ -39,19 +39,31 @@ internal sealed class QuoteView : IDisposable
 
     internal void SetDraft(string quantity, bool addGiftWrap)
     {
-        _quantity.Text = quantity;
-        _giftWrap.IsChecked = addGiftWrap;
+        // The control setters raise the same events as user edits.
+        _settingDraft = true;
+        try
+        {
+            _quantity.Text = quantity;
+            _giftWrap.IsChecked = addGiftWrap;
+        }
+        finally
+        {
+            _settingDraft = false;
+        }
     }
 
     public void Dispose()
     {
         _quantity.TextChanged -= OnDraftChanged;
-        _giftWrap.CheckedChanged -= OnGiftWrapChanged;
+        _giftWrap.CheckedChanged -= OnDraftChanged;
         _reset.Click -= OnReset;
     }
 
-    private void OnDraftChanged(object? sender, EventArgs args) => DraftChanged?.Invoke(this, EventArgs.Empty);
-    private void OnGiftWrapChanged(object? sender, CheckBoxCheckedChangedEventArgs args) => GiftWrapChanged?.Invoke(this, EventArgs.Empty);
+    private void OnDraftChanged(object? sender, EventArgs args)
+    {
+        if (!_settingDraft) DraftChanged?.Invoke(this, EventArgs.Empty);
+    }
+
     private void OnReset(object? sender, EventArgs args) => ResetRequested?.Invoke(this, EventArgs.Empty);
 }
 
@@ -64,7 +76,6 @@ internal sealed class QuoteController : IDisposable
     {
         _view = view;
         _view.DraftChanged += OnChanged;
-        _view.GiftWrapChanged += OnChanged;
         _view.ResetRequested += OnReset;
         Update();
     }
@@ -72,7 +83,6 @@ internal sealed class QuoteController : IDisposable
     public void Dispose()
     {
         _view.DraftChanged -= OnChanged;
-        _view.GiftWrapChanged -= OnChanged;
         _view.ResetRequested -= OnReset;
     }
 

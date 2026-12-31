@@ -2,8 +2,9 @@
 
 Compare three ways to lay out the same button and label without changing
 the C# click handler. From the repository root with the .NET 10 SDK,
-choose the command for your desktop. Vulkan runs need a working driver;
-GDI runs do not.
+check the [source build prerequisites](https://tomp502.github.io/Gubb/build-and-distribute.html#source-heading)
+and choose the command for your desktop. Vulkan runs need a working driver.
+GDI runs without Vulkan.
 
 [![Counter showing 8](../../../docs/assets/screenshots/25-counter-count-8.png)](../../../docs/assets/screenshots/25-counter-count-8.png)
 
@@ -21,7 +22,8 @@ dotnet run --project samples/Gubb.Counter.Wayland -- --ui xaml
 
 The [Win32 entry point](../../Gubb.Counter.Win32/Program.cs) and
 [Wayland entry point](../../Gubb.Counter.Wayland/Program.cs) select the
-host and layout before opening the shared form. Both use Vulkan by default. On Windows you can add `--renderer gdi`
+host and layout. In each entry point, `RunCounter` opens the shared form
+with `GubbApplication.Run`. Both use Vulkan by default. On Windows you can add `--renderer gdi`
 after the `--` separator. Both accept `--frame native`, `--frame gubb`
 (the default) or `--frame frameless`.
 
@@ -34,8 +36,8 @@ The window closes the optional UiPilot connection as part of its test
 host cleanup. The [desktop starter](../../Gubb.Starter/README.md) also
 shows `Own`, which ties a disposable resource to the form's lifetime.
 
-To change all three versions, replace `++_count` with `_count += 2` in
-`CounterForm.cs`. Run again and click **Increment**. The first click
+To change all three versions, replace the `_count++;` line with
+`_count += 2;` in `CounterForm.cs`. Run again and click **Increment**. The first click
 shows 9 instead of 8.
 
 Change `--ui` and run again. [HTML](CounterForm.html) is the default.

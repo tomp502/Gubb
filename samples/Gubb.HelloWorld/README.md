@@ -2,8 +2,8 @@
 
 See what it takes to open a Gubb window with a compiled form. From the
 repository root, use the .NET 10 SDK on Windows or in a Linux Wayland
-session with a working Vulkan driver. Windows source builds also need
-`fxc.exe` from the Windows SDK Desktop C++ x64 tools.
+session with a working Vulkan driver.
+See the [source build prerequisites](https://tomp502.github.io/Gubb/build-and-distribute.html#source-heading) for Win32 build tools.
 
 [![Hello World blank window](../../docs/assets/screenshots/74-hello-world.png)](../../docs/assets/screenshots/74-hello-world.png)
 

@@ -26,7 +26,7 @@
   </ItemGroup>
 
   <ItemGroup Condition="'$(GubbPackageVersion)' == ''">
-    <Compile Include="../Calculator/Program.cs;../Calculator/CalculatorForm.cs;../Calculator/CalculatorState.cs" Link="%(Filename)%(Extension)" />
+    <Compile Include="../Calculator/Program.cs;../Calculator/CalculatorOptions.cs;../Calculator/CalculatorAppearance.cs;../Calculator/CalculatorForm.cs;../Calculator/CalculatorState.cs" Link="%(Filename)%(Extension)" />
     <None Include="../Calculator/calculator.ui;../Calculator/calculator-appearance.css;../Calculator/calculator-instrument.html;../Calculator/calculator-instrument.css" Link="%(Filename)%(Extension)" />
     <GubbStarterForm Include="@(GubbForm)" />
     <ProjectReference Include="../../tools/Gubb.Qt.Compiler/Gubb.Qt.Compiler.csproj" ReferenceOutputAssembly="false" Private="false"

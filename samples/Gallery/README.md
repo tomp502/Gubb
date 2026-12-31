@@ -34,8 +34,8 @@ dotnet run --project samples/Gallery -p:GubbPackageVersion=VERSION
 
 To build against the framework source, use the .NET 10 SDK. The Playground
 also compiles its hosted triangle shaders and needs `glslc` on `PATH` or
-via `VULKAN_SDK`. Windows builds also need `fxc.exe` from the Windows SDK
-Desktop C++ x64 tools. Vulkan runs need a working driver.
+via `VULKAN_SDK`. See the [source build prerequisites](https://tomp502.github.io/Gubb/build-and-distribute.html#source-heading) for Win32 build tools.
+Vulkan runs need a working driver.
 
 [![Playground Inspector showing the Alternate target button](../../docs/assets/screenshots/79-playground.png)](../../docs/assets/screenshots/79-playground.png)
 

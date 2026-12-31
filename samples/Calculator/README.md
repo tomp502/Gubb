@@ -10,7 +10,7 @@ calculation and input handlers.
 
 Use the .NET 10 SDK on Windows or in a Linux Wayland session. Vulkan runs
 need a working driver; GDI runs do not.
-Windows builds that compile Direct3D shaders also need `fxc` from the Windows SDK.
+See the [source build prerequisites](https://tomp502.github.io/Gubb/build-and-distribute.html#source-heading) for Win32 build tools.
 Pick one command. The examples below use HTML, C#, XAML and Qt Designer
 respectively.
 
@@ -42,6 +42,13 @@ Escape to clear it, then type `8+2` and press Enter for the same result.
 3. After each action, `Perform` calls `RefreshDisplay`, which copies
    `CalculatorState.Display` to the generated `CalculatorControls.Display`
    label and reduces its font size for longer values.
+
+Start at `Run` in [Program.cs](Program.cs) for the application path: it creates
+the root and selected form, opens the window, registers keyboard input and
+enters `context.Run()`. Optional command-line parsing lives in
+[CalculatorOptions.cs](CalculatorOptions.cs). Theme setup and the F6 appearance
+cycle live in [CalculatorAppearance.cs](CalculatorAppearance.cs); changing
+appearance does not replace or reset the calculator state.
 
 The [XAML entry point](../Calculator.Xaml/Program.cs) and
 [Qt entry point](../Calculator.Qt/QtProgram.cs) call the same `Program.Run`

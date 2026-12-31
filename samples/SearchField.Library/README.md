@@ -16,7 +16,7 @@ how the host makes the component available to its
 
 The consumer builds this library for you. For the assembly alone, use
 `dotnet build samples/SearchField.Library` from the repository root with
-the same source build prerequisites.
+the same [source build prerequisites](https://tomp502.github.io/Gubb/build-and-distribute.html#source-heading).
 
 ## Reuse the component
 

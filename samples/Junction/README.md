@@ -24,13 +24,13 @@ the pointer in place. Selecting either train returns to following it. Marker
 regions are named `train-north` and `train-south` and are declared only while
 paused.
 
-Try changing the text `North service` in the `DrawText` call in
-`JunctionControl.cs`. Run either form again to see the new caption beside
-the north train. Both forms use that same drawing code.
+In `JunctionControl.BuildContentDrawing`, change the width argument in
+`plot.DrawPolyline(NorthRoute.Line, 4, northColour)` from `4` to `8`.
+Rebuild and run both forms. The north branch is wider and the south branch
+keeps its original width. Both forms draw the same routes with this method.
 
-Use the .NET 10 SDK and a working Vulkan driver. Windows source builds
-also need `fxc.exe` from the Windows SDK Desktop C++ x64 tools. From the
-repository root on Windows, run either form.
+Use the .NET 10 SDK and a working Vulkan driver. See the [source build prerequisites](https://tomp502.github.io/Gubb/build-and-distribute.html#source-heading) for Win32 build tools.
+From the repository root on Windows, run either form.
 
 ```sh
 dotnet run --project samples/Junction -c Debug -p:GubbJunctionPlatform=Win32 -- --junction

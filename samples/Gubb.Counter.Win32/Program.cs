@@ -2,6 +2,21 @@ using Gubb.Counter;
 using Gubb.Hosting;
 using Gubb.Hosting.Win32;
 
+static int RunCounter(string renderer, UiFrameMode? frame, CounterAuthoring authoring)
+{
+    try
+    {
+        UiRendering? rendering = renderer == "gdi" ? Win32Hosting.CreateGdiRendering() : null;
+        GubbApplication.Run(new CounterForm(frame, authoring), rendering);
+        return 0;
+    }
+    catch (Exception error)
+    {
+        Console.Error.WriteLine($"Counter failed: {error}");
+        return 1;
+    }
+}
+
 string renderer = "vulkan";
 bool rendererSpecified = false;
 UiFrameMode? frame = null;
@@ -61,14 +76,4 @@ if (optionError is not null)
     return 2;
 }
 
-try
-{
-    UiRendering? rendering = renderer == "gdi" ? Win32Hosting.CreateGdiRendering() : null;
-    GubbApplication.Run(new CounterForm(frame, authoring), rendering);
-    return 0;
-}
-catch (Exception error)
-{
-    Console.Error.WriteLine($"Counter failed: {error}");
-    return 1;
-}
+return RunCounter(renderer, frame, authoring);

@@ -10,7 +10,7 @@ using Gubb.Ui;
 
 namespace Gubb.Calculator;
 
-internal static class Program
+internal static partial class Program
 {
     [STAThread]
     private static int Main(string[] args)
@@ -36,7 +36,7 @@ internal static class Program
         if (explicitFrame)
             Console.WriteLine($"Calculator requested frame: {FrameName(frameMode)}.");
         if (rendererSelected)
-            Console.WriteLine($"Calculator renderer: {rendererSelection switch { "gdi" => "Win32 GDI", "software" => "Gubb software", "d3d11" => "Direct3D11", "d3d12" => "Direct3D12", "opengl" => "OpenGL", _ => "Vulkan" }}; requested-frame={FrameName(frameMode)}.");
+            Console.WriteLine($"Calculator renderer: {RendererName(rendererSelection!)}; requested-frame={FrameName(frameMode)}.");
 
         UiRoot? root = null;
         PreparedUi? prepared = null;
@@ -128,94 +128,29 @@ internal static class Program
             if (context is not null)
             {
                 contextDisposed = false;
-                try { context.Dispose(); contextDisposed = true; }
-                catch (Exception error) { Console.Error.WriteLine(error); cleanupFailed = true; }
+                try
+                {
+                    context.Dispose();
+                    contextDisposed = true;
+                }
+                catch (Exception error)
+                {
+                    Console.Error.WriteLine(error);
+                    cleanupFailed = true;
+                }
             }
             // The context borrows the root. Release caller-owned objects only after the host disposes cleanly.
             if (contextDisposed)
             {
-                try { prepared?.Dispose(); }
-                catch (Exception error) { Console.Error.WriteLine(error); cleanupFailed = true; }
-                try { unattachedCSharpInstance?.Dispose(); }
-                catch (Exception error) { Console.Error.WriteLine(error); cleanupFailed = true; }
-                try { root?.Dispose(); }
-                catch (Exception error) { Console.Error.WriteLine(error); cleanupFailed = true; }
+                DisposeOwned(prepared, ref cleanupFailed);
+                DisposeOwned(unattachedCSharpInstance, ref cleanupFailed);
+                DisposeOwned(root, ref cleanupFailed);
             }
-            if (cleanupFailed) exitCode = 1;
+
+            if (cleanupFailed)
+                exitCode = 1;
         }
         return exitCode;
-    }
-
-    internal static StyleSheet LoadAppearanceSheet(Assembly assembly, string name)
-    {
-        using Stream stream = assembly.GetManifestResourceStream("Gubb.Calculator." + name)
-            ?? throw new InvalidOperationException($"Missing embedded Calculator stylesheet {name}.");
-        return CompiledUiLoader.LoadStyleSheet(CompiledUiCodec.Read(stream));
-    }
-
-    internal static void RefreshDisplay(CalculatorState state, Label display)
-    {
-        string text = state.Display;
-        display.Text = text;
-        display.LocalStyle.Set(StyleProperties.FontSize, text.Length <= 8 ? 44d : text.Length <= 16 ? 28d : text.Length <= 24 ? 20d : 16d);
-    }
-
-    private static string FrameName(UiFrameMode frameMode) => frameMode switch
-    {
-        UiFrameMode.Native => "native",
-        UiFrameMode.GubbDrawn => "gubb",
-        UiFrameMode.Frameless => "frameless",
-        _ => frameMode.ToString()
-    };
-
-    private static bool TrySelectOptions(string[] args, string authoredUiName, out string? renderer, out UiFrameMode? frame, out bool useCSharpUi, out string? error)
-    {
-        renderer = null;
-        frame = null;
-        string? uiSelection = null;
-        useCSharpUi = false;
-        error = null;
-        for (int i = 0; i < args.Length; i++)
-        {
-            if (i + 1 >= args.Length || args[i] is not ("--renderer" or "--frame" or "--ui"))
-            {
-                string executableName = authoredUiName switch
-                {
-                    "xaml" => "Gubb.Calculator.Xaml",
-                    "qt" => "Gubb.Calculator.Qt",
-                    _ => "Gubb.Calculator"
-                };
-                error = $"Usage: {executableName} [--ui {authoredUiName}|csharp] [--renderer {(OperatingSystem.IsWindows() ? "gdi|software|d3d11|d3d12|opengl|vulkan" : "software|opengl|vulkan")}] [--frame native|gubb|frameless].";
-                return false;
-            }
-            string option = args[i], value = args[++i];
-            if (option == "--ui")
-            {
-                if (uiSelection is not null) { error = "--ui may be specified once."; return false; }
-                if (value != authoredUiName && value != "csharp") { error = $"Unsupported UI '{value}'. Choose '{authoredUiName}' or 'csharp'."; return false; }
-                uiSelection = value;
-            }
-            else if (option == "--frame")
-            {
-                if (frame.HasValue) { error = "--frame may be specified once."; return false; }
-                frame = value switch { "native" => UiFrameMode.Native, "gubb" => UiFrameMode.GubbDrawn, "frameless" => UiFrameMode.Frameless, _ => null };
-                if (frame is null) { error = $"Unsupported frame '{value}'. Choose 'native', 'gubb' or 'frameless'."; return false; }
-            }
-            else
-            {
-                if (renderer is not null) { error = "--renderer may be specified once."; return false; }
-                if (value is not ("software" or "opengl" or "vulkan") && !(OperatingSystem.IsWindows() && value is "gdi" or "d3d11" or "d3d12"))
-                {
-                    error = OperatingSystem.IsWindows()
-                        ? $"Unsupported renderer '{value}'. Choose 'gdi', 'software', 'd3d11', 'd3d12', 'opengl' or 'vulkan'."
-                        : $"Unsupported renderer '{value}'. Choose 'software', 'opengl' or 'vulkan'.";
-                    return false;
-                }
-                renderer = value;
-            }
-        }
-        useCSharpUi = uiSelection == "csharp";
-        return true;
     }
 
     private static IReadOnlyDictionary<string, EventHandler> CreateHandlers(CalculatorState state, Action<Action> perform)
@@ -238,79 +173,6 @@ internal static class Program
         return handlers;
     }
 
-    internal static void SetInitialAppearance(UiRoot root, CalculatorControls controls, StyleSheet calculatorStyleSheet)
-    {
-        controls.Clear.AddClass("vivid-amber");
-        controls.Backspace.AddClass("vivid-amber");
-        controls.Sign.AddClass("vivid-amber");
-
-        controls.Divide.AddClass("vivid-violet");
-        controls.Multiply.AddClass("vivid-violet");
-        controls.Subtract.AddClass("vivid-violet");
-        controls.Add.AddClass("vivid-violet");
-        controls.Equals.AddClass("vivid-lime");
-
-        SetTheme(root, SuppliedThemes.GubbVivid);
-        root.SetStyleSheets([calculatorStyleSheet]);
-    }
-
-    private static void CycleAppearance(UiRoot root, StyleSheet calculatorStyleSheet, StyleSheet instrumentStyleSheet)
-    {
-        int next = (ReadAppearanceIndex(root, instrumentStyleSheet) + 1) % 6;
-        StyleSheet theme = next switch
-        {
-            0 => SuppliedThemes.GubbLight,
-            1 or 2 => SuppliedThemes.GubbDark,
-            3 => SuppliedThemes.WindowsXpBlue,
-            4 => SuppliedThemes.Windows7,
-            5 => SuppliedThemes.GubbVivid,
-            _ => throw new InvalidOperationException("Unknown Calculator appearance.")
-        };
-
-        SetTheme(root, theme);
-        root.SetStyleSheets(next == 2 ? [calculatorStyleSheet, instrumentStyleSheet] : [calculatorStyleSheet]);
-    }
-
-    internal static void SetTheme(UiRoot root, StyleSheet theme)
-    {
-        root.SetThemeStyleSheets([theme]);
-        if (ReferenceEquals(theme, SuppliedThemes.GubbVivid))
-            root.AddClass("vivid");
-        else
-            root.RemoveClass("vivid");
-    }
-
-    private static int ReadAppearanceIndex(UiRoot root, StyleSheet instrumentStyleSheet)
-    {
-        IReadOnlyList<StyleSheet> themes = root.ThemeStyleSheets;
-        StyleSheet currentTheme = themes.Count == 0
-            ? throw new InvalidOperationException("Calculator has no effective theme stylesheet.")
-            : themes[^1];
-
-        if (ReferenceEquals(currentTheme, SuppliedThemes.GubbVivid)) return 5;
-        if (ReferenceEquals(currentTheme, SuppliedThemes.GubbLight)) return 0;
-        if (ReferenceEquals(currentTheme, SuppliedThemes.GubbDark))
-        {
-            StyleSheet? overlay = root.StyleSheets.LastOrDefault();
-            if (ReferenceEquals(overlay, instrumentStyleSheet)) return 2;
-            return 1;
-        }
-        if (ReferenceEquals(currentTheme, SuppliedThemes.WindowsXpBlue)) return 3;
-        if (ReferenceEquals(currentTheme, SuppliedThemes.Windows7)) return 4;
-        throw new InvalidOperationException("Calculator's effective theme is not in its appearance cycle.");
-    }
-
-    private static string ThemeName(int appearanceIndex) => appearanceIndex switch
-    {
-        0 => "Gubb Light",
-        1 => "Gubb Dark",
-        2 => "Dark Instrument",
-        3 => "Windows XP Blue",
-        4 => "Windows 7",
-        5 => "Gubb Vivid",
-        _ => throw new ArgumentOutOfRangeException(nameof(appearanceIndex))
-    };
-
     private static void RegisterKeyboard(UiRoot root, UiWindow window,
         Action<Action> perform, CalculatorState state, StyleSheet calculatorStyleSheet, StyleSheet instrumentStyleSheet)
     {
@@ -332,5 +194,18 @@ internal static class Program
         Hotkeys.Register(window, new KeyChord(Hotkey.F6), () =>
             CycleAppearance(root, calculatorStyleSheet, instrumentStyleSheet));
         Hotkeys.Register(window, new KeyChord(Hotkey.F9), () => perform(state.ToggleSign));
+    }
+
+    private static void DisposeOwned(IDisposable? owned, ref bool cleanupFailed)
+    {
+        try
+        {
+            owned?.Dispose();
+        }
+        catch (Exception error)
+        {
+            Console.Error.WriteLine(error);
+            cleanupFailed = true;
+        }
     }
 }

@@ -9,6 +9,7 @@ Compare the generated bindings with the manual postcode field below them.
 
 From the repository root with the .NET 10 SDK, choose HTML, XAML or
 Qt Designer. Vulkan runs need a working driver.
+See the [source build prerequisites](https://tomp502.github.io/Gubb/build-and-distribute.html#source-heading) for Win32 build tools.
 
 ```sh
 dotnet run --project samples/ShippingBilling.Binding

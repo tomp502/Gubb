@@ -34,9 +34,9 @@ public sealed class SampleFormAcceptanceTests
             Assert.That(total.Text, Is.EqualTo("Total: £10.00"));
             Assert.That(validation.Text, Is.Empty);
 
-            quantity.Text = "3";
+            quantity.Text = "2";
             giftWrap.IsChecked = true;
-            Assert.That(total.Text, Is.EqualTo("Total: £33.00"));
+            Assert.That(total.Text, Is.EqualTo("Total: £23.00"));
             Assert.That(validation.Text, Is.Empty);
 
             quantity.Text = "0";
@@ -45,7 +45,11 @@ public sealed class SampleFormAcceptanceTests
             quantity.Text = "99x";
             Assert.That(validation.Text, Is.EqualTo("Enter a whole quantity from 1 to 99."));
 
+            string? totalDuringQuantityReset = null;
+            void ObserveResetTotal(object? sender, EventArgs args) => totalDuringQuantityReset = total.Text;
+            quantity.TextChanged += ObserveResetTotal;
             reset.DispatchClick();
+            quantity.TextChanged -= ObserveResetTotal;
             Assert.That(quantity.Text, Is.EqualTo("1"));
             Assert.That(giftWrap.IsChecked, Is.False);
             Assert.That(total.Text, Is.EqualTo("Total: £10.00"));
@@ -53,6 +57,8 @@ public sealed class SampleFormAcceptanceTests
 
             if (sampleNamespace == "Gubb.QuoteForm.Mvc")
             {
+                Assert.That(totalDuringQuantityReset, Is.Empty,
+                    "MVC must leave the old result visible until both Reset fields have been applied.");
                 window.RequestClose();
                 Assert.That(EventHandlerCount(reset, "_click"), Is.Zero,
                     "MVC form close must detach its actual Reset button handler.");

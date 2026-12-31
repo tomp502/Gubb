@@ -130,7 +130,11 @@
     var controls = new StarterControls(Instance);
     _count = 7;
     controls.Count.Text = $"Count: {_count}";
-    controls.Increment.Click += (_, _) =&gt; controls.Count.Text = $"Count: {++_count}";
+    controls.Increment.Click += (_, _) =&gt;
+    {
+        _count++;
+        controls.Count.Text = $"Count: {_count}";
+    };
     IDisposable? testing = GubbTestHost.ConnectIfRequested(window);
     if (testing is not null) Own(testing);
 }</code></pre>

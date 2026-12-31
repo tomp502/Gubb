@@ -89,6 +89,23 @@ public sealed class CalculatorThemeAcceptanceTests
         Assert.That(fixture.Display.Text, Is.EqualTo("19"), "The calculation must still evaluate after two complete cycles.");
     }
 
+    [TestCase(8, 44d)]
+    [TestCase(9, 28d)]
+    [TestCase(16, 28d)]
+    [TestCase(17, 20d)]
+    [TestCase(24, 20d)]
+    [TestCase(25, 16d)]
+    public void The_display_shrinks_text_as_a_long_number_is_entered(int length, double expectedSize)
+    {
+        using var fixture = CalculatorFixture.Open("html", UiSystemAppearance.Light);
+        for (int digit = 0; digit < length; digit++)
+            Assert.That(fixture.Window.DispatchCharacterShortcut('1', UiKeyModifiers.None, repeat: false), Is.True);
+
+        Assert.That(fixture.Display.Text, Is.EqualTo(new string('1', length)));
+        Assert.That(fixture.Display.LocalStyle.TryGet(StyleProperties.FontSize, out double size), Is.True);
+        Assert.That(size, Is.EqualTo(expectedSize));
+    }
+
     [Test]
     public void Contrast_ratio_helper_distinguishes_black_white_and_equal_colours()
     {

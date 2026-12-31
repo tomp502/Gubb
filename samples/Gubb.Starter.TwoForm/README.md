@@ -8,8 +8,9 @@ Status form. The difference is which window, if any, you pass as its owner.
 Use the .NET 10 SDK and add the matching Gubb SDK's `packages` directory
 as a NuGet source alongside NuGet.org. Run `dotnet run` in this folder
 on Windows or `dotnet run -c LinuxDebug` in a Linux desktop session
-with Vulkan. You can also copy this folder on its own, keeping `Forms`
-intact.
+with Vulkan. This source project uses `Gubb.Linux` for Linux. Set the
+platform `PackageReference` to the exact SDK version if its pin differs.
+You can also copy this folder on its own, keeping `Forms` intact.
 
 1. Choose **Open owned Status**, then close Counter. Status cancels the
    first attempt and Counter asks you to retry. Close Counter again and
@@ -20,8 +21,10 @@ intact.
 Choose **Try Status with failing OnLoad** while Counter is open to see
 how it catches a deliberate startup failure and stays usable.
 
-[Program.cs](Program.cs) opens Counter. [CounterForm.cs](CounterForm.cs) opens the windows and catches the load
-error. [StatusForm.cs](StatusForm.cs) handles `CloseRequested`. The
+[Program.cs](Program.cs) opens Counter with `GubbApplication.Run`.
+[CounterForm.cs](CounterForm.cs) increments the count before updating the
+label. Change `_count++;` to `_count += 2;` to make the first click show 2.
+The same form opens Status and catches the load error. [StatusForm.cs](StatusForm.cs) handles `CloseRequested`. The
 [project](Gubb.Starter.TwoForm.csproj) gives [Counter](Forms/Counter/Form.html)
 and [Status](Forms/Status/Form.html) distinct resource names even though
 both files are called `Form.html`. They share [one stylesheet](Forms/styles/shared.css).

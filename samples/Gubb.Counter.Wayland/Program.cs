@@ -1,6 +1,20 @@
 using Gubb.Counter;
 using Gubb.Hosting;
 
+static int RunCounter(UiFrameMode? frame, CounterAuthoring authoring)
+{
+    try
+    {
+        GubbApplication.Run(new CounterForm(frame, authoring));
+        return 0;
+    }
+    catch (Exception error)
+    {
+        Console.Error.WriteLine($"Counter failed: {error}");
+        return 1;
+    }
+}
+
 UiFrameMode? frame = null;
 CounterAuthoring authoring = CounterAuthoring.Html;
 bool authoringSpecified = false;
@@ -55,13 +69,4 @@ if (optionError is not null)
     return 2;
 }
 
-try
-{
-    GubbApplication.Run(new CounterForm(frame, authoring));
-    return 0;
-}
-catch (Exception error)
-{
-    Console.Error.WriteLine($"Counter failed: {error}");
-    return 1;
-}
+return RunCounter(frame, authoring);

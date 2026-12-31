@@ -188,7 +188,9 @@ internal sealed partial class JobsDeskModel
             if (value is null) return;
             if (string.Equals(value, CurrentDraft.Customer.Id, StringComparison.Ordinal)) return;
             QuoteDraft? next = FindDraft(value);
-            if (next is null || !_commitEdit()) return;
+            if (next is null) return;
+            if (!CommitPendingEdit()) return;
+
             ShowDraft(next);
         }
     }

@@ -22,7 +22,13 @@ internal sealed class CounterForm : UiForm
         Button openOwned = controls.OpenOwned;
         Button openIndependent = controls.OpenIndependent;
         Button openFailing = controls.OpenFailing;
-        increment.Click += (_, _) => count.Text = $"Count: {++_count}";
+
+        increment.Click += (_, _) =>
+        {
+            _count++;
+            count.Text = $"Count: {_count}";
+        };
+
         openOwned.Click += (_, _) =>
         {
             window.OpenForm(new StatusForm(window, _ownerCloseAttempts,
