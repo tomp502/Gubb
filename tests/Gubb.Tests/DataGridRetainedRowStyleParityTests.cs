@@ -205,6 +205,46 @@ public sealed class DataGridRetainedRowStyleParityTests
     }
 
     [Test]
+    public void PreparationStyleChangesArePublishedForBothChangedGridOwners()
+    {
+        using var root = new UiRoot();
+        var firstGrid = MakeGrid();
+        var secondGrid = MakeGrid();
+        root.AddChild(firstGrid);
+        root.AddChild(secondGrid);
+
+        using var coordinator = new ControlCoordinator(root, static () => { },
+            prepareText: MeasureText, measureText: MeasureMetrics);
+        var viewport = new LogicalBounds(0, 0, 600, 320);
+        coordinator.Update(viewport);
+        firstGrid.LocalStyle.Set(StyleProperties.DataGridRowHeight, LayoutLength.Pixels(24));
+        secondGrid.LocalStyle.Set(StyleProperties.DataGridRowHeight, LayoutLength.Pixels(40));
+
+        coordinator.Update(viewport);
+
+        AssertRowHeight(firstGrid, 24);
+        AssertRowHeight(secondGrid, 40);
+
+        static DataGrid MakeGrid()
+        {
+            var grid = new DataGrid([new DataGridColumn("Value", 120)], [["row"]]);
+            grid.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(180));
+            grid.SetAllocatedHeight(80);
+            return grid;
+        }
+
+        void AssertRowHeight(DataGrid grid, double expectedHeight)
+        {
+            Assert.That(grid.TryGetEffectiveStyle(StyleProperties.DataGridRowHeight,
+                out EffectiveStyle<LayoutLength> rowHeightStyle), Is.True);
+            Assert.That(rowHeightStyle.Value, Is.EqualTo(LayoutLength.Pixels(expectedHeight)));
+            Assert.That(grid.TryGetTestingRowElement(0, out UiElement? row, out _), Is.True);
+            Assert.That(root.TryGetLayoutBounds(row!, out LayoutBox rowLayout), Is.True);
+            Assert.That(rowLayout.BorderBox.Height, Is.EqualTo(expectedHeight).Within(0.01));
+        }
+    }
+
+    [Test]
     public void DatagridCellClassStylesDisplaysAndDraftEditorsAcrossReuse()
     {
         using var root = new UiRoot();

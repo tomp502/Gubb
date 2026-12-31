@@ -55,6 +55,53 @@ public sealed class InteractionLifetimeTests
     }
 
     [Test]
+    public void Pending_grid_scroll_survives_tree_change_and_owner_removal_before_refresh()
+    {
+        using var root = new UiRoot();
+        var scrollingGrid = MakeScrollableGrid();
+        using var removedGrid = MakeScrollableGrid();
+        CheckBox checkBox = MakeCheckBox();
+        root.AddChild(scrollingGrid);
+        root.AddChild(removedGrid);
+        root.AddChild(checkBox);
+
+        using var coordinator = new ControlCoordinator(root, static () => { },
+            prepareInline: MeasureInline, measureText: MeasureText);
+        coordinator.Update(Viewport);
+        coordinator.SetKeyboardFocus(true);
+        Assert.That(coordinator.SetKeyboardTarget(checkBox), Is.True);
+
+        scrollingGrid.TestingRowsViewport.ScrollTo(96);
+        Assert.That(root.RemoveChild(removedGrid), Is.True);
+        root.AddChild(MakeActionButton());
+        coordinator.Update(Viewport);
+
+        Assert.That(scrollingGrid.TestingVerticalOffset, Is.EqualTo(96).Within(0.01));
+        Assert.That(removedGrid.Parent, Is.Null);
+        Assert.That(root.TryGetLayoutBounds(removedGrid, out _), Is.False);
+        Assert.That(scrollingGrid.TryGetTestingCell(3, 0, out Control? visibleCell, out _), Is.True);
+        Assert.That(coordinator.TryGetDisplayPlacement(visibleCell!, out LogicalBounds visibleCellBounds,
+            out LogicalBounds visibleCellClip), Is.True);
+        Assert.That(visibleCellBounds.Intersects(visibleCellClip), Is.True);
+        Assert.That(coordinator.TestingFocusedControl, Is.SameAs(checkBox));
+
+        coordinator.SpacePressed(isRepeat: false);
+        coordinator.SpaceReleased();
+
+        Assert.That(checkBox.IsChecked, Is.True,
+            "the focused control must receive the next key after the removed layout owner is retired");
+    }
+
+    private static DataGrid MakeScrollableGrid()
+    {
+        var grid = new DataGrid([new DataGridColumn("Value", 120)],
+            Enumerable.Range(0, 20).Select(index => (IReadOnlyList<string>)[$"row {index}"]));
+        grid.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(180));
+        grid.SetAllocatedHeight(80);
+        return grid;
+    }
+
+    [Test]
     public void Matching_checkbox_pointer_down_and_up_toggles_once()
     {
         using var root = new UiRoot();

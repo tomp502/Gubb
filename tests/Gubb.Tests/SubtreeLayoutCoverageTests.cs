@@ -172,6 +172,110 @@ public sealed class SubtreeLayoutCoverageTests
     }
 
     [Test]
+    public void Cancelling_one_pane_keeps_the_other_pending_scroll_hit_at_its_displayed_position()
+    {
+        var root = new UiRoot();
+        var row = new UiElement();
+        row.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Flex);
+        row.LocalStyle.Set(LayoutProperties.Direction, FlexDirection.Row);
+        row.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(240));
+        row.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(80));
+
+        ScrollViewport CreatePane(params UiElement[] children)
+        {
+            var holder = new UiElement();
+            holder.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+            holder.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(120));
+            holder.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(80));
+
+            var pane = new ScrollViewport();
+            pane.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+            pane.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(80));
+            var content = new UiElement();
+            content.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+            foreach (UiElement child in children)
+                content.AddChild(child);
+            pane.AddChild(content);
+            holder.AddChild(pane);
+            row.AddChild(holder);
+            return pane;
+        }
+
+        var firstButton = CreateHoverButton("A");
+        var secondButton = CreateHoverButton("B");
+        var firstTail = new UiElement();
+        firstTail.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        firstTail.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(200));
+        var secondLead = new UiElement();
+        secondLead.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        secondLead.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(100));
+        var secondTail = new UiElement();
+        secondTail.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        secondTail.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(100));
+        ScrollViewport firstPane = CreatePane(firstButton, firstTail);
+        ScrollViewport secondPane = CreatePane(secondLead, secondButton, secondTail);
+        root.AddChild(row);
+
+        using var coordinator = new ControlCoordinator(root, static () => { }, PrepareText);
+        var viewport = new LogicalBounds(0, 0, 240, 80);
+        coordinator.Update(viewport);
+
+        Assert.That(firstPane.MaximumScrollOffsetY, Is.GreaterThan(24));
+        Assert.That(secondPane.MaximumScrollOffsetY, Is.GreaterThan(52));
+        var firstChanges = new List<(double Previous, double Current)>();
+        var secondChanges = new List<(double Previous, double Current)>();
+        firstPane.ScrollChanged += (_, args) => firstChanges.Add((args.Previous.OffsetY, args.Current.OffsetY));
+        secondPane.ScrollChanged += (_, args) => secondChanges.Add((args.Previous.OffsetY, args.Current.OffsetY));
+
+        secondPane.ScrollTo(52);
+        firstPane.ScrollTo(24);
+        firstPane.ScrollTo(0);
+        coordinator.Update(viewport);
+
+        Assert.That(firstPane.ScrollOffsetY, Is.Zero);
+        Assert.That(secondPane.ScrollOffsetY, Is.EqualTo(52));
+        Assert.That(firstChanges, Is.Empty, "The cancelled pane must not publish an intermediate scroll.");
+        Assert.That(secondChanges, Is.EqualTo(new[] { (0d, 52d) }));
+        Assert.That(coordinator.TryGetDisplayPlacement(secondButton, out LogicalBounds displayedBounds,
+            out LogicalBounds movedButtonClip), Is.True);
+        Assert.That(displayedBounds, Is.EqualTo(new LogicalBounds(120, 48, 60, 24)));
+        Assert.That(movedButtonClip, Is.EqualTo(displayedBounds));
+
+        LogicalBounds logicalBounds = Layout(root, secondButton).BorderBox;
+        double logicalCenterX = logicalBounds.X + logicalBounds.Width / 2;
+        double logicalCenterY = logicalBounds.Y + logicalBounds.Height / 2;
+        double displayedCenterX = displayedBounds.X + displayedBounds.Width / 2;
+        double displayedCenterY = displayedBounds.Y + displayedBounds.Height / 2;
+        Assert.That(movedButtonClip.Contains(logicalCenterX, logicalCenterY), Is.False);
+        Assert.That(movedButtonClip.Contains(displayedCenterX, displayedCenterY), Is.True);
+        Assert.That(logicalCenterY - displayedCenterY, Is.EqualTo(52));
+
+        Assert.That(coordinator.TryHitTestPreviewElement(displayedCenterX, displayedCenterY, viewport,
+            out UiElement? hit), Is.True);
+        Assert.That(hit, Is.SameAs(secondButton));
+
+        int firstPaneClicks = 0;
+        int secondPaneClicks = 0;
+        firstButton.Click += (_, _) => firstPaneClicks++;
+        secondButton.Click += (_, _) => secondPaneClicks++;
+
+        Assert.That(coordinator.PointerPressed(displayedCenterX, displayedCenterY), Is.True);
+        Assert.That(secondButton.IsPressed, Is.True);
+        coordinator.PointerReleased(displayedCenterX, displayedCenterY);
+        Assert.That((firstPaneClicks, secondPaneClicks), Is.EqualTo((0, 1)));
+
+        Assert.That(coordinator.TryGetDisplayPlacement(firstButton, out LogicalBounds firstButtonBounds,
+            out LogicalBounds firstButtonClip), Is.True);
+        double firstButtonX = firstButtonBounds.X + firstButtonBounds.Width / 2;
+        double firstButtonY = firstButtonBounds.Y + firstButtonBounds.Height / 2;
+        Assert.That(firstButtonClip.Contains(firstButtonX, firstButtonY), Is.True);
+        Assert.That(coordinator.PointerPressed(firstButtonX, firstButtonY), Is.True);
+        coordinator.PointerReleased(firstButtonX, firstButtonY);
+        Assert.That((firstPaneClicks, secondPaneClicks), Is.EqualTo((1, 1)),
+            "A later pointer press must still reach the other pane.");
+    }
+
+    [Test]
     public void Clearing_local_width_restores_authored_width_and_provenance()
     {
         var root = new UiRoot();
