@@ -15,8 +15,9 @@ using Gubb.Ui;
 
 namespace Gubb.LiveDashboard;
 
-internal sealed class TimingMonitorController(UiTimingReadHandle readHandle)
+internal sealed class TimingMonitorController(UiTimingReadHandle readHandle, IDisposable? testingConnection)
 {
+    private readonly IDisposable? _testingConnection = testingConnection;
     private readonly int _sourceThread = Environment.CurrentManagedThreadId;
     private static readonly List<UiRoot> RetainedRoots = [];
     private static readonly object RetainedRootsGate = new();
@@ -79,7 +80,7 @@ internal sealed class TimingMonitorController(UiTimingReadHandle readHandle)
 
     private void StartLocked()
     {
-        var session = new MonitorSession(this, readHandle);
+        var session = new MonitorSession(this, readHandle, _testingConnection);
         _session = session;
         _phase = MonitorPhase.Starting;
         try { session.Start(); }
@@ -117,7 +118,8 @@ internal sealed class TimingMonitorController(UiTimingReadHandle readHandle)
 
     private enum MonitorPhase { Closed, Starting, Open, Stopping }
 
-    private sealed class MonitorSession(TimingMonitorController owner, UiTimingReadHandle readHandle)
+    private sealed class MonitorSession(TimingMonitorController owner, UiTimingReadHandle readHandle,
+        IDisposable? testingConnection)
     {
         private UiContext? _context;
         private Thread? _thread;
@@ -190,6 +192,7 @@ internal sealed class TimingMonitorController(UiTimingReadHandle readHandle)
                 openAttempted = true;
                 window = context.OpenWindow(UiContent.Automatic(root),
                     new UiWindowOptions("Live dashboard · timing monitor", 520, 330, Frame: UiFrameMode.Native));
+                GubbTestHost.RegisterCompanionForTesting(testingConnection, window);
                 var posts = window.Posts;
                 void StopRefresh()
                 {

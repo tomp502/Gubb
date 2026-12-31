@@ -148,6 +148,14 @@ internal static partial class Win32TestDesktop
         return GetForegroundWindow() == window;
     }
 
+    internal static nint ReadForegroundForAuthenticatedWindows(nint firstWindow, nint secondWindow,
+        uint processId)
+    {
+        VerifyInputWindow(firstWindow, processId);
+        VerifyInputWindow(secondWindow, processId);
+        return GetForegroundWindow();
+    }
+
     internal static bool TryClickCaptionToActivate(nint window, uint processId, TestingWindow observation,
         Action beforePointerInput, Action<int, int> recordInsertion)
     {

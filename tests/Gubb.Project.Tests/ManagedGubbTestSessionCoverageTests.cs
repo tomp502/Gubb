@@ -522,6 +522,22 @@ Build: test
         Assert.Throws<TargetInvocationException>(() => verify.Invoke(dashboardCase,
             ["dashboard-panel", receipt with { StandardOutput = summary.Replace("successful host draws", "missing host draws", StringComparison.Ordinal) }]));
 
+        const string monitorRunning = "Timing monitor running; source thread differs from monitor thread 9";
+        const string monitorCleared = "Timing monitor title close cleared the requested-open state";
+        const string monitorTitleClose = "Timing monitor title close on thread 9";
+        const string monitorRetired = "Timing monitor retired on thread 9";
+        GubbTestReceipt waylandMonitorReceipt = DashboardReceipt(
+            $"{monitorRunning}\n{monitorCleared}\n{monitorTitleClose}\n{monitorRetired}", [], host: "Wayland");
+        Assert.DoesNotThrow(() => verify.Invoke(dashboardCase, ["dashboard-timing-monitor", waylandMonitorReceipt]));
+        Assert.Throws<TargetInvocationException>(() => verify.Invoke(dashboardCase,
+            ["dashboard-timing-monitor", waylandMonitorReceipt with
+            {
+                StandardOutput = waylandMonitorReceipt.StandardOutput.Replace(monitorTitleClose, "", StringComparison.Ordinal)
+            }]));
+
+        GubbTestReceipt win32MonitorReceipt = DashboardReceipt($"{monitorRunning}\n{monitorRetired}", [], host: "Win32");
+        Assert.DoesNotThrow(() => verify.Invoke(dashboardCase, ["dashboard-timing-monitor", win32MonitorReceipt]));
+
         const string boundedSummary = """
 Run: f9e8d7c6 · mode bounded FIFO inbox
 Workload: 64 rows × 3 price columns · requested aggregate 24/s · 30s · seed 1 · 24 extra burst arrivals
@@ -618,7 +634,16 @@ Frames: frames 3.30s, 14 successful host draws (4.2/s), 0 host draw retries, 0 t
 
         Assert.DoesNotThrow(() => verify.Invoke(dashboardCase,
             ["dashboard-panel-close-owner", DashboardReceipt(CorruptDashboardSeparators(stdout), [],
-                closeRequested: false, userCloseRequested: true)]));
+                closeRequested: false, userCloseRequested: true, host: "Win32")]));
+        Assert.DoesNotThrow(() => verify.Invoke(dashboardCase,
+            ["dashboard-panel-close-owner", DashboardReceipt(stdout, [],
+                closeRequested: true, userCloseRequested: true, host: "Wayland")]));
+        Assert.Throws<TargetInvocationException>(() => verify.Invoke(dashboardCase,
+            ["dashboard-panel-close-owner", DashboardReceipt(stdout, [],
+                closeRequested: false, userCloseRequested: true, host: "Wayland")]));
+        Assert.Throws<TargetInvocationException>(() => verify.Invoke(dashboardCase,
+            ["dashboard-panel-close-owner", DashboardReceipt(stdout, [],
+                closeRequested: true, userCloseRequested: false, host: "Wayland")]));
         Assert.Throws<TargetInvocationException>(() => verify.Invoke(dashboardCase,
             ["dashboard-panel-close-owner", DashboardReceipt(
                 stdout.Replace(CompletedDashboardSummary, string.Empty, StringComparison.Ordinal), [],
@@ -638,10 +663,14 @@ Frames: frames 3.30s, 14 successful host draws (4.2/s), 0 host draw retries, 0 t
     }
 
     private static GubbTestReceipt DashboardReceipt(string standardOutput, IReadOnlyList<GubbTestStep> steps,
-        bool closeRequested = true, bool userCloseRequested = false) =>
+        bool closeRequested = true, bool userCloseRequested = false, string? host = null) =>
         new("passed", "complete", null, "Gubb.LiveDashboard.exe", "D:/LiveDashboard", 42, 0,
             null, steps, closeRequested, false, [], standardOutput, string.Empty)
-        { UserCloseRequested = userCloseRequested };
+        {
+            UserCloseRequested = userCloseRequested,
+            Window = host is null ? null : new GubbTestWindowInfo("dashboard", host == "Win32" ? 1 : 0,
+                host, "Vulkan", "Gubb-drawn", "Live Dashboard", 1, 0, 0, 800, 600, 800, 600, "unavailable")
+        };
 
     private static string CorruptDashboardSeparators(string receipt) => receipt
         .Replace(" · ", " \uFFFD ", StringComparison.Ordinal)

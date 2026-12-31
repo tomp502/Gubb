@@ -78,11 +78,12 @@ internal static class Program
             UiWindow window = context.OpenWindow(UiContent.Automatic(view.Root),
                 new UiWindowOptions($"Live dashboard · {ShortBuildId()}", 960, 600, Frame: UiFrameMode.GubbDrawn)
                 { ShowTimingDiagnostics = showTimingDiagnostics });
+            using var testing = GubbTestHost.ConnectIfRequested(window);
             UiPostHandle posts = window.Posts;
             if (showTimingMonitorControls)
             {
                 UiTimingReadHandle timingReadHandle = window.GetTimingReadHandle();
-                timingMonitor = new TimingMonitorController(timingReadHandle);
+                timingMonitor = new TimingMonitorController(timingReadHandle, testing);
             }
             var priceFlashes = new PriceFlashes(view, posts);
             flashes = priceFlashes;
@@ -234,7 +235,6 @@ internal static class Program
                 }
                 catch { }
             }
-            using var testing = GubbTestHost.ConnectIfRequested(window);
             context.Run();
 
             session?.Join();

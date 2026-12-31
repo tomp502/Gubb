@@ -276,7 +276,7 @@ internal abstract partial class GubbTestSession(TimeSpan actionTimeout, Cancella
                     recordText: false, allowStale: true, allowBlocked: true, allowClosed: true).ConfigureAwait(false);
                 if (observation.Status == "stale")
                 {
-                    OnOwnedWindowRetired(scope);
+                    await OnOwnedWindowRetiredAsync(scope, attempt, deadline).ConfigureAwait(false);
                     return;
                 }
                 if (observation.Status is "blocked" or "closed")
@@ -850,7 +850,8 @@ internal abstract partial class GubbTestSession(TimeSpan actionTimeout, Cancella
 
     protected virtual void OnDialogSuperseded(string token) { }
     protected virtual void OnDialogRetired(string token) { }
-    protected virtual void OnOwnedWindowRetired(TestingOwnedWindowScope scope) { }
+    protected virtual Task OnOwnedWindowRetiredAsync(TestingOwnedWindowScope scope, ActionAttempt attempt,
+        CancellationToken deadline) => Task.CompletedTask;
 
     protected nint OwnerWindowHandle => WindowInfo is { Handle: not 0 } info ? checked((nint)info.Handle) :
         throw new InvalidOperationException("The owner window has not been observed.");
@@ -3497,6 +3498,22 @@ internal abstract partial class GubbTestSession(TimeSpan actionTimeout, Cancella
 
     protected static bool IsLayoutWait(TestingObservation observation) =>
         observation.Status == "not-ready" && observation.LayoutWaitAllowed == true;
+
+    protected async Task<TestingObservation> ReadCompanionAsync(string title, string? windowId,
+        CancellationToken token)
+    {
+        while (true)
+        {
+            TestingObservation observation = await ExchangeAsync(new TestingRequest
+            {
+                Companion = new TestingCompanionRequest(title, windowId)
+            }, token).ConfigureAwait(false);
+            if (observation.Status != "not-ready")
+                return observation;
+
+            await Task.Delay(ObservationInterval, token).ConfigureAwait(false);
+        }
+    }
 
     protected static bool IsInitialLayoutWait(TestingObservation observation, long? anchoredPopupRootIdentity) =>
         observation == new TestingObservation("not-ready", Detail: observation.Detail)

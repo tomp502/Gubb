@@ -16,6 +16,129 @@ internal sealed partial class Win32GubbTestSession(Stream pipe, uint processId, 
     internal nint WindowHandle => (nint)(_initialWindow?.Handle ?? 0);
     protected override bool SupportsOwnedDialogs => true;
 
+    internal async Task<TestingWindow> ActivateMainWindowFromCompanionAsync(string title, CancellationToken token)
+    {
+        TestingWindow? companion = null;
+        await StartActionAsync(new GubbTestStep("return to main window from registered companion", title),
+            async (attempt, deadline) =>
+            {
+                TestingWindow main = await ObserveCompletedMainWindowAsync(attempt, deadline, token)
+                    .ConfigureAwait(false);
+                TestingWindow registeredCompanion = RequireLiveCompanion(
+                    await ReadCompanionAsync(title, null, deadline).ConfigureAwait(false), title, main);
+                companion = registeredCompanion;
+
+                nint mainHandle = checked((nint)main.Handle);
+                nint companionHandle = checked((nint)registeredCompanion.Handle);
+                nint initialForeground = Win32TestDesktop.ReadForegroundForAuthenticatedWindows(mainHandle,
+                    companionHandle, processId);
+                bool mainForeground = initialForeground == mainHandle;
+                bool companionForeground = initialForeground == companionHandle;
+                if (!mainForeground && !companionForeground)
+                    throw new InvalidOperationException($"Foreground HWND 0x{(nuint)initialForeground:X} is neither pinned main HWND 0x{(nuint)mainHandle:X} nor registered companion HWND 0x{(nuint)companionHandle:X}; activation was skipped.");
+
+                string foregroundBeforeActivation = mainForeground ? "main window" : "registered companion";
+                if (!mainForeground)
+                {
+                    RequireFocusedWindow(registeredCompanion, "registered companion");
+
+                    lock (InputGate)
+                    {
+                        VerifyCanSendInput(deadline);
+                        Win32TestDesktop.VerifyForeground(companionHandle, processId);
+                        if (!Win32TestDesktop.TryActivate(mainHandle, processId))
+                            throw new InvalidOperationException("Win32 refused activation of the pinned main window from its registered companion.");
+                    }
+
+                    while (true)
+                    {
+                        nint foreground = Win32TestDesktop.ReadForegroundForAuthenticatedWindows(mainHandle,
+                            companionHandle, processId);
+                        if (foreground == mainHandle) break;
+                        // Windows can temporarily report no foreground HWND while activation changes.
+                        if (foreground != companionHandle && foreground != 0)
+                            throw new InvalidOperationException($"Foreground HWND 0x{(nuint)foreground:X} left pinned main HWND 0x{(nuint)mainHandle:X} and registered companion HWND 0x{(nuint)companionHandle:X} during activation.");
+
+                        await Task.Delay(ObservationInterval, deadline).ConfigureAwait(false);
+                    }
+                }
+
+                TestingWindow focusedMain = await ObserveCompletedMainWindowAsync(attempt, deadline, token)
+                    .ConfigureAwait(false);
+                RequireFocusedWindow(focusedMain, "main window");
+                Win32TestDesktop.VerifyForeground(mainHandle, processId);
+                Update(attempt, step => step with
+                {
+                    Phase = "verify pinned main-window foreground",
+                    Status = "main-window-foreground",
+                    ObservedText = $"initialForeground={foregroundBeforeActivation}; main={main.Id}/{main.Handle:X}; " +
+                        $"companion={registeredCompanion.Id}/{registeredCompanion.Handle:X}; foreground={main.Handle:X}"
+                });
+            }, token).ConfigureAwait(false);
+
+        return companion ?? throw new InvalidOperationException("The registered companion was not pinned before activation.");
+    }
+
+    internal Task ConfirmCompanionRetiredAsync(TestingWindow companion, string title, CancellationToken token) =>
+        StartActionAsync(new GubbTestStep("confirm registered companion retirement", companion.Id), async (attempt, deadline) =>
+        {
+            TestingWindow main = await ObserveCompletedMainWindowAsync(attempt, deadline, token).ConfigureAwait(false);
+            nint mainHandle = checked((nint)main.Handle);
+            Win32TestDesktop.VerifyForeground(mainHandle, processId);
+            Update(attempt, step => step with
+            {
+                Phase = "wait for exact companion retirement after main-window toggle",
+                Status = "main-window-toggle-confirmed",
+                ObservedText = $"registration={companion.Id}; companion={companion.Handle:X}; main={main.Handle:X}"
+            });
+
+            while (true)
+            {
+                TestingObservation observation = await ReadCompanionAsync(title, companion.Id, deadline).ConfigureAwait(false);
+                if (observation.Status == "retired")
+                    break;
+
+                _ = RequireLiveCompanion(observation, title, main, companion);
+                await Task.Delay(ObservationInterval, deadline).ConfigureAwait(false);
+            }
+
+            main = await ObserveCompletedMainWindowAsync(attempt, deadline, token).ConfigureAwait(false);
+            RequireFocusedWindow(main, "main window");
+            Win32TestDesktop.VerifyForeground(mainHandle, processId);
+            Update(attempt, step => step with
+            {
+                Phase = "confirm companion retirement and main-window foreground",
+                Status = "companion-retired",
+                ObservedText = $"registration={companion.Id}; companion={companion.Handle:X}; main={main.Id}/{main.Handle:X}; foreground={main.Handle:X}"
+            });
+        }, token);
+
+    private void RequireFocusedWindow(TestingWindow window, string target)
+    {
+        if (!window.KeyboardFocused || window.InputBlocked)
+            throw new InvalidOperationException($"The {target} did not report unblocked keyboard focus while it was foreground.");
+    }
+
+    private static TestingWindow RequireLiveCompanion(TestingObservation observation, string title, TestingWindow main,
+        TestingWindow? expected = null)
+    {
+        if (observation.Status != "ok" || observation.Window is not { Host: "Win32", Handle: > 0 } companion ||
+            companion.Title != title || string.IsNullOrEmpty(companion.Id))
+            throw new InvalidOperationException($"The registered Win32 companion did not return its exact live window ('{observation.Status}'). {observation.Detail}");
+
+        if (companion.Id == main.Id || companion.Handle == main.Handle)
+            throw new InvalidOperationException("The registered Win32 companion is not separate from the pinned main window.");
+
+        if (expected is not null && (expected.Id != companion.Id || expected.Handle != companion.Handle || expected.Title != companion.Title))
+            throw new InvalidOperationException("The registered Win32 companion changed identity, HWND or title.");
+
+        if (expected is null && (!Guid.TryParseExact(companion.Id, "N", out Guid registrationId) ||
+            registrationId.ToString("N") != companion.Id))
+            throw new InvalidOperationException("The Win32 companion registration is not a canonical GUID.");
+
+        return companion;
+    }
+
     protected override Task<GubbTestWindowGeometry> ReadWindowGeometryCoreAsync(TestingWindow window,
         ActionAttempt attempt, CancellationToken token)
     {

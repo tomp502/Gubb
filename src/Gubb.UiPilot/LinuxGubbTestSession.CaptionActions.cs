@@ -1,3 +1,4 @@
+using Gubb.Controls;
 using Gubb.UiPilot.Protocol;
 
 namespace Gubb.UiPilot;
@@ -366,8 +367,19 @@ internal sealed partial class LinuxGubbTestSession
         {
             Update(attempt, step => step with { Phase = "re-enter the resized Wayland surface" });
             TestingWaylandFrameChrome chrome = RequireCurrentFrame(postReleaseWayland, postReleaseWindow.Id);
+            // A non-modal child can cover the surface centre.
             double reentryX = chrome.SurfaceWidth / 2;
             double reentryY = chrome.SurfaceHeight / 2;
+            LogicalBounds viewport = new(postReleaseWindow.ContentX, postReleaseWindow.ContentY,
+                postReleaseWindow.ContentWidth, postReleaseWindow.ContentHeight);
+            if (initialChrome.PointerX is double pointerX && initialChrome.PointerY is double pointerY)
+            {
+                if (viewport.Contains(pointerX, pointerY))
+                {
+                    reentryX = pointerX;
+                    reentryY = pointerY;
+                }
+            }
             (int reentryInputX, int reentryInputY) = ToSurfaceInput(reentryX, reentryY,
                 postReleaseWayland.Geometry, map);
             (TestingObservation reentered, _) = await MoveAndObserveAsync(reentryInputX, reentryInputY,

@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Text.RegularExpressions;
 using Gubb.UiPilot;
+using Gubb.UiPilot.Protocol;
 
 internal sealed class DashboardPanelCase
 {
@@ -29,6 +30,12 @@ internal sealed class DashboardPanelCase
             return;
         }
 
+        if (caseName == "dashboard-timing-monitor")
+        {
+            await RunTimingMonitorAsync(owner, token);
+            return;
+        }
+
         GubbTestWindow panel = await OpenPanelAsync(owner, token);
 
         switch (caseName)
@@ -54,6 +61,28 @@ internal sealed class DashboardPanelCase
             default:
                 throw new ArgumentOutOfRangeException(nameof(caseName), caseName, "Unknown dashboard panel case.");
         }
+    }
+
+    private static async Task RunTimingMonitorAsync(GubbTestWindow owner, CancellationToken token)
+    {
+        const string companionTitle = "Live dashboard · timing monitor";
+        GubbTestElement toggle = owner.ById("timing-monitor");
+        await toggle.ClickAsync(token);
+        await WaitForQuietPriceChangeAsync(owner.ById("dashboard-first-price"), token);
+        if (owner.Session is LinuxGubbTestSession session)
+        {
+            await session.CloseWaylandCompanionAsync(companionTitle, token);
+            return;
+        }
+        if (owner.Session is Win32GubbTestSession win32)
+        {
+            TestingWindow companion = await win32.ActivateMainWindowFromCompanionAsync(companionTitle, token);
+            await toggle.ClickAsync(token);
+            await win32.ConfirmCompanionRetiredAsync(companion, companionTitle, token);
+            return;
+        }
+
+        await toggle.ClickAsync(token);
     }
 
     private static async Task RunWindowIsolationAsync(GubbTestWindow owner, CancellationToken token)
@@ -182,7 +211,7 @@ internal sealed class DashboardPanelCase
         await RequireSettingsDisabledAsync(panel, token);
 
         await Task.Delay(TimeSpan.FromSeconds(3), token);
-        await panel.ClickOwnerAsync("typing", token);
+        await panel.ClickOwnerAsync(OperatingSystem.IsLinux() ? "typing-label" : "typing", token);
         await owner.CloseAsync(token);
 
     }
@@ -203,7 +232,7 @@ internal sealed class DashboardPanelCase
 
         async Task ObserveRunAsync(CancellationToken captureToken)
         {
-            await panel.ClickOwnerAsync("typing", captureToken);
+            await panel.ClickOwnerAsync(OperatingSystem.IsLinux() ? "typing-label" : "typing", captureToken);
             if (resize)
             {
                 GubbTestWindowGeometry before = await owner.ReadGeometryAsync(captureToken);
@@ -491,14 +520,18 @@ internal sealed class DashboardPanelCase
             throw new InvalidDataException("The Live Dashboard UiPilot process did not finish with a clean shutdown receipt.");
 
         bool ownerCloseCase = caseName == "dashboard-panel-close-owner";
-        if (ownerCloseCase
-                ? receipt.CloseRequested || !receipt.UserCloseRequested
-                : !receipt.CloseRequested || receipt.UserCloseRequested)
+        bool expectedCloseRequested = !ownerCloseCase || receipt.Window?.Host == "Wayland";
+        if (receipt.CloseRequested != expectedCloseRequested || receipt.UserCloseRequested != ownerCloseCase)
             throw new InvalidDataException("The Live Dashboard UiPilot process reported the wrong close route.");
 
         string output = NormaliseDashboardReceiptSeparators(receipt.StandardOutput);
         if (caseName == "dashboard-window-isolation")
             return;
+        if (caseName == "dashboard-timing-monitor")
+        {
+            VerifyTimingMonitorReceipt(receipt, output);
+            return;
+        }
 
         if (_completedPanelReceipt is null)
             throw new InvalidDataException("The Live Dashboard case did not retain its Latest receipt text.");
@@ -536,6 +569,28 @@ internal sealed class DashboardPanelCase
             if (!IsExpectedStaleStart(staleRefusal))
                 throw new InvalidDataException("The stale panel scope did not leave a zero-input refusal in the UiPilot receipt.");
         }
+    }
+
+    private static void VerifyTimingMonitorReceipt(GubbTestReceipt receipt, string output)
+    {
+        const string runningMessage = "Timing monitor running; source thread differs from monitor thread";
+        const string titleCloseMessage = "Timing monitor title close on thread";
+        const string clearedMessage = "Timing monitor title close cleared the requested-open state";
+        const string retiredMessage = "Timing monitor retired on thread";
+        int runningIndex = output.IndexOf(runningMessage, StringComparison.Ordinal);
+        int titleCloseIndex = output.IndexOf(titleCloseMessage, StringComparison.Ordinal);
+        int clearedIndex = output.IndexOf(clearedMessage, StringComparison.Ordinal);
+        int retiredIndex = output.IndexOf(retiredMessage, StringComparison.Ordinal);
+        if (runningIndex < 0 || retiredIndex <= runningIndex)
+            throw new InvalidDataException("The Live Dashboard Timing Monitor did not report running and then retired.");
+        if (receipt.Window?.Host == "Wayland" &&
+            (titleCloseIndex <= runningIndex || titleCloseIndex >= retiredIndex ||
+             clearedIndex <= runningIndex || clearedIndex >= retiredIndex))
+            throw new InvalidDataException("The Live Dashboard Timing Monitor did not report its title close and cleared requested-open state before retirement.");
+
+        if (receipt.StandardError.Contains("Timing monitor", StringComparison.OrdinalIgnoreCase) ||
+            output.Contains("Timing monitor retirement failed", StringComparison.Ordinal))
+            throw new InvalidDataException("The Live Dashboard Timing Monitor reported an error.");
     }
 
     private static async Task RequireStaleScopeAsync(GubbTestWindow stalePanel, CancellationToken token)

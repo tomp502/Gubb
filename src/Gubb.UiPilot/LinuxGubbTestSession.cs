@@ -64,6 +64,101 @@ internal sealed partial class LinuxGubbTestSession(Stream pipe, uint processId, 
     protected override Task<TestingObservation> ExchangeAsync(TestingRequest request, CancellationToken token) =>
         ObservePipeAsync(request, token);
 
+    internal Task CloseWaylandCompanionAsync(string title, CancellationToken token) =>
+        StartActionAsync(new GubbTestStep("close authenticated Wayland companion", title), async (attempt, deadline) =>
+        {
+            TestingObservation registration = await ReadCompanionAsync(title, null, deadline).ConfigureAwait(false);
+
+            TestingWaylandObservation registeredWayland = RequireWaylandCompanion(registration, title);
+            TestingWindow registeredWindow = registration.Window!;
+            string companionId = registeredWindow.Id;
+            uint companionSurfaceId = registeredWayland.SurfaceId;
+            if (companionId == _ownerWindowId || companionId == marker)
+                throw new InvalidOperationException("The Wayland companion did not return a distinct authenticated registration.");
+
+            Update(attempt, step => step with
+            {
+                Phase = "wait for exact Wayland companion keyboard focus",
+                Status = "companion-registered",
+                ObservedText = $"registration={companionId}; surface={companionSurfaceId}; focus pending"
+            });
+
+            TestingObservation before;
+            while (true)
+            {
+                before = await ReadCompanionAsync(title, companionId, deadline).ConfigureAwait(false);
+                TestingWaylandObservation currentWayland = RequireWaylandCompanion(before, title, companionId,
+                    companionSurfaceId);
+                RequireSafeCloseKeyboard(currentWayland.Keyboard);
+                TestingWindow currentWindow = before.Window!;
+                if (currentWindow.KeyboardFocused && !currentWindow.InputBlocked && currentWayland.KeyboardEntered)
+                    break;
+
+                await Task.Delay(ObservationInterval, deadline).ConfigureAwait(false);
+            }
+
+            lock (InputGate)
+            {
+                VerifyCanSendInput(deadline);
+                input.PressCloseShortcut((attempted, inserted) => RecordInsertion(attempt, attempted, inserted));
+            }
+
+            Update(attempt, step => step with
+            {
+                Phase = "GNOME compositor Wayland companion Alt+F4 close request",
+                Status = "companion-close-requested",
+                ObservedText = $"registration={companionId}; surface={companionSurfaceId}"
+            });
+
+            while (true)
+            {
+                TestingObservation retired = await ReadCompanionAsync(title, companionId, deadline)
+                    .ConfigureAwait(false);
+                if (retired.Status == "retired")
+                    break;
+                _ = RequireWaylandCompanion(retired, title, companionId, companionSurfaceId);
+
+                await Task.Delay(ObservationInterval, deadline).ConfigureAwait(false);
+            }
+
+            TestingObservation owner = await WaitForOwnerFocusAsync(null, deadline).ConfigureAwait(false);
+            Update(attempt, step => step with
+            {
+                Phase = "owner focus restored after Wayland companion retirement",
+                Status = "companion-retired-owner-focus-restored",
+                ObservedText = $"registration={companionId}; surface={companionSurfaceId}; " +
+                    $"owner={owner.Window?.Id}; ownerSurface={owner.Wayland?.SurfaceId}; " +
+                    $"keyboardFocused={owner.Window?.KeyboardFocused}; keyboardEntered={owner.Wayland?.KeyboardEntered}"
+            });
+        }, token);
+
+    private static TestingWaylandObservation RequireWaylandCompanion(TestingObservation observation, string title,
+        string? expectedId = null, uint? expectedSurfaceId = null)
+    {
+        if (observation.Status != "ok")
+            throw new InvalidOperationException($"The Wayland companion did not return its exact authenticated registration ('{observation.Status}'). {observation.Detail}");
+
+        if (observation.Window is not { Host: "Wayland", Handle: 0 } window || observation.Wayland is not { } wayland)
+            throw new InvalidOperationException("The Wayland companion omitted its window or surface identity.");
+
+        if (window.Title != title || string.IsNullOrEmpty(window.Id) || wayland.Marker != window.Id ||
+            wayland.RequestedTitle != window.Id || wayland.TitleRevision != 0 || wayland.SurfaceId == 0)
+            throw new InvalidOperationException("The Wayland companion title or authenticated surface identity changed.");
+
+        if ((expectedId is not null && window.Id != expectedId) ||
+            (expectedSurfaceId is uint surfaceId && wayland.SurfaceId != surfaceId))
+            throw new InvalidOperationException("The authenticated Wayland companion identity or surface changed.");
+
+        if (expectedId is null)
+        {
+            if (!Guid.TryParseExact(window.Id, "N", out Guid registrationId) ||
+                registrationId.ToString("N") != window.Id)
+                throw new InvalidOperationException("The Wayland companion registration is not a canonical GUID.");
+        }
+
+        return wayland;
+    }
+
     protected override async Task<GubbTestScreenshot> CaptureScreenshotCoreAsync(
         GubbTestWindowGeometry expectedGeometry, ActionAttempt attempt, CancellationToken token)
     {
@@ -226,6 +321,12 @@ internal sealed partial class LinuxGubbTestSession(Stream pipe, uint processId, 
                 return;
             }
 
+            if (observation.Status == "not-ready" && observation.Window is null && _ownerSurfaceId is not null)
+            {
+                ValidateOwnerSurface(wayland);
+                return;
+            }
+
             if (observation.Window is { } ownerWindow)
             {
                 ValidateOwnerWindow(ownerWindow, wayland);
@@ -281,15 +382,23 @@ internal sealed partial class LinuxGubbTestSession(Stream pipe, uint processId, 
         RestoreOwnerAfterRetirement();
     }
 
-    protected override void OnOwnedWindowRetired(TestingOwnedWindowScope scope)
+    protected override async Task OnOwnedWindowRetiredAsync(TestingOwnedWindowScope scope, ActionAttempt attempt,
+        CancellationToken deadline)
     {
         if (scope.SurfaceId is not > 0 || scope.SurfaceId != _surfaceId || scope.WindowId != _windowId)
-            return;
+            throw new InvalidOperationException("The retired Wayland child no longer matches its pinned window.");
 
         if (scope.OwnerSurfaceId != _ownerSurfaceId || scope.WindowId == _ownerWindowId)
-            return;
+            throw new InvalidOperationException("The retired Wayland child no longer matches its pinned owner.");
 
         RestoreOwnerAfterRetirement();
+        Update(attempt, step => step with
+        {
+            Phase = "wait for owner focus after child retirement",
+            Status = "child-retired",
+            ObservedText = $"ownerSurface={scope.OwnerSurfaceId}; childSurface={scope.SurfaceId}; focus pending"
+        });
+        await WaitForOwnerFocusAsync(attempt, deadline).ConfigureAwait(false);
     }
 
     private void RestoreOwnerAfterRetirement()
@@ -348,16 +457,21 @@ internal sealed partial class LinuxGubbTestSession(Stream pipe, uint processId, 
 
     private void ValidateOwnerWindow(TestingWindow window, TestingWaylandObservation wayland)
     {
-        if (wayland.SurfaceId == 0 || wayland.Marker != marker || wayland.RequestedTitle != marker || wayland.TitleRevision != 0)
-            throw new InvalidOperationException("The owner observation does not belong to the launched Wayland surface.");
+        ValidateOwnerSurface(wayland);
         if (window.Host != "Wayland" || window.Handle != 0)
             throw new InvalidOperationException("The owner observation did not identify a Wayland window.");
-        if (_ownerSurfaceId is uint expectedSurface && expectedSurface != wayland.SurfaceId)
-            throw new InvalidOperationException("The owner observation changed Wayland surface identity.");
         if (_ownerWindowId is { } expectedWindow && expectedWindow != window.Id)
             throw new InvalidOperationException("The owner observation changed window identity.");
         _ownerSurfaceId ??= wayland.SurfaceId;
         _ownerWindowId ??= window.Id;
+    }
+
+    private void ValidateOwnerSurface(TestingWaylandObservation wayland)
+    {
+        if (wayland.SurfaceId == 0 || wayland.Marker != marker || wayland.RequestedTitle != marker || wayland.TitleRevision != 0)
+            throw new InvalidOperationException("The owner observation does not belong to the launched Wayland surface.");
+        if (_ownerSurfaceId is uint expectedSurface && expectedSurface != wayland.SurfaceId)
+            throw new InvalidOperationException("The owner observation changed Wayland surface identity.");
     }
 
     protected override async Task ClickAsync(string? id, string? dialogToken, string? dialogPart, string? dialogLabel,
@@ -795,6 +909,10 @@ internal sealed partial class LinuxGubbTestSession(Stream pipe, uint processId, 
         {
             nearPointer, (32768, 32768), (34816, 32768), (30720, 32768), (32768, 30720), (32768, 34816)
         };
+        // A centred child can cover both the last pointer position and the centre probes.
+        if (attempt.OwnedWindowScope is not null && attempt.OwnedWindowOwnerTarget)
+            acquisitionPoints = [.. acquisitionPoints, (20480, 32768)];
+
         (TestingObservation Observation, TestingWaylandInputReceipt Motion, int X, int Y)? first = null;
         long cursor = wayland.InputSequence;
         foreach (var point in acquisitionPoints)
@@ -1490,7 +1608,7 @@ internal sealed partial class LinuxGubbTestSession(Stream pipe, uint processId, 
         if (IsExactBlockedOwner(before) && CurrentDialogForCleanup is { Role: GubbTestDialogRole.MessageBox } dialog)
         {
             await CloseBlockingMessageBoxForCleanupAsync(dialog, token).ConfigureAwait(false);
-            before = await ObserveOwnerReadyForCleanupAsync(token).ConfigureAwait(false);
+            before = await WaitForOwnerFocusAsync(null, token).ConfigureAwait(false);
         }
         if (before is not { Status: "ok", Window: { KeyboardFocused: true, InputBlocked: false }, Wayland: { KeyboardEntered: true } wayland })
             throw new InvalidOperationException("Fresh authenticated keyboard focus was unavailable; the compositor close shortcut was not sent.");
@@ -1536,7 +1654,16 @@ internal sealed partial class LinuxGubbTestSession(Stream pipe, uint processId, 
 
     private async Task<TestingObservation> ObserveCloseReadyAsync(ActionAttempt? attempt, CancellationToken token)
     {
-        TestingObservation observation = await ObserveCloseStateAsync(attempt, token).ConfigureAwait(false);
+        TestingObservation observation;
+        while (true)
+        {
+            observation = await ObserveCloseStateAsync(attempt, token).ConfigureAwait(false);
+            if (!IsLayoutWait(observation))
+                break;
+
+            await Task.Delay(ObservationInterval, token).ConfigureAwait(false);
+        }
+
         if (observation is not { Status: "ok", Window: { KeyboardFocused: true, InputBlocked: false },
                 Wayland: { KeyboardEntered: true, Keyboard: { } keyboard } })
             throw new InvalidOperationException("Fresh authenticated Wayland keyboard state was unavailable; no close shortcut was sent.");
@@ -1557,8 +1684,11 @@ internal sealed partial class LinuxGubbTestSession(Stream pipe, uint processId, 
             throw new InvalidOperationException("The active Wayland keymap does not admit a plain physical Alt+F4 close; no close shortcut was sent.");
     }
 
-    private async Task<TestingObservation> ObserveOwnerReadyForCleanupAsync(CancellationToken token)
+    private async Task<TestingObservation> WaitForOwnerFocusAsync(ActionAttempt? attempt,
+        CancellationToken token)
     {
+        long started = attempt is null ? 0 : Stopwatch.GetTimestamp();
+        bool? firstObservedFocus = null;
         while (true)
         {
             TestingObservation observation = await ObserveCloseStateAsync(null, token, allowBlocked: true).ConfigureAwait(false);
@@ -1569,15 +1699,29 @@ internal sealed partial class LinuxGubbTestSession(Stream pipe, uint processId, 
             }
 
             if (observation is not { Status: "ok", Window: { } window, Wayland: { } wayland })
-                throw new InvalidOperationException("The authenticated Wayland owner changed during Linux cleanup.");
+                throw new InvalidOperationException("The authenticated Wayland owner changed while waiting for keyboard focus.");
             if (window.Id != _ownerWindowId || wayland.SurfaceId != _ownerSurfaceId ||
                 wayland.Marker != marker || wayland.RequestedTitle != marker || wayland.TitleRevision != 0)
-                throw new InvalidOperationException("The authenticated Wayland owner changed during Linux cleanup.");
+                throw new InvalidOperationException("The authenticated Wayland owner changed while waiting for keyboard focus.");
 
-            if (window.KeyboardFocused && !window.InputBlocked && wayland.KeyboardEntered)
+            bool focused = window.KeyboardFocused && wayland.KeyboardEntered;
+            bool ready = focused && !window.InputBlocked;
+            if (attempt is not null)
             {
-                return observation;
+                firstObservedFocus ??= focused;
+                double elapsedMilliseconds = Stopwatch.GetElapsedTime(started).TotalMilliseconds;
+                Update(attempt, step => step with
+                {
+                    Status = ready ? "owner-focus-restored" : "owner-focus-pending",
+                    ObservedText =
+                        $"ownerSurface={wayland.SurfaceId}; firstObservedFocus={firstObservedFocus}; " +
+                        $"keyboardFocused={window.KeyboardFocused}; keyboardEntered={wayland.KeyboardEntered}; " +
+                        $"inputBlocked={window.InputBlocked}; elapsedMs={elapsedMilliseconds:F0}"
+                });
             }
+
+            if (ready)
+                return observation;
 
             await Task.Delay(ObservationInterval, token).ConfigureAwait(false);
         }
@@ -1623,10 +1767,7 @@ internal sealed partial class LinuxGubbTestSession(Stream pipe, uint processId, 
         bool allowOwnerHandoff = false)
     {
         bool allowOwnedWindowHandoff = attempt.OwnedWindowHandoffRootId is not null;
-        bool allowOwnedWindowFocusTransfer = attempt.OwnedWindowScope is not null &&
-            !attempt.OwnedWindowOwnerTarget &&
-            kind == "pointer-button" && !before.KeyboardEntered;
-        bool allowOwnerFocusTransfer = attempt.OwnedWindowOwnerTarget && attempt.OwnedWindowScope is not null &&
+        bool allowScopedFocusTransfer = attempt.OwnedWindowScope is not null &&
             kind == "pointer-button" && !before.KeyboardEntered;
         if (x is not null && evidence.TargetMotion is null)
             throw new InvalidOperationException("The click has no authenticated pointer-motion receipt to bind its button pair.");
@@ -1637,6 +1778,7 @@ internal sealed partial class LinuxGubbTestSession(Stream pipe, uint processId, 
         GubbTestWaylandInput receiptEvidence = evidence with { AfterSequence = receiptAfterSequence };
         var events = new List<GubbTestWaylandEvent>(2);
         bool ownerKeyboardLeft = false;
+        bool targetKeyboardEntered = false;
         while (true)
         {
             bool waitingForAdmittedPointerPair = kind == "pointer-button" && allowBlockedAtAdmission &&
@@ -1652,8 +1794,16 @@ internal sealed partial class LinuxGubbTestSession(Stream pipe, uint processId, 
                 .ConfigureAwait(false);
             TestingWaylandInputReceipt[] batch;
             if (observed.Wayland?.Input is { Status: "ok" })
+            {
                 batch = ReadBatch(observed, cursor, kind == "pointer-button" ? before.Geometry : null,
-                    validateGeometry: kind == "pointer-button" && !allowOwnerHandoff);
+                    validateGeometry: kind == "pointer-button" && !allowOwnerHandoff &&
+                        !allowScopedFocusTransfer && !allowOwnedWindowHandoff);
+                if ((allowScopedFocusTransfer || allowOwnedWindowHandoff) &&
+                    (observed.Wayland is not { } ownerWayland ||
+                     !HasSameGeometryAfterConfigureAdvance(before.Geometry, ownerWayland.Geometry) ||
+                     batch.Any(receipt => !HasSameGeometryAfterConfigureAdvance(before.Geometry, receipt.Geometry))))
+                    throw new InvalidOperationException("The authenticated Wayland owner geometry changed during input delivery confirmation.");
+            }
             else if (observed.Wayland?.Input is { } inputBatch)
                 throw new InvalidOperationException($"Wayland input receipts returned '{inputBatch.Status}' during delivery confirmation.");
             else if (observed.Status == "not-ready")
@@ -1683,7 +1833,6 @@ internal sealed partial class LinuxGubbTestSession(Stream pipe, uint processId, 
             VerifySameSurfaceIdentity(before);
             bool pointerLeft = false;
             bool keyboardFocusChanged = false;
-            bool childKeyboardEntered = false;
             foreach (TestingWaylandInputReceipt receipt in batch)
             {
                 if (receipt.Kind == "pointer-leave")
@@ -1702,17 +1851,14 @@ internal sealed partial class LinuxGubbTestSession(Stream pipe, uint processId, 
                     cursor = receipt.Sequence;
                     continue;
                 }
-                if (receipt.Kind == "keyboard-enter" && allowOwnedWindowFocusTransfer &&
-                    events.Count == expectedEvents.Count)
+                if (receipt.Kind == "keyboard-leave" && allowScopedFocusTransfer && attempt.OwnedWindowOwnerTarget)
+                    throw new InvalidOperationException("The authenticated Wayland owner lost keyboard focus during input delivery confirmation.");
+                if (receipt.Kind == "keyboard-enter" && allowScopedFocusTransfer)
                 {
-                    childKeyboardEntered = true;
-                    cursor = receipt.Sequence;
-                    continue;
-                }
-                if (receipt.Kind == "keyboard-enter" && allowOwnerFocusTransfer &&
-                    events.Count == expectedEvents.Count)
-                {
-                    childKeyboardEntered = true;
+                    if (targetKeyboardEntered)
+                        throw new InvalidOperationException("The authenticated Wayland focus target received duplicate keyboard-enter receipts during input delivery confirmation.");
+
+                    targetKeyboardEntered = true;
                     cursor = receipt.Sequence;
                     continue;
                 }
@@ -1725,7 +1871,7 @@ internal sealed partial class LinuxGubbTestSession(Stream pipe, uint processId, 
                 if (receipt.Kind != kind || receipt.Serial is null || receipt.Time is null ||
                     events.Count == expectedEvents.Count || receipt.Down != expectedEvents[events.Count].Down ||
                     receipt.Code != expectedEvents[events.Count].Code ||
-                    kind == "pointer-button" && receipt.Geometry != before.Geometry ||
+                    kind == "pointer-button" && !allowScopedFocusTransfer && receipt.Geometry != before.Geometry ||
                     x is not null && (receipt.ContentX != evidence.TargetMotion?.ContentX ||
                         receipt.ContentY != evidence.TargetMotion?.ContentY || receipt.FixedX != evidence.TargetMotion?.FixedX ||
                         receipt.FixedY != evidence.TargetMotion?.FixedY))
@@ -1738,24 +1884,44 @@ internal sealed partial class LinuxGubbTestSession(Stream pipe, uint processId, 
                 GubbTestWaylandEvent[] retainedEvents = cumulativeEvents?.ToArray() ?? events.ToArray();
                 Update(attempt, step => step with { WaylandInput = receiptEvidence with { Events = retainedEvents } });
             }
-            if (allowOwnedWindowFocusTransfer && childKeyboardEntered && events.Count == expectedEvents.Count)
+            if (allowScopedFocusTransfer && targetKeyboardEntered && events.Count == expectedEvents.Count)
             {
-                await ConfirmScopedOwnedWindowFocusAsync(attempt, cursor, receiptEvidence, cumulativeEvents, token)
+                GubbTestWaylandEvent[] completedEvents = cumulativeEvents?.ToArray() ?? events.ToArray();
+                await ConfirmScopedFocusTransferAsync(before, attempt, cursor,
+                    receiptEvidence with { Events = completedEvents }, cumulativeEvents, token)
                     .ConfigureAwait(false);
                 return;
             }
-            if (allowOwnerFocusTransfer && childKeyboardEntered && events.Count == expectedEvents.Count)
+            if (allowOwnedWindowHandoff && events.Count == expectedEvents.Count)
             {
-                await ConfirmOwnerFocusWithOwnedWindowAsync(attempt, cursor, receiptEvidence, cumulativeEvents, token)
-                    .ConfigureAwait(false);
-                return;
-            }
-            if (allowOwnedWindowHandoff && ownerKeyboardLeft && events.Count == expectedEvents.Count)
-            {
+                bool ownerIsAvailable = observed.Status == "ok"
+                    ? observed.Window is { InputBlocked: false }
+                    : observed.Status == "not-ready" && observed.Window?.InputBlocked != true;
+                if (!ownerIsAvailable)
+                    throw new InvalidOperationException("The authenticated Wayland owner changed during owned-window handoff.");
+
+                if (observed.Status != "ok" || !ownerKeyboardLeft)
+                {
+                    await Task.Delay(ObservationInterval, token).ConfigureAwait(false);
+                    continue;
+                }
+
                 string rootId = attempt.OwnedWindowHandoffRootId!;
-                await ConfirmOwnedWindowHandoffAsync(rootId, receiptEvidence, cumulativeEvents, attempt, token)
+                GubbTestWaylandInput retainedEvidence = receiptEvidence with
+                {
+                    Events = cumulativeEvents?.ToArray() ?? events.ToArray()
+                };
+                await ConfirmOwnedWindowHandoffAsync(rootId, retainedEvidence, attempt, token)
                     .ConfigureAwait(false);
                 return;
+            }
+            if (allowScopedFocusTransfer)
+            {
+                if (!IsScopedFocusTransferPending(observed, before, attempt))
+                    throw new InvalidOperationException("The authenticated Wayland focus target or pointer changed while awaiting its focus and button receipts.");
+
+                await Task.Delay(ObservationInterval, token).ConfigureAwait(false);
+                continue;
             }
             if (observed.Status == "blocked" && waitingForAdmittedPopupKey && events.Count < expectedEvents.Count)
             {
@@ -1908,6 +2074,26 @@ internal sealed partial class LinuxGubbTestSession(Stream pipe, uint processId, 
         }
     }
 
+    private bool IsScopedFocusTransferPending(TestingObservation observed, TestingWaylandObservation before,
+        ActionAttempt attempt)
+    {
+        if (observed.Status is not ("ok" or "not-ready") || attempt.OwnedWindowScope is not { } scope ||
+            scope.OwnerSurfaceId is not uint ownerSurfaceId || ownerSurfaceId != _ownerSurfaceId ||
+            scope.SurfaceId is not uint childSurfaceId || childSurfaceId == ownerSurfaceId)
+            return false;
+
+        if (observed is not
+            {
+                Window: { Host: "Wayland", Handle: 0, InputBlocked: false } target,
+                Wayland: { PointerEntered: true } wayland
+            })
+            return false;
+
+        string? expectedWindowId = attempt.OwnedWindowOwnerTarget ? _ownerWindowId : scope.WindowId;
+        return target.Id == expectedWindowId && wayland.SurfaceId == before.SurfaceId &&
+            HasSameGeometryAfterConfigureAdvance(before.Geometry, wayland.Geometry);
+    }
+
     private async Task ConfirmOwnerHandoffAsync(TestingWaylandObservation before, long cursor,
         GubbTestWaylandInput evidence, List<GubbTestWaylandEvent>? cumulativeEvents,
         ActionAttempt attempt, CancellationToken token)
@@ -1952,7 +2138,7 @@ internal sealed partial class LinuxGubbTestSession(Stream pipe, uint processId, 
     }
 
     private async Task ConfirmOwnedWindowHandoffAsync(string rootId, GubbTestWaylandInput evidence,
-        List<GubbTestWaylandEvent>? cumulativeEvents, ActionAttempt attempt, CancellationToken token)
+        ActionAttempt attempt, CancellationToken token)
     {
         while (true)
         {
@@ -1984,20 +2170,22 @@ internal sealed partial class LinuxGubbTestSession(Stream pipe, uint processId, 
             }
 
             attempt.OwnedWindowHandoffScope = scope;
-            GubbTestWaylandEvent[] retained = cumulativeEvents?.ToArray() ?? evidence.Events.ToArray();
             Update(attempt, step => step with
             {
-                WaylandInput = evidence with { Status = "confirmed", Events = retained }
+                WaylandInput = evidence with { Status = "confirmed" }
             });
             return;
         }
     }
 
-    private async Task ConfirmScopedOwnedWindowFocusAsync(ActionAttempt attempt, long cursor,
+    private async Task ConfirmScopedFocusTransferAsync(TestingWaylandObservation before, ActionAttempt attempt,
+        long cursor,
         GubbTestWaylandInput evidence, List<GubbTestWaylandEvent>? cumulativeEvents, CancellationToken token)
     {
         if (attempt.OwnedWindowScope is not { } expectedScope)
-            throw new InvalidOperationException("The Wayland child focus transfer has no pinned owned-window scope.");
+            throw new InvalidOperationException("The Wayland focus transfer has no pinned owned-window scope.");
+        bool ownerTarget = attempt.OwnedWindowOwnerTarget;
+        string? expectedWindowId = ownerTarget ? _ownerWindowId : expectedScope.WindowId;
 
         while (true)
         {
@@ -2010,69 +2198,25 @@ internal sealed partial class LinuxGubbTestSession(Stream pipe, uint processId, 
             }
 
             if (current.Wayland?.Input is not { Status: "ok" })
-                throw new InvalidOperationException("The scoped Wayland child stopped returning input receipts after pointer activation.");
+                throw new InvalidOperationException("The scoped Wayland focus target stopped returning input receipts after pointer activation.");
 
             if (ReadBatch(current, cursor).Length != 0)
-                throw new InvalidOperationException("Wayland input changed after the owned child received keyboard focus.");
+                throw new InvalidOperationException("Wayland input changed after the scoped focus target received keyboard focus.");
+
+            VerifySameSurfaceIdentity(before);
 
             if (current is not
                 {
                     Status: "ok",
-                    Window: { Host: "Wayland", Handle: 0, InputBlocked: false } child,
-                    Wayland: { SurfaceId: > 0 } wayland,
+                    Window: { Host: "Wayland", Handle: 0, InputBlocked: false } target,
+                    Wayland: { SurfaceId: > 0, PointerEntered: true } targetWayland,
                     OwnedWindow: { } scope
-                } || scope != expectedScope || child.Id != expectedScope.WindowId ||
-                wayland.SurfaceId != expectedScope.SurfaceId || expectedScope.OwnerSurfaceId != _ownerSurfaceId)
-                throw new InvalidOperationException("The exact scoped Wayland child did not retain keyboard focus after pointer activation.");
+                } || scope != expectedScope || target.Id != expectedWindowId ||
+                targetWayland.SurfaceId != before.SurfaceId || expectedScope.OwnerSurfaceId != _ownerSurfaceId ||
+                !HasSameGeometryAfterConfigureAdvance(before.Geometry, targetWayland.Geometry))
+                throw new InvalidOperationException("The exact scoped Wayland focus target did not retain its authenticated window and surface after pointer activation.");
 
-            if (!child.KeyboardFocused || !wayland.KeyboardEntered)
-            {
-                await Task.Delay(ObservationInterval, token).ConfigureAwait(false);
-                continue;
-            }
-
-            GubbTestWaylandEvent[] retained = cumulativeEvents?.ToArray() ?? evidence.Events.ToArray();
-            Update(attempt, step => step with
-            {
-                WaylandInput = evidence with { Status = "confirmed", Events = retained }
-            });
-            return;
-        }
-    }
-
-    private async Task ConfirmOwnerFocusWithOwnedWindowAsync(ActionAttempt attempt, long cursor,
-        GubbTestWaylandInput evidence, List<GubbTestWaylandEvent>? cumulativeEvents, CancellationToken token)
-    {
-        if (attempt.OwnedWindowScope is not { } expectedScope || !attempt.OwnedWindowOwnerTarget)
-            throw new InvalidOperationException("The owner focus transfer has no authenticated nonmodal child counterpart.");
-
-        while (true)
-        {
-            TestingObservation current = await ObserveAsync(new TestingRequest { AfterInputSequence = cursor },
-                attempt, token, recordText: false).ConfigureAwait(false);
-            if (current.Status == "not-ready")
-            {
-                await Task.Delay(ObservationInterval, token).ConfigureAwait(false);
-                continue;
-            }
-
-            if (current.Wayland?.Input is not { Status: "ok" })
-                throw new InvalidOperationException("The authenticated Wayland owner stopped returning input receipts after pointer activation.");
-
-            if (ReadBatch(current, cursor).Length != 0)
-                throw new InvalidOperationException("Wayland input changed after the owner received keyboard focus.");
-
-            if (current is not
-                {
-                    Status: "ok",
-                    Window: { Host: "Wayland", Handle: 0, InputBlocked: false } owner,
-                    Wayland: { SurfaceId: > 0 } wayland,
-                    OwnedWindow: { } scope
-                } || scope != expectedScope || owner.Id != _ownerWindowId ||
-                wayland.SurfaceId != expectedScope.OwnerSurfaceId)
-                throw new InvalidOperationException("The authenticated Wayland owner did not retain keyboard focus beside its exact nonmodal child.");
-
-            if (!owner.KeyboardFocused || !wayland.KeyboardEntered)
+            if (!target.KeyboardFocused || !targetWayland.KeyboardEntered)
             {
                 await Task.Delay(ObservationInterval, token).ConfigureAwait(false);
                 continue;

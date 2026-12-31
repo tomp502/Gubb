@@ -360,6 +360,21 @@ public static partial class GubbTestHost
         return window.ConnectTestingHost(pipeName, new TestingHello(TestingProtocol.Version, session, secret));
     }
 
+    /// <summary>Registers an independently opened window with an authenticated test connection.</summary>
+    /// <param name="connection">The connection returned by <see cref="ConnectIfRequested(UiWindow)"/>.</param>
+    /// <param name="companion">An independent top-level window. Call this method on that window's UI thread.</param>
+    /// <remarks>
+    /// A Win32 or Wayland test connection can observe one companion at a time. Closing it releases the registration.
+    /// Wayland registration sets the native title to a test marker and leaves the application's title unchanged.
+    /// A null connection or a connection to another platform leaves the window unchanged.
+    /// </remarks>
+    public static void RegisterCompanionForTesting(IDisposable? connection, UiWindow companion)
+    {
+        ArgumentNullException.ThrowIfNull(companion);
+        if (connection is Connection activeConnection)
+            activeConnection.RegisterCompanion(companion);
+    }
+
     internal static TestingObservation? ValidateRequestFields(TestingRequest request)
     {
         if (request.ControlInspectionProtocol is not null || request.ControlInspectionRegionKey is not null)
@@ -1180,6 +1195,15 @@ public static partial class GubbTestHost
             long OwnerRevision, long Handle, uint? SurfaceId = null, TestingObservation? LastObservation = null,
             TestingWaylandInputReceipt[]? InputReceipts = null);
 
+        private sealed class CompanionRegistration(UiWindow companion, string windowId, string title)
+        {
+            internal UiWindow Window { get; } = companion;
+            internal UiPostHandle Posts { get; } = companion.Posts;
+            internal string WindowId { get; } = windowId;
+            internal string Title { get; } = title;
+            internal TaskCompletionSource Closed { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        }
+
         private readonly string _windowId = Guid.NewGuid().ToString("N");
         private readonly object _gate = new();
         private readonly CancellationTokenSource _lifetime = new();
@@ -1191,6 +1215,9 @@ public static partial class GubbTestHost
         private TestingToolTipAppearance? _toolTipAppearance;
         private string? _toolTipDiagnostic;
         private string? _linuxSurfaceMarker;
+        private UiNativeTargetKind? _companionHostKind;
+        private CompanionRegistration? _companion;
+        private TestingCompanionRequest? _retiredCompanion;
         private UiFrameCapture? _performanceCapture;
         private volatile PerformanceCaptureOwner _performanceCaptureOwner;
 
@@ -1208,6 +1235,10 @@ public static partial class GubbTestHost
             try
             {
                 _linuxSurfaceMarker = wayland is not null || x11 is not null ? marker : null;
+                UiNativeTargetKind? hostKind = window.TestingNativeTarget?.Kind;
+                _companionHostKind = hostKind is UiNativeTargetKind.Win32 or UiNativeTargetKind.Wayland
+                    ? hostKind
+                    : null;
                 if (marker is not null)
                 {
                     if (wayland is not null) wayland.StartTestingObservation(marker, token);
@@ -1226,6 +1257,47 @@ public static partial class GubbTestHost
         public void Dispose()
         {
             _ = StopAsync();
+        }
+
+        internal void RegisterCompanion(UiWindow companion)
+        {
+            ArgumentNullException.ThrowIfNull(companion);
+            if (_companionHostKind is not { } hostKind) return;
+
+            lock (_gate)
+            {
+                if (_lifetime.IsCancellationRequested) return;
+                if (_companion is not null)
+                    throw new InvalidOperationException("A companion window is already registered.");
+                if (ReferenceEquals(companion, window) || companion.Owner is not null)
+                    throw new InvalidOperationException("A companion must be an independently opened top-level window.");
+                string windowId = Guid.NewGuid().ToString("N");
+                if (!companion.StartTestingCompanionObservation(windowId, _lifetime.Token, hostKind))
+                    throw new InvalidOperationException("The companion must be open on its owner thread and not already observed.");
+
+                var registration = new CompanionRegistration(companion, windowId, companion.TestingWindowTitle);
+                void ClosedHandler(object? sender, EventArgs args)
+                {
+                    companion.Closed -= ClosedHandler;
+                    RetireCompanion(registration);
+                }
+                _companion = registration;
+                companion.Closed += ClosedHandler;
+            }
+        }
+
+        private void RetireCompanion(CompanionRegistration registration)
+        {
+            lock (_gate)
+            {
+                if (ReferenceEquals(_companion, registration))
+                {
+                    _companion = null;
+                    _retiredCompanion = new TestingCompanionRequest(registration.Title,
+                        registration.WindowId);
+                }
+            }
+            registration.Closed.TrySetResult();
         }
 
         internal void EnableToolTipTesting(Control target)
@@ -1329,6 +1401,13 @@ public static partial class GubbTestHost
                 while (!token.IsCancellationRequested)
                 {
                     TestingRequest request = await TestingProtocol.ReadAsync<TestingRequest>(pipe, token).ConfigureAwait(false);
+                    if (request.Companion is not null)
+                    {
+                        TestingObservation companionObservation = await ObserveCompanionAsync(request, token)
+                            .ConfigureAwait(false);
+                        await TestingProtocol.WriteAsync(pipe, companionObservation, token).ConfigureAwait(false);
+                        continue;
+                    }
                     if (request.ComboBoxEditorProtocol is not null || request.ComboBoxEditorOwnerId is not null ||
                         request.ControlInspectionProtocol is not null || request.ControlInspectionRegionKey is not null)
                     {
@@ -1523,6 +1602,109 @@ public static partial class GubbTestHost
                     Detail: $"The surface screenshot failed ({error.GetType().Name})."), null));
             }
         }
+
+        private async Task<TestingObservation> ObserveCompanionAsync(TestingRequest request,
+            CancellationToken token)
+        {
+            TestingCompanionRequest companionRequest = request.Companion!;
+            if ((request with { Companion = null }) != new TestingRequest())
+                return new TestingObservation("invalid", Detail: "Companion observation accepts no other request fields.");
+            if (_companionHostKind is null)
+                return new TestingObservation("unsupported", Detail: "Companion observation requires an authenticated Win32 or Wayland owner.");
+
+            CompanionRegistration? registration;
+            TestingCompanionRequest? retiredCompanion;
+            lock (_gate)
+            {
+                registration = _companion;
+                retiredCompanion = _retiredCompanion;
+            }
+
+            if (registration is null)
+            {
+                if (retiredCompanion is null)
+                    return new TestingObservation("not-ready", Detail: "The companion has not registered yet.");
+
+                return CompanionRetirementReply(retiredCompanion, companionRequest);
+            }
+
+            if (!MatchesCompanion(registration, companionRequest))
+                return new TestingObservation("stale", Detail: "The requested companion title or window identity changed.");
+            if (registration.Closed.Task.IsCompleted)
+                return CompanionRetirementReply(new TestingCompanionRequest(registration.Title,
+                    registration.WindowId), companionRequest);
+
+            var reply = new TaskCompletionSource<TestingObservation>(TaskCreationOptions.RunContinuationsAsynchronously);
+            bool posted = registration.Posts.TryPost(() =>
+            {
+                if (token.IsCancellationRequested)
+                {
+                    reply.TrySetCanceled(token);
+                    return;
+                }
+
+                try
+                {
+                    TestingRequest observationRequest = _companionHostKind == UiNativeTargetKind.Wayland
+                        ? new TestingRequest { WaylandKeyboardProtocol = TestingProtocol.WaylandKeyboardProtocolName }
+                        : new TestingRequest();
+                    reply.TrySetResult(registration.Window.ObserveForTesting(registration.WindowId,
+                        observationRequest, token));
+                }
+                catch (Exception error)
+                {
+                    reply.TrySetResult(new TestingObservation("error",
+                        Detail: $"The companion could not be observed ({error.GetType().Name})."));
+                }
+            });
+
+            if (!posted)
+            {
+                return registration.Closed.Task.IsCompleted
+                    ? CompanionRetirementReply(new TestingCompanionRequest(registration.Title,
+                        registration.WindowId), companionRequest)
+                    : new TestingObservation("not-ready", Detail: "The companion is not accepting observations.");
+            }
+
+            Task completed;
+            try
+            {
+                completed = await Task.WhenAny(reply.Task, registration.Closed.Task)
+                    .WaitAsync(TimeSpan.FromSeconds(3), token).ConfigureAwait(false);
+            }
+            catch (TimeoutException)
+            {
+                return new TestingObservation("not-ready", Detail: "The companion observation did not complete.");
+            }
+            if (completed == registration.Closed.Task)
+                return CompanionRetirementReply(new TestingCompanionRequest(registration.Title,
+                    registration.WindowId), companionRequest);
+
+            TestingObservation result = await reply.Task.ConfigureAwait(false);
+            lock (_gate)
+            {
+                if (!ReferenceEquals(_companion, registration))
+                {
+                    TestingCompanionRequest? retired = _retiredCompanion;
+                    return retired is null
+                        ? new TestingObservation("stale", Detail: "The registered companion changed during observation.")
+                        : CompanionRetirementReply(retired, companionRequest);
+                }
+            }
+            return result.Status == "closed"
+                ? new TestingObservation("not-ready", Detail: "The companion is closing.")
+                : result;
+        }
+
+        private static bool MatchesCompanion(CompanionRegistration registration,
+            TestingCompanionRequest request) => request.Title == registration.Title &&
+            (request.WindowId is null || request.WindowId == registration.WindowId);
+
+        private static TestingObservation CompanionRetirementReply(TestingCompanionRequest retired,
+            TestingCompanionRequest request) => request.WindowId == retired.WindowId &&
+                request.Title == retired.Title
+            ? new TestingObservation("retired")
+            : new TestingObservation("stale", Detail: "The requested companion identity does not match the retired window.");
 
         private async Task<TestingObservation> ObserveAsync(TestingRequest request, CancellationToken token)
         {

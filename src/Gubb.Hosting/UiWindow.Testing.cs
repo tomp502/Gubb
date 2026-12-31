@@ -79,6 +79,25 @@ public sealed partial class UiWindow
     internal string TestingWindowTitle => _title;
     internal UiNativeTarget? TestingNativeTarget => _native?.Target;
     internal uint? TestingWaylandSurfaceId => (_native as IUiTestingWaylandWindow)?.TestingSurfaceId;
+    internal bool StartTestingCompanionObservation(string marker, CancellationToken token,
+        UiNativeTargetKind expectedHostKind)
+    {
+        VerifyOwnerThread();
+        if (_state != UiWindowState.Open || _native?.Target.Kind != expectedHostKind)
+            return false;
+
+        if (expectedHostKind == UiNativeTargetKind.Wayland)
+        {
+            if (_native is not IUiTestingWaylandWindow wayland || TestingWaylandSurfaceId is not null)
+                return false;
+
+            wayland.StartTestingObservation(marker, token);
+            return true;
+        }
+
+        return expectedHostKind == UiNativeTargetKind.Win32;
+    }
+
     internal TestingX11Observation? ReadCurrentTestingX11(TestingRequest request) =>
         (_native as IUiTestingX11Window)?.ObserveTestingX11(request.AfterInputSequence,
             request.X11KeyboardProtocol == TestingProtocol.X11KeyboardProtocolName);

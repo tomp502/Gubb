@@ -115,6 +115,10 @@ internal sealed record TestingHello(int Version, string Session, string Secret);
 
 internal sealed record TestingRequest(string? Id = null, double? X = null, double? Y = null)
 {
+    [JsonPropertyName("WaylandCompanion")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public TestingCompanionRequest? Companion { get; init; }
+
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public TestingOwnedWindowRequest? OwnedWindow { get; init; }
 
@@ -304,6 +308,8 @@ internal sealed record TestingRequest(string? Id = null, double? X = null, doubl
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public int? Win32CaptionButton { get; init; }
 }
+
+internal sealed record TestingCompanionRequest(string Title, string? WindowId = null);
 
 internal sealed record TestingOwnedWindowRequest(string Operation, string? RootId = null,
     long? RootIdentity = null, long? RootAttachment = null, string? WindowId = null,

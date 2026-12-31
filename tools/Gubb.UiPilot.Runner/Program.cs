@@ -24,6 +24,7 @@ string[] linuxCaseNames =
     "search-field-actions", "search-field-tag-retirement", "contacts-appearance", "preferences-sections", "workbench",
     "popup-controls-x11", "component-rating-navigation", "collections-keyboard", "file-browser-layout", "technical-table",
     "paint-actions", "live-dashboard-actions", "dashboard-panel", "dashboard-panel-close-owner",
+    "dashboard-timing-monitor",
     "dashboard-panel-bounded-inbox-flashes-off", "dashboard-panel-bounded-inbox-flashes-on",
     "dashboard-panel-bounded-inbox-motion-flashes-on", "dashboard-window-isolation", "held-key-controls", "image-fit",
     "junction-actions", "menu-opening-resolver"
@@ -60,6 +61,7 @@ bool isLinuxX11Case = caseName is "window-input" or "menu-focus" or "menu-keys-x
     "combo-box-x11" or "prompt-input-x11" or "text-editor-keyboard" or
     "popup-controls-x11" or "component-rating-navigation" or "collections-keyboard";
 bool isDashboardPanelJourney = caseName is "dashboard-panel" or "dashboard-panel-close-owner" or
+    "dashboard-timing-monitor" or
     "dashboard-panel-bounded-inbox-flashes-off" or "dashboard-panel-bounded-inbox-flashes-on" or
     "dashboard-panel-bounded-inbox-motion-flashes-on" or "dashboard-window-isolation";
 bool heldKey = runnerArguments.Contains("--held-key", StringComparer.Ordinal);
@@ -167,6 +169,7 @@ var cases = new Dictionary<string, Func<GubbTestApp, CancellationToken, Task>>(S
     ["live-dashboard-actions"] = SampleActionsCase.RunLiveDashboardAsync,
     ["dashboard-panel"] = (app, token) => dashboardPanelCase.RunAsync(app, caseName, performanceOptions, token),
     ["dashboard-panel-close-owner"] = (app, token) => dashboardPanelCase.RunAsync(app, caseName, performanceOptions, token),
+    ["dashboard-timing-monitor"] = (app, token) => dashboardPanelCase.RunAsync(app, caseName, performanceOptions, token),
     ["dashboard-panel-bounded-inbox-flashes-off"] = (app, token) => dashboardPanelCase.RunAsync(app, caseName, performanceOptions, token),
     ["dashboard-panel-bounded-inbox-flashes-on"] = (app, token) => dashboardPanelCase.RunAsync(app, caseName, performanceOptions, token),
     ["dashboard-panel-bounded-inbox-motion-flashes-on"] = (app, token) => dashboardPanelCase.RunAsync(app, caseName, performanceOptions, token),
@@ -1307,7 +1310,7 @@ if (performanceOptions is not null)
 {
     if (!sharedTestCaseRun || caseName is "counter-inspect" or "calendar-date" or "data-grid-binding" or
         "data-grid-double-click" or "shipping-billing-keyboard" or "shipping-billing-orders" or "search-field-tag-retirement" or
-        "dashboard-window-isolation")
+        "dashboard-window-isolation" or "dashboard-timing-monitor")
         return UsageError($"The {caseName} route does not support --performance because it closes the app during measurement, runs until cancelled, converts an expected failure to success, or uses a bespoke dispatch.");
 
     if (!isDashboardPanelJourney)
@@ -1319,6 +1322,8 @@ if (performanceOptions is not null)
 }
 
 using var cancellation = new CancellationTokenSource();
+string? previousTimingMonitor = null;
+bool timingMonitorEnvironmentSaved = false;
 ConsoleCancelEventHandler cancel = (_, input) =>
 {
     input.Cancel = true;
@@ -1327,6 +1332,13 @@ ConsoleCancelEventHandler cancel = (_, input) =>
 Console.CancelKeyPress += cancel;
 try
 {
+    if (caseName == "dashboard-timing-monitor")
+    {
+        previousTimingMonitor = Environment.GetEnvironmentVariable("GUBB_TIMING_MONITOR");
+        timingMonitorEnvironmentSaved = true;
+        Environment.SetEnvironmentVariable("GUBB_TIMING_MONITOR", "1");
+    }
+
     GubbTestReceipt receipt = await run(cancellation.Token);
     if (isDashboardPanelJourney)
     {
@@ -1372,6 +1384,8 @@ catch (Exception error)
 }
 finally
 {
+    if (timingMonitorEnvironmentSaved)
+        Environment.SetEnvironmentVariable("GUBB_TIMING_MONITOR", previousTimingMonitor);
     Console.CancelKeyPress -= cancel;
 }
 
@@ -1733,7 +1747,8 @@ static string? ValidateSharedArguments(string caseName, string[] childArguments)
             "The calculator-navigation case requires -- --renderer vulkan --frame gubb.",
         "sample-startup" when childArguments.Length != 0 =>
             "The sample-startup case accepts no child arguments; it must exercise the sample's normal launch route.",
-        "paint-actions" or "live-dashboard-actions" or "dashboard-panel" or "dashboard-panel-close-owner" when childArguments.Length != 0 =>
+        "paint-actions" or "live-dashboard-actions" or "dashboard-panel" or "dashboard-panel-close-owner" or
+        "dashboard-timing-monitor" when childArguments.Length != 0 =>
             $"The {caseName} case exercises the sample's ordinary launch route and accepts no child arguments.",
         "dashboard-window-isolation" when childArguments.Length != 0 && !(OperatingSystem.IsWindows() && childArguments is
             ["--renderer", "d3d11" or "d3d12" or "opengl" or "vulkan"]) =>
@@ -1762,6 +1777,7 @@ void WriteUsage(TextWriter output)
     output.WriteLine("Win32 and native Linux Wayland: preferences-sections --app <published-exe> checks focus and draft edits, then discards them.");
     output.WriteLine("jobs-desk-quantity checks the selected Qty text and its unchanged Amount cell in rendered pixels.");
     output.WriteLine("paint-actions checks an admitted Pencil mark in a bounded canvas patch, its unchanged neighbour and Clear restoring that patch.");
+    output.WriteLine("dashboard-timing-monitor --app <published-exe> is available on Win32 and native Linux Wayland; it opens the optional monitor and observes a live price update, then closes it with the Win32 toggle or an authenticated GNOME shortcut and checks its process receipt.");
     output.WriteLine("       Gubb.UiPilot.Runner drag-scroll --app <published-app> -- --html-form holds an in-app drag through the opted-in ScrollPanel edges.");
     output.WriteLine("notify-save uses the shared Win32 and Linux route with -- --notify-form --test-proof.");
     output.WriteLine("component-rating-navigation --app <SearchField.Consumer Linux apphost> -- --component-layout|--component-layout-csharp checks the component Rating click, focus and Home/Right steps on X11.");
