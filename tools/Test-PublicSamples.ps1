@@ -7,6 +7,9 @@ param(
     [Parameter()][string] $ChecksumsPath,
     [Parameter()][string] $ExpectedSourceCommit,
     [Parameter()][string] $ExpectedPackSha256,
+    [Parameter()][string] $ExpectedSdkVersion,
+    [Parameter()][string] $ExpectedReleaseCommit,
+    [Parameter()][switch] $PackagesOnly,
     [Parameter()][switch] $CleanupProjectOutput
 )
 
@@ -20,6 +23,17 @@ $inventory = Get-Content -LiteralPath (Join-Path $PSScriptRoot 'public-samples.j
 $hostToken = if ($HostPlatform -ceq 'windows') { 'Win32' } else { 'Linux' }
 $runtimeId = if ($HostPlatform -ceq 'windows') { 'win-x64' } else { 'linux-x64' }
 $sdkVersion = [string]$inventory.sdkVersion
+if ($PackagesOnly) {
+    if ([string]::IsNullOrWhiteSpace($ExpectedSdkVersion)) {
+        throw 'Package-only verification requires the expected released SDK version.'
+    }
+    if ([string]::IsNullOrWhiteSpace($ExpectedReleaseCommit) -or $ExpectedReleaseCommit -cnotmatch '^[0-9a-f]{40}$') {
+        throw 'Package-only verification requires a full lowercase released SDK source commit.'
+    }
+}
+if ($ExpectedSdkVersion -and $ExpectedSdkVersion -cne $sdkVersion) {
+    throw "Requested released SDK $ExpectedSdkVersion does not match the public sample pin $sdkVersion."
+}
 
 function Invoke-LoggedCommand([string] $name, [string] $executable, [string[]] $arguments, [string] $logDirectory) {
     $logPath = Join-Path $logDirectory "$name.log"
@@ -184,6 +198,12 @@ try {
     $manifest = & (Join-Path $PSScriptRoot 'Test-SdkReleaseAssets.ps1') `
         -SdkZip $resolvedZip -SdkVersion $sdkVersion -ManifestPath $ManifestPath -ChecksumsPath $ChecksumsPath `
         -ExpectedSourceCommit $ExpectedSourceCommit -ExpectedPackSha256 $ExpectedPackSha256
+    if ($ExpectedReleaseCommit -and $null -eq $manifest) {
+        throw 'Released SDK source commit cannot be verified without manifest.json and SHA256SUMS.txt.'
+    }
+    if ($ExpectedReleaseCommit -and $null -ne $manifest -and $manifest.SourceCommit -ine $ExpectedReleaseCommit) {
+        throw 'Released SDK manifest source commit does not match the requested release commit.'
+    }
     if ($null -ne $manifest) { $sdkCommit = [string]$manifest.SourceCommit }
 
     $testSdkArguments = @('-NoProfile', '-File', (Join-Path $repoRoot 'tools/Test-Sdk.ps1'), '-SdkZip', $resolvedZip, '-Version', $sdkVersion, '-BuildOnly')
@@ -206,6 +226,11 @@ $results = [Collections.Generic.List[object]]::new()
 $resultsByPath = @{}
 foreach ($project in $inventory.projects) {
     $name = [IO.Path]::GetFileNameWithoutExtension([string]$project.path)
+    if ($PackagesOnly -and $project.kind -cne 'package') {
+        $results.Add([pscustomobject]@{ Project = $project.path; Status = 'Unselected'; Host = $HostPlatform; Detail = 'Released SDK verification checks package consumers only.' })
+        continue
+    }
+
     if ($project.kind -ceq 'dependency') {
         continue
     }
@@ -238,6 +263,7 @@ foreach ($project in $inventory.projects) {
     if ($project.kind -ceq 'package' -and $versionProperty) { $arguments += "-p:$versionProperty=$sdkVersion" }
     $savedPackageEnvironment = @{
         DOTNET_CLI_HOME = $env:DOTNET_CLI_HOME
+        DOTNET_ADD_GLOBAL_TOOLS_TO_PATH = $env:DOTNET_ADD_GLOBAL_TOOLS_TO_PATH
         NUGET_PACKAGES = $env:NUGET_PACKAGES
         NUGET_HTTP_CACHE_PATH = $env:NUGET_HTTP_CACHE_PATH
         GUBB_PACKAGE_FEED = $env:GUBB_PACKAGE_FEED
@@ -246,6 +272,7 @@ foreach ($project in $inventory.projects) {
         $packageCachePath = Join-Path $packageCacheRoot $name
         New-Item -ItemType Directory -Force -Path $packageCachePath | Out-Null
         $env:DOTNET_CLI_HOME = Join-Path $packageCachePath 'dotnet-home'
+        $env:DOTNET_ADD_GLOBAL_TOOLS_TO_PATH = 'false'
         $env:NUGET_PACKAGES = Join-Path $packageCachePath 'packages'
         $env:NUGET_HTTP_CACHE_PATH = Join-Path $packageCachePath 'http-cache'
         $env:GUBB_PACKAGE_FEED = $feedPath
@@ -302,21 +329,24 @@ foreach ($project in $inventory.projects) {
     $resultsByPath[[string]$project.path] = $result
 }
 
-foreach ($project in ($inventory.projects | Where-Object kind -eq 'dependency')) {
-    $consumerResult = $resultsByPath[[string]$project.consumer]
-    $dependencyStatus = if ($null -ne $consumerResult -and $consumerResult.Status -ceq 'Passed') { 'BuiltByConsumer' } else { 'NotBuilt' }
-    $results.Add([pscustomobject]@{ Project = $project.path; Status = $dependencyStatus; Host = $HostPlatform; Detail = $project.consumer })
+if (-not $PackagesOnly) {
+    foreach ($project in ($inventory.projects | Where-Object kind -eq 'dependency')) {
+        $consumerResult = $resultsByPath[[string]$project.consumer]
+        $dependencyStatus = if ($null -ne $consumerResult -and $consumerResult.Status -ceq 'Passed') { 'BuiltByConsumer' } else { 'NotBuilt' }
+        $results.Add([pscustomobject]@{ Project = $project.path; Status = $dependencyStatus; Host = $HostPlatform; Detail = $project.consumer })
+    }
 }
 
 $summary = [pscustomobject]@{
     Host = $HostPlatform
     RuntimeIdentifier = $runtimeId
     SourceCommit = $sampleCommit
-    SdkSource = if ([string]::IsNullOrWhiteSpace($ExpectedSourceCommit)) { 'published release' } else { 'candidate pack' }
+    SdkSource = if ([string]::IsNullOrWhiteSpace($ExpectedPackSha256)) { 'published release' } else { 'candidate pack' }
     SdkSourceCommit = $sdkCommit
     SdkVersion = $sdkVersion
     ReleasedSdkStatus = if ($sdkFailure) { 'Unavailable' } else { 'Passed' }
     ReleasedSdkDetail = $sdkFailure
+    VerificationScope = if ($PackagesOnly) { 'released SDK and package consumers' } else { 'all classified samples and released SDK' }
     Projects = @($results)
 }
 $summary | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath (Join-Path $OutputRoot 'summary.json') -Encoding utf8

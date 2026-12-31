@@ -3,7 +3,8 @@ param(
     [Parameter(Mandatory)][string] $SdkZip,
     [Parameter()][string] $Version,
     [Parameter()][string] $Commit,
-    [Parameter()][switch] $BuildOnly
+    [Parameter()][switch] $BuildOnly,
+    [Parameter()][string] $WaylandPublishPath
 )
 
 $ErrorActionPreference = 'Stop'
@@ -11,9 +12,21 @@ Set-StrictMode -Version Latest
 
 if (-not $IsWindows -and -not $IsLinux) { throw 'Test-Sdk.ps1 supports only Windows x64 and Linux x64.' }
 
-$platform = if ($IsWindows) { 'Win32' } else { 'Linux' }
-$runtimeId = if ($IsWindows) { 'win-x64' } else { 'linux-x64' }
-$runtimePackage = if ($IsWindows) { 'Gubb.Windows' } else { 'Gubb.Linux' }
+if ($WaylandPublishPath -and -not $IsWindows) {
+    throw '-WaylandPublishPath is only available on Windows.'
+}
+
+$waylandOutputDestination = $null
+if ($WaylandPublishPath) {
+    $waylandOutputDestination = [IO.Path]::GetFullPath($WaylandPublishPath, $PWD.ProviderPath)
+    if (Test-Path -LiteralPath $waylandOutputDestination) {
+        throw "Wayland publish destination already exists: $waylandOutputDestination"
+    }
+}
+
+$platform = if ($IsWindows -and -not $WaylandPublishPath) { 'Win32' } else { 'Linux' }
+$runtimeId = if ($platform -eq 'Win32') { 'win-x64' } else { 'linux-x64' }
+$runtimePackage = if ($platform -eq 'Win32') { 'Gubb.Windows' } else { 'Gubb.Linux' }
 
 if ($Version -and $Version -cnotmatch '^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$') {
     throw 'Version must be stable x.y.z.'
@@ -88,6 +101,7 @@ function Assert-NoSkiaInDirectory {
 
 $previousEnvironment = @{
     DOTNET_CLI_HOME = $env:DOTNET_CLI_HOME
+    DOTNET_ADD_GLOBAL_TOOLS_TO_PATH = $env:DOTNET_ADD_GLOBAL_TOOLS_TO_PATH
     NUGET_PACKAGES = $env:NUGET_PACKAGES
     NUGET_HTTP_CACHE_PATH = $env:NUGET_HTTP_CACHE_PATH
     GUBB_PACKAGE_FEED = $env:GUBB_PACKAGE_FEED
@@ -165,6 +179,7 @@ try {
     $xml.Save($configPath)
 
     $env:DOTNET_CLI_HOME = Join-Path $scratchRoot 'dotnet-home'
+    $env:DOTNET_ADD_GLOBAL_TOOLS_TO_PATH = 'false'
     $env:NUGET_PACKAGES = $cachePath
     $env:NUGET_HTTP_CACHE_PATH = Join-Path $scratchRoot 'http-cache'
     $env:GUBB_PACKAGE_FEED = $feedPath
@@ -287,6 +302,7 @@ try {
     if ($runtimeRecord.Sha256 -cne $packageHashes[$runtimePackage]) {
         throw "Resolved $platform runtime bytes differ from the SDK ZIP."
     }
+    Write-Output "Verified restored $runtimePackage $Version package SHA-256 $($runtimeRecord.Sha256)."
 
     $nativeAssetPackages = if ($platform -eq 'Linux') {
         @('Gubb.Linux', 'HarfBuzzSharp.NativeAssets.Linux')
@@ -362,6 +378,19 @@ try {
 
     Assert-NoSkiaInDirectory -DirectoryPath $generatedPath
     Assert-NoSkiaInDirectory -DirectoryPath $publishPath
+
+    if ($waylandOutputDestination) {
+        $outputParent = Split-Path -Parent $waylandOutputDestination
+        if (-not (Test-Path -LiteralPath $outputParent -PathType Container)) {
+            throw "Wayland publish parent directory is missing: $outputParent"
+        }
+        if (Test-Path -LiteralPath $waylandOutputDestination) {
+            throw "Wayland publish destination already exists: $waylandOutputDestination"
+        }
+        Copy-Item -LiteralPath $publishPath -Destination $waylandOutputDestination -Recurse
+        Write-Output "Verified Wayland starter from $([IO.Path]::GetFileName($zipPath)) ($Version, $Commit)."
+        return
+    }
 
     if ($BuildOnly) {
         Write-Output 'Skipped native starter launch because build-only verification was requested.'
@@ -449,6 +478,7 @@ try {
 }
 finally {
     $env:DOTNET_CLI_HOME = $previousEnvironment.DOTNET_CLI_HOME
+    $env:DOTNET_ADD_GLOBAL_TOOLS_TO_PATH = $previousEnvironment.DOTNET_ADD_GLOBAL_TOOLS_TO_PATH
     $env:NUGET_PACKAGES = $previousEnvironment.NUGET_PACKAGES
     $env:NUGET_HTTP_CACHE_PATH = $previousEnvironment.NUGET_HTTP_CACHE_PATH
     $env:GUBB_PACKAGE_FEED = $previousEnvironment.GUBB_PACKAGE_FEED

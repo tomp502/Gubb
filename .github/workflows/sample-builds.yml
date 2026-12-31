@@ -6,6 +6,23 @@ on:
   pull_request:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      verification:
+        description: Consumer checks to run
+        required: true
+        default: standard
+        type: choice
+        options:
+          - standard
+          - published-sdk
+      sdk_version:
+        description: Published SDK version for published-sdk verification
+        required: false
+        type: string
+      source_commit:
+        description: Full SDK source commit for published-sdk verification
+        required: false
+        type: string
 
 permissions:
   contents: read
@@ -103,9 +120,14 @@ jobs:
           'downloaded=true' >> $env:GITHUB_OUTPUT
       - name: Publish classified samples and check the SDK
         shell: pwsh
+        env:
+          VERIFICATION: ${{ inputs.verification || 'standard' }}
+          REQUESTED_SDK_VERSION: ${{ inputs.sdk_version }}
+          REQUESTED_SOURCE_COMMIT: ${{ inputs.source_commit }}
         run: |
           $inventory = Get-Content tools/public-samples.json -Raw | ConvertFrom-Json
           $sdkVersion = [string]$inventory.sdkVersion
+          $packagesOnly = $env:VERIFICATION -ceq 'published-sdk'
           $assets = Join-Path $env:RUNNER_TEMP 'public-sdk-assets'
           $sdkZip = Join-Path $assets "Gubb-SDK-$sdkVersion.zip"
           if ($env:CANDIDATE_MODE -ceq 'true' -and '${{ steps.candidate-download.outcome }}' -cne 'success') { $sdkZip = '' }
@@ -121,6 +143,11 @@ jobs:
           if ($env:CANDIDATE_MODE -ceq 'true') {
             $arguments.ExpectedSourceCommit = $env:CANDIDATE_COMMIT
             $arguments.ExpectedPackSha256 = $env:CANDIDATE_SHA256
+          }
+          if ($packagesOnly) {
+            $arguments.ExpectedSdkVersion = $env:REQUESTED_SDK_VERSION
+            $arguments.ExpectedReleaseCommit = $env:REQUESTED_SOURCE_COMMIT
+            $arguments.PackagesOnly = $true
           }
           ./tools/Test-PublicSamples.ps1 @arguments
       - name: Upload per-project results and logs

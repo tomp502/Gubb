@@ -12,6 +12,11 @@ on:
         required: true
         default: false
         type: boolean
+      prerelease:
+        description: Mark the draft as a prerelease
+        required: true
+        default: true
+        type: boolean
 
 permissions:
   contents: read
@@ -37,6 +42,7 @@ jobs:
       SDK_VERSION: ${{ inputs.version }}
       SOURCE_COMMIT: ${{ github.sha }}
       EXPECTED_ZIP_SHA256: ${{ needs.pack.outputs.zip_sha256 }}
+      SDK_PRERELEASE: ${{ inputs.prerelease }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -74,4 +80,5 @@ jobs:
             "$assets/SHA256SUMS.txt" \
             --draft --target "$SOURCE_COMMIT" \
             --title "Gubb ${SDK_VERSION}" \
-            --notes-file "$assets/release-notes.md"
+            --notes-file "$assets/release-notes.md" \
+            --prerelease="$SDK_PRERELEASE"
