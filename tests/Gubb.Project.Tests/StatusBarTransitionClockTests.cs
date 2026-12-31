@@ -5188,6 +5188,140 @@ public sealed class StatusBarTransitionClockTests
             "The native client reports the window's real closed state instead of requesting more paints.");
     }
 
+    [Test]
+    public void Focus_change_during_drawing_capture_keeps_the_previous_frame_until_retry()
+    {
+        using var fixture = new ManagedWindowFixture(nativeWindow: new FakeNativeWindow(noStatusBar: true));
+        RgbaColor firstFocusColour = new(210, 60, 50, 255);
+        RgbaColor secondFocusColour = new(45, 160, 95, 255);
+        fixture.Root.SetStyleSheets([new StyleSheet([
+            new StyleRule(":focus-visible",
+                new StyleDeclaration<double>(StyleProperties.OutlineOffset, StyleValue<double>.From(-2d))),
+            new StyleRule("#focus-first:focus-visible",
+                new StyleDeclaration<OutlineStyle?>(StyleProperties.Outline,
+                    StyleValue<OutlineStyle?>.From(new OutlineStyle(2, firstFocusColour)))),
+            new StyleRule("#focus-second:focus-visible",
+                new StyleDeclaration<OutlineStyle?>(StyleProperties.Outline,
+                    StyleValue<OutlineStyle?>.From(new OutlineStyle(2, secondFocusColour))))
+        ])]);
+
+        var first = new Button("First") { Id = "focus-first" };
+        var transfer = new FrameRequestDrawing();
+        var second = new Button("Second") { Id = "focus-second" };
+        var laterAuthor = new FrameRequestDrawing();
+        AddDrawingControls(fixture, first, transfer, second, laterAuthor);
+
+        List<(bool FirstFocused, bool SecondFocused)> submittedFocus = [];
+        fixture.ObserveSubmittedFrame = frame => submittedFocus.Add((
+            HasOutline(frame, firstFocusColour), HasOutline(frame, secondFocusColour)));
+
+        ControlCoordinator coordinator = fixture.Window.Coordinator!;
+        coordinator.SetKeyboardFocus(true);
+        Assert.That(coordinator.KeyboardNavigationKeyPressed(EditorKey.Tab, isRepeat: false,
+            shift: false, control: false, alt: false, super: false), Is.True);
+        Assert.That(coordinator.CaptureKeyboardFocus().Control, Is.SameAs(first),
+            "The first Tab focuses the first public button before its complete frame is presented.");
+        Assert.That(fixture.Window.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
+        Assert.That(submittedFocus, Is.EqualTo(new[] { (true, false) }),
+            "The first complete frame contains only the first button's visible focus outline.");
+
+        int drawsBeforeTransfer = fixture.DrawCount;
+        int laterAuthorCallsBeforeTransfer = laterAuthor.DrawCount;
+        int invalidationsBeforeTransfer = fixture.Native.InvalidateCount;
+        bool focusRequestAccepted = false;
+        int focusRequestCount = 0;
+        transfer.OnDraw = () =>
+        {
+            focusRequestCount++;
+            focusRequestAccepted = fixture.Window.TryFocus(second);
+        };
+
+        UiPaintOutcome transferOutcome = fixture.Window.PaintWithOutcome();
+
+        Assert.That(focusRequestAccepted, Is.True,
+            "The drawing author must transfer keyboard focus to the second button during capture.");
+        Assert.That(focusRequestCount, Is.EqualTo(1),
+            "The focus transfer is attempted once after the first button has already been captured.");
+        Assert.That(coordinator.CaptureKeyboardFocus().Control, Is.SameAs(second),
+            "The public focus request updates the live keyboard target even while frame capture is rejected.");
+        Assert.That(submittedFocus, Is.EqualTo(new[] { (true, false) }),
+            "Only the first button should show focus until the next complete frame.");
+        Assert.That(transferOutcome, Is.AnyOf(UiPaintOutcome.Skipped, UiPaintOutcome.Retry),
+            "A focus-changing capture does not produce a submitted frame.");
+        Assert.That(fixture.DrawCount, Is.EqualTo(drawsBeforeTransfer),
+            "The renderer is not called for the rejected mixed-focus capture.");
+        Assert.That(fixture.Native.InvalidateCount > invalidationsBeforeTransfer ||
+            transferOutcome == UiPaintOutcome.Retry, Is.True,
+            "A rejected focus frame leaves a native invalidation or explicit retry for the new focused appearance.");
+        Assert.That(laterAuthor.DrawCount, Is.EqualTo(laterAuthorCallsBeforeTransfer),
+            "A rejected capture does not run drawing authors after the focus change.");
+
+        Assert.That(fixture.Window.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
+        Assert.That(submittedFocus, Is.EqualTo(new[] { (true, false), (false, true) }),
+            "The retry submits only the second button's focused appearance.");
+        Assert.That(laterAuthor.DrawCount, Is.EqualTo(laterAuthorCallsBeforeTransfer + 1));
+        Assert.That(fixture.Native.LastContinuousRendering, Is.False,
+            "A focus-only retry does not leave a continuous redraw demand behind.");
+
+        int firstActivations = 0;
+        int secondActivations = 0;
+        first.Click += (_, _) => firstActivations++;
+        second.Click += (_, _) => secondActivations++;
+        fixture.Window.HandleInput(current =>
+        {
+            current.SpacePressed(isRepeat: false);
+            current.SpaceReleased();
+        });
+
+        Assert.That(firstActivations, Is.Zero);
+        Assert.That(secondActivations, Is.EqualTo(1), "Space after the retry activates only the newly focused button.");
+        Assert.That(coordinator.CaptureKeyboardFocus().Control, Is.SameAs(second));
+
+        static bool HasOutline(ControlFrame frame, RgbaColor colour) => frame.DrawOrder.Any(entry => entry.Drawing switch
+        {
+            RoundedOutlineDrawing outline => outline.Colour == colour,
+            RectangleDrawing edge => edge.Colour == colour,
+            _ => false
+        });
+    }
+
+    [Test]
+    public void Application_drawing_error_after_focus_change_propagates_and_stops_frame_demand()
+    {
+        using var fixture = new ManagedWindowFixture(nativeWindow: new FakeNativeWindow(noStatusBar: true));
+        var first = new Button("First");
+        var drawing = new FrameRequestDrawing { RequestsFrames = true };
+        var second = new Button("Second");
+        AddDrawingControls(fixture, first, drawing, second);
+
+        ControlCoordinator coordinator = fixture.Window.Coordinator!;
+        coordinator.SetKeyboardFocus(true);
+        Assert.That(fixture.Window.TryFocus(first), Is.True);
+        Assert.That(fixture.Window.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
+        Assert.That(fixture.Native.LastContinuousRendering, Is.True,
+            "The first submitted frame requests continued presentation.");
+        int drawsBeforeFailure = fixture.DrawCount;
+        var applicationError = new InvalidOperationException("Application drawing failed after focus changed.");
+        bool focusRequestAccepted = false;
+        drawing.OnDraw = () =>
+        {
+            focusRequestAccepted = fixture.Window.TryFocus(second);
+            throw applicationError;
+        };
+
+        InvalidOperationException thrown = Assert.Throws<InvalidOperationException>(
+            () => fixture.Window.PaintWithOutcome())!;
+
+        Assert.That(focusRequestAccepted, Is.True);
+        Assert.That(coordinator.CaptureKeyboardFocus().Control, Is.SameAs(second));
+        Assert.That(thrown, Is.SameAs(applicationError),
+            "A user's drawing exception remains the same application error after a successful focus request.");
+        Assert.That(fixture.Native.LastContinuousRendering, Is.False,
+            "The failed author cannot leave the previous frame's continuous demand active.");
+        Assert.That(fixture.DrawCount, Is.EqualTo(drawsBeforeFailure),
+            "The exception stops capture before another renderer draw.");
+    }
+
     [TestCase(true)]
     [TestCase(false)]
     public void WholeSurfaceVulkanPaintTracksStationaryPointerHoverAcrossScroll(bool drawSucceeds)
@@ -8938,9 +9072,21 @@ public sealed class StatusBarTransitionClockTests
         }
     }
 
+    private static void AddDrawingControls(ManagedWindowFixture fixture, params Control[] controls)
+    {
+        foreach (Control control in controls)
+        {
+            control.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+            control.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(100));
+            control.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(32));
+            fixture.Root.AddChild(control);
+        }
+    }
+
     private sealed class FrameRequestDrawing : CustomControl
     {
         internal bool RequestsFrames { get; set; }
+        internal Action? OnDraw { get; set; }
         internal int DrawCount { get; private set; }
 
         protected override CustomContentMeasurement MeasureIntrinsicContent(CustomControlMeasureInput input) =>
@@ -8949,6 +9095,9 @@ public sealed class StatusBarTransitionClockTests
         protected override void BuildContentDrawing(CustomControlPaintInput input, CustomDrawingBuilder drawing)
         {
             DrawCount++;
+            Action? onDraw = OnDraw;
+            OnDraw = null;
+            onDraw?.Invoke();
             drawing.FillRectangle(new LogicalBounds(0, 0, 20, 20), new RgbColor(30, 60, 90));
             if (RequestsFrames) drawing.RequestNextFrame();
         }
@@ -9071,6 +9220,11 @@ public sealed class StatusBarTransitionClockTests
 
         internal FakeNativeWindow Native { get; }
         internal int DrawCount => _factory.DrawCount;
+        internal Action<ControlFrame>? ObserveSubmittedFrame
+        {
+            get => _factory.ObserveSubmittedFrame;
+            set => _factory.ObserveSubmittedFrame = value;
+        }
         internal UiRoot Root => _root;
         internal UiContext Context => _context;
         internal bool NextDrawResult { set => _factory.NextDrawResult = value; }
@@ -9710,6 +9864,7 @@ public sealed class StatusBarTransitionClockTests
         bool replacesWholeSurface = false, TextBoxGeometryPreparer? prepareTextBox = null) : IUiRenderFactory
     {
         internal int DrawCount { get; private set; }
+        internal Action<ControlFrame>? ObserveSubmittedFrame { get; set; }
         internal bool NextDrawResult { get; set; } = true;
         public bool SupportsRasterImages => supportsRasterImages;
         public void Validate(UiNativeTargetKind kind, UiFrameMode frame) { }
@@ -9722,11 +9877,12 @@ public sealed class StatusBarTransitionClockTests
         public IUiDirectRenderSession CreateDirect(UiNativeTarget target) => throw new NotSupportedException();
         public IUiPreviewRenderSession CreatePreviewSession() => throw new NotSupportedException();
 
-        private bool Draw()
+        private bool Draw(ICapturedDrawingFrame frame)
         {
             DrawCount++;
             bool result = NextDrawResult;
             NextDrawResult = true;
+            if (result && frame is ControlFrame controlFrame) ObserveSubmittedFrame?.Invoke(controlFrame);
             return result;
         }
     }
@@ -9738,7 +9894,7 @@ public sealed class StatusBarTransitionClockTests
         public void ReleaseReservation() { }
     }
 
-    private sealed class FakeRenderSession(Func<bool> drew, bool syntheticMeasurement, TextEditorGeometryPreparer? prepareEditor,
+    private sealed class FakeRenderSession(Func<ICapturedDrawingFrame, bool> drew, bool syntheticMeasurement, TextEditorGeometryPreparer? prepareEditor,
         IReadOnlyList<string>? supportedFontFamilies,
         Func<string, double, FontWeight, bool, (bool Success, string? Error)>? prepareEditorFontFamily,
         bool replacesWholeSurface, TextBoxGeometryPreparer? prepareTextBox) : IUiRenderSession
@@ -9775,7 +9931,7 @@ public sealed class StatusBarTransitionClockTests
         public InlineTextIntrinsicMeasurer? MeasureInlineIntrinsic => null;
         public bool Draw(ICapturedDrawingFrame frame, ICapturedDrawingFrame? overlay,
             UiGeometrySnapshot geometry, UiNativePaintTarget? paintTarget)
-            => drew();
+            => drew(frame);
         public UiRetirementResult Retire() => new(UiRetirementState.Retired);
         public void Dispose() { }
     }

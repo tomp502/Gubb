@@ -16,6 +16,12 @@ internal readonly record struct PointerClickInfo(uint Timestamp, uint TimeLimitM
 
 internal sealed class ControlCoordinator : IDisposable
 {
+    internal sealed class CaptureFocusChangedException : InvalidOperationException
+    {
+        internal CaptureFocusChangedException()
+            : base("Keyboard focus changed during drawing capture; retry the paint.") { }
+    }
+
     private sealed class LayoutPreparationDeferredException : Exception { }
     private sealed record PointerGestureCapture(Control Owner, long Identity);
     private sealed class PlainTextCacheOwner(PlainTextPreparer? prepareProvider, TextContentMeasurer? measureProvider)
@@ -2654,6 +2660,8 @@ internal sealed class ControlCoordinator : IDisposable
         VerifyOwnerThread();
         ThrowIfDisposed();
         EnsureCurrent();
+        long captureFocusRevision = _keyboardFocusRevision;
+        long captureVisualSerial = _visualSerial;
         bool requestsNextFrame = false;
         Func<bool> captureIsCurrent = () => !_disposed;
         bool hasBlurSampling = false;
@@ -2669,6 +2677,8 @@ internal sealed class ControlCoordinator : IDisposable
         {
             if (_modelRevision != expectedRevision)
                 throw new InvalidOperationException("The UI tree changed during drawing capture; retry the paint.");
+            if (_keyboardFocusRevision != captureFocusRevision && _visualSerial != captureVisualSerial)
+                throw new CaptureFocusChangedException();
         }
 
         if (!_usesBlockLayout)

@@ -7171,6 +7171,130 @@ public sealed class ControlDrawingReplayTests
         Assert.That(control.LastDrawing!.DisposeCount, Is.EqualTo(1));
     }
 
+    [TestCase(false, false)]
+    [TestCase(false, true)]
+    [TestCase(true, false)]
+    [TestCase(true, true)]
+    public void FocusChangeDuringCustomDrawingRejectsCaptureAndKeepsPreviousFrame(
+        bool blockLayout, bool presentationCapture)
+    {
+        var root = new UiRoot();
+        root.SetThemeStyleSheets([]);
+        var firstTarget = new Button("A");
+        var earlierResourceControl = new ResourceDrawingControl(new RgbColor(73, 89, 113));
+        var focusChangingAuthor = new InvalidatingBaseContentControl();
+        var secondTarget = new Button("B");
+        var laterAuthor = new InvalidatingBaseContentControl();
+        Control[] controls =
+        [
+            firstTarget,
+            earlierResourceControl,
+            focusChangingAuthor,
+            secondTarget,
+            laterAuthor
+        ];
+
+        for (int index = 0; index < controls.Length; index++)
+        {
+            SetPositioned(controls[index], index);
+            root.AddChild(controls[index]);
+        }
+
+        LogicalBounds viewport = new(0, 0, 120, 48);
+        using var coordinator = blockLayout
+            ? new ControlCoordinator(root, static () => { })
+            : new ControlCoordinator(
+                controls.Select((control, index) => new ControlPlacement(control, GetBounds(index))).ToArray(),
+                null, static () => { }, root);
+        coordinator.Update(viewport);
+        coordinator.SetKeyboardFocus(true);
+        Assert.That(coordinator.TryRequestFocus(firstTarget, static () => true), Is.True);
+        Assert.That(firstTarget.IsFocused, Is.True);
+
+        ControlFrame earlierFrame = Capture();
+        ResourceDrawing earlierResource = earlierResourceControl.LastDrawing!;
+        int laterAuthorBuildCount = laterAuthor.BuildCount;
+        int laterAuthorStockCaptureCount = laterAuthor.StockCaptureCount;
+        int focusChangingStockCaptureCount = focusChangingAuthor.StockCaptureCount;
+        bool focusRequestAccepted = false;
+        focusChangingAuthor.DuringBuild = () =>
+        {
+            focusChangingAuthor.DuringBuild = null;
+            focusRequestAccepted = coordinator.TryRequestFocus(secondTarget, static () => true);
+        };
+
+        ResourceDrawing rejectedResource;
+        try
+        {
+            Assert.Catch<InvalidOperationException>(() => Capture().Dispose());
+
+            Assert.That(focusRequestAccepted, Is.True,
+                "The custom author must make a real focus transfer without changing the tree.");
+            Assert.That(coordinator.CaptureKeyboardFocus().Control, Is.SameAs(secondTarget));
+            Assert.That(secondTarget.IsFocused, Is.True);
+
+            rejectedResource = earlierResourceControl.LastDrawing!;
+            Assert.That(rejectedResource, Is.Not.SameAs(earlierResource));
+            Assert.That(rejectedResource.DisposeCount, Is.EqualTo(1),
+                "The resource captured before the focus change is released from the rejected attempt.");
+            Assert.That(earlierResource.DisposeCount, Is.Zero,
+                "The caller-held frame keeps its resource until that frame is disposed.");
+
+            Assert.That(focusChangingAuthor.StockCaptureCount, Is.EqualTo(focusChangingStockCaptureCount),
+                "The stale custom author must not continue to its stock drawing capture.");
+            Assert.That(laterAuthor.BuildCount, Is.EqualTo(laterAuthorBuildCount),
+                "A stale attempt must stop before calling the next drawing author.");
+            Assert.That(laterAuthor.StockCaptureCount, Is.EqualTo(laterAuthorStockCaptureCount),
+                "A stale attempt must not reach the later stock drawing capture.");
+
+            var previousReplay = new RecordingContext();
+            earlierFrame.Draw(previousReplay, viewport);
+            Assert.That(previousReplay.Fills.Select(fill => fill.Colour), Does.Contain(earlierResource.Colour));
+            Assert.That(earlierResource.DisposeCount, Is.Zero);
+
+            ResourceDrawing recoveredResource;
+            using (ControlFrame nextFrame = Capture())
+            {
+                recoveredResource = earlierResourceControl.LastDrawing!;
+                Assert.That(recoveredResource, Is.Not.SameAs(rejectedResource));
+                Assert.That(coordinator.CaptureKeyboardFocus().Control, Is.SameAs(secondTarget));
+                Assert.That(focusChangingAuthor.StockCaptureCount, Is.EqualTo(focusChangingStockCaptureCount + 1));
+                Assert.That(laterAuthor.BuildCount, Is.EqualTo(laterAuthorBuildCount + 1));
+                Assert.That(laterAuthor.StockCaptureCount, Is.EqualTo(laterAuthorStockCaptureCount + 1));
+                Assert.That(nextFrame.DrawOrder.Any(entry => ReferenceEquals(entry.Origin, laterAuthor)), Is.True);
+                Assert.That(nextFrame.DrawOrder.Any(entry => ReferenceEquals(entry.Drawing, recoveredResource)), Is.True);
+            }
+
+            Assert.That(recoveredResource.DisposeCount, Is.EqualTo(1),
+                "A successful replacement frame releases its resource when the caller disposes that frame.");
+        }
+        finally
+        {
+            earlierFrame.Dispose();
+        }
+
+        Assert.That(rejectedResource.DisposeCount, Is.EqualTo(1),
+            "Neither the retry nor disposing the older frame may release the rejected drawing again.");
+        Assert.That(earlierResource.DisposeCount, Is.EqualTo(1));
+
+        ControlFrame Capture() => presentationCapture
+            ? coordinator.CaptureForPresentation()
+            : coordinator.Capture();
+
+        static LogicalBounds GetBounds(int index) => new(4 + index * 18, 4, 16, 24);
+
+        static void SetPositioned(Control control, int zIndex)
+        {
+            control.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+            control.LocalStyle.Set(LayoutProperties.Position, PositionMode.Absolute);
+            control.LocalStyle.Set(LayoutProperties.Left, LayoutInset.Pixels(4 + zIndex * 18));
+            control.LocalStyle.Set(LayoutProperties.Top, LayoutInset.Pixels(4));
+            control.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(16));
+            control.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(24));
+            control.LocalStyle.Set(LayoutProperties.ZIndex, zIndex);
+        }
+    }
+
     [Test]
     public void Plain_composite_invalidation_stops_later_drawing_and_preserves_capture_cleanup()
     {

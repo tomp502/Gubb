@@ -2802,8 +2802,19 @@ public sealed partial class UiWindow : IDisposable
         long dragSession = _dragDrop.SessionId;
         UiGeometrySnapshot renderGeometry = _geometry ?? freshGeometry;
         ControlCoordinator presentationCoordinator = _coordinator!;
-        using ICapturedDrawingFrame frame = CaptureWindowContentFrame(renderGeometry, transitionTimestamp,
-            out bool requestsNextFrame, out long capturedVisualSerial);
+        ICapturedDrawingFrame capturedFrame;
+        bool requestsNextFrame;
+        long capturedVisualSerial;
+        try
+        {
+            capturedFrame = CaptureWindowContentFrame(renderGeometry, transitionTimestamp,
+                out requestsNextFrame, out capturedVisualSerial);
+        }
+        catch (ControlCoordinator.CaptureFocusChangedException)
+        {
+            return AbortedPaintOutcome();
+        }
+        using ICapturedDrawingFrame frame = capturedFrame;
         if (_state != UiWindowState.Open || _context.IsRetained || !ReferenceEquals(renderGeometry, _geometry))
             return AbortedPaintOutcome();
         ToolTipOverlayCapture? toolTipCapture = null;
