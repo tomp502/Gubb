@@ -869,8 +869,13 @@ public sealed class ControlTests
         Assert.That(clicks, Is.EqualTo(1));
         coordinator.PointerReleased(15, 15);
         Assert.That(clicks, Is.EqualTo(2));
+
         coordinator.SpacePressed(isRepeat: false);
+        coordinator.PointerReleased(15, 15);
+        Assert.That(button.IsPressed, Is.True);
+        Assert.That(clicks, Is.EqualTo(2));
         coordinator.SpaceReleased();
+        Assert.That(button.IsPressed, Is.False);
         Assert.That(clicks, Is.EqualTo(3));
         coordinator.SpaceReleased();
         Assert.That(clicks, Is.EqualTo(3));
