@@ -92,6 +92,98 @@ internal sealed unsafe partial class VulkanRenderer
         bool traceEnabled = VulkanSwapchainTraceSource.Log.IsEnabled();
         long createStart = traceEnabled ? Stopwatch.GetTimestamp() : 0;
         createElapsedTicks = 0;
+
+        SurfaceFormatKHR format;
+        CompositeAlphaFlagsKHR alpha;
+        SwapchainKHR createdSwapchain;
+        try
+        {
+            createdSwapchain = TryCreateSwapchainHandle(width, height, out format, out alpha);
+        }
+        finally
+        {
+            // Vulkan retires the old chain on native failure; preflight exits also discard it here.
+            DestroySwapchainHandle();
+        }
+
+        if (createdSwapchain.Handle == 0)
+            return false;
+
+        _swapchain = createdSwapchain;
+        KhrSwapchain swapchainApi = _swapchainApi!;
+        uint count = 0;
+        Check(swapchainApi.GetSwapchainImages(_device, _swapchain, &count, null), "count swapchain images");
+        var images = new Image[count];
+        fixed (Image* data = images)
+            Check(swapchainApi.GetSwapchainImages(_device, _swapchain, &count, data), "get swapchain images");
+        Array.Resize(ref images, (int)Math.Min(count, (uint)images.Length));
+        if (images.Length == 0)
+            throw new InvalidOperationException("The created Vulkan swapchain exposes no images.");
+
+        _swapchainImages = images;
+        count = (uint)images.Length;
+        _views = new ImageView[count];
+        _framebuffers = new Framebuffer[count];
+        _presentSemaphores = new Semaphore[count];
+        _presentFences = _presentFenceSupported ? new Fence[count] : [];
+
+        EnsurePainter(format.Format);
+        _colourFormat = format.Format;
+        _colourSpace = format.ColorSpace;
+        CreateHostedResources();
+
+        for (int index = 0; index < images.Length; index++)
+        {
+            var view = new ImageViewCreateInfo
+            {
+                SType = StructureType.ImageViewCreateInfo,
+                Image = images[index],
+                ViewType = ImageViewType.Type2D,
+                Format = format.Format,
+                SubresourceRange = new ImageSubresourceRange(ImageAspectFlags.ColorBit, 0, 1, 0, 1)
+            };
+            Result viewResult = _vk.CreateImageView(_device, &view, null, out ImageView createdView);
+            _views[index] = CheckHandle(viewResult, createdView, "create swapchain image view");
+
+            var framebuffer = new FramebufferCreateInfo
+            {
+                SType = StructureType.FramebufferCreateInfo,
+                RenderPass = _renderPass,
+                AttachmentCount = 1,
+                PAttachments = &createdView,
+                Width = _extent.Width,
+                Height = _extent.Height,
+                Layers = 1
+            };
+            Result framebufferResult = _vk.CreateFramebuffer(_device, &framebuffer, null, out Framebuffer createdFramebuffer);
+            _framebuffers[index] = CheckHandle(framebufferResult, createdFramebuffer, "create framebuffer");
+
+            var semaphore = new SemaphoreCreateInfo { SType = StructureType.SemaphoreCreateInfo };
+            Result semaphoreResult = _vk.CreateSemaphore(_device, &semaphore, null, out Semaphore createdSemaphore);
+            _presentSemaphores[index] = CheckHandle(semaphoreResult, createdSemaphore, "create per-image presentation semaphore");
+
+            if (_presentFenceSupported)
+            {
+                var fence = new FenceCreateInfo { SType = StructureType.FenceCreateInfo };
+                Result fenceResult = _vk.CreateFence(_device, &fence, null, out Fence createdFence);
+                _presentFences[index] = CheckHandle(fenceResult, createdFence, "create per-image presentation fence");
+            }
+        }
+
+        _framebufferGeneration++;
+        Console.WriteLine($"Vulkan swapchain: requested {width}x{height}, actual {_extent.Width}x{_extent.Height}; "
+            + $"format {format.Format}, colour space {format.ColorSpace}, FIFO, {count} images, composite alpha {alpha}.");
+        if (traceEnabled)
+            createElapsedTicks = Stopwatch.GetElapsedTime(createStart).Ticks;
+        return true;
+    }
+
+    private SwapchainKHR TryCreateSwapchainHandle(uint width, uint height, out SurfaceFormatKHR format,
+        out CompositeAlphaFlagsKHR alpha)
+    {
+        format = default;
+        alpha = default;
+
         Check(_surfaceApi.GetPhysicalDeviceSurfaceCapabilities(_physicalDevice, _surface, out SurfaceCapabilitiesKHR capabilities),
             "read surface capabilities");
         _extent = capabilities.CurrentExtent.Width != uint.MaxValue
@@ -99,11 +191,12 @@ internal sealed unsafe partial class VulkanRenderer
             : new Extent2D(Math.Clamp(width, capabilities.MinImageExtent.Width, capabilities.MaxImageExtent.Width),
                 Math.Clamp(height, capabilities.MinImageExtent.Height, capabilities.MaxImageExtent.Height));
         if (_extent.Width == 0 || _extent.Height == 0)
-            return false;
+            return default;
         if ((capabilities.SupportedUsageFlags & ImageUsageFlags.ColorAttachmentBit) == 0)
             throw new InvalidOperationException("The swapchain images cannot be used as colour attachments.");
+
         SurfaceFormatKHR[] formats = ReadSurfaceFormats();
-        bool supportsTransparentFrameCorners = TrySelectTransparentSurfaceFormat(formats, capabilities, out SurfaceFormatKHR format);
+        bool supportsTransparentFrameCorners = TrySelectTransparentSurfaceFormat(formats, capabilities, out format);
         if (!supportsTransparentFrameCorners)
         {
             format = formats[0];
@@ -117,10 +210,12 @@ internal sealed unsafe partial class VulkanRenderer
                         break;
                     }
         }
+
         uint imageCount = capabilities.MinImageCount + 1;
         if (capabilities.MaxImageCount > 0)
             imageCount = Math.Min(imageCount, capabilities.MaxImageCount);
-        CompositeAlphaFlagsKHR alpha = supportsTransparentFrameCorners
+
+        alpha = supportsTransparentFrameCorners
             ? CompositeAlphaFlagsKHR.PreMultipliedBitKhr
             : CompositeAlphaFlagsKHR.OpaqueBitKhr;
         if ((capabilities.SupportedCompositeAlpha & alpha) == 0)
@@ -128,15 +223,19 @@ internal sealed unsafe partial class VulkanRenderer
             uint supported = (uint)capabilities.SupportedCompositeAlpha;
             alpha = (CompositeAlphaFlagsKHR)(supported & (~supported + 1));
         }
+
         uint* families = stackalloc uint[2] { _graphicsFamily, _presentFamily };
         bool concurrent = _graphicsFamily != _presentFamily;
         bool supportsSurfaceReadback = (capabilities.SupportedUsageFlags & ImageUsageFlags.TransferSrcBit) != 0;
         ImageUsageFlags imageUsage = ImageUsageFlags.ColorAttachmentBit;
-        if (supportsSurfaceReadback) imageUsage |= ImageUsageFlags.TransferSrcBit;
+        if (supportsSurfaceReadback)
+            imageUsage |= ImageUsageFlags.TransferSrcBit;
+
         var create = new SwapchainCreateInfoKHR
         {
             SType = StructureType.SwapchainCreateInfoKhr,
             Surface = _surface,
+            OldSwapchain = _swapchain,
             MinImageCount = imageCount,
             ImageFormat = format.Format,
             ImageColorSpace = format.ColorSpace,
@@ -151,64 +250,12 @@ internal sealed unsafe partial class VulkanRenderer
             PresentMode = PresentModeKHR.FifoKhr,
             Clipped = true
         };
-        Check(_swapchainApi!.CreateSwapchain(_device, &create, null, out _swapchain), "create swapchain");
+
+        Result result = _swapchainApi!.CreateSwapchain(_device, &create, null, out SwapchainKHR handle);
+        SwapchainKHR createdSwapchain = CheckHandle(result, handle, "create swapchain");
         _supportsTransparentFrameCorners = supportsTransparentFrameCorners;
         _supportsSurfaceReadback = supportsSurfaceReadback;
-        uint count = 0;
-        Check(_swapchainApi.GetSwapchainImages(_device, _swapchain, &count, null), "count swapchain images");
-        var images = new Image[count];
-        fixed (Image* data = images)
-            Check(_swapchainApi.GetSwapchainImages(_device, _swapchain, &count, data), "get swapchain images");
-        Array.Resize(ref images, (int)Math.Min(count, (uint)images.Length));
-        if (images.Length == 0)
-            throw new InvalidOperationException("The created Vulkan swapchain exposes no images.");
-        _swapchainImages = images;
-        count = (uint)images.Length;
-        _views = new ImageView[count];
-        _framebuffers = new Framebuffer[count];
-        _presentSemaphores = new Semaphore[count];
-        _presentFences = _presentFenceSupported ? new Fence[count] : [];
-        EnsurePainter(format.Format);
-        _colourFormat = format.Format;
-        _colourSpace = format.ColorSpace;
-        CreateHostedResources();
-        for (int index = 0; index < images.Length; index++)
-        {
-            var view = new ImageViewCreateInfo
-            {
-                SType = StructureType.ImageViewCreateInfo,
-                Image = images[index],
-                ViewType = ImageViewType.Type2D,
-                Format = format.Format,
-                SubresourceRange = new ImageSubresourceRange(ImageAspectFlags.ColorBit, 0, 1, 0, 1)
-            };
-            Check(_vk.CreateImageView(_device, &view, null, out _views[index]), "create swapchain image view");
-            ImageView attachment = _views[index];
-            var framebuffer = new FramebufferCreateInfo
-            {
-                SType = StructureType.FramebufferCreateInfo,
-                RenderPass = _renderPass,
-                AttachmentCount = 1,
-                PAttachments = &attachment,
-                Width = _extent.Width,
-                Height = _extent.Height,
-                Layers = 1
-            };
-            Check(_vk.CreateFramebuffer(_device, &framebuffer, null, out _framebuffers[index]), "create framebuffer");
-            var semaphore = new SemaphoreCreateInfo { SType = StructureType.SemaphoreCreateInfo };
-            Check(_vk.CreateSemaphore(_device, &semaphore, null, out _presentSemaphores[index]), "create per-image presentation semaphore");
-            if (_presentFenceSupported)
-            {
-                var fence = new FenceCreateInfo { SType = StructureType.FenceCreateInfo };
-                Check(_vk.CreateFence(_device, &fence, null, out _presentFences[index]), "create per-image presentation fence");
-            }
-        }
-        _framebufferGeneration++;
-        Console.WriteLine($"Vulkan swapchain: requested {width}x{height}, actual {_extent.Width}x{_extent.Height}; "
-            + $"format {format.Format}, colour space {format.ColorSpace}, FIFO, {count} images, composite alpha {alpha}.");
-        if (traceEnabled)
-            createElapsedTicks = Stopwatch.GetElapsedTime(createStart).Ticks;
-        return true;
+        return createdSwapchain;
     }
 
     private void WaitForDeviceDuringRetirement()
@@ -228,13 +275,19 @@ internal sealed unsafe partial class VulkanRenderer
         {
             _deviceLost = true;
             _hostedReleaseReason = HostedVulkanReleaseReason.DeviceLost;
-            return;
         }
-        if (result != Result.Success) _completionUnknown = true;
+        else if (result != Result.Success)
+            _completionUnknown = true;
         Check(result, "wait for device during resource retirement");
     }
 
-    private void DestroySwapchain(bool retirePainter = false)
+    private void DestroySwapchain()
+    {
+        ReleaseSwapchainResources(retirePainter: true);
+        DestroySwapchainHandle();
+    }
+
+    private void ReleaseSwapchainResources(bool retirePainter = false)
     {
         if (_presentRetirementUnknown)
         {
@@ -262,8 +315,20 @@ internal sealed unsafe partial class VulkanRenderer
             if (fence.Handle != 0) _vk.DestroyFence(_device, fence, null);
         _presentFences = [];
         _pendingPresentFence = default;
-        if (_swapchain.Handle != 0) _swapchainApi!.DestroySwapchain(_device, _swapchain, null);
+    }
+
+    private void DestroySwapchainHandle()
+    {
+        if (_swapchain.Handle != 0)
+            _swapchainApi!.DestroySwapchain(_device, _swapchain, null);
+
         _swapchain = default;
+    }
+
+    internal static T CheckHandle<T>(Result result, T handle, string operation) where T : unmanaged
+    {
+        Check(result, operation);
+        return handle;
     }
 
     private void EnsurePainter(Format format)

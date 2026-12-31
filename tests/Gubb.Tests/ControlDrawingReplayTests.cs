@@ -747,13 +747,6 @@ public sealed class ControlDrawingReplayTests
     [Test]
     public void Non_vertical_gradients_use_device_pixels_geometry_and_the_full_clip_anchor()
     {
-        static RgbaColor Pixel(DecodedRasterImage image, int x, int y)
-        {
-            int index = (y * image.Width + x) * 4;
-            ReadOnlySpan<byte> pixels = image.RgbaPixels;
-            return new RgbaColor(pixels[index], pixels[index + 1], pixels[index + 2], pixels[index + 3]);
-        }
-
         var blackToWhite = new[]
         {
             new CssGradientStop(0, new RgbaColor(0, 0, 0, 255)),
@@ -767,7 +760,7 @@ public sealed class ControlDrawingReplayTests
 
         DecodedRasterImage keyword = keywordContext.Images.Single().Source;
         DecodedRasterImage angle = angleContext.Images.Single().Source;
-        Assert.That(Pixel(keyword, 0, 0).R, Is.Not.EqualTo(Pixel(angle, 0, 0).R),
+        Assert.That(RasterPixel(keyword, 0, 0).R, Is.Not.EqualTo(RasterPixel(angle, 0, 0).R),
             "A non-square corner keyword uses its diagonal vector, which differs from a 45 degree angle.");
 
         var circleContext = new RecordingContext(pixelScale: 1) { SupportsRasterImages = true };
@@ -776,8 +769,8 @@ public sealed class ControlDrawingReplayTests
             0, 0, 20, 6, 0);
         GradientPainter.Draw(ellipseContext, new CssGradient(CssGradientKind.Ellipse, .25, .75, blackToWhite),
             0, 0, 20, 6, 0);
-        Assert.That(Pixel(circleContext.Images.Single().Source, 19, 0).R,
-            Is.Not.EqualTo(Pixel(ellipseContext.Images.Single().Source, 19, 0).R),
+        Assert.That(RasterPixel(circleContext.Images.Single().Source, 19, 0).R,
+            Is.Not.EqualTo(RasterPixel(ellipseContext.Images.Single().Source, 19, 0).R),
             "An off-centre circle and ellipse use their distinct farthest-corner radii.");
 
         var alphaStops = new[]
@@ -787,7 +780,7 @@ public sealed class ControlDrawingReplayTests
         };
         var alphaContext = new RecordingContext(pixelScale: 1) { SupportsRasterImages = true };
         GradientPainter.Draw(alphaContext, CssGradient.Linear(90, alphaStops), 0, 0, 9, 1, 0);
-        Assert.That(Pixel(alphaContext.Images.Single().Source, 4, 0), Is.EqualTo(new RgbaColor(0, 0, 255, 128)),
+        Assert.That(RasterPixel(alphaContext.Images.Single().Source, 4, 0), Is.EqualTo(new RgbaColor(0, 0, 255, 128)),
             "A transparent coloured stop keeps its visible hue during premultiplied interpolation.");
 
         var wholeContext = new RecordingContext(pixelScale: 1) { SupportsRasterImages = true };
@@ -800,9 +793,9 @@ public sealed class ControlDrawingReplayTests
         DecodedRasterImage whole = wholeContext.Images.Single().Source;
         DecodedRasterImage clipped = clippedContext.Images.Single().Source;
         Assert.That((clipped.Width, clipped.Height), Is.EqualTo((6, 2)));
-        Assert.That(Pixel(clipped, 0, 0), Is.EqualTo(Pixel(whole, 3, 1)),
+        Assert.That(RasterPixel(clipped, 0, 0), Is.EqualTo(RasterPixel(whole, 3, 1)),
             "Clipping changes the emitted tile bounds, not the gradient anchor or sampled colour.");
-        Assert.That(Pixel(clipped, 5, 1), Is.EqualTo(Pixel(whole, 8, 2)));
+        Assert.That(RasterPixel(clipped, 5, 1), Is.EqualTo(RasterPixel(whole, 8, 2)));
     }
 
     [Test]
@@ -4094,6 +4087,49 @@ public sealed class ControlDrawingReplayTests
     }
 
     [Test]
+    public void GradientRasterKeepsHardStopTiesAndInterpolatesBetweenStops()
+    {
+        CssGradient hardStops = CssGradient.Linear(90,
+        [
+            new(0, new RgbaColor(255, 0, 0, 255)),
+            new(.15, new RgbaColor(255, 0, 0, 255)),
+            new(.15, new RgbaColor(0, 0, 255, 255)),
+            new(.25, new RgbaColor(0, 0, 255, 255)),
+            new(.25, new RgbaColor(0, 255, 0, 255)),
+            new(.5, new RgbaColor(255, 255, 255, 255)),
+            new(1, new RgbaColor(0, 0, 0, 255))
+        ]);
+        var horizontal = new RecordingContext { SupportsRasterImages = true };
+        GradientPainter.Draw(horizontal, hardStops, 0, 0, 10, 1, 0,
+            roundedCorners: GradientPainter.RoundedCorners.None);
+        DecodedRasterImage horizontalImage = horizontal.Images.Single().Source;
+        Assert.That(RasterPixel(horizontalImage, 1, 0), Is.EqualTo(new RgbaColor(0, 0, 255, 255)),
+            "The second pixel is just above the 0.15 stop after the original projection arithmetic.");
+        Assert.That(RasterPixel(horizontalImage, 2, 0), Is.EqualTo(new RgbaColor(0, 0, 255, 255)),
+            "An exact tie at 0.25 selects the first stop at that offset.");
+        Assert.That(RasterPixel(horizontalImage, 3, 0), Is.EqualTo(new RgbaColor(102, 255, 102, 255)),
+            "A sample between the later stops interpolates from the immediately preceding stop.");
+    }
+
+    [Test]
+    public void GradientRasterSamplesOffCentreEllipseAcrossRowsAndSides()
+    {
+        CssGradient ellipse = new(CssGradientKind.Ellipse, .3, .6,
+        [
+            new(0, new RgbaColor(0, 0, 0, 128)),
+            new(1, new RgbaColor(255, 255, 255, 128))
+        ]);
+        var radial = new RecordingContext { SupportsRasterImages = true };
+        GradientPainter.Draw(radial, ellipse, 0, 0, 10, 8, 0,
+            roundedCorners: GradientPainter.RoundedCorners.None);
+        DecodedRasterImage radialImage = radial.Images.Single().Source;
+        Assert.That(RasterPixel(radialImage, 0, 0), Is.EqualTo(new RgbaColor(174, 174, 174, 128)));
+        Assert.That(RasterPixel(radialImage, 9, 0), Is.EqualTo(new RgbaColor(233, 233, 233, 128)));
+        Assert.That(RasterPixel(radialImage, 0, 7), Is.EqualTo(new RgbaColor(120, 120, 120, 128)));
+        Assert.That(RasterPixel(radialImage, 9, 7), Is.EqualTo(new RgbaColor(196, 196, 196, 128)));
+    }
+
+    [Test]
     public void GradientPainterKeepsFractionalBandEdgesAndRepeatedStopSampling()
     {
         var gradient = new CssGradient([
@@ -4124,13 +4160,6 @@ public sealed class ControlDrawingReplayTests
     [TestCase(.64)]
     public void RoundedGradientsUsePartialCoverageAtCurvedEdges(double scale)
     {
-        static RgbaColor Pixel(DecodedRasterImage image, int x, int y)
-        {
-            int index = (y * image.Width + x) * 4;
-            ReadOnlySpan<byte> pixels = image.RgbaPixels;
-            return new RgbaColor(pixels[index], pixels[index + 1], pixels[index + 2], pixels[index + 3]);
-        }
-
         CssGradient solid = CssGradient.Linear(90,
         [
             new(0, new RgbaColor(30, 80, 130, 200)),
@@ -4140,7 +4169,7 @@ public sealed class ControlDrawingReplayTests
         GradientPainter.Draw(raster, solid, 0, 0, 16, 16, 7);
         DecodedRasterImage shortBar = raster.Images.Single().Source;
         byte[] rasterAlphas = Enumerable.Range(0, shortBar.Height).SelectMany(y =>
-            Enumerable.Range(0, shortBar.Width).Select(x => Pixel(shortBar, x, y).A)).ToArray();
+            Enumerable.Range(0, shortBar.Width).Select(x => RasterPixel(shortBar, x, y).A)).ToArray();
         Assert.That(rasterAlphas, Does.Contain((byte)200).And.Contain((byte)0));
         Assert.That(rasterAlphas.Any(alpha => alpha is > 0 and < 200), Is.True,
             "A rounded raster has transparent corners, solid interior pixels and partial-alpha edge pixels.");
@@ -4150,7 +4179,7 @@ public sealed class ControlDrawingReplayTests
             double centre = (1 + .5) / scale;
             Assert.That(contour.TryGetHorizontalSpan(.5 / scale, out double left, out _), Is.True);
             Assert.That(centre, Is.LessThan(left), "This edge pixel's centre lies outside the curved contour.");
-            Assert.That(Pixel(shortBar, 1, 0).A, Is.GreaterThan((byte)0),
+            Assert.That(RasterPixel(shortBar, 1, 0).A, Is.GreaterThan((byte)0),
                 "The raster retains coverage where the pixel centre misses the rounded corner.");
         }
 
@@ -4163,7 +4192,7 @@ public sealed class ControlDrawingReplayTests
         GradientPainter.Draw(translucentPanel, panelGradient, 0, 0, 100, 80, 20);
         DecodedRasterImage panel = translucentPanel.Images.Single().Source;
         byte[] panelAlphas = Enumerable.Range(0, panel.Height).SelectMany(y =>
-            Enumerable.Range(0, panel.Width).Select(x => Pixel(panel, x, y).A)).ToArray();
+            Enumerable.Range(0, panel.Width).Select(x => RasterPixel(panel, x, y).A)).ToArray();
         Assert.That(panelAlphas, Does.Contain((byte)128).And.Contain((byte)0));
         Assert.That(panelAlphas.Any(alpha => alpha is > 0 and < 128), Is.True,
             "A larger translucent panel keeps its intended alpha and applies edge coverage to it.");
@@ -4183,8 +4212,8 @@ public sealed class ControlDrawingReplayTests
         GradientPainter.Draw(oneSided, solid, 0, 0, 16, 16, 7,
             roundedCorners: GradientPainter.RoundedCorners.TopLeft);
         DecodedRasterImage oneSidedImage = oneSided.Images.Single().Source;
-        Assert.That(Pixel(oneSidedImage, 0, 0).A, Is.LessThan(200));
-        Assert.That(Pixel(oneSidedImage, oneSidedImage.Width - 1, 0).A, Is.EqualTo(200));
+        Assert.That(RasterPixel(oneSidedImage, 0, 0).A, Is.LessThan(200));
+        Assert.That(RasterPixel(oneSidedImage, oneSidedImage.Width - 1, 0).A, Is.EqualTo(200));
         CssGradient verticalSolid = CssGradient.Linear(180,
         [
             new(0, new RgbaColor(30, 80, 130, 200)),
@@ -4206,8 +4235,8 @@ public sealed class ControlDrawingReplayTests
                 roundedCorners: GradientPainter.RoundedCorners.TopLeft);
             GradientPainter.Draw(croppedRaster, solid, 0, 0, 16, 16, 7,
                 roundedCorners: GradientPainter.RoundedCorners.TopLeft);
-            Assert.That(Pixel(croppedRaster.Images.Single().Source, 6, 0).A,
-                Is.EqualTo(Pixel(fullRaster.Images.Single().Source, 6, 0).A).And.LessThan((byte)200));
+            Assert.That(RasterPixel(croppedRaster.Images.Single().Source, 6, 0).A,
+                Is.EqualTo(RasterPixel(fullRaster.Images.Single().Source, 6, 0).A).And.LessThan((byte)200));
 
             var fullBands = new RecordingContext(pixelScale: 1)
             {
@@ -4234,10 +4263,10 @@ public sealed class ControlDrawingReplayTests
         GradientPainter.Draw(fractionalOriginRaster, solid, 0, 0, 16, 16, 7,
             roundedCorners: GradientPainter.RoundedCorners.TopLeft);
         DecodedRasterImage fractionalOriginImage = fractionalOriginRaster.Images.Single().Source;
-        Assert.That(Pixel(fractionalOriginImage, fractionalOriginImage.Width - 1, 0).A, Is.EqualTo(200),
+        Assert.That(RasterPixel(fractionalOriginImage, fractionalOriginImage.Width - 1, 0).A, Is.EqualTo(200),
             "A squared top-right corner stays solid when the clipped pixel grid starts at a fractional origin.");
         Assert.That(Enumerable.Range(0, fractionalOriginImage.Width).Any(x =>
-            Pixel(fractionalOriginImage, x, 0).A is > 0 and < 200), Is.True,
+            RasterPixel(fractionalOriginImage, x, 0).A is > 0 and < 200), Is.True,
             "The opposite rounded corner still gets partial coverage on that same row.");
 
         var fractionalOriginBands = new RecordingContext(pixelScale: 1)
@@ -4783,6 +4812,45 @@ public sealed class ControlDrawingReplayTests
             .Any(pixel => pixel[3] is > 0 and < 128), Is.True);
         AssertRasterAlphaAt(context.Images, shadowScope, bounds.X + bounds.Width / 2,
             bounds.Y + bounds.Height / 2, 0);
+    }
+
+    [Test]
+    public void SharpShadowRowsKeepFractionalCoverageAndTheCentreExclusionGate()
+    {
+        var outer = new CapturedBoxDecoration(null, new(0, null), new(0, null), new(0, null), new(0, null),
+            Shadow: new BoxShadowList(new BoxShadow(0.25, 0, 0, 0, new RgbaColor(0, 0, 0, 128))));
+        var outerContext = new RecordingContext { SupportsRasterImages = true };
+        BoxShadowPainter.Draw(outerContext, new LogicalBounds(0, 0, 4, 4), outer,
+            new LogicalBounds(-1, -1, 8, 8), inset: false);
+
+        Assert.That(RasterAlphaAt(outerContext.Images, default, 4.5, 1.5), Is.EqualTo(32));
+
+        var inset = new CapturedBoxDecoration(null, new(0, null), new(0, null), new(0, null), new(0, null),
+            Shadow: new BoxShadowList(new BoxShadow(1.25, 0, 0, 0, new RgbaColor(0, 0, 0, 128), inset: true)));
+        var insetContext = new RecordingContext { SupportsRasterImages = true };
+        BoxShadowPainter.Draw(insetContext, new LogicalBounds(0.6, 0.75, 4, 4), inset,
+            new LogicalBounds(0, 0, 5, 4), inset: true);
+
+        Assert.That(RasterAlphaAt(insetContext.Images, default, 1.5, 1.5), Is.EqualTo(96));
+        Assert.That(RasterAlphaAt(insetContext.Images, default, 0.5, 1.5), Is.Zero,
+            "The pixel centre is to the left of the inset even though subpixels lie inside.");
+        Assert.That(RasterAlphaAt(insetContext.Images, default, 1.5, 0.5), Is.Zero,
+            "The first row has no padding span at its centre.");
+    }
+
+    [Test]
+    public void SharpOuterShadowUsesTheAsymmetricCornerSpanForEachRow()
+    {
+        var decoration = new CapturedBoxDecoration(null, new(0, null), new(0, null), new(0, null), new(0, null),
+            Radii: new BorderRadii(4, 0, 0, 0),
+            Shadow: new BoxShadowList(new BoxShadow(-1, 0, 0, 0, new RgbaColor(0, 0, 0, 128))));
+        var context = new RecordingContext { SupportsRasterImages = true };
+        BoxShadowPainter.Draw(context, new LogicalBounds(0, 0, 12, 12), decoration,
+            new LogicalBounds(-3, -2, 18, 16), inset: false);
+
+        // These rows cover 3/16 and 12/16 samples as the asymmetric corner span widens.
+        Assert.That(RasterAlphaAt(context.Images, default, 0.5, 0.5), Is.EqualTo(24));
+        Assert.That(RasterAlphaAt(context.Images, default, 0.5, 1.5), Is.EqualTo(96));
     }
 
     [Test]
@@ -8481,6 +8549,13 @@ public sealed class ControlDrawingReplayTests
         element.LocalStyle.Set(widthProperty, LayoutLength.Pixels(width));
         element.LocalStyle.Set(styleProperty, LayoutBorderStyle.Solid);
         element.LocalStyle.Set(colourProperty, colour);
+    }
+
+    private static RgbaColor RasterPixel(DecodedRasterImage image, int x, int y)
+    {
+        int index = (y * image.Width + x) * 4;
+        ReadOnlySpan<byte> pixels = image.RgbaPixels;
+        return new RgbaColor(pixels[index], pixels[index + 1], pixels[index + 2], pixels[index + 3]);
     }
 
     private static void AssertLastFillAt(RecordingContext context, double x, double y, RgbColor expected)

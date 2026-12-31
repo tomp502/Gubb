@@ -599,27 +599,38 @@ public sealed partial class CpuEditorRasterTests
         using var session = new CpuRenderSession(presenter);
         var viewport = new LogicalBounds(0, 0, 600, 600);
         var geometry = new UiGeometrySnapshot(new WindowGeometry(viewport, 1), 600, 600);
-        (string Text, string Family, double Size, bool Italic, RgbaColor Colour)[] batch = exceedCoverageBytes
-            ? [("ABCDEFGHIJKLMNOPQRSTUVWXYZ", "Noto Sans", 240, false, new RgbaColor(255, 255, 255, 255))]
-            : Enumerable.Range(0, 257).Select(index => (" ", "Noto Sans", 4d + index * 0.5, false,
-                new RgbaColor(255, 255, 255, 255))).ToArray();
+        var ink = new RgbaColor(255, 255, 255, 255);
+        GlyphBatchDrawing warmDraw;
+        GlyphBatchDrawing overBudgetDraw;
+        if (exceedCoverageBytes)
+        {
+            warmDraw = new([("A", "Noto Sans", 240, false, ink)]);
+            overBudgetDraw = new([("ABCDEFGHIJKLMNOPQRSTUVWXYZ", "Noto Sans", 240, false, ink)]);
+        }
+        else
+        {
+            // Distinct sizes of a space fill the table without using any coverage bytes.
+            var spaces = Enumerable.Range(0, 1024)
+                .Select(index => (" ", "Noto Sans", 4d + index * 0.125, false, ink))
+                .ToArray();
+            warmDraw = new(spaces);
+            overBudgetDraw = new([(" ", "Noto Sans", 132, false, ink)]);
+        }
 
-        var warmDraw = exceedCoverageBytes
-            ? new GlyphBatchDrawing([("A", "Noto Sans", 240, false, new RgbaColor(255, 255, 255, 255))])
-            : new GlyphBatchDrawing([(" ", "Noto Sans", 4, false, new RgbaColor(255, 255, 255, 255))]);
         Assert.That(session.Draw(warmDraw, geometry, null), Is.True);
-        var glyphMasks = GetSessionGlyphMasks(session)!;
+        var glyphMasks = GetSessionGlyphMasks(session)
+            ?? throw new AssertionException("The session discarded glyph masks within both limits.");
+        Assert.That(glyphMasks.Count, Is.EqualTo(exceedCoverageBytes ? 1 : 1024));
 
-        var overBudgetDraw = new GlyphBatchDrawing(batch);
         Assert.That(session.Draw(overBudgetDraw, geometry, null), Is.True);
-        Assert.That(glyphMasks.Count, Is.EqualTo(exceedCoverageBytes ? 26 : 257));
+        Assert.That(glyphMasks.Count, Is.EqualTo(exceedCoverageBytes ? 26 : 1025));
         long coverageBytes = CoverageBytes(glyphMasks);
         TestContext.Out.WriteLine($"Oversized draw used {glyphMasks.Count} entries and {coverageBytes} coverage bytes.");
         if (exceedCoverageBytes)
             Assert.That(coverageBytes, Is.GreaterThan(256 * 1024));
         else
-            Assert.That(coverageBytes, Is.Zero,
-                "the 257 distinct space masks isolate the entry-count limit with no coverage bytes");
+            Assert.That(coverageBytes, Is.Zero);
+
         Assert.That(GetSessionGlyphMasks(session), Is.Null, "the session drops the table and its backing capacity after an over-budget draw");
 
         Assert.That(session.Draw(warmDraw, geometry, null), Is.True);
@@ -805,6 +816,77 @@ public sealed partial class CpuEditorRasterTests
         Assert.That(Pixel(pixels, 8, 2, 4), Is.EqualTo(new byte[] { 90, 80, 70, 255 }), "a bottom-only border keeps the background above it");
         Assert.That(Pixel(pixels, 8, 1, 5), Is.EqualTo(new byte[] { 90, 80, 70, 255 }), "a bottom-only border keeps the background at the sides");
         Assert.That(Pixel(pixels, 8, 2, 7), Is.EqualTo(new byte[] { 10, 20, 200, 255 }), "the bottom border uses its own colour");
+    }
+
+    [Test]
+    public void DrawsUnscaledImagesFromClippedSourceRowsAndColumns()
+    {
+        using var provider = new HarfBuzzFreeTypeTextProvider();
+        const int width = 5;
+        const int height = 5;
+        const int rowPixels = width + 1;
+        const int stride = rowPixels * 4;
+        byte[] pixels = new byte[stride * height];
+        pixels.AsSpan().Fill(40);
+
+        var source = new DecodedRasterImage(4, 4,
+        [
+            1, 2, 3, 255, 4, 5, 6, 255, 7, 8, 9, 255, 10, 11, 12, 255,
+            13, 14, 15, 255, 200, 100, 20, 128, 30, 220, 40, 0, 50, 60, 70, 255,
+            21, 22, 23, 255, 80, 90, 200, 255, 100, 110, 120, 128, 31, 32, 33, 255,
+            34, 35, 36, 255, 37, 38, 39, 255, 40, 41, 42, 255, 43, 44, 45, 255
+        ]);
+        var context = new CpuDrawingContext(pixels, width, height, stride, provider, scale: 1.25);
+
+        // The snapped image occupies four pixels per side. Only the middle two rows and columns are visible.
+        using (context.BeginControl(new LogicalBounds(1, 1, 3, 3), new LogicalBounds(1.5, 1.5, 1.5, 1.5)))
+            context.DrawImage(source, new LogicalBounds(0, 0, 3, 3));
+
+        Assert.That(Pixel(pixels, rowPixels, 2, 2), Is.EqualTo(new byte[] { 30, 70, 120, 148 }),
+            "partial alpha blends with the existing background at the cropped source offset");
+        Assert.That(Pixel(pixels, rowPixels, 3, 2), Is.All.EqualTo((byte)40),
+            "transparent pixels leave the destination unchanged");
+        Assert.That(Pixel(pixels, rowPixels, 2, 3), Is.EqualTo(new byte[] { 200, 90, 80, 255 }),
+            "opaque pixels are written in BGRA order at the next source row");
+        Assert.That(Pixel(pixels, rowPixels, 3, 3), Is.EqualTo(new byte[] { 80, 75, 70, 148 }));
+        Assert.That(Pixel(pixels, rowPixels, 1, 2), Is.All.EqualTo((byte)40),
+            "pixels outside the clipped image remain untouched");
+
+        for (int y = 0; y < height; y++)
+            Assert.That(Pixel(pixels, rowPixels, width, y), Is.All.EqualTo((byte)40), "row padding remains untouched");
+    }
+
+    [Test]
+    public void SamplesRoundedAndClippedScaledImages()
+    {
+        using var provider = new HarfBuzzFreeTypeTextProvider();
+        byte[] opaquePixels = new byte[8 * 8 * 4];
+        opaquePixels.AsSpan().Fill(255);
+        var opaqueImage = new DecodedRasterImage(8, 8, opaquePixels);
+        byte[] roundedPixels = new byte[8 * 8 * 4];
+        var roundedContext = new CpuDrawingContext(roundedPixels, 8, 8, 8 * 4, provider);
+        var roundedBounds = new LogicalBounds(0, 0, 8, 8);
+
+        using (roundedContext.BeginControl(roundedBounds, roundedBounds,
+            RoundedBoxContour.FromUniformRadius(roundedBounds, 4)))
+            roundedContext.DrawImage(opaqueImage, roundedBounds);
+
+        Assert.That(Pixel(roundedPixels, 8, 0, 0), Is.EqualTo(new byte[] { 0, 0, 0, 0 }),
+            "the rounded clip keeps the image sampler's corner coverage");
+        Assert.That(Pixel(roundedPixels, 8, 4, 4), Is.All.EqualTo((byte)255));
+
+        byte[] scaledPixels = new byte[4 * 2 * 4];
+        var scaledContext = new CpuDrawingContext(scaledPixels, 4, 2, 4 * 4, provider, scale: 2);
+        var scaledViewport = new LogicalBounds(0, 0, 2, 1);
+        var scaledImage = new DecodedRasterImage(2, 1, [255, 0, 0, 255, 0, 255, 0, 255]);
+
+        using (scaledContext.BeginControl(scaledViewport, new LogicalBounds(0, 0, 1, 0.5)))
+            scaledContext.DrawImage(scaledImage, scaledViewport);
+
+        Assert.That(Pixel(scaledPixels, 4, 0, 0), Is.EqualTo(new byte[] { 0, 0, 255, 255 }));
+        Assert.That(Pixel(scaledPixels, 4, 1, 0), Is.EqualTo(new byte[] { 0, 0, 255, 255 }),
+            "the clipped scaled draw keeps sampling from its original destination bounds");
+        Assert.That(Pixel(scaledPixels, 4, 2, 0), Is.EqualTo(new byte[] { 0, 0, 0, 0 }));
     }
 
     [TestCase(1, 0, 0)]

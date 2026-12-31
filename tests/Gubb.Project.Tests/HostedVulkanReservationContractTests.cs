@@ -1,13 +1,27 @@
 using Gubb.Controls;
 using Gubb.Hosting;
 using Gubb.Hosting.Vulkan;
+using Gubb.Rendering.Vulkan;
 using NUnit.Framework;
+using Silk.NET.Vulkan;
 
 namespace Gubb.Project.Tests;
 
 [TestFixture]
 public sealed class HostedVulkanReservationContractTests
 {
+    [Test]
+    public void VulkanHandleIsReturnedOnlyAfterSuccessfulCreation()
+    {
+        var handle = new SwapchainKHR(123);
+
+        Assert.That(VulkanRenderer.CheckHandle(Result.Success, handle, "create swapchain"), Is.EqualTo(handle));
+
+        VulkanRenderer.VulkanFailure failure = Assert.Throws<VulkanRenderer.VulkanFailure>(
+            () => VulkanRenderer.CheckHandle(Result.ErrorDeviceLost, handle, "create swapchain"))!;
+        Assert.That(failure.Result, Is.EqualTo(Result.ErrorDeviceLost));
+    }
+
     [Test]
     public void ReservationRejectsDuplicatesAndWrongOwnerThenCanBeReleasedIdempotently()
     {

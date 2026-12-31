@@ -422,7 +422,7 @@ internal sealed unsafe partial class VulkanRenderer : IDisposable
         if (_surfaceLost)
         {
             WaitForDeviceDuringRetirement();
-            DestroySwapchain(retirePainter: true);
+            DestroySwapchain();
             _destroySurface(_vk, _instance, _surface);
             _surface = default;
             _surface = _createSurface(_vk, _instance);
@@ -443,7 +443,7 @@ internal sealed unsafe partial class VulkanRenderer : IDisposable
             long recreationStart = traceEnabled ? Stopwatch.GetTimestamp() : 0;
             if (_swapchain.Handle != 0)
                 WaitForDeviceDuringRetirement();
-            DestroySwapchain();
+            ReleaseSwapchainResources();
             if (!CreateSwapchain(width, height, out long createElapsedTicks))
                 return false;
             _requestedWidth = width;
@@ -981,7 +981,7 @@ internal sealed unsafe partial class VulkanRenderer : IDisposable
             DestroySurfaceReadback(pendingSurfaceReadback);
             _surfaceReadbackPending = null;
         }
-        try { DestroySwapchain(retirePainter: true); }
+        try { DestroySwapchain(); }
         catch (Exception error)
         {
             if (_hostedCallbackFailed) { _retainParents = true; return error; }

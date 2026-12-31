@@ -51,16 +51,31 @@ internal readonly struct GradientGeometry
 
     internal double Position(double x, double y)
     {
+        return PositionFromYContribution(x, YContribution(y));
+    }
+
+    internal double YContribution(double y)
+    {
+        if (IsRadial)
+        {
+            double dy = (y - CentreY) / RadiusY;
+            return dy * dy;
+        }
+
+        return (y - CentreY) * DirectionY;
+    }
+
+    internal double PositionFromYContribution(double x, double yContribution)
+    {
         if (IsRadial)
         {
             if (RadiusX <= 0 || RadiusY <= 0) return 0;
             double dx = (x - CentreX) / RadiusX;
-            double dy = (y - CentreY) / RadiusY;
-            return Math.Sqrt(dx * dx + dy * dy);
+            return Math.Sqrt(dx * dx + yContribution);
         }
 
         if (ProjectionExtent <= 0 || !double.IsFinite(ProjectionExtent)) return 0;
-        double projection = (x - CentreX) * DirectionX + (y - CentreY) * DirectionY;
+        double projection = (x - CentreX) * DirectionX + yContribution;
         return .5 + projection / ProjectionExtent;
     }
 

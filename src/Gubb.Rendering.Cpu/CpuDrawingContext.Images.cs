@@ -37,8 +37,14 @@ internal sealed partial class CpuDrawingContext
         int top = DrawingPixelEdge.Round(clip.Y, 1);
         int right = DrawingPixelEdge.Round(clip.Right, 1);
         int bottom = DrawingPixelEdge.Round(clip.Bottom, 1);
-        ReadOnlySpan<byte> rgba = source.RgbaPixels;
 
+        if (_roundedClips.Count == 0 && area.Width == source.Width && area.Height == source.Height)
+        {
+            DrawUnscaledImageRows(source, area, left, top, right, bottom);
+            return;
+        }
+
+        ReadOnlySpan<byte> rgba = source.RgbaPixels;
         for (int y = top; y < bottom; y++)
         {
             if (!TryGetRoundedRowSpans(y, left, right, out RoundedRowSpans spans)) continue;
@@ -53,6 +59,39 @@ internal sealed partial class CpuDrawingContext
                 int index = (sourceY * source.Width + sourceX) * 4;
                 byte alpha = (byte)Math.Clamp((int)Math.Round(rgba[index + 3] * shapeCoverage), 0, byte.MaxValue);
                 if (alpha != 0) Blend(x, y, new(rgba[index], rgba[index + 1], rgba[index + 2]), alpha);
+            }
+        }
+    }
+
+    private void DrawUnscaledImageRows(DecodedRasterImage source, LogicalBounds area,
+        int left, int top, int right, int bottom)
+    {
+        ReadOnlySpan<byte> rgba = source.RgbaPixels;
+        Span<byte> pixels = _pixels.Span;
+        int sourceLeft = left - (int)area.X;
+
+        for (int y = top; y < bottom; y++)
+        {
+            int sourceIndex = ((y - (int)area.Y) * source.Width + sourceLeft) * 4;
+            int destinationIndex = y * _stride + left * 4;
+
+            for (int x = left; x < right; x++)
+            {
+                byte alpha = rgba[sourceIndex + 3];
+                if (alpha == byte.MaxValue)
+                {
+                    pixels[destinationIndex] = rgba[sourceIndex + 2];
+                    pixels[destinationIndex + 1] = rgba[sourceIndex + 1];
+                    pixels[destinationIndex + 2] = rgba[sourceIndex];
+                    pixels[destinationIndex + 3] = byte.MaxValue;
+                }
+                else if (alpha != 0)
+                {
+                    Blend(x, y, new(rgba[sourceIndex], rgba[sourceIndex + 1], rgba[sourceIndex + 2]), alpha);
+                }
+
+                sourceIndex += 4;
+                destinationIndex += 4;
             }
         }
     }

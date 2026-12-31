@@ -32,6 +32,64 @@ public sealed class TextAtlasManagedPackingTests
     }
 
     [Test]
+    public void PackPixelsKeepsTightMixedHeightFitAndEmptyGlyphCoverage()
+    {
+        GlyphKey[] keys = [new(0, 10, 16), new(0, 11, 16), new(0, 12, 16), new(0, 13, 16), new(0, 14, 16)];
+        var bitmaps = new Dictionary<uint, GlyphBitmap>
+        {
+            [10] = new(5, 4, 0, 0, Enumerable.Range(1, 20).Select(value => (byte)value).ToArray()),
+            [11] = new(2, 2, 0, 0, [21, 22, 23, 24]),
+            [12] = new(5, 3, 0, 0, [25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39]),
+            [13] = new(2, 1, 0, 0, [40, 41]),
+            [14] = new(0, 0, 0, 0, [])
+        };
+        var provider = new FixtureTextProvider { Bitmaps = bitmaps };
+        var atlas = CreateAtlas(keys, null, 11, provider);
+        byte[] pixels = atlas.PackPixels();
+
+        Assert.Multiple(() =>
+        {
+            Assert.That((atlas.Width, atlas.Height), Is.EqualTo((11, 11)),
+                "First-occurrence order fits at the device limit while height sorting would need 14 pixels.");
+            Assert.That(atlas.Glyphs.Keys, Is.EquivalentTo(keys));
+            Assert.That(atlas.Glyphs[keys[^1]].Bitmap, Is.SameAs(bitmaps[14]));
+            foreach (GlyphKey key in keys)
+                Assert.That(atlas.Glyphs[key].Bitmap.Coverage, Is.EqualTo(bitmaps[key.Index].Coverage));
+            Assert.That(pixels[0], Is.Zero, "Uncovered pixels, including glyph padding, stay zero.");
+        });
+    }
+
+    [Test]
+    public void PackPixelsChoosesShorterHeightOrderForMixedGlyphHeights()
+    {
+        GlyphKey[] keys = [new(0, 10, 16), new(0, 11, 16), new(0, 12, 16), new(0, 13, 16)];
+        var bitmaps = new Dictionary<uint, GlyphBitmap>
+        {
+            [10] = new(2, 6, 0, 0, Enumerable.Repeat((byte)10, 12).ToArray()),
+            [11] = new(2, 1, 0, 0, [11, 11]),
+            [12] = new(2, 6, 0, 0, Enumerable.Repeat((byte)12, 12).ToArray()),
+            [13] = new(2, 1, 0, 0, [13, 13])
+        };
+        var provider = new FixtureTextProvider { Bitmaps = bitmaps };
+        var atlas = CreateAtlas(keys, null, 16, provider);
+        byte[] pixels = atlas.PackPixels();
+
+        Assert.Multiple(() =>
+        {
+            Assert.That((atlas.Width, atlas.Height), Is.EqualTo((10, 11)),
+                "Sorting groups the two tall glyphs and saves five atlas rows.");
+            foreach (GlyphKey key in keys)
+            {
+                AtlasGlyph glyph = atlas.Glyphs[key];
+                byte marker = (byte)key.Index;
+                Assert.That(pixels[glyph.Y * atlas.Width + glyph.X], Is.EqualTo(marker));
+                Assert.That(pixels[glyph.Y * atlas.Width + glyph.X - 1], Is.Zero,
+                    "The left padding for each placed bitmap stays zero.");
+            }
+        });
+    }
+
+    [Test]
     public void RebuildReusesMatchingProviderGlyphsWithoutRasterisingAgain()
     {
         var provider = new FixtureTextProvider();
@@ -189,6 +247,7 @@ public sealed class TextAtlasManagedPackingTests
     {
         internal bool Oversized { get; init; }
         internal byte Marker { get; init; } = 5;
+        internal IReadOnlyDictionary<uint, GlyphBitmap>? Bitmaps { get; init; }
         internal int RasterizeCalls { get; private set; }
         public ShapedText Shape(string text, int size26Dot6, string? fontFamily = null, FontWeight weight = default) => Empty;
         public int ResolveFaceId(string? fontFamily, FontWeight weight = default) => 0;
@@ -197,6 +256,9 @@ public sealed class TextAtlasManagedPackingTests
         public GlyphBitmap Rasterize(uint glyph, int size26Dot6, int faceId = 0, bool italic = false)
         {
             RasterizeCalls++;
+            if (Bitmaps is not null && Bitmaps.TryGetValue(glyph, out GlyphBitmap? bitmap))
+                return bitmap;
+
             return Oversized
                 ? new GlyphBitmap(8, 1, 0, 0, new byte[8])
                 : glyph == 10

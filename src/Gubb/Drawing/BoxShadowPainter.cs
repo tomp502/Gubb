@@ -8,9 +8,22 @@ internal static class BoxShadowPainter
 {
     private const int TileSize = 256;
     private const int MaximumVerticalSamples = 128;
+    private const int SamplesPerAxis = 4;
     private static readonly double TruncatedNormalRange = NormalCdf(3) - NormalCdf(-3);
     [ThreadStatic] private static DecodedRasterImageCache<RasterKey>? _rasterCache;
     private readonly record struct WeightedSpan(double Left, double Right, double Weight);
+
+    private readonly record struct HorizontalSpan(double Left, double Right)
+    {
+        internal bool IsEmpty => Left >= Right;
+        internal bool Contains(double x) => !IsEmpty && x >= Left && x <= Right;
+
+        internal static HorizontalSpan At(RoundedBoxContour contour, double y) =>
+            contour.TryGetHorizontalSpan(y, out double left, out double right)
+                ? new HorizontalSpan(left, right)
+                : default;
+    }
+
     private readonly record struct RasterKey(BoxShadow Shadow, double Scale, RoundedBoxContour CoverageContour,
         int X, int Y, int Width, int Height);
 
@@ -141,6 +154,9 @@ internal static class BoxShadowPainter
         double sigma = shadow.Blur / 2;
         bool cacheable = (long)endX - firstX <= TileSize && (long)endY - firstY <= TileSize;
         RoundedBoxContour coverageContour = shadow.Inset ? padding : border;
+        Span<HorizontalSpan> coverageSpans = stackalloc HorizontalSpan[SamplesPerAxis];
+        Span<HorizontalSpan> sourceSpans = stackalloc HorizontalSpan[SamplesPerAxis];
+
         for (long tileY = firstY; tileY < endY; tileY += TileSize)
         for (long tileX = firstX; tileX < endX; tileX += TileSize)
         {
@@ -165,24 +181,42 @@ internal static class BoxShadowPainter
 
             byte[] pixels = new byte[checked(width * height * 4)];
             WeightedSpan[]? rowSpans = sigma > 0 ? new WeightedSpan[MaximumVerticalSamples] : null;
+            double firstPixelCentre = (tileX + 0.5) / scale;
+            double lastPixelCentre = (tileX + width - 0.5) / scale;
             bool hasInk = false;
+
             for (int row = 0; row < height; row++)
             {
                 double sampleY = (y + row + 0.5) / scale;
-                int spanCount = rowSpans is null
-                    ? 0
-                    : BuildWeightedSpans(source, sampleY, sigma, scale, rowSpans);
+                HorizontalSpan centreSpan = HorizontalSpan.At(coverageContour, sampleY);
+                if (shadow.Inset && centreSpan.IsEmpty) continue;
+
+                // A rounded box has one continuous span, so both ends inside hide the entire outer shadow row.
+                if (!shadow.Inset && centreSpan.Contains(firstPixelCentre) && centreSpan.Contains(lastPixelCentre))
+                    continue;
+
+                int spanCount = 0;
+                if (rowSpans is null)
+                {
+                    PrepareSharpRow((y + row) / scale, scale, coverageContour, source,
+                        coverageSpans, sourceSpans);
+                }
+                else
+                {
+                    spanCount = BuildWeightedSpans(source, sampleY, sigma, scale, rowSpans);
+                }
+
                 for (int column = 0; column < width; column++)
                 {
                     double sampleX = (x + column + 0.5) / scale;
-                    bool insidePadding = shadow.Inset && IsInside(padding, sampleX, sampleY);
-                    bool insideBorder = !shadow.Inset && IsInside(border, sampleX, sampleY);
-                    if (shadow.Inset && !insidePadding || !shadow.Inset && insideBorder) continue;
+                    bool insideCoverage = centreSpan.Contains(sampleX);
+                    if (shadow.Inset ? !insideCoverage : insideCoverage) continue;
+
                     double coverage;
                     if (rowSpans is null)
                     {
-                        coverage = SharpCoverage(source, border, padding, shadow.Inset,
-                            (x + column) / scale, (y + row) / scale, scale);
+                        coverage = SharpCoverage(shadow.Inset, (x + column) / scale, scale,
+                            coverageSpans, sourceSpans);
                     }
                     else
                     {
@@ -290,26 +324,32 @@ internal static class BoxShadowPainter
         return Math.Clamp(total, 0, 1);
     }
 
-    private static double SharpCoverage(RoundedBoxContour source, RoundedBoxContour border,
-        RoundedBoxContour padding, bool inset, double x, double y, double scale)
+    private static void PrepareSharpRow(double pixelY, double scale, RoundedBoxContour coverageContour,
+        RoundedBoxContour source, Span<HorizontalSpan> coverageSpans, Span<HorizontalSpan> sourceSpans)
     {
-        int covered = 0;
-        const int samplesPerAxis = 4;
-        for (int row = 0; row < samplesPerAxis; row++)
-        for (int column = 0; column < samplesPerAxis; column++)
+        for (int row = 0; row < SamplesPerAxis; row++)
         {
-            double sampleX = x + (column + 0.5) / (samplesPerAxis * scale);
-            double sampleY = y + (row + 0.5) / (samplesPerAxis * scale);
-            bool inside = inset
-                ? IsInside(padding, sampleX, sampleY) && !IsInside(source, sampleX, sampleY)
-                : !IsInside(border, sampleX, sampleY) && IsInside(source, sampleX, sampleY);
-            if (inside) covered++;
+            double sampleY = pixelY + (row + 0.5) / (SamplesPerAxis * scale);
+            coverageSpans[row] = HorizontalSpan.At(coverageContour, sampleY);
+            sourceSpans[row] = HorizontalSpan.At(source, sampleY);
         }
-        return covered / (double)(samplesPerAxis * samplesPerAxis);
     }
 
-    private static bool IsInside(RoundedBoxContour contour, double x, double y) =>
-        contour.TryGetHorizontalSpan(y, out double left, out double right) && x >= left && x <= right;
+    private static double SharpCoverage(bool inset, double x, double scale,
+        ReadOnlySpan<HorizontalSpan> coverageSpans, ReadOnlySpan<HorizontalSpan> sourceSpans)
+    {
+        int covered = 0;
+        for (int row = 0; row < SamplesPerAxis; row++)
+        for (int column = 0; column < SamplesPerAxis; column++)
+        {
+            double sampleX = x + (column + 0.5) / (SamplesPerAxis * scale);
+            bool insideCoverage = coverageSpans[row].Contains(sampleX);
+            bool insideSource = sourceSpans[row].Contains(sampleX);
+            bool inside = inset ? insideCoverage && !insideSource : !insideCoverage && insideSource;
+            if (inside) covered++;
+        }
+        return covered / (double)(SamplesPerAxis * SamplesPerAxis);
+    }
 
     private static double TruncatedNormalCdf(double value)
     {

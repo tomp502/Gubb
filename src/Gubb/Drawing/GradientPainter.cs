@@ -339,6 +339,7 @@ internal static class GradientPainter
                 else if (!TryGetVisibleHorizontalSpan(contour, visibleBounds, sampleY,
                              out squareLeft, out squareRight)) continue;
 
+                double yContribution = geometry.YContribution(sampleY);
                 for (int column = 0; column < tileWidth; column++)
                 {
                     double sampleX = (pixelX + (column + .5)) / scale;
@@ -356,7 +357,8 @@ internal static class GradientPainter
                     else coverage = 1;
                     if (coverage <= 0) continue;
 
-                    RgbaColor colour = Sample(gradient.Stops, geometry.Position(sampleX, sampleY));
+                    RgbaColor colour = Sample(gradient.Stops,
+                        geometry.PositionFromYContribution(sampleX, yContribution));
                     byte alpha = (byte)Math.Round(colour.A * coverage);
                     if (alpha == 0) continue;
 
@@ -426,19 +428,16 @@ internal static class GradientPainter
 
     private static RgbaColor Sample(IReadOnlyList<CssGradientStop> stops, double position)
     {
-        if (position <= stops[0].Offset) return stops[0].Colour;
+        CssGradientStop previous = stops[0];
+        if (position <= previous.Offset) return previous.Colour;
         for (int i = 1; i < stops.Count; i++)
         {
             CssGradientStop next = stops[i];
-            if (position > next.Offset) continue;
-            CssGradientStop previous = stops[i - 1];
-            double span = next.Offset - previous.Offset;
-            double amount = span <= 0 ? 1 : (position - previous.Offset) / span;
-            return ColourInterpolation.InterpolatePremultipliedSrgb(previous.Colour, next.Colour,
-                Math.Clamp(amount, 0, 1));
+            if (position <= next.Offset) return Interpolate(previous, next, position);
+            previous = next;
         }
 
-        return stops[^1].Colour;
+        return previous.Colour;
     }
 
     private static RgbaColor Sample(IReadOnlyList<CssGradientStop> stops, double position, ref int stopIndex)
@@ -452,6 +451,11 @@ internal static class GradientPainter
 
         CssGradientStop previous = stops[stopIndex - 1];
         CssGradientStop next = stops[stopIndex];
+        return Interpolate(previous, next, position);
+    }
+
+    private static RgbaColor Interpolate(CssGradientStop previous, CssGradientStop next, double position)
+    {
         double span = next.Offset - previous.Offset;
         double amount = span <= 0 ? 1 : (position - previous.Offset) / span;
         return ColourInterpolation.InterpolatePremultipliedSrgb(previous.Colour, next.Colour,

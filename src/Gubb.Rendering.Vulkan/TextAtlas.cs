@@ -88,30 +88,74 @@ internal sealed class TextAtlas
         if (widest > maximumDimension) throw new NotSupportedException("A glyph exceeds the device's atlas image limit.");
         int width = Math.Min(maximumDimension, Math.Max(widest,
             (int)Math.Min(maximumDimension, Math.Ceiling(Math.Sqrt(area)))));
+
+        KeyValuePair<GlyphKey, GlyphBitmap>[] heightSortedBitmaps = bitmaps.ToArray();
+        Array.Sort(heightSortedBitmaps, static (left, right) =>
+        {
+            int heightOrder = right.Value.Height.CompareTo(left.Value.Height);
+            return heightOrder != 0 ? heightOrder : right.Value.Width.CompareTo(left.Value.Width);
+        });
+
         int height;
         while (true)
         {
-            Glyphs.Clear();
-            int x = 0, y = 0, rowHeight = 0;
-            foreach (var (key, bitmap) in bitmaps)
+            // Tall glyphs often pack better together, but sorting can split a row that used to fit.
+            int originalHeight = Pack(bitmaps, width, placeGlyphs: false);
+            int sortedHeight = Pack(heightSortedBitmaps, width, placeGlyphs: false);
+
+            if (originalHeight <= maximumDimension && originalHeight <= sortedHeight)
             {
-                if (bitmap.Width == 0 || bitmap.Height == 0)
-                {
-                    Glyphs.Add(key, new(bitmap, 0, 0));
-                    continue;
-                }
-                if (x + bitmap.Width + 2 > width) { x = 0; y = checked(y + rowHeight); rowHeight = 0; }
-                Glyphs.Add(key, new(bitmap, x + 1, y + 1));
-                x = checked(x + bitmap.Width + 2);
-                rowHeight = Math.Max(rowHeight, bitmap.Height + 2);
+                height = Pack(bitmaps, width, placeGlyphs: true);
+                break;
             }
-            height = Math.Max(1, checked(y + rowHeight));
-            if (height <= maximumDimension) break;
-            if (width == maximumDimension) throw new NotSupportedException("The frame's glyphs exceed the device's atlas image limit.");
+
+            if (sortedHeight <= maximumDimension)
+            {
+                height = Pack(heightSortedBitmaps, width, placeGlyphs: true);
+                break;
+            }
+
+            if (width == maximumDimension)
+                throw new NotSupportedException("The frame's glyphs exceed the device's atlas image limit.");
+
             width = (int)Math.Min(maximumDimension, (long)width * 2);
         }
+
         Width = width;
         Height = height;
+    }
+
+    private int Pack(IEnumerable<KeyValuePair<GlyphKey, GlyphBitmap>> bitmaps, int width, bool placeGlyphs)
+    {
+        int x = 0;
+        int y = 0;
+        int rowHeight = 0;
+
+        foreach (var (key, bitmap) in bitmaps)
+        {
+            if (bitmap.Width == 0 || bitmap.Height == 0)
+            {
+                if (placeGlyphs)
+                    Glyphs.Add(key, new(bitmap, 0, 0));
+
+                continue;
+            }
+
+            if (x + bitmap.Width + 2 > width)
+            {
+                x = 0;
+                y = checked(y + rowHeight);
+                rowHeight = 0;
+            }
+
+            if (placeGlyphs)
+                Glyphs.Add(key, new(bitmap, x + 1, y + 1));
+
+            x = checked(x + bitmap.Width + 2);
+            rowHeight = Math.Max(rowHeight, bitmap.Height + 2);
+        }
+
+        return Math.Max(1, checked(y + rowHeight));
     }
 
     internal byte[] PackPixels()

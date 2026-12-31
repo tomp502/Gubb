@@ -737,7 +737,7 @@ internal sealed unsafe partial class VulkanPaintResources
                 requiredGlyphs.Add(new GlyphKey(glyph.FaceId, glyph.Index, pair.Key.Size, pair.Key.Italic));
 
         var rebuildingGlyphs = new PreparedGlyphRequirements(null, requiredGlyphs);
-        // Preserve first occurrence order by source; atlas packing follows dictionary insertion order.
+        // Keep first occurrences in source order so TextAtlas can try that layout too.
         for (int operationIndex = 0; operationIndex < operations.Count; operationIndex++)
         {
             VulkanDrawOperation operation = operations[operationIndex];

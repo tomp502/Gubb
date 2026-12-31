@@ -177,13 +177,35 @@ public sealed class StyleResolver
     private sealed record ShorthandResolution(bool Valid, Dictionary<string, (StyleKeyword Keyword, object? Value)> Values, string? Reason);
     private sealed class CascadeWinners
     {
-        internal Dictionary<IStyleProperty, Candidate> Typed { get; }
-        internal Dictionary<string, Candidate> Custom { get; } = new(StringComparer.Ordinal);
-        internal Dictionary<IStyleProperty, Candidate> Deferred { get; } = new(ReferenceEqualityComparer.Instance);
+        private Dictionary<IStyleProperty, Candidate>? _deferred;
 
         internal CascadeWinners(int typedCapacity) =>
             Typed = new Dictionary<IStyleProperty, Candidate>(typedCapacity, ReferenceEqualityComparer.Instance);
+
+        internal Dictionary<IStyleProperty, Candidate> Typed { get; }
+        internal Dictionary<string, Candidate>? Custom { get; private set; }
+
+        internal void AddCustom(string name, Candidate candidate)
+        {
+            Custom ??= new(StringComparer.Ordinal);
+            if (!Custom.TryGetValue(name, out var old) || Compare(candidate, old) > 0)
+                Custom[name] = candidate;
+        }
+
+        internal Dictionary<IStyleProperty, Candidate> GetOrCreateDeferred() =>
+            _deferred ??= new(ReferenceEqualityComparer.Instance);
+
+        internal bool ContainsDeferred(IStyleProperty property) => _deferred?.ContainsKey(property) == true;
+
+        internal bool TryGetDeferred(IStyleProperty property, out Candidate candidate)
+        {
+            if (_deferred is not null) return _deferred.TryGetValue(property, out candidate);
+
+            candidate = default;
+            return false;
+        }
     }
+
     private sealed record ComputedCustomValue(bool IsValid, string Text, CssAuthoredTokens? Tokens,
         int ReferenceHeight = 0, string? InvalidReason = null, StyleSource Source = default,
         AuthoredCssDeclaration? Authored = null)
@@ -319,15 +341,20 @@ public sealed class StyleResolver
         bool hasInlineAuthoredDeclarations = false;
         var boundariesToClear = new List<UiElement>();
 
-        bool canUseSnapshot = componentRules.Count == 0 && previousWasParticipating && previousSnapshot is not null &&
+        bool hasEligiblePreviousSnapshot = componentRules.Count == 0 && previousWasParticipating && previousSnapshot is not null &&
             previousSnapshot.Participating && ReferenceEquals(previousSnapshot.Root, root) &&
             previousSnapshot.RootOwnerThreadId == root.OwnerThreadId &&
             previousSnapshot.RootAttachment == root.AttachmentVersion &&
             root.HasStyleSheetReferences(previousSnapshot.AuthorSheets, previousSnapshot.ThemeSheets) &&
-            ViewportDimensionsCompatible(authorSheets, themeSheets, previousSnapshot.ViewportWidth,
-                previousSnapshot.ViewportHeight, viewportWidth, viewportHeight) &&
             !root.HasOrdinaryStyleDiagnostics;
-        if (!canUseSnapshot) previousSnapshot = null;
+        if (!hasEligiblePreviousSnapshot) previousSnapshot = null;
+
+        // A breakpoint can change the winners, but their previous count still helps size the dictionary.
+        var nodesForSizing = previousSnapshot?.Nodes;
+        if (previousSnapshot is not null &&
+            !ViewportDimensionsCompatible(authorSheets, themeSheets, previousSnapshot.ViewportWidth,
+                previousSnapshot.ViewportHeight, viewportWidth, viewportHeight))
+            previousSnapshot = null;
 
         List<UiNode>? pendingNodes = null;
         bool pendingEligible = pendingElements is { Count: > 0 } && previousSnapshot is not null &&
@@ -372,7 +399,7 @@ public sealed class StyleResolver
                 continue;
             }
 
-            NodeStyleSnapshot? priorNode = previousSnapshot?.Nodes.GetValueOrDefault(node);
+            NodeStyleSnapshot? priorNode = nodesForSizing?.GetValueOrDefault(node);
             CascadeWinners winners = BuildWinners(element, frameworkRules, themeRules, authorRules,
                 properties, componentRules: componentRules,
                 previousTypedWinnerCount: priorNode?.TypedWinnerCount ?? 0);
@@ -813,7 +840,7 @@ public sealed class StyleResolver
                     marginElementBefore.IsMarginAuto((StyleProperty<double>)property);
                 Candidate currentCandidate = default;
                 bool hasCandidate = winners is not null && winners.Typed.TryGetValue(property, out currentCandidate);
-                bool hasDeferredCandidate = winners is not null && winners.Deferred.ContainsKey(property);
+                bool hasDeferredCandidate = winners?.ContainsDeferred(property) == true;
                 IEffectiveStyle? previous = null;
                 if (fixedEffect is null or StyleEffect.Layout || resolvePendingElements)
                 {
@@ -1768,7 +1795,7 @@ public sealed class StyleResolver
         AddFrameworkDefaults(element, winners.Typed, includeElementStateDefaults: !ownerAnsweredState);
         AddRuleCandidates(element, winners, frameworkRules, StyleOrigin.Framework, containerWidthLookup);
         if (element is Control && !winners.Typed.ContainsKey(LayoutProperties.Display) &&
-            !winners.Deferred.ContainsKey(LayoutProperties.Display))
+            !winners.ContainsDeferred(LayoutProperties.Display))
             winners.Typed.TryAdd(LayoutProperties.Display,
                 MakeFrameworkCandidate(FrameworkStyleDefaults.BlockDisplay));
         AddRuleCandidates(element, winners, themeRules, StyleOrigin.Theme, containerWidthLookup);
@@ -1809,7 +1836,7 @@ public sealed class StyleResolver
     private static bool IsBackgroundColorImportant(CascadeWinners winners)
     {
         bool hasTyped = winners.Typed.TryGetValue(StyleProperties.BackgroundColor, out Candidate typed);
-        if (winners.Deferred.TryGetValue(StyleProperties.BackgroundColor, out Candidate deferred) && deferred.Authored is not null &&
+        if (winners.TryGetDeferred(StyleProperties.BackgroundColor, out Candidate deferred) && deferred.Authored is not null &&
             (!hasTyped || Compare(deferred, typed) > 0))
             return deferred.Rank is AuthorImportantRank or InlineImportantRank;
         return hasTyped && (typed.Rank is AuthorImportantRank or InlineImportantRank);
@@ -1898,18 +1925,20 @@ public sealed class StyleResolver
             new StyleSource(origin, selector, ruleOrder, declarationOrder), rank, specificity, ruleOrder, declarationOrder, authored);
         if (authored.Kind == AuthoredCssDeclarationKind.CustomProperty)
         {
-            if (!winners.Custom.TryGetValue(authored.Key, out var old) || Compare(candidate, old) > 0) winners.Custom[authored.Key] = candidate;
+            winners.AddCustom(authored.Key, candidate);
         }
         else if (authored.TargetProperty is { } property)
-            AddPropertyCandidate(winners.Deferred, property, candidate);
+            AddPropertyCandidate(winners.GetOrCreateDeferred(), property, candidate);
         else if (authored.Kind == AuthoredCssDeclarationKind.DeferredShorthand && authored.ShorthandTargets is { } targets)
             for (int projectionOrder = 0; projectionOrder < targets.Count; projectionOrder++)
             {
                 var target = targets[projectionOrder];
                 if (inlineOwner is not null && !inlineOwner.IsAuthoredTargetActive(authored, target.Property)) continue;
                 var projection = candidate with { ProjectionKey = target.Key, ProjectionOrder = projectionOrder };
-                if (!winners.Deferred.TryGetValue(target.Property, out var previousProjection) || Compare(projection, previousProjection) > 0)
-                    winners.Deferred[target.Property] = projection;
+                Dictionary<IStyleProperty, Candidate> deferred = winners.GetOrCreateDeferred();
+                if (!deferred.TryGetValue(target.Property, out var previousProjection) ||
+                    Compare(projection, previousProjection) > 0)
+                    deferred[target.Property] = projection;
             }
     }
 
@@ -1920,7 +1949,7 @@ public sealed class StyleResolver
         Func<UiElement, IStyleProperty, IEffectiveStyle?>? parentStyle = null,
         double? elementFontSize = null, double? rootFontSize = null, bool updateAutoMargin = true)
     {
-        if (!winners.Deferred.TryGetValue(property, out var deferred) || deferred.Authored is not { } authored)
+        if (!winners.TryGetDeferred(property, out var deferred) || deferred.Authored is not { } authored)
             return Resolve(element, property, winners.Typed, hasFixedMetadata, parentStyle, elementFontSize, rootFontSize, updateAutoMargin);
 
         bool hasTyped = winners.Typed.TryGetValue(property, out var typed);
@@ -2240,8 +2269,8 @@ public sealed class StyleResolver
         Dictionary<string, ComputedCustomValue>? inheritedComputed = inherited?.ToDictionary(pair => pair.Key,
             pair => pair.Value.IsValid ? pair.Value with { ReferenceHeight = 0 } : pair.Value,
             StringComparer.Ordinal);
-        var local = winners.Custom;
-        if (local.Count == 0) return inheritedComputed ?? new(StringComparer.Ordinal);
+        Dictionary<string, Candidate>? local = winners.Custom;
+        if (local is null) return inheritedComputed ?? new(StringComparer.Ordinal);
         var computed = inheritedComputed is null
             ? new Dictionary<string, ComputedCustomValue>(StringComparer.Ordinal)
             : new Dictionary<string, ComputedCustomValue>(inheritedComputed, StringComparer.Ordinal);

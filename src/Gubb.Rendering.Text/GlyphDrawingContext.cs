@@ -15,7 +15,7 @@ internal static class GlyphMaskRetention
         if (glyphMasks.Count == countBeforeDraw)
             return false;
 
-        if (glyphMasks.Count > 256)
+        if (glyphMasks.Count > 1024)
             return true;
 
         long coverageBytes = 0;
