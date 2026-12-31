@@ -9,6 +9,7 @@ using Gubb.JobsDesk;
 using Gubb.Platform.Win32;
 using Gubb.Proofs.Win32;
 using Gubb.Styling;
+using Gubb.TextLayout;
 using Gubb.Themes;
 using Gubb.Ui;
 using NUnit.Framework;
@@ -31,49 +32,61 @@ public sealed class JobsDeskRetainedViewContractTests
             SuppliedThemes.Windows7
         ];
 
-        Run(drafts, window =>
+        ShippingBillingBindingAcceptanceTests.RunActualForm(new JobsDeskView(drafts), window =>
         {
             DataGrid grid = Find<DataGrid>(window.Content.Root, "line-grid");
             Label total = Find<Label>(window.Content.Root, "quote-total");
             using var surface = new GdiTextProofSurface("Arial", 14, FontWeight.Normal, 96, 160, 32);
+            var resolver = new GdiFontFamilyResolver();
+            var provider = new GdiTextShapingProvider(surface.DeviceContext, resolver);
+            using var preparation = new TextPreparation(provider);
             using var renderer = new GdiRenderSession(0);
 
             foreach (StyleSheet theme in themes)
             {
                 window.Content.Root.SetThemeStyleSheets([theme]);
+
+                Assert.That(grid.SelectCell(0, 0), Is.True);
+                Assert.That(window.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
+                var ordinaryDrawing = (LabelDrawing)grid.GetFocusCellTarget(0, 1)!.CaptureDrawing();
+                Assert.That(window.Content.Root.TryGetEffectiveStyle(StyleProperties.BackgroundColor,
+                    out EffectiveStyle<RgbaColor?> rowBackground), Is.True);
+                RgbaColor rowFill = ordinaryDrawing.BackgroundColor ?? rowBackground.Value ??
+                    throw new AssertionException($"{theme.ThemeAppearance} has no row surface colour.");
+                AssertReadable(ordinaryDrawing, rowFill, surface, resolver, provider, preparation, renderer,
+                    $"{theme.ThemeAppearance} ordinary cell");
+
                 Assert.That(grid.SelectCell(0, 1, beginEdit: true), Is.True);
                 TextBox editor = grid.GetFocusCellEditor(0, 1)!;
                 editor.Text = "7";
+                Assert.That(window.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
+                var editingDrawing = (TextBoxDrawing)editor.CaptureDrawing();
+                AssertReadable(editingDrawing, editingDrawing.BackgroundColor ?? rowFill, surface, resolver, provider,
+                    preparation, renderer, $"{theme.ThemeAppearance} editing cell");
                 Assert.That(grid.TryCommitEdit(), Is.True);
                 Assert.That(line.Quantity, Is.EqualTo(7));
                 Assert.That(window.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
                 Assert.That(grid.SelectedCell, Is.EqualTo((0, 1)),
                     "The captured drawing must belong to the selected cell, not ordinary cell text.");
 
+                grid.IsEnabled = false;
+                Assert.That(window.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
+                var disabledDrawing = (LabelDrawing)grid.GetFocusCellTarget(0, 1)!.CaptureDrawing();
+                AssertReadable(disabledDrawing, disabledDrawing.BackgroundColor ?? rowFill, surface, resolver,
+                    provider, preparation, renderer, $"{theme.ThemeAppearance} disabled cell");
+                grid.IsEnabled = true;
+                Assert.That(window.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
+
                 var drawing = (LabelDrawing)grid.GetFocusCellTarget(0, 1)!.CaptureDrawing();
                 RgbaColor background = drawing.BackgroundColor
                     ?? throw new AssertionException($"{theme.ThemeAppearance} left the selected cell without a fill.");
-                RgbColor fillColour = new(background.R, background.G, background.B);
-                uint fillPixel = ToPixel(fillColour);
-                surface.FillPixels(0, 0, surface.Width, surface.Height, fillPixel);
-                using (var context = new GdiDrawingContext(surface.DeviceContext, 96,
-                    new NativeMethods.Rect { Right = surface.Width, Bottom = surface.Height },
-                    new GdiFontFamilyResolver(), renderer))
-                using (context.BeginControl(new LogicalBounds(0, 0, surface.Width, surface.Height)))
-                {
-                    drawing.Draw(context, surface.Width, surface.Height);
-                }
-
-                uint[] pixels = surface.ReadPixels();
+                AssertReadable(drawing, background, surface, resolver, provider, preparation, renderer,
+                    $"{theme.ThemeAppearance} selected cell");
                 Assert.Multiple(() =>
                 {
                     Assert.That(drawing.Text, Is.EqualTo("7"));
                     Assert.That(line.Amount, Is.EqualTo(87.50m));
                     Assert.That(total.Text, Is.EqualTo("£127.45"));
-                    Assert.That(drawing.Foreground, Is.Not.EqualTo(fillColour),
-                        "The committed quantity must use a glyph colour distinct from its resolved fill.");
-                    Assert.That(pixels.Any(pixel => (pixel & 0x00FFFFFF) != fillPixel), Is.True,
-                        "The GDI glyph must change RGB pixels from the resolved fill; alpha alone does not count.");
                 });
             }
 
@@ -91,10 +104,52 @@ public sealed class JobsDeskRetainedViewContractTests
                 Assert.That(grid.GetFocusCellEditor(0, 1), Is.SameAs(rejectedEditor));
                 Assert.That(rejectedDrawing.Text, Is.EqualTo("77777"));
             });
-        });
+        }, prepareTextGeometry: true);
 
         static uint ToPixel(RgbColor colour) =>
             (uint)(colour.R << 16 | colour.G << 8 | colour.B);
+
+        static void AssertReadable(ControlDrawing drawing, RgbaColor background, GdiTextProofSurface surface,
+            GdiFontFamilyResolver resolver, GdiTextShapingProvider provider, TextPreparation preparation,
+            GdiRenderSession renderer, string state)
+        {
+            (RgbaColor foreground, string text) = drawing switch
+            {
+                LabelDrawing label => (label.Foreground, label.Text),
+                TextBoxDrawing textBox => (textBox.Foreground, textBox.Text),
+                _ => throw new AssertionException($"{state} returned an unexpected drawing type.")
+            };
+            RgbColor fillColour = new(background.R, background.G, background.B);
+            uint fillPixel = ToPixel(fillColour);
+            surface.FillPixels(0, 0, surface.Width, surface.Height, fillPixel);
+            ControlDrawing renderDrawing = drawing is TextBoxDrawing textBoxDrawing
+                ? textBoxDrawing with
+                {
+                    Geometry = preparation.PrepareTextBox(textBoxDrawing.Text, textBoxDrawing.FontFamily,
+                        textBoxDrawing.FontSize, isPassword: false, textBoxDrawing.FontWeight,
+                        textBoxDrawing.Spacing)
+                }
+                : drawing;
+            using (var context = new GdiDrawingContext(surface.DeviceContext, 96,
+                new NativeMethods.Rect { Right = surface.Width, Bottom = surface.Height },
+                resolver, renderer, provider, textPreparation: preparation))
+            using (context.BeginControl(new LogicalBounds(0, 0, surface.Width, surface.Height)))
+            {
+                renderDrawing.Draw(context, surface.Width, surface.Height);
+            }
+
+            uint[] pixels = surface.ReadPixels();
+            int inkColumns = Enumerable.Range(4, Math.Max(0, surface.Width - 8))
+                .Count(x => Enumerable.Range(4, Math.Max(0, surface.Height - 8))
+                    .Any(y => (pixels[y * surface.Width + x] & 0x00FFFFFF) != fillPixel));
+            Assert.Multiple(() =>
+            {
+                Assert.That(text, Is.Not.Empty, $"{state} must contain visible text.");
+                Assert.That(foreground, Is.Not.EqualTo(background), $"{state} foreground must differ from its fill.");
+                Assert.That(inkColumns, Is.GreaterThanOrEqualTo(2),
+                    $"{state} must draw glyph ink across multiple inner columns.");
+            });
+        }
     }
 
     [Test]

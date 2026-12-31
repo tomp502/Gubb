@@ -968,6 +968,78 @@ public sealed class ScrollBarCoordinatorTests
         Assert.That(panel.Viewport.ScrollOffsetY, Is.EqualTo(192).Within(0.001));
     }
 
+    [Test]
+    public void AllocatedScrollPanelTracksSiblingHeightAndKeepsAnExplicitCurrentViewportFixed()
+    {
+        using var root = new UiRoot();
+        var parent = new UiElement { Tag = "div" };
+        parent.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Flex);
+        parent.LocalStyle.Set(LayoutProperties.Direction, FlexDirection.Column);
+        parent.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(200));
+        parent.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(240));
+
+        var panel = new ScrollPanel();
+        panel.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(200));
+        panel.LocalStyle.Set(LayoutProperties.FlexGrow, 1d);
+        panel.LocalStyle.Set(LayoutProperties.FlexBasis, LayoutLength.Pixels(0));
+        panel.LocalStyle.Set(LayoutProperties.MinHeight, LayoutLength.Pixels(0));
+        var document = new UiElement();
+        document.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        document.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(400));
+        panel.Content.AddChild(document);
+
+        var sibling = new UiElement { Tag = "div" };
+        sibling.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        sibling.LocalStyle.Set(LayoutProperties.FlexShrink, 0d);
+        sibling.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(100));
+        parent.AddChild(panel);
+        parent.AddChild(sibling);
+        root.AddChild(parent);
+
+        using var coordinator = new ControlCoordinator(root, static () => { }, measureText: MeasureText);
+        var hostBounds = new LogicalBounds(0, 0, 200, 240);
+        coordinator.Update(hostBounds);
+
+        Assert.That(root.TryGetLayoutBounds(panel, out LayoutBox initialPanel), Is.True);
+        Assert.That(root.TryGetLayoutBounds(panel.Viewport, out LayoutBox initialViewport), Is.True);
+        Assert.That(root.TryGetLayoutBounds(panel.VerticalScrollBar, out LayoutBox initialBar), Is.True);
+        Assert.That(initialPanel.BorderBox.Height, Is.EqualTo(140).Within(0.001));
+        Assert.That(initialViewport.BorderBox.Height, Is.EqualTo(initialPanel.ContentBox.Height).Within(0.001));
+        Assert.That(initialBar.BorderBox.Height, Is.EqualTo(initialViewport.BorderBox.Height).Within(0.001));
+        Assert.That(panel.VerticalScrollBar.ViewportLength, Is.EqualTo(initialViewport.BorderBox.Height).Within(0.001));
+
+        panel.Viewport.ScrollTo(double.MaxValue);
+        coordinator.Update(hostBounds);
+        Assert.That(panel.Viewport.ScrollOffsetY, Is.EqualTo(260).Within(0.001));
+
+        sibling.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(80));
+        coordinator.Update(hostBounds);
+        Assert.That(root.TryGetLayoutBounds(panel, out LayoutBox resizedPanel), Is.True);
+        Assert.That(root.TryGetLayoutBounds(panel.Viewport, out LayoutBox resizedViewport), Is.True);
+        Assert.That(root.TryGetLayoutBounds(panel.VerticalScrollBar, out LayoutBox resizedBar), Is.True);
+        Assert.That(resizedPanel.BorderBox.Height, Is.EqualTo(160).Within(0.001));
+        Assert.That(resizedViewport.BorderBox.Height, Is.EqualTo(resizedPanel.ContentBox.Height).Within(0.001));
+        Assert.That(resizedBar.BorderBox.Height, Is.EqualTo(resizedViewport.BorderBox.Height).Within(0.001));
+        Assert.That(panel.VerticalScrollBar.ViewportLength, Is.EqualTo(resizedViewport.BorderBox.Height).Within(0.001));
+        Assert.That(panel.Viewport.MaximumScrollOffsetY, Is.EqualTo(240).Within(0.001));
+        Assert.That(panel.Viewport.ScrollOffsetY, Is.EqualTo(panel.Viewport.MaximumScrollOffsetY).Within(0.001),
+            "The growing viewport clamps the previous bottom offset to its new range.");
+        Assert.That(coordinator.TryGetDisplayPlacement(document, out LogicalBounds documentBounds,
+            out LogicalBounds documentClip), Is.True);
+        Assert.That(documentBounds.Bottom, Is.EqualTo(documentClip.Bottom).Within(0.001));
+
+        panel.ViewportHeight = panel.Viewport.ViewportHeight;
+        sibling.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(60));
+        coordinator.Update(hostBounds);
+        Assert.That(root.TryGetLayoutBounds(panel, out LayoutBox fixedPanel), Is.True);
+        Assert.That(root.TryGetLayoutBounds(panel.Viewport, out LayoutBox fixedViewport), Is.True);
+        Assert.That(root.TryGetLayoutBounds(panel.VerticalScrollBar, out LayoutBox fixedBar), Is.True);
+        Assert.That(fixedPanel.BorderBox.Height, Is.EqualTo(180).Within(0.001));
+        Assert.That(fixedViewport.BorderBox.Height, Is.EqualTo(160).Within(0.001));
+        Assert.That(fixedBar.BorderBox.Height, Is.EqualTo(fixedViewport.BorderBox.Height).Within(0.001));
+        Assert.That(panel.VerticalScrollBar.ViewportLength, Is.EqualTo(fixedViewport.BorderBox.Height).Within(0.001));
+    }
+
     private static void AssertStyledScrollPanelGutters(bool borderBox)
     {
         const double initialWidth = 200;

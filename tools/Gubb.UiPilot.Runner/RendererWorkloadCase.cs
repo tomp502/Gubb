@@ -1,7 +1,10 @@
+using System.Diagnostics;
 using Gubb.UiPilot;
 
 internal static class RendererWorkloadCase
 {
+    private const double GradientSampleFraction = 0.1;
+
     private static readonly RunnerScreenshotSupport.Rgb[] GradientZeroTop =
         [new(220, 20, 20), new(20, 180, 40), new(190, 30, 180)];
     private static readonly RunnerScreenshotSupport.Rgb[] GradientZeroBottom =
@@ -62,12 +65,9 @@ internal static class RendererWorkloadCase
         GubbTestWindowInfo info, GubbTestElement first, GubbTestElement repeated, GubbTestElement distinct, bool firstIsA,
         CancellationToken token)
     {
-        GubbTestControlState firstState = await first.ReadStateAsync(token);
-        GubbTestControlState repeatedState = await repeated.ReadStateAsync(token);
-        GubbTestControlState distinctState = await distinct.ReadStateAsync(token);
-        GubbTestBounds firstBounds = RequireBounds(firstState, "first image");
-        GubbTestBounds repeatedBounds = RequireBounds(repeatedState, "repeated image");
-        GubbTestBounds distinctBounds = RequireBounds(distinctState, "distinct image");
+        GubbTestBounds firstBounds = await ReadBoundsAsync(first, "first image", token);
+        GubbTestBounds repeatedBounds = await ReadBoundsAsync(repeated, "repeated image", token);
+        GubbTestBounds distinctBounds = await ReadBoundsAsync(distinct, "distinct image", token);
         (GubbTestWindowGeometry readyGeometry, GubbTestScreenshot screenshot) =
             await RunnerScreenshotSupport.CaptureUntilAsync(window, geometry,
                 (_, pixels) => firstIsA
@@ -90,21 +90,19 @@ internal static class RendererWorkloadCase
     {
         RunnerScreenshotSupport.Rgb[] expectedTop = variant == 0 ? GradientZeroTop : GradientOneTop;
         RunnerScreenshotSupport.Rgb[] expectedBottom = variant == 0 ? GradientZeroBottom : GradientOneBottom;
-        GubbTestBounds firstBounds = RequireBounds(await controls[0].ReadStateAsync(token), "gradient 1");
+        GubbTestBounds firstBounds = await ReadBoundsAsync(controls[0], "gradient 1", token);
         (GubbTestWindowGeometry readyGeometry, GubbTestScreenshot screenshot) =
             await RunnerScreenshotSupport.CaptureUntilAsync(window, geometry,
-                (_, pixels) => HasColour(pixels, geometry, info,
-                    firstBounds.Left + firstBounds.Width / 2, firstBounds.Top + 2, expectedTop[0]),
+                (_, pixels) => HasGradientSamples(pixels, geometry, info, firstBounds,
+                    expectedTop[0], expectedBottom[0]),
                 $"gradient variant {variant}", token);
         if (!RunnerScreenshotSupport.SameClientGeometry(geometry, readyGeometry))
             throw new InvalidDataException("The workload window geometry changed while waiting for gradient pixels.");
-        for (int index = 0; index < controls.Length; index++)
+        for (int index = 1; index < controls.Length; index++)
         {
-            GubbTestBounds bounds = RequireBounds(await controls[index].ReadStateAsync(token), $"gradient {index + 1}");
-            AssertColour(screenshot, geometry, info, bounds.Left + bounds.Width / 2, bounds.Top + 2,
-                expectedTop[index], $"gradient {index + 1} top, variant {variant}");
-            AssertColour(screenshot, geometry, info, bounds.Left + bounds.Width / 2, bounds.Top + bounds.Height - 7,
-                expectedBottom[index], $"gradient {index + 1} bottom, variant {variant}");
+            GubbTestBounds bounds = await ReadBoundsAsync(controls[index], $"gradient {index + 1}", token);
+            if (!HasGradientSamples(screenshot, geometry, info, bounds, expectedTop[index], expectedBottom[index]))
+                throw new InvalidDataException($"Gradient {index + 1}, variant {variant}, did not match its 10% and 90% colours.");
         }
     }
 
@@ -132,11 +130,19 @@ internal static class RendererWorkloadCase
             throw new InvalidDataException($"The {description} did not match in its screenshot patch.");
     }
 
-    private static void AssertColour(GubbTestScreenshot screenshot, GubbTestWindowGeometry geometry,
-        GubbTestWindowInfo info, double x, double y, RunnerScreenshotSupport.Rgb expected, string description)
+    private static bool HasGradientSamples(GubbTestScreenshot screenshot, GubbTestWindowGeometry geometry,
+        GubbTestWindowInfo info, GubbTestBounds bounds, RunnerScreenshotSupport.Rgb top,
+        RunnerScreenshotSupport.Rgb bottom)
     {
-        if (!HasColour(screenshot, geometry, info, x, y, expected))
-            throw new InvalidDataException($"The {description} did not match expected RGB {expected}.");
+        double edgeOffset = Math.Round(bounds.Height * GradientSampleFraction - 2.5);
+        double nearTop = bounds.Top + edgeOffset;
+        double farTop = bounds.Top + bounds.Height - edgeOffset - 5;
+        double patchLeft = bounds.Left + bounds.Width / 2;
+
+        return HasColour(screenshot, geometry, info, patchLeft, nearTop,
+                ColourInside(top, bottom, GradientSampleFraction)) &&
+            HasColour(screenshot, geometry, info, patchLeft, farTop,
+                ColourInside(bottom, top, GradientSampleFraction));
     }
 
     private static bool HasRasterA(GubbTestScreenshot screenshot, GubbTestWindowGeometry geometry,
@@ -168,10 +174,38 @@ internal static class RendererWorkloadCase
         return patch.CountPixels(pixel => pixel.DistanceSquared(expected) <= 225) >= patch.Width * patch.Height * 4 / 5;
     }
 
+    private static RunnerScreenshotSupport.Rgb ColourInside(RunnerScreenshotSupport.Rgb start,
+        RunnerScreenshotSupport.Rgb end, double fraction) =>
+        new((byte)Math.Round(start.Red + (end.Red - start.Red) * fraction),
+            (byte)Math.Round(start.Green + (end.Green - start.Green) * fraction),
+            (byte)Math.Round(start.Blue + (end.Blue - start.Blue) * fraction));
+
     private static GubbTestBounds RequireBounds(GubbTestControlState state, string name) =>
         state.Status == GubbTestControlStateStatus.Present && state.Visible == true && state.Bounds is { } bounds
             ? bounds
             : throw new InvalidDataException($"The {name} control was not visible with committed bounds: {state}.");
+
+    private static async Task<GubbTestBounds> ReadBoundsAsync(GubbTestElement element, string name,
+        CancellationToken token)
+    {
+        TimeSpan limit = TimeSpan.FromSeconds(1);
+        long started = Stopwatch.GetTimestamp();
+        GubbTestControlState state;
+        while (true)
+        {
+            token.ThrowIfCancellationRequested();
+            state = await element.ReadStateAsync(token);
+            if (state.Status != GubbTestControlStateStatus.NotReady)
+                return RequireBounds(state, name);
+
+            if (Stopwatch.GetElapsedTime(started) >= limit)
+                break;
+
+            await Task.Delay(TimeSpan.FromMilliseconds(25), token);
+        }
+
+        throw new TimeoutException($"The {name} control did not report committed bounds within {limit.TotalMilliseconds:0} ms.");
+    }
 
     private static bool IsRed(RunnerScreenshotSupport.Rgb pixel) =>
         pixel.Red > 150 && pixel.Red > pixel.Green * 1.5 && pixel.Red > pixel.Blue * 1.5;

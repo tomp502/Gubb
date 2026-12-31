@@ -15,6 +15,7 @@ internal static class HeldKeyControlsCase
         await RequireSliderRepeatsAsync(window, token);
         await RequireRangeSliderRepeatsAsync(window, token);
         await RequireScrollBarRepeatsAsync(window, token);
+        await HeldTextKeyControlsCase.RunAsync(window, token);
         await RequireSliderRepeatStopsAfterFocusChangesAsync(window, token);
         await RequireSliderRepeatStopsInPopupAsync(window, token);
     }
@@ -122,6 +123,46 @@ internal static class HeldKeyControlsCase
         GubbTestControlState settledFocus = await bar.ReadStateAsync(token);
         if (settledFocus is not { Status: GubbTestControlStateStatus.Present, Kind: "ScrollBar", Focused: true })
             throw new InvalidOperationException($"The vertical ScrollBar lost focus after held Down was released: {settledFocus}.");
+
+        await RequireScrollBarTerminalRepeatAsync(window, bar, token);
+    }
+
+    private static async Task RequireScrollBarTerminalRepeatAsync(GubbTestWindow window, GubbTestElement bar,
+        CancellationToken token)
+    {
+        await window.PressAsync(GubbTestKey.End, token);
+        GubbTestControlState atEnd = await bar.ReadStateAsync(token);
+        GubbTestControlState lastRowAtEnd = await window.ById("popup-controls-scroll-row-99").ReadStateAsync(token);
+        if (atEnd is not { Status: GubbTestControlStateStatus.Present, Kind: "ScrollBar", Focused: true } ||
+            lastRowAtEnd is not { Status: GubbTestControlStateStatus.Present, Visible: true, Bounds: { } endBounds })
+            throw new InvalidOperationException($"End did not focus the vertical ScrollBar at its terminal position: bar {atEnd}, last row {lastRowAtEnd}.");
+
+        await window.PressAsync(GubbTestKey.Up, token);
+        await window.PressAsync(GubbTestKey.Up, token);
+        GubbTestControlState twoStepsUp = await window.ById("popup-controls-scroll-row-99").ReadStateAsync(token);
+        if (twoStepsUp is not { Status: GubbTestControlStateStatus.Present, Bounds: { } twoStepsUpBounds } ||
+            twoStepsUpBounds.Top <= endBounds.Top)
+            throw new InvalidOperationException($"Two Up steps did not move the last row away from the ScrollBar's terminal position: end {endBounds}, observed {twoStepsUp}.");
+
+        await window.HoldKeyAsync(GubbTestKey.Down, HoldDuration, token);
+        GubbTestControlState afterTerminalHold = await window.ById("popup-controls-scroll-row-99").ReadStateAsync(token);
+        GubbTestControlState terminalFocus = await bar.ReadStateAsync(token);
+        if (afterTerminalHold is not { Status: GubbTestControlStateStatus.Present, Bounds: { } terminalBounds } ||
+            terminalBounds.Top >= twoStepsUpBounds.Top || terminalBounds.Top != endBounds.Top ||
+            terminalFocus is not { Status: GubbTestControlStateStatus.Present, Kind: "ScrollBar", Focused: true })
+            throw new InvalidOperationException($"Held Down did not move back to and clamp at the ScrollBar end: end {endBounds}, two steps up {twoStepsUpBounds}, after hold {afterTerminalHold}, focus {terminalFocus}.");
+
+        await Task.Delay(ReleaseCheckDelay, token);
+        GubbTestControlState afterTerminalRelease = await window.ById("popup-controls-scroll-row-99").ReadStateAsync(token);
+        if (afterTerminalRelease is not { Status: GubbTestControlStateStatus.Present, Bounds: { } releasedBounds } ||
+            releasedBounds.Top != terminalBounds.Top)
+            throw new InvalidOperationException($"The ScrollBar moved after the terminal held Down was released: {terminalBounds.Top} -> {afterTerminalRelease.Bounds?.Top}.");
+
+        await window.PressAsync(GubbTestKey.Up, token);
+        GubbTestControlState movedAwayAfterRelease = await window.ById("popup-controls-scroll-row-99").ReadStateAsync(token);
+        if (movedAwayAfterRelease is not { Status: GubbTestControlStateStatus.Present, Bounds: { } movedAwayBounds } ||
+            movedAwayBounds.Top <= terminalBounds.Top)
+            throw new InvalidOperationException($"A fresh Up after releasing terminal held Down did not move away from the end: {terminalBounds} -> {movedAwayAfterRelease.Bounds}.");
     }
 
     private static async Task RequireSliderRepeatStopsAfterFocusChangesAsync(GubbTestWindow window,

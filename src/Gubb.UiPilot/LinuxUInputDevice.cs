@@ -144,24 +144,11 @@ internal sealed class LinuxUInputDevice : IDisposable
 
     internal void Press(IReadOnlyList<uint> codes, Action<int, int> recordInsertion)
     {
-        if (_heldKeys.Count != 0) throw new InvalidOperationException("A Linux virtual key is already held.");
-        if (codes.Count == 0) throw new ArgumentException("At least one Linux virtual key is required.", nameof(codes));
-
-        var distinctCodes = new HashSet<uint>();
-        foreach (uint code in codes)
-        {
-            _ = checked((int)code);
-            if (!distinctCodes.Add(code)) throw new InvalidOperationException("A Linux virtual key appears more than once in one press.");
-        }
+        ValidateKeySequence(codes);
         Exception? failure = null;
         try
         {
-            foreach (uint code in codes)
-            {
-                _heldKeys.Add(code);
-                WriteInputEvent(EvKey, checked((int)code), 1, recordInsertion);
-            }
-            WriteEvent(EvSyn, 0, 0);
+            WriteKeyDownSequence(codes, recordInsertion);
 
             for (int index = codes.Count - 1; index >= 0; index--)
             {
@@ -188,6 +175,35 @@ internal sealed class LinuxUInputDevice : IDisposable
         }
     }
 
+    internal void KeyDownSequence(IReadOnlyList<uint> codes, Action<int, int> recordInsertion)
+    {
+        ValidateKeySequence(codes);
+        WriteKeyDownSequence(codes, recordInsertion);
+    }
+
+    private void ValidateKeySequence(IReadOnlyList<uint> codes)
+    {
+        if (_heldKeys.Count != 0) throw new InvalidOperationException("A Linux virtual key is already held.");
+        if (codes.Count == 0) throw new ArgumentException("At least one Linux virtual key is required.", nameof(codes));
+
+        var distinctCodes = new HashSet<uint>();
+        foreach (uint code in codes)
+        {
+            _ = checked((int)code);
+            if (!distinctCodes.Add(code)) throw new InvalidOperationException("A Linux virtual key appears more than once in one input sequence.");
+        }
+    }
+
+    private void WriteKeyDownSequence(IReadOnlyList<uint> codes, Action<int, int> recordInsertion)
+    {
+        foreach (uint code in codes)
+        {
+            _heldKeys.Add(code);
+            WriteInputEvent(EvKey, checked((int)code), 1, recordInsertion);
+        }
+        WriteEvent(EvSyn, 0, 0);
+    }
+
     internal void KeyDown(uint code, Action<int, int> recordInsertion)
     {
         if (_heldKeys.Count != 0) throw new InvalidOperationException("A Linux virtual key is already held.");
@@ -205,7 +221,7 @@ internal sealed class LinuxUInputDevice : IDisposable
         _heldKeys.Remove(code);
     }
 
-    private void ReleaseHeldKeySequence(IReadOnlyList<uint> codes, Action<int, int> recordInsertion)
+    internal void ReleaseHeldKeySequence(IReadOnlyList<uint> codes, Action<int, int> recordInsertion)
     {
         var errors = new List<Exception>();
         bool releasedAny = false;

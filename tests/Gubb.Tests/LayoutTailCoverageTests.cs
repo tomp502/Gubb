@@ -295,6 +295,22 @@ public sealed class LayoutTailCoverageTests
         Assert.That(Layout(root, footer).BorderBox, Is.EqualTo(new LogicalBounds(0, 8, 100, 32)));
         Assert.That(BlockLayout.Calculate(root, new LogicalBounds(0, 0, 100, 40)).TryGetScrollState(pane, out var state), Is.True);
         Assert.That((state.ExtentY, state.Height, state.OffsetY), Is.EqualTo((100d, 0d, 0d)));
+        Assert.That(state.ExtentY - state.Height, Is.EqualTo(100));
+
+        pane.ScrollTo(100);
+        coordinator.Update(new LogicalBounds(0, 0, 100, 40));
+        Assert.That(pane.ScrollOffsetY, Is.EqualTo(100));
+        Assert.That(BlockLayout.Calculate(root, new LogicalBounds(0, 0, 100, 40)).TryGetScrollState(pane, out state), Is.True);
+        Assert.That((state.ExtentY - state.Height, state.OffsetY), Is.EqualTo((100d, 100d)));
+
+        column.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(80));
+        coordinator.Update(new LogicalBounds(0, 0, 100, 80));
+        Assert.That(Layout(root, pane).BorderBox.Height, Is.EqualTo(40));
+        Assert.That(Layout(root, footer).BorderBox, Is.EqualTo(new LogicalBounds(0, 48, 100, 32)));
+        Assert.That(pane.ScrollOffsetY, Is.EqualTo(60));
+        Assert.That(BlockLayout.Calculate(root, new LogicalBounds(0, 0, 100, 80)).TryGetScrollState(pane, out var recoveredState), Is.True);
+        Assert.That((recoveredState.ExtentY - recoveredState.Height, recoveredState.OffsetY),
+            Is.EqualTo((60d, 60d)));
     }
 
     [Test]

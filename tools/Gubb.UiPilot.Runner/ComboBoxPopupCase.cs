@@ -230,6 +230,51 @@ internal static class ComboBoxPopupCase
                 GubbTestTextState stableAfterRelease = await primaryEditor.ReadTextStateAsync(cancellation);
                 if (stableAfterRelease.Text != shortenedDraft)
                     throw new InvalidDataException("The editable ComboBox draft changed after the held Backspace was released.");
+
+                await primaryEditor.ExpectFocusedAsync(cancellation);
+                await window.PressChordAsync(GubbTestChord.ControlA, cancellation);
+                await primaryEditor.TypeTextAsync("Am", cancellation);
+                await selection.ExpectTextAsync("Text: \"Am\"; SelectedIndex: -1", cancellation);
+
+                GubbTestComboBoxOption narrowSuggestion = await combo.ReadOptionAsync("Amber", cancellation);
+                if (narrowSuggestion.Index != 2)
+                    throw new InvalidDataException("The Am draft did not show its matching Amber suggestion at the original item index.");
+
+                await primaryEditor.HoldBackspaceAsync(TimeSpan.FromMilliseconds(1200), cancellation);
+                GubbTestTextState expandedDraft = await primaryEditor.ReadTextStateAsync(cancellation);
+                if (expandedDraft is not { Text: "", SelectionLength: 0 })
+                    throw new InvalidDataException($"Held Backspace did not clear the short ComboBox draft: {expandedDraft}.");
+
+                await selection.ExpectTextAsync(InitialSelection, cancellation);
+                GubbTestComboBoxSelection stillUncommitted = await combo.ReadSelectionAsync(cancellation);
+                if (stillUncommitted is not { SelectedIndex: -1, SelectedItem: null })
+                    throw new InvalidDataException("Held Backspace committed a suggestion while clearing the editable draft.");
+
+                GubbTestComboBoxOption expandedSuggestion = await combo.ReadOptionAsync("Alpha", cancellation);
+                if (expandedSuggestion.Index != 0)
+                    throw new InvalidDataException("The empty draft did not expose the broader matching suggestions after held Backspace.");
+
+                await Task.Delay(TimeSpan.FromMilliseconds(150), cancellation);
+                GubbTestTextState stableExpandedDraft = await primaryEditor.ReadTextStateAsync(cancellation);
+                await selection.ExpectTextAsync(InitialSelection, cancellation);
+                GubbTestComboBoxOption stableExpandedSuggestion = await combo.ReadOptionAsync("Alpha", cancellation);
+                if (stableExpandedDraft != expandedDraft || stableExpandedSuggestion.Index != expandedSuggestion.Index)
+                    throw new InvalidDataException("The expanded ComboBox suggestions or draft changed after held Backspace was released.");
+
+                GubbTestComboBoxActionResult dismissedExpandedSuggestions = await combo.PressAsync(
+                    stableExpandedSuggestion, GubbTestKey.Escape, cancellation);
+                if (dismissedExpandedSuggestions is not { InputSent: true, Status: "pressed" })
+                    throw new InvalidOperationException("Escape did not dismiss the expanded empty-draft suggestions.");
+
+                await primaryEditor.ExpectFocusedAsync(cancellation);
+                GubbTestTextState emptyDraftAfterDismissal = await primaryEditor.ReadTextStateAsync(cancellation);
+                if (emptyDraftAfterDismissal is not { Text: "", SelectionLength: 0 })
+                    throw new InvalidDataException("Escape did not retain the uncommitted empty ComboBox draft.");
+
+                await selection.ExpectTextAsync(InitialSelection, cancellation);
+                GubbTestComboBoxSelection selectionAfterDismissal = await combo.ReadSelectionAsync(cancellation);
+                if (selectionAfterDismissal is not { SelectedIndex: -1, SelectedItem: null })
+                    throw new InvalidDataException("Escape committed an item while dismissing the expanded suggestions.");
             }
 
         }, new GubbTestOptions { Arguments = ["--combo-box"], AllowInitialCaptionClick = true }, token);
@@ -237,14 +282,9 @@ internal static class ComboBoxPopupCase
         bool heldBackspaceReceiptValid = !heldKey;
         if (OperatingSystem.IsLinux() && heldKey)
         {
-            GubbTestStep? heldBackspace = receipt.Steps.SingleOrDefault(step =>
-                step.Action == "hold key" && step.Locator == nameof(GubbTestKey.Backspace));
-            GubbTestWaylandInput? heldInput = heldBackspace?.WaylandInput;
-            heldBackspaceReceiptValid = heldBackspace is
-                { Status: "ok", AttemptedInputEvents: 2, InsertedInputEvents: 2 } &&
-                heldInput is { Status: "confirmed" } && heldInput.Events.Count == 2 &&
-                heldInput.Events[0] is { Kind: "keyboard-key", Down: true } down &&
-                heldInput.Events[1] is { Kind: "keyboard-key", Down: false } up && down.Code == up.Code;
+            GubbTestStep[] heldBackspaces = receipt.Steps.Where(step =>
+                step.Action == "hold key" && step.Locator == nameof(GubbTestKey.Backspace)).ToArray();
+            heldBackspaceReceiptValid = heldBackspaces.Length == 2 && heldBackspaces.All(HasConfirmedHeldBackspace);
         }
 
         if (receipt.Outcome != "passed" || receipt.ChildExitCode != 0 || !receipt.CloseRequested ||
@@ -264,5 +304,14 @@ internal static class ComboBoxPopupCase
             throw error;
         }
         return receipt;
+    }
+
+    private static bool HasConfirmedHeldBackspace(GubbTestStep step)
+    {
+        GubbTestWaylandInput? input = step.WaylandInput;
+        return step is { Status: "ok", AttemptedInputEvents: 2, InsertedInputEvents: 2 } &&
+            input is { Status: "confirmed" } && input.Events.Count == 2 &&
+            input.Events[0] is { Kind: "keyboard-key", Down: true } down &&
+            input.Events[1] is { Kind: "keyboard-key", Down: false } up && down.Code == up.Code;
     }
 }

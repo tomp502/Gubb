@@ -1111,20 +1111,38 @@ internal sealed partial class LinuxGubbTestSession(Stream pipe, uint processId, 
         _ = await HoldKeyCoreAsync(key, duration, dialogToken, null, attempt, token).ConfigureAwait(false);
     }
 
+    protected override async Task HoldShiftRightCoreAsync(TimeSpan duration, ActionAttempt attempt,
+        CancellationToken token)
+    {
+        _ = await HoldKeyCoreAsync(GubbTestKey.Right, duration, null, null, attempt, token,
+            holdShift: true).ConfigureAwait(false);
+    }
+
     protected override async Task<GubbTestAnchoredPopupScope> HoldKeyIntoAnchoredPopupCoreAsync(GubbTestKey key,
         TimeSpan duration, string focusedElementId, ActionAttempt attempt, CancellationToken token) =>
         await HoldKeyCoreAsync(key, duration, null, focusedElementId, attempt, token).ConfigureAwait(false) ??
         throw new InvalidOperationException("The expected anchored popup was not admitted while the key was held.");
 
     private async Task<GubbTestAnchoredPopupScope?> HoldKeyCoreAsync(GubbTestKey key, TimeSpan duration,
-        string? dialogToken, string? expectedFocusedElementId, ActionAttempt attempt, CancellationToken token)
+        string? dialogToken, string? expectedFocusedElementId, ActionAttempt attempt, CancellationToken token,
+        bool holdShift = false)
     {
         if (dialogToken is not null)
             throw new NotSupportedException("Held key input is currently supported only for the main Wayland window.");
 
-        TestingObservation before = await ObserveKeyboardReadyAsync(null, attempt, token).ConfigureAwait(false);
+        TestingExactTargetReference? exactComboBoxTarget = attempt.ExactTarget?.ComboBoxOwner is not null
+            ? attempt.ExactTarget
+            : null;
+        bool allowComboBoxEditorKeyboard = exactComboBoxTarget is not null;
+        TestingObservation before = exactComboBoxTarget is null
+            ? await ObserveKeyboardReadyAsync(null, attempt, token).ConfigureAwait(false)
+            : await ObserveKeyboardReadyAsync(null, attempt, token,
+                textTargetKind: "TextBox", allowComboBoxEditorKeyboard: true).ConfigureAwait(false);
         TestingWaylandObservation wayland = before.Wayland!;
-        uint evdev = ResolveKey(key, wayland.Keyboard!);
+        if (exactComboBoxTarget is not null)
+            ValidateExactComboBoxEditorHold(before, wayland, exactComboBoxTarget);
+        uint evdev = ResolveKey(key, wayland.Keyboard!, holdShift ? 0xFF53u : null);
+        uint? modifierEvdev = holdShift ? ResolveModifierCode(wayland.Keyboard!, 0xFFE1u) : null;
         var evidence = new GubbTestWaylandInput("unconfirmed", wayland.InputSequence, evdev, null, []);
         Exception? failure = null;
         Task holdTimer;
@@ -1139,7 +1157,11 @@ internal sealed partial class LinuxGubbTestSession(Stream pipe, uint processId, 
             {
                 VerifyCanSendInput(token);
                 VerifySameSurface(wayland);
-                input.KeyDown(evdev, (attempted, inserted) => RecordInsertion(attempt, attempted, inserted));
+                if (modifierEvdev is uint shiftCode)
+                    input.KeyDownSequence([shiftCode, evdev],
+                        (attempted, inserted) => RecordInsertion(attempt, attempted, inserted));
+                else
+                    input.KeyDown(evdev, (attempted, inserted) => RecordInsertion(attempt, attempted, inserted));
                 heldKeyStarted = Stopwatch.GetTimestamp();
                 holdTimer = Task.Delay(duration, token);
                 Update(attempt, step => step with { Phase = "local Linux uinput held key down", WaylandInput = evidence });
@@ -1150,17 +1172,17 @@ internal sealed partial class LinuxGubbTestSession(Stream pipe, uint processId, 
             {
                 if (holdTimer.IsCompleted)
                 {
-                    heldKeyReleasedAt = ReleaseHeldKey(evdev, attempt);
+                    heldKeyReleasedAt = ReleaseHeldInput(evdev, modifierEvdev, attempt);
                     break;
                 }
 
-                Task<bool> admission = VerifyHeldKeyAdmissionAsync(wayland, evdev, receiptAfter, holdTimer,
-                    attempt, token, expectedFocusedElementId);
+                Task<bool> admission = VerifyHeldKeyAdmissionAsync(wayland, evdev, modifierEvdev, receiptAfter,
+                    holdTimer, attempt, token, expectedFocusedElementId);
                 Task completed = await Task.WhenAny(holdTimer, admission).ConfigureAwait(false);
                 if (completed == holdTimer)
                 {
                     pendingAdmission = admission;
-                    heldKeyReleasedAt = ReleaseHeldKey(evdev, attempt);
+                    heldKeyReleasedAt = ReleaseHeldInput(evdev, modifierEvdev, attempt);
                     pendingAdmission = null;
                 }
 
@@ -1179,7 +1201,7 @@ internal sealed partial class LinuxGubbTestSession(Stream pipe, uint processId, 
                 completed = await Task.WhenAny(holdTimer, pollInterval).ConfigureAwait(false);
                 if (completed == holdTimer)
                 {
-                    heldKeyReleasedAt = ReleaseHeldKey(evdev, attempt);
+                    heldKeyReleasedAt = ReleaseHeldInput(evdev, modifierEvdev, attempt);
                     break;
                 }
 
@@ -1195,8 +1217,18 @@ internal sealed partial class LinuxGubbTestSession(Stream pipe, uint processId, 
                 throw new InvalidOperationException(
                     "The exact anchored popup target was not focused for 250 ms before the held-key release deadline.");
 
+            var expectedEvents = modifierEvdev is uint heldShiftCode
+                ? new (uint Code, bool Down)[]
+                {
+                    (heldShiftCode, true), (evdev, true), (evdev, false), (heldShiftCode, false)
+                }
+                : [(evdev, true), (evdev, false)];
             await ConfirmInputAsync(wayland, null, null, evidence, "keyboard-key", attempt, token,
-                [(evdev, true), (evdev, false)], expectedFocusedElementId).ConfigureAwait(false);
+                expectedEvents, expectedFocusedElementId,
+                allowBlockedAfterInput: allowComboBoxEditorKeyboard,
+                allowBlockedAtAdmission: allowComboBoxEditorKeyboard && before.Window?.InputBlocked == true &&
+                    before.ComboBoxEditorKeyboardAdmitted == true,
+                requireExactComboBoxEditorKeyboardAdmission: allowComboBoxEditorKeyboard).ConfigureAwait(false);
 
             if (expectedFocusedElementId is null) return null;
             long rootIdentity = attempt.AnchoredPopupRootIdentity ??
@@ -1214,22 +1246,16 @@ internal sealed partial class LinuxGubbTestSession(Stream pipe, uint processId, 
         }
         finally
         {
-            if (input.IsKeyDown(evdev))
+            try
             {
-                try
-                {
-                    lock (InputGate)
-                    {
-                        Update(attempt, step => step with { Phase = "release Linux uinput key after held-key failure" });
-                        input.KeyUp(evdev, (attempted, inserted) => RecordInsertion(attempt, attempted, inserted));
-                    }
-                }
-                catch (Exception releaseError)
-                {
-                    failure = failure is null
-                        ? releaseError
-                        : new AggregateException("Wayland held-key input and key release both failed.", failure, releaseError);
-                }
+                _ = ReleaseHeldInput(evdev, modifierEvdev, attempt,
+                    "release Linux uinput held keys after failure");
+            }
+            catch (Exception releaseError)
+            {
+                failure = failure is null
+                    ? releaseError
+                    : new AggregateException("Wayland held-key input and key release both failed.", failure, releaseError);
             }
 
             if (pendingAdmission is { } admissionToDrain)
@@ -1251,29 +1277,64 @@ internal sealed partial class LinuxGubbTestSession(Stream pipe, uint processId, 
         ExceptionDispatchInfo.Capture(failure!).Throw();
         throw new InvalidOperationException("Unreachable held-key completion.");
     }
-    private long? ReleaseHeldKey(uint heldKey, ActionAttempt attempt)
+    private long? ReleaseHeldInput(uint heldKey, uint? heldModifier, ActionAttempt attempt,
+        string phase = "local Linux uinput held key up")
     {
+        uint[] heldCodes = heldModifier is uint modifier ? [modifier, heldKey] : [heldKey];
+        Exception? failure = null;
+        long? releasedAt = null;
         lock (InputGate)
         {
-            if (input.IsKeyDown(heldKey))
+            if (!heldCodes.Any(input.IsKeyDown))
+                return null;
+
+            try
             {
-                Update(attempt, step => step with { Phase = "local Linux uinput held key up" });
-                long releasedAt = Stopwatch.GetTimestamp();
-                input.KeyUp(heldKey, (attempted, inserted) => RecordInsertion(attempt, attempted, inserted));
-                return releasedAt;
+                Update(attempt, step => step with { Phase = phase });
+            }
+            catch (Exception error)
+            {
+                failure = error;
+            }
+
+            try
+            {
+                input.ReleaseHeldKeySequence(heldCodes,
+                    (attempted, inserted) => RecordInsertion(attempt, attempted, inserted));
+                releasedAt = Stopwatch.GetTimestamp();
+            }
+            catch (Exception error)
+            {
+                failure = failure is null
+                    ? error
+                    : new AggregateException("The held Wayland input could not be recorded or released.", failure, error);
             }
         }
 
-        return null;
+        if (failure is not null) ExceptionDispatchInfo.Capture(failure).Throw();
+        return releasedAt;
     }
 
     private async Task<bool> VerifyHeldKeyAdmissionAsync(TestingWaylandObservation expected, uint heldKey,
-        long receiptAfter, Task holdTimer, ActionAttempt attempt, CancellationToken token,
+        uint? heldModifier, long receiptAfter, Task holdTimer, ActionAttempt attempt, CancellationToken token,
         string? expectedFocusedElementId = null)
     {
         TestingObservation observation;
         bool focusedPopup = false;
-        if (expectedFocusedElementId is null)
+        TestingExactTargetReference? exactComboBoxTarget = attempt.ExactTarget is { ComboBoxOwner: not null } target
+            ? target
+            : null;
+        if (exactComboBoxTarget is not null)
+        {
+            observation = await ObserveTargetAsync(new TestingRequest(null)
+            {
+                WaylandKeyboardProtocol = TestingProtocol.WaylandKeyboardProtocolName,
+                AfterInputSequence = receiptAfter,
+                ControlStateProtocol = TestingProtocol.ControlStateProtocolName
+            }, attempt, token, recordText: false, allowComboBoxEditorKeyboard: true).ConfigureAwait(false);
+            ValidateExactComboBoxEditorHold(observation, expected, exactComboBoxTarget);
+        }
+        else if (expectedFocusedElementId is null)
         {
             observation = await ObserveAsync(new TestingRequest
             {
@@ -1297,7 +1358,7 @@ internal sealed partial class LinuxGubbTestSession(Stream pipe, uint processId, 
                 if (!ownerBlocked)
                 {
                     ValidateOrdinaryHeldKeyWindow(observation, expected);
-                    return ValidateHeldKeyAdmission(observation, expected, heldKey, receiptAfter,
+                    return ValidateHeldKeyAdmission(observation, expected, heldKey, heldModifier, receiptAfter,
                         holdTimer.IsCompleted, expectedFocusedElementId, popupFocused: false);
                 }
 
@@ -1330,20 +1391,45 @@ internal sealed partial class LinuxGubbTestSession(Stream pipe, uint processId, 
             focusedPopup = observation.Status == "ok";
         }
 
-        return ValidateHeldKeyAdmission(observation, expected, heldKey, receiptAfter, holdTimer.IsCompleted,
-            expectedFocusedElementId, focusedPopup);
+        return ValidateHeldKeyAdmission(observation, expected, heldKey, heldModifier, receiptAfter, holdTimer.IsCompleted,
+            expectedFocusedElementId, focusedPopup, rejectOtherInput: exactComboBoxTarget is not null);
+    }
+
+    private void ValidateExactComboBoxEditorHold(TestingObservation observation,
+        TestingWaylandObservation expected, TestingExactTargetReference exactTarget)
+    {
+        VerifySameSurfaceIdentity(expected);
+        if (observation.Status != "ok")
+            throw new InvalidOperationException("The exact ComboBox editor lost authenticated Wayland keyboard focus while Backspace was held.");
+
+        if (observation.Window is not { Host: "Wayland", Handle: 0, KeyboardFocused: true } window ||
+            window.Id != _windowId || observation.Wayland?.KeyboardEntered != true)
+            throw new InvalidOperationException("The exact ComboBox editor lost authenticated Wayland keyboard focus while Backspace was held.");
+
+        if (observation.ComboBoxEditorKeyboardAdmitted != true)
+            throw new InvalidOperationException("The exact ComboBox editor no longer owns keyboard input while Backspace was held.");
+
+        RequireCurrentWritableTextBoxState(observation, expectedId: null, expectedState: null);
+        TestingControlState state = observation.ControlState!;
+
+        if (state.Identity != exactTarget.Identity || state.Attachment != exactTarget.Attachment)
+            throw new InvalidOperationException("The exact ComboBox editor changed or lost focus while Backspace was held.");
     }
 
     private bool ValidateHeldKeyAdmission(TestingObservation observation, TestingWaylandObservation expected,
-        uint heldKey, long receiptAfter, bool holdTimerCompleted, string? expectedFocusedElementId, bool popupFocused)
+        uint heldKey, uint? heldModifier, long receiptAfter, bool holdTimerCompleted,
+        string? expectedFocusedElementId, bool popupFocused, bool rejectOtherInput = false)
     {
         if (observation.Wayland is not { } wayland || wayland.Keyboard is not { } keyboard)
             throw new NotSupportedException("The application host did not expose the active Wayland keymap while the key was held.");
         VerifySameSurfaceIdentity(expected);
-        ValidateHeldKeyReceipts(observation, wayland, heldKey, receiptAfter, holdTimerCompleted,
-            rejectOtherInput: expectedFocusedElementId is not null);
+        bool heldKeyDownObserved = ValidateHeldKeyReceipts(observation, wayland, heldKey, heldModifier,
+            receiptAfter, holdTimerCompleted,
+            rejectOtherInput: expectedFocusedElementId is not null || rejectOtherInput);
 
-        if (keyboard.Shift || keyboard.Control || keyboard.Alt || keyboard.Super || keyboard.LevelThree)
+        bool shiftChangedDuringHold = !holdTimerCompleted && (heldModifier is null || heldKeyDownObserved) &&
+            keyboard.Shift != heldModifier.HasValue;
+        if (shiftChangedDuringHold || keyboard.Control || keyboard.Alt || keyboard.Super || keyboard.LevelThree)
             throw new InvalidOperationException("A Wayland keyboard modifier changed while the key was held.");
 
         return popupFocused;
@@ -1387,18 +1473,20 @@ internal sealed partial class LinuxGubbTestSession(Stream pipe, uint processId, 
             throw new InvalidOperationException("The pinned anchored popup or its exact focused target changed while the key was held.");
     }
 
-    private void ValidateHeldKeyReceipts(TestingObservation observation, TestingWaylandObservation wayland,
-        uint heldKey, long receiptAfter, bool holdTimerCompleted, bool rejectOtherInput)
+    private bool ValidateHeldKeyReceipts(TestingObservation observation, TestingWaylandObservation wayland,
+        uint heldKey, uint? heldModifier, long receiptAfter, bool holdTimerCompleted, bool rejectOtherInput)
     {
         if (wayland.Input is not { Status: "ok" })
             throw new InvalidOperationException("Ordered Wayland input receipts were unavailable while the key was held.");
 
         TestingWaylandInputReceipt[] receipts = ReadBatch(observation, receiptAfter);
         int keyDownCount = 0;
+        int modifierDownCount = 0;
         foreach (TestingWaylandInputReceipt receipt in receipts)
         {
+            bool expectedKey = receipt.Code == heldKey || heldModifier == receipt.Code;
             if (rejectOtherInput &&
-                (receipt.Kind != "keyboard-key" || receipt.Code != heldKey ||
+                (receipt.Kind != "keyboard-key" || !expectedKey ||
                  receipt.Down != true && !holdTimerCompleted))
                 throw new InvalidOperationException("Unexpected Wayland input arrived while the anchored popup key was held.");
             if (receipt.Kind is "keyboard-enter" or "keyboard-leave")
@@ -1406,15 +1494,21 @@ internal sealed partial class LinuxGubbTestSession(Stream pipe, uint processId, 
                     $"Wayland receipt '{receipt.Kind}' code {receipt.Code} arrived while a key was held.");
             if (receipt.Kind == "keyboard-key")
             {
-                if (receipt.Code != heldKey || receipt.Down != true && !holdTimerCompleted)
+                if (!expectedKey || receipt.Down != true && !holdTimerCompleted)
                     throw new InvalidOperationException(
                         $"Unexpected Wayland keyboard receipt code {receipt.Code} arrived while a key was held.");
-                if (receipt.Down == true) keyDownCount++;
+                if (receipt.Down == true)
+                {
+                    if (receipt.Code == heldKey) keyDownCount++;
+                    if (heldModifier == receipt.Code) modifierDownCount++;
+                }
             }
         }
 
-        if (keyDownCount > 1)
-            throw new InvalidOperationException("Wayland reported more than one key-down while the key was held.");
+        if (keyDownCount > 1 || modifierDownCount > 1)
+            throw new InvalidOperationException("Wayland reported more than one key-down for a held key.");
+
+        return keyDownCount > 0;
     }
 
     private async Task<TestingObservation> ObserveKeyboardReadyAsync(string? id, ActionAttempt attempt, CancellationToken token,
@@ -1503,7 +1597,8 @@ internal sealed partial class LinuxGubbTestSession(Stream pipe, uint processId, 
             throw new InvalidOperationException("The TextBox was replaced during input; no further character was sent.");
     }
 
-    private static uint ResolveKey(GubbTestKey key, TestingWaylandKeyboardState keyboard)
+    private static uint ResolveKey(GubbTestKey key, TestingWaylandKeyboardState keyboard,
+        uint? requiredShiftedKeysym = null)
     {
         if (key == GubbTestKey.Digit7) return RequireMappedText(keyboard, 8, "7", key);
         if (key == GubbTestKey.Z) return RequireMappedText(keyboard, 44, "z", key);
@@ -1531,6 +1626,9 @@ internal sealed partial class LinuxGubbTestSession(Stream pipe, uint processId, 
             .Select(candidate => (TestingWaylandKeyMapping?)candidate).FirstOrDefault();
         if (match is null || keysym is not null && match.Value.Keysym == 0 || text is not null && match.Value.Text != text)
             throw new NotSupportedException($"The active Wayland keymap does not provide '{key}' as the required physical key.");
+        if (requiredShiftedKeysym is uint shiftedKeysym && match.Value.ShiftedKeysym != shiftedKeysym)
+            throw new NotSupportedException(
+                $"The active Wayland keymap does not provide '{key}' with the required shifted keysym.");
         return match.Value.Code;
     }
 
@@ -1764,7 +1862,7 @@ internal sealed partial class LinuxGubbTestSession(Stream pipe, uint processId, 
         string? dialogToken = null, bool allowRetiredAfterInput = false, bool allowEscapeKeyDownRetirement = false,
         string? expectedFocusedDialogPart = null, string? expectedFocusedDialogLabel = null,
         string? expectedFocusedDialogPartIdentity = null, bool allowBlockedAtAdmission = false,
-        bool allowOwnerHandoff = false)
+        bool allowOwnerHandoff = false, bool requireExactComboBoxEditorKeyboardAdmission = false)
     {
         bool allowOwnedWindowHandoff = attempt.OwnedWindowHandoffRootId is not null;
         bool allowScopedFocusTransfer = attempt.OwnedWindowScope is not null &&
@@ -1995,6 +2093,8 @@ internal sealed partial class LinuxGubbTestSession(Stream pipe, uint processId, 
                         ? new TestingRequest(expectedFocusedElementId)
                         : ElementRequest(expectedFocusedElementId!, expectedFocusedDialogPart,
                             expectedFocusedDialogLabel, expectedFocusedDialogPartIdentity);
+                    if (requireExactComboBoxEditorKeyboardAdmission)
+                        request = request with { ControlStateProtocol = TestingProtocol.ControlStateProtocolName };
                     request = request with { AfterInputSequence = cursor };
                     bool allowVerifiedRetiredPopup = dialogToken is null && expectedFocusedElementId is null &&
                         attempt.AnchoredPopupRootIdentity is > 0;
@@ -2046,6 +2146,9 @@ internal sealed partial class LinuxGubbTestSession(Stream pipe, uint processId, 
                     }
                     if (finalBatch.Length != 0)
                         throw new InvalidOperationException("Wayland input changed during the final local target recheck.");
+                    if (requireExactComboBoxEditorKeyboardAdmission &&
+                        attempt.ExactTarget is { ComboBoxOwner: not null } exactComboBoxTarget)
+                        ValidateExactComboBoxEditorHold(final, before, exactComboBoxTarget);
                     bool targetFocusChanged = hasFocusedTarget &&
                         !IsFocusedElement(final.Element, expectedFocusedElementId);
                     bool comboBoxKeyboardAdmitted = kind == "keyboard-key" && hasFocusedTarget &&

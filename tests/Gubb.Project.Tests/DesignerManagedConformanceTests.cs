@@ -2983,6 +2983,17 @@ public sealed class DesignerManagedConformanceTests
 
         string saved = Program.HtmlSourceWriter.Write(fixedDescription);
         Assert.That(saved, Does.Contain("viewport-height=\"120\""));
+        CompiledUiDescription reopenedFixed = HtmlUiCompiler.Compile(saved);
+        CompiledNodeDefinition reopenedFixedPanel = reopenedFixed.Nodes[IndexOf(reopenedFixed, "panel")];
+        Assert.That(reopenedFixedPanel.Properties.Single(property => property.Key == "viewport-height").Value.Value,
+            Is.EqualTo(120d));
+        Assert.That(DesignerSourceEdits.InlineDimensionText(reopenedFixedPanel, "height"), Is.EqualTo("300px"));
+
+        string savedAutomatic = Program.HtmlSourceWriter.Write(automatic);
+        CompiledUiDescription reopenedAutomatic = HtmlUiCompiler.Compile(savedAutomatic);
+        CompiledNodeDefinition reopenedAutomaticPanel = reopenedAutomatic.Nodes[IndexOf(reopenedAutomatic, "panel")];
+        Assert.That(reopenedAutomaticPanel.Properties, Is.Empty);
+        Assert.That(DesignerSourceEdits.InlineDimensionText(reopenedAutomaticPanel, "height"), Is.EqualTo("300px"));
     }
 
     [Test]

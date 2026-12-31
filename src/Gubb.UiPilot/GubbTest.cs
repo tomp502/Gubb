@@ -629,6 +629,14 @@ public sealed class GubbTestWindow
             ? throw new NotSupportedException("Held-key input is not available in owned-window scopes.")
             : _session.HoldKeyAsync(key, duration, _dialogToken, cancellationToken);
 
+    internal Task HoldShiftRightAsync(TimeSpan duration, CancellationToken cancellationToken = default)
+    {
+        if (_dialogToken is not null || _ownedWindowScope is not null)
+            throw new NotSupportedException("Held Shift+Right input is available on the ordinary main window only.");
+
+        return _session.HoldShiftRightAsync(duration, cancellationToken);
+    }
+
     internal Task<GubbTestAnchoredPopupScope> HoldKeyIntoAnchoredPopupAsync(GubbTestKey key, TimeSpan duration,
         string focusedElementId, CancellationToken cancellationToken = default)
     {
@@ -2026,6 +2034,9 @@ public sealed class GubbTestTarget
     /// keymap with Caps Lock, Num Lock and Scroll Lock off.</remarks>
     public Task TypeTextAsync(string text, CancellationToken cancellationToken = default) =>
         Session.TypeTargetTextAsync(this, text, cancellationToken);
+
+    internal Task HoldBackspaceAsync(TimeSpan duration, CancellationToken cancellationToken = default) =>
+        Session.HoldComboBoxEditorBackspaceAsync(this, duration, cancellationToken);
 }
 
 /// <summary>Scalar values and named regions explicitly exposed by one control.</summary>

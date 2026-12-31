@@ -297,6 +297,19 @@ if (args.Contains("--rounded-renderer-proof", StringComparer.Ordinal))
         title: "Gubb rounded renderer proof", width: 760, height: 540, frame: UiFrameMode.Frameless,
         renderer: renderer);
 }
+if (args.Contains("--rounded-renderer-focus-alpha-proof", StringComparer.Ordinal))
+{
+    if (args is not ["--rounded-renderer-focus-alpha-proof", "--renderer", "gdi" or "vulkan"])
+    {
+        Console.Error.WriteLine("Use --rounded-renderer-focus-alpha-proof --renderer gdi|vulkan.");
+        return 2;
+    }
+    Renderer renderer = args[2] == "gdi" ? Renderer.Gdi : Renderer.Vulkan;
+    using var sample = new FocusAlphaOutlineProofSample();
+    return HostedPlayground.RunAutomatic(sample.Root,
+        title: "Gubb focus alpha proof", width: 760, height: 540, frame: UiFrameMode.Native,
+        renderer: renderer);
+}
 if (args.Contains("--clipboard-form", StringComparer.Ordinal))
 {
     bool shortcutProof = args is ["--clipboard-form", "--clipboard-shortcuts"];

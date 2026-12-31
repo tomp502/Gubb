@@ -1022,6 +1022,14 @@ internal abstract partial class GubbTestSession(TimeSpan actionTimeout, Cancella
             (attempt, deadline) => HoldKeyCoreAsync(key, duration, dialogToken, attempt, deadline), token);
     }
 
+    internal Task HoldShiftRightAsync(TimeSpan duration, CancellationToken token)
+    {
+        ValidateHeldKey(GubbTestKey.Right, duration);
+
+        return StartActionAsync(new GubbTestStep("hold chord", "Shift+Right"),
+            (attempt, deadline) => HoldShiftRightCoreAsync(duration, attempt, deadline), token);
+    }
+
     internal Task<GubbTestAnchoredPopupScope> HoldKeyIntoAnchoredPopupAsync(GubbTestKey key, TimeSpan duration,
         string focusedElementId, CancellationToken token)
     {
@@ -1096,6 +1104,19 @@ internal abstract partial class GubbTestSession(TimeSpan actionTimeout, Cancella
     {
         GubbTestExactTarget exactTarget = ValidateExactTarget(target);
         return TypeTextAsync(exactTarget.Id, text, null, null, null, null, token, exactTarget);
+    }
+
+    internal Task HoldComboBoxEditorBackspaceAsync(GubbTestTarget target, TimeSpan duration,
+        CancellationToken token)
+    {
+        GubbTestExactTarget exactTarget = ValidateExactTarget(target);
+        if (exactTarget.Reference.ComboBoxOwner is null)
+            throw new InvalidOperationException("Held Backspace requires the current exact editable ComboBox target.");
+        ValidateHeldKey(GubbTestKey.Backspace, duration);
+
+        return StartActionAsync(new GubbTestStep("hold key", GubbTestKey.Backspace.ToString()),
+            (attempt, deadline) => HoldKeyCoreAsync(GubbTestKey.Backspace, duration, null, attempt, deadline),
+            token, exactTarget: exactTarget);
     }
 
     internal Task TypeTextAsync(string id, string text, string? dialogToken, CancellationToken token) =>
@@ -3642,6 +3663,8 @@ internal abstract partial class GubbTestSession(TimeSpan actionTimeout, Cancella
     protected virtual Task HoldKeyCoreAsync(GubbTestKey key, TimeSpan duration, string? dialogToken,
         ActionAttempt attempt, CancellationToken token) =>
         Task.FromException(new NotSupportedException("Held key input is currently supported only by the native Wayland test driver."));
+    protected virtual Task HoldShiftRightCoreAsync(TimeSpan duration, ActionAttempt attempt, CancellationToken token) =>
+        Task.FromException(new NotSupportedException("Held Shift+Right input is currently supported only by the native Wayland test driver."));
     protected virtual Task<GubbTestAnchoredPopupScope> HoldKeyIntoAnchoredPopupCoreAsync(GubbTestKey key,
         TimeSpan duration, string focusedElementId, ActionAttempt attempt, CancellationToken token) =>
         Task.FromException<GubbTestAnchoredPopupScope>(

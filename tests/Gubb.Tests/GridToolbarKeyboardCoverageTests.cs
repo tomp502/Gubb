@@ -889,6 +889,7 @@ public sealed class GridToolbarKeyboardCoverageTests
         grid.LocalStyle.Set(LayoutProperties.FlexGrow, 1d);
         grid.LocalStyle.Set(LayoutProperties.FlexBasis, LayoutLength.Pixels(0));
         grid.LocalStyle.Set(LayoutProperties.MinHeight, LayoutLength.Pixels(0));
+        grid.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.None);
 
         column.AddChild(sibling);
         column.AddChild(grid);
@@ -900,6 +901,12 @@ public sealed class GridToolbarKeyboardCoverageTests
         long initialCalculations = coordinator.FullBlockCalculationCount;
         coordinator.Update(viewport);
         Assert.That(coordinator.FullBlockCalculationCount, Is.EqualTo(initialCalculations + 1));
+        Assert.That(grid.TestingRealisedRowCount, Is.Zero);
+        Assert.That(root.TryGetLayoutBounds(grid, out _), Is.False);
+
+        grid.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        coordinator.Update(viewport);
+        Assert.That(coordinator.FullBlockCalculationCount, Is.EqualTo(initialCalculations + 2));
         Assert.That(grid.TestingRealisedRowCount, Is.GreaterThan(0));
         Assert.That(Bounds(grid), Is.EqualTo(new LogicalBounds(0, 0, 600, 320)));
         Assert.That(Bounds(grid.TestingRowsViewport).Height, Is.EqualTo(274).Within(0.01));
@@ -923,6 +930,58 @@ public sealed class GridToolbarKeyboardCoverageTests
         if (grid.TryGetTestingRowElement(6, out UiElement? clippedRow, out _))
             Assert.That(coordinator.TryGetDisplayPlacement(clippedRow!, out _, out _), Is.False);
 
+        Assert.That(grid.SelectCell(5, 0), Is.True);
+        grid.TestingRowsViewport.ScrollTo(double.MaxValue);
+        coordinator.Update(viewport);
+        Assert.That(grid.TestingVerticalOffset, Is.EqualTo(3200 - 178).Within(0.01));
+        Assert.That(grid.TryGetTestingRowElement(99, out UiElement? lastRow, out _), Is.True);
+        Assert.That(coordinator.TryGetDisplayPlacement(lastRow!, out LogicalBounds lastRowBounds,
+            out LogicalBounds lastRowClip), Is.True);
+        Assert.That(lastRowBounds.Bottom, Is.LessThanOrEqualTo(lastRowClip.Bottom + 0.01));
+
+        sibling.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.None);
+        coordinator.Update(viewport);
+        Assert.That(Bounds(grid.TestingRowsViewport).Height, Is.EqualTo(274).Within(0.01));
+        Assert.That(Bounds(VerticalBar()).Height, Is.EqualTo(274).Within(0.01));
+        Assert.That(grid.TestingVerticalOffset, Is.EqualTo(3200 - 274).Within(0.01));
+        Assert.That(grid.SelectedCell, Is.EqualTo((5, 0)));
+
+        sibling.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        sibling.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(274));
+        grid.TestingRowsViewport.ScrollTo(0);
+        coordinator.Update(viewport);
+        Assert.That(Bounds(grid).Height, Is.EqualTo(46).Within(0.01));
+        Assert.That(root.TryGetLayoutBounds(grid.TestingRowsViewport, out LayoutBox emptyRows), Is.True);
+        Assert.That(emptyRows.BorderBox.Height, Is.Zero);
+        LogicalBounds zeroHeightGrid = Bounds(grid);
+        coordinator.PointerPressed(50, zeroHeightGrid.Y + 40);
+        coordinator.PointerReleased(50, zeroHeightGrid.Y + 40);
+        Assert.That(grid.SelectedCell, Is.EqualTo((5, 0)));
+
+        sibling.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(273));
+        coordinator.Update(viewport);
+        Assert.That(Bounds(grid).Height, Is.EqualTo(47).Within(0.01));
+        Assert.That(root.TryGetLayoutBounds(grid.TestingRowsViewport, out LayoutBox onePixelRows), Is.True);
+        Assert.That(onePixelRows.BorderBox.Height, Is.EqualTo(1).Within(0.01));
+        Assert.That(grid.TryGetTestingRowElement(0, out UiElement? firstRow, out _), Is.True);
+        Assert.That(coordinator.TryGetDisplayPlacement(firstRow!, out _, out LogicalBounds firstRowClip), Is.True);
+        Assert.That(firstRowClip.Height, Is.EqualTo(1).Within(0.01));
+        LogicalBounds onePixelGrid = Bounds(grid);
+        coordinator.PointerPressed(50, onePixelGrid.Y + 40);
+        coordinator.PointerReleased(50, onePixelGrid.Y + 40);
+        Assert.That(grid.SelectedCell, Is.EqualTo((5, 0)));
+
+        sibling.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.None);
+        coordinator.Update(viewport);
+        Assert.That(Bounds(grid.TestingRowsViewport).Height, Is.EqualTo(274).Within(0.01));
+        Assert.That(grid.TryGetTestingRowElement(8, out UiElement? recoveredRow, out _), Is.True);
+        Assert.That(coordinator.TryGetDisplayPlacement(recoveredRow!, out LogicalBounds recoveredBounds,
+            out LogicalBounds recoveredClip), Is.True);
+        Assert.That(recoveredBounds.Intersect(recoveredClip).Height, Is.EqualTo(18).Within(0.01));
+        if (grid.TryGetTestingRowElement(9, out UiElement? nextRow, out _))
+            Assert.That(coordinator.TryGetDisplayPlacement(nextRow!, out _, out _), Is.False);
+        Assert.That(grid.SelectedCell, Is.EqualTo((5, 0)));
+
         LogicalBounds Bounds(UiElement element)
         {
             Assert.That(coordinator.TryGetDisplayPlacement(element, out LogicalBounds bounds, out _), Is.True);
@@ -934,6 +993,35 @@ public sealed class GridToolbarKeyboardCoverageTests
 
         ScrollBar HorizontalBar() => UiNode.EnumerateAllElements(grid).OfType<ScrollBar>()
             .Single(bar => bar.Orientation == ScrollBarOrientation.Horizontal);
+    }
+
+    [Test]
+    public void DataGrid_repeated_shift_right_extends_the_live_editor_selection_from_its_caret()
+    {
+        var (_, grid, coordinator) = CreateGrid(["Value"], ["abcd"]);
+        using (coordinator)
+        {
+            coordinator.Update(new LogicalBounds(0, 0, 600, 180));
+            Assert.That(grid.SelectCell(0, 0), Is.True);
+            Control display = grid.GetFocusCellTarget(0, 0)!;
+            Focus(coordinator, display);
+            Assert.That(coordinator.HandleFocusedKey(EditorKey.F2, repeat: false, shift: false, control: false,
+                alt: false, super: false, shortcut: false), Is.True);
+
+            TextBox editor = grid.GetFocusCellEditor(0, 0)!;
+            editor.Select(1, 0);
+            Assert.That(coordinator.HandleFocusedKey(EditorKey.Right, repeat: false, shift: true, control: false,
+                alt: false, super: false, shortcut: false), Is.True);
+            Assert.That((editor.SelectionStart, editor.SelectionLength, editor.CaretIndex), Is.EqualTo((1, 1, 2)));
+
+            Assert.That(coordinator.HandleFocusedKey(EditorKey.Right, repeat: true, shift: true, control: false,
+                alt: false, super: false, shortcut: false), Is.True);
+            Assert.That(grid.SelectedCell, Is.EqualTo((0, 0)));
+            Assert.That(coordinator.TestingFocusedControl, Is.SameAs(editor));
+            Assert.That((editor.SelectionStart, editor.SelectionLength, editor.CaretIndex), Is.EqualTo((1, 2, 3)));
+            Assert.That(editor.Text, Is.EqualTo("abcd"));
+            Assert.That(grid.HasPendingEdit, Is.True);
+        }
     }
 
     [Test]

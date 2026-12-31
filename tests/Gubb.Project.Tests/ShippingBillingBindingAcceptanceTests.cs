@@ -999,6 +999,71 @@ public sealed partial class ShippingBillingBindingAcceptanceTests
         }));
     }
 
+    [Test]
+    public void Hosted_menu_reopens_below_headers_after_height_changes_and_switches_compact_header()
+    {
+        int fileActions = 0;
+        UiForm form = CreateInteractionFormFixture();
+        SetFixtureAction(form, "FileAction", () => fileActions++);
+
+        RunActualForm(form, window =>
+        {
+            Assert.That(window.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
+            UiInstance instance = FormInstance(window);
+            Button fileHeader = instance.Find<Button>("file-menu")!;
+            Button editHeader = instance.Find<Button>("edit-menu")!;
+            TextBox editor = instance.Find<TextBox>("menu-focus-editor")!;
+
+            OpenAuthoredHeader(window);
+            AssertMenuPlacement(window, fileHeader, editHeader, fileHeader, "initial compact size");
+            Assert.That(window.RouteMenuKey(MenuKeyInput.Right, repeat: false), Is.True);
+            AssertMenuPlacement(window, fileHeader, editHeader, editHeader, "initial compact size after switching to Edit");
+            Assert.That(window.RouteMenuKey(MenuKeyInput.Escape, repeat: false), Is.True);
+            Assert.That(editor.IsFocused, Is.True);
+
+            ResizeHostedTestWindow(window, 520, 340);
+            Assert.That(window.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
+            OpenAuthoredHeader(window);
+            AssertMenuPlacement(window, fileHeader, editHeader, fileHeader, "enlarged size");
+            Assert.That(window.RouteMenuKey(MenuKeyInput.Escape, repeat: false), Is.True);
+            Assert.That(editor.IsFocused, Is.True);
+
+            ResizeHostedTestWindow(window, 320, 200);
+            Assert.That(window.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
+            OpenAuthoredHeader(window);
+            AssertMenuPlacement(window, fileHeader, editHeader, fileHeader, "restored compact size");
+            Assert.That(window.RouteMenuKey(MenuKeyInput.Down, repeat: false), Is.True);
+            Assert.That(window.RouteMenuKey(MenuKeyInput.Enter, repeat: false), Is.True);
+            Assert.That(fileActions, Is.EqualTo(1));
+            Assert.That(editor.IsFocused, Is.True);
+        });
+    }
+
+    private static void AssertMenuPlacement(UiWindow window, Button fileHeader, Button editHeader,
+        Button expectedHeader, string stage)
+    {
+        Assert.That(window.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
+        Assert.That(window.Coordinator, Is.Not.Null);
+        ControlCoordinator coordinator = window.Coordinator!;
+        Assert.That(coordinator.TryGetDisplayPlacement(fileHeader, out LogicalBounds fileBounds,
+            out LogicalBounds fileClip, completedLayoutOnly: true), Is.True);
+        Assert.That(coordinator.TryGetDisplayPlacement(editHeader, out LogicalBounds editBounds,
+            out LogicalBounds editClip, completedLayoutOnly: true), Is.True);
+        LogicalBounds visibleFile = fileBounds.Intersect(fileClip);
+        LogicalBounds visibleEdit = editBounds.Intersect(editClip);
+        Assert.That(visibleFile.Height, Is.GreaterThan(0), $"File remains visible at {stage}.");
+        Assert.That(visibleEdit.Height, Is.GreaterThan(0), $"Edit remains visible at {stage}.");
+
+        ContextMenuSession session = (ContextMenuSession)Field(window, "_menuBarSession");
+        Assert.That(session.IsOpen, Is.True, $"A menu stays open at {stage}.");
+        Assert.That(session.Target, Is.SameAs(expectedHeader));
+        Assert.That(session.Bounds.Y, Is.GreaterThanOrEqualTo(Math.Max(visibleFile.Bottom, visibleEdit.Bottom)),
+            $"The popup clears both visible headers at {stage}.");
+        UiGeometrySnapshot geometry = (UiGeometrySnapshot)Field(window, "_geometry");
+        Assert.That(session.Bounds.Bottom, Is.LessThanOrEqualTo(geometry.Public.ContentBounds.Bottom),
+            $"The popup remains inside the content viewport at {stage}.");
+    }
+
     private static void OpenAuthoredHeader(UiWindow window)
     {
         TextBox editor = FormInstance(window).Find<TextBox>("menu-focus-editor")!;

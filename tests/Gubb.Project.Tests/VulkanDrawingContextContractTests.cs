@@ -94,11 +94,39 @@ public sealed class VulkanDrawingContextContractTests
         Assert.That(canonicalFamily, Is.EqualTo("JetBrains Mono"));
         Assert.That(error, Is.Null);
 
+        TextEditorLineGeometry regular = preparation.PrepareEditor("A", 16, 0, wrap: false,
+            FontWeight.Normal, fontFamily: "JetBrains Mono").Lines.Single();
+        TextEditorLineGeometry bold = preparation.PrepareEditor("A", 16, 0, wrap: false,
+            FontWeight.Normal, boldRuns: [(0, 1)], fontFamily: "JetBrains Mono").Lines.Single();
+        PreparedGlyph regularGlyph = regular.Glyphs.Single();
+        PreparedGlyph boldGlyph = bold.Glyphs.Single();
+        Assert.That(regularGlyph.FaceId, Is.Not.EqualTo(boldGlyph.FaceId));
+        GlyphBitmap regularBitmap = preparation.TextProvider.Rasterize(regularGlyph.Index, 16 * 64,
+            regularGlyph.FaceId);
+        GlyphBitmap boldBitmap = preparation.TextProvider.Rasterize(boldGlyph.Index, 16 * 64, boldGlyph.FaceId);
+        Assert.That(regularBitmap.Coverage.Any(value => value != 0), Is.True,
+            "The regular face produces visible glyph coverage.");
+        Assert.That(boldBitmap.Coverage.Any(value => value != 0), Is.True,
+            "The bold face produces visible glyph coverage.");
+        Assert.That(boldBitmap.Coverage, Is.Not.EqualTo(regularBitmap.Coverage));
+
         Assert.That(preparation.TryPrepareTextEditorFontFamily("The Vulkan renderer", "Missing Family", 16,
             FontWeight.Normal, needsBold: false, out canonicalFamily, out error), Is.False);
         Assert.That(canonicalFamily, Is.Null);
         Assert.That(error, Is.EqualTo(
             "The Vulkan renderer does not report 'Missing Family' as an available text family."));
+    }
+
+    [Test]
+    public void PortableTextProviderReportsTheMissingFontPathDuringConstruction()
+    {
+        string missingFontPath = Path.Combine(Path.GetTempPath(), $"gubb-missing-font-{Guid.NewGuid():N}.ttf");
+
+        FileNotFoundException error = Assert.Throws<FileNotFoundException>(
+            () => _ = new HarfBuzzFreeTypeTextProvider(filePath: missingFontPath))!;
+
+        Assert.That(error.FileName, Is.EqualTo(missingFontPath));
+        Assert.That(File.Exists(missingFontPath), Is.False);
     }
 
     [Test]

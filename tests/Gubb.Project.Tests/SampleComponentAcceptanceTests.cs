@@ -1076,6 +1076,21 @@ public sealed class SampleComponentAcceptanceTests
             Assert.That(disabledStars.Select(star => star.Image.Foreground),
                 Is.All.EqualTo(new RgbaColor(208, 213, 221, 255)));
 
+            Assert.That(root.TryGetLayoutBounds(disabledRating, out LayoutBox disabledRatingBounds), Is.True);
+            double disabledStarX = disabledRatingBounds.ContentBox.X + disabledStars[6].Bounds.X +
+                disabledStars[6].Bounds.Width / 2;
+            double disabledStarY = disabledRatingBounds.ContentBox.Y + disabledStars[6].Bounds.Y +
+                disabledStars[6].Bounds.Height / 2;
+            RgbaColor[] enabledStarsBeforeDisabledHover = StarImages(rating)
+                .Select(star => star.Image.Foreground).ToArray();
+            window.HandleInput(coordinator => coordinator.PointerMoved(disabledStarX, disabledStarY));
+            Assert.That(StarImages(disabledRating).Select(star => star.Image.Foreground),
+                Is.EqualTo(disabledStars.Select(star => star.Image.Foreground)));
+            Assert.That(disabledRating.Score, Is.Zero);
+            Assert.That(StarImages(rating).Select(star => star.Image.Foreground),
+                Is.EqualTo(enabledStarsBeforeDisabledHover));
+            Assert.That(rating.Score, Is.EqualTo(3));
+
             Assert.That(root.TryGetLayoutBounds(rating, out LayoutBox emphasizedRatingBounds), Is.True);
             double previewX = emphasizedRatingBounds.ContentBox.X + 46;
             double previewY = emphasizedRatingBounds.ContentBox.Y + emphasizedRatingBounds.ContentBox.Height / 2;

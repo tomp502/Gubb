@@ -130,6 +130,7 @@ internal sealed class ContextMenuFormSample : IDisposable
         if (shortInitial)
         {
             if (_fileHeader is not null) _fileHeader.Id = "file";
+            if (_editHeader is not null) _editHeader.Id = "edit";
             _status.Id = "menu-status";
             _target.Id = "menu-target";
         }

@@ -1,7 +1,9 @@
 using System.Diagnostics;
 using System.Text;
 using Gubb.Assets;
+using Gubb.Compilation;
 using Gubb.Controls;
+using Gubb.Html;
 using Gubb.Layout;
 using Gubb.Styling;
 using Gubb.Ui;
@@ -249,4 +251,29 @@ internal sealed class RoundedRendererProofSample
 
         private static RgbaColor Opaque(RgbColor colour) => new(colour.R, colour.G, colour.B, byte.MaxValue);
     }
+}
+
+internal sealed class FocusAlphaOutlineProofSample : IDisposable
+{
+    private readonly PreparedUi _prepared;
+    internal UiRoot Root { get; } = new();
+
+    internal FocusAlphaOutlineProofSample()
+    {
+        const string source = """
+            <style>
+              #proof-canvas { position: relative; width: 560px; height: 360px; background-color: rgb(24, 24, 24); }
+              #focus-alpha-textbox { display: block; position: absolute; box-sizing: border-box; left: 280px; top: 170px; width: 160px; height: 24px; }
+              #focus-alpha-textbox:focus { outline: 3px solid rgba(210, 80, 30, 0.502); outline-offset: 2px; }
+              #focus-alpha-next { display: block; position: absolute; box-sizing: border-box; left: 460px; top: 170px; width: 80px; height: 24px; }
+            </style>
+            <div id="proof-canvas"><input id="focus-alpha-textbox" type="text"><input id="focus-alpha-next" type="text"></div>
+            """;
+
+        _prepared = CompiledUiLoader.Prepare(HtmlUiCompiler.Compile(source, "focus-alpha-outline.html"));
+        Root.SetStyleSheets([_prepared.StyleSheet]);
+        Root.AddChild(_prepared.Instance);
+    }
+
+    public void Dispose() => _prepared.Dispose();
 }

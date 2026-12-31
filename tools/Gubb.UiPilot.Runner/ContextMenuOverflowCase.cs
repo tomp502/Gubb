@@ -174,21 +174,23 @@ internal static class ContextMenuOverflowCase
     internal static async Task<GubbTestReceipt> RunAsync(string executable, string[] childArguments,
         string? screenshotBasePath, CancellationToken token)
     {
-        bool themed = childArguments.Length != 0;
+        bool themed = childArguments.Contains("--theme", StringComparer.Ordinal);
         if (screenshotBasePath is not null && !themed)
             throw new ArgumentException("--output screenshots require a themed Win32 File menu run.", nameof(screenshotBasePath));
-        string? theme = themed ? childArguments[3] : null;
-        string? renderer = themed ? childArguments[5] : null;
+        string? theme = themed ? childArguments[Array.IndexOf(childArguments, "--theme") + 1] : null;
+        int rendererIndex = Array.IndexOf(childArguments, "--renderer");
+        string renderer = rendererIndex >= 0 ? childArguments[rendererIndex + 1] : "vulkan";
+        bool compactGdi = !OperatingSystem.IsLinux() && !themed && renderer == "gdi";
         string? rootScreenshotPath = screenshotBasePath is null ? null : WindowScreenshotCase.ValidateOutputPath(screenshotBasePath);
         string? submenuScreenshotPath = rootScreenshotPath is null ? null : MakeScreenshotPath(rootScreenshotPath, "submenu-open");
-        string[] arguments = themed
-            ? childArguments
-            : ["--context-menu-form", "--short-initial"];
+        string[] arguments = childArguments.Length == 0
+            ? ["--context-menu-form", "--short-initial"]
+            : childArguments;
         var options = new GubbTestOptions { Arguments = arguments, AllowInitialCaptionClick = true };
         GubbTestReceipt receipt = await GubbTest.RunAsync(executable, async (app, cancellation) =>
         {
             GubbTestWindow window = app.MainWindow;
-            if (themed)
+            if (rendererIndex >= 0 || themed)
             {
                 GubbTestWindowGeometry geometry = await window.ReadGeometryAsync(cancellation);
                 string expectedRenderer = renderer == "gdi" ? "GDI" : "Vulkan";
@@ -228,6 +230,13 @@ internal static class ContextMenuOverflowCase
                 if (initial.Rows.SingleOrDefault(row => row.Level == 0 && row.Label == "Update status") is not
                     { Enabled: false, Checked: true })
                     throw new InvalidOperationException("The reopened File menu did not retain its disabled checked first action.");
+            }
+
+            if (compactGdi)
+            {
+                initial = await SwitchHeaderAndResizeCompactMenuAsync(window, file, target, cancellation);
+                expectedMenu = initial.ObservedMenu ??
+                    throw new InvalidOperationException("The reopened File menu did not return its exact observed MenuV2 identity.");
             }
             GubbTestMenuRow anchor = initial.Rows.FirstOrDefault(row => row.Level == 0 && row.Enabled && row.Kind == "action")
                 ?? throw new InvalidOperationException("The initially clipped File menu has no visible enabled root row for wheel admission.");
@@ -308,13 +317,49 @@ internal static class ContextMenuOverflowCase
                 await target.ExpectFocusedAsync(cancellation);
             }
         }, options, token);
-        if (themed)
+        if (!OperatingSystem.IsLinux() && (rendererIndex >= 0 || themed))
         {
             string expectedRenderer = renderer == "gdi" ? "GDI" : "Vulkan";
             if (receipt.Window is not { Host: "Win32", Renderer: var observedRenderer, Frame: "Gubb-drawn" } || observedRenderer != expectedRenderer)
                 throw new InvalidOperationException($"Expected Win32 {expectedRenderer} Gubb-drawn frame; observed host={receipt.Window?.Host ?? "none"}, renderer={receipt.Window?.Renderer ?? "none"}, frame={receipt.Window?.Frame ?? "none"}.");
         }
         return receipt;
+    }
+
+    private static async Task<GubbTestMenuSnapshot> SwitchHeaderAndResizeCompactMenuAsync(
+        GubbTestWindow window, GubbTestElement file, GubbTestElement target, CancellationToken cancellation)
+    {
+        await file.DismissMenuAsync(cancellation);
+        if (await window.ReadMenuAsync(cancellation) is not null)
+            throw new InvalidOperationException("Escape did not retire the initially open File menu.");
+        await target.ExpectFocusedAsync(cancellation);
+
+        GubbTestElement edit = window.ById("edit");
+        GubbTestMenuSnapshot editMenu = await edit.OpenMenuAsync(cancellation);
+        if (editMenu.HeaderId != "edit" || !editMenu.Rows.Any(row => row.Level == 0 &&
+            row.Label == "Undo sample change" && row.Enabled))
+            throw new InvalidOperationException("The separate Edit opening did not expose its enabled action.");
+
+        await edit.DismissMenuAsync(cancellation);
+        if (await window.ReadMenuAsync(cancellation) is not null)
+            throw new InvalidOperationException("Escape did not retire the switched Edit menu.");
+        await target.ExpectFocusedAsync(cancellation);
+
+        GubbTestWindowGeometry beforeResize = await window.ReadGeometryAsync(cancellation);
+        GubbTestWindowGeometry enlarged = await window.ResizeRightEdgeAsync(
+            beforeResize.ContentWidth + 120, cancellation);
+        if (enlarged.Id != beforeResize.Id || enlarged.ContentWidth <= beforeResize.ContentWidth)
+            throw new InvalidOperationException("The compact menu window did not enlarge from its authenticated right edge.");
+
+        GubbTestWindowGeometry restored = await window.ResizeRightEdgeAsync(beforeResize.ContentWidth, cancellation);
+        if (restored.Id != beforeResize.Id || Math.Abs(restored.ContentWidth - beforeResize.ContentWidth) > 1)
+            throw new InvalidOperationException("The compact menu window did not return to its original width.");
+
+        GubbTestMenuSnapshot reopened = await file.OpenMenuAsync(cancellation);
+        if (reopened.HeaderId != "file")
+            throw new InvalidOperationException("The File menu did not reopen after the header switch and resize.");
+
+        return reopened;
     }
 
     private static string MakeScreenshotPath(string validatedOutputPath, string state)
