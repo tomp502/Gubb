@@ -8,6 +8,7 @@ namespace Gubb.UiPilot.Protocol;
 internal static class TestingProtocol
 {
     internal const int Version = 1;
+    internal const string DragCompanionTitle = "UiPilot drag interruption";
     internal const string TextStateProtocolName = "gubb-text-state-v1";
     internal const int MaximumTextStateLength = 4096;
     internal const string TextEditorScrollProtocolName = "gubb-text-editor-scroll-v1";
@@ -309,7 +310,8 @@ internal sealed record TestingRequest(string? Id = null, double? X = null, doubl
     public int? Win32CaptionButton { get; init; }
 }
 
-internal sealed record TestingCompanionRequest(string Title, string? WindowId = null);
+internal sealed record TestingCompanionRequest(string Title, string? WindowId = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? DragAction = null);
 
 internal sealed record TestingOwnedWindowRequest(string Operation, string? RootId = null,
     long? RootIdentity = null, long? RootAttachment = null, string? WindowId = null,

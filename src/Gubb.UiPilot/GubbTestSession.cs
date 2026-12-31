@@ -11,6 +11,10 @@ internal sealed record GubbTestTreeViewLeafLocator(string Id, string SessionIden
 
 internal abstract partial class GubbTestSession(TimeSpan actionTimeout, CancellationToken lifetime, Func<string, string> clean)
 {
+    protected sealed record ControlDrag(GubbTestExactTarget Target, (double X, double Y) Start,
+        (double X, double Y)[] Moves, int? InterruptAfter,
+        Func<int, GubbTestControlDetails, bool> Reached);
+
     protected enum DragScrollPosition { OutsideAboveViewport, Restored }
     protected static void RequireSliderThumbAdmission(TestingSliderActionAdmission admission)
     {
@@ -90,6 +94,27 @@ internal abstract partial class GubbTestSession(TimeSpan actionTimeout, Cancella
     protected virtual Task DragToScrollEdgeAndBackCoreAsync(string sourceId, string viewportId,
         string destinationId, ActionAttempt attempt, CancellationToken token) =>
         throw new NotSupportedException("Held element drags are available only on Win32 and native Wayland.");
+
+    protected virtual Task DragControlCoreAsync(ControlDrag drag, ActionAttempt attempt,
+        CancellationToken token) =>
+        throw new NotSupportedException("Exact custom-control drags are available only on Win32 and native Wayland.");
+
+    protected async Task WaitForDragObservationAsync(ControlDrag drag, int index,
+        bool captured, ActionAttempt attempt, CancellationToken token)
+    {
+        while (true)
+        {
+            Update(attempt, step => step with { Phase = $"observe custom-control drag position {index}" });
+            (TestingObservation observation, GubbTestControlDetails details) =
+                await ReadControlDetailsWithinActionAsync(drag.Target.Id, drag.Target, attempt, token).ConfigureAwait(false);
+            if (observation.Window is not { KeyboardFocused: true } window || window.InputBlocked != captured)
+                throw new InvalidOperationException("The custom-control drag lost its focused window or expected native input capture.");
+            if (drag.Reached(index, details))
+                return;
+
+            await Task.Delay(ObservationInterval, token).ConfigureAwait(false);
+        }
+    }
 
     protected async Task<GubbTestControlState> WaitForDragDestinationPositionAsync(string id,
         GubbTestControlState original, GubbTestControlState viewport, DragScrollPosition position,
@@ -884,6 +909,30 @@ internal abstract partial class GubbTestSession(TimeSpan actionTimeout, Cancella
             },
             (attempt, deadline) => ClickAsync(id, null, null, null, attempt, deadline),
             token, exactTarget: exactTarget, requestedRegionKey: key);
+    }
+
+    internal Task DragControlTargetAsync(GubbTestTarget target, (double X, double Y) start,
+        string? region, (double X, double Y)[] moves, int? interruptAfter,
+        Func<int, GubbTestControlDetails, bool> reached, CancellationToken token)
+    {
+        GubbTestExactTarget exactTarget = ValidateExactTarget(target);
+        ArgumentNullException.ThrowIfNull(moves);
+        ArgumentNullException.ThrowIfNull(reached);
+        if (interruptAfter is not (null or 0 or 1) ||
+            interruptAfter == 0 && moves.Length != 0 ||
+            interruptAfter == 1 && moves.Length != 2)
+            throw new ArgumentException("An immediate interruption has no moves. An interruption after one captured move needs one post-cancel point.", nameof(interruptAfter));
+
+        var drag = new ControlDrag(exactTarget, start, moves, interruptAfter, reached);
+        return StartActionAsync(new GubbTestStep("drag exact custom-control target", exactTarget.Id is null ? null : clean(exactTarget.Id))
+        {
+            RequestedRegionKey = region is null ? null : clean(region),
+            ElementIdentity = exactTarget.Reference.Identity,
+            ElementAttachment = exactTarget.Reference.Attachment,
+            ElementWindowId = clean(exactTarget.Reference.WindowId)
+        },
+            (attempt, deadline) => DragControlCoreAsync(drag, attempt, deadline), token,
+            exactTarget: exactTarget, requestedRegionKey: region);
     }
 
     private GubbTestExactTarget ValidateExactTarget(GubbTestTarget target)
@@ -2306,32 +2355,42 @@ internal abstract partial class GubbTestSession(TimeSpan actionTimeout, Cancella
             async (attempt, deadline) =>
             {
                 Update(attempt, step => step with { Phase = "observe declared control details" });
-                var request = new TestingRequest(id)
-                {
-                    ControlInspectionProtocol = TestingProtocol.ControlInspectionProtocolName
-                };
-                while (true)
-                {
-                    TestingObservation observation = exactTarget is null
-                        ? await ObserveAsync(request, attempt, deadline, allowUnsupported: true,
-                            allowAmbiguous: true, allowStale: true, allowClosed: true,
-                            recordText: false).ConfigureAwait(false)
-                        : await ObserveTargetAsync(request, attempt, deadline, allowUnsupported: true,
-                            allowAmbiguous: true, allowStale: true, allowClosed: true,
-                            recordText: false).ConfigureAwait(false);
-                    if (observation.ControlInspectionProtocol != TestingProtocol.ControlInspectionProtocolName)
-                        throw new NotSupportedException("The application host does not support declared control inspection.");
-                    if (observation.Status == "not-ready")
-                    {
-                        if (observation.Element is not null || observation.ControlInspection is not null)
-                            throw new InvalidDataException("The host returned control details with a not-ready status.");
-                        Update(attempt, step => step with { Phase = "wait for declared control details" });
-                        await Task.Delay(ObservationInterval, deadline).ConfigureAwait(false);
-                        continue;
-                    }
-                    return ProjectControlDetails(observation, id, exactTarget);
-                }
+                var (_, details) = await ReadControlDetailsWithinActionAsync(
+                    id, exactTarget, attempt, deadline).ConfigureAwait(false);
+                return details;
             }, token, exactTarget: exactTarget);
+    }
+
+    private async Task<(TestingObservation Observation, GubbTestControlDetails Details)>
+        ReadControlDetailsWithinActionAsync(string? id, GubbTestExactTarget? exactTarget,
+            ActionAttempt attempt, CancellationToken token)
+    {
+        var request = new TestingRequest(id)
+        {
+            ControlInspectionProtocol = TestingProtocol.ControlInspectionProtocolName
+        };
+        while (true)
+        {
+            TestingObservation observation = exactTarget is null
+                ? await ObserveAsync(request, attempt, token, allowUnsupported: true,
+                    allowAmbiguous: true, allowStale: true, allowClosed: true,
+                    recordText: false).ConfigureAwait(false)
+                : await ObserveTargetAsync(request, attempt, token, allowUnsupported: true,
+                    allowAmbiguous: true, allowStale: true, allowClosed: true,
+                    recordText: false).ConfigureAwait(false);
+            if (observation.ControlInspectionProtocol != TestingProtocol.ControlInspectionProtocolName)
+                throw new NotSupportedException("The application host does not support declared control inspection.");
+            if (observation.Status == "not-ready")
+            {
+                if (observation.Element is not null || observation.ControlInspection is not null)
+                    throw new InvalidDataException("The host returned control details with a not-ready status.");
+                Update(attempt, step => step with { Phase = "wait for declared control details" });
+                await Task.Delay(ObservationInterval, token).ConfigureAwait(false);
+                continue;
+            }
+
+            return (observation, ProjectControlDetails(observation, id, exactTarget));
+        }
     }
 
     private GubbTestControlDetails ProjectControlDetails(TestingObservation observation, string? requestedId,

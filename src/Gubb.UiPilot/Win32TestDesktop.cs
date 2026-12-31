@@ -499,6 +499,12 @@ internal static partial class Win32TestDesktop
     internal static void ReleaseOwnedLeftButton(nint window, uint processId, PixelPoint expectedPoint,
         Action<int, int> recordInsertion)
     {
+        VerifyOwnedPointerForRelease(window, processId, expectedPoint);
+        SendLeftButtonUp(recordInsertion);
+    }
+
+    internal static void VerifyOwnedPointerForRelease(nint window, uint processId, PixelPoint expectedPoint)
+    {
         using var dpi = new PhysicalCoordinates();
         VerifyForeground(window, processId);
         VerifyWindow(window, processId);
@@ -507,7 +513,6 @@ internal static partial class Win32TestDesktop
             GetAsyncKeyState(LeftButton) >= 0 || !GetCursorPos(out PixelPoint cursor) || cursor != expectedPoint ||
             WindowFromPoint(expectedPoint) != window)
             throw new InvalidOperationException("The exact foreground window has not retired capture or the driver no longer owns the left-button release.");
-        SendLeftButtonUp(recordInsertion);
     }
 
     internal static WindowGeometry ReadWindowGeometry(nint window, uint processId)

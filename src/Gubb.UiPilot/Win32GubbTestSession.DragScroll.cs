@@ -114,35 +114,11 @@ internal sealed partial class Win32GubbTestSession
             {
                 try
                 {
-                    lock (InputGate)
+                    await ReleaseInsertedLeftButtonAsync(window, attempt, (sent, inserted) =>
                     {
-                        if (TargetWindow(null, attempt) != window)
-                            throw new InvalidOperationException("The authenticated window changed before owned drag cleanup.");
-                        nint capture = Win32TestDesktop.ReadNativeCaptureWindow();
-                        if (capture != 0 && capture != window)
-                            throw new InvalidOperationException("A different HWND owns capture; the drag driver will not release its input.");
-                        Win32TestDesktop.VerifyForeground(window, processId);
-                        if (!Win32TestDesktop.IsLeftButtonHeld())
-                            throw new InvalidOperationException("The test driver no longer owns a held left button to clean up.");
-                        Win32TestDesktop.CancelCapturedWindowInput(window, processId, allowNoCapture: true);
-                    }
-                    await WaitForWindowCaptureAsync(window, expected: false, CancellationToken.None).ConfigureAwait(false);
-                    lock (InputGate)
-                    {
-                        if (TargetWindow(null, attempt) != window)
-                            throw new InvalidOperationException("The authenticated window changed after cancelling the failed drag.");
-                        Win32TestDesktop.VerifyForeground(window, processId);
-                        if (Win32TestDesktop.ReadNativeCaptureWindow() != 0)
-                            throw new InvalidOperationException("Native capture remained after cancelling the failed drag.");
-                        Action<int, int> recordCleanup = (sent, inserted) =>
-                        {
-                            RecordInsertion(attempt, sent, inserted);
-                            buttonUp |= inserted > 0;
-                        };
-                        Win32TestDesktop.PixelPoint currentPointer = Win32TestDesktop.ReadPointerPosition();
-                        Win32TestDesktop.ReleaseOwnedLeftButton(window, processId, currentPointer, recordCleanup);
-                    }
-                    await WaitForWindowCaptureAsync(window, expected: false, CancellationToken.None).ConfigureAwait(false);
+                        buttonUp |= inserted > 0;
+                        RecordInsertion(attempt, sent, inserted);
+                    }).ConfigureAwait(false);
                 }
                 catch (Exception cleanupError)
                 {
@@ -163,50 +139,40 @@ internal sealed partial class Win32GubbTestSession
     {
         await RequireDragPointInsideViewportAsync(viewportId, expectedViewport, x, y, attempt, token)
             .ConfigureAwait(false);
-        TestingObservation current = await ObserveAsync(new TestingRequest(), attempt, token, recordText: false)
-            .ConfigureAwait(false);
-        if (current is not { Status: "ok", Window: { } currentWindow } ||
-            currentWindow.Id != expectedWindow.Id || currentWindow.Handle != expectedWindow.Handle ||
-            currentWindow.Revision != expectedWindow.Revision || currentWindow.InputBlocked != true ||
-            currentWindow.ContentPointerMoveMessageSerial is not { } moveSerialBefore)
-            throw new InvalidOperationException("The exact Win32 drag capture or window changed before pointer movement.");
-        Win32TestDesktop.ClickPoint point = Win32TestDesktop.GetClickPoint(currentWindow, processId, x, y);
-        Update(attempt, step => step with { Phase = "move captured pointer within opted-in ScrollPanel" });
+        Win32TestDesktop.ClickPoint point = await MovePointerAndWaitAsync(window, expectedWindow, x, y,
+            true, expectedWindow.Revision, "move captured pointer within opted-in ScrollPanel",
+            attempt, token).ConfigureAwait(false);
+        recordOwnedPointer(point.Screen);
+    }
+
+    private async Task ReleaseInsertedLeftButtonAsync(nint window, ActionAttempt attempt,
+        Action<int, int> recordRelease)
+    {
         lock (InputGate)
         {
-            VerifyCanSendInput(token);
-            if (TargetWindow(null, attempt) != window || !Win32TestDesktop.HasWindowCapture(window))
-                throw new InvalidOperationException("The exact Win32 window lost capture before the edge-scroll pointer move.");
-            Win32TestDesktop.MoveCapturedPointer(window, processId, point.Screen, token);
-            recordOwnedPointer(point.Screen);
+            if (TargetWindow(null, attempt) != window)
+                throw new InvalidOperationException("The authenticated window changed before owned drag cleanup.");
+            nint capture = Win32TestDesktop.ReadNativeCaptureWindow();
+            if (capture != 0 && capture != window)
+                throw new InvalidOperationException("A different HWND owns capture; the drag driver will not release its input.");
+            Win32TestDesktop.VerifyForeground(window, processId);
+            if (!Win32TestDesktop.IsLeftButtonHeld())
+                throw new InvalidOperationException("The test driver no longer owns a held left button to clean up.");
+            Win32TestDesktop.CancelCapturedWindowInput(window, processId, allowNoCapture: true);
         }
 
-        while (true)
+        await WaitForWindowCaptureAsync(window, expected: false, CancellationToken.None).ConfigureAwait(false);
+        lock (InputGate)
         {
-            token.ThrowIfCancellationRequested();
-            lock (InputGate)
-            {
-                VerifyCanSendInput(token);
-                if (TargetWindow(null, attempt) != window)
-                    throw new InvalidOperationException("The exact Win32 drag capture changed while waiting for host pointer movement.");
-                Win32TestDesktop.VerifyCapturedPointerAt(window, processId, point.Screen);
-            }
-
-            TestingObservation moved = await ObserveAsync(new TestingRequest(), attempt, token, recordText: false)
-                .ConfigureAwait(false);
-            if (moved is { Status: "ok", Window: { } observedWindow } &&
-                Win32TestDesktop.GetClickPoint(observedWindow, processId, x, y) != point)
-                throw new InvalidOperationException("The authenticated Win32 window geometry changed during the captured drag move.");
-            if (moved is { Status: "ok", Window: { } movedWindow } && movedWindow.Id == expectedWindow.Id &&
-                movedWindow.Handle == expectedWindow.Handle && movedWindow.Revision == expectedWindow.Revision &&
-                movedWindow.InputBlocked == true && movedWindow.ContentPointerMoveMessageSerial is { } moveSerial &&
-                moveSerial > moveSerialBefore)
-                return;
-
-            if (moved.Status is not ("ok" or "not-ready"))
-                throw new InvalidOperationException($"The Win32 host did not observe captured pointer movement: {moved.Status}; {moved.Detail}");
-            await Task.Delay(ObservationInterval, token).ConfigureAwait(false);
+            if (TargetWindow(null, attempt) != window)
+                throw new InvalidOperationException("The authenticated window changed after cancelling the failed drag.");
+            Win32TestDesktop.VerifyForeground(window, processId);
+            if (Win32TestDesktop.ReadNativeCaptureWindow() != 0)
+                throw new InvalidOperationException("Native capture remained after cancelling the failed drag.");
+            Win32TestDesktop.PixelPoint currentPointer = Win32TestDesktop.ReadPointerPosition();
+            Win32TestDesktop.ReleaseOwnedLeftButton(window, processId, currentPointer, recordRelease);
         }
+        await WaitForWindowCaptureAsync(window, expected: false, CancellationToken.None).ConfigureAwait(false);
     }
 
     private async Task<TestingObservation> ObserveDragTargetAsync(string id, GubbTestControlState expected,

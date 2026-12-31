@@ -69,7 +69,22 @@ internal static class SampleActionsCase
         RequireJunctionSelection(initial, 0, "at startup");
         var initialCentres = ReadJunctionCentres(initial);
 
-        await initial.Target.ClickRegionAsync("train-south", token);
+        GubbTestControlDetails panned = await PanJunctionAcrossPlotAsync(window, initial,
+            initialCentres, token);
+
+        switch (window.WindowInfo?.Host)
+        {
+            case "Win32":
+            case "Wayland":
+                await InterruptJunctionDragsAsync(window, panned, ReadJunctionCentres(panned), token);
+                break;
+            default:
+                throw new NotSupportedException("The Junction drag case requires a Win32 or Wayland UiPilot host.");
+        }
+        await status.ExpectTextAsync("Selected: North service · Paused", token);
+
+        GubbTestControlDetails beforeSouthClick = await junction.ReadDetailsAsync(token);
+        await beforeSouthClick.Target.ClickRegionAsync("train-south", token);
         GubbTestControlDetails selectedSouth = await junction.ReadDetailsAsync(token);
         RequireJunctionSelection(selectedSouth, 1, "after selecting South");
         var southCentres = ReadJunctionCentres(selectedSouth);
@@ -151,6 +166,95 @@ internal static class SampleActionsCase
             "The resized Junction selected South without moving its marker to the centre.");
     }
 
+    private static async Task<GubbTestControlDetails> PanJunctionAcrossPlotAsync(GubbTestWindow window,
+        GubbTestControlDetails before,
+        ((double X, double Y) North, (double X, double Y) South) beforeCentres, CancellationToken token)
+    {
+        GubbTestBounds bounds = await ReadJunctionBoundsAsync(window, token);
+        var start = (X: bounds.Left + bounds.Width - 24, Y: bounds.Top + 24);
+        var moves = new[]
+        {
+            (X: start.X, Y: bounds.Top - 8),
+            (X: start.X, Y: bounds.Top + 16)
+        };
+        await before.Target.DragControlAsync(start, null, moves, null,
+            (index, details) => JunctionPanReached(index, details, beforeCentres, start,
+                moves[index], "during the held pan"), token);
+        GubbTestControlDetails afterPan = await before.Target.ReadDetailsAsync(token);
+        RequireJunctionSelection(afterPan, 0, "after the captured pan");
+        RequireCentresNear(ReadJunctionCentres(afterPan),
+            JunctionPanCentresAt(beforeCentres, start, moves[^1]),
+            "The released Junction pan did not retain the net displacement observed while held.");
+        return afterPan;
+    }
+
+    private static async Task InterruptJunctionDragsAsync(
+        GubbTestWindow window, GubbTestControlDetails before,
+        ((double X, double Y) North, (double X, double Y) South) beforeCentres, CancellationToken token)
+    {
+        GubbTestControlDetailRegion south = before.Regions.Single(region => region.Name == "train-south");
+        if (south.ClippedBounds is not { Width: > 0, Height: > 0 } southBounds)
+            throw new InvalidOperationException("The unselected South marker is not visible for the interrupted press.");
+
+        await before.Target.DragControlAsync(Centre(southBounds), "train-south", [], 0,
+            static (_, _) => true, token);
+        GubbTestControlDetails afterMarkerInterrupt = await before.Target.ReadDetailsAsync(token);
+        RequireJunctionSelection(afterMarkerInterrupt, 0, "after interrupting a press on South");
+        RequireCentresNear(ReadJunctionCentres(afterMarkerInterrupt), beforeCentres,
+            "Interrupting a press on the unselected South marker changed the pan.");
+
+        GubbTestBounds bounds = await ReadJunctionBoundsAsync(window, token);
+        var start = (X: bounds.Left + bounds.Width - 64, Y: bounds.Top + 60);
+        var firstMove = (X: start.X + 20, Y: start.Y + 8);
+        var postCancelMove = (X: start.X + 36, Y: start.Y + 16);
+        var moves = new[] { firstMove, postCancelMove };
+        await afterMarkerInterrupt.Target.DragControlAsync(start, null, moves, 1,
+            (index, details) => JunctionPanReached(index, details, beforeCentres, start,
+                firstMove, "during the interrupted pan"), token);
+        GubbTestControlDetails afterPanInterrupt = await afterMarkerInterrupt.Target.ReadDetailsAsync(token);
+        var afterPanInterruptCentres = ReadJunctionCentres(afterPanInterrupt);
+        var expectedCentres = JunctionPanCentresAt(beforeCentres, start, firstMove);
+        RequireCentresNear(afterPanInterruptCentres, expectedCentres,
+            "The interrupted Junction pan did not retain the last displayed pan.");
+        RequireJunctionSelection(afterPanInterrupt, 0,
+            "after interrupting a moving pan");
+        Console.WriteLine($"Junction interrupted pan retained marker displacement ({afterPanInterruptCentres.North.X - beforeCentres.North.X:0.##}, {afterPanInterruptCentres.North.Y - beforeCentres.North.Y:0.##}) logical pixels.");
+    }
+
+    private static async Task<GubbTestBounds> ReadJunctionBoundsAsync(GubbTestWindow window,
+        CancellationToken token)
+    {
+        GubbTestControlState state = await window.ById("junction").ReadStateAsync(token);
+        return state.Bounds is { Width: > 80, Height: > 80 } bounds
+            ? bounds
+            : throw new InvalidOperationException("The Junction requires committed bounds for a captured drag.");
+    }
+
+    private static bool JunctionPanReached(int index, GubbTestControlDetails details,
+        ((double X, double Y) North, (double X, double Y) South) beforeCentres,
+        (double X, double Y) start, (double X, double Y) displayedPoint, string operation)
+    {
+        RequireJunctionSelection(details, 0, operation);
+        var expected = JunctionPanCentresAt(beforeCentres, start, displayedPoint);
+        var centres = ReadJunctionCentres(details);
+        if (!Near(centres.North, expected.North) || !Near(centres.South, expected.South))
+            return false;
+
+        Console.WriteLine($"Junction held move {index}: both markers displaced ({centres.North.X - beforeCentres.North.X:0.##}, {centres.North.Y - beforeCentres.North.Y:0.##}) logical pixels.");
+        return true;
+    }
+
+    private static ((double X, double Y) North, (double X, double Y) South) JunctionPanCentresAt(
+        ((double X, double Y) North, (double X, double Y) South) beforeCentres,
+        (double X, double Y) start, (double X, double Y) displayedPoint)
+    {
+        double deltaX = displayedPoint.X - start.X;
+        double deltaY = displayedPoint.Y - start.Y;
+        return (
+            North: (beforeCentres.North.X + deltaX, beforeCentres.North.Y + deltaY),
+            South: (beforeCentres.South.X + deltaX, beforeCentres.South.Y + deltaY));
+    }
+
     private static void RequireButtonCaption(GubbTestControlState state, string expected, string operation)
     {
         Require(state.Status == GubbTestControlStateStatus.Present &&
@@ -208,9 +312,18 @@ internal static class SampleActionsCase
     private static void RequireNear((double X, double Y) actual, (double X, double Y) expected,
         string message)
     {
-        Require(Math.Abs(actual.X - expected.X) <= JunctionPositionTolerance &&
-            Math.Abs(actual.Y - expected.Y) <= JunctionPositionTolerance,
-            message);
+        Require(Near(actual, expected), message);
+    }
+
+    private static bool Near((double X, double Y) actual, (double X, double Y) expected) =>
+        Math.Abs(actual.X - expected.X) <= JunctionPositionTolerance &&
+        Math.Abs(actual.Y - expected.Y) <= JunctionPositionTolerance;
+
+    private static void RequireCentresNear(
+        ((double X, double Y) North, (double X, double Y) South) actual,
+        ((double X, double Y) North, (double X, double Y) South) expected, string message)
+    {
+        Require(Near(actual.North, expected.North) && Near(actual.South, expected.South), message);
     }
 
     private static void RequireFar((double X, double Y) actual, (double X, double Y) expected,

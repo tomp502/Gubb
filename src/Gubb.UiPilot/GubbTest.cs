@@ -2012,6 +2012,11 @@ public sealed class GubbTestTarget
     public Task ClickRegionAsync(string key, CancellationToken cancellationToken = default) =>
         Session.ClickTargetRegionAsync(this, key, cancellationToken);
 
+    internal Task DragControlAsync((double X, double Y) start, string? region,
+        (double X, double Y)[] moves, int? interruptAfter,
+        Func<int, GubbTestControlDetails, bool> reached, CancellationToken cancellationToken = default) =>
+        Session.DragControlTargetAsync(this, start, region, moves, interruptAfter, reached, cancellationToken);
+
     /// <summary>Waits for the current target to own keyboard focus.</summary>
     public Task ExpectFocusedAsync(CancellationToken cancellationToken = default) =>
         Session.ExpectTargetFocusedAsync(this, cancellationToken);
