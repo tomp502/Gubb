@@ -84,7 +84,6 @@ public class LinkLabel : Control
 
     internal override UiElement? ResolvePressTarget() => IsClickable ? this : null;
     internal override UiElement? ResolveInputFocusTarget() => this;
-    internal override bool ContinuePointerPressAfterFocus(bool focusRequestSucceeded) => focusRequestSucceeded;
     internal override bool CanContinueInputPress(Control? proposedFocusTarget) => ReferenceEquals(proposedFocusTarget, this);
     internal override bool CanContinueInputPress(long identity, InputPressRootStamp expected, InputPressRootStamp current) =>
         HasInputPressIdentity(identity) && expected == current;

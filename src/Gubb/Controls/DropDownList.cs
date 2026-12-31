@@ -667,7 +667,7 @@ public class DropDownList : Control
                 root.IsRetiredPhysicalPointerGrantCurrent(press.Capture, retiredState) &&
                 _pointerPress is null && !IsDisposed && IsAttached &&
                 AttachmentVersion == press.Admission.AttachmentVersion;
-            if (CleanupCurrent() && root.SetActivePathGuarded(null, CleanupCurrent))
+            if (root.SetActivePathGuarded(null, CleanupCurrent))
                 _ = root.ReleaseRetiredContentPointerCapture(retiredState);
 
             ControlCoordinator.MenuInputState afterCleanup = root.CaptureMenuInputState();
@@ -711,7 +711,7 @@ public class DropDownList : Control
             retiredState.InputOwner == ControlCoordinator.InputOwner.None &&
             retiredState.ActiveControl is null && retiredState.ActiveAttachment == 0 && _pointerPress is null &&
             !IsDisposed && IsAttached && AttachmentVersion == press.Admission.AttachmentVersion;
-        if (CleanupCurrent()) root.SetActivePathGuarded(null, CleanupCurrent);
+        root.SetActivePathGuarded(null, CleanupCurrent);
         ControlCoordinator.MenuInputState afterCleanup = root.CaptureMenuInputState();
         bool PressClearCurrent() => _pointerPress is null && !IsDisposed && IsAttached &&
             AttachmentVersion == press.Admission.AttachmentVersion &&

@@ -234,8 +234,8 @@ public class ScrollBar : Control
             bool CleanupCurrent() => root.IsRetiredPhysicalPointerGrantCurrent(operation.Capture,
                 retiredState) && (retired is null ||
                     IsRetiredPointerGestureCleanupCurrent(retired, rootRetired: true));
-            if (CleanupCurrent()) root.SetActivePathGuarded(null, CleanupCurrent);
-            if (CleanupCurrent()) root.ReleaseRetiredContentPointerCapture(retiredState);
+            if (root.SetActivePathGuarded(null, CleanupCurrent))
+                root.ReleaseRetiredContentPointerCapture(retiredState);
         }
         finally { ClearRetiredPointerGesture(retired); }
     }
@@ -254,7 +254,7 @@ public class ScrollBar : Control
             retiredCapture = true;
             bool CleanupCurrent() => retiredCapture && root.IsRetiredPhysicalPointerGrantCurrent(operation.Capture,
                 retiredState) && IsRetiredPointerGestureCleanupCurrent(retired, rootRetired: true);
-            if (!CleanupCurrent() || !root.SetActivePathGuarded(null, CleanupCurrent)) return;
+            if (!root.SetActivePathGuarded(null, CleanupCurrent)) return;
             if (!root.ReleaseRetiredContentPointerCapture(retiredState) || !CleanupCurrent()) return;
             root.EnsureCurrent();
             bool PublishCurrent() => CleanupCurrent() && !IsDisposed && !_viewport.IsDisposed &&

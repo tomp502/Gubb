@@ -110,8 +110,6 @@ public abstract class Control : UiElement
 
     internal override UiChangeKind ChildContentChangeKind => UiChangeKind.ControlText;
 
-    internal virtual bool ContinuePointerPressAfterFocus(bool focusRequestSucceeded) => true;
-
     internal virtual bool TryContinueLabelAssociationCapture(ControlCoordinator root, Label label, object token,
         ControlCoordinator.PhysicalPointerCaptureState capture,
         out ControlCoordinator.PhysicalPointerCaptureState continued) =>

@@ -1297,7 +1297,7 @@ public partial class ListView
         bool CleanupCurrent() => root.IsRetiredOwnedControlInputCurrent(retirement) &&
             (capture is null || IsRetiredRowInputCleanupCurrent(capture));
         if (capture is not null) ClearCancelledRowPress(root, capture.Row, reconciliation, CleanupCurrent);
-        if (CleanupCurrent()) root.SetActivePathGuarded(null, CleanupCurrent);
+        root.SetActivePathGuarded(null, CleanupCurrent);
         return true;
     }
 
@@ -1348,7 +1348,7 @@ public partial class ListView
             receipt.Row.SetPressed(false);
 
         bool CleanupCurrent() => IsRetiredRowInputCleanupCurrent(release);
-        if (CleanupCurrent()) root.SetActivePathGuarded(null, CleanupCurrent);
+        root.SetActivePathGuarded(null, CleanupCurrent);
         bool ActionCurrent() => release.ActionCandidate && release.DisableStamp is { IsCurrent: true } &&
             IsRetiredRowInputActionCurrent(release) && Owns(receipt.Item);
         if (!ActionCurrent()) return true;
@@ -1379,7 +1379,7 @@ public partial class ListView
         if (!receipt.Row.IsDisposed && receipt.Row.AttachmentVersion == receipt.RowAttachment)
             receipt.Row.SetPressed(false);
         bool CleanupCurrent() => IsRetiredRowInputCleanupCurrent(release);
-        if (CleanupCurrent()) root.SetActivePathGuarded(null, CleanupCurrent);
+        root.SetActivePathGuarded(null, CleanupCurrent);
         bool ActionCurrent() => release.ActionCandidate && release.DisableStamp is { IsCurrent: true } &&
             IsRetiredRowInputActionCurrent(release) && root.HasKeyboardFocus &&
             ReferenceEquals(root.FocusedControl, receipt.Row) &&

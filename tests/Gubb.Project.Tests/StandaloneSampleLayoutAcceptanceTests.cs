@@ -20,6 +20,270 @@ namespace Gubb.Project.Tests;
 public sealed class StandaloneSampleLayoutAcceptanceTests
 {
     [Test]
+    public void Hosted_pointer_gestures_do_not_set_active_style_during_or_after_layout(
+        [Values] bool manual, [Values] bool siblingLayoutChange, [Values] bool cancel)
+    {
+        using var root = new UiRoot();
+        var parent = new UiElement();
+        var control = new HostedVulkanControl(_ => { }, _ => { }, _ => { });
+        control.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        control.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(40));
+        control.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(40));
+        UiElement activeAncestor;
+        if (manual)
+        {
+            root.AddChild(control);
+            activeAncestor = root;
+        }
+        else
+        {
+            parent.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+            parent.AddChild(control);
+            root.AddChild(parent);
+            activeAncestor = parent;
+        }
+
+        UiContent content = manual
+            ? UiContent.Manual(root, _ => [new ControlPlacement(control, new LogicalBounds(0, 0, 40, 40))])
+            : UiContent.Automatic(root);
+        using var host = new ManagedSampleWindow(content, 100, 100, UiFrameMode.Native);
+        Assert.That(host.Window.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
+        ControlCoordinator coordinator = host.Window.Coordinator!;
+        if (!manual) Assert.That(Layout(host.Window, control).BorderBox.Width, Is.EqualTo(40));
+
+        int pressed = 0;
+        int cancelled = 0;
+        int released = 0;
+        control.PointerPressed += (_, _) => pressed++;
+        control.PointerCancelled += (_, _) => cancelled++;
+        control.PointerReleased += (_, _) => released++;
+        coordinator.PointerPressed(20, 20);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That((pressed, cancelled, released), Is.EqualTo((1, 0, 0)));
+            Assert.That(control.IsActive, Is.False);
+            Assert.That(activeAncestor.IsActive, Is.False);
+            Assert.That(coordinator.HasHostedPointerGesture, Is.True);
+        });
+
+        if (siblingLayoutChange)
+        {
+            var sibling = new UiElement();
+            sibling.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+            sibling.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(12));
+            sibling.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(12));
+            activeAncestor.AddChild(sibling);
+            Assert.That(host.Window.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
+        }
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(control.IsActive, Is.False);
+            Assert.That(activeAncestor.IsActive, Is.False);
+            Assert.That(coordinator.HasHostedPointerGesture, Is.True);
+        });
+
+        if (cancel) coordinator.CancelHostedPointerInput();
+        else coordinator.PointerReleased(20, 20);
+        Assert.Multiple(() =>
+        {
+            Assert.That((pressed, cancelled, released), Is.EqualTo(cancel ? (1, 1, 0) : (1, 0, 1)));
+            Assert.That(control.IsActive, Is.False);
+            Assert.That(activeAncestor.IsActive, Is.False);
+            Assert.That(coordinator.HasHostedPointerGesture, Is.False);
+        });
+
+        coordinator.PointerPressed(20, 20);
+        coordinator.PointerReleased(20, 20);
+        Assert.Multiple(() =>
+        {
+            Assert.That((pressed, cancelled, released), Is.EqualTo(cancel ? (2, 1, 1) : (2, 0, 2)));
+            Assert.That(coordinator.HasHostedPointerGesture, Is.False);
+            Assert.That(control.IsActive, Is.False);
+            Assert.That(activeAncestor.IsActive, Is.False);
+        });
+        host.CloseNormally();
+    }
+
+    [TestCase(false)]
+    [TestCase(true)]
+    public void Dirty_hosted_release_cancels_after_first_refresh_failure_without_cancelling_callback_successor(
+        bool cancellationCallbackThrows)
+    {
+        using var root = new UiRoot();
+        var parent = new UiElement();
+        var control = new HostedVulkanControl(_ => { }, _ => { }, _ => { });
+        control.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        control.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(40));
+        control.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(40));
+        parent.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        parent.AddChild(control);
+        root.AddChild(parent);
+        using var host = new ManagedSampleWindow(root, 100, 100, UiFrameMode.Native);
+        Assert.That(host.Window.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
+        ControlCoordinator coordinator = host.Window.Coordinator!;
+
+        int pressed = 0;
+        int cancelled = 0;
+        int released = 0;
+        HostedVulkanPointerEventArgs? release = null;
+        control.PointerPressed += (_, _) => pressed++;
+        control.PointerCancelled += (_, _) =>
+        {
+            cancelled++;
+            if (cancelled != 1) return;
+            parent.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+            coordinator.PointerPressed(20, 20);
+            if (cancellationCallbackThrows) throw new InvalidOperationException("cancelled callback failed");
+        };
+        control.PointerReleased += (_, args) =>
+        {
+            release = args;
+            released++;
+            throw new InvalidOperationException("released callback failed");
+        };
+
+        coordinator.PointerPressed(20, 20);
+        parent.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Inline);
+        Exception error = Assert.Catch<Exception>(() => coordinator.PointerReleased(-5, -7))!;
+
+        if (cancellationCallbackThrows)
+        {
+            Assert.That(error, Is.TypeOf<AggregateException>());
+            AggregateException aggregate = (AggregateException)error;
+            Assert.That(aggregate.InnerExceptions, Has.Count.EqualTo(2));
+            Assert.That(aggregate.InnerExceptions[0], Is.TypeOf<LayoutValidationException>());
+            Assert.That(aggregate.InnerExceptions[0].Message, Does.Contain("inside an inline paragraph"));
+            Assert.That(aggregate.InnerExceptions[1].Message, Is.EqualTo("cancelled callback failed"));
+        }
+        else
+        {
+            Assert.That(error, Is.TypeOf<LayoutValidationException>());
+            Assert.That(error.Message, Does.Contain("inside an inline paragraph"));
+        }
+
+        Assert.Multiple(() =>
+        {
+            Assert.That((pressed, cancelled, released), Is.EqualTo((2, 1, 0)));
+            Assert.That(coordinator.HasHostedPointerGesture, Is.True);
+        });
+
+        InvalidOperationException releaseError = Assert.Throws<InvalidOperationException>(() =>
+            coordinator.PointerReleased(-5, -7))!;
+        Assert.Multiple(() =>
+        {
+            Assert.That(releaseError.Message, Is.EqualTo("released callback failed"));
+            Assert.That((pressed, cancelled, released), Is.EqualTo((2, 1, 1)));
+            Assert.That(release, Is.Not.Null);
+            Assert.That((release!.X, release.Y), Is.EqualTo((-5, -7)));
+            Assert.That(coordinator.HasHostedPointerGesture, Is.False);
+        });
+        host.CloseNormally();
+    }
+
+    [Test]
+    public void Dirty_hosted_release_does_not_release_successor_started_by_deferred_cancellation()
+    {
+        using var root = new UiRoot();
+        var control = new HostedVulkanControl(_ => { }, _ => { }, _ => { });
+        control.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        control.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(40));
+        control.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(40));
+        root.AddChild(control);
+        using var host = new ManagedSampleWindow(root, 100, 100, UiFrameMode.Native);
+        Assert.That(host.Window.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
+        ControlCoordinator coordinator = host.Window.Coordinator!;
+
+        int pressed = 0;
+        int cancelled = 0;
+        int released = 0;
+        HostedVulkanPointerEventArgs? release = null;
+        control.PointerPressed += (_, _) => pressed++;
+        control.PointerCancelled += (_, _) =>
+        {
+            cancelled++;
+            if (cancelled == 1) coordinator.PointerPressed(20, 20);
+        };
+        control.PointerReleased += (_, args) => { release = args; released++; };
+
+        coordinator.PointerPressed(20, 20);
+        control.IsEnabled = false;
+        control.IsEnabled = true;
+        coordinator.PointerReleased(-5, -7);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That((pressed, cancelled, released), Is.EqualTo((2, 1, 0)));
+            Assert.That(coordinator.HasHostedPointerGesture, Is.True,
+                "The old release must leave the cancellation callback's newly accepted gesture live.");
+        });
+
+        coordinator.PointerReleased(-5, -7);
+        Assert.Multiple(() =>
+        {
+            Assert.That((pressed, cancelled, released), Is.EqualTo((2, 1, 1)));
+            Assert.That(release, Is.Not.Null);
+            Assert.That((release!.X, release.Y), Is.EqualTo((-5, -7)));
+            Assert.That(coordinator.HasHostedPointerGesture, Is.False);
+        });
+        host.CloseNormally();
+    }
+
+    [Test]
+    public void Hosted_hover_reveals_clickable_overlay_without_falling_through_first_press()
+    {
+        using var root = new UiRoot();
+        var card = new UiElement();
+        card.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.None);
+        card.LocalStyle.Set(LayoutProperties.Position, PositionMode.Absolute);
+        card.LocalStyle.Set(LayoutProperties.Left, LayoutInset.Pixels(10));
+        card.LocalStyle.Set(LayoutProperties.Top, LayoutInset.Pixels(10));
+        card.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(30));
+        card.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(30));
+
+        var hosted = new HoverRevealingHostedControl(card);
+        hosted.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        hosted.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(100));
+        hosted.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(100));
+        root.AddChild(hosted);
+        root.AddChild(card);
+
+        using var host = new ManagedSampleWindow(root, 100, 100, UiFrameMode.Native);
+        Assert.That(host.Window.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
+        ControlCoordinator coordinator = host.Window.Coordinator!;
+        Assert.That(root.TryGetLayoutBounds(card, out _), Is.False,
+            "A display:none card has no committed layout bounds before the host reveals it.");
+
+        int hostedPresses = 0;
+        int cardClicks = 0;
+        hosted.PointerPressed += (_, _) => hostedPresses++;
+        card.Click += (_, _) => cardClicks++;
+
+        coordinator.PointerPressed(20, 20);
+        Assert.Multiple(() =>
+        {
+            Assert.That(hosted.HoverRevealCount, Is.EqualTo(1));
+            Assert.That(hostedPresses, Is.Zero);
+            Assert.That(cardClicks, Is.Zero);
+            Assert.That(coordinator.HasHostedPointerGesture, Is.False);
+        });
+        coordinator.PointerReleased(20, 20);
+
+        LayoutBox revealedBounds = Layout(host.Window, card);
+        Assert.That(revealedBounds.BorderBox.Contains(20, 20), Is.True);
+        coordinator.PointerPressed(20, 20);
+        coordinator.PointerReleased(20, 20);
+        Assert.Multiple(() =>
+        {
+            Assert.That(hostedPresses, Is.Zero);
+            Assert.That(cardClicks, Is.EqualTo(1));
+            Assert.That(coordinator.HasHostedPointerGesture, Is.False);
+        });
+        host.CloseNormally();
+    }
+
+    [Test]
     public void Hosted_vulkan_pointer_admission_tracks_enabled_state_and_cancels_a_self_disabling_press()
     {
         using var root = new UiRoot();
@@ -630,11 +894,15 @@ public sealed class StandaloneSampleLayoutAcceptanceTests
 
         internal ManagedSampleWindow(UiRoot root, int width, int height, UiFrameMode frame,
             int? minimumWidth = null, int? minimumHeight = null)
+            : this(UiContent.Automatic(root), width, height, frame, minimumWidth, minimumHeight) { }
+
+        internal ManagedSampleWindow(UiContent content, int width, int height, UiFrameMode frame,
+            int? minimumWidth = null, int? minimumHeight = null)
         {
             _native = new ManagedNativeContext(width, height);
             var rendering = new UiRendering(new ManagedRenderFactory());
             _context = new UiContext(_native, rendering, new UiContextOptions(UiExitMode.Explicit));
-            Window = _context.OpenWindow(UiContent.Automatic(root),
+            Window = _context.OpenWindow(content,
                 new UiWindowOptions("sample layout", width, height, Frame: frame)
                 {
                     MinimumContentWidth = minimumWidth,
@@ -658,6 +926,22 @@ public sealed class StandaloneSampleLayoutAcceptanceTests
                 Assert.That(Window.State, Is.EqualTo(UiWindowState.Closed));
                 Assert.That(closed, Is.EqualTo(1));
             });
+        }
+    }
+
+    private sealed class HoverRevealingHostedControl(UiElement overlay)
+        : HostedVulkanControl(_ => { }, _ => { }, _ => { })
+    {
+        internal int HoverRevealCount { get; private set; }
+
+        protected internal override void OnHoverChanged(bool hovered)
+        {
+            base.OnHoverChanged(hovered);
+            if (!hovered || !overlay.LocalStyle.TryGet(LayoutProperties.Display, out LayoutDisplay display) ||
+                display != LayoutDisplay.None) return;
+
+            HoverRevealCount++;
+            overlay.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
         }
     }
 

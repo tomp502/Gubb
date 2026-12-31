@@ -246,8 +246,7 @@ public class Label : Control
                 press.Mapping.TargetAttachment)) return false;
         root.SetPointer(x, y);
         bool Current() => IsAssociationOperationCurrent(root, token);
-        if (!root.SetHoverAtGuarded(x, y, Current) || !Current()) return false;
-        return true;
+        return root.SetHoverAtGuarded(x, y, Current);
     }
 
     internal override bool TryReserveOwnedPointerRelease(object token, double x, double y,

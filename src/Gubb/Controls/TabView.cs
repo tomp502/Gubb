@@ -1935,7 +1935,7 @@ public partial class TabView : UiElement
             if (!Current()) return false;
         }
         if (press is not null && !root.ReleaseOwnedButtonAfterCancellation(retirement, gesture.Header)) return false;
-        if (!Current() || !root.SetActivePathGuarded(null, Current)) return false;
+        if (!root.SetActivePathGuarded(null, Current)) return false;
         return root.CancelOwnedButtonAfterCancellation(retirement, gesture.Header, reconciliation);
     }
     internal bool CaptureHeaderGesture(HeaderGesture gesture)
@@ -2663,7 +2663,7 @@ public partial class TabView : UiElement
             coordinator.IsCurrentOwnedControlInputRetirementTarget(retirement);
         bool RetiredInputStillCurrent() => RetiredCleanupStillCurrent() &&
             coordinator.IsCurrentOwnedControlInputRetirement(retirement);
-        if (!RetiredCleanupStillCurrent() || !coordinator.SetActivePathGuarded(null, RetiredCleanupStillCurrent)) return;
+        if (!coordinator.SetActivePathGuarded(null, RetiredCleanupStillCurrent)) return;
         if (retiringCue)
         {
             NotifyChanged(UiChangeKind.Paint);

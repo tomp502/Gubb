@@ -167,6 +167,191 @@ public sealed class InteractionLifetimeTests
         return checkBox;
     }
 
+    [Test]
+    public void Refused_pointer_press_does_not_cancel_the_next_click_after_its_target_is_removed()
+    {
+        using var root = new UiRoot();
+        var inert = new InertPressSurface();
+        Button button = MakeActionButton();
+        root.AddChild(inert);
+        root.AddChild(button);
+        using var coordinator = new ControlCoordinator(root, static () => { }, prepareInline: MeasureInline, measureText: MeasureText);
+        coordinator.Update(Viewport);
+        int clicks = 0;
+        button.Click += (_, _) => clicks++;
+
+        (double inertX, double inertY) = Centre(coordinator, inert);
+        coordinator.PointerPressed(inertX, inertY);
+        coordinator.PointerReleased(inertX, inertY);
+        ControlCoordinator.InputOwner ownerAfterRefusedPress = coordinator.CurrentInputOwner;
+        ControlCoordinator.DisableRevisionStamp? stampAfterRefusedPress = coordinator.ActiveInputDisableStampForOwner;
+        Assert.That(root.RemoveChild(inert), Is.True);
+        coordinator.Update(Viewport);
+
+        (double buttonX, double buttonY) = Centre(coordinator, button);
+        long revisionBeforeMoves = coordinator.InputRevision;
+        coordinator.PointerMoved(buttonX, buttonY);
+        long revisionAfterFirstMove = coordinator.InputRevision;
+        coordinator.PointerMoved(buttonX, buttonY);
+        long revisionAfterSecondMove = coordinator.InputRevision;
+        coordinator.PointerPressed(buttonX, buttonY);
+        coordinator.PointerReleased(buttonX, buttonY);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(ownerAfterRefusedPress, Is.EqualTo(ControlCoordinator.InputOwner.None));
+            Assert.That(stampAfterRefusedPress, Is.Null);
+            Assert.That(revisionAfterFirstMove, Is.EqualTo(revisionBeforeMoves));
+            Assert.That(revisionAfterSecondMove, Is.EqualTo(revisionBeforeMoves));
+            Assert.That(coordinator.ActiveInputDisableStampForOwner, Is.Null);
+            Assert.That(clicks, Is.EqualTo(1));
+        });
+    }
+
+    [Test]
+    public void Refused_space_on_a_focused_inert_control_does_not_leave_an_active_stamp()
+    {
+        using var root = new UiRoot();
+        var inert = new InertPressSurface();
+        Button next = MakeActionButton();
+        root.AddChild(inert);
+        root.AddChild(next);
+        using var coordinator = new ControlCoordinator(root, static () => { }, prepareInline: MeasureInline, measureText: MeasureText);
+        coordinator.Update(Viewport);
+        int clicks = 0;
+        next.Click += (_, _) => clicks++;
+        coordinator.SetKeyboardFocus(true);
+        Assert.That(coordinator.SetKeyboardTarget(inert), Is.True);
+
+        coordinator.SpacePressed(isRepeat: false);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(coordinator.CurrentInputOwner, Is.EqualTo(ControlCoordinator.InputOwner.None));
+            Assert.That(coordinator.ActiveInputDisableStampForOwner, Is.Null);
+        });
+
+        (double x, double y) = Centre(coordinator, next);
+        coordinator.PointerPressed(x, y);
+        coordinator.PointerReleased(x, y);
+        Assert.That(clicks, Is.EqualTo(1));
+    }
+
+    [Test]
+    public void Nested_press_during_admission_keeps_the_nested_button_as_the_owner()
+    {
+        using var root = new UiRoot();
+        Button nestedButton = MakeActionButton();
+        (double nestedX, double nestedY) = (0, 0);
+        var inert = new NestedAdmissionSurface();
+        root.AddChild(inert);
+        root.AddChild(nestedButton);
+        using var coordinator = new ControlCoordinator(root, static () => { }, prepareInline: MeasureInline, measureText: MeasureText);
+        coordinator.Update(Viewport);
+        int clicks = 0;
+        nestedButton.Click += (_, _) => clicks++;
+        (nestedX, nestedY) = Centre(coordinator, nestedButton);
+        (double inertX, double inertY) = Centre(coordinator, inert);
+        inert.NestedPress = () => coordinator.PointerPressed(nestedX, nestedY);
+
+        coordinator.PointerPressed(inertX, inertY);
+
+        ControlCoordinator.DisableRevisionStamp? activeStamp = coordinator.ActiveInputDisableStampForOwner;
+        Assert.Multiple(() =>
+        {
+            Assert.That(inert.AdmissionCount, Is.EqualTo(1));
+            Assert.That(coordinator.CurrentInputOwner, Is.EqualTo(ControlCoordinator.InputOwner.Mouse));
+            Assert.That(nestedButton.IsPressed, Is.True);
+            Assert.That(activeStamp is { IsCurrent: true }, Is.True);
+        });
+
+        coordinator.PointerReleased(nestedX, nestedY);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(clicks, Is.EqualTo(1));
+            Assert.That(coordinator.ActiveInputDisableStampForOwner, Is.Null);
+        });
+    }
+
+    [Test]
+    public void Accepted_pointer_press_is_not_resurrected_after_disable_and_reenable()
+    {
+        using var root = new UiRoot();
+        Button button = MakeActionButton();
+        root.AddChild(button);
+        using var coordinator = new ControlCoordinator(root, static () => { }, prepareInline: MeasureInline, measureText: MeasureText);
+        coordinator.Update(Viewport);
+        int clicks = 0;
+        button.Click += (_, _) => clicks++;
+        (double x, double y) = Centre(coordinator, button);
+
+        coordinator.PointerPressed(x, y);
+        Assert.That(coordinator.CurrentInputOwner, Is.EqualTo(ControlCoordinator.InputOwner.Mouse));
+        button.IsEnabled = false;
+        button.IsEnabled = true;
+        coordinator.PointerReleased(x, y);
+
+        coordinator.PointerPressed(x, y);
+        coordinator.PointerReleased(x, y);
+
+        Assert.That(clicks, Is.EqualTo(1));
+        Assert.That(button.IsPressed, Is.False);
+    }
+
+    private static Button MakeActionButton()
+    {
+        var button = new Button("Next");
+        button.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        button.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(120));
+        button.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(32));
+        return button;
+    }
+
+    private sealed class InertPressSurface : Control, IControlPointerGestureTarget
+    {
+        internal InertPressSurface()
+        {
+            LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+            LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(120));
+            LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(32));
+        }
+
+        internal override UiElement? ResolveInputFocusTarget() => this;
+
+        public bool HasPointerPressedHandler => false;
+        public void RaisePointerPressed(double x, double y) { }
+        public void RaisePointerMoved(double x, double y) { }
+        public void RaisePointerReleased(double x, double y) { }
+        public void RaisePointerCancelled() { }
+        internal override ControlDrawing CaptureDrawing(ControlDrawingCaptureContext context = default) => new RectangleDrawing(default);
+    }
+
+    private sealed class NestedAdmissionSurface : Control
+    {
+        internal int AdmissionCount { get; private set; }
+        internal Action NestedPress { get; set; } = static () => { };
+
+        internal NestedAdmissionSurface()
+        {
+            LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+            LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(120));
+            LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(32));
+        }
+
+        internal override UiElement? ResolvePressTarget() => this;
+
+        internal override object? CaptureInputPressAdmission(ControlCoordinator root, bool pointer, double? x, double? y,
+            bool shift, bool control, bool alt, bool super)
+        {
+            AdmissionCount++;
+            NestedPress();
+            return null;
+        }
+
+        internal override ControlDrawing CaptureDrawing(ControlDrawingCaptureContext context = default) => new RectangleDrawing(default);
+    }
+
     private static (double X, double Y) Centre(ControlCoordinator coordinator, Control control)
     {
         Assert.That(coordinator.TryGetDisplayPlacement(control, out LogicalBounds bounds, out _), Is.True);

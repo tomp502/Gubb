@@ -5753,6 +5753,65 @@ public sealed class StatusBarTransitionClockTests
     [Explicit("Opens a real Win32 window; run only in a selected native acceptance session.")]
     [Category("NativeInput")]
     [NonParallelizable]
+    public void Native_preview_click_releases_capture_before_handler_and_keeps_successor_capture()
+    {
+        using var previewRoot = new UiRoot();
+        using var fixture = new Win32NativeMessageFixture("native preview capture retirement", useVulkanRendering: true);
+        var previewAction = CreateNativeMessageButton("Preview action");
+        previewRoot.AddChild(previewAction);
+        UiPreview preview = VulkanHosting.CreateRendering().CreatePreview(previewRoot, new LogicalBounds(0, 0, 140, 36));
+        preview.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        preview.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(140));
+        preview.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(36));
+        Button successor = CreateNativeMessageButton("Successor action");
+        fixture.Root.AddChild(preview);
+        fixture.Root.AddChild(successor);
+        fixture.Paint();
+
+        int clicked = 0;
+        int successorClicks = 0;
+        nint captureAtPreviewHandler = fixture.Handle;
+        nint captureAfterSuccessorPress = IntPtr.Zero;
+        preview.ElementClicked += (_, args) =>
+        {
+            clicked++;
+            Assert.That(args.Element, Is.SameAs(previewAction));
+            captureAtPreviewHandler = GetCapture();
+            SendMouse(fixture, WmLeftButtonDown, MkLeftButton, fixture.ContentPoint(successor));
+            captureAfterSuccessorPress = GetCapture();
+        };
+        successor.Click += (_, _) => successorClicks++;
+
+        SendMouse(fixture, WmLeftButtonDown, MkLeftButton, fixture.ContentPoint(preview));
+        Assert.That(GetCapture(), Is.EqualTo(fixture.Handle));
+        SendMouse(fixture, WmLeftButtonUp, 0, fixture.ContentPoint(preview));
+        fixture.Window.ThrowIfCallbackFailed();
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(clicked, Is.EqualTo(1));
+            Assert.That(captureAtPreviewHandler, Is.EqualTo(IntPtr.Zero),
+                "The native hosted capture must be released before the preview callback runs.");
+            Assert.That(captureAfterSuccessorPress, Is.EqualTo(fixture.Handle));
+            Assert.That(GetCapture(), Is.EqualTo(fixture.Handle),
+                "The outer hosted release must not retire capture acquired by the callback's successor press.");
+        });
+
+        SendMouse(fixture, WmLeftButtonUp, 0, fixture.ContentPoint(successor));
+        fixture.Window.ThrowIfCallbackFailed();
+        Assert.Multiple(() =>
+        {
+            Assert.That(successorClicks, Is.EqualTo(1));
+            Assert.That(GetCapture(), Is.EqualTo(IntPtr.Zero));
+        });
+    }
+
+    [Test]
+    [Platform("Win")]
+    [Apartment(ApartmentState.STA)]
+    [Explicit("Opens a real Win32 window; run only in a selected native acceptance session.")]
+    [Category("NativeInput")]
+    [NonParallelizable]
     public void NativeButtonClickCanFocusAnotherButtonBeforeTheReleaseReturns()
     {
         using var fixture = new Win32NativeMessageFixture("button click changes focus");

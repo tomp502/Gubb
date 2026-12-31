@@ -213,6 +213,30 @@ public sealed class CustomControlInheritanceCoverageTests
     }
 
     [Test]
+    public void Declined_manual_custom_drag_does_not_activate_or_release_and_the_next_drag_works()
+    {
+        var custom = new PositionedCustomControl(handlesPointerDrag: true) { AcceptPointerDrag = false };
+        using var coordinator = new ControlCoordinator(
+            [new ControlPlacement(custom, new LogicalBounds(100, 50, 120, 60))], null, static () => { });
+
+        Assert.That(coordinator.PointerPressed(110, 60), Is.True);
+        Assert.That(custom.DragStart, Is.EqualTo(new CustomControlPointerPosition(10, 10, 120, 60)));
+        coordinator.PointerReleased(110, 60);
+        Assert.Multiple(() =>
+        {
+            Assert.That(custom.ActivatedPosition, Is.Null);
+            Assert.That(custom.DragRelease, Is.Null);
+        });
+
+        custom.AcceptPointerDrag = true;
+        Assert.That(coordinator.PointerPressed(110, 60), Is.True);
+        coordinator.PointerMoved(240, 120);
+        coordinator.PointerReleased(240, 120);
+        Assert.That(custom.DragRelease, Is.EqualTo(new CustomControlPointerPosition(140, 70, 120, 60)));
+        Assert.That(custom.ActivatedPosition, Is.Null);
+    }
+
+    [Test]
     public void Custom_drawing_freezes_to_one_array_and_traverses_slices_in_order()
     {
         var builder = new CustomDrawingBuilder(Environment.CurrentManagedThreadId);
@@ -386,6 +410,7 @@ public sealed class CustomControlInheritanceCoverageTests
         internal CustomControlPointerPosition? DragStart { get; private set; }
         internal CustomControlPointerPosition? DragMove { get; private set; }
         internal CustomControlPointerPosition? DragRelease { get; private set; }
+        internal bool AcceptPointerDrag { get; set; } = true;
 
         protected override CustomContentMeasurement MeasureIntrinsicContent(CustomControlMeasureInput input) => new(0, 0, 20);
 
@@ -400,7 +425,7 @@ public sealed class CustomControlInheritanceCoverageTests
         protected override bool OnPointerDragStarted(CustomControlPointerPosition position)
         {
             DragStart = position;
-            return true;
+            return AcceptPointerDrag;
         }
 
         protected override void OnPointerDragMoved(CustomControlPointerPosition position) => DragMove = position;

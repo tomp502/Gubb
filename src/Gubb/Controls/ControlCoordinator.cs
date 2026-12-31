@@ -295,8 +295,6 @@ internal sealed class ControlCoordinator : IDisposable
     private PopupOpenRequest? _queuedPopupOpenRequest;
     private UiDragDrop? _dragDrop;
     private IControlPointerGestureTarget? _hostedPointerTarget;
-    private Control? _hostedPointerControl;
-    private long _hostedPointerAttachment;
     private long _hostedPointerGeneration;
     private int _hostedPointerCallbackDepth;
     private IControlPointerGestureTarget? _pendingHostedPointerCancellation;
@@ -1813,6 +1811,20 @@ internal sealed class ControlCoordinator : IDisposable
 
         localX = sourceX - sourceContent.X;
         localY = sourceY - sourceContent.Y;
+        return true;
+    }
+
+    private bool TryGetHostedPointerContentPoint(Control control, double x, double y,
+        out double localX, out double localY)
+    {
+        LogicalBounds contentBounds = GetContentBounds(control);
+        if (!TryGetLocalPointer(control, x, y, contentBounds, out localX, out localY) ||
+            localX < 0 || localY < 0 || localX >= contentBounds.Width || localY >= contentBounds.Height)
+        {
+            localX = localY = 0;
+            return false;
+        }
+
         return true;
     }
 
@@ -3521,47 +3533,37 @@ internal sealed class ControlCoordinator : IDisposable
             (pointerGestureTargetBeforeHover is null ||
                 pointerGestureTargetBeforeHover.IsPointerGestureAdmissionCurrent(pointerInteractionRevisionBeforeHover));
         if (!SetHoverAtGuarded(x, y, PointerPressHoverCurrent)) return true;
-        if (!IsSameOwnedInputPress(inputPressBeforeHover.Identity, inputPressBeforeHover.Target, inputPressBeforeHover.RootStamp)) return true;
         if (pressDisableStamp is { IsCurrent: false }) return true;
-        if (!OwnedButtonAdmissionCurrent()) return true;
         UiElement? hitElement = HitTestPrimaryActionElement(x, y);
         Control? hit = hitElement as Control;
         if (!ReferenceEquals(hitElement, hitBeforeHoverElement) || (hitElement?.AttachmentVersion ?? 0) != hitAttachmentVersionBeforeHover) return true;
-        _activeDisableRevisionStamp = pressDisableStamp;
-        LogicalBounds? hostedContentBounds = hit is null ? null : GetContentBounds(hit);
-        bool hostedPointerIsInsideContent = hostedContentBounds is { } sourceBounds &&
-            TryGetLocalPointer(hit!, x, y, sourceBounds, out double hostedLocalX, out double hostedLocalY) &&
-            hostedLocalX >= 0 && hostedLocalY >= 0 && hostedLocalX < sourceBounds.Width && hostedLocalY < sourceBounds.Height;
-        if (_pendingHostedPointerCancellation is null && hit is IControlPointerGestureTarget hostedPointer && hostedPointer.HasPointerPressedHandler &&
-            IsEnabled(hit) && IsVisibleForInput(hit) && IsPlacementHit(hit, x, y) &&
-            hostedPointerIsInsideContent && ReferenceEquals(HitTest(x, y, pointerAction: true), hit))
+        if (_pendingHostedPointerCancellation is null && hit is IControlPointerGestureTarget hostedPointer &&
+            hostedPointer.HasPointerPressedHandler && IsEnabled(hit) && IsVisibleForInput(hit) &&
+            IsPlacementHit(hit, x, y) && ReferenceEquals(HitTest(x, y, pointerAction: true), hit) &&
+            TryGetHostedPointerContentPoint(hit, x, y, out double localX, out double localY))
         {
             Control originalHit = hit;
             long originalAttachment = hit.AttachmentVersion;
             DisableRevisionStamp? originalDisableStamp = pressDisableStamp;
-            EnsureCurrentForHostedPointer();
-            if (!PointerPressHoverCurrent() || !ReferenceEquals(HitTest(x, y, pointerAction: true), originalHit) ||
-                originalHit.AttachmentVersion != originalAttachment ||
-                !Nullable.Equals(_activeDisableRevisionStamp, originalDisableStamp) ||
-                originalDisableStamp is { IsCurrent: false } ||
-                !hostedPointer.HasPointerPressedHandler || !IsEnabled(originalHit) || !IsVisibleForInput(originalHit) ||
-                !IsPlacementHit(originalHit, x, y) || !TryGetLocalPointer(originalHit, x, y,
-                    GetContentBounds(originalHit), out double originalLocalX, out double originalLocalY) ||
-                originalLocalX < 0 || originalLocalY < 0 || originalLocalX >= GetContentBounds(originalHit).Width ||
-                originalLocalY >= GetContentBounds(originalHit).Height) return true;
+            if (!TrySettleHostedPointer(out bool layoutRefreshed)) return true;
+            if (layoutRefreshed)
+            {
+                if (!PointerPressHoverCurrent()) return true;
+                if (_usesBlockLayout && !ReferenceEquals(HitTestPrimaryActionElement(x, y), originalHit)) return true;
+                if (!ReferenceEquals(HitTest(x, y, pointerAction: true), originalHit)) return true;
+                if (originalHit.AttachmentVersion != originalAttachment) return true;
+                if (originalDisableStamp is { IsCurrent: false }) return true;
+                if (!hostedPointer.HasPointerPressedHandler) return true;
+                if (!IsEnabled(originalHit)) return true;
+                if (!IsVisibleForInput(originalHit)) return true;
+                if (!IsPlacementHit(originalHit, x, y)) return true;
+                if (!TryGetHostedPointerContentPoint(originalHit, x, y, out localX, out localY)) return true;
+            }
             _hostedPointerTarget = hostedPointer;
-            _hostedPointerControl = hit;
-            _hostedPointerAttachment = hit.AttachmentVersion;
             _activeControl = hit;
             _activeAttachmentVersion = hit.AttachmentVersion;
-            SetInputOwner(InputOwner.Mouse);
+            SetInputOwner(InputOwner.Mouse, pressDisableStamp);
             long gesture = _hostedPointerGeneration = unchecked(_hostedPointerGeneration + 1);
-            LogicalBounds contentBounds = GetContentBounds(hit);
-            if (!TryGetLocalPointer(hit, x, y, contentBounds, out double localX, out double localY))
-            {
-                CancelInput(reconciliation: true);
-                return true;
-            }
             try
             {
                 _hostedPointerCallbackDepth++;
@@ -3658,60 +3660,50 @@ internal sealed class ControlCoordinator : IDisposable
         long menuRegistrationId = menuHeaderAdmission?.RegistrationId ?? 0;
         long hitAttachmentVersion = hitAttachmentVersionBeforeHover;
         UiElement? priorFocus = _focusedControl;
-        long focusRevisionBefore = _keyboardFocusRevision, interactionBefore = _interactionGeneration;
-        UiElement? expectedFocus = focus is Button requestedButton
-            ? requestedButton.ResolveInputFocusTarget() ?? requestedButton
-            : focus;
         bool preserveOwnedButtonFocus = hit is Button pressedButton &&
             ownedInputPressAdmissionBeforeHover is OwnedButtonInputPressAdmission pressAdmission &&
             pressAdmission.Owner.ShouldPreserveOwnedButtonPointerFocus(pressedButton, priorFocus as Control);
-        if (preserveOwnedButtonFocus)
-            expectedFocus = priorFocus;
+        UiElement? intendedFocus = preserveOwnedButtonFocus ? priorFocus : focus;
 
-        bool focusRequestCompleted = preserveOwnedButtonFocus || SetFocusedControl(focus,
+        if (!preserveOwnedButtonFocus && !SetFocusedControl(intendedFocus,
             NumericFocusDisposition.Commit, menuOperationSerial, menuRegistrationId,
             ownerSourceAdmission: ownedInputPressTargetBeforeHover is null ? null :
                 () => OwnedInputPressAdmissionCurrent(afterFocus: false),
             ownerTargetAdmission: ownedInputPressTargetBeforeHover is null ? null :
-                () => OwnedInputPressAdmissionCurrent(afterFocus: true));
-        // LinkLabel, CustomControl and RadioButton resolve focus to themselves, so the old resolved-focus and original-hit checks meet here.
-        if (focus is Control focusedControl && !focusedControl.ContinuePointerPressAfterFocus(focusRequestCompleted))
-        { return true; }
-        if (registeredMenuHeaderHit && !focusRequestCompleted)
-        { return true; }
+                () => OwnedInputPressAdmissionCurrent(afterFocus: true))) return true;
         if (_disposed) return true;
+        long inputRevisionAfterFocus = _inputRevision;
+        long focusRevisionAfterFocus = _keyboardFocusRevision;
+        UiElement? focusedAfterRequest = _focusedControl;
+        long focusedAttachmentAfterRequest = focusedAfterRequest?.AttachmentVersion ?? 0;
         EnsureCurrent();
-        long expectedFocusRevision = ReferenceEquals(priorFocus, expectedFocus) ? focusRevisionBefore : unchecked(focusRevisionBefore + 1);
-        if (_inputOwner != InputOwner.None || _keyboardFocusRevision != expectedFocusRevision ||
-            _interactionGeneration != interactionBefore || !ReferenceEquals(_focusedControl, expectedFocus) ||
-            GetMenuBarHeaderRegistrationId(hit as Button) != menuRegistrationIdBeforeHover ||
-            registeredMenuHeaderHit && _menuOperationSerial != menuOperationSerial ||
-            hit is not null &&
-            (hit.IsDisposed || hit.AttachmentVersion != hitAttachmentVersion || !IsInRoot(hit) ||
-             !ContainsCurrentControl(hit) || !IsEnabled(hit) || !HasPlacement(hit) ||
-             !ReferenceEquals(HitTest(x, y, pointerAction: true), hit)) ||
-            hitElement is { } currentPrimaryElement &&
-                (!IsCurrentOrdinaryPressTarget(currentPrimaryElement, hitAttachmentVersion, pressDisableStamp) ||
-                 !ReferenceEquals(HitTestPrimaryActionElement(x, y), currentPrimaryElement)) ||
-            !OwnedButtonAdmissionCurrent() ||
-            !OwnedInputPressAdmissionCurrent(afterFocus: true) ||
-            pointerGestureTargetBeforeHover is not null &&
-                !pointerGestureTargetBeforeHover.IsPointerGestureAdmissionCurrent(pointerInteractionRevisionBeforeHover))
-        { return true; }
-        if (pressDisableStamp is { IsCurrent: false }) return true;
-        _activeDisableRevisionStamp = pressDisableStamp;
+        if (_disposed || !IsCurrentInputState(inputRevisionAfterFocus, focusRevisionAfterFocus, interactionBeforeHover)) return true;
+        if (!ReferenceEquals(_focusedControl, focusedAfterRequest) ||
+            (focusedAfterRequest?.AttachmentVersion ?? 0) != focusedAttachmentAfterRequest) return true;
+        if (GetMenuBarHeaderRegistrationId(hit as Button) != menuRegistrationIdBeforeHover) return true;
+        if (registeredMenuHeaderHit && _menuOperationSerial != menuOperationSerial) return true;
+        if (hit is not null && !ReferenceEquals(HitTest(x, y, pointerAction: true), hit)) return true;
+        if (hitElement is { } currentPrimaryElement)
+        {
+            if (!IsCurrentOrdinaryPressTarget(currentPrimaryElement, hitAttachmentVersion, pressDisableStamp)) return true;
+            if (!ReferenceEquals(HitTestPrimaryActionElement(x, y), currentPrimaryElement)) return true;
+        }
+        if (!OwnedButtonAdmissionCurrent()) return true;
+        if (!OwnedInputPressAdmissionCurrent(afterFocus: true)) return true;
+        if (pointerGestureTargetBeforeHover is not null &&
+            !pointerGestureTargetBeforeHover.IsPointerGestureAdmissionCurrent(pointerInteractionRevisionBeforeHover)) return true;
         long pressInputRevision = _inputRevision;
         bool PressSourceCurrent() => !_disposed && pressDisableStamp?.IsCurrent == true &&
-            Nullable.Equals(_activeDisableRevisionStamp, pressDisableStamp) && _inputOwner == InputOwner.None &&
-            _activeControl is null && _interactionGeneration == interactionBefore && _inputRevision == pressInputRevision &&
-            _keyboardFocusRevision == expectedFocusRevision;
+            _inputOwner == InputOwner.None &&
+            _activeControl is null && _interactionGeneration == interactionBeforeHover && _inputRevision == pressInputRevision &&
+            _keyboardFocusRevision == focusRevisionAfterFocus;
         if (hitElement is { } ownedCandidate && ownedCandidate is not Button &&
             ownedCandidate.ResolvePointerGestureTarget() is null &&
             ReferenceEquals(ownedInputPressTargetBeforeHover, ownedCandidate) &&
             ReferenceEquals(ownedCandidate.ResolvePressTarget(), ownedCandidate))
         {
-            SetInputOwner(InputOwner.Mouse);
-            if (!TryBeginOwnedInputPress(ownedCandidate, InputOwner.Mouse, expectedFocusRevision, pressInputRevision,
+            SetInputOwner(InputOwner.Mouse, pressDisableStamp);
+            if (!TryBeginOwnedInputPress(ownedCandidate, InputOwner.Mouse, focusRevisionAfterFocus, pressInputRevision,
                 pressDisableStamp, admission: ownedInputPressAdmissionBeforeHover))
                 CancelInput(reconciliation: true);
             return true;
@@ -3750,7 +3742,7 @@ internal sealed class ControlCoordinator : IDisposable
                 previousClick.Attachment == pointerTarget.AttachmentVersion &&
                 unchecked(currentClick.Timestamp - previousClick.ClickInfo.Timestamp) <= previousClick.ClickInfo.TimeLimitMilliseconds &&
                 previousClick.ClickInfo.IsWithinWindowTolerance(currentClick.WindowX, currentClick.WindowY);
-            SetInputOwner(InputOwner.Mouse);
+            SetInputOwner(InputOwner.Mouse, pressDisableStamp);
             long identity = pointerTarget.GetPointerGestureIdentity(pressSequence, _interactionGeneration);
             _activeControl = pointerTarget;
             _activeAttachmentVersion = pointerTarget.AttachmentVersion;
@@ -3758,10 +3750,10 @@ internal sealed class ControlCoordinator : IDisposable
             InputPressRootStamp rootStamp = new(_inputRevision, _keyboardFocusRevision);
             long ownerRevision = pointerInteractionRevisionBeforeHover;
             bool rootAdmission() => IsCurrentPointerGestureRoot(capture, _activeAttachmentVersion, rootStamp,
-                unchecked(interactionBefore + 1), pressDisableStamp) &&
+                unchecked(interactionBeforeHover + 1), pressDisableStamp) &&
                 pointerTarget.IsPointerGestureAdmissionCurrent(ownerRevision);
             bool gestureCurrent() => IsCurrentPointerGestureCapture(capture, _activeAttachmentVersion, rootStamp,
-                unchecked(interactionBefore + 1), pressDisableStamp) && IsCurrent(pointerTarget, _activeAttachmentVersion) &&
+                unchecked(interactionBeforeHover + 1), pressDisableStamp) && IsCurrent(pointerTarget, _activeAttachmentVersion) &&
                 pointerTarget.IsPointerGestureBeginCurrent(ownerRevision);
             Action publishPointerPath = () => SetActivePath(pointerTarget);
             Func<LogicalBounds> resolvePointerBounds = () => GetContentBounds(pointerTarget);
@@ -3786,19 +3778,15 @@ internal sealed class ControlCoordinator : IDisposable
             return true;
         }
         if (hit is not Button button || !IsEnabled(button)) return false;
-        _activeControl = button;
-        _activeAttachmentVersion = button.AttachmentVersion;
-        OwnedButtonPressStart buttonPressStart = new(true, x, y, shift && !alt && !super,
-            control && !alt && !super, !shift && !control && !alt && !super, ownedButtonDecision.Receipt,
-            pressInputRevision, expectedFocusRevision, unchecked(_interactionGeneration + 1), _keyboardFocused, this,
-            ownedButtonOwnerBeforeHover);
-        SetInputOwner(InputOwner.Mouse);
-        long compositePressInputRevision = _inputRevision;
-        long compositePressFocusRevision = _keyboardFocusRevision;
-        long compositePressInteractionGeneration = _interactionGeneration;
-        long compositePressAttachment = _activeAttachmentVersion;
         if (registeredMenuHeaderHit)
         {
+            _activeControl = button;
+            _activeAttachmentVersion = button.AttachmentVersion;
+            SetInputOwner(InputOwner.Mouse, pressDisableStamp);
+            long compositePressInputRevision = _inputRevision;
+            long compositePressFocusRevision = _keyboardFocusRevision;
+            long compositePressInteractionGeneration = _interactionGeneration;
+            long compositePressAttachment = _activeAttachmentVersion;
             MenuInputState activeState = CaptureMenuInputState();
             if (menuHeaderAdmission is not { } admittedMenuAdmission ||
                 !button.BeginMenuBarButtonPress(this, admittedMenuAdmission, pressDisableStamp, activeState))
@@ -3809,7 +3797,12 @@ internal sealed class ControlCoordinator : IDisposable
             }
             return true;
         }
-        if (!TryBeginOwnedInputPress(button, InputOwner.Mouse, expectedFocusRevision, pressInputRevision, pressDisableStamp,
+        OwnedButtonPressStart buttonPressStart = new(true, x, y, shift && !alt && !super,
+            control && !alt && !super, !shift && !control && !alt && !super, ownedButtonDecision.Receipt,
+            pressInputRevision, focusRevisionAfterFocus, unchecked(_interactionGeneration + 1), _keyboardFocused, this,
+            ownedButtonOwnerBeforeHover);
+        SetInputOwner(InputOwner.Mouse, pressDisableStamp);
+        if (!TryBeginOwnedInputPress(button, InputOwner.Mouse, focusRevisionAfterFocus, pressInputRevision, pressDisableStamp,
             admission: ownedInputPressAdmissionBeforeHover, buttonPressStart: buttonPressStart,
             preservedFocus: preserveOwnedButtonFocus ? priorFocus as Control : null)) CancelInput(reconciliation: true);
         return true;
@@ -3829,13 +3822,13 @@ internal sealed class ControlCoordinator : IDisposable
         if (_hostedPointerTarget is { } hostedPointer)
         {
             long gesture = _hostedPointerGeneration;
+            Control hostedControl = (Control)_activeControl!;
             try { EnsureCurrentForHostedPointer(); }
             catch (Exception error) { ThrowAfterHostedPointerCancellation(hostedPointer, gesture, error); }
             if (!IsHostedPointerGesture(hostedPointer, gesture)) return;
             if (!IsCurrentHostedPointerTarget()) { CancelInput(reconciliation: true); return; }
             if (double.IsFinite(x) && double.IsFinite(y))
             {
-                Control hostedControl = _hostedPointerControl!;
                 LogicalBounds bounds = GetContentBounds(hostedControl);
                 if (!TryGetLocalPointer(hostedControl, x, y, bounds,
                     out double localX, out double localY))
@@ -4192,24 +4185,7 @@ internal sealed class ControlCoordinator : IDisposable
     internal void PointerReleased(double x, double y, bool shift = false, bool control = false, bool alt = false, bool super = false)
     {
         VerifyOwnerThread(); ThrowIfDisposed();
-        if (_activeInputPressIdentity is long inputPressIdentity)
-        {
-            if (_inputOwner == InputOwner.Mouse && _activeControl is { } inputPressTarget)
-            {
-                try
-                {
-                    if (inputPressTarget.IsDisposed) return;
-                    if (!inputPressTarget.TryCompleteOwnedInputPress(this, inputPressIdentity, x, y))
-                        CompleteInputPressFallback(inputPressTarget, inputPressIdentity, x, y);
-                }
-                finally
-                {
-                    if (_activeInputPressIdentity == inputPressIdentity && ReferenceEquals(_activeControl, inputPressTarget))
-                        CancelInput(reconciliation: true);
-                }
-            }
-            return;
-        }
+        if (CompleteOwnedInputPress(InputOwner.Mouse, x, y)) return;
         if (shift || control || alt || super) InvalidateTextWordClickCandidate();
         UiElement? ownedPointerReleaseOwner = _activePhysicalPointerOwner;
         object? ownedPointerReleaseToken = _activePhysicalPointerToken;
@@ -4220,34 +4196,42 @@ internal sealed class ControlCoordinator : IDisposable
             this, out ownedPointerReleaseReservation))
         { CancelInput(reconciliation: true); return; }
         PointerGestureCapture? pointerGestureCaptureBeforeRelease = _activePointerGestureCapture;
-        EnsureCurrent();
-        ObserveInputPointerTarget(double.IsFinite(x) && double.IsFinite(y) ? HitTest(x, y) : null, true);
-        pointerGestureCaptureBeforeRelease?.Owner.ClearPointerSelectionGesture(pointerGestureCaptureBeforeRelease.Identity);
-        if (_hostedPointerTarget is { } hostedPointer)
+        IControlPointerGestureTarget? hostedTargetAtReleaseStart = _hostedPointerTarget;
+        long hostedGenerationAtReleaseStart = _hostedPointerGeneration;
+        double localX = 0;
+        double localY = 0;
+        try
         {
-            long gesture = _hostedPointerGeneration;
-            try { EnsureCurrentForHostedPointer(); }
-            catch (Exception error) { ThrowAfterHostedPointerCancellation(hostedPointer, gesture, error); }
-            if (!IsHostedPointerGesture(hostedPointer, gesture)) return;
-            if (!IsCurrentHostedPointerTarget()) { CancelInput(reconciliation: true); return; }
-            Control hostedControl = _hostedPointerControl!;
-            LogicalBounds bounds = GetContentBounds(hostedControl);
-            if (!TryGetLocalPointer(hostedControl, x, y, bounds,
-                out double localX, out double localY))
+            EnsureCurrent();
+            ObserveInputPointerTarget(double.IsFinite(x) && double.IsFinite(y) ? HitTest(x, y) : null, true);
+            pointerGestureCaptureBeforeRelease?.Owner.ClearPointerSelectionGesture(pointerGestureCaptureBeforeRelease.Identity);
+            if (_hostedPointerGeneration != hostedGenerationAtReleaseStart ||
+                !ReferenceEquals(_hostedPointerTarget, hostedTargetAtReleaseStart)) return;
+            if (hostedTargetAtReleaseStart is { } hostedPointer)
             {
-                CancelInput(reconciliation: true);
-                return;
+                EnsureCurrentForHostedPointer();
+                if (!IsHostedPointerGesture(hostedPointer, hostedGenerationAtReleaseStart)) return;
+                if (!IsCurrentHostedPointerTarget()) { CancelInput(reconciliation: true); return; }
+                Control hostedControl = (Control)_activeControl!;
+                LogicalBounds bounds = GetContentBounds(hostedControl);
+                if (!TryGetLocalPointer(hostedControl, x, y, bounds, out localX, out localY))
+                {
+                    CancelInput(reconciliation: true);
+                    return;
+                }
             }
-            _hostedPointerTarget = null;
-            _hostedPointerControl = null;
-            _hostedPointerAttachment = 0;
-            _hostedPointerGeneration = unchecked(_hostedPointerGeneration + 1);
-            _activeControl = null;
-            _activeAttachmentVersion = 0;
-            SetInputOwner(InputOwner.None);
-            Exception? failure = null;
-            try { _releaseContentPointerCapture?.Invoke(); } catch (Exception error) { failure = error; }
-            try { hostedPointer.RaisePointerReleased(localX, localY); }
+        }
+        catch (Exception error)
+        {
+            if (hostedTargetAtReleaseStart is { } originalHostedTarget)
+                ThrowAfterHostedPointerCancellation(originalHostedTarget, hostedGenerationAtReleaseStart, error);
+            throw;
+        }
+        if (hostedTargetAtReleaseStart is { } releasedHostedPointer)
+        {
+            if (!RetireHostedPointerGesture(releasedHostedPointer, hostedGenerationAtReleaseStart,
+                cancelled: false, out Exception? failure)) return;
+            try { releasedHostedPointer.RaisePointerReleased(localX, localY); }
             catch (Exception error) { failure = failure is null ? error : new AggregateException(failure, error); }
             if (failure is not null) System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(failure).Throw();
             return;
@@ -4483,7 +4467,6 @@ internal sealed class ControlCoordinator : IDisposable
             _activeControl is not null || _activePhysicalPointerOwner is not null || _activePhysicalPointerToken is not null ||
             _inputRevision != expectedInputRevision || _keyboardFocusRevision != expectedFocusRevision ||
             _interactionGeneration != expectedInteractionGeneration || expectedDisableStamp is not { IsCurrent: true } ||
-            !Nullable.Equals(_activeDisableRevisionStamp, expectedDisableStamp) ||
             !IsInputFocusTargetEligible(owner, target) || !HasPlacement(target)) return false;
 
         DisableRevisionStamp ownerDisableStamp = CaptureUiElementDisableRevisionStamp(owner);
@@ -4493,7 +4476,7 @@ internal sealed class ControlCoordinator : IDisposable
         _activeAttachmentVersion = attachment;
         _activePhysicalPointerOwner = owner;
         _activePhysicalPointerToken = token;
-        SetInputOwner(InputOwner.Mouse);
+        SetInputOwner(InputOwner.Mouse, expectedDisableStamp);
         capture = new(pressSequence, _inputRevision, _keyboardFocusRevision, _interactionGeneration,
             attachment, expectedDisableStamp, ownerDisableStamp);
         return IsCurrentPhysicalPointerCapture(owner, token, target, capture);
@@ -4790,7 +4773,6 @@ internal sealed class ControlCoordinator : IDisposable
         UiElement? target = pressTargetBeforeEnsure;
         if (ownedInputPressTargetBeforeEnsure is { } noCaptureOwner &&
             noCaptureOwner.TryHandleInputPressWithoutCapture(ownedInputPressAdmissionBeforeEnsure, this)) return;
-        _activeDisableRevisionStamp = pressDisableStamp;
         bool hasOwnedSpaceTarget = ReferenceEquals(ownedInputPressTargetBeforeEnsure, target) &&
             (target is UiElement directTarget && directTarget is not Control && directTarget.HasDirectKeyboardAction ||
                 target is Control ownedCandidate && ownedCandidate is not Button &&
@@ -4798,7 +4780,7 @@ internal sealed class ControlCoordinator : IDisposable
                 ownedCandidate.ResolvePressTarget() is Control);
         if (target is { } ownedSpaceTarget && hasOwnedSpaceTarget)
         {
-            SetInputOwner(InputOwner.Space);
+            SetInputOwner(InputOwner.Space, pressDisableStamp);
             if (!TryBeginOwnedInputPress(ownedSpaceTarget, InputOwner.Space, focusBeforeEnsure, _inputRevision,
                 pressDisableStamp, admission: ownedInputPressAdmissionBeforeEnsure))
                 CancelInput(reconciliation: true);
@@ -4813,7 +4795,7 @@ internal sealed class ControlCoordinator : IDisposable
         {
             if (!button.BeginMenuBarSpacePress(this, menuRegistrationIdBeforeEnsure,
                 out Button.MenuBarPressAdmission menuAdmission)) return;
-            SetInputOwner(InputOwner.Space);
+            SetInputOwner(InputOwner.Space, pressDisableStamp);
             _activeControl = button;
             _activeAttachmentVersion = button.AttachmentVersion;
             long compositePressInputRevision = _inputRevision;
@@ -4829,9 +4811,7 @@ internal sealed class ControlCoordinator : IDisposable
             }
             return;
         }
-        SetInputOwner(InputOwner.Space);
-        _activeControl = button;
-        _activeAttachmentVersion = button.AttachmentVersion;
+        SetInputOwner(InputOwner.Space, pressDisableStamp);
         OwnedButtonPressStart buttonPressStart = new(false, null, null, false, false, false, ownedButtonDecision.Receipt,
             ownedButtonAdmissionStart.InputRevision, ownedButtonAdmissionStart.FocusRevision,
             ownedButtonAdmissionStart.InteractionGeneration, ownedButtonAdmissionStart.KeyboardFocused, this,
@@ -4843,24 +4823,7 @@ internal sealed class ControlCoordinator : IDisposable
     internal void SpaceReleased()
     {
         VerifyOwnerThread(); ThrowIfDisposed();
-        if (_activeInputPressIdentity is long inputPressIdentity)
-        {
-            if (_inputOwner == InputOwner.Space && _activeControl is { } inputPressTarget)
-            {
-                try
-                {
-                    if (inputPressTarget.IsDisposed) return;
-                    if (!inputPressTarget.TryCompleteOwnedInputPress(this, inputPressIdentity, null, null))
-                        CompleteInputPressFallback(inputPressTarget, inputPressIdentity, null, null);
-                }
-                finally
-                {
-                    if (_activeInputPressIdentity == inputPressIdentity && ReferenceEquals(_activeControl, inputPressTarget))
-                        CancelInput(reconciliation: true);
-                }
-            }
-            return;
-        }
+        if (CompleteOwnedInputPress(InputOwner.Space, null, null)) return;
         DisableRevisionStamp? releaseDisableStamp = _activeDisableRevisionStamp;
         if (_inputOwner == InputOwner.Space && releaseDisableStamp is { IsCurrent: false })
         { CancelInput(reconciliation: true); return; }
@@ -5832,7 +5795,7 @@ internal sealed class ControlCoordinator : IDisposable
             _inputOwner == InputOwner.Mouse && _activeAttachmentVersion == state.Attachment && _interactionGeneration == identity &&
             _inputRevision == releaseHoverInputRevision && _keyboardFocusRevision == releaseHoverFocusRevision &&
             _activeInputPressRootStamp == releaseHoverRootStamp;
-        if (!SetHoverAtGuarded(x, y, Current) || !Current())
+        if (!SetHoverAtGuarded(x, y, Current))
         {
             if (_activeInputPressIdentity == identity && ReferenceEquals(_activeControl, target) &&
                 _interactionGeneration == identity && _activeAttachmentVersion == state.Attachment)
@@ -5890,7 +5853,7 @@ internal sealed class ControlCoordinator : IDisposable
             ReferenceEquals(_activeControl, target) && _activeInputPressRootStamp == current &&
             _inputRevision == current.InputRevision && _keyboardFocusRevision == current.FocusRevision &&
             CanContinueOwnedInputPress(target, identity);
-        if (!SetHoverAtGuarded(x, y, Current) || !Current())
+        if (!SetHoverAtGuarded(x, y, Current))
         {
             if (_activeInputPressIdentity == identity && ReferenceEquals(_activeControl, target)) CancelInput(reconciliation: true);
             return false;
@@ -6618,7 +6581,7 @@ internal sealed class ControlCoordinator : IDisposable
                 ? IsCurrentOrdinaryPressTarget(target, target.AttachmentVersion, disableStamp)
                 : focusTarget is not null && IsCurrentKeyboardTarget(focusTarget, focusTarget.AttachmentVersion) &&
                     (_ownsRoot ? ReferenceEquals(_spaceTarget, focusTarget) : ReferenceEquals(_focusedControl, focusTarget)));
-        if (!SetActivePathGuarded(target, PressCurrent) || !PressCurrent())
+        if (!SetActivePathGuarded(target, PressCurrent))
         {
             if (_activeInputPressIdentity == identity) CancelInput(reconciliation: true);
             return true;
@@ -6687,7 +6650,27 @@ internal sealed class ControlCoordinator : IDisposable
             target.AttachmentVersion == attachment;
     }
 
-    private void CompleteInputPressFallback(UiElement target, long identity, double? x, double? y)
+    private bool CompleteOwnedInputPress(InputOwner owner, double? x, double? y)
+    {
+        if (_activeInputPressIdentity is not long identity) return false;
+        if (_inputOwner != owner || _activeControl is not { } target) return true;
+
+        try
+        {
+            if (target.IsDisposed) return true;
+            if (!target.TryCompleteOwnedInputPress(this, identity, x, y))
+                CompleteOrdinaryInputPress(target, identity, x, y);
+        }
+        finally
+        {
+            if (_activeInputPressIdentity == identity && ReferenceEquals(_activeControl, target))
+                CancelInput(reconciliation: true);
+        }
+
+        return true;
+    }
+
+    private void CompleteOrdinaryInputPress(UiElement target, long identity, double? x, double? y)
     {
         if (_activeInputPressIdentity != identity || !ReferenceEquals(_activeControl, target)) return;
 
@@ -6733,7 +6716,7 @@ internal sealed class ControlCoordinator : IDisposable
                 _activeAttachmentVersion == attachment && _interactionGeneration == identity &&
                 RevisionsCurrent(releaseHoverInputRevision, releaseHoverFocusRevision) &&
                 _activeInputPressRootStamp == completionRootStamp && CanContinueOwnedInputPress(target, identity);
-            if (!SetHoverAtGuarded(hoverX, hoverY, ReleaseHoverCurrent) || !ReleaseHoverCurrent())
+            if (!SetHoverAtGuarded(hoverX, hoverY, ReleaseHoverCurrent))
             {
                 if (IsSameOwnedInputPress(identity, target, completionRootStamp) && _inputOwner == InputOwner.Mouse &&
                     _interactionGeneration == identity && _activeAttachmentVersion == attachment)
@@ -9500,15 +9483,10 @@ internal sealed class ControlCoordinator : IDisposable
     private void SetElementState(UiElement element, bool? hovered = null, bool? active = null,
         bool? focused = null, bool? focusVisible = null)
     {
-        if (element.IsDisposed || element.OwnerThreadId != _ownerThreadId || !IsInRoot(element)) return;
+        if (!HasInteractionStateChange(element, hovered, active, focused, focusVisible)) return;
+        if (!IsInRoot(element)) return;
 
-        bool hoverChanged = hovered is bool desiredHover && element.IsHovered != desiredHover;
-        bool activeChanged = active is bool desiredActive && element.IsActive != desiredActive;
-        bool focusedChanged = focused is bool desiredFocus && element.IsFocused != desiredFocus;
-        bool focusVisibleChanged = focusVisible is bool desiredFocusVisible && element.IsFocusVisible != desiredFocusVisible;
-        if (!hoverChanged && !activeChanged && !focusedChanged && !focusVisibleChanged) return;
-
-        if (hoverChanged && hovered == false && TryGetResolvedPointerObservation(element, out _))
+        if (hovered == false && element.IsHovered && TryGetResolvedPointerObservation(element, out _))
             _lastResolvedPointerPosition = null;
 
         bool previousStateMutation = _stateMutation;
@@ -10010,10 +9988,10 @@ internal sealed class ControlCoordinator : IDisposable
         finally { _semanticInvocation = false; }
     }
 
-    private void SetInputOwner(InputOwner owner)
+    private void SetInputOwner(InputOwner owner, DisableRevisionStamp? disableStamp = null)
     {
         if (_inputOwner == owner) return;
-        if (owner == InputOwner.None) _activeDisableRevisionStamp = null;
+        _activeDisableRevisionStamp = owner == InputOwner.None ? null : disableStamp;
         _inputOwner = owner;
         unchecked { _interactionGeneration++; }
     }
@@ -10026,7 +10004,7 @@ internal sealed class ControlCoordinator : IDisposable
         { ownerWithPointerOperation.RefreshOwnedPointerOperation(tokenWithPointerOperation, this); return; }
         if (_activeInputPressIdentity is long identity && _activeControl is { } ownedPress)
             SetActivePathGuarded(ownedPress, () => CanContinueOwnedInputPress(ownedPress, identity));
-        else if (_activeControl is not null) SetActivePath(_activeControl);
+        else if (_activeControl is { } activeControl && _hostedPointerTarget is null) SetActivePath(activeControl);
     }
 
     private LogicalBounds GetBounds(Control control)
@@ -10036,8 +10014,8 @@ internal sealed class ControlCoordinator : IDisposable
         throw new InvalidOperationException("The active control is no longer hosted.");
     }
 
-    private bool IsCurrentHostedPointerTarget() => _hostedPointerControl is { } control &&
-        control.AttachmentVersion == _hostedPointerAttachment && IsCurrent(control, _hostedPointerAttachment) &&
+    private bool IsCurrentHostedPointerTarget() => _activeControl is Control control &&
+        IsCurrent(control, _activeAttachmentVersion) &&
         IsVisibleForInput(control) && _hostedPointerTarget is { } target &&
         (!target.RequiresEnabledControl || IsEnabled(control) && _activeDisableRevisionStamp is { IsCurrent: true });
 
@@ -10046,10 +10024,18 @@ internal sealed class ControlCoordinator : IDisposable
 
     private void EnsureCurrentForHostedPointer()
     {
-        if (_updating) throw new InvalidOperationException("Hosted pointer input cannot use coordinates during a shared-layout update.");
-        if (NeedsHostedPointerRefresh()) EnsureCurrent();
-        if (NeedsHostedPointerRefresh())
+        if (!TrySettleHostedPointer(out _))
             throw new InvalidOperationException("Hosted pointer input requires settled layout and state.");
+    }
+
+    private bool TrySettleHostedPointer(out bool layoutRefreshed)
+    {
+        if (_updating) throw new InvalidOperationException("Hosted pointer input cannot use coordinates during a shared-layout update.");
+        layoutRefreshed = NeedsHostedPointerRefresh();
+        if (!layoutRefreshed) return true;
+
+        EnsureCurrent();
+        return !NeedsHostedPointerRefresh();
     }
 
     private bool NeedsHostedPointerRefresh()
@@ -10062,18 +10048,8 @@ internal sealed class ControlCoordinator : IDisposable
 
     private void CancelHostedPointerGesture()
     {
-        IControlPointerGestureTarget? target = _hostedPointerTarget;
-        if (target is null) return;
-        _hostedPointerTarget = null;
-        _hostedPointerControl = null;
-        _hostedPointerAttachment = 0;
-        _hostedPointerGeneration = unchecked(_hostedPointerGeneration + 1);
-        _activeControl = null;
-        _activeAttachmentVersion = 0;
-        if (_inputOwner == InputOwner.Mouse) SetInputOwner(InputOwner.None);
-        _inputRevision = unchecked(_inputRevision + 1);
-        Exception? failure = null;
-        try { _releaseContentPointerCapture?.Invoke(); } catch (Exception error) { failure = error; }
+        if (_hostedPointerTarget is not { } target) return;
+        if (!RetireHostedPointerGesture(target, _hostedPointerGeneration, cancelled: true, out Exception? failure)) return;
         if (_updating || _hostedPointerCallbackDepth != 0)
         {
             if (_pendingHostedPointerCancellation is null) _pendingHostedPointerCancellation = target;
@@ -10083,6 +10059,27 @@ internal sealed class ControlCoordinator : IDisposable
         try { target.RaisePointerCancelled(); }
         catch (Exception error) { failure = failure is null ? error : new AggregateException(failure, error); }
         if (failure is not null) System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(failure).Throw();
+    }
+
+    private bool RetireHostedPointerGesture(IControlPointerGestureTarget target, long gesture, bool cancelled,
+        out Exception? failure)
+    {
+        failure = null;
+        if (!IsHostedPointerGesture(target, gesture)) return false;
+
+        _hostedPointerTarget = null;
+        _hostedPointerGeneration = unchecked(_hostedPointerGeneration + 1);
+        if (ReferenceEquals(_activeControl, target))
+        {
+            _activeControl = null;
+            _activeAttachmentVersion = 0;
+            if (_inputOwner == InputOwner.Mouse) SetInputOwner(InputOwner.None);
+        }
+        if (cancelled) _inputRevision = unchecked(_inputRevision + 1);
+
+        try { _releaseContentPointerCapture?.Invoke(); }
+        catch (Exception error) { failure = error; }
+        return true;
     }
 
     private void DrainHostedPointerCancellation()

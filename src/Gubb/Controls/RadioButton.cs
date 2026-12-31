@@ -469,7 +469,6 @@ public class RadioButton : Control
     {
         Group.RevealFocusedTabTraversalTarget(root, target, attachment, ownerAdmission);
     }
-    internal override bool ContinuePointerPressAfterFocus(bool focusRequestSucceeded) => focusRequestSucceeded;
     internal override bool CanContinueInputPress(Control? proposedFocusTarget) => ReferenceEquals(proposedFocusTarget, this);
     internal override bool CanContinueInputPress(long identity, InputPressRootStamp expected, InputPressRootStamp current) =>
         HasInputPressIdentity(identity) && expected == current &&
