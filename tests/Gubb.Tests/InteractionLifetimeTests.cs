@@ -755,6 +755,123 @@ public sealed class InteractionLifetimeTests
     }
 
     [Test]
+    public void Selected_tab_reveal_stops_arrow_updates_after_previous_arrow_callback_detaches_owner()
+    {
+        using var root = new UiRoot();
+        UiElement[] pages = Enumerable.Range(0, 4).Select(_ => new UiElement()).ToArray();
+        string[] titles = ["One", "Two", "Three", "Four"];
+        var tabs = new TabView(pages.Select((page, index) => (titles[index], page)))
+        {
+            ShowCloseButtons = false
+        };
+        tabs.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        tabs.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(240));
+        tabs.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(180));
+        root.AddChild(tabs);
+        root.SetStyleSheets([TabHeaderStyle(80, 28, 0, 12, 0, 20, 28)]);
+
+        bool armed = false;
+        bool detachedOnPreviousEnable = false;
+        Button previous = tabs.PreviousHeaderButton!;
+        Button next = tabs.NextHeaderButton!;
+        using var coordinator = new ControlCoordinator(root, static () => { },
+            prepareInline: MeasureInline, measureText: MeasureText,
+            classifiedChanged: (node, kind) =>
+            {
+                if (!armed || detachedOnPreviousEnable || !ReferenceEquals(node, previous) ||
+                    kind != UiChangeKind.State || !previous.IsEnabled) return;
+                detachedOnPreviousEnable = true;
+                Assert.That(root.RemoveChild(tabs), Is.True);
+            });
+
+        coordinator.Update(new LogicalBounds(0, 0, 240, 200));
+        Assert.That(previous.IsEnabled, Is.False);
+        Assert.That(next.IsEnabled, Is.True);
+        armed = true;
+
+        tabs.SelectedIndex = tabs.PageCount - 1;
+        coordinator.Update(new LogicalBounds(0, 0, 240, 200));
+
+        // The selection scrolls after arrow reconciliation. The next input refresh sees the new offset.
+        Assert.That(coordinator.EnsureCurrentForInput(), Is.True);
+
+        Assert.That(detachedOnPreviousEnable, Is.True,
+            "Revealing the selected last header must enable the previous arrow and run the callback.");
+        Assert.That(tabs.Parent, Is.Null);
+        Assert.That(tabs.SelectedIndex, Is.EqualTo(tabs.PageCount - 1));
+        Assert.That(previous.IsEnabled, Is.True);
+        Assert.That(next.IsEnabled, Is.True,
+            "The stale post-callback write must not disable the next arrow after its owner was detached.");
+    }
+
+    [Test]
+    public void Header_overflow_reconciliation_uses_width_after_visibility_callback_reflows_tabs()
+    {
+        using var root = new UiRoot();
+        UiElement[] pages = Enumerable.Range(0, 4).Select(_ => new UiElement()).ToArray();
+        string[] titles = ["One", "Two", "Three", "Four"];
+        var tabs = new TabView(pages.Select((page, index) => (titles[index], page)))
+        {
+            ShowCloseButtons = false
+        };
+        tabs.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        tabs.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(480));
+        tabs.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(180));
+        root.AddChild(tabs);
+        root.SetStyleSheets([TabHeaderStyle(80, 28, 0, 12, 0, 20, 28)]);
+
+        Button previous = tabs.PreviousHeaderButton!;
+        Button next = tabs.NextHeaderButton!;
+        bool armed = false;
+        bool widenedAfterNextArrowAppeared = false;
+        using var coordinator = new ControlCoordinator(root, static () => { },
+            prepareInline: MeasureInline, measureText: MeasureText,
+            classifiedChanged: (node, changeKind) =>
+            {
+                if (!armed || widenedAfterNextArrowAppeared || !ReferenceEquals(node, next) ||
+                    next.LocalStyle.TryGet(LayoutProperties.Display, out _))
+                    return;
+
+                widenedAfterNextArrowAppeared = true;
+                tabs.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(340));
+            });
+
+        var viewportBounds = new LogicalBounds(0, 0, 480, 200);
+        coordinator.Update(viewportBounds);
+
+        Assert.That(next.LocalStyle.TryGet(LayoutProperties.Display, out LayoutDisplay hiddenDisplay), Is.True);
+        Assert.That(hiddenDisplay, Is.EqualTo(LayoutDisplay.None));
+        Assert.That(next.IsEnabled, Is.False);
+
+        // The 320px titles fit in 340px without arrows, but overflow the viewport once both 24px arrows return.
+        armed = true;
+        tabs.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(180));
+        coordinator.Update(viewportBounds);
+
+        Assert.That(widenedAfterNextArrowAppeared, Is.True);
+        Assert.That(next.IsEnabled, Is.False,
+            "With arrows present the viewport is narrower than the 320px title strip, but the full row still fits.");
+        Assert.That(tabs.HeaderViewport!.CommittedScrollExtentX,
+            Is.GreaterThan(tabs.HeaderViewport.CommittedScrollViewportWidth));
+
+        Assert.That(coordinator.EnsureCurrentForInput(), Is.True);
+        Assert.That(next.LocalStyle.TryGet(LayoutProperties.Display, out hiddenDisplay), Is.True);
+        Assert.That(hiddenDisplay, Is.EqualTo(LayoutDisplay.None));
+        Assert.That(tabs.HeaderViewport.CommittedScrollExtentX,
+            Is.LessThanOrEqualTo(tabs.HeaderViewport.CommittedScrollViewportWidth));
+        Assert.That(previous.IsEnabled, Is.False);
+        Assert.That(next.IsEnabled, Is.False);
+
+        coordinator.SetKeyboardFocus(true);
+        Assert.That(coordinator.SetKeyboardTarget(tabs.Headers[0]), Is.True);
+        Assert.That(coordinator.HandleFocusedKey(EditorKey.Right, repeat: false, shift: false, control: false,
+            alt: false, super: false, shortcut: false), Is.True);
+        Assert.That(tabs.SelectedIndex, Is.EqualTo(1));
+        Assert.That(previous.IsEnabled, Is.False);
+        Assert.That(next.IsEnabled, Is.False);
+    }
+
+    [Test]
     public void Failed_candidate_header_reveal_retains_committed_layout_then_recovers()
     {
         using var root = new UiRoot();
@@ -1401,7 +1518,7 @@ public sealed class InteractionLifetimeTests
                 Assert.That(destination.SelectedPage, Is.SameAs(destinationPage));
                 Assert.That(transferPage.IsDisposed, Is.False);
                 Assert.That(coordinator.TryGetDisplayPlacement(destination.Headers[0], out LogicalBounds clippedBounds, out _), Is.True);
-                LogicalBounds clippedHostViewport = coordinator.HostViewportForOwner;
+                LogicalBounds clippedHostViewport = coordinator.InputHostViewport;
                 Assert.That(clippedHostViewport.Height, Is.LessThan(height));
                 Assert.That(clippedBounds.Contains(destinationX, destinationY), Is.True);
                 Assert.That(clippedHostViewport.Contains(destinationX, destinationY), Is.False);

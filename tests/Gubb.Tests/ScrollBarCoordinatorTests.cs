@@ -182,9 +182,9 @@ public sealed class ScrollBarCoordinatorTests
         coordinator.SetKeyboardFocus(true);
 
         Assert.That(coordinator.KeyboardNavigationKeyPressed(EditorKey.Tab, false, false, false, false, false), Is.True);
-        Assert.That(coordinator.CurrentFocusedControl, Is.SameAs(before));
+        Assert.That(coordinator.FocusedControl, Is.SameAs(before));
         Assert.That(coordinator.KeyboardNavigationKeyPressed(EditorKey.Tab, false, false, false, false, false), Is.True);
-        Assert.That(coordinator.CurrentFocusedControl, Is.SameAs(bar));
+        Assert.That(coordinator.FocusedControl, Is.SameAs(bar));
 
         linkedViewport.ScrollTo(double.MaxValue);
         coordinator.Update(hostBounds);
@@ -194,7 +194,7 @@ public sealed class ScrollBarCoordinatorTests
         wrapper.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.None);
         coordinator.Update(hostBounds);
         Assert.That(bar.Offset, Is.EqualTo(retainedOffset), "Hiding the linked viewport must retain its committed offset.");
-        Assert.That(coordinator.CurrentFocusedControl, Is.Null,
+        Assert.That(coordinator.FocusedControl, Is.Null,
             "The visible external bar must lose focus when its linked viewport is absent.");
         Assert.That(coordinator.SetKeyboardTarget(bar), Is.False,
             "Explicit focus must reject a bar whose linked viewport is hidden.");
@@ -210,7 +210,7 @@ public sealed class ScrollBarCoordinatorTests
         linkedViewport.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(240));
         coordinator.Update(hostBounds);
         Assert.That(bar.HasScrollableRange, Is.False);
-        Assert.That(coordinator.CurrentFocusedControl, Is.Null,
+        Assert.That(coordinator.FocusedControl, Is.Null,
             "A resize that removes overflow must retire scrollbar focus.");
         Assert.That(coordinator.SetKeyboardTarget(bar), Is.False,
             "Explicit focus must reject the bar when the linked content fits.");

@@ -1952,7 +1952,7 @@ public sealed class GeneratedHtmlBindingSetupTests
             Assert.That(window.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
             TextBox editor = grid.GetFocusCellEditor(0, 0)
                 ?? throw new AssertionException("The hosted grid must mount its actual cell editor.");
-            Assert.That(window.Coordinator.FocusedControlForOwner, Is.SameAs(editor));
+            Assert.That(window.Coordinator.FocusedControl, Is.SameAs(editor));
             editor.Text = "bad";
             var edits = (IUiEditBinding)attachment;
             Assert.That(edits.HasPendingEdits, Is.True);
@@ -1966,7 +1966,7 @@ public sealed class GeneratedHtmlBindingSetupTests
             Assert.That(InvokeBool(replaceOther, attachment, otherCatalog), Is.True,
                 "An unrelated group remains replaceable while the grid editor is dirty.");
             Assert.That(grid.HasPendingEdit, Is.True);
-            Assert.That(window.Coordinator.FocusedControlForOwner, Is.SameAs(editor));
+            Assert.That(window.Coordinator.FocusedControl, Is.SameAs(editor));
 
             object replacementCatalog = Activator.CreateInstance(originalCatalog.GetType(), "new")!;
             MethodInfo replaceCatalog = attachment.GetType().GetMethod("TryReplacePartial_Catalog",
@@ -1995,7 +1995,7 @@ public sealed class GeneratedHtmlBindingSetupTests
             Assert.That(window.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
             TextBox rootEditor = grid.GetFocusCellEditor(0, 0)
                 ?? throw new AssertionException("The hosted grid must mount its second actual cell editor.");
-            Assert.That(window.Coordinator.FocusedControlForOwner, Is.SameAs(rootEditor));
+            Assert.That(window.Coordinator.FocusedControl, Is.SameAs(rootEditor));
             rootEditor.Text = "bad";
             Assert.That(grid.TryCommitEdit(), Is.False);
             MethodInfo replaceRoot = attachment.GetType().GetMethod("TryReplaceModel",
@@ -2005,7 +2005,7 @@ public sealed class GeneratedHtmlBindingSetupTests
             Assert.That(grid.HasPendingEdit, Is.True);
             Assert.That(grid.GetFocusCellEditor(0, 0), Is.SameAs(rootEditor));
             Assert.That(rootEditor.Text, Is.EqualTo("bad"));
-            Assert.That(window.Coordinator.FocusedControlForOwner, Is.SameAs(rootEditor));
+            Assert.That(window.Coordinator.FocusedControl, Is.SameAs(rootEditor));
             AddRow(activeCatalog, "committed-row-2", "root still connected");
             Assert.That(grid.RowCount, Is.EqualTo(2), "The root binding continues after replacement is refused.");
 

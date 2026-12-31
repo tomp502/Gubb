@@ -943,13 +943,13 @@ public partial class ListView : UiElement
     {
         if (focusedPart is not ListViewRow row || !TryGetRow(row, out _, out _, out bool header) || header) return false;
         if ((key == EditorKey.SelectAll || key is EditorKey.Up or EditorKey.Down or EditorKey.Home or EditorKey.End or EditorKey.Left or EditorKey.Right) &&
-            !root.IsCollectionNavigationEntryAvailableForOwner(row)) return false;
+            !root.IsFocusedWithoutInputOwner(row)) return false;
         if (key == EditorKey.SelectAll)
         {
             if (!control || alt || super || CaptureKeyboardState(row) is not { } selectAllState || !SupportsSelectAll(selectAllState))
                 return false;
             ControlCoordinator.FocusedKeyStamp selectAllStamp = root.CaptureFocusedKeyStampForOwner(row, captureDisable: true);
-            root.EnsureCurrentForOwner();
+            root.EnsureCurrent();
             if (!root.IsFocusedKeyStampCurrentForOwner(selectAllStamp) || !IsCurrentKeyboardState(selectAllState)) return true;
             SelectAll(selectAllState);
             return true;
@@ -965,7 +965,7 @@ public partial class ListView : UiElement
             if (!root.IsInputListViewOwnerEligible(this)) return true;
 
             HorizontalScrollBar.KeyPressed(key == EditorKey.Left ? RangeControlKey.Left : RangeControlKey.Right);
-            root.MarkCollectionOwnerChanged();
+            root.NotifyInputOwnerChanged();
             return true;
         }
         if (key is not (EditorKey.Up or EditorKey.Down or EditorKey.Home or EditorKey.End)) return false;
@@ -973,7 +973,7 @@ public partial class ListView : UiElement
         if (row.Item is not { } item) return true;
         ListViewRowGestureAdmission gesture = CaptureRowGesture(row, item);
         ControlCoordinator.FocusedKeyStamp stamp = root.CaptureFocusedKeyStampForOwner(row, captureDisable: true);
-        root.EnsureCurrentForOwner();
+        root.EnsureCurrent();
         if (!root.IsFocusedKeyStampCurrentForOwner(stamp) || !root.IsInputListViewOwnerEligible(this) ||
             !IsCurrentRowGesture(gesture)) return true;
         Navigate(key, shift, control);
@@ -982,12 +982,12 @@ public partial class ListView : UiElement
     internal override bool HandleCollectionPageNavigation(ControlCoordinator root, Control focused, bool forward,
         bool shift, bool control)
     {
-        if (!root.IsCollectionNavigationEntryAvailableForOwner(focused) || !root.IsInputListViewOwnerEligible(this) ||
+        if (!root.IsFocusedWithoutInputOwner(focused) || !root.IsInputListViewOwnerEligible(this) ||
             focused is not ListViewRow row || CaptureKeyboardState(row) is not { } state || state.Header || state.Item is null ||
             state.SelectionMode != ListViewSelectionMode.Extended && (shift || control)) return false;
         ControlCoordinator.CollectionPageNavigationStamp stamp =
             root.CaptureCollectionPageNavigationStampForOwner(this, row);
-        root.EnsureCurrentForOwner();
+        root.EnsureCurrent();
         if (!IsCurrentKeyboardState(state) || !root.IsInputListViewOwnerEligible(this) ||
             !root.TryReserveCollectionPageNavigationForOwner(stamp, this, row, out BlockLayoutResult? layout)) return true;
         PageNavigate(forward, layout, shift, control);

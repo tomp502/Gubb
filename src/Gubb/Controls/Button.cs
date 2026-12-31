@@ -144,7 +144,7 @@ public class Button : Control
         ControlCoordinator.DisableRevisionStamp? disableStamp,
         ControlCoordinator.MenuInputState activeState)
     {
-        ControlCoordinator.InputOwner inputOwner = (ControlCoordinator.InputOwner)activeState.InputOwnerValue;
+        ControlCoordinator.InputOwner inputOwner = activeState.InputOwner;
         if (disableStamp is not { IsCurrent: true } ||
             !coordinator.RegisterCompositeButtonPress(this, inputOwner)) return false;
 
@@ -356,8 +356,8 @@ public class Button : Control
             origin.FocusRevision == originFocusRevision && origin.InputRevision == originInputRevision &&
             origin.InteractionGeneration == originInteractionGeneration && origin.KeyboardFocused &&
             ReferenceEquals(origin.Focus, this) && origin.FocusAttachment == AttachmentVersion &&
-            origin.InputOwnerValue == (int)ControlCoordinator.InputOwner.None && origin.ActiveControl is null &&
-            capture.InputOwnerValue == (int)ControlCoordinator.InputOwner.Space &&
+            origin.InputOwner == ControlCoordinator.InputOwner.None && origin.ActiveControl is null &&
+            capture.InputOwner == ControlCoordinator.InputOwner.Space &&
             ReferenceEquals(capture.ActiveControl, this) && capture.ActiveAttachment == AttachmentVersion;
     }
 
@@ -586,7 +586,7 @@ public class Button : Control
             if (!root.IsInputPressReleaseStateCurrent(this, identity, releaseState, releaseState.RootStamp) ||
                 !owner.IsOwnedButtonPressCurrent(this, identity, receipt))
             {
-                root.CancelInputForOwner(reconciliation: true);
+                root.CancelInput(reconciliation: true);
                 return true;
             }
 
@@ -597,7 +597,7 @@ public class Button : Control
             if (!root.IsInputPressReleaseStateCurrent(this, identity, releaseState, completionRootStamp) ||
                 !owner.IsOwnedButtonPressCurrent(this, identity, receipt))
             {
-                root.CancelInputForOwner(reconciliation: true);
+                root.CancelInput(reconciliation: true);
                 return true;
             }
 
@@ -643,24 +643,20 @@ public class Button : Control
             bool releasedBeforePath = false;
             if (RetiredPressCurrent() && OriginalOwnerCurrent())
                 releasedBeforePath = owner.ReleaseOwnedButtonBeforePathCleanup(this, identity, receipt, root, retirement);
-            if (!root.IsDisposedForOwner)
-            {
-                try { root.EnsureCurrentForOwner(); }
-                catch (ObjectDisposedException) when (root.IsDisposedForOwner) { }
-            }
+            root.EnsureCurrentForInput();
 
             bool ReleaseHitCurrent() => releaseHit && x is double releaseX && y is double releaseY &&
                 root.IsCurrentKeyboardTargetForOwner(this, retirement.TargetAttachment) &&
-                root.IsPlacementHitForOwner(this, releaseX, releaseY);
+                root.IsPlacementHit(this, releaseX, releaseY);
             bool SpaceFocusCurrent() => spaceEligible && releaseState.Owner == ControlCoordinator.InputOwner.Space &&
                 root.IsCurrentKeyboardTargetForOwner(this, retirement.TargetAttachment) &&
-                (root.OwnsRootForOwner ? ReferenceEquals(root.SpaceTargetForOwner, this) :
-                    root.IsKeyboardFocusedForOwner && ReferenceEquals(root.FocusedControlForOwner, this));
+                (root.OwnsRoot ? ReferenceEquals(root.SpaceTargetForOwner, this) :
+                    root.HasKeyboardFocus && ReferenceEquals(root.FocusedControl, this));
             bool ActivationEligible() => RetiredPressCurrent() && OriginalOwnerCurrent() &&
                 releaseState.DisableStamp is { IsCurrent: true } &&
                 (releaseState.Owner == ControlCoordinator.InputOwner.Mouse
                     ? ReleaseHitCurrent() && CanActivateInputPress(identity,
-                        root.IsKeyboardFocusedForOwner && ReferenceEquals(root.FocusedControlForOwner, this))
+                        root.HasKeyboardFocus && ReferenceEquals(root.FocusedControl, this))
                     : SpaceFocusCurrent()) && IsCollectionActivationAllowed;
             bool activate = ActivationEligible();
             bool pathCurrent = !root.IsDisposedForOwner && root.SetActivePathGuarded(null, RetiredPressCurrent);
@@ -670,12 +666,12 @@ public class Button : Control
             bool QueuePreparedRequest()
             {
                 if (preparedRequest is null || !activate || !ActivationCurrent() ||
-                    !ReferenceEquals(root.FocusedControlForOwner, preparedRequest.FocusTarget) ||
-                    root.KeyboardFocusRevisionForOwner != preparedRequest.FocusRevision) return false;
+                    !ReferenceEquals(root.FocusedControl, preparedRequest.FocusTarget) ||
+                    root.KeyboardFocusRevision != preparedRequest.FocusRevision) return false;
                 bool requestCurrent = root.IsPopupRequestCurrent(preparedRequest);
                 if (!ActivationCurrent() ||
-                    !ReferenceEquals(root.FocusedControlForOwner, preparedRequest.FocusTarget) ||
-                    root.KeyboardFocusRevisionForOwner != preparedRequest.FocusRevision || !requestCurrent) return false;
+                    !ReferenceEquals(root.FocusedControl, preparedRequest.FocusTarget) ||
+                    root.KeyboardFocusRevision != preparedRequest.FocusRevision || !requestCurrent) return false;
                 root.QueueValidatedPopupRequest(preparedRequest, ref requestOwnershipTransferred);
                 return requestOwnershipTransferred;
             }

@@ -262,14 +262,14 @@ public sealed class FocusRequestAndRevealCoverageTests
         Assert.That(ControlEnabledState.IsEnabled(primary), Is.False);
         Assert.That(ControlEnabledState.IsEnabled(arrow), Is.False);
         Assert.That(coordinator.TryRequestFocus(split, static () => true), Is.False);
-        Control? focusBeforeDisabledPress = coordinator.CurrentFocusedControl;
+        Control? focusBeforeDisabledPress = coordinator.FocusedControl;
 
         double clickX = primaryBounds.BorderBox.X + primaryBounds.BorderBox.Width / 2;
         double clickY = primaryBounds.BorderBox.Y + primaryBounds.BorderBox.Height / 2;
         Assert.That(coordinator.PointerPressed(clickX, clickY), Is.True,
             "The coordinator consumes the press even though the disabled primary cannot start an action.");
         coordinator.PointerReleased(clickX, clickY);
-        Assert.That(coordinator.CurrentFocusedControl, Is.SameAs(focusBeforeDisabledPress));
+        Assert.That(coordinator.FocusedControl, Is.SameAs(focusBeforeDisabledPress));
         Assert.That(primary.IsPressed, Is.False);
         Assert.That(clicks, Is.Zero);
 

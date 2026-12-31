@@ -209,7 +209,7 @@ public static partial class GubbTestHost
         (LogicalBounds viewport, bool hasHostViewport, _, double pointerX, double pointerY) = coordinator.TestingPointerRouteState;
         bool active = coordinator.TryGetActivePhysicalPointerOperation(split, split.Divider, out object? token);
         return split.TryGetTestingObservation(layout, hasHostViewport ? viewport : null, active ? split : null, token,
-            (ControlCoordinator.InputOwner)coordinator.CurrentInputOwner, pointerX, pointerY,
+            coordinator.CurrentInputOwner, pointerX, pointerY,
             coordinator, out observation);
     }
 

@@ -3156,8 +3156,8 @@ public sealed partial class UiWindow : IDisposable
         }
         if (scaleChanged && _renderSession?.TextGeometryDependsOnScale == true)
         {
-            _coordinator?.InvalidateScaleDependentTextGeometry();
-            _statusBarCoordinator?.InvalidateScaleDependentTextGeometry();
+            _coordinator?.InvalidateTextGeometry();
+            _statusBarCoordinator?.InvalidateTextGeometry();
         }
         if (geometryChanged) _native?.NotifyAccessibilityChanged();
         _native?.ApplyFrameWindowRegion(geometry);
@@ -3559,7 +3559,7 @@ public sealed partial class UiWindow : IDisposable
         try
         {
             ControlCoordinator coordinator = _coordinator;
-            Control? focusedAtInputStart = coordinator.FocusedControlForOwner as Control;
+            Control? focusedAtInputStart = coordinator.FocusedControl;
             long focusRevisionAtInputStart = coordinator.KeyboardFocusRevision;
             action(coordinator);
             CancelMiddleClickGestureIfBlocked();

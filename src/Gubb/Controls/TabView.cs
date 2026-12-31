@@ -42,7 +42,7 @@ public partial class TabView : UiElement
 
     internal enum HeaderRevealIntent { RevealOnly, RevealThenFocus }
     internal sealed record HeaderSelectionRepairReceipt(HeaderSelectionRequest Request,
-        long InputRevision, int InputOwner, long InteractionGeneration, long FocusRevision,
+        long InputRevision, ControlCoordinator.InputOwner InputOwner, long InteractionGeneration, long FocusRevision,
         Control? FocusedControl, long FocusedAttachment, bool KeyboardFocused,
         bool TransitionInProgress, bool Complete);
     internal sealed class HeaderStripCapture
@@ -99,12 +99,12 @@ public partial class TabView : UiElement
     internal sealed record PageRemovalFocusReceipt(long Identity, bool TransitionInProgress, TabView Owner, UiRoot Root, long OwnerAttachment,
         long RootAttachment, long SelectionRevision, long StructureRevision, UiElement Page, long PageAttachment, Button Header,
         long HeaderAttachment, Button CloseButton, long CloseButtonAttachment, Control PriorFocus, long PriorFocusAttachment, long FocusRevision,
-        long InputRevision, int InputOwner, long InteractionGeneration);
+        long InputRevision, ControlCoordinator.InputOwner InputOwner, long InteractionGeneration);
     internal sealed record HeaderSelectionRequest(long Identity, TabView Owner, Button Header, int Index,
         long SelectionRevision, long OwnerAttachment, long HeaderAttachment, ControlCoordinator Coordinator, UiRoot Root, long RootAttachment,
         TypeAheadAncestorStamp[] Ancestry,
         Control? PriorFocus, long PriorFocusAttachment, long KeyboardFocusRevision, bool KeyboardFocused,
-        long InputRevision, int InputOwner, long InteractionGeneration, HeaderRevealIntent Intent, bool Ready);
+        long InputRevision, ControlCoordinator.InputOwner InputOwner, long InteractionGeneration, HeaderRevealIntent Intent, bool Ready);
     private TabHeaderRow? _headers;
     private UiElement? _headerStrip;
     private UiElement? _headerViewport;
@@ -207,7 +207,7 @@ public partial class TabView : UiElement
     {
         if (receipt is not HeaderGesture gesture || !ReferenceEquals(_headerGesture, gesture) ||
             gesture.IsCloseButton || _selectionCoordinator is not { } root ||
-            root.InputOwnerForOwner != (int)ControlCoordinator.InputOwner.Mouse ||
+            root.CurrentInputOwner != ControlCoordinator.InputOwner.Mouse ||
             !root.IsCurrentOwnedControlInput(this, gesture, button, gesture.HeaderAttachment) ||
             _reorderPress is not null || gesture.PressX is not double pressX || gesture.PressY is not double pressY ||
             !TryCreateReorderPress(root, button, pressX, pressY,
@@ -221,7 +221,7 @@ public partial class TabView : UiElement
             !ReferenceEquals(gesture.Header, button)) return false;
         if (!ReferenceEquals(_headerGesture, gesture) || !IsCurrentHeaderGesture(gesture)) return true;
         if (_reorderPress is not { } press || !ReferenceEquals(press.Header, button)) return false;
-        root.EnsureCurrentForOwner();
+        root.EnsureCurrent();
         return root.IsCurrentOwnedControlInput(this, gesture, button, gesture.HeaderAttachment) &&
             HandleReorderPointerMoved(root, press, x, y);
     }
@@ -243,7 +243,7 @@ public partial class TabView : UiElement
             !ReferenceEquals(gesture.Header, button)) return false;
         if (!ReferenceEquals(_headerGesture, gesture)) return true;
         if (!IsOwnedButtonPressCurrent(button, identity, gesture)) return true;
-        if (root.InputOwnerForOwner == (int)ControlCoordinator.InputOwner.Mouse)
+        if (root.CurrentInputOwner == ControlCoordinator.InputOwner.Mouse)
         {
             if (x is not double releaseX || y is not double releaseY) return true;
             if (!root.PrepareOwnedInputPressRelease(button, identity, releaseX, releaseY) ||
@@ -254,10 +254,9 @@ public partial class TabView : UiElement
                 CompleteHeaderGestureRelease(root, gesture, activate: true, ControlCoordinator.InputOwner.Mouse,
                     releaseX, releaseY, root.ActiveInputDisableStampForOwner);
         }
-        else if (root.InputOwnerForOwner == (int)ControlCoordinator.InputOwner.Space)
+        else if (root.CurrentInputOwner == ControlCoordinator.InputOwner.Space)
         {
-            try { root.EnsureCurrentForOwner(); }
-            catch (ObjectDisposedException) when (root.IsDisposedForOwner) { return true; }
+            if (!root.EnsureCurrentForInput()) return true;
             if (!IsOwnedButtonPressCurrent(button, identity, gesture)) return true;
             CompleteHeaderGestureRelease(root, gesture, activate: true, ControlCoordinator.InputOwner.Space,
                 null, null, root.ActiveInputDisableStampForOwner);
@@ -1270,14 +1269,15 @@ public partial class TabView : UiElement
     internal bool HandleHeaderArrowKey(ControlCoordinator root, Button header, bool right, bool isRepeat,
         bool shift, bool control, bool alt, bool super)
     {
-        root.VerifyOwnerThreadForOwner();
-        if (shift || control || alt || super || !root.IsKeyboardFocusedForOwner || !root.InputOwnerIsNone ||
-            !ReferenceEquals(root.FocusedControlForOwner, header) || !root.IsCurrentFocusTargetForOwner(header) ||
+        root.VerifyOwnerThread();
+        if (shift || control || alt || super || !root.HasKeyboardFocus ||
+            root.CurrentInputOwner != ControlCoordinator.InputOwner.None ||
+            !ReferenceEquals(root.FocusedControl, header) || !root.IsCurrentFocusTargetForOwner(header) ||
             !TryGetHeaderIndex(header, out int current)) return false;
         long ownerAttachment = AttachmentVersion, headerAttachment = header.AttachmentVersion;
         long structureRevision = StructureRevision, selectionRevision = SelectionRevision;
         ControlCoordinator.FocusedKeyStamp stamp = root.CaptureFocusedKeyStampForOwner(header, captureDisable: false);
-        root.EnsureCurrentForOwner();
+        root.EnsureCurrent();
         if (IsDisposed || AttachmentVersion != ownerAttachment || StructureRevision != structureRevision ||
             SelectionRevision != selectionRevision || header.IsDisposed || header.AttachmentVersion != headerAttachment ||
             !root.IsFocusedKeyStampCurrentForOwner(stamp, requireFocusTarget: true) ||
@@ -1292,7 +1292,7 @@ public partial class TabView : UiElement
         long selectionRequestIdentity = SelectFromKeyboard(next);
         if (IsDisposed || AttachmentVersion != ownerAttachment || header.AttachmentVersion != headerAttachment ||
             !root.IsTabViewInRoot(this) || !IsHeaderSelectionRequestCurrent(selectionRequestIdentity) || SelectedIndex != next) return true;
-        root.EnsureCurrentForOwner();
+        root.EnsureCurrent();
         return true;
     }
 
@@ -1322,14 +1322,14 @@ public partial class TabView : UiElement
         if (!Current())
         {
             if (coordinator.IsCurrentOwnedControlInput(this, gesture, gesture.Header, gesture.HeaderAttachment))
-                coordinator.CancelInputForOwner(reconciliation: true);
+                coordinator.CancelInput(reconciliation: true);
             return;
         }
         if (pressed && _reorderPress is { Dragged: true } reorder && ReferenceEquals(reorder.Header, gesture.Header)) return;
         if (pressed) gesture.Header.Press();
         else gesture.Header.Release(activate: false);
         if (!Current() && coordinator.IsCurrentOwnedControlInput(this, gesture, gesture.Header, gesture.HeaderAttachment))
-            coordinator.CancelInputForOwner(reconciliation: true);
+            coordinator.CancelInput(reconciliation: true);
     }
 
     internal void CompleteHeaderGestureRelease(ControlCoordinator coordinator, HeaderGesture? gesture, bool activate,
@@ -1340,7 +1340,7 @@ public partial class TabView : UiElement
         void CancelOriginalIfCurrent()
         {
             if (coordinator.IsCurrentOwnedControlInput(this, gesture, gesture.Header, gesture.HeaderAttachment))
-                coordinator.CancelInputForOwner(reconciliation: true);
+                coordinator.CancelInput(reconciliation: true);
         }
         if (!ReferenceEquals(gesture.Owner, this) || !IsCurrentHeaderGesture(gesture) ||
             !coordinator.IsCurrentOwnedControlInput(this, gesture, gesture.Header, gesture.HeaderAttachment))
@@ -1397,8 +1397,8 @@ public partial class TabView : UiElement
             coordinator.IsPointerOperationOwnerEligible(this, header) && header.IsCollectionPartActivatable &&
             (releaseOwner == ControlCoordinator.InputOwner.Mouse
                 ? releaseX is double x && releaseY is double y && coordinator.IsPlacementHit(header, x, y)
-                : releaseOwner == ControlCoordinator.InputOwner.Space && coordinator.IsKeyboardFocusedForOwner &&
-                    ReferenceEquals(coordinator.FocusedControlForOwner, header) && coordinator.IsCurrentFocusTargetForOwner(header));
+                : releaseOwner == ControlCoordinator.InputOwner.Space && coordinator.HasKeyboardFocus &&
+                    ReferenceEquals(coordinator.FocusedControl, header) && coordinator.IsCurrentFocusTargetForOwner(header));
         header.Release(ActivationCurrent(), ActivationCurrent);
         if (!CleanupCurrent()) return;
     }
@@ -1459,22 +1459,23 @@ public partial class TabView : UiElement
         LogicalBounds bounds, LogicalBounds drawingBounds, LogicalBounds clip, bool hasHostViewport,
         LogicalBounds hostViewport, ControlCoordinator root)
     {
-        if (target is not Button button || !OwnsHeaderStripButton(button) || !root.HasNoInputOwner ||
+        if (target is not Button button || !OwnsHeaderStripButton(button) ||
+            root.CurrentInputOwner != ControlCoordinator.InputOwner.None ||
             !root.IsPointerOperationOwnerEligible(this, button, checkDetachingSubtree: false) ||
             !root.TryCapturePointerOwnerGeometry(button, null, out ControlCoordinator.PointerOwnerGeometry geometry) ||
             geometry.Bounds != bounds || geometry.DrawingBounds != drawingBounds || geometry.Clip != clip ||
             HeaderViewport is not { } viewport || !root.TryGetPointerOperationLayout(this, button, null, out BlockLayoutResult layout) ||
             !TryGetHeaderStripScrollWidth(button, layout, out bool forward, out double width)) return null;
-        Control? priorFocus = root.FocusedControlForOwner;
+        Control? priorFocus = root.FocusedControl;
         TypeAheadAncestorStamp[] ancestry = root.CaptureInputFocusAncestry(button);
-        long inputRevision = root.InputRevisionForOwner, focusRevision = root.KeyboardFocusRevisionForOwner;
-        long interaction = root.InteractionGenerationForOwner;
+        long inputRevision = root.InputRevision, focusRevision = root.KeyboardFocusRevision;
+        long interaction = root.InteractionGeneration;
         if (!root.IsCurrentTabViewHeaderAncestry(ancestry))
             return null;
         return new HeaderStripAdmission(this, button, viewport, ancestry, AttachmentVersion,
             button.AttachmentVersion, viewport.AttachmentVersion, SelectedIndex, SelectionRevision,
             SelectionRequestIdentity, forward, width, geometry, priorFocus, priorFocus?.AttachmentVersion ?? 0,
-            focusRevision, root.IsKeyboardFocusedForOwner, inputRevision, interaction);
+            focusRevision, root.HasKeyboardFocus, inputRevision, interaction);
     }
 
     internal override Control? GetOwnedPointerOperationDisableTarget(Control target, object admission) =>
@@ -1488,16 +1489,16 @@ public partial class TabView : UiElement
     private bool IsCurrentHeaderStripAdmission(HeaderStripAdmission admission, ControlCoordinator root, Control target)
     {
         if (!ReferenceEquals(admission.Owner, this) || !IsCurrentHeaderStripAdmission(admission) ||
-            !ReferenceEquals(target, admission.Button) || !root.HasNoInputOwner ||
+            !ReferenceEquals(target, admission.Button) || root.CurrentInputOwner != ControlCoordinator.InputOwner.None ||
             !root.IsPointerOperationOwnerEligible(this, admission.Button, checkDetachingSubtree: false) ||
             !root.IsCurrentTabViewHeaderAncestry(admission.Ancestry) ||
-            !ReferenceEquals(root.FocusedControlForOwner, admission.PriorFocus) ||
+            !ReferenceEquals(root.FocusedControl, admission.PriorFocus) ||
             admission.PriorFocus is { } priorFocus && (priorFocus.IsDisposed ||
                 priorFocus.AttachmentVersion != admission.PriorFocusAttachment) ||
-            root.KeyboardFocusRevisionForOwner != admission.FocusRevision ||
-            root.IsKeyboardFocusedForOwner != admission.KeyboardFocused ||
-            root.InputRevisionForOwner != admission.InputRevision ||
-            root.InteractionGenerationForOwner != admission.InteractionGeneration) return false;
+            root.KeyboardFocusRevision != admission.FocusRevision ||
+            root.HasKeyboardFocus != admission.KeyboardFocused ||
+            root.InputRevision != admission.InputRevision ||
+            root.InteractionGeneration != admission.InteractionGeneration) return false;
         return true;
     }
 
@@ -1585,8 +1586,7 @@ public partial class TabView : UiElement
             operation.PhysicalCapture, out ControlCoordinator.PhysicalPointerCaptureState nextCapture)) return false;
         operation.PhysicalCapture = nextCapture;
         operation.InputRevision = nextCapture.InputRevision;
-        try { root.EnsureCurrentForOwner(); }
-        catch (ObjectDisposedException) when (root.IsDisposedForOwner) { return false; }
+        if (!root.EnsureCurrentForInput()) return false;
         if (!IsOwnedPointerOperationCurrent(operation, root) ||
             !TryGetHeaderStripScrollWidth(root, operation.Button, null, out bool forward, out double width) ||
             forward != operation.Forward || width != operation.ViewportWidth) return false;
@@ -1633,8 +1633,11 @@ public partial class TabView : UiElement
         operation.Button.Release(activate: false);
         if (!IsOwnedPointerOperationCurrent(operation, root, requireCurrentGeometry: false) ||
             SelectionRequestIdentity != operation.ExpectedSelectionRequestIdentity) { CancelIfStillOwned(); return true; }
-        try { root.EnsureCurrentForOwner(); }
-        catch (ObjectDisposedException) when (root.IsDisposedForOwner) { CancelIfStillOwned(); return true; }
+        if (!root.EnsureCurrentForInput())
+        {
+            CancelIfStillOwned();
+            return true;
+        }
         if (!IsOwnedPointerOperationCurrent(operation, root) ||
             SelectionRequestIdentity != operation.ExpectedSelectionRequestIdentity ||
             !TryGetHeaderStripScrollWidth(root, operation.Button, null, out bool forward, out double width) ||
@@ -1652,8 +1655,7 @@ public partial class TabView : UiElement
         if (!root.PublishOwnedPointerOperationRetiredState(this, operation, operation.Button,
             operation.PhysicalCapture, retiredState) || !RetiredCurrent()) return true;
         if (!root.SetActivePathGuarded(null, RetiredCurrent)) return true;
-        try { root.EnsureCurrentForOwner(); }
-        catch (ObjectDisposedException) when (root.IsDisposedForOwner) { return true; }
+        if (!root.EnsureCurrentForInput()) return true;
         if (!activate || !RetiredCurrent() || !root.IsCurrentTabViewHeaderAncestry(operation.Ancestry) ||
             !IsHeaderStripButtonInputEligible(root, operation.Button) ||
             !TryGetHeaderStripScrollWidth(root, operation.Button, null, out forward, out width) ||
@@ -1803,17 +1805,17 @@ public partial class TabView : UiElement
 
     internal bool ReconcileHiddenPageFocus(ControlCoordinator root, bool cancellationAlreadyCompleted = false)
     {
-        Control? focusedBeforeCancellation = root.FocusedControlForOwner;
+        Control? focusedBeforeCancellation = root.FocusedControl;
         if (focusedBeforeCancellation is null || !OwnsHiddenPageNode(focusedBeforeCancellation)) return true;
 
         long ownerAttachmentVersion = AttachmentVersion;
         long focusedAttachmentVersion = focusedBeforeCancellation.AttachmentVersion;
         bool cancelled = cancellationAlreadyCompleted ||
-            CancelInputDuringHeaderSelectionRepair(() => root.CancelInputForOwner(reconciliation: true));
+            CancelInputDuringHeaderSelectionRepair(() => root.CancelInput(reconciliation: true));
         if (!cancelled || root.IsDisposedForOwner) return false;
         if (IsDisposed || AttachmentVersion != ownerAttachmentVersion || !root.IsTabViewInRoot(this) ||
             focusedBeforeCancellation.IsDisposed || focusedBeforeCancellation.AttachmentVersion != focusedAttachmentVersion) return false;
-        if (!ReferenceEquals(root.FocusedControlForOwner, focusedBeforeCancellation) ||
+        if (!ReferenceEquals(root.FocusedControl, focusedBeforeCancellation) ||
             !OwnsHiddenPageNode(focusedBeforeCancellation)) return false;
 
         if (!TryGetHiddenPageFocusFallback(focusedBeforeCancellation,
@@ -1842,7 +1844,7 @@ public partial class TabView : UiElement
                         !TabView.IsNodeInHiddenPage(root, selectedHeader),
                     ControlCoordinator.NumericFocusDisposition.Preserve);
             if (root.IsDisposedForOwner) return false;
-            if (ReferenceEquals(root.FocusedControlForOwner, selectedHeader) &&
+            if (ReferenceEquals(root.FocusedControl, selectedHeader) &&
                 (selectedHeader.IsDisposed || selectedHeader.AttachmentVersion != headerAttachmentVersion ||
                  !selectedHeader.IsAttached || !root.IsTabViewInRoot(this) ||
                  !TryGetOwnedHeaderIndex(selectedHeader, out TabView focusedOwner, out int focusedIndex) ||
@@ -1869,12 +1871,12 @@ public partial class TabView : UiElement
         capture.ViewportAttachment == capture.Viewport.AttachmentVersion && OwnsHeaderStripButton(capture.Button) &&
         TryGetHeaderViewport(capture.Viewport, out _) && SelectedIndex == capture.SelectedIndex &&
         SelectionRevision == capture.SelectionRevision && SelectionRequestIdentity == capture.ExpectedSelectionRequestIdentity &&
-        ReferenceEquals(root.FocusedControlForOwner, capture.PriorFocus) &&
+        ReferenceEquals(root.FocusedControl, capture.PriorFocus) &&
         (capture.PriorFocus is null || !capture.PriorFocus.IsDisposed &&
             capture.PriorFocus.AttachmentVersion == capture.PriorFocusAttachment) &&
-        root.KeyboardFocusRevisionForOwner == capture.FocusRevision &&
-        root.InteractionGenerationForOwner == capture.InteractionGeneration &&
-        (!currentInputRevision || root.InputRevisionForOwner == capture.InputRevision) &&
+        root.KeyboardFocusRevision == capture.FocusRevision &&
+        root.InteractionGeneration == capture.InteractionGeneration &&
+        (!currentInputRevision || root.InputRevision == capture.InputRevision) &&
         root.IsCurrentTabViewHeaderAncestry(capture.Ancestry) &&
         root.IsCurrentPhysicalPointerCapture(this, capture, capture.Button, capture.PhysicalCapture);
 
@@ -2001,13 +2003,13 @@ public partial class TabView : UiElement
         long sourceAttachment, ControlCoordinator.MenuInputState passAuthority, bool afterLayout,
         bool inputCancellationCompleted)
     {
-        if (IsDisposed || source.IsDisposed || !ReferenceEquals(root.FocusedControlForOwner, source) ||
+        if (IsDisposed || source.IsDisposed || !ReferenceEquals(root.FocusedControl, source) ||
             root.FocusedAttachmentVersion != sourceAttachment || !root.IsFocusContinuationCurrent(passAuthority))
             return FocusReconciliationResult.Superseded;
         if (source.IsDisposed || !OwnsHiddenPageNode(source)) return FocusReconciliationResult.Continue;
         if (!ReconcileHiddenPageFocus(root, inputCancellationCompleted)) return FocusReconciliationResult.Superseded;
         if (root.IsDisposedForOwner) return FocusReconciliationResult.Superseded;
-        if (ReferenceEquals(root.FocusedControlForOwner, source) && source.AttachmentVersion == sourceAttachment &&
+        if (ReferenceEquals(root.FocusedControl, source) && source.AttachmentVersion == sourceAttachment &&
             _headerSelectionRepairReceipt is { } repair && IsCurrentHeaderSelectionRepairBaseline(repair))
             return FocusReconciliationResult.PreserveExactFocus;
         return FocusReconciliationResult.Continue;
@@ -2016,13 +2018,13 @@ public partial class TabView : UiElement
     internal override FocusInputCancellationResult CancelInputForOrdinaryFocusIntent(ControlCoordinator root,
         Control source, long sourceAttachment, Action cancelInput)
     {
-        if (IsDisposed || !ReferenceEquals(root.FocusedControlForOwner, source) ||
+        if (IsDisposed || !ReferenceEquals(root.FocusedControl, source) ||
             root.FocusedAttachmentVersion != sourceAttachment || !OwnsHiddenPageNode(source))
             return FocusInputCancellationResult.NotApplicable;
         bool invoked = false;
         bool completed = CancelInputDuringHeaderSelectionRepair(() => { invoked = true; cancelInput(); });
         return invoked && completed && !root.IsDisposedForOwner &&
-            ReferenceEquals(root.FocusedControlForOwner, source) && root.FocusedAttachmentVersion == sourceAttachment
+            ReferenceEquals(root.FocusedControl, source) && root.FocusedAttachmentVersion == sourceAttachment
             ? FocusInputCancellationResult.Completed : FocusInputCancellationResult.Superseded;
     }
 
@@ -2030,10 +2032,10 @@ public partial class TabView : UiElement
         long sourceAttachment, ControlCoordinator.MenuInputState passAuthority)
     {
         if (IsDisposed || source.IsDisposed || source.AttachmentVersion != sourceAttachment ||
-            !ReferenceEquals(root.FocusedControlForOwner, source) || root.FocusedAttachmentVersion != sourceAttachment ||
+            !ReferenceEquals(root.FocusedControl, source) || root.FocusedAttachmentVersion != sourceAttachment ||
             !root.IsFocusContinuationCurrent(passAuthority)) return FocusReconciliationResult.Superseded;
         if (OwnsHiddenPageNode(source)) PrepareHeaderSelectionRepair(source);
-        return root.IsFocusContinuationCurrent(passAuthority) && ReferenceEquals(root.FocusedControlForOwner, source)
+        return root.IsFocusContinuationCurrent(passAuthority) && ReferenceEquals(root.FocusedControl, source)
             ? FocusReconciliationResult.Continue : FocusReconciliationResult.Superseded;
     }
 
@@ -2117,7 +2119,7 @@ public partial class TabView : UiElement
             (receipt.Header.IsDisposed || receipt.Header.Parent is null);
         bool closeButtonCurrent = receipt.CloseButton.AttachmentVersion == unchecked(receipt.CloseButtonAttachment + 1) &&
             (receipt.CloseButton.IsDisposed || receipt.CloseButton.Parent is null);
-        bool priorFocusCurrent = ReferenceEquals(coordinator.CurrentFocusedControl, receipt.PriorFocus) &&
+        bool priorFocusCurrent = ReferenceEquals(coordinator.FocusedControl, receipt.PriorFocus) &&
             (ReferenceEquals(receipt.PriorFocus, receipt.Header) || ReferenceEquals(receipt.PriorFocus, receipt.CloseButton) ? receipt.PriorFocus.IsDisposed :
                 !receipt.PriorFocus.IsDisposed && receipt.PriorFocus.OwnerThreadId is null &&
                 receipt.PriorFocus.AttachmentVersion == unchecked(receipt.PriorFocusAttachment + 1));
@@ -2199,7 +2201,7 @@ public partial class TabView : UiElement
         }
         long expectedInput = unchecked(receipt.InputRevision + 1);
         long expectedInteraction = unchecked(receipt.InteractionGeneration +
-            (receipt.InputOwner == (int)ControlCoordinator.InputOwner.None ? 0 : 1));
+            (receipt.InputOwner == ControlCoordinator.InputOwner.None ? 0 : 1));
         PageRemovalFocusReceipt transitioning = receipt with { TransitionInProgress = true };
         if (!AdvancePageRemovalFocusReceipt(receipt, transitioning)) return false;
         try { cancelInput(); }
@@ -2211,7 +2213,7 @@ public partial class TabView : UiElement
                 : IsCurrentPageRemovalFocusReceipt(receipt with { TransitionInProgress = false }, checkInput: false));
             ControlCoordinator? coordinator = _selectionCoordinator;
             if (phaseAuthority && coordinator is not null && coordinator.InputRevision == expectedInput &&
-                coordinator.HasNoInputOwner && coordinator.InteractionGeneration == expectedInteraction)
+                coordinator.CurrentInputOwner == ControlCoordinator.InputOwner.None && coordinator.InteractionGeneration == expectedInteraction)
                 AdvancePageRemovalFocusReceipt(transitioning, receipt with
                 { TransitionInProgress = false, InputRevision = expectedInput, InputOwner = coordinator.CurrentInputOwner,
                     InteractionGeneration = expectedInteraction });
@@ -2228,7 +2230,7 @@ public partial class TabView : UiElement
             ReferenceEquals(receipt.Root, _selectionRoot) &&
             AttachmentVersion == receipt.OwnerAttachment && receipt.Root.AttachmentVersion == receipt.RootAttachment &&
             coordinator.OwnerThreadId == OwnerThreadId && coordinator.IsTabViewInRoot(this) && coordinator.KeyboardFocusRevision == receipt.FocusRevision &&
-            ReferenceEquals(coordinator.CurrentFocusedControl, receipt.PriorFocus) &&
+            ReferenceEquals(coordinator.FocusedControl, receipt.PriorFocus) &&
             (ReferenceEquals(receipt.PriorFocus, receipt.Header) || ReferenceEquals(receipt.PriorFocus, receipt.CloseButton) || !receipt.PriorFocus.IsDisposed) &&
             (!checkInput || coordinator.InputRevision == receipt.InputRevision &&
                 coordinator.CurrentInputOwner == receipt.InputOwner && coordinator.InteractionGeneration == receipt.InteractionGeneration);
@@ -2261,7 +2263,7 @@ public partial class TabView : UiElement
         return true;
     }
     internal bool TryBeginHeaderSelectionRepairTransition(HeaderSelectionRepairReceipt receipt, bool focusHeader,
-        long inputRevision, long focusRevision, int inputOwner, long interactionGeneration,
+        long inputRevision, long focusRevision, ControlCoordinator.InputOwner inputOwner, long interactionGeneration,
         out HeaderSelectionRepairReceipt next)
     {
         next = receipt;
@@ -2301,9 +2303,9 @@ public partial class TabView : UiElement
             return coordinator is not null && !coordinator.IsDisposedForOwner;
         }
         if (!TryBeginHeaderSelectionRepairTransition(receipt, focusHeader: false,
-            unchecked(receipt.InputRevision + 1), receipt.FocusRevision, (int)ControlCoordinator.InputOwner.None,
+            unchecked(receipt.InputRevision + 1), receipt.FocusRevision, ControlCoordinator.InputOwner.None,
             unchecked(receipt.InteractionGeneration +
-                (receipt.InputOwner == (int)ControlCoordinator.InputOwner.None ? 0 : 1)), out HeaderSelectionRepairReceipt expected) ||
+                (receipt.InputOwner == ControlCoordinator.InputOwner.None ? 0 : 1)), out HeaderSelectionRepairReceipt expected) ||
             !AdvanceHeaderSelectionRepairReceipt(receipt, expected)) return false;
         try
         {
@@ -2331,7 +2333,7 @@ public partial class TabView : UiElement
         Button header = request.Header;
         if (!isHeaderEligible(header)) return false;
         if (!TryBeginHeaderSelectionRepairTransition(receipt, focusHeader: true,
-            unchecked(receipt.InputRevision + 1), unchecked(receipt.FocusRevision + 1), (int)ControlCoordinator.InputOwner.None,
+            unchecked(receipt.InputRevision + 1), unchecked(receipt.FocusRevision + 1), ControlCoordinator.InputOwner.None,
             receipt.InteractionGeneration, out HeaderSelectionRepairReceipt expected) ||
             !AdvanceHeaderSelectionRepairReceipt(receipt, expected)) return false;
         bool TargetAuthorityCurrent() => ReferenceEquals(_headerSelectionRepairReceipt, expected) &&
@@ -2405,7 +2407,7 @@ public partial class TabView : UiElement
         HeaderGesture? gesture = _headerGesture;
         return ReferenceEquals(_reorderPress, press) && gesture is { IsCloseButton: false } &&
             ReferenceEquals(gesture.Owner, this) && ReferenceEquals(gesture.Header, press.Header) &&
-            coordinator.InteractionGenerationForOwner == press.InteractionGeneration &&
+            coordinator.InteractionGeneration == press.InteractionGeneration &&
             IsCurrentHeaderGesture(gesture) && coordinator.IsCurrentOwnedControlInput(this, gesture,
                 press.Header, press.HeaderAttachment);
     }
@@ -2507,8 +2509,8 @@ public partial class TabView : UiElement
         visible = IntersectTabBounds(stripBox.BorderBox, stripClip);
         visible = IntersectTabBounds(visible, viewportBox.BorderBox);
         visible = IntersectTabBounds(visible, viewportClip);
-        if (coordinator.HasHostViewportForOwner)
-            visible = IntersectTabBounds(visible, coordinator.HostViewportForOwner);
+        if (coordinator.HasInputHostViewport)
+            visible = IntersectTabBounds(visible, coordinator.InputHostViewport);
         return HasPositiveFiniteBounds(visible);
     }
 
@@ -2607,8 +2609,8 @@ public partial class TabView : UiElement
         visible = IntersectTabBounds(visible, stripClip);
         visible = IntersectTabBounds(visible, viewportBox.BorderBox);
         visible = IntersectTabBounds(visible, viewportClip);
-        if (coordinator.HasHostViewportForOwner)
-            visible = IntersectTabBounds(visible, coordinator.HostViewportForOwner);
+        if (coordinator.HasInputHostViewport)
+            visible = IntersectTabBounds(visible, coordinator.InputHostViewport);
         return HasPositiveFiniteBounds(visible);
     }
 
@@ -2720,7 +2722,8 @@ public partial class TabView : UiElement
     }
 
     internal void CapturePageRemovalFocus(UiRoot root, UiElement page, Button header, Button closeButton,
-        Control? focusedControl, long focusRevision, long inputRevision, int inputOwner, long interactionGeneration)
+        Control? focusedControl, long focusRevision, long inputRevision, ControlCoordinator.InputOwner inputOwner,
+        long interactionGeneration)
     {
         if (_pageRemovalFocusReceipt is not null) return;
         long identity = checked(++_nextPageRemovalFocusReceiptId);
@@ -2752,7 +2755,7 @@ public partial class TabView : UiElement
         ControlCoordinator.MenuInputState state = coordinator.CaptureMenuInputState();
         if (state.Focus is not { IsDisposed: false } focus) return;
         CapturePageRemovalFocus(root, page, header, closeButton, focus, state.FocusRevision,
-            state.InputRevision, state.InputOwnerValue, state.InteractionGeneration);
+            state.InputRevision, state.InputOwner, state.InteractionGeneration);
         if (_pageRemovalFocusReceipt is { } receipt)
         {
             object operation = receipt.Identity;
@@ -2785,7 +2788,7 @@ public partial class TabView : UiElement
     internal void RevealPendingHeaderSelection(ControlCoordinator root)
     {
         if (IsDisposed || !ReferenceEquals(_selectionCoordinator, root) ||
-            !root.IsTabHeaderRevealProcessingReady || _pendingHeaderReveal is not { Ready: true } request) return;
+            root.SettledBlockLayout is not { } layout || _pendingHeaderReveal is not { Ready: true } request) return;
         if (!IsHeaderSelectionRequestCurrent(request.Identity)) return;
         if (!IsCurrentHeaderSelectionRequest(request))
         {
@@ -2796,7 +2799,6 @@ public partial class TabView : UiElement
             }
             return;
         }
-        if (!root.TryGetCompletedTabHeaderRevealLayout(out BlockLayoutResult layout)) return;
         UiElement? headerViewport = HeaderViewport;
         if (headerViewport is null || !TryGetHeaderViewport(headerViewport, out _) ||
             !layout.TryGetDisplayBounds(request.Header, out LayoutBox targetBox) ||
@@ -2815,13 +2817,13 @@ public partial class TabView : UiElement
         {
             bool IsCurrentRequest() => IsCurrentHeaderSelectionRequest(request);
             if (!root.BringControlIntoView(request.Header, IsCurrentRequest)) return;
-            if (!IsCurrentRequest() || !root.TryGetCompletedTabHeaderRevealLayout(out layout) ||
-                !layout.TryGetDisplayBounds(request.Header, out targetBox) ||
+            if (!IsCurrentRequest() || root.SettledBlockLayout is not { } currentLayout) return;
+            if (!currentLayout.TryGetDisplayBounds(request.Header, out targetBox) ||
                 !double.IsFinite(targetBox.BorderBox.X) || !double.IsFinite(targetBox.BorderBox.Y) ||
                 !double.IsFinite(targetBox.BorderBox.Width) || targetBox.BorderBox.Width <= 0 ||
                 !double.IsFinite(targetBox.BorderBox.Height) || targetBox.BorderBox.Height <= 0 ||
                 request.Intent == HeaderRevealIntent.RevealThenFocus &&
-                    (!layout.TryGetClip(request.Header, out LogicalBounds headerClip) ||
+                (!currentLayout.TryGetClip(request.Header, out LogicalBounds headerClip) ||
                      !double.IsFinite(headerClip.Width) || headerClip.Width <= 0 ||
                      !double.IsFinite(headerClip.Height) || headerClip.Height <= 0)) return;
             if (!TryGetHeaderFocusAfterReveal(request, out Button? focusHeader) || focusHeader is null ||
@@ -2860,15 +2862,11 @@ public partial class TabView : UiElement
 
     internal void ReconcileHeaderStripButtonStates(ControlCoordinator coordinator)
     {
-        if (!coordinator.IsHeaderStripStateProcessingReady || IsDisposed ||
+        if (coordinator.SettledBlockLayout is not { } layout || IsDisposed ||
             !coordinator.IsHeaderStripOwnerEligible(this) ||
-            !coordinator.TryGetCompletedTabHeaderRevealLayout(out BlockLayoutResult layout) ||
-            !TryGetHeaderOverflowFitWidth(layout, out double fitWidth) ||
-            HeaderViewport is not { } viewport || !layout.TryGetScrollState(viewport, out var scroll) ||
-            scroll.ModeX != OverflowMode.Auto || !double.IsFinite(scroll.ExtentX) || scroll.ExtentX < 0) return;
+            !TryGetHeaderOverflow(layout, out bool hasOverflow)) return;
 
         Button? left = PreviousHeaderButton, right = NextHeaderButton;
-        bool hasOverflow = scroll.ExtentX > fitWidth + 0.001;
         bool updateLeftVisibility = left is not null && NeedsOverflowButtonVisibilityUpdate(left, hasOverflow);
         bool updateRightVisibility = right is not null && NeedsOverflowButtonVisibilityUpdate(right, hasOverflow);
         bool previous = false, next = false;
@@ -2882,8 +2880,8 @@ public partial class TabView : UiElement
         if (!updateLeft && !updateRight && !updateLeftVisibility && !updateRightVisibility) return;
 
         long attachment = AttachmentVersion, selectionRevision = SelectionRevision;
-        long requestIdentity = SelectionRequestIdentity, inputRevision = coordinator.HeaderStripInputRevision;
-        long focusRevision = coordinator.HeaderStripFocusRevision, interaction = coordinator.HeaderStripInteractionGeneration;
+        long requestIdentity = SelectionRequestIdentity, inputRevision = coordinator.InputRevision;
+        long focusRevision = coordinator.KeyboardFocusRevision, interaction = coordinator.InteractionGeneration;
         TypeAheadAncestorStamp[] ancestry = coordinator.CaptureInputFocusAncestry(this);
         bool Current() => !IsDisposed && AttachmentVersion == attachment && SelectedIndex >= -1 &&
             SelectionRevision == selectionRevision && SelectionRequestIdentity == requestIdentity &&
@@ -2891,31 +2889,31 @@ public partial class TabView : UiElement
 
         if (updateLeftVisibility) SetOverflowButtonVisibility(left!, hasOverflow);
         if (updateRightVisibility) SetOverflowButtonVisibility(right!, hasOverflow);
-        if ((updateLeftVisibility || updateRightVisibility) && Current())
+        if (updateLeftVisibility || updateRightVisibility)
         {
+            if (!Current()) return;
             // Reflow once after changing both arrows so their new placements are ready in this update.
-            coordinator.EnsureCurrentForOwner();
-            if (!Current() || !coordinator.IsHeaderStripStateProcessingReady ||
-                HeaderViewport is not { } currentViewport ||
-                !coordinator.TryGetCompletedTabHeaderRevealLayout(out layout) ||
-                !layout.TryGetScrollState(currentViewport, out scroll)) return;
-            hasOverflow = scroll.ExtentX > fitWidth + 0.001;
+            coordinator.EnsureCurrent();
+            if (!Current() || coordinator.SettledBlockLayout is not { } currentLayout ||
+                !TryGetHeaderOverflow(currentLayout, out hasOverflow)) return;
             previous = hasOverflow && left is not null &&
-                TryGetHeaderStripScrollWidth(left, layout, out bool leftForward, out _) && !leftForward;
+                TryGetHeaderStripScrollWidth(left, currentLayout, out bool leftForward, out _) && !leftForward;
             next = hasOverflow && right is not null &&
-                TryGetHeaderStripScrollWidth(right, layout, out bool rightForward, out _) && rightForward;
+                TryGetHeaderStripScrollWidth(right, currentLayout, out bool rightForward, out _) && rightForward;
             updateLeft = left is not null && left.IsEnabled != previous;
             updateRight = right is not null && right.IsEnabled != next;
         }
-        if (!Current() || !coordinator.IsHeaderStripStateProcessingReady) return;
-        if (updateLeft) SetHeaderStripButtonEnabled(left, previous);
-        if (!Current() || !coordinator.IsHeaderStripStateProcessingReady) return;
+        if (updateLeft)
+        {
+            SetHeaderStripButtonEnabled(left, previous);
+            if (updateRight && (!Current() || coordinator.SettledBlockLayout is null)) return;
+        }
         if (updateRight) SetHeaderStripButtonEnabled(right, next);
     }
 
-    private bool TryGetHeaderOverflowFitWidth(BlockLayoutResult layout, out double width)
+    private bool TryGetHeaderOverflow(BlockLayoutResult layout, out bool hasOverflow)
     {
-        width = 0;
+        hasOverflow = false;
         if (!TryGetOwnedHeaderLayoutParts(out UiElement strip, out UiElement viewport, out _)) return false;
         if (!layout.TryGetScrollState(viewport, out var scroll) ||
             scroll.ModeX != OverflowMode.Auto || !double.IsFinite(scroll.Width) || scroll.Width <= 0 ||
@@ -2924,12 +2922,14 @@ public partial class TabView : UiElement
         double columnGap = strip.TryGetEffectiveStyle(LayoutProperties.ColumnGap, out EffectiveStyle<double> gapStyle)
             ? gapStyle.Value : LayoutProperties.ColumnGap.InitialValue;
         if (!double.IsFinite(columnGap) || columnGap < 0) return false;
-        width = scroll.Width;
+        double fitWidth = scroll.Width;
         if (_previousHeader is { IsDisposed: false } previous && layout.TryGetDisplayBounds(previous, out LayoutBox previousBox))
-            width += previousBox.MarginBox.Width + columnGap;
+            fitWidth += previousBox.MarginBox.Width + columnGap;
         if (_nextHeader is { IsDisposed: false } next && layout.TryGetDisplayBounds(next, out LayoutBox nextBox))
-            width += nextBox.MarginBox.Width + columnGap;
-        return double.IsFinite(width) && width > 0;
+            fitWidth += nextBox.MarginBox.Width + columnGap;
+        if (!double.IsFinite(fitWidth) || fitWidth <= 0) return false;
+        hasOverflow = scroll.ExtentX > fitWidth + 0.001;
+        return true;
     }
 
     private static void SetOverflowButtonVisibility(Button button, bool hasOverflow)
@@ -3539,7 +3539,7 @@ public partial class TabView : UiElement
             !TryGetOwnedHeaderIndex(header, out TabView owner, out int currentIndex) ||
             !ReferenceEquals(owner, this) || currentIndex != index) return null;
 
-        Control? priorFocus = coordinator.FocusedControlForOwner;
+        Control? priorFocus = coordinator.FocusedControl;
         TypeAheadAncestorStamp[] ancestry = coordinator.CaptureInputFocusAncestry(header);
         // Arrow navigation depends on the source sibling as well as the destination and their shared strip.
         if (intent == HeaderRevealIntent.RevealThenFocus && priorFocus is Button source)
@@ -3547,9 +3547,9 @@ public partial class TabView : UiElement
 
         return new(identity, this, header, index, revision, AttachmentVersion, header.AttachmentVersion,
             coordinator, root, root.AttachmentVersion, ancestry, priorFocus, priorFocus?.AttachmentVersion ?? 0,
-            coordinator.KeyboardFocusRevisionForOwner, coordinator.IsKeyboardFocusedForOwner,
-            coordinator.InputRevisionForOwner, coordinator.InputOwnerForOwner,
-            coordinator.InteractionGenerationForOwner, intent, Ready: false);
+            coordinator.KeyboardFocusRevision, coordinator.HasKeyboardFocus,
+            coordinator.InputRevision, coordinator.CurrentInputOwner,
+            coordinator.InteractionGeneration, intent, Ready: false);
     }
 
     private void CompleteStructuralReveal(HeaderSelectionRequest? request, long expectedStructureRevision)

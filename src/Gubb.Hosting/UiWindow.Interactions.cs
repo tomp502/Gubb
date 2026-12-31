@@ -222,7 +222,7 @@ public sealed partial class UiWindow
     private bool IsEligibleFormAction(FormActionRegistration? registration, ControlCoordinator coordinator)
     {
         if (registration is null || !IsCurrentFormAction(registration)) return false;
-        if (!coordinator.HasHostViewportForOwner) return false;
+        if (!coordinator.HasInputHostViewport) return false;
 
         Button button = registration.Button;
         return coordinator.TryDescribe(button, out ButtonDescription description) && description.IsEnabled &&
@@ -423,7 +423,7 @@ public sealed partial class UiWindow
         if (coordinator is null || registration.Registration is not { } menuRegistration ||
             !menuRegistration.IsCurrent(this)) return [];
         ToolBar.OverflowCommand[] items = registration.Toolbar.GetOverflowCommands(
-            coordinator.HasPlacementForOwner, coordinator.IsEnabledForOwner, requireNames: true);
+            coordinator.HasPlacement, coordinator.IsEnabled, requireNames: true);
 
         ContentMenuOpening? opening = _activeContentMenuOpening;
         if (opening is not null && ReferenceEquals(opening.Registration, menuRegistration))
@@ -440,8 +440,8 @@ public sealed partial class UiWindow
 
         if (_state != UiWindowState.Open || coordinator is null || menuRegistration is null) return;
         if (!menuRegistration.IsCurrent(this) || button.IsDisposed) return;
-        if (!registration.Toolbar.TryGetOverflowCommand(button, coordinator.HasPlacementForOwner,
-                coordinator.IsEnabledForOwner, out ToolBar.OverflowCommand current)) return;
+        if (!registration.Toolbar.TryGetOverflowCommand(button, coordinator.HasPlacement,
+                coordinator.IsEnabled, out ToolBar.OverflowCommand current)) return;
         if (!current.Enabled || current != expected) return;
 
         button.DispatchClick();
@@ -452,8 +452,8 @@ public sealed partial class UiWindow
         ContentMenuOpening? opening = _activeContentMenuOpening;
         if (_menuSession?.IsModal != true || opening is null) return;
         if (opening.ToolBarOverflowSnapshot is not { } snapshot || _coordinator is not { } coordinator) return;
-        if (snapshot.Owner.HasSameOverflowCommands(snapshot.Commands, coordinator.HasPlacementForOwner,
-                coordinator.IsEnabledForOwner)) return;
+        if (snapshot.Owner.HasSameOverflowCommands(snapshot.Commands, coordinator.HasPlacement,
+                coordinator.IsEnabled)) return;
         DismissMenu(restoreFocus: true);
     }
 
@@ -1105,7 +1105,7 @@ public sealed partial class UiWindow
         if (_menuBarRegistrationToken?.HasPointerHandoff == true && _coordinator is { } coordinator)
         {
             ControlCoordinator.MenuInputState input = coordinator.CaptureMenuInputState();
-            if (input.InputOwnerValue == 0 && input.ActiveControl is null) _menuBarRegistrationToken.ClearPointerHandoff();
+            if (input.InputOwner == ControlCoordinator.InputOwner.None && input.ActiveControl is null) _menuBarRegistrationToken.ClearPointerHandoff();
         }
     }
 
@@ -1715,7 +1715,7 @@ public sealed partial class UiWindow
                 FindMenuBarEntry(header) is null) return false;
             long attachment = header.AttachmentVersion;
             ControlCoordinator.MenuInputState before = coordinator.CaptureMenuInputState();
-            if (before.InputOwnerValue != 0 || before.ActiveControl is not null ||
+            if (before.InputOwner != ControlCoordinator.InputOwner.None || before.ActiveControl is not null ||
                 _modeState.Active && !ReferenceEquals(before.Focus, header)) return false;
             MenuBarModeState modeBeforeReservation = _modeState;
             bool eligible = coordinator.IsMenuBarHeaderEligible(header);

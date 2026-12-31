@@ -556,13 +556,13 @@ public sealed class PlaygroundHostedSampleAcceptanceTests
             Assert.That(noOp.Status, Is.EqualTo("no-op"));
             Assert.That(noOp.Admitted, Is.False);
             Assert.That((range.LowerValue, range.UpperValue), Is.EqualTo((20, 80)));
-            Assert.That(coordinator.HasNoInputOwner, Is.True);
+            Assert.That(coordinator.CurrentInputOwner, Is.EqualTo(ControlCoordinator.InputOwner.None));
 
             TestingSliderActionAdmission crossing = ObserveLowerThumb(81, 80);
             Assert.That(crossing.Status, Is.EqualTo("invalid"));
             Assert.That(crossing.Admitted, Is.False);
             Assert.That((range.LowerValue, range.UpperValue), Is.EqualTo((20, 80)));
-            Assert.That(coordinator.HasNoInputOwner, Is.True);
+            Assert.That(coordinator.CurrentInputOwner, Is.EqualTo(ControlCoordinator.InputOwner.None));
 
             range.UpperValue = 79;
             hostedWindow.PaintWithOutcome();
@@ -570,7 +570,7 @@ public sealed class PlaygroundHostedSampleAcceptanceTests
             Assert.That(changedOtherEnd.Status, Is.EqualTo("stale"));
             Assert.That(changedOtherEnd.Admitted, Is.False);
             Assert.That((range.LowerValue, range.UpperValue), Is.EqualTo((20, 79)));
-            Assert.That(coordinator.HasNoInputOwner, Is.True);
+            Assert.That(coordinator.CurrentInputOwner, Is.EqualTo(ControlCoordinator.InputOwner.None));
 
             content = coordinator.GetContentBounds(range);
             drawing = (RangeSliderDrawing)capture.ControlFor(range).Drawing!;
@@ -584,7 +584,7 @@ public sealed class PlaygroundHostedSampleAcceptanceTests
             Assert.That(validStart.StartY, Is.EqualTo(startY));
             Assert.That(validStart.ThumbWidth, Is.EqualTo(drawing.ThumbSize));
             Assert.That((range.LowerValue, range.UpperValue), Is.EqualTo((20, 79)));
-            Assert.That(coordinator.HasNoInputOwner, Is.True);
+            Assert.That(coordinator.CurrentInputOwner, Is.EqualTo(ControlCoordinator.InputOwner.None));
         }
         finally
         {
@@ -1173,7 +1173,7 @@ public sealed class PlaygroundHostedSampleAcceptanceTests
             Assert.That(window.TryGetAccessibilityDropDownChoice(combo, 2, out caption,
                 out _, out _, out _, out _, out _), Is.True);
             Assert.That(caption, Is.EqualTo("Atlas"));
-            Assert.That(window.Coordinator?.FocusedControlForOwner, Is.SameAs(combo.Editor));
+            Assert.That(window.Coordinator?.FocusedControl, Is.SameAs(combo.Editor));
 
             Assert.That(window.DispatchUndoRedo(redo: true), Is.False,
                 "The open suggestions list must leave Redo to the focused editor.");
@@ -1185,7 +1185,7 @@ public sealed class PlaygroundHostedSampleAcceptanceTests
             Assert.That(redoHandled, Is.True);
             Assert.That(combo.Text, Is.EqualTo("Al"));
             Assert.That(window.IsAccessibilityDropDownExpanded(combo), Is.True);
-            Assert.That(window.Coordinator?.FocusedControlForOwner, Is.SameAs(combo.Editor));
+            Assert.That(window.Coordinator?.FocusedControl, Is.SameAs(combo.Editor));
             Assert.That(undoRequested, Is.Zero);
             Assert.That(redoRequested, Is.Zero);
 
@@ -2500,7 +2500,7 @@ public sealed class PlaygroundHostedSampleAcceptanceTests
                 Assert.That(ratingReadout.Text, Is.EqualTo("5 of 5"));
                 Assert.That(ratingChanges, Is.EqualTo(new[] { 5 }),
                     $"{backend} pointer release must publish one committed rating.");
-                Assert.That(Coordinator().HasNoInputOwner, Is.True);
+                Assert.That(Coordinator().CurrentInputOwner, Is.EqualTo(ControlCoordinator.InputOwner.None));
                 Assert.That(Coordinator().IsFocusedControlForOwner(rating), Is.True);
                 Assert.That(Key(EditorKey.Left), Is.True, $"{backend} the focused Rating must handle Left.");
                 window.PaintWithOutcome();
@@ -2766,7 +2766,7 @@ public sealed class PlaygroundHostedSampleAcceptanceTests
                     $"{backend} ValueChanged must run after the Rating's pressed state is cleared.");
                 Assert.That(callbackSawInputOwner, Is.False,
                     $"{backend} ValueChanged must run after the pointer input owner is retired.");
-                Assert.That(Coordinator().HasNoInputOwner, Is.True);
+                Assert.That(Coordinator().CurrentInputOwner, Is.EqualTo(ControlCoordinator.InputOwner.None));
 
                 (double X, double Y) outsideStart = StarPoint(0);
                 _ = AdmittedPoint(rating, outsideStart.X, outsideStart.Y);
@@ -2786,7 +2786,7 @@ public sealed class PlaygroundHostedSampleAcceptanceTests
                 Assert.That((rating.Value, ratingReadout.Text, activated), Is.EqualTo((5, "5 of 5", 1)));
                 Assert.That(values, Is.EqualTo(new[] { 5 }),
                     $"{backend} cancelling an active Rating press must not commit or activate.");
-                Assert.That(Coordinator().HasNoInputOwner, Is.True);
+                Assert.That(Coordinator().CurrentInputOwner, Is.EqualTo(ControlCoordinator.InputOwner.None));
             }
 
             else if (controlCase == "DataGrid")
@@ -2897,13 +2897,13 @@ public sealed class PlaygroundHostedSampleAcceptanceTests
 
                 DragRange(20, 80);
                 Assert.That((range.LowerValue, range.UpperValue, rangeReadout.Text), Is.EqualTo((80, 80, "80–80")));
-                Assert.That(Coordinator().HasNoInputOwner, Is.True,
+                Assert.That(Coordinator().CurrentInputOwner, Is.EqualTo(ControlCoordinator.InputOwner.None),
                     $"{backend} releasing the RangeSlider pointer must retire its input owner.");
                 Assert.That(rangeChanges, Is.EqualTo(new[] { (80, 80) }),
                     $"{backend} meeting the two endpoints must publish one ordered pair.");
                 DragRange(80, 60);
                 Assert.That((range.LowerValue, range.UpperValue, rangeReadout.Text), Is.EqualTo((60, 80, "60–80")));
-                Assert.That(Coordinator().HasNoInputOwner, Is.True,
+                Assert.That(Coordinator().CurrentInputOwner, Is.EqualTo(ControlCoordinator.InputOwner.None),
                     $"{backend} releasing the RangeSlider pointer must retire its input owner.");
                 Assert.That(rangeChanges, Is.EqualTo(new[] { (80, 80), (60, 80) }),
                     $"{backend} pulling the lower endpoint apart must publish one pair without crossing.");
@@ -2951,7 +2951,7 @@ public sealed class PlaygroundHostedSampleAcceptanceTests
                 range.SelectionChanged -= updateSteps;
                 Assert.That((range.LowerValue, range.UpperValue), Is.EqualTo((40, 81)),
                     $"{backend} changing only keyboard steps during a drag must preserve the grabbed lower end through release.");
-                Assert.That(Coordinator().HasNoInputOwner, Is.True);
+                Assert.That(Coordinator().CurrentInputOwner, Is.EqualTo(ControlCoordinator.InputOwner.None));
                 Assert.That(Key(EditorKey.Right), Is.True);
                 Assert.That(Key(EditorKey.PageUp), Is.True);
                 window.PaintWithOutcome();

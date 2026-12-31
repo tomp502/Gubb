@@ -177,7 +177,7 @@ public sealed class TextEditorExtensionCoverageTests
         Assert.That(editor.Caret, Is.EqualTo(caret));
 
         shaper.MetricScale = 1.5;
-        coordinator.InvalidateScaleDependentTextGeometry();
+        coordinator.InvalidateTextGeometry();
         coordinator.Update(viewport);
         using (coordinator.Capture()) { }
         TextEditorViewport scaled = editor.LastViewport!;

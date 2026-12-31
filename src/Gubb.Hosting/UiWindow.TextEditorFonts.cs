@@ -39,7 +39,7 @@ public sealed partial class UiWindow
         using var operation = EnterOperation();
         ControlCoordinator coordinator = _coordinator!;
         IUiRenderSession session = _renderSession ?? throw new InvalidOperationException("The window has no active text renderer.");
-        coordinator.EnsureCurrentForOwner();
+        coordinator.EnsureCurrent();
         if (_state != UiWindowState.Open || !ReferenceEquals(_coordinator, coordinator) ||
             !ReferenceEquals(_renderSession, session) || !IsCurrentEditor(editor, coordinator))
         {

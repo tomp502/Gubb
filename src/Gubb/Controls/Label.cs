@@ -363,15 +363,15 @@ public class Label : Control
         }
         if (!IsContinuationCurrent() || !root.EnsureCurrentForInput() || !IsContinuationCurrent()) return;
         root.RequestOwnedOperationFocus(focusTarget);
-        if (!IsContinuationCurrent() || !ReferenceEquals(root.CurrentFocusedControl, focusTarget)) return;
+        if (!IsContinuationCurrent() || !ReferenceEquals(root.FocusedControl, focusTarget)) return;
         if (!root.EnsureCurrentForInput() || !IsContinuationCurrent() ||
-            !ReferenceEquals(root.CurrentFocusedControl, focusTarget)) return;
+            !ReferenceEquals(root.FocusedControl, focusTarget)) return;
 
         long focusAfterTargetFocus = root.KeyboardFocusRevision;
         long interactionAfterTargetFocus = root.InteractionGeneration;
         root.RevealOwnedOperationTarget(focusTarget, press.Mapping.TargetAttachment);
         if (!root.EnsureCurrentForInput() || !IsContinuationCurrent() ||
-            !ReferenceEquals(root.CurrentFocusedControl, focusTarget) ||
+            !ReferenceEquals(root.FocusedControl, focusTarget) ||
             root.KeyboardFocusRevision != focusAfterTargetFocus ||
             root.InteractionGeneration != interactionAfterTargetFocus) return;
         if (_associationPressIdentity != press.Identity || _associationPress is not null || press.Consumed) return;

@@ -247,7 +247,7 @@ public partial class ListView
         long sourceAttachment, ControlCoordinator.MenuInputState passAuthority, bool afterLayout,
         bool inputCancellationCompleted)
     {
-        if (!ReferenceEquals(root.FocusedControlForOwner, source) || root.FocusedAttachmentVersion != sourceAttachment ||
+        if (!ReferenceEquals(root.FocusedControl, source) || root.FocusedAttachmentVersion != sourceAttachment ||
             !root.IsFocusContinuationCurrent(passAuthority)) return FocusReconciliationResult.Superseded;
         return ReconcileFocusIntent(root, afterLayout, immediate: false, source, sourceAttachment, passAuthority);
     }
@@ -286,7 +286,7 @@ public partial class ListView
             if (!immediate) ClearFocusIntent(generation, attachment);
             return FocusReconciliationResult.Continue;
         }
-        if (immediate && (root.IsInputFocusModelDirty || selectionStamped && root.IsInputFocusLayoutSettling))
+        if (immediate && (root.IsModelDirty || selectionStamped && root.IsInputFocusLayoutSettling))
             return selectionStamped ? FocusReconciliationResult.PreserveExactFocus : FocusReconciliationResult.Continue;
         if (!root.IsInputFocusTargetEligible(this, target) || !root.HasInputFocusPlacement(target))
         {
@@ -300,12 +300,12 @@ public partial class ListView
             currentGuard != guard || !IsCurrentFocusGuard(root, guard, target, structural) ||
             !IsCurrentFocusSelectionAuthority(generation, attachment) || AttachmentVersion != attachment || target.IsDisposed)
             return FocusReconciliationResult.Superseded;
-        if (!immediate && (source is null || !ReferenceEquals(root.FocusedControlForOwner, source) ||
+        if (!immediate && (source is null || !ReferenceEquals(root.FocusedControl, source) ||
             root.FocusedAttachmentVersion != sourceAttachment || !root.IsFocusContinuationCurrent(passAuthority)))
             return FocusReconciliationResult.Superseded;
 
         long targetAttachment = target.AttachmentVersion;
-        long modelRevision = selectionStamped ? root.InputModelRevision : 0;
+        long modelRevision = selectionStamped ? root.ContentRevision : 0;
         UiNode sourceNode = guard.OriginRow is { IsDisposed: false, IsAttached: true } originNode ? originNode : this;
         TypeAheadAncestorStamp[] sourceAncestry = selectionStamped ? root.CaptureInputFocusAncestry(sourceNode) : [];
         TypeAheadAncestorStamp[] targetAncestry = selectionStamped ? root.CaptureInputFocusAncestry(target) : [];
@@ -314,7 +314,7 @@ public partial class ListView
             IsCurrentFocusSelectionAuthority(generation, attachment) && !IsDisposed && AttachmentVersion == attachment &&
             IsStagedFocusIntentTargetValid(item, target) && !target.IsDisposed && target.AttachmentVersion == targetAttachment &&
             target.EligibilityGeneration == guard.TargetRowEligibilityGeneration &&
-            (!selectionStamped || root.InputModelRevision == modelRevision &&
+            (!selectionStamped || root.ContentRevision == modelRevision &&
                 root.IsInputFocusAncestryCurrent(sourceAncestry) && root.IsInputFocusAncestryCurrent(targetAncestry)) &&
             root.IsInputListViewOwnerEligible(this) && root.IsInputFocusTargetEligible(this, target) &&
             root.HasInputFocusPlacement(target);
@@ -338,7 +338,7 @@ public partial class ListView
             currentGeneration == generation && currentAttachment == attachment)
             ClearFocusIntent(generation, attachment);
         if (!immediate && !root.IsInputFocusTarget(target) &&
-            (!ReferenceEquals(root.FocusedControlForOwner, source) || root.FocusedAttachmentVersion != sourceAttachment))
+            (!ReferenceEquals(root.FocusedControl, source) || root.FocusedAttachmentVersion != sourceAttachment))
             return FocusReconciliationResult.Superseded;
         return FocusReconciliationResult.Continue;
     }
@@ -374,7 +374,7 @@ public partial class ListView
 
     internal override void RevealPendingInputTarget(ControlCoordinator root)
     {
-        if (!root.CanProcessInputReveal || !_revealRequested || _revealItem is not { } item || IsDisposed ||
+        if (root.SettledBlockLayout is null || !_revealRequested || _revealItem is not { } item || IsDisposed ||
             !root.IsInputListViewOwnerEligible(this)) return;
         long revision = _revision, attachment = AttachmentVersion, generation = _revealGeneration;
         if (!Owns(item)) { ClearRevealRequest(revision); return; }
@@ -405,7 +405,7 @@ public partial class ListView
 
         for (int index = 0; index < admission.Viewports.Count; index++)
         {
-            if (!IsCurrent() || !root.CanProcessInputReveal || !TryGetCheckRevealDelta(admission, index, out double deltaY))
+            if (!IsCurrent() || root.SettledBlockLayout is null || !TryGetCheckRevealDelta(admission, index, out double deltaY))
                 return false;
             ListViewCheckViewport viewport = admission.Viewports[index];
             if (viewport.ModeY != OverflowMode.Auto || deltaY == 0) continue;
@@ -434,7 +434,7 @@ public partial class ListView
         visible = default;
         if (!root.TryGetCompletedInputPlacement(row, out LogicalBounds borderBounds, out _, out LogicalBounds clip)) return false;
         visible = root.GetDisplayTransform(row).Map(IntersectBounds(borderBounds, clip));
-        if (root.HasHostViewportForOwner) visible = IntersectBounds(visible, root.HostViewportForOwner);
+        if (root.HasInputHostViewport) visible = IntersectBounds(visible, root.InputHostViewport);
         return true;
     }
 
@@ -467,7 +467,7 @@ public partial class ListView
             current.Bounds != bounds || current.DrawingBounds != drawingBounds || current.Clip != clip) return null;
         return CaptureResizeAdmission(header, root.CaptureInputFocusAncestry(header),
             new(bounds, drawingBounds, clip), root.InputRevision, root.InteractionGeneration,
-            root.KeyboardFocusRevision, root.HasKeyboardFocus, root.CurrentFocusedControl,
+            root.KeyboardFocusRevision, root.HasKeyboardFocus, root.FocusedControl,
             hasHostViewport, hostViewport);
     }
 
@@ -756,7 +756,7 @@ public partial class ListView
             if (!operation.IsActive) ClearRetiredResizeCapture(root, resize);
             return true;
         }
-        root.CancelInputForOwner(reconciliation: true);
+        root.CancelInput(reconciliation: true);
         return true;
     }
 
@@ -807,7 +807,7 @@ public partial class ListView
         out long operationIdentity, out double pointerX, out double startX, out int capturedColumn,
         out ListViewColumnWidths startWidths, out ListViewColumnWidths currentWidths)
     {
-        root.VerifyOwnerThreadForOwner();
+        root.VerifyOwnerThread();
         operationIdentity = 0;
         pointerX = startX = 0;
         capturedColumn = -1;
@@ -830,7 +830,7 @@ public partial class ListView
 
     internal bool TryGetTestingResizeRelease(ControlCoordinator root, long attachment, out long operationIdentity)
     {
-        root.VerifyOwnerThreadForOwner();
+        root.VerifyOwnerThread();
         operationIdentity = 0;
         if (!root.IsTestingObservationOwnerReleased(this) || IsDisposed || AttachmentVersion != attachment ||
             HasActiveColumnResizeOperation || _nextColumnResizeIdentity <= 0)
@@ -1158,7 +1158,7 @@ public partial class ListView
             check = capturedCheck;
         return new ListViewInputPressAdmission(this, row, pointer, x, y, shift && !alt && !super,
             control && !alt && !super, alt, super, controlSpace, check, gesture, focus,
-            root.HasHostViewportForOwner, root.HostViewportForOwner, root.UsesBlockLayoutForOwner,
+            root.HasInputHostViewport, root.InputHostViewport, root.UsesBlockLayout,
             root.InputLayoutViewportForOwner);
     }
 
@@ -1216,9 +1216,9 @@ public partial class ListView
         if (_rowInputCapture is not { } capture || capture.InteractionGeneration != identity ||
             !ReferenceEquals(capture.Row, row) || capture.InputRevision != current.InputRevision ||
             capture.FocusRevision != current.FocusRevision || expected.FocusRevision != current.FocusRevision ||
-            current.InputRevision != root.InputRevisionForOwner || current.FocusRevision != root.KeyboardFocusRevisionForOwner)
+            current.InputRevision != root.InputRevision || current.FocusRevision != root.KeyboardFocusRevision)
             return false;
-        ControlCoordinator.InputOwner owner = (ControlCoordinator.InputOwner)root.InputOwnerForOwner;
+        ControlCoordinator.InputOwner owner = root.CurrentInputOwner;
         return IsActiveRowInputCurrent(root, row, owner, capture.OperationIdentity);
     }
 
@@ -1227,9 +1227,9 @@ public partial class ListView
     {
         if (_rowInputCapture is not { } capture || capture.InteractionGeneration != identity ||
             !ReferenceEquals(capture.Row, row) || capture.InputRevision != previous.InputRevision ||
-            previous.FocusRevision != current.FocusRevision || current.InputRevision != root.InputRevisionForOwner ||
-            current.FocusRevision != root.KeyboardFocusRevisionForOwner) return false;
-        ControlCoordinator.InputOwner owner = (ControlCoordinator.InputOwner)root.InputOwnerForOwner;
+            previous.FocusRevision != current.FocusRevision || current.InputRevision != root.InputRevision ||
+            current.FocusRevision != root.KeyboardFocusRevision) return false;
+        ControlCoordinator.InputOwner owner = root.CurrentInputOwner;
         return TryAdvanceActiveRowInputRevision(root, row, owner, capture.OperationIdentity,
             previous.InputRevision, current.InputRevision);
     }
@@ -1238,7 +1238,7 @@ public partial class ListView
     {
         if (_rowInputCapture is not { } capture || capture.InteractionGeneration != identity ||
             !ReferenceEquals(capture.Row, row)) return;
-        ControlCoordinator.InputOwner owner = (ControlCoordinator.InputOwner)root.InputOwnerForOwner;
+        ControlCoordinator.InputOwner owner = root.CurrentInputOwner;
         if (!IsActiveRowInputCurrent(root, row, owner, capture.OperationIdentity))
         { CancelActiveRowInputIfOwned(root, row, owner, capture.OperationIdentity, capture.RowAttachment); return; }
         root.RunInputStateMutation(() => { if (!row.IsDisposed) row.SetPressed(pressed); });
@@ -1279,11 +1279,11 @@ public partial class ListView
         ListViewRowInputCapture? capture = _rowInputCapture;
         if (capture is not null && (capture.InteractionGeneration != identity || !ReferenceEquals(capture.Row, row))) return true;
         if (capture is not null && !ReferenceEquals(_rowInputCapture, capture)) return true;
-        long inputRevision = root.InputRevisionForOwner, focusRevision = root.KeyboardFocusRevisionForOwner;
-        long interactionGeneration = root.InteractionGenerationForOwner;
+        long inputRevision = root.InputRevision, focusRevision = root.KeyboardFocusRevision;
+        long interactionGeneration = root.InteractionGeneration;
         ControlCoordinator.InputOwner owner = capture is { } activeCapture
             ? activeCapture.IsSpace ? ControlCoordinator.InputOwner.Space : ControlCoordinator.InputOwner.Mouse
-            : (ControlCoordinator.InputOwner)root.InputOwnerForOwner;
+            : root.CurrentInputOwner;
         long focusIntentGeneration = 0;
         bool advanceFocus = capture is not null && IsRetiredFocusContinuationEligible(root, capture, activeRowPress: true,
             inputRevision, focusRevision, interactionGeneration, out focusIntentGeneration);
@@ -1322,7 +1322,7 @@ public partial class ListView
             !ReferenceEquals(current.Row, row) || current.IsSpace != (owner == ControlCoordinator.InputOwner.Space) ||
             current.RowAttachment != expectedAttachment) return;
         if (root.IsOwnedInputPressRetirementCurrent(row, current.InteractionGeneration, expectedAttachment, owner))
-            root.CancelInputForOwner(reconciliation: true);
+            root.CancelInput(reconciliation: true);
     }
 
     internal bool ClearCancelledRowPress(ControlCoordinator root, ListViewRow row, bool reconciliation,
@@ -1354,7 +1354,7 @@ public partial class ListView
             IsRetiredRowInputActionCurrent(release) && Owns(receipt.Item);
         if (!ActionCurrent()) return true;
         if (!root.EnsureCurrentForInput()) return true;
-        if (!ActionCurrent() || root.IsInputLayoutDirtyForOwner || !root.IsPointerTargetHit(receipt.Row, hostX, hostY)) return true;
+        if (!ActionCurrent() || root.IsModelDirty || !root.IsPointerTargetHit(receipt.Row, hostX, hostY)) return true;
 
         ListViewCheckAdmission? checkAdmission = receipt.CheckAdmission is { } admittedCheck && IsCheckMarkerHit(admittedCheck, sourceX, sourceY)
             ? admittedCheck : null;
@@ -1383,11 +1383,11 @@ public partial class ListView
         if (CleanupCurrent()) root.SetActivePathGuarded(null, CleanupCurrent);
         bool ActionCurrent() => release.ActionCandidate && release.DisableStamp is { IsCurrent: true } &&
             IsRetiredRowInputActionCurrent(release) && root.HasKeyboardFocus &&
-            ReferenceEquals(root.FocusedControlForOwner, receipt.Row) &&
+            ReferenceEquals(root.FocusedControl, receipt.Row) &&
             root.IsCurrentKeyboardTargetForOwner(receipt.Row, receipt.RowAttachment);
         if (!ActionCurrent()) return true;
         if (!root.EnsureCurrentForInput()) return true;
-        if (!ActionCurrent() || root.IsInputLayoutDirtyForOwner) return true;
+        if (!ActionCurrent() || root.IsModelDirty) return true;
         ListViewCheckAdmission? checkAdmission = receipt.CheckAdmission is { ToggleIntent: true } admittedCheck ? admittedCheck : null;
         if (checkAdmission is not null)
         {
@@ -1411,7 +1411,7 @@ public partial class ListView
         {
             ControlCoordinator.InputOwner.Mouse when pointerX is double x && pointerY is double y => root.IsPointerTargetHit(receipt.Row, x, y),
             ControlCoordinator.InputOwner.Space when requireFocusedRow => root.HasKeyboardFocus &&
-                ReferenceEquals(root.FocusedControlForOwner, receipt.Row) &&
+                ReferenceEquals(root.FocusedControl, receipt.Row) &&
                 root.IsCurrentKeyboardTargetForOwner(receipt.Row, receipt.RowAttachment),
             _ => false
         });
@@ -1612,8 +1612,8 @@ public partial class ListView
             out ListViewCheckGeometry geometry) || !TryCaptureCheckViewports(root, row,
             out IReadOnlyList<ListViewCheckViewport> viewports)) return false;
         return TryCaptureCheckAdmission(row, item, geometry, viewports, pointer, x, y,
-            root.InputRevisionForOwner, root.KeyboardFocusRevisionForOwner, root.InteractionGenerationForOwner,
-            root.HasHostViewportForOwner, root.HostViewportForOwner, root.UsesBlockLayout,
+            root.InputRevision, root.KeyboardFocusRevision, root.InteractionGeneration,
+            root.HasInputHostViewport, root.InputHostViewport, root.UsesBlockLayout,
             root.InputLayoutViewportForOwner, out admission);
     }
 
@@ -1622,11 +1622,11 @@ public partial class ListView
     {
         viewports = Array.Empty<ListViewCheckViewport>();
         if (!root.UsesBlockLayout) return true;
-        if (!root.CanProcessInputReveal) return false;
+        if (root.SettledBlockLayout is not { } layout) return false;
         var result = new List<ListViewCheckViewport>();
         for (UiElement? current = row.Parent as UiElement; current is not null; current = current.Parent as UiElement)
         {
-            if (!root.TryGetCompletedInputScrollState(current, out bool isScrollViewport, out LayoutBox box,
+            if (!root.TryGetCompletedInputScrollState(layout, current, out bool isScrollViewport, out LayoutBox box,
                 out LogicalBounds clip, out var state)) return false;
             if (!isScrollViewport) continue;
             result.Add(new(current, current.AttachmentVersion, box.BorderBox, box.ContentBox, clip,

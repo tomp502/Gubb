@@ -45,7 +45,7 @@ public sealed class PopupSessionTests
             if (menuBar)
             {
                 Coordinator.Update(Content, _ => Placements());
-                Assert.That(Coordinator.SetMenuBarHeader(Target, 17), Is.True);
+                Assert.That(Coordinator.SetMenuBarHeaders([Target], 17), Is.True);
                 Coordinator.ReserveMenuOperation();
             }
             Session = new(Target, _ =>
@@ -1017,7 +1017,7 @@ public sealed class PopupSessionTests
         var afterRefusal = fixture.Coordinator.CaptureMenuInputState();
         Assert.That(afterRefusal.Focus, Is.SameAs(returnsToOriginal ? fixture.EditorA : fixture.EditorB));
         Assert.That(afterRefusal.KeyboardFocused, Is.True);
-        Assert.That(afterRefusal.InputOwnerValue, Is.EqualTo(before.InputOwnerValue), "A refused open must not suspend main input.");
+        Assert.That(afterRefusal.InputOwner, Is.EqualTo(before.InputOwner), "A refused open must not suspend main input.");
         Assert.That(invoked, Is.Zero, "Preparing the menu must not invoke an action.");
 
         fixture.BeforeActions = null;

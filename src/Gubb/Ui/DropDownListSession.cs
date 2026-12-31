@@ -1207,7 +1207,7 @@ internal sealed class DropDownListSession : IPopupSession
         if (!ControlsCurrent(controls, owner, request, sessionVersion, index, tentativeRevision, typeAheadRevision)) return false;
         if (KeepsAnchorEditorFocus)
         {
-            controls.EnsureCurrentForOwner();
+            controls.EnsureCurrent();
             if (!ControlsCurrent(controls, owner, request, sessionVersion, index, tentativeRevision, typeAheadRevision)) return false;
         }
         bool revealed = KeepsAnchorEditorFocus

@@ -2217,21 +2217,21 @@ internal sealed class Win32NativeWindow : IUiNativeWindow, IUiNativeClipboard, I
                     bool DeclinedFocusOfferIsCurrent()
                     {
                         if (focusedKeyOffer is not { } offer || ordinary?.Coordinator is not { } current ||
-                            current.KeyboardFocusRevisionForOwner != offer.FocusRevision ||
-                            !ReferenceEquals(current.FocusedControlForOwner, offer.Focus)) return false;
+                            current.KeyboardFocusRevision != offer.FocusRevision ||
+                            !ReferenceEquals(current.FocusedControl, offer.Focus)) return false;
                         return offer.Focus is null || current.IsFocusedKeyOfferCurrent(offer.Focus, offer.Attachment, offer.FocusRevision);
                     }
                     if (ordinary is not null && focusedKey is EditorKey ownerKey)
                     {
                         _window.HandleInput(c =>
                         {
-                            Control? focused = c.FocusedControlForOwner;
+                            Control? focused = c.FocusedControl;
                             focusedKeyOffer = (ownerKey, focused, focused?.AttachmentVersion ?? 0,
-                                c.KeyboardFocusRevisionForOwner);
+                                c.KeyboardFocusRevision);
                             focusedKeyHandled = c.HandleFocusedKey(ownerKey, repeat, shift, control, alt, super,
                                 control || super, ownerOnly: true);
                             bool originalFocusCurrent = focused is null
-                                ? c.FocusedControlForOwner is null && c.KeyboardFocusRevisionForOwner == focusedKeyOffer.Value.FocusRevision
+                                ? c.FocusedControl is null && c.KeyboardFocusRevision == focusedKeyOffer.Value.FocusRevision
                                 : c.IsFocusedKeyOfferCurrent(focused, focusedKeyOffer.Value.Attachment, focusedKeyOffer.Value.FocusRevision);
                             if (!focusedKeyHandled && originalFocusCurrent && ownerKey is (EditorKey.Enter or EditorKey.Escape))
                                 priorityCommandHandled = c.PriorityCommandKeyPressed(ownerKey, repeat, shift, control, alt, super);
@@ -3234,16 +3234,16 @@ internal sealed class Win32NativeWindow : IUiNativeWindow, IUiNativeClipboard, I
         (EditorKey Key, Control? Focus, long Attachment, long FocusRevision)? focusOffer = null;
         if (ownerKey is EditorKey ownerAction)
         {
-            Control? focused = coordinator.FocusedControlForOwner;
+            Control? focused = coordinator.FocusedControl;
             long attachment = focused?.AttachmentVersion ?? 0;
-            long focusRevision = coordinator.KeyboardFocusRevisionForOwner;
+            long focusRevision = coordinator.KeyboardFocusRevision;
             focusOffer = (ownerAction, focused, attachment, focusRevision);
             bool handled = coordinator.HandleFocusedKey(ownerAction, repeat, shift, control, alt, super,
                 control || super, ownerOnly: true);
             if (handled) return true;
 
             bool focusCurrent = focused is null
-                ? coordinator.FocusedControlForOwner is null && coordinator.KeyboardFocusRevisionForOwner == focusRevision
+                ? coordinator.FocusedControl is null && coordinator.KeyboardFocusRevision == focusRevision
                 : coordinator.IsFocusedKeyOfferCurrent(focused, attachment, focusRevision);
             if (!stillCurrent() || !focusCurrent) return true;
             if (ownerAction is EditorKey.Enter or EditorKey.Escape)

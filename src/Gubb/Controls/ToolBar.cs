@@ -227,14 +227,14 @@ public class ToolBar : UiElement
 
     internal InteractionAdmission CaptureInteraction(ControlCoordinator root, Button button)
     {
-        Control? sourceFocus = root.FocusedControlForOwner;
+        Control? sourceFocus = root.FocusedControl;
         bool initiallyEligible = !IsDisposed && IsEnabled && !button.IsDisposed &&
-            ReferenceEquals(button.Parent, this) && root.IsEnabledForOwner(button);
+            ReferenceEquals(button.Parent, this) && root.IsEnabled(button);
 
         return new InteractionAdmission(button, button.AttachmentVersion, AttachmentVersion, initiallyEligible,
             DisableRevision, button.DisableRevision, sourceFocus, sourceFocus?.AttachmentVersion ?? 0,
-            root.KeyboardFocusRevisionForOwner,
-            root.InputRevisionForOwner, root.InteractionGenerationForOwner, root.InputOwnerForOwner);
+            root.KeyboardFocusRevision,
+            root.InputRevision, root.InteractionGeneration, root.CurrentInputOwner);
     }
 
     internal bool IsTargetCurrent(ControlCoordinator root, InteractionAdmission admission) =>
@@ -244,16 +244,16 @@ public class ToolBar : UiElement
         !IsDisposed && IsEnabled && DisableRevision == admission.OwnerDisableRevision &&
         admission.Button.DisableRevision == admission.ButtonDisableRevision &&
         ReferenceEquals(admission.Button.Parent, this) &&
-        root.IsEnabledForOwner(admission.Button);
+        root.IsEnabled(admission.Button);
 
     internal bool IsSourceCurrent(ControlCoordinator root, InteractionAdmission admission) =>
-        ReferenceEquals(root.FocusedControlForOwner, admission.SourceFocus) &&
+        ReferenceEquals(root.FocusedControl, admission.SourceFocus) &&
         (admission.SourceFocus is null || !admission.SourceFocus.IsDisposed &&
             admission.SourceFocus.AttachmentVersion == admission.SourceFocusAttachment) &&
-        root.KeyboardFocusRevisionForOwner == admission.SourceFocusRevision &&
-        root.InputRevisionForOwner == admission.SourceInputRevision &&
-        root.InteractionGenerationForOwner == admission.SourceInteractionGeneration &&
-        root.InputOwnerForOwner == admission.SourceInputOwner;
+        root.KeyboardFocusRevision == admission.SourceFocusRevision &&
+        root.InputRevision == admission.SourceInputRevision &&
+        root.InteractionGeneration == admission.SourceInteractionGeneration &&
+        root.CurrentInputOwner == admission.SourceInputOwner;
 
     internal bool TrySetFocusedControl(ControlCoordinator root, Control? target, InteractionAdmission admission,
         ControlCoordinator.NumericFocusDisposition disposition = ControlCoordinator.NumericFocusDisposition.Commit, long menuOperationSerial = 0,
@@ -304,13 +304,13 @@ public class ToolBar : UiElement
     {
         if (!afterLayout) return FocusReconciliationResult.Continue;
         if (!root.IsCurrentUiElementForOwner(this, AttachmentVersion) ||
-            !ReferenceEquals(root.FocusedControlForOwner, source) || root.FocusedAttachmentVersion != sourceAttachment ||
+            !ReferenceEquals(root.FocusedControl, source) || root.FocusedAttachmentVersion != sourceAttachment ||
             !root.IsFocusContinuationCurrent(passAuthority)) return FocusReconciliationResult.Superseded;
         if (source is not Button focusedButton || !OwnsDirectButton(focusedButton) ||
-            root.HasPlacementForOwner(focusedButton)) return FocusReconciliationResult.Continue;
+            root.HasPlacement(focusedButton)) return FocusReconciliationResult.Continue;
 
         Button[] eligible = GetEligibleButtons(element => root.IsCurrentUiElementForOwner(element),
-            root.IsEnabledForOwner, root.HasPlacementForOwner);
+            root.IsEnabled, root.HasPlacement);
         Button? target = IsOverflowButton(focusedButton)
             ? GetRememberedButton(eligible) ?? eligible.FirstOrDefault(button => !IsOverflowButton(button))
             : _isOverflowEnabled && focusedButton.StoredDisplay != LayoutDisplay.None
@@ -319,10 +319,10 @@ public class ToolBar : UiElement
         if (target is null) return FocusReconciliationResult.Continue;
 
         bool SourceCurrent() => !IsDisposed && OwnsDirectButton(focusedButton) &&
-            focusedButton.AttachmentVersion == sourceAttachment && ReferenceEquals(root.FocusedControlForOwner, source) &&
+            focusedButton.AttachmentVersion == sourceAttachment && ReferenceEquals(root.FocusedControl, source) &&
             root.FocusedAttachmentVersion == sourceAttachment && root.IsFocusContinuationCurrent(passAuthority);
         bool TargetCurrent() => GetEligibleButtons(element => root.IsCurrentUiElementForOwner(element),
-            root.IsEnabledForOwner, root.HasPlacementForOwner).Contains(target, ReferenceEqualityComparer.Instance);
+            root.IsEnabled, root.HasPlacement).Contains(target, ReferenceEqualityComparer.Instance);
         bool transferred = root.TrySetFocusedControlFromOwner(target, SourceCurrent, TargetCurrent,
             ControlCoordinator.NumericFocusDisposition.Preserve);
         return transferred ? FocusReconciliationResult.Continue :
@@ -343,7 +343,7 @@ public class ToolBar : UiElement
     internal override object? CaptureTabTraversalSnapshot(ControlCoordinator root, HashSet<Control> placed) =>
         new TabTraversalCapture
         {
-            Eligible = GetEligibleButtons(element => root.IsCurrentUiElementForOwner(element), root.IsEnabledForOwner, placed.Contains)
+            Eligible = GetEligibleButtons(element => root.IsCurrentUiElementForOwner(element), root.IsEnabled, placed.Contains)
         };
 
     internal override bool TryGetTabTraversalEntry(Control candidate, object snapshot, out TabTraversalEntry? entry)
@@ -400,16 +400,16 @@ public class ToolBar : UiElement
     {
         if (focusedPart is not Button button || !OwnsDirectButton(button) ||
             key is not (EditorKey.Left or EditorKey.Right or EditorKey.Home or EditorKey.End)) return false;
-        root.VerifyOwnerThreadForOwner();
-        root.ThrowIfDisposedForOwner();
-        root.EnsureCurrentForOwner();
-        if (root.InputOwnerForOwner != (int)ControlCoordinator.InputOwner.None ||
-            !root.IsKeyboardFocusedForOwner || !ReferenceEquals(root.FocusedControlForOwner, button) ||
+        root.VerifyOwnerThread();
+        root.ThrowIfDisposed();
+        root.EnsureCurrent();
+        if (root.CurrentInputOwner != ControlCoordinator.InputOwner.None ||
+            !root.HasKeyboardFocus || !ReferenceEquals(root.FocusedControl, button) ||
             !root.IsCurrentKeyboardTargetForOwner(button, button.AttachmentVersion) ||
             !root.IsCurrentUiElementForOwner(this, AttachmentVersion) || !OwnsDirectButton(button) ||
             !AcceptsKeyboardNavigationModifiers(shift, control, alt, super)) return false;
-        Button[] eligible = GetEligibleButtons(element => root.IsCurrentUiElementForOwner(element), root.IsEnabledForOwner,
-            root.HasPlacementForOwner);
+        Button[] eligible = GetEligibleButtons(element => root.IsCurrentUiElementForOwner(element), root.IsEnabled,
+            root.HasPlacement);
         if (eligible.Length == 0) return false;
         Button? target = GetKeyboardNavigationTarget(key, button, eligible);
         if (target is null) return false;
@@ -421,20 +421,19 @@ public class ToolBar : UiElement
 
     internal void RevealFocusedButton(ControlCoordinator root, Button button, InteractionAdmission admission)
     {
-        long focusRevision = root.KeyboardFocusRevisionForOwner;
-        long inputRevision = root.InputRevisionForOwner;
-        long interactionGeneration = root.InteractionGenerationForOwner;
-        int inputOwner = root.InputOwnerForOwner;
+        long focusRevision = root.KeyboardFocusRevision;
+        long inputRevision = root.InputRevision;
+        long interactionGeneration = root.InteractionGeneration;
+        ControlCoordinator.InputOwner inputOwner = root.CurrentInputOwner;
         bool IsCurrent() => !root.IsDisposedForOwner && !button.IsDisposed &&
             ReferenceEquals(admission.Button, button) && IsTargetCurrent(root, admission) &&
-            button.IsTabStop && root.HasPlacementForOwner(button) && root.IsVisibleForInputForOwner(button) &&
-            root.IsKeyboardFocusedForOwner && ReferenceEquals(root.FocusedControlForOwner, button) &&
-            root.KeyboardFocusRevisionForOwner == focusRevision && root.InputRevisionForOwner == inputRevision &&
-            root.InteractionGenerationForOwner == interactionGeneration && root.InputOwnerForOwner == inputOwner;
+            button.IsTabStop && root.HasPlacement(button) && root.IsVisibleForInputForOwner(button) &&
+            root.HasKeyboardFocus && ReferenceEquals(root.FocusedControl, button) &&
+            root.KeyboardFocusRevision == focusRevision && root.InputRevision == inputRevision &&
+            root.InteractionGeneration == interactionGeneration && root.CurrentInputOwner == inputOwner;
 
         if (!IsCurrent()) return;
-        try { root.EnsureCurrentForOwner(); }
-        catch (ObjectDisposedException) when (root.IsDisposedForOwner) { return; }
+        if (!root.EnsureCurrentForInput()) return;
         if (!IsCurrent()) return;
         root.BringControlIntoView(button, IsCurrent);
     }
@@ -479,5 +478,5 @@ public class ToolBar : UiElement
         long OwnerAttachment, bool InitiallyEligible, long OwnerDisableRevision, long ButtonDisableRevision,
         Control? SourceFocus, long SourceFocusAttachment,
         long SourceFocusRevision, long SourceInputRevision, long SourceInteractionGeneration,
-        int SourceInputOwner);
+        ControlCoordinator.InputOwner SourceInputOwner);
 }

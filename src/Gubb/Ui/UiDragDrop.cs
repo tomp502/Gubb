@@ -642,7 +642,8 @@ public sealed class UiDragDrop
                 return false;
             }
 
-            if (!coordinator.TryGetCompletedInputScrollState(panel.Viewport, out bool isViewport, out _,
+            if (coordinator.SettledBlockLayout is not { } layout ||
+                !coordinator.TryGetCompletedInputScrollState(layout, panel.Viewport, out bool isViewport, out _,
                 out _, out var state))
             {
                 ClearEdgeScroll(session);
@@ -665,7 +666,7 @@ public sealed class UiDragDrop
                 return false;
             }
 
-            LogicalBounds visible = box.ContentBox.Intersect(clip).Intersect(coordinator.HostViewportForOwner);
+            LogicalBounds visible = box.ContentBox.Intersect(clip).Intersect(coordinator.InputHostViewport);
             if (visible.Width <= 0 || visible.Height <= 0 || !visible.Contains(session.X, session.Y))
             {
                 ClearEdgeScroll(session);

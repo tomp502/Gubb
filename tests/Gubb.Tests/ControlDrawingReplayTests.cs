@@ -5219,7 +5219,7 @@ public sealed class ControlDrawingReplayTests
 
         Assert.That(coordinator.TryGetDisplayPlacement(selectedClose, out LogicalBounds selectedCloseBounds, out _), Is.True);
         coordinator.SetKeyboardFocus(true);
-        Assert.That(coordinator.TrySetFocusedControlFromOwner(selected), Is.True);
+        Assert.That(coordinator.SetKeyboardTarget(selected), Is.True);
         coordinator.Update(viewport);
         Assert.That(coordinator.TestingFocusedControl, Is.SameAs(selected));
         Assert.That(selected.IsFocused, Is.True);
@@ -5305,7 +5305,7 @@ public sealed class ControlDrawingReplayTests
         selected.LocalStyle.Clear(StyleProperties.OutlineOffset);
         coordinator.Update(viewport);
 
-        Assert.That(coordinator.TrySetFocusedControlFromOwner(selectedClose), Is.True);
+        Assert.That(coordinator.SetKeyboardTarget(selectedClose), Is.True);
         coordinator.Update(viewport);
         Assert.That(selectedClose.IsFocused, Is.True);
         using (ControlFrame closeFocusedFrame = coordinator.Capture())
@@ -5318,7 +5318,7 @@ public sealed class ControlDrawingReplayTests
                 "A close-only focus outline stays on the close part.");
         }
 
-        Assert.That(coordinator.TrySetFocusedControlFromOwner(selected), Is.True);
+        Assert.That(coordinator.SetKeyboardTarget(selected), Is.True);
         coordinator.Update(viewport);
         selected.LocalStyle.Set(StyleProperties.Visibility, VisibilityMode.Hidden);
         coordinator.Update(viewport);
@@ -5450,7 +5450,7 @@ public sealed class ControlDrawingReplayTests
         root.SetStyleSheets([]);
         tabs.AllowReordering = true;
         coordinator.SetKeyboardFocus(true);
-        Assert.That(coordinator.TrySetFocusedControlFromOwner(selected), Is.True);
+        Assert.That(coordinator.SetKeyboardTarget(selected), Is.True);
         coordinator.Update(viewport);
         Assert.That(coordinator.TryGetDisplayPlacement(selected, out selectedBounds, out _), Is.True);
         Assert.That(coordinator.TryGetDisplayPlacement(inactive, out inactiveBounds, out _), Is.True);
@@ -5463,7 +5463,7 @@ public sealed class ControlDrawingReplayTests
         coordinator.Update(viewport);
         Assert.That(tabs.Headers[1], Is.SameAs(selected));
         Assert.That(tabs.TestingCloseButton(1), Is.SameAs(selectedClose));
-        Assert.That(coordinator.TrySetFocusedControlFromOwner(selected), Is.True);
+        Assert.That(coordinator.SetKeyboardTarget(selected), Is.True);
         coordinator.SetShowFocusCues(show: true);
         coordinator.Update(viewport);
         Assert.That(coordinator.TryGetDisplayPlacement(selected, out selectedBounds, out _), Is.True);

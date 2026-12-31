@@ -135,11 +135,11 @@ public partial class TreeView : UiElement
         node.VerifyOwner();
         ControlCoordinator? root = _inputCoordinator;
         if (!_labelEditEnabled || !IsEnabled || !Owns(node) ||
-            root is null || !root.IsInputRevealOwnerEligible(this))
+            root is null || !root.IsInputFocusOwnerEligible(this))
             return false;
 
         if (_labelEdit is { } current && ReferenceEquals(current.Node, node))
-            return ReferenceEquals(root.FocusedControlForOwner, current.Editor);
+            return ReferenceEquals(root.FocusedControl, current.Editor);
 
         var focusBefore = root.CaptureKeyboardFocus();
         if (_labelEdit is not null) CancelLabelEdit();
@@ -148,14 +148,14 @@ public partial class TreeView : UiElement
 
         if (_labelEdit is { } active)
             return ReferenceEquals(active.Node, node) &&
-                ReferenceEquals(root.FocusedControlForOwner, active.Editor);
+                ReferenceEquals(root.FocusedControl, active.Editor);
 
         bool FocusStillBelongsToRequest() =>
-            ReferenceEquals(root.FocusedControlForOwner, focusBefore.Control) ||
-            ReferenceEquals(root.FocusedControlForOwner, Caption(node));
+            ReferenceEquals(root.FocusedControl, focusBefore.Control) ||
+            ReferenceEquals(root.FocusedControl, Caption(node));
 
         if (!Owns(node) || !ReferenceEquals(_selectedNode, node) || !_labelEditEnabled || !IsEnabled ||
-            !root.IsInputRevealOwnerEligible(this) || !FocusStillBelongsToRequest()) return false;
+            !root.IsInputFocusOwnerEligible(this) || !FocusStillBelongsToRequest()) return false;
 
         NodeVisuals visual = _visuals[node];
         var editor = new TextBox(this) { Text = node.RawText };
@@ -187,7 +187,7 @@ public partial class TreeView : UiElement
         UpdateLabelEditorPlacement(edit);
 
         if (!ReferenceEquals(_labelEdit, edit) ||
-            !(FocusStillBelongsToRequest() || ReferenceEquals(root.FocusedControlForOwner, editor)))
+            !(FocusStillBelongsToRequest() || ReferenceEquals(root.FocusedControl, editor)))
         {
             if (ReferenceEquals(_labelEdit, edit)) CancelLabelEdit();
             return false;
@@ -202,7 +202,7 @@ public partial class TreeView : UiElement
             return false;
         }
 
-        return ReferenceEquals(_labelEdit, edit) && ReferenceEquals(root.FocusedControlForOwner, editor);
+        return ReferenceEquals(_labelEdit, edit) && ReferenceEquals(root.FocusedControl, editor);
     }
 
     internal TextBox? ActiveLabelEditor => _labelEdit?.Editor;
@@ -235,10 +235,10 @@ public partial class TreeView : UiElement
     private void SubmitLabelEdit(ControlCoordinator root, LabelEditSession edit)
     {
         string proposedText = edit.Editor.Text;
-        bool editorHadFocus = ReferenceEquals(root.FocusedControlForOwner, edit.Editor);
+        bool editorHadFocus = ReferenceEquals(root.FocusedControl, edit.Editor);
         if (!ReferenceEquals(_labelEdit, edit)) return;
         CancelLabelEdit();
-        root.EnsureCurrentForOwner();
+        root.EnsureCurrent();
         if (IsDisposed || !Owns(edit.Node)) return;
         RestoreCaptionFocusAfterEdit(root, edit, editorHadFocus);
         _labelEditRequested?.Invoke(this,
@@ -247,7 +247,7 @@ public partial class TreeView : UiElement
 
     private void RestoreCaptionFocusAfterEdit(ControlCoordinator root, LabelEditSession edit, bool editorHadFocus)
     {
-        if (editorHadFocus && root.IsKeyboardFocusedForOwner && root.FocusedControlForOwner is null &&
+        if (editorHadFocus && root.HasKeyboardFocus && root.FocusedControl is null &&
             ReferenceEquals(_selectedNode, edit.Node) && IsEnabled && IsCurrentFocusCaption(edit.Caption, edit.Node))
             root.SetKeyboardTarget(edit.Caption);
     }
@@ -719,7 +719,7 @@ public partial class TreeView : UiElement
         long sourceAttachment, ControlCoordinator.MenuInputState passAuthority, bool afterLayout,
         bool inputCancellationCompleted)
     {
-        if (!ReferenceEquals(root.FocusedControlForOwner, source) || root.FocusedAttachmentVersion != sourceAttachment ||
+        if (!ReferenceEquals(root.FocusedControl, source) || root.FocusedAttachmentVersion != sourceAttachment ||
             !root.IsFocusContinuationCurrent(passAuthority)) return FocusReconciliationResult.Superseded;
         return ReconcileFocusIntent(root, afterLayout, source, sourceAttachment, passAuthority);
     }
@@ -762,7 +762,7 @@ public partial class TreeView : UiElement
 
         long targetAttachment = target.AttachmentVersion;
         if (source is not null && (!root.IsFocusContinuationCurrent(passAuthority) ||
-            !ReferenceEquals(root.FocusedControlForOwner, source) || root.FocusedAttachmentVersion != sourceAttachment))
+            !ReferenceEquals(root.FocusedControl, source) || root.FocusedAttachmentVersion != sourceAttachment))
             return FocusReconciliationResult.Superseded;
         bool IntentCurrent() => !IsDisposed && AttachmentVersion == attachment &&
             _focusIntentPending && _focusIntentGeneration == generation && _focusIntentAttachment == attachment &&
@@ -772,16 +772,16 @@ public partial class TreeView : UiElement
         bool focused = root.TryApplyInputOwnerFocus(target, IntentCurrent);
         if (IntentCurrent() && root.IsInputFocusTarget(target)) ClearFocusIntent(generation, attachment);
         if (!afterLayout && root.IsFocusContinuationCurrent(passAuthority) && source is not null &&
-            ReferenceEquals(root.FocusedControlForOwner, source) && root.FocusedAttachmentVersion == sourceAttachment)
+            ReferenceEquals(root.FocusedControl, source) && root.FocusedAttachmentVersion == sourceAttachment)
             return FocusReconciliationResult.PreserveExactFocus;
         return focused || root.IsInputFocusTarget(target) || source is null ||
-            ReferenceEquals(root.FocusedControlForOwner, source) && root.FocusedAttachmentVersion == sourceAttachment
+            ReferenceEquals(root.FocusedControl, source) && root.FocusedAttachmentVersion == sourceAttachment
             ? FocusReconciliationResult.Continue : FocusReconciliationResult.Superseded;
     }
 
     internal override void RevealPendingInputTarget(ControlCoordinator root)
     {
-        if (!_revealRequested || !root.CanProcessInputReveal || _selectedNode is not { } node) return;
+        if (!_revealRequested || root.SettledBlockLayout is null || _selectedNode is not { } node) return;
         if (!Owns(node)) { SetRevealRequest(false); return; }
         Button? target = Caption(node);
         if (target is null || target.IsDisposed || !root.IsInputFocusTargetEligible(this, target) ||
@@ -841,9 +841,9 @@ public partial class TreeView : UiElement
             {
                 if (!repeat && !shift && !control && !alt && !super && !shortcut)
                 {
-                    bool editorHadFocus = ReferenceEquals(root.FocusedControlForOwner, edit.Editor);
+                    bool editorHadFocus = ReferenceEquals(root.FocusedControl, edit.Editor);
                     CancelLabelEdit();
-                    root.EnsureCurrentForOwner();
+                    root.EnsureCurrent();
                     if (!IsDisposed && Owns(edit.Node))
                         RestoreCaptionFocusAfterEdit(root, edit, editorHadFocus);
                 }
@@ -858,11 +858,11 @@ public partial class TreeView : UiElement
         if (focusedPart is not Button button || !TryGetOwnedButton(button, out _, out _)) return false;
         if (key == EditorKey.Enter)
         {
-            if (!root.IsCollectionNavigationEntryAvailableForOwner(button) || shift || control || alt || super ||
+            if (!root.IsFocusedWithoutInputOwner(button) || shift || control || alt || super ||
                 CaptureKeyboardState(button) is not { } activation ||
                 !SupportsActivation(activation)) return false;
             ControlCoordinator.FocusedKeyStamp focusStamp = root.CaptureFocusedKeyStampForOwner(button, captureDisable: true);
-            root.EnsureCurrentForOwner();
+            root.EnsureCurrent();
             if (!root.IsFocusedKeyStampCurrentForOwner(focusStamp, requireFocusTarget: true) ||
                 !IsCurrentKeyboardState(activation) || !root.IsInputFocusOwnerEligible(this) ||
                 !SupportsActivation(activation)) return true;
@@ -875,7 +875,7 @@ public partial class TreeView : UiElement
         }
         if (key is not (EditorKey.Up or EditorKey.Down or EditorKey.Home or EditorKey.End or EditorKey.Left or EditorKey.Right) ||
             shift || control || alt) return false;
-        if (!root.IsCollectionNavigationEntryAvailableForOwner(button)) return false;
+        if (!root.IsFocusedWithoutInputOwner(button)) return false;
 
         Control? navigationTarget = root.RefreshCollectionNavigationTarget(button,
             CapturePendingKeyboardNavigationTarget(root));
@@ -886,12 +886,12 @@ public partial class TreeView : UiElement
     internal override bool HandleCollectionPageNavigation(ControlCoordinator root, Control focused, bool forward,
         bool shift, bool control)
     {
-        if (!root.IsCollectionNavigationEntryAvailableForOwner(focused) || !root.IsInputFocusOwnerEligible(this) ||
+        if (!root.IsFocusedWithoutInputOwner(focused) || !root.IsInputFocusOwnerEligible(this) ||
             focused is not Button button || CaptureKeyboardState(button) is not { } state ||
             !SupportsPageNavigation(state, shift, control)) return false;
         ControlCoordinator.CollectionPageNavigationStamp stamp =
             root.CaptureCollectionPageNavigationStampForOwner(this, button);
-        root.EnsureCurrentForOwner();
+        root.EnsureCurrent();
         if (!IsCurrentKeyboardState(state) || !root.IsInputFocusOwnerEligible(this) ||
             !root.TryReserveCollectionPageNavigationForOwner(stamp, this, button, out BlockLayoutResult? layout)) return true;
         PageNavigate(state, forward, layout);
@@ -1266,7 +1266,7 @@ public partial class TreeView : UiElement
     internal override Control? CapturePendingKeyboardNavigationTarget(ControlCoordinator root)
     {
         if (!_focusIntentPending || !_focusIntentRequiresTreeFocus || _focusIntentAttachment != AttachmentVersion ||
-            _focusIntentKeyboardRevision != root.KeyboardFocusRevisionForOwner || !root.IsLogicalFocusOwner(this)) return null;
+            _focusIntentKeyboardRevision != root.KeyboardFocusRevision || !root.IsLogicalFocusOwner(this)) return null;
         Control? target = FocusIntentTarget(_focusIntentNode);
         return target is Button button && IsFocusIntentTargetValid(_focusIntentNode) &&
             IsCurrentFocusIntentTarget(button, _focusIntentNode) ? button : null;
@@ -1325,7 +1325,7 @@ public partial class TreeView : UiElement
         if (IsDisposed || capture.Row.IsDisposed) return false;
         if (capture.Node is not { } node || capture.Disclosure || AttachmentVersion != capture.OwnerAttachment) return false;
         if (!root.IsOwnedButtonRetiredInputCurrent(retirement, disableStamp) ||
-            !root.IsOwnedButtonControlEnabled(capture.Row) || !root.IsOwnedButtonSettledRowCurrent(capture.Row)) return false;
+            !root.IsEnabled(capture.Row) || !root.IsOwnedButtonSettledRowCurrent(capture.Row)) return false;
         if (!_checkBoxes || !ReferenceEquals(_selectedNode, node)) return false;
         if (!Owns(node) || node.IsChecked != capture.Checked || capture.Row.AttachmentVersion != capture.RowAttachment) return false;
         if (!TryGetOwnedButton(capture.Row, out TreeNode? mapped, out bool disclosure) ||
@@ -1750,7 +1750,7 @@ public partial class TreeView : UiElement
         _focusIntentAttachment = AttachmentVersion;
         if (_inputCoordinator is { } root)
         {
-            _focusIntentKeyboardRevision = root.InputFocusRevision;
+            _focusIntentKeyboardRevision = root.KeyboardFocusRevision;
             _focusIntentRequiresTreeFocus = root.IsCurrentInputFocusOwner(this, _focusIntentKeyboardRevision);
             ApplyPendingInputFocus(root);
         }

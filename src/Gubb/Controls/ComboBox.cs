@@ -422,11 +422,11 @@ public partial class ComboBox : UiElement
     {
         request = null;
         if (!OwnsPopupKeyboardTarget(focused)) return false;
-        coordinator.EnsureCurrentForOwner();
-        if (!coordinator.IsKeyboardFocusedForOwner || !ReferenceEquals(coordinator.FocusedControlForOwner, focused) ||
+        coordinator.EnsureCurrent();
+        if (!coordinator.HasKeyboardFocus || !ReferenceEquals(coordinator.FocusedControl, focused) ||
             !coordinator.IsCurrentKeyboardTargetForOwner(focused, focused.AttachmentVersion) ||
             !OwnsPopupKeyboardTarget(focused)) return false;
-        if (!coordinator.InputOwnerIsNone || coordinator.SemanticInvocationIsActive) return true;
+        if (coordinator.CurrentInputOwner != ControlCoordinator.InputOwner.None || coordinator.SemanticInvocationIsActive) return true;
         return TryCreateComboArrowRequest(focused, coordinator, repeat: false,
             coordinator.KeyboardFocusRevision, coordinator.InteractionGeneration, out request);
     }
@@ -746,8 +746,8 @@ public partial class ComboBox : UiElement
         if (pending is null) return false;
         _pendingSuggestions = null;
         if (!_suggestionsEnabled || !ReferenceEquals(focused, _editor) || !PartsAlive || IsDisposed || !IsEnabled ||
-            !ReferenceEquals(_editor.Parent, this) || !coordinator.IsKeyboardFocusedForOwner ||
-            !ReferenceEquals(coordinator.FocusedControlForOwner, focused) ||
+            !ReferenceEquals(_editor.Parent, this) || !coordinator.HasKeyboardFocus ||
+            !ReferenceEquals(coordinator.FocusedControl, focused) ||
             coordinator.KeyboardFocusRevision != expectedFocusRevision ||
             pending.Serial != _operationSerial || pending.OwnerAttachment != AttachmentVersion ||
             pending.EditorAttachment != _editor.AttachmentVersion || pending.ValueRevision != _valueRevision ||

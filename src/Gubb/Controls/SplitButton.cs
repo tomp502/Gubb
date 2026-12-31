@@ -180,10 +180,11 @@ public class SplitButton : UiElement
         activationRequested = false;
         if (!OwnsPopupKeyboardTarget(focused) || key != PopupKey.Down || repeat ||
             shift || control || super || _menuRequested is null) return false;
-        coordinator.EnsureCurrentForOwner();
-        if (!coordinator.IsKeyboardFocusedForOwner || !ReferenceEquals(coordinator.FocusedControlForOwner, focused) ||
+        coordinator.EnsureCurrent();
+        if (!coordinator.HasKeyboardFocus || !ReferenceEquals(coordinator.FocusedControl, focused) ||
             !coordinator.IsCurrentKeyboardTargetForOwner(focused, focused.AttachmentVersion) ||
-            !OwnsPopupKeyboardTarget(focused) || !coordinator.InputOwnerIsNone || coordinator.SemanticInvocationIsActive)
+            !OwnsPopupKeyboardTarget(focused) || coordinator.CurrentInputOwner != ControlCoordinator.InputOwner.None ||
+            coordinator.SemanticInvocationIsActive)
             return false;
         _menuRequested?.Invoke(this, EventArgs.Empty);
         return true;

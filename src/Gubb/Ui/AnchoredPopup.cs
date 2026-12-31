@@ -209,7 +209,7 @@ internal sealed class AnchoredPopupSession : IPopupSession
                 PopupKey.Left or PopupKey.Right or PopupKey.Home or PopupKey.End or PopupKey.PageUp or PopupKey.PageDown))
                 return new(PopupRoute.Consumed);
             ControlCoordinator controls = _controls!;
-            Control? focused = controls.FocusedControlForOwner;
+            Control? focused = controls.FocusedControl;
             bool StillCurrent() => IsOpen && ReferenceEquals(_controls, controls) &&
                 IsCurrent(context, checkFocus: false);
             bool CanContinueTab() => StillCurrent() && _pendingCommit is null && !_cancelRequested;
@@ -223,7 +223,7 @@ internal sealed class AnchoredPopupSession : IPopupSession
                 }
                 else if (key == PopupKey.Tab)
                 {
-                    long focusRevision = controls.KeyboardFocusRevisionForOwner;
+                    long focusRevision = controls.KeyboardFocusRevision;
                     long focusAttachment = focused?.AttachmentVersion ?? 0;
                     handled = controls.HandleFocusedKey(EditorKey.Tab, repeat, shift, control, alt, super,
                         shortcut: control || alt || super, ownerOnly: true);
@@ -232,7 +232,7 @@ internal sealed class AnchoredPopupSession : IPopupSession
                     if (!CanContinueTab()) return PendingRoute();
 
                     bool focusCurrent = focused is null
-                        ? controls.FocusedControlForOwner is null && controls.KeyboardFocusRevisionForOwner == focusRevision
+                        ? controls.FocusedControl is null && controls.KeyboardFocusRevision == focusRevision
                         : controls.IsFocusedKeyOfferCurrent(focused, focusAttachment, focusRevision);
                     if (!focusCurrent) return PendingRoute();
 
@@ -255,12 +255,11 @@ internal sealed class AnchoredPopupSession : IPopupSession
 
             if (!handled && key == PopupKey.Enter && !repeat && !shift && !control && !alt && !super &&
                 focused is Button button && button.IsOrdinaryFormActionCandidate &&
-                ReferenceEquals(controls.FocusedControlForOwner, button) &&
                 controls.IsFocusedControlForOwner(button) && IsOpen && ReferenceEquals(_controls, controls) &&
                 IsCurrent(context, checkFocus: false))
                 controls.TryInvoke(button, lastAdmission: () => button.IsOrdinaryFormActionCandidate &&
                     IsOpen && ReferenceEquals(_controls, controls) &&
-                    ReferenceEquals(controls.FocusedControlForOwner, button) && controls.IsFocusedControlForOwner(button) &&
+                    controls.IsFocusedControlForOwner(button) &&
                     IsCurrent(context, checkFocus: false));
             return PendingRoute();
         }
@@ -285,7 +284,7 @@ internal sealed class AnchoredPopupSession : IPopupSession
         accepted = false;
         if (_busy || !IsOpen || !ObserveBeforeInput(context)) return new(_cancelRequested ? PopupRoute.Cancel : PopupRoute.Consumed);
         ControlCoordinator? controls = _controls;
-        if (controls is null || !ReferenceEquals(controls.FocusedControlForOwner, target)) return new(PopupRoute.Consumed);
+        if (controls is null || !ReferenceEquals(controls.FocusedControl, target)) return new(PopupRoute.Consumed);
         _busy = true;
         _operation = context;
         try

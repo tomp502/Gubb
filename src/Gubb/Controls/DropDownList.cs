@@ -426,11 +426,11 @@ public class DropDownList : Control
         {
             if (repeat)
             {
-                bool Current() => coordinator.IsKeyboardFocusedForOwner &&
-                    ReferenceEquals(coordinator.FocusedControlForOwner, focused) &&
+                bool Current() => coordinator.HasKeyboardFocus &&
+                    ReferenceEquals(coordinator.FocusedControl, focused) &&
                     coordinator.IsCurrentKeyboardTargetForOwner(focused, focused.AttachmentVersion) &&
                     OwnsPopupKeyboardTarget(focused);
-                coordinator.EnsureCurrentForOwner();
+                coordinator.EnsureCurrent();
                 if (!Current()) return false;
                 activationRequested = true;
                 return true;
@@ -443,14 +443,14 @@ public class DropDownList : Control
         }
         if (!repeat && key is (PopupKey.Down or PopupKey.Up))
         {
-            bool Current() => coordinator.IsKeyboardFocusedForOwner &&
-                ReferenceEquals(coordinator.FocusedControlForOwner, focused) &&
+            bool Current() => coordinator.HasKeyboardFocus &&
+                ReferenceEquals(coordinator.FocusedControl, focused) &&
                 coordinator.IsCurrentKeyboardTargetForOwner(focused, focused.AttachmentVersion) &&
                 OwnsPopupKeyboardTarget(focused);
             if (!Current()) return false;
             ResetOwnedTypeAhead();
-            coordinator.EnsureCurrentForOwner();
-            if (!Current() || !coordinator.InputOwnerIsNone) return false;
+            coordinator.EnsureCurrent();
+            if (!Current() || coordinator.CurrentInputOwner != ControlCoordinator.InputOwner.None) return false;
             MoveSelection(forward: key == PopupKey.Down);
             return true;
         }
@@ -461,16 +461,16 @@ public class DropDownList : Control
     {
         request = null;
         if (!OwnsPopupKeyboardTarget(focused)) return false;
-        bool Current() => coordinator.IsKeyboardFocusedForOwner &&
-            ReferenceEquals(coordinator.FocusedControlForOwner, focused) &&
+        bool Current() => coordinator.HasKeyboardFocus &&
+            ReferenceEquals(coordinator.FocusedControl, focused) &&
             coordinator.IsCurrentKeyboardTargetForOwner(focused, focused.AttachmentVersion) &&
             OwnsPopupKeyboardTarget(focused);
-        coordinator.EnsureCurrentForOwner();
+        coordinator.EnsureCurrent();
         if (!Current()) return false;
         ResetOwnedTypeAhead();
-        coordinator.EnsureCurrentForOwner();
+        coordinator.EnsureCurrent();
         if (!Current()) return false;
-        if (!coordinator.InputOwnerIsNone || coordinator.SemanticInvocationIsActive) return true;
+        if (coordinator.CurrentInputOwner != ControlCoordinator.InputOwner.None || coordinator.SemanticInvocationIsActive) return true;
         return TryCreateDropDownActivationRequest(focused, coordinator, repeat: false,
             coordinator.KeyboardFocusRevision, coordinator.InteractionGeneration, out request);
     }
@@ -606,15 +606,13 @@ public class DropDownList : Control
                 out ControlCoordinator.PhysicalPointerCaptureState nextCapture)) return false;
         press.Capture = nextCapture;
         bool Current() => IsCurrentPointerPress(press, root);
-        try { root.EnsureCurrentForOwner(); }
-        catch (ObjectDisposedException) when (root.IsDisposedForOwner) { return false; }
+        if (!root.EnsureCurrentForInput()) return false;
         if (!Current()) return false;
         root.SetPointer(x, y);
         if (!root.SetHoverAtGuarded(x, y, Current)) return false;
-        try { root.EnsureCurrentForOwner(); }
-        catch (ObjectDisposedException) when (root.IsDisposedForOwner) { return false; }
+        if (!root.EnsureCurrentForInput()) return false;
         if (!Current()) return false;
-        SetPressed(root.IsPlacementHitForOwner(this, x, y) && IsEnabled);
+        SetPressed(root.IsPlacementHit(this, x, y) && IsEnabled);
         return Current();
     }
     internal override bool TryReserveOwnedPointerRelease(object token, double x, double y,
@@ -643,11 +641,10 @@ public class DropDownList : Control
             bool Current() => IsCurrentPointerPress(press, root);
             root.SetPointer(release.X, release.Y);
             if (!root.SetHoverAtGuarded(release.X, release.Y, Current)) return true;
-            try { root.EnsureCurrentForOwner(); }
-            catch (ObjectDisposedException) when (root.IsDisposedForOwner) { return true; }
+            if (!root.EnsureCurrentForInput()) return true;
             if (!Current()) return true;
 
-            if (root.IsPlacementHitForOwner(this, release.X, release.Y) &&
+            if (root.IsPlacementHit(this, release.X, release.Y) &&
                 root.IsCurrentKeyboardTargetForOwner(this, press.Admission.AttachmentVersion) &&
                 root.TryGetPopupOwnerPlacement(this, out LogicalBounds anchor, out LogicalBounds clip) && Current())
             {
@@ -676,7 +673,7 @@ public class DropDownList : Control
             ControlCoordinator.MenuInputState afterCleanup = root.CaptureMenuInputState();
             bool PressClearCurrent() => _pointerPress is null && !IsDisposed && IsAttached &&
                 AttachmentVersion == press.Admission.AttachmentVersion &&
-                afterCleanup.InputOwnerValue == (int)ControlCoordinator.InputOwner.None &&
+                afterCleanup.InputOwner == ControlCoordinator.InputOwner.None &&
                 afterCleanup.ActiveControl is null && afterCleanup.ActiveAttachment == 0;
             if (PressClearCurrent() && !HasDetachingNodeInSubtree() && _isPressed) SetPressed(false);
             bool PublishCurrent() => physicalRetired && root.IsRetiredPhysicalPointerGrantCurrent(
@@ -711,14 +708,14 @@ public class DropDownList : Control
         ControlCoordinator.MenuInputState retiredState = root.CancelPhysicalPointerCapture(this, press, this,
             press.Admission.AttachmentVersion, press.Capture.PressSequence);
         bool CleanupCurrent() => root.IsMenuInputStateCurrent(retiredState) &&
-            retiredState.InputOwnerValue == (int)ControlCoordinator.InputOwner.None &&
+            retiredState.InputOwner == ControlCoordinator.InputOwner.None &&
             retiredState.ActiveControl is null && retiredState.ActiveAttachment == 0 && _pointerPress is null &&
             !IsDisposed && IsAttached && AttachmentVersion == press.Admission.AttachmentVersion;
         if (CleanupCurrent()) root.SetActivePathGuarded(null, CleanupCurrent);
         ControlCoordinator.MenuInputState afterCleanup = root.CaptureMenuInputState();
         bool PressClearCurrent() => _pointerPress is null && !IsDisposed && IsAttached &&
             AttachmentVersion == press.Admission.AttachmentVersion &&
-            afterCleanup.InputOwnerValue == (int)ControlCoordinator.InputOwner.None &&
+            afterCleanup.InputOwner == ControlCoordinator.InputOwner.None &&
             afterCleanup.ActiveControl is null && afterCleanup.ActiveAttachment == 0;
         if (PressClearCurrent() && !HasDetachingNodeInSubtree() && _isPressed) SetPressed(false);
         return true;

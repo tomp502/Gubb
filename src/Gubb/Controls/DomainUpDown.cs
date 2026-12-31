@@ -225,7 +225,7 @@ public class DomainUpDown : UiElement
     internal override bool HandleFocusedKey(ControlCoordinator root, Control focusedPart, EditorKey key, bool repeat,
         bool shift, bool control, bool alt, bool super, bool shortcut)
     {
-        root.VerifyOwnerThreadForOwner();
+        root.VerifyOwnerThread();
         if (!ReferenceEquals(focusedPart, _editor) || !OwnsInputPart(_editor)) return false;
         NumericKey? action = key == EditorKey.Up ? NumericKey.Up : key == EditorKey.Down ? NumericKey.Down : null;
         if (action is not NumericKey value || shift || control || alt || super ||
@@ -238,7 +238,7 @@ public class DomainUpDown : UiElement
             !_editor.TryGetTextInputRevision(out long currentEditorRevision) || currentEditorRevision != originalEditorRevision ||
             !root.IsOwnedEditorKeyStampCurrentForOwner(rootStamp, this, admission.OwnerAttachment)) return false;
 
-        root.EnsureCurrentForOwner();
+        root.EnsureCurrent();
         if (!IsCurrentDomainKeyAdmission(admission) ||
             !_editor.TryGetTextInputRevision(out currentEditorRevision) || currentEditorRevision != originalEditorRevision ||
             !root.IsOwnedEditorKeyStampCurrentForOwner(rootStamp, this, admission.OwnerAttachment)) return true;
@@ -248,7 +248,7 @@ public class DomainUpDown : UiElement
         bool handled = HandleDomainKey(value, out long completionRevision, out long completionEditorRevision);
         if (handled && IsCurrentDomainKeyCompletion(admission, completionRevision, completionEditorRevision) &&
             root.IsOwnedEditorKeyStampCurrentForOwner(reservedStamp, this, admission.OwnerAttachment))
-            root.MarkOwnedEditorKeyChanged();
+            root.NotifyInputOwnerChanged();
         return true;
     }
 

@@ -1757,12 +1757,12 @@ public sealed class StatusBarTransitionClockTests
             return [new UiMenuAction("ToolBar settings", true, static () => { })];
         });
         ControlCoordinator coordinator = fixture.Window.Coordinator!;
-        Assert.That(coordinator.HasPlacementForOwner(more), Is.False,
+        Assert.That(coordinator.HasPlacement(more), Is.False,
             "A wide toolbar keeps its More button out of the layout when its commands fit.");
         SetToolbarWidth(150);
-        Assert.That(coordinator.HasPlacementForOwner(unnamed), Is.True,
+        Assert.That(coordinator.HasPlacement(unnamed), Is.True,
             "An unnamed button needs no overflow label while it remains on the toolbar.");
-        Assert.That(coordinator.HasPlacementForOwner(more), Is.True);
+        Assert.That(coordinator.HasPlacement(more), Is.True);
         coordinator.SetKeyboardFocus(true);
 
         void OpenOverflowMenuFromKeyboard()
@@ -1900,11 +1900,11 @@ public sealed class StatusBarTransitionClockTests
 
         OpenOverflowMenu();
         SetToolbarWidth(300);
-        Assert.That(coordinator.HasPlacementForOwner(more), Is.False);
+        Assert.That(coordinator.HasPlacement(more), Is.False);
         Assert.That(fixture.Window.IsMenuInputBlocked, Is.False,
             "Widening the toolbar until More is unnecessary closes its open menu.");
         SetToolbarWidth(150);
-        Assert.That(coordinator.HasPlacementForOwner(more), Is.True);
+        Assert.That(coordinator.HasPlacement(more), Is.True);
 
         Assert.That(coordinator.TryGetDisplayBounds(more, out LogicalBounds moreBounds), Is.True);
         Assert.That(fixture.Window.TryOpenContextMenu(false,
@@ -1927,14 +1927,14 @@ public sealed class StatusBarTransitionClockTests
         Assert.That(fixture.Window.IsMenuInputBlocked, Is.False);
 
         SetToolbarWidth(300);
-        Assert.That(coordinator.HasPlacementForOwner(more), Is.False);
+        Assert.That(coordinator.HasPlacement(more), Is.False);
         SetToolbarWidth(150);
-        Assert.That(coordinator.HasPlacementForOwner(more), Is.True);
+        Assert.That(coordinator.HasPlacement(more), Is.True);
 
         Assert.That(fixture.Root.RemoveChild(toolbar), Is.True);
         fixture.Root.AddChild(toolbar);
         fixture.Window.PaintWithOutcome();
-        Assert.That(coordinator.HasPlacementForOwner(more), Is.True);
+        Assert.That(coordinator.HasPlacement(more), Is.True);
         OpenOverflowMenuFromKeyboard();
         Assert.That(fixture.Window.IsMenuInputBlocked, Is.True,
             "The reattached toolbar's keyboard registration opens More.");
@@ -2002,7 +2002,7 @@ public sealed class StatusBarTransitionClockTests
 
         toolbar.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(100));
         fixture.Window.PaintWithOutcome();
-        Assert.That(coordinator.HasPlacementForOwner(unnamed), Is.False,
+        Assert.That(coordinator.HasPlacement(unnamed), Is.False,
             "The unnamed icon moves into More only after the toolbar no longer has room for it.");
         InvalidOperationException? missingName = Assert.Throws<InvalidOperationException>(OpenOverflowMenu,
             "The missing label is rejected only when More needs to display that unnamed icon.");
@@ -2330,7 +2330,7 @@ public sealed class StatusBarTransitionClockTests
 
         var sliderValues = new List<int>();
         slider.ValueChanged += (_, args) => sliderValues.Add(args.Value);
-        Assert.That(CurrentPopup(fixture.Window).Controls!.FocusedControlForOwner, Is.SameAs(slider));
+        Assert.That(CurrentPopup(fixture.Window).Controls!.FocusedControl, Is.SameAs(slider));
         Assert.That(RoutePopupRangeKey(fixture.Window, PopupKey.Right), Is.True);
         Assert.That(RoutePopupRangeKey(fixture.Window, PopupKey.PageUp), Is.True);
         Assert.That(RoutePopupRangeKey(fixture.Window, PopupKey.Home), Is.True);
@@ -2341,7 +2341,7 @@ public sealed class StatusBarTransitionClockTests
         var selections = new List<(int Lower, int Upper)>();
         range.SelectionChanged += (_, args) => selections.Add((args.LowerValue, args.UpperValue));
         Assert.That(fixture.Window.RoutePopupKey(PopupKey.Tab, repeat: false, UiKeyModifiers.None), Is.True);
-        Assert.That(CurrentPopup(fixture.Window).Controls!.FocusedControlForOwner, Is.SameAs(range));
+        Assert.That(CurrentPopup(fixture.Window).Controls!.FocusedControl, Is.SameAs(range));
         Assert.That(RoutePopupRangeKey(fixture.Window, PopupKey.Down), Is.True);
         Assert.That(RoutePopupRangeKey(fixture.Window, PopupKey.Right), Is.True);
         Assert.That(RoutePopupRangeKey(fixture.Window, PopupKey.PageDown), Is.True);
@@ -8716,7 +8716,7 @@ public sealed class StatusBarTransitionClockTests
         Control target = grid.GetFocusCellTarget(0, 0)!;
         Assert.That(coordinator.SetKeyboardTarget(target), Is.True);
         Assert.That(coordinator.HasTextFocus, Is.False);
-        Assert.That(coordinator.IsKeyboardFocused, Is.True);
+        Assert.That(coordinator.HasKeyboardFocus, Is.True);
 
         int changes = 0;
         grid.CellChanged += (_, _) => changes++;
@@ -8732,7 +8732,7 @@ public sealed class StatusBarTransitionClockTests
         Assert.That(changes, Is.Zero);
 
         native.KeyboardFocused = false;
-        Assert.That(coordinator.IsKeyboardFocused, Is.True,
+        Assert.That(coordinator.HasKeyboardFocus, Is.True,
             "Changing only the native input facts does not move managed keyboard focus.");
         Assert.That(fixture.Window.HandleEditorClipboardKey(coordinator, EditorKey.Copy), Is.False);
         Assert.That(native.Writes, Is.EqualTo(new[] { " kept whitespace " }));

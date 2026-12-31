@@ -190,6 +190,47 @@ public sealed class PopupInputRoutingTests
     }
 
     [Test]
+    public void PublicPopupEnterRechecksTheOriginalTargetAfterOrdinaryRouteMovesFocus()
+    {
+        var first = new Button("First");
+        first.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        first.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(100));
+        first.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(30));
+        using var fixture = new AnchoredPopupHarness(first);
+        fixture.Open();
+
+        ControlCoordinator controls = fixture.Session.Controls!;
+        Assert.That(controls.SetKeyboardTarget(first), Is.True);
+        int firstClicks = 0;
+        int actionClicks = 0;
+        first.Click += (_, _) => firstClicks++;
+        fixture.Action.Click += (_, _) => actionClicks++;
+
+        PopupRouteResult declined = fixture.Session.RouteKey(fixture.Context(), PopupKey.Enter, repeat: false,
+            shift: false, control: false, alt: false, super: false,
+            ordinaryRoute: (coordinator, _, _, _, _, _, _, _) =>
+            {
+                Assert.That(coordinator.SetKeyboardTarget(fixture.Action), Is.True);
+                return false;
+            });
+
+        Assert.That(declined.Route, Is.EqualTo(PopupRoute.Consumed));
+        Assert.That(firstClicks, Is.Zero);
+        Assert.That(actionClicks, Is.Zero,
+            "Declining the original Enter route cannot activate its new focus target in the same input offer.");
+        Assert.That(controls.FocusedControl, Is.SameAs(fixture.Action));
+
+        PopupRouteResult fresh = fixture.Session.RouteKey(fixture.Context(), PopupKey.Enter, repeat: false,
+            shift: false, control: false, alt: false, super: false);
+
+        Assert.That(fresh.Route, Is.EqualTo(PopupRoute.Consumed));
+        Assert.That(firstClicks, Is.Zero);
+        Assert.That(actionClicks, Is.EqualTo(1),
+            "A fresh Enter may activate the current target exactly once.");
+        Assert.That(controls.FocusedControl, Is.SameAs(fixture.Action));
+    }
+
+    [Test]
     public void PublicPopupOffersTabToDataGridBeforeMovingToTheNextPopupField()
     {
         var grid = new DataGrid([new DataGridColumn("First", 120), new DataGridColumn("Second", 120)],
@@ -229,11 +270,11 @@ public sealed class PopupInputRoutingTests
         Assert.That(popupControls.SetKeyboardTarget(lastEditor), Is.True);
         Assert.That(fixture.Session.RouteKey(fixture.Context(), PopupKey.Tab, repeat: false,
             shift: false, control: false, alt: false, super: false).Route, Is.EqualTo(PopupRoute.Consumed));
-        Assert.That(popupControls.FocusedControlForOwner, Is.SameAs(fixture.Action));
+        Assert.That(popupControls.FocusedControl, Is.SameAs(fixture.Action));
         Control lastCell = grid.GetFocusCellTarget(0, 1)!;
         Assert.That(fixture.Session.RouteKey(fixture.Context(), PopupKey.Tab, repeat: false,
             shift: true, control: false, alt: false, super: false).Route, Is.EqualTo(PopupRoute.Consumed));
-        Assert.That(popupControls.FocusedControlForOwner, Is.SameAs(lastCell));
+        Assert.That(popupControls.FocusedControl, Is.SameAs(lastCell));
     }
 
     [Test]
@@ -784,6 +825,61 @@ public sealed class PopupInputRoutingTests
         Assert.That(changes.Select(change => (change.OldIndex, change.OldValue, change.NewIndex, change.NewValue)),
             Is.EqualTo(new[] { (0, "alpha", 1, "beta") }));
         Assert.That(session.IsOpen, Is.False);
+    }
+
+    [Test]
+    public void ResizedClosedListPressCancelsOutsideReleaseAndFreshPressUsesCurrentBounds()
+    {
+        using var root = new UiRoot();
+        var list = new DropDownList([
+            new DropDownOption("Alpha", "alpha"),
+            new DropDownOption("Beta", "beta")
+        ], 0);
+        list.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        list.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(320));
+        list.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(40));
+        root.AddChild(list);
+
+        using var coordinator = new ControlCoordinator(root, static () => { }, measureText: MeasureText);
+        coordinator.Update(Content);
+        coordinator.SetKeyboardFocus(true);
+        Assert.That(coordinator.SetKeyboardTarget(list), Is.True);
+        Assert.That(coordinator.TryGetDisplayPlacement(list, out LogicalBounds initialBounds, out _), Is.True);
+
+        double y = initialBounds.Y + initialBounds.Height / 2;
+        double originalX = initialBounds.X + initialBounds.Width / 2;
+
+        Assert.That(coordinator.PointerPressed(originalX, y), Is.True);
+        Assert.That(list.IsPressed, Is.True);
+
+        list.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(140));
+        coordinator.PointerMoved(originalX, y);
+        Assert.That(list.IsPressed, Is.False);
+
+        double currentX = initialBounds.X + 70;
+        coordinator.PointerMoved(currentX, y);
+        Assert.That(list.IsPressed, Is.True);
+
+        list.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(60));
+        coordinator.PointerReleased(currentX, y);
+
+        Assert.That(list.IsPressed, Is.False);
+        Assert.That(coordinator.TakePopupOpenRequest(includePointer: true), Is.Null);
+        Assert.That(list.SelectedIndex, Is.Zero);
+        Assert.That(list.SelectedValue, Is.EqualTo("alpha"));
+
+        double freshX = initialBounds.X + 30;
+        Assert.That(coordinator.PointerPressed(freshX, y), Is.True);
+        coordinator.PointerReleased(freshX, y);
+
+        using PopupOpenRequest? request = coordinator.TakePopupOpenRequest(includePointer: true);
+        Assert.That(request, Is.Not.Null);
+        Assert.That(coordinator.TakePopupOpenRequest(includePointer: true), Is.Null);
+        Assert.That(request!.Owner, Is.SameAs(list));
+        Assert.That(request.AnchorBounds.Width, Is.EqualTo(60));
+        Assert.That(coordinator.IsPopupRequestCurrent(request), Is.True);
+        Assert.That(list.SelectedIndex, Is.Zero);
+        Assert.That(list.SelectedValue, Is.EqualTo("alpha"));
     }
 
     [Test]

@@ -114,8 +114,8 @@ public sealed class RadioButtonGroup : IDisposable
         MemberRevision? candidateRevision = candidate is not null &&
             TryCaptureMemberRevision(candidate, candidate.AttachmentVersion, out MemberRevision revision) ? revision : null;
         RadioButton? anchor = null;
-        if (candidate is null && root.FocusedControlForOwner is RadioButton focused &&
-            ReferenceEquals(focused.Group, this) && placed.Contains(focused) && root.IsEnabledForOwner(focused) &&
+        if (candidate is null && root.FocusedControl is RadioButton focused &&
+            ReferenceEquals(focused.Group, this) && placed.Contains(focused) && root.IsEnabled(focused) &&
             focused.IsTabTraversalCandidate)
             anchor = focused;
         return new TabTraversalSnapshot(candidate, anchor, candidateRevision);
@@ -161,9 +161,9 @@ public sealed class RadioButtonGroup : IDisposable
         if (target is not RadioButton button || ownerAdmission is not Func<bool> targetAuthority ||
             !ReferenceEquals(button.Group, this) || button.AttachmentVersion != attachment) return;
         ControlCoordinator.MenuInputState beforeEnsure = root.CaptureMenuInputState();
-        root.EnsureCurrentForOwner();
-        if (!root.IsMenuInputStateCurrent(beforeEnsure) || !ReferenceEquals(root.FocusedControlForOwner, button) ||
-            !root.IsKeyboardFocusedForOwner || !targetAuthority()) return;
+        root.EnsureCurrent();
+        if (!root.IsMenuInputStateCurrent(beforeEnsure) || !ReferenceEquals(root.FocusedControl, button) ||
+            !root.HasKeyboardFocus || !targetAuthority()) return;
         root.RevealOwnedOperationTarget(button, attachment, targetAuthority);
     }
 
@@ -201,9 +201,9 @@ public sealed class RadioButtonGroup : IDisposable
     internal bool HandleArrowKey(ControlCoordinator root, RadioButton current, EditorKey key, bool repeat,
         bool shift, bool shortcut, bool alt)
     {
-        root.VerifyOwnerThreadForOwner();
-        root.ThrowIfDisposedForOwner();
-        root.EnsureCurrentForOwner();
+        root.VerifyOwnerThread();
+        root.ThrowIfDisposed();
+        root.EnsureCurrent();
         if (!current.AcceptsArrowNavigation(repeat, shift, shortcut, alt) || !root.IsRadioArrowCurrent(current)) return false;
         bool left = key is EditorKey.Left or EditorKey.Up;
         RadioButton? next = FindArrowCandidate(current, left, root.IsRadioArrowCandidate);
@@ -217,7 +217,7 @@ public sealed class RadioButtonGroup : IDisposable
 
         if (!IsCurrent()) return true;
         root.RevealOwnedOperationTarget(next, attachment, IsCurrent);
-        root.EnsureCurrentForOwner();
+        root.EnsureCurrent();
         if (!IsCurrent()) return true;
         next.SelectFromInput();
         return true;
@@ -426,7 +426,7 @@ public class RadioButton : Control
             !root.EnsureCurrentForInput() || !IsCurrent() || !IsOriginalReleaseStateCurrent()) return;
 
         if (!root.RequestOwnedOperationFocus(this, captured.Attachment, out var focusResult)) return;
-        bool TargetFocusCurrent() => IsCurrent() && ReferenceEquals(root.CurrentFocusedControl, this) &&
+        bool TargetFocusCurrent() => IsCurrent() && ReferenceEquals(root.FocusedControl, this) &&
             root.KeyboardFocusRevision == focusResult.FocusRevision && root.InputRevision == focusResult.InputRevision &&
             root.InteractionGeneration == focusResult.InteractionGeneration;
         if (!TargetFocusCurrent()) return;

@@ -676,11 +676,11 @@ public class TextEditor : Control
         ControlCoordinator.PointerOwnerGeometry ownerGeometry, ControlCoordinator root,
         bool hasHostViewport, LogicalBounds hostViewport, bool consumeOnly)
     {
-        Control? focused = root.FocusedControlForOwner;
+        Control? focused = root.FocusedControl;
         return new(consumeOnly ? default : geometry.Orientation, geometry, ownerGeometry,
             root.CaptureDisableRevisionStampForOwner(this), focused, focused?.AttachmentVersion ?? 0,
-            AttachmentVersion, root.KeyboardFocusRevisionForOwner, root.InputRevisionForOwner,
-            root.InteractionGenerationForOwner, root.IsKeyboardFocusedForOwner,
+            AttachmentVersion, root.KeyboardFocusRevision, root.InputRevision,
+            root.InteractionGeneration, root.HasKeyboardFocus,
             hasHostViewport, hostViewport, consumeOnly);
     }
 
@@ -692,13 +692,13 @@ public class TextEditor : Control
     {
         if (IsDisposed || !IsAttached || !IsEnabled || root.IsDisposedForOwner || root.HasInputOwner ||
             AttachmentVersion != admission.EditorAttachment || !admission.DisableStamp.IsCurrent ||
-            root.InputRevisionForOwner != admission.InputRevision ||
-            root.KeyboardFocusRevisionForOwner != admission.FocusRevision ||
-            root.InteractionGenerationForOwner != admission.InteractionGeneration ||
-            !ReferenceEquals(root.FocusedControlForOwner, admission.FocusedControl) ||
+            root.InputRevision != admission.InputRevision ||
+            root.KeyboardFocusRevision != admission.FocusRevision ||
+            root.InteractionGeneration != admission.InteractionGeneration ||
+            !ReferenceEquals(root.FocusedControl, admission.FocusedControl) ||
             (admission.FocusedControl is { } focused &&
                 (focused.IsDisposed || focused.AttachmentVersion != admission.FocusedAttachment)) ||
-            root.IsKeyboardFocusedForOwner != admission.KeyboardFocused ||
+            root.HasKeyboardFocus != admission.KeyboardFocused ||
             !root.IsInputViewportCurrent(admission.HasHostViewport, admission.HostViewport) ||
             !root.IsInputFocusOwnerEligible(this) ||
             !root.IsVisibleForInputForOwner(this) ||
@@ -784,7 +784,7 @@ public class TextEditor : Control
             CancelOwnedPointerOperation(operation, root, reconciliation: true);
             return true;
         }
-        root.EnsureCurrentForOwner();
+        root.EnsureCurrent();
         if (!IsCurrentScrollBarPointerOperation(operation, root, requireGeometry: true) ||
             !root.TryAdvancePhysicalPointerCaptureInputRevision(this, operation, this, operation.PhysicalCapture,
                 out ControlCoordinator.PhysicalPointerCaptureState nextCapture))
@@ -838,7 +838,7 @@ public class TextEditor : Control
         Exception? primaryFailure = null;
         try
         {
-            root.EnsureCurrentForOwner();
+            root.EnsureCurrent();
             if (!IsCurrentScrollBarPointerOperation(operation, root, requireGeometry: true) ||
                 !PrepareScrollBarGestureRelease(operation.Capture.Identity, x, y, out ScrollBarRelease release))
             {
@@ -853,7 +853,7 @@ public class TextEditor : Control
             if (!root.SetActivePathGuarded(null, CleanupCurrent) ||
                 !root.ReleaseRetiredContentPointerCapture(retiredState) || !CleanupCurrent()) return;
 
-            root.EnsureCurrentForOwner();
+            root.EnsureCurrent();
             if (!IsRetiredScrollBarPointerOperationCurrent(operation, retiredState, root) ||
                 !TryGetPointerScrollBarGeometry(release.Geometry.Orientation, candidate: null,
                     hasHostViewport: operation.Admission.HasHostViewport,
@@ -918,11 +918,11 @@ public class TextEditor : Control
         ScrollBarCapture capture = operation.Capture;
         return ReferenceEquals(_scrollBarPointerOperation, operation) &&
             root.IsRetiredPhysicalPointerGrantCurrent(operation.PhysicalCapture, retiredState) &&
-            root.KeyboardFocusRevisionForOwner == capture.FocusRevision &&
-            ReferenceEquals(root.FocusedControlForOwner, capture.FocusedControl) &&
+            root.KeyboardFocusRevision == capture.FocusRevision &&
+            ReferenceEquals(root.FocusedControl, capture.FocusedControl) &&
             (capture.FocusedControl is not { } focused || !focused.IsDisposed &&
                 focused.AttachmentVersion == capture.FocusedAttachment) &&
-            root.IsKeyboardFocusedForOwner == capture.KeyboardFocused && capture.DisableStamp is { IsCurrent: true } &&
+            root.HasKeyboardFocus == capture.KeyboardFocused && capture.DisableStamp is { IsCurrent: true } &&
             root.IsInputViewportCurrent(capture.HasHostViewport, capture.HostViewport) &&
             !IsDisposed && IsAttached && AttachmentVersion == capture.EditorAttachment && IsEnabled &&
             root.IsInputFocusOwnerEligible(this) && root.IsVisibleForInputForOwner(this);
@@ -998,12 +998,12 @@ public class TextEditor : Control
                 operation, this, operation.PhysicalCapture) || capture.DisableStamp is not { IsCurrent: true } ||
             !root.IsInputFocusOwnerEligible(this) || !root.IsInputFocusTargetEligible(this) ||
             !root.IsVisibleForInputForOwner(this) ||
-            root.KeyboardFocusRevisionForOwner != capture.FocusRevision ||
-            root.InteractionGenerationForOwner != capture.InteractionGeneration ||
-            !ReferenceEquals(root.FocusedControlForOwner, capture.FocusedControl) ||
+            root.KeyboardFocusRevision != capture.FocusRevision ||
+            root.InteractionGeneration != capture.InteractionGeneration ||
+            !ReferenceEquals(root.FocusedControl, capture.FocusedControl) ||
             (capture.FocusedControl is { } focused && (focused.IsDisposed ||
                 focused.AttachmentVersion != capture.FocusedAttachment)) ||
-            root.IsKeyboardFocusedForOwner != capture.KeyboardFocused ||
+            root.HasKeyboardFocus != capture.KeyboardFocused ||
             capture.HasHostViewport != operation.Admission.HasHostViewport ||
             capture.HostViewport != operation.Admission.HostViewport ||
             !root.IsInputViewportCurrent(capture.HasHostViewport, capture.HostViewport) ||
@@ -1911,7 +1911,7 @@ public class TextEditor : Control
     internal override bool HandlePointerWheel(ControlCoordinator root, double x, double y, double horizontal,
         double vertical, bool shift)
     {
-        if (root.IsInputEnabled(this))
+        if (root.IsEnabled(this))
         {
             LogicalBounds bounds = root.GetContentBounds(this);
             if (HandlePointerWheel(x, y, horizontal, vertical, shift, bounds,
@@ -1938,7 +1938,7 @@ public class TextEditor : Control
     internal override bool HandlePointerWheelDistance(ControlCoordinator root, double x, double y,
         double horizontalDistance, double verticalDistance, bool shift)
     {
-        if (root.IsInputEnabled(this))
+        if (root.IsEnabled(this))
         {
             LogicalBounds bounds = root.GetContentBounds(this);
             if (HandlePointerWheelDistance(x, y, horizontalDistance, verticalDistance, shift, bounds,

@@ -53,9 +53,9 @@ internal static class FrameworkGridScrollBenchmark
         {
             lastScrolledOffset = grid.TestingVerticalOffset;
             lastRealisedRows = grid.TestingRealisedRowCount;
-            if (coordinator.IsKeyboardFocused != focused || lastInitialOffset != InitialOffset || lastScrolledOffset != ScrolledOffset)
+            if (coordinator.HasKeyboardFocus != focused || lastInitialOffset != InitialOffset || lastScrolledOffset != ScrolledOffset)
             {
-                throw new InvalidOperationException($"DataGrid keyboard-focused={coordinator.IsKeyboardFocused} (expected {focused}) " +
+                throw new InvalidOperationException($"DataGrid keyboard-focused={coordinator.HasKeyboardFocus} (expected {focused}) " +
                     $"with scroll offsets {lastInitialOffset} then {lastScrolledOffset}.");
             }
             if (grid.SelectedCell != (SelectedRow, SelectedColumn) || grid.HasPendingEdit)

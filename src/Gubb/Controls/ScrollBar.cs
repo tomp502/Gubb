@@ -110,7 +110,7 @@ public class ScrollBar : Control
     {
         if (token is not PointerOperation operation || !ReferenceEquals(_pointerOperation, operation)) return false;
         if (!root.TryGetSourcePointerForOwner(this, x, y, out double sourceX, out double sourceY)) return false;
-        root.EnsureCurrentForOwner();
+        root.EnsureCurrent();
         if (!IsCurrentOperation(operation, root, requireCurrentGeometry: true) ||
             !root.TryAdvancePhysicalPointerCaptureInputRevision(this, token, this, operation.Capture,
                 out ControlCoordinator.PhysicalPointerCaptureState nextCapture)) return false;
@@ -256,7 +256,7 @@ public class ScrollBar : Control
                 retiredState) && IsRetiredPointerGestureCleanupCurrent(retired, rootRetired: true);
             if (!CleanupCurrent() || !root.SetActivePathGuarded(null, CleanupCurrent)) return;
             if (!root.ReleaseRetiredContentPointerCapture(retiredState) || !CleanupCurrent()) return;
-            root.EnsureCurrentForOwner();
+            root.EnsureCurrent();
             bool PublishCurrent() => CleanupCurrent() && !IsDisposed && !_viewport.IsDisposed &&
                 AttachmentVersion == operation.Geometry.BarAttachmentVersion &&
                 _viewport.AttachmentVersion == operation.Geometry.ViewportAttachmentVersion &&
@@ -370,7 +370,7 @@ public class ScrollBar : Control
     private bool CanReceiveKeyboardFocus(ControlCoordinator root, BlockLayoutResult? layout)
     {
         ScrollViewport viewport = _viewport;
-        if (layout is null || !root.IsEnabledForOwner(this) || !root.IsCurrentUiElementForOwner(this) ||
+        if (layout is null || !root.IsEnabled(this) || !root.IsCurrentUiElementForOwner(this) ||
             !root.IsCurrentUiElementForOwner(viewport) ||
             !root.IsInRootForOwner(viewport) || !viewport.IsScrollInputEnabled(root) ||
             !layout.TryGetDisplayBounds(this, out _) || !HasLayoutScrollRange(layout, viewport)) return false;
@@ -666,10 +666,10 @@ public class ScrollBar : Control
         bool alt, bool super)
     {
         VerifyOwnerThread();
-        if (!root.HasKeyboardFocus || !ReferenceEquals(root.CurrentFocusedControl, this) ||
+        if (!root.HasKeyboardFocus || !ReferenceEquals(root.FocusedControl, this) ||
             !root.IsCurrentKeyboardTargetForOwner(this, AttachmentVersion)) return false;
         ControlCoordinator.FocusedKeyStamp stamp = root.CaptureFocusedKeyStampForOwner(this, captureDisable: true);
-        root.EnsureCurrentForOwner();
+        root.EnsureCurrent();
         if (!root.IsFocusedKeyStampCurrentForOwner(stamp) ||
             !CanReceiveKeyboardFocus(root, root.GetCompletedBlockLayout())) return true;
         if (shift || control || alt || super) return true;
@@ -699,7 +699,7 @@ public class ScrollBar : Control
     {
         if (IsDisposed || !double.IsFinite(distance) || distance == 0) return false;
         ScrollViewport viewport = _viewport;
-        if (!root.IsEnabledForOwner(this) || !root.TryGetScrollBarGeometry(this, out _)) return false;
+        if (!root.IsEnabled(this) || !root.TryGetScrollBarGeometry(this, out _)) return false;
         double horizontal = Orientation == ScrollBarOrientation.Horizontal ? distance : 0;
         double vertical = Orientation == ScrollBarOrientation.Vertical ? distance : 0;
         if (!viewport.CanScroll(horizontal, vertical)) return false;
@@ -711,7 +711,7 @@ public class ScrollBar : Control
     private bool TryGetInteractivePointerGeometry(ControlCoordinator root, out PointerGeometry geometry)
     {
         geometry = default;
-        return root.IsEnabledForOwner(this) && root.TryGetScrollBarGeometry(this, out geometry) && HasInteractiveTrack(geometry);
+        return root.IsEnabled(this) && root.TryGetScrollBarGeometry(this, out geometry) && HasInteractiveTrack(geometry);
     }
 
     private bool IsCurrentPointerGesture(PointerGesture? gesture) => gesture is not null &&

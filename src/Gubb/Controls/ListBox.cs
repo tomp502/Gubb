@@ -989,12 +989,12 @@ public partial class ListBox : UiElement
             return enter();
         }
         if ((key == EditorKey.SelectAll || key is EditorKey.Up or EditorKey.Down or EditorKey.Home or EditorKey.End or EditorKey.Left or EditorKey.Right) &&
-            !root.IsCollectionNavigationEntryAvailableForOwner(button)) return false;
+            !root.IsFocusedWithoutInputOwner(button)) return false;
         if (key == EditorKey.SelectAll)
         {
             if (!control || alt || super || CaptureKeyboardState(button) is not { } selectAllState) return false;
             ControlCoordinator.FocusedKeyStamp stamp = root.CaptureFocusedKeyStampForOwner(button, captureDisable: true);
-            root.EnsureCurrentForOwner();
+            root.EnsureCurrent();
             if (!root.IsFocusedKeyStampCurrentForOwner(stamp) || !IsCurrentKeyboardState(selectAllState) ||
                 selectAllState.SelectionMode != ListBoxSelectionMode.Extended) return false;
             if (!root.IsTypeAheadOwnerEligible(this) || !root.IsTypeAheadControlEligible(button)) return true;
@@ -1003,7 +1003,7 @@ public partial class ListBox : UiElement
         }
         bool supportedKey = key is EditorKey.Up or EditorKey.Down or EditorKey.Home or EditorKey.End;
         if (!supportedKey && key is not (EditorKey.Left or EditorKey.Right)) return false;
-        bool extendedRoute = !root.OwnsRootForOwner && !alt && !super && supportedKey;
+        bool extendedRoute = !root.OwnsRoot && !alt && !super && supportedKey;
         if (extendedRoute)
         {
             if (_selectionMode != ListBoxSelectionMode.Extended && (shift || control)) return false;
@@ -1030,7 +1030,7 @@ public partial class ListBox : UiElement
         Func<bool>? authority = _focusIntentAuthority;
         if (!_focusIntentPending || _focusIntentKind != FocusIntentKind.Selection ||
             !_focusIntentRequiresListFocus || _focusIntentAttachment != AttachmentVersion ||
-            _focusIntentKeyboardRevision != root.KeyboardFocusRevisionForOwner ||
+            _focusIntentKeyboardRevision != root.KeyboardFocusRevision ||
             _focusIntentItem is not { } item || !root.IsLogicalFocusOwner(this)) return null;
         if (authority is not null && !authority()) return null;
 
@@ -1042,12 +1042,12 @@ public partial class ListBox : UiElement
     internal override bool HandleCollectionPageNavigation(ControlCoordinator root, Control focused, bool forward,
         bool shift, bool control)
     {
-        if (!root.IsCollectionNavigationEntryAvailableForOwner(focused) || !root.IsInputFocusOwnerEligible(this) ||
+        if (!root.IsFocusedWithoutInputOwner(focused) || !root.IsInputFocusOwnerEligible(this) ||
             focused is not Button row || CaptureKeyboardState(row) is not { } state ||
             state.SelectionMode != ListBoxSelectionMode.Extended && (shift || control)) return false;
         ControlCoordinator.CollectionPageNavigationStamp stamp =
             root.CaptureCollectionPageNavigationStampForOwner(this, row);
-        root.EnsureCurrentForOwner();
+        root.EnsureCurrent();
         if (!IsCurrentKeyboardState(state) ||
             !root.TryReserveCollectionPageNavigationForOwner(stamp, this, row, out BlockLayoutResult? layout)) return true;
         PageNavigate(forward, layout, shift, control);
@@ -1149,7 +1149,7 @@ public partial class ListBox : UiElement
         if (IsDisposed || row.IsDisposed) return false;
         if (AttachmentVersion != capture.OwnerAttachment ||
             !root.IsOwnedButtonRetiredInputCurrent(retirement, disableStamp)) return false;
-        if (!root.IsOwnedButtonControlEnabled(row) || !root.IsOwnedButtonSettledRowCurrent(row)) return false;
+        if (!root.IsEnabled(row) || !root.IsOwnedButtonSettledRowCurrent(row)) return false;
         if (!_checkBoxes || _selectedItems.Length != 1 || !ReferenceEquals(_selectedItems[0], capture.Item) ||
             !ReferenceEquals(_selectionAnchor, capture.Item)) return false;
         if (!Owns(capture.Item) || capture.Item.IsChecked != capture.Checked ||
@@ -1351,7 +1351,7 @@ public partial class ListBox : UiElement
         if (!_focusIntentPending) return;
         if (root.CanApplyImmediateInputFocus && !root.IsInputFocusLayoutSettling)
         {
-            if (root.FocusedControlForOwner is { } source)
+            if (root.FocusedControl is { } source)
                 ReconcileFocusIntent(root, false, source, root.FocusedAttachmentVersion,
                     root.CaptureMenuInputState());
         }
@@ -1360,7 +1360,7 @@ public partial class ListBox : UiElement
         long sourceAttachment, ControlCoordinator.MenuInputState passAuthority, bool afterLayout,
         bool inputCancellationCompleted)
     {
-        if (!ReferenceEquals(root.FocusedControlForOwner, source) || root.FocusedAttachmentVersion != sourceAttachment ||
+        if (!ReferenceEquals(root.FocusedControl, source) || root.FocusedAttachmentVersion != sourceAttachment ||
             !root.IsFocusContinuationCurrent(passAuthority)) return FocusReconciliationResult.Superseded;
         return ReconcileFocusIntent(root, afterLayout, source, sourceAttachment, passAuthority);
     }
@@ -1400,7 +1400,7 @@ public partial class ListBox : UiElement
         if (!IsCurrentIntent() || authority is not null && !authority() || target.IsDisposed)
             return FocusReconciliationResult.Superseded;
         bool IsExactSourceCurrent() => root.IsFocusContinuationCurrent(passAuthority) &&
-            ReferenceEquals(root.FocusedControlForOwner, source) && root.FocusedAttachmentVersion == sourceAttachment;
+            ReferenceEquals(root.FocusedControl, source) && root.FocusedAttachmentVersion == sourceAttachment;
         if (!IsExactSourceCurrent()) return FocusReconciliationResult.Superseded;
         long targetAttachment = target.AttachmentVersion;
         if (!root.TrySetFocusedControlFromOwner(target, IsExactSourceCurrent, () =>
@@ -1414,8 +1414,8 @@ public partial class ListBox : UiElement
     }
     internal override void RevealPendingInputTarget(ControlCoordinator root)
     {
-        if (!_revealRequested || !root.CanProcessInputReveal || _revealItem is not { } item ||
-            IsDisposed || !root.IsInputRevealOwnerEligible(this)) return;
+        if (!_revealRequested || root.SettledBlockLayout is null || _revealItem is not { } item ||
+            IsDisposed || !root.IsInputFocusOwnerEligible(this)) return;
         long generation = _revealGeneration, revision = _revision, attachment = AttachmentVersion;
         if (!Owns(item)) { ClearRevealRequest(generation, attachment, revision, item); return; }
         Button? target = Row(item);
@@ -1427,7 +1427,7 @@ public partial class ListBox : UiElement
         bool IsCurrentReveal() => !IsDisposed && _revealGeneration == generation &&
             _revision == revision && AttachmentVersion == attachment && Owns(item) &&
             ReferenceEquals(Row(item), target) && !target.IsDisposed && target.AttachmentVersion == targetAttachment &&
-            root.IsInputRevealOwnerEligible(this) && root.IsInputRevealTargetEligible(target);
+            root.IsInputFocusOwnerEligible(this) && root.IsInputRevealTargetEligible(target);
 
         root.BringControlIntoView(target, IsCurrentReveal);
     }
@@ -2562,7 +2562,7 @@ public partial class ListBox : UiElement
         _focusIntentGeneration++; _focusIntentAttachment = AttachmentVersion;
         if (_inputCoordinator is { } root)
         {
-            SetFocusIntentGuard(root.InputFocusRevision, root.IsLogicalFocusOwner(this));
+            SetFocusIntentGuard(root.KeyboardFocusRevision, root.IsLogicalFocusOwner(this));
             if (root.CanApplyPendingInputFocus) ApplyPendingInputFocus(root);
         }
     }

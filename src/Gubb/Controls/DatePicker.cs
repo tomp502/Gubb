@@ -162,17 +162,17 @@ public partial class DatePicker : UiElement
         if (!OwnsPopupKeyboardTarget(focused) || shift || control || alt || super) return false;
         if (key is PopupKey.Space or PopupKey.Enter)
         {
-            bool Current() => coordinator.IsKeyboardFocusedForOwner &&
-                ReferenceEquals(coordinator.FocusedControlForOwner, focused) &&
+            bool Current() => coordinator.HasKeyboardFocus &&
+                ReferenceEquals(coordinator.FocusedControl, focused) &&
                 coordinator.IsCurrentKeyboardTargetForOwner(focused, focused.AttachmentVersion) &&
                 OwnsPopupKeyboardTarget(focused);
-            coordinator.EnsureCurrentForOwner();
+            coordinator.EnsureCurrent();
             if (!Current()) return false;
             if (!repeat) ResetOwnedTypeAhead();
-            coordinator.EnsureCurrentForOwner();
+            coordinator.EnsureCurrent();
             if (!Current()) return false;
             if (repeat) { activationRequested = true; return true; }
-            if (!coordinator.InputOwnerIsNone || coordinator.SemanticInvocationIsActive)
+            if (coordinator.CurrentInputOwner != ControlCoordinator.InputOwner.None || coordinator.SemanticInvocationIsActive)
             { activationRequested = true; return true; }
             bool handled = TryCreateDropDownActivationRequest(focused, coordinator, repeat,
                 coordinator.KeyboardFocusRevision, coordinator.InteractionGeneration,
@@ -183,11 +183,11 @@ public partial class DatePicker : UiElement
             return true;
         }
         if (repeat || key != PopupKey.Delete) return false;
-        coordinator.EnsureCurrentForOwner();
-        if (!coordinator.IsKeyboardFocusedForOwner || !ReferenceEquals(coordinator.FocusedControlForOwner, focused) ||
+        coordinator.EnsureCurrent();
+        if (!coordinator.HasKeyboardFocus || !ReferenceEquals(coordinator.FocusedControl, focused) ||
             !coordinator.IsCurrentKeyboardTargetForOwner(focused, focused.AttachmentVersion) ||
             !OwnsPopupKeyboardTarget(focused)) return false;
-        if (!coordinator.InputOwnerIsNone || coordinator.SemanticInvocationIsActive) return true;
+        if (coordinator.CurrentInputOwner != ControlCoordinator.InputOwner.None || coordinator.SemanticInvocationIsActive) return true;
         SelectedDate = null;
         return true;
     }
@@ -310,7 +310,7 @@ public partial class DatePicker : UiElement
         return state.KeyboardFocused && ReferenceEquals(state.Focus, press.Part) &&
             state.FocusAttachment == press.PartAttachment && state.FocusRevision == press.FocusRevision &&
             state.InteractionGeneration == press.InteractionGeneration &&
-            state.InputOwnerValue == (int)ControlCoordinator.InputOwner.Mouse &&
+            state.InputOwner == ControlCoordinator.InputOwner.Mouse &&
             ReferenceEquals(state.ActiveControl, press.Part) && state.ActiveAttachment == press.PartAttachment;
     }
 

@@ -162,7 +162,7 @@ public class SplitContainer : UiElement
         LogicalBounds hostViewport, ControlCoordinator root)
     {
         if (!ReferenceEquals(target, Divider) || !double.IsFinite(x) || !double.IsFinite(y)) return null;
-        if (IsDisposed || Divider.IsDisposed || !CanResize || !root.HasNoInputOwner || root.HasInputOwner ||
+        if (IsDisposed || Divider.IsDisposed || !CanResize || root.HasInputOwner ||
             !root.IsPointerOperationOwnerEligible(this, Divider)) return null;
 
         long containerAttachment = AttachmentVersion;
@@ -177,12 +177,12 @@ public class SplitContainer : UiElement
             ReferenceEquals(Parent, parent) && ParentLinkRevision == parentLinkRevision &&
             !Divider.IsDisposed && ReferenceEquals(Divider.Parent, this) && Divider.AttachmentVersion == dividerAttachment &&
             _configurationRevision == configurationRevision && CanResize && disableStamp.IsCurrent &&
-            root.IsMenuInputStateCurrent(originalInput) && root.HasNoInputOwner && !root.HasInputOwner &&
+            root.IsMenuInputStateCurrent(originalInput) && !root.HasInputOwner &&
             root.IsCurrentUiElementForOwner(this, containerAttachment) &&
             root.IsCurrentUiElementForOwner(Divider, dividerAttachment) &&
             root.IsPointerOperationOwnerEligible(this, Divider);
 
-        root.EnsureCurrentForOwner();
+        root.EnsureCurrent();
         if (!OriginalFactsCurrent() ||
             !root.TryGetPointerOperationLayout(this, Divider, null, out BlockLayoutResult layout) ||
             !TryGetPointerGeometry(layout, dividerAttachment, out PointerGeometry geometry) ||
@@ -237,7 +237,7 @@ public class SplitContainer : UiElement
         bool CaptureCurrent() => IsCurrentCapture(receipt, operation, root, requireCurrentGeometry: false);
         if (!root.SetActivePathGuarded(Divider, CaptureCurrent) ||
             !IsAdmissionOwnerFactsCurrent(captured, root) || !root.IsInputFocusTarget(Divider)) return false;
-        root.EnsureCurrentForOwner();
+        root.EnsureCurrent();
         if (!CaptureCurrent() || !root.IsInputFocusTarget(Divider) ||
             !IsAdmissionIdentityCurrent(captured, root) ||
             !root.TryGetPointerOperationLayout(this, Divider, null, out BlockLayoutResult layout) ||
@@ -278,7 +278,7 @@ public class SplitContainer : UiElement
         if (token is not PointerOperationReceipt receipt || _pointerOperation is not { } operation ||
             !ReferenceEquals(operation.Receipt, receipt)) return false;
         if (!root.TryGetSourcePointerForOwner(this, x, y, out double sourceX, out double sourceY)) return false;
-        root.EnsureCurrentForOwner();
+        root.EnsureCurrent();
         if (!IsCurrentCapture(receipt, operation, root, requireCurrentGeometry: false) ||
             !root.TryGetPointerOperationLayout(this, Divider, null, out BlockLayoutResult layout) ||
             !TryGetPointerGeometry(layout, Divider.AttachmentVersion, out PointerGeometry geometry) ||
@@ -289,7 +289,7 @@ public class SplitContainer : UiElement
         root.SetPointer(x, y);
         bool Current() => IsCurrentCapture(receipt, operation, root, requireCurrentGeometry: false);
         if (!Current() || !UpdatePointerOperation(receipt.Identity, sourceX, sourceY, geometry, Current) || !Current()) return false;
-        root.EnsureCurrentForOwner();
+        root.EnsureCurrent();
         if (!Current() || !root.TryGetPointerOperationLayout(this, Divider, null, out BlockLayoutResult settled) ||
             !TryGetPointerGeometry(settled, Divider.AttachmentVersion, out PointerGeometry settledGeometry) ||
             !IsCurrentPointerOperation(receipt.Identity, settledGeometry)) return false;
@@ -303,7 +303,7 @@ public class SplitContainer : UiElement
         if (token is not PointerOperationReceipt receipt || _pointerOperation is not { } operation ||
             !ReferenceEquals(operation.Receipt, receipt)) return false;
         if (!root.TryGetSourcePointerForOwner(this, x, y, out double sourceX, out double sourceY)) return false;
-        root.EnsureCurrentForOwner();
+        root.EnsureCurrent();
         if (!IsCurrentCapture(receipt, operation, root, requireCurrentGeometry: false) ||
             !root.TryGetPointerOperationLayout(this, Divider, null, out BlockLayoutResult layout) ||
             !TryGetPointerGeometry(layout, Divider.AttachmentVersion, out PointerGeometry geometry) ||
@@ -327,7 +327,7 @@ public class SplitContainer : UiElement
             bool CleanupCurrent() => root.IsRetiredPhysicalPointerGrantCurrent(pending.Operation.Capture, retiredState);
             if (!CleanupCurrent() || !root.SetActivePathGuarded(null, CleanupCurrent) ||
                 !root.ReleaseRetiredContentPointerCapture(retiredState) || !CleanupCurrent()) return true;
-            root.EnsureCurrentForOwner();
+            root.EnsureCurrent();
             if (!releaseCaptureCurrent || !CleanupCurrent() || IsDisposed ||
                 !root.TryGetPointerOperationLayout(this, Divider, null, out BlockLayoutResult layout) ||
                 !TryGetPointerGeometry(layout, Divider.AttachmentVersion, out PointerGeometry geometry) ||
@@ -399,7 +399,7 @@ public class SplitContainer : UiElement
     internal override bool SuppressFocusTraversalAndPointerWheel(object token) => OwnsPointerOperationToken(token);
 
     private bool IsCurrentAdmission(PointerOperationAdmission admission, ControlCoordinator root) =>
-        root.HasNoInputOwner &&
+        root.CurrentInputOwner == ControlCoordinator.InputOwner.None &&
         root.InputRevision == admission.InputRevision && root.KeyboardFocusRevision == admission.FocusRevision &&
         root.InteractionGeneration == admission.InteractionGeneration &&
         IsAdmissionOwnerFactsCurrent(admission, root);
@@ -412,7 +412,8 @@ public class SplitContainer : UiElement
         _configurationRevision == admission.Geometry.ConfigurationRevision;
 
     private bool IsAdmissionCurrentAfterFocus(PointerOperationAdmission admission, ControlCoordinator root) =>
-        root.HasNoInputOwner && root.IsInputFocusTarget(Divider) && IsAdmissionIdentityCurrent(admission, root);
+        root.CurrentInputOwner == ControlCoordinator.InputOwner.None && root.IsInputFocusTarget(Divider) &&
+        IsAdmissionIdentityCurrent(admission, root);
 
     private bool IsAdmissionIdentityCurrent(PointerOperationAdmission admission, ControlCoordinator root) =>
         IsAdmissionOwnerFactsCurrent(admission, root) &&
@@ -512,7 +513,7 @@ public class SplitContainer : UiElement
             root.IsInRootForOwner(this) && root.IsCurrentUiElementForOwner(this, ownerAttachment) &&
             root.IsCurrentUiElementForOwner(Divider, dividerAttachment) && root.IsInputFocusTarget(Divider);
 
-        root.EnsureCurrentForOwner();
+        root.EnsureCurrent();
         if (!IsCurrent() || !root.TryGetPointerOperationLayout(this, Divider, null, out BlockLayoutResult layout) ||
             !TryGetPointerGeometry(layout, dividerAttachment, out PointerGeometry geometry) || !IsCurrent()) return true;
         return KeyPressed(key, geometry);

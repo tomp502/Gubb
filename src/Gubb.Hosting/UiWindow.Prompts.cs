@@ -399,7 +399,7 @@ public sealed partial class UiWindow
         PromptRequest? request = _prompt;
         if (request is null || request.Retiring || !request.IsCurrent(coordinator) ||
             !coordinator.IsMenuInputStateCurrent(input) ||
-            input.InputOwnerValue != (int)ControlCoordinator.InputOwner.Mouse ||
+            input.InputOwner != ControlCoordinator.InputOwner.Mouse ||
             input.ActiveControl is not Button button || input.ActiveAttachment != button.AttachmentVersion ||
             button.IsDisposed || !button.IsAttached)
             return false;

@@ -370,17 +370,17 @@ public class Slider : Control
         bool shift, bool control, bool alt, bool super)
     {
         VerifyOwnerThread();
-        root.VerifyOwnerThreadForOwner();
-        root.ThrowIfDisposedForOwner();
+        root.VerifyOwnerThread();
+        root.ThrowIfDisposed();
         if (shift || control || alt || super) return false;
         if (key is not (RangeControlKey.Left or RangeControlKey.Right or RangeControlKey.Up or RangeControlKey.Down or
             RangeControlKey.PageUp or RangeControlKey.PageDown or RangeControlKey.Home or RangeControlKey.End)) return false;
-        if (!root.HasSliderFocus || !root.IsCollectionNavigationEntryAvailableForOwner(this)) return false;
+        if (!root.HasSliderFocus || !root.IsFocusedWithoutInputOwner(this)) return false;
 
         long inputRevision = _inputRevision;
         long attachmentVersion = AttachmentVersion;
         ControlCoordinator.FocusedKeyStamp rootStamp = root.CaptureFocusedKeyStampForOwner(this, captureDisable: true);
-        root.EnsureCurrentForOwner();
+        root.EnsureCurrent();
         if (!root.IsFocusedKeyStampCurrentForOwner(rootStamp) || IsDisposed || !IsAttached ||
             AttachmentVersion != attachmentVersion || _inputRevision != inputRevision) return true;
 

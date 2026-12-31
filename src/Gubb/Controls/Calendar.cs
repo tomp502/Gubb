@@ -130,7 +130,7 @@ public partial class Calendar : UiElement
         long sourceAttachment, ControlCoordinator.MenuInputState passAuthority, bool afterLayout,
         bool inputCancellationCompleted)
     {
-        if (!ReferenceEquals(_inputCoordinator, root) || !ReferenceEquals(root.FocusedControlForOwner, source) ||
+        if (!ReferenceEquals(_inputCoordinator, root) || !ReferenceEquals(root.FocusedControl, source) ||
             root.FocusedAttachmentVersion != sourceAttachment || !root.IsFocusContinuationCurrent(passAuthority))
             return FocusReconciliationResult.Superseded;
         if (!TryGetPendingFocusIntent(out FocusIntent intent)) return FocusReconciliationResult.Continue;
@@ -143,14 +143,14 @@ public partial class Calendar : UiElement
             RetirePendingFocusIntent(intent);
             return FocusReconciliationResult.Continue;
         }
-        bool alreadyFocused = ReferenceEquals(root.FocusedControlForOwner, target);
+        bool alreadyFocused = ReferenceEquals(root.FocusedControl, target);
         if (alreadyFocused)
         {
             CompletePendingFocusIntent(intent, target, alreadyFocused: true);
             return FocusReconciliationResult.Continue;
         }
         bool IsCurrentIntent() => root.IsFocusContinuationCurrent(passAuthority) &&
-            ReferenceEquals(root.FocusedControlForOwner, source) && root.FocusedAttachmentVersion == sourceAttachment &&
+            ReferenceEquals(root.FocusedControl, source) && root.FocusedAttachmentVersion == sourceAttachment &&
             TryGetPendingFocusIntent(out FocusIntent current) && current == intent;
         bool focused = root.TrySetFocusedControlFromOwner(target, IsCurrentIntent,
             () => IsPendingFocusTargetAvailable(root, target), ControlCoordinator.NumericFocusDisposition.Preserve);
@@ -550,7 +550,7 @@ public partial class Calendar : UiElement
         return current.InputRevision == capture.Snapshot.InputRevision && current.FocusRevision == capture.Snapshot.FocusRevision &&
             current.KeyboardFocused && ReferenceEquals(current.Focus, button) && current.FocusAttachment == capture.Snapshot.PartAttachment &&
             current.InteractionGeneration == unchecked(capture.RootState.InteractionGeneration + 1) &&
-            (!requireActivePress || current.InputOwnerValue == (int)ControlCoordinator.InputOwner.Space &&
+            (!requireActivePress || current.InputOwner == ControlCoordinator.InputOwner.Space &&
                 ReferenceEquals(current.ActiveControl, button) && current.ActiveAttachment == capture.Snapshot.PartAttachment);
     }
 
@@ -574,10 +574,11 @@ public partial class Calendar : UiElement
 
     private bool NavigateFocusedDate(ControlCoordinator root, EditorKey key, bool shift, bool control, bool alt)
     {
-        if (!root.HasKeyboardFocus || !root.InputOwnerIsNone) return false;
+        if (!root.HasKeyboardFocus || root.CurrentInputOwner != ControlCoordinator.InputOwner.None) return false;
         if (!AcceptsKeyboardCommandModifiers(shift, control, alt)) return false;
-        root.EnsureCurrentForOwner();
-        if (!root.HasKeyboardFocus || !root.InputOwnerIsNone || root.FocusedControlForOwner is not Button focused) return false;
+        root.EnsureCurrent();
+        if (!root.HasKeyboardFocus || root.CurrentInputOwner != ControlCoordinator.InputOwner.None ||
+            root.FocusedControl is not Button focused) return false;
         if (!IsGridCell(focused)) return false;
         if (!IsOwnerEligible || !OwnsPart(focused) || !IsNavigableCell(focused) || !IsPartAvailable(focused)) return false;
         ControlCoordinator.FocusedKeyStamp focusStamp = root.CaptureFocusedKeyStampForOwner(focused, captureDisable: false);
@@ -597,10 +598,10 @@ public partial class Calendar : UiElement
 
         Button target = targetSnapshot.Part;
         if (!IsCurrentPartInRoot(root, target) || !IsCurrentButtonSnapshot(targetSnapshot)) return true;
-        root.EnsureCurrentForOwner();
+        root.EnsureCurrent();
         if (!IsCurrentPartInRoot(root, target) || !IsCurrentButtonSnapshot(targetSnapshot)) return true;
         if (root.IsCurrentKeyboardTargetForOwner(target, targetSnapshot.PartAttachment) &&
-            ReferenceEquals(root.FocusedControlForOwner, target)) return true;
+            ReferenceEquals(root.FocusedControl, target)) return true;
 
         if (!root.IsFocusedKeyStampCurrentForOwner(focusStamp)) return true;
         bool hasPendingIntent = TryGetPendingFocusIntent(out FocusIntent pendingIntent);
@@ -620,22 +621,22 @@ public partial class Calendar : UiElement
 
     private bool IsPendingFocusTargetAvailable(ControlCoordinator root, Button target) =>
         IsCurrentPartInRoot(root, target) &&
-        root.IsEnabledForOwner(target) && root.HasPlacementForOwner(target);
+        root.IsEnabled(target) && root.HasPlacement(target);
 
     private bool ActivateFocusedDate(ControlCoordinator root, Button button, bool repeat, bool shift, bool control, bool alt)
     {
-        if (!root.HasKeyboardFocus || !root.InputOwnerIsNone || !ReferenceEquals(root.FocusedControlForOwner, button) ||
+        if (!root.IsFocusedWithoutInputOwner(button) ||
             !OwnsPart(button) || !IsNavigableCell(button) ||
             !AcceptsKeyboardCommandModifiers(shift, control, alt)) return false;
         if (!IsCurrentPartInRoot(root, button) ||
-            !TryCaptureButtonSnapshot(button, requireKeyboardFocus: true, root.HasKeyboardFocus, root.FocusedControlForOwner,
-                root.KeyboardFocusRevisionForOwner, root.InputRevisionForOwner, out ButtonSnapshot snapshot)) return true;
+            !TryCaptureButtonSnapshot(button, requireKeyboardFocus: true, root.HasKeyboardFocus, root.FocusedControl,
+                root.KeyboardFocusRevision, root.InputRevision, out ButtonSnapshot snapshot)) return true;
         if (SuppressKeyboardActivationRepeat(repeat)) return true;
-        root.EnsureCurrentForOwner();
-        if (root.InputOwnerIsNone && IsCurrentButtonSnapshot(snapshot) &&
+        root.EnsureCurrent();
+        if (root.CurrentInputOwner == ControlCoordinator.InputOwner.None && IsCurrentButtonSnapshot(snapshot) &&
             root.IsCurrentKeyboardTargetForOwner(button, snapshot.PartAttachment) &&
-            root.IsFocusedControlForOwner(button) && root.KeyboardFocusRevisionForOwner == snapshot.FocusRevision &&
-            root.InputRevisionForOwner == snapshot.InputRevision)
+            root.IsFocusedControlForOwner(button) && root.KeyboardFocusRevision == snapshot.FocusRevision &&
+            root.InputRevision == snapshot.InputRevision)
             button.DispatchClick();
         return true;
     }
@@ -741,7 +742,7 @@ public partial class Calendar : UiElement
     private FocusSnapshot? CaptureFocusedDate(bool includeNavigationParts = false)
     {
         ControlCoordinator? root = _inputCoordinator;
-        if (root is null || !root.HasKeyboardFocus || root.FocusedControlForOwner is not Button button) return null;
+        if (root is null || !root.HasKeyboardFocus || root.FocusedControl is not Button button) return null;
         if (!IsCurrentPartInRoot(root, button) || !IsOwnerEligible || !OwnsPart(button)) return null;
         if (!includeNavigationParts &&
             (ReferenceEquals(button, _previous) || ReferenceEquals(button, _next) || ReferenceEquals(button, _back))) return null;
@@ -754,7 +755,7 @@ public partial class Calendar : UiElement
         DateOnly date = _logicalFocusedDate ?? mappedDate;
         if (!continuing) _logicalFocusedDate = date;
         return new FocusSnapshot(root, AttachmentVersion, DisableRevision, button, button.AttachmentVersion,
-            _logicalFocusedDate ?? date, root.KeyboardFocusRevisionForOwner, root.InputRevisionForOwner, MappingRevision);
+            _logicalFocusedDate ?? date, root.KeyboardFocusRevision, root.InputRevision, MappingRevision);
     }
 
     private bool IsFocusSnapshotCurrent(FocusSnapshot snapshot, bool checkMapping = true)
@@ -765,10 +766,10 @@ public partial class Calendar : UiElement
         Button button = snapshot.FocusedButton;
         if (!OwnsPart(button) || button.IsDisposed || button.AttachmentVersion != snapshot.ButtonAttachment ||
             !ReferenceEquals(FindOwner(button), this) || _logicalFocusedDate != snapshot.Date) return false;
-        if (!root.HasKeyboardFocus || !ReferenceEquals(root.FocusedControlForOwner, button) ||
+        if (!root.HasKeyboardFocus || !ReferenceEquals(root.FocusedControl, button) ||
             root.FocusedAttachmentVersion != snapshot.ButtonAttachment || !IsCurrentPartInRoot(root, button)) return false;
-        return root.KeyboardFocusRevisionForOwner == snapshot.KeyboardFocusRevision &&
-            root.InputRevisionForOwner == snapshot.InputRevision &&
+        return root.KeyboardFocusRevision == snapshot.KeyboardFocusRevision &&
+            root.InputRevision == snapshot.InputRevision &&
             (!checkMapping || MappingRevision == snapshot.MappingRevision);
     }
 

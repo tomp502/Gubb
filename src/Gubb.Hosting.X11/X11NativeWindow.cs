@@ -533,9 +533,9 @@ internal sealed class X11NativeWindow : IUiNativeWindow, IUiNativeClipboard, IUi
         {
             _client.HandleInput(coordinator =>
             {
-                Control? focused = coordinator.FocusedControlForOwner;
+                Control? focused = coordinator.FocusedControl;
                 focusedKeyOffer = (ownerKey, focused, focused?.AttachmentVersion ?? 0,
-                    coordinator.KeyboardFocusRevisionForOwner);
+                    coordinator.KeyboardFocusRevision);
                 focusedKeyHandled = coordinator.HandleFocusedKey(ownerKey, repeat, shift, control, alt, super,
                     control || super, ownerOnly: true);
             });
@@ -648,8 +648,8 @@ internal sealed class X11NativeWindow : IUiNativeWindow, IUiNativeClipboard, IUi
         (EditorKey Key, Control? Focus, long Attachment, long FocusRevision) offer)
     {
         if (window.Coordinator is not { } coordinator ||
-            coordinator.KeyboardFocusRevisionForOwner != offer.FocusRevision ||
-            !ReferenceEquals(coordinator.FocusedControlForOwner, offer.Focus)) return false;
+            coordinator.KeyboardFocusRevision != offer.FocusRevision ||
+            !ReferenceEquals(coordinator.FocusedControl, offer.Focus)) return false;
         return offer.Focus is null || coordinator.IsFocusedKeyOfferCurrent(offer.Focus, offer.Attachment, offer.FocusRevision);
     }
 

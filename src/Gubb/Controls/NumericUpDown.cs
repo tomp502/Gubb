@@ -494,7 +494,7 @@ public class NumericUpDown : UiElement
     internal override bool HandleFocusedKey(ControlCoordinator root, Control focusedPart, EditorKey key, bool repeat,
         bool shift, bool control, bool alt, bool super, bool shortcut)
     {
-        root.VerifyOwnerThreadForOwner();
+        root.VerifyOwnerThread();
         if (!ReferenceEquals(focusedPart, _editor) || !OwnsInputPart(_editor)) return false;
         NumericKey? action = key == EditorKey.Enter ? NumericKey.Enter : key == EditorKey.Escape ? NumericKey.Escape :
             key == EditorKey.Up ? NumericKey.Up : key == EditorKey.Down ? NumericKey.Down : null;
@@ -508,7 +508,7 @@ public class NumericUpDown : UiElement
             !_editor.TryGetTextInputRevision(out long currentEditorRevision) || currentEditorRevision != originalEditorRevision ||
             !root.IsOwnedEditorKeyStampCurrentForOwner(rootStamp, this, admission.OwnerAttachment)) return false;
 
-        root.EnsureCurrentForOwner();
+        root.EnsureCurrent();
         if (!IsCurrentInputAdmission(admission, _editor) ||
             !_editor.TryGetTextInputRevision(out currentEditorRevision) || currentEditorRevision != originalEditorRevision ||
             !root.IsOwnedEditorKeyStampCurrentForOwner(rootStamp, this, admission.OwnerAttachment)) return true;
@@ -518,7 +518,7 @@ public class NumericUpDown : UiElement
         bool handled = HandleNumericKey(value, out long completionGeneration, out long completionEditorRevision);
         if (handled && IsCurrentInputKeyCompletion(admission, completionGeneration, completionEditorRevision) &&
             root.IsOwnedEditorKeyStampCurrentForOwner(reservedStamp, this, admission.OwnerAttachment))
-            root.MarkOwnedEditorKeyChanged();
+            root.NotifyInputOwnerChanged();
         return true;
     }
 

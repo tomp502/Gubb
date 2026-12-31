@@ -1461,7 +1461,7 @@ public sealed class SubtreeLayoutCoverageTests
         int warmedMeasureCalls = measureCalls, warmedPrepareCalls = prepareCalls;
         providerScale = 1.5;
 
-        coordinator.InvalidateScaleDependentTextGeometry();
+        coordinator.InvalidateTextGeometry();
         coordinator.Update(new LogicalBounds(0, 0, 200, 120));
         using ControlFrame afterScaleFrame = coordinator.Capture();
         LayoutBox afterScale = Layout(fixture.Root, fixture.Label);

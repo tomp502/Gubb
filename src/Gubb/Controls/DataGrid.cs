@@ -233,16 +233,16 @@ public partial class DataGrid : UiElement
         if (!double.IsFinite(x) || !double.IsFinite(y) || IsDisposed || _activePointerPress is not null ||
             HasPendingEdit && IsSelectedEditor(target) || _draftCell is { } draft &&
                 ReferenceEquals(draft.Row.DraftEditor, target) || !OwnsEditor(target, out int row, out int column) ||
-            !root.HasNoInputOwner || !root.IsPointerOperationOwnerEligible(this, target) ||
+            root.CurrentInputOwner != ControlCoordinator.InputOwner.None || !root.IsPointerOperationOwnerEligible(this, target) ||
             !root.TryCapturePointerOwnerGeometry(target, null, out ControlCoordinator.PointerOwnerGeometry geometry) ||
             geometry.Bounds != bounds || geometry.DrawingBounds != drawingBounds || geometry.Clip != clip) return null;
         RowState rowState = _rows[row];
         return new GridPointerAdmission(this, target, rowState, row, column, rowState.Identity, _rowGeneration,
             rowState.LockGenerations[column], target.AttachmentVersion, root.PrimaryPointerPressSequenceForOwner,
-            x, y, hasHostViewport, hostViewport, root.InputRevisionForOwner,
-            root.KeyboardFocusRevisionForOwner, root.InteractionGenerationForOwner,
-            root.FocusedControlForOwner, root.FocusedControlForOwner?.AttachmentVersion ?? 0,
-            root.IsKeyboardFocusedForOwner);
+            x, y, hasHostViewport, hostViewport, root.InputRevision,
+            root.KeyboardFocusRevision, root.InteractionGeneration,
+            root.FocusedControl, root.FocusedControl?.AttachmentVersion ?? 0,
+            root.HasKeyboardFocus);
     }
 
     internal override bool IsOwnedPointerOperationAdmissionCurrent(Control target, object admission,
@@ -262,14 +262,14 @@ public partial class DataGrid : UiElement
                 admission.Attachment) && _activePointerPress is null &&
             !(HasPendingEdit && IsSelectedEditor(target)) &&
             !(_draftCell is { } draft && ReferenceEquals(draft.Row.DraftEditor, target)) &&
-            root.HasNoInputOwner && root.IsPointerOperationOwnerEligible(this, target) &&
-            root.InputRevisionForOwner == admission.InputRevision &&
-            root.KeyboardFocusRevisionForOwner == admission.FocusRevision &&
-            root.InteractionGenerationForOwner == admission.InteractionGeneration &&
-            ReferenceEquals(root.FocusedControlForOwner, admission.Focus) &&
+            root.CurrentInputOwner == ControlCoordinator.InputOwner.None && root.IsPointerOperationOwnerEligible(this, target) &&
+            root.InputRevision == admission.InputRevision &&
+            root.KeyboardFocusRevision == admission.FocusRevision &&
+            root.InteractionGeneration == admission.InteractionGeneration &&
+            ReferenceEquals(root.FocusedControl, admission.Focus) &&
             (admission.Focus is null || !admission.Focus.IsDisposed &&
                 admission.Focus.AttachmentVersion == admission.FocusAttachment) &&
-            root.IsKeyboardFocusedForOwner == admission.KeyboardFocused;
+            root.HasKeyboardFocus == admission.KeyboardFocused;
     }
 
     internal override bool TryGetOwnedPointerOperationFocusTarget(Control target, object admission,
@@ -301,7 +301,7 @@ public partial class DataGrid : UiElement
             !root.IsCurrentPhysicalPointerCapture(this, press, press.Target, physicalCapture)) return false;
         press.CaptureRootAdmission(physicalCapture.DisableStamp, physicalCapture.OwnerDisableStamp,
             physicalCapture.FocusRevision, physicalCapture.InputRevision, physicalCapture.InteractionGeneration,
-            IsSelectedGridCellFocused(root.FocusedControlForOwner, root.IsKeyboardFocusedForOwner));
+            IsSelectedGridCellFocused(root.FocusedControl, root.HasKeyboardFocus));
         return IsCurrentGridPointerPress(press);
     }
 
@@ -691,7 +691,7 @@ public partial class DataGrid : UiElement
 
     private void TrackPendingFocusRepair(object operation, Control source, long sourceAttachment)
     {
-        if (_inputCoordinator is { } root && ReferenceEquals(root.FocusedControlForOwner, source) &&
+        if (_inputCoordinator is { } root && ReferenceEquals(root.FocusedControl, source) &&
             root.FocusedAttachmentVersion == sourceAttachment)
             root.CapturePendingFocusRepair(this, operation, source, sourceAttachment, supersedeCurrent: true);
     }
@@ -977,15 +977,15 @@ public partial class DataGrid : UiElement
         if (!ControlCoordinator.IsVisible(this))
             return;
 
-        if (!root.CanProcessInputReveal ||
-            !root.IsInputRevealOwnerEligible(this) ||
-            !root.HasHostViewportForOwner ||
+        if (!root.IsInputFocusOwnerEligible(this) ||
+            !root.HasInputHostViewport ||
             (uint)request.Column >= (uint)_columns.Count)
         {
             return;
         }
+        if (root.SettledBlockLayout is not { } layout) return;
 
-        if (!root.TryGetCompletedInputScrollState(
+        if (!root.TryGetCompletedInputScrollState(layout,
                 _rowsViewport, out bool rowsAreViewport, out LayoutBox rowsBox,
                 out _, out var rowsState) ||
             !rowsAreViewport)
@@ -993,7 +993,7 @@ public partial class DataGrid : UiElement
             return;
         }
 
-        if (!root.TryGetCompletedInputScrollState(
+        if (!root.TryGetCompletedInputScrollState(layout,
                 _horizontalViewport, out bool horizontalIsViewport, out LayoutBox horizontalBox,
                 out _, out var horizontalState) ||
             !horizontalIsViewport)
@@ -1698,7 +1698,7 @@ public partial class DataGrid : UiElement
         }
         Control? effectiveCell = null;
         if ((uint)row < (uint)_rows.Count && GetFocusCellTarget(row, column) is { } candidate &&
-            placed.Contains(candidate) && root.IsCurrentUiElementForOwner(candidate) && root.IsEnabledForOwner(candidate) &&
+            placed.Contains(candidate) && root.IsCurrentUiElementForOwner(candidate) && root.IsEnabled(candidate) &&
             candidate.IsTabStop)
             effectiveCell = candidate;
         return new IdleTabTraversalCapture(effectiveCell);
@@ -1725,7 +1725,7 @@ public partial class DataGrid : UiElement
         int row = selectedCell?.Row ?? 0, column = selectedCell?.Column ?? 0;
         long rowIdentity = GetCellRowIdentity(row);
         if (!root.IsEnabled(this) || !PrepareSelectedCellForFocus()) return null;
-        root.EnsureCurrentForOwner();
+        root.EnsureCurrent();
         if (!root.IsEnabled(this) ||
             _rowGeneration != rowGeneration || _editGeneration != editGeneration || SelectedCell != selectedCell ||
             GetCellRowIdentity(row) != rowIdentity) return null;
@@ -1845,7 +1845,7 @@ public partial class DataGrid : UiElement
         PendingDraftFocusPublication pending = new(receipt, root.KeyboardFocusRevision,
             root.InputRevision, root.InteractionGeneration);
         _pendingDraftFocusPublication = pending;
-        if (root.FocusedControlForOwner is { } source)
+        if (root.FocusedControl is { } source)
             root.CapturePendingFocusRepair(this, pending, source, root.FocusedAttachmentVersion, supersedeCurrent: true);
     }
 
@@ -2197,7 +2197,7 @@ public partial class DataGrid : UiElement
         GridClickCandidateCapture? previousClick = null;
         if (!_draftCell.HasValue && !TryGetCurrentGridClickCandidateForPress(pressSequence, target, row, column, _rows[row].Identity,
                 _rowGeneration, _rows[row].LockGenerations[column], target.AttachmentVersion, x, y,
-                root.InputRevisionForOwner, root.KeyboardFocusRevisionForOwner, root.InteractionGenerationForOwner,
+                root.InputRevision, root.KeyboardFocusRevision, root.InteractionGeneration,
                 root, out previousClick))
             previousClick = null;
         long rowIdentity = _rows[row].Identity, attachment = target.AttachmentVersion;
@@ -2331,7 +2331,7 @@ public partial class DataGrid : UiElement
 
     internal void CompleteGridPointerRelease(ControlCoordinator root, GridPointerPress press, double x, double y)
     {
-        root.EnsureCurrentForOwner();
+        root.EnsureCurrent();
         Control target = press.Target;
         if (!root.IsCurrentPhysicalPointerCapture(this, press, press.Target, press.Attachment,
                 press.DisableStamp, press.OwnerDisableStamp, press.FocusRevision, press.InputRevision,
@@ -2368,7 +2368,7 @@ public partial class DataGrid : UiElement
                 IsCurrentGridPointerTarget(action, sameClick);
         }
         bool consumedCompletedFocusHandoff = false;
-        bool ExpectedPointerFocusHandoff() => hadGridFocus && root.IsKeyboardFocused && root.FocusedControl is null &&
+        bool ExpectedPointerFocusHandoff() => hadGridFocus && root.HasKeyboardFocus && root.FocusedControl is null &&
             (!action.WasPendingEdit || root.IsMenuInputStateCurrent(releasedState) ||
                 IsExpectedCancelledDraftTransition(action) || IsExpectedCancelledDraftHandoff(action)) &&
             IsCurrentGridPointerFocusHandoff(action, sameClick);
@@ -2404,23 +2404,24 @@ public partial class DataGrid : UiElement
         try
         {
             if (!PointerSelect(action, target, sameClick, ContinuationCurrent)) return;
-            root.EnsureCurrentForOwner();
+            root.EnsureCurrent();
             if (!ContinuationCurrent() || IsPointerSelectionStillBlocked(action)) return;
             if (SelectedEditor is { } selectedEditor)
             {
                 if (!root.TrySetDataGridPointerFocus(selectedEditor)) return;
                 root.RevealFocusedControl(selectedEditor, selectedEditor.AttachmentVersion);
                 if (ReferenceEquals(root.FocusedControl, selectedEditor))
-                    root.EnsureCurrentForOwner();
+                    root.EnsureCurrent();
             }
             Control? currentCellTarget = GetFocusCellTarget(row, column);
             if (!CurrentOwner() ||
-                currentCellTarget is null || !root.IsKeyboardFocusedForOwner ||
-                !ReferenceEquals(root.FocusedControlForOwner, currentCellTarget) ||
+                currentCellTarget is null || !root.HasKeyboardFocus ||
+                !ReferenceEquals(root.FocusedControl, currentCellTarget) ||
                 !root.IsCurrentUiElementForOwner(currentCellTarget, currentCellTarget.AttachmentVersion) ||
                 !CurrentPointerTarget()) return;
             if (disableStamp is { IsCurrent: true } candidateDisableStamp &&
-                root.PrimaryPointerPressSequenceForOwner == press.PressSequence && root.HasNoInputOwner &&
+                root.PrimaryPointerPressSequenceForOwner == press.PressSequence &&
+                root.CurrentInputOwner == ControlCoordinator.InputOwner.None &&
                 !HasGridClickCandidate)
                 TryCreateGridClickCandidate(press, Stopwatch.GetTimestamp(), x, y, candidateDisableStamp,
                     ownerDisableStamp, root.InputRevision, root.KeyboardFocusRevision, root.InteractionGeneration, root);
@@ -2838,8 +2839,7 @@ public partial class DataGrid : UiElement
             IsGridContinuationCurrent(source, rowIdentity, sourceColumn, rowGeneration, editGeneration,
                 lockGeneration, expectedDraftText);
         bool IsCompletedHandoffCurrent() => handoff?.RootFocusCompletion is { } completion &&
-            root.IsMenuInputStateCurrent(completion) && root.IsKeyboardFocused && root.InputOwnerIsNone &&
-            ReferenceEquals(root.FocusedControlForOwner, handoff.Target) &&
+            root.IsMenuInputStateCurrent(completion) && root.IsFocusedWithoutInputOwner(handoff.Target) &&
             root.FocusedAttachmentVersion == handoff.Target.AttachmentVersion;
         bool ContinuationCurrent()
         {
@@ -2856,7 +2856,7 @@ public partial class DataGrid : UiElement
 
         if (handoff.RootFocusCompletion is not { } completedFocus || !root.IsMenuInputStateCurrent(completedFocus))
             return true;
-        if (!root.IsKeyboardFocused || !root.InputOwnerIsNone || !ReferenceEquals(root.FocusedControlForOwner, handoff.Target) ||
+        if (!root.IsFocusedWithoutInputOwner(handoff.Target) ||
             root.FocusedAttachmentVersion != handoff.Target.AttachmentVersion || handoff.Target.IsDisposed ||
             handoff.Target.AttachmentVersion != handoff.TargetAttachment) return true;
         if (handoff.RowGeneration != _rowGeneration || handoff.EditGeneration != _editGeneration || HasPendingEdit ||
@@ -2910,13 +2910,13 @@ public partial class DataGrid : UiElement
 
         if (!TargetCurrent()) return false;
         ControlCoordinator.MenuInputState completedFocus;
-        if (ReferenceEquals(root.FocusedControlForOwner, target))
+        if (ReferenceEquals(root.FocusedControl, target))
             completedFocus = root.CaptureMenuInputState();
         else if (!root.TrySetFocusedControlFromOwner(target, sourceCurrent, TargetCurrent,
                      ControlCoordinator.NumericFocusDisposition.Preserve, out completedFocus)) return false;
 
         bool DestinationCurrent() => root.IsMenuInputStateCurrent(completedFocus) && TargetCurrent() &&
-            ReferenceEquals(root.FocusedControlForOwner, target) && root.FocusedAttachmentVersion == attachment;
+            ReferenceEquals(root.FocusedControl, target) && root.FocusedAttachmentVersion == attachment;
         if (!root.EnsureCurrentForInput() || !DestinationCurrent()) return false;
         root.RevealOwnedOperationTarget(target, attachment, DestinationCurrent);
         return DestinationCurrent();

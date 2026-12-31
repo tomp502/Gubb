@@ -671,15 +671,14 @@ public abstract class CustomControl : Control
         bool shift, bool control, bool alt, bool super, bool shortcut)
     {
         if (!ReferenceEquals(focusedPart, this) || key != EditorKey.Enter) return false;
-        root.VerifyOwnerThreadForOwner();
-        if (!root.IsKeyboardFocusedForOwner || root.InputOwnerForOwner != 0 ||
-            !ReferenceEquals(root.FocusedControlForOwner, this) ||
+        root.VerifyOwnerThread();
+        if (!root.IsFocusedWithoutInputOwner(this) ||
             !root.IsCurrentKeyboardTargetForOwner(this, AttachmentVersion) ||
             !AcceptsKeyboardActivation(shift, control || super, alt)) return false;
         if (SuppressKeyboardActivationRepeat(repeat)) return true;
 
         ControlCoordinator.FocusedKeyStamp stamp = root.CaptureFocusedKeyStampForOwner(this, captureDisable: true);
-        root.EnsureCurrentForOwner();
+        root.EnsureCurrent();
         if (!root.IsFocusedKeyStampCurrentForOwner(stamp)) return true;
 
         DispatchActivated();

@@ -595,7 +595,8 @@ public sealed class GridToolbarKeyboardCoverageTests
         coordinator.Update(viewport);
         Assert.That(coordinator.TryGetDisplayPlacement(grid, out _, out gridClip), Is.True);
         Assert.That(gridClip.Width, Is.EqualTo(60));
-        Assert.That(coordinator.TryGetCompletedInputScrollState(horizontalViewport,
+        BlockLayoutResult layout = coordinator.SettledBlockLayout!;
+        Assert.That(coordinator.TryGetCompletedInputScrollState(layout, horizontalViewport,
             out bool isHorizontalViewport, out LayoutBox horizontalBox, out _,
             out var horizontalState), Is.True);
         Assert.That(isHorizontalViewport, Is.True);
@@ -821,7 +822,7 @@ public sealed class GridToolbarKeyboardCoverageTests
             Assert.That(grid.SelectedCell, Is.EqualTo((expectedRow, 0)));
             focusedCell = grid.GetFocusCellTarget(expectedRow, 0)!;
             Assert.That(coordinator.TestingFocusedControl, Is.SameAs(focusedCell));
-            Assert.That(coordinator.IsKeyboardFocused, Is.True);
+            Assert.That(coordinator.HasKeyboardFocus, Is.True);
         }
     }
 
@@ -1007,7 +1008,7 @@ public sealed class GridToolbarKeyboardCoverageTests
 
         TextBox editor = grid.GetFocusCellEditor(0, 0)!;
         Assert.That(currentCoordinator.TestingFocusedControl, Is.SameAs(editor));
-        Assert.That(currentCoordinator.IsKeyboardFocused, Is.True);
+        Assert.That(currentCoordinator.HasKeyboardFocus, Is.True);
         Assert.That(grid.TestingMountedCellEditorCount, Is.EqualTo(1));
         Assert.That(editor.Text, Is.EqualTo("before"));
         Assert.That(grid.TestingDraftText, Is.EqualTo("before"));
@@ -1152,7 +1153,7 @@ public sealed class GridToolbarKeyboardCoverageTests
             Assert.That(grid.SelectedCell, Is.EqualTo((0, 0)));
             Control selected = grid.GetFocusCellTarget(0, 0)!;
             Assert.That(coordinator.TestingFocusedControl, Is.SameAs(selected));
-            Assert.That(coordinator.IsKeyboardFocused, Is.True);
+            Assert.That(coordinator.HasKeyboardFocus, Is.True);
             Control[] cells = Enumerable.Range(0, grid.RowCount)
                 .SelectMany(row => Enumerable.Range(0, 2).Select(column => grid.GetFocusCellTarget(row, column)!))
                 .ToArray();
@@ -1374,7 +1375,7 @@ public sealed class GridToolbarKeyboardCoverageTests
             TextBox editor = grid.GetFocusCellEditor(0, 0)!;
             Assert.That(coordinator.TryRequestFocus(grid, static () => true), Is.True);
             Assert.That(coordinator.TestingFocusedControl, Is.SameAs(editor));
-            Assert.That(coordinator.IsKeyboardFocused, Is.True);
+            Assert.That(coordinator.HasKeyboardFocus, Is.True);
             Assert.That(coordinator.HasTextFocus, Is.True);
 
             editor.Text = "draft";
@@ -1400,7 +1401,7 @@ public sealed class GridToolbarKeyboardCoverageTests
             Assert.That(editor.Text, Is.EqualTo("draft"));
             Assert.That(grid.TestingDraftText, Is.EqualTo("draft"));
             Assert.That(grid.SelectedCell, Is.EqualTo((0, 0)));
-            Assert.That(coordinator.IsKeyboardFocused, Is.True,
+            Assert.That(coordinator.HasKeyboardFocus, Is.True,
                 "Disabling the grid keeps the window's managed keyboard focus.");
             Assert.That(coordinator.TestingFocusedControl, Is.Null,
                 "Disabling the grid clears the focused control while preserving its draft.");
@@ -1418,7 +1419,7 @@ public sealed class GridToolbarKeyboardCoverageTests
 
             grid.IsEnabled = true;
             Assert.That(coordinator.TryRequestFocus(grid, static () => true), Is.True);
-            Assert.That(coordinator.IsKeyboardFocused, Is.True);
+            Assert.That(coordinator.HasKeyboardFocus, Is.True);
             Assert.That(coordinator.HasTextFocus, Is.True);
             Assert.That(coordinator.TestingFocusedControl, Is.SameAs(editor));
             Assert.That(editor.Text, Is.EqualTo("draft"));
@@ -1523,7 +1524,7 @@ public sealed class GridToolbarKeyboardCoverageTests
             Assert.That(coordinator.PointerPressed(x, y), Is.True);
             coordinator.PointerReleased(x, y);
             Assert.That(grid.SelectedCell, Is.EqualTo((0, 0)));
-            Assert.That(coordinator.IsKeyboardFocused, Is.True);
+            Assert.That(coordinator.HasKeyboardFocus, Is.True);
             Assert.That(coordinator.TestingFocusedControl, Is.SameAs(display));
             Assert.That(grid.HasPendingEdit, Is.False);
             Assert.That(grid.TestingMountedCellEditorCount, Is.Zero);
@@ -1534,7 +1535,7 @@ public sealed class GridToolbarKeyboardCoverageTests
             Assert.That(grid.GetFocusCellEditor(0, 0)?.Text, Is.EqualTo("before"));
             Assert.That(grid.TestingMountedCellEditorCount, Is.EqualTo(1));
             Assert.That(coordinator.TestingFocusedControl, Is.SameAs(grid.GetFocusCellEditor(0, 0)));
-            Assert.That(coordinator.IsKeyboardFocused, Is.True);
+            Assert.That(coordinator.HasKeyboardFocus, Is.True);
         }
     }
 
@@ -1720,7 +1721,7 @@ public sealed class GridToolbarKeyboardCoverageTests
         coordinator.PointerReleased(thumbX, thumbY);
         Assert.That(grid.TestingVerticalOffset, Is.EqualTo(offset));
         Assert.That(grid.SelectedCell, Is.EqualTo((0, 0)));
-        Assert.That(coordinator.IsKeyboardFocused, Is.True);
+        Assert.That(coordinator.HasKeyboardFocus, Is.True);
         Assert.That(coordinator.TestingFocusedControl, Is.SameAs(grid.GetFocusCellTarget(0, 0)));
         Assert.That(grid.HasPendingEdit, Is.False);
 
@@ -1858,11 +1859,11 @@ public sealed class GridToolbarKeyboardCoverageTests
             Assert.That(grid.GetCellText(0, 0), Is.EqualTo("committed"));
             Assert.That(grid.SelectedCell, Is.EqualTo((0, 1)));
             Assert.That(coordinator.TestingFocusedControl, Is.SameAs(clicked));
-            Assert.That(coordinator.IsKeyboardFocused, Is.True);
+            Assert.That(coordinator.HasKeyboardFocus, Is.True);
             Assert.That(coordinator.HandleFocusedKey(EditorKey.Right, repeat: false, shift: false, control: false,
                 alt: false, super: false, shortcut: false), Is.True);
             Assert.That(grid.SelectedCell, Is.EqualTo((0, 2)));
-            Assert.That(coordinator.IsKeyboardFocused, Is.True);
+            Assert.That(coordinator.HasKeyboardFocus, Is.True);
             Assert.That(coordinator.TestingFocusedControl, Is.SameAs(grid.GetFocusCellTarget(0, 2)));
         }
     }
@@ -1928,7 +1929,7 @@ public sealed class GridToolbarKeyboardCoverageTests
             Is.EqualTo((0, 0, "first-0", "draft")));
         Assert.That(grid.SelectedCell, Is.EqualTo((clickedRow, 1)));
         Assert.That(coordinator.TestingFocusedControl, Is.SameAs(clickedCell));
-        Assert.That(coordinator.IsKeyboardFocused, Is.True);
+        Assert.That(coordinator.HasKeyboardFocus, Is.True);
         Assert.That(clickedCell.IsFocused, Is.True);
         Assert.That(clickedCell.IsFocusVisible, Is.False);
     }
@@ -1958,7 +1959,7 @@ public sealed class GridToolbarKeyboardCoverageTests
             Assert.That(grid.SelectedCell, Is.EqualTo((0, 0)));
             Assert.That(grid.TestingDraftText, Is.EqualTo("draft"));
             Assert.That(coordinator.TestingFocusedControl, Is.SameAs(editor));
-            Assert.That(coordinator.IsKeyboardFocused, Is.True);
+            Assert.That(coordinator.HasKeyboardFocus, Is.True);
             Assert.That(editor.IsFocused, Is.True);
             Assert.That(editor.IsFocusVisible, Is.False);
             Assert.That(clicked.IsFocused, Is.False);
@@ -2058,7 +2059,7 @@ public sealed class GridToolbarKeyboardCoverageTests
             coordinator.Update(new LogicalBounds(0, 0, 600, 180));
             Assert.That(coordinator.TestingFocusedControl, Is.SameAs(display));
             Assert.That(grid.TestingSelectedEditorFocused, Is.True);
-            Assert.That(coordinator.IsKeyboardFocused, Is.True);
+            Assert.That(coordinator.HasKeyboardFocus, Is.True);
             Assert.That(grid.TestingMountedCellEditorCount, Is.Zero);
             Assert.That(grid.GetCellText(0, 0), Is.EqualTo(commit ? "committed" : "before"));
         }
@@ -2579,7 +2580,7 @@ public sealed class GridToolbarKeyboardCoverageTests
         Control target = grid.GetFocusCellTarget(50, 0)!;
         Assert.That(grid.TestingVerticalOffset, Is.EqualTo(50 * 32d).Within(0.01));
         Assert.That(coordinator.TestingFocusedControl, Is.SameAs(target));
-        Assert.That(coordinator.IsKeyboardFocused, Is.True);
+        Assert.That(coordinator.HasKeyboardFocus, Is.True);
         Assert.That(coordinator.TryGetDisplayPlacement(target, out _, out _), Is.True);
     }
 
@@ -2612,7 +2613,7 @@ public sealed class GridToolbarKeyboardCoverageTests
         Control selected = grid.GetFocusCellTarget(50, 0)!;
         Assert.That(grid.TestingVerticalOffset, Is.EqualTo(50 * 32d).Within(0.01));
         Assert.That(coordinator.TestingFocusedControl, Is.SameAs(selected));
-        Assert.That(coordinator.IsKeyboardFocused, Is.True);
+        Assert.That(coordinator.HasKeyboardFocus, Is.True);
 
         Assert.That(coordinator.HandleFocusedKey(EditorKey.Down, repeat: false, shift: false, control: false,
             alt: false, super: false, shortcut: false), Is.True);
@@ -2816,7 +2817,7 @@ public sealed class GridToolbarKeyboardCoverageTests
         coordinator.Update(viewport);
 
         Assert.That(focusLossPublished, Is.True);
-        Assert.That(coordinator.IsKeyboardFocused, Is.False);
+        Assert.That(coordinator.HasKeyboardFocus, Is.False);
         Assert.That(coordinator.TestingFocusedControl, Is.SameAs(editor));
         Assert.That(editor.IsFocused, Is.False);
         Assert.That(editor.IsFocusVisible, Is.False);
@@ -2826,7 +2827,7 @@ public sealed class GridToolbarKeyboardCoverageTests
         coordinator.Update(viewport);
         Assert.That(coordinator.TestingFocusedControl, Is.SameAs(editor));
         Assert.That(coordinator.TryGetDisplayPlacement(editor, out _, out _), Is.True);
-        Assert.That(coordinator.IsKeyboardFocused, Is.True);
+        Assert.That(coordinator.HasKeyboardFocus, Is.True);
         Assert.That(editor.IsFocused, Is.True);
         Assert.That(editor.IsFocusVisible, Is.True);
         Assert.That(coordinator.HandleFocusedKey(EditorKey.Enter, repeat: false, shift: false, control: false,
@@ -2974,7 +2975,7 @@ public sealed class GridToolbarKeyboardCoverageTests
             TextBox editor = grid.GetFocusCellEditor(0, 1)!;
             Assert.That(grid.HasPendingEdit, Is.True);
             Assert.That(coordinator.TestingFocusedControl, Is.SameAs(editor));
-            Assert.That(coordinator.IsKeyboardFocused, Is.True);
+            Assert.That(coordinator.HasKeyboardFocus, Is.True);
             Assert.That(coordinator.TryGetDisplayPlacement(editor, out _, out _), Is.True);
 
             Assert.That(coordinator.EditorKeyPressed(EditorKey.SelectAll, shift: false, control: true,
@@ -2982,7 +2983,7 @@ public sealed class GridToolbarKeyboardCoverageTests
             coordinator.InputText("replacement");
             Assert.That(grid.TestingDraftText, Is.EqualTo("replacement"));
             Assert.That(coordinator.TestingFocusedControl, Is.SameAs(editor));
-            Assert.That(coordinator.IsKeyboardFocused, Is.True);
+            Assert.That(coordinator.HasKeyboardFocus, Is.True);
         }
     }
 
@@ -3007,7 +3008,7 @@ public sealed class GridToolbarKeyboardCoverageTests
             Assert.That(grid.HasPendingEdit, Is.True);
             Assert.That(grid.TestingDraftText, Is.EqualTo("candidate"));
             Assert.That(grid.SelectedCell, Is.EqualTo((0, 0)));
-            Assert.That(coordinator.IsKeyboardFocused, Is.True);
+            Assert.That(coordinator.HasKeyboardFocus, Is.True);
             Assert.That(coordinator.TestingFocusedControl, Is.SameAs(grid.GetFocusCellEditor(0, 0)));
         }
     }
@@ -3028,7 +3029,7 @@ public sealed class GridToolbarKeyboardCoverageTests
             Assert.That(grid.GetCellText(0, 1), Is.EqualTo("edited"));
             Assert.That(grid.SelectedCell, Is.EqualTo((1, 0)));
             Assert.That(grid.HasPendingEdit, Is.False);
-            Assert.That(coordinator.IsKeyboardFocused, Is.True);
+            Assert.That(coordinator.HasKeyboardFocus, Is.True);
             Assert.That(coordinator.TestingFocusedControl, Is.SameAs(grid.GetFocusCellTarget(1, 0)));
         }
     }
@@ -3218,7 +3219,7 @@ public sealed class GridToolbarKeyboardCoverageTests
             Assert.That(grid.HasPendingEdit, Is.True);
             Assert.That(grid.TestingDraftText, Is.EqualTo("draft"));
             Assert.That(grid.SelectedCell, Is.EqualTo((0, 0)));
-            Assert.That(coordinator.IsKeyboardFocused, Is.True);
+            Assert.That(coordinator.HasKeyboardFocus, Is.True);
             Assert.That(coordinator.TestingFocusedControl, Is.SameAs(editor));
         }
     }
@@ -3607,27 +3608,27 @@ public sealed class GridToolbarKeyboardCoverageTests
 
             buttons[1].LocalStyle.Set(StyleProperties.Visibility, VisibilityMode.Hidden);
             Arrange(140);
-            Assert.That(coordinator.HasPlacementForOwner(more), Is.False);
+            Assert.That(coordinator.HasPlacement(more), Is.False);
 
             Arrange(120);
-            Assert.That(coordinator.HasPlacementForOwner(buttons[0]), Is.True);
-            Assert.That(coordinator.HasPlacementForOwner(buttons[2]), Is.False);
-            Assert.That(toolbar.GetOverflowCommands(coordinator.HasPlacementForOwner, static _ => true)
+            Assert.That(coordinator.HasPlacement(buttons[0]), Is.True);
+            Assert.That(coordinator.HasPlacement(buttons[2]), Is.False);
+            Assert.That(toolbar.GetOverflowCommands(coordinator.HasPlacement, static _ => true)
                     .Select(command => command.Button),
                 Is.EqualTo(new[] { buttons[2] }));
 
             Button addedAfterMore = AddCommand("Later");
             Button addedAfterMoreToo = AddCommand("Later too");
             Arrange(260);
-            Assert.That(coordinator.HasPlacementForOwner(buttons[0]), Is.True);
-            Assert.That(coordinator.HasPlacementForOwner(buttons[2]), Is.True);
-            Assert.That(coordinator.HasPlacementForOwner(addedAfterMore), Is.True);
-            Assert.That(coordinator.HasPlacementForOwner(addedAfterMoreToo), Is.False);
-            Assert.That(coordinator.HasPlacementForOwner(more), Is.True);
+            Assert.That(coordinator.HasPlacement(buttons[0]), Is.True);
+            Assert.That(coordinator.HasPlacement(buttons[2]), Is.True);
+            Assert.That(coordinator.HasPlacement(addedAfterMore), Is.True);
+            Assert.That(coordinator.HasPlacement(addedAfterMoreToo), Is.False);
+            Assert.That(coordinator.HasPlacement(more), Is.True);
             Assert.That(coordinator.TryGetDisplayBounds(addedAfterMore, out LogicalBounds laterBounds), Is.True);
             Assert.That(coordinator.TryGetDisplayBounds(more, out LogicalBounds addedMoreBounds), Is.True);
             Assert.That(laterBounds.X, Is.LessThan(addedMoreBounds.X));
-            Assert.That(toolbar.GetOverflowCommands(coordinator.HasPlacementForOwner, static _ => true)
+            Assert.That(toolbar.GetOverflowCommands(coordinator.HasPlacement, static _ => true)
                     .Select(command => command.Button),
                 Is.EqualTo(new[] { addedAfterMoreToo }));
 
@@ -3676,7 +3677,7 @@ public sealed class GridToolbarKeyboardCoverageTests
         var (_, headerFirstToolbar, headerFirstButtons, headerFirstCoordinator) = CreateToolbar("Save");
         using (headerFirstCoordinator)
         {
-            Assert.That(headerFirstCoordinator.SetMenuBarHeader(headerFirstButtons[0], registrationId: 1), Is.True);
+            Assert.That(headerFirstCoordinator.SetMenuBarHeaders([headerFirstButtons[0]], registrationId: 1), Is.True);
             Assert.That(headerFirstButtons[0].IsMenuBarHeaderRole, Is.True);
 
             Assert.That(() => headerFirstToolbar.IsOverflowEnabled = true,
@@ -3692,7 +3693,7 @@ public sealed class GridToolbarKeyboardCoverageTests
             overflowFirstToolbar.IsOverflowEnabled = true;
             Button moreButton = overflowFirstToolbar.OverflowButton!;
 
-            Assert.That(overflowFirstCoordinator.SetMenuBarHeader(overflowFirstButtons[0], registrationId: 1), Is.False);
+            Assert.That(overflowFirstCoordinator.SetMenuBarHeaders([overflowFirstButtons[0]], registrationId: 1), Is.False);
             Assert.That(overflowFirstToolbar.IsOverflowEnabled, Is.True);
             Assert.That(overflowFirstToolbar.OverflowButton, Is.SameAs(moreButton));
             Assert.That(overflowFirstButtons[0].IsMenuBarHeaderRole, Is.False);
@@ -3736,7 +3737,6 @@ public sealed class GridToolbarKeyboardCoverageTests
             Assert.That(successorPressAccepted, Is.True);
             Assert.That(original.IsPressed, Is.False);
             Assert.That(successor.IsPressed, Is.True);
-            Assert.That(coordinator.ActiveControlForOwner, Is.SameAs(successor));
             Assert.That(coordinator.TestingFocusedControl, Is.SameAs(successor));
             Assert.That(coordinator.HasMouseInteraction, Is.True);
             Assert.That(original.Parent, Is.SameAs(toolbar));
@@ -3751,7 +3751,6 @@ public sealed class GridToolbarKeyboardCoverageTests
             Assert.That(successorClicks, Is.EqualTo(1));
             Assert.That(original.IsPressed, Is.False);
             Assert.That(successor.IsPressed, Is.False);
-            Assert.That(coordinator.ActiveControlForOwner, Is.Null);
             Assert.That(coordinator.HasMouseInteraction, Is.False);
         }
     }
@@ -3807,14 +3806,14 @@ public sealed class GridToolbarKeyboardCoverageTests
             replacementCallbackEntered = true;
             watchCallback = false;
             oldRegistrationCleared = coordinator.ClearMenuBarHeader(fixture.Button, registrationId: 1);
-            successorRegistered = coordinator.SetMenuBarHeader(fixture.Button, registrationId: 2);
+            successorRegistered = coordinator.SetMenuBarHeaders([fixture.Button], registrationId: 2);
         });
         using (coordinator)
         {
             LogicalBounds viewport = new(0, 0, 400, 160);
             coordinator.Update(viewport);
             coordinator.SetKeyboardFocus(true);
-            Assert.That(coordinator.SetMenuBarHeader(fixture.Button, registrationId: 1), Is.True);
+            Assert.That(coordinator.SetMenuBarHeaders([fixture.Button], registrationId: 1), Is.True);
             Focus(coordinator, fixture.Button);
 
             LogicalBounds bounds = Bounds(coordinator, fixture.Button);
@@ -3867,7 +3866,7 @@ public sealed class GridToolbarKeyboardCoverageTests
         LogicalBounds viewport = new(0, 0, 400, 160);
         coordinator.Update(viewport);
         coordinator.SetKeyboardFocus(true);
-        Assert.That(coordinator.SetMenuBarHeader(fixture.Button, registrationId: 1), Is.True);
+        Assert.That(coordinator.SetMenuBarHeaders([fixture.Button], registrationId: 1), Is.True);
         Focus(coordinator, fixture.Button);
 
         LogicalBounds bounds = Bounds(coordinator, fixture.Button);
@@ -4010,6 +4009,62 @@ public sealed class GridToolbarKeyboardCoverageTests
         Assert.That(coordinator.PointerPressed(currentX, y), Is.True);
         coordinator.PointerReleased(currentX, y);
         Assert.That(clicks, Is.EqualTo(1));
+    }
+
+    [TestCase(false)]
+    [TestCase(true)]
+    public void Button_mouse_release_disposes_during_cleanup_or_propagates_live_callback_exception(
+        bool throwObjectDisposedException)
+    {
+        var fixture = CreateButtonReleaseParts(inToolbar: false);
+        ControlCoordinator? coordinatorForCallback = null;
+        bool armed = false;
+        bool handledCleanup = false;
+        var callbackError = new ObjectDisposedException("live application callback");
+        using var coordinator = CreateButtonReleaseCoordinator(fixture, (node, kind) =>
+        {
+            if (!armed || handledCleanup || !ReferenceEquals(node, fixture.Button) || kind != UiChangeKind.State ||
+                fixture.Button.IsPressed) return;
+            handledCleanup = true;
+            if (throwObjectDisposedException)
+                throw callbackError;
+            coordinatorForCallback!.Dispose();
+        });
+        coordinatorForCallback = coordinator;
+        coordinator.Update(new LogicalBounds(0, 0, 400, 160));
+        Focus(coordinator, fixture.Button);
+        LogicalBounds bounds = Bounds(coordinator, fixture.Button);
+        double x = bounds.X + bounds.Width / 2;
+        double y = bounds.Y + bounds.Height / 2;
+        int clicks = 0;
+        fixture.Button.Click += (_, _) => clicks++;
+
+        Assert.That(coordinator.PointerPressed(x, y), Is.True);
+        armed = true;
+        if (throwObjectDisposedException)
+        {
+            ObjectDisposedException thrown = Assert.Throws<ObjectDisposedException>(() => coordinator.PointerReleased(x, y))!;
+            Assert.That(thrown, Is.SameAs(callbackError),
+                "An ObjectDisposedException from a live application callback must escape the release route.");
+            Assert.That(fixture.Root.IsDisposed, Is.False);
+        }
+        else
+        {
+            Assert.DoesNotThrow(() => coordinator.PointerReleased(x, y));
+            Assert.That(coordinator.IsDisposedForOwner, Is.True);
+        }
+
+        Assert.That(handledCleanup, Is.True);
+        Assert.That(fixture.Button.IsPressed, Is.False);
+        Assert.That(clicks, Is.Zero);
+
+        if (throwObjectDisposedException)
+        {
+            Assert.That(coordinator.PointerPressed(x, y), Is.True,
+                "A live coordinator can accept the next press after the callback exception.");
+            coordinator.PointerReleased(x, y);
+            Assert.That(clicks, Is.EqualTo(1), "Only the fresh press may activate the Button.");
+        }
     }
 
     [TestCase(false)]

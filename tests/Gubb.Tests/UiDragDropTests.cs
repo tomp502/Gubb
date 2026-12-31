@@ -139,7 +139,8 @@ public sealed class UiDragDropTests
             Is.EqualTo(mirrorPanelVertically ? -1 : 1));
         Assert.That(coordinator.TryGetCompletedInputPlacement(source, out LogicalBounds sourceBounds,
             out _, out _), Is.True);
-        Assert.That(coordinator.TryGetCompletedInputScrollState(panel.Viewport, out bool isViewport,
+        BlockLayoutResult layout = coordinator.SettledBlockLayout!;
+        Assert.That(coordinator.TryGetCompletedInputScrollState(layout, panel.Viewport, out bool isViewport,
             out _, out _, out var scrollState), Is.True);
         Assert.That(isViewport, Is.True);
         Assert.That(scrollState.ExtentY, Is.GreaterThan(scrollState.Height));
@@ -150,7 +151,7 @@ public sealed class UiDragDropTests
         Assert.That(coordinator.TryGetLayoutPlacementForOwner(panel.Viewport, null,
             out LayoutBox viewportBox, out LogicalBounds viewportClip), Is.True);
         LogicalBounds visibleViewport = viewportBox.ContentBox.Intersect(viewportClip)
-            .Intersect(coordinator.HostViewportForOwner);
+            .Intersect(coordinator.InputHostViewport);
         double startingHorizontalOffset = panel.Viewport.ScrollOffsetX;
         double pointerX = visibleViewport.X + visibleViewport.Width / 2;
         double pointerY = mirrorPanelVertically
@@ -275,22 +276,24 @@ public sealed class UiDragDropTests
 
         using var coordinator = new ControlCoordinator(root, static () => { });
         coordinator.Update(new LogicalBounds(0, 0, 300, 180));
-        Assert.That(coordinator.TryGetCompletedInputScrollState(inner.Viewport, out _, out _, out _,
+        BlockLayoutResult layout = coordinator.SettledBlockLayout!;
+        Assert.That(coordinator.TryGetCompletedInputScrollState(layout, inner.Viewport, out _, out _, out _,
             out var initialInnerState), Is.True);
         Assert.That(initialInnerState.ExtentY, Is.GreaterThan(initialInnerState.Height));
         inner.Viewport.ScrollTo(initialInnerState.ExtentY - initialInnerState.Height);
         coordinator.Update(new LogicalBounds(0, 0, 300, 180));
 
-        Assert.That(coordinator.TryGetCompletedInputScrollState(inner.Viewport, out _, out _, out _,
+        layout = coordinator.SettledBlockLayout!;
+        Assert.That(coordinator.TryGetCompletedInputScrollState(layout, inner.Viewport, out _, out _, out _,
             out var innerState), Is.True);
-        Assert.That(coordinator.TryGetCompletedInputScrollState(outer.Viewport, out _, out _, out _,
+        Assert.That(coordinator.TryGetCompletedInputScrollState(layout, outer.Viewport, out _, out _, out _,
             out var outerState), Is.True);
         Assert.That(coordinator.TryGetLayoutPlacementForOwner(inner.Viewport, null, out LayoutBox innerBox,
             out LogicalBounds innerClip), Is.True);
         Assert.That(coordinator.TryGetLayoutPlacementForOwner(outer.Viewport, null, out LayoutBox outerBox,
             out LogicalBounds outerClip), Is.True);
-        LogicalBounds visibleInner = innerBox.ContentBox.Intersect(innerClip).Intersect(coordinator.HostViewportForOwner);
-        LogicalBounds visibleOuter = outerBox.ContentBox.Intersect(outerClip).Intersect(coordinator.HostViewportForOwner);
+        LogicalBounds visibleInner = innerBox.ContentBox.Intersect(innerClip).Intersect(coordinator.InputHostViewport);
+        LogicalBounds visibleOuter = outerBox.ContentBox.Intersect(outerClip).Intersect(coordinator.InputHostViewport);
         Assert.That(innerState.OffsetY, Is.EqualTo(innerState.ExtentY - innerState.Height));
         Assert.That(outerState.ExtentY, Is.GreaterThan(outerState.Height));
         Assert.That(outerState.OffsetY, Is.Zero);
@@ -352,7 +355,8 @@ public sealed class UiDragDropTests
 
         using var coordinator = new ControlCoordinator(root, static () => { });
         coordinator.Update(new LogicalBounds(0, 0, 300, 180));
-        Assert.That(coordinator.TryGetCompletedInputScrollState(panel.Viewport, out _, out LayoutBox viewportBox,
+        BlockLayoutResult layout = coordinator.SettledBlockLayout!;
+        Assert.That(coordinator.TryGetCompletedInputScrollState(layout, panel.Viewport, out _, out LayoutBox viewportBox,
             out _, out var scrollState), Is.True);
         Assert.That(scrollState.ExtentY, Is.GreaterThan(scrollState.Height));
 
