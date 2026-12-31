@@ -2,19 +2,175 @@
 
 ## Unreleased
 
-### Window icons
+Performance is the main focus of this release. Gubb does less work when resizing windows, scrolling through content, updating controls and drawing successive frames.
 
-- UiWindowOptions.Icon accepts SVG and PNG sources for Gubb-drawn window captions. SVG currentColor follows the resolved title colour. Code that reads the property as RasterImage must use IconImage or check the type. Rebuild binaries that use the previous property signature.
+This release also introduces four additional Windows renderers, X11 support, a 2D drawing API for custom controls, editable repeating forms and improvements to binding and HTML authoring.
 
-### Samples and HTML authoring
+### Performance
 
-- `<fieldset>` now defaults to block layout like `<gubb-group-box>`. You can set its width and height without having to specify `display: block`. An explicit CSS display rule still takes precedence.
+We measured the following changes on Windows during development of 0.8.3.
 
-- Use `CompiledUiLoader.Prepare("CustomerCard.gubb")` to load an embedded form from the entry assembly. Pass `assembly:` for a library or plug-in. `PrepareForRoot` accepts the same names for forms with radio groups.
+| Operation | Before | After | Reduction |
+|---|---:|---:|---:|
+| Resizing a window, Vulkan | 14.49 s | 6.03 s | **58%** |
+| Resizing a window, GDI | 12.04 s | 7.44 s | **38%** |
+| Live Dashboard managed allocations per successful draw, Vulkan | 107.76 kB | 25.72 kB | **76%** |
+| Live Dashboard draw time, Vulkan (95th percentile) | 2.62 ms | 0.84 ms | **68%** |
 
-- When upgrading HTML forms, replace `data-gubb-model` with `gubb-model` and `data-gubb-bind-*` with `bind-*`. Use stock elements such as `gubb-tab-view`, `gubb-tree-view` and `gubb-numeric-up-down`. Use `on-click` for a handler key or `bind-command` for a model command.
-- Rebuild with the matching SDK. Use the generated class named by `BindingClass` to bind a model, for example `Own(QuoteFormView.Bind(Instance, viewModel))`. Jobs Desk and Shipping and Billing use `JobsDeskFormView` and `OrdersView`. Keep `ControlsClass` for looking up controls.
-- Quote now shares a generated Reset command across MVVM, C# and Qt. Direct and MVC keep their event handlers. For an editable input, `bind-value` writes changes back and `bind-value.one-way` keeps them local.
+**Resizing.** We narrowed a responsive application window from 1,280 pixels to 390 and widened it again four times. The totals include a 100 ms pause after each drag. All six renderers completed the sequence sooner. Gubb reuses more style calculations between layout changes. GPU renderers that draw gradients directly avoid preparing a new image at each size.
+
+**Scrolling.** Once a layout has settled, Gubb can reposition its contents without measuring everything again. Across six renderers, our scrolling workload handled **1,810 mouse wheel events without a single full layout**.
+
+**Frequent updates.** Live Dashboard applied 796 price updates across 64 rows in 30 seconds, with animations and price flashes enabled. All six renderers allocated less managed memory per successful draw. Gubb reuses more prepared text, avoids unnecessary layout work when labels change and records drawings with fewer temporary allocations.
+
+The improvements vary by renderer and workload. In the same Dashboard comparison, Software's 95th-percentile draw time increased from 5.63 ms to 7.66 ms.
+
+The resize measurements compare builds from 30 and 31 December 2026. The Dashboard measurements compare builds from 27 and 30 December 2026. Each comparison used one run per renderer on each build.
+
+See the [performance guide](https://tomp502.github.io/Gubb/performance.html) for results across all six renderers, intermediate measurements and test conditions.
+
+### Rendering and Linux
+
+| Renderer | Windows | Linux |
+|---|:---:|:---:|
+| Vulkan | ✓ | ✓ |
+| Software | ✓ | ✓ |
+| OpenGL | ✓ | ✓ |
+| Direct3D 11 | ✓ | |
+| Direct3D 12 | ✓ | |
+| GDI | ✓ | |
+
+Vulkan remains the default. To render on the CPU, pass `Renderer.Software` when starting the application.
+
+```csharp
+GubbApplication.Run(form, Renderer.Software);
+```
+
+- Linux applications support both X11 and Wayland. A single `linux-x64` publication includes both hosts. `GubbApplication.Run(form)` selects one from the desktop session.
+- Gubb now rasterises supported SVG paths itself, removing its dependency on Skia.
+- FreeType has been updated to 2.15.0.
+- The Vulkan renderer includes its compiled shaders. Building it from source no longer requires the Vulkan SDK or `glslc`.
+
+### Building applications
+
+- Load an embedded form by filename using `CompiledUiLoader.Prepare("CustomerCard.gubb")`. Gubb looks in the entry assembly by default. Supply `assembly:` for a library or plug-in. `PrepareForRoot` accepts the same names for forms with radio groups.
+- Ordinary `await` expressions in hosted UI callbacks resume on the UI thread.
+- `DataGrid` supports checkbox and fixed-choice columns. `TryRevealCell` scrolls a cell into view without changing the selection.
+- Edit `TreeView` labels in place, collapse either pane of a `SplitContainer` and enable overflow menus on a `ToolBar`.
+- Register file drops against individual elements and enable automatic scrolling when a drag reaches the edge of a scroll panel.
+- Use SVG or PNG icons in Gubb-drawn window captions. SVG `currentColor` follows the resolved title colour.
+
+### Binding and reusable forms
+
+Repeat a compiled form for each item in a collection.
+
+```html
+<div id="lines" bind-items="Lines" gubb-item-template="Line.gubb"></div>
+```
+
+Each line can contain editable controls and invoke commands on its parent.
+
+```html
+<input id="quantity" type="number" bind-value="Quantity">
+
+<button id="remove" bind-command="$parent.RemoveCommand"
+        bind-command-parameter="$item">Remove</button>
+```
+
+Moving an item preserves its controls and unfinished edits. Each item has a live control tree, so use this for collections that fit comfortably in memory.
+
+- Call `TryCommitEdits(out var error)` on the generated binding before saving the model. On failure, `error.Control` identifies the affected control or view and `error.Message` explains the problem. Earlier accepted edits stay applied.
+- Generated property notifications support dependencies on child objects and collections.
+- `[Command]` supports asynchronous methods returning `Task`. An asynchronous `Save` command exposes `IsSaveRunning` and prevents a second execution while the first is running.
+- Custom controls can declare bindable properties using `[GubbBindable]`.
+- Registered compiled components can accept content supplied by the containing form when their factory returns an `ICompiledContentHost`.
+
+### Styling and drawing
+
+- CSS supports opacity, transforms, layered shadows, linear and radial gradients, blur and backdrop blur.
+- Transitions can animate colours, shadows, opacity, transforms and border radii.
+- Text styling supports numeric font weights, line height and letter spacing.
+- `SuppliedThemes.GubbVivid` joins the supplied themes. Gubb Dark has been revised and keyboard focus is clearer across themes.
+- `CustomDrawingBuilder` supports lines, polylines, dashed polylines, filled polygons and coordinate transforms. Prepare reusable `Polyline` geometry once and draw it repeatedly.
+
+### Input and fixes
+
+- Focused editors decide whether Enter can invoke the form's default button.
+- Rapid keyboard navigation in lists preserves pending movements when layout changes.
+- Tab selection and focus remain consistent when pages change.
+- X11 menus release their input grabs when closed. Windows menu bars support F10.
+- Nested scrolling, checkbox clicks and composite controls retain the intended input target as their contents change.
+
+### Samples
+
+- **Junction** demonstrates a custom interactive drawing surface created from HTML or C#.
+- **Shipping and Billing** demonstrates editable repeating forms, parent commands and committing outstanding edits.
+- **Jobs Desk** demonstrates generated bindings for editable grid columns.
+- **Quote** compares direct event handling, MVC, MVVM, C# and Qt authoring. The MVVM, C# and Qt examples share a generated Reset command.
+- Existing samples use the new form-loading and authoring conventions.
+
+### Upgrading from 0.8.2
+
+**Packages and builds**
+
+- Update the Gubb runtime and build packages together. Rebuild generated C# and compiled `.gubb` resources, including those supplied by control libraries.
+- Replace `Gubb.Wayland` with `Gubb.Linux`. In existing starter projects, change `GubbStarterPlatform` from `Wayland` to `Linux` and `WaylandDebug` to `LinuxDebug`. New projects use `--platform Linux`.
+
+**HTML and XAML**
+
+| 0.8.2 | 0.8.3 |
+|---|---|
+| `data-gubb-model` | `gubb-model` |
+| `data-gubb-bind-value` | `bind-value` |
+| `data-gubb-bind-text` | `bind-text` |
+| `data-gubb-include` | `gubb-include` |
+| `data-gubb-component` | `gubb-component` |
+| `data-gubb-bind-model` | `gubb-bind-model` |
+| `onclick="Save"` | `on-click="Save"` |
+
+Editable values default to two-way binding. For example, this 0.8.2 input explicitly requested two-way binding.
+
+```html
+<input id="postcode" data-gubb-bind-value="Postcode"
+       data-gubb-bind-mode="two-way">
+```
+
+In 0.8.3 the same input needs only the property name.
+
+```html
+<input id="postcode" bind-value="Postcode">
+```
+
+Use `bind-value.one-way` to keep edits local. In XAML, remove `BindMode` or `BindValueMode` when the default applies. To override the direction, put it on the binding itself, for example `BindValue.OneWay="Postcode"`.
+
+- Use `on-click` for a handler key or `bind-command` for a model command.
+- Replace marked-up stock controls with named elements such as `<gubb-data-grid>`, `<gubb-tab-view>` and `<gubb-tree-view>`. Supply closing tags and update CSS selectors that relied on the previous host element.
+- `<fieldset>` now defaults to block layout. Explicit CSS display rules still take precedence.
+- Move registered component stylesheet rules intended to affect the wider application into the application stylesheet.
+
+**Generated bindings**
+
+Replace calls to generated `Attach` methods with `Bind`. Jobs Desk now binds its model in the form's load handler.
+
+```csharp
+Own(JobsDeskFormView.Bind(Instance, _model));
+```
+
+`BindingClass` determines the generated class name. `ControlsClass` continues to provide named control accessors. Change the `Attach` prefix to `Bind` on `AttachReplaceable`, `AttachWithDiagnostics`, `AttachReplaceableWithDiagnostics` and `AttachPartial_*` too.
+
+**C# API changes**
+
+| Previous API | Replacement |
+|---|---|
+| `UiWindowOptions.Icon` read as `RasterImage` | Read as `IconImage` or check for `RasterImage` |
+| `RgbColor` for label foreground, border and gradient colours | `RgbaColor`, using alpha `255` for opaque colours |
+| Numeric casts to `FontWeight` | `new FontWeight(value)` |
+| Numeric casts from `FontWeight` | `weight.Value` |
+| `CssVerticalGradient` | `CssGradient` |
+| `InsetBoxShadow` | `BoxShadowList` containing a `BoxShadow` with `inset: true` |
+| `BorderRadiusTransition` | `TransitionList` containing a `TransitionEntry` |
+
+`Click` and `IsTabStop` are now declared on `UiElement`. Ordinary event subscriptions and property assignments continue to use the same syntax. Update reflection code that assumes the previous declaring type or uses `BindingFlags.DeclaredOnly`. Rebuild assemblies that use changed signatures.
 
 ## 0.8.2 — 2026-12-26
 
