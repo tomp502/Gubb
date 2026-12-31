@@ -8,15 +8,15 @@ internal sealed class OwnedToolWindowSample
 {
     private readonly Button open = new("Open palette");
     private readonly Label status = new() { Text = "Open the owned palette. The owner stays usable." };
-    private readonly RasterImage icon;
+    private readonly SvgImage icon;
 
     internal OwnedToolWindowSample()
     {
-        icon = LoadIcon();
+        icon = VerifiedSampleResource.LoadSvg("Gubb.Playground.OwnedToolWindow.svg");
         open.Click += (_, _) => OpenRequested?.Invoke();
     }
 
-    internal RasterImage Icon => icon;
+    internal SvgImage Icon => icon;
     internal event Action? OpenRequested;
     internal IReadOnlyList<ControlPlacement> Placements =>
     [
@@ -34,16 +34,4 @@ internal sealed class OwnedToolWindowSample
         new(new Label { Text = "A small, modeless owned tool window." }, new(16, 72, 240, 36))
     ];
 
-    private static RasterImage LoadIcon()
-    {
-        using MemoryStream stream = VerifiedSampleResource.ReadRaster(typeof(OwnedToolWindowSample).Assembly, "Gubb.Playground.RasterA.png");
-        try
-        {
-            return RasterImage.LoadPng(stream);
-        }
-        catch (Exception error) when (error is not OutOfMemoryException and not StackOverflowException)
-        {
-            throw new InvalidDataException("Resource 'Gubb.Playground.RasterA.png' matched its expectation but PNG decode failed.", error);
-        }
-    }
 }

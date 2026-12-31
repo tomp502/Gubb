@@ -28,8 +28,8 @@
     <Compile Include="../Calculator/Program.cs" Link="CalculatorProgram.cs" Condition="Exists('../Calculator/Program.cs')" />
     <Compile Include="../Calculator/CalculatorForm.cs" Link="CalculatorForm.cs" Condition="Exists('../Calculator/CalculatorForm.cs')" />
     <Compile Include="../Calculator/CalculatorState.cs" Link="CalculatorState.cs" Condition="Exists('../Calculator/CalculatorState.cs')" />
-    <EmbeddedResource Include="../Calculator/calculator-icon.png" LogicalName="Gubb.Calculator.calculator-icon.png" Condition="Exists('../Calculator/calculator-icon.png')" />
-    <EmbeddedResource Include="calculator-icon.png" LogicalName="Gubb.Calculator.calculator-icon.png" Condition="!Exists('../Calculator/calculator-icon.png') and Exists('calculator-icon.png')" />
+    <EmbeddedResource Include="../Calculator/calculator-icon.svg" LogicalName="Gubb.Calculator.calculator-icon.svg" Condition="Exists('../Calculator/calculator-icon.svg')" />
+    <EmbeddedResource Include="calculator-icon.svg" LogicalName="Gubb.Calculator.calculator-icon.svg" Condition="!Exists('../Calculator/calculator-icon.svg') and Exists('calculator-icon.svg')" />
     <None Include="../Calculator/calculator.xaml" Link="calculator.xaml" Condition="Exists('../Calculator/calculator.xaml')" />
     <None Include="../Calculator/calculator.css" Link="calculator.css" Condition="Exists('../Calculator/calculator.css')" />
     <None Include="../Calculator/calculator-appearance.css" Link="calculator-appearance.css" Condition="Exists('../Calculator/calculator-appearance.css')" />

@@ -1,9 +1,11 @@
+using System.Reflection;
 using System.Text;
 using Gubb.Assets;
 using Gubb.Compilation;
 using Gubb.Controls;
 using Gubb.Contracts.Hosting;
 using Gubb.Drawing;
+using Gubb.Hosting;
 using Gubb.Hosting.Win32;
 using Gubb.Platform.Win32;
 using Gubb.Proofs.Win32;
@@ -363,6 +365,77 @@ public sealed class IconImageRenderingAcceptanceTests
             "Transparent pixels in the SVG leave the destination untouched.");
         Assert.That(ReadBgra(pixels, width, 1, 1), Is.EqualTo(new byte[] { backgroundBlue, backgroundGreen, backgroundRed, 255 }),
             "Pixels outside the destination leave the surface untouched.");
+    }
+
+    [Test]
+    public void ShippedFrameworkAndCaptionArtworkUsesManagedSvgSources()
+    {
+        Assembly themeAssembly = typeof(SuppliedThemes).Assembly;
+        string[] themeResources = themeAssembly.GetManifestResourceNames()
+            .Where(name => name.StartsWith("Gubb.Themes.", StringComparison.Ordinal) &&
+                name.EndsWith(".gubb", StringComparison.Ordinal))
+            .OrderBy(name => name, StringComparer.Ordinal)
+            .ToArray();
+        const string frameworkDefaultsName = "Gubb.Themes.FrameworkDefaults.gubb";
+        Assert.That(themeResources, Does.Contain(frameworkDefaultsName),
+            "The embedded framework defaults must be included in the shipped theme resources.");
+        Assert.That(themeResources, Does.Contain("Gubb.Themes.GubbVivid.gubb"),
+            "The current Gubb Vivid theme must remain in the compiled artwork guard.");
+
+        var requiredArtwork = new HashSet<(string Resource, string Selector, IStyleProperty Property)>
+        {
+            (frameworkDefaultsName, ".checkbox-checked-mark-image", StyleProperties.ChoiceMarkImage),
+            (frameworkDefaultsName, ".radiobutton-checked-mark-image", StyleProperties.ChoiceMarkImage),
+            (frameworkDefaultsName, ".listbox-file-image", StyleProperties.ListBoxFileImage),
+            (frameworkDefaultsName, ".listbox-folder-image", StyleProperties.ListBoxFolderImage),
+            (frameworkDefaultsName, ".tree-disclosure", StyleProperties.ButtonArtworkImage),
+            (frameworkDefaultsName, ".tree-disclosure-expanded", StyleProperties.ButtonArtworkImage),
+            ("Gubb.Hosting.FrameFallback.gubb", ".gubb-frame-button.gubb-frame-minimise", StyleProperties.CaptionArtworkImage)
+        };
+
+        foreach (string resourceName in themeResources)
+            CheckSheet(themeAssembly, resourceName);
+        CheckSheet(typeof(UiWindow).Assembly, "Gubb.Hosting.FrameFallback.gubb");
+
+        Assert.That(requiredArtwork, Is.Empty,
+            "Missing required artwork roles: " + string.Join(", ", requiredArtwork.Select(item =>
+                $"{item.Resource}: {item.Selector} {PropertyName(item.Property)}")));
+
+        void CheckSheet(Assembly assembly, string resourceName)
+        {
+            StyleSheet sheet = LoadStyleSheet(assembly, resourceName);
+            foreach (StyleRule rule in sheet.Rules)
+            foreach (IStyleDeclaration declaration in rule.Declarations)
+            {
+                IconImage? image = declaration.ValueUntyped switch
+                {
+                    IconImage icon => icon,
+                    CssArtworkImage artwork => artwork.Image,
+                    _ => null
+                };
+                if (image is null) continue;
+
+                string detail = $"{resourceName}: {rule.SelectorText} {PropertyName(declaration.PropertyUntyped)}";
+                bool required = requiredArtwork.Remove((resourceName, rule.SelectorText, declaration.PropertyUntyped));
+                Assert.That(image, Is.TypeOf<SvgImage>(), required
+                    ? $"{detail} must contain its required SVG source."
+                    : $"{detail} must use the managed SVG reader.");
+            }
+        }
+
+        StyleSheet LoadStyleSheet(Assembly assembly, string resourceName)
+        {
+            using Stream stream = assembly.GetManifestResourceStream(resourceName)
+                ?? throw new AssertionException($"Missing compiled artwork resource '{resourceName}'.");
+            return CompiledUiLoader.LoadStyleSheet(CompiledUiCodec.Read(stream));
+        }
+
+        static string PropertyName(IStyleProperty property) => property switch
+        {
+            StyleProperty<IconImage?> iconProperty => iconProperty.Name,
+            StyleProperty<CssArtworkImage?> artworkProperty => artworkProperty.Name,
+            _ => property.GetType().Name
+        };
     }
 
     [Test]

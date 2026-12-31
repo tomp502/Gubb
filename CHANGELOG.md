@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Window icons
+
+- UiWindowOptions.Icon accepts SVG and PNG sources for Gubb-drawn window captions. SVG currentColor follows the resolved title colour. Code that reads the property as RasterImage must use IconImage or check the type. Rebuild binaries that use the previous property signature.
+
 ### Samples and HTML authoring
 
 - `<fieldset>` now defaults to block layout like `<gubb-group-box>`. You can set its width and height without having to specify `display: block`. An explicit CSS display rule still takes precedence.

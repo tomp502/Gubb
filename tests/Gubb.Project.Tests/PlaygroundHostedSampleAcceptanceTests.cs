@@ -79,6 +79,157 @@ public sealed class PlaygroundHostedSampleAcceptanceTests
         Assert.That((viewport.ScrollOffsetX, viewport.ScrollOffsetY), Is.EqualTo((0d, 0d)));
     }
 
+    [TestCase("Win32")]
+    [TestCase("Wayland")]
+    public void Textarea_svg_label_activates_its_checkbox_through_hosted_pointer_input(string backend)
+    {
+        Assembly assembly = SampleAssembly(backend);
+        using (Stream stream = assembly.GetManifestResourceStream("text-area.gubb")
+            ?? throw new AssertionException($"{backend} TextArea compiled form resource is missing."))
+        {
+            CompiledUiDescription description = CompiledUiCodec.Read(stream);
+            CompiledNodeDefinition labelNode = description.Nodes.Single(node => node.Id == "archive-option-label");
+            Assert.That(labelNode.Properties.Any(property => property.Key == "icon-svg" && property.Value.Value is string), Is.True,
+                $"{backend} TextArea must compile the authored label artwork as SVG.");
+            Assert.That(labelNode.Properties.Any(property => property.Key == "icon-png"), Is.False);
+        }
+
+        object sample = CreateSample(assembly, "Gubb.Playground.Shared.TextAreaFormSample");
+        UiRoot root = (UiRoot)Get(sample, "Root");
+        CheckBox includeArchived = UiNode.EnumerateAllElements(root).OfType<CheckBox>()
+            .Single(checkBox => checkBox.Id == "include-archived");
+        Label label = UiNode.EnumerateAllElements(root).OfType<Label>()
+            .Single(candidate => candidate.Id == "archive-option-label");
+        Assert.That(label.Icon, Is.TypeOf<SvgImage>(),
+            $"{backend} must load the authored SVG into the actual label before input.");
+        var capture = new CapturedFrameReceipt();
+        var context = new UiContext(new HostedTestNativeContext(800, 560,
+                backend == "Win32" ? UiNativeTargetKind.Win32 : UiNativeTargetKind.Wayland),
+            new UiRendering(new HostedTestRenderFactory(capture)), new UiContextOptions(UiExitMode.Explicit));
+        UiWindow? window = null;
+        try
+        {
+            window = context.OpenWindow(UiContent.Automatic(root),
+                new UiWindowOptions($"TextArea SVG label {backend}", 800, 560));
+            window.PaintWithOutcome();
+            Assert.That(capture.Generation, Is.EqualTo(1));
+            Assert.That(label.Target, Is.SameAs(includeArchived));
+            Assert.That(root.TryGetLayoutBounds(label, out LayoutBox labelLayout), Is.True);
+            Assert.That(root.TryGetLayoutBounds(includeArchived, out LayoutBox checkLayout), Is.True);
+            Assert.That(labelLayout.BorderBox.Width, Is.GreaterThan(16));
+            Assert.That(checkLayout.BorderBox.Width, Is.GreaterThan(0));
+
+            double x = labelLayout.BorderBox.X + 8;
+            double y = labelLayout.BorderBox.Y + labelLayout.BorderBox.Height / 2;
+            ControlCoordinator coordinator = window.Coordinator
+                ?? throw new AssertionException($"{backend} TextArea has no hosted coordinator.");
+            Assert.That(coordinator.TryGetActualElementHitPlacement(x, y, out UiElement? hit,
+                out LogicalBounds hitBounds, out LogicalBounds hitClip, out _, completedLayoutOnly: true), Is.True);
+            Assert.That(hit, Is.SameAs(label));
+            Assert.That(hitBounds.Contains(x, y) && hitClip.Contains(x, y), Is.True);
+            Assert.That(includeArchived.IsChecked, Is.False);
+
+            window.HandleInput(input => Assert.That(input.PointerPressed(x, y), Is.True));
+            window.HandleInput(input => input.PointerReleased(x, y));
+
+            Assert.That(includeArchived.IsChecked, Is.True,
+                $"{backend} clicking the SVG in the authored label must activate its associated checkbox.");
+        }
+        finally
+        {
+            if (window is { State: UiWindowState.Open }) window.RequestClose();
+            window?.Dispose();
+            context.Dispose();
+            if (sample is IDisposable disposable) disposable.Dispose();
+        }
+    }
+
+    [TestCase("Win32")]
+    [TestCase("Wayland")]
+    public void Html_form_drag_uses_its_detached_svg_representation_for_drop_and_cancellation(string backend)
+    {
+        object sample = CreateSample(SampleAssembly(backend), "Gubb.Playground.Shared.HtmlFormSample");
+        UiRoot root = (UiRoot)Get(sample, "Root");
+        Button dragHandle = UiNode.EnumerateAllElements(root).OfType<Button>()
+            .Single(button => button.Caption == "Drag first field value");
+        TextBox sourceField = UiNode.EnumerateAllElements(root).OfType<TextBox>()
+            .First(textBox => textBox.Id == "field");
+        Label assignedValue = UiNode.EnumerateAllElements(root).OfType<Label>()
+            .Single(label => label.Text == "Assigned value: (nothing yet)");
+        UiElement dragTarget = assignedValue.Parent
+            ?? throw new AssertionException("The Playground drag target label has no parent.");
+        var capture = new CapturedFrameReceipt();
+        var context = new UiContext(new HostedTestNativeContext(800, 500,
+                backend == "Win32" ? UiNativeTargetKind.Win32 : UiNativeTargetKind.Wayland),
+            new UiRendering(new HostedTestRenderFactory(capture)), new UiContextOptions(UiExitMode.Explicit));
+        UiWindow? window = null;
+        try
+        {
+            window = context.OpenWindow(UiContent.Automatic(root),
+                new UiWindowOptions($"HtmlForm SVG drag {backend}", 800, 500));
+            UiWindow activeWindow = window;
+            sample.GetType().GetMethod("AttachDragDrop", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic,
+                binder: null, types: [typeof(UiDragDrop)], modifiers: null)!.Invoke(sample, [activeWindow.DragDrop]);
+
+            (double TargetX, double TargetY) StartDragAndCheckVisual()
+            {
+                Assert.That(root.TryGetLayoutBounds(dragHandle, out LayoutBox sourceLayout), Is.True);
+                Assert.That(root.TryGetLayoutBounds(dragTarget, out LayoutBox targetLayout), Is.True);
+                double startX = sourceLayout.BorderBox.X + sourceLayout.BorderBox.Width / 2;
+                double startY = sourceLayout.BorderBox.Y + sourceLayout.BorderBox.Height / 2;
+                double targetX = targetLayout.BorderBox.X + targetLayout.BorderBox.Width / 2;
+                double targetY = targetLayout.BorderBox.Y + targetLayout.BorderBox.Height / 2;
+                ControlCoordinator coordinator = activeWindow.Coordinator
+                    ?? throw new AssertionException($"{backend} HtmlForm has no hosted coordinator.");
+                Assert.That(coordinator.TryGetActualElementHitPlacement(startX, startY, out UiElement? sourceHit,
+                    out _, out _, out _, completedLayoutOnly: true), Is.True);
+                Assert.That(sourceHit, Is.SameAs(dragHandle));
+                Assert.That(coordinator.TryGetActualElementHitPlacement(targetX, targetY, out UiElement? targetHit,
+                    out LogicalBounds targetHitBounds, out LogicalBounds targetHitClip, out _, completedLayoutOnly: true), Is.True);
+                Assert.That(targetHitBounds.Contains(targetX, targetY) && targetHitClip.Contains(targetX, targetY), Is.True);
+                Assert.That(UiNode.EnumerateAllElements(dragTarget), Does.Contain(targetHit),
+                    "The admitted drop point may hit a child label; the registered target owns the drop operation.");
+
+                activeWindow.HandleInput(input => Assert.That(input.PointerPressed(startX, startY), Is.True));
+                activeWindow.HandleInput(input => input.PointerMoved(targetX, targetY));
+                var visual = activeWindow.DragDrop.CaptureVisual(new LogicalBounds(0, 0, 800, 500));
+                Assert.That(visual, Is.Not.Null);
+                Assert.That(visual!.Value.Bounds, Is.EqualTo(new LogicalBounds(targetX + 12, targetY + 12, 24, 24)));
+                CustomControlDrawing drawing = (CustomControlDrawing)visual.Value.Drawing!;
+                CustomDrawImage image = drawing.Commands.ToArray().OfType<CustomDrawImage>().Single();
+                Assert.That(image.Bounds, Is.EqualTo(new LogicalBounds(0, 0, 24, 24)));
+                Assert.That(image.Image.Source, Is.TypeOf<SvgImage>());
+                byte[] pixels = image.Image.Resolve(24, 24).RgbaPixels.ToArray();
+                Assert.That(pixels.Where((_, index) => index % 4 == 3).Any(alpha => alpha != 0), Is.True,
+                    $"{backend} must capture visible SVG artwork for the detached drag preview.");
+                return (targetX, targetY);
+            }
+
+            sourceField.Text = "SVG drag value";
+            activeWindow.PaintWithOutcome();
+            (double targetX, double targetY) = StartDragAndCheckVisual();
+
+            activeWindow.HandleInput(input => input.PointerReleased(targetX, targetY));
+            Assert.That(assignedValue.Text, Is.EqualTo("Assigned value: SVG drag value"));
+            Assert.That(activeWindow.DragDrop.CaptureVisual(new LogicalBounds(0, 0, 800, 500)), Is.Null);
+
+            sourceField.Text = "Cancelled drag value";
+            activeWindow.PaintWithOutcome();
+            StartDragAndCheckVisual();
+            activeWindow.DragDrop.Cancel(DragCompletionReason.Cancelled);
+            Assert.That(activeWindow.DragDrop.CaptureVisual(new LogicalBounds(0, 0, 800, 500)), Is.Null);
+            Assert.That(assignedValue.Text, Is.EqualTo("Assigned value: SVG drag value"),
+                "Cancelling a second pickup must leave the successful assignment intact.");
+        }
+        finally
+        {
+            if (window is { State: UiWindowState.Open }) window.RequestClose();
+            window?.Dispose();
+            context.Dispose();
+            if (sample is IDisposable disposable) disposable.Dispose();
+        }
+    }
+
     // These routes exercise the actual sample objects and their automatic/manual content routes.
     // The other modes are classified below as native-driver requirements, existing focused
     // managed cases, redirected proofs, or explicit coverage gaps.

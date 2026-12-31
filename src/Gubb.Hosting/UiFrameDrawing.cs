@@ -184,14 +184,16 @@ internal static class UiFrameDrawing
                 DrawAuthoredFrameEdges(drawing, surface, buttonBounds, themedButton);
             }
         }
-        DecodedRasterImage? captionIcon = drawing.SupportsRasterImages ? frame.Icon : null;
+        CapturedIcon? captionIcon = drawing.SupportsRasterImages
+            ? frame.Icon?.Capture(titleColour)
+            : null;
         (LogicalBounds? iconBounds, LogicalBounds titleBounds) = UiFrameChromeLayout.CaptionLayout(captionIcon,
             width, height, frame.Border, titleHeight, frame.CaptionLayout, frame.CaptionPolicy);
         if (captionIcon is not null && iconBounds is { } iconArea)
         {
             LogicalBounds iconClip = new(border, 0, Math.Max(0, width - border * 2), Math.Max(0, titleHeight));
             using (drawing.BeginControl(iconArea, iconClip))
-                drawing.DrawImage(captionIcon, new LogicalBounds(0, 0, iconArea.Width, iconArea.Height));
+                drawing.DrawImage(captionIcon.Value, new LogicalBounds(0, 0, iconArea.Width, iconArea.Height));
         }
         LogicalBounds titleClip = clipTitleToCaption
             ? new LogicalBounds(border, 0, Math.Max(0, width - border * 2), Math.Max(0, titleHeight))

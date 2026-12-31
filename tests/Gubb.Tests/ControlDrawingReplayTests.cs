@@ -2508,6 +2508,122 @@ public sealed class ControlDrawingReplayTests
     }
 
     [Test]
+    public void SuppliedThemeCheckboxMarksUseThePaintedFaceAndStayInsideTheBorder()
+    {
+        (string Name, StyleSheet Theme)[] themes =
+        [
+            ("Gubb Light", SuppliedThemes.GubbLight),
+            ("Gubb Dark", SuppliedThemes.GubbDark),
+            ("Gubb Vivid", SuppliedThemes.GubbVivid),
+            ("Windows XP Blue", SuppliedThemes.WindowsXpBlue),
+            ("Windows 7", SuppliedThemes.Windows7)
+        ];
+
+        foreach ((string name, StyleSheet theme) in themes)
+        {
+            using var root = new UiRoot();
+            root.SetThemeStyleSheets([theme]);
+            var checkBox = new CheckBox { CheckState = CheckBoxCheckState.Checked };
+            checkBox.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+            checkBox.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(24));
+            checkBox.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(24));
+            root.AddChild(checkBox);
+
+            using var coordinator = new ControlCoordinator(root, static () => { });
+            var viewport = new LogicalBounds(0, 0, 40, 40);
+            coordinator.Update(viewport);
+            RgbaColor surfaceBackground = root.TryGetEffectiveStyle(StyleProperties.BackgroundColor,
+                out EffectiveStyle<RgbaColor?> background) && background.Value is { } paintedBackground
+                ? paintedBackground
+                : throw new AssertionException($"{name} theme did not resolve its painted surface background.");
+
+            AssertMarker(name, "checked", CaptureAndDrawCheckBox(coordinator, checkBox), surfaceBackground);
+
+            checkBox.IsEnabled = false;
+            coordinator.Update(viewport);
+            AssertMarker(name, "disabled", CaptureAndDrawCheckBox(coordinator, checkBox), surfaceBackground);
+
+            checkBox.IsEnabled = true;
+            coordinator.Update(viewport);
+            Assert.That(coordinator.PointerPressed(12, 12), Is.True, $"{name} accepts an ordinary marker press.");
+            try
+            {
+                coordinator.Update(viewport);
+                AssertMarker(name, "held", CaptureAndDrawCheckBox(coordinator, checkBox), surfaceBackground);
+                Assert.That(checkBox.CheckState, Is.EqualTo(CheckBoxCheckState.Checked),
+                    $"{name} changes state only after the pointer is released.");
+            }
+            finally
+            {
+                coordinator.PointerReleased(12, 12);
+            }
+
+        }
+
+        static void AssertMarker(string themeName, string state,
+            (CheckBoxDrawing Drawing, RecordingContext Paint, LogicalBounds MarkerFace) captured,
+            RgbaColor surfaceBackground)
+        {
+            CheckBoxDrawing drawing = captured.Drawing;
+            ChoiceArtworkState? artwork = drawing.ChoiceArtwork;
+            RgbaColor mark = drawing.Foreground;
+            if (artwork?.MarkImage is { } icon)
+            {
+                mark = icon.Foreground;
+            }
+            else if (artwork is { ExplicitForeground: false, Mark: { } authoredMark })
+            {
+                mark = new RgbaColor(authoredMark.R, authoredMark.G, authoredMark.B, 255);
+            }
+            RgbaColor face = captured.Paint.RgbaFills
+                .Where(fill => fill.Bounds == captured.MarkerFace)
+                .Select(fill => (RgbaColor?)fill.Colour).LastOrDefault()
+                ?? captured.Paint.Rounded.Where(box => box.Bounds == captured.MarkerFace)
+                    .Select(box => box.Background).LastOrDefault()
+                ?? surfaceBackground;
+            Assert.That((mark.R, mark.G, mark.B), Is.Not.EqualTo((face.R, face.G, face.B)),
+                $"{themeName} {state} mark pixels differ from the face actually painted beneath them.");
+
+            if (artwork?.MarkImage is { } markImage)
+            {
+                var drawnMark = captured.Paint.Images.Single();
+                foreach (int size in new[] { 16, 24 })
+                {
+                    DecodedRasterImage raster = markImage.Resolve(size, size);
+                    byte[] pixels = raster.RgbaPixels.ToArray();
+                    int[] visible = Enumerable.Range(0, size * size)
+                        .Where(index => pixels[index * 4 + 3] != 0).ToArray();
+                    Assert.That(visible, Is.Not.Empty, $"{themeName} {state} SVG mark has visible pixels at {size}px.");
+                    Assert.That(visible.All(index =>
+                        pixels[index * 4] == mark.R && pixels[index * 4 + 1] == mark.G && pixels[index * 4 + 2] == mark.B),
+                        Is.True, $"{themeName} {state} SVG mark keeps its resolved tint at {size}px.");
+                    foreach (int index in visible)
+                    {
+                        double x = drawnMark.Bounds.X + (index % size + 0.5) * drawnMark.Bounds.Width / size;
+                        double y = drawnMark.Bounds.Y + (index / size + 0.5) * drawnMark.Bounds.Height / size;
+                        Assert.That(x, Is.GreaterThanOrEqualTo(captured.MarkerFace.X + 1));
+                        Assert.That(y, Is.GreaterThanOrEqualTo(captured.MarkerFace.Y + 1));
+                        Assert.That(x, Is.LessThanOrEqualTo(captured.MarkerFace.Right - 1));
+                        Assert.That(y, Is.LessThanOrEqualTo(captured.MarkerFace.Bottom - 1));
+                        Assert.That((pixels[index * 4], pixels[index * 4 + 1], pixels[index * 4 + 2]),
+                            Is.Not.EqualTo((face.R, face.G, face.B)));
+                    }
+                }
+            }
+            else
+            {
+                var markFills = captured.Paint.RgbaFills.Where(fill => fill.Colour == mark &&
+                    fill.Bounds.X >= captured.MarkerFace.X + 1 && fill.Bounds.Y >= captured.MarkerFace.Y + 1 &&
+                    fill.Bounds.Right <= captured.MarkerFace.Right - 1 &&
+                    fill.Bounds.Bottom <= captured.MarkerFace.Bottom - 1).ToArray();
+                Assert.That(markFills, Is.Not.Empty, $"{themeName} {state} square mark is drawn with its resolved tint.");
+                Assert.That(captured.Paint.RgbaFills.Where(fill => fill.Colour == mark).All(fill =>
+                    markFills.Contains(fill)), Is.True, $"{themeName} {state} mark strokes stay inside the border.");
+            }
+        }
+    }
+
+    [Test]
     public void HeldSquareCheckBoxKeepsBlackMarksOverItsAuthoredActiveFace()
     {
         using var root = new UiRoot();
@@ -2970,7 +3086,7 @@ public sealed class ControlDrawingReplayTests
             radio.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
             radio.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(24));
             radio.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(24));
-            var list = new ListView([new ListViewColumn("Value", 100)]) { CheckBoxes = true };
+            var list = new ListView([new ListViewColumn("Value", 100)]);
             list.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
             list.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(140));
             list.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(80));
@@ -2987,11 +3103,19 @@ public sealed class ControlDrawingReplayTests
             var radioDrawing = (RadioButtonDrawing)radio.CaptureDrawing();
             Assert.That(radioDrawing.ChoiceArtwork?.MarkImage, Is.Not.Null,
                 "The stock XP radio mark remains compiled artwork for the supplied and independently loaded sheet.");
+            Assert.That(radioDrawing.ChoiceArtwork!.Value.MarkImage!.Value.Source, Is.TypeOf<SvgImage>(),
+                "The stock radio mark is a scalable SVG rather than an embedded bitmap.");
             var radioContext = new RecordingContext { SupportsRasterImages = true };
             radioDrawing.Draw(radioContext, 24, 24);
             Assert.That(radioContext.Rounded[0].Bounds, Is.EqualTo(new LogicalBounds(2, 2, 16, 16)),
                 "A 20 px marker with the 2 px authored inset paints a 16 px face.");
             Assert.That(radioContext.Images.Single().Bounds, Is.EqualTo(new LogicalBounds(5, 5, 10, 10)));
+            DecodedRasterImage radioMark = ResolveRaster(radioDrawing.ChoiceArtwork.Value.MarkImage, 10, 10);
+            Assert.That(radioMark.RgbaPixels.ToArray().Chunk(4).Any(pixel => pixel[3] != 0), Is.True,
+                "The checked radio retains visible mark pixels inside the existing 10 px slot.");
+            Assert.That(radioMark.RgbaPixels.ToArray().Chunk(4).Where(pixel => pixel[3] != 0)
+                .All(pixel => pixel[0] == accent.R && pixel[1] == accent.G && pixel[2] == accent.B), Is.True,
+                "The stock SVG mark continues to use the themed radio foreground.");
 
             ListViewRow row = UiNode.EnumerateAllElements(list).OfType<ListViewRow>()
                 .Single(candidate => ReferenceEquals(candidate.Item, item));
@@ -3001,6 +3125,7 @@ public sealed class ControlDrawingReplayTests
             Assert.That(header, Is.False);
             Assert.That(item.IsChecked, Is.True);
             Assert.That(list.SelectedItems, Does.Contain(item));
+            row.AddClass("suppress-list-mark");
             row.LocalStyle.Set(StyleProperties.Color, accent);
             row.LocalStyle.Set(StyleProperties.ListViewCellInsetLeft, 4d);
             row.LocalStyle.Set(StyleProperties.ListViewCellInsetTop, 4d);
@@ -3008,48 +3133,68 @@ public sealed class ControlDrawingReplayTests
             row.LocalStyle.Set(StyleProperties.ListViewCellInsetBottom, 4d);
             coordinator.Update(new LogicalBounds(0, 0, 180, 120));
 
-            var rowDrawing = (ListViewRowDrawing)row.CaptureDrawing();
-            Assert.That(rowDrawing.ChoiceArtwork, Is.Not.Null);
-            Assert.That(rowDrawing.ChoiceArtwork?.MarkImage, Is.Null,
-                "The selected checked row retains its own vector mark rather than the stock checkbox image.");
-            Assert.That(rowDrawing.CheckState, Is.True);
-            var rowContext = new RecordingContext();
-            rowDrawing.Draw(rowContext, 100, 30);
-            var tick = rowContext.Fills.Where(fill => fill.Colour == new RgbColor(accent.R, accent.G, accent.B)).ToArray();
+            var uncheckedDrawing = (ListViewRowDrawing)row.CaptureDrawing();
+            Assert.That(uncheckedDrawing.CheckState, Is.Null,
+                "An owned row remains an ordinary caption until check boxes are enabled.");
+            var uncheckedContext = new RecordingContext { SupportsRasterImages = true };
+            uncheckedDrawing.Draw(uncheckedContext, 100, 30);
+            Assert.That(uncheckedContext.Images, Is.Empty);
+            Assert.That(uncheckedContext.Texts.Single().Bounds.X, Is.EqualTo(4));
 
-            const double markUnit = 4d / 3d;
-            (int X, int Y)[] originalSquareOrigins = [(0, 3), (1, 4), (2, 5), (3, 6), (4, 5),
-                (5, 4), (6, 3), (7, 2), (8, 1), (9, 0)];
-            var expectedCells = originalSquareOrigins
-                .SelectMany(origin => Enumerable.Range(origin.X, 2)
-                    .SelectMany(x => Enumerable.Range(origin.Y, 2).Select(y => (X: x, Y: y))))
-                .ToHashSet();
-            double minimumX = tick.Min(fill => fill.Bounds.X);
-            double minimumY = tick.Min(fill => fill.Bounds.Y);
-            var actualCells = new List<(int X, int Y)>();
-            foreach (var fill in tick)
-            {
-                double leftCells = (fill.Bounds.X - minimumX) / markUnit;
-                double topCells = (fill.Bounds.Y - minimumY) / markUnit;
-                double widthCells = fill.Bounds.Width / markUnit;
-                double heightCells = fill.Bounds.Height / markUnit;
-                int left = (int)Math.Round(leftCells);
-                int top = (int)Math.Round(topCells);
-                int width = (int)Math.Round(widthCells);
-                int height = (int)Math.Round(heightCells);
-                Assert.That(leftCells, Is.EqualTo(left).Within(0.0001));
-                Assert.That(topCells, Is.EqualTo(top).Within(0.0001));
-                Assert.That(widthCells, Is.EqualTo(width).Within(0.0001));
-                Assert.That(heightCells, Is.EqualTo(height).Within(0.0001));
-                actualCells.AddRange(Enumerable.Range(left, width)
-                    .SelectMany(x => Enumerable.Range(top, height).Select(y => (X: x, Y: y))));
-            }
-            Assert.That(actualCells, Is.EquivalentTo(expectedCells),
-                "The complete vector mark keeps its stepped shape independently of the row's authored cell origin.");
-            LogicalBounds knownIndicator = new(4, 4, 20, 20);
-            Assert.That(tick.All(fill => fill.Bounds.X >= knownIndicator.X + 2 && fill.Bounds.Y >= knownIndicator.Y + 2 &&
-                fill.Bounds.Right <= knownIndicator.Right - 2 && fill.Bounds.Bottom <= knownIndicator.Bottom - 2), Is.True,
-                "Every vector step remains inside the independently authored marker slot and inset face.");
+            list.CheckBoxes = true;
+            coordinator.Update(new LogicalBounds(0, 0, 180, 120));
+            var checkedDrawing = (ListViewRowDrawing)row.CaptureDrawing();
+            Assert.That(checkedDrawing.CheckState, Is.True);
+            Assert.That(checkedDrawing.ChoiceArtwork?.MarkImage?.Source, Is.TypeOf<SvgImage>(),
+                "An owned checked row uses the stock SVG once CheckBoxes is enabled after layout.");
+            var checkedContext = new RecordingContext { SupportsRasterImages = true };
+            checkedDrawing.Draw(checkedContext, 100, 30);
+            var checkImage = checkedContext.Images.Single();
+            Assert.That(checkImage.Bounds.X, Is.GreaterThanOrEqualTo(4));
+            Assert.That(checkImage.Bounds.Y, Is.GreaterThanOrEqualTo(5));
+            Assert.That(checkImage.Bounds.Right, Is.LessThanOrEqualTo(24));
+            Assert.That(checkImage.Bounds.Bottom, Is.LessThanOrEqualTo(25),
+                "The tinted mark stays inside the same inset marker slot used for row input.");
+            byte[][] visibleMark = checkImage.Source.RgbaPixels.ToArray().Chunk(4)
+                .Where(pixel => pixel[3] != 0).ToArray();
+            Assert.That(visibleMark, Is.Not.Empty);
+            Assert.That(visibleMark.All(pixel => pixel[0] == accent.R && pixel[1] == accent.G && pixel[2] == accent.B), Is.True,
+                "The supplied SVG keeps the row's current foreground tint.");
+            double checkedCaptionX = checkedContext.Texts.Single().Bounds.X;
+            Assert.That(checkedCaptionX, Is.EqualTo(28),
+                "The caption starts after the 24 px checkbox slot and the row's 4 px inset.");
+
+            item.IsChecked = false;
+            coordinator.Update(new LogicalBounds(0, 0, 180, 120));
+            var uncheckedCheckboxDrawing = (ListViewRowDrawing)row.CaptureDrawing();
+            var uncheckedCheckboxContext = new RecordingContext { SupportsRasterImages = true };
+            uncheckedCheckboxDrawing.Draw(uncheckedCheckboxContext, 100, 30);
+            Assert.That(uncheckedCheckboxDrawing.CheckState, Is.False);
+            Assert.That(uncheckedCheckboxContext.Images, Is.Empty,
+                "An unchecked item does not paint the selected mark image.");
+            Assert.That(uncheckedCheckboxContext.Texts.Single().Bounds.X, Is.EqualTo(checkedCaptionX),
+                "The checkbox slot keeps the caption aligned when the item is unchecked.");
+
+            root.SetStyleSheets([new StyleSheet([
+                new StyleRule(".listview-item.suppress-list-mark",
+                    new StyleDeclaration<IconImage?>(StyleProperties.ChoiceMarkImage, StyleValue<IconImage?>.From(null)))])]);
+            coordinator.Update(new LogicalBounds(0, 0, 180, 120));
+            item.IsChecked = true;
+            coordinator.Update(new LogicalBounds(0, 0, 180, 120));
+            var suppressedDrawing = (ListViewRowDrawing)row.CaptureDrawing();
+            var suppressedContext = new RecordingContext { SupportsRasterImages = true };
+            suppressedDrawing.Draw(suppressedContext, 100, 30);
+            Assert.That(suppressedDrawing.ChoiceArtwork?.MarkImage, Is.Null,
+                "An explicit author value still suppresses the supplied row mark.");
+            Assert.That(suppressedContext.Images, Is.Empty);
+            Assert.That(suppressedContext.Fills.Count(fill => fill.Colour == new RgbColor(accent.R, accent.G, accent.B)),
+                Is.Zero, "An explicit none value suppresses both image and primitive tick artwork.");
+
+            root.SetStyleSheets([]);
+            coordinator.Update(new LogicalBounds(0, 0, 180, 120));
+            var resetDrawing = (ListViewRowDrawing)row.CaptureDrawing();
+            Assert.That(resetDrawing.ChoiceArtwork?.MarkImage?.Source, Is.TypeOf<SvgImage>(),
+                "Removing the override restores the supplied mark through the ordinary theme contribution.");
         }
     }
 
@@ -3544,7 +3689,37 @@ public sealed class ControlDrawingReplayTests
             return context;
         }
 
-        byte[][] captured = DrawRows().Images.Select(image => image.Source.RgbaPixels.ToArray()).ToArray();
+        root.SetStyleSheets([]);
+        coordinator.Update(viewport);
+        RecordingContext stockRows = DrawRows();
+        Assert.That(stockRows.Images, Has.Count.EqualTo(3),
+            "The two decorated rows and the explicit image each draw one leading image.");
+        DecodedRasterImage stockFile = stockRows.Images[0].Source;
+        DecodedRasterImage stockFolder = stockRows.Images[1].Source;
+        Assert.That(stockFile.Width, Is.EqualTo(16));
+        Assert.That(stockFile.Height, Is.EqualTo(16));
+        Assert.That(stockFolder.Width, Is.EqualTo(16));
+        Assert.That(stockFolder.Height, Is.EqualTo(16));
+        Assert.That(stockFile.RgbaPixels.ToArray().Chunk(4).Any(pixel =>
+            pixel[0] == 115 && pixel[1] == 125 && pixel[2] == 138 && pixel[3] != 0), Is.True,
+            "The path-only file fallback retains its grey document outline.");
+        Assert.That(stockFile.RgbaPixels.ToArray().Chunk(4).Any(pixel =>
+            pixel[0] == 245 && pixel[1] == 245 && pixel[2] == 245 && pixel[3] != 0), Is.True,
+            "The file fallback retains its light page interior.");
+        Assert.That(stockFolder.RgbaPixels.ToArray().Chunk(4).Any(pixel =>
+            pixel[0] == 222 && pixel[1] == 174 && pixel[2] == 76 && pixel[3] != 0), Is.True,
+            "The path-only folder fallback retains its gold body.");
+        Assert.That(stockFolder.RgbaPixels.ToArray().Chunk(4).Any(pixel =>
+            pixel[0] == 245 && pixel[1] == 211 && pixel[2] == 133 && pixel[3] != 0), Is.True,
+            "The folder keeps its lighter tab and highlight.");
+
+        root.SetStyleSheets([Artwork(fileImage)]);
+        coordinator.Update(viewport);
+        RecordingContext overriddenRows = DrawRows();
+        Assert.That(overriddenRows.Images.Select(image => image.Bounds),
+            Is.EqualTo(stockRows.Images.Select(image => image.Bounds)),
+            "Custom row artwork keeps the same image slots as the stock fallbacks.");
+        byte[][] captured = overriddenRows.Images.Select(image => image.Source.RgbaPixels.ToArray()).ToArray();
         Assert.That(captured, Is.EqualTo(new[]
         {
             new byte[] { 220, 30, 40, 255 },
@@ -3556,7 +3731,11 @@ public sealed class ControlDrawingReplayTests
             Artwork(null, important: true),
             new StyleSheet([new StyleRule("button", ArtworkStyles.ListBoxFileImage(Image(190, 40, 200)))])
         ]);
-        byte[][] suppressed = DrawRows().Images.Select(image => image.Source.RgbaPixels.ToArray()).ToArray();
+        RecordingContext suppressedRows = DrawRows();
+        Assert.That(suppressedRows.Images.Select(image => image.Bounds),
+            Is.EqualTo(stockRows.Images.Skip(1).Select(image => image.Bounds)),
+            "Suppressing the file image removes only its slot; the folder and explicit image keep their bounds.");
+        byte[][] suppressed = suppressedRows.Images.Select(image => image.Source.RgbaPixels.ToArray()).ToArray();
         Assert.That(suppressed, Is.EqualTo(new[]
         {
             new byte[] { 20, 210, 70, 255 },
@@ -7839,7 +8018,8 @@ public sealed class ControlDrawingReplayTests
         ButtonDrawing stock = (ButtonDrawing)disclosure.CaptureDrawing();
         Assert.That(stock.UsesButtonArtwork, Is.True);
         Assert.That(stock.ButtonArtworkImage, Is.Not.Null);
-        DecodedRasterImage stockImage = ResolveRaster(stock.ButtonArtworkImage);
+        Assert.That(stock.ButtonArtworkImage!.Value.Source, Is.TypeOf<SvgImage>());
+        DecodedRasterImage stockImage = ResolveRaster(stock.ButtonArtworkImage, 16, 16);
         Assert.That(stockImage.Width, Is.EqualTo(16));
         Assert.That(stockImage.Height, Is.EqualTo(16));
         byte[] stockPixels = stockImage.RgbaPixels.ToArray();
@@ -7848,10 +8028,27 @@ public sealed class ControlDrawingReplayTests
             .Select(index => new RgbColor(stockPixels[index * 4], stockPixels[index * 4 + 1], stockPixels[index * 4 + 2]))
             .Distinct().ToArray();
         Assert.That(visibleStockColours, Is.EqualTo([new RgbColor(190, 211, 222)]),
-            "The stock disclosure PNG is tinted with the framework's documented #bed3de foreground.");
+            "The stock disclosure SVG is tinted with the framework's documented #bed3de foreground.");
         var stockContext = new RecordingContext { SupportsRasterImages = true };
         stock.Draw(stockContext, 16, 21);
-        Assert.That(stockContext.Images.Select(image => image.Source), Does.Contain(stockImage));
+        DecodedRasterImage drawnStockImage = stockContext.Images.Single().Source;
+        Assert.That(drawnStockImage.Width, Is.EqualTo(16));
+        Assert.That(drawnStockImage.Height, Is.EqualTo(16));
+        Assert.That(drawnStockImage.RgbaPixels.ToArray(), Is.EqualTo(stockPixels),
+            "Drawing the captured disclosure uses the same 16x16 pixels as the direct resolution.");
+
+        parent.IsExpanded = true;
+        resolver.Update(root);
+        ButtonDrawing expanded = (ButtonDrawing)disclosure.CaptureDrawing();
+        Assert.That(expanded.ButtonArtworkImage, Is.Not.Null);
+        Assert.That(expanded.ButtonArtworkImage!.Value.Source, Is.TypeOf<SvgImage>());
+        DecodedRasterImage expandedImage = ResolveRaster(expanded.ButtonArtworkImage, 16, 16);
+        Assert.That(VisibleSize(stockImage).Height, Is.GreaterThan(VisibleSize(stockImage).Width),
+            "The collapsed disclosure has a vertically oriented right-pointing chevron.");
+        Assert.That(VisibleSize(expandedImage).Width, Is.GreaterThan(VisibleSize(expandedImage).Height),
+            "The expanded disclosure uses a horizontal down-pointing chevron.");
+        parent.IsExpanded = false;
+        resolver.Update(root);
 
         root.SetStyleSheets([new StyleSheet([new StyleRule(".tree-disclosure",
             new StyleDeclaration<CssArtworkImage?>(StyleProperties.ButtonArtworkImage,
@@ -7870,12 +8067,31 @@ public sealed class ControlDrawingReplayTests
         ButtonDrawing reset = (ButtonDrawing)disclosure.CaptureDrawing();
         Assert.That(reset.UsesButtonArtwork, Is.True);
         Assert.That(reset.ButtonArtworkImage, Is.Not.Null);
-        DecodedRasterImage resetImage = ResolveRaster(reset.ButtonArtworkImage);
+        DecodedRasterImage resetImage = ResolveRaster(reset.ButtonArtworkImage, 16, 16);
         Assert.That(resetImage.Width, Is.EqualTo(16));
         Assert.That(resetImage.Height, Is.EqualTo(16));
         Assert.That(resetImage.RgbaPixels.ToArray(), Is.EqualTo(stockPixels));
-        Assert.That(ResolveRaster(stock.ButtonArtworkImage).RgbaPixels.ToArray(), Is.EqualTo(stockPixels),
+        Assert.That(ResolveRaster(stock.ButtonArtworkImage, 16, 16).RgbaPixels.ToArray(), Is.EqualTo(stockPixels),
             "Later style publication must not mutate the earlier captured stock image.");
+
+        static (int Width, int Height) VisibleSize(DecodedRasterImage image)
+        {
+            byte[] pixels = image.RgbaPixels.ToArray();
+            int minimumX = image.Width;
+            int minimumY = image.Height;
+            int maximumX = -1;
+            int maximumY = -1;
+            for (int y = 0; y < image.Height; y++)
+            for (int x = 0; x < image.Width; x++)
+            {
+                if (pixels[(y * image.Width + x) * 4 + 3] == 0) continue;
+                minimumX = Math.Min(minimumX, x);
+                minimumY = Math.Min(minimumY, y);
+                maximumX = Math.Max(maximumX, x);
+                maximumY = Math.Max(maximumY, y);
+            }
+            return (maximumX - minimumX + 1, maximumY - minimumY + 1);
+        }
 
         static IEnumerable<UiNode> Descendants(UiNode node)
         {

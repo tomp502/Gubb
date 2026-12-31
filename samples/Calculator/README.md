@@ -50,8 +50,10 @@ GPU drawing and text preparation. OpenGL 3.3 uses GLSL with WGL on Windows and
 EGL 1.5 plus `libwayland-egl` on Wayland. Software, Direct3D, OpenGL and
 Vulkan use HarfBuzz and FreeType for text. The default renderer needs a working Vulkan driver.
 
-Calculator embeds one transparent PNG window icon and loads it once during
-setup. A Gubb-drawn effective frame shows it in the caption.
+Calculator embeds one path-only SVG window icon and loads it once during setup.
+A Gubb-drawn effective frame shows it in the caption. The SVG keeps a
+transparent surround, the turquoise display and orange keys while scaling to
+the caption slot.
 
 On Win32, set `GUBB_WINDOW_DIAGNOSTICS=1` in the launching PowerShell session
 to opt into `UiWindowOptions.ShowDiagnostics`. Diagnostics are off by default.

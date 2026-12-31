@@ -1,5 +1,6 @@
 using System.Reflection;
 using System.Security.Cryptography;
+using Gubb.Assets;
 
 namespace Gubb.Playground.Shared;
 
@@ -7,6 +8,13 @@ internal static class VerifiedSampleResource
 {
     private const long FormLimit = 16 * 1024 * 1024;
     private const long PngLimit = 1024 * 1024;
+
+    internal static SvgImage LoadSvg(string name)
+    {
+        using Stream stream = typeof(VerifiedSampleResource).Assembly.GetManifestResourceStream(name)
+            ?? throw new FileNotFoundException($"SVG resource '{name}' is missing.");
+        return SvgImage.LoadSvg(stream);
+    }
 
     internal static MemoryStream ReadForm()
     {

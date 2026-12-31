@@ -639,12 +639,14 @@ public sealed class CalculatorThemeAcceptanceTests
                 ?? throw new InvalidOperationException("Missing embedded compiled Calculator UI.");
             Assert.That(resource.Length, Is.GreaterThan(0), "Calculator compiled UI bytes must be present in its sample assembly.");
             Description = CompiledUiCodec.Read(resource);
-            using (Stream iconStream = formAssembly.GetManifestResourceStream("Gubb.Calculator.calculator-icon.png")
+            using (Stream iconStream = formAssembly.GetManifestResourceStream("Gubb.Calculator.calculator-icon.svg")
                 ?? throw new InvalidOperationException("Missing embedded Calculator icon."))
             {
-                RasterImage icon = RasterImage.LoadPng(iconStream);
-                Assert.That(icon.Width, Is.GreaterThan(0), "Calculator icon width must be positive.");
-                Assert.That(icon.Height, Is.GreaterThan(0), "Calculator icon height must be positive.");
+                SvgImage icon = SvgImage.LoadSvg(iconStream);
+                DecodedRasterImage pixels = icon.Capture(default).Resolve(64, 64);
+                Assert.That(pixels.RgbaPixels.Slice(3, 1).ToArray()[0], Is.Zero, "Calculator artwork must keep its transparent surround.");
+                Assert.That(pixels.RgbaPixels.Slice((15 * 64 + 32) * 4, 4).ToArray(), Is.EqualTo(new byte[] { 133, 220, 216, 255 }),
+                    "Calculator artwork must retain the coloured display.");
             }
             InstrumentStyleSheet = Gubb.Calculator.Program.LoadAppearanceSheet(formAssembly, "calculator-instrument.gubb");
             State = new CalculatorState();

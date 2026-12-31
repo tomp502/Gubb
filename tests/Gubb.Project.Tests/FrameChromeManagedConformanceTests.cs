@@ -1,3 +1,4 @@
+using System.Text;
 using Gubb.Assets;
 using Gubb.Compilation;
 using Gubb.Controls;
@@ -550,7 +551,8 @@ public sealed class FrameChromeManagedConformanceTests
         UiFrameCaptionPolicy policy = closeOnly ? UiFrameCaptionPolicy.CloseOnly : UiFrameCaptionPolicy.Standard;
         double border = maximised ? 0 : 6;
         const double titleHeight = 32;
-        var icon = new DecodedRasterImage(16, 16, new byte[16 * 16 * 4]);
+        var icon = RasterImage.FromDecoded(new DecodedRasterImage(16, 16, new byte[16 * 16 * 4]))
+            .Capture(new RgbaColor(255, 255, 255, 255));
         var image = UiFrameChromeLayout.CaptionLayout(icon, width, height, border, titleHeight,
             CaptionLayout.Ordinary, policy);
         int firstButton = policy == UiFrameCaptionPolicy.CloseOnly ? 3 : 1;
@@ -666,7 +668,8 @@ public sealed class FrameChromeManagedConformanceTests
     [Test]
     public void Caption_icon_keeps_null_geometry_and_fits_rectangular_images_before_title()
     {
-        var image = new DecodedRasterImage(32, 8, new byte[32 * 8 * 4]);
+        var image = RasterImage.FromDecoded(new DecodedRasterImage(32, 8, new byte[32 * 8 * 4]))
+            .Capture(new RgbaColor(255, 255, 255, 255));
         var originalTitle = new LogicalBounds(9, 7, 126, 20);
 
         var withoutIcon = UiFrameChromeLayout.CaptionLayout(null, 240, 200, 1, 32,
@@ -684,7 +687,8 @@ public sealed class FrameChromeManagedConformanceTests
     [Test]
     public void Caption_icon_omits_image_when_title_is_too_narrow_and_centres_compact_image()
     {
-        var image = new DecodedRasterImage(8, 8, new byte[8 * 8 * 4]);
+        var image = RasterImage.FromDecoded(new DecodedRasterImage(8, 8, new byte[8 * 8 * 4]))
+            .Capture(new RgbaColor(255, 255, 255, 255));
         var narrow = UiFrameChromeLayout.CaptionLayout(image, 153, 200, 1, 32,
             CaptionLayout.Ordinary, UiFrameCaptionPolicy.Standard);
         var compact = UiFrameChromeLayout.CaptionLayout(image, 240, 200, 1, 24,
@@ -707,11 +711,13 @@ public sealed class FrameChromeManagedConformanceTests
     public void Caption_icon_records_scaled_clipped_image_and_null_frame_has_no_image()
     {
         var image = new DecodedRasterImage(16, 8, new byte[16 * 8 * 4]);
-        UiGeometrySnapshot Geometry(DecodedRasterImage? icon) => new(new WindowGeometry(new LogicalBounds(0, 0, 276, 368), 1.5),
+        var icon = RasterImage.FromDecoded(image);
+        UiGeometrySnapshot Geometry(IconImage? frameIcon) => new(new WindowGeometry(new LogicalBounds(0, 0, 276, 368), 1.5),
             420, 600, Frame: new UiFrameSnapshot(UiNativeTargetKind.Win32, "caption", true, false,
-                0, 0, 2, 32, Icon: icon));
+                0, 0, 2, 32, Icon: frameIcon));
 
-        UiGeometrySnapshot withIconGeometry = Geometry(image);
+        UiWindowOptions options = new("caption", 280, 400) { Icon = icon };
+        UiGeometrySnapshot withIconGeometry = Geometry(options.Icon);
         using var withIcon = new VulkanDrawingContext(1.5, 0, 0, new LogicalBounds(0, 0, 280, 400),
             new PixelBounds(18, 20, 15, 8));
         UiFrameDrawing.DrawFrame(withIcon, withIconGeometry, withIconGeometry.Frame!);
@@ -725,6 +731,49 @@ public sealed class FrameChromeManagedConformanceTests
         using var withoutIcon = new VulkanDrawingContext(1.5, 0, 0, new LogicalBounds(0, 0, 280, 400));
         UiFrameDrawing.DrawFrame(withoutIcon, noIconGeometry, noIconGeometry.Frame!);
         Assert.That(withoutIcon.Operations.Payloads<VulkanImageDraw>(), Is.Empty);
+    }
+
+    [Test]
+    public void Caption_icon_resolves_svg_current_colour_at_draw_scale_and_keeps_fixed_colour()
+    {
+        SvgImage svg = SvgImage.LoadSvg(Encoding.UTF8.GetBytes(
+            "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"20\" height=\"10\" viewBox=\"0 0 20 10\"><path d=\"M0 0h10v10H0z\" fill=\"currentColor\"/><path d=\"M10 0h10v10h-10z\" fill=\"#cc3311\"/></svg>"));
+        UiWindowOptions options = new("caption", 280, 400) { Icon = svg };
+
+        UiGeometrySnapshot Geometry(RgbaColor titleColour) => new(
+            new WindowGeometry(new LogicalBounds(0, 0, 276, 368), 1.5), 420, 600,
+            Frame: new UiFrameSnapshot(UiNativeTargetKind.Win32, "caption", true, false,
+                0, 0, 2, 32,
+                new FrameThemePalette(null, titleColour, default, default, default),
+                Icon: options.Icon));
+
+        UiGeometrySnapshot firstGeometry = Geometry(new RgbaColor(25, 90, 180, 192));
+        using var firstDrawing = new VulkanDrawingContext(1.5, 0, 0, new LogicalBounds(0, 0, 280, 400),
+            new PixelBounds(18, 20, 15, 8));
+        UiFrameDrawing.DrawFrame(firstDrawing, firstGeometry, firstGeometry.Frame!);
+        var firstDraw = firstDrawing.Operations.Payloads<VulkanImageDraw>().Single();
+        DecodedRasterImage firstCapture = firstDraw.Payload.Source;
+
+        Assert.That(firstDraw.Bounds, Is.EqualTo(new PixelBounds(15, 18, 24, 12)));
+        Assert.That(firstDraw.Clip, Is.EqualTo(new PixelBounds(18, 20, 15, 8)));
+        Assert.That(firstCapture.Width, Is.EqualTo(24));
+        Assert.That(firstCapture.Height, Is.EqualTo(12));
+        Assert.That(Pixel(firstCapture, 4, 6), Is.EqualTo(new byte[] { 25, 90, 180, 192 }));
+        Assert.That(Pixel(firstCapture, 18, 6), Is.EqualTo(new byte[] { 204, 51, 17, 255 }));
+
+        UiGeometrySnapshot secondGeometry = Geometry(new RgbaColor(190, 70, 35, 128));
+        using var secondDrawing = new VulkanDrawingContext(2, 0, 0, new LogicalBounds(0, 0, 280, 400));
+        UiFrameDrawing.DrawFrame(secondDrawing, secondGeometry, secondGeometry.Frame!);
+        DecodedRasterImage secondCapture = secondDrawing.Operations.Payloads<VulkanImageDraw>().Single().Payload.Source;
+
+        Assert.That(secondCapture.Width, Is.EqualTo(32));
+        Assert.That(secondCapture.Height, Is.EqualTo(16));
+        Assert.That(Pixel(secondCapture, 4, 4), Is.EqualTo(new byte[] { 190, 70, 35, 128 }));
+        Assert.That(Pixel(secondCapture, 18, 4), Is.EqualTo(new byte[] { 204, 51, 17, 255 }));
+        Assert.That(Pixel(firstCapture, 4, 6), Is.EqualTo(new byte[] { 25, 90, 180, 192 }));
+
+        static byte[] Pixel(DecodedRasterImage image, int x, int y) =>
+            image.RgbaPixels.Slice((y * image.Width + x) * 4, 4).ToArray();
     }
 
     [Test]

@@ -19,7 +19,7 @@
     <GubbQtCompilerPath>$([MSBuild]::NormalizePath('$(MSBuildProjectDirectory)', '../../tools/Gubb.Qt.Compiler/bin/$(Configuration)/net10.0/Gubb.Qt.Compiler.dll'))</GubbQtCompilerPath>
   </PropertyGroup>
   <ItemGroup>
-    <EmbeddedResource Include="$(CalculatorFiles)calculator-icon.png" LogicalName="Gubb.Calculator.calculator-icon.png" />
+    <EmbeddedResource Include="$(CalculatorFiles)calculator-icon.svg" LogicalName="Gubb.Calculator.calculator-icon.svg" />
     <GubbFormCompiler Include=".ui" ToolPath="$(GubbQtCompilerPath)" />
     <GubbForm Include="calculator.ui" OutputFile="calculator.gubb" ResourceName="calculator.gubb" ControlsClass="Gubb.Calculator.CalculatorControls" StyleSheet="calculator-appearance.css" />
     <GubbForm Include="calculator-instrument.html" OutputFile="calculator-instrument.gubb" ResourceName="Gubb.Calculator.calculator-instrument.gubb" />

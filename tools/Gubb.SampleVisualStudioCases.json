@@ -48,14 +48,14 @@
         "line": 23,
         "function": "Run",
         "text": "if (!TrySelectOptions(args, authoredUiName, out string? rendererSelection, out UiFrameMode? selectedFrame, out bool useCSharpUi, out string? argumentError))",
-        "sha256": "a923ecc2a18dea63b4098b272e71999cc0d346013fcc5471276a283458f670e1"
+        "sha256": "5d2a5f38a8bb0281d339bf68b0582eab1b820b2cfddad291829ee702c5b4a168"
       },
       "ready": {
         "source": "samples/Calculator/Program.cs",
-        "line": 112,
+        "line": 111,
         "function": "Run",
         "text": "Console.WriteLine($\"Calculator starting theme: {ThemeName(ReadAppearanceIndex(root, instrumentStyleSheet))}\");",
-        "sha256": "a923ecc2a18dea63b4098b272e71999cc0d346013fcc5471276a283458f670e1"
+        "sha256": "5d2a5f38a8bb0281d339bf68b0582eab1b820b2cfddad291829ee702c5b4a168"
       },
       "windows": {
         "extraProfiles": [],

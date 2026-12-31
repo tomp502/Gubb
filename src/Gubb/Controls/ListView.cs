@@ -196,7 +196,12 @@ public partial class ListView : UiElement
             contribution.Add(FrameworkStyleDefaults.ListViewCellInsetRight);
             contribution.Add(FrameworkStyleDefaults.ListViewCellInsetTop);
             contribution.Add(FrameworkStyleDefaults.ListViewCellInsetBottom);
-            bool selected = !header && item is not null && IsSelected(item);
+            bool selected = false;
+            if (!header && item is not null)
+            {
+                contribution.Add(FrameworkStyleDefaults.CheckBoxCheckedMarkImage);
+                selected = IsSelected(item);
+            }
             contribution.AddState(new FrameworkStateDefaults(
                 !ControlEnabledState.IsEnabled(row) ? FrameworkStyleDefaults.TreeDisabledForeground
                 : header ? FrameworkStyleDefaults.TabHeaderForeground

@@ -44,7 +44,10 @@
     <Compile Include="../Shared/RasterExpectation.g.cs" Link="RasterExpectation.g.cs" />
     <EmbeddedResource Include="../Shared/Assets/RasterA.png" LogicalName="Gubb.Playground.RasterA.png" />
     <EmbeddedResource Include="../Shared/Assets/RasterB.png" LogicalName="Gubb.Playground.RasterB.png" />
-    <EmbeddedResource Include="../Shared/Assets/DragAssignment.png" LogicalName="Gubb.Playground.DragAssignment.png" />
+    <EmbeddedResource Include="../Shared/Assets/DragAssignment.svg" LogicalName="Gubb.Playground.DragAssignment.svg" />
+    <EmbeddedResource Include="../Shared/Assets/TreeFolder.svg" LogicalName="Gubb.Playground.TreeFolder.svg" />
+    <EmbeddedResource Include="../Shared/Assets/TreeDocument.svg" LogicalName="Gubb.Playground.TreeDocument.svg" />
+    <EmbeddedResource Include="../Shared/Assets/OwnedToolWindow.svg" LogicalName="Gubb.Playground.OwnedToolWindow.svg" />
     <Compile Include="../Shared/TextBoxSample.cs" Link="TextBoxSample.cs" />
     <Compile Include="../Shared/ResponsiveFormSample.cs" Link="ResponsiveFormSample.cs" />
     <Compile Include="../Shared/CombinedAcceptanceSample.cs" Link="CombinedAcceptanceSample.cs" />

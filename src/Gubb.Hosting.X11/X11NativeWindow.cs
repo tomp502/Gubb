@@ -1,4 +1,5 @@
 using System.Runtime.InteropServices;
+using Gubb.Assets;
 using Gubb.Controls;
 using Gubb.Hosting;
 using Gubb.Platform.X11;
@@ -93,8 +94,12 @@ internal sealed class X11NativeWindow : IUiNativeWindow, IUiNativeClipboard, IUi
         _wmState = Xcb.InternAtom(_context.Connection, "WM_STATE");
         Xcb.SetTitle(_context.Connection, _window, _titleAtom, _utf8String, _client.Title);
         Xcb.SetWindowClass(_context.Connection, _window, _wmClass, "gubb", "Gubb");
-        if (_client.CreationOptions.DecodedIcon is { } icon)
+        if (_client.CreationOptions.Icon is RasterImage rasterIcon)
+        {
+            IconImage source = rasterIcon;
+            DecodedRasterImage icon = source.Capture(default).Resolve(rasterIcon.Width, rasterIcon.Height);
             Xcb.SetWindowIcon(_context.Connection, _window, _netWmIcon, icon.Width, icon.Height, icon.RgbaPixels);
+        }
         Xcb.SetDeleteProtocol(_context.Connection, _window, _context.WmProtocols, _context.WmDeleteWindow);
         if (_client.CreationOptions.Frame != UiFrameMode.Native) Xcb.SetDecorations(_context.Connection, _window, false);
         if (_client.CreationOptions.Owner is { } owner && _context.FindWindow(owner) is { } ownerWindow)

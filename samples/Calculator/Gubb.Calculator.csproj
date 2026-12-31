@@ -20,7 +20,7 @@
     <OutputType>Exe</OutputType>
   </PropertyGroup>
   <ItemGroup>
-    <EmbeddedResource Include="calculator-icon.png" />
+    <EmbeddedResource Include="calculator-icon.svg" />
     <GubbStarterForm Include="calculator.html" OutputFile="calculator.gubb" ResourceName="calculator.gubb" ControlsClass="Gubb.Calculator.CalculatorControls" Condition="'$(GubbPackageVersion)' == ''" />
     <GubbStarterForm Include="calculator-instrument.html" OutputFile="calculator-instrument.gubb" ResourceName="Gubb.Calculator.calculator-instrument.gubb" Condition="'$(GubbPackageVersion)' == ''" />
     <GubbForm Include="calculator.html" ControlsClass="Gubb.Calculator.CalculatorControls" Condition="'$(GubbPackageVersion)' != ''" />

@@ -17,23 +17,30 @@ internal sealed class HtmlFormSample : IDisposable
     private readonly UiElement _dragTarget = new();
     private readonly Label _assignedValueLabel = new() { Id = "html-form-assigned-value", Text = "Assigned value: (nothing yet)" };
     private readonly Label _fileDropLabel = new() { Text = "Drop a file on the image or elsewhere in the panel." };
-    private readonly Image _assignmentDragRepresentation;
+    private readonly Button _assignmentDragRepresentation;
+    private Image? _fileDropTargetImage;
     private TextBox? _dragSourceField;
     private IDisposable? _dragSourceRegistration;
     private IDisposable? _dragTargetRegistration;
     private IDisposable? _edgeScrollRegistration;
     private readonly List<IDisposable> _fileDropRegistrations = [];
     private ScrollPanel? _viewport;
-    private Image? _fileDropTargetImage;
+
     private string _assignedValue = "(nothing yet)";
     private readonly bool _fileDropProof;
     private bool _disposed;
     private sealed record FieldPayload(HtmlFormSample Owner, TextBox Field, string Value);
+    private sealed class AssignmentDragButton(SvgImage icon) : Button(string.Empty)
+    {
+        protected override void BuildContentDrawing(CustomControlPaintInput input, CustomDrawingBuilder drawing) =>
+            drawing.DrawImage(icon, input.ContentBounds);
+    }
 
     internal HtmlFormSample(bool datePickerProof = false, bool fileDropProof = false)
     {
         _fileDropProof = fileDropProof;
-        _assignmentDragRepresentation = new Image { Source = LoadAssignmentIcon() };
+        _assignmentDragRepresentation = new AssignmentDragButton(
+            VerifiedSampleResource.LoadSvg("Gubb.Playground.DragAssignment.svg"));
         var registry = CompiledUiRegistry.CreateDefault();
         HtmlFormResourceResult resource = HtmlFormResource.Read(registry);
         CompiledUiDescription description = resource.Description;
@@ -109,7 +116,8 @@ internal sealed class HtmlFormSample : IDisposable
         _dragSection.AddChild(_dragHandle);
         if (_fileDropProof)
         {
-            _fileDropTargetImage = new Image { Source = LoadAssignmentIcon(), Id = "file-drop-image" };
+            using (MemoryStream stream = VerifiedSampleResource.ReadRaster(typeof(HtmlFormSample).Assembly, "Gubb.Playground.RasterA.png"))
+                _fileDropTargetImage = new Image { Source = RasterImage.LoadPng(stream), Id = "file-drop-image" };
             _fileDropTargetImage.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
             _fileDropTargetImage.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(40));
             _fileDropTargetImage.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(40));
@@ -283,13 +291,6 @@ internal sealed class HtmlFormSample : IDisposable
         try { prepared.Dispose(); } catch (Exception error) { (errors ??= []).Add(error); }
         if (errors is { Count: 1 }) System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(errors[0]).Throw();
         if (errors is { Count: > 1 }) throw new AggregateException("The HTML form sample and its drag registrations failed to dispose cleanly.", errors);
-    }
-
-    private static RasterImage LoadAssignmentIcon()
-    {
-        using Stream stream = typeof(HtmlFormSample).Assembly.GetManifestResourceStream("Gubb.Playground.DragAssignment.png")
-            ?? throw new FileNotFoundException("The HtmlForm drag assignment icon resource is missing.");
-        return RasterImage.LoadPng(stream);
     }
 
     private static void AddCalendarSample(UiInstance instance, bool datePickerProof)

@@ -44,8 +44,8 @@ internal sealed class TreeViewFormSample : IDisposable
             tree.NodeCheckedChanged += (_, _) => checkedSummary.Text = FormatNodes("Checked", tree.Nodes);
             checkMode.CheckedChanged += (_, args) => tree.CheckBoxes = args.IsChecked;
             useChecked.Click += (_, _) => used.Text = FormatNodes("Used", tree.Nodes);
-            RasterImage folderIcon = Load("Gubb.Playground.RasterA.png");
-            RasterImage documentIcon = Load("Gubb.Playground.RasterB.png");
+            SvgImage folderIcon = VerifiedSampleResource.LoadSvg("Gubb.Playground.TreeFolder.svg");
+            SvgImage documentIcon = VerifiedSampleResource.LoadSvg("Gubb.Playground.TreeDocument.svg");
             checkModeCaption.Icon = documentIcon;
             var expanded = new TreeNode("Expanded rows", "expanded") { IsExpanded = true, Icon = folderIcon };
             var alpha = new TreeNode("Alpha", "alpha") { IsChecked = true, Icon = documentIcon };
@@ -76,12 +76,6 @@ internal sealed class TreeViewFormSample : IDisposable
     {
         Root.Dispose();
         _prepared.Dispose();
-    }
-
-    private static RasterImage Load(string name)
-    {
-        using MemoryStream stream = VerifiedSampleResource.ReadRaster(typeof(TreeViewFormSample).Assembly, name);
-        return RasterImage.LoadPng(stream);
     }
 
     private static string FormatNodes(string prefix, IEnumerable<TreeNode> roots)

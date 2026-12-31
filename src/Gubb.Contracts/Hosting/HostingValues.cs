@@ -106,7 +106,7 @@ internal sealed record UiGeometrySnapshot(WindowGeometry Public, uint PixelWidth
 }
 internal sealed record UiFrameSnapshot(UiNativeTargetKind Kind, string Title, bool Active, bool Maximised,
     int HoveredButton, int PressedButton, double Border, double TitleHeight, FrameThemePalette? Palette = null,
-    UiFrameCaptionPolicy CaptionPolicy = UiFrameCaptionPolicy.Standard, DecodedRasterImage? Icon = null,
+    UiFrameCaptionPolicy CaptionPolicy = UiFrameCaptionPolicy.Standard, IconImage? Icon = null,
     CaptionLayout CaptionLayout = CaptionLayout.Ordinary, double? NativeCornerRadius = null)
 {
     internal double CornerRadius => NativeCornerRadius ?? Palette?.SurfacePart?.Radius ?? 0;

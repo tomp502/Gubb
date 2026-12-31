@@ -1110,9 +1110,13 @@ public sealed record UiWindowOptions(string Title, double Width, double Height, 
     UiFrameMode Frame = UiFrameMode.GubbDrawn)
 {
     internal UiFrameCaptionPolicy CaptionPolicy { get; init; } = UiFrameCaptionPolicy.Standard;
-    /// <summary>Optional image shown before the title in an ordinary Gubb-drawn caption.</summary>
-    public RasterImage? Icon { get; init; }
-    internal DecodedRasterImage? DecodedIcon => Icon?.Decoded;
+    /// <summary>
+    /// Optional SVG or PNG image shown before the title in an ordinary Gubb-drawn caption.
+    /// Code that reads this property as <see cref="RasterImage"/> must use <see cref="IconImage"/> or check the type.
+    /// Rebuild binaries that use the previous property signature.
+    /// </summary>
+    public IconImage? Icon { get; init; }
+
     /// <summary>Uses a moving resize outline instead of resizing the window live when eligible on Win32. Defaults to false.</summary>
     public bool UseOutlineResize { get; init; }
     /// <summary>Creates a compact owned utility window with tool-window shell treatment. Defaults to false.</summary>
@@ -3078,7 +3082,7 @@ public sealed partial class UiWindow : IDisposable
                 Frame = frame with
                 {
                     Palette = palette,
-                    Icon = _creationOptions.DecodedIcon,
+                    Icon = _creationOptions.Icon,
                     NativeCornerRadius = nativeCornerRadius
                 },
                 FrameCornerContour = frameCornerContour

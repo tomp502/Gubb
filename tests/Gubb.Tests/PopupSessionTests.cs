@@ -1,3 +1,4 @@
+using Gubb.Assets;
 using Gubb.Controls;
 using Gubb.Drawing;
 using Gubb.Layout;
@@ -786,6 +787,74 @@ public sealed class PopupSessionTests
         Assert.That(markerContext.Images, Has.Count.EqualTo(1));
         Assert.That(markerContext.Images[0].Source.RgbaPixels.ToArray().Where((_, index) => index % 4 == 3)
             .Any(alpha => alpha > 0), Is.True, "The selected checked row retains visible check ink.");
+    }
+
+    [TestCase(false)]
+    [TestCase(true)]
+    public void GubbLightAndDarkContextMenusDrawTintedSubmenuArtworkOnlyForSubmenus(bool dark)
+    {
+        StyleSheet theme = dark ? SuppliedThemes.GubbDark : SuppliedThemes.GubbLight;
+        MenuAction[] actions =
+        [
+            new MenuAction("More", true, null, [new MenuAction("Nested", true, static () => { })]),
+            new MenuAction("Plain", true, static () => { }),
+            new MenuAction("Checked", true, static () => { }, IsChecked: true, IsCheckable: true)
+        ];
+        using var fixture = new MenuHarness(actions, themes: [theme]);
+
+        Assert.That(fixture.Session.TryOpen(fixture.Context()), Is.EqualTo(MenuOpenResult.Opened));
+        Assert.That(fixture.Session.Observe(fixture.Context()), Is.True);
+        using ControlFrame frame = fixture.Session.Capture()!;
+        CapturedControl Row(string caption) => frame.DrawOrder.Single(item =>
+            item.Origin is Button button && button.Caption == caption);
+
+        CapturedControl more = Row("More");
+        var moreDrawing = (ContextMenuSession.MenuItemDrawing)more.Drawing!;
+        Assert.That(moreDrawing.SubmenuArtwork, Is.Not.Null,
+            "The supplied light and dark menus resolve their scoped submenu image.");
+        Assert.That(moreDrawing.SubmenuArtwork!.Value.Source, Is.TypeOf<SvgImage>());
+        Assert.That(moreDrawing.SubmenuArtwork.Value.TintWithCurrentColor, Is.True);
+        var moreContext = new ControlDrawingReplayTests.RecordingContext { SupportsRasterImages = true };
+        moreDrawing.Draw(moreContext, more.Bounds.Width, more.Bounds.Height);
+        Assert.That(moreContext.Texts.Select(text => text.Text), Is.EqualTo(new[] { "More" }),
+            "The image replaces the fallback arrow glyph rather than adding a second arrow.");
+        var trailingIcon = moreContext.Images.Single();
+        Assert.That(trailingIcon.Bounds.Right, Is.EqualTo(more.Bounds.Width).Within(0.0001));
+        Assert.That(trailingIcon.Bounds.Width, Is.EqualTo(16));
+        Assert.That(trailingIcon.Bounds.Height, Is.EqualTo(16));
+        byte[][] visiblePixels = trailingIcon.Source.RgbaPixels.ToArray().Chunk(4)
+            .Where(pixel => pixel[3] != 0).ToArray();
+        Assert.That(visiblePixels, Is.Not.Empty);
+        Assert.That(visiblePixels.All(pixel => pixel[0] == moreDrawing.Button.Foreground.R &&
+            pixel[1] == moreDrawing.Button.Foreground.G && pixel[2] == moreDrawing.Button.Foreground.B), Is.True,
+            "The submenu SVG uses the row's current foreground tint.");
+        CapturedControl[] drawOrder = frame.DrawOrder.ToArray();
+        int moreIndex = Array.FindIndex(drawOrder, item => ReferenceEquals(item.Origin, more.Origin));
+        Assert.That(moreIndex, Is.GreaterThan(0));
+        CapturedControl moreBackground = drawOrder[moreIndex - 1];
+        Assert.That(moreBackground.Bounds, Is.EqualTo(more.Bounds));
+        Assert.That(moreBackground.Decoration?.Background, Is.Not.Null,
+            "The submenu row records the face painted beneath its artwork.");
+        RgbaColor paintedFace = moreBackground.Decoration!.Background!.Value;
+        Assert.That((moreDrawing.Button.Foreground.R, moreDrawing.Button.Foreground.G, moreDrawing.Button.Foreground.B),
+            Is.Not.EqualTo((paintedFace.R, paintedFace.G, paintedFace.B)),
+            "The submenu SVG tint differs from the face painted beneath it.");
+
+        CapturedControl plain = Row("Plain");
+        var plainDrawing = (ContextMenuSession.MenuItemDrawing)plain.Drawing!;
+        Assert.That(plainDrawing.SubmenuArtwork, Is.Null);
+        var plainContext = new ControlDrawingReplayTests.RecordingContext { SupportsRasterImages = true };
+        plainDrawing.Draw(plainContext, plain.Bounds.Width, plain.Bounds.Height);
+        Assert.That(plainContext.Texts.Select(text => text.Text), Is.EqualTo(new[] { "Plain" }));
+        Assert.That(plainContext.Images, Is.Empty,
+            "An ordinary action gets neither submenu text nor submenu artwork.");
+
+        CapturedControl checkedRow = Row("Checked");
+        var checkedDrawing = (ContextMenuSession.MenuItemDrawing)checkedRow.Drawing!;
+        Assert.That(checkedDrawing.HasCheckArtwork, Is.True,
+            "Adding the submenu image does not remove the existing checkable-row slot.");
+        Assert.That(checkedDrawing.Button.CheckState, Is.True);
+
     }
 
     [Test]

@@ -50,10 +50,10 @@ internal static class Program
             Assembly calculatorAssembly = typeof(Program).Assembly;
             StyleSheet instrumentStyleSheet = LoadAppearanceSheet(calculatorAssembly, "calculator-instrument.gubb");
 
-            RasterImage windowIcon;
-            using (Stream iconStream = calculatorAssembly.GetManifestResourceStream("Gubb.Calculator.calculator-icon.png")
+            SvgImage windowIcon;
+            using (Stream iconStream = calculatorAssembly.GetManifestResourceStream("Gubb.Calculator.calculator-icon.svg")
                 ?? throw new InvalidOperationException("The embedded Calculator window icon resource is missing."))
-                windowIcon = RasterImage.LoadPng(iconStream);
+                windowIcon = SvgImage.LoadSvg(iconStream);
             var state = new CalculatorState();
             Label? display = null;
             void Refresh() => RefreshDisplay(state, display!);

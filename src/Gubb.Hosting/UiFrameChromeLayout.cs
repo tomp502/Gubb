@@ -1,5 +1,6 @@
 using Gubb.Controls;
 using Gubb.Assets;
+using Gubb.Drawing;
 using LayoutPolicy = Gubb.Hosting.CaptionLayout;
 
 namespace Gubb.Hosting;
@@ -18,12 +19,7 @@ internal static class UiFrameChromeLayout
     internal static double TitleHeight(UiWindowOptions options) => options.ToolWindow
         ? ToolWindowTitleHeight : StandardTitleHeight;
 
-    internal static (LogicalBounds? Icon, LogicalBounds Title) CaptionLayout(DecodedRasterImage? icon,
-        double surfaceWidth, double surfaceHeight, double border, double titleHeight, LayoutPolicy captionLayout,
-        UiFrameCaptionPolicy captionPolicy) => CaptionLayoutCore(icon, surfaceWidth, surfaceHeight, border,
-            titleHeight, captionLayout, captionPolicy);
-
-    private static (LogicalBounds? Icon, LogicalBounds Title) CaptionLayoutCore(DecodedRasterImage? icon,
+    internal static (LogicalBounds? Icon, LogicalBounds Title) CaptionLayout(CapturedIcon? icon,
         double surfaceWidth, double surfaceHeight, double border, double titleHeight, LayoutPolicy captionLayout,
         UiFrameCaptionPolicy captionPolicy)
     {
@@ -36,10 +32,8 @@ internal static class UiFrameChromeLayout
             return (null, title);
 
         double slotY = (titleHeight - CaptionIconSize) / 2;
-        double scale = Math.Min(CaptionIconSize / icon.Width, CaptionIconSize / icon.Height);
-        double imageWidth = icon.Width * scale, imageHeight = icon.Height * scale;
-        var iconBounds = new LogicalBounds(title.X + (CaptionIconSize - imageWidth) / 2,
-            slotY + (CaptionIconSize - imageHeight) / 2, imageWidth, imageHeight);
+        LogicalBounds iconBounds = LabelDrawingGeometry.FitIcon(icon.Value,
+            new LogicalBounds(title.X, slotY, CaptionIconSize, CaptionIconSize));
         return (iconBounds, new LogicalBounds(title.X + CaptionIconSize + CaptionIconGap, titleY,
             Math.Max(0, titleWidth - CaptionIconSize - CaptionIconGap), title.Height));
     }
