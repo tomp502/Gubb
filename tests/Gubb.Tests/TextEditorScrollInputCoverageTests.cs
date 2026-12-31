@@ -10,6 +10,28 @@ namespace Gubb.Tests;
 [TestFixture]
 public sealed class TextEditorScrollInputCoverageTests
 {
+    private sealed class WheelOwnerElement : UiElement
+    {
+        internal Func<UiElement, bool>? OwnsHit { get; set; }
+        internal Action<UiPointerWheelEventArgs>? OnWheel { get; set; }
+        internal int QueryCount { get; private set; }
+        internal int OfferCount { get; private set; }
+
+        protected internal override bool OwnsPointerWheelPart(UiElement hit)
+        {
+            QueryCount++;
+            return OwnsHit?.Invoke(hit) == true;
+        }
+
+        protected override void OnPointerWheel(UiPointerWheelEventArgs args)
+        {
+            OfferCount++;
+            OnWheel?.Invoke(args);
+        }
+
+        internal void RefreshPaint() => InvalidatePaint();
+    }
+
     private sealed class ThrowingReleaseTextEditor : TextEditor
     {
         internal override void ReleaseOwnedResources()
@@ -89,6 +111,34 @@ public sealed class TextEditorScrollInputCoverageTests
             Assert.That(coordinator.SetKeyboardTarget(editor), Is.True);
         }
         return (editor, coordinator);
+    }
+
+    private static (WheelOwnerElement Outer, WheelOwnerElement Owner, Button Hit, ControlCoordinator Coordinator,
+        LogicalBounds HitBounds) CreateScrollableWheelOwnerFixture()
+    {
+        var root = new UiRoot();
+        var outer = new WheelOwnerElement();
+        outer.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        outer.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(80));
+        outer.LocalStyle.Set(LayoutProperties.OverflowY, OverflowMode.Auto);
+        UiElement content = Block();
+        var owner = new WheelOwnerElement();
+        owner.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        owner.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(120));
+        owner.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(40));
+        var button = new Button("Part");
+        button.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        button.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(120));
+        button.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(40));
+        owner.AddChild(button);
+        content.AddChild(owner);
+        content.AddChild(Block(width: 120, height: 200));
+        outer.AddChild(content);
+        root.AddChild(outer);
+        var coordinator = new ControlCoordinator(root, static () => { }, prepareEditor: Prepare);
+        coordinator.Update(new LogicalBounds(0, 0, 120, 80));
+        Assert.That(coordinator.TryGetDisplayPlacement(button, out LogicalBounds bounds, out _), Is.True);
+        return (outer, owner, button, coordinator, bounds);
     }
 
     [Test]
@@ -821,6 +871,143 @@ public sealed class TextEditorScrollInputCoverageTests
         Assert.That(successorOffers, Is.Zero);
         Assert.That(outer.ScrollOffsetY, Is.Zero,
             "The admitted event belongs to the original hit; its replacement must not receive the old wheel operation.");
+    }
+
+    [Test]
+    public void Wheel_uses_the_nearest_explicit_owner_even_when_only_the_override_handles_it()
+    {
+        var (outer, inner, button, current, bounds) = CreateScrollableWheelOwnerFixture();
+        using var coordinator = current;
+        outer.OwnsHit = hit => ReferenceEquals(hit, button);
+        inner.OwnsHit = hit => ReferenceEquals(hit, button);
+        inner.OnWheel = args => args.Handled = true;
+
+        coordinator.PointerWheelDistance(bounds.X + 5, bounds.Y + 5, 0, 20);
+
+        coordinator.Update(new LogicalBounds(0, 0, 120, 80));
+        Assert.That(inner.QueryCount, Is.EqualTo(1));
+        Assert.That(inner.OfferCount, Is.EqualTo(1));
+        Assert.That(outer.QueryCount, Is.Zero, "The nearest explicit owner stops the ancestor walk.");
+        Assert.That(outer.OfferCount, Is.Zero);
+        Assert.That(outer.ScrollOffsetY, Is.Zero);
+    }
+
+    [Test]
+    public void Wheel_false_initial_owner_query_that_removes_the_hit_cancels_stock_defaults()
+    {
+        var fixture = CreateScrollableWheelOwnerFixture();
+        using var coordinator = fixture.Coordinator;
+        UiElement outer = fixture.Outer;
+        WheelOwnerElement owner = fixture.Owner;
+        Button button = fixture.Hit;
+        owner.OwnsHit = hit =>
+        {
+            Assert.That(hit, Is.SameAs(button));
+            owner.RemoveChild(button);
+            return false;
+        };
+
+        coordinator.PointerWheelDistance(fixture.HitBounds.X + 5, fixture.HitBounds.Y + 5, 0, 20);
+
+        Assert.That(owner.QueryCount, Is.EqualTo(1));
+        Assert.That(owner.OfferCount, Is.Zero);
+        Assert.That(outer.ScrollOffsetY, Is.Zero,
+            "An invalidating false answer must not continue into the original scroll route.");
+    }
+
+    [Test]
+    public void Wheel_recheck_rejects_a_changed_claim_without_detaching_the_hit()
+    {
+        var fixture = CreateScrollableWheelOwnerFixture();
+        using var coordinator = fixture.Coordinator;
+        UiElement outer = fixture.Outer;
+        WheelOwnerElement owner = fixture.Owner;
+        Button button = fixture.Hit;
+        bool claimsHit = true;
+        owner.OwnsHit = hit => ReferenceEquals(hit, button) && claimsHit;
+        owner.OnWheel = _ => claimsHit = false;
+
+        coordinator.PointerWheelDistance(fixture.HitBounds.X + 5, fixture.HitBounds.Y + 5, 0, 20);
+
+        Assert.That(owner.QueryCount, Is.EqualTo(2));
+        Assert.That(owner.OfferCount, Is.EqualTo(1));
+        Assert.That(button.Parent, Is.SameAs(owner));
+        Assert.That(outer.ScrollOffsetY, Is.Zero,
+            "A different current recipient rejects the unhandled wheel instead of retargeting it.");
+    }
+
+    [TestCase(1)]
+    [TestCase(2)]
+    public void Wheel_owner_query_that_settles_a_new_layout_stops_at_that_query(int moveOnQuery)
+    {
+        var fixture = CreateScrollableWheelOwnerFixture();
+        using var coordinator = fixture.Coordinator;
+        var viewport = new LogicalBounds(0, 0, 120, 80);
+        double oldX = fixture.HitBounds.X + 5;
+        double oldY = fixture.HitBounds.Y + 5;
+        fixture.Owner.OwnsHit = hit =>
+        {
+            if (fixture.Owner.QueryCount == moveOnQuery)
+            {
+                fixture.Hit.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(88));
+                fixture.Hit.LocalStyle.Set(LayoutProperties.MarginLeft, 32d);
+                coordinator.Update(viewport);
+            }
+            return ReferenceEquals(hit, fixture.Hit);
+        };
+
+        coordinator.PointerWheelDistance(oldX, oldY, 0, 20);
+
+        coordinator.Update(viewport);
+        Assert.That(fixture.Owner.QueryCount, Is.EqualTo(moveOnQuery));
+        Assert.That(coordinator.TryGetDisplayPlacement(fixture.Hit, out LogicalBounds movedBounds, out _), Is.True);
+        Assert.That(movedBounds.X, Is.GreaterThan(fixture.HitBounds.X));
+        Assert.That(movedBounds.Contains(oldX, oldY), Is.False);
+        Assert.That(fixture.Owner.OfferCount, Is.EqualTo(moveOnQuery - 1),
+            "A query that replaces the completed layout must not offer input using the old hit.");
+        Assert.That(fixture.Outer.ScrollOffsetY, Is.Zero,
+            "Stale input must not continue into the scroll route after the owner query settles layout.");
+    }
+
+    [Test]
+    public void Wheel_recheck_stops_after_owner_query_invalidates_the_hit()
+    {
+        var fixture = CreateScrollableWheelOwnerFixture();
+        using var coordinator = fixture.Coordinator;
+        UiElement outer = fixture.Outer;
+        WheelOwnerElement owner = fixture.Owner;
+        Button button = fixture.Hit;
+        owner.OwnsHit = hit =>
+        {
+            if (owner.QueryCount == 2) owner.RemoveChild(button);
+            return ReferenceEquals(hit, button);
+        };
+
+        coordinator.PointerWheelDistance(fixture.HitBounds.X + 5, fixture.HitBounds.Y + 5, 0, 20);
+
+        Assert.That(owner.QueryCount, Is.EqualTo(2));
+        Assert.That(owner.OfferCount, Is.EqualTo(1));
+        Assert.That(outer.ScrollOffsetY, Is.Zero,
+            "Invalidation during the pre-default query cancels the original wheel operation.");
+    }
+
+    [Test]
+    public void Wheel_unhandled_owner_keeps_default_scrolling_after_a_paint_refresh()
+    {
+        var fixture = CreateScrollableWheelOwnerFixture();
+        using var coordinator = fixture.Coordinator;
+        UiElement outer = fixture.Outer;
+        WheelOwnerElement owner = fixture.Owner;
+        Button button = fixture.Hit;
+        owner.OwnsHit = hit => ReferenceEquals(hit, button);
+        owner.OnWheel = _ => owner.RefreshPaint();
+
+        coordinator.PointerWheelDistance(fixture.HitBounds.X + 5, fixture.HitBounds.Y + 5, 0, 20);
+        coordinator.Update(new LogicalBounds(0, 0, 120, 80));
+
+        Assert.That(owner.QueryCount, Is.EqualTo(2));
+        Assert.That(owner.OfferCount, Is.EqualTo(1));
+        Assert.That(outer.ScrollOffsetY, Is.EqualTo(20));
     }
 
     [Test]

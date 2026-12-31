@@ -203,17 +203,27 @@ public partial class DataGrid : UiElement
         return stateAnswered;
     }
 
-    internal override UiElement? ResolvePublicHitOwner(Control hit)
-    {
-        if (!IsDescendant(hit)) return null;
-        return OwnsEditor(hit, out _, out _) || hit is ScrollBar bar && OwnsScrollInputPart(bar) ? this : null;
+    internal override UiElement? ResolvePublicHitOwner(Control hit) => OwnsInputPart(hit) ? this : null;
 
-        bool IsDescendant(UiNode node)
-        {
-            for (UiNode? current = node.Parent; current is not null; current = current.Parent)
-                if (ReferenceEquals(current, this)) return true;
-            return false;
-        }
+    /// <inheritdoc/>
+    protected internal override bool OwnsPointerWheelPart(UiElement hit)
+    {
+        if (hit is Control control && OwnsInputPart(control)) return true;
+        if (ReferenceEquals(hit, _header) || ReferenceEquals(hit, _validationLabel)) return true;
+        if (hit is Label && ReferenceEquals(hit.Parent, _header)) return true;
+
+        if (ReferenceEquals(hit, _horizontalViewport) || ReferenceEquals(hit, _rowsViewport) ||
+            ReferenceEquals(hit, _scrollContent) || ReferenceEquals(hit, _viewportFrame) ||
+            ReferenceEquals(hit, _horizontalViewportFrame) || ReferenceEquals(hit, _verticalColumn)) return true;
+
+        if (ReferenceEquals(hit, _headerGutter) || ReferenceEquals(hit, _horizontalBarFrame) ||
+            ReferenceEquals(hit, _horizontalBarGutter)) return true;
+
+        if (ReferenceEquals(hit, _rowsContainer) || ReferenceEquals(hit, _leadingRowsSpacer) ||
+            ReferenceEquals(hit, _betweenRowsSpacer) || ReferenceEquals(hit, _trailingRowsSpacer)) return true;
+
+        return _rowStatesByElement.TryGetValue(hit, out RowState? row) &&
+            ReferenceEquals(row.Element, hit) && ReferenceEquals(hit.Parent, _rowsContainer) && IndexOf(row) >= 0;
     }
 
     internal override object? CaptureOwnedPointerOperationAdmission(Control target, double x, double y,

@@ -212,7 +212,15 @@ public partial class ListView : UiElement
     }
 
     internal override UiElement? ResolvePublicHitOwner(Control hit) =>
-        ListView.TryGetOwnedRow(hit, out ListView owner, out _, out _) && ReferenceEquals(owner, this) ? this : null;
+        hit is ListViewRow row && ReferenceEquals(row.Owner, this) && IsCurrentPrivateRow(row) ? this : null;
+    /// <inheritdoc/>
+    protected internal override bool OwnsPointerWheelPart(UiElement hit)
+    {
+        if (hit is ListViewRow row) return ReferenceEquals(row.Owner, this) && IsCurrentPrivateRow(row);
+        if (!IsCurrentCorePartsTree) return false;
+        return ReferenceEquals(hit, _viewport) || ReferenceEquals(hit, _content) ||
+            ReferenceEquals(hit, _horizontalScrollBar);
+    }
     internal override bool AllowsDescendantScrollBarKeyboardFocus => false;
     internal override bool? EnabledSelectorState => IsEnabledForSelector;
     internal override bool IsEnabledForSelector => base.IsEnabledForSelector && SelectorAncestorsEnabled();
@@ -945,13 +953,8 @@ public partial class ListView : UiElement
         if (key is EditorKey.Left or EditorKey.Right)
         {
             if (shift || control) return false;
-            ListViewRow? pendingFocusRow = null;
-            if (HasCurrentFocusIntent(out ListViewItem? pendingItem, out long generation, out long attachment,
-                out _, out bool structural) && !structural && pendingItem is not null &&
-                IsCurrentFocusSelectionAuthority(generation, attachment))
-                pendingFocusRow = Row(pendingItem);
-
-            Control? navigationTarget = root.RefreshCollectionNavigationTarget(row, pendingFocusRow);
+            Control? navigationTarget = root.RefreshCollectionNavigationTarget(row,
+                CapturePendingKeyboardNavigationTarget(root));
             if (navigationTarget is not ListViewRow navigationRow || !IsCurrentFocusRow(navigationRow, navigationRow.Item))
                 return true;
             if (!root.IsInputListViewOwnerEligible(this)) return true;
@@ -1117,6 +1120,14 @@ public partial class ListView : UiElement
         _logicalFocusedControl = null;
     }
     internal override void ResetLogicalFocusTypeAhead() => ResetTypeAhead();
+    internal override ListViewRow? CapturePendingKeyboardNavigationTarget(ControlCoordinator root)
+    {
+        if (HasCurrentFocusIntent(out ListViewItem? item, out long generation, out long attachment,
+                out _, out bool structural) && !structural && item is not null &&
+            IsCurrentFocusSelectionAuthority(generation, attachment))
+            return Row(item);
+        return null;
+    }
     internal override bool IsTypeAheadFocusCandidate(Control focused, bool rootEligible)
     {
         bool eligible = rootEligible && focused is ListViewRow row &&
@@ -1243,7 +1254,7 @@ public partial class ListView : UiElement
         if (!row.IsDisposed && IsCurrentPrivateRow(row)) { row.SetCells(item.CopyCells()); row.InvalidateCells(); }
         else NotifyChanged(UiChangeKind.Layout);
     }
-    internal void SelectFromInput(ListViewItem item, Action<int>? notificationCheckpoint = null) => SelectFromInput(item, false, false, notificationCheckpoint);
+    internal void SelectFromInput(ListViewItem item) => SelectFromInput(item, false, false);
     internal void SelectAllEligible()
     {
         VerifyOwnerThread();
@@ -1268,26 +1279,26 @@ public partial class ListView : UiElement
         CommitSelection(_selectedItems.Contains(focused, ReferenceEqualityComparer.Instance)
             ? _selectedItems.Where(item => !ReferenceEquals(item, focused)).ToArray() : _selectedItems.Append(focused).ToArray(), false, focused);
     }
-    internal void SelectFromInput(ListViewItem item, bool shift, bool control, Action<int>? notificationCheckpoint = null)
+    internal void SelectFromInput(ListViewItem item, bool shift, bool control)
     {
         if (!Owns(item)) return;
         _focusedItem = item; SetRevealRequest(item);
         if (_selectionMode != ListViewSelectionMode.Extended || (!shift && !control))
-            CommitSelection([item], true, item, item, setAnchor: true, notificationCheckpoint: notificationCheckpoint);
+            CommitSelection([item], true, item, item, setAnchor: true);
         else if (shift)
         {
             ListViewItem anchor = _selectionAnchor is { } saved && Owns(saved) ? saved : _selectedItem ?? item;
             int a = IndexOf(_items, anchor), b = IndexOf(_items, item);
             ListViewItem[] range = _items.Skip(Math.Min(a, b)).Take(Math.Abs(b - a) + 1).ToArray();
             CommitSelection(control ? _selectedItems.Concat(range).Distinct<ListViewItem>(ReferenceEqualityComparer.Instance).ToArray() : range,
-                true, item, anchor, setAnchor: true, notificationCheckpoint: notificationCheckpoint);
+                true, item, anchor, setAnchor: true);
         }
         else CommitSelection(_selectedItems.Contains(item, ReferenceEqualityComparer.Instance) ? _selectedItems.Where(candidate => !ReferenceEquals(candidate, item)).ToArray() : _selectedItems.Append(item).ToArray(),
-            true, item, item, setAnchor: true, notificationCheckpoint: notificationCheckpoint);
+            true, item, item, setAnchor: true);
     }
     private void ValidateCells(ListViewItem item) { if (item.CellCount != _columns.Count) throw new ArgumentException("The item cell count must match the column count.", nameof(item)); }
     private void CommitSelection(IEnumerable<ListViewItem> requested, bool requestFocus, ListViewItem? focusTarget = null,
-        ListViewItem? anchorAfterChange = null, bool setAnchor = false, Action<int>? notificationCheckpoint = null)
+        ListViewItem? anchorAfterChange = null, bool setAnchor = false)
     {
         long beforeProviderRevision = _revision, beforeProviderAttachment = AttachmentVersion, beforeProviderLifecycle = _lifecycleGeneration;
         ListViewSelectionMode beforeProviderMode = _selectionMode; ListViewItem? beforeProviderAnchor = _selectionAnchor;
@@ -1305,7 +1316,7 @@ public partial class ListView : UiElement
         }
         ListViewItem[] next = OrderSelection(supplied, remaining, nameof(requested));
         if (_selectionMode == ListViewSelectionMode.Single && next.Length > 1) throw new ArgumentException("Single selection permits at most one item.", nameof(requested));
-        CommitPreparedSelection(next, focusGuard, requestFocus, focusTarget, anchorAfterChange, setAnchor, notificationCheckpoint);
+        CommitPreparedSelection(next, focusGuard, requestFocus, focusTarget, anchorAfterChange, setAnchor);
     }
 
     private ListViewItem[] OrderSelection(ListViewItem[] items, HashSet<ListViewItem> remaining, string parameterName)
@@ -1320,7 +1331,7 @@ public partial class ListView : UiElement
 
     private void CommitPreparedSelection(ListViewItem[] next, ListViewFocusGuard focusGuard, bool requestFocus,
         ListViewItem? focusTarget = null, ListViewItem? anchorAfterChange = null, bool setAnchor = false,
-        Action<int>? notificationCheckpoint = null, bool preserveAnchorWhenEqual = false)
+        bool preserveAnchorWhenEqual = false)
     {
         ListViewItem[] old = _selectedItems;
         bool changed = !old.SequenceEqual(next, ReferenceEqualityComparer.Instance);
@@ -1334,7 +1345,6 @@ public partial class ListView : UiElement
                 long focusRevision = _revision, focusAttachment = AttachmentVersion, focusLifecycle = _lifecycleGeneration, focusSerial = _selectionCommitSerial;
                 SelectionFocusAuthority focusAuthority = CaptureSelectionFocusAuthority();
                 NotifyChanged(UiChangeKind.Layout);
-                notificationCheckpoint?.Invoke(1);
                 if (requestFocus && !IsDisposed && _revision == focusRevision && AttachmentVersion == focusAttachment && _lifecycleGeneration == focusLifecycle &&
                     _selectionCommitSerial == focusSerial && ReferenceEquals(_selectedItems, old) && IsSelectionFocusAuthorityCurrent(focusAuthority))
                     RequestFocus(focusTarget, FocusIntentKind.Selection, focusGuard, focusAuthority);
@@ -1355,21 +1365,19 @@ public partial class ListView : UiElement
         SelectionFocusAuthority authority = CaptureSelectionFocusAuthority();
         long stagedFocusGeneration = requestFocus && focusTarget is not null && focusGuard.RequiresViewFocus && _focusIntentGeneration == focusGuard.IntentGeneration
             ? StageFocusIntent(focusTarget, kind, focusGuard, retiredRow: null, selectionAuthority: authority) : 0;
-        UpdateTabCandidate(notificationCheckpoint);
+        UpdateTabCandidate();
         bool current = !IsDisposed && AttachmentVersion == attachment && _lifecycleGeneration == lifecycle && _selectionCommitSerial == selectionSerial &&
             _revision == commitRevision && _selectionMode == commitMode && ReferenceEquals(_selectionAnchor, commitAnchor) && ReferenceEquals(_selectedItems, next);
         if (!current)
         {
             if (args is not null) PublishSelectionChanged(handler, args);
-            notificationCheckpoint?.Invoke(0);
             return;
         }
-        NotifyChanged(UiChangeKind.Layout); notificationCheckpoint?.Invoke(1);
+        NotifyChanged(UiChangeKind.Layout);
         current = !IsDisposed && AttachmentVersion == attachment && _lifecycleGeneration == lifecycle && _selectionCommitSerial == selectionSerial &&
             _revision == commitRevision && _selectionMode == commitMode && ReferenceEquals(_selectionAnchor, commitAnchor) && ReferenceEquals(_selectedItems, next);
         if (current && stagedFocusGeneration != 0) DispatchFocusIntent(stagedFocusGeneration);
         if (args is not null) PublishSelectionChanged(handler, args);
-        notificationCheckpoint?.Invoke(0);
     }
     private ListViewItem? NeighborAtOldIndex(int index) => index + 1 < _items.Count ? _items[index + 1] : index > 0 ? _items[index - 1] : null;
     private bool HasViewFocus() => _inputCoordinator is not null && _inputCoordinatorAttachment == AttachmentVersion
@@ -1422,15 +1430,13 @@ public partial class ListView : UiElement
     private void RequestFocus(ListViewItem? item, FocusIntentKind kind, ListViewFocusGuard guard, SelectionFocusAuthority? selectionAuthority = null)
     { long generation = StageFocusIntent(item, kind, guard, retiredRow: null, selectionAuthority); if (generation != 0) DispatchFocusIntent(generation); }
     private void CancelFocusIntent() { _focusIntentPending = false; _focusIntentReady = false; _focusIntentItem = null; _focusIntentGuard = default; _focusIntentRetiredRow = null; _focusIntentRetiredRowAttachment = _focusIntentRetiredRowEligibilityGeneration = 0; _focusIntentSelectionAuthority = null; ++_focusIntentGeneration; }
-    private void UpdateTabCandidate(Action<int>? notificationCheckpoint = null)
+    private void UpdateTabCandidate()
     {
         long tabRevision = _tabCandidateRevision, selectionSerial = _selectionCommitSerial, attachment = AttachmentVersion, lifecycle = _lifecycleGeneration, revision = _revision;
         if (!_emptyRow.IsDisposed && IsCurrentPrivateRow(_emptyRow))
         {
             bool isTabStop = _isTabStop && _items.Count == 0;
-            bool willNotify = _emptyRow.IsTabStop != isTabStop;
             _emptyRow.IsTabStop = isTabStop;
-            notificationCheckpoint?.Invoke(willNotify ? 1 : 0);
         }
         if (!IsCurrentTabPass(tabRevision, selectionSerial, attachment, lifecycle, revision)) return;
         ListViewRow? candidate = null;
@@ -1443,14 +1449,12 @@ public partial class ListView : UiElement
             bool isTabStop = _isTabStop && ReferenceEquals(pair.Value, candidate);
             bool willNotify = pair.Value.IsTabStop != isTabStop;
             pair.Value.IsTabStop = isTabStop;
-            notificationCheckpoint?.Invoke(willNotify ? 1 : 0);
             if (!IsCurrentTabPass(tabRevision, selectionSerial, attachment, lifecycle, revision)) return;
             if (IsDisposed || !IsCurrentCorePartsTree || !_rows.TryGetValue(pair.Key, out current) || !ReferenceEquals(current, pair.Value) ||
                 pair.Value.IsDisposed || !IsCurrentPrivateRow(pair.Value)) return;
             bool selectedChanged = pair.Value.SetSelected(selectedItems?.Contains(pair.Key) ?? ReferenceEquals(pair.Key, _selectedItem));
-            notificationCheckpoint?.Invoke(selectedChanged ? 1 : 0);
             if (!IsCurrentTabPass(tabRevision, selectionSerial, attachment, lifecycle, revision)) return;
-            if (willNotify || selectedChanged || notificationCheckpoint is not null) candidate = null;
+            if (willNotify || selectedChanged) candidate = null;
         }
     }
     private bool IsCurrentTabPass(long tabRevision, long selectionSerial, long attachment, long lifecycle, long revision) => !IsDisposed &&

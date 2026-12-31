@@ -301,13 +301,69 @@ public sealed class TabViewTransferTests
             destinationChanges.Add((change.OldPage, change.NewPage));
 
         Exception? thrown = Assert.Catch(() => scope.Link.MovePage(scope.Source, scope.SourcePage));
-
         Assert.That(thrown, Is.SameAs(failure));
         Assert.That(laterSourceNotifications, Is.Zero);
         Assert.That(destinationChanges, Is.EqualTo(new[]
         {
             ((UiElement?)scope.DestinationPage, (UiElement?)scope.SourcePage)
         }));
+        Assert.That(scope.SourcePage.Parent, Is.SameAs(scope.Destination.PageWrapper(1)));
+    }
+
+    [TestCase(false)]
+    [TestCase(true)]
+    public void Linked_transfer_delivers_destination_change_when_source_removes_inactive_welcome(bool throwAfterRemoval)
+    {
+        using var scope = new LinkedViews();
+        using UiElement welcome = scope.DestinationPage;
+        var failure = new InvalidOperationException("source listener failed after removing Welcome");
+        var destinationChanges = new List<(UiElement? OldPage, UiElement? NewPage)>();
+        scope.Source.SelectionChanged += (_, change) =>
+        {
+            if (!ReferenceEquals(change.OldPage, scope.SourcePage) ||
+                !ReferenceEquals(change.NewPage, scope.SourceOtherPage)) return;
+
+            Assert.That(scope.Destination.RemovePage(welcome), Is.True);
+            if (throwAfterRemoval) throw failure;
+        };
+        scope.Destination.SelectionChanged += (_, change) =>
+            destinationChanges.Add((change.OldPage, change.NewPage));
+
+        Exception? thrown = null;
+        try { scope.Link.MovePage(scope.Source, scope.SourcePage); }
+        catch (Exception error) { thrown = error; }
+
+        Assert.That(thrown, Is.EqualTo(throwAfterRemoval ? failure : null));
+        Assert.That(scope.Destination.PageCount, Is.EqualTo(1));
+        Assert.That(scope.Destination.GetPage(0), Is.SameAs(scope.SourcePage));
+        Assert.That(scope.Destination.SelectedPage, Is.SameAs(scope.SourcePage));
+        Assert.That(destinationChanges, Is.EqualTo(new[]
+        {
+            ((UiElement?)scope.DestinationPage, (UiElement?)scope.SourcePage)
+        }));
+    }
+
+    [Test]
+    public void Linked_transfer_suppresses_pending_destination_change_after_selection_moves_away_and_back()
+    {
+        using var scope = new LinkedViews();
+        var destinationChanges = new List<(UiElement? OldPage, UiElement? NewPage)>();
+        scope.Source.SelectionChanged += (_, _) =>
+        {
+            scope.Destination.SelectedIndex = 0;
+            scope.Destination.SelectedIndex = 1;
+        };
+        scope.Destination.SelectionChanged += (_, change) =>
+            destinationChanges.Add((change.OldPage, change.NewPage));
+
+        scope.Link.MovePage(scope.Source, scope.SourcePage);
+
+        Assert.That(destinationChanges, Is.EqualTo(new[]
+        {
+            ((UiElement?)scope.SourcePage, (UiElement?)scope.DestinationPage),
+            ((UiElement?)scope.DestinationPage, (UiElement?)scope.SourcePage)
+        }));
+        Assert.That(scope.Destination.SelectedPage, Is.SameAs(scope.SourcePage));
         Assert.That(scope.SourcePage.Parent, Is.SameAs(scope.Destination.PageWrapper(1)));
     }
 

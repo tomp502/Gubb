@@ -158,6 +158,45 @@ public sealed class CollectionTypeAheadPageNavigationCoverageTests
     }
 
     [Test]
+    public void ListBoxTypeAheadIgnoresAHiddenTabPageAndWorksAfterReturning()
+    {
+        using var root = new UiRoot();
+        root.SetThemeStyleSheets([]);
+        var list = new ListBox();
+        var amber = new ListItem("Amber");
+        var zulu = new ListItem("Zulu");
+        list.AddItem(amber);
+        list.AddItem(zulu);
+        var listPage = new UiElement();
+        listPage.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        listPage.AddChild(list);
+        var otherPage = new UiElement();
+        otherPage.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        var tabs = new TabView([("List", listPage), ("Other", otherPage)]);
+        tabs.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(220));
+        tabs.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(180));
+        root.AddChild(tabs);
+        using var coordinator = CreateCoordinator(root, 220, 180);
+
+        list.SelectedItem = zulu;
+        coordinator.SetKeyboardFocus(true);
+        Assert.That(coordinator.SetKeyboardTarget(list.Row(zulu)!), Is.True);
+
+        tabs.SelectedIndex = 1;
+        coordinator.Update(new LogicalBounds(0, 0, 220, 180));
+        coordinator.TypeAheadText("A");
+
+        Assert.That(list.SelectedItem, Is.SameAs(zulu));
+
+        tabs.SelectedIndex = 0;
+        coordinator.Update(new LogicalBounds(0, 0, 220, 180));
+        Assert.That(coordinator.SetKeyboardTarget(list.Row(zulu)!), Is.True);
+        coordinator.TypeAheadText("A");
+
+        Assert.That(list.SelectedItem, Is.SameAs(amber));
+    }
+
+    [Test]
     public void ListBoxTypeAheadResetsOnlyWhenSnapshotReplacesEveryItem()
     {
         ListItem amber = new("Amber");
@@ -202,10 +241,92 @@ public sealed class CollectionTypeAheadPageNavigationCoverageTests
 
         ListItem[] replacement = [new("Amber"), new("Alpine"), new("Lima"), new("Zulu")];
         Assert.That(replacementList.ApplyUnboundItemsSnapshot(replacement, () => true, DecorationsFor(replacement), static () => { }), Is.True);
+        Assert.That(replacementList.SelectedItem, Is.Null);
         Assert.That(replacementCoordinator.CaptureKeyboardFocus().Control, Is.SameAs(replacementList.Row(replacement[0])));
         replacementCoordinator.TypeAheadText("L");
 
         Assert.That(replacementList.SelectedItem, Is.SameAs(replacement[2]));
+    }
+
+    [Test]
+    public void ListBoxFocusesAnUnchangedSelectionAfterChangingItsAnchor()
+    {
+        var root = new UiRoot();
+        root.SetThemeStyleSheets([]);
+        var list = new ListBox { SelectionMode = ListBoxSelectionMode.Extended };
+        var anchor = new ListItem("Anchor");
+        var selected = new ListItem("Selected");
+        list.AddItem(anchor);
+        list.AddItem(selected);
+        var outside = new Button("Outside");
+        root.AddChild(list);
+        root.AddChild(outside);
+        using var coordinator = CreateCoordinator(root, 220, 180);
+        list.SelectedItem = selected;
+        coordinator.SetKeyboardFocus(true);
+        Assert.That(coordinator.SetKeyboardTarget(outside), Is.True);
+
+        list.FocusAndSelect(anchor, shift: false, control: true);
+        list.FocusAndSelect(anchor, shift: false, control: true);
+        Assert.That(list.SelectedItem, Is.SameAs(selected));
+        Assert.That(list.SelectionAnchor, Is.SameAs(anchor));
+        Assert.That(coordinator.SetKeyboardTarget(list.Row(anchor)!), Is.True);
+
+        list.FocusAndSelect(selected, shift: false, control: false);
+
+        Assert.That(list.SelectedItem, Is.SameAs(selected));
+        Assert.That(list.SelectionAnchor, Is.SameAs(selected));
+        Assert.That(coordinator.CaptureKeyboardFocus().Control, Is.SameAs(list.Row(selected)));
+    }
+
+    [Test]
+    public void ListBoxTypeAheadUsesTheNewOwnerForTheNextKeyAfterScrollMovesFocus()
+    {
+        var root = new UiRoot();
+        root.SetThemeStyleSheets([]);
+        var firstList = new ListBox();
+        var firstItem = new ListItem("First");
+        firstList.AddItem(firstItem);
+        var secondList = new ListBox();
+        var amber = new ListItem("Amber");
+        var lima = new ListItem("Lima");
+        var zulu = new ListItem("Zulu");
+        foreach (ListItem item in new[] { amber, lima, zulu }) secondList.AddItem(item);
+        var refreshViewport = new ScrollViewport();
+        refreshViewport.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        refreshViewport.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(10));
+        refreshViewport.LocalStyle.Set(LayoutProperties.OverflowY, OverflowMode.Auto);
+        var refreshContent = new UiElement();
+        refreshContent.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        var spacer = new UiElement();
+        spacer.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        spacer.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(200));
+        refreshContent.AddChild(spacer);
+        refreshViewport.AddChild(refreshContent);
+        root.AddChild(firstList);
+        root.AddChild(secondList);
+        root.AddChild(refreshViewport);
+        using var coordinator = CreateCoordinator(root, 220, 180);
+        secondList.SelectedItem = zulu;
+        coordinator.SetKeyboardFocus(true);
+        Assert.That(coordinator.SetKeyboardTarget(firstList.Row(firstItem)!), Is.True);
+        Assert.That(refreshViewport.MaximumScrollOffsetY, Is.GreaterThan(0));
+        Assert.That(refreshViewport.Offset, Is.Zero);
+
+        bool focusRequestAccepted = false;
+        refreshViewport.ScrollChanged += (_, _) =>
+            focusRequestAccepted = coordinator.TryRequestFocus(secondList.Row(zulu)!, static () => true);
+
+        refreshViewport.ScrollTo(12);
+        coordinator.TypeAheadText("a");
+
+        Assert.That(focusRequestAccepted, Is.True);
+        Assert.That(coordinator.CaptureKeyboardFocus().Control, Is.SameAs(secondList.Row(zulu)));
+        Assert.That(secondList.SelectedItem, Is.SameAs(zulu));
+
+        coordinator.TypeAheadText("l");
+
+        Assert.That(secondList.SelectedItem, Is.SameAs(lima));
     }
 
     [Test]

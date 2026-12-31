@@ -111,6 +111,49 @@ public sealed class ChoicePicker : UiElement
     }
 }
 
+/// <summary>A scrollable library view that receives wheel input over its own buttons.</summary>
+public sealed class WheelCompositeView : UiElement
+{
+    private readonly ScrollViewport _viewport = new();
+    private readonly UiElement _scrollContent = new();
+    private readonly Button _firstPart = new("First part");
+    private readonly Button _secondPart = new("Second part");
+    private readonly TextEditor _editor = new() { Text = "Application editor" };
+
+    public WheelCompositeView()
+    {
+        Tag = "section";
+        AddClass("wheel-composite");
+        SetBlock(_scrollContent);
+        SetBlock(_firstPart, 34);
+        SetBlock(_secondPart, 34);
+        SetBlock(_viewport, 48);
+        SetBlock(_editor, 36);
+        _scrollContent.AddChild(_firstPart);
+        _scrollContent.AddChild(_secondPart);
+        _scrollContent.AddChild(_editor);
+        _viewport.AddChild(_scrollContent);
+        AddChild(_viewport);
+    }
+
+    /// <summary>Gets the independent editor contained in the view.</summary>
+    public TextEditor Editor => _editor;
+
+    protected override bool OwnsPointerWheelPart(UiElement hit) =>
+        ReferenceEquals(hit.Parent, _scrollContent) &&
+        (ReferenceEquals(hit, _firstPart) || ReferenceEquals(hit, _secondPart));
+
+    /// <summary>Gets the compiled component registration for this view.</summary>
+    public static CompiledComponentRegistration ComponentRegistration { get; } =
+        new("example.wheel-composite", static () => new WheelCompositeView());
+
+    private static void SetBlock(UiElement element, double? height = null)
+    {
+        element.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        if (height is double pixels) element.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(pixels));
+    }
+}
+
 /// <summary>Registers the derived types for the compiled kinds their base classes already implement.</summary>
 public static class ControlExtensionFactories
 {

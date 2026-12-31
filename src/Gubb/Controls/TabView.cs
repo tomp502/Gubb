@@ -142,9 +142,8 @@ public partial class TabView : UiElement
     internal bool OwnsHeader(Button button) => !IsPageMutationInProgress && _headersByPage?.Contains(button) == true;
     internal override bool TryGetOwnedPartSelectorEnabled(UiElement part, out bool enabled)
     {
-        if ((TryGetOwnedHeaderIndex(part, out TabView headerOwner, out _) && ReferenceEquals(headerOwner, this)) ||
-            (part is Button closeButton && TryGetCloseButtonOwner(closeButton, out TabView closeOwner, out _) &&
-                ReferenceEquals(closeOwner, this)))
+        if (part is Button button && TryGetOwnedHeaderPart(button, out TabView headerOwner, out _, out _) &&
+            ReferenceEquals(headerOwner, this))
         {
             enabled = IsEnabled;
             return true;
@@ -153,9 +152,8 @@ public partial class TabView : UiElement
         return false;
     }
     internal override bool OwnsInputPart(Control part) =>
-        TryGetOwnedHeaderIndex(part, out TabView titleOwner, out _) && ReferenceEquals(titleOwner, this) ||
-        part is Button closeButton && TryGetCloseButtonOwner(closeButton, out TabView closeOwner, out _) &&
-            ReferenceEquals(closeOwner, this) ||
+        part is Button button && TryGetOwnedHeaderPart(button, out TabView headerOwner, out _, out _) &&
+            ReferenceEquals(headerOwner, this) ||
         part is Button stripButton && IsHeaderStripButton(stripButton);
     internal static bool TryGetHeaderGestureOwner(Button button, out TabView owner)
     {
@@ -329,14 +327,22 @@ public partial class TabView : UiElement
             (!button.TryGetEffectiveStyle(StyleProperties.Visibility, out EffectiveStyle<VisibilityMode> visibility) ||
              visibility.Value != VisibilityMode.Hidden);
     }
-    internal static bool TryGetCloseButtonOwner(Button button, out TabView owner, out int index)
+    internal static bool TryGetOwnedHeaderPart(Button button, out TabView owner, out int index, out bool isTitle)
     {
         if (!button.IsDisposed && button.Parent is TabHeaderRow row &&
-            row.TryGetOwnedPart(button, out index, out bool isTitle) && !isTitle)
+            row.TryGetOwnedPart(button, out index, out isTitle))
         {
             owner = row.Owner;
             return true;
         }
+        owner = null!;
+        index = -1;
+        isTitle = false;
+        return false;
+    }
+    internal static bool TryGetCloseButtonOwner(Button button, out TabView owner, out int index)
+    {
+        if (TryGetOwnedHeaderPart(button, out owner, out index, out bool isTitle) && !isTitle) return true;
         owner = null!;
         index = -1;
         return false;
@@ -344,10 +350,8 @@ public partial class TabView : UiElement
     internal override void CollectDisableDependencies(UiElement dependent,
         DisableRevisionDependencyContext context, Action<UiElement> add)
     {
-        if (TryGetOwnedHeaderIndex(dependent, out TabView headerOwner, out _) && ReferenceEquals(headerOwner, this))
-            add(this);
-        else if (context == DisableRevisionDependencyContext.Direct && dependent is Button closeButton &&
-            TryGetCloseButtonOwner(closeButton, out TabView closeOwner, out _) && ReferenceEquals(closeOwner, this))
+        if (dependent is Button button && TryGetOwnedHeaderPart(button, out TabView headerOwner, out _, out bool isTitle) &&
+            ReferenceEquals(headerOwner, this) && (isTitle || context == DisableRevisionDependencyContext.Direct))
             add(this);
     }
     internal static bool TryGetOwnedPageWrapper(UiElement element, out TabView owner)
@@ -421,7 +425,9 @@ public partial class TabView : UiElement
             !TryGetHeaderViewport(viewport, out _) || !TryGetSelectedHeaderParts(out UiElement? page,
                 out Button? header, out Button? closeButton) || page is null || header is null ||
             !ReferenceEquals(CommittedSelectedPage, page) ||
-            focusedControl is Button focusedHeader && (OwnsHeader(focusedHeader) || TryGetClosePageIndex(focusedHeader, out _)) ||
+            focusedControl is Button focusedHeader &&
+                TryGetOwnedHeaderPart(focusedHeader, out TabView focusedOwner, out _, out _) &&
+                ReferenceEquals(focusedOwner, this) ||
             !previous.TryGetScrollState(viewport, out var before) || before.ModeX != OverflowMode.Auto ||
             before.Width <= 0 ||
             ((before.ExtentX > before.Width + 0.001 || before.OffsetX != 0) &&
@@ -510,8 +516,7 @@ public partial class TabView : UiElement
     internal override UiElement? ResolvePublicHitOwner(Control hit)
     {
         if (hit is not Button button) return null;
-        if ((TryGetOwnedHeaderIndex(button, out TabView headerOwner, out _) && ReferenceEquals(headerOwner, this)) ||
-            (TryGetCloseButtonOwner(button, out TabView closeOwner, out _) && ReferenceEquals(closeOwner, this)) ||
+        if ((TryGetOwnedHeaderPart(button, out TabView headerOwner, out _, out _) && ReferenceEquals(headerOwner, this)) ||
             OwnsHeaderStripButton(button)) return this;
         return null;
     }
@@ -570,6 +575,14 @@ public partial class TabView : UiElement
     {
         if (ReferenceEquals(element, this)) contribution.DiscoverLayoutProperties();
         bool contributed = false;
+        Button? button = element as Button;
+        int headerIndex = -1;
+        bool isTitle = false;
+        bool ownsHeaderPart = button is not null &&
+            TryGetOwnedHeaderPart(button, out TabView headerOwner, out headerIndex, out isTitle) &&
+            ReferenceEquals(headerOwner, this);
+        bool ownsOverflowButton = button is not null &&
+            TryGetOwnedOverflowButton(button, out TabView overflowOwner) && ReferenceEquals(overflowOwner, this);
         if (ReferenceEquals(element, _headerStrip) || ReferenceEquals(element, _headerViewport))
         {
             contribution.DiscoverLayoutProperties();
@@ -587,7 +600,7 @@ public partial class TabView : UiElement
             contribution.Add(FrameworkStyleDefaults.TabZeroBorderBottom);
             contributed = true;
         }
-        if (element is Button button && TryGetCloseButtonOwner(button, out TabView artworkCloseOwner, out _) && ReferenceEquals(artworkCloseOwner, this))
+        if (ownsHeaderPart && !isTitle)
         {
             contribution.Discover(StyleProperties.ButtonArtworkImage);
             contribution.Add(FrameworkStyleDefaults.TabCloseButtonArtwork);
@@ -595,11 +608,11 @@ public partial class TabView : UiElement
             contribution.Add(FrameworkStyleDefaults.TabArtworkSlotHeight);
             contributed = true;
         }
-        else if (element is Button overflow && TryGetOwnedOverflowButton(overflow, out TabView artworkOverflowOwner) && ReferenceEquals(artworkOverflowOwner, this))
+        else if (ownsOverflowButton)
         {
             contribution.Discover(StyleProperties.ButtonArtworkImage);
-            contribution.Add(overflow == _previousHeader ? FrameworkStyleDefaults.TabPreviousButtonArtwork :
-                overflow == _nextHeader ? FrameworkStyleDefaults.TabNextButtonArtwork : FrameworkStyleDefaults.TabNewButtonArtwork);
+            contribution.Add(button == _previousHeader ? FrameworkStyleDefaults.TabPreviousButtonArtwork :
+                button == _nextHeader ? FrameworkStyleDefaults.TabNextButtonArtwork : FrameworkStyleDefaults.TabNewButtonArtwork);
             contribution.Add(FrameworkStyleDefaults.TabArtworkSlotWidth);
             contribution.Add(FrameworkStyleDefaults.TabArtworkSlotHeight);
             contribution.Add(FrameworkStyleDefaults.TabOverflowMarginLeft);
@@ -627,7 +640,8 @@ public partial class TabView : UiElement
             contribution.Add(FrameworkStyleDefaults.TabChromeBorderRadius);
             contributed = true;
         }
-        if (TryGetFrameworkStateDefaults(element, out FrameworkStateDefaults defaults))
+        if (TryGetFrameworkStateDefaults(element, ownsHeaderPart, headerIndex, isTitle, ownsOverflowButton,
+                out FrameworkStateDefaults defaults))
         {
             contribution.AddState(defaults);
             contributed = true;
@@ -675,17 +689,14 @@ public partial class TabView : UiElement
             contributed = true;
         }
 
-        if (element is Button overflowButton && TryGetOwnedOverflowButton(overflowButton, out TabView overflowOwner) &&
-            ReferenceEquals(overflowOwner, this))
+        if (ownsOverflowButton)
         {
             contribution.DiscoverLayoutProperties();
             contribution.Add(FrameworkStyleDefaults.TabOverflowButtonFlexShrink);
             contribution.Add(FrameworkStyleDefaults.TabOverflowButtonBoxSizing);
             contributed = true;
         }
-        else if (element is Button &&
-            (TryGetOwnedHeaderIndex(element, out TabView headerOwner, out _) && ReferenceEquals(headerOwner, this) ||
-             element is Button closeButton && TryGetCloseButtonOwner(closeButton, out TabView closeOwner, out _) && ReferenceEquals(closeOwner, this)))
+        else if (ownsHeaderPart)
         {
             contribution.DiscoverLayoutProperties();
             contribution.Discover(StyleProperties.BorderRadius);
@@ -697,26 +708,30 @@ public partial class TabView : UiElement
         return contributed;
     }
 
-    internal bool TryGetFrameworkStateDefaults(UiElement element, out FrameworkStateDefaults defaults)
+    internal bool TryGetFrameworkStateDefaults(UiElement element, bool ownsHeaderPart, int headerIndex,
+        bool isTitle, bool ownsOverflowButton, out FrameworkStateDefaults defaults)
     {
         if (TryGetOwnedPageWrapper(element, out TabView wrapperOwner) && ReferenceEquals(wrapperOwner, this))
             defaults = new FrameworkStateDefaults(FrameworkStyleDefaults.TabPageWrapperFlexGrow,
                 FrameworkStyleDefaults.TabPageWrapperFlexBasis, FrameworkStyleDefaults.TabPageWrapperMinHeight);
-        else if (element is Button && TryGetOwnedHeaderIndex(element, out TabView tabs, out int index) && ReferenceEquals(tabs, this))
+        else if (ownsHeaderPart && element is Button button)
         {
-            bool selected = tabs.SelectedIndex == index;
-            bool enabled = tabs.IsEnabled && element.IsEnabled;
-            defaults = new FrameworkStateDefaults(
-                !enabled ? FrameworkStyleDefaults.TreeDisabledForeground : selected
-                    ? FrameworkStyleDefaults.TabSelectedForeground : FrameworkStyleDefaults.TabHeaderForeground,
-                !enabled ? FrameworkStyleDefaults.TreeDisabledBackground : selected
-                    ? FrameworkStyleDefaults.TabSelectedBackground : FrameworkStyleDefaults.TabHeaderBackground);
+            if (isTitle)
+            {
+                bool selected = _selectedIndex == headerIndex;
+                bool enabled = IsEnabled && button.IsEnabled;
+                defaults = new FrameworkStateDefaults(
+                    !enabled ? FrameworkStyleDefaults.TreeDisabledForeground : selected
+                        ? FrameworkStyleDefaults.TabSelectedForeground : FrameworkStyleDefaults.TabHeaderForeground,
+                    !enabled ? FrameworkStyleDefaults.TreeDisabledBackground : selected
+                        ? FrameworkStyleDefaults.TabSelectedBackground : FrameworkStyleDefaults.TabHeaderBackground);
+            }
+            else
+                defaults = new FrameworkStateDefaults(
+                    button.IsPressed ? FrameworkStyleDefaults.ButtonPressedBackground : FrameworkStyleDefaults.ButtonNormalBackground,
+                    FrameworkStyleDefaults.TabCloseButtonWidth, FrameworkStyleDefaults.TabCloseButtonHeight);
         }
-        else if (element is Button closeButton && TryGetCloseButtonOwner(closeButton, out TabView closeOwner, out _) && ReferenceEquals(closeOwner, this))
-            defaults = new FrameworkStateDefaults(
-                closeButton.IsPressed ? FrameworkStyleDefaults.ButtonPressedBackground : FrameworkStyleDefaults.ButtonNormalBackground,
-                FrameworkStyleDefaults.TabCloseButtonWidth, FrameworkStyleDefaults.TabCloseButtonHeight);
-        else if (element is Button overflowButton && TryGetOwnedOverflowButton(overflowButton, out TabView overflowOwner) && ReferenceEquals(overflowOwner, this))
+        else if (ownsOverflowButton)
             defaults = new FrameworkStateDefaults(FrameworkStyleDefaults.TabOverflowButtonWidth,
                 FrameworkStyleDefaults.TabOverflowButtonBasis);
         else if (!element.IsDisposed && element.HasClass("gubb-tab-transfer-cue") &&
@@ -739,6 +754,7 @@ public partial class TabView : UiElement
     private UiElement? _committedSelectedPage;
     private long _selectionRevision;
     private long _structureRevision;
+    private TabViewSelectionChangedEventArgs? _pendingLinkedTransferChange;
     private LoadingPhase _loadingPhase;
     private string[]? _stagedTitles;
     private double? _stagedSelectedIndex;
@@ -957,16 +973,12 @@ public partial class TabView : UiElement
         if (ReferenceEquals(first, second)) throw new ArgumentException("A TabView cannot be linked to itself.", nameof(second));
         if (first._dockLink is not null || second._dockLink is not null)
             throw new InvalidOperationException("A TabView can belong to only one live dock link.");
-        if (first.IsDisposed || second.IsDisposed || first.IsDetaching || second.IsDetaching ||
-            first.IsInDisposeDrain || second.IsInDisposeDrain || first.HasDetachingNodeInSubtree() || second.HasDetachingNodeInSubtree())
-            throw new InvalidOperationException("A dock link requires TabViews that are not being retired.");
         if (!ReferenceEquals(first._selectionCoordinator, coordinator) || !ReferenceEquals(second._selectionCoordinator, coordinator) ||
             !ReferenceEquals(first._selectionRoot, root) || !ReferenceEquals(second._selectionRoot, root) ||
-            first.OwnerThreadId != Environment.CurrentManagedThreadId || second.OwnerThreadId != Environment.CurrentManagedThreadId ||
-            !UiNode.ShareAttachedInstanceScope(first, second))
+            first.OwnerThreadId != Environment.CurrentManagedThreadId || second.OwnerThreadId != Environment.CurrentManagedThreadId)
             throw new InvalidOperationException("A dock link requires attached TabViews in the same ordinary window and instance scope.");
         if (!coordinator.AreTabViewDockEndpointsEligible(first, second))
-            throw new InvalidOperationException("A dock link requires enabled TabViews outside disabled ancestor branches.");
+            throw new InvalidOperationException("A dock link requires attached, enabled TabViews in the same ordinary window and instance scope.");
         var link = new TabViewDockLink(first, second, coordinator, Environment.CurrentManagedThreadId);
         first._dockLink = second._dockLink = link;
         first._linkedTransferPeer = second;
@@ -990,24 +1002,18 @@ public partial class TabView : UiElement
         index = -1;
         if (ReferenceEquals(this, destination)) return false;
         if (_loadingPhase != LoadingPhase.Ready || destination._loadingPhase != LoadingPhase.Ready) return false;
-        if (IsDisposed || IsDetaching || IsInDisposeDrain) return false;
-        if (HasDetachingNodeInSubtree() || HasBeforeDisposeCallbacksRunningInSubtree()) return false;
-        if (destination.IsDisposed || destination.IsDetaching || destination.IsInDisposeDrain) return false;
-        if (destination.HasDetachingNodeInSubtree() || destination.HasBeforeDisposeCallbacksRunningInSubtree()) return false;
         if (!IsLinkedPage(page, out index)) return false;
         if (_pageMutation || destination._pageMutation) return false;
 
         UiElement wrapper = _wrappers![index];
         Button header = _headersByPage![index];
         Button closeButton = _closeButtonsByPage![index];
+        if (!ReferenceEquals(wrapper.Parent, this) || wrapper.InternalChildren.Count != 1 ||
+            !ReferenceEquals(wrapper.InternalChildren[0], page) || !ReferenceEquals(page.Parent, wrapper)) return false;
+        if (HasBeforeDisposeCallbacksRunningInSubtree() || destination.HasBeforeDisposeCallbacksRunningInSubtree()) return false;
         if (wrapper.IsDisposed || wrapper.IsDetaching || wrapper.IsInDisposeDrain) return false;
-        if (wrapper.HasBeforeDisposeCallbacksRunningInSubtree()) return false;
         if (header.IsDisposed || header.IsInDisposeDrain || closeButton.IsDisposed || closeButton.IsInDisposeDrain) return false;
-        if (page.IsDisposed || page.IsInDisposeDrain || page.HasBeforeDisposeCallbacksRunningInSubtree()) return false;
-        if (!ReferenceEquals(wrapper.Parent, this) || wrapper.InternalChildren.Count != 1) return false;
-        if (!ReferenceEquals(wrapper.InternalChildren[0], page) || !ReferenceEquals(page.Parent, wrapper)) return false;
-        if (!UiNode.ShareAttachedInstanceScope(this, destination)) return false;
-
+        if (page.IsDisposed || page.IsInDisposeDrain) return false;
         for (UiNode? current = destination; current is not null; current = current.Parent)
             if (ReferenceEquals(current, wrapper)) return false;
         return true;
@@ -1210,8 +1216,7 @@ public partial class TabView : UiElement
                 occupiedCorners == (GradientPainter.RoundedCorners.TopLeft | GradientPainter.RoundedCorners.TopRight))
                 break;
             if (part is not Button button ||
-                !TryGetOwnedHeaderIndex(button, out TabView headerOwner, out _) &&
-                !TryGetCloseButtonOwner(button, out headerOwner, out _) ||
+                !TryGetOwnedHeaderPart(button, out TabView headerOwner, out _, out _) ||
                 !ReferenceEquals(headerOwner, this) ||
                 !TryGetPartSpan(part, out double left, out double right)) continue;
             if (left <= pageBounds.X) occupiedCorners |= GradientPainter.RoundedCorners.TopLeft;
@@ -1295,11 +1300,10 @@ public partial class TabView : UiElement
     {
         gesture = null;
         if (IsDisposed || header.IsDisposed || _loadingPhase != LoadingPhase.Ready) return false;
-        if (TryGetOwnedHeaderIndex(header, out TabView titleOwner, out _) && ReferenceEquals(titleOwner, this))
-            gesture = new(this, header, AttachmentVersion, header.AttachmentVersion, _structureRevision, _closeVisibilityGeneration, false,
-                pressX, pressY);
-        else if (TryGetCloseButtonOwner(header, out TabView closeOwner, out _) && ReferenceEquals(closeOwner, this))
-            gesture = new(this, header, AttachmentVersion, header.AttachmentVersion, _structureRevision, _closeVisibilityGeneration, true,
+        if (TryGetOwnedHeaderPart(header, out TabView headerOwner, out _, out bool isTitle) &&
+            ReferenceEquals(headerOwner, this))
+            gesture = new(this, header, AttachmentVersion, header.AttachmentVersion, _structureRevision,
+                _closeVisibilityGeneration, !isTitle,
                 pressX, pressY);
         return gesture is not null;
     }
@@ -2970,10 +2974,8 @@ public partial class TabView : UiElement
     }
     internal static bool TryGetOwnedHeaderIndex(UiElement element, out TabView owner, out int index)
     {
-        if (element is Button { IsDisposed: false } header && header.Parent is TabHeaderRow row &&
-            row.TryGetOwnedPart(header, out index, out bool isTitle) && isTitle)
+        if (element is Button header && TryGetOwnedHeaderPart(header, out owner, out index, out bool isTitle) && isTitle)
         {
-            owner = row.Owner;
             return true;
         }
         owner = null!;
@@ -3189,6 +3191,8 @@ public partial class TabView : UiElement
         int destinationSelected = destinationPages.Length - 1;
         UiElement? nextSourcePage = sourceSelected < 0 ? null : sourcePages[sourceSelected];
         UiElement? nextDestinationPage = page;
+        TabViewSelectionChangedEventArgs? destinationChange = ReferenceEquals(oldDestinationPage, nextDestinationPage)
+            ? null : new(oldDestinationPage, nextDestinationPage);
         UiNode[] sourceTabChildren = InternalChildren.Where(node => !ReferenceEquals(node, wrapper)).ToArray();
         UiNode[] sourceHeaderChildren = _headers!.InternalChildren.Where(node => !ReferenceEquals(node, header) && !ReferenceEquals(node, closeButton)).ToArray();
         UiNode[] destinationTabChildren = [.. destination.InternalChildren, wrapper];
@@ -3234,6 +3238,7 @@ public partial class TabView : UiElement
                     destination._selectedIndex = destinationSelected; destination._committedSelectedPage = nextDestinationPage;
                     destination._selectionRevision = destinationSelectionRevision; destination._structureRevision = destinationStructureRevision;
                     destination._selectionRequestIdentity = destinationRequestIdentity; destination._pendingHeaderReveal = null;
+                    destination._pendingLinkedTransferChange = destinationChange;
 
                     _pageMutation = false;
                     destination._pageMutation = false;
@@ -3254,12 +3259,51 @@ public partial class TabView : UiElement
         catch (Exception error) { (errors ??= []).Add(error); }
         finally { _pageMutation = false; destination._pageMutation = false; }
 
-        RaiseStampedSelectionChanged(oldSourcePage, nextSourcePage, sourceSelectionRevision, sourceStructureRevision,
-            sourceAttachment, ref errors);
-        destination.RaiseStampedSelectionChanged(oldDestinationPage, nextDestinationPage,
-            destinationSelectionRevision, destinationStructureRevision, destinationAttachment, ref errors);
+        try
+        {
+            RaiseStampedSelectionChanged(oldSourcePage, nextSourcePage, sourceSelectionRevision, sourceStructureRevision,
+                sourceAttachment, ref errors);
+            if (destinationChange is not null)
+                destination.RaisePendingLinkedTransferChange(destinationChange, destinationAttachment, ref errors);
+        }
+        finally
+        {
+            if (ReferenceEquals(destination._pendingLinkedTransferChange, destinationChange))
+                destination._pendingLinkedTransferChange = null;
+        }
 
         ThrowCollected(errors, "Tab page transfer completed with callback errors.");
+    }
+
+    private void RaisePendingLinkedTransferChange(TabViewSelectionChangedEventArgs change, long attachmentVersion,
+        ref List<Exception>? errors)
+    {
+        if (!ReferenceEquals(_pendingLinkedTransferChange, change)) return;
+
+        _pendingLinkedTransferChange = null;
+        RaiseCommittedSelectionChange(change, attachmentVersion, ref errors);
+    }
+
+    private void RaiseCommittedSelectionChange(TabViewSelectionChangedEventArgs change, long attachmentVersion,
+        ref List<Exception>? errors)
+    {
+        RetireSupersededLinkedTransferChange();
+        if (ReferenceEquals(change.OldPage, change.NewPage) || IsDisposed || AttachmentVersion != attachmentVersion ||
+            !ReferenceEquals(_committedSelectedPage, change.NewPage) || !ReferenceEquals(SelectedPage, change.NewPage)) return;
+
+        try
+        {
+            VerifyOwnerThread();
+            OnSelectionChanged(change);
+        }
+        catch (Exception error) { (errors ??= []).Add(error); }
+    }
+
+    private void RetireSupersededLinkedTransferChange()
+    {
+        if (_pendingLinkedTransferChange is { } pending &&
+            !ReferenceEquals(_committedSelectedPage, pending.NewPage))
+            _pendingLinkedTransferChange = null;
     }
 
     private void RaiseStampedSelectionChanged(UiElement? oldPage, UiElement? newPage, long selectionRevision,
@@ -3267,15 +3311,8 @@ public partial class TabView : UiElement
     {
         if (IsDisposed || AttachmentVersion != attachmentVersion) return;
         if (_selectionRevision != selectionRevision || _structureRevision != structureRevision) return;
-        if (!ReferenceEquals(_committedSelectedPage, newPage)) return;
-        if (!ReferenceEquals(SelectedPage, newPage)) return;
-
-        try
-        {
-            VerifyOwnerThread();
-            RaiseSelectionChanged(oldPage, newPage);
-        }
-        catch (Exception error) { (errors ??= []).Add(error); }
+        RaiseCommittedSelectionChange(new TabViewSelectionChangedEventArgs(oldPage, newPage), attachmentVersion,
+            ref errors);
     }
 
     /// <summary>Removes a page from the tab view and detaches it without disposing it.</summary>
@@ -3705,7 +3742,7 @@ public partial class TabView : UiElement
         button.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.None);
         button.OwnerClick += (_, _) =>
         {
-            if (TryGetCloseButtonOwner(button, out TabView owner, out _)) owner.RequestPageClose(button);
+            if (TryGetCloseButtonOwner(button, out TabView owner, out int index)) owner.RequestPageClose(index);
         };
         return button;
     }
@@ -3762,17 +3799,31 @@ public partial class TabView : UiElement
         {
             index = -1;
             isTitle = false;
-            if (button.IsDisposed || owner.IsDisposed || owner._loadingPhase != LoadingPhase.Ready) return false;
+            if (button.IsDisposed || owner.IsDisposed || owner._loadingPhase != LoadingPhase.Ready || owner._pageMutation) return false;
             if (!ReferenceEquals(owner._headers, this) || !ReferenceEquals(button.Parent, this)) return false;
             if (owner._headerViewport is not { } viewport || !owner.TryGetHeaderViewport(viewport, out _)) return false;
 
-            if (owner.TryGetHeaderIndex(button, out index))
+            Button[] buttons;
+            if (button is TabCloseButton)
             {
+                if (!owner._showCloseButtons || owner._closeButtonsByPage is not { } closeButtons) return false;
+                buttons = closeButtons;
+            }
+            else
+            {
+                if (owner._headersByPage is not { } headers) return false;
+                buttons = headers;
                 isTitle = true;
-                return true;
             }
 
-            return owner.TryGetClosePageIndex(button, out index);
+            for (int candidateIndex = 0; candidateIndex < buttons.Length; candidateIndex++)
+            {
+                if (!ReferenceEquals(buttons[candidateIndex], button)) continue;
+                index = candidateIndex;
+                return true;
+            }
+            isTitle = false;
+            return false;
         }
 
         internal override CapturedBoxDecoration AdjustChildBoxDecoration(UiElement child,
@@ -3782,14 +3833,11 @@ public partial class TabView : UiElement
                 !ReferenceEquals(owner._headers, this) ||
                 !ReferenceEquals(child.Parent, this)) return decoration;
 
-            if (child is Button header && owner.TryGetHeaderIndex(header, out int headerIndex))
+            if (child is Button button && TryGetOwnedPart(button, out int index, out bool isTitle))
             {
-                return owner.AdjustHeaderChrome(header, headerIndex, decoration);
-            }
-
-            if (child is Button closeButton && owner.TryGetClosePageIndex(closeButton, out int closeIndex))
-            {
-                return owner.AdjustCloseButtonChrome(closeButton, closeIndex, decoration);
+                return isTitle
+                    ? owner.AdjustHeaderChrome(button, index, decoration)
+                    : owner.AdjustCloseButtonChrome(button, index, decoration);
             }
 
             return decoration;
@@ -3805,8 +3853,7 @@ public partial class TabView : UiElement
             if (!ReferenceEquals(child.Parent, this) || child is not Button button) return outline;
             if (!owner._showCloseButtons) return outline;
 
-            bool isTitle = owner.TryGetHeaderIndex(button, out int index);
-            if (!isTitle && !owner.TryGetClosePageIndex(button, out index)) return outline;
+            if (!TryGetOwnedPart(button, out int index, out bool isTitle)) return outline;
             if (owner._headersByPage is not { } headers || owner._closeButtonsByPage is not { } closes) return outline;
             if ((uint)index >= (uint)headers.Length || (uint)index >= (uint)closes.Length) return outline;
 
@@ -3856,10 +3903,10 @@ public partial class TabView : UiElement
         ReferenceEquals(button.Parent, strip) && ReferenceEquals(strip.Parent, this) &&
         _headerViewport is { IsDisposed: false } viewport && ReferenceEquals(viewport.Parent, strip);
 
-    private void RequestPageClose(Button button)
+    private void RequestPageClose(int index)
     {
-        if (!TryGetClosePageIndex(button, out int index) || (uint)index >= (uint)_pages!.Length) return;
-        UiElement page = _pages[index];
+        if (IsDisposed || _pageMutation || _pages is not { } pages || (uint)index >= (uint)pages.Length) return;
+        UiElement page = pages[index];
         var args = new TabPageCloseRequestedEventArgs(page, index);
         OnPageCloseRequested(args);
     }
@@ -3960,7 +4007,9 @@ public partial class TabView : UiElement
     private void RaiseSelectionChanged(UiElement? oldPage, UiElement? newPage)
     {
         if (ReferenceEquals(oldPage, newPage) || IsDisposed) return;
-        OnSelectionChanged(new TabViewSelectionChangedEventArgs(oldPage, newPage));
+        var change = new TabViewSelectionChangedEventArgs(oldPage, newPage);
+        RetireSupersededLinkedTransferChange();
+        OnSelectionChanged(change);
     }
 
     internal override void OnEnabledChanged(bool previous, bool current)

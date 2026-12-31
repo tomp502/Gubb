@@ -40,6 +40,146 @@ public sealed class GridToolbarKeyboardCoverageTests
     }
 
     [Test]
+    public void DataGrid_owns_wheel_over_current_private_parts_and_keeps_bar_default()
+    {
+        var rows = Enumerable.Range(0, 20).Select(index => $"row-{index}").ToArray();
+        var (root, grid, coordinator) = CreateGrid(["First", "Second"], rows);
+        using (coordinator)
+        {
+            var viewport = new LogicalBounds(0, 0, 260, 160);
+            grid.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(190));
+            grid.SetAllocatedHeight(120);
+            coordinator.Update(viewport);
+
+            Assert.That(grid.TryGetTestingHeader(0, out Label? header), Is.True);
+            Assert.That(grid.TryGetTestingCell(0, 0, out Control? cell, out _), Is.True);
+            Assert.That(grid.TryGetTestingRowElement(0, out UiElement? rowSurface, out _), Is.True);
+            Assert.That(header, Is.Not.Null);
+            Assert.That(cell, Is.Not.Null);
+            Assert.That(rowSurface, Is.Not.Null);
+            Assert.That(grid.OwnsPointerWheelPart(header!), Is.True);
+            Assert.That(grid.OwnsPointerWheelPart(cell!), Is.True);
+            Assert.That(grid.OwnsPointerWheelPart(rowSurface!), Is.True);
+            Assert.That(grid.OwnsPointerWheelPart(grid.TestingRowsViewport), Is.True);
+
+            ScrollBar verticalBar = UiNode.EnumerateAllElements(grid).OfType<ScrollBar>()
+                .Single(bar => bar.Orientation == ScrollBarOrientation.Vertical);
+            Assert.That(grid.OwnsPointerWheelPart(verticalBar), Is.True);
+            int gridOffers = 0;
+            int barOffers = 0;
+            UiPointerWheelEventArgs? lastOffer = null;
+            bool handleOffer = true;
+            grid.PointerWheel += (_, args) =>
+            {
+                gridOffers++;
+                lastOffer = args;
+                args.Handled = handleOffer;
+            };
+            verticalBar.PointerWheel += (_, _) => barOffers++;
+
+            Assert.That(coordinator.TryGetDisplayPlacement(header!, out LogicalBounds headerBounds, out _), Is.True);
+            double headerX = headerBounds.X + headerBounds.Width / 2;
+            double headerY = headerBounds.Y + headerBounds.Height / 2;
+            Assert.That(root.TryGetLayoutBounds(grid, out LayoutBox gridBox), Is.True);
+            LogicalBounds gridContent = gridBox.ContentBox;
+            coordinator.PointerWheelDistance(headerX, headerY, 0, 12, control: true);
+
+            Assert.That(gridOffers, Is.EqualTo(1));
+            Assert.That(lastOffer, Is.Not.Null);
+            UiPointerWheelEventArgs offer = lastOffer!;
+            Assert.That(offer.X, Is.EqualTo(headerX - gridContent.X).Within(0.01));
+            Assert.That(offer.Y, Is.EqualTo(headerY - gridContent.Y).Within(0.01));
+
+            Assert.That(coordinator.TryGetDisplayPlacement(verticalBar, out LogicalBounds barBounds, out _), Is.True);
+            double barX = barBounds.X + barBounds.Width / 2;
+            double barY = barBounds.Y + barBounds.Height / 2;
+            double initialOffset = grid.TestingVerticalOffset;
+            coordinator.PointerWheelDistance(barX, barY, 0, 12, control: true);
+            coordinator.Update(viewport);
+
+            Assert.That(gridOffers, Is.EqualTo(2));
+            Assert.That(barOffers, Is.Zero, "The grid gets the single public event over its private scrollbar.");
+            Assert.That(grid.TestingVerticalOffset, Is.EqualTo(initialOffset),
+                "A handled grid offer stops the scrollbar's default action.");
+
+            handleOffer = false;
+            coordinator.PointerWheelDistance(barX, barY, 0, 12, control: true);
+            coordinator.Update(viewport);
+            Assert.That(gridOffers, Is.EqualTo(3));
+            Assert.That(barOffers, Is.Zero);
+            Assert.That(grid.TestingVerticalOffset, Is.EqualTo(initialOffset + 12),
+                "An unhandled offer keeps the original scrollbar action.");
+
+            Assert.That(grid.SelectCell(0, 1, beginEdit: true), Is.True);
+            Control editor = grid.GetFocusCellTarget(0, 1)!;
+            Assert.That(grid.OwnsPointerWheelPart(editor), Is.True);
+            grid.CancelEdit();
+            Assert.That(grid.OwnsPointerWheelPart(editor), Is.False,
+                "A replaced editor is no longer a current private part.");
+
+            var independent = new UiElement();
+            root.AddChild(independent);
+            Assert.That(grid.OwnsPointerWheelPart(independent), Is.False);
+
+            var headerChild = new UiElement();
+            header!.AddChild(headerChild);
+            Assert.That(grid.OwnsPointerWheelPart(headerChild), Is.False,
+                "An application child of the generated label remains independently owned.");
+        }
+    }
+
+    [Test]
+    public void DataGrid_owns_closed_choice_wheel_before_an_outside_composite_and_rechecks_replacement()
+    {
+        var root = new UiRoot();
+        var grid = new DataGrid([DataGridColumn.FixedChoice("Status", 160, ["New", "Sent"])], [["New"]]);
+        var outside = new OutsideWheelOwner();
+        outside.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        outside.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(220));
+        outside.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(140));
+        grid.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(200));
+        grid.SetAllocatedHeight(120);
+        outside.AddChild(grid);
+        root.AddChild(outside);
+        using var coordinator = new ControlCoordinator(root, static () => { },
+            prepareText: MeasureText, measureText: MeasureMetrics);
+        coordinator.Update(new LogicalBounds(0, 0, 220, 140));
+
+        Assert.That(grid.SelectCell(0, 0, beginEdit: true), Is.True);
+        var choice = (DropDownList)grid.GetFocusCellTarget(0, 0)!;
+        Assert.That(choice.HasOpenInteraction, Is.False, "The choice remains closed during wheel dispatch.");
+        outside.ClaimedPart = choice;
+
+        int gridOffers = 0;
+        int outsideOffers = 0;
+        bool cancelEdit = false;
+        grid.PointerWheel += (_, args) =>
+        {
+            gridOffers++;
+            if (cancelEdit) grid.CancelEdit();
+            else args.Handled = true;
+        };
+        outside.PointerWheel += (_, _) => outsideOffers++;
+        coordinator.Update(new LogicalBounds(0, 0, 220, 140));
+
+        Assert.That(coordinator.TryGetDisplayPlacement(choice, out LogicalBounds choiceBounds, out _), Is.True);
+        double x = choiceBounds.X + choiceBounds.Width / 2;
+        double y = choiceBounds.Y + choiceBounds.Height / 2;
+        coordinator.PointerWheelDistance(x, y, 0, 12, control: true);
+        Assert.That(gridOffers, Is.EqualTo(1), "The nearest grid owns the generated closed-choice editor hit.");
+        Assert.That(outsideOffers, Is.Zero, "The outer composite also claims the hit but is farther away.");
+        Assert.That(choice.HasOpenInteraction, Is.False);
+
+        cancelEdit = true;
+        coordinator.PointerWheelDistance(x, y, 0, 12, control: true);
+        Assert.That(gridOffers, Is.EqualTo(2));
+        Assert.That(outsideOffers, Is.Zero);
+        Assert.That(grid.HasPendingEdit, Is.False, "The unhandled callback retires the original editor.");
+        Assert.That(choice.IsDisposed, Is.True);
+        Assert.That(grid.GetCellText(0, 0), Is.EqualTo("New"));
+    }
+
+    [Test]
     public void DataGrid_boolean_and_fixed_choice_columns_edit_one_validated_string_draft()
     {
         string[] choices = ["New", "Sent"];
@@ -4107,6 +4247,13 @@ public sealed class GridToolbarKeyboardCoverageTests
             values.Select(value => (IReadOnlyList<string>)headers.Select((_, column) => headers.Length == 1 ? value : value + "-" + column).ToArray()));
         root.AddChild(grid);
         return (root, grid, new ControlCoordinator(root, static () => { }, prepareText: MeasureText, measureText: MeasureMetrics));
+    }
+
+    private sealed class OutsideWheelOwner : UiElement
+    {
+        internal UiElement? ClaimedPart { get; set; }
+
+        protected internal override bool OwnsPointerWheelPart(UiElement hit) => ReferenceEquals(hit, ClaimedPart);
     }
 
     private static (UiRoot Root, ToolBar Toolbar, Button[] Buttons, ControlCoordinator Coordinator) CreateToolbar(params string[] captions)

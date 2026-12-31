@@ -1310,7 +1310,6 @@ internal sealed class ControlCoordinator : IDisposable
     internal long KeyboardFocusRevision { get { VerifyOwnerThread(); return _keyboardFocusRevision; } }
     internal long InputRevision { get { VerifyOwnerThread(); return _inputRevision; } }
     internal long InputModelRevision => _modelRevision;
-    internal long InputTreeChangeRevision => _inputTreeChangeRevision;
     internal bool HasKeyboardFocus => _keyboardFocused;
     internal void InvalidatePendingEditorClipboardRead()
     {
@@ -2216,18 +2215,18 @@ internal sealed class ControlCoordinator : IDisposable
             VerifyOwnerThread(); ThrowIfDisposed();
             if (_focusedControl is not Control initialFocus || initialFocus.ResolveLogicalFocusOwner() is not { } initialOwner)
                 return false;
-            bool InitialRootEligible() => !_updating && _keyboardFocused && _inputOwner == InputOwner.None && !_semanticInvocation &&
-                !ReferenceEquals(_queuedPopupOpenRequest?.Owner, initialOwner) && IsTypeAheadOwnerEligible(initialOwner) &&
-                IsCurrentKeyboardTarget(initialFocus, _focusedAttachmentVersion) && TypeAheadAncestorsEligible(initialFocus);
-            if (initialOwner.IsTypeAheadFocusCandidate(initialFocus, InitialRootEligible())) return true;
+            if (IsCurrentTypeAheadFocusCandidate(initialFocus, initialOwner)) return true;
             if (initialOwner.RequiresPreRefreshClosedTypeAhead) return false;
-            EnsureCurrent();
-            if (_focusedControl is not Control focused || focused.ResolveLogicalFocusOwner() is not { } owner) return false;
-            bool rootEligible = _keyboardFocused && _inputOwner == InputOwner.None && IsCurrentKeyboardTarget(focused) &&
-                !_semanticInvocation && !ReferenceEquals(_queuedPopupOpenRequest?.Owner, owner) &&
-                IsTypeAheadOwnerEligible(owner) && TypeAheadAncestorsEligible(focused);
-            return owner.IsTypeAheadFocusCandidate(focused, rootEligible);
+            return TryRefreshTypeAheadFocus(out _, out _);
         }
+    }
+
+    private bool IsCurrentTypeAheadFocusCandidate(Control focused, UiElement owner)
+    {
+        bool rootEligible = !_disposed && !_updating && _keyboardFocused && _inputOwner == InputOwner.None &&
+            !_semanticInvocation && !ReferenceEquals(_queuedPopupOpenRequest?.Owner, owner) &&
+            IsCurrentKeyboardTarget(focused) && IsTypeAheadOwnerEligible(owner) && TypeAheadAncestorsEligible(focused);
+        return owner.IsTypeAheadFocusCandidate(focused, rootEligible);
     }
 
     internal void TypeAheadText(string text)
@@ -2269,26 +2268,30 @@ internal sealed class ControlCoordinator : IDisposable
             initialOwner.RouteClosedTypeAheadText(initialFocus, text, RefreshRoot, ClosedListRootCurrent);
             return;
         }
-        if (!HasTypeAheadFocus)
-        {
-            if (_focusedControl is Control inactive && inactive.ResolveLogicalFocusOwner() is { } inactiveOwner)
-                inactiveOwner.ResetOwnedTypeAhead();
-            return;
-        }
-        EnsureCurrent();
-        if (_focusedControl is not Control focused || focused.ResolveLogicalFocusOwner() is not { } owner || !HasTypeAheadFocus) return;
-        long attachment = focused.AttachmentVersion, focusRevision = _keyboardFocusRevision, interaction = _interactionGeneration;
+        if (!TryRefreshTypeAheadFocus(out Control focused, out UiElement owner)) return;
+
         _inputRevision++;
-        long inputRevision = _inputRevision;
-        TypeAheadAncestorStamp[] ancestry = CaptureTypeAheadAncestry(focused);
-        DisableRevisionStamp disableStamp = CaptureDisableRevisionStamp(focused);
-        bool RootCurrent() => !_disposed && !_updating && _keyboardFocused && ReferenceEquals(_focusedControl, focused) &&
-            _focusedAttachmentVersion == attachment && focused.AttachmentVersion == attachment &&
-            _keyboardFocusRevision == focusRevision && _inputRevision == inputRevision && _interactionGeneration == interaction &&
-            _inputOwner == InputOwner.None && !_semanticInvocation && !ReferenceEquals(_queuedPopupOpenRequest?.Owner, owner) &&
-            IsCurrentKeyboardTarget(focused, attachment) && TypeAheadAncestorsEligible(focused) &&
-            IsTypeAheadOwnerEligible(owner) && IsTypeAheadAncestryCurrent(ancestry) && disableStamp.IsCurrent;
-        owner.RouteClosedTypeAheadText(focused, text, static () => true, RootCurrent);
+        owner.RouteTypeAheadText(focused, text);
+    }
+
+    private bool TryRefreshTypeAheadFocus(out Control focused, out UiElement owner)
+    {
+        focused = null!;
+        owner = null!;
+        if (_focusedControl is not Control initialFocus ||
+            initialFocus.ResolveLogicalFocusOwner() is not { } initialOwner ||
+            initialOwner.RequiresPreRefreshClosedTypeAhead) return false;
+
+        long ownerAttachment = initialOwner.AttachmentVersion;
+        Control? pendingTarget = initialOwner.CapturePendingKeyboardNavigationTarget(this);
+        Control? target = RefreshCollectionNavigationTarget(initialFocus, pendingTarget);
+        if (target is null || initialOwner.IsDisposed || initialOwner.AttachmentVersion != ownerAttachment ||
+            !ReferenceEquals(target.ResolveLogicalFocusOwner(), initialOwner) ||
+            !IsCurrentTypeAheadFocusCandidate(target, initialOwner)) return false;
+
+        focused = target;
+        owner = initialOwner;
+        return true;
     }
 
     internal bool TryAdvanceInputRevision()
@@ -6022,15 +6025,11 @@ internal sealed class ControlCoordinator : IDisposable
         actualY = expectedOffsetY - beforeY;
         if (actualY == 0) return true;
 
-        long revisionBefore = _modelRevision, changeBefore = _blockChangeVersion;
         viewport.ScrollBy(0, deltaY);
-        bool Current() => !_disposed && _inputOwner == InputOwner.None && _inputRevision == inputRevision &&
-            _keyboardFocusRevision == focusRevision && _interactionGeneration == interactionGeneration &&
-            disableStamp?.IsCurrent == true && viewport.AttachmentVersion == viewportAttachment && IsInRoot(viewport) &&
+        bool Current() => viewport.AttachmentVersion == viewportAttachment && IsInRoot(viewport) &&
             IsCurrentReleasedInputAction(inputRevision, focusRevision, interactionGeneration, disableStamp) &&
             IsCurrentInputControlRoute(owner, target, hasHostViewport, hostViewport, usesBlockLayout, layoutViewport);
-        if (!Current() || _modelRevision != unchecked(revisionBefore + 1) || _blockChangeVersion != unchecked(changeBefore + 1) ||
-            viewport.ScrollOffsetXForLayout != beforeX || viewport.ScrollOffsetForLayout != expectedOffsetY) return false;
+        if (!Current() || viewport.ScrollOffsetXForLayout != beforeX || viewport.ScrollOffsetForLayout != expectedOffsetY) return false;
         for (int refresh = 0; refresh < 3 && (_modelDirty || _stateChanged); refresh++)
         {
             if (!Current()) return false;
@@ -6038,9 +6037,9 @@ internal sealed class ControlCoordinator : IDisposable
             catch (ObjectDisposedException) when (_disposed) { return false; }
         }
         return Current() && !_updating && !_modelDirty && !_stateChanged &&
-            _modelRevision == unchecked(revisionBefore + 1) && _blockChangeVersion >= unchecked(changeBefore + 1) &&
             viewport.ScrollOffsetXForLayout == beforeX && viewport.ScrollOffsetForLayout == expectedOffsetY &&
-            _completedBlockLayout is not null;
+            _completedBlockLayout is { } settledLayout && settledLayout.TryGetScrollState(viewport, out var settledState) &&
+            settledState.OffsetX == beforeX && settledState.OffsetY == expectedOffsetY;
     }
 
     internal void BindNumericRepeat(Action<NumericRepeatPress, bool>? changed) => _numericRepeatChanged = changed;
@@ -6107,7 +6106,8 @@ internal sealed class ControlCoordinator : IDisposable
     {
         InvalidateTextWordClickCandidate();
         using var trace = UiBenchmarkTrace.Begin(_traceIdentity, "input.wheel");
-        VerifyOwnerThread(); ThrowIfDisposed();
+        VerifyOwnerThread();
+        ThrowIfDisposed();
         if (!PreparePointerWheelCurrent(offerPublic)) return;
         CancelOwnedPointerOperationForCompetingInput();
         if (_disposed || SuppressFocusTraversalAndPointerWheel) return;
@@ -6115,24 +6115,14 @@ internal sealed class ControlCoordinator : IDisposable
         if (offerPublic && nativeEligibility?.Invoke() == false) return;
 
         UiElement? hit = GetPointerWheelHit(x, y, out Control? stockTarget);
-        if (offerPublic && hit is { } originalHit && IsPointerWheelElementEnabled(originalHit) &&
-            TryGetPointerWheelOwner(originalHit, out UiElement? publicOwner, out LogicalBounds ownerContentBounds))
+        if (offerPublic && hit is { } originalHit && IsPointerWheelElementEnabled(originalHit))
         {
             long hitAttachment = originalHit.AttachmentVersion;
-            long ownerAttachment = publicOwner.AttachmentVersion;
-            if (!TryGetLocalPointer(publicOwner, x, y, ownerContentBounds,
-                    out double localX, out double localY)) return;
-            var args = new UiPointerWheelEventArgs(localX, localY,
-                unit == PointerWheelDeltaUnit.Detents ? -horizontal : horizontal,
-                unit == PointerWheelDeltaUnit.Detents ? -vertical : vertical,
-                unit, shift, control, alt, super);
-            if (publicOwner.RaisePointerWheel(args)) return;
-
-            if (_disposed || nativeEligibility?.Invoke() == false) return;
-            if (!PreparePointerWheelCurrent(offerPublic) || _disposed || nativeEligibility?.Invoke() == false ||
-                !IsCurrentPointerWheelTarget(originalHit, hitAttachment, publicOwner, ownerAttachment,
-                stockTarget, x, y)) return;
+            PointerWheelResult publicOffer = OfferPointerWheel(originalHit, hitAttachment, stockTarget,
+                x, y, horizontal, vertical, unit, shift, control, alt, super, nativeEligibility);
+            if (publicOffer is PointerWheelResult.Handled or PointerWheelResult.Stale) return;
         }
+
         if (stockTarget is not null)
         {
             if (!TryGetSourcePointer(stockTarget, x, y, out double sourceX, out double sourceY)) return;
@@ -6140,10 +6130,55 @@ internal sealed class ControlCoordinator : IDisposable
                     ? stockTarget.HandlePointerWheel(this, sourceX, sourceY, horizontal, vertical, shift)
                     : stockTarget.HandlePointerWheelDistance(this, sourceX, sourceY, horizontal, vertical, shift)) return;
         }
+
         double dx = unit == PointerWheelDeltaUnit.Detents ? -horizontal * ScrollBar.WheelStep : horizontal;
         double dy = unit == PointerWheelDeltaUnit.Detents ? -vertical * ScrollBar.WheelStep : vertical;
-        if (shift && horizontal == 0) { dx = dy; dy = 0; }
+        if (shift && horizontal == 0)
+        {
+            dx = dy;
+            dy = 0;
+        }
         ScrollViewportWheel(hit, x, y, dx, dy);
+    }
+
+    private enum PointerWheelResult
+    {
+        NoOffer,
+        Selected,
+        Handled,
+        Unhandled,
+        Stale
+    }
+
+    private PointerWheelResult OfferPointerWheel(UiElement hit, long hitAttachment, Control? stockTarget,
+        double x, double y, double horizontal, double vertical, PointerWheelDeltaUnit unit, bool shift,
+        bool control, bool alt, bool super, Func<bool>? nativeEligibility)
+    {
+        PointerWheelResult selection = TryGetPointerWheelOwner(hit, hitAttachment,
+            out UiElement? owner, out LogicalBounds ownerContentBounds);
+        bool nativeEligible = nativeEligibility?.Invoke() != false;
+        if (!nativeEligible || selection == PointerWheelResult.Stale) return PointerWheelResult.Stale;
+        if (selection == PointerWheelResult.NoOffer) return PointerWheelResult.NoOffer;
+
+        long ownerAttachment = owner.AttachmentVersion;
+        if (!TryGetLocalPointer(owner, x, y, ownerContentBounds, out double localX, out double localY))
+            return PointerWheelResult.Stale;
+
+        double publicHorizontal = unit == PointerWheelDeltaUnit.Detents ? -horizontal : horizontal;
+        double publicVertical = unit == PointerWheelDeltaUnit.Detents ? -vertical : vertical;
+        var args = new UiPointerWheelEventArgs(localX, localY, publicHorizontal, publicVertical,
+            unit, shift, control, alt, super);
+        if (owner.RaisePointerWheel(args)) return PointerWheelResult.Handled;
+
+        if (_disposed || nativeEligibility?.Invoke() == false) return PointerWheelResult.Stale;
+        if (!PreparePointerWheelCurrent(offerPublic: true) || _disposed || SuppressFocusTraversalAndPointerWheel)
+            return PointerWheelResult.Stale;
+        if (nativeEligibility?.Invoke() == false) return PointerWheelResult.Stale;
+
+        bool current = IsCurrentPointerWheelTarget(hit, hitAttachment, owner, ownerAttachment,
+            stockTarget, x, y);
+        if (nativeEligibility?.Invoke() == false || !current) return PointerWheelResult.Stale;
+        return PointerWheelResult.Unhandled;
     }
 
     private bool PreparePointerWheelCurrent(bool offerPublic)
@@ -6209,45 +6244,88 @@ internal sealed class ControlCoordinator : IDisposable
         return hit;
     }
 
-    private bool TryGetPointerWheelOwner(UiElement hit, out UiElement owner, out LogicalBounds contentBounds)
+    private PointerWheelResult TryGetPointerWheelOwner(UiElement hit, long hitAttachment, out UiElement owner,
+        out LogicalBounds contentBounds)
     {
-        owner = hit is Control control
-            ? ResolvePublicHitOwner(control, includeHit: true) ?? control
-            : hit;
         contentBounds = default;
-        if (owner.IsDisposed || owner.IsDetaching || !IsPointerWheelElementEnabled(owner) || !IsVisible(owner) ||
-            owner.OwnerThreadId != _ownerThreadId || !IsInRoot(owner) || !ContainsCurrentElement(owner)) return false;
+        Control? hitControl = hit as Control;
+        UiElement? selfMapping = hitControl is not null ? hit.ResolvePublicHitOwner(hitControl) : null;
+        owner = selfMapping ?? hit;
+        long rootAttachment = _root.AttachmentVersion;
+        for (UiNode? current = hit.Parent; current is not null; current = current.Parent)
+        {
+            if (current is not UiElement candidate) continue;
+
+            if (selfMapping is null && hitControl is not null)
+            {
+                UiElement? mappedOwner = candidate.ResolvePublicHitOwner(hitControl);
+                if (mappedOwner is not null)
+                {
+                    owner = mappedOwner;
+                    break;
+                }
+            }
+
+            long candidateAttachment = candidate.AttachmentVersion;
+            BlockLayoutResult? layoutBeforeQuery = _completedBlockLayout;
+            bool ownsPart = candidate.OwnsPointerWheelPart(hit);
+            if (!IsPointerWheelSelectionCurrent(hit, hitAttachment, candidate, candidateAttachment,
+                    rootAttachment, layoutBeforeQuery)) return PointerWheelResult.Stale;
+            if (ownsPart)
+            {
+                owner = candidate;
+                break;
+            }
+        }
+
+        if (hit.AttachmentVersion != hitAttachment || !IsCurrentPointerWheelElement(hit))
+            return PointerWheelResult.NoOffer;
+        if (!ReferenceEquals(owner, hit) && !IsCurrentPointerWheelElement(owner))
+            return PointerWheelResult.NoOffer;
         if (owner is Control ownerControl)
         {
-            if (!ContainsCurrentControl(ownerControl) || !HasPlacement(ownerControl)) return false;
+            if (!ContainsCurrentControl(ownerControl) || !HasPlacement(ownerControl))
+                return PointerWheelResult.NoOffer;
             contentBounds = GetContentBounds(ownerControl);
-            return true;
+            return PointerWheelResult.Selected;
         }
-        if (!_usesBlockLayout || _completedBlockLayout is not { } layout ||
-            !layout.TryGetDisplayBounds(owner, out LayoutBox box)) return false;
+        if (!_usesBlockLayout || _completedBlockLayout is not { } ownerLayout ||
+            !ownerLayout.TryGetDisplayBounds(owner, out LayoutBox box)) return PointerWheelResult.NoOffer;
         contentBounds = box.ContentBox;
-        return true;
+        return PointerWheelResult.Selected;
+    }
+
+    private bool IsCurrentPointerWheelElement(UiElement element) =>
+        !element.IsDisposed && !element.IsDetaching && IsInRoot(element) && ContainsCurrentElement(element) &&
+        IsPointerWheelElementEnabled(element) && IsVisible(element);
+
+    private bool IsPointerWheelSelectionCurrent(UiElement hit, long hitAttachment, UiElement candidate,
+        long candidateAttachment, long rootAttachment, BlockLayoutResult? layoutBeforeQuery)
+    {
+        if (!IsPointerWheelGeometryCurrent()) return false;
+        if (_root.AttachmentVersion != rootAttachment) return false;
+        if (_usesBlockLayout && !ReferenceEquals(_completedBlockLayout, layoutBeforeQuery)) return false;
+        if (hit.AttachmentVersion != hitAttachment || candidate.AttachmentVersion != candidateAttachment) return false;
+        if (hit.IsDisposed || hit.IsDetaching || candidate.IsDisposed || candidate.IsDetaching) return false;
+        if (SuppressFocusTraversalAndPointerWheel) return false;
+        return hit.OwnerThreadId == _ownerThreadId && candidate.OwnerThreadId == _ownerThreadId;
     }
 
     private bool IsCurrentPointerWheelTarget(UiElement hit, long hitAttachment, UiElement owner,
         long ownerAttachment, Control? stockTarget, double x, double y)
     {
-        if (!IsPointerWheelGeometryCurrent() ||
-            _hasHostViewport && !_viewport.Contains(x, y) || SuppressFocusTraversalAndPointerWheel ||
-            hit.IsDisposed || hit.IsDetaching || owner.IsDisposed || owner.IsDetaching ||
-            hit.AttachmentVersion != hitAttachment || owner.AttachmentVersion != ownerAttachment ||
-            hit.OwnerThreadId != _ownerThreadId || owner.OwnerThreadId != _ownerThreadId ||
-            !IsInRoot(hit) || !IsInRoot(owner) || !ContainsCurrentElement(hit) || !ContainsCurrentElement(owner) ||
-            !IsPointerWheelElementEnabled(hit) || !IsPointerWheelElementEnabled(owner) ||
-            !IsVisible(hit) || !IsVisible(owner)) return false;
+        if (!IsPointerWheelGeometryCurrent() || SuppressFocusTraversalAndPointerWheel) return false;
+        if (hit.IsDisposed || hit.IsDetaching || owner.IsDisposed || owner.IsDetaching) return false;
+        if (hit.AttachmentVersion != hitAttachment) return false;
+        if (!ReferenceEquals(owner, hit) && owner.AttachmentVersion != ownerAttachment) return false;
+        if (_hasHostViewport && !_viewport.Contains(x, y)) return false;
 
         UiElement? currentHit = GetPointerWheelHit(x, y, out Control? currentStockTarget);
         if (currentHit is null || !ReferenceEquals(currentHit, hit) ||
             !ReferenceEquals(currentStockTarget, stockTarget)) return false;
-        UiElement currentOwner = currentHit is Control control
-            ? ResolvePublicHitOwner(control, includeHit: true) ?? control
-            : currentHit;
-        return ReferenceEquals(currentOwner, owner);
+        if (TryGetPointerWheelOwner(currentHit, hitAttachment, out UiElement? currentOwner, out _) !=
+            PointerWheelResult.Selected || !ReferenceEquals(currentOwner, owner)) return false;
+        return ReferenceEquals(owner, hit) || owner.AttachmentVersion == ownerAttachment;
     }
 
     private bool IsPointerWheelGeometryCurrent() =>

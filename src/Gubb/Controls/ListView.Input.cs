@@ -11,8 +11,8 @@ internal readonly record struct ListViewCheckViewport(UiElement Element, long At
     LogicalBounds ContentBounds, LogicalBounds Clip, OverflowMode ModeX, OverflowMode ModeY, double OffsetX, double OffsetY,
     double ExtentX, double ExtentY, double Width, double Height);
 
-internal sealed record ListViewCheckAdmission(ListView View, ListViewItem Item, ListViewRow Row, long ModelRevision,
-    ListViewColumnWidths Widths, bool CheckBoxes, bool IsChecked, ListViewCheckGeometry Geometry, bool ToggleIntent,
+internal sealed record ListViewCheckAdmission(ListView View, ListViewItem Item, ListViewRow Row,
+    bool IsChecked, ListViewCheckGeometry Geometry, bool ToggleIntent,
     long ViewAttachment, long ViewLifecycle, long ViewEligibility, long RowAttachment, long RowEligibility,
     long InputRevision, long FocusRevision, long InteractionGeneration, bool HasHostViewport, LogicalBounds HostViewport,
     bool UsesBlockLayout, LogicalBounds LayoutViewport,
@@ -1165,8 +1165,12 @@ public partial class ListView
     internal bool IsCurrentRowInputPressAdmission(object? admission, ControlCoordinator root, bool afterFocus)
     {
         if (admission is not ListViewInputPressAdmission captured || !ReferenceEquals(captured.View, this) ||
-            !ReferenceEquals(captured.Row.Owner, this) || !IsFocusEligibilityCurrent(root, captured.FocusEligibility) ||
-            !IsCurrentRowGesture(captured.GestureAdmission)) return false;
+            !ReferenceEquals(captured.Row.Owner, this) || !IsFocusEligibilityCurrent(root, captured.FocusEligibility)) return false;
+        if (captured.Pointer && captured.CheckAdmission is { ToggleIntent: true } checkAdmission)
+        {
+            if (!IsCurrentCheckGesture(checkAdmission, captured.GestureAdmission)) return false;
+        }
+        else if (!IsCurrentRowGesture(captured.GestureAdmission)) return false;
         return captured.Pointer
             ? root.IsCurrentInputControlRoute(this, captured.Row, captured.HasHostViewport, captured.HostViewport,
                 captured.UsesBlockLayout, captured.LayoutViewport)
@@ -1349,8 +1353,7 @@ public partial class ListView
         bool ActionCurrent() => release.ActionCandidate && release.DisableStamp is { IsCurrent: true } &&
             IsRetiredRowInputActionCurrent(release) && Owns(receipt.Item);
         if (!ActionCurrent()) return true;
-        try { if (!root.EnsureCurrentForInput()) return true; }
-        catch (ObjectDisposedException) when (root.IsDisposedForOwner) { return true; }
+        if (!root.EnsureCurrentForInput()) return true;
         if (!ActionCurrent() || root.IsInputLayoutDirtyForOwner || !root.IsPointerTargetHit(receipt.Row, hostX, hostY)) return true;
 
         ListViewCheckAdmission? checkAdmission = receipt.CheckAdmission is { } admittedCheck && IsCheckMarkerHit(admittedCheck, sourceX, sourceY)
@@ -1383,11 +1386,8 @@ public partial class ListView
             ReferenceEquals(root.FocusedControlForOwner, receipt.Row) &&
             root.IsCurrentKeyboardTargetForOwner(receipt.Row, receipt.RowAttachment);
         if (!ActionCurrent()) return true;
-        try { if (!root.EnsureCurrentForInput()) return true; }
-        catch (ObjectDisposedException) when (root.IsDisposedForOwner) { return true; }
-        if (!ActionCurrent() || root.IsInputLayoutDirtyForOwner || !root.HasKeyboardFocus ||
-            !ReferenceEquals(root.FocusedControlForOwner, receipt.Row) ||
-            !root.IsCurrentKeyboardTargetForOwner(receipt.Row, receipt.RowAttachment)) return true;
+        if (!root.EnsureCurrentForInput()) return true;
+        if (!ActionCurrent() || root.IsInputLayoutDirtyForOwner) return true;
         ListViewCheckAdmission? checkAdmission = receipt.CheckAdmission is { ToggleIntent: true } admittedCheck ? admittedCheck : null;
         if (checkAdmission is not null)
         {
@@ -1493,12 +1493,17 @@ public partial class ListView
             current.Shift == capture.Shift && current.Control == capture.Control;
     }
 
-    internal bool IsRetiredRowInputActionCurrent(ListViewRowInputCapture capture) =>
-        !IsDisposed && ReferenceEquals(capture.View, this) && !capture.Row.IsDisposed &&
-        capture.ViewAttachment == AttachmentVersion && capture.ViewLifecycleGeneration == _lifecycleGeneration &&
-        capture.ViewRevision == _revision && capture.ViewEligibilityGeneration == _eligibilityGeneration &&
-        capture.RowAttachment == capture.Row.AttachmentVersion &&
-        capture.RowEligibilityGeneration == capture.Row.EligibilityGeneration;
+    internal bool IsRetiredRowInputActionCurrent(ListViewRowInputCapture capture)
+    {
+        if (capture.CheckAdmission is { ToggleIntent: true } checkAdmission)
+            return IsCurrentCheckRowInputCapture(capture, checkAdmission);
+
+        return !IsDisposed && ReferenceEquals(capture.View, this) && !capture.Row.IsDisposed &&
+            capture.ViewAttachment == AttachmentVersion && capture.ViewLifecycleGeneration == _lifecycleGeneration &&
+            capture.ViewRevision == _revision && capture.ViewEligibilityGeneration == _eligibilityGeneration &&
+            capture.RowAttachment == capture.Row.AttachmentVersion &&
+            capture.RowEligibilityGeneration == capture.Row.EligibilityGeneration;
+    }
 
     internal bool IsRetiredRowInputCleanupCurrent(ListViewRowInputCapture capture) =>
         !IsDisposed && ReferenceEquals(capture.View, this) && !capture.Row.IsDisposed &&
@@ -1509,13 +1514,18 @@ public partial class ListView
     {
         if (IsDisposed) return false;
         VerifyOwnerThread();
-        return ReferenceEquals(_rowInputCapture, capture) && ReferenceEquals(capture.View, this) &&
-        !capture.Row.IsDisposed && capture.Row.Owner == this && ReferenceEquals(capture.Row.Item, capture.Item) &&
-        capture.Generation != 0 && capture.ViewRevision == _revision && capture.ViewAttachment == AttachmentVersion &&
-        capture.ViewLifecycleGeneration == _lifecycleGeneration && capture.ViewEligibilityGeneration == _eligibilityGeneration &&
-        capture.RowAttachment == capture.Row.AttachmentVersion && capture.RowEligibilityGeneration == capture.Row.EligibilityGeneration &&
-        Owns(capture.Item) && (capture.CheckAdmission is not { ToggleIntent: true } check || IsCurrentCheckAdmission(check)) &&
-        (capture.GestureAdmission is null || IsCurrentRowGesture(capture.GestureAdmission));
+        if (!ReferenceEquals(_rowInputCapture, capture) || capture.Generation == 0) return false;
+
+        if (capture.CheckAdmission is { ToggleIntent: true } checkAdmission)
+            return IsCurrentCheckRowInputCapture(capture, checkAdmission);
+
+        return ReferenceEquals(capture.View, this) && !capture.Row.IsDisposed &&
+            ReferenceEquals(capture.Row.Owner, this) && ReferenceEquals(capture.Row.Item, capture.Item) &&
+            capture.ViewRevision == _revision && capture.ViewAttachment == AttachmentVersion &&
+            capture.ViewLifecycleGeneration == _lifecycleGeneration && capture.ViewEligibilityGeneration == _eligibilityGeneration &&
+            capture.RowAttachment == capture.Row.AttachmentVersion && capture.RowEligibilityGeneration == capture.Row.EligibilityGeneration &&
+            Owns(capture.Item) &&
+            (capture.GestureAdmission is null || IsCurrentRowGesture(capture.GestureAdmission));
     }
 
     internal bool IsCurrentRowInputCapture(ControlCoordinator root, ListViewRowInputCapture capture)
@@ -1543,64 +1553,34 @@ public partial class ListView
             !IsRetiredRowInputActionCurrent(capture)) return;
         if (checkAdmission is null)
         {
-            CompleteRowInputSelection(capture.Item, capture.Shift, capture.Control, null, null, null);
+            SelectFromInput(capture.Item, capture.Shift, capture.Control);
             return;
         }
 
         if (!ReferenceEquals(checkAdmission.View, this) || !ReferenceEquals(checkAdmission.Item, capture.Item) ||
             !ReferenceEquals(checkAdmission.Row, capture.Row) || !checkAdmission.ToggleIntent) return;
-        long expectedTreeChangeRevision = root.InputTreeChangeRevision;
-        bool selectionReceiptValid = true;
-        long expectedViewRevision = _revision + (_selectedItems.Length == 1 && ReferenceEquals(_selectedItems[0], capture.Item) &&
-            ReferenceEquals(_selectionAnchor, capture.Item) ? 0 : 1);
-        bool InputRouteCurrent() => root.IsCurrentReleasedInputAction(inputRevision, focusRevision, interactionGeneration, disableStamp) &&
-            root.IsCurrentInputControlRoute(this, capture.Row, checkAdmission.HasHostViewport, checkAdmission.HostViewport,
-                checkAdmission.UsesBlockLayout, checkAdmission.LayoutViewport);
-        bool SelectionReceiptCurrent(long revision) => InputRouteCurrent() &&
-            IsCurrentCheckSelectionReceipt(checkAdmission, capture.GestureAdmission, revision);
-        void SelectionCheckpoint(int ownNotifications, long revision)
-        {
-            expectedTreeChangeRevision = unchecked(expectedTreeChangeRevision + ownNotifications);
-            if (selectionReceiptValid && (root.InputTreeChangeRevision != expectedTreeChangeRevision ||
-                !SelectionReceiptCurrent(revision))) selectionReceiptValid = false;
-        }
-        bool CanToggleCheck(long revision)
-        {
-            if (!root.EnsureCurrentForInput()) return false;
-            return selectionReceiptValid && root.InputTreeChangeRevision == expectedTreeChangeRevision &&
-                InputRouteCurrent() && !root.IsInputFocusLayoutSettling &&
-                IsCurrentCheckSelectionReceipt(checkAdmission, capture.GestureAdmission, revision) &&
-                TryCaptureCurrentCheckLayout(root, capture.Row, out ListViewCheckGeometry geometry,
-                    out IReadOnlyList<ListViewCheckViewport> viewports) && geometry == checkAdmission.Geometry &&
-                CheckViewportsEqual(checkAdmission.Viewports, viewports);
-        }
+        SelectFromInput(capture.Item, false, false);
 
-        CompleteRowInputSelection(capture.Item, capture.Shift, capture.Control, checkAdmission,
-            SelectionCheckpoint, CanToggleCheck);
+        if (!root.EnsureCurrentForInput()) return;
+        if (!root.IsCurrentReleasedInputAction(inputRevision, focusRevision, interactionGeneration, disableStamp)) return;
+        if (!root.IsCurrentInputControlRoute(this, capture.Row, checkAdmission.HasHostViewport,
+            checkAdmission.HostViewport, checkAdmission.UsesBlockLayout, checkAdmission.LayoutViewport)) return;
+        if (root.IsInputFocusLayoutSettling || !IsCurrentCheckSelection(checkAdmission, capture.GestureAdmission)) return;
+
+        if (!TryCaptureCurrentCheckLayout(root, capture.Row, out ListViewCheckGeometry geometry,
+            out IReadOnlyList<ListViewCheckViewport> viewports)) return;
+        if (geometry != checkAdmission.Geometry || !CheckViewportsEqual(checkAdmission.Viewports, viewports)) return;
+
+        capture.Item.IsChecked = !checkAdmission.IsChecked;
     }
 
-    internal void CompleteRowInputSelection(ListViewItem item, bool shift, bool control, ListViewCheckAdmission? checkAdmission,
-        Action<int, long>? selectionReceipt, Func<long, bool>? canToggleCheck)
-    {
-        VerifyOwnerThread();
-        bool alreadySingleton = _selectedItems.Length == 1 && ReferenceEquals(_selectedItems[0], item) &&
-            ReferenceEquals(_selectionAnchor, item);
-        long expectedViewRevision = _revision + (alreadySingleton ? 0 : 1);
-        Action<int>? checkpoint = checkAdmission is null || selectionReceipt is null ? null :
-            ownNotifications => selectionReceipt(ownNotifications, expectedViewRevision);
-        SelectFromInput(item, checkAdmission is null && shift, checkAdmission is null && control, checkpoint);
-        if (checkAdmission is null || selectionReceipt is null || canToggleCheck is null) return;
-        selectionReceipt(0, expectedViewRevision);
-        if (canToggleCheck(expectedViewRevision) && item.RawIsChecked == checkAdmission.IsChecked)
-            item.IsChecked = !checkAdmission.IsChecked;
-    }
-
-    internal bool IsCurrentRowGesture(ListViewRowGestureAdmission admission)
+    internal bool IsCurrentRowGesture(ListViewRowGestureAdmission admission, bool requireUnchangedRevision = true)
     {
         if (IsDisposed) return false;
         VerifyOwnerThread();
         return ReferenceEquals(admission.View, this) && !admission.Row.IsDisposed &&
-            AttachmentVersion == admission.Attachment && _lifecycleGeneration == admission.Lifecycle && _revision == admission.Revision &&
+            AttachmentVersion == admission.Attachment && _lifecycleGeneration == admission.Lifecycle &&
+            (!requireUnchangedRevision || _revision == admission.Revision) &&
             _selectionMode == admission.Mode && ReferenceEquals(_selectionAnchor, admission.Anchor) &&
             _selectedItems.SequenceEqual(admission.Selection, ReferenceEqualityComparer.Instance) && Owns(admission.Item) &&
             ReferenceEquals(admission.Row.Owner, this) && ReferenceEquals(admission.Row.Item, admission.Item);
@@ -1616,7 +1596,7 @@ public partial class ListView
         if (!CheckBoxes || !Owns(item) || !ReferenceEquals(row.Owner, this) || !ReferenceEquals(row.Item, item))
             return false;
         bool toggleIntent = !pointer || IsCheckMarkerHit(geometry, x, y);
-        admission = new(this, item, row, _revision, _columnWidths, CheckBoxes, item.RawIsChecked, geometry, toggleIntent,
+        admission = new(this, item, row, item.RawIsChecked, geometry, toggleIntent,
             AttachmentVersion, _lifecycleGeneration, _eligibilityGeneration, row.AttachmentVersion, row.EligibilityGeneration,
             inputRevision, focusRevision, interactionGeneration, hasHostViewport, hostViewport, usesBlockLayout, layoutViewport,
             viewports);
@@ -1686,8 +1666,8 @@ public partial class ListView
             AttachmentVersion == admission.ViewAttachment && _lifecycleGeneration == admission.ViewLifecycle &&
             _eligibilityGeneration == admission.ViewEligibility && admission.Row.AttachmentVersion == admission.RowAttachment &&
             admission.Row.EligibilityGeneration == admission.RowEligibility && ReferenceEquals(admission.Row.Owner, this) &&
-            ReferenceEquals(admission.Row.Item, admission.Item) && Owns(admission.Item) && _revision == admission.ModelRevision &&
-            ReferenceEquals(_columnWidths, admission.Widths) && CheckBoxes == admission.CheckBoxes && CheckBoxes &&
+            ReferenceEquals(admission.Row.Item, admission.Item) && Owns(admission.Item) &&
+            CheckBoxes &&
             admission.Item.RawIsChecked == admission.IsChecked;
     }
 
@@ -1715,16 +1695,19 @@ public partial class ListView
         return true;
     }
 
-    internal bool IsCurrentCheckSelectionReceipt(ListViewCheckAdmission admission, ListViewRowGestureAdmission? gesture,
-        long expectedViewRevision) =>
-        ReferenceEquals(admission.View, this) && !IsDisposed && !admission.Row.IsDisposed && _revision == expectedViewRevision &&
-        AttachmentVersion == admission.ViewAttachment && _lifecycleGeneration == admission.ViewLifecycle &&
-        _eligibilityGeneration == admission.ViewEligibility && admission.Row.AttachmentVersion == admission.RowAttachment &&
-        admission.Row.EligibilityGeneration == admission.RowEligibility && Owns(admission.Item) &&
+    internal bool IsCurrentCheckSelection(ListViewCheckAdmission admission, ListViewRowGestureAdmission? gesture) =>
+        IsCurrentCheckAdmission(admission) &&
         _selectedItems.Length == 1 && ReferenceEquals(_selectedItems[0], admission.Item) &&
-        ReferenceEquals(_selectionAnchor, admission.Item) && (gesture is null || _selectionMode == gesture.Mode) &&
-        CheckBoxes == admission.CheckBoxes && CheckBoxes && admission.Item.RawIsChecked == admission.IsChecked &&
-        ReferenceEquals(_columnWidths, admission.Widths);
+        ReferenceEquals(_selectionAnchor, admission.Item) && (gesture is null || _selectionMode == gesture.Mode);
+
+    private bool IsCurrentCheckGesture(ListViewCheckAdmission admission, ListViewRowGestureAdmission? gesture) =>
+        gesture is { } original && ReferenceEquals(original.Item, admission.Item) &&
+        ReferenceEquals(original.Row, admission.Row) && IsCurrentRowGesture(original, requireUnchangedRevision: false);
+
+    private bool IsCurrentCheckRowInputCapture(ListViewRowInputCapture capture, ListViewCheckAdmission admission) =>
+        ReferenceEquals(capture.View, this) && ReferenceEquals(admission.View, this) &&
+        ReferenceEquals(admission.Row, capture.Row) && ReferenceEquals(admission.Item, capture.Item) &&
+        IsCurrentCheckAdmission(admission) && IsCurrentCheckGesture(admission, capture.GestureAdmission);
 
     internal bool CheckViewportsMatchAfterReveal(ListViewCheckAdmission beforeAdmission,
         ListViewCheckAdmission afterAdmission, int scrolledIndex, double deltaY)

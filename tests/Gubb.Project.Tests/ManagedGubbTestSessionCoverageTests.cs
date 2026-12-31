@@ -908,6 +908,62 @@ Frames: frames 3.30s, 14 successful host draws (4.2/s), 0 host draw retries, 0 t
         session.VerifyScriptComplete();
     }
 
+    [Test]
+    public void TabActionAcceptsFractionalHeaderGeometryAndRejectsAClippedHeader()
+    {
+        using var root = new UiRoot();
+        var tabs = new TabView([("Fractional header", new UiElement { Tag = "div" })]);
+        tabs.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(300));
+        tabs.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(180));
+        tabs.LocalStyle.Set(LayoutProperties.MarginLeft, 200d);
+        tabs.LocalStyle.Set(LayoutProperties.MarginTop, 24d);
+        Button header = tabs.TestingHeader(0);
+        header.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(75.1));
+        header.LocalStyle.Set(LayoutProperties.FlexShrink, 0d);
+        root.AddChild(tabs);
+
+        using var coordinator = new ControlCoordinator(root, static () => { },
+            measureText: static (text, _, _, _, _, _, _, _) => new TextContentMetrics(text.Length * 7, 7, 14));
+        LogicalBounds fullViewport = new(0, 0, 600, 250);
+        coordinator.Update(fullViewport);
+        Assert.That(coordinator.TryGetDisplayPlacement(header, out LogicalBounds bounds, out LogicalBounds clip), Is.True);
+        Assert.That(GubbTestHost.FindTestHit(coordinator, header, bounds, new TestingRequest()), Is.Not.Null);
+
+        TestingWindow window = Window("owner", 41, "Owner") with { Host = "Win32", Revision = 7 };
+        TestingElement element = Element("tabs");
+        UiNativeInputFacts facts = new(true, true, true, false, false);
+        TestingRequest observe = new("tabs") { TabActionProtocol = TestingProtocol.TabViewActionProtocolName };
+        TestingObservation available = GubbTestHost.ObserveTestingTabAction(window, element, tabs, observe,
+            coordinator, fullViewport, facts, surfaceVisible: true, inputBlocked: false, wayland: null);
+
+        TestingTabActionPage page = available.TabAction!.Pages.Single();
+        TestingTabActionGeometry geometry = page.HeaderGeometry ??
+            throw new AssertionException($"The visible title at {bounds} in {clip} must have selectable geometry.");
+        Assert.That(geometry.Width, Is.EqualTo(bounds.Width));
+        Assert.That(geometry.Width, Is.Not.EqualTo(Math.Truncate(geometry.Width)));
+        Assert.That(geometry.HitX, Is.InRange(geometry.Left, geometry.Left + geometry.Width));
+        Assert.That(geometry.HitY, Is.InRange(geometry.Top, geometry.Top + geometry.Height));
+
+        TestingTabActionTarget target = new(available.TabAction.OwnerIdentity,
+            available.TabAction.OwnerAttachment, available.TabAction.StructureRevision, 0,
+            page.PageIdentity, page.PageAttachment, page.HeaderIdentity, page.HeaderAttachment,
+            "select", geometry.HitX, geometry.HitY, geometry);
+        TestingObservation admitted = GubbTestHost.ObserveTestingTabAction(window, element, tabs,
+            observe with { TabActionTarget = target }, coordinator, fullViewport, facts,
+            surfaceVisible: true, inputBlocked: false, wayland: null);
+        Assert.That(admitted.TabAction!.Action, Is.EqualTo(new TestingTabActionAdmission(true, null, geometry)));
+
+        double clippedRight = geometry.Left + geometry.Width - 0.1;
+        LogicalBounds clippedViewport = new(fullViewport.X, fullViewport.Y,
+            clippedRight - fullViewport.X, fullViewport.Height);
+        TestingObservation clipped = GubbTestHost.ObserveTestingTabAction(window, element, tabs,
+            observe with { TabActionTarget = target }, coordinator, clippedViewport, facts,
+            surfaceVisible: true, inputBlocked: false, wayland: null);
+
+        Assert.That(clipped.TabAction!.Action, Is.EqualTo(new TestingTabActionAdmission(false,
+            "button-layout-or-hit-changed")));
+    }
+
     [TestCase("missing")]
     [TestCase("ambiguous")]
     public async Task ReadTabStateSurfacesExplicitHostRefusals(string status)

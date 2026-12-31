@@ -24,7 +24,7 @@ public sealed class TabViewDockLink : IDisposable
     /// <summary>Moves the exact page object from either linked TabView to the other.</summary>
     /// <param name="source">One of the two linked tab views.</param>
     /// <param name="page">A page currently owned by <paramref name="source"/>.</param>
-    /// <remarks>The transfer commits before selection events run. If a source handler changes the destination selection, the obsolete destination event is skipped. If a handler throws, the transfer remains committed and a still-current destination event is attempted before the error is propagated.</remarks>
+    /// <remarks>The transfer commits before selection events run. Editing other pages in a source handler preserves the destination event. Selecting a different destination page supersedes it, even if the handler then selects the transferred page again. If a handler throws, the transfer remains committed and a still-current destination event is attempted before the error is propagated.</remarks>
     /// <exception cref="ArgumentNullException"><paramref name="source"/> or <paramref name="page"/> is <see langword="null"/>.</exception>
     /// <exception cref="ArgumentException"><paramref name="source"/> is not linked, or <paramref name="page"/> is not owned by it.</exception>
     /// <exception cref="ObjectDisposedException">The link has been disposed or retired.</exception>

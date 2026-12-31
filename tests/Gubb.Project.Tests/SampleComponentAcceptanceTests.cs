@@ -699,6 +699,182 @@ public sealed class SampleComponentAcceptanceTests
         Assert.That(eventOrder, Is.EqualTo(["authored-click", "derived-after"]));
     }
 
+    [TestCase(false)]
+    [TestCase(true)]
+    public void External_wheel_composite_owns_private_parts_and_leaves_its_editor_independent(bool registered)
+    {
+        using PreparedUi? prepared = registered
+            ? CompiledUiLoader.Prepare(Gubb.Html.HtmlUiCompiler.Compile(
+                    "<div><div id='wheel' gubb-component='example.wheel-composite'></div></div>"),
+                registry: ControlExtensionFactories.Register(CompiledUiRegistry.CreateDefault())
+                    .RegisterComponent(WheelCompositeView.ComponentRegistration))
+            : null;
+        WheelCompositeView view = prepared is null
+            ? new WheelCompositeView()
+            : prepared.Instance.Find<WheelCompositeView>("wheel") ??
+                throw new AssertionException("The registered wheel component must create its external view.");
+        WheelCompositeView otherView = new();
+        var root = new UiRoot();
+        root.SetThemeStyleSheets([]);
+        SetWheelViewPlacement(view, 24, 16, translateX: 28);
+        SetWheelViewPlacement(otherView, 250, 16);
+        UiElement contentRoot = prepared is null ? view : prepared.Instance;
+        root.AddChild(contentRoot);
+        root.AddChild(otherView);
+        using var coordinator = new ControlCoordinator(root, static () => { });
+        coordinator.Update(new LogicalBounds(0, 0, 460, 180));
+
+        (ScrollViewport viewport, UiElement content, Button first, Button second) = GetWheelParts(view);
+        (ScrollViewport otherViewport, UiElement otherContent, _, _) = GetWheelParts(otherView);
+        int viewOffers = 0;
+        int otherViewOffers = 0;
+        int firstPartOffers = 0;
+        int secondPartOffers = 0;
+        int editorOffers = 0;
+        UiPointerWheelEventArgs? lastViewOffer = null;
+        bool handleNextViewOffer = true;
+        bool movePartOnNextOffer = false;
+        view.PointerWheel += (_, args) =>
+        {
+            viewOffers++;
+            lastViewOffer = args;
+            if (movePartOnNextOffer)
+            {
+                movePartOnNextOffer = false;
+                Assert.That(content.RemoveChild(second), Is.True);
+                otherContent.AddChild(second);
+            }
+            args.Handled = handleNextViewOffer;
+        };
+        otherView.PointerWheel += (_, _) => otherViewOffers++;
+        first.PointerWheel += (_, _) => firstPartOffers++;
+        second.PointerWheel += (_, _) => secondPartOffers++;
+        view.Editor.PointerWheel += (_, _) => editorOffers++;
+
+        viewport.ScrollTo(12);
+        coordinator.Update(new LogicalBounds(0, 0, 460, 180));
+        Assert.That(viewport.Offset, Is.EqualTo(12).Within(0.001));
+        Assert.That(root.TryGetLayoutBounds(view, out LayoutBox viewLayout), Is.True);
+        Assert.That(root.TryGetLayoutBounds(first, out LayoutBox firstLayout), Is.True);
+        Assert.That(root.TryGetLayoutBounds(second, out LayoutBox partLayout), Is.True);
+        (double firstX, double firstY) = WheelPoint(coordinator, first, firstLayout,
+            translatedX: 28, out _);
+        (double partX, double partY) = WheelPoint(coordinator, second, partLayout,
+            translatedX: 28, out LogicalBounds partBounds);
+        Assert.That(partBounds.Y, Is.GreaterThanOrEqualTo(0));
+
+        coordinator.PointerWheelDistance(firstX, firstY, horizontalDistance: 0, verticalDistance: 4);
+        coordinator.Update(new LogicalBounds(0, 0, 460, 180));
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(viewOffers, Is.EqualTo(1),
+                "The composite receives wheel input over its first private button.");
+            Assert.That(firstPartOffers, Is.Zero,
+                "The first private button cannot take input owned by the composite.");
+            Assert.That(viewport.Offset, Is.EqualTo(12).Within(0.001),
+                "The composite handles the first button's wheel input.");
+        });
+
+        coordinator.PointerWheelDistance(partX, partY, horizontalDistance: 0, verticalDistance: 6);
+        coordinator.Update(new LogicalBounds(0, 0, 460, 180));
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(viewOffers, Is.EqualTo(2),
+                "The composite receives wheel input over its second private button.");
+            Assert.That(secondPartOffers, Is.Zero,
+                "The second private button cannot take input owned by the composite.");
+            Assert.That(lastViewOffer, Is.Not.Null);
+            Assert.That(lastViewOffer!.X, Is.EqualTo(partLayout.BorderBox.X + partLayout.BorderBox.Width / 2 -
+                viewLayout.ContentBox.X).Within(0.01));
+            Assert.That(lastViewOffer.Y, Is.EqualTo(partLayout.BorderBox.Y + partLayout.BorderBox.Height / 2 -
+                viewLayout.ContentBox.Y - viewport.Offset).Within(0.01));
+            Assert.That(lastViewOffer.Unit, Is.EqualTo(PointerWheelDeltaUnit.LogicalPixels));
+            Assert.That(viewport.Offset, Is.EqualTo(12).Within(0.001), "Handled wheel input does not scroll the viewport.");
+        });
+
+        handleNextViewOffer = false;
+        coordinator.PointerWheelDistance(partX, partY, horizontalDistance: 0, verticalDistance: 6);
+        coordinator.Update(new LogicalBounds(0, 0, 460, 180));
+        Assert.That(viewOffers, Is.EqualTo(3));
+        Assert.That(secondPartOffers, Is.Zero,
+            "The private button does not receive the unhandled wheel while the composite owns it.");
+        Assert.That(viewport.Offset, Is.EqualTo(18), "An unhandled wheel input scrolls the original viewport by six pixels.");
+
+        partX = coordinator.TryGetDisplayPlacement(second, out partBounds, out _) ?
+            partBounds.X + partBounds.Width / 2 : throw new AssertionException("The private button must remain displayed.");
+        partY = partBounds.Y + partBounds.Height / 2;
+        double beforeReplacement = viewport.Offset;
+        movePartOnNextOffer = true;
+        coordinator.PointerWheelDistance(partX, partY, horizontalDistance: 0, verticalDistance: 6);
+        coordinator.Update(new LogicalBounds(0, 0, 460, 180));
+
+        Assert.That(viewOffers, Is.EqualTo(4));
+        Assert.That(secondPartOffers, Is.Zero,
+            "Reparenting during the owner callback does not offer the same wheel to the private button.");
+        Assert.That(viewport.Offset, Is.EqualTo(beforeReplacement).Within(0.001),
+            "Moving the original hit during the event cancels the old viewport's default scroll.");
+
+        otherViewport.ScrollTo(76);
+        coordinator.Update(new LogicalBounds(0, 0, 460, 180));
+        Assert.That(coordinator.TryGetDisplayPlacement(second, out partBounds, out LogicalBounds reusedClip), Is.True);
+        double reusedX = partBounds.X + partBounds.Width / 2;
+        double reusedY = partBounds.Y + partBounds.Height / 2;
+        Assert.That(reusedClip.Contains(reusedX, reusedY), Is.True);
+        coordinator.PointerWheelDistance(reusedX, reusedY, horizontalDistance: 0, verticalDistance: 10);
+        coordinator.Update(new LogicalBounds(0, 0, 460, 180));
+
+        Assert.That(viewOffers, Is.EqualTo(4), "The former owner no longer receives input after its part is reused elsewhere.");
+        Assert.That(otherViewOffers, Is.Zero, "The new composite does not claim a part it did not create.");
+        Assert.That(secondPartOffers, Is.EqualTo(1), "The reused button receives a fresh wheel after leaving its former owner.");
+        Assert.That(editorOffers, Is.Zero);
+        Assert.That(otherViewport.Offset, Is.EqualTo(86), "The reused part scrolls its new viewport by ten pixels.");
+
+        viewport.ScrollTo(22);
+        coordinator.Update(new LogicalBounds(0, 0, 460, 180));
+        Assert.That(coordinator.TryGetDisplayPlacement(view.Editor, out LogicalBounds editorBounds, out _), Is.True);
+        double editorX = editorBounds.X + editorBounds.Width / 2;
+        double editorY = editorBounds.Y + editorBounds.Height / 2;
+        coordinator.PointerWheelDistance(editorX, editorY, horizontalDistance: 0, verticalDistance: 5);
+        Assert.That(editorOffers, Is.EqualTo(1), "The application editor remains its own wheel recipient.");
+        Assert.That(viewOffers, Is.EqualTo(4));
+    }
+
+    private static void SetWheelViewPlacement(WheelCompositeView view, double x, double y, double translateX = 0)
+    {
+        view.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        view.LocalStyle.Set(LayoutProperties.Position, PositionMode.Absolute);
+        view.LocalStyle.Set(LayoutProperties.Left, LayoutInset.Pixels(x));
+        view.LocalStyle.Set(LayoutProperties.Top, LayoutInset.Pixels(y));
+        view.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(180));
+        view.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(90));
+        if (translateX != 0)
+            view.LocalStyle.Set(StyleProperties.Transform, new TransformList(
+                TransformOperation.TranslateX(TransformLength.Pixels(translateX))));
+    }
+
+    private static (ScrollViewport Viewport, UiElement Content, Button First, Button Second) GetWheelParts(
+        WheelCompositeView view)
+    {
+        ScrollViewport viewport = UiNode.EnumerateAllElements(view).OfType<ScrollViewport>().Single();
+        UiElement content = viewport.Children.OfType<UiElement>().Single();
+        Button[] buttons = UiNode.EnumerateAllElements(view).OfType<Button>().ToArray();
+        Assert.That(buttons, Has.Length.EqualTo(2));
+        return (viewport, content, buttons[0], buttons[1]);
+    }
+
+    private static (double X, double Y) WheelPoint(ControlCoordinator coordinator, Button part,
+        LayoutBox partLayout, double translatedX, out LogicalBounds displayedBounds)
+    {
+        Assert.That(coordinator.TryGetDisplayPlacement(part, out displayedBounds, out LogicalBounds clip), Is.True);
+        double x = displayedBounds.X + displayedBounds.Width / 2;
+        double y = displayedBounds.Y + displayedBounds.Height / 2;
+        Assert.That(clip.Contains(x, y), Is.True);
+        Assert.That(x - translatedX, Is.EqualTo(partLayout.BorderBox.X + partLayout.BorderBox.Width / 2).Within(0.01));
+        return (x, y);
+    }
+
     private static void Place(Control control, double x, double y, double width, double height)
     {
         control.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);

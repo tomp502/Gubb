@@ -683,10 +683,7 @@ public partial class TreeView : UiElement
     internal bool IsFocusIntentTargetValid(TreeNode? node)
     {
         if (node is null) return _nodes.Count == 0 && !_emptyCaption.IsDisposed && ReferenceEquals(_emptyCaption.Parent, _content);
-        if (!Owns(node) || !_visuals.ContainsKey(node)) return false;
-        for (TreeNode? parent = node.RawParent; parent is not null; parent = parent.RawParent)
-            if (!parent.RawExpanded) return false;
-        return true;
+        return Owns(node) && IsVisibleTreeNode(node) && _visuals.ContainsKey(node);
     }
     internal long Revision => _revision;
     internal override long FocusModelRevision => Revision;
@@ -880,8 +877,8 @@ public partial class TreeView : UiElement
             shift || control || alt) return false;
         if (!root.IsCollectionNavigationEntryAvailableForOwner(button)) return false;
 
-        Button? pendingFocusTarget = _focusIntentPending ? FocusIntentTarget(_focusIntentNode) as Button : null;
-        Control? navigationTarget = root.RefreshCollectionNavigationTarget(button, pendingFocusTarget);
+        Control? navigationTarget = root.RefreshCollectionNavigationTarget(button,
+            CapturePendingKeyboardNavigationTarget(root));
         if (!root.IsInputFocusOwnerEligible(this)) return true;
         if (navigationTarget is Button navigationButton) HandleKeyboardNavigation(navigationButton, key);
         return true;
@@ -917,28 +914,42 @@ public partial class TreeView : UiElement
         { _focusIntentPending = false; _focusIntentNode = null; }
     }
     internal bool IsSelected(TreeNode node) => ReferenceEquals(_selectedNode, node);
+    private bool IsCurrentTreeParts => !IsDisposed && !_viewport.IsDisposed && !_content.IsDisposed &&
+        _viewport.OwnerThreadId == OwnerThreadId && _content.OwnerThreadId == OwnerThreadId &&
+        InternalChildren.Count == 1 && ReferenceEquals(InternalChildren[0], _viewport) &&
+        ReferenceEquals(_viewport.Parent, this) && _viewport.InternalChildren.Count == 1 &&
+        ReferenceEquals(_viewport.InternalChildren[0], _content) && ReferenceEquals(_content.Parent, _viewport);
     internal bool IsCurrentFocusCaption(Button caption, TreeNode? node)
     {
-        if (IsDisposed || caption.IsDisposed || caption.OwnerThreadId != OwnerThreadId ||
-            _viewport.OwnerThreadId != OwnerThreadId || _content.OwnerThreadId != OwnerThreadId ||
-            _viewport.IsDisposed || _content.IsDisposed ||
-            InternalChildren.Count != 1 || !ReferenceEquals(InternalChildren[0], _viewport) || !ReferenceEquals(_viewport.Parent, this) ||
-            _viewport.InternalChildren.Count != 1 || !ReferenceEquals(_viewport.InternalChildren[0], _content) ||
-            !ReferenceEquals(_content.Parent, _viewport)) return false;
+        if (!IsCurrentTreeParts || caption.IsDisposed || caption.OwnerThreadId != OwnerThreadId) return false;
         if (node is null)
             return _nodes.Count == 0 && ReferenceEquals(caption, _emptyCaption) && ReferenceEquals(caption.Parent, _content);
-        if (!IsFocusIntentTargetValid(node) || !_visuals.TryGetValue(node, out NodeVisuals? visual) ||
-            !ReferenceEquals(visual.Caption, caption) || !ReferenceEquals(node.RawTreeView, this) ||
+        return IsFocusIntentTargetValid(node) && _visuals.TryGetValue(node, out NodeVisuals? visual) &&
+            ReferenceEquals(visual.Caption, caption) && IsCurrentNodeVisual(node, visual);
+    }
+
+    private bool IsCurrentNodeVisual(TreeNode node, NodeVisuals visual)
+    {
+        if (!ReferenceEquals(node.RawTreeView, this) ||
             visual.Buttons.OwnerThreadId != OwnerThreadId || visual.Row.OwnerThreadId != OwnerThreadId ||
             visual.Group.OwnerThreadId != OwnerThreadId || visual.Disclosure.OwnerThreadId != OwnerThreadId ||
-            !ReferenceEquals(caption.Parent, visual.Buttons) ||
+            visual.Caption.IsDisposed || visual.Caption.OwnerThreadId != OwnerThreadId ||
+            !ReferenceEquals(visual.Caption.Parent, visual.Buttons) ||
             visual.Buttons.InternalChildren.Count != 2 || !ReferenceEquals(visual.Buttons.InternalChildren[0], visual.Disclosure) ||
             !ReferenceEquals(visual.Buttons.InternalChildren[1], visual.Caption) ||
             !IsCurrentRowChildren(visual) || !ReferenceEquals(visual.Buttons.Parent, visual.Row) ||
             !ReferenceEquals(visual.Group.Parent, visual.Row)) return false;
+
         UiElement expectedRowOwner = node.RawParent is { } parent && _visuals.TryGetValue(parent, out NodeVisuals? parentVisual)
             ? parentVisual.Group : _content;
         return expectedRowOwner.OwnerThreadId == OwnerThreadId && ReferenceEquals(visual.Row.Parent, expectedRowOwner);
+    }
+
+    private static bool IsVisibleTreeNode(TreeNode node)
+    {
+        for (TreeNode? parent = node.RawParent; parent is not null; parent = parent.RawParent)
+            if (!parent.RawExpanded) return false;
+        return true;
     }
 
     internal Control? FocusIntentTarget(TreeNode? node) => node is not null && _labelEdit is { } edit &&
@@ -1196,6 +1207,46 @@ public partial class TreeView : UiElement
             if (ReferenceEquals(current, this)) return TryGetNode(button, out node, out disclosure);
         node = null; disclosure = false; return false;
     }
+    /// <inheritdoc/>
+    protected internal override bool OwnsPointerWheelPart(UiElement hit)
+    {
+        if (!IsCurrentTreeParts) return false;
+        if (ReferenceEquals(hit, _viewport) || ReferenceEquals(hit, _content)) return true;
+        if (hit is TextBox editor && _labelEdit is { } edit && ReferenceEquals(edit.Editor, editor))
+            return _visuals.TryGetValue(edit.Node, out NodeVisuals? editVisual) &&
+                IsCurrentRenameEditor(editor, edit, editVisual);
+        if (hit is Button button && TryGetNode(button, out TreeNode? node, out bool disclosure))
+        {
+            if (node is null)
+                return ReferenceEquals(button, _emptyCaption) && !button.IsDisposed && _nodes.Count == 0 &&
+                    ReferenceEquals(button.Parent, _content);
+            if (!_visuals.TryGetValue(node, out NodeVisuals? visual) || !IsVisibleTreeNode(node) ||
+                !IsCurrentNodeVisual(node, visual)) return false;
+            return disclosure ? ReferenceEquals(button, visual.Disclosure) : ReferenceEquals(button, visual.Caption);
+        }
+
+        return IsCurrentTreeSurface(hit);
+    }
+
+    private bool IsCurrentTreeSurface(UiElement hit)
+    {
+        TreeGroup? group = hit switch
+        {
+            TreeGroup currentGroup => currentGroup,
+            UiElement row when row.InternalChildren.Count >= 2 && row.InternalChildren[^1] is TreeGroup rowGroup => rowGroup,
+            UiElement buttons when buttons.Parent is UiElement row && row.InternalChildren.Count >= 2 &&
+                ReferenceEquals(row.InternalChildren[0], buttons) && row.InternalChildren[^1] is TreeGroup buttonsGroup => buttonsGroup,
+            _ => null
+        };
+        if (group is null || !ReferenceEquals(group.Owner, this) ||
+            !_visuals.TryGetValue(group.Node, out NodeVisuals? visual) || !ReferenceEquals(visual.Group, group) ||
+            !IsVisibleTreeNode(group.Node) || !IsCurrentNodeVisual(group.Node, visual)) return false;
+        return ReferenceEquals(hit, visual.Row) || ReferenceEquals(hit, visual.Buttons) ||
+            ReferenceEquals(hit, visual.Group);
+    }
+
+    private bool IsCurrentRenameEditor(TextBox editor, LabelEditSession edit, NodeVisuals visual) =>
+        !editor.IsDisposed && IsCurrentNodeVisual(edit.Node, visual) && ReferenceEquals(editor.Parent, visual.Row);
     internal override void RecordLogicalFocus(Control control)
     {
         VerifyOwnerThread();
@@ -1212,6 +1263,14 @@ public partial class TreeView : UiElement
         _logicalFocusedControl = null;
     }
     internal override void ResetLogicalFocusTypeAhead() => ResetTypeAhead();
+    internal override Control? CapturePendingKeyboardNavigationTarget(ControlCoordinator root)
+    {
+        if (!_focusIntentPending || !_focusIntentRequiresTreeFocus || _focusIntentAttachment != AttachmentVersion ||
+            _focusIntentKeyboardRevision != root.KeyboardFocusRevisionForOwner || !root.IsLogicalFocusOwner(this)) return null;
+        Control? target = FocusIntentTarget(_focusIntentNode);
+        return target is Button button && IsFocusIntentTargetValid(_focusIntentNode) &&
+            IsCurrentFocusIntentTarget(button, _focusIntentNode) ? button : null;
+    }
     internal override bool IsTypeAheadFocusCandidate(Control focused, bool rootEligible)
     {
         bool eligible = rootEligible && focused is Button button && TryGetOwnedButton(button, out _, out _);

@@ -352,6 +352,7 @@ public class UiElement : UiNode
     { enabled = false; return false; }
     internal virtual bool IsTypeAheadFocusCandidate(Control focused, bool rootEligible) => false;
     internal virtual bool RequiresPreRefreshClosedTypeAhead => false;
+    internal virtual Control? CapturePendingKeyboardNavigationTarget(ControlCoordinator coordinator) => null;
     internal virtual void RouteTypeAheadText(Control focused, string text) { }
     internal virtual void RouteClosedTypeAheadText(Control focused, string text, Func<bool> refreshRoot, Func<bool> rootCurrent)
     { if (refreshRoot() && rootCurrent()) RouteTypeAheadText(focused, text); }
@@ -2674,6 +2675,12 @@ public class UiElement : UiNode
         ArgumentNullException.ThrowIfNull(args);
         _pointerWheel?.Invoke(this, args);
     }
+
+    /// <summary>Reports whether the exact hit is a current private part whose wheel input this element owns.</summary>
+    /// <param name="hit">The original frontmost hit element.</param>
+    /// <returns><see langword="true"/> when this element owns wheel input for <paramref name="hit"/>.</returns>
+    /// <remarks>This synchronous query must only inspect current membership. Handle input in <see cref="OnPointerWheel"/>.</remarks>
+    protected internal virtual bool OwnsPointerWheelPart(UiElement hit) => false;
 
     internal bool RaisePointerWheel(UiPointerWheelEventArgs args)
     {

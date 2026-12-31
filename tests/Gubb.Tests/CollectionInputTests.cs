@@ -13,6 +13,13 @@ public sealed class CollectionInputTests
 {
     private static readonly LogicalBounds Viewport = new(0, 0, 400, 300);
 
+    private sealed class ExactWheelOwner : UiElement
+    {
+        internal UiElement? ClaimedHit { get; set; }
+
+        protected internal override bool OwnsPointerWheelPart(UiElement hit) => ReferenceEquals(hit, ClaimedHit);
+    }
+
     private static TextContentMetrics MeasureText(string text, string? family, double size, bool wrap,
         FontWeight weight = default, object? identity = null, bool includeBaseline = false, TextSpacing spacing = default) =>
         new(text.Length * size * 0.5, text.Length * size * 0.5, size * 1.25);
@@ -28,12 +35,32 @@ public sealed class CollectionInputTests
             TransformOperation.Translate(TransformLength.Pixels(translationX), TransformLength.Pixels(0))));
     }
 
-    private static (double X, double Y) DisplayCollectionPoint(ControlCoordinator coordinator, Button row,
+    private static (double X, double Y) DisplayCollectionPoint(ControlCoordinator coordinator, Control row,
         double sourceOffsetX)
     {
         LogicalBounds content = coordinator.GetContentBounds(row);
         DisplayTransform transform = coordinator.GetDisplayTransform(row);
         return transform.Map(content.X + sourceOffsetX, content.Y + content.Height / 2);
+    }
+
+    private static (double X, double Y) DisplayCentre(ControlCoordinator coordinator, Control element)
+    {
+        Assert.That(coordinator.TryGetDisplayPlacement(element, out LogicalBounds display, out LogicalBounds clip), Is.True);
+        double left = Math.Max(display.X, clip.X);
+        double top = Math.Max(display.Y, clip.Y);
+        double right = Math.Min(display.Right, clip.Right);
+        double bottom = Math.Min(display.Bottom, clip.Bottom);
+        Assert.That(right, Is.GreaterThan(left));
+        Assert.That(bottom, Is.GreaterThan(top));
+        double x = left + (right - left) / 2;
+        double y = top + (bottom - top) / 2;
+        return (x, y);
+    }
+
+    private static (double X, double Y) PointerInContent(UiRoot root, UiElement owner, double hostX, double hostY)
+    {
+        Assert.That(root.TryGetLayoutBounds(owner, out LayoutBox ownerBox), Is.True);
+        return (hostX - ownerBox.ContentBox.X, hostY - ownerBox.ContentBox.Y);
     }
 
     private sealed class ListViewHarness : IDisposable
@@ -178,6 +205,312 @@ public sealed class CollectionInputTests
             Coordinator.Dispose();
             Root.Dispose();
         }
+    }
+
+    [Test]
+    public void ListBoxPrivateRowGetsOneOwnerWheelOfferAndKeepsHandledAndRetiredTargetsSafe()
+    {
+        using var root = new UiRoot();
+        var outer = new ExactWheelOwner();
+        outer.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        outer.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(220));
+        outer.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(84));
+        var list = new ListBox();
+        list.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        list.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(220));
+        list.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(84));
+        ListItem[] items = Enumerable.Range(0, 8).Select(index => new ListItem($"row {index}")).ToArray();
+        list.ViewportStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(84));
+        foreach (ListItem item in items)
+            list.AddItem(item);
+        outer.AddChild(list);
+        var independentEditor = new TextBox { Text = "application field" };
+        independentEditor.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        independentEditor.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(220));
+        independentEditor.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(30));
+        root.AddChild(outer);
+        root.AddChild(independentEditor);
+        using var coordinator = new ControlCoordinator(root, static () => { }, measureText: MeasureText);
+        coordinator.Update(new LogicalBounds(0, 0, 240, 140));
+
+        var viewport = (ScrollViewport)list.InternalChildren.Single();
+        Assert.That(viewport.MaximumScrollOffsetY, Is.GreaterThan(0));
+        Button firstRow = list.Row(items[0])!;
+        outer.ClaimedHit = firstRow;
+        int ownerOffers = 0;
+        int outerOffers = 0;
+        int rowOffers = 0;
+        int independentOffers = 0;
+        bool handleOffer = false;
+        bool retireRow = false;
+        UiPointerWheelEventArgs? lastOffer = null;
+        var replacement = new ListItem("replacement");
+        list.PointerWheel += (_, args) =>
+        {
+            ownerOffers++;
+            lastOffer = args;
+            if (retireRow)
+            {
+                retireRow = false;
+                list.RemoveItem(items[0]);
+                list.InsertItem(0, replacement);
+            }
+            args.Handled = handleOffer;
+        };
+        outer.PointerWheel += (_, _) => outerOffers++;
+        firstRow.PointerWheel += (_, _) => rowOffers++;
+        independentEditor.PointerWheel += (_, _) => independentOffers++;
+
+        (double x, double y) = DisplayCentre(coordinator, firstRow);
+        (double expectedX, double expectedY) = PointerInContent(root, list, x, y);
+        coordinator.PointerWheelDistance(x, y, 0, 16);
+        coordinator.Update(new LogicalBounds(0, 0, 240, 140));
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(ownerOffers, Is.EqualTo(1));
+            Assert.That(outerOffers, Is.Zero, "The nearer ListBox owns its row even when an outer element also claims that exact hit.");
+            Assert.That(rowOffers, Is.Zero, "The row's private handler does not receive the composite's public offer.");
+            Assert.That(lastOffer!.X, Is.EqualTo(expectedX).Within(0.001));
+            Assert.That(lastOffer.Y, Is.EqualTo(expectedY).Within(0.001));
+            Assert.That(viewport.Offset, Is.GreaterThan(0), "An unhandled offer still permits normal ListBox scrolling.");
+        });
+
+        handleOffer = true;
+        (x, y) = DisplayCentre(coordinator, list.Row(items[1])!);
+        double handledOffset = viewport.Offset;
+        coordinator.PointerWheelDistance(x, y, 0, 16);
+        coordinator.Update(new LogicalBounds(0, 0, 240, 140));
+        Assert.That(ownerOffers, Is.EqualTo(2));
+        Assert.That(viewport.Offset, Is.EqualTo(handledOffset).Within(0.001), "Handled stops stock scrolling.");
+
+        handleOffer = false;
+        retireRow = true;
+        Button retiringRow = list.Row(items[0])!;
+        outer.ClaimedHit = retiringRow;
+        (x, y) = DisplayCentre(coordinator, retiringRow);
+        double retiredOffset = viewport.Offset;
+        coordinator.PointerWheelDistance(x, y, 0, 16);
+        coordinator.Update(new LogicalBounds(0, 0, 240, 140));
+        Assert.That(retiringRow.IsDisposed, Is.True);
+        Assert.That(viewport.Offset, Is.EqualTo(retiredOffset).Within(0.001),
+            "A callback that replaces the row cannot fall through to scrolling from the retired hit.");
+
+        Button replacementRow = list.Row(replacement)!;
+        outer.ClaimedHit = replacementRow;
+        (x, y) = DisplayCentre(coordinator, replacementRow);
+        coordinator.PointerWheelDistance(x, y, 0, 16);
+        coordinator.Update(new LogicalBounds(0, 0, 240, 140));
+        Assert.That(ownerOffers, Is.EqualTo(4), "The current replacement row accepts the next wheel input.");
+        Assert.That(outerOffers, Is.Zero);
+
+        (x, y) = DisplayCentre(coordinator, independentEditor);
+        coordinator.PointerWheelDistance(x, y, 0, 16);
+        Assert.That(independentOffers, Is.EqualTo(1), "An application editor outside the list keeps its own wheel event.");
+        Assert.That(ownerOffers, Is.EqualTo(4));
+    }
+
+    [Test]
+    public void ListBoxTemplateRowAndPassiveLabelUseTheListWheelOwner()
+    {
+        using var root = new UiRoot();
+        var list = new ListBox();
+        list.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        list.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(220));
+        list.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(120));
+        Label? templateLabel = null;
+        list.SetItemTemplate(item =>
+        {
+            var instance = new UiInstance();
+            templateLabel = new Label { Text = item.Text };
+            templateLabel.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+            templateLabel.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(80));
+            templateLabel.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(18));
+            instance.AddChild(templateLabel);
+            return instance;
+        });
+        var item = new ListItem("template row");
+        list.AddItem(item);
+        root.AddChild(list);
+        using var coordinator = new ControlCoordinator(root, static () => { }, measureText: MeasureText);
+        coordinator.Update(new LogicalBounds(0, 0, 240, 140));
+
+        Button row = list.Row(item)!;
+        Label label = templateLabel!;
+        int listOffers = 0;
+        int labelOffers = 0;
+        list.PointerWheel += (_, _) => listOffers++;
+        label.PointerWheel += (_, args) =>
+        {
+            labelOffers++;
+            args.Handled = true;
+        };
+
+        Assert.That(coordinator.TryGetDisplayPlacement(row, out LogicalBounds rowDisplay, out LogicalBounds rowClip), Is.True);
+        double rowX = rowDisplay.Right - 8;
+        double rowY = rowDisplay.Y + rowDisplay.Height / 2;
+        Assert.That(rowClip.Contains(rowX, rowY), Is.True);
+        coordinator.PointerWheelDistance(rowX, rowY, 0, 12);
+        Assert.That(listOffers, Is.EqualTo(1), "Passive template space remains part of the current row.");
+
+        (double labelX, double labelY) = DisplayCentre(coordinator, label);
+        coordinator.PointerWheelDistance(labelX, labelY, 0, 12);
+        Assert.That(labelOffers, Is.Zero, "Passive template content is not an independent pointer target.");
+        Assert.That(listOffers, Is.EqualTo(2), "The row remains the event owner over its passive template label.");
+
+        list.ClearItems();
+        coordinator.Update(new LogicalBounds(0, 0, 240, 140));
+        (double emptyX, double emptyY) = DisplayCentre(coordinator, list.EmptyRow);
+        coordinator.PointerWheelDistance(emptyX, emptyY, 0, 12);
+        Assert.That(listOffers, Is.EqualTo(3), "The current empty row is still a ListBox-owned part.");
+    }
+
+    [Test]
+    public void TreeViewWheelUsesTheTreeForCaptionDisclosureAndRenameEditorAndRechecksRemoval()
+    {
+        using var root = new UiRoot();
+        var tree = new TreeView { LabelEdit = true };
+        tree.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        tree.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(220));
+        tree.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(84));
+        var node = new TreeNode("Parent", "parent") { IsExpanded = true };
+        tree.ViewportStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(84));
+        node.AddNode(new TreeNode("Child", "child"));
+        var survivor = new TreeNode("Survivor", "survivor");
+        tree.AddNode(node);
+        tree.AddNode(survivor);
+        for (int index = 0; index < 10; index++)
+            tree.AddNode(new TreeNode($"Following {index}", $"after-{index}"));
+        root.AddChild(tree);
+        using var coordinator = new ControlCoordinator(root, static () => { }, measureText: MeasureText);
+        coordinator.Update(new LogicalBounds(0, 0, 240, 100));
+        var viewport = tree.ScrollViewport;
+        Assert.That(viewport.MaximumScrollOffsetY, Is.GreaterThan(0));
+
+        int ownerOffers = 0;
+        int captionOffers = 0;
+        int disclosureOffers = 0;
+        int editorOffers = 0;
+        bool handleOffer = true;
+        bool removeNode = false;
+        UiPointerWheelEventArgs? lastOffer = null;
+        tree.PointerWheel += (_, args) =>
+        {
+            ownerOffers++;
+            lastOffer = args;
+            if (removeNode)
+            {
+                removeNode = false;
+                tree.RemoveNode(node);
+            }
+            args.Handled = handleOffer;
+        };
+        Button caption = tree.Caption(node)!;
+        Button disclosure = UiNode.EnumerateAllElements(tree).OfType<Button>().Single(button =>
+            tree.TryGetNode(button, out TreeNode? partNode, out bool isDisclosure) && isDisclosure && partNode == node);
+        caption.PointerWheel += (_, _) => captionOffers++;
+        disclosure.PointerWheel += (_, _) => disclosureOffers++;
+
+        (double x, double y) = DisplayCentre(coordinator, caption);
+        (double expectedX, double expectedY) = PointerInContent(root, tree, x, y);
+        coordinator.PointerWheelDistance(x, y, 0, 16);
+        coordinator.Update(new LogicalBounds(0, 0, 240, 100));
+        Assert.Multiple(() =>
+        {
+            Assert.That(ownerOffers, Is.EqualTo(1));
+            Assert.That(captionOffers, Is.Zero);
+            Assert.That(lastOffer!.X, Is.EqualTo(expectedX).Within(0.001));
+            Assert.That(lastOffer.Y, Is.EqualTo(expectedY).Within(0.001));
+            Assert.That(viewport.Offset, Is.Zero.Within(0.001), "Handled stops the tree's ordinary scroll.");
+        });
+
+        handleOffer = false;
+        (x, y) = DisplayCentre(coordinator, disclosure);
+        coordinator.PointerWheelDistance(x, y, 0, 16);
+        coordinator.Update(new LogicalBounds(0, 0, 240, 100));
+        Assert.That(ownerOffers, Is.EqualTo(2));
+        Assert.That(disclosureOffers, Is.Zero);
+        Assert.That(viewport.Offset, Is.GreaterThan(0), "An unhandled disclosure offer still permits tree scrolling.");
+
+        coordinator.SetKeyboardFocus(true);
+        Assert.That(tree.BeginLabelEdit(node), Is.True);
+        TextBox editor = tree.ActiveLabelEditor!;
+        editor.PointerWheel += (_, _) => editorOffers++;
+        coordinator.Update(new LogicalBounds(0, 0, 240, 100));
+        (x, y) = DisplayCentre(coordinator, editor);
+        removeNode = true;
+        double offsetBeforeRemoval = viewport.Offset;
+        coordinator.PointerWheelDistance(x, y, 0, 16);
+        coordinator.Update(new LogicalBounds(0, 0, 240, 100));
+        Assert.That(tree.ActiveLabelEditor, Is.Null);
+        Assert.That(editor.IsDisposed, Is.True);
+        Assert.That(viewport.Offset, Is.EqualTo(offsetBeforeRemoval).Within(0.001),
+            "Removing the edited subtree during an unhandled offer retires the old hit before default scrolling.");
+        Assert.That(editorOffers, Is.Zero);
+
+        (x, y) = DisplayCentre(coordinator, tree.Caption(survivor)!);
+        coordinator.PointerWheelDistance(x, y, 0, 16);
+        coordinator.Update(new LogicalBounds(0, 0, 240, 100));
+        Assert.That(ownerOffers, Is.EqualTo(4), "The surviving tree accepts a later wheel offer.");
+    }
+
+    [Test]
+    public void ListViewWheelUsesTheViewForRowsAndItsPrivateHorizontalBar()
+    {
+        using var root = new UiRoot();
+        var view = new ListView([new ListViewColumn("Name", 600)]);
+        view.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        view.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(160));
+        view.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(90));
+        view.ViewportStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(76));
+        var item = new ListViewItem(["long row"]);
+        view.AddItem(item);
+        root.AddChild(view);
+        using var coordinator = new ControlCoordinator(root, static () => { }, measureText: MeasureText);
+        coordinator.Update(new LogicalBounds(0, 0, 180, 110));
+
+        ListViewRow row = view.Row(item)!;
+        ScrollBar bar = view.HorizontalScrollBar;
+        Assert.That(bar.HasScrollableRange, Is.True);
+        int ownerOffers = 0;
+        int rowOffers = 0;
+        int barOffers = 0;
+        bool handleOffer = false;
+        UiPointerWheelEventArgs? lastOffer = null;
+        view.PointerWheel += (_, args) =>
+        {
+            ownerOffers++;
+            lastOffer = args;
+            args.Handled = handleOffer;
+        };
+        row.PointerWheel += (_, _) => rowOffers++;
+        bar.PointerWheel += (_, _) => barOffers++;
+
+        (double rowX, double rowY) = DisplayCentre(coordinator, row);
+        (double expectedRowX, double expectedRowY) = PointerInContent(root, view, rowX, rowY);
+        coordinator.PointerWheelDistance(rowX, rowY, 0, 12);
+        coordinator.Update(new LogicalBounds(0, 0, 180, 110));
+        Assert.That(ownerOffers, Is.EqualTo(1));
+        Assert.That(rowOffers, Is.Zero);
+        Assert.That(lastOffer!.X, Is.EqualTo(expectedRowX).Within(0.001));
+        Assert.That(lastOffer.Y, Is.EqualTo(expectedRowY).Within(0.001));
+
+        (double barX, double barY) = DisplayCentre(coordinator, bar);
+        (double expectedBarX, double expectedBarY) = PointerInContent(root, view, barX, barY);
+        double offsetBefore = bar.Offset;
+        coordinator.PointerWheelDistance(barX, barY, 20, 0);
+        coordinator.Update(new LogicalBounds(0, 0, 180, 110));
+        Assert.That(ownerOffers, Is.EqualTo(2));
+        Assert.That(barOffers, Is.Zero, "The private bar's direct handler does not receive the public offer.");
+        Assert.That(bar.Offset, Is.GreaterThan(offsetBefore), "An unhandled offer still scrolls the horizontal bar.");
+        Assert.That(lastOffer!.X, Is.EqualTo(expectedBarX).Within(0.001));
+        Assert.That(lastOffer.Y, Is.EqualTo(expectedBarY).Within(0.001));
+
+        handleOffer = true;
+        offsetBefore = bar.Offset;
+        coordinator.PointerWheelDistance(barX, barY, 20, 0);
+        Assert.That(ownerOffers, Is.EqualTo(3));
+        Assert.That(bar.Offset, Is.EqualTo(offsetBefore).Within(0.001), "Handled prevents the bar's default movement.");
     }
 
     [Test]
@@ -1601,6 +1934,200 @@ public sealed class CollectionInputTests
     }
 
     [Test]
+    public void ListViewCheckboxHoverPriceChangeDoesNotVetoBetaMarkerPress()
+    {
+        using var root = new UiRoot();
+        var view = new ListView([new ListViewColumn("Name", 120), new ListViewColumn("Value", 100)])
+        {
+            CheckBoxes = true
+        };
+        var alpha = new ListViewItem(["alpha", "one"]);
+        var beta = new ListViewItem(["beta", "two"]);
+        view.AddItem(alpha);
+        view.AddItem(beta);
+        view.SelectedItem = alpha;
+        view.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        view.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(220));
+        view.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(84));
+        root.AddChild(view);
+        ListViewRow betaRow = view.Row(beta)!;
+        bool changedPrice = false;
+        using var coordinator = new ControlCoordinator(root, static () => { }, measureText: MeasureText,
+            classifiedChanged: (node, kind) =>
+            {
+                if (changedPrice || !ReferenceEquals(node, betaRow) || kind != UiChangeKind.State || !betaRow.IsHovered)
+                    return;
+                changedPrice = true;
+                alpha.SetCellText(1, "price updated during marker hover");
+            });
+        coordinator.Update(Viewport);
+        int checkedEvents = 0;
+        view.ItemCheckedChanged += (_, args) =>
+        {
+            if (ReferenceEquals(args.Item, beta)) checkedEvents++;
+        };
+
+        (double markerX, double markerY) = DisplayCollectionPoint(coordinator, betaRow, 10);
+        Assert.That(coordinator.PointerPressed(markerX, markerY), Is.True);
+        coordinator.PointerReleased(markerX, markerY);
+
+        Assert.That(changedPrice, Is.True);
+        Assert.That(alpha.Cells[1], Is.EqualTo("price updated during marker hover"));
+        Assert.That(view.SelectedItem, Is.SameAs(beta));
+        Assert.That(beta.IsChecked, Is.True);
+        Assert.That(checkedEvents, Is.EqualTo(1));
+    }
+
+    [TestCase("price")]
+    [TestCase("scroll-price")]
+    [TestCase("replacement")]
+    public void ListViewCheckboxSelectionCallbackKeepsOriginalTargetAfterReveal(string change)
+    {
+        using var root = new UiRoot();
+        var viewport = new ScrollViewport();
+        viewport.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        viewport.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(80));
+        viewport.LocalStyle.Set(LayoutProperties.OverflowY, OverflowMode.Auto);
+        var content = new UiElement();
+        content.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        var spacer = new UiElement();
+        spacer.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        spacer.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(30));
+        var view = new ListView([new ListViewColumn("Name", 120), new ListViewColumn("Value", 100)])
+        {
+            CheckBoxes = true
+        };
+        view.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        view.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(220));
+        view.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(84));
+        var alpha = new ListViewItem(["alpha", "one"]);
+        var beta = new ListViewItem(["beta", "two"]);
+        var replacement = new ListViewItem(["replacement", "new"]);
+        view.AddItem(alpha);
+        view.AddItem(beta);
+        view.SelectedItem = alpha;
+        content.AddChild(spacer);
+        content.AddChild(view);
+        viewport.AddChild(content);
+        root.AddChild(viewport);
+        using var coordinator = new ControlCoordinator(root, static () => { }, measureText: MeasureText);
+        coordinator.Update(Viewport);
+        viewport.ScrollTo(26);
+        coordinator.Update(Viewport);
+
+        Assert.That(viewport.Offset, Is.EqualTo(26).Within(0.001));
+        ListViewRow betaRow = view.Row(beta)!;
+        Assert.That(coordinator.TryGetDisplayPlacement(betaRow, out LogicalBounds initialDisplay, out LogicalBounds initialClip), Is.True);
+        LogicalBounds contentBounds = coordinator.GetContentBounds(betaRow);
+        double markerOffset = Math.Min(20, Math.Min(contentBounds.Width, contentBounds.Height)) / 2;
+        (double pointerX, double pointerY) = DisplayCollectionPoint(coordinator, betaRow, markerOffset);
+        Assert.That(initialDisplay.Contains(pointerX, pointerY) && initialClip.Contains(pointerX, pointerY), Is.True,
+            "The marker centre is visible while the original row still needs reveal.");
+        Assert.That(initialDisplay.Bottom, Is.GreaterThan(initialClip.Bottom));
+
+        bool priceChangedDuringReveal = false;
+        if (change == "scroll-price")
+            viewport.ScrollChanged += (_, _) =>
+            {
+                if (priceChangedDuringReveal || viewport.Offset <= 26) return;
+                priceChangedDuringReveal = true;
+                alpha.SetCellText(1, "price updated");
+            };
+
+        var eventOrder = new List<string>();
+        var checkedItems = new List<(ListViewItem Item, bool OldValue, bool NewValue)>();
+        view.SelectionChanged += (_, args) =>
+        {
+            eventOrder.Add("selection");
+            if (!ReferenceEquals(args.NewItem, beta)) return;
+
+            if (change == "price")
+                alpha.SetCellText(1, "price updated");
+            else if (change == "replacement")
+            {
+                view.RemoveItem(beta);
+                view.AddItem(replacement);
+            }
+        };
+        view.ItemCheckedChanged += (_, args) =>
+        {
+            checkedItems.Add((args.Item, args.OldValue, args.NewValue));
+            eventOrder.Add("checked");
+        };
+
+        Assert.That(coordinator.PointerPressed(pointerX, pointerY), Is.True);
+        coordinator.PointerReleased(pointerX, pointerY);
+
+        Assert.That(viewport.Offset, Is.GreaterThan(26), "The original clipped row is revealed before selection callbacks.");
+        if (change is "price" or "scroll-price")
+        {
+            if (change == "scroll-price") Assert.That(priceChangedDuringReveal, Is.True);
+            Assert.That(view.SelectedItem, Is.SameAs(beta));
+            Assert.That(beta.IsChecked, Is.True,
+                "An unrelated price edit must not veto the original marker check after reveal.");
+            Assert.That(alpha.Cells[1], Is.EqualTo("price updated"));
+            Assert.That(checkedItems, Is.EqualTo(new[] { (beta, false, true) }));
+            Assert.That(eventOrder, Is.EqualTo(new[] { "selection", "checked" }));
+
+            Assert.That(coordinator.SetKeyboardTarget(betaRow), Is.True);
+            coordinator.SetKeyboardFocus(true);
+            coordinator.SpacePressed(isRepeat: false, control: false, alt: false, super: false);
+            coordinator.SpaceReleased();
+
+            Assert.That(beta.IsChecked, Is.False);
+            Assert.That(checkedItems, Is.EqualTo(new[] { (beta, false, true), (beta, true, false) }));
+            Assert.That(eventOrder, Is.EqualTo(new[] { "selection", "checked", "checked" }));
+        }
+        else
+        {
+            Assert.That(view.SelectedItem, Is.SameAs(alpha), "Removal selects the existing neighbouring row.");
+            Assert.That(view.Items, Does.Contain(replacement));
+            Assert.That(beta.IsChecked, Is.False);
+            Assert.That(replacement.IsChecked, Is.False);
+            Assert.That(checkedItems, Is.Empty);
+            Assert.That(eventOrder, Is.EqualTo(new[] { "selection", "selection" }));
+        }
+    }
+
+    [TestCase("disabled")]
+    [TestCase("already checked")]
+    public void ListViewCheckboxSelectionCallbackDoesNotCheckAnInvalidOrAlreadyChangedTarget(string change)
+    {
+        using var fixture = new ListViewHarness();
+        fixture.View.CheckBoxes = true;
+        fixture.View.SelectedItem = fixture.Alpha;
+        ListViewRow betaRow = fixture.View.Row(fixture.Beta)!;
+        var checkedItems = new List<(ListViewItem Item, bool OldValue, bool NewValue)>();
+        fixture.View.SelectionChanged += (_, args) =>
+        {
+            if (!ReferenceEquals(args.NewItem, fixture.Beta)) return;
+
+            if (change == "disabled")
+                betaRow.IsEnabled = false;
+            else
+                fixture.Beta.IsChecked = true;
+        };
+        fixture.View.ItemCheckedChanged += (_, args) =>
+            checkedItems.Add((args.Item, args.OldValue, args.NewValue));
+
+        Assert.That(fixture.Coordinator.PointerPressed(12, 66), Is.True);
+        fixture.Coordinator.PointerReleased(12, 66);
+
+        if (change == "disabled")
+        {
+            Assert.That(betaRow.IsEnabled, Is.False);
+            Assert.That(fixture.Beta.IsChecked, Is.False);
+            Assert.That(checkedItems, Is.Empty);
+        }
+        else
+        {
+            Assert.That(fixture.Beta.IsChecked, Is.True);
+            Assert.That(checkedItems, Is.EqualTo(new[] { (fixture.Beta, false, true) }),
+                "The application check is the only toggle; release must not reverse it.");
+        }
+    }
+
+    [Test]
     public void TransformedListViewCheckboxUsesSourceCoordinatesAtPressAndRelease()
     {
         var root = new UiRoot();
@@ -1635,6 +2162,64 @@ public sealed class CollectionInputTests
 
         Assert.That(beta.IsChecked, Is.True);
         Assert.That(view.SelectedItem, Is.SameAs(beta));
+    }
+
+    [Test]
+    public void ListViewCheckboxPressCleanupMovingMarkerRejectsCheck()
+    {
+        using var root = new UiRoot();
+        var view = new ListView([new ListViewColumn("Name", 120), new ListViewColumn("Value", 100)])
+        {
+            CheckBoxes = true
+        };
+        var alpha = new ListViewItem(["alpha", "one"]);
+        var beta = new ListViewItem(["beta", "two"]);
+        view.AddItem(alpha);
+        view.AddItem(beta);
+        view.SelectedItem = alpha;
+        SetCollectionTransform(view, 1.5, -66);
+        root.AddChild(view);
+        ListViewRow row = view.Row(beta)!;
+        row.LocalStyle.Set(LayoutProperties.PaddingLeft, 0d);
+        bool watchPressedClear = false;
+        bool movedAfterPressCleanup = false;
+        int checkedEvents = 0;
+        view.ItemCheckedChanged += (_, _) => checkedEvents++;
+        using var coordinator = new ControlCoordinator(root, static () => { }, measureText: MeasureText,
+            classifiedChanged: (node, kind) =>
+            {
+                if (!watchPressedClear || movedAfterPressCleanup || !ReferenceEquals(node, row) ||
+                    kind != UiChangeKind.State || row.IsPressed)
+                    return;
+
+                movedAfterPressCleanup = true;
+                row.LocalStyle.Set(LayoutProperties.PaddingLeft, 32d);
+            });
+        coordinator.Update(Viewport);
+        LogicalBounds content = coordinator.GetContentBounds(row);
+        double markerOffset = Math.Min(20, Math.Min(content.Width, content.Height)) / 2;
+        (double pointerX, double pointerY) = DisplayCollectionPoint(coordinator, row, markerOffset);
+        Assert.That(coordinator.TryGetDisplayPlacement(row, out LogicalBounds initialDisplay, out LogicalBounds initialClip), Is.True);
+        Assert.That(initialDisplay.Contains(pointerX, pointerY) && initialClip.Contains(pointerX, pointerY), Is.True);
+        int selections = 0;
+        view.SelectionChanged += (_, _) => selections++;
+
+        Assert.That(coordinator.PointerPressed(pointerX, pointerY), Is.True);
+        watchPressedClear = true;
+        coordinator.PointerReleased(pointerX, pointerY);
+        coordinator.Update(Viewport);
+
+        Assert.That(movedAfterPressCleanup, Is.True);
+        Assert.That(coordinator.TryGetDisplayPlacement(row, out LogicalBounds releasedDisplay, out LogicalBounds releasedClip), Is.True);
+        Assert.That(releasedDisplay.Contains(pointerX, pointerY) && releasedClip.Contains(pointerX, pointerY), Is.True,
+            "The release point remains inside the original row.");
+        (double currentMarkerX, double currentMarkerY) = DisplayCollectionPoint(coordinator, row, markerOffset);
+        Assert.That(Math.Abs(currentMarkerX - pointerX) + Math.Abs(currentMarkerY - pointerY), Is.GreaterThan(20),
+            "Pressed cleanup moves the marker away before the check is committed.");
+        Assert.That(view.SelectedItem, Is.SameAs(alpha), "A changed marker must cancel the old row action.");
+        Assert.That(selections, Is.Zero);
+        Assert.That(beta.IsChecked, Is.False);
+        Assert.That(checkedEvents, Is.Zero);
     }
 
     [TestCase(2d, 20d, 0d)]

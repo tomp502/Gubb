@@ -151,11 +151,13 @@ public static partial class GubbTestHost
         if (button.IsDisposed || !IsVisibleForTesting(button) ||
             !coordinator.TryGetDisplayPlacement(button, out LogicalBounds bounds, out LogicalBounds clip,
                 completedLayoutOnly: true)) return null;
-        LogicalBounds visible = bounds.Intersect(clip).Intersect(viewport);
-        if (!double.IsFinite(visible.X) || !double.IsFinite(visible.Y) ||
-            !double.IsFinite(visible.Width) || !double.IsFinite(visible.Height) || visible.Width <= 0 || visible.Height <= 0 ||
-            visible != bounds)
+        static bool Encloses(LogicalBounds outer, LogicalBounds inner) =>
+            inner.X >= outer.X && inner.Y >= outer.Y && inner.Right <= outer.Right && inner.Bottom <= outer.Bottom;
+
+        if (bounds.Width <= 0 || bounds.Height <= 0 || !Encloses(clip, bounds) || !Encloses(viewport, bounds))
             return null;
+        // Intersecting then subtracting fractional edges can change an otherwise identical width by a floating-point unit.
+        LogicalBounds visible = bounds;
         TestingRequest request = new(X: requestedX, Y: requestedY);
         (double X, double Y)? hit = FindTestHit(coordinator, button, visible, request);
         if (hit is null) return null;

@@ -356,7 +356,31 @@ public sealed class ListViewRetainedBehaviourTests
         view.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(160));
         view.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(300));
         TextContentMeasurer measure = (text, family, size, wrap, weight, identity, _, _) => new TextContentMetrics(text.Length * 7, 7, 14);
-        using var coordinator = new ControlCoordinator(root, static () => { }, measureText: measure);
+        bool armed = false;
+        bool changed = false;
+        long focusIntentGeneration = 0;
+        long outerIntentGeneration = 0;
+        long successorIntentGeneration = 0;
+        using var coordinator = new ControlCoordinator(root, static () => { }, measureText: measure,
+            classifiedChanged: (node, kind) =>
+            {
+                if (!armed || changed || kind != UiChangeKind.State || !ReferenceEquals(node, view.Row(items[0]))) return;
+                changed = true;
+                Assert.That(view.TryGetStagedFocusIntent(out ListViewItem? outerItem, out outerIntentGeneration,
+                    out _, out _, out _), Is.True);
+                Assert.That(outerItem, Is.SameAs(items[2]));
+                Assert.That(outerIntentGeneration, Is.EqualTo(focusIntentGeneration + 1));
+
+                view.AddItem(successor);
+                Assert.That(view.FocusIntentGeneration, Is.EqualTo(outerIntentGeneration));
+                view.RecordLogicalFocus(view.Row(successor)!);
+                Assert.That(view.FocusIntentGeneration, Is.EqualTo(outerIntentGeneration));
+                view.SelectedItem = successor;
+                Assert.That(view.HasCurrentFocusIntent(out ListViewItem? successorIntentItem, out successorIntentGeneration,
+                    out _, out _, out _), Is.True);
+                Assert.That(successorIntentItem, Is.SameAs(successor));
+                Assert.That(successorIntentGeneration, Is.GreaterThan(outerIntentGeneration));
+            });
         coordinator.Update(new(0, 0, 160, 300));
         List<Control> focusAdmissions = [];
         coordinator.FocusAdmission = control => { focusAdmissions.Add(control); return true; };
@@ -365,30 +389,10 @@ public sealed class ListViewRetainedBehaviourTests
         coordinator.SetKeyboardFocus(true);
         focusAdmissions.Clear();
         long focusRevision = coordinator.KeyboardFocusRevision;
-        long focusIntentGeneration = view.FocusIntentGeneration;
-        bool changed = false;
-        long outerIntentGeneration = 0;
-        long successorIntentGeneration = 0;
-
-        view.SelectFromInput(items[2], phase =>
-        {
-            if (phase != 1 || changed) return;
-            changed = true;
-            Assert.That(view.TryGetStagedFocusIntent(out ListViewItem? outerItem, out outerIntentGeneration,
-                out _, out _, out _), Is.True);
-            Assert.That(outerItem, Is.SameAs(items[2]));
-            Assert.That(outerIntentGeneration, Is.EqualTo(focusIntentGeneration + 1));
-
-            view.AddItem(successor);
-            Assert.That(view.FocusIntentGeneration, Is.EqualTo(outerIntentGeneration));
-            view.RecordLogicalFocus(view.Row(successor)!);
-            Assert.That(view.FocusIntentGeneration, Is.EqualTo(outerIntentGeneration));
-            view.SelectedItem = successor;
-            Assert.That(view.HasCurrentFocusIntent(out ListViewItem? successorIntentItem, out successorIntentGeneration,
-                out _, out _, out _), Is.True);
-            Assert.That(successorIntentItem, Is.SameAs(successor));
-            Assert.That(successorIntentGeneration, Is.GreaterThan(outerIntentGeneration));
-        });
+        focusIntentGeneration = view.FocusIntentGeneration;
+        armed = true;
+        view.SelectFromInput(items[2]);
+        armed = false;
 
         Assert.That(changed, Is.True);
         Assert.That(view.FocusIntentGeneration, Is.EqualTo(successorIntentGeneration));

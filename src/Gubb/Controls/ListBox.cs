@@ -926,10 +926,12 @@ public partial class ListBox : UiElement
     private bool IsFocusIntentTargetValid(ListItem? item) => item is null
         ? _items.Count == 0 && !_emptyRow.IsDisposed
         : Owns(item);
-    internal bool IsCurrentPrivateRow(Button row, ListItem? item) => !IsDisposed && !_viewport.IsDisposed && !_content.IsDisposed &&
+    private bool IsCurrentListPartsTree => !IsDisposed && !_viewport.IsDisposed && !_content.IsDisposed &&
         InternalChildren.Count == 1 && ReferenceEquals(InternalChildren[0], _viewport) && ReferenceEquals(_viewport.Parent, this) &&
         _viewport.InternalChildren.Count == 1 && ReferenceEquals(_viewport.InternalChildren[0], _content) &&
-        ReferenceEquals(_content.Parent, _viewport) && !row.IsDisposed && ReferenceEquals(row.Parent, _content) &&
+        ReferenceEquals(_content.Parent, _viewport);
+    internal bool IsCurrentPrivateRow(Button row, ListItem? item) => IsCurrentListPartsTree &&
+        !row.IsDisposed && ReferenceEquals(row.Parent, _content) &&
         (item is null ? _items.Count == 0 && ReferenceEquals(row, _emptyRow) :
             ReferenceEquals(item.RawListBox, this) && ReferenceEquals(_rows.GetValueOrDefault(item), row));
     internal long Revision => _revision;
@@ -1023,7 +1025,7 @@ public partial class ListBox : UiElement
         return true;
     }
 
-    private Button? CapturePendingKeyboardNavigationTarget(ControlCoordinator root)
+    internal override Button? CapturePendingKeyboardNavigationTarget(ControlCoordinator root)
     {
         Func<bool>? authority = _focusIntentAuthority;
         if (!_focusIntentPending || _focusIntentKind != FocusIntentKind.Selection ||
@@ -1046,7 +1048,7 @@ public partial class ListBox : UiElement
         ControlCoordinator.CollectionPageNavigationStamp stamp =
             root.CaptureCollectionPageNavigationStampForOwner(this, row);
         root.EnsureCurrentForOwner();
-        if (!IsCurrentKeyboardState(state) || !root.IsInputFocusOwnerEligible(this) ||
+        if (!IsCurrentKeyboardState(state) ||
             !root.TryReserveCollectionPageNavigationForOwner(stamp, this, row, out BlockLayoutResult? layout)) return true;
         PageNavigate(forward, layout, shift, control);
         return true;
@@ -1173,6 +1175,17 @@ public partial class ListBox : UiElement
     internal override UiElement? ResolveOwnedButtonLogicalFocusTarget(Button button) =>
         TryGetOwnedButton(button, out _, out _) ? this : null;
     internal override bool OwnsInputPart(Control part) => part is Button button && TryGetOwnedButton(button, out _, out _);
+    /// <inheritdoc/>
+    protected internal override bool OwnsPointerWheelPart(UiElement hit)
+    {
+        if (hit is Button row)
+        {
+            if (!IsCurrentListPartsTree || row.IsDisposed || !ReferenceEquals(row.Parent, _content)) return false;
+            if (ReferenceEquals(row, _emptyRow)) return _items.Count == 0;
+            return TryGetItem(row, out ListItem? item) && item is not null && ReferenceEquals(item.RawListBox, this);
+        }
+        return IsCurrentListPartsTree && (ReferenceEquals(hit, _viewport) || ReferenceEquals(hit, _content));
+    }
     internal override object? BeginOwnedButtonPress(Button button, long identity, OwnedButtonPressStart start)
     {
         if (!TryGetOwnedButton(button, out ListItem? item, out bool empty) || empty || item is null) return null;
@@ -1467,7 +1480,6 @@ public partial class ListBox : UiElement
         long epoch = _selectionEpoch;
         long revision = _revision, attachment = AttachmentVersion;
         ListBoxSelectionMode mode = _selectionMode;
-        Func<bool>? focusGuard = CaptureFocusRequestGuard(item);
         if (_selectionMode != ListBoxSelectionMode.Extended || (!shift && !control))
         {
             _selectionAnchor = item;
@@ -1490,6 +1502,7 @@ public partial class ListBox : UiElement
         }
         if (_selectionEpoch == epoch)
         {
+            Func<bool>? focusGuard = CaptureFocusRequestGuard(item);
             NotifyChanged(UiChangeKind.Layout);
             if (!IsDisposed && _revision == revision && AttachmentVersion == attachment && _selectionMode == mode &&
                 _selectionEpoch == epoch && (focusGuard?.Invoke() ?? true)) RequestFocus(item, FocusIntentKind.Selection, focusGuard);

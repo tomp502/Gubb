@@ -147,6 +147,53 @@ public sealed class PriorityCoreControlTests
     }
 
     [Test]
+    public void PropertyGrid_keeps_wheel_mapping_for_choice_and_exposed_scroll_bar()
+    {
+        var mode = PropertyGridItem.Choice("mode", "Mode", "safe", ["safe", "fast"]);
+        var grid = new PropertyGrid([mode]);
+        grid.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(320));
+        grid.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(64));
+        var root = new UiRoot();
+        root.AddChild(grid);
+        using var coordinator = new ControlCoordinator(root, static () => { },
+            prepareText: MeasureText, measureText: MeasureMetrics);
+        coordinator.Update(new LogicalBounds(0, 0, 320, 64));
+
+        DropDownList choice = Descendants(grid).OfType<DropDownList>().Single();
+        ScrollBar scrollBar = Descendants(grid).OfType<ScrollBar>().Single();
+        Assert.That(coordinator.TryGetDisplayPlacement(choice, out LogicalBounds choiceBounds, out _), Is.True);
+        Assert.That(coordinator.TryGetDisplayPlacement(scrollBar, out LogicalBounds barBounds, out _), Is.True);
+        int gridOffers = 0;
+        int choiceOffers = 0;
+        int barOffers = 0;
+        grid.PointerWheel += (_, args) =>
+        {
+            gridOffers++;
+            args.Handled = true;
+        };
+        choice.PointerWheel += (_, _) => choiceOffers++;
+        scrollBar.PointerWheel += (_, _) => barOffers++;
+
+        coordinator.PointerWheelDistance(choiceBounds.X + 5, choiceBounds.Y + 5, 0, 20);
+        coordinator.Update(new LogicalBounds(0, 0, 320, 64));
+        coordinator.PointerWheelDistance(barBounds.X + barBounds.Width / 2,
+            barBounds.Y + barBounds.Height / 2, 0, 20);
+        coordinator.Update(new LogicalBounds(0, 0, 320, 64));
+
+        Assert.That(gridOffers, Is.Zero);
+        Assert.That(choiceOffers, Is.EqualTo(1));
+        Assert.That(barOffers, Is.EqualTo(1));
+
+        static IEnumerable<UiElement> Descendants(UiElement element)
+        {
+            yield return element;
+            foreach (UiNode child in element.InternalChildren)
+                if (child is UiElement nested)
+                    foreach (UiElement descendant in Descendants(nested)) yield return descendant;
+        }
+    }
+
+    [Test]
     public void PropertyGridChoiceCopiesItsDomainAndRejectsInvalidValuesWithoutPublishing()
     {
         var choices = new List<string> { "safe", "fast" };

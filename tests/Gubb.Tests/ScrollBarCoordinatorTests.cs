@@ -348,6 +348,49 @@ public sealed class ScrollBarCoordinatorTests
     }
 
     [Test]
+    public void FileBrowserEntriesBandScrollbarKeepsWheelOwnershipBesideItsListBox()
+    {
+        using var root = new UiRoot();
+        var host = new UiElement();
+        host.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Flex);
+        host.LocalStyle.Set(LayoutProperties.Direction, FlexDirection.Column);
+        host.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(240));
+        host.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(80));
+
+        var entries = new ListBox();
+        entries.ViewportStyle.Set(LayoutProperties.Height, LayoutLength.Percentage(100));
+        for (int index = 0; index < 12; index++) entries.AddItem(new ListItem($"File {index:D2}"));
+
+        var band = new FileBrowserEntriesBand(entries);
+        host.AddChild(band);
+        root.AddChild(host);
+
+        using var coordinator = new ControlCoordinator(root, static () => { }, measureText: MeasureText);
+        coordinator.Update(new LogicalBounds(0, 0, 360, 200));
+
+        Assert.That(entries.OwnsViewport(band.ScrollBar.Viewport), Is.True);
+        Assert.That(band.ScrollBar.HasScrollableRange, Is.True);
+        Assert.That(coordinator.TryGetDisplayPlacement(band.ScrollBar, out LogicalBounds barBounds, out _), Is.True);
+        Assert.That(barBounds.Width, Is.GreaterThan(0));
+        Assert.That(barBounds.Height, Is.GreaterThan(0));
+
+        int barWheelEvents = 0;
+        int entriesWheelEvents = 0;
+        band.ScrollBar.PointerWheel += (_, _) => barWheelEvents++;
+        entries.PointerWheel += (_, _) => entriesWheelEvents++;
+
+        double hitX = barBounds.X + barBounds.Width / 2;
+        double hitY = barBounds.Y + barBounds.Height / 2;
+        coordinator.PointerWheelDistance(hitX, hitY, 0, 12);
+        coordinator.Update(new LogicalBounds(0, 0, 360, 200));
+
+        Assert.That(barWheelEvents, Is.EqualTo(1), "The displayed sibling scrollbar receives the wheel hit once.");
+        Assert.That(entriesWheelEvents, Is.Zero, "The adjacent ListBox does not claim the scrollbar's wheel hit.");
+        Assert.That(band.ScrollBar.Viewport.ScrollOffsetY, Is.EqualTo(12),
+            "The scrollbar applies the logical wheel distance to its linked ListBox viewport.");
+    }
+
+    [Test]
     public void ThumbDragRemainsCapturedOutsideTrackAndCommitsClampedOffsetOnRelease()
     {
         using var fixture = new Harness();
