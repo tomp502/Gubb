@@ -125,7 +125,8 @@
 
 <section aria-labelledby="requirements-heading">
   <h2 id="requirements-heading">Prepare the SDK</h2>
-  <p>Install the <a href="https://dotnet.microsoft.com/download/dotnet/10.0">.NET 10 SDK</a>, version 10.0.401 or a later 10.0.4xx patch, and a Vulkan graphics driver. Use Windows or a Linux Wayland session. If you use Visual Studio, install its <strong>.NET desktop development</strong> workload.</p>
+  <p>Install the <a href="https://dotnet.microsoft.com/download/dotnet/10.0">.NET 10 SDK</a>, version 10.0.401 or a later 10.0.4xx patch. Use Windows or a local Linux X11 or Wayland desktop session. Install the <a href="windows.html#linux-heading">system libraries for your Linux session</a>. If you use Visual Studio, install its <strong>.NET desktop development</strong> workload.</p>
+  <p>The starter uses Vulkan by default and needs a working Vulkan graphics driver. You can <a href="#renderer-heading">choose Software before the first run</a> if the machine has no Vulkan driver. Software draws on the CPU; it does not require a GPU driver. See <a href="windows.html#renderer-heading">renderer requirements and limits</a>.</p>
   <p>Download the <a href="https://github.com/tomp502/Gubb/releases/download/v0.8.2/Gubb-SDK-0.8.2.zip">Gubb 0.8.2 SDK ZIP</a>. Unzip it into a folder named <code>gubb-sdk</code>, with <code>packages/</code> and <code>starter/</code> directly inside. Keep both folders there. You do not need to clone Gubb, restore a separate tool or install the Vulkan SDK.</p>
 </section>
 
@@ -139,18 +140,23 @@ dotnet new install "$PWD/gubb-sdk/starter"</code></pre>
 
 <section aria-labelledby="create-heading">
   <h2 id="create-heading">Create and run the Counter</h2>
-  <p>Use the commands for your operating system in the same folder. The first command creates a project called <code>HelloGubb</code>. The last one restores its packages, builds it and opens the window.</p>
+  <p>Use the commands for your operating system in the same folder. The first command creates a project called <code>HelloGubb</code>. Then choose the renderer and run the project below.</p>
   <h3>Windows</h3>
   <pre><code class="language-powershell">dotnet new gubb-starter --name HelloGubb --output HelloGubb --platform Win32
-cd HelloGubb
-dotnet run</code></pre>
-  <p>Or open <code>HelloGubb.csproj</code> in Visual Studio and press F5.</p>
-  <h3>Linux desktop with the current template</h3>
-  <p>For the current source template or a matching SDK containing <code>Gubb.Linux</code>, use <code>--platform Linux</code>. Run inside a local X11 or Wayland desktop session with the <a href="windows.html#linux-heading">required system libraries</a>.</p>
-  <p>If you are using the <strong>0.8.2 SDK</strong>, use <code>--platform Wayland</code> instead and run in a Wayland session. That older template uses <code>Gubb.Wayland</code> and does not accept <code>Linux</code>. Keep its template and packages together. See <a href="build-and-distribute.html#linux-heading">upgrading a Linux project</a> when moving to a matching current SDK.</p>
+cd HelloGubb</code></pre>
+  <h3>Linux desktop</h3>
+  <p>The Linux project uses <code>Gubb.Linux</code> and selects X11 or Wayland from your desktop session.</p>
   <pre><code class="language-bash">dotnet new gubb-starter --name HelloGubb --output HelloGubb --platform Linux
-cd HelloGubb
-dotnet run</code></pre>
+cd HelloGubb</code></pre>
+  <h3 id="renderer-heading">Choose the renderer, then run</h3>
+  <p>Keep <code>Program.cs</code> as generated to use Vulkan. To use Software, replace its entry-point call before running:</p>
+  <pre><code class="language-csharp">using Gubb.Hosting;
+
+GubbApplication.Run(new HelloGubb.StarterForm(), Renderer.Software);</code></pre>
+  <p>This is the complete <code>Program.cs</code> for a project created with <code>--name HelloGubb</code>. If you chose another name, keep the namespace of your generated <code>StarterForm</code> in that call. The renderer is an explicit choice; Gubb does not fall back to Software if Vulkan fails.</p>
+  <p>From the generated project directory, restore, build and open the Counter:</p>
+  <pre><code class="language-bash">dotnet run</code></pre>
+  <p>On Windows, you can instead open <code>HelloGubb.csproj</code> in Visual Studio and press F5. For an application folder to copy to another machine, follow <a href="build-and-distribute.html#starter-heading">Windows publish</a> or <a href="build-and-distribute.html#linux-heading">Linux publish</a> using the same selected SDK.</p>
   <p>The window starts at <code>Count: 7</code>. Click <strong>Increment</strong> once to see <code>Count: 8</code>.</p>
   <figure><a class="screenshot-link" href="assets/screenshots/24-starter-count-8.png"><img src="assets/screenshots/24-starter-count-8.png" alt="The starter Counter after one click, showing Count: 8."></a><figcaption>The starter Counter after one click, showing <code>Count: 8</code>.</figcaption></figure>
   <p>Close the app before editing the files.</p>
@@ -160,7 +166,7 @@ dotnet run</code></pre>
   <h2 id="edit-heading">Change the button</h2>
   <p>In <code>Form.html</code>, replace the existing button line.</p>
   <pre><code class="language-html">&lt;button id="increment" class="starter-increment"&gt;Add two&lt;/button&gt;</code></pre>
-  <p><code>Program.cs</code> opens the form. In <code>StarterForm.cs</code>, find the <code>Click</code> subscription in <code>OnLoad</code>. The handler below adds two to the count on its own line, then writes the new value to the label. Use this block to replace the compact handler in the 0.8.2 template. In the current source template, change only <code>_count++;</code> to <code>_count += 2;</code>.</p>
+  <p><code>Program.cs</code> opens the form. In <code>StarterForm.cs</code>, find the <code>Click</code> subscription in <code>OnLoad</code>. Replace that handler with the block below. It adds two to the count, then writes the new value to the label.</p>
   <pre><code class="language-csharp">controls.Increment.Click += (_, _) =&gt;
 {
     _count += 2;
@@ -172,6 +178,12 @@ dotnet run</code></pre>
   <p>Why is the button still called <code>controls.Increment</code> in C#? Gubb generates that property from <code>id="increment"</code>. You changed the caption and kept the ID, so the same property still points to the button. The starter project’s <code>GubbForm</code> item opts into this wrapper with <code>ControlsClass</code>; see <a href="events.html#generated-controls">how generated controls work</a>.</p>
   <p>Each build compiles <code>Form.html</code> and its linked CSS into a <code>.gubb</code> resource and embeds it in your application.</p>
 </section>
+
+<details id="older-sdk">
+  <summary>Using the older 0.8.2 Linux template</summary>
+  <p>If you are using the <strong>0.8.2 SDK</strong>, use <code>--platform Wayland</code> instead and run in a Wayland session. That older template uses <code>Gubb.Wayland</code> and does not accept <code>Linux</code>. Keep its template and packages together. See <a href="build-and-distribute.html#linux-heading">upgrading a Linux project</a> when moving to a matching current SDK.</p>
+  <p>The <code>--platform Linux</code> command and Software example above describe the current SDK.</p>
+</details>
 
 <section aria-labelledby="next-heading">
   <h2 id="next-heading">Continue</h2>

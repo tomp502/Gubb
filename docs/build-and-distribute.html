@@ -123,9 +123,9 @@
 <h1>Build and distribute</h1>
 <p class="lede">Publish the starter as an application folder, or build one of the samples from the Gubb source tree. Each route compiles forms during the normal project build.</p>
 <h2 id="starter-heading">Publish a Windows app from the SDK starter</h2>
-<p>Follow the <a href="first-application.html#requirements-heading">starter setup</a> for the 0.8.2 SDK. Open the generated Windows project directory and publish the application.</p>
+<p>Follow the <a href="first-application.html#requirements-heading">starter setup</a>. Open the generated Windows project directory and publish the application using the same SDK.</p>
 <pre><code class="language-powershell">dotnet publish HelloGubb.csproj -c Release -r win-x64 --self-contained true -o ../HelloGubb-win-x64</code></pre>
-<p>Copy the whole <code>HelloGubb-win-x64</code> directory, including the native libraries, and start <code>HelloGubb.exe</code> on 64-bit Windows. A self-contained publish includes the .NET runtime. With <code>--self-contained false</code> the folder is smaller and the destination needs the .NET 10 runtime. The Win32 starter uses Vulkan and needs a working Vulkan driver.</p>
+<p>Copy the whole <code>HelloGubb-win-x64</code> directory, including the native libraries, and start <code>HelloGubb.exe</code> on 64-bit Windows. A self-contained publish includes the .NET runtime. With <code>--self-contained false</code> the folder is smaller and the destination needs the .NET 10 runtime. The starter uses Vulkan by default and needs a working Vulkan driver unless you <a href="first-application.html#renderer-heading">choose Software before building</a>.</p>
 <h2 id="linux-heading">Publish a Linux app with the current SDK</h2>
 <p>Create the project with <code>--platform Linux</code> using a matching SDK containing <code>Gubb.Linux</code>. From that generated project directory, publish for x64 Linux:</p>
 <pre><code class="language-bash">dotnet publish HelloGubb.csproj -c Release -r linux-x64 --self-contained true -o ../HelloGubb-linux-x64
