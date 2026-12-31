@@ -8,26 +8,23 @@ This release also introduces four additional Windows renderers, X11 support, a 2
 
 ### Performance
 
-We measured the following changes on Windows during development of 0.8.3.
+**Live Dashboard on Windows.** The 0.8.3 release candidate applied all 796 price updates across 64 rows in 30 seconds on each of six renderers, with typing, scrolling and price flashes enabled. Compared with the 30 December development build, all six completed fewer draws and allocated **5.8% to 14.1% less managed memory per successful draw**.
 
-| Operation | Before | After | Reduction |
+| Live Dashboard measurement | 30 December | 31 December candidate | Change |
 |---|---:|---:|---:|
-| Resizing a window, Vulkan | 14.49 s | 6.03 s | **58%** |
-| Resizing a window, GDI | 12.04 s | 7.44 s | **38%** |
-| Live Dashboard managed allocations per successful draw, Vulkan | 107.76 kB | 25.72 kB | **76%** |
-| Live Dashboard draw time, Vulkan (95th percentile) | 2.62 ms | 0.84 ms | **68%** |
+| Vulkan allocation per successful draw | 25.72 kB | 22.93 kB | −11% |
+| Vulkan draw time (95th percentile) | 0.84 ms | 0.65 ms | −23% |
+| Direct3D 12 draw time (95th percentile) | 3.87 ms | 4.04 ms | +4% |
 
-**Resizing.** We narrowed a responsive application window from 1,280 pixels to 390 and widened it again four times. The totals include a 100 ms pause after each drag. All six renderers completed the sequence sooner. Gubb reuses more style calculations between layout changes. GPU renderers that draw gradients directly avoid preparing a new image at each size.
+Software draw time at the 95th percentile fell from 7.66 to 3.27 ms. An intervening build recorded 2.35 ms, so the earlier slowdown may still recur.
 
-**Scrolling.** Once a layout has settled, Gubb can reposition its contents without measuring everything again. Across six renderers, our scrolling workload handled **1,810 mouse wheel events without a single full layout**.
+We ran each renderer once per build with the same workload and input. The test runner changed, so the comparison tool marks these observations as unverified. Percentages use the unrounded measurements. There is no equivalent six-renderer baseline for 0.8.2.
 
-**Frequent updates.** Live Dashboard applied 796 price updates across 64 rows in 30 seconds, with animations and price flashes enabled. All six renderers allocated less managed memory per successful draw. Gubb reuses more prepared text, avoids unnecessary layout work when labels change and records drawings with fewer temporary allocations.
+**Resizing and scrolling during development.** In separate Windows tests on 30 and 31 December 2026, resizing a responsive window from 1,280 pixels to 390 and back four times took **6.03 seconds on Vulkan**, down from 14.49 seconds, and **7.44 seconds on GDI**, down from 12.04 seconds. These totals include a 100 ms pause after each drag. Gubb reuses style calculations between layout changes and can draw gradients directly on supported GPUs.
 
-The improvements vary by renderer and workload. In the same Dashboard comparison, Software's 95th-percentile draw time increased from 5.63 ms to 7.66 ms.
+Once a layout has settled, Gubb can reposition its contents without measuring everything again. The 31 December development build handled **1,810 mouse wheel events without a single full layout** across six renderers. We measured resizing and scrolling separately from the release candidate.
 
-The resize measurements compare builds from 30 and 31 December 2026. The Dashboard measurements compare builds from 27 and 30 December 2026. Each comparison used one run per renderer on each build.
-
-See the [performance guide](https://tomp502.github.io/Gubb/performance.html) for results across all six renderers, intermediate measurements and test conditions.
+See the [performance guide](https://tomp502.github.io/Gubb/performance.html) for the six-renderer results, charts and test conditions.
 
 ### Rendering and Linux
 

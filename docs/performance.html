@@ -1,0 +1,393 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark light">
+  <script src="theme.js"></script>
+  <title>Performance in Gubb 0.8.3</title>
+  <link rel="stylesheet" href="docs.css">
+  <link rel="stylesheet" href="performance.css">
+</head>
+<body>
+  <a class="skip-link" href="#content">Skip to content</a>
+  <header class="site-header"><a class="brand" href="index.html">Gubb 0.8.2</a></header>
+  <div class="docs-layout">
+
+    <nav class="docs-nav" aria-label="Documentation">
+      <a href="index.html">Docs home</a>
+      <a href="samples.html">Samples</a>
+      <a href="api/index.html">API reference</a>
+      <details class="guide-menu" open>
+        <summary>Guides</summary>
+        <details class="guide-group">
+          <summary>Get started</summary>
+          <a href="first-application.html">First app</a>
+          <a href="form-authoring.html">Form authoring</a>
+          <a href="layout.html">Layout</a>
+          <a href="settings-form.html">Settings form</a>
+          <a href="calculator.html">Calculator</a>
+          <a href="build-and-distribute.html">Build and distribute</a>
+        </details>
+        <details class="guide-group">
+          <summary>Basics</summary>
+          <a href="button.html">Button</a>
+          <a href="rating.html">Rating</a>
+          <a href="label.html">Label</a>
+          <a href="link-label.html">LinkLabel</a>
+          <a href="check-box.html">CheckBox</a>
+          <a href="radio-button.html">RadioButton</a>
+          <a href="toggle-button.html">ToggleButton</a>
+          <a href="segmented-choice.html">SegmentedChoice</a>
+        </details>
+        <details class="guide-group">
+          <summary>Advanced guides</summary>
+          <a href="advanced.html">Overview</a>
+          <a href="settings-advanced.html">Restore defaults</a>
+          <a href="calculator-operation.html">Calculator operation</a>
+          <a href="jobs-desk-column.html">Jobs Desk column</a>
+          <a href="reuse-search-field.html">Reuse SearchField</a>
+        </details>
+        <details class="guide-group">
+          <summary>Text &amp; input</summary>
+          <a href="text-box.html">TextBox</a>
+          <a href="text-editor.html">TextEditor</a>
+          <a href="numeric-up-down.html">NumericUpDown</a>
+          <a href="domain-up-down.html">DomainUpDown</a>
+          <a href="combo-box.html">ComboBox</a>
+          <a href="drop-down-list.html">DropDownList</a>
+          <a href="date-picker.html">DatePicker</a>
+          <a href="calendar.html">Calendar</a>
+          <a href="time-picker.html">TimePicker</a>
+          <a href="colour-field.html">ColourField</a>
+          <a href="colour-picker.html">ColourPicker</a>
+          <a href="slider.html">Slider</a>
+          <a href="range-slider.html">RangeSlider</a>
+        </details>
+        <details class="guide-group">
+          <summary>Lists &amp; data</summary>
+          <a href="list-box.html">ListBox</a>
+          <a href="list-view.html">ListView</a>
+          <a href="tree-view.html">TreeView</a>
+          <a href="data-grid.html">DataGrid</a>
+          <a href="property-grid.html">PropertyGrid</a>
+        </details>
+        <details class="guide-group">
+          <summary>Display &amp; commands</summary>
+          <a href="progress-bar.html">ProgressBar</a>
+          <a href="image.html">Image</a>
+          <a href="rectangle.html">Rectangle</a>
+          <a href="rich-text-view.html">RichTextView</a>
+          <a href="tool-bar.html">ToolBar</a>
+          <a href="status-bar.html">StatusBar</a>
+          <a href="bar-chart.html">BarChart</a>
+          <a href="split-button.html">SplitButton</a>
+        </details>
+        <details class="guide-group">
+          <summary>Containers &amp; custom views</summary>
+          <a href="tab-view.html">TabView</a>
+          <a href="group-box.html">GroupBox</a>
+          <a href="expander.html">Expander</a>
+          <a href="split-container.html">SplitContainer</a>
+          <a href="scroll-panel.html">ScrollPanel</a>
+          <a href="scroll-bar.html">ScrollBar</a>
+          <a href="scroll-viewport.html">ScrollViewport</a>
+          <a href="custom-control.html">Custom Control</a>
+          <a href="ui-file-browser.html">UiFileBrowser</a>
+          <a href="ui-preview.html">UiPreview</a>
+          <a href="vulkan-canvas-control.html">VulkanCanvasControl</a>
+          <a href="hosted-vulkan-control.html">HostedVulkanControl</a>
+        </details>
+        <details class="guide-group" open>
+          <summary>Application guides</summary>
+          <a href="binding.html">Binding</a>
+          <a href="compiled-format.html">Compiled Format</a>
+          <a href="components.html">Components</a>
+          <a href="contacts.html">Contacts</a>
+          <a href="dashboard-benchmark.html">Dashboard benchmark</a>
+          <a href="designer.html">Designer</a>
+          <a href="events.html">Events</a>
+          <a href="jobs-desk.html">Jobs Desk</a>
+          <a href="performance.html" aria-current="page">Performance measurements</a>
+          <a href="recipes.html">Recipes</a>
+          <a href="reference.html">Reference</a>
+          <a href="styling.html">Styling</a>
+          <a href="testing.html">Testing</a>
+          <a href="themes-and-frames.html">Themes And Frames</a>
+          <a href="windows.html">Windows</a>
+        </details>
+      </details>
+    </nav>
+    <main id="content" tabindex="-1"><article>
+      <h1>Performance in Gubb 0.8.3</h1>
+      <p class="lede">The 0.8.3 release candidate applied 796 price updates in 30 seconds on each of six Windows renderers. All six allocated less managed memory per successful draw than the previous full test on 30 December. Five recorded a lower draw time at the 95th percentile. Direct3D 12 recorded a higher one.</p>
+      <p><a href="#dashboard">Live Dashboard</a> ran on the release candidate. The <a href="#resize">resize</a>, <a href="#scroll">scrolling</a>, <a href="#type">text editing</a> and <a href="#draw">icon</a> tests below measured earlier development builds. We have no equivalent set of six runs for 0.8.2.</p>
+
+      <h2 id="dashboard">Updating hundreds of values</h2>
+      <p>The <a href="dashboard-benchmark.html">Live Dashboard</a> flashes a cell each time its price changes. We updated prices across 64 rows while typing 24 characters and scrolling twice. Every run applied all 796 updates. There were six draw retries on Vulkan and none elsewhere. No draws failed.</p>
+      <p>We ran each renderer once on the 30 December 2026 build and once on the 31 December release candidate. We used the same workload, input and settings. The test runner changed between builds, so the comparison tool flags the results as unverified. These measurements describe those runs. They cannot isolate the effect of an individual change.</p>
+
+      <h3>How long did the slower draws take?</h3>
+      <p>On Vulkan, 95% of draw attempts finished within <strong>0.65 ms</strong> on the candidate, down from <strong>0.84 ms</strong>. That threshold is the 95th percentile (p95). It includes retries. It measures the time the application spent drawing. The display can show the result later.</p>
+      <figure>
+        <figcaption>Draw time at the 95th percentile. Each pair compares 30 December with the 31 December candidate on the same scale. Shorter is better.</figcaption>
+        <ul class="timing-chart" aria-label="Live Dashboard draw times for six Windows renderers">
+          <li>
+            <h3>Vulkan</h3>
+            <div class="bar-line"><span>30 Dec</span><span class="bar before" style="--bar:10.6%"></span><output>0.84 ms</output></div>
+            <div class="bar-line"><span>Candidate</span><span class="bar" style="--bar:8.2%"></span><output>0.65 ms</output></div>
+          </li>
+          <li>
+            <h3>Software</h3>
+            <div class="bar-line"><span>30 Dec</span><span class="bar before" style="--bar:95.7%"></span><output>7.66 ms</output></div>
+            <div class="bar-line"><span>Candidate</span><span class="bar" style="--bar:40.9%"></span><output>3.27 ms</output></div>
+          </li>
+          <li>
+            <h3>Direct3D 11</h3>
+            <div class="bar-line"><span>30 Dec</span><span class="bar before" style="--bar:37.2%"></span><output>2.98 ms</output></div>
+            <div class="bar-line"><span>Candidate</span><span class="bar" style="--bar:33.1%"></span><output>2.65 ms</output></div>
+          </li>
+          <li>
+            <h3>Direct3D 12</h3>
+            <div class="bar-line"><span>30 Dec</span><span class="bar before" style="--bar:48.4%"></span><output>3.87 ms</output></div>
+            <div class="bar-line"><span>Candidate</span><span class="bar" style="--bar:50.5%"></span><output>4.04 ms</output></div>
+          </li>
+          <li>
+            <h3>OpenGL</h3>
+            <div class="bar-line"><span>30 Dec</span><span class="bar before" style="--bar:45.1%"></span><output>3.61 ms</output></div>
+            <div class="bar-line"><span>Candidate</span><span class="bar" style="--bar:26.9%"></span><output>2.15 ms</output></div>
+          </li>
+          <li>
+            <h3>GDI</h3>
+            <div class="bar-line"><span>30 Dec</span><span class="bar before" style="--bar:79.5%"></span><output>6.36 ms</output></div>
+            <div class="bar-line"><span>Candidate</span><span class="bar" style="--bar:70.6%"></span><output>5.65 ms</output></div>
+          </li>
+        </ul>
+      </figure>
+      <p>On Direct3D 12, draw p95 rose from <strong>3.87 to 4.04 ms</strong>. The gap between successful draws changed little at the same percentile, from 16.86 to 16.81 ms. A shorter draw does not necessarily mean an earlier frame on screen.</p>
+
+      <h3>How much memory did each draw allocate?</h3>
+      <p>All six renderers completed fewer draws on the candidate, even though they applied the same number of price updates. We divided the managed allocation across all application threads by the number of successful draws. The result fell by <strong>5.8% to 14.1%</strong>, depending on the renderer.</p>
+      <p>For example, Vulkan completed 2,883 draws and allocated 66.11 MB in total, or 22.93 kB per draw. The earlier build completed 3,152 draws and allocated 81.07 MB, or 25.72 kB per draw. These totals include memory the garbage collector could reclaim during the run.</p>
+      <div class="table-scroll" role="region" aria-label="Live Dashboard results by renderer" tabindex="0">
+        <table class="dashboard-history">
+          <caption>30 December → 31 December candidate. Draw and gap times are in milliseconds.</caption>
+          <thead>
+            <tr><th scope="col">Renderer</th><th scope="col">Successful draws</th><th scope="col">kB per draw</th><th scope="col">Draw p95</th><th scope="col">Gap p95</th></tr>
+          </thead>
+          <tbody>
+            <tr><th scope="row">Vulkan</th><td>3,152 → 2,883</td><td>25.72 → 22.93</td><td>0.8442 → 0.6530</td><td>17.04 → 16.99</td></tr>
+            <tr><th scope="row">Software</th><td>2,830 → 2,762</td><td>28.89 → 24.84</td><td>7.6590 → 3.2742</td><td>17.37 → 16.99</td></tr>
+            <tr><th scope="row">Direct3D 11</th><td>3,056 → 2,881</td><td>26.93 → 24.02</td><td>2.9792 → 2.6493</td><td>16.87 → 16.95</td></tr>
+            <tr><th scope="row">Direct3D 12</th><td>3,063 → 2,872</td><td>26.89 → 24.06</td><td>3.8697 → 4.0411</td><td>16.86 → 16.81</td></tr>
+            <tr><th scope="row">OpenGL</th><td>3,014 → 2,815</td><td>27.20 → 25.64</td><td>3.6058 → 2.1483</td><td>16.96 → 16.95</td></tr>
+            <tr><th scope="row">GDI</th><td>2,707 → 2,668</td><td>29.00 → 24.90</td><td>6.3560 → 5.6459</td><td>16.96 → 17.23</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <details id="dashboard-checkpoints" class="performance-details">
+        <summary>Total allocations, CPU use and the intervening build</summary>
+        <p>Average process CPU use and total managed allocations fell on all six renderers. Peak memory could still rise. On Direct3D 12 the process’s highest sampled working set rose from 235.24 to 259.83 MB.</p>
+        <div class="table-scroll" role="region" aria-label="Live Dashboard process totals" tabindex="0">
+          <table class="dashboard-history">
+            <caption>30 December → 31 December candidate. CPU is the mean process percentage.</caption>
+            <thead>
+              <tr><th scope="col">Renderer</th><th scope="col">Allocated MB</th><th scope="col">CPU %</th><th scope="col">Candidate retries</th></tr>
+            </thead>
+            <tbody>
+              <tr><th scope="row">Vulkan</th><td>81.07 → 66.11</td><td>1.43 → 1.22</td><td>6</td></tr>
+              <tr><th scope="row">Software</th><td>81.75 → 68.60</td><td>2.18 → 1.90</td><td>0</td></tr>
+              <tr><th scope="row">Direct3D 11</th><td>82.29 → 69.21</td><td>1.82 → 1.42</td><td>0</td></tr>
+              <tr><th scope="row">Direct3D 12</th><td>82.35 → 69.09</td><td>1.37 → 1.13</td><td>0</td></tr>
+              <tr><th scope="row">OpenGL</th><td>82.00 → 72.17</td><td>1.92 → 1.90</td><td>0</td></tr>
+              <tr><th scope="row">GDI</th><td>78.49 → 66.44</td><td>2.83 → 2.57</td><td>0</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <p>We also ran Software and Vulkan on an intervening build. Software draw p95 went from 7.66 ms to 2.35 ms and then to 3.27 ms on the candidate. Comparing the candidate with that middle run, allocation per draw rose by 1.08% on Software and 1.40% on Vulkan. The earlier slowdown was less pronounced on the candidate. These runs cannot tell us whether it will recur.</p>
+      </details>
+      <details class="performance-details">
+        <summary>How did the first two seconds compare with steady updates?</summary>
+        <p>The candidate handled typing and scrolling in the first two seconds. To look inside the draw, we timed just the renderer’s part of each attempt. These times cover less work than the full draw times above.</p>
+        <p>On Software, 25 of 157 opening attempts took over 7 ms, compared with 85 of 130 on 30 December. The opening median fell from 8.07 to 2.27 ms, while p95 rose from 8.78 to 10.50 ms. In the following two seconds the candidate recorded 189 attempts with a p95 of 2.31 ms.</p>
+        <p>We compared seconds 4–11 and 15–28 together. Neither window included typing, wheel input, style passes or full layouts. On Direct3D 12 the median fell from 0.55 to 0.48 ms while p95 rose from 3.82 to 3.92 ms. The earlier run made 2,100 attempts in those windows and the candidate made 1,933. The higher p95 persisted during steady updates. These measurements cannot establish a cause.</p>
+      </details>
+
+      <h2 id="resize">Resizing a window</h2>
+      <p>In a separate development test on 30 and 31 December, we resized a window whose layout rearranges itself as it narrows. Gubb used to check styles again at every step of a drag, even when the same media queries still applied.</p>
+      <p>We took the window from 1,280 pixels wide down to 390 and back. All six renderers finished the four round trips sooner.</p>
+      <figure>
+        <figcaption>Time for four round trips, including a 100 ms pause after each drag.</figcaption>
+        <ul class="timing-chart" aria-label="All four desktop test window resize trip times for six renderers">
+          <li>
+            <h3>Vulkan</h3>
+            <div class="bar-line"><span>Before</span><span class="bar before" style="--bar:96.6%"></span><output>14.49 s</output></div>
+            <div class="bar-line"><span>After</span><span class="bar" style="--bar:40.2%"></span><output>6.03 s</output></div>
+          </li>
+          <li>
+            <h3>Software</h3>
+            <div class="bar-line"><span>Before</span><span class="bar before" style="--bar:68.3%"></span><output>10.24 s</output></div>
+            <div class="bar-line"><span>After</span><span class="bar" style="--bar:40.9%"></span><output>6.13 s</output></div>
+          </li>
+          <li>
+            <h3>Direct3D 11</h3>
+            <div class="bar-line"><span>Before</span><span class="bar before" style="--bar:75.3%"></span><output>11.29 s</output></div>
+            <div class="bar-line"><span>After</span><span class="bar" style="--bar:36.0%"></span><output>5.40 s</output></div>
+          </li>
+          <li>
+            <h3>Direct3D 12</h3>
+            <div class="bar-line"><span>Before</span><span class="bar before" style="--bar:73.9%"></span><output>11.09 s</output></div>
+            <div class="bar-line"><span>After</span><span class="bar" style="--bar:35.9%"></span><output>5.39 s</output></div>
+          </li>
+          <li>
+            <h3>OpenGL</h3>
+            <div class="bar-line"><span>Before</span><span class="bar before" style="--bar:69.1%"></span><output>10.37 s</output></div>
+            <div class="bar-line"><span>After</span><span class="bar" style="--bar:38.6%"></span><output>5.79 s</output></div>
+          </li>
+          <li>
+            <h3>GDI</h3>
+            <div class="bar-line"><span>Before</span><span class="bar before" style="--bar:80.3%"></span><output>12.04 s</output></div>
+            <div class="bar-line"><span>After</span><span class="bar" style="--bar:49.6%"></span><output>7.44 s</output></div>
+          </li>
+        </ul>
+      </figure>
+
+      <h3>What changed between builds?</h3>
+      <p>The first trip sometimes included an extra draw. For the last three trips every renderer did exactly 36 draws and 36 full layouts. Reusing styles cut the number of style passes from 36 to 24. GPU renderers that can draw gradients directly also stopped allocating an image at each new size.</p>
+      <figure>
+        <figcaption>Time for trips 2–4 on the six builds we measured with both Vulkan and Software.</figcaption>
+        <ul id="resize-checkpoints" class="timing-chart" aria-label="Matched Vulkan and Software resize times across six development builds">
+          <li>
+            <h3>First build <small>30 Dec</small></h3>
+            <div class="bar-line"><span>Vulkan</span><span class="bar" style="--bar:91.6%"></span><output>10.08 s</output></div>
+            <div class="bar-line"><span>Software</span><span class="bar software" style="--bar:64.2%"></span><output>7.06 s</output></div>
+          </li>
+          <li>
+            <h3>Reuse between breakpoints <small>30 Dec</small></h3>
+            <div class="bar-line"><span>Vulkan</span><span class="bar" style="--bar:81.0%"></span><output>8.91 s</output></div>
+            <div class="bar-line"><span>Software</span><span class="bar software" style="--bar:59.3%"></span><output>6.52 s</output></div>
+          </li>
+          <li>
+            <h3>Reuse across breakpoints <small>30 Dec</small></h3>
+            <div class="bar-line"><span>Vulkan</span><span class="bar" style="--bar:61.4%"></span><output>6.75 s</output></div>
+            <div class="bar-line"><span>Software</span><span class="bar software" style="--bar:46.4%"></span><output>5.10 s</output></div>
+          </li>
+          <li>
+            <h3>Simpler selector matching <small>30 Dec</small></h3>
+            <div class="bar-line"><span>Vulkan</span><span class="bar" style="--bar:58.1%"></span><output>6.39 s</output></div>
+            <div class="bar-line"><span>Software</span><span class="bar software" style="--bar:43.1%"></span><output>4.74 s</output></div>
+          </li>
+          <li>
+            <h3>Software glyph cache <small>31 Dec</small></h3>
+            <div class="bar-line"><span>Vulkan</span><span class="bar" style="--bar:37.6%"></span><output>4.14 s</output></div>
+            <div class="bar-line"><span>Software</span><span class="bar software" style="--bar:39.1%"></span><output>4.30 s</output></div>
+          </li>
+          <li>
+            <h3>Final resize test <small>31 Dec</small></h3>
+            <div class="bar-line"><span>Vulkan</span><span class="bar" style="--bar:35.7%"></span><output>3.93 s</output></div>
+            <div class="bar-line"><span>Software</span><span class="bar software" style="--bar:36.8%"></span><output>4.05 s</output></div>
+          </li>
+        </ul>
+      </figure>
+      <p>The gap between Vulkan and Software narrowed from about three seconds to a tenth of a second. Several changes landed between runs. For example, Vulkan already had its own glyph cache, so the change to the Software cache can’t explain the drop in Vulkan’s time.</p>
+      <details class="performance-details">
+        <summary>All resize timings and how we measured them</summary>
+        <p>We compared the Windows builds from 30 and 31 December 2026 at 1× scale. We kept the window 760 pixels high, dragged its right edge in six steps, paused for 100 ms and repeated the process in the other direction.</p>
+        <div class="table-scroll" role="region" aria-label="Resize timings by renderer" tabindex="0">
+          <table>
+            <caption>Elapsed time in seconds, including pauses, and completed draws across all four trips</caption>
+            <thead>
+              <tr><th scope="col">Renderer</th><th scope="col">First build, four trips</th><th scope="col">Last build, four trips</th><th scope="col">First build, trips 2–4</th><th scope="col">Last build, trips 2–4</th><th scope="col">Draws, first / combined</th></tr>
+            </thead>
+            <tbody>
+              <tr><th scope="row">Vulkan</th><td>14.49</td><td>6.03</td><td>10.08</td><td>3.93</td><td>48 / 48</td></tr>
+              <tr><th scope="row">Software</th><td>10.24</td><td>6.13</td><td>7.06</td><td>4.05</td><td>49 / 49</td></tr>
+              <tr><th scope="row">Direct3D 11</th><td>11.29</td><td>5.40</td><td>7.14</td><td>3.55</td><td>49 / 49</td></tr>
+              <tr><th scope="row">Direct3D 12</th><td>11.09</td><td>5.39</td><td>7.07</td><td>3.55</td><td>49 / 49</td></tr>
+              <tr><th scope="row">OpenGL</th><td>10.37</td><td>5.79</td><td>6.24</td><td>3.56</td><td>49 / 48</td></tr>
+              <tr><th scope="row">GDI</th><td>12.04</td><td>7.44</td><td>7.28</td><td>4.30</td><td>49 / 49</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <p>The last three trips on Direct3D 12 took 3.55 seconds, up from 3.49 seconds in the preceding test. With one run per build, we can’t tell whether that small difference would repeat.</p>
+      </details>
+
+      <h2 id="scroll">Scrolling through content</h2>
+      <p>On 29 December the Vulkan build handled 187 mouse wheel events and recalculated the entire layout 187 times. The 31 December development build handled 309 events without a single full layout. Once the layout is settled, Gubb can reposition the content inside a scrolling panel without measuring everything again.</p>
+      <p>We sent 336 wheel inputs in both runs. Windows can combine inputs, and we changed the pace at which we sent them. That lets us compare the work Gubb did for each event, but it rules out a fair comparison of scrolling times.</p>
+      <details class="performance-details">
+        <summary>Wheel events on all six renderers and a separate test of cancelled scrolls</summary>
+        <p>In the later build, we counted 1,810 wheel events across six runs. None required a full layout.</p>
+        <div class="table-scroll" role="region" aria-label="Combined wheel input counts" tabindex="0">
+          <table>
+            <caption>Wheel events and draws in the combined desktop test run</caption>
+            <thead>
+              <tr><th scope="col">Renderer</th><th scope="col">Inserted</th><th scope="col">Dispatched</th><th scope="col">Successful draws</th><th scope="col">Full layouts</th></tr>
+            </thead>
+            <tbody>
+              <tr><th scope="row">Vulkan</th><td>336</td><td>309</td><td>309</td><td>0</td></tr>
+              <tr><th scope="row">Software</th><td>336</td><td>302</td><td>300</td><td>0</td></tr>
+              <tr><th scope="row">Direct3D 11</th><td>336</td><td>305</td><td>303</td><td>0</td></tr>
+              <tr><th scope="row">Direct3D 12</th><td>336</td><td>309</td><td>309</td><td>0</td></tr>
+              <tr><th scope="row">OpenGL</th><td>336</td><td>301</td><td>298</td><td>0</td></tr>
+              <tr><th scope="row">GDI</th><td>336</td><td>284</td><td>283</td><td>0</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <p>What if an app asks to scroll 32 pixels and then returns to the original position before the next layout? Gubb now reuses the layout when those requests cancel each other out and nothing else has changed. Across 72 pairs of requests, the number of full layouts fell from 72 to zero. Changing the text as well still required all 72.</p>
+        <p>We timed three batches of 24 updates with tiered compilation off, then tested the builds in reverse order. The median time per pair fell from 62.43 to 13.79 µs and from 60.18 to 13.93 µs on the repeat. The calling thread allocated 6,576 bytes per pair, down from 28,448.</p>
+        <p>When the panel actually moved, the median rose from 5.43 to 7.99 µs in the first test and from 4.83 to 4.98 µs on the repeat. Both builds allocated 6,696 bytes per move.</p>
+      </details>
+
+      <h2 id="type">Typing and editing text</h2>
+      <p>Type one character in an empty Dashboard field and its placeholder disappears. In a separate test of two development builds on 28 December, Gubb initially spent 98.78 ms checking styles at that point on Vulkan. Checking fewer CSS rules brought that down to 1.51 ms. On Software the same step went from 74.84 to 23.29 ms, including a 22 ms pause in the .NET runtime in the later run. Both builds skipped that work on the next 23 edits.</p>
+      <p>Wrapping long lines in <a href="text-editor.html">TextEditor</a> exposed a different problem. Gubb prepared the characters for drawing twice. It now waits until it knows where the lines break. In our wrapped example, the median time to prepare and dispose of one frame after an edit fell from 4.77 to 2.32 ms.</p>
+      <details class="performance-details">
+        <summary>Frame preparation with and without wrapping</summary>
+        <p>We used a document of 20,992 UTF-16 code units and a fixed test implementation for shaping text. After six warm-up calls, we timed seven batches of 16 frames. Each figure is per frame and excludes the edit itself, undo, verification and native painting. Without wrapping, the timing ranges overlapped.</p>
+        <div class="table-scroll" role="region" aria-label="TextEditor frame preparation measurements" tabindex="0">
+          <table>
+            <caption>Median frame preparation time and calling-thread allocation</caption>
+            <thead>
+              <tr><th scope="col">Text layout</th><th scope="col">Time before</th><th scope="col">Time after</th><th scope="col">Allocation before</th><th scope="col">Allocation after</th></tr>
+            </thead>
+            <tbody>
+              <tr><th scope="row">Wrapped at 100 px</th><td>4.768 ms</td><td>2.318 ms</td><td>16.31 MB</td><td>10.66 MB</td></tr>
+              <tr><th scope="row">Unwrapped at 360 px</th><td>2.799 ms</td><td>2.453 ms</td><td>About 9.91 MB</td><td>About 9.91 MB</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </details>
+
+      <h2 id="draw">Drawing icons</h2>
+      <p>Gubb can now draw simple SVG shapes without a second colour buffer. After warming up, preparing a 16-pixel icon from a parsed SVG took 251 µs per call, down from 310 µs. For a 25-pixel icon already in the cache, both builds took about 0.09 µs and allocated nothing.</p>
+      <p>The first call went the other way. Including start-up, our single measurement for the 16-pixel icon rose from 13.11 to 16.46 ms.</p>
+      <details class="performance-details">
+        <summary>Icon timings and allocations by size</summary>
+        <p>We used the same parsed SVG at all three sizes. After 32 warm-up calls, we timed seven batches of 64 calls, excluding verification. The table gives medians per call. The timing ranges overlapped at 512 pixels.</p>
+        <div class="table-scroll" role="region" aria-label="SVG icon resolve measurements" tabindex="0">
+          <table>
+            <caption>Resolve time and calling-thread allocation from a parsed SVG</caption>
+            <thead>
+              <tr><th scope="col">Icon size</th><th scope="col">Time before</th><th scope="col">Time after</th><th scope="col">Allocation before</th><th scope="col">Allocation after</th></tr>
+            </thead>
+            <tbody>
+              <tr><th scope="row">16 px</th><td>309.809 µs</td><td>250.803 µs</td><td>50,288 B</td><td>44,984 B</td></tr>
+              <tr><th scope="row">25 px</th><td>592.677 µs</td><td>455.159 µs</td><td>98,296 B</td><td>86,040 B</td></tr>
+              <tr><th scope="row">512 px</th><td>5.903 ms</td><td>5.007 ms</td><td>14.10 MB</td><td>9.38 MB</td></tr>
+              <tr><th scope="row">Warm cache hit, 25 px</th><td>0.091 µs</td><td>0.086 µs</td><td>0 B</td><td>0 B</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </details>
+
+      <details id="limits" class="performance-details">
+        <summary>Test conditions</summary>
+        <p>We used Windows Release builds. The resize and Dashboard results come from one run per build on each renderer. The Dashboard ran at 1× scale in a 960 × 600 area with three price columns, motion and price flashes enabled.</p>
+        <p>We ran the editor and icon tests on Windows 11 x64 with a Ryzen 9 5900X and .NET SDK 10.0.405. We built the two test assemblies separately from matching benchmark source. The editor and icon tables count allocations on the calling thread. One kB is 1,000 bytes and one MB is one million bytes.</p>
+      </details>
+    </article></main>
+    <footer>Gubb documentation</footer>
+  </div>
+</body>
+</html>
