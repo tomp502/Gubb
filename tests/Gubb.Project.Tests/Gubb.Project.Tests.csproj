@@ -59,6 +59,7 @@
     <Compile Include="WaylandGameWindowClientContractTests.cs" />
     <Compile Include="WindowPostQueueContractTests.cs" />
     <Compile Include="HostedVulkanReservationContractTests.cs" />
+    <Compile Include="VulkanDrawOperationTestHelpers.cs" />
     <Compile Include="VulkanRasterTextureCacheTests.cs" />
     <Compile Include="GpuDrawingContextTests.cs" />
     <Compile Include="CpuEditorRasterTests.cs" />
