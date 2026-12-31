@@ -62,7 +62,6 @@ public sealed class InteractionLifetimeTests
         using var removedGrid = MakeScrollableGrid();
         CheckBox checkBox = MakeCheckBox();
         root.AddChild(scrollingGrid);
-        root.AddChild(removedGrid);
         root.AddChild(checkBox);
 
         using var coordinator = new ControlCoordinator(root, static () => { },
@@ -71,7 +70,19 @@ public sealed class InteractionLifetimeTests
         coordinator.SetKeyboardFocus(true);
         Assert.That(coordinator.SetKeyboardTarget(checkBox), Is.True);
 
+        scrollingGrid.TestingRowsViewport.ScrollTo(64);
+        Assert.That(scrollingGrid.HasPendingLayoutStyleReuse, Is.True,
+            "a settled single grid can prepare reuse for its rows viewport scroll");
+
+        root.AddChild(removedGrid);
+        Assert.That(scrollingGrid.HasPendingLayoutStyleReuse, Is.False,
+            "an unrelated insertion cancels reuse before the new owner is in the refreshed tree");
+        coordinator.Update(Viewport);
+        Assert.That(scrollingGrid.TestingVerticalOffset, Is.EqualTo(64).Within(0.01));
+
         scrollingGrid.TestingRowsViewport.ScrollTo(96);
+        Assert.That(scrollingGrid.TestingVerticalOffset, Is.EqualTo(64).Within(0.01),
+            "the second scroll remains pending until the owner is removed and the tree refreshes");
         Assert.That(root.RemoveChild(removedGrid), Is.True);
         root.AddChild(MakeActionButton());
         coordinator.Update(Viewport);

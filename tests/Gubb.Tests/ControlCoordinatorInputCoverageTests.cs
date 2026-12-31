@@ -1383,6 +1383,54 @@ public sealed class SplitContainerInputCoverageTests
     }
 
     [Test]
+    public void SplitterPreferenceCallbackCanLayOutBothPanesAndTheNextDragStillWorks()
+    {
+        var root = new UiRoot();
+        var split = Split();
+        root.AddChild(split);
+        using var coordinator = CreateCoordinator(root, 300, 100);
+        SplitterControl divider = Divider(split);
+        var changes = new List<(double Previous, double Current)>();
+        var callbackLayouts = new List<(LogicalBounds First, LogicalBounds Divider, LogicalBounds Second)>();
+
+        split.PreferredFirstSizeChanged += (_, args) =>
+        {
+            changes.Add((args.OldValue, args.NewValue));
+            root.UpdateLayout();
+
+            Assert.That(root.TryGetLayoutBounds(split.FirstPane, out LayoutBox first), Is.True);
+            Assert.That(root.TryGetLayoutBounds(divider, out LayoutBox dividerBox), Is.True);
+            Assert.That(root.TryGetLayoutBounds(split.SecondPane, out LayoutBox second), Is.True);
+            callbackLayouts.Add((first.BorderBox, dividerBox.BorderBox, second.BorderBox));
+        };
+
+        Assert.That(coordinator.PointerPressed(104, 50), Is.True);
+        coordinator.PointerMoved(170, 50);
+
+        Assert.That(split.PreferredFirstSize, Is.EqualTo(166));
+        Assert.That(changes, Is.EqualTo(new[] { (100d, 166d) }));
+        Assert.That(callbackLayouts, Is.EqualTo(new[]
+        {
+            (new LogicalBounds(0, 0, 166, 100), new LogicalBounds(166, 0, 8, 100),
+                new LogicalBounds(174, 0, 126, 100))
+        }));
+
+        coordinator.PointerMoved(170, 50);
+        Assert.That(changes, Has.Count.EqualTo(1), "An unchanged pointer position does not publish another preference.");
+        coordinator.PointerReleased(170, 50);
+
+        Assert.That(coordinator.PointerPressed(170, 50), Is.True);
+        coordinator.PointerMoved(160, 50);
+
+        Assert.That(split.PreferredFirstSize, Is.EqualTo(156));
+        Assert.That(changes, Is.EqualTo(new[] { (100d, 166d), (166d, 156d) }));
+        Assert.That(callbackLayouts[1], Is.EqualTo((
+            new LogicalBounds(0, 0, 156, 100), new LogicalBounds(156, 0, 8, 100),
+            new LogicalBounds(164, 0, 136, 100))));
+        coordinator.PointerReleased(160, 50);
+    }
+
+    [Test]
     public void SplitterResizeUpdatesFindBarContainerAndPreservesTextSelection()
     {
         var root = new UiRoot();

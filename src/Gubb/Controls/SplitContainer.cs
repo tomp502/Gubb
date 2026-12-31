@@ -875,80 +875,11 @@ public class SplitContainer : UiElement
         ValidateNonNegative(value, nameof(value));
         if (unchecked(_configurationRevision + 1) != expectedRevision || _preferredFirstSize == value) return false;
         double old = _preferredFirstSize;
-        FirstHost.BeginRecordingLocalStyleChanges();
-        UiElement.LocalStyleMutationBatch firstBatch;
-        UiElement.LocalStyleMutationBatch secondBatch;
-        try
-        {
-            SecondHost.BeginRecordingLocalStyleChanges();
-            _preferredFirstSize = value;
-            _configurationRevision = expectedRevision;
-            ApplyPreference();
-            firstBatch = FirstHost.EndRecordingLocalStyleChanges();
-            secondBatch = SecondHost.EndRecordingLocalStyleChanges();
-        }
-        catch
-        {
-            FirstHost.CancelRecordingLocalStyleChanges();
-            SecondHost.CancelRecordingLocalStyleChanges();
-            throw;
-        }
-        if (IsPreferredPaneGeometryPair(firstBatch, secondBatch, value))
-        {
-            var notification = new UiElement.LocalGeometryStyleNotification(this,
-                Array.AsReadOnly(new[] { firstBatch, secondBatch }), isComplete: false);
-            NotifyChangedWithLocalGeometryDetails(UiChangeKind.Layout | UiChangeKind.Style, notification);
-            notification.MarkComplete();
-        }
-        else NotifyChanged(UiChangeKind.Layout | UiChangeKind.Style);
+        _preferredFirstSize = value;
+        _configurationRevision = expectedRevision;
+        FirstHost.LocalStyle.Set(LayoutProperties.FlexBasis, LayoutLength.Pixels(value));
         if (!IsDisposed) RaisePreferredFirstSizeChanged(old, value);
         return true;
-    }
-
-    private bool IsPreferredPaneGeometryPair(UiElement.LocalStyleMutationBatch firstBatch,
-        UiElement.LocalStyleMutationBatch secondBatch, double preferredFirstSize)
-    {
-        if (!ReferenceEquals(firstBatch.Element, FirstHost) || !ReferenceEquals(secondBatch.Element, SecondHost)) return false;
-        bool horizontal = _orientation == SplitOrientation.LeftRight;
-        StyleProperty<LayoutLength> sizingMinimum = horizontal ? LayoutProperties.MinWidth : LayoutProperties.MinHeight;
-        StyleProperty<LayoutLength> crossMinimum = horizontal ? LayoutProperties.MinHeight : LayoutProperties.MinWidth;
-        bool firstBasisReplaced = false;
-        if (!HasOnlyExpectedMutations(firstBatch, first: true, ref firstBasisReplaced) ||
-            !HasOnlyExpectedMutations(secondBatch, first: false, ref firstBasisReplaced) || !firstBasisReplaced)
-            return false;
-
-        return FirstHost.LocalStyle.TryGet(LayoutProperties.FlexBasis, out LayoutLength firstBasis) &&
-            firstBasis == LayoutLength.Pixels(preferredFirstSize) &&
-            SecondHost.LocalStyle.TryGet(LayoutProperties.FlexBasis, out LayoutLength secondBasis) &&
-            secondBasis == LayoutLength.Pixels(0) &&
-            FirstHost.LocalStyle.TryGet(sizingMinimum, out LayoutLength firstMinimum) &&
-            firstMinimum == LayoutLength.Pixels(_firstPaneMinimum) &&
-            SecondHost.LocalStyle.TryGet(sizingMinimum, out LayoutLength secondMinimum) &&
-            secondMinimum == LayoutLength.Pixels(_secondPaneMinimum) &&
-            FirstHost.LocalStyle.TryGet(crossMinimum, out LayoutLength firstCrossMinimum) &&
-            firstCrossMinimum == LayoutLength.Pixels(0) &&
-            SecondHost.LocalStyle.TryGet(crossMinimum, out LayoutLength secondCrossMinimum) &&
-            secondCrossMinimum == LayoutLength.Pixels(0);
-
-        bool HasOnlyExpectedMutations(UiElement.LocalStyleMutationBatch batch, bool first, ref bool firstBasis)
-        {
-            foreach (LocalStyleMutation mutation in batch.Mutations)
-            {
-                object? expected;
-                if (ReferenceEquals(mutation.Property, LayoutProperties.FlexBasis))
-                {
-                    expected = LayoutLength.Pixels(first ? preferredFirstSize : 0);
-                    if (first) firstBasis = true;
-                }
-                else if (ReferenceEquals(mutation.Property, sizingMinimum))
-                    expected = LayoutLength.Pixels(first ? _firstPaneMinimum : _secondPaneMinimum);
-                else if (ReferenceEquals(mutation.Property, crossMinimum))
-                    expected = LayoutLength.Pixels(0);
-                else return false;
-                if (!Equals(expected, mutation.NewValue)) return false;
-            }
-            return true;
-        }
     }
 
     internal bool IsCurrent(long attachmentVersion, long revision) => !IsDisposed && OwnerThreadId.HasValue &&

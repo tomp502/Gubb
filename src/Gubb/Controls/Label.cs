@@ -497,7 +497,12 @@ public class Label : Control
             RotateFontFamilyRequestIdentity();
     }
 
-    internal bool HasIcon { get { VerifyOwnerThread(); return _icon is not null; } }
+    internal bool HasSinglePlainTextChild(UiText text)
+    {
+        VerifyOwnerThread();
+        return _icon is null && ReferenceEquals(text.Parent, this) && InternalChildren.Count == 1 &&
+            ReferenceEquals(InternalChildren[0], text);
+    }
 
     /// <summary>Gets or sets the label font size in logical pixels at 96 DPI.</summary>
     /// <remarks>The getter returns a local override when present, otherwise the effective styled size or framework default. The value must be finite, greater than zero, and no greater than 256 logical pixels at 96 DPI.</remarks>

@@ -7555,6 +7555,84 @@ public sealed class ControlDrawingReplayTests
     }
 
     [Test]
+    public void DerivedCustomControlKeepsNestedPaintAndMeasureInvalidationsDistinct()
+    {
+        using var root = new UiRoot();
+        root.SetThemeStyleSheets([]);
+        var custom = new CapturedCustomControl();
+        custom.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        var sibling = new UiElement();
+        sibling.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        sibling.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(10));
+        root.AddChild(custom);
+        root.AddChild(sibling);
+
+        var changes = new List<(UiChangeKind Kind, long VisualSerial)>();
+        bool requestMeasureFromPaint = false;
+        ControlCoordinator coordinator = null!;
+        using (coordinator = new ControlCoordinator(root, static () => { }, classifiedChanged: (node, kind) =>
+        {
+            if (!ReferenceEquals(node, custom)) return;
+
+            changes.Add((kind, coordinator.VisualSerial));
+            if (requestMeasureFromPaint && kind == UiChangeKind.Paint)
+            {
+                requestMeasureFromPaint = false;
+                custom.SetMeasuredHeight(35);
+            }
+        }))
+        {
+            var viewport = new LogicalBounds(0, 0, 120, 100);
+            coordinator.Update(viewport);
+            Assert.That(root.TryGetLayoutBounds(custom, out LayoutBox initialCustom), Is.True);
+            Assert.That(root.TryGetLayoutBounds(sibling, out LayoutBox initialSibling), Is.True);
+            Assert.That(initialCustom.BorderBox.Height, Is.EqualTo(20));
+            Assert.That(initialSibling.BorderBox.Y, Is.EqualTo(20));
+            using ControlFrame earlier = coordinator.Capture();
+
+            changes.Clear();
+            long visualSerialBeforePaint = coordinator.VisualSerial;
+            long layoutsBeforeMeasure = coordinator.FullBlockCalculationCount;
+            requestMeasureFromPaint = true;
+            custom.SetInkAndInvalidatePaint(new RgbColor(180, 40, 60));
+
+            Assert.That(changes, Is.EqualTo(new[]
+            {
+                (UiChangeKind.Paint, visualSerialBeforePaint + 1),
+                (UiChangeKind.Layout, visualSerialBeforePaint + 2)
+            }));
+            Assert.That(coordinator.VisualSerial, Is.EqualTo(visualSerialBeforePaint + 2));
+
+            var earlierReplay = new RecordingContext();
+            earlier.Draw(earlierReplay, viewport);
+            Assert.That(earlierReplay.RgbaFills.Single().Colour, Is.EqualTo(new RgbaColor(Ink.R, Ink.G, Ink.B, 255)),
+                "An already captured frame keeps its original custom-control ink after a re-entrant invalidation.");
+
+            coordinator.Update(viewport);
+            Assert.That(coordinator.FullBlockCalculationCount, Is.EqualTo(layoutsBeforeMeasure + 1));
+            Assert.That(root.TryGetLayoutBounds(custom, out LayoutBox measuredCustom), Is.True);
+            Assert.That(root.TryGetLayoutBounds(sibling, out LayoutBox measuredSibling), Is.True);
+            Assert.That(measuredCustom.BorderBox.Height, Is.EqualTo(35));
+            Assert.That(measuredSibling.BorderBox.Y, Is.EqualTo(35));
+            using (ControlFrame updated = coordinator.Capture())
+            {
+                var updatedReplay = new RecordingContext();
+                updated.Draw(updatedReplay, viewport);
+                Assert.That(updatedReplay.RgbaFills.Single().Colour, Is.EqualTo(new RgbaColor(180, 40, 60, 255)));
+            }
+
+            long layoutsBeforePaintOnly = coordinator.FullBlockCalculationCount;
+            changes.Clear();
+            custom.SetInkAndInvalidatePaint(new RgbColor(30, 120, 80));
+            coordinator.Update(viewport);
+
+            Assert.That(changes.Select(change => change.Kind), Is.EqualTo(new[] { UiChangeKind.Paint }));
+            Assert.That(coordinator.FullBlockCalculationCount, Is.EqualTo(layoutsBeforePaintOnly),
+                "A later paint-only custom-control edit does not trigger another full block layout.");
+        }
+    }
+
+    [Test]
     public void PresentationCaptureKeepsEarlierFrameWhenDrawingCountShrinks()
     {
         var root = new UiRoot();
@@ -7863,11 +7941,26 @@ public sealed class ControlDrawingReplayTests
 
     private sealed class CapturedCustomControl : CustomControl
     {
+        private double _height = 20;
+        private RgbColor _ink = Ink;
+
         protected override CustomContentMeasurement MeasureIntrinsicContent(CustomControlMeasureInput input) =>
-            new(0, 0, 20);
+            new(0, 0, _height);
 
         protected override void BuildContentDrawing(CustomControlPaintInput input, CustomDrawingBuilder drawing) =>
-            drawing.FillRectangle(new LogicalBounds(0, 0, 8, 8), Ink);
+            drawing.FillRectangle(new LogicalBounds(0, 0, 8, 8), _ink);
+
+        internal void SetMeasuredHeight(double height)
+        {
+            _height = height;
+            InvalidateMeasure();
+        }
+
+        internal void SetInkAndInvalidatePaint(RgbColor ink)
+        {
+            _ink = ink;
+            InvalidatePaint();
+        }
     }
 
     [Test]

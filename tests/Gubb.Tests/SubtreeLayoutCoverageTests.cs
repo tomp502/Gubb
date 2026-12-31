@@ -416,6 +416,164 @@ public sealed class SubtreeLayoutCoverageTests
         Assert.That(Layout(root, classTarget).BorderBox.Width, Is.EqualTo(88));
     }
 
+    [Test]
+    public void Repeated_local_geometry_writes_keep_the_last_values_for_each_element()
+    {
+        var root = new UiRoot();
+        var first = CreateGeometryButton("first", 60, 24);
+        var second = CreateGeometryButton("second", 60, 24);
+        root.AddChild(first);
+        root.AddChild(second);
+        using var coordinator = new ControlCoordinator(root, static () => { }, PrepareText);
+        var viewport = new LogicalBounds(0, 0, 220, 100);
+        coordinator.Update(viewport);
+
+        first.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(72));
+        first.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(30));
+        first.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(84));
+        second.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(96));
+        coordinator.Update(viewport);
+
+        AssertWidth(first, 84, StyleOrigin.Local);
+        AssertWidth(second, 96, StyleOrigin.Local);
+        Assert.That(first.TryGetEffectiveStyle(LayoutProperties.Height, out EffectiveStyle<LayoutLength> firstHeight), Is.True);
+        Assert.That(firstHeight.Value, Is.EqualTo(LayoutLength.Pixels(30)));
+        Assert.That(firstHeight.Source.Origin, Is.EqualTo(StyleOrigin.Local));
+        Assert.That(Layout(root, first).BorderBox, Is.EqualTo(new LogicalBounds(0, 0, 84, 30)));
+        Assert.That(Layout(root, second).BorderBox, Is.EqualTo(new LogicalBounds(0, 30, 96, 24)));
+        Assert.That(coordinator.TryHitTestPreviewElement(48, 42, viewport, out UiElement? hit), Is.True);
+        Assert.That(hit, Is.SameAs(second));
+
+        int firstClicks = 0;
+        int secondClicks = 0;
+        first.Click += (_, _) => firstClicks++;
+        second.Click += (_, _) => secondClicks++;
+        Assert.That(coordinator.PointerPressed(48, 42), Is.True);
+        coordinator.PointerReleased(48, 42);
+        Assert.That((firstClicks, secondClicks), Is.EqualTo((0, 1)));
+    }
+
+    [Test]
+    public void Silent_local_style_revision_gap_resolves_current_values_and_later_edits()
+    {
+        var root = new UiRoot();
+        var target = CreateGeometryButton("target", 60, 24);
+        root.AddChild(target);
+        using var coordinator = new ControlCoordinator(root, static () => { }, PrepareText);
+        var viewport = new LogicalBounds(0, 0, 220, 100);
+        coordinator.Update(viewport);
+
+        target.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(80));
+        var background = new RgbaColor(20, 40, 60, 255);
+        target.LocalStyle.SetWithoutNotification(StyleProperties.BackgroundColor, background);
+        coordinator.Update(viewport);
+
+        AssertWidth(target, 80, StyleOrigin.Local);
+        Assert.That(target.TryGetEffectiveStyle(StyleProperties.BackgroundColor,
+            out EffectiveStyle<RgbaColor?> effectiveBackground), Is.True);
+        Assert.That(effectiveBackground.Value, Is.EqualTo(background));
+        Assert.That(effectiveBackground.Source.Origin, Is.EqualTo(StyleOrigin.Local));
+        Assert.That(Layout(root, target).BorderBox, Is.EqualTo(new LogicalBounds(0, 0, 80, 24)));
+
+        target.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(92));
+        coordinator.Update(viewport);
+
+        var freshRoot = new UiRoot();
+        var freshTarget = CreateGeometryButton("target", 92, 24);
+        freshTarget.LocalStyle.Set(StyleProperties.BackgroundColor, background);
+        freshRoot.AddChild(freshTarget);
+        using var freshCoordinator = new ControlCoordinator(freshRoot, static () => { }, PrepareText);
+        freshCoordinator.Update(viewport);
+
+        AssertWidth(target, 92, StyleOrigin.Local);
+        Assert.That(Layout(root, target), Is.EqualTo(Layout(freshRoot, freshTarget)));
+        Assert.That(coordinator.TryHitTestPreviewElement(46, 12, viewport, out UiElement? hit), Is.True);
+        Assert.That(hit, Is.SameAs(target));
+    }
+
+    [Test]
+    public void Local_geometry_callback_replacement_matches_fresh_layout_and_hit()
+    {
+        var root = new UiRoot();
+        var target = CreateGeometryButton("target", 60, 24);
+        var following = CreateGeometryButton("following", 60, 24);
+        root.AddChild(target);
+        root.AddChild(following);
+        bool replacedDuringCallback = false;
+        using var coordinator = new ControlCoordinator(root, static () => { }, PrepareText,
+            classifiedChanged: (node, kind) =>
+            {
+                if (replacedDuringCallback || !ReferenceEquals(node, target) || kind != UiChangeKind.Style)
+                    return;
+
+                replacedDuringCallback = true;
+                target.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(92));
+                target.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(32));
+            });
+        var viewport = new LogicalBounds(0, 0, 220, 100);
+        coordinator.Update(viewport);
+
+        target.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(80));
+        coordinator.Update(viewport);
+
+        var freshRoot = new UiRoot();
+        var freshTarget = CreateGeometryButton("target", 92, 32);
+        var freshFollowing = CreateGeometryButton("following", 60, 24);
+        freshRoot.AddChild(freshTarget);
+        freshRoot.AddChild(freshFollowing);
+        using var freshCoordinator = new ControlCoordinator(freshRoot, static () => { }, PrepareText);
+        freshCoordinator.Update(viewport);
+
+        Assert.That(replacedDuringCallback, Is.True);
+        AssertWidth(target, 92, StyleOrigin.Local);
+        Assert.That(target.TryGetEffectiveStyle(LayoutProperties.Height, out EffectiveStyle<LayoutLength> height), Is.True);
+        Assert.That(height.Value, Is.EqualTo(LayoutLength.Pixels(32)));
+        Assert.That(height.Source.Origin, Is.EqualTo(StyleOrigin.Local));
+        Assert.That(Layout(root, target), Is.EqualTo(Layout(freshRoot, freshTarget)));
+        Assert.That(Layout(root, following), Is.EqualTo(Layout(freshRoot, freshFollowing)));
+        Assert.That(coordinator.TryHitTestPreviewElement(30, 44, viewport, out UiElement? hit), Is.True);
+        Assert.That(hit, Is.SameAs(following));
+
+        int clicks = 0;
+        following.Click += (_, _) => clicks++;
+        Assert.That(coordinator.PointerPressed(30, 44), Is.True);
+        coordinator.PointerReleased(30, 44);
+        Assert.That(clicks, Is.EqualTo(1));
+    }
+
+    [Test]
+    public void Inline_style_after_failed_local_geometry_notification_uses_its_own_value_and_source()
+    {
+        var root = new UiRoot();
+        var target = CreateGeometryButton("target", 60, 24);
+        root.AddChild(target);
+        bool throwOnNextStyleNotification = false;
+        using var coordinator = new ControlCoordinator(root, static () => { }, PrepareText,
+            classifiedChanged: (node, kind) =>
+            {
+                if (!throwOnNextStyleNotification || !ReferenceEquals(node, target) || kind != UiChangeKind.Style)
+                    return;
+
+                throwOnNextStyleNotification = false;
+                throw new InvalidOperationException("The style notification failed.");
+            });
+        var viewport = new LogicalBounds(0, 0, 220, 100);
+        coordinator.Update(viewport);
+
+        throwOnNextStyleNotification = true;
+        Assert.Throws<InvalidOperationException>(() =>
+            target.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(80)));
+
+        target.InlineStyle.Set(LayoutProperties.Width, StyleValue<LayoutLength>.From(LayoutLength.Pixels(96)));
+        coordinator.Update(viewport);
+        AssertWidth(target, 80, StyleOrigin.Local);
+        target.LocalStyle.Clear(LayoutProperties.Width);
+        coordinator.Update(viewport);
+
+        AssertWidth(target, 96, StyleOrigin.Inline);
+        Assert.That(Layout(root, target).BorderBox, Is.EqualTo(new LogicalBounds(0, 0, 96, 24)));
+    }
+
     [TestCase(false)]
     [TestCase(true)]
     public void Definite_static_label_rewrap_uses_local_prepare_and_matches_forced_full_layout(bool inPlainInstance)
@@ -3294,6 +3452,15 @@ public sealed class SubtreeLayoutCoverageTests
             Assert.That(width.Source.Selector, Is.EqualTo(selector));
         if (inheritedFrom is not null)
             Assert.That(width.Source.InheritedFrom, Is.SameAs(inheritedFrom));
+    }
+
+    private static Button CreateGeometryButton(string caption, double width, double height)
+    {
+        var button = new Button(caption);
+        button.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        button.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(width));
+        button.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(height));
+        return button;
     }
 
     private static T[] CoordinatorArray<T>(ControlCoordinator coordinator, string fieldName)

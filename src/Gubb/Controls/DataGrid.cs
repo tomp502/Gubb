@@ -778,16 +778,16 @@ public partial class DataGrid : UiElement
         return true;
     }
 
-    internal override void ObserveLayoutPreparationChange(UiNode? origin, UiChangeKind kind,
+    internal override void ObserveLayoutPreparationChange(UiNode origin, UiChangeKind kind,
         bool classifiedReentry, bool rootAllowsPendingReuse)
     {
         if (_allocatedLayoutPreparationActive &&
-            (classifiedReentry || origin is null || !IsOwnedLayoutNode(origin)))
+            (classifiedReentry || !IsOwnedLayoutNode(origin)))
             _allocatedLayoutPreparationValid = false;
 
         if (_activeRowStylePreparation is { } active)
         {
-            if (classifiedReentry || origin is null || !IsRowsRealisationNotification(origin, kind, out UiElement? touchedRow))
+            if (classifiedReentry || !IsRowsRealisationNotification(origin, kind, out UiElement? touchedRow))
                 active.Valid = false;
             else if (touchedRow is not null)
                 active.TouchedRows.Add(touchedRow);

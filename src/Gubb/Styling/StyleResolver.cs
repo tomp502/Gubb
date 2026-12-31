@@ -21,6 +21,56 @@ public sealed class StyleResolver
         bool CanOmitInitialDefault);
     internal readonly record struct StructuralReuseCandidate(UiElement Element, long Attachment,
         long ChildStructureRevision);
+    internal sealed class LocalGeometryStyleChange
+    {
+        private readonly List<LocalStyleMutation> _mutations = [];
+
+        internal UiElement Element { get; }
+        internal int? OwnerThreadId { get; }
+        internal long AttachmentVersion { get; }
+        internal UiElement? Parent { get; }
+        internal long ParentLinkRevision { get; }
+        internal long StartRevision { get; }
+        internal long EndRevision { get; private set; }
+        internal IReadOnlyList<LocalStyleMutation> Mutations => _mutations;
+
+        internal LocalGeometryStyleChange(UiElement element, LocalStyleMutation mutation)
+        {
+            Element = element;
+            OwnerThreadId = element.OwnerThreadId;
+            AttachmentVersion = element.AttachmentVersion;
+            Parent = element.Parent;
+            ParentLinkRevision = element.ParentLinkRevision;
+            StartRevision = mutation.BeforeRevision;
+            EndRevision = mutation.AfterRevision;
+            _mutations.Add(mutation);
+        }
+
+        internal bool TryAppend(LocalStyleMutation mutation)
+        {
+            if (EndRevision != mutation.BeforeRevision || OwnerThreadId != Element.OwnerThreadId ||
+                AttachmentVersion != Element.AttachmentVersion || !ReferenceEquals(Parent, Element.Parent) ||
+                ParentLinkRevision != Element.ParentLinkRevision) return false;
+
+            for (int i = 0; i < _mutations.Count; i++)
+            {
+                LocalStyleMutation previous = _mutations[i];
+                if (!ReferenceEquals(previous.Property, mutation.Property)) continue;
+                if (!Equals(previous.NewValue, mutation.OldValue)) return false;
+                _mutations[i] = previous with
+                {
+                    NewValue = mutation.NewValue,
+                    AfterRevision = mutation.AfterRevision
+                };
+                EndRevision = mutation.AfterRevision;
+                return true;
+            }
+
+            _mutations.Add(mutation);
+            EndRevision = mutation.AfterRevision;
+            return true;
+        }
+    }
     internal readonly record struct Candidate(object? Value, StyleKeyword Keyword, StyleSource Source,
         int Rank, Specificity Specificity, int RuleOrder, long DeclarationOrder, AuthoredCssDeclaration? Authored = null,
         string? ProjectionKey = null, int ProjectionOrder = -1);
@@ -465,11 +515,11 @@ public sealed class StyleResolver
         mutation.Property.IsValidBoxed(mutation.OldValue) && mutation.Property.IsValidBoxed(mutation.NewValue);
 
     internal bool TryUpdateLocalGeometry(UiRoot root, double? viewportWidth, double? viewportHeight,
-        IReadOnlyList<UiElement.LocalStyleMutationBatch> batches, out bool layoutChanged)
+        IReadOnlyList<LocalGeometryStyleChange> changes, out bool layoutChanged)
     {
         try
         {
-            bool updated = TryUpdateLocalGeometryCore(root, viewportWidth, viewportHeight, batches, out layoutChanged);
+            bool updated = TryUpdateLocalGeometryCore(root, viewportWidth, viewportHeight, changes, out layoutChanged);
             if (!updated) _previousSuccessfulSnapshot = null;
             return updated;
         }
@@ -528,10 +578,10 @@ public sealed class StyleResolver
     }
 
     private bool TryUpdateLocalGeometryCore(UiRoot root, double? viewportWidth, double? viewportHeight,
-        IReadOnlyList<UiElement.LocalStyleMutationBatch> batches, out bool layoutChanged)
+        IReadOnlyList<LocalGeometryStyleChange> changes, out bool layoutChanged)
     {
         ArgumentNullException.ThrowIfNull(root);
-        ArgumentNullException.ThrowIfNull(batches);
+        ArgumentNullException.ThrowIfNull(changes);
         root.VerifyOwnerThread();
         layoutChanged = false;
         StyleReuseSnapshot? snapshot = _previousSuccessfulSnapshot;
@@ -540,7 +590,7 @@ public sealed class StyleResolver
             snapshot.RootAttachment != root.AttachmentVersion ||
             snapshot.Participating != root.HasParticipatingStyles ||
             !root.HasStyleSheetReferences(snapshot.AuthorSheets, snapshot.ThemeSheets) ||
-            root.HasOrdinaryStyleDiagnostics || batches.Count == 0)
+            root.HasOrdinaryStyleDiagnostics || changes.Count == 0)
             return false;
         if (!ViewportDimensionsCompatible(snapshot.AuthorSheets, snapshot.ThemeSheets,
             snapshot.ViewportWidth, snapshot.ViewportHeight, viewportWidth, viewportHeight)) return false;
@@ -565,13 +615,13 @@ public sealed class StyleResolver
         var refreshedNodeSnapshots = new Dictionary<UiElement, NodeStyleSnapshot>(ReferenceEqualityComparer.Instance);
         bool stagedLayoutChanged = false;
 
-        foreach (UiElement.LocalStyleMutationBatch batch in batches)
+        foreach (LocalGeometryStyleChange change in changes)
         {
-            if (!snapshot.Nodes.TryGetValue(batch.Element, out NodeStyleSnapshot? nodeSnapshot) || nodeSnapshot is null ||
-                batch.StartRevision != nodeSnapshot.LocalStyleRevision) return false;
+            if (!snapshot.Nodes.TryGetValue(change.Element, out NodeStyleSnapshot? nodeSnapshot) || nodeSnapshot is null ||
+                change.StartRevision != nodeSnapshot.LocalStyleRevision) return false;
 
             Dictionary<IStyleProperty, PropertyStyleSnapshot>? refreshedProperties = null;
-            foreach (LocalStyleMutation mutation in batch.Mutations)
+            foreach (LocalStyleMutation mutation in change.Mutations)
             {
                 IStyleProperty property = mutation.Property;
                 if (!snapshot.SafeLocalGeometryProperties.Contains(property) ||
@@ -582,9 +632,9 @@ public sealed class StyleResolver
                     propertySnapshot.Output.Source.Origin != StyleOrigin.Local ||
                     !Equals(propertySnapshot.Candidate.Value, mutation.OldValue) ||
                     !Equals(propertySnapshot.Output.ValueUntyped, mutation.OldValue) ||
-                    !batch.Element.TryGetUnanimatedStyleBoxed(property, out IEffectiveStyle currentEffective) ||
+                    !change.Element.TryGetUnanimatedStyleBoxed(property, out IEffectiveStyle currentEffective) ||
                     !ReferenceEquals(propertySnapshot.Output, currentEffective) ||
-                    !batch.Element.LocalStyle.TryGetEntry(property, out object? currentValue, out long currentOrder) ||
+                    !change.Element.LocalStyle.TryGetEntry(property, out object? currentValue, out long currentOrder) ||
                     !Equals(currentValue, mutation.NewValue) || currentOrder != mutation.AfterRevision)
                     return false;
 
@@ -597,11 +647,11 @@ public sealed class StyleResolver
                 { Candidate = candidate, Output = effective, ParentInput = null, ParentOutput = null };
                 if (property.Effect == StyleEffect.Layout && !Equals(propertySnapshot.Output.ValueUntyped, currentValue))
                     stagedLayoutChanged = true;
-                replacements.Add(new(batch.Element, property, effective));
+                replacements.Add(new(change.Element, property, effective));
             }
             if (refreshedProperties is not null)
-                refreshedNodeSnapshots.Add(batch.Element, nodeSnapshot with
-                { LocalStyleRevision = batch.EndRevision, Properties = refreshedProperties });
+                refreshedNodeSnapshots.Add(change.Element, nodeSnapshot with
+                { LocalStyleRevision = change.EndRevision, Properties = refreshedProperties });
         }
         if (replacements.Count == 0) return false;
         foreach (UiNode node in nodes)
