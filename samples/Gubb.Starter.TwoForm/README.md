@@ -20,8 +20,10 @@ intact.
 Choose **Try Status with failing OnLoad** while Counter is open to see
 how it catches a deliberate startup failure and stays usable.
 
-[CounterForm.cs](CounterForm.cs) opens the windows and catches the load
+[Program.cs](Program.cs) opens Counter. [CounterForm.cs](CounterForm.cs) opens the windows and catches the load
 error. [StatusForm.cs](StatusForm.cs) handles `CloseRequested`. The
 [project](Gubb.Starter.TwoForm.csproj) gives [Counter](Forms/Counter/Form.html)
 and [Status](Forms/Status/Form.html) distinct resource names even though
 both files are called `Form.html`. They share [one stylesheet](Forms/styles/shared.css).
+Rename **Run Status action** in the Status HTML. Rebuild and open Status
+from either button to see the same caption in both cases.

@@ -28,6 +28,7 @@ internal static class Program
 
         bool rendererSelected = rendererSelection is not null;
         bool explicitFrame = selectedFrame.HasValue;
+        // Window diagnostics are an optional Win32 comparison aid.
         bool showDiagnostics = OperatingSystem.IsWindows()
             && string.Equals(Environment.GetEnvironmentVariable("GUBB_WINDOW_DIAGNOSTICS"), "1", StringComparison.Ordinal);
         UiFrameMode frameMode = selectedFrame ?? UiFrameMode.GubbDrawn;
@@ -62,7 +63,8 @@ internal static class Program
                 action();
                 Refresh();
             }
-            var handlers = CreateHandlers(state, action => Perform(action));
+            // Authored forms resolve click names through the same handlers as the C# form.
+            var handlers = CreateHandlers(state, Perform);
             UiInstance calculatorInstance;
             StyleSheet calculatorStyleSheet;
             if (useCSharpUi)

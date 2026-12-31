@@ -209,6 +209,7 @@ internal sealed partial class JobsDeskModel
     [DependsOn(nameof(IsFileActionPending))]
     public bool CanChangeLines => !IsFileActionPending;
 
+    // The form binds to AddLineCommand, generated from this method.
     [Command(CanExecute = nameof(CanAddLine))]
     private void AddLine()
     {

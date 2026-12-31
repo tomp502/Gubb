@@ -11,19 +11,31 @@ folder, run `dotnet run` on Windows or `dotnet run -c LinuxDebug` in a
 Linux desktop session with Vulkan. The package compiles the form during
 the build. No separate tool restore is needed.
 
-Click **Increment** twice. [Form.html](Form.html) starts at 0, but
-`OnLoad` in [StarterForm.cs](StarterForm.cs) sets the count to 7 before
-the first frame. You should see 7, then 8 and 9. Change the button
-caption in the HTML or its width in [Form.css](Form.css) and run again.
+Follow the first click from [Program.cs](Program.cs) to `OnLoad` in
+[StarterForm.cs](StarterForm.cs). By then `Instance` is the loaded form's
+control tree. `StarterControls` uses it to find the label and button.
+`OnLoad` replaces the `Count: 0` placeholder in [Form.html](Form.html)
+with `Count: 7` before the first frame. The `Click` handler increments
+`_count` and sets the label's `Text`. Two clicks show 8 and 9.
+
+Try changing the caption to **Add two** in `Form.html` and replacing
+`++_count` with `_count += 2` in the handler. Run again. The first click
+now shows `Count: 9`. Keep `id="increment"` so the generated property
+still points to the same button.
 
 The [project](Gubb.Starter.csproj) declares `Form.html` as a `GubbForm`.
 The build embeds `Form.gubb` by default. `StarterForm` passes that exact
 name to `UiForm`, which loads it from the assembly containing `StarterForm`.
 
-`ControlsClass` names the generated wrapper.
-Build once so Visual Studio can find `StarterControls`. Use **Go To
-Definition** on `controls.Increment` to see what the build generated
-from `id="increment"`. Keep the ID when changing the caption.
+`ControlsClass` names the wrapper the build generates from the HTML IDs.
+Build once, then use **Go To Definition** on `controls.Increment` to see
+how `id="increment"` becomes a typed `Button` property.
+
+The button and its click handler live with the form. The last two lines
+of `OnLoad` are for UiPilot. During an ordinary run `ConnectIfRequested`
+returns `null`. When UiPilot requests a connection, `Own` disposes it
+when the form closes. You can remove those two lines from your own app
+if you don't use UiPilot.
 
 ## Start your own project
 

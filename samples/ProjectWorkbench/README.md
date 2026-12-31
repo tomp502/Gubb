@@ -21,4 +21,8 @@ The default **Open Folder** action uses Gubb's folder chooser. `--native-folder-
 
 Edit the disposable sample's `notes.txt` and press Ctrl+S. Use it for practice rather than real project data. **Open Folder** shows a read-only snapshot. **Open Sample** returns to the writable sample. Save or revert edits before switching to a folder. Ctrl+F opens Find. F3 and Shift+F3 move through matches.
 
+Rename **Open Sample** in [workbench.html](workbench.html) and keep
+`on-click="open-sample"`. Rebuild and open a read-only folder first.
+The renamed button still returns you to the writable sample.
+
 The form is [workbench.html](workbench.html) with [workbench.css](workbench.css). Startup, host selection and folder-picker choice are in [Program.cs](Program.cs). Sample files and read-only snapshots are handled by [SampleProject.cs](SampleProject.cs) and [ReadOnlyProjectFolder.cs](ReadOnlyProjectFolder.cs).

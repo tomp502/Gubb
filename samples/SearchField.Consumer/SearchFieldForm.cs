@@ -27,6 +27,7 @@ internal sealed class SearchFieldForm : UiForm
         _showEditor = showEditor;
     }
 
+    // Map the component names in the compiled form to library controls.
     protected override IReadOnlyList<CompiledComponentRegistration> GetCompiledComponents() => Components;
 
     protected override void OnLoad(UiWindow window)

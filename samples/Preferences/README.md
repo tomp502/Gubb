@@ -17,6 +17,10 @@ Choose **Change preferences**, change the greeting, set the page size to
 restart. Change the greeting again and choose **Cancel** to keep the saved
 value.
 
+[Program.cs](Program.cs) opens the main form. Rename **Change preferences**
+in `Forms/Main/Form.html`, rebuilding before you try it. Keep the button's
+ID so the renamed button still opens the dialogue.
+
 The main and dialog forms are [Forms/Main/Form.html](Forms/Main/Form.html) and [Forms/Preferences/Form.html](Forms/Preferences/Form.html). Settings loading and refresh are in [MainForm.cs](MainForm.cs). Validation and saving are in [PreferencesDialog.cs](PreferencesDialog.cs). Both forms use [Forms/styles/preferences.css](Forms/styles/preferences.css).
 
 ## Try the same fields inside two collapsible sections

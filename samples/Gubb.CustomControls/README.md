@@ -15,7 +15,9 @@ dotnet run --project samples/SearchField.Consumer -- --component-layout
 ```
 
 Change **Work item rating** and check that the disabled **Unreviewed**
-rating stays empty. Compare the control registrations and the direct C#
+rating stays empty. To try an edit, change the **Work item rating** label
+in [ComponentLayoutForm.html](../SearchField.Consumer/ComponentLayoutForm.html).
+Rebuild and check the new label beside the same interactive rating. Compare the control registrations and the direct C#
 layout in [ComponentLayoutForm.cs](../SearchField.Consumer/ComponentLayoutForm.cs).
 
 - [RatingControl.cs](RatingControl.cs) draws a custom star rating with the SVG assets in this project. It is separate from the stock `Rating` shown in the [Gallery](../Gallery/README.md).

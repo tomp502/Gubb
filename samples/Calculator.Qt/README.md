@@ -8,5 +8,6 @@ The app itself uses Gubb controls.
 
 [![Calculator showing 84](../../docs/assets/screenshots/04-calculator-readme-84.png)](../../docs/assets/screenshots/04-calculator-readme-84.png)
 
-See [Calculator](../Calculator/README.md) to run this form or compare it
-with HTML, XAML and C#.
+See [Calculator](../Calculator/README.md) to run this form, or
+[follow the 8 key](../Calculator/README.md#follow-the-8-key) from
+`gubbClick` to the shared handler.

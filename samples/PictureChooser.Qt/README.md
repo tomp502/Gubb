@@ -12,3 +12,8 @@ Wayland session with Vulkan and a working driver.
 ```sh
 dotnet run --project samples/PictureChooser.Qt
 ```
+
+Change the text of the **Portrait** list item in `PictureChooser.ui`.
+Keep the list item in the same position and rebuild. The new caption
+still selects the portrait image. `OnLoad` takes the item from its
+position and `UpdatePreview` compares the selected item with it.

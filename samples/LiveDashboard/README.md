@@ -25,4 +25,8 @@ Open **Benchmark Control Panel**, choose a workload and update mode, then press 
 - Closing the panel does not stop the run. Wait for it to finish or close the main application.
 - Results are not saved automatically. After the run, open or reopen the panel and copy the text from **Latest receipt** if you need to keep it.
 
+Change the **Start** caption in `benchmark-panel.html`, or in
+`benchmark-panel.xaml` for the XAML route. Keep its click handler name.
+Rebuild, open the panel and start a run with the renamed button.
+
 The main layout is [dashboard.html](dashboard.html) with [dashboard.css](dashboard.css) and [dashboard.xaml](dashboard.xaml). Panel authoring is in [benchmark-panel.html](benchmark-panel.html) and [benchmark-panel.xaml](benchmark-panel.xaml). The timing tool is in [timing-monitor.html](timing-monitor.html) and [timing-monitor.xaml](timing-monitor.xaml). Host and renderer options are in [Program.cs](Program.cs). See [DashboardView.cs](DashboardView.cs) for the live updates and [PriceTable.cs](PriceTable.cs) for the table.

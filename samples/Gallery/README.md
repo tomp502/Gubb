@@ -15,7 +15,8 @@ Run the following commands from the repository root.
 Add the matching Gubb SDK's `packages` folder as a NuGet source alongside
 NuGet.org. The [project](Gubb.Gallery.csproj) selects the platform package
 and embeds the examples from `samples/Shared`. Keep those files alongside
-the project when building. The executable takes no arguments.
+the project when building. [Program.cs](Program.cs) opens the same shared Gallery as Playground.
+The executable takes no arguments.
 
 Use a matching SDK build for the Gallery. The shared Gallery and dialog
 call `CompiledUiLoader.PrepareForRoot` with an embedded filename. The
@@ -33,7 +34,8 @@ dotnet run --project samples/Gallery -p:GubbPackageVersion=VERSION
 
 To build against the framework source, use the .NET 10 SDK. The Playground
 also compiles its hosted triangle shaders and needs `glslc` on `PATH` or
-via `VULKAN_SDK`. Vulkan runs need a working driver.
+via `VULKAN_SDK`. Windows builds also need `fxc.exe` from the Windows SDK
+Desktop C++ x64 tools. Vulkan runs need a working driver.
 
 [![Playground Inspector showing the Alternate target button](../../docs/assets/screenshots/79-playground.png)](../../docs/assets/screenshots/79-playground.png)
 
@@ -48,6 +50,11 @@ and [Qt](../Shared/CombinedThemes/Rating.ui) setup. The usage pane shows
 how `AttachGallerySamples` in [CombinedThemesFormSample.cs](../Shared/CombinedThemesFormSample.cs)
 handles `ValueChanged` and updates the score label through `GalleryControls`.
 For Button and the other examples, look in [GalleryExamples.cs](../Shared/GalleryExamples.cs).
+
+To change the initial Rating, find `id="gallery-rating"` in
+`CustomCombined.html` and change `value="3"` to `value="4"`. Rebuild and
+open Rating. It starts at **4 of 5**. The Setup panel shows examples of how to create the control. Switching
+panes leaves the live control and its value in place.
 
 For a control that draws its own stars, see the separate
 [custom RatingControl](../Gubb.CustomControls/README.md).

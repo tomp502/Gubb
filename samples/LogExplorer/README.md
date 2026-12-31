@@ -31,4 +31,8 @@ this line in another editor with tabs between fields and a newline at the end.
 With filters cleared, choose **Go to latest**. The message should be
 `Parcel collected`. A line that fails to parse appears as **Raw line**.
 
+[Program.cs](Program.cs) opens the view. Try changing `Parcel collected`
+to `Parcel delivered` in a second appended record. With filters cleared
+and **Go to latest** selected, the new message appears at the end.
+
 The authored layout is [LogExplorer.html](LogExplorer.html) and [LogExplorer.css](LogExplorer.css). File selection, filtering and record details are in [LogExplorerView.cs](LogExplorerView.cs).

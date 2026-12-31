@@ -1,8 +1,8 @@
 # Calculator forms
 
-Compare four ways to build the same keypad. They share the calculation in
-[CalculatorState.cs](CalculatorState.cs) and the click and keyboard handlers
-in [Program.cs](Program.cs). Try `8 + 2`, then press Enter to see `10`.
+Follow a key from the form to [CalculatorState.cs](CalculatorState.cs)
+and back to the display. HTML, C#, XAML and Qt Designer use the same
+calculation and input handlers.
 
 [![Calculator showing 84](../../docs/assets/screenshots/04-calculator-readme-84.png)](../../docs/assets/screenshots/04-calculator-readme-84.png)
 
@@ -24,6 +24,38 @@ dotnet run --project samples/Calculator.Qt
 Each project accepts its own form name (`--ui html`, `--ui xaml` or `--ui qt`)
 or `--ui csharp`. The C# option calls `CalculatorForm.Create` in
 [CalculatorForm.cs](CalculatorForm.cs).
+
+## Follow the 8 key
+
+Click **8**, **+**, **2** and **=**. The display shows `10`. Press
+Escape to clear it, then type `8+2` and press Enter for the same result.
+
+1. Find `digit8` in [HTML](calculator.html), [C#](CalculatorForm.cs),
+   [XAML](calculator.xaml) or [Qt Designer XML](calculator.ui). HTML
+   uses `on-click`, XAML uses `Click` and Qt uses `gubbClick`. The compiled
+   forms resolve those names against the handler dictionary. The C# form
+   attaches `handlers[id]` when it constructs each button.
+2. `CreateHandlers` in [Program.cs](Program.cs) registers `digit8` to
+   call `state.EnterDigit(8)` through `Perform`. `RegisterKeyboard`
+   registers the character `8` through the same `Perform` callback.
+   The **=** button and Enter both call `CalculatorState.Evaluate`.
+3. After each action, `Perform` calls `RefreshDisplay`, which copies
+   `CalculatorState.Display` to the generated `CalculatorControls.Display`
+   label and reduces its font size for longer values.
+
+The [XAML entry point](../Calculator.Xaml/Program.cs) and
+[Qt entry point](../Calculator.Qt/QtProgram.cs) call the same `Program.Run`
+with their own embedded form. To change the calculation, start with
+`CreateHandlers` and `CalculatorState`, or follow the
+[remainder exercise](https://tomp502.github.io/Gubb/calculator-operation.html)
+to add a `rem` key. Enter `17 rem 5` to see `2`.
+
+## Compare renderers, frames and themes
+
+`TrySelectOptions` and the renderer selection in `Program.Run` support
+comparison runs. `CycleAppearance` changes styles and leaves the
+current `CalculatorState` in place. The UiPilot connection beside
+`context.Run()` is optional and only opens when a runner requests it.
 
 `dotnet run` forwards everything after `--` to the app. Without options, the
 app uses Vulkan with a Gubb-drawn frame and starts in Gubb Vivid. F6 cycles
@@ -72,7 +104,7 @@ dotnet run --project samples/Calculator -- --renderer gdi
 | XAML | [calculator.xaml](calculator.xaml) | The separate XAML project links this file from the Calculator folder. `Gubb.Build` compiles it with the same CSS, state and handlers. |
 | Qt `.ui` | [calculator.ui](calculator.ui) | The Qt project runs `Gubb.Qt.Compiler` at build time. The form supplies the grid and tab order and uses `calculator-appearance.css` directly. |
 
-All four forms use the [Gubb Vivid theme](../../docs/supplied-themes.md)
+All four forms use the [Gubb Vivid theme](https://tomp502.github.io/Gubb/themes-and-frames.html)
 from the Gubb assembly. Ordinary keys are cyan. Calculator gives editing
 keys the `vivid-amber` class, operators `vivid-violet` and equals `vivid-lime`.
 Dark Instrument still uses a Calculator stylesheet over Gubb Dark.
@@ -82,7 +114,3 @@ The projects build the Gubb form compilers automatically. You can edit the
 The running calculator needs no Qt runtime.
 
 The calculator evaluates operations from left to right. Digits, decimal point, operators and equals work through both buttons and keyboard shortcuts. Division by zero and numeric overflow appear in the display. A digit after an error starts a new entry.
-
-## Extend the calculator
-
-[Add a remainder operation](https://tomp502.github.io/Gubb/calculator-operation.html) follows one operation through the shared state and the HTML, C#, XAML and Qt form routes.

@@ -17,4 +17,8 @@ Enter `10` and choose **Start**. The sum should be 55. Tick **Fail this
 run deliberately** and start again. The error appears in the status line
 and 55 stays visible. Untick the box and try **Cancel** during a run.
 
+[Program.cs](Program.cs) opens the form. Try changing the completion
+message in `ApplyOutcome`. Run the calculation for `10` again to see the
+new status text beside the same result of 55.
+
 The controls are authored in [BackgroundWork.html](BackgroundWork.html) and [BackgroundWork.css](BackgroundWork.css). Follow `RunWorkerAsync` and `ApplyOutcome` in [BackgroundWorkForm.cs](BackgroundWorkForm.cs).

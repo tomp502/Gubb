@@ -24,6 +24,11 @@ In HTML or XAML, choose **Set billing from C#**. Billing changes to
 to change both to `BN1 1AA` and `EH3 3YZ`. The [Qt form](../ShippingBilling.Qt/README.md)
 also lets you replace Shipping on its own.
 
+[Program.cs](Program.cs) selects the address form or the repeated order
+form. Change the replacement postcode `EH2 2YZ` in
+`ShippingBillingForm.cs` to `EH4 4YZ`. Rebuild and choose **Set billing
+from C#**. The new postcode appears in Billing and Shipping stays put.
+
 [Form.html](Form.html) includes [Address.html](Address.html) for each
 address and binds the summary to `OrderModel.Summary`. Compare
 [Form.xaml](Form.xaml) and [Address.xaml](Address.xaml).

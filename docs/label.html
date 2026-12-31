@@ -133,14 +133,13 @@
 
 <section aria-labelledby="update-heading">
   <h2 id="update-heading">Update the displayed value</h2>
-  <p>In <a href="https://github.com/tomp502/Gubb/blob/main/samples/Shared/Counter/CounterForm.cs"><code>CounterForm.cs</code></a>, <code>OnLoad</code> replaces the initial text and connects the Increment button. The last line lets UiPilot connect when requested.</p>
+  <p>In <a href="https://github.com/tomp502/Gubb/blob/main/samples/Shared/Counter/CounterForm.cs"><code>CounterForm.cs</code></a>, <code>OnLoad</code> replaces the initial text and connects the Increment button. UiPilot setup follows the click handler in the sample.</p>
   <pre><code class="language-csharp">protected override void OnLoad(UiWindow window)
 {
     var controls = new CounterControls(Instance);
     _count = 7;
     controls.Count.Text = $"Count: {_count}";
     controls.Increment.Click += (_, _) =&gt; controls.Count.Text = $"Count: {++_count}";
-    _ = GubbTestHost.ConnectIfRequested(window);
 }</code></pre>
   <p>When the window opens, the Label reads <code>Count: 7</code>. Click <a href="button.html">Increment</a> once to see <code>Count: 8</code>. The Label displays the value without allowing edits.</p>
   <figure><a class="screenshot-link" href="assets/screenshots/26-counter-label.png"><img src="assets/screenshots/26-counter-label.png" alt="the Counter form with the updated Count: 8 Label centred above Increment"></a><figcaption>the Counter form with the updated Count: 8 Label centred above Increment</figcaption></figure>

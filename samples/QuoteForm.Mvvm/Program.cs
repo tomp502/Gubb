@@ -1,5 +1,4 @@
 using Gubb.Hosting;
-using Gubb.Ui;
 
 namespace Gubb.QuoteForm.Mvvm;
 
@@ -10,7 +9,9 @@ internal sealed class QuoteForm : UiForm
     protected override void OnLoad(UiWindow window)
     {
         var viewModel = new QuoteViewModel();
+        // The generated binding observes this model until the form closes.
         Own(QuoteFormView.Bind(Instance, viewModel));
+
         IDisposable? testing = GubbTestHost.ConnectIfRequested(window);
         if (testing is not null) Own(testing);
     }

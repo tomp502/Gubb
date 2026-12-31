@@ -12,10 +12,13 @@ dotnet run --project samples/SearchField.Consumer
 
 Click **Search** in **Shipping**, then **Next** in **Orders**. The result
 changes from “Shipping search submitted.” to “Next order result”.
-[SearchFieldForm.cs](SearchFieldForm.cs) connects both instances of the
+[Program.cs](Program.cs) selects the form. [SearchFieldForm.cs](SearchFieldForm.cs) connects both instances of the
 [SearchField library](../SearchField.Library/README.md) in
 [SearchFieldForm.html](SearchFieldForm.html). Append `-- --viewport-editor`
-to add the optional editor.
+to add the optional editor. In `SearchFieldForm.cs`, change the text in
+`shipping.Submitted`. Rebuild and click **Search** in **Shipping**.
+The new message appears there and **Next** in **Orders** still reports
+“Next order result”.
 
 ## Compare the component layouts
 

@@ -5,14 +5,15 @@ each customer's edits in memory until you close it. **Save quote** writes
 the current quote to a JSON file you choose. **Open quote** reads it back.
 The app starts with sample data each time.
 
-The HTML, XAML and Qt projects each embed `jobs-desk.gubb`. The shared
-`JobsDeskView` passes that name to `UiForm`, which opens the copy in the
-assembly containing the view.
+Start in [Program.cs](Program.cs), which creates the sample drafts and
+opens `JobsDeskView`. The HTML, XAML and Qt projects each embed
+`jobs-desk.gubb`. The shared view loads the copy in its own assembly.
 
 [![Jobs Desk quote with selected values and total](../../docs/assets/screenshots/61-jobs-desk.png)](../../docs/assets/screenshots/61-jobs-desk.png)
 
-From the repository root, use the .NET 10 SDK. Choose HTML or XAML on
-Windows or in a Linux Wayland session with Vulkan and a working driver.
+From the repository root, use the .NET 10 SDK and a working Vulkan driver.
+Choose HTML or XAML on Windows or in a Linux Wayland session. Windows
+source builds also need `fxc.exe` from the Windows SDK Desktop C++ x64 tools.
 
 ```sh
 dotnet run --project samples/JobsDesk
@@ -24,14 +25,40 @@ The line amount and quote total should both read £64.00. Save the quote,
 change the quantity again, then open the saved file. **Cancel** keeps your
 edit. **Discard** replaces that customer's draft with the saved quote.
 
-Compare the customer and grid bindings in [jobs-desk.html](jobs-desk.html)
-and [jobs-desk.xaml](jobs-desk.xaml). [QuoteDraft.cs](QuoteDraft.cs)
-defines the editable columns and totals. `QuoteLineBindings` is generated from
-the `QuoteLine` properties, so each column uses one typed definition for reading
-and writing instead of repeating its name and accessors. [JobsDeskView.cs](JobsDeskView.cs)
-attaches the generated bindings, validates the file and finds its customer by ID.
-Save and Open await the picker directly, then check that the originating window
-is still open before applying its result.
+## Follow Add line
+
+1. In [jobs-desk.html](jobs-desk.html), `bind-command="AddLineCommand"`
+   connects the button to the model. [jobs-desk.xaml](jobs-desk.xaml) uses
+   `BindCommand="AddLineCommand"` for the same action.
+2. In [QuoteDraft.cs](QuoteDraft.cs), find `JobsDeskModel.AddLine`. Its
+   `[Command(CanExecute = nameof(CanAddLine))]` generates `AddLineCommand`.
+   `CanAddLine` allows an addition when no file action is pending and the
+   current draft has room for another row. The button binds its enabled
+   state to the same property.
+3. [JobsDeskView.cs](JobsDeskView.cs) owns the model for this window and
+   calls `Own(JobsDeskFormView.Bind(Instance, _model))` to detach the
+   generated bindings when the form closes. It gives the model a
+   `CommitPendingEdit` callback so the command can ask the grid to commit
+   the current editor before changing the draft's row collection.
+
+With **Morrow & Co** selected, start editing the Survey quantity, type
+`0` and click **Add line** while the editor is still open. The grid
+rejects the draft, leaves the previous total in place and adds no row.
+Correct the quantity to `2` and click **Add line** again. The quantity
+commits and `QuoteDraft.AddLine` appends a blank row with quantity 1
+and unit price zero. The total stays at £64.00.
+
+The grid columns in `JobsDeskModel` use generated `QuoteLineBindings`
+for typed access to `QuoteLine` properties. A quantity update changes the
+line's `Amount` and the draft's `TotalText`, which the form displays.
+**Save quote** copies the committed line values and customer ID into a
+`QuoteFile` and writes JSON. **Open quote** validates the file and finds
+its destination draft by customer ID. Both actions check that the window
+is still open when the file picker returns.
+
+Try renaming **Add line** to **Add quote line** in `jobs-desk.html`.
+Keep the ID and binding and run the HTML project again. The caption
+changes and the button still follows the same command.
 
 ## Try the experimental Qt form
 
@@ -57,7 +84,7 @@ Edit the native QTableWidget headings and set each `gubbColumnNWidth`
 on the table, starting at 1. The widths are 304, 82, 150 and 214.
 After moving a heading, check the numbered settings and the order of
 `Columns` in QuoteDraft.cs. They stay in position. A swap with the same
-column count cannot be detected. See the [Qt compiler guide](../../tools/Gubb.Qt.Compiler/README.md)
+column count cannot be detected. See the [Qt form authoring guide](https://tomp502.github.io/Gubb/form-authoring.html#qt)
 for the supported XML and binding properties. Qt Designer save and reopen
 remain unverified.
 

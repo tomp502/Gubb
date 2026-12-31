@@ -19,4 +19,7 @@ with `--frame gubb`, `--frame native` or `--frame frameless` after `--`.
 
 Choose Pencil, a labelled colour and a brush width, then draw on the white canvas. **Clear** resets it. **Save BMP** writes `Gubb/Paint/painting.bmp` under the platform's local application data directory. The existing file is replaced only after the new bitmap is written successfully. The sample has no import or undo.
 
+Change `value="4"` on `brush-width` in [paint.html](paint.html) to `8`.
+Rebuild and draw with Pencil. The first stroke uses an 8 px brush.
+
 The form and styles are [paint.html](paint.html) and [paint.css](paint.css). Input handling and the saved bitmap are in [Program.cs](Program.cs). The CPU canvas is presented by [PaintCanvasHost.cs](PaintCanvasHost.cs).

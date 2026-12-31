@@ -14,3 +14,5 @@ with **Replace order**.
 The source build uses `Gubb.Qt.Compiler` to generate `FormBindings`.
 [Program.cs](Program.cs) connects the form to the [shared models](../ShippingBilling.Binding/ShippingBillingModels.cs).
 See `AttachAddressReplacement` for the two individual replacements.
+Change the billing replacement postcode there, then rebuild and use
+**Replace billing address** to see the new postcode in the Billing block.

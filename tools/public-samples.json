@@ -18,6 +18,7 @@
     { "path": "samples/Gubb.Starter.TwoForm/Gubb.Starter.TwoForm.csproj", "kind": "package", "hosts": ["windows", "linux"], "platformProperty": "GubbStarterPlatform", "forms": true },
     { "path": "samples/JobsDesk/Gubb.JobsDesk.csproj", "kind": "source", "hosts": ["windows", "linux"], "platformProperty": "GubbJobsDeskPlatform", "forms": true },
     { "path": "samples/JobsDesk.Qt/Gubb.JobsDesk.Qt.csproj", "kind": "source", "hosts": ["windows", "linux"], "platformProperty": "GubbJobsDeskPlatform", "forms": true },
+    { "path": "samples/Junction/Gubb.Junction.csproj", "kind": "source", "hosts": ["windows", "linux"], "platformProperty": "GubbJunctionPlatform", "forms": true },
     { "path": "samples/LiveDashboard/Gubb.LiveDashboard.csproj", "kind": "source", "hosts": ["windows", "linux"], "forms": true },
     { "path": "samples/XAMpLes/JobsDesk/Gubb.JobsDesk.Xaml.csproj", "kind": "source", "hosts": ["windows", "linux"], "platformProperty": "GubbJobsDeskPlatform", "forms": true },
     { "path": "samples/XAMpLes/LiveDashboard/Gubb.LiveDashboard.Xaml.csproj", "kind": "source", "hosts": ["windows", "linux"], "platformProperty": "GubbPlatform", "linuxPlatformValue": "Wayland", "forms": true },

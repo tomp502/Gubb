@@ -1,28 +1,66 @@
 # Quote form examples
 
-Five projects show the same quote calculation through event handling, an MVC-style controller, model binding and C# control construction. The HTML versions share fields in [QuoteFields.html](../Shared/QuoteForm/QuoteFields.html) and styling in [QuoteForm.css](../Shared/QuoteForm/QuoteForm.css). Quantity starts at 1, gift wrap is off, and Reset restores both. A quantity of 2 with gift wrap gives `Total: £23.00`. Invalid or unfinished input clears the total and displays a validation message.
+Start with Direct and MVVM to see the same edit handled by C# events and by generated bindings. Both HTML forms include [QuoteFields.html](../Shared/QuoteForm/QuoteFields.html) and share [QuoteForm.css](../Shared/QuoteForm/QuoteForm.css).
 
 [![Quote form with gift wrap selected and a £33 total](../../docs/assets/screenshots/63-quote-bound.png)](../../docs/assets/screenshots/63-quote-bound.png)
 
 ## Run from the repository root
 
-Use the .NET 10 SDK on Windows or in a Linux Wayland session with Vulkan
-and a working driver. Choose one command below. Direct and MVVM each offer
-HTML and XAML.
+Use the .NET 10 SDK and a working Vulkan driver on Windows or in a Linux
+Wayland session. On Windows, source builds also need `fxc.exe` from the
+Windows SDK Desktop C++ x64 tools.
 
 ```sh
 dotnet run --project samples/QuoteForm.Direct
-dotnet run --project samples/QuoteForm.Direct -p:GubbSampleMarkup=xaml
-dotnet run --project samples/QuoteForm.Mvc
 dotnet run --project samples/QuoteForm.Mvvm
+```
+
+## Follow the same edit in Direct and MVVM
+
+In each app, replace the quantity with `2` and select **Add gift wrap**.
+The total changes to `Total: £23.00`. Clear the quantity. The total clears
+and the form asks for a whole quantity from 1 to 99. Click **Reset** to
+restore 1, gift wrap off and `Total: £10.00`.
+
+- **Direct.** Start at `OnLoad` in [Program.cs](../QuoteForm.Direct/Program.cs).
+  From the loaded form's `Instance`, it finds the `quote-fields` partial
+  and looks up the controls inside it by ID. `TextChanged` and
+  `CheckedChanged` call `Refresh`, which reads both inputs, calls
+  `QuotePricing.Calculate` and writes the total and validation labels.
+  Reset sets the controls directly, so their change events do the refresh.
+- **MVVM.** Start at `OnLoad` in [Program.cs](../QuoteForm.Mvvm/Program.cs).
+  `gubb-bind-model="Self"` passes the same `QuoteViewModel` to the included
+  fields. The build generates `QuoteFormView.Bind` to attach the bindings
+  to the loaded `Instance`, and `Own` detaches them when the form closes.
+  `bind-value="QuantityDraft"` copies each edit to the model as text, so
+  it can hold an empty or invalid draft. `[Notify]` and `[DependsOn]` in
+  [QuoteViewModel.cs](../Shared/QuoteForm/QuoteViewModel.cs) tell the
+  generator which changes must refresh `Result`, `TotalText` and
+  `ValidationMessage`. The `bind-text` attributes put those values on
+  screen. `[Command]` generates `ResetCommand` from `Reset`, so the bound
+  button calls it and both inputs update from the model.
+
+Direct keeps the path in one handler. MVVM lets a change made by Reset
+or by the user follow the same notification path, at the cost of markup
+bindings and a model with declared dependencies. The optional UiPilot
+connection follows the application setup in both entry points.
+
+Try changing `10m` to `12m` in
+[QuotePricing.cs](../Shared/QuoteForm/QuotePricing.cs). Run both projects
+again. Enter quantity 2 and select gift wrap. Both should now show
+`Total: £27.00`.
+
+## Compare the other routes
+
+```sh
+dotnet run --project samples/QuoteForm.Direct -p:GubbSampleMarkup=xaml
 dotnet run --project samples/QuoteForm.Mvvm -p:GubbSampleMarkup=xaml
+dotnet run --project samples/QuoteForm.Mvc
 dotnet run --project samples/QuoteForm.CSharp
 dotnet run --project samples/QuoteForm.Qt
 ```
 
 The [Qt form guide](../QuoteForm.Qt/README.md) describes its Designer input.
-
-## Where the calculation meets the form
 
 | Project | Form and code | What the route demonstrates |
 | --- | --- | --- |

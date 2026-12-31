@@ -27,5 +27,7 @@ The first argument is the application ID and the second selects the file.
 Omit both to use the sample’s default per-user settings location.
 
 [Program.cs](Program.cs) defines the defaults and checks the page size
-before saving. [Preferences](../Preferences/README.md) shows the same
+before saving. Change the default `pageSize` from `20L` to `25L`, then
+repeat the exercise with a fresh filename. The second save now shows an
+effective page size of 25. [Preferences](../Preferences/README.md) shows the same
 idea in a desktop form.

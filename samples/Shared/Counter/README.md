@@ -19,14 +19,24 @@ dotnet run --project samples/Gubb.Counter.Win32 -- --ui html
 dotnet run --project samples/Gubb.Counter.Wayland -- --ui xaml
 ```
 
-Both hosts use Vulkan by default. On Windows you can add `--renderer gdi`
+The [Win32 entry point](../../Gubb.Counter.Win32/Program.cs) and
+[Wayland entry point](../../Gubb.Counter.Wayland/Program.cs) select the
+host and layout before opening the shared form. Both use Vulkan by default. On Windows you can add `--renderer gdi`
 after the `--` separator. Both accept `--frame native`, `--frame gubb`
 (the default) or `--frame frameless`.
 
 Click **Increment** twice. [CounterForm.cs](CounterForm.cs) sets the count
 to 7 in `OnLoad`, then updates it to 8 and 9. The project generates
 `CounterControls` from the HTML. All three forms keep the same `count`
-and `increment` names so the same handler works with each one.
+and `increment` names. `Instance` is the control tree for whichever layout
+was loaded, so `CounterControls` can find those controls in all three.
+The window closes the optional UiPilot connection as part of its test
+host cleanup. The [desktop starter](../../Gubb.Starter/README.md) also
+shows `Own`, which ties a disposable resource to the form's lifetime.
+
+To change all three versions, replace `++_count` with `_count += 2` in
+`CounterForm.cs`. Run again and click **Increment**. The first click
+shows 9 instead of 8.
 
 Change `--ui` and run again. [HTML](CounterForm.html) is the default.
 [XAML](CounterForm.xaml) uses the same [CSS](CounterForm.css). Try

@@ -19,7 +19,11 @@ choose **Edit**, change the name and choose **Save**. Only that contact's
 row and details should update. Press F6 to switch between the default and
 compact styles in the list and editor.
 
-The list and template names are in [Form.html](Form.html) and [ContactCard.html](ContactCard.html). The editor is [EditForm.html](EditForm.html). C# commands and shared F6 handling are in [ContactsForm.cs](ContactsForm.cs). The card and form styles are in [ContactCard.css](ContactCard.css) and [Form.css](Form.css).
+Try editing the text of the **Edit** button in [Form.html](Form.html).
+Keep its ID and command binding. Rebuild, select a contact and click the
+renamed button. It opens the same editor.
+
+[Program.cs](Program.cs) starts the application. The list and template names are in [Form.html](Form.html) and [ContactCard.html](ContactCard.html). The editor is [EditForm.html](EditForm.html). C# commands and shared F6 handling are in [ContactsForm.cs](ContactsForm.cs). The card and form styles are in [ContactCard.css](ContactCard.css) and [Form.css](Form.css).
 
 ## Control access and binding
 

@@ -10,6 +10,7 @@ internal sealed class QuoteForm : UiForm
 
     protected override void OnLoad(UiWindow window)
     {
+        // The include has its own scope for the field IDs.
         IReadOnlyList<UiInstance> scopes = Instance.FindAll<UiInstance>("quote-fields");
         if (scopes.Count != 1)
             throw new InvalidOperationException($"Expected exactly one quote-fields instance, found {scopes.Count}.");
@@ -39,6 +40,7 @@ internal sealed class QuoteForm : UiForm
             giftWrap.IsChecked = false;
         };
         Refresh();
+
         IDisposable? testing = GubbTestHost.ConnectIfRequested(window);
         if (testing is not null) Own(testing);
     }

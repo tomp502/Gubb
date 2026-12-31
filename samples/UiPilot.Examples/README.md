@@ -12,7 +12,8 @@ until it exits.
 
 Use the .NET 10 SDK and add the matching Gubb SDK's `packages` folder
 as a NuGet source alongside NuGet.org for `Gubb.UiPilot`. Build the two
-apps from the same source release. The component sample also needs a
+apps from the same source release. Windows source builds need `fxc.exe` from the
+Windows SDK Desktop C++ x64 tools. The component sample also needs a
 working Vulkan driver.
 
 From the repository root in PowerShell, publish into two separate folders
@@ -29,4 +30,7 @@ dotnet run --project samples/UiPilot.Examples -- $contacts $components
 [Program.cs](Program.cs) supplies `--component-layout` to the second app.
 Read `RunContactsAsync` and `RunComponentLayoutAsync` alongside the JSON
 results printed for each run. The runner exits with 0 when both pass,
-1 on failure or 2 for the wrong number of arguments.
+1 on failure or 2 for the wrong number of arguments. Try changing the
+text typed into Town in `RunComponentLayoutAsync` from `York` to `Bath`,
+along with its matching expectation. The runner types the new town and
+checks that Street keeps its original value.

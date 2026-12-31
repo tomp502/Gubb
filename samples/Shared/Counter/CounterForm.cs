@@ -29,10 +29,13 @@ internal sealed class CounterForm : UiForm
 
     protected override void OnLoad(UiWindow window)
     {
+        // Each layout supplies the names used by the generated HTML wrapper.
         var controls = new CounterControls(Instance);
         _count = 7;
         controls.Count.Text = $"Count: {_count}";
         controls.Increment.Click += (_, _) => controls.Count.Text = $"Count: {++_count}";
+
+        // The window closes the optional UiPilot connection with its test host.
         _ = GubbTestHost.ConnectIfRequested(window);
     }
 }

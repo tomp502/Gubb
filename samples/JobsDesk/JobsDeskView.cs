@@ -30,6 +30,7 @@ internal sealed class JobsDeskView(IReadOnlyList<QuoteDraft> drafts)
         _status = controls.Status;
         _grid.CommitOnCellClick = true;
 
+        // The model asks the view to commit the grid editor before changing rows.
         _model = new JobsDeskModel(drafts, CommitPendingEdit, SaveQuote, OpenQuote);
         Own(JobsDeskFormView.Bind(Instance, _model));
 
