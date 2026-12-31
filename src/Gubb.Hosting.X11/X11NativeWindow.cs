@@ -525,7 +525,7 @@ internal sealed class X11NativeWindow : IUiNativeWindow, IUiNativeClipboard, IUi
             return;
         }
 
-        (EditorKey Key, Control? Focus, long Attachment, long FocusRevision)? focusedKeyOffer = null;
+        (EditorKey Key, UiElement? Focus, long Attachment, long FocusRevision)? focusedKeyOffer = null;
         bool focusedKeyHandled = false;
         if (editorKey is EditorKey ownerKey && ownerKey is EditorKey.Tab or EditorKey.Left or EditorKey.Right or
             EditorKey.Up or EditorKey.Down or EditorKey.Home or EditorKey.End or EditorKey.Enter or EditorKey.Escape or
@@ -533,7 +533,7 @@ internal sealed class X11NativeWindow : IUiNativeWindow, IUiNativeClipboard, IUi
         {
             _client.HandleInput(coordinator =>
             {
-                Control? focused = coordinator.FocusedControl;
+                UiElement? focused = coordinator.FocusedControl;
                 focusedKeyOffer = (ownerKey, focused, focused?.AttachmentVersion ?? 0,
                     coordinator.KeyboardFocusRevision);
                 focusedKeyHandled = coordinator.HandleFocusedKey(ownerKey, repeat, shift, control, alt, super,
@@ -645,7 +645,7 @@ internal sealed class X11NativeWindow : IUiNativeWindow, IUiNativeClipboard, IUi
     }
 
     private static bool IsFocusedKeyOfferCurrent(UiWindow window,
-        (EditorKey Key, Control? Focus, long Attachment, long FocusRevision) offer)
+        (EditorKey Key, UiElement? Focus, long Attachment, long FocusRevision) offer)
     {
         if (window.Coordinator is not { } coordinator ||
             coordinator.KeyboardFocusRevision != offer.FocusRevision ||

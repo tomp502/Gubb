@@ -11,7 +11,7 @@ public sealed partial class UiWindow
         _functionKeys.TryGetValue((character, UiKeyModifiers.None), out FunctionKeyRegistration? registration) && registration.Action is not null;
     internal bool HasEnterShortcutReleaseDebt => _menuKeyDebt is not null || HasPopupKeyReleaseDebt(PopupKey.Enter);
 
-    internal (Control? Control, long AttachmentVersion, long FocusRevision) CapturePickerInputFocus()
+    internal (UiElement? Control, long AttachmentVersion, long FocusRevision) CapturePickerInputFocus()
     {
         var focus = _coordinator?.CaptureKeyboardFocus() ?? default;
         return (focus.Control, focus.AttachmentVersion, focus.FocusRevision);
@@ -22,7 +22,7 @@ public sealed partial class UiWindow
 
     internal void InvalidatePendingInputActivations() => _coordinator?.InvalidatePendingInputActivations();
 
-    internal bool IsPickerFocusCurrent(Control control, long attachmentVersion, long focusRevision,
+    internal bool IsPickerFocusCurrent(UiElement control, long attachmentVersion, long focusRevision,
         bool completingPrimaryPointerRelease = false)
     {
         if (IsPickerActivationBlocked || _coordinator is not { } coordinator) return false;

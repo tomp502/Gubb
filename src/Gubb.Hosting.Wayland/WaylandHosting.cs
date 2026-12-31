@@ -2034,7 +2034,7 @@ internal sealed unsafe partial class WaylandNativeWindow : IUiNativeWindow, IUiN
         string? translatedText = null;
         string TextForKeyOnce(ControlCoordinator? coordinator = null) =>
             translatedText ??= context.TextForInputKey(this, key, coordinator);
-        (EditorKey Key, Control? Focus, long Attachment, long FocusRevision)? focusedKeyOffer = null;
+        (EditorKey Key, UiElement? Focus, long Attachment, long FocusRevision)? focusedKeyOffer = null;
         if (ordinary?.IsOwnerModalInputBlocked == true) { context.ResetCompose(); CancelRepeatForConsumedInput(); return; }
         if ((context.Keymap.IsLeft(key) || context.Keymap.IsRight(key)) &&
             activePopupCoordinator is null &&
@@ -2047,7 +2047,7 @@ internal sealed unsafe partial class WaylandNativeWindow : IUiNativeWindow, IUiN
             ordinary.PickerEditShortcutPressed(checked((char)activeKeysym), dropDownModifiers, repeat: false))
         { CancelRepeatForConsumedInput(); return; }
         bool RouteCoordinatorInput(ControlCoordinator coordinator, bool publicPopup, Func<bool>? stillCurrent,
-            (EditorKey Key, Control? Focus, long Attachment, long FocusRevision)? offeredKey)
+            (EditorKey Key, UiElement? Focus, long Attachment, long FocusRevision)? offeredKey)
         {
             bool IsCurrent() => stillCurrent?.Invoke() ?? true;
             if (!IsCurrent()) return true;
@@ -2060,7 +2060,7 @@ internal sealed unsafe partial class WaylandNativeWindow : IUiNativeWindow, IUiN
                 context.Keymap.FunctionNumber(key) == 2 ? EditorKey.F2 : null;
             if (publicPopup && ownerKey is EditorKey offeredOwnerKey)
             {
-                Control? focused = coordinator.FocusedControl;
+                UiElement? focused = coordinator.FocusedControl;
                 long attachment = focused?.AttachmentVersion ?? 0;
                 long focusRevision = coordinator.KeyboardFocusRevision;
                 offeredKey = (offeredOwnerKey, focused, attachment, focusRevision);
@@ -2139,10 +2139,11 @@ internal sealed unsafe partial class WaylandNativeWindow : IUiNativeWindow, IUiN
             {
                 EditorKey pageAction = pageSymbol == 0xFF55 ? EditorKey.PageUp : EditorKey.PageDown;
                 var repeatBefore = coordinator.CaptureTextRepeatTarget();
-                Control? pageFocus = coordinator.FocusedControl;
+                UiElement? pageFocus = coordinator.FocusedControl;
                 UiElement? pageOwner = pageFocus?.ResolveFocusedInputOwner() ?? pageFocus;
-                MovementRepeatTarget pageRepeatTarget = pageFocus is not null && pageOwner is not null
-                    ? pageOwner.GetMovementRepeatTarget(pageFocus, pageAction) : MovementRepeatTarget.None;
+                MovementRepeatTarget pageRepeatTarget = pageFocus is Control pagePart && pageOwner is not null
+                    ? pageOwner.GetMovementRepeatTarget(pagePart, pageAction)
+                    : MovementRepeatTarget.None;
                 ControlCoordinator.DisableRevisionStamp? pageDisableStamp = pageRepeatTarget == MovementRepeatTarget.Owner
                     ? ControlCoordinator.CaptureUiElementDisableRevisionStamp(pageOwner!) : null;
                 if (coordinator.KeyboardNavigationKeyPressed(pageAction, isRepeat: false, shiftDown,
@@ -2167,7 +2168,7 @@ internal sealed unsafe partial class WaylandNativeWindow : IUiNativeWindow, IUiN
                     !coordinator.IsFocusedKeyOfferCurrent(rangeOffer.Focus, rangeOffer.Attachment, rangeOffer.FocusRevision))
                     return true;
                 var repeatBefore = coordinator.CaptureTextRepeatTarget();
-                Control? rangeFocus = coordinator.FocusedControl;
+                UiElement? rangeFocus = coordinator.FocusedControl;
                 UiElement? rangeOwner = rangeFocus?.ResolveFocusedInputOwner() ?? rangeFocus;
                 MovementRepeatTarget rangeRepeatTarget = rangeOwner?.GetMovementRepeatTarget(rangeAction) ??
                     MovementRepeatTarget.None;
@@ -2406,13 +2407,14 @@ internal sealed unsafe partial class WaylandNativeWindow : IUiNativeWindow, IUiN
         if (focusedKey is EditorKey ownerKey)
             window.HandleInput(c =>
             {
-                Control? focused = c.FocusedControl;
+                UiElement? focused = c.FocusedControl;
                 var repeatBefore = c.CaptureTextRepeatTarget();
                 focusedKeyOffer = (ownerKey, focused, focused?.AttachmentVersion ?? 0,
                     c.KeyboardFocusRevision);
                 focusedRepeatOwner = focused?.ResolveFocusedInputOwner() ?? focused;
-                focusedRepeatTarget = focused is not null && focusedRepeatOwner is not null
-                    ? focusedRepeatOwner.GetMovementRepeatTarget(focused, ownerKey) : MovementRepeatTarget.None;
+                focusedRepeatTarget = focused is Control focusedPart && focusedRepeatOwner is not null
+                    ? focusedRepeatOwner.GetMovementRepeatTarget(focusedPart, ownerKey)
+                    : MovementRepeatTarget.None;
                 if (focusedRepeatTarget == MovementRepeatTarget.Owner)
                     focusedRepeatOwnerDisableStamp = ControlCoordinator.CaptureUiElementDisableRevisionStamp(focusedRepeatOwner!);
                 focusedKeyHandled = c.HandleFocusedKey(ownerKey, repeat: false,
@@ -2598,17 +2600,17 @@ internal sealed unsafe partial class WaylandNativeWindow : IUiNativeWindow, IUiN
             ordinary.IsOwnerModalInputBlocked || ordinary.IsPromptInputBlocked || ordinary.IsMenuInputBlocked ||
             ordinary.IsModalInputBlocked) return false;
 
-        Control? currentFocus = coordinator.FocusedControl;
-        if (currentFocus is null || coordinator.KeyboardFocusRevision != focusRevision ||
-            !coordinator.IsCurrentKeyboardTargetForOwner(currentFocus, currentFocus.AttachmentVersion))
+        UiElement? currentFocus = coordinator.FocusedControl;
+        if (currentFocus is not Control currentControl || coordinator.KeyboardFocusRevision != focusRevision ||
+            !coordinator.IsCurrentKeyboardTargetForOwner(currentControl, currentControl.AttachmentVersion))
             return false;
 
-        UiElement currentOwner = currentFocus.ResolveFocusedInputOwner() ?? currentFocus;
+        UiElement currentOwner = currentControl.ResolveFocusedInputOwner() ?? currentControl;
         if (!ReferenceEquals(currentOwner, owner) || owner.IsDisposed) return false;
         MovementRepeatTarget currentMovementTarget = route switch
         {
             WaylandRepeatRoute.FocusedKey or WaylandRepeatRoute.PageNavigation when action is { } editorKey =>
-                owner.GetMovementRepeatTarget(currentFocus, editorKey),
+                owner.GetMovementRepeatTarget(currentControl, editorKey),
             WaylandRepeatRoute.RangeKey when rangeAction is { } rangeKey =>
                 owner.GetMovementRepeatTarget(rangeKey),
             _ => MovementRepeatTarget.None
@@ -2636,7 +2638,7 @@ internal sealed unsafe partial class WaylandNativeWindow : IUiNativeWindow, IUiN
         {
             if (!ReferenceEquals(current, coordinator)) return;
             if (current.KeyboardFocusRevision != focusRevision) return;
-            Control? focused = current.FocusedControl;
+            UiElement? focused = current.FocusedControl;
             UiElement? currentOwner = focused?.ResolveFocusedInputOwner() ?? focused;
             if (!ReferenceEquals(currentOwner, owner)) return;
             if (!stillEligible(focusRevision)) return;

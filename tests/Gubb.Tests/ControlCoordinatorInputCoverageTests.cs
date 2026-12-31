@@ -943,7 +943,7 @@ public sealed class ControlCoordinatorFocusAndSliderCoverageTests
         return coordinator;
     }
 
-    private static Control? Focused(ControlCoordinator coordinator) => coordinator.CaptureKeyboardFocus().Control;
+    private static UiElement? Focused(ControlCoordinator coordinator) => coordinator.CaptureKeyboardFocus().Control;
 }
 
 [TestFixture]

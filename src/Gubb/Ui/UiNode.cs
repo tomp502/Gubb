@@ -640,7 +640,11 @@ public abstract class UiNode : IDisposable
         catch (Exception error) { (errors ??= []).Add(error); }
         finally
         {
-            if (this is UiElement element) element.ClearPointerWheelSubscribers();
+            if (this is UiElement element)
+            {
+                element.ClearPointerWheelSubscribers();
+                element.ClearClickSubscribers();
+            }
         }
         if (!skipApplicationCleanup)
         {

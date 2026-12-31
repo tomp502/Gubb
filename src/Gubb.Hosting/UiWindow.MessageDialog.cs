@@ -230,7 +230,7 @@ public sealed partial class UiWindow
         {
             UiWindow? child = _child;
             child?.Coordinator?.SetShowFocusCues(show: true);
-            Control? focused = child?.Coordinator?.CaptureKeyboardFocus().Control;
+            Control? focused = child?.Coordinator?.CaptureKeyboardFocus().Control as Control;
             foreach ((string actionId, Button button) in _buttonsByAction)
                 if (ReferenceEquals(button, focused) && !button.IsDisposed && button.IsAttached && button.IsEnabled)
                 {

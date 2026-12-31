@@ -87,7 +87,7 @@ public sealed partial class UiWindow
     private bool _formEscapeReleaseDebt;
 
     private sealed record ClipboardAvailabilityScope(ControlCoordinator Coordinator, ContextMenuSession Session,
-        Control? ReturnFocus, long AttachmentVersion, long OperationSerial, long RegistrationId,
+        UiElement? ReturnFocus, long AttachmentVersion, long OperationSerial, long RegistrationId,
         bool MenuBar, long OpenGeneration, ContentMenuOpening? ContentOpening = null);
 
     private sealed class ToolBarOverflowRegistration(ToolBar toolbar, Button more)
@@ -101,7 +101,7 @@ public sealed partial class UiWindow
 
     internal sealed record ContentMenuOpening(ContentMenuRegistration Registration, UiElement Target,
         ContentMenuRegistration.PathStamp[] Path, UiElement Source,
-        (Control? Control, long AttachmentVersion) OriginalFocus,
+        (UiElement? Control, long AttachmentVersion) OriginalFocus,
         long FocusRevision, long InputRevision, long InteractionGeneration, bool Keyboard,
         double PointerX, double PointerY, long Generation, ContextMenuSession Session)
     {
@@ -160,8 +160,8 @@ public sealed partial class UiWindow
     private long _contentMenuOpeningGeneration;
 
     private sealed record MenuBarActivationSnapshot(long DispatchId, long OperationSerial, Button Header, long RegistrationId, long Attachment,
-        Control? Focus, long FocusAttachment, long FocusRevision, long InputRevision, long InteractionGeneration, long GeometryRevision,
-        (Control? Control, long AttachmentVersion)? OriginalReturnFocus = null);
+        UiElement? Focus, long FocusAttachment, long FocusRevision, long InputRevision, long InteractionGeneration, long GeometryRevision,
+        (UiElement? Control, long AttachmentVersion)? OriginalReturnFocus = null);
     private long _interactionGeometryRevision;
     private bool _interactionsStopped;
     private bool IsMenuBarModeActive => _menuBarRegistrationToken?.IsModeActive == true;
@@ -238,9 +238,9 @@ public sealed partial class UiWindow
         bool showCue = coordinator is not null && IsEligibleFormAction(registration, coordinator);
         if (showCue)
         {
-            Control? focused = coordinator!.CaptureKeyboardFocus().Control;
+            UiElement? focused = coordinator!.CaptureKeyboardFocus().Control;
             showCue = !ReferenceEquals(focused, button) &&
-                (focused is not Button focusedButton || !focusedButton.IsOrdinaryFormActionCandidate);
+                (focused?.IsOrdinaryFormActionCandidate != true);
         }
         if (!button.IsDisposed) button.SetFrameworkDefaultActionCue(showCue);
     }
@@ -293,10 +293,25 @@ public sealed partial class UiWindow
     {
         if (_formEnterReleaseDebt) return true;
         if (repeat || _state != UiWindowState.Open || _interactionsStopped || _coordinator is not { } coordinator) return false;
-        Control? focused = coordinator.CaptureKeyboardFocus().Control;
+        UiElement? focused = coordinator.CaptureKeyboardFocus().Control;
         if (coordinator.HasTextFocus) return false;
-        if (focused is Button focusedButton && focusedButton.IsOrdinaryFormActionCandidate)
-            return InvokeFocusedOrdinaryButton(focusedButton, characterFollows);
+        if (focused?.IsOrdinaryFormActionCandidate == true)
+        {
+            if (focused is Button focusedButton)
+                return InvokeFocusedOrdinaryButton(focusedButton, characterFollows);
+            if (focused.HasDirectKeyboardAction)
+            {
+                bool invoked = coordinator.TryInvokeFocusedAction(focused, () =>
+                    _state == UiWindowState.Open && !_interactionsStopped && !_context.IsRetained &&
+                    !IsOwnerModalInputBlocked && !IsMenuInputBlocked && !IsPromptInputBlocked &&
+                    ReferenceEquals(_coordinator, coordinator) && IsFocusRequestHostEligible(coordinator));
+                if (!invoked) return false;
+                RecordFormActionKeyDebt(cancel: false, characterFollows);
+                RefreshFormDefaultCue();
+                return true;
+            }
+            return false;
+        }
         return InvokeFormAction(_defaultButtonRegistration, characterFollows);
     }
 
@@ -713,7 +728,7 @@ public sealed partial class UiWindow
 
     private MenuAction[] SnapshotMenuItemsForClipboardProvider(
         Func<IReadOnlyList<UiMenuItem>?>? provider, ControlCoordinator? coordinator,
-        ContextMenuSession session, (Control? Control, long AttachmentVersion) returnFocus,
+        ContextMenuSession session, (UiElement? Control, long AttachmentVersion) returnFocus,
         bool menuBar, long registrationId, long openGeneration, ContentMenuOpening? contentOpening = null)
     {
         if (coordinator is null) return SnapshotMenuItems(provider?.Invoke());
@@ -1446,12 +1461,12 @@ public sealed partial class UiWindow
         private long _dispatchSequence;
         private long _openGeneration;
         private (Button Header, long Attachment, long RegistrationId,
-            (Control? Control, long AttachmentVersion) Focus)? _pointerHandoff;
-        private (Control? Control, long AttachmentVersion)? _openingAvailabilityFocus;
+            (UiElement? Control, long AttachmentVersion) Focus)? _pointerHandoff;
+        private (UiElement? Control, long AttachmentVersion)? _openingAvailabilityFocus;
         private MenuBarModeState _modeState;
 
         internal readonly record struct MenuBarModeState(bool Active,
-            (Control? Control, long AttachmentVersion) ReturnFocus, long FocusRevision,
+            (UiElement? Control, long AttachmentVersion) ReturnFocus, long FocusRevision,
             long InputRevision, long InteractionGeneration, long OperationSerial);
         internal enum MenuBarKeyAction { NotHandled, Open, Invoke, MovePrevious, MoveNext, Exit, FocusNext, Consume, Pass }
 
@@ -1503,7 +1518,7 @@ public sealed partial class UiWindow
             if (_modeState.Active && !ownedSpaceActivation && !IsMenuBarModeFocusCurrent(focus)) RetireMenuBarMode();
             if (!ReferenceEquals(focus.Focus, button) || focus.FocusAttachment != button.AttachmentVersion ||
                 !coordinator.IsMenuInputStateCurrent(focus)) return dispatchId;
-            (Control? Control, long AttachmentVersion)? originalReturnFocus =
+            (UiElement? Control, long AttachmentVersion)? originalReturnFocus =
                 coordinator.TryTakeMenuBarPointerReturnFocusReceipt(button, registrationId, out var pointerFocus)
                     ? pointerFocus : null;
             SelectMenuBarHeader(button);
@@ -1592,7 +1607,7 @@ public sealed partial class UiWindow
                 Session = null;
                 retiredSession.Dispose();
             }
-            (Control? Control, long AttachmentVersion) menuReturnFocus = ReturnFocusForOpen(snapshot);
+            (UiElement? Control, long AttachmentVersion) menuReturnFocus = ReturnFocusForOpen(snapshot);
             Session ??= new ContextMenuSession(header,
                 focus => window.SnapshotMenuItemsForClipboardProvider(
                     window._menuBarRegistrationAlive && ReferenceEquals(header, CurrentMenuBarHeader) ? CurrentMenuBarActions : null,
@@ -1693,7 +1708,7 @@ public sealed partial class UiWindow
                 window._menuKeyDebt = null;
         }
         internal void SetPointerHandoff(Button header, long attachment,
-            (Control? Control, long AttachmentVersion) focus) =>
+            (UiElement? Control, long AttachmentVersion) focus) =>
             _pointerHandoff = (header, attachment, registrationId, focus);
 
         internal void ClearPopupOpen(ContextMenuSession? expectedSession)
@@ -1732,7 +1747,7 @@ public sealed partial class UiWindow
         }
 
         private bool BeginMode(Button header, long attachment,
-            (Control? Control, long AttachmentVersion) returnFocus,
+            (UiElement? Control, long AttachmentVersion) returnFocus,
             ControlCoordinator.MenuInputState focused, ControlCoordinator coordinator, long operationSerial)
         {
             UiWindow? window = _owner;
@@ -1750,7 +1765,7 @@ public sealed partial class UiWindow
                 IsMenuBarModeCurrent(coordinator.CaptureMenuInputState(), coordinator);
         }
 
-        internal (Control? Control, long AttachmentVersion) ReturnFocusForOpen(MenuBarActivationSnapshot snapshot) =>
+        internal (UiElement? Control, long AttachmentVersion) ReturnFocusForOpen(MenuBarActivationSnapshot snapshot) =>
             _modeState.Active ? _modeState.ReturnFocus :
                 snapshot.OriginalReturnFocus ?? (snapshot.Focus, snapshot.FocusAttachment);
 
@@ -2367,7 +2382,7 @@ public sealed partial class UiWindow
     }
 
     private void FinishRetiredMenuRegistration(ContextMenuSession? session,
-        ControlCoordinator.MenuSuspension? ownedReceipt, (Control? Control, long AttachmentVersion) retirementFocus,
+        ControlCoordinator.MenuSuspension? ownedReceipt, (UiElement? Control, long AttachmentVersion) retirementFocus,
         object? retirementCaptureOwner, long retirementCaptureGeneration,
         Func<bool> registrationRetired)
     {

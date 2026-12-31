@@ -478,7 +478,7 @@ public partial class Calendar : UiElement
                 rootState.KeyboardFocused == admission.KeyboardFocused;
             bool requireKeyboardFocus = !admission.Pointer && !coordinator.OwnsRoot;
             if (rootStateMatches && TryCaptureButtonSnapshot(button, requireKeyboardFocus,
-                rootState.KeyboardFocused, rootState.Focus, rootState.FocusRevision, rootState.InputRevision,
+                rootState.KeyboardFocused, rootState.Focus as Control, rootState.FocusRevision, rootState.InputRevision,
                 out ButtonSnapshot snapshot))
                 receipt = new ButtonInputReceipt(snapshot, admission.Pointer, coordinator, rootState, requireKeyboardFocus);
         }
@@ -629,7 +629,7 @@ public partial class Calendar : UiElement
             !OwnsPart(button) || !IsNavigableCell(button) ||
             !AcceptsKeyboardCommandModifiers(shift, control, alt)) return false;
         if (!IsCurrentPartInRoot(root, button) ||
-            !TryCaptureButtonSnapshot(button, requireKeyboardFocus: true, root.HasKeyboardFocus, root.FocusedControl,
+            !TryCaptureButtonSnapshot(button, requireKeyboardFocus: true, root.HasKeyboardFocus, root.FocusedControl as Control,
                 root.KeyboardFocusRevision, root.InputRevision, out ButtonSnapshot snapshot)) return true;
         if (SuppressKeyboardActivationRepeat(repeat)) return true;
         root.EnsureCurrent();

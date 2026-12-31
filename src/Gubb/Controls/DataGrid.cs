@@ -301,7 +301,7 @@ public partial class DataGrid : UiElement
             !root.IsCurrentPhysicalPointerCapture(this, press, press.Target, physicalCapture)) return false;
         press.CaptureRootAdmission(physicalCapture.DisableStamp, physicalCapture.OwnerDisableStamp,
             physicalCapture.FocusRevision, physicalCapture.InputRevision, physicalCapture.InteractionGeneration,
-            IsSelectedGridCellFocused(root.FocusedControl, root.HasKeyboardFocus));
+            IsSelectedGridCellFocused(root.FocusedControl as Control, root.HasKeyboardFocus));
         return IsCurrentGridPointerPress(press);
     }
 
@@ -433,7 +433,7 @@ public partial class DataGrid : UiElement
         long RowIdentity, long RowGeneration, long LockGeneration, long Attachment, long PressSequence,
         double X, double Y, bool HasHostViewport,
         LogicalBounds HostViewport, long InputRevision, long FocusRevision, long InteractionGeneration,
-        Control? Focus, long FocusAttachment, bool KeyboardFocused);
+        UiElement? Focus, long FocusAttachment, bool KeyboardFocused);
     internal sealed record GridPointerAction(GridPointerPress Press, bool WasPendingEdit, bool SameSelectedCell,
         long EditGeneration, long RowIdentity, string? DraftText, Control? PendingSource,
         long PendingSourceAttachment, long PendingSourceRowIdentity, int PendingSourceColumn,
@@ -1667,9 +1667,8 @@ public partial class DataGrid : UiElement
         {
             FocusRequestAdmission admission = CaptureFocusRequestAdmission();
             if (!admission.IsValid || admission.Candidate is not { } target || !admission.IsCurrent() ||
-                !root.TryCompleteOwnerFocus(this, target, admission.IsCurrent, static candidate => candidate,
-                    hostAuthority, out ControlCoordinator.MenuInputState completed)) return false;
-            return root.IsMenuInputStateCurrent(completed) && admission.IsCurrent() && admission.EstablishSelection();
+                !root.TryCompleteOwnerFocus(this, target, admission.IsCurrent, hostAuthority)) return false;
+            return admission.EstablishSelection();
         }
 
         requestCompleted = IsLogicalFocusTargetOffscreen()
@@ -1757,11 +1756,11 @@ public partial class DataGrid : UiElement
     internal override bool IsFocusModelCurrent(long modelRevision, long lifecycleRevision) => RowGeneration == modelRevision;
     internal override bool IsCompositeFocusOwnerEnabled() => !IsDisposed && IsEnabled;
 
-    internal override bool TryCaptureFocusTarget(Control target, out Func<bool> ownerCurrent,
-        out Func<Control, Control> prepareTarget)
+    internal override bool TryCaptureFocusTarget(Control target, out Func<bool>? ownerCurrent,
+        out Func<Control, Control>? prepareTarget)
     {
         if (!OwnsEditor(target, out _, out _))
-        { ownerCurrent = static () => true; prepareTarget = static candidate => candidate; return false; }
+        { ownerCurrent = null; prepareTarget = null; return false; }
         ownerCurrent = CaptureDirectFocusAdmission(target);
         prepareTarget = PrepareDirectFocusTarget;
         return true;
@@ -1845,7 +1844,7 @@ public partial class DataGrid : UiElement
         PendingDraftFocusPublication pending = new(receipt, root.KeyboardFocusRevision,
             root.InputRevision, root.InteractionGeneration);
         _pendingDraftFocusPublication = pending;
-        if (root.FocusedControl is { } source)
+        if (root.FocusedControl is Control source)
             root.CapturePendingFocusRepair(this, pending, source, root.FocusedAttachmentVersion, supersedeCurrent: true);
     }
 

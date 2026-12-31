@@ -382,7 +382,7 @@ public sealed class ListViewRetainedBehaviourTests
                 Assert.That(successorIntentGeneration, Is.GreaterThan(outerIntentGeneration));
             });
         coordinator.Update(new(0, 0, 160, 300));
-        List<Control> focusAdmissions = [];
+        List<UiElement> focusAdmissions = [];
         coordinator.FocusAdmission = control => { focusAdmissions.Add(control); return true; };
         ListViewRow original = view.Row(items[0])!;
         Assert.That(coordinator.SetKeyboardTarget(original), Is.True);

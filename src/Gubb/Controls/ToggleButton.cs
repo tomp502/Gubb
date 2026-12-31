@@ -17,7 +17,7 @@ public class ToggleButton : Control
         contribution.Discover(StyleProperties.BoxShadow);
         if (!IsEnabledForSelector && IsChecked)
             contribution.Add(FrameworkStyleDefaults.DisabledCheckedToggleInset);
-        else if (IsEnabledForSelector && (IsChecked || IsPressed || IsActive))
+        else if (IsEnabledForSelector && (IsChecked || IsInputPressPressed || IsActive))
             contribution.Add(FrameworkStyleDefaults.PressedButtonInset);
         contribution.Discover(StyleProperties.ControlFocusMarkColor);
         contribution.Discover(StyleProperties.ToggleCheckedDarkMarkInk);
@@ -43,7 +43,7 @@ public class ToggleButton : Control
     internal override bool? EnabledSelectorState => IsEnabledForSelector;
     internal override bool CheckedSelectorState => IsChecked;
     internal override FrameworkStateDefaults GetFrameworkStateDefaults() =>
-        new(IsPressed ? FrameworkStyleDefaults.ButtonPressedBackground : FrameworkStyleDefaults.ButtonNormalBackground);
+        new(IsInputPressPressed ? FrameworkStyleDefaults.ButtonPressedBackground : FrameworkStyleDefaults.ButtonNormalBackground);
     internal override bool HasFrameworkSelectorClass(string name) =>
         name is Button.ThemeFaceClassName or ThemeToggleClassName;
 
@@ -53,6 +53,7 @@ public class ToggleButton : Control
     public ToggleButton(string caption = "Toggle")
     {
         ArgumentNullException.ThrowIfNull(caption);
+        IsClickable = true;
         Tag = "button";
         SetPlainTextContent(caption);
     }
@@ -86,7 +87,6 @@ public class ToggleButton : Control
         remove { VerifyOwnerThread(); _checkedChanged -= value; }
     }
 
-    internal bool IsPressed => IsInputPressPressed;
     /// <summary>Raises <see cref="CheckedChanged"/> after the new state has been published.</summary>
     /// <param name="args">The checked state captured for this event.</param>
     protected virtual void OnCheckedChanged(ToggleButtonCheckedChangedEventArgs args)
@@ -95,21 +95,21 @@ public class ToggleButton : Control
         _checkedChanged?.Invoke(this, args);
     }
 
-    internal override bool IsPressedForContentDrawing => IsPressed;
+    internal override bool IsPressedForContentDrawing => IsInputPressPressed;
 
     internal bool HasDefaultInteractionStateForCompiledLoading() =>
-        !IsPressed && !IsHovered && !IsActive && !IsFocused && !ForceDrawWhenOffscreen;
+        !IsInputPressPressed && !IsHovered && !IsActive && !IsFocused && !ForceDrawWhenOffscreen;
 
-    internal override UiElement? ResolvePressTarget() => this;
+    internal override UiElement? ResolvePressTarget() => IsClickable ? this : null;
     internal override UiElement? ResolveInputFocusTarget() => this;
     internal override bool CanContinueInputPress(Control? proposedFocusTarget) => ReferenceEquals(proposedFocusTarget, this);
     internal override bool CanContinueInputPress(long identity, InputPressRootStamp expected, InputPressRootStamp current) =>
         HasInputPressIdentity(identity) && expected == current;
 
-    internal override bool ActivateInputPress(long identity)
+    internal override void ActivateInputPress(long identity, CustomControlPointerPosition? pointerPosition)
     {
         ToggleFromInput();
-        return true;
+        OnClick(EventArgs.Empty);
     }
 
     internal override void OnEnabledChanged(bool previous, bool current)

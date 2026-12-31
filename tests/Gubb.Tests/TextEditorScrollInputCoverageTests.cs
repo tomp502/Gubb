@@ -1459,6 +1459,63 @@ public sealed class TextEditorScrollInputCoverageTests
         Assert.That(coordinator.HasMouseInteraction, Is.False);
         Assert.That(textBox.SelectionLength, Is.GreaterThan(0));
     }
+
+    [Test]
+    public void TextBoxClickFollowsCaretAndWordSelectionButNotPointerMovementOrOutsideRelease()
+    {
+        var textBox = new TextBox { Text = "hello world" };
+        textBox.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        textBox.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(120));
+        textBox.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(32));
+        var root = new UiRoot();
+        root.AddChild(textBox);
+        using var coordinator = new ControlCoordinator(root, static () => { }, prepareTextBox: PrepareTextBox);
+        coordinator.Update(new LogicalBounds(0, 0, 120, 32));
+        coordinator.SetKeyboardFocus(true);
+        Assert.That(coordinator.SetKeyboardTarget(textBox), Is.True);
+        Assert.That(coordinator.TryGetDisplayPlacement(textBox, out LogicalBounds placement, out _), Is.True);
+
+        LogicalBounds content = coordinator.GetContentBounds(textBox);
+        double x = content.X + textBox.TextInsetFor(content.Width) + 18;
+        double y = placement.Y + 12;
+        var observedSelections = new List<(int Caret, int Start, int Length)>();
+        textBox.Click += (_, _) => observedSelections.Add((textBox.Caret, textBox.SelectionStart, textBox.SelectionLength));
+
+        Assert.That(coordinator.PointerPressed(x, y,
+            clickInfo: new PointerClickInfo(100, 500, 8, 8, x, y)), Is.True);
+        coordinator.PointerMoved(x + 1, y);
+        coordinator.PointerReleased(x + 1, y);
+
+        Assert.That(observedSelections, Has.Count.EqualTo(1));
+        Assert.That(observedSelections[0].Caret, Is.EqualTo(textBox.Caret));
+
+        Assert.That(coordinator.PointerPressed(x, y,
+            clickInfo: new PointerClickInfo(200, 500, 8, 8, x, y)), Is.True);
+        coordinator.PointerReleased(x, y);
+
+        Assert.That(observedSelections, Has.Count.EqualTo(2));
+        Assert.That(observedSelections[1].Start, Is.Zero);
+        Assert.That(observedSelections[1].Length, Is.EqualTo(5));
+
+        double plainClickX = x + 40;
+        Assert.That(coordinator.PointerPressed(plainClickX, y), Is.True);
+        coordinator.PointerReleased(plainClickX, y);
+
+        Assert.That(observedSelections, Has.Count.EqualTo(3), "A stationary click does not need word-click metadata.");
+        Assert.That(observedSelections[2].Caret, Is.EqualTo(textBox.Caret));
+
+        Assert.That(coordinator.PointerPressed(plainClickX, y), Is.True);
+        coordinator.PointerMoved(plainClickX + 20, y);
+        coordinator.PointerMoved(plainClickX, y);
+        coordinator.PointerReleased(plainClickX, y);
+
+        Assert.That(observedSelections, Has.Count.EqualTo(3), "A drag that returns to its starting point is not a click.");
+
+        Assert.That(coordinator.PointerPressed(x, y), Is.True);
+        coordinator.PointerReleased(content.Right + 10, y);
+
+        Assert.That(observedSelections, Has.Count.EqualTo(3), "Release outside the TextBox does not raise Click.");
+    }
     [Test]
     public void TextEditorWordClickSelectsOnSecondRootClickAndReleaseUsesItsFinalPoint()
     {

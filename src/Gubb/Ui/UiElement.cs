@@ -17,7 +17,7 @@ internal interface IScrollBarViewportOperation
     bool IsRetiredCleanupCurrent(bool rootRetired);
     bool IsRetiredPublishCurrent(bool rootRetired, bool ownerEnabled, bool geometryCurrent);
 }
-internal readonly record struct TabTraversalEntry(Control Position, Control? Destination);
+internal readonly record struct TabTraversalEntry(UiElement Position, UiElement? Destination);
 internal readonly record struct LayoutPreparationStyles(UiElement Region,
     IReadOnlyList<StyleResolver.StructuralReuseCandidate> StructuralReuseCandidates, bool OwnerReuseEligible);
 // Only the first click's native facts are retained; the second release resolves text from current geometry.
@@ -84,6 +84,8 @@ internal enum FocusInputCancellationResult
 /// <remarks>Tree attachment assigns an owning thread. Read and change an attached element on that thread.</remarks>
 public class UiElement : UiNode
 {
+    private bool _isTabStop = true;
+    private bool _keyboardActivation;
     private StyleSheet[] _componentStyleSheets = [];
     private static readonly StyleProperty<RgbaColor?>[] BorderColorProperties =
     [
@@ -181,6 +183,8 @@ public class UiElement : UiNode
     private PresentedStyleValues? _presentedStyleValues;
     private bool _hasPresentedStyleBaseline;
     private bool _hovered, _active, _focused, _focusVisible, _enabled = true;
+    private bool _isClickable;
+    private EventHandler? _click;
     private object? _bindingVisibilityOwner;
     private bool _disablesChildrenWhenDisabled;
     internal bool ExcludeFromPointerSelfHit { get; set; }
@@ -228,8 +232,14 @@ public class UiElement : UiNode
         new(this, Array.Empty<StyleResolver.StructuralReuseCandidate>(), false);
     internal virtual void AcceptPreparedLayout() { }
     internal virtual void DiscardPreparedLayout() { }
-    internal virtual UiElement? ResolvePressTarget() => null;
-    internal virtual UiElement? ResolveInputFocusTarget() => null;
+    internal virtual UiElement? ResolvePressTarget() => IsClickable ? this : null;
+    internal virtual UiElement? ResolveInputFocusTarget() => HasDirectKeyboardAction ? this : null;
+    internal bool HasDirectKeyboardAction => this is not Control && KeyboardActivation && IsClickable &&
+        ReferenceEquals(ResolvePressTarget(), this);
+    internal virtual bool IsOrdinaryFormActionCandidate => HasDirectKeyboardAction;
+    internal virtual bool IsTabTraversalCandidate => HasDirectKeyboardAction;
+    internal virtual bool IsTabTraversalStop => IsTabStop;
+    internal virtual UiElement ResolveTabFocusCandidate() => this;
     internal virtual UiElement? ResolveLogicalFocusOwner() => null;
     internal virtual UiElement? ResolveFocusedInputOwner() => null;
     internal virtual UiElement? ResolveOwnedButtonLogicalFocusTarget(Button button) => null;
@@ -340,9 +350,9 @@ public class UiElement : UiNode
     internal virtual bool IsFocusModelCurrent(long modelRevision, long lifecycleRevision) =>
         modelRevision == FocusModelRevision && lifecycleRevision == FocusLifecycleRevision;
     internal virtual bool IsCompositeFocusOwnerEnabled() => IsInputEligible;
-    internal virtual bool TryCaptureFocusTarget(Control target, out Func<bool> ownerCurrent,
-        out Func<Control, Control> prepareTarget)
-    { ownerCurrent = static () => true; prepareTarget = static candidate => candidate; return false; }
+    internal virtual bool TryCaptureFocusTarget(Control target, out Func<bool>? ownerCurrent,
+        out Func<Control, Control>? prepareTarget)
+    { ownerCurrent = null; prepareTarget = null; return false; }
     internal virtual bool IsLogicalFocusOwnerEnabled(bool isCurrentRootMember) => false;
     internal virtual bool TryPrepareCompositeFocusRequest(ControlCoordinator root, Func<bool> hostAuthority,
         out bool requestCompleted)
@@ -445,7 +455,6 @@ public class UiElement : UiNode
     internal virtual void ClearInputPressAppearance(ControlCoordinator root) => SetInputPressAppearance(false);
     internal virtual bool TryBeginInputPressOwnerState(long identity) => true;
     internal virtual void OnInputPressEnding(long identity) { }
-    internal virtual bool ActivateInputPress(long identity) => false;
     internal bool HasInputPressIdentity(long identity) => _inputPressIdentity == identity;
     internal bool IsInputPressActive(long identity) => _inputPressIdentity == identity && _inputPressActive;
     internal bool IsInputPressEnded(long identity) => _inputPressIdentity == identity && !_inputPressActive;
@@ -538,7 +547,7 @@ public class UiElement : UiNode
     internal virtual bool TryAdvanceInputPressRootStamp(long identity, InputPressRootStamp previous, InputPressRootStamp current) => true;
     internal virtual bool TryCompleteOwnedInputPress(ControlCoordinator root, long identity, double? x, double? y) => false;
     internal virtual bool TryCancelOwnedInputPress(ControlCoordinator root, long identity, bool reconciliation) => false;
-    internal virtual void BeginInputPress(long identity)
+    internal void BeginInputPress(long identity)
     {
         VerifyOwnerThread();
         _inputPressIdentity = identity;
@@ -546,7 +555,7 @@ public class UiElement : UiNode
         _inputPressCompletionConsumed = false;
         if (!TryBeginInputPressOwnerState(identity)) _inputPressActive = false;
     }
-    internal virtual void EndInputPress(long identity)
+    internal void EndInputPress(long identity)
     {
         VerifyOwnerThread();
         if (!IsInputPressActive(identity)) return;
@@ -554,8 +563,10 @@ public class UiElement : UiNode
         if (IsInputPressActive(identity)) _inputPressActive = false;
     }
     internal virtual void EndInputPressForCancellation(long identity) => EndInputPress(identity);
-    internal virtual bool ActivateInputPress(long identity, CustomControlPointerPosition? pointerPosition) =>
-        ActivateInputPress(identity);
+    internal virtual void ActivateInputPress(long identity, CustomControlPointerPosition? pointerPosition) =>
+        DispatchDirectClick();
+
+    internal void DispatchDirectClick() => OnClick(EventArgs.Empty);
     internal virtual bool IsPointerGestureCurrent(long identity, InputPressRootStamp rootStamp) => false;
     internal virtual Control? ResolvePointerGestureTarget() => null;
     internal virtual long PointerInteractionRevision => 0;
@@ -596,7 +607,7 @@ public class UiElement : UiNode
     internal virtual bool CompleteOwnedPointerRelease(object token, object reservation, double x, double y,
         ControlCoordinator root) => false;
     internal virtual bool OwnsPointerOperationLifecycleToken(object token) => false;
-    internal virtual bool CancelPointerOperationOnFocusDeparture(object token, Control? nextFocus) => false;
+    internal virtual bool CancelPointerOperationOnFocusDeparture(object token, UiElement? nextFocus) => false;
     internal virtual bool CancelPointerOperationForEscape(object token) => false;
     internal virtual bool CancelPointerOperationDuringPreparation(object token) => false;
     internal virtual bool CancelPointerOperationForCompetingInput(object token) => false;
@@ -620,7 +631,9 @@ public class UiElement : UiNode
     internal virtual void ClearPointerSelectionGesture(long identity) { }
     internal virtual bool RefreshAfterPointerInteractionRelease => false;
     internal virtual bool CompletePointerInteractionRelease(long identity, double x, double y,
-        LogicalBounds? currentWordBounds, Func<bool> completionCurrent) => CompletePointerGesture(identity, completionCurrent);
+        LogicalBounds? currentWordBounds, bool primaryReleaseHit, Func<bool> completionCurrent,
+        Func<bool>? releaseContentCaptureBeforeClick = null) =>
+        CompletePointerGesture(identity, completionCurrent);
     internal virtual bool BeginPointerInteraction(long identity,
         InputPressRootStamp rootStamp, double x, double y, LogicalBounds bounds,
         Func<bool> rootAdmission, Func<bool> gestureCurrent, Action publishActivePath,
@@ -711,6 +724,128 @@ public class UiElement : UiNode
 
     /// <summary>Gets or sets the element's optional tag used by style selectors.</summary>
     public string? Tag { get { VerifyOwnerThread(); return _tag; } set { VerifyOwnerThread(); if (_tag == value) return; _tag = value; NotifyChanged(UiChangeKind.Style); } }
+    private bool IsClickableCore => _isClickable || _click is not null;
+
+    /// <summary>Gets or sets whether this element completes a direct keyboard action.</summary>
+    /// <remarks>This setting does not create an action. A direct action also needs <see cref="IsClickable"/>.</remarks>
+    protected internal bool KeyboardActivation
+    {
+        get
+        {
+            VerifyOwnerThread();
+            return _keyboardActivation;
+        }
+        protected set
+        {
+            VerifyOwnerThread();
+            if (_keyboardActivation == value) return;
+            _keyboardActivation = value;
+            NotifyChanged(UiChangeKind.State);
+        }
+    }
+
+    /// <summary>Gets or sets whether this element participates in sequential Tab navigation.</summary>
+    /// <remarks>The default is <see langword="true"/>. This setting does not by itself make an element focusable.</remarks>
+    public bool IsTabStop
+    {
+        get
+        {
+            VerifyOwnerThread();
+            return GetTabStop();
+        }
+        set
+        {
+            VerifyOwnerThread();
+            SetTabStop(value);
+        }
+    }
+
+    internal virtual bool GetTabStop() => _isTabStop;
+
+    internal virtual void SetTabStop(bool value)
+    {
+        if (_isTabStop == value) return;
+        _isTabStop = value;
+        OnTabStopChanged();
+    }
+
+    internal virtual void OnTabStopChanged() => NotifyChanged(UiChangeKind.State);
+
+    /// <summary>Gets whether this element has an action for a completed click.</summary>
+    /// <remarks>A <see cref="Click"/> subscription contributes to the element's action state while at least one handler remains. Derived elements can retain their own action choice; this does not replace a specialised control's input or focus route.</remarks>
+    /// <exception cref="NotSupportedException">The element is inside passive ListBox content and the value is <see langword="true"/>.</exception>
+    protected internal bool IsClickable
+    {
+        get
+        {
+            VerifyOwnerThread();
+            return IsClickableCore;
+        }
+        protected set
+        {
+            VerifyOwnerThread();
+            if (_isClickable == value) return;
+            if (value && IsPassiveInputDescendant(this))
+                throw new NotSupportedException("Passive ListBox content cannot become clickable.");
+
+            bool wasClickable = IsClickableCore;
+            _isClickable = value;
+            NotifyClickabilityChanged(wasClickable, IsClickableCore);
+        }
+    }
+
+    /// <summary>Occurs after this element completes an accepted click action.</summary>
+    /// <remarks>Subscribe and remove handlers on the owning UI thread. The event is raised by the element that owns the completed action; child actions do not bubble to their parents.</remarks>
+    /// <exception cref="NotSupportedException">The element is inside passive ListBox content.</exception>
+    public event EventHandler? Click
+    {
+        add
+        {
+            VerifyOwnerThread();
+            if (value is null) return;
+            if (IsPassiveInputDescendant(this))
+                throw new NotSupportedException("Passive ListBox content cannot become clickable.");
+
+            bool wasClickable = IsClickableCore;
+            _click += value;
+            NotifyClickabilityChanged(wasClickable, IsClickableCore);
+        }
+        remove
+        {
+            VerifyOwnerThread();
+            if (value is null) return;
+
+            bool wasClickable = IsClickableCore;
+            _click -= value;
+            NotifyClickabilityChanged(wasClickable, IsClickableCore);
+        }
+    }
+
+    /// <summary>Raises <see cref="Click"/> after an accepted click action.</summary>
+    /// <param name="args">The activation event arguments.</param>
+    protected virtual void OnClick(EventArgs args)
+    {
+        ArgumentNullException.ThrowIfNull(args);
+        _click?.Invoke(this, args);
+    }
+
+    private void NotifyClickabilityChanged(bool wasClickable, bool isClickable)
+    {
+        if (wasClickable == isClickable) return;
+        if (!isClickable)
+        {
+            long retiringIdentity = _inputPressIdentity;
+            if (IsInputPressActive(retiringIdentity))
+            {
+                EndInputPressForCancellation(retiringIdentity);
+                if (IsInputPressEnded(retiringIdentity)) _inputPressPressed = false;
+            }
+        }
+        NotifyChanged(UiChangeKind.State);
+    }
+
+    internal void ClearClickSubscribers() => _click = null;
+
     /// <summary>Gets or sets the element's optional identifier used by selectors and lookups.</summary>
     /// <exception cref="InvalidOperationException">The identifier is already used within this element's root or UI-instance scope.</exception>
     public string? Id
@@ -820,7 +955,15 @@ public class UiElement : UiNode
             ? new FrameworkStateDefaults(FrameworkStyleDefaults.TextBoxBackground)
             : default;
     // True means this owner supplied the element's state answer, even when that answer only adds geometry.
-    internal virtual bool AddFrameworkStyleContribution(UiElement element, StyleResolver.FrameworkStyleContribution contribution) => false;
+    internal virtual bool AddFrameworkStyleContribution(UiElement element, StyleResolver.FrameworkStyleContribution contribution)
+    {
+        if (!ReferenceEquals(element, this) || element is Control ||
+            !element.HasDirectKeyboardAction || !element.IsFocusVisible) return false;
+
+        contribution.Add(FrameworkStyleDefaults.ControlVisualDefaultsOutline);
+        contribution.Add(FrameworkStyleDefaults.ControlVisualDefaultsOutlineOffset);
+        return false;
+    }
 
     internal void InstallFrameworkStyleDefaults(IReadOnlyList<IStyleDeclaration> declarations, bool discoverLayoutProperties)
     {
@@ -841,7 +984,7 @@ public class UiElement : UiNode
         foreach (IStyleDeclaration declaration in declarations) contribution.AddProperty(declaration);
     }
 
-    internal virtual bool CanDrawFocusOutline => false;
+    internal virtual bool CanDrawFocusOutline => HasDirectKeyboardAction;
     internal virtual OutlineStyle? ResolveFocusOutline(OutlineStyle? outline, StyleSource source) => outline;
     internal virtual RgbaColor? CaptureFocusOutlineFarEdge() => null;
     internal CapturedFocusOutline? CaptureInsetFocusOutline(LogicalBounds bounds)

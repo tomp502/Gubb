@@ -17,7 +17,7 @@ public sealed partial class UiWindow
     private bool _promptCharacterDebt;
 
     internal sealed class PromptRequest(UiWindow owner, UiPromptOptions options, Action<string> onCompleted,
-        Control? priorFocus, long priorAttachment, double scrollerHeight, long identity, string? testingKind)
+        UiElement? priorFocus, long priorAttachment, double scrollerHeight, long identity, string? testingKind)
     {
         private readonly UiWindow _owner = owner;
         internal UiPromptOptions Options { get; } = options;
@@ -28,7 +28,7 @@ public sealed partial class UiWindow
         internal UiElement Card { get; private set; } = null!;
         internal double ScrollerHeight { get; set; } = scrollerHeight;
         internal Button[] Buttons { get; private set; } = [];
-        internal Control? PriorFocus { get; } = priorFocus;
+        internal UiElement? PriorFocus { get; } = priorFocus;
         internal long PriorAttachment { get; } = priorAttachment;
         internal bool Retiring { get; set; }
         internal long Identity { get; } = identity;
@@ -98,12 +98,12 @@ public sealed partial class UiWindow
                 return -1;
             }
         }
-        internal string? ActionIdFor(Control? focus)
+        internal string? ActionIdFor(UiElement? focus)
         {
             int index = Array.FindIndex(Buttons, button => ReferenceEquals(button, focus));
             return (uint)index < (uint)Options.Actions.Count ? Options.Actions[index].Id : null;
         }
-        internal IEnumerable<Button> TabCandidates(Control? focus, bool backwards)
+        internal IEnumerable<Button> TabCandidates(UiElement? focus, bool backwards)
         {
             int index = Array.FindIndex(Buttons, button => ReferenceEquals(button, focus));
             int direction = backwards ? -1 : 1;
@@ -147,7 +147,7 @@ public sealed partial class UiWindow
                 CapturePromptRetirementFailure(ref failure, () => activeCoordinator.CancelInput());
 
             ControlCoordinator? focusCoordinator = null;
-            Control? focusBeforeDetach = null;
+            UiElement? focusBeforeDetach = null;
             bool focusWasInPrompt = false;
             if (owner._coordinator is { } activeFocusCoordinator && IsActive(activeFocusCoordinator))
             {
@@ -181,12 +181,13 @@ public sealed partial class UiWindow
                 {
                     if (owner._prompt is not null || owner._state != UiWindowState.Open || owner._context.IsRetained ||
                         PriorFocus is not { IsDisposed: false } prior || prior.AttachmentVersion != PriorAttachment ||
-                        !(Options.BlockOwnerInput || focusWasInPrompt) || !owner.IsFocusRequestHostEligible(focusCoordinator))
+                        !(Options.BlockOwnerInput || focusWasInPrompt))
                         return;
-                    if (owner._prompt is null && ReferenceEquals(owner._coordinator, focusCoordinator) &&
+                    focusCoordinator.TryRestoreKeyboardFocus(prior, PriorAttachment, () =>
+                        owner._prompt is null && ReferenceEquals(owner._coordinator, focusCoordinator) &&
                         owner._state == UiWindowState.Open && !_owner._context.IsRetained &&
-                        !prior.IsDisposed && prior.AttachmentVersion == PriorAttachment)
-                        focusCoordinator.TryRestoreKeyboardFocus(prior, PriorAttachment);
+                        !prior.IsDisposed && prior.AttachmentVersion == PriorAttachment &&
+                        owner.IsFocusRequestHostEligible(focusCoordinator));
                 });
             }
 
@@ -213,7 +214,7 @@ public sealed partial class UiWindow
             if (owner._coordinator is not { } coordinator) return false;
             if (!Options.BlockOwnerInput)
             {
-                Control? focus = coordinator.CaptureKeyboardFocus().Control;
+                UiElement? focus = coordinator.CaptureKeyboardFocus().Control;
                 string? focusedAction = ActionIdFor(focus);
                 if (focusedAction is null || repeat || modifiers != UiKeyModifiers.None) return false;
                 if (key == MenuKeyInput.Enter) { CompleteAction(focusedAction, key, characterFollows); return true; }
@@ -229,7 +230,7 @@ public sealed partial class UiWindow
             if (key == MenuKeyInput.Tab)
             {
                 if (repeat || modifiers is not (UiKeyModifiers.None or UiKeyModifiers.Shift)) return true;
-                Control? focus = coordinator.CaptureKeyboardFocus().Control;
+                UiElement? focus = coordinator.CaptureKeyboardFocus().Control;
                 foreach (Button candidate in TabCandidates(focus, modifiers == UiKeyModifiers.Shift))
                 {
                     if (!IsCurrent(coordinator)) return true;
@@ -241,7 +242,7 @@ public sealed partial class UiWindow
             if (key == MenuKeyInput.Enter)
             {
                 if (repeat || modifiers != UiKeyModifiers.None) return true;
-                Control? focus = coordinator.CaptureKeyboardFocus().Control;
+                UiElement? focus = coordinator.CaptureKeyboardFocus().Control;
                 string? focusedAction = ActionIdFor(focus);
                 if (focusedAction is not null) CompleteAction(focusedAction, key, characterFollows);
                 return true;
@@ -510,6 +511,6 @@ public sealed partial class UiWindow
         if (!overlay.IsDisposed) overlay.Dispose();
     }
 
-    private bool PromptFocusAdmission(Control target) => _prompt is not { Options.BlockOwnerInput: true, Retiring: false } request ||
+    private bool PromptFocusAdmission(UiElement target) => _prompt is not { Options.BlockOwnerInput: true, Retiring: false } request ||
         request.Buttons.Any(button => ReferenceEquals(button, target));
 }

@@ -76,7 +76,6 @@ public partial class TreeView : UiElement
     private TreeNode? _selectedNode;
     private string _typeAheadPrefix = string.Empty;
     private long _typeAheadTimestamp;
-    private bool _isTabStop = true;
     private bool _checkBoxes;
     private PointerCapture? _pointerCapture;
     private int _iconNodeCount;
@@ -409,11 +408,10 @@ public partial class TreeView : UiElement
         caption = null!;
         return false;
     }
-    /// <summary>Gets or sets whether the tree participates in keyboard tab navigation.</summary>
-    public bool IsTabStop
+    internal override void OnTabStopChanged()
     {
-        get { VerifyOwnerThread(); return _isTabStop; }
-        set { VerifyOwnerThread(); if (_isTabStop == value) return; ++_revision; _isTabStop = value; UpdateTabCandidate(); }
+        ++_revision;
+        UpdateTabCandidate();
     }
     /// <summary>Gets or sets whether rows display check boxes.</summary>
     /// <remarks>Hiding the check boxes retains each node's <see cref="TreeNode.IsChecked"/> value.</remarks>
@@ -1658,14 +1656,14 @@ public partial class TreeView : UiElement
     {
         if (_emptyCaption.IsDisposed || _content.IsDisposed) return;
         TreeNode? candidateNode = GetTabCandidateNode();
-        _emptyCaption.IsTabStop = _isTabStop && _nodes.Count == 0;
+        _emptyCaption.IsTabStop = IsTabStop && _nodes.Count == 0;
         foreach (var pair in _visuals)
         {
             bool candidate = ReferenceEquals(pair.Key, candidateNode);
             bool editing = _labelEdit is { } edit && ReferenceEquals(edit.Node, pair.Key);
-            pair.Value.Caption.IsTabStop = _isTabStop && candidate && !editing;
+            pair.Value.Caption.IsTabStop = IsTabStop && candidate && !editing;
             pair.Value.Disclosure.IsTabStop = false;
-            if (editing) _labelEdit!.Editor.IsTabStop = _isTabStop;
+            if (editing) _labelEdit!.Editor.IsTabStop = IsTabStop;
             bool selected = ReferenceEquals(pair.Key, _selectedNode);
             bool marked = pair.Value.Caption.Classes.Contains("tree-selected", StringComparer.Ordinal);
             if (marked != selected) { if (selected) pair.Value.Caption.AddClass("tree-selected"); else pair.Value.Caption.RemoveClass("tree-selected"); }

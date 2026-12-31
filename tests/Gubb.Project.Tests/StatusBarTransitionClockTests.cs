@@ -31,6 +31,13 @@ namespace Gubb.Project.Tests;
 [TestFixture]
 public sealed class StatusBarTransitionClockTests
 {
+    private sealed class FocusPartOwner : UiElement
+    {
+        internal Control? FocusPart { get; set; }
+
+        protected override Control? GetFocusTarget() => FocusPart;
+    }
+
     [Test]
     public void Public_capture_takes_over_a_test_capture_and_keeps_app_capture_exclusive()
     {
@@ -81,6 +88,51 @@ public sealed class StatusBarTransitionClockTests
         applicationCapture.Stop();
         Assert.That(applicationCapture.ProcessAllocatedBytes, Is.Null);
         Assert.That(applicationCapture.Summary, Is.Not.Null);
+    }
+
+    [Test]
+    public void Composite_focus_follows_registered_trigger_to_primary()
+    {
+        using var fixture = new ManagedWindowFixture(syntheticMeasurement: true);
+        var owner = new FocusPartOwner { Tag = "div" };
+        owner.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Flex);
+        owner.LocalStyle.Set(LayoutProperties.Direction, FlexDirection.Row);
+        owner.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(220));
+        owner.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(36));
+        var primary = new Button("Primary");
+        primary.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(100));
+        primary.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(32));
+        var trigger = new Button("Open");
+        trigger.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(100));
+        trigger.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(32));
+        var other = new Button("Other");
+        owner.AddChild(primary);
+        owner.AddChild(trigger);
+        fixture.Root.AddChild(owner);
+        fixture.Root.AddChild(other);
+        fixture.Window.PaintWithOutcome();
+
+        ControlCoordinator coordinator = fixture.Window.Coordinator!;
+        coordinator.SetKeyboardFocus(true);
+        int providerCalls = 0;
+        int primaryClicks = 0;
+        int triggerClicks = 0;
+        primary.Click += (_, _) => primaryClicks++;
+        trigger.Click += (_, _) => triggerClicks++;
+        using IDisposable registration = fixture.Window.RegisterAnchoredMenu(owner, primary, trigger, () =>
+        {
+            providerCalls++;
+            return [new UiMenuAction("Run", true, static () => { })];
+        });
+
+        owner.FocusPart = trigger;
+        Assert.That(fixture.Window.TryFocus(other), Is.True);
+        Assert.That(fixture.Window.TryFocus(owner), Is.True,
+            "Composite focus follows the registered trigger to its live primary.");
+        Assert.That(coordinator.CaptureKeyboardFocus().Control, Is.SameAs(primary));
+        Assert.That((primaryClicks, triggerClicks, providerCalls), Is.EqualTo((0, 0, 0)),
+            "Choosing the registered primary does not invoke the button or open its menu.");
+        Assert.That(fixture.Window.IsMenuInputBlocked, Is.False);
     }
 
     [Test]
@@ -143,6 +195,98 @@ public sealed class StatusBarTransitionClockTests
         Assert.That(capture.GetProperty("status").GetString(), Is.EqualTo("incomplete"));
         Assert.That(!capture.TryGetProperty("processAllocatedBytes", out JsonElement allocatedBytes) ||
             allocatedBytes.ValueKind == JsonValueKind.Null, Is.True);
+    }
+
+    [Test]
+    public void Clickable_element_keeps_exact_focus_through_keyboard_menu_and_prompt()
+    {
+        using var fixture = new ManagedWindowFixture(syntheticMeasurement: true);
+        var card = new KeyboardClickableCard();
+        ConfigureAbsoluteElement(card, 24, 48, 180, 56);
+        var edit = new Button("Edit");
+        edit.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        edit.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(72));
+        edit.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(32));
+        card.AddChild(edit);
+        fixture.Root.AddChild(card);
+        var defaultButton = new Button("Default");
+        ConfigureAbsoluteElement(defaultButton, 220, 48, 72, 32);
+        fixture.Root.AddChild(defaultButton);
+        fixture.Window.PaintWithOutcome();
+
+        ControlCoordinator coordinator = fixture.Window.Coordinator!;
+        coordinator.SetKeyboardFocus(true);
+        int openCount = 0;
+        int editCount = 0;
+        int defaultCount = 0;
+        bool moveFocusWhenOpen = false;
+        card.Click += (_, _) =>
+        {
+            openCount++;
+            if (moveFocusWhenOpen) fixture.Window.TryFocus(edit);
+        };
+        edit.Click += (_, _) => editCount++;
+        defaultButton.Click += (_, _) => defaultCount++;
+        using IDisposable contextMenu = fixture.Window.RegisterContextMenu(card,
+            () => [new UiMenuAction("Inspect", true, static () => { })]);
+
+        Assert.That(fixture.Window.TryFocus(card), Is.True);
+        Assert.That(coordinator.CaptureKeyboardFocus().Control, Is.SameAs(card));
+        Assert.That(fixture.Window.TryOpenContextMenu(keyboard: true, 0, 0), Is.True,
+            "The Shift+F10 host route must keep the directly focused card as its source.");
+        Assert.That(fixture.Window.RouteMenuKey(MenuKeyInput.Escape, repeat: false), Is.True);
+        Assert.That(coordinator.CaptureKeyboardFocus().Control, Is.SameAs(card));
+
+        var prompt = new UiPromptOptions("Inspect contact", [new UiPromptAction("cancel", "Cancel")], "cancel");
+        Assert.That(fixture.Window.TryShowPrompt(prompt, static _ => { }), Is.EqualTo(UiPromptStartResult.Started));
+        Assert.That(fixture.Window.RoutePromptKey(MenuKeyInput.Escape, repeat: false, UiKeyModifiers.None), Is.True);
+        Assert.That(fixture.Window.ConsumePromptKeyRelease(MenuKeyInput.Escape), Is.True);
+        Assert.That(coordinator.CaptureKeyboardFocus().Control, Is.SameAs(card));
+        coordinator.SpacePressed(isRepeat: false);
+        coordinator.SpaceReleased();
+        Assert.That(openCount, Is.EqualTo(1));
+        Assert.That(editCount, Is.Zero);
+
+        Assert.That(fixture.Window.TryFocus(edit), Is.True);
+        Assert.That(fixture.Window.TryOpenContextMenu(keyboard: true, 0, 0), Is.True,
+            "The same host route must retain the separate Edit destination.");
+        Assert.That(fixture.Window.RouteMenuKey(MenuKeyInput.Escape, repeat: false), Is.True);
+        Assert.That(coordinator.CaptureKeyboardFocus().Control, Is.SameAs(edit));
+        Assert.That(fixture.Window.TryShowPrompt(prompt, static _ => { }), Is.EqualTo(UiPromptStartResult.Started));
+        Assert.That(fixture.Window.RoutePromptKey(MenuKeyInput.Escape, repeat: false, UiKeyModifiers.None), Is.True);
+        Assert.That(fixture.Window.ConsumePromptKeyRelease(MenuKeyInput.Escape), Is.True);
+        Assert.That(coordinator.CaptureKeyboardFocus().Control, Is.SameAs(edit));
+        coordinator.SpacePressed(isRepeat: false);
+        coordinator.SpaceReleased();
+        Assert.That((openCount, editCount), Is.EqualTo((1, 1)),
+            "Space on Edit must not invoke the card action or duplicate either action.");
+
+        using IDisposable defaultRegistration = fixture.Window.RegisterDefaultButton(defaultButton);
+        Assert.That(fixture.Window.TryFocus(card), Is.True);
+        moveFocusWhenOpen = true;
+        Assert.That(fixture.Window.TryHandleDefaultButtonEnter(repeat: false, characterFollows: false), Is.True);
+        Assert.That(fixture.Window.ConsumeFormActionKeyRelease(MenuKeyInput.Enter), Is.True);
+        Assert.That((openCount, editCount, defaultCount), Is.EqualTo((2, 1, 0)),
+            "The focused card action wins once and a callback moving focus does not retry Enter on the default.");
+        Assert.That(coordinator.CaptureKeyboardFocus().Control, Is.SameAs(edit));
+
+        Assert.That(fixture.Window.TryFocus(card), Is.True);
+        Assert.That(fixture.Window.TryShowPrompt(prompt, static _ => { }), Is.EqualTo(UiPromptStartResult.Started));
+        Assert.That(fixture.Root.RemoveChild(card), Is.True);
+        var replacement = new KeyboardClickableCard();
+        ConfigureAbsoluteElement(replacement, 24, 48, 180, 56);
+        replacement.Click += (_, _) => openCount++;
+        fixture.Root.AddChild(replacement);
+        Assert.That(fixture.Window.RoutePromptKey(MenuKeyInput.Escape, repeat: false, UiKeyModifiers.None), Is.True);
+        Assert.That(fixture.Window.ConsumePromptKeyRelease(MenuKeyInput.Escape), Is.True);
+        Assert.That(fixture.Window.IsPromptInputBlocked, Is.False);
+        Assert.That(coordinator.CaptureKeyboardFocus().Control, Is.Not.SameAs(card),
+            "Prompt dismissal must not restore a detached element.");
+        Assert.That(coordinator.CaptureKeyboardFocus().Control, Is.Not.SameAs(replacement),
+            "Prompt dismissal must not retarget the replacement element.");
+        coordinator.SpacePressed(isRepeat: false);
+        coordinator.SpaceReleased();
+        Assert.That(openCount, Is.EqualTo(2));
     }
 
     private static GubbTestHost.Connection AttachTestHost(UiWindow window)
@@ -1616,15 +1760,21 @@ public sealed class StatusBarTransitionClockTests
         var trigger = new Button("Open");
         trigger.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(100));
         trigger.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(32));
+        var other = new Button("Other");
+        other.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(100));
+        other.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(32));
         owner.AddChild(primary);
         owner.AddChild(trigger);
         fixture.Root.AddChild(owner);
+        fixture.Root.AddChild(other);
         fixture.Window.PaintWithOutcome();
 
         ControlCoordinator coordinator = fixture.Window.Coordinator!;
         coordinator.SetKeyboardFocus(true);
         int providerCalls = 0;
+        int primaryClicks = 0;
         int triggerClicks = 0;
+        primary.Click += (_, _) => primaryClicks++;
         trigger.Click += (_, _) => triggerClicks++;
         IDisposable registration = fixture.Window.RegisterAnchoredMenu(owner, primary, trigger, () =>
         {
@@ -1638,6 +1788,35 @@ public sealed class StatusBarTransitionClockTests
         double triggerY = triggerBounds.Y + triggerBounds.Height / 2;
         double primaryX = primaryBounds.X + primaryBounds.Width / 2;
         double primaryY = primaryBounds.Y + primaryBounds.Height / 2;
+
+        Assert.That(fixture.Window.TryFocus(other), Is.True);
+        trigger.LocalStyle.Set(StyleProperties.Visibility, VisibilityMode.Hidden);
+        fixture.Window.PaintWithOutcome();
+        Assert.That(fixture.Window.TryFocus(trigger), Is.False,
+            "A hidden registered trigger cannot redirect focus to its visible primary.");
+        Assert.That(coordinator.CaptureKeyboardFocus().Control, Is.SameAs(other));
+        trigger.LocalStyle.Set(StyleProperties.Visibility, VisibilityMode.Visible);
+        fixture.Window.PaintWithOutcome();
+
+        primary.IsEnabled = false;
+        Assert.That(fixture.Window.TryFocus(trigger), Is.False,
+            "A registered trigger cannot transfer focus to a disabled primary.");
+        Assert.That(coordinator.CaptureKeyboardFocus().Control, Is.SameAs(other),
+            "Refusing the disabled destination leaves the previous usable focus intact.");
+        primary.IsEnabled = true;
+        Assert.That(fixture.Window.TryFocus(trigger), Is.True,
+            "A fresh request for the registered trigger succeeds when its primary receives focus.");
+        Assert.Multiple(() =>
+        {
+            Assert.That(coordinator.CaptureKeyboardFocus().Control, Is.SameAs(primary));
+            Assert.That((primaryClicks, triggerClicks, providerCalls), Is.EqualTo((0, 0, 0)),
+                "Choosing the registered primary must not invoke either button or open its menu.");
+            Assert.That(fixture.Window.IsMenuInputBlocked, Is.False);
+        });
+        Assert.That(fixture.Window.TryHandleDefaultButtonEnter(repeat: false, characterFollows: false), Is.True);
+        Assert.That((primaryClicks, triggerClicks, providerCalls), Is.EqualTo((1, 0, 0)),
+            "The next Enter invokes the focused primary once without opening the trigger menu.");
+        Assert.That(fixture.Window.ConsumeFormActionKeyRelease(MenuKeyInput.Enter), Is.True);
 
         void PressTriggerAndReleaseAt(double releaseX, double releaseY)
         {
@@ -1675,6 +1854,57 @@ public sealed class StatusBarTransitionClockTests
         Assert.That(providerCalls, Is.EqualTo(1),
             "Disposing the registration in the trigger callback must invalidate its already-captured dispatch before opening.");
         Assert.That(fixture.Window.IsMenuInputBlocked, Is.False);
+
+        Assert.That(fixture.Window.TryFocus(other), Is.True);
+        Assert.That(fixture.Window.TryFocus(trigger), Is.True,
+            "After unregistering, the trigger is again an ordinary focus target.");
+        Assert.That(coordinator.CaptureKeyboardFocus().Control, Is.SameAs(trigger));
+        Assert.That((primaryClicks, triggerClicks, providerCalls), Is.EqualTo((1, 2, 1)),
+            "Focusing the unregistered trigger does not invoke it or call the old provider.");
+
+        var prompt = new UiPromptOptions("Confirm", [new UiPromptAction("cancel", "Cancel")], "cancel");
+        Assert.That(fixture.Window.TryShowPrompt(prompt, static _ => { }), Is.EqualTo(UiPromptStartResult.Started));
+        using IDisposable replacementRegistration = fixture.Window.RegisterAnchoredMenu(owner, primary, trigger, () =>
+        {
+            providerCalls++;
+            return [new UiMenuAction("Run", true, static () => { })];
+        });
+        Assert.That(fixture.Window.RoutePromptKey(MenuKeyInput.Escape, repeat: false, UiKeyModifiers.None), Is.True);
+        Assert.That(fixture.Window.ConsumePromptKeyRelease(MenuKeyInput.Escape), Is.True);
+        Assert.Multiple(() =>
+        {
+            Assert.That(coordinator.CaptureKeyboardFocus().Control, Is.Not.SameAs(trigger),
+                "Prompt dismissal refuses the saved trigger after its focus mapping changes.");
+            Assert.That(coordinator.CaptureKeyboardFocus().Control, Is.Not.SameAs(primary),
+                "Exact prompt return must not follow the replacement mapping to the primary.");
+            Assert.That((primaryClicks, triggerClicks, providerCalls), Is.EqualTo((1, 2, 1)));
+            Assert.That(fixture.Window.IsPromptInputBlocked, Is.False);
+        });
+
+        replacementRegistration.Dispose();
+        using IDisposable contextMenu = fixture.Window.RegisterContextMenu(trigger,
+            () => [new UiMenuAction("Inspect", true, static () => { })]);
+        Assert.That(fixture.Window.TryFocus(trigger), Is.True);
+        Assert.That(fixture.Window.TryOpenContextMenu(keyboard: true, 0, 0), Is.True);
+        UiElement? focusWhileMenuOpen = coordinator.CaptureKeyboardFocus().Control;
+        using IDisposable returnMapping = fixture.Window.RegisterAnchoredMenu(owner, primary, trigger, () =>
+            [new UiMenuAction("Run", true, static () => { })]);
+        Assert.That(fixture.Window.RouteMenuKey(MenuKeyInput.Escape, repeat: false), Is.True);
+        Assert.Multiple(() =>
+        {
+            Assert.That(coordinator.CaptureKeyboardFocus().Control, Is.Not.SameAs(trigger),
+                "Refusing exact return must retire the saved button after it becomes a trigger.");
+            Assert.That(coordinator.CaptureKeyboardFocus().Control, Is.Not.SameAs(primary),
+                "Exact menu return does not redirect to the trigger's new primary.");
+        });
+        Assert.That(coordinator.CaptureKeyboardFocus().Control, Is.Not.SameAs(focusWhileMenuOpen),
+            "The invalid saved focus cannot remain installed when keyboard input resumes.");
+        Assert.That(fixture.Window.TryFocus(trigger), Is.True,
+            "A later fresh request can still follow the live registration to its primary.");
+        Assert.That(coordinator.CaptureKeyboardFocus().Control, Is.SameAs(primary));
+        Assert.That(fixture.Window.TryHandleDefaultButtonEnter(repeat: false, characterFollows: false), Is.True);
+        Assert.That(primaryClicks, Is.EqualTo(2), "The next Enter reaches the primary exactly once.");
+        Assert.That(fixture.Window.ConsumeFormActionKeyRelease(MenuKeyInput.Enter), Is.True);
     }
 
     [Test]
@@ -5558,6 +5788,94 @@ public sealed class StatusBarTransitionClockTests
     [Test]
     [Platform("Win")]
     [Apartment(ApartmentState.STA)]
+    [Explicit("Opens a real Win32 window; run only in a selected native acceptance session.")]
+    [Category("NativeInput")]
+    [NonParallelizable]
+    public void NativeClickableCardReleasesCaptureBeforePromptAndNextEditAction()
+    {
+        using var fixture = new Win32NativeMessageFixture("native clickable card capture");
+        var card = new NativeClickableCard();
+        ConfigureAbsoluteElement(card, 16, 40, 140, 60);
+        var edit = new Button("Edit");
+        ConfigureAbsoluteElement(edit, 80, 8, 52, 32);
+        card.AddChild(edit);
+        fixture.Root.AddChild(card);
+        var textBox = new TextBox();
+        ConfigureAbsoluteElement(textBox, 180, 40, 120, 32);
+        fixture.Root.AddChild(textBox);
+        fixture.Paint();
+
+        Assert.That(GetCapture(), Is.EqualTo(IntPtr.Zero));
+        int cardClicks = 0;
+        int editClicks = 0;
+        int textBoxClicks = 0;
+        nint captureAtCardHandler = -1;
+        nint captureAtEditHandler = -1;
+        nint captureAtTextBoxHandler = -1;
+        UiPromptStartResult promptResult = UiPromptStartResult.Unavailable;
+        var promptResults = new List<string>();
+        card.Click += (_, _) =>
+        {
+            cardClicks++;
+            captureAtCardHandler = GetCapture();
+            if (cardClicks == 1)
+                promptResult = fixture.Window.TryShowPrompt(PromptOptions(), promptResults.Add);
+        };
+        edit.Click += (_, _) =>
+        {
+            editClicks++;
+            captureAtEditHandler = GetCapture();
+        };
+        textBox.Click += (_, _) =>
+        {
+            textBoxClicks++;
+            captureAtTextBoxHandler = GetCapture();
+        };
+
+        nint textBoxPoint = fixture.ContentPoint(textBox);
+        SendMouse(fixture, WmLeftButtonDown, MkLeftButton, textBoxPoint);
+        Assert.That(GetCapture(), Is.EqualTo(fixture.Handle));
+        SendMouse(fixture, WmLeftButtonUp, 0, textBoxPoint);
+        fixture.Window.ThrowIfCallbackFailed();
+        Assert.That((textBoxClicks, captureAtTextBoxHandler), Is.EqualTo((1, IntPtr.Zero)),
+            "The TextBox Click handler runs after native capture is released.");
+
+        Assert.That(fixture.Window.Coordinator!.TryGetDisplayBounds(card, out LogicalBounds cardBounds), Is.True);
+        nint cardPoint = fixture.ContentPoint(cardBounds.X + cardBounds.Width / 2,
+            cardBounds.Y + cardBounds.Height / 2);
+        SendMouse(fixture, WmLeftButtonDown, MkLeftButton, cardPoint);
+        Assert.That(GetCapture(), Is.EqualTo(fixture.Handle));
+        SendMouse(fixture, WmLeftButtonUp, 0, cardPoint);
+        fixture.Window.ThrowIfCallbackFailed();
+
+        Assert.That((cardClicks, captureAtCardHandler, promptResult),
+            Is.EqualTo((1, IntPtr.Zero, UiPromptStartResult.Started)),
+            "The card's normal Click handler sees native capture retired before it opens a prompt.");
+        Assert.That(fixture.Window.IsPromptInputBlocked, Is.True);
+        SendKey(fixture.Handle, WmKeyDown, VkEscape, KeyDownLParam);
+        SendKey(fixture.Handle, WmKeyUp, VkEscape, KeyUpLParam);
+        fixture.Window.ThrowIfCallbackFailed();
+        Assert.That(promptResults, Is.EqualTo(new[] { "cancel" }));
+        Assert.That(fixture.Window.IsPromptInputBlocked, Is.False);
+
+        nint editPoint = fixture.ContentPoint(edit);
+        SendMouse(fixture, WmLeftButtonDown, MkLeftButton, editPoint);
+        Assert.That(GetCapture(), Is.EqualTo(fixture.Handle));
+        SendMouse(fixture, WmLeftButtonUp, 0, editPoint);
+        fixture.Window.ThrowIfCallbackFailed();
+        Assert.That((editClicks, captureAtEditHandler, cardClicks), Is.EqualTo((1, IntPtr.Zero, 1)),
+            "The independent Edit action also runs after capture release and after prompt dismissal.");
+
+        SendMouse(fixture, WmLeftButtonDown, MkLeftButton, cardPoint);
+        SendMouse(fixture, WmLeftButtonUp, 0, cardPoint);
+        fixture.Window.ThrowIfCallbackFailed();
+        Assert.That(cardClicks, Is.EqualTo(2), "A fresh card click works after the modal prompt retires.");
+        Assert.That(GetCapture(), Is.EqualTo(IntPtr.Zero));
+    }
+
+    [Test]
+    [Platform("Win")]
+    [Apartment(ApartmentState.STA)]
     [Explicit("Opens real Win32 windows; run only in a selected native acceptance session.")]
     [Category("NativeInput")]
     [NonParallelizable]
@@ -8292,6 +8610,30 @@ public sealed class StatusBarTransitionClockTests
         button.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(140));
         button.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(36));
         return button;
+    }
+
+    private static void ConfigureAbsoluteElement(UiElement element, double x, double y, double width, double height)
+    {
+        element.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        element.LocalStyle.Set(LayoutProperties.Position, PositionMode.Absolute);
+        element.LocalStyle.Set(LayoutProperties.Left, LayoutInset.Pixels(x));
+        element.LocalStyle.Set(LayoutProperties.Top, LayoutInset.Pixels(y));
+        element.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(width));
+        element.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(height));
+    }
+
+    private sealed class KeyboardClickableCard : UiElement
+    {
+        internal KeyboardClickableCard()
+        {
+            IsClickable = true;
+            KeyboardActivation = true;
+        }
+    }
+
+    private sealed class NativeClickableCard : UiElement
+    {
+        internal NativeClickableCard() => IsClickable = true;
     }
 
     private static ContextMenuSession ReadActiveContentMenu(UiWindow window)

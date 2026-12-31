@@ -209,7 +209,7 @@ internal sealed class AnchoredPopupSession : IPopupSession
                 PopupKey.Left or PopupKey.Right or PopupKey.Home or PopupKey.End or PopupKey.PageUp or PopupKey.PageDown))
                 return new(PopupRoute.Consumed);
             ControlCoordinator controls = _controls!;
-            Control? focused = controls.FocusedControl;
+            Control? focused = controls.FocusedControl as Control;
             bool StillCurrent() => IsOpen && ReferenceEquals(_controls, controls) &&
                 IsCurrent(context, checkFocus: false);
             bool CanContinueTab() => StillCurrent() && _pendingCommit is null && !_cancelRequested;

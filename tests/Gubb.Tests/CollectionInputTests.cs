@@ -1533,7 +1533,7 @@ public sealed class CollectionInputTests
         coordinator.SetKeyboardFocus(true);
         Assert.That(coordinator.HandleFocusedKey(EditorKey.Down, repeat: false, shift: false, control: true,
             alt: false, super: false, shortcut: false), Is.True);
-        Control focusedAfterControlNavigation = coordinator.CaptureKeyboardFocus().Control!;
+        UiElement focusedAfterControlNavigation = coordinator.CaptureKeyboardFocus().Control!;
         int changesAfterControlNavigation = selectionChanges;
         view.SetSelectedItems([items[1], items[2]]);
         coordinator.Update(Viewport, _ => placements);
@@ -1934,6 +1934,33 @@ public sealed class CollectionInputTests
     }
 
     [Test]
+    public void ListViewManualCheckboxWithoutHostBoundsCanToggle()
+    {
+        using var root = new UiRoot();
+        var view = new ListView([new ListViewColumn("Name", 120), new ListViewColumn("Value", 100)])
+        {
+            CheckBoxes = true
+        };
+        var item = new ListViewItem(["item", "value"]);
+        view.AddItem(item);
+        root.AddChild(view);
+        ControlPlacement[] placements =
+        [
+            new(view.Header, new(0, 0, 220, 28)),
+            new(view.Row(item)!, new(0, 28, 220, 28)),
+            new(view.HorizontalScrollBar, new(0, 286, 220, 14))
+        ];
+        using var coordinator = new ControlCoordinator(placements, null, static () => { }, root);
+
+        Assert.That(coordinator.HasInputHostViewport, Is.False);
+        Assert.That(coordinator.PointerPressed(12, 38), Is.True);
+        coordinator.PointerReleased(12, 38);
+
+        Assert.That(item.IsChecked, Is.True);
+        Assert.That(view.SelectedItem, Is.SameAs(item));
+    }
+
+    [Test]
     public void ListViewCheckboxHoverPriceChangeDoesNotVetoBetaMarkerPress()
     {
         using var root = new UiRoot();
@@ -1981,6 +2008,9 @@ public sealed class CollectionInputTests
     [TestCase("price")]
     [TestCase("scroll-price")]
     [TestCase("replacement")]
+    [TestCase("host-change")]
+    [TestCase("scroll-close")]
+    [TestCase("scroll-throw")]
     public void ListViewCheckboxSelectionCallbackKeepsOriginalTargetAfterReveal(string change)
     {
         using var root = new UiRoot();
@@ -2033,6 +2063,14 @@ public sealed class CollectionInputTests
                 priceChangedDuringReveal = true;
                 alpha.SetCellText(1, "price updated");
             };
+        var scrollFailure = new InvalidOperationException("Live scroll handler failure.");
+        if (change is "scroll-close" or "scroll-throw")
+            viewport.ScrollChanged += (_, args) =>
+            {
+                if (args.Current.OffsetY <= 26) return;
+                if (change == "scroll-close") coordinator.Dispose();
+                else throw scrollFailure;
+            };
 
         var eventOrder = new List<string>();
         var checkedItems = new List<(ListViewItem Item, bool OldValue, bool NewValue)>();
@@ -2048,6 +2086,8 @@ public sealed class CollectionInputTests
                 view.RemoveItem(beta);
                 view.AddItem(replacement);
             }
+            else if (change == "host-change")
+                coordinator.Update(new LogicalBounds(0, 0, 410, 300));
         };
         view.ItemCheckedChanged += (_, args) =>
         {
@@ -2056,9 +2096,27 @@ public sealed class CollectionInputTests
         };
 
         Assert.That(coordinator.PointerPressed(pointerX, pointerY), Is.True);
-        coordinator.PointerReleased(pointerX, pointerY);
+        if (change == "scroll-close")
+            Assert.DoesNotThrow(() => coordinator.PointerReleased(pointerX, pointerY));
+        else if (change == "scroll-throw")
+        {
+            InvalidOperationException thrown = Assert.Throws<InvalidOperationException>(() =>
+                coordinator.PointerReleased(pointerX, pointerY))!;
+            Assert.That(thrown, Is.SameAs(scrollFailure));
+        }
+        else
+            coordinator.PointerReleased(pointerX, pointerY);
 
-        Assert.That(viewport.Offset, Is.GreaterThan(26), "The original clipped row is revealed before selection callbacks.");
+        if (change is "scroll-close" or "scroll-throw")
+        {
+            Assert.That(beta.IsChecked, Is.False);
+            Assert.That(checkedItems, Is.Empty);
+            Assert.That(eventOrder, Is.Empty);
+            return;
+        }
+
+        if (change != "host-change")
+            Assert.That(viewport.Offset, Is.GreaterThan(26), "The original clipped row is revealed before selection callbacks.");
         if (change is "price" or "scroll-price")
         {
             if (change == "scroll-price") Assert.That(priceChangedDuringReveal, Is.True);
@@ -2078,6 +2136,15 @@ public sealed class CollectionInputTests
             Assert.That(checkedItems, Is.EqualTo(new[] { (beta, false, true), (beta, true, false) }));
             Assert.That(eventOrder, Is.EqualTo(new[] { "selection", "checked", "checked" }));
         }
+        else if (change == "host-change")
+        {
+            Assert.That(view.SelectedItem, Is.SameAs(beta));
+            Assert.That(beta.IsChecked, Is.False);
+            Assert.That(checkedItems, Is.Empty);
+            Assert.That(eventOrder, Is.EqualTo(new[] { "selection" }));
+            Assert.That(coordinator.HasInputHostViewport, Is.True);
+            Assert.That(coordinator.InputHostViewport.Width, Is.EqualTo(410));
+        }
         else
         {
             Assert.That(view.SelectedItem, Is.SameAs(alpha), "Removal selects the existing neighbouring row.");
@@ -2087,6 +2154,80 @@ public sealed class CollectionInputTests
             Assert.That(checkedItems, Is.Empty);
             Assert.That(eventOrder, Is.EqualTo(new[] { "selection", "selection" }));
         }
+    }
+
+    [Test]
+    public void ListViewCheckboxRevealUsesFractionalNestedOffsetsAndIndependentClips()
+    {
+        using var root = new UiRoot();
+        var outer = new ScrollViewport();
+        outer.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        outer.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(50));
+        outer.LocalStyle.Set(LayoutProperties.OverflowY, OverflowMode.Auto);
+        var outerContent = new UiElement();
+        outerContent.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        var outerSpace = new UiElement();
+        outerSpace.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        outerSpace.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(12.25));
+        var inner = new ScrollViewport();
+        inner.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        inner.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(48));
+        inner.LocalStyle.Set(LayoutProperties.OverflowY, OverflowMode.Auto);
+        var innerContent = new UiElement();
+        innerContent.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        var innerSpace = new UiElement();
+        innerSpace.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        innerSpace.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(20.75));
+        var view = new ListView([new ListViewColumn("Name", 120), new ListViewColumn("Value", 100)])
+        {
+            CheckBoxes = true
+        };
+        view.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        view.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(220));
+        view.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(84));
+        var alpha = new ListViewItem(["alpha", "one"]);
+        var beta = new ListViewItem(["beta", "two"]);
+        view.AddItem(alpha);
+        view.AddItem(beta);
+        view.SelectedItem = alpha;
+        innerContent.AddChild(innerSpace);
+        innerContent.AddChild(view);
+        inner.AddChild(innerContent);
+        outerContent.AddChild(outerSpace);
+        outerContent.AddChild(inner);
+        outer.AddChild(outerContent);
+        root.AddChild(outer);
+        using var coordinator = new ControlCoordinator(root, static () => { }, measureText: MeasureText);
+        coordinator.Update(Viewport);
+        outer.ScrollTo(4.25);
+        inner.ScrollTo(51);
+        coordinator.Update(Viewport);
+        Assert.That(outer.Offset, Is.EqualTo(4.25).Within(0.001));
+        Assert.That(inner.Offset, Is.EqualTo(51).Within(0.001));
+
+        ListViewRow betaRow = view.Row(beta)!;
+        (double pointerX, double pointerY) = DisplayCollectionPoint(coordinator, betaRow, 10);
+        Assert.That(coordinator.TryGetDisplayPlacement(betaRow, out LogicalBounds display, out LogicalBounds clip), Is.True);
+        Assert.That(display.Contains(pointerX, pointerY) && clip.Contains(pointerX, pointerY), Is.True,
+            $"The marker point must remain visible before reveal; display={display}, clip={clip}, point=({pointerX}, {pointerY}).");
+        Assert.That(display.Bottom, Is.GreaterThan(clip.Bottom), "The original row needs reveal through both clips.");
+        int checkedEvents = 0;
+        view.ItemCheckedChanged += (_, args) =>
+        {
+            if (ReferenceEquals(args.Item, beta)) checkedEvents++;
+        };
+
+        Assert.That(coordinator.PointerPressed(pointerX, pointerY), Is.True);
+        coordinator.PointerReleased(pointerX, pointerY);
+
+        Assert.That(inner.Offset, Is.EqualTo(56.75).Within(0.001),
+            $"Nested reveal should advance the inner owner; inner={inner.Offset}, outer={outer.Offset}, checked={beta.IsChecked}.");
+        Assert.That(outer.Offset, Is.EqualTo(10.25).Within(0.001));
+        Assert.That(beta.IsChecked, Is.True);
+        Assert.That(view.SelectedItem, Is.SameAs(beta));
+        Assert.That(checkedEvents, Is.EqualTo(1));
+        Assert.That(coordinator.TryGetDisplayPlacement(betaRow, out display, out clip), Is.True);
+        Assert.That(display.Bottom, Is.LessThanOrEqualTo(clip.Bottom + 0.001));
     }
 
     [TestCase("disabled")]

@@ -52,6 +52,7 @@ internal static class DataGridEditingCase
     {
         GubbTestWindow window = app.MainWindow;
         GubbTestDataGrid grid = window.DataGrid(GridId);
+        await grid.ReadStateAsync(cancellationToken: token);
         GubbTestDataGridCellLocator cell = await grid.FindUniqueCellAsync("Name", "Person 02", "Note", token);
         GubbTestDataGridState initial = await grid.ReadStateAsync(
             [new GubbTestDataGridCellAddress(cell.Row, cell.Column)], token);

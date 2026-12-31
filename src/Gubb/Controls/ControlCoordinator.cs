@@ -171,7 +171,7 @@ internal sealed class ControlCoordinator : IDisposable
     private readonly InlineTextIntrinsicMeasurer? _measureInlineIntrinsic;
     private BlockLayoutResult? _completedBlockLayout;
     private readonly int _ownerThreadId;
-    internal Func<Control, bool>? FocusAdmission { get; set; }
+    internal Func<UiElement, bool>? FocusAdmission { get; set; }
     private readonly StyleResolver _styleResolver = new();
     private UiElement? _activeLayoutPreparationOwner;
     private List<UiElement.LocalStyleMutationBatch>? _pendingLocalGeometryBatches;
@@ -195,7 +195,7 @@ internal sealed class ControlCoordinator : IDisposable
     private Func<LogicalBounds, IReadOnlyList<ControlPlacement>>? _layout;
     private LogicalBounds _viewport;
     private Control? _spaceTarget;
-    private Control? _focusedControl;
+    private UiElement? _focusedControl;
     private UiElement? _activePhysicalPointerOwner;
     private object? _activePhysicalPointerToken;
     private long _primaryPointerPressSequence;
@@ -232,7 +232,7 @@ internal sealed class ControlCoordinator : IDisposable
         long FocusRevision, long InteractionGeneration, long TargetAttachment,
         DisableRevisionStamp? DisableStamp, DisableRevisionStamp OwnerDisableStamp);
     internal readonly record struct OwnedPointerInputState(ControlCoordinator Coordinator, UiElement Owner,
-        object Token, Control Target, long TargetAttachment, InputOwner InputOwner, Control? Focus,
+        object Token, Control Target, long TargetAttachment, InputOwner InputOwner, UiElement? Focus,
         long FocusAttachment, bool KeyboardFocused, long FocusRevision, long InputRevision,
         long InteractionGeneration, long PressSequence);
     internal readonly record struct OwnedPointerInputRetirement(OwnedPointerInputState Before,
@@ -254,7 +254,7 @@ internal sealed class ControlCoordinator : IDisposable
         DisableRevisionStamp OwnerDisableStamp, DisableRevisionStamp SourceDisableStamp,
         long FocusRevision, long InputRevision, long InteractionGeneration, long SourceAttachment);
     private sealed record PendingFocusRepair(UiElement Owner, long OwnerAttachment,
-        object Operation, Control Source, long SourceAttachment, MenuInputState Authority);
+        object Operation, UiElement Source, long SourceAttachment, MenuInputState Authority);
     private InputOwner _inputOwner;
     private long _interactionGeneration;
     private long _menuOperationSerial;
@@ -505,7 +505,7 @@ internal sealed class ControlCoordinator : IDisposable
         ContainsCurrentElement(request.Owner) &&
         IsTypeAheadAncestryCurrent(request.Ancestry) &&
         TypeAheadAncestorsEligible(request.Owner) && TypeAheadAncestorsEligible(request.Header) &&
-        (request.PriorFocus is null || !request.PriorFocus.IsDisposed && request.PriorFocus.IsAttached &&
+        (request.PriorFocus is null || !request.PriorFocus.IsDisposed && IsInRoot(request.PriorFocus) &&
          request.PriorFocus.AttachmentVersion == request.PriorFocusAttachment);
 
     internal bool IsCurrentTabHeaderSelectionFocusBaseline(TabView.HeaderSelectionRequest request) =>
@@ -513,9 +513,9 @@ internal sealed class ControlCoordinator : IDisposable
         _keyboardFocused == request.KeyboardFocused && _inputRevision == request.InputRevision &&
         _inputOwner == request.InputOwner && _interactionGeneration == request.InteractionGeneration;
 
-    internal bool IsCurrentFocusOwnerState(Control? focus, long focusAttachment, long focusRevision,
+    internal bool IsCurrentFocusOwnerState(UiElement? focus, long focusAttachment, long focusRevision,
         bool keyboardFocused, long inputRevision, InputOwner inputOwner, long interactionGeneration) =>
-        ReferenceEquals(_focusedControl, focus) && (focus is null || !focus.IsDisposed && focus.IsAttached &&
+        ReferenceEquals(_focusedControl, focus) && (focus is null || !focus.IsDisposed && IsInRoot(focus) &&
             focus.AttachmentVersion == focusAttachment) && _keyboardFocusRevision == focusRevision &&
         _keyboardFocused == keyboardFocused && _inputRevision == inputRevision &&
         _inputOwner == inputOwner && _interactionGeneration == interactionGeneration;
@@ -872,7 +872,7 @@ internal sealed class ControlCoordinator : IDisposable
         return unchecked(++_menuOperationSerial);
     }
 
-    internal readonly record struct MenuInputState(ControlCoordinator Coordinator, Control? Focus, long FocusAttachment,
+    internal readonly record struct MenuInputState(ControlCoordinator Coordinator, UiElement? Focus, long FocusAttachment,
         bool KeyboardFocused, long FocusRevision, long InputRevision, long InteractionGeneration,
         InputOwner InputOwner, UiElement? ActiveControl, long ActiveAttachment, long OperationSerial);
     internal enum MenuInputCompletion { Completed, CompletedWithoutTarget, Unavailable, Superseded }
@@ -890,7 +890,7 @@ internal sealed class ControlCoordinator : IDisposable
     }
 
     internal bool TryTakeMenuBarPointerReturnFocusReceipt(Button header, long registrationId,
-        out (Control? Control, long AttachmentVersion) focus)
+        out (UiElement? Control, long AttachmentVersion) focus)
     {
         VerifyOwnerThread();
         if (_menuBarRegistrationId != registrationId || !IsMenuBarHeaderControl(header) ||
@@ -932,18 +932,18 @@ internal sealed class ControlCoordinator : IDisposable
             IsEnabled(button) && HasPlacement(button) && button.AttachmentVersion == attachmentVersion;
     }
 
-    internal (Control? Control, long AttachmentVersion, long FocusRevision, long InputRevision, long TextBoxRevision,
+    internal (UiElement? Control, long AttachmentVersion, long FocusRevision, long InputRevision, long TextBoxRevision,
         DisableRevisionStamp? DisableStamp) CaptureKeyboardFocus(bool includeTextEditorDisableStamp = false)
     {
         VerifyOwnerThread(); if (_disposed) return (null, 0, 0, 0, 0, null); EnsureCurrent();
         if (_disposed) return (null, 0, 0, 0, 0, null);
-        Control? control = _focusedControl;
+        UiElement? control = _focusedControl;
         long textBoxRevision = control is TextBox textBox ? textBox.InputRevision : 0;
         return (control, _focusedAttachmentVersion,
             _keyboardFocusRevision, _inputRevision, textBoxRevision,
             includeTextEditorDisableStamp && control is TextEditor editor
                 ? CaptureDisableRevisionStamp(editor)
-                : CaptureOwnedEditorDisableRevisionStamp(control));
+                : CaptureOwnedEditorDisableRevisionStamp(control as Control));
     }
 
     internal bool AcceptsFocusedNativeTextModifiers(bool control, bool alt)
@@ -969,36 +969,44 @@ internal sealed class ControlCoordinator : IDisposable
         if (_disposed) return (null, 0, 0, 0, null);
         EnsureCurrent();
         if (_disposed) return (null, 0, 0, 0, null);
-        Control? control = _focusedControl;
+        Control? control = _focusedControl as Control;
         return (control, _focusedAttachmentVersion,
             _keyboardFocusRevision, _interactionGeneration,
             CaptureOwnedEditorDisableRevisionStamp(control));
     }
 
-    internal bool TryRestoreKeyboardFocus(Control? control, long attachmentVersion)
-    {
-        VerifyOwnerThread(); if (_disposed) return false; EnsureCurrent();
-        if (control is null || !IsCurrentKeyboardTarget(control, attachmentVersion) ||
-            FocusAdmission?.Invoke(control) == false) return false;
-        bool focusRequestCompleted = SetFocusedControl(control);
-        if (!focusRequestCompleted) return false;
-        if (_disposed || control.IsDisposed || control.AttachmentVersion != attachmentVersion) return false;
-        EnsureCurrent();
-        return !_disposed && !control.IsDisposed && control.AttachmentVersion == attachmentVersion &&
-            ReferenceEquals(_focusedControl, control) && _focusedAttachmentVersion == attachmentVersion;
-    }
-
-    internal bool TryRestoreKeyboardFocus(Control? control, long attachmentVersion, Func<bool> hostAuthority)
+    internal bool TryRestoreKeyboardFocus(UiElement? target, long attachmentVersion, Func<bool> hostAuthority)
     {
         VerifyOwnerThread();
         ArgumentNullException.ThrowIfNull(hostAuthority);
-        if (_disposed || _updating || control is null || control.IsDisposed || !control.IsAttached ||
-            control.OwnerThreadId != _ownerThreadId || control.AttachmentVersion != attachmentVersion) return false;
+        if (_disposed || _updating || target is null || target.IsDisposed || target.OwnerThreadId != _ownerThreadId ||
+            target.AttachmentVersion != attachmentVersion || !IsInRoot(target)) return false;
         long requestSerial = _explicitFocusRequestSerial;
-        bool RequestHostCurrent() => IsExplicitFocusRequestCurrent(requestSerial) && hostAuthority() &&
-            IsExplicitFocusRequestCurrent(requestSerial);
-        return TryRequestFocusCore(control, RequestHostCurrent, requestSerial);
+        try { EnsureCurrent(); }
+        catch (ObjectDisposedException) when (_disposed) { return false; }
+        if (!IsExplicitFocusRequestCurrent(requestSerial) || _disposed || _updating || target.IsDisposed ||
+            target.AttachmentVersion != attachmentVersion ||
+            !IsInRoot(target)) return false;
+        if (IsRegisteredFocusTrigger(target)) return false;
+        bool RequestCurrent() => IsExplicitFocusRequestCurrent(requestSerial) &&
+            IsCurrentExactKeyboardTarget(target, attachmentVersion) && hostAuthority() &&
+            IsExplicitFocusRequestCurrent(requestSerial) && IsCurrentExactKeyboardTarget(target, attachmentVersion);
+        if (!RequestCurrent() || !SetFocusedControl(target, targetAuthority: RequestCurrent,
+            explicitFocusRequestSerial: requestSerial, exactTarget: true)) return false;
+        try { EnsureCurrent(); }
+        catch (ObjectDisposedException) when (_disposed) { return false; }
+        if (!RequestCurrent() || !ReferenceEquals(_focusedControl, target) ||
+            _focusedAttachmentVersion != attachmentVersion || FocusAdmission?.Invoke(target) == false) return false;
+        return IsExplicitFocusRequestCurrent(requestSerial) &&
+            IsCurrentExactKeyboardTarget(target, attachmentVersion) && ReferenceEquals(_focusedControl, target) &&
+            _focusedAttachmentVersion == attachmentVersion;
     }
+
+    private static bool IsRegisteredFocusTrigger(UiElement target) =>
+        target is Button { HasRegisteredInputFocusTarget: true };
+
+    private bool IsCurrentExactKeyboardTarget(UiElement target, long attachmentVersion) =>
+        IsCurrentKeyboardTarget(target, attachmentVersion) && !IsRegisteredFocusTrigger(target);
 
     internal bool TryRequestFocus(UiElement requested, Func<bool> hostAuthority)
     {
@@ -1006,18 +1014,19 @@ internal sealed class ControlCoordinator : IDisposable
         ArgumentNullException.ThrowIfNull(requested);
         ArgumentNullException.ThrowIfNull(hostAuthority);
         if (_disposed || _updating || requested.IsDisposed || requested.OwnerThreadId != _ownerThreadId || !IsInRoot(requested)) return false;
+        long requestedAttachment = requested.AttachmentVersion;
         long requestSerial = BeginExplicitFocusRequest();
         if (requested is Control control)
-        {
-            bool DirectHostCurrent() => IsExplicitFocusRequestCurrent(requestSerial) && hostAuthority() &&
-                IsExplicitFocusRequestCurrent(requestSerial);
-            return TryRequestFocusCore(control, DirectHostCurrent, requestSerial);
-        }
+            return TryRequestFocusCore(control, hostAuthority, requestSerial);
+
+        if (requested.HasDirectKeyboardAction)
+            return TryRequestFocusCore(requested, hostAuthority, requestSerial, exactTarget: true);
 
         try { EnsureCurrent(); }
         catch (ObjectDisposedException) when (_disposed) { return false; }
         if (!IsExplicitFocusRequestCurrent(requestSerial) || _updating || requested.IsDisposed ||
-            requested.OwnerThreadId != _ownerThreadId || !IsInRoot(requested) || !_keyboardFocused) return false;
+            requested.OwnerThreadId != _ownerThreadId || requested.AttachmentVersion != requestedAttachment ||
+            !IsInRoot(requested) || !_keyboardFocused) return false;
 
         FocusPathStamp[] requestedPath = CaptureFocusPath(requested);
         bool RequestedPathCurrent() => IsFocusPathCurrent(requestedPath);
@@ -1047,35 +1056,37 @@ internal sealed class ControlCoordinator : IDisposable
             requested.ChildStructureRevision == ownerStructure && requested.DisableRevision == ownerDisable &&
             requested.DragEligibilityRevision == ownerDragEligibility && OwnerModelCurrent();
         bool OwnerPathCurrent() => IsFocusPathCurrent(ownerPath);
-        bool CurrentHost() => OwnerSnapshotCurrent() && RequestHostCurrent() &&
-            OwnerSnapshotCurrent() && IsCompositeOwnerEligible(requested);
+        bool OwnerCurrent() => OwnerSnapshotCurrent() && OwnerPathCurrent() && IsCompositeOwnerEligible(requested);
+        bool CurrentHost() => OwnerCurrent() && RequestHostCurrent() && OwnerCurrent();
         if (!CurrentHost()) return false;
 
         bool CanAdmitCandidate(Control candidate)
         {
             if (!CurrentHost() || candidate.IsDisposed || candidate.OwnerThreadId != _ownerThreadId || !candidate.IsAttached ||
                 !IsKeyboardFocusable(candidate) || !IsCurrentFocusTarget(candidate)) return false;
-            bool admitted = FocusAdmission?.Invoke(candidate) != false;
-            return admitted && CurrentHost();
+            return FocusAdmission?.Invoke(candidate) != false;
         }
-        Control? currentFocusControl = _keyboardFocused && _focusedControl is { } focused &&
+        Control? currentFocusControl = _keyboardFocused && _focusedControl is Control focused &&
             _focusedAttachmentVersion == focused.AttachmentVersion ? focused : null;
         CompositeFocusPart? part = TryResolveCompositeFocusPart(requested, currentFocusControl, CanAdmitCandidate);
         if (part is null) return false;
 
-        long partAttachment = part.Target.AttachmentVersion;
-        UiNode? partParent = part.Target.Parent;
-        bool ExactPartCurrent() => part.Target.OwnerThreadId == _ownerThreadId && part.Target.IsAttached &&
-            part.Target.AttachmentVersion == partAttachment && ReferenceEquals(part.Target.Parent, partParent) && part.IsCurrent() &&
-            IsFocusPathCurrent(part.Path);
-        bool FullTargetCurrent() => OwnerSnapshotCurrent() && OwnerPathCurrent() && IsCompositeOwnerEligible(requested) &&
-            ExactPartCurrent() && IsCurrentFocusTarget(part.Target) &&
-            IsKeyboardFocusable(part.Target);
-        bool CurrentTargetHost() => OwnerSnapshotCurrent() && ExactPartCurrent() && RequestHostCurrent() && FullTargetCurrent();
-        if (!FullTargetCurrent()) return false;
-        if (FocusAdmission?.Invoke(part.Target) == false || !CurrentTargetHost()) return false;
+        FocusPathStamp targetPath = part.Path[0];
+        long partAttachment = targetPath.AttachmentVersion;
+        UiNode? partParent = targetPath.Parent;
+        var (targetOwnerCurrent, prepareTarget) = CaptureFocusTargetOperations(part.Target);
+        bool ChosenPartCurrent()
+        {
+            Control target = part.Target;
+            if (!OwnerCurrent() || targetOwnerCurrent?.Invoke() == false) return false;
+            if (target.IsDisposed || target.OwnerThreadId != _ownerThreadId || !target.IsAttached ||
+                target.AttachmentVersion != partAttachment) return false;
+            if (!ReferenceEquals(target.Parent, partParent) || !IsFocusPathCurrent(part.Path)) return false;
+            if (!part.IsCurrent()) return false;
+            return IsCurrentFocusTarget(target) && IsKeyboardFocusable(target);
+        }
 
-        return TryRequestFocusCore(part.Target, CurrentTargetHost, requestSerial);
+        return TryRequestFocusCore(part.Target, CurrentHost, requestSerial, prepareTarget, ChosenPartCurrent);
     }
 
     private FocusPathStamp[] CaptureFocusPath(UiNode node)
@@ -1099,13 +1110,13 @@ internal sealed class ControlCoordinator : IDisposable
         return path.Length != 0;
     }
 
-    private (Func<bool> OwnerCurrent, Func<Control, Control> PrepareTarget) CaptureFocusTargetOperations(Control target)
+    private (Func<bool>? OwnerCurrent, Func<Control, Control>? PrepareTarget) CaptureFocusTargetOperations(Control target)
     {
         for (UiNode? current = target.Parent; current is not null; current = current.Parent)
             if (current is UiElement owner && owner.TryCaptureFocusTarget(target,
-                    out Func<bool> ownerCurrent, out Func<Control, Control> prepareTarget))
+                    out Func<bool>? ownerCurrent, out Func<Control, Control>? prepareTarget))
                 return (ownerCurrent, prepareTarget);
-        return (static () => true, static candidate => candidate);
+        return (null, null);
     }
 
     private bool IsCompositeOwnerEligible(UiElement owner) => owner.OwnerThreadId == _ownerThreadId &&
@@ -1120,8 +1131,9 @@ internal sealed class ControlCoordinator : IDisposable
         bool Choose(Control? candidate, Func<bool> isCurrent)
         {
             if (candidate is null || candidate.IsDisposed || candidate.OwnerThreadId != owner.OwnerThreadId ||
-                !candidate.IsAttached || !isCurrent() || !eligible(candidate)) return false;
+                !candidate.IsAttached) return false;
             FocusPathStamp[] path = CaptureFocusPath(candidate);
+            if (!IsFocusPathCurrent(path) || !eligible(candidate) || !isCurrent()) return false;
             if (!IsFocusPathCurrent(path)) return false;
             result = new(candidate, isCurrent, path);
             return true;
@@ -1132,74 +1144,94 @@ internal sealed class ControlCoordinator : IDisposable
 
     internal bool TryRequestFocus(Control control, Func<bool> hostAuthority)
     {
-        VerifyOwnerThread();
         ArgumentNullException.ThrowIfNull(control);
-        ArgumentNullException.ThrowIfNull(hostAuthority);
-        if (_disposed || _updating || control.IsDisposed || !control.IsAttached || control.OwnerThreadId != _ownerThreadId)
-            return false;
-        long requestSerial = BeginExplicitFocusRequest();
-        bool RequestHostCurrent() => IsExplicitFocusRequestCurrent(requestSerial) && hostAuthority() &&
-            IsExplicitFocusRequestCurrent(requestSerial);
-        return TryRequestFocusCore(control, RequestHostCurrent, requestSerial);
+        return TryRequestFocus((UiElement)control, hostAuthority);
     }
 
     private long BeginExplicitFocusRequest() => _explicitFocusRequestSerial = unchecked(_explicitFocusRequestSerial + 1);
     private bool IsExplicitFocusRequestCurrent(long requestSerial) => !_disposed &&
         _explicitFocusRequestSerial == requestSerial;
 
-    private bool TryRequestFocusCore(Control control, Func<bool> hostAuthority, long requestSerial,
-        Func<Control, Control>? prepareTarget = null, Func<bool>? focusOwnerCurrent = null)
+    private bool TryRequestFocusCore(UiElement target, Func<bool> hostAuthority, long requestSerial,
+        Func<Control, Control>? prepareTarget = null, Func<bool>? focusOwnerCurrent = null, bool exactTarget = false)
     {
         VerifyOwnerThread();
-        ArgumentNullException.ThrowIfNull(control);
+        ArgumentNullException.ThrowIfNull(target);
         ArgumentNullException.ThrowIfNull(hostAuthority);
         if (!IsExplicitFocusRequestCurrent(requestSerial) || _updating) return false;
-        long attachmentVersion = control.AttachmentVersion;
-        if (!control.IsAttached || control.OwnerThreadId != _ownerThreadId) return false;
+        Button? sourceButton = exactTarget ? null : target as Button;
+        Button? registeredPrimary = sourceButton is { HasRegisteredInputFocusTarget: true } &&
+            sourceButton.ResolveInputFocusTarget() is Button primary && !ReferenceEquals(primary, sourceButton)
+            ? primary : null;
+        if (sourceButton is { HasRegisteredInputFocusTarget: true } &&
+            (registeredPrimary is null || !sourceButton.IsInputEligible)) return false;
+
+        long requestedAttachmentVersion = target.AttachmentVersion;
+        long registeredPrimaryAttachmentVersion = registeredPrimary?.AttachmentVersion ?? 0;
+        if (target.IsDisposed || !IsInRoot(target)) return false;
         try { EnsureCurrent(); }
         catch (ObjectDisposedException) when (_disposed) { return false; }
-        if (!IsExplicitFocusRequestCurrent(requestSerial) || _updating || control.IsDisposed ||
-            control.AttachmentVersion != attachmentVersion || !control.IsAttached || control.OwnerThreadId != _ownerThreadId ||
-            !_keyboardFocused) return false;
-        if (focusOwnerCurrent is null && prepareTarget is null)
+
+        bool RegisteredMappingCurrent()
         {
-            (focusOwnerCurrent, prepareTarget) = CaptureFocusTargetOperations(control);
+            if (sourceButton is null) return true;
+            if (registeredPrimary is null) return !sourceButton.HasRegisteredInputFocusTarget;
+            if (sourceButton.IsDisposed || sourceButton.OwnerThreadId != _ownerThreadId ||
+                sourceButton.AttachmentVersion != requestedAttachmentVersion || !IsInRoot(sourceButton)) return false;
+            if (registeredPrimary.IsDisposed || registeredPrimary.OwnerThreadId != _ownerThreadId ||
+                registeredPrimary.AttachmentVersion != registeredPrimaryAttachmentVersion ||
+                !IsInRoot(registeredPrimary)) return false;
+            return sourceButton.HasRegisteredInputFocusTarget &&
+                ReferenceEquals(sourceButton.ResolveInputFocusTarget(), registeredPrimary) &&
+                ReferenceEquals(registeredPrimary.ResolveInputFocusTarget(), registeredPrimary) &&
+                sourceButton.IsInputEligible && IsCurrentFocusTarget(sourceButton);
         }
-        bool PredicateCurrent(Func<bool>? predicate)
+
+        if (!IsExplicitFocusRequestCurrent(requestSerial) || _updating || target.IsDisposed ||
+            target.AttachmentVersion != requestedAttachmentVersion || !_keyboardFocused) return false;
+        if (!RegisteredMappingCurrent()) return false;
+
+        if (registeredPrimary is not null)
+            target = registeredPrimary;
+
+        long attachmentVersion = target.AttachmentVersion;
+        if (target.IsDisposed || target.OwnerThreadId != _ownerThreadId || !IsInRoot(target) ||
+            !IsCurrentFocusTarget(target)) return false;
+        bool TargetCurrent()
         {
-            if (!IsExplicitFocusRequestCurrent(requestSerial)) return false;
-            bool current = predicate?.Invoke() ?? true;
-            return current && IsExplicitFocusRequestCurrent(requestSerial);
+            if (!IsExplicitFocusRequestCurrent(requestSerial) || _updating || target.IsDisposed ||
+                target.AttachmentVersion != attachmentVersion || !_keyboardFocused) return false;
+            if (!RegisteredMappingCurrent()) return false;
+            if (target is Control currentControl && !IsKeyboardFocusable(currentControl)) return false;
+            if (target is not Control && !target.HasDirectKeyboardAction) return false;
+            return IsCurrentFocusTarget(target);
         }
-        bool AdmissionCurrent() => IsExplicitFocusRequestCurrent(requestSerial) && !_updating && !control.IsDisposed &&
-            control.AttachmentVersion == attachmentVersion && control.IsAttached && control.OwnerThreadId == _ownerThreadId &&
-            _keyboardFocused && IsKeyboardFocusable(control) && IsCurrentFocusTarget(control) &&
-            PredicateCurrent(focusOwnerCurrent) && PredicateCurrent(hostAuthority);
-        if (!AdmissionCurrent()) return false;
-        if (!PredicateCurrent(() => FocusAdmission?.Invoke(control) != false) || !AdmissionCurrent()) return false;
-        bool IsCurrentRequest() => AdmissionCurrent() &&
-            PredicateCurrent(() => FocusAdmission?.Invoke(control) != false) && AdmissionCurrent();
-        if (!SetFocusedControl(control, targetAuthority: IsCurrentRequest, prepareTarget: prepareTarget,
-                focusOwnerCurrent: focusOwnerCurrent, explicitFocusRequestSerial: requestSerial)) return false;
+
+        bool RequestCurrent()
+        {
+            if (!TargetCurrent()) return false;
+            if (!hostAuthority()) return false;
+            return TargetCurrent();
+        }
+
+        if (!SetFocusedControl(target, targetAuthority: RequestCurrent, prepareTarget: prepareTarget,
+                focusOwnerCurrent: focusOwnerCurrent, explicitFocusRequestSerial: requestSerial, exactTarget: exactTarget)) return false;
         if (!IsExplicitFocusRequestCurrent(requestSerial) || _updating) return false;
         try { EnsureCurrent(); }
         catch (ObjectDisposedException) when (_disposed) { return false; }
-        return IsExplicitFocusRequestCurrent(requestSerial) && !_updating && _keyboardFocused && IsCurrentFocusTarget(control) &&
-            control.AttachmentVersion == attachmentVersion && ReferenceEquals(_focusedControl, control) &&
-            _focusedAttachmentVersion == attachmentVersion && AdmissionCurrent() &&
-            PredicateCurrent(() => FocusAdmission?.Invoke(control) != false) && AdmissionCurrent();
+        if (FocusAdmission?.Invoke(target) == false) return false;
+        if (!RequestCurrent()) return false;
+        return ReferenceEquals(_focusedControl, target) && _focusedAttachmentVersion == attachmentVersion;
     }
 
     internal bool TryCompleteOwnerFocus(UiElement owner, Control target, Func<bool> ownerCurrent,
-        Func<Control, Control> prepareTarget, Func<bool> hostAuthority, out MenuInputState completed)
+        Func<bool> hostAuthority)
     {
         VerifyOwnerThread();
         ArgumentNullException.ThrowIfNull(owner);
         ArgumentNullException.ThrowIfNull(target);
         ArgumentNullException.ThrowIfNull(ownerCurrent);
-        ArgumentNullException.ThrowIfNull(prepareTarget);
         ArgumentNullException.ThrowIfNull(hostAuthority);
-        completed = default;
         if (_disposed || _updating || owner.IsDisposed || target.IsDisposed || owner.OwnerThreadId != _ownerThreadId ||
             target.OwnerThreadId != _ownerThreadId || !IsInRoot(owner) || !target.IsAttached) return false;
 
@@ -1232,20 +1264,17 @@ internal sealed class ControlCoordinator : IDisposable
             return RootAdmissionCurrent() && FullTargetCurrent();
         }
 
-        if (!Current()) return false;
         if (FocusAdmission?.Invoke(target) == false) return false;
-        if (!Current()) return false;
-        if (!TryRequestFocusCore(target, Current, requestSerial, prepareTarget, ownerCurrent)) return false;
+        if (!TryRequestFocusCore(target, Current, requestSerial, focusOwnerCurrent: ownerCurrent)) return false;
 
-        completed = CaptureMenuInputState();
-        bool current = Current();
-        return current && IsFocusContinuationCurrent(completed);
+        MenuInputState continuation = CaptureMenuInputState();
+        return Current() && IsFocusContinuationCurrent(continuation);
     }
 
     private bool IsKeyboardFocusable(Control control)
     {
         if (control is Button candidateButton && !candidateButton.IsKeyboardFocusCandidate) return false;
-        if (control.ResolveInputFocusTarget() is Control focusTarget)
+        if (control.ResolveInputFocusTarget() is UiElement focusTarget)
         {
             if (!ReferenceEquals(focusTarget, control)) return IsKeyboardFocusable(focusTarget);
             return true;
@@ -1253,12 +1282,30 @@ internal sealed class ControlCoordinator : IDisposable
         return control.IsCompositeFocusTarget;
     }
 
-    private bool IsCurrentFocusTarget(Control control) => !_disposed && !_updating && !control.IsDisposed &&
-        !control.IsDetaching && control.OwnerThreadId == _ownerThreadId && control.IsAttached &&
-        ContainsCurrentControl(control) && IsInRoot(control) && IsEnabled(control) &&
-        HasPlacement(control) &&
-        control.IsKeyboardFocusEligible(this, _completedBlockLayout) &&
-        !TabView.IsNodeInHiddenPage(this, control);
+    private bool IsKeyboardFocusable(UiElement target)
+    {
+        if (target is Control control) return IsKeyboardFocusable(control);
+        return target.HasDirectKeyboardAction;
+    }
+
+    private bool IsCurrentFocusTarget(UiElement target)
+    {
+        if (_disposed || _updating || target.IsDisposed || target.IsDetaching || target.OwnerThreadId != _ownerThreadId ||
+            !ContainsCurrentElement(target) || !IsInRoot(target) || !target.IsEnabled ||
+            TabView.IsNodeInHiddenPage(this, target)) return false;
+        if (target is Control control)
+            return control.IsAttached && IsEnabled(control) && HasPlacement(control) &&
+                control.IsKeyboardFocusEligible(this, _completedBlockLayout);
+        return IsDirectElementFocusEligible(target, _completedBlockLayout);
+    }
+
+    private bool IsDirectElementFocusEligible(UiElement target, BlockLayoutResult? layout) =>
+        target.HasDirectKeyboardAction && target.IsInputEligible && IsVisible(target) && _usesBlockLayout &&
+        layout is not null && layout.TryGetProjectedBounds(target, out LayoutBox bounds) &&
+        bounds.BorderBox.Width > 0 && bounds.BorderBox.Height > 0;
+
+    private UiElement? ResolveFocusAppearanceOwner(UiElement target) =>
+        target is Control control ? ResolvePublicHitOwner(control) : null;
 
     private bool HasPendingFocusWork => _modelDirty || _stateChanged || _blockInvalidation != UiChangeKind.None;
 
@@ -1289,6 +1336,29 @@ internal sealed class ControlCoordinator : IDisposable
         return IsExplicitFocusRequestCurrent(requestSerial) && !control.IsDisposed &&
             ReferenceEquals(_focusedControl, control) && _focusedAttachmentVersion == control.AttachmentVersion &&
             IsCurrentFocusTarget(control);
+    }
+
+    internal bool TryInvokeFocusedAction(UiElement target, Func<bool> lastAdmission)
+    {
+        VerifyOwnerThread();
+        ArgumentNullException.ThrowIfNull(target);
+        ArgumentNullException.ThrowIfNull(lastAdmission);
+        if (_disposed || !_keyboardFocused || _inputOwner != InputOwner.None || _activeControl is not null ||
+            target is Control || !ReferenceEquals(_focusedControl, target) || !target.IsOrdinaryFormActionCandidate ||
+            !IsCurrentKeyboardTarget(target)) return false;
+        long attachment = target.AttachmentVersion;
+        long focusRevision = _keyboardFocusRevision;
+        long inputRevision = _inputRevision;
+        long interactionGeneration = _interactionGeneration;
+        bool Current() => !_disposed && _keyboardFocused && _inputOwner == InputOwner.None && _activeControl is null &&
+            _keyboardFocusRevision == focusRevision && _inputRevision == inputRevision &&
+            _interactionGeneration == interactionGeneration && !target.IsDisposed &&
+            target.AttachmentVersion == attachment && ReferenceEquals(_focusedControl, target) &&
+            target.IsOrdinaryFormActionCandidate && IsCurrentKeyboardTarget(target);
+        if (!Current() || !lastAdmission() || !Current()) return false;
+
+        target.DispatchDirectClick();
+        return true;
     }
 
     internal long KeyboardFocusRevision { get { VerifyOwnerThread(); return _keyboardFocusRevision; } }
@@ -1541,23 +1611,26 @@ internal sealed class ControlCoordinator : IDisposable
             ? MenuInputCompletion.Completed : MenuInputCompletion.Superseded;
     }
 
-    internal MenuInputCompletion TryRestoreMenuFocus(MenuInputState expected, Control? target,
+    internal MenuInputCompletion TryRestoreMenuFocus(MenuInputState expected, UiElement? target,
         long attachmentVersion, long operationSerial, out MenuInputState completed)
     {
         VerifyOwnerThread();
         completed = default;
         if (expected.OperationSerial != operationSerial || operationSerial != _menuOperationSerial ||
             !IsMenuInputStateCurrent(expected)) return MenuInputCompletion.Superseded;
-        if (target is null || !IsCurrentKeyboardTarget(target, attachmentVersion))
+        if (target is null || !IsCurrentExactKeyboardTarget(target, attachmentVersion))
         {
             completed = expected;
             return IsMenuInputStateCurrent(expected) ? MenuInputCompletion.CompletedWithoutTarget : MenuInputCompletion.Superseded;
         }
-        if (!SetFocusedControl(target, NumericFocusDisposition.Commit, operationSerial)) return MenuInputCompletion.Superseded;
+        if (!SetFocusedControl(target, NumericFocusDisposition.Commit, operationSerial,
+                targetAuthority: () => IsCurrentExactKeyboardTarget(target, attachmentVersion), exactTarget: true))
+            return MenuInputCompletion.Superseded;
         completed = CaptureMenuInputState();
         if (!ReferenceEquals(completed.Focus, target) || completed.FocusAttachment != attachmentVersion) return MenuInputCompletion.Superseded;
         EnsureCurrent();
-        return IsMenuInputStateCurrent(completed) ? MenuInputCompletion.Completed : MenuInputCompletion.Superseded;
+        return IsCurrentExactKeyboardTarget(target, attachmentVersion) && IsMenuInputStateCurrent(completed)
+            ? MenuInputCompletion.Completed : MenuInputCompletion.Superseded;
     }
 
     internal bool TrySuspendPopupKeyboardFocus(PopupOpenRequest request,
@@ -2082,15 +2155,15 @@ internal sealed class ControlCoordinator : IDisposable
         get
         {
             VerifyOwnerThread(); ThrowIfDisposed();
-            return _keyboardFocused && (_focusedControl is TextBox or TextEditor) &&
-                _focusedControl.AttachmentVersion == _focusedAttachmentVersion && IsInRoot(_focusedControl) &&
-                ContainsCurrentControl(_focusedControl) && IsEnabled(_focusedControl) && HasPlacement(_focusedControl);
+            return _keyboardFocused && _focusedControl is Control focused && focused is TextBox or TextEditor &&
+                focused.AttachmentVersion == _focusedAttachmentVersion && IsInRoot(focused) &&
+                ContainsCurrentControl(focused) && IsEnabled(focused) && HasPlacement(focused);
         }
     }
 
     internal bool HasEditorFocus => HasTextFocus && _focusedControl is TextEditor;
     internal bool HasTextBoxFocus => HasTextFocus && _focusedControl is TextBox;
-    internal Control? TestingFocusedControl { get { VerifyOwnerThread(); return _focusedControl; } }
+    internal UiElement? TestingFocusedControl { get { VerifyOwnerThread(); return _focusedControl; } }
 
     internal bool TryCaptureOwnedInputAdmission(UiElement owner, Control source, out OwnedInputAdmission admission)
     {
@@ -2141,7 +2214,7 @@ internal sealed class ControlCoordinator : IDisposable
         return true;
     }
 
-    internal void RevealFocusedControl(Control target, long attachmentVersion) =>
+    internal void RevealFocusedControl(UiElement target, long attachmentVersion) =>
         RevealFocusedControl(target, attachmentVersion, requireFocused: true);
 
     internal bool TrySetDataGridPointerFocus(Control target) =>
@@ -2304,7 +2377,7 @@ internal sealed class ControlCoordinator : IDisposable
         }
         if (key is EditorKey.PageUp or EditorKey.PageDown)
         {
-            Control? pageTarget = _focusedControl;
+        Control? pageTarget = _focusedControl as Control;
             long focusAttachment = pageTarget?.AttachmentVersion ?? 0;
             long focusRevision = _keyboardFocusRevision;
             if (pageTarget is not null)
@@ -2397,7 +2470,7 @@ internal sealed class ControlCoordinator : IDisposable
             EditorKey.Home or EditorKey.End;
     }
 
-    internal bool IsFocusedKeyOfferCurrent(Control? expectedFocus, long expectedAttachment,
+    internal bool IsFocusedKeyOfferCurrent(UiElement? expectedFocus, long expectedAttachment,
         long expectedFocusRevision)
     {
         VerifyOwnerThread();
@@ -2435,7 +2508,7 @@ internal sealed class ControlCoordinator : IDisposable
         IsFocusedKeyOfferCurrent(target, targetAttachment, focusRevision) &&
         IsCurrentKeyboardTarget(target, targetAttachment);
 
-    internal bool HandlePreviouslyOfferedTextCommandFallback(Control? expectedFocus, long expectedAttachment,
+    internal bool HandlePreviouslyOfferedTextCommandFallback(UiElement? expectedFocus, long expectedAttachment,
         long expectedFocusRevision, EditorKey key, bool shift, bool control,
         NativeTextBoxSubmitIntent? nativeSubmitIntent, out bool defaultActionEligible,
         out bool originalFocusCurrent)
@@ -3165,10 +3238,10 @@ internal sealed class ControlCoordinator : IDisposable
 
     private bool CanReuseLayoutStylesWithSettledFocus()
     {
-        Control? focused = _focusedControl;
-        return focused is null || !focused.IsDisposed && !focused.IsDetaching && focused.IsAttached &&
+        UiElement? focused = _focusedControl;
+        return focused is null || !focused.IsDisposed && !focused.IsDetaching && IsInRoot(focused) &&
             focused.OwnerThreadId == _ownerThreadId && focused.AttachmentVersion == _focusedAttachmentVersion &&
-            IsInRoot(focused) && ContainsCurrentElement(focused);
+            ContainsCurrentElement(focused);
     }
 
     private bool IsTrackedLayoutFocusStateCurrent(Control? focused, long attachmentVersion, long focusRevision,
@@ -3564,11 +3637,11 @@ internal sealed class ControlCoordinator : IDisposable
             return true;
         }
         // Every primary press already retired the prior candidate.
-        Control? focus = null;
-        if (hit is Control hitControl && IsEnabled(hitControl) &&
-            hitControl.ResolveInputFocusTarget() is Control)
-            focus = hitControl is Button ownedButton && ownedButton.ResolveLogicalFocusOwner() is not null ? ownedButton :
-                hitControl.ResolveInputFocusTarget() as Control ?? hitControl;
+        UiElement? focus = null;
+        if (hitElement is Control hitControl && IsEnabled(hitControl))
+            focus = hitControl.ResolveInputFocusTarget();
+        else if (hitElement is { HasDirectKeyboardAction: true } directActionElement && IsCurrentFocusTarget(directActionElement))
+            focus = directActionElement;
         long menuRegistrationIdAtRouting = GetMenuBarHeaderRegistrationId(hit as Button);
         if (menuRegistrationIdAtRouting != menuRegistrationIdBeforeHover) return true;
         bool registeredMenuHeaderHit = menuRegistrationIdAtRouting != 0;
@@ -3582,14 +3655,14 @@ internal sealed class ControlCoordinator : IDisposable
         long menuOperationSerial = menuHeaderAdmission?.OperationSerial ?? 0;
         long menuRegistrationId = menuHeaderAdmission?.RegistrationId ?? 0;
         long hitAttachmentVersion = hitAttachmentVersionBeforeHover;
-        Control? priorFocus = _focusedControl;
+        UiElement? priorFocus = _focusedControl;
         long focusRevisionBefore = _keyboardFocusRevision, interactionBefore = _interactionGeneration;
-        Control? expectedFocus = focus is Button requestedButton
-            ? requestedButton.ResolveInputFocusTarget() as Control ?? requestedButton
+        UiElement? expectedFocus = focus is Button requestedButton
+            ? requestedButton.ResolveInputFocusTarget() ?? requestedButton
             : focus;
         bool preserveOwnedButtonFocus = hit is Button pressedButton &&
             ownedInputPressAdmissionBeforeHover is OwnedButtonInputPressAdmission pressAdmission &&
-            pressAdmission.Owner.ShouldPreserveOwnedButtonPointerFocus(pressedButton, priorFocus);
+            pressAdmission.Owner.ShouldPreserveOwnedButtonPointerFocus(pressedButton, priorFocus as Control);
         if (preserveOwnedButtonFocus)
             expectedFocus = priorFocus;
 
@@ -3600,7 +3673,7 @@ internal sealed class ControlCoordinator : IDisposable
             ownerTargetAdmission: ownedInputPressTargetBeforeHover is null ? null :
                 () => OwnedInputPressAdmissionCurrent(afterFocus: true));
         // LinkLabel, CustomControl and RadioButton resolve focus to themselves, so the old resolved-focus and original-hit checks meet here.
-        if (focus is not null && !focus.ContinuePointerPressAfterFocus(focusRequestCompleted))
+        if (focus is Control focusedControl && !focusedControl.ContinuePointerPressAfterFocus(focusRequestCompleted))
         { return true; }
         if (registeredMenuHeaderHit && !focusRequestCompleted)
         { return true; }
@@ -3736,7 +3809,7 @@ internal sealed class ControlCoordinator : IDisposable
         }
         if (!TryBeginOwnedInputPress(button, InputOwner.Mouse, expectedFocusRevision, pressInputRevision, pressDisableStamp,
             admission: ownedInputPressAdmissionBeforeHover, buttonPressStart: buttonPressStart,
-            preservedFocus: preserveOwnedButtonFocus ? priorFocus : null)) CancelInput(reconciliation: true);
+            preservedFocus: preserveOwnedButtonFocus ? priorFocus as Control : null)) CancelInput(reconciliation: true);
         return true;
     }
 
@@ -4314,6 +4387,9 @@ internal sealed class ControlCoordinator : IDisposable
         _activeControl = null;
         SetInputOwner(InputOwner.None);
         SetActivePath(null);
+        MenuInputState pointerGestureRetiredState = preparedPointerGestureRelease
+            ? CaptureMenuInputState()
+            : default;
         if (releasedPointerGestureOwner is { IsDisposed: false } && !preparedPointerGestureRelease)
         {
             Exception? releaseFailure = null;
@@ -4361,9 +4437,14 @@ internal sealed class ControlCoordinator : IDisposable
                     currentWordBounds = wordBounds;
             }
             if (!completedPointerOwner.IsDisposed)
+            {
+                bool primaryReleaseHit = currentWordBounds is not null ||
+                    completedPointerOwner.IsClickable && ReferenceEquals(HitTest(x, y), completedPointerOwner);
                 completedPointerOwner.CompletePointerInteractionRelease(releasedPointerGestureIdentity, pointerReleaseX, pointerReleaseY,
-                    currentWordBounds, () => disableStampBeforeEnsure?.IsCurrent == true &&
-                        PointerGestureReleaseCurrent(completedPointerOwner) && IsCurrent(completedPointerOwner, releasedAttachmentVersion));
+                    currentWordBounds, primaryReleaseHit, () => disableStampBeforeEnsure?.IsCurrent == true &&
+                        PointerGestureReleaseCurrent(completedPointerOwner) && IsCurrent(completedPointerOwner, releasedAttachmentVersion),
+                    () => ReleaseRetiredContentPointerCapture(pointerGestureRetiredState));
+            }
             if (completedPointerOwner.HasPointerWordClickCandidate && PointerGestureReleaseCurrent(completedPointerOwner) &&
                 _keyboardFocused && ReferenceEquals(_focusedControl, completedPointerOwner) &&
                 _focusedAttachmentVersion == releasedAttachmentVersion && IsCurrentFocusTarget(completedPointerOwner) &&
@@ -4672,7 +4753,7 @@ internal sealed class ControlCoordinator : IDisposable
         SetShowFocusCues(show: true);
         if (IsTabPageMutationInProgress()) return;
         if (isRepeat || _inputOwner != InputOwner.None || _dragDrop?.HasInputOperation == true) return;
-        Control? pressTargetBeforeEnsure = _ownsRoot ? _spaceTarget : _focusedControl;
+        UiElement? pressTargetBeforeEnsure = _ownsRoot ? _spaceTarget : _focusedControl;
         if (pressTargetBeforeEnsure is { IsDisposed: true })
         {
             EnsureCurrent();
@@ -4704,16 +4785,19 @@ internal sealed class ControlCoordinator : IDisposable
             !IsSameOwnedInputPress(inputPressBeforeEnsure.Identity, inputPressBeforeEnsure.Target, inputPressBeforeEnsure.RootStamp) ||
             !ReferenceEquals(_ownsRoot ? _spaceTarget : _focusedControl, pressTargetBeforeEnsure) ||
             pressDisableStamp is { IsCurrent: false } || !OwnedButtonAdmissionCurrent() || !OwnedInputPressAdmissionCurrent()) return;
-        Control? target = pressTargetBeforeEnsure;
+        UiElement? target = pressTargetBeforeEnsure;
         if (ownedInputPressTargetBeforeEnsure is { } noCaptureOwner &&
             noCaptureOwner.TryHandleInputPressWithoutCapture(ownedInputPressAdmissionBeforeEnsure, this)) return;
         _activeDisableRevisionStamp = pressDisableStamp;
-        if (target is Control ownedCandidate && ownedCandidate is not Button &&
-            ReferenceEquals(ownedInputPressTargetBeforeEnsure, ownedCandidate.ResolvePressTarget()) &&
-            ownedCandidate.ResolvePressTarget() is Control)
+        bool hasOwnedSpaceTarget = ReferenceEquals(ownedInputPressTargetBeforeEnsure, target) &&
+            (target is UiElement directTarget && directTarget is not Control && directTarget.HasDirectKeyboardAction ||
+                target is Control ownedCandidate && ownedCandidate is not Button &&
+                ReferenceEquals(ownedInputPressTargetBeforeEnsure, ownedCandidate.ResolvePressTarget()) &&
+                ownedCandidate.ResolvePressTarget() is Control);
+        if (target is { } ownedSpaceTarget && hasOwnedSpaceTarget)
         {
             SetInputOwner(InputOwner.Space);
-            if (!TryBeginOwnedInputPress(ownedCandidate, InputOwner.Space, focusBeforeEnsure, _inputRevision,
+            if (!TryBeginOwnedInputPress(ownedSpaceTarget, InputOwner.Space, focusBeforeEnsure, _inputRevision,
                 pressDisableStamp, admission: ownedInputPressAdmissionBeforeEnsure))
                 CancelInput(reconciliation: true);
             return;
@@ -4999,7 +5083,7 @@ internal sealed class ControlCoordinator : IDisposable
     {
         using var trace = UiBenchmarkTrace.Begin(_traceIdentity, "input.typing");
         VerifyOwnerThread();
-        Control? target = expectedEditor ?? (_focusedControl is { } focused && focused.TryGetTextInputRevision(out _) ? focused : null);
+        Control? target = expectedEditor ?? (_focusedControl is Control focused && focused.TryGetTextInputRevision(out _) ? focused : null);
         long targetInputRevision = target is not null && target.TryGetTextInputRevision(out long capturedRevision) ? capturedRevision : 0;
         long targetAttachment = target?.AttachmentVersion ?? 0;
         DisableRevisionStamp? disableStamp = target is TextBox textBox ? CaptureOwnedEditorDisableRevisionStamp(textBox) : null;
@@ -5080,7 +5164,7 @@ internal sealed class ControlCoordinator : IDisposable
         NativeTextBoxSubmitIntent? nativeSubmitIntent = null)
     {
         VerifyOwnerThread();
-        Control? destination = expectedTarget ?? (_focusedControl is { } focused && focused.TryGetTextInputRevision(out _) ? focused : null);
+        Control? destination = expectedTarget ?? (_focusedControl is Control focused && focused.TryGetTextInputRevision(out _) ? focused : null);
         if (destination is not null) InvalidateTextWordClickCandidate();
         return destination is not null && destination.HandleTextKeyCommand(this, key, shift, control,
             readClipboard, writeClipboard, nativeSubmitIntent, true, TextCommandRoute.Direct, out _);
@@ -5146,7 +5230,7 @@ internal sealed class ControlCoordinator : IDisposable
     internal void PrepareTextCommandGeometry(Control target, Func<bool> rootIsCurrent) =>
         target.PreparePointerGeometry(GetContentBounds(target), _prepareTextBox, _prepareEditor, rootIsCurrent);
 
-    internal bool CanExecuteTextClipboardCommand(Control editor, EditorKey key, Control? returnFocus,
+    internal bool CanExecuteTextClipboardCommand(Control editor, EditorKey key, UiElement? returnFocus,
         long returnFocusAttachment, bool opening)
     {
         VerifyOwnerThread();
@@ -5155,7 +5239,7 @@ internal sealed class ControlCoordinator : IDisposable
             requireCurrentFocus: !opening);
     }
 
-    private bool CanExecuteTextClipboardCommandCore(Control editor, EditorKey key, Control? expectedFocus,
+    private bool CanExecuteTextClipboardCommandCore(Control editor, EditorKey key, UiElement? expectedFocus,
         long expectedAttachment, bool requireCurrentFocus)
     {
         if (_disposed || _updating || key is not (EditorKey.Copy or EditorKey.Cut or EditorKey.Paste) ||
@@ -5185,7 +5269,7 @@ internal sealed class ControlCoordinator : IDisposable
                 !IsInRoot(originalFocus) || !ReferenceEquals(_focusedControl, originalFocus) ||
                 _focusedAttachmentVersion != attachment || _keyboardFocusRevision != focusRevision) return false;
         }
-        Control? destination = expectedEditor ?? (_focusedControl is { } focused && focused.TryGetTextInputRevision(out _) ? focused : null);
+            Control? destination = expectedEditor ?? (_focusedControl is Control focused && focused.TryGetTextInputRevision(out _) ? focused : null);
         return destination is not null && destination.HandleTextClipboardCommand(this, key, readClipboard,
             writeClipboard, expectedEditor, stillAdmissible, afterAcceptedEdit);
     }
@@ -5250,23 +5334,38 @@ internal sealed class ControlCoordinator : IDisposable
             ? _committedVisibleControls
             : new HashSet<Control>(_placements.Where(placement => IsVisibleForInput(placement.Control))
                 .Select(placement => placement.Control), ReferenceEqualityComparer.Instance);
-        IEnumerable<Control> controls = GetRootMembershipIndex()?.Controls ??
-            UiNode.EnumerateAllElements(_root).OfType<Control>();
-        var ownerTraversalSnapshots = new Dictionary<object, object>(ReferenceEqualityComparer.Instance);
-        List<TabTraversalEntry> groupedTargets = [];
-        foreach (Control candidate in controls)
+        IEnumerable<UiElement> controls = GetRootMembershipIndex()?.Elements ??
+            UiNode.EnumerateAllElements(_root).OfType<UiElement>();
+        Dictionary<object, object>? ownerTraversalSnapshots = null;
+        object? GetOwnerTraversalSnapshot(UiElement owner, bool captureIfMissing = true)
         {
-            if (!placed.Contains(candidate) || !candidate.IsTabTraversalCandidate || !IsEnabled(candidate) ||
-                !candidate.IsKeyboardFocusEligible(this, completedLayout)) continue;
-            if (candidate.ResolveTabTraversalGroupOwner() is { } owner)
+            if (!captureIfMissing && ownerTraversalSnapshots is null) return null;
+            ownerTraversalSnapshots ??= new(ReferenceEqualityComparer.Instance);
+            object identity = owner.ResolveTabTraversalSnapshotIdentity();
+            if (ownerTraversalSnapshots.TryGetValue(identity, out object? snapshot)) return snapshot;
+            if (!captureIfMissing) return null;
+            snapshot = owner.CaptureTabTraversalSnapshot(this, placed);
+            if (snapshot is not null) ownerTraversalSnapshots.Add(identity, snapshot);
+            return snapshot;
+        }
+        List<TabTraversalEntry> groupedTargets = [];
+        foreach (UiElement candidate in controls)
+        {
+            if (!candidate.IsTabTraversalCandidate) continue;
+            bool candidatePlaced = candidate is Control candidateControl
+                ? placed.Contains(candidateControl)
+                : true;
+            if (!candidatePlaced) continue;
+            if (candidate is Control eligibleControl)
             {
-                object identity = owner.ResolveTabTraversalSnapshotIdentity();
-                if (!ownerTraversalSnapshots.TryGetValue(identity, out object? snapshot))
-                {
-                    snapshot = owner.CaptureTabTraversalSnapshot(this, placed);
-                    if (snapshot is not null) ownerTraversalSnapshots.Add(identity, snapshot);
-                }
-                if (snapshot is not null && owner.TryGetTabTraversalEntry(candidate, snapshot, out TabTraversalEntry? entry))
+                if (!IsEnabled(eligibleControl) || !eligibleControl.IsKeyboardFocusEligible(this, completedLayout)) continue;
+            }
+            else if (!IsCurrentFocusTarget(candidate)) continue;
+            if (candidate is Control groupedCandidate && groupedCandidate.ResolveTabTraversalGroupOwner() is { } owner)
+            {
+                object? snapshot = GetOwnerTraversalSnapshot(owner);
+                if (snapshot is not null &&
+                    owner.TryGetTabTraversalEntry(groupedCandidate, snapshot, out TabTraversalEntry? entry))
                 {
                     if (entry is { } contribution) groupedTargets.Add(contribution);
                     continue;
@@ -5275,36 +5374,34 @@ internal sealed class ControlCoordinator : IDisposable
             groupedTargets.Add(new(candidate, candidate));
         }
         if (groupedTargets.Count == 0) return false;
-        Control? canonicalFocus = _focusedControl;
-        if (canonicalFocus?.ResolveTabTraversalGroupOwner() is { } focusedOwner)
+        UiElement? canonicalFocus = _focusedControl;
+        if (canonicalFocus is Control groupedFocus && groupedFocus.ResolveTabTraversalGroupOwner() is { } focusedOwner)
         {
-            object identity = focusedOwner.ResolveTabTraversalSnapshotIdentity();
-            if (!ownerTraversalSnapshots.TryGetValue(identity, out object? snapshot))
-            {
-                snapshot = focusedOwner.CaptureTabTraversalSnapshot(this, placed);
-                if (snapshot is not null) ownerTraversalSnapshots.Add(identity, snapshot);
-            }
-            if (snapshot is not null) canonicalFocus = focusedOwner.CanonicalizeTabTraversalFocus(canonicalFocus!, snapshot);
+            object? snapshot = GetOwnerTraversalSnapshot(focusedOwner);
+            if (snapshot is not null) canonicalFocus = focusedOwner.CanonicalizeTabTraversalFocus(groupedFocus, snapshot);
         }
-        else if (canonicalFocus is not null)
-            canonicalFocus = canonicalFocus.ResolveTabFocusCandidate();
+        else if (canonicalFocus is Control controlFocus)
+            canonicalFocus = controlFocus.ResolveTabFocusCandidate();
         int current = groupedTargets.FindIndex(entry => ReferenceEquals(entry.Position, canonicalFocus) ||
             ReferenceEquals(entry.Destination, canonicalFocus));
         int index = current < 0 ? (backwards ? groupedTargets.Count : -1) : current;
-        Control? target = null;
+        UiElement? target = null;
         for (int step = 0; step < groupedTargets.Count; step++)
         {
             index = backwards
                 ? (index == 0 ? groupedTargets.Count - 1 : index - 1)
                 : (index == groupedTargets.Count - 1 ? 0 : index + 1);
-            Control? destination = groupedTargets[index].Destination;
+            UiElement? destination = groupedTargets[index].Destination;
             if (destination is null || !destination.IsTabTraversalStop) continue;
             target = destination;
             break;
         }
         if (target is null) return false;
-        UiElement? traversalOwner = target.ResolveTabTraversalGroupOwner();
-        if (traversalOwner is not null && traversalOwner.NeedsTabTraversalTargetPreparation(target))
+        UiElement? traversalOwner = target is Control targetControlForGroup
+            ? targetControlForGroup.ResolveTabTraversalGroupOwner()
+            : null;
+        if (target is Control targetControl && traversalOwner is not null &&
+            traversalOwner.NeedsTabTraversalTargetPreparation(targetControl))
         {
             if (!RequestCurrent() || !HasKeyboardFocus) return false;
 
@@ -5326,19 +5423,23 @@ internal sealed class ControlCoordinator : IDisposable
             if (preparedTarget is null || !preparedTarget.IsTabTraversalStop || !IsVisibleForInput(preparedTarget)) return false;
             target = preparedTarget;
         }
-        UiElement? targetOwner = target.ResolveTabTraversalGroupOwner();
-        object? targetSnapshot = null;
-        if (targetOwner is not null)
-            ownerTraversalSnapshots.TryGetValue(targetOwner.ResolveTabTraversalSnapshotIdentity(), out targetSnapshot);
+        UiElement? targetOwner = target is Control groupedTargetForOwner
+            ? groupedTargetForOwner.ResolveTabTraversalGroupOwner()
+            : null;
+        object? targetSnapshot = targetOwner is null
+            ? null
+            : GetOwnerTraversalSnapshot(targetOwner, captureIfMissing: false);
         long attachmentVersion = target.AttachmentVersion;
         bool TabAuthorityCurrent() => !target.IsDisposed && target.AttachmentVersion == attachmentVersion &&
             IsExplicitFocusRequestCurrent(requestSerial) && target.IsTabTraversalStop && (targetOwner is null ||
-                targetOwner.IsCurrentTabTraversalTarget(this, target, attachmentVersion, targetSnapshot));
+                target is Control groupedTarget &&
+                targetOwner.IsCurrentTabTraversalTarget(this, groupedTarget, attachmentVersion, targetSnapshot));
         if (!TabAuthorityCurrent()) return false;
         bool focusRequestCompleted = false;
         object? ownerAdmission = null;
-        bool ownerHandled = targetOwner is not null && targetOwner.TrySetFocusedTabTraversalTarget(this, target,
-            attachmentVersion, TabAuthorityCurrent, operationSerial, out ownerAdmission, out focusRequestCompleted);
+        bool ownerHandled = target is Control ownedTarget && targetOwner is not null &&
+            targetOwner.TrySetFocusedTabTraversalTarget(this, ownedTarget, attachmentVersion, TabAuthorityCurrent,
+                operationSerial, out ownerAdmission, out focusRequestCompleted);
         if (!ownerHandled)
         {
             focusRequestCompleted = SetFocusedControl(target, NumericFocusDisposition.Commit, operationSerial,
@@ -5349,8 +5450,8 @@ internal sealed class ControlCoordinator : IDisposable
         if (!RequestCurrent() || target.IsDisposed || target.AttachmentVersion != attachmentVersion ||
             !IsInRoot(target) || !ReferenceEquals(_focusedControl, target)) return true;
         if (!TabAuthorityCurrent()) return operationSerial == 0;
-        if (ownerHandled)
-            targetOwner!.RevealFocusedTabTraversalTarget(this, target, attachmentVersion, ownerAdmission!);
+        if (ownerHandled && target is Control ownedRevealTarget)
+            targetOwner!.RevealFocusedTabTraversalTarget(this, ownedRevealTarget, attachmentVersion, ownerAdmission!);
         else
         {
             EnsureCurrent();
@@ -5425,7 +5526,7 @@ internal sealed class ControlCoordinator : IDisposable
         return true;
     }
 
-    internal Control? FocusedControl => _focusedControl;
+    internal UiElement? FocusedControl => _focusedControl;
     internal long FocusedAttachmentVersion => _focusedAttachmentVersion;
     private bool IsCurrentFocusPlacementCandidate(Control target, long rootAttachment,
         long placementRevision, long modelRevision, long inputTreeRevision) =>
@@ -5444,7 +5545,7 @@ internal sealed class ControlCoordinator : IDisposable
 
     internal Func<bool> CaptureFocusRequestRootAuthority(UiElement owner, Control target)
     {
-        Control? originalFocus = _focusedControl;
+        UiElement? originalFocus = _focusedControl;
         bool originalKeyboardFocus = _keyboardFocused;
         InputOwner originalInputOwner = _inputOwner;
         long focusRevision = _keyboardFocusRevision, inputRevision = _inputRevision, interaction = _interactionGeneration;
@@ -5470,10 +5571,10 @@ internal sealed class ControlCoordinator : IDisposable
         _interactionGeneration == interactionGeneration && disableStamp?.IsCurrent == true;
 
     internal bool IsCurrentInputControlRoute(UiElement owner, Control target, bool hasHostViewport,
-        LogicalBounds hostViewport, bool usesBlockLayout, LogicalBounds layoutViewport) =>
+        LogicalBounds hostViewport, bool usesBlockLayout) =>
         IsInputFocusOwnerEligible(owner) && IsInputFocusTargetEligible(target) &&
-        _hasHostViewport == hasHostViewport && (!_hasHostViewport || _viewport == hostViewport) &&
-        _usesBlockLayout == usesBlockLayout && (!_usesBlockLayout || _viewport == layoutViewport);
+        IsInputViewportCurrent(hasHostViewport, hostViewport) &&
+        _usesBlockLayout == usesBlockLayout;
     internal DisableRevisionStamp? ActiveInputDisableStampForOwner => _activeDisableRevisionStamp;
 
     internal bool IsCurrentInputState(long inputRevision, long focusRevision, long interactionGeneration) =>
@@ -5481,7 +5582,7 @@ internal sealed class ControlCoordinator : IDisposable
         _keyboardFocusRevision == focusRevision && _interactionGeneration == interactionGeneration;
 
     internal bool IsCurrentInputIdentity(long inputRevision, long focusRevision, long interactionGeneration,
-        bool keyboardFocused, Control? focusedControl, long focusedAttachment, TypeAheadAncestorStamp[] ancestry) =>
+        bool keyboardFocused, UiElement? focusedControl, long focusedAttachment, TypeAheadAncestorStamp[] ancestry) =>
         !_disposed && _inputRevision == inputRevision && _keyboardFocusRevision == focusRevision &&
         _interactionGeneration == interactionGeneration && _keyboardFocused == keyboardFocused &&
         ReferenceEquals(_focusedControl, focusedControl) &&
@@ -5511,9 +5612,14 @@ internal sealed class ControlCoordinator : IDisposable
         return !_disposed;
     }
 
-    internal bool IsInputFocusTargetEligible(Control target) => !_disposed && !target.IsDisposed && IsInRoot(target) &&
-        ContainsCurrentControl(target) && IsEnabled(target) && HasPlacement(target) &&
-        !TabView.IsNodeInHiddenPage(this, target);
+    internal bool IsInputFocusTargetEligible(UiElement target)
+    {
+        if (_disposed || target.IsDisposed || !IsInRoot(target) || !ContainsCurrentElement(target) ||
+            !target.IsEnabled || TabView.IsNodeInHiddenPage(this, target)) return false;
+        if (target is Control control)
+            return IsEnabled(control) && HasPlacement(control);
+        return IsDirectElementFocusEligible(target, _completedBlockLayout);
+    }
 
     internal bool IsCurrentCollectionInput(UiElement owner, Control target) => _keyboardFocused &&
         IsInputFocusOwnerEligible(owner) && IsInputFocusTargetEligible(target);
@@ -5648,8 +5754,6 @@ internal sealed class ControlCoordinator : IDisposable
         isScrollViewport = true;
         return layout.TryGetDisplayBounds(element, out box) && layout.TryGetClip(element, out clip);
     }
-
-    internal LogicalBounds InputLayoutViewportForOwner => _usesBlockLayout ? _viewport : default;
 
     internal bool IsOwnedInputPressRetirementCurrent(Control target, long identity, long attachment, InputOwner owner) => !_disposed &&
         _activeInputPressIdentity == identity && ReferenceEquals(_activeControl, target) &&
@@ -5955,14 +6059,14 @@ internal sealed class ControlCoordinator : IDisposable
         _candidateVisibleControls is null || _candidateVisibleControls.Contains(target);
     internal bool TryApplyInputScrollStep(UiElement owner, Control target, UiElement viewport, double deltaY,
         double expectedOffsetY,
-        bool hasHostViewport, LogicalBounds hostViewport, bool usesBlockLayout, LogicalBounds layoutViewport,
+        bool hasHostViewport, LogicalBounds hostViewport, bool usesBlockLayout,
         long inputRevision, long focusRevision, long interactionGeneration, DisableRevisionStamp? disableStamp,
         out double actualY)
     {
         actualY = 0;
         if (SettledBlockLayout is not { } layout ||
             !IsCurrentReleasedInputAction(inputRevision, focusRevision, interactionGeneration, disableStamp) ||
-            !IsCurrentInputControlRoute(owner, target, hasHostViewport, hostViewport, usesBlockLayout, layoutViewport) ||
+            !IsCurrentInputControlRoute(owner, target, hasHostViewport, hostViewport, usesBlockLayout) ||
             !IsInRoot(viewport) || !layout.TryGetScrollState(viewport, out _)) return false;
 
         long viewportAttachment = viewport.AttachmentVersion;
@@ -5973,17 +6077,15 @@ internal sealed class ControlCoordinator : IDisposable
         viewport.ScrollBy(0, deltaY);
         bool Current() => viewport.AttachmentVersion == viewportAttachment && IsInRoot(viewport) &&
             IsCurrentReleasedInputAction(inputRevision, focusRevision, interactionGeneration, disableStamp) &&
-            IsCurrentInputControlRoute(owner, target, hasHostViewport, hostViewport, usesBlockLayout, layoutViewport);
+            IsCurrentInputControlRoute(owner, target, hasHostViewport, hostViewport, usesBlockLayout);
         if (!Current() || viewport.ScrollOffsetXForLayout != beforeX || viewport.ScrollOffsetForLayout != expectedOffsetY) return false;
         for (int refresh = 0; refresh < 3 && (_modelDirty || _stateChanged); refresh++)
         {
-            if (!Current()) return false;
-            try { EnsureCurrent(); }
-            catch (ObjectDisposedException) when (_disposed) { return false; }
+            if (!Current() || !EnsureCurrentForInput()) return false;
         }
-        return Current() && !_updating && !_modelDirty && !_stateChanged &&
+        return Current() && SettledBlockLayout is { } settledLayout &&
             viewport.ScrollOffsetXForLayout == beforeX && viewport.ScrollOffsetForLayout == expectedOffsetY &&
-            _completedBlockLayout is { } settledLayout && settledLayout.TryGetScrollState(viewport, out var settledState) &&
+            settledLayout.TryGetScrollState(viewport, out var settledState) &&
             settledState.OffsetX == beforeX && settledState.OffsetY == expectedOffsetY;
     }
 
@@ -6477,7 +6579,7 @@ internal sealed class ControlCoordinator : IDisposable
             target.AttachmentVersion == attachment && _activeDisableRevisionStamp is { IsCurrent: true } &&
             (_inputOwner == InputOwner.Mouse
                 ? IsCurrentOrdinaryPressTarget(target, attachment, _activeDisableRevisionStamp)
-                : target is Control keyboardTarget && IsCurrentKeyboardTarget(keyboardTarget, attachment)) &&
+                : IsCurrentKeyboardTarget(target, attachment)) &&
             target.CanContinueInputPress(identity, _activeInputPressRootStamp, new(_inputRevision, _keyboardFocusRevision));
     }
 
@@ -6488,15 +6590,13 @@ internal sealed class ControlCoordinator : IDisposable
         bool fixedSpaceTarget = owner == InputOwner.Space && _ownsRoot;
         if (candidate.ResolvePressTarget() is not { } target || !ReferenceEquals(target, candidate) ||
             _inputOwner != owner || owner is not (InputOwner.Mouse or InputOwner.Space) ||
-            owner == InputOwner.Space && target is not Control ||
             !target.IsInputPressAdmissionCurrent(admission, this, afterFocus: true)) return false;
-        Control? focusTarget = target.ResolveInputFocusTarget() as Control;
-        if (target is Control)
+        UiElement? focusTarget = target.ResolveInputFocusTarget();
+        if (owner == InputOwner.Space && focusTarget is null) return false;
+        if (focusTarget is not null)
         {
-            if (focusTarget is null) return false;
-
-            Control? actualFocus = fixedSpaceTarget ? _spaceTarget : _focusedControl;
-            Control? expectedFocus = preservedFocus ?? focusTarget;
+            UiElement? actualFocus = fixedSpaceTarget ? _spaceTarget : _focusedControl;
+            UiElement? expectedFocus = preservedFocus ?? focusTarget;
             if (!ReferenceEquals(actualFocus, expectedFocus)) return false;
         }
         long identity = _interactionGeneration;
@@ -6514,7 +6614,7 @@ internal sealed class ControlCoordinator : IDisposable
             target.IsInputPressAdmissionCurrent(admission, this, afterFocus: true) &&
             (owner == InputOwner.Mouse
                 ? IsCurrentOrdinaryPressTarget(target, target.AttachmentVersion, disableStamp)
-                : target is Control currentKeyboardTarget && IsCurrentKeyboardTarget(currentKeyboardTarget, target.AttachmentVersion) &&
+                : focusTarget is not null && IsCurrentKeyboardTarget(focusTarget, focusTarget.AttachmentVersion) &&
                     (_ownsRoot ? ReferenceEquals(_spaceTarget, focusTarget) : ReferenceEquals(_focusedControl, focusTarget)));
         if (!SetActivePathGuarded(target, PressCurrent) || !PressCurrent())
         {
@@ -6656,16 +6756,21 @@ internal sealed class ControlCoordinator : IDisposable
         double releaseY = y.GetValueOrDefault();
         bool releaseHit = owner == InputOwner.Mouse && x.HasValue && y.HasValue &&
             IsCurrentOrdinaryPressHit(target, attachment, disableStamp, releaseX, releaseY);
-        bool spaceEligible = owner == InputOwner.Space && target is Control spaceTargetAtEligibility &&
-            disableStamp?.IsCurrent == true && IsCurrentKeyboardTarget(spaceTargetAtEligibility, attachment) &&
-            (_ownsRoot ? ReferenceEquals(_spaceTarget, spaceTargetAtEligibility) :
-                _keyboardFocused && ReferenceEquals(_focusedControl, spaceTargetAtEligibility));
+        bool spaceEligible = owner == InputOwner.Space && disableStamp?.IsCurrent == true &&
+            IsCurrentKeyboardTarget(target, attachment) &&
+            (_ownsRoot ? ReferenceEquals(_spaceTarget, target) :
+                _keyboardFocused && ReferenceEquals(_focusedControl, target));
         bool OriginalInputStillCurrent() => !_disposed && _activeInputPressIdentity == identity &&
             ReferenceEquals(_activeControl, target) && _inputOwner == owner && _interactionGeneration == identity &&
             _activeAttachmentVersion == attachment && _activeInputPressRootStamp == completionRootStamp &&
             RevisionsCurrent(completionRootStamp.InputRevision, focusRevision) &&
             disableStamp is { IsCurrent: true } && CanContinueOwnedInputPress(target, identity);
         if (!OriginalInputStillCurrent()) return;
+        if (!target.IsInputPressActive(identity))
+        {
+            CancelInput(reconciliation: true);
+            return;
+        }
 
         target.EndInputPress(identity);
         if (!IsSameOwnedInputPress(identity, target, completionRootStamp) || !target.TryConsumeInputPress(identity)) return;
@@ -6680,7 +6785,8 @@ internal sealed class ControlCoordinator : IDisposable
         long retiredInteraction = _interactionGeneration;
         bool RetiredPathCurrent() => !_disposed && _activeInputPressIdentity is null && _inputOwner == InputOwner.None &&
             _activeControl is null && RevisionsCurrent(retiredInput, focusRevision) && _interactionGeneration == retiredInteraction &&
-            !target.IsDisposed && target.AttachmentVersion == attachment;
+            !target.IsDisposed && target.AttachmentVersion == attachment &&
+            (owner != InputOwner.Mouse || ReferenceEquals(target.ResolvePressTarget(), target));
         if (!_disposed)
         {
             try { EnsureCurrent(); }
@@ -6691,7 +6797,7 @@ internal sealed class ControlCoordinator : IDisposable
             target.AttachmentVersion != attachment || !IsInRoot(target) || !target.IsCurrentInputPressCompletion(identity)) return;
         target.ClearInputPressAppearance(this);
         if (!RetiredPathCurrent() || !target.IsCurrentInputPressCompletion(identity)) return;
-        if (owner == InputOwner.Mouse && target is Button)
+        if (owner == InputOwner.Mouse && ReferenceEquals(target.ResolvePressTarget(), target))
         {
             if (_activePhysicalPointerOwner is not null || _activePhysicalPointerToken is not null) return;
             long menuOperationSerial = _menuOperationSerial;
@@ -6725,11 +6831,11 @@ internal sealed class ControlCoordinator : IDisposable
                 pointerPosition = position;
             }
         }
-        else if (owner == InputOwner.Space && target is Control spaceTarget)
+        else if (owner == InputOwner.Space)
         {
-            if (!spaceEligible || !IsCurrentKeyboardTarget(spaceTarget, attachment) ||
-                !(_ownsRoot ? ReferenceEquals(_spaceTarget, spaceTarget) :
-                    _keyboardFocused && ReferenceEquals(_focusedControl, spaceTarget))) return;
+            if (!spaceEligible || !IsCurrentKeyboardTarget(target, attachment) ||
+                !(_ownsRoot ? ReferenceEquals(_spaceTarget, target) :
+                    _keyboardFocused && ReferenceEquals(_focusedControl, target))) return;
         }
         else return;
         bool previousPointerClick = _completingPointerClick;
@@ -6821,7 +6927,7 @@ internal sealed class ControlCoordinator : IDisposable
     }
 
     internal MenuInputCompletion TryResumeMenuInput(MenuSuspension receipt, bool nativeKeyboardFocused,
-        Control? returnTarget, long returnAttachment, out MenuInputState completed)
+        UiElement? returnTarget, long returnAttachment, out MenuInputState completed)
     {
         VerifyOwnerThread();
         completed = default;
@@ -6835,6 +6941,15 @@ internal sealed class ControlCoordinator : IDisposable
         }
         if (receipt.WasSuspended)
         {
+            if (returnTarget is not null && ReferenceEquals(_focusedControl, returnTarget) &&
+                _focusedAttachmentVersion == returnAttachment && IsRegisteredFocusTrigger(returnTarget))
+            {
+                if (!SetFocusedControl(null, NumericFocusDisposition.Preserve, receipt.OperationSerial, exactTarget: true) ||
+                    receipt.OperationSerial != _menuOperationSerial || _focusedControl is not null)
+                    return MenuInputCompletion.Superseded;
+                owned = CaptureMenuInputState();
+                receipt.LastOwnedState = owned;
+            }
             if (!_keyboardFocused)
             {
                 _keyboardFocusRevision++;
@@ -6866,15 +6981,17 @@ internal sealed class ControlCoordinator : IDisposable
             if (!IsMenuInputStateCurrent(owned)) return MenuInputCompletion.Superseded;
         }
 
-        if (returnTarget is null || !IsCurrentKeyboardTarget(returnTarget, returnAttachment))
+        if (returnTarget is null || !IsCurrentExactKeyboardTarget(returnTarget, returnAttachment))
         {
             completed = owned;
             return IsMenuInputStateCurrent(owned) ? MenuInputCompletion.CompletedWithoutTarget : MenuInputCompletion.Superseded;
         }
-        if (!SetFocusedControl(returnTarget, NumericFocusDisposition.Commit, receipt.OperationSerial))
+        if (!SetFocusedControl(returnTarget, NumericFocusDisposition.Commit, receipt.OperationSerial,
+                targetAuthority: () => IsCurrentExactKeyboardTarget(returnTarget, returnAttachment), exactTarget: true))
             return MenuInputCompletion.Superseded;
         completed = CaptureMenuInputState();
-        return IsMenuInputStateCurrent(completed) ? MenuInputCompletion.Completed : MenuInputCompletion.Superseded;
+        return IsCurrentExactKeyboardTarget(returnTarget, returnAttachment) && IsMenuInputStateCurrent(completed)
+            ? MenuInputCompletion.Completed : MenuInputCompletion.Superseded;
     }
 
     private MenuInputCompletion ResumeMenuSuspensionForOwnedRetirement(MenuSuspension receipt, bool nativeKeyboardFocused,
@@ -6954,6 +7071,10 @@ internal sealed class ControlCoordinator : IDisposable
     {
         bool scrollOffsetRequest = (kind & UiChangeKind.ScrollOffsetRequest) != 0;
         kind &= ~UiChangeKind.ScrollOffsetRequest;
+        if ((kind & UiChangeKind.State) != 0 && _inputOwner == InputOwner.Space &&
+            _activeControl is { } spaceTarget && ReferenceEquals(origin, spaceTarget) && spaceTarget is not Control &&
+            (spaceTarget.IsDisposed || spaceTarget.IsDetaching || !spaceTarget.HasDirectKeyboardAction))
+            CancelInput(reconciliation: true);
         if (!_updating && !_processingClassifiedChange && scrollOffsetRequest &&
             kind == UiChangeKind.Layout && origin is UiElement scrollViewport &&
             scrollViewport.HasCommittedAutoOverflow &&
@@ -7710,7 +7831,7 @@ internal sealed class ControlCoordinator : IDisposable
             long modelRevisionBeforeFirstPreparation = _modelRevision;
             long blockChangeVersionBeforeFirstPreparation = _blockChangeVersion;
             UiChangeKind blockInvalidationBeforeFirstPreparation = _blockInvalidation;
-            Control? focusedControlBeforeFirstPreparation = _focusedControl;
+            Control? focusedControlBeforeFirstPreparation = _focusedControl as Control;
             long focusedAttachmentBeforeFirstPreparation = _focusedAttachmentVersion;
             long keyboardFocusRevisionBeforeFirstPreparation = _keyboardFocusRevision;
             UiElement? logicalFocusOwnerBeforeFirstPreparation = _logicalFocusOwner;
@@ -7782,7 +7903,7 @@ internal sealed class ControlCoordinator : IDisposable
                 bool expectedChangesOnly;
                 try
                 {
-                    layoutChanged = grid.PrepareAllocatedLayout(height, _focusedControl,
+                    layoutChanged = grid.PrepareAllocatedLayout(height, _focusedControl as Control,
                         _focusedAttachmentVersion, allowStyleReuse, out expectedChangesOnly);
                 }
                 finally
@@ -7829,7 +7950,7 @@ internal sealed class ControlCoordinator : IDisposable
                         !preparationsChanged && changedLayoutOwners is not { Count: > 0 } &&
                         initialMembership is { } currentMembership &&
                         currentMembership.LayoutPreparationOwners.All(owner =>
-                            owner.CanReuseSettledScrollLayout(_focusedControl, _focusedAttachmentVersion));
+                            owner.CanReuseSettledScrollLayout(_focusedControl as Control, _focusedAttachmentVersion));
                 }
 
                 BlockLayoutResult CalculateCurrentCandidate()
@@ -7869,7 +7990,7 @@ internal sealed class ControlCoordinator : IDisposable
                 {
                     long revisionBeforeAdjustment = _modelRevision;
                     long changeVersionBeforeAdjustment = _blockChangeVersion;
-                    object? token = owner.PrepareLayoutCandidateAdjustment(previousLayout, fresh, _focusedControl,
+                    object? token = owner.PrepareLayoutCandidateAdjustment(previousLayout, fresh, _focusedControl as Control,
                         _activePhysicalPointerOwner, _activePhysicalPointerToken);
                     if (token is not null)
                         (stagedLayoutCandidateAdjustments ??= []).Add((owner, token));
@@ -8525,7 +8646,7 @@ internal sealed class ControlCoordinator : IDisposable
             Walk(child, elements, controls, pendingInputOwners, layoutPreparationOwners);
     }
 
-    internal bool CapturePendingFocusRepair(UiElement owner, object operation, Control source,
+    internal bool CapturePendingFocusRepair(UiElement owner, object operation, UiElement source,
         long sourceAttachment, bool supersedeCurrent = false)
     {
         ArgumentNullException.ThrowIfNull(owner);
@@ -8651,7 +8772,7 @@ internal sealed class ControlCoordinator : IDisposable
             EndPendingFocusRepair(pendingFocusRepair.Owner, pendingFocusRepair.Operation);
             if (_disposed) return false;
         }
-        Control? sourceAtStart = _focusedControl;
+        Control? sourceAtStart = _focusedControl as Control;
         long sourceAttachmentAtStart = _focusedAttachmentVersion;
         MenuInputState sourceAuthority = CaptureMenuInputState();
         UiElement? ordinaryOwner = ResolveFocusReconciliationOwner(sourceAtStart, sourceAttachmentAtStart, sourceAuthority);
@@ -8694,7 +8815,7 @@ internal sealed class ControlCoordinator : IDisposable
             if (_disposed) return true;
         }
         bool preserveExactFocus = false;
-        if (!_disposed && _focusedControl is { IsDisposed: false } focusedHeader &&
+        if (!_disposed && _focusedControl is Control { IsDisposed: false } focusedHeader &&
             focusedHeader.AttachmentVersion == _focusedAttachmentVersion &&
             ResolvePublicHitOwner(focusedHeader) is { } focusedHeaderOwner)
         {
@@ -8711,13 +8832,17 @@ internal sealed class ControlCoordinator : IDisposable
                 afterLayout, ordinaryCancellationCompleted, out preserveOrdinaryFocus)) return false;
         preserveExactFocus |= preserveOrdinaryFocus;
         if (!preserveExactFocus && _focusedControl is { } focused &&
-            (focused.AttachmentVersion != _focusedAttachmentVersion ||
-             !ContainsCurrentControl(focused) || !IsEnabled(focused) || !HasPlacement(focused) ||
-             afterLayout && !focused.IsKeyboardFocusEligible(this, candidate)))
+            (focused.AttachmentVersion != _focusedAttachmentVersion || !IsInRoot(focused) ||
+             focused is Control focusedControl &&
+                (!ContainsCurrentControl(focusedControl) || !IsEnabled(focusedControl) || !HasPlacement(focusedControl) ||
+                 afterLayout && !focusedControl.IsKeyboardFocusEligible(this, candidate)) ||
+             focused is not Control && !IsDirectElementFocusEligible(focused,
+                afterLayout ? candidate : _completedBlockLayout)))
         {
-            bool preserveHiddenEditorDraft = !focused.IsDisposed && !focused.IsDetaching && focused.AttachmentVersion == _focusedAttachmentVersion &&
-                focused.IsAttached && ContainsCurrentControl(focused) && IsInRoot(focused) && IsEnabled(focused) &&
-                !HasPlacement(focused) && !IsDisplayParticipant(focused);
+            bool preserveHiddenEditorDraft = focused is Control focusedEditor && !focusedEditor.IsDisposed && !focusedEditor.IsDetaching &&
+                focusedEditor.AttachmentVersion == _focusedAttachmentVersion && focusedEditor.IsAttached &&
+                ContainsCurrentControl(focusedEditor) && IsInRoot(focusedEditor) && IsEnabled(focusedEditor) &&
+                !HasPlacement(focusedEditor) && !IsDisplayParticipant(focusedEditor);
             SetFocusedControl(null, preserveHiddenEditorDraft
                 ? NumericFocusDisposition.Preserve : NumericFocusDisposition.Cancel);
         }
@@ -8866,21 +8991,13 @@ internal sealed class ControlCoordinator : IDisposable
         Control? target, bool replace, Func<bool> current)
     {
         if (!current()) return false;
-        if (ReferenceEquals(previousOwner, nextOwner))
-        {
-            if (nextOwner is { IsDisposed: false }) nextOwner.NotifyFocusTargetChanged(target, replace);
-            return current();
-        }
-        if (previousOwner is { IsDisposed: false })
+        if (!ReferenceEquals(previousOwner, nextOwner) && previousOwner is { IsDisposed: false })
         {
             previousOwner.NotifyFocusTargetChanged(null, replace: true);
             if (!current()) return false;
         }
-        if (nextOwner is { IsDisposed: false })
-        {
-            nextOwner.NotifyFocusTargetChanged(target, replace);
-            if (!current()) return false;
-        }
+        if (nextOwner is not { IsDisposed: false }) return true;
+        nextOwner.NotifyFocusTargetChanged(target, replace);
         return current();
     }
 
@@ -9087,22 +9204,22 @@ internal sealed class ControlCoordinator : IDisposable
         foreach (UiElement element in _elements) SetElementState(element, hovered: false);
     }
 
-    private bool SetFocusedControl(Control? control, NumericFocusDisposition disposition = NumericFocusDisposition.Commit,
+    private bool SetFocusedControl(UiElement? control, NumericFocusDisposition disposition = NumericFocusDisposition.Commit,
         long menuOperationSerial = 0, long menuRegistrationId = 0, Func<bool>? ownerSourceAdmission = null,
         Func<bool>? ownerTargetAdmission = null,
         Func<bool>? targetAuthority = null, Func<Control, Control>? prepareTarget = null,
-        Func<bool>? focusOwnerCurrent = null, long? explicitFocusRequestSerial = null)
+        Func<bool>? focusOwnerCurrent = null, long? explicitFocusRequestSerial = null, bool exactTarget = false)
     {
-        Control? focusAtEntry = _focusedControl;
+        UiElement? focusAtEntry = _focusedControl;
         UiElement? previousFocusTargetOwner = focusAtEntry is { IsDisposed: false }
-            ? ResolvePublicHitOwner(focusAtEntry) : null;
+            ? ResolveFocusAppearanceOwner(focusAtEntry) : null;
         bool ExplicitRequestCurrent() => explicitFocusRequestSerial is not { } serial || IsExplicitFocusRequestCurrent(serial);
         if (control is { IsDisposed: true }) return false;
-        if (control is not null && (focusOwnerCurrent is null || prepareTarget is null))
+        if (control is Control focusControl && !exactTarget && focusOwnerCurrent is null && prepareTarget is null)
         {
-            (Func<bool> ownerCurrent, Func<Control, Control> targetPreparation) = CaptureFocusTargetOperations(control);
-            focusOwnerCurrent ??= ownerCurrent;
-            prepareTarget ??= targetPreparation;
+            (Func<bool>? ownerCurrent, Func<Control, Control>? targetPreparation) = CaptureFocusTargetOperations(focusControl);
+            focusOwnerCurrent = ownerCurrent;
+            prepareTarget = targetPreparation;
         }
         bool CheckExplicitPredicate(Func<bool>? predicate)
         {
@@ -9110,21 +9227,33 @@ internal sealed class ControlCoordinator : IDisposable
             bool current = predicate?.Invoke() ?? true;
             return current && ExplicitRequestCurrent();
         }
-        bool TargetAuthorityCurrent() => CheckExplicitPredicate(targetAuthority) &&
-            CheckExplicitPredicate(focusOwnerCurrent) && CheckExplicitPredicate(ownerTargetAdmission);
+        bool TargetAuthorityCurrent()
+        {
+            if (!CheckExplicitPredicate(targetAuthority) || !CheckExplicitPredicate(focusOwnerCurrent) ||
+                !CheckExplicitPredicate(ownerTargetAdmission)) return false;
+            return (control is null || FocusAdmission?.Invoke(control) != false) && ExplicitRequestCurrent();
+        }
+        bool PublishedTargetAuthorityCurrent()
+        {
+            if (!CheckExplicitPredicate(targetAuthority) || !CheckExplicitPredicate(ownerTargetAdmission)) return false;
+            return (control is null || FocusAdmission?.Invoke(control) != false) && ExplicitRequestCurrent();
+        }
+
         bool OwnerSourceAdmissionCurrent() => CheckExplicitPredicate(ownerSourceAdmission);
-        if (!TargetAuthorityCurrent() || control is not null && FocusAdmission?.Invoke(control) == false) return false;
+        if (!TargetAuthorityCurrent()) return false;
         if (control is { IsDisposed: true }) return false;
         if (!OwnerSourceAdmissionCurrent()) return false;
         if (control is { IsDisposed: true }) return false;
         bool MenuOperationCurrent() => menuOperationSerial == 0 || _menuOperationSerial == menuOperationSerial &&
             (menuRegistrationId == 0 || _menuBarRegistrationId == menuRegistrationId && control is Button { IsDisposed: false } menuHeader &&
                 IsMenuBarHeaderControl(menuHeader));
-        if (!MenuOperationCurrent() || !TargetAuthorityCurrent()) return false;
+        if (!MenuOperationCurrent() || (ownerSourceAdmission is not null && !TargetAuthorityCurrent())) return false;
         if (control is { IsDisposed: true }) return false;
-        if (control is not null && control.ResolveInputFocusTarget() is null && !control.IsCompositeFocusTarget) control = null;
+        if (!exactTarget && control is Control requestedControl &&
+            requestedControl.ResolveInputFocusTarget() is null && !requestedControl.IsCompositeFocusTarget) control = null;
+        else if (!exactTarget && control is not Control && control is { HasDirectKeyboardAction: false }) control = null;
         UiElement? focusLogicalOwner = null;
-        if (control?.ResolveLogicalFocusOwner() is UiElement owner)
+        if (control is Control logicalFocusControl && logicalFocusControl.ResolveLogicalFocusOwner() is UiElement owner)
         {
             focusLogicalOwner = owner;
             if (!IsLogicalFocusOwnerEnabled(owner))
@@ -9133,15 +9262,17 @@ internal sealed class ControlCoordinator : IDisposable
                 control = null;
             }
         }
-        if (control?.ResolveInputFocusTarget() is Control resolvedFocusTarget)
+        if (!exactTarget && control is Control controlWithResolvedTarget &&
+            controlWithResolvedTarget.ResolveInputFocusTarget() is { } resolvedFocusTarget)
             control = resolvedFocusTarget;
-        if (control is not null && control.ResolveLogicalFocusOwner() is UiElement resolvedOwner && !ReferenceEquals(focusLogicalOwner, resolvedOwner))
+        if (control is Control resolvedFocusControl && resolvedFocusControl.ResolveLogicalFocusOwner() is UiElement resolvedOwner &&
+            !ReferenceEquals(focusLogicalOwner, resolvedOwner))
         {
             focusLogicalOwner = resolvedOwner;
             if (!IsLogicalFocusOwnerEnabled(resolvedOwner))
             { control = null; focusLogicalOwner = null; }
         }
-        Control? previousEditor = _focusedControl;
+        Control? previousEditor = _focusedControl as Control;
         UiElement? previousEditorOwner = previousEditor is { IsDisposed: false }
             ? previousEditor.ResolveFocusedInputOwner() ?? previousEditor.Parent as UiElement
             : null;
@@ -9149,19 +9280,19 @@ internal sealed class ControlCoordinator : IDisposable
             previousEditorOwner is { IsDisposed: false } departingOwner &&
             departingOwner.OwnsInputPart(previousEditor))
         {
-            Control? previousDepartureFocus = _focusedControl;
+            UiElement? previousDepartureFocus = _focusedControl;
             long focusRevision = _keyboardFocusRevision, inputRevision = _inputRevision, interaction = _interactionGeneration;
             long ownerAttachment = departingOwner.AttachmentVersion;
             if (departingOwner.OwnerThreadId == _ownerThreadId && !departingOwner.IsDisposed &&
                 (disposition != NumericFocusDisposition.Commit || departingOwner.IsEnabled && IsInRoot(departingOwner)))
-                previousEditor.NotifyOwnedInputFocusLeaving(disposition, control);
+                previousEditor.NotifyOwnedInputFocusLeaving(disposition, control as Control);
             bool DepartureStateCurrent() => !_disposed && ExplicitRequestCurrent() &&
                 (explicitFocusRequestSerial is not null || _keyboardFocusRevision == focusRevision &&
                     _interactionGeneration == interaction && _inputRevision == inputRevision &&
                     ReferenceEquals(_focusedControl, previousDepartureFocus)) &&
                 control is not { IsDisposed: true } && MenuOperationCurrent();
             if (!DepartureStateCurrent() || !TargetAuthorityCurrent() || !DepartureStateCurrent() ||
-                control is { } requested && (!requested.IsAttached || !IsInRoot(requested))) return false;
+                control is { } requested && !IsInRoot(requested)) return false;
             // A departure callback may dispose the old editor. Its own disposal owns the
             // private-part cleanup; do not inspect its guarded parent or call its owner again.
             if (!previousEditor.IsDisposed && (departingOwner.IsDisposed ||
@@ -9171,49 +9302,65 @@ internal sealed class ControlCoordinator : IDisposable
         }
         if (explicitFocusRequestSerial is { } requestSerial)
         {
-            if (!EnsureExplicitFocusWork(requestSerial) || !TargetAuthorityCurrent() ||
+            bool focusWorkPending = HasPendingFocusWork;
+            if (!EnsureExplicitFocusWork(requestSerial) || (focusWorkPending && !TargetAuthorityCurrent()) ||
                 control is null || !IsCurrentFocusTarget(control) || !IsKeyboardFocusable(control)) return false;
         }
         if (control is not null && !IsInRoot(control)) control = null;
         if (control is null) focusLogicalOwner = null;
-        if (control is not null) control = prepareTarget!(control);
-        if (control is { IsDisposed: true }) return false;
-        if (explicitFocusRequestSerial is { } preparedRequestSerial)
+        if (control is Control targetControl && prepareTarget is not null && !exactTarget)
         {
-            if (!EnsureExplicitFocusWork(preparedRequestSerial) || !TargetAuthorityCurrent() ||
-                control is null || !IsCurrentFocusTarget(control) || !IsKeyboardFocusable(control)) return false;
-            previousFocusTargetOwner = _focusedControl is { IsDisposed: false } settledFocus
-                ? ResolvePublicHitOwner(settledFocus) : null;
+            control = prepareTarget(targetControl);
+            if (control is { IsDisposed: true }) return false;
+            if (explicitFocusRequestSerial is { } preparedRequestSerial)
+            {
+                if (!EnsureExplicitFocusWork(preparedRequestSerial) || !TargetAuthorityCurrent() ||
+                    control is null || !IsCurrentFocusTarget(control) || !IsKeyboardFocusable(control)) return false;
+            }
         }
-        focusLogicalOwner = control?.ResolveLogicalFocusOwner();
+        if (explicitFocusRequestSerial is not null)
+        {
+            previousFocusTargetOwner = _focusedControl is { IsDisposed: false } settledFocus
+                ? ResolveFocusAppearanceOwner(settledFocus) : null;
+        }
+        if (control is { IsDisposed: true }) return false;
+        focusLogicalOwner = control is Control requestedFocusControl ? requestedFocusControl.ResolveLogicalFocusOwner() : null;
         if (focusLogicalOwner is not null && !IsLogicalFocusOwnerEnabled(focusLogicalOwner))
         {
             if (explicitFocusRequestSerial is not null) return false;
             control = null;
             focusLogicalOwner = null;
         }
-        if (!TargetAuthorityCurrent() || control is { IsDisposed: true }) return false;
-        if (ReferenceEquals(_focusedControl, control))
+        if (explicitFocusRequestSerial is not null)
+        {
+            if (!ExplicitRequestCurrent() || control is { IsDisposed: true }) return false;
+        }
+        else if (!TargetAuthorityCurrent() || control is { IsDisposed: true }) return false;
+        if (ReferenceEquals(_focusedControl, control) && _focusedAttachmentVersion == (control?.AttachmentVersion ?? 0))
         {
             UiElement? unchangedFocusTargetOwner = control is { IsDisposed: false }
-                ? ResolvePublicHitOwner(control) : null;
+                ? ResolveFocusAppearanceOwner(control) : null;
             UiElement? previousLogicalOwner = _logicalFocusOwner;
             if (!ReferenceEquals(previousLogicalOwner, focusLogicalOwner) && previousLogicalOwner is { IsDisposed: false })
                 previousLogicalOwner.ClearLogicalFocus();
-            if (focusLogicalOwner is not null && control is not null)
-                focusLogicalOwner.RecordLogicalFocus(control);
             _logicalFocusOwner = focusLogicalOwner;
+            if (focusLogicalOwner is not null && control is Control unchangedControl)
+                focusLogicalOwner.RecordLogicalFocus(unchangedControl);
             long focusRevision = _keyboardFocusRevision, inputRevision = _inputRevision, interaction = _interactionGeneration;
             long attachment = control?.AttachmentVersion ?? 0;
-            bool SameTargetCurrent() => control is null || !control.IsDisposed && control.IsAttached &&
+            bool SameFocusStateCurrent() => !_disposed && _keyboardFocusRevision == focusRevision &&
+                _inputRevision == inputRevision && _interactionGeneration == interaction && ExplicitRequestCurrent() &&
+                ReferenceEquals(_focusedControl, control) && _focusedAttachmentVersion == attachment &&
+                ReferenceEquals(_logicalFocusOwner, focusLogicalOwner);
+            bool SameTargetCurrent() => control is null || !control.IsDisposed && IsInRoot(control) &&
                 control.AttachmentVersion == attachment;
-            bool SameFocusCurrent() => !_disposed && _keyboardFocusRevision == focusRevision && _inputRevision == inputRevision &&
-                _interactionGeneration == interaction && ReferenceEquals(_focusedControl, control) && SameTargetCurrent() &&
-                TargetAuthorityCurrent() && SameTargetCurrent();
-            if (!NotifyFocusTargetChanged(previousFocusTargetOwner, unchangedFocusTargetOwner, control,
+            bool SameFocusCurrent() => SameFocusStateCurrent() && SameTargetCurrent() &&
+                PublishedTargetAuthorityCurrent() && SameFocusStateCurrent() && SameTargetCurrent();
+            if (!NotifyFocusTargetChanged(previousFocusTargetOwner, unchangedFocusTargetOwner, control as Control,
                 replace: false, current: SameFocusCurrent)) return false;
-            if (control is { IsDisposed: false } && control.Parent is { IsDisposed: false } unchangedOwner)
-                unchangedOwner.NotifyFocusTargetCommitted(control);
+            if (control is Control { IsDisposed: false } unchangedFocusedControl &&
+                unchangedFocusedControl.Parent is { IsDisposed: false } unchangedOwner)
+                unchangedOwner.NotifyFocusTargetCommitted(unchangedFocusedControl);
             return SameFocusCurrent();
         }
         ClearFocusedGridClickCandidate();
@@ -9223,29 +9370,42 @@ internal sealed class ControlCoordinator : IDisposable
         _inputRevision++;
         long reservedInputRevision = _inputRevision;
         long interactionBeforeQueueCancel = _interactionGeneration;
+        long targetAttachment = control?.AttachmentVersion ?? 0;
         CancelQueuedPopupRequest();
         if (_disposed || _keyboardFocusRevision != reservedFocusRevision || _inputRevision != reservedInputRevision ||
             _interactionGeneration != interactionBeforeQueueCancel || !MenuOperationCurrent()) return false;
         bool cancelInput = _inputOwner == InputOwner.Space ||
-            _activeInputPressIdentity is not null && _activeControl is { } ownedPress && !ownedPress.CanContinueInputPress(control) ||
+            _activeInputPressIdentity is not null && _activeControl is { } ownedPress && !ownedPress.CanContinueInputPress(control as Control) ||
             _activePhysicalPointerOwner is { } activePointerOwner && _activePhysicalPointerToken is { } activePointerToken &&
             activePointerOwner.CancelPointerOperationOnFocusDeparture(activePointerToken, control);
         long expectedInputAfterCancel = unchecked(reservedInputRevision + (cancelInput ? 1 : 0));
         long expectedInteractionAfterCancel = unchecked(_interactionGeneration + (cancelInput && _inputOwner != InputOwner.None ? 1 : 0));
         if (cancelInput) CancelInput(cancelDrag: false);
         long reservedInteraction = expectedInteractionAfterCancel;
-        long targetAttachment = control?.AttachmentVersion ?? 0;
-        bool ContinuationTargetCurrent() => control is null || !control.IsDisposed && control.IsAttached &&
+        bool ContinuationTargetCurrent() => control is null || !control.IsDisposed && IsInRoot(control) &&
             control.AttachmentVersion == targetAttachment;
-        bool ContinuationStateCurrent() => !_disposed && _keyboardFocusRevision == reservedFocusRevision &&
-            _inputRevision == expectedInputAfterCancel && _interactionGeneration == reservedInteraction &&
-            MenuOperationCurrent() && ExplicitRequestCurrent() && ContinuationTargetCurrent();
+        bool ContinuationStateCurrent() => !_disposed &&
+            _keyboardFocusRevision == reservedFocusRevision && _inputRevision == expectedInputAfterCancel &&
+            _interactionGeneration == reservedInteraction && MenuOperationCurrent() && ExplicitRequestCurrent() &&
+            ContinuationTargetCurrent();
         bool ContinuationCurrent() => ContinuationStateCurrent() && TargetAuthorityCurrent() && ContinuationStateCurrent();
+        bool PublishedFocusStateCurrent() => ContinuationStateCurrent() && ReferenceEquals(_focusedControl, control) &&
+            _focusedAttachmentVersion == targetAttachment &&
+            ReferenceEquals(_logicalFocusOwner, control is null ? null : focusLogicalOwner);
+        bool PublishedFocusCurrent() => PublishedFocusStateCurrent() && PublishedTargetAuthorityCurrent() &&
+            PublishedFocusStateCurrent();
         if (!ContinuationCurrent()) return false;
-        if (control is not null && (!IsInRoot(control) || !IsEnabled(control))) control = null;
-        Control? previousFocus = _focusedControl;
+        if (control is not null && (!IsInRoot(control) ||
+            control is Control enabledControl && !IsEnabled(enabledControl) ||
+            control is not Control && !control.IsInputEligible)) control = null;
+        if (control is null)
+        {
+            focusLogicalOwner = null;
+            targetAttachment = 0;
+        }
+        UiElement? previousFocus = _focusedControl;
         UiElement? nextFocusTargetOwner = control is { IsDisposed: false }
-            ? ResolvePublicHitOwner(control) : null;
+            ? ResolveFocusAppearanceOwner(control) : null;
         if (previousFocus is { IsDisposed: false })
         {
             previousFocus.NotifyFocusChanged();
@@ -9269,28 +9429,32 @@ internal sealed class ControlCoordinator : IDisposable
         }
         if (!ReferenceEquals(previousFocus, control)) InvalidateTextWordClickCandidate();
         _focusedControl = control;
+        _focusedAttachmentVersion = targetAttachment;
         _logicalFocusOwner = control is null ? null : focusLogicalOwner;
-        if (_logicalFocusOwner is { } nextLogicalOwner && control is not null)
-            nextLogicalOwner.RecordLogicalFocus(control);
+        if (_logicalFocusOwner is { } nextLogicalOwner && control is Control nextFocusControl)
+            nextLogicalOwner.RecordLogicalFocus(nextFocusControl);
+        if (!PublishedFocusCurrent()) return false;
         if (control is { IsDisposed: false } nextOwnedPart)
         {
             nextOwnedPart.NotifyOwnedPartFocusChanged(focused: true);
-            if (!ContinuationCurrent()) return false;
+            if (!PublishedFocusCurrent()) return false;
         }
-        if (!ContinuationCurrent()) return false;
-        if (_focusedControl is { IsDisposed: false } currentFocus) currentFocus.NotifyFocusChanged();
-        if (!ContinuationCurrent()) return false;
-        _focusedAttachmentVersion = control?.AttachmentVersion ?? 0;
-        if (!NotifyFocusTargetChanged(previousFocusTargetOwner, nextFocusTargetOwner, control,
-            replace: true, current: ContinuationCurrent) || !RefreshFocusStates(ContinuationCurrent)) return false;
-        _changed();
-        bool completed = ContinuationCurrent();
-        if (completed && control is { IsDisposed: false } && control.Parent is { IsDisposed: false } committedOwner)
+        if (_focusedControl is { IsDisposed: false } currentFocus)
         {
-            committedOwner.NotifyFocusTargetCommitted(control);
-            completed = ContinuationCurrent();
+            currentFocus.NotifyFocusChanged();
+            if (!PublishedFocusCurrent()) return false;
         }
-        return completed && ExplicitRequestCurrent();
+        if (!NotifyFocusTargetChanged(previousFocusTargetOwner, nextFocusTargetOwner, control as Control,
+            replace: true, current: PublishedFocusCurrent) || !RefreshFocusStates(PublishedFocusCurrent)) return false;
+        _changed();
+        bool completed = PublishedFocusCurrent();
+        if (completed && control is Control { IsDisposed: false } committedControl &&
+            committedControl.Parent is { IsDisposed: false } committedOwner)
+        {
+            committedOwner.NotifyFocusTargetCommitted(committedControl);
+            completed = PublishedFocusCurrent();
+        }
+        return completed;
     }
 
     internal bool RefreshFocusStates(Func<bool>? continuationCurrent = null)
@@ -9305,7 +9469,7 @@ internal sealed class ControlCoordinator : IDisposable
             else if (!SetElementStateGuarded(element, continuationCurrent, focused: focused,
                 focusVisible: focusVisible)) return false;
         }
-        return continuationCurrent?.Invoke() ?? true;
+        return true;
     }
 
     private void SetActivePath(UiElement? control)
@@ -9549,7 +9713,12 @@ internal sealed class ControlCoordinator : IDisposable
     {
         if (!IsCurrentOrdinaryPressTarget(target, attachment, disableStamp) ||
             (_hasHostViewport && !_viewport.Contains(x, y))) return false;
-        if (target is Control control) return IsPlacementHit(control, x, y);
+        if (target is Control control)
+        {
+            if (!IsPlacementHit(control, x, y)) return false;
+            return control is not (Image or Label) || !ReferenceEquals(control.ResolvePressTarget(), target) ||
+                ReferenceEquals(HitTestPrimaryActionElement(x, y), target);
+        }
         if (_completedBlockLayout is not { } layout ||
             !TryGetProjectedGeometry(layout, target, out LayoutBox bounds, out LogicalBounds clip) ||
             !bounds.BorderBox.Contains(x, y) || !clip.Contains(x, y))
@@ -9948,7 +10117,7 @@ internal sealed class ControlCoordinator : IDisposable
         return false;
     }
 
-    private void RevealFocusedControl(Control control, long attachmentVersion, bool requireFocused = true,
+    private void RevealFocusedControl(UiElement control, long attachmentVersion, bool requireFocused = true,
         Func<bool>? targetAuthority = null)
     {
         BringControlIntoView(control, () => !_disposed && !control.IsDisposed &&
@@ -9964,7 +10133,7 @@ internal sealed class ControlCoordinator : IDisposable
             target.Y < viewport.Y ? target.Y - viewport.Y :
             target.Bottom > viewport.Bottom ? target.Bottom - viewport.Bottom : 0);
 
-    internal bool BringControlIntoView(Control control, Func<bool> isCurrent)
+    internal bool BringControlIntoView(UiElement control, Func<bool> isCurrent)
     {
         static bool IsUsable(LogicalBounds bounds) => double.IsFinite(bounds.X) && double.IsFinite(bounds.Y) &&
             double.IsFinite(bounds.Width) && bounds.Width > 0 && double.IsFinite(bounds.Height) && bounds.Height > 0 &&
@@ -10141,9 +10310,9 @@ internal sealed class ControlCoordinator : IDisposable
         return ReferenceEquals(HitTest(x, y), button) && ReferenceEquals(_focusedControl, button) && IsFocusedCurrent(button);
     }
 
-    private bool IsCurrentKeyboardTarget(Control control) => IsCurrentKeyboardTarget(control, control.AttachmentVersion);
+    private bool IsCurrentKeyboardTarget(UiElement control) => IsCurrentKeyboardTarget(control, control.AttachmentVersion);
 
-    private bool IsCurrentKeyboardTarget(Control control, long attachmentVersion) =>
+    private bool IsCurrentKeyboardTarget(UiElement control, long attachmentVersion) =>
         control.AttachmentVersion == attachmentVersion && IsInputFocusTargetEligible(control);
 
     private static bool IsListViewEnabled(ListView view) => !view.IsDisposed && view.IsEnabled && !HasDisabledControlAncestor(view);
@@ -10164,7 +10333,7 @@ internal sealed class ControlCoordinator : IDisposable
         return (control.ResolveInputFocusTarget() is null && !control.IsCompositeFocusTarget) || control.IsInputEligible;
     }
 
-    private DisableRevisionStamp CaptureDisableRevisionStamp(Control control, Control? labelTarget = null,
+    private DisableRevisionStamp CaptureDisableRevisionStamp(UiElement control, Control? labelTarget = null,
         Control? privateTextPart = null)
     {
         var dependencies = new HashSet<UiElement>(ReferenceEqualityComparer.Instance);
@@ -10224,7 +10393,7 @@ internal sealed class ControlCoordinator : IDisposable
 
     private bool HandlePrivateEditorFocusDeparture(NumericFocusDisposition disposition)
     {
-        if (_focusedControl is not { IsDisposed: false } editor || !editor.HasPrivateInputFocusDeparture ||
+        if (_focusedControl is not Control { IsDisposed: false } editor || !editor.HasPrivateInputFocusDeparture ||
             editor.Parent is not UiElement { IsDisposed: false } owner || !owner.OwnsInputPart(editor) ||
             disposition == NumericFocusDisposition.Commit && (!owner.IsEnabled || !IsInRoot(owner))) return true;
         long focusRevision = _keyboardFocusRevision, interaction = _interactionGeneration, attachment = owner.AttachmentVersion;

@@ -181,6 +181,8 @@ public partial class ListBox : UiElement
                 if (element is Control control && control.IsTabStop && control.IsTabTraversalCandidate ||
                     element is Control and not (Label or Image))
                     throw new NotSupportedException("Templated ListBox content cannot contain interactive controls.");
+                if (element.IsClickable)
+                    throw new NotSupportedException("Templated ListBox content cannot contain clickable elements.");
                 if (element is ScrollViewport ||
                     element.LocalStyle.TryGet(LayoutProperties.OverflowX, out OverflowMode localOverflowX) &&
                     localOverflowX == OverflowMode.Auto ||
@@ -317,7 +319,6 @@ public partial class ListBox : UiElement
     private ListItem? _pendingPointerItem;
     private Button? _pendingPointerRow;
     private bool _pendingPointerShift, _pendingPointerControl;
-    private bool _isTabStop = true;
     private bool _checkBoxes;
     private PointerCapture? _pointerCapture;
     private object? _collectionBinding;
@@ -436,12 +437,7 @@ public partial class ListBox : UiElement
         bool requestFocus = ordered.Length != 0 && HasListFocus();
         CommitPreparedSelection(ordered, requestFocus, anchorAfterChange: ordered.FirstOrDefault(), setAnchor: true);
     }
-    /// <summary>Gets or sets whether the list participates in keyboard tab navigation.</summary>
-    public bool IsTabStop
-    {
-        get { VerifyOwnerThread(); return _isTabStop; }
-        set { VerifyOwnerThread(); if (_isTabStop == value) return; _isTabStop = value; UpdateTabCandidate(); }
-    }
+    internal override void OnTabStopChanged() => UpdateTabCandidate();
     /// <summary>Gets the local style of the internal scrolling viewport.</summary>
     public LocalStyle ViewportStyle { get { VerifyOwnerThread(); return _viewport.LocalStyle; } }
 
@@ -1351,7 +1347,7 @@ public partial class ListBox : UiElement
         if (!_focusIntentPending) return;
         if (root.CanApplyImmediateInputFocus && !root.IsInputFocusLayoutSettling)
         {
-            if (root.FocusedControl is { } source)
+            if (root.FocusedControl is Control source)
                 ReconcileFocusIntent(root, false, source, root.FocusedAttachmentVersion,
                     root.CaptureMenuInputState());
         }
@@ -2588,13 +2584,13 @@ public partial class ListBox : UiElement
         bool IsRefreshCurrent() => !IsDisposed && !_emptyRow.IsDisposed && !_content.IsDisposed &&
             AttachmentVersion == attachment && _emptyRow.AttachmentVersion == emptyAttachment && _content.AttachmentVersion == contentAttachment &&
             structure == _structureRevision && ReferenceEquals(selection, _selectedItems);
-        _emptyRow.IsTabStop = _isTabStop && _items.Count == 0;
+        _emptyRow.IsTabStop = IsTabStop && _items.Count == 0;
         if (!IsRefreshCurrent()) return;
         Button candidate = TabCandidate;
         foreach (var pair in _rows.ToArray())
         {
             if (!IsRefreshCurrent() || !_rows.TryGetValue(pair.Key, out Button? current) || !ReferenceEquals(current, pair.Value) || pair.Value.IsDisposed) return;
-            pair.Value.IsTabStop = _isTabStop && ReferenceEquals(pair.Value, candidate);
+            pair.Value.IsTabStop = IsTabStop && ReferenceEquals(pair.Value, candidate);
             if (!IsRefreshCurrent() || !_rows.TryGetValue(pair.Key, out current) || !ReferenceEquals(current, pair.Value) || pair.Value.IsDisposed) return;
             bool selected = selectedItems.Contains(pair.Key);
             bool marked = pair.Value.Classes.Contains("listbox-selected", StringComparer.Ordinal);

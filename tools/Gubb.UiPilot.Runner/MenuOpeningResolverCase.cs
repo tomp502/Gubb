@@ -58,6 +58,20 @@ internal static class MenuOpeningResolverCase
         RequireSameWindow(geometry, await window.ReadGeometryAsync(token));
         if (await window.ReadMenuAsync(token) is not null)
             throw new InvalidOperationException("The F10-opened menu remained active after its action.");
+
+        GubbTestMenuSnapshot escapeMenu = await file.OpenMenuAsync(token);
+        RequireHeader(escapeMenu, "The File menu did not reopen for the Escape check.");
+        await file.DismissMenuAsync(token);
+        if (await window.ReadMenuAsync(token) is not null)
+            throw new InvalidOperationException("Escape left the File menu open.");
+        await editor.ExpectFocusedAsync(token);
+        RequireSameWindow(geometry, await window.ReadGeometryAsync(token));
+
+        await window.PressChordAsync(GubbTestChord.ControlA, token);
+        await editor.TypeTextAsync("Restored", token);
+        GubbTestTextState restoredText = await editor.ReadTextStateAsync(token);
+        if (restoredText.Text != "Restored")
+            throw new InvalidOperationException($"Typing after Escape did not replace the focused editor text. Observed '{restoredText.Text ?? "unavailable"}'.");
     }
 
     private static GubbTestMenuRow FindRow(GubbTestMenuSnapshot menu, string caption) =>

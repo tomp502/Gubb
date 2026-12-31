@@ -227,7 +227,7 @@ public class ToolBar : UiElement
 
     internal InteractionAdmission CaptureInteraction(ControlCoordinator root, Button button)
     {
-        Control? sourceFocus = root.FocusedControl;
+        Control? sourceFocus = root.FocusedControl as Control;
         bool initiallyEligible = !IsDisposed && IsEnabled && !button.IsDisposed &&
             ReferenceEquals(button.Parent, this) && root.IsEnabled(button);
 

@@ -130,8 +130,8 @@ internal static class FrameworkStyleDefaults
     internal static readonly StyleDeclaration<double> DropDownTextTrailingReserve = Read("dropdown-text-trailing-reserve", StyleProperties.DropDownTextTrailingReserve);
     internal static readonly StyleDeclaration<double> SliderThumbSize = Read("slider-thumb-size", StyleProperties.SliderThumbSize);
     internal static readonly StyleDeclaration<double> SliderTrackThickness = Read("slider-track-thickness", StyleProperties.SliderTrackThickness);
-    internal static readonly StyleDeclaration<OutlineStyle?> SliderFocusOutline = Read("control-visual-defaults", StyleProperties.Outline);
-    internal static readonly StyleDeclaration<double> SliderFocusOutlineOffset = Read("control-visual-defaults", StyleProperties.OutlineOffset);
+    internal static readonly StyleDeclaration<OutlineStyle?> ControlVisualDefaultsOutline = Read("control-visual-defaults", StyleProperties.Outline);
+    internal static readonly StyleDeclaration<double> ControlVisualDefaultsOutlineOffset = Read("control-visual-defaults", StyleProperties.OutlineOffset);
     internal static readonly StyleDeclaration<double> IconSlotWidth = Read("icon-slot-width", StyleProperties.IconSlotWidth);
     internal static readonly StyleDeclaration<double> IconSlotHeight = Read("icon-slot-height", StyleProperties.IconSlotHeight);
     internal static readonly StyleDeclaration<RgbColor?> ProgressBarFillColor = Read("progress-bar-fill-color", StyleProperties.ProgressFillColor);

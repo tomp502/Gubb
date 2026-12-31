@@ -55,7 +55,7 @@ public partial class ListBox
         if (_items.Count != expected.Items.Count || _rows.Count != expected.Items.Count ||
             _compiledSeedItems is not { } seedItems || _compiledSeedRows is not { } seedRows ||
             seedItems.Length != expected.Items.Count || seedRows.Length != expected.Items.Count ||
-            isTabStop is bool expectedTabStop && _isTabStop != expectedTabStop ||
+            isTabStop is bool expectedTabStop && IsTabStop != expectedTabStop ||
             isEnabled is bool expectedEnabled && IsEnabled != expectedEnabled || !IsCompiledScaffoldIdentityValid()) return false;
         Button candidate = _items.Count == 0 ? _emptyRow : _selectedItem is not null ? _rows.GetValueOrDefault(_selectedItem)! : _rows.GetValueOrDefault(_items[0])!;
         for (int i = 0; i < _items.Count; i++)
@@ -63,7 +63,7 @@ public partial class ListBox
             ListItem item = _items[i];
             if (!ReferenceEquals(item, seedItems[i]) || item.RawText != expected.Items[i] || item.RawIsChecked || !ReferenceEquals(item.RawListBox, this) ||
                 !_rows.TryGetValue(item, out Button? row) || !ReferenceEquals(row, seedRows[i]) ||
-                !IsValidItemRow(row, item.RawText, ReferenceEquals(item, _selectedItem), (_isTabStop) && ReferenceEquals(row, candidate))) return false;
+                !IsValidItemRow(row, item.RawText, ReferenceEquals(item, _selectedItem), IsTabStop && ReferenceEquals(row, candidate))) return false;
         }
         ListItem? expectedSelected = expected.SelectedIndex is int selectedIndex ? _items[selectedIndex] : null;
         if (!ReferenceEquals(_selectedItem, expectedSelected) ||
@@ -72,11 +72,11 @@ public partial class ListBox
             (_emptyRow.Parent is null) != (_items.Count != 0)) return false;
         if (_items.Count == 0)
             return ReferenceEquals(_content.InternalChildren[0], _emptyRow) &&
-                _emptyRow.IsTabStop == _isTabStop && IsPlainButton(_emptyRow, "Empty list");
+                _emptyRow.IsTabStop == IsTabStop && IsPlainButton(_emptyRow, "Empty list");
         if (_emptyRow.IsTabStop) return false;
         for (int i = 0; i < _items.Count; i++)
             if (!_rows.TryGetValue(_items[i], out Button? row) || !ReferenceEquals(_content.InternalChildren[i], row)) return false;
-        if (candidate.IsTabStop != _isTabStop || !ReferenceEquals(candidate, TabCandidate)) return false;
+        if (candidate.IsTabStop != IsTabStop || !ReferenceEquals(candidate, TabCandidate)) return false;
         return true;
     }
 

@@ -83,7 +83,7 @@ public partial class TreeView
         if (_viewport.IsDisposed || _content.IsDisposed || _emptyCaption.IsDisposed ||
             _compiledEmptyCaptionText is not { IsDisposed: false }) return false;
         if (!HasValidInternalScaffoldIdentity()) return false;
-        return IsEnabled && _isTabStop && _viewport.IsEnabled && _content.IsEnabled &&
+        return IsEnabled && IsTabStop && _viewport.IsEnabled && _content.IsEnabled &&
             _emptyCaption.IsEnabled && _emptyCaption.IsTabStop &&
             InternalChildren.Count == 1 && ReferenceEquals(InternalChildren[0], _viewport) &&
             !_viewport.IsDisposed && ReferenceEquals(_viewport.Parent, this) &&
@@ -103,7 +103,7 @@ public partial class TreeView
         try
         {
             IsEnabled = _stagedCompiledIsEnabled ?? true;
-            _isTabStop = _stagedCompiledIsTabStop ?? true;
+            IsTabStop = _stagedCompiledIsTabStop ?? true;
             var selectedAncestors = new HashSet<string>(StringComparer.Ordinal);
             if (_stagedCompiledModel.SelectedKey is { } selectedPathKey)
                 foreach (TreeViewCompiledModel.Node root in _stagedCompiledModel.Nodes) MarkSelectedPath(root, selectedPathKey, selectedAncestors);
@@ -171,7 +171,7 @@ public partial class TreeView
         Button expectedCandidate = tabCandidate is null ? _emptyCaption : _visuals[tabCandidate].Caption;
         bool expectedOwnerEnabled = isEnabled ?? true;
         bool expectedOwnerTabStop = isTabStop ?? true;
-        return IsEnabled == expectedOwnerEnabled && _isTabStop == expectedOwnerTabStop &&
+        return IsEnabled == expectedOwnerEnabled && IsTabStop == expectedOwnerTabStop &&
             _viewport.IsEnabled && _content.IsEnabled && _emptyCaption.IsEnabled &&
             _emptyCaption.IsTabStop == (expectedOwnerTabStop && _nodes.Count == 0) &&
             ReferenceEquals(_selectedNode, selected) && ReferenceEquals(TabCandidate, expectedCandidate) &&
@@ -267,7 +267,7 @@ public partial class TreeView
             !HasClass(visual.Disclosure, "tree-disclosure") || !HasClass(visual.Caption, "tree-caption") ||
             !HasClass(visual.Group, "tree-group") || !visual.Row.IsEnabled || !visual.Buttons.IsEnabled ||
             !visual.Group.IsEnabled || !visual.Caption.IsEnabled || !visual.Disclosure.IsEnabled ||
-            visual.Caption.IsTabStop != (_isTabStop && isTabCandidate && !editing) || visual.Disclosure.IsTabStop ||
+            visual.Caption.IsTabStop != (IsTabStop && isTabCandidate && !editing) || visual.Disclosure.IsTabStop ||
             visual.Caption.SuppressLabelEditText != editing || !IsCurrentRowChildren(visual) ||
             visual.Buttons.InternalChildren.Count != 2 || !ReferenceEquals(visual.Buttons.InternalChildren[0], visual.Disclosure) ||
             !ReferenceEquals(visual.Buttons.InternalChildren[1], visual.Caption) ||

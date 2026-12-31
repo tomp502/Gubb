@@ -24,7 +24,8 @@ public class Label : Control
         return false;
     }
 
-    internal override bool IsPrimaryActionHitTarget => Target is not null;
+    internal override bool IsPrimaryActionHitTarget => Target is not null || IsClickable;
+    internal override UiElement? ResolvePressTarget() => Target is null && IsClickable ? this : null;
 
     private object _fontFamilyRequestIdentity = new();
     private UiElement? _target;

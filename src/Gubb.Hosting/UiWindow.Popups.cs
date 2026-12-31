@@ -302,10 +302,10 @@ public sealed partial class UiWindow
         !IsPromptInputBlocked || CanContinueSuggestionsEditorInput;
 
     internal void CompletePendingPopupRequest(ControlCoordinator coordinator,
-        Control? focusedAtInputStart, long focusRevision)
+        UiElement? focusedAtInputStart, long focusRevision)
     {
-        if (!ReferenceEquals(_coordinator, coordinator) ||
-            !coordinator.CompletePendingPopupRequest(focusedAtInputStart, focusRevision)) return;
+        if (!ReferenceEquals(_coordinator, coordinator) || focusedAtInputStart is not Control focused ||
+            !coordinator.CompletePendingPopupRequest(focused, focusRevision)) return;
         if (_popupSession is { } popup && popup.CanContinueContentInput(CreatePopupOperationContext(popup)))
             RetirePopupSession(popup, restoreFocus: false, _nativePointerCaptureGeneration);
         CompletePopupActivation();

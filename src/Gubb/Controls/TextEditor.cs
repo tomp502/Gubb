@@ -676,7 +676,7 @@ public class TextEditor : Control
         ControlCoordinator.PointerOwnerGeometry ownerGeometry, ControlCoordinator root,
         bool hasHostViewport, LogicalBounds hostViewport, bool consumeOnly)
     {
-        Control? focused = root.FocusedControl;
+        Control? focused = root.FocusedControl as Control;
         return new(consumeOnly ? default : geometry.Orientation, geometry, ownerGeometry,
             root.CaptureDisableRevisionStampForOwner(this), focused, focused?.AttachmentVersion ?? 0,
             AttachmentVersion, root.KeyboardFocusRevision, root.InputRevision,
@@ -1628,7 +1628,8 @@ public class TextEditor : Control
         return candidate;
     }
     internal override bool CompletePointerInteractionRelease(long identity, double x, double y,
-        LogicalBounds? currentWordBounds, Func<bool> completionCurrent)
+        LogicalBounds? currentWordBounds, bool primaryReleaseHit, Func<bool> completionCurrent,
+        Func<bool>? releaseContentCaptureBeforeClick = null)
     {
         PointerGesture? pending = _pendingPointerRelease?.Identity == identity ? _pendingPointerRelease : null;
         if (!CompletePointerGesture(identity, completionCurrent))
@@ -1642,6 +1643,7 @@ public class TextEditor : Control
             currentWordBounds, completionCurrent,
             pending?.ReleasePreviousAnchor ?? _anchor, pending?.ReleasePreviousCaret ?? _caret);
         PublishSelectionChanged(wordSelectionChange ?? selectionChange);
+        releaseContentCaptureBeforeClick?.Invoke();
         return true;
     }
     internal override bool RefreshAfterPointerInteractionRelease => true;

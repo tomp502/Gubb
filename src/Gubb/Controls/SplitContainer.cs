@@ -260,7 +260,7 @@ public class SplitContainer : UiElement
     internal override bool OwnsPointerOperationLifecycleToken(object token) =>
         token is PointerOperationReceipt receipt && ReferenceEquals(receipt.Owner, this) && receipt.Identity > 0;
 
-    internal override bool CancelPointerOperationOnFocusDeparture(object token, Control? nextFocus) =>
+    internal override bool CancelPointerOperationOnFocusDeparture(object token, UiElement? nextFocus) =>
         token is PointerOperationReceipt receipt &&
         (_pointerOperation is { } operation && ReferenceEquals(operation.Receipt, receipt) ||
          _pendingPointerRelease is { } pending && pending.Identity == receipt.Identity) &&

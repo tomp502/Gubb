@@ -2502,15 +2502,17 @@ public sealed partial class UiWindow : IDisposable
         coordinator.TryRequestFocus(target, () => IsFocusRequestHostEligible(coordinator));
     }
 
-    /// <summary>Requests keyboard focus for an eligible control in this window's current content.</summary>
-    /// <returns><see langword="true"/> when the control receives focus; otherwise <see langword="false"/>.</returns>
+    /// <summary>Requests keyboard focus for an eligible control or its existing composite focus part in this window.</summary>
+    /// <returns><see langword="true"/> when the control or its chosen focus part receives focus; otherwise <see langword="false"/>.</returns>
+    /// <remarks>A fresh request from an eligible registered menu trigger follows its primary. Exact focus restoration does not redirect.</remarks>
     public bool TryFocus(Control target)
     {
         ArgumentNullException.ThrowIfNull(target);
         return TryFocus((UiElement)target);
     }
-    /// <summary>Requests keyboard focus for an eligible element or its existing composite focus part.</summary>
-    /// <returns><see langword="true"/> when an eligible control receives focus; otherwise <see langword="false"/>.</returns>
+    /// <summary>Requests keyboard focus for an eligible element or its existing composite focus part in this window.</summary>
+    /// <returns><see langword="true"/> when the element or its chosen focus part receives focus; otherwise <see langword="false"/>.</returns>
+    /// <remarks>A fresh request from an eligible registered menu trigger follows its primary. Exact focus restoration does not redirect.</remarks>
     public bool TryFocus(UiElement target)
     {
         ArgumentNullException.ThrowIfNull(target);
@@ -2519,9 +2521,7 @@ public sealed partial class UiWindow : IDisposable
         using var operation = EnterOperation();
         ControlCoordinator? coordinator = _coordinator;
         bool focused = coordinator is not null && IsFocusRequestHostEligible(coordinator) &&
-            (target is Control control
-                ? coordinator.TryRequestFocus(control, () => IsFocusRequestHostEligible(coordinator))
-                : coordinator.TryRequestFocus(target, () => IsFocusRequestHostEligible(coordinator)));
+            coordinator.TryRequestFocus(target, () => IsFocusRequestHostEligible(coordinator));
         if (focused)
         {
             _pendingAuthoredAutofocus = null;
@@ -3559,7 +3559,7 @@ public sealed partial class UiWindow : IDisposable
         try
         {
             ControlCoordinator coordinator = _coordinator;
-            Control? focusedAtInputStart = coordinator.FocusedControl;
+            UiElement? focusedAtInputStart = coordinator.FocusedControl;
             long focusRevisionAtInputStart = coordinator.KeyboardFocusRevision;
             action(coordinator);
             CancelMiddleClickGestureIfBlocked();

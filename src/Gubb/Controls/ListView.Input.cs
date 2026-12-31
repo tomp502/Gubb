@@ -15,7 +15,7 @@ internal sealed record ListViewCheckAdmission(ListView View, ListViewItem Item, 
     bool IsChecked, ListViewCheckGeometry Geometry, bool ToggleIntent,
     long ViewAttachment, long ViewLifecycle, long ViewEligibility, long RowAttachment, long RowEligibility,
     long InputRevision, long FocusRevision, long InteractionGeneration, bool HasHostViewport, LogicalBounds HostViewport,
-    bool UsesBlockLayout, LogicalBounds LayoutViewport,
+    bool UsesBlockLayout,
     IReadOnlyList<ListViewCheckViewport> Viewports);
 
 internal sealed record ListViewRowGestureAdmission(ListView View, ListViewItem Item, ListViewRow Row, long Revision,
@@ -35,7 +35,7 @@ internal sealed record ListViewInputPressAdmission(ListView View, ListViewRow Ro
     bool Shift, bool Control, bool Alt, bool Super, ListView.KeyboardState? ControlSpaceState,
     ListViewCheckAdmission? CheckAdmission, ListViewRowGestureAdmission GestureAdmission,
     ListViewFocusEligibilitySnapshot FocusEligibility, bool HasHostViewport, LogicalBounds HostViewport,
-    bool UsesBlockLayout, LogicalBounds LayoutViewport);
+    bool UsesBlockLayout);
 
 internal readonly record struct TypeAheadAncestorStamp(UiElement Element, UiNode? Parent, long AttachmentVersion,
     long DisableRevision, long DragEligibilityRevision);
@@ -46,7 +46,7 @@ internal readonly record struct ListViewFocusEligibilitySnapshot(ListView View, 
 internal sealed record ListViewResizeAdmission(ListView View, ListViewRow Header, ListViewColumnWidths Widths,
     TypeAheadAncestorStamp[] Ancestry, ListViewResizeGeometry Geometry, long ViewRevision, long ViewAttachment, long ViewLifecycle,
     long ViewEligibility, long HeaderAttachment, long HeaderEligibility, long InputRevision, long InteractionGeneration,
-    long FocusRevision, bool KeyboardFocused, Control? FocusedControl, long FocusedAttachment,
+    long FocusRevision, bool KeyboardFocused, UiElement? FocusedControl, long FocusedAttachment,
     bool HasHostViewport, LogicalBounds HostViewport);
 
 internal sealed record ListViewHeaderClickCapture(ListViewResizeAdmission Admission, int Column, long ViewRevision,
@@ -59,7 +59,7 @@ internal sealed record ListViewResizeCapture(ListView View, ListViewRow Header, 
     ListViewColumnWidths StartWidths, double StartColumnWidth, ListViewColumnWidths ExpectedWidths, ListViewColumnResizeOperation Operation,
     TypeAheadAncestorStamp[] Ancestry, long ViewAttachment, long ViewLifecycle, long ViewEligibility,
     long HeaderAttachment, long HeaderEligibility, ListViewResizeGeometry Geometry, long FocusRevision, bool KeyboardFocused,
-    Control? FocusedControl, long FocusedAttachment, long InteractionGeneration, long InputRevision,
+    UiElement? FocusedControl, long FocusedAttachment, long InteractionGeneration, long InputRevision,
     ControlCoordinator.PhysicalPointerCaptureState PhysicalCapture);
 
 public partial class ListView
@@ -413,7 +413,7 @@ public partial class ListView
             double actualY = expectedOffsetY - viewport.OffsetY;
             if (actualY == 0) continue;
             if (!root.TryApplyInputScrollStep(this, admission.Row, viewport.Element, deltaY, expectedOffsetY,
-                admission.HasHostViewport, admission.HostViewport, admission.UsesBlockLayout, admission.LayoutViewport,
+                admission.HasHostViewport, admission.HostViewport, admission.UsesBlockLayout,
                 inputRevision, focusRevision, interactionGeneration, disableStamp, out actualY) ||
                 !IsCurrentCheckAuthority(root, admission, requireInputState: false) ||
                 !TryRefreshCheckAdmission(root, admission, out ListViewCheckAdmission refreshed) ||
@@ -967,7 +967,7 @@ public partial class ListView
 
     internal ListViewResizeAdmission CaptureResizeAdmission(ListViewRow header, TypeAheadAncestorStamp[] ancestry,
         ListViewResizeGeometry geometry, long inputRevision, long interactionGeneration, long focusRevision,
-        bool keyboardFocused, Control? focusedControl, bool hasHostViewport, LogicalBounds hostViewport)
+        bool keyboardFocused, UiElement? focusedControl, bool hasHostViewport, LogicalBounds hostViewport)
     {
         VerifyOwnerThread();
         return new(this, header, _columnWidths, ancestry, geometry, _revision, AttachmentVersion, _lifecycleGeneration,
@@ -1158,8 +1158,7 @@ public partial class ListView
             check = capturedCheck;
         return new ListViewInputPressAdmission(this, row, pointer, x, y, shift && !alt && !super,
             control && !alt && !super, alt, super, controlSpace, check, gesture, focus,
-            root.HasInputHostViewport, root.InputHostViewport, root.UsesBlockLayout,
-            root.InputLayoutViewportForOwner);
+            root.HasInputHostViewport, root.InputHostViewport, root.UsesBlockLayout);
     }
 
     internal bool IsCurrentRowInputPressAdmission(object? admission, ControlCoordinator root, bool afterFocus)
@@ -1173,7 +1172,7 @@ public partial class ListView
         else if (!IsCurrentRowGesture(captured.GestureAdmission)) return false;
         return captured.Pointer
             ? root.IsCurrentInputControlRoute(this, captured.Row, captured.HasHostViewport, captured.HostViewport,
-                captured.UsesBlockLayout, captured.LayoutViewport)
+                captured.UsesBlockLayout)
             : root.IsCurrentKeyboardTargetForOwner(captured.Row, captured.Row.AttachmentVersion);
     }
 
@@ -1533,7 +1532,7 @@ public partial class ListView
         if (!IsCurrentRowInputCapture(capture)) return false;
         if (capture.CheckAdmission is { ToggleIntent: true } check)
             return root.IsCurrentInputControlRoute(this, capture.Row, check.HasHostViewport, check.HostViewport,
-                check.UsesBlockLayout, check.LayoutViewport);
+                check.UsesBlockLayout);
         return root.IsInputFocusTargetEligible(this, capture.Row);
     }
 
@@ -1564,7 +1563,7 @@ public partial class ListView
         if (!root.EnsureCurrentForInput()) return;
         if (!root.IsCurrentReleasedInputAction(inputRevision, focusRevision, interactionGeneration, disableStamp)) return;
         if (!root.IsCurrentInputControlRoute(this, capture.Row, checkAdmission.HasHostViewport,
-            checkAdmission.HostViewport, checkAdmission.UsesBlockLayout, checkAdmission.LayoutViewport)) return;
+            checkAdmission.HostViewport, checkAdmission.UsesBlockLayout)) return;
         if (root.IsInputFocusLayoutSettling || !IsCurrentCheckSelection(checkAdmission, capture.GestureAdmission)) return;
 
         if (!TryCaptureCurrentCheckLayout(root, capture.Row, out ListViewCheckGeometry geometry,
@@ -1588,7 +1587,7 @@ public partial class ListView
 
     internal bool TryCaptureCheckAdmission(ListViewRow row, ListViewItem item, ListViewCheckGeometry geometry,
         IReadOnlyList<ListViewCheckViewport> viewports, bool pointer, double x, double y, long inputRevision, long focusRevision,
-        long interactionGeneration, bool hasHostViewport, LogicalBounds hostViewport, bool usesBlockLayout, LogicalBounds layoutViewport,
+        long interactionGeneration, bool hasHostViewport, LogicalBounds hostViewport, bool usesBlockLayout,
         out ListViewCheckAdmission admission)
     {
         VerifyOwnerThread();
@@ -1598,7 +1597,7 @@ public partial class ListView
         bool toggleIntent = !pointer || IsCheckMarkerHit(geometry, x, y);
         admission = new(this, item, row, item.RawIsChecked, geometry, toggleIntent,
             AttachmentVersion, _lifecycleGeneration, _eligibilityGeneration, row.AttachmentVersion, row.EligibilityGeneration,
-            inputRevision, focusRevision, interactionGeneration, hasHostViewport, hostViewport, usesBlockLayout, layoutViewport,
+            inputRevision, focusRevision, interactionGeneration, hasHostViewport, hostViewport, usesBlockLayout,
             viewports);
         return true;
     }
@@ -1613,8 +1612,7 @@ public partial class ListView
             out IReadOnlyList<ListViewCheckViewport> viewports)) return false;
         return TryCaptureCheckAdmission(row, item, geometry, viewports, pointer, x, y,
             root.InputRevision, root.KeyboardFocusRevision, root.InteractionGeneration,
-            root.HasInputHostViewport, root.InputHostViewport, root.UsesBlockLayout,
-            root.InputLayoutViewportForOwner, out admission);
+            root.HasInputHostViewport, root.InputHostViewport, root.UsesBlockLayout, out admission);
     }
 
     private bool TryCaptureCheckViewports(ControlCoordinator root, ListViewRow row,
@@ -1674,7 +1672,7 @@ public partial class ListView
     internal bool IsCurrentCheckAdmission(ControlCoordinator root, ListViewCheckAdmission admission,
         bool requireInputState) => ReferenceEquals(admission.View, this) && IsCurrentCheckAdmission(admission) &&
         root.IsCurrentInputControlRoute(this, admission.Row, admission.HasHostViewport, admission.HostViewport,
-            admission.UsesBlockLayout, admission.LayoutViewport) &&
+            admission.UsesBlockLayout) &&
         TryCaptureCurrentCheckLayout(root, admission.Row, out ListViewCheckGeometry geometry,
             out IReadOnlyList<ListViewCheckViewport> viewports) && geometry == admission.Geometry &&
         CheckViewportsEqual(admission.Viewports, viewports) && (!requireInputState ||
@@ -1683,7 +1681,7 @@ public partial class ListView
     internal bool IsCurrentCheckAuthority(ControlCoordinator root, ListViewCheckAdmission admission,
         bool requireInputState) => ReferenceEquals(admission.View, this) && IsCurrentCheckAdmission(admission) &&
         root.IsCurrentInputControlRoute(this, admission.Row, admission.HasHostViewport, admission.HostViewport,
-            admission.UsesBlockLayout, admission.LayoutViewport) && (!requireInputState ||
+            admission.UsesBlockLayout) && (!requireInputState ||
             root.IsCurrentInputState(admission.InputRevision, admission.FocusRevision, admission.InteractionGeneration));
 
     private static bool CheckViewportsEqual(IReadOnlyList<ListViewCheckViewport> expected,
@@ -1735,8 +1733,7 @@ public partial class ListView
     {
         LogicalBounds rowBorder = TranslateBounds(admission.Geometry.RowBorderBounds, -deltaY);
         LogicalBounds rowContent = TranslateBounds(admission.Geometry.RowContentBounds, -deltaY);
-        LogicalBounds clip = admission.LayoutViewport;
-        if (admission.HasHostViewport) clip = IntersectBounds(clip, admission.HostViewport);
+        LogicalBounds clip = admission.HostViewport;
         for (int i = 0; i < admission.Viewports.Count; i++)
             clip = IntersectBounds(clip, PredictedDescendantBounds(admission, admission.Viewports[i].ContentBounds, i, scrolledIndex, deltaY));
         clip = IntersectBounds(clip, rowBorder);
@@ -1768,8 +1765,7 @@ public partial class ListView
     private static LogicalBounds ExpectedViewportClip(ListViewCheckAdmission admission, int viewportIndex,
         int scrolledIndex, double deltaY)
     {
-        LogicalBounds clip = admission.LayoutViewport;
-        if (admission.HasHostViewport) clip = IntersectBounds(clip, admission.HostViewport);
+        LogicalBounds clip = admission.HostViewport;
         for (int i = viewportIndex + 1; i < admission.Viewports.Count; i++)
             clip = IntersectBounds(clip, PredictedDescendantBounds(admission, admission.Viewports[i].ContentBounds, i, scrolledIndex, deltaY));
         return IntersectBounds(clip, PredictedDescendantBounds(admission,

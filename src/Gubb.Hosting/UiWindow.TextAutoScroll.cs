@@ -2,6 +2,7 @@ using System.Diagnostics;
 using Gubb.Controls;
 using Gubb.Drawing;
 using Gubb.Layout;
+using Gubb.Ui;
 
 namespace Gubb.Hosting;
 
@@ -225,7 +226,7 @@ public sealed partial class UiWindow
     private sealed class MiddleClickTextAutoScrollSession(
         Control target, long attachmentVersion, LogicalBounds contentBounds, LogicalBounds visibleViewport,
         LogicalBounds rootContentBounds, double scale, TextAutoScrollReceipt receipt,
-        Control? keyboardTarget, long keyboardAttachmentVersion, long keyboardFocusRevision,
+        UiElement? keyboardTarget, long keyboardAttachmentVersion, long keyboardFocusRevision,
         double anchorX, double anchorY,
         double pointerX, double pointerY, long lastTick)
     {
@@ -236,7 +237,7 @@ public sealed partial class UiWindow
         internal LogicalBounds RootContentBounds { get; } = rootContentBounds;
         internal double Scale { get; } = scale;
         internal TextAutoScrollReceipt Receipt { get; } = receipt;
-        internal Control? KeyboardTarget { get; } = keyboardTarget;
+        internal UiElement? KeyboardTarget { get; } = keyboardTarget;
         internal long KeyboardAttachmentVersion { get; } = keyboardAttachmentVersion;
         internal long KeyboardFocusRevision { get; } = keyboardFocusRevision;
         internal double AnchorX { get; } = anchorX;

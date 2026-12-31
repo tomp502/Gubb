@@ -2213,7 +2213,7 @@ internal sealed class Win32NativeWindow : IUiNativeWindow, IUiNativeClipboard, I
                         wParam == 0x71 ? EditorKey.F2 : null;
                     bool focusedKeyHandled = false;
                     bool priorityCommandHandled = false;
-                    (EditorKey Key, Control? Focus, long Attachment, long FocusRevision)? focusedKeyOffer = null;
+                    (EditorKey Key, UiElement? Focus, long Attachment, long FocusRevision)? focusedKeyOffer = null;
                     bool DeclinedFocusOfferIsCurrent()
                     {
                         if (focusedKeyOffer is not { } offer || ordinary?.Coordinator is not { } current ||
@@ -2225,7 +2225,7 @@ internal sealed class Win32NativeWindow : IUiNativeWindow, IUiNativeClipboard, I
                     {
                         _window.HandleInput(c =>
                         {
-                            Control? focused = c.FocusedControl;
+                            UiElement? focused = c.FocusedControl;
                             focusedKeyOffer = (ownerKey, focused, focused?.AttachmentVersion ?? 0,
                                 c.KeyboardFocusRevision);
                             focusedKeyHandled = c.HandleFocusedKey(ownerKey, repeat, shift, control, alt, super,
@@ -3147,7 +3147,7 @@ internal sealed class Win32NativeWindow : IUiNativeWindow, IUiNativeClipboard, I
 
             var focus = coordinator.CaptureKeyboardFocus(
                 includeTextEditorDisableStamp: editorFocus && char.IsHighSurrogate(typed));
-            Control? target = focus.Control;
+            Control? target = focus.Control as Control;
             if (!IsCurrent() || target is null || !target.TryGetTextInputRevision(out long targetRevision) ||
                 focus.DisableStamp is { IsCurrent: false })
             {
@@ -3210,7 +3210,7 @@ internal sealed class Win32NativeWindow : IUiNativeWindow, IUiNativeClipboard, I
     }
 
     private void HandleKey(nuint key,
-        (EditorKey Key, Control? Focus, long Attachment, long FocusRevision)? focusedKeyOffer,
+        (EditorKey Key, UiElement? Focus, long Attachment, long FocusRevision)? focusedKeyOffer,
         bool repeat, bool shift, bool ctrl, bool alt, bool super)
     {
         if (key == NativeMethods.VkSpace && _window.DirectFrameInput is { } direct)
@@ -3231,10 +3231,10 @@ internal sealed class Win32NativeWindow : IUiNativeWindow, IUiNativeClipboard, I
             key == NativeMethods.VkHome ? EditorKey.Home : key == NativeMethods.VkEnd ? EditorKey.End :
             key == NativeMethods.VkReturn ? EditorKey.Enter : key == NativeMethods.VkEscape ? EditorKey.Escape :
             key == 0x71 ? EditorKey.F2 : null;
-        (EditorKey Key, Control? Focus, long Attachment, long FocusRevision)? focusOffer = null;
+        (EditorKey Key, UiElement? Focus, long Attachment, long FocusRevision)? focusOffer = null;
         if (ownerKey is EditorKey ownerAction)
         {
-            Control? focused = coordinator.FocusedControl;
+            UiElement? focused = coordinator.FocusedControl;
             long attachment = focused?.AttachmentVersion ?? 0;
             long focusRevision = coordinator.KeyboardFocusRevision;
             focusOffer = (ownerAction, focused, attachment, focusRevision);
@@ -3260,7 +3260,7 @@ internal sealed class Win32NativeWindow : IUiNativeWindow, IUiNativeClipboard, I
     }
 
     private bool RouteCoordinatorKey(ControlCoordinator coordinator, nuint key,
-        (EditorKey Key, Control? Focus, long Attachment, long FocusRevision)? focusedKeyOffer,
+        (EditorKey Key, UiElement? Focus, long Attachment, long FocusRevision)? focusedKeyOffer,
         bool repeat, bool shift, bool ctrl, bool alt, bool super,
         bool allowWindowActions, Func<bool>? stillAdmissible)
     {

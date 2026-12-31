@@ -662,7 +662,11 @@ public abstract class CustomControl : Control
 
     /// <summary>Initialises a custom drawn leaf control that may optionally handle captured pointer drags.</summary>
     /// <param name="handlesPointerDrag">Set to <see langword="true"/> when this control handles captured pointer drags.</param>
-    protected CustomControl(bool handlesPointerDrag) => _handlesPointerDrag = handlesPointerDrag;
+    protected CustomControl(bool handlesPointerDrag)
+    {
+        IsClickable = true;
+        _handlesPointerDrag = handlesPointerDrag;
+    }
 
     internal bool AcceptsKeyboardActivation(bool shift, bool control, bool alt) => !shift && !control && !alt;
     internal bool SuppressKeyboardActivationRepeat(bool repeat) => repeat;
@@ -672,7 +676,7 @@ public abstract class CustomControl : Control
     {
         if (!ReferenceEquals(focusedPart, this) || key != EditorKey.Enter) return false;
         root.VerifyOwnerThread();
-        if (!root.IsFocusedWithoutInputOwner(this) ||
+        if (!IsClickable || !root.IsFocusedWithoutInputOwner(this) ||
             !root.IsCurrentKeyboardTargetForOwner(this, AttachmentVersion) ||
             !AcceptsKeyboardActivation(shift, control || super, alt)) return false;
         if (SuppressKeyboardActivationRepeat(repeat)) return true;
@@ -682,6 +686,7 @@ public abstract class CustomControl : Control
         if (!root.IsFocusedKeyStampCurrentForOwner(stamp)) return true;
 
         DispatchActivated();
+        OnClick(EventArgs.Empty);
         return true;
     }
 
@@ -697,7 +702,7 @@ public abstract class CustomControl : Control
     public bool IsPressed => IsInputPressPressed;
     internal override bool IsPressedForContentDrawing => IsPressed;
 
-    internal override UiElement? ResolvePressTarget() => this;
+    internal override UiElement? ResolvePressTarget() => IsClickable ? this : null;
     internal override UiElement? ResolveInputFocusTarget() => this;
     internal override bool ContinuePointerPressAfterFocus(bool focusRequestSucceeded) => focusRequestSucceeded;
     internal override bool CanContinueInputPress(Control? proposedFocusTarget) => ReferenceEquals(proposedFocusTarget, this);
@@ -705,20 +710,13 @@ public abstract class CustomControl : Control
         HasInputPressIdentity(identity) && expected == current;
     internal override bool CanActivateInputPress(long identity, bool hasKeyboardFocus) =>
         HasInputPressIdentity(identity) && hasKeyboardFocus;
-    internal override bool ActivateInputPress(long identity)
-    {
-        DispatchActivated();
-        return true;
-    }
-
-    internal override bool ActivateInputPress(long identity, CustomControlPointerPosition? pointerPosition)
+    internal override void ActivateInputPress(long identity, CustomControlPointerPosition? pointerPosition)
     {
         if (pointerPosition is { } position)
-        {
             OnPointerActivated(position);
-            return true;
-        }
-        return ActivateInputPress(identity);
+        else
+            DispatchActivated();
+        OnClick(EventArgs.Empty);
     }
 
     /// <summary>Handles an accepted pointer release over this control.</summary>

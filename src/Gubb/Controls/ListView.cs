@@ -244,7 +244,6 @@ public partial class ListView : UiElement
     private ListViewItem? _logicalFocusedItem;
     private ListViewRow? _logicalFocusedControl;
     private ListViewSelectionMode _selectionMode;
-    private bool _isTabStop = true;
     private bool _checkBoxes;
     private long _revision;
     private long _lifecycleGeneration;
@@ -452,8 +451,11 @@ public partial class ListView : UiElement
         CommitPreparedSelection(ordered, focusGuard, requestFocus, requestFocus ? first : null,
             anchorAfterChange: first, setAnchor: true, preserveAnchorWhenEqual: true);
     }
-    /// <summary>Gets or sets whether the list participates in keyboard tab navigation.</summary>
-    public bool IsTabStop { get { VerifyOwnerThread(); return _isTabStop; } set { VerifyOwnerThread(); if (_isTabStop != value) { _isTabStop = value; ++_tabCandidateRevision; UpdateTabCandidate(); } } }
+    internal override void OnTabStopChanged()
+    {
+        ++_tabCandidateRevision;
+        UpdateTabCandidate();
+    }
     /// <summary>Gets or sets whether rows display check boxes.</summary>
     public bool CheckBoxes
     {
@@ -1440,7 +1442,7 @@ public partial class ListView : UiElement
         long tabRevision = _tabCandidateRevision, selectionSerial = _selectionCommitSerial, attachment = AttachmentVersion, lifecycle = _lifecycleGeneration, revision = _revision;
         if (!_emptyRow.IsDisposed && IsCurrentPrivateRow(_emptyRow))
         {
-            bool isTabStop = _isTabStop && _items.Count == 0;
+            bool isTabStop = IsTabStop && _items.Count == 0;
             _emptyRow.IsTabStop = isTabStop;
         }
         if (!IsCurrentTabPass(tabRevision, selectionSerial, attachment, lifecycle, revision)) return;
@@ -1451,7 +1453,7 @@ public partial class ListView : UiElement
             if (IsDisposed || !_rows.TryGetValue(pair.Key, out ListViewRow? current) || !ReferenceEquals(current, pair.Value) ||
                 pair.Value.IsDisposed || !IsCurrentPrivateRow(pair.Value)) continue;
             candidate ??= TabCandidate;
-            bool isTabStop = _isTabStop && ReferenceEquals(pair.Value, candidate);
+            bool isTabStop = IsTabStop && ReferenceEquals(pair.Value, candidate);
             bool willNotify = pair.Value.IsTabStop != isTabStop;
             pair.Value.IsTabStop = isTabStop;
             if (!IsCurrentTabPass(tabRevision, selectionSerial, attachment, lifecycle, revision)) return;

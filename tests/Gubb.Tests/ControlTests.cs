@@ -434,6 +434,169 @@ public sealed class ControlTests
     }
 
     [Test]
+    public void External_clickable_card_owns_passive_content_but_not_edit_or_clipped_children()
+    {
+        var root = new UiRoot();
+        var card = new DerivedClickableCard();
+        Place(card, 10, 10, 180, 56);
+        card.LocalStyle.Set(LayoutProperties.OverflowX, OverflowMode.Clip);
+        card.LocalStyle.Set(LayoutProperties.OverflowY, OverflowMode.Clip);
+
+        var photo = new Image();
+        var name = new Label { Text = "Ada" };
+        var clippedName = new Label { Text = "outside" };
+        var edit = new Button("Edit");
+        var disabledEdit = new Button("Disabled") { IsEnabled = false };
+        Place(photo, 8, 8, 30, 30);
+        Place(name, 48, 8, 70, 30);
+        Place(edit, 120, 8, 40, 30);
+        Place(disabledEdit, 164, 8, 20, 30);
+        Place(clippedName, 168, 8, 40, 30);
+        card.AddChild(photo);
+        card.AddChild(name);
+        card.AddChild(edit);
+        card.AddChild(disabledEdit);
+        card.AddChild(clippedName);
+        root.AddChild(card);
+
+        using var coordinator = new ControlCoordinator(root, static () => { });
+        coordinator.Update(new LogicalBounds(0, 0, 220, 100));
+        int openEvents = 0;
+        int editEvents = 0;
+        int disabledEditEvents = 0;
+        EventHandler open = (_, _) => openEvents++;
+        edit.Click += (_, _) => editEvents++;
+        disabledEdit.Click += (_, _) => disabledEditEvents++;
+        card.Click += open;
+        Assert.That(coordinator.PointerPressed(33, 33), Is.True, "The Image is the physical down target.");
+        coordinator.PointerReleased(93, 33);
+        Assert.That((openEvents, card.OnClickCount), Is.EqualTo((1, 1)),
+            "Releasing over the passive name completes the card action begun on its photo.");
+
+        Assert.That(coordinator.PointerPressed(33, 33), Is.True);
+        coordinator.PointerReleased(140, 33);
+        Assert.That((openEvents, card.OnClickCount, editEvents), Is.EqualTo((1, 1, 0)),
+            "Moving from the photo to the independent Edit cancels both actions.");
+
+        Assert.That(coordinator.PointerPressed(140, 33), Is.True);
+        coordinator.PointerReleased(140, 33);
+        Assert.That((openEvents, card.OnClickCount, editEvents), Is.EqualTo((1, 1, 1)),
+            "Edit invokes its own enabled action without opening the card.");
+
+        coordinator.PointerPressed(174, 33);
+        coordinator.PointerReleased(174, 33);
+        coordinator.PointerPressed(195, 33);
+        coordinator.PointerReleased(195, 33);
+        Assert.That((openEvents, card.OnClickCount, editEvents, disabledEditEvents), Is.EqualTo((1, 1, 1, 0)),
+            "A disabled Edit and the clipped part of a passive name cannot invoke the card.");
+
+        Assert.That(coordinator.PointerPressed(33, 33), Is.True);
+        card.Click -= open;
+        card.Click += open;
+        coordinator.PointerReleased(33, 33);
+        Assert.That((openEvents, card.OnClickCount), Is.EqualTo((1, 1)),
+            "Removing the final subscription retires the held action even when a new listener arrives before release.");
+
+        Assert.That(coordinator.PointerPressed(93, 33), Is.True);
+        coordinator.PointerReleased(93, 33);
+        Assert.That((openEvents, card.OnClickCount), Is.EqualTo((2, 2)),
+            "A fresh subscription and click work after the cancelled press.");
+    }
+
+    [Test]
+    public void Associated_label_inside_clickable_card_invokes_only_its_control()
+    {
+        var root = new UiRoot();
+        var card = new DerivedClickableCard(isClickable: true);
+        Place(card, 0, 0, 150, 40);
+        var label = new Label { Text = "Enabled", IsTabStop = true };
+        var checkBox = new CheckBox { IsTabStop = true };
+        label.Target = checkBox;
+        Place(label, 8, 4, 70, 28);
+        Place(checkBox, 92, 4, 24, 24);
+        card.AddChild(label);
+        card.AddChild(checkBox);
+        root.AddChild(card);
+
+        using var coordinator = new ControlCoordinator(root, static () => { });
+        coordinator.SetKeyboardFocus(true);
+        coordinator.Update(new LogicalBounds(0, 0, 170, 60));
+        int cardEvents = 0;
+        card.Click += (_, _) => cardEvents++;
+
+        Assert.That(coordinator.PointerPressed(28, 18), Is.True);
+        coordinator.PointerReleased(28, 18);
+
+        Assert.That(checkBox.IsChecked, Is.True);
+        Assert.That(cardEvents, Is.Zero,
+            "An associated Label keeps its target action and does not fall through to the clickable card.");
+        Assert.That(card.OnClickCount, Is.Zero);
+    }
+
+    [Test]
+    public void Disabled_then_enabled_and_lost_capture_do_not_complete_a_stale_card_click()
+    {
+        var root = new UiRoot();
+        var card = new DerivedClickableCard();
+        Place(card, 0, 0, 100, 40);
+        root.AddChild(card);
+        using var coordinator = new ControlCoordinator(root, static () => { });
+        coordinator.Update(new LogicalBounds(0, 0, 120, 60));
+        int clicks = 0;
+        card.Click += (_, _) => clicks++;
+
+        Assert.That(coordinator.PointerPressed(20, 20), Is.True);
+        card.IsEnabled = false;
+        card.IsEnabled = true;
+        coordinator.PointerReleased(20, 20);
+        Assert.That((clicks, card.OnClickCount), Is.EqualTo((0, 0)),
+            "Re-enabling the same element cannot revive the press that crossed a disable transition.");
+
+        Assert.That(coordinator.PointerPressed(20, 20), Is.True);
+        coordinator.CancelInput();
+        coordinator.PointerReleased(20, 20);
+        Assert.That((clicks, card.OnClickCount), Is.EqualTo((0, 0)),
+            "Lost capture retires the press and its later release has no action.");
+
+        Assert.That(coordinator.PointerPressed(20, 20), Is.True);
+        coordinator.PointerReleased(20, 20);
+        Assert.That((clicks, card.OnClickCount), Is.EqualTo((1, 1)),
+            "The next independent click still completes after cancellation.");
+    }
+
+    [Test]
+    public void External_clickable_card_keeps_its_intrinsic_action_after_unsubscribe_and_replacement()
+    {
+        var root = new UiRoot();
+        var card = new DerivedClickableCard(isClickable: true);
+        Place(card, 10, 10, 100, 48);
+        root.AddChild(card);
+        using var coordinator = new ControlCoordinator(root, static () => { });
+        coordinator.Update(new LogicalBounds(0, 0, 140, 80));
+
+        int events = 0;
+        EventHandler handler = (_, _) => events++;
+        card.Click += handler;
+        card.Click -= handler;
+        Assert.That(coordinator.PointerPressed(30, 30), Is.True);
+        coordinator.PointerReleased(30, 30);
+        Assert.That((events, card.OnClickCount), Is.EqualTo((0, 1)));
+
+        var replacement = new DerivedClickableCard(isClickable: true);
+        Place(replacement, 10, 10, 100, 48);
+        Assert.That(coordinator.PointerPressed(30, 30), Is.True);
+        root.RemoveChild(card);
+        root.AddChild(replacement);
+        coordinator.PointerReleased(30, 30);
+        Assert.That(replacement.OnClickCount, Is.Zero,
+            "A replacement at the same coordinates does not inherit the retired card's press.");
+
+        Assert.That(coordinator.PointerPressed(30, 30), Is.True);
+        coordinator.PointerReleased(30, 30);
+        Assert.That(replacement.OnClickCount, Is.EqualTo(1), "The next press belongs to the replacement card.");
+    }
+
+    [Test]
     public void TextBoxCanBeDetachedAndReusedWithItsValuePreserved()
     {
         var textBox = new TextBox { Text = "before" };
@@ -898,7 +1061,7 @@ public sealed class ControlTests
         Assert.That(coordinator.TestingFocusedControl, Is.SameAs(textBox), "label press does not focus its target before release.");
         Assert.That(label.IsActive, Is.True, "the label itself owns the held active state.");
         Assert.That(checkBox.IsChecked, Is.False);
-        Assert.That(checkBox.IsPressed, Is.False, "the associated check box is not the physical press target.");
+        Assert.That(checkBox.IsInputPressPressed, Is.False, "the associated check box is not the physical press target.");
         coordinator.PointerReleased(10, 10);
         Assert.That(checkBox.IsChecked, Is.True);
         Assert.That(coordinator.TestingFocusedControl, Is.SameAs(checkBox));
@@ -996,7 +1159,7 @@ public sealed class ControlTests
 
         Assert.That(coordinator.PointerPressed(10, 10), Is.True);
         Assert.That(label.IsActive, Is.True);
-        Assert.That(checkBox.IsPressed, Is.False);
+        Assert.That(checkBox.IsInputPressPressed, Is.False);
         if (invalidation == "disable") checkBox.IsEnabled = false;
         else Assert.That(root.RemoveChild(checkBox), Is.True);
 
@@ -1017,7 +1180,7 @@ public sealed class ControlTests
         Assert.That(coordinator.TestingFocusedControl, Is.SameAs(peer));
         Assert.That(coordinator.PointerPressed(10, 10), Is.True);
         Assert.That(label.IsActive, Is.True);
-        Assert.That(checkBox.IsPressed, Is.False);
+        Assert.That(checkBox.IsInputPressPressed, Is.False);
         coordinator.PointerReleased(10, 10);
 
         Assert.That(checkBox.IsChecked, Is.True);
@@ -1085,14 +1248,14 @@ public sealed class ControlTests
         }));
     }
 
-    private static void Place(Control control, double x, double y, double width, double height)
+    private static void Place(UiElement element, double x, double y, double width, double height)
     {
-        control.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
-        control.LocalStyle.Set(LayoutProperties.Position, PositionMode.Absolute);
-        control.LocalStyle.Set(LayoutProperties.Left, LayoutInset.Pixels(x));
-        control.LocalStyle.Set(LayoutProperties.Top, LayoutInset.Pixels(y));
-        control.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(width));
-        control.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(height));
+        element.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        element.LocalStyle.Set(LayoutProperties.Position, PositionMode.Absolute);
+        element.LocalStyle.Set(LayoutProperties.Left, LayoutInset.Pixels(x));
+        element.LocalStyle.Set(LayoutProperties.Top, LayoutInset.Pixels(y));
+        element.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(width));
+        element.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(height));
     }
 
     private sealed class FocusPartComposite : UiElement
@@ -1100,6 +1263,19 @@ public sealed class ControlTests
         internal Control? FocusTarget { get; set; }
 
         protected override Control? GetFocusTarget() => FocusTarget;
+    }
+
+    private sealed class DerivedClickableCard : UiElement
+    {
+        internal DerivedClickableCard(bool isClickable = false) => IsClickable = isClickable;
+
+        internal int OnClickCount { get; private set; }
+
+        protected override void OnClick(EventArgs args)
+        {
+            OnClickCount++;
+            base.OnClick(args);
+        }
     }
 
     [Test]

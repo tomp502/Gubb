@@ -360,6 +360,7 @@ public class RadioButton : Control
     internal RadioButton(RadioButtonGroup group, string? compiledGroupKey)
     {
         Group = group ?? throw new ArgumentNullException(nameof(group));
+        IsClickable = true;
         group.VerifyOwnerThread();
         if (group.IsRetired) throw new ObjectDisposedException(nameof(group));
         _compiledGroupKey = compiledGroupKey;
@@ -380,7 +381,6 @@ public class RadioButton : Control
     /// <summary>Gets whether this live option is the selected member of its group.</summary>
     public bool IsChecked { get { VerifyOwnerThread(); return Group.IsLiveMember(this) && ReferenceEquals(Group.SelectedButton, this); } }
 
-    internal bool IsPressed => IsInputPressPressed;
     internal bool IsRetiring { get { VerifyOwnerThread(); return _isRetiring; } }
     internal override bool IsEnabledForSelector => Group.IsLiveMember(this) && ControlEnabledState.IsEnabledByDefault(this);
     internal bool TryGetGroupRevision(out long revision) => Group.TryGetRevision(out revision);
@@ -448,7 +448,7 @@ public class RadioButton : Control
         return Group.HandleArrowKey(root, this, key, repeat, shift, shortcut, alt);
     }
 
-    internal override UiElement? ResolvePressTarget() => this;
+    internal override UiElement? ResolvePressTarget() => IsClickable ? this : null;
     internal override UiElement? ResolveInputFocusTarget() => this;
     internal override UiElement? ResolveTabTraversalGroupOwner() => this;
     internal override object ResolveTabTraversalSnapshotIdentity() => Group;
@@ -480,11 +480,13 @@ public class RadioButton : Control
         return Group.TryGetRevision(out _inputPressGroupRevision);
     }
 
-    internal override bool ActivateInputPress(long identity)
+    internal override void ActivateInputPress(long identity, CustomControlPointerPosition? pointerPosition)
     {
         if (Group.TryGetRevision(out long revision) && revision == _inputPressGroupRevision && Group.IsEligible(this))
+        {
             SelectFromInput();
-        return true;
+            OnClick(EventArgs.Empty);
+        }
     }
 
     internal override void OnEnabledChanged(bool previous, bool current)

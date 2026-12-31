@@ -7,7 +7,7 @@ using Gubb.Ui;
 namespace Gubb.Controls;
 
 /// <summary>A single-line, application-wired text action.</summary>
-/// <remarks>Activation raises <see cref="Click"/>; the control does not navigate to a URL or launch a process.</remarks>
+/// <remarks>Activation raises <see cref="UiElement.Click"/>; the control does not navigate to a URL or launch a process.</remarks>
 public class LinkLabel : Control
 {
     internal override string TestingControlKind => "LinkLabel";
@@ -33,10 +33,9 @@ public class LinkLabel : Control
     internal override bool? EnabledSelectorState => IsEnabledForSelector;
     internal override FrameworkStateDefaults GetFrameworkStateDefaults() => new(
         !ControlEnabledState.IsEnabled(this) ? FrameworkStyleDefaults.LinkLabelDisabledForeground :
-        IsPressed ? FrameworkStyleDefaults.LinkLabelPressedForeground : FrameworkStyleDefaults.LinkLabelNormalForeground);
+        IsInputPressPressed ? FrameworkStyleDefaults.LinkLabelPressedForeground : FrameworkStyleDefaults.LinkLabelNormalForeground);
 
     private readonly UiText _text;
-    private EventHandler? _click;
     private IconImage? _icon;
 
     internal IconImage? Icon
@@ -59,6 +58,7 @@ public class LinkLabel : Control
     public LinkLabel(string text = "")
     {
         ValidateText(text);
+        IsClickable = true;
         Tag = "linklabel";
         AddClass("gubb-link");
         _text = new UiText(text);
@@ -80,25 +80,9 @@ public class LinkLabel : Control
         }
     }
 
-    /// <summary>Occurs when the action is activated by pointer or keyboard input.</summary>
-    public event EventHandler? Click
-    {
-        add { VerifyOwnerThread(); _click += value; }
-        remove { VerifyOwnerThread(); _click -= value; }
-    }
+    internal override bool IsPressedForContentDrawing => IsInputPressPressed;
 
-    internal bool IsPressed => IsInputPressPressed;
-    /// <summary>Raises <see cref="Click"/> when this action is activated.</summary>
-    /// <param name="args">The activation event arguments.</param>
-    protected virtual void OnClick(EventArgs args)
-    {
-        ArgumentNullException.ThrowIfNull(args);
-        _click?.Invoke(this, args);
-    }
-
-    internal override bool IsPressedForContentDrawing => IsPressed;
-
-    internal override UiElement? ResolvePressTarget() => this;
+    internal override UiElement? ResolvePressTarget() => IsClickable ? this : null;
     internal override UiElement? ResolveInputFocusTarget() => this;
     internal override bool ContinuePointerPressAfterFocus(bool focusRequestSucceeded) => focusRequestSucceeded;
     internal override bool CanContinueInputPress(Control? proposedFocusTarget) => ReferenceEquals(proposedFocusTarget, this);
@@ -106,10 +90,9 @@ public class LinkLabel : Control
         HasInputPressIdentity(identity) && expected == current;
     internal override bool CanActivateInputPress(long identity, bool hasKeyboardFocus) =>
         HasInputPressIdentity(identity) && hasKeyboardFocus;
-    internal override bool ActivateInputPress(long identity)
+    internal override void ActivateInputPress(long identity, CustomControlPointerPosition? pointerPosition)
     {
         DispatchClick();
-        return true;
     }
 
     private bool HasOriginalTextChildStructureForCompiledLoading() =>
@@ -118,7 +101,7 @@ public class LinkLabel : Control
 
     internal UiText? OriginalTextChildForCompiledLoading() =>
         !IsDisposed && OwnerThreadId is null && Parent is null && Id is null && HasClass("gubb-link") && Tag == "linklabel" &&
-        IsEnabled && IsTabStop && !ForceDrawWhenOffscreen && !IsPressed && HasPristineInputPressState &&
+        IsEnabled && IsTabStop && !ForceDrawWhenOffscreen && !IsInputPressPressed && HasPristineInputPressState &&
         !IsHovered && !IsActive && !IsFocused &&
         HasOriginalTextChildStructureForCompiledLoading() && _text.Text.Length == 0
             ? _text : null;
@@ -202,7 +185,7 @@ public class LinkLabel : Control
     internal override bool HandleFocusedKey(ControlCoordinator root, Control focusedPart, EditorKey key, bool repeat,
         bool shift, bool control, bool alt, bool super, bool shortcut)
     {
-        if (Tag != "a" || key != EditorKey.Enter || repeat || shift || control || alt || super || shortcut)
+        if (!IsClickable || Tag != "a" || key != EditorKey.Enter || repeat || shift || control || alt || super || shortcut)
             return false;
         if (root.HasInputOwner || !root.IsFocusedControlForOwner(this)) return false;
 
@@ -226,7 +209,6 @@ public class LinkLabel : Control
 
     internal override void ReleaseOwnedResources()
     {
-        _click = null;
         _icon = null;
         ResetInputPressStateForDisposal();
     }

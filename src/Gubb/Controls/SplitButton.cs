@@ -6,17 +6,17 @@ using Gubb.Ui;
 namespace Gubb.Controls;
 
 /// <summary>A button with a primary action and a separate menu arrow.</summary>
-/// <remarks>The primary face raises <see cref="Click"/>. A window menu registration supplies the arrow menu.</remarks>
+/// <remarks>The primary face raises <see cref="UiElement.Click"/>. A window menu registration supplies the arrow menu.</remarks>
 public class SplitButton : UiElement
 {
     private readonly Button _primary;
     private readonly Button _arrow;
-    private EventHandler? _click;
     private EventHandler? _menuRequested;
 
     /// <summary>Creates a split button with an empty primary caption.</summary>
     public SplitButton()
     {
+        IsClickable = true;
         DisablesChildrenWhenDisabled = true;
         Tag = "button";
         AddClass("gubb-split-button");
@@ -46,23 +46,13 @@ public class SplitButton : UiElement
         set => _primary.Caption = value;
     }
 
-    /// <summary>Gets or sets whether the primary face participates in Tab navigation.</summary>
-    public bool IsTabStop
-    {
-        get => _primary.IsTabStop;
-        set => _primary.IsTabStop = value;
-    }
-
-    /// <summary>Occurs once when the primary face is activated.</summary>
-    public event EventHandler? Click
-    {
-        add { VerifyOwnerThread(); _click += value; }
-        remove { VerifyOwnerThread(); _click -= value; }
-    }
+    internal override bool GetTabStop() => _primary.IsTabStop;
+    internal override void SetTabStop(bool value) => _primary.IsTabStop = value;
 
     internal Button PrimaryButton => _primary;
     internal Button ArrowButton => _arrow;
     internal override string TestingControlKind => "SplitButton";
+    internal override UiElement? ResolvePressTarget() => null;
 
     internal event EventHandler? MenuRequested
     {
@@ -197,7 +187,6 @@ public class SplitButton : UiElement
 
     internal override void ReleaseOwnedResources()
     {
-        _click = null;
         _menuRequested = null;
         if (!_primary.IsDisposed)
         {
@@ -213,13 +202,9 @@ public class SplitButton : UiElement
         base.ReleaseOwnedResources();
     }
 
-    private void OnPrimaryClick(object? sender, EventArgs args) => OnClick(args);
-
-    /// <summary>Publishes the primary face's click notification.</summary>
-    /// <param name="args">Arguments supplied by the completed button activation.</param>
-    protected virtual void OnClick(EventArgs args)
+    private void OnPrimaryClick(object? sender, EventArgs args)
     {
-        ArgumentNullException.ThrowIfNull(args);
-        _click?.Invoke(this, args);
+        if (IsClickable) OnClick(args);
     }
+
 }

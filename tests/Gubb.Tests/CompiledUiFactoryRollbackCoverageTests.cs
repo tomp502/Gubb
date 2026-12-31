@@ -9,7 +9,7 @@ namespace Gubb.Tests;
 public sealed class CompiledUiFactoryRollbackCoverageTests
 {
     [Test]
-    public void Factory_controls_accept_constructor_subscribers_and_restored_default_settings()
+    public void Factory_controls_accept_constructor_subscribers_and_preserve_editor_tab_preference()
     {
         FactorySubscribedLinkLabel? link = null;
         FactorySubscribedComboBox? combo = null;
@@ -46,7 +46,11 @@ public sealed class CompiledUiFactoryRollbackCoverageTests
         Assert.That(authoredLinkClicks, Is.EqualTo(1));
 
         Assert.That(prepared.Instance.Find<FactorySubscribedComboBox>("factory-combo"), Is.SameAs(combo));
-        Assert.That(combo!.IsTabStop, Is.True, "The constructor restored the compiled default after temporarily changing it.");
+        Assert.That(combo!.IsTabStop, Is.False);
+        Assert.That(((UiElement)combo).IsTabStop, Is.False,
+            "The base and concrete reads expose the editor's one Tab preference.");
+        Assert.That(combo.Editor.IsTabStop, Is.False);
+        Assert.That(combo.Arrow.IsTabStop, Is.False, "The arrow remains outside Tab traversal.");
         combo.Text = "typed after load";
         Assert.That(combo.Changes.Select(change => (change.OldText, change.NewText,
             change.OldSelectedIndex, change.NewSelectedIndex)), Is.EqualTo(new[] { ("", "typed after load", -1, -1) }));
@@ -1450,7 +1454,6 @@ public sealed class CompiledUiFactoryRollbackCoverageTests
         {
             ValueChanged += (_, args) => Changes.Add(args);
             IsTabStop = false;
-            IsTabStop = true;
         }
     }
 

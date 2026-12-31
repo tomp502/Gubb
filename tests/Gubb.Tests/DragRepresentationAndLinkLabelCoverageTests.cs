@@ -295,9 +295,9 @@ public sealed class LinkLabelInputCoverageTests
         int clicks = 0;
         fixture.Link.Click += (_, _) => clicks++;
         Assert.That(fixture.Coordinator.PointerPressed(5, 5), Is.True);
-        Assert.That(fixture.Link.IsPressed, Is.True);
+        Assert.That(fixture.Link.IsInputPressPressed, Is.True);
         fixture.Coordinator.PointerReleased(5, 5);
-        Assert.That(fixture.Link.IsPressed, Is.False);
+        Assert.That(fixture.Link.IsInputPressPressed, Is.False);
         Assert.That(clicks, Is.EqualTo(1));
     }
 
@@ -309,7 +309,7 @@ public sealed class LinkLabelInputCoverageTests
         fixture.Coordinator.PointerPressed(5, 5);
         fixture.Coordinator.PointerReleased(80, 50);
         Assert.That(clicks, Is.Zero);
-        Assert.That(fixture.Link.IsPressed, Is.False);
+        Assert.That(fixture.Link.IsInputPressPressed, Is.False);
     }
 
     [Test]
@@ -321,7 +321,7 @@ public sealed class LinkLabelInputCoverageTests
         fixture.Link.IsEnabled = false;
         fixture.Coordinator.PointerReleased(5, 5);
         Assert.That(clicks, Is.Zero);
-        Assert.That(fixture.Link.IsPressed, Is.False);
+        Assert.That(fixture.Link.IsInputPressPressed, Is.False);
     }
 
     [Test]
@@ -333,7 +333,7 @@ public sealed class LinkLabelInputCoverageTests
         fixture.Root.RemoveChild(fixture.Link);
         fixture.Coordinator.PointerReleased(5, 5);
         Assert.That(clicks, Is.Zero);
-        Assert.That(fixture.Link.IsPressed, Is.False);
+        Assert.That(fixture.Link.IsInputPressPressed, Is.False);
     }
 
     [Test]
@@ -370,9 +370,9 @@ public sealed class LinkLabelInputCoverageTests
         fixture.Coordinator.SetKeyboardFocus(true);
         Assert.That(fixture.Coordinator.SetKeyboardTarget(fixture.Link), Is.True);
         fixture.Coordinator.SpacePressed(false);
-        Assert.That(fixture.Link.IsPressed, Is.True);
+        Assert.That(fixture.Link.IsInputPressPressed, Is.True);
         fixture.Coordinator.SpaceReleased();
-        Assert.That(fixture.Link.IsPressed, Is.False);
+        Assert.That(fixture.Link.IsInputPressPressed, Is.False);
         Assert.That(clicks, Is.EqualTo(1));
     }
 
@@ -384,20 +384,20 @@ public sealed class LinkLabelInputCoverageTests
         fixture.Link.Click += (_, _) => clicks++;
 
         Assert.That(fixture.Coordinator.PointerPressed(5, 5), Is.True);
-        Assert.That(fixture.Link.IsPressed, Is.True);
+        Assert.That(fixture.Link.IsInputPressPressed, Is.True);
         fixture.Coordinator.SpacePressed(isRepeat: false);
         fixture.Coordinator.SpaceReleased();
-        Assert.That(fixture.Link.IsPressed, Is.True, "Space must not retire the mouse-owned press.");
+        Assert.That(fixture.Link.IsInputPressPressed, Is.True, "Space must not retire the mouse-owned press.");
         Assert.That(clicks, Is.Zero);
 
         fixture.Coordinator.PointerMoved(80, 30);
-        Assert.That(fixture.Link.IsPressed, Is.False);
+        Assert.That(fixture.Link.IsInputPressPressed, Is.False);
         fixture.Coordinator.PointerMoved(5, 5);
-        Assert.That(fixture.Link.IsPressed, Is.True, "re-entering the original link restores its pressed state.");
+        Assert.That(fixture.Link.IsInputPressPressed, Is.True, "re-entering the original link restores its pressed state.");
         Assert.That(clicks, Is.Zero);
 
         fixture.Coordinator.PointerReleased(5, 5);
-        Assert.That(fixture.Link.IsPressed, Is.False);
+        Assert.That(fixture.Link.IsInputPressPressed, Is.False);
         Assert.That(clicks, Is.EqualTo(1));
         fixture.Coordinator.PointerReleased(5, 5);
         Assert.That(clicks, Is.EqualTo(1), "a duplicate release cannot repeat the local action.");

@@ -11,7 +11,7 @@ internal enum OwnerModalTestingRole { FilePicker, MessageDialog, MessageBox, UiF
 public sealed partial class UiWindow
 {
     private OwnerModalReservation? _ownerModalReservation;
-    private Control? _ownerModalRestoreFocus;
+    private UiElement? _ownerModalRestoreFocus;
     private long _ownerModalRestoreAttachment;
     private bool _ownerModalRestorePending;
     private bool _ownerModalRestorePreserveCurrentFocus;
@@ -344,7 +344,7 @@ public sealed partial class UiWindow
     {
         if (!ReferenceEquals(_ownerModalReservation, reservation)) return;
         _ownerModalReservation = null;
-        Control? prior = _ownerModalRestoreFocus;
+        UiElement? prior = _ownerModalRestoreFocus;
         long attachment = _ownerModalRestoreAttachment;
         ClearPendingOwnerModalFocus();
         if (restoreFocus && _state == UiWindowState.Open && !_context.IsRetained)
@@ -381,7 +381,7 @@ public sealed partial class UiWindow
     {
         if (!_ownerModalRestorePending || _ownerModalReservation is not null || _state != UiWindowState.Open ||
             _context.IsRetained || _coordinator is not { } coordinator || !IsFocusRequestHostEligible(coordinator)) return;
-        Control? prior = _ownerModalRestoreFocus;
+        UiElement? prior = _ownerModalRestoreFocus;
         long attachment = _ownerModalRestoreAttachment;
         long revision = OwnerModalInputRevision;
         bool preserveCurrentFocus = _ownerModalRestorePreserveCurrentFocus;
@@ -390,17 +390,17 @@ public sealed partial class UiWindow
             _context.IsRetained || !ReferenceEquals(_coordinator, coordinator) || !IsFocusRequestHostEligible(coordinator)) return;
         bool keepCurrentFocus = preserveCurrentFocus && HasDifferentEligibleFocus(coordinator, prior, attachment);
         ClearPendingOwnerModalFocus();
-        if (!keepCurrentFocus && prior is not null && !prior.IsDisposed && prior.IsAttached && prior.AttachmentVersion == attachment)
+        if (!keepCurrentFocus && prior is not null && !prior.IsDisposed && prior.AttachmentVersion == attachment)
             Invoke(() => coordinator.TryRestoreKeyboardFocus(prior, attachment, () => revision == OwnerModalInputRevision &&
                 _ownerModalReservation is null && IsFocusRequestHostEligible(coordinator)));
     }
 
-    private static bool HasDifferentEligibleFocus(ControlCoordinator coordinator, Control? prior, long attachment)
+    private static bool HasDifferentEligibleFocus(ControlCoordinator coordinator, UiElement? prior, long attachment)
     {
         var current = coordinator.CaptureKeyboardFocus();
         return current.Control is { } control &&
             (!ReferenceEquals(control, prior) || current.AttachmentVersion != attachment) &&
-            !control.IsDisposed && control.IsAttached && control.AttachmentVersion == current.AttachmentVersion;
+            !control.IsDisposed && control.AttachmentVersion == current.AttachmentVersion;
     }
 
     private void ClearPendingOwnerModalFocus()

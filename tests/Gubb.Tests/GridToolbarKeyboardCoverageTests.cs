@@ -212,9 +212,9 @@ public sealed class GridToolbarKeyboardCoverageTests
         CheckBox checkboxEditor = (CheckBox)grid.GetFocusCellTarget(0, 1)!;
         Focus(coordinator, checkboxEditor);
         coordinator.SpacePressed(isRepeat: false);
-        Assert.That(checkboxEditor.IsPressed, Is.True);
+        Assert.That(checkboxEditor.IsInputPressPressed, Is.True);
         coordinator.SpaceReleased();
-        Assert.That(checkboxEditor.IsPressed, Is.False);
+        Assert.That(checkboxEditor.IsInputPressPressed, Is.False);
         Assert.That(grid.GetCellText(0, 1), Is.EqualTo("false"));
         Assert.That(grid.TestingDraftText, Is.EqualTo("true"));
         Assert.That(validations, Is.Zero);
@@ -1272,7 +1272,7 @@ public sealed class GridToolbarKeyboardCoverageTests
         Assert.That(coordinator.TestingFocusedControl, Is.SameAs(grid.GetFocusCellTarget(3, 0)));
         Assert.That(grid.GetFocusCellTarget(0, 0), Is.SameAs(originalDisplay));
 
-        Control previousFocus = coordinator.TestingFocusedControl!;
+        UiElement previousFocus = coordinator.TestingFocusedControl!;
         Assert.That(grid.TrySelectCell("row-4", 0), Is.True);
         Assert.That(coordinator.HandleFocusedKey(EditorKey.Down, repeat: false, shift: false, control: false,
             alt: false, super: false, shortcut: false), Is.True);
@@ -2937,9 +2937,9 @@ public sealed class GridToolbarKeyboardCoverageTests
         if (editor is CheckBox checkbox)
         {
             coordinator.SpacePressed(isRepeat: false);
-            Assert.That(checkbox.IsPressed, Is.True);
+            Assert.That(checkbox.IsInputPressPressed, Is.True);
             coordinator.SpaceReleased();
-            Assert.That(checkbox.IsPressed, Is.False);
+            Assert.That(checkbox.IsInputPressPressed, Is.False);
             Assert.That(grid.TestingDraftText, Is.EqualTo("true"));
         }
         else

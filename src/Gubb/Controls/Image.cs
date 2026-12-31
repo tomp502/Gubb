@@ -9,6 +9,23 @@ namespace Gubb.Controls;
 /// <summary>Displays a raster image using its natural dimensions when layout does not assign other bounds.</summary>
 public class Image : Control
 {
+    internal override UiElement? ResolvePressTarget() => IsClickable ? this : null;
+
+    internal override bool IsPrimaryActionHitTarget
+    {
+        get
+        {
+            if (IsClickable) return true;
+            for (UiNode? node = Parent; node is UiElement ancestor; node = ancestor.Parent)
+            {
+                UiElement? action = ancestor.ResolvePressTarget();
+                if (action is not null) return !ReferenceEquals(action, ancestor);
+                if (ancestor is Control) return true;
+            }
+            return true;
+        }
+    }
+
     internal override string TestingControlKind => "Image";
     private RasterImage? _source;
 

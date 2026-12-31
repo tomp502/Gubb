@@ -24,7 +24,7 @@ internal sealed record MenuOperationContext(ControlCoordinator MainCoordinator, 
     Action RequestRepaint, Func<bool>? ValidateOpeningActivation = null, long OperationSerial = 0,
     Func<ControlCoordinator.MenuSuspension, bool>? ValidateOpeningSuspension = null,
     Func<ControlCoordinator.MenuSuspension, ControlCoordinator.MenuHeaderReconcileRetirement>? RetireInvalidMenuTarget = null,
-    Func<Control?, long, bool>? ValidateOpeningFocus = null,
+    Func<UiElement?, long, bool>? ValidateOpeningFocus = null,
     Func<LogicalBounds, LogicalBounds?>? ResolvePlacementBounds = null,
     Control? PlacementAnchor = null);
 
@@ -291,7 +291,7 @@ internal sealed class ContextMenuSession : IDisposable
     }
 
     private MenuAction[] _actions = [];
-    private readonly Func<(Control? Control, long AttachmentVersion), MenuAction[]> _actionSupplier;
+    private readonly Func<(UiElement? Control, long AttachmentVersion), MenuAction[]> _actionSupplier;
     private readonly Func<IReadOnlyList<StyleSheet>?> _themeSupplier;
     private readonly Func<IReadOnlyList<StyleSheet>?> _authorSupplier;
     private readonly Action _changed;
@@ -348,7 +348,7 @@ internal sealed class ContextMenuSession : IDisposable
     private LogicalBounds _targetBoundsSnapshot;
     private LogicalBounds _targetClipSnapshot;
     private LogicalBounds _placementBounds;
-    private (Control? Control, long AttachmentVersion) _savedFocus;
+    private (UiElement? Control, long AttachmentVersion) _savedFocus;
     private readonly HashSet<MenuPointerButton> _consumedReleases = [];
     private ControlCoordinator? _lastPointerCoordinator;
     private sealed record TestingRowReceipt(ContextMenuSession Owner, long SessionVersion, long OperationSerial, long RegistrationId,
@@ -381,7 +381,7 @@ internal sealed class ContextMenuSession : IDisposable
     internal long TargetAttachment => _targetAttachment;
     internal long GeometryRevision => _geometryRevision;
     internal long SessionVersion => _sessionVersion;
-    internal (Control? Control, long AttachmentVersion) SavedFocus => _savedFocus;
+    internal (UiElement? Control, long AttachmentVersion) SavedFocus => _savedFocus;
     internal long OperationSerial => _suspension?.OperationSerial ?? 0;
     internal ControlCoordinator.MenuSuspension? Suspension => _suspension;
     internal (double X, double Y)? ReadTestingObservedPointer()
@@ -591,7 +591,7 @@ internal sealed class ContextMenuSession : IDisposable
         return true;
     }
 
-    internal void SetSavedFocus(Control? control, long attachmentVersion)
+    internal void SetSavedFocus(UiElement? control, long attachmentVersion)
     {
         if (_disposed || _busy || _controls is null) return;
         _savedFocus = (control, attachmentVersion);
@@ -840,7 +840,7 @@ internal sealed class ContextMenuSession : IDisposable
         UiElement? target = _target;
         long attachment = _targetAttachment;
         long revision = _geometryRevision;
-        (Control? Control, long AttachmentVersion) savedFocus = _savedFocus;
+        (UiElement? Control, long AttachmentVersion) savedFocus = _savedFocus;
         bool invokeAction = false;
         bool completed = false;
         LastDismissedState = default;
@@ -864,7 +864,7 @@ internal sealed class ContextMenuSession : IDisposable
             if (!main.IsMenuInputStateCurrent(suspension.LastOwnedState)) return false;
             OverlayHostFacts facts = context.ReadHostFacts();
             if (!facts.HostAlive || !facts.MainCoordinatorCurrent || !ReferenceEquals(main, context.MainCoordinator)) return false;
-            Control? restoreTarget = restoreSavedControl ? savedFocus.Control : null;
+            UiElement? restoreTarget = restoreSavedControl ? savedFocus.Control : null;
             long restoreAttachment = restoreSavedControl ? savedFocus.AttachmentVersion : 0;
             ControlCoordinator.MenuInputCompletion focusResult = main.TryResumeMenuInput(suspension,
                 facts.KeyboardFocused, restoreTarget, restoreAttachment, out ControlCoordinator.MenuInputState completedState);
@@ -1102,7 +1102,7 @@ internal sealed class ContextMenuSession : IDisposable
         _childPendingPointerAction = -1;
     }
 
-    internal ContextMenuSession(UiElement target, Func<(Control? Control, long AttachmentVersion), MenuAction[]> actionSupplier,
+    internal ContextMenuSession(UiElement target, Func<(UiElement? Control, long AttachmentVersion), MenuAction[]> actionSupplier,
         Func<IReadOnlyList<StyleSheet>?> themeSupplier, Func<IReadOnlyList<StyleSheet>?> authorSupplier,
         Action changed, PlainTextPreparer? prepareText = null,
         TextContentMeasurer? measureText = null, bool menuBarHeader = false,
@@ -1529,7 +1529,7 @@ internal sealed class ContextMenuSession : IDisposable
         OverlayHostFacts facts = operation.ReadHostFacts();
         if (!SnapshotCurrent() || !facts.HostAlive || !facts.AcceptingInput || !facts.KeyboardFocused ||
             facts.NativeGestureActive || facts.NativeInputBlocked) return null;
-        Control? focused = controls.CaptureKeyboardFocus().Control;
+        Control? focused = controls.CaptureKeyboardFocus().Control as Control;
         facts = operation.ReadHostFacts();
         if (!SnapshotCurrent() || !facts.HostAlive || !facts.AcceptingInput || !facts.KeyboardFocused ||
             facts.NativeGestureActive || facts.NativeInputBlocked) return null;
@@ -1678,7 +1678,7 @@ internal sealed class ContextMenuSession : IDisposable
         if (_busy) return;
         ControlCoordinator? controls = _controls;
         if (controls is null) return;
-        Control? focused = controls.CaptureKeyboardFocus().Control;
+        Control? focused = controls.CaptureKeyboardFocus().Control as Control;
         if (!ReferenceEquals(_controls, controls) || _operation is not { } operation || !IsHostCurrent(operation)) return;
         int index = Array.FindIndex(_buttons, button => ReferenceEquals(button, focused));
         if (index >= 0 && _actions[index].Enabled && index != _selected)
@@ -1693,7 +1693,7 @@ internal sealed class ContextMenuSession : IDisposable
         int priorSelected = _childSelected;
         long version = _sessionVersion;
         long selectionRevision = _selectionRevision;
-        Control? focused = controls.CaptureKeyboardFocus().Control;
+        Control? focused = controls.CaptureKeyboardFocus().Control as Control;
         if (!ReferenceEquals(_childControls, controls) || !ReferenceEquals(_childButtons, buttons) ||
             !ReferenceEquals(_childActions, actions) || _childSelected != priorSelected ||
             _sessionVersion != version || _selectionRevision != selectionRevision || !ReferenceEquals(_operation, operation)) return;
@@ -1744,7 +1744,7 @@ internal sealed class ContextMenuSession : IDisposable
             long version = _sessionVersion;
             long selectionRevision = _selectionRevision;
             int priorSelection = _selected;
-            Control? focused = controls.CaptureKeyboardFocus().Control;
+            Control? focused = controls.CaptureKeyboardFocus().Control as Control;
             bool focusChanged = !ReferenceEquals(focused, button);
             if (_controls != controls || !ReferenceEquals(_buttons, buttons) || !ReferenceEquals(_actions, actions) ||
                 _sessionVersion != version || _selectionRevision != selectionRevision || _selected != priorSelection ||
@@ -1955,7 +1955,7 @@ internal sealed class ContextMenuSession : IDisposable
         OverlayHostFacts facts = operation.ReadHostFacts();
         if (!SnapshotCurrent() || !facts.HostAlive || !facts.AcceptingInput || !facts.KeyboardFocused ||
             facts.NativeGestureActive || facts.NativeInputBlocked) return null;
-        Control? focused = controls.CaptureKeyboardFocus().Control;
+        Control? focused = controls.CaptureKeyboardFocus().Control as Control;
         facts = operation.ReadHostFacts();
         if (!SnapshotCurrent() || !facts.HostAlive || !facts.AcceptingInput || !facts.KeyboardFocused ||
             facts.NativeGestureActive || facts.NativeInputBlocked) return null;

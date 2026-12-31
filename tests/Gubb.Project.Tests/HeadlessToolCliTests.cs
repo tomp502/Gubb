@@ -7,6 +7,8 @@ using System.Text.Json;
 using Gubb.Styling;
 using Gubb.Controls;
 using Gubb.Compilation;
+using Gubb.Layout;
+using Gubb.Ui;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using NUnit.Framework;
@@ -15,6 +17,63 @@ namespace Gubb.Project.Tests;
 
 public sealed partial class HeadlessToolCliTests
 {
+    [Test]
+    public void External_element_subclass_can_opt_into_keyboard_actions_with_protected_setters()
+    {
+        const string source = """
+            using System;
+            using Gubb.Ui;
+
+            namespace ExternalCardFixture;
+
+            public sealed class Card : UiElement
+            {
+                public int ClickCount { get; private set; }
+
+                public Card()
+                {
+                    IsClickable = true;
+                    KeyboardActivation = true;
+                }
+
+                protected override void OnClick(EventArgs args)
+                {
+                    ClickCount++;
+                    base.OnClick(args);
+                }
+            }
+            """;
+        var compilation = CSharpCompilation.Create(
+            "ExternalCardFixture_" + Guid.NewGuid().ToString("N"),
+            [CSharpSyntaxTree.ParseText(source)],
+            TrustedPlatformReferences().Append(MetadataReference.CreateFromFile(typeof(UiElement).Assembly.Location)),
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary,
+                generalDiagnosticOption: ReportDiagnostic.Error));
+
+        using var image = new MemoryStream();
+        Microsoft.CodeAnalysis.Emit.EmitResult emit = compilation.Emit(image);
+        Assert.That(emit.Success, Is.True, string.Join(Environment.NewLine,
+            emit.Diagnostics.Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error)));
+
+        image.Position = 0;
+        Assembly assembly = AssemblyLoadContext.Default.LoadFromStream(image);
+        Type cardType = assembly.GetType("ExternalCardFixture.Card", throwOnError: true)!;
+        var card = (UiElement)Activator.CreateInstance(cardType)!;
+        using var root = new UiRoot();
+        card.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        card.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(40));
+        root.AddChild(card);
+        using var coordinator = new ControlCoordinator(root, static () => { });
+        coordinator.Update(new LogicalBounds(0, 0, 120, 60));
+        coordinator.SetKeyboardFocus(true);
+
+        Assert.That(coordinator.TryRequestFocus(card, static () => true), Is.True);
+        coordinator.SpacePressed(isRepeat: false);
+        coordinator.SpaceReleased();
+
+        Assert.That(cardType.GetProperty("ClickCount")!.GetValue(card), Is.EqualTo(1));
+    }
+
     internal static readonly (string Project, string Html, string Css, string Compiled, string Assembly, string Resource)[] TrackedApplicationAssets =
     [
         ("Calculator", "calculator.html", "calculator.css", "calculator.gubb", "Gubb.Calculator", "calculator.gubb"),

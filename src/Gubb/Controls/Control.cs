@@ -43,11 +43,11 @@ public readonly record struct ControlNavigationKeyInput(ControlNavigationKey Key
 public abstract class Control : UiElement
 {
     private bool _forceDrawWhenOffscreen;
-    private bool _isTabStop = true;
 
     internal Control() { }
 
     internal virtual StyleDeclaration<double> FrameworkFontSizeDeclaration => FrameworkStyleDefaults.ControlFontSize;
+    internal override UiElement? ResolvePressTarget() => null;
     internal virtual bool SupportsFirstTextBaseline => false;
     internal virtual bool SupportsOpacityGroups => true;
 
@@ -103,10 +103,9 @@ public abstract class Control : UiElement
     }
 
     internal virtual bool IsCompositeFocusTarget => false;
-    internal virtual bool IsTabTraversalCandidate => ResolveInputFocusTarget() is not null;
+    internal override bool IsTabTraversalCandidate => ResolveInputFocusTarget() is not null;
     internal virtual bool IsKeyboardFocusEligible(ControlCoordinator root, BlockLayoutResult? layout) => true;
-    internal virtual bool IsTabTraversalStop => IsTabStop;
-    internal virtual Control ResolveTabFocusCandidate() => this;
+    internal override Control ResolveTabFocusCandidate() => this;
     internal virtual UiElement? ResolveTabTraversalGroupOwner() => null;
 
     internal override UiChangeKind ChildContentChangeKind => UiChangeKind.ControlText;
@@ -162,24 +161,6 @@ public abstract class Control : UiElement
         add(this);
         for (UiNode? node = Parent; node is not null; node = node.Parent)
             if (node is UiElement owner) owner.CollectDisableDependencies(this, context, add);
-    }
-
-    /// <summary>Gets or sets whether this control is included as a stop in sequential Tab navigation.</summary>
-    /// <remarks>The default is <see langword="true"/>. This property does not make an otherwise ineligible control focusable.</remarks>
-    public bool IsTabStop
-    {
-        get
-        {
-            VerifyOwnerThread();
-            return _isTabStop;
-        }
-        set
-        {
-            VerifyOwnerThread();
-            if (_isTabStop == value) return;
-            _isTabStop = value;
-            NotifyChanged(UiChangeKind.State);
-        }
     }
 
     /// <summary>Gets or sets whether scheduled drawing is attempted while this control is offscreen.</summary>

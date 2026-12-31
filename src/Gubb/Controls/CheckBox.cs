@@ -68,6 +68,7 @@ public class CheckBox : Control
     /// <summary>Creates an unchecked option.</summary>
     public CheckBox()
     {
+        IsClickable = true;
         Tag = "input";
         AddClass("gubb-choice");
     }
@@ -164,16 +165,14 @@ public class CheckBox : Control
     }
 
     internal long CheckedRevision => _checkedRevision;
-    internal bool IsPressed => IsInputPressPressed;
-
-    internal override UiElement? ResolvePressTarget() => this;
+    internal override UiElement? ResolvePressTarget() => IsClickable ? this : null;
     internal override UiElement? ResolveInputFocusTarget() => this;
     internal override bool CanContinueInputPress(Control? proposedFocusTarget) => ReferenceEquals(proposedFocusTarget, this);
 
-    internal override bool ActivateInputPress(long identity)
+    internal override void ActivateInputPress(long identity, CustomControlPointerPosition? pointerPosition)
     {
         ToggleFromInput();
-        return true;
+        OnClick(EventArgs.Empty);
     }
 
     internal override void OnEnabledChanged(bool previous, bool current)

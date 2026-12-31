@@ -24,7 +24,7 @@ public sealed partial class UiWindow
         Verify();
         if (_state != UiWindowState.Open) return false;
 
-        Control? focusedAtStart = expectedEditor ?? (coordinator.FocusedControl);
+        Control? focusedAtStart = expectedEditor ?? coordinator.FocusedControl as Control;
         long focusRevisionAtStart = coordinator.KeyboardFocusRevision;
         bool acceptedPaste = false;
 

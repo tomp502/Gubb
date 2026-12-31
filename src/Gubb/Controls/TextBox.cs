@@ -95,6 +95,7 @@ public class TextBox : Control
     private sealed record PointerGesture(long Identity, long Attachment, InputPressRootStamp RootStamp, long ControlInputRevision,
         int ReleaseAnchor, int ReleaseCaret,
         int ReleasePreviousAnchor, int ReleasePreviousCaret,
+        double PressX, double PressY, bool IsPrimaryClick,
         TextSelectionChangedEventArgs? BeginSelectionChange = null,
         UiElement? PartOwner = null, object? PartReceipt = null);
     private PointerWordClickCandidate? _wordClickCandidate;
@@ -791,7 +792,7 @@ public class TextBox : Control
         }
         var gesture = new PointerGesture(identity, AttachmentVersion, rootStamp, _inputRevision,
             _anchor, _caret, beforeAnchor, beforeCaret,
-            CaptureSelectionChanged(beforeAnchor, beforeCaret), partOwner, partReceipt);
+            x, y, true, CaptureSelectionChanged(beforeAnchor, beforeCaret), partOwner, partReceipt);
         _pointerGesture = gesture;
         _wordClickPress = clickInfo is { } pressClick && !_isPassword
             ? new(identity, AttachmentVersion, pressClick, pressClick.WindowX, pressClick.WindowY, wordClickSecondClick)
@@ -821,8 +822,15 @@ public class TextBox : Control
             gesture.Identity != identity || gesture.RootStamp != currentRootStamp || !IsCurrentPointerGesture(gesture)) return false;
         int previousAnchor = _anchor, previousCaret = _caret;
         bool changed = PointerMove(x, bounds);
-        UpdateWordClickPress(identity, windowX, windowY, previousAnchor != _anchor || previousCaret != _caret);
-        _pointerGesture = gesture with { ControlInputRevision = _inputRevision };
+        bool? wordClickMovementAdmitted = UpdateWordClickPress(identity, windowX, windowY,
+            previousAnchor != _anchor || previousCaret != _caret);
+        bool moved = x != gesture.PressX || y != gesture.PressY;
+        bool primaryClickMovementAdmitted = wordClickMovementAdmitted ?? !moved;
+        _pointerGesture = gesture with
+        {
+            ControlInputRevision = _inputRevision,
+            IsPrimaryClick = gesture.IsPrimaryClick && primaryClickMovementAdmitted
+        };
         TextSelectionChangedEventArgs? selectionChange = CaptureSelectionChanged(previousAnchor, previousCaret);
         PublishSelectionChanged(selectionChange);
         if (!continuationCurrent())
@@ -842,14 +850,18 @@ public class TextBox : Control
             !IsCurrentPointerGesture(gesture)) return false;
         int previousAnchor = _anchor, previousCaret = _caret;
         PointerMove(x, bounds);
-        UpdateWordClickPress(identity, windowX, windowY, previousAnchor != _anchor || previousCaret != _caret);
+        bool? wordClickMovementAdmitted = UpdateWordClickPress(identity, windowX, windowY,
+            previousAnchor != _anchor || previousCaret != _caret);
+        bool moved = x != gesture.PressX || y != gesture.PressY;
+        bool primaryClickMovementAdmitted = wordClickMovementAdmitted ?? !moved;
         gesture = gesture with
         {
             ControlInputRevision = _inputRevision,
             ReleaseAnchor = _anchor,
             ReleaseCaret = _caret,
             ReleasePreviousAnchor = previousAnchor,
-            ReleasePreviousCaret = previousCaret
+            ReleasePreviousCaret = previousCaret,
+            IsPrimaryClick = gesture.IsPrimaryClick && primaryClickMovementAdmitted
         };
         _pendingPointerRelease = gesture;
         _pointerGesture = null;
@@ -857,16 +869,18 @@ public class TextBox : Control
         return true;
     }
 
-    private void UpdateWordClickPress(long identity, double windowX, double windowY, bool selectionChanged)
+    private bool? UpdateWordClickPress(long identity, double windowX, double windowY, bool selectionChanged)
     {
-        if (_wordClickPress is not { } press || press.Identity != identity) return;
+        if (_wordClickPress is not { } press || press.Identity != identity) return null;
         bool moved = windowX != press.LastWindowX || windowY != press.LastWindowY;
         bool recognised = press.ClickInfo.IsWithinWindowTolerance(windowX, windowY) && !(moved && selectionChanged);
         _wordClickPress = recognised ? press with { LastWindowX = windowX, LastWindowY = windowY } : null;
+        return recognised;
     }
 
     internal bool CompleteTextPointerGesture(long identity, Func<bool> continuationCurrent,
-        double releaseX, double releaseY, LogicalBounds? currentWordBounds)
+        double releaseX, double releaseY, LogicalBounds? currentWordBounds, bool primaryReleaseHit = false,
+        Func<bool>? releaseContentCaptureBeforeClick = null)
     {
         VerifyOwnerThread();
         PointerGesture? gesture = _pendingPointerRelease;
@@ -900,7 +914,13 @@ public class TextBox : Control
         }
         finally { ClearPrivatePartCapture(gesture); }
         if (completed)
+        {
             PublishSelectionChanged(selectionChange);
+            bool contentCaptureReleased = releaseContentCaptureBeforeClick?.Invoke() != false;
+            if (contentCaptureReleased && !IsDisposed && gesture.IsPrimaryClick && primaryReleaseHit && IsClickable &&
+                continuationCurrent() && IsAttached && AttachmentVersion == gesture.Attachment)
+                OnClick(EventArgs.Empty);
+        }
         return completed;
     }
 
@@ -916,8 +936,10 @@ public class TextBox : Control
         return candidate;
     }
     internal override bool CompletePointerInteractionRelease(long identity, double x, double y,
-        LogicalBounds? currentWordBounds, Func<bool> completionCurrent) =>
-        CompleteTextPointerGesture(identity, completionCurrent, x, y, currentWordBounds);
+        LogicalBounds? currentWordBounds, bool primaryReleaseHit, Func<bool> completionCurrent,
+        Func<bool>? releaseContentCaptureBeforeClick = null) =>
+        CompleteTextPointerGesture(identity, completionCurrent, x, y, currentWordBounds, primaryReleaseHit,
+            releaseContentCaptureBeforeClick: releaseContentCaptureBeforeClick);
     internal void InvalidateWordClickCandidate()
     {
         VerifyOwnerThread();

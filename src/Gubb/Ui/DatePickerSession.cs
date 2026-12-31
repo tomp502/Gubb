@@ -270,14 +270,14 @@ internal sealed class DatePickerSession : IPopupSession
                     PopupKey.Up => EditorKey.Up, PopupKey.Down => EditorKey.Down,
                     PopupKey.Home => EditorKey.Home, _ => EditorKey.End
                 };
-                if (_controls is { } controls && controls.FocusedControl is { } focused && _calendar is { } calendar)
+                if (_controls is { } controls && controls.FocusedControl is Button focused && _calendar is { } calendar)
                     calendar.HandleFocusedKey(controls, focused, editorKey, repeat: false, shift: false, control: false,
                         alt: false, super: false, shortcut: false);
                 return new(PopupRoute.Consumed);
             }
             if (key == PopupKey.Enter)
             {
-                if (_controls is { } controls && controls.FocusedControl is { } focused && _calendar is { } calendar)
+                if (_controls is { } controls && controls.FocusedControl is Button focused && _calendar is { } calendar)
                     calendar.HandleFocusedKey(controls, focused, EditorKey.Enter, repeat: false, shift: false, control: false,
                         alt: false, super: false, shortcut: false);
                 return TakePendingCommit();

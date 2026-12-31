@@ -43,7 +43,7 @@ public partial class TabView : UiElement
     internal enum HeaderRevealIntent { RevealOnly, RevealThenFocus }
     internal sealed record HeaderSelectionRepairReceipt(HeaderSelectionRequest Request,
         long InputRevision, ControlCoordinator.InputOwner InputOwner, long InteractionGeneration, long FocusRevision,
-        Control? FocusedControl, long FocusedAttachment, bool KeyboardFocused,
+        UiElement? FocusedControl, long FocusedAttachment, bool KeyboardFocused,
         bool TransitionInProgress, bool Complete);
     internal sealed class HeaderStripCapture
     {
@@ -68,7 +68,7 @@ public partial class TabView : UiElement
         internal int SelectedIndex => Admission.SelectedIndex;
         internal long SelectionRevision => Admission.SelectionRevision;
         internal long SelectionRequestIdentity => Admission.SelectionRequestIdentity;
-        internal Control? PriorFocus => Admission.PriorFocus;
+        internal UiElement? PriorFocus => Admission.PriorFocus;
         internal long PriorFocusAttachment => Admission.PriorFocusAttachment;
         internal long FocusRevision => Admission.FocusRevision;
         internal long InputRevision { get; set; }
@@ -81,7 +81,7 @@ public partial class TabView : UiElement
     internal sealed record HeaderStripAdmission(TabView Owner, Button Button, UiElement Viewport,
         TypeAheadAncestorStamp[] Ancestry, long OwnerAttachment, long ButtonAttachment, long ViewportAttachment,
         int SelectedIndex, long SelectionRevision, long SelectionRequestIdentity, bool Forward, double ViewportWidth,
-        ControlCoordinator.PointerOwnerGeometry Geometry, Control? PriorFocus, long PriorFocusAttachment,
+        ControlCoordinator.PointerOwnerGeometry Geometry, UiElement? PriorFocus, long PriorFocusAttachment,
         long FocusRevision, bool KeyboardFocused, long InputRevision, long InteractionGeneration);
     internal sealed record HeaderGesture(TabView Owner, Button Header, long OwnerAttachment,
         long HeaderAttachment, long StructureRevision, long CloseVisibilityGeneration, bool IsCloseButton,
@@ -98,12 +98,12 @@ public partial class TabView : UiElement
         long TargetSelectionRevision, TabViewDockLink Link);
     internal sealed record PageRemovalFocusReceipt(long Identity, bool TransitionInProgress, TabView Owner, UiRoot Root, long OwnerAttachment,
         long RootAttachment, long SelectionRevision, long StructureRevision, UiElement Page, long PageAttachment, Button Header,
-        long HeaderAttachment, Button CloseButton, long CloseButtonAttachment, Control PriorFocus, long PriorFocusAttachment, long FocusRevision,
+        long HeaderAttachment, Button CloseButton, long CloseButtonAttachment, UiElement PriorFocus, long PriorFocusAttachment, long FocusRevision,
         long InputRevision, ControlCoordinator.InputOwner InputOwner, long InteractionGeneration);
     internal sealed record HeaderSelectionRequest(long Identity, TabView Owner, Button Header, int Index,
         long SelectionRevision, long OwnerAttachment, long HeaderAttachment, ControlCoordinator Coordinator, UiRoot Root, long RootAttachment,
         TypeAheadAncestorStamp[] Ancestry,
-        Control? PriorFocus, long PriorFocusAttachment, long KeyboardFocusRevision, bool KeyboardFocused,
+        UiElement? PriorFocus, long PriorFocusAttachment, long KeyboardFocusRevision, bool KeyboardFocused,
         long InputRevision, ControlCoordinator.InputOwner InputOwner, long InteractionGeneration, HeaderRevealIntent Intent, bool Ready);
     private TabHeaderRow? _headers;
     private UiElement? _headerStrip;
@@ -1415,7 +1415,7 @@ public partial class TabView : UiElement
         !button.IsDisposed && button.IsAttached && button.IsEnabled && !IsDisposed &&
         OwnerThreadId == coordinator.OwnerThreadId && IsEnabled && OwnsHeaderStripButton(button) &&
         coordinator.IsPointerOperationOwnerEligible(this, button, checkDetachingSubtree: false);
-    internal bool IsTabTraversalCandidate(int index) => index == SelectedIndex;
+    internal bool IsSelectedTabTraversalCandidate(int index) => index == SelectedIndex;
     internal void RememberFocusedHeader(Button? header, bool replace)
     {
         if (header is null)
@@ -1466,7 +1466,7 @@ public partial class TabView : UiElement
             geometry.Bounds != bounds || geometry.DrawingBounds != drawingBounds || geometry.Clip != clip ||
             HeaderViewport is not { } viewport || !root.TryGetPointerOperationLayout(this, button, null, out BlockLayoutResult layout) ||
             !TryGetHeaderStripScrollWidth(button, layout, out bool forward, out double width)) return null;
-        Control? priorFocus = root.FocusedControl;
+        UiElement? priorFocus = root.FocusedControl;
         TypeAheadAncestorStamp[] ancestry = root.CaptureInputFocusAncestry(button);
         long inputRevision = root.InputRevision, focusRevision = root.KeyboardFocusRevision;
         long interaction = root.InteractionGeneration;
@@ -1772,7 +1772,7 @@ public partial class TabView : UiElement
             ReferenceEquals(owner, this) && index == SelectedIndex;
     }
 
-    internal bool TryGetHiddenPageFocusFallback(Control priorFocus,
+    internal bool TryGetHiddenPageFocusFallback(UiElement priorFocus,
         out HeaderSelectionRepairReceipt? selectionRepair, out Button? header)
     {
         selectionRepair = _headerSelectionRepairReceipt is { } receipt &&
@@ -1787,7 +1787,7 @@ public partial class TabView : UiElement
         return TryGetSelectedHeaderFocusTarget(out header);
     }
 
-    internal void PrepareHeaderSelectionRepair(Control? focusedControl)
+    internal void PrepareHeaderSelectionRepair(UiElement? focusedControl)
     {
         bool focusedWithinHiddenPage = focusedControl is not null && OwnsHiddenPageNode(focusedControl);
         if (_headerSelectionRepairReceipt is { } existing)
@@ -1805,7 +1805,7 @@ public partial class TabView : UiElement
 
     internal bool ReconcileHiddenPageFocus(ControlCoordinator root, bool cancellationAlreadyCompleted = false)
     {
-        Control? focusedBeforeCancellation = root.FocusedControl;
+        UiElement? focusedBeforeCancellation = root.FocusedControl;
         if (focusedBeforeCancellation is null || !OwnsHiddenPageNode(focusedBeforeCancellation)) return true;
 
         long ownerAttachmentVersion = AttachmentVersion;
@@ -2722,14 +2722,14 @@ public partial class TabView : UiElement
     }
 
     internal void CapturePageRemovalFocus(UiRoot root, UiElement page, Button header, Button closeButton,
-        Control? focusedControl, long focusRevision, long inputRevision, ControlCoordinator.InputOwner inputOwner,
+        UiElement? focusedControl, long focusRevision, long inputRevision, ControlCoordinator.InputOwner inputOwner,
         long interactionGeneration)
     {
         if (_pageRemovalFocusReceipt is not null) return;
         long identity = checked(++_nextPageRemovalFocusReceiptId);
         if (IsDisposed || page.IsDisposed || header.IsDisposed || root.IsDisposed ||
             OwnerThreadId != Environment.CurrentManagedThreadId || focusedControl is null || focusedControl.IsDisposed) return;
-        Control focus = focusedControl;
+        UiElement focus = focusedControl;
         bool withinPage = false;
         for (UiNode? current = focus; current is not null; current = current.Parent)
             if (ReferenceEquals(current, page)) { withinPage = true; break; }
@@ -3539,7 +3539,7 @@ public partial class TabView : UiElement
             !TryGetOwnedHeaderIndex(header, out TabView owner, out int currentIndex) ||
             !ReferenceEquals(owner, this) || currentIndex != index) return null;
 
-        Control? priorFocus = coordinator.FocusedControl;
+        UiElement? priorFocus = coordinator.FocusedControl;
         TypeAheadAncestorStamp[] ancestry = coordinator.CaptureInputFocusAncestry(header);
         // Arrow navigation depends on the source sibling as well as the destination and their shared strip.
         if (intent == HeaderRevealIntent.RevealThenFocus && priorFocus is Button source)
@@ -3791,7 +3791,7 @@ public partial class TabView : UiElement
         {
             state = default;
             if (!TryGetOwnedPart(button, out int index, out bool isTitle)) return false;
-            state = new GeneratedButtonState(owner, isTitle, !isTitle || owner.IsTabTraversalCandidate(index));
+            state = new GeneratedButtonState(owner, isTitle, !isTitle || owner.IsSelectedTabTraversalCandidate(index));
             return true;
         }
 

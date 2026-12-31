@@ -14,6 +14,15 @@ namespace Gubb.Tests;
 [TestFixture]
 public sealed class ControlDrawingReplayTests
 {
+    private sealed class PlainKeyboardCard : UiElement
+    {
+        internal PlainKeyboardCard()
+        {
+            IsClickable = true;
+            KeyboardActivation = true;
+        }
+    }
+
     [Test]
     public void ToolbarInheritsNoWrapAcrossWidthsAndKeepsNormalLabelAndTextBoxValue()
     {
@@ -2134,6 +2143,95 @@ public sealed class ControlDrawingReplayTests
             Assert.That(control.TryGetEffectiveStyle(StyleProperties.Outline,
                 out EffectiveStyle<OutlineStyle?> outline), Is.True);
             return control.ResolveFocusOutline(outline.Value, outline.Source)?.Colour;
+        }
+    }
+
+    [Test]
+    public void Plain_keyboard_element_uses_framework_outline_and_preserves_explicit_focus_style()
+    {
+        (string Name, StyleSheet Theme)[] themes =
+        [
+            ("Gubb Light", SuppliedThemes.GubbLight),
+            ("Gubb Dark", SuppliedThemes.GubbDark),
+            ("Gubb Vivid", SuppliedThemes.GubbVivid),
+            ("Windows XP Blue", SuppliedThemes.WindowsXpBlue),
+            ("Windows 7", SuppliedThemes.Windows7)
+        ];
+
+        foreach ((string name, StyleSheet theme) in themes)
+        {
+            using var root = new UiRoot();
+            root.SetThemeStyleSheets([theme]);
+            var card = new PlainKeyboardCard();
+            card.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+            card.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(100));
+            card.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(40));
+            root.AddChild(card);
+
+            using var coordinator = new ControlCoordinator(root, static () => { });
+            var viewport = new LogicalBounds(0, 0, 120, 60);
+            coordinator.Update(viewport);
+            coordinator.SetKeyboardFocus(true);
+            Assert.That(coordinator.KeyboardNavigationKeyPressed(EditorKey.Tab, false, false, false, false, false),
+                Is.True, name);
+            coordinator.Update(viewport);
+            Assert.That(card.IsFocusVisible, Is.True, name);
+            Assert.That(card.TryGetEffectiveStyle(StyleProperties.Outline,
+                out EffectiveStyle<OutlineStyle?> frameworkOutline), Is.True, name);
+            Assert.That(frameworkOutline.Source.Origin, Is.EqualTo(StyleOrigin.Framework), name);
+            Assert.That(frameworkOutline.Value, Is.Not.Null, name);
+            RgbaColor frameworkColour = frameworkOutline.Value!.Value.Colour!.Value;
+            Assert.That(OutlineColours(card), Does.Contain(frameworkColour), name);
+
+            RgbaColor authoredColour = new(12, 34, 56, 255);
+            root.SetStyleSheets([new StyleSheet(
+            [
+                new StyleRule(":focus",
+                    new StyleDeclaration<OutlineStyle?>(StyleProperties.Outline,
+                        StyleValue<OutlineStyle?>.From(new OutlineStyle(2, authoredColour))),
+                    new StyleDeclaration<double>(StyleProperties.OutlineOffset, StyleValue<double>.From(-1d)))
+            ])]);
+            coordinator.Update(viewport);
+            Assert.That(OutlineColours(card), Does.Contain(authoredColour), name);
+
+            Assert.That(coordinator.TryGetDisplayPlacement(card, out LogicalBounds cardBounds, out _), Is.True, name);
+            double x = cardBounds.X + cardBounds.Width / 2;
+            double y = cardBounds.Y + cardBounds.Height / 2;
+            Assert.That(coordinator.PointerPressed(x, y), Is.True, name);
+            coordinator.Update(viewport);
+            Assert.That(coordinator.CaptureKeyboardFocus().Control, Is.SameAs(card), name);
+            Assert.That(card.IsFocused, Is.True, name);
+            Assert.That(card.IsFocusVisible, Is.False, name);
+            Assert.That(card.TryGetEffectiveStyle(StyleProperties.Outline,
+                out EffectiveStyle<OutlineStyle?> pointerOutline), Is.True, name);
+            Assert.That(pointerOutline.Value?.Colour, Is.EqualTo(authoredColour), name);
+            Assert.That(OutlineColours(card), Does.Contain(authoredColour), name);
+            coordinator.PointerReleased(x, y);
+
+            root.SetStyleSheets([]);
+            coordinator.Update(viewport);
+            Assert.That(card.IsFocused, Is.True, name);
+            Assert.That(card.IsFocusVisible, Is.False, name);
+            Assert.That(OutlineColours(card), Is.Empty, name);
+
+            RgbaColor[] OutlineColours(UiElement target)
+            {
+                using ControlFrame frame = coordinator.Capture();
+                Assert.That(coordinator.TryGetDisplayBounds(target, out LogicalBounds targetBounds), Is.True, name);
+                double centreX = targetBounds.X + targetBounds.Width / 2;
+                double centreY = targetBounds.Y + targetBounds.Height / 2;
+                return frame.DrawOrder
+                    .Where(entry => entry.Drawing is RoundedOutlineDrawing ||
+                        entry.Drawing is RectangleDrawing && !entry.Bounds.Contains(centreX, centreY))
+                    .Select(entry => entry.Drawing switch
+                    {
+                        RoundedOutlineDrawing rounded => rounded.Colour,
+                        RectangleDrawing rectangle => rectangle.Colour,
+                        _ => default
+                    })
+                    .Distinct()
+                    .ToArray();
+            }
         }
     }
 

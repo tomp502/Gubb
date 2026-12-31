@@ -10,6 +10,341 @@ namespace Gubb.Tests;
 [TestFixture]
 public sealed class FocusRequestAndRevealCoverageTests
 {
+    private sealed class KeyboardCard : UiElement
+    {
+        internal int ClickCount { get; private set; }
+        internal Action<bool>? FocusChanged { get; set; }
+
+        internal KeyboardCard(bool clickable = true, bool keyboardActivation = true)
+        {
+            IsClickable = clickable;
+            KeyboardActivation = keyboardActivation;
+        }
+
+        internal void SetKeyboardActivation(bool value) => KeyboardActivation = value;
+
+        protected override void OnClick(EventArgs args)
+        {
+            ClickCount++;
+            base.OnClick(args);
+        }
+
+        internal override void NotifyOwnedPartFocusChanged(bool focused) => FocusChanged?.Invoke(focused);
+    }
+
+    private sealed class RevokingFocusOwner : UiElement
+    {
+        private readonly Control _target;
+        private readonly Action _onChoice;
+
+        internal RevokingFocusOwner(Control target, Action onChoice)
+        {
+            _target = target;
+            _onChoice = onChoice;
+            AddChild(target);
+        }
+
+        protected override Control? GetFocusTarget()
+        {
+            _onChoice();
+            return _target;
+        }
+    }
+
+    private sealed class FocusChoiceOwner : UiElement
+    {
+        private Control _choice;
+        private Func<bool> _isChoiceFocused = static () => false;
+
+        internal TextBox? Editor { get; }
+        internal TextBox First { get; }
+        internal TextBox Second { get; }
+        internal Control SelectedChoice => _choice;
+        internal bool ChoiceWasQueriedAfterFocus { get; private set; }
+        internal bool ChangeChoiceOnEditorDeparture { get; set; }
+
+        internal FocusChoiceOwner(bool withPrivateEditor = false)
+        {
+            LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+            LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(180));
+            LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(100));
+
+            First = BlockEditor();
+            Second = BlockEditor();
+            _choice = First;
+            AddChild(First);
+            AddChild(Second);
+            if (withPrivateEditor)
+            {
+                TextBox editor = new(this);
+                Editor = editor;
+                editor.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+                editor.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(120));
+                editor.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(24));
+                AddChild(editor);
+            }
+        }
+
+        internal void ObserveChoiceFocus(Func<bool> isChoiceFocused) => _isChoiceFocused = isChoiceFocused;
+
+        protected override Control? GetFocusTarget()
+        {
+            if (_isChoiceFocused()) ChoiceWasQueriedAfterFocus = true;
+            return _choice;
+        }
+
+        internal override bool OwnsInputPart(Control part) => ReferenceEquals(part, Editor);
+
+        internal override bool HandleOwnedPartFocusLeaving(Control part,
+            ControlCoordinator.NumericFocusDisposition disposition, Control? nextFocusTarget)
+        {
+            if (!OwnsInputPart(part)) return false;
+            if (ChangeChoiceOnEditorDeparture)
+            {
+                _choice = Second;
+                ChangeChoiceOnEditorDeparture = false;
+            }
+            return true;
+        }
+    }
+    [Test]
+    public void Keyboard_enabled_element_is_a_real_tab_stop_and_reveals_its_editor()
+    {
+        var root = new UiRoot();
+        var before = BlockEditor("before");
+        var card = new KeyboardCard();
+        var editor = BlockEditor("edit");
+        card.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        card.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(180));
+        card.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(52));
+        card.AddChild(editor);
+        var after = BlockEditor("after");
+        UiElement viewport = Block(height: 72);
+        viewport.LocalStyle.Set(LayoutProperties.OverflowY, OverflowMode.Auto);
+        UiElement content = Block();
+        content.AddChild(before);
+        content.AddChild(Block(height: 120));
+        content.AddChild(card);
+        content.AddChild(after);
+        viewport.AddChild(content);
+        root.AddChild(viewport);
+
+        using var coordinator = new ControlCoordinator(root, static () => { }, measureText: MeasureText);
+        LogicalBounds bounds = new(0, 0, 220, 72);
+        coordinator.Update(bounds);
+        coordinator.SetKeyboardFocus(true);
+        Assert.That(coordinator.TryRequestFocus(before, static () => true), Is.True);
+
+        Assert.That(coordinator.FocusNext(backwards: false), Is.True);
+        Assert.That(coordinator.CaptureKeyboardFocus().Control, Is.SameAs(card));
+        Assert.That(viewport.ScrollOffsetY, Is.GreaterThan(0));
+        Assert.That(card.IsFocusVisible, Is.True);
+
+        Assert.That(coordinator.FocusNext(backwards: false), Is.True);
+        Assert.That(coordinator.CaptureKeyboardFocus().Control, Is.SameAs(editor));
+        Assert.That(Selector.Parse(":focus-within").TryMatch(card, out _), Is.True);
+        Assert.That(coordinator.FocusNext(backwards: false), Is.True);
+        Assert.That(coordinator.CaptureKeyboardFocus().Control, Is.SameAs(after));
+
+        Assert.That(coordinator.FocusNext(backwards: true), Is.True);
+        Assert.That(coordinator.CaptureKeyboardFocus().Control, Is.SameAs(editor));
+        Assert.That(coordinator.FocusNext(backwards: true), Is.True);
+        Assert.That(coordinator.CaptureKeyboardFocus().Control, Is.SameAs(card));
+
+        card.IsTabStop = false;
+        Assert.That(coordinator.TryRequestFocus(card, static () => true), Is.True,
+            "Tab exclusion does not prevent direct focus of an eligible action.");
+        Assert.That(coordinator.CaptureKeyboardFocus().Control, Is.SameAs(card));
+        Assert.That(coordinator.FocusNext(backwards: false), Is.True);
+        Assert.That(coordinator.CaptureKeyboardFocus().Control, Is.SameAs(editor));
+        Assert.That(coordinator.FocusNext(backwards: true), Is.True);
+        Assert.That(coordinator.CaptureKeyboardFocus().Control, Is.SameAs(before));
+    }
+
+    [Test]
+    public void Keyboard_activation_changes_cancel_only_the_held_keyboard_action()
+    {
+        var root = new UiRoot();
+        var card = new KeyboardCard();
+        card.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        card.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(180));
+        card.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(52));
+        root.AddChild(card);
+        using var coordinator = new ControlCoordinator(root, static () => { }, measureText: MeasureText);
+        LogicalBounds bounds = new(0, 0, 220, 72);
+        coordinator.Update(bounds);
+        coordinator.SetKeyboardFocus(true);
+        Assert.That(coordinator.TryRequestFocus(card, static () => true), Is.True);
+
+        Assert.That(coordinator.TryGetDisplayPlacement(card, out LogicalBounds cardBounds, out _), Is.True);
+        double x = cardBounds.X + 4;
+        double y = cardBounds.Y + cardBounds.Height - 4;
+        Assert.That(coordinator.PointerPressed(x, y), Is.True);
+        Assert.That(card.IsFocusVisible, Is.False, "A pointer action hides the keyboard focus cue.");
+        card.SetKeyboardActivation(false);
+        card.SetKeyboardActivation(true);
+        coordinator.PointerReleased(x, y);
+        Assert.That(card.ClickCount, Is.EqualTo(1), "Changing keyboard policy must not cancel a pointer press.");
+
+        coordinator.SpacePressed(isRepeat: false);
+        card.SetKeyboardActivation(false);
+        card.SetKeyboardActivation(true);
+        coordinator.SpaceReleased();
+        Assert.That(card.ClickCount, Is.EqualTo(1), "Re-enabling cannot complete the retired Space press.");
+
+        coordinator.SpacePressed(isRepeat: false);
+        coordinator.SpaceReleased();
+        Assert.That(card.ClickCount, Is.EqualTo(2), "A fresh Space press works after re-enabling.");
+        Assert.That(card.IsFocusVisible, Is.True);
+    }
+
+    [Test]
+    public void Hidden_and_zero_sized_plain_actions_do_not_take_keyboard_focus()
+    {
+        var root = new UiRoot();
+        var hidden = new KeyboardCard();
+        hidden.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        hidden.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(100));
+        hidden.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(40));
+        hidden.LocalStyle.Set(StyleProperties.Visibility, VisibilityMode.Hidden);
+        var zeroSized = new KeyboardCard();
+        zeroSized.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        zeroSized.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(0));
+        zeroSized.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(40));
+        var visible = new KeyboardCard();
+        visible.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        visible.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(100));
+        visible.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(40));
+        root.AddChild(hidden);
+        root.AddChild(zeroSized);
+        root.AddChild(visible);
+
+        using var coordinator = new ControlCoordinator(root, static () => { }, measureText: MeasureText);
+        coordinator.Update(new LogicalBounds(0, 0, 120, 140));
+        coordinator.SetKeyboardFocus(true);
+
+        Assert.That(coordinator.TryRequestFocus(hidden, static () => true), Is.False);
+        Assert.That(coordinator.TryRequestFocus(zeroSized, static () => true), Is.False);
+        Assert.That(coordinator.TryInvokeFocusedAction(hidden, static () => true), Is.False);
+        Assert.That(coordinator.TryInvokeFocusedAction(zeroSized, static () => true), Is.False);
+        coordinator.SpacePressed(isRepeat: false);
+        coordinator.SpaceReleased();
+        Assert.That(hidden.ClickCount, Is.Zero);
+        Assert.That(zeroSized.ClickCount, Is.Zero);
+
+        Assert.That(coordinator.FocusNext(backwards: false), Is.True);
+        Assert.That(coordinator.CaptureKeyboardFocus().Control, Is.SameAs(visible));
+        Assert.That(coordinator.TryInvokeFocusedAction(visible, static () => true), Is.True);
+        Assert.That(visible.ClickCount, Is.EqualTo(1));
+    }
+
+    [Test]
+    public void Hiding_a_tab_page_cancels_its_held_keyboard_action()
+    {
+        var root = new UiRoot();
+        var card = new KeyboardCard();
+        card.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        card.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(100));
+        card.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(40));
+        UiElement cardPage = Block();
+        cardPage.AddChild(card);
+        UiElement otherPage = Block();
+        var tabs = new TabView([("Card", cardPage), ("Other", otherPage)]);
+        tabs.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(140));
+        tabs.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(100));
+        root.AddChild(tabs);
+
+        using var coordinator = new ControlCoordinator(root, static () => { }, measureText: MeasureText);
+        LogicalBounds bounds = new(0, 0, 140, 100);
+        coordinator.Update(bounds);
+        coordinator.SetKeyboardFocus(true);
+        Assert.That(coordinator.TryRequestFocus(card, static () => true), Is.True);
+
+        coordinator.SpacePressed(isRepeat: false);
+        tabs.SelectedIndex = 1;
+        coordinator.Update(bounds);
+        coordinator.SpaceReleased();
+
+        Assert.That(card.ClickCount, Is.Zero, "A hidden page cannot complete its outstanding Space press.");
+
+        tabs.SelectedIndex = 0;
+        coordinator.Update(bounds);
+        Assert.That(coordinator.TryRequestFocus(card, static () => true), Is.True);
+        coordinator.SpacePressed(isRepeat: false);
+        coordinator.SpaceReleased();
+        Assert.That(card.ClickCount, Is.EqualTo(1), "Returning to the page allows a fresh keyboard action.");
+    }
+
+    [Test]
+    public void Keyboard_action_requires_clickability_and_keyboard_opt_in()
+    {
+        using var mouseOnly = new KeyboardCard(clickable: true, keyboardActivation: false);
+        using var keyboardOnly = new KeyboardCard(clickable: false, keyboardActivation: true);
+        using var subscriptionOnly = new KeyboardCard(clickable: false, keyboardActivation: false);
+        EventHandler observer = static (_, _) => { };
+        subscriptionOnly.Click += observer;
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(mouseOnly.HasDirectKeyboardAction, Is.False);
+            Assert.That(mouseOnly.IsTabTraversalCandidate, Is.False);
+            Assert.That(keyboardOnly.HasDirectKeyboardAction, Is.False);
+            Assert.That(keyboardOnly.IsTabTraversalCandidate, Is.False);
+            Assert.That(subscriptionOnly.IsClickable, Is.True);
+            Assert.That(subscriptionOnly.HasDirectKeyboardAction, Is.False);
+            Assert.That(subscriptionOnly.IsTabTraversalCandidate, Is.False);
+        });
+
+        var keyboardFirst = new KeyboardCard(clickable: false, keyboardActivation: true);
+        keyboardFirst.Click += observer;
+        Assert.That(keyboardFirst.HasDirectKeyboardAction, Is.True);
+        keyboardFirst.Click -= observer;
+        Assert.That(keyboardFirst.HasDirectKeyboardAction, Is.False);
+
+        var clickFirst = new KeyboardCard(clickable: true, keyboardActivation: false);
+        Assert.That(clickFirst.HasDirectKeyboardAction, Is.False);
+        clickFirst.SetKeyboardActivation(true);
+        Assert.That(clickFirst.HasDirectKeyboardAction, Is.True);
+    }
+
+    [Test]
+    public void ListView_pointer_selection_and_next_key_work_after_plain_element_focus()
+    {
+        var root = new UiRoot();
+        var card = new KeyboardCard();
+        card.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        card.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(100));
+        card.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(40));
+
+        var view = new ListView([new ListViewColumn("Name", 100)]);
+        view.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        view.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(100));
+        view.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(80));
+        var first = new ListViewItem(["First"]);
+        var second = new ListViewItem(["Second"]);
+        view.AddItem(first);
+        view.AddItem(second);
+        root.AddChild(card);
+        root.AddChild(view);
+
+        using var coordinator = new ControlCoordinator(root, static () => { }, measureText: MeasureText);
+        coordinator.Update(new LogicalBounds(0, 0, 120, 140));
+        coordinator.SetKeyboardFocus(true);
+        Assert.That(coordinator.TryRequestFocus(card, static () => true), Is.True);
+
+        Assert.That(coordinator.TryGetDisplayPlacement(view.Row(first)!, out LogicalBounds firstBounds, out _,
+            requireEnabled: true), Is.True);
+        double x = firstBounds.X + firstBounds.Width / 2;
+        double y = firstBounds.Y + firstBounds.Height / 2;
+        Assert.That(coordinator.PointerPressed(x, y), Is.True);
+        coordinator.PointerReleased(x, y);
+
+        Assert.That(view.SelectedItem, Is.SameAs(first));
+        Assert.That(coordinator.HandleFocusedKey(EditorKey.Down, repeat: false, shift: false, control: false,
+            alt: false, super: false, shortcut: false), Is.True);
+        Assert.That(view.SelectedItem, Is.SameAs(second));
+    }
+
     [Test]
     public void Vertical_scroll_requests_notify_only_when_the_clamped_offset_changes()
     {
@@ -182,6 +517,122 @@ public sealed class FocusRequestAndRevealCoverageTests
     }
 
     [Test]
+    public void Composite_focus_request_does_not_choose_again_with_its_installed_destination()
+    {
+        var root = new UiRoot();
+        var source = BlockEditor("source");
+        var owner = new FocusChoiceOwner();
+        root.AddChild(source);
+        root.AddChild(owner);
+
+        using var coordinator = new ControlCoordinator(root, static () => { }, measureText: MeasureText);
+        coordinator.Update(new LogicalBounds(0, 0, 220, 140));
+        coordinator.SetKeyboardFocus(true);
+        Assert.That(coordinator.TryRequestFocus(source, static () => true), Is.True);
+        owner.ObserveChoiceFocus(() => ReferenceEquals(coordinator.TestingFocusedControl, owner.First));
+
+        Assert.That(coordinator.TryRequestFocus((UiElement)owner, static () => true), Is.True);
+        Assert.That(coordinator.CaptureKeyboardFocus().Control, Is.SameAs(owner.First));
+        Assert.That(owner.ChoiceWasQueriedAfterFocus, Is.False,
+            "The chooser must not be asked to choose again with its newly installed destination as current.");
+
+        coordinator.InputText("next");
+        Assert.That(owner.First.Text, Is.EqualTo("next"));
+    }
+
+    [Test]
+    public void Changed_composite_choice_during_editor_departure_is_refused_until_next_request()
+    {
+        var root = new UiRoot();
+        var owner = new FocusChoiceOwner(withPrivateEditor: true)
+        {
+            ChangeChoiceOnEditorDeparture = true
+        };
+        TextBox editor = owner.Editor!;
+        root.AddChild(owner);
+
+        using var coordinator = new ControlCoordinator(root, static () => { }, measureText: MeasureText);
+        coordinator.Update(new LogicalBounds(0, 0, 220, 140));
+        coordinator.SetKeyboardFocus(true);
+        Assert.That(coordinator.TryRequestFocus(editor, static () => true), Is.True);
+        coordinator.InputText("draft");
+
+        Assert.That(coordinator.TryRequestFocus((UiElement)owner, static () => true), Is.False);
+        Assert.That(owner.SelectedChoice, Is.SameAs(owner.Second), "The editor departure changed the live choice.");
+        Assert.That(coordinator.CaptureKeyboardFocus().Control, Is.SameAs(editor));
+        Assert.That(editor.Text, Is.EqualTo("draft"));
+        Assert.That(owner.First.Text, Is.Empty);
+        Assert.That(owner.Second.Text, Is.Empty);
+
+        Assert.That(coordinator.TryRequestFocus((UiElement)owner, static () => true), Is.True);
+        Assert.That(coordinator.CaptureKeyboardFocus().Control, Is.SameAs(owner.Second));
+        Assert.That(editor.Text, Is.EqualTo("draft"));
+        coordinator.InputText("next");
+        Assert.That(owner.Second.Text, Is.EqualTo("next"));
+        Assert.That(owner.First.Text, Is.Empty);
+    }
+
+    [Test]
+    public void Focus_notification_sees_new_attachment_and_successor_keeps_input()
+    {
+        var root = new UiRoot();
+        var oldFocus = new KeyboardCard();
+        var target = new KeyboardCard();
+        var successor = new KeyboardCard();
+        void Place(KeyboardCard card)
+        {
+            card.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+            card.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(100));
+            card.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(40));
+        }
+        Place(oldFocus);
+        Place(target);
+        Place(successor);
+        root.AddChild(oldFocus);
+        root.AddChild(target);
+        root.AddChild(successor);
+
+        using var coordinator = new ControlCoordinator(root, static () => { }, measureText: MeasureText);
+        LogicalBounds viewport = new(0, 0, 120, 140);
+        coordinator.Update(viewport);
+        coordinator.SetKeyboardFocus(true);
+        Assert.That(coordinator.TryRequestFocus(oldFocus, static () => true), Is.True);
+        long oldAttachment = coordinator.FocusedAttachmentVersion;
+
+        Assert.That(root.RemoveChild(target), Is.True);
+        root.AddChild(target);
+        coordinator.Update(viewport);
+        long targetAttachment = target.AttachmentVersion;
+        Assert.That(targetAttachment, Is.Not.EqualTo(oldAttachment));
+
+        UiElement? focusSeenInCallback = null;
+        long attachmentSeenInCallback = -1;
+        bool removedInCallback = false;
+        bool successorAccepted = false;
+        target.FocusChanged = focused =>
+        {
+            if (!focused) return;
+            focusSeenInCallback = coordinator.TestingFocusedControl;
+            attachmentSeenInCallback = coordinator.FocusedAttachmentVersion;
+            removedInCallback = root.RemoveChild(target);
+            successorAccepted = coordinator.TryRequestFocus(successor, static () => true);
+        };
+
+        Assert.That(coordinator.TryRequestFocus(target, static () => true), Is.False);
+        Assert.That(focusSeenInCallback, Is.SameAs(target));
+        Assert.That(attachmentSeenInCallback, Is.EqualTo(targetAttachment));
+        Assert.That(removedInCallback, Is.True);
+        Assert.That(successorAccepted, Is.True);
+        Assert.That(coordinator.TestingFocusedControl, Is.SameAs(successor));
+        Assert.That(coordinator.FocusedAttachmentVersion, Is.EqualTo(successor.AttachmentVersion));
+
+        coordinator.SpacePressed(isRepeat: false);
+        coordinator.SpaceReleased();
+        Assert.That(successor.ClickCount, Is.EqualTo(1));
+        Assert.That(target.ClickCount, Is.Zero);
+    }
+
+    [Test]
     public void Composite_focus_request_stops_when_host_authority_is_revoked()
     {
         var root = new UiRoot();
@@ -189,21 +640,31 @@ public sealed class FocusRequestAndRevealCoverageTests
         var source = new Button("Current focus");
         source.Click += (_, _) => sourceClicks++;
         UiElement column = FlexColumn(260, 280);
-        var list = new ListBox();
-        list.AddItem(new ListItem("Requested item"));
+        bool hostAuthority = true;
+        int choiceCalls = 0;
+        var requested = new Button("Requested item");
+        requested.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(160));
+        requested.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(32));
+        var owner = new RevokingFocusOwner(requested, () =>
+        {
+            choiceCalls++;
+            hostAuthority = false;
+        });
+        owner.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        owner.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(180));
+        owner.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(40));
         column.AddChild(source);
-        column.AddChild(list);
+        column.AddChild(owner);
         root.AddChild(column);
         using var coordinator = new ControlCoordinator(root, static () => { }, measureText: MeasureText);
         coordinator.Update(new LogicalBounds(0, 0, 260, 280));
         coordinator.SetKeyboardFocus(true);
         Assert.That(coordinator.SetKeyboardTarget(source), Is.True);
-        int authorityChecks = 0;
-
-        bool accepted = coordinator.TryRequestFocus((UiElement)list, () => ++authorityChecks == 1);
+        bool accepted = coordinator.TryRequestFocus(owner, () => hostAuthority);
         Assert.That(accepted, Is.False);
-        Assert.That(authorityChecks, Is.GreaterThanOrEqualTo(2));
-        Assert.That(coordinator.HasTypeAheadFocus, Is.False);
+        Assert.That(choiceCalls, Is.GreaterThan(0), "The composite actually chose its requested part before permission was revoked.");
+        Assert.That(coordinator.CaptureKeyboardFocus().Control, Is.SameAs(source),
+            "Revoking host authority during composite choice leaves the current target focused.");
         coordinator.SpacePressed(isRepeat: false);
         coordinator.SpaceReleased();
         Assert.That(sourceClicks, Is.EqualTo(1));
@@ -262,7 +723,7 @@ public sealed class FocusRequestAndRevealCoverageTests
         Assert.That(ControlEnabledState.IsEnabled(primary), Is.False);
         Assert.That(ControlEnabledState.IsEnabled(arrow), Is.False);
         Assert.That(coordinator.TryRequestFocus(split, static () => true), Is.False);
-        Control? focusBeforeDisabledPress = coordinator.FocusedControl;
+        UiElement? focusBeforeDisabledPress = coordinator.FocusedControl;
 
         double clickX = primaryBounds.BorderBox.X + primaryBounds.BorderBox.Width / 2;
         double clickY = primaryBounds.BorderBox.Y + primaryBounds.BorderBox.Height / 2;
@@ -395,20 +856,31 @@ public sealed class FocusRequestAndRevealCoverageTests
         UiElement oldAncestor = Block(width: 240, height: 32);
         var oldEditor = BlockEditor();
         var target = BlockEditor();
+        var nextEditor = BlockEditor();
         oldAncestor.AddChild(oldEditor);
         column.AddChild(oldAncestor);
         column.AddChild(target);
+        column.AddChild(nextEditor);
         root.AddChild(column);
         using var coordinator = new ControlCoordinator(root, static () => { }, measureText: MeasureText);
-        coordinator.Update(new LogicalBounds(0, 0, 260, 180));
+        LogicalBounds viewport = new(0, 0, 260, 180);
+        coordinator.Update(viewport);
         coordinator.SetKeyboardFocus(true);
         Assert.That(coordinator.SetKeyboardTarget(oldEditor), Is.True);
-        oldAncestor.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.None);
 
-        int authorityChecks = 0;
-        Assert.That(coordinator.TryRequestFocus(target, () => ++authorityChecks == 1), Is.False);
-        Assert.That(authorityChecks, Is.GreaterThanOrEqualTo(2));
+        bool accepted = coordinator.TryRequestFocus(target, () =>
+        {
+            oldAncestor.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.None);
+            coordinator.Update(viewport);
+            return false;
+        });
+        Assert.That(accepted, Is.False);
         Assert.That(coordinator.HasTextBoxFocus, Is.False);
+        Assert.That(coordinator.CaptureKeyboardFocus().Control, Is.Not.SameAs(target));
+        Assert.That(coordinator.SetKeyboardTarget(nextEditor), Is.True);
+        coordinator.InputText("next");
+        Assert.That(nextEditor.Text, Is.EqualTo("next"),
+            "The next explicit target still receives input after refresh retires the hidden editor.");
     }
 
     [Test]

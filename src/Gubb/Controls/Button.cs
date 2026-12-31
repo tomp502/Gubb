@@ -70,7 +70,6 @@ public class Button : Control
     private bool _frameworkDefaultActionCue;
     private bool _suppressLabelEditText;
     internal string? AuthoredMenuJson { get; set; }
-    private EventHandler? _click;
     private ICommand? _command;
     private object? _commandParameter;
     private UiElement? _registeredInputFocusOwner;
@@ -88,7 +87,7 @@ public class Button : Control
     internal readonly record struct MenuBarPressAdmission(long RegistrationId, long OperationSerial,
         ControlCoordinator.MenuInputState Origin);
     private readonly record struct MenuBarPointerReturnFocusReceipt(long RegistrationId, long OperationSerial,
-        long HeaderAttachment, Control? Focus, long FocusAttachment);
+        long HeaderAttachment, UiElement? Focus, long FocusAttachment);
     private MenuBarPointerReturnFocusReceipt? _menuBarPointerReturnFocusReceipt;
     internal readonly record struct MenuBarSpaceActivation(long Identity, long RegistrationId, long OperationSerial);
     private MenuBarSpaceActivation? _menuBarSpaceActivation;
@@ -319,7 +318,7 @@ public class Button : Control
     }
 
     internal bool TryTakeMenuBarPointerReturnFocus(long registrationId, long currentOperationSerial,
-        out (Control? Control, long AttachmentVersion) focus)
+        out (UiElement? Control, long AttachmentVersion) focus)
     {
         VerifyOwnerThread();
         MenuBarPointerReturnFocusReceipt? pending = _menuBarPointerReturnFocusReceipt;
@@ -429,7 +428,7 @@ public class Button : Control
         owner.ResolveOwnedButtonLogicalFocusTarget(this) is not null
             ? owner.ResolveOwnedButtonTabTarget(this)
             : this;
-    internal bool IsOrdinaryFormActionCandidate => IsCollectionPartActivatable && AllowsFormAndMenuActions &&
+    internal override bool IsOrdinaryFormActionCandidate => IsCollectionPartActivatable && AllowsFormAndMenuActions &&
         (CollectionOwner is not { } owner || !owner.OwnsInputPart(this) || owner.IsOwnedButtonFormDefaultCandidate(this));
     internal bool IsMenuBarHeaderCandidate => AllowsFormAndMenuActions &&
         Parent is not ToolBar { IsOverflowEnabled: true } &&
@@ -480,11 +479,14 @@ public class Button : Control
     public Button(string caption = "Button")
     {
         ArgumentNullException.ThrowIfNull(caption);
+        IsClickable = true;
         Tag = "button";
         SetPlainTextContent(caption);
     }
 
-    internal override UiElement? ResolvePressTarget() => this;
+    internal bool HasRegisteredInputFocusTarget => _registeredInputFocusOwner is not null && _registeredInputFocusTarget is not null;
+
+    internal override UiElement? ResolvePressTarget() => IsClickable ? this : null;
     internal override UiElement? ResolveInputFocusTarget()
     {
         if (CollectionOwner is { } owner && owner.OwnsInputPart(this))
@@ -847,10 +849,9 @@ public class Button : Control
     internal override bool CanContinueInputPress(long identity, InputPressRootStamp expected, InputPressRootStamp current) =>
         _ownedButtonPressIdentity != identity || IsOwnedButtonPressCurrent(identity);
 
-    internal override bool ActivateInputPress(long identity)
+    internal override void ActivateInputPress(long identity, CustomControlPointerPosition? pointerPosition)
     {
         DispatchClick();
-        return true;
     }
 
     internal override bool TryAdvanceInputPressRootStamp(long identity, InputPressRootStamp previous,
@@ -960,14 +961,6 @@ public class Button : Control
     }
 
     internal override bool IsPressedForContentDrawing => IsPressed;
-
-    /// <summary>Occurs when an accepted button activation raises its click notification.</summary>
-    /// <remarks>Subscribe on the UI thread. This event reports activation; <see cref="IsPressed"/> reports the current press state.</remarks>
-    public event EventHandler? Click
-    {
-        add { VerifyOwnerThread(); _click += value; }
-        remove { VerifyOwnerThread(); _click -= value; }
-    }
 
     /// <summary>Gets or sets the command invoked after an admitted click notification.</summary>
     /// <remarks>The command is checked at activation time. Its availability does not change button input or focus.</remarks>
@@ -1164,16 +1157,6 @@ public class Button : Control
         finally { dispatched?.Invoke(this, dispatchId, completed); }
     }
 
-    /// <summary>Publishes the button's click notification.</summary>
-    /// <param name="args">Event arguments supplied by the activation.</param>
-    /// <remarks>Override to add behaviour around notification. Call base to invoke <see cref="Click"/> subscribers.</remarks>
-    /// <exception cref="ArgumentNullException"><paramref name="args"/> is <see langword="null"/>.</exception>
-    protected virtual void OnClick(EventArgs args)
-    {
-        ArgumentNullException.ThrowIfNull(args);
-        _click?.Invoke(this, args);
-    }
-
     private void ExecuteCurrentCommand()
     {
         if (IsDisposed) return;
@@ -1210,7 +1193,6 @@ public class Button : Control
         }
         finally
         {
-            _click = null;
             _command = null;
             _commandParameter = null;
             OwnerClick = null;

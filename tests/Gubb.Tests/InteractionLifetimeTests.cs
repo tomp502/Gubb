@@ -69,11 +69,11 @@ public sealed class InteractionLifetimeTests
         (double x, double y) = Centre(coordinator, checkBox);
 
         Assert.That(coordinator.PointerPressed(x, y), Is.True);
-        Assert.That(checkBox.IsPressed, Is.True);
+        Assert.That(checkBox.IsInputPressPressed, Is.True);
         Assert.That(checkBox.IsChecked, Is.False);
         coordinator.PointerReleased(x, y);
 
-        Assert.That(checkBox.IsPressed, Is.False);
+        Assert.That(checkBox.IsInputPressPressed, Is.False);
         Assert.That(checkBox.IsChecked, Is.True);
         Assert.That(changes, Is.EqualTo(new[] { true }));
     }
@@ -97,7 +97,7 @@ public sealed class InteractionLifetimeTests
             classifiedChanged: (node, kind) =>
             {
                 if (!watchPressedClear || callbackEntered || !ReferenceEquals(node, checkBox) ||
-                    kind != UiChangeKind.State || checkBox.IsPressed)
+                    kind != UiChangeKind.State || checkBox.IsInputPressPressed)
                     return;
 
                 callbackEntered = true;
@@ -123,7 +123,7 @@ public sealed class InteractionLifetimeTests
             (double x, double y) = Centre(coordinator, checkBox);
 
             Assert.That(coordinator.PointerPressed(x, y), Is.True);
-            Assert.That(checkBox.IsPressed, Is.True);
+            Assert.That(checkBox.IsInputPressPressed, Is.True);
             watchPressedClear = true;
             coordinator.PointerReleased(x, y);
 
@@ -342,7 +342,7 @@ public sealed class InteractionLifetimeTests
         Assert.That(editorSelectionChanges, Is.EqualTo(1));
     }
 
-    private readonly record struct EditorState(Control? FocusedControl, long FocusRevision, int SelectionStart,
+    private readonly record struct EditorState(UiElement? FocusedControl, long FocusRevision, int SelectionStart,
         int SelectionLength, int Caret, double HorizontalScroll, double VerticalScroll);
 
     private static EditorState CaptureEditorState(TabsHarness fixture, TextEditor editor)

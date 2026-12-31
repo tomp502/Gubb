@@ -76,7 +76,6 @@ public class NumericUpDown : UiElement
     private decimal _maximum = 100m;
     private decimal _increment = 1m;
     private int _maxDecimalPlaces = 28;
-    private bool _isTabStop = true;
     private EventHandler<NumericValueChangedEventArgs>? _valueChanged;
     internal event EventHandler<NumericValueChangedEventArgs>? OwnerValueChanged;
     private EventHandler<NumericCommitRejectedEventArgs>? _commitRejected;
@@ -192,11 +191,16 @@ public class NumericUpDown : UiElement
             _maxDecimalPlaces = value;
         }
     }
-    /// <summary>Gets or sets whether the editor participates in keyboard tab navigation.</summary>
-    public bool IsTabStop
+    internal override bool GetTabStop()
     {
-        get { VerifyPublicAccess(); return _isTabStop; }
-        set { VerifyPublicAccess(); if (_isTabStop == value) return; _isTabStop = value; _editor.IsTabStop = value; NotifyChanged(UiChangeKind.State); }
+        VerifyPublicAccess();
+        return _editor.IsTabStop;
+    }
+
+    internal override void SetTabStop(bool value)
+    {
+        VerifyPublicAccess();
+        _editor.IsTabStop = value;
     }
 
     /// <summary>Occurs after the committed value changes through assignment, range clamping, a successful commit or a step button.</summary>
@@ -780,9 +784,9 @@ public class NumericUpDown : UiElement
         ReferenceEquals(_incrementButton.InternalChildren[0], _incrementCaption) && ReferenceEquals(_decrementButton.InternalChildren[0], _decrementCaption);
 
     internal bool HasPristineCompiledScaffold(bool expectedEnabled = true, bool expectedTabStop = true) => HasOwnedPartStructure() &&
-        IsEnabled == expectedEnabled && _isTabStop == expectedTabStop && _maxDecimalPlaces == 28 &&
+        IsEnabled == expectedEnabled && _editor.IsTabStop == expectedTabStop && _maxDecimalPlaces == 28 &&
         !_editor.IsPassword && !_editor.IsReadOnly && _editor.MaxLength is null && _editor.Placeholder.Length == 0 &&
-        _editor.SizeInCharacters == 10 && _editor.IsTabStop == _isTabStop && _editor.IsEnabled &&
+        _editor.SizeInCharacters == 10 && _editor.IsEnabled &&
         (IsPendingCompiled ? _editor.Text == "0" : _editor.Text == Display(_value)) &&
         _incrementButton.IsTabStop == false &&
         _decrementButton.IsTabStop == false && _incrementButton.IsEnabled && _decrementButton.IsEnabled &&
@@ -818,7 +822,6 @@ public class NumericUpDown : UiElement
         if (isEnabled.HasValue) IsEnabled = isEnabled.Value;
         if (isTabStop.HasValue)
         {
-            _isTabStop = isTabStop.Value;
             _editor.IsTabStop = isTabStop.Value;
         }
         _editor.Text = Display(value);

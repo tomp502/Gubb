@@ -68,8 +68,8 @@ public class RangeSlider : Control
         contribution.Add(FrameworkStyleDefaults.SliderTrackThickness);
         if (IsFocusVisible)
         {
-            contribution.Add(FrameworkStyleDefaults.SliderFocusOutline);
-            contribution.Add(FrameworkStyleDefaults.SliderFocusOutlineOffset);
+            contribution.Add(FrameworkStyleDefaults.ControlVisualDefaultsOutline);
+            contribution.Add(FrameworkStyleDefaults.ControlVisualDefaultsOutlineOffset);
         }
         return false;
     }

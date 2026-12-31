@@ -63,7 +63,7 @@ public partial class ComboBox : UiElement
     private readonly TextBox.EditOwnerParticipant _editorEditOwner;
     private readonly Button _arrow;
     private int _selectedIndex = -1;
-    private bool _isTabStop = true, _partsReleased, _suggestionsEnabled;
+    private bool _partsReleased, _suggestionsEnabled;
     private long _operationSerial, _valueRevision, _enabledSerial, _suggestionsSettingsRevision;
     private long _itemsRevision;
     private Action? _cancelPicker;
@@ -246,12 +246,6 @@ public partial class ComboBox : UiElement
             NotifyChanged(UiChangeKind.State);
         }
     }
-    /// <summary>Gets or sets whether the editor participates in keyboard tab navigation.</summary>
-    public bool IsTabStop
-    {
-        get { VerifyOwnerThread(); return _isTabStop; }
-        set { VerifyOwnerThread(); EnsurePartsAvailable(); if (_isTabStop == value) return; _isTabStop = value; _editor.IsTabStop = value; NotifyChanged(UiChangeKind.State); }
-    }
     /// <summary>Occurs after text or selected-item state changes through typing or the control's public setters.</summary>
     /// <remarks>Changing only the item snapshot does not raise this event when the text and selected index stay the same.</remarks>
     public event EventHandler<ComboBoxValueChangedEventArgs> ValueChanged
@@ -266,6 +260,14 @@ public partial class ComboBox : UiElement
     {
         ArgumentNullException.ThrowIfNull(args);
         _valueChanged?.Invoke(this, args);
+    }
+
+    internal override bool GetTabStop() => _editor.IsTabStop;
+    internal override void SetTabStop(bool value)
+    {
+        VerifyOwnerThread();
+        EnsurePartsAvailable();
+        _editor.IsTabStop = value;
     }
 
     internal TextBox Editor => _editor;
@@ -375,13 +377,13 @@ public partial class ComboBox : UiElement
             HasOriginalParts && HasDefaultCompiledState;
     }
 
-    internal bool HasDefaultCompiledState => !IsDisposed && !_editor.IsDisposed && _selectedIndex == -1 && _isTabStop &&
+    internal bool HasDefaultCompiledState => !IsDisposed && !_editor.IsDisposed && _selectedIndex == -1 &&
         !_partsReleased && _cancelPicker is null && IsEnabled;
 
     internal bool HasOriginalParts => !IsDisposed && !_editor.IsDisposed && !_arrow.IsDisposed &&
         _editor.Parent == this && _arrow.Parent == this && InternalChildren.Count == 2 &&
         ReferenceEquals(InternalChildren[0], _editor) && ReferenceEquals(InternalChildren[1], _arrow) &&
-        _editor.Tag == "input" && _editor.Id is null && _editor.Classes.Contains("stepper-editor", StringComparer.Ordinal) && _editor.IsEnabled && _editor.IsTabStop &&
+        _editor.Tag == "input" && _editor.Id is null && _editor.Classes.Contains("stepper-editor", StringComparer.Ordinal) && _editor.IsEnabled &&
         !_editor.IsReadOnly && !_editor.IsPassword && _editor.MaxLength is null && _editor.SizeInCharacters == 20 &&
         _editor.InternalChildren.Count == 0 && _arrow.Tag == "button" && _arrow.Id is null &&
         _arrow.Classes.Contains("stepper-button", StringComparer.Ordinal) &&
