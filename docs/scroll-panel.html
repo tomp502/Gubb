@@ -142,7 +142,7 @@
 <p>Add <code>using Gubb.Controls;</code> in the file containing this code. Keep <code>using Gubb.Hosting;</code> if that file declares or loads a Gubb form.</p><pre><code class="language-csharp">var controls = new MyApp.FormControls(Instance);
 var panel = controls.Options;
 controls.Top.Click += (_, _) =&gt; panel.Viewport.ScrollTo(0);</code></pre>
-<p>For a C# form, put the children in <code>Content</code>. Use the two-argument constructor with <code>horizontalScrollBar: true</code> if your content also needs a horizontal bar.</p>
+<p>For a C# form, add <code>using Gubb.Layout;</code> and put the children in <code>Content</code>. Use the two-argument constructor with <code>horizontalScrollBar: true</code> if your content also needs a horizontal bar.</p>
 <pre><code class="language-csharp">var panel = new ScrollPanel(80);
 for (int n = 1; n &lt;= 8; n++)
 {

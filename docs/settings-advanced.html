@@ -126,7 +126,7 @@
       <p>The sample generates a class for each form. The main window uses <code>MainControls</code>. This entry in <code>Gubb.Preferences.csproj</code> gives the dialogue its own <code>PreferencesControls</code> class.</p>
       <pre><code class="language-xml">&lt;GubbForm Include="Forms/Preferences/Form.html" OutputFile="PreferencesForm.gubb" ResourceName="PreferencesForm.gubb"
           ControlsClass="Gubb.Preferences.PreferencesControls" /&gt;</code></pre>
-      <p><code>PreferencesDialog.OnLoad</code> already keeps references to the three fields and the status label. You can use those same variables in the new click handler.</p>
+      <p>Use the existing <code>controls</code> variable in <code>PreferencesDialog.OnLoad</code> to reach the three fields and the status label.</p>
 
       <h2>Add Restore defaults</h2>
       <p>In <code>Forms/Preferences/Form.html</code>, add a third button to the existing action row. It uses the existing button class and fits the current row:</p>
@@ -134,11 +134,11 @@
       <p>Build the project to generate <code>controls.RestoreDefaults</code> from the new ID. In <code>PreferencesDialog.OnLoad</code>, add the handler alongside Apply and Cancel.</p>
       <pre><code class="language-csharp">controls.RestoreDefaults.Click += (_, _) =&gt;
 {
-    greeting.Text = MainForm.Defaults["greeting"].AsString();
-    hints.IsChecked = MainForm.Defaults["hintsEnabled"].AsBoolean();
-    pageSize.Text = MainForm.Defaults["pageSize"].AsInt64()
+    controls.Greeting.Text = MainForm.Defaults["greeting"].AsString();
+    controls.HintsEnabled.IsChecked = MainForm.Defaults["hintsEnabled"].AsBoolean();
+    controls.PageSize.Text = MainForm.Defaults["pageSize"].AsInt64()
         .ToString(System.Globalization.CultureInfo.InvariantCulture);
-    status.Text = "Defaults restored. Apply to save.";
+    controls.Status.Text = "Defaults restored. Apply to save.";
 };</code></pre>
       <p>Leave the call to <code>SettingsStore.Save</code> in Apply so the same validation runs whether someone typed the values or restored them.</p>
       <p>Set Page size to <code>40</code> and choose Apply. With the dialogue still open, choose Defaults, then Cancel. Reopen Preferences and check that Page size is still <code>40</code>. Choose Defaults and Apply this time. The main window should now show the default page size of <code>20</code>.</p>

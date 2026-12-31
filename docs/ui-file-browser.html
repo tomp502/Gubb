@@ -136,7 +136,7 @@ root.AddChild(files);</code></pre>
 <h2>Open a file only on activation</h2>
 <p>In the compiled form’s <code>OnLoad</code>, use selection to show a path. On activation this example opens the file for reading and reports its length. It closes the stream even if reading the length fails.</p>
 <pre><code class="language-csharp">var controls = new MyApp.FormControls(Instance);
-var files = controls.Files;
+var files = (UiFileBrowser)controls.Files;
 var status = controls.Status;
 files.SelectionChanged += (_, e) =&gt;
     status.Text = e.SelectedEntry?.FullPath ?? files.CurrentDirectory ?? "";

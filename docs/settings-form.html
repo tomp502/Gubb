@@ -132,9 +132,12 @@
       <p><a href="https://github.com/tomp502/Gubb/blob/main/samples/Preferences/PreferencesDialog.cs">PreferencesDialog.cs</a> reads those controls in <code>OnLoad</code> and connects the two actions. The modal form edits its own controls until Apply succeeds.</p>
       <p>This typed access uses the generated <code>PreferencesControls</code> wrapper. The <a href="settings-advanced.html">advanced walkthrough</a> shows the <code>ControlsClass</code> project metadata that generates it and adds a Restore defaults action.</p>
       <pre><code class="language-csharp">var controls = new PreferencesControls(Instance);
-TextBox pageSize = controls.PageSize;
-controls.Apply.Click += (_, _) =&gt; Apply(window,
-    controls.Greeting, controls.HintsEnabled, pageSize, controls.Status);
+controls.Apply.Click += (_, _) =&gt;
+{
+    int.TryParse(controls.PageSize.Text, System.Globalization.NumberStyles.Integer,
+        System.Globalization.CultureInfo.InvariantCulture, out int pageSize);
+    Apply(window, controls, controls.Greeting.Text, controls.HintsEnabled.IsChecked, pageSize);
+};
 controls.Cancel.Click += (_, _) =&gt; RequestCancel();</code></pre>
       <p><a href="https://github.com/tomp502/Gubb/blob/main/samples/Preferences/MainForm.cs">MainForm.cs</a> opens it with <code>UiWindow.OpenModalForm</code>. The Apply handler trims a nonblank, single-line greeting and checks its length limit, then requires a whole number from 1 to 500. These are app rules, separate from TextBox’s built-in single-line validation. On failure it writes status text, focuses the invalid field with <code>TryFocus</code> and returns without saving.</p>
       <p>For valid input, the handler copies the saved overrides and removes entries equal to their defaults. It calls <code>SettingsStore.Save</code> before the callback updates MainForm and refreshes the list. A failed save leaves the dialogue edits visible and the main form unchanged. Each successful Apply becomes the new saved baseline for a later Cancel.</p>

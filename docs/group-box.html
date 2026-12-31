@@ -138,7 +138,7 @@
 <p>The outer width makes the group fit a settings column. The inner layout keeps the gap between the label and the field separate from the space around the caption.</p>
 <h2>Build the same group in C#</h2>
 <p>For a C# form, add children through <code>Content</code>. Leave the frame and caption in place. Here <code>root</code> is the form’s <code>UiRoot</code> and the same sheet supplies the classes.</p>
-<p>Add <code>using Gubb.Controls;</code> in the file containing this code. Keep <code>using Gubb.Hosting;</code> if that file declares or loads a Gubb form.</p><pre><code class="language-csharp">var account = new GroupBox { Caption = "Account" };
+<p>Add <code>using Gubb.Controls;</code> and <code>using Gubb.Ui;</code> in the file containing this code. Keep <code>using Gubb.Hosting;</code> if that file declares or loads a Gubb form.</p><pre><code class="language-csharp">var account = new GroupBox { Caption = "Account" };
 account.AddClass("account");
 var fields = new UiElement();
 fields.AddClass("fields");

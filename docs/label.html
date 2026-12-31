@@ -154,7 +154,7 @@
   <p>In HTML authoring, use <code>for</code> to name the input ID. Pressing the Label directs the supported input's focus to that control; <a href="https://github.com/tomp502/Gubb/blob/main/samples/Shared/ReadOnlyStates/read-only-states.html">ReadOnlyStates</a> uses this pattern:</p>
   <pre><code class="language-html">&lt;label id="name-label" class="field-label" for="name"&gt;Display name&lt;/label&gt;
 &lt;input id="name" class="name-field" type="text" placeholder="Enter a name"&gt;</code></pre>
-  <p>For a relationship that application code must set after loading, assign <code>Label.Target</code> to the loaded input inside the owning form's <code>OnLoad</code> method:</p>
+  <p>Add <code>using Gubb.Controls;</code> to the form file. For a relationship that application code must set after loading, assign <code>Label.Target</code> to the loaded input inside the owning form's <code>OnLoad</code> method:</p>
   <pre><code class="language-csharp">var controls = new MyApp.FormControls(Instance);
 Label nameLabel = controls.NameLabel;
 TextBox name = controls.Name;

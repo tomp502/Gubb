@@ -446,7 +446,7 @@ button { min-width: 40px; }             /* overrides the component default */
 
 IReadOnlyList&lt;StyleSheet&gt; originalSheets = root.StyleSheets;
 root.SetStyleSheets([.. originalSheets, applicationOverrides]);
-button.LocalStyle.Set(StyleProperties.Color, new RgbColor(20, 40, 60));
+button.LocalStyle.Set(StyleProperties.Color, new RgbaColor(20, 40, 60, 255));
 
 button.LocalStyle.Clear(StyleProperties.Color); // CSS can win again
 root.SetStyleSheets(originalSheets);</code></pre>

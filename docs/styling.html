@@ -170,7 +170,7 @@ var options = new UiContextOptions
 <h2>Temporarily override a colour</h2>
 <p>In <code>StarterForm.OnLoad</code>, use the existing <code>controls</code> local and its <code>Increment</code> property. This avoids repeating a lookup for a control whose ID is fixed in the form. Use <code>Gubb.Styling</code> to set a local value, then inspect the effective value after style resolution in the button’s click handler.</p>
 <pre><code class="language-csharp">var button = controls.Increment;
-button.LocalStyle.Set(StyleProperties.Color, new RgbColor(110, 36, 48));
+button.LocalStyle.Set(StyleProperties.Color, new RgbaColor(110, 36, 48, 255));
 button.Click += (_, _) =&gt;
 {
     if (button.TryGetEffectiveStyle(StyleProperties.Color, out var ink))

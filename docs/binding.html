@@ -294,7 +294,9 @@ public decimal Total =&gt; Lines.Sum(line =&gt; line.Amount);</code></pre>
 <h2>Link a project-local stylesheet</h2>
 <p>Keep a generated stylesheet under the project and link it from the form:</p>
 <pre><code class="language-html">&lt;link rel="stylesheet" href="Form.css"&gt;
-&lt;label id="summary" class="summary"&gt;Ready&lt;/label&gt;</code></pre>
+&lt;div&gt;
+  &lt;label id="summary" class="summary"&gt;Ready&lt;/label&gt;
+&lt;/div&gt;</code></pre>
 <pre><code class="language-css">.summary { font-weight: bold; }</code></pre>
 <p>The normal form target tracks project HTML, CSS and image inputs, so an ordinary build picks up a changed clean stylesheet. If another build step creates the file, make it run before <code>CompileStarterForms</code> and include its own inputs in the project build. Do not rely on Designer Save to run that generator: Save writes authored files, while Apply previews the current CSS and can separately retain an unsaved CSS draft.</p>
 
