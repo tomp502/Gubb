@@ -3943,6 +3943,14 @@ public sealed class StatusBarTransitionClockTests
         Assert.That(fixture.Native.LastContinuousRendering, Is.False,
             "Determinate bars do not request extra presentation frames.");
 
+        ProgressBar translated = CreateProgressBar("translated", 0);
+        LogicalBounds contentBounds = fixture.Window.CachedTestingGeometry!.Public.ContentBounds;
+        translated.LocalStyle.Set(LayoutProperties.MarginLeft, contentBounds.Width + 80);
+        translated.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(60));
+        translated.LocalStyle.Set(StyleProperties.Transform,
+            new TransformList(TransformOperation.TranslateX(TransformLength.Pixels(-contentBounds.Width - 40))));
+        fixture.Root.AddChild(translated);
+
         first.Mode = ProgressBarMode.Indeterminate;
         second.Mode = ProgressBarMode.Indeterminate;
         Assert.That(fixture.Window.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
@@ -3958,6 +3966,17 @@ public sealed class StatusBarTransitionClockTests
         Assert.That(fixture.Window.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
         Assert.That(fixture.Native.LastContinuousRendering, Is.False,
             "A disabled indeterminate bar shows a static segment and no longer needs frames.");
+
+        translated.Mode = ProgressBarMode.Indeterminate;
+        Assert.That(fixture.Window.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
+        Assert.That(fixture.Native.LastContinuousRendering, Is.True,
+            "A track starting beyond the content viewport requests frames after its transform moves it into view.");
+
+        translated.LocalStyle.Set(StyleProperties.Transform,
+            new TransformList(TransformOperation.TranslateX(TransformLength.Pixels(-contentBounds.Width - 200))));
+        Assert.That(fixture.Window.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
+        Assert.That(fixture.Native.LastContinuousRendering, Is.False,
+            "The next successful paint retires demand after the transformed track leaves the viewport.");
 
         second.IsEnabled = true;
         Assert.That(fixture.Window.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));

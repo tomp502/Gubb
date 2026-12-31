@@ -1849,6 +1849,19 @@ public sealed class ControlDrawingReplayTests
     [Test]
     public void Progress_frame_demand_uses_visible_track_and_only_the_drawing_that_will_be_painted()
     {
+        AssertTranslatedTrackRequestsFrame(new ProgressBar { Id = "translated-stock" }, -140);
+        AssertTranslatedTrackRequestsFrame(new BaseDrawingProgressBar { Id = "translated-derived" }, -140);
+        AssertTranslatedTrackRequestsFrame(new ProgressBar { Id = "translated-out" }, -260,
+            requestsNextFrame: false, trackEntersViewport: false);
+        var clippedAncestor = new UiElement();
+        clippedAncestor.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        clippedAncestor.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(8));
+        clippedAncestor.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(20));
+        clippedAncestor.LocalStyle.Set(LayoutProperties.OverflowX, OverflowMode.Clip);
+        clippedAncestor.LocalStyle.Set(LayoutProperties.OverflowY, OverflowMode.Clip);
+        AssertTranslatedTrackRequestsFrame(new ProgressBar { Id = "translated-under-clip" }, -140,
+            requestsNextFrame: false, parent: clippedAncestor, trackEntersViewport: true);
+
         var partialRoot = new UiRoot();
         var partial = CreateProgressBar("partial");
         partialRoot.AddChild(partial);
@@ -1897,6 +1910,73 @@ public sealed class ControlDrawingReplayTests
             progress.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(16));
             return progress;
         }
+
+        static void AssertTranslatedTrackRequestsFrame(ProgressBar progress, double translation,
+            bool requestsNextFrame = true, UiElement? parent = null, bool trackEntersViewport = true)
+        {
+            using var root = new UiRoot();
+            progress.Mode = ProgressBarMode.Indeterminate;
+            progress.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+            progress.LocalStyle.Set(LayoutProperties.MarginLeft, 150d);
+            progress.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(60));
+            progress.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(16));
+            progress.LocalStyle.Set(StyleProperties.Transform,
+                new TransformList(TransformOperation.TranslateX(TransformLength.Pixels(translation))));
+            if (parent is null)
+            {
+                root.AddChild(progress);
+            }
+            else
+            {
+                parent.AddChild(progress);
+                root.AddChild(parent);
+            }
+
+            using var coordinator = new ControlCoordinator(root, static () => { });
+            var viewport = new LogicalBounds(0, 0, 100, 20);
+            coordinator.Update(viewport);
+            using ControlFrame frame = coordinator.CaptureForPresentation(System.Diagnostics.Stopwatch.Frequency);
+
+            CapturedControl track = frame.DrawOrder.Single(entry => ReferenceEquals(entry.Origin, progress));
+            LogicalBounds displayedTrack = track.Transform!.Value.Map(track.Bounds);
+            Assert.That(displayedTrack.Intersect(viewport).Width > 0, Is.EqualTo(trackEntersViewport));
+            if (parent is not null)
+            {
+                Assert.That(root.TryGetLayoutBounds(parent, out LayoutBox parentBox), Is.True);
+                Assert.That(parentBox.BorderBox.Width, Is.EqualTo(8));
+                LogicalBounds projectedClip = track.Transform.Value.Map(track.Clip).Intersect(viewport);
+                Assert.That(projectedClip.Width, Is.LessThanOrEqualTo(parentBox.BorderBox.Width));
+                Assert.That(displayedTrack.Intersect(projectedClip).Width, Is.Zero,
+                    "The inherited ancestor clip removes the track after its bounds reach the viewport.");
+            }
+
+            var context = new RecordingContext();
+            frame.Draw(context, viewport);
+            bool hasVisibleReplay = context.Transforms.Any(entry =>
+                entry.Transform.Map(entry.SourceInk).Intersect(entry.HostClip).Intersect(viewport).Width > 0);
+            Assert.That(hasVisibleReplay, Is.EqualTo(requestsNextFrame),
+                "The submitted track replays visible ink only when its transformed bounds reach the viewport through their clip.");
+            Assert.That(frame.RequestsNextFrame, Is.EqualTo(requestsNextFrame),
+                "Presentation demand follows the transformed track that was replayed.");
+
+            if (requestsNextFrame)
+            {
+                using ControlFrame passive = coordinator.Capture();
+                Assert.That(passive.RequestsNextFrame, Is.False,
+                    "An explicit capture remains passive even while the translated track is visible.");
+                var passiveContext = new RecordingContext();
+                passive.Draw(passiveContext, viewport);
+                Assert.That(passiveContext.Transforms.Any(entry =>
+                        entry.Transform.Map(entry.SourceInk).Intersect(entry.HostClip).Intersect(viewport).Width > 0),
+                    Is.True, "The passive frame still contains the visible translated track.");
+            }
+        }
+    }
+
+    private sealed class BaseDrawingProgressBar : ProgressBar
+    {
+        protected override void BuildContentDrawing(CustomControlPaintInput input, CustomDrawingBuilder drawing) =>
+            base.BuildContentDrawing(input, drawing);
     }
 
     private sealed class ReplacingProgressBar : ProgressBar
@@ -7045,6 +7125,125 @@ public sealed class ControlDrawingReplayTests
         Assert.That(control.LastDrawing!.DisposeCount, Is.EqualTo(1));
     }
 
+    [TestCase(false)]
+    [TestCase(true)]
+    public void StaleBaseContentCaptureIsRejectedBeforeStockDrawingAndRetryCapturesOnce(bool blockLayout)
+    {
+        var root = new UiRoot();
+        root.SetThemeStyleSheets([]);
+        var control = new InvalidatingBaseContentControl();
+        control.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        control.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(24));
+        control.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(20));
+        root.AddChild(control);
+
+        LogicalBounds bounds = new(4, 4, 24, 20);
+        LogicalBounds viewport = new(0, 0, 80, 40);
+        using var coordinator = blockLayout
+            ? new ControlCoordinator(root, static () => { })
+            : new ControlCoordinator([new ControlPlacement(control, bounds)], null, static () => { }, root);
+        coordinator.Update(viewport);
+
+        control.DuringBuild = () =>
+        {
+            control.DuringBuild = null;
+            var hidden = new UiElement();
+            hidden.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.None);
+            root.AddChild(hidden);
+        };
+
+        InvalidOperationException error = Assert.Throws<InvalidOperationException>(() => coordinator.Capture())!;
+        Assert.That(error.Message, Is.EqualTo("The UI tree changed during drawing capture; retry the paint."));
+        Assert.That(control.BuildCount, Is.EqualTo(1));
+        Assert.That(control.StockCaptureCount, Is.Zero,
+            "A stale custom callback must be rejected before it asks for the control's stock drawing.");
+
+        coordinator.Update(viewport);
+        using (ControlFrame frame = coordinator.Capture())
+        {
+            Assert.That(control.BuildCount, Is.EqualTo(2));
+            Assert.That(control.StockCaptureCount, Is.EqualTo(1));
+            Assert.That(frame.DrawOrder.Single(entry => ReferenceEquals(entry.Origin, control)).Drawing,
+                Is.SameAs(control.LastDrawing));
+            Assert.That(control.LastDrawing!.DisposeCount, Is.Zero);
+        }
+
+        Assert.That(control.LastDrawing!.DisposeCount, Is.EqualTo(1));
+    }
+
+    [Test]
+    public void Plain_composite_invalidation_stops_later_drawing_and_preserves_capture_cleanup()
+    {
+        var root = new UiRoot();
+        root.SetThemeStyleSheets([]);
+        var first = new ResourceDrawingControl(new RgbColor(4, 5, 6));
+        var invalidating = new InvalidatingDrawingComposite();
+        var later = new CountingDrawingComposite();
+        SetPositioned(first, 0);
+        SetPositioned(invalidating, 1);
+        SetPositioned(later, 2);
+        root.AddChild(first);
+        root.AddChild(invalidating);
+        root.AddChild(later);
+
+        LogicalBounds viewport = new(0, 0, 80, 40);
+        using var coordinator = new ControlCoordinator(root, static () => { });
+        coordinator.Update(viewport);
+        using ControlFrame earlier = coordinator.CaptureForPresentation();
+        ResourceDrawing earlierDrawing = first.LastDrawing!;
+        Assert.That(later.CaptureCount, Is.EqualTo(1));
+
+        first.OnDrawingCaptured = drawing =>
+        {
+            first.OnDrawingCaptured = null;
+            drawing.Disposing = () => throw new InvalidOperationException("injected cleanup failure");
+        };
+        invalidating.DuringCapture = () =>
+        {
+            invalidating.DuringCapture = null;
+            var hidden = new UiElement();
+            hidden.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.None);
+            root.AddChild(hidden);
+        };
+
+        AggregateException failure = Assert.Throws<AggregateException>(() =>
+            coordinator.CaptureForPresentation())!;
+        Assert.That(failure.Flatten().InnerExceptions.Select(error => error.Message), Is.EquivalentTo(new[]
+        {
+            "The UI tree changed during drawing capture; retry the paint.",
+            "injected cleanup failure"
+        }));
+        Assert.That(first.LastDrawing!.DisposeCount, Is.EqualTo(1),
+            "The drawing acquired before invalidation is released once even when its cleanup reports an error.");
+        Assert.That(later.CaptureCount, Is.EqualTo(1),
+            "The stale capture does not call the later plain composite after an earlier callback changes the root.");
+
+        var earlierReplay = new RecordingContext();
+        earlier.Draw(earlierReplay, viewport);
+        Assert.That(earlierReplay.Fills, Does.Contain((new LogicalBounds(0, 0, 24, 20), first.Colour)));
+        Assert.That(earlierDrawing.DisposeCount, Is.Zero,
+            "A rejected later capture does not retire the presentation frame still held by the caller.");
+
+        coordinator.Update(viewport);
+        using (ControlFrame next = coordinator.CaptureForPresentation())
+            Assert.That(next.DrawOrder.Select(entry => entry.Origin), Does.Contain(later));
+        Assert.That(later.CaptureCount, Is.EqualTo(2),
+            "The later composite is captured on the next current frame.");
+        earlier.Dispose();
+        Assert.That(earlierDrawing.DisposeCount, Is.EqualTo(1));
+
+        static void SetPositioned(UiElement element, int zIndex)
+        {
+            element.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+            element.LocalStyle.Set(LayoutProperties.Position, PositionMode.Absolute);
+            element.LocalStyle.Set(LayoutProperties.Left, LayoutInset.Pixels(4));
+            element.LocalStyle.Set(LayoutProperties.Top, LayoutInset.Pixels(4));
+            element.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(24));
+            element.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(20));
+            element.LocalStyle.Set(LayoutProperties.ZIndex, zIndex);
+        }
+    }
+
     [Test]
     public void DisposedPresentationFramesDetachBeforeTheirDrawOrderListIsReused()
     {
@@ -7126,12 +7325,58 @@ public sealed class ControlDrawingReplayTests
         internal RgbColor Colour => colour;
         internal ResourceDrawing? LastDrawing { get; private set; }
         internal Action? DuringCapture { get; set; }
+        internal Action<ResourceDrawing>? OnDrawingCaptured { get; set; }
         internal override ControlDrawing CaptureDrawing(ControlDrawingCaptureContext context = default)
         {
             var drawing = new ResourceDrawing(colour);
             LastDrawing = drawing;
+            OnDrawingCaptured?.Invoke(drawing);
             DuringCapture?.Invoke();
             return drawing;
+        }
+    }
+
+    private sealed class InvalidatingBaseContentControl : Control
+    {
+        internal int BuildCount { get; private set; }
+        internal int StockCaptureCount { get; private set; }
+        internal ResourceDrawing? LastDrawing { get; private set; }
+        internal Action? DuringBuild { get; set; }
+
+        protected override void BuildContentDrawing(CustomControlPaintInput input, CustomDrawingBuilder drawing)
+        {
+            BuildCount++;
+            DuringBuild?.Invoke();
+            base.BuildContentDrawing(input, drawing);
+        }
+
+        internal override ControlDrawing CaptureDrawing(ControlDrawingCaptureContext context = default)
+        {
+            StockCaptureCount++;
+            LastDrawing = new ResourceDrawing(new RgbColor(4, 5, 6));
+            return LastDrawing;
+        }
+    }
+
+    private sealed class InvalidatingDrawingComposite : UiElement
+    {
+        internal Action? DuringCapture { get; set; }
+
+        protected override void BuildContentDrawing(CustomControlPaintInput input, CustomDrawingBuilder drawing)
+        {
+            DuringCapture?.Invoke();
+            drawing.FillRectangle(new LogicalBounds(0, 0, 8, 8), new RgbColor(12, 34, 56));
+        }
+    }
+
+    private sealed class CountingDrawingComposite : UiElement
+    {
+        internal int CaptureCount { get; private set; }
+
+        protected override void BuildContentDrawing(CustomControlPaintInput input, CustomDrawingBuilder drawing)
+        {
+            CaptureCount++;
+            drawing.FillRectangle(new LogicalBounds(0, 0, 8, 8), new RgbColor(65, 43, 21));
         }
     }
 

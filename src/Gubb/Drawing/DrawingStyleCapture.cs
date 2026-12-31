@@ -517,6 +517,76 @@ internal static class DrawingStyleCapture
         }
     }
 
+    internal static ControlDrawing? CaptureExtensionBlockDrawing(List<CapturedControl> drawOrder,
+        BlockLayoutResult layout, LayoutPaintEntry entry, LayoutBox box,
+        CustomContentDrawingCapture extension, ControlDrawingCaptureContext? stockContext,
+        CapturedRoundedClip? roundedClipReference)
+    {
+        UiElement element = entry.Element!;
+        Control? control = element as Control;
+        LogicalBounds contentBounds = new(box.ContentBox.X - box.BorderBox.X,
+            box.ContentBox.Y - box.BorderBox.Y, box.ContentBox.Width, box.ContentBox.Height);
+        LogicalBounds? paddedContent = null;
+        CapturedControl? guide = null;
+        ControlDrawing? stockDrawing = null;
+        bool baseCaptured = false;
+        int firstDrawOrderIndex = drawOrder.Count;
+        ReadOnlyMemory<CustomDrawingCommand> remaining = extension.Commands;
+
+        while (!remaining.IsEmpty)
+        {
+            if (CustomContentDrawingCommands.TakeNext(ref remaining) is { } commands)
+            {
+                paddedContent ??= new LogicalBounds(
+                    contentBounds.X - extension.Padding.Left,
+                    contentBounds.Y - extension.Padding.Top,
+                    contentBounds.Width + extension.Padding.Left + extension.Padding.Right,
+                    contentBounds.Height + extension.Padding.Top + extension.Padding.Bottom);
+                var drawing = new CustomControlDrawing(commands, extension.Padding.Left, extension.Padding.Top);
+                drawOrder.Add(new CapturedControl(drawing, box.BorderBox, paddedContent.Value, null,
+                    control?.CaptureForceDrawWhenOffscreen ?? false, entry.Clip, element, roundedClipReference));
+                continue;
+            }
+
+            bool firstBaseMarker = !baseCaptured;
+            if (firstBaseMarker)
+            {
+                if (element.CaptureCompletedLayoutDrawing(layout, box.ContentBox,
+                        out LogicalBounds guideClip) is { } completedDrawing)
+                {
+                    guide = new CapturedControl(completedDrawing, box.BorderBox, contentBounds,
+                        null, false, guideClip, element);
+                }
+                baseCaptured = true;
+            }
+
+            if (guide is { } completedGuide)
+                drawOrder.Add(completedGuide);
+
+            if (firstBaseMarker)
+            {
+                if (stockContext is { } context && control is not null)
+                    stockDrawing = control.CaptureDrawing(context);
+                else if (control is null &&
+                    layout.PreparedInline.TryGetValue(element, out PreparedInlineParagraph? inline))
+                {
+                    BlockLayout.ValidateInlineOwnerPaintStyles(inline.Owners, skip: 1);
+                    stockDrawing = CapturePreparedInlineContent(inline);
+                }
+            }
+
+            if (stockDrawing is not null)
+                drawOrder.Add(new CapturedControl(stockDrawing, box.BorderBox, contentBounds, null,
+                    control?.CaptureForceDrawWhenOffscreen ?? false, entry.Clip, element, roundedClipReference));
+        }
+
+        if (drawOrder.Count == firstDrawOrderIndex)
+            drawOrder.Add(new CapturedControl(null, box.BorderBox, contentBounds, null,
+                false, entry.Clip, element));
+
+        return stockDrawing;
+    }
+
     internal static CheckBoxDrawing CaptureCheckBoxDrawing(UiElement element, bool isChecked, bool isPressed,
         bool hasFocus, bool separateBlockDecoration, bool isIndeterminate = false, bool isSwitch = false)
     {

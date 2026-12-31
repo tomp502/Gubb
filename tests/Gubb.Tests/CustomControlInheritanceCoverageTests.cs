@@ -311,6 +311,54 @@ public sealed class CustomControlInheritanceCoverageTests
     }
 
     [Test]
+    public void Adjacent_base_markers_reuse_guides_and_stock_drawing_in_one_logical_control_record()
+    {
+        using var root = new UiRoot();
+        root.SetThemeStyleSheets([]);
+        var composite = new GuidedDrawingButton("Composite");
+        composite.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        composite.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(100));
+        composite.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(60));
+        root.AddChild(composite);
+
+        using var coordinator = new ControlCoordinator(root, static () => { });
+        coordinator.Update(new LogicalBounds(0, 0, 140, 80));
+        using ControlFrame frame = coordinator.Capture();
+
+        CapturedControl[] logicalComposite = frame.Controls
+            .Where(entry => ReferenceEquals(entry.Origin, composite)).ToArray();
+        Assert.That(logicalComposite, Has.Length.EqualTo(1),
+            "Repeated base markers keep one logical record for the composite.");
+        Assert.That(logicalComposite[0].Drawing, Is.TypeOf<CustomControlDrawing>());
+        Assert.That(composite.GuideCaptureCount, Is.EqualTo(1),
+            "Adjacent base markers share the one completed-layout guide capture.");
+
+        CapturedControl[] contentParts = frame.DrawOrder
+            .Where(entry => ReferenceEquals(entry.Origin, composite) &&
+                (entry.Drawing is CustomControlDrawing or ButtonDrawing ||
+                 entry.Drawing is RectangleDrawing drawing && drawing.Colour == GuidedDrawingButton.GuideColour))
+            .ToArray();
+        Assert.That(contentParts.Select(entry => entry.Drawing?.GetType()), Is.EqualTo(new[]
+        {
+            typeof(CustomControlDrawing), typeof(RectangleDrawing), typeof(ButtonDrawing),
+            typeof(RectangleDrawing), typeof(ButtonDrawing), typeof(CustomControlDrawing)
+        }), "Custom ink surrounds two adjacent replays of the guide and stock button drawing.");
+        Assert.That(((CustomControlDrawing)contentParts[0].Drawing!).Commands.ToArray()
+            .OfType<CustomFillRectangle>().Single().Colour, Is.EqualTo(new RgbaColor(40, 50, 60, 255)));
+        Assert.That(((CustomControlDrawing)contentParts[5].Drawing!).Commands.ToArray()
+            .OfType<CustomFillRectangle>().Single().Colour, Is.EqualTo(new RgbaColor(70, 80, 90, 255)));
+        Assert.That(contentParts[1].Clip, Is.EqualTo(composite.GuideClip));
+        Assert.That(contentParts[3].Clip, Is.EqualTo(composite.GuideClip));
+        Assert.That(contentParts[1].Clip, Is.Not.EqualTo(contentParts[0].Clip),
+            "The completed-layout guide keeps its own clip instead of inheriting the custom command clip.");
+        Assert.That(contentParts[1].Drawing, Is.SameAs(contentParts[3].Drawing),
+            "Both markers replay the guide captured for the first marker.");
+        Assert.That(contentParts[2].Drawing, Is.SameAs(contentParts[4].Drawing),
+            "Both markers replay the stock drawing captured for the first marker.");
+
+    }
+
+    [Test]
     public void Omitting_base_content_keeps_composite_css_and_child_capture()
     {
         using var root = new UiRoot();
@@ -480,6 +528,31 @@ public sealed class CustomControlInheritanceCoverageTests
             LastInput = input;
             drawing.FillRectangle(new LogicalBounds(0, 0, 2, 2), new RgbColor(1, 2, 3));
             base.BuildContentDrawing(input, drawing);
+        }
+    }
+
+    private sealed class GuidedDrawingButton(string caption) : Button(caption)
+    {
+        internal static RgbaColor GuideColour => new(10, 20, 30, 255);
+        internal int GuideCaptureCount { get; private set; }
+        internal LogicalBounds GuideClip { get; private set; }
+
+        protected override void BuildContentDrawing(CustomControlPaintInput input, CustomDrawingBuilder drawing)
+        {
+            drawing.FillRectangle(new LogicalBounds(1, 1, 2, 2), new RgbColor(40, 50, 60));
+            base.BuildContentDrawing(input, drawing);
+            base.BuildContentDrawing(input, drawing);
+            drawing.FillRectangle(new LogicalBounds(5, 5, 2, 2), new RgbColor(70, 80, 90));
+        }
+
+        internal override ControlDrawing? CaptureCompletedLayoutDrawing(BlockLayoutResult layout,
+            LogicalBounds contentBounds, out LogicalBounds clip)
+        {
+            GuideCaptureCount++;
+            clip = new LogicalBounds(contentBounds.X, contentBounds.Y,
+                contentBounds.Width / 2, contentBounds.Height);
+            GuideClip = clip;
+            return new RectangleDrawing(GuideColour);
         }
     }
 
