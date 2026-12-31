@@ -152,11 +152,53 @@
         </section>
         <section class="form-card" id="direct"><h2>Direct C#</h2>
           <p>Build controls in code when the list depends on data available at runtime. <a href="https://github.com/tomp502/Gubb/blob/main/samples/Calculator/CalculatorForm.cs">CalculatorForm.Create</a> loops over pairs of IDs and captions, including <code>("equals", "=")</code>.</p>
+          <p>For a complete application without markup, use the <a href="#csharp-form">C# Counter below</a>.</p>
           <pre><code class="language-csharp">var button = new Button(caption) { Id = id };
 button.Click += handlers[id];
 calculator.AddChild(button);</code></pre>
         </section>
       </div>
+      <section id="csharp-form" aria-labelledby="csharp-form-heading">
+        <h2 id="csharp-form-heading">Build the Counter entirely in C#</h2>
+        <p>Create <code>HelloGubb</code> with the current matched SDK as in <a href="first-application.html">Your first Gubb app</a>. Replace all of <code>Program.cs</code> with the example below and delete <code>StarterForm.cs</code>. In <code>HelloGubb.csproj</code>, remove the starter's <code>GubbForm</code> item for <code>Form.html</code>, including its <code>ControlsClass</code> metadata. Keep the selected target framework, platform package reference and version, and <code>Platform.props</code> if present. <code>Form.html</code> and <code>Form.css</code> are no longer used and can be removed.</p>
+        <pre id="csharp-counter-example"><code class="language-csharp">using Gubb.Controls;
+using Gubb.Hosting;
+using Gubb.Layout;
+using Gubb.Ui;
+
+GubbApplication.Run(new CounterForm());
+
+internal sealed class CounterForm : UiForm
+{
+    internal CounterForm()
+        : base(new UiWindowOptions("C# counter", 360, 180), CreateContent)
+    {
+    }
+
+    private static UiInstance CreateContent()
+    {
+        var content = new UiInstance { Tag = "div" };
+        content.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Flex);
+        content.LocalStyle.Set(LayoutProperties.Direction, FlexDirection.Column);
+
+        int count = 7;
+        var countLabel = new Label { Text = $"Count: {count}" };
+        var increment = new Button("Increment");
+        increment.Click += (_, _) =&gt;
+        {
+            count++;
+            countLabel.Text = $"Count: {count}";
+        };
+
+        content.AddChild(countLabel);
+        content.AddChild(increment);
+        return content;
+    }
+}</code></pre>
+        <p>Run <code>dotnet run</code> from the generated project directory. The label starts at <code>Count: 7</code>; one click on Increment changes it to <code>Count: 8</code>. The <a href="first-application.html#renderer-heading">Vulkan default and Software choice</a> still apply. To choose Software here, pass <code>Renderer.Software</code> as the second argument to <code>GubbApplication.Run</code>.</p>
+        <p><code>CreateContent</code> returns a fresh, detached <code>UiInstance</code>. <code>UiForm</code> creates the outer <code>UiRoot</code>, attaches that content and owns its cleanup after the window closes. This form needs no markup, embedded form, generated controls or application-managed root. Add controls to <code>content</code> before returning it. If the factory throws before returning, it remains responsible for disposing its partial tree.</p>
+        <p>For explicit context and window ownership, <code>UiContext.OpenWindow(UiContent.Automatic(root), options)</code> is a separate route: the application creates and owns the <code>UiRoot</code> and disposes it after the host detaches it. Do not return that root from a <code>UiForm</code> content factory.</p>
+      </section>
       <section id="editor" aria-labelledby="editor-heading">
         <h2 id="editor-heading">Find the HTML names for your SDK</h2>
         <p>Restore your project, then run <code>dotnet msbuild MyApp.csproj -getProperty:GubbHtmlCustomData</code>. The matching SDK supplies <code>tools/Gubb.Build/gubb-html.json</code>. An empty result means the project has no selected data file. Choose a package with this property before trying these examples.</p>

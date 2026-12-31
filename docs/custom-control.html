@@ -153,9 +153,10 @@ public sealed class BuildBadge : CustomControl
 }</code></pre>
 <p>The three sizes are minimum content width, preferred content width and height in logical pixels. <code>DrawText</code> uses the captured font and colour. Keep drawing inside the supplied bounds and use the builder only during the callback. If a property changes the size you return, call <code>InvalidateMeasure()</code> instead.</p>
 <h2>Place it in the form</h2>
-<p>In the C# form, add the badge to the form’s <code>UiRoot</code>. Use the existing form stylesheet for the padding and font.</p>
-<pre><code class="language-csharp">var badge = new BuildBadge();
-root.AddChild(badge);</code></pre>
+<p>Start with the <a href="form-authoring.html#csharp-form">complete C# Counter form</a> and put <code>BuildBadge</code> in <code>BuildBadge.cs</code> beside <code>Program.cs</code>. In <code>CreateContent</code>, add these lines immediately before <code>return content;</code>. Keep the content instance detached; <code>UiForm</code> attaches it to its own root.</p>
+<pre id="badge-placement-example"><code class="language-csharp">var badge = new BuildBadge();
+content.AddChild(badge);</code></pre>
+<p>If the form supplies a stylesheet, use this rule for the badge's padding and font:</p>
 <pre><code class="language-css">.build-badge { display: block; font-size: 14px; padding: 4px; }</code></pre>
 <p>Activate the badge to switch between Waiting and Ready. Gubb handles focus and the press. Do not add a child label to the badge. For an HTML form, register a factory that creates a new instance for each use, as in the <a href="components.html">compiled component example</a>.</p>
 <figure><a class="screenshot-link" href="assets/screenshots/69-independent-controls.png"><img src="assets/screenshots/69-independent-controls.png" alt="The custom Rating target is resolved again after resize, then star five is clicked and the same target reports score 5."></a><figcaption>The custom Rating target is resolved again after resize, then star five is clicked and the same target reports score 5.</figcaption></figure>

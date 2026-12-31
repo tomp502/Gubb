@@ -124,33 +124,48 @@
 
 <p class="lede">Group existing controls when each still needs its own focus and events. Derive from a supplied control to change part of its behaviour. Use a <a href="custom-control.html">CustomControl</a> when the whole item needs a new measurement and drawing.</p>
 <h2>Put a button beside a label</h2>
-<p>In a C# form, start with a <code>UiRoot</code> for the window and a <code>UiElement</code> for the row. This example uses <code>Gubb.Ui</code>, <code>Gubb.Controls</code> and <code>Gubb.Layout</code>. Pass the root to <code>UiContent.Automatic(root)</code> when you open the window.</p>
-<pre><code class="language-csharp">var root = new UiRoot();
-var row = new UiElement();
-row.AddClass("result-row");
-row.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Flex);
-row.LocalStyle.Set(LayoutProperties.Direction, FlexDirection.Row);
-var message = new Label { Text = "Ready" };
-var toggle = new Button("Hide");
-row.AddChild(message);
-row.AddChild(toggle);
-root.AddChild(row);
-
-toggle.Click += (_, _) =&gt;
+<p>Start with the <a href="form-authoring.html#csharp-form">complete C# Counter form</a>, keeping its imports, entry point and constructor. Replace its <code>CreateContent</code> method with this one. The row attaches to the returned content instance; <code>UiForm</code> supplies the outer root.</p>
+<pre id="component-row-example"><code class="language-csharp">private static UiInstance CreateContent()
 {
-    if (message.Parent == row)
+    var content = new UiInstance { Tag = "div" };
+    var row = new UiElement();
+    row.AddClass("result-row");
+    row.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Flex);
+    row.LocalStyle.Set(LayoutProperties.Direction, FlexDirection.Row);
+
+    var message = new Label { Id = "message", Text = "Ready" };
+    var toggle = new Button("Hide");
+    row.AddChild(message);
+    row.AddChild(toggle);
+    content.AddChild(row);
+
+    toggle.Click += (_, _) =&gt;
     {
-        row.RemoveChild(message);
-        toggle.Caption = "Show";
-    }
-    else
+        if (message.Parent == row)
+        {
+            row.RemoveChild(message);
+            toggle.Caption = "Show";
+        }
+        else
+        {
+            row.InsertChild(0, message);
+            toggle.Caption = "Hide";
+        }
+    };
+
+    return content;
+}</code></pre>
+<p>If the form supplies a stylesheet, <code>.result-row { gap: 8px; align-items: center; }</code> spaces the two controls. <code>UiText</code> is a text node for a parent that accepts text. Here a Label can have its own style and the Button supplies keyboard focus and activation.</p>
+<p>Make changes on the window’s UI thread. Removing a child detaches it for reuse. Disposing it makes reinsertion invalid. The form disposes children still in its tree. Add this override inside <code>CounterForm</code> so it also disposes the label if the user closes the window while it is detached:</p>
+<pre id="component-cleanup-example"><code class="language-csharp">protected override void OnLoad(UiWindow window)
+{
+    var message = GetControl&lt;Label&gt;("message");
+    Own(() =&gt;
     {
-        row.InsertChild(0, message);
-        toggle.Caption = "Hide";
-    }
-};</code></pre>
-<p>In the form stylesheet, <code>.result-row { gap: 8px; align-items: center; }</code> spaces the two controls. <code>UiText</code> is a text node for a parent that accepts text. Here a Label can have its own style and the Button supplies keyboard focus and activation.</p>
-<p>Make changes on the window’s UI thread. Removing a child detaches it for reuse. Disposing it makes reinsertion invalid. If the window closes with the label detached, dispose that label yourself. Disposing the tree only reaches the children still in it.</p>
+        if (message.Parent is null)
+            message.Dispose();
+    });
+}</code></pre>
 <p>For a reusable class, see <a href="https://github.com/tomp502/Gubb/blob/main/samples/Gubb.CustomControls/ControlExtensionExamples.cs">EditorPanel</a>. It exposes an editor and a Save button, so the application can handle clicks without knowing their child indices.</p>
 
 <details id="component-library-reference">
