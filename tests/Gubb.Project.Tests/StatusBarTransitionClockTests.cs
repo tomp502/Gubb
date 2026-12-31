@@ -6334,18 +6334,28 @@ public sealed class StatusBarTransitionClockTests
         fixture.Paint();
         Assert.That(GetFocus(), Is.EqualTo(fixture.Handle));
         Assert.That(fixture.Window.Coordinator.CaptureKeyboardFocus().Control, Is.SameAs(editor));
+        Assert.That(editor.IsFocusVisible, Is.False, "A mouse click must not show the keyboard focus cue.");
+        int clickedCaret = editor.Caret;
+
+        SendKey(fixture.Handle, WmKeyDown, NativeMethods.VkLeft, KeyDownLParam);
+        SendKey(fixture.Handle, WmKeyUp, NativeMethods.VkLeft, KeyUpLParam);
+        Assert.That(editor.IsFocusVisible, Is.True, "The first native keyboard input must show the focus cue.");
+        Assert.That(editor.Caret, Is.LessThan(clickedCaret), "The native Left key must move the focused TextBox caret.");
+        fixture.Paint();
+        AssertFullPaint(renderer, initialWidth, initialHeight);
+
         int oldCaret = editor.Caret;
         Assert.That(editor.Geometry.TryLocate(oldCaret, out _, out double oldCaretX, out _, out _), Is.True,
             "The focused TextBox must publish the old caret's measured text geometry.");
         uint[] beforeMove = CaptureClientPixels(fixture.Handle, initialWidth, initialHeight);
 
-        SendKey(fixture.Handle, WmKeyDown, 0x25, KeyDownLParam);
-        SendKey(fixture.Handle, WmKeyUp, 0x25, KeyUpLParam);
-        Assert.That(editor.Caret, Is.Not.EqualTo(oldCaret), "The native Left key must move the focused TextBox caret.");
+        SendKey(fixture.Handle, WmKeyDown, NativeMethods.VkRight, KeyDownLParam);
+        SendKey(fixture.Handle, WmKeyUp, NativeMethods.VkRight, KeyUpLParam);
+        Assert.That(editor.Caret, Is.EqualTo(clickedCaret), "The native Right key must return the caret to its original position.");
         fixture.Paint();
         Assert.That(editor.Geometry.TryLocate(editor.Caret, out _, out double newCaretX, out _, out _), Is.True,
             "The moved caret must have current measured text geometry.");
-        Assert.That(newCaretX, Is.Not.EqualTo(oldCaretX), "The Left key must move the caret along the measured line.");
+        Assert.That(newCaretX, Is.Not.EqualTo(oldCaretX), "The Right key must move the caret along the measured line.");
         Assert.That(renderer.LastDamageReplayCount, Is.GreaterThan(0), "A caret-only frame must replay clipped GDI damage.");
         Assert.That(renderer.LastDamagePixelArea, Is.GreaterThan(0).And.LessThan((long)initialWidth * initialHeight / 16),
             "The admitted dirty rectangle must remain a small part of the client surface.");
@@ -6403,8 +6413,8 @@ public sealed class StatusBarTransitionClockTests
                 "An empty custom drawing keeps its placeholder in the paint sequence.");
         }
         int caretBeforeMove = editor.Caret;
-        SendKey(fixture.Handle, WmKeyDown, 0x25, KeyDownLParam);
-        SendKey(fixture.Handle, WmKeyUp, 0x25, KeyUpLParam);
+        SendKey(fixture.Handle, WmKeyDown, NativeMethods.VkLeft, KeyDownLParam);
+        SendKey(fixture.Handle, WmKeyUp, NativeMethods.VkLeft, KeyUpLParam);
         fixture.Paint();
         Assert.That(editor.Caret, Is.Not.EqualTo(caretBeforeMove), "The focused stock TextBox remains eligible for caret updates.");
         Assert.That(ReadGdiRenderSession(fixture.Window).LastDamageReplayCount, Is.Zero,
