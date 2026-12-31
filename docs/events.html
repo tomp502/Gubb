@@ -149,6 +149,34 @@
 </section>
 <figure><a class="screenshot-link" href="assets/screenshots/24-starter-count-8.png"><img src="assets/screenshots/24-starter-count-8.png" alt="The starter shows Count: 8 after one click, starting from its OnLoad value of 7."></a><figcaption>The starter shows Count: 8 after one click, starting from its OnLoad value of 7.</figcaption></figure>
 <p>Background work should post its result back to the UI context before changing a control. The <a href="https://github.com/tomp502/Gubb/blob/main/samples/BackgroundWork.Consumer/README.md">Background work consumer</a> cancels an older request and applies only the latest result.</p>
+<h2 id="element-click-heading">Make a whole element clickable</h2>
+<p>Subscribe to <code>Click</code> to make an ordinary <code>UiElement</code> clickable. This example adds a card to an existing <code>root</code>. The application supplies <code>OpenContact</code> and <code>EditContact</code>.</p>
+<pre><code class="language-csharp">using Gubb.Controls;
+using Gubb.Ui;
+
+var card = new UiElement();
+card.AddClass("contact-card");
+card.Click += (_, _) =&gt; OpenContact();
+card.AddChild(new Label { Text = "Alex Morgan" });
+
+var edit = new Button("Edit");
+edit.Click += (_, _) =&gt; EditContact();
+card.AddChild(edit);
+root.AddChild(card);</code></pre>
+<pre><code class="language-css">.contact-card { display: flex; align-items: center; gap: 8px; padding: 12px; }</code></pre>
+<p>Clicking the card's non-action content opens the contact. Clicking Edit runs only the button action. Child clicks do not bubble to the card. The subscription alone does not add Tab, Space or Enter activation. Prefer a <code>Button</code> for a normal command. A derived element that deliberately acts as one keyboard target can opt in:</p>
+<pre><code class="language-csharp">public sealed class ContactCard : UiElement
+{
+    public ContactCard()
+    {
+        IsClickable = true;
+        KeyboardActivation = true;
+    }
+}</code></pre>
+<p>Subscribe to the card's <code>Click</code> event to handle both pointer clicks and Space while the card has focus. Setting <code>IsClickable</code> keeps the action enabled even after the last handler is removed. Setting <code>IsTabStop = false</code> skips Tab traversal but does not prevent an explicit focus request. Specialised controls keep their existing input rules. Passive ListBox template content cannot become clickable. Use the list's selection and commands instead.</p>
+<h2 id="focus-heading">Request focus without invoking an action</h2>
+<p>Call <code>window.TryFocus(element)</code> on the owning UI thread after the tree is attached and the window is ready for input. Check the returned Boolean. A hidden, disabled or otherwise ineligible destination can refuse focus. A registered menu trigger follows its primary focus target without opening the menu. The request does not click the element.</p>
+<p>A composite can override <code>GetFocusTarget()</code> to return one of its existing descendant controls. <code>TryFocus</code> and an associated <code>Label.Target</code> then use that part without exposing a private child ID. See <a href="components.html#focus-target-heading">the composite focus example</a>. A direct label association with a Button, CheckBox or RadioButton also performs that control's normal label action after focus succeeds; a composite association only focuses its chosen part.</p>
 <details id="event-reference">
 <summary>More event and input patterns</summary>
 <h2>Name the action in HTML</h2>

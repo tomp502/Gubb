@@ -126,10 +126,15 @@
 <p>Follow the <a href="first-application.html#requirements-heading">starter setup</a> for the 0.8.2 SDK. Open the generated Windows project directory and publish the application.</p>
 <pre><code class="language-powershell">dotnet publish HelloGubb.csproj -c Release -r win-x64 --self-contained true -o ../HelloGubb-win-x64</code></pre>
 <p>Copy the whole <code>HelloGubb-win-x64</code> directory, including the native libraries, and start <code>HelloGubb.exe</code> on 64-bit Windows. A self-contained publish includes the .NET runtime. With <code>--self-contained false</code> the folder is smaller and the destination needs the .NET 10 runtime. The Win32 starter uses Vulkan and needs a working Vulkan driver.</p>
-<p>For x64 Linux, use the Wayland project with the <code>linux-x64</code> runtime identifier and choose a different output directory. Start <code>./HelloGubb</code> inside a Wayland session. Publishing does not install the compositor, system libraries or graphics driver. This guide does not claim support for every Linux desktop or graphics driver.</p>
+<h2 id="linux-heading">Publish a Linux app with the current SDK</h2>
+<p>Create the project with <code>--platform Linux</code> using a matching SDK containing <code>Gubb.Linux</code>. From that generated project directory, publish for x64 Linux:</p>
+<pre><code class="language-bash">dotnet publish HelloGubb.csproj -c Release -r linux-x64 --self-contained true -o ../HelloGubb-linux-x64
+../HelloGubb-linux-x64/HelloGubb</code></pre>
+<p>Run the last command on Linux in an X11 or Wayland desktop session. Copy the whole publish directory when moving the app to another machine. Publishing on Windows can produce Linux output, but cannot run it there or install the destination's system libraries and graphics driver. See <a href="windows.html#linux-heading">Linux host selection and prerequisites</a>.</p>
+<p>When upgrading a project made with the older 0.8.2 SDK, replace <code>Gubb.Wayland</code> with <code>Gubb.Linux</code>, update all Gubb package and compiler pins to the same selected SDK version, and change <code>GubbStarterPlatform</code> in <code>Platform.props</code> and the project conditions from <code>Wayland</code> to <code>Linux</code>. Existing <code>GubbApplication.Run</code> calls still work. To keep using the older SDK, retain its Wayland template and package instead.</p>
 
 <h2 id="compile-heading">Match the form item to your project</h2>
-<p>The ZIP contains four packages. Use <code>Gubb.Windows</code> or <code>Gubb.Wayland</code> for the application. <code>Gubb.Build</code> lets you compile HTML explicitly. <code>Gubb.UiPilot</code> is for Windows test projects. Keep all four on the same version.</p>
+<p>The current SDK contains four packages. Use <code>Gubb.Windows</code> or <code>Gubb.Linux</code> for the application. <code>Gubb.Build</code> lets you compile HTML explicitly. <code>Gubb.UiPilot</code> is for Windows test projects; there is no Linux UiPilot NuGet package. Keep the packages you use on the same version. The older 0.8.2 ZIP uses <code>Gubb.Wayland</code> in place of <code>Gubb.Linux</code>.</p>
 <p>Keep the platform package and version selected by the starter. Its build targets compile this project item:</p>
 <pre><code class="language-xml">&lt;ItemGroup&gt;
   &lt;GubbForm Include="Form.html"

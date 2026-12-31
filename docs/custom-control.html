@@ -169,6 +169,35 @@ drawing.DrawImage(emptyStar, emptyBounds,
     tintWithCurrentColor: false, foreground: emptyColour);</code></pre>
 <p>The chosen colour supplies SVG <code>currentColor</code>. With tint enabled, it replaces source RGB while keeping alpha, including partially transparent PNG edges. Without tint, fixed SVG paints and PNG pixels retain their authored colours. Each captured frame keeps its own colours during later replay.</p>
 
+<h2 id="drawing-heading">Draw reusable lines and shapes</h2>
+<p>Prepare a <code>Polyline</code> when its points change and reuse it while drawing. This avoids copying the points on every paint, at the cost of keeping the prepared geometry in memory. The span overload copies its input on each call instead.</p>
+<pre><code class="language-csharp">using Gubb.Controls;
+using Gubb.Styling;
+
+public sealed class RouteDiagram : CustomControl
+{
+    private static readonly Polyline Route = new(
+    [
+        new LogicalPoint(8, 28),
+        new LogicalPoint(36, 12),
+        new LogicalPoint(64, 20)
+    ]);
+
+    protected override CustomContentMeasurement MeasureIntrinsicContent(
+        CustomControlMeasureInput input) =&gt; new(80, 120, 48);
+
+    protected override void BuildContentDrawing(
+        CustomControlPaintInput input, CustomDrawingBuilder drawing)
+    {
+        drawing.WithTransform(DrawingTransform.Translation(8, 4), plot =&gt;
+            plot.DrawPolyline(Route, 3, input.Styles.Color));
+    }
+}</code></pre>
+<p>Place this leaf in the tree like <code>BuildBadge</code>. Points and stroke widths use content-local logical units. <code>DrawLine</code> and <code>DrawPolyline</code> have round ends and joins. <code>DrawDashedPolyline</code> takes positive dash and gap lengths along a connected line and uses flat ends. <code>FillPolygon</code> closes each supplied contour and uses non-zero winding: reverse an inner contour to cut a hole.</p>
+<p><code>WithTransform</code> applies a finite, invertible mapping only inside its callback; it does not change layout or pointer coordinates. Use <code>DrawingTransform.TryInverse</code> when converting pointer positions back to your own drawing space. Draw text outside the scope to keep labels upright.</p>
+<p>For animation, call <code>drawing.RequestNextFrame()</code> on each paint that should continue and use <code>input.PaintTimestamp</code> to measure elapsed time. Stop requesting frames when paused. This participates in the window's redraw cadence rather than creating a timer; previews remain passive.</p>
+<p>The <a href="https://github.com/tomp502/Gubb/blob/main/samples/Junction/README.md">Junction sample</a> combines prepared routes, transforms, train selection, panning and wheel zoom in HTML and C# forms. It opts into captured dragging with <code>base(handlesPointerDrag: true)</code> and implements the protected start, move, release and cancellation hooks. Release commits its action; cancellation clears temporary drag state. See <a href="https://github.com/tomp502/Gubb/blob/main/samples/Junction/JunctionControl.cs">JunctionControl</a> for the full input and drawing lifetime.</p>
+
 <h2>Extend a TextEditor</h2>
 <p>When the stock editor already handles text, selection and scrolling, derive from <code>TextEditor</code> and add only the drawing you need. <code>ViewportLabelEditor</code> calls the base hook first, then puts one number beside each logical line using the editor's existing visible-row geometry:</p>
 <pre><code class="language-csharp">using System;

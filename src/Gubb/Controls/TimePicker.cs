@@ -172,8 +172,9 @@ public class TimePicker : UiElement
         }
     }
 
-    /// <summary>Gets or sets whether this picker includes seconds.</summary>
-    /// <remarks>Switching to minutes sets seconds to zero. A precision change also clears unfinished input.</remarks>
+    /// <summary>Gets or sets the displayed time precision. The default is <see cref="TimePickerPrecision.Seconds"/>.</summary>
+    /// <remarks>Switching to <see cref="TimePickerPrecision.Minutes"/> sets seconds to zero and can raise <see cref="SelectionChanged"/> when that changes the selected time. Any precision change clears unfinished input.</remarks>
+    /// <exception cref="ArgumentOutOfRangeException">The value is not a supported precision.</exception>
     public TimePickerPrecision Precision
     {
         get { VerifyUsable(); return _precision; }
@@ -233,7 +234,7 @@ public class TimePicker : UiElement
     }
 
     /// <summary>Raises <see cref="SelectionChanged"/> after the selected time changes.</summary>
-    /// <param name="args">The previous and new selected times.</param>
+    /// <param name="args">The previous and new committed selected times.</param>
     protected virtual void OnSelectionChanged(TimePickerSelectionChangedEventArgs args)
     {
         ArgumentNullException.ThrowIfNull(args);

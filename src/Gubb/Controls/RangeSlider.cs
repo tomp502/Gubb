@@ -170,6 +170,7 @@ public class RangeSlider : Control
     }
 
     /// <summary>Raises <see cref="SelectionChanged"/> after the new pair is available.</summary>
+    /// <param name="args">The new committed lower and upper values.</param>
     protected virtual void OnSelectionChanged(RangeSliderSelectionChangedEventArgs args)
     {
         ArgumentNullException.ThrowIfNull(args);

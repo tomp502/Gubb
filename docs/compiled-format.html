@@ -147,7 +147,7 @@ controls.Increment.Click += (_, _) =&gt;
     _count++;
     controls.Count.Text = $"Count: {_count}";
 };</code></pre>
-        <p>This is the relevant method from the shared <a href="https://github.com/tomp502/Gubb/blob/main/samples/Shared/Counter/CounterForm.cs"><code>CounterForm.cs</code></a>. The generated <code>CounterControls</code> class supplies the typed controls; the sample does not look them up by ID at runtime. The form also supplies its window title and size. The window opens showing <code>Count: 7</code>. Clicking Increment changes the retained label to <code>Count: 8</code>.</p>
+        <p>This is the relevant method from the shared <a href="https://github.com/tomp502/Gubb/blob/main/samples/Shared/Counter/CounterForm.cs"><code>CounterForm.cs</code></a>. The generated <code>CounterControls</code> class supplies the typed controls; the generated properties resolve the IDs at runtime on first access and cache the results. Application code does not repeat those lookups. The form also supplies its window title and size. The window opens showing <code>Count: 7</code>. Clicking Increment changes the retained label to <code>Count: 8</code>.</p>
       </section>
 
       <section aria-labelledby="counter-build">

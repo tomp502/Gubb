@@ -23,8 +23,9 @@ internal enum UiPaintOutcome
     Terminal
 }
 
-/// <summary>Creates renderer-backed previews for unattached UI trees.</summary>
-/// <remarks>Windows are opened through the application-created <see cref="UiContext"/>; previews do not create native windows.</remarks>
+/// <summary>Supplies a renderer for UI previews and live windows.</summary>
+/// <remarks>Use <see cref="CreatePreview"/> to render inside another control without opening a native window.
+/// For a live window, pass the renderer to the matching desktop host when creating the <see cref="UiContext"/>.</remarks>
 public sealed class UiRendering
 {
     internal UiRendering(IUiRenderFactory factory) => Factory = factory;
@@ -2405,8 +2406,9 @@ public sealed partial class UiWindow : IDisposable
     }
     /// <summary>Gets the latest observed client and frame geometry, or null before the host reports geometry.</summary>
     public WindowGeometry? Geometry { get { Verify(); return _geometry?.Public; } }
-    /// <summary>Opens a single-use compiled form as a modeless window in this window's context.</summary>
-    /// <remarks>The form's <see cref="UiWindowOptions.Owner"/> controls ownership; a null owner creates an independent window.</remarks>
+    /// <summary>Opens a single-use C# or compiled form as a modeless window in this window's context.</summary>
+    /// <remarks>The form's <see cref="UiWindowOptions.Owner"/> sets the owner. Leave it null for an independent window.
+    /// Opening consumes the form instance.</remarks>
     public UiWindow OpenForm(UiForm form)
     {
         ArgumentNullException.ThrowIfNull(form);

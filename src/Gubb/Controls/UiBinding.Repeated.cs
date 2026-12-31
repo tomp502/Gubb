@@ -33,9 +33,12 @@ public sealed class RepeatedCard
 public static partial class UiBinding
 {
     /// <summary>Shows an embedded view for each occurrence in a notifying list.</summary>
-    /// <remarks>Supply an empty panel and a generated For method or an application selector.
-    /// The binding owns the children until removal or disposal. Moving an item keeps its editors.
-    /// Supply onFault to receive binding errors from the selected cards, including failed photo previews.</remarks>
+    /// <remarks>
+    /// The source must implement both <see cref="IReadOnlyList{T}"/> and <see cref="INotifyCollectionChanged"/>.
+    /// Supply a dedicated empty panel and a generated <c>For</c> method or an application selector.
+    /// The binding owns child views, disposes them on removal or binding disposal, and keeps their editors when items move.
+    /// Supply <paramref name="onFault"/> to receive errors from selected cards, including failed photo previews.
+    /// </remarks>
     public static IUiEditBinding BindRepeated<TItem>(UiElement panel, IReadOnlyList<TItem> items,
         Func<TItem, RepeatedCard> select, IReadOnlyDictionary<string, EventHandler>? handlers = null,
         CompiledUiRegistry? registry = null, Action<UiBindingFault>? onFault = null) where TItem : class
@@ -67,8 +70,12 @@ public static partial class UiBinding
     }
 
     /// <summary>Shows a supplied compiled description for each occurrence in a notifying list.</summary>
-    /// <remarks>The binder connects the detached child to its item. Return the lifetime to disconnect,
-    /// implementing <see cref="IUiEditBinding"/> to include the child's pending edits in Save.</remarks>
+    /// <remarks>
+    /// The source must implement both <see cref="IReadOnlyList{T}"/> and <see cref="INotifyCollectionChanged"/>.
+    /// Supply a dedicated empty panel. Return a disposable object from <paramref name="bind"/> for each child.
+    /// The binding disposes that object when it removes the child or when you dispose the binding.
+    /// Implement <see cref="IUiEditBinding"/> on the object to include child edits in Save. Moving an item keeps its editors.
+    /// </remarks>
     public static IUiEditBinding BindRepeated<TItem>(UiElement panel, IReadOnlyList<TItem> source,
         CompiledUiDescription card, Func<UiInstance, TItem, IDisposable> bind,
         IReadOnlyDictionary<string, EventHandler>? handlers = null, CompiledUiRegistry? registry = null)

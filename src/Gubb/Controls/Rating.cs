@@ -265,6 +265,7 @@ public class Rating : CustomControl
     }
 
     /// <summary>Raises <see cref="ValueChanged"/> after the new value has been published.</summary>
+    /// <param name="args">The new committed rating value.</param>
     protected virtual void OnValueChanged(RatingValueChangedEventArgs args)
     {
         ArgumentNullException.ThrowIfNull(args);

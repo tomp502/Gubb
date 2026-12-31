@@ -43,8 +43,10 @@ public static partial class GubbTest
     /// <param name="options">Child arguments, working directory and readiness, action and close deadlines.</param>
     /// <param name="cancellationToken">Cancels readiness or the active script; cleanup still retires the owned child.</param>
     /// <returns>A receipt describing the child, observed window, completed actions and cleanup outcome.</returns>
-    /// <remarks>Windows uses the Win32 testing host. Linux uses the source-only local Wayland driver and requires a logged-in Wayland session
-    /// and permission to create its uinput virtual input device. There is no Linux UiPilot NuGet package. Linux replaces the main window's
+    /// <remarks>
+    /// Windows uses the Win32 testing host. On Linux, build UiPilot from source and run it in the logged-in
+    /// X11 or Wayland session with <c>XDG_RUNTIME_DIR</c>, the matching <c>DISPLAY</c> or <c>WAYLAND_DISPLAY</c>
+    /// and permission to create a uinput device. There is no Linux UiPilot NuGet package. Linux replaces the main window's
     /// native title with a private run marker and requires that title to remain unchanged until the run ends. Each route verifies the exact
     /// child window and input target before sending supported input. A failed action does not undo earlier input. If the script fails, its
     /// exception carries the run receipt retrievable through <see cref="GetReceipt(Exception)"/>.</remarks>
@@ -688,7 +690,10 @@ public sealed class GubbTestWindow
     /// <summary>Reads committed client geometry and verifies it against the selected native window.</summary>
     /// <param name="cancellationToken">Cancels the bounded observation.</param>
     /// <returns>Current logical client size, physical pixel size, scale and geometry revision.</returns>
-    /// <remarks>Not-ready host observations are retried within the action deadline. If it expires, the timeout includes the last host status and Detail in its message and run receipt. Win32 geometry is checked against the current HWND and process; Wayland geometry is checked against the authenticated surface and application window.</remarks>
+    /// <remarks>
+    /// The driver checks the Win32 window and process, the X11 window or the Wayland surface against the application window.
+    /// It retries until the action deadline. On timeout, check the last host status and Detail in the exception or receipt.
+    /// </remarks>
     /// <exception cref="NotSupportedException">The selected test host does not expose native window geometry.</exception>
     public Task<GubbTestWindowGeometry> ReadGeometryAsync(CancellationToken cancellationToken = default)
     {
@@ -827,8 +832,8 @@ public sealed class GubbTestWindow
     /// <summary>Requests normal closure of this exact main window.</summary>
     /// <param name="cancellationToken">Cancels the bounded close request.</param>
     /// <returns>A task that completes after the driver sends the close request.</returns>
-    /// <remarks>Win32 posts a close request to the verified Gubb-drawn window. On Wayland the authenticated window must
-    /// currently own keyboard focus and the Linux driver sends Alt+F4. The compositor must handle that shortcut as a close request. The application
+    /// <remarks>Win32 posts a close request to the verified Gubb-drawn window. On Linux the authenticated X11 window or Wayland surface must
+    /// currently own keyboard focus and the driver sends Alt+F4. The window manager or compositor must handle that shortcut as a close request. The application
     /// receives its ordinary close request. The run still waits for the child to exit within
     /// <see cref="GubbTestOptions.CloseTimeout"/>.</remarks>
     /// <exception cref="InvalidOperationException">The current window is not freshly authenticated and eligible for a normal close request.</exception>
@@ -850,9 +855,9 @@ public sealed class GubbTestWindow
     /// <summary>Sends bounded native wheel input over a committed row in the exact current registered menu pane.</summary>
     /// <param name="expectedMenu">The menu snapshot that supplies the exact current popup.</param>
     /// <param name="anchor">A visible row in that snapshot to identify the pane and wheel point.</param>
-    /// <param name="detents">Signed vertical wheel detents.</param>
+    /// <param name="detents">Signed vertical wheel steps. Windows and Wayland accept 1 to 8 in either direction. X11 accepts only −1 or 1.</param>
     /// <param name="cancellationToken">Cancels the bounded action.</param>
-    /// <remarks>This action is currently implemented by the Win32 driver. It does not select or activate the anchor row.</remarks>
+    /// <remarks>Scrolling the menu does not select or activate the anchor row.</remarks>
     public Task WheelMenuAsync(GubbTestMenuSnapshot expectedMenu, GubbTestMenuRow anchor, int detents = 1,
         CancellationToken cancellationToken = default) => _ownedWindowScope is not null
             ? throw new NotSupportedException("Menu input is not available in owned-window scopes.")
@@ -1112,7 +1117,8 @@ public sealed partial class GubbTestElement
     /// <summary>Types up to 2,048 printable characters into this focused text control without using the clipboard.</summary>
     /// <param name="text">Printable ASCII on either platform. Windows also accepts Latin-1 characters from U+00A0 to U+00FF.</param>
     /// <param name="cancellationToken">Cancels the input still to be sent.</param>
-    /// <remarks>On Linux the active Wayland keymap must provide each character. Turn off Caps Lock, Num Lock and Scroll Lock.
+    /// <remarks>On Linux the active keymap must provide each character. Turn off Caps Lock, Num Lock and Scroll Lock.
+    /// X11 does not support typing into a scoped dialogue.
     /// On Wayland, use <see cref="GubbTestDialog.ByFileName"/> or <see cref="GubbTestDialog.ByLocation"/> to type in the Gubb file picker.
     /// Wayland types into a scoped UiForm TextBox selected by ID only after the current child, revision,
     /// writability, focus, identity and attachment are confirmed before each key. Other dialog TextBoxes
@@ -1136,7 +1142,8 @@ public sealed partial class GubbTestElement
 
     /// <summary>Scrolls over the current hit for this element using the selected platform's wheel input.</summary>
     /// <param name="axis">The vertical or horizontal wheel axis.</param>
-    /// <param name="amount">A non-zero signed amount from -8 through 8. Windows uses wheel detents. Wayland records the delivered axis value.</param>
+    /// <param name="amount">A non-zero amount from −8 to 8. X11 accepts only vertical steps of −1 or 1.
+    /// Windows uses wheel detents and Wayland records the delivered axis value.</param>
     /// <param name="cancellationToken">Cancels the bounded action.</param>
     /// <remarks>The driver rechecks the authenticated window, current hit and native input admission before sending input.</remarks>
     internal Task<double> WheelAsync(GubbTestWheelAxis axis, int amount, CancellationToken cancellationToken = default) =>
@@ -1660,7 +1667,7 @@ public enum GubbTestDialogRole
     MessageDialog,
     /// <summary>A supported message box owned by the application window.</summary>
     MessageBox,
-    /// <summary>A compiled UiForm opened as an owner-modal window.</summary>
+    /// <summary>A C# or compiled UiForm opened as an owner-modal window.</summary>
     UiForm
 }
 

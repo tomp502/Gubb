@@ -127,6 +127,15 @@ public partial class TreeView : UiElement
     }
 
     /// <summary>Starts editing an owned node caption, preserving the draft when the same edit is already active.</summary>
+    /// <param name="node">A node owned by this tree.</param>
+    /// <returns><see langword="true"/> if the requested caption editor has focus.
+    /// A <see langword="false"/> result can still leave the selection changed.</returns>
+    /// <remarks>
+    /// Enable <see cref="LabelEdit"/> on a tree that can receive focus. Starting a different edit cancels the current draft
+    /// and can select the requested node and expand its path before the editor takes focus.
+    /// Handle <see cref="LabelEditRequested"/> to assign the accepted caption.
+    /// </remarks>
+    /// <exception cref="ArgumentNullException"><paramref name="node"/> is <see langword="null"/>.</exception>
     public bool BeginLabelEdit(TreeNode node)
     {
         ArgumentNullException.ThrowIfNull(node);

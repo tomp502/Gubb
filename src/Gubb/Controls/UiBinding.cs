@@ -87,13 +87,14 @@ public static partial class UiBinding
     }
 
     /// <summary>Binds <see cref="TextBox.Text"/> to a notifying string property in both directions.</summary>
-    /// <remarks>Connection reads the model value before returning. Later model notifications update the TextBox; user edits call the setter. Dispose the returned token to detach both directions.</remarks>
+    /// <remarks>The initial value comes from the model. Later model notifications update the TextBox and user edits call the setter.
+    /// Dispose the returned token to detach both directions.</remarks>
     public static IDisposable BindText<TSource>(TextBox target, TSource source, string propertyName,
         Func<TSource, string> getValue, Action<TSource, string> setValue)
         where TSource : class, INotifyPropertyChanged
         => BindTwoWay(target, UiBindingProperties.TextBoxText, source, propertyName, getValue, setValue);
 
-    /// <summary>Creates a text binding whose source can be explicitly replaced and reports binding faults.</summary>
+    /// <summary>Creates a replaceable two-way text binding with fault reporting.</summary>
     public static UiBindingAttachment<TSource> BindTextAttachment<TSource>(TextBox target, TSource source,
         string propertyName, Func<TSource, string> getValue, Action<TSource, string> setValue,
         Action<UiBindingFault> onFault)
@@ -101,7 +102,7 @@ public static partial class UiBinding
         new(source, (model, current) => BindTextOwned(target, model, propertyName, getValue, setValue, current,
             onFault ?? throw new ArgumentNullException(nameof(onFault))));
 
-    /// <summary>Creates a text binding whose source can be explicitly replaced.</summary>
+    /// <summary>Creates a replaceable two-way text binding.</summary>
     public static UiBindingAttachment<TSource> BindTextAttachment<TSource>(TextBox target, TSource source,
         string propertyName, Func<TSource, string> getValue, Action<TSource, string> setValue)
         where TSource : class, INotifyPropertyChanged =>
@@ -145,6 +146,10 @@ public static partial class UiBinding
     }
 
     /// <summary>Binds an integer model property to a TextBox, applying valid edits immediately and retaining invalid input for correction.</summary>
+    /// <remarks>
+    /// Enter an invariant-culture integer with an optional leading sign. Both limits are inclusive.
+    /// For text that should stay local until committed, use <see cref="BindDraftText{TSource}"/>.
+    /// </remarks>
     public static UiTextDraftBinding BindInteger<TSource>(TextBox target, TSource source, string propertyName,
         Func<TSource, int> getValue, Action<TSource, int> setValue, int? minimum = null, int? maximum = null)
         where TSource : class, INotifyPropertyChanged =>
@@ -234,7 +239,7 @@ public static partial class UiBinding
         return (UiTextDraftBinding)Start(binding, binding.Connect, reporter);
     }
 
-    /// <summary>Binds <see cref="CheckBox.IsChecked"/> to a notifying Boolean property.</summary>
+    /// <summary>Binds <see cref="CheckBox.IsChecked"/> to a notifying Boolean property in both directions.</summary>
     public static IDisposable BindChecked<TSource>(CheckBox target, TSource source, string propertyName,
         Func<TSource, bool> getValue, Action<TSource, bool> setValue)
         where TSource : class, INotifyPropertyChanged
@@ -242,7 +247,7 @@ public static partial class UiBinding
         return BindTwoWay(target, UiBindingProperties.CheckBoxChecked, source, propertyName, getValue, setValue);
     }
 
-    /// <summary>Creates a checked-state binding whose source can be explicitly replaced.</summary>
+    /// <summary>Creates a replaceable two-way checked-state binding with fault reporting.</summary>
     public static UiBindingAttachment<TSource> BindCheckedAttachment<TSource>(CheckBox target, TSource source,
         string propertyName, Func<TSource, bool> getValue, Action<TSource, bool> setValue,
         Action<UiBindingFault> onFault)
@@ -250,7 +255,7 @@ public static partial class UiBinding
         new(source, (model, current) => BindCheckedOwned(target, model, propertyName, getValue, setValue, current,
             onFault ?? throw new ArgumentNullException(nameof(onFault))));
 
-    /// <summary>Creates a replaceable checked-state binding with fault reporting.</summary>
+    /// <summary>Creates a replaceable two-way checked-state binding.</summary>
     public static UiBindingAttachment<TSource> BindCheckedAttachment<TSource>(CheckBox target, TSource source,
         string propertyName, Func<TSource, bool> getValue, Action<TSource, bool> setValue)
         where TSource : class, INotifyPropertyChanged =>
@@ -296,8 +301,7 @@ public static partial class UiBinding
         return Start(binding, binding.Connect);
     }
 
-    /// <summary>Connects a typed two-way binding under the current owner and reports operational faults.</summary>
-    /// <remarks>Generated form code and typed attachments use this overload to report faults with the target and model member. For a fixed source use <c>BindTwoWay</c>; for a replaceable source use <c>BindTwoWayAttachment</c>.</remarks>
+    /// <summary>Creates a replaceable typed two-way binding with fault reporting.</summary>
     public static UiBindingAttachment<TSource> BindTwoWayAttachment<TTarget, TValue, TSource>(TTarget target,
         UiBindingProperty<TTarget, TValue> targetProperty, TSource source, string propertyName,
         Func<TSource, TValue> getValue, Action<TSource, TValue> setValue, Action<UiBindingFault> onFault)
@@ -341,6 +345,7 @@ public static partial class UiBinding
         return Start(binding, binding.Connect, reporter);
     }
     /// <summary>Binds a notifying model property to a typed UI element property.</summary>
+    /// <remarks>The model supplies the initial value and later updates. UI changes leave the model unchanged.</remarks>
     public static IDisposable BindOneWay<TTarget, TValue, TSource>(TTarget target, TSource source,
         string propertyName, Func<TSource, TValue> getValue, Action<TTarget, TValue> setValue)
         where TTarget : Gubb.Ui.UiElement where TSource : class, INotifyPropertyChanged
@@ -355,8 +360,7 @@ public static partial class UiBinding
         return Start(binding, binding.Connect);
     }
 
-    /// <summary>Connects a typed one-way binding under the current owner supplied by generated or attachment code.</summary>
-    /// <remarks>For one fixed source use <c>BindOneWay</c>. For a source that can change use <c>BindOneWayAttachment</c>. This owner check prevents an old binding from updating the target after replacement.</remarks>
+    /// <summary>Creates a replaceable typed one-way binding with fault reporting.</summary>
     public static UiBindingAttachment<TSource> BindOneWayAttachment<TTarget, TValue, TSource>(TTarget target,
         TSource source, string propertyName, Func<TSource, TValue> getValue, Action<TTarget, TValue> setValue,
         Action<UiBindingFault> onFault)

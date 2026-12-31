@@ -145,11 +145,12 @@ dotnet new install "$PWD/gubb-sdk/starter"</code></pre>
 cd HelloGubb
 dotnet run</code></pre>
   <p>Or open <code>HelloGubb.csproj</code> in Visual Studio and press F5.</p>
-  <h3>Linux Wayland</h3>
-  <pre><code class="language-bash">dotnet new gubb-starter --name HelloGubb --output HelloGubb --platform Wayland
+  <h3>Linux desktop with the current template</h3>
+  <p>For the current source template or a matching SDK containing <code>Gubb.Linux</code>, use <code>--platform Linux</code>. Run inside a local X11 or Wayland desktop session with the <a href="windows.html#linux-heading">required system libraries</a>.</p>
+  <p>If you are using the <strong>0.8.2 SDK</strong>, use <code>--platform Wayland</code> instead and run in a Wayland session. That older template uses <code>Gubb.Wayland</code> and does not accept <code>Linux</code>. Keep its template and packages together. See <a href="build-and-distribute.html#linux-heading">upgrading a Linux project</a> when moving to a matching current SDK.</p>
+  <pre><code class="language-bash">dotnet new gubb-starter --name HelloGubb --output HelloGubb --platform Linux
 cd HelloGubb
 dotnet run</code></pre>
-  <p>The 0.8.2 SDK uses <code>Gubb.Wayland</code>. The current source template uses <code>--platform Linux</code> with a matching SDK that includes <code>Gubb.Linux</code>.</p>
   <p>The window starts at <code>Count: 7</code>. Click <strong>Increment</strong> once to see <code>Count: 8</code>.</p>
   <figure><a class="screenshot-link" href="assets/screenshots/24-starter-count-8.png"><img src="assets/screenshots/24-starter-count-8.png" alt="The starter Counter after one click, showing Count: 8."></a><figcaption>The starter Counter after one click, showing <code>Count: 8</code>.</figcaption></figure>
   <p>Close the app before editing the files.</p>

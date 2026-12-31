@@ -6,7 +6,7 @@
 
 **Build native desktop applications with HTML and CSS, XAML, Qt Designer or plain C#.**
 
-Gubb is a .NET 10 UI framework for Windows and Linux (Wayland). It is under active development, with additional platforms and rendering backends planned.
+Gubb is a .NET 10 UI framework for Windows and Linux (X11 and Wayland). It is under active development, with additional platforms and rendering backends planned.
 
 Define your interface in markup, write your application logic in C# and use CSS for layout and styling.
 
@@ -78,7 +78,7 @@ The [Quote Form samples](samples/QuoteForm/README.md) demonstrate the same inter
 - **Styling** — Themes, CSS variables, transitions, animations, SVG and raster images.
 - **Data binding** — Strongly typed bindings generated at build time, with ordinary C# properties and events.
 - **Windowing** — Multiple windows, dialogues, native or Gubb-drawn window decorations and frameless windows.
-- **Rendering** — Vulkan on Windows and Linux, GDI on Windows, and support for embedding your own Vulkan rendering alongside Gubb controls.
+- **Rendering** — Vulkan by default, with explicit Software and OpenGL choices on Windows and Linux. Windows also offers GDI, Direct3D 11 and Direct3D 12. Embedding application-rendered Vulkan content requires a Vulkan window; the other renderers do not substitute for it. See [host and renderer choices](https://tomp502.github.io/Gubb/windows.html#renderer-heading).
 
 ## Development tools
 

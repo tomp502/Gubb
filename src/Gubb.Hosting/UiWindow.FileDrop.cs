@@ -8,12 +8,12 @@ public sealed partial class UiWindow
     private FileDropRegistration? _fileDropRegistration;
     private readonly List<FileDropTargetRegistration> _fileDropTargets = [];
 
-    /// <summary>Registers one callback for files dropped inside this window's content.</summary>
+    /// <summary>Registers the window's fallback for incoming file drops.</summary>
     /// <param name="onDropped">Receives the ordered path snapshot for an admitted inbound drop.</param>
-    /// <returns>A registration token. Disposing it stops delivery for this window.</returns>
-    /// <remarks>This accepts files dropped into the Gubb window. It does not start an operating-system file drag.</remarks>
+    /// <returns>Dispose this token on the window's owner thread to stop fallback delivery.</returns>
+    /// <remarks>Only drops with no matching element registration reach the fallback. Closing the window ends the registration.</remarks>
     /// <exception cref="ArgumentNullException"><paramref name="onDropped"/> is null.</exception>
-    /// <exception cref="InvalidOperationException">The call is not on the window owner thread, the window is closed, or a file-drop callback is already registered.</exception>
+    /// <exception cref="InvalidOperationException">The call is off the owner thread, the window is closed or it already has a fallback.</exception>
     /// <exception cref="NotSupportedException">The current native host does not support file drops.</exception>
     public IDisposable RegisterFileDrop(Action<IReadOnlyList<string>> onDropped)
     {
@@ -31,11 +31,15 @@ public sealed partial class UiWindow
     }
 
     /// <summary>Registers a live content element to receive files dropped over its visible area.</summary>
-    /// <remarks>The deepest eligible registration on the hit path receives each drop once. The window-wide registration, if present, receives drops only when no element matches.</remarks>
-    /// <param name="target">A placed element in the outer content root.</param>
+    /// <remarks>
+    /// The deepest eligible target under the pointer receives the drop. Detaching the target ends this registration.
+    /// Register it again if you reattach it.
+    /// </remarks>
+    /// <param name="target">A live element in the outer content root. Manual layout also requires a placed control.</param>
     /// <param name="onDropped">Receives the ordered path snapshot when this element owns the drop.</param>
+    /// <returns>Dispose this token on the window's owner thread to stop delivery to this element.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="target"/> or <paramref name="onDropped"/> is null.</exception>
-    /// <exception cref="InvalidOperationException">The window is closed, the target is not in the live outer content root, or it already has a file-drop registration.</exception>
+    /// <exception cref="InvalidOperationException">The call is off the owner thread, the window is closed, the target is ineligible or it already has a registration.</exception>
     /// <exception cref="NotSupportedException">The current native host does not support file drops.</exception>
     public IDisposable RegisterFileDrop(UiElement target, Action<IReadOnlyList<string>> onDropped)
     {

@@ -35,13 +35,14 @@ public sealed record DataGridColumn(string Header, double Width)
     /// <summary>Creates a column edited with a two-state checkbox.</summary>
     /// <param name="header">The single-line column header.</param>
     /// <param name="width">The positive finite width in logical pixels.</param>
+    /// <remarks>Cell values are the exact strings <c>"true"</c> and <c>"false"</c>.</remarks>
     public static DataGridColumn CheckBox(string header, double width) =>
         new(header, width) { EditorKind = DataGridColumnEditorKind.CheckBox };
 
     /// <summary>Creates a column edited with a drop-down list of fixed string choices.</summary>
     /// <param name="header">The single-line column header.</param>
     /// <param name="width">The positive finite width in logical pixels.</param>
-    /// <param name="choices">Non-empty, unique, single-line captions. Each caption is also its cell value.</param>
+    /// <param name="choices">Non-empty, unique, single-line captions. Each cell value must match a caption exactly using ordinal comparison.</param>
     /// <exception cref="ArgumentNullException"><paramref name="choices"/> is <see langword="null"/>.</exception>
     /// <exception cref="ArgumentException">The list is empty or contains an empty, duplicate or invalid caption.</exception>
     public static DataGridColumn FixedChoice(string header, double width, IEnumerable<string> choices)
@@ -937,7 +938,13 @@ public partial class DataGrid : UiElement
     }
 
     /// <summary>Requests that a keyed cell be brought into this grid's viewports without changing selection or focus.</summary>
-    /// <returns>False if keyed mode is inactive or the key is absent; true if accepted. Presentation waits for a usable layout.</returns>
+    /// <param name="rowKey">The non-empty key of the row to reveal, compared using ordinal equality.</param>
+    /// <param name="column">The zero-based column index.</param>
+    /// <returns><see langword="true"/> if the grid accepted the request for a subsequent layout.
+    /// Returns <see langword="false"/> if the grid has no keyed rows or the key is absent.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="rowKey"/> is <see langword="null"/>.</exception>
+    /// <exception cref="ArgumentException"><paramref name="rowKey"/> is empty.</exception>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="column"/> is not a column index in this grid.</exception>
     public bool TryRevealCell(string rowKey, int column)
     {
         VerifyOwnerThread();

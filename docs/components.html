@@ -304,7 +304,7 @@ protected override void BuildContentDrawing(CustomControlPaintInput input,
 }
 </code></pre>
 
-<p><code>CustomDrawingBuilder</code> supports filled rectangles, rounded boxes, prepared text and captured images. It does not provide a general pointer gesture/capture API or host children. Compose ordinary controls for behaviour or content that the leaf cannot draw itself.</p>
+<p><code>CustomDrawingBuilder</code> supports rectangles, rounded boxes, text, images, lines, polylines, filled polygons and scoped coordinate transforms. A <code>CustomControl</code> can opt into bounded captured pointer dragging, but cannot host children. See <a href="custom-control.html#drawing-heading">drawing and the Junction example</a>. Compose ordinary controls when the parts need their own input and focus.</p>
 
 <p>Compare the <a href="https://github.com/tomp502/Gubb/blob/main/samples/SearchField.Library/SearchField.cs">SearchField class</a>, the <a href="https://github.com/tomp502/Gubb/blob/main/samples/Gubb.CustomControls/IndicatorButton.cs">IndicatorButton asset loader</a> and their <a href="https://github.com/tomp502/Gubb/blob/main/samples/SearchField.Consumer/SearchFieldForm.cs">consumer form</a>. Toggling the indicator changes only its paint. If the measured content size changes, call <code>InvalidateMeasure()</code> so layout can allocate space again.</p>
 <figure><a class="screenshot-link" href="assets/screenshots/14-searchfield-lit.png"><img src="assets/screenshots/14-searchfield-lit.png" alt="Shipping and Orders keep their own queries while the IndicatorButton shows its lit state."></a><figcaption>Shipping and Orders keep their own queries while the IndicatorButton shows its lit state.</figcaption></figure>
@@ -371,6 +371,27 @@ public sealed class NotifyingButton(string caption) : Button(caption)
 }</code></pre>
 <p>Use an overridable <code>protected</code> hook such as <a href="api/Gubb.Controls.Button.html">Button.OnClick</a>. Hiding a method with <code>new</code> would only change calls made through that static type. The full <a href="https://github.com/tomp502/Gubb/blob/main/samples/Gubb.CustomControls/ControlExtensionExamples.cs">extension example</a> demonstrates both approaches to building a component. It also derives <code>ViewportLabelEditor</code> from <code>TextEditor</code>, calls the base drawing hook, and adds line labels in CSS-reserved left padding. The read-only <code>TextEditorViewport</code> reports the text bounds, current scroll offsets, logical line count and visible prepared rows. Each row has its zero-based logical line, UTF-16 start/end/break offsets, top, baseline and height in the current viewport. The base hook keeps the editor's text drawing and clipping. The snapshot does not make the application responsible for shaping, wrapping or scrolling text. Its example covers Latin text only.</p>
 
+<h2 id="focus-target-heading">Give a composite one public focus target</h2>
+<p>If a label belongs to a compound editor, let the composite choose its current input part. Associate the label with the composite so callers can leave its child controls private.</p>
+<pre><code class="language-csharp">using Gubb.Controls;
+using Gubb.Ui;
+
+public sealed class SearchEditor : UiElement
+{
+    private readonly TextBox _editor = new();
+
+    public SearchEditor()
+    {
+        AddChild(_editor);
+    }
+
+    protected override Control? GetFocusTarget() =&gt; _editor;
+}</code></pre>
+<pre><code class="language-csharp">var search = new SearchEditor();
+var label = new Label { Text = "Search", Target = search };
+row.AddChild(label);
+row.AddChild(search);</code></pre>
+<p>Here <code>row</code> is an existing element in the form tree. The target must remain a current eligible descendant. <code>window.TryFocus(search)</code> uses the same choice and returns whether it received focus. This does not create a new action or make the composite a separate Tab stop. For keyboard activation of a whole element, see <a href="events.html#element-click-heading">clickable elements</a>.</p>
 <h2>Replace a compiled control factory</h2>
 <p><code>CompiledUiRegistry.UseControlFactory&lt;T&gt;</code> lets a form create a derived type for an existing compiled kind. The returned instance still represents that base kind to compiled markup and the GUI driver:</p>
 <pre><code class="language-csharp">using System;

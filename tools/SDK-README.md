@@ -5,13 +5,17 @@ This SDK contains four matched local NuGet packages and one HTML/CSS starter:
 - `Gubb.Windows` for Windows x64 applications.
 - `Gubb.Linux` for Linux x64 desktop applications using X11 or Wayland.
 - `Gubb.Build` for optional explicit HTML compilation.
-- `Gubb.UiPilot` for applications that use the Windows test driver.
+- `Gubb.UiPilot` for Windows x64 test projects.
 
 The packages share the same source revision. The SDK does not include the .NET
 runtime, Vulkan driver or third-party NuGet dependencies. Restore those
-dependencies from NuGet.org. Development requires the .NET 10 SDK. Linux desktop applications also require the selected X11 or Wayland system libraries and Vulkan support,
-including `libwayland-cursor` and `libxkbcommon`; a working graphics driver is
-needed for Vulkan rendering.
+dependencies from NuGet.org. Development requires the .NET 10 SDK. The starter
+uses Vulkan by default and needs a working Vulkan driver. In a Wayland session, install `libwayland-client`,
+`libwayland-cursor` and `libxkbcommon`. An X11 session needs an X server,
+a window manager, `libxcb.so.1`, `libxkbcommon.so.0` and
+`libxkbcommon-x11.so.0` (the `libxkbcommon-x11-0` package on Ubuntu).
+See the [host and renderer guide](https://tomp502.github.io/Gubb/windows.html#renderer-heading)
+for Software and OpenGL alternatives and their requirements.
 
 ## Restore the local packages
 
@@ -37,7 +41,8 @@ dotnet new gubb-starter --name HelloGubb --output C:\work\HelloGubb
 ```
 
 The default project targets Windows. To create a Linux desktop project, select
-the template platform:
+the template platform. Its single Linux output chooses X11 or Wayland from the
+local desktop session; it does not switch to the other host if opening fails:
 
 ```powershell
 dotnet new gubb-starter --name HelloLinux --platform Linux --output C:\work\HelloLinux
@@ -96,5 +101,7 @@ dotnet tool restore --add-source $env:GUBB_PACKAGE_FEED
 dotnet tool run gubb-build compile-html Form.html Form.gubb --project-root .
 ```
 
-`Gubb.UiPilot` is a separate Windows-only package for test projects. It depends
-on the matching `Gubb.Windows` package and is not required by applications.
+`Gubb.UiPilot` is a separate Windows-only package for test projects. Linux
+automation uses the source-built runner in a local desktop session; no Linux
+UiPilot NuGet package is included. The Windows driver depends on the matching
+`Gubb.Windows` package and is not required by applications.

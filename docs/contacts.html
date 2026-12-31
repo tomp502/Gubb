@@ -121,7 +121,7 @@
     <main id="content" tabindex="-1"><article>
 <h1>Select and edit Contacts</h1>
 <p class="lede">A ListBox can display duplicate names while retaining the selected object. A template renders each row, and commands receive the selected object rather than searching by caption.</p>
-<p>From the repository root, run <code>dotnet run --project samples/Contacts</code> with the .NET 10 SDK. Check the <a href="build-and-distribute.html#source-heading">source build prerequisites</a> on Windows, where the sample uses GDI. Linux uses Wayland and Vulkan and needs a working graphics driver.</p>
+<p>From the repository root, run <code>dotnet run --project samples/Contacts</code> with the .NET 10 SDK. Check the <a href="build-and-distribute.html#source-heading">source build prerequisites</a> on Windows, where the sample uses GDI. On Linux, the current Desktop target selects X11 or Wayland and uses Vulkan, which needs a working graphics driver. See <a href="windows.html#linux-heading">Linux prerequisites</a>.</p>
 <h2>Select the second Alex Morgan</h2>
 <p>Select the second <strong>Alex Morgan</strong>. Its detail card shows <code>alex.second@example.test</code>. Choose <strong>Edit</strong>, change the name and save. The same contact row and detail card update. The ListBox item text is only a caption. Selection is the <code>Contact</code> object, so duplicate names do not make the command ambiguous.</p>
 <figure><a class="screenshot-link" href="assets/screenshots/64-contacts.png"><img src="assets/screenshots/64-contacts.png" alt="The second Alex Morgan is selected and the details show its distinct email address."></a><figcaption>The second Alex Morgan is selected and the details show its distinct email address.</figcaption></figure>

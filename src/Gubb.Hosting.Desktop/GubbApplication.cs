@@ -25,13 +25,17 @@ public enum Renderer
 
 /// <summary>Runs a prepared <see cref="UiForm"/> on the desktop host selected for this target.</summary>
 /// <remarks>
-/// The target-specific Desktop.Win32 or Desktop.Linux project selects the native host; Vulkan
-/// rendering is used when no renderer is supplied. Running consumes the single-use form and manages
-/// its context synchronously on the calling thread.
+/// The desktop target selects Win32 on Windows or the current X11 or Wayland session on Linux.
+/// Choose a <see cref="Renderer"/> or supply a <see cref="UiRendering"/> for that host. The default is Vulkan.
+/// <c>Run</c> and <c>RunWithOptions</c> consume the single-use form and manage its context on the calling thread.
 /// </remarks>
 public static class GubbApplication
 {
-    /// <summary>Creates a rendering configuration for the selected renderer.</summary>
+    /// <summary>Creates a rendering configuration for this desktop target.</summary>
+    /// <remarks>
+    /// Linux requires an X11 or Wayland display and supports Vulkan, Software and OpenGL.
+    /// Windows also supports GDI, Direct3D 11 and Direct3D 12.
+    /// </remarks>
     public static UiRendering CreateRendering(Renderer renderer)
     {
 #if GUBB_DESKTOP_WIN32
@@ -115,6 +119,7 @@ public static class GubbApplication
 #endif
 
     /// <summary>Creates a native UI context with the selected renderer and options.</summary>
+    /// <returns>A context for the calling thread. Dispose it when you have finished using it.</returns>
     public static UiContext CreateContext(Renderer renderer, UiContextOptions options)
     {
         ArgumentNullException.ThrowIfNull(options);
@@ -176,6 +181,7 @@ public static class GubbApplication
     /// <param name="options">The options passed to the selected host when it creates the context.</param>
     /// <param name="rendering">The renderer to use, or <see langword="null"/> to create the Vulkan renderer.</param>
     /// <exception cref="ArgumentNullException"><paramref name="form"/> or <paramref name="options"/> is <see langword="null"/>.</exception>
+    /// <remarks>The host creates and disposes the context. Supply a fresh form for each run.</remarks>
     public static void RunWithOptions(UiForm form, UiContextOptions options, UiRendering? rendering = null)
     {
         ArgumentNullException.ThrowIfNull(form);

@@ -7,10 +7,18 @@ namespace Gubb.Controls;
 public interface IUiEditBinding : IDisposable
 {
     /// <summary>Whether an editor has unaccepted input, an active grid edit or a conflict.</summary>
+    /// <remarks>This checks known edits only. A repeated view may still be missing a row after a failed collection update, so Save must call <see cref="TryCommitEdits"/>.</remarks>
     bool HasPendingEdits { get; }
 
-    /// <summary>Checks current edits in form order, stopping at the first refusal.</summary>
-    /// <remarks>Call on the owning thread. Accepted edits stay applied. The application validates the resulting model.</remarks>
+    /// <summary>Commits current edits in form order, stopping at the first problem.</summary>
+    /// <param name="error">Null on success. Otherwise, identifies the editor or owning view and explains the problem.</param>
+    /// <returns><see langword="true"/> if every edit was accepted.
+    /// Returns <see langword="false"/> if an editor refused an edit or the view is no longer current.</returns>
+    /// <remarks>
+    /// Call on the owning thread whenever Save is requested, even when <see cref="HasPendingEdits"/> is false.
+    /// Earlier accepted edits remain applied after a later refusal.
+    /// The application still validates the model and decides whether to persist it.
+    /// </remarks>
     bool TryCommitEdits([NotNullWhen(false)] out UiEditError? error);
 }
 

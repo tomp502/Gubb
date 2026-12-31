@@ -8,8 +8,9 @@ calculation and input handlers.
 
 ## Run from the repository root
 
-Use the .NET 10 SDK on Windows or in a Linux Wayland session. Vulkan runs
-need a working driver; GDI runs do not.
+Use the .NET 10 SDK on Windows or in a local Linux X11 or Wayland session.
+The Linux Desktop target chooses the host from the session. Vulkan runs need
+a working driver; GDI and Software runs do not need a Vulkan driver.
 See the [source build prerequisites](https://tomp502.github.io/Gubb/build-and-distribute.html#source-heading) for Win32 build tools.
 Pick one command. The examples below use HTML, C#, XAML and Qt Designer
 respectively.
@@ -70,7 +71,7 @@ through Gubb Light, Gubb Dark, Dark Instrument, Windows XP Blue and Windows 7
 before returning to Gubb Vivid. The current calculation stays in place.
 F9 toggles the sign, Escape clears and Backspace deletes the last digit.
 
-Both Win32 and Wayland hosts accept `--renderer software`, `opengl` and
+Both Windows and Linux desktop targets accept `--renderer software`, `opengl` and
 `vulkan`. Windows also accepts `gdi`, `d3d11` and `d3d12`. An unsupported
 selection exits with code 2 before opening a window. Renderer selection does
 not change the frame. Use `--frame native`, `gubb` or `frameless` explicitly.
@@ -86,7 +87,10 @@ dotnet run --project samples/Calculator -- --ui csharp --renderer gdi --frame na
 Software uses Gubb’s CPU rasteriser. Direct3D 11 uses a hardware DXGI swap
 chain and embedded HLSL shaders. Direct3D 12 is a Win32 route through the shared
 GPU drawing and text preparation. OpenGL 3.3 uses GLSL with WGL on Windows and
-EGL 1.5 plus `libwayland-egl` on Wayland. Software, Direct3D, OpenGL and
+EGL 1.5 plus `libwayland-egl` on Wayland. X11 uses EGL with
+`EGL_EXT_platform_xcb` and a matching window configuration. See the
+[host and renderer requirements](https://tomp502.github.io/Gubb/windows.html#renderer-heading).
+Software, Direct3D, OpenGL and
 Vulkan use HarfBuzz and FreeType for text. The default renderer needs a working Vulkan driver.
 
 Calculator embeds one path-only SVG window icon and loads it once during setup.

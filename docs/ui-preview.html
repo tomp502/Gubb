@@ -135,6 +135,7 @@ preview.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(300));
 preview.ElementClicked += (_, e) =&gt; preview.HighlightedElement = e.Element;
 hostRoot.AddChild(preview);</code></pre>
 <p>Use <code>Gubb.Hosting</code>, <code>Gubb.Hosting.Vulkan</code>, <code>Gubb.Controls</code>, <code>Gubb.Ui</code> and <code>Gubb.Layout</code>. Pass <code>rendering</code> into the host’s <code>CreateContext</code>. The outer layout sets the space on screen. <code>preview.SetViewport(new LogicalBounds(0, 0, 400, 300))</code> changes the document’s layout area.</p>
+<p>For a Software parent window, create the rendering with <code>GubbApplication.CreateRendering(Renderer.Software)</code> instead and use it for both parent and preview. This draws on the CPU without a Vulkan driver. The ownership and replacement steps below stay the same. GDI, OpenGL and Direct3D do not offer this preview route.</p>
 <h2>Mark an insertion and replace the document</h2>
 <pre><code class="language-csharp">preview.SetInsertionHint(document, title);
 // When the next document is ready:

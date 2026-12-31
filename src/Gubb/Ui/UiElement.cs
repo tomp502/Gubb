@@ -704,8 +704,11 @@ public class UiElement : UiNode
     public string? Tag { get { VerifyOwnerThread(); return _tag; } set { VerifyOwnerThread(); if (_tag == value) return; _tag = value; NotifyChanged(UiChangeKind.Style); } }
     private bool IsClickableCore => _isClickable || _click is not null;
 
-    /// <summary>Gets or sets whether this element completes a direct keyboard action.</summary>
-    /// <remarks>This setting does not create an action. A direct action also needs <see cref="IsClickable"/>.</remarks>
+    /// <summary>Gets or sets whether Space activates this element when it has focus.</summary>
+    /// <remarks>
+    /// The default is <see langword="false"/>. The element must also own a click action (see <see cref="IsClickable"/>).
+    /// Controls handle keyboard input separately.
+    /// </remarks>
     protected internal bool KeyboardActivation
     {
         get
@@ -723,7 +726,7 @@ public class UiElement : UiNode
     }
 
     /// <summary>Gets or sets whether this element participates in sequential Tab navigation.</summary>
-    /// <remarks>The default is <see langword="true"/>. This setting does not by itself make an element focusable.</remarks>
+    /// <remarks>The default is <see langword="true"/>. This setting does not by itself make an element focusable or give it a keyboard action.</remarks>
     public bool IsTabStop
     {
         get
@@ -749,8 +752,12 @@ public class UiElement : UiNode
 
     internal virtual void OnTabStopChanged() => NotifyChanged(UiChangeKind.State);
 
-    /// <summary>Gets whether this element has an action for a completed click.</summary>
-    /// <remarks>A <see cref="Click"/> subscription contributes to the element's action state while at least one handler remains. Derived elements can retain their own action choice; this does not replace a specialised control's input or focus route.</remarks>
+    /// <summary>Gets or sets whether this element has its own click action.</summary>
+    /// <remarks>
+    /// Set this to <see langword="true"/> in a derived element to keep its action when the last handler is removed.
+    /// The getter also returns <see langword="true"/> while any <see cref="Click"/> handler is subscribed.
+    /// Setting the property to <see langword="false"/> leaves those handlers active.
+    /// </remarks>
     /// <exception cref="NotSupportedException">The element is inside passive ListBox content and the value is <see langword="true"/>.</exception>
     protected internal bool IsClickable
     {
@@ -773,7 +780,11 @@ public class UiElement : UiNode
     }
 
     /// <summary>Occurs after this element completes an accepted click action.</summary>
-    /// <remarks>Subscribe and remove handlers on the owning UI thread. The event is raised by the element that owns the completed action; child actions do not bubble to their parents.</remarks>
+    /// <remarks>
+    /// Subscribing on the UI thread gives an ordinary element a pointer action.
+    /// A child's own click does not bubble to its parent. For keyboard input, see <see cref="KeyboardActivation"/>.
+    /// Remove handlers on the UI thread too.
+    /// </remarks>
     /// <exception cref="NotSupportedException">The element is inside passive ListBox content.</exception>
     public event EventHandler? Click
     {
@@ -801,6 +812,7 @@ public class UiElement : UiNode
 
     /// <summary>Raises <see cref="Click"/> after an accepted click action.</summary>
     /// <param name="args">The activation event arguments.</param>
+    /// <remarks>Override to add behaviour. Call <c>base.OnClick(args)</c> to notify registered <see cref="Click"/> handlers.</remarks>
     protected virtual void OnClick(EventArgs args)
     {
         ArgumentNullException.ThrowIfNull(args);
@@ -2849,7 +2861,12 @@ public class UiElement : UiNode
     /// <summary>Records content drawing for this element.</summary>
     /// <param name="input">The captured content bounds and visual state.</param>
     /// <param name="drawing">The builder that records drawing commands.</param>
-    /// <remarks>The default calls <see cref="CustomDrawingBuilder.DrawBaseContent"/>. Call base to keep ordinary content in its position, or omit it when replacing that content. The builder is sealed when this callback returns, and the captured commands are used for that paint rather than rereading live element state.</remarks>
+    /// <remarks>
+    /// Call the base implementation to record ordinary content at this point with <see cref="CustomDrawingBuilder.DrawBaseContent"/>.
+    /// Omit it to replace that content. Gubb seals the builder when this method returns.
+    /// Record commands from the supplied input. Gubb can discard the drawing and try again, so perform one-off actions
+    /// such as moving focus in an input handler.
+    /// </remarks>
     /// <exception cref="ArgumentNullException"><paramref name="input"/> or <paramref name="drawing"/> is <see langword="null"/>.</exception>
     protected virtual void BuildContentDrawing(CustomControlPaintInput input, CustomDrawingBuilder drawing)
     {

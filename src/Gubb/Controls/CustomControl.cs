@@ -691,7 +691,10 @@ public abstract class CustomControl : Control
     }
 
     /// <summary>Raised after Gubb accepts pointer or keyboard activation of this control.</summary>
-    /// <remarks>Pointer activation completes on release over the control; keyboard activation uses Enter when this control owns focus.</remarks>
+    /// <remarks>
+    /// Release the pointer over the control or press Enter while it has focus.
+    /// By default, <see cref="Activated"/> runs before <see cref="UiElement.Click"/>. Handle the action in one place to avoid running it twice.
+    /// </remarks>
     public event EventHandler? Activated
     {
         add { VerifyOwnerThread(); _activated += value; }
@@ -720,7 +723,10 @@ public abstract class CustomControl : Control
 
     /// <summary>Handles an accepted pointer release over this control.</summary>
     /// <param name="position">The content-local position from that release and the current content size.</param>
-    /// <remarks>The default calls <see cref="OnActivated"/>. Keyboard activation remains parameterless. Override this method when the release position determines the committed value.</remarks>
+    /// <remarks>
+    /// The default calls <see cref="OnActivated"/>. Override this method to use the release position instead.
+    /// Gubb then calls <see cref="UiElement.OnClick"/>. Keyboard activation goes straight to <see cref="OnActivated"/>.
+    /// </remarks>
     protected virtual void OnPointerActivated(CustomControlPointerPosition position) => OnActivated();
 
     /// <summary>Receives the pointer position relative to the control's content, in logical pixels.</summary>
@@ -874,7 +880,10 @@ public abstract class CustomControl : Control
     /// <summary>Records this control's content drawing.</summary>
     /// <param name="input">The captured content geometry, styles and interaction state.</param>
     /// <param name="drawing">The builder for drawing commands.</param>
-    /// <remarks>This hook records the custom control's entire content drawing. Gubb seals the builder when this method returns.</remarks>
+    /// <remarks>
+    /// Record the entire content here. See <see cref="UiElement.BuildContentDrawing"/> for when Gubb can repeat the call
+    /// and how long the builder is valid.
+    /// </remarks>
     protected abstract override void BuildContentDrawing(CustomControlPaintInput input, CustomDrawingBuilder drawing);
 
     internal override ContentMeasurement MeasureContent(ContentMeasurementContext context, double availableWidth)
@@ -923,7 +932,7 @@ public abstract class CustomControl : Control
     }
 
     /// <summary>Raises <see cref="Activated"/> after an accepted activation.</summary>
-    /// <remarks>Override to add activation behaviour. Call <c>base.OnActivated()</c> to notify registered <see cref="Activated"/> handlers.</remarks>
+    /// <remarks>Call <c>base.OnActivated()</c> to notify registered <see cref="Activated"/> handlers.</remarks>
     protected virtual void OnActivated() => _activated?.Invoke(this, EventArgs.Empty);
 
     internal void DispatchActivated() => OnActivated();
