@@ -2673,8 +2673,10 @@ internal sealed class ControlCoordinator : IDisposable
                     bool visible = IsVisible(placement.Control) && placement.Control.IsCaptureEligible(completedLayout: null);
                     placement.Control.EnsureSupportedWhiteSpace();
                     placement.Control.PreparePointerGeometry(placement.Bounds, _prepareTextBox, _prepareEditor, captureIsCurrent);
-                    bool compiledButtonFace = DrawingStyleCapture.UsesCompiledButtonFace(placement.Control);
-                    if (visible && !compiledButtonFace)
+                    bool suppressThemeButtonFace = false;
+                    bool separateGradientDecoration = visible &&
+                        DrawingStyleCapture.TryGetManualGradientDecoration(placement.Control, out suppressThemeButtonFace);
+                    if (visible && !separateGradientDecoration)
                         DrawingStyleCapture.RejectUnsupportedGradient(placement.Control, "legacy control without shared box drawing");
                     var contentBounds = new LogicalBounds(0, 0, placement.Bounds.Width, placement.Bounds.Height);
                     ControlDrawing? drawing = null;
@@ -2682,7 +2684,7 @@ internal sealed class ControlCoordinator : IDisposable
                     {
                         bool focused = placement.Control.IsFocused;
                         var captureContext = new ControlDrawingCaptureContext(null, focused,
-                            SeparateBlockDecoration: compiledButtonFace,
+                            SeparateBlockDecoration: separateGradientDecoration,
                             MeasureText: _measureText, ContentBounds: contentBounds,
                             PrepareTextBox: _prepareTextBox,
                             PresentationTimestamp: presentationCapture ? paintTimestamp : null);
@@ -2726,9 +2728,9 @@ internal sealed class ControlCoordinator : IDisposable
                     hasBlurSampling |= opacityGroups.Any(group => group.HasBlurSampling);
                     if (opacityGroups.Any(group => group.RequiresIsolation) && !placement.Control.SupportsOpacityGroups)
                         throw new NotSupportedException("This control cannot be drawn inside an isolated CSS drawing group.");
-                    CapturedBoxDecoration? decoration = visible
-                        ? compiledButtonFace ? DrawingStyleCapture.CaptureBoxDecoration(placement.Control, suppressThemeFace: true)
-                            : null
+                    CapturedBoxDecoration? decoration = separateGradientDecoration
+                        ? DrawingStyleCapture.CaptureBoxDecoration(placement.Control,
+                            suppressThemeFace: suppressThemeButtonFace)
                         : null;
                     legacy[i] = legacy[i] with { Decoration = decoration, OpacityGroups = opacityGroups };
                 }

@@ -788,6 +788,25 @@ internal static class DrawingStyleCapture
     internal static bool UsesCompiledButtonFace(UiElement element) =>
         element.TryGetEffectiveStyle(StyleProperties.CompiledButtonFace, out EffectiveStyle<bool> face) && face.Value;
 
+    internal static bool TryGetManualGradientDecoration(UiElement element, out bool suppressThemeButtonFace)
+    {
+        suppressThemeButtonFace = false;
+        bool isButton = element is Button or ToggleButton;
+        if (UsesCompiledButtonFace(element))
+        {
+            suppressThemeButtonFace = true;
+            return true;
+        }
+
+        if (!isButton && element is not ProgressBar) return false;
+        if (!element.TryGetEffectiveStyle(StyleProperties.BackgroundImage,
+                out EffectiveStyle<CssGradient?> image) ||
+            image.Value is null || image.Source.Origin != StyleOrigin.Theme) return false;
+
+        suppressThemeButtonFace = isButton;
+        return true;
+    }
+
     private static bool ShouldSuppressCompiledButtonThemeImage(UiElement element)
     {
         if (HasPresentedBackground(element))

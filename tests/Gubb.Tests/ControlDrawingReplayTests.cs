@@ -2370,6 +2370,62 @@ public sealed class ControlDrawingReplayTests
     }
 
     [Test]
+    public void ManualCaptureDrawsSuppliedThemeButtonAndProgressGradientsOnce()
+    {
+        using var root = new UiRoot();
+        root.SetThemeStyleSheets([SuppliedThemes.GubbDark]);
+        var button = new Button("Run");
+        var menuHeader = new Button("File");
+        menuHeader.SetMenuBarHeaderStyleState(role: true, open: false);
+        var progressBar = new ProgressBar { Value = 50 };
+        root.AddChild(button);
+        root.AddChild(menuHeader);
+        root.AddChild(progressBar);
+        var buttonBounds = new LogicalBounds(0, 0, 100, 28);
+        var menuHeaderBounds = new LogicalBounds(110, 0, 100, 28);
+        using var coordinator = new ControlCoordinator(
+            [new ControlPlacement(button, buttonBounds), new ControlPlacement(menuHeader, menuHeaderBounds),
+                new ControlPlacement(progressBar, new LogicalBounds(220, 0, 100, 28))], null, static () => { }, root);
+
+        var viewport = new LogicalBounds(0, 0, 330, 32);
+        coordinator.Update(viewport);
+        coordinator.PointerMoved(140, 10);
+        coordinator.Update(viewport);
+        using ControlFrame frame = coordinator.Capture();
+
+        foreach (Button themedButton in new[] { button, menuHeader })
+        {
+            Assert.That(themedButton.TryGetEffectiveStyle(StyleProperties.BackgroundImage,
+                out EffectiveStyle<CssGradient?> image), Is.True);
+            Assert.That(image.Value, Is.Not.Null);
+            Assert.That(image.Source.Origin, Is.EqualTo(StyleOrigin.Theme));
+            Assert.That(frame.DrawOrder.Count(entry => Equals(entry.Decoration?.BackgroundImage, image.Value)), Is.EqualTo(1),
+                $"The {themedButton.Caption} theme face is captured once beside its content.");
+
+            ButtonDrawing drawing = frame.DrawOrder.Select(entry => entry.Drawing).OfType<ButtonDrawing>()
+                .Single(candidate => candidate.Caption == themedButton.Caption);
+            Assert.That(drawing.BackgroundColor, Is.Null,
+                $"The {themedButton.Caption} caption draws without a second face behind its theme gradient.");
+        }
+
+        Assert.That(progressBar.TryGetEffectiveStyle(StyleProperties.BackgroundImage,
+            out EffectiveStyle<CssGradient?> trackImage), Is.True);
+        Assert.That(trackImage.Value, Is.Not.Null);
+        Assert.That(trackImage.Source.Origin, Is.EqualTo(StyleOrigin.Theme));
+        Assert.That(frame.DrawOrder.Count(entry => Equals(entry.Decoration?.BackgroundImage, trackImage.Value)), Is.EqualTo(1),
+            "The supplied ProgressBar track gradient is captured once.");
+        ProgressBarDrawing progressDrawing = frame.DrawOrder.Select(entry => entry.Drawing)
+            .OfType<ProgressBarDrawing>().Single();
+        Assert.That(progressDrawing.TrackColour, Is.Null,
+            "The track uses the captured box decoration.");
+        Assert.That(progressBar.TryGetEffectiveStyle(StyleProperties.ProgressFillImage,
+            out EffectiveStyle<CssGradient?> fillImage), Is.True);
+        Assert.That(fillImage.Value, Is.Not.Null);
+        Assert.That(progressDrawing.FillGradient, Is.EqualTo(fillImage.Value),
+            "The independent progress fill gradient remains in the ProgressBar drawing.");
+    }
+
+    [Test]
     public void AuthoredRangeThumbGradientsReachSliderScrollBarAndTextEditorWithoutATheme()
     {
         using var root = new UiRoot();
