@@ -7,7 +7,7 @@
     <GubbPreferencesPlatform Condition="'$(GubbPreferencesPlatform)' == '' and '$(Configuration)' != 'LinuxDebug' and '$(OS)' == 'Unix'">Linux</GubbPreferencesPlatform>
     <TargetFramework Condition="'$(GubbPreferencesPlatform)' == 'Win32'">net10.0-windows</TargetFramework>
     <TargetFramework Condition="'$(GubbPreferencesPlatform)' == 'Linux'">net10.0</TargetFramework>
-    <GubbPackageVersion Condition="'$(GubbPackageVersion)' == ''">0.8.2</GubbPackageVersion>
+    <GubbPackageVersion Condition="'$(GubbPackageVersion)' == ''">0.8.3</GubbPackageVersion>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <ManagePackageVersionsCentrally>false</ManagePackageVersionsCentrally>

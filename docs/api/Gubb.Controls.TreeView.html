@@ -17,7 +17,7 @@
   </head>
   <body class="api-reference" data-spy="scroll" data-target="#affix" data-offset="120">
     <a class="skip-link" href="#content">Skip to content</a>
-    <header class="site-header"><a class="brand" href="../index.html">Gubb 0.8.2</a></header>
+    <header class="site-header"><a class="brand" href="../index.html">Gubb 0.8.3</a></header>
     <div class="docs-layout">
       <div class="api-sidebar">
         <div class="api-search">
@@ -177,6 +177,9 @@
   <div class="inheritedMembers">
     <h5>Inherited Members</h5>
     <div>
+      <a class="xref" href="Gubb.Ui.UiElement.html#Gubb_Ui_UiElement_SetComponentStyleSheets_System_Collections_Generic_IReadOnlyList_Gubb_Styling_StyleSheet__">UiElement.SetComponentStyleSheets(IReadOnlyList&lt;StyleSheet&gt;)</a>
+    </div>
+    <div>
       <a class="xref" href="Gubb.Ui.UiElement.html#Gubb_Ui_UiElement_ObserveResolvedPointerPosition_Gubb_Controls_CustomControlPointerPosition_">UiElement.ObserveResolvedPointerPosition(CustomControlPointerPosition)</a>
     </div>
     <div>
@@ -184,6 +187,21 @@
     </div>
     <div>
       <a class="xref" href="Gubb.Ui.UiElement.html#Gubb_Ui_UiElement_Tag">UiElement.Tag</a>
+    </div>
+    <div>
+      <a class="xref" href="Gubb.Ui.UiElement.html#Gubb_Ui_UiElement_KeyboardActivation">UiElement.KeyboardActivation</a>
+    </div>
+    <div>
+      <a class="xref" href="Gubb.Ui.UiElement.html#Gubb_Ui_UiElement_IsTabStop">UiElement.IsTabStop</a>
+    </div>
+    <div>
+      <a class="xref" href="Gubb.Ui.UiElement.html#Gubb_Ui_UiElement_IsClickable">UiElement.IsClickable</a>
+    </div>
+    <div>
+      <a class="xref" href="Gubb.Ui.UiElement.html#Gubb_Ui_UiElement_Click">UiElement.Click</a>
+    </div>
+    <div>
+      <a class="xref" href="Gubb.Ui.UiElement.html#Gubb_Ui_UiElement_OnClick_System_EventArgs_">UiElement.OnClick(EventArgs)</a>
     </div>
     <div>
       <a class="xref" href="Gubb.Ui.UiElement.html#Gubb_Ui_UiElement_Id">UiElement.Id</a>
@@ -400,14 +418,14 @@
   <h5 id="Gubb_Controls_TreeView_CheckBoxes_remarks">Remarks</h5>
   <div class="markdown level1 remarks"><p>Hiding the check boxes retains each node's <a class="xref" href="Gubb.Controls.TreeNode.html#Gubb_Controls_TreeNode_IsChecked">IsChecked</a> value.</p>
 </div>
-  <a id="Gubb_Controls_TreeView_IsTabStop_" data-uid="Gubb.Controls.TreeView.IsTabStop*"></a>
-  <h4 id="Gubb_Controls_TreeView_IsTabStop" data-uid="Gubb.Controls.TreeView.IsTabStop">IsTabStop</h4>
-  <div class="markdown level1 summary"><p>Gets or sets whether the tree participates in keyboard tab navigation.</p>
+  <a id="Gubb_Controls_TreeView_LabelEdit_" data-uid="Gubb.Controls.TreeView.LabelEdit*"></a>
+  <h4 id="Gubb_Controls_TreeView_LabelEdit" data-uid="Gubb.Controls.TreeView.LabelEdit">LabelEdit</h4>
+  <div class="markdown level1 summary"><p>Gets or sets whether a node caption can be edited with F2 or <a class="xref" href="Gubb.Controls.TreeView.html#Gubb_Controls_TreeView_BeginLabelEdit_Gubb_Controls_TreeNode_">BeginLabelEdit(TreeNode)</a>.</p>
 </div>
   <div class="markdown level1 conceptual"></div>
   <h5 class="declaration">Declaration</h5>
   <div class="codewrapper">
-    <pre><code class="lang-csharp hljs">public bool IsTabStop { get; set; }</code></pre>
+    <pre><code class="lang-csharp hljs">public bool LabelEdit { get; set; }</code></pre>
   </div>
   <a id="Gubb_Controls_TreeView_Nodes_" data-uid="Gubb.Controls.TreeView.Nodes*"></a>
   <h4 id="Gubb_Controls_TreeView_Nodes" data-uid="Gubb.Controls.TreeView.Nodes">Nodes</h4>
@@ -506,6 +524,71 @@
       <tr>
         <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.argumentexception">ArgumentException</a></td>
         <td><p>A key in the incoming subtree duplicates a key already in this tree.</p>
+</td>
+      </tr>
+    </tbody>
+  </table>
+  <a id="Gubb_Controls_TreeView_BeginLabelEdit_" data-uid="Gubb.Controls.TreeView.BeginLabelEdit*"></a>
+  <h4 id="Gubb_Controls_TreeView_BeginLabelEdit_Gubb_Controls_TreeNode_" data-uid="Gubb.Controls.TreeView.BeginLabelEdit(Gubb.Controls.TreeNode)">BeginLabelEdit(TreeNode)</h4>
+  <div class="markdown level1 summary"><p>Starts editing an owned node caption, preserving the draft when the same edit is already active.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public bool BeginLabelEdit(TreeNode node)</code></pre>
+  </div>
+  <h5 class="parameters">Parameters</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Name</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="Gubb.Controls.TreeNode.html">TreeNode</a></td>
+        <td><span class="parametername">node</span></td>
+        <td><p>A node owned by this tree.</p>
+</td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 class="returns">Returns</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.boolean">bool</a></td>
+        <td><p><a href="https://learn.microsoft.com/dotnet/csharp/language-reference/builtin-types/bool">true</a> if the requested caption editor has focus.
+A <a href="https://learn.microsoft.com/dotnet/csharp/language-reference/builtin-types/bool">false</a> result can still leave the selection changed.</p>
+</td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 id="Gubb_Controls_TreeView_BeginLabelEdit_Gubb_Controls_TreeNode__remarks">Remarks</h5>
+  <div class="markdown level1 remarks"><p>Enable <a class="xref" href="Gubb.Controls.TreeView.html#Gubb_Controls_TreeView_LabelEdit">LabelEdit</a> on a tree that can receive focus. Starting a different edit cancels the current draft
+and can select the requested node and expand its path before the editor takes focus.
+Handle <a class="xref" href="Gubb.Controls.TreeView.html#Gubb_Controls_TreeView_LabelEditRequested">LabelEditRequested</a> to assign the accepted caption.</p>
+</div>
+  <h5 class="exceptions">Exceptions</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Condition</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.argumentnullexception">ArgumentNullException</a></td>
+        <td><p><code class="paramref">node</code> is <a href="https://learn.microsoft.com/dotnet/csharp/language-reference/keywords/null">null</a>.</p>
 </td>
       </tr>
     </tbody>
@@ -740,6 +823,54 @@
   <h5 id="Gubb_Controls_TreeView_OnSelectionChanged_Gubb_Controls_TreeViewSelectionChangedEventArgs__remarks">Remarks</h5>
   <div class="markdown level1 remarks"><p>Override to add behaviour; call <code>base.OnSelectionChanged(args)</code> to deliver the public event.</p>
 </div>
+  <a id="Gubb_Controls_TreeView_OwnsPointerWheelPart_" data-uid="Gubb.Controls.TreeView.OwnsPointerWheelPart*"></a>
+  <h4 id="Gubb_Controls_TreeView_OwnsPointerWheelPart_Gubb_Ui_UiElement_" data-uid="Gubb.Controls.TreeView.OwnsPointerWheelPart(Gubb.Ui.UiElement)">OwnsPointerWheelPart(UiElement)</h4>
+  <div class="markdown level1 summary"><p>Reports whether the exact hit is a current private part whose wheel input this element owns.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">protected override bool OwnsPointerWheelPart(UiElement hit)</code></pre>
+  </div>
+  <h5 class="parameters">Parameters</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Name</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="Gubb.Ui.UiElement.html">UiElement</a></td>
+        <td><span class="parametername">hit</span></td>
+        <td><p>The original frontmost hit element.</p>
+</td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 class="returns">Returns</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.boolean">bool</a></td>
+        <td><p><a href="https://learn.microsoft.com/dotnet/csharp/language-reference/builtin-types/bool">true</a> when this element owns wheel input for <code class="paramref">hit</code>.</p>
+</td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 class="overrides">Overrides</h5>
+  <div><a class="xref" href="Gubb.Ui.UiElement.html#Gubb_Ui_UiElement_OwnsPointerWheelPart_Gubb_Ui_UiElement_">UiElement.OwnsPointerWheelPart(UiElement)</a></div>
+  <h5 id="Gubb_Controls_TreeView_OwnsPointerWheelPart_Gubb_Ui_UiElement__remarks">Remarks</h5>
+  <div class="markdown level1 remarks"><p>This synchronous query must only inspect current membership. Handle input in <a class="xref" href="Gubb.Ui.UiElement.html#Gubb_Ui_UiElement_OnPointerWheel_Gubb_Ui_UiPointerWheelEventArgs_">OnPointerWheel(UiPointerWheelEventArgs)</a>.</p>
+</div>
   <a id="Gubb_Controls_TreeView_RemoveNode_" data-uid="Gubb.Controls.TreeView.RemoveNode*"></a>
   <h4 id="Gubb_Controls_TreeView_RemoveNode_Gubb_Controls_TreeNode_" data-uid="Gubb.Controls.TreeView.RemoveNode(Gubb.Controls.TreeNode)">RemoveNode(TreeNode)</h4>
   <div class="markdown level1 summary"><p>Removes and detaches a root subtree.</p>
@@ -898,6 +1029,29 @@
       </tr>
     </tbody>
   </table>
+  <h4 id="Gubb_Controls_TreeView_LabelEditRequested" data-uid="Gubb.Controls.TreeView.LabelEditRequested">LabelEditRequested</h4>
+  <div class="markdown level1 summary"><p>Raised when a user submits a proposed node caption. The application decides whether to assign it.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public event EventHandler&lt;TreeViewLabelEditRequestedEventArgs&gt;? LabelEditRequested</code></pre>
+  </div>
+  <h5 class="eventType">Event Type</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.eventhandler-1">EventHandler</a>&lt;<a class="xref" href="Gubb.Controls.TreeViewLabelEditRequestedEventArgs.html">TreeViewLabelEditRequestedEventArgs</a>&gt;</td>
+        <td></td>
+      </tr>
+    </tbody>
+  </table>
   <h4 id="Gubb_Controls_TreeView_NodeCheckedChanged" data-uid="Gubb.Controls.TreeView.NodeCheckedChanged">NodeCheckedChanged</h4>
   <div class="markdown level1 summary"><p>Raised synchronously after an owned node's check state changes.</p>
 </div>
@@ -955,7 +1109,7 @@
 </article></div>
           </div>
         </div>
-        <footer>Gubb 0.8.2 · APIs and compiled form formats may change.</footer>
+        <footer>Gubb 0.8.3 · APIs and compiled form formats may change.</footer>
       </main>
     </div>
     <script src="styles/docfx.vendor.min.js"></script>

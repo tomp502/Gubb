@@ -18,7 +18,7 @@
     <Nullable>enable</Nullable>
     <ManagePackageVersionsCentrally>false</ManagePackageVersionsCentrally>
     <DisableFastUpToDateCheck>true</DisableFastUpToDateCheck>
-    <GubbPackageVersion Condition="'$(GubbPackageVersion)' == ''">0.8.2</GubbPackageVersion>
+    <GubbPackageVersion Condition="'$(GubbPackageVersion)' == ''">0.8.3</GubbPackageVersion>
   </PropertyGroup>
 
   <PropertyGroup Condition="'$(Configuration)' == 'LinuxDebug'">

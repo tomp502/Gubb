@@ -17,7 +17,7 @@
   </head>
   <body class="api-reference" data-spy="scroll" data-target="#affix" data-offset="120">
     <a class="skip-link" href="#content">Skip to content</a>
-    <header class="site-header"><a class="brand" href="../index.html">Gubb 0.8.2</a></header>
+    <header class="site-header"><a class="brand" href="../index.html">Gubb 0.8.3</a></header>
     <div class="docs-layout">
       <div class="api-sidebar">
         <div class="api-search">
@@ -165,7 +165,7 @@
 Classes
 </h3>
       <h4><a class="xref" href="Gubb.Compilation.CompiledComponentRegistration.html">CompiledComponentRegistration</a></h4>
-      <section><p>Describes a component factory, parameter defaults and shared form style sheets.</p>
+      <section><p>Describes a component factory, parameter defaults and optional component style sheets.</p>
 </section>
       <h4><a class="xref" href="Gubb.Compilation.CompiledContent.html">CompiledContent</a></h4>
       <section><p>A child reference or literal text run in a compiled node's ordered content.</p>
@@ -239,8 +239,14 @@ Classes
       <h4><a class="xref" href="Gubb.Compilation.FormControlModels.html">FormControlModels</a></h4>
       <section><p>Creates compiled property values for common form control models.</p>
 </section>
+      <h4><a class="xref" href="Gubb.Compilation.FormDataGridProjection.html">FormDataGridProjection</a></h4>
+      <section><p>Column and row-key members used by an external DataGrid binding.</p>
+</section>
       <h4><a class="xref" href="Gubb.Compilation.FormImageReader.html">FormImageReader</a></h4>
       <section><p>Reads validated PNG inputs for a form compiler under its project root.</p>
+</section>
+      <h4><a class="xref" href="Gubb.Compilation.FormOptionProjection.html">FormOptionProjection</a></h4>
+      <section><p>Text, value or selector member used to project a DropDownList items binding.</p>
 </section>
       <h4><a class="xref" href="Gubb.Compilation.FormSourceLocation.html">FormSourceLocation</a></h4>
       <section><p>A one-based source location in a form or reported input.</p>
@@ -272,6 +278,12 @@ Structs
       <h4><a class="xref" href="Gubb.Compilation.CompiledValue.html">CompiledValue</a></h4>
       <section><p>A value in the compiler's small, explicit property type system.</p>
 </section>
+    <h3 id="interfaces">
+Interfaces
+</h3>
+      <h4><a class="xref" href="Gubb.Compilation.ICompiledContentHost.html">ICompiledContentHost</a></h4>
+      <section><p>Provides the stable destination for caller-authored children of a compiled component.</p>
+</section>
     <h3 id="enums">
 Enums
 </h3>
@@ -289,7 +301,7 @@ Enums
 </article></div>
           </div>
         </div>
-        <footer>Gubb 0.8.2 · APIs and compiled form formats may change.</footer>
+        <footer>Gubb 0.8.3 · APIs and compiled form formats may change.</footer>
       </main>
     </div>
     <script src="styles/docfx.vendor.min.js"></script>

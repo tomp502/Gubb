@@ -17,7 +17,7 @@
   </head>
   <body class="api-reference" data-spy="scroll" data-target="#affix" data-offset="120">
     <a class="skip-link" href="#content">Skip to content</a>
-    <header class="site-header"><a class="brand" href="../index.html">Gubb 0.8.2</a></header>
+    <header class="site-header"><a class="brand" href="../index.html">Gubb 0.8.3</a></header>
     <div class="docs-layout">
       <div class="api-sidebar">
         <div class="api-search">
@@ -334,6 +334,36 @@
   <div class="codewrapper">
     <pre><code class="lang-csharp hljs">public bool IsActive { get; }</code></pre>
   </div>
+  <a id="Gubb_Ui_UiElement_IsClickable_" data-uid="Gubb.Ui.UiElement.IsClickable*"></a>
+  <h4 id="Gubb_Ui_UiElement_IsClickable" data-uid="Gubb.Ui.UiElement.IsClickable">IsClickable</h4>
+  <div class="markdown level1 summary"><p>Gets or sets whether this element has its own click action.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">protected bool IsClickable { get; set; }</code></pre>
+  </div>
+  <h5 id="Gubb_Ui_UiElement_IsClickable_remarks">Remarks</h5>
+  <div class="markdown level1 remarks"><p>Set this to <a href="https://learn.microsoft.com/dotnet/csharp/language-reference/builtin-types/bool">true</a> in a derived element to keep its action when the last handler is removed.
+The getter also returns <a href="https://learn.microsoft.com/dotnet/csharp/language-reference/builtin-types/bool">true</a> while any <a class="xref" href="Gubb.Ui.UiElement.html#Gubb_Ui_UiElement_Click">Click</a> handler is subscribed.
+Setting the property to <a href="https://learn.microsoft.com/dotnet/csharp/language-reference/builtin-types/bool">false</a> leaves those handlers active.</p>
+</div>
+  <h5 class="exceptions">Exceptions</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Condition</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.notsupportedexception">NotSupportedException</a></td>
+        <td><p>The element is inside passive ListBox content and the value is <a href="https://learn.microsoft.com/dotnet/csharp/language-reference/builtin-types/bool">true</a>.</p>
+</td>
+      </tr>
+    </tbody>
+  </table>
   <a id="Gubb_Ui_UiElement_IsEnabled_" data-uid="Gubb.Ui.UiElement.IsEnabled*"></a>
   <h4 id="Gubb_Ui_UiElement_IsEnabled" data-uid="Gubb.Ui.UiElement.IsEnabled">IsEnabled</h4>
   <div class="markdown level1 summary"><p>Gets or sets this element's own enabled state.</p>
@@ -364,6 +394,31 @@
   <div class="codewrapper">
     <pre><code class="lang-csharp hljs">public bool IsHovered { get; }</code></pre>
   </div>
+  <a id="Gubb_Ui_UiElement_IsTabStop_" data-uid="Gubb.Ui.UiElement.IsTabStop*"></a>
+  <h4 id="Gubb_Ui_UiElement_IsTabStop" data-uid="Gubb.Ui.UiElement.IsTabStop">IsTabStop</h4>
+  <div class="markdown level1 summary"><p>Gets or sets whether this element participates in sequential Tab navigation.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public bool IsTabStop { get; set; }</code></pre>
+  </div>
+  <h5 id="Gubb_Ui_UiElement_IsTabStop_remarks">Remarks</h5>
+  <div class="markdown level1 remarks"><p>The default is <a href="https://learn.microsoft.com/dotnet/csharp/language-reference/builtin-types/bool">true</a>. This setting does not by itself make an element focusable or give it a keyboard action.</p>
+</div>
+  <a id="Gubb_Ui_UiElement_KeyboardActivation_" data-uid="Gubb.Ui.UiElement.KeyboardActivation*"></a>
+  <h4 id="Gubb_Ui_UiElement_KeyboardActivation" data-uid="Gubb.Ui.UiElement.KeyboardActivation">KeyboardActivation</h4>
+  <div class="markdown level1 summary"><p>Gets or sets whether Space activates this element when it has focus.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">protected bool KeyboardActivation { get; set; }</code></pre>
+  </div>
+  <h5 id="Gubb_Ui_UiElement_KeyboardActivation_remarks">Remarks</h5>
+  <div class="markdown level1 remarks"><p>The default is <a href="https://learn.microsoft.com/dotnet/csharp/language-reference/builtin-types/bool">false</a>. The element must also own a click action (see <a class="xref" href="Gubb.Ui.UiElement.html#Gubb_Ui_UiElement_IsClickable">IsClickable</a>).
+Controls handle keyboard input separately.</p>
+</div>
   <a id="Gubb_Ui_UiElement_LocalStyle_" data-uid="Gubb.Ui.UiElement.LocalStyle*"></a>
   <h4 id="Gubb_Ui_UiElement_LocalStyle" data-uid="Gubb.Ui.UiElement.LocalStyle">LocalStyle</h4>
   <div class="markdown level1 summary"><p>Gets local style overrides used by imperative properties on controls.</p>
@@ -545,7 +600,10 @@
     </tbody>
   </table>
   <h5 id="Gubb_Ui_UiElement_BuildContentDrawing_Gubb_Controls_CustomControlPaintInput_Gubb_Controls_CustomDrawingBuilder__remarks">Remarks</h5>
-  <div class="markdown level1 remarks"><p>The default calls <span class="xref">Gubb.Controls.CustomDrawingBuilder.DrawBaseContent()</span>. Call base to keep ordinary content in its position, or omit it when replacing that content. The builder is sealed when this callback returns, and the captured commands are used for that paint rather than rereading live element state.</p>
+  <div class="markdown level1 remarks"><p>Call the base implementation to record ordinary content at this point with <span class="xref">Gubb.Controls.CustomDrawingBuilder.DrawBaseContent()</span>.
+Omit it to replace that content. Gubb seals the builder when this method returns.
+Record commands from the supplied input. Gubb can discard the drawing and try again, so perform one-off actions
+such as moving focus in an input handler.</p>
 </div>
   <h5 class="exceptions">Exceptions</h5>
   <table class="table table-bordered table-condensed">
@@ -723,6 +781,36 @@
       </tr>
     </tbody>
   </table>
+  <a id="Gubb_Ui_UiElement_OnClick_" data-uid="Gubb.Ui.UiElement.OnClick*"></a>
+  <h4 id="Gubb_Ui_UiElement_OnClick_System_EventArgs_" data-uid="Gubb.Ui.UiElement.OnClick(System.EventArgs)">OnClick(EventArgs)</h4>
+  <div class="markdown level1 summary"><p>Raises <a class="xref" href="Gubb.Ui.UiElement.html#Gubb_Ui_UiElement_Click">Click</a> after an accepted click action.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">protected virtual void OnClick(EventArgs args)</code></pre>
+  </div>
+  <h5 class="parameters">Parameters</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Name</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.eventargs">EventArgs</a></td>
+        <td><span class="parametername">args</span></td>
+        <td><p>The activation event arguments.</p>
+</td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 id="Gubb_Ui_UiElement_OnClick_System_EventArgs__remarks">Remarks</h5>
+  <div class="markdown level1 remarks"><p>Override to add behaviour. Call <code>base.OnClick(args)</code> to notify registered <a class="xref" href="Gubb.Ui.UiElement.html#Gubb_Ui_UiElement_Click">Click</a> handlers.</p>
+</div>
   <a id="Gubb_Ui_UiElement_OnHoverChanged_" data-uid="Gubb.Ui.UiElement.OnHoverChanged*"></a>
   <h4 id="Gubb_Ui_UiElement_OnHoverChanged_System_Boolean_" data-uid="Gubb.Ui.UiElement.OnHoverChanged(System.Boolean)">OnHoverChanged(bool)</h4>
   <div class="markdown level1 summary"><p>Receives a change to whether the pointer is over this element.</p>
@@ -816,6 +904,52 @@
   </div>
   <h5 id="Gubb_Ui_UiElement_OnTreeDetaching_remarks">Remarks</h5>
   <div class="markdown level1 remarks"><p>Override to release attachment-specific state. Do not assume the element remains attached after this callback returns.</p>
+</div>
+  <a id="Gubb_Ui_UiElement_OwnsPointerWheelPart_" data-uid="Gubb.Ui.UiElement.OwnsPointerWheelPart*"></a>
+  <h4 id="Gubb_Ui_UiElement_OwnsPointerWheelPart_Gubb_Ui_UiElement_" data-uid="Gubb.Ui.UiElement.OwnsPointerWheelPart(Gubb.Ui.UiElement)">OwnsPointerWheelPart(UiElement)</h4>
+  <div class="markdown level1 summary"><p>Reports whether the exact hit is a current private part whose wheel input this element owns.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">protected virtual bool OwnsPointerWheelPart(UiElement hit)</code></pre>
+  </div>
+  <h5 class="parameters">Parameters</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Name</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="Gubb.Ui.UiElement.html">UiElement</a></td>
+        <td><span class="parametername">hit</span></td>
+        <td><p>The original frontmost hit element.</p>
+</td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 class="returns">Returns</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.boolean">bool</a></td>
+        <td><p><a href="https://learn.microsoft.com/dotnet/csharp/language-reference/builtin-types/bool">true</a> when this element owns wheel input for <code class="paramref">hit</code>.</p>
+</td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 id="Gubb_Ui_UiElement_OwnsPointerWheelPart_Gubb_Ui_UiElement__remarks">Remarks</h5>
+  <div class="markdown level1 remarks"><p>This synchronous query must only inspect current membership. Handle input in <a class="xref" href="Gubb.Ui.UiElement.html#Gubb_Ui_UiElement_OnPointerWheel_Gubb_Ui_UiPointerWheelEventArgs_">OnPointerWheel(UiPointerWheelEventArgs)</a>.</p>
 </div>
   <a id="Gubb_Ui_UiElement_RemoveClass_" data-uid="Gubb.Ui.UiElement.RemoveClass*"></a>
   <h4 id="Gubb_Ui_UiElement_RemoveClass_System_String_" data-uid="Gubb.Ui.UiElement.RemoveClass(System.String)">RemoveClass(string)</h4>
@@ -1044,6 +1178,57 @@
       </tr>
     </tbody>
   </table>
+  <a id="Gubb_Ui_UiElement_SetComponentStyleSheets_" data-uid="Gubb.Ui.UiElement.SetComponentStyleSheets*"></a>
+  <h4 id="Gubb_Ui_UiElement_SetComponentStyleSheets_System_Collections_Generic_IReadOnlyList_Gubb_Styling_StyleSheet__" data-uid="Gubb.Ui.UiElement.SetComponentStyleSheets(System.Collections.Generic.IReadOnlyList{Gubb.Styling.StyleSheet})">SetComponentStyleSheets(IReadOnlyList&lt;StyleSheet&gt;)</h4>
+  <div class="markdown level1 summary"><p>Sets CSS defaults owned by this control and its descendants.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">protected void SetComponentStyleSheets(IReadOnlyList&lt;StyleSheet&gt; styleSheets)</code></pre>
+  </div>
+  <h5 class="parameters">Parameters</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Name</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.collections.generic.ireadonlylist-1">IReadOnlyList</a>&lt;<a class="xref" href="Gubb.Styling.StyleSheet.html">StyleSheet</a>&gt;</td>
+        <td><span class="parametername">styleSheets</span></td>
+        <td><p>The shared immutable sheets to apply within this element's subtree.</p>
+</td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 id="Gubb_Ui_UiElement_SetComponentStyleSheets_System_Collections_Generic_IReadOnlyList_Gubb_Styling_StyleSheet___remarks">Remarks</h5>
+  <div class="markdown level1 remarks"><p>Applications can override ordinary defaults with their own style sheets.</p>
+</div>
+  <h5 class="exceptions">Exceptions</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Condition</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.argumentnullexception">ArgumentNullException</a></td>
+        <td><p><code class="paramref">styleSheets</code> is null.</p>
+</td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.argumentexception">ArgumentException</a></td>
+        <td><p>A sheet is null.</p>
+</td>
+      </tr>
+    </tbody>
+  </table>
   <a id="Gubb_Ui_UiElement_SetPlainTextContent_" data-uid="Gubb.Ui.UiElement.SetPlainTextContent*"></a>
   <h4 id="Gubb_Ui_UiElement_SetPlainTextContent_System_String_" data-uid="Gubb.Ui.UiElement.SetPlainTextContent(System.String)">SetPlainTextContent(string)</h4>
   <div class="markdown level1 summary"><p>Sets plain text, retaining one existing non-empty text child when possible.</p>
@@ -1153,7 +1338,7 @@
     </tbody>
   </table>
   <h5 id="Gubb_Ui_UiElement_TryGetEffectiveStyle__1_Gubb_Styling_StyleProperty___0__Gubb_Styling_EffectiveStyle___0____remarks">Remarks</h5>
-  <div class="markdown level1 remarks"><p>A host that defers hidden branches may resolve a missing value from the current cascade. That read does not publish styles or layout.</p>
+  <div class="markdown level1 remarks"><p>A host that defers hidden branches may resolve a missing value from the current cascade. That read does not publish styles or layout. The scalar border-radius read succeeds only when all four effective corner values match; its source is the top-left corner's source.</p>
 </div>
   <h5 class="exceptions">Exceptions</h5>
   <table class="table table-bordered table-condensed">
@@ -1315,6 +1500,54 @@
   </table>
   <h3 id="events">Events
 </h3>
+  <h4 id="Gubb_Ui_UiElement_Click" data-uid="Gubb.Ui.UiElement.Click">Click</h4>
+  <div class="markdown level1 summary"><p>Occurs after this element completes an accepted click action.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public event EventHandler? Click</code></pre>
+  </div>
+  <h5 class="eventType">Event Type</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.eventhandler">EventHandler</a></td>
+        <td></td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 id="Gubb_Ui_UiElement_Click_remarks">Remarks</h5>
+  <div class="markdown level1 remarks"><p>Subscribing on the UI thread gives an ordinary element a pointer action.
+A child's own click does not bubble to its parent. For keyboard input, see <a class="xref" href="Gubb.Ui.UiElement.html#Gubb_Ui_UiElement_KeyboardActivation">KeyboardActivation</a>.
+Remove handlers on the UI thread too.</p>
+</div>
+  <h5 class="exceptions">Exceptions</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Condition</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.notsupportedexception">NotSupportedException</a></td>
+        <td><p>The element is inside passive ListBox content.</p>
+</td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 id="Gubb_Ui_UiElement_Click_seealso">See Also</h5>
+  <div class="seealso">
+      <div><span><a href="../events.html#button-click-example">Connect Button.Click in an application form</a></span></div>
+  </div>
   <h4 id="Gubb_Ui_UiElement_PointerWheel" data-uid="Gubb.Ui.UiElement.PointerWheel">PointerWheel</h4>
   <div class="markdown level1 summary"><p>Raised for an admitted wheel operation over this element.</p>
 </div>
@@ -1349,7 +1582,7 @@
 </article></div>
           </div>
         </div>
-        <footer>Gubb 0.8.2 · APIs and compiled form formats may change.</footer>
+        <footer>Gubb 0.8.3 · APIs and compiled form formats may change.</footer>
       </main>
     </div>
     <script src="styles/docfx.vendor.min.js"></script>

@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="color-scheme" content="dark light">
     <script src="../theme.js"></script>
-    <title>Enum FontWeight — Gubb API</title>
+    <title>Struct FontWeight — Gubb API</title>
     <link rel="stylesheet" href="styles/docfx.css">
     <link rel="stylesheet" href="../docs.css">
     <link rel="stylesheet" href="../code.css">
@@ -17,7 +17,7 @@
   </head>
   <body class="api-reference" data-spy="scroll" data-target="#affix" data-offset="120">
     <a class="skip-link" href="#content">Skip to content</a>
-    <header class="site-header"><a class="brand" href="../index.html">Gubb 0.8.2</a></header>
+    <header class="site-header"><a class="brand" href="../index.html">Gubb 0.8.3</a></header>
     <div class="docs-layout">
       <div class="api-sidebar">
         <div class="api-search">
@@ -159,43 +159,168 @@
 
 
 
-
-  <h1 id="Gubb_Styling_FontWeight" data-uid="Gubb.Styling.FontWeight" class="text-break">Enum FontWeight</h1>
-  <div class="markdown level0 summary"><p>The supported text weight used by prepared and drawn text.</p>
+  <h1 id="Gubb_Styling_FontWeight" data-uid="Gubb.Styling.FontWeight" class="text-break">Struct FontWeight</h1>
+  <div class="markdown level0 summary"><p>A CSS font weight from 1 through 1000.</p>
 </div>
   <div class="markdown level0 conceptual"></div>
+  <div class="implements">
+    <h5>Implements</h5>
+    <div><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.iequatable-1">IEquatable</a>&lt;<a class="xref" href="Gubb.Styling.FontWeight.html">FontWeight</a>&gt;</div>
+  </div>
+  <div class="inheritedMembers">
+    <h5>Inherited Members</h5>
+    <div>
+      <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.valuetype.equals">ValueType.Equals(object)</a>
+    </div>
+    <div>
+      <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.valuetype.gethashcode">ValueType.GetHashCode()</a>
+    </div>
+    <div>
+      <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.object.equals#system-object-equals(system-object-system-object)">object.Equals(object, object)</a>
+    </div>
+    <div>
+      <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.object.gettype">object.GetType()</a>
+    </div>
+    <div>
+      <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.object.referenceequals">object.ReferenceEquals(object, object)</a>
+    </div>
+  </div>
   <h6><strong>Namespace</strong>: <span class="xref">Gubb</span>.<a class="xref" href="Gubb.Styling.html">Styling</a></h6>
   <h6><strong>Assembly</strong>: Gubb.Contracts.dll</h6>
   <h5 id="Gubb_Styling_FontWeight_syntax">Syntax</h5>
   <div class="codewrapper">
-    <pre><code class="lang-csharp hljs">public enum FontWeight</code></pre>
+    <pre><code class="lang-csharp hljs">public readonly record struct FontWeight : IEquatable&lt;FontWeight&gt;</code></pre>
   </div>
-  <h3 id="fields">Fields
+  <h3 id="constructors">Constructors
 </h3>
+  <a id="Gubb_Styling_FontWeight__ctor_" data-uid="Gubb.Styling.FontWeight.#ctor*"></a>
+  <h4 id="Gubb_Styling_FontWeight__ctor_System_Double_" data-uid="Gubb.Styling.FontWeight.#ctor(System.Double)">FontWeight(double)</h4>
+  <div class="markdown level1 summary"><p>Creates a font weight in the inclusive CSS range 1 through 1000.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public FontWeight(double value)</code></pre>
+  </div>
+  <h5 class="parameters">Parameters</h5>
   <table class="table table-bordered table-condensed">
     <thead>
       <tr>
+        <th>Type</th>
         <th>Name</th>
         <th>Description</th>
       </tr>
-    <thead>
-    </thead></thead><tbody>
+    </thead>
+    <tbody>
       <tr>
-        <td id="Gubb_Styling_FontWeight_Bold">Bold</td>
-        <td><p>Bold weight, corresponding to CSS weight 700.</p>
-</td>
-      </tr>
-      <tr>
-        <td id="Gubb_Styling_FontWeight_Normal">Normal</td>
-        <td><p>Normal weight, corresponding to CSS weight 400.</p>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.double">double</a></td>
+        <td><span class="parametername">value</span></td>
+        <td><p>The requested font weight.</p>
 </td>
       </tr>
     </tbody>
   </table>
+  <h5 class="exceptions">Exceptions</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Condition</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.argumentoutofrangeexception">ArgumentOutOfRangeException</a></td>
+        <td><p>The value is not finite or is outside the supported range.</p>
+</td>
+      </tr>
+    </tbody>
+  </table>
+  <h3 id="properties">Properties
+</h3>
+  <a id="Gubb_Styling_FontWeight_Bold_" data-uid="Gubb.Styling.FontWeight.Bold*"></a>
+  <h4 id="Gubb_Styling_FontWeight_Bold" data-uid="Gubb.Styling.FontWeight.Bold">Bold</h4>
+  <div class="markdown level1 summary"><p>Gets the bold font weight, 700.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public static FontWeight Bold { get; }</code></pre>
+  </div>
+  <a id="Gubb_Styling_FontWeight_Medium_" data-uid="Gubb.Styling.FontWeight.Medium*"></a>
+  <h4 id="Gubb_Styling_FontWeight_Medium" data-uid="Gubb.Styling.FontWeight.Medium">Medium</h4>
+  <div class="markdown level1 summary"><p>Gets the medium font weight, 500.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public static FontWeight Medium { get; }</code></pre>
+  </div>
+  <a id="Gubb_Styling_FontWeight_Normal_" data-uid="Gubb.Styling.FontWeight.Normal*"></a>
+  <h4 id="Gubb_Styling_FontWeight_Normal" data-uid="Gubb.Styling.FontWeight.Normal">Normal</h4>
+  <div class="markdown level1 summary"><p>Gets the normal font weight, 400.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public static FontWeight Normal { get; }</code></pre>
+  </div>
+  <a id="Gubb_Styling_FontWeight_SemiBold_" data-uid="Gubb.Styling.FontWeight.SemiBold*"></a>
+  <h4 id="Gubb_Styling_FontWeight_SemiBold" data-uid="Gubb.Styling.FontWeight.SemiBold">SemiBold</h4>
+  <div class="markdown level1 summary"><p>Gets the semi-bold font weight, 600.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public static FontWeight SemiBold { get; }</code></pre>
+  </div>
+  <a id="Gubb_Styling_FontWeight_Value_" data-uid="Gubb.Styling.FontWeight.Value*"></a>
+  <h4 id="Gubb_Styling_FontWeight_Value" data-uid="Gubb.Styling.FontWeight.Value">Value</h4>
+  <div class="markdown level1 summary"><p>Gets the requested CSS font weight.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public double Value { get; }</code></pre>
+  </div>
+  <h3 id="methods">Methods
+</h3>
+  <a id="Gubb_Styling_FontWeight_ToString_" data-uid="Gubb.Styling.FontWeight.ToString*"></a>
+  <h4 id="Gubb_Styling_FontWeight_ToString" data-uid="Gubb.Styling.FontWeight.ToString">ToString()</h4>
+  <div class="markdown level1 summary"><p>Returns the fully qualified type name of this instance.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public override string ToString()</code></pre>
+  </div>
+  <h5 class="returns">Returns</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.string">string</a></td>
+        <td><p>The fully qualified type name.</p>
+</td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 class="overrides">Overrides</h5>
+  <div><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.valuetype.tostring">ValueType.ToString()</a></div>
+  <h3 id="implements">Implements</h3>
+  <div>
+      <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.iequatable-1">IEquatable&lt;T&gt;</a>
+  </div>
+
 </article></div>
           </div>
         </div>
-        <footer>Gubb 0.8.2 · APIs and compiled form formats may change.</footer>
+        <footer>Gubb 0.8.3 · APIs and compiled form formats may change.</footer>
       </main>
     </div>
     <script src="styles/docfx.vendor.min.js"></script>

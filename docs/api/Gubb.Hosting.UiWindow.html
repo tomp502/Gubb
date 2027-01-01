@@ -17,7 +17,7 @@
   </head>
   <body class="api-reference" data-spy="scroll" data-target="#affix" data-offset="120">
     <a class="skip-link" href="#content">Skip to content</a>
-    <header class="site-header"><a class="brand" href="../index.html">Gubb 0.8.2</a></header>
+    <header class="site-header"><a class="brand" href="../index.html">Gubb 0.8.3</a></header>
     <div class="docs-layout">
       <div class="api-sidebar">
         <div class="api-search">
@@ -258,6 +258,9 @@
   <div class="codewrapper">
     <pre><code class="lang-csharp hljs">public UiPostHandle Posts { get; }</code></pre>
   </div>
+  <h5 id="Gubb_Hosting_UiWindow_Posts_remarks">Remarks</h5>
+  <div class="markdown level1 remarks"><p>Unlike an ordinary await in a hosted callback, this queue is tied to this window and stops accepting work when the window closes.</p>
+</div>
   <a id="Gubb_Hosting_UiWindow_State_" data-uid="Gubb.Hosting.UiWindow.State*"></a>
   <h4 id="Gubb_Hosting_UiWindow_State" data-uid="Gubb.Hosting.UiWindow.State">State</h4>
   <div class="markdown level1 summary"><p>Gets the current lifetime state of this window.</p>
@@ -442,7 +445,7 @@
 </div>
   <a id="Gubb_Hosting_UiWindow_OpenForm_" data-uid="Gubb.Hosting.UiWindow.OpenForm*"></a>
   <h4 id="Gubb_Hosting_UiWindow_OpenForm_Gubb_Hosting_UiForm_" data-uid="Gubb.Hosting.UiWindow.OpenForm(Gubb.Hosting.UiForm)">OpenForm(UiForm)</h4>
-  <div class="markdown level1 summary"><p>Opens a single-use compiled form as a modeless window in this window's context.</p>
+  <div class="markdown level1 summary"><p>Opens a single-use C# or compiled form as a modeless window in this window's context.</p>
 </div>
   <div class="markdown level1 conceptual"></div>
   <h5 class="declaration">Declaration</h5>
@@ -482,7 +485,8 @@
     </tbody>
   </table>
   <h5 id="Gubb_Hosting_UiWindow_OpenForm_Gubb_Hosting_UiForm__remarks">Remarks</h5>
-  <div class="markdown level1 remarks"><p>The form's <a class="xref" href="Gubb.Hosting.UiWindowOptions.html#Gubb_Hosting_UiWindowOptions_Owner">Owner</a> controls ownership; a null owner creates an independent window.</p>
+  <div class="markdown level1 remarks"><p>The form's <a class="xref" href="Gubb.Hosting.UiWindowOptions.html#Gubb_Hosting_UiWindowOptions_Owner">Owner</a> sets the owner. Leave it null for an independent window.
+Opening consumes the form instance.</p>
 </div>
   <a id="Gubb_Hosting_UiWindow_OpenModalForm_" data-uid="Gubb.Hosting.UiWindow.OpenModalForm*"></a>
   <h4 id="Gubb_Hosting_UiWindow_OpenModalForm_Gubb_Hosting_UiForm_System_Action_Gubb_Hosting_UiFormDialogOutcome__" data-uid="Gubb.Hosting.UiWindow.OpenModalForm(Gubb.Hosting.UiForm,System.Action{Gubb.Hosting.UiFormDialogOutcome})">OpenModalForm(UiForm, Action&lt;UiFormDialogOutcome&gt;)</h4>
@@ -1125,8 +1129,87 @@ Native providers return <a class="xref" href="Gubb.Hosting.UiFilePickerStatus.ht
     </tbody>
   </table>
   <a id="Gubb_Hosting_UiWindow_RegisterFileDrop_" data-uid="Gubb.Hosting.UiWindow.RegisterFileDrop*"></a>
+  <h4 id="Gubb_Hosting_UiWindow_RegisterFileDrop_Gubb_Ui_UiElement_System_Action_System_Collections_Generic_IReadOnlyList_System_String___" data-uid="Gubb.Hosting.UiWindow.RegisterFileDrop(Gubb.Ui.UiElement,System.Action{System.Collections.Generic.IReadOnlyList{System.String}})">RegisterFileDrop(UiElement, Action&lt;IReadOnlyList&lt;string&gt;&gt;)</h4>
+  <div class="markdown level1 summary"><p>Registers a live content element to receive files dropped over its visible area.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public IDisposable RegisterFileDrop(UiElement target, Action&lt;IReadOnlyList&lt;string&gt;&gt; onDropped)</code></pre>
+  </div>
+  <h5 class="parameters">Parameters</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Name</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="Gubb.Ui.UiElement.html">UiElement</a></td>
+        <td><span class="parametername">target</span></td>
+        <td><p>A live element in the outer content root. Manual layout also requires a placed control.</p>
+</td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.action-1">Action</a>&lt;<a class="xref" href="https://learn.microsoft.com/dotnet/api/system.collections.generic.ireadonlylist-1">IReadOnlyList</a>&lt;<a class="xref" href="https://learn.microsoft.com/dotnet/api/system.string">string</a>&gt;&gt;</td>
+        <td><span class="parametername">onDropped</span></td>
+        <td><p>Receives the ordered path snapshot when this element owns the drop.</p>
+</td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 class="returns">Returns</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.idisposable">IDisposable</a></td>
+        <td><p>Dispose this token on the window's owner thread to stop delivery to this element.</p>
+</td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 id="Gubb_Hosting_UiWindow_RegisterFileDrop_Gubb_Ui_UiElement_System_Action_System_Collections_Generic_IReadOnlyList_System_String____remarks">Remarks</h5>
+  <div class="markdown level1 remarks"><p>The deepest eligible target under the pointer receives the drop. Detaching the target ends this registration.
+Register it again if you reattach it.</p>
+</div>
+  <h5 class="exceptions">Exceptions</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Condition</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.argumentnullexception">ArgumentNullException</a></td>
+        <td><p><code class="paramref">target</code> or <code class="paramref">onDropped</code> is null.</p>
+</td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.invalidoperationexception">InvalidOperationException</a></td>
+        <td><p>The call is off the owner thread, the window is closed, the target is ineligible or it already has a registration.</p>
+</td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.notsupportedexception">NotSupportedException</a></td>
+        <td><p>The current native host does not support file drops.</p>
+</td>
+      </tr>
+    </tbody>
+  </table>
+  <a id="Gubb_Hosting_UiWindow_RegisterFileDrop_" data-uid="Gubb.Hosting.UiWindow.RegisterFileDrop*"></a>
   <h4 id="Gubb_Hosting_UiWindow_RegisterFileDrop_System_Action_System_Collections_Generic_IReadOnlyList_System_String___" data-uid="Gubb.Hosting.UiWindow.RegisterFileDrop(System.Action{System.Collections.Generic.IReadOnlyList{System.String}})">RegisterFileDrop(Action&lt;IReadOnlyList&lt;string&gt;&gt;)</h4>
-  <div class="markdown level1 summary"><p>Registers one callback for files dropped inside this window's content.</p>
+  <div class="markdown level1 summary"><p>Registers the window's fallback for incoming file drops.</p>
 </div>
   <div class="markdown level1 conceptual"></div>
   <h5 class="declaration">Declaration</h5>
@@ -1162,13 +1245,13 @@ Native providers return <a class="xref" href="Gubb.Hosting.UiFilePickerStatus.ht
     <tbody>
       <tr>
         <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.idisposable">IDisposable</a></td>
-        <td><p>A registration token. Disposing it stops delivery for this window.</p>
+        <td><p>Dispose this token on the window's owner thread to stop fallback delivery.</p>
 </td>
       </tr>
     </tbody>
   </table>
   <h5 id="Gubb_Hosting_UiWindow_RegisterFileDrop_System_Action_System_Collections_Generic_IReadOnlyList_System_String____remarks">Remarks</h5>
-  <div class="markdown level1 remarks"><p>This accepts files dropped into the Gubb window. It does not start an operating-system file drag.</p>
+  <div class="markdown level1 remarks"><p>Only drops with no matching element registration reach the fallback. Closing the window ends the registration.</p>
 </div>
   <h5 class="exceptions">Exceptions</h5>
   <table class="table table-bordered table-condensed">
@@ -1186,7 +1269,7 @@ Native providers return <a class="xref" href="Gubb.Hosting.UiFilePickerStatus.ht
       </tr>
       <tr>
         <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.invalidoperationexception">InvalidOperationException</a></td>
-        <td><p>The call is not on the window owner thread, the window is closed, or a file-drop callback is already registered.</p>
+        <td><p>The call is off the owner thread, the window is closed or it already has a fallback.</p>
 </td>
       </tr>
       <tr>
@@ -1692,7 +1775,7 @@ Native providers return <a class="xref" href="Gubb.Hosting.UiFilePickerStatus.ht
 </div>
   <a id="Gubb_Hosting_UiWindow_TryFocus_" data-uid="Gubb.Hosting.UiWindow.TryFocus*"></a>
   <h4 id="Gubb_Hosting_UiWindow_TryFocus_Gubb_Controls_Control_" data-uid="Gubb.Hosting.UiWindow.TryFocus(Gubb.Controls.Control)">TryFocus(Control)</h4>
-  <div class="markdown level1 summary"><p>Requests keyboard focus for an eligible control in this window's current content.</p>
+  <div class="markdown level1 summary"><p>Requests keyboard focus for an eligible control or its existing composite focus part in this window.</p>
 </div>
   <div class="markdown level1 conceptual"></div>
   <h5 class="declaration">Declaration</h5>
@@ -1727,14 +1810,17 @@ Native providers return <a class="xref" href="Gubb.Hosting.UiFilePickerStatus.ht
     <tbody>
       <tr>
         <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.boolean">bool</a></td>
-        <td><p><a href="https://learn.microsoft.com/dotnet/csharp/language-reference/builtin-types/bool">true</a> when the control receives focus; otherwise <a href="https://learn.microsoft.com/dotnet/csharp/language-reference/builtin-types/bool">false</a>.</p>
+        <td><p><a href="https://learn.microsoft.com/dotnet/csharp/language-reference/builtin-types/bool">true</a> when the control or its chosen focus part receives focus; otherwise <a href="https://learn.microsoft.com/dotnet/csharp/language-reference/builtin-types/bool">false</a>.</p>
 </td>
       </tr>
     </tbody>
   </table>
+  <h5 id="Gubb_Hosting_UiWindow_TryFocus_Gubb_Controls_Control__remarks">Remarks</h5>
+  <div class="markdown level1 remarks"><p>A fresh request from an eligible registered menu trigger follows its primary. Exact focus restoration does not redirect.</p>
+</div>
   <a id="Gubb_Hosting_UiWindow_TryFocus_" data-uid="Gubb.Hosting.UiWindow.TryFocus*"></a>
   <h4 id="Gubb_Hosting_UiWindow_TryFocus_Gubb_Ui_UiElement_" data-uid="Gubb.Hosting.UiWindow.TryFocus(Gubb.Ui.UiElement)">TryFocus(UiElement)</h4>
-  <div class="markdown level1 summary"><p>Requests keyboard focus for an eligible element or its existing composite focus part.</p>
+  <div class="markdown level1 summary"><p>Requests keyboard focus for an eligible element or its existing composite focus part in this window.</p>
 </div>
   <div class="markdown level1 conceptual"></div>
   <h5 class="declaration">Declaration</h5>
@@ -1769,11 +1855,14 @@ Native providers return <a class="xref" href="Gubb.Hosting.UiFilePickerStatus.ht
     <tbody>
       <tr>
         <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.boolean">bool</a></td>
-        <td><p><a href="https://learn.microsoft.com/dotnet/csharp/language-reference/builtin-types/bool">true</a> when an eligible control receives focus; otherwise <a href="https://learn.microsoft.com/dotnet/csharp/language-reference/builtin-types/bool">false</a>.</p>
+        <td><p><a href="https://learn.microsoft.com/dotnet/csharp/language-reference/builtin-types/bool">true</a> when the element or its chosen focus part receives focus; otherwise <a href="https://learn.microsoft.com/dotnet/csharp/language-reference/builtin-types/bool">false</a>.</p>
 </td>
       </tr>
     </tbody>
   </table>
+  <h5 id="Gubb_Hosting_UiWindow_TryFocus_Gubb_Ui_UiElement__remarks">Remarks</h5>
+  <div class="markdown level1 remarks"><p>A fresh request from an eligible registered menu trigger follows its primary. Exact focus restoration does not redirect.</p>
+</div>
   <a id="Gubb_Hosting_UiWindow_TryInvoke_" data-uid="Gubb.Hosting.UiWindow.TryInvoke*"></a>
   <h4 id="Gubb_Hosting_UiWindow_TryInvoke_Gubb_Controls_Button_" data-uid="Gubb.Hosting.UiWindow.TryInvoke(Gubb.Controls.Button)">TryInvoke(Button)</h4>
   <div class="markdown level1 summary"><p>Invokes a current enabled button through this window's normal input path.</p>
@@ -2407,7 +2496,7 @@ The popup is modal to its window. Dismissing it returns focus to the anchor if t
 </article></div>
           </div>
         </div>
-        <footer>Gubb 0.8.2 · APIs and compiled form formats may change.</footer>
+        <footer>Gubb 0.8.3 · APIs and compiled form formats may change.</footer>
       </main>
     </div>
     <script src="styles/docfx.vendor.min.js"></script>

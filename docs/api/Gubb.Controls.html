@@ -17,7 +17,7 @@
   </head>
   <body class="api-reference" data-spy="scroll" data-target="#affix" data-offset="120">
     <a class="skip-link" href="#content">Skip to content</a>
-    <header class="site-header"><a class="brand" href="../index.html">Gubb 0.8.2</a></header>
+    <header class="site-header"><a class="brand" href="../index.html">Gubb 0.8.3</a></header>
     <div class="docs-layout">
       <div class="api-sidebar">
         <div class="api-search">
@@ -228,7 +228,7 @@ Classes
       <section><p>Records supported drawing commands for a custom control's content.</p>
 </section>
       <h4><a class="xref" href="Gubb.Controls.DataGrid.html">DataGrid</a></h4>
-      <section><p>Displays fixed-width columns of single-line text with one selected cell and at most one edit draft.</p>
+      <section><p>Displays fixed-width columns with one selected cell and at most one edit draft.</p>
 </section>
       <h4><a class="xref" href="Gubb.Controls.DataGridBinding-1.html">DataGridBinding&lt;TItem&gt;</a></h4>
       <section><p>Owns the live model rows and optional selection binding for one DataGrid.</p>
@@ -240,7 +240,7 @@ Classes
       <section><p>Allows a cell edit to be rejected synchronously.</p>
 </section>
       <h4><a class="xref" href="Gubb.Controls.DataGridColumn.html">DataGridColumn</a></h4>
-      <section><p>Defines a column header and its initial width for a <a class="xref" href="Gubb.Controls.DataGrid.html">DataGrid</a>.</p>
+      <section><p>Defines a DataGrid column, its fixed width and its editor kind.</p>
 </section>
       <h4><a class="xref" href="Gubb.Controls.DataGridColumnBinding-1.html">DataGridColumnBinding&lt;TItem&gt;</a></h4>
       <section><p>Describes how one DataGrid column reads and optionally edits a typed model value.</p>
@@ -277,6 +277,9 @@ Classes
 </section>
       <h4><a class="xref" href="Gubb.Controls.ExpanderExpandedChangedEventArgs.html">ExpanderExpandedChangedEventArgs</a></h4>
       <section><p>Describes a change to an <a class="xref" href="Gubb.Controls.Expander.html">Expander</a>'s expanded state.</p>
+</section>
+      <h4><a class="xref" href="Gubb.Controls.GeneratedEdit.html">GeneratedEdit</a></h4>
+      <section><p>One ordered edit registered by the generated form code.</p>
 </section>
       <h4><a class="xref" href="Gubb.Controls.GroupBox.html">GroupBox</a></h4>
       <section><p>A drawn frame with a caption and an application content root.</p>
@@ -335,6 +338,9 @@ Classes
       <h4><a class="xref" href="Gubb.Controls.NumericValueChangedEventArgs.html">NumericValueChangedEventArgs</a></h4>
       <section><p>Values captured when a <a class="xref" href="Gubb.Controls.NumericUpDown.html#Gubb_Controls_NumericUpDown_ValueChanged">ValueChanged</a> event is raised.</p>
 </section>
+      <h4><a class="xref" href="Gubb.Controls.Polyline.html">Polyline</a></h4>
+      <section><p>An immutable snapshot of connected points in logical coordinate space.</p>
+</section>
       <h4><a class="xref" href="Gubb.Controls.ProgressBar.html">ProgressBar</a></h4>
       <section><p>A passive horizontal display of determinate progress from zero to one hundred.</p>
 </section>
@@ -370,6 +376,9 @@ Classes
 </section>
       <h4><a class="xref" href="Gubb.Controls.Rectangle.html">Rectangle</a></h4>
       <section><p>Draws a solid colour within the control's assigned bounds.</p>
+</section>
+      <h4><a class="xref" href="Gubb.Controls.RepeatedCard.html">RepeatedCard</a></h4>
+      <section><p>A choice of embedded view and typed model binding for one new occurrence.</p>
 </section>
       <h4><a class="xref" href="Gubb.Controls.RichTextRun.html">RichTextRun</a></h4>
       <section><p>An immutable run of single-line text with optional foreground and font size.</p>
@@ -444,7 +453,7 @@ Classes
       <section><p>Immutable anchor and active-caret values before and after a selection change.</p>
 </section>
       <h4><a class="xref" href="Gubb.Controls.TimePicker.html">TimePicker</a></h4>
-      <section><p>A drawn time editor with separate hour, minute and second fields.</p>
+      <section><p>A drawn time editor with separate hour, minute and optional second fields.</p>
 </section>
       <h4><a class="xref" href="Gubb.Controls.TimePickerSelectionChangedEventArgs.html">TimePickerSelectionChangedEventArgs</a></h4>
       <section><p>Immutable values for one effective time selection change.</p>
@@ -467,6 +476,9 @@ Classes
       <h4><a class="xref" href="Gubb.Controls.TreeViewExpansionChangedEventArgs.html">TreeViewExpansionChangedEventArgs</a></h4>
       <section><p>Provides the node and new expansion state for a tree expansion change.</p>
 </section>
+      <h4><a class="xref" href="Gubb.Controls.TreeViewLabelEditRequestedEventArgs.html">TreeViewLabelEditRequestedEventArgs</a></h4>
+      <section><p>Provides a proposed caption for a TreeView node.</p>
+</section>
       <h4><a class="xref" href="Gubb.Controls.TreeViewNodeCheckedChangedEventArgs.html">TreeViewNodeCheckedChangedEventArgs</a></h4>
       <section><p>Provides the node and values for a tree check-state change.</p>
 </section>
@@ -487,6 +499,9 @@ Classes
 </section>
       <h4><a class="xref" href="Gubb.Controls.UiBindingProperty-2.html">UiBindingProperty&lt;TTarget, TValue&gt;</a></h4>
       <section><p>Describes one typed, synchronously observable UI element property for explicit bindings.</p>
+</section>
+      <h4><a class="xref" href="Gubb.Controls.UiEditError.html">UiEditError</a></h4>
+      <section><p>The first editor that needs attention and a message for the user.</p>
 </section>
       <h4><a class="xref" href="Gubb.Controls.UiSourceProperty-2.html">UiSourceProperty&lt;TSource, TValue&gt;</a></h4>
       <section><p>Names and reads one typed property on a binding model.</p>
@@ -524,11 +539,26 @@ Structs
       <h4><a class="xref" href="Gubb.Controls.CustomControlPointerPosition.html">CustomControlPointerPosition</a></h4>
       <section><p>Content-local pointer coordinates and the current custom-control content size.</p>
 </section>
+      <h4><a class="xref" href="Gubb.Controls.DrawingTransform.html">DrawingTransform</a></h4>
+      <section><p>A double-precision affine mapping in Gubb's logical coordinate space.</p>
+</section>
       <h4><a class="xref" href="Gubb.Controls.LogicalBounds.html">LogicalBounds</a></h4>
       <section><p>A rectangle in Gubb's logical, scale-independent coordinate space.</p>
 </section>
+      <h4><a class="xref" href="Gubb.Controls.LogicalPoint.html">LogicalPoint</a></h4>
+      <section><p>A position in Gubb's logical, scale-independent coordinate space.</p>
+</section>
       <h4><a class="xref" href="Gubb.Controls.UiTextDraftResult.html">UiTextDraftResult</a></h4>
       <section><p>The result of parsing and validating one draft string.</p>
+</section>
+    <h3 id="interfaces">
+Interfaces
+</h3>
+      <h4><a class="xref" href="Gubb.Controls.IGeneratedEditReadiness.html">IGeneratedEditReadiness</a></h4>
+      <section><p>Reports whether generated child edits still describe the current form.</p>
+</section>
+      <h4><a class="xref" href="Gubb.Controls.IUiEditBinding.html">IUiEditBinding</a></h4>
+      <section><p>Owns the bindings of a view and checks pending edits before the application saves.</p>
 </section>
     <h3 id="enums">
 Enums
@@ -569,11 +599,17 @@ Enums
       <h4><a class="xref" href="Gubb.Controls.SplitOrientation.html">SplitOrientation</a></h4>
       <section><p>Specifies which axis separates a split container's panes.</p>
 </section>
+      <h4><a class="xref" href="Gubb.Controls.SplitPaneCollapse.html">SplitPaneCollapse</a></h4>
+      <section><p>Specifies which SplitContainer pane is hidden.</p>
+</section>
       <h4><a class="xref" href="Gubb.Controls.TextEditorHighlightingPalette.html">TextEditorHighlightingPalette</a></h4>
       <section><p>Fixed foreground palette for a built-in text-editor highlighting profile.</p>
 </section>
       <h4><a class="xref" href="Gubb.Controls.TextEditorLanguage.html">TextEditorLanguage</a></h4>
       <section><p>Language of a built-in lexical text-editor highlighting profile.</p>
+</section>
+      <h4><a class="xref" href="Gubb.Controls.TimePickerPrecision.html">TimePickerPrecision</a></h4>
+      <section><p>Selects whether a TimePicker displays whole seconds or only hours and minutes.</p>
 </section>
       <h4><a class="xref" href="Gubb.Controls.UiBindingFaultDirection.html">UiBindingFaultDirection</a></h4>
       <section><p>Identifies the direction in which a binding operation failed.</p>
@@ -583,7 +619,7 @@ Enums
 </article></div>
           </div>
         </div>
-        <footer>Gubb 0.8.2 · APIs and compiled form formats may change.</footer>
+        <footer>Gubb 0.8.3 · APIs and compiled form formats may change.</footer>
       </main>
     </div>
     <script src="styles/docfx.vendor.min.js"></script>

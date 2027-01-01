@@ -17,7 +17,7 @@
   </head>
   <body class="api-reference" data-spy="scroll" data-target="#affix" data-offset="120">
     <a class="skip-link" href="#content">Skip to content</a>
-    <header class="site-header"><a class="brand" href="../index.html">Gubb 0.8.2</a></header>
+    <header class="site-header"><a class="brand" href="../index.html">Gubb 0.8.3</a></header>
     <div class="docs-layout">
       <div class="api-sidebar">
         <div class="api-search">
@@ -209,6 +209,15 @@
   <div class="codewrapper">
     <pre><code class="lang-csharp hljs">public static StyleProperty&lt;ControlAppearance&gt; Appearance { get; }</code></pre>
   </div>
+  <a id="Gubb_Styling_StyleProperties_BackdropFilterBlur_" data-uid="Gubb.Styling.StyleProperties.BackdropFilterBlur*"></a>
+  <h4 id="Gubb_Styling_StyleProperties_BackdropFilterBlur" data-uid="Gubb.Styling.StyleProperties.BackdropFilterBlur">BackdropFilterBlur</h4>
+  <div class="markdown level1 summary"><p>Sets the in-window backdrop's Gaussian blur standard deviation in logical pixels; null disables it and does not inherit.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public static StyleProperty&lt;double?&gt; BackdropFilterBlur { get; }</code></pre>
+  </div>
   <a id="Gubb_Styling_StyleProperties_BackgroundColor_" data-uid="Gubb.Styling.StyleProperties.BackgroundColor*"></a>
   <h4 id="Gubb_Styling_StyleProperties_BackgroundColor" data-uid="Gubb.Styling.StyleProperties.BackgroundColor">BackgroundColor</h4>
   <div class="markdown level1 summary"><p>Sets an optional translucent or opaque background fill; null paints no authored background colour.</p>
@@ -220,12 +229,30 @@
   </div>
   <a id="Gubb_Styling_StyleProperties_BackgroundImage_" data-uid="Gubb.Styling.StyleProperties.BackgroundImage*"></a>
   <h4 id="Gubb_Styling_StyleProperties_BackgroundImage" data-uid="Gubb.Styling.StyleProperties.BackgroundImage">BackgroundImage</h4>
-  <div class="markdown level1 summary"><p>Sets an optional supported vertical CSS gradient; null paints no authored background image.</p>
+  <div class="markdown level1 summary"><p>Sets an optional supported CSS gradient; null paints no authored background image.</p>
 </div>
   <div class="markdown level1 conceptual"></div>
   <h5 class="declaration">Declaration</h5>
   <div class="codewrapper">
-    <pre><code class="lang-csharp hljs">public static StyleProperty&lt;CssVerticalGradient?&gt; BackgroundImage { get; }</code></pre>
+    <pre><code class="lang-csharp hljs">public static StyleProperty&lt;CssGradient?&gt; BackgroundImage { get; }</code></pre>
+  </div>
+  <a id="Gubb_Styling_StyleProperties_BorderBottomLeftRadius_" data-uid="Gubb.Styling.StyleProperties.BorderBottomLeftRadius*"></a>
+  <h4 id="Gubb_Styling_StyleProperties_BorderBottomLeftRadius" data-uid="Gubb.Styling.StyleProperties.BorderBottomLeftRadius">BorderBottomLeftRadius</h4>
+  <div class="markdown level1 summary"><p>Sets the bottom-left corner radius in logical pixels.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public static StyleProperty&lt;double&gt; BorderBottomLeftRadius { get; }</code></pre>
+  </div>
+  <a id="Gubb_Styling_StyleProperties_BorderBottomRightRadius_" data-uid="Gubb.Styling.StyleProperties.BorderBottomRightRadius*"></a>
+  <h4 id="Gubb_Styling_StyleProperties_BorderBottomRightRadius" data-uid="Gubb.Styling.StyleProperties.BorderBottomRightRadius">BorderBottomRightRadius</h4>
+  <div class="markdown level1 summary"><p>Sets the bottom-right corner radius in logical pixels.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public static StyleProperty&lt;double&gt; BorderBottomRightRadius { get; }</code></pre>
   </div>
   <a id="Gubb_Styling_StyleProperties_BorderRadius_" data-uid="Gubb.Styling.StyleProperties.BorderRadius*"></a>
   <h4 id="Gubb_Styling_StyleProperties_BorderRadius" data-uid="Gubb.Styling.StyleProperties.BorderRadius">BorderRadius</h4>
@@ -236,14 +263,32 @@
   <div class="codewrapper">
     <pre><code class="lang-csharp hljs">public static StyleProperty&lt;double&gt; BorderRadius { get; }</code></pre>
   </div>
-  <a id="Gubb_Styling_StyleProperties_BoxShadow_" data-uid="Gubb.Styling.StyleProperties.BoxShadow*"></a>
-  <h4 id="Gubb_Styling_StyleProperties_BoxShadow" data-uid="Gubb.Styling.StyleProperties.BoxShadow">BoxShadow</h4>
-  <div class="markdown level1 summary"><p>Sets the supported inset box shadow, or null to draw no inset shadow.</p>
+  <a id="Gubb_Styling_StyleProperties_BorderTopLeftRadius_" data-uid="Gubb.Styling.StyleProperties.BorderTopLeftRadius*"></a>
+  <h4 id="Gubb_Styling_StyleProperties_BorderTopLeftRadius" data-uid="Gubb.Styling.StyleProperties.BorderTopLeftRadius">BorderTopLeftRadius</h4>
+  <div class="markdown level1 summary"><p>Sets the top-left corner radius in logical pixels.</p>
 </div>
   <div class="markdown level1 conceptual"></div>
   <h5 class="declaration">Declaration</h5>
   <div class="codewrapper">
-    <pre><code class="lang-csharp hljs">public static StyleProperty&lt;InsetBoxShadow?&gt; BoxShadow { get; }</code></pre>
+    <pre><code class="lang-csharp hljs">public static StyleProperty&lt;double&gt; BorderTopLeftRadius { get; }</code></pre>
+  </div>
+  <a id="Gubb_Styling_StyleProperties_BorderTopRightRadius_" data-uid="Gubb.Styling.StyleProperties.BorderTopRightRadius*"></a>
+  <h4 id="Gubb_Styling_StyleProperties_BorderTopRightRadius" data-uid="Gubb.Styling.StyleProperties.BorderTopRightRadius">BorderTopRightRadius</h4>
+  <div class="markdown level1 summary"><p>Sets the top-right corner radius in logical pixels.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public static StyleProperty&lt;double&gt; BorderTopRightRadius { get; }</code></pre>
+  </div>
+  <a id="Gubb_Styling_StyleProperties_BoxShadow_" data-uid="Gubb.Styling.StyleProperties.BoxShadow*"></a>
+  <h4 id="Gubb_Styling_StyleProperties_BoxShadow" data-uid="Gubb.Styling.StyleProperties.BoxShadow">BoxShadow</h4>
+  <div class="markdown level1 summary"><p>Sets an ordered list of outer or inset box shadows, or null to draw no shadow.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public static StyleProperty&lt;BoxShadowList?&gt; BoxShadow { get; }</code></pre>
   </div>
   <a id="Gubb_Styling_StyleProperties_Color_" data-uid="Gubb.Styling.StyleProperties.Color*"></a>
   <h4 id="Gubb_Styling_StyleProperties_Color" data-uid="Gubb.Styling.StyleProperties.Color">Color</h4>
@@ -252,7 +297,16 @@
   <div class="markdown level1 conceptual"></div>
   <h5 class="declaration">Declaration</h5>
   <div class="codewrapper">
-    <pre><code class="lang-csharp hljs">public static StyleProperty&lt;RgbColor&gt; Color { get; }</code></pre>
+    <pre><code class="lang-csharp hljs">public static StyleProperty&lt;RgbaColor&gt; Color { get; }</code></pre>
+  </div>
+  <a id="Gubb_Styling_StyleProperties_FilterBlur_" data-uid="Gubb.Styling.StyleProperties.FilterBlur*"></a>
+  <h4 id="Gubb_Styling_StyleProperties_FilterBlur" data-uid="Gubb.Styling.StyleProperties.FilterBlur">FilterBlur</h4>
+  <div class="markdown level1 summary"><p>Sets the element's Gaussian blur standard deviation in logical pixels; null disables the filter and does not inherit.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public static StyleProperty&lt;double?&gt; FilterBlur { get; }</code></pre>
   </div>
   <a id="Gubb_Styling_StyleProperties_FontFamily_" data-uid="Gubb.Styling.StyleProperties.FontFamily*"></a>
   <h4 id="Gubb_Styling_StyleProperties_FontFamily" data-uid="Gubb.Styling.StyleProperties.FontFamily">FontFamily</h4>
@@ -281,6 +335,24 @@
   <div class="codewrapper">
     <pre><code class="lang-csharp hljs">public static StyleProperty&lt;FontWeight&gt; FontWeight { get; }</code></pre>
   </div>
+  <a id="Gubb_Styling_StyleProperties_LetterSpacing_" data-uid="Gubb.Styling.StyleProperties.LetterSpacing*"></a>
+  <h4 id="Gubb_Styling_StyleProperties_LetterSpacing" data-uid="Gubb.Styling.StyleProperties.LetterSpacing">LetterSpacing</h4>
+  <div class="markdown level1 summary"><p>Sets inherited letter spacing in logical pixels; null uses normal spacing.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public static StyleProperty&lt;double?&gt; LetterSpacing { get; }</code></pre>
+  </div>
+  <a id="Gubb_Styling_StyleProperties_LineHeight_" data-uid="Gubb.Styling.StyleProperties.LineHeight*"></a>
+  <h4 id="Gubb_Styling_StyleProperties_LineHeight" data-uid="Gubb.Styling.StyleProperties.LineHeight">LineHeight</h4>
+  <div class="markdown level1 summary"><p>Sets inherited text line height; defaults to normal font metrics.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public static StyleProperty&lt;LineHeight&gt; LineHeight { get; }</code></pre>
+  </div>
   <a id="Gubb_Styling_StyleProperties_ObjectFit_" data-uid="Gubb.Styling.StyleProperties.ObjectFit*"></a>
   <h4 id="Gubb_Styling_StyleProperties_ObjectFit" data-uid="Gubb.Styling.StyleProperties.ObjectFit">ObjectFit</h4>
   <div class="markdown level1 summary"><p>Sets how an image fits its content box; the CSS initial value stretches to fill.</p>
@@ -289,6 +361,15 @@
   <h5 class="declaration">Declaration</h5>
   <div class="codewrapper">
     <pre><code class="lang-csharp hljs">public static StyleProperty&lt;ImageFit&gt; ObjectFit { get; }</code></pre>
+  </div>
+  <a id="Gubb_Styling_StyleProperties_Opacity_" data-uid="Gubb.Styling.StyleProperties.Opacity*"></a>
+  <h4 id="Gubb_Styling_StyleProperties_Opacity" data-uid="Gubb.Styling.StyleProperties.Opacity">Opacity</h4>
+  <div class="markdown level1 summary"><p>Sets the element's paint opacity; values range from zero to one and do not inherit.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public static StyleProperty&lt;double&gt; Opacity { get; }</code></pre>
   </div>
   <a id="Gubb_Styling_StyleProperties_OverflowWrap_" data-uid="Gubb.Styling.StyleProperties.OverflowWrap*"></a>
   <h4 id="Gubb_Styling_StyleProperties_OverflowWrap" data-uid="Gubb.Styling.StyleProperties.OverflowWrap">OverflowWrap</h4>
@@ -407,18 +488,24 @@
   <div class="codewrapper">
     <pre><code class="lang-csharp hljs">public static StyleProperty&lt;TextOverflowMode&gt; TextOverflow { get; }</code></pre>
   </div>
-  <a id="Gubb_Styling_StyleProperties_Transition_" data-uid="Gubb.Styling.StyleProperties.Transition*"></a>
-  <h4 id="Gubb_Styling_StyleProperties_Transition" data-uid="Gubb.Styling.StyleProperties.Transition">Transition</h4>
-  <div class="markdown level1 summary"><p>Gets the authored timing and target metadata for a supported border-radius or background-colour transition.</p>
+  <a id="Gubb_Styling_StyleProperties_Transform_" data-uid="Gubb.Styling.StyleProperties.Transform*"></a>
+  <h4 id="Gubb_Styling_StyleProperties_Transform" data-uid="Gubb.Styling.StyleProperties.Transform">Transform</h4>
+  <div class="markdown level1 summary"><p>Sets the element's ordered, axis-aligned transform; transforms do not inherit.</p>
 </div>
   <div class="markdown level1 conceptual"></div>
   <h5 class="declaration">Declaration</h5>
   <div class="codewrapper">
-    <pre><code class="lang-csharp hljs">public static StyleProperty&lt;BorderRadiusTransition&gt; Transition { get; }</code></pre>
+    <pre><code class="lang-csharp hljs">public static StyleProperty&lt;TransformList&gt; Transform { get; }</code></pre>
   </div>
-  <h5 id="Gubb_Styling_StyleProperties_Transition_remarks">Remarks</h5>
-  <div class="markdown level1 remarks"><p>Read the whole value when copying or comparing a declaration. <a class="xref" href="Gubb.Styling.BorderRadiusTransition.html#Gubb_Styling_BorderRadiusTransition_Kind">Kind</a> and <a class="xref" href="Gubb.Styling.BorderRadiusTransition.html#Gubb_Styling_BorderRadiusTransition_DurationSeconds">DurationSeconds</a> alone do not preserve its target.</p>
+  <a id="Gubb_Styling_StyleProperties_Transition_" data-uid="Gubb.Styling.StyleProperties.Transition*"></a>
+  <h4 id="Gubb_Styling_StyleProperties_Transition" data-uid="Gubb.Styling.StyleProperties.Transition">Transition</h4>
+  <div class="markdown level1 summary"><p>Sets the supported transition entries; the last entry for a property supplies its timing.</p>
 </div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public static StyleProperty&lt;TransitionList&gt; Transition { get; }</code></pre>
+  </div>
   <a id="Gubb_Styling_StyleProperties_TreeViewBranchHaloColor_" data-uid="Gubb.Styling.StyleProperties.TreeViewBranchHaloColor*"></a>
   <h4 id="Gubb_Styling_StyleProperties_TreeViewBranchHaloColor" data-uid="Gubb.Styling.StyleProperties.TreeViewBranchHaloColor">TreeViewBranchHaloColor</h4>
   <div class="markdown level1 summary"><p>Overrides the TreeView branch halo colour; null leaves the normal theme drawing choice in effect.</p>
@@ -468,7 +555,7 @@
 </article></div>
           </div>
         </div>
-        <footer>Gubb 0.8.2 · APIs and compiled form formats may change.</footer>
+        <footer>Gubb 0.8.3 · APIs and compiled form formats may change.</footer>
       </main>
     </div>
     <script src="styles/docfx.vendor.min.js"></script>

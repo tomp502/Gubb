@@ -1,5 +1,5 @@
 {
-  "sdkVersion": "0.8.2",
+  "sdkVersion": "0.8.3",
   "projects": [
     { "path": "samples/BackgroundWork.Consumer/Gubb.BackgroundWork.Consumer.csproj", "kind": "package", "hosts": ["windows", "linux"], "platformProperty": "GubbBackgroundPlatform", "versionProperty": "GubbPackageVersion", "forms": true },
     { "path": "samples/Calculator/Gubb.Calculator.csproj", "kind": "source", "hosts": ["windows", "linux"], "forms": true, "resources": ["Gubb.Calculator.calculator-icon.svg"] },

@@ -17,7 +17,7 @@
   </head>
   <body class="api-reference" data-spy="scroll" data-target="#affix" data-offset="120">
     <a class="skip-link" href="#content">Skip to content</a>
-    <header class="site-header"><a class="brand" href="../index.html">Gubb 0.8.2</a></header>
+    <header class="site-header"><a class="brand" href="../index.html">Gubb 0.8.3</a></header>
     <div class="docs-layout">
       <div class="api-sidebar">
         <div class="api-search">
@@ -197,6 +197,73 @@
   </div>
   <h3 id="methods">Methods
 </h3>
+  <a id="Gubb_Ui_UiDragDrop_RegisterEdgeScroll_" data-uid="Gubb.Ui.UiDragDrop.RegisterEdgeScroll*"></a>
+  <h4 id="Gubb_Ui_UiDragDrop_RegisterEdgeScroll_Gubb_Controls_ScrollPanel_" data-uid="Gubb.Ui.UiDragDrop.RegisterEdgeScroll(Gubb.Controls.ScrollPanel)">RegisterEdgeScroll(ScrollPanel)</h4>
+  <div class="markdown level1 summary"><p>Allows a started in-window drag to scroll a panel when held at its visible vertical edge.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public IDisposable RegisterEdgeScroll(ScrollPanel panel)</code></pre>
+  </div>
+  <h5 class="parameters">Parameters</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Name</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="Gubb.Controls.ScrollPanel.html">ScrollPanel</a></td>
+        <td><span class="parametername">panel</span></td>
+        <td><p>A live scroll panel in the window's outer content root.</p>
+</td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 class="returns">Returns</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.idisposable">IDisposable</a></td>
+        <td></td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 id="Gubb_Ui_UiDragDrop_RegisterEdgeScroll_Gubb_Controls_ScrollPanel__remarks">Remarks</h5>
+  <div class="markdown level1 remarks"><p>After a 150 ms dwell, the nearest registered panel scrolls vertically at 60 to 360 logical pixels per second.
+It uses the existing paint clock and does not change horizontal offsets.</p>
+</div>
+  <h5 class="exceptions">Exceptions</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Condition</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.argumentnullexception">ArgumentNullException</a></td>
+        <td><p><code class="paramref">panel</code> is null.</p>
+</td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.invalidoperationexception">InvalidOperationException</a></td>
+        <td><p>The panel is outside the live root, the call is on the wrong thread, or the panel already has an edge-scroll registration.</p>
+</td>
+      </tr>
+    </tbody>
+  </table>
   <a id="Gubb_Ui_UiDragDrop_RegisterSource_" data-uid="Gubb.Ui.UiDragDrop.RegisterSource*"></a>
   <h4 id="Gubb_Ui_UiDragDrop_RegisterSource_Gubb_Ui_UiElement_System_Func_System_Object__System_Action_Gubb_Ui_DragCompletion__" data-uid="Gubb.Ui.UiDragDrop.RegisterSource(Gubb.Ui.UiElement,System.Func{System.Object},System.Action{Gubb.Ui.DragCompletion})">RegisterSource(UiElement, Func&lt;object?&gt;, Action&lt;DragCompletion&gt;?)</h4>
   <div class="markdown level1 summary"><p>Registers a live element in the outer root as a drag source.</p>
@@ -466,7 +533,7 @@ runs only after that final check accepts the payload and the same target remains
 </article></div>
           </div>
         </div>
-        <footer>Gubb 0.8.2 · APIs and compiled form formats may change.</footer>
+        <footer>Gubb 0.8.3 · APIs and compiled form formats may change.</footer>
       </main>
     </div>
     <script src="styles/docfx.vendor.min.js"></script>

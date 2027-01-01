@@ -17,7 +17,7 @@
   </head>
   <body class="api-reference" data-spy="scroll" data-target="#affix" data-offset="120">
     <a class="skip-link" href="#content">Skip to content</a>
-    <header class="site-header"><a class="brand" href="../index.html">Gubb 0.8.2</a></header>
+    <header class="site-header"><a class="brand" href="../index.html">Gubb 0.8.3</a></header>
     <div class="docs-layout">
       <div class="api-sidebar">
         <div class="api-search">
@@ -177,6 +177,9 @@
   <div class="inheritedMembers">
     <h5>Inherited Members</h5>
     <div>
+      <a class="xref" href="Gubb.Ui.UiElement.html#Gubb_Ui_UiElement_SetComponentStyleSheets_System_Collections_Generic_IReadOnlyList_Gubb_Styling_StyleSheet__">UiElement.SetComponentStyleSheets(IReadOnlyList&lt;StyleSheet&gt;)</a>
+    </div>
+    <div>
       <a class="xref" href="Gubb.Ui.UiElement.html#Gubb_Ui_UiElement_ObserveResolvedPointerPosition_Gubb_Controls_CustomControlPointerPosition_">UiElement.ObserveResolvedPointerPosition(CustomControlPointerPosition)</a>
     </div>
     <div>
@@ -184,6 +187,21 @@
     </div>
     <div>
       <a class="xref" href="Gubb.Ui.UiElement.html#Gubb_Ui_UiElement_Tag">UiElement.Tag</a>
+    </div>
+    <div>
+      <a class="xref" href="Gubb.Ui.UiElement.html#Gubb_Ui_UiElement_KeyboardActivation">UiElement.KeyboardActivation</a>
+    </div>
+    <div>
+      <a class="xref" href="Gubb.Ui.UiElement.html#Gubb_Ui_UiElement_IsTabStop">UiElement.IsTabStop</a>
+    </div>
+    <div>
+      <a class="xref" href="Gubb.Ui.UiElement.html#Gubb_Ui_UiElement_IsClickable">UiElement.IsClickable</a>
+    </div>
+    <div>
+      <a class="xref" href="Gubb.Ui.UiElement.html#Gubb_Ui_UiElement_Click">UiElement.Click</a>
+    </div>
+    <div>
+      <a class="xref" href="Gubb.Ui.UiElement.html#Gubb_Ui_UiElement_OnClick_System_EventArgs_">UiElement.OnClick(EventArgs)</a>
     </div>
     <div>
       <a class="xref" href="Gubb.Ui.UiElement.html#Gubb_Ui_UiElement_Id">UiElement.Id</a>
@@ -265,6 +283,9 @@
     </div>
     <div>
       <a class="xref" href="Gubb.Ui.UiElement.html#Gubb_Ui_UiElement_OnPointerWheel_Gubb_Ui_UiPointerWheelEventArgs_">UiElement.OnPointerWheel(UiPointerWheelEventArgs)</a>
+    </div>
+    <div>
+      <a class="xref" href="Gubb.Ui.UiElement.html#Gubb_Ui_UiElement_OwnsPointerWheelPart_Gubb_Ui_UiElement_">UiElement.OwnsPointerWheelPart(UiElement)</a>
     </div>
     <div>
       <a class="xref" href="Gubb.Ui.UiElement.html#Gubb_Ui_UiElement_InvalidatePaint">UiElement.InvalidatePaint()</a>
@@ -834,7 +855,7 @@
     </tbody>
   </table>
   <h5 id="Gubb_Controls_TabView_OnSelectionChanged_Gubb_Controls_TabViewSelectionChangedEventArgs__remarks">Remarks</h5>
-  <div class="markdown level1 remarks"><p>Override to add behaviour; call <code>base.OnSelectionChanged(args)</code> to deliver the public event.</p>
+  <div class="markdown level1 remarks"><p>In an override, call <code>base.OnSelectionChanged(args)</code> to deliver the public event on the owner thread.</p>
 </div>
   <a id="Gubb_Controls_TabView_RemovePage_" data-uid="Gubb.Controls.TabView.RemovePage*"></a>
   <h4 id="Gubb_Controls_TabView_RemovePage_Gubb_Ui_UiElement_" data-uid="Gubb.Controls.TabView.RemovePage(Gubb.Ui.UiElement)">RemovePage(UiElement)</h4>
@@ -1024,7 +1045,7 @@
     </tbody>
   </table>
   <h4 id="Gubb_Controls_TabView_SelectionChanged" data-uid="Gubb.Controls.TabView.SelectionChanged">SelectionChanged</h4>
-  <div class="markdown level1 summary"><p>Raised after the selected page changes and its visibility and reveal intent are committed.</p>
+  <div class="markdown level1 summary"><p>Raised after a page selection change is committed.</p>
 </div>
   <div class="markdown level1 conceptual"></div>
   <h5 class="declaration">Declaration</h5>
@@ -1046,6 +1067,13 @@
       </tr>
     </tbody>
   </table>
+  <h5 id="Gubb_Controls_TabView_SelectionChanged_remarks">Remarks</h5>
+  <div class="markdown level1 remarks"><p>Each invocation describes one change. If a handler selects another page, the nested change is raised immediately.
+The remaining handlers then receive the original change.
+A throwing handler stops later handlers for that invocation, following ordinary C# event behaviour.
+Structural operations finish cleanup and any still-current linked destination notification before propagating callback errors.
+A linked transfer remains committed.</p>
+</div>
   <h3 id="implements">Implements</h3>
   <div>
       <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.idisposable">IDisposable</a>
@@ -1054,7 +1082,7 @@
 </article></div>
           </div>
         </div>
-        <footer>Gubb 0.8.2 · APIs and compiled form formats may change.</footer>
+        <footer>Gubb 0.8.3 · APIs and compiled form formats may change.</footer>
       </main>
     </div>
     <script src="styles/docfx.vendor.min.js"></script>

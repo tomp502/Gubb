@@ -17,7 +17,7 @@
   </head>
   <body class="api-reference" data-spy="scroll" data-target="#affix" data-offset="120">
     <a class="skip-link" href="#content">Skip to content</a>
-    <header class="site-header"><a class="brand" href="../index.html">Gubb 0.8.2</a></header>
+    <header class="site-header"><a class="brand" href="../index.html">Gubb 0.8.3</a></header>
     <div class="docs-layout">
       <div class="api-sidebar">
         <div class="api-search">
@@ -185,13 +185,28 @@
       <a class="xref" href="Gubb.Controls.Control.html#Gubb_Controls_Control_OnNavigationKey_Gubb_Controls_ControlNavigationKeyInput_">Control.OnNavigationKey(ControlNavigationKeyInput)</a>
     </div>
     <div>
-      <a class="xref" href="Gubb.Controls.Control.html#Gubb_Controls_Control_IsTabStop">Control.IsTabStop</a>
-    </div>
-    <div>
       <a class="xref" href="Gubb.Controls.Control.html#Gubb_Controls_Control_ForceDrawWhenOffscreen">Control.ForceDrawWhenOffscreen</a>
     </div>
     <div>
+      <a class="xref" href="Gubb.Ui.UiElement.html#Gubb_Ui_UiElement_SetComponentStyleSheets_System_Collections_Generic_IReadOnlyList_Gubb_Styling_StyleSheet__">UiElement.SetComponentStyleSheets(IReadOnlyList&lt;StyleSheet&gt;)</a>
+    </div>
+    <div>
       <a class="xref" href="Gubb.Ui.UiElement.html#Gubb_Ui_UiElement_Tag">UiElement.Tag</a>
+    </div>
+    <div>
+      <a class="xref" href="Gubb.Ui.UiElement.html#Gubb_Ui_UiElement_KeyboardActivation">UiElement.KeyboardActivation</a>
+    </div>
+    <div>
+      <a class="xref" href="Gubb.Ui.UiElement.html#Gubb_Ui_UiElement_IsTabStop">UiElement.IsTabStop</a>
+    </div>
+    <div>
+      <a class="xref" href="Gubb.Ui.UiElement.html#Gubb_Ui_UiElement_IsClickable">UiElement.IsClickable</a>
+    </div>
+    <div>
+      <a class="xref" href="Gubb.Ui.UiElement.html#Gubb_Ui_UiElement_Click">UiElement.Click</a>
+    </div>
+    <div>
+      <a class="xref" href="Gubb.Ui.UiElement.html#Gubb_Ui_UiElement_OnClick_System_EventArgs_">UiElement.OnClick(EventArgs)</a>
     </div>
     <div>
       <a class="xref" href="Gubb.Ui.UiElement.html#Gubb_Ui_UiElement_Id">UiElement.Id</a>
@@ -273,6 +288,9 @@
     </div>
     <div>
       <a class="xref" href="Gubb.Ui.UiElement.html#Gubb_Ui_UiElement_OnPointerWheel_Gubb_Ui_UiPointerWheelEventArgs_">UiElement.OnPointerWheel(UiPointerWheelEventArgs)</a>
+    </div>
+    <div>
+      <a class="xref" href="Gubb.Ui.UiElement.html#Gubb_Ui_UiElement_OwnsPointerWheelPart_Gubb_Ui_UiElement_">UiElement.OwnsPointerWheelPart(UiElement)</a>
     </div>
     <div>
       <a class="xref" href="Gubb.Ui.UiElement.html#Gubb_Ui_UiElement_UseCssVariable_Gubb_Styling_StyleProperty_Gubb_Styling_RgbColor__">UiElement.UseCssVariable(StyleProperty&lt;RgbColor&gt;)</a>
@@ -428,7 +446,8 @@
   <h5 class="overrides">Overrides</h5>
   <div><a class="xref" href="Gubb.Ui.UiElement.html#Gubb_Ui_UiElement_BuildContentDrawing_Gubb_Controls_CustomControlPaintInput_Gubb_Controls_CustomDrawingBuilder_">UiElement.BuildContentDrawing(CustomControlPaintInput, CustomDrawingBuilder)</a></div>
   <h5 id="Gubb_Controls_CustomControl_BuildContentDrawing_Gubb_Controls_CustomControlPaintInput_Gubb_Controls_CustomDrawingBuilder__remarks">Remarks</h5>
-  <div class="markdown level1 remarks"><p>This hook records the custom control's entire content drawing. Gubb seals the builder when this method returns.</p>
+  <div class="markdown level1 remarks"><p>Record the entire content here. See <a class="xref" href="Gubb.Ui.UiElement.html#Gubb_Ui_UiElement_BuildContentDrawing_Gubb_Controls_CustomControlPaintInput_Gubb_Controls_CustomDrawingBuilder_">BuildContentDrawing(CustomControlPaintInput, CustomDrawingBuilder)</a> for when Gubb can repeat the call
+and how long the builder is valid.</p>
 </div>
   <a id="Gubb_Controls_CustomControl_InvalidateMeasure_" data-uid="Gubb.Controls.CustomControl.InvalidateMeasure*"></a>
   <h4 id="Gubb_Controls_CustomControl_InvalidateMeasure" data-uid="Gubb.Controls.CustomControl.InvalidateMeasure">InvalidateMeasure()</h4>
@@ -538,7 +557,7 @@
     <pre><code class="lang-csharp hljs">protected virtual void OnActivated()</code></pre>
   </div>
   <h5 id="Gubb_Controls_CustomControl_OnActivated_remarks">Remarks</h5>
-  <div class="markdown level1 remarks"><p>Override to add activation behaviour. Call <code>base.OnActivated()</code> to notify registered <a class="xref" href="Gubb.Controls.CustomControl.html#Gubb_Controls_CustomControl_Activated">Activated</a> handlers.</p>
+  <div class="markdown level1 remarks"><p>Call <code>base.OnActivated()</code> to notify registered <a class="xref" href="Gubb.Controls.CustomControl.html#Gubb_Controls_CustomControl_Activated">Activated</a> handlers.</p>
 </div>
   <a id="Gubb_Controls_CustomControl_OnHoverChanged_" data-uid="Gubb.Controls.CustomControl.OnHoverChanged*"></a>
   <h4 id="Gubb_Controls_CustomControl_OnHoverChanged_System_Boolean_" data-uid="Gubb.Controls.CustomControl.OnHoverChanged(System.Boolean)">OnHoverChanged(bool)</h4>
@@ -597,7 +616,8 @@
     </tbody>
   </table>
   <h5 id="Gubb_Controls_CustomControl_OnPointerActivated_Gubb_Controls_CustomControlPointerPosition__remarks">Remarks</h5>
-  <div class="markdown level1 remarks"><p>The default calls <a class="xref" href="Gubb.Controls.CustomControl.html#Gubb_Controls_CustomControl_OnActivated">OnActivated()</a>. Keyboard activation remains parameterless. Override this method when the release position determines the committed value.</p>
+  <div class="markdown level1 remarks"><p>The default calls <a class="xref" href="Gubb.Controls.CustomControl.html#Gubb_Controls_CustomControl_OnActivated">OnActivated()</a>. Override this method to use the release position instead.
+Gubb then calls <a class="xref" href="Gubb.Ui.UiElement.html#Gubb_Ui_UiElement_OnClick_System_EventArgs_">OnClick(EventArgs)</a>. Keyboard activation goes straight to <a class="xref" href="Gubb.Controls.CustomControl.html#Gubb_Controls_CustomControl_OnActivated">OnActivated()</a>.</p>
 </div>
   <a id="Gubb_Controls_CustomControl_OnPointerDragCancelled_" data-uid="Gubb.Controls.CustomControl.OnPointerDragCancelled*"></a>
   <h4 id="Gubb_Controls_CustomControl_OnPointerDragCancelled" data-uid="Gubb.Controls.CustomControl.OnPointerDragCancelled">OnPointerDragCancelled()</h4>
@@ -734,7 +754,8 @@
     </tbody>
   </table>
   <h5 id="Gubb_Controls_CustomControl_Activated_remarks">Remarks</h5>
-  <div class="markdown level1 remarks"><p>Pointer activation completes on release over the control; keyboard activation uses Enter when this control owns focus.</p>
+  <div class="markdown level1 remarks"><p>Release the pointer over the control or press Enter while it has focus.
+By default, <a class="xref" href="Gubb.Controls.CustomControl.html#Gubb_Controls_CustomControl_Activated">Activated</a> runs before <a class="xref" href="Gubb.Ui.UiElement.html#Gubb_Ui_UiElement_Click">Click</a>. Handle the action in one place to avoid running it twice.</p>
 </div>
   <h3 id="implements">Implements</h3>
   <div>
@@ -748,7 +769,7 @@
 </article></div>
           </div>
         </div>
-        <footer>Gubb 0.8.2 · APIs and compiled form formats may change.</footer>
+        <footer>Gubb 0.8.3 · APIs and compiled form formats may change.</footer>
       </main>
     </div>
     <script src="styles/docfx.vendor.min.js"></script>

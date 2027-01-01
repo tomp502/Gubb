@@ -17,7 +17,7 @@
   </head>
   <body class="api-reference" data-spy="scroll" data-target="#affix" data-offset="120">
     <a class="skip-link" href="#content">Skip to content</a>
-    <header class="site-header"><a class="brand" href="../index.html">Gubb 0.8.2</a></header>
+    <header class="site-header"><a class="brand" href="../index.html">Gubb 0.8.3</a></header>
     <div class="docs-layout">
       <div class="api-sidebar">
         <div class="api-search">
@@ -160,7 +160,7 @@
 
 
   <h1 id="Gubb_Controls_DataGridColumn" data-uid="Gubb.Controls.DataGridColumn" class="text-break">Class DataGridColumn</h1>
-  <div class="markdown level0 summary"><p>Defines a column header and its initial width for a <a class="xref" href="Gubb.Controls.DataGrid.html">DataGrid</a>.</p>
+  <div class="markdown level0 summary"><p>Defines a DataGrid column, its fixed width and its editor kind.</p>
 </div>
   <div class="markdown level0 conceptual"></div>
   <div class="inheritance">
@@ -200,13 +200,15 @@
     <pre><code class="lang-csharp hljs">public sealed record DataGridColumn : IEquatable&lt;DataGridColumn&gt;</code></pre>
   </div>
   <h5 id="Gubb_Controls_DataGridColumn_remarks"><strong>Remarks</strong></h5>
-  <div class="markdown level0 remarks"><p>The grid validates the header and width, then copies the definitions; widths cannot be changed through this record.</p>
+  <div class="markdown level0 remarks"><p>The ordinary constructor creates a text column. Use <a class="xref" href="Gubb.Controls.DataGridColumn.html#Gubb_Controls_DataGridColumn_CheckBox_System_String_System_Double_">CheckBox(string, double)</a> or
+<a class="xref" href="Gubb.Controls.DataGridColumn.html#Gubb_Controls_DataGridColumn_FixedChoice_System_String_System_Double_System_Collections_Generic_IEnumerable_System_String__">FixedChoice(string, double, IEnumerable&lt;string&gt;)</a> for the other built-in editor kinds. The grid copies
+these definitions; widths cannot be changed through this record.</p>
 </div>
   <h3 id="constructors">Constructors
 </h3>
   <a id="Gubb_Controls_DataGridColumn__ctor_" data-uid="Gubb.Controls.DataGridColumn.#ctor*"></a>
   <h4 id="Gubb_Controls_DataGridColumn__ctor_System_String_System_Double_" data-uid="Gubb.Controls.DataGridColumn.#ctor(System.String,System.Double)">DataGridColumn(string, double)</h4>
-  <div class="markdown level1 summary"><p>Defines a column header and its initial width for a <a class="xref" href="Gubb.Controls.DataGrid.html">DataGrid</a>.</p>
+  <div class="markdown level1 summary"><p>Defines a DataGrid column, its fixed width and its editor kind.</p>
 </div>
   <div class="markdown level1 conceptual"></div>
   <h5 class="declaration">Declaration</h5>
@@ -238,7 +240,9 @@
     </tbody>
   </table>
   <h5 id="Gubb_Controls_DataGridColumn__ctor_System_String_System_Double__remarks">Remarks</h5>
-  <div class="markdown level1 remarks"><p>The grid validates the header and width, then copies the definitions; widths cannot be changed through this record.</p>
+  <div class="markdown level1 remarks"><p>The ordinary constructor creates a text column. Use <a class="xref" href="Gubb.Controls.DataGridColumn.html#Gubb_Controls_DataGridColumn_CheckBox_System_String_System_Double_">CheckBox(string, double)</a> or
+<a class="xref" href="Gubb.Controls.DataGridColumn.html#Gubb_Controls_DataGridColumn_FixedChoice_System_String_System_Double_System_Collections_Generic_IEnumerable_System_String__">FixedChoice(string, double, IEnumerable&lt;string&gt;)</a> for the other built-in editor kinds. The grid copies
+these definitions; widths cannot be changed through this record.</p>
 </div>
   <h3 id="properties">Properties
 </h3>
@@ -260,6 +264,134 @@
   <div class="codewrapper">
     <pre><code class="lang-csharp hljs">public double Width { get; init; }</code></pre>
   </div>
+  <h3 id="methods">Methods
+</h3>
+  <a id="Gubb_Controls_DataGridColumn_CheckBox_" data-uid="Gubb.Controls.DataGridColumn.CheckBox*"></a>
+  <h4 id="Gubb_Controls_DataGridColumn_CheckBox_System_String_System_Double_" data-uid="Gubb.Controls.DataGridColumn.CheckBox(System.String,System.Double)">CheckBox(string, double)</h4>
+  <div class="markdown level1 summary"><p>Creates a column edited with a two-state checkbox.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public static DataGridColumn CheckBox(string header, double width)</code></pre>
+  </div>
+  <h5 class="parameters">Parameters</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Name</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.string">string</a></td>
+        <td><span class="parametername">header</span></td>
+        <td><p>The single-line column header.</p>
+</td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.double">double</a></td>
+        <td><span class="parametername">width</span></td>
+        <td><p>The positive finite width in logical pixels.</p>
+</td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 class="returns">Returns</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="Gubb.Controls.DataGridColumn.html">DataGridColumn</a></td>
+        <td></td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 id="Gubb_Controls_DataGridColumn_CheckBox_System_String_System_Double__remarks">Remarks</h5>
+  <div class="markdown level1 remarks"><p>Cell values are the exact strings <code>&quot;true&quot;</code> and <code>&quot;false&quot;</code>.</p>
+</div>
+  <a id="Gubb_Controls_DataGridColumn_FixedChoice_" data-uid="Gubb.Controls.DataGridColumn.FixedChoice*"></a>
+  <h4 id="Gubb_Controls_DataGridColumn_FixedChoice_System_String_System_Double_System_Collections_Generic_IEnumerable_System_String__" data-uid="Gubb.Controls.DataGridColumn.FixedChoice(System.String,System.Double,System.Collections.Generic.IEnumerable{System.String})">FixedChoice(string, double, IEnumerable&lt;string&gt;)</h4>
+  <div class="markdown level1 summary"><p>Creates a column edited with a drop-down list of fixed string choices.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public static DataGridColumn FixedChoice(string header, double width, IEnumerable&lt;string&gt; choices)</code></pre>
+  </div>
+  <h5 class="parameters">Parameters</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Name</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.string">string</a></td>
+        <td><span class="parametername">header</span></td>
+        <td><p>The single-line column header.</p>
+</td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.double">double</a></td>
+        <td><span class="parametername">width</span></td>
+        <td><p>The positive finite width in logical pixels.</p>
+</td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.collections.generic.ienumerable-1">IEnumerable</a>&lt;<a class="xref" href="https://learn.microsoft.com/dotnet/api/system.string">string</a>&gt;</td>
+        <td><span class="parametername">choices</span></td>
+        <td><p>Non-empty, unique, single-line captions. Each cell value must match a caption exactly using ordinal comparison.</p>
+</td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 class="returns">Returns</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="Gubb.Controls.DataGridColumn.html">DataGridColumn</a></td>
+        <td></td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 class="exceptions">Exceptions</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Condition</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.argumentnullexception">ArgumentNullException</a></td>
+        <td><p><code class="paramref">choices</code> is <a href="https://learn.microsoft.com/dotnet/csharp/language-reference/keywords/null">null</a>.</p>
+</td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.argumentexception">ArgumentException</a></td>
+        <td><p>The list is empty or contains an empty, duplicate or invalid caption.</p>
+</td>
+      </tr>
+    </tbody>
+  </table>
   <h3 id="implements">Implements</h3>
   <div>
       <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.iequatable-1">IEquatable&lt;T&gt;</a>
@@ -268,7 +400,7 @@
 </article></div>
           </div>
         </div>
-        <footer>Gubb 0.8.2 · APIs and compiled form formats may change.</footer>
+        <footer>Gubb 0.8.3 · APIs and compiled form formats may change.</footer>
       </main>
     </div>
     <script src="styles/docfx.vendor.min.js"></script>

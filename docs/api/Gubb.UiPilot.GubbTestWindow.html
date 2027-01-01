@@ -17,7 +17,7 @@
   </head>
   <body class="api-reference" data-spy="scroll" data-target="#affix" data-offset="120">
     <a class="skip-link" href="#content">Skip to content</a>
-    <header class="site-header"><a class="brand" href="../index.html">Gubb 0.8.2</a></header>
+    <header class="site-header"><a class="brand" href="../index.html">Gubb 0.8.3</a></header>
     <div class="docs-layout">
       <div class="api-sidebar">
         <div class="api-search">
@@ -327,8 +327,8 @@
     </tbody>
   </table>
   <h5 id="Gubb_UiPilot_GubbTestWindow_CloseAsync_System_Threading_CancellationToken__remarks">Remarks</h5>
-  <div class="markdown level1 remarks"><p>Win32 posts a close request to the verified Gubb-drawn window. On Wayland the authenticated window must
-currently own keyboard focus and the Linux driver sends Alt+F4. The compositor must handle that shortcut as a close request. The application
+  <div class="markdown level1 remarks"><p>Win32 posts a close request to the verified Gubb-drawn window. On Linux the authenticated X11 window or Wayland surface must
+currently own keyboard focus and the driver sends Alt+F4. The window manager or compositor must handle that shortcut as a close request. The application
 receives its ordinary close request. The run still waits for the child to exit within
 <a class="xref" href="Gubb.UiPilot.GubbTestOptions.html#Gubb_UiPilot_GubbTestOptions_CloseTimeout">CloseTimeout</a>.</p>
 </div>
@@ -720,7 +720,8 @@ launches. Use <a class="xref" href="Gubb.UiPilot.GubbTestWindow.html#Gubb_UiPilo
     </tbody>
   </table>
   <h5 id="Gubb_UiPilot_GubbTestWindow_ReadGeometryAsync_System_Threading_CancellationToken__remarks">Remarks</h5>
-  <div class="markdown level1 remarks"><p>Not-ready host observations are retried within the action deadline. If it expires, the timeout includes the last host status and Detail in its message and run receipt. Win32 geometry is checked against the current HWND and process; Wayland geometry is checked against the authenticated surface and application window.</p>
+  <div class="markdown level1 remarks"><p>The driver checks the Win32 window and process, the X11 window or the Wayland surface against the application window.
+It retries until the action deadline. On timeout, check the last host status and Detail in the exception or receipt.</p>
 </div>
   <h5 class="exceptions">Exceptions</h5>
   <table class="table table-bordered table-condensed">
@@ -834,7 +835,7 @@ launches. Use <a class="xref" href="Gubb.UiPilot.GubbTestWindow.html#Gubb_UiPilo
   </table>
   <a id="Gubb_UiPilot_GubbTestWindow_ResizeRightEdgeAsync_" data-uid="Gubb.UiPilot.GubbTestWindow.ResizeRightEdgeAsync*"></a>
   <h4 id="Gubb_UiPilot_GubbTestWindow_ResizeRightEdgeAsync_System_Double_System_Threading_CancellationToken_" data-uid="Gubb.UiPilot.GubbTestWindow.ResizeRightEdgeAsync(System.Double,System.Threading.CancellationToken)">ResizeRightEdgeAsync(double, CancellationToken)</h4>
-  <div class="markdown level1 summary"><p>Drags the right edge of the Gubb-drawn main window on Windows or Wayland.</p>
+  <div class="markdown level1 summary"><p>Drags the right edge of the Gubb-drawn main window on Windows, X11 or Wayland.</p>
 </div>
   <div class="markdown level1 conceptual"></div>
   <h5 class="declaration">Declaration</h5>
@@ -882,7 +883,8 @@ launches. Use <a class="xref" href="Gubb.UiPilot.GubbTestWindow.html#Gubb_UiPilo
     </tbody>
   </table>
   <h5 id="Gubb_UiPilot_GubbTestWindow_ResizeRightEdgeAsync_System_Double_System_Threading_CancellationToken__remarks">Remarks</h5>
-  <div class="markdown level1 remarks"><p>Both drivers verify the window and its right edge before dragging in steps of up to 160 logical pixels.
+  <div class="markdown level1 remarks"><p>The drivers verify the window and its right edge before dragging. On X11 use a single drag of
+up to 160 pixels at scale 1. The window manager can constrain the resulting width to the window minimum.
 Use a restored window. On Wayland the main surface must have keyboard focus, the pointer must enter the surface
 and the compositor must handle and release the resize gesture.</p>
 </div>
@@ -1150,7 +1152,7 @@ exact-caption Label, or the observed Label.Target relationship does not identify
       <tr>
         <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.int32">int</a></td>
         <td><span class="parametername">detents</span></td>
-        <td><p>Signed vertical wheel detents.</p>
+        <td><p>Signed vertical wheel steps. Windows and Wayland accept 1 to 8 in either direction. X11 accepts only −1 or 1.</p>
 </td>
       </tr>
       <tr>
@@ -1177,13 +1179,13 @@ exact-caption Label, or the observed Label.Target relationship does not identify
     </tbody>
   </table>
   <h5 id="Gubb_UiPilot_GubbTestWindow_WheelMenuAsync_Gubb_UiPilot_GubbTestMenuSnapshot_Gubb_UiPilot_GubbTestMenuRow_System_Int32_System_Threading_CancellationToken__remarks">Remarks</h5>
-  <div class="markdown level1 remarks"><p>This action is currently implemented by the Win32 driver. It does not select or activate the anchor row.</p>
+  <div class="markdown level1 remarks"><p>Scrolling the menu does not select or activate the anchor row.</p>
 </div>
 
 </article></div>
           </div>
         </div>
-        <footer>Gubb 0.8.2 · APIs and compiled form formats may change.</footer>
+        <footer>Gubb 0.8.3 · APIs and compiled form formats may change.</footer>
       </main>
     </div>
     <script src="styles/docfx.vendor.min.js"></script>

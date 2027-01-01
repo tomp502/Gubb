@@ -17,7 +17,7 @@
   </head>
   <body class="api-reference" data-spy="scroll" data-target="#affix" data-offset="120">
     <a class="skip-link" href="#content">Skip to content</a>
-    <header class="site-header"><a class="brand" href="../index.html">Gubb 0.8.2</a></header>
+    <header class="site-header"><a class="brand" href="../index.html">Gubb 0.8.3</a></header>
     <div class="docs-layout">
       <div class="api-sidebar">
         <div class="api-search">
@@ -197,7 +197,12 @@
     <pre><code class="lang-csharp hljs">public sealed class SvgImage : IconImage</code></pre>
   </div>
   <h5 id="Gubb_Assets_SvgImage_remarks"><strong>Remarks</strong></h5>
-  <div class="markdown level0 remarks"><p>Only SVG paths and solid, <code>currentColor</code> or <code>none</code> paint are supported. The source is retained; resolved RGBA images are rasterised on demand, up to 512 pixels per side.</p>
+  <div class="markdown level0 remarks"><p>Only SVG paths and solid, <code>currentColor</code> or <code>none</code> paint are supported.
+Loading validates the paths. Drawing rasterises them at the requested physical size,
+scaled down proportionally to at most 512 pixels per side. Complex paths or overlapping
+fills can exceed the raster work limits at a larger size and cause an
+<a class="xref" href="https://learn.microsoft.com/dotnet/api/system.io.invaliddataexception">InvalidDataException</a> during painting.
+The image caches the last successful raster for its size, foreground colour and tint setting.</p>
 </div>
   <h3 id="methods">Methods
 </h3>
@@ -244,6 +249,9 @@
       </tr>
     </tbody>
   </table>
+  <h5 id="Gubb_Assets_SvgImage_LoadSvg_System_IO_Stream__remarks">Remarks</h5>
+  <div class="markdown level1 remarks"><p>Raster work limits apply when the image is drawn. See <a class="xref" href="Gubb.Assets.SvgImage.html">SvgImage</a>.</p>
+</div>
   <h5 class="exceptions">Exceptions</h5>
   <table class="table table-bordered table-condensed">
     <thead>
@@ -313,6 +321,9 @@
       </tr>
     </tbody>
   </table>
+  <h5 id="Gubb_Assets_SvgImage_LoadSvg_System_ReadOnlySpan_System_Byte___remarks">Remarks</h5>
+  <div class="markdown level1 remarks"><p>Raster work limits apply when the image is drawn. See <a class="xref" href="Gubb.Assets.SvgImage.html">SvgImage</a>.</p>
+</div>
   <h5 class="exceptions">Exceptions</h5>
   <table class="table table-bordered table-condensed">
     <thead>
@@ -333,7 +344,7 @@
 </article></div>
           </div>
         </div>
-        <footer>Gubb 0.8.2 · APIs and compiled form formats may change.</footer>
+        <footer>Gubb 0.8.3 · APIs and compiled form formats may change.</footer>
       </main>
     </div>
     <script src="styles/docfx.vendor.min.js"></script>

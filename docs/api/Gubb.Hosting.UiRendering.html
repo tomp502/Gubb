@@ -17,7 +17,7 @@
   </head>
   <body class="api-reference" data-spy="scroll" data-target="#affix" data-offset="120">
     <a class="skip-link" href="#content">Skip to content</a>
-    <header class="site-header"><a class="brand" href="../index.html">Gubb 0.8.2</a></header>
+    <header class="site-header"><a class="brand" href="../index.html">Gubb 0.8.3</a></header>
     <div class="docs-layout">
       <div class="api-sidebar">
         <div class="api-search">
@@ -160,7 +160,7 @@
 
 
   <h1 id="Gubb_Hosting_UiRendering" data-uid="Gubb.Hosting.UiRendering" class="text-break">Class UiRendering</h1>
-  <div class="markdown level0 summary"><p>Creates renderer-backed previews for unattached UI trees.</p>
+  <div class="markdown level0 summary"><p>Supplies a renderer for UI previews and live windows.</p>
 </div>
   <div class="markdown level0 conceptual"></div>
   <div class="inheritance">
@@ -196,7 +196,8 @@
     <pre><code class="lang-csharp hljs">public sealed class UiRendering</code></pre>
   </div>
   <h5 id="Gubb_Hosting_UiRendering_remarks"><strong>Remarks</strong></h5>
-  <div class="markdown level0 remarks"><p>Windows are opened through the application-created <a class="xref" href="Gubb.Hosting.UiContext.html">UiContext</a>; previews do not create native windows.</p>
+  <div class="markdown level0 remarks"><p>Use <a class="xref" href="Gubb.Hosting.UiRendering.html#Gubb_Hosting_UiRendering_CreatePreview_Gubb_Ui_UiRoot_Gubb_Controls_LogicalBounds_">CreatePreview(UiRoot, LogicalBounds)</a> to render inside another control without opening a native window.
+For a live window, pass the renderer to the matching desktop host when creating the <a class="xref" href="Gubb.Hosting.UiContext.html">UiContext</a>.</p>
 </div>
   <h3 id="methods">Methods
 </h3>
@@ -253,7 +254,7 @@
 </article></div>
           </div>
         </div>
-        <footer>Gubb 0.8.2 · APIs and compiled form formats may change.</footer>
+        <footer>Gubb 0.8.3 · APIs and compiled form formats may change.</footer>
       </main>
     </div>
     <script src="styles/docfx.vendor.min.js"></script>

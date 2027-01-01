@@ -17,7 +17,7 @@
   </head>
   <body class="api-reference" data-spy="scroll" data-target="#affix" data-offset="120">
     <a class="skip-link" href="#content">Skip to content</a>
-    <header class="site-header"><a class="brand" href="../index.html">Gubb 0.8.2</a></header>
+    <header class="site-header"><a class="brand" href="../index.html">Gubb 0.8.3</a></header>
     <div class="docs-layout">
       <div class="api-sidebar">
         <div class="api-search">
@@ -160,7 +160,7 @@
 
 
   <h1 id="Gubb_Controls_DataGrid" data-uid="Gubb.Controls.DataGrid" class="text-break">Class DataGrid</h1>
-  <div class="markdown level0 summary"><p>Displays fixed-width columns of single-line text with one selected cell and at most one edit draft.</p>
+  <div class="markdown level0 summary"><p>Displays fixed-width columns with one selected cell and at most one edit draft.</p>
 </div>
   <div class="markdown level0 conceptual"></div>
   <div class="inheritance">
@@ -177,6 +177,9 @@
   <div class="inheritedMembers">
     <h5>Inherited Members</h5>
     <div>
+      <a class="xref" href="Gubb.Ui.UiElement.html#Gubb_Ui_UiElement_SetComponentStyleSheets_System_Collections_Generic_IReadOnlyList_Gubb_Styling_StyleSheet__">UiElement.SetComponentStyleSheets(IReadOnlyList&lt;StyleSheet&gt;)</a>
+    </div>
+    <div>
       <a class="xref" href="Gubb.Ui.UiElement.html#Gubb_Ui_UiElement_ObserveResolvedPointerPosition_Gubb_Controls_CustomControlPointerPosition_">UiElement.ObserveResolvedPointerPosition(CustomControlPointerPosition)</a>
     </div>
     <div>
@@ -184,6 +187,21 @@
     </div>
     <div>
       <a class="xref" href="Gubb.Ui.UiElement.html#Gubb_Ui_UiElement_Tag">UiElement.Tag</a>
+    </div>
+    <div>
+      <a class="xref" href="Gubb.Ui.UiElement.html#Gubb_Ui_UiElement_KeyboardActivation">UiElement.KeyboardActivation</a>
+    </div>
+    <div>
+      <a class="xref" href="Gubb.Ui.UiElement.html#Gubb_Ui_UiElement_IsTabStop">UiElement.IsTabStop</a>
+    </div>
+    <div>
+      <a class="xref" href="Gubb.Ui.UiElement.html#Gubb_Ui_UiElement_IsClickable">UiElement.IsClickable</a>
+    </div>
+    <div>
+      <a class="xref" href="Gubb.Ui.UiElement.html#Gubb_Ui_UiElement_Click">UiElement.Click</a>
+    </div>
+    <div>
+      <a class="xref" href="Gubb.Ui.UiElement.html#Gubb_Ui_UiElement_OnClick_System_EventArgs_">UiElement.OnClick(EventArgs)</a>
     </div>
     <div>
       <a class="xref" href="Gubb.Ui.UiElement.html#Gubb_Ui_UiElement_Id">UiElement.Id</a>
@@ -343,7 +361,10 @@
     <pre><code class="lang-csharp hljs">public class DataGrid : UiElement, IDisposable</code></pre>
   </div>
   <h5 id="Gubb_Controls_DataGrid_remarks"><strong>Remarks</strong></h5>
-  <div class="markdown level0 remarks"><p>After attachment, use the grid's public members on its owning UI thread. Input columns and rows are copied; cell values are read through <a class="xref" href="Gubb.Controls.DataGrid.html#Gubb_Controls_DataGrid_GetCellText_System_Int32_System_Int32_">GetCellText(int, int)</a>. Realised row controls are managed by the grid rather than exposed as model objects.</p>
+  <div class="markdown level0 remarks"><p>After attachment, use the grid's public members on its owning UI thread. Input columns and rows are copied;
+cell values are read through <a class="xref" href="Gubb.Controls.DataGrid.html#Gubb_Controls_DataGrid_GetCellText_System_Int32_System_Int32_">GetCellText(int, int)</a>. Realised row controls are managed by the grid rather
+than exposed as model objects. Text columns accept single-line strings, checkbox columns accept exactly
+<code>true</code> or <code>false</code>, and fixed-choice columns accept one exact ordinal caption from their copied choice list.</p>
 </div>
   <h3 id="constructors">Constructors
 </h3>
@@ -536,7 +557,7 @@
       </tr>
       <tr>
         <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.argumentexception">ArgumentException</a></td>
-        <td><p>The row has the wrong number of cells or contains invalid text.</p>
+        <td><p>The row has the wrong number of cells or contains a value not accepted by its column.</p>
 </td>
       </tr>
       <tr>
@@ -600,12 +621,12 @@
       </tr>
       <tr>
         <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.argumentexception">ArgumentException</a></td>
-        <td><p>The key is empty or already exists, or the row values are invalid.</p>
+        <td><p>The key is empty or already exists, or a row value is not accepted by its column.</p>
 </td>
       </tr>
       <tr>
         <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.invalidoperationexception">InvalidOperationException</a></td>
-        <td><p>A row items binding owns the grid's rows, or the grid is non-empty and unkeyed. Apply a keyed snapshot before adding keyed rows.</p>
+        <td><p>A row items binding owns the grid's rows, or the grid is non-empty and unkeyed; apply a keyed snapshot before adding keyed rows.</p>
 </td>
       </tr>
     </tbody>
@@ -837,6 +858,54 @@
   <h5 id="Gubb_Controls_DataGrid_OnSelectionChanged_Gubb_Controls_DataGridSelectionChangedEventArgs__remarks">Remarks</h5>
   <div class="markdown level1 remarks"><p>Override to add behaviour; call <code>base.OnSelectionChanged(args)</code> to deliver the public event.</p>
 </div>
+  <a id="Gubb_Controls_DataGrid_OwnsPointerWheelPart_" data-uid="Gubb.Controls.DataGrid.OwnsPointerWheelPart*"></a>
+  <h4 id="Gubb_Controls_DataGrid_OwnsPointerWheelPart_Gubb_Ui_UiElement_" data-uid="Gubb.Controls.DataGrid.OwnsPointerWheelPart(Gubb.Ui.UiElement)">OwnsPointerWheelPart(UiElement)</h4>
+  <div class="markdown level1 summary"><p>Reports whether the exact hit is a current private part whose wheel input this element owns.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">protected override bool OwnsPointerWheelPart(UiElement hit)</code></pre>
+  </div>
+  <h5 class="parameters">Parameters</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Name</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="Gubb.Ui.UiElement.html">UiElement</a></td>
+        <td><span class="parametername">hit</span></td>
+        <td><p>The original frontmost hit element.</p>
+</td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 class="returns">Returns</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.boolean">bool</a></td>
+        <td><p><a href="https://learn.microsoft.com/dotnet/csharp/language-reference/builtin-types/bool">true</a> when this element owns wheel input for <code class="paramref">hit</code>.</p>
+</td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 class="overrides">Overrides</h5>
+  <div><a class="xref" href="Gubb.Ui.UiElement.html#Gubb_Ui_UiElement_OwnsPointerWheelPart_Gubb_Ui_UiElement_">UiElement.OwnsPointerWheelPart(UiElement)</a></div>
+  <h5 id="Gubb_Controls_DataGrid_OwnsPointerWheelPart_Gubb_Ui_UiElement__remarks">Remarks</h5>
+  <div class="markdown level1 remarks"><p>This synchronous query must only inspect current membership. Handle input in <a class="xref" href="Gubb.Ui.UiElement.html#Gubb_Ui_UiElement_OnPointerWheel_Gubb_Ui_UiPointerWheelEventArgs_">OnPointerWheel(UiPointerWheelEventArgs)</a>.</p>
+</div>
   <a id="Gubb_Controls_DataGrid_RemoveRow_" data-uid="Gubb.Controls.DataGrid.RemoveRow*"></a>
   <h4 id="Gubb_Controls_DataGrid_RemoveRow_System_Int32_" data-uid="Gubb.Controls.DataGrid.RemoveRow(System.Int32)">RemoveRow(int)</h4>
   <div class="markdown level1 summary"><p>Removes a row by its current zero-based index.</p>
@@ -1055,7 +1124,7 @@
       </tr>
       <tr>
         <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.argumentexception">ArgumentException</a></td>
-        <td><p><code class="paramref">text</code> is not valid single-line text.</p>
+        <td><p><code class="paramref">text</code> is not valid single-line text or is not accepted by the column's editor kind.</p>
 </td>
       </tr>
       <tr>
@@ -1116,7 +1185,7 @@
       </tr>
       <tr>
         <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.argumentexception">ArgumentException</a></td>
-        <td><p>A row is null, has the wrong number of cells, or contains invalid single-line text.</p>
+        <td><p>A row is null, has the wrong number of cells, or contains a value not accepted by its column.</p>
 </td>
       </tr>
       <tr>
@@ -1181,6 +1250,82 @@
 <p>For a bound column the grid parses the draft and checks that the original item is still present and its underlying value is unchanged before writing. It then displays the formatted value read back from the model.</p>
 <p>A <a class="xref" href="Gubb.Controls.DataGrid.html#Gubb_Controls_DataGrid_CellChanged">CellChanged</a> handler can remove the row or start a new edit after the write. In that case the method returns <a href="https://learn.microsoft.com/dotnet/csharp/language-reference/builtin-types/bool">false</a> without rolling back the write.</p>
 </div>
+  <a id="Gubb_Controls_DataGrid_TryRevealCell_" data-uid="Gubb.Controls.DataGrid.TryRevealCell*"></a>
+  <h4 id="Gubb_Controls_DataGrid_TryRevealCell_System_String_System_Int32_" data-uid="Gubb.Controls.DataGrid.TryRevealCell(System.String,System.Int32)">TryRevealCell(string, int)</h4>
+  <div class="markdown level1 summary"><p>Requests that a keyed cell be brought into this grid's viewports without changing selection or focus.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public bool TryRevealCell(string rowKey, int column)</code></pre>
+  </div>
+  <h5 class="parameters">Parameters</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Name</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.string">string</a></td>
+        <td><span class="parametername">rowKey</span></td>
+        <td><p>The non-empty key of the row to reveal, compared using ordinal equality.</p>
+</td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.int32">int</a></td>
+        <td><span class="parametername">column</span></td>
+        <td><p>The zero-based column index.</p>
+</td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 class="returns">Returns</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.boolean">bool</a></td>
+        <td><p><a href="https://learn.microsoft.com/dotnet/csharp/language-reference/builtin-types/bool">true</a> if the grid accepted the request for a subsequent layout.
+Returns <a href="https://learn.microsoft.com/dotnet/csharp/language-reference/builtin-types/bool">false</a> if the grid has no keyed rows or the key is absent.</p>
+</td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 class="exceptions">Exceptions</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Condition</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.argumentnullexception">ArgumentNullException</a></td>
+        <td><p><code class="paramref">rowKey</code> is <a href="https://learn.microsoft.com/dotnet/csharp/language-reference/keywords/null">null</a>.</p>
+</td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.argumentexception">ArgumentException</a></td>
+        <td><p><code class="paramref">rowKey</code> is empty.</p>
+</td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.argumentoutofrangeexception">ArgumentOutOfRangeException</a></td>
+        <td><p><code class="paramref">column</code> is not a column index in this grid.</p>
+</td>
+      </tr>
+    </tbody>
+  </table>
   <a id="Gubb_Controls_DataGrid_TrySelectCell_" data-uid="Gubb.Controls.DataGrid.TrySelectCell*"></a>
   <h4 id="Gubb_Controls_DataGrid_TrySelectCell_System_String_System_Int32_" data-uid="Gubb.Controls.DataGrid.TrySelectCell(System.String,System.Int32)">TrySelectCell(string, int)</h4>
   <div class="markdown level1 summary"><p>Selects a keyed cell without moving focus or scrolling the grid.</p>
@@ -1320,7 +1465,7 @@
       </tr>
       <tr>
         <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.argumentexception">ArgumentException</a></td>
-        <td><p>The snapshot contains null rows, duplicate keys, the wrong cell count, or invalid cell text.</p>
+        <td><p>The snapshot contains null rows, duplicate keys, the wrong cell count, or a value not accepted by its column.</p>
 </td>
       </tr>
       <tr>
@@ -1418,7 +1563,7 @@
 </article></div>
           </div>
         </div>
-        <footer>Gubb 0.8.2 · APIs and compiled form formats may change.</footer>
+        <footer>Gubb 0.8.3 · APIs and compiled form formats may change.</footer>
       </main>
     </div>
     <script src="styles/docfx.vendor.min.js"></script>

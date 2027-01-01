@@ -14,7 +14,7 @@ Gubb compiles your markup and stylesheets into compact `.gubb` resources at buil
 
 **No browser, WebView, JavaScript or Qt runtime required.**
 
-[Getting started](https://tomp502.github.io/Gubb/first-application.html) · [Documentation](https://tomp502.github.io/Gubb/) · [Samples](https://tomp502.github.io/Gubb/samples.html) · [API reference](https://tomp502.github.io/Gubb/api/) · [Download Gubb 0.8.2 SDK (ZIP)](https://github.com/tomp502/Gubb/releases/download/v0.8.2/Gubb-SDK-0.8.2.zip)
+[Getting started](https://tomp502.github.io/Gubb/first-application.html) · [Documentation](https://tomp502.github.io/Gubb/) · [Samples](https://tomp502.github.io/Gubb/samples.html) · [API reference](https://tomp502.github.io/Gubb/api/) · [Download Gubb 0.8.3 SDK (ZIP)](https://github.com/tomp502/Gubb/releases/download/v0.8.3/Gubb-SDK-0.8.3.zip)
 
 ## One form, four ways to build it
 
@@ -43,7 +43,7 @@ Gubb supports a subset of each markup language. Qt Designer support is currently
 
 Download the SDK to create a project without cloning the Gubb repository. It includes a project template and local NuGet packages.
 
-**[Download Gubb 0.8.2 SDK (ZIP)](https://github.com/tomp502/Gubb/releases/download/v0.8.2/Gubb-SDK-0.8.2.zip)** · [Build your first application](https://tomp502.github.io/Gubb/first-application.html)
+**[Download Gubb 0.8.3 SDK (ZIP)](https://github.com/tomp502/Gubb/releases/download/v0.8.3/Gubb-SDK-0.8.3.zip)** · [Build your first application](https://tomp502.github.io/Gubb/first-application.html)
 
 The repository also contains the framework source, samples, development tools and tests.
 
@@ -51,7 +51,7 @@ The repository also contains the framework source, samples, development tools an
 
 A small utility might need nothing more than a form and a few event handlers.
 
-The [binding guide](https://tomp502.github.io/Gubb/binding.html) follows two address editors and a list of editable orders. The [form guide](https://tomp502.github.io/Gubb/form-authoring.html#editor) explains how to find HTML names in your selected SDK. Build these examples with the SDK that matches the source. The 0.8.2 download predates the named control tags and binding syntax in this checkout.
+The [binding guide](https://tomp502.github.io/Gubb/binding.html) follows two address editors and a list of editable orders. The [form guide](https://tomp502.github.io/Gubb/form-authoring.html#editor) explains how to find HTML names in your selected SDK. Build these examples with the SDK that matches the source.
 
 You can mix these approaches within the same application.
 

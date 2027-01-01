@@ -17,7 +17,7 @@
   </head>
   <body class="api-reference" data-spy="scroll" data-target="#affix" data-offset="120">
     <a class="skip-link" href="#content">Skip to content</a>
-    <header class="site-header"><a class="brand" href="../index.html">Gubb 0.8.2</a></header>
+    <header class="site-header"><a class="brand" href="../index.html">Gubb 0.8.3</a></header>
     <div class="docs-layout">
       <div class="api-sidebar">
         <div class="api-search">
@@ -200,6 +200,86 @@
 </div>
   <h3 id="methods">Methods
 </h3>
+  <a id="Gubb_Controls_CustomDrawingBuilder_DrawDashedPolyline_" data-uid="Gubb.Controls.CustomDrawingBuilder.DrawDashedPolyline*"></a>
+  <h4 id="Gubb_Controls_CustomDrawingBuilder_DrawDashedPolyline_Gubb_Controls_Polyline_System_Double_Gubb_Styling_RgbaColor_System_Double_System_Double_" data-uid="Gubb.Controls.CustomDrawingBuilder.DrawDashedPolyline(Gubb.Controls.Polyline,System.Double,Gubb.Styling.RgbaColor,System.Double,System.Double)">DrawDashedPolyline(Polyline, double, RgbaColor, double, double)</h4>
+  <div class="markdown level1 summary"><p>Records a connected stroke with a repeated dash and gap measured along its points.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public void DrawDashedPolyline(Polyline line, double width, RgbaColor colour, double dashLength, double gapLength)</code></pre>
+  </div>
+  <h5 class="parameters">Parameters</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Name</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="Gubb.Controls.Polyline.html">Polyline</a></td>
+        <td><span class="parametername">line</span></td>
+        <td><p>The immutable points to draw in logical units relative to the control's content origin.</p>
+</td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.double">double</a></td>
+        <td><span class="parametername">width</span></td>
+        <td><p>The positive stroke width in logical units.</p>
+</td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="Gubb.Styling.RgbaColor.html">RgbaColor</a></td>
+        <td><span class="parametername">colour</span></td>
+        <td><p>The stroke colour, including alpha.</p>
+</td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.double">double</a></td>
+        <td><span class="parametername">dashLength</span></td>
+        <td><p>The positive length of each painted section in logical units.</p>
+</td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.double">double</a></td>
+        <td><span class="parametername">gapLength</span></td>
+        <td><p>The positive length of each unpainted section in logical units.</p>
+</td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 id="Gubb_Controls_CustomDrawingBuilder_DrawDashedPolyline_Gubb_Controls_Polyline_System_Double_Gubb_Styling_RgbaColor_System_Double_System_Double__remarks">Remarks</h5>
+  <div class="markdown level1 remarks"><p>The pattern follows the connected line through bends. A separate call starts a new pattern.</p>
+</div>
+  <h5 class="exceptions">Exceptions</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Condition</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.argumentnullexception">ArgumentNullException</a></td>
+        <td><p><code class="paramref">line</code> is <a href="https://learn.microsoft.com/dotnet/csharp/language-reference/keywords/null">null</a>.</p>
+</td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.argumentoutofrangeexception">ArgumentOutOfRangeException</a></td>
+        <td><p>A width, dash length or gap length is not finite and positive.</p>
+</td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.invalidoperationexception">InvalidOperationException</a></td>
+        <td><p>The drawing capture has ended or is used from another thread.</p>
+</td>
+      </tr>
+    </tbody>
+  </table>
   <a id="Gubb_Controls_CustomDrawingBuilder_DrawImage_" data-uid="Gubb.Controls.CustomDrawingBuilder.DrawImage*"></a>
   <h4 id="Gubb_Controls_CustomDrawingBuilder_DrawImage_Gubb_Assets_IconImage_Gubb_Controls_LogicalBounds_System_Boolean_" data-uid="Gubb.Controls.CustomDrawingBuilder.DrawImage(Gubb.Assets.IconImage,Gubb.Controls.LogicalBounds,System.Boolean)">DrawImage(IconImage, LogicalBounds, bool)</h4>
   <div class="markdown level1 summary"><p>Records an image fitted inside a content-local rectangle.</p>
@@ -240,7 +320,8 @@
     </tbody>
   </table>
   <h5 id="Gubb_Controls_CustomDrawingBuilder_DrawImage_Gubb_Assets_IconImage_Gubb_Controls_LogicalBounds_System_Boolean__remarks">Remarks</h5>
-  <div class="markdown level1 remarks"><p>The image keeps its proportions and is centred within the rectangle. PNG colour is preserved by default; SVG <code>currentColor</code> uses the captured text colour. The image is captured into the drawing when this method is called, so later replay does not call application code.</p>
+  <div class="markdown level1 remarks"><p>The image keeps its proportions and is centred within the rectangle. PNG colour is preserved by default; SVG <code>currentColor</code> uses the captured text colour. Replay uses the captured image without calling application code.
+Rasterising a <a class="xref" href="Gubb.Assets.SvgImage.html">SvgImage</a> can raise <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.io.invaliddataexception">InvalidDataException</a> during replay if the physical size requires too much work.</p>
 </div>
   <h5 class="exceptions">Exceptions</h5>
   <table class="table table-bordered table-condensed">
@@ -264,13 +345,13 @@
     </tbody>
   </table>
   <a id="Gubb_Controls_CustomDrawingBuilder_DrawImage_" data-uid="Gubb.Controls.CustomDrawingBuilder.DrawImage*"></a>
-  <h4 id="Gubb_Controls_CustomDrawingBuilder_DrawImage_Gubb_Assets_IconImage_Gubb_Controls_LogicalBounds_System_Boolean_Gubb_Styling_RgbColor_" data-uid="Gubb.Controls.CustomDrawingBuilder.DrawImage(Gubb.Assets.IconImage,Gubb.Controls.LogicalBounds,System.Boolean,Gubb.Styling.RgbColor)">DrawImage(IconImage, LogicalBounds, bool, RgbColor)</h4>
+  <h4 id="Gubb_Controls_CustomDrawingBuilder_DrawImage_Gubb_Assets_IconImage_Gubb_Controls_LogicalBounds_System_Boolean_Gubb_Styling_RgbaColor_" data-uid="Gubb.Controls.CustomDrawingBuilder.DrawImage(Gubb.Assets.IconImage,Gubb.Controls.LogicalBounds,System.Boolean,Gubb.Styling.RgbaColor)">DrawImage(IconImage, LogicalBounds, bool, RgbaColor)</h4>
   <div class="markdown level1 summary"><p>Records an image using an explicit foreground colour for this draw.</p>
 </div>
   <div class="markdown level1 conceptual"></div>
   <h5 class="declaration">Declaration</h5>
   <div class="codewrapper">
-    <pre><code class="lang-csharp hljs">public void DrawImage(IconImage image, LogicalBounds bounds, bool tintWithCurrentColor, RgbColor foreground)</code></pre>
+    <pre><code class="lang-csharp hljs">public void DrawImage(IconImage image, LogicalBounds bounds, bool tintWithCurrentColor, RgbaColor foreground)</code></pre>
   </div>
   <h5 class="parameters">Parameters</h5>
   <table class="table table-bordered table-condensed">
@@ -301,15 +382,16 @@
 </td>
       </tr>
       <tr>
-        <td><a class="xref" href="Gubb.Styling.RgbColor.html">RgbColor</a></td>
+        <td><a class="xref" href="Gubb.Styling.RgbaColor.html">RgbaColor</a></td>
         <td><span class="parametername">foreground</span></td>
         <td><p>The colour used for SVG <code>currentColor</code> and, when tinting is enabled, the replacement RGB colour. The other overload uses the captured control colour.</p>
 </td>
       </tr>
     </tbody>
   </table>
-  <h5 id="Gubb_Controls_CustomDrawingBuilder_DrawImage_Gubb_Assets_IconImage_Gubb_Controls_LogicalBounds_System_Boolean_Gubb_Styling_RgbColor__remarks">Remarks</h5>
-  <div class="markdown level1 remarks"><p>The image keeps its proportions and is centred within the rectangle. Without tinting, explicit SVG colours and PNG pixels retain their source colours. The captured command keeps this colour for later frame replay.</p>
+  <h5 id="Gubb_Controls_CustomDrawingBuilder_DrawImage_Gubb_Assets_IconImage_Gubb_Controls_LogicalBounds_System_Boolean_Gubb_Styling_RgbaColor__remarks">Remarks</h5>
+  <div class="markdown level1 remarks"><p>The image keeps its proportions and is centred within the rectangle. Without tinting, explicit SVG colours and PNG pixels retain their source colours. The captured command keeps this colour for later frame replay.
+Rasterising a <a class="xref" href="Gubb.Assets.SvgImage.html">SvgImage</a> can raise <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.io.invaliddataexception">InvalidDataException</a> during replay if the physical size requires too much work.</p>
 </div>
   <h5 class="exceptions">Exceptions</h5>
   <table class="table table-bordered table-condensed">
@@ -332,14 +414,214 @@
       </tr>
     </tbody>
   </table>
+  <a id="Gubb_Controls_CustomDrawingBuilder_DrawLine_" data-uid="Gubb.Controls.CustomDrawingBuilder.DrawLine*"></a>
+  <h4 id="Gubb_Controls_CustomDrawingBuilder_DrawLine_Gubb_Controls_LogicalPoint_Gubb_Controls_LogicalPoint_System_Double_Gubb_Styling_RgbaColor_" data-uid="Gubb.Controls.CustomDrawingBuilder.DrawLine(Gubb.Controls.LogicalPoint,Gubb.Controls.LogicalPoint,System.Double,Gubb.Styling.RgbaColor)">DrawLine(LogicalPoint, LogicalPoint, double, RgbaColor)</h4>
+  <div class="markdown level1 summary"><p>Records a straight line between two content-local logical points.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public void DrawLine(LogicalPoint start, LogicalPoint end, double width, RgbaColor colour)</code></pre>
+  </div>
+  <h5 class="parameters">Parameters</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Name</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="Gubb.Controls.LogicalPoint.html">LogicalPoint</a></td>
+        <td><span class="parametername">start</span></td>
+        <td><p>The start point in logical units relative to the control's content origin.</p>
+</td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="Gubb.Controls.LogicalPoint.html">LogicalPoint</a></td>
+        <td><span class="parametername">end</span></td>
+        <td><p>The end point in logical units relative to the control's content origin.</p>
+</td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.double">double</a></td>
+        <td><span class="parametername">width</span></td>
+        <td><p>The positive stroke width in logical units.</p>
+</td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="Gubb.Styling.RgbaColor.html">RgbaColor</a></td>
+        <td><span class="parametername">colour</span></td>
+        <td><p>The stroke colour, including alpha.</p>
+</td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 id="Gubb_Controls_CustomDrawingBuilder_DrawLine_Gubb_Controls_LogicalPoint_Gubb_Controls_LogicalPoint_System_Double_Gubb_Styling_RgbaColor__remarks">Remarks</h5>
+  <div class="markdown level1 remarks"><p>The stroke has round ends and joins. Equal endpoints produce no stroke.</p>
+</div>
+  <h5 class="exceptions">Exceptions</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Condition</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.argumentoutofrangeexception">ArgumentOutOfRangeException</a></td>
+        <td><p>A point coordinate is not finite, or <code class="paramref">width</code> is not finite and positive.</p>
+</td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.invalidoperationexception">InvalidOperationException</a></td>
+        <td><p>The drawing capture has ended or is used from another thread.</p>
+</td>
+      </tr>
+    </tbody>
+  </table>
+  <a id="Gubb_Controls_CustomDrawingBuilder_DrawPolyline_" data-uid="Gubb.Controls.CustomDrawingBuilder.DrawPolyline*"></a>
+  <h4 id="Gubb_Controls_CustomDrawingBuilder_DrawPolyline_Gubb_Controls_Polyline_System_Double_Gubb_Styling_RgbaColor_" data-uid="Gubb.Controls.CustomDrawingBuilder.DrawPolyline(Gubb.Controls.Polyline,System.Double,Gubb.Styling.RgbaColor)">DrawPolyline(Polyline, double, RgbaColor)</h4>
+  <div class="markdown level1 summary"><p>Records a connected stroke using an immutable polyline.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public void DrawPolyline(Polyline line, double width, RgbaColor colour)</code></pre>
+  </div>
+  <h5 class="parameters">Parameters</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Name</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="Gubb.Controls.Polyline.html">Polyline</a></td>
+        <td><span class="parametername">line</span></td>
+        <td><p>The immutable points to draw in logical units relative to the control's content origin.</p>
+</td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.double">double</a></td>
+        <td><span class="parametername">width</span></td>
+        <td><p>The positive stroke width in logical units.</p>
+</td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="Gubb.Styling.RgbaColor.html">RgbaColor</a></td>
+        <td><span class="parametername">colour</span></td>
+        <td><p>The stroke colour, including alpha.</p>
+</td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 id="Gubb_Controls_CustomDrawingBuilder_DrawPolyline_Gubb_Controls_Polyline_System_Double_Gubb_Styling_RgbaColor__remarks">Remarks</h5>
+  <div class="markdown level1 remarks"><p>The stroke has round ends and joins. Fewer than two distinct consecutive points produce no stroke.</p>
+</div>
+  <h5 class="exceptions">Exceptions</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Condition</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.argumentnullexception">ArgumentNullException</a></td>
+        <td><p><code class="paramref">line</code> is <a href="https://learn.microsoft.com/dotnet/csharp/language-reference/keywords/null">null</a>.</p>
+</td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.argumentoutofrangeexception">ArgumentOutOfRangeException</a></td>
+        <td><p><code class="paramref">width</code> is not finite and positive.</p>
+</td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.invalidoperationexception">InvalidOperationException</a></td>
+        <td><p>The drawing capture has ended or is used from another thread.</p>
+</td>
+      </tr>
+    </tbody>
+  </table>
+  <a id="Gubb_Controls_CustomDrawingBuilder_DrawPolyline_" data-uid="Gubb.Controls.CustomDrawingBuilder.DrawPolyline*"></a>
+  <h4 id="Gubb_Controls_CustomDrawingBuilder_DrawPolyline_System_ReadOnlySpan_Gubb_Controls_LogicalPoint__System_Double_Gubb_Styling_RgbaColor_" data-uid="Gubb.Controls.CustomDrawingBuilder.DrawPolyline(System.ReadOnlySpan{Gubb.Controls.LogicalPoint},System.Double,Gubb.Styling.RgbaColor)">DrawPolyline(ReadOnlySpan&lt;LogicalPoint&gt;, double, RgbaColor)</h4>
+  <div class="markdown level1 summary"><p>Records a connected stroke through a snapshot of the supplied content-local points.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public void DrawPolyline(ReadOnlySpan&lt;LogicalPoint&gt; points, double width, RgbaColor colour)</code></pre>
+  </div>
+  <h5 class="parameters">Parameters</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Name</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.readonlyspan-1">ReadOnlySpan</a>&lt;<a class="xref" href="Gubb.Controls.LogicalPoint.html">LogicalPoint</a>&gt;</td>
+        <td><span class="parametername">points</span></td>
+        <td><p>Points in logical units relative to the control's content origin. Adjacent repeats are ignored.</p>
+</td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.double">double</a></td>
+        <td><span class="parametername">width</span></td>
+        <td><p>The positive stroke width in logical units.</p>
+</td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="Gubb.Styling.RgbaColor.html">RgbaColor</a></td>
+        <td><span class="parametername">colour</span></td>
+        <td><p>The stroke colour, including alpha.</p>
+</td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 id="Gubb_Controls_CustomDrawingBuilder_DrawPolyline_System_ReadOnlySpan_Gubb_Controls_LogicalPoint__System_Double_Gubb_Styling_RgbaColor__remarks">Remarks</h5>
+  <div class="markdown level1 remarks"><p>The caller can change or reuse the source span after this method returns. The stroke has round ends and joins. Fewer than two distinct consecutive points produce no stroke.</p>
+</div>
+  <h5 class="exceptions">Exceptions</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Condition</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.argumentoutofrangeexception">ArgumentOutOfRangeException</a></td>
+        <td><p>A point coordinate is not finite, or <code class="paramref">width</code> is not finite and positive.</p>
+</td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.invalidoperationexception">InvalidOperationException</a></td>
+        <td><p>The drawing capture has ended or is used from another thread.</p>
+</td>
+      </tr>
+    </tbody>
+  </table>
   <a id="Gubb_Controls_CustomDrawingBuilder_DrawRoundedBox_" data-uid="Gubb.Controls.CustomDrawingBuilder.DrawRoundedBox*"></a>
-  <h4 id="Gubb_Controls_CustomDrawingBuilder_DrawRoundedBox_Gubb_Controls_LogicalBounds_System_Double_System_Nullable_Gubb_Styling_RgbaColor__System_Double_System_Nullable_Gubb_Styling_RgbColor__System_Nullable_Gubb_Styling_RgbColor__" data-uid="Gubb.Controls.CustomDrawingBuilder.DrawRoundedBox(Gubb.Controls.LogicalBounds,System.Double,System.Nullable{Gubb.Styling.RgbaColor},System.Double,System.Nullable{Gubb.Styling.RgbColor},System.Nullable{Gubb.Styling.RgbColor})">DrawRoundedBox(LogicalBounds, double, RgbaColor?, double, RgbColor?, RgbColor?)</h4>
+  <h4 id="Gubb_Controls_CustomDrawingBuilder_DrawRoundedBox_Gubb_Controls_LogicalBounds_System_Double_System_Nullable_Gubb_Styling_RgbaColor__System_Double_System_Nullable_Gubb_Styling_RgbaColor__System_Nullable_Gubb_Styling_RgbaColor__" data-uid="Gubb.Controls.CustomDrawingBuilder.DrawRoundedBox(Gubb.Controls.LogicalBounds,System.Double,System.Nullable{Gubb.Styling.RgbaColor},System.Double,System.Nullable{Gubb.Styling.RgbaColor},System.Nullable{Gubb.Styling.RgbaColor})">DrawRoundedBox(LogicalBounds, double, RgbaColor?, double, RgbaColor?, RgbaColor?)</h4>
   <div class="markdown level1 summary"><p>Records a rounded rectangle.</p>
 </div>
   <div class="markdown level1 conceptual"></div>
   <h5 class="declaration">Declaration</h5>
   <div class="codewrapper">
-    <pre><code class="lang-csharp hljs">public void DrawRoundedBox(LogicalBounds bounds, double radius, RgbaColor? background, double borderWidth, RgbColor? borderColour, RgbColor? bottomBorderColour)</code></pre>
+    <pre><code class="lang-csharp hljs">public void DrawRoundedBox(LogicalBounds bounds, double radius, RgbaColor? background, double borderWidth, RgbaColor? borderColour, RgbaColor? bottomBorderColour)</code></pre>
   </div>
   <h5 class="parameters">Parameters</h5>
   <table class="table table-bordered table-condensed">
@@ -376,13 +658,13 @@
 </td>
       </tr>
       <tr>
-        <td><a class="xref" href="Gubb.Styling.RgbColor.html">RgbColor</a>?</td>
+        <td><a class="xref" href="Gubb.Styling.RgbaColor.html">RgbaColor</a>?</td>
         <td><span class="parametername">borderColour</span></td>
         <td><p>The optional border colour.</p>
 </td>
       </tr>
       <tr>
-        <td><a class="xref" href="Gubb.Styling.RgbColor.html">RgbColor</a>?</td>
+        <td><a class="xref" href="Gubb.Styling.RgbaColor.html">RgbaColor</a>?</td>
         <td><span class="parametername">bottomBorderColour</span></td>
         <td><p>An optional colour used for the bottom border edge.</p>
 </td>
@@ -484,6 +766,63 @@
       </tr>
     </tbody>
   </table>
+  <a id="Gubb_Controls_CustomDrawingBuilder_FillPolygon_" data-uid="Gubb.Controls.CustomDrawingBuilder.FillPolygon*"></a>
+  <h4 id="Gubb_Controls_CustomDrawingBuilder_FillPolygon_System_ReadOnlySpan_Gubb_Controls_Polyline__Gubb_Styling_RgbaColor_" data-uid="Gubb.Controls.CustomDrawingBuilder.FillPolygon(System.ReadOnlySpan{Gubb.Controls.Polyline},Gubb.Styling.RgbaColor)">FillPolygon(ReadOnlySpan&lt;Polyline&gt;, RgbaColor)</h4>
+  <div class="markdown level1 summary"><p>Records one non-zero-winding fill made from closed point contours.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public void FillPolygon(ReadOnlySpan&lt;Polyline&gt; contours, RgbaColor colour)</code></pre>
+  </div>
+  <h5 class="parameters">Parameters</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Name</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.readonlyspan-1">ReadOnlySpan</a>&lt;<a class="xref" href="Gubb.Controls.Polyline.html">Polyline</a>&gt;</td>
+        <td><span class="parametername">contours</span></td>
+        <td><p>Immutable contours whose direction determines whether they fill or cut a hole.</p>
+</td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="Gubb.Styling.RgbaColor.html">RgbaColor</a></td>
+        <td><span class="parametername">colour</span></td>
+        <td><p>The fill colour, including alpha.</p>
+</td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 id="Gubb_Controls_CustomDrawingBuilder_FillPolygon_System_ReadOnlySpan_Gubb_Controls_Polyline__Gubb_Styling_RgbaColor__remarks">Remarks</h5>
+  <div class="markdown level1 remarks"><p>Each contour closes from its last point to its first. Contours with fewer than three distinct points are ignored.</p>
+</div>
+  <h5 class="exceptions">Exceptions</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Condition</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.argumentnullexception">ArgumentNullException</a></td>
+        <td><p>A contour is <a href="https://learn.microsoft.com/dotnet/csharp/language-reference/keywords/null">null</a>.</p>
+</td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.invalidoperationexception">InvalidOperationException</a></td>
+        <td><p>The drawing capture has ended or is used from another thread.</p>
+</td>
+      </tr>
+    </tbody>
+  </table>
   <a id="Gubb_Controls_CustomDrawingBuilder_FillRectangle_" data-uid="Gubb.Controls.CustomDrawingBuilder.FillRectangle*"></a>
   <h4 id="Gubb_Controls_CustomDrawingBuilder_FillRectangle_Gubb_Controls_LogicalBounds_Gubb_Styling_RgbaColor_" data-uid="Gubb.Controls.CustomDrawingBuilder.FillRectangle(Gubb.Controls.LogicalBounds,Gubb.Styling.RgbaColor)">FillRectangle(LogicalBounds, RgbaColor)</h4>
   <div class="markdown level1 summary"><p>Records a rectangle with an explicit alpha channel.</p>
@@ -578,11 +917,78 @@
       </tr>
     </tbody>
   </table>
+  <a id="Gubb_Controls_CustomDrawingBuilder_WithTransform_" data-uid="Gubb.Controls.CustomDrawingBuilder.WithTransform*"></a>
+  <h4 id="Gubb_Controls_CustomDrawingBuilder_WithTransform_Gubb_Controls_DrawingTransform_System_Action_Gubb_Controls_CustomDrawingBuilder__" data-uid="Gubb.Controls.CustomDrawingBuilder.WithTransform(Gubb.Controls.DrawingTransform,System.Action{Gubb.Controls.CustomDrawingBuilder})">WithTransform(DrawingTransform, Action&lt;CustomDrawingBuilder&gt;)</h4>
+  <div class="markdown level1 summary"><p>Records drawing commands through an affine transform.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public void WithTransform(DrawingTransform transform, Action&lt;CustomDrawingBuilder&gt; draw)</code></pre>
+  </div>
+  <h5 class="parameters">Parameters</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Name</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="Gubb.Controls.DrawingTransform.html">DrawingTransform</a></td>
+        <td><span class="parametername">transform</span></td>
+        <td><p>The finite, invertible mapping applied to points and geometry in the scope.</p>
+</td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.action-1">Action</a>&lt;<a class="xref" href="Gubb.Controls.CustomDrawingBuilder.html">CustomDrawingBuilder</a>&gt;</td>
+        <td><span class="parametername">draw</span></td>
+        <td><p>The drawing commands to capture through the mapping.</p>
+</td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 id="Gubb_Controls_CustomDrawingBuilder_WithTransform_Gubb_Controls_DrawingTransform_System_Action_Gubb_Controls_CustomDrawingBuilder___remarks">Remarks</h5>
+  <div class="markdown level1 remarks"><p>Nested scopes apply their local mapping first, then the enclosing mapping. The scope ends when the callback returns or throws. Base content markers remain outside the transform.</p>
+</div>
+  <h5 class="exceptions">Exceptions</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Condition</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.argumentnullexception">ArgumentNullException</a></td>
+        <td><p><code class="paramref">draw</code> is <a href="https://learn.microsoft.com/dotnet/csharp/language-reference/keywords/null">null</a>.</p>
+</td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.argumentexception">ArgumentException</a></td>
+        <td><p><code class="paramref">transform</code> or its composition with the enclosing mapping is singular.</p>
+</td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.argumentoutofrangeexception">ArgumentOutOfRangeException</a></td>
+        <td><p>Composition with the enclosing mapping produces a non-finite value.</p>
+</td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.invalidoperationexception">InvalidOperationException</a></td>
+        <td><p>The drawing capture has ended or is used from another thread.</p>
+</td>
+      </tr>
+    </tbody>
+  </table>
 
 </article></div>
           </div>
         </div>
-        <footer>Gubb 0.8.2 · APIs and compiled form formats may change.</footer>
+        <footer>Gubb 0.8.3 · APIs and compiled form formats may change.</footer>
       </main>
     </div>
     <script src="styles/docfx.vendor.min.js"></script>

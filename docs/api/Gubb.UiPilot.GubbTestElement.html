@@ -17,7 +17,7 @@
   </head>
   <body class="api-reference" data-spy="scroll" data-target="#affix" data-offset="120">
     <a class="skip-link" href="#content">Skip to content</a>
-    <header class="site-header"><a class="brand" href="../index.html">Gubb 0.8.2</a></header>
+    <header class="site-header"><a class="brand" href="../index.html">Gubb 0.8.3</a></header>
     <div class="docs-layout">
       <div class="api-sidebar">
         <div class="api-search">
@@ -1928,9 +1928,12 @@ has not declared. The ordinary element must have an exact runtime ID.</p>
     </tbody>
   </table>
   <h5 id="Gubb_UiPilot_GubbTestElement_TypeTextAsync_System_String_System_Threading_CancellationToken__remarks">Remarks</h5>
-  <div class="markdown level1 remarks"><p>On Linux the active Wayland keymap must provide each character. Turn off Caps Lock, Num Lock and Scroll Lock.
+  <div class="markdown level1 remarks"><p>On Linux the active keymap must provide each character. Turn off Caps Lock, Num Lock and Scroll Lock.
+X11 does not support typing into a scoped dialogue.
 On Wayland, use <a class="xref" href="Gubb.UiPilot.GubbTestDialog.html#Gubb_UiPilot_GubbTestDialog_ByFileName">ByFileName()</a> or <a class="xref" href="Gubb.UiPilot.GubbTestDialog.html#Gubb_UiPilot_GubbTestDialog_ByLocation">ByLocation()</a> to type in the Gubb file picker.
-Wayland cannot type into an owned dialogue's ordinary TextBox selected by ID.
+Wayland types into a scoped UiForm TextBox selected by ID only after the current child, revision,
+writability, focus, identity and attachment are confirmed before each key. Other dialog TextBoxes
+selected by ID remain unsupported; generated file-picker parts use their own authenticated locator.
 Check the receipt for any text entered before a refusal or cancellation.</p>
 </div>
   <h5 class="exceptions">Exceptions</h5>
@@ -2009,7 +2012,7 @@ Check the receipt for any text entered before a refusal or cancellation.</p>
 </article></div>
           </div>
         </div>
-        <footer>Gubb 0.8.2 · APIs and compiled form formats may change.</footer>
+        <footer>Gubb 0.8.3 · APIs and compiled form formats may change.</footer>
       </main>
     </div>
     <script src="styles/docfx.vendor.min.js"></script>

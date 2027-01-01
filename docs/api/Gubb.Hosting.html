@@ -17,7 +17,7 @@
   </head>
   <body class="api-reference" data-spy="scroll" data-target="#affix" data-offset="120">
     <a class="skip-link" href="#content">Skip to content</a>
-    <header class="site-header"><a class="brand" href="../index.html">Gubb 0.8.2</a></header>
+    <header class="site-header"><a class="brand" href="../index.html">Gubb 0.8.3</a></header>
     <div class="docs-layout">
       <div class="api-sidebar">
         <div class="api-search">
@@ -168,10 +168,10 @@ Classes
       <section><p>A captured description of a game window's surface and content geometry.</p>
 </section>
       <h4><a class="xref" href="Gubb.Hosting.GubbApplication.html">GubbApplication</a></h4>
-      <section><p>Runs a prepared <a class="xref" href="Gubb.Hosting.UiForm.html">UiForm</a> on the desktop host selected by the target project.</p>
+      <section><p>Runs a prepared <a class="xref" href="Gubb.Hosting.UiForm.html">UiForm</a> on the desktop host selected for this target.</p>
 </section>
       <h4><a class="xref" href="Gubb.Hosting.GubbTestHost.html">GubbTestHost</a></h4>
-      <section><p>Connects an opted-in window to a local test runner for read-only observation.</p>
+      <section><p>Connects an opted-in window to a local UiPilot runner.</p>
 </section>
       <h4><a class="xref" href="Gubb.Hosting.UiAnchoredMenuRegistration.html">UiAnchoredMenuRegistration</a></h4>
       <section><p>Owns a standard menu registration anchored to a control inside a composite.</p>
@@ -264,7 +264,7 @@ Classes
       <section><p>Immutable input used to start a window prompt.</p>
 </section>
       <h4><a class="xref" href="Gubb.Hosting.UiRendering.html">UiRendering</a></h4>
-      <section><p>Creates renderer-backed previews for unattached UI trees.</p>
+      <section><p>Supplies a renderer for UI previews and live windows.</p>
 </section>
       <h4><a class="xref" href="Gubb.Hosting.UiResolvedMenuCommand.html">UiResolvedMenuCommand</a></h4>
       <section><p>A command's presentation and action captured for one authored menu opening.</p>
@@ -317,6 +317,9 @@ Enums
       <h4><a class="xref" href="Gubb.Hosting.ClipboardStatus.html">ClipboardStatus</a></h4>
       <section><p>Describes the outcome of a clipboard operation.</p>
 </section>
+      <h4><a class="xref" href="Gubb.Hosting.Renderer.html">Renderer</a></h4>
+      <section><p>Selects a renderer supported by the target desktop host.</p>
+</section>
       <h4><a class="xref" href="Gubb.Hosting.TextClipboardCommand.html">TextClipboardCommand</a></h4>
       <section><p>Identifies a TextEditor clipboard command available to application menus.</p>
 </section>
@@ -361,7 +364,7 @@ Enums
 </article></div>
           </div>
         </div>
-        <footer>Gubb 0.8.2 · APIs and compiled form formats may change.</footer>
+        <footer>Gubb 0.8.3 · APIs and compiled form formats may change.</footer>
       </main>
     </div>
     <script src="styles/docfx.vendor.min.js"></script>

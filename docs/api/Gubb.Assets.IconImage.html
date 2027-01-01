@@ -17,7 +17,7 @@
   </head>
   <body class="api-reference" data-spy="scroll" data-target="#affix" data-offset="120">
     <a class="skip-link" href="#content">Skip to content</a>
-    <header class="site-header"><a class="brand" href="../index.html">Gubb 0.8.2</a></header>
+    <header class="site-header"><a class="brand" href="../index.html">Gubb 0.8.3</a></header>
     <div class="docs-layout">
       <div class="api-sidebar">
         <div class="api-search">
@@ -201,13 +201,15 @@
     <pre><code class="lang-csharp hljs">public abstract class IconImage</code></pre>
   </div>
   <h5 id="Gubb_Assets_IconImage_remarks"><strong>Remarks</strong></h5>
-  <div class="markdown level0 remarks"><p>PNG and supported static SVG sources are created by the corresponding types in Gubb.Assets.</p>
+  <div class="markdown level0 remarks"><p>Use <code>RasterImage</code> or <code>SvgImage</code> in Gubb.Assets to load the artwork.
+SVG is rasterised on demand. Even a validated image can exceed the work limits
+at a particular drawing size and raise <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.io.invaliddataexception">InvalidDataException</a> during painting.</p>
 </div>
 
 </article></div>
           </div>
         </div>
-        <footer>Gubb 0.8.2 · APIs and compiled form formats may change.</footer>
+        <footer>Gubb 0.8.3 · APIs and compiled form formats may change.</footer>
       </main>
     </div>
     <script src="styles/docfx.vendor.min.js"></script>

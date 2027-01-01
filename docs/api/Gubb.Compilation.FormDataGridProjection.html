@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="color-scheme" content="dark light">
     <script src="../theme.js"></script>
-    <title>Enum BorderRadiusTransitionKind — Gubb API</title>
+    <title>Class FormDataGridProjection — Gubb API</title>
     <link rel="stylesheet" href="styles/docfx.css">
     <link rel="stylesheet" href="../docs.css">
     <link rel="stylesheet" href="../code.css">
@@ -17,7 +17,7 @@
   </head>
   <body class="api-reference" data-spy="scroll" data-target="#affix" data-offset="120">
     <a class="skip-link" href="#content">Skip to content</a>
-    <header class="site-header"><a class="brand" href="../index.html">Gubb 0.8.2</a></header>
+    <header class="site-header"><a class="brand" href="../index.html">Gubb 0.8.3</a></header>
     <div class="docs-layout">
       <div class="api-sidebar">
         <div class="api-search">
@@ -155,62 +155,143 @@
                 <div></div>
               </nav>
             </details>
-            <div class="article"><article class="content wrap" id="_content" data-uid="Gubb.Styling.BorderRadiusTransitionKind">
+            <div class="article"><article class="content wrap" id="_content" data-uid="Gubb.Compilation.FormDataGridProjection">
 
 
 
-
-  <h1 id="Gubb_Styling_BorderRadiusTransitionKind" data-uid="Gubb.Styling.BorderRadiusTransitionKind" class="text-break">Enum BorderRadiusTransitionKind</h1>
-  <div class="markdown level0 summary"><p>The supported transition timing forms.</p>
+  <h1 id="Gubb_Compilation_FormDataGridProjection" data-uid="Gubb.Compilation.FormDataGridProjection" class="text-break">Class FormDataGridProjection</h1>
+  <div class="markdown level0 summary"><p>Column and row-key members used by an external DataGrid binding.</p>
 </div>
   <div class="markdown level0 conceptual"></div>
-  <h6><strong>Namespace</strong>: <span class="xref">Gubb</span>.<a class="xref" href="Gubb.Styling.html">Styling</a></h6>
-  <h6><strong>Assembly</strong>: Gubb.dll</h6>
-  <h5 id="Gubb_Styling_BorderRadiusTransitionKind_syntax">Syntax</h5>
-  <div class="codewrapper">
-    <pre><code class="lang-csharp hljs">public enum BorderRadiusTransitionKind</code></pre>
+  <div class="inheritance">
+    <h5>Inheritance</h5>
+    <div class="level0"><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.object">object</a></div>
+    <div class="level1"><span class="xref">FormDataGridProjection</span></div>
   </div>
-  <h3 id="fields">Fields
+  <div class="implements">
+    <h5>Implements</h5>
+    <div><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.iequatable-1">IEquatable</a>&lt;<a class="xref" href="Gubb.Compilation.FormDataGridProjection.html">FormDataGridProjection</a>&gt;</div>
+  </div>
+  <div class="inheritedMembers">
+    <h5>Inherited Members</h5>
+    <div>
+      <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.object.equals#system-object-equals(system-object)">object.Equals(object)</a>
+    </div>
+    <div>
+      <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.object.equals#system-object-equals(system-object-system-object)">object.Equals(object, object)</a>
+    </div>
+    <div>
+      <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.object.gethashcode">object.GetHashCode()</a>
+    </div>
+    <div>
+      <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.object.gettype">object.GetType()</a>
+    </div>
+    <div>
+      <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.object.referenceequals">object.ReferenceEquals(object, object)</a>
+    </div>
+    <div>
+      <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.object.tostring">object.ToString()</a>
+    </div>
+  </div>
+  <h6><strong>Namespace</strong>: <span class="xref">Gubb</span>.<a class="xref" href="Gubb.Compilation.html">Compilation</a></h6>
+  <h6><strong>Assembly</strong>: Gubb.Html.dll</h6>
+  <h5 id="Gubb_Compilation_FormDataGridProjection_syntax">Syntax</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public sealed record FormDataGridProjection : IEquatable&lt;FormDataGridProjection&gt;</code></pre>
+  </div>
+  <h3 id="constructors">Constructors
 </h3>
+  <a id="Gubb_Compilation_FormDataGridProjection__ctor_" data-uid="Gubb.Compilation.FormDataGridProjection.#ctor*"></a>
+  <h4 id="Gubb_Compilation_FormDataGridProjection__ctor_System_String_System_String_System_String___" data-uid="Gubb.Compilation.FormDataGridProjection.#ctor(System.String,System.String,System.String[])">FormDataGridProjection(string, string?, string?[])</h4>
+  <div class="markdown level1 summary"><p>Column and row-key members used by an external DataGrid binding.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public FormDataGridProjection(string ColumnsMember, string? RowKeyMember, string?[] ColumnBindings)</code></pre>
+  </div>
+  <h5 class="parameters">Parameters</h5>
   <table class="table table-bordered table-condensed">
     <thead>
       <tr>
+        <th>Type</th>
         <th>Name</th>
         <th>Description</th>
       </tr>
-    <thead>
-    </thead></thead><tbody>
+    </thead>
+    <tbody>
       <tr>
-        <td id="Gubb_Styling_BorderRadiusTransitionKind_Default">Default</td>
-        <td><p>Use the initial transition value.</p>
-</td>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.string">string</a></td>
+        <td><span class="parametername">ColumnsMember</span></td>
+        <td></td>
       </tr>
       <tr>
-        <td id="Gubb_Styling_BorderRadiusTransitionKind_Ease">Ease</td>
-        <td><p>Use the framework's ease timing curve.</p>
-</td>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.string">string</a></td>
+        <td><span class="parametername">RowKeyMember</span></td>
+        <td></td>
       </tr>
       <tr>
-        <td id="Gubb_Styling_BorderRadiusTransitionKind_EaseOut">EaseOut</td>
-        <td><p>Use the framework's ease-out timing curve.</p>
-</td>
-      </tr>
-      <tr>
-        <td id="Gubb_Styling_BorderRadiusTransitionKind_Linear">Linear</td>
-        <td><p>Interpolate at a constant rate.</p>
-</td>
-      </tr>
-      <tr>
-        <td id="Gubb_Styling_BorderRadiusTransitionKind_None">None</td>
-        <td><p>Disable the transition.</p>
-</td>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.string">string</a>[]</td>
+        <td><span class="parametername">ColumnBindings</span></td>
+        <td></td>
       </tr>
     </tbody>
   </table>
+  <h3 id="properties">Properties
+</h3>
+  <a id="Gubb_Compilation_FormDataGridProjection_ColumnBindings_" data-uid="Gubb.Compilation.FormDataGridProjection.ColumnBindings*"></a>
+  <h4 id="Gubb_Compilation_FormDataGridProjection_ColumnBindings" data-uid="Gubb.Compilation.FormDataGridProjection.ColumnBindings">ColumnBindings</h4>
+  <div class="markdown level1 summary"></div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public string?[] ColumnBindings { get; init; }</code></pre>
+  </div>
+  <a id="Gubb_Compilation_FormDataGridProjection_ColumnsMember_" data-uid="Gubb.Compilation.FormDataGridProjection.ColumnsMember*"></a>
+  <h4 id="Gubb_Compilation_FormDataGridProjection_ColumnsMember" data-uid="Gubb.Compilation.FormDataGridProjection.ColumnsMember">ColumnsMember</h4>
+  <div class="markdown level1 summary"></div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public string ColumnsMember { get; init; }</code></pre>
+  </div>
+  <a id="Gubb_Compilation_FormDataGridProjection_ColumnSources_" data-uid="Gubb.Compilation.FormDataGridProjection.ColumnSources*"></a>
+  <h4 id="Gubb_Compilation_FormDataGridProjection_ColumnSources" data-uid="Gubb.Compilation.FormDataGridProjection.ColumnSources">ColumnSources</h4>
+  <div class="markdown level1 summary"><p>Locations of individual overrides in column order. Omit when the compiler has no source map.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+public FormSourceLocation?[]? ColumnSources { get; init; }</code></pre>
+  </div>
+  <a id="Gubb_Compilation_FormDataGridProjection_ColumnsSource_" data-uid="Gubb.Compilation.FormDataGridProjection.ColumnsSource*"></a>
+  <h4 id="Gubb_Compilation_FormDataGridProjection_ColumnsSource" data-uid="Gubb.Compilation.FormDataGridProjection.ColumnsSource">ColumnsSource</h4>
+  <div class="markdown level1 summary"><p>Location of the member supplying the column list. Defaults to the items declaration.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+public FormSourceLocation? ColumnsSource { get; init; }</code></pre>
+  </div>
+  <a id="Gubb_Compilation_FormDataGridProjection_RowKeyMember_" data-uid="Gubb.Compilation.FormDataGridProjection.RowKeyMember*"></a>
+  <h4 id="Gubb_Compilation_FormDataGridProjection_RowKeyMember" data-uid="Gubb.Compilation.FormDataGridProjection.RowKeyMember">RowKeyMember</h4>
+  <div class="markdown level1 summary"></div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public string? RowKeyMember { get; init; }</code></pre>
+  </div>
+  <h3 id="implements">Implements</h3>
+  <div>
+      <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.iequatable-1">IEquatable&lt;T&gt;</a>
+  </div>
+
 </article></div>
           </div>
         </div>
-        <footer>Gubb 0.8.2 · APIs and compiled form formats may change.</footer>
+        <footer>Gubb 0.8.3 · APIs and compiled form formats may change.</footer>
       </main>
     </div>
     <script src="styles/docfx.vendor.min.js"></script>

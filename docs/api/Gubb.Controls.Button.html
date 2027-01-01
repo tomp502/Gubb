@@ -17,7 +17,7 @@
   </head>
   <body class="api-reference" data-spy="scroll" data-target="#affix" data-offset="120">
     <a class="skip-link" href="#content">Skip to content</a>
-    <header class="site-header"><a class="brand" href="../index.html">Gubb 0.8.2</a></header>
+    <header class="site-header"><a class="brand" href="../index.html">Gubb 0.8.3</a></header>
     <div class="docs-layout">
       <div class="api-sidebar">
         <div class="api-search">
@@ -184,10 +184,10 @@
       <a class="xref" href="Gubb.Controls.Control.html#Gubb_Controls_Control_OnNavigationKey_Gubb_Controls_ControlNavigationKeyInput_">Control.OnNavigationKey(ControlNavigationKeyInput)</a>
     </div>
     <div>
-      <a class="xref" href="Gubb.Controls.Control.html#Gubb_Controls_Control_IsTabStop">Control.IsTabStop</a>
+      <a class="xref" href="Gubb.Controls.Control.html#Gubb_Controls_Control_ForceDrawWhenOffscreen">Control.ForceDrawWhenOffscreen</a>
     </div>
     <div>
-      <a class="xref" href="Gubb.Controls.Control.html#Gubb_Controls_Control_ForceDrawWhenOffscreen">Control.ForceDrawWhenOffscreen</a>
+      <a class="xref" href="Gubb.Ui.UiElement.html#Gubb_Ui_UiElement_SetComponentStyleSheets_System_Collections_Generic_IReadOnlyList_Gubb_Styling_StyleSheet__">UiElement.SetComponentStyleSheets(IReadOnlyList&lt;StyleSheet&gt;)</a>
     </div>
     <div>
       <a class="xref" href="Gubb.Ui.UiElement.html#Gubb_Ui_UiElement_ObserveResolvedPointerPosition_Gubb_Controls_CustomControlPointerPosition_">UiElement.ObserveResolvedPointerPosition(CustomControlPointerPosition)</a>
@@ -197,6 +197,21 @@
     </div>
     <div>
       <a class="xref" href="Gubb.Ui.UiElement.html#Gubb_Ui_UiElement_Tag">UiElement.Tag</a>
+    </div>
+    <div>
+      <a class="xref" href="Gubb.Ui.UiElement.html#Gubb_Ui_UiElement_KeyboardActivation">UiElement.KeyboardActivation</a>
+    </div>
+    <div>
+      <a class="xref" href="Gubb.Ui.UiElement.html#Gubb_Ui_UiElement_IsTabStop">UiElement.IsTabStop</a>
+    </div>
+    <div>
+      <a class="xref" href="Gubb.Ui.UiElement.html#Gubb_Ui_UiElement_IsClickable">UiElement.IsClickable</a>
+    </div>
+    <div>
+      <a class="xref" href="Gubb.Ui.UiElement.html#Gubb_Ui_UiElement_Click">UiElement.Click</a>
+    </div>
+    <div>
+      <a class="xref" href="Gubb.Ui.UiElement.html#Gubb_Ui_UiElement_OnClick_System_EventArgs_">UiElement.OnClick(EventArgs)</a>
     </div>
     <div>
       <a class="xref" href="Gubb.Ui.UiElement.html#Gubb_Ui_UiElement_Id">UiElement.Id</a>
@@ -278,6 +293,9 @@
     </div>
     <div>
       <a class="xref" href="Gubb.Ui.UiElement.html#Gubb_Ui_UiElement_OnPointerWheel_Gubb_Ui_UiPointerWheelEventArgs_">UiElement.OnPointerWheel(UiPointerWheelEventArgs)</a>
+    </div>
+    <div>
+      <a class="xref" href="Gubb.Ui.UiElement.html#Gubb_Ui_UiElement_OwnsPointerWheelPart_Gubb_Ui_UiElement_">UiElement.OwnsPointerWheelPart(UiElement)</a>
     </div>
     <div>
       <a class="xref" href="Gubb.Ui.UiElement.html#Gubb_Ui_UiElement_InvalidatePaint">UiElement.InvalidatePaint()</a>
@@ -477,52 +495,6 @@
   </div>
   <h3 id="methods">Methods
 </h3>
-  <a id="Gubb_Controls_Button_OnClick_" data-uid="Gubb.Controls.Button.OnClick*"></a>
-  <h4 id="Gubb_Controls_Button_OnClick_System_EventArgs_" data-uid="Gubb.Controls.Button.OnClick(System.EventArgs)">OnClick(EventArgs)</h4>
-  <div class="markdown level1 summary"><p>Publishes the button's click notification.</p>
-</div>
-  <div class="markdown level1 conceptual"></div>
-  <h5 class="declaration">Declaration</h5>
-  <div class="codewrapper">
-    <pre><code class="lang-csharp hljs">protected virtual void OnClick(EventArgs args)</code></pre>
-  </div>
-  <h5 class="parameters">Parameters</h5>
-  <table class="table table-bordered table-condensed">
-    <thead>
-      <tr>
-        <th>Type</th>
-        <th>Name</th>
-        <th>Description</th>
-      </tr>
-    </thead>
-    <tbody>
-      <tr>
-        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.eventargs">EventArgs</a></td>
-        <td><span class="parametername">args</span></td>
-        <td><p>Event arguments supplied by the activation.</p>
-</td>
-      </tr>
-    </tbody>
-  </table>
-  <h5 id="Gubb_Controls_Button_OnClick_System_EventArgs__remarks">Remarks</h5>
-  <div class="markdown level1 remarks"><p>Override to add behaviour around notification. Call base to invoke <a class="xref" href="Gubb.Controls.Button.html#Gubb_Controls_Button_Click">Click</a> subscribers.</p>
-</div>
-  <h5 class="exceptions">Exceptions</h5>
-  <table class="table table-bordered table-condensed">
-    <thead>
-      <tr>
-        <th>Type</th>
-        <th>Condition</th>
-      </tr>
-    </thead>
-    <tbody>
-      <tr>
-        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.argumentnullexception">ArgumentNullException</a></td>
-        <td><p><code class="paramref">args</code> is <a href="https://learn.microsoft.com/dotnet/csharp/language-reference/keywords/null">null</a>.</p>
-</td>
-      </tr>
-    </tbody>
-  </table>
   <a id="Gubb_Controls_Button_SetSemanticNameOverride_" data-uid="Gubb.Controls.Button.SetSemanticNameOverride*"></a>
   <h4 id="Gubb_Controls_Button_SetSemanticNameOverride_System_String_" data-uid="Gubb.Controls.Button.SetSemanticNameOverride(System.String)">SetSemanticNameOverride(string?)</h4>
   <div class="markdown level1 summary"><p>Sets an optional name used for this button's semantic representation.</p>
@@ -553,38 +525,6 @@
   <h5 id="Gubb_Controls_Button_SetSemanticNameOverride_System_String__remarks">Remarks</h5>
   <div class="markdown level1 remarks"><p>This changes the name exposed for semantic inspection; it does not change the visible caption.</p>
 </div>
-  <h3 id="events">Events
-</h3>
-  <h4 id="Gubb_Controls_Button_Click" data-uid="Gubb.Controls.Button.Click">Click</h4>
-  <div class="markdown level1 summary"><p>Occurs when an accepted button activation raises its click notification.</p>
-</div>
-  <div class="markdown level1 conceptual"></div>
-  <h5 class="declaration">Declaration</h5>
-  <div class="codewrapper">
-    <pre><code class="lang-csharp hljs">public event EventHandler? Click</code></pre>
-  </div>
-  <h5 class="eventType">Event Type</h5>
-  <table class="table table-bordered table-condensed">
-    <thead>
-      <tr>
-        <th>Type</th>
-        <th>Description</th>
-      </tr>
-    </thead>
-    <tbody>
-      <tr>
-        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.eventhandler">EventHandler</a></td>
-        <td></td>
-      </tr>
-    </tbody>
-  </table>
-  <h5 id="Gubb_Controls_Button_Click_remarks">Remarks</h5>
-  <div class="markdown level1 remarks"><p>Subscribe on the UI thread. This event reports activation; <a class="xref" href="Gubb.Controls.Button.html#Gubb_Controls_Button_IsPressed">IsPressed</a> reports the current press state.</p>
-</div>
-  <h5 id="Gubb_Controls_Button_Click_seealso">See Also</h5>
-  <div class="seealso">
-      <div><span><a href="../events.html#button-click-example">Connect Button.Click in an application form</a></span></div>
-  </div>
   <h3 id="implements">Implements</h3>
   <div>
       <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.idisposable">IDisposable</a>
@@ -597,7 +537,7 @@
 </article></div>
           </div>
         </div>
-        <footer>Gubb 0.8.2 · APIs and compiled form formats may change.</footer>
+        <footer>Gubb 0.8.3 · APIs and compiled form formats may change.</footer>
       </main>
     </div>
     <script src="styles/docfx.vendor.min.js"></script>

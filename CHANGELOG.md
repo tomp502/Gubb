@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.8.3 — 2027-01-01
+
 Performance is the main focus of this release. Gubb does less work when resizing windows, scrolling through content, updating controls and drawing successive frames.
 
 This release also introduces four additional Windows renderers, X11 support, a 2D drawing API for custom controls, editable repeating forms and improvements to binding and HTML authoring.

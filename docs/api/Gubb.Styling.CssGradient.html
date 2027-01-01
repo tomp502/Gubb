@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="color-scheme" content="dark light">
     <script src="../theme.js"></script>
-    <title>Class CssVerticalGradient — Gubb API</title>
+    <title>Class CssGradient — Gubb API</title>
     <link rel="stylesheet" href="styles/docfx.css">
     <link rel="stylesheet" href="../docs.css">
     <link rel="stylesheet" href="../code.css">
@@ -17,7 +17,7 @@
   </head>
   <body class="api-reference" data-spy="scroll" data-target="#affix" data-offset="120">
     <a class="skip-link" href="#content">Skip to content</a>
-    <header class="site-header"><a class="brand" href="../index.html">Gubb 0.8.2</a></header>
+    <header class="site-header"><a class="brand" href="../index.html">Gubb 0.8.3</a></header>
     <div class="docs-layout">
       <div class="api-sidebar">
         <div class="api-search">
@@ -155,22 +155,22 @@
                 <div></div>
               </nav>
             </details>
-            <div class="article"><article class="content wrap" id="_content" data-uid="Gubb.Styling.CssVerticalGradient">
+            <div class="article"><article class="content wrap" id="_content" data-uid="Gubb.Styling.CssGradient">
 
 
 
-  <h1 id="Gubb_Styling_CssVerticalGradient" data-uid="Gubb.Styling.CssVerticalGradient" class="text-break">Class CssVerticalGradient</h1>
-  <div class="markdown level0 summary"><p>An immutable, structurally comparable vertical CSS gradient.</p>
+  <h1 id="Gubb_Styling_CssGradient" data-uid="Gubb.Styling.CssGradient" class="text-break">Class CssGradient</h1>
+  <div class="markdown level0 summary"><p>An immutable, structurally comparable CSS gradient.</p>
 </div>
   <div class="markdown level0 conceptual"></div>
   <div class="inheritance">
     <h5>Inheritance</h5>
     <div class="level0"><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.object">object</a></div>
-    <div class="level1"><span class="xref">CssVerticalGradient</span></div>
+    <div class="level1"><span class="xref">CssGradient</span></div>
   </div>
   <div class="implements">
     <h5>Implements</h5>
-    <div><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.iequatable-1">IEquatable</a>&lt;<a class="xref" href="Gubb.Styling.CssVerticalGradient.html">CssVerticalGradient</a>&gt;</div>
+    <div><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.iequatable-1">IEquatable</a>&lt;<a class="xref" href="Gubb.Styling.CssGradient.html">CssGradient</a>&gt;</div>
   </div>
   <div class="inheritedMembers">
     <h5>Inherited Members</h5>
@@ -186,23 +186,101 @@
   </div>
   <h6><strong>Namespace</strong>: <span class="xref">Gubb</span>.<a class="xref" href="Gubb.Styling.html">Styling</a></h6>
   <h6><strong>Assembly</strong>: Gubb.Contracts.dll</h6>
-  <h5 id="Gubb_Styling_CssVerticalGradient_syntax">Syntax</h5>
+  <h5 id="Gubb_Styling_CssGradient_syntax">Syntax</h5>
   <div class="codewrapper">
-    <pre><code class="lang-csharp hljs">public sealed class CssVerticalGradient : IEquatable&lt;CssVerticalGradient&gt;</code></pre>
+    <pre><code class="lang-csharp hljs">public sealed class CssGradient : IEquatable&lt;CssGradient&gt;</code></pre>
   </div>
-  <h5 id="Gubb_Styling_CssVerticalGradient_remarks"><strong>Remarks</strong></h5>
-  <div class="markdown level0 remarks"><p>Stops are copied when constructed and must be ordered from top to bottom.</p>
+  <h5 id="Gubb_Styling_CssGradient_remarks"><strong>Remarks</strong></h5>
+  <div class="markdown level0 remarks"><p>Stops are copied when constructed and must be ordered by non-decreasing offset.</p>
 </div>
   <h3 id="constructors">Constructors
 </h3>
-  <a id="Gubb_Styling_CssVerticalGradient__ctor_" data-uid="Gubb.Styling.CssVerticalGradient.#ctor*"></a>
-  <h4 id="Gubb_Styling_CssVerticalGradient__ctor_System_Collections_Generic_IEnumerable_Gubb_Styling_CssGradientStop__" data-uid="Gubb.Styling.CssVerticalGradient.#ctor(System.Collections.Generic.IEnumerable{Gubb.Styling.CssGradientStop})">CssVerticalGradient(IEnumerable&lt;CssGradientStop&gt;)</h4>
-  <div class="markdown level1 summary"><p>Creates a vertical gradient from two to eight non-decreasing stops.</p>
+  <a id="Gubb_Styling_CssGradient__ctor_" data-uid="Gubb.Styling.CssGradient.#ctor*"></a>
+  <h4 id="Gubb_Styling_CssGradient__ctor_Gubb_Styling_CssGradientKind_System_Collections_Generic_IEnumerable_Gubb_Styling_CssGradientStop__" data-uid="Gubb.Styling.CssGradient.#ctor(Gubb.Styling.CssGradientKind,System.Collections.Generic.IEnumerable{Gubb.Styling.CssGradientStop})">CssGradient(CssGradientKind, IEnumerable&lt;CssGradientStop&gt;)</h4>
+  <div class="markdown level1 summary"><p>Creates a diagonal linear gradient or a centred radial gradient.</p>
 </div>
   <div class="markdown level1 conceptual"></div>
   <h5 class="declaration">Declaration</h5>
   <div class="codewrapper">
-    <pre><code class="lang-csharp hljs">public CssVerticalGradient(IEnumerable&lt;CssGradientStop&gt; stops)</code></pre>
+    <pre><code class="lang-csharp hljs">public CssGradient(CssGradientKind kind, IEnumerable&lt;CssGradientStop&gt; stops)</code></pre>
+  </div>
+  <h5 class="parameters">Parameters</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Name</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="Gubb.Styling.CssGradientKind.html">CssGradientKind</a></td>
+        <td><span class="parametername">kind</span></td>
+        <td><p>A diagonal direction, <a class="xref" href="Gubb.Styling.CssGradientKind.html#Gubb_Styling_CssGradientKind_Circle">Circle</a> or <a class="xref" href="Gubb.Styling.CssGradientKind.html#Gubb_Styling_CssGradientKind_Ellipse">Ellipse</a>.</p>
+</td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.collections.generic.ienumerable-1">IEnumerable</a>&lt;<a class="xref" href="Gubb.Styling.CssGradientStop.html">CssGradientStop</a>&gt;</td>
+        <td><span class="parametername">stops</span></td>
+        <td><p>The source stops, copied during construction.</p>
+</td>
+      </tr>
+    </tbody>
+  </table>
+  <a id="Gubb_Styling_CssGradient__ctor_" data-uid="Gubb.Styling.CssGradient.#ctor*"></a>
+  <h4 id="Gubb_Styling_CssGradient__ctor_Gubb_Styling_CssGradientKind_System_Double_System_Double_System_Collections_Generic_IEnumerable_Gubb_Styling_CssGradientStop__" data-uid="Gubb.Styling.CssGradient.#ctor(Gubb.Styling.CssGradientKind,System.Double,System.Double,System.Collections.Generic.IEnumerable{Gubb.Styling.CssGradientStop})">CssGradient(CssGradientKind, double, double, IEnumerable&lt;CssGradientStop&gt;)</h4>
+  <div class="markdown level1 summary"><p>Creates a radial gradient at a normalised centre.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public CssGradient(CssGradientKind kind, double centreX, double centreY, IEnumerable&lt;CssGradientStop&gt; stops)</code></pre>
+  </div>
+  <h5 class="parameters">Parameters</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Name</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="Gubb.Styling.CssGradientKind.html">CssGradientKind</a></td>
+        <td><span class="parametername">kind</span></td>
+        <td><p>The radial shape, <a class="xref" href="Gubb.Styling.CssGradientKind.html#Gubb_Styling_CssGradientKind_Circle">Circle</a> or <a class="xref" href="Gubb.Styling.CssGradientKind.html#Gubb_Styling_CssGradientKind_Ellipse">Ellipse</a>.</p>
+</td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.double">double</a></td>
+        <td><span class="parametername">centreX</span></td>
+        <td><p>A finite horizontal coordinate from 0 through 1.</p>
+</td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.double">double</a></td>
+        <td><span class="parametername">centreY</span></td>
+        <td><p>A finite vertical coordinate from 0 through 1.</p>
+</td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.collections.generic.ienumerable-1">IEnumerable</a>&lt;<a class="xref" href="Gubb.Styling.CssGradientStop.html">CssGradientStop</a>&gt;</td>
+        <td><span class="parametername">stops</span></td>
+        <td><p>The source stops, copied during construction.</p>
+</td>
+      </tr>
+    </tbody>
+  </table>
+  <a id="Gubb_Styling_CssGradient__ctor_" data-uid="Gubb.Styling.CssGradient.#ctor*"></a>
+  <h4 id="Gubb_Styling_CssGradient__ctor_System_Collections_Generic_IEnumerable_Gubb_Styling_CssGradientStop__" data-uid="Gubb.Styling.CssGradient.#ctor(System.Collections.Generic.IEnumerable{Gubb.Styling.CssGradientStop})">CssGradient(IEnumerable&lt;CssGradientStop&gt;)</h4>
+  <div class="markdown level1 summary"><p>Creates the existing top-to-bottom linear gradient from two to eight stops.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public CssGradient(IEnumerable&lt;CssGradientStop&gt; stops)</code></pre>
   </div>
   <h5 class="parameters">Parameters</h5>
   <table class="table table-bordered table-condensed">
@@ -222,32 +300,50 @@
       </tr>
     </tbody>
   </table>
-  <h5 class="exceptions">Exceptions</h5>
-  <table class="table table-bordered table-condensed">
-    <thead>
-      <tr>
-        <th>Type</th>
-        <th>Condition</th>
-      </tr>
-    </thead>
-    <tbody>
-      <tr>
-        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.argumentnullexception">ArgumentNullException</a></td>
-        <td><p><code class="paramref">stops</code> is <a href="https://learn.microsoft.com/dotnet/csharp/language-reference/keywords/null">null</a>.</p>
-</td>
-      </tr>
-      <tr>
-        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.argumentexception">ArgumentException</a></td>
-        <td><p>There are fewer than two or more than eight stops, an offset is invalid, or offsets decrease.</p>
-</td>
-      </tr>
-    </tbody>
-  </table>
   <h3 id="properties">Properties
 </h3>
-  <a id="Gubb_Styling_CssVerticalGradient_Stops_" data-uid="Gubb.Styling.CssVerticalGradient.Stops*"></a>
-  <h4 id="Gubb_Styling_CssVerticalGradient_Stops" data-uid="Gubb.Styling.CssVerticalGradient.Stops">Stops</h4>
-  <div class="markdown level1 summary"><p>Gets the copied gradient stops in top-to-bottom order.</p>
+  <a id="Gubb_Styling_CssGradient_AngleDegrees_" data-uid="Gubb.Styling.CssGradient.AngleDegrees*"></a>
+  <h4 id="Gubb_Styling_CssGradient_AngleDegrees" data-uid="Gubb.Styling.CssGradient.AngleDegrees">AngleDegrees</h4>
+  <div class="markdown level1 summary"><p>Gets the linear angle in degrees, measured clockwise from up and normalised to 0 through less than 360.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public double AngleDegrees { get; }</code></pre>
+  </div>
+  <h5 id="Gubb_Styling_CssGradient_AngleDegrees_remarks">Remarks</h5>
+  <div class="markdown level1 remarks"><p>Linear gradients created with the stop-only constructor use 180 degrees.</p>
+</div>
+  <a id="Gubb_Styling_CssGradient_CentreX_" data-uid="Gubb.Styling.CssGradient.CentreX*"></a>
+  <h4 id="Gubb_Styling_CssGradient_CentreX" data-uid="Gubb.Styling.CssGradient.CentreX">CentreX</h4>
+  <div class="markdown level1 summary"><p>Gets the radial centre's normalised horizontal coordinate.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public double CentreX { get; }</code></pre>
+  </div>
+  <a id="Gubb_Styling_CssGradient_CentreY_" data-uid="Gubb.Styling.CssGradient.CentreY*"></a>
+  <h4 id="Gubb_Styling_CssGradient_CentreY" data-uid="Gubb.Styling.CssGradient.CentreY">CentreY</h4>
+  <div class="markdown level1 summary"><p>Gets the radial centre's normalised vertical coordinate.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public double CentreY { get; }</code></pre>
+  </div>
+  <a id="Gubb_Styling_CssGradient_Kind_" data-uid="Gubb.Styling.CssGradient.Kind*"></a>
+  <h4 id="Gubb_Styling_CssGradient_Kind" data-uid="Gubb.Styling.CssGradient.Kind">Kind</h4>
+  <div class="markdown level1 summary"><p>Gets the gradient geometry.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public CssGradientKind Kind { get; }</code></pre>
+  </div>
+  <a id="Gubb_Styling_CssGradient_Stops_" data-uid="Gubb.Styling.CssGradient.Stops*"></a>
+  <h4 id="Gubb_Styling_CssGradient_Stops" data-uid="Gubb.Styling.CssGradient.Stops">Stops</h4>
+  <div class="markdown level1 summary"><p>Gets the copied gradient stops in non-decreasing offset order.</p>
 </div>
   <div class="markdown level1 conceptual"></div>
   <h5 class="declaration">Declaration</h5>
@@ -256,14 +352,14 @@
   </div>
   <h3 id="methods">Methods
 </h3>
-  <a id="Gubb_Styling_CssVerticalGradient_Equals_" data-uid="Gubb.Styling.CssVerticalGradient.Equals*"></a>
-  <h4 id="Gubb_Styling_CssVerticalGradient_Equals_Gubb_Styling_CssVerticalGradient_" data-uid="Gubb.Styling.CssVerticalGradient.Equals(Gubb.Styling.CssVerticalGradient)">Equals(CssVerticalGradient?)</h4>
-  <div class="markdown level1 summary"><p>Compares this gradient with another by stop values and order.</p>
+  <a id="Gubb_Styling_CssGradient_Equals_" data-uid="Gubb.Styling.CssGradient.Equals*"></a>
+  <h4 id="Gubb_Styling_CssGradient_Equals_Gubb_Styling_CssGradient_" data-uid="Gubb.Styling.CssGradient.Equals(Gubb.Styling.CssGradient)">Equals(CssGradient?)</h4>
+  <div class="markdown level1 summary"><p>Compares this gradient with another by geometry and ordered stop values.</p>
 </div>
   <div class="markdown level1 conceptual"></div>
   <h5 class="declaration">Declaration</h5>
   <div class="codewrapper">
-    <pre><code class="lang-csharp hljs">public bool Equals(CssVerticalGradient? other)</code></pre>
+    <pre><code class="lang-csharp hljs">public bool Equals(CssGradient? other)</code></pre>
   </div>
   <h5 class="parameters">Parameters</h5>
   <table class="table table-bordered table-condensed">
@@ -276,10 +372,9 @@
     </thead>
     <tbody>
       <tr>
-        <td><a class="xref" href="Gubb.Styling.CssVerticalGradient.html">CssVerticalGradient</a></td>
+        <td><a class="xref" href="Gubb.Styling.CssGradient.html">CssGradient</a></td>
         <td><span class="parametername">other</span></td>
-        <td><p>The gradient to compare.</p>
-</td>
+        <td></td>
       </tr>
     </tbody>
   </table>
@@ -294,14 +389,13 @@
     <tbody>
       <tr>
         <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.boolean">bool</a></td>
-        <td><p><a href="https://learn.microsoft.com/dotnet/csharp/language-reference/builtin-types/bool">true</a> when both gradients contain the same ordered stops.</p>
-</td>
+        <td></td>
       </tr>
     </tbody>
   </table>
-  <a id="Gubb_Styling_CssVerticalGradient_Equals_" data-uid="Gubb.Styling.CssVerticalGradient.Equals*"></a>
-  <h4 id="Gubb_Styling_CssVerticalGradient_Equals_System_Object_" data-uid="Gubb.Styling.CssVerticalGradient.Equals(System.Object)">Equals(object?)</h4>
-  <div class="markdown level1 summary"><p>Compares this gradient with another object by ordered stop values.</p>
+  <a id="Gubb_Styling_CssGradient_Equals_" data-uid="Gubb.Styling.CssGradient.Equals*"></a>
+  <h4 id="Gubb_Styling_CssGradient_Equals_System_Object_" data-uid="Gubb.Styling.CssGradient.Equals(System.Object)">Equals(object?)</h4>
+  <div class="markdown level1 summary"><p>Compares this gradient with another object by geometry and ordered stop values.</p>
 </div>
   <div class="markdown level1 conceptual"></div>
   <h5 class="declaration">Declaration</h5>
@@ -342,9 +436,9 @@
   </table>
   <h5 class="overrides">Overrides</h5>
   <div><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.object.equals#system-object-equals(system-object)">object.Equals(object)</a></div>
-  <a id="Gubb_Styling_CssVerticalGradient_GetHashCode_" data-uid="Gubb.Styling.CssVerticalGradient.GetHashCode*"></a>
-  <h4 id="Gubb_Styling_CssVerticalGradient_GetHashCode" data-uid="Gubb.Styling.CssVerticalGradient.GetHashCode">GetHashCode()</h4>
-  <div class="markdown level1 summary"><p>Returns a hash code derived from the ordered stops.</p>
+  <a id="Gubb_Styling_CssGradient_GetHashCode_" data-uid="Gubb.Styling.CssGradient.GetHashCode*"></a>
+  <h4 id="Gubb_Styling_CssGradient_GetHashCode" data-uid="Gubb.Styling.CssGradient.GetHashCode">GetHashCode()</h4>
+  <div class="markdown level1 summary"><p>Returns a hash code derived from geometry and ordered stops.</p>
 </div>
   <div class="markdown level1 conceptual"></div>
   <h5 class="declaration">Declaration</h5>
@@ -368,9 +462,57 @@
   </table>
   <h5 class="overrides">Overrides</h5>
   <div><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.object.gethashcode">object.GetHashCode()</a></div>
-  <a id="Gubb_Styling_CssVerticalGradient_ToString_" data-uid="Gubb.Styling.CssVerticalGradient.ToString*"></a>
-  <h4 id="Gubb_Styling_CssVerticalGradient_ToString" data-uid="Gubb.Styling.CssVerticalGradient.ToString">ToString()</h4>
-  <div class="markdown level1 summary"><p>Returns the canonical stop representation used for diagnostics.</p>
+  <a id="Gubb_Styling_CssGradient_Linear_" data-uid="Gubb.Styling.CssGradient.Linear*"></a>
+  <h4 id="Gubb_Styling_CssGradient_Linear_System_Double_System_Collections_Generic_IEnumerable_Gubb_Styling_CssGradientStop__" data-uid="Gubb.Styling.CssGradient.Linear(System.Double,System.Collections.Generic.IEnumerable{Gubb.Styling.CssGradientStop})">Linear(double, IEnumerable&lt;CssGradientStop&gt;)</h4>
+  <div class="markdown level1 summary"><p>Creates a linear gradient at an angle measured clockwise from up.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public static CssGradient Linear(double angleDegrees, IEnumerable&lt;CssGradientStop&gt; stops)</code></pre>
+  </div>
+  <h5 class="parameters">Parameters</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Name</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.double">double</a></td>
+        <td><span class="parametername">angleDegrees</span></td>
+        <td><p>A finite angle in degrees; values are normalised to 0 through less than 360.</p>
+</td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.collections.generic.ienumerable-1">IEnumerable</a>&lt;<a class="xref" href="Gubb.Styling.CssGradientStop.html">CssGradientStop</a>&gt;</td>
+        <td><span class="parametername">stops</span></td>
+        <td><p>The source stops, copied during construction.</p>
+</td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 class="returns">Returns</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="Gubb.Styling.CssGradient.html">CssGradient</a></td>
+        <td></td>
+      </tr>
+    </tbody>
+  </table>
+  <a id="Gubb_Styling_CssGradient_ToString_" data-uid="Gubb.Styling.CssGradient.ToString*"></a>
+  <h4 id="Gubb_Styling_CssGradient_ToString" data-uid="Gubb.Styling.CssGradient.ToString">ToString()</h4>
+  <div class="markdown level1 summary"><p>Returns the canonical gradient representation used for diagnostics.</p>
 </div>
   <div class="markdown level1 conceptual"></div>
   <h5 class="declaration">Declaration</h5>
@@ -402,7 +544,7 @@
 </article></div>
           </div>
         </div>
-        <footer>Gubb 0.8.2 · APIs and compiled form formats may change.</footer>
+        <footer>Gubb 0.8.3 · APIs and compiled form formats may change.</footer>
       </main>
     </div>
     <script src="styles/docfx.vendor.min.js"></script>

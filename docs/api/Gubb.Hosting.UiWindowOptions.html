@@ -17,7 +17,7 @@
   </head>
   <body class="api-reference" data-spy="scroll" data-target="#affix" data-offset="120">
     <a class="skip-link" href="#content">Skip to content</a>
-    <header class="site-header"><a class="brand" href="../index.html">Gubb 0.8.2</a></header>
+    <header class="site-header"><a class="brand" href="../index.html">Gubb 0.8.3</a></header>
     <div class="docs-layout">
       <div class="api-sidebar">
         <div class="api-search">
@@ -274,12 +274,14 @@
   </div>
   <a id="Gubb_Hosting_UiWindowOptions_Icon_" data-uid="Gubb.Hosting.UiWindowOptions.Icon*"></a>
   <h4 id="Gubb_Hosting_UiWindowOptions_Icon" data-uid="Gubb.Hosting.UiWindowOptions.Icon">Icon</h4>
-  <div class="markdown level1 summary"><p>Optional image shown before the title in an ordinary Gubb-drawn caption.</p>
+  <div class="markdown level1 summary"><p>Optional SVG or PNG image shown before the title in an ordinary Gubb-drawn caption.
+Code that reads this property as <a class="xref" href="Gubb.Assets.RasterImage.html">RasterImage</a> must use <a class="xref" href="Gubb.Assets.IconImage.html">IconImage</a> or check the type.
+Rebuild binaries that use the previous property signature.</p>
 </div>
   <div class="markdown level1 conceptual"></div>
   <h5 class="declaration">Declaration</h5>
   <div class="codewrapper">
-    <pre><code class="lang-csharp hljs">public RasterImage? Icon { get; init; }</code></pre>
+    <pre><code class="lang-csharp hljs">public IconImage? Icon { get; init; }</code></pre>
   </div>
   <a id="Gubb_Hosting_UiWindowOptions_MinimumContentHeight_" data-uid="Gubb.Hosting.UiWindowOptions.MinimumContentHeight*"></a>
   <h4 id="Gubb_Hosting_UiWindowOptions_MinimumContentHeight" data-uid="Gubb.Hosting.UiWindowOptions.MinimumContentHeight">MinimumContentHeight</h4>
@@ -376,7 +378,7 @@
 </article></div>
           </div>
         </div>
-        <footer>Gubb 0.8.2 · APIs and compiled form formats may change.</footer>
+        <footer>Gubb 0.8.3 · APIs and compiled form formats may change.</footer>
       </main>
     </div>
     <script src="styles/docfx.vendor.min.js"></script>

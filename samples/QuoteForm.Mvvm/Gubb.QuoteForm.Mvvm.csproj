@@ -19,7 +19,7 @@
     <GubbQuoteFormBindingClass>Gubb.QuoteForm.Mvvm.QuoteFormView</GubbQuoteFormBindingClass>
     <GubbQuoteFormDirectory Condition="Exists('$(MSBuildThisFileDirectory)..\Shared\QuoteForm\$(GubbQuoteFormEntry)')">$(MSBuildThisFileDirectory)..\Shared\QuoteForm\</GubbQuoteFormDirectory>
     <GubbQuoteFormDirectory Condition="'$(GubbQuoteFormDirectory)' == ''">$(MSBuildThisFileDirectory)Forms\</GubbQuoteFormDirectory>
-    <GubbPackageVersion Condition="'$(GubbPackageVersion)' == '' and !Exists('$(MSBuildThisFileDirectory)..\Shared\QuoteForm\$(GubbQuoteFormEntry)')">0.8.2</GubbPackageVersion>
+    <GubbPackageVersion Condition="'$(GubbPackageVersion)' == '' and !Exists('$(MSBuildThisFileDirectory)..\Shared\QuoteForm\$(GubbQuoteFormEntry)')">0.8.3</GubbPackageVersion>
   </PropertyGroup>
   <PropertyGroup Condition="'$(Configuration)' == 'LinuxDebug'">
     <DebugSymbols>true</DebugSymbols>

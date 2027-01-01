@@ -17,7 +17,7 @@
   </head>
   <body class="api-reference" data-spy="scroll" data-target="#affix" data-offset="120">
     <a class="skip-link" href="#content">Skip to content</a>
-    <header class="site-header"><a class="brand" href="../index.html">Gubb 0.8.2</a></header>
+    <header class="site-header"><a class="brand" href="../index.html">Gubb 0.8.3</a></header>
     <div class="docs-layout">
       <div class="api-sidebar">
         <div class="api-search">
@@ -265,6 +265,9 @@
       </tr>
     </tbody>
   </table>
+  <h5 id="Gubb_Controls_TabViewDockLink_MovePage_Gubb_Controls_TabView_Gubb_Ui_UiElement__remarks">Remarks</h5>
+  <div class="markdown level1 remarks"><p>The transfer commits before selection events run. Editing other pages in a source handler preserves the destination event. Selecting a different destination page supersedes it, even if the handler then selects the transferred page again. If a handler throws, the transfer remains committed and a still-current destination event is attempted before the error is propagated.</p>
+</div>
   <h5 class="exceptions">Exceptions</h5>
   <table class="table table-bordered table-condensed">
     <thead>
@@ -304,7 +307,7 @@
 </article></div>
           </div>
         </div>
-        <footer>Gubb 0.8.2 · APIs and compiled form formats may change.</footer>
+        <footer>Gubb 0.8.3 · APIs and compiled form formats may change.</footer>
       </main>
     </div>
     <script src="styles/docfx.vendor.min.js"></script>

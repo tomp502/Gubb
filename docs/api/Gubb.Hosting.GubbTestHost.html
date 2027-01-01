@@ -17,7 +17,7 @@
   </head>
   <body class="api-reference" data-spy="scroll" data-target="#affix" data-offset="120">
     <a class="skip-link" href="#content">Skip to content</a>
-    <header class="site-header"><a class="brand" href="../index.html">Gubb 0.8.2</a></header>
+    <header class="site-header"><a class="brand" href="../index.html">Gubb 0.8.3</a></header>
     <div class="docs-layout">
       <div class="api-sidebar">
         <div class="api-search">
@@ -160,7 +160,7 @@
 
 
   <h1 id="Gubb_Hosting_GubbTestHost" data-uid="Gubb.Hosting.GubbTestHost" class="text-break">Class GubbTestHost</h1>
-  <div class="markdown level0 summary"><p>Connects an opted-in window to a local test runner for read-only observation.</p>
+  <div class="markdown level0 summary"><p>Connects an opted-in window to a local UiPilot runner.</p>
 </div>
   <div class="markdown level0 conceptual"></div>
   <div class="inheritance">
@@ -198,6 +198,9 @@
   <div class="codewrapper">
     <pre><code class="lang-csharp hljs">public static class GubbTestHost</code></pre>
   </div>
+  <h5 id="Gubb_Hosting_GubbTestHost_remarks"><strong>Remarks</strong></h5>
+  <div class="markdown level0 remarks"><p>On Wayland the runner can open and close a temporary test window to interrupt a held drag.</p>
+</div>
   <h3 id="methods">Methods
 </h3>
   <a id="Gubb_Hosting_GubbTestHost_ConnectIfRequested_" data-uid="Gubb.Hosting.GubbTestHost.ConnectIfRequested*"></a>
@@ -264,11 +267,49 @@
       </tr>
     </tbody>
   </table>
+  <a id="Gubb_Hosting_GubbTestHost_RegisterCompanionForTesting_" data-uid="Gubb.Hosting.GubbTestHost.RegisterCompanionForTesting*"></a>
+  <h4 id="Gubb_Hosting_GubbTestHost_RegisterCompanionForTesting_System_IDisposable_Gubb_Hosting_UiWindow_" data-uid="Gubb.Hosting.GubbTestHost.RegisterCompanionForTesting(System.IDisposable,Gubb.Hosting.UiWindow)">RegisterCompanionForTesting(IDisposable?, UiWindow)</h4>
+  <div class="markdown level1 summary"><p>Registers an independently opened window with an authenticated test connection.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public static void RegisterCompanionForTesting(IDisposable? connection, UiWindow companion)</code></pre>
+  </div>
+  <h5 class="parameters">Parameters</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Name</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.idisposable">IDisposable</a></td>
+        <td><span class="parametername">connection</span></td>
+        <td><p>The connection returned by <a class="xref" href="Gubb.Hosting.GubbTestHost.html#Gubb_Hosting_GubbTestHost_ConnectIfRequested_Gubb_Hosting_UiWindow_">ConnectIfRequested(UiWindow)</a>.</p>
+</td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="Gubb.Hosting.UiWindow.html">UiWindow</a></td>
+        <td><span class="parametername">companion</span></td>
+        <td><p>An independent top-level window. Call this method on that window's UI thread.</p>
+</td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 id="Gubb_Hosting_GubbTestHost_RegisterCompanionForTesting_System_IDisposable_Gubb_Hosting_UiWindow__remarks">Remarks</h5>
+  <div class="markdown level1 remarks"><p>A Win32 or Wayland test connection can observe one companion at a time. Closing it releases the registration.
+Wayland registration sets the native title to a test marker and leaves the application's title unchanged.
+A null connection or a connection to another platform leaves the window unchanged.</p>
+</div>
 
 </article></div>
           </div>
         </div>
-        <footer>Gubb 0.8.2 · APIs and compiled form formats may change.</footer>
+        <footer>Gubb 0.8.3 · APIs and compiled form formats may change.</footer>
       </main>
     </div>
     <script src="styles/docfx.vendor.min.js"></script>

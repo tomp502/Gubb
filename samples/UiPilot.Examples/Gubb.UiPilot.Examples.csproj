@@ -9,7 +9,7 @@
     <RestoreAdditionalProjectSources Condition="'$(GUBB_PACKAGE_FEED)' != ''">$(RestoreAdditionalProjectSources);$(GUBB_PACKAGE_FEED)</RestoreAdditionalProjectSources>
   </PropertyGroup>
   <PropertyGroup>
-    <GubbPackageVersion Condition="'$(GubbPackageVersion)' == ''">0.8.2</GubbPackageVersion>
+    <GubbPackageVersion Condition="'$(GubbPackageVersion)' == ''">0.8.3</GubbPackageVersion>
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="Gubb.UiPilot" Version="[$(GubbPackageVersion)]" />

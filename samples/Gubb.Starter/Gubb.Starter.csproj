@@ -29,8 +29,8 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <PackageReference Include="Gubb.Windows" Version="[0.8.2]" Condition="'$(GubbStarterPlatform)' == 'Win32'" />
-    <PackageReference Include="Gubb.Linux" Version="[0.8.2]" Condition="'$(GubbStarterPlatform)' == 'Linux'" />
+    <PackageReference Include="Gubb.Windows" Version="[0.8.3]" Condition="'$(GubbStarterPlatform)' == 'Win32'" />
+    <PackageReference Include="Gubb.Linux" Version="[0.8.3]" Condition="'$(GubbStarterPlatform)' == 'Linux'" />
   </ItemGroup>
 
   <ItemGroup>

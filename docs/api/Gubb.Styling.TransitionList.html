@@ -1,0 +1,446 @@
+<!doctype html>
+<html lang="en-GB">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="color-scheme" content="dark light">
+    <script src="../theme.js"></script>
+    <title>Class TransitionList — Gubb API</title>
+    <link rel="stylesheet" href="styles/docfx.css">
+    <link rel="stylesheet" href="../docs.css">
+    <link rel="stylesheet" href="../code.css">
+    <link rel="stylesheet" href="styles/gubb-api.css">
+    <meta property="docfx:navrel" content="toc.html">
+    <meta property="docfx:tocrel" content="toc.html">
+  <meta property="docfx:rel" content="">
+  
+  </head>
+  <body class="api-reference" data-spy="scroll" data-target="#affix" data-offset="120">
+    <a class="skip-link" href="#content">Skip to content</a>
+    <header class="site-header"><a class="brand" href="../index.html">Gubb 0.8.3</a></header>
+    <div class="docs-layout">
+      <div class="api-sidebar">
+        <div class="api-search">
+          <form role="search" id="search">
+            <label for="search-query">Search API</label>
+            <input type="search" id="search-query" autocomplete="off" placeholder="Search API">
+          </form>
+          <div id="search-results" class="api-search-results" aria-label="API search results">
+            <div class="search-list">Search Results for <span></span></div>
+            <div class="sr-items" role="region" aria-label="Search results" aria-live="polite" tabindex="0"><p class="api-search-loading">Loading search index…</p></div>
+            <ul id="pagination" data-first="First" data-prev="Previous" data-next="Next" data-last="Last"></ul>
+          </div>
+        </div>
+        <nav class="docs-nav" aria-label="Documentation">
+          <a href="../index.html">Docs home</a>
+          <a href="../samples.html">Samples</a>
+          <a href="index.html" aria-current="page">API reference</a>
+          <details class="api-type-menu">
+            <summary>Browse API types</summary>
+            <div class="sidenav hide-when-search" id="sidetoggle">
+              <div id="sidetoc"></div>
+            </div>
+          </details>
+          <details class="guide-menu" open>
+  <summary>Guides</summary>
+  <details class="guide-group">
+    <summary>Get started</summary>
+    <a href="../first-application.html">First app</a>
+    <a href="../form-authoring.html">Form authoring</a>
+    <a href="../layout.html">Layout</a>
+    <a href="../settings-form.html">Settings form</a>
+    <a href="../calculator.html">Calculator</a>
+    <a href="../build-and-distribute.html">Build and distribute</a>
+  </details>
+  <details class="guide-group">
+    <summary>Basics</summary>
+    <a href="../button.html">Button</a>
+    <a href="../rating.html">Rating</a>
+    <a href="../label.html">Label</a>
+    <a href="../link-label.html">LinkLabel</a>
+    <a href="../check-box.html">CheckBox</a>
+    <a href="../radio-button.html">RadioButton</a>
+    <a href="../toggle-button.html">ToggleButton</a>
+    <a href="../segmented-choice.html">SegmentedChoice</a>
+  </details>
+  <details class="guide-group">
+    <summary>Advanced guides</summary>
+    <a href="../advanced.html">Overview</a>
+    <a href="../settings-advanced.html">Restore defaults</a>
+    <a href="../calculator-operation.html">Calculator operation</a>
+    <a href="../jobs-desk-column.html">Jobs Desk column</a>
+    <a href="../reuse-search-field.html">Reuse SearchField</a>
+  </details>
+  <details class="guide-group">
+    <summary>Text &amp; input</summary>
+    <a href="../text-box.html">TextBox</a>
+    <a href="../text-editor.html">TextEditor</a>
+    <a href="../numeric-up-down.html">NumericUpDown</a>
+    <a href="../domain-up-down.html">DomainUpDown</a>
+    <a href="../combo-box.html">ComboBox</a>
+    <a href="../drop-down-list.html">DropDownList</a>
+    <a href="../date-picker.html">DatePicker</a>
+    <a href="../calendar.html">Calendar</a>
+    <a href="../time-picker.html">TimePicker</a>
+    <a href="../colour-field.html">ColourField</a>
+    <a href="../colour-picker.html">ColourPicker</a>
+    <a href="../slider.html">Slider</a>
+    <a href="../range-slider.html">RangeSlider</a>
+  </details>
+  <details class="guide-group">
+    <summary>Lists &amp; data</summary>
+    <a href="../list-box.html">ListBox</a>
+    <a href="../list-view.html">ListView</a>
+    <a href="../tree-view.html">TreeView</a>
+    <a href="../data-grid.html">DataGrid</a>
+    <a href="../property-grid.html">PropertyGrid</a>
+  </details>
+  <details class="guide-group">
+    <summary>Display &amp; commands</summary>
+    <a href="../progress-bar.html">ProgressBar</a>
+    <a href="../image.html">Image</a>
+    <a href="../rectangle.html">Rectangle</a>
+    <a href="../rich-text-view.html">RichTextView</a>
+    <a href="../tool-bar.html">ToolBar</a>
+    <a href="../status-bar.html">StatusBar</a>
+    <a href="../bar-chart.html">BarChart</a>
+    <a href="../split-button.html">SplitButton</a>
+  </details>
+  <details class="guide-group">
+    <summary>Containers &amp; custom views</summary>
+    <a href="../tab-view.html">TabView</a>
+    <a href="../group-box.html">GroupBox</a>
+    <a href="../expander.html">Expander</a>
+    <a href="../split-container.html">SplitContainer</a>
+    <a href="../scroll-panel.html">ScrollPanel</a>
+    <a href="../scroll-bar.html">ScrollBar</a>
+    <a href="../scroll-viewport.html">ScrollViewport</a>
+    <a href="../custom-control.html">Custom Control</a>
+    <a href="../ui-file-browser.html">UiFileBrowser</a>
+    <a href="../ui-preview.html">UiPreview</a>
+    <a href="../vulkan-canvas-control.html">VulkanCanvasControl</a>
+    <a href="../hosted-vulkan-control.html">HostedVulkanControl</a>
+  </details>
+  <details class="guide-group">
+    <summary>Application guides</summary>
+    <a href="../binding.html">Binding</a>
+    <a href="../compiled-format.html">Compiled Format</a>
+    <a href="../components.html">Components</a>
+    <a href="../contacts.html">Contacts</a>
+    <a href="../dashboard-benchmark.html">Dashboard benchmark</a>
+    <a href="../designer.html">Designer</a>
+    <a href="../events.html">Events</a>
+    <a href="../jobs-desk.html">Jobs Desk</a>
+    <a href="../recipes.html">Recipes</a>
+    <a href="../reference.html">Reference</a>
+    <a href="../styling.html">Styling</a>
+    <a href="../testing.html">Testing</a>
+    <a href="../themes-and-frames.html">Themes And Frames</a>
+    <a href="../windows.html">Windows</a>
+  </details>
+</details>
+
+
+          <a href="third-party-notices.html">Third-party notices</a>
+          <div id="navbar" class="docfx-navbar-contract" aria-hidden="true" style="display:none"><ul></ul></div>
+        </nav>
+      </div>
+      <main id="content" tabindex="-1" role="main">
+        <div class="api-page">
+          <div class="api-content-layout">
+            <details class="api-member-menu">
+              <summary>On this page</summary>
+              <nav class="bs-docs-sidebar" id="affix" aria-label="Members on this page">
+                <h5>In this article</h5>
+                <div></div>
+              </nav>
+            </details>
+            <div class="article"><article class="content wrap" id="_content" data-uid="Gubb.Styling.TransitionList">
+
+
+
+  <h1 id="Gubb_Styling_TransitionList" data-uid="Gubb.Styling.TransitionList" class="text-break">Class TransitionList</h1>
+  <div class="markdown level0 summary"><p>An immutable list of supported CSS transitions.</p>
+</div>
+  <div class="markdown level0 conceptual"></div>
+  <div class="inheritance">
+    <h5>Inheritance</h5>
+    <div class="level0"><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.object">object</a></div>
+    <div class="level1"><span class="xref">TransitionList</span></div>
+  </div>
+  <div class="implements">
+    <h5>Implements</h5>
+    <div><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.collections.generic.ireadonlylist-1">IReadOnlyList</a>&lt;<a class="xref" href="Gubb.Styling.TransitionEntry.html">TransitionEntry</a>&gt;</div>
+    <div><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.collections.generic.ireadonlycollection-1">IReadOnlyCollection</a>&lt;<a class="xref" href="Gubb.Styling.TransitionEntry.html">TransitionEntry</a>&gt;</div>
+    <div><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.collections.generic.ienumerable-1">IEnumerable</a>&lt;<a class="xref" href="Gubb.Styling.TransitionEntry.html">TransitionEntry</a>&gt;</div>
+    <div><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.collections.ienumerable">IEnumerable</a></div>
+    <div><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.iequatable-1">IEquatable</a>&lt;<a class="xref" href="Gubb.Styling.TransitionList.html">TransitionList</a>&gt;</div>
+  </div>
+  <div class="inheritedMembers">
+    <h5>Inherited Members</h5>
+    <div>
+      <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.object.equals#system-object-equals(system-object-system-object)">object.Equals(object, object)</a>
+    </div>
+    <div>
+      <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.object.gettype">object.GetType()</a>
+    </div>
+    <div>
+      <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.object.referenceequals">object.ReferenceEquals(object, object)</a>
+    </div>
+    <div>
+      <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.object.tostring">object.ToString()</a>
+    </div>
+  </div>
+  <h6><strong>Namespace</strong>: <span class="xref">Gubb</span>.<a class="xref" href="Gubb.Styling.html">Styling</a></h6>
+  <h6><strong>Assembly</strong>: Gubb.dll</h6>
+  <h5 id="Gubb_Styling_TransitionList_syntax">Syntax</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public sealed class TransitionList : IReadOnlyList&lt;TransitionEntry&gt;, IReadOnlyCollection&lt;TransitionEntry&gt;, IEnumerable&lt;TransitionEntry&gt;, IEnumerable, IEquatable&lt;TransitionList&gt;</code></pre>
+  </div>
+  <h3 id="constructors">Constructors
+</h3>
+  <a id="Gubb_Styling_TransitionList__ctor_" data-uid="Gubb.Styling.TransitionList.#ctor*"></a>
+  <h4 id="Gubb_Styling_TransitionList__ctor_Gubb_Styling_TransitionEntry___" data-uid="Gubb.Styling.TransitionList.#ctor(Gubb.Styling.TransitionEntry[])">TransitionList(params TransitionEntry[])</h4>
+  <div class="markdown level1 summary"><p>Copies the supplied transition entries into an immutable CSS transition list.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public TransitionList(params TransitionEntry[] entries)</code></pre>
+  </div>
+  <h5 class="parameters">Parameters</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Name</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="Gubb.Styling.TransitionEntry.html">TransitionEntry</a>[]</td>
+        <td><span class="parametername">entries</span></td>
+        <td></td>
+      </tr>
+    </tbody>
+  </table>
+  <h3 id="properties">Properties
+</h3>
+  <a id="Gubb_Styling_TransitionList_Count_" data-uid="Gubb.Styling.TransitionList.Count*"></a>
+  <h4 id="Gubb_Styling_TransitionList_Count" data-uid="Gubb.Styling.TransitionList.Count">Count</h4>
+  <div class="markdown level1 summary"><p>Gets the number of entries.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public int Count { get; }</code></pre>
+  </div>
+  <a id="Gubb_Styling_TransitionList_Default_" data-uid="Gubb.Styling.TransitionList.Default*"></a>
+  <h4 id="Gubb_Styling_TransitionList_Default" data-uid="Gubb.Styling.TransitionList.Default">Default</h4>
+  <div class="markdown level1 summary"><p>Gets the initial declaration, which has no entries.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public static TransitionList Default { get; }</code></pre>
+  </div>
+  <a id="Gubb_Styling_TransitionList_Item_" data-uid="Gubb.Styling.TransitionList.Item*"></a>
+  <h4 id="Gubb_Styling_TransitionList_Item_System_Int32_" data-uid="Gubb.Styling.TransitionList.Item(System.Int32)">this[int]</h4>
+  <div class="markdown level1 summary"><p>Gets an entry by its position in the authored list.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public TransitionEntry this[int index] { get; }</code></pre>
+  </div>
+  <h5 class="parameters">Parameters</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Name</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.int32">int</a></td>
+        <td><span class="parametername">index</span></td>
+        <td></td>
+      </tr>
+    </tbody>
+  </table>
+  <a id="Gubb_Styling_TransitionList_None_" data-uid="Gubb.Styling.TransitionList.None*"></a>
+  <h4 id="Gubb_Styling_TransitionList_None" data-uid="Gubb.Styling.TransitionList.None">None</h4>
+  <div class="markdown level1 summary"><p>Gets a declaration that disables transitions.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public static TransitionList None { get; }</code></pre>
+  </div>
+  <h3 id="methods">Methods
+</h3>
+  <a id="Gubb_Styling_TransitionList_Equals_" data-uid="Gubb.Styling.TransitionList.Equals*"></a>
+  <h4 id="Gubb_Styling_TransitionList_Equals_Gubb_Styling_TransitionList_" data-uid="Gubb.Styling.TransitionList.Equals(Gubb.Styling.TransitionList)">Equals(TransitionList?)</h4>
+  <div class="markdown level1 summary"><p>Compares transition entries in order.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public bool Equals(TransitionList? other)</code></pre>
+  </div>
+  <h5 class="parameters">Parameters</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Name</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="Gubb.Styling.TransitionList.html">TransitionList</a></td>
+        <td><span class="parametername">other</span></td>
+        <td></td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 class="returns">Returns</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.boolean">bool</a></td>
+        <td></td>
+      </tr>
+    </tbody>
+  </table>
+  <a id="Gubb_Styling_TransitionList_Equals_" data-uid="Gubb.Styling.TransitionList.Equals*"></a>
+  <h4 id="Gubb_Styling_TransitionList_Equals_System_Object_" data-uid="Gubb.Styling.TransitionList.Equals(System.Object)">Equals(object?)</h4>
+  <div class="markdown level1 summary"><p>Compares this list with another object.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public override bool Equals(object? obj)</code></pre>
+  </div>
+  <h5 class="parameters">Parameters</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Name</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.object">object</a></td>
+        <td><span class="parametername">obj</span></td>
+        <td></td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 class="returns">Returns</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.boolean">bool</a></td>
+        <td></td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 class="overrides">Overrides</h5>
+  <div><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.object.equals#system-object-equals(system-object)">object.Equals(object)</a></div>
+  <a id="Gubb_Styling_TransitionList_GetEnumerator_" data-uid="Gubb.Styling.TransitionList.GetEnumerator*"></a>
+  <h4 id="Gubb_Styling_TransitionList_GetEnumerator" data-uid="Gubb.Styling.TransitionList.GetEnumerator">GetEnumerator()</h4>
+  <div class="markdown level1 summary"><p>Enumerates the entries in authored order.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public IEnumerator&lt;TransitionEntry&gt; GetEnumerator()</code></pre>
+  </div>
+  <h5 class="returns">Returns</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.collections.generic.ienumerator-1">IEnumerator</a>&lt;<a class="xref" href="Gubb.Styling.TransitionEntry.html">TransitionEntry</a>&gt;</td>
+        <td></td>
+      </tr>
+    </tbody>
+  </table>
+  <a id="Gubb_Styling_TransitionList_GetHashCode_" data-uid="Gubb.Styling.TransitionList.GetHashCode*"></a>
+  <h4 id="Gubb_Styling_TransitionList_GetHashCode" data-uid="Gubb.Styling.TransitionList.GetHashCode">GetHashCode()</h4>
+  <div class="markdown level1 summary"><p>Combines the entries into a hash code.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public override int GetHashCode()</code></pre>
+  </div>
+  <h5 class="returns">Returns</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.int32">int</a></td>
+        <td></td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 class="overrides">Overrides</h5>
+  <div><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.object.gethashcode">object.GetHashCode()</a></div>
+  <h3 id="implements">Implements</h3>
+  <div>
+      <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.collections.generic.ireadonlylist-1">IReadOnlyList&lt;T&gt;</a>
+  </div>
+  <div>
+      <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.collections.generic.ireadonlycollection-1">IReadOnlyCollection&lt;T&gt;</a>
+  </div>
+  <div>
+      <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.collections.generic.ienumerable-1">IEnumerable&lt;T&gt;</a>
+  </div>
+  <div>
+      <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.collections.ienumerable">IEnumerable</a>
+  </div>
+  <div>
+      <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.iequatable-1">IEquatable&lt;T&gt;</a>
+  </div>
+
+</article></div>
+          </div>
+        </div>
+        <footer>Gubb 0.8.3 · APIs and compiled form formats may change.</footer>
+      </main>
+    </div>
+    <script src="styles/docfx.vendor.min.js"></script>
+    <script src="styles/main.js"></script>
+    <script src="styles/docfx.js"></script>
+  </body>
+</html>

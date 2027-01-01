@@ -17,7 +17,7 @@
   </head>
   <body class="api-reference" data-spy="scroll" data-target="#affix" data-offset="120">
     <a class="skip-link" href="#content">Skip to content</a>
-    <header class="site-header"><a class="brand" href="../index.html">Gubb 0.8.2</a></header>
+    <header class="site-header"><a class="brand" href="../index.html">Gubb 0.8.3</a></header>
     <div class="docs-layout">
       <div class="api-sidebar">
         <div class="api-search">
@@ -160,7 +160,7 @@
 
 
   <h1 id="Gubb_Controls_TimePicker" data-uid="Gubb.Controls.TimePicker" class="text-break">Class TimePicker</h1>
-  <div class="markdown level0 summary"><p>A drawn time editor with separate hour, minute and second fields.</p>
+  <div class="markdown level0 summary"><p>A drawn time editor with separate hour, minute and optional second fields.</p>
 </div>
   <div class="markdown level0 conceptual"></div>
   <div class="inheritance">
@@ -177,6 +177,9 @@
   <div class="inheritedMembers">
     <h5>Inherited Members</h5>
     <div>
+      <a class="xref" href="Gubb.Ui.UiElement.html#Gubb_Ui_UiElement_SetComponentStyleSheets_System_Collections_Generic_IReadOnlyList_Gubb_Styling_StyleSheet__">UiElement.SetComponentStyleSheets(IReadOnlyList&lt;StyleSheet&gt;)</a>
+    </div>
+    <div>
       <a class="xref" href="Gubb.Ui.UiElement.html#Gubb_Ui_UiElement_ObserveResolvedPointerPosition_Gubb_Controls_CustomControlPointerPosition_">UiElement.ObserveResolvedPointerPosition(CustomControlPointerPosition)</a>
     </div>
     <div>
@@ -184,6 +187,21 @@
     </div>
     <div>
       <a class="xref" href="Gubb.Ui.UiElement.html#Gubb_Ui_UiElement_Tag">UiElement.Tag</a>
+    </div>
+    <div>
+      <a class="xref" href="Gubb.Ui.UiElement.html#Gubb_Ui_UiElement_KeyboardActivation">UiElement.KeyboardActivation</a>
+    </div>
+    <div>
+      <a class="xref" href="Gubb.Ui.UiElement.html#Gubb_Ui_UiElement_IsTabStop">UiElement.IsTabStop</a>
+    </div>
+    <div>
+      <a class="xref" href="Gubb.Ui.UiElement.html#Gubb_Ui_UiElement_IsClickable">UiElement.IsClickable</a>
+    </div>
+    <div>
+      <a class="xref" href="Gubb.Ui.UiElement.html#Gubb_Ui_UiElement_Click">UiElement.Click</a>
+    </div>
+    <div>
+      <a class="xref" href="Gubb.Ui.UiElement.html#Gubb_Ui_UiElement_OnClick_System_EventArgs_">UiElement.OnClick(EventArgs)</a>
     </div>
     <div>
       <a class="xref" href="Gubb.Ui.UiElement.html#Gubb_Ui_UiElement_Id">UiElement.Id</a>
@@ -267,6 +285,9 @@
       <a class="xref" href="Gubb.Ui.UiElement.html#Gubb_Ui_UiElement_OnPointerWheel_Gubb_Ui_UiPointerWheelEventArgs_">UiElement.OnPointerWheel(UiPointerWheelEventArgs)</a>
     </div>
     <div>
+      <a class="xref" href="Gubb.Ui.UiElement.html#Gubb_Ui_UiElement_OwnsPointerWheelPart_Gubb_Ui_UiElement_">UiElement.OwnsPointerWheelPart(UiElement)</a>
+    </div>
+    <div>
       <a class="xref" href="Gubb.Ui.UiElement.html#Gubb_Ui_UiElement_InvalidatePaint">UiElement.InvalidatePaint()</a>
     </div>
     <div>
@@ -343,7 +364,7 @@
     <pre><code class="lang-csharp hljs">public class TimePicker : UiElement, IDisposable</code></pre>
   </div>
   <h5 id="Gubb_Controls_TimePicker_remarks"><strong>Remarks</strong></h5>
-  <div class="markdown level0 remarks"><p>Values have whole-second precision. Committing a field value that changes the time raises one selection event; editing uncommitted field text does not. Assigning a different <a class="xref" href="Gubb.Controls.TimePicker.html#Gubb_Controls_TimePicker_SelectedTime">SelectedTime</a> updates all fields as one change.</p>
+  <div class="markdown level0 remarks"><p>Committing a field value that changes the time raises one selection event; editing uncommitted field text does not. Assigning a different <a class="xref" href="Gubb.Controls.TimePicker.html#Gubb_Controls_TimePicker_SelectedTime">SelectedTime</a> updates all fields as one change.</p>
 </div>
   <h3 id="constructors">Constructors
 </h3>
@@ -452,9 +473,37 @@
   </table>
   <h3 id="properties">Properties
 </h3>
+  <a id="Gubb_Controls_TimePicker_Precision_" data-uid="Gubb.Controls.TimePicker.Precision*"></a>
+  <h4 id="Gubb_Controls_TimePicker_Precision" data-uid="Gubb.Controls.TimePicker.Precision">Precision</h4>
+  <div class="markdown level1 summary"><p>Gets or sets the displayed time precision. The default is <a class="xref" href="Gubb.Controls.TimePickerPrecision.html#Gubb_Controls_TimePickerPrecision_Seconds">Seconds</a>.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public TimePickerPrecision Precision { get; set; }</code></pre>
+  </div>
+  <h5 id="Gubb_Controls_TimePicker_Precision_remarks">Remarks</h5>
+  <div class="markdown level1 remarks"><p>Switching to <a class="xref" href="Gubb.Controls.TimePickerPrecision.html#Gubb_Controls_TimePickerPrecision_Minutes">Minutes</a> sets seconds to zero and can raise <a class="xref" href="Gubb.Controls.TimePicker.html#Gubb_Controls_TimePicker_SelectionChanged">SelectionChanged</a> when that changes the selected time. Any precision change clears unfinished input.</p>
+</div>
+  <h5 class="exceptions">Exceptions</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Condition</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.argumentoutofrangeexception">ArgumentOutOfRangeException</a></td>
+        <td><p>The value is not a supported precision.</p>
+</td>
+      </tr>
+    </tbody>
+  </table>
   <a id="Gubb_Controls_TimePicker_SelectedTime_" data-uid="Gubb.Controls.TimePicker.SelectedTime*"></a>
   <h4 id="Gubb_Controls_TimePicker_SelectedTime" data-uid="Gubb.Controls.TimePicker.SelectedTime">SelectedTime</h4>
-  <div class="markdown level1 summary"><p>Gets or sets the selected time at whole-second precision.</p>
+  <div class="markdown level1 summary"><p>Gets or sets the selected time. Minutes precision requires zero seconds.</p>
 </div>
   <div class="markdown level1 conceptual"></div>
   <h5 class="declaration">Declaration</h5>
@@ -472,7 +521,7 @@
     <tbody>
       <tr>
         <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.argumentoutofrangeexception">ArgumentOutOfRangeException</a></td>
-        <td><p>A value with fractional seconds is assigned.</p>
+        <td><p>The value contains fractional seconds or non-zero seconds in minutes precision.</p>
 </td>
       </tr>
     </tbody>
@@ -501,7 +550,7 @@
       <tr>
         <td><a class="xref" href="Gubb.Controls.TimePickerSelectionChangedEventArgs.html">TimePickerSelectionChangedEventArgs</a></td>
         <td><span class="parametername">args</span></td>
-        <td><p>The previous and new selected times.</p>
+        <td><p>The previous and new committed selected times.</p>
 </td>
       </tr>
     </tbody>
@@ -539,7 +588,7 @@
 </article></div>
           </div>
         </div>
-        <footer>Gubb 0.8.2 · APIs and compiled form formats may change.</footer>
+        <footer>Gubb 0.8.3 · APIs and compiled form formats may change.</footer>
       </main>
     </div>
     <script src="styles/docfx.vendor.min.js"></script>

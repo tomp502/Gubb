@@ -17,7 +17,7 @@
   </head>
   <body class="api-reference" data-spy="scroll" data-target="#affix" data-offset="120">
     <a class="skip-link" href="#content">Skip to content</a>
-    <header class="site-header"><a class="brand" href="../index.html">Gubb 0.8.2</a></header>
+    <header class="site-header"><a class="brand" href="../index.html">Gubb 0.8.3</a></header>
     <div class="docs-layout">
       <div class="api-sidebar">
         <div class="api-search">
@@ -160,7 +160,7 @@
 
 
   <h1 id="Gubb_Hosting_GubbApplication" data-uid="Gubb.Hosting.GubbApplication" class="text-break">Class GubbApplication</h1>
-  <div class="markdown level0 summary"><p>Runs a prepared <a class="xref" href="Gubb.Hosting.UiForm.html">UiForm</a> on the desktop host selected by the target project.</p>
+  <div class="markdown level0 summary"><p>Runs a prepared <a class="xref" href="Gubb.Hosting.UiForm.html">UiForm</a> on the desktop host selected for this target.</p>
 </div>
   <div class="markdown level0 conceptual"></div>
   <div class="inheritance">
@@ -199,12 +199,136 @@
     <pre><code class="lang-csharp hljs">public static class GubbApplication</code></pre>
   </div>
   <h5 id="Gubb_Hosting_GubbApplication_remarks"><strong>Remarks</strong></h5>
-  <div class="markdown level0 remarks"><p>The target-specific Desktop.Win32 or Desktop.Wayland project selects the native host; Vulkan
-rendering is used when no renderer is supplied. Running consumes the single-use form and manages
-its context synchronously on the calling thread.</p>
+  <div class="markdown level0 remarks"><p>The desktop target selects Win32 on Windows or the current X11 or Wayland session on Linux.
+Choose a <a class="xref" href="Gubb.Hosting.Renderer.html">Renderer</a> or supply a <a class="xref" href="Gubb.Hosting.UiRendering.html">UiRendering</a> for that host. The default is Vulkan.
+<code>Run</code> and <code>RunWithOptions</code> consume the single-use form and manage its context on the calling thread.</p>
 </div>
   <h3 id="methods">Methods
 </h3>
+  <a id="Gubb_Hosting_GubbApplication_CreateContext_" data-uid="Gubb.Hosting.GubbApplication.CreateContext*"></a>
+  <h4 id="Gubb_Hosting_GubbApplication_CreateContext_Gubb_Hosting_Renderer_Gubb_Hosting_UiContextOptions_" data-uid="Gubb.Hosting.GubbApplication.CreateContext(Gubb.Hosting.Renderer,Gubb.Hosting.UiContextOptions)">CreateContext(Renderer, UiContextOptions)</h4>
+  <div class="markdown level1 summary"><p>Creates a native UI context with the selected renderer and options.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public static UiContext CreateContext(Renderer renderer, UiContextOptions options)</code></pre>
+  </div>
+  <h5 class="parameters">Parameters</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Name</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="Gubb.Hosting.Renderer.html">Renderer</a></td>
+        <td><span class="parametername">renderer</span></td>
+        <td></td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="Gubb.Hosting.UiContextOptions.html">UiContextOptions</a></td>
+        <td><span class="parametername">options</span></td>
+        <td></td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 class="returns">Returns</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="Gubb.Hosting.UiContext.html">UiContext</a></td>
+        <td><p>A context for the calling thread. Dispose it when you have finished using it.</p>
+</td>
+      </tr>
+    </tbody>
+  </table>
+  <a id="Gubb_Hosting_GubbApplication_CreateRendering_" data-uid="Gubb.Hosting.GubbApplication.CreateRendering*"></a>
+  <h4 id="Gubb_Hosting_GubbApplication_CreateRendering_Gubb_Hosting_Renderer_" data-uid="Gubb.Hosting.GubbApplication.CreateRendering(Gubb.Hosting.Renderer)">CreateRendering(Renderer)</h4>
+  <div class="markdown level1 summary"><p>Creates a rendering configuration for this desktop target.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public static UiRendering CreateRendering(Renderer renderer)</code></pre>
+  </div>
+  <h5 class="parameters">Parameters</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Name</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="Gubb.Hosting.Renderer.html">Renderer</a></td>
+        <td><span class="parametername">renderer</span></td>
+        <td></td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 class="returns">Returns</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="Gubb.Hosting.UiRendering.html">UiRendering</a></td>
+        <td></td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 id="Gubb_Hosting_GubbApplication_CreateRendering_Gubb_Hosting_Renderer__remarks">Remarks</h5>
+  <div class="markdown level1 remarks"><p>Linux requires an X11 or Wayland display and supports Vulkan, Software and OpenGL.
+Windows also supports GDI, Direct3D 11 and Direct3D 12.</p>
+</div>
+  <a id="Gubb_Hosting_GubbApplication_Run_" data-uid="Gubb.Hosting.GubbApplication.Run*"></a>
+  <h4 id="Gubb_Hosting_GubbApplication_Run_Gubb_Hosting_UiForm_Gubb_Hosting_Renderer_" data-uid="Gubb.Hosting.GubbApplication.Run(Gubb.Hosting.UiForm,Gubb.Hosting.Renderer)">Run(UiForm, Renderer)</h4>
+  <div class="markdown level1 summary"><p>Runs the form with the selected renderer and default context options.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">[OverloadResolutionPriority(-1)]
+public static void Run(UiForm form, Renderer renderer)</code></pre>
+  </div>
+  <h5 class="parameters">Parameters</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Name</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="Gubb.Hosting.UiForm.html">UiForm</a></td>
+        <td><span class="parametername">form</span></td>
+        <td></td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="Gubb.Hosting.Renderer.html">Renderer</a></td>
+        <td><span class="parametername">renderer</span></td>
+        <td></td>
+      </tr>
+    </tbody>
+  </table>
   <a id="Gubb_Hosting_GubbApplication_Run_" data-uid="Gubb.Hosting.GubbApplication.Run*"></a>
   <h4 id="Gubb_Hosting_GubbApplication_Run_Gubb_Hosting_UiForm_Gubb_Hosting_UiRendering_" data-uid="Gubb.Hosting.GubbApplication.Run(Gubb.Hosting.UiForm,Gubb.Hosting.UiRendering)">Run(UiForm, UiRendering?)</h4>
   <div class="markdown level1 summary"><p>Runs the form with default context options and the selected desktop host.</p>
@@ -288,7 +412,7 @@ its context synchronously on the calling thread.</p>
       <tr>
         <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.string">string</a></td>
         <td><span class="parametername">waylandAppId</span></td>
-        <td><p>The application identifier passed to the Wayland host; ignored by the Win32 host.</p>
+        <td><p>The application identifier passed to the Wayland host; ignored by Win32 and X11.</p>
 </td>
       </tr>
     </tbody>
@@ -306,6 +430,43 @@ its context synchronously on the calling thread.</p>
         <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.argumentnullexception">ArgumentNullException</a></td>
         <td><p><code class="paramref">form</code> is <a href="https://learn.microsoft.com/dotnet/csharp/language-reference/keywords/null">null</a>.</p>
 </td>
+      </tr>
+    </tbody>
+  </table>
+  <a id="Gubb_Hosting_GubbApplication_RunWithOptions_" data-uid="Gubb.Hosting.GubbApplication.RunWithOptions*"></a>
+  <h4 id="Gubb_Hosting_GubbApplication_RunWithOptions_Gubb_Hosting_UiForm_Gubb_Hosting_UiContextOptions_Gubb_Hosting_Renderer_" data-uid="Gubb.Hosting.GubbApplication.RunWithOptions(Gubb.Hosting.UiForm,Gubb.Hosting.UiContextOptions,Gubb.Hosting.Renderer)">RunWithOptions(UiForm, UiContextOptions, Renderer)</h4>
+  <div class="markdown level1 summary"><p>Runs the form with the selected renderer and supplied context options.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">[OverloadResolutionPriority(-1)]
+public static void RunWithOptions(UiForm form, UiContextOptions options, Renderer renderer)</code></pre>
+  </div>
+  <h5 class="parameters">Parameters</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Name</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="Gubb.Hosting.UiForm.html">UiForm</a></td>
+        <td><span class="parametername">form</span></td>
+        <td></td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="Gubb.Hosting.UiContextOptions.html">UiContextOptions</a></td>
+        <td><span class="parametername">options</span></td>
+        <td></td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="Gubb.Hosting.Renderer.html">Renderer</a></td>
+        <td><span class="parametername">renderer</span></td>
+        <td></td>
       </tr>
     </tbody>
   </table>
@@ -348,6 +509,9 @@ its context synchronously on the calling thread.</p>
       </tr>
     </tbody>
   </table>
+  <h5 id="Gubb_Hosting_GubbApplication_RunWithOptions_Gubb_Hosting_UiForm_Gubb_Hosting_UiContextOptions_Gubb_Hosting_UiRendering__remarks">Remarks</h5>
+  <div class="markdown level1 remarks"><p>The host creates and disposes the context. Supply a fresh form for each run.</p>
+</div>
   <h5 class="exceptions">Exceptions</h5>
   <table class="table table-bordered table-condensed">
     <thead>
@@ -368,7 +532,7 @@ its context synchronously on the calling thread.</p>
 </article></div>
           </div>
         </div>
-        <footer>Gubb 0.8.2 · APIs and compiled form formats may change.</footer>
+        <footer>Gubb 0.8.3 · APIs and compiled form formats may change.</footer>
       </main>
     </div>
     <script src="styles/docfx.vendor.min.js"></script>

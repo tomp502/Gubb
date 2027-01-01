@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="color-scheme" content="dark light">
     <script src="../theme.js"></script>
-    <title>Struct BorderRadiusTransition — Gubb API</title>
+    <title>Enum TransitionEasing — Gubb API</title>
     <link rel="stylesheet" href="styles/docfx.css">
     <link rel="stylesheet" href="../docs.css">
     <link rel="stylesheet" href="../code.css">
@@ -17,7 +17,7 @@
   </head>
   <body class="api-reference" data-spy="scroll" data-target="#affix" data-offset="120">
     <a class="skip-link" href="#content">Skip to content</a>
-    <header class="site-header"><a class="brand" href="../index.html">Gubb 0.8.2</a></header>
+    <header class="site-header"><a class="brand" href="../index.html">Gubb 0.8.3</a></header>
     <div class="docs-layout">
       <div class="api-sidebar">
         <div class="api-search">
@@ -155,155 +155,52 @@
                 <div></div>
               </nav>
             </details>
-            <div class="article"><article class="content wrap" id="_content" data-uid="Gubb.Styling.BorderRadiusTransition">
+            <div class="article"><article class="content wrap" id="_content" data-uid="Gubb.Styling.TransitionEasing">
 
 
 
-  <h1 id="Gubb_Styling_BorderRadiusTransition" data-uid="Gubb.Styling.BorderRadiusTransition" class="text-break">Struct BorderRadiusTransition</h1>
-  <div class="markdown level0 summary"><p>Transition timing and target metadata for a supported border-radius or background-colour transition.</p>
+
+  <h1 id="Gubb_Styling_TransitionEasing" data-uid="Gubb.Styling.TransitionEasing" class="text-break">Enum TransitionEasing</h1>
+  <div class="markdown level0 summary"><p>A timing curve supported by CSS transitions.</p>
 </div>
   <div class="markdown level0 conceptual"></div>
-  <div class="implements">
-    <h5>Implements</h5>
-    <div><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.iequatable-1">IEquatable</a>&lt;<a class="xref" href="Gubb.Styling.BorderRadiusTransition.html">BorderRadiusTransition</a>&gt;</div>
-  </div>
-  <div class="inheritedMembers">
-    <h5>Inherited Members</h5>
-    <div>
-      <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.valuetype.equals">ValueType.Equals(object)</a>
-    </div>
-    <div>
-      <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.valuetype.gethashcode">ValueType.GetHashCode()</a>
-    </div>
-    <div>
-      <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.valuetype.tostring">ValueType.ToString()</a>
-    </div>
-    <div>
-      <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.object.equals#system-object-equals(system-object-system-object)">object.Equals(object, object)</a>
-    </div>
-    <div>
-      <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.object.gettype">object.GetType()</a>
-    </div>
-    <div>
-      <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.object.referenceequals">object.ReferenceEquals(object, object)</a>
-    </div>
-  </div>
   <h6><strong>Namespace</strong>: <span class="xref">Gubb</span>.<a class="xref" href="Gubb.Styling.html">Styling</a></h6>
   <h6><strong>Assembly</strong>: Gubb.dll</h6>
-  <h5 id="Gubb_Styling_BorderRadiusTransition_syntax">Syntax</h5>
+  <h5 id="Gubb_Styling_TransitionEasing_syntax">Syntax</h5>
   <div class="codewrapper">
-    <pre><code class="lang-csharp hljs">public readonly record struct BorderRadiusTransition : IEquatable&lt;BorderRadiusTransition&gt;</code></pre>
+    <pre><code class="lang-csharp hljs">public enum TransitionEasing</code></pre>
   </div>
-  <h5 id="Gubb_Styling_BorderRadiusTransition_remarks"><strong>Remarks</strong></h5>
-  <div class="markdown level0 remarks"><p><a class="xref" href="Gubb.Styling.BorderRadiusTransition.html#Gubb_Styling_BorderRadiusTransition_Kind">Kind</a> and <a class="xref" href="Gubb.Styling.BorderRadiusTransition.html#Gubb_Styling_BorderRadiusTransition_DurationSeconds">DurationSeconds</a> describe timing; the target is retained in the value as well. Copy the whole value to preserve that target. <a class="xref" href="Gubb.Styling.BorderRadiusTransition.html#Gubb_Styling_BorderRadiusTransition_Linear_System_Double_">Linear(double)</a> creates a border-radius transition and is not a lossless copy of arbitrary transition metadata.</p>
-</div>
-  <h3 id="properties">Properties
+  <h3 id="fields">Fields
 </h3>
-  <a id="Gubb_Styling_BorderRadiusTransition_Default_" data-uid="Gubb.Styling.BorderRadiusTransition.Default*"></a>
-  <h4 id="Gubb_Styling_BorderRadiusTransition_Default" data-uid="Gubb.Styling.BorderRadiusTransition.Default">Default</h4>
-  <div class="markdown level1 summary"><p>Gets the initial transition declaration.</p>
-</div>
-  <div class="markdown level1 conceptual"></div>
-  <h5 class="declaration">Declaration</h5>
-  <div class="codewrapper">
-    <pre><code class="lang-csharp hljs">public static BorderRadiusTransition Default { get; }</code></pre>
-  </div>
-  <a id="Gubb_Styling_BorderRadiusTransition_DurationSeconds_" data-uid="Gubb.Styling.BorderRadiusTransition.DurationSeconds*"></a>
-  <h4 id="Gubb_Styling_BorderRadiusTransition_DurationSeconds" data-uid="Gubb.Styling.BorderRadiusTransition.DurationSeconds">DurationSeconds</h4>
-  <div class="markdown level1 summary"><p>Gets the requested duration in seconds; zero means no timed interval.</p>
-</div>
-  <div class="markdown level1 conceptual"></div>
-  <h5 class="declaration">Declaration</h5>
-  <div class="codewrapper">
-    <pre><code class="lang-csharp hljs">public double DurationSeconds { get; }</code></pre>
-  </div>
-  <a id="Gubb_Styling_BorderRadiusTransition_Kind_" data-uid="Gubb.Styling.BorderRadiusTransition.Kind*"></a>
-  <h4 id="Gubb_Styling_BorderRadiusTransition_Kind" data-uid="Gubb.Styling.BorderRadiusTransition.Kind">Kind</h4>
-  <div class="markdown level1 summary"><p>Gets the timing form, including the default and disabled states.</p>
-</div>
-  <div class="markdown level1 conceptual"></div>
-  <h5 class="declaration">Declaration</h5>
-  <div class="codewrapper">
-    <pre><code class="lang-csharp hljs">public BorderRadiusTransitionKind Kind { get; }</code></pre>
-  </div>
-  <a id="Gubb_Styling_BorderRadiusTransition_None_" data-uid="Gubb.Styling.BorderRadiusTransition.None*"></a>
-  <h4 id="Gubb_Styling_BorderRadiusTransition_None" data-uid="Gubb.Styling.BorderRadiusTransition.None">None</h4>
-  <div class="markdown level1 summary"><p>Gets a declaration that disables the supported transition.</p>
-</div>
-  <div class="markdown level1 conceptual"></div>
-  <h5 class="declaration">Declaration</h5>
-  <div class="codewrapper">
-    <pre><code class="lang-csharp hljs">public static BorderRadiusTransition None { get; }</code></pre>
-  </div>
-  <h3 id="methods">Methods
-</h3>
-  <a id="Gubb_Styling_BorderRadiusTransition_Linear_" data-uid="Gubb.Styling.BorderRadiusTransition.Linear*"></a>
-  <h4 id="Gubb_Styling_BorderRadiusTransition_Linear_System_Double_" data-uid="Gubb.Styling.BorderRadiusTransition.Linear(System.Double)">Linear(double)</h4>
-  <div class="markdown level1 summary"><p>Creates a constant-rate border-radius transition.</p>
-</div>
-  <div class="markdown level1 conceptual"></div>
-  <h5 class="declaration">Declaration</h5>
-  <div class="codewrapper">
-    <pre><code class="lang-csharp hljs">public static BorderRadiusTransition Linear(double durationSeconds)</code></pre>
-  </div>
-  <h5 class="parameters">Parameters</h5>
   <table class="table table-bordered table-condensed">
     <thead>
       <tr>
-        <th>Type</th>
         <th>Name</th>
         <th>Description</th>
       </tr>
-    </thead>
-    <tbody>
+    <thead>
+    </thead></thead><tbody>
       <tr>
-        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.double">double</a></td>
-        <td><span class="parametername">durationSeconds</span></td>
-        <td><p>A finite, non-negative duration.</p>
+        <td id="Gubb_Styling_TransitionEasing_Ease">Ease</td>
+        <td><p>Use the framework's ease timing curve.</p>
+</td>
+      </tr>
+      <tr>
+        <td id="Gubb_Styling_TransitionEasing_EaseOut">EaseOut</td>
+        <td><p>Use the framework's ease-out timing curve.</p>
+</td>
+      </tr>
+      <tr>
+        <td id="Gubb_Styling_TransitionEasing_Linear">Linear</td>
+        <td><p>Interpolate at a constant rate.</p>
 </td>
       </tr>
     </tbody>
   </table>
-  <h5 class="returns">Returns</h5>
-  <table class="table table-bordered table-condensed">
-    <thead>
-      <tr>
-        <th>Type</th>
-        <th>Description</th>
-      </tr>
-    </thead>
-    <tbody>
-      <tr>
-        <td><a class="xref" href="Gubb.Styling.BorderRadiusTransition.html">BorderRadiusTransition</a></td>
-        <td></td>
-      </tr>
-    </tbody>
-  </table>
-  <h5 class="exceptions">Exceptions</h5>
-  <table class="table table-bordered table-condensed">
-    <thead>
-      <tr>
-        <th>Type</th>
-        <th>Condition</th>
-      </tr>
-    </thead>
-    <tbody>
-      <tr>
-        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.argumentoutofrangeexception">ArgumentOutOfRangeException</a></td>
-        <td><p><code class="paramref">durationSeconds</code> is negative or non-finite.</p>
-</td>
-      </tr>
-    </tbody>
-  </table>
-  <h3 id="implements">Implements</h3>
-  <div>
-      <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.iequatable-1">IEquatable&lt;T&gt;</a>
-  </div>
-
 </article></div>
           </div>
         </div>
-        <footer>Gubb 0.8.2 · APIs and compiled form formats may change.</footer>
+        <footer>Gubb 0.8.3 · APIs and compiled form formats may change.</footer>
       </main>
     </div>
     <script src="styles/docfx.vendor.min.js"></script>

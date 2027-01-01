@@ -17,7 +17,7 @@
   </head>
   <body class="api-reference" data-spy="scroll" data-target="#affix" data-offset="120">
     <a class="skip-link" href="#content">Skip to content</a>
-    <header class="site-header"><a class="brand" href="../index.html">Gubb 0.8.2</a></header>
+    <header class="site-header"><a class="brand" href="../index.html">Gubb 0.8.3</a></header>
     <div class="docs-layout">
       <div class="api-sidebar">
         <div class="api-search">
@@ -200,6 +200,93 @@
   </div>
   <h3 id="methods">Methods
 </h3>
+  <a id="Gubb_Compilation_CompiledUiLoader_CreateIn_" data-uid="Gubb.Compilation.CompiledUiLoader.CreateIn*"></a>
+  <h4 id="Gubb_Compilation_CompiledUiLoader_CreateIn__1_Gubb_Ui_UiElement_System_Reflection_Assembly_System_String___0_System_Func_Gubb_Ui_UiInstance___0_Gubb_Controls_IUiEditBinding__System_Collections_Generic_IReadOnlyDictionary_System_String_System_EventHandler__Gubb_Compilation_CompiledUiRegistry_" data-uid="Gubb.Compilation.CompiledUiLoader.CreateIn``1(Gubb.Ui.UiElement,System.Reflection.Assembly,System.String,``0,System.Func{Gubb.Ui.UiInstance,``0,Gubb.Controls.IUiEditBinding},System.Collections.Generic.IReadOnlyDictionary{System.String,System.EventHandler},Gubb.Compilation.CompiledUiRegistry)">CreateIn&lt;TModel&gt;(UiElement, Assembly, string, TModel, Func&lt;UiInstance, TModel, IUiEditBinding&gt;, IReadOnlyDictionary&lt;string, EventHandler&gt;?, CompiledUiRegistry?)</h4>
+  <div class="markdown level1 summary"><p>Creates an embedded view using the resource and typed binding supplied by its generated helper.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">[EditorBrowsable(EditorBrowsableState.Never)]
+public static IUiEditBinding CreateIn&lt;TModel&gt;(UiElement parent, Assembly assembly, string resourceName, TModel model, Func&lt;UiInstance, TModel, IUiEditBinding&gt; bind, IReadOnlyDictionary&lt;string, EventHandler&gt;? handlers = null, CompiledUiRegistry? registry = null)</code></pre>
+  </div>
+  <h5 class="parameters">Parameters</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Name</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="Gubb.Ui.UiElement.html">UiElement</a></td>
+        <td><span class="parametername">parent</span></td>
+        <td></td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.reflection.assembly">Assembly</a></td>
+        <td><span class="parametername">assembly</span></td>
+        <td></td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.string">string</a></td>
+        <td><span class="parametername">resourceName</span></td>
+        <td></td>
+      </tr>
+      <tr>
+        <td><span class="xref">TModel</span></td>
+        <td><span class="parametername">model</span></td>
+        <td></td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.func-3">Func</a>&lt;<a class="xref" href="Gubb.Ui.UiInstance.html">UiInstance</a>, TModel, <a class="xref" href="Gubb.Controls.IUiEditBinding.html">IUiEditBinding</a>&gt;</td>
+        <td><span class="parametername">bind</span></td>
+        <td></td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.collections.generic.ireadonlydictionary-2">IReadOnlyDictionary</a>&lt;<a class="xref" href="https://learn.microsoft.com/dotnet/api/system.string">string</a>, <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.eventhandler">EventHandler</a>&gt;</td>
+        <td><span class="parametername">handlers</span></td>
+        <td></td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="Gubb.Compilation.CompiledUiRegistry.html">CompiledUiRegistry</a></td>
+        <td><span class="parametername">registry</span></td>
+        <td></td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 class="returns">Returns</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="Gubb.Controls.IUiEditBinding.html">IUiEditBinding</a></td>
+        <td></td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 class="typeParameters">Type Parameters</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Name</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><span class="parametername">TModel</span></td>
+        <td></td>
+      </tr>
+    </tbody>
+  </table>
   <a id="Gubb_Compilation_CompiledUiLoader_LoadStyleSheet_" data-uid="Gubb.Compilation.CompiledUiLoader.LoadStyleSheet*"></a>
   <h4 id="Gubb_Compilation_CompiledUiLoader_LoadStyleSheet_Gubb_Compilation_CompiledUiDescription_Gubb_Compilation_CompiledUiRegistry_" data-uid="Gubb.Compilation.CompiledUiLoader.LoadStyleSheet(Gubb.Compilation.CompiledUiDescription,Gubb.Compilation.CompiledUiRegistry)">LoadStyleSheet(CompiledUiDescription, CompiledUiRegistry?)</h4>
   <div class="markdown level1 summary"><p>Loads compiled rules as a reusable style sheet without creating UI elements; inline node declarations are not extracted.</p>
@@ -421,6 +508,93 @@
       </tr>
     </tbody>
   </table>
+  <a id="Gubb_Compilation_CompiledUiLoader_Prepare_" data-uid="Gubb.Compilation.CompiledUiLoader.Prepare*"></a>
+  <h4 id="Gubb_Compilation_CompiledUiLoader_Prepare_System_String_System_Collections_Generic_IReadOnlyDictionary_System_String_System_EventHandler__Gubb_Compilation_CompiledUiRegistry_System_Reflection_Assembly_" data-uid="Gubb.Compilation.CompiledUiLoader.Prepare(System.String,System.Collections.Generic.IReadOnlyDictionary{System.String,System.EventHandler},Gubb.Compilation.CompiledUiRegistry,System.Reflection.Assembly)">Prepare(string, IReadOnlyDictionary&lt;string, EventHandler&gt;?, CompiledUiRegistry?, Assembly?)</h4>
+  <div class="markdown level1 summary"><p>Loads an embedded compiled UI resource and prepares a fresh, unattached tree.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public static PreparedUi Prepare(string resourceName, IReadOnlyDictionary&lt;string, EventHandler&gt;? handlers = null, CompiledUiRegistry? registry = null, Assembly? assembly = null)</code></pre>
+  </div>
+  <h5 class="parameters">Parameters</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Name</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.string">string</a></td>
+        <td><span class="parametername">resourceName</span></td>
+        <td><p>The exact, case-sensitive manifest resource name, such as <code>Forms/Customers.gubb</code>.</p>
+</td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.collections.generic.ireadonlydictionary-2">IReadOnlyDictionary</a>&lt;<a class="xref" href="https://learn.microsoft.com/dotnet/api/system.string">string</a>, <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.eventhandler">EventHandler</a>&gt;</td>
+        <td><span class="parametername">handlers</span></td>
+        <td><p>Application callbacks keyed by the handler names in compiled event bindings.</p>
+</td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="Gubb.Compilation.CompiledUiRegistry.html">CompiledUiRegistry</a></td>
+        <td><span class="parametername">registry</span></td>
+        <td><p>The registrations used to resolve compiled controls, properties and styles; defaults to Gubb's built-in registry.</p>
+</td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.reflection.assembly">Assembly</a></td>
+        <td><span class="parametername">assembly</span></td>
+        <td><p>The assembly containing the resource. Defaults to the managed entry assembly.</p>
+</td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 class="returns">Returns</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="Gubb.Compilation.PreparedUi.html">PreparedUi</a></td>
+        <td><p>The prepared tree, reusable style sheet and owned instance container. Dispose it when the tree is no longer used.</p>
+</td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 class="exceptions">Exceptions</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Condition</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.argumentexception">ArgumentException</a></td>
+        <td><p><code class="paramref">resourceName</code> is null, empty or whitespace.</p>
+</td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.invalidoperationexception">InvalidOperationException</a></td>
+        <td><p>The resource or its assembly is unavailable, a factory returns a stale or incompatible element, or radio buttons require an owner root. For radio groups use <code>PrepareForRoot</code>.</p>
+</td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.io.invaliddataexception">InvalidDataException</a></td>
+        <td><p>The compiled resource or one of its referenced resources is invalid, or a required handler is missing.</p>
+</td>
+      </tr>
+    </tbody>
+  </table>
   <a id="Gubb_Compilation_CompiledUiLoader_PrepareForRoot_" data-uid="Gubb.Compilation.CompiledUiLoader.PrepareForRoot*"></a>
   <h4 id="Gubb_Compilation_CompiledUiLoader_PrepareForRoot_Gubb_Ui_UiRoot_Gubb_Compilation_CompiledUiDescription_System_Collections_Generic_IReadOnlyDictionary_System_String_System_EventHandler__Gubb_Compilation_CompiledUiRegistry_" data-uid="Gubb.Compilation.CompiledUiLoader.PrepareForRoot(Gubb.Ui.UiRoot,Gubb.Compilation.CompiledUiDescription,System.Collections.Generic.IReadOnlyDictionary{System.String,System.EventHandler},Gubb.Compilation.CompiledUiRegistry)">PrepareForRoot(UiRoot, CompiledUiDescription, IReadOnlyDictionary&lt;string, EventHandler&gt;?, CompiledUiRegistry?)</h4>
   <div class="markdown level1 summary"><p>Builds a fresh unattached tree whose compiled radio-button groups use the supplied root as their owner.</p>
@@ -513,11 +687,114 @@
       </tr>
     </tbody>
   </table>
+  <a id="Gubb_Compilation_CompiledUiLoader_PrepareForRoot_" data-uid="Gubb.Compilation.CompiledUiLoader.PrepareForRoot*"></a>
+  <h4 id="Gubb_Compilation_CompiledUiLoader_PrepareForRoot_Gubb_Ui_UiRoot_System_String_System_Collections_Generic_IReadOnlyDictionary_System_String_System_EventHandler__Gubb_Compilation_CompiledUiRegistry_System_Reflection_Assembly_" data-uid="Gubb.Compilation.CompiledUiLoader.PrepareForRoot(Gubb.Ui.UiRoot,System.String,System.Collections.Generic.IReadOnlyDictionary{System.String,System.EventHandler},Gubb.Compilation.CompiledUiRegistry,System.Reflection.Assembly)">PrepareForRoot(UiRoot, string, IReadOnlyDictionary&lt;string, EventHandler&gt;?, CompiledUiRegistry?, Assembly?)</h4>
+  <div class="markdown level1 summary"><p>Loads an embedded compiled UI resource and prepares it for radio-button groups owned by <code class="paramref">owner</code>.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public static PreparedUi PrepareForRoot(UiRoot owner, string resourceName, IReadOnlyDictionary&lt;string, EventHandler&gt;? handlers = null, CompiledUiRegistry? registry = null, Assembly? assembly = null)</code></pre>
+  </div>
+  <h5 class="parameters">Parameters</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Name</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="Gubb.Ui.UiRoot.html">UiRoot</a></td>
+        <td><span class="parametername">owner</span></td>
+        <td><p>A live, unattached root used to own compiled radio-button groups. The prepared tree remains unattached.</p>
+</td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.string">string</a></td>
+        <td><span class="parametername">resourceName</span></td>
+        <td><p>The exact, case-sensitive manifest resource name, such as <code>Forms/Customers.gubb</code>.</p>
+</td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.collections.generic.ireadonlydictionary-2">IReadOnlyDictionary</a>&lt;<a class="xref" href="https://learn.microsoft.com/dotnet/api/system.string">string</a>, <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.eventhandler">EventHandler</a>&gt;</td>
+        <td><span class="parametername">handlers</span></td>
+        <td><p>Application callbacks keyed by the handler names in compiled event bindings.</p>
+</td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="Gubb.Compilation.CompiledUiRegistry.html">CompiledUiRegistry</a></td>
+        <td><span class="parametername">registry</span></td>
+        <td><p>The registrations used to resolve compiled controls, properties and styles; defaults to Gubb's built-in registry.</p>
+</td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.reflection.assembly">Assembly</a></td>
+        <td><span class="parametername">assembly</span></td>
+        <td><p>The assembly containing the resource. Defaults to the managed entry assembly.</p>
+</td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 class="returns">Returns</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="Gubb.Compilation.PreparedUi.html">PreparedUi</a></td>
+        <td><p>The prepared tree and its reusable style sheet. Dispose it when the tree is no longer used. This method does not attach the tree to <code class="paramref">owner</code>.</p>
+</td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 class="exceptions">Exceptions</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Condition</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.argumentnullexception">ArgumentNullException</a></td>
+        <td><p><code class="paramref">owner</code> is null.</p>
+</td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.argumentexception">ArgumentException</a></td>
+        <td><p><code class="paramref">resourceName</code> is null, empty or whitespace.</p>
+</td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.objectdisposedexception">ObjectDisposedException</a></td>
+        <td><p><code class="paramref">owner</code> has been disposed.</p>
+</td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.invalidoperationexception">InvalidOperationException</a></td>
+        <td><p><code class="paramref">owner</code> is attached, the resource or its assembly is unavailable, a factory returns a stale or incompatible element, or a radio group uses a non-built-in factory.</p>
+</td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.io.invaliddataexception">InvalidDataException</a></td>
+        <td><p>The compiled resource or one of its referenced resources is invalid, or a required handler is missing.</p>
+</td>
+      </tr>
+    </tbody>
+  </table>
 
 </article></div>
           </div>
         </div>
-        <footer>Gubb 0.8.2 · APIs and compiled form formats may change.</footer>
+        <footer>Gubb 0.8.3 · APIs and compiled form formats may change.</footer>
       </main>
     </div>
     <script src="styles/docfx.vendor.min.js"></script>
