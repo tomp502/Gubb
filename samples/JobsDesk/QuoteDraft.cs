@@ -211,10 +211,12 @@ internal sealed partial class JobsDeskModel
     [DependsOn(nameof(IsFileActionPending))]
     public bool CanChangeLines => !IsFileActionPending;
 
-    // The form binds to AddLineCommand, generated from this method.
+    // [Command] generates AddLineCommand and uses CanAddLine to decide whether it can run.
     [Command(CanExecute = nameof(CanAddLine))]
     private void AddLine()
     {
+        // If validation in Columns rejects the cell value, the grid leaves the edit open
+        // for correction and Add line leaves the rows alone.
         if (!CommitPendingEdit()) return;
         CurrentDraft.AddLine();
     }

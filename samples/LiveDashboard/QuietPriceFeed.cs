@@ -47,6 +47,7 @@ internal sealed class QuietPriceFeed : IDisposable
         _timer.Change(Timeout.Infinite, Timeout.Infinite);
     }
 
+    // The ordinary feed allows one timer post at a time. Apply changes the controls on the UI thread.
     private void Tick(object? state)
     {
         int generation = Volatile.Read(ref _generation);

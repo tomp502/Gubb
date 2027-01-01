@@ -24,6 +24,7 @@ internal static class CalculatorForm
                 ("digit1", "1"), ("digit2", "2"), ("digit3", "3"), ("add", "+"),
                 ("digit0", "0"), ("decimal", "."), ("equals", "=")
             ];
+            // Each ID is a handler key. For example, digit8 uses the same handler as on-click="digit8" in HTML.
             foreach ((string id, string caption) in buttons)
             {
                 var button = new Button(caption) { Id = id };

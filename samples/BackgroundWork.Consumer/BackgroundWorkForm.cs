@@ -110,6 +110,8 @@ internal sealed class BackgroundWorkForm : UiForm
 
     private void ApplyOutcome(WorkRequest request, WorkOutcome outcome)
     {
+        // Cancellation cannot take an already-posted result out of the UI queue.
+        // Only the current request can update the controls.
         if (!ReferenceEquals(_currentRequest, request)) return;
 
         _currentRequest = null;
@@ -186,6 +188,7 @@ internal sealed class BackgroundWorkForm : UiForm
             }
 
             if (cancellation is null) return;
+            // Cancel can invoke callbacks synchronously. Leave the lock free for worker completion.
             try { cancellation.Cancel(); }
             finally
             {
@@ -208,6 +211,7 @@ internal sealed class BackgroundWorkForm : UiForm
 
         private void DisposeWhenWorkerFinished()
         {
+            // The worker can still use the token, and Dispose must not run during Cancel.
             if (!_workerFinished || _cancellationCallActive) return;
             _cancellation.Dispose();
         }

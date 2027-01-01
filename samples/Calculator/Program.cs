@@ -63,12 +63,12 @@ internal static partial class Program
                 action();
                 Refresh();
             }
-            // Authored forms resolve click names through the same handlers as the C# form.
             var handlers = CreateHandlers(state, Perform);
             UiInstance calculatorInstance;
             StyleSheet calculatorStyleSheet;
             if (useCSharpUi)
             {
+                // Reuse the authored stylesheet and root ID so the same styles apply to the C# form.
                 using Stream stream = formAssembly.GetManifestResourceStream(resourceName)
                     ?? throw new InvalidOperationException("The embedded compiled calculator UI resource is missing.");
                 CompiledUiDescription description = CompiledUiCodec.Read(stream);

@@ -469,6 +469,7 @@ internal static class Program
                         break;
                     }
 
+                    // Compare one UI post per update with one post to drain a batch from the inbox.
                     if (mode == BenchmarkUpdateMode.PostPerUpdate)
                     {
                         if (!posts.TryPost(() => Apply(update)))
@@ -677,6 +678,8 @@ internal static class Program
             int dequeued = 0;
             try
             {
+                // Check both limits between updates so one wake does not monopolise the UI thread.
+                // If the inbox still has work, queue another wake and return to the event loop.
                 while (dequeued < MaxInboxItemsPerWake && !_cancellation.IsCancellationRequested)
                 {
                     if (dequeued != 0 && Stopwatch.GetElapsedTime(startedAt) >= MaxInboxWorkPerWake) break;

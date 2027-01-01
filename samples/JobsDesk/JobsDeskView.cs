@@ -32,6 +32,7 @@ internal sealed class JobsDeskView(IReadOnlyList<QuoteDraft> drafts)
 
         // The model asks the view to commit the grid editor before changing rows.
         _model = new JobsDeskModel(drafts, CommitPendingEdit, SaveQuote, OpenQuote);
+        // The generated Bind connects form names such as Lines and AddLineCommand to the model.
         Own(JobsDeskFormView.Bind(Instance, _model));
 
         IDisposable? testing = GubbTestHost.ConnectIfRequested(window);

@@ -13,7 +13,7 @@ internal sealed class StarterForm : UiForm
 
     protected override void OnLoad(UiWindow window)
     {
-        // Resolve the generated control properties against this loaded form.
+        // Instance is the loaded form root. StarterControls looks up its controls by ID.
         var controls = new StarterControls(Instance);
         _count = 7;
         controls.Count.Text = $"Count: {_count}";
@@ -23,7 +23,7 @@ internal sealed class StarterForm : UiForm
             controls.Count.Text = $"Count: {_count}";
         };
 
-        // UiPilot connects only when requested and closes with the form.
+        // UiPilot is optional. Own disposes the connection when this form's content is released.
         IDisposable? testing = GubbTestHost.ConnectIfRequested(window);
         if (testing is not null) Own(testing);
     }
