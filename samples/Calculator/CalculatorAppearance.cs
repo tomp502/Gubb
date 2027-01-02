@@ -28,11 +28,13 @@ internal static partial class Program
             <= 24 => 20d,
             _ => 16d
         };
+        // A local value overrides the stylesheet on just this label, so long results fit.
         display.LocalStyle.Set(StyleProperties.FontSize, fontSize);
     }
 
     internal static void SetInitialAppearance(UiRoot root, CalculatorControls controls, StyleSheet calculatorStyleSheet)
     {
+        // Gubb Vivid supplies the accent colours. Unmarked digit buttons keep its default cyan.
         controls.Clear.AddClass("vivid-amber");
         controls.Backspace.AddClass("vivid-amber");
         controls.Sign.AddClass("vivid-amber");

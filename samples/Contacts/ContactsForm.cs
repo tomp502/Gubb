@@ -6,9 +6,13 @@ using Gubb.Ui;
 
 namespace Gubb.Contacts;
 
+// Contact is partial so Gubb can add INotifyPropertyChanged for [NotifyChanges].
 [NotifyChanges]
 internal sealed partial class Contact(string name, string email, string telephone, string note)
 {
+    // Gubb generates the accessors for each partial [Notify] property. If the name
+    // changes, the setter stores it and raises PropertyChanged so both the list row
+    // and the details card update.
     [Notify]
     public partial string Name { get; set; } = name;
 
@@ -23,17 +27,23 @@ internal sealed partial class Contact(string name, string email, string telephon
 
 internal sealed class ContactsForm : UiForm
 {
+    // The build compiles Form.html into Form.gubb. UiForm loads it before calling OnLoad.
     internal ContactsForm() : base("Form.gubb", new UiWindowOptions("Contacts", 900, 620)) { }
 
     protected override void OnLoad(UiWindow window)
     {
+        // Gubb generates ContactsControls from the IDs in Form.html.
+        // Appearance refers to the button with id="appearance" in this instance.
         var controls = new ContactsControls(Instance);
         var appearance = new ContactsAppearance(compact => SetCompactAppearance(Instance, compact));
         var model = new ContactsViewModel(contact =>
             window.OpenModalForm(new ContactEditForm(contact, appearance), _ => { }));
+        // The generated Bind method connects the bind-* attributes in Form.html to this model.
+        // Own makes the form dispose the binding on close, removing its subscriptions.
         Own(ContactsFormView.Bind(Instance, model));
         controls.Appearance.Click += (_, _) => appearance.Toggle();
         Own(Hotkeys.Register(window, new KeyChord(Hotkey.F6), appearance.Toggle));
+        // Only a UiPilot session needs this connection.
         IDisposable? testing = GubbTestHost.ConnectIfRequested(window);
         if (testing is not null) Own(testing);
     }
@@ -73,11 +83,15 @@ internal sealed partial class ContactsViewModel
         new("Luca Moretti", "luca.moretti@example.test", "020 5550 0113", "Confirmed the change of address.")
     ];
 
+    // bind-selected-item passes the Contact behind the row. Select the second
+    // Alex Morgan and the details card shows alex.second@example.test.
     [Notify]
     public partial Contact? SelectedContact { get; set; }
 
     public string EditCaption => "Edit";
 
+    // [DependsOn] makes the generated SelectedContact setter notify bindings
+    // for EmptySelectionText and CanEdit when the selection changes.
     [DependsOn(nameof(SelectedContact))]
     public string EmptySelectionText => SelectedContact is null ? "No contact selected." : string.Empty;
 
@@ -91,6 +105,8 @@ internal sealed partial class ContactsViewModel
         Contacts.Add(new Contact(name, "", "", "No recent activity recorded."));
     }
 
+    // [Command] generates EditCommand. The Edit button passes SelectedContact
+    // as its parameter, and the form opens the modal editor for that contact.
     [Command(CanExecute = nameof(CanEdit))]
     private void Edit(Contact contact)
     {
@@ -119,6 +135,8 @@ internal sealed class ContactEditForm(Contact contact, ContactsAppearance appear
     protected override void OnLoad(UiWindow window)
     {
         var controls = new EditFormControls(Instance);
+        // The inputs in EditForm.html write to this draft. Cancel closes the
+        // editor without changing the Contact that the list still shows.
         var model = new EditContactViewModel(contact, RequestAccept, RequestCancel);
         Own(EditFormView.Bind(Instance, model));
         ContactsForm.SetCompactAppearance(Instance, appearance.IsCompact);
@@ -170,6 +188,7 @@ internal sealed partial class EditContactViewModel(Contact contact, Func<bool> r
         }
 
         ValidationError = string.Empty;
+        // Keep the draft separate until the window accepts the request to close.
         if (!requestAccept()) return;
 
         contact.Name = name;
